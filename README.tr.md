@@ -208,7 +208,7 @@ Hata bildirimleri, klavye istekleri ve fikirler memnuniyetle karşılanır. Tür
 - [Sorular ve fikirler](https://github.com/cebersaban44-rgb/keymotion/discussions)
 - [Güvenlik sorununu gizlice bildirin](SECURITY.md)
 
-PR açmadan önce [katkı rehberini](https://cebersaban44-rgb.github.io/keymotion/tr/developers/contributing/) okuyun.
+Kod yazmak mı istiyorsunuz? Yeni bir özellik, klavye komutu ya da bağlantı türü için önce [Ideas](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/ideas) bölümünde bir tartışma açın ve yaklaşım üzerinde anlaşılmasını bekleyin. PR açmadan önce [katkı rehberini](https://cebersaban44-rgb.github.io/keymotion/tr/developers/contributing/) okuyun. Kendi klavyenizden ölçümler de kod olmadan memnuniyetle karşılanır.
 
 ## Lisans
 

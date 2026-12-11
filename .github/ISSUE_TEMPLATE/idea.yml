@@ -8,6 +8,8 @@ body:
       value: |
         Ideas are welcome. For a looser chat first, there's also [Ideas in Discussions](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/ideas).
 
+        Would you like to write the code yourself? Wait until a maintainer has agreed on the approach before you start: see [Talk first, then write code](https://github.com/cebersaban44-rgb/keymotion/blob/develop/CONTRIBUTING.md#talk-first-then-write-code).
+
         *Türkçe yazabilirsiniz. Можно писать по-русски. 可以用中文填写。*
   - type: textarea
     id: idea
@@ -20,5 +22,14 @@ body:
     attributes:
       label: What would it help you with?
       description: The situation where you'd use it.
+    validations:
+      required: false
+  - type: dropdown
+    id: build
+    attributes:
+      label: Would you like to build it yourself?
+      options:
+        - No
+        - Yes, after we've agreed on the approach
     validations:
       required: false
