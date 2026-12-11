@@ -64,6 +64,17 @@ ilgilendiren bir değişiklik bunu belirtir.
   güncelleme kipine geçiren bayt dizilerini renklerin ya da makroların içinde
   bile hiçbir zaman göndermez. AJAZZ'ın kendi aracı başka bir yonga için bir
   dizi daha listeliyor; Keymotion artık onu da her klavyede reddediyor.
+- **Yedek ve profil dosyaları:** Keymotion'ı çökertmek için hazırlanmış bir
+  yedek ya da profil dosyası, **Yedekten geri yükle** ya da Profiller ›
+  **İçe aktar** ile seçildiğinde bunu yapabiliyordu. JSON okuyan serde_json
+  kitaplığındaki bir hata, dosyadaki verinin kitaplığın kendi sınırından
+  daha derin iç içe geçmesine izin veriyordu (RUSTSEC-2026-0650). Keymotion
+  artık böyle bir dosyayı hata vererek reddeden serde_json 1.0.157'yi
+  kullanıyor. Çökmeden önce Keymotion dosyadan hiçbir şey kaydetmemiş
+  oluyordu ve çökme hiçbir şeyi açığa çıkarmıyordu. Kitaplığın aralıktaki
+  diğer iki uyarısı (RUSTSEC-2026-0649, RUSTSEC-2026-0659) Keymotion'ın
+  kullanmadığı kodlarla ilgili; güncelleme onları da kapsıyor ve crates.io'dan
+  geri çekilen serde 1.0.229'un yerini alıyor.
 
 ## [1.3.1] - 2026-12-04
 

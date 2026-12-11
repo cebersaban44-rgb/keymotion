@@ -65,6 +65,16 @@ are only on GitHub. A change that concerns only one of them says so.
   switch a keyboard's chip to its firmware update mode, not even inside
   colors or macros. AJAZZ's own tool lists one more such sequence, for
   another chip; Keymotion now refuses that one too, on every keyboard.
+- **Backup and profile files:** a backup or profile file made to crash
+  Keymotion could do so when you chose it under **Restore from a backup** or
+  Profiles › **Import**. A flaw in serde_json, the library that reads JSON,
+  let the file's data nest deeper than the library's own limit
+  (RUSTSEC-2026-0650). Keymotion now uses serde_json 1.0.157, which turns
+  such a file down with an error. Keymotion had not saved anything from the
+  file before the crash, and the crash revealed nothing. The library's two
+  other December advisories (RUSTSEC-2026-0649, RUSTSEC-2026-0659) are about
+  code Keymotion doesn't use; the update covers them too, and replaces serde
+  1.0.229, which was withdrawn from crates.io.
 
 ## [1.3.1] - 2026-12-04
 
