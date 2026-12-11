@@ -206,7 +206,7 @@ Bug reports, keyboard requests and ideas are welcome:
 - [Questions and ideas](https://github.com/cebersaban44-rgb/keymotion/discussions)
 - [Report a security problem privately](SECURITY.md)
 
-Before you open a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md).
+Want to write code? For a new feature, keyboard command or connection mode, first open a discussion in [Ideas](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/ideas) and wait until the approach is agreed. Before you open a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md). Measurements from your own keyboard are welcome on their own, too.
 
 ## License
 

@@ -8,19 +8,44 @@ The full guide, with setup steps and how the code is organised, is on the site: 
 
 - **Report a bug** with the [bug form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=bug.yml). In the app, **Settings** has a button that copies the diagnostic information the form asks for.
 - **Have another keyboard?** Plug it in. Keymotion says it isn't supported yet and offers **Request support**, which copies the keyboard's details without writing anything to it. Paste them into the [keyboard form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml). The [supported keyboards](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) page lists the ones we know about.
+- **Measured something?** Commands, answers and captures from a keyboard you own are often the most useful help, and they need no code. Share them in [Ideas](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/ideas): for each command, the date, the firmware version, the tool, what was sent, what came back and what the keyboard did. When Keymotion uses them, you are credited in the [protocol reference](https://cebersaban44-rgb.github.io/keymotion/developers/protocol/) and the changelog.
 - **Questions and ideas** go to [Discussions](https://github.com/cebersaban44-rgb/keymotion/discussions).
 - **Security problems** are reported privately; see [SECURITY.md](SECURITY.md).
+
+## Talk first, then write code
+
+Keymotion writes to the permanent memory of people's keyboards, so every feature goes through the same steps: a plan, measurements on a real keyboard, small changes, and a test in the running app. A pull request that skipped them is hard to accept, however good the work is. Talking first makes sure your time goes into something that can be merged.
+
+- **Go straight to a pull request** for a typo, a documentation fix or a small bug fix.
+- **Open a discussion in [Ideas](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/ideas) first** for anything else: a new feature, a new keyboard command, a new connection mode (such as the 2.4 GHz receiver or Bluetooth), a change to how something works, or anything larger than a few hundred lines. For a new keyboard model, the [keyboard form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) is that first step.
+- Say there what you'd like to build and how, and wait until a maintainer has agreed on the approach and the steps. If the feature is already planned, you'll hear it there, and your measurements can go into that work.
+- Larger work lands as a series of small pull requests agreed on in the discussion, not as one.
+- A pull request of this kind that wasn't discussed first may be closed, with the reason. What it measured is still used, and credited.
 
 ## Pull requests
 
 - Open pull requests against **`develop`**. GitHub offers `main`, the default branch, so change the base. `main` holds the released code and only changes when a version is released.
-- Keep a pull request to one change, and say how you tested it.
-- The checks must pass: `cargo fmt`, `cargo clippy -D warnings`, `cargo test --workspace`, the TypeScript build, ESLint, the `tools/check-*.mjs` scripts and `cargo deny`. CI runs all of them.
-- If you change something people see, update the user guide in `site/` in both English and Turkish. The Russian and Chinese pages are kept up to date by the maintainer: say in the pull request which pages changed.
+- **One change.** Leave out code, experiments and files the change doesn't use, and changes to unrelated parts.
+- **Small enough to review.** If it grows past a few hundred lines, split it into the steps agreed in the discussion.
+- **Say how you tested it:** in the running app as well as in the tests, and on which keyboard, firmware version and connection mode.
+- **You are the author.** Using AI tools is fine, but you have read every line, can explain it, and tested it yourself.
+- The checks must pass: `cargo fmt`, `cargo clippy -D warnings`, `cargo test --workspace`, the TypeScript build, ESLint, the `tools/check-*.mjs` scripts and `cargo deny`. CI runs all of them. For a first pull request, GitHub waits for a maintainer to start CI.
+
+### Texts and translations
+
+- **The app's texts:** add each new one to `app/src/lib/i18n/en.ts` and `tr.ts`. Russian (`ru.ts`) and Chinese (`zh-CN.ts`) show English for a missing text until the maintainer translates it; add them only if you write the language well.
+- **The user guide** in `site/`: update it in English and Turkish. The maintainer keeps the Russian and Chinese pages up to date: list the pages that changed in the pull request.
+- **The changelog:** if people will see the change, add a line under **Unreleased** in `CHANGELOG.md` and `CHANGELOG.tr.md`. The maintainer adds the Russian and Chinese lines.
+- If you don't write Turkish, write English only and say so in the pull request: the maintainer adds the Turkish.
+
+### What happens next
+
+The maintainer reviews the pull request, may ask for changes or for it to be split, and squash-merges it once CI is green. A pull request that doesn't fit the project is closed with the reason.
 
 ## The keyboard comes first
 
-- Only send the keyboard commands that have been measured on that keyboard. Firmware, bootloader and over-the-air update paths are blocked in the code and stay blocked.
+- Only send the keyboard commands that have been measured on that keyboard. A pull request that adds one describes the measurement: the date, the firmware version, the tool, what was sent, what came back and what the keyboard did.
+- Firmware, bootloader and over-the-air update paths are blocked in the code and stay blocked.
 - Anything that writes to the keyboard happens because the user asked for it.
 - The keyboard's factory screen animation and the vendor's driver files are never added to the repository (`tools/check-vendor-files.mjs` checks this).
 

@@ -212,7 +212,7 @@ GitHub 上的安装程序尚未签名。为开源项目免费提供签名的 Sig
 - [提问和建议](https://github.com/cebersaban44-rgb/keymotion/discussions)
 - [私下报告安全问题](SECURITY.md)
 
-提交拉取请求前，先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)（英文）。
+想写代码？新功能、新的键盘命令或新的连接方式，请先在 [Ideas](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/ideas) 中发起讨论，等方案达成一致后再动手。提交拉取请求前，先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)（英文）。即使不写代码，也欢迎分享在你自己的键盘上测得的数据。
 
 ## 许可证
 

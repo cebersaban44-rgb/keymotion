@@ -5,7 +5,19 @@ description: Keymotion'ı derleme, bir PR'ın geçtiği dallar ve denetimler, ge
 
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-Keymotion bir Rust çalışma alanı (workspace), bir Tauri 2 kabuğu ve React/TypeScript ile yazılmış bir arayüzden oluşur. Bu sayfa projeyi nasıl derleyeceğinizi, bir değişikliğin sürüme nasıl ulaştığını ve insanların klavyelerini koruyan kuralları anlatır. Issue, tartışma ve PR'ları Türkçe ya da İngilizce yazabilirsiniz.
+Keymotion bir Rust çalışma alanı (workspace), bir Tauri 2 kabuğu ve React/TypeScript ile yazılmış bir arayüzden oluşur. Bu sayfa projeyi nasıl derleyeceğinizi, bir değişikliğin sürüme nasıl ulaştığını ve insanların klavyelerini koruyan kuralları anlatır. Issue ve tartışmaları Türkçe, İngilizce, Rusça ya da Çince yazabilirsiniz; kod, commit mesajları ve PR açıklamaları İngilizcedir.
+
+## Önce konuşun, sonra kod yazın
+
+Keymotion insanların klavyelerinin kalıcı belleğine yazar. Bu yüzden her özellik aynı adımlardan geçer: bir plan, gerçek bir klavyede ölçümler, küçük değişiklikler ve çalışan uygulamada bir deneme. Bu adımları atlamış bir PR, emek ne kadar iyi olursa olsun zor kabul edilir. Önce konuşmak, harcadığınız zamanın birleştirilebilecek bir işe gitmesini sağlar.
+
+- **Doğrudan PR açın:** yazım yanlışı, belge düzeltmesi ya da küçük bir hata düzeltmesi için.
+- **Önce [Ideas](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/ideas) bölümünde bir tartışma açın:** bunun dışındaki her şey için. Yeni bir özellik, yeni bir klavye komutu, yeni bir bağlantı türü (2.4 GHz alıcısı ya da Bluetooth gibi), bir şeyin çalışma biçimini değiştirmek ya da birkaç yüz satırı aşan her iş. Yeni bir klavye modelinde bu ilk adım [klavye formudur](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) ([Başka bir klavyeye destek](/keymotion/tr/developers/adding-a-keyboard/)).
+- Orada ne yapmak istediğinizi ve nasıl yapacağınızı yazın; proje sahibi yaklaşım ve adımlar üzerinde anlaşana kadar bekleyin. Özellik zaten plandaysa bunu orada öğrenirsiniz; ölçümleriniz o işe katılabilir.
+- Büyük işler tek bir PR olarak değil, tartışmada anlaşılan küçük PR'lar dizisi olarak gelir.
+- Bu türden, önceden konuşulmamış bir PR nedeni yazılarak kapatılabilir. İçindeki ölçümler yine kullanılır ve adınız anılır.
+
+Ölçümler kod olmadan da memnuniyetle karşılanır: kendi klavyenizden komutlar, cevaplar ve kayıtlar. Bunları [aşağıda](#klavyeyle-çalışırken) anlatıldığı gibi yazıp [Ideas](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/ideas) bölümünde paylaşın. Keymotion onları kullandığında adınız [Protokol ayrıntıları](/keymotion/tr/developers/protocol/) sayfasında ve değişiklik listesinde anılır.
 
 ## Kurulum
 
@@ -70,10 +82,17 @@ Klavyenin kalıcı belleğine yazan komutlar `--yes` olmadan çalışmaz. `kb` k
 | `beta/X.Y.Z-beta.N` | Bir beta: `develop`'tan açılan, `vX.Y.Z-beta.N` etiketi alan ve hiçbir yere birleştirilmeyen bir ön sürüm ([aşağıda](#beta-ön-sürüm)). |
 
 - `develop`'tan kısa ömürlü bir dal açın. Dal adları küçük harfli, İngilizce ve tireyle yazılır: `feature/keymap-editor`, `fix/mirror-gamma`, `docs/…`, `chore/…`.
-- PR'ı **`develop`** dalına açın: GitHub varsayılan dal olan `main`'i önerir, hedef dalı değiştirin. PR'ı tek bir değişiklikle sınırlı tutun. CI yeşil olunca PR tek commit'e indirilerek (squash) birleştirilir.
-- Açıklamada neyin değiştiğini, nedenini ve nasıl denediğinizi yazın.
-- Değişiklik kullanıcıya görünüyorsa `CHANGELOG.md`'de **Unreleased** başlığının altına bir satır ekleyin ve `site/` altındaki kullanıcı kılavuzunu Türkçe ve İngilizce güncelleyin. Rusça ve Çince sayfaları proje sahibi günceller: PR'da hangi sayfaların değiştiğini yazın.
+- PR'ı **`develop`** dalına açın: GitHub varsayılan dal olan `main`'i önerir, hedef dalı değiştirin. Üzerinde anlaşılan tartışmanın bağlantısını ekleyin.
+- PR'ı tek bir değişiklikle sınırlı tutun: değişikliğin kullanmadığı kodu, denemeleri ve dosyaları, ilgisiz yerlerdeki değişiklikleri dışarıda bırakın. Birkaç yüz satırı aşarsa tartışmada anlaşılan adımlara bölün.
+- Açıklamada neyin değiştiğini, nedenini ve nasıl denediğinizi yazın: hangi klavye, hangi klavye yazılımı sürümü ve hangi bağlantı türü.
 - Değişiklik davranışı etkiliyorsa onu yalnızca testlerde değil, çalışan uygulamada da deneyin.
+- Yapay zekâ araçlarını kullanabilirsiniz; ama yazar sizsiniz: her satırı okumuş, açıklayabilir ve kendiniz denemiş olmalısınız.
+- Değişiklik kullanıcıya görünüyorsa:
+  - Uygulamaya eklediğiniz her metni `app/src/lib/i18n/en.ts` ve `tr.ts` dosyalarına ekleyin. Rusça (`ru.ts`) ve Çince (`zh-CN.ts`), proje sahibi çevirene kadar eksik metni İngilizce gösterir.
+  - `site/` altındaki kullanıcı kılavuzunu Türkçe ve İngilizce güncelleyin. Rusça ve Çince sayfaları proje sahibi günceller: PR'da hangi sayfaların değiştiğini yazın.
+  - `CHANGELOG.md` ve `CHANGELOG.tr.md` dosyalarında **Unreleased** başlığının altına bir satır ekleyin. Rusça ve Çince satırları proje sahibi ekler.
+  - Türkçe yazmıyorsanız yalnızca İngilizce yazın ve bunu belirtin: Türkçesini proje sahibi ekler.
+- İlk PR'ınızda CI'ı proje sahibi başlatır; GitHub o zamana kadar bekler. Proje sahibi PR'ı inceler, değişiklik ya da bölünmesini isteyebilir; CI yeşil olunca PR tek commit'e indirilerek (squash) birleştirilir. Projeye uymayan bir PR nedeni yazılarak kapatılır.
 - Commit mesajları İngilizce yazılır. İlk satır emir kipinde ve en çok 72 karakterdir; gövde nedenini anlatır.
 - Kişisel veri commit'lemeyin: Bluetooth adresleri, kullanıcı adınızı içeren yerel yollar, takvim adresleri, anahtarlar.
 
@@ -185,7 +204,7 @@ Boş issue açılamaz; her issue bir formla başlar:
 - **Keyboard support request** (`keyboard.yml`): [Başka bir klavyeye destek](/keymotion/tr/developers/adding-a-keyboard/) sayfasına bakın.
 - **Idea or improvement** (`idea.yml`): öneriler.
 
-Sorular ve henüz olgunlaşmamış fikirler [Discussions](https://github.com/cebersaban44-rgb/keymotion/discussions) bölümüne yazılır. Güvenlik sorunları herkese açık bir issue'da değil, gizli yoldan bildirilir: [SECURITY.md](https://github.com/cebersaban44-rgb/keymotion/blob/develop/SECURITY.md). Katılan herkes [davranış kurallarını](https://github.com/cebersaban44-rgb/keymotion/blob/develop/CODE_OF_CONDUCT.md) kabul etmiş sayılır.
+Sorular Discussions'taki [Q&A](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) bölümüne yazılır. [Ideas](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/ideas) bölümünde bir fikir, onu yapma planı ve ölçümler için bir form vardır: yeni bir özellik, kod yazılmadan önce orada konuşulur ([yukarıda](#önce-konuşun-sonra-kod-yazın)). Güvenlik sorunları herkese açık bir issue'da değil, gizli yoldan bildirilir: [SECURITY.md](https://github.com/cebersaban44-rgb/keymotion/blob/develop/SECURITY.md). Katılan herkes [davranış kurallarını](https://github.com/cebersaban44-rgb/keymotion/blob/develop/CODE_OF_CONDUCT.md) kabul etmiş sayılır.
 
 ## Lisans
 
