@@ -5,7 +5,19 @@ description: How to build Keymotion, the branches and checks a pull request goes
 
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-Keymotion is a Rust workspace with a Tauri 2 shell and a React/TypeScript interface. This page covers building it, how a change reaches a release, and the rules that keep people's keyboards safe. Issues, discussions and pull requests can be written in English or Turkish.
+Keymotion is a Rust workspace with a Tauri 2 shell and a React/TypeScript interface. This page covers building it, how a change reaches a release, and the rules that keep people's keyboards safe. Issues and discussions can be written in English, Turkish, Russian or Chinese; code, commit messages and pull request descriptions are in English.
+
+## Talk first, then write code
+
+Keymotion writes to the permanent memory of people's keyboards, so every feature goes through the same steps: a plan, measurements on a real keyboard, small changes, and a test in the running app. A pull request that skipped them is hard to accept, however good the work is. Talking first makes sure your time goes into something that can be merged.
+
+- **Go straight to a pull request** for a typo, a documentation fix or a small bug fix.
+- **Open a discussion in [Ideas](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/ideas) first** for anything else: a new feature, a new keyboard command, a new connection mode (such as the 2.4 GHz receiver or Bluetooth), a change to how something works, or anything larger than a few hundred lines. For a new keyboard model, the [keyboard form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) is that first step ([Supporting another keyboard](/keymotion/developers/adding-a-keyboard/)).
+- Say there what you'd like to build and how, and wait until a maintainer has agreed on the approach and the steps. If the feature is already planned, you'll hear it there, and your measurements can go into that work.
+- Larger work lands as a series of small pull requests agreed on in the discussion, not as one.
+- A pull request of this kind that wasn't discussed first may be closed, with the reason. What it measured is still used, and credited.
+
+Measurements are welcome on their own, without any code: commands, answers and captures from a keyboard you own. Share them in [Ideas](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/ideas), written up as [below](#working-with-the-keyboard). When Keymotion uses them, you are credited in the [protocol reference](/keymotion/developers/protocol/) and the changelog.
 
 ## Set up
 
@@ -70,10 +82,17 @@ Commands that write the keyboard's permanent memory refuse to run without `--yes
 | `beta/X.Y.Z-beta.N` | A beta: a pre-release cut from `develop`, tagged `vX.Y.Z-beta.N` and never merged ([below](#beta-pre-release)). |
 
 - Work on a short-lived branch from `develop`, named in lowercase English with hyphens: `feature/keymap-editor`, `fix/mirror-gamma`, `docs/…`, `chore/…`.
-- Open the pull request against **`develop`**: GitHub offers `main`, the default branch, so change the base. Keep it to one change. It is squash-merged once CI is green.
-- In the description, say what changed, why, and how you tested it.
-- If people will see the change, add a line under **Unreleased** in `CHANGELOG.md`, and update the user guide in `site/` in English and Turkish. The Russian and Chinese pages are kept up to date by the maintainer: say in the pull request which pages changed.
+- Open the pull request against **`develop`**: GitHub offers `main`, the default branch, so change the base. Link the discussion where it was agreed.
+- Keep it to one change: leave out code, experiments and files the change doesn't use, and changes to unrelated parts. If it grows past a few hundred lines, split it into the steps agreed in the discussion.
+- In the description, say what changed, why, and how you tested it: which keyboard, firmware version and connection mode.
 - If the change alters behavior, try it in the running app, not only in tests.
+- Using AI tools is fine, but you are the author: you have read every line, can explain it, and tested it yourself.
+- If people will see the change:
+  - Add each new app text to `app/src/lib/i18n/en.ts` and `tr.ts`. Russian (`ru.ts`) and Chinese (`zh-CN.ts`) show English for a missing text until the maintainer translates it.
+  - Update the user guide in `site/` in English and Turkish. The maintainer keeps the Russian and Chinese pages up to date: say in the pull request which pages changed.
+  - Add a line under **Unreleased** in `CHANGELOG.md` and `CHANGELOG.tr.md`. The maintainer adds the Russian and Chinese lines.
+  - If you don't write Turkish, write English only and say so: the maintainer adds the Turkish.
+- For a first pull request, GitHub waits for a maintainer to start CI. The maintainer reviews it, may ask for changes or for it to be split, and squash-merges it once CI is green. A pull request that doesn't fit the project is closed with the reason.
 - Commit messages are in English. The first line is in the imperative and at most 72 characters; the body says why.
 - Never commit personal data: Bluetooth addresses, local paths with your user name, calendar addresses, keys.
 
@@ -185,7 +204,7 @@ Blank issues are turned off; every issue starts from a form:
 - **Keyboard support request** (`keyboard.yml`): see [Supporting another keyboard](/keymotion/developers/adding-a-keyboard/).
 - **Idea or improvement** (`idea.yml`).
 
-Questions and loose ideas go to [Discussions](https://github.com/cebersaban44-rgb/keymotion/discussions). Security problems are reported privately, never in a public issue: see [SECURITY.md](https://github.com/cebersaban44-rgb/keymotion/blob/develop/SECURITY.md). Taking part means accepting the [code of conduct](https://github.com/cebersaban44-rgb/keymotion/blob/develop/CODE_OF_CONDUCT.md).
+Questions go to [Q&A](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) in Discussions. [Ideas](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/ideas) has a form for an idea, a plan to build one and measurements: it is where a new feature is agreed before any code ([above](#talk-first-then-write-code)). Security problems are reported privately, never in a public issue: see [SECURITY.md](https://github.com/cebersaban44-rgb/keymotion/blob/develop/SECURITY.md). Taking part means accepting the [code of conduct](https://github.com/cebersaban44-rgb/keymotion/blob/develop/CODE_OF_CONDUCT.md).
 
 ## License
 
