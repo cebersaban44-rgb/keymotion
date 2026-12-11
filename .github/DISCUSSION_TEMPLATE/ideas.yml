@@ -1,0 +1,53 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas are welcome, and so are measurements on their own. *Türkçe yazabilirsiniz. Можно писать по-русски. 可以用中文填写。*
+
+        **Would you like to build it yourself?** Describe your plan here first and wait for a maintainer's reply before you write code. Keymotion writes to the permanent memory of people's keyboards, so every feature goes through a plan, measurements on a real keyboard and small steps ([Contributing](https://github.com/cebersaban44-rgb/keymotion/blob/develop/CONTRIBUTING.md)). If it is already planned, you'll hear it here, and your measurements can go into that work, with credit.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Keymotion to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it help you with?
+      description: The situation where you'd use it.
+    validations:
+      required: false
+  - type: dropdown
+    id: help
+    attributes:
+      label: Would you like to help with it?
+      multiple: true
+      options:
+        - No, it's just an idea
+        - I'd like to build it
+        - I have measurements to share
+    validations:
+      required: false
+  - type: input
+    id: keyboard
+    attributes:
+      label: Keyboard, firmware version and connection mode
+      description: The **Connection** page in Keymotion shows them. Only if it is about a keyboard.
+      placeholder: AJAZZ AK980 PRO, firmware 1.06, USB cable
+    validations:
+      required: false
+  - type: textarea
+    id: plan
+    attributes:
+      label: How would you build it?
+      description: Only if you'd like to build it. The steps, the parts of the code it touches and how you would test it. Short is fine; the steps are agreed here before any code.
+    validations:
+      required: false
+  - type: textarea
+    id: measurements
+    attributes:
+      label: Measurements
+      description: For each command, the date, the firmware version, the tool, what was sent, what came back and what the keyboard did. Measure only on a keyboard you own, and never touch firmware or bootloader paths.
+    validations:
+      required: false
