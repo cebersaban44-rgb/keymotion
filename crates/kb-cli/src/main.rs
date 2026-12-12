@@ -2,7 +2,9 @@
 //!
 //! `effect`, `per-key`, `keymap`, `macros`, `screen-test`, `screen-gif` and
 //! `direction-probe` write the keyboard's flash, and all need `--yes`. `live` and `live-probe` stream RAM-only real-time LED frames;
-//! `clock` sets the keyboard clock; everything else only reads. Flash-writing commands are added only after
+//! `clock` sets the keyboard clock; `dongle-battery` and `dongle-info` send
+//! the 2.4 GHz receiver one read-only request each (`20 01`, `02 00`);
+//! everything else only reads. Flash-writing commands are added only after
 //! they are verified on the hardware.
 //!
 //! Like the app, every packet passes `kb_protocol::sonix::guard`, a channel
@@ -12,6 +14,7 @@
 //! model file has not listed: measuring a new firmware is what it is for,
 //! and `--yes` is the confirmation for flash writes.
 
+mod dongle;
 mod motion;
 mod png;
 
@@ -53,7 +56,25 @@ enum Cmd {
         /// How long to listen, in seconds.
         #[arg(long, default_value_t = 20)]
         seconds: u64,
+        /// Listen to the 2.4 GHz receiver's vendor collections instead
+        /// (FF60, FF59, FFFF); still sends nothing.
+        #[arg(long)]
+        dongle: bool,
     },
+    /// Ask the 2.4 GHz receiver for the battery level (`20 01`, reads
+    /// only; the stock driver sends it every 15 s) and print the raw reply.
+    /// Keymotion must be closed.
+    DongleBattery {
+        /// How many times to ask.
+        #[arg(long, default_value_t = 1)]
+        count: u32,
+        /// Seconds between two requests (at least 1).
+        #[arg(long, default_value_t = 15)]
+        interval: u64,
+    },
+    /// Ask the 2.4 GHz receiver about the keyboard behind it (`02 00`,
+    /// reads only) and print the raw reply. Keymotion must be closed.
+    DongleInfo,
     /// Read the colours currently shown on the keys (`04 F5`, read-only).
     ReadColors {
         /// Read N times on the same handle (diagnostics).
@@ -181,6 +202,27 @@ enum Cmd {
         #[arg(long)]
         yes: bool,
     },
+    /// Store the settings page (`04 17`, captured from AJAZZ's driver):
+    /// sleep time, key response level and the Windows key / Alt+F4 /
+    /// Alt+Tab locks. The whole page is written every time; unspecified
+    /// options take the driver's defaults (5min, level 2, nothing locked).
+    /// WRITES FLASH; needs --yes.
+    Settings {
+        /// never | 1min | 5min | 30min
+        #[arg(long, default_value = "5min")]
+        sleep: String,
+        /// 1–5 (the driver's "Key Response Time" level).
+        #[arg(long, default_value_t = 2)]
+        response: u8,
+        #[arg(long)]
+        lock_win: bool,
+        #[arg(long)]
+        lock_alt_f4: bool,
+        #[arg(long)]
+        lock_alt_tab: bool,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Store a firmware lighting effect. WRITES FLASH; needs --yes.
     Effect {
         /// Effect id (see `kb effects`). Default: factory "Rolling".
@@ -213,7 +255,10 @@ fn main() -> Result<()> {
     match cli.cmd {
         Cmd::List => list(),
         Cmd::HidAll => hid_all(),
-        Cmd::Listen { seconds } => listen(seconds),
+        Cmd::Listen { seconds, dongle: true } => listen_dongle(seconds),
+        Cmd::Listen { seconds, dongle: false } => listen(seconds),
+        Cmd::DongleBattery { count, interval } => dongle_battery(count, interval),
+        Cmd::DongleInfo => dongle_info(),
         Cmd::Descriptors => descriptors(),
         Cmd::Battery => battery(),
         Cmd::Models => models(),
@@ -303,6 +348,26 @@ fn main() -> Result<()> {
         Cmd::Macros { specs, delay, yes } => {
             anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");
             macros(&specs, delay)
+        }
+        Cmd::Settings { sleep, response, lock_win, lock_alt_f4, lock_alt_tab, yes } => {
+            use kb_protocol::sonix::settings::{KeyboardSettings, Sleep};
+            anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");
+            let settings = KeyboardSettings {
+                sleep: Sleep::parse(&sleep).context("uyku: never, 1min, 5min ya da 30min")?,
+                response_level: response,
+                lock_windows_key: lock_win,
+                lock_alt_f4,
+                lock_alt_tab,
+            };
+            let (mut drv, model) = open_command()?;
+            let started = std::time::Instant::now();
+            drv.write_settings(&settings)?;
+            println!(
+                "{}: ayarlar kaydedildi (sağlama toplamı doğrulandı), {} ms: {settings:?}",
+                model.name,
+                started.elapsed().as_millis()
+            );
+            Ok(())
         }
         Cmd::Effect { mode, color, rainbow, brightness, speed, direction, yes } => {
             anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");
@@ -1077,6 +1142,181 @@ fn listen(seconds: u64) -> Result<()> {
         }
     }
     println!("{seconds} sn içinde {count} rapor geldi.");
+    Ok(())
+}
+
+/// Listen to the 2.4 GHz receiver's vendor collections (FF60, FF59, FFFF).
+/// Only input reports are read; nothing is written and no feature report is
+/// requested. Bluetooth reports the same IDs and is left out by its bus.
+fn listen_dongle(seconds: u64) -> Result<()> {
+    let models = catalogue().map_err(|e| anyhow::anyhow!("{e}"))?;
+    let hid = Hid::new()?;
+    let mut channels = Vec::new();
+    for iface in hid.interfaces() {
+        let Some(m) = match_interface(models, &probe(&iface)) else { continue };
+        if m.mode.kind != kb_devices::ConnectionKind::Dongle || !iface.is_vendor_defined() {
+            continue;
+        }
+        match hid.open(&iface) {
+            Ok(ch) => {
+                println!(
+                    "dinleniyor: alıcı UP=0x{:04X} U=0x{:04X} if={}",
+                    iface.usage_page, iface.usage, iface.interface_number
+                );
+                channels.push(ch);
+            }
+            Err(e) => println!("açılamadı UP=0x{:04X}: {e}", iface.usage_page),
+        }
+    }
+    anyhow::ensure!(!channels.is_empty(), "2.4 GHz alıcı bulunamadı. Alıcı takılı mı?");
+    println!("{seconds} sn dinleniyor; alıcıya hiçbir şey gönderilmiyor.");
+    let start = std::time::Instant::now();
+    let mut count = 0;
+    while start.elapsed().as_secs() < seconds {
+        for ch in &channels {
+            match ch.read_input(65, 20) {
+                Ok(raw) => {
+                    count += 1;
+                    let note = if dongle::is_left_radio(dongle::report(&raw)) {
+                        "  <- 55 FC 04 (klavye radyodan ayrıldı?)"
+                    } else {
+                        ""
+                    };
+                    println!(
+                        "{:>7} ms {} UP=0x{:04X} {}{note}",
+                        start.elapsed().as_millis(),
+                        clock_now(),
+                        ch.info().usage_page,
+                        hid::hex(&raw)
+                    );
+                }
+                Err(kb_transport::TransportError::Timeout(_)) => {}
+                Err(e) => println!("okuma hatası UP=0x{:04X}: {e}", ch.info().usage_page),
+            }
+        }
+    }
+    println!("{seconds} sn içinde {count} rapor geldi.");
+    Ok(())
+}
+
+/// The local wall-clock time, for logs a person lines up with what they did.
+fn clock_now() -> String {
+    let t = kb_core::clock::now();
+    format!("{:02}:{:02}:{:02}", t.hour, t.minute, t.second)
+}
+
+/// Open the 2.4 GHz receiver's command collection (FF60) after checking its
+/// report layout against the measured one. Refuses while another program
+/// talks to the keyboard and when more than one receiver is plugged in.
+fn open_receiver() -> Result<kb_transport::hid::HidChannel> {
+    ensure_alone()?;
+    let models = catalogue().map_err(|e| anyhow::anyhow!("{e}"))?;
+    let hid = Hid::new()?;
+    let found: Vec<HidInterface> = hid
+        .interfaces()
+        .into_iter()
+        .filter(|i| {
+            match_interface(models, &probe(i))
+                .is_some_and(|m| m.mode.kind == kb_devices::ConnectionKind::Dongle && m.role == InterfaceRole::Command)
+        })
+        .collect();
+    anyhow::ensure!(!found.is_empty(), "2.4 GHz alıcı bulunamadı. Alıcı takılı mı?");
+    anyhow::ensure!(found.len() == 1, "Birden çok alıcı takılı; hiçbir şey gönderilmedi.");
+    let ch = hid.open(&found[0]).context("alıcının komut kanalı açılamadı")?;
+    let desc = ch.report_descriptor().context("alıcının tanımlayıcısı okunamadı")?;
+    anyhow::ensure!(
+        dongle::is_receiver_command_shape(&desc) && ch.output_limit() == dongle::WIRE_LEN,
+        "alıcının rapor düzeni ölçülen 32 baytlık düzen değil; hiçbir şey gönderilmedi"
+    );
+    Ok(ch)
+}
+
+/// Send `req`, and once more if nothing answers (after a pause the first
+/// request may only wake the radio). Every report that arrives meanwhile is
+/// printed. Returns the reply without its report ID, if one came.
+fn ask(ch: &kb_transport::hid::HidChannel, req: dongle::Request, start: std::time::Instant) -> Result<Option<Vec<u8>>> {
+    while let Ok(raw) = ch.read_input(65, 0) {
+        println!("{:>7} ms kuyrukta: {}", start.elapsed().as_millis(), hid::hex(&raw));
+    }
+    for attempt in 1..=2 {
+        let wire = req.wire();
+        println!("{:>7} ms gönderildi #{attempt}: {}", start.elapsed().as_millis(), hid::hex(&wire));
+        ch.write_output(&wire).context("alıcıya yazılamadı; alıcıyı çıkarıp yeniden takın")?;
+        for _ in 0..20 {
+            match ch.read_input(65, 50) {
+                Ok(raw) => {
+                    let r = dongle::report(&raw);
+                    let tag = if dongle::answers(req, r) {
+                        "CEVAP"
+                    } else if dongle::is_left_radio(r) {
+                        "55 FC 04"
+                    } else {
+                        "başka"
+                    };
+                    println!("{:>7} ms {tag}: {}", start.elapsed().as_millis(), hid::hex(&raw));
+                    if dongle::answers(req, r) {
+                        return Ok(Some(r.to_vec()));
+                    }
+                }
+                Err(kb_transport::TransportError::Timeout(_)) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        println!("{:>7} ms cevap yok", start.elapsed().as_millis());
+    }
+    Ok(None)
+}
+
+fn checksum_label(ok: Option<bool>) -> &'static str {
+    match ok {
+        Some(true) => "doğru",
+        Some(false) => "farklı",
+        None => "kısa cevap",
+    }
+}
+
+const NO_REPLY: &str = "cevap gelmedi: klavye 2.4G'de değil, uzakta ya da uyuyor olabilir";
+
+fn dongle_battery(count: u32, interval: u64) -> Result<()> {
+    let ch = open_receiver()?;
+    let start = std::time::Instant::now();
+    let count = count.max(1);
+    for n in 1..=count {
+        if n > 1 {
+            std::thread::sleep(std::time::Duration::from_secs(interval.max(1)));
+        }
+        println!("-- pil sorusu {n}/{count} ({})", clock_now());
+        match ask(&ch, dongle::Request::Battery, start)? {
+            Some(r) => println!(
+                "   yüzde: {}  3. bayt: 0x{:02X}  toplam: {}",
+                dongle::battery_percent(&r).map_or_else(|| "bilinmiyor".to_owned(), |p| format!("%{p}")),
+                r.get(2).copied().unwrap_or(0),
+                checksum_label(dongle::checksum_ok(&r)),
+            ),
+            None => println!("   {NO_REPLY}"),
+        }
+    }
+    Ok(())
+}
+
+fn dongle_info() -> Result<()> {
+    let ch = open_receiver()?;
+    let start = std::time::Instant::now();
+    println!("-- bilgi sorusu ({})", clock_now());
+    match ask(&ch, dongle::Request::Info, start)? {
+        Some(r) => {
+            println!("   {} bayt, toplam: {}", r.len(), checksum_label(dongle::checksum_ok(&r)));
+            // What other projects found in this reply: the keyboard's VID/PID
+            // (0C45:8009, little-endian) and its firmware (0x0106).
+            for (label, needle) in
+                [("VID 0C45", [0x45, 0x0C]), ("PID 8009", [0x09, 0x80]), ("sürüm 1.06", [0x06, 0x01])]
+            {
+                let at: Vec<usize> = r.windows(2).enumerate().filter(|(_, w)| *w == needle).map(|(i, _)| i).collect();
+                println!("   {label}: {}", if at.is_empty() { "yok".to_owned() } else { format!("bayt {at:?}") });
+            }
+        }
+        None => println!("   {NO_REPLY}"),
+    }
     Ok(())
 }
 

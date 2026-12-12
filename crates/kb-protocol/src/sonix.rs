@@ -30,6 +30,7 @@ pub const COLOR_TABLE_PACKETS: usize = 9;
 pub mod keymap;
 pub mod macros;
 pub mod screen;
+pub mod settings;
 
 /// Command opcodes this project is allowed to send.
 ///
@@ -60,6 +61,9 @@ pub enum Op {
     MacroData = 0x15,
     /// Set the keyboard clock.
     Clock = 0x28,
+    /// Settings page: sleep time, key response, Win/Alt+F4/Alt+Tab locks
+    /// (captured from AJAZZ's driver, M5 2026-12-12).
+    Settings = 0x17,
     /// Screen image upload announcement (flash write on the display channel).
     ScreenUpload = 0x72,
     /// Real-time LED frame (RAM only, no flash write).
@@ -81,6 +85,7 @@ impl Op {
             0x19 => MacroBegin,
             0x15 => MacroData,
             0x28 => Clock,
+            0x17 => Settings,
             0x72 => ScreenUpload,
             0x20 => Realtime,
             _ => return None,
@@ -557,13 +562,20 @@ mod tests {
     fn guard_blocks_unknown_opcodes() {
         let mut p = header(Op::Begin, 0, 0);
         // 38 writes external flash from address 0, 1F reboots into the
-        // bootloader, 50/51 are unverified resets, 17 (keyboard options:
-        // sleep, Win lock) writes flash but has not been measured yet; it
-        // goes back on the list with its encoder once it is.
-        for op in [0x38u8, 0x1F, 0x05, 0x10, 0x12, 0x17, 0x22, 0x26, 0x50, 0x51, 0xAB, 0xE0, 0xF1, 0xF6] {
+        // bootloader, 50/51 are unverified resets. 17 (settings: sleep,
+        // response, Win/Alt+F4/Alt+Tab locks) is allowed since it was
+        // captured from AJAZZ's driver with its full layout (M5, 2026-12-12;
+        // `settings` module).
+        for op in [0x38u8, 0x1F, 0x05, 0x10, 0x12, 0x22, 0x26, 0x50, 0x51, 0xAB, 0xE0, 0xF1, 0xF6] {
             p[1] = op;
             assert_eq!(guard(&p, PacketKind::Header), Err(Blocked::Opcode(op)), "op {op:02X}");
         }
+        assert_eq!(guard(&header(Op::Settings, 1, 1), PacketKind::Header), Ok(()));
+        assert_eq!(
+            &header(Op::Settings, 1, 1)[..10],
+            &[0x04, 0x17, 0x01, 0, 0, 0, 0, 0, 0x01, 0],
+            "as the driver sends it"
+        );
         // A header must start with 04.
         assert!(guard(&[0x20, 0x01], PacketKind::Header).is_err());
     }
