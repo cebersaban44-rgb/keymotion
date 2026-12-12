@@ -202,6 +202,27 @@ enum Cmd {
         #[arg(long)]
         yes: bool,
     },
+    /// Store the settings page (`04 17`, captured from AJAZZ's driver):
+    /// sleep time, key response level and the Windows key / Alt+F4 /
+    /// Alt+Tab locks. The whole page is written every time; unspecified
+    /// options take the driver's defaults (5min, level 2, nothing locked).
+    /// WRITES FLASH; needs --yes.
+    Settings {
+        /// never | 1min | 5min | 30min
+        #[arg(long, default_value = "5min")]
+        sleep: String,
+        /// 1–5 (the driver's "Key Response Time" level).
+        #[arg(long, default_value_t = 2)]
+        response: u8,
+        #[arg(long)]
+        lock_win: bool,
+        #[arg(long)]
+        lock_alt_f4: bool,
+        #[arg(long)]
+        lock_alt_tab: bool,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Store a firmware lighting effect. WRITES FLASH; needs --yes.
     Effect {
         /// Effect id (see `kb effects`). Default: factory "Rolling".
@@ -327,6 +348,26 @@ fn main() -> Result<()> {
         Cmd::Macros { specs, delay, yes } => {
             anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");
             macros(&specs, delay)
+        }
+        Cmd::Settings { sleep, response, lock_win, lock_alt_f4, lock_alt_tab, yes } => {
+            use kb_protocol::sonix::settings::{KeyboardSettings, Sleep};
+            anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");
+            let settings = KeyboardSettings {
+                sleep: Sleep::parse(&sleep).context("uyku: never, 1min, 5min ya da 30min")?,
+                response_level: response,
+                lock_windows_key: lock_win,
+                lock_alt_f4,
+                lock_alt_tab,
+            };
+            let (mut drv, model) = open_command()?;
+            let started = std::time::Instant::now();
+            drv.write_settings(&settings)?;
+            println!(
+                "{}: ayarlar kaydedildi (sağlama toplamı doğrulandı), {} ms: {settings:?}",
+                model.name,
+                started.elapsed().as_millis()
+            );
+            Ok(())
         }
         Cmd::Effect { mode, color, rainbow, brightness, speed, direction, yes } => {
             anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");

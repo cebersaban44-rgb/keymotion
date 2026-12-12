@@ -435,6 +435,19 @@ impl<P: FeaturePort> SonixFf13<P> {
         self.acked(Op::Commit, 0, 0).map(|_| ())
     }
 
+    /// Store the settings page (sleep time, key response level, Win /
+    /// Alt+F4 / Alt+Tab locks): `04 18` → `04 17 01 … 01` → the page →
+    /// `04 02` with its byte sum checked, no `04 F0`; the flow AJAZZ's
+    /// driver uses (captured 2026-12-12, M5). **Writes flash.** The keyboard
+    /// cannot report these settings, so the caller has to remember them.
+    pub fn write_settings(&mut self, settings: &proto::settings::KeyboardSettings) -> Result<()> {
+        let data = proto::settings::settings_data(settings)?;
+        self.begin()?;
+        self.acked(Op::Settings, 1, 1)?;
+        self.data(&data)?;
+        self.commit_verified(&data)
+    }
+
     /// Upload an image or animation to the screen's GIF page: `04 18` →
     /// `04 72 01 … PAGES` → the pages on the display channel, each followed
     /// by its ack → `04 02`. Never `04 F0` (it restarts the player and
@@ -638,6 +651,22 @@ mod tests {
         assert_eq!(ops[0], (0x04, 0x18));
         assert_eq!((ops[1], w[1][9]), ((0x04, 0x28), 1), "clock header announces 1 packet");
         assert_eq!(&w[2][1..12], &[0x00, 0x01, 0x5A, 0x1A, 0x0A, 0x1D, 0x0F, 0x07, 0x20, 0x00, 0x04]);
+        assert_eq!(ops[3], (0x04, 0x02));
+    }
+
+    #[test]
+    fn settings_sequence_matches_official_flow() {
+        use kb_protocol::sonix::settings::{KeyboardSettings, Sleep};
+        let mut d = SonixFf13::new(Fake::default());
+        let s = KeyboardSettings { sleep: Sleep::OneMinute, response_level: 2, ..KeyboardSettings::driver_default() };
+        d.write_settings(&s).unwrap();
+        let w = d.into_inner().writes;
+        let ops: Vec<(u8, u8)> = w.iter().map(|r| (r[1], r[2])).collect();
+        assert_eq!(ops.len(), 4, "START, header, page, COMMIT; no APPLY");
+        assert_eq!(ops[0], (0x04, 0x18));
+        assert_eq!(&w[1][1..11], &[0x04, 0x17, 0x01, 0, 0, 0, 0, 0, 0x01, 0], "header as AJAZZ's driver sends it");
+        assert_eq!(&w[2][1..10], &[0x00, 0x01, 0, 0, 0, 0, 0x01, 0, 0x02]);
+        assert_eq!(&w[2][63..65], &[0xAA, 0x55]);
         assert_eq!(ops[3], (0x04, 0x02));
     }
 
