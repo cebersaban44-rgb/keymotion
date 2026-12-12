@@ -29,6 +29,7 @@ Keymotion writes to the permanent memory of people's keyboards, so every feature
 - **Small enough to review.** If it grows past a few hundred lines, split it into the steps agreed in the discussion.
 - **Say how you tested it:** in the running app as well as in the tests, and on which keyboard, firmware version and connection mode.
 - **You are the author.** Using AI tools is fine, but you have read every line, can explain it, and tested it yourself.
+- **A new feature starts in the feature registry** (`crates/kb-features`): its stable id, what it writes, where it works, its guide step and its guide page. The checks then show what else it needs. See [Adding a feature](https://cebersaban44-rgb.github.io/keymotion/developers/adding-a-feature/).
 - The checks must pass: `cargo fmt`, `cargo clippy -D warnings`, `cargo test --workspace`, the TypeScript build, ESLint, the `tools/check-*.mjs` scripts and `cargo deny`. CI runs all of them. For a first pull request, GitHub waits for a maintainer to start CI.
 
 ### Texts and translations

@@ -2142,6 +2142,30 @@ export const en = {
   "guide.text.failed": "The text couldn't be put together.",
   "guide.text.retry": "Try again",
   "guide.form": "In GitHub's form, answer “{question}” with “{answer}”, and paste the text into “{box}”.",
+
+  // Feature names: one per entry of the feature registry (crates/kb-features;
+  // tools/check-features.mjs checks they exist in every language).
+  "feature.lighting.effect": "Lighting effects",
+  "feature.lighting.per-key": "Per-key colors",
+  "feature.lighting.preview": "Live lighting preview",
+  "feature.mirror": "Key colors on the Overview",
+  "feature.calibration": "Color calibration",
+  "feature.keymap": "Key mapping",
+  "feature.macros": "Macros",
+  "feature.screen.picture": "Screen pictures",
+  "feature.screen.live": "Live screen",
+  "feature.clock": "Keyboard clock",
+  "feature.battery": "Battery level",
+  "feature.profiles": "Profiles",
+  "feature.profiles.by-app": "Profiles by app",
+  "feature.focus": "Focus timer",
+  "feature.gauges": "System gauges",
+  "feature.music": "Music mode",
+  "feature.reminders": "Reminders",
+  "feature.calendar": "Calendar",
+  "feature.games": "Game session",
+  "feature.agents": "AI agents",
+  "feature.backup.restore": "Keyboard backups",
 };
 
 export type MessageKey = keyof typeof en;

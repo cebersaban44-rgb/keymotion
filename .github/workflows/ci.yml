@@ -62,6 +62,12 @@ jobs:
       - name: Interface languages (dictionaries)
         run: node tools/check-i18n.mjs
 
+      # Every feature in the registry (crates/kb-features, exported to
+      # app/src/bindings/features.json) has its names, guide pages, pages
+      # and guide step.
+      - name: Feature registry
+        run: node tools/check-features.mjs
+
       - name: No vendor files
         run: node tools/check-vendor-files.mjs
 

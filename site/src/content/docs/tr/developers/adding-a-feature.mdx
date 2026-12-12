@@ -1,0 +1,60 @@
+---
+title: Özellik eklemek
+description: Özellik kaydı, yeni bir özelliğin yayından önce neye ihtiyacı olduğu ve projenin her parçasını onunla uyumlu tutan denetimler.
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+
+Keymotion'ın her özelliği tek bir yerde, **özellik kaydında** (`crates/kb-features`) listelenir. Arayüz metinleri, kullanım kılavuzu, henüz kimsenin denemediği klavyeler için rehberli deneme ve sürüm denetimleri kendi kopyalarını tutmaz, bu listeyi izler. Bunlardan birinde eksik kalan bir özellik denetimlere takılır. Böylece uygulama büyürken hiçbir şey unutulmaz.
+
+<Aside>
+Yeni bir özellik, klavye komutu ya da bağlantı modu önce bir tartışmada kararlaştırılır: [Katkıda bulunmak](/keymotion/tr/developers/contributing/) sayfasına bakın.
+</Aside>
+
+## Kayıt
+
+`crates/kb-features/src/lib.rs` içindeki `REGISTRY`'de her özelliğin bir girdisi vardır:
+
+| Alan | Anlamı |
+|---|---|
+| `id` | `lighting.effect` ya da `screen.live` gibi sabit bir kimlik. Uygulamanın dışına çıkar (model dosyaları, raporlar, kullanım sayıları), bu yüzden **asla yeniden adlandırılmaz**. |
+| `writes` | Klavyede nereye yazdığı: `flash` (ayar belleği), `live` (RAM'deki kareler), `screen` (ekranın belleği), `clock`. Hiçbir şey yazmıyorsa boş. |
+| `needs` | Gerektirdiği model yeteneği (`lighting`, `keymap`, `screen`…; [Başka bir klavyeyi desteklemek](/keymotion/tr/developers/adding-a-keyboard/) sayfasına bakın). Profiller gibi yalnız başkalarını birleştiren özelliklerde boş. |
+| `connections` | Uygulamanın onu sunduğu bağlantılar: `usb`, `dongle`, `bluetooth`. Modelin her moddaki yetenekleri bunu ayrıca daraltır. |
+| `guide_step` | Henüz kimsenin denemediği bir klavyede onu açan rehberli deneme adımı (`aaGuideRules.ts` içindeki `GUIDE_STEPS`). |
+| `via` | Üzerinden yazdığı özellikler. Onların kilitleri ve rehber adımları da geçerlidir. |
+| `pages` | Bulunduğu sayfalar (`store.ts` içindeki `PageId`). |
+| `docs` | Kullanım kılavuzu sayfası: `site/src/content/docs/guide/<slug>.mdx`. |
+| `since`, `status` | Geldiği ilk sürüm ve durumu: `experimental`, `stable` ya da `deprecated`. |
+| `usage` | Kullanım süresinin sayılıp sayılmadığı. |
+
+`cargo test` kaydı, yanında `FeatureId` türüyle birlikte arayüz ve denetimler için `app/src/bindings/features.json` dosyasına yazar. Depodaki kopya eskiyse CI başarısız olur.
+
+## Özellik eklemek
+
+<Steps>
+
+1. Kimliği `feature_ids!` listesine, girdisini `REGISTRY`'ye ekleyin. Kodun `FeatureId` üzerinde eşleştiği yerlerde derleyici karar gereken her yeri gösterir.
+
+2. Adını, `feature.<id>`, `en.ts` ve `tr.ts` dosyalarına ekleyin. Rusça ve Çince sonra gelir (o zamana kadar İngilizce görünür).
+
+3. Klavyeye yazıyorsa ona bir `guide_step` verin ya da `via` alanında üzerinden yazdığı özellikleri listeleyin. Yalnız saati yazan bir özellik ikisini de gerektirmez.
+
+4. Kullanım kılavuzu sayfasını İngilizce ve Türkçe yazın. Rusçasını ve Çincesini proje sahibi ekler.
+
+5. Başvuru klavyesinde (AK980 PRO, yazılım 1.06, kablo) çalışan uygulamada deneyin, sonra kimliğini `ajazz-ak980-pro.toml` içinde o modun `verified_features` listesine ekleyin.
+
+6. Değişiklik günlüklerinin **Unreleased** bölümüne bir satır ekleyin.
+
+</Steps>
+
+Bir özellik şunlar tamamlanınca bitmiş sayılır: kayıt girdisi; proje sahibinin onayladığı tasarım önizlemesi; metinleri; yazıyorsa rehber adımı; sanal klavye dahil testler; gerçek klavyede deneme; İngilizce ve Türkçe kullanım kılavuzu; değişiklik günlüğü satırı.
+
+## Denetimler
+
+- **Rust testleri** (`cargo test -p kb-features`): her kimliğin sırayla tek girdisi olduğu; kimliklerin küçük harf, nokta ve tireden oluştuğu; yazan her özelliğin bir rehber adımı olduğu ya da başkaları üzerinden yazdığı; her özelliğin bir sayfası, bir kılavuz sayfası ve bir sürümü olduğu; **sürüm kapısı**: bir model yeteneği üzerinden yazan her kararlı özellik başvuru klavyesinin `verified_features` listesindedir ve model dosyalarında geçen her kimlik vardır.
+- **`node tools/check-features.mjs`** (CI): İngilizce ve Türkçe ad (Rusça ve Çince uyarı verir, `--release` ile hata olur); dört site dilinde kılavuz sayfası; sayfaların, rehber adımının ve yeteneğin var olduğu; kayıtta girdisi olmayan `feature.*` metni olmadığı.
+
+## Yayından sonra
+
+Yeni bir özellik önce `experimental` olarak, Ayarlar'daki bir anahtarın arkasında çıkabilir. Sağlam olduğu görülünce `stable` olur. Kaldırılacak bir özellik önce `deprecated` işaretlenir ve kimliğini korur.

@@ -111,6 +111,7 @@ export default defineConfig({
             "developers/protocol",
             "developers/agent-cli",
             "developers/adding-a-keyboard",
+            "developers/adding-a-feature",
             "developers/microsoft-store",
           ],
         },

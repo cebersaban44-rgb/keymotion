@@ -1,0 +1,447 @@
+[
+  {
+    "id": "lighting.effect",
+    "writes": [
+      "flash"
+    ],
+    "needs": "lighting",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "effect",
+    "via": [],
+    "pages": [
+      "lighting"
+    ],
+    "docs": "lighting",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.lighting.effect"
+  },
+  {
+    "id": "lighting.per-key",
+    "writes": [
+      "flash"
+    ],
+    "needs": "per-key-rgb",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "perKey",
+    "via": [],
+    "pages": [
+      "lighting"
+    ],
+    "docs": "lighting",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.lighting.per-key"
+  },
+  {
+    "id": "lighting.preview",
+    "writes": [
+      "live"
+    ],
+    "needs": "lighting",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "live",
+    "via": [],
+    "pages": [
+      "lighting"
+    ],
+    "docs": "lighting",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.lighting.preview"
+  },
+  {
+    "id": "mirror",
+    "writes": [],
+    "needs": "lighting",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": null,
+    "via": [],
+    "pages": [
+      "overview"
+    ],
+    "docs": "overview",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": false,
+    "nameKey": "feature.mirror"
+  },
+  {
+    "id": "calibration",
+    "writes": [
+      "live"
+    ],
+    "needs": "lighting",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "live",
+    "via": [],
+    "pages": [
+      "settings"
+    ],
+    "docs": "settings",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.calibration"
+  },
+  {
+    "id": "keymap",
+    "writes": [
+      "flash"
+    ],
+    "needs": "keymap",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "keymap",
+    "via": [],
+    "pages": [
+      "keymap"
+    ],
+    "docs": "key-mapping",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.keymap"
+  },
+  {
+    "id": "macros",
+    "writes": [
+      "flash"
+    ],
+    "needs": "macros",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "macros",
+    "via": [],
+    "pages": [
+      "macros"
+    ],
+    "docs": "macros",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.macros"
+  },
+  {
+    "id": "screen.picture",
+    "writes": [
+      "screen"
+    ],
+    "needs": "screen",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "screen",
+    "via": [],
+    "pages": [
+      "screen"
+    ],
+    "docs": "screen",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.screen.picture"
+  },
+  {
+    "id": "screen.live",
+    "writes": [
+      "screen"
+    ],
+    "needs": "screen",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "screen",
+    "via": [],
+    "pages": [
+      "screen"
+    ],
+    "docs": "screen",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.screen.live"
+  },
+  {
+    "id": "clock",
+    "writes": [
+      "clock"
+    ],
+    "needs": "clock",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": null,
+    "via": [],
+    "pages": [
+      "overview",
+      "connection"
+    ],
+    "docs": "overview",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": false,
+    "nameKey": "feature.clock"
+  },
+  {
+    "id": "battery",
+    "writes": [],
+    "needs": "battery",
+    "connections": [
+      "usb",
+      "bluetooth"
+    ],
+    "guideStep": null,
+    "via": [],
+    "pages": [
+      "overview",
+      "connection"
+    ],
+    "docs": "connection",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": false,
+    "nameKey": "feature.battery"
+  },
+  {
+    "id": "profiles",
+    "writes": [
+      "flash",
+      "screen"
+    ],
+    "needs": null,
+    "connections": [
+      "usb"
+    ],
+    "guideStep": null,
+    "via": [
+      "lighting.effect",
+      "lighting.per-key",
+      "keymap",
+      "macros",
+      "screen.picture"
+    ],
+    "pages": [
+      "profiles"
+    ],
+    "docs": "profiles",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.profiles"
+  },
+  {
+    "id": "profiles.by-app",
+    "writes": [
+      "flash",
+      "live"
+    ],
+    "needs": null,
+    "connections": [
+      "usb"
+    ],
+    "guideStep": null,
+    "via": [
+      "profiles",
+      "lighting.preview"
+    ],
+    "pages": [
+      "profiles"
+    ],
+    "docs": "profiles",
+    "since": "1.2.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.profiles.by-app"
+  },
+  {
+    "id": "focus",
+    "writes": [
+      "live",
+      "screen"
+    ],
+    "needs": "lighting",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "live",
+    "via": [
+      "screen.live"
+    ],
+    "pages": [
+      "focus"
+    ],
+    "docs": "focus-timer",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.focus"
+  },
+  {
+    "id": "gauges",
+    "writes": [
+      "live"
+    ],
+    "needs": "lighting",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "live",
+    "via": [],
+    "pages": [
+      "gauges"
+    ],
+    "docs": "system-gauges",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.gauges"
+  },
+  {
+    "id": "music",
+    "writes": [
+      "live"
+    ],
+    "needs": "lighting",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "live",
+    "via": [],
+    "pages": [
+      "music"
+    ],
+    "docs": "music-mode",
+    "since": "1.2.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.music"
+  },
+  {
+    "id": "reminders",
+    "writes": [
+      "live",
+      "screen"
+    ],
+    "needs": "lighting",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "live",
+    "via": [
+      "screen.live"
+    ],
+    "pages": [
+      "reminders"
+    ],
+    "docs": "reminders",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.reminders"
+  },
+  {
+    "id": "calendar",
+    "writes": [
+      "live",
+      "screen"
+    ],
+    "needs": "lighting",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "live",
+    "via": [
+      "screen.live"
+    ],
+    "pages": [
+      "calendar"
+    ],
+    "docs": "calendar",
+    "since": "0.1.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.calendar"
+  },
+  {
+    "id": "games",
+    "writes": [
+      "live"
+    ],
+    "needs": "lighting",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "live",
+    "via": [],
+    "pages": [
+      "games"
+    ],
+    "docs": "game-session",
+    "since": "1.2.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.games"
+  },
+  {
+    "id": "agents",
+    "writes": [
+      "live",
+      "screen",
+      "flash"
+    ],
+    "needs": "lighting",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "live",
+    "via": [
+      "screen.live",
+      "profiles"
+    ],
+    "pages": [
+      "agents"
+    ],
+    "docs": "ai-agents",
+    "since": "1.2.0",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.agents"
+  },
+  {
+    "id": "backup.restore",
+    "writes": [
+      "flash",
+      "screen"
+    ],
+    "needs": null,
+    "connections": [
+      "usb"
+    ],
+    "guideStep": "restore",
+    "via": [],
+    "pages": [
+      "connection"
+    ],
+    "docs": "connection",
+    "since": "1.3.0",
+    "status": "stable",
+    "usage": false,
+    "nameKey": "feature.backup.restore"
+  }
+]
