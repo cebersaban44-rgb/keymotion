@@ -65,6 +65,7 @@ use dto::{
 use games::GamesHandle;
 use gauges::GaugesHandle;
 use kb_core::color::{LedCalibration, GAMMA_MAX, GAMMA_MIN};
+use kb_features::FeatureId;
 use live::LiveHandle;
 use music::MusicHandle;
 use now_playing::NowPlaying;
@@ -248,9 +249,11 @@ async fn screen_upload(
     // on the path every upload takes).
     let anim = lock_library(&library)?.animation(&id)?;
     let handle = device.inner().clone();
-    let (result, id) = tauri::async_runtime::spawn_blocking(move || (handle.upload_screen(id.clone(), anim), id))
-        .await
-        .map_err(|e| e.to_string())?;
+    let (result, id) = tauri::async_runtime::spawn_blocking(move || {
+        (handle.upload_screen(id.clone(), anim, FeatureId::ScreenPicture), id)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     let mut lib = lock_library(&library)?;
     let record = result.record_id.clone().unwrap_or(record_id.clone());
     match &result.error {
@@ -808,7 +811,11 @@ impl autoprofile::Host for AutoHost {
     fn write(&self, profile: &profiles::Profile) -> Result<u32, String> {
         let model = usb_model(&self.app).ok_or("no keyboard on the USB cable")?;
         let device = self.app.state::<Arc<DeviceHandle>>().inner().clone();
-        let mut writer = DeviceWriter { device: &device, config_dir: self.app.path().app_config_dir().ok() };
+        let mut writer = DeviceWriter {
+            device: &device,
+            config_dir: self.app.path().app_config_dir().ok(),
+            by: FeatureId::ProfilesByApp,
+        };
         let mut written = 0;
         let mut skipped = false;
         // Never the screen: that is a library upload, on the live budget.
@@ -1021,9 +1028,11 @@ async fn apply_effect(device: Device<'_>, request: EffectRequest) -> Result<(), 
     tracing::debug!(?request, "ipc: apply_effect");
     let settings = request.to_settings()?;
     let handle = device.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::ApplyEffect(settings, reply)))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        handle.call(|reply| Request::ApplyEffect(settings, FeatureId::LightingEffect, reply))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Store per-key colours (flash write). Runs off the main thread.
@@ -1033,7 +1042,7 @@ async fn apply_per_key(device: Device<'_>, colors: Vec<LedColor>, brightness: u8
     let colors: Vec<(u8, [u8; 3])> = colors.into_iter().map(|c| (c.led, [c.r, c.g, c.b])).collect();
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyPerKey { colors, brightness, reply })
+        handle.call(|reply| Request::ApplyPerKey { colors, brightness, by: FeatureId::LightingPerKey, reply })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1042,12 +1051,23 @@ async fn apply_per_key(device: Device<'_>, colors: Vec<LedColor>, brightness: u8
 /// Start/update (`Some`) or stop (`None`) the RAM-only live frame.
 /// `brightness` (0–5, default 5) dims after calibration with the
 /// firmware's own brightness scale, so a preview matches the saved design.
+/// `feature`: whose preview it is (the Lighting page or colour calibration).
 #[tauri::command]
-fn set_live_frame(device: Device<'_>, colors: Option<Vec<LedColor>>, brightness: Option<u8>) -> Result<(), String> {
-    tracing::trace!(keys = colors.as_ref().map(Vec::len), brightness, "ipc: set_live_frame");
+fn set_live_frame(
+    device: Device<'_>,
+    colors: Option<Vec<LedColor>>,
+    brightness: Option<u8>,
+    feature: FeatureId,
+) -> Result<(), String> {
+    tracing::trace!(
+        keys = colors.as_ref().map(Vec::len),
+        brightness,
+        feature = feature.as_str(),
+        "ipc: set_live_frame"
+    );
     let level = kb_protocol::sonix::level_factor(brightness.unwrap_or(5));
     let frame = colors.map(|c| LiveFrame { colors: c.into_iter().map(|c| (c.led, [c.r, c.g, c.b])).collect(), level });
-    device.send(Request::SetLive(frame))
+    device.send(Request::SetLive(frame, feature))
 }
 
 /// Everything a key can be assigned.
@@ -1078,7 +1098,7 @@ async fn apply_keymap(
     let entries = assignments.into_iter().map(|a| (a.led, a.action.into())).collect();
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyKeymap { layer: layer.into(), entries, base, reply })
+        handle.call(|reply| Request::ApplyKeymap { layer: layer.into(), entries, base, by: FeatureId::Keymap, reply })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1106,10 +1126,12 @@ async fn apply_macros(
     tracing::debug!(slots = slots.len(), "ipc: apply_macros");
     let slots = slots.into_iter().map(|m| m.map(Into::into)).collect();
     let handle = device.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::ApplyMacros { slots, base, reply }))
-        .await
-        .map_err(|e| e.to_string())?
-        .map(|m| MacrosState::from(&m))
+    tauri::async_runtime::spawn_blocking(move || {
+        handle.call(|reply| Request::ApplyMacros { slots, base, by: FeatureId::Macros, reply })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map(|m| MacrosState::from(&m))
 }
 
 /// Keyboard clock sync state (`clock-changed` events report updates).
@@ -1760,15 +1782,18 @@ async fn profiles_import(app: AppHandle, request: tauri::ipc::Request<'_>) -> Re
 pub(crate) struct DeviceWriter<'a> {
     pub(crate) device: &'a DeviceHandle,
     pub(crate) config_dir: Option<PathBuf>,
+    /// The feature loading the profile (a profile, a per-app profile, an
+    /// agent's `profile apply`).
+    pub(crate) by: FeatureId,
 }
 
 impl profiles::Writer for DeviceWriter<'_> {
     fn effect(&mut self, effect: kb_protocol::sonix::EffectSettings) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyEffect(effect, reply))
+        self.device.call(|reply| Request::ApplyEffect(effect, self.by, reply))
     }
 
     fn per_key(&mut self, colors: Vec<(u8, [u8; 3])>, brightness: u8) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyPerKey { colors, brightness, reply })
+        self.device.call(|reply| Request::ApplyPerKey { colors, brightness, by: self.by, reply })
     }
 
     fn keymap(
@@ -1776,11 +1801,11 @@ impl profiles::Writer for DeviceWriter<'_> {
         layer: kb_protocol::sonix::keymap::Layer,
         entries: Vec<(u8, kb_protocol::sonix::keymap::KeyAction)>,
     ) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyKeymap { layer, entries, base: None, reply }).map(|_| ())
+        self.device.call(|reply| Request::ApplyKeymap { layer, entries, base: None, by: self.by, reply }).map(|_| ())
     }
 
     fn macros(&mut self, slots: Vec<Option<settings::StoredMacro>>) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyMacros { slots, base: None, reply }).map(|_| ())
+        self.device.call(|reply| Request::ApplyMacros { slots, base: None, by: self.by, reply }).map(|_| ())
     }
 
     fn lighting_stored(&mut self, l: &profiles::ProfileLighting) -> Result<(), String> {
@@ -1807,7 +1832,8 @@ async fn profiles_load(
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let current = profile_current(&app, &model_id)?;
-        let mut writer = DeviceWriter { device: &handle, config_dir: app.path().app_config_dir().ok() };
+        let mut writer =
+            DeviceWriter { device: &handle, config_dir: app.path().app_config_dir().ok(), by: FeatureId::Profiles };
         let result = profiles::load_part(&profile, part, &current, &mut writer);
         match &result {
             Ok(r) => tracing::info!(?part, ?r, "profile part loaded"),

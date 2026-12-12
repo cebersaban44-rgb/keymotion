@@ -381,14 +381,17 @@
   {
     "id": "games",
     "writes": [
-      "live"
+      "live",
+      "screen"
     ],
     "needs": "lighting",
     "connections": [
       "usb"
     ],
     "guideStep": "live",
-    "via": [],
+    "via": [
+      "screen.live"
+    ],
     "pages": [
       "games"
     ],

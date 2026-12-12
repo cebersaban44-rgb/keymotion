@@ -12,6 +12,7 @@
 
 import { invoke as tauriInvoke, isTauri, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { listen as tauriListen, type EventCallback, type EventName, type UnlistenFn } from "@tauri-apps/api/event";
+import type { FeatureId } from "../bindings/FeatureId";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { ThemePreference } from "../bindings/ThemePreference";
 import type { UiEnvironment } from "../bindings/UiEnvironment";
@@ -350,17 +351,18 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
 }
 
 // Live frames: only the newest pending frame is sent.
-let pendingFrame: { colors: LedColor[] | null; brightness: number } | null = null;
+let pendingFrame: { feature: FeatureId; colors: LedColor[] | null; brightness: number } | null = null;
 let frameInFlight = false;
 
 /**
  * RAM-only live frame in screen colours; `null` stops the stream and the
  * keyboard reverts. `brightness` (0–5) dims after calibration with the
  * firmware's own brightness scale, so the preview matches the saved design.
+ * `feature` is whose preview it is (feature registry id).
  */
-export function setLiveFrame(colors: LedColor[] | null, brightness = 5): Promise<void> {
+export function setLiveFrame(feature: FeatureId, colors: LedColor[] | null, brightness = 5): Promise<void> {
   if (import.meta.env.DEV && !inTauri) return Promise.resolve();
-  pendingFrame = { colors, brightness };
+  pendingFrame = { feature, colors, brightness };
   if (frameInFlight) return Promise.resolve();
   frameInFlight = true;
   return serial(async () => {
@@ -368,7 +370,7 @@ export function setLiveFrame(colors: LedColor[] | null, brightness = 5): Promise
       while (pendingFrame) {
         const next = pendingFrame;
         pendingFrame = null;
-        await invoke("set_live_frame", { colors: next.colors, brightness: next.brightness });
+        await invoke("set_live_frame", { colors: next.colors, brightness: next.brightness, feature: next.feature });
       }
     } finally {
       frameInFlight = false;

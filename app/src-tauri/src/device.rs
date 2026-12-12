@@ -47,6 +47,7 @@ use kb_core::color::LedCalibration;
 use kb_core::conflicts::Conflict;
 use kb_core::detect::BlePeer;
 use kb_devices::{ConnectionKind, ModeSpec, Model, Protocol};
+use kb_features::FeatureId;
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
 use kb_protocol::sonix::screen::ScreenAnimation;
 use kb_protocol::sonix::{EffectSettings, Rgb};
@@ -226,20 +227,28 @@ pub fn write_gate_for(
 /// Log a refused write, and for an untested firmware tell the UI, so it can
 /// ask the user even when the write came from the background (the live
 /// mode, the clock sync on connect, live lights on an "AA" keyboard).
-fn note_block(app: &Ui, kind: WriteKind, block: &WriteBlock, wired: usize) {
+fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlock, wired: usize) {
+    let feature = by.map_or("-", FeatureId::as_str);
     match block {
         WriteBlock::UnverifiedFirmware(v) => {
-            tracing::warn!(firmware = %v, ?kind, "write waits for the user: firmware not tested");
+            tracing::warn!(firmware = %v, ?kind, feature, "write waits for the user: firmware not tested");
             let _ = app.emit(EVENT_FIRMWARE_UNVERIFIED, v);
         }
-        WriteBlock::SeveralKeyboards => tracing::warn!(keyboards = wired, "write refused: several keyboards"),
+        WriteBlock::SeveralKeyboards => {
+            tracing::warn!(keyboards = wired, feature, "write refused: several keyboards")
+        }
         WriteBlock::Program(_) => {}
         // The reasons went to the log once, with the read (aa.rs `connect`).
         WriteBlock::NotSane(why) => {
-            tracing::info!(?kind, reasons = why.len(), "write refused: the keyboard does not look as expected");
+            tracing::info!(
+                ?kind,
+                feature,
+                reasons = why.len(),
+                "write refused: the keyboard does not look as expected"
+            );
         }
         WriteBlock::NoBackup(_) => {
-            tracing::info!(?kind, "write refused: {}", crate::diagnostics::cut(&block.to_string(), 300));
+            tracing::info!(?kind, feature, "write refused: {}", crate::diagnostics::cut(&block.to_string(), 300));
         }
     }
 }
@@ -330,16 +339,22 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// Every request that writes to the keyboard says which feature asked for it
+/// (`by`, the feature registry's id), so refusals, usage counts and a
+/// feature's kill switch can tell them apart. A write without one does not
+/// compile. The clock sync and a backup restore are their own features.
 pub enum Request {
     Refresh,
-    ApplyEffect(EffectSettings, Reply<()>),
+    ApplyEffect(EffectSettings, FeatureId, Reply<()>),
     ApplyPerKey {
         colors: Vec<(u8, Rgb)>,
         brightness: u8,
+        by: FeatureId,
         reply: Reply<()>,
     },
-    /// `Some` starts/updates the live frame, `None` stops streaming.
-    SetLive(Option<LiveFrame>),
+    /// `Some` starts/updates the live frame, `None` stops streaming. The
+    /// feature is the preview's owner (the Lighting page, calibration).
+    SetLive(Option<LiveFrame>, FeatureId),
     /// One background light layer (see [`LightLayer`]): streamed while no
     /// UI preview (`SetLive`) is set. `None` takes the layer away.
     SetLayer(LightLayer, Option<LiveFrame>),
@@ -371,6 +386,7 @@ pub enum Request {
         layer: Layer,
         entries: Vec<(u8, KeyAction)>,
         base: Option<String>,
+        by: FeatureId,
         reply: Reply<StoredKeymap>,
     },
     /// Write every macro of the USB keyboard (flash) and record them with
@@ -379,6 +395,7 @@ pub enum Request {
     ApplyMacros {
         slots: Vec<Option<StoredMacro>>,
         base: Option<String>,
+        by: FeatureId,
         reply: Reply<StoredMacros>,
     },
     /// Describe an unsupported keyboard for a support request: its ids,
@@ -393,6 +410,7 @@ pub enum Request {
     UploadScreen {
         id: String,
         anim: Box<ScreenAnimation>,
+        by: FeatureId,
         reply: mpsc::Sender<ScreenUploadResult>,
     },
     /// Whether a write to the keyboard's memory would be refused now, and
@@ -420,7 +438,7 @@ impl Request {
     /// The slot a `SetLive` or `SetLayer` sets (with a frame or `None`).
     fn frame_slot(&self) -> Option<FrameSlot> {
         match self {
-            Self::SetLive(_) => Some(FrameSlot::Live),
+            Self::SetLive(..) => Some(FrameSlot::Live),
             Self::SetLayer(layer, _) => Some(FrameSlot::Layer(*layer)),
             _ => None,
         }
@@ -443,7 +461,7 @@ impl Request {
             | Self::UploadScreen { .. }
             | Self::RestoreKeyboard { .. } => true,
             Self::Refresh
-            | Self::SetLive(_)
+            | Self::SetLive(..)
             | Self::SetLayer(..)
             | Self::SetQuiet(_)
             | Self::SetGameTried(_)
@@ -555,6 +573,23 @@ pub enum LightLayer {
     Alerts,
     Reminders,
     Nudges,
+}
+
+impl LightLayer {
+    /// The feature (feature registry) that draws this layer. Every layer is
+    /// named, so a new one has to say whose it is.
+    pub fn feature(self) -> FeatureId {
+        match self {
+            Self::Profile => FeatureId::ProfilesByApp,
+            Self::Gauges | Self::Alerts => FeatureId::Gauges,
+            Self::Music => FeatureId::Music,
+            Self::Game => FeatureId::Games,
+            Self::Timer => FeatureId::Focus,
+            Self::Agent => FeatureId::Agents,
+            Self::Reminders => FeatureId::Calendar,
+            Self::Nudges => FeatureId::Reminders,
+        }
+    }
 }
 
 /// A game wants the keyboard left alone (the game session's quiet mode).
@@ -1035,11 +1070,11 @@ impl DeviceHandle {
     }
 
     /// Upload to the screen and wait (long) for the outcome.
-    pub fn upload_screen(&self, id: String, anim: ScreenAnimation) -> ScreenUploadResult {
+    pub fn upload_screen(&self, id: String, anim: ScreenAnimation, by: FeatureId) -> ScreenUploadResult {
         let (tx, rx) = mpsc::channel();
         self.uploads.queued(&id);
         let label = id.clone();
-        if let Err(e) = self.send(Request::UploadScreen { id, anim: Box::new(anim), reply: tx }) {
+        if let Err(e) = self.send(Request::UploadScreen { id, anim: Box::new(anim), by, reply: tx }) {
             self.uploads.unqueued(&label);
             return ScreenUploadResult { record_id: None, flash_written: false, error: Some(e) };
         }
@@ -1222,6 +1257,10 @@ struct Actor {
     /// The flash write in progress (shared with [`DeviceHandle`]).
     flash: FlashState,
     screen_hook: ScreenWriteHook,
+    /// The feature whose request is being handled (refusals name it).
+    write_by: Option<FeatureId>,
+    /// The feature that owns the live preview (`SetLive`).
+    live_by: FeatureId,
 }
 
 impl Actor {
@@ -1238,6 +1277,8 @@ impl Actor {
         Self {
             flash: FlashState::new(app.clone()),
             screen_hook: Box::new(|_: ScreenWriteStep<'_>| Ok(())),
+            write_by: None,
+            live_by: FeatureId::LightingPreview,
             app,
             shared,
             // Set by `spawn`.
@@ -1364,20 +1405,23 @@ impl Actor {
                 self.batteries.clear();
                 self.next_enumerate = Instant::now();
             }
-            Request::ApplyEffect(mut settings, reply) => {
+            Request::ApplyEffect(mut settings, by, reply) => {
+                self.write_by = Some(by);
                 let _write = self.flash.begin(FlashWrite::Settings);
                 settings.color = self.calibration.apply(settings.color);
                 let r = self.may_write().and_then(|()| self.with_command(|d| d.apply_effect(&settings)));
                 let _ = reply.send(r);
             }
-            Request::ApplyPerKey { colors, brightness, reply } => {
+            Request::ApplyPerKey { colors, brightness, by, reply } => {
+                self.write_by = Some(by);
                 let _write = self.flash.begin(FlashWrite::Settings);
                 let cal = self.calibration;
                 let colors: Vec<(u8, Rgb)> = colors.into_iter().map(|(l, c)| (l, cal.apply(c))).collect();
                 let r = self.may_write().and_then(|()| self.with_command(|d| d.apply_per_key(colors, brightness)));
                 let _ = reply.send(r);
             }
-            Request::SetLive(frame) => {
+            Request::SetLive(frame, by) => {
+                self.live_by = by;
                 if let Some(f) = &frame {
                     let lit: Vec<String> = f
                         .colors
@@ -1394,7 +1438,14 @@ impl Actor {
                     (None, Some(_)) => {
                         tracing::debug!("live stream stopped; keyboard reverts to its saved effect")
                     }
-                    (Some(f), None) => tracing::debug!(leds = f.colors.len(), level = f.level, "live stream started"),
+                    (Some(f), None) => {
+                        tracing::debug!(
+                            leds = f.colors.len(),
+                            level = f.level,
+                            feature = self.live_by.as_str(),
+                            "live stream started"
+                        )
+                    }
                     _ => {}
                 }
                 self.live = frame;
@@ -1404,8 +1455,17 @@ impl Actor {
                 let was_streaming = self.streaming();
                 let slot = self.layers.slot(layer);
                 match (&frame, &slot) {
-                    (None, Some(_)) => tracing::debug!(?layer, "light layer stopped"),
-                    (Some(f), None) => tracing::debug!(?layer, leds = f.colors.len(), "light layer started"),
+                    (None, Some(_)) => {
+                        tracing::debug!(?layer, feature = layer.feature().as_str(), "light layer stopped")
+                    }
+                    (Some(f), None) => {
+                        tracing::debug!(
+                            ?layer,
+                            feature = layer.feature().as_str(),
+                            leds = f.colors.len(),
+                            "light layer started"
+                        )
+                    }
                     _ => {}
                 }
                 *slot = frame;
@@ -1450,6 +1510,7 @@ impl Actor {
                 self.next_live = Instant::now();
             }
             Request::SyncClock(reply) => {
+                self.write_by = Some(FeatureId::Clock);
                 let r = self.sync_clock().map(|_| self.clock);
                 let _ = reply.send(r);
             }
@@ -1477,11 +1538,13 @@ impl Actor {
                 }
                 let _ = reply.send(self.store_clock().map(|_| self.clock));
             }
-            Request::ApplyKeymap { layer, entries, base, reply } => {
+            Request::ApplyKeymap { layer, entries, base, by, reply } => {
+                self.write_by = Some(by);
                 let _write = self.flash.begin(FlashWrite::Settings);
                 let _ = reply.send(self.apply_keymap(layer, entries, base));
             }
-            Request::ApplyMacros { slots, base, reply } => {
+            Request::ApplyMacros { slots, base, by, reply } => {
+                self.write_by = Some(by);
                 let _write = self.flash.begin(FlashWrite::Settings);
                 let _ = reply.send(self.apply_macros(slots, base));
             }
@@ -1491,15 +1554,20 @@ impl Actor {
             Request::WriteBlocked(reply) => {
                 let _ = reply.send(Ok(self.gate_block(WriteKind::Memory)));
             }
-            Request::UploadScreen { id, anim, reply } => {
+            Request::UploadScreen { id, anim, by, reply } => {
+                self.write_by = Some(by);
                 let _write = self.flash.begin(FlashWrite::Screen);
                 let _ = reply.send(self.upload_screen(&id, &anim));
             }
             Request::RestoreKeyboard { file, color, reply } => {
+                self.write_by = Some(FeatureId::BackupRestore);
                 let _write = self.flash.begin(FlashWrite::Settings);
                 let _ = reply.send(self.restore_keyboard(&file, color));
             }
         }
+        // Writes the actor starts on its own (the clock sync on connect, live
+        // frames) are no one's request.
+        self.write_by = None;
     }
 
     /// The automatic clock sync, when it is due: not during a game that
@@ -1989,7 +2057,7 @@ impl Actor {
         // Without a keyboard on the cable the write fails on its own.
         self.command_path.as_ref()?;
         let block = write_gate_for(kind, self.wired, self.read_only(), self.firmware_check(), self.programs)?;
-        note_block(&self.app, kind, &block, self.wired);
+        note_block(&self.app, kind, self.write_by, &block, self.wired);
         Some(block)
     }
 
@@ -2450,6 +2518,18 @@ fn read_battery(_address: u64) -> Option<Battery> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_light_layer_belongs_to_a_live_feature() {
+        use kb_features::{spec_of, Write};
+        use LightLayer::*;
+        for layer in [Profile, Gauges, Music, Game, Timer, Agent, Alerts, Reminders, Nudges] {
+            assert!(
+                spec_of(layer.feature()).writes.contains(&Write::Live),
+                "{layer:?}: its feature writes live frames"
+            );
+        }
+    }
+
     use super::*;
 
     fn frame(keys: &[(u8, u8)], level: f32) -> LiveFrame {
@@ -2791,11 +2871,16 @@ mod tests {
     fn upload(id: &str) -> Request {
         let pages = vec![(kb_protocol::sonix::screen::Frame::filled(0), 10)];
         let anim = ScreenAnimation::new(pages).expect("one frame");
-        Request::UploadScreen { id: id.into(), anim: Box::new(anim), reply: mpsc::channel().0 }
+        Request::UploadScreen {
+            id: id.into(),
+            anim: Box::new(anim),
+            by: FeatureId::ScreenPicture,
+            reply: mpsc::channel().0,
+        }
     }
 
     fn per_key(brightness: u8) -> Request {
-        Request::ApplyPerKey { colors: Vec::new(), brightness, reply: mpsc::channel().0 }
+        Request::ApplyPerKey { colors: Vec::new(), brightness, by: FeatureId::LightingPerKey, reply: mpsc::channel().0 }
     }
 
     /// What a request is, to compare queues (requests hold replies).
@@ -2803,8 +2888,8 @@ mod tests {
         match r {
             Request::SetLayer(l, Some(f)) => format!("{l:?}={}", f.colors[0].1[0]),
             Request::SetLayer(l, None) => format!("{l:?}=off"),
-            Request::SetLive(Some(f)) => format!("live={}", f.colors[0].1[0]),
-            Request::SetLive(None) => "live=off".into(),
+            Request::SetLive(Some(f), _) => format!("live={}", f.colors[0].1[0]),
+            Request::SetLive(None, _) => "live=off".into(),
             Request::SetQuiet(q) => format!("quiet={q:?}"),
             Request::SetGameTried(on) => format!("tried={on}"),
             Request::SetAgentInQuiet(on) => format!("agent-in-quiet={on}"),
@@ -2838,7 +2923,7 @@ mod tests {
 
     #[test]
     fn each_layer_and_the_preview_keep_their_newest_in_order() {
-        let preview = |v| Request::SetLive(Some(frame(&[(1, v)], 1.0)));
+        let preview = |v| Request::SetLive(Some(frame(&[(1, v)], 1.0)), FeatureId::LightingPreview);
         let queue = vec![
             layer(LightLayer::Music, 1),
             layer(LightLayer::Game, 1),
@@ -2846,7 +2931,7 @@ mod tests {
             layer(LightLayer::Music, 2),
             Request::SetGameTried(true),
             layer(LightLayer::Game, 2),
-            Request::SetLive(None),
+            Request::SetLive(None, FeatureId::LightingPreview),
             Request::SetClockAuto(true, mpsc::channel().0),
             layer(LightLayer::Gauges, 1),
         ];
@@ -2909,7 +2994,7 @@ mod tests {
     impl Held {
         fn apply(&mut self, r: &Request) {
             match r {
-                Request::SetLive(f) => self.live = f.clone(),
+                Request::SetLive(f, _) => self.live = f.clone(),
                 Request::SetLayer(l, f) => *self.layers.slot(*l) = f.clone(),
                 Request::SetQuiet(q) => self.quiet = *q,
                 Request::SetGameTried(on) => self.tried = *on,
@@ -2947,7 +3032,7 @@ mod tests {
                     0..=7 => layer(Music, v),
                     8 | 9 => layer(pick, v),
                     10 => Request::SetLayer(pick, None),
-                    11 => Request::SetLive((next(2) == 0).then(|| frame(&[(1, v)], 1.0))),
+                    11 => Request::SetLive((next(2) == 0).then(|| frame(&[(1, v)], 1.0)), FeatureId::LightingPreview),
                     12 => Request::SetQuiet([Quiet::Off, Quiet::ButReminders, Quiet::All][next(3) as usize]),
                     13 => Request::SetGameTried(next(2) == 0),
                     14 => Request::SyncClock(mpsc::channel().0),
@@ -3078,7 +3163,12 @@ mod tests {
         fn upload(a: &mut Actor, id: &str) -> ScreenUploadResult {
             let (tx, rx) = mpsc::channel();
             let anim = ScreenAnimation::still(kb_protocol::sonix::screen::test_pattern());
-            a.handle(Request::UploadScreen { id: id.into(), anim: Box::new(anim), reply: tx });
+            a.handle(Request::UploadScreen {
+                id: id.into(),
+                anim: Box::new(anim),
+                by: FeatureId::ScreenPicture,
+                reply: tx,
+            });
             rx.try_recv().expect("answered")
         }
 
@@ -3132,22 +3222,28 @@ mod tests {
         fn every_write_asks_the_firmware_question_then_goes() {
             let dir = TempDir::new("actor-writes");
             let (mut a, sim) = actor(&dir.0, "");
-            let e = call(&mut a, |r| Request::ApplyEffect(settings(), r)).unwrap_err();
+            let e = call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap_err();
             assert_eq!(e, "untested keyboard firmware 3.01");
             assert_eq!(writes(&sim), 0);
             a.handle(Request::ConfirmFirmware("3.01".into()));
 
-            call(&mut a, |r| Request::ApplyEffect(settings(), r)).unwrap();
+            call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap();
             assert_eq!(sim.state().effect[0], 2);
             let esc = Sim::model().geometry.as_ref().unwrap().keys[0].led;
-            call(&mut a, |reply| Request::ApplyPerKey { colors: vec![(esc, [7, 8, 9])], brightness: 5, reply })
-                .unwrap();
+            call(&mut a, |reply| Request::ApplyPerKey {
+                colors: vec![(esc, [7, 8, 9])],
+                brightness: 5,
+                by: FeatureId::LightingPerKey,
+                reply,
+            })
+            .unwrap();
             assert_eq!(sim.state().effect[0], kb_protocol::aa::effect::MODE_PER_KEY);
             let a_key = Sim::model().geometry.as_ref().unwrap().keys.iter().find(|k| k.id == "a").unwrap().led;
             let stored = call(&mut a, |reply| Request::ApplyKeymap {
                 layer: Layer::Base,
                 entries: vec![(a_key, KeyAction::key(0x05))],
                 base: None,
+                by: FeatureId::Keymap,
                 reply,
             })
             .unwrap();
@@ -3159,7 +3255,7 @@ mod tests {
                 crate::settings::StoredStep(MacroStep::new(StepKind::KeyUp, 4, 20)),
             ];
             let slots = vec![Some(StoredMacro { name: "x".into(), steps })];
-            call(&mut a, |reply| Request::ApplyMacros { slots, base: None, reply }).unwrap();
+            call(&mut a, |reply| Request::ApplyMacros { slots, base: None, by: FeatureId::Macros, reply }).unwrap();
             assert!(!sim.state().sent(cmd::SET_MACROS).is_empty());
             call(&mut a, Request::SyncClock).unwrap();
             assert!(sim.state().clock.is_some());
@@ -3182,22 +3278,28 @@ mod tests {
             assert_eq!(writes(&sim), 0, "nothing written by connecting");
 
             // Firmware 1.29 was never tried: the first write asks, once.
-            let e = call(&mut a, |r| Request::ApplyEffect(settings(), r)).unwrap_err();
+            let e = call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap_err();
             assert_eq!(e, "untested keyboard firmware 1.29");
             assert_eq!(writes(&sim), 0);
             a.handle(Request::ConfirmFirmware("1.29".into()));
 
-            call(&mut a, |r| Request::ApplyEffect(settings(), r)).unwrap();
+            call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap();
             assert_eq!(sim.state().effect[0], 2);
             let keys = &Sim::v2_pro_model().geometry.as_ref().unwrap().keys;
             let led = |id: &str| keys.iter().find(|k| k.id == id).unwrap().led;
-            call(&mut a, |reply| Request::ApplyPerKey { colors: vec![(led("esc"), [7, 8, 9])], brightness: 5, reply })
-                .unwrap();
+            call(&mut a, |reply| Request::ApplyPerKey {
+                colors: vec![(led("esc"), [7, 8, 9])],
+                brightness: 5,
+                by: FeatureId::LightingPerKey,
+                reply,
+            })
+            .unwrap();
             assert_eq!(kb_protocol::aa::perkey::get(&sim.state().per_key, 0), [7, 8, 9], "Esc is slot 0");
             let stored = call(&mut a, |reply| Request::ApplyKeymap {
                 layer: Layer::Base,
                 entries: vec![(led("a"), KeyAction::key(0x05))],
                 base: None,
+                by: FeatureId::Keymap,
                 reply,
             })
             .unwrap();
@@ -3210,7 +3312,7 @@ mod tests {
                 crate::settings::StoredStep(MacroStep::new(StepKind::KeyUp, 4, 20)),
             ];
             let slots = vec![Some(StoredMacro { name: "x".into(), steps })];
-            call(&mut a, |reply| Request::ApplyMacros { slots, base: None, reply }).unwrap();
+            call(&mut a, |reply| Request::ApplyMacros { slots, base: None, by: FeatureId::Macros, reply }).unwrap();
             assert!(!sim.state().sent(cmd::SET_MACROS).is_empty());
             call(&mut a, Request::SyncClock).unwrap();
             assert!(sim.state().clock.is_some());
@@ -3226,11 +3328,29 @@ mod tests {
                 a.handle(Request::ConfirmFirmware("3.01".into()));
                 assert!(info(&a).aa_status.unwrap().read_only.is_some(), "{faults}");
                 let refused = [
-                    call(&mut a, |r| Request::ApplyEffect(settings(), r)).unwrap_err(),
-                    call(&mut a, |reply| Request::ApplyPerKey { colors: vec![], brightness: 5, reply }).unwrap_err(),
-                    call(&mut a, |reply| Request::ApplyKeymap { layer: Layer::Fn, entries: vec![], base: None, reply })
-                        .unwrap_err(),
-                    call(&mut a, |reply| Request::ApplyMacros { slots: vec![], base: None, reply }).unwrap_err(),
+                    call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap_err(),
+                    call(&mut a, |reply| Request::ApplyPerKey {
+                        colors: vec![],
+                        brightness: 5,
+                        by: FeatureId::LightingPerKey,
+                        reply,
+                    })
+                    .unwrap_err(),
+                    call(&mut a, |reply| Request::ApplyKeymap {
+                        layer: Layer::Fn,
+                        entries: vec![],
+                        base: None,
+                        by: FeatureId::Keymap,
+                        reply,
+                    })
+                    .unwrap_err(),
+                    call(&mut a, |reply| Request::ApplyMacros {
+                        slots: vec![],
+                        base: None,
+                        by: FeatureId::Macros,
+                        reply,
+                    })
+                    .unwrap_err(),
                     call(&mut a, Request::SyncClock).unwrap_err(),
                     upload(&mut a, "0123456789abcdef").error.unwrap(),
                 ];
@@ -3375,7 +3495,7 @@ mod tests {
             assert!(first.matches && first.color_known);
             assert_eq!(first.reason, KeyboardBackupReason::FirstConnect);
             assert_eq!((first.record_id.as_str(), first.firmware.as_str()), (RECORD, "3.01"));
-            call(&mut a, |r| Request::ApplyEffect(settings(), r)).unwrap();
+            call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap();
             let file = first.file.clone();
             let result =
                 call(&mut a, |reply| Request::RestoreKeyboard { file: file.clone(), color: None, reply }).unwrap();
@@ -3470,6 +3590,7 @@ mod tests {
                 layer: Layer::Base,
                 entries: vec![(d_led, KeyAction::key(0x05)), (a_led, KeyAction::key(0x06))],
                 base: None,
+                by: FeatureId::Keymap,
                 reply,
             })
             .unwrap();
@@ -3485,7 +3606,8 @@ mod tests {
                 crate::settings::StoredStep(MacroStep::new(StepKind::KeyUp, 4, 20)),
             ];
             let slots = vec![Some(StoredMacro { name: "x".into(), steps: steps.clone() })];
-            let stored = call(&mut a, |reply| Request::ApplyMacros { slots, base: None, reply }).unwrap();
+            let stored =
+                call(&mut a, |reply| Request::ApplyMacros { slots, base: None, by: FeatureId::Macros, reply }).unwrap();
             assert_eq!(stored.slots[0].as_ref().map(|m| (m.name.as_str(), m.steps.clone())), Some(("x", steps)));
             assert!(stored.written_ms.is_some() && stored.read_ms.is_some());
             assert_eq!(
@@ -3527,6 +3649,7 @@ mod tests {
                 layer: Layer::Base,
                 entries: vec![(a_led, KeyAction::key(0x06))],
                 base: source.clone(),
+                by: FeatureId::Keymap,
                 reply,
             })
             .unwrap_err();
@@ -3542,6 +3665,7 @@ mod tests {
                 layer: Layer::Base,
                 entries: vec![(a_led, KeyAction::key(0x06)), (d_led, KeyAction::key(0x05))],
                 base: k.source.clone(),
+                by: FeatureId::Keymap,
                 reply,
             })
             .unwrap();
@@ -3560,9 +3684,20 @@ mod tests {
                 )),
             ];
             let slots = vec![Some(StoredMacro { name: "x".into(), steps })];
-            call(&mut a, |reply| Request::ApplyMacros { slots: slots.clone(), base: m.clone(), reply }).unwrap();
+            call(&mut a, |reply| Request::ApplyMacros {
+                slots: slots.clone(),
+                base: m.clone(),
+                by: FeatureId::Macros,
+                reply,
+            })
+            .unwrap();
             let m = a.macros.models[RECORD].source.clone();
-            let e = call(&mut a, |reply| Request::ApplyMacros { slots: vec![], base: Some("0".into()), reply });
+            let e = call(&mut a, |reply| Request::ApplyMacros {
+                slots: vec![],
+                base: Some("0".into()),
+                by: FeatureId::Macros,
+                reply,
+            });
             assert_eq!(e.unwrap_err(), crate::aa::ERR_MACROS_CHANGED);
             assert_eq!(a.macros.models[RECORD].slots.len(), 1, "still there");
             assert_eq!(a.macros.models[RECORD].source, m);
@@ -3677,7 +3812,7 @@ mod tests {
             }
             assert_eq!(opened.load(Ordering::SeqCst), opens, "frames and the mirror wait");
             // The user's own write tries once, and says why it failed.
-            let e = call(&mut a, |r| Request::ApplyEffect(settings(), r)).unwrap_err();
+            let e = call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap_err();
             assert!(e.contains("the handle died"), "{e}");
             assert_eq!(opened.load(Ordering::SeqCst), opens + 1);
             a.send_live();

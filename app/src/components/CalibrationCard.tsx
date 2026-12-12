@@ -128,9 +128,9 @@ export function CalibrationCard() {
   const colors = useMemo(() => (geometry ? patternColors(geometry, pattern) : {}), [geometry, pattern]);
   const live = usb && pattern !== "off";
   useEffect(() => {
-    setLiveFrame(live ? toLedColors(colors) : null).catch(console.error);
+    setLiveFrame("calibration", live ? toLedColors(colors) : null).catch(console.error);
   }, [live, colors]);
-  useEffect(() => () => void setLiveFrame(null).catch(console.error), []);
+  useEffect(() => () => void setLiveFrame("calibration", null).catch(console.error), []);
 
   if (!cal || !info) return null;
 
