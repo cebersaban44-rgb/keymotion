@@ -41,6 +41,19 @@ updates:
       - dependency-name: typescript
         update-types: [version-update:semver-major, version-update:semver-minor]
 
+  # The documentation site (Astro Starlight). Without this entry, Dependabot's
+  # security updates for it went to main, which only changes at a release.
+  - package-ecosystem: npm
+    directory: /site
+    target-branch: develop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      site-minor-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: github-actions
     directory: /
     target-branch: develop
