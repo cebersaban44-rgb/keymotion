@@ -26,7 +26,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
-import type { Feature } from "../bindings/Feature";
+import type { FeatureId } from "../bindings/FeatureId";
+import { featureAvailable } from "../lib/features";
 import { connectionKey, modelTitle, percent, useT, type MessageKey } from "../lib/i18n";
 import { fmtClock, phaseColor, remainingNow, usePomodoro } from "../lib/pomodoro";
 import { looksLikeReceiver } from "../lib/newFirmware";
@@ -44,8 +45,9 @@ interface NavItem {
   id: PageId;
   label: MessageKey;
   icon: LucideIcon;
-  /** Page needs this feature, which only the USB cable gives. */
-  requires?: Feature;
+  /** Page is this feature of the registry; it is locked while the keyboard
+   *  doesn't offer what the feature needs (today only the USB cable does). */
+  feature?: FeatureId;
 }
 
 interface NavGroup {
@@ -58,9 +60,9 @@ const GROUPS: NavGroup[] = [
     title: "nav.section.device",
     items: [
       { id: "overview", label: "nav.overview", icon: LayoutGrid },
-      { id: "lighting", label: "nav.lighting", icon: Sparkles, requires: "lighting" },
-      { id: "keymap", label: "nav.keymap", icon: Keyboard, requires: "keymap" },
-      { id: "macros", label: "nav.macros", icon: Workflow, requires: "macros" },
+      { id: "lighting", label: "nav.lighting", icon: Sparkles, feature: "lighting.effect" },
+      { id: "keymap", label: "nav.keymap", icon: Keyboard, feature: "keymap" },
+      { id: "macros", label: "nav.macros", icon: Workflow, feature: "macros" },
       // The screen library works without the keyboard; only uploads need it.
       { id: "screen", label: "nav.screen", icon: Monitor },
       ...(PROFILES_ENABLED ? [{ id: "profiles", label: "nav.profiles", icon: Layers } as NavItem] : []),
@@ -139,7 +141,7 @@ export function Sidebar() {
 
   const item = (it: NavItem) => {
     const active = page === it.id;
-    const locked = !!it.requires && !kb?.features.includes(it.requires);
+    const locked = !!it.feature && !featureAvailable(it.feature, kb?.features);
     const unsaved = unsavedPages.has(it.id);
     const Icon = it.icon;
     const label = t(it.label);
