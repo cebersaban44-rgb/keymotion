@@ -39,6 +39,13 @@ verified = true
 # Firmware versions (bcdDevice) every write was tested on. Others ask the
 # user once per session before the first write.
 verified_firmware = [0x0106]
+# Features (kb-features ids) tried on this keyboard and firmware with the
+# real app. The release gate checks that every writing feature is here.
+verified_features = [
+    "lighting.effect", "lighting.per-key", "lighting.preview", "calibration",
+    "keymap", "macros", "screen.picture", "screen.live", "clock",
+    "focus", "gauges", "music", "reminders", "calendar", "games", "agents",
+]
 
 # Firmware 769 (bcdDevice 0x0301): AJAZZ's "AA" command family, with 64-byte
 # commands on FF68 and the screen on FF67. IDs, product string and both

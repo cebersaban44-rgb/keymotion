@@ -111,6 +111,7 @@ keys = [
 | `capabilities` | Klavyenin o modda sunduğu özellikler: `lighting`, `per-key-rgb`, `keymap`, `macros`, `options`, `screen`, `clock`, `battery`. Uygulama bunlardan yalnızca o modda gerçekten sürdüklerini sunar (`kb_core::app_capabilities`): kabloda `battery` yalnızca pili bildiren "AA" ailesinde, `options` ise henüz hiçbir ailede sunulmaz. |
 | `verified` | Yalnızca bu projede gerçek bir klavyede ölçülen bilgiler için `true`. |
 | `verified_firmware` | Modun sunduğu her yazmanın gerçek bir klavyede denendiği klavye yazılımı sürümleri (`bcdDevice`). Her modun kendi listesi vardır; bir "AA" modunun listesi "04 xx" modu hakkında hiçbir şey söylemez. Başka bir sürümde uygulama, her oturumda ilk yazmadan önce kullanıcıya bir kez sorar. |
+| `verified_features` | [Özellik kaydındaki](/keymotion/tr/developers/adding-a-feature/) kimliklerden, bu modda ve bu yazılım sürümlerinde gerçek bir klavyede gerçek uygulamayla denenmiş olanlar. Başvuru klavyesi (AK980 PRO, "04 xx" ailesi) sürümden önce yazan her özelliği listelemelidir. |
 | `[[indicators]]` | Klavye yazılımının kendi yaktığı ışıklar (Num Lock, Fn): LED'i, modelin bir "AA" modu varsa `aa` numarası, ne gösterdiği ve rengi. |
 | `[geometry]` | Klavyenin bir fotoğrafından tuş birimi cinsinden ölçülen fiziksel düzen; kaynağı `source` alanına yazılır. Ekran, topuz ve her tuş: `id`, `label`, `led` numarası ("04 xx" ailesinde aynı zamanda tuşun tuş atama numarası), `aa` numarası, varsayılan `hid` usage'ı, konumu ve boyutu. |
 

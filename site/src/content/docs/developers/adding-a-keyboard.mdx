@@ -111,6 +111,7 @@ keys = [
 | `capabilities` | What the keyboard offers in that mode: `lighting`, `per-key-rgb`, `keymap`, `macros`, `options`, `screen`, `clock`, `battery`. The app offers only those it drives in that mode (`kb_core::app_capabilities`): on the cable, `battery` only in the "AA" family, which reports it, and `options` in neither family yet. |
 | `verified` | `true` only for facts measured on a real keyboard in this project. |
 | `verified_firmware` | Firmware versions (`bcdDevice`) on which every write the mode offers was tested on a real keyboard. Each mode has its own list, so an "AA" mode's list says nothing about the "04 xx" mode's. On any other version the app asks the user once per session before the first write. |
+| `verified_features` | Ids from the [feature registry](/keymotion/developers/adding-a-feature/) tried with the real app on a real keyboard in this mode and on those firmware versions. The reference keyboard (AK980 PRO, "04 xx" family) must list every writing feature before a release. |
 | `[[indicators]]` | Lights the firmware draws itself (Num Lock, Fn): the LED, its `aa` index when the model has an "AA" mode, what it shows and its color. |
 | `[geometry]` | The physical layout in key units, measured from a photo of the keyboard, with its `source` noted: the screen, the knob, and every key with an `id`, a `label`, its `led` index (in the "04 xx" family also the key's keymap index), its `aa` index, its default `hid` usage and its position and size. |
 

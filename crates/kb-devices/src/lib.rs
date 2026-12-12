@@ -132,6 +132,11 @@ pub struct ModeSpec {
     /// version needs the user's confirmation first.
     #[serde(default)]
     pub verified_firmware: Vec<u16>,
+    /// Feature ids (`kb-features`) verified on a real keyboard in this mode
+    /// on the firmware above. The release gate checks that the reference
+    /// keyboard lists every writing feature.
+    #[serde(default)]
+    pub verified_features: Vec<String>,
 }
 
 impl ModeSpec {
