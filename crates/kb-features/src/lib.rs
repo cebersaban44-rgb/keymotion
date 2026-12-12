@@ -335,9 +335,10 @@ pub const REGISTRY: &[FeatureSpec] = &[
         ..spec(FeatureId::Calendar)
     },
     FeatureSpec {
-        writes: &[Live],
+        writes: &[Live, WScreen],
         needs: Some(Capability::Lighting),
         guide_step: Some("live"),
+        via: &[FeatureId::ScreenLive],
         pages: &["games"],
         docs: Some("game-session"),
         since: "1.2.0",

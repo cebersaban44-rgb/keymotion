@@ -2235,6 +2235,7 @@ dependencies = [
  "kb-agent",
  "kb-core",
  "kb-devices",
+ "kb-features",
  "kb-hooks",
  "kb-protocol",
  "kb-transport",

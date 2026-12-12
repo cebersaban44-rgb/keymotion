@@ -40,10 +40,10 @@
 //!   patterns are kept in `agent-patterns.json`, per agent.
 
 mod apps;
-mod cards;
+pub(crate) mod cards;
 mod config;
 mod effects;
-mod engine;
+pub(crate) mod engine;
 mod keys;
 mod limits;
 
@@ -1976,7 +1976,11 @@ impl Host for AppHost {
         if let Some(block) = self.device.call(Request::WriteBlocked).map_err(WriteError::Failed)? {
             return Err(WriteError::Blocked(block.to_string()));
         }
-        let mut writer = crate::DeviceWriter { device: &self.device, config_dir: self.config_dir.clone() };
+        let mut writer = crate::DeviceWriter {
+            device: &self.device,
+            config_dir: self.config_dir.clone(),
+            by: kb_features::FeatureId::Agents,
+        };
         let loaded = crate::profiles::load_part(profile, crate::profiles::ProfilePart::Lighting, &current, &mut writer)
             .map_err(WriteError::Failed)?;
         let written = loaded == crate::profiles::PartLoaded::Written;

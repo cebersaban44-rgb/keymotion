@@ -448,14 +448,14 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
   useEffect(() => {
     if (!live) {
       window.clearTimeout(timer.current);
-      setLiveFrame(null).catch(console.error);
+      setLiveFrame("lighting.preview", null).catch(console.error);
       return;
     }
     window.clearTimeout(timer.current);
     // Brightness is applied by the backend after calibration, with the
     // firmware's own scale, so the preview matches the stored design.
     timer.current = window.setTimeout(() => {
-      setLiveFrame(toLedColors(perKey), perKeyBrightness).catch(console.error);
+      setLiveFrame("lighting.preview", toLedColors(perKey), perKeyBrightness).catch(console.error);
     }, 40);
   }, [live, perKey, perKeyBrightness]);
   // A frame still waiting on the timer would restart the stream after the
@@ -464,7 +464,7 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
-      void setLiveFrame(null).catch(console.error);
+      void setLiveFrame("lighting.preview", null).catch(console.error);
     },
     [],
   );

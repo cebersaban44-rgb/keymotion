@@ -16,6 +16,7 @@
 use crate::device::{DeviceHandle, Quiet};
 use crate::dto::{LiveBack, LiveItem, LivePlan, LiveShown, LiveState, SongStop, TrackInfo};
 use crate::screen_lib::ScreenLibrary;
+use kb_features::FeatureId;
 use kb_protocol::sonix::screen::ScreenAnimation;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -803,7 +804,7 @@ impl LiveHandle {
         };
         let auto = self.rt.lock().map(|rt| rt.restore_auto.clone()).unwrap_or(None);
         self.emit();
-        let result = device.upload_screen(id.clone(), anim);
+        let result = device.upload_screen(id.clone(), anim, FeatureId::ScreenLive);
         {
             let Ok(mut lib) = self.library.lock() else { return true };
             let Ok(mut rt) = self.rt.lock() else { return true };
@@ -892,7 +893,8 @@ impl LiveHandle {
         };
         self.emit();
         tracing::info!(source = %job.item.source, "live upload starting");
-        let result = device.upload_screen(format!("live:{}", job.item.source), job.anim.clone());
+        let by = source_feature(&job.item.source);
+        let result = device.upload_screen(format!("live:{}", job.item.source), job.anim.clone(), by);
         {
             let Ok(mut lib) = self.library.lock() else { return };
             let Ok(mut rt) = self.rt.lock() else { return };
@@ -1016,8 +1018,37 @@ fn snapshot(lib: &mut ScreenLibrary, rt: &Runtime, clock_ack_needed: bool) -> Li
     }
 }
 
+/// The feature (feature registry) a live card's source belongs to, for the
+/// screen upload it causes. A source not named here counts as the live
+/// screen itself.
+pub fn source_feature(source: &str) -> FeatureId {
+    match source {
+        crate::agent::cards::SOURCE | crate::agent::engine::TRY_SOURCE => FeatureId::Agents,
+        crate::calendar::SOURCE => FeatureId::Calendar,
+        crate::games::SOURCE => FeatureId::Games,
+        crate::pomodoro::SOURCE => FeatureId::Focus,
+        crate::reminders::SOURCE => FeatureId::Reminders,
+        _ => FeatureId::ScreenLive,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn live_card_uploads_name_the_feature_of_their_source() {
+        use kb_features::{spec_of, FeatureId, Write};
+        assert_eq!(source_feature(crate::calendar::SOURCE), FeatureId::Calendar);
+        assert_eq!(source_feature(crate::pomodoro::SOURCE), FeatureId::Focus);
+        assert_eq!(source_feature(crate::agent::engine::TRY_SOURCE), FeatureId::Agents);
+        assert_eq!(source_feature(crate::now_playing::SOURCE), FeatureId::ScreenLive);
+        for source in ["agent", "calendar", "game", "now-playing", "pomodoro", "reminder", "restore", "unknown"] {
+            assert!(
+                spec_of(source_feature(source)).writes.contains(&Write::Screen),
+                "{source}: its feature writes to the screen"
+            );
+        }
+    }
+
     use super::*;
 
     const H: f64 = HOUR_MS;
