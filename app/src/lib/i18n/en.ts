@@ -230,6 +230,7 @@ export const en = {
   "ag.lights.nightOff": "Night quiet: the agents' lights are off.",
   "ag.server.error": "Agents can't reach Keymotion: {message}",
   "nav.keyboard": "Connected keyboard",
+  "nav.keyboard.paired": "Paired keyboard",
   "nav.search": "Search",
   "nav.search.clear": "Clear search",
   "nav.search.none": "No page found",

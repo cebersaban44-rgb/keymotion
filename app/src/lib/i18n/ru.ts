@@ -234,6 +234,7 @@ export const ru: Partial<Messages> = {
   "ag.lights.nightOff": "Ночной режим: подсветка агентов выключена.",
   "ag.server.error": "Агенты не могут связаться с Keymotion: {message}",
   "nav.keyboard": "Подключённая клавиатура",
+  "nav.keyboard.paired": "Сопряжённая клавиатура",
   "nav.search": "Поиск",
   "nav.search.clear": "Очистить поиск",
   "nav.search.none": "Страница не найдена",

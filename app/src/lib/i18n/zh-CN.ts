@@ -231,6 +231,7 @@ export const zhCN: Partial<Messages> = {
   "ag.lights.nightOff": "夜间安静：智能体灯光已关闭。",
   "ag.server.error": "智能体无法连接到 Keymotion：{message}",
   "nav.keyboard": "已连接的键盘",
+  "nav.keyboard.paired": "已配对的键盘",
   "nav.search": "搜索",
   "nav.search.clear": "清除搜索",
   "nav.search.none": "未找到页面",

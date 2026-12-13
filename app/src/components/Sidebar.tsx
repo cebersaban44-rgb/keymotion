@@ -237,7 +237,7 @@ export function Sidebar() {
       <div
         className={`flex items-center ${collapsed ? "justify-center pb-3" : "mx-1 mt-1 mb-3.5 gap-3.5 py-1"}`}
         role={collapsed ? "img" : "group"}
-        aria-label={`${kb ? `${t("nav.keyboard")}: ` : ""}${deviceTitle}, ${deviceSub}`}
+        aria-label={`${kb ? `${t(away ? "nav.keyboard.paired" : "nav.keyboard")}: ` : ""}${deviceTitle}, ${deviceSub}`}
         tabIndex={collapsed ? 0 : undefined}
         onMouseEnter={showTip(`${deviceTitle}, ${deviceSub}`)}
         onFocus={showTip(`${deviceTitle}, ${deviceSub}`)}
@@ -254,7 +254,9 @@ export function Sidebar() {
         />
         {!collapsed && (
           <div className="flex min-w-0 flex-col" aria-hidden>
-            {kb && <span className="text-[12px] leading-4 text-ink-2">{t("nav.keyboard")}</span>}
+            {kb && (
+              <span className="text-[12px] leading-4 text-ink-2">{t(away ? "nav.keyboard.paired" : "nav.keyboard")}</span>
+            )}
             <span className="truncate text-[14px] leading-5 font-semibold">{deviceTitle}</span>
             <span className="flex items-center gap-1.5 text-[12px] leading-4 text-ink-2">
               <span

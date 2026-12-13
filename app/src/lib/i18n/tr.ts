@@ -223,6 +223,7 @@ export const tr: Messages = {
   "ag.lights.nightOff": "Gece sessizliği: ajan ışıkları kapalı.",
   "ag.server.error": "Ajanlar Keymotion'a ulaşamıyor: {message}",
   "nav.keyboard": "Bağlı klavye",
+  "nav.keyboard.paired": "Eşleşmiş klavye",
   "nav.search": "Ara",
   "nav.search.clear": "Aramayı temizle",
   "nav.search.none": "Sayfa bulunamadı",
