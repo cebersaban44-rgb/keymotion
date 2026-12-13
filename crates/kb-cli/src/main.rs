@@ -209,6 +209,26 @@ enum Cmd {
         #[arg(long)]
         yes: bool,
     },
+    /// Measure writing macros right after a live stream (1.4.0 fix list:
+    /// a macro save failed while the agent light streamed): streams
+    /// `04 20` frames for `--seconds`, waits `--gap-ms`, optionally does
+    /// something first (`--prep read` reads the key colours, `clock` sets
+    /// the clock, both RAM only), then writes SPEC to slot 0 and prints
+    /// whether the keyboard confirmed it. WRITES FLASH; needs --yes. Clear
+    /// the macros after with `kb macros --yes`.
+    LiveThenMacro {
+        #[arg(default_value = "text:a")]
+        spec: String,
+        #[arg(long, default_value_t = 2.0)]
+        seconds: f32,
+        #[arg(long, default_value_t = 0)]
+        gap_ms: u64,
+        /// none | read | clock
+        #[arg(long, default_value = "none")]
+        prep: String,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Store the settings page (`04 17`, captured from AJAZZ's driver):
     /// sleep time, key response level and the Windows key / Alt+F4 /
     /// Alt+Tab locks. The whole page is written every time; unspecified
@@ -357,6 +377,10 @@ fn main() -> Result<()> {
             anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");
             macros(&specs, delay)
         }
+        Cmd::LiveThenMacro { spec, seconds, gap_ms, prep, yes } => {
+            anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");
+            live_then_macro(&spec, seconds, gap_ms, &prep)
+        }
         Cmd::Settings { sleep, response, lock_win, lock_alt_f4, lock_alt_tab, yes } => {
             use kb_protocol::sonix::settings::{KeyboardSettings, Sleep};
             anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");
@@ -452,6 +476,37 @@ fn macros(specs: &[String], delay: u16) -> Result<()> {
         let total: u32 = steps.iter().map(|s| s.delay_ms.max(10) as u32).sum();
         println!("  {i:>2}: {} adım, {total} ms", steps.len());
     }
+    Ok(())
+}
+
+fn live_then_macro(spec: &str, seconds: f32, gap_ms: u64, prep: &str) -> Result<()> {
+    use std::time::{Duration, Instant};
+    anyhow::ensure!(matches!(prep, "none" | "read" | "clock"), "--prep: none, read ya da clock");
+    let slots = vec![parse_macro(spec, 20)?];
+    let (mut drv, model) = open_command()?;
+    let geo = model.geometry.as_ref().context("modelde geometri yok")?;
+    let frame: Vec<(u8, [u8; 3])> = geo.keys.iter().map(|k| (k.led, [0x20, 0xC0, 0x40])).collect();
+    let start = Instant::now();
+    let mut frames = 0u32;
+    while start.elapsed() < Duration::from_secs_f32(seconds) {
+        let t0 = Instant::now();
+        if drv.realtime_frame(frame.iter().copied()).is_ok() {
+            frames += 1;
+        }
+        if let Some(rest) = Duration::from_millis(50).checked_sub(t0.elapsed()) {
+            std::thread::sleep(rest);
+        }
+    }
+    let last = Instant::now();
+    std::thread::sleep(Duration::from_millis(gap_ms));
+    match prep {
+        "read" => println!("ön okuma: {:?}", drv.read_colors().map(|c| c.len())),
+        "clock" => println!("saat: {:?}", drv.set_clock(&kb_core::clock::now())),
+        _ => {}
+    }
+    let waited = last.elapsed().as_millis();
+    let r = drv.write_macros(&slots);
+    println!("{frames} kare, son kareden {waited} ms sonra makro yazması (ön iş: {prep}): {r:?}");
     Ok(())
 }
 

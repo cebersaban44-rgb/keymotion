@@ -431,6 +431,16 @@ impl Ports {
         }
     }
 
+    /// The modifier keys Windows sees held now (the stuck-key check before
+    /// an "04 xx" write). The simulator holds none.
+    pub fn held_modifiers(&self) -> Vec<kb_winsys::held::Modifier> {
+        match self {
+            Self::Hid(_) => kb_winsys::held::held_modifiers(),
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(_) => Vec::new(),
+        }
+    }
+
     /// Every HID collection there is now (listed again).
     pub fn interfaces(&mut self) -> Vec<HidInterface> {
         match self {
@@ -559,6 +569,10 @@ pub mod family {
     use kb_protocol::sonix::{screen, MAX_LEVEL};
     use std::time::Duration;
 
+    /// "04 xx": the firmware whose "while held" macros play until the key is
+    /// pressed again (the AK980 PRO's 1.06).
+    pub const FF13_HOLD_BROKEN: u16 = 0x0106;
+
     /// "04 xx": measured time per 4 KiB screen page (E1/E4, 2026-11-10).
     pub const FF13_PAGE_MS: u32 = 145;
 
@@ -566,7 +580,12 @@ pub mod family {
     /// speed are the app's own 0–5 scale in every family (a driver maps it
     /// to its keyboard's); the rest is the family's. `device` refines what
     /// the keyboard reports about itself.
-    pub fn limits(protocol: Protocol, device: Option<&DeviceReport>) -> KeyboardLimits {
+    pub fn limits(protocol: Protocol, firmware: Option<u16>, device: Option<&DeviceReport>) -> KeyboardLimits {
+        // "While held" is written as AJAZZ's driver writes it, but firmware
+        // 1.06 plays it until the key is pressed again (Oturum B K4, M5 K2,
+        // 2026-12-12): not offered there. Other "04 xx" firmware is untried
+        // either way and keeps it.
+        let hold_broken = protocol == Protocol::SonixFf13 && firmware == Some(FF13_HOLD_BROKEN);
         let levels = LevelRange { min: 0, max: MAX_LEVEL };
         KeyboardLimits {
             brightness: levels,
@@ -577,11 +596,21 @@ pub mod family {
             },
             screen: screen_limits(protocol, device),
             key_actions: match protocol {
-                Protocol::SonixFf13 => KeyActionSupport { disabled: true, hold_macro: true, double_click: true },
+                Protocol::SonixFf13 => KeyActionSupport {
+                    disabled: true,
+                    hold_macro: !hold_broken,
+                    hold_macro_broken: hold_broken,
+                    double_click: true,
+                },
                 // "Disabled" is only inferred (`02 00 00 00`), "while held"
                 // is not among the AA macro modes, and a double click is
                 // not documented: hidden until the beta shows otherwise.
-                Protocol::AjazzAa => KeyActionSupport { disabled: false, hold_macro: false, double_click: false },
+                Protocol::AjazzAa => KeyActionSupport {
+                    disabled: false,
+                    hold_macro: false,
+                    hold_macro_broken: false,
+                    double_click: false,
+                },
             },
         }
     }
@@ -633,6 +662,18 @@ pub mod family {
     /// after the last frame when nothing was sent, still the last frame
     /// after 23 s of reads. "AA": not measured, no wait.
     pub fn mirror_rest_after_live(protocol: Protocol) -> Option<Duration> {
+        (protocol == Protocol::SonixFf13).then_some(FF13_MIRROR_REST)
+    }
+
+    /// How long after the last live frame a macro save waits ("04 xx"). The
+    /// macro session is the only one that does not start with `04 18`, and
+    /// while a live stream keeps the keyboard in its real-time state it
+    /// takes no macro pages (M4, 2026-12-12: the save failed with a byte
+    /// sum of 0 while the agent light streamed, and went through once the
+    /// light was off). The stream pauses for the save; the keyboard leaves
+    /// that state only after a while without commands (see
+    /// [`mirror_rest_after_live`]). "AA": nothing to wait for.
+    pub fn macro_write_after_live(protocol: Protocol) -> Option<Duration> {
         (protocol == Protocol::SonixFf13).then_some(FF13_MIRROR_REST)
     }
 
@@ -947,12 +988,17 @@ mod tests {
 
     #[test]
     fn ff13_limits_are_todays_constants() {
-        let l = family::limits(Protocol::SonixFf13, None);
+        let l = family::limits(Protocol::SonixFf13, Some(0x0106), None);
         assert_eq!((l.brightness.min, l.brightness.max), (0, 5));
         assert_eq!((l.speed.min, l.speed.max), (0, 5));
         assert_eq!(l.macro_budget, crate::dto::MacroBudgetRule::Ff13);
         assert_eq!((l.screen.max_frames, l.screen.proven_frames, l.screen.page_ms), (140, 135, 145));
-        assert!(l.key_actions.disabled && l.key_actions.hold_macro && l.key_actions.double_click);
+        assert!(l.key_actions.disabled && !l.key_actions.hold_macro && l.key_actions.double_click);
+        assert!(l.key_actions.hold_macro_broken, "1.06 plays it until pressed again");
+        // Another "04 xx" firmware is untried either way: offered as before.
+        let other = family::limits(Protocol::SonixFf13, Some(0x0107), None).key_actions;
+        assert!(other.hold_macro && !other.hold_macro_broken);
+        assert!(family::limits(Protocol::SonixFf13, None, None).key_actions.hold_macro);
         // The same values the screen library hands the UI.
         let s = crate::dto::ScreenLimits::new();
         assert_eq!((s.max_frames, s.proven_frames, s.page_ms), (140, 135, 145));
@@ -969,7 +1015,10 @@ mod tests {
         assert_eq!(max(Some(&report(Some(120)))), 120);
         assert_eq!(max(Some(&report(Some(142)))), 140, "never above the app's limit");
         assert_eq!(max(Some(&report(Some(1)))), 1, "an untried firmware without a limit: a still picture");
-        assert_eq!(family::limits(Protocol::AjazzAa, None).macro_budget, crate::dto::MacroBudgetRule::Aa512);
+        assert_eq!(
+            family::limits(Protocol::AjazzAa, Some(0x0301), None).macro_budget,
+            crate::dto::MacroBudgetRule::Aa512
+        );
     }
 
     #[test]

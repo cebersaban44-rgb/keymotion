@@ -280,7 +280,8 @@ export const tr: Messages = {
   "common.increase": "artır",
   "err.noKeyboard": "Klavyeye ulaşılamadı. Kablonun takılı, arkadaki anahtarın ortada olduğundan emin olup tekrar deneyin.",
   "err.noAnswer": "Klavye yanıt vermedi. Birkaç saniye sonra tekrar deneyin.",
-  "err.verify": "Klavyeye yazılanlar doğrulanamadı. Tekrar deneyin.",
+  "err.verify": "Klavye değişiklikleri onaylamadı. Klavyede bir makro çalışıyorsa durdurun, sonra tekrar deneyin.",
+  "err.stuckKey": "{keys} basılı kalmış görünüyor; klavyede bir makro çalışıyor olabilir. Makronun tuşuna bir kez daha basın, sonra kaydedin. Düzelmezse klavyenin bağlantı anahtarını bir kez 2.4G'ye alıp USB'ye geri getirin.",
   "err.uploadStopped": "Yükleme yarıda kaldı. Kabloyu çıkarmadan tekrar deneyin.",
   "err.guard": "Bu işlem klavyeyi korumak için engellendi.",
   "err.liveOff": "Canlı ekran kapalı.",
@@ -366,6 +367,7 @@ export const tr: Messages = {
   "km.play.times": "Belirli sayıda",
   "km.play.toggle": "Tekrar basana kadar",
   "km.play.hold": "Basılı tuttukça",
+  "km.play.holdBroken": "Bu tuş “Basılı tuttukça” olarak kayıtlı, ama bu klavye bunu desteklemiyor: makro tuşu bırakınca durmaz, tuşa yeniden basınca durur. “Tekrar basana kadar” aynı işi görür.",
   "km.play.count": "kez",
   "km.play.count.one": "kez",
   "km.macro.none": "Henüz makro yok.",
@@ -391,6 +393,7 @@ export const tr: Messages = {
   "km.cat.special": "Özel",
   "km.with": "Birlikte basılı",
   "km.with.hint": "Seçerseniz tuş bir kısayol gönderir, örneğin Ctrl + C.",
+  "km.f13Wired": "F13–F24 bu klavyede kabloyla çalışmaz; 2.4 GHz ve Bluetooth'ta çalışır.",
   "km.group.letter": "Harfler",
   "km.group.digit": "Rakamlar",
   "km.group.function": "İşlev tuşları",
@@ -1643,6 +1646,7 @@ export const tr: Messages = {
 
   // shared ui
   "bar.save": "Klavyeye kaydet",
+  "bar.saveAnyway": "Yine de kaydet",
   "bar.saving": "Kaydediliyor…",
   "bar.saved": "Klavyeye kaydedildi",
   "bar.revert": "Geri al",

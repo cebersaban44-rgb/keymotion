@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { SaveOptions } from "./errors";
 import type { MacroBudgetRule } from "../bindings/MacroBudgetRule";
 import type { MacroFixed } from "../bindings/MacroFixed";
 import type { MacroInfo } from "../bindings/MacroInfo";
@@ -48,7 +49,8 @@ export interface MacroStore {
   /** Free the slot; later slots keep their numbers. */
   remove: (slot: number) => void;
   /** Write every macro (one flash write). */
-  save: () => Promise<void>;
+  /** `skipKeyCheck`: "Save anyway" after the held-key warning. */
+  save: (opts?: SaveOptions) => Promise<void>;
   discard: () => void;
 }
 
@@ -170,11 +172,11 @@ export const useMacros = create<MacroStore>((set, get) => {
       draft[slot] = null;
       update({ draft: trim(draft), selected: get().selected === slot ? null : get().selected });
     },
-    save: async () => {
+    save: async (opts) => {
       saving += 1;
       try {
         // "AA": refused when the macros changed on the keyboard since `source`.
-        const r = record(await applyMacros(trim(get().draft), get().source));
+        const r = record(await applyMacros(trim(get().draft), get().source, opts?.skipKeyCheck));
         update({ ...r, draft: clone(r.saved) });
       } finally {
         saving -= 1;

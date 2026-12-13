@@ -48,6 +48,7 @@ pub mod appid;
 pub mod copies;
 pub mod foreground;
 pub mod games;
+pub mod held;
 pub mod icon;
 pub mod local;
 pub mod loopback;
