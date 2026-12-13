@@ -11,6 +11,7 @@ requests from the app. Plan and decisions: 1.4.0 tracking skeleton
 | `POST /v1/reports` | A report the user chose to send. Stored in D1 (EU jurisdiction). The same text from the same device within 24 hours counts once. At most 5 reports per device per day. |
 | `GET /v1/inbox` | The signed document everyone downloads: announcements, kill switches, minimum version. |
 | `POST /v1/inbox/mine` | A device's reports and our replies, for the holder of its inbox key (the Worker only keeps the key's SHA-256). |
+| `POST /v1/forget` | "Delete my data": the device's reports, replies and e-mail address go at once, for the holder of its inbox key; the hourly job then clears the issue text and comments that carried them in `keymotion-inbox`. Usage events aren't linked to the key and expire after three months. |
 
 Every route except `/v1/health` answers only a `Keymotion/<version>` user
 agent. Workers Logs are off (`observability.enabled = false`), so request

@@ -4,10 +4,11 @@
 //   POST /v1/reports       a report → D1 (EU); the issue in keymotion-inbox comes with the cron
 //   GET  /v1/inbox         the signed document everyone downloads (announcements, kill switches…)
 //   POST /v1/inbox/mine    a device's replies, for the holder of its inbox key
+//   POST /v1/forget        "Delete my data": a device's reports, replies and e-mail, for the same key
 // Only the app talks to it: requests without a "Keymotion/<version>" user
 // agent are refused (Cloudflare also turns away default library agents).
 
-import { openIssues, restGitHub, takeReplies } from "./inbox";
+import { clearForgotten, openIssues, restGitHub, takeReplies } from "./inbox";
 import { checkEvents, checkReport, sha256Hex, type EventBatch, type Report } from "./validate";
 
 export interface Env {
@@ -105,6 +106,30 @@ export async function myReplies(db: D1Database, raw: unknown): Promise<Response>
   return json({ ok: true, items: results });
 }
 
+/** "Delete my data": every report of the device that the key opens, with its
+ *  replies and e-mail address, at once; the issues that carried them are
+ *  cleared by the hourly job. Usage events have no link to the key and
+ *  expire on their own after three months (the privacy policy says so). */
+export async function forget(db: D1Database, raw: unknown, now: Date): Promise<Response> {
+  const body = raw as { device?: unknown; key?: unknown };
+  if (typeof body?.device !== "string" || typeof body?.key !== "string" || body.key.length < 32 || body.key.length > 200) {
+    return json({ ok: false, error: "bad request" }, 400);
+  }
+  const hash = await sha256Hex(body.key);
+  const { results } = await db
+    .prepare("SELECT id, issue_number FROM reports WHERE device = ?1 AND inbox_hash = ?2")
+    .bind(body.device, hash)
+    .all<{ id: number; issue_number: number | null }>();
+  const issues = [...new Set(results.map((r) => r.issue_number).filter((n): n is number => n !== null))];
+  for (const issue of issues) {
+    await db.prepare("INSERT INTO forget_queue (device, issue_number, created_at) VALUES (?1, ?2, ?3)").bind(body.device, issue, now.toISOString()).run();
+  }
+  await db.prepare("DELETE FROM replies WHERE report_id IN (SELECT id FROM reports WHERE device = ?1 AND inbox_hash = ?2)").bind(body.device, hash).run();
+  await db.prepare("DELETE FROM reports WHERE device = ?1 AND inbox_hash = ?2").bind(body.device, hash).run();
+  await db.prepare("DELETE FROM counters WHERE name = ?1").bind(`reports:${body.device}`).run();
+  return json({ ok: true, deleted: results.length });
+}
+
 export async function handle(req: Request, env: Env, now = new Date()): Promise<Response> {
   const url = new URL(req.url);
   if (url.pathname === "/v1/health") return json({ ok: true, stage: env.STAGE });
@@ -130,6 +155,9 @@ export async function handle(req: Request, env: Env, now = new Date()): Promise<
     if (req.method === "POST" && url.pathname === "/v1/inbox/mine") {
       return await myReplies(env.DB, await readJson(req, 2 * 1024));
     }
+    if (req.method === "POST" && url.pathname === "/v1/forget") {
+      return await forget(env.DB, await readJson(req, 2 * 1024), now);
+    }
   } catch (e) {
     const message = e instanceof Error ? e.message : "error";
     return json({ ok: false, error: message === "too large" ? message : "bad request" }, message === "too large" ? 413 : 400);
@@ -143,6 +171,7 @@ export default {
   scheduled: async (_event: ScheduledController, env: Env) => {
     if (!env.GITHUB_TOKEN) return;
     const gh = restGitHub(env.GITHUB_TOKEN, env.INBOX_REPO);
+    await clearForgotten(env.DB, gh);
     await openIssues(env.DB, gh);
     await takeReplies(env.DB, gh);
   },

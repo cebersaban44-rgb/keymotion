@@ -24,6 +24,39 @@ export interface GitHub {
   comment(issue: number, body: string): Promise<void>;
   /** Comments on any issue of the repository updated after `since`, oldest first. */
   commentsSince(since: string): Promise<Comment[]>;
+  /** The issue's body, and its comments (id and body). */
+  issue(number: number): Promise<{ body: string; comments: { id: number; body: string }[] }>;
+  editIssue(number: number, body: string): Promise<void>;
+  editComment(id: number, body: string): Promise<void>;
+}
+
+export const CLEARED = "_Deleted at the reporter's request (Delete my data)._";
+
+/** "Delete my data", second half: the issue body or the comments that carried
+ *  a deleted report (they name its device number) are replaced. */
+export async function clearForgotten(db: D1Database, gh: GitHub): Promise<number> {
+  const { results } = await db.prepare("SELECT id, device, issue_number FROM forget_queue ORDER BY id LIMIT 20").all<{
+    id: number;
+    device: string;
+    issue_number: number;
+  }>();
+  let cleared = 0;
+  for (const q of results) {
+    const issue = await gh.issue(q.issue_number);
+    const mark = `| Device | ${q.device} |`;
+    if (issue.body.includes(mark)) {
+      await gh.editIssue(q.issue_number, CLEARED);
+      cleared++;
+    }
+    for (const c of issue.comments) {
+      if (c.body.includes(mark)) {
+        await gh.editComment(c.id, CLEARED);
+        cleared++;
+      }
+    }
+    await db.prepare("DELETE FROM forget_queue WHERE id = ?1").bind(q.id).run();
+  }
+  return cleared;
 }
 
 interface ReportRow {
@@ -196,6 +229,17 @@ export function restGitHub(token: string, repo: string, fetcher: typeof fetch = 
     },
     async comment(issue, body) {
       await call(`/issues/${issue}/comments`, { method: "POST", body: JSON.stringify({ body }) });
+    },
+    async issue(number) {
+      const issue = (await call(`/issues/${number}`)) as { body: string | null };
+      const comments = (await call(`/issues/${number}/comments?per_page=100`)) as { id: number; body: string | null }[];
+      return { body: issue.body ?? "", comments: comments.map((c) => ({ id: c.id, body: c.body ?? "" })) };
+    },
+    async editIssue(number, body) {
+      await call(`/issues/${number}`, { method: "PATCH", body: JSON.stringify({ body }) });
+    },
+    async editComment(id, body) {
+      await call(`/issues/comments/${id}`, { method: "PATCH", body: JSON.stringify({ body }) });
     },
     async commentsSince(since) {
       const list = (await call(`/issues/comments?sort=created&direction=asc&per_page=100&since=${encodeURIComponent(since)}`)) as {
