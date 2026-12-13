@@ -7,6 +7,7 @@ import type { KeyGeo } from "../bindings/KeyGeo";
 import type { KeymapCatalog } from "../bindings/KeymapCatalog";
 import type { KeyUsageGroup } from "../bindings/KeyUsageGroup";
 import type { KeymapLayer } from "../bindings/KeymapLayer";
+import { ConnectionNote } from "../components/ConnectionNote";
 import { ActionBar } from "../components/ActionBar";
 import { InfoBar, Segmented, Tabs } from "../components/controls";
 import { KeyboardView, type Legend } from "../components/KeyboardView";
@@ -75,7 +76,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
       </header>
 
       {!usb && (
-        <InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("km.needsUsb")} data="usb" />
+        <ConnectionNote kb={kb} feature="keymap" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("km.needsUsb")} data="usb" />} />
       )}
       <KeyboardNotices kb={kb} />
 

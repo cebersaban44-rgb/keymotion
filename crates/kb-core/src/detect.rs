@@ -55,9 +55,11 @@ pub fn app_capabilities(model: &Model, kind: ConnectionKind) -> Vec<Capability> 
 /// Features this app drives in `mode` (one of `model`'s), out of what the
 /// model file says the keyboard offers there.
 ///
-/// - USB: the command and screen channels. Keyboard options are not built
-///   yet. The "04 xx" firmware has no battery reading over USB; the "AA"
-///   family reports the battery in its device information.
+/// - USB: the command and screen channels. Keyboard options (the settings
+///   page `04 17`: sleep, key response, key locks) only in the "04 xx"
+///   family, where they were measured. The "04 xx" firmware has no battery
+///   reading over USB; the "AA" family reports the battery in its device
+///   information.
 /// - Bluetooth: no vendor channel; only the standard GATT battery service.
 /// - 2.4 GHz receiver: no driver yet (the other modes come after USB), so
 ///   nothing is offered even though the model file lists what the receiver
@@ -69,7 +71,7 @@ pub fn mode_capabilities(model: &Model, mode: &ModeSpec) -> Vec<Capability> {
         .copied()
         .filter(|c| match mode.kind {
             ConnectionKind::Usb => match c {
-                Capability::Options => false,
+                Capability::Options => protocol == Protocol::SonixFf13,
                 Capability::Battery => protocol == Protocol::AjazzAa,
                 _ => true,
             },
@@ -86,7 +88,10 @@ impl DetectedKeyboard {
         mode_capabilities(self.model, self.mode)
             .into_iter()
             .filter(|c| match c {
-                Capability::Battery if self.connection == ConnectionKind::Bluetooth => self.ble.is_some(),
+                // Read only while Windows sees the keyboard connected.
+                Capability::Battery if self.connection == ConnectionKind::Bluetooth => {
+                    self.ble.as_ref().is_some_and(|b| b.connected)
+                }
                 Capability::Screen => self.display.is_some(),
                 _ => self.command.is_some(),
             })
@@ -207,11 +212,19 @@ fn group(
         }
     }
 
+    // A paired keyboard is listed whether or not Windows sees it connected:
+    // on another channel, asleep or off it says so (`KeyboardInfo::
+    // ble_connected`). Windows lists its HID collections only while it is
+    // connected (measured 2026-12-12), so the paired entry is all there is.
     for peer in ble {
         let Some((model, mode)) = match_ble_name(models, &peer.name) else { continue };
         if let Some(k) = out.iter_mut().find(|k| k.model.id == model.id && k.connection == ConnectionKind::Bluetooth) {
-            k.ble = Some(peer.clone());
-        } else if peer.connected {
+            // Several channels of the keyboard paired with this PC
+            // ("AK980 PRO-1", "-2"): the connected one tells.
+            if k.ble.as_ref().is_none_or(|b| !b.connected) {
+                k.ble = Some(peer.clone());
+            }
+        } else {
             out.push(DetectedKeyboard {
                 model,
                 mode,
@@ -628,6 +641,71 @@ mod tests {
         assert_eq!(found[0].capabilities(), vec![Capability::Battery]);
     }
 
+    /// Konu 5b.1: the receiver and Bluetooth come with the same ids
+    /// (0C45:FEFE, measured 2026-12-12); only the connection path (the bus
+    /// Windows reports) tells them apart, both at once included.
+    #[test]
+    fn the_receiver_and_bluetooth_share_ids_and_differ_by_path() {
+        let list = [
+            iface(0xFEFE, 0x0001, hid::Bus::Usb, "AJAZZ AK980 PRO 2.4G"),
+            iface(0xFEFE, 0xFF60, hid::Bus::Usb, "AJAZZ AK980 PRO 2.4G"),
+            iface(0xFEFE, 0x0001, hid::Bus::Bluetooth, ""),
+            iface(0xFEFE, 0x000C, hid::Bus::Bluetooth, ""),
+        ];
+        let peer = BlePeer { name: "AK980 PRO-1".into(), address: 1, address_text: String::new(), connected: true };
+        let found = detect(&list, &[peer]);
+        let kinds: Vec<ConnectionKind> = found.iter().map(|k| k.connection).collect();
+        assert_eq!(kinds, [ConnectionKind::Dongle, ConnectionKind::Bluetooth]);
+        let bt = &found[1];
+        assert_eq!(bt.standard_collections, 2, "both Bluetooth collections, none of the receiver's");
+        assert!(bt.command.is_none(), "no vendor channel over Bluetooth");
+        assert!(found[0].command.is_some() && found[0].ble.is_none());
+        // On the other path alone, the other connection.
+        assert_eq!(detect(&list[..2], &[])[0].connection, ConnectionKind::Dongle);
+        assert_eq!(detect(&list[2..], &[])[0].connection, ConnectionKind::Bluetooth);
+    }
+
+    /// A paired keyboard Windows does not see connected (another channel,
+    /// asleep, off): its HID collections are gone, the paired entry stays,
+    /// and the keyboard is still listed, with nothing usable.
+    #[test]
+    fn a_paired_keyboard_that_is_not_connected_is_listed() {
+        let peer = BlePeer { name: "AK980 PRO-1".into(), address: 1, address_text: String::new(), connected: false };
+        let found = detect(&[], std::slice::from_ref(&peer));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].connection, ConnectionKind::Bluetooth);
+        assert!(!found[0].ble.as_ref().unwrap().connected);
+        assert_eq!(found[0].standard_collections, 0);
+        assert!(found[0].capabilities().is_empty(), "no battery reading while away");
+        // Two channels paired, the connected one listed first: it still tells.
+        let other_channel = BlePeer { name: "AK980 PRO-2".into(), address: 2, ..peer.clone() };
+        let connected = BlePeer { connected: true, ..peer.clone() };
+        for order in [[connected.clone(), other_channel.clone()], [other_channel.clone(), connected.clone()]] {
+            let found = detect(&[], &order);
+            assert_eq!(found.len(), 1);
+            assert!(found[0].ble.as_ref().unwrap().connected, "{order:?}");
+            assert_eq!(found[0].capabilities(), vec![Capability::Battery]);
+        }
+        // Another paired device is not a keyboard of ours.
+        let other = BlePeer { name: "Some Mouse".into(), ..peer };
+        assert!(detect(&[], &[other]).is_empty());
+    }
+
+    /// The settings page is offered on the "04 xx" cable only.
+    #[test]
+    fn keyboard_options_only_on_the_04xx_cable() {
+        let models = catalogue().unwrap();
+        let ak = models.iter().find(|m| m.id == "ajazz-ak980-pro").unwrap();
+        let ff13 = ak.modes.iter().find(|m| m.kind == ConnectionKind::Usb && ak.protocol_of(m) == Protocol::SonixFf13);
+        assert!(mode_capabilities(ak, ff13.unwrap()).contains(&Capability::Options));
+        for m in models.iter().flat_map(|m| m.modes.iter().map(move |mode| (m, mode))) {
+            let (model, mode) = m;
+            if !(mode.kind == ConnectionKind::Usb && model.protocol_of(mode) == Protocol::SonixFf13) {
+                assert!(!mode_capabilities(model, mode).contains(&Capability::Options), "{} {:?}", model.id, mode.kind);
+            }
+        }
+    }
+
     #[test]
     fn wired_offers_only_what_the_app_drives() {
         let list = [
@@ -635,7 +713,7 @@ mod tests {
             iface(0x8009, 0xFF68, hid::Bus::Usb, "SONiX AK980 PRO"),
         ];
         let caps = detect(&list, &[])[0].capabilities();
-        assert!(!caps.contains(&Capability::Options), "keyboard options are not built");
+        assert!(caps.contains(&Capability::Options), "the settings page (04 17)");
         assert!(!caps.contains(&Capability::Battery), "no battery reading over USB");
         assert!(caps.contains(&Capability::Lighting) && caps.contains(&Capability::Clock));
     }
@@ -903,7 +981,8 @@ mod tests {
         // in this family, though its mode lists one.
         let caps = k.capabilities();
         assert!(caps.contains(&Capability::Clock) && caps.contains(&Capability::PerKeyRgb));
-        assert!(!caps.contains(&Capability::Battery) && !caps.contains(&Capability::Options));
+        assert!(!caps.contains(&Capability::Battery));
+        assert!(caps.contains(&Capability::Options), "the settings page, where the mode lists it");
     }
 
     #[test]

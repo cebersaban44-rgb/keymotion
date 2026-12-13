@@ -16,6 +16,25 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Added
 
+- **Keyboard settings:** a new card on the Connection page sets how soon the
+  keyboard sleeps (never, 1, 5 or 30 minutes), how quickly it responds to
+  keys (levels 1–5), and locks the Windows key, Alt+F4 and Alt+Tab for games.
+  They are saved on the keyboard, so they work with Keymotion closed. A choice is saved the moment you make it, and the
+  keyboard confirms it. Changing them needs the USB cable; AK980 PRO on its
+  usual firmware.
+- **Bluetooth, clearly:** over Bluetooth the left pane shows
+  "Bluetooth · 94%", and when the keyboard is paired but on another channel,
+  asleep or off, Keymotion says **Bluetooth: not connected** (on the
+  Connection page with the keys that bring it back, and in the tray menu)
+  instead of losing the keyboard. Windows tells Keymotion the moment this
+  changes; nothing is asked over and over. The battery is read as the
+  keyboard connects.
+- **What still works over Bluetooth:** the Lighting, Key mapping, Macros and
+  Screen pages no longer look locked over Bluetooth: they say that changing
+  them needs the cable, and Key mapping that the assignments saved on the
+  keyboard work there too. Live-lighting pages say they aren't on this
+  connection. The Connection page's table marks this **What's saved works**,
+  and has new rows for macros and keyboard settings.
 - **A keyboard nobody has tried yet opens one step at a time:** on a keyboard
   nobody has tried Keymotion with (today the AJAZZ AK980 V2 PRO), everything
   that writes to the keyboard starts locked, live lighting included; seeing

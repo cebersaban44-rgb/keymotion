@@ -18,6 +18,7 @@ import type { EffectInfo } from "../bindings/EffectInfo";
 import type { EffectMotion } from "../bindings/EffectMotion";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyGeo } from "../bindings/KeyGeo";
+import { ConnectionNote } from "../components/ConnectionNote";
 import { ActionBar } from "../components/ActionBar";
 import { ColorPicker, InfoBar, Row, Rows, Segmented, Steps, Tabs, Toggle } from "../components/controls";
 import { EffectThumb } from "../components/EffectThumb";
@@ -86,7 +87,7 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
       </header>
 
       {!usb && (
-        <InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("light.needsUsb")} data="usb" />
+        <ConnectionNote kb={kb} feature="lighting.effect" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("light.needsUsb")} data="usb" />} />
       )}
       <KeyboardNotices kb={kb} />
       <LiveLightsNotice />

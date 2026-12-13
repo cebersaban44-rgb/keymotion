@@ -33,6 +33,7 @@ import type { Reminder } from "../bindings/Reminder";
 import type { ReminderIcon } from "../bindings/ReminderIcon";
 import type { ReminderInfo } from "../bindings/ReminderInfo";
 import type { ReminderWhen } from "../bindings/ReminderWhen";
+import { ConnectionNote } from "../components/ConnectionNote";
 import { Segmented, Toggle } from "../components/controls";
 import { CALENDAR_SOURCE } from "../lib/calendar";
 import { tNow, useT, type MessageKey } from "../lib/i18n";
@@ -132,7 +133,14 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
             />
             <span className={s.settings.enabled ? "text-ink-2" : "text-ink-3"}>{status}</span>
           </div>
-          {!usb && <Hint tone="usb">{t("reminder.noUsb")}</Hint>}
+          {!usb && (
+            <ConnectionNote
+              kb={kb}
+              feature="reminders"
+              fallback={<Hint tone="usb">{t("reminder.noUsb")}</Hint>}
+              liveBody={t("reminder.noUsb")}
+            />
+          )}
           {anyCard && liveOn && s.settings.screen && usb && budgetWait != null && (
             <Hint tone="note">
               {t("reminder.budgetEmpty", { wait: fmtWait(budgetWait, { h: t("sc.live.h"), m: t("sc.live.m") }) })}
