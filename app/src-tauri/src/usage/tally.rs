@@ -5,7 +5,7 @@
 //! program names (apart from the fixed list of conflicting programs),
 //! calendar contents, addresses.
 
-use kb_features::FeatureId;
+use kb_features::{FeatureId, Reason};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -60,6 +60,18 @@ pub struct Tally {
     pub crashes: BTreeSet<String>,
     /// The app's own CPU and memory bucket, the highest of the day.
     pub resources: Option<String>,
+    /// Keyboards seen (plan Konu 3.2), one value each: what kind of catch
+    /// it is, its ids, firmware, connection, fingerprint, whether AJAZZ's
+    /// own list knows it, and its name (catch.rs `seen_value`).
+    pub seen: BTreeSet<String>,
+    /// For the connected keyboard, each feature's state: `<keyboard>:on` or
+    /// `<keyboard>:<reason>` (Konu 11, "erişilebilirlik haritası").
+    pub feature_map: BTreeSet<(FeatureId, String)>,
+    /// Features someone reached but couldn't use, and why.
+    pub feature_off: BTreeSet<(FeatureId, Reason)>,
+    /// Test guide steps answered (Konu 4.5): the feature and
+    /// `<keyboard>:<step>:<result>`.
+    pub guide_steps: BTreeSet<(FeatureId, String)>,
     /// Parts of the finished day already sent (a later try starts after them).
     pub sent_chunks: u32,
 }
@@ -141,6 +153,36 @@ impl Tally {
         }
     }
 
+    /// A keyboard seen today (`catch.rs` builds the value).
+    pub fn note_seen(&mut self, value: &str) {
+        if let Some(v) = short_value(value) {
+            if self.seen.len() < 10 {
+                self.seen.insert(v);
+            }
+        }
+    }
+
+    /// A feature's state on the connected keyboard.
+    pub fn note_feature_state(&mut self, f: FeatureId, value: &str) {
+        if let Some(v) = short_value(value) {
+            if self.feature_map.len() < 100 {
+                self.feature_map.insert((f, v));
+            }
+        }
+    }
+
+    pub fn note_feature_off(&mut self, f: FeatureId, why: Reason) {
+        self.feature_off.insert((f, why));
+    }
+
+    pub fn note_guide_step(&mut self, f: FeatureId, value: &str) {
+        if let Some(v) = short_value(value) {
+            if self.guide_steps.len() < 40 {
+                self.guide_steps.insert((f, v));
+            }
+        }
+    }
+
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         *self == Tally::new(&self.day)
@@ -177,6 +219,13 @@ impl Tally {
         out.extend(self.updates.iter().filter_map(|u| Event::value("update", u)));
         out.extend(self.crashes.iter().filter_map(|c| Event::value("crash", c)));
         out.extend(self.resources.iter().filter_map(|r| Event::value("resources", r)));
+        out.extend(self.seen.iter().filter_map(|v| Event::value("seen", v)));
+        let with_feature = |name: &str, f: &FeatureId, v: &str| {
+            Event::value(name, v).map(|e| Event { feature: Some(f.as_str().into()), ..e })
+        };
+        out.extend(self.feature_map.iter().filter_map(|(f, v)| with_feature("feature-map", f, v)));
+        out.extend(self.feature_off.iter().filter_map(|(f, r)| with_feature("feature-off", f, r.as_str())));
+        out.extend(self.guide_steps.iter().filter_map(|(f, v)| with_feature("guide-step", f, v)));
         out
     }
 }
@@ -211,6 +260,31 @@ mod tests {
         assert_eq!(e[6].value.as_deref(), Some("ajazz-driver"));
         assert!(!serde_json::to_string(&e).unwrap().contains("Users"), "a path never passes");
         assert_eq!(serde_json::to_string(&e[3]).unwrap(), r#"{"name":"pages","value":"lighting"}"#);
+    }
+
+    #[test]
+    fn keyboards_seen_feature_states_and_guide_steps_become_events() {
+        let mut t = Tally::new("2026-12-13");
+        t.note_seen("untested/0C45:8802/1.29/usb/3fa9c1d2e4/y/AJAZZ_AK980_V2_PRO");
+        t.note_seen("has a space");
+        t.note_feature_state(FeatureId::Macros, "ajazz-ak980-v2-pro/1.29/usb:untested");
+        t.note_feature_state(FeatureId::LightingEffect, "ajazz-ak980-v2-pro/1.29/usb:on");
+        t.note_feature_off(FeatureId::Macros, Reason::Untested);
+        t.note_feature_off(FeatureId::Macros, Reason::Untested);
+        t.note_guide_step(FeatureId::Macros, "ajazz-ak980-v2-pro/1.29:macros:failed-stuck");
+        let e = t.events();
+        let names: Vec<_> = e.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["active", "seen", "feature-map", "feature-map", "feature-off", "guide-step"]);
+        assert_eq!(e[1].value.as_deref(), Some("untested/0C45:8802/1.29/usb/3fa9c1d2e4/y/AJAZZ_AK980_V2_PRO"));
+        assert_eq!(e[2].feature.as_deref(), Some("lighting.effect"), "registry order");
+        assert_eq!(e[4].feature.as_deref(), Some("macros"));
+        assert_eq!(e[4].value.as_deref(), Some("untested"));
+        assert_eq!(
+            serde_json::to_string(&e[5]).unwrap(),
+            r#"{"name":"guide-step","feature":"macros","value":"ajazz-ak980-v2-pro/1.29:macros:failed-stuck"}"#
+        );
+        let back: Tally = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+        assert_eq!(back, t, "a saved day with them reads back");
     }
 
     #[test]

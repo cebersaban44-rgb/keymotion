@@ -14,6 +14,7 @@ mod agent;
 mod autoprofile;
 mod backup;
 mod calendar;
+mod catch;
 mod channel;
 mod device;
 mod diagnostics;
@@ -36,6 +37,7 @@ mod now_playing;
 mod official_driver;
 mod pomodoro;
 mod profiles;
+mod recognition;
 mod recur;
 mod reminders;
 mod remote;
@@ -45,6 +47,7 @@ mod settings;
 mod sim;
 mod spectrum;
 mod tray;
+mod trial;
 mod updates;
 mod usage;
 mod zones;
@@ -790,19 +793,28 @@ fn usage_sent(usage: State<'_, Arc<usage::Usage>>) -> Vec<usage::Sent> {
     usage.sent()
 }
 
+/// A feature the UI showed as not usable, and why.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+struct FeatureOff {
+    feature: kb_features::FeatureId,
+    reason: kb_features::Reason,
+}
+
 /// What the UI counts: a page opened, an error shown (its `errorRules`
-/// key), and the UI's language for the events.
+/// key), a feature reached but not usable (the "reason" code), and the
+/// UI's language for the events.
 #[tauri::command]
 fn usage_note(
     usage: State<'_, Arc<usage::Usage>>,
     page: Option<String>,
     error: Option<String>,
+    feature_off: Option<FeatureOff>,
     locale: Option<String>,
 ) {
     if let Some(l) = locale {
         usage.set_locale(&l);
     }
-    if page.is_none() && error.is_none() {
+    if page.is_none() && error.is_none() && feature_off.is_none() {
         return;
     }
     usage.note(&usage::today(), |t| {
@@ -811,6 +823,9 @@ fn usage_note(
         }
         if let Some(e) = &error {
             t.note_error(e);
+        }
+        if let Some(f) = feature_off {
+            t.note_feature_off(f.feature, f.reason);
         }
     });
 }
@@ -1099,6 +1114,44 @@ async fn unsupported_report(app: AppHandle, id: String) -> Result<String, String
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Read an unsupported "AA"-shaped keyboard's identity (its device
+/// information, one read and nothing else), because the user asked on its
+/// card (plan Konu 3.4).
+#[tauri::command]
+async fn unsupported_read_identity(app: AppHandle, id: String) -> Result<dto::IdentityInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let device = app.state::<Arc<DeviceHandle>>();
+        device.call(|reply| Request::ReadIdentity { id, reply })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The guide shows `step` (or none) on the keyboard `key` on the cable: on
+/// an untested model, that way of writing is open while it does (trial.rs).
+#[tauri::command]
+fn trial_try(device: Device<'_>, key: String, step: Option<kb_features::UnlockStep>) -> Result<(), String> {
+    device.call(|reply| Request::TrialTry { key, step, reply })
+}
+
+/// The user's answer to a guide step on the keyboard `key`.
+#[tauri::command]
+fn trial_answer(
+    device: Device<'_>,
+    key: String,
+    step: kb_features::UnlockStep,
+    answer: trial::StepAnswer,
+) -> Result<(), String> {
+    device.call(|reply| Request::TrialAnswer { key, step, answer, reply })
+}
+
+/// Unlocks from the 1.4.0 beta's guide ("Worked" answers kept in the
+/// window's storage), brought in once (plan Konu 4.11).
+#[tauri::command]
+fn trial_bring_in(device: Device<'_>, key: String, steps: Vec<kb_features::UnlockStep>) -> Result<bool, String> {
+    device.call(|reply| Request::TrialBringIn { key, steps, reply })
 }
 
 #[tauri::command]
@@ -2257,15 +2310,12 @@ pub fn run() {
                 let notify = app.clone();
                 usage::spawn_sender(
                     usage.clone(),
-                    move || {
-                        let known = app
+                    move |t: &mut usage::tally::Tally| {
+                        if let Some(notes) = app
                             .try_state::<Arc<DeviceHandle>>()
-                            .and_then(|d| d.snapshot.lock().ok().map(|s| !s.keyboards.is_empty()))
-                            .unwrap_or(false);
-                        if known {
-                            usage::tally::Keyboard::Known
-                        } else {
-                            usage::tally::Keyboard::None
+                            .and_then(|d| d.snapshot.lock().ok().map(|s| s.day_notes.clone()))
+                        {
+                            notes.apply(t);
                         }
                     },
                     move |unseen| {
@@ -2383,6 +2433,10 @@ pub fn run() {
             crash_seen,
             unsupported_keyboards,
             unsupported_report,
+            unsupported_read_identity,
+            trial_try,
+            trial_answer,
+            trial_bring_in,
             set_window_theme,
             clock_status,
             sync_clock,

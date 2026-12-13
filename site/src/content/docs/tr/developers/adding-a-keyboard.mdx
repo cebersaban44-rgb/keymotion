@@ -15,15 +15,15 @@ Yardım etmek için kod yazmanız gerekmez. Buradan başlayın:
 
 1. Klavyeyi USB kablosuyla bağlayıp USB moduna alın, sonra Keymotion'ı başlatın.
 
-2. Keymotion desteklemediği bir SONiX ya da AJAZZ klavye görürse, desteklenen bir klavyeyi beklerken gösterdiği sayfada onu **Bu klavye henüz desteklenmiyor** başlığıyla ve bir **Destek iste** düğmesiyle listeler.
+2. Keymotion desteklemediği bir SONiX ya da AJAZZ klavye görürse sayfanın üstünde bir kart gösterir: **Bu klavyeyi henüz tanımıyoruz**, yanında **Bilgileri gönder** düğmesi. AJAZZ'ın kendi klavye listesi onu tanıyorsa kart, AJAZZ'ın ona verdiği adı da söyler.
 
-3. **Destek iste** düğmesine basın. Açılan pencere gönderilecek bilgileri gösterir; **GitHub'da bildir** bunları panoya kopyalar ve model adı doldurulmuş olarak [Keyboard support request](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) formunu açar. Göndermek için bir GitHub hesabı gerekir.
+3. **Bilgileri gönder** düğmesine basın. Rapor penceresi gönderilecek bilgileri gösterir ve **Gönder**'e bastığınızda projeye gönderir; GitHub hesabı gerekmez. Gönderilemezse **Kopyala** ve **GitHub'da aç** düğmeleri oradadır; bilgileri [Keyboard support request](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) formu da alır.
 
-4. Bilgileri formdaki **Keyboard details** kutusuna yapıştırın. Klavyenin bağlantı modlarını, resmi yazılımının adını ve sürümünü ve ürün sayfasının bağlantısını ekleyin; deneme sürümlerini deneyebilecekseniz ilgili kutuyu işaretleyin. Form İngilizcedir, ama Türkçe yazabilirsiniz.
+4. Rapor penceresinin (ya da formun) not kutusuna klavyenin bağlantı modlarını, resmi yazılımının adını ve sürümünü, ürün sayfasının bağlantısını ve deneme sürümlerini deneyip deneyemeyeceğinizi yazın. Türkçe yazabilirsiniz.
 
 </Steps>
 
-Bu bilgiler yalnızca Windows'tan okunur; klavyeye hiçbir şey gönderilmez. İçlerinde şunlar vardır:
+Bu bilgiler yalnızca Windows'tan okunur; klavyeye hiçbir şey gönderilmez. (AJAZZ'ın yeni klavyeleri gibi yapılmış bir klavyenin kartında ayrıca **Kimliğini oku** vardır: yalnız tıkladığınızda Keymotion klavyeye kendisi hakkında ne söylediğini bir kez sorar ve cevabı bilgilere ekler.) İçlerinde şunlar vardır:
 
 - Windows'un bildirdiği klavye adı ve üretici,
 - USB kimlikleri (VID, PID ve klavye yazılımının sürümü olan yayın numarası) ve bağlantı türü,
@@ -149,7 +149,7 @@ Uygulama kablodaki her üreticiye özel kanalın rapor tanımlayıcısının şe
 | "04 xx" (`sonix-ff13`) | rapor kimliği olmayan 64 baytlık feature ve output raporları | 4096 baytlık bir output raporu |
 | "AA" (`ajazz-aa`) | 64 baytlık output ve giriş raporları, feature raporu yok, rapor kimliği yok | 4104 baytlık bir output raporu ve 64 baytlık bir giriş raporu, rapor kimliği yok |
 
-Kimliği ve adı eşleşip şekli modelin hiçbir ailesine uymayan klavye model sayılmaz; desteklenmeyenler arasında **Destek iste** ile listelenir (`kb_core::classify`). Kanal açılırken şekil yeniden denetlenir; farklıysa kanal kullanılmaz ve hiçbir şey gönderilmez.
+Kimliği ve adı eşleşip şekli modelin hiçbir ailesine uymayan klavye model sayılmaz; desteklenmeyenler arasında **Bilgileri gönder** ile listelenir (`kb_core::classify`). Kanal açılırken şekil yeniden denetlenir; farklıysa kanal kullanılmaz ve hiçbir şey gönderilmez.
 
 ### Aile nasıl seçilir
 
@@ -158,7 +158,7 @@ Bir koleksiyon birden çok modla eşleşebilir: aynı kimliklerin ve adın arkas
 1. Her aile, her USB kimliğinin arkasında ayrı ayrı değerlendirilir. Kanallarından birinin şekli farklıysa ya da klavye, modelin başka bir ailesinin kanalını o ailenin şekliyle taşıyorsa o aile elenir.
 2. Ardından her koleksiyon, elenmemiş ve şekli uyan kanalı en çok olan aileye gider; eşitlikte model dosyasında önce gelene.
 3. Bir kablo moduyla eşleşen koleksiyon yalnızca bir kablo moduna gider; aynı kimliklerin arkasındaki bir alıcı moduna hiçbir zaman.
-4. Bütün aileler elenirse klavye **Destek iste** ile listelenir ve ona hiçbir şey gönderilmez.
+4. Bütün aileler elenirse klavye **Bilgileri gönder** ile listelenir ve ona hiçbir şey gönderilmez.
 5. Bir tanımlayıcı okunamazsa ilk eşleşen aile geçerli kalır; kanal açılırken bir şey gönderilmeden önce şekil denetlenir.
 
 Böyle bulunan mod, sonrasındaki her şeye karar verir: klavye yazılımı denetimine, sunulan özelliklere, uygulamanın açtığı sürücüye ([Mimari](/keymotion/tr/developers/architecture/#uygulamada-komut-aileleri)) ve klavyenin ayarlarının altında tutulduğu kayıtlara.
@@ -171,7 +171,7 @@ Böyle bulunan mod, sonrasındaki her şeye karar verir: klavye yazılımı dene
 - Kendini yalnızca "USB KEYBOARD" diye tanıtan bir klavye adından tanınamaz; bu yüzden hiç kendiliğinden tanınmaz. Önyükleyicisinde olabilecek, adını bildirmeyen bir klavye de tanınmaz.
 - Kabloda aynı modelden iki klavye varsa uygulama kalıcı belleğe yazmayı reddeder; çünkü kullanıcının hangisini kastettiğini bilemez.
 
-SONiX'in üretici kimliğini taşıyan ya da adında "AJAZZ" geçen, standart bir klavye koleksiyonu olan ve hiçbir modelle eşleşmeyen klavye desteklenmeyenler arasında listelenir; **Destek iste** düğmesi buradan gelir (`kb_core::unknown_keyboards`). Adıyla bir modele uyup şekliyle uymayan klavye de oraya düşer.
+SONiX'in üretici kimliğini taşıyan ya da adında "AJAZZ" geçen, standart bir klavye koleksiyonu olan ve hiçbir modelle eşleşmeyen klavye desteklenmeyenler arasında listelenir; **Bilgileri gönder** düğmesi buradan gelir (`kb_core::unknown_keyboards`). Adıyla bir modele uyup şekliyle uymayan klavye de oraya düşer.
 
 ## Bir model eklenmeden önce neler ölçülmeli
 
@@ -179,9 +179,9 @@ Bir model yalnızca o klavyeden alınmış ölçümlerle eklenir. Her ölçüm t
 
 <Steps>
 
-1. **Kimlik.** Her bağlantı modunda VID, PID, üretici ve ürün adları, veri yolu, Bluetooth adı ve klavye yazılımının sürümü. Bunların çoğunu **Destek iste** toplar.
+1. **Kimlik.** Her bağlantı modunda VID, PID, üretici ve ürün adları, veri yolu, Bluetooth adı ve klavye yazılımının sürümü. Bunların çoğunu **Bilgileri gönder** toplar.
 
-2. **Tanımlayıcı şekli.** Her HID koleksiyonu ve rapor tanımlayıcısı. Komut ve ekran koleksiyonları iki aileden birinin şekline sahip olmalıdır (yukarıdaki tablo); model dosyasındaki modun hangi aileyi alacağına bu karar verir. İkisine de uymuyorsa klavye, Keymotion'ın sürücüsü olmayan bir aile konuşuyordur ve onunla başka bir şey ölçülemez: **Destek iste**, incelemek için gerekenleri gönderir.
+2. **Tanımlayıcı şekli.** Her HID koleksiyonu ve rapor tanımlayıcısı. Komut ve ekran koleksiyonları iki aileden birinin şekline sahip olmalıdır (yukarıdaki tablo); model dosyasındaki modun hangi aileyi alacağına bu karar verir. İkisine de uymuyorsa klavye, Keymotion'ın sürücüsü olmayan bir aile konuşuyordur ve onunla başka bir şey ölçülemez: **Bilgileri gönder**, incelemek için gerekenleri gönderir.
 
 3. **Yalnızca okuma.** Bir daldaki taslak model dosyasıyla (henüz `verified_firmware` olmadan) klavyenin kendiliğinden gönderdiği raporları dinleyin (`kb listen`, hiçbir şey göndermez), sonra renk geri okumasının (`kb read-colors`) AK980 PRO'daki gibi cevap verdiğini denetleyin.
 

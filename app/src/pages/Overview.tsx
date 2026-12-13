@@ -14,7 +14,7 @@ import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { KeyboardView } from "../components/KeyboardView";
 import { BetaPill, KeyboardNotices } from "../components/KeyboardNotices";
-import { GuideInvite } from "../components/TestGuide";
+import { TrialCard } from "../components/TestGuide";
 import { hidFromCode } from "../lib/hidCodes";
 import { connectionKey, listOf, modelTitle, percent, useAgo, useT } from "../lib/i18n";
 import { useMirror } from "../lib/mirror";
@@ -224,10 +224,10 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
         </div>
       </section>
 
-      {kb.aaStatus && (
+      {(kb.aaStatus || kb.trial) && (
         <div className="mt-6 flex flex-col gap-3">
-          <KeyboardNotices kb={kb} />
-          <GuideInvite kb={kb} />
+          {kb.aaStatus && <KeyboardNotices kb={kb} />}
+          <TrialCard kb={kb} />
         </div>
       )}
 

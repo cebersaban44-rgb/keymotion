@@ -60,8 +60,8 @@ fn parse_time(s: &str) -> Option<jiff::Timestamp> {
     s.parse::<jiff::Timestamp>().ok()
 }
 
-/// Check `body` against `sig` with `public_key` and read it.
-fn verify_with(public_key: &str, body: &str, sig: &str) -> Result<Doc, String> {
+/// Whether `sig` is `public_key`'s signature of `body`.
+pub(crate) fn check_signature(public_key: &str, body: &str, sig: &str) -> Result<(), String> {
     use base64::engine::general_purpose::STANDARD;
     use base64::Engine as _;
     let key = STANDARD.decode(public_key).map_err(|e| e.to_string())?;
@@ -69,6 +69,26 @@ fn verify_with(public_key: &str, body: &str, sig: &str) -> Result<Doc, String> {
     if !sys::verify(&key, body.as_bytes(), &sig)? {
         return Err("signature does not match".into());
     }
+    Ok(())
+}
+
+/// Whether `sig` is Keymotion's signature of `body` (every document the
+/// Worker serves for the app to act on is signed with the same key).
+pub(crate) fn signed_by_keymotion(body: &str, sig: &str) -> Result<(), String> {
+    check_signature(PUBLIC_KEY, body, sig)
+}
+
+/// The document as the Worker serves it, and as it is kept: its text
+/// exactly as signed, and the signature.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct SignedText {
+    pub body: String,
+    pub sig: String,
+}
+
+/// Check `body` against `sig` with `public_key` and read it.
+fn verify_with(public_key: &str, body: &str, sig: &str) -> Result<Doc, String> {
+    check_signature(public_key, body, sig)?;
     let doc: Doc = serde_json::from_str(body).map_err(|e| e.to_string())?;
     if doc.v != 1 || parse_time(&doc.issued).is_none() {
         return Err("unknown document".into());
@@ -139,9 +159,11 @@ pub fn spawn_fetch(dir: Option<PathBuf>) {
     let spawned = std::thread::Builder::new().name("inbox".into()).spawn(move || {
         if let Some(d) = &dir {
             load(d);
+            crate::recognition::load(d);
         }
         std::thread::sleep(std::time::Duration::from_secs(20));
         loop {
+            crate::recognition::fetch(dir.as_deref());
             match crate::usage::client::get("/v1/inbox") {
                 Ok(r) if r.status == 200 => match serde_json::from_str::<Signed>(&r.body) {
                     Ok(s) => {

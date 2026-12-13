@@ -1,0 +1,291 @@
+//! Try and open (plan Konu 4): what Keymotion may write to a keyboard
+//! nobody has tried it on.
+//!
+//! A model none of whose modes was tried on a real keyboard (`Model::tested`
+//! is false; the AK980 V2 PRO today) is "untested": every way of writing to
+//! it, live lighting included, stays locked. The guided test opens them one
+//! at a time ([`UnlockStep`]): while the guide shows a step, that way of
+//! writing is open for the session; when the user answers "Worked" it stays
+//! open on this computer, otherwise it locks again. Reading is always free.
+//! A model whose mode lists a feature in `verified_features` has that
+//! feature's way of writing open for everyone (Konu 4.7).
+//!
+//! The unlocks belong to the keyboard and firmware they were tried on
+//! (`<model>@<firmware>`): another firmware starts locked again (Konu 4.6).
+//! They are kept in `trials.json` and in the app's backup file; nothing
+//! from the server can open one (Keymotion's signed notice list can only
+//! pause, and a pause comes first: device.rs `gate_block`).
+//!
+//! A known model on a firmware nobody tried ("new firmware", Konu 4.9) has
+//! no lock: the "untested firmware" question of each session stays, and
+//! the same guide only collects results.
+
+use kb_devices::{ConnectionKind, ModeSpec, Model};
+use kb_features::{FeatureId, UnlockStep, REGISTRY};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+pub const FILE: &str = "trials.json";
+const VERSION: u32 = 1;
+
+/// How far a keyboard on the cable was tried with Keymotion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum Standing {
+    /// Its mode and firmware were tried in this project.
+    Verified,
+    /// A known model on a firmware (or command family) nobody tried yet:
+    /// no lock, the session's question (card B).
+    NewFirmware,
+    /// A model nobody tried at all: writes locked step by step (card C).
+    Untested,
+}
+
+/// Where a keyboard on `connection` stands. Only the cable is judged: the
+/// receiver and Bluetooth have their own pages and cards.
+pub fn standing(model: &Model, mode: &ModeSpec, firmware: Option<u16>) -> Standing {
+    if mode.kind != ConnectionKind::Usb {
+        return Standing::Verified;
+    }
+    if !model.tested() {
+        return Standing::Untested;
+    }
+    let firmware_ok = firmware.is_none_or(|f| mode.firmware_verified(f));
+    if mode.verified && firmware_ok {
+        Standing::Verified
+    } else {
+        Standing::NewFirmware
+    }
+}
+
+/// The key the unlocks of a keyboard are kept under: its model and firmware.
+pub fn key(model_id: &str, firmware: Option<u16>) -> String {
+    format!("{model_id}@{}", firmware.map(kb_devices::firmware_text).unwrap_or_else(|| "-".into()))
+}
+
+/// One keyboard's answers.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct KeyboardTrial {
+    /// Ways of writing the user tried and saw work.
+    pub unlocked: BTreeSet<UnlockStep>,
+    /// Steps answered "Didn't work", with what happened.
+    pub failed: BTreeMap<UnlockStep, String>,
+    /// When it last changed (Unix ms).
+    pub changed_ms: u64,
+}
+
+/// Every keyboard's answers, by [`key`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Trials {
+    pub keyboards: BTreeMap<String, KeyboardTrial>,
+}
+
+/// What happened on a step that didn't work (Konu 4.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum FailedHow {
+    /// Nothing happened.
+    Nothing,
+    /// Something else happened.
+    Wrong,
+    /// The keyboard got stuck.
+    Stuck,
+    Other,
+}
+
+impl FailedHow {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Nothing => "nothing",
+            Self::Wrong => "wrong",
+            Self::Stuck => "stuck",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// A step's answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "kebab-case", tag = "result", content = "how")]
+#[ts(export)]
+pub enum StepAnswer {
+    Worked,
+    Failed(FailedHow),
+    Skipped,
+}
+
+impl StepAnswer {
+    /// The answer in a usage event (`worked`, `failed-stuck`, `skipped`).
+    pub fn label(self) -> String {
+        match self {
+            Self::Worked => "worked".into(),
+            Self::Failed(how) => format!("failed-{}", how.as_str()),
+            Self::Skipped => "skipped".into(),
+        }
+    }
+}
+
+impl Trials {
+    pub fn load(dir: &Path) -> Self {
+        crate::settings::load(dir, FILE, VERSION).unwrap_or_default()
+    }
+
+    pub fn save(&self, dir: &Path) -> std::io::Result<()> {
+        crate::settings::save(dir, FILE, VERSION, self)
+    }
+
+    /// `answer` to `step` on the keyboard `key`: "Worked" keeps the way of
+    /// writing open, anything else locks it again.
+    pub fn answer(&mut self, key: &str, step: UnlockStep, answer: StepAnswer, now_ms: u64) {
+        let t = self.keyboards.entry(key.to_string()).or_default();
+        match answer {
+            StepAnswer::Worked => {
+                t.unlocked.insert(step);
+                t.failed.remove(&step);
+            }
+            StepAnswer::Failed(how) => {
+                t.unlocked.remove(&step);
+                t.failed.insert(step, how.as_str().into());
+            }
+            StepAnswer::Skipped => {
+                t.unlocked.remove(&step);
+            }
+        }
+        t.changed_ms = now_ms;
+    }
+
+    /// Unlocks brought in from somewhere else (the 1.4.0 beta's guide in
+    /// the window's storage, Konu 4.11; an app backup): added, never taken
+    /// away. Whether anything changed.
+    pub fn bring_in(&mut self, key: &str, steps: &[UnlockStep], now_ms: u64) -> bool {
+        let t = self.keyboards.entry(key.to_string()).or_default();
+        let before = t.unlocked.len();
+        t.unlocked.extend(steps.iter().copied().filter(|s| !t.failed.contains_key(s)));
+        let changed = t.unlocked.len() != before;
+        if changed {
+            t.changed_ms = now_ms;
+        }
+        if t.unlocked.is_empty() && t.failed.is_empty() {
+            self.keyboards.remove(key);
+        }
+        changed
+    }
+}
+
+/// The ways of writing open for everyone on this mode: those of the
+/// features its model file lists as tried on a real keyboard.
+pub fn verified_steps(mode: &ModeSpec) -> BTreeSet<UnlockStep> {
+    mode.verified_features
+        .iter()
+        .filter_map(|id| FeatureId::parse(id))
+        .filter_map(|id| REGISTRY.iter().find(|s| s.id == id).and_then(|s| s.guide_step))
+        .collect()
+}
+
+/// The ways of writing open on a keyboard of `standing`: all of them unless
+/// it is untested; then the model file's and the user's unlocks.
+pub fn open_steps(standing: Standing, mode: &ModeSpec, kept: Option<&KeyboardTrial>) -> BTreeSet<UnlockStep> {
+    if standing != Standing::Untested {
+        return UnlockStep::ALL.iter().copied().collect();
+    }
+    let mut open = verified_steps(mode);
+    if let Some(t) = kept {
+        open.extend(t.unlocked.iter().copied());
+    }
+    open
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn models() -> &'static [Model] {
+        kb_devices::catalogue().unwrap()
+    }
+
+    fn model(id: &str) -> &'static Model {
+        models().iter().find(|m| m.id == id).unwrap()
+    }
+
+    #[test]
+    fn where_each_keyboard_stands() {
+        let ak980 = model("ajazz-ak980-pro");
+        let v2 = model("ajazz-ak980-v2-pro");
+        let ff13 = ak980.modes.iter().find(|m| m.pid == 0x8009 && m.verified).unwrap();
+        let aa = ak980.modes.iter().find(|m| m.pid == 0x8039).unwrap();
+        let dongle = ak980.mode(ConnectionKind::Dongle).unwrap();
+        assert_eq!(standing(ak980, ff13, Some(0x0106)), Standing::Verified);
+        assert_eq!(standing(ak980, ff13, Some(0x0107)), Standing::NewFirmware);
+        assert_eq!(standing(ak980, aa, Some(0x0301)), Standing::NewFirmware, "3.01: the known model's new firmware");
+        assert_eq!(standing(ak980, dongle, None), Standing::Verified, "only the cable is judged");
+        assert_eq!(standing(v2, &v2.modes[0], Some(0x0129)), Standing::Untested);
+        assert_eq!(key("ajazz-ak980-v2-pro", Some(0x0129)), "ajazz-ak980-v2-pro@1.29");
+        assert_eq!(key("x", None), "x@-");
+    }
+
+    #[test]
+    fn a_step_opens_only_when_it_worked() {
+        let v2 = model("ajazz-ak980-v2-pro");
+        let mode = &v2.modes[0];
+        let k = key(&v2.id, Some(0x0129));
+        let mut t = Trials::default();
+        assert!(open_steps(Standing::Untested, mode, t.keyboards.get(&k)).is_empty(), "nothing open yet");
+        t.answer(&k, UnlockStep::Effect, StepAnswer::Worked, 1);
+        t.answer(&k, UnlockStep::Macros, StepAnswer::Failed(FailedHow::Stuck), 2);
+        t.answer(&k, UnlockStep::Screen, StepAnswer::Skipped, 3);
+        let open = open_steps(Standing::Untested, mode, t.keyboards.get(&k));
+        assert_eq!(open.into_iter().collect::<Vec<_>>(), [UnlockStep::Effect]);
+        assert_eq!(t.keyboards[&k].failed.get(&UnlockStep::Macros).map(String::as_str), Some("stuck"));
+        // Worked after all: open, and no longer failed.
+        t.answer(&k, UnlockStep::Macros, StepAnswer::Worked, 4);
+        assert!(t.keyboards[&k].failed.is_empty());
+        // Another answer later locks it again.
+        t.answer(&k, UnlockStep::Effect, StepAnswer::Failed(FailedHow::Nothing), 5);
+        assert!(!t.keyboards[&k].unlocked.contains(&UnlockStep::Effect));
+        // Another firmware is another keyboard.
+        assert!(open_steps(Standing::Untested, mode, t.keyboards.get(&key(&v2.id, Some(0x0130)))).is_empty());
+        // A tested model is open everywhere.
+        assert_eq!(open_steps(Standing::NewFirmware, mode, None).len(), UnlockStep::ALL.len());
+    }
+
+    #[test]
+    fn unlocks_brought_in_add_but_never_overrule_a_failure() {
+        let mut t = Trials::default();
+        t.answer("m@1.00", UnlockStep::Keymap, StepAnswer::Failed(FailedHow::Wrong), 1);
+        assert!(t.bring_in("m@1.00", &[UnlockStep::Effect, UnlockStep::Keymap], 2));
+        let k = &t.keyboards["m@1.00"];
+        assert_eq!(k.unlocked.iter().copied().collect::<Vec<_>>(), [UnlockStep::Effect]);
+        assert!(!t.bring_in("m@1.00", &[UnlockStep::Effect], 3), "nothing new");
+        assert!(!t.bring_in("other@1.00", &[], 4));
+        assert!(!t.keyboards.contains_key("other@1.00"), "no empty entry left");
+    }
+
+    #[test]
+    fn the_model_files_verified_features_open_their_steps() {
+        let ak980 = model("ajazz-ak980-pro");
+        let ff13 = ak980.modes.iter().find(|m| m.verified && m.kind == ConnectionKind::Usb).unwrap();
+        let steps = verified_steps(ff13);
+        for s in [UnlockStep::Effect, UnlockStep::PerKey, UnlockStep::Live, UnlockStep::Keymap, UnlockStep::Macros] {
+            assert!(steps.contains(&s), "{s:?}");
+        }
+        assert!(verified_steps(&model("ajazz-ak980-v2-pro").modes[0]).is_empty());
+    }
+
+    #[test]
+    fn answers_read_back() {
+        let a: StepAnswer = serde_json::from_str(r#"{"result":"failed","how":"stuck"}"#).unwrap();
+        assert_eq!(a, StepAnswer::Failed(FailedHow::Stuck));
+        assert_eq!(a.label(), "failed-stuck");
+        let w: StepAnswer = serde_json::from_str(r#"{"result":"worked"}"#).unwrap();
+        assert_eq!(w.label(), "worked");
+        let mut t = Trials::default();
+        t.answer("m@1.00", UnlockStep::Clock, StepAnswer::Worked, 9);
+        let back: Trials = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+        assert_eq!(back, t);
+    }
+}
