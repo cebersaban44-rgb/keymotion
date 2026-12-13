@@ -14,13 +14,16 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// Countries whose users are asked first: the EU, the rest of the EEA
-/// (Iceland, Liechtenstein, Norway), Switzerland and the United Kingdom.
-const ASK_FIRST: [&str; 32] = [
+/// Countries whose users are asked first: the EU (with its outermost
+/// regions and Åland, which Windows lists on their own), the rest of the
+/// EEA (Iceland, Liechtenstein, Norway), Switzerland, the United Kingdom
+/// and the Crown dependencies and Gibraltar. The Worker keeps the same list.
+const ASK_FIRST: [&str; 45] = [
     "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT",
     "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE", // EU
+    "RE", "GP", "MQ", "GF", "YT", "MF", "AX", "IC", "EA", // EU regions with their own code
     "IS", "LI", "NO", // EEA
-    "CH", "GB",
+    "CH", "GB", "GI", "GG", "JE", "IM",
 ];
 
 /// The user's answer.
@@ -60,6 +63,16 @@ impl Consent {
             Choice::On => true,
             Choice::Off => false,
             Choice::Unasked => !asks_first(region) && self.card_shown,
+        }
+    }
+
+    /// How consent was given, for the Worker: `yes` (asked and answered) or
+    /// `card` (on after the one-time card).
+    pub fn basis(&self) -> &'static str {
+        if self.choice == Choice::On {
+            "yes"
+        } else {
+            "card"
         }
     }
 
@@ -104,14 +117,14 @@ mod tests {
 
     #[test]
     fn the_eu_and_its_neighbours_are_asked_first() {
-        for r in ["PL", "de", "IE", "NO", "CH", "GB"] {
+        for r in ["PL", "de", "IE", "NO", "CH", "GB", "RE", "AX", "JE"] {
             assert!(asks_first(Some(r)), "{r}");
         }
         for r in ["TR", "US", "RU", "CN", "UA"] {
             assert!(!asks_first(Some(r)), "{r}");
         }
         assert!(asks_first(None), "an unknown region is asked");
-        assert_eq!(ASK_FIRST.len(), 32);
+        assert_eq!(ASK_FIRST.len(), 45);
     }
 
     #[test]

@@ -1,9 +1,11 @@
 //! The device number and the inbox key (plan: Konu 2, identity).
 //!
-//! Both come from one secret: Windows' own install id (`MachineGuid`, made
-//! once when Windows is installed), or, where that cannot be read, a random
-//! seed kept in the app's folder. Each is a one-way HMAC-SHA256 of it under
-//! its own label, so neither gives the other or the install id back.
+//! - The device number is a one-way HMAC-SHA256 of Windows' own install id
+//!   (`MachineGuid`, made once when Windows is installed), or, where that
+//!   cannot be read, of a random seed kept in the app's folder.
+//! - The inbox key is random, made on this PC for this Windows user and
+//!   kept sealed with Windows' data protection (DPAPI). It is not derived
+//!   from the install id, which other programs can read.
 //!
 //! - The **device number** `KM-XXXX-XXXX` is shown to the user (Settings ›
 //!   About, at the top of every report) and goes with events and reports.
@@ -11,8 +13,9 @@
 //!   after uninstalling and reinstalling, after updates; only reinstalling
 //!   Windows changes it. It names the PC, not the person.
 //! - The **inbox key** is never shown. A report carries its SHA-256, and only
-//!   the key itself reads the replies, so a device number seen in a
-//!   screenshot does not let anyone else read them.
+//!   the key itself reads the replies or deletes the reports, so neither a
+//!   device number seen in a screenshot nor the install id lets anyone else
+//!   in. Another Windows user on the same PC has a key of their own.
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
@@ -22,6 +25,8 @@ use std::path::Path;
 const DEVICE_LABEL: &[u8] = b"keymotion device number v1";
 const INBOX_LABEL: &[u8] = b"keymotion inbox key v1";
 const SEED_FILE: &str = "device-seed";
+const INBOX_KEY_FILE: &str = "inbox-key";
+const INBOX_ENTROPY: &[u8] = b"keymotion inbox key";
 
 /// Crockford's base32 alphabet: no I, L, O or U, so the number reads aloud
 /// and copies by hand without mix-ups.
@@ -64,13 +69,56 @@ impl Identity {
     }
 }
 
-/// This PC's identity: from Windows' install id, else from the seed in
-/// `config_dir` (made on first use).
+/// This PC's identity: the number from Windows' install id (else from the
+/// seed in `config_dir`), the inbox key from this user's sealed random key.
 pub fn load(config_dir: &Path) -> Identity {
-    if let Some(guid) = machine_guid() {
-        return Identity::from_secret(guid.trim().to_ascii_lowercase().as_bytes(), Source::Windows);
+    let mut id = match machine_guid() {
+        Some(guid) => Identity::from_secret(guid.trim().to_ascii_lowercase().as_bytes(), Source::Windows),
+        None => Identity::from_secret(&seed(config_dir), Source::Seed),
+    };
+    id.inbox_key = inbox_key(config_dir);
+    id
+}
+
+fn random32() -> Vec<u8> {
+    let mut bytes = vec![0u8; 32];
+    if getrandom::fill(&mut bytes).is_err() {
+        // No randomness from the system: the time is still unique enough.
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+        bytes = Sha256::digest(t.to_le_bytes()).to_vec();
     }
-    Identity::from_secret(&seed(config_dir), Source::Seed)
+    bytes
+}
+
+/// The inbox key: read and unsealed, or made and sealed for this user. A
+/// key that can't be kept still works for this run (replies to this run's
+/// reports then can't be read after a restart).
+fn inbox_key(config_dir: &Path) -> String {
+    let path = config_dir.join(INBOX_KEY_FILE);
+    if let Ok(sealed) = std::fs::read(&path) {
+        let opened = if kb_winsys::secret::AVAILABLE {
+            kb_winsys::secret::unprotect(&sealed, INBOX_ENTROPY).ok()
+        } else {
+            Some(sealed)
+        };
+        if let Some(key) = opened.filter(|k| k.len() == 32) {
+            return URL_SAFE_NO_PAD.encode(key);
+        }
+        tracing::warn!("inbox key could not be opened; a new one is made");
+    }
+    let key = random32();
+    let sealed = if kb_winsys::secret::AVAILABLE {
+        kb_winsys::secret::protect(&key, INBOX_ENTROPY).ok()
+    } else {
+        Some(key.clone())
+    };
+    let _ = std::fs::create_dir_all(config_dir);
+    match sealed.map(|s| std::fs::write(&path, s)) {
+        Some(Ok(())) => {}
+        Some(Err(e)) => tracing::warn!("inbox key not saved: {e}"),
+        None => tracing::warn!("inbox key not sealed"),
+    }
+    URL_SAFE_NO_PAD.encode(key)
 }
 
 fn machine_guid() -> Option<String> {
@@ -89,13 +137,7 @@ fn seed(config_dir: &Path) -> Vec<u8> {
             }
         }
     }
-    let mut bytes = vec![0u8; 32];
-    if getrandom::fill(&mut bytes).is_err() {
-        // No randomness from the system: the time is still unique enough
-        // for one PC's number.
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
-        bytes = Sha256::digest(t.to_le_bytes()).to_vec();
-    }
+    let bytes = random32();
     let _ = std::fs::create_dir_all(config_dir);
     if let Err(e) = std::fs::write(&path, URL_SAFE_NO_PAD.encode(&bytes)) {
         tracing::warn!("device seed not saved: {e}");
@@ -181,6 +223,21 @@ mod tests {
         assert_eq!(device_number(&d), "KM-ZZZZ-ZZZZ");
         d[..5].copy_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x21]);
         assert_eq!(device_number(&d), "KM-0000-0011");
+    }
+
+    #[test]
+    fn the_inbox_key_is_random_sealed_and_kept() {
+        let dir = std::env::temp_dir().join(format!("km-inbox-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let first = inbox_key(&dir);
+        assert_eq!(first.len(), 43);
+        assert_eq!(inbox_key(&dir), first, "kept");
+        let on_disk = std::fs::read(dir.join(INBOX_KEY_FILE)).unwrap();
+        assert!(!String::from_utf8_lossy(&on_disk).contains(&first), "sealed, not stored as is");
+        let id = load(&dir);
+        assert_eq!(id.inbox_key, first);
+        assert_ne!(id.inbox_key, Identity::from_secret(b"x", Source::Seed).inbox_key);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

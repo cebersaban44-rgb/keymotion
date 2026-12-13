@@ -40,6 +40,9 @@ pub fn get(path: &str) -> Result<Reply, String> {
     sys::request(&format!("{}{path}", base_url()), None)
 }
 
+/// How long one request may take before it is given up.
+const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// The most a reply may be (the inbox document is the largest, a few KB).
 const MAX_REPLY: usize = 256 * 1024;
 
@@ -73,7 +76,7 @@ mod sys {
             .and_then(|ua| ua.TryParseAdd(&HSTRING::from(super::user_agent())))
             .map_err(short)?;
         let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(short)?;
-        let response = match json {
+        let op = match json {
             Some(body) => {
                 let content = HttpStringContent::CreateFromStringWithEncodingAndMediaType(
                     &HSTRING::from(body),
@@ -81,10 +84,30 @@ mod sys {
                     &HSTRING::from("application/json"),
                 )
                 .map_err(short)?;
-                client.PostAsync(&uri, &content).map_err(short)?.join().map_err(short)?
+                client.PostAsync(&uri, &content).map_err(short)?
             }
-            None => client.GetAsync(&uri).map_err(short)?.join().map_err(short)?,
+            None => client.GetAsync(&uri).map_err(short)?,
         };
+        // Windows waits a long time on a network that drops packets: the
+        // request is cancelled after TIMEOUT, so no window waits on it.
+        let (done, ended) = std::sync::mpsc::channel::<()>();
+        let fired = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (timer, flag) = (op.clone(), fired.clone());
+        std::thread::spawn(move || {
+            if ended.recv_timeout(super::TIMEOUT) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                let _ = timer.Cancel();
+            }
+        });
+        let response = op.join();
+        let _ = done.send(());
+        let response = response.map_err(|e| {
+            if fired.load(std::sync::atomic::Ordering::SeqCst) {
+                "timed out".to_string()
+            } else {
+                short(e)
+            }
+        })?;
         let status = response.StatusCode().map_err(short)?.0 as u16;
         let body = response.Content().and_then(|c| c.ReadAsStringAsync()).map_err(short)?.join().map_err(short)?;
         let body = body.to_string_lossy();

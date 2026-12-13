@@ -15,7 +15,9 @@ export function RepliesCard() {
   const t = useT();
   const unseen = useUsage((s) => s.unseenReplies);
   const open = useUsage((s) => s.openReports);
-  const [closed, setClosed] = useState(false);
+  // Closed for these replies; a newer one brings it back.
+  const [closedAt, setClosedAt] = useState(0);
+  const closed = unseen <= closedAt;
   return (
     <AnimatePresence>
       {unseen > 0 && !closed && (
@@ -23,14 +25,14 @@ export function RepliesCard() {
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
-          className="card fixed right-5 top-5 z-40 flex w-[340px] flex-col gap-2.5 p-4 shadow-xl"
+          className="card pointer-events-auto flex flex-col gap-2.5 p-4 shadow-xl"
           role="status"
           data-replies-card
         >
           <div className="flex items-start gap-2.5">
             <MessageCircleReply size={17} className="mt-0.5 shrink-0 text-signal" aria-hidden />
             <span className="flex-1 text-[14px] font-semibold">{t("replies.card.title")}</span>
-            <button type="button" aria-label={t("reports.close")} className="text-ink-3 hover:text-ink" onClick={() => setClosed(true)}>
+            <button type="button" aria-label={t("reports.close")} className="text-ink-3 hover:text-ink" onClick={() => setClosedAt(unseen)}>
               <X size={15} aria-hidden />
             </button>
           </div>
@@ -59,7 +61,8 @@ export function MyReportsDialog() {
     myReports().then(
       (d) => {
         setData(d);
-        repliesSeen(d.reports.reduce((n, r) => n + r.replies.length, 0));
+        const newest = d.reports.flatMap((r) => r.replies.map((p) => p.at)).sort().pop();
+        if (newest) repliesSeen(newest);
       },
       (e) => {
         console.error(e);
@@ -145,6 +148,7 @@ export function ReportRows() {
       () => {
         setState("done");
         setAsking(false);
+        useUsage.setState({ unseenReplies: 0 });
         load().catch(console.error);
       },
       (e) => {
@@ -180,9 +184,10 @@ export function ReportRows() {
                 </h2>
                 <p className="text-ink-2">{t("forget.body")}</p>
                 {state === "failed" && <p className="text-[13px] text-danger">{t("forget.failed")}</p>}
+                {state === "busy" && <p className="text-[13px] text-ink-3">{t("forget.busy")}</p>}
               </div>
               <div className="dlg-foot">
-                <button type="button" className="btn-secondary justify-center" onClick={() => setAsking(false)} disabled={state === "busy"} autoFocus>
+                <button type="button" className="btn-secondary justify-center" onClick={() => setAsking(false)} autoFocus>
                   {t("forget.no")}
                 </button>
                 <button type="button" className="btn-secondary justify-center text-danger" onClick={forget} disabled={state === "busy"}>

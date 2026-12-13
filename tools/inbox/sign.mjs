@@ -44,6 +44,12 @@ if (cmd === "keygen") {
     console.error('The document needs "v": 1 and an ISO "issued" time.');
     process.exit(1);
   }
+  // The app never takes a document older than the one it has: a date in
+  // the future would lock every later document out.
+  if (Date.parse(doc.issued) > Date.now() + 3600_000) {
+    console.error('"issued" is in the future; use the current time.');
+    process.exit(1);
+  }
   const body = JSON.stringify(doc);
   const sig = sign("sha256", Buffer.from(body), { key: createPrivateKey(readFileSync(KEY, "utf8")), dsaEncoding: "ieee-p1363" }).toString("base64");
   const q = (s) => `'${s.replace(/'/g, "''")}'`;
