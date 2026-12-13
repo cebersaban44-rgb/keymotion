@@ -21,7 +21,7 @@ Keymotion klavyenizi yöneten (ışıklar, tuş atama, makrolar, ekran ve saat) 
 
 ## Keymotion internete ne zaman bağlanır
 
-Keymotion internete yalnızca altı iş için bağlanır: eklediğiniz takvimler, güncelleme denetimi, açıkken kullanım verisi (bkz. [Kullanım verisi](#kullanım-verisi)), gönderdiğinizde bir rapor (bkz. [Sorun bildirme ve destek isteme](#sorun-bildirme-ve-destek-isteme)), günde iki kez Keymotion'ın duyuru listesi (Keymotion'ın imzaladığı, sorun bulduğumuz klavyelerde bir özelliği durdurabilen ya da güncellemenizi isteyebilen küçük bir dosya; onunla birlikte, aynı biçimde imzalanmış, AJAZZ'ın kendi araçlarının tanıdığı klavyelerin listesinin daha yeni bir kopyası gelir; bu liste yalnızca Keymotion'ın desteklemediği bir klavyeye bir ad verir; bu indirmeler sizinle ilgili hiçbir şey göndermez, Keymotion imzaları denetler ve bilgisayarınızda uygular) ve 180 günden yeni bir raporunuz varken (klavyeniz desteklenince haber verilmesini istediyseniz bir yıl) saatte bir, cihaz numaranız ve gelen kutusu anahtarınızla cevaplarımızı sorma. Başka bir ağ bağlantısı kurmaz.
+Keymotion internete yalnızca altı iş için bağlanır: eklediğiniz takvimler, güncelleme denetimi, açıkken kullanım verisi (bkz. [Kullanım verisi](#kullanım-verisi)), gönderdiğinizde bir rapor (bkz. [Sorun bildirme ve klavye bilgilerini gönderme](#sorun-bildirme-ve-klavye-bilgilerini-gönderme)), günde iki kez Keymotion'ın duyuru listesi (Keymotion'ın imzaladığı, sorun bulduğumuz klavyelerde bir özelliği durdurabilen ya da güncellemenizi isteyebilen küçük bir dosya; onunla birlikte, aynı biçimde imzalanmış, AJAZZ'ın kendi araçlarının tanıdığı klavyelerin listesinin daha yeni bir kopyası gelir; bu liste yalnızca Keymotion'ın desteklemediği bir klavyeye bir ad verir; bu indirmeler sizinle ilgili hiçbir şey göndermez, Keymotion imzaları denetler ve bilgisayarınızda uygular) ve 180 günden yeni bir raporunuz varken (klavyeniz desteklenince haber verilmesini istediyseniz bir yıl) saatte bir, cihaz numaranız ve gelen kutusu anahtarınızla cevaplarımızı sorma. Başka bir ağ bağlantısı kurmaz.
 
 ### Eklediğiniz takvimler
 
@@ -45,7 +45,7 @@ Kullanım verisi, gönderdiğiniz raporlar (sözleriniz, tanılama bilgisi ve ve
 
 - **Cloudflare**: Keymotion'ın kullanım verisini ve raporları alan kendi hizmetini çalıştırır. Bkz. [Cloudflare Gizlilik Politikası](https://www.cloudflare.com/privacypolicy/).
 
-- **GitHub**: güncelleme denetimi, indirmeler, sorun bildirme, destek isteme ve deneme rehberinin sonuçlarını bunun yerine GitHub'da gönderme. Bkz. [GitHub Genel Gizlilik Bildirimi](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+- **GitHub**: güncelleme denetimi, indirmeler; bir sorunu, bir klavyenin bilgilerini ya da deneme rehberinin sonuçlarını bunun yerine GitHub'da gönderme. Bkz. [GitHub Genel Gizlilik Bildirimi](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 - **Microsoft**: bilgisayarda WebView2 (uygulamanın penceresini çizen Windows parçası) yoksa kurulum onu Microsoft'tan indirip kurar. Windows 11'de zaten vardır. Bkz. [Microsoft Gizlilik Bildirimi](https://www.microsoft.com/tr-tr/privacy/privacystatement).
 - **Eklediğiniz her takvimin hizmeti**, örneğin [Google](https://policies.google.com/privacy?hl=tr), [Microsoft Outlook](https://www.microsoft.com/tr-tr/privacy/privacystatement) ya da [Apple iCloud](https://www.apple.com/tr/legal/privacy/).
 
@@ -67,7 +67,7 @@ Bu bilgiler yalnızca klavyede ve uygulamada göstermek için kullanılır. Beli
 | League of Legends'ın maç verisi (canınız, mananız, seviyeniz, skorunuz, maçın olayları ve skor tablosundaki adlarıyla hangi oyuncuların takımınızda olduğu), oyunun bilgisayarınızda çalıştırdığı hizmetten | League of Legends maçı sırasında, ışıkları açıkken | Işıklar ve özet kartı |
 | Windows klavye düzeniniz | Uygulama açılınca ve öne gelince | Tuş adlarının sizin dilinizde yazılması |
 | Bağlı klavyeler (USB aygıtları, Bluetooth pil düzeyi) | Uygulama çalışırken | Klavyeyi bulmak ve yönetmek |
-| Bir klavyenin HID tanımları (Windows'un o klavye hakkında kaydettikleri) | Henüz desteklenmeyen bir klavye için destek istediğinizde | Destek isteği |
+| Bir klavyenin HID tanımları (Windows'un o klavye hakkında kaydettikleri) | Keymotion'ın henüz desteklemediği bir klavye bağlandığında ve onun kartında (**Bu klavyeyi henüz tanımıyoruz**) **Bilgileri gönder**'e tıkladığınızda | Klavyenin kartı ve parmak izi (bkz. [Kullanım verisi](#kullanım-verisi)) ve gönderdiğiniz bilgiler |
 | Windows ve WebView2 sürümleri | Tanılama bilgisini kopyaladığınızda ya da sorun bildirdiğinizde | Tanılama metni |
 
 ## Yapay zekâ kodlama ajanları
@@ -111,7 +111,7 @@ Microsoft Store'dan kurulan Keymotion aynı klasörleri kullanır. Bu klasörler
 
 **Ayarlar**'da, **Hakkında** bölümünde **Tanılama bilgisi** satırındaki **Kopyala** panoya bir metin koyar: uygulama, Windows ve WebView2 sürümleri; klavye modeli, klavye yazılımı ve bağlantısı; ayar dosyalarının adları ve boyutları; günlüğün en fazla son 150 satırı (yukarıdaki gibi temizlenmiş; tekrarlanan bir satır bir kez, sayısıyla gösterilir, çok uzun bir satır kısaltılır, metin fazla uzayacaksa bu satırların en eskileri çıkarılır; metin bunu belirtir). AJAZZ'ın 3.01 klavye yazılımındaki bir klavyede, Keymotion'ın klavyeden bölüm bölüm okudukları ve onunla ilgili son hataları da metinde yer alır: cihaz bilgisi, seçenekler ve ışık efekti olduğu gibi; tuş ataması, tuş başına renkler ve makro tablosu için yalnızca sayılar (kaç girdinin boş olduğu ve ne türden oldukları); beklendiği gibi görünmeyen bir bölümün ise ilk ve son baytları (bunlar tuş ataması, tuş başına renkler ya da makro tablosundaki adresler olabilir). Makrolarınızın içeriği hiçbir zaman yer almaz. Bu metin hiçbir yere gönderilmez. Bir iletiye yapıştırıp yapıştırmamaya siz karar verirsiniz.
 
-## Sorun bildirme ve destek isteme
+## Sorun bildirme ve klavye bilgilerini gönderme
 
 Keymotion bir raporu yalnızca rapor penceresinde **Gönder**'e bastığınızda gönderir. Bu, kullanım verisi ayarına bağlı değildir.
 

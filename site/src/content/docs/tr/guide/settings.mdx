@@ -17,7 +17,7 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 
 ## Kapatma ve açılış
 
-Işıklar, tuş atamaları, makrolar ve ekrandaki görsel klavyenin kendisinde kayıtlıdır; Keymotion kapalıyken de çalışırlar. Odak zamanlayıcısı, hatırlatıcılar, takvim kartları, canlı ekran ve tuşlardaki göstergeler ise Keymotion'ın çalışmasını gerektirir.
+Işıklar, tuş atamaları, makrolar, ekrandaki görsel ve klavye ayarları (uyku ve tuş tepki süresi) klavyenin kendisinde kayıtlıdır; Keymotion kapalıyken de çalışırlar. Odak zamanlayıcısı, hatırlatıcılar, takvim kartları, canlı ekran ve tuşlardaki göstergeler ise Keymotion'ın çalışmasını gerektirir.
 
 - **Pencereyi kapatınca çalışmaya devam et** başta açıktır. Pencereyi kapattığınızda Keymotion çalışmayı sürdürür; simgesi ekranın sağ altında, saatin yanında durur. Keymotion açıldıktan sonra pencereyi ilk kapattığınızda bir Windows bildirimi **Arka planda çalışıyor** der.
   - Pencereyi yeniden açmak için simgeye tıklayın ya da Keymotion'ı Başlat menüsünden yeniden açın.
@@ -51,7 +51,7 @@ Kalibrasyon, önizlemelere ve bundan sonra kaydettiğiniz renklere uygulanır. K
 
 ## Güncellemeler
 
-**Hakkında** bölümü **Sürüm** satırıyla başlar: kullandığınız sürümü ve Keymotion'ın en son baktığında ne bulduğunu, örneğin güncel olduğunu gösterir. **Güncellemeleri denetle** GitHub'a hemen bakar.
+**Hakkında** bölümü **Sürüm** satırıyla başlar: kullandığınız sürümü ve Keymotion'ın en son baktığında ne bulduğunu, örneğin güncel olduğunu gösterir. **Güncellemeleri denetle** hemen bakar. Keymotion önce kendi güncelleme hizmetine sorar (bu hizmet yeni bir sürümü bazı bilgisayarlara ötekilerden birkaç gün önce ulaştırabilir), ona ulaşılamazsa doğrudan GitHub'a bakar.
 
 **Güncellemeler** bölümünde Keymotion'ın kendiliğinden ne yapacağını seçersiniz:
 
@@ -79,13 +79,17 @@ Yeni bir sürüm çıktığında Keymotion bunu birkaç yerde söyler; böylece 
 
 İndirilen dosya kurulmadan önce doğrulanır. Klavyeye kaydedilmemiş değişiklikleriniz varsa pencere, kurulumda bunların kaybolacağını söyler. Bir sorun çıkarsa Keymotion ne olduğunu söyler, örneğin internete bağlanılamadığını ya da indirilen dosyanın doğrulanamadığını; **Yeniden dene** bir kez daha bakar.
 
+Keymotion'ın duyuru listesi sürümünüzün klavyenizle artık güvenle çalışamayacağını söylerse bir kart **Keymotion'ı güncelleyin** der: "Bu sürüm artık desteklenmiyor." ve gereken sürümü söyler. **Güncellemeleri aç** sizi **Sürüm** satırına götürür.
+
+Aynı liste, sorun bulduğumuz klavyelerde bir özelliği bir güncelleme sorunu çözene kadar durdurabilir. O özelliği kaydederken "Bir sorunu düzeltirken Keymotion bunu klavyenizde şimdilik durdurdu. Sorun çözülünce yeniden açılır." yazar. Bkz. [Bir şey ters giderse](/keymotion/tr/help/recovery/#keymotion-güncelleme-istiyor-ya-da-bir-özelliği-durduruyorsa).
+
 ## Sorun bildirme
 
 <Steps>
 
 1. **Hakkında**'da, **Geri bildirim**'in yanındaki **Sorun bildir**'e tıklayın.
 2. **Ne oldu**: neyin ters gittiğini, ne yapıyor olduğunuzu ve ne sıklıkla olduğunu birkaç kelimeyle yazın. Hepsi isteğe bağlı.
-3. **Gönderilecekler**: rapor, bilgisayarınızdan çıkacağı hâliyle: kendi sözleriniz, uygulamanın ve Windows'un sürümü, klavye ve bağlantısı, Keymotion günlüğünün son satırları. Web adresleri ve Windows kullanıcı adınız çıkarılır.
+3. **Gönderilecekler**: rapor, bilgisayarınızdan çıkacağı hâliyle: kendi sözleriniz, uygulamanın ve Windows'un sürümü, klavye ve bağlantısı ve **Uygulamanın son kayıtlarını ekle** açıksa (siz kapatmadıkça açıktır) Keymotion günlüğünün son satırları. Web adresleri ve Windows kullanıcı adınız çıkarılır.
 4. **Cevap**: cevabımız Keymotion'da görünür. İsterseniz bir e-posta adresi de bırakabilirsiniz; yalnız size cevap vermek için kullanılır ve son yazışmadan 90 gün sonra silinir.
 5. **Gönder**: rapor Keymotion'ın kendi hizmetine gider; GitHub hesabı gerekmez. Gönderilince **Başa dön** ya da **Kapat**.
 
@@ -93,7 +97,7 @@ Yeni bir sürüm çıktığında Keymotion bunu birkaç yerde söyler; böylece 
 
 <Screenshot name="report-dialog" alt="Sorunu bildir penceresi, Gönderilecekler adımında, gönderilecek bilgilerle" />
 
-Raporu kendiniz göndermek isterseniz **Gönderilecekler** adımında **Kopyala** ve **GitHub'da aç** vardır. Cevap verdiğimizde bir kart **Keymotion'dan cevap var** der; **Hakkında**'daki **Raporlarım** bu bilgisayardan gönderilen raporları ve cevaplarımızı listeler.
+Rapor gönderilemezse son adım nedenini söyler; **Tekrar dene**, **Kopyala** ve **GitHub'da aç** oradadır. Raporu kendiniz göndermek isterseniz **Gönderilecekler** adımında da **Kopyala** ve **GitHub'da aç** vardır. Cevap verdiğimizde bir kart **Keymotion'dan cevap var** der; **Hakkında**'daki **Raporlarım** bu bilgisayardan gönderilen raporları ve cevaplarımızı listeler.
 
 Keymotion bu pencereyi kendiliğinden de önerir. Beklenmeyen bir hata bir kez, olduğu yerde (kaydetme çubuğu, bir kart, bir pencere) söylenir ve o mesajın sonunda **Sorunu bildir** bağlantısı olur. **Klasörde göster** gibi bunu söyleyecek yeri olmayan bir tıklamada sağ üst köşede **Beklenmeyen bir sorun oldu** diyen bir uyarı **Sorunu bildir** bağlantısıyla çıkar. Uygulama çöktüyse bir sonraki açılışta bir kez **Keymotion geçen sefer bir sorunla karşılaştı** uyarısı **Bildir** bağlantısıyla çıkar.
 
@@ -105,5 +109,5 @@ Keymotion bu pencereyi kendiliğinden de önerir. Beklenmeyen bir hata bir kez, 
 - **Tanılama bilgisi** satırındaki **Kopyala**, aynı türden bir raporu kendi iletinize yapıştırmanız için panoya koyar. Takvim adresleri ve kişisel bilgiler eklenmez.
 - **Günlük dosyaları** ve **Veri klasörü** satırlarındaki **Klasörü aç**; son yedi günün günlüklerini ve varsa çökme notlarını tutan klasörü, ayarlarınızın ve kütüphanenizin durduğu klasörü açar.
 - **Pencere görünümü**, **Yarı saydam (Windows 11)** ya da **Düz** yazar. Keymotion bunu Windows sürümünüze göre kendisi seçer; ayarlanacak bir şey yoktur.
-- **Kullanım verisi gönder**: günde bir kez hangi özelliklerin kullanıldığı ve hangi hataların çıktığı; bastığınız tuşlar ve yazdıklarınız asla. Yanında **Cihaz numaranız**, bilgisayarınız için üretilmiş, adınızı içermeyen bir numara gider; **Gönderilenler** son 100 kaydı bilgisayarınızdan çıktığı hâliyle gösterir. AB ve yakın ülkelerde Keymotion bir şey göndermeden önce sorar. Ayrıntılar [Gizlilik](/keymotion/tr/about/privacy/) sayfasında.
+- **Kullanım verisi gönder**: günde bir kez hangi özelliklerin kullanıldığı ve hangi hataların çıktığı; bastığınız tuşlar ve yazdıklarınız asla. Yanında **Cihaz numaranız**, bilgisayarınız için üretilmiş, adınızı içermeyen bir numara gider; **Gönderilenler** son 100 kaydı bilgisayarınızdan çıktığı hâliyle gösterir. AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta Keymotion bir şey saymadan önce sorar; diğer ülkelerde bir kart açık olduğunu bir kez, **Göndermeyi kapat** düğmesiyle söyler. Ayrıntılar [Gizlilik](/keymotion/tr/about/privacy/) sayfasında.
 - **Raporlarım** bu bilgisayardan gönderilen raporları ve cevaplarımızı listeler. **Verilerimi sil** bunları, cevaplarımızı ve e-posta adresinizi bizim tarafımızda siler.

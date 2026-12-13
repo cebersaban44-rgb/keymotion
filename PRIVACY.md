@@ -64,7 +64,7 @@ These readings are used only to show things on the keyboard and in the app. They
 | League of Legends' match data (your health, mana, level, score, the match's events, and which players are on your team, by the names the scoreboard shows), from the service the game runs on your computer | During a League of Legends match, while its lights are on | The lights and the summary card |
 | Your Windows keyboard layout | When the app opens or comes to the front | Key labels in your language |
 | Connected keyboards (USB devices, Bluetooth battery level) | While the app runs | Finding and controlling the keyboard |
-| A keyboard's HID descriptions (what Windows recorded about it) | When you ask for support for a keyboard that isn't supported yet | The support request |
+| A keyboard's HID descriptions (what Windows recorded about it) | When a keyboard Keymotion doesn't support yet is connected, and when you click **Send details** on its card (**We don't know this keyboard yet**) | Its card and fingerprint (see [Usage data](#usage-data)), and the details you send |
 | Windows and WebView2 versions | When you copy diagnostics or report a problem | The diagnostics text |
 
 ## AI coding agents

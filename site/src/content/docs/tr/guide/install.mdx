@@ -16,7 +16,7 @@ Keymotion'ı iki yoldan kurabilirsiniz: Microsoft Store'dan ya da GitHub'daki ku
 | | Microsoft Store | GitHub |
 |---|---|---|
 | İmza | Var, Microsoft imzalar: Windows uyarı göstermeden kurar | Henüz yok: Windows çalıştırmadan önce uyarabilir |
-| Güncellemeler | Microsoft Store günceller | Keymotion günde bir kez GitHub'a bakar, kurmadan önce sorar |
+| Güncellemeler | Microsoft Store günceller | Keymotion günde bir kez yeni sürüme bakar, kurmadan önce sorar |
 | Deneme sürümleri | Yok | Var |
 | Microsoft Store olmadan | Kurulmaz | Kurulur |
 
@@ -93,7 +93,7 @@ Keymotion aynı anda yalnızca bir kez çalışır. Arka planda çalışırken, 
 
 Store'dan kurulan kopyayı Microsoft Store kendisi günceller; Ayarlar › Hakkında, Store'un güncellemeler sayfasını açar. Bu bölümün gerisi GitHub'dan kurulan kopyayı anlatır.
 
-Keymotion açıldıktan kısa bir süre sonra, günde bir kez, GitHub'da daha yeni bir sürüm olup olmadığına bakar. Yeni sürüm bulursa sayfanın üstünde bir şerit çıkar.
+Keymotion açıldıktan kısa bir süre sonra, günde bir kez, daha yeni bir sürüm olup olmadığına bakar: önce Keymotion'ın kendi güncelleme hizmetine sorar, ona ulaşılamazsa doğrudan GitHub'a bakar. Kurulum dosyası her zaman GitHub'dan gelir. Yeni sürüm bulursa sayfanın üstünde bir şerit çıkar.
 
 <Screenshot name="update-strip" alt="Genel bakış sayfasının üstünde, yeni Keymotion sürümünün hazır olduğunu söyleyen, Sonra ve Şimdi kur düğmeli şerit" />
 
@@ -112,5 +112,5 @@ Keymotion açıldıktan kısa bir süre sonra, günde bir kez, GitHub'da daha ye
 Kaldırma; uygulamayı, kısayollarını, yüklü uygulamalar listesindeki kaydını, Windows'la başlatma kaydını ve Windows'un Keymotion bildirimlerinde gösterdiği adı siler. [Yapay zekâ ajanlarını](/keymotion/tr/guide/ai-agents/) bağladıysanız Keymotion'ın Claude Code ve Codex bağlantılarını, Keymotion eklediyse komut satırı aracının klasörünü de PATH'inizden siler. Kutuyu işaretlemezseniz ayarlarınız, kayıtlarınız ve görsel kütüphaneniz bilgisayarda kalır; Keymotion'ı yeniden kurduğunuzda kaldığınız yerden devam edersiniz. Keymotion açıksa kaldırma penceresi onu kapatmayı önerir.
 
 <Aside type="caution" title="Klavye kendi ayarlarını saklar">
-Işık, tuş atamaları, makrolar ve ekrandaki görsel klavyenin kendi belleğinde durur; Keymotion'ı kaldırmak onları değiştirmez. Kaldırmadan önce [Profiller](/keymotion/tr/guide/profiles/) sayfasından **Varsayılan** profili yükleyerek fabrika ışığına ve tuş düzenine dönebilir, makroları silebilirsiniz. Daha fazlası için [Kurtarma](/keymotion/tr/help/recovery/) sayfasına bakın.
+Işık, tuş atamaları, makrolar, ekrandaki görsel ve klavye ayarları (uyku ve tuş tepki süresi) klavyenin kendi belleğinde durur; Keymotion'ı kaldırmak onları değiştirmez. Kaldırmadan önce [Profiller](/keymotion/tr/guide/profiles/) sayfasından **Varsayılan** profili yükleyerek fabrika ışığına ve tuş düzenine dönebilir, makroları silebilirsiniz. Daha fazlası için [Kurtarma](/keymotion/tr/help/recovery/) sayfasına bakın.
 </Aside>

@@ -16,7 +16,7 @@ Keymotion 有两种获取方式：从 Microsoft Store 安装，或使用 GitHub 
 | | Microsoft Store | GitHub |
 |---|---|---|
 | 签名 | 有，由 Microsoft 签名：Windows 安装时不显示警告 | 暂无：运行前 Windows 可能会显示警告 |
-| 更新 | 由 Microsoft Store 保持最新 | Keymotion 每天检查一次 GitHub，安装前会先询问 |
+| 更新 | 由 Microsoft Store 保持最新 | Keymotion 每天检查一次新版本，安装前会先询问 |
 | 测试版本 | 无 | 有 |
 | 没有 Microsoft Store 也能使用 | 否 | 是 |
 
@@ -93,7 +93,7 @@ Windows 为土耳其语时，安装程序显示土耳其语，否则显示英语
 
 Microsoft Store 版由 Microsoft Store 自动更新；Keymotion 的“设置 › 关于”会打开 Microsoft Store 的更新页面。本节其余内容针对 GitHub 版。
 
-Keymotion 打开后不久，会检查 GitHub 上是否有新版本，每天检查一次。发现新版本时，页面上方会出现一条提示栏。
+Keymotion 打开后不久，会检查是否有新版本，每天检查一次：先询问 Keymotion 自己的更新服务，无法连接时直接询问 GitHub。安装程序本身始终来自 GitHub。发现新版本时，页面上方会出现一条提示栏。
 
 <Screenshot name="update-strip" alt="“概览”页面上方的提示栏，说明 Keymotion 新版本已就绪，带有“稍后”和“立即安装”按钮" />
 
@@ -112,5 +112,5 @@ Keymotion 打开后不久，会检查 GitHub 上是否有新版本，每天检�
 卸载程序会删除应用本身、它在“开始”菜单和桌面上的图标、它在已安装应用列表中的条目、随 Windows 启动的设置，以及 Windows 在 Keymotion 通知上显示的名称。如果你连接过 [AI 智能体](/keymotion/zh-cn/guide/ai-agents/)，它还会移除 Keymotion 与 Claude Code、Codex 的连接；如果 PATH 中的命令行工具文件夹是 Keymotion 添加的，也会将其移除。除非勾选那个复选框，否则你的设置、记录和图片素材库都会保留在电脑上，以后重新安装时可以从上次的状态继续。如果 Keymotion 正在运行，卸载程序会提出将它关闭。
 
 <Aside type="caution" title="键盘会保留自己的设置">
-灯光、自定义按键、宏和屏幕上的图片都存储在键盘自身的存储空间中，卸载 Keymotion 不会改变它们。卸载前，你可以在[配置文件](/keymotion/zh-cn/guide/profiles/)页面加载**默认**配置文件，恢复出厂灯光和按键布局，并移除宏。更多内容见[出现问题时](/keymotion/zh-cn/help/recovery/)页面。
+灯光、自定义按键、宏、屏幕上的图片和键盘设置（休眠和按键响应时间）都存储在键盘自身的存储空间中，卸载 Keymotion 不会改变它们。卸载前，你可以在[配置文件](/keymotion/zh-cn/guide/profiles/)页面加载**默认**配置文件，恢复出厂灯光和按键布局，并移除宏。更多内容见[出现问题时](/keymotion/zh-cn/help/recovery/)页面。
 </Aside>
