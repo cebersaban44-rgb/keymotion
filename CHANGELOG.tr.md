@@ -69,7 +69,7 @@ ilgilendiren bir değişiklik bunu belirtir.
   yalnızca siz tıklarsanız Keymotion klavyeye bir kez kendisi hakkında ne
   söylediğini sorar; hiçbir ayar değişmez. Kimsenin denemediği bir klavye
   yazılımındaki bilinen bir klavye **Klavyenizde daha önce denemediğimiz bir
-  yazılım var** kartını, **Denemeye yardım et** ve **Bilgileri gönder** ile
+  klavye yazılımı var** kartını, **Denemeye yardım et** ve **Bilgileri gönder** ile
   gösterir. **Şimdi değil** kartı kaldırır; **Genel bakış**'ın yanındaki nokta
   onu geri getirir.
 - **Kullanım verisi klavyeleri de sayar** (açıkken): görülen klavyeler (USB
@@ -81,7 +81,7 @@ ilgilendiren bir değişiklik bunu belirtir.
 - **Düşük pil uyarısı:** kablo takılı değilken klavyenin pili %15'e indiğinde
   ve yeniden %5'te Keymotion bunu bir Windows bildirimiyle söyler. Saatin
   yanındaki simgesinde sarı bir nokta görünür; Genel bakış pil düzeyini sarı
-  ve **azaldı** diye gösterir. Klavye %20'nin üstüne şarj edilince yeniden
+  ve **düşük** diye gösterir. Klavye %20'nin üstüne şarj edilince yeniden
   uyarabilir.
 - **Müzik modu için ses çıkışı:** ışıklar Windows'un kullandığı çıkış yerine
   seçtiğiniz bir çıkışı, örneğin kulaklığınızı izleyebilir. O çıkarılırsa
@@ -105,8 +105,8 @@ ilgilendiren bir değişiklik bunu belirtir.
   isterseniz bir adres ve Gönder. Rapor Keymotion'ın kendi hizmetine gider;
   GitHub hesabı gerekmez ve cevabımızı yalnızca sizin bilgisayarınız okuyabilir.
   Gönderilemezse **Tekrar dene**, **Kopyala** ve **GitHub'da aç** hemen orada.
-  Desteklenmeyen bir klavye için **Destek iste** de aynı şekilde çalışır ve
-  **Klavyem desteklenince haber ver** seçeneğini ekler.
+  Keymotion'ın henüz desteklemediği bir klavye için **Bilgileri gönder** de
+  aynı şekilde çalışır ve **Klavyem desteklenince haber ver** seçeneğini ekler.
 - **Kullanım verisi, sizin seçiminizle:** Keymotion günde bir kez hangi
   özelliklerin kullanıldığını ve hangi hataların çıktığını, bilgisayarınıza
   özel ve adınızı bilmeyen bir numarayla gönderebilir. AB'de, AEA'da,
@@ -160,7 +160,8 @@ ilgilendiren bir değişiklik bunu belirtir.
 - **Başka markaların alıcıları:** bir 2.4 GHz alıcı, ancak AK980 PRO'nun
   adını bildiriyorsa AK980 PRO'nun alıcısı sayılır. Başka markalar kendi
   alıcıları için aynı USB kimliğini kullanıyor; bu alıcılar artık AK980
-  PRO'nun alıcısı gibi görünmez, onlara **Destek iste** sunulur. Keymotion
+  PRO'nun alıcısı gibi görünmez; onun yerine **Bilgileri gönder** ile
+  birlikte **Bu klavyeyi henüz tanımıyoruz** kartını gösterirler. Keymotion
   onlara hiçbir zaman bir şey göndermedi.
 
 ### Düzeltilenler

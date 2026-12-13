@@ -105,8 +105,9 @@ are only on GitHub. A change that concerns only one of them says so.
   also want the reply by e-mail, and Send. The report goes to Keymotion's own
   service, so there's no GitHub account needed, and only your computer can
   read our reply. If it can't be sent, **Try again**, **Copy** and **Open on
-  GitHub** are right there. **Request support** for an unsupported keyboard
-  works the same way and adds **Tell me when my keyboard is supported**.
+  GitHub** are right there. **Send details**, for a keyboard Keymotion
+  doesn't support yet, works the same way and adds **Tell me when my
+  keyboard is supported**.
 - **Usage data, as you choose:** once a day Keymotion can send which
   features were used and which errors came up, with a device number made for
   your computer that doesn't know your name. In the EU, the EEA, Switzerland
@@ -137,10 +138,10 @@ are only on GitHub. A change that concerns only one of them says so.
   AK980 V2 PRO never mix. The welcome page lists both under **Supported
   keyboards**.
 - **A 2.4 GHz receiver on its own:** when what you plugged in looks like a
-  2.4 GHz receiver Keymotion doesn't know, the **This keyboard isn't
-  supported yet** card says to connect the keyboard with its USB cable and, if
-  it has a connection switch, set it to USB; **Request support** notes that
-  it looks like a receiver.
+  2.4 GHz receiver Keymotion doesn't know, the **We don't know this keyboard
+  yet** card says to connect the keyboard with its USB cable and, if it has a
+  connection switch, set it to USB; **Send details** notes that it looks like
+  a receiver.
 
 ### Changed
 
@@ -160,7 +161,8 @@ are only on GitHub. A change that concerns only one of them says so.
 - **Other brands' receivers:** a 2.4 GHz receiver counts as the AK980 PRO's
   only when it gives the AK980 PRO's name. Other brands use the same USB ID
   for their receivers; they no longer show as the AK980 PRO's receiver and get
-  **Request support** instead. Keymotion never sent anything to them.
+  the **We don't know this keyboard yet** card, with **Send details**, instead.
+  Keymotion never sent anything to them.
 
 ### Fixed
 
