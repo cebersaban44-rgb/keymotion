@@ -375,7 +375,7 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
   const screen = useScreenLimits();
   const state = useScreen((s) => s.state);
   const upload = useScreen((s) => s.upload);
-  const blocked = useWriteBlock(kb);
+  const blocked = useWriteBlock(kb, "screen.picture");
   const [flow, setFlow] = useState<Flow | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [matching, setMatching] = useState<ScreenItem | null>(null);

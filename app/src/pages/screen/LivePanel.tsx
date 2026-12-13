@@ -41,7 +41,7 @@ export function LivePanel({ usb, quitClock }: { usb: boolean; quitClock: boolean
   const drawError = useLive((x) => x.drawError);
   const configure = useLive((x) => x.configure);
   const [closing, setClosing] = useState(false);
-  const readOnly = useWriteBlock();
+  const readOnly = useWriteBlock(undefined, "screen.live");
   useNow(); // refresh the waiting times
   if (!s) return null;
   const plan = PLANS.find((p) => p.id === s.plan) ?? PLANS[1]!;
