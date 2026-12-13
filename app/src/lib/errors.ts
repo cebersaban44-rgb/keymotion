@@ -9,6 +9,7 @@ import { errorRule, EXPECTED } from "./errorRules";
 import type { MessageKey, MessageVars } from "./i18n";
 import { logUiError } from "./ipc";
 import { offerProblem } from "./report";
+import { noteError } from "./usage";
 
 /** A short, translated message for an error from the backend. */
 export function friendlyError(e: unknown, t: (key: MessageKey, vars?: MessageVars) => string, quiet = false): string {
@@ -17,6 +18,7 @@ export function friendlyError(e: unknown, t: (key: MessageKey, vars?: MessageVar
   if (!quiet) {
     const expected = EXPECTED.has(key);
     (expected ? console.warn : console.error)(raw);
+    noteError(key);
     void logUiError(`${expected ? "action refused" : "action failed"}: ${raw}`);
     if (!expected) offerProblem(raw);
   }

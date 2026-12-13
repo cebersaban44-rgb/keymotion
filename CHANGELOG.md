@@ -16,6 +16,15 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Added
 
+- **Usage data, as you choose:** once a day Keymotion can send which
+  features were used and which errors came up, with a device number made for
+  your computer that doesn't know your name. In the EU, the EEA, Switzerland
+  and the UK it asks first, with two equal buttons, and counts nothing before
+  you say yes; elsewhere a card tells you once, with **Turn off sending**.
+  **Settings › About** shows your device number, has the switch, and lists
+  the last 100 items sent, exactly as they left your computer. It never
+  sends your keys, text, files or window names. See the
+  [privacy policy](PRIVACY.md#usage-data).
 - **AJAZZ AK980 V2 PRO, in beta:** the keyboard that calls itself "AJAZZ
   AK980 V2 PRO" over USB is another keyboard than the AK980 PRO, with the
   same set of commands as firmware 3.01. Over the USB cable, Keymotion now
