@@ -31,7 +31,16 @@ export function macroBytes(raw: string): { bytes: number; limit: number } | null
   return m ? { bytes: Number(m[1]), limit: Number(m[2]) } : null;
 }
 
+/** "… may be playing on the keyboard (Ctrl, Shift)": the keys named. */
+export function stuckKeys(raw: string): string | null {
+  const m = /may be playing on the keyboard \(([^)]+)\)/i.exec(raw);
+  return m ? m[1]!.trim() : null;
+}
+
 const RULES: Rule[] = [
+  // "04 xx": a modifier key looked held before a keymap or macro write
+  // (device.rs `STUCK_KEYS`); nothing was written.
+  [/a key looks held, so nothing was written/i, "err.stuckKey", (raw) => ({ keys: stuckKeys(raw) ?? "Ctrl" })],
   // A keyboard of AJAZZ's "AA" family (aa.rs, kb_core::aa): first, since
   // their texts carry the driver's own errors after a colon.
   [/the restore stopped while writing/i, "err.aa.restoreStopped"],
@@ -117,6 +126,7 @@ const RULES: Rule[] = [
  *  taken, a wrong file): the log records them as warnings ("action
  *  refused"), so real errors stand out in the diagnostics. */
 export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
+  "err.stuckKey",
   "err.paused",
   "err.aa.reopenLater",
   "err.aa.otherKeyboard",

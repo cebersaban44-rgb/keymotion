@@ -387,20 +387,24 @@ pub enum Request {
     /// Write one keymap layer of the USB keyboard (flash) and record it.
     /// Replies with the model's updated record. `base`: the record's
     /// `source` the change was made against ("AA": refused when the keys
-    /// changed on the keyboard since; `None`: not checked).
+    /// changed on the keyboard since; `None`: not checked). `check_keys`:
+    /// refuse when a modifier key looks held ([`STUCK_KEYS`]); the editors
+    /// ask, and "Save anyway" does not.
     ApplyKeymap {
         layer: Layer,
         entries: Vec<(u8, KeyAction)>,
         base: Option<String>,
+        check_keys: bool,
         by: FeatureId,
         reply: Reply<StoredKeymap>,
     },
     /// Write every macro of the USB keyboard (flash) and record them with
     /// their names. Replies with the model's updated record. `base`: as
-    /// for [`Request::ApplyKeymap`].
+    /// and `check_keys` as for [`Request::ApplyKeymap`].
     ApplyMacros {
         slots: Vec<Option<StoredMacro>>,
         base: Option<String>,
+        check_keys: bool,
         by: FeatureId,
         reply: Reply<StoredMacros>,
     },
@@ -1009,7 +1013,9 @@ pub const ERR_UPLOAD_CANCELLED: &str = "screen upload cancelled before it starte
 /// ([`Actor::check_no_stuck_keys`]); the keys follow in brackets.
 /// lib/errorRules.ts matches it.
 pub const STUCK_KEYS: &str = "a key looks held, so nothing was written: a macro may be playing on the keyboard";
-/// How many times, and over how long, the held keys are looked at.
+/// How long after the save starts the held keys are first looked at, then
+/// how many times, and over how long.
+const STUCK_AFTER: Duration = Duration::from_millis(300);
 const STUCK_SAMPLES: usize = 5;
 const STUCK_SPAN: Duration = Duration::from_millis(400);
 
@@ -1577,15 +1583,15 @@ impl Actor {
                 }
                 let _ = reply.send(self.store_clock().map(|_| self.clock));
             }
-            Request::ApplyKeymap { layer, entries, base, by, reply } => {
+            Request::ApplyKeymap { layer, entries, base, check_keys, by, reply } => {
                 self.write_by = Some(by);
                 let _write = self.flash.begin(FlashWrite::Settings);
-                let _ = reply.send(self.apply_keymap(layer, entries, base));
+                let _ = reply.send(self.apply_keymap(layer, entries, base, check_keys));
             }
-            Request::ApplyMacros { slots, base, by, reply } => {
+            Request::ApplyMacros { slots, base, check_keys, by, reply } => {
                 self.write_by = Some(by);
                 let _write = self.flash.begin(FlashWrite::Settings);
-                let _ = reply.send(self.apply_macros(slots, base));
+                let _ = reply.send(self.apply_macros(slots, base, check_keys));
             }
             Request::DescribeUnsupported { id, reply } => {
                 let _ = reply.send(self.describe_unsupported(&id));
@@ -1920,6 +1926,7 @@ impl Actor {
         &mut self,
         mut slots: Vec<Option<StoredMacro>>,
         base: Option<String>,
+        check_keys: bool,
     ) -> Result<StoredMacros, String> {
         let record = self.usb.as_ref().map(|k| k.record_id.clone()).ok_or_else(|| NO_USB.to_string())?;
         self.may_write()?;
@@ -1929,7 +1936,9 @@ impl Actor {
         let mut stored = StoredMacros { slots, ..Default::default() };
         let image = stored.image_slots();
         if self.aa_driver().is_none() {
-            self.check_no_stuck_keys()?;
+            if check_keys {
+                self.check_no_stuck_keys()?;
+            }
             self.settle_live_before_macros();
         }
         let written = self.with_command(|d| match d.aa_mut() {
@@ -1974,11 +1983,12 @@ impl Actor {
         layer: Layer,
         entries: Vec<(u8, KeyAction)>,
         base: Option<String>,
+        check_keys: bool,
     ) -> Result<StoredKeymap, String> {
         let usb = self.usb.clone().ok_or_else(|| NO_USB.to_string())?;
         let map = kb_core::keymap::canonical(usb.model, layer, entries).map_err(|e| e.to_string())?;
         self.may_write()?;
-        if self.aa_driver().is_none() {
+        if check_keys && self.aa_driver().is_none() {
             self.check_no_stuck_keys()?;
         }
         let written = self.with_command(|d| match d.aa_mut() {
@@ -2215,11 +2225,13 @@ impl Actor {
     /// (M5, 2026-12-12: a macro that pressed Ctrl kept playing while keys
     /// and macros were written, and with its key gone nothing could stop
     /// it). Nothing is written then; the message says to stop the macro, or
-    /// to turn the connection switch once if a key stays held. Sampled
-    /// [`STUCK_SAMPLES`] times over [`STUCK_SPAN`], so a key the user just
-    /// pressed does not count. An "AA" keyboard stops a playing macro on
-    /// every command: not asked.
+    /// to turn the connection switch once if a key stays held; the save
+    /// bar offers "Save anyway". Sampled [`STUCK_SAMPLES`] times over
+    /// [`STUCK_SPAN`], from [`STUCK_AFTER`] on, so the key press that
+    /// started the save (Ctrl+S, slow fingers) does not count. An "AA"
+    /// keyboard stops a playing macro on every command: not asked.
     fn check_no_stuck_keys(&mut self) -> Result<(), String> {
+        std::thread::sleep(STUCK_AFTER);
         let mut samples = Vec::with_capacity(STUCK_SAMPLES);
         for i in 0..STUCK_SAMPLES {
             if i > 0 {
@@ -2628,7 +2640,10 @@ mod tests {
         // Pressed once, as when the user clicked Save with Ctrl down a moment.
         assert_eq!(stuck_keys(&[vec![LeftCtrl], vec![LeftCtrl], vec![], vec![], vec![]]), None);
         // A macro pressing and releasing Ctrl: held most of the time.
-        assert_eq!(stuck_keys(&[vec![LeftCtrl], vec![], vec![LeftCtrl], vec![LeftCtrl], vec![]]).as_deref(), Some("Ctrl"));
+        assert_eq!(
+            stuck_keys(&[vec![LeftCtrl], vec![], vec![LeftCtrl], vec![LeftCtrl], vec![]]).as_deref(),
+            Some("Ctrl")
+        );
         // Left and right are one name; two keys are both named.
         let both = vec![LeftCtrl, RightCtrl, LeftShift];
         assert_eq!(stuck_keys(&[both.clone(), both.clone(), both]).as_deref(), Some("Ctrl, Shift"));
@@ -3368,6 +3383,7 @@ mod tests {
                 layer: Layer::Base,
                 entries: vec![(a_key, KeyAction::key(0x05))],
                 base: None,
+                check_keys: true,
                 by: FeatureId::Keymap,
                 reply,
             })
@@ -3380,7 +3396,14 @@ mod tests {
                 crate::settings::StoredStep(MacroStep::new(StepKind::KeyUp, 4, 20)),
             ];
             let slots = vec![Some(StoredMacro { name: "x".into(), steps })];
-            call(&mut a, |reply| Request::ApplyMacros { slots, base: None, by: FeatureId::Macros, reply }).unwrap();
+            call(&mut a, |reply| Request::ApplyMacros {
+                slots,
+                base: None,
+                check_keys: true,
+                by: FeatureId::Macros,
+                reply,
+            })
+            .unwrap();
             assert!(!sim.state().sent(cmd::SET_MACROS).is_empty());
             call(&mut a, Request::SyncClock).unwrap();
             assert!(sim.state().clock.is_some());
@@ -3424,6 +3447,7 @@ mod tests {
                 layer: Layer::Base,
                 entries: vec![(led("a"), KeyAction::key(0x05))],
                 base: None,
+                check_keys: true,
                 by: FeatureId::Keymap,
                 reply,
             })
@@ -3437,7 +3461,14 @@ mod tests {
                 crate::settings::StoredStep(MacroStep::new(StepKind::KeyUp, 4, 20)),
             ];
             let slots = vec![Some(StoredMacro { name: "x".into(), steps })];
-            call(&mut a, |reply| Request::ApplyMacros { slots, base: None, by: FeatureId::Macros, reply }).unwrap();
+            call(&mut a, |reply| Request::ApplyMacros {
+                slots,
+                base: None,
+                check_keys: true,
+                by: FeatureId::Macros,
+                reply,
+            })
+            .unwrap();
             assert!(!sim.state().sent(cmd::SET_MACROS).is_empty());
             call(&mut a, Request::SyncClock).unwrap();
             assert!(sim.state().clock.is_some());
@@ -3465,6 +3496,7 @@ mod tests {
                         layer: Layer::Fn,
                         entries: vec![],
                         base: None,
+                        check_keys: true,
                         by: FeatureId::Keymap,
                         reply,
                     })
@@ -3472,6 +3504,7 @@ mod tests {
                     call(&mut a, |reply| Request::ApplyMacros {
                         slots: vec![],
                         base: None,
+                        check_keys: true,
                         by: FeatureId::Macros,
                         reply,
                     })
@@ -3715,6 +3748,7 @@ mod tests {
                 layer: Layer::Base,
                 entries: vec![(d_led, KeyAction::key(0x05)), (a_led, KeyAction::key(0x06))],
                 base: None,
+                check_keys: true,
                 by: FeatureId::Keymap,
                 reply,
             })
@@ -3731,8 +3765,14 @@ mod tests {
                 crate::settings::StoredStep(MacroStep::new(StepKind::KeyUp, 4, 20)),
             ];
             let slots = vec![Some(StoredMacro { name: "x".into(), steps: steps.clone() })];
-            let stored =
-                call(&mut a, |reply| Request::ApplyMacros { slots, base: None, by: FeatureId::Macros, reply }).unwrap();
+            let stored = call(&mut a, |reply| Request::ApplyMacros {
+                slots,
+                base: None,
+                check_keys: true,
+                by: FeatureId::Macros,
+                reply,
+            })
+            .unwrap();
             assert_eq!(stored.slots[0].as_ref().map(|m| (m.name.as_str(), m.steps.clone())), Some(("x", steps)));
             assert!(stored.written_ms.is_some() && stored.read_ms.is_some());
             assert_eq!(
@@ -3774,6 +3814,7 @@ mod tests {
                 layer: Layer::Base,
                 entries: vec![(a_led, KeyAction::key(0x06))],
                 base: source.clone(),
+                check_keys: true,
                 by: FeatureId::Keymap,
                 reply,
             })
@@ -3790,6 +3831,7 @@ mod tests {
                 layer: Layer::Base,
                 entries: vec![(a_led, KeyAction::key(0x06)), (d_led, KeyAction::key(0x05))],
                 base: k.source.clone(),
+                check_keys: true,
                 by: FeatureId::Keymap,
                 reply,
             })
@@ -3812,6 +3854,7 @@ mod tests {
             call(&mut a, |reply| Request::ApplyMacros {
                 slots: slots.clone(),
                 base: m.clone(),
+                check_keys: true,
                 by: FeatureId::Macros,
                 reply,
             })
@@ -3820,6 +3863,7 @@ mod tests {
             let e = call(&mut a, |reply| Request::ApplyMacros {
                 slots: vec![],
                 base: Some("0".into()),
+                check_keys: true,
                 by: FeatureId::Macros,
                 reply,
             });

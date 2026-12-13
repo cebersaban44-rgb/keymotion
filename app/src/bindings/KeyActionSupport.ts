@@ -13,6 +13,11 @@ disabled: boolean,
  */
 holdMacro: boolean, 
 /**
+ * The keyboard takes that mode but plays it until the key is pressed
+ * again (firmware 1.06): a key set to it says so.
+ */
+holdMacroBroken: boolean, 
+/**
  * The double-click mouse action.
  */
 doubleClick: boolean, };
