@@ -187,7 +187,7 @@ function EffectsTab({ kb, usb, mirror }: { kb: KeyboardInfo; usb: boolean; mirro
 
   const current = catalog.find((e) => e.id === effect.mode);
   const effects = catalog.filter((e) => e.id !== 0);
-  const blocked = useWriteBlock(kb);
+  const blocked = useWriteBlock(kb, "lighting.effect");
   const off = catalog.find((e) => e.id === 0);
   // Unknown until the app stores an effect once; then whatever differs.
   const changes = !appliedEffect ? t("bar.notSaved") : sameEffect(effect, appliedEffect) ? null : t("bar.effectChanged");
@@ -373,7 +373,7 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
     setTool,
   } = useLighting();
   const keys = kb.geometry?.keys ?? NO_KEYS;
-  const blocked = useWriteBlock(kb);
+  const blocked = useWriteBlock(kb, "lighting.per-key");
   // The preview covers every other light (agents, music, the focus timer,
   // reminders): only while the window is on screen, not in the tray.
   const windowShown = useApp((s) => s.windowShown);

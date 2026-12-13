@@ -56,7 +56,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const keys = kb.geometry?.keys ?? [];
   const selectedKey = keys.find((k) => k.led === selected) ?? null;
   const changed = useKeymap((s) => countChanges(s.draft, s.saved));
-  const blocked = useWriteBlock(kb);
+  const blocked = useWriteBlock(kb, "keymap");
 
   return (
     <div className="@container flex flex-col gap-5">

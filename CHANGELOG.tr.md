@@ -36,7 +36,8 @@ ilgilendiren bir değişiklik bunu belirtir.
 - **Kimsenin denemediği bir klavye adım adım açılır:** Keymotion'ı henüz
   kimsenin denemediği bir klavyede (bugün AJAZZ AK980 V2 PRO) klavyeye yazan
   her şey, canlı ışık dahil, başta kilitlidir; klavyedeki ayarları görmek
-  serbesttir. Yazacak sayfalar bir kilit ve **Denemeye başla** gösterir. Deneme
+  serbesttir. Yazacak sayfalar bir kilit ve **Denemeye başla** gösterir, kaydet
+  düğmeleri kapalı kalır. Deneme
   rehberi artık Keymotion'ın tanıyıp kimsenin denemediği her klavye ve
   kimsenin denemediği bir klavye yazılımındaki bilinen klavye içindir: ne
   olacağı, atlanamayan bir yedek, sonra yazmanın her yolu için bir adım (ışık

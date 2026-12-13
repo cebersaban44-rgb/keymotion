@@ -75,7 +75,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
   const budget = budgetOf(rule, limits.budget, kb.device?.macroBytes);
   const full = draft.filter(Boolean).length + fixed.length >= limits.maxSlots;
   const changed = useMacros((s) => dirtySlots(s).length);
-  const readOnly = useWriteBlock(kb);
+  const readOnly = useWriteBlock(kb, "macros");
 
   return (
     <div className="@container flex flex-col gap-6">

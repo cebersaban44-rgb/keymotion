@@ -16,11 +16,13 @@
 
 import { create } from "zustand";
 import type { AaStatus } from "../bindings/AaStatus";
+import type { FeatureId } from "../bindings/FeatureId";
 import type { KeyboardBackupInfo } from "../bindings/KeyboardBackupInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardRestoreResult } from "../bindings/KeyboardRestoreResult";
 import type { ReadOnlyReason } from "../bindings/ReadOnlyReason";
 import { friendlyError } from "./errors";
+import { featureUntested } from "./features";
 import { useT, type MessageKey, type Translate } from "./i18n";
 import { MOCK_AA, flashWrite, inTauri, invoke, mockAa, mockAaBackupFile, mockSaved, type MockAa } from "./ipc";
 import { adoptKeymapRecord } from "./keymap";
@@ -44,18 +46,21 @@ const READ_ONLY_SHORT: Record<ReadOnlyReason["kind"], MessageKey> = {
 };
 
 /** Why nothing can be written to `kb` now, in one sentence; `null` when it
- *  can (as far as its read-only state goes: the cable and the rest are
- *  each page's own checks). */
-export function writeBlock(kb: KeyboardInfo | null | undefined, t: Translate): string | null {
+ *  can (as far as its read-only state goes, and, given `feature`, whether
+ *  that feature is still locked on a model nobody has tried: the cable and
+ *  the rest are each page's own checks). The read-only reason comes first,
+ *  as in the backend's own order. */
+export function writeBlock(kb: KeyboardInfo | null | undefined, t: Translate, feature?: FeatureId): string | null {
   const r = aaStatusOf(kb)?.readOnly;
-  return r ? t(READ_ONLY_SHORT[r.kind]) : null;
+  if (r) return t(READ_ONLY_SHORT[r.kind]);
+  return feature && featureUntested(kb, feature) ? t("trial.lock.short") : null;
 }
 
 /** `writeBlock` for `kb`, or for the keyboard the UI shows. */
-export function useWriteBlock(kb?: KeyboardInfo | null): string | null {
+export function useWriteBlock(kb?: KeyboardInfo | null, feature?: FeatureId): string | null {
   const t = useT();
   const active = useActiveKeyboard();
-  return writeBlock(kb === undefined ? active : kb, t);
+  return writeBlock(kb === undefined ? active : kb, t, feature);
 }
 
 /** The keyboard the UI shows is of the "AA" family and on the cable. */

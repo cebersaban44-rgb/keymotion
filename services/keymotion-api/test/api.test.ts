@@ -26,8 +26,15 @@ describe("events", () => {
   });
 
   it("refuses unknown names, features, fields and devices", () => {
-    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "keystrokes" }] }).ok).toBe(false);
-    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "feature", feature: "not.a.feature" }] }).ok).toBe(false);
+    // A name or feature id this Worker doesn't know is left out, never stored; the rest is kept.
+    const newer = checkEvents({
+      v: 1, ...app, consent: "yes",
+      events: [{ name: "keystrokes" }, { name: "feature", feature: "not.a.feature" }, { name: "active", value: "known" }],
+    });
+    expect(newer.ok && newer.value.events).toEqual([{ name: "active", value: "known" }]);
+    expect(newer.skipped).toBe(2);
+    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "has spaces" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "feature", feature: "C:\\Users\\x" }] }).ok).toBe(false);
     expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "feature" }] }).ok).toBe(false);
     expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "active", path: "C:\\Users\\x" }] }).ok).toBe(false);
     expect(checkEvents({ v: 1, ...app, consent: "yes", user: "x", events: [{ name: "active" }] }).ok).toBe(false);
@@ -36,7 +43,8 @@ describe("events", () => {
     // The connection a keyboard was on: one of three, nothing else.
     expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "connection", value: "bluetooth" }] }).ok).toBe(true);
     expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "connection", value: "AK980 PRO-1" }] }).ok).toBe(false);
-    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "connection" }] }).ok).toBe(false);
+    const odd = checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "connection" }, { name: "connection", value: "usb2" }, { name: "active", value: "known" }] });
+    expect(odd.ok && odd.value.events.map((e) => e.name)).toEqual(["active"]);
     // Catching keyboards and the test guide (plan Konu 3.2, 4.5, 11).
     const caught = [
       { name: "seen", value: "untested/0C45:8802/1.29/usb/3fa9c1d2e4/y/AJAZZ_AK980_V2_PRO" },

@@ -92,7 +92,7 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
   // An "AA" keyboard whose clock page the picture may replace: loading a
   // profile with a picture asks first (lib/screen.ts `ackClockPage`).
   const clockAtRisk = useScreen((s) => s.recordId === kb.recordId && !!s.state?.clockPageAtRisk);
-  const readOnly = writeBlock(kb, t);
+  const readOnly = writeBlock(kb, t, "profiles");
   const { pageMs } = useScreenLimits();
   const hasDrafts = useDrafts();
   const [flow, setFlow] = useState<Flow | null>(null);
