@@ -17,6 +17,7 @@ import { initLighting } from "../lib/lighting";
 import { stageMacrosImport } from "../lib/macros";
 import { usePomodoro } from "../lib/pomodoro";
 import { useProfiles } from "../lib/profiles";
+import { useReport } from "../lib/report";
 import { useReminders } from "../lib/reminders";
 import { useScreen } from "../lib/screen";
 import { useApp } from "../lib/store";
@@ -293,7 +294,8 @@ function ImportDialog({
   }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) {
+      // The report window, opened from this dialog's error, takes its own Escape.
+      if (e.key === "Escape" && !busy && !useReport.getState().request) {
         e.preventDefault();
         onCancel();
       }

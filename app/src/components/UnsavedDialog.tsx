@@ -117,7 +117,9 @@ export function UnsavedDialog({ items, onCancel }: { items: UnsavedItem[]; onCan
           {error && (
             <p role="alert" className="flex items-start gap-2 text-[13px] text-danger">
               <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-              <ErrorText error={error} />
+              {/* Reporting it is not quitting: the question steps aside,
+                  and the report window opens over the app. */}
+              <ErrorText error={error} onReport={onCancel} />
             </p>
           )}
         </div>

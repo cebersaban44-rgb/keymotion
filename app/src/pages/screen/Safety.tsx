@@ -17,6 +17,7 @@ import { useAaKeyboard, useWriteBlock } from "../../lib/aa";
 import { useCornerRight } from "../../lib/aaGuide";
 import { useT } from "../../lib/i18n";
 import { useLive } from "../../lib/live";
+import { useReport } from "../../lib/report";
 import { useScreen } from "../../lib/screen";
 import { useActiveKeyboard, useApp } from "../../lib/store";
 import { inlineError, type InlineError } from "../../lib/errors";
@@ -61,7 +62,8 @@ function ClockPageDialog() {
   const later = () => useClockAsk.setState({ later: true, open: false });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") useClockAsk.setState({ later: true, open: false });
+      // The report window, opened from this dialog's error, takes its own Escape.
+      if (e.key === "Escape" && !useReport.getState().request) useClockAsk.setState({ later: true, open: false });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

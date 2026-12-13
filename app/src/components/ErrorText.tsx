@@ -7,7 +7,17 @@ import type { InlineError } from "../lib/errors";
 import { useT } from "../lib/i18n";
 import { problemTitle, useReport } from "../lib/report";
 
-export function ErrorText({ error, className }: { error: InlineError; className?: string }) {
+export function ErrorText({
+  error,
+  className,
+  onReport,
+}: {
+  error: InlineError;
+  className?: string;
+  /** Run first, by a dialog the report window must not open behind (the
+   *  quit question steps aside). */
+  onReport?: () => void;
+}) {
   const t = useT();
   const openReport = useReport((s) => s.openReport);
   const report = error.report;
@@ -21,7 +31,10 @@ export function ErrorText({ error, className }: { error: InlineError; className?
             type="button"
             className="font-medium text-signal hover:underline"
             data-error-report
-            onClick={() => openReport({ kind: "bug", title: problemTitle(report), context: report })}
+            onClick={() => {
+              onReport?.();
+              openReport({ kind: "bug", title: problemTitle(report), context: report });
+            }}
           >
             {t("report.problem.report")}
           </button>

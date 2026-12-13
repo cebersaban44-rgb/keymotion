@@ -105,3 +105,13 @@ test("the report link opens the report window with the error's own text", () => 
   assert.match(text, /openReport\(\{ kind: "bug", title: problemTitle\(report\), context: report \}\)/);
   assert.match(text, /t\("report\.problem\.report"\)/);
 });
+
+test("a question the report window can't cover steps aside before it opens", () => {
+  // The report window leaves Escape to an alertdialog over it, so one that
+  // shows an error's report link closes itself first (the quit question).
+  for (const [path, text] of files) {
+    if (!/role="alertdialog"/.test(text) || !/<ErrorText\b/.test(text)) continue;
+    for (const m of text.matchAll(/<ErrorText\b[^>]*\/>/g)) assert.match(m[0], /onReport=/, `${path}: ${m[0]}`);
+  }
+  assert.match(files.get("components/UnsavedDialog.tsx"), /<ErrorText error=\{error\} onReport=\{onCancel\} \/>/);
+});
