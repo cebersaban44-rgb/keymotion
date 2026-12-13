@@ -890,6 +890,40 @@ async fn usage_forget(usage: State<'_, Arc<usage::Usage>>) -> Result<u64, String
         .map_err(|e| e.to_string())?
 }
 
+/// How long quitting waits for the clock to be set (it takes about 0.3 s).
+const QUIT_CLOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// Keymotion is closing with one of its live cards on the screen of an
+/// "04 xx" keyboard on the cable (a meeting, a reminder, the focus timer…):
+/// the clock is set, which turns the screen to its clock page, so a card
+/// that soon tells something no longer true is not what stays in view
+/// (Konu 7.2b). RAM and the keyboard's battery-backed clock only, nothing
+/// written for good; never over the user's own picture; an untested
+/// firmware's clock write waits for the user and so does not happen here.
+fn clock_page_on_quit(app: &AppHandle) {
+    let Some(live) = app.try_state::<Arc<LiveHandle>>() else { return };
+    if !live.card_on_screen() {
+        return;
+    }
+    let device = app.state::<Arc<DeviceHandle>>();
+    let ff13 = device.snapshot.lock().ok().is_some_and(|s| {
+        s.keyboards.iter().any(|k| {
+            k.connection == dto::Connection::Usb
+                && driver::family::clock_shows_clock_page(match k.protocol {
+                    dto::KeyboardProtocol::SonixFf13 => kb_devices::Protocol::SonixFf13,
+                    dto::KeyboardProtocol::AjazzAa => kb_devices::Protocol::AjazzAa,
+                })
+        })
+    });
+    if !ff13 {
+        return;
+    }
+    match device.call_waiting(QUIT_CLOCK_WAIT, Request::SyncClock) {
+        Ok(_) => tracing::info!("closing: the keyboard's screen went back to its clock page"),
+        Err(e) => tracing::info!("closing: the clock page was not brought back: {e}"),
+    }
+}
+
 /// What the per-app profiles need from the rest of the app.
 struct AutoHost {
     app: AppHandle,
@@ -2537,7 +2571,11 @@ pub fn run() {
         ])
         .build(context)
         .expect("error while building Keymotion")
-        .run(|_, _| {});
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                clock_page_on_quit(app);
+            }
+        });
 }
 
 #[cfg(test)]

@@ -105,6 +105,12 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Changed
 
+- **Screen cards that stay true (AK980 PRO):** when Keymotion closes with one
+  of its live cards on the screen and the keyboard on the cable, it sets the
+  keyboard's clock, which turns the screen to its clock page; only the clock,
+  nothing written for good, never over your own picture. The focus timer's
+  card says when the block ends (**Ends 14:25**) and an agent's **Done** card
+  when the task ended, so a card seen later still says something true.
 - **"While held" macros:** no longer offered on the AK980 PRO with
   firmware 1.06, which keeps playing such a macro until the key is pressed again,
   which is what **Until pressed again** does; a key already set to it says

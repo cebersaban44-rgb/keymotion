@@ -660,6 +660,13 @@ pub mod family {
         (protocol == Protocol::SonixFf13).then_some(FF13_MIRROR_REST)
     }
 
+    /// Setting the clock switches the screen to its clock page: "04 xx"
+    /// (measured, Oturum B5 K4: and the clock runs on the battery, nothing
+    /// is written for good). "AA": not known.
+    pub fn clock_shows_clock_page(protocol: Protocol) -> bool {
+        protocol == Protocol::SonixFf13
+    }
+
     /// The first upload to the screen may replace the keyboard's clock page
     /// for good (only a full reset brings it back; plan K-13). "04 xx"
     /// keeps its clock page: its uploads replace the picture page.

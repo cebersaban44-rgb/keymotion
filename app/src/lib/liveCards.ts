@@ -221,6 +221,8 @@ export interface PomodoroWords {
   doneComplete: string;
   doneStopped: string;
   ended: string;
+  /** Over the end time of a running phase: "Bitiş". */
+  ends: string;
 }
 
 /** The card's words in the current language. */
@@ -239,6 +241,7 @@ export function pomodoroWords(tNow: Translate): PomodoroWords {
     doneComplete: tNow("pomo.card.doneComplete"),
     doneStopped: tNow("pomo.card.doneStopped"),
     ended: tNow("pomo.card.ended"),
+    ends: tNow("pomo.card.ends"),
   };
 }
 
@@ -259,9 +262,11 @@ function fitFont(ctx: CanvasRenderingContext2D, text: string, font: (px: number)
 }
 
 /**
- * Pomodoro card: the phase and its length, the round on a ring, and what
- * comes next; or, when the timer stopped, a summary. Both stay true until
- * the next card, so no countdown is drawn (the keys show the progress).
+ * Pomodoro card: the phase and its length, when it ends, the round on a
+ * ring, and what comes next; or, when the timer stopped, a summary. Both
+ * stay true until the next card, and still once Keymotion is closed (no
+ * countdown, a clock time instead: Konu 7.2b; the keys show the progress).
+ * A card with no end time (a paused timer) shows the phase's length.
  */
 export async function pomodoroCard(c: PomodoroCard, s: PomodoroSettings, w: PomodoroWords): Promise<Prepared> {
   const done = c.kind === "done";
@@ -272,8 +277,15 @@ export async function pomodoroCard(c: PomodoroCard, s: PomodoroSettings, w: Pomo
   const light = tone.map((v) => Math.round(v + (255 - v) * 0.35)) as [number, number, number];
   const endTime = clockTime(c.endedMs);
 
-  const title = done ? (c.complete ? w.doneComplete : w.doneStopped) : w.phase[c.phase];
-  const big = done ? `${c.focusMin} ${w.min}` : `${String(c.minutes).padStart(2, "0")}:00`;
+  const ends = !done && c.endsMs > 0 ? clockTime(c.endsMs) : null;
+  const title = done
+    ? c.complete
+      ? w.doneComplete
+      : w.doneStopped
+    : ends
+      ? `${w.phase[c.phase]} · ${c.minutes} ${w.min}`
+      : w.phase[c.phase];
+  const big = done ? `${c.focusMin} ${w.min}` : (ends ?? `${String(c.minutes).padStart(2, "0")}:00`);
   let foot: string;
   if (done) foot = `${w.rounds(c.focusDone)} · ${w.ended} ${endTime}`;
   else if (c.next) foot = `${w.next}: ${c.next.minutes} ${w.min} ${c.next.phase === "focus" ? w.nextFocus : w.nextBreak}`;
@@ -346,11 +358,23 @@ export async function pomodoroCard(c: PomodoroCard, s: PomodoroSettings, w: Pomo
   fg.fillText(w.label, left, 24);
   fg.letterSpacing = "0px";
   fg.fillStyle = "#ffffff";
-  fitFont(fg, title, (px) => `700 ${px}px ${DISPLAY}`, maxW, 26, 15);
-  fg.fillText(title, left, 54);
-  fg.fillStyle = rgb(light);
-  fitFont(fg, big, (px) => `700 ${px}px ${MONO}`, maxW, 34, 20);
-  fg.fillText(big, left, 92);
+  if (ends) {
+    // "Odak · 25 dk", a small "Bitiş", and the end time large.
+    fitFont(fg, title, (px) => `700 ${px}px ${DISPLAY}`, maxW, 22, 13);
+    fg.fillText(title, left, 51);
+    fg.fillStyle = "rgba(255,255,255,0.62)";
+    fitFont(fg, w.ends, (px) => `500 ${px}px ${SANS}`, maxW, 10.5, 8);
+    fg.fillText(w.ends, left, 67);
+    fg.fillStyle = rgb(light);
+    fitFont(fg, big, (px) => `700 ${px}px ${MONO}`, maxW, 30, 20);
+    fg.fillText(big, left, 97);
+  } else {
+    fitFont(fg, title, (px) => `700 ${px}px ${DISPLAY}`, maxW, 26, 15);
+    fg.fillText(title, left, 54);
+    fg.fillStyle = rgb(light);
+    fitFont(fg, big, (px) => `700 ${px}px ${MONO}`, maxW, 34, 20);
+    fg.fillText(big, left, 92);
+  }
   fg.fillStyle = "rgba(255,255,255,0.62)";
   fitFont(fg, foot, (px) => `500 ${px}px ${SANS}`, maxW + r, 10.5, 8);
   fg.fillText(foot, left, 118);
@@ -1139,8 +1163,9 @@ export async function agentCard(c: AgentCard, w: AgentCardWords): Promise<Prepar
   return { frames: [px565], delaysMs: [STILL_DELAY_MS], name: first ? `${w.name} · ${first}` : w.name, kind: "image" };
 }
 
-/** Behaviour F: a long task finished. "Done", how long it took, and the
- *  project folder; it stays true however long it shows. */
+/** Behaviour F: a long task finished. "Done", when and how long it took,
+ *  and the project folder; it stays true however long it shows, also once
+ *  Keymotion is closed (Konu 7.2b). The card is drawn as the task ends. */
 async function longTaskCard(
   c: AgentCard,
   w: AgentCardWords,
@@ -1151,7 +1176,8 @@ async function longTaskCard(
   // become "KEYMOTİON" in Turkish).
   const label = agentText(c.label, 64).replace(/\n/g, " ");
   const length = playTime(Math.max(0, c.minutes ?? 0) * 60_000, w);
-  await fonts(`${label} ${w.done} ${length}`);
+  const when = `${clockTime(Date.now())} · ${length}`;
+  await fonts(`${label} ${w.done} ${when}`);
   const { bg, fg } = agentLayers(tone);
   drawCheck(fg, W - 38, 46, 20, rgb(light));
 
@@ -1167,8 +1193,8 @@ async function longTaskCard(
   fitFont(fg, w.done, (px) => `700 ${px}px ${DISPLAY}`, beside, 32, 18);
   drawLines(fg, [w.done], left, 70, 0, [left, 30, beside, 50]);
   fg.fillStyle = rgb(light);
-  fitFont(fg, length, (px) => `700 ${px}px ${DISPLAY}`, maxW, 24, 14);
-  drawLines(fg, [length], left, 108, 0, [left, 80, maxW, 40]);
+  fitFont(fg, when, (px) => `700 ${px}px ${DISPLAY}`, maxW, 24, 14);
+  drawLines(fg, [when], left, 108, 0, [left, 80, maxW, 40]);
 
   const px565 = compose565(bg.getImageData(0, 0, W, H).data, fg.getImageData(0, 0, W, H).data, true);
   return { frames: [px565], delaysMs: [STILL_DELAY_MS], name: `${w.done} · ${length}`, kind: "image" };

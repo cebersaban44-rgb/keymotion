@@ -2224,6 +2224,10 @@ pub struct PomodoroCard {
     /// Summary: every round was done, the long break included.
     pub complete: bool,
     pub ended_ms: f64,
+    /// When the phase ends if it runs on (Unix ms): the card says it, so a
+    /// card left on the screen stays true (Konu 7.2b). 0: not running (a
+    /// paused timer asks for a new card when it resumes).
+    pub ends_ms: f64,
 }
 
 // ------------------------------------------------------------ system gauges

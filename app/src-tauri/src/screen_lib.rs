@@ -450,6 +450,12 @@ impl ScreenLibrary {
     /// The source of the live card on the GIF page, or None when it shows
     /// the user's own picture or the factory animation (as far as the app
     /// knows).
+    /// A live card is on the GIF page of the keyboard with this record id
+    /// (not the user's own picture, not the factory animation).
+    pub fn live_card_on(&self, record_id: &str) -> bool {
+        self.index.shown.get(record_id).is_some_and(|v| v == LIVE_ID)
+    }
+
     pub fn live_showing(&self) -> Option<String> {
         if !self.index.shown.values().any(|v| v == LIVE_ID) {
             return None;
