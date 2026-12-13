@@ -64,6 +64,7 @@ export default defineConfig({
       // The home page's download row also shows Microsoft's Store badge;
       // Russian and Chinese pages open with the AI translation note.
       components: {
+        Head: "./src/components/Head.astro",
         Hero: "./src/components/Hero.astro",
         MarkdownContent: "./src/components/MarkdownContent.astro",
         SocialIcons: "./src/components/SocialIcons.astro",
