@@ -32,4 +32,10 @@ pauseInGames: boolean,
 /**
  * Light brightness in the keyboard's own steps, 1–5.
  */
-brightness: number, };
+brightness: number, 
+/**
+ * The sound output the lights follow, by Windows' id; `None`: the one
+ * Windows uses (it follows a switch). While the chosen one is not
+ * there, the one Windows uses is heard.
+ */
+output: string | null, };

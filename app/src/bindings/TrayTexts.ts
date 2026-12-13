@@ -77,6 +77,19 @@ noticeInstalledTitle: string,
  */
 noticeInstalledAuto: string, noticeWhatsNew: string, 
 /**
+ * The keyboard's battery is low (15 % or less): the notification's
+ * title and line (`{model}`, `{n}`).
+ */
+batteryLowTitle: string, batteryLowBody: string, 
+/**
+ * Almost empty (5 % or less).
+ */
+batteryEmptyTitle: string, batteryEmptyBody: string, 
+/**
+ * Added to the icon's tooltip while the battery is low. `{n}`.
+ */
+batteryLowTooltip: string, 
+/**
  * Keyboard models' names in the UI language, by model id, for the
  * models sold under another name there (Chinese: 黑爵 AK980 V2（带屏版）).
  * A model not listed keeps its model file's name.

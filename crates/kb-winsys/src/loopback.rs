@@ -275,6 +275,29 @@ impl Output {
     pub fn default_device(&self) -> Result<Device, LoopbackError> {
         self.0.default_device().map(Device)
     }
+
+    /// The output with this id ([`Device::id`]), if it is there and in use
+    /// (plugged in, turned on).
+    pub fn device(&self, id: &str) -> Result<Device, LoopbackError> {
+        self.0.device(id).map(Device)
+    }
+
+    /// Every output in use, with the name Windows shows for it.
+    pub fn devices(&self) -> Result<Vec<OutputDevice>, LoopbackError> {
+        self.0.devices()
+    }
+}
+
+/// An output device as Windows lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputDevice {
+    /// Windows' id (what [`Output::device`] takes). Not for logs.
+    pub id: String,
+    /// The name Windows shows ("Speakers (Realtek Audio)"); empty when it
+    /// has none.
+    pub name: String,
+    /// The default output now.
+    pub default: bool,
 }
 
 /// One output device.
@@ -427,6 +450,9 @@ pub struct Capture {
     output: Option<Output>,
     gate: Gate,
     next_look: Instant,
+    /// The output chosen by its id; `None`: the default one. While the
+    /// chosen one is not there (unplugged), the default one is heard.
+    chosen: Option<String>,
 }
 
 impl Default for Capture {
@@ -442,7 +468,16 @@ impl Capture {
         let now = Instant::now();
         let mut gate = Gate::default();
         gate.closed(now);
-        Self { stream: None, device: None, output: Output::new(), gate, next_look: now }
+        Self { stream: None, device: None, output: Output::new(), gate, next_look: now, chosen: None }
+    }
+
+    /// Listen to the output with this id, or to the default one (`None`).
+    /// Looked up on the next poll.
+    pub fn choose(&mut self, id: Option<String>) {
+        if self.chosen != id {
+            self.chosen = id;
+            self.next_look = Instant::now();
+        }
     }
 
     /// The open stream's format.
@@ -522,14 +557,16 @@ impl Capture {
         poll
     }
 
-    /// Look the default output up again (and Windows' sound system, if it
-    /// was not there). True when an open stream moved to another device.
+    /// Look the output up again: the chosen one while it is there, else the
+    /// default one (and Windows' sound system, if it was not there). True
+    /// when an open stream moved to another device.
     fn look(&mut self, now: Instant) -> bool {
         if self.output.is_none() {
             self.output = Output::new();
         }
         let Some(output) = &self.output else { return false };
-        let d = match output.default_device() {
+        let chosen = self.chosen.as_deref().and_then(|id| output.device(id).ok());
+        let d = match chosen.map_or_else(|| output.default_device(), Ok) {
             Ok(d) => d,
             Err(e) => {
                 if self.device.take().is_some() {
@@ -590,13 +627,17 @@ mod sys {
     use super::{Extensible, Format, LoopbackError, ReadInfo, WaveFormat, BUFFER, TAG_EXTENSIBLE};
     use std::rc::Rc;
     use windows::core::HRESULT;
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::PROPERTYKEY;
     use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+    use windows::Win32::Media::Audio::DEVICE_STATE_ACTIVE;
     use windows::Win32::Media::Audio::{
         eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
         AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_E_DEVICE_INVALIDATED,
         AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
     };
-    use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
+    use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
+    use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ};
 
     /// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`: no default device of the kind.
     const NOT_FOUND: HRESULT = HRESULT(0x8007_0490_u32 as i32);
@@ -630,16 +671,72 @@ mod sys {
         pub fn default_device(&self) -> Result<Device, LoopbackError> {
             // SAFETY: COM calls on a live interface of this thread.
             let device = unsafe { self.enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }.map_err(|e| os(&e))?;
-            // SAFETY: as above.
-            let p = unsafe { device.GetId() }.map_err(|e| os(&e))?;
-            // SAFETY: GetId returns a NUL-terminated string the caller
-            // frees with CoTaskMemFree, once.
-            let id = unsafe {
-                let id = p.to_string().unwrap_or_default();
-                CoTaskMemFree(Some(p.0 as *const _));
-                id
-            };
+            let id = device_id(&device)?;
             Ok(Device { device, id, com: self.com.clone() })
+        }
+
+        pub fn device(&self, id: &str) -> Result<Device, LoopbackError> {
+            let wide: Vec<u16> = id.encode_utf16().chain([0]).collect();
+            // SAFETY: COM call on a live interface of this thread; `wide`
+            // is NUL-terminated and outlives the call.
+            let device = unsafe { self.enumerator.GetDevice(PCWSTR(wide.as_ptr())) }.map_err(|e| os(&e))?;
+            // SAFETY: as above.
+            let state = unsafe { device.GetState() }.map_err(|e| os(&e))?;
+            if state != DEVICE_STATE_ACTIVE {
+                return Err(LoopbackError::NoOutput);
+            }
+            Ok(Device { device, id: id.to_string(), com: self.com.clone() })
+        }
+
+        pub fn devices(&self) -> Result<Vec<super::OutputDevice>, LoopbackError> {
+            let default = self.default_device().ok().map(|d| d.id);
+            // SAFETY: COM calls on live interfaces of this thread.
+            let list =
+                unsafe { self.enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }.map_err(|e| os(&e))?;
+            // SAFETY: as above.
+            let count = unsafe { list.GetCount() }.map_err(|e| os(&e))?;
+            let mut out = Vec::new();
+            for i in 0..count {
+                // SAFETY: as above; `i` is below the count.
+                let Ok(device) = (unsafe { list.Item(i) }) else { continue };
+                let Ok(id) = device_id(&device) else { continue };
+                let name = friendly_name(&device).unwrap_or_default();
+                out.push(super::OutputDevice { default: default.as_deref() == Some(id.as_str()), id, name });
+            }
+            Ok(out)
+        }
+    }
+
+    /// The `PKEY_Device_FriendlyName` property (functiondiscoverykeys).
+    const FRIENDLY_NAME: PROPERTYKEY =
+        PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0), pid: 14 };
+
+    fn device_id(device: &IMMDevice) -> Result<String, LoopbackError> {
+        // SAFETY: COM call on a live interface of this thread.
+        let p = unsafe { device.GetId() }.map_err(|e| os(&e))?;
+        // SAFETY: GetId returns a NUL-terminated string the caller frees
+        // with CoTaskMemFree, once.
+        Ok(unsafe {
+            let id = p.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(p.0 as *const _));
+            id
+        })
+    }
+
+    /// The name Windows shows for the device.
+    fn friendly_name(device: &IMMDevice) -> Option<String> {
+        // SAFETY: COM calls on live interfaces of this thread; the value is
+        // cleared once, and the string PropVariantToStringAlloc gives is
+        // freed with CoTaskMemFree, once.
+        unsafe {
+            let store = device.OpenPropertyStore(STGM_READ).ok()?;
+            let mut value = store.GetValue(&FRIENDLY_NAME).ok()?;
+            let text = PropVariantToStringAlloc(&value);
+            let _ = PropVariantClear(&mut value);
+            let text = text.ok()?;
+            let name = text.to_string().ok();
+            CoTaskMemFree(Some(text.0 as *const _));
+            name.map(|n| n.trim().to_string())
         }
     }
 
@@ -817,6 +914,12 @@ mod sys {
             None
         }
         pub fn default_device(&self) -> Result<Device, LoopbackError> {
+            Err(LoopbackError::Unavailable)
+        }
+        pub fn device(&self, _id: &str) -> Result<Device, LoopbackError> {
+            Err(LoopbackError::Unavailable)
+        }
+        pub fn devices(&self) -> Result<Vec<super::OutputDevice>, LoopbackError> {
             Err(LoopbackError::Unavailable)
         }
     }
@@ -1033,6 +1136,29 @@ mod tests {
         gate.opened(t + LONG_QUIET);
         gate.closed(t + LONG_QUIET);
         assert_eq!(gate.meter_every(t + LONG_QUIET), METER_EVERY, "fresh quiet");
+    }
+
+    #[test]
+    fn listing_the_outputs_never_fails_hard() {
+        // A machine without sound (CI) may have no output at all: an empty
+        // list or an error, never a panic; at most one is the default.
+        if let Some(output) = Output::new() {
+            if let Ok(list) = output.devices() {
+                assert!(list.iter().filter(|d| d.default).count() <= 1);
+                assert!(list.iter().all(|d| !d.id.is_empty()));
+            }
+            assert!(output.device("not a device id").is_err());
+        }
+    }
+
+    /// By hand: `cargo test -p kb-winsys -- --ignored --nocapture print_the_outputs`.
+    #[test]
+    #[ignore = "reads this computer's sound outputs"]
+    fn print_the_outputs() {
+        let output = Output::new().expect("sound system");
+        for d in output.devices().expect("outputs") {
+            println!("{}{}", if d.default { "* " } else { "  " }, d.name);
+        }
     }
 
     /// By hand: `cargo test -p kb-winsys -- --ignored --nocapture loopback_stream`.
