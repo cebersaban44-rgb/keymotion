@@ -37,6 +37,9 @@ pub const EFFECT_GAP: Duration = Duration::from_secs(2);
 /// Most writes through the receiver in one day of the app running (Konu
 /// 5.7): a loop gone wrong stops here.
 pub const WRITES_PER_DAY: u32 = 200;
+/// A request that is due waits this long while another program talks to
+/// the keyboard.
+pub const CONFLICT_WAIT: Duration = Duration::from_secs(30);
 
 /// The keyboard did not answer through the receiver. English, like every
 /// backend error; the UI shows its own text (lib/errorRules.ts).
@@ -66,8 +69,29 @@ pub struct Link {
     /// Times in a row the keyboard did not answer.
     misses: usize,
     last_effect: Option<Instant>,
-    /// Writes through the receiver today, and which day (Unix days).
-    writes: (u64, u32),
+}
+
+/// Writes through the receiver today, and which day (Unix days). Kept by
+/// the device actor, so neither reopening the channel nor plugging the
+/// receiver in again starts the count over.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WriteBudget {
+    day: u64,
+    used: u32,
+}
+
+impl WriteBudget {
+    /// Take one write of `day`'s budget, if any is left.
+    fn take(&mut self, day: u64) -> bool {
+        if self.day != day {
+            *self = Self { day, used: 0 };
+        }
+        if self.used >= WRITES_PER_DAY {
+            return false;
+        }
+        self.used += 1;
+        true
+    }
 }
 
 impl Link {
@@ -82,13 +106,23 @@ impl Link {
             next_ask: Instant::now(),
             misses: 0,
             last_effect: None,
-            writes: (0, 0),
         }
     }
 
-    /// The channel failed and was dropped: the actor opens a new link.
+    /// The channel failed and was dropped: the actor opens it again
+    /// ([`Self::reopen`]).
     pub fn broken(&self) -> bool {
         self.port.is_none()
+    }
+
+    /// The channels opened again after a failure. What the link knows and
+    /// when it asks next stay as they were, so a channel that keeps failing
+    /// is not asked any more often.
+    pub fn reopen(&mut self, port: Box<dyn ReceiverPort>, notices: Option<Box<dyn ReceiverPort>>) {
+        self.port = Some(port);
+        if notices.is_some() {
+            self.notices = notices;
+        }
     }
 
     pub fn answering(&self) -> bool {
@@ -106,14 +140,19 @@ impl Link {
     }
 
     /// Ask what is due, and at once when the keyboard just joined the
-    /// radio. Returns whether anything the UI shows changed. `quiet`: a game
-    /// wants the keyboard left alone (the battery is read less often).
-    pub fn poll(&mut self, now: Instant, quiet: bool, now_ms: u64) -> bool {
+    /// radio (then who it is, too: it may be another keyboard). Returns
+    /// whether anything the UI shows changed. `quiet`: a game wants the
+    /// keyboard left alone (the battery is read less often). `busy`: another
+    /// program talks to the keyboard now; nothing is asked meanwhile.
+    pub fn poll(&mut self, now: Instant, quiet: bool, now_ms: u64, busy: &mut dyn FnMut() -> bool) -> bool {
+        let before = (self.state, self.identity, self.battery.clone());
         if let Some(n) = self.notices.as_mut() {
             match rx::joined_since(n.as_mut()) {
                 Ok(true) => {
                     tracing::info!("the keyboard joined the 2.4 GHz radio");
                     self.next_ask = now;
+                    self.state = ReceiverLink::Checking;
+                    self.misses = 0;
                 }
                 Ok(false) => {}
                 Err(e) => {
@@ -123,9 +162,12 @@ impl Link {
             }
         }
         if now < self.next_ask || self.port.is_none() {
-            return false;
+            return before != (self.state, self.identity, self.battery.clone());
         }
-        let before = (self.state, self.identity, self.battery.clone());
+        if busy() {
+            self.postpone(CONFLICT_WAIT);
+            return before != (self.state, self.identity, self.battery.clone());
+        }
         if self.answering() {
             self.read_battery(quiet, now_ms);
         } else {
@@ -138,7 +180,10 @@ impl Link {
     }
 
     fn read_identity(&mut self) {
-        match self.ask(&Request::Info) {
+        // Known to be off the radio, with the join notice watched: one
+        // request is enough (the notice says when to ask again).
+        let once = self.state == ReceiverLink::Silent && self.notices.is_some();
+        match self.ask(&Request::Info, once) {
             Ok(Some(report)) => match kb_protocol::receiver::identity(&report) {
                 Some(id) => {
                     if self.identity != Some(id) {
@@ -152,7 +197,9 @@ impl Link {
                     self.answered();
                 }
                 None => {
+                    // It answers, but nothing may be written to it (Link::write).
                     tracing::warn!("the receiver's info reply names no keyboard");
+                    self.identity = None;
                     self.answered();
                 }
             },
@@ -162,7 +209,7 @@ impl Link {
     }
 
     fn read_battery(&mut self, quiet: bool, now_ms: u64) {
-        match self.ask(&Request::Battery) {
+        match self.ask(&Request::Battery, false) {
             Ok(Some(report)) => {
                 if let Some(percent) = kb_protocol::receiver::battery_percent(&report) {
                     self.battery = Some(Battery { percent, read_at_ms: now_ms });
@@ -202,30 +249,36 @@ impl Link {
         self.silent();
     }
 
-    fn ask(&mut self, req: &Request) -> rx::Result<Option<Vec<u8>>> {
+    fn ask(&mut self, req: &Request, once: bool) -> rx::Result<Option<Vec<u8>>> {
         let port = self
             .port
             .as_mut()
             .ok_or(rx::ReceiverError::Transport(kb_transport::TransportError::Refused("receiver channel closed")))?;
-        Ok(rx::ask(port.as_mut(), req)?.map(|r| r.report))
+        let reply = if once { rx::ask_once(port.as_mut(), req)? } else { rx::ask(port.as_mut(), req)? };
+        Ok(reply.map(|r| r.report))
     }
 
     /// Write `req` (the clock or an effect) through the receiver. The
     /// caller checked that the registry offers it here and that nothing
     /// blocks the write ([`crate::device`]). The keyboard must have
-    /// answered as the expected model (`pid`: its wired product id).
-    pub fn write(&mut self, req: Request, pid: u16, day: u64) -> Result<(), String> {
+    /// answered and named itself as the expected model (`expect`: its wired
+    /// USB ids); a keyboard that answered without naming itself gets
+    /// nothing. `budget`: the day's writes ([`WRITES_PER_DAY`]).
+    pub fn write(
+        &mut self,
+        req: Request,
+        expect: (u16, u16),
+        budget: &mut WriteBudget,
+        day: u64,
+    ) -> Result<(), String> {
         debug_assert!(req.command().writes());
         if !self.answering() {
             return Err(ERR_SILENT.into());
         }
-        if self.identity.is_some_and(|id| id.pid != pid) {
+        if self.identity.is_none_or(|id| (id.vid, id.pid) != expect) {
             return Err(ERR_OTHER_KEYBOARD.into());
         }
-        if self.writes.0 != day {
-            self.writes = (day, 0);
-        }
-        if self.writes.1 >= WRITES_PER_DAY {
+        if !budget.take(day) {
             return Err(ERR_TOO_MANY.into());
         }
         if matches!(req, Request::Effect(_)) {
@@ -234,8 +287,7 @@ impl Link {
             }
             self.last_effect = Some(Instant::now());
         }
-        self.writes.1 += 1;
-        match self.ask(&req) {
+        match self.ask(&req, false) {
             Ok(Some(_)) => {
                 self.answered();
                 Ok(())
@@ -259,6 +311,8 @@ mod tests {
     use kb_core::receiver::sim::Sim;
     use kb_protocol::sonix::{ClockTime, EffectSettings};
 
+    const AK980: (u16, u16) = (0x0C45, 0x8009);
+
     fn link(sim: &Sim) -> Link {
         Link::new("sim:rx".into(), Box::new(sim.command()), Some(Box::new(sim.notices())))
     }
@@ -269,18 +323,18 @@ mod tests {
         sim.state().battery = 87;
         let mut l = link(&sim);
         assert_eq!(l.state, ReceiverLink::Checking);
-        assert!(l.poll(Instant::now(), false, 5));
+        assert!(l.poll(Instant::now(), false, 5, &mut || false));
         assert_eq!(l.state, ReceiverLink::Answering);
         assert_eq!(l.identity, Some(Identity { vid: 0x0C45, pid: 0x8009, firmware: 0x0106 }));
         assert_eq!(l.battery, Some(Battery { percent: 87, read_at_ms: 5 }));
         // Info, then the battery; nothing more until the battery is due.
         assert_eq!(sim.state().sent.len(), 2);
-        assert!(!l.poll(Instant::now(), false, 6));
+        assert!(!l.poll(Instant::now(), false, 6, &mut || false));
         assert_eq!(sim.state().sent.len(), 2);
         assert!(l.next_due() > Instant::now() + BATTERY_EVERY - Duration::from_secs(2));
         // When it is due, only the battery is asked.
         sim.state().battery = 86;
-        assert!(l.poll(l.next_due(), false, 7));
+        assert!(l.poll(l.next_due(), false, 7, &mut || false));
         assert_eq!(l.battery.as_ref().map(|b| b.percent), Some(86));
         assert_eq!(sim.state().sent.len(), 3);
         assert_eq!(sim.state().sent[2][1], 0x20);
@@ -291,20 +345,20 @@ mod tests {
         let sim = Sim::ak980();
         sim.state().leave();
         let mut l = link(&sim);
-        assert!(l.poll(Instant::now(), false, 1));
+        assert!(l.poll(Instant::now(), false, 1, &mut || false));
         assert_eq!(l.state, ReceiverLink::Silent);
         assert_eq!(l.battery, None);
         let first = l.next_due();
         assert!(first > Instant::now() + SILENT_BACKOFF[0] - Duration::from_secs(1));
-        l.poll(first, false, 2);
+        l.poll(first, false, 2, &mut || false);
         assert!(l.next_due() > Instant::now() + SILENT_BACKOFF[1] - Duration::from_secs(1), "longer each time");
         let asked = sim.state().sent.len();
         // Nothing is asked before it is due…
-        assert!(!l.poll(Instant::now(), false, 3));
+        assert!(!l.poll(Instant::now(), false, 3, &mut || false));
         assert_eq!(sim.state().sent.len(), asked);
         // …but the join notice asks at once.
         sim.state().join();
-        assert!(l.poll(Instant::now(), false, 4));
+        assert!(l.poll(Instant::now(), false, 4, &mut || false));
         assert_eq!(l.state, ReceiverLink::Answering);
         assert!(l.battery.is_some());
     }
@@ -313,10 +367,10 @@ mod tests {
     fn a_keyboard_that_leaves_loses_its_battery_reading() {
         let sim = Sim::ak980();
         let mut l = link(&sim);
-        l.poll(Instant::now(), false, 1);
+        l.poll(Instant::now(), false, 1, &mut || false);
         assert!(l.battery.is_some());
         sim.state().leave();
-        assert!(l.poll(l.next_due(), false, 2));
+        assert!(l.poll(l.next_due(), false, 2, &mut || false));
         assert_eq!((l.state, l.battery.clone()), (ReceiverLink::Silent, None));
     }
 
@@ -324,7 +378,7 @@ mod tests {
     fn the_battery_is_read_less_often_while_quiet() {
         let sim = Sim::ak980();
         let mut l = link(&sim);
-        l.poll(Instant::now(), true, 1);
+        l.poll(Instant::now(), true, 1, &mut || false);
         assert!(l.next_due() > Instant::now() + BATTERY_EVERY_QUIET - Duration::from_secs(2));
     }
 
@@ -332,22 +386,23 @@ mod tests {
     fn writes_go_only_to_the_expected_keyboard_while_it_answers() {
         let sim = Sim::ak980();
         let mut l = link(&sim);
+        let mut budget = WriteBudget::default();
         let t = ClockTime { year: 2026, month: 12, day: 13, hour: 9, minute: 41, second: 0, weekday: 0 };
-        assert_eq!(l.write(Request::Clock(t), 0x8009, 1), Err(ERR_SILENT.into()), "not asked yet");
-        l.poll(Instant::now(), false, 1);
-        assert_eq!(l.write(Request::Clock(t), 0x8039, 1), Err(ERR_OTHER_KEYBOARD.into()));
-        assert_eq!(l.write(Request::Clock(t), 0x8009, 1), Ok(()));
+        assert_eq!(l.write(Request::Clock(t), AK980, &mut budget, 1), Err(ERR_SILENT.into()), "not asked yet");
+        l.poll(Instant::now(), false, 1, &mut || false);
+        assert_eq!(l.write(Request::Clock(t), (0x0C45, 0x8039), &mut budget, 1), Err(ERR_OTHER_KEYBOARD.into()));
+        assert_eq!(l.write(Request::Clock(t), AK980, &mut budget, 1), Ok(()));
         assert_eq!(sim.state().clock, Some(t));
         // Two effects in a row: the second waits for the gap.
         let s = EffectSettings { mode: 7, color: [1, 2, 3], rainbow: false, brightness: 3, speed: 2, direction: 0 };
         let start = Instant::now();
-        l.write(Request::Effect(s), 0x8009, 1).unwrap();
-        l.write(Request::Effect(EffectSettings { mode: 0, ..s }), 0x8009, 1).unwrap();
+        l.write(Request::Effect(s), AK980, &mut budget, 1).unwrap();
+        l.write(Request::Effect(EffectSettings { mode: 0, ..s }), AK980, &mut budget, 1).unwrap();
         assert!(start.elapsed() >= EFFECT_GAP);
         assert_eq!(sim.state().effect.map(|e| e.mode), Some(0));
         // A keyboard that stops answering fails the write and shows silent.
         sim.state().leave();
-        assert_eq!(l.write(Request::Clock(t), 0x8009, 1), Err(ERR_SILENT.into()));
+        assert_eq!(l.write(Request::Clock(t), AK980, &mut budget, 1), Err(ERR_SILENT.into()));
         assert_eq!(l.state, ReceiverLink::Silent);
     }
 
@@ -355,10 +410,74 @@ mod tests {
     fn a_day_has_a_write_limit() {
         let sim = Sim::ak980();
         let mut l = link(&sim);
-        l.poll(Instant::now(), false, 1);
+        l.poll(Instant::now(), false, 1, &mut || false);
         let t = ClockTime { year: 2026, month: 12, day: 13, hour: 9, minute: 41, second: 0, weekday: 0 };
-        l.writes = (7, WRITES_PER_DAY);
-        assert_eq!(l.write(Request::Clock(t), 0x8009, 7), Err(ERR_TOO_MANY.into()));
-        assert_eq!(l.write(Request::Clock(t), 0x8009, 8), Ok(()), "a new day");
+        let mut budget = WriteBudget { day: 7, used: WRITES_PER_DAY };
+        assert_eq!(l.write(Request::Clock(t), AK980, &mut budget, 7), Err(ERR_TOO_MANY.into()));
+        assert_eq!(l.write(Request::Clock(t), AK980, &mut budget, 8), Ok(()), "a new day");
+        assert_eq!(budget, WriteBudget { day: 8, used: 1 });
+    }
+
+    #[test]
+    fn a_keyboard_that_names_no_one_gets_no_write() {
+        let sim = Sim::ak980();
+        sim.state().identity = Identity { vid: 0xFFFF, pid: 0xFFFF, firmware: 0 };
+        let mut l = link(&sim);
+        assert!(l.poll(Instant::now(), false, 1, &mut || false));
+        assert_eq!((l.state, l.identity), (ReceiverLink::Answering, None), "it answers, unnamed");
+        let t = ClockTime { year: 2026, month: 12, day: 13, hour: 9, minute: 41, second: 0, weekday: 0 };
+        let mut budget = WriteBudget::default();
+        assert_eq!(l.write(Request::Clock(t), AK980, &mut budget, 1), Err(ERR_OTHER_KEYBOARD.into()));
+        assert_eq!(sim.state().clock, None);
+        assert_eq!(budget, WriteBudget::default(), "nothing taken from the budget");
+    }
+
+    #[test]
+    fn nothing_is_asked_while_another_program_talks_to_the_keyboard() {
+        let sim = Sim::ak980();
+        let mut l = link(&sim);
+        assert!(!l.poll(Instant::now(), false, 1, &mut || true));
+        assert!(sim.state().sent.is_empty());
+        assert!(l.next_due() > Instant::now() + CONFLICT_WAIT - Duration::from_secs(2));
+        // The join notice asks at once, but not past the other program either.
+        sim.state().join();
+        l.poll(Instant::now(), false, 2, &mut || true);
+        assert!(sim.state().sent.is_empty());
+        assert!(l.poll(Instant::now() + CONFLICT_WAIT, false, 3, &mut || false));
+        assert_eq!(l.state, ReceiverLink::Answering);
+    }
+
+    #[test]
+    fn a_silent_keyboard_is_asked_once_when_the_notice_is_watched() {
+        let sim = Sim::ak980();
+        sim.state().leave();
+        let mut l = link(&sim);
+        l.poll(Instant::now(), false, 1, &mut || false);
+        assert_eq!(sim.state().sent.len(), 2, "the first look asks twice");
+        l.poll(l.next_due(), false, 2, &mut || false);
+        assert_eq!(sim.state().sent.len(), 3, "known silent: once");
+        // Without the notice collection, twice again.
+        let sim = Sim::ak980();
+        sim.state().leave();
+        let mut l = Link::new("sim:rx".into(), Box::new(sim.command()), None);
+        l.poll(Instant::now(), false, 1, &mut || false);
+        l.poll(l.next_due(), false, 2, &mut || false);
+        assert_eq!(sim.state().sent.len(), 4);
+    }
+
+    #[test]
+    fn the_join_notice_reads_who_it_is_again_and_reopening_keeps_the_pace() {
+        let sim = Sim::ak980();
+        let mut l = link(&sim);
+        l.poll(Instant::now(), false, 1, &mut || false);
+        sim.state().identity = Identity { vid: 0x0C45, pid: 0x8009, firmware: 0x0107 };
+        sim.state().join();
+        assert!(l.poll(Instant::now(), false, 2, &mut || false));
+        assert_eq!(l.identity.map(|i| i.firmware), Some(0x0107), "another firmware after the notice");
+        // Reopened channels keep when the next request is due.
+        let due = l.next_due();
+        l.reopen(Box::new(sim.command()), None);
+        assert_eq!(l.next_due(), due);
+        assert!(!l.broken());
     }
 }

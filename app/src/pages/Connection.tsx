@@ -45,7 +45,7 @@ export function connectionSummary(kb: KeyboardInfo): MessageKey {
             : "conn.summary.dongle.answering.battery";
     }
     default:
-      // Not asked: several receivers, or another program on the keyboard.
+      // Not asked: several receivers plugged in.
       return "conn.summary.dongle";
   }
 }

@@ -122,6 +122,22 @@ pub fn ask_watching(
     req: &Request,
     watch: &mut dyn FnMut(Event<'_>),
 ) -> Result<Option<Reply>> {
+    ask_attempts(port, req, ATTEMPTS, watch)
+}
+
+/// [`ask`] with a single attempt: for a keyboard already known to be off
+/// the radio while the receiver's join notice is watched (the notice says
+/// when to ask again, so a lost request costs nothing).
+pub fn ask_once(port: &mut dyn ReceiverPort, req: &Request) -> Result<Option<Reply>> {
+    ask_attempts(port, req, 1, &mut |_| {})
+}
+
+fn ask_attempts(
+    port: &mut dyn ReceiverPort,
+    req: &Request,
+    attempts: u8,
+    watch: &mut dyn FnMut(Event<'_>),
+) -> Result<Option<Reply>> {
     let wire = req.frame()?;
     rx::guard(&wire)?;
     let command = req.command();
@@ -134,7 +150,7 @@ pub fn ask_watching(
         }
         stale += 1;
     }
-    for attempt in 1..=ATTEMPTS {
+    for attempt in 1..=attempts.max(1) {
         watch(Event::Sent { attempt, wire: &wire });
         let written = port.write(&wire)?;
         if written < wire.len() {
@@ -210,6 +226,15 @@ mod tests {
         assert_eq!(r.attempt, 2);
         assert!(log.iter().any(|l| l.starts_with("Silent { attempt: 1")), "{log:?}");
         assert_eq!(sim.state().sent.len(), 2);
+    }
+
+    #[test]
+    fn ask_once_sends_a_single_request() {
+        let sim = sim::Sim::ak980();
+        sim.state().leave();
+        let mut port = sim.command();
+        assert_eq!(ask_once(&mut port, &Request::Info).unwrap(), None);
+        assert_eq!(sim.state().sent.len(), 1);
     }
 
     #[test]
