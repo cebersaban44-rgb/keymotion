@@ -141,7 +141,7 @@ export function Sidebar() {
 
   const item = (it: NavItem) => {
     const active = page === it.id;
-    const locked = !!it.feature && !featureAvailable(it.feature, kb?.features);
+    const locked = !!it.feature && !featureAvailable(it.feature, kb?.features, kb?.connection);
     const unsaved = unsavedPages.has(it.id);
     const Icon = it.icon;
     const label = t(it.label);
@@ -205,15 +205,17 @@ export function Sidebar() {
         ? (other.name ?? t("unsupported.unnamed"))
         : t("device.none.title");
   const deviceSub = kb
-    ? t(connectionKey(kb.connection))
+    ? kb.connection === "dongle" && kb.link && kb.link !== "answering"
+      ? `${t(connectionKey(kb.connection))} · ${t(kb.link === "silent" ? "conn.link.silent.short" : "conn.link.checking.short")}`
+      : t(connectionKey(kb.connection))
     : newFirmware
       ? t("newfw.sub")
       : other
         ? t(looksLikeReceiver(other) ? "unsupported.receiver.sub" : "unsupported.sub")
         : t("device.none.sub");
-  // Not green for the receiver alone: whether the keyboard is on behind it
-  // is not known yet.
-  const connected = !!kb && kb.connection !== "dongle";
+  // Not green for the receiver alone: only once the keyboard answers behind
+  // it.
+  const connected = !!kb && (kb.connection !== "dongle" || kb.link === "answering");
 
   return (
     <aside

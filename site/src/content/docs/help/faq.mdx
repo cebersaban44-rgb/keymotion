@@ -62,11 +62,13 @@ No. Keymotion runs on Windows 10 and 11, 64-bit.
 
 Over Bluetooth, the keyboard offers typing and its battery level, but no way to change its settings. So Keymotion only reads the battery there. To change settings, connect the USB cable and set the switch on the back to the middle.
 
-Over the USB cable it's the other way round: the keyboard doesn't report its battery, so Keymotion shows the last Bluetooth reading and how long ago it was taken. On AJAZZ's firmware 3.01, the keyboard reports its battery over the cable too, and Keymotion shows that.
+Over the USB cable it's the other way round: the keyboard doesn't report its battery, so Keymotion shows the last wireless reading, from Bluetooth or the 2.4 GHz receiver, and how long ago it was taken. On AJAZZ's firmware 3.01, the keyboard reports its battery over the cable too, and Keymotion shows that.
 
 ## What about the 2.4 GHz receiver?
 
-You can type over the receiver as usual. Keymotion sees that the receiver is plugged in, but it doesn't talk to it yet, so it can't tell whether the keyboard behind it is turned on, and settings can't be changed over the receiver. Use the USB cable to change them. [Connection](/keymotion/guide/connection/) shows what works in each mode.
+You can type over the receiver as usual. Keymotion asks the keyboard through the receiver whether it is there, and while the keyboard answers, it reads its battery level every minute and shows its firmware version. Settings can't be changed over the receiver yet: lighting, key mapping, macros, the screen and the clock need the USB cable. Keymotion will add more settings over the receiver once each is tested on the keyboard.
+
+If the sidebar says **2.4 GHz receiver · no answer**, the keyboard may be turned off or too far away, or its switch isn't set to 2.4G. Keymotion notices on its own when the keyboard connects. [Connecting the keyboard](/keymotion/guide/connecting/#connect-with-the-24-ghz-receiver) says where the receiver is stored, and [Connection](/keymotion/guide/connection/) shows what works in each mode.
 
 ## Can Keymotion break my keyboard?
 

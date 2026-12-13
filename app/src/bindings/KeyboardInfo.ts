@@ -8,6 +8,7 @@ import type { GeometryInfo } from "./GeometryInfo";
 import type { KeyboardLimits } from "./KeyboardLimits";
 import type { KeyboardProtocol } from "./KeyboardProtocol";
 import type { ModeInfo } from "./ModeInfo";
+import type { ReceiverLink } from "./ReceiverLink";
 import type { ScreenInfo } from "./ScreenInfo";
 
 export type KeyboardInfo = { 
@@ -55,4 +56,8 @@ modes: Array<ModeInfo>, hasCommandChannel: boolean, hasDisplayChannel: boolean, 
 /**
  * Bluetooth only: the paired keyboard says it is connected right now.
  */
-bleConnected: boolean, battery: Battery | null, geometry: GeometryInfo | null, };
+bleConnected: boolean, 
+/**
+ * 2.4 GHz receiver only: whether the keyboard behind it answers.
+ */
+link?: ReceiverLink, battery: Battery | null, geometry: GeometryInfo | null, };

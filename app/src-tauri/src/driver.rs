@@ -27,6 +27,7 @@ use kb_core::aa::{AaEffect, AaError, EffectColor, RestoreReport, UsbIdentity};
 use kb_core::color::LedCalibration;
 use kb_core::keymap::LayerMap;
 use kb_core::readback;
+use kb_core::receiver::ReceiverPort;
 use kb_core::sonix::{DisplayPort, FeaturePort, SonixFf13};
 use kb_devices::{InterfaceRole, Model, Protocol};
 use kb_protocol::sonix::keymap::Layer;
@@ -450,6 +451,43 @@ impl Ports {
         }
     }
 
+    /// Open the 2.4 GHz receiver's command collection at `path`, only if
+    /// its report layout is the measured 32-byte one
+    /// (kb_core::receiver::is_command_shape).
+    pub fn open_receiver(&self, path: &str) -> std::result::Result<Box<dyn ReceiverPort>, String> {
+        match self {
+            Self::Hid(Some(hid)) => {
+                let iface = hid.interfaces().into_iter().find(|i| i.path == path).ok_or("receiver unplugged")?;
+                let channel = hid.open(&iface).map_err(|e| e.to_string())?;
+                let desc = channel.report_descriptor().map_err(|e| e.to_string())?;
+                if !kb_core::receiver::is_command_shape(&desc)
+                    || channel.output_limit() != kb_protocol::receiver::WIRE_LEN
+                {
+                    tracing::warn!(shape = ?kb_core::shape::report_shape(&desc), "unexpected receiver layout; not used");
+                    return Err(UNEXPECTED_LAYOUT.into());
+                }
+                Ok(Box::new(channel))
+            }
+            Self::Hid(None) => Err("HID unavailable".into()),
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(s) => s.receiver_port(path),
+        }
+    }
+
+    /// Open the receiver's `FFFF` collection at `path`, read for the notice
+    /// that the keyboard joined the radio. Nothing is ever written to it.
+    pub fn open_receiver_notices(&self, path: &str) -> std::result::Result<Box<dyn ReceiverPort>, String> {
+        match self {
+            Self::Hid(Some(hid)) => {
+                let iface = hid.interfaces().into_iter().find(|i| i.path == path).ok_or("receiver unplugged")?;
+                Ok(Box::new(ReadOnlyChannel(hid.open(&iface).map_err(|e| e.to_string())?)))
+            }
+            Self::Hid(None) => Err("HID unavailable".into()),
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(s) => s.receiver_notices(path),
+        }
+    }
+
     /// Open the screen channel at `path` for a keyboard of `protocol`.
     pub fn open_display(&self, path: &str, protocol: Protocol) -> std::result::Result<Display, String> {
         match (self, protocol) {
@@ -518,6 +556,20 @@ fn open_checked(
         return Err(UNEXPECTED_LAYOUT.into());
     }
     Ok(channel)
+}
+
+/// A collection the app only reads (the receiver's `FFFF` notices): its
+/// writes are refused here, whatever asks.
+struct ReadOnlyChannel(HidChannel);
+
+impl ReceiverPort for ReadOnlyChannel {
+    fn write(&mut self, _: &[u8]) -> kb_core::receiver::Result<usize> {
+        Err(kb_transport::TransportError::Refused("nothing is written to the receiver's FFFF collection").into())
+    }
+
+    fn read(&mut self, timeout: std::time::Duration) -> kb_core::receiver::Result<Option<Vec<u8>>> {
+        self.0.read(timeout)
+    }
 }
 
 /// What the app knows about each command family without asking the

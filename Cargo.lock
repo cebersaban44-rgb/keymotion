@@ -2147,6 +2147,7 @@ dependencies = [
  "gif",
  "jiff 1.1.1",
  "kb-devices",
+ "kb-features",
  "kb-protocol",
  "kb-transport",
  "kb-winsys",

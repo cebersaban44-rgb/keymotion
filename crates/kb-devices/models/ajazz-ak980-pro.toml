@@ -83,12 +83,18 @@ capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"
 verified = false
 verified_firmware = []
 
-# The 2.4 GHz receiver; nothing is sent to it yet. Its product string is
-# checked as on the cable: other makers' receivers (AULA, Womier, ABKO…) and
-# AJAZZ's own for other boards ("2.4G Dongle") report the same IDs. This
-# one names itself "AJAZZ AK980 PRO 2.4G" (AJAZZ's driver settings; read on
-# firmware 769's by another project). A receiver by another name, or none,
-# is offered "Request support" instead of being shown as this keyboard.
+# The 2.4 GHz receiver (`rel` 0x0138 on this project's unit, 2026-12-12).
+# Its product string is checked as on the cable: other makers' receivers
+# (AULA, Womier, ABKO…) and AJAZZ's own for other boards ("2.4G Dongle")
+# report the same IDs. This one names itself "AJAZZ AK980 PRO 2.4G"
+# (measured). A receiver by another name, or none, is offered "Request
+# support" instead of being shown as this keyboard.
+# What the app drives here is what the feature registry offers over the
+# receiver (kb-core `mode_capabilities`): the battery reading (`20 01`, a
+# measured read) and, once each is verified on this keyboard behind its
+# receiver, the clock (`0C 10`) and the lighting effect (`05 10`). The
+# firmware is the keyboard's own, as its `02 00` reply reports it (Windows
+# reports the receiver's version instead).
 [[modes]]
 kind = "dongle"
 vid = 0x0C45
@@ -97,6 +103,8 @@ product_contains = "AK980 PRO"
 command_usage_page = 0xFF60
 capabilities = ["lighting", "clock", "battery"]
 verified = false
+verified_firmware = []
+verified_features = []
 
 [[modes]]
 kind = "bluetooth"

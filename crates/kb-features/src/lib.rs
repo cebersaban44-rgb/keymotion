@@ -161,7 +161,7 @@ impl FeatureSpec {
     }
 }
 
-use ConnectionKind::{Bluetooth, Usb};
+use ConnectionKind::{Bluetooth, Dongle, Usb};
 use Write::{Clock as WClock, Flash, Live, Screen as WScreen};
 
 const fn spec(id: FeatureId) -> FeatureSpec {
@@ -182,6 +182,8 @@ const fn spec(id: FeatureId) -> FeatureSpec {
 
 /// Every feature. Order is the order of the interface and the guide.
 pub const REGISTRY: &[FeatureSpec] = &[
+    // Over the 2.4 GHz receiver (`05 10`) once it is verified on the
+    // reference keyboard (K4); until then the cable only.
     FeatureSpec {
         writes: &[Flash],
         needs: Some(Capability::Lighting),
@@ -253,6 +255,8 @@ pub const REGISTRY: &[FeatureSpec] = &[
         docs: Some("screen"),
         ..spec(FeatureId::ScreenLive)
     },
+    // Over the 2.4 GHz receiver (`0C 10`) once it is verified on the
+    // reference keyboard (K4); until then the cable only.
     FeatureSpec {
         writes: &[WClock],
         needs: Some(Capability::Clock),
@@ -261,9 +265,10 @@ pub const REGISTRY: &[FeatureSpec] = &[
         usage: false,
         ..spec(FeatureId::Clock)
     },
+    // The receiver's battery reading (`20 01`) is K3: a read, measured.
     FeatureSpec {
         needs: Some(Capability::Battery),
-        connections: &[Usb, Bluetooth],
+        connections: &[Usb, Dongle, Bluetooth],
         pages: &["overview", "connection"],
         docs: Some("connection"),
         usage: false,
@@ -368,6 +373,20 @@ pub const REGISTRY: &[FeatureSpec] = &[
 /// The registry entry of `id`.
 pub fn spec_of(id: FeatureId) -> &'static FeatureSpec {
     REGISTRY.iter().find(|s| s.id == id).expect("every FeatureId has a registry entry (tested)")
+}
+
+/// Whether some feature that needs `capability` is offered over
+/// `connection`: what the app drives there, out of what a model file says
+/// the keyboard offers (kb-core `mode_capabilities`). Over the 2.4 GHz
+/// receiver a capability stays off until one of its features lists the
+/// receiver, which happens only once that feature is verified there (K4).
+pub fn offered(capability: Capability, connection: ConnectionKind) -> bool {
+    REGISTRY.iter().any(|s| s.needs == Some(capability) && s.connections.contains(&connection))
+}
+
+/// Whether the app offers feature `id` over `connection`.
+pub fn offered_on(id: FeatureId, connection: ConnectionKind) -> bool {
+    spec_of(id).connections.contains(&connection)
 }
 
 /// One feature as the interface, the checks and the server read it
@@ -508,6 +527,42 @@ mod tests {
                 assert!(FeatureId::parse(s).is_some(), "verified_features: unknown id {s}");
             }
         }
+    }
+
+    /// Release gate for the 2.4 GHz receiver: a feature that writes over it
+    /// has been verified on the reference keyboard behind its receiver (K4)
+    /// and is listed in that mode's `verified_features`, with the firmware
+    /// it was verified on. Reads (the battery) need no write proof.
+    #[test]
+    fn the_reference_receiver_verifies_every_writing_feature_it_offers() {
+        let models = kb_devices::catalogue().unwrap();
+        let reference = models.iter().find(|m| m.id == "ajazz-ak980-pro").expect("reference model");
+        let mode = reference.mode(Dongle).expect("reference receiver mode");
+        for s in REGISTRY.iter().filter(|s| s.connections.contains(&Dongle) && s.writes_anything()) {
+            assert!(
+                mode.verified_features.iter().any(|v| v == s.id.as_str()),
+                "{} is offered over the receiver but not verified there (verified_features)",
+                s.id.as_str()
+            );
+            assert!(!mode.verified_firmware.is_empty(), "{}: no verified firmware for the receiver", s.id.as_str());
+        }
+        // Nothing live goes over the receiver: no real-time frames exist there.
+        for s in REGISTRY.iter().filter(|s| s.connections.contains(&Dongle)) {
+            assert!(!s.writes.contains(&Write::Live) && !s.writes.contains(&Write::Screen), "{:?}", s.id);
+            assert!(s.via.is_empty(), "{:?}: nothing combined goes over the receiver", s.id);
+        }
+    }
+
+    #[test]
+    fn offered_follows_the_registry() {
+        assert!(offered(Capability::Battery, Dongle));
+        assert!(offered(Capability::Battery, Bluetooth));
+        assert!(!offered(Capability::Screen, Dongle));
+        assert!(!offered(Capability::Keymap, Dongle));
+        assert!(!offered(Capability::PerKeyRgb, Dongle));
+        assert_eq!(offered(Capability::Clock, Dongle), offered_on(FeatureId::Clock, Dongle));
+        assert_eq!(offered(Capability::Lighting, Dongle), offered_on(FeatureId::LightingEffect, Dongle));
+        assert!(offered(Capability::Lighting, Usb));
     }
 
     /// `cargo test` writes the registry for the interface, the checks and

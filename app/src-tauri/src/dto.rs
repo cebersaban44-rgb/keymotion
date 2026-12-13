@@ -158,6 +158,19 @@ pub struct Battery {
     pub read_at_ms: u64,
 }
 
+/// Whether the keyboard behind the 2.4 GHz receiver answers (receiver.rs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum ReceiverLink {
+    /// Not asked yet, or asking now.
+    Checking,
+    /// It answered: on the radio.
+    Answering,
+    /// No answer, twice: off, out of reach, or on another connection.
+    Silent,
+}
+
 /// A keyboard that looks like a SONiX or AJAZZ one but isn't supported yet
 /// (kb_core `unknown_keyboards`): the UI offers "Request support".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -518,6 +531,10 @@ pub struct KeyboardInfo {
     pub ble_address: Option<String>,
     /// Bluetooth only: the paired keyboard says it is connected right now.
     pub ble_connected: bool,
+    /// 2.4 GHz receiver only: whether the keyboard behind it answers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub link: Option<ReceiverLink>,
     pub battery: Option<Battery>,
     pub geometry: Option<GeometryInfo>,
 }
@@ -570,23 +587,26 @@ impl KeyboardInfo {
             ble_name: k.ble.as_ref().map(|b| b.name.clone()),
             ble_address: k.ble.as_ref().map(|b| b.address_text.clone()),
             ble_connected: k.connection == ConnectionKind::Bluetooth && k.ble.as_ref().is_some_and(|b| b.connected),
+            link: None,
             battery,
             geometry: m.geometry.as_ref().map(GeometryInfo::from_model),
         }
     }
 
     /// Which entry the app shows when it sees the keyboard more than one
-    /// way, lowest first: the cable; Bluetooth while the keyboard says it
-    /// is connected; the 2.4 GHz receiver, which shows up whether or not a
-    /// keyboard is on behind it (nothing is sent to it yet, so nothing
-    /// tells); Bluetooth not known to be connected. The tray follows it, and
-    /// the UI's `useActiveKeyboard` (lib/store.ts) does the same.
+    /// way, lowest first: the cable; the 2.4 GHz receiver while the
+    /// keyboard answers behind it, or Bluetooth while the keyboard says it
+    /// is connected; the receiver not asked yet; the receiver the keyboard
+    /// does not answer behind; Bluetooth not known to be connected. The
+    /// tray follows it, and the UI's `useActiveKeyboard` (lib/store.ts) does
+    /// the same.
     pub fn focus_rank(&self) -> u8 {
-        match (self.connection, self.ble_connected) {
-            (Connection::Usb, _) => 0,
-            (Connection::Bluetooth, true) => 1,
-            (Connection::Dongle, _) => 2,
-            (Connection::Bluetooth, false) => 3,
+        match (self.connection, self.ble_connected, self.link) {
+            (Connection::Usb, ..) => 0,
+            (Connection::Dongle, _, Some(ReceiverLink::Answering)) | (Connection::Bluetooth, true, _) => 1,
+            (Connection::Dongle, _, None | Some(ReceiverLink::Checking)) => 2,
+            (Connection::Dongle, _, Some(ReceiverLink::Silent)) => 3,
+            (Connection::Bluetooth, false, _) => 4,
         }
     }
 }
@@ -662,7 +682,11 @@ mod tests {
         assert_eq!(l.key_actions, KeyActionSupport { disabled: true, hold_macro: true, double_click: true });
         // One entry per connection, as before: what each mode offers.
         let modes: Vec<(Connection, usize)> = info.modes.iter().map(|m| (m.connection, m.features.len())).collect();
-        assert_eq!(modes, vec![(Connection::Usb, 6), (Connection::Dongle, 0), (Connection::Bluetooth, 1)]);
+        // Over the receiver: what the registry offers there (the battery,
+        // and the clock and the effect once verified).
+        let receiver = kb_core::app_capabilities(found[0].model, kb_devices::ConnectionKind::Dongle).len();
+        assert!(receiver >= 1, "the battery is read over the receiver");
+        assert_eq!(modes, vec![(Connection::Usb, 6), (Connection::Dongle, receiver), (Connection::Bluetooth, 1)]);
 
         let json = serde_json::to_value(&info).unwrap();
         assert_eq!(json["protocol"], "sonix-ff13");

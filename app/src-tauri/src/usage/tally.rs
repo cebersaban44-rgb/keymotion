@@ -47,7 +47,8 @@ pub struct Tally {
     pub pages: BTreeSet<String>,
     /// `errorRules` keys and how often.
     pub errors: BTreeMap<String, u32>,
-    /// Write outcomes (`screen:done`, `screen:cut`, `screen:recovered`, `refused`, `budget`).
+    /// Write outcomes (`screen:done`, `screen:cut`, `screen:recovered`, `refused`, `budget`,
+    /// `rx:done` and `rx:cut` through the 2.4 GHz receiver).
     pub writes: BTreeMap<String, u32>,
     /// VID:PID of keyboards Keymotion does not know.
     pub unsupported: BTreeSet<String>,

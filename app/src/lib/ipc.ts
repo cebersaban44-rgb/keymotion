@@ -2,7 +2,7 @@
 //
 // Browser mock (development only): outside Tauri, `pnpm dev` in a browser
 // uses stand-ins for the backend so the UI can be designed and tested
-// (`?mock=usb|bluetooth|dongle|none`, `?fw=`, `?clock=wait`, `?reset=`, `?failPart=`,
+// (`?mock=usb|bluetooth|dongle|none`, `?mock=dongle&link=answering|silent|checking`, `?fw=`, `?clock=wait`, `?reset=`, `?failPart=`,
 // `?unsupported`, `?unsupported=receiver`, `?mock=newfw|old-8009`, `?mock=aa769&aa=…` (the AK980 PRO on 3.01),
 // `?mock=aa8802&aa=…` (the AK980 V2 PRO on 1.29), `?crash`, `mock-close-requested`; lib/screen.ts, live.ts,
 // pomodoro.ts, calendar.ts, reminders.ts and gauges.ts have their own). Every mock branch is guarded
@@ -14,6 +14,8 @@ import { invoke as tauriInvoke, isTauri, type InvokeArgs, type InvokeOptions } f
 import { listen as tauriListen, type EventCallback, type EventName, type UnlistenFn } from "@tauri-apps/api/event";
 import type { FeatureId } from "../bindings/FeatureId";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
+import type { ReceiverLink } from "../bindings/ReceiverLink";
+import { FEATURES } from "./features";
 import type { ThemePreference } from "../bindings/ThemePreference";
 import type { UiEnvironment } from "../bindings/UiEnvironment";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
@@ -240,7 +242,9 @@ export async function getLightingCatalog(): Promise<EffectInfo[]> {
 export function applyEffect(request: EffectRequest): Promise<void> {
   return flashWrite(() =>
     import.meta.env.DEV && !inTauri
-      ? mockDelay(300).then(() => mockSaved("effect"))
+      ? mockDelay(300)
+          .then(mockReceiverWrite)
+          .then(() => mockSaved("effect"))
       : serial(() => invoke<void>("apply_effect", { request })),
   );
 }
@@ -448,6 +452,7 @@ export function syncClock(): Promise<ClockStatus> {
   return flashWrite(async () => {
     if (import.meta.env.DEV && !inTauri) {
       await mockDelay(300);
+      await mockReceiverWrite();
       return (mockClock = { ...mockClock, lastSyncMs: Date.now() });
     }
     return serial(() => invoke<ClockStatus>("sync_clock"));
@@ -1371,6 +1376,22 @@ export function mockSaved(kind: keyof AaReadBack) {
   mockKeyboardListeners.forEach((cb) => cb(list));
 }
 
+/** `?mock=dongle&link=`: whether the keyboard answers behind the receiver
+ *  (receiver.rs); answering when not given. */
+function mockLink(): ReceiverLink {
+  const link = new URLSearchParams(location.search).get("link");
+  return link === "silent" || link === "checking" ? link : "answering";
+}
+
+/** A write over the receiver while the keyboard does not answer fails as
+ *  the backend's does (receiver.rs `ERR_SILENT`). */
+function mockReceiverWrite(): Promise<void> {
+  const q = new URLSearchParams(location.search);
+  return q.get("mock") === "dongle" && mockLink() !== "answering"
+    ? Promise.reject(new Error("the keyboard does not answer through the 2.4 GHz receiver"))
+    : Promise.resolve();
+}
+
 /** Browser-only stand-in mirroring what the hardware reported on 2026-11-10. */
 function mockKeyboards(): KeyboardInfo[] {
   const mode = new URLSearchParams(location.search).get("mock") ?? "bluetooth";
@@ -1380,6 +1401,12 @@ function mockKeyboards(): KeyboardInfo[] {
   const usb = mode === "usb";
   const dongle = mode === "dongle";
   const usbFeatures: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
+  // Over the receiver: what the registry offers there (kb_core::mode_capabilities).
+  const dongleFeatures = [
+    ...new Set(FEATURES.filter((f) => f.needs !== null && f.connections.includes("dongle")).map((f) => f.needs)),
+  ] as KeyboardInfo["features"];
+  const link = mockLink();
+  const answering = dongle && link === "answering";
   return [
     {
       key: `ajazz-ak980-pro:${usb ? "Usb" : dongle ? "Dongle" : "Bluetooth"}`,
@@ -1397,12 +1424,12 @@ function mockKeyboards(): KeyboardInfo[] {
       screen: { width: 240, height: 135, verified: true },
       connection: usb ? "usb" : dongle ? "dongle" : "bluetooth",
       product: usb ? "AK980 PRO" : null,
-      firmware: usb ? mockFirmware() : null,
+      firmware: usb ? mockFirmware() : answering ? "1.06" : null,
       // What the app drives in each mode (kb_core::app_capabilities).
-      features: usb ? usbFeatures : dongle ? [] : ["battery"],
+      features: usb ? usbFeatures : dongle ? dongleFeatures : ["battery"],
       modes: [
         { connection: "usb", features: usbFeatures, verified: true },
-        { connection: "dongle", features: [], verified: false },
+        { connection: "dongle", features: dongleFeatures, verified: false },
         { connection: "bluetooth", features: ["battery"], verified: true },
       ],
       hasCommandChannel: usb || dongle,
@@ -1410,7 +1437,12 @@ function mockKeyboards(): KeyboardInfo[] {
       bleName: usb || dongle ? null : "AK980 PRO-1",
       bleAddress: usb || dongle ? null : "AA:BB:CC:DD:EE:FF",
       bleConnected: !usb && !dongle,
-      battery: usb || dongle ? null : { percent: 94, readAtMs: Date.now() - 40_000 },
+      link: dongle ? link : undefined,
+      battery: answering
+        ? { percent: 87, readAtMs: Date.now() - 50_000 }
+        : usb || dongle
+          ? null
+          : { percent: 94, readAtMs: Date.now() - 40_000 },
       geometry: ak980Geometry as GeometryInfo,
     },
   ];

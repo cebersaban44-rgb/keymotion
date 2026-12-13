@@ -7,6 +7,7 @@ import {
   MousePointer2,
   PaintBucket,
   Paintbrush,
+  Radio,
   RotateCcw,
   Sparkles,
   Usb,
@@ -24,6 +25,7 @@ import { EffectThumb } from "../components/EffectThumb";
 import { KeyboardView, type KeyAction } from "../components/KeyboardView";
 import { KeyboardNotices, LiveLightsNotice } from "../components/KeyboardNotices";
 import { useWriteBlock } from "../lib/aa";
+import { featureAvailable } from "../lib/features";
 import { getLightingCatalog, setLiveFrame } from "../lib/ipc";
 import { useT, type MessageKey } from "../lib/i18n";
 import {
@@ -60,6 +62,10 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const { tab, setTab } = useLighting();
   const usb = kb.connection === "usb" && kb.hasCommandChannel;
+  // Over the 2.4 GHz receiver: the built-in effects only, saved with Save,
+  // once the registry offers them there; nothing live, no colour read-back.
+  const radio = kb.connection === "dongle" && featureAvailable("lighting.effect", kb.features, kb.connection);
+  const answering = kb.link === "answering";
   const mirror = useMirror(usb && tab === "effects", kb.protocol);
   const perKey = useLighting((s) => s.perKey);
   // The gauges draw the keys while on: the saved lighting does not show.
@@ -85,8 +91,14 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
         />
       </header>
 
-      {!usb && (
-        <InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("light.needsUsb")} data="usb" />
+      {radio && tab === "effects" ? (
+        answering ? (
+          <InfoBar icon={<Radio size={20} strokeWidth={1.6} />} title={t("light.radio.info")} data="radio" />
+        ) : (
+          <InfoBar tone="warn" icon={<Radio size={20} strokeWidth={1.6} />} title={t("light.radio.silent")} data="radio-silent" />
+        )
+      ) : (
+        !usb && <InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("light.needsUsb")} data="usb" />
       )}
       <KeyboardNotices kb={kb} />
       <LiveLightsNotice />
@@ -116,7 +128,7 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
       )}
 
       {tab === "effects" ? (
-        <EffectsTab key="effects" kb={kb} usb={usb} mirror={mirror} />
+        <EffectsTab key="effects" kb={kb} canWrite={usb || (radio && answering)} mirror={mirror} />
       ) : (
         <PerKeyTab key="per-key" kb={kb} usb={usb} perKey={perKey} />
       )}
@@ -175,7 +187,7 @@ function Plate({
   );
 }
 
-function EffectsTab({ kb, usb, mirror }: { kb: KeyboardInfo; usb: boolean; mirror: ColorMap | null }) {
+function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: boolean; mirror: ColorMap | null }) {
   const t = useT();
   const { effect, setEffect, applyEffectDraft, appliedEffect, revertEffect } = useLighting();
   const [catalog, setCatalog] = useState<EffectInfo[]>([]);
@@ -343,7 +355,7 @@ function EffectsTab({ kb, usb, mirror }: { kb: KeyboardInfo; usb: boolean; mirro
       <ActionBar
         changes={changes}
         blocked={blocked}
-        canSave={usb && !!current}
+        canSave={canWrite && !!current}
         onSave={applyEffectDraft}
         onRevert={appliedEffect ? revertEffect : undefined}
       />

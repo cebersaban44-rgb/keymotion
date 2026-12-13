@@ -16,6 +16,16 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Added
 
+- **The AK980 PRO over its 2.4 GHz receiver:** Keymotion now asks the
+  keyboard through the receiver whether it is there, and the sidebar, the
+  Overview and the Connection page say so: **2.4 GHz receiver** with a green
+  dot once it answers, **no answer** when it is turned off, too far away or
+  set to another connection. Keymotion asks again by itself when the
+  keyboard connects. While it answers, you see its battery level, read
+  every minute, and its firmware version. Other settings still need the USB
+  cable for now. Thanks to [@Extrautior](https://github.com/Extrautior),
+  whose 2.4 GHz measurements (pull request #242) were the starting point;
+  each command was measured again on our own keyboard.
 - **New versions reach everyone in steps:** the update check now asks
   Keymotion's own service first, which can let a new version reach a share of
   computers before the rest, and goes to GitHub directly when that service

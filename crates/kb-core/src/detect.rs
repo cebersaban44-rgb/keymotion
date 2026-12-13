@@ -59,9 +59,10 @@ pub fn app_capabilities(model: &Model, kind: ConnectionKind) -> Vec<Capability> 
 ///   yet. The "04 xx" firmware has no battery reading over USB; the "AA"
 ///   family reports the battery in its device information.
 /// - Bluetooth: no vendor channel; only the standard GATT battery service.
-/// - 2.4 GHz receiver: no driver yet (the other modes come after USB), so
-///   nothing is offered even though the model file lists what the receiver
-///   is said to carry.
+/// - 2.4 GHz receiver: what the feature registry offers there
+///   ([`kb_features::offered`]): the battery reading, and the clock and the
+///   lighting effect once each is verified over the receiver. Nothing else
+///   the model file lists for the receiver is driven yet.
 pub fn mode_capabilities(model: &Model, mode: &ModeSpec) -> Vec<Capability> {
     let protocol = model.protocol_of(mode);
     mode.capabilities
@@ -74,7 +75,7 @@ pub fn mode_capabilities(model: &Model, mode: &ModeSpec) -> Vec<Capability> {
                 _ => true,
             },
             ConnectionKind::Bluetooth => *c == Capability::Battery,
-            ConnectionKind::Dongle => false,
+            ConnectionKind::Dongle => kb_features::offered(*c, ConnectionKind::Dongle),
         })
         .collect()
 }
@@ -629,15 +630,24 @@ mod tests {
     }
 
     #[test]
-    fn receiver_offers_nothing_until_its_driver_exists() {
-        // The receiver's vendor channel is found, but the app has no driver
-        // for it: no page may unlock and no command may be sent.
+    fn the_receiver_offers_what_the_registry_offers_there() {
+        // The battery reading; the clock and the lighting effect only once
+        // the registry lists the receiver for them (K4); nothing else.
         let list = [iface(0xFEFE, 0xFF60, hid::Bus::Usb, RECEIVER)];
         let found = detect(&list, &[]);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].connection, ConnectionKind::Dongle);
         assert!(found[0].command.is_some());
-        assert!(found[0].capabilities().is_empty());
+        let caps = found[0].capabilities();
+        assert!(caps.contains(&Capability::Battery));
+        for c in &caps {
+            assert!(kb_features::offered(*c, ConnectionKind::Dongle), "{c:?}");
+        }
+        for c in
+            [Capability::PerKeyRgb, Capability::Keymap, Capability::Macros, Capability::Screen, Capability::Options]
+        {
+            assert!(!caps.contains(&c), "{c:?}");
+        }
     }
 
     fn collection(pid: u16, page: u16, usage: u16, product: &str) -> HidInterface {
@@ -1329,7 +1339,10 @@ mod tests {
         assert_eq!(found.keyboards.len(), 1);
         let k = &found.keyboards[0];
         assert_eq!((k.model.id.as_str(), k.connection), ("ajazz-ak980-pro", ConnectionKind::Dongle));
-        assert!(k.capabilities().is_empty(), "nothing is sent to a receiver yet");
+        assert!(
+            k.capabilities().iter().all(|c| kb_features::offered(*c, ConnectionKind::Dongle)),
+            "only what the registry offers over the receiver"
+        );
         // Other makers' receivers on the same ids, AJAZZ's for other
         // boards, one that names nothing: offered "Request support", not
         // shown as an AK980 PRO.

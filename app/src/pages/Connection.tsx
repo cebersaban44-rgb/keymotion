@@ -22,12 +22,35 @@ const COLUMNS: Conn[] = ["usb", "dongle", "bluetooth"];
 
 export const CONNECTION_ICON: Record<Conn, LucideIcon> = { usb: Usb, dongle: Radio, bluetooth: Bluetooth };
 
-/** One sentence on what this connection allows. */
-export function connectionSummary(c: Conn): MessageKey {
-  return c === "usb" ? "conn.summary.usb" : c === "dongle" ? "conn.summary.dongle" : "conn.summary.bluetooth";
+/** What this connection allows, in a sentence or two. Over the 2.4 GHz
+ *  receiver: whether the keyboard answers behind it, and what works there
+ *  (what the registry offers over the receiver, KeyboardInfo.features). */
+export function connectionSummary(kb: KeyboardInfo): MessageKey {
+  if (kb.connection === "usb") return "conn.summary.usb";
+  if (kb.connection === "bluetooth") return "conn.summary.bluetooth";
+  switch (kb.link) {
+    case "checking":
+      return "conn.summary.dongle.checking";
+    case "silent":
+      return "conn.summary.dongle.silent";
+    case "answering": {
+      const clock = kb.features.includes("clock");
+      const effect = kb.features.includes("lighting");
+      return clock && effect
+        ? "conn.summary.dongle.answering.all"
+        : clock
+          ? "conn.summary.dongle.answering.clock"
+          : effect
+            ? "conn.summary.dongle.answering.effect"
+            : "conn.summary.dongle.answering.battery";
+    }
+    default:
+      // Not asked: several receivers, or another program on the keyboard.
+      return "conn.summary.dongle";
+  }
 }
 
-type Cell = "yes" | "no" | "last";
+type Cell = "yes" | "no" | "last" | "effect";
 
 interface Row {
   label: MessageKey;
@@ -40,7 +63,11 @@ const has = (f: Feature) => (_: Conn, features: Feature[]) => (features.includes
 // kb_core::app_capabilities), so a new driver shows up here by itself.
 const ROWS: Row[] = [
   { label: "conn.row.typing", cell: () => "yes" },
-  { label: "conn.row.lighting", cell: has("lighting") },
+  // Over the 2.4 GHz receiver only the built-in effects (no per-key table).
+  {
+    label: "conn.row.lighting",
+    cell: (_, f) => (!f.includes("lighting") ? "no" : f.includes("per-key-rgb") ? "yes" : "effect"),
+  },
   { label: "conn.row.keymap", cell: (_, f) => (f.includes("keymap") && f.includes("macros") ? "yes" : "no") },
   { label: "conn.row.screen", cell: has("screen") },
   { label: "conn.row.clock", cell: has("clock") },
@@ -61,12 +88,16 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
   const channel = kb.bleName?.match(/-(\d)$/)?.[1];
   const featuresOf = (c: Conn) => kb.modes.find((m) => m.connection === c)?.features ?? [];
   const columns = COLUMNS.filter((c) => kb.modes.some((m) => m.connection === c));
+  // Settings that can be changed over the receiver too (the registry).
+  const radioWrites = featuresOf("dongle").some((f) => f === "lighting" || f === "clock");
 
   // The model name, not the USB product string (which names the chip maker).
   const details: [MessageKey, string, string?][] = [["overview.mode.device", modelTitle(t, kb.modelId, kb.modelName)]];
   if (kb.firmware) details.push(["conn.firmware", kb.firmware, "num"]);
   // A keyboard that reports its battery on the cable ("AA"): its own reading.
   if (kb.connection === "usb" && kb.batteryOverUsb && kb.battery) details.push(["conn.battery", percent(kb.battery.percent), "num"]);
+  // Behind the 2.4 GHz receiver: what the keyboard said, while it answers.
+  if (kb.connection === "dongle" && kb.battery) details.push(["conn.battery", percent(kb.battery.percent), "num"]);
   if (kb.bleName) details.push(["overview.mode.btName", kb.bleName]);
   if (channel) details.push(["overview.mode.channel", `${channel} / 3`, "num"]);
   if (kb.bleAddress) details.push(["overview.mode.btAddress", kb.bleAddress, "mono text-[12px]"]);
@@ -87,7 +118,9 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
             <Icon size={20} className="text-signal" aria-hidden />
             {t(connectionKey(kb.connection))}
           </span>
-          <p className="text-[13px] text-ink-2">{t(connectionSummary(kb.connection))}</p>
+          <p className="text-[13px] text-ink-2" data-connection-summary={kb.link ?? kb.connection}>
+            {t(connectionSummary(kb))}
+          </p>
           {details.length > 0 && (
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-[13px]">
               {details.map(([label, value, cls]) => (
@@ -152,7 +185,11 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
                       {v === "yes" ? (
                         <Check size={15} strokeWidth={2.5} className="inline text-ok" aria-label={t("conn.cell.yes")} />
                       ) : v === "last" ? (
-                        <span className="text-[12px] text-ink-2">{t("conn.cell.last")}</span>
+                        <span className="text-[12px] text-ink-2" title={t("conn.cell.last.hint")}>
+                          {t("conn.cell.last")}
+                        </span>
+                      ) : v === "effect" ? (
+                        <span className="text-[12px] text-ink-2">{t("conn.cell.effectOnly")}</span>
                       ) : (
                         <span className="text-ink-3" aria-label={t("conn.cell.no")}>
                           —
@@ -167,12 +204,17 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
         </table>
         <div className="flex flex-col gap-1 text-[12px] text-ink-3">
           <p>{t("conn.note.live")}</p>
-          <p>{t("conn.note.modes")}</p>
+          <p>{t(radioWrites ? "conn.note.modes.radio" : "conn.note.modes")}</p>
         </div>
       </section>
 
       {(kb.features.includes("clock") || featuresOf("usb").includes("clock")) && (
-        <ClockCard usb={kb.features.includes("clock")} blocked={writeBlock(kb, t)} aa={kb.protocol === "ajazz-aa"} />
+        <ClockCard
+          usb={kb.features.includes("clock")}
+          blocked={writeBlock(kb, t)}
+          aa={kb.protocol === "ajazz-aa"}
+          radio={featuresOf("dongle").includes("clock")}
+        />
       )}
 
       {kb.protocol === "ajazz-aa" && kb.connection === "usb" && <KeyboardBackups kb={kb} />}

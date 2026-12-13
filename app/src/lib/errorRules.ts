@@ -78,6 +78,11 @@ const RULES: Rule[] = [
   [/another program is using the keyboard \(openrgb\)/i, "err.conflict.openrgb"],
   [/another program is using the keyboard \(kb-cli\)/i, "err.conflict.kb"],
   [/untested keyboard firmware/i, "err.untested"],
+  // The 2.4 GHz receiver (receiver.rs).
+  [/does not answer through the 2\.4 ghz receiver/i, "err.rx.silent"],
+  [/not available over the 2\.4 ghz receiver/i, "err.rx.notOffered"],
+  [/behind the 2\.4 ghz receiver is not this model/i, "err.rx.other"],
+  [/too many writes through the 2\.4 ghz receiver/i, "err.rx.tooMany"],
   [/write cancelled by the user/i, "err.cancelled"],
   // Profiles and profile files (profiles.rs). A load's own failure reads
   // "profile part failed (keymap): …" and falls through to its cause.
