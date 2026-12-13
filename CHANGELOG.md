@@ -143,6 +143,13 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Changed
 
+- **Connection hints for any keyboard:** where Keymotion asks you to connect
+  the cable (to save, to sync the clock, on locked pages, on the welcome
+  page), it no longer says to move "the switch on the back to the middle",
+  which is the AK980 PRO's. It says to connect the USB cable and set the
+  keyboard's connection switch, if it has one, to USB; the welcome page adds
+  where it is on the AK980 PRO, and the drawing under it is now **Connection
+  switch**.
 - **Keyboards new to Keymotion open through the test guide:** keyboards on
   AJAZZ's newer firmware and the AK980 V2 PRO no longer carry the **In beta**
   mark on the Overview and the **Connection** page; the test guide opens what
