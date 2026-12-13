@@ -1,29 +1,11 @@
 ---
 title: 发行说明
-description: 在哪里查看每个 Keymotion 版本的变更，以及 1.3.1、1.3.0、1.2.1、1.2.0、1.1.0、1.0.0 和首个版本 0.1.0 的简要说明。
+description: 每个 Keymotion 版本的变更，最新版本在前：1.3.1、1.3.0、1.2.1、1.2.0、1.1.0、1.0.0 和首个版本 0.1.0，以及在哪里查看发行说明。
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
 
-每个 Keymotion 版本都附有发行说明，介绍有哪些变更。
-
-## 在哪里查看
-
-- **GitHub 上**。[发布页面](https://github.com/cebersaban44-rgb/keymotion/releases)中，每个版本的说明都与它的安装程序以及安装程序的 SHA-256 校验值放在一起。
-- **Keymotion 中**。Keymotion 发现新版本后，在**设置**的**关于**部分单击**新增内容**，或在页面上方的横条中单击**立即安装**。更新窗口会在**新增内容**下显示说明；如果该版本有应用当前语言的说明，就以该语言显示，否则会显示一个 **GitHub 上的发行说明**链接。
-- **完整历史**。所有版本都以英文列在 GitHub 上的 [`CHANGELOG.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.md) 中，土耳其文版本见 [`CHANGELOG.tr.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.tr.md)。从 1.2.0 起，更新内容也有俄文版 [`CHANGELOG.ru.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.ru.md) 和简体中文版 [`CHANGELOG.zh-CN.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.zh-CN.md)。
-
-<Screenshot name="update-whats-new" alt="更新窗口在“新增内容”下显示新版本的说明" />
-
-## GitHub 和 Microsoft Store
-
-从 1.0.0 起，无论从哪里获取，Keymotion 的版本号都相同，发行说明也只有一份。
-
-- **设置 › 关于**在两个版本中以相同的方式显示版本：“版本 1.0.0”。在 Microsoft Store 版中，同一行还会说明由 Microsoft Store 负责更新。
-- **Windows 的已安装应用列表**显示 Microsoft Store 版时，会多出第四位数字，始终为 0：1.0.0 显示为 1.0.0.0。它们是同一个版本。
-- **新版本何时推出**。新版本先在 GitHub 上推出。Microsoft 审核完 Microsoft Store 版后，它会随后推出，通常在一天之内。两者的版本号和发行说明都相同。
-- **测试版**（版本号中带“-rc”或“-beta”）只在 GitHub 上提供。
-- **同一时间只运行一个 Keymotion**。如果两个版本都已安装，它们使用相同的设置。打开 GitHub 版会改为打开 Microsoft Store 版，随 Windows 启动也会改由 Microsoft Store 版完成。测试版不会这样做：打开测试版之前，请先退出 Microsoft Store 版，包括时钟旁的图标。此时，Microsoft Store 版的“设置 › 关于”中会显示“GitHub 版”一行，其中的按钮可以打开 Windows 的“已安装的应用”，你可以在那里卸载 GitHub 版；要保留设置，不要勾选 **Also delete my settings and saved data**（同时删除我的设置和已保存的数据）。
+每个 Keymotion 版本都附有发行说明，介绍有哪些变更。最新版本排在最前面；在哪里查看发行说明，以及新版本如何发布到 GitHub 和 Microsoft Store，见[版本如何发布](#版本如何发布)。
 
 ## Keymotion 1.3.1
 
@@ -95,3 +77,23 @@ Keymotion 换上了 Windows 11 风格的新外观，还带来了新工具：音�
 - 英文和土耳其文界面，浅色和深色主题。
 
 Keymotion 0.1.0 尚未进行代码签名。参见[代码签名政策](/keymotion/zh-cn/about/code-signing/)。
+
+## 版本如何发布
+
+### 在哪里查看
+
+- **GitHub 上**。[发布页面](https://github.com/cebersaban44-rgb/keymotion/releases)中，每个版本的说明都与它的安装程序以及安装程序的 SHA-256 校验值放在一起。
+- **Keymotion 中**。Keymotion 发现新版本后，在**设置**的**关于**部分单击**新增内容**，或在页面上方的横条中单击**立即安装**。更新窗口会在**新增内容**下显示说明；如果该版本有应用当前语言的说明，就以该语言显示，否则会显示一个 **GitHub 上的发行说明**链接。
+- **完整历史**。所有版本都以英文列在 GitHub 上的 [`CHANGELOG.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.md) 中，土耳其文版本见 [`CHANGELOG.tr.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.tr.md)。从 1.2.0 起，更新内容也有俄文版 [`CHANGELOG.ru.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.ru.md) 和简体中文版 [`CHANGELOG.zh-CN.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.zh-CN.md)。
+
+<Screenshot name="update-whats-new" alt="更新窗口在“新增内容”下显示新版本的说明" />
+
+### GitHub 和 Microsoft Store
+
+从 1.0.0 起，无论从哪里获取，Keymotion 的版本号都相同，发行说明也只有一份。
+
+- **设置 › 关于**在两个版本中以相同的方式显示版本：“版本 1.0.0”。在 Microsoft Store 版中，同一行还会说明由 Microsoft Store 负责更新。
+- **Windows 的已安装应用列表**显示 Microsoft Store 版时，会多出第四位数字，始终为 0：1.0.0 显示为 1.0.0.0。它们是同一个版本。
+- **新版本何时推出**。新版本先在 GitHub 上推出。Microsoft 审核完 Microsoft Store 版后，它会随后推出，通常在一天之内。两者的版本号和发行说明都相同。
+- **测试版**（版本号中带“-rc”或“-beta”）只在 GitHub 上提供。
+- **同一时间只运行一个 Keymotion**。如果两个版本都已安装，它们使用相同的设置。打开 GitHub 版会改为打开 Microsoft Store 版，随 Windows 启动也会改由 Microsoft Store 版完成。测试版不会这样做：打开测试版之前，请先退出 Microsoft Store 版，包括时钟旁的图标。此时，Microsoft Store 版的“设置 › 关于”中会显示“GitHub 版”一行，其中的按钮可以打开 Windows 的“已安装的应用”，你可以在那里卸载 GitHub 版；要保留设置，不要勾选 **Also delete my settings and saved data**（同时删除我的设置和已保存的数据）。
