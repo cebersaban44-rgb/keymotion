@@ -29,12 +29,19 @@ export const DEFAULT_CALENDAR: CalendarSettings = {
 
 export const LEAD_CHOICES = [5, 10, 15, 30] as const;
 
+/** `host` is `domain` or one of its subdomains (not "evilgoogle.com"). */
+const hostIs = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
+const isGoogle = (host: string) => hostIs(host, "google.com");
+// outlook.live.com, outlook.office.com, outlook.office365.com, outlook.com.
+const isOutlook = (host: string) => ["outlook.com", "office.com", "office365.com", "live.com"].some((d) => hostIs(host, d));
+const isApple = (host: string) => hostIs(host, "icloud.com");
+
 /** Where a calendar comes from, by the host of its address. */
 export function providerOf(url: string): CalendarProvider {
   const host = (url.trim().split("://")[1] ?? "").split(/[/?#]/)[0]!.toLowerCase();
-  if (host.endsWith("google.com")) return "google";
-  if (host.includes("outlook.") || host.endsWith("office365.com") || host.endsWith("live.com")) return "outlook";
-  if (host.endsWith("icloud.com")) return "apple";
+  if (isGoogle(host)) return "google";
+  if (isOutlook(host)) return "outlook";
+  if (isApple(host)) return "apple";
   return "other";
 }
 
@@ -58,7 +65,7 @@ export function linkProblem(url: string): { key: MessageKey; blocks: boolean } |
   }
   const host = u.hostname.toLowerCase();
   const path = u.pathname.toLowerCase();
-  if (host.endsWith("google.com")) {
+  if (isGoogle(host)) {
     if (path.includes("/calendar/ical/")) {
       return path.includes("/public/") ? { key: "calendar.link.googlePublic", blocks: false } : null;
     }
@@ -67,9 +74,8 @@ export function linkProblem(url: string): { key: MessageKey; blocks: boolean } |
     }
     return { key: "calendar.link.googlePage", blocks: true };
   }
-  const outlook = host.includes("outlook.") || host.endsWith("office365.com") || host.endsWith("live.com");
-  if (outlook && path.endsWith(".html")) return { key: "calendar.link.outlookHtml", blocks: true };
-  if (host.endsWith("icloud.com") && !path.includes("/published/")) return { key: "calendar.link.applePage", blocks: true };
+  if (isOutlook(host) && path.endsWith(".html")) return { key: "calendar.link.outlookHtml", blocks: true };
+  if (isApple(host) && !path.includes("/published/")) return { key: "calendar.link.applePage", blocks: true };
   return null;
 }
 
