@@ -16,6 +16,10 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Added
 
+- **New versions reach everyone in steps:** the update check now asks
+  Keymotion's own service first, which can let a new version reach a share of
+  computers before the rest, and goes to GitHub directly when that service
+  can't be reached.
 - **Your reports and Delete my data:** Settings › About lists the reports you
   sent from this computer with our replies, and a card tells you when a new
   reply arrives. **Delete my data** deletes your reports, our replies and your

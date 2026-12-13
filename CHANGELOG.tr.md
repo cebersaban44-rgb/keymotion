@@ -14,6 +14,10 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Eklenenler
 
+- **Yeni sürümler herkese adım adım ulaşır:** güncelleme denetimi artık
+  önce Keymotion'ın kendi hizmetine sorar; hizmet yeni bir sürümü önce
+  bilgisayarların bir kısmına ulaştırabilir. Hizmete ulaşılamazsa denetim
+  doğrudan GitHub'a gider.
 - **Raporlarım ve Verilerimi sil:** Ayarlar › Hakkında, bu bilgisayardan
   gönderdiğiniz raporları cevaplarımızla birlikte listeler; yeni bir cevap
   gelince bir kart haber verir. **Verilerimi sil**, raporlarınızı,
