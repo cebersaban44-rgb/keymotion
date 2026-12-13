@@ -4,6 +4,8 @@
 // usage data is off.
 
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { MyReports } from "../bindings/MyReports";
 import { create } from "zustand";
 import type { UsageChoice } from "../bindings/UsageChoice";
 import type { UsageSent } from "../bindings/UsageSent";
@@ -28,6 +30,10 @@ function mockStatus(): UsageStatus {
 
 interface UsageStore {
   status: UsageStatus | null;
+  /** Replies to this PC's reports not shown yet (from the hourly check). */
+  unseenReplies: number;
+  reportsOpen: boolean;
+  openReports: (open: boolean) => void;
   load: () => Promise<void>;
   setChoice: (choice: UsageChoice) => Promise<void>;
   cardShown: () => Promise<void>;
@@ -35,6 +41,9 @@ interface UsageStore {
 
 export const useUsage = create<UsageStore>((set, get) => ({
   status: null,
+  unseenReplies: mock && new URLSearchParams(location.search).has("reply") ? 1 : 0,
+  reportsOpen: false,
+  openReports: (reportsOpen) => set(reportsOpen ? { reportsOpen, unseenReplies: 0 } : { reportsOpen }),
   load: async () => {
     const status = mock ? mockStatus() : await invoke<UsageStatus>("usage_status");
     set({ status });
@@ -68,4 +77,40 @@ export function notePage(page: string, locale: string): void {
 export function noteError(key: string): void {
   if (mock) return;
   invoke("usage_note", { error: key }).catch(() => {});
+}
+
+if (!mock) {
+  void listen<number>("usage://replies", (e) => useUsage.setState({ unseenReplies: e.payload }));
+}
+
+const MOCK_REPORTS: MyReports = {
+  reports: [
+    {
+      id: 3,
+      kind: "problem",
+      sent: "2026-12-12T21:14:00Z",
+      status: "solved",
+      replies: [
+        { text: "Thanks, we could repeat it.", at: "2026-12-12T22:00:00Z" },
+        { text: "Fixed: the lights now come back after saving.", at: "2026-12-13T09:30:00Z", solvedIn: "1.4.1" },
+      ],
+    },
+    { id: 5, kind: "unsupported", sent: "2026-12-13T08:00:00Z", status: "received", replies: [] },
+  ],
+  unseen: 1,
+};
+
+export function myReports(): Promise<MyReports> {
+  if (mock) return Promise.resolve(new URLSearchParams(location.search).has("noReports") ? { reports: [], unseen: 0 } : MOCK_REPORTS);
+  return invoke<MyReports>("my_reports");
+}
+
+export function repliesSeen(count: number): void {
+  if (!mock) invoke("replies_seen", { count }).catch(() => {});
+}
+
+/** "Delete my data": how many reports the server deleted. */
+export function forgetData(): Promise<number> {
+  if (mock) return new Promise((ok) => setTimeout(() => ok(2), 300));
+  return invoke<number>("usage_forget");
 }
