@@ -13,7 +13,8 @@ import type { ProfileParts } from "../bindings/ProfileParts";
 import type { ProfilesState } from "../bindings/ProfilesState";
 import { KeyboardNotices, LiveLightsNotice } from "../components/KeyboardNotices";
 import { writeBlock } from "../lib/aa";
-import { friendlyError } from "../lib/errors";
+import { ErrorText } from "../components/ErrorText";
+import { inlineError, unplacedError, type InlineError } from "../lib/errors";
 import { percent, useT, type Locale, type Translate } from "../lib/i18n";
 import {
   createProfile,
@@ -59,7 +60,12 @@ type Flow =
   | { kind: "rename"; id: string }
   | { kind: "delete"; id: string };
 
-type Notice = { ok: boolean; text: string; reveal?: boolean };
+/** What an action ended with; a failure's `report` is the error's text when
+ *  it was unexpected, for the line's "Report the problem". */
+type Notice = { ok: boolean; text: string; report?: string | null; reveal?: boolean };
+
+/** A failed action's notice. */
+const failed = (error: InlineError, before = ""): Notice => ({ ok: false, text: `${before}${error.message}`, report: error.report });
 
 /** A load in progress: each part it writes and how far it is. */
 type Run = { id: string; steps: Partial<Record<ProfilePart, StepState>> };
@@ -96,7 +102,7 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
   const { pageMs } = useScreenLimits();
   const hasDrafts = useDrafts();
   const [flow, setFlow] = useState<Flow | null>(null);
-  const [flowError, setFlowError] = useState<string | null>(null);
+  const [flowError, setFlowError] = useState<InlineError | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
@@ -113,7 +119,7 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
     useProfiles
       .getState()
       .load(modelId)
-      .catch((e) => setNotice({ ok: false, text: friendlyError(e, t) }));
+      .catch((e) => setNotice(failed(inlineError(e, t))));
     // The text of a failure is fixed when it happens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modelId]);
@@ -164,9 +170,9 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
       await reload().catch(console.error);
       finish(n);
     } catch (e) {
-      const text = friendlyError(e, t);
-      if (keepFlowOnError) setFlowError(text);
-      else finish({ ok: false, text });
+      const error = inlineError(e, t);
+      if (keepFlowOnError) setFlowError(error);
+      else finish(failed(error));
     } finally {
       setBusy(false);
     }
@@ -226,12 +232,12 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
       }
     } catch (e) {
       const cause = e instanceof ProfileLoadError ? e.cause : e;
-      const why = friendlyError(cause, t);
+      const why = inlineError(cause, t);
       // Nothing written yet: the cause alone says it.
       n =
         e instanceof ProfileLoadError && done.length > 0
-          ? { ok: false, text: `${t("prof.load.failed", { part: t(PART_LABEL[e.part]) })} ${why}` }
-          : { ok: false, text: why };
+          ? failed(why, `${t("prof.load.failed", { part: t(PART_LABEL[e.part]) })} `)
+          : failed(why);
     }
     setRun(null);
     finish(n);
@@ -340,7 +346,7 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
                 // Saying yes here is the clock page question's answer.
                 if (clock) await useScreen.getState().ackClockPage();
                 await doLoad(p);
-              })().catch((e) => finish({ ok: false, text: friendlyError(e, t) }))
+              })().catch((e) => finish(failed(inlineError(e, t))))
             }
           />
         );
@@ -456,10 +462,10 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
             ) : (
               <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden />
             )}
-            {notice.text}
+            <ErrorText error={{ message: notice.text, report: notice.report ?? null }} />
           </span>
           {notice.reveal && (
-            <button type="button" className="btn-secondary" onClick={() => revealExport().catch(console.error)}>
+            <button type="button" className="btn-secondary" onClick={() => revealExport().catch((e) => unplacedError(e, t))}>
               <FolderOpen size={14} aria-hidden />
               {t("data.export.show")}
             </button>
@@ -651,7 +657,7 @@ function ConfirmBox({
   action: string;
   busy?: boolean;
   disabled?: boolean;
-  error?: string | null;
+  error?: InlineError | null;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -685,7 +691,7 @@ function ConfirmBox({
         {error && (
           <p role="alert" className="flex items-start gap-2 text-[13px] text-danger">
             <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden />
-            {error}
+            <ErrorText error={error} />
           </p>
         )}
       </div>
@@ -798,7 +804,7 @@ function NameForm({
   initial: string;
   action: string;
   busy: boolean;
-  error: string | null;
+  error: InlineError | null;
   /** Something else (the parts) allows it; the name must not be empty either way. */
   canSubmit?: boolean;
   onCancel: () => void;
@@ -856,7 +862,7 @@ function NameForm({
       {error && (
         <p role="alert" className="flex items-start gap-2 text-[13px] text-danger">
           <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden />
-          {error}
+          <ErrorText error={error} />
         </p>
       )}
     </form>
@@ -883,7 +889,7 @@ function CreateRow({
   initial: string;
   hasDrafts: (parts: readonly ProfilePart[]) => boolean;
   busy: boolean;
-  error: string | null;
+  error: InlineError | null;
   onCancel: () => void;
   onCreate: (name: string, parts: ProfileParts) => Promise<void>;
 }) {

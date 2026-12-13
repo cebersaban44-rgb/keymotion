@@ -174,9 +174,12 @@ ilgilendiren bir değişiklik bunu belirtir.
   alıp geri getirmeyi anlatır.
 - **Makro kaydedici:** Windows tuşu ve onunla birlikte basılan tuşlar artık
   kaydedilmiyor; sayfa da bunu söylüyordu.
-- **Tek hata mesajı, ne yapılacağıyla:** başarısız bir kayıt bunu bir kez,
-  alttaki çubukta, ne denenebileceğiyle söyler; beklenmeyen bir hatada köşede
-  ikinci bir kart yerine çubukta **Sorunu bildir** bağlantısı vardır.
+- **Tek hata mesajı, ne yapılacağıyla:** başarısız bir işlem bunu bir kez,
+  yapıldığı yerde (alttaki kaydetme çubuğu, bir kart, bir pencere, sayfadaki
+  mesaj), ne denenebileceğiyle söyler; beklenmeyen bir hatada köşede ikinci
+  bir kart yerine orada **Sorunu bildir** bağlantısı vardır. Köşedeki kart
+  yalnız bunu söyleyecek yeri olmayan bir tıklama için kalır (örneğin
+  **Klasörde göster**).
 - **Makro belleği (3.01 klavye yazılımı):** Makrolar sayfası artık sabit bir
   sınırla saymıyor, klavyenin bildirdiği bellek boyutunu kullanıyor; 3.01'de
   bir makro 155 adıma kadar çıkabiliyor. Daha az bildiren klavyede daha az.

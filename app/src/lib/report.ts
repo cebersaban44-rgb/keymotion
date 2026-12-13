@@ -4,8 +4,10 @@
 // fallback.
 //
 // Offered from: Settings, a page that failed to draw (ErrorBoundary), an
-// unexpected error (errors.ts; each one once a session), a crash note from
-// an earlier run (once), and a keyboard that isn't supported yet (Welcome).
+// unexpected error where it is said (components/ErrorText.tsx, the save
+// bar), the corner card for one with no line of its own (errors.ts
+// `unplacedError`; each one once a session), a crash note from an earlier
+// run (once), and a keyboard that isn't supported yet (Welcome).
 
 import { useEffect, useState } from "react";
 import { create } from "zustand";

@@ -23,7 +23,7 @@ import { useWriteBlock } from "../../lib/aa";
 import { calendarStatus } from "./CalendarPanel";
 import { useClockAsk } from "./Safety";
 import { FramePlayer, Hint, fmtSeconds, loadFrames, pickThumb, useItemName, useNow } from "./common";
-import { friendlyError } from "../../lib/errors";
+import { errorMessage } from "../../lib/errors";
 
 const PLANS: { id: LivePlan; label: MessageKey; years: MessageKey }[] = [
   { id: "saver", label: "sc.live.plan.saver", years: "sc.live.years.saver" },
@@ -663,7 +663,7 @@ function StatusLine({ s, usb }: { s: LiveState; usb: boolean }) {
       )}
       {s.lastError && !s.uploading && (
         <p className={`${row} text-warn`}>
-          <AlertTriangle size={14} /> {friendlyError(s.lastError, t, true)}
+          <AlertTriangle size={14} /> {errorMessage(s.lastError, t)}
         </p>
       )}
     </div>

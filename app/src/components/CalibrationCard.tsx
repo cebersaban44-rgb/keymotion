@@ -10,7 +10,8 @@ import { useActiveKeyboard } from "../lib/store";
 import { LiveLightsNotice } from "./KeyboardNotices";
 import { KeyboardView } from "./KeyboardView";
 import { Segmented, Slider, Toggle } from "./controls";
-import { friendlyError } from "../lib/errors";
+import { inlineError, type InlineError } from "../lib/errors";
+import { ErrorText } from "./ErrorText";
 
 type Triple = [number, number, number];
 /** Channel `i` (0–2) of a per-channel triple. */
@@ -60,7 +61,7 @@ const sameCalibration = (a: Calibration, b: Calibration) =>
 
 const uniform = (v: Triple) => v.every((x) => Math.abs(x - v[0]) < 1e-3);
 
-type SaveState = { kind: "idle" | "saving" | "saved" } | { kind: "error"; message: string };
+type SaveState = { kind: "idle" | "saving" | "saved" } | { kind: "error"; error: InlineError };
 
 /**
  * sRGB → LED calibration editor. Slider moves preview at once (backend
@@ -99,7 +100,7 @@ export function CalibrationCard() {
     setSave({ kind: "saving" });
     setCalibration(c, true)
       .then(() => setSave({ kind: "saved" }))
-      .catch((e) => setSave({ kind: "error", message: friendlyError(e, t) }));
+      .catch((e) => setSave({ kind: "error", error: inlineError(e, t) }));
   };
   useEffect(
     () => () => {
@@ -279,7 +280,7 @@ function SaveBadge({ state, savedText }: { state: SaveState; savedText: string }
     return (
       <span role="alert" className="flex max-w-[30ch] items-center gap-1.5 text-[12px] text-danger">
         <TriangleAlert size={13} className="shrink-0" />
-        {state.message}
+        <ErrorText error={state.error} />
       </span>
     );
   return (

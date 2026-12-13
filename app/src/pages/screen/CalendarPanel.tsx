@@ -29,7 +29,7 @@ import type { Prepared } from "../../lib/screenImport";
 import { useApp } from "../../lib/store";
 import { tNow, useT, type MessageKey } from "../../lib/i18n";
 import { FramePlayer, Hint } from "./common";
-import { friendlyError } from "../../lib/errors";
+import { errorMessage } from "../../lib/errors";
 
 const PROVIDERS: { id: CalendarProvider; label: MessageKey; steps: MessageKey[]; note?: MessageKey }[] = [
   { id: "google", label: "calendar.p.google", steps: ["calendar.help.google.1", "calendar.help.google.2", "calendar.help.google.3", "calendar.help.google.4"], note: "calendar.help.google.note" },
@@ -54,7 +54,7 @@ function errText(e: string, t: (k: MessageKey) => string) {
   }
   if (e === "calendar too large") return t("calendar.err.large");
   if (e === "address unavailable") return t("calendar.err.sealed");
-  return friendlyError(e, t, true);
+  return errorMessage(e, t);
 }
 
 /** The calendar layer's status pill. */

@@ -14,7 +14,7 @@ import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { aaStatusOf } from "../lib/aa";
 import { betaIssue, liveOffReason, notSaneBody } from "../lib/aaText";
 import { errorRule } from "../lib/errorRules";
-import { friendlyError } from "../lib/errors";
+import { errorMessage, unplacedError } from "../lib/errors";
 import { useT, type MessageKey } from "../lib/i18n";
 import { openIssue } from "../lib/ipc";
 import { useReport } from "../lib/report";
@@ -100,7 +100,7 @@ export function LiveLightsNotice() {
   // "something went wrong".
   const body =
     off.reason && errorRule(off.reason).key !== "err.generic"
-      ? friendlyError(off.reason, t, true)
+      ? errorMessage(off.reason, t)
       : t("aa.live.off.body");
   return (
     <InfoBar tone="warn" title={t("aa.live.off.title")} data="aa-live-off">
@@ -138,7 +138,7 @@ export function BetaNote({ kb, tell = true }: { kb: KeyboardInfo; tell?: boolean
         <button
           type="button"
           className="text-signal underline-offset-2 hover:underline"
-          onClick={() => openIssue("keyboard", issue.title, issue.model).catch(console.error)}
+          onClick={() => openIssue("keyboard", issue.title, issue.model).catch((e) => unplacedError(e, t))}
           data-aa-beta-tell
         >
           {t("aa.beta.tell")}

@@ -173,9 +173,11 @@ are only on GitHub. A change that concerns only one of them says so.
   back.
 - **Macro recorder:** the Windows key, and keys pressed together with it,
   are no longer recorded, as the page says.
-- **One error message, with what to do:** a save that fails says so once,
-  in the bar at the bottom, with what to try; an unexpected one has **Report
-  the problem** right there instead of a second card in the corner.
+- **One error message, with what to do:** an action that fails says so once,
+  where you did it (the save bar at the bottom, a card, a dialog, a page's
+  message), with what to try; an unexpected error has **Report the problem**
+  right there instead of a second card in the corner. The corner card is
+  left for a click that has no place to say it, such as **Show in folder**.
 - **Macro memory (firmware 3.01):** the Macros page no longer counts with a
   fixed 512 bytes. It uses the memory the keyboard reports, up to one flash
   page (624 bytes on firmware 3.01), so a macro can have up to 155 steps
