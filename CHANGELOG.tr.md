@@ -174,8 +174,8 @@ ilgilendiren bir değişiklik bunu belirtir.
   raporu silmiyor (**Vazgeç** yine siler); rapor penceresi hangi adımda
   olduğunu söylüyor, hatalı e-posta adresi okunuyor ve alanı odağı alıyor;
   Ekran sayfasındaki ve yedeklerdeki hatalar çıktıkları anda okunuyor.
-- **Canlı ışık açıkken makro kaydetme (AK980 PRO):** kayıt artık "Klavye
-  değişiklikleri onaylamadı" diye düşmüyor. Canlı ışık (müzik modu, ajan
+- **Canlı ışık açıkken makro kaydetme (AK980 PRO):** kayıt artık "Klavyeye
+  yazılanlar doğrulanamadı" diye düşmüyor. Canlı ışık (müzik modu, ajan
   ışıkları gibi) makrolar kaydedilirken birkaç saniye durur, sonra kendiliğinden
   geri gelir.
 - **Çalışan bir makronun basılı tuttuğu tuş:** AK980 PRO'ya tuş ya da makro
@@ -192,9 +192,10 @@ ilgilendiren bir değişiklik bunu belirtir.
   bir kart yerine orada **Sorunu bildir** bağlantısı vardır. Köşedeki kart
   yalnız bunu söyleyecek yeri olmayan bir tıklama için kalır (örneğin
   **Klasörde göster**).
-- **Makro belleği (3.01 klavye yazılımı):** Makrolar sayfası artık sabit bir
-  sınırla saymıyor, klavyenin bildirdiği bellek boyutunu kullanıyor; 3.01'de
-  bir makro 155 adıma kadar çıkabiliyor. Daha az bildiren klavyede daha az.
+- **Makro belleği (3.01 klavye yazılımı):** Makrolar sayfası artık sabit 512
+  baytla saymıyor. Klavyenin bildirdiği belleği, en çok bir kalıcı bellek
+  sayfası kadar (3.01 yazılımında 624 bayt) kullanıyor; böylece 3.01'de bir
+  makro 155 adıma kadar çıkabiliyor. Daha az bildiren klavyede daha az.
 - **Aynı modelden ikinci bir klavye (3.01 yazılımı):** Keymotion, bir klavye o
   modelde son gördüğünden farklı tuşlar, renkler ya da makrolar taşıdığında
   (ikinci bir klavye ya da AJAZZ'ın aracında yapılan değişiklikler gibi) ona
