@@ -31,7 +31,10 @@ const PLANS: { id: LivePlan; label: MessageKey; years: MessageKey }[] = [
   { id: "heavy", label: "sc.live.plan.heavy", years: "sc.live.years.heavy" },
 ];
 
-export function LivePanel({ usb }: { usb: boolean }) {
+/** `quitClock`: this keyboard's screen goes back to its clock when
+ *  Keymotion closes with a card on it ("04 xx": lib.rs
+ *  `clock_page_on_quit`). */
+export function LivePanel({ usb, quitClock }: { usb: boolean; quitClock: boolean }) {
   const t = useT();
   const name = useItemName();
   const s = useLive((x) => x.state);
@@ -88,6 +91,12 @@ export function LivePanel({ usb }: { usb: boolean }) {
       </div>
 
       <StatusLine s={s} usb={usb} />
+      {quitClock && (
+        <p className="flex items-start gap-2 text-[12px] text-ink-3" data-live-quit-clock>
+          <Clock3 size={14} className="mt-px shrink-0" aria-hidden />
+          {t("sc.live.quitClock")}
+        </p>
+      )}
       {s.enabled && s.clockAckNeeded && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warn/40 bg-warn/10 px-4 py-3" data-live-clock-waiting>
           <span className="flex gap-2 text-[13px] text-ink">

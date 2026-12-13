@@ -321,6 +321,7 @@ impl Timer {
             focus_min: 0,
             complete: false,
             ended_ms: 0.0,
+            ends_ms: if self.status == PomodoroStatus::Running { self.anchor + self.phase_ms } else { 0.0 },
         }
     }
 }
@@ -766,6 +767,7 @@ impl PomodoroHandle {
                         focus_min: summary.focus_min,
                         complete: summary.complete,
                         ended_ms: summary.ended_ms,
+                        ends_ms: 0.0,
                     };
                     let _ = self.app.emit(EVENT_POMODORO_CARD, card);
                 }
@@ -1015,6 +1017,8 @@ mod tests {
         let c = t.card(&s);
         assert_eq!((c.phase, c.round, c.rounds, c.minutes, c.cycle, c.cycles), (PomodoroPhase::Focus, 1, 2, 25, 1, 1));
         assert_eq!(c.next, Some(B::rest(5)));
+        // Started at 0 for 25 minutes: it says when it ends.
+        assert_eq!(c.ends_ms, 25.0 * 60_000.0);
     }
 
     #[test]

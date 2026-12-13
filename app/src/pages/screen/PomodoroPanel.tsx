@@ -525,7 +525,22 @@ function CardStrip({ settings, own }: { settings: PomodoroSettings; own: LiveRes
       const next = blocks[i + 1] ?? (repeat === 1 ? null : blocks[0]!);
       const focusDone = blocks.slice(0, i).filter((x) => x.phase === "focus").length;
       return pomodoroCard(
-        { kind: "phase", phase: b.phase, round, rounds, cycle: 1, cycles: repeat, minutes: b.minutes, next, focusDone, focusMin: 0, complete: false, endedMs: Date.now() },
+        {
+          kind: "phase",
+          phase: b.phase,
+          round,
+          rounds,
+          cycle: 1,
+          cycles: repeat,
+          minutes: b.minutes,
+          next,
+          focusDone,
+          focusMin: 0,
+          complete: false,
+          endedMs: Date.now(),
+          // As if the block started now: the card says when it ends.
+          endsMs: Date.now() + b.minutes * 60_000,
+        },
         s,
         w,
       );
@@ -533,7 +548,7 @@ function CardStrip({ settings, own }: { settings: PomodoroSettings; own: LiveRes
     if (endScreen === "summary") {
       const focusMin = blocks.filter((b) => b.phase === "focus").reduce((a, b) => a + b.minutes, 0);
       const done = { kind: "done" as const, phase: "focus" as const, round: rounds, rounds, cycle: 0, cycles: 0, minutes: 0, next: null };
-      list.push(pomodoroCard({ ...done, focusDone: rounds, focusMin, complete: true, endedMs: Date.now() }, s, w));
+      list.push(pomodoroCard({ ...done, focusDone: rounds, focusMin, complete: true, endedMs: Date.now(), endsMs: 0 }, s, w));
     }
     return Promise.all(list);
   });

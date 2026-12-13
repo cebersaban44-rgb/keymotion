@@ -450,6 +450,12 @@ impl ScreenLibrary {
     /// The source of the live card on the GIF page, or None when it shows
     /// the user's own picture or the factory animation (as far as the app
     /// knows).
+    /// A live card is on the GIF page of the keyboard with this record id
+    /// (not the user's own picture, not the factory animation).
+    pub fn live_card_on(&self, record_id: &str) -> bool {
+        self.index.shown.get(record_id).is_some_and(|v| v == LIVE_ID)
+    }
+
     pub fn live_showing(&self) -> Option<String> {
         if !self.index.shown.values().any(|v| v == LIVE_ID) {
             return None;
@@ -583,6 +589,9 @@ mod tests {
         assert_eq!(lib.live_own().map(|o| o.id), Some(mine.id.clone()), "own picture: the one replaced");
         assert!(lib.live_source_showing("now-playing") && !lib.live_source_showing("pomodoro"));
         assert_eq!(lib.state("m").shown.as_deref(), Some(LIVE_ID));
+        // Quitting turns this keyboard's screen to its clock (lib.rs
+        // `clock_page_on_quit`); another keyboard's page is not this one.
+        assert!(lib.live_card_on("m") && !lib.live_card_on("other"));
         assert!(lib.data(LIVE_ID).is_ok(), "the live card is kept for the preview");
 
         // Putting it back (or any manual upload) leaves nothing to restore.
@@ -590,6 +599,7 @@ mod tests {
         lib.uploaded("m", &mine.id).unwrap();
         assert!(lib.live_restore_target().is_none());
         assert!(!lib.live_source_showing("now-playing"), "the song card is gone from the page");
+        assert!(!lib.live_card_on("m"), "the user's own picture: nothing to turn away from");
         assert!((tokens - lib.live_mut().budget.tokens(now_ms()) - 1.0).abs() < 0.01, "counted once");
         assert_eq!(lib.live_own().map(|o| o.id), Some(mine.id.clone()));
         let reopened = ScreenLibrary::open(Some(&dir));

@@ -359,6 +359,13 @@ impl LiveHandle {
         let _ = self.tx.send(Msg::Wake);
     }
 
+    /// A live card Keymotion put there is on the GIF page of the keyboard on
+    /// the cable now (never the user's own picture or animation).
+    pub fn card_on_screen(&self) -> bool {
+        let Some(record) = self.device.usb_record() else { return false };
+        self.library.lock().is_ok_and(|l| l.live_card_on(&record))
+    }
+
     /// Current state for the UI.
     pub fn state(&self) -> Result<LiveState, String> {
         let record = self.device.usb_record();
