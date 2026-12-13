@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 base64 = "0.23"
+getrandom = "0.3"
 icalendar = { version = "0.17", default-features = false, features = ["parser"] }
 jiff.workspace = true
 kb-agent.workspace = true
@@ -28,6 +29,7 @@ kb-transport.workspace = true
 kb-winsys.workspace = true
 realfft = "3.5"
 semver = "1"
+sha2 = "0.11"
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = ["tray-icon"] }
@@ -51,6 +53,7 @@ kb-core = { workspace = true, features = ["sim"] }
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "Data_Xml_Dom",
+    "Globalization",
     "Security_Cryptography_Certificates",
     "UI_Notifications",
     "Web_Http",

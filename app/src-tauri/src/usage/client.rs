@@ -1,0 +1,116 @@
+//! Talking to Keymotion's Worker (services/keymotion-api) with Windows' own
+//! HTTP client: the system's proxy and certificates, nothing cached, and a
+//! `Keymotion/<version>` user agent (the Worker answers nothing else).
+
+/// The Worker's address: the real one for release builds, staging for
+/// development builds; `KEYMOTION_API` overrides both (tests, a local
+/// `wrangler dev`).
+pub fn base_url() -> String {
+    if let Ok(url) = std::env::var("KEYMOTION_API") {
+        if url.starts_with("https://") || url.starts_with("http://127.0.0.1") || url.starts_with("http://localhost") {
+            return url.trim_end_matches('/').to_string();
+        }
+    }
+    if tauri::is_dev() {
+        "https://keymotion-api-staging.keymotion.workers.dev".into()
+    } else {
+        "https://keymotion-api.keymotion.workers.dev".into()
+    }
+}
+
+pub fn user_agent() -> String {
+    format!("Keymotion/{} (Windows)", env!("CARGO_PKG_VERSION"))
+}
+
+/// A reply: its status and body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    pub status: u16,
+    pub body: String,
+}
+
+/// POST `json` to `path` (`/v1/...`). Blocking; an error is a failure to
+/// reach the Worker at all (offline, blocked), not an error status.
+pub fn post_json(path: &str, json: &str) -> Result<Reply, String> {
+    sys::request(&format!("{}{path}", base_url()), Some(json))
+}
+
+/// GET `path`.
+#[allow(dead_code)] // the inbox (next step of stage 2)
+pub fn get(path: &str) -> Result<Reply, String> {
+    sys::request(&format!("{}{path}", base_url()), None)
+}
+
+/// The most a reply may be (the inbox document is the largest, a few KB).
+const MAX_REPLY: usize = 256 * 1024;
+
+#[cfg(windows)]
+mod sys {
+    use super::{Reply, MAX_REPLY};
+    use windows::core::HSTRING;
+    use windows::Foundation::Uri;
+    use windows::Storage::Streams::UnicodeEncoding;
+    use windows::Web::Http::Filters::{HttpBaseProtocolFilter, HttpCacheReadBehavior};
+    use windows::Web::Http::{HttpClient, HttpStringContent};
+
+    fn short(e: windows::core::Error) -> String {
+        let m = e.message();
+        let m = m.trim();
+        if m.is_empty() {
+            format!("0x{:08X}", e.code().0)
+        } else {
+            m.chars().take(160).collect()
+        }
+    }
+
+    pub fn request(url: &str, json: Option<&str>) -> Result<Reply, String> {
+        let filter = HttpBaseProtocolFilter::new().map_err(short)?;
+        filter.SetAllowUI(false).map_err(short)?;
+        filter.CacheControl().and_then(|c| c.SetReadBehavior(HttpCacheReadBehavior::NoCache)).map_err(short)?;
+        let client = HttpClient::Create(&filter).map_err(short)?;
+        client
+            .DefaultRequestHeaders()
+            .and_then(|h| h.UserAgent())
+            .and_then(|ua| ua.TryParseAdd(&HSTRING::from(super::user_agent())))
+            .map_err(short)?;
+        let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(short)?;
+        let response = match json {
+            Some(body) => {
+                let content = HttpStringContent::CreateFromStringWithEncodingAndMediaType(
+                    &HSTRING::from(body),
+                    UnicodeEncoding::Utf8,
+                    &HSTRING::from("application/json"),
+                )
+                .map_err(short)?;
+                client.PostAsync(&uri, &content).map_err(short)?.join().map_err(short)?
+            }
+            None => client.GetAsync(&uri).map_err(short)?.join().map_err(short)?,
+        };
+        let status = response.StatusCode().map_err(short)?.0 as u16;
+        let body = response.Content().and_then(|c| c.ReadAsStringAsync()).map_err(short)?.join().map_err(short)?;
+        let body = body.to_string_lossy();
+        if body.len() > MAX_REPLY {
+            return Err("reply too large".into());
+        }
+        Ok(Reply { status, body })
+    }
+}
+
+#[cfg(not(windows))]
+mod sys {
+    use super::Reply;
+    pub fn request(_url: &str, _json: Option<&str>) -> Result<Reply, String> {
+        Err("no HTTP client on this system".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_user_agent_is_what_the_worker_expects() {
+        let ua = super::user_agent();
+        let version = ua.strip_prefix("Keymotion/").unwrap().split(' ').next().unwrap();
+        assert_eq!(version.split('.').count(), 3, "{ua}");
+        assert!(version.split('.').all(|n| n.chars().next().is_some_and(|c| c.is_ascii_digit())));
+    }
+}

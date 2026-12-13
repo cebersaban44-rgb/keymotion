@@ -1,0 +1,493 @@
+//! Usage data (1.4.0 tracking skeleton; plan: Konu 1, 2 and 10 stage 2).
+//!
+//! A day is counted on this PC ([`tally`]) while the user allows it
+//! ([`consent`]); when the day is over it waits in `usage-pending.json`
+//! until the Worker takes it ([`client`]). The last 100 events sent are
+//! kept for "Show what was sent". Every event carries the device number
+//! ([`identity`]).
+//!
+//! Turning usage data off stops counting at once and drops what was
+//! counted but not sent.
+
+pub mod client;
+pub mod consent;
+pub mod identity;
+pub mod tally;
+
+use consent::{Choice, Consent, Prompt};
+use identity::Identity;
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tally::{Event, Tally, MAX_EVENTS};
+use ts_rs::TS;
+
+const CONSENT_FILE: &str = "usage.json";
+/// Today's counts, the finished days waiting and the sent log.
+const STATE_FILE: &str = "usage-state.json";
+const VERSION: u32 = 1;
+/// Finished days kept while the Worker cannot be reached.
+const MAX_PENDING_DAYS: usize = 14;
+/// Events kept for "Show what was sent".
+const SENT_KEPT: usize = 100;
+
+/// One event that was sent, for "Show what was sent".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, rename = "UsageSent")]
+pub struct Sent {
+    /// When it was sent (ms since 1970).
+    pub at_ms: f64,
+    /// The day it counts for.
+    pub day: String,
+    pub event: Event,
+}
+
+/// What Settings › About shows.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, rename = "UsageStatus")]
+pub struct Status {
+    /// `KM-XXXX-XXXX`.
+    pub device_number: String,
+    pub choice: Choice,
+    /// Counting and sending are on now.
+    pub allowed: bool,
+    pub prompt: Prompt,
+    /// The Windows region (two letters), if known.
+    pub region: Option<String>,
+    /// Days counted but not sent yet.
+    pub pending_days: u32,
+    pub last_sent_ms: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct State {
+    today: Option<Tally>,
+    pending: Vec<Tally>,
+    sent: VecDeque<Sent>,
+}
+
+#[derive(Default)]
+struct Inner {
+    consent: Consent,
+    state: State,
+}
+
+/// The app's usage state (managed by Tauri).
+pub struct Usage {
+    dir: Option<PathBuf>,
+    identity: Identity,
+    region: Option<String>,
+    inner: Mutex<Inner>,
+    /// The UI's language (`tr`, `en`, `ru`, `zh-CN`), as the UI last said.
+    locale: Mutex<String>,
+}
+
+/// The fields every request repeats.
+#[derive(Debug, Clone, Serialize)]
+pub struct AppInfo {
+    pub device: String,
+    pub version: String,
+    pub channel: &'static str,
+    pub locale: String,
+}
+
+#[derive(Serialize)]
+struct Batch<'a> {
+    v: u8,
+    #[serde(flatten)]
+    app: &'a AppInfo,
+    events: &'a [Event],
+}
+
+/// How a send went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// Nothing was waiting, or sending is off.
+    Nothing,
+    /// Everything waiting was taken.
+    Sent(usize),
+    /// The Worker could not be reached or is busy: try again later.
+    Later,
+}
+
+/// Where this copy came from, as the Worker names it.
+pub fn channel() -> &'static str {
+    if crate::channel::store() {
+        "store"
+    } else if tauri::is_dev() {
+        "dev"
+    } else {
+        "github"
+    }
+}
+
+impl Usage {
+    pub fn open(dir: Option<PathBuf>) -> Self {
+        let identity = match &dir {
+            Some(d) => identity::load(d),
+            None => identity::Identity::from_secret(b"no config folder", identity::Source::Seed),
+        };
+        Self::with(dir, identity, consent::windows_region())
+    }
+
+    fn with(dir: Option<PathBuf>, identity: Identity, region: Option<String>) -> Self {
+        let consent = dir.as_deref().and_then(|d: &Path| crate::settings::load(d, CONSENT_FILE, VERSION));
+        let state: Option<State> = dir.as_deref().and_then(|d: &Path| crate::settings::load(d, STATE_FILE, VERSION));
+        let inner = Inner { consent: consent.unwrap_or_default(), state: state.unwrap_or_default() };
+        tracing::info!(device = %identity.number, source = ?identity.source, region = ?region, "usage: identity");
+        Usage { dir, identity, region, inner: Mutex::new(inner), locale: Mutex::new("en".into()) }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn identity(&self) -> &Identity {
+        &self.identity
+    }
+
+    pub fn locale(&self) -> String {
+        self.locale.lock().map(|l| l.clone()).unwrap_or_else(|_| "en".into())
+    }
+
+    /// The UI's language; anything that is not a plain language tag is kept out.
+    pub fn set_locale(&self, locale: &str) {
+        let ok = matches!(locale.len(), 2 | 5)
+            && locale.chars().enumerate().all(|(i, c)| match i {
+                0 | 1 => c.is_ascii_lowercase(),
+                2 => c == '-',
+                _ => c.is_ascii_uppercase(),
+            });
+        if ok {
+            if let Ok(mut l) = self.locale.lock() {
+                *l = locale.to_string();
+            }
+        }
+    }
+
+    fn save<T: Serialize>(&self, file: &str, value: T) {
+        if let Some(d) = &self.dir {
+            if let Err(e) = crate::settings::save(d, file, VERSION, value) {
+                tracing::warn!("{file} not saved: {e}");
+            }
+        }
+    }
+
+    fn save_state(&self, inner: &Inner) {
+        self.save(STATE_FILE, &inner.state);
+    }
+
+    fn allowed(&self, inner: &Inner) -> bool {
+        inner.consent.allowed(self.region.as_deref())
+    }
+
+    pub fn status(&self) -> Status {
+        let inner = self.lock();
+        Status {
+            device_number: self.identity.number.clone(),
+            choice: inner.consent.choice,
+            allowed: self.allowed(&inner),
+            prompt: inner.consent.prompt(self.region.as_deref()),
+            region: self.region.clone(),
+            pending_days: inner.state.pending.len() as u32,
+            last_sent_ms: inner.state.sent.back().map(|s| s.at_ms),
+        }
+    }
+
+    /// The user's answer, or the switch in Settings. Off drops what was
+    /// counted but not sent.
+    pub fn set_choice(&self, choice: Choice, now_ms: f64) {
+        let mut inner = self.lock();
+        inner.consent.choice = choice;
+        inner.consent.changed_ms = Some(now_ms);
+        if choice == Choice::Off {
+            inner.state.today = None;
+            inner.state.pending.clear();
+            self.save_state(&inner);
+        }
+        self.save(CONSENT_FILE, &inner.consent);
+        tracing::info!(?choice, "usage: choice");
+    }
+
+    /// The one-time card (outside the asking countries) was shown.
+    pub fn card_shown(&self) {
+        let mut inner = self.lock();
+        inner.consent.card_shown = true;
+        self.save(CONSENT_FILE, &inner.consent);
+    }
+
+    /// Count something for `day` (local `YYYY-MM-DD`). Does nothing while
+    /// usage data is off. A new day moves the last one to the waiting list.
+    pub fn note(&self, day: &str, f: impl FnOnce(&mut Tally)) {
+        let mut inner = self.lock();
+        if !self.allowed(&inner) {
+            return;
+        }
+        self.roll(&mut inner, day);
+        let today = inner.state.today.get_or_insert_with(|| Tally::new(day));
+        f(today);
+        self.save_state(&inner);
+    }
+
+    /// A new day moves the last one (if it counted anything or said the
+    /// app ran) to the waiting list.
+    fn roll(&self, inner: &mut Inner, day: &str) {
+        if inner.state.today.as_ref().is_some_and(|t| t.day.as_str() < day) {
+            let done = inner.state.today.take().expect("checked");
+            inner.state.pending.push(done);
+            let extra = inner.state.pending.len().saturating_sub(MAX_PENDING_DAYS);
+            inner.state.pending.drain(..extra);
+            self.save_state(inner);
+        }
+    }
+
+    /// Send the finished days. `send` posts one JSON batch (tests pass a
+    /// fake; the app [`client::post_json`]). Runs without holding the lock
+    /// during requests.
+    pub fn send_pending(
+        &self,
+        day: &str,
+        app: &AppInfo,
+        now_ms: f64,
+        send: impl Fn(&str) -> Result<client::Reply, String>,
+    ) -> Outcome {
+        let days = {
+            let mut inner = self.lock();
+            if !self.allowed(&inner) {
+                return Outcome::Nothing;
+            }
+            self.roll(&mut inner, day);
+            inner.state.pending.clone()
+        };
+        if days.is_empty() {
+            return Outcome::Nothing;
+        }
+        let mut done = 0;
+        for tally in &days {
+            let events = tally.events();
+            for chunk in events.chunks(MAX_EVENTS) {
+                let body = serde_json::to_string(&Batch { v: 1, app, events: chunk }).expect("plain data");
+                match send(&body) {
+                    Ok(r) if r.status == 200 => {}
+                    Ok(r) if (400..500).contains(&r.status) && r.status != 429 => {
+                        // The Worker will never take it (a bug on our side):
+                        // drop it rather than send it forever.
+                        tracing::warn!(status = r.status, body = %r.body.chars().take(200).collect::<String>(), "usage: batch refused");
+                    }
+                    Ok(r) => {
+                        tracing::debug!(status = r.status, "usage: try later");
+                        self.finish(done, &days, now_ms);
+                        return Outcome::Later;
+                    }
+                    Err(e) => {
+                        tracing::debug!("usage: not sent ({e})");
+                        self.finish(done, &days, now_ms);
+                        return Outcome::Later;
+                    }
+                }
+            }
+            done += 1;
+        }
+        self.finish(done, &days, now_ms);
+        Outcome::Sent(done)
+    }
+
+    /// The first `done` of `days` were sent: off the waiting list, into the
+    /// sent log. (Days counted meanwhile stay.)
+    fn finish(&self, done: usize, days: &[Tally], now_ms: f64) {
+        if done == 0 {
+            return;
+        }
+        let mut inner = self.lock();
+        for tally in &days[..done] {
+            if let Some(i) = inner.state.pending.iter().position(|p| p.day == tally.day) {
+                inner.state.pending.remove(i);
+            }
+            for event in tally.events() {
+                inner.state.sent.push_back(Sent { at_ms: now_ms, day: tally.day.clone(), event });
+            }
+        }
+        let extra = inner.state.sent.len().saturating_sub(SENT_KEPT);
+        inner.state.sent.drain(..extra);
+        self.save_state(&inner);
+    }
+
+    /// The last events sent, newest first.
+    pub fn sent(&self) -> Vec<Sent> {
+        self.lock().state.sent.iter().rev().cloned().collect()
+    }
+}
+
+/// The app's usage state, for code that has no `AppHandle` (the device
+/// actor): set once at start.
+static GLOBAL: std::sync::OnceLock<std::sync::Arc<Usage>> = std::sync::OnceLock::new();
+
+pub fn install(usage: std::sync::Arc<Usage>) {
+    let _ = GLOBAL.set(usage);
+}
+
+/// Today's local date, `YYYY-MM-DD`.
+pub fn today() -> String {
+    crate::zones::now().date().to_string()
+}
+
+/// Count something for today (nothing while usage data is off or before
+/// the app set it up).
+pub fn record(f: impl FnOnce(&mut Tally)) {
+    if let Some(u) = GLOBAL.get() {
+        u.note(&today(), f);
+    }
+}
+
+/// How long features run (live layers, previews): started when they show,
+/// counted when they stop.
+#[derive(Debug, Default)]
+pub struct Stopwatch(std::collections::HashMap<kb_features::FeatureId, std::time::Instant>);
+
+impl Stopwatch {
+    pub fn start(&mut self, f: kb_features::FeatureId) {
+        self.0.entry(f).or_insert_with(std::time::Instant::now);
+    }
+
+    pub fn stop(&mut self, f: kb_features::FeatureId) {
+        if let Some(t) = self.0.remove(&f) {
+            let secs = t.elapsed().as_secs();
+            record(|tally| tally.note_feature(f, secs));
+        }
+    }
+}
+
+/// Count the day and send the finished ones: a minute after start, then
+/// every hour. `keyboard` tells what is connected now.
+pub fn spawn_sender(usage: std::sync::Arc<Usage>, keyboard: impl Fn() -> tally::Keyboard + Send + 'static) {
+    let spawned = std::thread::Builder::new().name("usage".into()).spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        loop {
+            let day = today();
+            let k = keyboard();
+            usage.note(&day, |t| t.note_keyboard(k));
+            let app = AppInfo {
+                device: usage.identity().number.clone(),
+                version: env!("CARGO_PKG_VERSION").to_string(),
+                channel: channel(),
+                locale: usage.locale(),
+            };
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as f64)
+                .unwrap_or_default();
+            let outcome = usage.send_pending(&day, &app, now_ms, |body| client::post_json("/v1/events", body));
+            tracing::debug!(?outcome, "usage: send");
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+        }
+    });
+    if let Err(e) = spawned {
+        tracing::warn!("usage thread not started: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use client::Reply;
+    use kb_features::FeatureId;
+    use std::cell::RefCell;
+
+    fn usage(region: &str) -> Usage {
+        let dir = std::env::temp_dir().join(format!(
+            "km-usage-{region}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Usage::with(Some(dir), Identity::from_secret(b"test pc", identity::Source::Seed), Some(region.into()))
+    }
+
+    fn app() -> AppInfo {
+        AppInfo { device: "KM-TEST-0001".into(), version: "1.4.0".into(), channel: "dev", locale: "tr".into() }
+    }
+
+    fn ok() -> Result<Reply, String> {
+        Ok(Reply { status: 200, body: r#"{"ok":true}"#.into() })
+    }
+
+    #[test]
+    fn nothing_is_counted_before_yes_in_the_eu() {
+        let u = usage("PL");
+        u.note("2026-12-13", |t| t.note_page("lighting"));
+        assert_eq!(u.status().prompt, Prompt::Ask);
+        assert!(u.lock().state.today.is_none());
+        u.set_choice(Choice::On, 1.0);
+        u.note("2026-12-13", |t| t.note_page("lighting"));
+        assert!(u.lock().state.today.is_some());
+    }
+
+    #[test]
+    fn a_finished_day_is_sent_once_and_logged() {
+        let u = usage("TR");
+        u.card_shown();
+        u.note("2026-12-12", |t| t.note_feature(FeatureId::Focus, 600));
+        let bodies = RefCell::new(Vec::new());
+        let send = |b: &str| {
+            bodies.borrow_mut().push(b.to_string());
+            ok()
+        };
+        assert_eq!(u.send_pending("2026-12-12", &app(), 5.0, send), Outcome::Nothing, "the day is not over");
+        assert_eq!(u.send_pending("2026-12-13", &app(), 5.0, send), Outcome::Sent(1));
+        assert_eq!(u.send_pending("2026-12-13", &app(), 6.0, send), Outcome::Nothing, "sent once");
+        let body: serde_json::Value = serde_json::from_str(&bodies.borrow()[0]).unwrap();
+        assert_eq!(body["v"], 1);
+        assert_eq!(body["device"], "KM-TEST-0001");
+        assert_eq!(body["events"][1]["feature"], "focus");
+        let sent = u.sent();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].day, "2026-12-12");
+        assert_eq!(u.status().last_sent_ms, Some(5.0));
+    }
+
+    #[test]
+    fn offline_days_wait_and_off_drops_them() {
+        let u = usage("TR");
+        u.card_shown();
+        u.note("2026-12-11", |t| t.note_page("keymap"));
+        u.note("2026-12-12", |t| t.note_page("macros"));
+        let offline = |_: &str| Err::<Reply, String>("offline".into());
+        assert_eq!(u.send_pending("2026-12-13", &app(), 1.0, offline), Outcome::Later);
+        assert_eq!(u.status().pending_days, 2);
+        let busy = |_: &str| Ok(Reply { status: 503, body: String::new() });
+        assert_eq!(u.send_pending("2026-12-13", &app(), 1.0, busy), Outcome::Later);
+        assert_eq!(u.status().pending_days, 2);
+        u.set_choice(Choice::Off, 2.0);
+        assert_eq!(u.status().pending_days, 0);
+        assert!(!u.status().allowed);
+        assert_eq!(u.send_pending("2026-12-13", &app(), 3.0, |_: &str| ok()), Outcome::Nothing);
+    }
+
+    #[test]
+    fn a_refused_batch_is_dropped_not_retried_forever() {
+        let u = usage("TR");
+        u.card_shown();
+        u.note("2026-12-12", |t| t.note_page("keymap"));
+        let refused = |_: &str| Ok(Reply { status: 400, body: r#"{"ok":false,"error":"event name"}"#.into() });
+        assert_eq!(u.send_pending("2026-12-13", &app(), 1.0, refused), Outcome::Sent(1));
+        assert_eq!(u.status().pending_days, 0);
+    }
+
+    #[test]
+    fn the_state_survives_a_restart() {
+        let u = usage("TR");
+        u.card_shown();
+        u.note("2026-12-12", |t| t.note_page("keymap"));
+        let dir = u.dir.clone();
+        drop(u);
+        let again = Usage::with(dir, Identity::from_secret(b"test pc", identity::Source::Seed), Some("TR".into()));
+        assert!(again.status().allowed);
+        assert_eq!(again.lock().state.today.as_ref().unwrap().pages.len(), 1);
+        assert_eq!(again.lock().state.today.as_ref().unwrap().day, "2026-12-12");
+    }
+}

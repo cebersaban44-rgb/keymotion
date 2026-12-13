@@ -45,6 +45,7 @@ mod sim;
 mod spectrum;
 mod tray;
 mod updates;
+mod usage;
 mod zones;
 
 use agent::AgentHandle;
@@ -762,6 +763,55 @@ pub(crate) fn usb_model(app: &AppHandle) -> Option<String> {
         .iter()
         .find(|k| k.connection == dto::Connection::Usb && k.has_command_channel)
         .map(|k| k.model_id.clone())
+}
+
+/// Usage data: the device number, the choice and what was sent (Settings ›
+/// About, the first-start question).
+#[tauri::command]
+fn usage_status(usage: State<'_, Arc<usage::Usage>>) -> usage::Status {
+    usage.status()
+}
+
+#[tauri::command]
+fn usage_set_choice(usage: State<'_, Arc<usage::Usage>>, choice: usage::consent::Choice) {
+    usage.set_choice(choice, now_ms());
+}
+
+/// The one-time "usage data is on" card was shown (outside the EU).
+#[tauri::command]
+fn usage_card_shown(usage: State<'_, Arc<usage::Usage>>) {
+    usage.card_shown();
+}
+
+/// The last events sent, newest first ("Show what was sent").
+#[tauri::command]
+fn usage_sent(usage: State<'_, Arc<usage::Usage>>) -> Vec<usage::Sent> {
+    usage.sent()
+}
+
+/// What the UI counts: a page opened, an error shown (its `errorRules`
+/// key), and the UI's language for the events.
+#[tauri::command]
+fn usage_note(
+    usage: State<'_, Arc<usage::Usage>>,
+    page: Option<String>,
+    error: Option<String>,
+    locale: Option<String>,
+) {
+    if let Some(l) = locale {
+        usage.set_locale(&l);
+    }
+    if page.is_none() && error.is_none() {
+        return;
+    }
+    usage.note(&usage::today(), |t| {
+        if let Some(p) = &page {
+            t.note_page(p);
+        }
+        if let Some(e) = &error {
+            t.note_error(e);
+        }
+    });
 }
 
 /// What the per-app profiles need from the rest of the app.
@@ -2109,6 +2159,23 @@ pub fn run() {
             let library = Arc::new(Mutex::new(ScreenLibrary::open(config_dir.as_deref())));
             app.manage(Arc::new(Mutex::new(ProfileStore::open(config_dir.as_deref()))));
             app.manage(Background::open(config_dir.clone()));
+            let usage = Arc::new(usage::Usage::open(config_dir.clone()));
+            usage::install(usage.clone());
+            {
+                let app = app.handle().clone();
+                usage::spawn_sender(usage.clone(), move || {
+                    let known = app
+                        .try_state::<Arc<DeviceHandle>>()
+                        .and_then(|d| d.snapshot.lock().ok().map(|s| !s.keyboards.is_empty()))
+                        .unwrap_or(false);
+                    if known {
+                        usage::tally::Keyboard::Known
+                    } else {
+                        usage::tally::Keyboard::None
+                    }
+                });
+            }
+            app.manage(usage);
             let device = Arc::new(device::spawn(
                 app.handle().clone(),
                 calibration,
@@ -2174,6 +2241,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            usage_status,
+            usage_set_choice,
+            usage_card_shown,
+            usage_sent,
+            usage_note,
             keyboards,
             refresh_keyboards,
             confirm_firmware,

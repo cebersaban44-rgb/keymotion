@@ -229,6 +229,7 @@ pub fn write_gate_for(
 /// mode, the clock sync on connect, live lights on an "AA" keyboard).
 fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlock, wired: usize) {
     let feature = by.map_or("-", FeatureId::as_str);
+    crate::usage::record(|t| t.note_write("refused"));
     match block {
         WriteBlock::UnverifiedFirmware(v) => {
             tracing::warn!(firmware = %v, ?kind, feature, "write waits for the user: firmware not tested");
@@ -1261,6 +1262,8 @@ struct Actor {
     write_by: Option<FeatureId>,
     /// The feature that owns the live preview (`SetLive`).
     live_by: FeatureId,
+    /// How long live layers and previews run (usage data).
+    running: crate::usage::Stopwatch,
 }
 
 impl Actor {
@@ -1279,6 +1282,7 @@ impl Actor {
             screen_hook: Box::new(|_: ScreenWriteStep<'_>| Ok(())),
             write_by: None,
             live_by: FeatureId::LightingPreview,
+            running: crate::usage::Stopwatch::default(),
             app,
             shared,
             // Set by `spawn`.
@@ -1436,9 +1440,11 @@ impl Actor {
                         tracing::debug!("live preview stopped; the background layer shows again")
                     }
                     (None, Some(_)) => {
+                        self.running.stop(by);
                         tracing::debug!("live stream stopped; keyboard reverts to its saved effect")
                     }
                     (Some(f), None) => {
+                        self.running.start(by);
                         tracing::debug!(
                             leds = f.colors.len(),
                             level = f.level,
@@ -1456,9 +1462,11 @@ impl Actor {
                 let slot = self.layers.slot(layer);
                 match (&frame, &slot) {
                     (None, Some(_)) => {
+                        self.running.stop(layer.feature());
                         tracing::debug!(?layer, feature = layer.feature().as_str(), "light layer stopped")
                     }
                     (Some(f), None) => {
+                        self.running.start(layer.feature());
                         tracing::debug!(
                             ?layer,
                             feature = layer.feature().as_str(),
@@ -1567,7 +1575,9 @@ impl Actor {
         }
         // Writes the actor starts on its own (the clock sync on connect, live
         // frames) are no one's request.
-        self.write_by = None;
+        if let Some(by) = self.write_by.take() {
+            crate::usage::record(|t| t.note_feature(by, 0));
+        }
     }
 
     /// The automatic clock sync, when it is due: not during a game that
