@@ -154,7 +154,7 @@ CI (`.github/workflows/ci.yml`) runs on every pull request to `develop` or `main
 
 **Supply chain** runs `cargo deny --locked check` with `deny.toml`: licenses, security advisories, duplicate crates and crate sources. A new advisory can turn it red without any change in the repository, so it is a separate job and not required for merging.
 
-**End-to-end** builds the app with the keyboard simulator and runs it once per scenario with a throwaway home, checking what the user would see: a known keyboard on a new firmware, an untried model's locks, an unknown keyboard, the 2.4 GHz receiver with the keyboard answering or away, a Bluetooth keyboard that isn't connected. Pull requests that touch the app run the short set; every night the full set also sends a report to the staging service and deletes it again. To run it yourself:
+**End-to-end** builds the app with the keyboard simulator and runs it once per scenario with a throwaway home, checking what the user would see: a known keyboard on a new firmware, an untried model's locks, an unknown keyboard, the 2.4 GHz receiver with the keyboard answering or away, a Bluetooth keyboard that isn't connected. Pull requests that touch the app run the short set; every merge into develop and every night run the full set, which also sends a report to the staging service and deletes it again. To run it yourself:
 
 ```bash
 pnpm --dir app tauri build --debug --no-bundle --features sim
