@@ -20,6 +20,7 @@ import { SUPPORTED_MODEL, SUPPORTED_MODEL_ID, SUPPORTED_MODELS, docsPage } from 
 import { dismissCard, useCatch } from "../lib/catchCards";
 import { useUnsupported } from "../lib/report";
 import { useApp } from "../lib/store";
+import { useFocusOnMount } from "../lib/focus";
 
 const STEPS: MessageKey[] = ["welcome.step1", "welcome.step2", "welcome.step3"];
 
@@ -29,10 +30,12 @@ const STEPS: MessageKey[] = ["welcome.step1", "welcome.step2", "welcome.step3"];
 function NewFirmwareCard({ k, version }: { k: UnsupportedKeyboard; version: string | null }) {
   const t = useT();
   const away = useCatch((s) => s.dismissed.includes(k.fingerprint));
+  // "Not now" was answered; the line takes focus from the button that went away.
   const [after, setAfter] = useState(false);
+  const focusLine = useFocusOnMount<HTMLParagraphElement>();
   if (after) {
     return (
-      <p className="text-[12.5px] text-ink-2" role="status" data-catch-after={k.id}>
+      <p ref={focusLine} tabIndex={-1} className="text-[12.5px] text-ink-2 outline-none" role="status" data-catch-after={k.id}>
         {t("trial.card.closed")}
       </p>
     );

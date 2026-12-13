@@ -85,6 +85,7 @@ import { getDiagnostics } from "../lib/ipc";
 import { useReport } from "../lib/report";
 import { noteFeatureOff } from "../lib/usage";
 import { useActiveKeyboard, useApp } from "../lib/store";
+import { useFocusOnMount } from "../lib/focus";
 
 const TITLE: Record<GuideStep, MessageKey> = {
   prepare: "guide.s.prepare.title",
@@ -187,11 +188,13 @@ function sendFirmwareDetails(kb: KeyboardInfo) {
 export function TrialCard({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const shown = useGuideInvite();
-  // "Not now" was answered, until the page is left.
+  // "Not now" was answered, until the page is left. The line takes focus
+  // from the button that went away.
   const [after, setAfter] = useState(false);
+  const focusLine = useFocusOnMount<HTMLParagraphElement>();
   if (after) {
     return (
-      <p className="text-[12.5px] text-ink-2" role="status" data-trial-card-after>
+      <p ref={focusLine} tabIndex={-1} className="text-[12.5px] text-ink-2 outline-none" role="status" data-trial-card-after>
         {t("trial.card.closed")}
       </p>
     );

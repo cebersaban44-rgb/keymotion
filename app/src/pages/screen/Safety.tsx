@@ -100,7 +100,7 @@ function ClockPageDialog() {
         </p>
         <p className="pl-[22px] text-[13px] text-ink-2">{t("sc.confirm.clockOnce")}</p>
         {error && (
-          <p className="pl-[22px] text-[13px] text-danger">
+          <p className="pl-[22px] text-[13px] text-danger" role="alert">
             <ErrorText error={error} />
           </p>
         )}

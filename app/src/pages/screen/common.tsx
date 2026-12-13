@@ -310,7 +310,7 @@ export function Hint({ tone, children }: { tone: "warn" | "note" | "usb" | "erro
     );
   const color = tone === "warn" ? "text-warn" : tone === "error" ? "text-danger" : "text-ink-3";
   return (
-    <p className={`flex items-start gap-2 text-[12px] ${color}`}>
+    <p className={`flex items-start gap-2 text-[12px] ${color}`} role={tone === "error" ? "alert" : undefined}>
       {icon}
       {children}
     </p>

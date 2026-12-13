@@ -16,6 +16,7 @@ import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
 import { askIdentity, dismissCard, useCatch } from "../lib/catchCards";
 import { useT } from "../lib/i18n";
 import { useReport } from "../lib/report";
+import { useFocusOnMount } from "../lib/focus";
 
 /** The report window for a keyboard Keymotion doesn't know. */
 export function sendUnknownDetails(k: UnsupportedKeyboard, reportKind: "unsupported" | "firmware" = "unsupported", firmware?: string | null) {
@@ -61,11 +62,13 @@ function Identity({ k }: { k: UnsupportedKeyboard }) {
 export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
   const t = useT();
   const away = useCatch((s) => s.dismissed.includes(k.fingerprint));
-  // "Not now" was answered, until the page is left.
+  // "Not now" was answered, until the page is left. The line takes focus
+  // from the button that went away.
   const [after, setAfter] = useState(false);
+  const focusLine = useFocusOnMount<HTMLParagraphElement>();
   if (after) {
     return (
-      <p className="text-[12.5px] text-ink-2" role="status" data-catch-after={k.id}>
+      <p ref={focusLine} tabIndex={-1} className="text-[12.5px] text-ink-2 outline-none" role="status" data-catch-after={k.id}>
         {t("trial.card.closed")}
       </p>
     );
