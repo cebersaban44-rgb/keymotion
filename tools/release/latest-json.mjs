@@ -213,6 +213,11 @@ export function unwrapNotes(notes) {
   return out.join("\n");
 }
 
+/** What Keymotion is, under the download buttons: the brands, never a model's status. */
+export const ABOUT =
+  "**Keymotion** is a free, open-source Windows app for keyboards from AJAZZ, AULA, EPOMAKER and other brands on the same SONiX platform. " +
+  `[Which keyboards?](${SITE}/help/keyboards/)`;
+
 /** Keymotion in the Microsoft Store: the Store app opens on its page. */
 export const STORE_URL = "https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&mode=full";
 /** Each language's name in the script's own messages. */
@@ -230,8 +235,9 @@ const STORE_BADGE = (theme) => `https://get.microsoft.com/images/en-us%20${theme
  * its size and what it needs) and, beside it, Microsoft's "Get it from
  * Microsoft" badge: the same version follows in the Microsoft Store once
  * Microsoft has certified it (pre-releases don't go there; GitHub comes
- * first, owner's decision 2026-11-25). While releases are unsigned, the Windows
- * warning follows; then the notes, one line per paragraph (unwrapNotes) and
+ * first, owner's decision 2026-11-25). Under the buttons, one line says what
+ * Keymotion is and for which keyboards (ABOUT). While releases are unsigned,
+ * the Windows warning follows; then the notes, one line per paragraph (unwrapNotes) and
  * folded when long; then how to install,
  * the setup file's SHA-256 and the links SignPath asks a download page to
  * carry (code signing policy, privacy policy), and links to the notes in
@@ -259,6 +265,7 @@ export function releaseBody({ notes, fileName, sha256, size, preface, repository
     parts.push(
       `<p align="center"><a href="${url}"><img alt="Download Keymotion ${version} for Windows" src="${badge}" height="40"></a>${storeBadge}</p>\n` +
         `<p align="center"><sub>${facts.filter(Boolean).join(" · ")}</sub></p>`,
+      ABOUT,
     );
   }
   if (!signed) {
@@ -268,7 +275,7 @@ export function releaseBody({ notes, fileName, sha256, size, preface, repository
     );
   }
   const install = [
-    `Download **\`${fileName}\`** with the button above or from the files below, and run it. It works on Windows 10 and 11, 64-bit, and installs for your user account without administrator rights. Connect the keyboard with the USB cable, with the switch on its back in the middle.`,
+    `Download **\`${fileName}\`** with the button above or from the files below, and run it. It works on Windows 10 and 11, 64-bit, and installs for your user account without administrator rights. Connect the keyboard with its USB cable; if it has a connection switch, set it to USB.`,
     `Of the files below, only the \`.exe\` is needed: the \`.sig\` file and \`latest.json\` are for the app's own updates.`,
     ...(store
       ? [

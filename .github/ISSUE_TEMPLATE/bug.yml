@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time. The quickest way: in Keymotion, open **Settings › Report a problem**. It fills in the title and copies the app's details for you; paste them into the "Details from the app" box below.
+        Thanks for taking the time. The quickest way needs no GitHub account: in Keymotion, open **Settings** and, under **About**, select **Report a problem**. You see everything before it's sent, and our reply shows in the app. To report it here instead, select **Open on GitHub** in that window: it fills in the title and copies the app's details; paste them into the "Details from the app" box below.
 
         *Türkçe yazabilirsiniz. Можно писать по-русски. 可以用中文填写。*
   - type: textarea
@@ -49,7 +49,7 @@ body:
     attributes:
       label: Details from the app
       description: |
-        Paste what Keymotion copied (Settings › Report a problem, or Copy diagnostics). It has the app, Windows and keyboard versions and the last lines of the app's log. Web addresses and your Windows user name are already removed; please look it over before sending.
+        Paste what Keymotion copied (**Open on GitHub** or **Copy** after **Report a problem**, or **Copy** next to **Diagnostics** in **Settings**). It has the app, Windows and keyboard versions and the last lines of the app's log. Web addresses and your Windows user name are already removed; please look it over before sending.
       render: text
     validations:
       required: false

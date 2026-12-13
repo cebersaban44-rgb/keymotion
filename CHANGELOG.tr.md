@@ -46,13 +46,12 @@ ilgilendiren bir değişiklik bunu belirtir.
   söyler. Canlı ışık sayfaları bu bağlantıda olmadıklarını söyler. Bağlantı sayfasındaki tablo
   bunu **Kayıtlı olan çalışır** diye gösterir; makrolar ve klavye ayarları için
   yeni satırlar da var.
-- **Kimsenin denemediği bir klavye adım adım açılır:** Keymotion'ı henüz
-  kimsenin denemediği bir klavyede (bugün AJAZZ AK980 V2 PRO) klavyeye yazan
-  her şey, canlı ışık dahil, başta kilitlidir; klavyedeki ayarları görmek
-  serbesttir. Yazacak sayfalar bir kilit ve **Denemeye başla** gösterir, kaydet
-  düğmeleri kapalı kalır. Deneme
-  rehberi artık Keymotion'ın tanıyıp kimsenin denemediği her klavye ve
-  kimsenin denemediği bir klavye yazılımındaki bilinen klavye içindir: ne
+- **Keymotion için yeni bir klavye adım adım açılır:** Keymotion için yeni
+  bir klavyede klavyeye yazan her şey, canlı ışık dahil, başta kilitlidir;
+  klavyedeki ayarları görmek serbesttir. Yazacak sayfalar bir kilit ve
+  **Denemeye başla** gösterir, kaydet düğmeleri kapalı kalır. Deneme rehberi
+  artık Keymotion için yeni olan her klavye ve Keymotion için yeni bir
+  klavye yazılımındaki bilinen klavye içindir: ne
   olacağı, atlanamayan bir yedek, sonra yazmanın her yolu için bir adım (ışık
   efektleri, canlı ışık, tuş başına renk, tuş atama, makrolar, ekran, saat,
   yedekten geri yükleme). Her adım gösterildiği sürece yalnız kendi
@@ -61,23 +60,17 @@ ilgilendiren bir değişiklik bunu belirtir.
   **Vazgeç** hangi kilitlerin açık kaldığını söyler. **Sonuçları gönder** rapor
   penceresini her şey yazılı olarak açar; **Gönder**'e basmadan hiçbir şey
   gitmez. İnternetten gelen hiçbir şey bir özelliğin kilidini açamaz.
-- **Keymotion'ın tanımadığı ya da denemediği klavyeler için kartlar:**
+- **Yeni bir klavye ya da klavye yazılımı için kartlar:**
   Keymotion'ın tanımadığı bir klavye **Bu klavyeyi henüz tanımıyoruz** kartını
   gösterir; AJAZZ'ın kendi klavye listesi onu tanıyorsa AJAZZ'ın verdiği adı
   da söyler, **Bilgileri gönder** de oradadır (GitHub hesabı gerekmez). AJAZZ'ın
   yeni klavyeleri gibi yapılmış bir klavyede ayrıca **Kimliğini oku** vardır:
   yalnızca siz tıklarsanız Keymotion klavyeye bir kez kendisi hakkında ne
-  söylediğini sorar; hiçbir ayar değişmez. Kimsenin denemediği bir klavye
+  söylediğini sorar; hiçbir ayar değişmez. Keymotion için yeni bir klavye
   yazılımındaki bilinen bir klavye **Klavyenizde daha önce denemediğimiz bir
   klavye yazılımı var** kartını, **Denemeye yardım et** ve **Bilgileri gönder** ile
   gösterir. **Şimdi değil** kartı kaldırır; **Genel bakış**'ın yanındaki nokta
   onu geri getirir.
-- **Kullanım verisi klavyeleri de sayar** (açıkken): görülen klavyeler (USB
-  kimlikleri, klavye yazılımı, bağlantısı, adı ve Windows'un modeli
-  tanımlayışının bir parmak izi), kullandığınız klavyede hangi özelliklerin
-  kullanılabildiği ve diğerlerinin neden kullanılamadığı, kullanamadığınız
-  bir özellik ve nedeni, deneme rehberindeki her cevap. Bkz. [gizlilik
-  politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/#kullanım-verisi).
 - **Düşük pil uyarısı:** kablo takılı değilken klavyenin pili %15'e indiğinde
   ve yeniden %5'te Keymotion bunu bir Windows bildirimiyle söyler. Saatin
   yanındaki simgesinde sarı bir nokta görünür; Genel bakış pil düzeyini sarı
@@ -107,22 +100,28 @@ ilgilendiren bir değişiklik bunu belirtir.
   Gönderilemezse **Tekrar dene**, **Kopyala** ve **GitHub'da aç** hemen orada.
   Keymotion'ın henüz desteklemediği bir klavye için **Bilgileri gönder** de
   aynı şekilde çalışır ve **Klavyem desteklenince haber ver** seçeneğini ekler.
-- **Kullanım verisi, sizin seçiminizle:** Keymotion günde bir kez hangi
-  özelliklerin kullanıldığını ve hangi hataların çıktığını, bilgisayarınıza
-  özel ve adınızı bilmeyen bir numarayla gönderebilir. AB'de, AEA'da,
-  İsviçre'de ve Birleşik Krallık'ta önce iki eşit düğmeyle sorar ve siz evet
-  demeden hiçbir şey saymaz; diğer ülkelerde bir kart bunu bir kez, **Göndermeyi
-  kapat** düğmesiyle söyler. **Ayarlar › Hakkında** cihaz numaranızı ve
-  anahtarı gösterir, gönderilen son 100 kaydı bilgisayarınızdan çıktığı
+- **Kullanım verisi:** Keymotion günde bir kez hangi özelliklerin
+  kullanıldığını ve hangi hataların çıktığını, bilgisayarınıza özel ve
+  adınızı bilmeyen bir cihaz numarasıyla gönderir. AB'de, AEA'da, İsviçre'de
+  ve Birleşik Krallık'ta önce iki eşit düğmeyle sorar ve siz evet demeden
+  hiçbir şey saymaz; diğer ülkelerde bir kart bunu bir kez, **Göndermeyi
+  kapat** düğmesiyle söyledikten sonra açıktır. **Ayarlar › Hakkında** cihaz
+  numaranızı ve anahtarı gösterir, gönderilen son 100 kaydı bilgisayarınızdan çıktığı
   hâliyle listeler. Tuşlarınızı, yazdıklarınızı, dosya ve pencere adlarını
   asla göndermez. Bkz. [gizlilik politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/#kullanım-verisi).
+- **Kullanım verisi klavyeleri de sayar** (açıkken): görülen klavyeler (USB
+  kimlikleri, klavye yazılımı, bağlantısı, adı ve Windows'un modeli
+  tanımlayışının bir parmak izi), kullandığınız klavyede hangi özelliklerin
+  kullanılabildiği ve diğerlerinin neden kullanılamadığı, kullanamadığınız
+  bir özellik ve nedeni, deneme rehberindeki her cevap. Bkz. [gizlilik
+  politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/#kullanım-verisi).
 - **AJAZZ AK980 V2 PRO:** USB'de kendini "AJAZZ AK980 V2
   PRO" diye bildiren klavye, AK980 PRO'dan başka bir klavyedir ve 3.01
   klavye yazılımıyla aynı komut takımını kullanır. Keymotion artık USB
   kablosunda onunla çalışıyor: ışık efektleri ve tuş başına renk, canlı
   ışıklar, iki katmanda tuş atama, makrolar, ekrana resim, saat ve pil düzeyi.
-  Keymotion'ı bu klavyede henüz kimse denemedi; bu yüzden yazmaları deneme
-  rehberi açana kadar kilitli kalır (yukarıda) ve Keymotion 3.01
+  Keymotion için yeni her klavyede olduğu gibi yazmaları deneme rehberi
+  açana kadar kilitli kalır (yukarıda) ve Keymotion 3.01
   yazılımındaki özeni gösterir: yazabilmeden önce yedek, oturumun ilk
   yazmasından önce **Klavye yazılımı denenmedi** sorusu ve her kaydın geri
   okunması. Klavye ekranının kaç kare aldığını söylemiyorsa Keymotion
@@ -133,8 +132,7 @@ ilgilendiren bir değişiklik bunu belirtir.
 - **AK980 V2 PRO'da deneme rehberi:** isteğe bağlı deneme rehberi bu klavyede
   de sunulur. Kart ve rehberin üstü klavyenin adını ve yazılım sürümünü
   söyler; her klavye kendi cevaplarını saklar, böylece bir AK980 PRO ile bir
-  AK980 V2 PRO'nun cevapları hiç karışmaz. Hoş geldiniz sayfası ikisini de
-  **Desteklenen klavyeler** altında listeler.
+  AK980 V2 PRO'nun cevapları hiç karışmaz.
 - **Yalnız 2.4 GHz alıcı takılıysa:** taktığınız şey Keymotion'ın tanımadığı
   bir 2.4 GHz alıcıya benziyorsa **Bu klavyeyi henüz tanımıyoruz** kartı
   klavyeyi USB kablosuyla bağlamanızı, bağlantı anahtarı varsa onu USB
@@ -143,12 +141,13 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Değişenler
 
-- **"Deneme aşamasında" işareti kalktı:** AJAZZ'ın yeni klavye yazılımındaki
-  klavyeler ve AK980 V2 PRO, Genel bakış'ta ve **Bağlantı** sayfasında artık
-  **Deneme aşamasında** diye işaretlenmiyor; Keymotion'ın onlarla yaptıklarını
-  deneme rehberi açıyor. Klavye bağlı değilken karşılama sayfası Keymotion'ın
-  yapıldığı markaları sayar (AJAZZ, AULA, EPOMAKER ve aynı altyapıdaki
-  başkaları); **Klavyeniz hakkında** klavyenizi takmayı anlatan sayfayı açar.
+- **Keymotion için yeni klavyeler deneme rehberiyle açılır:** AJAZZ'ın yeni
+  klavye yazılımındaki klavyeler ve AK980 V2 PRO, Genel bakış'ta ve
+  **Bağlantı** sayfasında artık **Deneme aşamasında** işaretini taşımıyor;
+  Keymotion'ın onlarla yaptıklarını deneme rehberi özellik özellik açıyor.
+  Klavye bağlı değilken karşılama sayfası **Klavyeler** başlığını gösterir:
+  AJAZZ, AULA, EPOMAKER ve aynı altyapıdaki başka markalar; **Klavyeniz
+  hakkında** klavyenizi takmayı anlatan sayfayı açar.
 - **Doğru kalan ekran kartları (AK980 PRO):** Keymotion, ekranda kendi canlı
   kartlarından biri varken ve klavye kabloyla bağlıyken kapanırsa klavyenin
   saatini ayarlar; bu, ekranı saat sayfasına çevirir. Yalnızca saattir, kalıcı
