@@ -17,7 +17,7 @@ import { errorRule } from "../lib/errorRules";
 import { useT, type MessageKey } from "../lib/i18n";
 import { getDiagnostics, inTauri, openIssue, unsupportedReport } from "../lib/ipc";
 import type { ReportRequest } from "../lib/report";
-import { useApp, type PageId } from "../lib/store";
+import { useActiveKeyboard, useApp, type PageId } from "../lib/store";
 import { invoke } from "@tauri-apps/api/core";
 
 const PAGES: PageId[] = [
@@ -60,6 +60,9 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
   const [page, setPage] = useState<PageId | "other">(currentPage);
   const [often, setOften] = useState<(typeof OFTEN)[number] | null>(null);
   const [model, setModel] = useState(request.model ?? "");
+  // The connected keyboard, so a report from Settings still says which one
+  // (the issue's title and grouping use it).
+  const active = useActiveKeyboard();
   const [wants, setWants] = useState<Set<(typeof WANTS)[number]>>(new Set());
   const [notify, setNotify] = useState(true);
   // Step 2.
@@ -141,7 +144,8 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
     const draft: ReportDraft = {
       kind: reportKind(request),
       body,
-      model: (keyboard ? model.trim() : request.model) || undefined,
+      model: (keyboard ? model.trim() : (request.model ?? active?.modelName)) || undefined,
+      firmware: (!keyboard && active?.firmware) || undefined,
       errorKey: request.context && !keyboard ? errorRule(request.context).key : undefined,
       email: email.trim() || undefined,
       notifySupported: keyboard && notify,
