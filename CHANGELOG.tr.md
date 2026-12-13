@@ -14,6 +14,13 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Eklenenler
 
+- **Dört adımda sorun bildirme:** ne olduğu (kendi sözlerinizle, hepsi
+  isteğe bağlı), gönderilecek her şeyin tamamı, cevabı e-postayla da
+  isterseniz bir adres ve Gönder. Rapor Keymotion'ın kendi hizmetine gider;
+  GitHub hesabı gerekmez ve cevabımızı yalnızca sizin bilgisayarınız okuyabilir.
+  Gönderilemezse **Tekrar dene**, **Kopyala** ve **GitHub'da aç** hemen orada.
+  Desteklenmeyen bir klavye için **Destek iste** de aynı şekilde çalışır ve
+  **Klavyem desteklenince haber ver** seçeneğini ekler.
 - **Kullanım verisi, sizin seçiminizle:** Keymotion günde bir kez hangi
   özelliklerin kullanıldığını ve hangi hataların çıktığını, bilgisayarınıza
   özel ve adınızı bilmeyen bir numarayla gönderebilir. AB'de, AEA'da,

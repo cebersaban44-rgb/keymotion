@@ -814,6 +814,22 @@ fn usage_note(
     });
 }
 
+/// Send a report from the report window to Keymotion's Worker. Reports
+/// go whatever the usage data switch says: each is sent by pressing Send.
+#[tauri::command]
+async fn report_send(
+    usage: State<'_, Arc<usage::Usage>>,
+    draft: usage::ReportDraft,
+    locale: String,
+) -> Result<u64, String> {
+    let usage = usage.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        usage::send_report(&usage, draft, &locale, |body| usage::client::post_json("/v1/reports", body))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// What the per-app profiles need from the rest of the app.
 struct AutoHost {
     app: AppHandle,
@@ -2246,6 +2262,7 @@ pub fn run() {
             usage_card_shown,
             usage_sent,
             usage_note,
+            report_send,
             keyboards,
             refresh_keyboards,
             confirm_firmware,

@@ -17,7 +17,7 @@ Keymotion is a desktop app that controls your keyboard (lighting, key mapping, m
 
 ## When Keymotion goes online
 
-Keymotion connects to the internet for three things only: the calendars you add, the update check, and usage data while it's on (see [Usage data](#usage-data)). It makes no other network connections.
+Keymotion connects to the internet for four things only: the calendars you add, the update check, usage data while it's on (see [Usage data](#usage-data)), and a report when you send one (see [Reporting a problem or asking for support](#reporting-a-problem-or-asking-for-support)). It makes no other network connections.
 
 ### Calendars you add
 
@@ -104,10 +104,10 @@ In **Settings**, under **About**, **Copy** next to **Diagnostics** puts a text o
 
 ## Reporting a problem or asking for support
 
-You report problems on GitHub yourself. Keymotion sends nothing by itself.
+Keymotion sends a report only when you press **Send** in the report window. It doesn't depend on the usage data setting.
 
-- **Report a problem** (in **Settings**, under **About** › **Feedback**; in the notice after an unexpected error; in the notice after a crash) opens a window that shows the text first: the diagnostics above, with what happened at the top. **Report on GitHub** puts the text on your clipboard and opens the project's form on GitHub in your browser. You paste it there and decide whether to send it.
-- **Request support** appears when a SONiX or AJAZZ keyboard isn't supported yet. It works the same way, with the keyboard's details: its USB identifiers, its name and the HID descriptions Windows keeps of it. Nothing is written to the keyboard. Its serial number and device paths are left out.
+- **Report a problem** (in **Settings**, under **About** › **Feedback**; in the notice after an unexpected error; in the notice after a crash) opens a window with four steps, each with **Cancel**: what happened, in your words (optional); everything that will be sent, in full: the diagnostics above, with your answers at the top and **Add the app's recent records** (on unless you turn it off); an e-mail address if you also want the reply by e-mail (optional); and **Send**. The report goes to Keymotion's own service on Cloudflare, stored in the European Union, with your device number and a one-way code of a key only your computer holds, so only your computer can read our reply. We read it in a private GitHub repository; your e-mail address stays out of it. Reports, replies and e-mail addresses are kept until the problem is solved, and an e-mail address 90 days after the last message at most. **Copy** and **Open on GitHub** are still there if you'd rather send it another way.
+- **Request support** appears when a SONiX or AJAZZ keyboard isn't supported yet. It works the same way, with the keyboard's details: its USB identifiers, its name and the HID descriptions Windows keeps of it, and **Tell me when my keyboard is supported**. Nothing is written to the keyboard. Its serial number and device paths are left out.
 - **The test guide** (for a keyboard on AJAZZ's firmware 3.01) shows its text first too: your answers and notes, which steps Keymotion checked itself, the app and Windows versions, and what Keymotion read about the keyboard (the part of the diagnostics above about it, never your macros' contents). **Copy and open GitHub** puts it on your clipboard and opens the project's form with its title and the keyboard model filled in; you pick the answer to its question and paste the text from the clipboard yourself. **Copy only** just copies it. The guide sends nothing, and writes nothing to the keyboard.
 - **After a crash**, the next start offers the newest crash note from the last 7 days, once.
 
