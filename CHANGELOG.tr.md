@@ -116,13 +116,12 @@ ilgilendiren bir değişiklik bunu belirtir.
   anahtarı gösterir, gönderilen son 100 kaydı bilgisayarınızdan çıktığı
   hâliyle listeler. Tuşlarınızı, yazdıklarınızı, dosya ve pencere adlarını
   asla göndermez. Bkz. [gizlilik politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/#kullanım-verisi).
-- **AJAZZ AK980 V2 PRO, deneme aşamasında:** USB'de kendini "AJAZZ AK980 V2
+- **AJAZZ AK980 V2 PRO:** USB'de kendini "AJAZZ AK980 V2
   PRO" diye bildiren klavye, AK980 PRO'dan başka bir klavyedir ve 3.01
   klavye yazılımıyla aynı komut takımını kullanır. Keymotion artık USB
   kablosunda onunla çalışıyor: ışık efektleri ve tuş başına renk, canlı
   ışıklar, iki katmanda tuş atama, makrolar, ekrana resim, saat ve pil düzeyi.
-  Keymotion'ı bu klavyede henüz kimse denemedi; bu yüzden **Bağlantı** ve
-  Genel bakış onu **Deneme aşamasında** diye işaretler, yazmaları deneme
+  Keymotion'ı bu klavyede henüz kimse denemedi; bu yüzden yazmaları deneme
   rehberi açana kadar kilitli kalır (yukarıda) ve Keymotion 3.01
   yazılımındaki özeni gösterir: yazabilmeden önce yedek, oturumun ilk
   yazmasından önce **Klavye yazılımı denenmedi** sorusu ve her kaydın geri
@@ -144,6 +143,12 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Değişenler
 
+- **"Deneme aşamasında" işareti kalktı:** AJAZZ'ın yeni klavye yazılımındaki
+  klavyeler ve AK980 V2 PRO, Genel bakış'ta ve **Bağlantı** sayfasında artık
+  **Deneme aşamasında** diye işaretlenmiyor; Keymotion'ın onlarla yaptıklarını
+  deneme rehberi açıyor. Klavye bağlı değilken karşılama sayfası Keymotion'ın
+  yapıldığı markaları sayar (AJAZZ, AULA, EPOMAKER ve aynı altyapıdaki
+  başkaları); **Klavyeniz hakkında** klavyenizi takmayı anlatan sayfayı açar.
 - **Doğru kalan ekran kartları (AK980 PRO):** Keymotion, ekranda kendi canlı
   kartlarından biri varken ve klavye kabloyla bağlıyken kapanırsa klavyenin
   saatini ayarlar; bu, ekranı saat sayfasına çevirir. Yalnızca saattir, kalıcı

@@ -1,5 +1,5 @@
 // AJAZZ's newer AK980 PRO firmwares move the keyboard to another command
-// set (the "AA" family). Keymotion drives firmware 769 (3.01) in beta: the
+// set (the "AA" family). Keymotion drives firmware 769 (3.01) through the test guide: the
 // model file has its USB modes, 0C45:8039 and the "AA" layout on 0C45:8009,
 // so such a keyboard is a normal one and never reaches this file. What does
 // is an AK980 PRO the backend doesn't take: one on an AJAZZ firmware
