@@ -19,7 +19,7 @@ import { ModeSwitch } from "../components/ModeSwitch";
 import { GuideEntry } from "../components/TestGuide";
 import { writeBlock } from "../lib/aa";
 import { guideOffered } from "../lib/aaGuideRules";
-import { CONNECTIONS, connectionRows } from "../lib/features";
+import { CONNECTIONS, connectionRows, type RowCell } from "../lib/features";
 import { connectionKey, modelTitle, percent, useAgo, useT, type MessageKey } from "../lib/i18n";
 
 export const CONNECTION_ICON: Record<Conn, LucideIcon> = { usb: Usb, dongle: Radio, bluetooth: Bluetooth };
@@ -29,9 +29,32 @@ export const CONNECTION_ICON: Record<Conn, LucideIcon> = { usb: Usb, dongle: Rad
  *  measured, so it gets the general sentence. */
 const CHANNEL_KEY: Record<string, string> = { "1": "Fn+Q", "2": "Fn+W" };
 
-/** One sentence on what this connection allows. */
-export function connectionSummary(c: Conn): MessageKey {
-  return c === "usb" ? "conn.summary.usb" : c === "dongle" ? "conn.summary.dongle" : "conn.summary.bluetooth";
+/** What this connection allows, in a sentence or two. Over the 2.4 GHz
+ *  receiver: whether the keyboard answers behind it, and what works there
+ *  (what the registry offers over the receiver, KeyboardInfo.features). */
+export function connectionSummary(kb: KeyboardInfo): MessageKey {
+  if (kb.connection === "usb") return "conn.summary.usb";
+  if (kb.connection === "bluetooth") return "conn.summary.bluetooth";
+  switch (kb.link) {
+    case "checking":
+      return "conn.summary.dongle.checking";
+    case "silent":
+      return "conn.summary.dongle.silent";
+    case "answering": {
+      const clock = kb.features.includes("clock");
+      const effect = kb.features.includes("lighting");
+      return clock && effect
+        ? "conn.summary.dongle.answering.all"
+        : clock
+          ? "conn.summary.dongle.answering.clock"
+          : effect
+            ? "conn.summary.dongle.answering.effect"
+            : "conn.summary.dongle.answering.battery";
+    }
+    default:
+      // Not asked: several receivers plugged in.
+      return "conn.summary.dongle";
+  }
 }
 
 /** The text of each registry row (crates/kb-features `Row`). */
@@ -46,7 +69,7 @@ const ROW_LABEL: Record<FeatureRow, MessageKey> = {
   battery: "conn.row.battery",
 };
 
-type Cell = "yes" | "saved" | "last" | "no";
+type Cell = RowCell;
 
 export function Connection({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
@@ -67,12 +90,16 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
       cell: (c: Conn): Cell => (r.row === "battery" && featuresOf(c).includes("battery") ? "yes" : r.cell(c)),
     })),
   ];
+  // Settings that can be changed over the receiver too (the registry).
+  const radioWrites = featuresOf("dongle").some((f) => f === "lighting" || f === "clock");
 
   // The model name, not the USB product string (which names the chip maker).
   const details: [MessageKey, string, string?][] = [["overview.mode.device", modelTitle(t, kb.modelId, kb.modelName)]];
   if (kb.firmware) details.push(["conn.firmware", kb.firmware, "num"]);
   // A keyboard that reports its battery on the cable ("AA"): its own reading.
   if (kb.connection === "usb" && kb.batteryOverUsb && kb.battery) details.push(["conn.battery", percent(kb.battery.percent), "num"]);
+  // Behind the 2.4 GHz receiver: what the keyboard said, while it answers.
+  if (kb.connection === "dongle" && kb.battery) details.push(["conn.battery", percent(kb.battery.percent), "num"]);
   if (away && kb.battery) {
     details.push(["conn.battery.last", t("conn.battery.lastValue", { level: percent(kb.battery.percent), ago: ago(kb.battery.readAtMs) }), "num"]);
   }
@@ -96,12 +123,12 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
             <Icon size={20} className={away ? "text-ink-3" : "text-signal"} aria-hidden />
             {away ? t("bt.off.short") : t(connectionKey(kb.connection))}
           </span>
-          <p className="text-[13px] text-ink-2" data-connection-summary>
+          <p className="text-[13px] text-ink-2" data-connection-summary={away ? "away" : (kb.link ?? kb.connection)}>
             {away
               ? channel && CHANNEL_KEY[channel]
                 ? t("bt.off.bodyChannel", { channel, key: CHANNEL_KEY[channel] })
                 : t("bt.off.body")
-              : t(connectionSummary(kb.connection))}
+              : t(connectionSummary(kb))}
           </p>
           {details.length > 0 && (
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-[13px]">
@@ -167,7 +194,11 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
                       {v === "yes" ? (
                         <Check size={15} strokeWidth={2.5} className="inline text-ok" aria-label={t("conn.cell.yes")} />
                       ) : v === "last" ? (
-                        <span className="text-[12px] text-ink-2">{t("conn.cell.last")}</span>
+                        <span className="text-[12px] text-ink-2" title={t("conn.cell.last.hint")}>
+                          {t("conn.cell.last")}
+                        </span>
+                      ) : v === "effect" ? (
+                        <span className="text-[12px] text-ink-2">{t("conn.cell.effectOnly")}</span>
                       ) : v === "saved" ? (
                         <span className="text-[12px] text-ink-2">{t("conn.cell.saved")}</span>
                       ) : (
@@ -185,7 +216,7 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
         <div className="flex flex-col gap-1 text-[12px] text-ink-3">
           <p>{t("conn.note.live")}</p>
           {rows.some((r) => columns.some((c) => r.cell(c) === "saved")) && <p>{t("conn.note.saved")}</p>}
-          <p>{t("conn.note.modes")}</p>
+          <p>{t(radioWrites ? "conn.note.modes.radio" : "conn.note.modes")}</p>
         </div>
       </section>
 
@@ -194,6 +225,7 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
           usb={kb.features.includes("clock")}
           blocked={writeBlock(kb, t, "clock")}
           aa={kb.protocol === "ajazz-aa"}
+          radio={featuresOf("dongle").includes("clock")}
         />
       )}
 

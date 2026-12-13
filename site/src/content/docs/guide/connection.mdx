@@ -12,17 +12,21 @@ The **Connection** page shows how your keyboard is connected, what Keymotion can
 
 ## Current connection
 
-The first card names the connection, **USB cable**, **2.4 GHz receiver** or **Bluetooth**, and says in one sentence what it allows:
+The first card names the connection, **USB cable**, **2.4 GHz receiver** or **Bluetooth**, and says in a sentence or two what it allows. Over the receiver, it also says whether the keyboard answers behind it:
 
 | Connection | What the page says |
 |---|---|
 | USB cable | **Every feature of the app is available.** |
-| 2.4 GHz receiver | **The 2.4 GHz receiver is plugged in, but Keymotion can't tell yet whether your keyboard is turned on and connected to it. To change settings, use the USB cable.** |
-| Bluetooth | **Your keyboard works, and the key assignments you saved over the cable work here too. Only the battery level is read over this connection; to change settings, connect the cable.** |
+| 2.4 GHz receiver, while Keymotion asks the keyboard | **Asking your keyboard through the receiver…** |
+| 2.4 GHz receiver, the keyboard answers | **Your keyboard is connected to the receiver and answers. The battery level is read over this connection. For lighting, keys and the screen, use the USB cable.** |
+| 2.4 GHz receiver, the keyboard doesn't answer | **The receiver is plugged in, but your keyboard doesn't answer. It may be turned off or too far away, or the switch on its back isn't set to 2.4G. Keymotion notices on its own when the keyboard connects.** |
+| Bluetooth | **Your keyboard works, and the key assignments, macros and lighting effect you saved over the cable work here too. Only the battery level is read over this connection; to change settings, connect the cable.** |
 
-Keymotion sends nothing to the receiver yet, so it can't see the keyboard behind it. If the receiver stays plugged in while the keyboard is connected over Bluetooth, the page shows **Bluetooth**.
+Keymotion asks the keyboard through the receiver when the receiver is plugged in, again every so often while the keyboard doesn't answer (more and more rarely, up to every 5 minutes), and at once when the receiver reports that the keyboard has just connected to it. A keyboard whose screen has gone dark still answers.
 
-Under it are the keyboard's details: **Device**, the model, and over the cable the **Firmware** version. Over Bluetooth you see the **Bluetooth name**, the **Channel** the keyboard is on (out of its three Bluetooth channels) and the **Bluetooth address**.
+When Keymotion doesn't ask, the card keeps the earlier sentence: **The 2.4 GHz receiver is plugged in, but Keymotion can't tell yet whether your keyboard is turned on and connected to it. To change settings, use the USB cable.** That happens with two receivers plugged in. Keymotion doesn't ask either while another program that talks to the keyboard is open. If the keyboard is also connected by USB cable, Keymotion uses the cable, and the page shows **USB cable**. If the receiver stays plugged in while the keyboard is connected over Bluetooth, the page shows **Bluetooth**.
+
+Under it are the keyboard's details: **Device**, the model, and over the cable the **Firmware** version. Over the 2.4 GHz receiver, while the keyboard answers, you see **Firmware**, the version the keyboard reports about itself, and **Battery**. Over Bluetooth you see the **Bluetooth name**, the **Channel** the keyboard is on (out of its three Bluetooth channels) and the **Bluetooth address**.
 
 ### Bluetooth: not connected
 
@@ -36,7 +40,7 @@ The table lists what Keymotion can do over the USB cable, the 2.4 GHz receiver a
 
 - A check mark means **Available**, a dash means **Not available**.
 - **What's saved works** means Keymotion can't change it over that connection, but what you saved on the keyboard over the cable was seen to stay in force there (so far: key assignments, over 2.4 GHz and Bluetooth).
-- **Last reading** in the battery row means that, over the cable, Keymotion shows the last battery level it read over Bluetooth.
+- **Last reading** in the battery row means that, over the cable, Keymotion shows the last battery level it read over Bluetooth or through the 2.4 GHz receiver.
 
 Under the table, notes say that live lighting and cards cover the focus timer, system gauges, reminders, the calendar and now playing, what **What's saved works** means, and that settings can be changed only over the USB cable, with the switch on the back in the middle.
 

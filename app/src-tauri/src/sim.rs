@@ -7,6 +7,9 @@
 //!   0x0129), as far as it is known: its own name, ids, descriptors and
 //!   device information on the 769 board's behaviour (kb_core
 //!   `Sim::ak980_v2_pro`);
+//! * `rx980`: the AK980 PRO (firmware 1.06) behind its 2.4 GHz receiver
+//!   (`0C45:FEFE`), answering as measured on 2026-12-12
+//!   (kb_core `receiver::sim`).
 //! * `aa-mk87`: a keyboard no model file drives, AJAZZ's MK87 with a screen
 //!   (USB 0C45:8047 "AJAZZ KEYBOARD", firmware 1.19, the "AA" layout; its
 //!   device information has model code 18 and maker 1), for the card of a
@@ -26,8 +29,11 @@
 //! answer to the device information), `color-unknown` (another tool wrote
 //! the effect, so its colour reads back white), `erased` (a per-key table
 //! never programmed: all FF), `booting` (its power-on animation runs for
-//! 3 s after the app starts: writes meanwhile are dropped), `unplugged`
-//! (the cable is out: the keyboard is not listed on it).
+//! 3 s after the app starts: writes meanwhile are dropped). The receiver
+//! has its own: `away` (the keyboard is off the radio), `joins-later` (it
+//! joins 15 s after the app starts, with the receiver's notice), `lossy`
+//! (the first request is lost and has to be sent again). The cable has
+//! `unplugged` (the cable is out: the keyboard is not listed on it).
 //!
 //! `KEYMOTION_SIM_BT` adds an AK980 PRO paired over Bluetooth: `connected`
 //! (its collections listed, battery 87 %) or `away` (paired, but Windows
@@ -62,6 +68,12 @@ const KEYBOARD: &str = "sim:aa769:keyboard";
 const V2_PRO_COMMAND: &str = "sim:aa8802:ff68";
 const V2_PRO_DISPLAY: &str = "sim:aa8802:ff67";
 const V2_PRO_KEYBOARD: &str = "sim:aa8802:keyboard";
+const RX_KEYBOARD: &str = "sim:rx980:keyboard";
+const RX_NOTICES: &str = "sim:rx980:ffff";
+const RX_COMMAND: &str = "sim:rx980:ff60";
+const RX_FF59: &str = "sim:rx980:ff59";
+/// How long after the start the keyboard joins with `joins-later`.
+const RX_JOINS_AFTER: std::time::Duration = std::time::Duration::from_secs(15);
 const MK87_COMMAND: &str = "sim:mk87:ff68";
 const MK87_DISPLAY: &str = "sim:mk87:ff67";
 const MK87_KEYBOARD: &str = "sim:mk87:keyboard";
@@ -87,6 +99,8 @@ enum Board {
     Ak980,
     /// `aa8802`: the AK980 V2 PRO.
     V2Pro,
+    /// `rx980`: the AK980 PRO behind its 2.4 GHz receiver.
+    Receiver,
     /// `aa-mk87`: AJAZZ's MK87, which no model file drives.
     Mk87,
 }
@@ -96,6 +110,7 @@ impl Board {
         match name {
             "aa769" => Some(Self::Ak980),
             "aa8802" => Some(Self::V2Pro),
+            "rx980" => Some(Self::Receiver),
             "aa-mk87" => Some(Self::Mk87),
             _ => None,
         }
@@ -103,7 +118,8 @@ impl Board {
 
     fn sim(self) -> Sim {
         match self {
-            Self::Ak980 => Sim::ak980(),
+            // Never listed or opened: the receiver board has no "AA" channel.
+            Self::Ak980 | Self::Receiver => Sim::ak980(),
             Self::V2Pro => Sim::ak980_v2_pro(),
             Self::Mk87 => {
                 let sim = Sim::ak980();
@@ -122,7 +138,7 @@ impl Board {
 
     fn usb(self) -> UsbIdentity {
         match self {
-            Self::Ak980 => Sim::usb(),
+            Self::Ak980 | Self::Receiver => Sim::usb(),
             Self::V2Pro => Sim::v2_pro_usb(),
             Self::Mk87 => UsbIdentity { pid: 0x8047, release: 0x0119 },
         }
@@ -132,6 +148,8 @@ impl Board {
     fn names(self) -> (&'static str, &'static str) {
         match self {
             Self::Ak980 => ("AK980 PRO", "SONiX"),
+            // As measured: the receiver names no maker.
+            Self::Receiver => ("AJAZZ AK980 PRO 2.4G", ""),
             Self::V2Pro => ("AJAZZ AK980 V2 PRO", "SONiX."),
             Self::Mk87 => ("AJAZZ KEYBOARD", "SONiX"),
         }
@@ -141,6 +159,7 @@ impl Board {
     fn paths(self) -> [&'static str; 3] {
         match self {
             Self::Ak980 => [KEYBOARD, COMMAND, DISPLAY],
+            Self::Receiver => [RX_KEYBOARD, RX_COMMAND, RX_NOTICES],
             Self::V2Pro => [V2_PRO_KEYBOARD, V2_PRO_COMMAND, V2_PRO_DISPLAY],
             Self::Mk87 => [MK87_KEYBOARD, MK87_COMMAND, MK87_DISPLAY],
         }
@@ -148,7 +167,7 @@ impl Board {
 
     fn display_descriptor(self) -> &'static str {
         match self {
-            Self::Ak980 | Self::Mk87 => FF67,
+            Self::Ak980 | Self::Receiver | Self::Mk87 => FF67,
             Self::V2Pro => V2_PRO_FF67,
         }
     }
@@ -164,11 +183,13 @@ pub struct SimRadio {
     pub bluetooth: Option<bool>,
 }
 
-/// A simulated keyboard on the cable.
+/// A simulated keyboard on the cable, or behind its receiver.
 pub struct SimBoard {
     board: Board,
     sim: Sim,
     radio: SimRadio,
+    /// The keyboard behind the receiver (`rx980` only).
+    rx: Option<kb_core::receiver::sim::Sim>,
     /// Tests: every command channel opened from now on fails its writes,
     /// as a keyboard whose USB handle died while it stays listed.
     #[cfg(test)]
@@ -183,11 +204,26 @@ impl SimBoard {
     /// `faults` says.
     pub fn new(name: &str, faults: &str) -> Result<Self, String> {
         let Some(board) = Board::named(name) else {
-            return Err(format!("{ENV}={name}: the simulator knows `aa769`, `aa8802` and `aa-mk87`"));
+            return Err(format!("{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87` and `rx980`"));
         };
         let sim = board.sim();
         let mut radio = SimRadio { cable: true, bluetooth: None };
-        {
+        let rx = (board == Board::Receiver).then(kb_core::receiver::sim::Sim::ak980);
+        if let Some(rx) = &rx {
+            let mut s = rx.state();
+            s.wait = kb_core::receiver::ATTEMPT_WAIT;
+            for fault in faults.split(',').map(str::trim).filter(|f| !f.is_empty()) {
+                match fault {
+                    "away" => s.leave(),
+                    "joins-later" => {
+                        s.leave();
+                        s.joins_at = Some(std::time::Instant::now() + RX_JOINS_AFTER);
+                    }
+                    "lossy" => s.lose_next = 1,
+                    other => return Err(format!("{ENV_FAULTS}: unknown fault `{other}` for the receiver")),
+                }
+            }
+        } else {
             let mut s = sim.state();
             for fault in faults.split(',').map(str::trim).filter(|f| !f.is_empty()) {
                 match fault {
@@ -208,6 +244,7 @@ impl SimBoard {
         Ok(Self {
             board,
             sim,
+            rx,
             radio,
             #[cfg(test)]
             dead: Default::default(),
@@ -267,6 +304,9 @@ impl SimBoard {
     /// FF67, with the keyboard's name and USB ids ("AK980 PRO", `0C45:8039`
     /// at release 0x0301; "AJAZZ AK980 V2 PRO", `0C45:8802` at 0x0129).
     pub fn interfaces(&self) -> Vec<HidInterface> {
+        if self.board == Board::Receiver {
+            return self.receiver_interfaces();
+        }
         let usb = self.usb();
         let (product, maker) = self.board.names();
         let [keyboard, command, display] = self.board.paths();
@@ -312,7 +352,60 @@ impl SimBoard {
             .collect()
     }
 
+    /// The receiver's collections, as Windows lists them (2026-12-12): the
+    /// keyboard, the `FFFF` collection, `FF60` (commands) and `FF59`.
+    fn receiver_interfaces(&self) -> Vec<HidInterface> {
+        let (product, _) = self.board.names();
+        [
+            (0x0001, 0x0006, RX_KEYBOARD, 0),
+            (0xFFFF, 0x0001, RX_NOTICES, 2),
+            (0xFF60, 0x0061, RX_COMMAND, 3),
+            (0xFF59, 0x0061, RX_FF59, 4),
+        ]
+        .into_iter()
+        .map(|(usage_page, usage, path, interface_number)| HidInterface {
+            vid: 0x0C45,
+            pid: 0xFEFE,
+            release: 0x0138,
+            usage_page,
+            usage,
+            interface_number,
+            bus: Bus::Usb,
+            manufacturer: None,
+            product: Some(product.into()),
+            serial: None,
+            path: path.into(),
+        })
+        .collect()
+    }
+
+    /// The keyboard behind the receiver (`rx980`).
+    #[cfg(test)]
+    pub fn receiver(&self) -> Option<&kb_core::receiver::sim::Sim> {
+        self.rx.as_ref()
+    }
+
+    pub fn receiver_port(&self, path: &str) -> Result<Box<dyn kb_core::receiver::ReceiverPort>, String> {
+        match &self.rx {
+            Some(rx) if path == RX_COMMAND => Ok(Box::new(rx.command())),
+            _ => Err("receiver unplugged".into()),
+        }
+    }
+
+    pub fn receiver_notices(&self, path: &str) -> Result<Box<dyn kb_core::receiver::ReceiverPort>, String> {
+        match &self.rx {
+            Some(rx) if path == RX_NOTICES => Ok(Box::new(rx.notices())),
+            _ => Err("receiver unplugged".into()),
+        }
+    }
+
     pub fn report_descriptor_at(&self, path: &str) -> Result<Vec<u8>, String> {
+        if self.board == Board::Receiver {
+            return match path {
+                RX_COMMAND => Ok(kb_core::receiver::sim::FF60.to_vec()),
+                _ => Err("no descriptor".into()),
+            };
+        }
         let [_, command, display] = self.board.paths();
         match path {
             p if p == command => Ok(hex(FF68)),
@@ -322,6 +415,9 @@ impl SimBoard {
     }
 
     pub fn command_port(&self, path: &str) -> Result<AaPort, String> {
+        if self.board == Board::Receiver {
+            return Err("keyboard disconnected".into());
+        }
         let [_, command, _] = self.board.paths();
         #[cfg(test)]
         {
@@ -338,6 +434,9 @@ impl SimBoard {
     }
 
     pub fn display_port(&self, path: &str) -> Result<AaPort, String> {
+        if self.board == Board::Receiver {
+            return Err("keyboard disconnected".into());
+        }
         let [_, _, display] = self.board.paths();
         match path {
             p if p == display && self.radio.cable => Ok(AaPort::new(self.sim.display())),
@@ -403,6 +502,29 @@ mod tests {
         let info = board.sim().state().info_read();
         let i = kb_core::aa::DeviceInfo::parse(&info).unwrap();
         assert_eq!((i.pid, i.version, i.product), (0x8802, 0x0129, 14));
+    }
+
+    #[test]
+    fn rx980_is_the_ak980_pro_behind_its_receiver() {
+        let board = SimBoard::new("rx980", "").unwrap();
+        let found = kb_core::classify(&board.interfaces(), &[], |i| board.report_descriptor_at(&i.path).ok());
+        assert!(found.unknown.is_empty(), "{:?}", found.unknown);
+        assert_eq!(found.keyboards.len(), 1);
+        let k = &found.keyboards[0];
+        assert_eq!((k.model.id.as_str(), k.connection), ("ajazz-ak980-pro", kb_devices::ConnectionKind::Dongle));
+        assert_eq!(k.command.as_ref().map(|c| c.path.as_str()), Some(RX_COMMAND));
+        assert!(kb_core::receiver::is_command_shape(&board.report_descriptor_at(RX_COMMAND).unwrap()));
+        assert!(board.receiver_port(RX_COMMAND).is_ok() && board.receiver_notices(RX_NOTICES).is_ok());
+        assert!(board.receiver_port(RX_NOTICES).is_err() && board.receiver_notices(RX_COMMAND).is_err());
+        assert!(board.command_port(RX_COMMAND).is_err(), "no \"AA\" channel");
+        assert!(SimBoard::new("aa769", "").unwrap().receiver_port(RX_COMMAND).is_err());
+        // Faults of its own, none of the "AA" boards'.
+        assert!(!SimBoard::new("rx980", "away").unwrap().receiver().unwrap().state().joined);
+        let later = SimBoard::new("rx980", "joins-later").unwrap();
+        assert!(later.receiver().unwrap().state().joins_at.is_some());
+        assert_eq!(SimBoard::new("rx980", "lossy").unwrap().receiver().unwrap().state().lose_next, 1);
+        assert!(SimBoard::new("rx980", "erased").is_err());
+        assert!(SimBoard::new("aa769", "away").is_err());
     }
 
     #[test]

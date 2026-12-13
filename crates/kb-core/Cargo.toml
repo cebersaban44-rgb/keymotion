@@ -11,6 +11,7 @@ license.workspace = true
 gif.workspace = true
 jiff.workspace = true
 kb-devices.workspace = true
+kb-features.workspace = true
 kb-protocol.workspace = true
 kb-transport.workspace = true
 kb-winsys.workspace = true

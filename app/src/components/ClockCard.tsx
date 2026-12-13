@@ -16,7 +16,18 @@ type SyncState = { kind: "idle" | "busy" | "ok" } | { kind: "error"; message: st
  * way; the card then explains how to enable it. `blocked`: why nothing is
  * written to the keyboard now (an "AA" keyboard Keymotion only reads).
  */
-export function ClockCard({ usb, blocked = null, aa = false }: { usb: boolean; blocked?: string | null; aa?: boolean }) {
+export function ClockCard({
+  usb,
+  blocked = null,
+  aa = false,
+  radio = false,
+}: {
+  usb: boolean;
+  blocked?: string | null;
+  aa?: boolean;
+  /** The clock is set over the 2.4 GHz receiver too (the registry). */
+  radio?: boolean;
+}) {
   const t = useT();
   const ago = useAgo();
   const locale = useApp((s) => s.locale);
@@ -84,7 +95,7 @@ export function ClockCard({ usb, blocked = null, aa = false }: { usb: boolean; b
       <div className="flex shrink-0 items-center gap-3">
         <div className="text-right">
           <div className="text-[13px] font-medium">{t("clock.auto")}</div>
-          <div className="max-w-[26ch] text-[11px] leading-snug text-ink-3">{t("clock.autoHint")}</div>
+          <div className="max-w-[26ch] text-[11px] leading-snug text-ink-3">{t(radio ? "clock.autoHint.radio" : "clock.autoHint")}</div>
         </div>
         <Toggle
           label={t("clock.auto")}
