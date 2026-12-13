@@ -227,6 +227,7 @@
     "needs": "battery",
     "connections": [
       "usb",
+      "dongle",
       "bluetooth"
     ],
     "guideStep": null,

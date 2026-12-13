@@ -16,6 +16,16 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Added
 
+- **The AK980 PRO over its 2.4 GHz receiver:** Keymotion now asks the
+  keyboard through the receiver whether it is there, and the sidebar, the
+  Overview and the Connection page say so: **2.4 GHz receiver** with a green
+  dot once it answers, **no answer** when it is turned off, too far away or
+  set to another connection. Keymotion asks again by itself when the
+  keyboard connects. While it answers, you see its battery level, read
+  every minute, and its firmware version. Other settings still need the USB
+  cable for now. Thanks to [@Extrautior](https://github.com/Extrautior),
+  whose 2.4 GHz measurements (pull request #242) were the starting point;
+  each command was measured again on our own keyboard.
 - **Keyboard settings:** a new card on the Connection page sets how soon the
   keyboard sleeps (never, 1, 5 or 30 minutes), how quickly it responds to
   keys (levels 1–5), and locks the Windows key, Alt+F4 and Alt+Tab for games.

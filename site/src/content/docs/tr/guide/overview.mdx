@@ -19,8 +19,9 @@ Sayfa, AK980 PRO'dakine benzer biçimde çizilmiş cam şeritle başlar: solda e
 
 Şeridin altında tek bir satır vardır: klavyenin adı, **USB kablo** gibi bağlantı, klavye bildiriyorsa klavye yazılımının sürümü, düzen ve tuş sayısı. Sağda pil ve **Döner düğme: parlaklık 5/5** yazar:
 
-- **USB kablosuyla** klavye pil düzeyini bildirmez. Keymotion bunun yerine şarj durumunu gösterir: **Şarj oluyor** ya da **Şarj tamamlandı**. Klavye şarj olurken Fn tuşunu kırmızı yakar, Keymotion da bu ışığı okur; ışık yaklaşık iki saniye aynı kalınca durum görünür. Üstüne gelince varsa Bluetooth'la son okunan değeri görürsünüz.
+- **USB kablosuyla** klavye pil düzeyini bildirmez. Keymotion bunun yerine şarj durumunu gösterir: **Şarj oluyor** ya da **Şarj tamamlandı**. Klavye şarj olurken Fn tuşunu kırmızı yakar, Keymotion da bu ışığı okur; ışık yaklaşık iki saniye aynı kalınca durum görünür. Üstüne gelince varsa Bluetooth'tan ya da 2.4 GHz alıcıdan gelen son kablosuz okumayı görürsünüz.
 - **Bluetooth'la** pil düzeyi görünür, örneğin **Pil %94**. Üstüne gelince ne zaman okunduğunu görürsünüz.
+- **2.4 GHz alıcıyla** da, klavye alıcı üzerinden yanıt verdiği sürece pil düzeyi görünür. Keymotion onu dakikada bir, oyun oturumu sırasında beş dakikada bir okur. Üstüne gelince ne zaman okunduğunu görürsünüz.
 
 Kablo takılı değilken pil %15 ya da altına inince pil düzeyi sarıya döner ve **azaldı** der. Keymotion bunu %15'te ve yeniden %5'te bir Windows bildirimiyle de söyler; saatin yanındaki simgesinde pil azaldıkça sarı bir nokta görünür. Klavye %20'nin üstüne şarj edilince yeniden uyarabilir.
 
@@ -46,9 +47,11 @@ Keymotion'ın penceresi öndeyken bastığınız tuşlar da çizimde yanar (**Ba
 
 ## Alıcıyla ya da Bluetooth'la
 
-Klavye Bluetooth'la bağlıyken klavyenin altında **Tüm özellikler USB kablosuyla açılır** çubuğu çıkar: ışıklar, tuş atama, makrolar ve ekran yalnızca USB kablosuyla ayarlanabilir. Kabloyu takıp arkadaki anahtarı ortaya aldığınızda sayfa kendiliğinden güncellenir.
+Klavye Bluetooth'la bağlıyken klavyenin altında **Tüm özellikler USB kablosuyla açılır** çubuğu çıkar: ışıklar, tuş atama, makrolar ve ekran yalnızca USB kablosuyla ayarlanabilir. Kabloyu takıp arkadaki anahtarı USB konumuna aldığınızda sayfa kendiliğinden güncellenir.
 
-Yalnızca 2.4 GHz alıcı takılıysa çubukta bunun yerine **2.4 GHz alıcı takılı** yazar: Keymotion klavyenizin açık ve alıcıya bağlı olup olmadığını henüz anlayamaz; ayarlar burada da USB kablosu ister. Aynı nedenle cam şeridin altındaki **2.4 GHz alıcı** yazısının yanındaki nokta yeşil değil, gridir.
+2.4 GHz alıcıyla çubukta bunun yerine **2.4 GHz alıcı takılı** yazar; altında da [Bağlantı](/keymotion/tr/guide/connection/) sayfasındaki cümlenin aynısı durur. Keymotion alıcı üzerinden klavyeye sorarken **Klavyeye alıcı üzerinden soruluyor…** yazar. Klavye yanıt verince bu bağlantıda pil düzeyinin okunduğunu, ışık, tuş ve ekran ayarları için USB kablosu gerektiğini söyler. Klavye yanıt vermezse kapalı ya da alıcıdan uzakta olabileceğini, ya da anahtarının 2.4G konumunda olmadığını söyler. Keymotion alıcıya sormadığında, örneğin iki alıcı takılıyken, çubukta bunun yerine Keymotion'ın klavyenizin açık ve alıcıya bağlı olup olmadığını henüz anlayamadığı yazar.
+
+Cam şeridin altındaki satır da durumu gösterir. Klavye yanıt verince **2.4 GHz alıcı** yazısının yanındaki nokta yeşil olur; satırda klavye yazılımının sürümü ve pil düzeyi de görünür. O zamana kadar nokta gridir ve satırda **2.4 GHz alıcı · klavyeye soruluyor** ya da **2.4 GHz alıcı · klavye yanıt vermiyor** yazar.
 
 <Screenshot name="overview-bluetooth" alt="Bluetooth'la Genel bakış: cam şeridin altında pil düzeyi, canlı renkleri olmayan çizim ve tüm özelliklerin USB kablosuyla açıldığını söyleyen çubuk" />
 

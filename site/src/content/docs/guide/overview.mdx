@@ -19,8 +19,9 @@ The page starts with the keyboard's glass strip, drawn like the one on the AK980
 
 Under the strip is one line: the keyboard's name, the connection, such as **USB cable**, the firmware version when the keyboard reports it, and the layout and number of keys. On the right are the battery and **Knob: brightness 5/5**:
 
-- **Over the USB cable**, the keyboard doesn't report its battery level. Keymotion shows instead whether it is charging: **Charging** or **Fully charged**. The keyboard lights its Fn key red while it charges, and Keymotion reads that light; the state appears once the light has stayed the same for about two seconds. Point at it to see the last Bluetooth reading, if there is one.
+- **Over the USB cable**, the keyboard doesn't report its battery level. Keymotion shows instead whether it is charging: **Charging** or **Fully charged**. The keyboard lights its Fn key red while it charges, and Keymotion reads that light; the state appears once the light has stayed the same for about two seconds. Point at it to see the last wireless reading, from Bluetooth or the 2.4 GHz receiver, if there is one.
 - **Over Bluetooth**, you see the battery level, such as **Battery 94%**. Point at it to see when it was read.
+- **Over the 2.4 GHz receiver**, you see the battery level too while the keyboard answers through the receiver. Keymotion reads it every minute, or every 5 minutes during a game session. Point at it to see when it was read.
 
 Away from the cable, at 15% or less the battery level turns amber and says **low**. Keymotion also tells you with a Windows notification at 15% and again at 5%, and its icon next to the clock gets an amber dot until the battery is low no more. It warns again once the keyboard has been charged above 20%.
 
@@ -48,7 +49,9 @@ Under **Status**, one row for each tool says what it is doing now; click a row t
 
 When the keyboard is connected over Bluetooth, a bar under the keyboard says **Unlock every feature with the USB cable**: lighting, key mapping, macros and the screen can be set only over the USB cable. Plug in the cable and set the switch on the back to the middle; the page updates by itself.
 
-With only the 2.4 GHz receiver plugged in, the bar says **2.4 GHz receiver plugged in** instead: Keymotion can't tell yet whether your keyboard is turned on and connected to the receiver, and settings need the USB cable here too. For the same reason, the dot next to **2.4 GHz receiver** under the glass strip is grey, not green.
+With the 2.4 GHz receiver, the bar says **2.4 GHz receiver plugged in** instead, and under it the same sentence as the [Connection](/keymotion/guide/connection/) page: while Keymotion asks the keyboard through the receiver, **Asking your keyboard through the receiver…**; once the keyboard answers, that the battery level is read over this connection and that lighting, keys and the screen need the USB cable; if it doesn't answer, that it may be turned off or too far away, or that its switch isn't set to 2.4G. When Keymotion doesn't ask the receiver, for example with two receivers plugged in, the bar says instead that Keymotion can't tell yet whether your keyboard is turned on and connected to the receiver.
+
+The line under the glass strip shows the state too. The dot next to **2.4 GHz receiver** turns green once the keyboard answers, and the line then also shows its firmware version and battery level. Until then the dot is grey, and the line says **2.4 GHz receiver · asking the keyboard** or **2.4 GHz receiver · keyboard doesn't answer**.
 
 <Screenshot name="overview-bluetooth" alt="The Overview over Bluetooth: the battery level under the glass strip, the drawing without live colors, and the bar about unlocking every feature with the USB cable" />
 
