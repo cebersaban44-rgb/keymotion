@@ -38,6 +38,7 @@ const SECTION_LABEL: Record<BackupSection, MessageKey> = {
   reminders: "nav.reminders",
   calendar: "data.section.calendar",
   profiles: "nav.profiles",
+  "keyboard-settings": "kbset.title",
 };
 
 export const secondaryButton = "btn-secondary shrink-0";
@@ -88,6 +89,8 @@ function sectionHint(info: BackupSectionInfo, screenNew: number, t: Translate) {
       return count > 0 ? t("data.section.calendar.with", { count }) : t("data.section.calendar.settings");
     case "profiles":
       return t("data.section.profiles", { count });
+    case "keyboard-settings":
+      return t("data.section.keyboardSettings");
     default:
       return t("data.section.replace");
   }

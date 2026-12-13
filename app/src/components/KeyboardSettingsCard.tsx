@@ -1,0 +1,139 @@
+// Klavye ayarları: the keyboard's own settings page (`04 17` in the "04 xx"
+// family): sleep time, key response level and the Windows key / Alt+F4 /
+// Alt+Tab locks. Stored on the keyboard, so they hold with Keymotion closed
+// (on the cable, K4; over 2.4 GHz and Bluetooth still to be checked, Konu
+// 5b.6). The keyboard cannot report them: the card
+// shows what this computer last wrote for this keyboard (AJAZZ's defaults,
+// said so, only when it never wrote them), and every
+// change writes the whole page at once, as Windows Settings saves a switch
+// the moment it moves. The keyboard confirms the page by its byte sum.
+
+import { Keyboard, Lock, Moon, Timer } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { KeyboardInfo } from "../bindings/KeyboardInfo";
+import type { KeyboardSettings } from "../bindings/KeyboardSettings";
+import type { KeyboardSettingsState } from "../bindings/KeyboardSettingsState";
+import type { SleepTime } from "../bindings/SleepTime";
+import { friendlyError } from "../lib/errors";
+import { featureState } from "../lib/features";
+import { useAgo, useT, type MessageKey } from "../lib/i18n";
+import { getKeyboardSettings, writeKeyboardSettings } from "../lib/ipc";
+import { InfoBar, Row, Segmented, Toggle } from "./controls";
+
+const SLEEP: { value: SleepTime; label: MessageKey }[] = [
+  { value: "never", label: "kbset.sleep.never" },
+  { value: "1min", label: "kbset.sleep.1" },
+  { value: "5min", label: "kbset.sleep.5" },
+  { value: "30min", label: "kbset.sleep.30" },
+];
+
+const LEVELS = ["1", "2", "3", "4", "5"] as const;
+
+const LOCKS: { key: "lockWindowsKey" | "lockAltF4" | "lockAltTab"; title: MessageKey; desc: MessageKey }[] = [
+  { key: "lockWindowsKey", title: "kbset.lock.win", desc: "kbset.lock.win.hint" },
+  { key: "lockAltF4", title: "kbset.lock.altF4", desc: "kbset.lock.altF4.hint" },
+  { key: "lockAltTab", title: "kbset.lock.altTab", desc: "kbset.lock.altTab.hint" },
+];
+
+type Save = { kind: "idle" | "busy" | "ok" } | { kind: "error"; message: string };
+
+/** The card, on a keyboard whose settings page Keymotion knows. Off the
+ *  cable it shows what was saved, and how to change it. */
+export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
+  const t = useT();
+  const ago = useAgo();
+  const state = featureState("keyboard.settings", kb);
+  const [record, setRecord] = useState<KeyboardSettingsState | null>(null);
+  const [save, setSave] = useState<Save>({ kind: "idle" });
+
+  useEffect(() => {
+    let live = true;
+    getKeyboardSettings(kb.recordId).then(
+      (r) => live && setRecord(r),
+      (e) => console.error(e),
+    );
+    return () => {
+      live = false;
+    };
+  }, [kb.recordId]);
+
+  if (!state.ok && state.reason === "capability") return null;
+  const editable = state.ok && kb.hasCommandChannel;
+  const s = record?.settings;
+
+  const change = async (next: KeyboardSettings) => {
+    const before = record;
+    if (before) setRecord({ ...before, settings: next });
+    setSave({ kind: "busy" });
+    try {
+      setRecord(await writeKeyboardSettings(next));
+      setSave({ kind: "ok" });
+    } catch (e) {
+      setRecord(before);
+      setSave({ kind: "error", message: friendlyError(e, t) });
+    }
+  };
+
+  const status =
+    save.kind === "busy"
+      ? t("kbset.saving")
+      : save.kind === "ok"
+        ? t("kbset.saved")
+        : record?.source === "written" && record.writtenMs !== null
+          ? t("kbset.source.written", { ago: ago(record.writtenMs) })
+          : record?.source === "backup"
+            ? t("kbset.source.backup")
+            : t("kbset.source.default");
+
+  const disabled = !editable || !s || save.kind === "busy";
+
+  return (
+    <section className="flex flex-col" data-keyboard-settings={editable ? "edit" : "saved"}>
+      <h2 className="section-title">
+        <span className="flex items-center gap-2">
+          <Keyboard size={16} strokeWidth={1.6} aria-hidden />
+          {t("kbset.title")}
+        </span>
+      </h2>
+      <p className="mb-2 text-[13px] text-ink-2">{t("kbset.desc")}</p>
+      {!state.ok && (
+        <InfoBar className="mb-2" data="kbset-off-cable">
+          {t("kbset.offCable")}
+        </InfoBar>
+      )}
+      <div className="rows">
+        <Row icon={Moon} title={t("kbset.sleep")} desc={t("kbset.sleep.hint")} data="kbset-sleep">
+          <Segmented<SleepTime>
+            label={t("kbset.sleep")}
+            value={s?.sleep ?? "5min"}
+            disabled={disabled}
+            onChange={(sleep) => s && void change({ ...s, sleep })}
+            options={SLEEP.map((o) => ({ value: o.value, label: t(o.label) }))}
+          />
+        </Row>
+        <Row icon={Timer} title={t("kbset.response")} desc={t("kbset.response.hint")} data="kbset-response">
+          <Segmented<(typeof LEVELS)[number]>
+            label={t("kbset.response")}
+            value={String(s?.responseLevel ?? 2) as (typeof LEVELS)[number]}
+            disabled={disabled}
+            onChange={(v) => s && void change({ ...s, responseLevel: Number(v) })}
+            options={LEVELS.map((v) => ({ value: v, label: v }))}
+          />
+        </Row>
+        {LOCKS.map((l) => (
+          <Row key={l.key} icon={Lock} title={t(l.title)} desc={t(l.desc)} data={`kbset-${l.key}`}>
+            <Toggle
+              label={t(l.title)}
+              checked={s?.[l.key] ?? false}
+              disabled={disabled}
+              onChange={(on) => s && void change({ ...s, [l.key]: on })}
+            />
+          </Row>
+        ))}
+      </div>
+      <p className="mt-2 text-[12px] text-ink-3" aria-live="polite" data-kbset-status={save.kind}>
+        {save.kind === "error" ? <span className="text-danger">{save.message}</span> : status}
+      </p>
+    </section>
+  );
+}

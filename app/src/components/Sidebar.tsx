@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
 import type { FeatureId } from "../bindings/FeatureId";
-import { featureAvailable } from "../lib/features";
+import { featureInfo, featureState, storesOnKeyboard } from "../lib/features";
 import { connectionKey, modelTitle, percent, useT, type MessageKey } from "../lib/i18n";
 import { fmtClock, phaseColor, remainingNow, usePomodoro } from "../lib/pomodoro";
 import { looksLikeReceiver } from "../lib/newFirmware";
@@ -141,7 +141,16 @@ export function Sidebar() {
 
   const item = (it: NavItem) => {
     const active = page === it.id;
-    const locked = !!it.feature && !featureAvailable(it.feature, kb?.features);
+    // No lock over Bluetooth for what the keyboard keeps (Konu 5b.3): the
+    // page explains instead (what was seen to keep working, how to change it).
+    const state = it.feature && kb ? featureState(it.feature, kb) : null;
+    const explained =
+      !!it.feature &&
+      kb?.connection === "bluetooth" &&
+      state?.ok === false &&
+      state.reason === "connection" &&
+      storesOnKeyboard(featureInfo(it.feature));
+    const locked = !!it.feature && (!kb || (!!state && !state.ok && !explained));
     const unsaved = unsavedPages.has(it.id);
     const Icon = it.icon;
     const label = t(it.label);
@@ -204,8 +213,12 @@ export function Sidebar() {
       : other
         ? (other.name ?? t("unsupported.unnamed"))
         : t("device.none.title");
+  // Paired over Bluetooth, but Windows does not see it connected.
+  const away = kb?.connection === "bluetooth" && !kb.bleConnected;
   const deviceSub = kb
-    ? t(connectionKey(kb.connection))
+    ? away
+      ? t("bt.off.short")
+      : t(connectionKey(kb.connection))
     : newFirmware
       ? t("newfw.sub")
       : other
@@ -213,7 +226,7 @@ export function Sidebar() {
         : t("device.none.sub");
   // Not green for the receiver alone: whether the keyboard is on behind it
   // is not known yet.
-  const connected = !!kb && kb.connection !== "dongle";
+  const connected = !!kb && kb.connection !== "dongle" && !away;
 
   return (
     <aside
@@ -249,7 +262,7 @@ export function Sidebar() {
               />
               <span className="num truncate">
                 {deviceSub}
-                {kb?.battery ? ` · ${percent(kb.battery.percent)}` : ""}
+                {kb?.battery && !away ? ` · ${percent(kb.battery.percent)}` : ""}
               </span>
             </span>
           </div>

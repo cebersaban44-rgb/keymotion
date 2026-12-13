@@ -5,6 +5,7 @@ import type { KeymapCatalog } from "../bindings/KeymapCatalog";
 import type { KeymapLayer } from "../bindings/KeymapLayer";
 import type { MacroInfo } from "../bindings/MacroInfo";
 import type { MacroStepInfo } from "../bindings/MacroStepInfo";
+import { ConnectionNote } from "../components/ConnectionNote";
 import { ActionBar } from "../components/ActionBar";
 import { InfoBar, Segmented } from "../components/controls";
 import { KeyboardNotices } from "../components/KeyboardNotices";
@@ -84,7 +85,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
       </header>
 
       {!usb && (
-        <InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("mc.needsUsb")} data="usb" />
+        <ConnectionNote kb={kb} feature="macros" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("mc.needsUsb")} data="usb" />} />
       )}
       <KeyboardNotices kb={kb} />
 

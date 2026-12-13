@@ -14,6 +14,7 @@
 //!   "clock": { "autoSync": true },
 //!   "keymaps": { "models": { … } },                         // keymap.json
 //!   "macros": { "models": { … } },                          // macros.json
+//!   "keyboardSettings": { "models": { … } },                // keyboard-settings.json
 //!   "pomodoro": { … },                                      // pomodoro.json
 //!   "gauges": { … },                                        // gauges.json
 //!   "music": { … },                                         // music.json
@@ -56,7 +57,7 @@ use crate::pomodoro::PomodoroHandle;
 use crate::profiles::{Profile, ProfileStore};
 use crate::reminders::RemindersHandle;
 use crate::screen_lib::ScreenLibrary;
-use crate::settings::{self, ClockSettings, Keymaps, MacroRecord};
+use crate::settings::{self, ClockSettings, KeyboardSettingsRecord, Keymaps, MacroRecord};
 use base64::Engine;
 use kb_core::color::LedCalibration;
 use kb_protocol::sonix::screen::{self, ScreenAnimation};
@@ -104,6 +105,11 @@ pub struct Backup {
     pub keymaps: Option<Keymaps>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub macros: Option<MacroRecord>,
+    /// What was written to each keyboard's settings page. Restored as this
+    /// computer's record, marked as not written from here (the card says
+    /// the keyboard may hold others); nothing is sent to the keyboard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyboard_settings: Option<KeyboardSettingsRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pomodoro: Option<PomodoroSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -215,6 +221,7 @@ pub enum BackupSection {
     Reminders,
     Calendar,
     Profiles,
+    KeyboardSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -315,6 +322,13 @@ pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(P
     if let Some(m) = backup.macros.as_mut() {
         m.models.retain(|id, _| known(id));
     }
+    // Only pages a keyboard could take: a known record and a response level
+    // in range (the driver refuses others).
+    if let Some(k) = backup.keyboard_settings.as_mut() {
+        k.models.retain(|id, s| {
+            known(id) && kb_protocol::sonix::settings::settings_data(&s.settings.to_protocol()).is_ok()
+        });
+    }
     if let Some(l) = backup.lighting.take() {
         backup.lighting = Some(crate::lighting::check(Value::Object(l)).map_err(|_| ERR_DAMAGED.to_string())?);
     }
@@ -384,6 +398,9 @@ pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(P
     if let Some(p) = backup.profiles.as_ref().filter(|p| !p.profiles.is_empty()) {
         add(BackupSection::Profiles, p.profiles.len());
     }
+    if let Some(k) = backup.keyboard_settings.as_ref().filter(|k| !k.models.is_empty()) {
+        add(BackupSection::KeyboardSettings, k.models.len());
+    }
     let summary = BackupSummary {
         created_ms: backup.created_ms,
         app_version: backup.app_version.chars().take(32).collect(),
@@ -409,6 +426,7 @@ pub fn collect(app: &AppHandle, with_addresses: bool) -> Result<Backup, String> 
         b.clock = Some(ClockBackup { auto_sync: snap.clock.auto_sync });
         b.keymaps = Some(snap.keymaps.clone());
         b.macros = Some(snap.macros.clone());
+        b.keyboard_settings = Some(snap.keyboard_settings.clone()).filter(|k| !k.models.is_empty());
     }
     b.pomodoro = Some(app.state::<Arc<PomodoroHandle>>().state()?.settings);
     b.gauges = Some(app.state::<Arc<GaugesHandle>>().state()?.settings);
@@ -574,6 +592,11 @@ pub fn apply(app: &AppHandle, pending: Pending, sections: &[BackupSection]) -> B
             Ok(skipped)
         });
     }
+    if let Some(k) = b.keyboard_settings.clone() {
+        run(BackupSection::KeyboardSettings, &mut out, &mut || {
+            device.call(|reply| Request::ImportKeyboardSettings(k.clone(), reply)).map(|()| 0)
+        });
+    }
     if let Some(p) = b.profiles {
         run(BackupSection::Profiles, &mut out, &mut || {
             let store = app.state::<Arc<Mutex<ProfileStore>>>();
@@ -647,6 +670,19 @@ mod tests {
             },
         );
         b.macros = Some(macros);
+        let mut kbs = KeyboardSettingsRecord::default();
+        let written = |level| crate::dto::StoredKeyboardSettings {
+            settings: crate::dto::KeyboardSettings {
+                response_level: level,
+                lock_windows_key: true,
+                ..crate::dto::KeyboardSettings::driver_default()
+            },
+            written_ms: Some(1),
+        };
+        kbs.models.insert(MODEL.into(), written(1));
+        kbs.models.insert("unknown-model".into(), written(1));
+        kbs.models.insert("ajazz-ak980-v2-pro".into(), written(9));
+        b.keyboard_settings = Some(kbs);
         b.pomodoro = Some(PomodoroSettings::default());
         b.gauges = Some(GaugesSettings::default());
         b.music = Some(MusicSettings {
@@ -741,6 +777,13 @@ mod tests {
         assert_eq!(count(BackupSection::Lighting), Some(0));
         assert_eq!(count(BackupSection::Profiles), Some(1), "a profile for an unknown model is left out");
         assert_eq!(count(BackupSection::Music), Some(0));
+        assert_eq!(
+            count(BackupSection::KeyboardSettings),
+            Some(1),
+            "an unknown model and a level out of range are left out"
+        );
+        let kbs = pending.backup.keyboard_settings.as_ref().unwrap();
+        assert!(kbs.models[MODEL].settings.lock_windows_key);
         assert_eq!(summary.screen_new, 1, "one picture is in the library already");
         assert_eq!(pending.items.len(), 2);
         assert!(!pending.backup.keymaps.as_ref().unwrap().models.contains_key("unknown-model"));

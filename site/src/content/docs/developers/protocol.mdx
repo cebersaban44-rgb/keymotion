@@ -32,7 +32,7 @@ A switch on the back picks the connection. From left to right it reads **2.4G ·
 | Bluetooth | Name `AK980 PRO-1`; the suffix is the Bluetooth channel. PnP ID: VID `0C45`, PID `FEFE`, version `0x0138`. | Reads the battery level. There is no vendor channel over Bluetooth. |
 | 2.4 GHz receiver | VID `0C45`, PID `FEFE` on the USB bus, with a vendor collection on usage page `FF60`. This comes from the model file and has not been measured here. | Shows that the receiver is plugged in. Nothing is sent to it, so whether the keyboard behind it is on is not known. |
 
-The receiver and Bluetooth share `0C45:FEFE`, so the app tells them apart by bus. The receiver shows up whether or not the keyboard is on; when the keyboard is connected over Bluetooth too, the app shows that connection. Windows reports the firmware version only over the cable; over the receiver or Bluetooth it reports the radio's own version.
+The receiver and Bluetooth share `0C45:FEFE`, so the app tells them apart by bus (a test holds both at once). Windows lists the Bluetooth collections only while the keyboard is connected; the paired device stays, and its "connected" property (`System.Devices.Aep.IsConnected`) drops when the keyboard goes to another channel (Fn+W/E), sleeps or is switched off. The app follows that property through Windows' device watcher events, not by polling. The receiver shows up whether or not the keyboard is on; when the keyboard is connected over Bluetooth too, the app shows that connection. Windows reports the firmware version only over the cable; over the receiver or Bluetooth it reports the radio's own version.
 
 ## USB interfaces
 
@@ -105,7 +105,7 @@ These are the opcodes on the allowlist that the app uses. Each one was measured 
 | Live frame (RAM only) | `04 20` (8) → 8 packets → `04 02` | 29.5 frames a second |
 | Color read-back | `04 F5` (9) → 9 reads → `04 02` | the app reads every 250 ms |
 
-`04 17` (keyboard options such as sleep and the Windows key lock) is not on the allowlist: it writes to flash and has not been measured. It goes on the list together with its encoder once it is.
+`04 17` is the keyboard settings page (measured from AJAZZ's own driver on 2026-12-12, then written with Keymotion's encoder): `04 18`, then `04 17 01 00 00 00 00 00 01`, one 64-byte page, then `04 02`, whose echo carries the page's byte sum. Page bytes: [1] `01`, [2] Alt+Tab lock, [3] Alt+F4 lock, [4] Windows key lock (0/1), [6] sleep (0 never, 1 = 1 min, 2 = 5 min, 3 = 30 min), [8] key response level 1–5, [62–63] `AA 55`. The keyboard can't report the page, so the app keeps what it wrote and always writes the whole page (`kb_protocol::sonix::settings`). The locks and the 1-minute sleep were tried on the keyboard; the response level matches the driver byte for byte and its sum.
 
 `kb-core` keeps a fixed pause before and after configuration packets (`CMD_DELAY` in `crates/kb-core/src/sonix.rs`). Measured: a `04 02` sent right after the last read-back packet is not processed, the session stays open and the next read-back fails.
 

@@ -46,6 +46,13 @@ enum Cmd {
     Descriptors,
     /// Read the battery level of paired Bluetooth keyboards.
     Battery,
+    /// Print when Windows sees a paired Bluetooth keyboard connect or
+    /// disconnect, by Windows' own events (sends nothing to the keyboard).
+    BleWatch {
+        /// How long to watch, in seconds.
+        #[arg(long, default_value_t = 60)]
+        seconds: u64,
+    },
     /// Show the embedded model catalogue.
     Models,
     /// Passively read the command channel's feature report (sends nothing).
@@ -261,6 +268,7 @@ fn main() -> Result<()> {
         Cmd::DongleInfo => dongle_info(),
         Cmd::Descriptors => descriptors(),
         Cmd::Battery => battery(),
+        Cmd::BleWatch { seconds } => ble_watch(seconds),
         Cmd::Models => models(),
         Cmd::Peek => peek(),
         Cmd::ReadColors { repeat, interval } if repeat > 1 => {
@@ -1381,6 +1389,33 @@ fn battery() -> Result<()> {
         println!("Eşleştirilmiş desteklenen bir Bluetooth klavye yok.");
     }
     Ok(())
+}
+
+/// Windows' "connected" property of the paired keyboards, as it changes.
+/// The address is left out: this output gets pasted into notes.
+#[cfg(windows)]
+fn ble_watch(seconds: u64) -> Result<()> {
+    let models = catalogue().map_err(|e| anyhow::anyhow!("{e}"))?;
+    let start = std::time::Instant::now();
+    let _watch = kb_transport::ble::PairedWatch::start(move |list| {
+        let shown: Vec<String> = list
+            .iter()
+            .filter(|d| match_ble_name(models, &d.name).is_some())
+            .map(|d| format!("{} {}", d.name, if d.connected { "bağlı" } else { "bağlı değil" }))
+            .collect();
+        println!(
+            "{:>6.1} sn  {}",
+            start.elapsed().as_secs_f32(),
+            if shown.is_empty() { "eşleşmiş klavye yok".into() } else { shown.join(", ") }
+        );
+    })?;
+    std::thread::sleep(std::time::Duration::from_secs(seconds));
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn ble_watch(_seconds: u64) -> Result<()> {
+    anyhow::bail!("Bluetooth izleme yalnızca Windows'ta")
 }
 
 #[cfg(not(windows))]

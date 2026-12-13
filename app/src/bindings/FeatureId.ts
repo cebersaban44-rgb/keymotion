@@ -4,4 +4,4 @@
  * A feature's stable id. The string form is what leaves the app
  * (usage data, reports, model files); it never changes.
  */
-export type FeatureId = "lighting.effect" | "lighting.per-key" | "lighting.preview" | "mirror" | "calibration" | "keymap" | "macros" | "screen.picture" | "screen.live" | "clock" | "battery" | "profiles" | "profiles.by-app" | "focus" | "gauges" | "music" | "reminders" | "calendar" | "games" | "agents" | "backup.restore";
+export type FeatureId = "lighting.effect" | "lighting.per-key" | "lighting.preview" | "mirror" | "calibration" | "keymap" | "macros" | "screen.picture" | "screen.live" | "clock" | "battery" | "profiles" | "profiles.by-app" | "focus" | "gauges" | "music" | "reminders" | "calendar" | "games" | "agents" | "backup.restore" | "keyboard.settings";

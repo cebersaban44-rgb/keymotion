@@ -158,6 +158,135 @@ pub struct Battery {
     pub read_at_ms: u64,
 }
 
+/// How long the keyboard waits without a key press before it sleeps (the
+/// settings page, `04 17`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum SleepTime {
+    #[serde(rename = "never")]
+    Never,
+    #[serde(rename = "1min")]
+    OneMinute,
+    #[serde(rename = "5min")]
+    FiveMinutes,
+    #[serde(rename = "30min")]
+    ThirtyMinutes,
+}
+
+/// The keyboard's own settings (the "04 xx" settings page, `04 17`): stored
+/// on the keyboard, in force on every connection, with Keymotion closed too.
+/// The keyboard cannot report them; the page is always written whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KeyboardSettings {
+    pub sleep: SleepTime,
+    /// 1–5; 1 is the quickest (2–3 ms on the cable, AJAZZ's driver says).
+    pub response_level: u8,
+    pub lock_windows_key: bool,
+    pub lock_alt_f4: bool,
+    pub lock_alt_tab: bool,
+}
+
+impl KeyboardSettings {
+    /// What AJAZZ's driver shows on a fresh install: 5 min, level 2,
+    /// nothing locked. The card starts there when nothing was written yet.
+    pub fn driver_default() -> Self {
+        Self::from_protocol(&kb_protocol::sonix::settings::KeyboardSettings::driver_default())
+    }
+
+    pub fn to_protocol(self) -> kb_protocol::sonix::settings::KeyboardSettings {
+        use kb_protocol::sonix::settings::Sleep;
+        kb_protocol::sonix::settings::KeyboardSettings {
+            sleep: match self.sleep {
+                SleepTime::Never => Sleep::Never,
+                SleepTime::OneMinute => Sleep::OneMinute,
+                SleepTime::FiveMinutes => Sleep::FiveMinutes,
+                SleepTime::ThirtyMinutes => Sleep::ThirtyMinutes,
+            },
+            response_level: self.response_level,
+            lock_windows_key: self.lock_windows_key,
+            lock_alt_f4: self.lock_alt_f4,
+            lock_alt_tab: self.lock_alt_tab,
+        }
+    }
+
+    pub fn from_protocol(s: &kb_protocol::sonix::settings::KeyboardSettings) -> Self {
+        use kb_protocol::sonix::settings::Sleep;
+        Self {
+            sleep: match s.sleep {
+                Sleep::Never => SleepTime::Never,
+                Sleep::OneMinute => SleepTime::OneMinute,
+                Sleep::FiveMinutes => SleepTime::FiveMinutes,
+                Sleep::ThirtyMinutes => SleepTime::ThirtyMinutes,
+            },
+            response_level: s.response_level,
+            lock_windows_key: s.lock_windows_key,
+            lock_alt_f4: s.lock_alt_f4,
+            lock_alt_tab: s.lock_alt_tab,
+        }
+    }
+}
+
+/// What Keymotion last wrote to a keyboard's settings page (per record id),
+/// the only record of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StoredKeyboardSettings {
+    pub settings: KeyboardSettings,
+    /// When this computer wrote them and the keyboard confirmed the page
+    /// (Unix ms). `None`: they came from a backup file and were not written
+    /// from here since, so the keyboard may hold others.
+    #[ts(type = "number | null")]
+    pub written_ms: Option<u64>,
+}
+
+/// Where the settings the card shows come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum KeyboardSettingsSource {
+    /// Written from this computer; the keyboard confirmed the page.
+    Written,
+    /// From a backup file, not written from here since.
+    Backup,
+    /// Nothing recorded: AJAZZ's defaults, which the keyboard may not hold.
+    Default,
+}
+
+/// The keyboard settings card's state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KeyboardSettingsState {
+    pub settings: KeyboardSettings,
+    pub source: KeyboardSettingsSource,
+    #[ts(type = "number | null")]
+    pub written_ms: Option<u64>,
+}
+
+impl KeyboardSettingsState {
+    pub fn of(stored: Option<&StoredKeyboardSettings>) -> Self {
+        match stored {
+            Some(s) => Self {
+                settings: s.settings,
+                source: if s.written_ms.is_some() {
+                    KeyboardSettingsSource::Written
+                } else {
+                    KeyboardSettingsSource::Backup
+                },
+                written_ms: s.written_ms,
+            },
+            None => Self {
+                settings: KeyboardSettings::driver_default(),
+                source: KeyboardSettingsSource::Default,
+                written_ms: None,
+            },
+        }
+    }
+}
+
 /// A keyboard that looks like a SONiX or AJAZZ one but isn't supported yet
 /// (kb_core `unknown_keyboards`): the UI offers "Request support".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -569,7 +698,11 @@ impl KeyboardInfo {
             has_display_channel: k.display.is_some(),
             ble_name: k.ble.as_ref().map(|b| b.name.clone()),
             ble_address: k.ble.as_ref().map(|b| b.address_text.clone()),
-            ble_connected: k.connection == ConnectionKind::Bluetooth && k.ble.as_ref().is_some_and(|b| b.connected),
+            // Windows' "connected" property, by its events (kb-transport
+            // `PairedWatch`). Without a paired entry to ask, its HID
+            // collections tell: Windows lists them only while connected.
+            ble_connected: k.connection == ConnectionKind::Bluetooth
+                && k.ble.as_ref().map_or(k.standard_collections > 0, |b| b.connected),
             battery,
             geometry: m.geometry.as_ref().map(GeometryInfo::from_model),
         }
@@ -640,7 +773,12 @@ mod tests {
         // Bluetooth paired but not connected: the keyboard may well be on
         // the receiver.
         assert_eq!(shown(&[receiver.clone(), bluetooth.clone()], &[peer(false)]), Connection::Dongle);
-        assert_eq!(shown(&[receiver.clone(), bluetooth], &[]), Connection::Dongle);
+        // No paired entry to ask (not listed yet): Windows lists the
+        // Bluetooth collections only while the keyboard is connected
+        // (measured 2026-12-12), so they tell.
+        assert_eq!(shown(&[receiver.clone(), bluetooth], &[]), Connection::Bluetooth);
+        // Paired, not connected, nothing else: still shown, as not connected.
+        assert_eq!(shown(&[], &[peer(false)]), Connection::Bluetooth);
         // The cable comes first, whatever else is there.
         let cable = HidInterface { product: Some("AK980 PRO".into()), ..collection(0x8009, 0xFF13, Bus::Usb) };
         assert_eq!(shown(&[receiver, cable], &[peer(true)]), Connection::Usb);
@@ -662,7 +800,8 @@ mod tests {
         assert_eq!(l.key_actions, KeyActionSupport { disabled: true, hold_macro: true, double_click: true });
         // One entry per connection, as before: what each mode offers.
         let modes: Vec<(Connection, usize)> = info.modes.iter().map(|m| (m.connection, m.features.len())).collect();
-        assert_eq!(modes, vec![(Connection::Usb, 6), (Connection::Dongle, 0), (Connection::Bluetooth, 1)]);
+        // The cable's seven include the settings page (`options`).
+        assert_eq!(modes, vec![(Connection::Usb, 7), (Connection::Dongle, 0), (Connection::Bluetooth, 1)]);
 
         let json = serde_json::to_value(&info).unwrap();
         assert_eq!(json["protocol"], "sonix-ff13");
@@ -773,6 +912,8 @@ pub struct TrayTexts {
     pub conn_usb: String,
     pub conn_dongle: String,
     pub conn_bluetooth: String,
+    /// A paired Bluetooth keyboard Windows does not see connected.
+    pub conn_bluetooth_off: String,
     pub focus: String,
     pub focus_start: String,
     pub focus_pause: String,
@@ -848,6 +989,7 @@ impl Default for TrayTexts {
             conn_usb: s("USB cable"),
             conn_dongle: s("2.4 GHz receiver"),
             conn_bluetooth: s("Bluetooth"),
+            conn_bluetooth_off: s("Bluetooth: not connected"),
             focus: s("Focus timer"),
             focus_start: s("Start"),
             focus_pause: s("Pause"),

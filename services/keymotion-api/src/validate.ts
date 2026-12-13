@@ -20,10 +20,13 @@ export const EVENT_NAMES = [
   "conflict", // the kind of conflicting program, from a fixed list
   "firmware-question", // "untested firmware" asked, and the answer
   "resources", // the app's CPU and memory bucket, once a day
+  "connection", // a connection a known keyboard was on: usb / dongle / bluetooth, once a day each
 ] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
 
 export const DURATION_BUCKETS = ["lt5m", "5m-30m", "30m-2h", "gt2h"] as const;
+/** The `connection` event's values (the app's `tally::Connection`). */
+export const CONNECTIONS = ["usb", "dongle", "bluetooth"] as const;
 export const CHANNELS = ["github", "store", "dev"] as const;
 export const REPORT_KINDS = ["problem", "unsupported", "firmware", "crash", "guide"] as const;
 
@@ -105,6 +108,7 @@ export function checkEvents(raw: unknown): Checked<EventBatch> {
     if (e.name === "feature" && e.feature === undefined) return fail("feature missing");
     if (e.bucket !== undefined && !DURATION_BUCKETS.includes(e.bucket as never)) return fail("bucket");
     if (e.value !== undefined && (typeof e.value !== "string" || !SHORT.test(e.value))) return fail("value");
+    if (e.name === "connection" && !CONNECTIONS.includes(e.value as never)) return fail("connection");
   }
   return { ok: true, value: raw as unknown as EventBatch };
 }

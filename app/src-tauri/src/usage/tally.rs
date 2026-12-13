@@ -25,6 +25,17 @@ pub enum Keyboard {
     Known,
 }
 
+/// How a known keyboard was connected during the day (Konu 5b.5: Bluetooth
+/// is its own connection, not "no keyboard"). Bluetooth counts only while
+/// Windows sees the keyboard connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Connection {
+    Usb,
+    Dongle,
+    Bluetooth,
+}
+
 /// Conflicting programs (the only program names that are ever sent, and
 /// only these three kinds).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -51,6 +62,8 @@ pub struct Tally {
     pub writes: BTreeMap<String, u32>,
     /// VID:PID of keyboards Keymotion does not know.
     pub unsupported: BTreeSet<String>,
+    /// The connections a known keyboard was on.
+    pub connections: BTreeSet<Connection>,
     pub conflicts: BTreeSet<Conflict>,
     /// The "untested firmware" question and its answer (`asked`, `yes`, `no`).
     pub firmware_question: BTreeSet<String>,
@@ -115,6 +128,10 @@ impl Tally {
         self.keyboard = self.keyboard.max(k);
     }
 
+    pub fn note_connection(&mut self, c: Connection) {
+        self.connections.insert(c);
+    }
+
     pub fn note_feature(&mut self, f: FeatureId, seconds: u64) {
         *self.features.entry(f).or_default() += seconds;
     }
@@ -158,6 +175,10 @@ impl Tally {
             },
         )
         .expect("fixed value")];
+        out.extend(self.connections.iter().filter_map(|c| {
+            let v = serde_json::to_value(c).ok()?;
+            Event::value("connection", v.as_str()?)
+        }));
         for (f, secs) in &self.features {
             out.push(Event {
                 feature: Some(f.as_str().into()),
@@ -201,16 +222,24 @@ mod tests {
         t.note_error("err.save");
         t.note_write("screen:done");
         t.conflicts.insert(Conflict::AjazzDriver);
+        t.note_connection(Connection::Bluetooth);
+        t.note_connection(Connection::Usb);
+        t.note_connection(Connection::Bluetooth);
         let e = t.events();
         assert_eq!(e[0], Event::value("active", "known").unwrap(), "the best state of the day");
         let names: Vec<_> = e.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, ["active", "feature", "feature", "pages", "error", "write", "conflict"]);
-        assert_eq!(e[1].feature.as_deref(), Some("lighting.effect"));
-        assert_eq!(e[1].bucket.as_deref(), Some("lt5m"));
-        assert_eq!(e[2].bucket.as_deref(), Some("30m-2h"), "35 minutes of focus");
-        assert_eq!(e[6].value.as_deref(), Some("ajazz-driver"));
+        assert_eq!(
+            names,
+            ["active", "connection", "connection", "feature", "feature", "pages", "error", "write", "conflict"]
+        );
+        assert_eq!(e[1].value.as_deref(), Some("usb"));
+        assert_eq!(e[2].value.as_deref(), Some("bluetooth"), "each connection once a day");
+        assert_eq!(e[3].feature.as_deref(), Some("lighting.effect"));
+        assert_eq!(e[3].bucket.as_deref(), Some("lt5m"));
+        assert_eq!(e[4].bucket.as_deref(), Some("30m-2h"), "35 minutes of focus");
+        assert_eq!(e[8].value.as_deref(), Some("ajazz-driver"));
         assert!(!serde_json::to_string(&e).unwrap().contains("Users"), "a path never passes");
-        assert_eq!(serde_json::to_string(&e[3]).unwrap(), r#"{"name":"pages","value":"lighting"}"#);
+        assert_eq!(serde_json::to_string(&e[5]).unwrap(), r#"{"name":"pages","value":"lighting"}"#);
     }
 
     #[test]

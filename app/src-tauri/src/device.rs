@@ -36,11 +36,11 @@ use crate::aa::{backups, ReadOnly};
 use crate::driver::{self, Driver, OpenTarget, Ports};
 use crate::dto::{
     Battery, DeviceReport, FlashWrite, KeyboardBackupInfo, KeyboardBackupReason, KeyboardInfo, KeyboardRestoreResult,
-    LedColor, UnsupportedKeyboard,
+    KeyboardSettings, LedColor, StoredKeyboardSettings, UnsupportedKeyboard,
 };
 use crate::settings::{
-    self, ClockSettings, FixedMacro, Keymaps, MacroRecord, StoredKeymap, StoredLayer, StoredMacro, StoredMacros,
-    StoredStep,
+    self, ClockSettings, FixedMacro, KeyboardSettingsRecord, Keymaps, MacroRecord, StoredKeymap, StoredLayer,
+    StoredMacro, StoredMacros, StoredStep,
 };
 use kb_core::aa::{AaEffect, EffectColor};
 use kb_core::color::LedCalibration;
@@ -431,6 +431,23 @@ pub enum Request {
         color: Option<(Rgb, bool)>,
         reply: Reply<KeyboardRestoreResult>,
     },
+    /// Write the settings page (sleep, key response, key locks) of the USB
+    /// keyboard (flash), checked by the byte sum it echoes, and record it.
+    WriteKeyboardSettings {
+        settings: KeyboardSettings,
+        by: FeatureId,
+        reply: Reply<StoredKeyboardSettings>,
+    },
+    /// Records imported from a backup file replace this computer's; they
+    /// were not written from here (`written_ms: None`).
+    ImportKeyboardSettings(KeyboardSettingsRecord, Reply<()>),
+    /// The paired Bluetooth devices changed, as Windows' events tell (or the
+    /// simulator): pairing, unpairing, the "connected" property.
+    BlePeers(Vec<BlePeer>),
+    /// The simulator's cable and Bluetooth keyboard change (`sim_radio`):
+    /// its paired devices then reach [`Request::BlePeers`]' path.
+    #[cfg(any(test, feature = "sim"))]
+    SimRadio(crate::sim::SimRadio, Reply<()>),
 }
 
 /// What a frame request sets: the preview or one background layer.
@@ -465,8 +482,11 @@ impl Request {
             | Self::ApplyMacros { .. }
             | Self::DescribeUnsupported { .. }
             | Self::UploadScreen { .. }
-            | Self::RestoreKeyboard { .. } => true,
+            | Self::RestoreKeyboard { .. }
+            | Self::WriteKeyboardSettings { .. } => true,
             Self::Refresh
+            | Self::ImportKeyboardSettings(..)
+            | Self::BlePeers(_)
             | Self::SetLive(..)
             | Self::SetLayer(..)
             | Self::SetQuiet(_)
@@ -477,6 +497,8 @@ impl Request {
             | Self::ConfirmFirmware(_)
             | Self::SetClockAuto(..)
             | Self::WriteBlocked(_) => false,
+            #[cfg(any(test, feature = "sim"))]
+            Self::SimRadio(..) => false,
         }
     }
 }
@@ -752,6 +774,8 @@ pub struct Snapshot {
     pub keymaps: Keymaps,
     /// What the app last wrote to each model's macro memory.
     pub macros: MacroRecord,
+    /// What the app last wrote to each keyboard's settings page.
+    pub keyboard_settings: KeyboardSettingsRecord,
     /// The untested firmware version ("1.07") the clock sync on connect
     /// waits on until the user says yes. Kept for a window that opens after
     /// the question went out (`firmware-unverified`).
@@ -1108,6 +1132,7 @@ pub fn spawn(
     let clock = config_dir.as_deref().map(settings::load_clock).unwrap_or_default();
     let keymaps = config_dir.as_deref().map(settings::load_keymaps).unwrap_or_default();
     let macros = config_dir.as_deref().map(settings::load_macros).unwrap_or_default();
+    let keyboard_settings = config_dir.as_deref().map(settings::load_keyboard_settings).unwrap_or_default();
     let snapshot = Arc::new(Mutex::new(Snapshot {
         keyboards: Vec::new(),
         unsupported: Vec::new(),
@@ -1115,6 +1140,7 @@ pub fn spawn(
         clock,
         keymaps: keymaps.clone(),
         macros: macros.clone(),
+        keyboard_settings: keyboard_settings.clone(),
         clock_waits_for: None,
         quiet: Quiet::Off,
         aa_diagnostics: Vec::new(),
@@ -1125,6 +1151,7 @@ pub fn spawn(
     let actor_flash = flash.clone();
     let uploads = Arc::new(UploadCancels::default());
     let (actor_uploads, actor_dir) = (uploads.clone(), config_dir.clone());
+    let actor_tx = tx.clone();
     std::thread::Builder::new()
         .name("device-actor".into())
         .spawn(move || {
@@ -1133,8 +1160,12 @@ pub fn spawn(
             }
             let mut actor = Actor::new(Ui::app(app), shared, calibration, clock, keymaps, macros, actor_dir);
             actor.ports = ports();
+            actor.keyboard_settings = keyboard_settings;
             if actor.ports.simulated() {
                 tracing::warn!("simulator mode: no HID device is listed or opened, no radio is scanned");
+                actor.peers = actor.ports.sim_peers();
+            } else {
+                actor.ble_watch = watch_ble(actor_tx);
             }
             actor.flash = actor_flash;
             actor.screen_hook = screen_hook;
@@ -1187,6 +1218,11 @@ struct Actor {
     /// the tests' own).
     programs: fn() -> Option<Conflict>,
     peers: Vec<BlePeer>,
+    /// Windows' events about the paired Bluetooth devices ([`watch_ble`]):
+    /// while it runs, `peers` comes from them and nothing is scanned.
+    ble_watch: Option<BleWatch>,
+    /// What the app last wrote to each keyboard's settings page.
+    keyboard_settings: KeyboardSettingsRecord,
     /// Keyboards seen that no model matches, or whose vendor channels don't
     /// have the model's report layout (for support requests).
     unknown: Vec<kb_core::UnknownKeyboard>,
@@ -1297,6 +1333,8 @@ impl Actor {
             driver_rest_until: None,
             programs: running_conflict,
             peers: Vec::new(),
+            ble_watch: None,
+            keyboard_settings: KeyboardSettingsRecord::default(),
             unknown: Vec::new(),
             layouts: HashMap::new(),
             last_ble_scan: None,
@@ -1576,6 +1614,28 @@ impl Actor {
                 self.write_by = Some(FeatureId::BackupRestore);
                 let _write = self.flash.begin(FlashWrite::Settings);
                 let _ = reply.send(self.restore_keyboard(&file, color));
+            }
+            Request::WriteKeyboardSettings { settings, by, reply } => {
+                self.write_by = Some(by);
+                let _write = self.flash.begin(FlashWrite::Settings);
+                let _ = reply.send(self.write_keyboard_settings(settings));
+            }
+            Request::ImportKeyboardSettings(record, reply) => {
+                let _ = reply.send(self.import_keyboard_settings(record));
+            }
+            Request::BlePeers(peers) => self.set_peers(peers),
+            #[cfg(any(test, feature = "sim"))]
+            Request::SimRadio(radio, reply) => {
+                let r = match &mut self.ports {
+                    Ports::Sim(board) => {
+                        board.set_radio(radio);
+                        let peers = board.peers();
+                        self.set_peers(peers);
+                        Ok(())
+                    }
+                    Ports::Hid(_) => Err("only in the keyboard simulator".to_string()),
+                };
+                let _ = reply.send(r);
             }
         }
         // Writes the actor starts on its own (the clock sync on connect, live
@@ -2323,7 +2383,7 @@ impl Actor {
         let busy = self.streaming() || self.mirror.is_some();
         // The simulator stands for every device: no radio is scanned.
         let radio = !self.ports.simulated();
-        if radio && !busy && self.last_ble_scan.is_none_or(|t| t.elapsed() >= BLE_RESCAN) {
+        if radio && self.ble_watch.is_none() && !busy && self.last_ble_scan.is_none_or(|t| t.elapsed() >= BLE_RESCAN) {
             self.peers = scan_ble();
             self.last_ble_scan = Some(Instant::now());
         }
@@ -2403,10 +2463,13 @@ impl Actor {
             // that there: an older Bluetooth reading is not a cable reading.
             let own_report = k.connection == ConnectionKind::Usb && driver::family::battery_over_usb(k.protocol());
             let battery = match (&k.ble, k.connection) {
-                (Some(peer), ConnectionKind::Bluetooth) if radio && peer.connected && !busy => {
+                // The standard battery service: read when the keyboard
+                // connects (its reading is dropped then, `set_peers`), and
+                // again every BATTERY_REFRESH while connected.
+                (Some(peer), ConnectionKind::Bluetooth) if peer.connected && !busy => {
                     let stale = self.batteries.get(&peer.address).is_none_or(|(_, at)| at.elapsed() >= BATTERY_REFRESH);
                     if stale {
-                        if let Some(b) = read_battery(peer.address) {
+                        if let Some(b) = self.read_battery_of(peer.address) {
                             self.remember_battery(&k.model.id, &b);
                             self.batteries.insert(peer.address, (b, Instant::now()));
                         }
@@ -2463,6 +2526,20 @@ impl Actor {
             }
         }
         if changed {
+            // Konu 5b.5: the connections a known keyboard is on, Bluetooth
+            // only while Windows sees it connected.
+            for k in &infos {
+                let c = match k.connection {
+                    crate::dto::Connection::Usb => Some(crate::usage::tally::Connection::Usb),
+                    crate::dto::Connection::Dongle => Some(crate::usage::tally::Connection::Dongle),
+                    crate::dto::Connection::Bluetooth => {
+                        k.ble_connected.then_some(crate::usage::tally::Connection::Bluetooth)
+                    }
+                };
+                if let Some(c) = c {
+                    crate::usage::record(|t| t.note_connection(c));
+                }
+            }
             tracing::info!(count = infos.len(), "keyboards changed");
             if let Err(e) = self.app.emit(EVENT_KEYBOARDS_CHANGED, &infos) {
                 tracing::warn!("emit failed: {e}");
@@ -2472,6 +2549,78 @@ impl Actor {
 }
 
 impl Actor {
+    /// The paired Bluetooth devices changed (Windows' events, or the
+    /// simulator). A keyboard that just connected gets its battery read at
+    /// once; the keyboards are listed again now, not at the next turn.
+    fn set_peers(&mut self, peers: Vec<BlePeer>) {
+        for p in &peers {
+            let was = self.peers.iter().find(|o| o.address == p.address).is_some_and(|o| o.connected);
+            if p.connected && !was {
+                tracing::info!(name = %p.name, "Bluetooth keyboard connected");
+                self.batteries.remove(&p.address);
+            } else if !p.connected && was {
+                tracing::info!(name = %p.name, "Bluetooth keyboard not connected any more");
+            }
+        }
+        self.peers = peers;
+        self.last_ble_scan = Some(Instant::now());
+        self.next_enumerate = Instant::now();
+    }
+
+    /// The battery level over Bluetooth (the standard battery service); the
+    /// simulator's own in its mode.
+    fn read_battery_of(&self, address: u64) -> Option<Battery> {
+        if self.ports.simulated() {
+            return self.ports.sim_battery().map(|percent| Battery { percent, read_at_ms: now_ms() });
+        }
+        read_battery(address)
+    }
+
+    /// Write the settings page of the keyboard on the cable and record it.
+    /// The keyboard echoes the page's byte sum (checked by the driver); it
+    /// cannot report the settings, so the record is all there is of them.
+    fn write_keyboard_settings(&mut self, s: KeyboardSettings) -> Result<StoredKeyboardSettings, String> {
+        let usb = self.usb.clone().ok_or_else(|| NO_USB.to_string())?;
+        let offered =
+            kb_core::detect::mode_capabilities(usb.model, usb.mode).contains(&kb_devices::Capability::Options);
+        if !offered {
+            return Err("this keyboard has no known settings page".into());
+        }
+        let page = s.to_protocol();
+        kb_protocol::sonix::settings::settings_data(&page).map_err(|e| e.to_string())?;
+        self.may_write()?;
+        self.with_command(|d| d.write_settings(&page))?;
+        tracing::info!(?s, record = %usb.record_id, "keyboard settings written");
+        let stored = StoredKeyboardSettings { settings: s, written_ms: Some(now_ms()) };
+        self.keyboard_settings.models.insert(usb.record_id, stored);
+        self.store_keyboard_settings();
+        Ok(stored)
+    }
+
+    /// Records from a backup file replace this computer's, marked as not
+    /// written from here: the keyboard may hold others.
+    fn import_keyboard_settings(&mut self, record: KeyboardSettingsRecord) -> Result<(), String> {
+        for (id, stored) in record.models {
+            self.keyboard_settings
+                .models
+                .insert(id, StoredKeyboardSettings { settings: stored.settings, written_ms: None });
+        }
+        self.store_keyboard_settings();
+        Ok(())
+    }
+
+    fn store_keyboard_settings(&mut self) {
+        if let Ok(mut snap) = self.shared.lock() {
+            snap.keyboard_settings = self.keyboard_settings.clone();
+        }
+        if let Some(dir) = &self.config_dir {
+            if let Err(e) = settings::save_keyboard_settings(dir, &self.keyboard_settings) {
+                // The keyboard has the page; only the record on disk is stale.
+                tracing::warn!("keyboard settings record not saved: {e}");
+            }
+        }
+    }
+
     /// The support request text for the unsupported keyboard `id`.
     fn describe_unsupported(&self, id: &str) -> Result<String, String> {
         let k = self.unknown.iter().find(|k| k.key() == id).ok_or("unsupported keyboard not found")?;
@@ -2496,18 +2645,47 @@ impl Actor {
     }
 }
 
+/// Windows' events about the paired Bluetooth devices.
+#[cfg(windows)]
+type BleWatch = kb_transport::ble::PairedWatch;
+#[cfg(not(windows))]
+type BleWatch = ();
+
+#[cfg(windows)]
+fn peer_of(d: kb_transport::ble::BleDevice) -> BlePeer {
+    BlePeer { address_text: d.address_string(), name: d.name, address: d.address, connected: d.connected }
+}
+
+/// Follow the paired Bluetooth devices by Windows' events (Konu 5b.1: the
+/// "connected" property, no polling): each change reaches the actor as
+/// [`Request::BlePeers`]. `None` when it cannot start: then they are
+/// scanned every [`BLE_RESCAN`] as before.
+#[cfg(windows)]
+fn watch_ble(tx: mpsc::Sender<Request>) -> Option<BleWatch> {
+    let tx = Mutex::new(tx);
+    match kb_transport::ble::PairedWatch::start(move |list| {
+        let peers = list.into_iter().map(peer_of).collect();
+        if let Ok(tx) = tx.lock() {
+            let _ = tx.send(Request::BlePeers(peers));
+        }
+    }) {
+        Ok(w) => Some(w),
+        Err(e) => {
+            tracing::warn!("Bluetooth events unavailable, scanning instead: {e}");
+            None
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn watch_ble(_tx: mpsc::Sender<Request>) -> Option<BleWatch> {
+    None
+}
+
 #[cfg(windows)]
 fn scan_ble() -> Vec<BlePeer> {
     match kb_transport::ble::paired_devices() {
-        Ok(list) => list
-            .into_iter()
-            .map(|d| BlePeer {
-                address_text: d.address_string(),
-                name: d.name,
-                address: d.address,
-                connected: d.connected,
-            })
-            .collect(),
+        Ok(list) => list.into_iter().map(peer_of).collect(),
         Err(e) => {
             tracing::warn!("BLE scan failed: {e}");
             Vec::new()
@@ -3209,6 +3387,60 @@ mod tests {
 
         fn settings() -> EffectSettings {
             EffectSettings { mode: 2, color: [255, 0, 0], rainbow: false, brightness: 4, speed: 2, direction: 0 }
+        }
+
+        /// Konu 5b.1: the Bluetooth keyboard's state follows the events
+        /// (here the simulator's, the path Windows' take), with no scan: it
+        /// connects (battery read at once), goes away (said so, no reading
+        /// counted as now), and the cable is preferred whenever it is in.
+        #[test]
+        fn bluetooth_follows_the_events_and_the_cable_comes_first() {
+            use crate::sim::SimRadio;
+            let dir = TempDir::new("actor-bluetooth");
+            let (mut a, _sim) = actor(&dir.0, "unplugged");
+            assert!(a.shared.lock().unwrap().keyboards.is_empty(), "nothing on the cable, nothing paired");
+            let shown = |a: &Actor| {
+                let snap = a.shared.lock().unwrap();
+                snap.keyboards.iter().min_by_key(|k| k.focus_rank()).cloned()
+            };
+            call(&mut a, |r| Request::SimRadio(SimRadio { cable: false, bluetooth: Some(true) }, r)).unwrap();
+            a.enumerate();
+            let k = shown(&a).expect("the Bluetooth keyboard");
+            assert_eq!((k.connection, k.ble_connected), (crate::dto::Connection::Bluetooth, true));
+            assert_eq!(k.battery.as_ref().map(|b| b.percent), Some(87), "read as it connected");
+            assert_eq!(k.features, vec![crate::dto::Feature::Battery]);
+            // Another channel, asleep or off: still listed, said so.
+            call(&mut a, |r| Request::SimRadio(SimRadio { cable: false, bluetooth: Some(false) }, r)).unwrap();
+            a.enumerate();
+            let k = shown(&a).expect("still listed");
+            assert_eq!((k.connection, k.ble_connected), (crate::dto::Connection::Bluetooth, false));
+            assert!(k.features.is_empty());
+            // The cable comes back: it is the one shown.
+            call(&mut a, |r| Request::SimRadio(SimRadio { cable: true, bluetooth: Some(false) }, r)).unwrap();
+            a.enumerate();
+            assert_eq!(shown(&a).unwrap().connection, crate::dto::Connection::Usb);
+            assert!(a.ble_watch.is_none(), "the simulator never starts Windows' watch");
+        }
+
+        /// The settings page is the "04 xx" family's: an "AA" keyboard on
+        /// the cable gets nothing written, and nothing is recorded.
+        #[test]
+        fn keyboard_settings_are_refused_where_the_page_is_unknown() {
+            let dir = TempDir::new("actor-kbset");
+            let (mut a, sim) = actor(&dir.0, "");
+            let before = sim.state().packets.len();
+            let s = KeyboardSettings { lock_windows_key: true, ..KeyboardSettings::driver_default() };
+            let e = call(&mut a, |reply| Request::WriteKeyboardSettings { settings: s, by: FeatureId::KeyboardSettings, reply });
+            assert_eq!(e, Err("this keyboard has no known settings page".into()));
+            assert_eq!(sim.state().packets.len(), before, "nothing sent");
+            assert!(a.keyboard_settings.models.is_empty());
+            // A backup's records replace this computer's, marked as not written here.
+            let mut record = KeyboardSettingsRecord::default();
+            record.models.insert("ajazz-ak980-pro".into(), StoredKeyboardSettings { settings: s, written_ms: Some(5) });
+            call(&mut a, |r| Request::ImportKeyboardSettings(record, r)).unwrap();
+            let stored = a.shared.lock().unwrap().keyboard_settings.models["ajazz-ak980-pro"];
+            assert_eq!((stored.settings, stored.written_ms), (s, None));
+            assert_eq!(settings::load_keyboard_settings(&dir.0).models["ajazz-ak980-pro"].written_ms, None, "on disk too");
         }
 
         #[test]
