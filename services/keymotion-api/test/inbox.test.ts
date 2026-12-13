@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { handle, type Env } from "../src/index";
-import { clean, fenced, groupKey, ISSUES_PER_DAY, openIssues, parseReply, restGitHub, takeReplies, type Comment, type GitHub } from "../src/inbox";
+import { clean, CLEARED, clearForgotten, fenced, groupKey, ISSUES_PER_DAY, openIssues, parseReply, restGitHub, takeReplies, type Comment, type GitHub } from "../src/inbox";
 import { sha256Hex } from "../src/validate";
 import { fakeD1, fakeEvents } from "./fakes";
 
@@ -9,7 +9,7 @@ const KEY = "k".repeat(43);
 
 function fakeGitHub() {
   const issues: { number: number; title: string; body: string; labels: string[] }[] = [];
-  const comments: { issue: number; body: string }[] = [];
+  const comments: { id: number; issue: number; body: string }[] = [];
   let incoming: Comment[] = [];
   const gh: GitHub = {
     async createIssue(title, body, labels) {
@@ -17,7 +17,17 @@ function fakeGitHub() {
       return issues.length;
     },
     async comment(issue, body) {
-      comments.push({ issue, body });
+      comments.push({ id: 100 + comments.length, issue, body });
+    },
+    async issue(number) {
+      const i = issues.find((x) => x.number === number)!;
+      return { body: i.body, comments: comments.filter((c) => c.issue === number).map((c) => ({ id: c.id, body: c.body })) };
+    },
+    async editIssue(number, body) {
+      issues.find((x) => x.number === number)!.body = body;
+    },
+    async editComment(id, body) {
+      comments.find((c) => c.id === id)!.body = body;
     },
     async commentsSince(since) {
       return incoming.filter((c) => c.createdAt > since);
@@ -118,5 +128,25 @@ describe("safety of what goes to GitHub", () => {
     const h = calls[0].init.headers as Record<string, string>;
     expect(h.authorization).toBe("Bearer t0ken");
     expect(h["x-github-api-version"]).toBe("2022-11-28");
+  });
+});
+
+describe("delete my data", () => {
+  it("deletes the key holder's reports and clears what GitHub carried, nobody else's", async () => {
+    const { env, send } = await setup();
+    const { gh, issues, comments } = fakeGitHub();
+    await send("KM-AAAA-0001", "Mine", { errorKey: "err.save", email: "me@x.co" });
+    await send("KM-AAAA-0002", "Theirs", { errorKey: "err.save" });
+    await openIssues(env.DB, gh);
+    const call = (key: string) =>
+      handle(new Request("https://api.test/v1/forget", { method: "POST", headers: UA, body: JSON.stringify({ device: "KM-AAAA-0001", key }) }), env);
+    expect(await (await call("x".repeat(43))).json()).toEqual({ ok: true, deleted: 0 });
+    expect(await (await call(KEY)).json()).toEqual({ ok: true, deleted: 1 });
+    expect(await clearForgotten(env.DB, gh)).toBe(1);
+    expect(issues[0].body).toBe(CLEARED);
+    expect(comments[0].body).toContain("KM-AAAA-0002");
+    const left = await env.DB.prepare("SELECT device, email FROM reports").all<{ device: string; email: string | null }>();
+    expect(left.results).toEqual([{ device: "KM-AAAA-0002", email: null }]);
+    expect(await clearForgotten(env.DB, gh)).toBe(0);
   });
 });
