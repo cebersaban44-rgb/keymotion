@@ -958,6 +958,12 @@ mod tests {
     }
 
     #[test]
+    fn only_ff13_turns_its_screen_to_the_clock_when_the_clock_is_set() {
+        assert!(family::clock_shows_clock_page(Protocol::SonixFf13));
+        assert!(!family::clock_shows_clock_page(Protocol::AjazzAa), "not known on the AA family");
+    }
+
+    #[test]
     fn the_mirror_reads_through_the_driver() {
         let leds = [(1u8, [0x20u8, 0x40u8, 0x60u8]), (33, [0, 0x10, 0])];
         let fake = Fake { colors: Some(table(&leds)), ..Fake::default() };
