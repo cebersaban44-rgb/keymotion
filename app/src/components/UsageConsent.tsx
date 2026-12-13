@@ -14,6 +14,7 @@ import { useApp } from "../lib/store";
 import { usageSent, useUsage } from "../lib/usage";
 import { Row, secondaryButton } from "./BackupCard";
 import { Toggle } from "./controls";
+import { ReportRows } from "./MyReports";
 
 function WhatIsSent() {
   const t = useT();
@@ -180,6 +181,7 @@ export function UsageRows() {
           {t("settings.usage.sent.show")}
         </button>
       </Row>
+      <ReportRows />
       <AnimatePresence>{sent && <SentDialog items={sent} onClose={() => setSent(null)} />}</AnimatePresence>
     </>
   );

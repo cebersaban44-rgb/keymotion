@@ -14,6 +14,10 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Eklenenler
 
+- **Raporlarım ve Verilerimi sil:** Ayarlar › Hakkında, bu bilgisayardan
+  gönderdiğiniz raporları cevaplarımızla birlikte listeler; yeni bir cevap
+  gelince bir kart haber verir. **Verilerimi sil**, raporlarınızı,
+  cevaplarımızı ve e-posta adresinizi sunucudan hemen siler.
 - **Dört adımda sorun bildirme:** ne olduğu (kendi sözlerinizle, hepsi
   isteğe bağlı), gönderilecek her şeyin tamamı, cevabı e-postayla da
   isterseniz bir adres ve Gönder. Rapor Keymotion'ın kendi hizmetine gider;
