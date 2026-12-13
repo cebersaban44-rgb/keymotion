@@ -78,6 +78,10 @@ pub trait Host: Send + Sync {
     /// The lighting, key mapping and macros of the keyboard on the cable, as
     /// this computer recorded them.
     fn keyboard(&self) -> Option<Profile>;
+    /// Bring that record up to the keyboard first: an "AA" keyboard is read
+    /// again, so a change made in another program since the last read is
+    /// what the copy to go back to holds (plan D4). Nothing by default.
+    fn reread(&self) {}
     /// Write `profile`'s lighting, key mapping and macros (not the screen);
     /// the number of parts written (0: the keyboard had them).
     fn write(&self, profile: &Profile) -> Result<u32, String>;
@@ -640,6 +644,7 @@ impl AutoProfiles {
             return;
         }
         // Unknown: there is nothing to compare with or go back to.
+        host.reread();
         let Some(keyboard) = host.keyboard() else { return };
         let copy = match check_copy(stored_back, &keyboard) {
             Kept::OtherKeyboard => {

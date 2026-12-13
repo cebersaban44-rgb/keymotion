@@ -902,6 +902,13 @@ impl autoprofile::Host for AutoHost {
         Some(profile)
     }
 
+    fn reread(&self) {
+        let device = self.app.state::<Arc<DeviceHandle>>();
+        if let Err(e) = device.call(Request::RereadKeyboard) {
+            tracing::debug!("keyboard not read again before a per-app profile: {e}");
+        }
+    }
+
     fn keyboard(&self) -> Option<profiles::Profile> {
         let model = usb_model(&self.app)?;
         let current = profile_current(&self.app, &model).ok()?;

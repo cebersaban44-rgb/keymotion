@@ -687,6 +687,10 @@ fn the_device_information_reports_what_is_known() {
     assert_eq!(device_report(&DeviceInfo { tft_max_frames: 146, ..v2 }).screen_max_frames, Some(140));
     assert_eq!(device_report(&DeviceInfo { tft_max_frames: 30, ..v2 }).screen_max_frames, Some(30));
     assert_eq!(device_report(&DeviceInfo { battery_level: 0xFF, ..i }).battery, None);
+    // Macro memory for the editor: firmware 769 one page (624), a keyboard
+    // that does not vouch for its size 512.
+    assert_eq!(device_report(&DeviceInfo { macro_space_size: 0x0C00, ..i }).macro_bytes, Some(624));
+    assert_eq!(device_report(&v2).macro_bytes, Some(512));
     // No "waiting for an update" field on firmware 769: the byte changes
     // nothing.
     assert_eq!(device_report(&DeviceInfo { firmware_status: 1, ..i }), device_report(&i));
@@ -874,6 +878,47 @@ impl OutputPort for Noticing {
         }
         self.0.read(timeout_ms)
     }
+}
+
+#[test]
+fn a_keyboard_holding_what_keymotion_had_not_seen_is_backed_up_again() {
+    use backups::Reason::{Changed, FirstConnect};
+    let dir = TempDir::new("seen");
+    let reasons = || backups_in(&dir.0).into_iter().map(|(_, b)| b.reason).collect::<Vec<_>>();
+    let sim = Sim::ak980();
+    let mut d = driver(&sim, Some(&dir.0));
+    assert_eq!(reasons(), [FirstConnect]);
+    let first = backups_in(&dir.0).remove(0).0;
+
+    // Keymotion's own writes are noted: the next connection finds the
+    // keyboard as Keymotion left it, and takes no backup.
+    d.apply_per_key(vec![(led("esc"), [255, 0, 0])], 3).unwrap();
+    drop(d);
+    let d = driver(&sim, Some(&dir.0));
+    assert_eq!(reasons(), [FirstConnect]);
+    assert!(d.read_only().is_none());
+    drop(d);
+
+    // Another keyboard of the same model and firmware (same USB ids): it
+    // holds other colours, so it gets a backup of its own before anything
+    // is written; the first backup stays the first.
+    let other = Sim::ak980();
+    let d = driver(&other, Some(&dir.0));
+    assert_eq!(reasons(), [FirstConnect, Changed]);
+    assert_eq!(backups::first_of(&backups::dir(&dir.0), Sim::usb()), Some(first));
+    let (_, changed) = backups_in(&dir.0).remove(1);
+    assert_eq!(backups::fingerprint(&changed.snapshot), backups::fingerprint(d.kb.snapshot().unwrap()));
+    assert!(d.read_only().is_none(), "writes stay open");
+    drop(d);
+
+    // Seen once, it is the keyboard Keymotion knows now: no third backup.
+    let _d = driver(&other, Some(&dir.0));
+    assert_eq!(reasons(), [FirstConnect, Changed]);
+
+    // A change made in another program shows the same way.
+    other.state().per_key[4] ^= 0x40;
+    let _d = driver(&other, Some(&dir.0));
+    assert_eq!(reasons(), [FirstConnect, Changed, Changed]);
 }
 
 #[test]

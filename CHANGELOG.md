@@ -110,6 +110,19 @@ are only on GitHub. A change that concerns only one of them says so.
 - **One error message, with what to do:** a save that fails says so once,
   in the bar at the bottom, with what to try; an unexpected one has **Report
   the problem** right there instead of a second card in the corner.
+- **Macro memory (firmware 3.01):** the Macros page no longer counts with a
+  fixed 512 bytes. It uses the memory the keyboard reports, up to one flash
+  page (624 bytes on firmware 3.01), so a macro can have up to 155 steps
+  there; a keyboard that reports less gets less.
+- **A second keyboard of the same model (firmware 3.01):** Keymotion now
+  backs up a keyboard again before writing to it whenever it holds other
+  keys, colors or macros than Keymotion last saw on that model, as a second
+  keyboard or changes made in AJAZZ's tool do. Before, only the first
+  keyboard of a model got a backup. Connection lists it as **When its
+  settings were different**.
+- **Per-app profiles after changes in AJAZZ's tool (firmware 3.01):** before a
+  written switch Keymotion reads the keyboard's keys and macros again, so
+  going back puts back what the keyboard really held.
 - **AJAZZ's advanced keys (firmware 3.01):** keys set up in AJAZZ's web tool
   as advanced keys (Mod-Tap, Toggle or SOCD, for example) no longer stop
   Keymotion from saving anything to the keyboard. Keymotion leaves those keys

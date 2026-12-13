@@ -563,7 +563,7 @@ pub mod family {
             speed: levels,
             macro_budget: match protocol {
                 Protocol::SonixFf13 => MacroBudgetRule::Ff13,
-                Protocol::AjazzAa => MacroBudgetRule::Aa512,
+                Protocol::AjazzAa => MacroBudgetRule::Aa,
             },
             screen: screen_limits(protocol, device),
             key_actions: match protocol {
@@ -986,10 +986,7 @@ mod tests {
         assert_eq!(max(Some(&report(Some(120)))), 120);
         assert_eq!(max(Some(&report(Some(142)))), 140, "never above the app's limit");
         assert_eq!(max(Some(&report(Some(1)))), 1, "an untried firmware without a limit: a still picture");
-        assert_eq!(
-            family::limits(Protocol::AjazzAa, Some(0x0301), None).macro_budget,
-            crate::dto::MacroBudgetRule::Aa512
-        );
+        assert_eq!(family::limits(Protocol::AjazzAa, Some(0x0301), None).macro_budget, crate::dto::MacroBudgetRule::Aa);
     }
 
     #[test]
