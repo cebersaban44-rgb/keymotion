@@ -1,0 +1,139 @@
+// Keymotion's Worker. Routes (all versioned):
+//   GET  /v1/health        → { ok, stage }
+//   POST /v1/events        usage events → Analytics Engine (no IP, country from the edge)
+//   POST /v1/reports       a report → D1 (EU); the issue in keymotion-inbox comes with the cron
+//   GET  /v1/inbox         the signed document everyone downloads (announcements, kill switches…)
+//   POST /v1/inbox/mine    a device's replies, for the holder of its inbox key
+// Only the app talks to it: requests without a "Keymotion/<version>" user
+// agent are refused (Cloudflare also turns away default library agents).
+
+import { checkEvents, checkReport, sha256Hex, type EventBatch, type Report } from "./validate";
+
+export interface Env {
+  DB: D1Database;
+  /** Missing until Analytics Engine is on for the account: events are then refused (503), nothing else changes. */
+  EVENTS?: AnalyticsEngineDataset;
+  STAGE: string;
+}
+
+/** Limits (Konu 2.9). */
+export const REPORTS_PER_DEVICE_PER_DAY = 5;
+export const SAME_REPORT_HOURS = 24;
+
+const json = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  });
+
+const today = (now: Date): string => now.toISOString().slice(0, 10);
+
+async function readJson(req: Request, maxBytes: number): Promise<unknown> {
+  const len = Number(req.headers.get("content-length") ?? "0");
+  if (len > maxBytes) throw new Error("too large");
+  const text = await req.text();
+  if (new TextEncoder().encode(text).length > maxBytes) throw new Error("too large");
+  return JSON.parse(text);
+}
+
+/** One data point per event: blobs are text columns, the index is the sampling key. */
+export function eventPoints(batch: EventBatch, country: string): AnalyticsEngineDataPoint[] {
+  return batch.events.map((e) => ({
+    indexes: [batch.device],
+    blobs: [e.name, e.feature ?? "", e.bucket ?? "", e.value ?? "", batch.version, batch.channel, batch.locale, country],
+    doubles: [1],
+  }));
+}
+
+async function bump(db: D1Database, name: string, day: string): Promise<number> {
+  const row = await db
+    .prepare(
+      "INSERT INTO counters (name, day, value) VALUES (?1, ?2, 1) ON CONFLICT (name, day) DO UPDATE SET value = value + 1 RETURNING value",
+    )
+    .bind(name, day)
+    .first<{ value: number }>();
+  return row?.value ?? 1;
+}
+
+export async function storeReport(db: D1Database, r: Report, country: string, now: Date): Promise<Response> {
+  if (await db.prepare("SELECT 1 FROM switches WHERE name = 'reports_paused'").first()) {
+    return json({ ok: false, error: "paused" }, 503);
+  }
+  const bodyHash = await sha256Hex(r.body);
+  const since = new Date(now.getTime() - SAME_REPORT_HOURS * 3600_000).toISOString();
+  const same = await db
+    .prepare("SELECT id FROM reports WHERE device = ?1 AND body_hash = ?2 AND created_at > ?3 LIMIT 1")
+    .bind(r.device, bodyHash, since)
+    .first<{ id: number }>();
+  if (same) return json({ ok: true, id: same.id, duplicate: true });
+  const count = await bump(db, `reports:${r.device}`, today(now));
+  if (count > REPORTS_PER_DEVICE_PER_DAY) return json({ ok: false, error: "too many reports today" }, 429);
+  const row = await db
+    .prepare(
+      `INSERT INTO reports (created_at, device, inbox_hash, kind, locale, app_version, channel, country, model, firmware,
+         fingerprint, error_key, body, body_hash, email, notify_supported)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) RETURNING id`,
+    )
+    .bind(
+      now.toISOString(), r.device, r.inboxHash, r.kind, r.locale, r.version, r.channel, country,
+      r.model ?? null, r.firmware ?? null, r.fingerprint ?? null, r.errorKey ?? null,
+      r.body, bodyHash, r.email ?? null, r.notifySupported ? 1 : 0,
+    )
+    .first<{ id: number }>();
+  return json({ ok: true, id: row?.id });
+}
+
+export async function myReplies(db: D1Database, raw: unknown): Promise<Response> {
+  const body = raw as { device?: unknown; key?: unknown };
+  if (typeof body?.device !== "string" || typeof body?.key !== "string" || body.key.length < 32 || body.key.length > 200) {
+    return json({ ok: false, error: "bad request" }, 400);
+  }
+  const hash = await sha256Hex(body.key);
+  const { results } = await db
+    .prepare(
+      `SELECT r.id AS report, r.kind, r.created_at AS sent, r.status, p.body AS reply, p.created_at AS answered, p.solved_in AS solvedIn
+       FROM reports r LEFT JOIN replies p ON p.report_id = r.id
+       WHERE r.device = ?1 AND r.inbox_hash = ?2 ORDER BY r.id, p.id`,
+    )
+    .bind(body.device, hash)
+    .all();
+  return json({ ok: true, items: results });
+}
+
+export async function handle(req: Request, env: Env, now = new Date()): Promise<Response> {
+  const url = new URL(req.url);
+  if (url.pathname === "/v1/health") return json({ ok: true, stage: env.STAGE });
+  if (!/^Keymotion\/\d+\.\d+\.\d+/.test(req.headers.get("user-agent") ?? "")) return json({ ok: false, error: "client" }, 403);
+  const country = (req as Request & { cf?: { country?: string } }).cf?.country ?? "";
+  try {
+    if (req.method === "POST" && url.pathname === "/v1/events") {
+      const checked = checkEvents(await readJson(req, 16 * 1024));
+      if (!checked.ok) return json({ ok: false, error: checked.error }, 400);
+      if (!env.EVENTS) return json({ ok: false, error: "events off" }, 503);
+      for (const p of eventPoints(checked.value, country)) env.EVENTS.writeDataPoint(p);
+      return json({ ok: true, stored: checked.value.events.length });
+    }
+    if (req.method === "POST" && url.pathname === "/v1/reports") {
+      const checked = checkReport(await readJson(req, 80 * 1024));
+      if (!checked.ok) return json({ ok: false, error: checked.error }, 400);
+      return await storeReport(env.DB, checked.value, country, now);
+    }
+    if (req.method === "GET" && url.pathname === "/v1/inbox") {
+      const doc = await env.DB.prepare("SELECT body, sig FROM public_docs WHERE name = 'inbox'").first<{ body: string; sig: string }>();
+      return doc ? json({ body: doc.body, sig: doc.sig }) : new Response(null, { status: 204 });
+    }
+    if (req.method === "POST" && url.pathname === "/v1/inbox/mine") {
+      return await myReplies(env.DB, await readJson(req, 2 * 1024));
+    }
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "error";
+    return json({ ok: false, error: message === "too large" ? message : "bad request" }, message === "too large" ? 413 : 400);
+  }
+  return json({ ok: false, error: "not found" }, 404);
+}
+
+export default {
+  fetch: (req: Request, env: Env) => handle(req, env),
+  // Hourly: replies from keymotion-inbox (needs the GitHub token secret; next step).
+  scheduled: async () => {},
+} satisfies ExportedHandler<Env>;

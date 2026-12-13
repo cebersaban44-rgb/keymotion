@@ -54,6 +54,18 @@ updates:
       site-minor-patch:
         update-types: [minor, patch]
 
+  # The Worker (services/keymotion-api).
+  - package-ecosystem: npm
+    directory: /services/keymotion-api
+    target-branch: develop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      api-minor-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: github-actions
     directory: /
     target-branch: develop

@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { handle, REPORTS_PER_DEVICE_PER_DAY, type Env } from "../src/index";
+import { checkEvents, checkReport, sha256Hex } from "../src/validate";
+import { fakeD1, fakeEvents } from "./fakes";
+
+const UA = { "user-agent": "Keymotion/1.4.0 (Windows)" };
+const app = { device: "KM-7Q4F-K2XM", version: "1.4.0", channel: "github", locale: "tr" } as const;
+
+function env() {
+  const events = fakeEvents();
+  return { env: { DB: fakeD1(), EVENTS: events, STAGE: "test" } satisfies Env, events };
+}
+
+const post = (path: string, body: unknown, headers: Record<string, string> = UA) =>
+  new Request(`https://api.test${path}`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) });
+
+describe("events", () => {
+  it("accepts known events and writes one point each, without the IP", async () => {
+    const { env: e, events } = env();
+    const req = post("/v1/events", { v: 1, ...app, events: [{ name: "active", value: "known" }, { name: "feature", feature: "lighting.effect", bucket: "5m-30m" }] });
+    const res = await handle(req, e);
+    expect(res.status).toBe(200);
+    expect(events.points).toHaveLength(2);
+    expect(events.points[1].blobs?.slice(0, 3)).toEqual(["feature", "lighting.effect", "5m-30m"]);
+    expect(JSON.stringify(events.points)).not.toMatch(/\d+\.\d+\.\d+\.\d+.*\d+\.\d+\.\d+\.\d+/);
+  });
+
+  it("refuses unknown names, features, fields and devices", () => {
+    expect(checkEvents({ v: 1, ...app, events: [{ name: "keystrokes" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, events: [{ name: "feature", feature: "not.a.feature" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, events: [{ name: "feature" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, events: [{ name: "active", path: "C:\\Users\\x" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, user: "x", events: [{ name: "active" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, device: "KM-ILOU-0000", events: [{ name: "active" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, events: [{ name: "error", value: "has spaces in it" }] }).ok).toBe(false);
+  });
+
+  it("refuses events while Analytics Engine is not bound", async () => {
+    const { env: e } = env();
+    const res = await handle(post("/v1/events", { v: 1, ...app, events: [{ name: "active" }] }), { ...e, EVENTS: undefined });
+    expect(res.status).toBe(503);
+  });
+
+  it("only answers the app", async () => {
+    const { env: e } = env();
+    const res = await handle(post("/v1/events", { v: 1, ...app, events: [{ name: "active" }] }, { "user-agent": "curl/8" }), e);
+    expect(res.status).toBe(403);
+    expect((await handle(new Request("https://api.test/v1/health"), e)).status).toBe(200);
+  });
+});
+
+describe("reports and replies", () => {
+  const inboxKey = "k".repeat(43);
+  const report = async (body = "Lights stay off after saving.") => ({
+    v: 1, ...app, inboxHash: await sha256Hex(inboxKey), kind: "problem", body, errorKey: "err.save",
+  });
+
+  it("stores a report once per day for the same text and limits per device", async () => {
+    const { env: e } = env();
+    const first = await (await handle(post("/v1/reports", await report()), e)).json<{ id: number }>();
+    expect(first.id).toBe(1);
+    const again = await (await handle(post("/v1/reports", await report()), e)).json<{ duplicate?: boolean }>();
+    expect(again.duplicate).toBe(true);
+    for (let i = 1; i < REPORTS_PER_DEVICE_PER_DAY; i++) {
+      expect((await handle(post("/v1/reports", await report(`text ${i}`)), e)).status).toBe(200);
+    }
+    expect((await handle(post("/v1/reports", await report("one too many")), e)).status).toBe(429);
+  });
+
+  it("gives replies only to the inbox key's holder", async () => {
+    const { env: e } = env();
+    await handle(post("/v1/reports", await report()), e);
+    await e.DB.prepare("INSERT INTO replies (report_id, created_at, comment_id, body) VALUES (1, '2026-12-13T10:00:00Z', 99, 'Fixed in 1.4.1')").run();
+    const mine = await (await handle(post("/v1/inbox/mine", { device: app.device, key: inboxKey }), e)).json<{ items: { reply: string }[] }>();
+    expect(mine.items[0].reply).toBe("Fixed in 1.4.1");
+    const other = await (await handle(post("/v1/inbox/mine", { device: app.device, key: "x".repeat(43) }), e)).json<{ items: unknown[] }>();
+    expect(other.items).toHaveLength(0);
+  });
+
+  it("checks report fields", async () => {
+    expect(checkReport({ ...(await report()), kind: "spam" }).ok).toBe(false);
+    expect(checkReport({ ...(await report()), body: "x".repeat(70 * 1024) }).ok).toBe(false);
+    expect(checkReport({ ...(await report()), email: "not an address" }).ok).toBe(false);
+    expect(checkReport({ ...(await report()), ip: "1.2.3.4" }).ok).toBe(false);
+  });
+
+  it("stops taking reports while paused", async () => {
+    const { env: e } = env();
+    await e.DB.prepare("INSERT INTO switches (name, on_since) VALUES ('reports_paused', '2026-12-13')").run();
+    expect((await handle(post("/v1/reports", await report()), e)).status).toBe(503);
+  });
+});
+
+describe("inbox", () => {
+  it("serves the signed document as stored, or nothing", async () => {
+    const { env: e } = env();
+    expect((await handle(new Request("https://api.test/v1/inbox", { headers: UA }), e)).status).toBe(204);
+    await e.DB.prepare("INSERT INTO public_docs (name, body, sig, updated_at) VALUES ('inbox', '{\"v\":1}', 'c2ln', 'now')").run();
+    const doc = await (await handle(new Request("https://api.test/v1/inbox", { headers: UA }), e)).json<{ body: string; sig: string }>();
+    expect(doc).toEqual({ body: '{"v":1}', sig: "c2ln" });
+  });
+});

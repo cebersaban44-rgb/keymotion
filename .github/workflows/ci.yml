@@ -205,6 +205,36 @@ jobs:
       - name: cargo deny
         run: cargo deny --locked check
 
+  # The Worker (services/keymotion-api): types and tests. Deploys are by hand
+  # (`pnpm deploy:staging`, then `pnpm deploy`) until a release workflow does them.
+  api:
+    name: Worker (keymotion-api)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: services/keymotion-api/package.json
+          cache: true
+          cache_dependency_path: services/keymotion-api/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm --dir services/keymotion-api install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm --dir services/keymotion-api typecheck
+
+      - name: Test
+        run: pnpm --dir services/keymotion-api test
+
   # The documentation site (site/, published by pages.yml): it must build, and
   # the build fails on a broken internal link.
   site:
