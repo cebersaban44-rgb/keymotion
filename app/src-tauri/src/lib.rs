@@ -1198,18 +1198,27 @@ fn keymap_state(device: Device<'_>, record_id: String) -> KeymapState {
 
 /// Write one keymap layer of the USB keyboard (flash write) and record it.
 /// The whole layer is replaced: keys not listed go back to the default.
+/// `skip_key_check`: "Save anyway" after the held-key warning.
 #[tauri::command]
 async fn apply_keymap(
     device: Device<'_>,
     layer: KeymapLayer,
     assignments: Vec<KeyAssignment>,
     base: Option<String>,
+    skip_key_check: Option<bool>,
 ) -> Result<KeymapState, String> {
     tracing::debug!(?layer, keys = assignments.len(), "ipc: apply_keymap");
     let entries = assignments.into_iter().map(|a| (a.led, a.action.into())).collect();
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyKeymap { layer: layer.into(), entries, base, by: FeatureId::Keymap, reply })
+        handle.call(|reply| Request::ApplyKeymap {
+            layer: layer.into(),
+            entries,
+            base,
+            check_keys: skip_key_check != Some(true),
+            by: FeatureId::Keymap,
+            reply,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1227,18 +1236,25 @@ fn macros_state(device: Device<'_>, record_id: String) -> MacrosState {
 
 /// Write every macro of the USB keyboard (flash write) and record them.
 /// Slot `i` is macro `i`; `null` leaves a slot unused so later slots keep
-/// their numbers.
+/// their numbers. `skip_key_check`: as for [`apply_keymap`].
 #[tauri::command]
 async fn apply_macros(
     device: Device<'_>,
     slots: Vec<Option<MacroInfo>>,
     base: Option<String>,
+    skip_key_check: Option<bool>,
 ) -> Result<MacrosState, String> {
     tracing::debug!(slots = slots.len(), "ipc: apply_macros");
     let slots = slots.into_iter().map(|m| m.map(Into::into)).collect();
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyMacros { slots, base, by: FeatureId::Macros, reply })
+        handle.call(|reply| Request::ApplyMacros {
+            slots,
+            base,
+            check_keys: skip_key_check != Some(true),
+            by: FeatureId::Macros,
+            reply,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1912,11 +1928,17 @@ impl profiles::Writer for DeviceWriter<'_> {
         layer: kb_protocol::sonix::keymap::Layer,
         entries: Vec<(u8, kb_protocol::sonix::keymap::KeyAction)>,
     ) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyKeymap { layer, entries, base: None, by: self.by, reply }).map(|_| ())
+        // Profiles are not checked for held keys: the editors' save bars
+        // are where the warning and "Save anyway" are.
+        self.device
+            .call(|reply| Request::ApplyKeymap { layer, entries, base: None, check_keys: false, by: self.by, reply })
+            .map(|_| ())
     }
 
     fn macros(&mut self, slots: Vec<Option<settings::StoredMacro>>) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyMacros { slots, base: None, by: self.by, reply }).map(|_| ())
+        self.device
+            .call(|reply| Request::ApplyMacros { slots, base: None, check_keys: false, by: self.by, reply })
+            .map(|_| ())
     }
 
     fn lighting_stored(&mut self, l: &profiles::ProfileLighting) -> Result<(), String> {

@@ -62,6 +62,15 @@ test("the wait after a cut upload, in whole seconds", () => {
   assert.equal(uploadWaitSeconds("screen upload stopped"), null);
 });
 
+test("a key held before a write names the keys and is the user's to fix", () => {
+  const raw = "a key looks held, so nothing was written: a macro may be playing on the keyboard (Ctrl, Shift)";
+  assert.deepEqual(errorRule(raw), { key: "err.stuckKey", vars: { keys: "Ctrl, Shift" } });
+  assert.deepEqual(errorRule("a key looks held, so nothing was written").vars, { keys: "Ctrl" });
+  assert.ok(EXPECTED.has("err.stuckKey"));
+  // A failed macro save on "04 xx" (the byte sum differs) says what to try.
+  assert.equal(errorRule("keyboard received different data (checksum 0x0000, expected 0x03D3)").key, "err.verify");
+});
+
 test("the beta's issue form names the model and firmware as the docs do", () => {
   assert.deepEqual(betaIssue("AJAZZ AK980 PRO", "3.01"), {
     title: "[Keyboard] AJAZZ AK980 PRO firmware 3.01",

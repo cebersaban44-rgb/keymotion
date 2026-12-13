@@ -24,7 +24,7 @@ A macro plays a sequence of key presses and mouse clicks with a single key of th
 
 </Steps>
 
-System shortcuts such as the Windows key and Alt+Tab cannot be recorded. Holding a key down records one press, not repeats. Keys still held when you stop get a release step of their own, so the macro never leaves a key down. Mouse clicks are not recorded; you add them with buttons, as below.
+System shortcuts such as the Windows key and Alt+Tab cannot be recorded; keys you press together with the Windows key are left out too. Holding a key down records one press, not repeats. Keys still held when you stop get a release step of their own, so the macro never leaves a key down. Mouse clicks are not recorded; you add them with buttons, as below.
 
 ## Edit the steps
 
@@ -40,6 +40,10 @@ Under the list you see the number of steps and how long the macro takes to play.
 ## Save the macros
 
 The bottom bar counts your changes, for example **1 macro changed**, and a dot in the list marks each changed macro. **Save to keyboard** writes all your macros to the keyboard at once. **Revert** drops every change that is not saved yet.
+
+On the AK980 PRO with firmware 1.06, live lighting (music mode, agent lights, the focus timer and the like) pauses for a few seconds while the macros are saved, and comes back by itself afterwards. The keyboard takes no macros while live lighting runs.
+
+When you save macros or keys to that keyboard, Keymotion checks that Windows doesn't see Ctrl, Shift, Alt or Win held down. If it does, a macro may still be playing on the keyboard, so nothing is written yet and the bar warns: "Ctrl looks held down; a macro may be playing on the keyboard. Press the macro's key once more, then save." **Save to keyboard** checks again; **Save anyway** saves without checking, for example when you were holding the key yourself. If the key stays held even after you stop the macro, see [A key stays held down](/keymotion/help/recovery/#a-key-stays-held-down).
 
 <Aside type="note" title="What the list shows">
 Macros and their names can't be read back from the keyboard, so the list shows what you last saved from Keymotion and when. Saving replaces every macro on the keyboard, including any saved with other software.
@@ -70,13 +74,15 @@ The playback modes:
 
 On AJAZZ's firmware 3.01 (beta), a macro that is playing stops whenever Keymotion sends the keyboard something other than live lighting: when it saves something to the keyboard, sets its clock, restores a backup, connects to the keyboard, or checks the battery (once when it connects, then only while the window shows the Overview page or the Effects tab of the Lighting page, at most every 5 minutes). Live lighting and watching the keys live don't stop it. Press the key again to start the macro over. If a macro stops between pressing and releasing a mouse button, that button can stay held until you click it.
 
+On the AK980 PRO with firmware 1.06, **While held** isn't offered: the keyboard doesn't stop such a macro when you let go of the key, only when you press it again, which is what **Until pressed again** does. A key that was set to it before says so under **Playback**. Firmware 3.01 doesn't have it either.
+
 A macro you haven't saved yet shows **Not saved** in this list. Back on the **Macros** page, **Assigned to** lists the keys that play the selected macro; keys on the Fn layer appear as "Fn + key".
 
 ## Keyboard memory
 
 **Keyboard memory**, at the top right of the page, shows how much of the keyboard's macro memory your macros use. Each step and each macro takes the same share, and there is room for 337 in total: one macro can have 336 steps, and ten macros can share 327. You can have up to 100 macros, M1 to M100.
 
-On AJAZZ's firmware 3.01 (beta), the keyboard has less macro memory, and the bar counts by that firmware's rule: one macro can have up to 127 steps there, and there can be at most 99 macros. **While held** isn't offered there.
+On AJAZZ's firmware 3.01 (beta), the keyboard has less macro memory, and the bar counts by that firmware's rule: one macro can have up to 127 steps there, and there can be at most 99 macros.
 
 When the macros don't fit, the bar turns red, **Save to keyboard** is off and the bottom bar says "The macros do not fit in keyboard memory. Delete some steps."
 
