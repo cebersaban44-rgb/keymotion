@@ -54,6 +54,9 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
   const locale = useApp((s) => s.locale);
   const currentPage = useApp((s) => s.page);
   const keyboard = request.kind === "keyboard";
+  // The test guide's results and a new firmware's details already say what
+  // they are: step 1 only asks for anything to add.
+  const simple = !keyboard && (request.reportKind === "guide" || request.reportKind === "firmware");
   const [step, setStep] = useState<Step>(1);
   // Step 1.
   const [what, setWhat] = useState("");
@@ -110,13 +113,13 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
       if (model.trim()) lines.push(`Keyboard name (from the user): ${model.trim()}`);
       if (wants.size) lines.push(`Would use: ${[...wants].join(", ")}`);
       lines.push(`Tell me when it's supported: ${notify ? "yes" : "no"}`);
-    } else {
+    } else if (!simple) {
       lines.push(`What they were doing: ${page === "other" ? "something else" : `the ${page} page`}`);
       if (often) lines.push(`How often: ${often}`);
     }
     if (what.trim()) lines.push("", "In their words:", what.trim());
     return lines.join("\n");
-  }, [keyboard, model, wants, notify, page, often, what]);
+  }, [keyboard, simple, model, wants, notify, page, often, what]);
   // Without the details (they couldn't be read) the user's own answers still go.
   const details = diagFailed ? "(Keymotion couldn't read its details for this report.)" : diag;
   const body = details === null ? null : `${head}\n\n${keyboard || logs || diagFailed ? details : withoutLogs(details)}`.trim();
@@ -218,7 +221,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
               <MessageSquareWarning size={17} aria-hidden />
             </span>
             <h2 id="report-title" className="subtitle flex-1 pt-1">
-              {t(keyboard ? "report.keyboard.title" : "report.title")}
+              {t(keyboard ? "report.keyboard.title" : simple ? (request.reportKind === "guide" ? "guide.share" : "catch.send") : "report.title")}
             </h2>
             <button
               type="button"
@@ -282,7 +285,22 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
             </div>
           )}
 
-          {step === 1 && !keyboard && (
+          {step === 1 && simple && (
+            <div className="flex flex-col gap-3.5" data-report-step="1" data-report-simple={request.reportKind}>
+              <label className="flex flex-col gap-1.5 text-[13px]">
+                {t("report.more")}
+                <textarea
+                  className={`${FIELD} min-h-[84px] resize-y py-2`}
+                  value={what}
+                  onChange={(e) => setWhat(e.target.value)}
+                  maxLength={4000}
+                  autoFocus
+                />
+              </label>
+            </div>
+          )}
+
+          {step === 1 && !keyboard && !simple && (
             <div className="flex flex-col gap-3.5" data-report-step="1">
               <label className="flex flex-col gap-1.5 text-[13px]">
                 {t("report.what.optional")}

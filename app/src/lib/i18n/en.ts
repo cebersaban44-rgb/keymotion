@@ -1581,6 +1581,7 @@ export const en = {
   "report.kb.wants": "What would you use most?",
   "report.kb.notify": "Tell me when my keyboard is supported",
   "report.what.optional": "What happened? (optional)",
+  "report.more": "Anything to add? (optional)",
   "report.what.placeholder": "I pressed Save and the lights didn't change",
   "report.doing": "What were you doing?",
   "report.doing.other": "Something else",

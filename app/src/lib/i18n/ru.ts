@@ -1545,6 +1545,7 @@ export const ru: Partial<Messages> = {
   "report.kb.wants": "Что вы будете использовать чаще всего?",
   "report.kb.notify": "Сообщить, когда моя клавиатура будет поддерживаться",
   "report.what.optional": "Что случилось? (необязательно)",
+  "report.more": "Хотите что-то добавить? (необязательно)",
   "report.what.placeholder": "Нажал «Сохранить», а подсветка не изменилась",
   "report.doing": "Что вы делали?",
   "report.doing.other": "Что-то другое",

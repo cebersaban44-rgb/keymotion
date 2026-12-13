@@ -34,9 +34,12 @@ interface CatchStore {
   reading: Record<string, boolean>;
   /** The keyboard didn't answer, by keyboard id (this session). */
   readFailed: Record<string, boolean>;
+  /** What each keyboard said, by keyboard id (the backend lists it with
+   *  the keyboard too; this shows it at once). */
+  read: Record<string, IdentityInfo>;
 }
 
-export const useCatch = create<CatchStore>(() => ({ dismissed: load(), reading: {}, readFailed: {} }));
+export const useCatch = create<CatchStore>(() => ({ dismissed: load(), reading: {}, readFailed: {}, read: {} }));
 
 export function dismissCard(fingerprint: string) {
   const dismissed = [...useCatch.getState().dismissed.filter((f) => f !== fingerprint), fingerprint];
@@ -57,7 +60,9 @@ export function cardsBack(fingerprints: string[]) {
 export async function askIdentity(id: string): Promise<IdentityInfo | null> {
   useCatch.setState((s) => ({ reading: { ...s.reading, [id]: true }, readFailed: { ...s.readFailed, [id]: false } }));
   try {
-    return await readIdentity(id);
+    const info = await readIdentity(id);
+    useCatch.setState((s) => ({ read: { ...s.read, [id]: info } }));
+    return info;
   } catch (e) {
     console.error("identity not read", e);
     useCatch.setState((s) => ({ readFailed: { ...s.readFailed, [id]: true } }));

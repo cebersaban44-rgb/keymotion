@@ -1573,6 +1573,7 @@ export const tr: Messages = {
   "report.kb.wants": "En çok neyi kullanmak istersiniz?",
   "report.kb.notify": "Klavyem desteklenince haber ver",
   "report.what.optional": "Ne oldu? (isteğe bağlı)",
+  "report.more": "Eklemek istediğiniz bir şey var mı? (isteğe bağlı)",
   "report.what.placeholder": "Kaydet'e bastım, ışıklar değişmedi",
   "report.doing": "Ne yapıyordunuz?",
   "report.doing.other": "Başka bir şey",

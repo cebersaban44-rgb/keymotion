@@ -1542,6 +1542,7 @@ export const zhCN: Partial<Messages> = {
   "report.kb.wants": "你最想用什么功能？",
   "report.kb.notify": "我的键盘获得支持时通知我",
   "report.what.optional": "发生了什么？（可选）",
+  "report.more": "还有要补充的吗？（可选）",
   "report.what.placeholder": "我按了保存，灯光没有变化",
   "report.doing": "你当时在做什么？",
   "report.doing.other": "其他",

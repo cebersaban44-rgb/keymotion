@@ -33,9 +33,10 @@ export function sendUnknownDetails(k: UnsupportedKeyboard, reportKind: "unsuppor
 function Identity({ k }: { k: UnsupportedKeyboard }) {
   const t = useT();
   const reading = useCatch((s) => s.reading[k.id] ?? false);
+  const kept = useCatch((s) => s.read[k.id]);
   const failed = useCatch((s) => s.readFailed[k.id] ?? false) || k.identityFailed;
   if (!k.aaShaped) return null;
-  const i = k.identity;
+  const i = k.identity ?? kept ?? null;
   return (
     <div className="mt-1 border-t border-line pt-3" data-identity={i ? "read" : failed ? "failed" : "ask"}>
       {i ? (
