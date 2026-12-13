@@ -281,7 +281,7 @@ export function budgetUsed(slots: Slots, rule: MacroBudgetRule = "ff13", fixed: 
   // Macros made in another program take memory too (and are kept).
   const steps = used.reduce((n, m) => n + (m?.steps.length ?? 0), 0) + fixed.reduce((n, f) => n + f.steps, 0);
   const macros = used.filter((m) => m !== null).length + fixed.length;
-  return rule === "aa512" ? (steps + macros) * 4 : (steps + used.length) * 8;
+  return rule === "aa" ? (steps + macros) * 4 : (steps + used.length) * 8;
 }
 
 /** Slots without the macros made in another program (never changed from
@@ -291,10 +291,15 @@ function withoutFixed(slots: Slots, fixed: readonly MacroFixed[]): Slots {
 }
 
 /** The keyboard's macro memory in bytes: the record's (`MacrosState.budget`,
- *  the "04 xx" family's) or 512 in the "AA" family. */
-export function budgetOf(rule: MacroBudgetRule, recordBudget: number): number {
-  return rule === "aa512" ? 512 : recordBudget;
+ *  the "04 xx" family's), or in the "AA" family what the keyboard reports
+ *  (`DeviceReport.macroBytes`, at most one flash page; 512 until it has). */
+export function budgetOf(rule: MacroBudgetRule, recordBudget: number, reported?: number | null): number {
+  return rule === "aa" ? (reported ?? AA_DEFAULT_BYTES) : recordBudget;
 }
+
+/** "AA" macro memory before the keyboard reported its own: what AJAZZ's
+ *  driver writes on every keyboard. */
+const AA_DEFAULT_BYTES = 512;
 
 /** Total play time of a macro, in ms (pauses below the minimum are raised). */
 export function duration(m: MacroInfo, minDelayMs: number): number {

@@ -3,4 +3,4 @@
 /**
  * How macros count against the keyboard's macro memory.
  */
-export type MacroBudgetRule = "ff13" | "aa512";
+export type MacroBudgetRule = "ff13" | "aa";
