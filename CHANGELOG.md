@@ -16,6 +16,13 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Added
 
+- **Report a problem, in four steps:** what happened (in your words, all
+  optional), everything that will be sent in full, an e-mail address if you
+  also want the reply by e-mail, and Send. The report goes to Keymotion's own
+  service, so there's no GitHub account needed, and only your computer can
+  read our reply. If it can't be sent, **Try again**, **Copy** and **Open on
+  GitHub** are right there. **Request support** for an unsupported keyboard
+  works the same way and adds **Tell me when my keyboard is supported**.
 - **Usage data, as you choose:** once a day Keymotion can send which
   features were used and which errors came up, with a device number made for
   your computer that doesn't know your name. In the EU, the EEA, Switzerland

@@ -1,0 +1,458 @@
+// The report window (plan Konu 2.2): four steps, each with Cancel.
+//   1 What happened (the user's words; a keyboard request: its name, what
+//     they'd use, "tell me when it's supported")
+//   2 Everything that will be sent, in full; "Add the app's recent records"
+//   3 Where the reply goes: in Keymotion, and by e-mail if they want
+//   4 Sent (or why not, with Try again / Copy / Open on GitHub)
+// What the device reads is filled in by itself and can't be edited; our
+// guesses come filled in and can be changed; only the user's own words are
+// asked, and none of them is required.
+
+import { ArrowUpRight, Check, CircleCheck, Copy, Loader2, MessageSquareWarning, X } from "lucide-react";
+import { motion } from "motion/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReportDraft } from "../bindings/ReportDraft";
+import { copyText } from "../lib/diagnostics";
+import { errorRule } from "../lib/errorRules";
+import { useT, type MessageKey } from "../lib/i18n";
+import { getDiagnostics, inTauri, openIssue, unsupportedReport } from "../lib/ipc";
+import type { ReportRequest } from "../lib/report";
+import { useApp, type PageId } from "../lib/store";
+import { invoke } from "@tauri-apps/api/core";
+
+const PAGES: PageId[] = [
+  "overview", "lighting", "keymap", "macros", "screen", "profiles", "connection",
+  "focus", "gauges", "music", "reminders", "calendar", "games", "agents", "settings",
+];
+const OFTEN = ["once", "sometimes", "always"] as const;
+const WANTS = ["lighting", "screen", "keymap", "macros"] as const;
+type Step = 1 | 2 | 3 | 4;
+const FIELD = "w-full rounded-lg border border-line bg-bg-raise px-3 text-[13px] aria-[invalid=true]:border-danger";
+type Sending = { state: "idle" } | { state: "busy" } | { state: "sent" } | { state: "failed"; error: string };
+
+/** The app's recent log lines are the last part of the diagnostics text. */
+export function withoutLogs(text: string): string {
+  return text.replace(/\n+Last \d+ log lines[\s\S]*$/, "\n");
+}
+
+export function reportKind(r: ReportRequest): ReportDraft["kind"] {
+  if (r.reportKind) return r.reportKind;
+  return r.kind === "keyboard" ? "unsupported" : "problem";
+}
+
+function sendReport(draft: ReportDraft, locale: string): Promise<number> {
+  if (import.meta.env.DEV && !inTauri) {
+    return new Promise((ok, fail) =>
+      setTimeout(() => (new URLSearchParams(location.search).has("reportFail") ? fail(new Error("report offline: test")) : ok(1)), 400),
+    );
+  }
+  return invoke<number>("report_send", { draft, locale });
+}
+
+export function ReportDialog({ request, onClose }: { request: ReportRequest; onClose: () => void }) {
+  const t = useT();
+  const locale = useApp((s) => s.locale);
+  const currentPage = useApp((s) => s.page);
+  const keyboard = request.kind === "keyboard";
+  const [step, setStep] = useState<Step>(1);
+  // Step 1.
+  const [what, setWhat] = useState("");
+  const [page, setPage] = useState<PageId | "other">(currentPage);
+  const [often, setOften] = useState<(typeof OFTEN)[number] | null>(null);
+  const [model, setModel] = useState(request.model ?? "");
+  const [wants, setWants] = useState<Set<(typeof WANTS)[number]>>(new Set());
+  const [notify, setNotify] = useState(true);
+  // Step 2.
+  const [diag, setDiag] = useState<string | null>(null);
+  const [diagFailed, setDiagFailed] = useState(false);
+  const [logs, setLogs] = useState(true);
+  const [copied, setCopied] = useState<"no" | "copied" | "opened" | "failed">("no");
+  // Step 3.
+  const [email, setEmail] = useState("");
+  const [emailError, setEmailError] = useState(false);
+  // Step 4.
+  const [sending, setSending] = useState<Sending>({ state: "idle" });
+  const next = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    let gone = false;
+    const load = keyboard ? unsupportedReport(request.keyboardId ?? "") : getDiagnostics(locale, request.context);
+    load.then(
+      (v) => !gone && setDiag(v),
+      (e) => {
+        console.error(e);
+        if (!gone) setDiagFailed(true);
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, [keyboard, request.keyboardId, request.context, locale]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && sending.state !== "busy") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, sending.state]);
+
+  // The text sent, in English like the rest of the report (we read it).
+  const head = useMemo(() => {
+    const lines: string[] = [];
+    if (keyboard) {
+      if (model.trim()) lines.push(`Keyboard name (from the user): ${model.trim()}`);
+      if (wants.size) lines.push(`Would use: ${[...wants].join(", ")}`);
+      lines.push(`Tell me when it's supported: ${notify ? "yes" : "no"}`);
+    } else {
+      lines.push(`What they were doing: ${page === "other" ? "something else" : `the ${page} page`}`);
+      if (often) lines.push(`How often: ${often}`);
+    }
+    if (what.trim()) lines.push("", "In their words:", what.trim());
+    return lines.join("\n");
+  }, [keyboard, model, wants, notify, page, often, what]);
+  const body = diag === null ? null : `${head}\n\n${keyboard || logs ? diag : withoutLogs(diag)}`.trim();
+
+  const goTo = (s: Step) => {
+    setStep(s);
+    window.setTimeout(() => next.current?.focus(), 0);
+  };
+  const forward = () => {
+    if (step === 3) {
+      const e = email.trim();
+      if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) {
+        setEmailError(true);
+        return;
+      }
+      void send();
+      return;
+    }
+    goTo((step + 1) as Step);
+  };
+  const send = async () => {
+    if (body === null) return;
+    goTo(4);
+    setSending({ state: "busy" });
+    const draft: ReportDraft = {
+      kind: reportKind(request),
+      body,
+      model: (keyboard ? model.trim() : request.model) || undefined,
+      errorKey: request.context && !keyboard ? errorRule(request.context).key : undefined,
+      email: email.trim() || undefined,
+      notifySupported: keyboard && notify,
+    };
+    try {
+      await sendReport(draft, locale);
+      setSending({ state: "sent" });
+    } catch (e) {
+      setSending({ state: "failed", error: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  const fallback = async (how: "copied" | "opened") => {
+    if (body === null) return;
+    try {
+      await copyText(body);
+      if (how === "opened") await openIssue(request.kind, request.title, request.model);
+      setCopied(how);
+    } catch (e) {
+      console.error(e);
+      setCopied("failed");
+    }
+  };
+  const restart = () => {
+    setWhat("");
+    setOften(null);
+    setEmail("");
+    setSending({ state: "idle" });
+    goTo(1);
+  };
+
+  const failText = (error: string): MessageKey =>
+    error.startsWith("report too many")
+      ? "report.fail.tooMany"
+      : error.startsWith("report paused")
+        ? "report.fail.paused"
+        : error.startsWith("report refused")
+          ? "report.fail.refused"
+          : "report.fail.offline";
+  const steps: MessageKey[] = ["report.step.what", "report.step.text", "report.step.reply", "report.step.send"];
+  const chip = (on: boolean) =>
+    `rounded-md border px-2.5 py-1 text-[12.5px] transition-colors ${on ? "border-signal/60 bg-signal/15 text-signal" : "border-line-strong text-ink-2 hover:text-ink"}`;
+
+  return (
+    <motion.div
+      className="dlg-smoke fixed inset-0 z-50 flex items-center justify-center p-6"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.15 }}
+    >
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="report-title"
+        className="dlg flex max-h-full w-full max-w-[580px] flex-col"
+        initial={{ opacity: 0, y: 8, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 4, scale: 0.98 }}
+        transition={{ duration: 0.18, ease: "easeOut" }}
+        data-report-dialog
+        data-step={step}
+      >
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-6">
+          <div className="flex items-start gap-3">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-signal/15 text-signal">
+              <MessageSquareWarning size={17} aria-hidden />
+            </span>
+            <h2 id="report-title" className="subtitle flex-1 pt-1">
+              {t(keyboard ? "report.keyboard.title" : "report.title")}
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={sending.state === "busy"}
+              aria-label={t("report.close")}
+              className="flex h-8 w-8 items-center justify-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-ink"
+            >
+              <X size={15} aria-hidden />
+            </button>
+          </div>
+          <ol className="flex flex-wrap gap-1.5" aria-label={t("report.steps")}>
+            {steps.map((k, i) => (
+              <li
+                key={k}
+                aria-current={step === i + 1 ? "step" : undefined}
+                className={`rounded-md px-2 py-0.5 text-[12px] ${step === i + 1 ? "bg-signal/15 text-signal" : "text-ink-3"}`}
+              >
+                {i + 1} {t(k)}
+              </li>
+            ))}
+          </ol>
+
+          {step === 1 && keyboard && (
+            <div className="flex flex-col gap-3.5" data-report-step="1">
+              <label className="flex flex-col gap-1.5 text-[13px]">
+                {t("report.kb.name")}
+                <input className={`${FIELD} h-9`} value={model} onChange={(e) => setModel(e.target.value)} maxLength={100} />
+                <span className="text-[12px] text-ink-3">{t("report.kb.name.hint")}</span>
+              </label>
+              <div className="flex flex-col gap-1.5 text-[13px]">
+                {t("report.kb.wants")}
+                <div className="flex flex-wrap gap-1.5">
+                  {WANTS.map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      aria-pressed={wants.has(w)}
+                      className={chip(wants.has(w))}
+                      onClick={() =>
+                        setWants((s) => {
+                          const n = new Set(s);
+                          if (n.has(w)) n.delete(w);
+                          else n.add(w);
+                          return n;
+                        })
+                      }
+                    >
+                      {t(`nav.${w}` as MessageKey)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className="flex flex-col gap-1.5 text-[13px]">
+                {t("report.what.optional")}
+                <textarea className={`${FIELD} min-h-[72px] resize-y py-2`} value={what} onChange={(e) => setWhat(e.target.value)} maxLength={4000} />
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-[13px]">
+                <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+                {t("report.kb.notify")}
+              </label>
+            </div>
+          )}
+
+          {step === 1 && !keyboard && (
+            <div className="flex flex-col gap-3.5" data-report-step="1">
+              <label className="flex flex-col gap-1.5 text-[13px]">
+                {t("report.what.optional")}
+                <textarea
+                  className={`${FIELD} min-h-[84px] resize-y py-2`}
+                  value={what}
+                  onChange={(e) => setWhat(e.target.value)}
+                  placeholder={t("report.what.placeholder")}
+                  maxLength={4000}
+                  autoFocus
+                />
+              </label>
+              <label className="flex flex-col gap-1.5 text-[13px]">
+                {t("report.doing")}
+                <select className={`${FIELD} h-9`} value={page} onChange={(e) => setPage(e.target.value as PageId | "other")}>
+                  {PAGES.map((p) => (
+                    <option key={p} value={p}>
+                      {t(`nav.${p}` as MessageKey)}
+                    </option>
+                  ))}
+                  <option value="other">{t("report.doing.other")}</option>
+                </select>
+              </label>
+              <div className="flex flex-col gap-1.5 text-[13px]">
+                {t("report.often")}
+                <div className="flex flex-wrap gap-1.5">
+                  {OFTEN.map((o) => (
+                    <button key={o} type="button" aria-pressed={often === o} className={chip(often === o)} onClick={() => setOften(often === o ? null : o)}>
+                      {t(`report.often.${o}` as MessageKey)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="flex flex-col gap-2" data-report-step="2">
+              <span className="text-[13px]">{t("report.included")}</span>
+              {body !== null ? (
+                <pre
+                  tabIndex={0}
+                  className="num max-h-[280px] min-h-[140px] overflow-auto rounded-lg border border-line bg-bg-raise p-3 text-[11.5px] leading-relaxed whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]"
+                  data-report-text
+                >
+                  {body}
+                </pre>
+              ) : (
+                <div className="flex min-h-[140px] items-center justify-center rounded-lg border border-line bg-bg-raise text-[12.5px] text-ink-3">
+                  {diagFailed ? (
+                    <span className="text-danger">{t("report.loadFailed")}</span>
+                  ) : (
+                    <Loader2 size={16} className="animate-spin" aria-label={t("report.loading")} />
+                  )}
+                </div>
+              )}
+              {!keyboard && (
+                <label className="flex cursor-pointer items-center gap-2 text-[13px]">
+                  <input type="checkbox" checked={logs} onChange={(e) => setLogs(e.target.checked)} />
+                  {t("report.logs")}
+                </label>
+              )}
+              <p className="text-[12px] text-ink-3">
+                {t("report.cleaned")}{" "}
+                <button type="button" className="text-signal hover:underline" onClick={() => fallback("copied")}>
+                  {copied === "copied" ? t("report.copied") : t("report.copy")}
+                </button>
+                {" · "}
+                <button type="button" className="text-signal hover:underline" onClick={() => fallback("opened")}>
+                  {t("report.github")}
+                </button>
+              </p>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="flex flex-col gap-2" data-report-step="3">
+              <p className="text-[14px]">{t("report.reply.inApp")}</p>
+              <p className="text-[13px] text-ink-2">{t("report.reply.email")}</p>
+              <input
+                type="email"
+                className={`${FIELD} h-9`}
+                value={email}
+                placeholder={t("report.reply.placeholder")}
+                aria-invalid={emailError}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setEmailError(false);
+                }}
+                maxLength={200}
+              />
+              {emailError && <span className="text-[12.5px] text-danger">{t("report.reply.bad")}</span>}
+            </div>
+          )}
+
+          {step === 4 && (
+            <div className="flex flex-col gap-2" data-report-step="4" role="status">
+              {sending.state === "busy" && (
+                <p className="flex items-center gap-2 text-ink-2">
+                  <Loader2 size={15} className="animate-spin" aria-hidden />
+                  {t("report.sending")}
+                </p>
+              )}
+              {sending.state === "sent" && (
+                <>
+                  <p className="flex items-center gap-2 text-[15px] font-semibold">
+                    <CircleCheck size={19} className="text-ok" aria-hidden />
+                    {t("report.sent")}
+                  </p>
+                  <p className="text-[13px] text-ink-2">{t("report.sent.body")}</p>
+                </>
+              )}
+              {sending.state === "failed" && (
+                <>
+                  <p className="text-[14px] font-semibold">{t("report.fail.title")}</p>
+                  <p className="text-[13px] text-ink-2">{t(failText(sending.error))}</p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button type="button" className="btn-secondary" onClick={() => void send()}>
+                      {t("report.retry")}
+                    </button>
+                    <button type="button" className="btn-secondary" onClick={() => fallback("copied")}>
+                      {copied === "copied" ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+                      {t("report.copy")}
+                    </button>
+                    <button type="button" className="btn-secondary" onClick={() => fallback("opened")}>
+                      {t("report.github")}
+                      <ArrowUpRight size={14} aria-hidden />
+                    </button>
+                  </div>
+                  {copied === "opened" && <p className="text-[12.5px] text-ink-2">{t("report.opened")}</p>}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="dlg-foot !justify-between">
+          {step < 4 ? (
+            <button type="button" className="btn-secondary justify-center" onClick={onClose}>
+              {t("report.cancel")}
+            </button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2">
+            {step > 1 && step < 4 && (
+              <button type="button" className="btn-secondary justify-center" onClick={() => goTo((step - 1) as Step)}>
+                {t("report.back")}
+              </button>
+            )}
+            {step < 4 && (
+              <button
+                ref={next}
+                type="button"
+                className="btn-primary justify-center"
+                onClick={forward}
+                disabled={step === 2 && body === null}
+                data-report-next
+              >
+                {step === 3 ? t("report.send.worker") : t("report.next")}
+              </button>
+            )}
+            {step === 4 && sending.state === "sent" && (
+              <>
+                <button type="button" className="btn-secondary justify-center" onClick={restart}>
+                  {t("report.again")}
+                </button>
+                <button type="button" className="btn-primary justify-center" onClick={onClose} autoFocus>
+                  {t("report.close")}
+                </button>
+              </>
+            )}
+            {step === 4 && sending.state === "failed" && (
+              <button type="button" className="btn-secondary justify-center" onClick={onClose}>
+                {t("report.close")}
+              </button>
+            )}
+          </div>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}

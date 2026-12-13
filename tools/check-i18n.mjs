@@ -73,6 +73,8 @@ const PARTIAL = new Set(["ru", "zh-CN"]);
  */
 export const SAME_IN_EVERY_LANGUAGE = new Set([
   "app.name",
+  // An example address: name@example.com reads the same everywhere.
+  "report.reply.placeholder",
   "conn.usb.short",
   "conn.dongle.short",
   "conn.bluetooth.short",

@@ -20,7 +20,7 @@ Keymotion klavyenizi yöneten (ışıklar, tuş atama, makrolar, ekran ve saat) 
 
 ## Keymotion internete ne zaman bağlanır
 
-Keymotion internete yalnızca üç iş için bağlanır: eklediğiniz takvimler, güncelleme denetimi ve açıkken kullanım verisi (bkz. [Kullanım verisi](#kullanım-verisi)). Başka bir ağ bağlantısı kurmaz.
+Keymotion internete yalnızca dört iş için bağlanır: eklediğiniz takvimler, güncelleme denetimi, açıkken kullanım verisi (bkz. [Kullanım verisi](#kullanım-verisi)) ve gönderdiğinizde bir rapor (bkz. [Sorun bildirme ve destek isteme](#sorun-bildirme-ve-destek-isteme)). Başka bir ağ bağlantısı kurmaz.
 
 ### Eklediğiniz takvimler
 
@@ -107,10 +107,10 @@ Microsoft Store'dan kurulan Keymotion aynı klasörleri kullanır. Bu klasörler
 
 ## Sorun bildirme ve destek isteme
 
-Sorunları GitHub'da siz bildirirsiniz. Keymotion kendiliğinden hiçbir şey göndermez.
+Keymotion bir raporu yalnızca rapor penceresinde **Gönder**'e bastığınızda gönderir. Bu, kullanım verisi ayarına bağlı değildir.
 
-- **Sorun bildir** (**Ayarlar**'da **Hakkında** › **Geri bildirim**; beklenmeyen bir hatadan sonraki bildirim; çökmeden sonraki bildirim) bir pencere açar ve gönderilecek metni önce gösterir: yukarıdaki tanılama bilgisi, en üstte ne olduğu. **GitHub'da bildir** metni panoya koyar ve projenin GitHub'daki formunu tarayıcınızda açar. Metni oraya siz yapıştırır, göndermeye siz karar verirsiniz.
-- **Destek iste**, henüz desteklenmeyen bir SONiX ya da AJAZZ klavye takılınca görünür. Aynı şekilde çalışır; metinde klavyenin bilgileri vardır: USB kimlikleri, adı ve Windows'un tuttuğu HID tanımları. Klavyeye hiçbir şey yazılmaz. Seri numarası ve aygıt yolları eklenmez.
+- **Sorun bildir** (**Ayarlar**'da **Hakkında** › **Geri bildirim**; beklenmeyen bir hatadan sonraki bildirim; çökmeden sonraki bildirim) her birinde **Vazgeç** olan dört adımlı bir pencere açar: kendi sözlerinizle ne olduğu (isteğe bağlı); gönderilecek her şey, eksiksiz: yukarıdaki tanılama bilgisi, en üstte cevaplarınız ve **Uygulamanın son kayıtlarını ekle** (siz kapatmadıkça açık); cevabı e-postayla da isterseniz bir adres (isteğe bağlı); ve **Gönder**. Rapor, Keymotion'ın Cloudflare üzerindeki kendi hizmetine gider ve Avrupa Birliği'nde saklanır; yanında cihaz numaranız ve yalnızca bilgisayarınızda duran bir anahtarın tek yönlü kodu bulunur, böylece cevabımızı yalnızca sizin bilgisayarınız okuyabilir. Raporu gizli bir GitHub deposunda okuruz; e-posta adresiniz oraya girmez. Raporlar, cevaplar ve e-posta adresleri sorun çözülene kadar, e-posta adresi en çok son yazışmadan 90 gün sonrasına kadar tutulur. Başka bir yolla göndermek isterseniz **Kopyala** ve **GitHub'da aç** da duruyor.
+- **Destek iste**, henüz desteklenmeyen bir SONiX ya da AJAZZ klavye takılınca görünür. Aynı şekilde çalışır; metinde klavyenin bilgileri vardır: USB kimlikleri, adı ve Windows'un tuttuğu HID tanımları; bir de **Klavyem desteklenince haber ver**. Klavyeye hiçbir şey yazılmaz. Seri numarası ve aygıt yolları eklenmez.
 - **Deneme rehberi** (AJAZZ'ın 3.01 klavye yazılımındaki bir klavye için) de metni önce gösterir: cevaplarınız ve notlarınız, Keymotion'ın kendisinin denetlediği adımlar, uygulama ve Windows sürümü ve Keymotion'ın klavye hakkında okudukları (yukarıdaki tanılama bilgisinin klavyeyle ilgili bölümü; makrolarınızın içeriği hiçbir zaman yok). **Kopyala ve GitHub'da aç** metni panoya koyar ve projenin formunu başlığı ve klavye modeli yazılı olarak açar; formdaki sorunun cevabını siz seçer, metni panodan siz yapıştırırsınız. **Yalnız kopyala** yalnızca kopyalar. Rehber hiçbir şey göndermez ve klavyeye hiçbir şey yazmaz.
 - **Bir çökmeden sonra** Keymotion bir sonraki açılışta son 7 günün en yeni çökme notunu bir kez önerir.
 

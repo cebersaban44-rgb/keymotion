@@ -322,6 +322,86 @@ impl Usage {
     }
 }
 
+/// A report as the user sends it from the report window (Konu 2.4).
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, rename = "ReportDraft")]
+pub struct ReportDraft {
+    /// `problem`, `unsupported`, `firmware`, `crash` or `guide`.
+    pub kind: String,
+    /// The full text the user saw in step 2.
+    pub body: String,
+    #[ts(optional)]
+    pub model: Option<String>,
+    #[ts(optional)]
+    pub firmware: Option<String>,
+    #[ts(optional)]
+    pub fingerprint: Option<String>,
+    #[ts(optional)]
+    pub error_key: Option<String>,
+    #[ts(optional)]
+    pub email: Option<String>,
+    pub notify_supported: bool,
+}
+
+/// The most text a report carries (the Worker takes 64 KB).
+const REPORT_BODY_MAX: usize = 60 * 1024;
+
+/// Send a report. `Ok(id)`, or an error the UI words: `report offline`,
+/// `report too many`, `report paused`, `report refused: …`.
+pub fn send_report(
+    usage: &Usage,
+    draft: ReportDraft,
+    locale: &str,
+    post: impl Fn(&str) -> Result<client::Reply, String>,
+) -> Result<u64, String> {
+    let mut body = draft.body;
+    if body.len() > REPORT_BODY_MAX {
+        let mut cut = REPORT_BODY_MAX;
+        while !body.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        body.truncate(cut);
+        body.push_str("\n[cut to fit]");
+    }
+    let short = |v: Option<String>| v.map(|s| s.chars().take(120).collect::<String>()).filter(|s| !s.trim().is_empty());
+    let json = serde_json::json!({
+        "v": 1,
+        "device": usage.identity().number,
+        "version": env!("CARGO_PKG_VERSION"),
+        "channel": channel(),
+        "locale": locale,
+        "inboxHash": usage.identity().inbox_hash(),
+        "kind": draft.kind,
+        "model": short(draft.model),
+        "firmware": short(draft.firmware),
+        "fingerprint": short(draft.fingerprint),
+        "errorKey": short(draft.error_key),
+        "body": body,
+        "email": draft.email.filter(|e| !e.trim().is_empty()),
+        "notifySupported": draft.notify_supported,
+    });
+    // The Worker refuses nulls for optional fields: leave them out.
+    let json = match json {
+        serde_json::Value::Object(m) => {
+            serde_json::Value::Object(m.into_iter().filter(|(_, v)| !v.is_null()).collect())
+        }
+        v => v,
+    };
+    let reply = post(&json.to_string()).map_err(|e| format!("report offline: {e}"))?;
+    match reply.status {
+        200 => {
+            let id =
+                serde_json::from_str::<serde_json::Value>(&reply.body).ok().and_then(|v| v["id"].as_u64()).unwrap_or(0);
+            tracing::info!(id, "report sent");
+            Ok(id)
+        }
+        429 => Err("report too many".into()),
+        503 => Err("report paused".into()),
+        s => Err(format!("report refused: {s} {}", reply.body.chars().take(200).collect::<String>())),
+    }
+}
+
 /// The app's usage state, for code that has no `AppHandle` (the device
 /// actor): set once at start.
 static GLOBAL: std::sync::OnceLock<std::sync::Arc<Usage>> = std::sync::OnceLock::new();
@@ -476,6 +556,63 @@ mod tests {
         let refused = |_: &str| Ok(Reply { status: 400, body: r#"{"ok":false,"error":"event name"}"#.into() });
         assert_eq!(u.send_pending("2026-12-13", &app(), 1.0, refused), Outcome::Sent(1));
         assert_eq!(u.status().pending_days, 0);
+    }
+
+    #[test]
+    fn a_report_carries_the_number_and_the_key_hash_not_the_key() {
+        let u = usage("PL");
+        let seen = RefCell::new(String::new());
+        let draft = ReportDraft {
+            kind: "problem".into(),
+            body: "Lights stay off".into(),
+            model: Some("AJAZZ AK980 PRO".into()),
+            firmware: None,
+            fingerprint: None,
+            error_key: Some("err.save".into()),
+            email: Some("  ".into()),
+            notify_supported: false,
+        };
+        let post = |b: &str| {
+            *seen.borrow_mut() = b.to_string();
+            Ok(Reply { status: 200, body: r#"{"ok":true,"id":7}"#.into() })
+        };
+        assert_eq!(send_report(&u, draft.clone(), "tr", post), Ok(7), "reports go even while usage data is off");
+        let body: serde_json::Value = serde_json::from_str(&seen.borrow()).unwrap();
+        assert_eq!(body["device"], u.identity().number);
+        assert_eq!(body["inboxHash"], u.identity().inbox_hash());
+        assert!(!seen.borrow().contains(&u.identity().inbox_key));
+        assert!(body.get("email").is_none() && body.get("firmware").is_none(), "empty fields are left out");
+        let busy = |_: &str| Ok(Reply { status: 429, body: String::new() });
+        assert_eq!(send_report(&u, draft.clone(), "tr", busy), Err("report too many".into()));
+        let offline = |_: &str| Err::<Reply, String>("no route".into());
+        assert!(send_report(&u, draft, "tr", offline).unwrap_err().starts_with("report offline"));
+    }
+
+    /// The real thing, by hand: `cargo test -p keymotion live_staging -- --ignored`.
+    /// Windows' HTTP client, the user agent and the staging Worker together.
+    #[test]
+    #[ignore = "talks to the staging Worker over the internet"]
+    fn live_staging_report_and_events() {
+        let u = usage("PL");
+        let draft = ReportDraft {
+            kind: "problem".into(),
+            body: "Staging check from the app's own HTTP client (cargo test live_staging), please ignore.".into(),
+            model: None,
+            firmware: None,
+            fingerprint: None,
+            error_key: Some("err.generic".into()),
+            email: None,
+            notify_supported: false,
+        };
+        let sent = send_report(&u, draft, "tr", |b| client::post_json("/v1/reports", b));
+        assert!(sent.is_ok(), "{sent:?}");
+        let batch = format!(
+            r#"{{"v":1,"device":"{}","version":"{}","channel":"dev","locale":"tr","events":[{{"name":"active","value":"none"}}]}}"#,
+            u.identity().number,
+            env!("CARGO_PKG_VERSION")
+        );
+        let r = client::post_json("/v1/events", &batch).expect("reached the Worker");
+        assert_eq!(r.status, 200, "{}", r.body);
     }
 
     #[test]

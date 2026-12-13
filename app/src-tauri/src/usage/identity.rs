@@ -59,7 +59,6 @@ impl Identity {
     }
 
     /// SHA-256 of the inbox key, hex: what reports carry.
-    #[allow(dead_code)] // the report window (next step of stage 2)
     pub fn inbox_hash(&self) -> String {
         Sha256::digest(self.inbox_key.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
     }

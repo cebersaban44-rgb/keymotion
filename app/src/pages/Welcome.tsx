@@ -45,6 +45,7 @@ function NewFirmwareCard({ k, version }: { k: UnsupportedKeyboard; version: stri
           onClick={() =>
             openReport({
               kind: "keyboard",
+              reportKind: "firmware",
               title: `[Keyboard] ${k.name ?? k.id}${version ? ` (firmware ${version})` : ""}`,
               keyboardId: k.id,
               model: k.name ?? undefined,
