@@ -182,6 +182,23 @@ When more than one keyboard is connected by USB, Keymotion doesn't save either: 
 
 On AJAZZ's firmware 3.01, AJAZZ's keyboard tool works from your browser, where Keymotion can't see it. Close it while Keymotion runs. If the keyboard sends answers that Keymotion didn't ask for, Keymotion says that another program seems to be talking to it; nothing is blocked.
 
+## A key stays held down
+
+If the computer acts as if a key were held, for example the mouse wheel zooms or letters work as shortcuts because Ctrl seems pressed, a macro may still be playing on the keyboard. It happens when keys or macros were saved while a macro set to **Until pressed again** was playing: with its key changed, nothing can stop it.
+
+<Steps>
+
+1. Press the key that plays the macro once more.
+2. If that doesn't help, move the switch on the back of the keyboard to 2.4G, wait a second, and move it back to the middle, the USB position. The keyboard restarts its connection and lets go of every key.
+
+</Steps>
+
+When you save keys or macros, Keymotion checks for this first and warns while a key looks held; **Save anyway** saves all the same.
+
+## AJAZZ's own app opens without any text
+
+On Windows set to a language such as Turkish, AJAZZ's settings app for the AK980 PRO can open with empty buttons and labels. Its default folder name has Chinese characters, and the app then can't read its own language files. Uninstall it and install it again into a folder whose name has only English letters, for example `C:\AJAZZ-AK980`. Keymotion doesn't need AJAZZ's app; see [Do I need AJAZZ's software to use Keymotion?](/keymotion/help/faq/#do-i-need-ajazzs-software-to-use-keymotion)
+
 ## Keymotion doesn't find the keyboard
 
 While there's no keyboard, Keymotion shows **Connect your keyboard** and "Looking for the keyboard…".

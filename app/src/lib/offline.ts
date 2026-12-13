@@ -40,7 +40,8 @@ export const FF13_LIMITS: KeyboardLimits = {
   speed: { min: 0, max: 5 },
   macroBudget: "ff13",
   screen: { maxFrames: 140, provenFrames: 135, pageMs: 145 },
-  keyActions: { disabled: true, holdMacro: true, doubleClick: true },
+  // Firmware unknown: "while held" is offered (1.06 hides it, ipc.ts mock).
+  keyActions: { disabled: true, holdMacro: true, holdMacroBroken: false, doubleClick: true },
 };
 
 /**

@@ -288,7 +288,8 @@ export const en = {
   "common.increase": "increase",
   "err.noKeyboard": "Couldn't reach the keyboard. Make sure the cable is connected and the switch on the back is in the middle, then try again.",
   "err.noAnswer": "The keyboard didn't respond. Try again in a few seconds.",
-  "err.verify": "The keyboard couldn't confirm the changes. Try again.",
+  "err.verify": "The keyboard didn't confirm the changes. If a macro is playing on it, stop it, then try again.",
+  "err.stuckKey": "{keys} looks held down; a macro may be playing on the keyboard. Press the macro's key once more, then save. If it stays held, move the keyboard's connection switch to 2.4G and back to USB.",
   "err.uploadStopped": "The upload stopped before it finished. Keep the cable connected and try again.",
   "err.guard": "This action was blocked to protect the keyboard.",
   "err.liveOff": "Live screen is off.",
@@ -374,6 +375,7 @@ export const en = {
   "km.play.times": "Repeat",
   "km.play.toggle": "Until pressed again",
   "km.play.hold": "While held",
+  "km.play.holdBroken": "This key is set to “While held”, but this keyboard doesn't support it: the macro doesn't stop when you let go, only when you press the key again. “Until pressed again” does the same.",
   "km.play.count": "times",
   "km.play.count.one": "time",
   "km.macro.none": "No macros yet.",
@@ -399,6 +401,7 @@ export const en = {
   "km.cat.special": "Special",
   "km.with": "Held with",
   "km.with.hint": "Choose one to send a shortcut, such as Ctrl + C.",
+  "km.f13Wired": "On this keyboard F13–F24 don't work over the cable; they work over 2.4 GHz and Bluetooth.",
   "km.group.letter": "Letters",
   "km.group.digit": "Digits",
   "km.group.function": "Function keys",
@@ -1653,6 +1656,7 @@ export const en = {
 
   // shared ui
   "bar.save": "Save to keyboard",
+  "bar.saveAnyway": "Save anyway",
   "bar.saving": "Saving…",
   "bar.saved": "Saved to the keyboard",
   "bar.revert": "Revert",
