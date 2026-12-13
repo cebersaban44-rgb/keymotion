@@ -22,6 +22,10 @@ are only on GitHub. A change that concerns only one of them says so.
   an update fixes it, and it can ask you to update an old version. Nothing in
   it can turn a write on, and a list that isn't signed with Keymotion's key
   is ignored.
+- **Your reports and Delete my data:** Settings › About lists the reports you
+  sent from this computer with our replies, and a card tells you when a new
+  reply arrives. **Delete my data** deletes your reports, our replies and your
+  e-mail address from the server at once.
 - **Report a problem, in four steps:** what happened (in your words, all
   optional), everything that will be sent in full, an e-mail address if you
   also want the reply by e-mail, and Send. The report goes to Keymotion's own

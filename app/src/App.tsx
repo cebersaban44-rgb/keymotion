@@ -79,6 +79,7 @@ import { ScreenNotices } from "./pages/screen/Safety";
 import { Settings } from "./pages/Settings";
 import { Agents } from "./pages/Agents";
 import { UpdateRequired } from "./components/UpdateRequired";
+import { MyReportsDialog, RepliesCard } from "./components/MyReports";
 import { UsageConsent } from "./components/UsageConsent";
 import { notePage } from "./lib/usage";
 import { Welcome } from "./pages/Welcome";
@@ -455,6 +456,8 @@ export default function App() {
       <Reporting />
       <UsageConsent />
       <UpdateRequired />
+      <RepliesCard />
+      <MyReportsDialog />
       <UpdateDialog />
       <AnimatePresence>
         {guard.asking && <UnsavedDialog items={guard.items} onCancel={guard.cancel} />}

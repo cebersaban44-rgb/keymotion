@@ -23,6 +23,9 @@ use std::sync::Mutex;
 use tally::{Event, Tally, MAX_EVENTS};
 use ts_rs::TS;
 
+/// Sent to the UI when replies to this PC's reports arrived (their count).
+pub const EVENT_REPLIES: &str = "usage://replies";
+
 const CONSENT_FILE: &str = "usage.json";
 /// Today's counts, the finished days waiting and the sent log.
 const STATE_FILE: &str = "usage-state.json";
@@ -68,6 +71,51 @@ struct State {
     today: Option<Tally>,
     pending: Vec<Tally>,
     sent: VecDeque<Sent>,
+    /// Reports sent from this PC: whether to ask for replies at all.
+    reports: Vec<SentReport>,
+    /// Replies already shown (their count), for "There's a reply".
+    replies_seen: u32,
+}
+
+/// A report sent from this PC (only what decides whether to ask for replies).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SentReport {
+    id: u64,
+    at_ms: f64,
+    notify_supported: bool,
+}
+
+/// Replies are asked for while a report is younger than this (Konu 2.5b),
+/// a "tell me when it's supported" request for a year.
+const REPLIES_FOR_MS: f64 = 180.0 * 86_400_000.0;
+const NOTIFY_FOR_MS: f64 = 365.0 * 86_400_000.0;
+
+/// One report and what we answered, for "Your reports".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, rename = "MyReport")]
+pub struct MyReport {
+    #[ts(type = "number")]
+    pub id: u64,
+    pub kind: String,
+    /// When it was sent (ISO 8601).
+    pub sent: String,
+    /// `received`, `read`, `answered` or `solved`.
+    pub status: String,
+    pub replies: Vec<MyReply>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, rename = "MyReply")]
+pub struct MyReply {
+    pub text: String,
+    /// ISO 8601.
+    pub at: String,
+    /// The version with the fix, for "solved".
+    #[ts(optional)]
+    pub solved_in: Option<String>,
 }
 
 #[derive(Default)]
@@ -316,6 +364,94 @@ impl Usage {
         self.save_state(&inner);
     }
 
+    fn note_report(&self, id: u64, notify_supported: bool) {
+        let mut inner = self.lock();
+        let at_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as f64)
+            .unwrap_or_default();
+        inner.state.reports.push(SentReport { id, at_ms, notify_supported });
+        self.save_state(&inner);
+    }
+
+    /// Whether this PC has a report young enough to ask for replies.
+    pub fn asks_replies(&self, now_ms: f64) -> bool {
+        self.lock()
+            .state
+            .reports
+            .iter()
+            .any(|r| now_ms - r.at_ms < REPLIES_FOR_MS || (r.notify_supported && now_ms - r.at_ms < NOTIFY_FOR_MS))
+    }
+
+    /// This PC's reports and our replies, from the Worker. Replies not shown
+    /// yet are counted in the second value.
+    pub fn my_reports(
+        &self,
+        post: impl Fn(&str) -> Result<client::Reply, String>,
+    ) -> Result<(Vec<MyReport>, u32), String> {
+        let body = serde_json::json!({ "device": self.identity.number, "key": self.identity.inbox_key }).to_string();
+        let reply = post(&body)?;
+        if reply.status != 200 {
+            return Err(format!("http {}", reply.status));
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Row {
+            report: u64,
+            kind: String,
+            sent: String,
+            status: String,
+            reply: Option<String>,
+            answered: Option<String>,
+            solved_in: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct Answer {
+            items: Vec<Row>,
+        }
+        let rows = serde_json::from_str::<Answer>(&reply.body).map_err(|e| e.to_string())?.items;
+        let mut out: Vec<MyReport> = Vec::new();
+        for r in rows {
+            if out.last().is_none_or(|l| l.id != r.report) {
+                out.push(MyReport { id: r.report, kind: r.kind, sent: r.sent, status: r.status, replies: Vec::new() });
+            }
+            if let (Some(text), Some(at)) = (r.reply, r.answered) {
+                let solved_in = r.solved_in.filter(|v| !v.is_empty());
+                out.last_mut().expect("pushed").replies.push(MyReply { text, at, solved_in });
+            }
+        }
+        let total: u32 = out.iter().map(|r| r.replies.len() as u32).sum();
+        let unseen = total.saturating_sub(self.lock().state.replies_seen);
+        Ok((out, unseen))
+    }
+
+    /// The replies were shown.
+    pub fn replies_seen(&self, count: u32) {
+        let mut inner = self.lock();
+        inner.state.replies_seen = inner.state.replies_seen.max(count);
+        self.save_state(&inner);
+    }
+
+    /// "Delete my data": the Worker deletes this PC's reports, replies and
+    /// e-mail address; here the counts not sent yet, the sent log and the
+    /// list of reports go. The choice itself stays.
+    pub fn forget(&self, post: impl Fn(&str) -> Result<client::Reply, String>) -> Result<u64, String> {
+        let body = serde_json::json!({ "device": self.identity.number, "key": self.identity.inbox_key }).to_string();
+        let reply = post(&body)?;
+        if reply.status != 200 {
+            return Err(format!("http {}", reply.status));
+        }
+        let deleted = serde_json::from_str::<serde_json::Value>(&reply.body)
+            .ok()
+            .and_then(|v| v["deleted"].as_u64())
+            .unwrap_or(0);
+        let mut inner = self.lock();
+        inner.state = State::default();
+        self.save_state(&inner);
+        tracing::info!(deleted, "usage: data deleted on request");
+        Ok(deleted)
+    }
+
     /// The last events sent, newest first.
     pub fn sent(&self) -> Vec<Sent> {
         self.lock().state.sent.iter().rev().cloned().collect()
@@ -355,6 +491,7 @@ pub fn send_report(
     locale: &str,
     post: impl Fn(&str) -> Result<client::Reply, String>,
 ) -> Result<u64, String> {
+    let notify = draft.notify_supported;
     let mut body = draft.body;
     if body.len() > REPORT_BODY_MAX {
         let mut cut = REPORT_BODY_MAX;
@@ -394,6 +531,7 @@ pub fn send_report(
             let id =
                 serde_json::from_str::<serde_json::Value>(&reply.body).ok().and_then(|v| v["id"].as_u64()).unwrap_or(0);
             tracing::info!(id, "report sent");
+            usage.note_report(id, notify);
             Ok(id)
         }
         429 => Err("report too many".into()),
@@ -443,7 +581,11 @@ impl Stopwatch {
 
 /// Count the day and send the finished ones: a minute after start, then
 /// every hour. `keyboard` tells what is connected now.
-pub fn spawn_sender(usage: std::sync::Arc<Usage>, keyboard: impl Fn() -> tally::Keyboard + Send + 'static) {
+pub fn spawn_sender(
+    usage: std::sync::Arc<Usage>,
+    keyboard: impl Fn() -> tally::Keyboard + Send + 'static,
+    on_replies: impl Fn(u32) + Send + 'static,
+) {
     let spawned = std::thread::Builder::new().name("usage".into()).spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(60));
         loop {
@@ -462,6 +604,15 @@ pub fn spawn_sender(usage: std::sync::Arc<Usage>, keyboard: impl Fn() -> tally::
                 .unwrap_or_default();
             let outcome = usage.send_pending(&day, &app, now_ms, |body| client::post_json("/v1/events", body));
             tracing::debug!(?outcome, "usage: send");
+            // Replies to this PC's reports (whatever the usage switch says:
+            // the user asked for them by sending a report).
+            if usage.asks_replies(now_ms) {
+                match usage.my_reports(|body| client::post_json("/v1/inbox/mine", body)) {
+                    Ok((_, unseen)) if unseen > 0 => on_replies(unseen),
+                    Ok(_) => {}
+                    Err(e) => tracing::debug!("usage: replies not read ({e})"),
+                }
+            }
             std::thread::sleep(std::time::Duration::from_secs(3600));
         }
     });
@@ -613,6 +764,39 @@ mod tests {
         );
         let r = client::post_json("/v1/events", &batch).expect("reached the Worker");
         assert_eq!(r.status, 200, "{}", r.body);
+    }
+
+    #[test]
+    fn replies_are_grouped_counted_and_forgotten() {
+        let u = usage("TR");
+        u.card_shown();
+        u.note("2026-12-12", |t| t.note_page("keymap"));
+        let now = 1_000_000_000_000.0;
+        assert!(!u.asks_replies(now), "no report, no question");
+        u.note_report(3, false);
+        assert!(u.asks_replies(now + 1000.0));
+        let body = r#"{"ok":true,"items":[
+            {"report":3,"kind":"problem","sent":"2026-12-13T00:00:00Z","status":"solved","reply":"Looking","answered":"2026-12-13T01:00:00Z","solvedIn":null},
+            {"report":3,"kind":"problem","sent":"2026-12-13T00:00:00Z","status":"solved","reply":"Fixed","answered":"2026-12-13T02:00:00Z","solvedIn":"1.4.1"},
+            {"report":4,"kind":"unsupported","sent":"2026-12-13T03:00:00Z","status":"received","reply":null,"answered":null,"solvedIn":null}]}"#;
+        let mine = |_: &str| Ok(Reply { status: 200, body: body.into() });
+        let (list, unseen) = u.my_reports(mine).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].replies.len(), 2);
+        assert_eq!(list[0].replies[1].solved_in.as_deref(), Some("1.4.1"));
+        assert!(list[1].replies.is_empty());
+        assert_eq!(unseen, 2);
+        u.replies_seen(2);
+        assert_eq!(u.my_reports(mine).unwrap().1, 0);
+        let gone = |b: &str| {
+            assert!(b.contains(&u.identity().inbox_key), "the key itself proves the PC");
+            Ok(Reply { status: 200, body: r#"{"ok":true,"deleted":2}"#.into() })
+        };
+        assert_eq!(u.forget(gone), Ok(2));
+        assert!(!u.asks_replies(now + 1000.0));
+        assert_eq!(u.status().pending_days, 0);
+        assert!(u.sent().is_empty());
+        assert!(u.status().allowed, "the choice stays");
     }
 
     #[test]

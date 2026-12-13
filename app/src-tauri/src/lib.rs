@@ -838,6 +838,42 @@ fn update_required() -> Option<String> {
     remote::update_needed(env!("CARGO_PKG_VERSION"))
 }
 
+/// This PC's reports and our replies ("Your reports"), and how many
+/// replies weren't shown yet.
+#[derive(serde::Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+struct MyReports {
+    reports: Vec<usage::MyReport>,
+    unseen: u32,
+}
+
+#[tauri::command]
+async fn my_reports(usage: State<'_, Arc<usage::Usage>>) -> Result<MyReports, String> {
+    let usage = usage.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        usage
+            .my_reports(|body| usage::client::post_json("/v1/inbox/mine", body))
+            .map(|(reports, unseen)| MyReports { reports, unseen })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn replies_seen(usage: State<'_, Arc<usage::Usage>>, count: u32) {
+    usage.replies_seen(count);
+}
+
+/// "Delete my data" (Settings › About).
+#[tauri::command]
+async fn usage_forget(usage: State<'_, Arc<usage::Usage>>) -> Result<u64, String> {
+    let usage = usage.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || usage.forget(|body| usage::client::post_json("/v1/forget", body)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// What the per-app profiles need from the rest of the app.
 struct AutoHost {
     app: AppHandle,
@@ -2188,17 +2224,24 @@ pub fn run() {
             usage::install(usage.clone());
             {
                 let app = app.handle().clone();
-                usage::spawn_sender(usage.clone(), move || {
-                    let known = app
-                        .try_state::<Arc<DeviceHandle>>()
-                        .and_then(|d| d.snapshot.lock().ok().map(|s| !s.keyboards.is_empty()))
-                        .unwrap_or(false);
-                    if known {
-                        usage::tally::Keyboard::Known
-                    } else {
-                        usage::tally::Keyboard::None
-                    }
-                });
+                let notify = app.clone();
+                usage::spawn_sender(
+                    usage.clone(),
+                    move || {
+                        let known = app
+                            .try_state::<Arc<DeviceHandle>>()
+                            .and_then(|d| d.snapshot.lock().ok().map(|s| !s.keyboards.is_empty()))
+                            .unwrap_or(false);
+                        if known {
+                            usage::tally::Keyboard::Known
+                        } else {
+                            usage::tally::Keyboard::None
+                        }
+                    },
+                    move |unseen| {
+                        let _ = notify.emit(usage::EVENT_REPLIES, unseen);
+                    },
+                );
             }
             app.manage(usage);
             let device = Arc::new(device::spawn(
@@ -2273,6 +2316,9 @@ pub fn run() {
             usage_note,
             report_send,
             update_required,
+            my_reports,
+            replies_seen,
+            usage_forget,
             keyboards,
             refresh_keyboards,
             confirm_firmware,
