@@ -204,6 +204,14 @@ pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -
     let elsewhere = |f: Feature| info.modes.iter().any(|m| m.features.contains(&f));
     let read_only = info.aa_status.as_ref().is_some_and(|s| s.read_only.is_some());
     let open = |step| info.trial.as_ref().is_none_or(|t| t.open.contains(&step) || t.trying == Some(step));
+    let kind = match info.connection {
+        Connection::Usb => kb_devices::ConnectionKind::Usb,
+        Connection::Dongle => kb_devices::ConnectionKind::Dongle,
+        Connection::Bluetooth => kb_devices::ConnectionKind::Bluetooth,
+    };
+    // Behind the 2.4 GHz receiver, a keyboard that doesn't answer takes
+    // nothing (receiver.rs).
+    let silent = info.connection == Connection::Dongle && info.link != Some(crate::dto::ReceiverLink::Answering);
     let state = |id: FeatureId| -> Option<Reason> {
         let spec = REGISTRY.iter().find(|s| s.id == id)?;
         if let Some(cap) = spec.needs {
@@ -211,11 +219,20 @@ pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -
             if !offered(f) {
                 return Some(if elsewhere(f) { Reason::Connection } else { Reason::Unsupported });
             }
+            // The capability is there, but the app offers this feature over
+            // another connection only (the receiver's lighting is its
+            // effects, never the live lights).
+            if !spec.connections.contains(&kind) {
+                return Some(Reason::Connection);
+            }
         } else if info.connection != Connection::Usb && spec.writes_anything() {
             return Some(Reason::Connection);
         }
         if !spec.writes_anything() {
             return None;
+        }
+        if silent {
+            return Some(Reason::NoResponse);
         }
         if paused(id) {
             return Some(Reason::Paused);

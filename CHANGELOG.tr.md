@@ -14,6 +14,16 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Eklenenler
 
+- **AK980 PRO'nun 2.4 GHz alıcısıyla:** Keymotion artık alıcı üzerinden
+  klavyenin orada olup olmadığını soruyor; kenar çubuğu, Genel bakış ve
+  Bağlantı sayfası bunu gösteriyor: klavye yanıt verince yeşil noktayla
+  **2.4 GHz alıcı**, kapalıyken, uzaktayken ya da başka bir bağlantıdayken
+  **yanıt yok**. Klavye bağlanınca Keymotion kendiliğinden yeniden soruyor.
+  Klavye yanıt verirken pil düzeyi (dakikada bir okunur) ve klavye yazılımının
+  sürümü görünüyor. Diğer ayarlar şimdilik USB kablosuyla. 2.4 GHz ölçümleriyle
+  (#242 numaralı katkısı) başlangıç noktası olan
+  [@Extrautior](https://github.com/Extrautior)'a teşekkürler; her komut kendi
+  klavyemizde yeniden ölçüldü.
 - **Klavye ayarları:** Bağlantı sayfasındaki yeni kartla klavyenin ne kadar
   sonra uyuyacağını (hiç, 1, 5 ya da 30 dakika) ve tuşlara ne kadar hızlı
   tepki vereceğini (1–5 seviye) seçebilir, oyunlar için Windows tuşunu,

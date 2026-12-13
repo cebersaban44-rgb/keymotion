@@ -4,6 +4,8 @@
 //! `direction-probe` write the keyboard's flash, and all need `--yes`. `live` and `live-probe` stream RAM-only real-time LED frames;
 //! `clock` sets the keyboard clock; `dongle-battery` and `dongle-info` send
 //! the 2.4 GHz receiver one read-only request each (`20 01`, `02 00`);
+//! `dongle-clock` and `dongle-effect` write through it (`0C 10`, `05 10`)
+//! for the supervised verification of those writes, and need `--yes`;
 //! everything else only reads. Flash-writing commands are added only after
 //! they are verified on the hardware.
 //!
@@ -14,16 +16,17 @@
 //! model file has not listed: measuring a new firmware is what it is for,
 //! and `--yes` is the confirmation for flash writes.
 
-mod dongle;
 mod motion;
 mod png;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use kb_core::receiver::{self as receiver, Request as RxRequest};
 use kb_devices::{
     catalogue, match_ble_name, match_interface, match_interfaces, Bus, InterfaceMatch, InterfaceProbe, InterfaceRole,
     Protocol,
 };
+use kb_protocol::receiver as rx;
 use kb_transport::hid::{self, Hid, HidInterface};
 
 #[derive(Parser)]
@@ -82,6 +85,36 @@ enum Cmd {
     /// Ask the 2.4 GHz receiver about the keyboard behind it (`02 00`,
     /// reads only) and print the raw reply. Keymotion must be closed.
     DongleInfo,
+    /// Set the clock of the keyboard behind the 2.4 GHz receiver (`0C 10`),
+    /// for the supervised verification of that write. Needs --yes.
+    /// Keymotion must be closed.
+    DongleClock {
+        /// Send this time instead of the PC's, as "YYYY-MM-DD HH:MM:SS".
+        #[arg(long)]
+        at: Option<String>,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Store a lighting effect on the keyboard behind the 2.4 GHz receiver
+    /// (`05 10`), for the supervised verification of that write. WRITES
+    /// THE KEYBOARD'S SETTINGS; needs --yes. Keymotion must be closed.
+    DongleEffect {
+        /// Effect id (see `kb effects`).
+        #[arg(long)]
+        mode: u8,
+        #[arg(long, default_value = "FF0000")]
+        color: String,
+        #[arg(long)]
+        rainbow: bool,
+        #[arg(long, default_value_t = 5)]
+        brightness: u8,
+        #[arg(long, default_value_t = 3)]
+        speed: u8,
+        #[arg(long, default_value_t = 0)]
+        direction: u8,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Read the colours currently shown on the keys (`04 F5`, read-only).
     ReadColors {
         /// Read N times on the same handle (diagnostics).
@@ -286,6 +319,29 @@ fn main() -> Result<()> {
         Cmd::Listen { seconds, dongle: false } => listen(seconds),
         Cmd::DongleBattery { count, interval } => dongle_battery(count, interval),
         Cmd::DongleInfo => dongle_info(),
+        Cmd::DongleClock { at, yes } => {
+            anyhow::ensure!(yes, "Bu komut klavyenin saatini değiştirir. Onaylamak için --yes ekleyin.");
+            let time = match at {
+                Some(s) => kb_core::clock::from_datetime(
+                    jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M:%S", &s)
+                        .context("tarih \"YYYY-MM-DD HH:MM:SS\" biçiminde olmalı")?,
+                ),
+                None => kb_core::clock::now(),
+            };
+            dongle_write(RxRequest::Clock(time))
+        }
+        Cmd::DongleEffect { mode, color, rainbow, brightness, speed, direction, yes } => {
+            anyhow::ensure!(yes, "Bu komut klavyenin ışık ayarını değiştirir. Onaylamak için --yes ekleyin.");
+            let settings = kb_protocol::sonix::EffectSettings {
+                mode,
+                color: parse_hex(&color)?,
+                rainbow,
+                brightness,
+                speed,
+                direction,
+            };
+            dongle_write(RxRequest::Effect(settings))
+        }
         Cmd::Descriptors => descriptors(),
         Cmd::Battery => battery(),
         Cmd::BleWatch { seconds } => ble_watch(seconds),
@@ -1240,11 +1296,8 @@ fn listen_dongle(seconds: u64) -> Result<()> {
             match ch.read_input(65, 20) {
                 Ok(raw) => {
                     count += 1;
-                    let note = if dongle::is_left_radio(dongle::report(&raw)) {
-                        "  <- 55 FC 04 (klavye radyodan ayrıldı?)"
-                    } else {
-                        ""
-                    };
+                    let note =
+                        if rx::is_connect_notice(&raw) { "  <- A6 FF 01 (klavye radyoya bağlandı)" } else { "" };
                     println!(
                         "{:>7} ms {} UP=0x{:04X} {}{note}",
                         start.elapsed().as_millis(),
@@ -1288,46 +1341,27 @@ fn open_receiver() -> Result<kb_transport::hid::HidChannel> {
     let ch = hid.open(&found[0]).context("alıcının komut kanalı açılamadı")?;
     let desc = ch.report_descriptor().context("alıcının tanımlayıcısı okunamadı")?;
     anyhow::ensure!(
-        dongle::is_receiver_command_shape(&desc) && ch.output_limit() == dongle::WIRE_LEN,
+        receiver::is_command_shape(&desc) && ch.output_limit() == rx::WIRE_LEN,
         "alıcının rapor düzeni ölçülen 32 baytlık düzen değil; hiçbir şey gönderilmedi"
     );
     Ok(ch)
 }
 
-/// Send `req`, and once more if nothing answers (after a pause the first
-/// request may only wake the radio). Every report that arrives meanwhile is
-/// printed. Returns the reply without its report ID, if one came.
-fn ask(ch: &kb_transport::hid::HidChannel, req: dongle::Request, start: std::time::Instant) -> Result<Option<Vec<u8>>> {
-    while let Ok(raw) = ch.read_input(65, 0) {
-        println!("{:>7} ms kuyrukta: {}", start.elapsed().as_millis(), hid::hex(&raw));
-    }
-    for attempt in 1..=2 {
-        let wire = req.wire();
-        println!("{:>7} ms gönderildi #{attempt}: {}", start.elapsed().as_millis(), hid::hex(&wire));
-        ch.write_output(&wire).context("alıcıya yazılamadı; alıcıyı çıkarıp yeniden takın")?;
-        for _ in 0..20 {
-            match ch.read_input(65, 50) {
-                Ok(raw) => {
-                    let r = dongle::report(&raw);
-                    let tag = if dongle::answers(req, r) {
-                        "CEVAP"
-                    } else if dongle::is_left_radio(r) {
-                        "55 FC 04"
-                    } else {
-                        "başka"
-                    };
-                    println!("{:>7} ms {tag}: {}", start.elapsed().as_millis(), hid::hex(&raw));
-                    if dongle::answers(req, r) {
-                        return Ok(Some(r.to_vec()));
-                    }
-                }
-                Err(kb_transport::TransportError::Timeout(_)) => {}
-                Err(e) => return Err(e.into()),
-            }
+/// Send `req` the way the app does (kb_core::receiver::ask: guarded, once
+/// more if nothing answers), printing every report that arrives meanwhile.
+/// Returns the reply without its report ID, if one came.
+fn ask(ch: &mut kb_transport::hid::HidChannel, req: &RxRequest, start: std::time::Instant) -> Result<Option<Vec<u8>>> {
+    let ms = || start.elapsed().as_millis();
+    let reply = receiver::ask_watching(ch, req, &mut |e| match e {
+        receiver::Event::Stale(r) => println!("{:>7} ms kuyrukta: {}", ms(), hid::hex(r)),
+        receiver::Event::Sent { attempt, wire } => println!("{:>7} ms gönderildi #{attempt}: {}", ms(), hid::hex(wire)),
+        receiver::Event::Got { report, answer } => {
+            println!("{:>7} ms {}: {}", ms(), if answer { "CEVAP" } else { "başka" }, hid::hex(report))
         }
-        println!("{:>7} ms cevap yok", start.elapsed().as_millis());
-    }
-    Ok(None)
+        receiver::Event::Silent { .. } => println!("{:>7} ms cevap yok", ms()),
+    })
+    .context("alıcıya yazılamadı; alıcıyı çıkarıp yeniden takın")?;
+    Ok(reply.map(|r| r.report))
 }
 
 fn checksum_label(ok: Option<bool>) -> &'static str {
@@ -1341,7 +1375,7 @@ fn checksum_label(ok: Option<bool>) -> &'static str {
 const NO_REPLY: &str = "cevap gelmedi: klavye 2.4G'de değil, uzakta ya da uyuyor olabilir";
 
 fn dongle_battery(count: u32, interval: u64) -> Result<()> {
-    let ch = open_receiver()?;
+    let mut ch = open_receiver()?;
     let start = std::time::Instant::now();
     let count = count.max(1);
     for n in 1..=count {
@@ -1349,12 +1383,12 @@ fn dongle_battery(count: u32, interval: u64) -> Result<()> {
             std::thread::sleep(std::time::Duration::from_secs(interval.max(1)));
         }
         println!("-- pil sorusu {n}/{count} ({})", clock_now());
-        match ask(&ch, dongle::Request::Battery, start)? {
+        match ask(&mut ch, &RxRequest::Battery, start)? {
             Some(r) => println!(
                 "   yüzde: {}  3. bayt: 0x{:02X}  toplam: {}",
-                dongle::battery_percent(&r).map_or_else(|| "bilinmiyor".to_owned(), |p| format!("%{p}")),
+                rx::battery_percent(&r).map_or_else(|| "bilinmiyor".to_owned(), |p| format!("%{p}")),
                 r.get(2).copied().unwrap_or(0),
-                checksum_label(dongle::checksum_ok(&r)),
+                checksum_label(rx::checksum_ok(&r)),
             ),
             None => println!("   {NO_REPLY}"),
         }
@@ -1363,22 +1397,45 @@ fn dongle_battery(count: u32, interval: u64) -> Result<()> {
 }
 
 fn dongle_info() -> Result<()> {
-    let ch = open_receiver()?;
+    let mut ch = open_receiver()?;
     let start = std::time::Instant::now();
     println!("-- bilgi sorusu ({})", clock_now());
-    match ask(&ch, dongle::Request::Info, start)? {
+    match ask(&mut ch, &RxRequest::Info, start)? {
         Some(r) => {
-            println!("   {} bayt, toplam: {}", r.len(), checksum_label(dongle::checksum_ok(&r)));
-            // What other projects found in this reply: the keyboard's VID/PID
-            // (0C45:8009, little-endian) and its firmware (0x0106).
-            for (label, needle) in
-                [("VID 0C45", [0x45, 0x0C]), ("PID 8009", [0x09, 0x80]), ("sürüm 1.06", [0x06, 0x01])]
-            {
-                let at: Vec<usize> = r.windows(2).enumerate().filter(|(_, w)| *w == needle).map(|(i, _)| i).collect();
-                println!("   {label}: {}", if at.is_empty() { "yok".to_owned() } else { format!("bayt {at:?}") });
+            println!("   {} bayt, toplam: {}", r.len(), checksum_label(rx::checksum_ok(&r)));
+            match rx::identity(&r) {
+                Some(id) => println!(
+                    "   klavye {:04X}:{:04X}, yazılım {}",
+                    id.vid,
+                    id.pid,
+                    kb_devices::firmware_text(id.firmware)
+                ),
+                None => println!("   kimlik okunamadı"),
             }
         }
         None => println!("   {NO_REPLY}"),
+    }
+    Ok(())
+}
+
+/// One write through the receiver (`kb dongle-clock`, `kb dongle-effect`):
+/// who is behind it first, then the write, every report printed. Nothing is
+/// written when the keyboard does not answer or is not the AK980 PRO.
+fn dongle_write(req: RxRequest) -> Result<()> {
+    let mut ch = open_receiver()?;
+    let start = std::time::Instant::now();
+    println!("-- bilgi sorusu ({})", clock_now());
+    let info = ask(&mut ch, &RxRequest::Info, start)?.context(NO_REPLY)?;
+    let id = rx::identity(&info).context("klavyenin kimliği okunamadı; hiçbir şey yazılmadı")?;
+    println!("   klavye {:04X}:{:04X}, yazılım {}", id.vid, id.pid, kb_devices::firmware_text(id.firmware));
+    anyhow::ensure!(
+        (id.vid, id.pid) == (0x0C45, 0x8009),
+        "alıcının arkasındaki klavye AK980 PRO (0C45:8009) değil; hiçbir şey yazılmadı"
+    );
+    println!("-- yazma ({}): {:?}", clock_now(), req);
+    match ask(&mut ch, &req, start)? {
+        Some(r) => println!("   yankı geldi: {} (toplam: {})", hid::hex(&r), checksum_label(rx::checksum_ok(&r))),
+        None => println!("   yankı gelmedi: yazmanın klavyeye ulaşıp ulaşmadığı bilinmiyor"),
     }
     Ok(())
 }

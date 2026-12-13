@@ -21,6 +21,7 @@ import { useMirror } from "../lib/mirror";
 import { InfoBar, Rows } from "../components/controls";
 import { DARK_UNTIL_PRESSED, useLighting } from "../lib/lighting";
 import { useApp } from "../lib/store";
+import { connectionSummary } from "./Connection";
 import { FocusRow } from "./overview/FocusRow";
 import { GlassStrip } from "./overview/GlassStrip";
 import { CalendarRow, GaugesRow, LightRow, ProfileRow, RemindersRow, ScreenRow } from "./overview/tiles";
@@ -141,9 +142,9 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const ago = useAgo();
   const usb = kb.connection === "usb";
-  // Only the receiver is seen: whether the keyboard is on behind it is not
-  // known yet, so nothing here says it is connected.
+  // Over the receiver: green only once the keyboard answers behind it.
   const receiver = kb.connection === "dongle";
+  const answering = receiver && kb.link === "answering";
   const live = usb && kb.hasCommandChannel && kb.features.includes("lighting");
   const mirror = useMirror(live, kb.protocol);
   const pressed = usePressedKeys(kb.geometry ?? null);
@@ -184,8 +185,13 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
         <div className="dev-caption">
           <span className="text-[14px] font-semibold text-ink">{modelTitle(t, kb.modelId, kb.modelName)}</span>
           <span className="flex items-center gap-[7px] text-[13px] text-ink" data-pill="connection">
-            <span className={`h-2 w-2 rounded-full ${receiver ? "bg-ink-3" : "bg-ok"}`} aria-hidden />
+            <span className={`h-2 w-2 rounded-full ${receiver && !answering ? "bg-ink-3" : "bg-ok"}`} aria-hidden />
             {t(connectionKey(kb.connection))}
+            {receiver && kb.link && !answering && (
+              <span className="text-ink-2" data-pill-link={kb.link}>
+                · {t(kb.link === "silent" ? "conn.link.silent" : "conn.link.checking")}
+              </span>
+            )}
           </span>
           {firmware && <span>{t("overview.firmware.short", { version: firmware })}</span>}
           {kb.protocol === "ajazz-aa" && <BetaPill />}
@@ -254,7 +260,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
           data={receiver ? "receiver" : "usb"}
         >
           <span className="block max-w-[80ch]" data-overview-unlock={receiver ? "receiver" : "usb"}>
-            {t(receiver ? "overview.receiver.body" : "overview.unlock.body")}
+            {t(receiver ? (kb.link ? connectionSummary(kb) : "overview.receiver.body") : "overview.unlock.body")}
           </span>
         </InfoBar>
       )}
