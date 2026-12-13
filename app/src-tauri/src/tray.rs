@@ -712,9 +712,23 @@ fn keyboard_line(app: &AppHandle) -> Option<KeyboardLine> {
         name,
         connection: k.connection,
         connected: k.connection != Connection::Bluetooth || k.ble_connected,
-        battery: k.battery.as_ref().map(|b| b.percent),
+        battery: k.battery.as_ref().filter(|b| fresh_battery(b.read_at_ms, unix_ms())).map(|b| b.percent),
         battery_over_usb: k.battery_over_usb,
     })
+}
+
+/// A battery reading this recent counts for the warning and the tooltip.
+/// An older one is remembered from another connection (the last Bluetooth
+/// reading while on the receiver, or before charging on the cable) and
+/// says nothing about now.
+const BATTERY_FRESH_MS: u64 = 5 * 60_000;
+
+fn fresh_battery(read_at_ms: u64, now_ms: u64) -> bool {
+    now_ms.saturating_sub(read_at_ms) < BATTERY_FRESH_MS
+}
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 fn next_reminder(s: &ReminderState) -> Option<(f64, String)> {
@@ -1219,6 +1233,14 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_recent_battery_reading_counts() {
+        let now = 10 * 60_000_000;
+        assert!(fresh_battery(now - 60_000, now));
+        assert!(!fresh_battery(now - 6 * 60_000, now), "remembered from another connection");
+        assert!(fresh_battery(now + 1_000, now), "a clock step back is not stale");
+    }
+
     use super::*;
     use jiff::civil::date;
 

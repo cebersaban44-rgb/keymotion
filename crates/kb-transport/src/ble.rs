@@ -97,9 +97,11 @@ impl PairedWatch {
                 if !listed.load(Ordering::SeqCst) {
                     return;
                 }
-                let list: Vec<BleDevice> =
-                    known.lock().map(|k| k.values().filter_map(device_of).collect()).unwrap_or_default();
-                on_change(list);
+                // Told while the list is held, so two changes Windows reports
+                // at once can't arrive in the wrong order (an older list last).
+                if let Ok(k) = known.lock() {
+                    on_change(k.values().filter_map(device_of).collect());
+                }
             }
         };
         {

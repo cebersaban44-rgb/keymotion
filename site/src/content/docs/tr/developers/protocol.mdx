@@ -107,6 +107,8 @@ Uygulamanın kullandığı ve izin listesinde olan işlem kodları bunlardır. H
 
 `04 17` klavye ayarları sayfasıdır (12 Aralık 2026'da AJAZZ'ın kendi sürücüsünden ölçüldü, sonra Keymotion'ın kodlayıcısıyla yazıldı): `04 18`, ardından `04 17 01 00 00 00 00 00 01`, 64 baytlık tek sayfa, sonra `04 02`; bunun yankısı sayfanın bayt toplamını taşır. Sayfa baytları: [1] `01`, [2] Alt+Tab kilidi, [3] Alt+F4 kilidi, [4] Windows tuşu kilidi (0/1), [6] uyku (0 hiç, 1 = 1 dk, 2 = 5 dk, 3 = 30 dk), [8] tuş tepki seviyesi 1–5, [62–63] `AA 55`. Klavye sayfayı bildiremez; uygulama yazdığını saklar ve sayfayı her zaman bütün olarak yazar (`kb_protocol::sonix::settings`). Kilitler ve 1 dakikalık uyku klavyede denendi; tepki seviyesi sürücüyle bayt bayt ve toplamıyla aynıdır.
 
+AK980 PRO'da (klavye yazılımı 1.06, 2026-12-13) Windows tuşu kilidi sayfa yazılınca etkin oldu, kablo çıkarılıp takılınca ve anahtar 2.4G'ye alınınca kaldı; ama anahtar USB'ye geri dönünce ve alıcı üzerinden yazmalardan sonra kendiliğinden kalktı. Bu anlaşılana kadar Keymotion kilitleri sunmuyor ve kapalı yazıyor.
+
 `kb-core`, ayar paketlerinin önünde ve arkasında sabit bir bekleme yapar (`crates/kb-core/src/sonix.rs` içindeki `CMD_DELAY`). Ölçüldü: son geri okuma paketinin hemen ardından gönderilen `04 02` işlenmiyor, oturum açık kalıyor ve bir sonraki geri okuma başarısız oluyor.
 
 ## Işıklar

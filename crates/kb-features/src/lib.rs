@@ -332,6 +332,8 @@ pub const REGISTRY: &[FeatureSpec] = &[
         pages: &["lighting"],
         docs: Some("lighting"),
         row: Some(Row::Lighting),
+        // K4, 13 Dec: the effect saved over the cable showed over 2.4G and BT.
+        stored_works_on: &[Dongle, Bluetooth],
         ..spec(FeatureId::LightingEffect)
     },
     FeatureSpec {
@@ -383,6 +385,8 @@ pub const REGISTRY: &[FeatureSpec] = &[
         pages: &["macros"],
         docs: Some("macros"),
         row: Some(Row::Macros),
+        // K4, 13 Dec: a macro written over the cable played over 2.4G and BT.
+        stored_works_on: &[Dongle, Bluetooth],
         ..spec(FeatureId::Macros)
     },
     FeatureSpec {
@@ -699,10 +703,12 @@ mod tests {
                 assert!(!s.stored_works_on.contains(&Usb), "{:?}: the cable is where it is changed", s.id);
             }
         }
-        assert!(spec_of(FeatureId::Keymap).stored_works_on.contains(&Bluetooth));
-        for not_yet in
-            [FeatureId::Macros, FeatureId::LightingEffect, FeatureId::KeyboardSettings, FeatureId::ScreenPicture]
-        {
+        for checked in [FeatureId::Keymap, FeatureId::Macros, FeatureId::LightingEffect] {
+            assert!(spec_of(checked).stored_works_on.contains(&Bluetooth), "{checked:?}: checked at the keyboard");
+        }
+        // Settings: sleep worked over both, the Windows key lock didn't (13 Dec);
+        // per-key colors and the screen weren't checked.
+        for not_yet in [FeatureId::LightingPerKey, FeatureId::KeyboardSettings, FeatureId::ScreenPicture] {
             assert!(spec_of(not_yet).stored_works_on.is_empty(), "{not_yet:?}: not checked at the keyboard yet");
         }
     }

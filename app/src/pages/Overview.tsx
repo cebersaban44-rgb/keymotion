@@ -170,7 +170,10 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   // (tray.rs `BATTERY_LOW`). On the cable it charges.
   // A Bluetooth keyboard that isn't connected now keeps an old reading.
   const present = kb.connection !== "bluetooth" || kb.bleConnected;
-  const lowBattery = !usb && present && !!kb.battery && kb.battery.percent <= BATTERY_LOW;
+  // Only a recent reading: one remembered from another connection (the last
+  // Bluetooth reading on the receiver) says nothing about now (tray.rs).
+  const fresh = !!kb.battery && Date.now() - kb.battery.readAtMs < 5 * 60_000;
+  const lowBattery = !usb && present && fresh && !!kb.battery && kb.battery.percent <= BATTERY_LOW;
 
   return (
     <div className="flex flex-col" data-overview>

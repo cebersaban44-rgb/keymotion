@@ -257,7 +257,9 @@ impl Model {
     /// stays locked until the guided test opens it one way at a time, or
     /// its mode lists the feature in `verified_features` (plan Konu 4.1).
     pub fn tested(&self) -> bool {
-        self.modes.iter().any(|m| m.verified)
+        // Writes go over the cable only; a verified Bluetooth or receiver
+        // mode (battery, status) says nothing about them.
+        self.modes.iter().any(|m| m.verified && m.kind == ConnectionKind::Usb)
     }
 
     /// The first mode of `kind` in the model file. A model can list more

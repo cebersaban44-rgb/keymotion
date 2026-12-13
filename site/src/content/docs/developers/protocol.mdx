@@ -107,6 +107,8 @@ These are the opcodes on the allowlist that the app uses. Each one was measured 
 
 `04 17` is the keyboard settings page (measured from AJAZZ's own driver on 2026-12-12, then written with Keymotion's encoder): `04 18`, then `04 17 01 00 00 00 00 00 01`, one 64-byte page, then `04 02`, whose echo carries the page's byte sum. Page bytes: [1] `01`, [2] Alt+Tab lock, [3] Alt+F4 lock, [4] Windows key lock (0/1), [6] sleep (0 never, 1 = 1 min, 2 = 5 min, 3 = 30 min), [8] key response level 1–5, [62–63] `AA 55`. The keyboard can't report the page, so the app keeps what it wrote and always writes the whole page (`kb_protocol::sonix::settings`). The locks and the 1-minute sleep were tried on the keyboard; the response level matches the driver byte for byte and its sum.
 
+On the AK980 PRO (firmware 1.06, 2026-12-13) the Windows key lock took effect when the page was written and survived a cable re-plug and a switch to 2.4G, but came off when the switch went back to USB, and after writes over the receiver. Keymotion doesn't offer the locks until this is understood; it writes them off.
+
 `kb-core` keeps a fixed pause before and after configuration packets (`CMD_DELAY` in `crates/kb-core/src/sonix.rs`). Measured: a `04 02` sent right after the last read-back packet is not processed, the session stays open and the next read-back fails.
 
 ## Lighting

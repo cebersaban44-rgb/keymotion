@@ -18,8 +18,7 @@ are only on GitHub. A change that concerns only one of them says so.
 
 - **Keyboard settings:** a new card on the Connection page sets how soon the
   keyboard sleeps (never, 1, 5 or 30 minutes), how quickly it responds to
-  keys (levels 1–5), and locks the Windows key, Alt+F4 and Alt+Tab for games.
-  They are saved on the keyboard, so they work with Keymotion closed. A choice is saved the moment you make it, and the
+  keys (levels 1–5). They are saved on the keyboard, so they work with Keymotion closed. A choice is saved the moment you make it, and the
   keyboard confirms it. Changing them needs the USB cable; AK980 PRO on its
   usual firmware.
 - **Bluetooth, clearly:** over Bluetooth the left pane shows
