@@ -4236,7 +4236,11 @@ mod tests {
                 } else {
                     call(&mut a, |r| Request::ApplyEffect(settings(), by, r))
                 };
-                if !offered {
+                if offered {
+                    // Verified over the receiver (K4): it goes, and the
+                    // keyboard behind the receiver holds it.
+                    assert_eq!(r, Ok(()), "{by:?}");
+                } else {
                     assert_eq!(r, Err(crate::receiver::ERR_NOT_OFFERED.into()), "{by:?}");
                 }
             }
@@ -4245,6 +4249,13 @@ mod tests {
             for by in [FeatureId::Profiles, FeatureId::ProfilesByApp, FeatureId::Agents] {
                 let r = call(&mut a, |r| Request::ApplyEffect(settings(), by, r));
                 assert_eq!(r, Err(crate::receiver::ERR_NOT_OFFERED.into()), "{by:?}");
+            }
+            if kb_features::offered_on(FeatureId::Clock, ConnectionKind::Dongle) {
+                assert!(rx.state().clock.is_some(), "the clock went through the receiver");
+            }
+            if kb_features::offered_on(FeatureId::LightingEffect, ConnectionKind::Dongle) {
+                let mode = rx.state().effect.map(|e| e.mode);
+                assert_eq!(mode, Some(settings().mode), "the effect went through the receiver");
             }
             if !kb_features::offered_on(FeatureId::Clock, ConnectionKind::Dongle)
                 && !kb_features::offered_on(FeatureId::LightingEffect, ConnectionKind::Dongle)

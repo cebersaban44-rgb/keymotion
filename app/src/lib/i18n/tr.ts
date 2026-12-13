@@ -615,6 +615,7 @@ export const tr: Messages = {
   "clock.auto": "Bağlanınca eşitle",
   "clock.autoHint": "Klavye USB ile bağlanınca, günde en fazla bir kez",
   "clock.autoHint.radio": "Klavye USB ya da 2.4 GHz alıcıyla bağlanınca, günde en fazla bir kez",
+  "clock.radio.silent": "Klavye alıcı üzerinden yanıt vermiyor; saat şimdilik eşitlenemez. Klavyeyi açın ya da anahtarı 2.4G konumuna alın.",
   "clock.note": "Klavye ekranındaki saati bilgisayarınızın saatine ayarlar. Eşitleme, ekranı saat sayfasına geçirir.",
   "clock.note.aa": "Klavye ekranındaki saati bilgisayarınızın saatine ayarlar.",
   "clock.needsUsb": "Eşitlemek için kabloyu takın ve arkadaki anahtarı USB konumuna alın.",

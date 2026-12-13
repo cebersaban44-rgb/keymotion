@@ -106,8 +106,12 @@ product_contains = "AK980 PRO"
 command_usage_page = 0xFF60
 capabilities = ["lighting", "clock", "battery"]
 verified = false
-verified_firmware = []
-verified_features = []
+# The clock and the lighting effect were written through the receiver on
+# fw 0x0106 on 2026-12-13 (K4): 12:34 then the PC's time on the screen; a
+# static green, then a rainbow at level 3 on the keys, read back on the
+# cable at that level's scale and kept after 2.4G → BT → USB.
+verified_firmware = [0x0106]
+verified_features = ["lighting.effect", "clock"]
 
 # Bluetooth, measured 2026-12-12 on fw 0x0106 (Konu 5b): the keyboard comes
 # with the receiver's IDs (0C45:FEFE, release 0x0138) and is told apart by

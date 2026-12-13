@@ -223,7 +223,12 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
       {(kb.features.includes("clock") || featuresOf("usb").includes("clock")) && (
         <ClockCard
           usb={kb.features.includes("clock")}
-          blocked={writeBlock(kb, t, "clock")}
+          blocked={
+            // Behind the receiver, only while the keyboard answers there.
+            kb.connection === "dongle" && kb.link !== "answering" && featuresOf("dongle").includes("clock")
+              ? t("clock.radio.silent")
+              : writeBlock(kb, t, "clock")
+          }
           aa={kb.protocol === "ajazz-aa"}
           radio={featuresOf("dongle").includes("clock")}
         />

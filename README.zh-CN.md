@@ -68,9 +68,9 @@ Keymotion 已在黑爵 AK980 V2（带屏版）上测试。基于同一平台的�
 
 | | 键盘 | USB 有线 | 2.4G 接收器 | 蓝牙 |
 |---|---|---|---|---|
-| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="黑爵 AK980 V2（带屏版）"> | **黑爵 AK980 V2（带屏版）**<br>USB 名称为 SONiX AK980 PRO | 全部功能 | 打字、媒体键和旋钮 | 打字、媒体键、旋钮和电量 |
+| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="黑爵 AK980 V2（带屏版）"> | **黑爵 AK980 V2（带屏版）**<br>USB 名称为 SONiX AK980 PRO | 全部功能 | 打字、媒体键、旋钮、电量、时钟和灯光效果 | 打字、媒体键、旋钮和电量 |
 
-设置通过 USB 数据线传输：键盘本身就是这样设计的。
+大多数设置通过 USB 数据线传输。
 
 外观或名称相近的 2026 款 AK980 PRO（原生双 8K）和 AK980 MAX（磁轴）是不同的键盘，Keymotion 不支持。
 

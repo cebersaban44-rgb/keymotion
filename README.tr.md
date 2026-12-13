@@ -64,9 +64,9 @@ Keymotion AJAZZ AK980 PRO'da denendi. Aynı altyapıyla yapılmış başka klavy
 
 | | Klavye | USB kablo | 2.4 GHz alıcı | Bluetooth |
 |---|---|---|---|---|
-| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="AJAZZ AK980 PRO"> | **AJAZZ AK980 PRO**<br>AK980 V2 adıyla da satılıyor | Her şey | Yazma, medya tuşları ve topuz | Yazma, medya tuşları, topuz ve pil düzeyi |
+| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="AJAZZ AK980 PRO"> | **AJAZZ AK980 PRO**<br>AK980 V2 adıyla da satılıyor | Her şey | Yazma, medya tuşları, topuz, pil düzeyi, saat ve ışık efektleri | Yazma, medya tuşları, topuz ve pil düzeyi |
 
-Ayarlar USB kablosundan gider; klavye böyle yapılmış.
+Ayarların çoğu USB kablosundan gider.
 
 > [!NOTE]
 > AJAZZ'ın AK980 PRO için en yeni klavye yazılımı 3.01 ("AK980 Led v2 Firmware 769") farklı bir komut takımı kullanıyor. Keymotion onu USB kablosunda, deneme aşamasında destekliyor: destek yeni ve hâlâ deneniyor; uygulamadaki isteğe bağlı [deneme rehberi](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/#deneme-rehberi) bunu denetlememize yardım ediyor. AJAZZ eski yazılıma dönmenin bir yolunu sunmuyor; bu yüzden onu yalnızca Keymotion için kurmayın. [SSS'de ayrıntılar](https://cebersaban44-rgb.github.io/keymotion/tr/help/faq/#ajazzın-en-yeni-klavye-yazılımını-kurmalı-mıyım).

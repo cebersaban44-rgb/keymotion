@@ -18,7 +18,7 @@ import { Aside } from "@astrojs/starlight/components";
 |---|---|
 | USB kablo | **Uygulamanın bütün özellikleri kullanılabilir.** |
 | 2.4 GHz alıcı, Keymotion klavyeye sorarken | **Klavyeye alıcı üzerinden soruluyor…** |
-| 2.4 GHz alıcı, klavye yanıt veriyorsa | **Klavyeniz alıcıya bağlı ve yanıt veriyor. Bu bağlantıda pil düzeyi okunur. Işık, tuş ve ekran ayarları için USB kablosunu kullanın.** |
+| 2.4 GHz alıcı, klavye yanıt veriyorsa | **Klavyeniz alıcıya bağlı ve yanıt veriyor. Pil, saat ve ışık efekti bu bağlantıda da çalışır. Tuş başına renk, tuş atama, makrolar ve ekran için USB kablosunu kullanın.** |
 | 2.4 GHz alıcı, klavye yanıt vermiyorsa | **Alıcı takılı ama klavye yanıt vermiyor. Klavye kapalı ya da alıcıdan uzakta olabilir, ya da arkasındaki anahtar 2.4G konumunda değildir. Klavye bağlanınca Keymotion bunu kendiliğinden fark eder.** |
 | Bluetooth | **Klavyeniz çalışıyor; kabloyla kaydettiğiniz tuş atamaları, makrolar ve ışık efekti burada da geçerli. Bu bağlantıda yalnızca pil düzeyi okunur; ayarları değiştirmek için kabloyu takın.** |
 
@@ -41,12 +41,13 @@ Tablo, Keymotion'ın USB kabloyla, 2.4 GHz alıcıyla ve Bluetooth'la neler yapa
 - Onay işareti **Kullanılabilir**, çizgi **Kullanılamaz** demektir.
 - **Kayıtlı olan çalışır**, Keymotion'ın o bağlantıda bunu değiştiremediği ama kabloyla klavyeye kaydettiklerinizin orada da geçerli kaldığının görüldüğü anlamına gelir (şimdilik: tuş atamaları, 2.4 GHz'de ve Bluetooth'ta).
 - Pil satırındaki **Son okuma**, Keymotion'ın kabloda Bluetooth'tan ya da 2.4 GHz alıcıdan en son okuduğu pil düzeyini gösterdiği anlamına gelir.
+- Işık satırındaki **Yalnız efekt**, Keymotion'ın 2.4 GHz alıcı üzerinden hazır ışık efektlerini kaydedebildiği, tuş başına rengi ise kaydedemediği anlamına gelir.
 
-Tablonun altındaki notlar, canlı ışık ve kartların odak zamanlayıcısını, sistem göstergelerini, hatırlatıcıları, takvimi ve çalan şarkıyı kapsadığını, **Kayıtlı olan çalışır**'ın ne demek olduğunu ve ayarların yalnızca USB kablosuyla, arkadaki anahtar ortadayken değiştirilebildiğini söyler.
+Tablonun altındaki notlar, canlı ışık ve kartların odak zamanlayıcısını, sistem göstergelerini, hatırlatıcıları, takvimi ve çalan şarkıyı kapsadığını ve **Kayıtlı olan çalışır**'ın ne demek olduğunu söyler. Son not, ayarların nerede değiştirilebildiğini söyler: **Işık efektini ve saati 2.4 GHz alıcıyla da değiştirebilirsiniz. Diğer ayarlar için kabloyu takın ve arkadaki anahtarı USB konumuna alın.**
 
 ### Bluetooth'ta
 
-Bluetooth klavyeye ayar taşımaz: pil düzeyi dışında hiçbir şey yazılamaz ya da okunamaz. **Işıklar**, **Tuş atama**, **Makrolar** ve **Ekran** sayfaları kilitsiz açılır; **Bluetooth'tayken değiştirilemez** ve **Değiştirmek için kabloyu takın ve arkadaki anahtarı USB konumuna alın.** der. **Tuş atama** sayfası ayrıca klavyede kayıtlı tuş atamalarının Bluetooth'ta da çalıştığını söyler. Tuşları canlı yakan sayfalar (odak zamanlayıcısı, sistem göstergeleri, müzik modu, hatırlatıcılar) **Bu bağlantıda yok** der ve kabloya geçmenizi ister; ayarları hazır kalır.
+Bluetooth klavyeye ayar taşımaz: pil düzeyi dışında hiçbir şey yazılamaz ya da okunamaz. **Işıklar**, **Tuş atama**, **Makrolar** ve **Ekran** sayfaları kilitsiz açılır; **Bluetooth'tayken değiştirilemez** ve **Değiştirmek için kabloyu takın ve arkadaki anahtarı USB konumuna alın.** der. **Işıklar** sayfasının **Efektler** sekmesinde bunun yerine **Değiştirmek için kabloyu takın ya da 2.4 GHz'e geçin.** yazar. **Tuş atama** sayfası ayrıca klavyede kayıtlı tuş atamalarının Bluetooth'ta da çalıştığını söyler. Tuşları canlı yakan sayfalar (odak zamanlayıcısı, sistem göstergeleri, müzik modu, hatırlatıcılar) **Bu bağlantıda yok** der ve kabloya geçmenizi ister; ayarları hazır kalır.
 
 <Aside type="note" title="3.01 klavye yazılımında (deneme aşamasında)">
 AJAZZ'ın 3.01 klavye yazılımında **Klavye yazılımı** satırında 3.01 yazar ve yanında **Deneme aşamasında** işareti ve bu desteğin yeni olduğunu söyleyen bir not bulunur. Altında **Deneme rehberi**, [deneme rehberinde](/keymotion/tr/help/keyboards/#deneme-rehberi) ne kadar ilerlediğinizi söyler; **Rehberi aç** onu açar. Klavye pil düzeyini kabloda da bildirdiği için bilgilerde **Pil** satırı da görünür ve pil düzeyi kabloda da kullanılabilir. Sayfa, Keymotion'ın klavyeden aldığı yedekleri **Klavye yedekleri** altında listeler: bkz. [3.01 klavye yazılımında klavyenin yedeği](/keymotion/tr/help/recovery/#301-klavye-yazılımında-klavyenin-yedeği). **Klavye saati** kartı, eşitlemenin ekranı saat sayfasına geçirdiğini söylemez: bu klavye yazılımında bu bilinmiyor. AK980 V2 PRO'da da aynısı görünür; onun klavye yazılımı 1.29'dur. Keymotion'ı bu klavyede henüz kimse denemediği için **Deneme rehberi** kilidi açılmış olanları da listeler; rehber açana kadar **Şimdi eşitle** ve yedekten geri yükleme **Bu klavyede henüz denenmedi** der: bkz. [Kimsenin henüz denemediği bir klavye](/keymotion/tr/help/keyboards/#kimsenin-henüz-denemediği-bir-klavye).
@@ -58,10 +59,10 @@ Klavyenin ekranında bir saat sayfası vardır. **Klavye saati** kartı bu saati
 
 - Kart, saatin ne kadar önce eşitlendiğini ya da **Henüz eşitlenmedi** yazar. Üstüne gelince tam tarih ve saat çıkar.
 - **Şimdi eşitle**, klavyenin saatini bilgisayarınızın saatine ayarlar. Eşitleme, klavyenin ekranını saat sayfasına da geçirir.
-- **Bağlanınca eşitle**, klavye USB ile bağlandığında saati kendiliğinden eşitler; bunu günde en fazla bir kez yapar. Başta açıktır.
+- **Bağlanınca eşitle**, klavye USB ya da 2.4 GHz alıcıyla bağlandığında saati kendiliğinden eşitler; bunu günde en fazla bir kez yapar. Başta açıktır.
 - Klavyenizin yazılım sürümü Keymotion'la denenmemişse saat sizin onayınızı bekler: Keymotion kaydetmeden önceki gibi **Klavye yazılımı denenmedi** diye sorar ve saati ancak **Devam et**'ten sonra ayarlar.
 
-2.4 GHz alıcıyla ya da Bluetooth'la kartta **Eşitlemek için kabloyu takın ve arkadaki anahtarı USB konumuna alın.** yazar ve **Şimdi eşitle** tıklanamaz.
+2.4 GHz alıcıyla, klavye alıcının arkasında yanıt verdiği sürece kart kablodaki gibi çalışır. Bluetooth'la kartta **Eşitlemek için kabloyu takın ve arkadaki anahtarı USB konumuna alın.** yazar ve **Şimdi eşitle** tıklanamaz.
 
 ## Klavye ayarları
 

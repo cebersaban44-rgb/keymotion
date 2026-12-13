@@ -565,8 +565,13 @@ mod tests {
         let usb = models()[0].mode(ConnectionKind::Usb).unwrap();
         assert!(usb.firmware_verified(0x0106), "the owner's keyboard");
         assert!(!usb.firmware_verified(0x0107));
+        // The receiver's writes were verified on 1.06 only (K4, 2026-12-13).
         let dongle = models()[0].mode(ConnectionKind::Dongle).unwrap();
-        assert!(!dongle.firmware_verified(0x0106), "no list: nothing is verified");
+        assert!(dongle.firmware_verified(0x0106));
+        assert!(!dongle.firmware_verified(0x0107));
+        // The "AA" cable mode has an empty list: nothing is verified.
+        let aa = models()[0].modes.iter().find(|m| m.kind == ConnectionKind::Usb && m.verified_firmware.is_empty());
+        assert!(!aa.expect("the AA cable mode").firmware_verified(0x0106), "no list: nothing is verified");
     }
 
     #[test]
