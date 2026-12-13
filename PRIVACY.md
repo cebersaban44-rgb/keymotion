@@ -2,7 +2,7 @@
 
 *Türkçe: [Gizlilik politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/).* This file is the same text as the [privacy policy on the website](https://cebersaban44-rgb.github.io/keymotion/about/privacy/).
 
-Keymotion is a desktop app that controls your keyboard (lighting, key mapping, macros, the screen and the clock) and shows information on it. Everything it does happens on your computer.
+Keymotion is a desktop app that controls your keyboard (lighting, key mapping, macros, the screen and the clock) and shows information on it. It does its work on your computer, and goes online only for the six things listed under [When Keymotion goes online](#when-keymotion-goes-online).
 
 ## Usage data
 
@@ -38,7 +38,7 @@ Keymotion connects to the internet for six things only: the calendars you add, t
 
 ## Other companies' privacy policies
 
-Apart from usage data, Keymotion itself sends nothing about you. When you use the services below, they see an ordinary request, and their own privacy policies apply:
+Apart from usage data, the reports you send (your words, the diagnostics and, if you give one, your e-mail address) and the question for our replies (your device number and inbox key), Keymotion itself sends nothing about you. When you use the services below, they see an ordinary request, and their own privacy policies apply:
 
 - **Cloudflare**: runs Keymotion's own service that takes usage data and reports. See the [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypolicy/).
 
@@ -90,10 +90,13 @@ Everything is in your Windows user folder. In **Settings**, under **About**, **D
   - `auto-profiles.json`: your profiles **By app** and, after a profile was saved to the keyboard for a program, a copy of the keyboard's lighting, key mapping and macros from before, to go back to;
   - `game-history.json`: your game sessions (game, start and end, the readings, a League of Legends result). **Delete history** on the **Game session** page empties it;
   - `keymap.json` and `macros.json`: Keymotion's only record of what it wrote to the keyboard, because the keyboard can't report them (for a keyboard on AJAZZ's firmware 3.01, what Keymotion last read from it);
-  - `keyboard-backups\`: for a keyboard on AJAZZ's firmware 3.01, backups of its key mapping, lighting and macros, saved when it is first connected and before each restore;
+  - `keyboard-settings.json`: the keyboard settings (sleep and key response time) this computer last saved on the keyboard, because the keyboard can't report them;
+  - `keyboard-backups\`: for a keyboard on AJAZZ's firmware 3.01, backups of its key mapping, lighting and macros, saved when it is first connected, when it holds other keys, colors or macros than Keymotion last saw on that model, and before each restore. Beside them, `aa-seen.json` keeps, for each model, a one-way code (a fingerprint) of the keys, colors and macros Keymotion last saw on it, so it can tell when to make such a backup; the code can't be turned back into them;
   - `keyboard-reads\`: for a keyboard on AJAZZ's firmware 3.01 whose answers don't look as expected, what Keymotion read from it and why it didn't look right: the device information, the options and the lighting effect, the key mapping (both layers and the factory Fn layer) and the per-key colors in full, and the macro table's addresses and each macro's length, but not your macros' contents. At most five such files in all; the oldest go first. They're for the developer, in case a report isn't enough; Keymotion never restores them;
   - `trials.json`: on a keyboard nobody had tried Keymotion on, or on a new firmware, your answers in the test guide, by model and firmware, and the features they opened there;
   - `recognition.json` and `inbox.json`: the newest signed copies of the list of keyboards AJAZZ's tools know and of Keymotion's notice list;
+  - `usage.json` and `usage-state.json`: your usage data choice; what was counted today, finished days not sent yet (at most 14) and the last 100 items sent, which **What was sent** shows;
+  - `inbox-key`: your inbox key, sealed by Windows for your Windows user account (Windows Data Protection), so only you, on this computer, can read our replies. `device-seed` is made only if Windows doesn't give the id of your installation: a random value your device number is then made from instead;
   - `calendar.json`: your calendars. Their addresses work like passwords, so they're encrypted for your Windows user account (Windows Data Protection). Another user or another computer can't read them;
   - `screen\`: your picture library, the copy of the factory animation if you made one, and the last live card.
 - **Log files**, in `%LOCALAPPDATA%\dev.keymotion\logs\`: one file per day for the last 7 days, at most 4 MB each, and short crash notes. Before anything is written, web addresses are cut to their server name and your Windows user name is removed from folder paths. Reminder titles and meeting names are never written.
@@ -127,7 +130,8 @@ The keyboard keeps some settings in its own memory. They stay after you uninstal
 - key mapping and macros;
 - the lighting effect or per-key color design;
 - the picture on the screen;
-- the clock.
+- the clock;
+- the keyboard settings: sleep and key response time.
 
 To clear them before you give the keyboard away, reset the key mapping, delete the macros and save, then upload a neutral picture with Keymotion. See [If something goes wrong](https://cebersaban44-rgb.github.io/keymotion/help/recovery/).
 

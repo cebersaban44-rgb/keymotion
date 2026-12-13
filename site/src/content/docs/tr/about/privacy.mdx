@@ -1,11 +1,11 @@
 ---
 title: Gizlilik politikası
-description: Keymotion'ın bilgisayarınızda neleri okuduğu, internete ne zaman bağlandığı (takvimleriniz ve güncelleme denetimi), verilerinizi nerede tuttuğu ve klavyede nelerin kaldığı.
+description: Keymotion'ın bilgisayarınızda neleri okuduğu, hangi kullanım verisini ve raporları gönderdiği, internete ne zaman bağlandığı, verilerinizi nerede tuttuğu ve klavyede nelerin kaldığı.
 ---
 
 import { Aside } from "@astrojs/starlight/components";
 
-Keymotion klavyenizi yöneten (ışıklar, tuş atama, makrolar, ekran ve saat) ve klavyede bilgi gösteren bir masaüstü uygulamasıdır. Yaptığı her şey bilgisayarınızda olur.
+Keymotion klavyenizi yöneten (ışıklar, tuş atama, makrolar, ekran ve saat) ve klavyede bilgi gösteren bir masaüstü uygulamasıdır. İşini bilgisayarınızda yapar; internete yalnızca [Keymotion internete ne zaman bağlanır](#keymotion-internete-ne-zaman-bağlanır) bölümünde sayılan altı iş için bağlanır.
 
 ## Kullanım verisi
 
@@ -41,7 +41,7 @@ Keymotion internete yalnızca altı iş için bağlanır: eklediğiniz takvimler
 
 ## Diğer şirketlerin gizlilik politikaları
 
-Kullanım verisi dışında Keymotion sizin hakkınızda hiçbir şey göndermez. Aşağıdaki hizmetleri kullandığınızda onlar sıradan bir istek görür ve kendi gizlilik politikaları geçerlidir:
+Kullanım verisi, gönderdiğiniz raporlar (sözleriniz, tanılama bilgisi ve verirseniz e-posta adresiniz) ve cevaplarımızı sorarken gidenler (cihaz numaranız ve gelen kutusu anahtarınız) dışında Keymotion sizin hakkınızda hiçbir şey göndermez. Aşağıdaki hizmetleri kullandığınızda onlar sıradan bir istek görür ve kendi gizlilik politikaları geçerlidir:
 
 - **Cloudflare**: Keymotion'ın kullanım verisini ve raporları alan kendi hizmetini çalıştırır. Bkz. [Cloudflare Gizlilik Politikası](https://www.cloudflare.com/privacypolicy/).
 
@@ -93,10 +93,13 @@ Her şey Windows kullanıcı klasörünüzdedir. **Ayarlar**'da, **Hakkında** b
   - `auto-profiles.json`: **Uygulamaya göre** profilleriniz ve bir program için klavyeye profil kaydedildikten sonra, geri dönmek için klavyenin önceki ışığının, tuş atamasının ve makrolarının bir kopyası;
   - `game-history.json`: oyun oturumlarınız (oyun, başlangıç ve bitiş, okunan değerler, League of Legends sonucu). **Oyun oturumu** sayfasındaki **Geçmişi sil** onu boşaltır;
   - `keymap.json` ve `macros.json`: Keymotion'ın klavyeye ne yazdığının tek kaydı (klavye bunları geri okutmaz; AJAZZ'ın 3.01 klavye yazılımındaki bir klavyede ise Keymotion'ın ondan en son okudukları);
-  - `keyboard-backups\`: AJAZZ'ın 3.01 klavye yazılımındaki bir klavyenin tuş atamasının, ışığının ve makrolarının yedekleri; klavye ilk kez bağlandığında ve her geri yüklemeden önce alınır;
+  - `keyboard-settings.json`: bu bilgisayarın klavyeye en son kaydettiği klavye ayarları (uyku ve tuş tepki süresi); klavye bunları bildiremez;
+  - `keyboard-backups\`: AJAZZ'ın 3.01 klavye yazılımındaki bir klavyenin tuş atamasının, ışığının ve makrolarının yedekleri; klavye ilk kez bağlandığında, Keymotion'ın o modelde en son gördüğünden başka tuşlar, renkler ya da makrolar taşıdığında ve her geri yüklemeden önce alınır. Yanlarındaki `aa-seen.json`, her model için Keymotion'ın onda en son gördüğü tuşların, renklerin ve makroların tek yönlü bir kodunu (parmak izini) tutar; Keymotion böyle bir yedeği ne zaman alacağını bununla anlar. Bu koddan tuşlar, renkler ve makrolar geri çıkarılamaz;
   - `keyboard-reads\`: AJAZZ'ın 3.01 klavye yazılımındaki bir klavyenin bildirdikleri beklendiği gibi görünmediğinde, Keymotion'ın ondan okudukları ve neyin beklendiği gibi görünmediği: cihaz bilgisi, seçenekler ve ışık efekti; tuş ataması (iki katman ve fabrika Fn katmanı) ve tuş başına renkler olduğu gibi; makro tablosundaki adresler ve her makronun uzunluğu, ama makrolarınızın içeriği değil. Toplamda en fazla beş dosya tutulur, en eskisi önce silinir. Bir bildirim yetmezse geliştirici için tutulur; Keymotion bunları hiçbir zaman geri yüklemez;
   - `trials.json`: Keymotion'ın daha önce hiç denenmediği bir klavyede ya da yeni bir klavye yazılımında, deneme rehberindeki cevaplarınız (model ve yazılıma göre) ve bunların orada açtığı özellikler;
   - `recognition.json` ve `inbox.json`: AJAZZ'ın araçlarının tanıdığı klavyelerin listesinin ve Keymotion'ın duyuru listesinin imzalı en yeni kopyaları;
+  - `usage.json` ve `usage-state.json`: kullanım verisi kararınız; bugün sayılanlar, henüz gönderilmemiş biten günler (en çok 14) ve **Gönderilenler**'in gösterdiği, gönderilen son 100 kayıt;
+  - `inbox-key`: gelen kutusu anahtarınız. Windows onu Windows kullanıcı hesabınıza özel olarak mühürler (Windows Veri Koruma); böylece cevaplarımızı yalnızca bu bilgisayardaki siz okuyabilirsiniz. `device-seed` yalnızca Windows kurulumunuzun kimliğini vermezse oluşturulur: cihaz numaranız o zaman bu rastgele değerden üretilir;
   - `calendar.json`: takvimleriniz. Takvim adresleri parola gibidir; bu yüzden Windows kullanıcı hesabınıza özel olarak şifrelenir (Windows Veri Koruma). Başka bir kullanıcı ya da başka bir bilgisayar bunları okuyamaz;
   - `screen\`: görsel kütüphaneniz, aldıysanız fabrika animasyonunun kopyası ve son canlı kart.
 - **Günlük dosyaları**, `%LOCALAPPDATA%\dev.keymotion\logs\` klasöründe: her gün için bir dosya, son 7 gün, her biri en çok 4 MB; ayrıca kısa çökme notları. Yazılmadan önce web adresleri yalnızca sunucu adına indirilir ve Windows kullanıcı adınız klasör yollarından çıkarılır. Hatırlatma başlıkları ve toplantı adları hiç yazılmaz.
@@ -130,7 +133,8 @@ Klavye bazı ayarları kendi belleğinde tutar. Bunlar Keymotion'ı kaldırdığ
 - tuş atama ve makrolar;
 - ışık efekti ya da tuş başına renk tasarımı;
 - ekrandaki görsel;
-- saat.
+- saat;
+- klavye ayarları: uyku ve tuş tepki süresi.
 
 Klavyeyi başkasına vermeden önce bunları temizlemek için Keymotion'da tuş atamayı varsayılana döndürüp makroları silerek klavyeye kaydedin ve ekrana yansız bir görsel yükleyin. Bkz. [Bir şey ters giderse](/keymotion/tr/help/recovery/).
 
