@@ -214,11 +214,20 @@ While there's no keyboard, Keymotion shows **Connect your keyboard** and "Lookin
 If it still doesn't appear:
 
 - Try another cable or another USB port.
-- Check the switch. With the switch on 2.4G or BT, the keyboard works wirelessly, and Keymotion can change only its clock and lighting effects, and only on 2.4G. Pages that need the cable say "Your keyboard isn't connected". See [Connection](/keymotion/guide/connection/).
+- Check the switch. With the switch on 2.4G or BT, the keyboard works wirelessly, and Keymotion can change only its clock and lighting effects, and only on 2.4G. Over Bluetooth, the **Lighting**, **Key mapping**, **Macros** and **Screen** pages say **Can't be changed over Bluetooth**, and the pages that light the keys live say **Not on this connection**. Over 2.4G, **Key mapping** and **Macros** say "You can edit now. To save, connect the cable and set the switch on the back to the middle." See [Connection](/keymotion/guide/connection/).
 - If Keymotion shows **We don't know this keyboard yet**, it found a keyboard it doesn't know. Nothing is sent to it. See [Supported keyboards](/keymotion/help/keyboards/).
 - If Keymotion says "This keyboard's firmware wasn't recognized, so no commands were sent to it", please [report it](#where-to-ask-for-help).
 
 More about the first connection is in [Connecting the keyboard](/keymotion/guide/connecting/).
+
+## Keymotion asks for an update or pauses a feature
+
+Twice a day Keymotion reads a small notice list signed by Keymotion. Two things can come from it:
+
+- A card says **Update Keymotion**: "This version is no longer supported.", with the version you need. Click **Open updates** and install it; see [Updates](/keymotion/guide/settings/#updates).
+- Saving says "Keymotion has paused this on your keyboard for now while we fix a problem. It comes back once the problem is solved." We found a problem with that feature on keyboards like yours, so Keymotion doesn't write it there until an update fixes it. The rest of Keymotion works as before.
+
+Nothing in the list can turn a feature on, and a list that isn't signed with Keymotion's key is ignored.
 
 ## Uninstall Keymotion
 
@@ -237,16 +246,16 @@ Uninstalling also removes Keymotion from the programs that start with Windows, a
 Your saved data includes your picture library, the copy of the factory animation, and Keymotion's only record of your key mapping and macros. If you delete it, you can't restore the factory animation from Keymotion later.
 </Aside>
 
-The keyboard keeps its key mapping and macros, lighting, screen picture and clock after you uninstall Keymotion. To clear them before you give the keyboard away, follow the steps above while Keymotion is still installed: reset the key mapping, delete the macros and save, then upload a neutral picture, such as the Keymotion animation.
+The keyboard keeps its key mapping and macros, lighting, screen picture, clock and keyboard settings (sleep and key response time) after you uninstall Keymotion. To clear them before you give the keyboard away, follow the steps above while Keymotion is still installed: reset the key mapping, delete the macros and save, then upload a neutral picture, such as the Keymotion animation.
 
 What Keymotion stores, and where, is in the [privacy policy](/keymotion/about/privacy/).
 
 ## Where to ask for help
 
-- **Report a problem.** Open **Settings**. Under **About**, next to **Feedback**, click **Report a problem**. A window shows the details that will be included first. **Report on GitHub** copies them and opens the project's form on GitHub in your browser. Paste them into the form (Ctrl+V) and send it. You need a GitHub account.
+- **Report a problem.** Open **Settings**. Under **About**, next to **Feedback**, click **Report a problem**. A window takes you through four steps and shows everything that will be sent before you press **Send**. The report goes to Keymotion's own service, with no GitHub account needed, and our reply appears in Keymotion. If it can't be sent, **Try again**, **Copy** and **Open on GitHub** are there. See [Settings](/keymotion/guide/settings/#report-a-problem).
 - **After an error or a crash.** When something unexpected goes wrong, or Keymotion closed unexpectedly the last time, it offers the same report window.
 - **If the window shows "Something went wrong".** Click **Reload**. If it keeps happening, report it.
 - **Ask a question.** Use [Questions and help](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) on GitHub.
 - **A security problem.** Please report it privately with [the private report form](https://github.com/cebersaban44-rgb/keymotion/security/advisories/new), not in a public report.
 
-Keymotion sends nothing by itself. You see the text first and decide whether to send it. More answers are in the [FAQ](/keymotion/help/faq/).
+Keymotion sends no report by itself: you see the text first and decide whether to send it. Usage data is separate; see [Usage data](/keymotion/about/privacy/#usage-data). More answers are in the [FAQ](/keymotion/help/faq/).
