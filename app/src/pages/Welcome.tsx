@@ -5,18 +5,17 @@
 // (card A, components/CatchCards.tsx) with "Send details"; one that looks
 // like a 2.4 GHz receiver also says to connect the keyboard with its cable. An AK980 PRO
 // on an AJAZZ firmware Keymotion doesn't know yet gets its own card: what it
-// is, calmly. (Firmware 769, 3.01, and the AK980 V2 PRO are supported in
-// beta: such a keyboard opens the app as usual.)
+// is, calmly. (Firmware 769, 3.01, and the AK980 V2 PRO open the app as
+// usual; the test guide turns their features on.)
 
 import { ArrowUpRight, BellRing, Images, Keyboard, Timer, type LucideIcon } from "lucide-react";
 import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
 import { useState } from "react";
 import { sendUnknownDetails, UnknownKeyboardCard } from "../components/CatchCards";
-import { BetaPill } from "../components/KeyboardNotices";
 import { ModeSwitch } from "../components/ModeSwitch";
 import { modelTitle, useT, type MessageKey } from "../lib/i18n";
 import { openLink } from "../lib/ipc";
-import { SUPPORTED_MODEL, SUPPORTED_MODEL_ID, SUPPORTED_MODELS, docsPage } from "../lib/offline";
+import { SUPPORTED_MODEL, SUPPORTED_MODEL_ID, docsPage } from "../lib/offline";
 import { dismissCard, useCatch } from "../lib/catchCards";
 import { useUnsupported } from "../lib/report";
 import { useApp } from "../lib/store";
@@ -129,12 +128,11 @@ export function Welcome() {
       <section className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
         <div className="flex flex-col gap-0.5">
           <span className="text-[12px] text-ink-3">{t("welcome.supported")}</span>
-          {SUPPORTED_MODELS.map((m) => (
-            <span key={m.id} className="flex items-center gap-2 text-[15px] font-semibold" data-welcome-model={m.id}>
-              {modelTitle(t, m.id, m.name)}
-              {m.beta && <BetaPill />}
-            </span>
-          ))}
+          {/* The brands of the platform, not a list of models: plug a
+              keyboard in and Keymotion says what it does with it. */}
+          <span className="text-[15px] font-semibold" data-welcome-brands>
+            {t("welcome.brands")}
+          </span>
         </div>
         <button
           type="button"

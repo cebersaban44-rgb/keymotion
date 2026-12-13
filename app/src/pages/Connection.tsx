@@ -13,7 +13,7 @@ import type { FeatureRow } from "../bindings/FeatureRow";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { ClockCard } from "../components/ClockCard";
 import { KeyboardBackups } from "../components/KeyboardBackups";
-import { BetaNote, KeyboardNotices } from "../components/KeyboardNotices";
+import { KeyboardNotices } from "../components/KeyboardNotices";
 import { KeyboardSettingsCard } from "../components/KeyboardSettingsCard";
 import { ModeSwitch } from "../components/ModeSwitch";
 import { GuideEntry } from "../components/TestGuide";
@@ -139,12 +139,6 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
                 </div>
               ))}
             </dl>
-          )}
-          {kb.protocol === "ajazz-aa" && (
-            <div className="mt-3">
-              {/* On the cable the test guide below is the way to tell us. */}
-              <BetaNote kb={kb} tell={!guideOffered(kb)} />
-            </div>
           )}
         </div>
         <div className="flex w-[260px] flex-col gap-2">

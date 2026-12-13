@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { KeyboardView } from "../components/KeyboardView";
-import { BetaPill, KeyboardNotices } from "../components/KeyboardNotices";
+import { KeyboardNotices } from "../components/KeyboardNotices";
 import { TrialCard } from "../components/TestGuide";
 import { hidFromCode } from "../lib/hidCodes";
 import { connectionKey, listOf, modelTitle, percent, useAgo, useT } from "../lib/i18n";
@@ -197,7 +197,6 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
             )}
           </span>
           {firmware && <span>{t("overview.firmware.short", { version: firmware })}</span>}
-          {kb.protocol === "ajazz-aa" && <BetaPill />}
           <span className="num" data-overview-specs>
             {specs}
           </span>
