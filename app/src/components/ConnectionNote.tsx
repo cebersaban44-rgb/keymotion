@@ -49,7 +49,8 @@ export function ConnectionNote({
   if (storesOnKeyboard(featureInfo(feature))) {
     return (
       <InfoBar icon={<Bluetooth size={20} strokeWidth={1.6} />} title={t("bt.saved.title")} data="bt-saved">
-        {t(state.stored && saved ? saved : "bt.saved.notSeen")} {t(change)}
+        {state.stored && saved ? `${t(saved)} ` : ""}
+        {t(change)}
       </InfoBar>
     );
   }

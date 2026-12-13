@@ -20,7 +20,7 @@ import { Aside } from "@astrojs/starlight/components";
 | 2.4 GHz alıcı, Keymotion klavyeye sorarken | **Klavyeye alıcı üzerinden soruluyor…** |
 | 2.4 GHz alıcı, klavye yanıt veriyorsa | **Klavyeniz alıcıya bağlı ve yanıt veriyor. Bu bağlantıda pil düzeyi okunur. Işık, tuş ve ekran ayarları için USB kablosunu kullanın.** |
 | 2.4 GHz alıcı, klavye yanıt vermiyorsa | **Alıcı takılı ama klavye yanıt vermiyor. Klavye kapalı ya da alıcıdan uzakta olabilir, ya da arkasındaki anahtar 2.4G konumunda değildir. Klavye bağlanınca Keymotion bunu kendiliğinden fark eder.** |
-| Bluetooth | **Klavyeniz çalışıyor ve kabloyla kaydettikleriniz geçerli. Bu bağlantıda yalnızca pil düzeyi okunur; ayarları değiştirmek için kabloyu takın.** |
+| Bluetooth | **Klavyeniz çalışıyor; kabloyla kaydettiğiniz tuş atamaları, makrolar ve ışık efekti burada da geçerli. Bu bağlantıda yalnızca pil düzeyi okunur; ayarları değiştirmek için kabloyu takın.** |
 
 Keymotion alıcı üzerinden klavyeye alıcı takılınca sorar; klavye yanıt vermedikçe ara ara yeniden sorar (giderek daha seyrek, en fazla beş dakikada bir); alıcı klavyenin kendisine yeni bağlandığını bildirince de hemen sorar. Ekranı kararmış bir klavye de yanıt verir.
 
@@ -71,7 +71,7 @@ Klavyenin ekranında bir saat sayfası vardır. **Klavye saati** kartı bu saati
 - **Tuş tepki süresi**: **1**'den **5**'e. 1 en hızlısıdır; AJAZZ'ın varsayılanı 2'dir.
 - **Windows tuşunu kilitle**, **Alt+F4'ü kilitle** ve **Alt+Tab'ı kilitle**: oyunlarda işe yarar. Tuşu klavyenin kendisi yok sayar; kilit Keymotion kapalıyken de geçerlidir.
 
-Bir seçim, Windows Ayarları'ndaki gibi yaptığınız anda kaydedilir: önce **Klavyeye yazılıyor…**, sonra **Kaydedildi, klavye doğruladı.** yazar. Klavye bu ayarları bildiremez; kart bu bilgisayardan en son kaydedilenleri gösterir. O zamana kadar AJAZZ'ın varsayılanlarını (5 dk, seviye 2, kilitsiz) gösterir ve bunu söyler: her değişiklik hepsini birlikte yazar. Klavyenizin yazılım sürümü Keymotion'la denenmemişse, her kayıttan önceki gibi önce **Klavye yazılımı denenmedi** diye sorar.
+Bir seçim, Windows Ayarları'ndaki gibi yaptığınız anda kaydedilir: önce **Klavyeye yazılıyor…**, sonra **Kaydedildi, klavye doğruladı.** yazar. Klavye bu ayarları bildiremez; kart bu bilgisayardan en son kaydedilenleri gösterir. O zamana kadar AJAZZ'ın varsayılanlarını (5 dk, seviye 2, kilitsiz) gösterir ve bunu söyler: her değişiklik hepsini birlikte yazar. Klavyenizin yazılım sürümü Keymotion'la denenmemişse, bir oturumdaki ilk kayıttan önceki gibi önce **Klavye yazılımı denenmedi** diye sorar.
 
 Kart yalnızca USB kablosuyla, arkadaki anahtar USB konumundayken değiştirilebilir. 2.4 GHz'de ya da Bluetooth'ta kaydedilenleri ve nasıl değiştirileceğini gösterir. Keymotion verilerinin yedek dosyası kartı da içerir; yedeği geri yüklemek klavyeye bir şey yazmaz.
 

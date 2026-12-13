@@ -134,6 +134,7 @@ const RULES: Rule[] = [
  *  taken, a wrong file): the log records them as warnings ("action
  *  refused"), so real errors stand out in the diagnostics. */
 export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
+  "err.notTried",
   "err.stuckKey",
   "err.paused",
   "err.aa.reopenLater",

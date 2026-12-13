@@ -157,6 +157,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
     try {
       await sendReport(draft, locale);
       setSending({ state: "sent" });
+      request.onSent?.();
     } catch (e) {
       setSending({ state: "failed", error: e instanceof Error ? e.message : String(e) });
     }

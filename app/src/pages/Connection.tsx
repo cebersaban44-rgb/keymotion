@@ -24,9 +24,10 @@ import { connectionKey, modelTitle, percent, useAgo, useT, type MessageKey } fro
 
 export const CONNECTION_ICON: Record<Conn, LucideIcon> = { usb: Usb, dongle: Radio, bluetooth: Bluetooth };
 
-/** The Fn key that brings the keyboard back to its Bluetooth channel `n`
- *  (Fn+Q to channel 1 measured, Fn+W leaves it for channel 2). */
-const CHANNEL_KEY: Record<string, string> = { "1": "Fn+Q", "2": "Fn+W", "3": "Fn+E" };
+/** The Fn key that brings the keyboard back to its Bluetooth channel `n`:
+ *  Fn+Q to channel 1 measured, Fn+W moves it to channel 2. Channel 3 isn't
+ *  measured, so it gets the general sentence. */
+const CHANNEL_KEY: Record<string, string> = { "1": "Fn+Q", "2": "Fn+W" };
 
 /** What this connection allows, in a sentence or two. Over the 2.4 GHz
  *  receiver: whether the keyboard answers behind it, and what works there
