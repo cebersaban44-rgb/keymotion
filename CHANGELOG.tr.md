@@ -141,6 +141,12 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Değişenler
 
+- **Her klavyeye uyan bağlantı uyarıları:** Keymotion kabloyu takmanızı
+  istediği yerlerde (kaydetmek, saati eşitlemek, kilitli sayfalar, karşılama
+  sayfası) artık AK980 PRO'ya özgü "arkadaki anahtarı USB konumuna alın"
+  demiyor: USB kablosunu takmanızı, klavyede bağlantı anahtarı varsa onu
+  USB'ye almanızı söylüyor. Karşılama sayfası AK980 PRO'da nerede olduğunu da
+  ekliyor; altındaki çizimin adı artık **Bağlantı anahtarı**.
 - **Keymotion için yeni klavyeler deneme rehberiyle açılır:** AJAZZ'ın yeni
   klavye yazılımındaki klavyeler ve AK980 V2 PRO, Genel bakış'ta ve
   **Bağlantı** sayfasında artık **Deneme aşamasında** işaretini taşımıyor;
