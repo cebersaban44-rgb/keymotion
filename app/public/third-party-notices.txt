@@ -10,7 +10,7 @@ version given here.
 
 Part 1. Rust crates (301)
 Part 2. HIDAPI C library
-Part 3. JavaScript packages (11)
+Part 3. JavaScript packages (10)
 Part 4. Fonts (3)
 
 ========================================================================
@@ -931,7 +931,7 @@ Used by:
   windows-future 0.3.2
   windows-implement 0.60.2
   windows-interface 0.59.3
-  windows-link 0.100.0
+  windows-link 0.101.0
   windows-link 0.2.1
   windows-numerics 0.3.1
   windows-registry 0.6.1
@@ -940,7 +940,7 @@ Used by:
   windows-sys 0.61.2
   windows-threading 0.2.1
   windows-version 0.1.7
-  windows-version 0.100.0
+  windows-version 0.101.0
   windows 0.62.2
 ------------------------------------------------------------------------
 
@@ -8703,10 +8703,10 @@ MIT License (MIT)
 Used by:
   aho-corasick 1.1.5
   byteorder 1.5.0
-  jiff-core 1.0.2
+  jiff-core 1.1.1
   jiff-tzdb-platform 1.0.0
   jiff-tzdb 1.0.0
-  jiff 1.0.3
+  jiff 1.1.1
   memchr 2.8.3
   termcolor 1.4.1
   walkdir 2.5.0
@@ -10442,7 +10442,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ========================================================================
-framer-motion 14.14.0
+framer-motion 15.0.2
 Licence: MIT
 Source: https://github.com/motiondivision/motion/
 ------------------------------------------------------------------------
@@ -10470,7 +10470,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ========================================================================
-lucide-react 1.84.0
+lucide-react 1.88.0
 Licence: ISC
 Source: https://github.com/lucide-icons/lucide
 ------------------------------------------------------------------------
@@ -10520,7 +10520,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ========================================================================
-motion 14.14.0
+motion 15.0.2
 Licence: MIT
 Source: https://github.com/motiondivision/motion
 ------------------------------------------------------------------------
@@ -10548,7 +10548,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ========================================================================
-motion-dom 14.14.0
+motion-dom 15.0.2
 Licence: MIT
 Source: https://github.com/motiondivision/motion
 ------------------------------------------------------------------------
@@ -10576,7 +10576,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ========================================================================
-motion-utils 14.7.0
+motion-utils 15.0.0
 Licence: MIT
 Source: https://github.com/motiondivision/motion
 ------------------------------------------------------------------------
@@ -10688,25 +10688,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ========================================================================
-tslib 2.9.1
-Licence: 0BSD
-Source: https://github.com/Microsoft/tslib
-------------------------------------------------------------------------
-
-Copyright (c) Microsoft Corporation.
-
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
-REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
-AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
-INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
-LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
-OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
-PERFORMANCE OF THIS SOFTWARE.
-
-========================================================================
 zustand 5.1.0
 Licence: MIT
 Source: https://github.com/pmndrs/zustand
@@ -10745,7 +10726,7 @@ the cards it draws for the keyboard's screen. Each is licensed under the SIL
 Open Font License, Version 1.1; the full licence text follows each font.
 
 ========================================================================
-@fontsource-variable/bricolage-grotesque 5.3.0
+@fontsource-variable/bricolage-grotesque 5.3.1
 Licence: OFL-1.1
 Source: https://github.com/fontsource/font-files
 ------------------------------------------------------------------------
@@ -10844,7 +10825,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ========================================================================
-@fontsource-variable/instrument-sans 5.3.0
+@fontsource-variable/instrument-sans 5.3.1
 Licence: OFL-1.1
 Source: https://github.com/fontsource/font-files
 ------------------------------------------------------------------------
@@ -10943,7 +10924,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ========================================================================
-@fontsource-variable/jetbrains-mono 5.3.0
+@fontsource-variable/jetbrains-mono 5.3.1
 Licence: OFL-1.1
 Source: https://github.com/fontsource/font-files
 ------------------------------------------------------------------------
