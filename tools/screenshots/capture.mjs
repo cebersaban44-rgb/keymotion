@@ -96,7 +96,8 @@ const { values: opt } = parseArgs({
 });
 
 if (opt.list) {
-  const cell = (s) => String(s).replace(/\|/g, "\\|");
+  // A Markdown table cell: backslashes first, then the column bars.
+  const cell = (s) => String(s).replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
   console.log("| Name | Source | Site pages | State | Before |\n|---|---|---|---|---|");
   for (const c of CAPTURES) {
     console.log(`| ${c.name} | ${c.source} | ${c.pages.join(", ") || "(new)"} | ${cell(c.state)} | ${cell(c.prep ?? "")} |`);
