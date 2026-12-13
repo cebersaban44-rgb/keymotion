@@ -90,7 +90,8 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
   }, [keyboard, request.keyboardId, request.context, locale]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && sending.state !== "busy") {
+      // A dialog over this one (a safety question) takes its own Escape.
+      if (e.key === "Escape" && !document.querySelector('[role="alertdialog"]')) {
         e.preventDefault();
         onClose();
       }
@@ -113,7 +114,9 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
     if (what.trim()) lines.push("", "In their words:", what.trim());
     return lines.join("\n");
   }, [keyboard, model, wants, notify, page, often, what]);
-  const body = diag === null ? null : `${head}\n\n${keyboard || logs ? diag : withoutLogs(diag)}`.trim();
+  // Without the details (they couldn't be read) the user's own answers still go.
+  const details = diagFailed ? "(Keymotion couldn't read its details for this report.)" : diag;
+  const body = details === null ? null : `${head}\n\n${keyboard || logs || diagFailed ? details : withoutLogs(details)}`.trim();
 
   const goTo = (s: Step) => {
     setStep(s);
@@ -162,6 +165,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
     }
   };
   const restart = () => {
+    setCopied("no");
     setWhat("");
     setOften(null);
     setEmail("");
@@ -174,9 +178,11 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
       ? "report.fail.tooMany"
       : error.startsWith("report paused")
         ? "report.fail.paused"
-        : error.startsWith("report refused")
-          ? "report.fail.refused"
-          : "report.fail.offline";
+        : error.startsWith("report busy")
+          ? "report.fail.busy"
+          : error.startsWith("report refused")
+            ? "report.fail.refused"
+            : "report.fail.offline";
   const steps: MessageKey[] = ["report.step.what", "report.step.text", "report.step.reply", "report.step.send"];
   const chip = (on: boolean) =>
     `rounded-md border px-2.5 py-1 text-[12.5px] transition-colors ${on ? "border-signal/60 bg-signal/15 text-signal" : "border-line-strong text-ink-2 hover:text-ink"}`;
@@ -212,7 +218,6 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
             <button
               type="button"
               onClick={onClose}
-              disabled={sending.state === "busy"}
               aria-label={t("report.close")}
               className="flex h-8 w-8 items-center justify-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-ink"
             >
@@ -345,6 +350,8 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
                   {t("report.github")}
                 </button>
               </p>
+              {copied === "opened" && <p className="text-[12.5px] text-ink-2">{t("report.opened")}</p>}
+              {copied === "failed" && <p className="text-[12.5px] text-danger">{t("report.failed")}</p>}
             </div>
           )}
 
@@ -403,6 +410,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
                     </button>
                   </div>
                   {copied === "opened" && <p className="text-[12.5px] text-ink-2">{t("report.opened")}</p>}
+                  {copied === "failed" && <p className="text-[12.5px] text-danger">{t("report.failed")}</p>}
                 </>
               )}
             </div>
@@ -410,7 +418,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
         </div>
 
         <div className="dlg-foot !justify-between">
-          {step < 4 ? (
+          {step < 4 || sending.state === "busy" ? (
             <button type="button" className="btn-secondary justify-center" onClick={onClose}>
               {t("report.cancel")}
             </button>

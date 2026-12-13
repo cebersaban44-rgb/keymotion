@@ -105,8 +105,9 @@ export function myReports(): Promise<MyReports> {
   return invoke<MyReports>("my_reports");
 }
 
-export function repliesSeen(count: number): void {
-  if (!mock) invoke("replies_seen", { count }).catch(() => {});
+/** The replies up to `at` (the newest shown, ISO time) were seen. */
+export function repliesSeen(at: string): void {
+  if (!mock) invoke("replies_seen", { at }).catch(() => {});
 }
 
 /** "Delete my data": how many reports the server deleted. */

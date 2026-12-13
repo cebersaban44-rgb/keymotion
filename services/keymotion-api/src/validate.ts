@@ -29,7 +29,7 @@ export const REPORT_KINDS = ["problem", "unsupported", "firmware", "crash", "gui
 
 /** `KM-XXXX-XXXX`, Crockford base32 (no I, L, O, U). */
 const DEVICE = /^KM-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
-const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/;
+const VERSION = /^\d{1,3}\.\d{1,3}\.\d{1,4}(-[0-9A-Za-z.]{1,20})?$/;
 const LOCALE = /^[a-z]{2}(-[A-Z]{2})?$/;
 /** Short free values (error keys, VID:PID, outcomes): letters, digits and a few signs. */
 const SHORT = /^[A-Za-z0-9._:\-/]{1,80}$/;
@@ -37,7 +37,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 
 export const MAX_EVENTS = 50;
 export const MAX_EVENTS_BYTES = 16 * 1024;
-export const MAX_REPORT_BYTES = 64 * 1024;
+export const MAX_REPORT_BYTES = 60 * 1024;
 
 export interface AppInfo {
   device: string;
@@ -55,6 +55,9 @@ export interface UsageEvent {
 
 export interface EventBatch extends AppInfo {
   v: 1;
+  /** "yes" when the user answered the question, "card" when usage is on
+   *  because the one-time card was shown (outside the asking countries). */
+  consent: "yes" | "card";
   events: UsageEvent[];
 }
 
@@ -87,10 +90,11 @@ function checkApp(x: Record<string, unknown>): string | null {
 /** A batch of usage events, or why it was refused. Unknown fields are refused. */
 export function checkEvents(raw: unknown): Checked<EventBatch> {
   if (!isObject(raw) || raw.v !== 1) return fail("v");
-  const unknown = Object.keys(raw).filter((k) => !["v", "device", "version", "channel", "locale", "events"].includes(k));
+  const unknown = Object.keys(raw).filter((k) => !["v", "device", "version", "channel", "locale", "consent", "events"].includes(k));
   if (unknown.length) return fail(`field ${unknown[0]}`);
   const app = checkApp(raw);
   if (app) return fail(app);
+  if (raw.consent !== "yes" && raw.consent !== "card") return fail("consent");
   if (!Array.isArray(raw.events) || raw.events.length === 0 || raw.events.length > MAX_EVENTS) return fail("events");
   for (const e of raw.events) {
     if (!isObject(e)) return fail("event");
@@ -135,3 +139,11 @@ export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+/** Countries where nothing is counted before the user says yes (the app's
+ *  consent.rs list, with the EU's outermost regions and Åland). */
+export const ASK_FIRST = new Set([
+  "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL",
+  "PL", "PT", "RO", "SK", "SI", "ES", "SE", "IS", "LI", "NO", "CH", "GB",
+  "RE", "GP", "MQ", "GF", "YT", "MF", "AX", "IC", "EA", "GI", "GG", "JE", "IM",
+]);

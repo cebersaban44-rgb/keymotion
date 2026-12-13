@@ -37,7 +37,7 @@ export function UpdateRequired() {
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
-          className="card fixed right-5 top-5 z-40 flex w-[340px] flex-col gap-2.5 p-4 shadow-xl"
+          className="card pointer-events-auto flex flex-col gap-2.5 p-4 shadow-xl"
           role="status"
           data-update-required
         >
@@ -55,6 +55,8 @@ export function UpdateRequired() {
             onClick={() => {
               setPage("settings");
               setClosed(true);
+              // The update row is under About, far down the page.
+              window.setTimeout(() => document.querySelector("[data-update-row]")?.scrollIntoView({ block: "center" }), 400);
             }}
           >
             {t("required.open")}

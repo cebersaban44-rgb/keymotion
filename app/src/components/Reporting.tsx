@@ -5,7 +5,10 @@ import type { CrashNote } from "../bindings/CrashNote";
 import { useT } from "../lib/i18n";
 import { crashPending, crashSeen } from "../lib/ipc";
 import { crashTitle, problemTitle, useReport } from "../lib/report";
+import { RepliesCard } from "./MyReports";
 import { ReportDialog } from "./ReportDialog";
+import { UpdateRequired } from "./UpdateRequired";
+import { UsageCard } from "./UsageConsent";
 import { useCornerRight } from "../lib/aaGuide";
 
 /** The report dialog and the notices that offer it: an unexpected error,
@@ -18,9 +21,13 @@ export function Reporting() {
   const right = useCornerRight();
   return (
     <>
+      {/* Every corner card in one stack, so none covers another. */}
       <div className={`pointer-events-none fixed top-5 z-40 flex w-[360px] flex-col gap-3 ${right}`}>
         <LastRunNotice />
         <ProblemNotice />
+        <UpdateRequired />
+        <RepliesCard />
+        <UsageCard />
       </div>
       <AnimatePresence>{request && <ReportDialog request={request} onClose={closeReport} />}</AnimatePresence>
     </>

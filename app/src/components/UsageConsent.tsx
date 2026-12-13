@@ -30,16 +30,23 @@ function WhatIsSent() {
   );
 }
 
-/** The question or the card, once, a moment after the window opens. */
-export function UsageConsent() {
-  const t = useT();
-  const { status, load, setChoice, cardShown } = useUsage();
+/** A moment after the window opens: the first screen settles first. */
+function useReady(): boolean {
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    load().catch(console.error);
-    // After the first screen settles, not over it.
     const id = window.setTimeout(() => setReady(true), 1500);
     return () => window.clearTimeout(id);
+  }, []);
+  return ready;
+}
+
+/** The question (the EU and its neighbours), once. */
+export function UsageConsent() {
+  const t = useT();
+  const { status, load, setChoice } = useUsage();
+  const ready = useReady();
+  useEffect(() => {
+    load().catch(console.error);
   }, [load]);
   const prompt = ready ? status?.prompt : "none";
 
@@ -59,7 +66,9 @@ export function UsageConsent() {
               role="dialog"
               aria-modal="true"
               aria-labelledby="usage-title"
-              className="dlg flex w-full max-w-[480px] flex-col"
+              className="dlg flex w-full max-w-[480px] flex-col outline-none"
+              tabIndex={-1}
+              autoFocus
               initial={{ opacity: 0, scale: 1.04 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 1.02 }}
@@ -88,14 +97,24 @@ export function UsageConsent() {
           </motion.div>
         )}
       </AnimatePresence>
+    </>
+  );
+}
+
+/** The one-time card elsewhere: on, with "Turn off sending" (in the corner stack). */
+export function UsageCard() {
+  const t = useT();
+  const { status, setChoice, cardShown } = useUsage();
+  const ready = useReady();
+  const prompt = ready ? status?.prompt : "none";
+  return (
       <AnimatePresence>
         {prompt === "card" && (
           <motion.div
-            key="usage-card"
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            className="card fixed right-5 top-5 z-40 flex w-[360px] flex-col gap-2.5 p-4 shadow-xl"
+            className="card pointer-events-auto flex flex-col gap-2.5 p-4 shadow-xl"
             role="status"
             data-usage-card
           >
@@ -129,7 +148,6 @@ export function UsageConsent() {
           </motion.div>
         )}
       </AnimatePresence>
-    </>
   );
 }
 

@@ -17,7 +17,7 @@ const post = (path: string, body: unknown, headers: Record<string, string> = UA)
 describe("events", () => {
   it("accepts known events and writes one point each, without the IP", async () => {
     const { env: e, events } = env();
-    const req = post("/v1/events", { v: 1, ...app, events: [{ name: "active", value: "known" }, { name: "feature", feature: "lighting.effect", bucket: "5m-30m" }] });
+    const req = post("/v1/events", { v: 1, ...app, consent: "yes", events: [{ name: "active", value: "known" }, { name: "feature", feature: "lighting.effect", bucket: "5m-30m" }] });
     const res = await handle(req, e);
     expect(res.status).toBe(200);
     expect(events.points).toHaveLength(2);
@@ -26,24 +26,37 @@ describe("events", () => {
   });
 
   it("refuses unknown names, features, fields and devices", () => {
-    expect(checkEvents({ v: 1, ...app, events: [{ name: "keystrokes" }] }).ok).toBe(false);
-    expect(checkEvents({ v: 1, ...app, events: [{ name: "feature", feature: "not.a.feature" }] }).ok).toBe(false);
-    expect(checkEvents({ v: 1, ...app, events: [{ name: "feature" }] }).ok).toBe(false);
-    expect(checkEvents({ v: 1, ...app, events: [{ name: "active", path: "C:\\Users\\x" }] }).ok).toBe(false);
-    expect(checkEvents({ v: 1, ...app, user: "x", events: [{ name: "active" }] }).ok).toBe(false);
-    expect(checkEvents({ v: 1, ...app, device: "KM-ILOU-0000", events: [{ name: "active" }] }).ok).toBe(false);
-    expect(checkEvents({ v: 1, ...app, events: [{ name: "error", value: "has spaces in it" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "keystrokes" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "feature", feature: "not.a.feature" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "feature" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "active", path: "C:\\Users\\x" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, consent: "yes", user: "x", events: [{ name: "active" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, consent: "yes", device: "KM-ILOU-0000", events: [{ name: "active" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "error", value: "has spaces in it" }] }).ok).toBe(false);
   });
 
   it("refuses events while Analytics Engine is not bound", async () => {
     const { env: e } = env();
-    const res = await handle(post("/v1/events", { v: 1, ...app, events: [{ name: "active" }] }), { ...e, EVENTS: undefined });
+    const res = await handle(post("/v1/events", { v: 1, ...app, consent: "yes", events: [{ name: "active" }] }), { ...e, EVENTS: undefined });
     expect(res.status).toBe(503);
+  });
+
+  it("drops card-only consent from the asking countries and needs a consent field", async () => {
+    const { env: e, events } = env();
+    const req = new Request("https://api.test/v1/events", {
+      method: "POST",
+      headers: { ...UA, "content-type": "application/json" },
+      body: JSON.stringify({ v: 1, ...app, consent: "card", events: [{ name: "active" }] }),
+    });
+    Object.defineProperty(req, "cf", { value: { country: "PL" } });
+    expect(await (await handle(req, e)).json()).toEqual({ ok: true, stored: 0 });
+    expect(events.points).toHaveLength(0);
+    expect(checkEvents({ v: 1, ...app, events: [{ name: "active" }] }).ok).toBe(false);
   });
 
   it("only answers the app", async () => {
     const { env: e } = env();
-    const res = await handle(post("/v1/events", { v: 1, ...app, events: [{ name: "active" }] }, { "user-agent": "curl/8" }), e);
+    const res = await handle(post("/v1/events", { v: 1, ...app, consent: "yes", events: [{ name: "active" }] }, { "user-agent": "curl/8" }), e);
     expect(res.status).toBe(403);
     expect((await handle(new Request("https://api.test/v1/health"), e)).status).toBe(200);
   });

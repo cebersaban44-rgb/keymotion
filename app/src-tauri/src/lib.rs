@@ -860,9 +860,10 @@ async fn my_reports(usage: State<'_, Arc<usage::Usage>>) -> Result<MyReports, St
     .map_err(|e| e.to_string())?
 }
 
+/// The replies up to `at` (the newest one shown, ISO time) were seen.
 #[tauri::command]
-fn replies_seen(usage: State<'_, Arc<usage::Usage>>, count: u32) {
-    usage.replies_seen(count);
+fn replies_seen(usage: State<'_, Arc<usage::Usage>>, at: String) {
+    usage.replies_seen(&at);
 }
 
 /// "Delete my data" (Settings › About).

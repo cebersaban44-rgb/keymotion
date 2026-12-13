@@ -60,6 +60,8 @@ pub struct Tally {
     pub crashes: BTreeSet<String>,
     /// The app's own CPU and memory bucket, the highest of the day.
     pub resources: Option<String>,
+    /// Parts of the finished day already sent (a later try starts after them).
+    pub sent_chunks: u32,
 }
 
 /// Values the Worker takes: letters, digits and `. _ : - /`, 1–80 long.

@@ -73,8 +73,8 @@ struct State {
     sent: VecDeque<Sent>,
     /// Reports sent from this PC: whether to ask for replies at all.
     reports: Vec<SentReport>,
-    /// Replies already shown (their count), for "There's a reply".
-    replies_seen: u32,
+    /// The newest reply already shown (its time), for "There's a reply".
+    replies_seen_at: Option<String>,
 }
 
 /// A report sent from this PC (only what decides whether to ask for replies).
@@ -148,6 +148,9 @@ struct Batch<'a> {
     v: u8,
     #[serde(flatten)]
     app: &'a AppInfo,
+    /// `yes` or `card` (consent.rs `basis`): the Worker drops card-only
+    /// batches that come from where the question is asked.
+    consent: &'static str,
     events: &'a [Event],
 }
 
@@ -303,13 +306,13 @@ impl Usage {
         now_ms: f64,
         send: impl Fn(&str) -> Result<client::Reply, String>,
     ) -> Outcome {
-        let days = {
+        let (days, consent) = {
             let mut inner = self.lock();
             if !self.allowed(&inner) {
                 return Outcome::Nothing;
             }
             self.roll(&mut inner, day);
-            inner.state.pending.clone()
+            (inner.state.pending.clone(), inner.consent.basis())
         };
         if days.is_empty() {
             return Outcome::Nothing;
@@ -317,14 +320,24 @@ impl Usage {
         let mut done = 0;
         for tally in &days {
             let events = tally.events();
-            for chunk in events.chunks(MAX_EVENTS) {
-                let body = serde_json::to_string(&Batch { v: 1, app, events: chunk }).expect("plain data");
+            for (i, chunk) in events.chunks(MAX_EVENTS).enumerate() {
+                // Parts that went in an earlier try aren't sent twice.
+                if (i as u32) < tally.sent_chunks {
+                    continue;
+                }
+                // Turned off meanwhile, or the day dropped: stop here.
+                if !self.still_waiting(&tally.day) {
+                    self.finish(done, &days, now_ms);
+                    return Outcome::Nothing;
+                }
+                let body = serde_json::to_string(&Batch { v: 1, app, consent, events: chunk }).expect("plain data");
                 match send(&body) {
-                    Ok(r) if r.status == 200 => {}
+                    Ok(r) if r.status == 200 => self.chunk_sent(&tally.day),
                     Ok(r) if (400..500).contains(&r.status) && r.status != 429 => {
                         // The Worker will never take it (a bug on our side):
                         // drop it rather than send it forever.
                         tracing::warn!(status = r.status, body = %r.body.chars().take(200).collect::<String>(), "usage: batch refused");
+                        self.chunk_sent(&tally.day);
                     }
                     Ok(r) => {
                         tracing::debug!(status = r.status, "usage: try later");
@@ -344,6 +357,21 @@ impl Usage {
         Outcome::Sent(done)
     }
 
+    /// Sending is still on and `day` still waits.
+    fn still_waiting(&self, day: &str) -> bool {
+        let inner = self.lock();
+        self.allowed(&inner) && inner.state.pending.iter().any(|p| p.day == day)
+    }
+
+    /// One part of `day` went: remembered, so a later try starts after it.
+    fn chunk_sent(&self, day: &str) {
+        let mut inner = self.lock();
+        if let Some(p) = inner.state.pending.iter_mut().find(|p| p.day == day) {
+            p.sent_chunks += 1;
+        }
+        self.save_state(&inner);
+    }
+
     /// The first `done` of `days` were sent: off the waiting list, into the
     /// sent log. (Days counted meanwhile stay.)
     fn finish(&self, done: usize, days: &[Tally], now_ms: f64) {
@@ -352,9 +380,8 @@ impl Usage {
         }
         let mut inner = self.lock();
         for tally in &days[..done] {
-            if let Some(i) = inner.state.pending.iter().position(|p| p.day == tally.day) {
-                inner.state.pending.remove(i);
-            }
+            let Some(i) = inner.state.pending.iter().position(|p| p.day == tally.day) else { continue };
+            inner.state.pending.remove(i);
             for event in tally.events() {
                 inner.state.sent.push_back(Sent { at_ms: now_ms, day: tally.day.clone(), event });
             }
@@ -420,15 +447,17 @@ impl Usage {
                 out.last_mut().expect("pushed").replies.push(MyReply { text, at, solved_in });
             }
         }
-        let total: u32 = out.iter().map(|r| r.replies.len() as u32).sum();
-        let unseen = total.saturating_sub(self.lock().state.replies_seen);
+        let seen = self.lock().state.replies_seen_at.clone().unwrap_or_default();
+        let unseen = out.iter().flat_map(|r| &r.replies).filter(|p| p.at > seen).count() as u32;
         Ok((out, unseen))
     }
 
-    /// The replies were shown.
-    pub fn replies_seen(&self, count: u32) {
+    /// The replies up to `at` (the newest shown) were seen.
+    pub fn replies_seen(&self, at: &str) {
         let mut inner = self.lock();
-        inner.state.replies_seen = inner.state.replies_seen.max(count);
+        if inner.state.replies_seen_at.as_deref().is_none_or(|s| at > s) {
+            inner.state.replies_seen_at = Some(at.to_string());
+        }
         self.save_state(&inner);
     }
 
@@ -535,7 +564,8 @@ pub fn send_report(
             Ok(id)
         }
         429 => Err("report too many".into()),
-        503 => Err("report paused".into()),
+        503 if reply.body.contains("paused") => Err("report paused".into()),
+        500..=599 => Err("report busy".into()),
         s => Err(format!("report refused: {s} {}", reply.body.chars().take(200).collect::<String>())),
     }
 }
@@ -700,6 +730,56 @@ mod tests {
     }
 
     #[test]
+    fn turning_off_stops_a_send_and_parts_sent_are_not_sent_again() {
+        let u = usage("TR");
+        u.card_shown();
+        u.note("2026-12-11", |t| {
+            // 1 + 40 pages + 20 errors: 61 events, two parts.
+            for i in 0..40 {
+                t.note_page(&format!("page{i}"));
+            }
+            for i in 0..20 {
+                t.note_error(&format!("err.e{i}"));
+            }
+        });
+        u.note("2026-12-12", |t| t.note_page("keymap"));
+        // First part goes, the second fails: the day waits with one part sent.
+        let calls = RefCell::new(Vec::<String>::new());
+        let flaky = |b: &str| {
+            calls.borrow_mut().push(b.to_string());
+            if calls.borrow().len() == 1 {
+                ok()
+            } else {
+                Err::<Reply, String>("offline".into())
+            }
+        };
+        assert_eq!(u.send_pending("2026-12-13", &app(), 1.0, flaky), Outcome::Later);
+        let first: serde_json::Value = serde_json::from_str(&calls.borrow()[0]).unwrap();
+        assert_eq!(first["consent"], "card");
+        assert_eq!(first["events"].as_array().unwrap().len(), MAX_EVENTS);
+        let rest = RefCell::new(Vec::<usize>::new());
+        let counting = |b: &str| {
+            let v: serde_json::Value = serde_json::from_str(b).unwrap();
+            rest.borrow_mut().push(v["events"].as_array().unwrap().len());
+            ok()
+        };
+        assert_eq!(u.send_pending("2026-12-13", &app(), 2.0, counting), Outcome::Sent(2));
+        assert_eq!(rest.borrow()[0], 61 - MAX_EVENTS, "only the part not sent yet");
+        // Turned off while sending: nothing after that goes.
+        u.set_choice(Choice::On, 3.0);
+        u.note("2026-12-13", |t| t.note_page("macros"));
+        u.note("2026-12-14", |t| t.note_page("screen"));
+        let stopper = |_: &str| {
+            u.set_choice(Choice::Off, 4.0);
+            ok()
+        };
+        let sent_before = u.sent().len();
+        u.send_pending("2026-12-15", &app(), 5.0, stopper);
+        assert_eq!(u.status().pending_days, 0);
+        assert!(u.sent().len() <= sent_before + 2, "at most the one part already in flight is logged");
+    }
+
+    #[test]
     fn a_refused_batch_is_dropped_not_retried_forever() {
         let u = usage("TR");
         u.card_shown();
@@ -758,7 +838,7 @@ mod tests {
         let sent = send_report(&u, draft, "tr", |b| client::post_json("/v1/reports", b));
         assert!(sent.is_ok(), "{sent:?}");
         let batch = format!(
-            r#"{{"v":1,"device":"{}","version":"{}","channel":"dev","locale":"tr","events":[{{"name":"active","value":"none"}}]}}"#,
+            r#"{{"v":1,"device":"{}","version":"{}","channel":"dev","locale":"tr","consent":"yes","events":[{{"name":"active","value":"none"}}]}}"#,
             u.identity().number,
             env!("CARGO_PKG_VERSION")
         );
@@ -786,7 +866,7 @@ mod tests {
         assert_eq!(list[0].replies[1].solved_in.as_deref(), Some("1.4.1"));
         assert!(list[1].replies.is_empty());
         assert_eq!(unseen, 2);
-        u.replies_seen(2);
+        u.replies_seen("2026-12-13T02:00:00Z");
         assert_eq!(u.my_reports(mine).unwrap().1, 0);
         let gone = |b: &str| {
             assert!(b.contains(&u.identity().inbox_key), "the key itself proves the PC");

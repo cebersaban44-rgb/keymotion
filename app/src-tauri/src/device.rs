@@ -2071,11 +2071,14 @@ impl Actor {
     fn gate_block(&self, kind: WriteKind) -> Option<WriteBlock> {
         // Without a keyboard on the cable the write fails on its own.
         self.command_path.as_ref()?;
-        let paused = self.write_by.zip(self.usb.as_ref()).zip(self.usb_firmware).filter(|((by, usb), release)| {
-            crate::remote::paused(*by, &usb.model.id, &kb_devices::firmware_text(*release))
-        });
+        // An unknown firmware still matches a pause meant for every firmware.
+        let firmware = self.usb_firmware.map(kb_devices::firmware_text).unwrap_or_default();
+        let paused = self
+            .write_by
+            .zip(self.usb.as_ref())
+            .filter(|(by, usb)| crate::remote::paused(*by, &usb.model.id, &firmware));
         let block = match paused {
-            Some(((by, _), _)) => WriteBlock::Paused(by),
+            Some((by, _)) => WriteBlock::Paused(by),
             None => write_gate_for(kind, self.wired, self.read_only(), self.firmware_check(), self.programs)?,
         };
         note_block(&self.app, kind, self.write_by, &block, self.wired);
