@@ -108,7 +108,7 @@ Keymotion 有两种获取方式。两者是同一个应用，版本相同，发�
 |---|---|---|
 | 获取方式 | [Microsoft Store 中的 Keymotion](https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&mode=full) | 从[最新版本](https://github.com/cebersaban44-rgb/keymotion/releases/latest)页面下载 `Keymotion_<版本号>_x64-setup.exe` |
 | 签名 | 有，由 Microsoft 签名：Windows 安装时不会发出警告 | 尚未签名：运行前 Windows 可能会发出警告 |
-| 更新 | 由 Microsoft Store 更新 | Keymotion 会检查 GitHub，安装前会先询问你 |
+| 更新 | 由 Microsoft Store 更新 | Keymotion 会检查有没有新版本，安装前会先询问你 |
 | 测试版 | 无 | 有 |
 
 我们推荐使用 Microsoft Store。如果你的电脑没有 Microsoft Store（例如 Windows LTSC，或已关闭 Microsoft Store 的工作电脑），或者你想尝试测试版，可以选择 GitHub。
@@ -132,9 +132,9 @@ Keymotion 有两种获取方式。两者是同一个应用，版本相同，发�
 - Keymotion 是非官方的独立应用，并非由 AJAZZ（黑爵）开发、认可或提供支持。
 - 两种版本都由 GitHub Actions 根据本仓库中的代码构建：安装程序（版本页面列有它的 SHA-256 校验值），以及由 Microsoft 检查并签名的 Microsoft Store 软件包。
 - 在 VirusTotal 上，71 个杀毒引擎中有 70 个在 0.1.0 版安装程序中未发现任何问题。有一个基于机器学习的引擎把它标记为新的未签名文件；我们已将其作为误报提交。[详细信息](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/code-signing/#杀毒软件扫描)。
-- 它不收集任何使用数据，也从不更新键盘的固件。
+- 它只按你的选择发送使用数据，从不发送你按下的按键或输入的文字，也从不更新键盘的固件。
 
-更新：Microsoft Store 版由 Microsoft Store 负责更新。GitHub 版每天在 GitHub 上检查一次新版本，安装前会先询问你；可以在“设置”中关闭这项检查。
+更新：Microsoft Store 版由 Microsoft Store 负责更新。GitHub 版每天检查一次有没有新版本，安装前会先询问你；可以在“设置”中关闭这项检查。它会先询问 Keymotion 自己的更新服务，该服务可能让新版本先送达一部分电脑，几天后再送达其余电脑；如果无法连接该服务，则直接向 GitHub 检查。
 
 ## 安全
 
@@ -142,7 +142,7 @@ Keymotion 只发送在实物键盘上测量过的指令，固件和引导程序�
 
 ## 隐私
 
-Keymotion 不收集任何关于你的信息。它只在两种情况下联网：获取你添加的日历，以及每天在 GitHub 上检查一次更新（可以关闭）。阅读[隐私政策](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/privacy/)。
+Keymotion 会在这些情况下联网：获取你添加的日历；每天检查一次更新（通过 Keymotion 自己的更新服务，无法连接时改用 GitHub；可以关闭）；发送使用数据：每天一次，内容是用了哪些功能、出现了哪些错误，并附带一个不知道你姓名的设备编号。在欧盟、欧洲经济区、瑞士和英国，它会先征求你的同意；在其他地区，它会告知你一次。你可以随时关闭，并查看它发送过的每一条内容。此外，你发送报告时它会联网，之后一段时间内会查看我们有没有回复；它还会每天两次读取一份由 Keymotion 签名的小型通知列表，我们发现某项功能有问题时，这份列表可以暂停该功能。它从不发送你按下的按键、输入的文字、文件或窗口名称。阅读[隐私政策](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/privacy/)。
 
 ## Keymotion 是如何开发的
 

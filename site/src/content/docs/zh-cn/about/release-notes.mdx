@@ -11,7 +11,7 @@ import Screenshot from "~/components/Screenshot.astro";
 
 - **GitHub 上**。[发布页面](https://github.com/cebersaban44-rgb/keymotion/releases)中，每个版本的说明都与它的安装程序以及安装程序的 SHA-256 校验值放在一起。
 - **Keymotion 中**。Keymotion 发现新版本后，在**设置**的**关于**部分单击**新增内容**，或在页面上方的横条中单击**立即安装**。更新窗口会在**新增内容**下显示说明；如果该版本有应用当前语言的说明，就以该语言显示，否则会显示一个 **GitHub 上的发行说明**链接。
-- **完整历史**。所有版本都以英文列在 GitHub 上的 [`CHANGELOG.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.md) 中，土耳其文版本见 [`CHANGELOG.tr.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.tr.md)。从 1.2.0 起的中文更新日志见 [`CHANGELOG.zh-CN.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.zh-CN.md)。
+- **完整历史**。所有版本都以英文列在 GitHub 上的 [`CHANGELOG.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.md) 中，土耳其文版本见 [`CHANGELOG.tr.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.tr.md)。从 1.2.0 起，更新内容也有俄文版 [`CHANGELOG.ru.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.ru.md) 和简体中文版 [`CHANGELOG.zh-CN.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.zh-CN.md)。
 
 <Screenshot name="update-whats-new" alt="更新窗口在“新增内容”下显示新版本的说明" />
 
@@ -37,9 +37,9 @@ import Screenshot from "~/components/Screenshot.astro";
 
 Keymotion 现在也能通过 USB 线配合 AJAZZ 为 AK980 PRO 推出的最新固件 3.01（“769”）使用。这项支持是新的，因此标为**测试版**，并有一个可选的测试向导，请使用该固件的用户告诉我们效果如何。固件 1.06 上没有任何变化。
 
-- **AJAZZ 固件 3.01（测试版）**。该固件使用另一套指令，Keymotion 现在也支持它：灯效和逐键颜色、实时灯光、两层按键映射、宏、屏幕图片、时钟，以及通过数据线显示的电量。每次会话第一次写入前，Keymotion 会询问（**未经测试的固件**）。
+- **AJAZZ 固件 3.01（测试版）**。该固件使用另一套指令，Keymotion 现在也支持它：灯效和逐键颜色、实时灯光、两层按键映射、宏、屏幕图片、时钟，以及通过数据线显示的电量。每次会话第一次写入前，Keymotion 会询问（**未经测试的固件**）。参见[装有 3.01 固件的 AK980 PRO](/keymotion/zh-cn/help/keyboards/#装有-301-固件的-ak980-pro测试版)。
 - **安全为先**。Keymotion 第一次连接这类键盘时会备份其设置，每次恢复前还会再备份一次；**连接**页列出这些备份并可恢复。每项保存的设置都会从键盘读回核对，中途中断的保存会由下一次保存修正。实时灯光在任何键盘灯效下都能显示，且不会在键盘上保存任何内容。
-- **测试向导**。使用固件 3.01 键盘的用户会在**概览**页收到一次邀请，参加一个约十分钟、共九步的可选测试。向导会在页面旁保持打开，自动勾选 Keymotion 能自行检查的项目，最后显示可在 GitHub 上分享的完整文字。不会自动发送任何内容。
+- **测试向导**。使用固件 3.01 键盘的用户会在**概览**页收到一次邀请，参加一个约十分钟、共九步的可选测试。向导会在页面旁保持打开，自动勾选 Keymotion 能自行检查的项目，最后显示可在 GitHub 上分享的完整文字。不会自动发送任何内容。参见[测试向导](/keymotion/zh-cn/help/keyboards/#测试向导)。
 - **更简短的问题报告**。**报告问题**现在用几行说明哪里不对，通常一份报告就够了，而且长度适合 GitHub。
 - **GitHub 优先**。从这个版本起，新版本的安装程序通过测试后就会在 GitHub 上发布，Microsoft Store 版本在 Microsoft 审核后跟进，通常在一天之内。
 - **感谢** [j0p3s](https://github.com/j0p3s)：让我们注意到 AJAZZ 的新固件，在自己的键盘上试用了每个测试版，并发来报告，帮助我们完成了这项支持。

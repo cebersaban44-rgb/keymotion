@@ -106,7 +106,7 @@ Keymotion'ı iki yoldan kurabilirsiniz. İkisi de aynı uygulama; sürüm numara
 |---|---|---|
 | Nereden | [Microsoft Store'da Keymotion](https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&mode=full) | [Son sürümün sayfasından](https://github.com/cebersaban44-rgb/keymotion/releases/latest) `Keymotion_<sürüm>_x64-setup.exe` |
 | İmza | Var, Microsoft imzalar: Windows uyarı göstermeden kurar | Henüz yok: Windows çalıştırmadan önce uyarabilir |
-| Güncellemeler | Microsoft Store | Keymotion GitHub'a bakar, kurmadan önce sorar |
+| Güncellemeler | Microsoft Store | Keymotion yeni sürüm olup olmadığına bakar, kurmadan önce sorar |
 | Deneme sürümleri | Yok | Var |
 
 Önerimiz Microsoft Store. Bilgisayarınızda Microsoft Store yoksa (Windows LTSC ya da Store'u kapalı bir iş bilgisayarı) veya deneme sürümlerini denemek istiyorsanız GitHub'ı seçin.
@@ -130,9 +130,9 @@ Kurmadan önce bilmeniz iyi olur:
 - Keymotion resmî değildir. AJAZZ tarafından yapılmamış, onaylanmamış ve desteklenmez.
 - İkisi de bu depodaki koddan GitHub Actions ile derlenir: SHA-256 özeti sürüm sayfasında yazan kurulum dosyası da, Microsoft'un denetleyip imzaladığı Store paketi de.
 - VirusTotal'da 71 virüs tarama programından 70'i 0.1.0 kurulum dosyasında bir şey bulmuyor. Makine öğrenmesi kullanan tek bir program, yeni ve imzasız bir dosya olduğu için işaretliyor; yanlış alarm olarak bildirdik. [Ayrıntılar](https://cebersaban44-rgb.github.io/keymotion/tr/about/code-signing/#virüs-taramaları).
-- Kullanım bilgisi toplamaz ve klavyenin yazılımını asla güncellemez.
+- Kullanım verisini yalnızca sizin seçiminizle gönderir; tuşlarınızı ya da yazdıklarınızı asla göndermez ve klavyenin yazılımını asla güncellemez.
 
-Güncellemeler: Store'dan kurulan kopyayı Microsoft Store günceller. GitHub'dan kurulan kopya günde bir kez GitHub'da yeni sürüm olup olmadığına bakar ve kurmadan önce size sorar; bu denetimi Ayarlar'dan kapatabilirsiniz.
+Güncellemeler: Store'dan kurulan kopyayı Microsoft Store günceller. GitHub'dan kurulan kopya günde bir kez yeni sürüm olup olmadığına bakar ve kurmadan önce size sorar; bu denetimi Ayarlar'dan kapatabilirsiniz. Önce Keymotion'ın kendi güncelleme hizmetine sorar; bu hizmet yeni bir sürümü bazı bilgisayarlara ötekilerden birkaç gün önce ulaştırabilir. Hizmete ulaşılamazsa doğrudan GitHub'a bakar.
 
 ## Güvenlik
 
@@ -140,7 +140,7 @@ Keymotion yalnızca gerçek bir klavyede ölçülmüş komutları gönderir; kla
 
 ## Gizlilik
 
-Keymotion hakkınızda hiçbir bilgi toplamaz. Yalnızca iki iş için internete çıkar: eklerseniz takviminiz ve GitHub'da günde bir kez güncelleme denetimi (kapatılabilir). [Gizlilik politikasını](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/) okuyun.
+Keymotion şunlar için internete çıkar: eklerseniz takviminiz, günde bir kez güncelleme denetimi (Keymotion'ın kendi güncelleme hizmeti, ona ulaşılamazsa GitHub; kapatılabilir) ve kullanım verisi: günde bir kez hangi özelliklerin kullanıldığı ve hangi hataların çıktığı, adınızı bilmeyen bir cihaz numarasıyla. AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta önce sorar; diğer ülkelerde bir kez haber verir. İstediğiniz zaman kapatabilir ve gönderdiği her kaydı görebilirsiniz. Ayrıca bir rapor gönderdiğinizde internete çıkar ve sonra bir süre cevabımıza bakar; günde iki kez de Keymotion'ın imzaladığı küçük bir duyuru listesini okur. Bu liste, sorun bulduğumuz bir özelliği durdurabilir. Tuşlarınızı, yazdıklarınızı, dosya ve pencere adlarını asla göndermez. [Gizlilik politikasını](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/) okuyun.
 
 ## Keymotion nasıl yapılıyor
 

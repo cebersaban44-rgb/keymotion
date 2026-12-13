@@ -177,6 +177,9 @@ const BLOCK_START = /^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\||<|---|```|~~~)/;
  * text; blank lines, the lines that start a block (BLOCK_START) and
  * everything inside a code block stay as they are.
  */
+const CJK_END = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]$/u;
+const CJK_START = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]/u;
+
 export function unwrapNotes(notes) {
   const out = [];
   let code = false;
@@ -195,7 +198,12 @@ export function unwrapNotes(notes) {
     }
     const starts = BLOCK_START.test(line);
     if (joinable && !starts) {
-      out[out.length - 1] = `${out[out.length - 1].trimEnd()} ${line.trim()}`;
+      const prev = out[out.length - 1].trimEnd();
+      const next = line.trim();
+      // Chinese (and Japanese) text has no spaces between words: a line
+      // wrapped between two such characters joins without one.
+      const glue = CJK_END.test(prev) && CJK_START.test(next) ? "" : " ";
+      out[out.length - 1] = `${prev}${glue}${next}`;
       continue;
     }
     out.push(line);

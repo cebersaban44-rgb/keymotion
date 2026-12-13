@@ -104,7 +104,7 @@ Keymotion comes two ways. It is the same app, with the same version and the same
 |---|---|---|
 | Get it | [Keymotion in the Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&mode=full) | `Keymotion_<version>_x64-setup.exe` from the [latest release](https://github.com/cebersaban44-rgb/keymotion/releases/latest) |
 | Signed | Yes, by Microsoft: Windows installs it without a warning | Not yet: Windows may warn before it runs |
-| Updates | The Microsoft Store | Keymotion checks GitHub and asks before installing |
+| Updates | The Microsoft Store | Keymotion looks for new versions and asks before installing |
 | Test versions | No | Yes |
 
 We suggest the Microsoft Store. Choose GitHub if your computer has no Microsoft Store (Windows LTSC, or a work PC where it is turned off), or to try test versions.
@@ -130,7 +130,7 @@ Good to know before you install:
 - On VirusTotal, 70 of 71 antivirus engines find nothing in the 0.1.0 installer. One machine-learning engine flags it as a new, unsigned file; we've reported it as a false positive. [Details](https://cebersaban44-rgb.github.io/keymotion/about/code-signing/#antivirus-scans).
 - It sends usage data only as you choose, never your keys or text, and it never updates the keyboard's firmware.
 
-Updates: the Microsoft Store updates its copy. The copy from GitHub checks GitHub for a new version once a day and asks before installing it; you can turn the check off in Settings.
+Updates: the Microsoft Store updates its copy. The copy from GitHub looks for a new version once a day and asks before installing it; you can turn the check off in Settings. It asks Keymotion's own update service first, which may let a new version reach some computers a few days before others, and GitHub directly if that service can't be reached.
 
 ## Safety
 
@@ -138,7 +138,7 @@ Keymotion only sends commands that were measured on a real keyboard, and firmwar
 
 ## Privacy
 
-Keymotion goes online for your calendar, if you add one, a daily update check on GitHub, which you can turn off, and usage data: once a day, which features were used and which errors came up, with a device number that doesn't know your name. In the EU, the EEA, Switzerland and the UK it asks first; elsewhere it tells you once, and you can turn it off any time and see every item it sent. It never sends your keys, text, files or window names. Read the [privacy policy](PRIVACY.md).
+Keymotion goes online for your calendar, if you add one, a daily update check (Keymotion's own update service, or GitHub if that can't be reached), which you can turn off, and usage data: once a day, which features were used and which errors came up, with a device number that doesn't know your name. In the EU, the EEA, Switzerland and the UK it asks first; elsewhere it tells you once, and you can turn it off any time and see every item it sent. It also goes online when you send a report, then for a while to look for our reply, and twice a day for a small notice list signed by Keymotion, which can pause a feature where we found a problem. It never sends your keys, text, files or window names. Read the [privacy policy](PRIVACY.md).
 
 ## How Keymotion is made
 
