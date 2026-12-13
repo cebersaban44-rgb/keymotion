@@ -4,6 +4,7 @@
 // version is found, the card at the bottom of the sidebar, and the install
 // dialog.
 
+import { unplacedError } from "../lib/errors";
 import { ArrowUpRight, Download, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, type SyntheticEvent } from "react";
@@ -381,7 +382,7 @@ export function UpdateDialog() {
                 version && (
                   <button
                     type="button"
-                    onClick={() => void openLink(releasePage(version)).catch(console.error)}
+                    onClick={() => void openLink(releasePage(version)).catch((e) => unplacedError(e, t))}
                     className="flex items-center gap-1 self-start text-[13px] text-signal hover:underline"
                   >
                     {t("update.dialog.notesLink")}
