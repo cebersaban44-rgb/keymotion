@@ -3430,7 +3430,11 @@ mod tests {
             let (mut a, sim) = actor(&dir.0, "");
             let before = sim.state().packets.len();
             let s = KeyboardSettings { lock_windows_key: true, ..KeyboardSettings::driver_default() };
-            let e = call(&mut a, |reply| Request::WriteKeyboardSettings { settings: s, by: FeatureId::KeyboardSettings, reply });
+            let e = call(&mut a, |reply| Request::WriteKeyboardSettings {
+                settings: s,
+                by: FeatureId::KeyboardSettings,
+                reply,
+            });
             assert_eq!(e, Err("this keyboard has no known settings page".into()));
             assert_eq!(sim.state().packets.len(), before, "nothing sent");
             assert!(a.keyboard_settings.models.is_empty());
@@ -3440,7 +3444,11 @@ mod tests {
             call(&mut a, |r| Request::ImportKeyboardSettings(record, r)).unwrap();
             let stored = a.shared.lock().unwrap().keyboard_settings.models["ajazz-ak980-pro"];
             assert_eq!((stored.settings, stored.written_ms), (s, None));
-            assert_eq!(settings::load_keyboard_settings(&dir.0).models["ajazz-ak980-pro"].written_ms, None, "on disk too");
+            assert_eq!(
+                settings::load_keyboard_settings(&dir.0).models["ajazz-ak980-pro"].written_ms,
+                None,
+                "on disk too"
+            );
         }
 
         #[test]
