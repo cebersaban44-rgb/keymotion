@@ -3,6 +3,7 @@
 //   POST /v1/events        usage events → Analytics Engine (no IP, country from the edge)
 //   POST /v1/reports       a report → D1 (EU); the issue in keymotion-inbox comes with the cron
 //   GET  /v1/inbox         the signed document everyone downloads (announcements, kill switches…)
+//   GET  /v1/recognition   a newer signed copy of the app's "What AJAZZ says" table (recognition only)
 //   POST /v1/inbox/mine    a device's replies, for the holder of its inbox key
 //   GET  /v1/update/latest.json?bucket=0..99   the updater's manifest, for the
 //                          share of PCs the rollout has reached (204 = not yet)
@@ -156,6 +157,9 @@ export async function forget(db: D1Database, raw: unknown, now: Date): Promise<R
   return json({ ok: true, deleted: results.length });
 }
 
+/** The signed documents everyone downloads, by path: their `public_docs` name. */
+export const PUBLIC_DOCS: Readonly<Record<string, string>> = { "/v1/inbox": "inbox", "/v1/recognition": "recognition" };
+
 /** The release manifest the app's updater reads (GitHub's latest release). */
 export const LATEST_MANIFEST = "https://github.com/cebersaban44-rgb/keymotion/releases/latest/download/latest.json";
 
@@ -199,8 +203,11 @@ export async function handle(req: Request, env: Env, now = new Date()): Promise<
       if (!checked.ok) return json({ ok: false, error: checked.error }, 400);
       return await storeReport(env.DB, checked.value, country, now);
     }
-    if (req.method === "GET" && url.pathname === "/v1/inbox") {
-      const doc = await env.DB.prepare("SELECT body, sig FROM public_docs WHERE name = 'inbox'").first<{ body: string; sig: string }>();
+    // The signed documents (tools/inbox/sign.mjs): served as stored, the
+    // app checks the signature and reads them itself.
+    const docName = req.method === "GET" ? PUBLIC_DOCS[url.pathname] : undefined;
+    if (docName) {
+      const doc = await env.DB.prepare("SELECT body, sig FROM public_docs WHERE name = ?1").bind(docName).first<{ body: string; sig: string }>();
       return doc ? json({ body: doc.body, sig: doc.sig }) : new Response(null, { status: 204 });
     }
     if (req.method === "POST" && url.pathname === "/v1/inbox/mine") {

@@ -159,7 +159,9 @@ pub struct Battery {
 }
 
 /// A keyboard that looks like a SONiX or AJAZZ one but isn't supported yet
-/// (kb_core `unknown_keyboards`): the UI offers "Request support".
+/// (kb_core `unknown_keyboards`): the UI offers "Request support" (card A,
+/// plan Konu 3.1). Everything comes from what Windows reports, apart from
+/// `identity`, read only when the user asked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -168,12 +170,75 @@ pub struct UnsupportedKeyboard {
     pub id: String,
     /// The name the keyboard reports, when it has one.
     pub name: Option<String>,
+    /// Its firmware as people read it ("1.19"; over a receiver, the
+    /// receiver's own).
+    pub firmware: String,
+    /// It looks like a 2.4 GHz receiver.
+    pub receiver: bool,
+    /// AJAZZ's own name for it, when AJAZZ's list knows its ids and name
+    /// (the recognition table, Konu 3.5).
+    pub ajazz_name: Option<String>,
+    /// AJAZZ's list knows it, or "AJAZZ" or one of its keyboards' names is
+    /// in its name; otherwise it may be another brand's.
+    pub ajazz: bool,
+    /// Its command collection has the "AA" layout: Keymotion may read its
+    /// identity if the user says so (Konu 3.4).
+    pub aa_shaped: bool,
+    /// The identity read on the user's request.
+    pub identity: Option<IdentityInfo>,
+    /// The identity was asked for and the keyboard didn't answer.
+    pub identity_failed: bool,
+    /// SHA-256 of what Windows reports about it (catch.rs `fingerprint`):
+    /// the same model on the same firmware gives the same value.
+    pub fingerprint: String,
 }
 
-impl UnsupportedKeyboard {
-    pub fn from_unknown(k: &kb_core::UnknownKeyboard) -> Self {
-        Self { id: k.key(), name: k.name().map(str::to_string) }
-    }
+/// What an "AA"-shaped keyboard said about itself (its `10` reply), read
+/// on the user's request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct IdentityInfo {
+    pub model_code: u16,
+    pub maker_code: u16,
+    pub vid: u16,
+    pub pid: u16,
+    pub firmware: String,
+    pub screen: bool,
+    pub frame_limit: u16,
+    pub firmware_status: u8,
+    /// AJAZZ's name for the model code, when its list has it.
+    pub ajazz_name: Option<String>,
+    /// The maker the maker code stands for ("AJAZZ"), when known.
+    pub maker: Option<String>,
+}
+
+/// A keyboard on the cable nobody tried Keymotion with yet, or on a
+/// firmware nobody tried (cards B and C, plan Konu 4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TrialInfo {
+    pub standing: crate::trial::Standing,
+    /// Model and firmware, "ajazz-ak980-v2-pro@1.29": what the answers and
+    /// unlocks are kept under.
+    pub key: String,
+    /// Ways of writing open: all of them unless the model is untested.
+    pub open: Vec<kb_features::UnlockStep>,
+    /// Steps answered "Didn't work" on this keyboard.
+    pub failed: Vec<kb_features::UnlockStep>,
+    /// The step the guide shows now, open for the session.
+    pub trying: Option<kb_features::UnlockStep>,
+}
+
+/// One feature on a keyboard: usable, or why not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FeatureState {
+    pub id: kb_features::FeatureId,
+    /// `None`: usable.
+    pub reason: Option<kb_features::Reason>,
 }
 
 /// A crash note from an earlier run, offered once for reporting.
@@ -531,6 +596,14 @@ pub struct KeyboardInfo {
     pub ble_connected: bool,
     pub battery: Option<Battery>,
     pub geometry: Option<GeometryInfo>,
+    /// On the cable, a keyboard nobody tried yet or on a new firmware:
+    /// where it stands and what is open (catch.rs `trial_info`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub trial: Option<TrialInfo>,
+    /// Every feature of the registry: usable, or why not (catch.rs
+    /// `feature_states`; the "reason" code).
+    pub feature_states: Vec<FeatureState>,
 }
 
 impl KeyboardInfo {
@@ -583,6 +656,8 @@ impl KeyboardInfo {
             ble_connected: k.connection == ConnectionKind::Bluetooth && k.ble.as_ref().is_some_and(|b| b.connected),
             battery,
             geometry: m.geometry.as_ref().map(GeometryInfo::from_model),
+            trial: None,
+            feature_states: Vec::new(),
         }
     }
 

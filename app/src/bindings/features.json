@@ -186,7 +186,7 @@
     "connections": [
       "usb"
     ],
-    "guideStep": null,
+    "guideStep": "clock",
     "via": [],
     "pages": [
       "overview",

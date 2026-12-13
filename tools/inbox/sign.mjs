@@ -9,6 +9,10 @@
 //   node tools/inbox/sign.mjs keygen          make the key (once), print the public key
 //   node tools/inbox/sign.mjs pubkey          print the public key again
 //   node tools/inbox/sign.mjs sign doc.json   print the SQL that publishes doc.json
+//   node tools/inbox/sign.mjs sign table.json --name recognition
+//                                          the same for a newer "What AJAZZ says" table
+//                                          (crates/kb-devices/recognition.toml's fields as JSON,
+//                                          with "v": 1 and "issued"; recognition only)
 //
 // The private key: %USERPROFILE%\.keymotion\inbox-signing-key.pem. Keep a
 // copy in a password manager; without it no new document can be signed
@@ -20,7 +24,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 const KEY = join(homedir(), ".keymotion", "inbox-signing-key.pem");
-const [cmd, file] = process.argv.slice(2);
+const [cmd, file, ...rest] = process.argv.slice(2);
+const nameAt = rest.indexOf("--name");
+const docName = nameAt >= 0 ? rest[nameAt + 1] : "inbox";
+if (!["inbox", "recognition"].includes(docName)) {
+  console.error('--name is "inbox" (the default) or "recognition".');
+  process.exit(1);
+}
 
 function publicKeyOf(pem) {
   return createPublicKey(createPrivateKey(pem)).export({ type: "spki", format: "der" }).toString("base64");
@@ -54,7 +64,7 @@ if (cmd === "keygen") {
   const sig = sign("sha256", Buffer.from(body), { key: createPrivateKey(readFileSync(KEY, "utf8")), dsaEncoding: "ieee-p1363" }).toString("base64");
   const q = (s) => `'${s.replace(/'/g, "''")}'`;
   console.log(
-    `INSERT INTO public_docs (name, body, sig, updated_at) VALUES ('inbox', ${q(body)}, ${q(sig)}, ${q(new Date().toISOString())}) ` +
+    `INSERT INTO public_docs (name, body, sig, updated_at) VALUES (${q(docName)}, ${q(body)}, ${q(sig)}, ${q(new Date().toISOString())}) ` +
       `ON CONFLICT (name) DO UPDATE SET body = excluded.body, sig = excluded.sig, updated_at = excluded.updated_at;`,
   );
 } else {

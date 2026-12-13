@@ -12,6 +12,8 @@ use serde::Deserialize;
 use std::fmt;
 use std::sync::OnceLock;
 
+pub mod recognition;
+
 /// Embedded model files. Keep sorted by id.
 const MODEL_SOURCES: &[(&str, &str)] = &[
     ("ajazz-ak980-pro", include_str!("../models/ajazz-ak980-pro.toml")),
@@ -249,6 +251,15 @@ pub struct Indicator {
 }
 
 impl Model {
+    /// Whether any of its modes was tried on a real keyboard in this
+    /// project. A model none of whose modes was (the AK980 V2 PRO today)
+    /// is "untested": everything that writes to it, live lighting included,
+    /// stays locked until the guided test opens it one way at a time, or
+    /// its mode lists the feature in `verified_features` (plan Konu 4.1).
+    pub fn tested(&self) -> bool {
+        self.modes.iter().any(|m| m.verified)
+    }
+
     /// The first mode of `kind` in the model file. A model can list more
     /// than one mode of a kind, one per command family behind the same
     /// connection: [`Model::modes_of`] lists them all.
