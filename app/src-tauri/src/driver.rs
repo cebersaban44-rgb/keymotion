@@ -689,6 +689,13 @@ pub mod family {
         (protocol == Protocol::SonixFf13).then_some(FF13_MIRROR_REST)
     }
 
+    /// Setting the clock switches the screen to its clock page: "04 xx"
+    /// (measured, Oturum B5 K4: and the clock runs on the battery, nothing
+    /// is written for good). "AA": not known.
+    pub fn clock_shows_clock_page(protocol: Protocol) -> bool {
+        protocol == Protocol::SonixFf13
+    }
+
     /// The first upload to the screen may replace the keyboard's clock page
     /// for good (only a full reset brings it back; plan K-13). "04 xx"
     /// keeps its clock page: its uploads replace the picture page.
@@ -977,6 +984,12 @@ mod tests {
         // The indicator is taken at its full colour, whatever the level.
         let dim = MirrorExpect { level: 1, colors: Expected::Unknown };
         assert_eq!(ff13_mirror(&raw, &dim, cal, &indicators)[2], (96, [0xFF, 0, 0]));
+    }
+
+    #[test]
+    fn only_ff13_turns_its_screen_to_the_clock_when_the_clock_is_set() {
+        assert!(family::clock_shows_clock_page(Protocol::SonixFf13));
+        assert!(!family::clock_shows_clock_page(Protocol::AjazzAa), "not known on the AA family");
     }
 
     #[test]

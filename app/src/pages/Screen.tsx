@@ -87,7 +87,7 @@ export function Screen({ kb }: { kb: KeyboardInfo }) {
       <div className={tab === "visuals" ? "flex flex-col gap-5" : "hidden"}>
         <Library kb={kb} usb={usb} loaded={loaded} />
       </div>
-      {tab === "live" && <LivePanel usb={usb} />}
+      {tab === "live" && <LivePanel usb={usb} quitClock={kb.protocol === "sonix-ff13"} />}
     </div>
   );
 }

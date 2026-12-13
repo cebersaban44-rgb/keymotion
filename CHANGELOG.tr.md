@@ -131,6 +131,12 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Değişenler
 
+- **Doğru kalan ekran kartları (AK980 PRO):** Keymotion, ekranda kendi canlı
+  kartlarından biri varken ve klavye kabloyla bağlıyken kapanırsa klavyenin
+  saatini ayarlar; bu, ekranı saat sayfasına çevirir. Yalnızca saattir, kalıcı
+  bir şey yazılmaz, kendi görselinizin üstüne yapılmaz. Odak zamanlayıcısının
+  kartı bloğun ne zaman biteceğini (**Bitiş 14:25**), ajanın **Bitti** kartı
+  işin ne zaman bittiğini söyler; sonradan bakılan bir kart da doğru kalır.
 - **"Basılı tuttukça" makroları:** 1.06 yazılımlı AK980 PRO'da artık
   sunulmuyor. Bu yazılım böyle bir makroyu tuşa yeniden basılana kadar oynatıyor; bu
   da **Tekrar basana kadar**ın yaptığı. Bu biçime ayarlı bir tuşta

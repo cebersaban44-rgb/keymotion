@@ -191,6 +191,7 @@ function mockBegin(block: number) {
       focusMin: 0,
       complete: false,
       endedMs: 0,
+      endsMs: mock.anchor + mock.phaseMs,
     };
     window.setTimeout(() => mock.onCard?.(card), 1000);
     mock.cardShown = true;
@@ -215,7 +216,18 @@ function mockEnd(complete: boolean) {
   const playing = !!useLive.getState().state?.track?.playing;
   if (cards && mock.cardShown) {
     if (mock.settings.endScreen === "summary" && !playing) {
-      mock.onCard?.({ kind: "done", phase: "focus", round: 0, rounds: 0, cycle: 0, cycles: 0, minutes: 0, next: null, ...summary });
+      mock.onCard?.({
+        kind: "done",
+        phase: "focus",
+        round: 0,
+        rounds: 0,
+        cycle: 0,
+        cycles: 0,
+        minutes: 0,
+        next: null,
+        ...summary,
+        endsMs: 0,
+      });
     } else mockReturnAfter(POMODORO_SOURCE, MINUTE < 60_000 ? 3_000 : BACK_AFTER_MS);
   }
   mock.cardShown = false;
