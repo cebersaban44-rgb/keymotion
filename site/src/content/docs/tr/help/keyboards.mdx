@@ -1,62 +1,36 @@
 ---
-title: "Desteklenen klavyeler: AJAZZ AK980 PRO ve diğerleri"
-sidebar:
-  label: Desteklenen klavyeler
-description: Keymotion AJAZZ AK980 PRO ile çalışır; klavye AK980 V2 adıyla da satılıyor. Deneme aşamasında AJAZZ AK980 V2 PRO ile de çalışır. Aynı altyapıyla yapılmış ve sırada olabilecek klavyeler ve kendi klavyenizi bize nasıl bildireceğiniz.
+title: Klavyeniz
+description: "Keymotion; AJAZZ, AULA, EPOMAKER ve aynı SONiX altyapısını kullanan başka markaların klavyeleri için ücretsiz bir uygulama: AJAZZ AK980 PRO, AK820 Pro, AULA F75 Max ve daha fazlası. Klavyenizi takın, neler yapabildiğini görün."
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
-import { Aside } from "@astrojs/starlight/components";
-import { Image } from "astro:assets";
-import ak980 from "../../../../assets/keyboards/ajazz-ak980-pro.webp";
 
-Keymotion **AJAZZ AK980 PRO** ile çalışır. Pek çok klavye aynı altyapıyla yapılıyor ve farklı adlarla satılıyor: aynı tür çip, aynı komutlar, çoğu zaman aynı üretici programı. Bunlar sırada olabilir. Ancak her biri, biri onu denedikten sonra eklenir, çünkü klavyeyi güvende tutan ayrıntılar modelden modele değişiyor.
+Keymotion; **AJAZZ**, **AULA**, **EPOMAKER** ve aynı SONiX altyapısını kullanan başka markaların klavyeleri için yapılıyor. Bu klavyelerin içinde aynı tür çip var, çoğu zaman aynı üretici programıyla geliyorlar ve farklı adlarla satılıyorlar.
+{/* keyboards:family */}
+Bu ailede AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 ve AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro ve F98 Pro; EPOMAKER'ın bu modellerin kendi adıyla sattığı sürümleri ve LangTu LT-104 gibi pek çok klavye var.
+{/* /keyboards:family */}
 
-## Denendi, çalışıyor
+Her markanın, modelleriyle birlikte kendi sayfası var: [AJAZZ](/keymotion/tr/keyboards/ajazz/), [AULA](/keymotion/tr/keyboards/aula/) ve [EPOMAKER](/keymotion/tr/keyboards/epomaker/).
 
-<Image src={ak980} alt="AJAZZ AK980 PRO" width={520} />
+## Klavyenizi takın
 
-| Klavye | USB kablo | 2.4 GHz alıcı | Bluetooth | Durum |
-|---|---|---|---|---|
-| **AJAZZ AK980 PRO** | Her şey | Yazma, medya tuşları, topuz, pil düzeyi, saat ve ışık efektleri | Yazma, medya tuşları, topuz ve pil düzeyi | <span class="km-status" data-s="works">Çalışıyor · denendi</span> |
+1. [Keymotion'ı indirin](https://github.com/cebersaban44-rgb/keymotion/releases/latest) ya da Microsoft Store'dan alın ([hangisini seçmeli](/keymotion/tr/guide/install/)) ve klavyeyi USB kablosuyla bağlayın. Klavyenin bağlantı anahtarı varsa USB konumuna getirin.
+2. Keymotion klavyeyi tanır ve onun için hazır olan özellikleri açar.
+3. Klavye Keymotion için yeniyse kısa [deneme rehberi](#deneme-rehberi) önce yedek alır, sonra özellikleri tek tek açar.
+4. Keymotion klavyenizi henüz tanımıyorsa bilgilerini uygulamanın içinden göndermenizi ister. Desteği biz ekleriz; isterseniz klavyeniz desteklenince size haber veririz: bkz. [Keymotion'ın henüz tanımadığı bir klavye](#keymotionın-henüz-tanımadığı-bir-klavye).
 
-Bu klavye birden çok adla satılıyor. Keymotion'ın denendiği klavye AJAZZ'ın kendi mağazasından alındı; mağaza onu "AK980MAX … V2" adıyla listeliyordu, kutusunda **AK980 V2** yazıyor. USB'de üretici olarak SONiX'i, ad olarak "AK980 PRO"yu bildirir; Keymotion onu bu addan tanır. Yani ekranlı **AJAZZ AK980 V2** de çalışır. USB'de kendini "AJAZZ AK980 V2 PRO" diye bildiren klavye ise içeride başka bir klavyedir: bkz. [AK980 V2 PRO](#ak980-v2-pro-deneme-aşamasında). Başka AK980 sürümleri, örneğin ekransız olanlar, içeride farklı olabilir. Keymotion bir klavyeyi ancak bu adı bildiriyorsa ve bağlandığında yaptığı denetimde içi aynı çıkarsa bu model sayar. Öyle değilse ona hiçbir şey göndermez, **Bilgileri gönder**'i sunar.
+Keymotion, bir özelliğin klavyenizde çalıştığını doğrulamadan klavyeye hiçbir şey yazmaz; denemek klavyenizi riske sokmaz. Her yeni klavye, sahibinin gönderdiği bilgilerle eklenir.
 
-Keymotion, klavyenin 1.06 sürümlü klavye yazılımıyla denendi; başka bir sürümde klavyeye bir şey kaydetmeden önce size sorar. AJAZZ'ın en yeni klavye yazılımı 3.01 farklı bir komut takımı kullanıyor; Keymotion onu [aşağıda](#301-klavye-yazılımındaki-ak980-pro-deneme-aşamasında) anlatıldığı gibi, deneme aşamasında destekliyor.
+Keymotion ayarları USB kablosundan değiştirir. Kaydettikleriniz klavyenin kendisinde durur; bu yüzden Keymotion kapalıyken de, klavyenin öteki bağlantılarında da çalışmaya devam eder. Bağlantıları [Klavyeyi bağlama](/keymotion/tr/guide/connecting/) sayfası anlatır.
 
-Keymotion ayarları USB kablosundan değiştirir. 2.4 GHz alıcı üzerinden pil düzeyini ve klavye yazılımının sürümünü okur, saati eşitler ve hazır ışık efektlerini kaydeder. Üç bağlantıyı [Klavyeyi bağlama](/keymotion/tr/guide/connecting/) sayfası anlatır.
+## Deneme rehberi
 
-## 3.01 klavye yazılımındaki AK980 PRO (deneme aşamasında)
+Deneme rehberi, Keymotion bir özelliği kullanmadan önce o özelliğin klavyenizde çalıştığını doğrular: on ekran, yaklaşık on dakika. Rehber, USB kablosuyla bağlı olup Keymotion için yeni olan bir klavye ve Keymotion için yeni bir klavye yazılımındaki bilinen bir klavye içindir. Klavyenizde her şey hazırsa hiç görünmez. Cevaplarınız verildikleri klavyeye ve klavye yazılımına aittir: başka bir yazılımda rehber baştan başlar ve her klavye kendi cevaplarını tutar.
 
-AJAZZ'ın AK980 PRO için en yeni klavye yazılımı 3.01 ("AK980 Led v2 Firmware 769"), klavyeyi farklı bir komut takımına geçirir. Keymotion bu yazılımı USB kablosunda, deneme aşamasında destekliyor. Klavyenizde hangi yazılımın olduğunu görmek için kabloyu takıp **Bağlantı** sayfasını açın: klavyenin bilgilerinde **Klavye yazılımı** satırında yazar. 3.01 klavye yazılımında **Genel bakış** ve **Bağlantı** sayfası onu **Deneme aşamasında** diye işaretler.
+<Screenshot name="aa-guide-invite" alt="3.01 klavye yazılımındaki bir klavyenin Genel bakış sayfası, klavyenin altında kart: Klavyenizde daha önce denemediğimiz bir klavye yazılımı var (3.01); Denemeye yardım et, Bilgileri gönder ve Şimdi değil düğmeleri" />
 
-| Bağlantı | 3.01 klavye yazılımında Keymotion ne yapar |
-|---|---|
-| USB kablo | Işık efektleri ve tuş başına renk, canlı ışıklar, iki katmanda tuş atama, makrolar, ekrana resim, saat ve pil düzeyi |
-| 2.4 GHz alıcı | Alıcı üzerinden hiçbir ayar gönderilmez. En fazla pil düzeyi okunur; o da yalnız alıcı 1.06 yazılımındakiyle aynı türdense |
-| Bluetooth | Eskisi gibi: pil düzeyini okur |
-
-Deneme aşaması, bu desteğin yeni olduğu ve hâlâ denendiği anlamına gelir. Bu yüzden Keymotion bu yazılımda daha da dikkatlidir:
-
-- Bir şey yazabilmeden önce klavyenin ayarlarının yedeğini alır; bu yedeği sonra geri yükleyebilir.
-- Klavyeye ilk kez yazmadan önce, Keymotion'la denenmemiş her klavye yazılımında olduğu gibi size sorar.
-- Kaydettiği her ayarı (tuş atama, ışık, makrolar) geri okuyarak denetler. Klavye açıldıktan ya da sıfırlandıktan sonra bir süre yazılanları yok saydığı için Keymotion ilk yazmadan önce bekler.
-- Klavyenin bildirdikleri beklendiği gibi görünmüyorsa Keymotion klavyeye hiçbir şey yazmaz ve nedenini sayfanın üstünde söyler; bkz. [Bir şey ters giderse](/keymotion/tr/help/recovery/#keymotion-klavyeye-hiçbir-şey-yazmadığında). Tuş başına renkleri olmayan bir klavye, örneğin bir klavye yazılımı güncellemesinden (ya da AJAZZ'ın web aracıyla yapılan bir sıfırlamadan) sonra, olağandır ve yazmayı engellemez.
-
-Bu yazılımda birkaç şey farklı çalışır: ekrana yükleme klavyenin saat sayfasının yerini alabilir, pil düzeyi kabloda da görünür, Tuş atama ve Makrolar sayfaları klavyenin kendisinde olanı gösterir ve birkaç tuş seçeneği sunulmaz. Bunların her biri [AJAZZ'ın en yeni klavye yazılımını kurmalı mıyım?](/keymotion/tr/help/faq/#ajazzın-en-yeni-klavye-yazılımını-kurmalı-mıyım) sorusunda anlatılıyor.
-
-Denediniz mi? Aşağıdaki [deneme rehberi](#deneme-rehberi) sizi adım adım götürür; isterseniz [nasıl çalıştığını bize kendi sözlerinizle anlatın](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+PRO+firmware+3.01&model=AJAZZ+AK980+PRO+firmware+3.01). Bir şey ters giderse **Ayarlar**'dan bir bildirim gönderin: **Hakkında** bölümünde, **Geri bildirim** satırında **Sorun bildir**'e tıklayın. Bildirimde Keymotion'ın klavyeden okudukları vardır, makrolarınızın içeriği hiçbir zaman yoktur; beklendiği gibi görünmeyen bir bölümün ise ilk ve son baytları vardır.
-
-Keymotion'ın henüz tanımadığı başka bir AJAZZ klavye yazılımındaki AK980 PRO'ya hiçbir şey gönderilmez; Keymotion onun yerine **Bilgileri gönder**'i sunar.
-
-### Deneme rehberi
-
-Klavyeleri gerçek donanımda denememize yardım etmek isterseniz Keymotion isteğe bağlı bir deneme rehberi sunar: on ekran, yaklaşık on dakika. Rehber, USB kablosuyla bağlı olup Keymotion'ı henüz kimsenin denemediği her klavye (örneğin AK980 V2 PRO) ve kimsenin denemediği bir klavye yazılımındaki bilinen bir klavye (örneğin 3.01 klavye yazılımındaki AK980 PRO) içindir. 1.06 klavye yazılımında hiç görünmez. Cevaplarınız verildikleri klavyeye ve klavye yazılımına aittir: başka bir yazılımda rehber baştan başlar ve her klavye kendi cevaplarını tutar.
-
-<Screenshot name="aa-guide-invite" alt="3.01 klavye yazılımındaki bir klavyenin Genel bakış sayfası, klavyenin altında kart: Klavyenizde daha önce denemediğimiz bir yazılım var (3.01); Denemeye yardım et, Bilgileri gönder ve Şimdi değil düğmeleri" />
-
-- **Kart.** Genel bakış bir kart gösterir. Kimsenin denemediği bir klavyede: **Bu klavyeyi tanıyoruz ama özelliklerini henüz kimse denemedi**, **Denemeye başla** ve **Şimdi değil** ile. Yeni bir klavye yazılımında: **Klavyenizde daha önce denemediğimiz bir yazılım var**, **Denemeye yardım et**, **Bilgileri gönder** (klavyenin bilgileriyle rapor penceresi) ve **Şimdi değil** ile. **Şimdi değil** kartı kaldırır; soldaki bölmede **Genel bakış**'ın yanındaki nokta onu geri getirir. Kart bir pencere değil, sayfadaki bir şerittir: sayfa her zamanki gibi çalışır.
-- **Kalıcı yeri.** **Bağlantı** sayfasında **Deneme rehberi** her zaman durur: ne kadar ilerlediğiniz, kimsenin denemediği bir klavyede kilidi açılmış olanlar ve **Rehberi aç**.
+- **Kart.** Genel bakış bir kart gösterir. Keymotion için yeni bir klavyede: **Bu klavyeyi tanıyoruz ama özelliklerini henüz kimse denemedi**, **Denemeye başla** ve **Şimdi değil** ile. Yeni bir klavye yazılımında: **Klavyenizde daha önce denemediğimiz bir klavye yazılımı var**, **Denemeye yardım et**, **Bilgileri gönder** (klavyenin bilgileriyle rapor penceresi) ve **Şimdi değil** ile. **Şimdi değil** kartı kaldırır; soldaki bölmede **Genel bakış**'ın yanındaki nokta onu geri getirir. Kart bir pencere değil, sayfadaki bir şerittir: sayfa her zamanki gibi çalışır.
+- **Kalıcı yeri.** **Bağlantı** sayfasında **Deneme rehberi** her zaman durur: ne kadar ilerlediğiniz, Keymotion için yeni bir klavyede kilidi açılmış olanlar ve **Rehberi aç**.
 - **Adımlar.** Önce **Ne olacak?**, sonra atlanamayan **Yedek**, sonra klavyeye yazmanın her yolu için bir adım: Işık efekti, Canlı ışık, Tuş başına renk, Tuş atama, Makrolar, Ekran (isteğe bağlı), Saat ve Geri yükleme. Rehber sayfaların yanında açık kalır: **Oraya git** adımın gerektirdiği sayfayı açar. **Çalıştı**, **Çalışmadı** ya da **Atla** deyin, isterseniz kısa bir not ekleyin; **Sonraki adım** önce bir cevap ister. **Çalışmadı** ne olduğunu sorar: **Hiçbir şey olmadı**, **Yanlış şey oldu**, **Klavye yanıt vermez oldu** ya da **Başka**; ikinci ve üçüncüden sonra rehber klavyeyi yedeğe döndürmenizi önerir, **Yedeği geri yükle** ile.
 - **Vazgeç** rehberi her adımda kapatır ve ilerlemenizi saklar; Keymotion yeniden açıldığında da. Hangi özelliklerin kilidinin açık kaldığını ve yedeğinizin nerede olduğunu söyler.
 - **Keymotion kendisi kontrol etti.** Keymotion'ın kendisinin bilebildiği yerlerde adım bunu bir onay işaretiyle söyler: yedek var ve Keymotion klavyeye yazabiliyor, ya da rehber açıkken o türden bir kayıt klavyeden geri okundu (kaydı neyin yaptığı fark etmez). Olmamış bir kontrolü asla söylemez.
@@ -69,71 +43,50 @@ Rehber klavyeye kendisi hiçbir şey yazmaz: kaydetmeyi her zamanki gibi sayfala
 
 <Screenshot name="aa-guide-summary" alt="Deneme rehberinin son ekranı, Deneme bitti: kilidi açılanlar ve kilitli kalanlar, adımlar ve cevapları, Sonuçları gönder düğmesi" />
 
-### Kimsenin henüz denemediği bir klavye
+## Keymotion için yeni bir klavye
 
-Keymotion'ı henüz kimsenin denemediği bir klavyede (bugün AK980 V2 PRO) klavyeye yazan her şey, canlı ışık dahil, başta kilitlidir; klavyedeki ayarları görmek serbesttir. Yazacak sayfalar soldaki bölmede bir kilit gösterir, sayfanın üstünde de **… bu klavyede henüz denenmedi** yazar, **Denemeye başla** ile. Kaydet düğmeleri kapalı kalır; üzerine gelince **Bu klavyede henüz denenmedi** yazar. **Bağlantı** sayfasında **Şimdi eşitle** ve yedekten geri yükleme de aynısını söyler; sayfanın kendisi açık kalır.
+Keymotion bir klavyeyi tanıyor ama özellikleri o klavyede henüz doğrulanmadıysa, klavyeye yazan her şey, canlı ışık dahil, başta kilitlidir; klavyedeki ayarları görmek serbesttir. Yazacak sayfalar soldaki bölmede bir kilit gösterir, sayfanın üstünde de **… bu klavyede henüz denenmedi** yazar, **Denemeye başla** ile. Kaydet düğmeleri kapalı kalır; üzerine gelince **Bu klavyede henüz denenmedi** yazar. **Bağlantı** sayfasında **Şimdi eşitle** ve yedekten geri yükleme de aynısını söyler; sayfanın kendisi açık kalır.
 
-Deneme rehberinin her adımı, gösterildiği sürece yalnız kendi yazma yolunun kilidini açar; **Çalıştı** derseniz o klavye ve klavye yazılımı için bu bilgisayarda açık kalır. **Çalışmadı** ya da **Atla** onu yeniden kilitler; daha sonra yeniden deneyebilirsiniz. Rehberin açtıkları Keymotion'ın kendi yedek dosyasına girer (**Ayarlar › Yedekleme**). İnternetten gelen hiçbir şey bir kilidi açamaz: Keymotion'ın imzalı duyuru listesi yalnızca bir özelliği durdurabilir. Yeterince kişi bir özelliğin bir klavyede çalıştığını bildirince sonraki bir sürüm onu herkes için açar.
+[Deneme rehberinin](#deneme-rehberi) her adımı, gösterildiği sürece yalnız kendi yazma yolunun kilidini açar; **Çalıştı** derseniz o klavye ve klavye yazılımı için bu bilgisayarda açık kalır. **Çalışmadı** ya da **Atla** onu yeniden kilitler; daha sonra yeniden deneyebilirsiniz. Rehberin açtıkları Keymotion'ın kendi yedek dosyasına girer (**Ayarlar › Yedekleme**). İnternetten gelen hiçbir şey bir kilidi açamaz: Keymotion'ın imzalı duyuru listesi yalnızca bir özelliği durdurabilir. Yeterince kişi bir özelliğin bir klavyede çalıştığını bildirince sonraki bir sürüm onu herkes için açar.
 
-## AK980 V2 PRO (deneme aşamasında)
+Her klavyenin kendi sınırları var, örneğin ekranının kaç kare aldığı; bu yüzden Keymotion bir özelliği yalnızca o klavyenin kendi sınırlarıyla açar. Klavyenin bildirdikleri beklendiği gibi görünmüyorsa Keymotion ona hiçbir şey yazmaz ve nedenini sayfanın üstünde söyler; bkz. [Bir şey ters giderse](/keymotion/tr/help/recovery/#keymotion-klavyeye-hiçbir-şey-yazmadığında).
 
-**AJAZZ AK980 V2 PRO**, adları birbirine yakın olsa da yukarıdaki AK980 PRO'dan başka bir klavyedir. USB'de kendini "AJAZZ AK980 V2 PRO" diye bildirir ve 3.01 klavye yazılımıyla aynı komut takımını kullanır. Keymotion onu USB kablosunda, deneme aşamasında destekliyor. Hangi klavyeye sahip olduğunuzu kutudaki ad belirlemez: kabloyu takıp **Bağlantı** sayfasını açın; Keymotion orada klavyenin bildirdiği adı gösterir.
+## Keymotion'ın henüz tanımadığı bir klavye
 
-| Klavye | USB kablo | 2.4 GHz alıcı | Bluetooth | Durum |
-|---|---|---|---|---|
-| **AJAZZ AK980 V2 PRO** | Işık efektleri ve tuş başına renk, canlı ışıklar, iki katmanda tuş atama, makrolar, ekrana resim, saat ve pil düzeyi | Henüz bir şey yok | Henüz bir şey yok | <span class="km-status" data-s="testing">Deneniyor</span> |
+Keymotion klavyenizi henüz tanımıyorsa ona hiçbir şey göndermez. Üstteki kartta **Bu klavyeyi henüz tanımıyoruz** yazar, yanında **Bilgileri gönder** vardır. AJAZZ'ın kendi listesi klavyeyi tanıyorsa kart AJAZZ'ın ona verdiği adı da söyler.
 
-Keymotion'ı bu klavyede henüz kimse denemedi. Keymotion'ın onun hakkında bildikleri, bir klavye sahibinin gönderdiği bilgilerden ve AJAZZ'ın kendi klavye aracından geliyor. Bu yüzden ona yazan her şey, [deneme rehberi](#deneme-rehberi) yazma yollarını tek tek açana kadar kilitlidir (bkz. [Kimsenin henüz denemediği bir klavye](#kimsenin-henüz-denemediği-bir-klavye)); Keymotion ayrıca 3.01 klavye yazılımındaki özeni gösterir: ilk yazmadan önce yedek alır, ilk kez yazmadan önce size sorar ve her kaydı geri okur. Makrolar, AJAZZ'ın kendi aracının bu klavyede kullandığı alanın içinde kalır. Klavye ekranının kaç kare aldığını söylemiyorsa Keymotion yalnız durağan resim yükler; klavye bir yazılım güncellemesi beklediğini söylüyorsa Keymotion onu yalnızca okur. Sizde var mı? Rehberi deneyin ya da [nasıl çalıştığını bize anlatın](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+V2+PRO&model=AJAZZ+AK980+V2+PRO).
+1. **Bilgileri gönder**'e tıklayın. Rapor penceresi gönderilecek her şeyi gösterir: klavyenin adı, Windows'un onu nasıl tanımladığı ve USB'de kendini nasıl tanıttığı. **Bu klavyenin adı** kutusunda adı düzeltebilirsiniz; **En çok neyi kullanmak istersiniz?** sizin için hangi özelliklerin önemli olduğunu bize söyler.
+2. Size haber vermemizi isterseniz **Klavyem desteklenince haber ver** kutusunu işaretleyin.
+3. **Gönder**'e basın. GitHub hesabı gerekmez. Gönderilemezse **Kopyala** ve **GitHub'da aç** oradadır.
 
-## Aynı altyapı, henüz denenmedi
+Desteği gönderdiğiniz bilgilerle ekleriz; kutuyu işaretlediyseniz klavyeniz desteklenince size haber veririz. Bazı klavyelerde kart **Kimliğini oku**'yu da sunar: yalnız siz tıkladığınızda Keymotion klavyeye kendini nasıl tanıttığını bir kez sorar, hiçbir ayarı değiştirmez ve bunu bilgilerle birlikte gönderir. Kartı [İlk açılış](/keymotion/tr/guide/first-launch/#henüz-desteklenmeyen-bir-klavye) sayfası gösterir.
 
-Bu klavyeleri gerçek klavyelerde ölçen başka açık kaynak projelere göre, hepsi AK980 PRO ile aynı komutları kullanıyor görünüyor. Keymotion bunları henüz tanımıyor. Birini taktığınızda **Bu klavyeyi henüz tanımıyoruz** der ve **Bilgileri gönder** düğmesini gösterir. Bu düğme rapor penceresini klavyenin bilgileriyle açar: USB kimliği, adı ve Windows'un onu nasıl tanımladığı. Klavyeye hiçbir şey yazmaz. AJAZZ'ın kendi listesi klavyeyi tanıyorsa kart AJAZZ'ın ona verdiği adı da söyler. Bir klavyeyi eklemek için gereken bilgi de tam olarak budur.
+GitHub'ı mı tercih edersiniz? [Klavye formu](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) aynı soruları sorar. Formu Türkçe doldurabilirsiniz.
 
-| Klavye | Ekran | Bilinenler | Durum | Sizde var mı? |
-|---|---|---|---|---|
-| **AULA F108 Pro**, EPOMAKER x AULA F108 Pro adıyla da satılıyor | 240×135, en çok 141 kare | En yakın akraba: aynı komutlar, ortak her tuş için aynı tuş numaraları, aynı üretici programı. Daha çok tuşlu, tam boy bir düzen. | Henüz denenmedi | [Bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F108+Pro&model=AULA+F108+Pro) |
-| **AULA NOVA75** | 240×135, en çok 107 kare | Aynı komutlar; ekranı ve saati başkaları ölçmüş. | Henüz denenmedi | [Bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+NOVA75&model=AULA+NOVA75) |
-| **AULA F75 Max** (EPOMAKER x AULA da) | 128×128, en çok 255 kare | Aynı komutlar; başkaları ölçmüş. | Henüz denenmedi | [Bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F75+Max&model=AULA+F75+Max) |
-| **AULA EA75 Max** | 135×240, dikey | Aynı komutlar; başkaları ölçmüş. | Henüz denenmedi | [Bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+EA75+Max&model=AULA+EA75+Max) |
-| **AULA S75 Pro** | 135×240, dikey | Aynı komutlar; tek kaynaktan. | Henüz denenmedi | [Bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+S75+Pro&model=AULA+S75+Pro) |
-| **AULA F98 Pro** | 1,14 inç | Yalnızca ışık komutları biliniyor; tek kaynaktan. | Henüz denenmedi | [Bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F98+Pro&model=AULA+F98+Pro) |
-| **AJAZZ AK820 Pro**, SONiX programlı sürüm (EPOMAKER AK820 Pro da) | 128×128 | Aynı komutlar; başkaları ölçmüş. AK820 Pro'nun bir başka sürümü farklı bir komut ailesi kullanıyor; aşağıya bakın. | Henüz denenmedi | [Bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK820+Pro&model=AJAZZ+AK820+Pro) |
-| **AJAZZ AK820 MAX / MAX PLUS**, SONiX ekranlı sürüm | 128×128 | Aynı komutlar; başkaları ölçmüş. | Henüz denenmedi | [Bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK820+MAX&model=AJAZZ+AK820+MAX) |
-| **AJAZZ AK35I V3 MAX** | 240×135, en çok 141 kare | Aynı komutlar. Kendini yalnızca "USB KEYBOARD" diye tanıttığı için adından tanınamaz. | Henüz denenmedi | [Bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK35I+V3+MAX&model=AJAZZ+AK35I+V3+MAX) |
-| **AJAZZ AKS075** | 128×128 | Ekranı ve saati başkaları ölçmüş. | Henüz denenmedi | [Bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AKS075&model=AJAZZ+AKS075) |
-| **AJAZZ AK650 / AK650 Pro** | 0,85 inç | Yalnızca saat biliniyor. | Henüz denenmedi | [Bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK650&model=AJAZZ+AK650) |
-| **AJAZZ AK980**, ekransız | Yok | Yalnızca ışıklar biliniyor. | Henüz denenmedi | [Bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+%28no+screen%29&model=AJAZZ+AK980+%28no+screen%29) |
-| **LangTu LT-104** | 160×80 | Aynı komut ailesi; yapımcısı ölçmüş. | Henüz denenmedi | [Bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+LangTu+LT-104&model=LangTu+LT-104) |
+## Bilmekte yarar var
 
-Klavyeniz listede yok mu? Yine de takın. Keymotion **Bilgileri gönder** düğmesini gösterirse [bilgilerini bize gönderin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml). Formu Türkçe doldurabilirsiniz.
+### AJAZZ'ın AK980 PRO için en yeni klavye yazılımı
 
-<Aside type="caution" title="Neden hepsini hemen açmıyoruz">
-Bu klavyeler kendilerine gönderileni denetlemeden kabul ediyor. Bir AULA F108 Pro'da sınırından uzun bir ekran animasyonu, klavyenin kendi menü görsellerinin üzerine yazdı ve bu kalıcı oldu. Sınırlar her modelde farklı (107, 140, 141 ya da 255 kare). Bu yüzden bir model ancak kendi ölçülmüş sınırlarıyla eklenir.
-</Aside>
+AJAZZ'ın AK980 PRO için en yeni klavye yazılımı 3.01 sürümüdür ve onunla klavye başka komutlar kullanmaya başlar. AJAZZ eski yazılıma dönüş yolu sunmuyor; bu yüzden onu yalnızca Keymotion için kurmayın. Klavyenizde zaten varsa Keymotion onunla [deneme rehberi](#deneme-rehberi) üzerinden çalışır. Klavyenizde hangi yazılımın olduğunu görmek için kabloyu takıp **Bağlantı** sayfasını açın: klavyenin bilgilerinde **Klavye yazılımı** satırında yazar. Bu yazılımda nelerin farklı olduğunu [AJAZZ'ın en yeni klavye yazılımını kurmalı mıyım?](/keymotion/tr/help/faq/#ajazzın-en-yeni-klavye-yazılımını-kurmalı-mıyım) sorusu anlatır.
 
-### Bir klavye bu listede nasıl ilerler
+### AK980 PRO mu, AK980 V2 PRO mu?
 
-1. Klavyesi olan biri bilgilerini **Bilgileri gönder** düğmesiyle ya da [klavye formuyla](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) gönderir.
-2. Modeli Keymotion'da tanımlar ve onun için bir deneme sürümü hazırlarız.
-3. Deneyen kişi her özelliği tek tek dener ve sonucu bildirir. Her bildirim GitHub'da `keyboard support` etiketiyle izlenir.
-4. Her şey denenince model **Denendi, çalışıyor** bölümüne, her bağlantıda nelerin çalıştığıyla birlikte geçer.
+AJAZZ AK980 PRO ile AJAZZ AK980 V2 PRO, adları benzese de farklı klavyelerdir. Mağazalar AK980 PRO'yu başka adlarla da satıyor: AJAZZ'ın kendi mağazası birini "AK980MAX … V2" adıyla listeliyordu, kutusunda **AK980 V2** yazıyordu. Hangi klavyeye sahip olduğunuzu kutudaki ad belirlemez: kabloyu takın ve klavyenin bildirdiği adı **Bağlantı** sayfasında görün. Keymotion bu ada bakar ve bağlandığında klavyenin içinin beklediği gibi olduğunu denetler; öyle değilse ona hiçbir şey göndermez, **Bilgileri gönder**'i sunar.
 
-Durum sütunu **Henüz denenmedi** ile başlar, sonra **Deneniyor**, en sonunda **Çalışıyor** ya da **Çalışmıyor** olur.
+### Benzer görünen, içi farklı olanlar
 
-## Benzer görünen, içi farklı olanlar
-
-Bazı klavyeler AK980 PRO'ya benziyor ya da bu sayfadaki bir klavyeyle aynı adı taşıyor, ama başka bir çip ya da başka bir komut ailesi kullanıyor. Keymotion bunlara hiçbir şey göndermez.
+Bazı klavyeler bu ailedekilere benziyor ya da birinin adını taşıyor, ama başka bir çip ya da başka komutlar kullanıyor. Keymotion bunlara hiçbir şey göndermez.
 
 | Klavye | Farkı |
 |---|---|
-| AJAZZ AK980 MAX | Başka bir komut ailesi |
-| AJAZZ AK820 Pro, klavye yazılımı 1.07 ya da 1.16 olan sürüm | Başka bir komut ailesi |
-| AJAZZ AK820 MAX, web üzerinden ayarlanan sürüm (MAX HE dahil) | Başka bir komut ailesi |
+| AJAZZ AK980 MAX | Başka komutlar |
+| AJAZZ AK820 Pro, klavye yazılımı 1.07 ya da 1.16 olan sürüm | Başka komutlar |
+| AJAZZ AK820 MAX, web üzerinden ayarlanan sürüm (MAX HE dahil) | Başka komutlar |
 | AJAZZ AK820 Max Plus (SinoWealth sürümü), AK820 (Pro olmayan), AK992 | Başka bir çip |
 | AULA F75, F87, F87 Pro, F99, F99 Pro | Başka bir çip |
-| AULA F87S 8K, Nova98; AJAZZ AK680 V2 / MAX | Başka bir komut ailesi |
+| AULA F87S 8K, Nova98; AJAZZ AK680 V2 / MAX | Başka komutlar |
 | AJAZZ AKS068 | VIA/QMK klavye |
 
-Henüz bilinmeyenler: AJAZZ AK870 V2, AK820 MAX Ultra, AK870, AK873, AK966 ve AULA F99 Max. Sizde biri varsa [bilgilerini gönderin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml), birlikte öğrenelim.
+AJAZZ AK870 V2, AK820 MAX Ultra, AK870, AK873, AK966 ve AULA F99 Max'in içinde ne olduğunu henüz bilmiyoruz. Sizde biri varsa takın ve bilgilerini uygulamadan gönderin, birlikte öğrenelim.
 
 <p class="km-unofficial">Bu klavyeler hakkında bildiklerimiz, onları ölçen başka açık kaynak projelerden geliyor; aralarında OpenKey, sonix-keyboard-studio, ak820pro-modder ve OpenRGB var. Teşekkürler. Ürün adları yalnızca uygulamanın hangi donanımla çalıştığını söylemek için kullanılır; Keymotion'ın bu markalarla bağlantısı yoktur.</p>

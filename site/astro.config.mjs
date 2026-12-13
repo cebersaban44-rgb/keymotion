@@ -26,7 +26,8 @@ export default defineConfig({
   integrations: [
     starlight({
       title: "Keymotion",
-      description: "Open-source Windows app for the AJAZZ AK980 PRO keyboard: lighting, key mapping, macros and the keyboard's screen.",
+      description:
+        "Open-source Windows app for keyboards from AJAZZ, AULA, EPOMAKER and other brands on the same SONiX platform: lighting, key mapping, macros and the keyboard's screen.",
       logo: { src: "./src/assets/logo.svg" },
       favicon: "/favicon.svg",
       // Starlight already writes the title, description, canonical address,
@@ -97,6 +98,13 @@ export default defineConfig({
           items: ["help/keyboards", "help/recovery", "help/faq"],
         },
         {
+          // One page per brand on the platform, for people searching by brand
+          // or model; the lists come from tools/keyboard-family.json.
+          label: "Keyboards",
+          translations: { tr: "Klavyeler", ru: "Клавиатуры", "zh-CN": "键盘" },
+          items: ["keyboards/ajazz", "keyboards/aula", "keyboards/epomaker"],
+        },
+        {
           label: "About",
           translations: { tr: "Hakkında", ru: "О проекте", "zh-CN": "关于" },
           items: ["about/privacy", "about/terms", "about/code-signing", "about/release-notes"],
@@ -123,10 +131,11 @@ export default defineConfig({
         starlightLlmsTxt({
           projectName: "Keymotion",
           description:
-            "Keymotion is a free, open-source Windows app (Windows 10 and 11, 64-bit) for the AJAZZ AK980 PRO mechanical keyboard. It sets per-key RGB lighting and the 19 built-in effects, remaps keys on the base and Fn layers, records macros, and puts pictures, GIFs, videos and live cards on the keyboard's 240×135 screen. It is an independent project, not made by AJAZZ.",
+            "Keymotion is a free, open-source Windows app (Windows 10 and 11, 64-bit) for mechanical keyboards from AJAZZ, AULA, EPOMAKER and other brands on the same SONiX platform, such as the AJAZZ AK980 PRO, AJAZZ AK820 Pro and AULA F75 Max. It sets per-key RGB lighting and the built-in effects, remaps keys on the base and Fn layers, records macros, and puts pictures, GIFs, videos and live cards on the keyboard's screen. No vendor software is needed. It is an independent project, not made by any of these brands.",
           details: [
-            "- Settings are changed over the USB cable, with the switch on the back of the keyboard in the middle. Over Bluetooth Keymotion only reads the battery level; over the 2.4 GHz receiver it recognizes the keyboard but can't change settings yet.",
-            "- Keymotion sends only commands that were measured on this keyboard and never updates its firmware. AJAZZ's newest AK980 PRO firmware, 3.01 (\"AK980 Led v2 Firmware 769\"), uses a different command set that Keymotion doesn't support yet; it sends nothing to a keyboard on that firmware.",
+            "- Settings are changed over the USB cable. What is saved stays on the keyboard, so it also works over the keyboard's 2.4 GHz receiver and Bluetooth.",
+            `- Plug the keyboard in with its USB cable: Keymotion recognizes it and turns on the features that are ready for it. A keyboard new to Keymotion goes through a short test guide in the app (a backup first, then the features one by one). If Keymotion doesn't recognize a keyboard yet, it asks the owner to send its details from inside the app; support is added from them, and the owner can ask to be told when it is ready. Keymotion writes nothing to a keyboard before a feature is confirmed to work on it, and it never updates the keyboard's firmware. More: ${SITE}/help/keyboards/.`,
+            "- AJAZZ's newest firmware for the AK980 PRO (version 3.01) can't be undone, so don't install it just for Keymotion; on a keyboard that already has it, Keymotion works through the test guide.",
             "- It also has a focus timer, reminders, calendars, system gauges, music mode (key lights that move with the sound the PC plays), game sessions with League of Legends lights, profiles that switch by program, and an AI agents page: Claude Code, Codex and scripts can light the keys through its command-line tool, keymotion-cli.",
             `- The app and this guide are in English, Turkish, Russian and Simplified Chinese. The guide in the other languages: ${SITE}/tr/ (Turkish), ${SITE}/ru/ (Russian), ${SITE}/zh-cn/ (Simplified Chinese).`,
             "- Source code, releases and issues: " + REPO + ".",
