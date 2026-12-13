@@ -739,11 +739,26 @@ fn music_state(music: Music<'_>) -> Result<MusicState, String> {
 /// New music mode settings (saved).
 #[tauri::command]
 fn music_configure(app: AppHandle, music: Music<'_>, settings: MusicSettings) -> Result<MusicState, String> {
-    tracing::debug!(?settings, "ipc: music_configure");
+    // The output's id is Windows' own: logged only as chosen or not.
+    let logged = MusicSettings { output: settings.output.as_ref().map(|_| "chosen".into()), ..settings.clone() };
+    tracing::debug!(settings = ?logged, "ipc: music_configure");
     let state = music.configure(settings)?;
     // The tray menu's tick follows.
     tray::refresh(&app);
     Ok(state)
+}
+
+/// The sound outputs music mode can follow, as Windows lists them now
+/// (outputs in use only).
+#[tauri::command]
+async fn music_outputs() -> Result<Vec<dto::MusicOutput>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let output = kb_winsys::loopback::Output::new().ok_or("Windows' sound system is not available")?;
+        let devices = output.devices().map_err(|e| e.to_string())?;
+        Ok(devices.into_iter().map(|d| dto::MusicOutput { id: d.id, name: d.name, default: d.default }).collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The music page opened or closed: it gets frames (`music` events) while
@@ -2427,6 +2442,7 @@ pub fn run() {
             gauges_watch,
             music_state,
             music_configure,
+            music_outputs,
             music_watch,
             games_state,
             games_configure,

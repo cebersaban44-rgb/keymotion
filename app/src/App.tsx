@@ -271,6 +271,11 @@ function useTray() {
       noticeInstalledTitle: tNow("notice.update.installed.title"),
       noticeInstalledAuto: tNow("notice.update.installed.auto"),
       noticeWhatsNew: tNow("update.whatsNew"),
+      batteryLowTitle: tNow("tray.battery.lowTitle"),
+      batteryLowBody: tNow("tray.battery.lowBody"),
+      batteryEmptyTitle: tNow("tray.battery.emptyTitle"),
+      batteryEmptyBody: tNow("tray.battery.emptyBody"),
+      batteryLowTooltip: tNow("tray.battery.lowTooltip"),
       modelNames: modelNames(),
     }).catch(console.error);
   }, [locale, newFirmware, otherKeyboard, receiverOnly]);

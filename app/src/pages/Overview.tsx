@@ -8,7 +8,7 @@
 // gauges, the screen, profile), each saying what is on now and opening its
 // page. The connection details and the clock live on the Bağlantı page.
 
-import { BatteryCharging, BatteryFull, BatteryMedium, Radio, Usb } from "lucide-react";
+import { BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Radio, Usb } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
@@ -24,6 +24,9 @@ import { useApp } from "../lib/store";
 import { FocusRow } from "./overview/FocusRow";
 import { GlassStrip } from "./overview/GlassStrip";
 import { CalendarRow, GaugesRow, LightRow, ProfileRow, RemindersRow, ScreenRow } from "./overview/tiles";
+
+/** The keyboard's battery counts as low at this level or under (tray.rs). */
+const BATTERY_LOW = 15;
 
 /** LEDs of the keys held down while the window has focus. The Fn key and
  *  keys the system keeps (Win, Print Screen) send nothing here. */
@@ -163,6 +166,9 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
     : undefined;
   const level = useKnobLevel();
   const firmware = firmwareOf(kb);
+  // Away from the cable at 15 % or less: amber, as the tray icon's dot
+  // (tray.rs `BATTERY_LOW`). On the cable it charges.
+  const lowBattery = !usb && !!kb.battery && kb.battery.percent <= BATTERY_LOW;
 
   return (
     <div className="flex flex-col" data-overview>
@@ -197,8 +203,15 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
             )}
             {(!usb || kb.batteryOverUsb) && kb.battery && (
               <span title={lastRead} className="flex items-center gap-1.5 text-ink" data-overview-battery>
-                <BatteryMedium size={15} className="text-ok" aria-hidden />
-                <span className="num">{t("overview.bat.level", { level: percent(kb.battery.percent) })}</span>
+                {lowBattery ? (
+                  <BatteryLow size={15} className="text-warn" aria-hidden />
+                ) : (
+                  <BatteryMedium size={15} className="text-ok" aria-hidden />
+                )}
+                <span className={`num ${lowBattery ? "text-warn" : ""}`} data-overview-battery-low={lowBattery || undefined}>
+                  {t("overview.bat.level", { level: percent(kb.battery.percent) })}
+                  {lowBattery && ` · ${t("overview.bat.low")}`}
+                </span>
               </span>
             )}
             {kb.hasKnob && level != null && <span className="num">{t("overview.knob", { level })}</span>}
