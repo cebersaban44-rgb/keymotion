@@ -922,14 +922,19 @@ fn clock_page_on_quit(app: &AppHandle) {
         return;
     }
     let device = app.state::<Arc<DeviceHandle>>();
+    // Only when the user lets Keymotion set the clock, and judged on the
+    // keyboard the write goes to (the first on the cable with a command
+    // channel, as `usb_record`).
     let ff13 = device.snapshot.lock().ok().is_some_and(|s| {
-        s.keyboards.iter().any(|k| {
-            k.connection == dto::Connection::Usb
-                && driver::family::clock_shows_clock_page(match k.protocol {
-                    dto::KeyboardProtocol::SonixFf13 => kb_devices::Protocol::SonixFf13,
-                    dto::KeyboardProtocol::AjazzAa => kb_devices::Protocol::AjazzAa,
-                })
-        })
+        s.clock.auto_sync
+            && s.keyboards.iter().find(|k| k.connection == dto::Connection::Usb && k.has_command_channel).is_some_and(
+                |k| {
+                    driver::family::clock_shows_clock_page(match k.protocol {
+                        dto::KeyboardProtocol::SonixFf13 => kb_devices::Protocol::SonixFf13,
+                        dto::KeyboardProtocol::AjazzAa => kb_devices::Protocol::AjazzAa,
+                    })
+                },
+            )
     });
     if !ff13 {
         return;

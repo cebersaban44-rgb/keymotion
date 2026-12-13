@@ -14,7 +14,10 @@
       "lighting"
     ],
     "row": "lighting",
-    "storedWorksOn": [],
+    "storedWorksOn": [
+      "dongle",
+      "bluetooth"
+    ],
     "docs": "lighting",
     "since": "0.1.0",
     "status": "stable",
@@ -147,7 +150,10 @@
       "macros"
     ],
     "row": "macros",
-    "storedWorksOn": [],
+    "storedWorksOn": [
+      "dongle",
+      "bluetooth"
+    ],
     "docs": "macros",
     "since": "0.1.0",
     "status": "stable",

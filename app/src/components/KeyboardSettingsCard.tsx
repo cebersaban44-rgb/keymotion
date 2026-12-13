@@ -30,6 +30,13 @@ const SLEEP: { value: SleepTime; label: MessageKey }[] = [
 
 const LEVELS = ["1", "2", "3", "4", "5"] as const;
 
+/** The Windows key, Alt+F4 and Alt+Tab locks are on the same page, but on
+ *  the AK980 PRO (firmware 1.06, 13 Dec) the Windows key lock came off by
+ *  itself when the switch went back to USB, and after writes over the
+ *  receiver; a cable re-plug kept it. Hidden, and written off, until it is
+ *  understood (notes: donanim-dogrulama.md). */
+const SHOW_LOCKS = false;
+
 const LOCKS: { key: "lockWindowsKey" | "lockAltF4" | "lockAltTab"; title: MessageKey; desc: MessageKey }[] = [
   { key: "lockWindowsKey", title: "kbset.lock.win", desc: "kbset.lock.win.hint" },
   { key: "lockAltF4", title: "kbset.lock.altF4", desc: "kbset.lock.altF4.hint" },
@@ -67,7 +74,9 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
     if (before) setRecord({ ...before, settings: next });
     setSave({ kind: "busy" });
     try {
-      setRecord(await writeKeyboardSettings(next));
+      setRecord(
+        await writeKeyboardSettings(SHOW_LOCKS ? next : { ...next, lockWindowsKey: false, lockAltF4: false, lockAltTab: false }),
+      );
       setSave({ kind: "ok" });
     } catch (e) {
       setRecord(before);
@@ -121,7 +130,8 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
             options={LEVELS.map((v) => ({ value: v, label: v }))}
           />
         </Row>
-        {LOCKS.map((l) => (
+        {SHOW_LOCKS &&
+          LOCKS.map((l) => (
           <Row key={l.key} icon={Lock} title={t(l.title)} desc={t(l.desc)} data={`kbset-${l.key}`}>
             <Toggle
               label={t(l.title)}
@@ -130,7 +140,7 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
               onChange={(on) => s && void change({ ...s, [l.key]: on })}
             />
           </Row>
-        ))}
+          ))}
       </div>
       <p className="mt-2 text-[12px] text-ink-3" aria-live="polite" data-kbset-status={save.kind}>
         {save.kind === "error" ? <ErrorText className="text-danger" error={save.error} /> : status}

@@ -26,8 +26,7 @@ ilgilendiren bir değişiklik bunu belirtir.
   klavyemizde yeniden ölçüldü.
 - **Klavye ayarları:** Bağlantı sayfasındaki yeni kartla klavyenin ne kadar
   sonra uyuyacağını (hiç, 1, 5 ya da 30 dakika) ve tuşlara ne kadar hızlı
-  tepki vereceğini (1–5 seviye) seçebilir, oyunlar için Windows tuşunu,
-  Alt+F4'ü ve Alt+Tab'ı kilitleyebilirsiniz. Ayarlar klavyeye kaydedilir;
+  tepki vereceğini (1–5 seviye) seçebilirsiniz. Ayarlar klavyeye kaydedilir;
   Keymotion kapalıyken de geçerlidir. Bir seçim yaptığınız anda
   kaydedilir ve klavye doğrular. Değiştirmek için USB kablosu gerekir;
   olağan klavye yazılımındaki AK980 PRO'da.

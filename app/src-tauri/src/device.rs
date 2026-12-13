@@ -751,6 +751,24 @@ pub struct Layers {
 }
 
 impl Layers {
+    /// The layers that have a frame now.
+    fn present(&self) -> impl Iterator<Item = LightLayer> + '_ {
+        [
+            (LightLayer::Profile, &self.profile),
+            (LightLayer::Gauges, &self.gauges),
+            (LightLayer::Music, &self.music),
+            (LightLayer::Game, &self.game),
+            (LightLayer::Timer, &self.timer),
+            (LightLayer::Agent, &self.agent),
+            (LightLayer::Alerts, &self.alerts),
+            (LightLayer::Reminders, &self.reminders),
+            (LightLayer::Nudges, &self.nudges),
+        ]
+        .into_iter()
+        .filter(|(_, frame)| frame.is_some())
+        .map(|(layer, _)| layer)
+    }
+
     fn slot(&mut self, layer: LightLayer) -> &mut Option<LiveFrame> {
         match layer {
             LightLayer::Profile => &mut self.profile,
@@ -1921,10 +1939,17 @@ impl Actor {
             return;
         }
         self.clock_due = None;
-        match self.sync_clock() {
+        let result = match self.gate_block(WriteKind::Clock) {
+            // The user is asked; a yes starts it (ConfirmFirmware).
+            Some(WriteBlock::UnverifiedFirmware(_)) => return self.wait_clock(true),
+            // Not tried on this keyboard yet, or paused by the notice list:
+            // no automatic sync, and no question about a write that can't go.
+            Some(WriteBlock::Untested(_) | WriteBlock::Paused(_)) => return,
+            Some(block) => Err(block.to_string()),
+            None => self.sync_clock(),
+        };
+        match result {
             Ok(()) => {}
-            // The user was asked; a yes starts it (ConfirmFirmware).
-            Err(_) if firmware_block(self.firmware_check()).is_some() => self.wait_clock(true),
             Err(e) => {
                 tracing::warn!(attempts_left = attempts - 1, "automatic clock sync failed: {e}");
                 if attempts > 1 && (self.command_path.is_some() || self.receiver_clock()) {
@@ -2430,24 +2455,47 @@ impl Actor {
     fn gate_block(&self, kind: WriteKind) -> Option<WriteBlock> {
         // Without a keyboard on the cable the write fails on its own.
         self.command_path.as_ref()?;
-        // An unknown firmware still matches a pause meant for every firmware.
-        let firmware = self.usb_firmware.map(kb_devices::firmware_text).unwrap_or_default();
-        let paused = self
-            .write_by
-            .zip(self.usb.as_ref())
-            .filter(|(by, usb)| crate::remote::paused(*by, &usb.model.id, &firmware));
         let step = self.write_step.or(match kind {
             WriteKind::Clock => Some(UnlockStep::Clock),
             WriteKind::Live => Some(UnlockStep::Live),
             WriteKind::Memory => None,
         });
+        // An unknown firmware still matches a pause meant for every firmware.
+        let firmware = self.usb_firmware.map(kb_devices::firmware_text).unwrap_or_default();
+        let paused = self.usb.as_ref().and_then(|usb| {
+            self.pause_features(kind, step).into_iter().find(|f| crate::remote::paused(*f, &usb.model.id, &firmware))
+        });
         let block = match (paused, step.filter(|s| self.step_locked(*s))) {
-            (Some((by, _)), _) => WriteBlock::Paused(by),
+            (Some(by), _) => WriteBlock::Paused(by),
             (None, Some(step)) => WriteBlock::Untested(step),
             (None, None) => write_gate_for(kind, self.wired, self.read_only(), self.firmware_check(), self.programs)?,
         };
         note_block(&self.app, kind, self.write_by, &block, self.wired);
         Some(block)
+    }
+
+    /// The features a write of `kind` touches, for the remote pause: the
+    /// request's own; for a write to the keyboard's memory, every feature of
+    /// its guide step (a profile or an agent writing macros is still a macro
+    /// write); for the clock, the clock (the sync on connect has no request);
+    /// for live frames, the stream's and every layer's.
+    fn pause_features(&self, kind: WriteKind, step: Option<UnlockStep>) -> Vec<FeatureId> {
+        let mut features: Vec<FeatureId> = self.write_by.into_iter().collect();
+        match kind {
+            WriteKind::Memory => {
+                if let Some(step) = step {
+                    features.extend(kb_features::REGISTRY.iter().filter(|s| s.guide_step == Some(step)).map(|s| s.id));
+                }
+            }
+            WriteKind::Clock => features.push(FeatureId::Clock),
+            WriteKind::Live => {
+                if self.live.is_some() {
+                    features.push(self.live_by);
+                }
+                features.extend(self.layers.present().map(LightLayer::feature));
+            }
+        }
+        features
     }
 
     /// Run `f` against the wired command channel's driver, opening it on
@@ -2575,7 +2623,7 @@ impl Actor {
     /// ([`driver::family::macro_write_after_live`]). The stream comes back
     /// with the next frame after the save.
     fn settle_live_before_macros(&mut self) {
-        let Some(protocol) = self.command.as_ref().map(|c| c.driver.protocol()) else { return };
+        let Some(protocol) = self.usb.as_ref().map(|u| u.protocol()) else { return };
         let Some(settle) = driver::family::macro_write_after_live(protocol) else { return };
         let Some(last) = self.last_live_frame else { return };
         self.end_live();
