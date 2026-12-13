@@ -48,13 +48,12 @@ are only on GitHub. A change that concerns only one of them says so.
   keyboard work there too. Live-lighting pages say they aren't on this
   connection. The Connection page's table marks this **What's saved works**,
   and has new rows for macros and keyboard settings.
-- **A keyboard nobody has tried yet opens one step at a time:** on a keyboard
-  nobody has tried Keymotion with (today the AJAZZ AK980 V2 PRO), everything
-  that writes to the keyboard starts locked, live lighting included; seeing
-  its settings is fine. The pages that would write show a lock and **Start
-  the test**, and their save buttons stay off. The test guide, now for every keyboard Keymotion knows but
-  nobody has tried, and for a known keyboard on a firmware nobody has tried,
-  takes you through it: what will happen, a backup that can't be skipped,
+- **A keyboard new to Keymotion opens one step at a time:** on a keyboard
+  new to Keymotion, everything that writes to the keyboard starts locked,
+  live lighting included; seeing its settings is fine. The pages that would
+  write show a lock and **Start the test**, and their save buttons stay off.
+  The test guide, now for every keyboard new to Keymotion and for a known
+  keyboard on a firmware new to Keymotion, takes you through it: what will happen, a backup that can't be skipped,
   then one step for each way of writing (lighting effects, live lighting,
   per-key color, key mapping, macros, the screen, the clock, restoring a
   backup). Each step unlocks only its own feature while it shows, and
@@ -63,21 +62,16 @@ are only on GitHub. A change that concerns only one of them says so.
   says what stays unlocked. **Send results** opens the report window with
   everything filled in; nothing goes before you press **Send**. Nothing from
   the internet can unlock a feature.
-- **Cards for keyboards Keymotion doesn't know, or hasn't tried:** a keyboard
+- **Cards for a keyboard or firmware new to Keymotion:** a keyboard
   Keymotion doesn't know shows **We don't know this keyboard yet**, with the
   name AJAZZ's own list of keyboards gives it, when that list knows it, and
   **Send details** (no GitHub account needed). A keyboard built like AJAZZ's
   newer ones also offers **Read its identity**: only when you click it,
   Keymotion asks the keyboard once what it says about itself, and no setting
-  changes. A known keyboard on a firmware nobody has tried shows **Your
+  changes. A known keyboard on a firmware new to Keymotion shows **Your
   keyboard has a firmware we haven't tried yet**, with **Help test it** and
   **Send details**. **Not now** puts a card away; a dot beside **Overview**
   brings it back.
-- **Usage data counts keyboards too** (while it's on): which keyboards were
-  seen (their USB ids, firmware, connection, name and a fingerprint of how
-  Windows describes the model), which features the keyboard you use can use
-  and why not the others, a feature you couldn't use and why, and each test
-  guide answer. See the [privacy policy](PRIVACY.md#usage-data).
 - **Low battery warning:** away from the cable, Keymotion tells you with a
   Windows notification when the keyboard's battery reaches 15% and again at
   5%. Its icon next to the clock gets an amber dot, and the Overview shows the
@@ -108,24 +102,30 @@ are only on GitHub. A change that concerns only one of them says so.
   GitHub** are right there. **Send details**, for a keyboard Keymotion
   doesn't support yet, works the same way and adds **Tell me when my
   keyboard is supported**.
-- **Usage data, as you choose:** once a day Keymotion can send which
-  features were used and which errors came up, with a device number made for
-  your computer that doesn't know your name. In the EU, the EEA, Switzerland
-  and the UK it asks first, with two equal buttons, and counts nothing before
-  you say yes; elsewhere a card tells you once, with **Turn off sending**.
-  **Settings › About** shows your device number, has the switch, and lists
-  the last 100 items sent, exactly as they left your computer. It never
-  sends your keys, text, files or window names. See the
+- **Usage data:** once a day Keymotion sends which features were used and
+  which errors came up, with a device number made for your computer that
+  doesn't know your name. In the EU, the EEA, Switzerland and the UK it asks
+  first, with two equal buttons, and counts nothing before you say yes;
+  elsewhere it's on after a card has told you so once, with **Turn off
+  sending**. **Settings › About** shows your device number, has the switch,
+  and lists the last 100 items sent, exactly as they left your computer. It
+  never sends your keys, text, files or window names. See the
   [privacy policy](PRIVACY.md#usage-data).
+- **Usage data counts keyboards too** (while it's on): which keyboards were
+  seen (their USB ids, firmware, connection, name and a fingerprint of how
+  Windows describes the model), which features the keyboard you use can use
+  and why not the others, a feature you couldn't use and why, and each test
+  guide answer. See the [privacy policy](PRIVACY.md#usage-data).
 - **AJAZZ AK980 V2 PRO:** the keyboard that calls itself "AJAZZ
   AK980 V2 PRO" over USB is another keyboard than the AK980 PRO, with the
   same set of commands as firmware 3.01. Over the USB cable, Keymotion now
   works with it: lighting effects and per-key color, live lighting, key
   mapping on both layers, macros, pictures on the screen, the clock and the
-  battery level. Nobody has tried Keymotion on one yet, so its writes stay
-  locked until the test guide opens them (above), and Keymotion takes the same care as on
-  firmware 3.01: a backup before it can write, the **Untested firmware**
-  question before the first write of a session, and every save read back.
+  battery level. As on every keyboard new to Keymotion, its writes stay
+  locked until the test guide opens them (above), and Keymotion takes the
+  same care as on firmware 3.01: a backup before it can write, the
+  **Untested firmware** question before the first write of a session, and
+  every save read back.
   If the keyboard doesn't say how many frames its screen takes, Keymotion
   uploads still pictures only; if it says it is waiting for a firmware
   update, Keymotion only reads it.
@@ -134,8 +134,7 @@ are only on GitHub. A change that concerns only one of them says so.
 - **Test guide on the AK980 V2 PRO:** the optional test guide is offered on
   it too. The card and the top of the guide name the keyboard and its
   firmware, and each keyboard keeps its own answers, so an AK980 PRO and an
-  AK980 V2 PRO never mix. The welcome page lists both under **Supported
-  keyboards**.
+  AK980 V2 PRO never mix.
 - **A 2.4 GHz receiver on its own:** when what you plugged in looks like a
   2.4 GHz receiver Keymotion doesn't know, the **We don't know this keyboard
   yet** card says to connect the keyboard with its USB cable and, if it has a
@@ -144,12 +143,13 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Changed
 
-- **No more "In beta" mark:** keyboards on AJAZZ's newer firmware and the
-  AK980 V2 PRO are no longer marked **In beta** on the Overview and the
-  **Connection** page; the test guide opens what Keymotion does with them.
-  With no keyboard connected, the welcome page names the brands Keymotion is
-  made for (AJAZZ, AULA, EPOMAKER and others on the same platform), and
-  **About your keyboard** opens the page on plugging yours in.
+- **Keyboards new to Keymotion open through the test guide:** keyboards on
+  AJAZZ's newer firmware and the AK980 V2 PRO no longer carry the **In beta**
+  mark on the Overview and the **Connection** page; the test guide opens what
+  Keymotion does with them, one feature at a time. With no keyboard
+  connected, the welcome page shows **Keyboards**: AJAZZ, AULA, EPOMAKER and
+  other brands on the same platform; **About your keyboard** opens the page
+  on plugging yours in.
 - **Screen cards that stay true (AK980 PRO):** when Keymotion closes with one
   of its live cards on the screen and the keyboard on the cable, it sets the
   keyboard's clock, which turns the screen to its clock page; only the clock,
