@@ -185,7 +185,9 @@ for (const [index, s] of chosen.entries()) {
     ...process.env,
     KEYMOTION_SIM: s.sim,
     KEYMOTION_CLI_TEST_HOME: home,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
+    // The simulator passes it to WebView2 itself (sim.rs): WebView2 ignored
+    // WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS on the CI runner.
+    KEYMOTION_SIM_CDP_PORT: String(PORT),
     RUST_LOG: process.env.RUST_LOG ?? "keymotion=debug",
     ...(s.env ?? {}),
   };

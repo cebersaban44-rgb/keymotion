@@ -61,6 +61,17 @@ const BT_BATTERY: u8 = 87;
 const BT_ADDRESS: u64 = 0x00_00_5E_00_53_01;
 /// The identifier the app runs under meanwhile.
 pub const IDENTIFIER: &str = "dev.keymotion.sim";
+/// WebView2's debugging port, for the end-to-end checks (tools/e2e). On a CI
+/// runner WebView2 ignored `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, so the
+/// simulator passes the port to its window itself.
+pub const ENV_CDP_PORT: &str = "KEYMOTION_SIM_CDP_PORT";
+
+/// The windows' WebView2 arguments with the debugging port, when asked for.
+pub fn browser_args() -> Option<String> {
+    let port: u16 = std::env::var(ENV_CDP_PORT).ok()?.trim().parse().ok()?;
+    // Tauri's own default arguments (used when none are given), and the port.
+    Some(format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"))
+}
 
 const COMMAND: &str = "sim:aa769:ff68";
 const DISPLAY: &str = "sim:aa769:ff67";
