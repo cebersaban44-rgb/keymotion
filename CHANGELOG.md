@@ -117,14 +117,13 @@ are only on GitHub. A change that concerns only one of them says so.
   the last 100 items sent, exactly as they left your computer. It never
   sends your keys, text, files or window names. See the
   [privacy policy](PRIVACY.md#usage-data).
-- **AJAZZ AK980 V2 PRO, in beta:** the keyboard that calls itself "AJAZZ
+- **AJAZZ AK980 V2 PRO:** the keyboard that calls itself "AJAZZ
   AK980 V2 PRO" over USB is another keyboard than the AK980 PRO, with the
   same set of commands as firmware 3.01. Over the USB cable, Keymotion now
   works with it: lighting effects and per-key color, live lighting, key
   mapping on both layers, macros, pictures on the screen, the clock and the
-  battery level. Nobody has tried Keymotion on one yet, so **Connection** and
-  the Overview mark it **In beta**, its writes stay locked until the test
-  guide opens them (above), and Keymotion takes the same care as on
+  battery level. Nobody has tried Keymotion on one yet, so its writes stay
+  locked until the test guide opens them (above), and Keymotion takes the same care as on
   firmware 3.01: a backup before it can write, the **Untested firmware**
   question before the first write of a session, and every save read back.
   If the keyboard doesn't say how many frames its screen takes, Keymotion
@@ -145,6 +144,12 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Changed
 
+- **No more "In beta" mark:** keyboards on AJAZZ's newer firmware and the
+  AK980 V2 PRO are no longer marked **In beta** on the Overview and the
+  **Connection** page; the test guide opens what Keymotion does with them.
+  With no keyboard connected, the welcome page names the brands Keymotion is
+  made for (AJAZZ, AULA, EPOMAKER and others on the same platform), and
+  **About your keyboard** opens the page on plugging yours in.
 - **Screen cards that stay true (AK980 PRO):** when Keymotion closes with one
   of its live cards on the screen and the keyboard on the cable, it sets the
   keyboard's clock, which turns the screen to its clock page; only the clock,

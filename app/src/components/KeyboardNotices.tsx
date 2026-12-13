@@ -6,17 +6,14 @@
 //   seems to talk to it. On every page that writes to the keyboard.
 // - LiveLightsNotice: live lighting doesn't show on its keys for now, and
 //   why. On every page that turns live lighting on.
-// - BetaPill / BetaNote: support for this firmware is new (on the cable,
-//   the test guide: components/TestGuide.tsx).
 
-import { FlaskConical, MessageSquareWarning, RadioTower } from "lucide-react";
+import { MessageSquareWarning, RadioTower } from "lucide-react";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { aaStatusOf } from "../lib/aa";
-import { betaIssue, liveOffReason, notSaneBody } from "../lib/aaText";
+import { liveOffReason, notSaneBody } from "../lib/aaText";
 import { errorRule } from "../lib/errorRules";
-import { errorMessage, unplacedError } from "../lib/errors";
+import { errorMessage } from "../lib/errors";
 import { useT, type MessageKey } from "../lib/i18n";
-import { openIssue } from "../lib/ipc";
 import { useReport } from "../lib/report";
 import { useActiveKeyboard } from "../lib/store";
 import { InfoBar } from "./controls";
@@ -106,44 +103,5 @@ export function LiveLightsNotice() {
     <InfoBar tone="warn" title={t("aa.live.off.title")} data="aa-live-off">
       <span className="block max-w-[80ch]">{body}</span>
     </InfoBar>
-  );
-}
-
-/** "Beta" beside the firmware of an "AA" keyboard. */
-export function BetaPill() {
-  const t = useT();
-  return (
-    <span
-      className="inline-flex h-[20px] items-center gap-1 rounded-full bg-signal/15 px-2 text-[11.5px] font-medium text-signal"
-      data-aa-beta
-    >
-      <FlaskConical size={11} aria-hidden />
-      {t("aa.beta")}
-    </span>
-  );
-}
-
-/** Support for this keyboard's firmware is new: what that means, and (with
- *  `tell`) the GitHub form to say how it works. On the cable the test
- *  guide (components/TestGuide.tsx) takes its place. */
-export function BetaNote({ kb, tell = true }: { kb: KeyboardInfo; tell?: boolean }) {
-  const t = useT();
-  if (kb.protocol !== "ajazz-aa") return null;
-  const issue = betaIssue(kb.modelName, kb.firmware);
-  return (
-    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-ink-2" data-aa-beta-note>
-      <BetaPill />
-      <span>{t("aa.beta.body")}</span>
-      {tell && (
-        <button
-          type="button"
-          className="text-signal underline-offset-2 hover:underline"
-          onClick={() => openIssue("keyboard", issue.title, issue.model).catch((e) => unplacedError(e, t))}
-          data-aa-beta-tell
-        >
-          {t("aa.beta.tell")}
-        </button>
-      )}
-    </p>
   );
 }

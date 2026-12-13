@@ -9,7 +9,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  betaIssue,
   draftFits,
   freeMacroSlot,
   IMPORTED,
@@ -69,19 +68,6 @@ test("a key held before a write names the keys and is the user's to fix", () => 
   assert.ok(EXPECTED.has("err.stuckKey"));
   // A failed macro save on "04 xx" (the byte sum differs) says what to try.
   assert.equal(errorRule("keyboard received different data (checksum 0x0000, expected 0x03D3)").key, "err.verify");
-});
-
-test("the beta's issue form names the model and firmware as the docs do", () => {
-  assert.deepEqual(betaIssue("AJAZZ AK980 PRO", "3.01"), {
-    title: "[Keyboard] AJAZZ AK980 PRO firmware 3.01",
-    model: "AJAZZ AK980 PRO firmware 3.01",
-  });
-  assert.deepEqual(betaIssue("AJAZZ AK980 PRO", null), { title: "[Keyboard] AJAZZ AK980 PRO", model: "AJAZZ AK980 PRO" });
-  // Any keyboard of the family: the one the model file names.
-  assert.deepEqual(betaIssue("AJAZZ AK980 V2 PRO", "1.29"), {
-    title: "[Keyboard] AJAZZ AK980 V2 PRO firmware 1.29",
-    model: "AJAZZ AK980 V2 PRO firmware 1.29",
-  });
 });
 
 test("the AA driver's failures say what to do, not 'something went wrong'", () => {

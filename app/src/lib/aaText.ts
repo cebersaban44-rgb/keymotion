@@ -42,13 +42,6 @@ export function keptWhy(reason: string): KeptWhy {
   return "other";
 }
 
-/** The GitHub issue form's title and model for a keyboard on firmware
- *  `firmware` (the "AA" family's beta: "tell us how it works"). */
-export function betaIssue(model: string, firmware: string | null): { title: string; model: string } {
-  const name = firmware ? `${model} firmware ${firmware}` : model;
-  return { title: `[Keyboard] ${name}`, model: name };
-}
-
 /** The read-only notice's body when what the keyboard reported did not
  *  look as expected: a read that did not finish (another program holding
  *  the keyboard? the background reads again) tells what to try; data that
