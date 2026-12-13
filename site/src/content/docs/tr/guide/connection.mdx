@@ -6,7 +6,7 @@ description: Klavyenin şu an nasıl bağlı olduğu, Keymotion'ın her bağlant
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside } from "@astrojs/starlight/components";
 
-**Bağlantı** sayfası klavyenizin nasıl bağlı olduğunu, Keymotion'ın her bağlantıda neler yapabildiğini, klavye ekranındaki saati ve klavyenin kendi ayarlarını (uyku, tuş tepkisi, tuş kilitleri) gösterir.
+**Bağlantı** sayfası klavyenizin nasıl bağlı olduğunu, Keymotion'ın her bağlantıda neler yapabildiğini, klavye ekranındaki saati ve klavyenin kendi ayarlarını (uyku, tuş tepkisi) gösterir.
 
 <Screenshot name="connection" alt="USB kablosuyla Bağlantı sayfası: şu anki bağlantı, USB konumundaki anahtar çizimi, özellik tablosu ve klavye saati" />
 
@@ -39,7 +39,7 @@ Sağdaki **Klavyedeki anahtarın konumu** çizimi, klavyenin arkasındaki anahta
 Tablo, Keymotion'ın USB kabloyla, 2.4 GHz alıcıyla ve Bluetooth'la neler yapabildiğini sıralar. Şu anki bağlantınızın sütunu **Şu an** diye işaretlidir.
 
 - Onay işareti **Kullanılabilir**, çizgi **Kullanılamaz** demektir.
-- **Kayıtlı olan çalışır**, Keymotion'ın o bağlantıda bunu değiştiremediği ama kabloyla klavyeye kaydettiklerinizin orada da geçerli kaldığının görüldüğü anlamına gelir (şimdilik: tuş atamaları, 2.4 GHz'de ve Bluetooth'ta).
+- **Kayıtlı olan çalışır**, Keymotion'ın o bağlantıda bunu değiştiremediği ama kabloyla klavyeye kaydettiklerinizin orada da geçerli kaldığının görüldüğü anlamına gelir: tuş atama ve makrolar, 2.4 GHz'de ve Bluetooth'ta. Kaydettiğiniz ışık efektinin de ikisinde geçerli kaldığı görüldü.
 - Pil satırındaki **Son okuma**, Keymotion'ın kabloda Bluetooth'tan ya da 2.4 GHz alıcıdan en son okuduğu pil düzeyini gösterdiği anlamına gelir.
 - Işık satırındaki **Yalnız efekt**, Keymotion'ın 2.4 GHz alıcı üzerinden hazır ışık efektlerini kaydedebildiği, tuş başına rengi ise kaydedemediği anlamına gelir.
 
@@ -47,7 +47,7 @@ Tablonun altındaki notlar, canlı ışık ve kartların odak zamanlayıcısın�
 
 ### Bluetooth'ta
 
-Bluetooth klavyeye ayar taşımaz: pil düzeyi dışında hiçbir şey yazılamaz ya da okunamaz. **Işıklar**, **Tuş atama**, **Makrolar** ve **Ekran** sayfaları kilitsiz açılır; **Bluetooth'tayken değiştirilemez** ve **Değiştirmek için kabloyu takın ve arkadaki anahtarı USB konumuna alın.** der. **Işıklar** sayfasının **Efektler** sekmesinde bunun yerine **Değiştirmek için kabloyu takın ya da 2.4 GHz'e geçin.** yazar. **Tuş atama** sayfası ayrıca klavyede kayıtlı tuş atamalarının Bluetooth'ta da çalıştığını söyler. Tuşları canlı yakan sayfalar (odak zamanlayıcısı, sistem göstergeleri, müzik modu, hatırlatıcılar) **Bu bağlantıda yok** der ve kabloya geçmenizi ister; ayarları hazır kalır.
+Bluetooth klavyeye ayar taşımaz: pil düzeyi dışında hiçbir şey yazılamaz ya da okunamaz. **Işıklar**, **Tuş atama**, **Makrolar** ve **Ekran** sayfaları kilitsiz açılır; **Bluetooth'tayken değiştirilemez** ve **Değiştirmek için kabloyu takın ve arkadaki anahtarı USB konumuna alın.** der. **Işıklar** sayfasının **Efektler** sekmesinde bunun yerine **Değiştirmek için kabloyu takın ya da 2.4 GHz'e geçin.** yazar. **Tuş atama**, **Makrolar** ve **Işıklar** sayfasının **Efektler** sekmesi ayrıca klavyede kayıtlı tuş atamalarının, makroların ya da ışık efektinin Bluetooth'ta da çalıştığını söyler. Tuşları canlı yakan sayfalar (odak zamanlayıcısı, sistem göstergeleri, müzik modu, hatırlatıcılar) **Bu bağlantıda yok** der ve kabloya geçmenizi ister; ayarları hazır kalır.
 
 <Aside type="note" title="3.01 klavye yazılımında (deneme aşamasında)">
 AJAZZ'ın 3.01 klavye yazılımında **Klavye yazılımı** satırında 3.01 yazar ve yanında **Deneme aşamasında** işareti ve bu desteğin yeni olduğunu söyleyen bir not bulunur. Altında **Deneme rehberi**, [deneme rehberinde](/keymotion/tr/help/keyboards/#deneme-rehberi) ne kadar ilerlediğinizi söyler; **Rehberi aç** onu açar. Klavye pil düzeyini kabloda da bildirdiği için bilgilerde **Pil** satırı da görünür ve pil düzeyi kabloda da kullanılabilir. Sayfa, Keymotion'ın klavyeden aldığı yedekleri **Klavye yedekleri** altında listeler: bkz. [3.01 klavye yazılımında klavyenin yedeği](/keymotion/tr/help/recovery/#301-klavye-yazılımında-klavyenin-yedeği). **Klavye saati** kartı, eşitlemenin ekranı saat sayfasına geçirdiğini söylemez: bu klavye yazılımında bu bilinmiyor. AK980 V2 PRO'da da aynısı görünür; onun klavye yazılımı 1.29'dur. Keymotion'ı bu klavyede henüz kimse denemediği için **Deneme rehberi** kilidi açılmış olanları da listeler; rehber açana kadar **Şimdi eşitle** ve yedekten geri yükleme **Bu klavyede henüz denenmedi** der: bkz. [Kimsenin henüz denemediği bir klavye](/keymotion/tr/help/keyboards/#kimsenin-henüz-denemediği-bir-klavye).
@@ -66,12 +66,12 @@ Klavyenin ekranında bir saat sayfası vardır. **Klavye saati** kartı bu saati
 
 ## Klavye ayarları
 
-**Klavye ayarları** kartında klavyenin kendi sakladığı ayarlar durur. Klavyeye kaydedildikleri için Keymotion kapalıyken de çalışırlar.
+**Klavye ayarları** kartında klavyenin kendi sakladığı ayarlar durur. Klavyeye kaydedildikleri için Keymotion kapalıyken de çalışırlar. Bu kart yalnızca 1.06 klavye yazılımındaki AK980 PRO'da vardır; 3.01 yazılımında ve AK980 V2 PRO'da Keymotion bu ayarları değiştirmez.
 
 - **Uyku**: **Hiç**, **1 dk**, **5 dk** ya da **30 dk**. Bu süre tuşa basılmazsa klavye uyur, ekran kararır.
 - **Tuş tepki süresi**: **1**'den **5**'e. 1 en hızlısıdır; AJAZZ'ın varsayılanı 2'dir.
 
-Bir seçim, Windows Ayarları'ndaki gibi yaptığınız anda kaydedilir: önce **Klavyeye yazılıyor…**, sonra **Kaydedildi, klavye doğruladı.** yazar. Klavye bu ayarları bildiremez; kart bu bilgisayardan en son kaydedilenleri gösterir. O zamana kadar AJAZZ'ın varsayılanlarını (5 dk, seviye 2, kilitsiz) gösterir ve bunu söyler: her değişiklik hepsini birlikte yazar. Klavyenizin yazılım sürümü Keymotion'la denenmemişse, bir oturumdaki ilk kayıttan önceki gibi önce **Klavye yazılımı denenmedi** diye sorar.
+Bir seçim, Windows Ayarları'ndaki gibi yaptığınız anda kaydedilir: önce **Klavyeye yazılıyor…**, sonra **Kaydedildi, klavye doğruladı.** yazar. Klavye bu ayarları bildiremez; kart bu bilgisayardan en son kaydedilenleri gösterir. O zamana kadar AJAZZ'ın varsayılanlarını (5 dk, seviye 2) gösterir ve bunu söyler: her değişiklik hepsini birlikte yazar. Klavyenizin yazılım sürümü Keymotion'la denenmemişse, bir oturumdaki ilk kayıttan önceki gibi önce **Klavye yazılımı denenmedi** diye sorar.
 
 Kart yalnızca USB kablosuyla, arkadaki anahtar USB konumundayken değiştirilebilir. 2.4 GHz'de ya da Bluetooth'ta kaydedilenleri ve nasıl değiştirileceğini gösterir. Keymotion verilerinin yedek dosyası kartı da içerir; yedeği geri yüklemek klavyeye bir şey yazmaz.
 

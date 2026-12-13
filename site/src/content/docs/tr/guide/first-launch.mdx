@@ -1,6 +1,6 @@
 ---
 title: İlk açılış
-description: Keymotion ilk açıldığında klavyeyle ve klavye olmadan neler gösterir, dilini ve temasını nasıl seçer.
+description: Keymotion ilk açıldığında klavyeyle ve klavye olmadan neler gösterir, dilini ve temasını nasıl seçer, kullanım verisini nasıl sorar.
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
@@ -14,12 +14,16 @@ Keymotion ilk açıldığında klavyenizi arar, dilini ve temasını Windows'tan
 
 ## Dil ve tema
 
-- **Dil.** Windows'un görüntü dili Türkçeyse Keymotion Türkçe, değilse İngilizce açılır. Değiştirmek için **Ayarlar**'ı açın ve **Dil** satırında **Türkçe** ya da **English**'i seçin.
+- **Dil.** Keymotion'ın dört dili var: İngilizce, Türkçe, Rusça ve Basitleştirilmiş Çince. Windows'un görüntü dili bunlardan biriyse o dilde, değilse İngilizce açılır. Değiştirmek için **Ayarlar**'ı açın ve **Dil** satırında birini seçin: **English**, **Türkçe**, **Русский** ya da **简体中文**.
 - **Tema.** Keymotion, Windows'un açık ya da koyu modunu izler. Birinde sabit kalsın istiyorsanız **Ayarlar**'da **Tema** satırından **Açık** ya da **Koyu**'yu seçin. **Sistem** yeniden Windows'u izler.
 
 Pencere darken kenar çubuğunda yalnızca simgeler görünür. Bir simgenin üstüne gelince adı çıkar.
 
 Bir sayfayı bulmak için kenar çubuğunun üstündeki **Ara** kutusuna adının bir kısmını yazın: listede yalnızca eşleşen sayfalar kalır, Enter ilkini açar.
+
+## Kullanım verisi
+
+Avrupa Birliği'nde ve AEA'nın geri kalanında, İsviçre'de ve Birleşik Krallık'ta (Windows bölge ayarınıza göre; Windows bölge söylemediğinde de) Keymotion ilk açılışta bir kez sorar: **Keymotion'ı geliştirmemize yardım eder misiniz?** İki eşit düğme vardır: **Evet, gönder** ve **Hayır, gönderme**. Siz **Evet, gönder** demeden hiçbir şey saymaz; **Neler gönderilir?** [Gizlilik politikası](/keymotion/tr/about/privacy/#kullanım-verisi) sayfasını açar. Diğer ülkelerde bir kart bir kez **Kullanım verisi açık** der; **Tamam** ve **Göndermeyi kapat** düğmeleri vardır. Kararınızı istediğiniz an **Ayarlar**'da, **Hakkında** altındaki **Kullanım verisi gönder** ile değiştirebilirsiniz.
 
 ## Hoş geldiniz sayfası
 
@@ -39,7 +43,7 @@ Hoş geldiniz sayfasının altında, Keymotion'ın AJAZZ ile bağlantısı olmay
 
 ### Henüz desteklenmeyen bir klavye
 
-Keymotion'ın henüz desteklemediği bir SONiX ya da AJAZZ klavye takarsanız üstte, klavyenin adıyla birlikte **Bu klavyeyi henüz tanımıyoruz** kartı çıkar. Klavyeye hiçbir şey yazılmaz. AJAZZ'ın kendi klavye listesi onu tanıyorsa kart AJAZZ'ın ona verdiği adı söyler; AJAZZ klavyesi olduğunu gösteren bir şey yoksa başka bir markanın olabileceğini söyler. **Bilgileri gönder**, rapor penceresini klavyenin bilgileriyle açar; bilgiler **Gönder**'e bastığınızda projeye gider. AJAZZ'ın yeni klavyeleri gibi yapılmış bir klavyede ayrıca **Kimliğini oku** vardır: yalnızca siz tıklarsanız Keymotion klavyeye bir kez kendisi hakkında ne söylediğini sorar (hiçbir ayar değişmez); kart üreticisini ve yazılımını gösterir, bunlar da bilgilerle birlikte gider. **Şimdi değil** kartı kaldırır; soldaki bölmede **Genel bakış**'ın yanındaki nokta onu geri getirir. Taktığınız şey bir 2.4 GHz alıcıya benziyorsa kart ayrıca klavyeyi USB kablosuyla bağlamanızı, bağlantı anahtarı varsa onu USB konumuna almanızı söyler: Keymotion kabloyla çalışır.
+Keymotion'ın henüz desteklemediği bir SONiX ya da AJAZZ klavye takarsanız üstte, klavyenin adıyla birlikte **Bu klavyeyi henüz tanımıyoruz** kartı çıkar. Klavyeye hiçbir şey yazılmaz. AJAZZ'ın kendi klavye listesi onu tanıyorsa kart AJAZZ'ın ona verdiği adı söyler; AJAZZ klavyesi olduğunu gösteren bir şey yoksa başka bir markanın olabileceğini söyler. **Bilgileri gönder**, rapor penceresini klavyenin bilgileriyle açar; bilgiler **Gönder**'e bastığınızda projeye gider. Klavye desteklenince bizden haber almak için **Klavyem desteklenince haber ver**'i işaretleyin. AJAZZ'ın yeni klavyeleri gibi yapılmış bir klavyede ayrıca **Kimliğini oku** vardır: yalnızca siz tıklarsanız Keymotion klavyeye bir kez kendisi hakkında ne söylediğini sorar (hiçbir ayar değişmez); kart üreticisini ve yazılımını gösterir, bunlar da bilgilerle birlikte gider. **Şimdi değil** kartı kaldırır; soldaki bölmede **Genel bakış**'ın yanındaki nokta onu geri getirir. Taktığınız şey bir 2.4 GHz alıcıya benziyorsa kart ayrıca klavyeyi USB kablosuyla bağlamanızı, bağlantı anahtarı varsa onu USB konumuna almanızı söyler: Keymotion kabloyla çalışır.
 
 AJAZZ'ın en yeni klavye yazılımındaki (3.01) bir AK980 PRO deneme aşamasında destekleniyor; Keymotion eski yazılımdaki gibi açılır. Bkz. [Desteklenen klavyeler](/keymotion/tr/help/keyboards/#301-klavye-yazılımındaki-ak980-pro-deneme-aşamasında). Keymotion'ın henüz tanımadığı bir AJAZZ klavye yazılımındaki AK980 PRO ise kendi kartını görür: **Klavyenizde AJAZZ'ın yeni bir klavye yazılımı var**. Kart, Keymotion'ın bu yazılımı henüz desteklemediğini ve klavyeye hiçbir şey göndermediğini söyler; **Bilgileri gönder** ve **Şimdi değil** burada da vardır. İki durumda da soldaki bölme klavyenin adını ve henüz desteklenmediğini gösterir.
 
@@ -56,6 +60,6 @@ USB'de kendini "AJAZZ AK980 V2 PRO" diye bildiren AK980 V2 PRO da deneme aşamas
 
 Klavye USB kablosuyla bağlıysa ve anahtarı ortadaysa Keymotion [Genel bakış](/keymotion/tr/guide/overview/) sayfasını açar. Kenar çubuğunun üstünde **Bağlı klavye**, **AJAZZ AK980 PRO** ve yeşil bir noktayla **USB kablo** görünür.
 
-Bluetooth'la da klavye bulunur, ama ayarlarını değiştiren sayfalar kilitli kalır ve Genel bakış'ta **Tüm özellikler USB kablosuyla açılır** kartı çıkar. 2.4 GHz alıcıyla Keymotion alıcıyı bulur ve onun üzerinden klavyeye orada olup olmadığını sorar: kenar çubuğunda önce **2.4 GHz alıcı · soruluyor…** yazar; klavye yanıt verince yeşil bir noktayla **2.4 GHz alıcı**, yanıt vermezse **2.4 GHz alıcı · yanıt yok** görünür. Klavye yanıt verdiği sürece Keymotion pil düzeyini okur; klavyenin saatini eşitleyebilir, ışık efektlerini kaydedebilirsiniz. Ayarları değiştiren öteki sayfalar, Bluetooth'ta olduğu gibi, kilitli kalır. Her bağlantıda neyin çalıştığını [Klavyeyi bağlama](/keymotion/tr/guide/connecting/) sayfası gösterir.
+Bluetooth'la da klavye bulunur ve Genel bakış'ta **Tüm özellikler USB kablosuyla açılır** kartı çıkar. **Işıklar**, **Tuş atama**, **Makrolar** ve **Ekran** sayfaları orada kilitli değildir: **Bluetooth'tayken değiştirilemez** der ve klavyede kayıtlı ışık efektinin, tuş atamalarının ve makroların Bluetooth'ta da çalıştığını söyler. 2.4 GHz alıcıyla Keymotion alıcıyı bulur ve onun üzerinden klavyeye orada olup olmadığını sorar: kenar çubuğunda önce **2.4 GHz alıcı · soruluyor…** yazar; klavye yanıt verince yeşil bir noktayla **2.4 GHz alıcı**, yanıt vermezse **2.4 GHz alıcı · yanıt yok** görünür. Klavye yanıt verdiği sürece Keymotion pil düzeyini okur; klavyenin saatini eşitleyebilir, ışık efektlerini kaydedebilirsiniz. **Tuş atama** ve **Makrolar** kenar çubuğunda kilitli görünür: orada düzenleyebilirsiniz, ama kaydetmek için kablo gerekir. Her bağlantıda neyin çalıştığını [Klavyeyi bağlama](/keymotion/tr/guide/connecting/) sayfası gösterir.
 
 Klavye USB'yle ya da 2.4 GHz alıcıyla bağlanınca Keymotion, klavye ekranındaki saati de günde en fazla bir kez ayarlar. Klavyenin yazılım sürümü Keymotion'la denenmemişse önce size sorar. Bunu [Bağlantı](/keymotion/tr/guide/connection/) sayfasından kapatabilirsiniz.
