@@ -4,7 +4,9 @@
 import { MessageCircleReply, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { MyReports } from "../bindings/MyReports";
+import { focusFallback, useHoldPage, useReturnFocus } from "../lib/focus";
 import { useT, type MessageKey } from "../lib/i18n";
 import { useApp } from "../lib/store";
 import { forgetData, myReports, repliesSeen, useUsage } from "../lib/usage";
@@ -32,7 +34,11 @@ export function RepliesCard() {
           <div className="flex items-start gap-2.5">
             <MessageCircleReply size={17} className="mt-0.5 shrink-0 text-signal" aria-hidden />
             <span className="flex-1 text-[14px] font-semibold">{t("replies.card.title")}</span>
-            <button type="button" aria-label={t("reports.close")} className="text-ink-3 hover:text-ink" onClick={() => setClosedAt(unseen)}>
+            <button type="button" aria-label={t("reports.close")} className="text-ink-3 hover:text-ink" onClick={() => {
+                setClosedAt(unseen);
+                focusFallback();
+              }}
+            >
               <X size={15} aria-hidden />
             </button>
           </div>
@@ -54,6 +60,8 @@ export function MyReportsDialog() {
   const open = useUsage((s) => s.openReports);
   const [data, setData] = useState<MyReports | null>(null);
   const [failed, setFailed] = useState(false);
+  useHoldPage(isOpen);
+  useReturnFocus(isOpen);
   useEffect(() => {
     if (!isOpen) return;
     setData(null);
@@ -142,6 +150,16 @@ export function ReportRows() {
   const load = useUsage((s) => s.load);
   const [asking, setAsking] = useState(false);
   const [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle");
+  // Over the Settings page, which goes out of reach meanwhile; focus goes
+  // back to "Delete my data" afterwards.
+  useHoldPage(asking);
+  useReturnFocus(asking);
+  useEffect(() => {
+    if (!asking || state === "busy") return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setAsking(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [asking, state]);
   const forget = () => {
     setState("busy");
     forgetData().then(
@@ -169,6 +187,11 @@ export function ReportRows() {
           {t("settings.forget")}
         </button>
       </Row>
+      {/* Said once it's done (the row's hint changes silently). */}
+      <p className="sr-only" aria-live="polite">
+        {state === "done" ? t("forget.done") : ""}
+      </p>
+      {createPortal(
       <AnimatePresence>
         {asking && (
           <motion.div
@@ -177,14 +200,29 @@ export function ReportRows() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
           >
-            <div role="alertdialog" aria-modal="true" aria-labelledby="forget-title" className="dlg flex w-full max-w-[480px] flex-col" data-forget>
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="forget-title"
+              aria-describedby="forget-body"
+              className="dlg flex w-full max-w-[480px] flex-col"
+              data-forget
+            >
               <div className="flex flex-col gap-3 p-6">
                 <h2 id="forget-title" className="subtitle">
                   {t("forget.title")}
                 </h2>
-                <p className="text-ink-2">{t("forget.body")}</p>
-                {state === "failed" && <p className="text-[13px] text-danger">{t("forget.failed")}</p>}
-                {state === "busy" && <p className="text-[13px] text-ink-3">{t("forget.busy")}</p>}
+                <p id="forget-body" className="text-ink-2">
+                  {t("forget.body")}
+                </p>
+                {state === "failed" && (
+                  <p className="text-[13px] text-danger" role="alert">
+                    {t("forget.failed")}
+                  </p>
+                )}
+                <p className="text-[13px] text-ink-3 empty:hidden" role="status">
+                  {state === "busy" ? t("forget.busy") : ""}
+                </p>
               </div>
               <div className="dlg-foot">
                 <button type="button" className="btn-secondary justify-center" onClick={() => setAsking(false)} autoFocus>
@@ -197,7 +235,9 @@ export function ReportRows() {
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+      document.body,
+      )}
     </>
   );
 }

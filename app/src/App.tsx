@@ -80,8 +80,8 @@ import { Settings } from "./pages/Settings";
 import { Agents } from "./pages/Agents";
 import { MyReportsDialog } from "./components/MyReports";
 import { UsageConsent } from "./components/UsageConsent";
-import { notePage, useUsage } from "./lib/usage";
-import { useReport } from "./lib/report";
+import { notePage } from "./lib/usage";
+import { usePageHeld } from "./lib/focus";
 import { Welcome } from "./pages/Welcome";
 import { finishIntro } from "./lib/intro";
 
@@ -373,12 +373,10 @@ export default function App() {
   const guard = useCloseGuard();
   const safetyOpen = useSafetyDialogOpen();
   const updateOpen = useUpdates((s) => s.dialog);
-  // The report window, "Your reports" and the usage question keep the page
-  // behind out of reach while they are open.
-  const reportOpen = useReport((s) => !!s.request);
-  const reportsOpen = useUsage((s) => s.reportsOpen);
-  const usageAsk = useUsage((s) => s.status?.prompt === "ask");
-  const ownDialog = reportOpen || reportsOpen || usageAsk;
+  // The report window, "Your reports", the usage question, What was sent and
+  // Delete my data keep the page behind out of reach while they are open
+  // (lib/focus.ts).
+  const ownDialog = usePageHeld();
   const page = useApp((s) => s.page);
   const locale = useApp((s) => s.locale);
   const loaded = useApp((s) => s.loaded);

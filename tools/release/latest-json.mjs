@@ -244,7 +244,7 @@ export function releaseBody({ notes, fileName, sha256, size, preface, repository
     const badge = `https://img.shields.io/badge/${badgeText("Download for Windows")}-${badgeText(`Keymotion ${version}`)}-d65f12?style=for-the-badge`;
     const facts = ["Windows 10 and 11, 64-bit", size ? formatSize(size) : null, "no administrator rights"];
     const storeBadge = store
-      ? ` &nbsp; <a href="${STORE_URL.replace("&", "&amp;")}"><picture>` +
+      ? ` &nbsp; <a href="${STORE_URL.replaceAll("&", "&amp;")}"><picture>` +
         `<source media="(prefers-color-scheme: dark)" srcset="${STORE_BADGE("light")}">` +
         `<img alt="Get it from Microsoft" src="${STORE_BADGE("dark")}" height="40"></picture></a>`
       : "";

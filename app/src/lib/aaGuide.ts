@@ -51,6 +51,7 @@ import {
 import { confirmFirmware, exportBackup as backupExport, trialAnswer, trialBringIn, trialTry } from "./ipc";
 import { useLighting } from "./lighting";
 import { focusRank, useActiveKeyboard, useApp } from "./store";
+import { focusWhenFree } from "./focus";
 
 /** Every keyboard's progress (`GuideBook`). */
 const KEY = "ks.aaGuide.v2";
@@ -125,11 +126,15 @@ function update(change: (p: GuideProgress) => GuideProgress) {
 /** Open the panel where the guide was left (the summary once every step
  *  is answered); at `step`, a locked page's way of writing, once the
  *  backup is behind (it can't be skipped). */
+// The control that opened the guide: focus goes back there when it closes.
+let opener: HTMLElement | null = null;
+
 export function openGuide(step?: UnlockStep) {
   if (useGuide.getState().open) {
     useGuide.setState((s) => ({ attention: s.attention + 1 }));
     return;
   }
+  opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   update((p) => {
     const at = step && p.results.prepare === "worked" ? GUIDE_STEPS.indexOf(step) : openAt(p);
     return { ...p, opened: true, at };
@@ -143,6 +148,8 @@ export function openGuide(step?: UnlockStep) {
 export function closeGuide(cut: boolean) {
   const opened = workedUnlocks(useGuide.getState().progress).length;
   useGuide.setState({ open: false, closedNotice: { kind: cut ? "cut" : "done", opened } });
+  focusWhenFree(opener);
+  opener = null;
 }
 
 /** Past the backup, the steps begin: the user chose to try this firmware,
@@ -253,7 +260,8 @@ function scrollWhenShown(selector: string) {
   let tries = 0;
   const look = () => {
     const el = document.querySelector(selector);
-    if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (el) el.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
     else if (++tries < 20) window.setTimeout(look, 100);
   };
   window.setTimeout(look, 250);

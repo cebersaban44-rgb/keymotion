@@ -165,6 +165,14 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Düzeltilenler
 
+- **Yeni pencereler klavyeyle ve ekran okuyucuyla:** kullanım verisi
+  sorusu, rapor penceresi, **Raporlarım**, **Gönderilenler** ve **Verilerimi
+  sil** artık açılınca odağı alıyor, açıkken odağı içinde tutuyor (arkadaki
+  sayfaya ve köşe kartlarına ulaşılamıyor) ve kapanınca onları açan düğmeye
+  geri veriyor; deneme rehberi de öyle. Esc artık yazmaya başladığınız
+  raporu silmiyor (**Vazgeç** yine siler); rapor penceresi hangi adımda
+  olduğunu söylüyor, hatalı e-posta adresi okunuyor ve alanı odağı alıyor;
+  Ekran sayfasındaki ve yedeklerdeki hatalar çıktıkları anda okunuyor.
 - **Canlı ışık açıkken makro kaydetme (AK980 PRO):** kayıt artık "Klavye
   değişiklikleri onaylamadı" diye düşmüyor. Canlı ışık (müzik modu, ajan
   ışıkları gibi) makrolar kaydedilirken birkaç saniye durur, sonra kendiliğinden
