@@ -1,0 +1,41 @@
+{
+  "_comment": "Keyboards built on the same platform (SONiX chips with AJAZZ's commands), for the family lists in the READMEs, on the site and on its brand pages (tools/keyboards.mjs). Names only, never a status: what Keymotion does with a keyboard is decided on the keyboard itself (model files, the app's recognition and test guide). Sources: the model files, AJAZZ's own tools (crates/kb-devices/recognition.toml) and other open-source projects' measurements (docs site: help/keyboards). `zh`: the name Chinese readers know. `versions`: the brand sells other brands' models under its own name.",
+  "brands": [
+    {
+      "brand": "AJAZZ",
+      "zh": "黑爵",
+      "models": [
+        { "name": "AK980 PRO", "zh": "AK980 V2（带屏版）" },
+        { "name": "AK980 V2 PRO" },
+        { "name": "AK820 Pro" },
+        { "name": "AK820 MAX" },
+        { "name": "AK35I V3 MAX" },
+        { "name": "AKS075" },
+        { "name": "AK650" },
+        { "name": "AK980" }
+      ]
+    },
+    {
+      "brand": "AULA",
+      "zh": "狼蛛",
+      "models": [
+        { "name": "F75 Max" },
+        { "name": "F108 Pro" },
+        { "name": "NOVA75" },
+        { "name": "EA75 Max" },
+        { "name": "S75 Pro" },
+        { "name": "F98 Pro" }
+      ]
+    },
+    {
+      "brand": "EPOMAKER",
+      "versions": true,
+      "models": [{ "name": "x AULA F108 Pro" }, { "name": "x AULA F75 Max" }, { "name": "AK820 Pro" }]
+    },
+    {
+      "brand": "LangTu",
+      "zh": "狼途",
+      "models": [{ "name": "LT-104" }]
+    }
+  ]
+}

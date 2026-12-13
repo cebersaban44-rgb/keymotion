@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <b>Başka bir klavyeniz mi var?</b> AULA, AJAZZ ve LangTu'dan birkaç model de sırada olabilir.<br>
-  <a href="#hangi-klavyelerle-çalışır">Sizinki listede mi?</a> Keymotion açıkken takın ve ne bulduğunu bize bildirin.
+  <b>AJAZZ, AULA ya da EPOMAKER klavyeniz mi var?</b> Keymotion bu markaların ortak altyapısındaki klavyeler için yapılıyor.<br>
+  <a href="#hangi-klavyelerle-çalışır">Klavyenizi takın</a>, Keymotion açıkken neler yapabildiğini görün.
 </p>
 
 <p align="center">
@@ -58,73 +58,20 @@
 
 ## Hangi klavyelerle çalışır?
 
-Keymotion, AJAZZ'ın komutlarını kullanan SONiX yongalı klavyelerle çalışır. AJAZZ, AULA, EPOMAKER ve başka markalar bu altyapıyla klavye satıyor. Bir özellik bir klavyede ancak o klavyede denendikten sonra açılır; böylece denenmemiş hiçbir şey klavyenize yazılmaz. AJAZZ AK980 PRO denendi; AK980 PRO'nun en yeni klavye yazılımı ve AK980 V2 PRO deneme aşamasında.
+Keymotion; AJAZZ, AULA, EPOMAKER ve aynı SONiX altyapısını kullanan başka markaların klavyeleri için yapılıyor.
+<!-- keyboards:family -->
+Bu ailede AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 ve AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro ve F98 Pro; EPOMAKER'ın bu modellerin kendi adıyla sattığı sürümleri ve LangTu LT-104 gibi pek çok klavye var.
+<!-- /keyboards:family -->
 
-### Denenenler ve deneme aşamasındakiler
-
-<!-- keyboards:table -->
-| | Klavye | USB kablo | 2.4 GHz alıcı | Bluetooth |
-|---|---|---|---|---|
-| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="AJAZZ AK980 PRO"> | **AJAZZ AK980 PRO**<br>klavye yazılımı 1.06 | Her şey | Yazma, medya tuşları, topuz, pil seviyesi, ışık efektleri ve klavye saati | Yazma, medya tuşları, topuz ve pil seviyesi |
-| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="AJAZZ AK980 PRO"> | **AJAZZ AK980 PRO**<br>klavye yazılımı 3.01 | Deneme aşamasında: her özellik, uygulamadaki kısa bir denemeyle tek tek açılır | Yazma, medya tuşları, topuz | Yazma, medya tuşları, topuz ve pil seviyesi |
-|  | **AJAZZ AK980 V2 PRO** | Deneme aşamasında: her özellik, uygulamadaki kısa bir denemeyle tek tek açılır | Henüz yok | Henüz yok |
-
-USB kabloyla kaydedilenler 2.4 GHz alıcıda ve Bluetooth'ta da çalışmaya devam eder: ışık efektleri, tuş atama ve makrolar.
-<!-- /keyboards:table -->
-
-> [!NOTE]
-> AJAZZ'ın AK980 PRO için en yeni klavye yazılımı 3.01 ("AK980 Led v2 Firmware 769") farklı bir komut takımı kullanıyor. Keymotion onu USB kablosunda, deneme aşamasında destekliyor: destek yeni ve hâlâ deneniyor; uygulamadaki isteğe bağlı [deneme rehberi](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/#deneme-rehberi) bunu denetlememize yardım ediyor. AJAZZ eski yazılıma dönmenin bir yolunu sunmuyor; bu yüzden onu yalnızca Keymotion için kurmayın. [SSS'de ayrıntılar](https://cebersaban44-rgb.github.io/keymotion/tr/help/faq/#ajazzın-en-yeni-klavye-yazılımını-kurmalı-mıyım).
-
-> [!NOTE]
-> **AJAZZ AK980 V2 PRO**, USB'de kendini "AJAZZ AK980 V2 PRO" diye bildiren, AK980 PRO'dan başka bir klavyedir ve 3.01 klavye yazılımıyla aynı komutları kullanır. Keymotion onu USB kablosunda, deneme aşamasında destekliyor. Henüz kimse onda denemedi; uygulamadaki isteğe bağlı [deneme rehberi](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/#deneme-rehberi) bunu denetlememize yardım ediyor. [Neler çalışıyor](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/#ak980-v2-pro-deneme-aşamasında).
-
-### Aynı altyapı, henüz denenmedi
-
-Bu klavyeleri gerçek klavyelerde ölçen başka açık kaynak projelere göre, hepsi AK980 PRO ile aynı komutları kullanıyor görünüyor. Keymotion henüz bunlarla çalışmıyor: bir klavye ancak biri onu denedikten sonra eklenir, çünkü klavyeyi güvende tutan sınırlar modelden modele değişiyor.
-
-Sizde var mı? Şöyle yardım edebilirsiniz:
+Klavyenizi takın, Keymotion onunla neler yapabildiğini göstersin:
 
 1. [Keymotion'ı indirin](https://github.com/cebersaban44-rgb/keymotion/releases/latest) ve klavyeyi USB kablosuyla bağlayın.
-2. Keymotion **Bu klavyeyi henüz tanımıyoruz** derse **Bilgileri gönder**'i seçin. Rapor penceresi gönderilecek her şeyi gösterir, **Gönder** onları bize gönderir. Klavyeye hiçbir şey yazılmaz.
-3. GitHub'da da takip etmek isterseniz aşağıda klavyenizin yanındaki **Bildirin** bağlantısını seçin; formu Türkçe doldurabilirsiniz. Bu bilgilerle size denemeniz için bir sürüm hazırlayabiliriz.
+2. Keymotion klavyeyi tanır ve onun için hazır olan özellikleri açar. Klavye Keymotion için yeniyse kısa deneme rehberi önce yedek alır, sonra özellikleri tek tek açar.
+3. Keymotion klavyenizi henüz tanımıyorsa bilgilerini uygulamanın içinden göndermenizi ister. Desteği biz ekleriz; isterseniz klavyeniz desteklenince size haber veririz.
 
-| Klavye | Ekran | Durum | Sizde var mı? |
-|---|---|---|---|
-| **AULA F108 Pro**<br><sub>EPOMAKER x AULA F108 Pro adıyla da · en yakın akraba</sub> | 240×135 | Henüz denenmedi | [Bildirin][f108] |
-| **AULA NOVA75** | 240×135 | Henüz denenmedi | [Bildirin][nova75] |
-| **AULA F75 Max**<br><sub>EPOMAKER x AULA F75 Max adıyla da</sub> | 128×128 | Henüz denenmedi | [Bildirin][f75max] |
-| **AULA EA75 Max** | 135×240, dikey | Henüz denenmedi | [Bildirin][ea75max] |
-| **AULA S75 Pro** | 135×240, dikey | Henüz denenmedi | [Bildirin][s75pro] |
-| **AULA F98 Pro** | 1,14 inç | Henüz denenmedi | [Bildirin][f98pro] |
-| **AJAZZ AK820 Pro**<br><sub>SONiX programlı sürüm; EPOMAKER AK820 Pro adıyla da</sub> | 128×128 | Henüz denenmedi | [Bildirin][ak820pro] |
-| **AJAZZ AK820 MAX / MAX PLUS**<br><sub>SONiX ekranlı sürüm</sub> | 128×128 | Henüz denenmedi | [Bildirin][ak820max] |
-| **AJAZZ AK35I V3 MAX** | 240×135 | Henüz denenmedi | [Bildirin][ak35i] |
-| **AJAZZ AKS075** | 128×128 | Henüz denenmedi | [Bildirin][aks075] |
-| **AJAZZ AK650 / AK650 Pro** | 0,85 inç | Henüz denenmedi | [Bildirin][ak650] |
-| **AJAZZ AK980**<br><sub>ekransız</sub> | Yok | Henüz denenmedi | [Bildirin][ak980] |
-| **LangTu LT-104** | 160×80 | Henüz denenmedi | [Bildirin][lt104] |
-
-<!-- keyboards:recognized -->
-Keymotion şu klavyeleri de AJAZZ'ın kendi araçlarındaki adlarından tanır: AJAZZ AK980 V2 (USB'de kendini “AK980” diye tanıtır), AJAZZ AK980 MAX, AJAZZ MK87 (USB'de kendini “AJAZZ KEYBOARD” diye tanıtır), AJAZZ AK820 Pro (USB'de kendini “AK820” diye tanıtır), AJAZZ AK820 MAX (USB'de kendini “AK820MAX” diye tanıtır) ve AJAZZ SK98. Henüz desteklenmiyorlar. Birini taktığınızda Keymotion hangi klavye olduğunu söyler ve eklenebilmesi için bilgilerini göndermeyi önerir.
-<!-- /keyboards:recognized -->
-
-Klavyeniz listede yok mu? Yine de takın ve [bize bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml). Her model hakkında bilinenler, birbirine benzeyip içi farklı olan klavyeler ve bir klavyenin **Henüz denenmedi**'den **Çalışıyor**'a nasıl geçtiği [Desteklenen klavyeler sayfasında](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/).
+Her yeni klavye, sahibinin gönderdiği bilgilerle eklenir. Keymotion, bir özelliğin klavyenizde çalıştığını doğrulamadan klavyeye hiçbir şey yazmaz; denemek klavyenizi riske sokmaz. Ayrıntılar [Klavyeniz](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/) sayfasında.
 
 <sub>Bu klavyeler hakkında bildiklerimiz, onları ölçen başka açık kaynak projelerden geliyor; aralarında OpenKey, sonix-keyboard-studio, ak820pro-modder ve OpenRGB var. Ürün adları yalnızca hangi donanımdan söz edildiğini belirtmek için kullanılır; Keymotion bu markaların hiçbiriyle bağlantılı değildir.</sub>
-
-[f108]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F108+Pro&model=AULA+F108+Pro
-[nova75]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+NOVA75&model=AULA+NOVA75
-[f75max]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F75+Max&model=AULA+F75+Max
-[ea75max]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+EA75+Max&model=AULA+EA75+Max
-[s75pro]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+S75+Pro&model=AULA+S75+Pro
-[f98pro]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F98+Pro&model=AULA+F98+Pro
-[ak820pro]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK820+Pro&model=AJAZZ+AK820+Pro
-[ak820max]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK820+MAX&model=AJAZZ+AK820+MAX
-[ak35i]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK35I+V3+MAX&model=AJAZZ+AK35I+V3+MAX
-[aks075]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AKS075&model=AJAZZ+AKS075
-[ak650]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK650&model=AJAZZ+AK650
-[ak980]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+%28no+screen%29&model=AJAZZ+AK980+%28no+screen%29
-[lt104]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+LangTu+LT-104&model=LangTu+LT-104
 
 ## Neler yapar
 
@@ -133,7 +80,7 @@ Klavyeniz listede yok mu? Yine de takın ve [bize bildirin](https://github.com/c
 | <img src="docs/images/features/lighting.webp" width="240" alt="Işık efektini değiştirme"> | **Işıklar**<br>Klavyenin 19 efekti, her tuşa ayrı renk ve tuşlarda görünenin canlı aynası. |
 | <img src="docs/images/features/key-mapping.webp" width="240" alt="Bir tuşa görev atama"> | **Tuş atama**<br>Temel ve Fn katmanında her tuşu değiştirin: kısayollar, medya tuşları, fare düğmeleri. |
 | <img src="docs/images/features/macros.webp" width="240" alt="Bir makroyu düzenleme"> | **Makrolar**<br>Tuşlara basarak bir dizi kaydedin, sonra her adımı ve süresini düzenleyin. |
-| <img src="docs/images/features/screen.webp" width="240" alt="Klavyenin ekranı için görsel hazırlama"> | **Ekran stüdyosu**<br>240×135 ekrana görsel, GIF, video ve yazı kartı koyun. |
+| <img src="docs/images/features/screen.webp" width="240" alt="Klavyenin ekranı için görsel hazırlama"> | **Ekran stüdyosu**<br>Klavyenin ekranına görsel, GIF, video ve yazı kartı koyun. |
 | <img src="docs/images/features/live-screen.webp" width="240" alt="Ekranda canlı kartlar"> | **Canlı ekran**<br>Kendiliğinden güncellenen kartlar: çalan şarkı, sıradaki toplantı, odak zamanlayıcısı. |
 | <img src="docs/images/features/focus.webp" width="240" alt="Tuşlarda odak zamanlayıcısı"> | **Odak ve hatırlatıcılar**<br>Tuşlarda yanan odak zamanlayıcısı, hatırlatıcılar ve sistem göstergeleri. |
 | <img src="docs/images/features/music.webp" width="240" alt="Müzik modu: tuş ışıkları sesi çubuk, ritim, düzey şeridi ve dalga olarak izliyor"> | **Müzik modu**<br>Bilgisayarınızda çalan sese göre hareket eden tuş ışıkları: bastan tize çubuklar, her vuruşta bir nabız, bir ses yüksekliği şeridi ya da dalgalar. Ses kaydedilmez, mikrofon kullanılmaz. |

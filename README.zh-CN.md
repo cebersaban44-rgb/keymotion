@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <b>用的是别的键盘？</b>AULA（狼蛛）、AJAZZ（黑爵）和 LangTu（狼途）的几款键盘可能会是下一批支持的型号。<br>
-  <a href="#支持哪些键盘">你的键盘在列表中吗？</a>打开 Keymotion 后插上键盘，然后把它检测到的信息告诉我们。
+  <b>用的是黑爵、狼蛛或 EPOMAKER 键盘？</b>Keymotion 专为这些品牌共用平台上的键盘打造。<br>
+  打开 Keymotion 后<a href="#支持哪些键盘">插上你的键盘</a>，看看它能做什么。
 </p>
 
 <p align="center">
@@ -62,75 +62,20 @@
 
 ## 支持哪些键盘？
 
-Keymotion 适用于采用 SONiX 芯片、使用黑爵命令的键盘。黑爵、AULA、EPOMAKER 等品牌都在销售基于这一平台的键盘。某项功能只有在某款键盘上测试过之后，才会在这款键盘上开放，因此不会向你的键盘写入任何未经测试的内容：黑爵 AK980 V2（带屏版）已经测试，它的最新固件和黑爵 AK980 V2 PRO 处于测试版。
+Keymotion 专为黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及其他采用同一 SONiX 平台的品牌键盘打造。
+<!-- keyboards:family -->
+这个家族包括黑爵 AK980 V2（带屏版）、AK980 V2 PRO、AK820 Pro、AK820 MAX、AK35I V3 MAX、AKS075、AK650 和 AK980；狼蛛 F75 Max、F108 Pro、NOVA75、EA75 Max、S75 Pro 和 F98 Pro；EPOMAKER 以自己品牌销售的这些型号，以及狼途 LT-104 等众多键盘。
+<!-- /keyboards:family -->
 
-### 已测试与测试版
-
-<!-- keyboards:table -->
-| | 键盘 | USB 有线 | 2.4G 接收器 | 蓝牙 |
-|---|---|---|---|---|
-| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="黑爵 AK980 V2（带屏版）"> | **黑爵 AK980 V2（带屏版）**<br>固件 1.06 | 全部功能 | 打字、媒体键、旋钮、电池电量、灯光效果和键盘时钟 | 打字、媒体键、旋钮和电池电量 |
-| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="黑爵 AK980 V2（带屏版）"> | **黑爵 AK980 V2（带屏版）**<br>固件 3.01 | 测试版：所有功能，每项在应用中简短测试后逐一开放 | 打字、媒体键、旋钮 | 打字、媒体键、旋钮和电池电量 |
-|  | **黑爵 AK980 V2 PRO** | 测试版：所有功能，每项在应用中简短测试后逐一开放 | 暂无 | 暂无 |
-
-通过 USB 数据线保存的以下设置，在 2.4G 接收器和蓝牙下也继续有效：灯光效果、自定义按键和宏。
-<!-- /keyboards:table -->
-
-外观或名称相近的 2026 款 AK980 PRO（原生双 8K）和 AK980 MAX（磁轴）是不同的键盘，Keymotion 不支持。
-
-> [!NOTE]
-> 黑爵为 AK980 PRO 推出的最新固件 3.01（“AK980 Led v2 Firmware 769”）使用另一套命令。Keymotion 以测试版形式支持它，需通过 USB 数据线连接：这项支持是新的，仍在测试中，应用里可选的[测试向导](https://cebersaban44-rgb.github.io/keymotion/zh-cn/help/keyboards/#测试向导)能帮我们检查它。黑爵没有提供退回旧固件的方法，所以不要只为了 Keymotion 而安装它。[详见常见问题](https://cebersaban44-rgb.github.io/keymotion/zh-cn/help/faq/#要安装黑爵最新的固件吗)。
-
-> [!NOTE]
-> **黑爵 AK980 V2 PRO** 通过 USB 报告的名称是“AJAZZ AK980 V2 PRO”，它和 AK980 PRO 是两款键盘，使用的命令和 3.01 固件相同。Keymotion 以测试版形式支持它，需通过 USB 数据线连接。还没有人在这款键盘上试过，应用里可选的[测试向导](https://cebersaban44-rgb.github.io/keymotion/zh-cn/help/keyboards/#测试向导)能帮我们检查它。[支持哪些功能](https://cebersaban44-rgb.github.io/keymotion/zh-cn/help/keyboards/#ak980-v2-pro测试版)。
-
-### 同一平台，尚未测试
-
-根据其他开源项目在实物键盘上的测量结果，这些键盘似乎与黑爵 AK980 V2（带屏版）使用相同的指令。Keymotion 目前还不支持它们：只有在有人实际试过之后，才会添加一款键盘，因为保证键盘安全的各项限制因型号而异。
-
-如果你有其中一款，可以这样帮忙：
+插上键盘，Keymotion 会告诉你它能做什么：
 
 1. [下载 Keymotion](https://github.com/cebersaban44-rgb/keymotion/releases/latest)，用 USB 数据线连接键盘。
-2. 如果 Keymotion 显示**我们还不认识这把键盘**，选择**发送信息**。报告窗口会列出将要发送的全部内容，点**发送**即可发给我们。不会向键盘写入任何内容。
-3. 如果也想在 GitHub 上跟进，请在下方表格中你的键盘旁边选择**告诉我们**。有了这些信息，我们就能准备一个测试版本，供你在自己的键盘上试一下。
+2. Keymotion 会识别键盘，并开启已为它准备好的功能。如果这款键盘对 Keymotion 来说是新的，简短的测试向导会先备份，再逐一开启功能。
+3. 如果 Keymotion 还不认识你的键盘，它会请你在应用内发送键盘信息。我们会添加支持；如果你愿意，键盘获得支持时我们会通知你。
 
-| 键盘 | 屏幕 | 状态 | 你有这款键盘吗？ |
-|---|---|---|---|
-| **AULA F108 Pro**<br><sub>也有 EPOMAKER x AULA F108 Pro · 与已支持的键盘最相近</sub> | 240×135 | 尚未测试 | [告诉我们][f108] |
-| **AULA NOVA75** | 240×135 | 尚未测试 | [告诉我们][nova75] |
-| **AULA F75 Max**<br><sub>也有 EPOMAKER x AULA F75 Max</sub> | 128×128 | 尚未测试 | [告诉我们][f75max] |
-| **AULA EA75 Max** | 135×240，竖屏 | 尚未测试 | [告诉我们][ea75max] |
-| **AULA S75 Pro** | 135×240，竖屏 | 尚未测试 | [告诉我们][s75pro] |
-| **AULA F98 Pro** | 1.14 英寸 | 尚未测试 | [告诉我们][f98pro] |
-| **AJAZZ AK820 Pro**<br><sub>使用 SONiX 程序的版本；也有 EPOMAKER AK820 Pro</sub> | 128×128 | 尚未测试 | [告诉我们][ak820pro] |
-| **AJAZZ AK820 MAX / MAX PLUS**<br><sub>带 SONiX 屏幕的版本</sub> | 128×128 | 尚未测试 | [告诉我们][ak820max] |
-| **AJAZZ AK35I V3 MAX** | 240×135 | 尚未测试 | [告诉我们][ak35i] |
-| **AJAZZ AKS075** | 128×128 | 尚未测试 | [告诉我们][aks075] |
-| **AJAZZ AK650 / AK650 Pro** | 0.85 英寸 | 尚未测试 | [告诉我们][ak650] |
-| **AJAZZ AK980**<br><sub>无屏幕版</sub> | 无 | 尚未测试 | [告诉我们][ak980] |
-| **LangTu LT-104** | 160×80 | 尚未测试 | [告诉我们][lt104] |
-
-<!-- keyboards:recognized -->
-Keymotion 还能根据黑爵官方工具中的名称识别这些键盘：黑爵 AK980 V2（USB 名称为“AK980”）、黑爵 AK980 MAX、黑爵 MK87（USB 名称为“AJAZZ KEYBOARD”）、黑爵 AK820 Pro（USB 名称为“AK820”）、黑爵 AK820 MAX（USB 名称为“AK820MAX”）和黑爵 SK98。它们暂不支持。插上后，Keymotion 会说明这是哪款键盘，并建议发送它的信息，以便添加支持。
-<!-- /keyboards:recognized -->
-
-列表中没有你的键盘？也可以插上试试，然后[告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)。[支持的键盘](https://cebersaban44-rgb.github.io/keymotion/zh-cn/help/keyboards/)页面介绍了每款型号的已知情况、外观相似但内部不同的键盘，以及一款键盘如何从**尚未测试**变为**可用**。
+每款新键盘都是凭借其主人发送的信息添加的。在确认某项功能能在你的键盘上正常工作之前，Keymotion 不会向键盘写入任何内容，所以尝试不会给键盘带来任何风险。详见[你的键盘](https://cebersaban44-rgb.github.io/keymotion/zh-cn/help/keyboards/)页面。
 
 <sub>这些键盘的信息来自对它们做过测量的其他开源项目，其中包括 OpenKey、sonix-keyboard-studio、ak820pro-modder 和 OpenRGB。提及产品名称只是为了说明所涉及的硬件；Keymotion 与这些品牌均无关联。</sub>
-
-[f108]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F108+Pro&model=AULA+F108+Pro
-[nova75]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+NOVA75&model=AULA+NOVA75
-[f75max]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F75+Max&model=AULA+F75+Max
-[ea75max]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+EA75+Max&model=AULA+EA75+Max
-[s75pro]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+S75+Pro&model=AULA+S75+Pro
-[f98pro]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F98+Pro&model=AULA+F98+Pro
-[ak820pro]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK820+Pro&model=AJAZZ+AK820+Pro
-[ak820max]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK820+MAX&model=AJAZZ+AK820+MAX
-[ak35i]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK35I+V3+MAX&model=AJAZZ+AK35I+V3+MAX
-[aks075]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AKS075&model=AJAZZ+AKS075
-[ak650]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK650&model=AJAZZ+AK650
-[ak980]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+%28no+screen%29&model=AJAZZ+AK980+%28no+screen%29
-[lt104]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+LangTu+LT-104&model=LangTu+LT-104
 
 ## 功能
 
@@ -139,7 +84,7 @@ Keymotion 还能根据黑爵官方工具中的名称识别这些键盘：黑爵 
 | <img src="docs/images/features/lighting.webp" width="240" alt="更改灯效"> | **灯光**<br>键盘的 19 种灯效、为每个按键单独设置颜色，以及实时显示按键当前的灯光。 |
 | <img src="docs/images/features/key-mapping.webp" width="240" alt="为按键分配功能"> | **自定义按键**<br>更改基础层和 Fn 层上的任意按键：快捷键、媒体键、鼠标按键。 |
 | <img src="docs/images/features/macros.webp" width="240" alt="编辑宏"> | **宏**<br>通过按键录制一段操作，然后编辑每个步骤及其时间。 |
-| <img src="docs/images/features/screen.webp" width="240" alt="为键盘屏幕准备图片"> | **屏幕工作室**<br>把图片、GIF、视频和文字卡片放到 240×135 屏幕上。 |
+| <img src="docs/images/features/screen.webp" width="240" alt="为键盘屏幕准备图片"> | **屏幕工作室**<br>把图片、GIF、视频和文字卡片放到键盘屏幕上。 |
 | <img src="docs/images/features/live-screen.webp" width="240" alt="屏幕上的实时卡片"> | **实时屏幕**<br>自动更新的卡片：正在播放的歌曲、你的下一个会议、专注计时器。 |
 | <img src="docs/images/features/focus.webp" width="240" alt="按键上的专注计时器"> | **专注与提醒**<br>专注计时器、提醒，以及在按键上亮起的系统指标。 |
 | <img src="docs/images/features/music.webp" width="240" alt="音乐模式：按键灯光以光柱、节拍、响度光带和波浪的形式随声音变化"> | **音乐模式**<br>随电脑播放的声音变化的按键灯光：从低音到高音的光柱、随每个节拍闪动的脉冲、一条表示响度的光带，或者波浪。不会录制声音，也不使用麦克风。 |

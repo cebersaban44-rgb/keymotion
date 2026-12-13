@@ -68,7 +68,6 @@ display_usage_page = 0xFF67
 capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"]
 verified = false
 verified_firmware = []
-firmware_label = "3.01"
 
 # "AA" firmware behind the old product id: AJAZZ's own tools list this PID
 # for both families, though no such board was seen yet. The report layout
