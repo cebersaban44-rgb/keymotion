@@ -7,15 +7,20 @@ import { Aside } from "@astrojs/starlight/components";
 
 Keymotion klavyenizi yöneten (ışıklar, tuş atama, makrolar, ekran ve saat) ve klavyede bilgi gösteren bir masaüstü uygulamasıdır. Yaptığı her şey bilgisayarınızda olur.
 
-## Kullanım bilgisi toplanmaz
+## Kullanım verisi
 
-- Keymotion kullanım bilgisi, istatistik ya da çökme raporu toplamaz; sizinle ya da bilgisayarınızla ilgili hiçbir şeyi bir yere göndermez.
+- **Önce sorulur ya da bir kez söylenir.** Avrupa Birliği'nde ve AEA'nın geri kalanında, İsviçre'de ve Birleşik Krallık'ta (Windows bölge ayarınıza göre; Windows bölge söylemediğinde de) Keymotion bir kez, iki eşit düğmeyle sorar ve siz **Evet, gönder** demeden hiçbir şey saymaz. Diğer ülkelerde açıktır, ama ancak bir kart bunu bir kez, **Göndermeyi kapat** düğmesiyle söyledikten sonra. Kararınızı istediğiniz an **Ayarlar**'da, **Hakkında** altındaki **Kullanım verisi gönder** ile değiştirebilirsiniz. Kapattığınızda sayma hemen durur, henüz gitmemiş olanlar silinir.
+- **Gönderdikleri**, günde bir kez, bir önceki gün için: bir klavyenin bağlı ve tanınmış olup olmadığı, hangi özelliklerin aşağı yukarı ne kadar kullanıldığı (5 dakikadan az, 30 dakikaya kadar, 2 saate kadar, daha uzun), açtığınız sayfalar, gördüğünüz hataların kodları (örneğin `err.save`; hatanın metni asla), klavyeye bir yazmanın reddedilip reddedilmediği, uygulamanın sürümü, nereden kurulduğu (GitHub ya da Microsoft Store) ve uygulamanın dili.
+- **Cihaz numaranız.** Her gönderimde cihaz numaranız bulunur; **Ayarlar**'da, **Hakkında** altında görünür (`KM-` ve sekiz karakter). Keymotion onu Windows'un kurulumunuza verdiği kimlikten, o kimliğe geri çevrilemeyecek biçimde üretir. Keymotion GitHub'dan da Microsoft Store'dan da kurulsa, kaldırıp yeniden kursanız da bu bilgisayarda aynı kalır; yalnızca Windows yeniden kurulursa değişir. Kişileri değil bilgisayarları birbirinden ayırır: içinde ad, hesap ya da e-posta adresi yoktur.
+- **Asla göndermedikleri:** bastığınız tuşlar ve yazdıklarınız, tuş atamanız ya da makrolarınız, ışık tasarımlarınız ve resimleriniz, takvimleriniz, hatırlatıcılarınız ve toplantılarınız, şarkılar, dosya ve klasör adları, pencere başlıkları, program ve oyun adları, kullanıcı ya da bilgisayar adınız, aygıt adresleri ve seri numaraları, günlük satırları.
+- **Nereye gider:** Keymotion'ın Cloudflare üzerindeki kendi hizmetine; Cloudflare'in sunduğu yerde Avrupa Birliği'nde. Ülkeyi Cloudflare bağlantıdan çıkarır; Keymotion IP adresinizi hiç okumaz ve saklamaz, hizmet istek kaydı tutmaz. Kullanım verisi üç ay saklanır; cihaz numarası içermeyen haftalık toplamlar daha uzun tutulur.
+- **Kendiniz görün:** Aynı yerdeki **Gönderilenler**, son 100 kaydı bilgisayarınızdan çıktığı hâliyle listeler.
 - Hesap ve oturum açma yoktur.
 - Günlük dosyaları ve çökme notları bilgisayarınızda kalır (bkz. [Verileriniz nerede durur](#verileriniz-nerede-durur)).
 
 ## Keymotion internete ne zaman bağlanır
 
-Keymotion internete yalnızca iki iş için bağlanır: eklediğiniz takvimler ve güncelleme denetimi. Başka bir ağ bağlantısı kurmaz.
+Keymotion internete yalnızca üç iş için bağlanır: eklediğiniz takvimler, güncelleme denetimi ve açıkken kullanım verisi (bkz. [Kullanım verisi](#kullanım-verisi)). Başka bir ağ bağlantısı kurmaz.
 
 ### Eklediğiniz takvimler
 
@@ -35,7 +40,9 @@ Keymotion internete yalnızca iki iş için bağlanır: eklediğiniz takvimler v
 
 ## Diğer şirketlerin gizlilik politikaları
 
-Keymotion sizin hakkınızda hiçbir şey göndermez. Aşağıdaki hizmetleri kullandığınızda onlar sıradan bir istek görür ve kendi gizlilik politikaları geçerlidir:
+Kullanım verisi dışında Keymotion sizin hakkınızda hiçbir şey göndermez. Aşağıdaki hizmetleri kullandığınızda onlar sıradan bir istek görür ve kendi gizlilik politikaları geçerlidir:
+
+- **Cloudflare**: Keymotion'ın kullanım verisini alan kendi hizmetini çalıştırır. Bkz. [Cloudflare Gizlilik Politikası](https://www.cloudflare.com/privacypolicy/).
 
 - **GitHub**: güncelleme denetimi, indirmeler, sorun bildirme, destek isteme ve deneme rehberinin sonuçlarını paylaşma. Bkz. [GitHub Genel Gizlilik Bildirimi](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 - **Microsoft**: bilgisayarda WebView2 (uygulamanın penceresini çizen Windows parçası) yoksa kurulum onu Microsoft'tan indirip kurar. Windows 11'de zaten vardır. Bkz. [Microsoft Gizlilik Bildirimi](https://www.microsoft.com/tr-tr/privacy/privacystatement).

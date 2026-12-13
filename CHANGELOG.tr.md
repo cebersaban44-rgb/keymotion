@@ -14,6 +14,15 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Eklenenler
 
+- **Kullanım verisi, sizin seçiminizle:** Keymotion günde bir kez hangi
+  özelliklerin kullanıldığını ve hangi hataların çıktığını, bilgisayarınıza
+  özel ve adınızı bilmeyen bir numarayla gönderebilir. AB'de, AEA'da,
+  İsviçre'de ve Birleşik Krallık'ta önce iki eşit düğmeyle sorar ve siz evet
+  demeden hiçbir şey saymaz; diğer ülkelerde bir kart bunu bir kez, **Göndermeyi
+  kapat** düğmesiyle söyler. **Ayarlar › Hakkında** cihaz numaranızı ve
+  anahtarı gösterir, gönderilen son 100 kaydı bilgisayarınızdan çıktığı
+  hâliyle listeler. Tuşlarınızı, yazdıklarınızı, dosya ve pencere adlarını
+  asla göndermez. Bkz. [gizlilik politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/#kullanım-verisi).
 - **AJAZZ AK980 V2 PRO, deneme aşamasında:** USB'de kendini "AJAZZ AK980 V2
   PRO" diye bildiren klavye, AK980 PRO'dan başka bir klavyedir ve 3.01
   klavye yazılımıyla aynı komut takımını kullanır. Keymotion artık USB

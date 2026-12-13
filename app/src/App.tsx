@@ -78,6 +78,8 @@ import { Screen, ScreenUploadToast } from "./pages/Screen";
 import { ScreenNotices } from "./pages/screen/Safety";
 import { Settings } from "./pages/Settings";
 import { Agents } from "./pages/Agents";
+import { UsageConsent } from "./components/UsageConsent";
+import { notePage } from "./lib/usage";
 import { Welcome } from "./pages/Welcome";
 import { finishIntro } from "./lib/intro";
 
@@ -364,7 +366,10 @@ export default function App() {
   const safetyOpen = useSafetyDialogOpen();
   const updateOpen = useUpdates((s) => s.dialog);
   const page = useApp((s) => s.page);
+  const locale = useApp((s) => s.locale);
   const loaded = useApp((s) => s.loaded);
+  // Usage data: the pages opened today (dropped while usage data is off).
+  useEffect(() => notePage(page, locale), [page, locale]);
   const kb = useActiveKeyboard();
   // The launch animation (index.html) ends once the first page can show,
   // and never later than a few seconds, should the keyboards not answer.
@@ -447,6 +452,7 @@ export default function App() {
       <SafetyDialogs />
       <ScreenNotices />
       <Reporting />
+      <UsageConsent />
       <UpdateDialog />
       <AnimatePresence>
         {guard.asking && <UnsavedDialog items={guard.items} onCancel={guard.cancel} />}

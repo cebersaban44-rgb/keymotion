@@ -5,6 +5,7 @@ import { BackgroundCard } from "../components/BackgroundCard";
 import { BackupCard, Row, secondaryButton } from "../components/BackupCard";
 import { UpdateRows } from "../components/Updates";
 import { CalibrationCard } from "../components/CalibrationCard";
+import { UsageRows } from "../components/UsageConsent";
 import { Segmented } from "../components/controls";
 import { copyDiagnostics } from "../lib/diagnostics";
 import { LOCALE_NAMES, LOCALES, useT, type Locale, type MessageKey } from "../lib/i18n";
@@ -76,6 +77,7 @@ export function Settings() {
       <section className="rows">
         <h2 className="section-title">{t("settings.about")}</h2>
         <UpdateRows />
+        <UsageRows />
         <Row label={t("settings.backdrop")}>
           <span className="num text-[13px] text-ink-2" title={env && env.osBuild > 0 ? t("settings.build", { build: env.osBuild }) : undefined}>
             {env?.mica ? t("settings.backdrop.mica") : t("settings.backdrop.solid")}

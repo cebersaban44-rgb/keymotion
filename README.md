@@ -173,7 +173,7 @@ Good to know before you install:
 - Keymotion is unofficial. It isn't made, endorsed or supported by AJAZZ.
 - Both are built by GitHub Actions from the code in this repository: the installer, whose SHA-256 the release page lists, and the Microsoft Store package, which Microsoft checks and signs.
 - On VirusTotal, 70 of 71 antivirus engines find nothing in the 0.1.0 installer. One machine-learning engine flags it as a new, unsigned file; we've reported it as a false positive. [Details](https://cebersaban44-rgb.github.io/keymotion/about/code-signing/#antivirus-scans).
-- It collects no usage data, and it never updates the keyboard's firmware.
+- It sends usage data only as you choose, never your keys or text, and it never updates the keyboard's firmware.
 
 Updates: the Microsoft Store updates its copy. The copy from GitHub checks GitHub for a new version once a day and asks before installing it; you can turn the check off in Settings.
 
@@ -183,7 +183,7 @@ Keymotion only sends commands that were measured on a real keyboard, and firmwar
 
 ## Privacy
 
-Keymotion collects nothing about you. It goes online for two things only: your calendar, if you add one, and a daily update check on GitHub, which you can turn off. Read the [privacy policy](PRIVACY.md).
+Keymotion goes online for your calendar, if you add one, a daily update check on GitHub, which you can turn off, and usage data: once a day, which features were used and which errors came up, with a device number that doesn't know your name. In the EU, the EEA, Switzerland and the UK it asks first; elsewhere it tells you once, and you can turn it off any time and see every item it sent. It never sends your keys, text, files or window names. Read the [privacy policy](PRIVACY.md).
 
 ## How Keymotion is made
 
