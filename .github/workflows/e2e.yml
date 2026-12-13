@@ -1,0 +1,93 @@
+# End-to-end checks on the real app with a simulated keyboard (plan 8.4):
+# the app is built with the `sim` feature, started once per scenario with a
+# throwaway home, and driven over WebView2's debugging port
+# (tools/e2e/run.mjs, tools/e2e/scenarios.mjs). No real keyboard exists on
+# the runner, and the app refuses to start the simulator in a release build.
+#
+# Pull requests run the short set; the nightly run takes every scenario,
+# including a report sent to the staging Worker and deleted again.
+#
+# Actions are pinned to commit SHAs, as in ci.yml.
+name: End-to-end
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - "app/**"
+      - "crates/**"
+      - "Cargo.lock"
+      - "tools/e2e/**"
+      - ".github/workflows/e2e.yml"
+  schedule:
+    # 02:40 UTC, outside the Worker's hourly job (minute 7).
+    - cron: "40 2 * * *"
+  workflow_dispatch:
+    inputs:
+      set:
+        description: "short or full"
+        default: full
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  e2e:
+    name: End-to-end (simulated keyboard)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: app/package.json
+          cache: true
+          cache_dependency_path: app/pnpm-lock.yaml
+
+      - name: Install UI dependencies
+        run: pnpm --dir app install --frozen-lockfile
+
+      - name: Rust toolchain
+        run: |
+          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal --no-self-update
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: e2e-sim
+
+      # A debug build (the simulator needs debug assertions) with the UI
+      # built in, so no dev server is needed.
+      - name: Build the app with the keyboard simulator
+        run: pnpm --dir app tauri build --debug --no-bundle --features sim
+
+      - name: Run the scenarios
+        env:
+          SET: ${{ github.event_name == 'pull_request' && 'short' || inputs.set || 'full' }}
+        run: node tools/e2e/run.mjs --exe target/debug/keymotion.exe --set "$SET" --fresh --logs e2e-logs
+
+      - name: Keep the logs and screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-logs
+          path: e2e-logs
+          retention-days: 7

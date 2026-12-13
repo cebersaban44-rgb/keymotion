@@ -1,0 +1,222 @@
+#!/usr/bin/env node
+// End-to-end checks on the real app in simulator mode (plan 8.4): each
+// scenario starts the built app with a simulated keyboard and a throwaway
+// home, drives its WebView2 over CDP, checks what the user would see, and
+// closes it. Nothing reaches a real keyboard: the build must have the `sim`
+// feature, and the app refuses to start otherwise.
+//
+//   pnpm --dir app tauri build --debug --no-bundle --features sim
+//   node tools/e2e/run.mjs [--exe target/debug/keymotion.exe] [--only a,b]
+//                          [--set short|full] [--fresh] [--logs dir]
+//
+// `--fresh` deletes the simulator's own settings folders
+// (%APPDATA%\dev.keymotion.sim, %LOCALAPPDATA%\dev.keymotion.sim) before each
+// scenario, for a clean CI runner; never the installed app's.
+// The reports scenario sends one report to the staging Worker and deletes
+// it again with Delete my data in the same run.
+
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { SCENARIOS } from "./scenarios.mjs";
+
+const args = process.argv.slice(2);
+const opt = (name, fallback) => {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : fallback;
+};
+const exe = resolve(opt("--exe", process.env.CARGO_TARGET_DIR ? join(process.env.CARGO_TARGET_DIR, "debug/keymotion.exe") : "target/debug/keymotion.exe"));
+const set = opt("--set", "full");
+const only = opt("--only", "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+const fresh = args.includes("--fresh");
+const logs = resolve(opt("--logs", join(tmpdir(), "keymotion-e2e-logs")));
+// Each scenario gets its own debugging port: a WebView2 process of the
+// previous one can outlive the app for a moment and keep its port.
+const BASE_PORT = Number(opt("--port", "9333"));
+let PORT = BASE_PORT;
+
+if (!existsSync(exe)) {
+  console.error(`e2e: ${exe} not found. Build it with: pnpm --dir app tauri build --debug --no-bundle --features sim`);
+  process.exit(2);
+}
+mkdirSync(logs, { recursive: true });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A CDP session on the app's page. */
+async function connect(timeoutMs) {
+  const until = Date.now() + timeoutMs;
+  let target;
+  while (Date.now() < until) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
+      target = list.find((t) => t.type === "page" && !t.url.startsWith("devtools"));
+      if (target) break;
+    } catch {
+      // Not up yet.
+    }
+    await sleep(500);
+  }
+  if (!target) throw new Error(`no WebView2 page on port ${PORT} after ${timeoutMs / 1000} s`);
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((r, j) => {
+    ws.onopen = r;
+    ws.onerror = () => j(new Error("CDP connection failed"));
+  });
+  let next = 1;
+  const pending = new Map();
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.id && pending.has(m.id)) {
+      pending.get(m.id)(m);
+      pending.delete(m.id);
+    }
+  };
+  const call = (method, params) =>
+    new Promise((r) => {
+      const id = next++;
+      pending.set(id, r);
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  /** Evaluate an async function body in the page; returns its value. */
+  const page = async (body) => {
+    const m = await call("Runtime.evaluate", {
+      expression: `(async () => { ${body} })()`,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (m.result?.exceptionDetails) {
+      // A rejected `invoke` carries the app's error text as the value.
+      const ex = m.result.exceptionDetails.exception;
+      throw new Error(typeof ex?.value === "string" ? ex.value : (ex?.description ?? JSON.stringify(m.result.exceptionDetails)));
+    }
+    return m.result?.result?.value;
+  };
+  const shot = async (file) => {
+    const m = await call("Page.captureScreenshot", { format: "png" });
+    if (m.result?.data) writeFileSync(file, Buffer.from(m.result.data, "base64"));
+  };
+  return { page, shot, close: () => ws.close() };
+}
+
+/** Helpers every scenario gets, on top of `page`. */
+function helpers(page) {
+  const invoke = (cmd, a = {}) => page(`return await window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(a)});`);
+  /** Wait until `cond` (a JS expression) is truthy in the page. */
+  const until = async (cond, what, timeoutMs = 20000) => {
+    const end = Date.now() + timeoutMs;
+    let last;
+    while (Date.now() < end) {
+      try {
+        last = await page(`return (${cond});`);
+        if (last) return last;
+      } catch (e) {
+        last = String(e.message ?? e);
+      }
+      await sleep(250);
+    }
+    throw new Error(`timed out waiting for ${what} (last: ${JSON.stringify(last)?.slice(0, 200)})`);
+  };
+  const text = () => page(`return document.body.innerText;`);
+  const click = (selector) =>
+    page(`const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw new Error("no element " + ${JSON.stringify(selector)}); el.click(); return true;`);
+  return { invoke, until, text, click, sleep };
+}
+
+function kill(child) {
+  if (!child || child.exitCode !== null) return;
+  try {
+    execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+  } catch {
+    child.kill();
+  }
+}
+
+function clearSimData() {
+  for (const base of [process.env.APPDATA, process.env.LOCALAPPDATA]) {
+    if (!base) continue;
+    const dir = join(base, "dev.keymotion.sim");
+    if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const chosen = SCENARIOS.filter((s) => (only.length ? only.includes(s.name) : set === "full" || s.short));
+if (!chosen.length) {
+  console.error(`e2e: no scenario matches (available: ${SCENARIOS.map((s) => s.name).join(", ")})`);
+  process.exit(2);
+}
+
+/** Whether anything still answers on `port`. */
+async function answers(port) {
+  try {
+    await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(1000) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const results = [];
+for (const [index, s] of chosen.entries()) {
+  PORT = BASE_PORT + index;
+  if (await answers(PORT)) throw new Error(`port ${PORT} is already in use; pass --port with a free base`);
+  if (fresh) clearSimData();
+  const home = mkdtempSync(join(tmpdir(), `keymotion-e2e-${s.name}-`));
+  const env = {
+    ...process.env,
+    KEYMOTION_SIM: s.sim,
+    KEYMOTION_CLI_TEST_HOME: home,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
+    RUST_LOG: process.env.RUST_LOG ?? "keymotion=debug",
+    ...(s.env ?? {}),
+  };
+  // Never both missing: the app only runs simulated with both (sim isolation).
+  if (!env.KEYMOTION_SIM || !env.KEYMOTION_CLI_TEST_HOME) throw new Error("simulator isolation missing");
+  const log = join(logs, `${s.name}.log`);
+  const out = [];
+  const child = spawn(exe, [], { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: false });
+  child.stdout.on("data", (d) => out.push(d));
+  child.stderr.on("data", (d) => out.push(d));
+  const started = Date.now();
+  let cdp;
+  const steps = [];
+  let failed = null;
+  try {
+    cdp = await connect(90000);
+    const h = helpers(cdp.page);
+    await h.until(`document.readyState === "complete" && !!document.querySelector("main, [data-overview], h1")`, "the window to load", 60000);
+    const check = (ok, what) => {
+      steps.push(`${ok ? "ok  " : "FAIL"} ${what}`);
+      if (!ok) throw new Error(what);
+    };
+    await s.run({ ...h, page: cdp.page, check, log: () => Buffer.concat(out).toString("utf8") });
+  } catch (e) {
+    failed = String(e.message ?? e);
+    try {
+      await cdp?.shot(join(logs, `${s.name}.png`));
+    } catch {
+      // No window to capture.
+    }
+  } finally {
+    cdp?.close();
+    kill(child);
+    // The app is single-instance: the next one must not start while this
+    // one is still closing.
+    for (let i = 0; i < 40 && (child.exitCode === null || (await answers(PORT))); i++) await sleep(250);
+    writeFileSync(log, Buffer.concat(out));
+    rmSync(home, { recursive: true, force: true });
+  }
+  const secs = ((Date.now() - started) / 1000).toFixed(1);
+  results.push({ name: s.name, failed, steps, secs });
+  console.log(`\n${failed ? "FAIL" : "PASS"} ${s.name} (${secs} s)`);
+  for (const step of steps) console.log(`  ${step}`);
+  if (failed) console.log(`  -> ${failed}\n  log: ${log}`);
+}
+
+const bad = results.filter((r) => r.failed);
+console.log(`\ne2e: ${results.length - bad.length}/${results.length} scenarios passed`);
+process.exit(bad.length ? 1 : 0);
