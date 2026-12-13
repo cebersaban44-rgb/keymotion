@@ -20,7 +20,7 @@ are only on GitHub. A change that concerns only one of them says so.
   nobody has tried Keymotion with (today the AJAZZ AK980 V2 PRO), everything
   that writes to the keyboard starts locked, live lighting included; seeing
   its settings is fine. The pages that would write show a lock and **Start
-  the test**. The test guide, now for every keyboard Keymotion knows but
+  the test**, and their save buttons stay off. The test guide, now for every keyboard Keymotion knows but
   nobody has tried, and for a known keyboard on a firmware nobody has tried,
   takes you through it: what will happen, a backup that can't be skipped,
   then one step for each way of writing (lighting effects, live lighting,

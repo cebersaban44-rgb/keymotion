@@ -24,7 +24,7 @@ import { useApp } from "../lib/store";
 const STEPS: MessageKey[] = ["welcome.step1", "welcome.step2", "welcome.step3"];
 
 /** An AK980 PRO on an AJAZZ firmware Keymotion doesn't know yet: what it
- *  is, without alarm, and that nothing is sent to it. "Request support"
+ *  is, without alarm, and that nothing is sent to it. "Send details"
  *  sends its details, which help add it. */
 function NewFirmwareCard({ k, version }: { k: UnsupportedKeyboard; version: string | null }) {
   const t = useT();
