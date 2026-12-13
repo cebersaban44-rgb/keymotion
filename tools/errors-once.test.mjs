@@ -1,0 +1,107 @@
+// node --test tools/errors-once.test.mjs
+// An error is said in one place only (M4, 2026-12-12: a save bar and the
+// "Something unexpected went wrong" corner card both said it). Where the
+// user acted (a save bar, a card, a dialog, a page's notice) the error is
+// said there, and an unexpected one ends with that line's own "Report the
+// problem" (app/src/components/ErrorText.tsx); only a failed click with no
+// line of its own raises the corner card (lib/errors.ts `unplacedError`).
+// What is reported comes from app/src/lib/errorRules.ts (Node runs the
+// TypeScript file as it is); the rest is checked in the app's sources.
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { EXPECTED, errorRule, reportText } from "../app/src/lib/errorRules.ts";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const src = "app/src";
+
+/** Every .ts and .tsx file of the app, with its text, by its path under app/src. */
+function sources(dir = src) {
+  const out = new Map();
+  for (const name of readdirSync(join(root, dir))) {
+    const p = join(dir, name);
+    if (statSync(join(root, p)).isDirectory()) {
+      for (const [k, v] of sources(p)) out.set(k, v);
+    } else if (/\.tsx?$/.test(name)) {
+      out.set(p.slice(src.length + 1).replaceAll("\\", "/"), readFileSync(join(root, p), "utf8"));
+    }
+  }
+  return out;
+}
+
+const files = sources();
+/** The files whose text matches `re`. */
+const using = (re) => [...files].filter(([, text]) => re.test(text)).map(([path]) => path).sort();
+
+test("an unexpected error's line offers its own text for reporting", () => {
+  for (const raw of [
+    "device write failed: report 0x05 timed out",
+    "keyboard write failed: the device answered 0xFF to 0x0B",
+    "something nobody planned for",
+  ]) {
+    assert.equal(EXPECTED.has(errorRule(raw).key), false, raw);
+    assert.equal(reportText(raw), raw, raw);
+  }
+});
+
+test("an expected error (a held key, a busy or paused keyboard, a cancel) offers nothing to report", () => {
+  for (const raw of [
+    "a key looks held, so nothing was written: a macro may be playing on the keyboard (Ctrl)",
+    "the keyboard did not answer in time",
+    "keyboard writes are paused remotely for now",
+    "write cancelled by the user",
+    "no keyboard connected",
+  ]) {
+    assert.equal(EXPECTED.has(errorRule(raw).key), true, raw);
+    assert.equal(reportText(raw), null, raw);
+  }
+});
+
+test("the old double path is gone: no page says an error and offers it in the corner card too", () => {
+  assert.deepEqual(using(/\bfriendlyError\b/), []);
+});
+
+test("only errors.ts raises the corner card for an error, for a click with no line of its own", () => {
+  assert.deepEqual(using(/\bofferProblem\(/), ["lib/errors.ts", "lib/report.ts"]);
+  const errors = files.get("lib/errors.ts");
+  // offerProblem is called once, in unplacedError; inlineError never calls it.
+  assert.equal(errors.match(/\bofferProblem\(/g).length, 1);
+  const inline = /export function inlineError[\s\S]*?\n}\n/.exec(errors)?.[0] ?? "";
+  assert.ok(inline, "inlineError not found");
+  assert.doesNotMatch(inline, /offerProblem/);
+  const unplaced = /export function unplacedError[\s\S]*?\n}\n/.exec(errors)?.[0] ?? "";
+  assert.match(unplaced, /offerProblem\(/);
+});
+
+test("a failed click that raises the corner card has no error line of its own", () => {
+  for (const [path, text] of files) {
+    for (const m of text.matchAll(/\.catch\(\(\w+\) => unplacedError\(/g)) {
+      const line = text.slice(text.lastIndexOf("\n", m.index) + 1, text.indexOf("\n", m.index));
+      // A click's own handler, not a save or a load whose page shows errors.
+      assert.match(line, /onClick=|onChange=/, `${path}: ${line.trim()}`);
+    }
+  }
+});
+
+test("every error said where the user acted is shown with its report link", () => {
+  // Where an inlineError ends up being drawn, when not in the same file.
+  const drawnIn = { "lib/aa.ts": "components/KeyboardBackups.tsx" };
+  const said = using(/\binlineError\(/).filter((p) => p !== "lib/errors.ts");
+  assert.ok(said.length >= 14, `only ${said.length} files say errors inline`);
+  for (const path of said) {
+    const shownIn = drawnIn[path] ?? path;
+    assert.match(files.get(shownIn), /<ErrorText\b/, `${path}: its error is not drawn with ErrorText (in ${shownIn})`);
+  }
+  // The save bar takes the same rule from explainError.
+  const bar = files.get("components/ActionBar.tsx");
+  assert.match(bar, /reportText\(/);
+  assert.match(bar, /<ErrorText\b/);
+});
+
+test("the report link opens the report window with the error's own text", () => {
+  const text = files.get("components/ErrorText.tsx");
+  assert.match(text, /openReport\(\{ kind: "bug", title: problemTitle\(report\), context: report \}\)/);
+  assert.match(text, /t\("report\.problem\.report"\)/);
+});

@@ -45,7 +45,8 @@ import {
   undoAgentChange,
   useAgents,
 } from "../lib/agents";
-import { friendlyError } from "../lib/errors";
+import { inlineError, type InlineError } from "../lib/errors";
+import { ErrorText } from "../components/ErrorText";
 import { clockTime, intlTag, useT, type MessageKey, type Translate } from "../lib/i18n";
 import { colorNameKey } from "../lib/keyColor";
 import { useApp } from "../lib/store";
@@ -88,7 +89,7 @@ export function Agents() {
   const connections = useAgents((s) => s.connections);
   const configure = useAgents((s) => s.configure);
   const [flow, setFlow] = useState<Flow | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<InlineError | null>(null);
 
   useEffect(() => {
     useAgents.getState().load().catch(console.error);
@@ -106,7 +107,7 @@ export function Agents() {
 
   if (!state) return null;
   const s = state.settings;
-  const set = (patch: Partial<AgentSettings>) => configure(patch).catch((e) => setError(friendlyError(e, t)));
+  const set = (patch: Partial<AgentSettings>) => configure(patch).catch((e) => setError(inlineError(e, t)));
 
   /** Turning access on shows what will be connected first; off is at once. */
   const toggleAccess = async (on: boolean) => {
@@ -122,7 +123,7 @@ export function Agents() {
         finishConnect(outcome, undefined);
       } else setFlow({ kind: "connect", step: 1, plan, changed: false });
     } catch (e) {
-      setError(friendlyError(e, t));
+      setError(inlineError(e, t));
     }
   };
   const finishConnect = (outcome: AgentConnectOutcome, apps: AgentApp[] | undefined) => {
@@ -139,7 +140,7 @@ export function Agents() {
     try {
       setFlow({ kind: "connect", step: 1, plan: await agentConnectPlan([app]), apps: [app], changed: false });
     } catch (e) {
-      setError(friendlyError(e, t));
+      setError(inlineError(e, t));
     }
   };
   const disconnectOne = async (app: AgentApp) => {
@@ -147,7 +148,7 @@ export function Agents() {
     try {
       setFlow({ kind: "disconnect", step: 1, app, plan: await agentDisconnectPlan(app) });
     } catch (e) {
-      setError(friendlyError(e, t));
+      setError(inlineError(e, t));
     }
   };
 
@@ -183,12 +184,12 @@ export function Agents() {
                   setFlow({ kind: "disconnect", step: 2, app: flow.app, plan: outcome.plan });
                 }
               } catch (e) {
-                setError(friendlyError(e, t));
+                setError(inlineError(e, t));
               }
             }}
           />
         )}
-        {error && <InfoBar tone="error" title={error} live />}
+        {error && <InfoBar tone="error" title={<ErrorText error={error} />} live />}
         {state.server.error && <InfoBar tone="error" title={t("ag.server.error", { message: state.server.error })} />}
         {lightsNote && <InfoBar tone="warn" title={t(lightsNote)} data="lights" />}
         <LiveLightsNotice />
@@ -266,7 +267,7 @@ export function Agents() {
           <button
             type="button"
             className="btn-secondary"
-            onClick={() => clearAgentLights().then(useAgents.getState().set, (e) => setError(friendlyError(e, t)))}
+            onClick={() => clearAgentLights().then(useAgents.getState().set, (e) => setError(inlineError(e, t)))}
             data-agents-clear
           >
             <LightbulbOff size={15} strokeWidth={1.6} aria-hidden />
@@ -278,7 +279,7 @@ export function Agents() {
         {state.log.length === 0 ? (
           <Row title={<span className="text-ink-2">{t("ag.log.none")}</span>} />
         ) : (
-          state.log.slice(0, 20).map((e) => <LogRow key={e.seq} entry={e} settings={s} sessions={state.sessions} onError={(m) => setError(m)} />)
+          state.log.slice(0, 20).map((e) => <LogRow key={e.seq} entry={e} settings={s} sessions={state.sessions} onError={setError} />)
         )}
       </Rows>
     </div>
@@ -680,7 +681,7 @@ function LookControls({
 }: {
   look: AgentLook;
   onChange: (l: AgentLook) => void;
-  onError: (message: string) => void;
+  onError: (error: InlineError) => void;
   until?: boolean;
   tryable?: boolean;
 }) {
@@ -738,7 +739,7 @@ function LookControls({
                 setTried(true);
                 window.setTimeout(() => setTried(false), 1500);
               },
-              (e) => onError(friendlyError(e, t)),
+              (e) => onError(inlineError(e, t)),
             );
           }}
         >
@@ -803,7 +804,7 @@ function ColorDot({ color, onChange, label, hollow }: { color: Rgb; onChange: (c
   );
 }
 
-function SignalRow({ id, look, onChange, onError }: { id: SignalId; look: AgentLook; onChange: (l: AgentLook) => void; onError: (message: string) => void }) {
+function SignalRow({ id, look, onChange, onError }: { id: SignalId; look: AgentLook; onChange: (l: AgentLook) => void; onError: (error: InlineError) => void }) {
   const t = useT();
   const name = t(`ag.sig.${id}` as MessageKey);
   const off = look.effect === "off";
@@ -889,7 +890,7 @@ function Extras({
 }: {
   settings: AgentSettings;
   set: (p: Partial<AgentSettings>) => void;
-  onError: (message: string) => void;
+  onError: (error: InlineError) => void;
 }) {
   const t = useT();
   const [open, setOpen] = useState<string | null>(null);
@@ -1236,7 +1237,7 @@ function LogRow({
   entry: AgentLogEntry;
   settings: AgentSettings;
   sessions: AgentSessionInfo[];
-  onError: (m: string) => void;
+  onError: (error: InlineError) => void;
 }) {
   const t = useT();
   const span = useSpan();
@@ -1296,7 +1297,7 @@ function LogRow({
           <button
             type="button"
             className="btn-secondary"
-            onClick={() => undoAgentChange(e.seq).then(useAgents.getState().set, (x) => onError(friendlyError(x, t)))}
+            onClick={() => undoAgentChange(e.seq).then(useAgents.getState().set, (x) => onError(inlineError(x, t)))}
           >
             <Undo2 size={15} strokeWidth={1.6} aria-hidden />
             {t("ag.undo")}

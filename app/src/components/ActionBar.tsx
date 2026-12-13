@@ -6,10 +6,11 @@
 
 import { Info, Loader2, Undo2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { explainError, type SaveOptions } from "../lib/errors";
+import { explainError, type InlineError, type SaveOptions } from "../lib/errors";
+import { reportText } from "../lib/errorRules";
 import { useT } from "../lib/i18n";
-import { problemTitle, useReport } from "../lib/report";
 import { InfoBar } from "./controls";
+import { ErrorText } from "./ErrorText";
 
 /** An error is said here only (M4, 2026-12-12: the bar and the corner card
  *  both said it, neither why); an unexpected one keeps a link to report it. */
@@ -17,7 +18,7 @@ type Status =
   | { kind: "idle" }
   | { kind: "busy" }
   | { kind: "ok" }
-  | { kind: "error"; message: string; report: string | null }
+  | ({ kind: "error" } & InlineError)
   // A modifier key looked held (a macro may be playing): nothing was
   // written; "Save anyway" skips the check once.
   | { kind: "held"; message: string };
@@ -43,7 +44,6 @@ export function ActionBar({
   onRevert?: () => void;
 }) {
   const t = useT();
-  const openReport = useReport((s) => s.openReport);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const busy = status.kind === "busy";
   const pending = changes !== null;
@@ -60,10 +60,8 @@ export function ActionBar({
       await onSave(opts);
       setStatus({ kind: "ok" });
     } catch (e) {
-      const { message, raw, key, unexpected } = explainError(e, t);
-      setStatus(
-        key === "err.stuckKey" ? { kind: "held", message } : { kind: "error", message, report: unexpected ? raw : null },
-      );
+      const { message, raw, key } = explainError(e, t);
+      setStatus(key === "err.stuckKey" ? { kind: "held", message } : { kind: "error", message, report: reportText(raw) });
     }
   };
 
@@ -79,25 +77,7 @@ export function ActionBar({
   } else if (status.kind === "error") {
     tone = "error";
     title = notSaved;
-    const report = status.report;
-    line = (
-      <span className="text-danger">
-        {status.message}
-        {report && (
-          <>
-            {" "}
-            <button
-              type="button"
-              className="font-medium text-signal hover:underline"
-              data-action-report
-              onClick={() => openReport({ kind: "bug", title: problemTitle(report), context: report })}
-            >
-              {t("report.problem.report")}
-            </button>
-          </>
-        )}
-      </span>
-    );
+    line = <ErrorText className="text-danger" error={status} />;
   } else if (status.kind === "held") {
     tone = "warn";
     title = notSaved;

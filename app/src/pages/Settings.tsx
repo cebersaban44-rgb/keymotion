@@ -8,6 +8,7 @@ import { CalibrationCard } from "../components/CalibrationCard";
 import { UsageRows } from "../components/UsageConsent";
 import { Segmented } from "../components/controls";
 import { copyDiagnostics } from "../lib/diagnostics";
+import { unplacedError } from "../lib/errors";
 import { LOCALE_NAMES, LOCALES, useT, type Locale, type MessageKey } from "../lib/i18n";
 import { openFolder, openIssue, openLink } from "../lib/ipc";
 import { docsPage } from "../lib/offline";
@@ -86,7 +87,7 @@ export function Settings() {
         <Row label={t("settings.guide")} hint={t("settings.guide.hint")}>
           <button
             type="button"
-            onClick={() => openLink(docsPage("", locale)).catch(console.error)}
+            onClick={() => openLink(docsPage("", locale)).catch((e) => unplacedError(e, t))}
             className={secondaryButton}
             data-guide-open
           >
@@ -106,7 +107,7 @@ export function Settings() {
             </button>
             <button
               type="button"
-              onClick={() => openIssue("idea", "").catch(console.error)}
+              onClick={() => openIssue("idea", "").catch((e) => unplacedError(e, t))}
               className={secondaryButton}
             >
               {t("report.settings.idea")}
@@ -124,12 +125,12 @@ export function Settings() {
           </button>
         </Row>
         <Row label={t("data.logs")} hint={t("data.logs.hint")}>
-          <button type="button" onClick={() => openFolder("logs").catch(console.error)} className={secondaryButton}>
+          <button type="button" onClick={() => openFolder("logs").catch((e) => unplacedError(e, t))} className={secondaryButton}>
             {t("data.open")}
           </button>
         </Row>
         <Row label={t("data.folder")} hint={t("data.folder.hint")}>
-          <button type="button" onClick={() => openFolder("data").catch(console.error)} className={secondaryButton}>
+          <button type="button" onClick={() => openFolder("data").catch((e) => unplacedError(e, t))} className={secondaryButton}>
             {t("data.open")}
           </button>
         </Row>

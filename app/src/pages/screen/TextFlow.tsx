@@ -4,6 +4,7 @@
 import { AlignCenter, AlignLeft, AlignRight, Type } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Field, Segmented, Slider, Toggle } from "../../components/controls";
+import { ErrorText } from "../../components/ErrorText";
 import { useT, type MessageKey } from "../../lib/i18n";
 import { useScreenLimits } from "../../lib/screen";
 import { H, W, toRgba, type Prepared } from "../../lib/screenImport";
@@ -30,7 +31,7 @@ import {
 } from "../../lib/screenText";
 import { useApp } from "../../lib/store";
 import { EditFooter, Hint, PreviewPanel, StudioFrame, UnprovenHint, type Done, type Step } from "./common";
-import { friendlyError } from "../../lib/errors";
+import { inlineError, type InlineError } from "../../lib/errors";
 
 type T = (k: MessageKey) => string;
 
@@ -182,7 +183,7 @@ export function TextFlow({
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [preparing, setPreparing] = useState<{ done: number; total: number } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<InlineError | null>(null);
   const [name, setName] = useState("");
   const autoName = useRef("");
   const abort = useRef<AbortController | null>(null);
@@ -226,7 +227,7 @@ export function TextFlow({
         setPrepared(r);
       }
     } catch (e) {
-      if ((e as Error).name !== "AbortError") setError(friendlyError(e, t));
+      if ((e as Error).name !== "AbortError") setError(inlineError(e, t));
     } finally {
       if (abort.current === ctrl) setPreparing(null);
     }
@@ -343,7 +344,11 @@ export function TextFlow({
           </Hint>
         )}
         <UnprovenHint frames={frames} />
-        {error && <Hint tone="error">{error}</Hint>}
+        {error && (
+          <Hint tone="error">
+            <ErrorText error={error} />
+          </Hint>
+        )}
       </div>
 
       {prepared && (

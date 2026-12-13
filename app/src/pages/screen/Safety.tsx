@@ -19,7 +19,8 @@ import { useT } from "../../lib/i18n";
 import { useLive } from "../../lib/live";
 import { useScreen } from "../../lib/screen";
 import { useActiveKeyboard, useApp } from "../../lib/store";
-import { friendlyError } from "../../lib/errors";
+import { inlineError, type InlineError } from "../../lib/errors";
+import { ErrorText } from "../../components/ErrorText";
 import { DriverBackup, RetryUpload, useItemName } from "./common";
 
 /** When this run started: an incomplete mark older than this is from an
@@ -56,7 +57,7 @@ function ClockPageDialog() {
   const t = useT();
   const ack = useLive((s) => s.ackClock);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<InlineError | null>(null);
   const later = () => useClockAsk.setState({ later: true, open: false });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -72,7 +73,7 @@ function ClockPageDialog() {
       await ack();
       useClockAsk.setState({ open: false });
     } catch (e) {
-      setError(friendlyError(e, t));
+      setError(inlineError(e, t));
       setBusy(false);
     }
   };
@@ -96,7 +97,11 @@ function ClockPageDialog() {
           <span>{t("sc.live.clock.body")}</span>
         </p>
         <p className="pl-[22px] text-[13px] text-ink-2">{t("sc.confirm.clockOnce")}</p>
-        {error && <p className="pl-[22px] text-[13px] text-danger">{error}</p>}
+        {error && (
+          <p className="pl-[22px] text-[13px] text-danger">
+            <ErrorText error={error} />
+          </p>
+        )}
         <div className="flex justify-end gap-2 pt-1">
           <button
             type="button"

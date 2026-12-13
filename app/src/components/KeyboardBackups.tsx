@@ -26,12 +26,13 @@ import {
   type RestoreFlow,
 } from "../lib/aa";
 import { keptKeys, keptWhy, restoredParts, restoreHeldBy, type KeptWhy, type RestoredPart } from "../lib/aaText";
-import { friendlyError } from "../lib/errors";
+import { inlineError, type InlineError } from "../lib/errors";
 import { featureUntested } from "../lib/features";
 import { intlTag, useT, type MessageKey } from "../lib/i18n";
 import { useCornerRight } from "../lib/aaGuide";
 import { useApp } from "../lib/store";
 import { ColorPicker, InfoBar, Toggle } from "./controls";
+import { ErrorText } from "./ErrorText";
 
 const PART: Record<RestoredPart, MessageKey> = {
   base: "aa.rs.part.base",
@@ -69,7 +70,7 @@ export function KeyboardBackups({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const when = useWhen();
   const [list, setList] = useState<KeyboardBackupInfo[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<InlineError | null>(null);
   const flow = useRestore((s) => s.flow);
   const restored = useRestore((s) => s.restored);
   const listVersion = useRestore((s) => s.listVersion);
@@ -93,7 +94,7 @@ export function KeyboardBackups({ kb }: { kb: KeyboardInfo }) {
         setList(l);
         setLoadError(null);
       },
-      (e) => setLoadError(friendlyError(e, t)),
+      (e) => setLoadError(inlineError(e, t)),
     );
     // The text of a failure is fixed when it happens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -135,7 +136,7 @@ export function KeyboardBackups({ kb }: { kb: KeyboardInfo }) {
           }
         />
       )}
-      {loadError && <InfoBar tone="error" title={loadError} />}
+      {loadError && <InfoBar tone="error" title={<ErrorText error={loadError} />} />}
 
       {flow ? (
         <RestoreFlowView
@@ -230,7 +231,7 @@ export function RestoreToast() {
             )}
             <span>{busy ? t("aa.rs.toast.busy") : failed ? t("aa.rs.toast.failed") : t("aa.rs.done.title")}</span>
           </div>
-          {error && <p className="text-[12px] text-ink-2">{error}</p>}
+          {error && <ErrorText className="text-[12px] text-ink-2" error={error} />}
           {!busy && (
             <div className="flex justify-end gap-2">
               <button type="button" className="btn-subtle btn-sm" onClick={() => closeRestore(done ? flow.backup : undefined)}>
@@ -441,7 +442,7 @@ function RestoreFlowView({
         </div>
         {body}
         {busy && <p className="text-[13px] text-ink-2" role="status">{t("aa.rs.cable")}</p>}
-        {flow.step !== "done" && flow.error && <InfoBar tone="error" live title={flow.error} />}
+        {flow.step !== "done" && flow.error && <InfoBar tone="error" live title={<ErrorText error={flow.error} />} />}
         <div className="flex flex-wrap justify-end gap-2 pt-1">{actions}</div>
       </div>
     </section>

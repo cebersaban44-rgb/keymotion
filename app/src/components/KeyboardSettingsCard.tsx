@@ -14,11 +14,12 @@ import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardSettings } from "../bindings/KeyboardSettings";
 import type { KeyboardSettingsState } from "../bindings/KeyboardSettingsState";
 import type { SleepTime } from "../bindings/SleepTime";
-import { friendlyError } from "../lib/errors";
+import { inlineError, type InlineError } from "../lib/errors";
 import { featureState } from "../lib/features";
 import { useAgo, useT, type MessageKey } from "../lib/i18n";
 import { getKeyboardSettings, writeKeyboardSettings } from "../lib/ipc";
 import { InfoBar, Row, Segmented, Toggle } from "./controls";
+import { ErrorText } from "./ErrorText";
 
 const SLEEP: { value: SleepTime; label: MessageKey }[] = [
   { value: "never", label: "kbset.sleep.never" },
@@ -35,7 +36,7 @@ const LOCKS: { key: "lockWindowsKey" | "lockAltF4" | "lockAltTab"; title: Messag
   { key: "lockAltTab", title: "kbset.lock.altTab", desc: "kbset.lock.altTab.hint" },
 ];
 
-type Save = { kind: "idle" | "busy" | "ok" } | { kind: "error"; message: string };
+type Save = { kind: "idle" | "busy" | "ok" } | { kind: "error"; error: InlineError };
 
 /** The card, on a keyboard whose settings page Keymotion knows. Off the
  *  cable it shows what was saved, and how to change it. */
@@ -70,7 +71,7 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
       setSave({ kind: "ok" });
     } catch (e) {
       setRecord(before);
-      setSave({ kind: "error", message: friendlyError(e, t) });
+      setSave({ kind: "error", error: inlineError(e, t) });
     }
   };
 
@@ -132,7 +133,7 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
         ))}
       </div>
       <p className="mt-2 text-[12px] text-ink-3" aria-live="polite" data-kbset-status={save.kind}>
-        {save.kind === "error" ? <span className="text-danger">{save.message}</span> : status}
+        {save.kind === "error" ? <ErrorText className="text-danger" error={save.error} /> : status}
       </p>
     </section>
   );

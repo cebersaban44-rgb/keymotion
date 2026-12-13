@@ -6,7 +6,8 @@ import { useT } from "../lib/i18n";
 import { closeWindow } from "../lib/ipc";
 import { useActiveKeyboard } from "../lib/store";
 import type { UnsavedItem } from "../lib/unsaved";
-import { friendlyError } from "../lib/errors";
+import { inlineError, type InlineError } from "../lib/errors";
+import { ErrorText } from "./ErrorText";
 
 /**
  * Shown when the window is closed with changes not stored on the keyboard:
@@ -25,7 +26,7 @@ export function UnsavedDialog({ items, onCancel }: { items: UnsavedItem[]; onCan
   // Only writes already running: nothing to save, only to wait for.
   const writing = items.every((i) => i.running);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<InlineError | null>(null);
   const primary = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   // Focus once, when the dialog opens: the target is decided by the first
@@ -53,7 +54,7 @@ export function UnsavedDialog({ items, onCancel }: { items: UnsavedItem[]; onCan
       for (const item of items) await item.save();
       await closeWindow();
     } catch (e) {
-      setError(friendlyError(e, t));
+      setError(inlineError(e, t));
       setBusy(false);
     }
   };
@@ -116,7 +117,7 @@ export function UnsavedDialog({ items, onCancel }: { items: UnsavedItem[]; onCan
           {error && (
             <p role="alert" className="flex items-start gap-2 text-[13px] text-danger">
               <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-              {error}
+              <ErrorText error={error} />
             </p>
           )}
         </div>
