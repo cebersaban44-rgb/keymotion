@@ -346,6 +346,7 @@ export async function dismissSettingsResets(): Promise<void> {
 
 // Browser-only: `?fw=1.07` plays a keyboard on untested firmware.
 const mockFirmware = () => new URLSearchParams(location.search).get("fw") ?? "1.06";
+const mockBattery = () => Number(new URLSearchParams(location.search).get("battery") ?? 94);
 let mockConfirmedFirmware: string | null = null;
 function mockFirmwareCheck() {
   const fw = mockFirmware();
@@ -1632,11 +1633,12 @@ function mockKeyboardsBare(): KeyboardInfo[] {
       bleAddress: usb || dongle ? null : "AA:BB:CC:DD:EE:FF",
       bleConnected: !usb && !dongle && !away,
       link: dongle ? link : undefined,
+      // `?battery=12`: a low battery over Bluetooth or the receiver (the amber level).
       battery: answering
-        ? { percent: 87, readAtMs: Date.now() - 50_000 }
+        ? { percent: mockBattery(), readAtMs: Date.now() - 50_000 }
         : usb || dongle
           ? null
-          : { percent: 94, readAtMs: Date.now() - (away ? 12 * 60_000 : 40_000) },
+          : { percent: mockBattery(), readAtMs: Date.now() - (away ? 12 * 60_000 : 40_000) },
       geometry: ak980Geometry as GeometryInfo,
       featureStates: [],
     },

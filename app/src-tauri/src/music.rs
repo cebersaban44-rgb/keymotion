@@ -556,11 +556,13 @@ struct Heard {
 }
 
 impl Ears {
-    fn listen(&mut self, now: f64, sensitivity: u16) -> Heard {
+    /// `output`: the chosen output's id (`MusicSettings::output`).
+    fn listen(&mut self, now: f64, sensitivity: u16, output: Option<&str>) -> Heard {
         let capture = self.capture.get_or_insert_with(|| {
             tracing::debug!("music mode listens to the sound output");
             Capture::new()
         });
+        capture.choose(output.map(str::to_string));
         if now >= self.next_refresh {
             self.next_refresh = now + AUDIO_REFRESH_MS;
             match &mut self.audio {
@@ -601,7 +603,10 @@ impl Ears {
                 levels
             }
         };
-        let muted = self.audio.as_mut().and_then(Audio::speakers).is_some_and(|v| v.muted || v.level <= 0.0);
+        // Windows' mute is the default speakers': it says nothing about
+        // another output chosen (its own silence does).
+        let muted = output.is_none()
+            && self.audio.as_mut().and_then(Audio::speakers).is_some_and(|v| v.muted || v.level <= 0.0);
         Heard { sound: poll.state, levels, muted, wait: if open { TICK } else { capture.wait() } }
     }
 
@@ -754,7 +759,7 @@ impl MusicHandle {
         };
         let game = (settings.pause_in_games && in_front) || quiet;
         let on_keys = settings.enabled && usb.is_some() && !game;
-        let heard = (on_keys || watched).then(|| ears.listen(now, settings.sensitivity));
+        let heard = (on_keys || watched).then(|| ears.listen(now, settings.sensitivity, settings.output.as_deref()));
         if heard.is_none() {
             ears.close();
         }

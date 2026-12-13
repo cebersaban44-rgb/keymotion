@@ -75,7 +75,14 @@ are only on GitHub. A change that concerns only one of them says so.
   Windows describes the model), which features the keyboard you use can use
   and why not the others, a feature you couldn't use and why, and each test
   guide answer. See the [privacy policy](PRIVACY.md#usage-data).
-
+- **Low battery warning:** away from the cable, Keymotion tells you with a
+  Windows notification when the keyboard's battery reaches 15% and again at
+  5%. Its icon next to the clock gets an amber dot, and the Overview shows the
+  level in amber with **low**. It warns again after the keyboard was charged
+  above 20%.
+- **Sound output for music mode:** the lights can follow one output you
+  choose, such as your headphones, instead of the one Windows uses. If it's
+  unplugged, they follow Windows' output until it's back.
 - **New versions reach everyone in steps:** the update check now asks
   Keymotion's own service first, which can let a new version reach a share of
   computers before the rest, and goes to GitHub directly when that service

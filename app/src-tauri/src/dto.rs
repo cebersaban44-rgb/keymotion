@@ -1110,12 +1110,42 @@ pub struct TrayTexts {
     /// Its line when the app installed the update by itself.
     pub notice_installed_auto: String,
     pub notice_whats_new: String,
+    /// The keyboard's battery is low (15 % or less): the notification's
+    /// title and line (`{model}`, `{n}`).
+    #[serde(default = "default_battery_low_title")]
+    pub battery_low_title: String,
+    #[serde(default = "default_battery_low_body")]
+    pub battery_low_body: String,
+    /// Almost empty (5 % or less).
+    #[serde(default = "default_battery_empty_title")]
+    pub battery_empty_title: String,
+    #[serde(default = "default_battery_empty_body")]
+    pub battery_empty_body: String,
+    /// Added to the icon's tooltip while the battery is low. `{n}`.
+    #[serde(default = "default_battery_low_tooltip")]
+    pub battery_low_tooltip: String,
     /// Keyboard models' names in the UI language, by model id, for the
     /// models sold under another name there (Chinese: 黑爵 AK980 V2（带屏版）).
     /// A model not listed keeps its model file's name.
     #[serde(default)]
     #[ts(type = "Record<string, string>")]
     pub model_names: std::collections::BTreeMap<String, String>,
+}
+
+fn default_battery_low_title() -> String {
+    "Keyboard battery low".into()
+}
+fn default_battery_low_body() -> String {
+    "{model}: {n}%. Plug in the cable to charge it.".into()
+}
+fn default_battery_empty_title() -> String {
+    "Keyboard battery almost empty".into()
+}
+fn default_battery_empty_body() -> String {
+    "{model}: {n}%. Plug in the cable.".into()
+}
+fn default_battery_low_tooltip() -> String {
+    "keyboard battery {n}%".into()
 }
 
 /// Until the UI has sent its words (a start with Windows, before the page
@@ -1172,6 +1202,11 @@ impl Default for TrayTexts {
             notice_installed_title: s("Keymotion {version} installed"),
             notice_installed_auto: s("It updated by itself while the computer wasn't in use."),
             notice_whats_new: s("What's new"),
+            battery_low_title: default_battery_low_title(),
+            battery_low_body: default_battery_low_body(),
+            battery_empty_title: default_battery_empty_title(),
+            battery_empty_body: default_battery_empty_body(),
+            battery_low_tooltip: default_battery_low_tooltip(),
             model_names: Default::default(),
         }
     }
@@ -2625,6 +2660,23 @@ pub struct MusicSettings {
     pub pause_in_games: bool,
     /// Light brightness in the keyboard's own steps, 1–5.
     pub brightness: u8,
+    /// The sound output the lights follow, by Windows' id; `None`: the one
+    /// Windows uses (it follows a switch). While the chosen one is not
+    /// there, the one Windows uses is heard.
+    pub output: Option<String>,
+}
+
+/// A sound output music mode can follow (`music_outputs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MusicOutput {
+    /// Windows' id: what `MusicSettings.output` takes.
+    pub id: String,
+    /// The name Windows shows ("Speakers (Realtek Audio)").
+    pub name: String,
+    /// The one Windows uses now.
+    pub default: bool,
 }
 
 impl Default for MusicSettings {
@@ -2641,6 +2693,7 @@ impl Default for MusicSettings {
             silence: MusicSilence::default(),
             pause_in_games: true,
             brightness: 4,
+            output: None,
         }
     }
 }

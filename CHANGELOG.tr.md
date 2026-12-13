@@ -75,7 +75,14 @@ ilgilendiren bir değişiklik bunu belirtir.
   kullanılabildiği ve diğerlerinin neden kullanılamadığı, kullanamadığınız
   bir özellik ve nedeni, deneme rehberindeki her cevap. Bkz. [gizlilik
   politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/#kullanım-verisi).
-
+- **Düşük pil uyarısı:** kablo takılı değilken klavyenin pili %15'e indiğinde
+  ve yeniden %5'te Keymotion bunu bir Windows bildirimiyle söyler. Saatin
+  yanındaki simgesinde sarı bir nokta görünür; Genel bakış pil düzeyini sarı
+  ve **azaldı** diye gösterir. Klavye %20'nin üstüne şarj edilince yeniden
+  uyarabilir.
+- **Müzik modu için ses çıkışı:** ışıklar Windows'un kullandığı çıkış yerine
+  seçtiğiniz bir çıkışı, örneğin kulaklığınızı izleyebilir. O çıkarılırsa
+  geri takılana kadar Windows'un çıkışını izler.
 - **Yeni sürümler herkese adım adım ulaşır:** güncelleme denetimi artık
   önce Keymotion'ın kendi hizmetine sorar; hizmet yeni bir sürümü önce
   bilgisayarların bir kısmına ulaştırabilir. Hizmete ulaşılamazsa denetim
