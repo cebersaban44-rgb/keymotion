@@ -1,6 +1,6 @@
 ---
 title: Bir şey ters giderse
-description: AJAZZ AK980 PRO'nun fabrika ekran animasyonunu, tuş düzenini ve ışıklarını geri getirme, yarım kalan yüklemeyi tamamlama ve Keymotion klavyeyi bulamadığında yapılacaklar.
+description: Klavyenizin fabrika ekran animasyonunu, tuş düzenini ve ışıklarını geri getirme, yarım kalan yüklemeyi tamamlama ve Keymotion onu bulamazsa yapılacaklar.
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
@@ -9,7 +9,7 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 Keymotion'ın klavyede değiştirdiği hemen her şeyi uygulamanın içinden geri alabilirsiniz. Bu sayfada sık karşılaşılan durumlar sırayla anlatılıyor; sonunda da işe yaramazsa nereye danışabileceğiniz yazıyor.
 
 <Aside type="note" title="USB kablosu gerekir">
-Bu sayfada klavyeyi değiştiren her adım yalnızca USB kablosuyla çalışır. Klavyenin arkasındaki anahtar ortada olmalıdır.
+Bu sayfada klavyeyi değiştiren her adım yalnızca USB kablosuyla çalışır (klavyede bağlantı anahtarı varsa USB'ye alın).
 </Aside>
 
 ## Fabrika ekran animasyonunu geri getirme
@@ -157,7 +157,7 @@ Keymotion yüklemenin yarıda kaldığını söyler ve bunu unutmaz:
 
 <Steps>
 
-1. Kabloyu yeniden takın ve arkadaki anahtarı USB konumuna alın.
+1. USB kablosunu yeniden takın (klavyede bağlantı anahtarı varsa USB'ye alın).
 2. Ekran sayfasında ya da bildirimde **Yeniden yükle**'ye tıklayın.
 3. Açılan pencerede **Yükle**'ye tıklayın.
 
@@ -189,7 +189,7 @@ Bilgisayar bir tuş basılıymış gibi davranıyorsa, örneğin Ctrl basılı g
 <Steps>
 
 1. Makroyu oynatan tuşa bir kez daha basın.
-2. İşe yaramazsa klavyenin arkasındaki anahtarı 2.4G'ye alın, bir saniye bekleyin ve ortadaki USB konumuna geri getirin. Klavye bağlantısını yeniden başlatır ve bütün tuşları bırakır.
+2. AK980 PRO'da bu işe yaramazsa klavyenin arkasındaki anahtarı 2.4G'ye alın, bir saniye bekleyin ve ortadaki USB konumuna geri getirin. Klavye bağlantısını yeniden başlatır ve bütün tuşları bırakır.
 
 </Steps>
 
@@ -206,7 +206,7 @@ Klavye yokken Keymotion **Klavyenizi bağlayın** başlığını ve "Klavye aran
 <Steps>
 
 1. USB-C kablosunu klavyeye ve bilgisayarınıza takın.
-2. Klavyenin arkasındaki anahtarı USB konumuna getirin.
+2. Klavyenin bağlantı anahtarı varsa USB konumuna getirin.
 3. Keymotion birkaç saniye içinde klavyeyi kendiliğinden bulur.
 
 </Steps>
@@ -214,7 +214,7 @@ Klavye yokken Keymotion **Klavyenizi bağlayın** başlığını ve "Klavye aran
 Klavye yine görünmüyorsa:
 
 - Başka bir kablo ya da başka bir USB girişi deneyin.
-- Anahtara bakın. Anahtar 2.4G ya da BT konumundayken klavye kablosuz çalışır; Keymotion o zaman yalnızca saatini ve ışık efektini değiştirebilir, o da yalnızca 2.4G'de. Bluetooth'ta **Işıklar**, **Tuş atama**, **Makrolar** ve **Ekran** sayfalarında **Bluetooth'tayken değiştirilemez**, tuşları canlı yakan sayfalarda **Bu bağlantıda yok** yazar. 2.4G'de **Tuş atama** ve **Makrolar** "Şimdi düzenleyebilirsiniz. Kaydetmek için kabloyu takın ve arkadaki anahtarı USB konumuna alın." der. Ayrıntılar [Bağlantı](/keymotion/tr/guide/connection/) sayfasında.
+- Klavyede bağlantı anahtarı varsa ona bakın. Anahtar 2.4G ya da BT konumundayken klavye kablosuz çalışır; Keymotion o zaman yalnızca saatini ve ışık efektini değiştirebilir, o da yalnızca 2.4G'de. Bluetooth'ta **Işıklar**, **Tuş atama**, **Makrolar** ve **Ekran** sayfalarında **Bluetooth'tayken değiştirilemez**, tuşları canlı yakan sayfalarda **Bu bağlantıda yok** yazar. 2.4G'de **Tuş atama** ve **Makrolar** "Şimdi düzenleyebilirsiniz. Kaydetmek için kabloyu takın ve arkadaki anahtarı USB konumuna alın." der. Ayrıntılar [Bağlantı](/keymotion/tr/guide/connection/) sayfasında.
 - Keymotion **Bu klavyeyi henüz tanımıyoruz** diyorsa tanımadığı bir klavye bulmuştur ve ona hiçbir şey göndermez. [Klavyeniz](/keymotion/tr/help/keyboards/) sayfasına bakın.
 - Keymotion "Bu klavyenin yazılımı tanınmadı, bu yüzden ona komut gönderilmedi." diyorsa lütfen [bize bildirin](#nereye-danışabilirsiniz).
 

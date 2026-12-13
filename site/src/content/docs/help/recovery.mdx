@@ -1,6 +1,6 @@
 ---
 title: If something goes wrong
-description: Put back the AJAZZ AK980 PRO's factory screen animation, key layout and lighting, finish an interrupted upload, and what to do when Keymotion can't find the keyboard.
+description: Put back your keyboard's factory screen animation, key layout and lighting, finish an interrupted upload, and what to do when Keymotion can't find it.
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
@@ -9,7 +9,7 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 Almost everything Keymotion changes on the keyboard can be put back from inside the app. This page goes through the common cases, then says where to ask when it doesn't help.
 
 <Aside type="note" title="Needs the USB cable">
-Everything on this page that changes the keyboard works only over the USB cable, with the switch on the back of the keyboard in the middle.
+Everything on this page that changes the keyboard works only over the USB cable (if the keyboard has a connection switch, set it to USB).
 </Aside>
 
 ## Put the factory screen animation back
@@ -157,7 +157,7 @@ Keymotion says "The upload stopped before it finished" and remembers it:
 
 <Steps>
 
-1. Plug the cable back in and set the switch on the back to the middle.
+1. Plug the USB cable back in (if the keyboard has a connection switch, set it to USB).
 2. Click **Upload again**, on the Screen page or in the notice.
 3. Click **Upload** in the window that opens.
 
@@ -189,7 +189,7 @@ If the computer acts as if a key were held, for example the mouse wheel zooms or
 <Steps>
 
 1. Press the key that plays the macro once more.
-2. If that doesn't help, move the switch on the back of the keyboard to 2.4G, wait a second, and move it back to the middle, the USB position. The keyboard restarts its connection and lets go of every key.
+2. On the AK980 PRO, if that doesn't help, move the switch on the back of the keyboard to 2.4G, wait a second, and move it back to the middle, the USB position. The keyboard restarts its connection and lets go of every key.
 
 </Steps>
 
@@ -206,7 +206,7 @@ While there's no keyboard, Keymotion shows **Connect your keyboard** and "Lookin
 <Steps>
 
 1. Plug the USB-C cable into the keyboard and into your computer.
-2. Set the switch on the back of the keyboard to the middle, the USB position.
+2. If the keyboard has a connection switch, set it to USB.
 3. Keymotion finds the keyboard by itself within a few seconds.
 
 </Steps>
@@ -214,7 +214,7 @@ While there's no keyboard, Keymotion shows **Connect your keyboard** and "Lookin
 If it still doesn't appear:
 
 - Try another cable or another USB port.
-- Check the switch. With the switch on 2.4G or BT, the keyboard works wirelessly, and Keymotion can change only its clock and lighting effects, and only on 2.4G. Over Bluetooth, the **Lighting**, **Key mapping**, **Macros** and **Screen** pages say **Can't be changed over Bluetooth**, and the pages that light the keys live say **Not on this connection**. Over 2.4G, **Key mapping** and **Macros** say "You can edit now. To save, connect the cable and set the switch on the back to the middle." See [Connection](/keymotion/guide/connection/).
+- If the keyboard has a connection switch, check it. With the switch on 2.4G or BT, the keyboard works wirelessly, and Keymotion can change only its clock and lighting effects, and only on 2.4G. Over Bluetooth, the **Lighting**, **Key mapping**, **Macros** and **Screen** pages say **Can't be changed over Bluetooth**, and the pages that light the keys live say **Not on this connection**. Over 2.4G, **Key mapping** and **Macros** say "You can edit now. To save, connect the cable and set the switch on the back to the middle." See [Connection](/keymotion/guide/connection/).
 - If Keymotion shows **We don't know this keyboard yet**, it found a keyboard it doesn't know. Nothing is sent to it. See [Your keyboard](/keymotion/help/keyboards/).
 - If Keymotion says "This keyboard's firmware wasn't recognized, so no commands were sent to it", please [report it](#where-to-ask-for-help).
 
