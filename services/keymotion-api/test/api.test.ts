@@ -26,8 +26,15 @@ describe("events", () => {
   });
 
   it("refuses unknown names, features, fields and devices", () => {
-    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "keystrokes" }] }).ok).toBe(false);
-    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "feature", feature: "not.a.feature" }] }).ok).toBe(false);
+    // A name or feature id this Worker doesn't know is left out, never stored; the rest is kept.
+    const newer = checkEvents({
+      v: 1, ...app, consent: "yes",
+      events: [{ name: "keystrokes" }, { name: "feature", feature: "not.a.feature" }, { name: "active", value: "known" }],
+    });
+    expect(newer.ok && newer.value.events).toEqual([{ name: "active", value: "known" }]);
+    expect(newer.skipped).toBe(2);
+    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "has spaces" }] }).ok).toBe(false);
+    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "feature", feature: "C:\\Users\\x" }] }).ok).toBe(false);
     expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "feature" }] }).ok).toBe(false);
     expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "active", path: "C:\\Users\\x" }] }).ok).toBe(false);
     expect(checkEvents({ v: 1, ...app, consent: "yes", user: "x", events: [{ name: "active" }] }).ok).toBe(false);
