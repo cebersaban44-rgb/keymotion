@@ -14,6 +14,16 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Eklenenler
 
+- **AK980 PRO'nun 2.4 GHz alıcısıyla:** Keymotion artık alıcı üzerinden
+  klavyenin orada olup olmadığını soruyor; kenar çubuğu, Genel bakış ve
+  Bağlantı sayfası bunu gösteriyor: klavye yanıt verince yeşil noktayla
+  **2.4 GHz alıcı**, kapalıyken, uzaktayken ya da başka bir bağlantıdayken
+  **yanıt yok**. Klavye bağlanınca Keymotion kendiliğinden yeniden soruyor.
+  Klavye yanıt verirken pil düzeyi (dakikada bir okunur) ve klavye yazılımının
+  sürümü görünüyor. Diğer ayarlar şimdilik USB kablosuyla. 2.4 GHz ölçümleriyle
+  (#242 numaralı katkısı) başlangıç noktası olan
+  [@Extrautior](https://github.com/Extrautior)'a teşekkürler; her komut kendi
+  klavyemizde yeniden ölçüldü.
 - **Klavye ayarları:** Bağlantı sayfasındaki yeni kartla klavyenin ne kadar
   sonra uyuyacağını (hiç, 1, 5 ya da 30 dakika) ve tuşlara ne kadar hızlı
   tepki vereceğini (1–5 seviye) seçebilirsiniz. Ayarlar klavyeye kaydedilir;
@@ -163,9 +173,12 @@ ilgilendiren bir değişiklik bunu belirtir.
   alıp geri getirmeyi anlatır.
 - **Makro kaydedici:** Windows tuşu ve onunla birlikte basılan tuşlar artık
   kaydedilmiyor; sayfa da bunu söylüyordu.
-- **Tek hata mesajı, ne yapılacağıyla:** başarısız bir kayıt bunu bir kez,
-  alttaki çubukta, ne denenebileceğiyle söyler; beklenmeyen bir hatada köşede
-  ikinci bir kart yerine çubukta **Sorunu bildir** bağlantısı vardır.
+- **Tek hata mesajı, ne yapılacağıyla:** başarısız bir işlem bunu bir kez,
+  yapıldığı yerde (alttaki kaydetme çubuğu, bir kart, bir pencere, sayfadaki
+  mesaj), ne denenebileceğiyle söyler; beklenmeyen bir hatada köşede ikinci
+  bir kart yerine orada **Sorunu bildir** bağlantısı vardır. Köşedeki kart
+  yalnız bunu söyleyecek yeri olmayan bir tıklama için kalır (örneğin
+  **Klasörde göster**).
 - **Makro belleği (3.01 yazılımı):** Makrolar sayfası artık sabit 512 baytla
   saymıyor. Klavyenin bildirdiği belleği, en çok bir flaş sayfası kadarını
   (3.01 yazılımında 624 bayt) kullanıyor; orada bir makro 155 adıma kadar

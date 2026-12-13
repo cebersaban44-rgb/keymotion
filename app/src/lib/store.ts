@@ -145,14 +145,15 @@ export function useNarrowWindow(): boolean {
 /**
  * Which entry to show when the app sees the keyboard more than one way,
  * lowest first (the backend's `KeyboardInfo::focus_rank`, which the tray
- * follows): the cable; Bluetooth while the keyboard says it is connected;
- * the 2.4 GHz receiver, which shows up whether or not a keyboard is on
- * behind it; Bluetooth not known to be connected.
+ * follows): the cable; the 2.4 GHz receiver while the keyboard answers
+ * behind it, or Bluetooth while the keyboard says it is connected; the
+ * receiver not asked yet; the receiver nothing answers behind; Bluetooth
+ * not known to be connected.
  */
 export function focusRank(k: KeyboardInfo): number {
   if (k.connection === "usb") return 0;
-  if (k.connection === "bluetooth") return k.bleConnected ? 1 : 3;
-  return 2;
+  if (k.connection === "bluetooth") return k.bleConnected ? 1 : 4;
+  return k.link === "answering" ? 1 : k.link === "silent" ? 3 : 2;
 }
 
 /** The keyboard the UI is focused on (focusRank). */

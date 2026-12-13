@@ -6,9 +6,10 @@ import { getClockStatus, onClockChanged, setClockAuto, syncClock } from "../lib/
 import { intlTag, useAgo, useT } from "../lib/i18n";
 import { useApp } from "../lib/store";
 import { Toggle } from "./controls";
-import { friendlyError } from "../lib/errors";
+import { inlineError, type InlineError } from "../lib/errors";
+import { ErrorText } from "./ErrorText";
 
-type SyncState = { kind: "idle" | "busy" | "ok" } | { kind: "error"; message: string };
+type SyncState = { kind: "idle" | "busy" | "ok" } | { kind: "error"; error: InlineError };
 
 /**
  * Keyboard clock: when it was last set, a manual sync, and the automatic
@@ -16,7 +17,18 @@ type SyncState = { kind: "idle" | "busy" | "ok" } | { kind: "error"; message: st
  * way; the card then explains how to enable it. `blocked`: why nothing is
  * written to the keyboard now (an "AA" keyboard Keymotion only reads).
  */
-export function ClockCard({ usb, blocked = null, aa = false }: { usb: boolean; blocked?: string | null; aa?: boolean }) {
+export function ClockCard({
+  usb,
+  blocked = null,
+  aa = false,
+  radio = false,
+}: {
+  usb: boolean;
+  blocked?: string | null;
+  aa?: boolean;
+  /** The clock is set over the 2.4 GHz receiver too (the registry). */
+  radio?: boolean;
+}) {
   const t = useT();
   const ago = useAgo();
   const locale = useApp((s) => s.locale);
@@ -40,7 +52,7 @@ export function ClockCard({ usb, blocked = null, aa = false }: { usb: boolean; b
       setStatus(await syncClock());
       setSync({ kind: "ok" });
     } catch (e) {
-      setSync({ kind: "error", message: friendlyError(e, t) });
+      setSync({ kind: "error", error: inlineError(e, t) });
     }
   };
 
@@ -48,7 +60,7 @@ export function ClockCard({ usb, blocked = null, aa = false }: { usb: boolean; b
     try {
       setStatus(await setClockAuto(on));
     } catch (e) {
-      setSync({ kind: "error", message: friendlyError(e, t) });
+      setSync({ kind: "error", error: inlineError(e, t) });
     }
   };
 
@@ -77,14 +89,14 @@ export function ClockCard({ usb, blocked = null, aa = false }: { usb: boolean; b
         </p>
         <div aria-live="polite" className="text-[12px]">
           {sync.kind === "ok" && <span className="text-ok">{t("clock.synced")}</span>}
-          {sync.kind === "error" && <span className="text-danger">{sync.message}</span>}
+          {sync.kind === "error" && <ErrorText className="text-danger" error={sync.error} />}
         </div>
       </div>
 
       <div className="flex shrink-0 items-center gap-3">
         <div className="text-right">
           <div className="text-[13px] font-medium">{t("clock.auto")}</div>
-          <div className="max-w-[26ch] text-[11px] leading-snug text-ink-3">{t("clock.autoHint")}</div>
+          <div className="max-w-[26ch] text-[11px] leading-snug text-ink-3">{t(radio ? "clock.autoHint.radio" : "clock.autoHint")}</div>
         </div>
         <Toggle
           label={t("clock.auto")}

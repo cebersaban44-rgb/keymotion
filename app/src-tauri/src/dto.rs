@@ -158,6 +158,19 @@ pub struct Battery {
     pub read_at_ms: u64,
 }
 
+/// Whether the keyboard behind the 2.4 GHz receiver answers (receiver.rs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum ReceiverLink {
+    /// Not asked yet, or asking now.
+    Checking,
+    /// It answered: on the radio.
+    Answering,
+    /// No answer, twice: off, out of reach, or on another connection.
+    Silent,
+}
+
 /// How long the keyboard waits without a key press before it sleeps (the
 /// settings page, `04 17`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -723,6 +736,10 @@ pub struct KeyboardInfo {
     pub ble_address: Option<String>,
     /// Bluetooth only: the paired keyboard says it is connected right now.
     pub ble_connected: bool,
+    /// 2.4 GHz receiver only: whether the keyboard behind it answers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub link: Option<ReceiverLink>,
     pub battery: Option<Battery>,
     pub geometry: Option<GeometryInfo>,
     /// On the cable, a keyboard nobody tried yet or on a new firmware:
@@ -787,6 +804,7 @@ impl KeyboardInfo {
             // collections tell: Windows lists them only while connected.
             ble_connected: k.connection == ConnectionKind::Bluetooth
                 && k.ble.as_ref().map_or(k.standard_collections > 0, |b| b.connected),
+            link: None,
             battery,
             geometry: m.geometry.as_ref().map(GeometryInfo::from_model),
             trial: None,
@@ -794,17 +812,17 @@ impl KeyboardInfo {
         }
     }
 
-    /// Which entry the app shows when it sees the keyboard more than one
-    /// way, lowest first: the cable; Bluetooth while the keyboard says it
-    /// is connected; the 2.4 GHz receiver, which shows up whether or not a
-    /// keyboard is on behind it (nothing is sent to it yet, so nothing
-    /// tells); Bluetooth not known to be connected. The tray follows it, and
-    /// the UI's `useActiveKeyboard` (lib/store.ts) does the same.
-    /// In use now: on the cable or the receiver, or over Bluetooth while
-    /// Windows sees it connected. A paired keyboard that is away (another
-    /// channel, asleep, off) is listed too, but is not here.
+    /// In use now: on the cable, over the 2.4 GHz receiver while the
+    /// keyboard answers behind it, or over Bluetooth while Windows sees it
+    /// connected. A paired keyboard that is away (another channel, asleep,
+    /// off), or one that doesn't answer behind the receiver, is listed too,
+    /// but is not here.
     pub fn present(&self) -> bool {
-        self.connection != Connection::Bluetooth || self.ble_connected
+        match self.connection {
+            Connection::Usb => true,
+            Connection::Dongle => self.link == Some(ReceiverLink::Answering),
+            Connection::Bluetooth => self.ble_connected,
+        }
     }
 
     /// Its connection as usage data counts it (Konu 5b.5), while present.
@@ -817,12 +835,20 @@ impl KeyboardInfo {
         })
     }
 
+    /// Which entry the app shows when it sees the keyboard more than one
+    /// way, lowest first: the cable; the 2.4 GHz receiver while the
+    /// keyboard answers behind it, or Bluetooth while the keyboard says it
+    /// is connected; the receiver not asked yet; the receiver the keyboard
+    /// does not answer behind; Bluetooth not known to be connected. The
+    /// tray follows it, and the UI's `useActiveKeyboard` (lib/store.ts) does
+    /// the same.
     pub fn focus_rank(&self) -> u8 {
-        match (self.connection, self.ble_connected) {
-            (Connection::Usb, _) => 0,
-            (Connection::Bluetooth, true) => 1,
-            (Connection::Dongle, _) => 2,
-            (Connection::Bluetooth, false) => 3,
+        match (self.connection, self.ble_connected, self.link) {
+            (Connection::Usb, ..) => 0,
+            (Connection::Dongle, _, Some(ReceiverLink::Answering)) | (Connection::Bluetooth, true, _) => 1,
+            (Connection::Dongle, _, None | Some(ReceiverLink::Checking)) => 2,
+            (Connection::Dongle, _, Some(ReceiverLink::Silent)) => 3,
+            (Connection::Bluetooth, false, _) => 4,
         }
     }
 }
@@ -912,8 +938,12 @@ mod tests {
         );
         // One entry per connection, as before: what each mode offers.
         let modes: Vec<(Connection, usize)> = info.modes.iter().map(|m| (m.connection, m.features.len())).collect();
-        // The cable's seven include the settings page (`options`).
-        assert_eq!(modes, vec![(Connection::Usb, 7), (Connection::Dongle, 0), (Connection::Bluetooth, 1)]);
+        // The cable's seven include the settings page (`options`). Over the
+        // receiver: what the registry offers there (the battery, and the
+        // clock and the effect once verified).
+        let receiver = kb_core::app_capabilities(found[0].model, kb_devices::ConnectionKind::Dongle).len();
+        assert!(receiver >= 1, "the battery is read over the receiver");
+        assert_eq!(modes, vec![(Connection::Usb, 7), (Connection::Dongle, receiver), (Connection::Bluetooth, 1)]);
 
         let json = serde_json::to_value(&info).unwrap();
         assert_eq!(json["protocol"], "sonix-ff13");

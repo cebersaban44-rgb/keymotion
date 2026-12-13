@@ -90,6 +90,11 @@ const RULES: Rule[] = [
   [/another program is using the keyboard \(openrgb\)/i, "err.conflict.openrgb"],
   [/another program is using the keyboard \(kb-cli\)/i, "err.conflict.kb"],
   [/untested keyboard firmware/i, "err.untested"],
+  // The 2.4 GHz receiver (receiver.rs).
+  [/does not answer through the 2\.4 ghz receiver/i, "err.rx.silent"],
+  [/not available over the 2\.4 ghz receiver/i, "err.rx.notOffered"],
+  [/behind the 2\.4 ghz receiver is not this model/i, "err.rx.other"],
+  [/too many writes through the 2\.4 ghz receiver/i, "err.rx.tooMany"],
   [/write cancelled by the user/i, "err.cancelled"],
   // Profiles and profile files (profiles.rs). A load's own failure reads
   // "profile part failed (keymap): …" and falls through to its cause.
@@ -183,4 +188,13 @@ export function errorRule(raw: string): { key: MessageKey; vars?: MessageVars } 
   if (!hit) return { key: "err.generic" };
   const vars = hit[2]?.(raw);
   return vars ? { key: hit[1], vars } : { key: hit[1] };
+}
+
+/** What a failed action's own line offers for reporting: the backend's
+ *  text when the error was unexpected (its "Report the problem" link sends
+ *  it), nothing for an expected one (a busy keyboard, a refusal, a wrong
+ *  file). Said where the user acted, an error never also raises the
+ *  corner card (lib/errors.ts `inlineError`). */
+export function reportText(raw: string): string | null {
+  return EXPECTED.has(errorRule(raw).key) ? null : raw;
 }

@@ -37,6 +37,7 @@ mod now_playing;
 mod official_driver;
 mod pomodoro;
 mod profiles;
+mod receiver;
 mod recognition;
 mod recur;
 mod reminders;

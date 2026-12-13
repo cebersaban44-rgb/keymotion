@@ -16,6 +16,16 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Added
 
+- **The AK980 PRO over its 2.4 GHz receiver:** Keymotion now asks the
+  keyboard through the receiver whether it is there, and the sidebar, the
+  Overview and the Connection page say so: **2.4 GHz receiver** with a green
+  dot once it answers, **no answer** when it is turned off, too far away or
+  set to another connection. Keymotion asks again by itself when the
+  keyboard connects. While it answers, you see its battery level, read
+  every minute, and its firmware version. Other settings still need the USB
+  cable for now. Thanks to [@Extrautior](https://github.com/Extrautior),
+  whose 2.4 GHz measurements (pull request #242) were the starting point;
+  each command was measured again on our own keyboard.
 - **Keyboard settings:** a new card on the Connection page sets how soon the
   keyboard sleeps (never, 1, 5 or 30 minutes), how quickly it responds to
   keys (levels 1–5). They are saved on the keyboard, so they work with Keymotion closed. A choice is saved the moment you make it, and the
@@ -162,9 +172,11 @@ are only on GitHub. A change that concerns only one of them says so.
   back.
 - **Macro recorder:** the Windows key, and keys pressed together with it,
   are no longer recorded, as the page says.
-- **One error message, with what to do:** a save that fails says so once,
-  in the bar at the bottom, with what to try; an unexpected one has **Report
-  the problem** right there instead of a second card in the corner.
+- **One error message, with what to do:** an action that fails says so once,
+  where you did it (the save bar at the bottom, a card, a dialog, a page's
+  message), with what to try; an unexpected error has **Report the problem**
+  right there instead of a second card in the corner. The corner card is
+  left for a click that has no place to say it, such as **Show in folder**.
 - **Macro memory (firmware 3.01):** the Macros page no longer counts with a
   fixed 512 bytes. It uses the memory the keyboard reports, up to one flash
   page (624 bytes on firmware 3.01), so a macro can have up to 155 steps

@@ -8,7 +8,7 @@ description: The switch on the back of the AJAZZ AK980 PRO, the USB cable, and w
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-The AJAZZ AK980 PRO connects to your computer in three ways. You can type over all three, but Keymotion changes the keyboard's settings only over the USB cable.
+The AJAZZ AK980 PRO connects to your computer in three ways. You can type over all three. Keymotion changes the keyboard's settings only over the USB cable; over the 2.4 GHz receiver and Bluetooth, it reads the battery level.
 
 ## The switch on the back
 
@@ -36,6 +36,26 @@ Keymotion notices when you plug the keyboard in, unplug it or move the switch, s
 Settings need both: the cable plugged in, and the switch in the middle. If the settings pages stay locked while the cable is in, check the switch first.
 </Aside>
 
+## Connect with the 2.4 GHz receiver
+
+<Steps>
+
+1. Plug the receiver, the small USB stick that comes with the keyboard, straight into a USB-A port of your computer. If you can't find it, see **Where is the receiver?** below.
+2. Set the switch on the back of the keyboard to 2.4G, the left position.
+3. Press a key. Keymotion asks the keyboard through the receiver whether it is there. While it asks, the top of the sidebar shows **2.4 GHz receiver · asking…**. Once the keyboard answers, it shows **2.4 GHz receiver** with a green dot.
+
+</Steps>
+
+<Aside type="tip" title="Where is the receiver?">
+On the AK980 PRO, the receiver is stored under the keyboard, at the back on the right, right next to the right folding foot (the part that raises the back of the keyboard). You only see it with the foot open, and it is white like the case, so it is easy to miss.
+</Aside>
+
+Keymotion asks when the receiver is plugged in, and at once when the receiver reports that the keyboard has just connected to it. If the keyboard doesn't answer, the sidebar shows **2.4 GHz receiver · no answer**: the keyboard may be turned off or too far away, or its switch isn't set to 2.4G. Keymotion then asks again every so often, more and more rarely, up to every 5 minutes. A keyboard whose screen has gone dark still answers: a dark screen doesn't mean the radio is off.
+
+While the keyboard answers, Keymotion reads its battery level through the receiver every minute (every 5 minutes during a [game session](/keymotion/guide/game-session/)) and shows the keyboard's own firmware version, 1.06 on the keyboard Keymotion is tested with. Everything else still needs the USB cable: see the table below. Keymotion will add more settings over the receiver once each is tested on the keyboard.
+
+If the keyboard is also connected by USB cable, Keymotion uses the cable and doesn't ask the receiver. It doesn't ask either while two receivers are plugged in, or while another program that talks to the keyboard is open ([see below](#when-another-program-is-using-the-keyboard)).
+
 ## What works over each connection
 
 | | USB cable | 2.4 GHz receiver | Bluetooth |
@@ -46,11 +66,11 @@ Settings need both: the cable plugged in, and the switch in the middle. If the s
 | Images and GIFs on the screen | Available | — | — |
 | Clock sync | Available | — | — |
 | Live lighting and cards | Available | — | — |
-| Battery level | Last reading | — | Available |
+| Battery level | Last reading | Available | Available |
 
 - **Live lighting and cards** means the focus timer, the system gauges, reminders, the calendar, the song that is playing and the game session, shown on the keys and the screen.
-- **Battery level.** Keymotion reads the battery level over Bluetooth. Over the cable the keyboard doesn't report it, so Keymotion shows the last Bluetooth reading instead, and the [Overview](/keymotion/guide/overview/) shows whether the keyboard is charging. On AJAZZ's firmware 3.01, the keyboard reports its battery over the cable too, and Keymotion shows that.
-- **2.4 GHz receiver.** You can type, but Keymotion can't change the keyboard's settings over the receiver yet. It sees that the receiver is plugged in, but it can't tell yet whether the keyboard is turned on and connected to it.
+- **Battery level.** Keymotion reads the battery level over Bluetooth and through the 2.4 GHz receiver. Over the cable the keyboard doesn't report it, so Keymotion shows the last wireless reading instead, from Bluetooth or the receiver, and the [Overview](/keymotion/guide/overview/) shows whether the keyboard is charging. On AJAZZ's firmware 3.01, the keyboard reports its battery over the cable too, and Keymotion shows that.
+- **2.4 GHz receiver.** You can type, and while the keyboard answers through the receiver, Keymotion reads its battery level and its firmware version. Lighting effects, per-key color, key mapping, macros, the screen, clock sync, live lighting and cards still need the USB cable.
 
 The tools inside the app work over every connection, and without the keyboard: the focus timer counts down in the app, reminders show Windows notifications, and you can prepare pictures in the screen library. Only what they show on the keyboard needs the cable.
 

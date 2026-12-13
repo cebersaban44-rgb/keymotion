@@ -26,12 +26,19 @@ export function featureInfo(id: FeatureId): FeatureInfo {
 
 /**
  * Whether a keyboard that offers `offered` (its model capabilities in the
- * current connection) has what `id` needs. A feature that needs nothing of
- * the model (profiles, backups) is always available here.
+ * current connection) has what `id` needs, and the app offers `id` over that
+ * connection (the 2.4 GHz receiver offers the lighting capability for its
+ * effects, never for the live lights). A feature that needs nothing of the
+ * model (profiles, backups) is always available here.
  */
-export function featureAvailable(id: FeatureId, offered: readonly Feature[] | undefined): boolean {
-  const needs = featureInfo(id).needs;
-  return needs === null || !!offered?.includes(needs as Feature);
+export function featureAvailable(
+  id: FeatureId,
+  offered: readonly Feature[] | undefined,
+  connection?: Connection,
+): boolean {
+  const f = featureInfo(id);
+  if (connection && f.needs !== null && !f.connections.includes(connection)) return false;
+  return f.needs === null || !!offered?.includes(f.needs as Feature);
 }
 
 /** The connections in the order the app shows them. */
@@ -73,10 +80,12 @@ export function featureState(id: FeatureId, kb: KeyboardInfo): FeatureState {
   return { ok: false, reason: "connection", works, stored: f.storedWorksOn.includes(kb.connection) };
 }
 
-/** One cell of the Connection page's table. `saved`: changed elsewhere,
- *  but what is saved on the keyboard works here; `last`: the last reading
- *  from another connection (the battery on the cable). */
-export type RowCell = "yes" | "saved" | "last" | "no";
+/** One cell of the Connection page's table. `effect`: of the lighting row,
+ *  only the built-in effects (the 2.4 GHz receiver: no per-key table);
+ *  `saved`: changed elsewhere, but what is saved on the keyboard works here;
+ *  `last`: the last reading from another connection (the battery on the
+ *  cable). */
+export type RowCell = "yes" | "effect" | "saved" | "last" | "no";
 
 /** The Connection page's rows, in this order (a new row in the registry
  *  does not compile until it has a place here). */
@@ -105,7 +114,9 @@ export function connectionRows(modes: readonly ModeInfo[]): { row: FeatureRow; c
     .map(([row, fs]) => ({
       row,
       cell: (c: Connection): RowCell => {
-        if (fs.some((f) => offeredOn(f, c, modes))) return "yes";
+        if (fs.some((f) => offeredOn(f, c, modes))) {
+          return row === "lighting" && !fs.every((f) => offeredOn(f, c, modes)) ? "effect" : "yes";
+        }
         // What the keyboard keeps was seen to work on this connection.
         if (fs.every((f) => f.storedWorksOn.includes(c))) return "saved";
         // Over USB a keyboard of the "04 xx" family reports no battery:

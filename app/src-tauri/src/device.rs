@@ -46,6 +46,7 @@ use kb_core::aa::{AaEffect, EffectColor};
 use kb_core::color::LedCalibration;
 use kb_core::conflicts::Conflict;
 use kb_core::detect::BlePeer;
+use kb_core::receiver::Request as RxRequest;
 use kb_devices::{ConnectionKind, ModeSpec, Model, Protocol};
 use kb_features::{FeatureId, Reason, UnlockStep};
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
@@ -1455,6 +1456,14 @@ struct Actor {
     display_path: Option<String>,
     /// The keyboard behind `command_path`.
     usb: Option<UsbKeyboard>,
+    /// The keyboard behind the 2.4 GHz receiver, while the app asks it
+    /// (receiver.rs): one receiver plugged in, its keyboard not on the
+    /// cable.
+    receiver: Option<crate::receiver::Link>,
+    /// The model and receiver mode it was detected as.
+    radio: Option<(&'static Model, &'static ModeSpec)>,
+    /// Writes through the receiver today (receiver.rs `WRITES_PER_DAY`).
+    receiver_budget: crate::receiver::WriteBudget,
     /// What it last reported about itself, and when (Unix ms; families that
     /// report, driver.rs `family::reports_device`).
     device_report: Option<(DeviceReport, u64)>,
@@ -1578,6 +1587,9 @@ impl Actor {
             command_path: None,
             display_path: None,
             usb: None,
+            receiver: None,
+            radio: None,
+            receiver_budget: crate::receiver::WriteBudget::default(),
             device_report: None,
             device_read: None,
             usb_firmware: None,
@@ -1618,6 +1630,7 @@ impl Actor {
                 self.enumerate();
                 self.next_enumerate = Instant::now() + ENUMERATE_EVERY;
             }
+            self.run_receiver_due(Instant::now());
             if self.streaming() && now >= self.next_live {
                 self.send_live();
                 self.last_live = Some(Instant::now());
@@ -1642,6 +1655,7 @@ impl Actor {
                 };
                 let wake = wake_at(self.next_enumerate, frames, self.clock_due.map(|(due, _)| due), self.quiet);
                 let wake = self.driver_due().map_or(wake, |due| wake.min(due));
+                let wake = self.receiver.as_ref().map_or(wake, |l| wake.min(l.next_due()));
                 let timeout = wake.saturating_duration_since(Instant::now());
                 match rx.recv_timeout(timeout) {
                     Ok(req) => waiting.push_back(req),
@@ -1693,7 +1707,11 @@ impl Actor {
                 self.write_step = Some(UnlockStep::Effect);
                 let _write = self.flash.begin(FlashWrite::Settings);
                 settings.color = self.calibration.apply(settings.color);
-                let r = self.may_write().and_then(|()| self.with_command(|d| d.apply_effect(&settings)));
+                let r = if self.over_receiver() {
+                    self.receiver_write(by, WriteKind::Memory, RxRequest::Effect(settings))
+                } else {
+                    self.may_write().and_then(|()| self.with_command(|d| d.apply_effect(&settings)))
+                };
                 let _ = reply.send(r);
             }
             Request::ApplyPerKey { colors, brightness, by, reply } => {
@@ -1805,7 +1823,8 @@ impl Actor {
                 let _ = reply.send(r);
             }
             Request::ConfirmFirmware(version) => {
-                match self.usb_firmware.filter(|&r| kb_devices::firmware_text(r) == version) {
+                let shown = self.usb_firmware.or_else(|| self.radio_firmware());
+                match shown.filter(|&r| kb_devices::firmware_text(r) == version) {
                     Some(release) => {
                         tracing::info!(firmware = %version, "writes on untested firmware confirmed for this session");
                         self.firmware_confirmed = Some(release);
@@ -1933,7 +1952,7 @@ impl Actor {
             Ok(()) => {}
             Err(e) => {
                 tracing::warn!(attempts_left = attempts - 1, "automatic clock sync failed: {e}");
-                if attempts > 1 && self.command_path.is_some() {
+                if attempts > 1 && (self.command_path.is_some() || self.receiver_clock()) {
                     self.clock_due = Some((Instant::now() + CLOCK_RETRY, attempts - 1));
                 }
             }
@@ -2344,9 +2363,13 @@ impl Actor {
     /// Set the keyboard clock to the PC's local time, then record it. On an
     /// untested firmware only after the user's go-ahead ([`write_gate`]).
     fn sync_clock(&mut self) -> Result<(), String> {
-        self.gate(WriteKind::Clock)?;
         let time = kb_core::clock::now();
-        self.with_command(|d| d.set_clock(&time))?;
+        if self.over_receiver() {
+            self.receiver_write(FeatureId::Clock, WriteKind::Clock, RxRequest::Clock(time))?;
+        } else {
+            self.gate(WriteKind::Clock)?;
+            self.with_command(|d| d.set_clock(&time))?;
+        }
         tracing::info!(?time, "keyboard clock set");
         self.clock.last_sync_ms = Some(now_ms());
         if let Err(e) = self.store_clock() {
@@ -2387,7 +2410,8 @@ impl Actor {
             tracing::info!("automatic clock sync waits for the user: firmware not tested");
         }
         self.clock_waits = waits;
-        let version = self.usb_firmware.filter(|_| waits).map(kb_devices::firmware_text);
+        let version =
+            self.usb_firmware.or_else(|| self.radio_firmware()).filter(|_| waits).map(kb_devices::firmware_text);
         if let Ok(mut s) = self.shared.lock() {
             s.clock_waits_for = version;
         }
@@ -2401,12 +2425,19 @@ impl Actor {
 
     /// The wired keyboard's firmware: tested in the detected mode, or said
     /// yes to this session.
+    /// Without a keyboard on the cable, the one behind the receiver: its
+    /// firmware as it reported it, against the receiver mode's list.
     fn firmware_check(&self) -> Option<FirmwareCheck> {
-        self.usb.as_ref().zip(self.usb_firmware).map(|(k, release)| FirmwareCheck {
+        let check = |mode: &ModeSpec, release: u16| FirmwareCheck {
             release,
-            verified: k.mode.firmware_verified(release),
+            verified: mode.firmware_verified(release),
             confirmed: self.firmware_confirmed == Some(release),
-        })
+        };
+        match (&self.usb, self.usb_firmware) {
+            (Some(k), Some(release)) => Some(check(k.mode, release)),
+            _ if self.over_receiver() => self.radio.zip(self.radio_firmware()).map(|((_, mode), r)| check(mode, r)),
+            _ => None,
+        }
     }
 
     /// Whether a write of `kind` may go now ([`write_gate`]). An untested
@@ -2818,7 +2849,7 @@ impl Actor {
         if !was_connected && self.command_path.is_some() && clock_capable && self.clock_sync_due() {
             tracing::debug!("keyboard connected; clock sync due");
             self.clock_due = Some((Instant::now() + CLOCK_SETTLE, CLOCK_ATTEMPTS));
-        } else if self.command_path.is_none() {
+        } else if self.command_path.is_none() && !self.receiver_clock() {
             self.clock_due = None;
             if self.clock_waits {
                 self.wait_clock(false);
@@ -2852,6 +2883,7 @@ impl Actor {
             self.command = None;
         }
         let device = self.refresh_device_report();
+        self.keep_receiver(&detected, &interfaces);
 
         let mut infos = Vec::with_capacity(detected.len());
         for k in &detected {
@@ -2889,6 +2921,19 @@ impl Actor {
                     self.aa_driver().filter(|d| d.record_id() == k.record_id()).map(crate::aa::AaDriver::status);
                 let trying = self.trying.as_ref().map(|(_, s)| *s);
                 info.trial = crate::catch::trial_info(k.model, k.mode, k.firmware, &self.trials, trying);
+            }
+            if k.connection == ConnectionKind::Dongle {
+                // Only what the keyboard behind it said: no older reading
+                // from another connection stands in for the radio's.
+                info.battery = None;
+                let path = k.command.as_ref().map(|c| c.path.as_str());
+                if let Some(l) = self.receiver.as_ref().filter(|l| Some(l.path.as_str()) == path) {
+                    info.link = Some(l.state);
+                    if l.answering() {
+                        info.battery = l.battery.clone();
+                        info.firmware = l.identity.map(|id| kb_devices::firmware_text(id.firmware));
+                    }
+                }
             }
             let firmware = info.firmware.clone().unwrap_or_default();
             info.feature_states =
@@ -3162,6 +3207,175 @@ impl Actor {
             Some(dir) => self.trials.save(dir).map_err(|e| format!("answers not saved: {e}")),
             None => Ok(()),
         }
+    }
+
+    /// Writes go through the 2.4 GHz receiver: no keyboard on the cable, and
+    /// a receiver the app asks.
+    fn over_receiver(&self) -> bool {
+        self.command_path.is_none() && self.receiver.is_some()
+    }
+
+    /// The firmware the keyboard behind the receiver reported, while it
+    /// answers.
+    fn radio_firmware(&self) -> Option<u16> {
+        self.receiver.as_ref().filter(|l| l.answering()).and_then(|l| l.identity).map(|id| id.firmware)
+    }
+
+    /// The clock syncs through the receiver: no keyboard on the cable, the
+    /// registry offers the clock there and the keyboard answers.
+    fn receiver_clock(&self) -> bool {
+        self.command_path.is_none()
+            && self.receiver.as_ref().is_some_and(crate::receiver::Link::answering)
+            && kb_features::offered_on(FeatureId::Clock, ConnectionKind::Dongle)
+    }
+
+    /// Open the link to the keyboard behind the 2.4 GHz receiver, keep it,
+    /// or let it go. The app asks only one receiver whose keyboard is not
+    /// on the cable: with the keyboard on USB nothing would answer, and
+    /// with two receivers which one answered would be unknown.
+    fn keep_receiver(
+        &mut self,
+        detected: &[kb_core::DetectedKeyboard],
+        interfaces: &[kb_transport::hid::HidInterface],
+    ) {
+        let dongle = detected.iter().find(|k| k.connection == ConnectionKind::Dongle && k.command.is_some());
+        let on_cable = dongle
+            .is_some_and(|d| detected.iter().any(|k| k.connection == ConnectionKind::Usb && k.model.id == d.model.id));
+        let Some(d) = dongle.filter(|d| d.units() == 1 && !on_cable) else {
+            if self.receiver.take().is_some() {
+                tracing::info!(on_cable, "2.4 GHz receiver no longer asked");
+            }
+            self.radio = None;
+            return;
+        };
+        self.radio = Some((d.model, d.mode));
+        let path = d.command.as_ref().map(|c| c.path.clone()).unwrap_or_default();
+        let same = self.receiver.as_ref().is_some_and(|l| l.path == path);
+        if same && self.receiver.as_ref().is_some_and(|l| !l.broken()) {
+            return;
+        }
+        match self.ports.open_receiver(&path) {
+            Ok(port) => {
+                // The same receiver's `FFFF` collection: its notice says the
+                // keyboard joined the radio.
+                let notices = interfaces
+                    .iter()
+                    .find(|i| {
+                        i.bus == kb_transport::hid::Bus::Usb
+                            && (i.vid, i.pid) == (d.mode.vid, d.mode.pid)
+                            && i.usage_page == 0xFFFF
+                            && i.product == d.product
+                    })
+                    .and_then(|i| {
+                        self.ports
+                            .open_receiver_notices(&i.path)
+                            .map_err(|e| tracing::debug!("receiver notices not opened: {e}"))
+                            .ok()
+                    });
+                match self.receiver.as_mut().filter(|_| same) {
+                    // Opened again after a failure: what the link knows and
+                    // its pace stay.
+                    Some(link) => link.reopen(port, notices),
+                    None => {
+                        tracing::info!(notices = notices.is_some(), "2.4 GHz receiver opened");
+                        self.receiver = Some(crate::receiver::Link::new(path, port, notices));
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::debug!("2.4 GHz receiver not opened: {e}");
+                if !same {
+                    self.receiver = None;
+                }
+            }
+        }
+    }
+
+    /// Ask the keyboard behind the receiver what is due (receiver.rs), not
+    /// while another program talks to it. A change goes to the UI with the
+    /// next look for keyboards (at once); a battery reading is kept for the
+    /// cable; a keyboard that just joined gets its clock set when due.
+    fn run_receiver_due(&mut self, now: Instant) {
+        let quiet = self.quiet != Quiet::Off;
+        let programs = self.programs;
+        let Some(link) = self.receiver.as_mut() else { return };
+        let was = link.answering();
+        if !link.poll(now, quiet, now_ms(), &mut || programs().is_some()) {
+            return;
+        }
+        let (answering, battery) = (link.answering(), link.battery.clone());
+        if let (Some(b), Some((model, _))) = (battery, self.radio) {
+            self.remember_battery(&model.id, &b);
+        }
+        if answering && !was && self.receiver_clock() && self.clock_sync_due() && self.clock_due.is_none() {
+            tracing::debug!("keyboard joined the radio; clock sync due");
+            self.clock_due = Some((Instant::now() + CLOCK_SETTLE, CLOCK_ATTEMPTS));
+        }
+        self.next_enumerate = Instant::now();
+    }
+
+    /// Why a write through the receiver may not go now: a pause in
+    /// Keymotion's signed document, another program on the keyboard (not
+    /// for the clock), or a firmware nobody tested over the receiver that
+    /// the user has not said yes to this session.
+    fn receiver_block(&self, kind: WriteKind, by: FeatureId, model: &Model, mode: &ModeSpec) -> Option<WriteBlock> {
+        let release = self.radio_firmware();
+        let firmware = release.map(kb_devices::firmware_text).unwrap_or_default();
+        if crate::remote::paused(by, &model.id, &firmware) {
+            return Some(WriteBlock::Paused(by));
+        }
+        // Another program on the keyboard blocks the clock here too: the
+        // receiver's own reads wait for it as well.
+        if let Some(c) = (self.programs)() {
+            return Some(WriteBlock::Program(c));
+        }
+        let check = release.map(|release| FirmwareCheck {
+            release,
+            verified: mode.firmware_verified(release),
+            confirmed: self.firmware_confirmed == Some(release),
+        });
+        write_gate(kind, 1, check, || None)
+    }
+
+    /// Write `req` (the clock or an effect) through the receiver, for `by`,
+    /// which the registry must offer there.
+    fn receiver_write(&mut self, by: FeatureId, kind: WriteKind, req: RxRequest) -> Result<(), String> {
+        if !kb_features::offered_on(by, ConnectionKind::Dongle) {
+            return Err(crate::receiver::ERR_NOT_OFFERED.into());
+        }
+        let (model, mode) = self.radio.ok_or_else(|| NO_USB.to_string())?;
+        // The model file names what was verified over its receiver: the
+        // registry offering a feature there is not enough for a model whose
+        // receiver nobody tried it on.
+        if !mode.verified_features.iter().any(|v| v == by.as_str()) {
+            return Err(crate::receiver::ERR_NOT_OFFERED.into());
+        }
+        if self.radio_firmware().is_none() {
+            // Not asked yet, silent, or it named no keyboard.
+            return Err(if self.receiver.as_ref().is_some_and(crate::receiver::Link::answering) {
+                crate::receiver::ERR_OTHER_KEYBOARD
+            } else {
+                crate::receiver::ERR_SILENT
+            }
+            .into());
+        }
+        if let Some(block) = self.receiver_block(kind, by, model, mode) {
+            note_block(&self.app, kind, Some(by), &block, 1);
+            return Err(block.to_string());
+        }
+        // The wired id the keyboard reports behind the receiver: the
+        // model's on the cable, in the receiver mode's command family.
+        let protocol = model.protocol_of(mode);
+        let expect = model
+            .modes
+            .iter()
+            .find(|m| m.kind == ConnectionKind::Usb && model.protocol_of(m) == protocol)
+            .map_or((0, 0), |m| (m.vid, m.pid));
+        let link = self.receiver.as_mut().ok_or_else(|| NO_USB.to_string())?;
+        let r = link.write(req, expect, &mut self.receiver_budget, now_ms() / 86_400_000);
+        crate::usage::record(|t| t.note_write(if r.is_ok() { "rx:done" } else { "rx:cut" }));
+        self.next_enumerate = Instant::now();
+        r
     }
 
     /// Keep a battery reading for when the keyboard is on the cable. Written
@@ -3958,6 +4172,115 @@ mod tests {
 
         fn settings() -> EffectSettings {
             EffectSettings { mode: 2, color: [255, 0, 0], rainbow: false, brightness: 4, speed: 2, direction: 0 }
+        }
+
+        /// An actor whose only keyboard is the AK980 PRO behind its 2.4 GHz
+        /// receiver (`rx980`), and that keyboard.
+        fn receiver_actor(dir: &Path, faults: &str) -> (Actor, kb_core::receiver::sim::Sim) {
+            let board = SimBoard::new("rx980", faults).unwrap();
+            let rx = board.receiver().expect("the receiver board").clone();
+            rx.state().wait = Duration::from_millis(20);
+            let mut a = Actor::new(
+                Ui(None),
+                Arc::new(Mutex::new(Snapshot::default())),
+                LedCalibration::RAW,
+                ClockSettings::default(),
+                Keymaps::default(),
+                MacroRecord::default(),
+                Some(dir.to_path_buf()),
+            );
+            a.ports = Ports::Sim(board);
+            a.programs = || None;
+            a.enumerate();
+            (a, rx)
+        }
+
+        /// The commands the simulated receiver got, in order.
+        fn sent(rx: &kb_core::receiver::sim::Sim) -> Vec<u8> {
+            rx.state().sent.iter().map(|w| w[1]).collect()
+        }
+
+        #[test]
+        fn the_keyboard_behind_the_receiver_is_asked_and_shown() {
+            let dir = TempDir::new("actor-receiver");
+            let (mut a, rx) = receiver_actor(&dir.0, "");
+            let k = info(&a);
+            assert_eq!(
+                (k.connection, k.link),
+                (crate::dto::Connection::Dongle, Some(crate::dto::ReceiverLink::Checking))
+            );
+            assert_eq!(k.battery, None, "no reading from elsewhere stands in");
+            a.run_receiver_due(Instant::now());
+            a.enumerate();
+            let k = info(&a);
+            assert_eq!(k.link, Some(crate::dto::ReceiverLink::Answering));
+            assert_eq!(k.firmware.as_deref(), Some("1.06"));
+            assert_eq!(k.battery.map(|b| b.percent), Some(100));
+            assert!(k.features.contains(&crate::dto::Feature::Battery));
+            assert_eq!(sent(&rx), vec![0x02, 0x20], "who it is, then its battery");
+            // The reading is kept for the cable.
+            assert_eq!(a.last_battery.get("ajazz-ak980-pro").map(|b| b.percent), Some(100));
+        }
+
+        #[test]
+        fn writes_over_the_receiver_wait_for_the_registry_and_the_model_file() {
+            let dir = TempDir::new("actor-receiver-writes");
+            let (mut a, rx) = receiver_actor(&dir.0, "");
+            a.run_receiver_due(Instant::now());
+            for (by, offered) in [
+                (FeatureId::LightingEffect, kb_features::offered_on(FeatureId::LightingEffect, ConnectionKind::Dongle)),
+                (FeatureId::Clock, kb_features::offered_on(FeatureId::Clock, ConnectionKind::Dongle)),
+            ] {
+                let r = if by == FeatureId::Clock {
+                    call(&mut a, Request::SyncClock).map(|_| ())
+                } else {
+                    call(&mut a, |r| Request::ApplyEffect(settings(), by, r))
+                };
+                if !offered {
+                    assert_eq!(r, Err(crate::receiver::ERR_NOT_OFFERED.into()), "{by:?}");
+                }
+            }
+            // Profiles, by-app profiles and agents load effects too: never
+            // over the receiver.
+            for by in [FeatureId::Profiles, FeatureId::ProfilesByApp, FeatureId::Agents] {
+                let r = call(&mut a, |r| Request::ApplyEffect(settings(), by, r));
+                assert_eq!(r, Err(crate::receiver::ERR_NOT_OFFERED.into()), "{by:?}");
+            }
+            if !kb_features::offered_on(FeatureId::Clock, ConnectionKind::Dongle)
+                && !kb_features::offered_on(FeatureId::LightingEffect, ConnectionKind::Dongle)
+            {
+                assert_eq!(sent(&rx), vec![0x02, 0x20], "nothing but the two reads went out");
+                let st = rx.state();
+                assert_eq!((st.clock, st.effect), (None, None));
+            }
+        }
+
+        #[test]
+        fn a_keyboard_off_the_radio_shows_silent_until_its_notice() {
+            let dir = TempDir::new("actor-receiver-away");
+            let (mut a, rx) = receiver_actor(&dir.0, "away");
+            a.run_receiver_due(Instant::now());
+            a.enumerate();
+            let k = info(&a);
+            assert_eq!((k.link, k.battery, k.firmware), (Some(crate::dto::ReceiverLink::Silent), None, None));
+            assert_eq!(sent(&rx), vec![0x02, 0x02], "asked twice");
+            rx.state().join();
+            a.run_receiver_due(Instant::now());
+            a.enumerate();
+            assert_eq!(info(&a).link, Some(crate::dto::ReceiverLink::Answering));
+        }
+
+        #[test]
+        fn nothing_goes_to_the_receiver_while_another_program_talks_to_the_keyboard() {
+            let dir = TempDir::new("actor-receiver-conflict");
+            let (mut a, rx) = receiver_actor(&dir.0, "");
+            a.programs = || Some(Conflict::AjazzDriver);
+            a.run_receiver_due(Instant::now());
+            rx.state().join();
+            a.run_receiver_due(Instant::now());
+            assert!(sent(&rx).is_empty());
+            assert!(call(&mut a, Request::SyncClock).is_err(), "the clock waits for the other program too");
+            assert!(sent(&rx).is_empty());
         }
 
         /// Konu 5b.1: the Bluetooth keyboard's state follows the events
