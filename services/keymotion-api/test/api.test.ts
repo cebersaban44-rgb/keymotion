@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handle, REPORTS_PER_DEVICE_PER_DAY, type Env } from "../src/index";
+import { handle, REPORTS_PER_DEVICE_PER_DAY, update, type Env } from "../src/index";
 import { checkEvents, checkReport, sha256Hex } from "../src/validate";
 import { fakeD1, fakeEvents } from "./fakes";
 
@@ -98,5 +98,32 @@ describe("inbox", () => {
     await e.DB.prepare("INSERT INTO public_docs (name, body, sig, updated_at) VALUES ('inbox', '{\"v\":1}', 'c2ln', 'now')").run();
     const doc = await (await handle(new Request("https://api.test/v1/inbox", { headers: UA }), e)).json<{ body: string; sig: string }>();
     expect(doc).toEqual({ body: '{"v":1}', sig: "c2ln" });
+  });
+});
+
+describe("staged updates", () => {
+  const manifest = JSON.stringify({ version: "1.4.0", platforms: {} });
+  const github = (async () => new Response(manifest, { status: 200 })) as unknown as typeof fetch;
+  const ask = (db: D1Database, bucket: string) => update(db, new URL(`https://api.test/v1/update/latest.json?bucket=${bucket}`), github);
+
+  it("serves everyone by default and only the rollout's share once one is set", async () => {
+    const { env: e } = env();
+    expect(await (await ask(e.DB, "99")).text()).toBe(manifest);
+    await e.DB.prepare("INSERT INTO meta (name, value) VALUES ('rollout_percent', '10')").run();
+    expect((await ask(e.DB, "9")).status).toBe(200);
+    expect((await ask(e.DB, "10")).status).toBe(204);
+    expect((await ask(e.DB, "abc")).status).toBe(400);
+    expect((await ask(e.DB, "100")).status).toBe(400);
+  });
+
+  it("answers the updater's own user agent, and fails over when GitHub can't be read", async () => {
+    const { env: e } = env();
+    // Share 0: answered without asking GitHub (no network in tests).
+    await e.DB.prepare("INSERT INTO meta (name, value) VALUES ('rollout_percent', '0')").run();
+    const res = await handle(new Request("https://api.test/v1/update/latest.json?bucket=5", { headers: { "user-agent": "tauri-plugin-updater/2.9" } }), e);
+    expect(res.status).toBe(204);
+    const down = (async () => new Response("", { status: 503 })) as unknown as typeof fetch;
+    const fresh = env().env;
+    expect((await update(fresh.DB, new URL("https://api.test/v1/update/latest.json?bucket=5"), down)).status).toBe(502);
   });
 });

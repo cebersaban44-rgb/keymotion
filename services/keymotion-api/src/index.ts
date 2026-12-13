@@ -4,6 +4,8 @@
 //   POST /v1/reports       a report → D1 (EU); the issue in keymotion-inbox comes with the cron
 //   GET  /v1/inbox         the signed document everyone downloads (announcements, kill switches…)
 //   POST /v1/inbox/mine    a device's replies, for the holder of its inbox key
+//   GET  /v1/update/latest.json?bucket=0..99   the updater's manifest, for the
+//                          share of PCs the rollout has reached (204 = not yet)
 //   POST /v1/forget        "Delete my data": a device's reports, replies and e-mail, for the same key
 // Only the app talks to it: requests without a "Keymotion/<version>" user
 // agent are refused (Cloudflare also turns away default library agents).
@@ -130,9 +132,30 @@ export async function forget(db: D1Database, raw: unknown, now: Date): Promise<R
   return json({ ok: true, deleted: results.length });
 }
 
+/** The release manifest the app's updater reads (GitHub's latest release). */
+export const LATEST_MANIFEST = "https://github.com/cebersaban44-rgb/keymotion/releases/latest/download/latest.json";
+
+/** Staged updates (plan C1): a PC whose bucket (a random 0–99 it keeps,
+ *  not an identifier) is under the rollout share gets the manifest; the
+ *  rest get 204, "no update", until the share grows. The share is
+ *  `rollout_percent` in `meta` (100 when unset). If GitHub can't be read,
+ *  an error makes the updater go to GitHub itself, its next address. */
+export async function update(db: D1Database, url: URL, fetcher: typeof fetch = fetch): Promise<Response> {
+  const bucket = Number(url.searchParams.get("bucket"));
+  if (!Number.isInteger(bucket) || bucket < 0 || bucket > 99) return json({ ok: false, error: "bucket" }, 400);
+  const row = await db.prepare("SELECT value FROM meta WHERE name = 'rollout_percent'").first<{ value: string }>();
+  const percent = row ? Math.min(100, Math.max(0, Number(row.value) || 0)) : 100;
+  if (bucket >= percent) return new Response(null, { status: 204 });
+  const res = await fetcher(LATEST_MANIFEST, { redirect: "follow" });
+  if (!res.ok) return json({ ok: false, error: "upstream" }, 502);
+  return new Response(await res.text(), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+}
+
 export async function handle(req: Request, env: Env, now = new Date()): Promise<Response> {
   const url = new URL(req.url);
   if (url.pathname === "/v1/health") return json({ ok: true, stage: env.STAGE });
+  // The updater sends its own user agent (tauri-plugin-updater).
+  if (req.method === "GET" && url.pathname === "/v1/update/latest.json") return update(env.DB, url);
   if (!/^Keymotion\/\d+\.\d+\.\d+/.test(req.headers.get("user-agent") ?? "")) return json({ ok: false, error: "client" }, 403);
   const country = (req as Request & { cf?: { country?: string } }).cf?.country ?? "";
   try {
