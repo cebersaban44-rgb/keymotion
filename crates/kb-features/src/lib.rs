@@ -94,6 +94,9 @@ feature_ids! {
     Agents = "agents",
     /// Restoring a keyboard backup.
     BackupRestore = "backup.restore",
+    /// The keyboard's own settings: sleep time, key response, Windows key /
+    /// Alt+F4 / Alt+Tab locks.
+    KeyboardSettings = "keyboard.settings",
 }
 
 /// Where a feature writes on the keyboard.
@@ -109,6 +112,23 @@ pub enum Write {
     Screen,
     /// The keyboard's clock.
     Clock,
+}
+
+/// A row of the Connection page's table ("what works on each connection").
+/// Features of one row share it; a feature without one (previews, the
+/// mirror, profiles, backups) is covered by another row or by none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export, rename = "FeatureRow")]
+pub enum Row {
+    Lighting,
+    Keymap,
+    Macros,
+    Screen,
+    Settings,
+    Clock,
+    Live,
+    Battery,
 }
 
 /// A step of the guided test that unlocks one way of writing to the
@@ -239,6 +259,9 @@ pub struct FeatureSpec {
     /// combine others (profiles, backups).
     pub needs: Option<Capability>,
     /// Where the app offers it, before the model's own capabilities narrow it.
+    /// Bluetooth has no vendor channel (measured, Konu 5b): only a feature
+    /// that writes nothing may list it (tested). What a feature stored on
+    /// the keyboard keeps working there all the same.
     pub connections: &'static [ConnectionKind],
     /// The guided test step that unlocks it on a model nobody has tested.
     /// A feature that writes in more than one way (a focus timer's lights
@@ -250,6 +273,15 @@ pub struct FeatureSpec {
     pub via: &'static [FeatureId],
     /// Pages (`PageId` in `store.ts`) the feature lives on.
     pub pages: &'static [&'static str],
+    /// Its row on the Connection page.
+    pub row: Option<Row>,
+    /// Connections the app does not offer it on, where what it stored on the
+    /// keyboard was seen to keep working (the evidence ladder: a key mapped
+    /// to F13 over the cable reached Windows over 2.4 GHz and Bluetooth, K4,
+    /// 2026-12-12). The Connection page says "what's saved works" there;
+    /// elsewhere it claims nothing. Macros, lighting and the settings page
+    /// wait for their check at the keyboard (Konu 5b.6).
+    pub stored_works_on: &'static [ConnectionKind],
     /// The user guide page: `site/src/content/docs/guide/<slug>.mdx`.
     pub docs: Option<&'static str>,
     /// The first version with the feature.
@@ -270,7 +302,7 @@ impl FeatureSpec {
     }
 }
 
-use ConnectionKind::{Bluetooth, Usb};
+use ConnectionKind::{Bluetooth, Dongle, Usb};
 use Write::{Clock as WClock, Flash, Live, Screen as WScreen};
 
 const fn spec(id: FeatureId) -> FeatureSpec {
@@ -282,6 +314,8 @@ const fn spec(id: FeatureId) -> FeatureSpec {
         guide_step: None,
         via: &[],
         pages: &[],
+        row: None,
+        stored_works_on: &[],
         docs: None,
         since: "0.1.0",
         status: Status::Stable,
@@ -297,6 +331,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
         guide_step: Some(UnlockStep::Effect),
         pages: &["lighting"],
         docs: Some("lighting"),
+        row: Some(Row::Lighting),
         ..spec(FeatureId::LightingEffect)
     },
     FeatureSpec {
@@ -305,6 +340,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
         guide_step: Some(UnlockStep::PerKey),
         pages: &["lighting"],
         docs: Some("lighting"),
+        row: Some(Row::Lighting),
         ..spec(FeatureId::LightingPerKey)
     },
     FeatureSpec {
@@ -336,6 +372,8 @@ pub const REGISTRY: &[FeatureSpec] = &[
         guide_step: Some(UnlockStep::Keymap),
         pages: &["keymap"],
         docs: Some("key-mapping"),
+        row: Some(Row::Keymap),
+        stored_works_on: &[Dongle, Bluetooth],
         ..spec(FeatureId::Keymap)
     },
     FeatureSpec {
@@ -344,6 +382,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
         guide_step: Some(UnlockStep::Macros),
         pages: &["macros"],
         docs: Some("macros"),
+        row: Some(Row::Macros),
         ..spec(FeatureId::Macros)
     },
     FeatureSpec {
@@ -352,6 +391,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
         guide_step: Some(UnlockStep::Screen),
         pages: &["screen"],
         docs: Some("screen"),
+        row: Some(Row::Screen),
         ..spec(FeatureId::ScreenPicture)
     },
     FeatureSpec {
@@ -360,6 +400,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
         guide_step: Some(UnlockStep::Screen),
         pages: &["screen"],
         docs: Some("screen"),
+        row: Some(Row::Live),
         ..spec(FeatureId::ScreenLive)
     },
     FeatureSpec {
@@ -369,6 +410,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
         pages: &["overview", "connection"],
         docs: Some("overview"),
         usage: false,
+        row: Some(Row::Clock),
         ..spec(FeatureId::Clock)
     },
     FeatureSpec {
@@ -377,6 +419,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
         pages: &["overview", "connection"],
         docs: Some("connection"),
         usage: false,
+        row: Some(Row::Battery),
         ..spec(FeatureId::Battery)
     },
     FeatureSpec {
@@ -407,6 +450,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
         via: &[FeatureId::ScreenLive],
         pages: &["focus"],
         docs: Some("focus-timer"),
+        row: Some(Row::Live),
         ..spec(FeatureId::Focus)
     },
     FeatureSpec {
@@ -415,6 +459,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
         guide_step: Some(UnlockStep::Live),
         pages: &["gauges"],
         docs: Some("system-gauges"),
+        row: Some(Row::Live),
         ..spec(FeatureId::Gauges)
     },
     FeatureSpec {
@@ -424,6 +469,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
         pages: &["music"],
         docs: Some("music-mode"),
         since: "1.2.0",
+        row: Some(Row::Live),
         ..spec(FeatureId::Music)
     },
     FeatureSpec {
@@ -433,6 +479,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
         via: &[FeatureId::ScreenLive],
         pages: &["reminders"],
         docs: Some("reminders"),
+        row: Some(Row::Live),
         ..spec(FeatureId::Reminders)
     },
     FeatureSpec {
@@ -442,6 +489,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
         via: &[FeatureId::ScreenLive],
         pages: &["calendar"],
         docs: Some("calendar"),
+        row: Some(Row::Live),
         ..spec(FeatureId::Calendar)
     },
     FeatureSpec {
@@ -452,6 +500,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
         pages: &["games"],
         docs: Some("game-session"),
         since: "1.2.0",
+        row: Some(Row::Live),
         ..spec(FeatureId::Games)
     },
     FeatureSpec {
@@ -462,6 +511,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
         pages: &["agents"],
         docs: Some("ai-agents"),
         since: "1.2.0",
+        row: Some(Row::Live),
         ..spec(FeatureId::Agents)
     },
     FeatureSpec {
@@ -472,6 +522,15 @@ pub const REGISTRY: &[FeatureSpec] = &[
         since: "1.3.0",
         usage: false,
         ..spec(FeatureId::BackupRestore)
+    },
+    FeatureSpec {
+        writes: &[Flash],
+        needs: Some(Capability::Options),
+        pages: &["connection"],
+        row: Some(Row::Settings),
+        docs: Some("connection"),
+        since: "1.4.0",
+        ..spec(FeatureId::KeyboardSettings)
     },
 ];
 
@@ -496,6 +555,9 @@ pub struct FeatureInfo {
     pub guide_step: Option<UnlockStep>,
     pub via: Vec<FeatureId>,
     pub pages: Vec<String>,
+    pub row: Option<Row>,
+    #[ts(type = "Array<\"usb\" | \"dongle\" | \"bluetooth\">")]
+    pub stored_works_on: Vec<ConnectionKind>,
     pub docs: Option<String>,
     pub since: String,
     pub status: Status,
@@ -513,6 +575,8 @@ impl From<&FeatureSpec> for FeatureInfo {
             guide_step: s.guide_step,
             via: s.via.to_vec(),
             pages: s.pages.iter().map(|p| (*p).to_owned()).collect(),
+            row: s.row,
+            stored_works_on: s.stored_works_on.to_vec(),
             docs: s.docs.map(str::to_owned),
             since: s.since.to_owned(),
             status: s.status,
@@ -553,6 +617,9 @@ mod tests {
         assert_eq!(unique.len(), FeatureId::ALL.len());
     }
 
+    /// The guided test unlocks a writing feature on a keyboard nobody has
+    /// tested: it needs a step there, unless only tested modes offer what it
+    /// needs (the keyboard settings page: the "04 xx" AK980 PRO on the cable).
     #[test]
     fn steps_and_reasons_round_trip() {
         for &u in UnlockStep::ALL {
@@ -570,8 +637,16 @@ mod tests {
 
     #[test]
     fn writing_features_are_unlocked_by_a_guide_step_or_through_others() {
+        let untested: Vec<Capability> = kb_devices::catalogue()
+            .unwrap()
+            .iter()
+            .flat_map(|m| m.modes.iter())
+            .filter(|m| !m.verified)
+            .flat_map(|m| m.capabilities.iter().copied())
+            .collect();
         for s in REGISTRY {
-            if s.writes_anything() {
+            let tested_only = s.needs.is_some_and(|c| !untested.contains(&c));
+            if s.writes_anything() && !tested_only {
                 assert!(
                     s.guide_step.is_some() || !s.via.is_empty(),
                     "{:?} writes to the keyboard: it needs a guide step or the features it writes through",
@@ -598,6 +673,58 @@ mod tests {
             );
             assert!(!s.connections.is_empty(), "{:?} works nowhere", s.id);
         }
+    }
+
+    /// Bluetooth carries no vendor channel on the AK980 PRO (Konu 5b, K3):
+    /// nothing can be written or read there but the standard battery
+    /// service, so nothing that writes may be offered over it.
+    #[test]
+    fn nothing_that_writes_is_offered_over_bluetooth() {
+        for s in REGISTRY {
+            if s.connections.contains(&ConnectionKind::Bluetooth) {
+                assert!(!s.writes_anything(), "{:?} writes but lists Bluetooth", s.id);
+            }
+        }
+        assert!(spec_of(FeatureId::Battery).connections.contains(&ConnectionKind::Bluetooth));
+    }
+
+    /// "What's saved works" only for what stores on the keyboard's settings
+    /// memory. Not yet for the keyboard settings page and the screen
+    /// picture over the radio (Konu 5b.6: needs a person at the keyboard).
+    #[test]
+    fn stored_works_on_is_only_for_stored_features() {
+        for s in REGISTRY {
+            if !s.stored_works_on.is_empty() {
+                assert!(s.writes.contains(&Write::Flash), "{:?} keeps nothing on the keyboard", s.id);
+                assert!(!s.stored_works_on.contains(&Usb), "{:?}: the cable is where it is changed", s.id);
+            }
+        }
+        assert!(spec_of(FeatureId::Keymap).stored_works_on.contains(&Bluetooth));
+        for not_yet in
+            [FeatureId::Macros, FeatureId::LightingEffect, FeatureId::KeyboardSettings, FeatureId::ScreenPicture]
+        {
+            assert!(spec_of(not_yet).stored_works_on.is_empty(), "{not_yet:?}: not checked at the keyboard yet");
+        }
+    }
+
+    /// Every row of the Connection page has a feature; a row's features
+    /// either all store on the keyboard or none does (the "what you saved
+    /// still works" cell is the row's).
+    #[test]
+    fn connection_rows_are_whole() {
+        let stores =
+            |s: &FeatureSpec| s.writes_anything() && s.writes.iter().all(|w| matches!(w, Write::Flash | Write::Screen));
+        for row in
+            [Row::Lighting, Row::Keymap, Row::Macros, Row::Screen, Row::Settings, Row::Clock, Row::Live, Row::Battery]
+        {
+            let members: Vec<&FeatureSpec> = REGISTRY.iter().filter(|s| s.row == Some(row)).collect();
+            assert!(!members.is_empty(), "{row:?} has no feature");
+            if row != Row::Live {
+                let first = stores(members[0]);
+                assert!(members.iter().all(|s| stores(s) == first), "{row:?} mixes stored and live features");
+            }
+        }
+        assert!(stores(spec_of(FeatureId::KeyboardSettings)));
     }
 
     /// Release gate (Konu 4b): every stable feature that writes to the

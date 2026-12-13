@@ -400,6 +400,9 @@ struct KeyboardLine {
     model_id: String,
     name: String,
     connection: Connection,
+    /// Bluetooth: Windows sees it connected (`KeyboardInfo::ble_connected`);
+    /// always true on the other connections.
+    connected: bool,
     battery: Option<u8>,
     /// The keyboard reports its battery on the cable too
     /// (`KeyboardInfo::battery_over_usb`); else a reading there is the last
@@ -527,11 +530,16 @@ fn view_of(t: &TrayTexts, f: &Facts, now_ms: f64, tz: &TimeZone) -> View {
         Some(k) => {
             // The name the UI gives the model in its language, if any.
             let name = t.model_names.get(&k.model_id).unwrap_or(&k.name).clone();
-            let mut parts = vec![name, connection_word(t, k.connection).to_string()];
-            if let Some(n) = k.battery.filter(|_| k.connection != Connection::Usb || k.battery_over_usb) {
-                parts.push(fill(t, &t.battery, &[("n", &n.to_string())]));
+            if !k.connected {
+                // Paired but not connected: an old reading would read as now.
+                format!("{name} · {}", t.conn_bluetooth_off)
+            } else {
+                let mut parts = vec![name, connection_word(t, k.connection).to_string()];
+                if let Some(n) = k.battery.filter(|_| k.connection != Connection::Usb || k.battery_over_usb) {
+                    parts.push(fill(t, &t.battery, &[("n", &n.to_string())]));
+                }
+                parts.join(" · ")
             }
-            parts.join(" · ")
         }
     };
     let status = f.pomodoro.as_ref().map(|p| p.status).unwrap_or_default();
@@ -623,6 +631,7 @@ fn keyboard_line(app: &AppHandle) -> Option<KeyboardLine> {
         model_id: k.model_id.clone(),
         name,
         connection: k.connection,
+        connected: k.connection != Connection::Bluetooth || k.ble_connected,
         battery: k.battery.as_ref().map(|b| b.percent),
         battery_over_usb: k.battery_over_usb,
     })
@@ -1192,6 +1201,7 @@ mod tests {
                 model_id: "ajazz-ak980-pro".into(),
                 name: "AJAZZ AK980 PRO".into(),
                 connection: Connection::Bluetooth,
+                connected: true,
                 battery: Some(80),
                 battery_over_usb: false,
             }),
@@ -1206,6 +1216,11 @@ mod tests {
         };
         let v = view_of(&t, &f, now, &tz);
         assert_eq!(v.keyboard, "AJAZZ AK980 PRO · Bluetooth · battery 80%");
+        // On another channel, asleep or off: said so, without an old reading.
+        if let Some(k) = f.keyboard.as_mut() {
+            k.connected = false;
+        }
+        assert_eq!(view_of(&t, &f, now, &tz).keyboard, "AJAZZ AK980 PRO · Bluetooth: not connected");
         assert_eq!(v.focus_toggle, "Pause");
         assert!(v.focus_active);
         assert_eq!(v.reminders_next, "Next: 14:30 · Su iç");
@@ -1227,6 +1242,7 @@ mod tests {
             model_id: "ajazz-ak980-pro".into(),
             name: "AJAZZ AK980 PRO".into(),
             connection: Connection::Usb,
+            connected: true,
             battery: Some(80),
             battery_over_usb: false,
         });

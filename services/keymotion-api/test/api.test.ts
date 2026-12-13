@@ -40,6 +40,11 @@ describe("events", () => {
     expect(checkEvents({ v: 1, ...app, consent: "yes", user: "x", events: [{ name: "active" }] }).ok).toBe(false);
     expect(checkEvents({ v: 1, ...app, consent: "yes", device: "KM-ILOU-0000", events: [{ name: "active" }] }).ok).toBe(false);
     expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "error", value: "has spaces in it" }] }).ok).toBe(false);
+    // The connection a keyboard was on: one of three, nothing else.
+    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "connection", value: "bluetooth" }] }).ok).toBe(true);
+    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "connection", value: "AK980 PRO-1" }] }).ok).toBe(false);
+    const odd = checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "connection" }, { name: "connection", value: "usb2" }, { name: "active", value: "known" }] });
+    expect(odd.ok && odd.value.events.map((e) => e.name)).toEqual(["active"]);
     // Catching keyboards and the test guide (plan Konu 3.2, 4.5, 11).
     const caught = [
       { name: "seen", value: "untested/0C45:8802/1.29/usb/3fa9c1d2e4/y/AJAZZ_AK980_V2_PRO" },

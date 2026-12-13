@@ -26,7 +26,14 @@
 //! answer to the device information), `color-unknown` (another tool wrote
 //! the effect, so its colour reads back white), `erased` (a per-key table
 //! never programmed: all FF), `booting` (its power-on animation runs for
-//! 3 s after the app starts: writes meanwhile are dropped).
+//! 3 s after the app starts: writes meanwhile are dropped), `unplugged`
+//! (the cable is out: the keyboard is not listed on it).
+//!
+//! `KEYMOTION_SIM_BT` adds an AK980 PRO paired over Bluetooth: `connected`
+//! (its collections listed, battery 87 %) or `away` (paired, but Windows
+//! does not see it connected: another channel, asleep, off). The `sim_radio`
+//! command changes the cable and Bluetooth while the app runs, through the
+//! same path as Windows' Bluetooth events.
 //!
 //! Release builds never contain this module: it needs the `sim` feature,
 //! which does not build without debug assertions (lib.rs).
@@ -40,6 +47,12 @@ use kb_transport::hid::{Bus, HidInterface};
 pub const ENV: &str = "KEYMOTION_SIM";
 /// Faults to simulate.
 pub const ENV_FAULTS: &str = "KEYMOTION_SIM_FAULTS";
+/// A keyboard paired over Bluetooth: `connected` or `away`.
+pub const ENV_BT: &str = "KEYMOTION_SIM_BT";
+/// The simulated Bluetooth keyboard's paired name (channel 1) and battery.
+const BT_NAME: &str = "AK980 PRO-1";
+const BT_BATTERY: u8 = 87;
+const BT_ADDRESS: u64 = 0x00_00_5E_00_53_01;
 /// The identifier the app runs under meanwhile.
 pub const IDENTIFIER: &str = "dev.keymotion.sim";
 
@@ -141,10 +154,21 @@ impl Board {
     }
 }
 
+/// The cable and the Bluetooth side of the simulator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SimRadio {
+    /// The simulated keyboard is on the cable.
+    pub cable: bool,
+    /// An AK980 PRO paired over Bluetooth: `None` not paired, else whether
+    /// Windows sees it connected.
+    pub bluetooth: Option<bool>,
+}
+
 /// A simulated keyboard on the cable.
 pub struct SimBoard {
     board: Board,
     sim: Sim,
+    radio: SimRadio,
     /// Tests: every command channel opened from now on fails its writes,
     /// as a keyboard whose USB handle died while it stays listed.
     #[cfg(test)]
@@ -162,6 +186,7 @@ impl SimBoard {
             return Err(format!("{ENV}={name}: the simulator knows `aa769`, `aa8802` and `aa-mk87`"));
         };
         let sim = board.sim();
+        let mut radio = SimRadio { cable: true, bluetooth: None };
         {
             let mut s = sim.state();
             for fault in faults.split(',').map(str::trim).filter(|f| !f.is_empty()) {
@@ -171,6 +196,7 @@ impl SimBoard {
                     "silent" => s.faults = Faults { silent_info: true, ..s.faults.clone() },
                     "erased" => s.erased_per_key(),
                     "booting" => s.power_on(std::time::Duration::from_secs(3)),
+                    "unplugged" => radio.cable = false,
                     "color-unknown" => {
                         let e = s.effect;
                         s.set_effect_by_another_tool(e);
@@ -182,6 +208,7 @@ impl SimBoard {
         Ok(Self {
             board,
             sim,
+            radio,
             #[cfg(test)]
             dead: Default::default(),
             #[cfg(test)]
@@ -191,7 +218,34 @@ impl SimBoard {
 
     /// The keyboard from the environment, if it asks for one.
     pub fn from_env() -> Option<Result<Self, String>> {
-        Self::from_vars(std::env::var(ENV).ok(), std::env::var(ENV_FAULTS).ok())
+        let board = Self::from_vars(std::env::var(ENV).ok(), std::env::var(ENV_FAULTS).ok())?;
+        Some(board.and_then(|mut b| {
+            b.radio.bluetooth = bluetooth_of(std::env::var(ENV_BT).ok().as_deref())?;
+            Ok(b)
+        }))
+    }
+
+    pub fn set_radio(&mut self, radio: SimRadio) {
+        self.radio = radio;
+    }
+
+    /// The paired Bluetooth devices, as Windows' events would list them.
+    pub fn peers(&self) -> Vec<kb_core::detect::BlePeer> {
+        self.radio
+            .bluetooth
+            .map(|connected| kb_core::detect::BlePeer {
+                name: BT_NAME.into(),
+                address: BT_ADDRESS,
+                address_text: "00:00:5E:00:53:01".into(),
+                connected,
+            })
+            .into_iter()
+            .collect()
+    }
+
+    /// The Bluetooth keyboard's battery, while it is connected.
+    pub fn battery(&self) -> Option<u8> {
+        (self.radio.bluetooth == Some(true)).then_some(BT_BATTERY)
     }
 
     fn from_vars(name: Option<String>, faults: Option<String>) -> Option<Result<Self, String>> {
@@ -216,7 +270,30 @@ impl SimBoard {
         let usb = self.usb();
         let (product, maker) = self.board.names();
         let [keyboard, command, display] = self.board.paths();
-        [(0x0001, 0x0006, keyboard), (0xFF68, 0x0061, command), (0xFF67, 0x0061, display)]
+        // Over Bluetooth Windows lists the keyboard's collections only while
+        // it is connected, with the receiver's ids (measured 2026-12-12).
+        let bluetooth = [(0x0001, 0x0006, "sim:bt:keyboard"), (0x000C, 0x0001, "sim:bt:consumer")]
+            .into_iter()
+            .filter(|_| self.radio.bluetooth == Some(true))
+            .map(|(usage_page, usage, path)| HidInterface {
+                vid: 0x0C45,
+                pid: 0xFEFE,
+                release: 0x0138,
+                usage_page,
+                usage,
+                interface_number: -1,
+                bus: Bus::Bluetooth,
+                manufacturer: None,
+                product: None,
+                serial: None,
+                path: path.into(),
+            });
+        let cable = if self.radio.cable {
+            vec![(0x0001, 0x0006, keyboard), (0xFF68, 0x0061, command), (0xFF67, 0x0061, display)]
+        } else {
+            Vec::new()
+        };
+        cable
             .into_iter()
             .map(|(usage_page, usage, path)| HidInterface {
                 vid: 0x0C45,
@@ -231,6 +308,7 @@ impl SimBoard {
                 serial: None,
                 path: path.into(),
             })
+            .chain(bluetooth)
             .collect()
     }
 
@@ -254,7 +332,7 @@ impl SimBoard {
             }
         }
         match path {
-            p if p == command => Ok(AaPort::new(self.sim.command())),
+            p if p == command && self.radio.cable => Ok(AaPort::new(self.sim.command())),
             _ => Err("keyboard disconnected".into()),
         }
     }
@@ -262,9 +340,19 @@ impl SimBoard {
     pub fn display_port(&self, path: &str) -> Result<AaPort, String> {
         let [_, _, display] = self.board.paths();
         match path {
-            p if p == display => Ok(AaPort::new(self.sim.display())),
+            p if p == display && self.radio.cable => Ok(AaPort::new(self.sim.display())),
             _ => Err("keyboard disconnected".into()),
         }
+    }
+}
+
+/// `KEYMOTION_SIM_BT`: nothing paired, `connected` or `away`.
+fn bluetooth_of(value: Option<&str>) -> Result<Option<bool>, String> {
+    match value.map(str::trim).filter(|v| !v.is_empty()) {
+        None => Ok(None),
+        Some("connected") => Ok(Some(true)),
+        Some("away") => Ok(Some(false)),
+        Some(other) => Err(format!("{ENV_BT}={other}: `connected` or `away`")),
     }
 }
 
@@ -351,10 +439,35 @@ mod tests {
         assert!(IDENTIFIER.starts_with("dev.keymotion."));
     }
 
+    /// The Bluetooth side: the collections only while connected, the paired
+    /// entry either way, and the cable out with `unplugged`.
+    #[test]
+    fn bluetooth_and_the_cable() {
+        let mut b = SimBoard::new("aa769", "unplugged").unwrap();
+        assert!(b.interfaces().is_empty() && b.peers().is_empty());
+        assert!(b.command_port(COMMAND).is_err(), "nothing on a cable that is out");
+        b.set_radio(SimRadio { cable: false, bluetooth: Some(true) });
+        let found = kb_core::classify(&b.interfaces(), &b.peers(), |i| b.report_descriptor_at(&i.path).ok());
+        assert_eq!(found.keyboards.len(), 1);
+        let k = &found.keyboards[0];
+        assert_eq!((k.model.id.as_str(), k.connection), ("ajazz-ak980-pro", kb_devices::ConnectionKind::Bluetooth));
+        assert_eq!(k.standard_collections, 2);
+        assert_eq!(b.battery(), Some(BT_BATTERY));
+        b.set_radio(SimRadio { cable: true, bluetooth: Some(false) });
+        let found = kb_core::classify(&b.interfaces(), &b.peers(), |i| b.report_descriptor_at(&i.path).ok());
+        let kinds: Vec<_> = found.keyboards.iter().map(|k| k.connection).collect();
+        assert_eq!(kinds, [kb_devices::ConnectionKind::Usb, kb_devices::ConnectionKind::Bluetooth]);
+        assert_eq!(found.keyboards[1].standard_collections, 0, "away: no collections");
+        assert_eq!(b.battery(), None);
+        assert_eq!(bluetooth_of(Some("away")), Ok(Some(false)));
+        assert_eq!(bluetooth_of(None), Ok(None));
+        assert!(bluetooth_of(Some("on")).is_err());
+    }
+
     #[test]
     fn faults_are_named() {
         for board in ["aa769", "aa8802"] {
-            assert!(SimBoard::new(board, "insane, erased,silent,color-unknown, booting").is_ok());
+            assert!(SimBoard::new(board, "insane, erased,silent,color-unknown, booting, unplugged").is_ok());
             assert!(SimBoard::new(board, "loud").is_err());
             assert!(SimBoard::new(board, "update-pending").is_err(), "no such field on 769");
             let b = SimBoard::new(board, "booting").unwrap();

@@ -24,12 +24,15 @@ export const EVENT_NAMES = [
   "feature-map", // once a day per feature of the connected keyboard: on, or the reason it isn't
   "feature-off", // a feature someone reached but couldn't use, and the reason
   "guide-step", // a test guide step's answer: keyboard, step, worked / failed-… / skipped
+  "connection", // a connection a known keyboard was on: usb / dongle / bluetooth, once a day each
 ] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
 /** Events about one feature: they must name it. */
 const NAMES_WITH_FEATURE = ["feature", "feature-map", "feature-off", "guide-step"] as const;
 
 export const DURATION_BUCKETS = ["lt5m", "5m-30m", "30m-2h", "gt2h"] as const;
+/** The `connection` event's values (the app's `tally::Connection`). */
+export const CONNECTIONS = ["usb", "dongle", "bluetooth"] as const;
 export const CHANNELS = ["github", "store", "dev"] as const;
 export const REPORT_KINDS = ["problem", "unsupported", "firmware", "crash", "guide"] as const;
 
@@ -117,6 +120,8 @@ export function checkEvents(raw: unknown): Checked<EventBatch> & { skipped?: num
     if (e.bucket !== undefined && !DURATION_BUCKETS.includes(e.bucket as never)) return fail("bucket");
     if (e.value !== undefined && (typeof e.value !== "string" || !SHORT.test(e.value))) return fail("value");
     if (!EVENT_NAMES.includes(e.name as never) || (e.feature !== undefined && !FEATURE_IDS.has(e.feature as string))) continue;
+    // A connection only from the fixed list (a newer one is left out too).
+    if (e.name === "connection" && !CONNECTIONS.includes(e.value as never)) continue;
     kept.push(e as unknown as UsageEvent);
   }
   return { ok: true, value: { ...(raw as unknown as EventBatch), events: kept }, skipped: raw.events.length - kept.length };
