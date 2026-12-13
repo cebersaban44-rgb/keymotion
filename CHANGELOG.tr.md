@@ -18,6 +18,12 @@ ilgilendiren bir değişiklik bunu belirtir.
   önce Keymotion'ın kendi hizmetine sorar; hizmet yeni bir sürümü önce
   bilgisayarların bir kısmına ulaştırabilir. Hizmete ulaşılamazsa denetim
   doğrudan GitHub'a gider.
+- **Yalnız kapatabilen bir güvenlik anahtarı:** Keymotion günde iki kez
+  Keymotion'ın imzaladığı küçük bir duyuru listesini okur. Bazı klavyelerde
+  bir özellikte sorun bulursak, liste o özelliğin yazmalarını orada bir
+  güncelleme düzeltene kadar durdurabilir; eski bir sürümü güncellemenizi de
+  isteyebilir. İçindeki hiçbir şey bir yazmayı açamaz; Keymotion'ın anahtarıyla
+  imzalanmamış bir liste dikkate alınmaz.
 - **Raporlarım ve Verilerimi sil:** Ayarlar › Hakkında, bu bilgisayardan
   gönderdiğiniz raporları cevaplarımızla birlikte listeler; yeni bir cevap
   gelince bir kart haber verir. **Verilerimi sil**, raporlarınızı,

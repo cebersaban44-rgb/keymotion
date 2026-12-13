@@ -38,6 +38,7 @@ mod pomodoro;
 mod profiles;
 mod recur;
 mod reminders;
+mod remote;
 mod screen_lib;
 mod settings;
 #[cfg(any(test, feature = "sim"))]
@@ -828,6 +829,13 @@ async fn report_send(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The lowest version Keymotion's signed document still supports, when
+/// this one is older (the UI asks to update).
+#[tauri::command]
+fn update_required() -> Option<String> {
+    remote::update_needed(env!("CARGO_PKG_VERSION"))
 }
 
 /// This PC's reports and our replies ("Your reports"), and how many
@@ -2211,6 +2219,7 @@ pub fn run() {
             let library = Arc::new(Mutex::new(ScreenLibrary::open(config_dir.as_deref())));
             app.manage(Arc::new(Mutex::new(ProfileStore::open(config_dir.as_deref()))));
             app.manage(Background::open(config_dir.clone()));
+            remote::spawn_fetch(config_dir.clone());
             let usage = Arc::new(usage::Usage::open(config_dir.clone()));
             usage::install(usage.clone());
             {
@@ -2306,6 +2315,7 @@ pub fn run() {
             usage_sent,
             usage_note,
             report_send,
+            update_required,
             my_reports,
             replies_seen,
             usage_forget,

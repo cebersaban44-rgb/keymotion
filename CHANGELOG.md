@@ -20,6 +20,12 @@ are only on GitHub. A change that concerns only one of them says so.
   Keymotion's own service first, which can let a new version reach a share of
   computers before the rest, and goes to GitHub directly when that service
   can't be reached.
+- **A safety switch that can only turn things off:** twice a day Keymotion
+  reads a small notice list signed by Keymotion. If we find a problem with a
+  feature on some keyboards, it can pause that feature's writes there until
+  an update fixes it, and it can ask you to update an old version. Nothing in
+  it can turn a write on, and a list that isn't signed with Keymotion's key
+  is ignored.
 - **Your reports and Delete my data:** Settings › About lists the reports you
   sent from this computer with our replies, and a card tells you when a new
   reply arrives. **Delete my data** deletes your reports, our replies and your

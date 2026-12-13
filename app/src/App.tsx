@@ -78,6 +78,7 @@ import { Screen, ScreenUploadToast } from "./pages/Screen";
 import { ScreenNotices } from "./pages/screen/Safety";
 import { Settings } from "./pages/Settings";
 import { Agents } from "./pages/Agents";
+import { UpdateRequired } from "./components/UpdateRequired";
 import { MyReportsDialog, RepliesCard } from "./components/MyReports";
 import { UsageConsent } from "./components/UsageConsent";
 import { notePage } from "./lib/usage";
@@ -454,6 +455,7 @@ export default function App() {
       <ScreenNotices />
       <Reporting />
       <UsageConsent />
+      <UpdateRequired />
       <RepliesCard />
       <MyReportsDialog />
       <UpdateDialog />
