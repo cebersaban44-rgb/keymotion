@@ -73,6 +73,13 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Changed
 
+- **"While held" macros:** no longer offered on the AK980 PRO with
+  firmware 1.06, which keeps playing such a macro until the key is pressed again,
+  which is what **Until pressed again** does; a key already set to it says
+  so under **Playback**.
+- **F13 to F24:** Key mapping says they don't work over the AK980 PRO's
+  cable, only over 2.4 GHz and Bluetooth, where tools such as AutoHotkey can
+  use them.
 - **Other brands' receivers:** a 2.4 GHz receiver counts as the AK980 PRO's
   only when it gives the AK980 PRO's name. Other brands use the same USB ID
   for their receivers; they no longer show as the AK980 PRO's receiver and get
@@ -80,6 +87,21 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Fixed
 
+- **Saving macros while live lighting is on (AK980 PRO):** the save no
+  longer fails with "The keyboard couldn't confirm the changes". Live
+  lighting (music mode, agent lights and the like) pauses for a few seconds
+  while the macros are saved and comes back by itself.
+- **A key held by a playing macro:** before saving keys or macros to the
+  AK980 PRO, Keymotion checks that Windows doesn't see Ctrl, Shift, Alt or
+  Win held down. If it does, a macro may still be playing on the keyboard:
+  the save bar says how to stop it and offers **Save anyway**. If a key
+  stays held, the help pages say to move the connection switch to 2.4G and
+  back.
+- **Macro recorder:** the Windows key, and keys pressed together with it,
+  are no longer recorded, as the page says.
+- **One error message, with what to do:** a save that fails says so once,
+  in the bar at the bottom, with what to try; an unexpected one has **Report
+  the problem** right there instead of a second card in the corner.
 - **Macro memory (firmware 3.01):** the Macros page no longer counts with a
   fixed 512 bytes. It uses the memory the keyboard reports, up to one flash
   page (624 bytes on firmware 3.01), so a macro can have up to 155 steps

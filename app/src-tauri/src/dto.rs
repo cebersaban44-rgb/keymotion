@@ -261,6 +261,9 @@ pub struct KeyActionSupport {
     pub disabled: bool,
     /// A macro that plays while its key is held.
     pub hold_macro: bool,
+    /// The keyboard takes that mode but plays it until the key is pressed
+    /// again (firmware 1.06): a key set to it says so.
+    pub hold_macro_broken: bool,
     /// The double-click mouse action.
     pub double_click: bool,
 }
@@ -557,7 +560,7 @@ impl KeyboardInfo {
             model_id: m.id.clone(),
             protocol: protocol.into(),
             record_id: k.record_id(),
-            limits: crate::driver::family::limits(protocol, device.as_ref()),
+            limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref()),
             battery_over_usb: crate::driver::family::battery_over_usb(protocol),
             device,
             aa_status: None,
@@ -656,7 +659,8 @@ mod tests {
 
     #[test]
     fn an_ff13_keyboard_reports_todays_limits() {
-        let cable = HidInterface { product: Some("AK980 PRO".into()), ..collection(0x8009, 0xFF13, Bus::Usb) };
+        let cable =
+            HidInterface { product: Some("AK980 PRO".into()), release: 0x0106, ..collection(0x8009, 0xFF13, Bus::Usb) };
         let found = kb_core::detect(&[cable], &[]);
         let info = KeyboardInfo::from_detected(&found[0], None, None);
         assert_eq!(info.protocol, KeyboardProtocol::SonixFf13);
@@ -667,7 +671,10 @@ mod tests {
         assert_eq!((l.brightness, l.speed), (LevelRange { min: 0, max: 5 }, LevelRange { min: 0, max: 5 }));
         assert_eq!(l.macro_budget, MacroBudgetRule::Ff13);
         assert_eq!(l.screen, ScreenFrameLimits { max_frames: 140, proven_frames: 135, page_ms: 145 });
-        assert_eq!(l.key_actions, KeyActionSupport { disabled: true, hold_macro: true, double_click: true });
+        assert_eq!(
+            l.key_actions,
+            KeyActionSupport { disabled: true, hold_macro: false, hold_macro_broken: true, double_click: true }
+        );
         // One entry per connection, as before: what each mode offers.
         let modes: Vec<(Connection, usize)> = info.modes.iter().map(|m| (m.connection, m.features.len())).collect();
         assert_eq!(modes, vec![(Connection::Usb, 6), (Connection::Dongle, 0), (Connection::Bluetooth, 1)]);
@@ -678,7 +685,7 @@ mod tests {
         assert_eq!(json["batteryOverUsb"], false);
         assert_eq!(json["limits"]["macroBudget"], "ff13");
         assert_eq!(json["limits"]["screen"]["maxFrames"], 140);
-        assert_eq!(json["limits"]["keyActions"]["holdMacro"], true);
+        assert_eq!(json["limits"]["keyActions"]["holdMacro"], false);
         assert!(json.get("device").is_none(), "left out when the keyboard reports nothing");
     }
 

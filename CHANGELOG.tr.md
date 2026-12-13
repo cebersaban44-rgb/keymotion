@@ -71,6 +71,13 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Değişenler
 
+- **"Basılı tuttukça" makroları:** 1.06 yazılımlı AK980 PRO'da artık
+  sunulmuyor. Bu yazılım böyle bir makroyu tuşa yeniden basılana kadar oynatıyor; bu
+  da **Tekrar basana kadar**ın yaptığı. Bu biçime ayarlı bir tuşta
+  **Oynatma** altında bir not görünür.
+- **F13–F24:** Tuş atama, bunların AK980 PRO'da kabloyla çalışmadığını,
+  yalnız 2.4 GHz ve Bluetooth'ta çalıştığını söylüyor; orada AutoHotkey gibi
+  araçlar bunları kullanabilir.
 - **Başka markaların alıcıları:** bir 2.4 GHz alıcı, ancak AK980 PRO'nun
   adını bildiriyorsa AK980 PRO'nun alıcısı sayılır. Başka markalar kendi
   alıcıları için aynı USB kimliğini kullanıyor; bu alıcılar artık AK980
@@ -79,6 +86,21 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Düzeltilenler
 
+- **Canlı ışık açıkken makro kaydetme (AK980 PRO):** kayıt artık "Klavye
+  değişiklikleri onaylamadı" diye düşmüyor. Canlı ışık (müzik modu, ajan
+  ışıkları gibi) makrolar kaydedilirken birkaç saniye durur, sonra kendiliğinden
+  geri gelir.
+- **Çalışan bir makronun basılı tuttuğu tuş:** AK980 PRO'ya tuş ya da makro
+  kaydetmeden önce Keymotion, Windows'un Ctrl, Shift, Alt ya da Win'i basılı
+  görüp görmediğine bakar. Görüyorsa klavyede bir makro hâlâ çalışıyor
+  olabilir: kaydetme çubuğu makronun nasıl durdurulacağını söyler ve **Yine de
+  kaydet** düğmesini sunar. Tuş basılı kalırsa yardım sayfaları bağlantı anahtarını 2.4G'ye
+  alıp geri getirmeyi anlatır.
+- **Makro kaydedici:** Windows tuşu ve onunla birlikte basılan tuşlar artık
+  kaydedilmiyor; sayfa da bunu söylüyordu.
+- **Tek hata mesajı, ne yapılacağıyla:** başarısız bir kayıt bunu bir kez,
+  alttaki çubukta, ne denenebileceğiyle söyler; beklenmeyen bir hatada köşede
+  ikinci bir kart yerine çubukta **Sorunu bildir** bağlantısı vardır.
 - **Makro belleği (3.01 yazılımı):** Makrolar sayfası artık sabit 512 baytla
   saymıyor. Klavyenin bildirdiği belleği, en çok bir flaş sayfası kadarını
   (3.01 yazılımında 624 bayt) kullanıyor; orada bir makro 155 adıma kadar

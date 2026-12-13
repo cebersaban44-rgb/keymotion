@@ -25,6 +25,9 @@ const MOUSE: { mask: number; key: MessageKey }[] = [
   { mask: 4, key: "mc.mouse.middle" },
 ];
 
+/** The Windows keys (`KeyboardEvent.code`), left out of a recording. */
+const WIN_KEYS: ReadonlySet<string> = new Set(["MetaLeft", "MetaRight", "OSLeft", "OSRight"]);
+
 let catalogCache: Promise<KeymapCatalog> | null = null;
 function useCatalog(): KeymapCatalog | null {
   const [catalog, setCatalog] = useState<KeymapCatalog | null>(null);
@@ -253,17 +256,23 @@ function Editor({
       last = now;
       setSteps(slot, next);
     };
+    // The Windows key and what is pressed with it belong to Windows (the
+    // page says so): Win+Shift+S added "Shift, Win" steps, and a played
+    // Win opens Start (M4, 2026-12-12). Neither is recorded.
+    let win = false;
     const down = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      if (WIN_KEYS.has(e.code)) win = true;
       const code = hidFromCode(e.code);
-      if (e.repeat || code === undefined || held.has(code)) return;
+      if (win || e.repeat || code === undefined || held.has(code)) return;
       held.add(code);
       add("key-down", code);
     };
     const up = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      if (WIN_KEYS.has(e.code)) win = false;
       const code = hidFromCode(e.code);
       if (code === undefined || !held.has(code)) return;
       held.delete(code);

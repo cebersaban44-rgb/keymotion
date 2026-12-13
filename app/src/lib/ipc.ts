@@ -521,10 +521,16 @@ export function getKeymapState(recordId: string): Promise<KeymapState> {
  * record's `source` the change was made against ("AA": refused when the
  * keys changed on the keyboard since; `null` for the "04 xx" family).
  */
-export function applyKeymap(layer: KeymapLayer, assignments: KeyAssignment[], base: string | null): Promise<KeymapState> {
+export function applyKeymap(
+  layer: KeymapLayer,
+  assignments: KeyAssignment[],
+  base: string | null,
+  skipKeyCheck = false,
+): Promise<KeymapState> {
   return flashWrite(async () => {
     if (import.meta.env.DEV && !inTauri) {
       await mockDelay(700);
+      mockHeldKeys(skipKeyCheck);
       if (base !== null && base !== mockSource) {
         throw new Error("the keyboard's keys changed in another program since Keymotion read them; nothing was written");
       }
@@ -532,8 +538,17 @@ export function applyKeymap(layer: KeymapLayer, assignments: KeyAssignment[], ba
       mockSaved("keymap");
       return getKeymapState("");
     }
-    return serial(() => invoke<KeymapState>("apply_keymap", { layer, assignments, base }));
+    return serial(() => invoke<KeymapState>("apply_keymap", { layer, assignments, base, skipKeyCheck }));
   });
+}
+
+/** `?held=Ctrl`: the "04 xx" keyboard's save finds that key held (device.rs
+ *  `STUCK_KEYS`) until "Save anyway". */
+function mockHeldKeys(skip: boolean) {
+  const held = new URLSearchParams(location.search).get("held");
+  if (held && !skip) {
+    throw new Error(`a key looks held, so nothing was written: a macro may be playing on the keyboard (${held})`);
+  }
 }
 
 // ------------------------------------------------------------------ macros
@@ -566,10 +581,11 @@ export function getMacrosState(recordId: string): Promise<MacrosState> {
  * slot unused. Resolves with the app's updated record. `base`: as for
  * `applyKeymap`.
  */
-export function applyMacros(slots: (MacroInfo | null)[], base: string | null): Promise<MacrosState> {
+export function applyMacros(slots: (MacroInfo | null)[], base: string | null, skipKeyCheck = false): Promise<MacrosState> {
   return flashWrite(async () => {
     if (import.meta.env.DEV && !inTauri) {
       await mockDelay(600);
+      mockHeldKeys(skipKeyCheck);
       if (base !== null && base !== mockSource) {
         throw new Error("the keyboard's macros changed in another program since Keymotion read them; nothing was written");
       }
@@ -578,7 +594,7 @@ export function applyMacros(slots: (MacroInfo | null)[], base: string | null): P
       mockSaved("macros");
       return getMacrosState("");
     }
-    return serial(() => invoke<MacrosState>("apply_macros", { slots, base }));
+    return serial(() => invoke<MacrosState>("apply_macros", { slots, base, skipKeyCheck }));
   });
 }
 
@@ -1386,7 +1402,11 @@ function mockKeyboards(): KeyboardInfo[] {
       modelId: "ajazz-ak980-pro",
       protocol: "sonix-ff13",
       recordId: "ajazz-ak980-pro",
-      limits: FF13_LIMITS,
+      // Firmware 1.06 plays "while held" until pressed again (driver.rs).
+      limits:
+        usb && mockFirmware() === "1.06"
+          ? { ...FF13_LIMITS, keyActions: { ...FF13_LIMITS.keyActions, holdMacro: false, holdMacroBroken: true } }
+          : FF13_LIMITS,
       batteryOverUsb: false,
       modelName: "AJAZZ AK980 PRO",
       vendor: "AJAZZ",
@@ -1424,7 +1444,7 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
   speed: { min: 0, max: 5 },
   macroBudget: "aa",
   screen: { maxFrames: 140, provenFrames: 0, pageMs: 145 },
-  keyActions: { disabled: false, holdMacro: false, doubleClick: false },
+  keyActions: { disabled: false, holdMacro: false, holdMacroBroken: false, doubleClick: false },
 };
 
 /**
