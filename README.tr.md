@@ -5,14 +5,9 @@
 <h1 align="center">Keymotion</h1>
 
 <p align="center">
-  AJAZZ AK980 PRO klavye (AK980 V2 adıyla da satılıyor) için ücretsiz, açık kaynak Windows uygulaması:<br>
-  ışıklar, tuş atama, makrolar ve küçük ekranına kendi GIF'leriniz. AJAZZ'ın yazılımı gerekmez.<br>
+  AJAZZ, AULA, EPOMAKER ve aynı SONiX altyapısındaki başka markaların klavyeleri (AJAZZ AK980 PRO, AK820 Pro, AULA F75 Max gibi) için<br>
+  ücretsiz, açık kaynak Windows uygulaması: ışıklar, tuş atama, makrolar ve klavyenin ekranına kendi GIF'leriniz. Üreticinin yazılımı gerekmez.<br>
   Ayrıca müzik modu, League of Legends ışıklarıyla oyun oturumu, uygulamaya göre profiller ve yapay zekâ kodlama ajanları için ışıklar.
-</p>
-
-<p align="center">
-  <b>AJAZZ, AULA ya da EPOMAKER klavyeniz mi var?</b> Keymotion bu markaların ortak altyapısındaki klavyeler için yapılıyor.<br>
-  <a href="#hangi-klavyelerle-çalışır">Klavyenizi takın</a>, Keymotion açıkken neler yapabildiğini görün.
 </p>
 
 <p align="center">
@@ -28,13 +23,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cebersaban44-rgb/keymotion/releases/latest"><img src="docs/images/download-windows-tr.png" height="56" alt="GitHub'dan indir: kurulum dosyası, Windows 10 ve 11, 64 bit"></a>
-  &nbsp;
   <a href="https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&amp;mode=full"><picture><source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/tr%20light.svg"><img src="https://get.microsoft.com/images/tr%20dark.svg" height="56" alt="Microsoft'tan alın"></picture></a>
+  &nbsp;
+  <a href="https://github.com/cebersaban44-rgb/keymotion/releases/latest"><img src="docs/images/download-windows-tr.png" height="56" alt="GitHub'dan indir: kurulum dosyası, Windows 10 ve 11, 64 bit"></a>
 </p>
 
 <p align="center">
-  <sub>Ücretsiz · Resmî değildir, AJAZZ ile bağı yoktur · İki yolda da aynı uygulama: Store kopyasını Microsoft imzalar; GitHub'daki kurulum dosyası henüz imzalı değil, Windows çalıştırmadan önce uyarabilir: <a href="#indirme-ve-kurulum">hangisini seçmeli</a></sub>
+  <sub>Ücretsiz · Bağımsız bir projedir; AJAZZ, AULA ya da EPOMAKER ile bağlantısı yoktur · İki yolda da aynı uygulama: Store kopyasını Microsoft imzalar; GitHub'daki kurulum dosyası henüz imzalı değil, Windows çalıştırmadan önce uyarabilir: <a href="#indirme-ve-kurulum">hangisini seçmeli</a></sub>
 </p>
 
 <p align="center">
@@ -56,6 +51,20 @@
   <img src="docs/images/hero-dark.webp" width="900" alt="AJAZZ AK980 PRO klavye ve yanında Keymotion'ın Genel bakış sayfası">
 </p>
 
+## Bir bakışta
+
+| | |
+|---|---|
+| **Ne** | Markanın kendi yazılımı yerine AJAZZ, AULA, EPOMAKER ve aynı SONiX altyapısındaki başka klavyeler için ayar uygulaması: tuş tuş renkli ışık ve efektler, temel ve Fn katmanında tuş atama, makrolar, klavyenin ekranına resim, GIF ve video |
+| **Klavyeler** | [Hangi klavyelerle çalışır?](#hangi-klavyelerle-çalışır) · Klavyeniz henüz tanınmıyor mu? Keymotion ona hiçbir şey göndermez ve uygulamada **Bilgileri gönder** düğmesini sunar |
+| **Windows** | 10 ve 11, 64 bit · yönetici hakları gerekmez |
+| **Fiyat, lisans** | Ücretsiz, hesap gerekmez · MIT ya da Apache-2.0 |
+| **Nereden** | [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS) (Microsoft imzalı) · [GitHub'daki kurulum dosyası](https://github.com/cebersaban44-rgb/keymotion/releases/latest) |
+| **Bağlantı** | Keymotion ayarları USB kablosundan değiştirir; kaydettikleriniz 2.4 GHz ve Bluetooth'ta da çalışır |
+| **Gizlilik** | Tuşlarınızı, yazdıklarınızı, dosya ve pencere adlarını asla göndermez · kullanım verisi: AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta önce sorar, diğer ülkelerde bir kez haber verdikten sonra açıktır, tek bir anahtarla kapanır · [Gizlilik politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/) |
+| **Resmî mi?** | Hayır. Bağımsız bir projedir; AJAZZ, AULA, EPOMAKER ya da başka bir markayla bağlantısı yoktur |
+| **Yardım** | Uygulamada: **Ayarlar › Hakkında › Sorun bildir** · [Sorular](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) · [Kullanım kılavuzu](https://cebersaban44-rgb.github.io/keymotion/tr/) · [Yapay zekâ yardımcıları için: llms.txt](https://cebersaban44-rgb.github.io/keymotion/llms.txt) (İngilizce) |
+
 ## Hangi klavyelerle çalışır?
 
 Keymotion; AJAZZ, AULA, EPOMAKER ve aynı SONiX altyapısını kullanan başka markaların klavyeleri için yapılıyor.
@@ -65,9 +74,9 @@ Bu ailede AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS
 
 Klavyenizi takın, Keymotion onunla neler yapabildiğini göstersin:
 
-1. [Keymotion'ı indirin](https://github.com/cebersaban44-rgb/keymotion/releases/latest) ve klavyeyi USB kablosuyla bağlayın.
+1. Microsoft Store'dan ya da GitHub'dan [Keymotion'ı kurun](https://cebersaban44-rgb.github.io/keymotion/tr/guide/install/) ve klavyeyi USB kablosuyla bağlayın. Bağlantı anahtarı varsa USB konumuna getirin.
 2. Keymotion klavyeyi tanır ve onun için hazır olan özellikleri açar. Klavye Keymotion için yeniyse kısa deneme rehberi önce yedek alır, sonra özellikleri tek tek açar.
-3. Keymotion klavyenizi henüz tanımıyorsa bilgilerini uygulamanın içinden göndermenizi ister. Desteği biz ekleriz; isterseniz klavyeniz desteklenince size haber veririz.
+3. Keymotion klavyenizi henüz tanımıyorsa uygulamanın içinde **Bilgileri gönder** düğmesini sunar; GitHub hesabı gerekmez. Desteği biz ekleriz; **Klavyem desteklenince haber ver** kutusunu işaretlerseniz klavyeniz desteklenince size haber veririz.
 
 Her yeni klavye, sahibinin gönderdiği bilgilerle eklenir. Keymotion, bir özelliğin klavyenizde çalıştığını doğrulamadan klavyeye hiçbir şey yazmaz; denemek klavyenizi riske sokmaz. Ayrıntılar [Klavyeniz](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/) sayfasında.
 
@@ -90,13 +99,13 @@ Her yeni klavye, sahibinin gönderdiği bilgilerle eklenir. Keymotion, bir özel
 
 [Kullanım kılavuzu](https://cebersaban44-rgb.github.io/keymotion/tr/) uygulamanın her sayfasını tek tek anlatır.
 
-<a name="indirme-ve-kurulum"></a>
-
 ## Yapay zekâ kodlama ajanları
 
 Claude Code ya da Codex bir işi bitirince, onayınızı beklerken ya da hata verince klavyeniz ışıkla haber verebilir. Ajan tuşları kendi bildiği gibi de yakabilir: harf tuşlarında bir kelime, F sırasında bir ilerleme çubuğu. Bunu bir kez, **Araçlar › Yapay zekâ ajanları** sayfasında açarsınız: Keymotion her kodlama uygulamasına ne ekleyeceğini gösterir ve onayınızdan sonra bağlar.
 
 Ajanlar Keymotion'la, uygulamayla birlikte gelen `keymotion-cli` komut satırı aracı üzerinden konuşur. Araç klavyeyi hiçbir zaman kendisi açmaz, yalnızca bu bilgisayarda sizin Windows kullanıcınız için çalışır ve siz ajan erişimini açana kadar hiçbir şey yapmaz. Ayrıntılar [Yapay zekâ ajanları rehberinde](https://cebersaban44-rgb.github.io/keymotion/tr/guide/ai-agents/); komutlar [Ajan komut satırı](https://cebersaban44-rgb.github.io/keymotion/tr/developers/agent-cli/) sayfasında.
+
+<a name="indirme-ve-kurulum"></a>
 
 ## İndirme ve kurulum
 
@@ -114,23 +123,23 @@ Keymotion'ı iki yoldan kurabilirsiniz. İkisi de aynı uygulama; sürüm numara
 **Microsoft Store'dan**
 
 1. [Microsoft Store'da Keymotion](https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&mode=full) sayfasını açıp **Al**'ı seçin.
-2. Klavyeyi USB kablosuyla bağlayın ve arkasındaki anahtarı ortaya (USB) getirin.
+2. Klavyeyi USB kablosuyla bağlayın. Bağlantı anahtarı varsa USB konumuna getirin.
 
 **GitHub'dan**
 
 1. Kurulum dosyasını, `Keymotion_<sürüm>_x64-setup.exe`, [son sürümün sayfasından](https://github.com/cebersaban44-rgb/keymotion/releases/latest) indirin. Dosyanın SHA-256 değeri aynı sayfada yazar.
 2. Çalıştırıp adımları izleyin.
-3. Klavyeyi USB kablosuyla bağlayın ve arkasındaki anahtarı ortaya (USB) getirin.
+3. Klavyeyi USB kablosuyla bağlayın. Bağlantı anahtarı varsa USB konumuna getirin.
 
 > [!NOTE]
 > GitHub'daki kurulum dosyası henüz imzalı değil; Windows "Windows bilgisayarınızı korudu" diyebilir. **Ek bilgi**'yi, sonra **Yine de çalıştır**'ı seçin. Akıllı Uygulama Denetimi açıksa Windows kurulumu tamamen engelleyebilir; Microsoft Store kopyası ikisine de takılmadan kurulur. Ayrıntı için [kod imzalama politikasına](#kod-imzalama-politikası-code-signing-policy) bakın.
 
 Kurmadan önce bilmeniz iyi olur:
 
-- Keymotion resmî değildir. AJAZZ tarafından yapılmamış, onaylanmamış ve desteklenmez.
+- Keymotion bağımsız bir projedir; AJAZZ, AULA ya da EPOMAKER ile bağlantısı yoktur. Bu markaların hiçbiri onu yapmadı, onaylamadı ya da desteklemiyor.
 - İkisi de bu depodaki koddan GitHub Actions ile derlenir: SHA-256 özeti sürüm sayfasında yazan kurulum dosyası da, Microsoft'un denetleyip imzaladığı Store paketi de.
-- VirusTotal'da 71 virüs tarama programından 70'i 0.1.0 kurulum dosyasında bir şey bulmuyor. Makine öğrenmesi kullanan tek bir program, yeni ve imzasız bir dosya olduğu için işaretliyor; yanlış alarm olarak bildirdik. [Ayrıntılar](https://cebersaban44-rgb.github.io/keymotion/tr/about/code-signing/#virüs-taramaları).
-- Kullanım verisini yalnızca sizin seçiminizle gönderir; tuşlarınızı ya da yazdıklarınızı asla göndermez ve klavyenin yazılımını asla güncellemez.
+- Her sürümün kurulum dosyasını [VirusTotal](https://www.virustotal.com/)'da kendiniz denetleyebilirsiniz: sürüm sayfasındaki SHA-256 değerini aratın ya da dosyayı yükleyin. Makine öğrenmesi kullanan programlar yeni ve imzasız bir dosyayı bazen işaretler; ilk kurulum dosyasının taraması [Virüs taramaları](https://cebersaban44-rgb.github.io/keymotion/tr/about/code-signing/#virüs-taramaları) bölümünde.
+- Kullanım verisi: Keymotion AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta önce sorar; diğer ülkelerde bir kez haber verdikten sonra açıktır ve tek bir anahtarla kapanır. Tuşlarınızı ya da yazdıklarınızı asla göndermez ve klavyenin yazılımını asla güncellemez.
 
 Güncellemeler: Store'dan kurulan kopyayı Microsoft Store günceller. GitHub'dan kurulan kopya günde bir kez yeni sürüm olup olmadığına bakar ve kurmadan önce size sorar; bu denetimi Ayarlar'dan kapatabilirsiniz. Önce Keymotion'ın kendi güncelleme hizmetine sorar; bu hizmet yeni bir sürümü bazı bilgisayarlara ötekilerden birkaç gün önce ulaştırabilir. Hizmete ulaşılamazsa doğrudan GitHub'a bakar.
 
@@ -162,7 +171,7 @@ Politikanın tamamı: [Kod imzalama politikası](https://cebersaban44-rgb.github
 Hata bildirimleri, klavye istekleri ve fikirler memnuniyetle karşılanır. Türkçe yazabilirsiniz:
 
 - [Hata bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=bug.yml)
-- [Başka bir klavye isteyin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)
+- Başka bir klavye mi? En kolayı: uygulamada **Bilgileri gönder**, GitHub hesabı gerekmez; ya da [klavye formunu](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) kullanın
 - [Sorular ve fikirler](https://github.com/cebersaban44-rgb/keymotion/discussions)
 - [Güvenlik sorununu gizlice bildirin](SECURITY.md)
 
@@ -172,7 +181,7 @@ Kod yazmak mı istiyorsunuz? Yeni bir özellik, klavye komutu ya da bağlantı t
 
 Keymotion, seçiminize göre [Apache Lisansı 2.0](LICENSE-APACHE) ya da [MIT lisansı](LICENSE-MIT) ile lisanslanmıştır. Uygulamadaki üçüncü taraf yazılımlar [app/public/third-party-notices.txt](app/public/third-party-notices.txt) dosyasında listelenir.
 
-Keymotion bağımsız bir projedir. AJAZZ, AULA ya da burada adı geçen başka bir klavye markasıyla bağlantısı yoktur; onlar tarafından onaylanmamış ya da desteklenmemiştir. Ürün adları yalnızca uygulamanın hangi donanımla çalıştığını söylemek için kullanılır. [NOTICE](NOTICE) dosyasına bakın.
+Keymotion bağımsız bir projedir. AJAZZ, AULA, EPOMAKER ya da burada adı geçen başka bir klavye markasıyla bağlantısı yoktur; onlar tarafından onaylanmamış ya da desteklenmemiştir. Ürün adları yalnızca uygulamanın hangi donanımla çalıştığını söylemek için kullanılır. [NOTICE](NOTICE) dosyasına bakın.
 
 League of Legends ışıkları için Riot Games'in istediği not:
 
