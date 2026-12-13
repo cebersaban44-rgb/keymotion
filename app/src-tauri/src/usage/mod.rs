@@ -838,7 +838,7 @@ mod tests {
         let sent = send_report(&u, draft, "tr", |b| client::post_json("/v1/reports", b));
         assert!(sent.is_ok(), "{sent:?}");
         let batch = format!(
-            r#"{{"v":1,"device":"{}","version":"{}","channel":"dev","locale":"tr","events":[{{"name":"active","value":"none"}}]}}"#,
+            r#"{{"v":1,"device":"{}","version":"{}","channel":"dev","locale":"tr","consent":"yes","events":[{{"name":"active","value":"none"}}]}}"#,
             u.identity().number,
             env!("CARGO_PKG_VERSION")
         );
