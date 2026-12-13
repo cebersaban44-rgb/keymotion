@@ -219,6 +219,8 @@ The focus timer and the song never take the last available upload; it is kept fo
 
 Keep the cable plugged in until an upload finishes. Other changes to the keyboard wait until then.
 
+Quit SignalRGB and OpenRGB completely before an upload, including their icons next to the clock: while another program talks to the keyboard, an upload can break. Keymotion doesn't upload while it sees one of them running.
+
 If the cable comes out, Keymotion quits or the computer shuts down during an upload, the GIF page holds only part of the picture and may look broken. Keymotion remembers this:
 
 - The Screen page shows **The last upload didn't finish**, with an **Upload again** button. It uploads the same picture again from the start.
