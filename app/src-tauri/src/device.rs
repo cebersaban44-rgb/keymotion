@@ -4202,7 +4202,8 @@ mod tests {
                 && !kb_features::offered_on(FeatureId::LightingEffect, ConnectionKind::Dongle)
             {
                 assert_eq!(sent(&rx), vec![0x02, 0x20], "nothing but the two reads went out");
-                assert_eq!((rx.state().clock, rx.state().effect), (None, None));
+                let st = rx.state();
+                assert_eq!((st.clock, st.effect), (None, None));
             }
         }
 
