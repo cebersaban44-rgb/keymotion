@@ -54,7 +54,9 @@ kb-core = { workspace = true, features = ["sim"] }
 windows = { workspace = true, features = [
     "Data_Xml_Dom",
     "Globalization",
+    "Security_Cryptography",
     "Security_Cryptography_Certificates",
+    "Security_Cryptography_Core",
     "UI_Notifications",
     "Web_Http",
     "Web_Http_Filters",

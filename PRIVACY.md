@@ -17,7 +17,7 @@ Keymotion is a desktop app that controls your keyboard (lighting, key mapping, m
 
 ## When Keymotion goes online
 
-Keymotion connects to the internet for four things only: the calendars you add, the update check, usage data while it's on (see [Usage data](#usage-data)), and a report when you send one (see [Reporting a problem or asking for support](#reporting-a-problem-or-asking-for-support)). It makes no other network connections.
+Keymotion connects to the internet for five things only: the calendars you add, the update check, usage data while it's on (see [Usage data](#usage-data)), a report when you send one (see [Reporting a problem or asking for support](#reporting-a-problem-or-asking-for-support)), and Keymotion's notice list, twice a day: a small file signed by Keymotion that can pause a feature on keyboards where we found a problem, or ask you to update. That download sends nothing about you; Keymotion checks the signature and applies the list on your computer. It makes no other network connections.
 
 ### Calendars you add
 

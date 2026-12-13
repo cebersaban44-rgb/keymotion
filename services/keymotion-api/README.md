@@ -59,6 +59,19 @@ pnpm deploy
 Addresses: `https://keymotion-api-staging.keymotion.workers.dev`,
 `https://keymotion-api.keymotion.workers.dev`.
 
+## The signed notice list
+
+`GET /v1/inbox` serves one document, signed offline with the ECDSA P-256 key
+in `%USERPROFILE%\.keymotion\inbox-signing-key.pem` (keep a copy in a
+password manager). The app checks it with the public key in
+`app/src-tauri/src/remote.rs`, never takes an older one, and only lets it
+pause writes or ask for an update. To publish (see `tools/inbox/example.json`):
+
+```sh
+node tools/inbox/sign.mjs sign doc.json > doc.sql
+pnpm exec wrangler d1 execute keymotion-api --remote --file doc.sql
+```
+
 ## Switches
 
 Stop taking reports (for example during abuse) and start again:

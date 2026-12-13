@@ -78,6 +78,7 @@ import { Screen, ScreenUploadToast } from "./pages/Screen";
 import { ScreenNotices } from "./pages/screen/Safety";
 import { Settings } from "./pages/Settings";
 import { Agents } from "./pages/Agents";
+import { UpdateRequired } from "./components/UpdateRequired";
 import { UsageConsent } from "./components/UsageConsent";
 import { notePage } from "./lib/usage";
 import { Welcome } from "./pages/Welcome";
@@ -453,6 +454,7 @@ export default function App() {
       <ScreenNotices />
       <Reporting />
       <UsageConsent />
+      <UpdateRequired />
       <UpdateDialog />
       <AnimatePresence>
         {guard.asking && <UnsavedDialog items={guard.items} onCancel={guard.cancel} />}

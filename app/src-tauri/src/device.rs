@@ -109,6 +109,9 @@ pub enum WriteBlock {
     NotSane(Vec<String>),
     /// The backup of an "AA" keyboard could not be saved: read-only.
     NoBackup(String),
+    /// Keymotion's signed document pauses this feature on this keyboard
+    /// (remote.rs): it can only turn writes off.
+    Paused(FeatureId),
 }
 
 impl std::fmt::Display for WriteBlock {
@@ -120,6 +123,7 @@ impl std::fmt::Display for WriteBlock {
             // The same texts the "AA" arm refuses with (aa.rs `ReadOnly`).
             Self::NotSane(why) => ReadOnly::NotSane(why.clone()).fmt(f),
             Self::NoBackup(e) => ReadOnly::NoBackup(e.clone()).fmt(f),
+            Self::Paused(by) => write!(f, "paused remotely for now: {}", by.as_str()),
         }
     }
 }
@@ -248,6 +252,7 @@ fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlo
                 "write refused: the keyboard does not look as expected"
             );
         }
+        WriteBlock::Paused(_) => tracing::warn!(?kind, feature, "write refused: paused by Keymotion's signed document"),
         WriteBlock::NoBackup(_) => {
             tracing::info!(?kind, feature, "write refused: {}", crate::diagnostics::cut(&block.to_string(), 300));
         }
@@ -2066,7 +2071,13 @@ impl Actor {
     fn gate_block(&self, kind: WriteKind) -> Option<WriteBlock> {
         // Without a keyboard on the cable the write fails on its own.
         self.command_path.as_ref()?;
-        let block = write_gate_for(kind, self.wired, self.read_only(), self.firmware_check(), self.programs)?;
+        let paused = self.write_by.zip(self.usb.as_ref()).zip(self.usb_firmware).filter(|((by, usb), release)| {
+            crate::remote::paused(*by, &usb.model.id, &kb_devices::firmware_text(*release))
+        });
+        let block = match paused {
+            Some(((by, _), _)) => WriteBlock::Paused(by),
+            None => write_gate_for(kind, self.wired, self.read_only(), self.firmware_check(), self.programs)?,
+        };
         note_block(&self.app, kind, self.write_by, &block, self.wired);
         Some(block)
     }

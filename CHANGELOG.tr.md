@@ -14,6 +14,12 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Eklenenler
 
+- **Yalnız kapatabilen bir güvenlik anahtarı:** Keymotion günde iki kez
+  Keymotion'ın imzaladığı küçük bir duyuru listesini okur. Bazı klavyelerde
+  bir özellikte sorun bulursak, liste o özelliğin yazmalarını orada bir
+  güncelleme düzeltene kadar durdurabilir; eski bir sürümü güncellemenizi de
+  isteyebilir. İçindeki hiçbir şey bir yazmayı açamaz; Keymotion'ın anahtarıyla
+  imzalanmamış bir liste dikkate alınmaz.
 - **Dört adımda sorun bildirme:** ne olduğu (kendi sözlerinizle, hepsi
   isteğe bağlı), gönderilecek her şeyin tamamı, cevabı e-postayla da
   isterseniz bir adres ve Gönder. Rapor Keymotion'ın kendi hizmetine gider;

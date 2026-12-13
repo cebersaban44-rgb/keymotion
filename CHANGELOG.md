@@ -16,6 +16,12 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Added
 
+- **A safety switch that can only turn things off:** twice a day Keymotion
+  reads a small notice list signed by Keymotion. If we find a problem with a
+  feature on some keyboards, it can pause that feature's writes there until
+  an update fixes it, and it can ask you to update an old version. Nothing in
+  it can turn a write on, and a list that isn't signed with Keymotion's key
+  is ignored.
 - **Report a problem, in four steps:** what happened (in your words, all
   optional), everything that will be sent in full, an e-mail address if you
   also want the reply by e-mail, and Send. The report goes to Keymotion's own
