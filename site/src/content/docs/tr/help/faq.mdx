@@ -1,8 +1,8 @@
 ---
-title: Keymotion ve AK980 PRO hakkında sık sorulanlar
+title: "Keymotion hakkında sık sorulanlar"
 sidebar:
   label: Sık sorulanlar
-description: "Keymotion ve AJAZZ AK980 PRO üzerine kısa yanıtlar: Windows uyarısı, virüs taramaları, sürücü ve AJAZZ'ın yazılımı, ekrana GIF koyma, Bluetooth ve 2.4 GHz alıcı, yalnızca Windows, klavyenin güvenliği, oyunlar ve hile önleyiciler, verileriniz ve AK980 V2."
+description: "Keymotion ve AJAZZ, AULA, EPOMAKER klavyeler üzerine kısa yanıtlar: Windows uyarısı, virüs taramaları, sürücü ve üreticinin yazılımı, ekrana GIF koyma, Bluetooth ve 2.4 GHz alıcı, yalnızca Windows, klavyenin güvenliği, oyunlar ve hile önleyiciler, verileriniz ve klavyenizin desteklenip desteklenmediği."
 ---
 
 import { Aside } from "@astrojs/starlight/components";
@@ -77,7 +77,8 @@ Keymotion klavyeye özenle davranacak biçimde yapıldı:
 - Yalnızca bu klavyede denenmiş komutları gönderir. Başka her komut bilgisayarınızdan çıkmadan engellenir; klavye yazılımını güncellemeye başlatacak komutlar da bunlara dahildir. Keymotion klavyenin yazılımını hiçbir zaman güncellemez, Bluetooth'ta ise klavyeye hiçbir şey yazmaz.
 - Ayarlarınız klavyenin kalıcı belleğine yalnızca siz kaydettiğinizde ya da yüklediğinizde gider, örneğin **Klavyeye kaydet** ile. Önizlemeler kaydedilmez.
 - Kaydetmeden önce denetler. Klavyenizin yazılım sürümü Keymotion'la denenmemişse önce size sorar; siz onay verene kadar klavyenin saatini de eşitlemez. Klavyenin saklamadığı canlı ışıklar ise sormadan çalışır. Klavye yazılımını tanımazsa hiçbir şey göndermez. Klavyeyi başka bir program kullanıyorsa ya da USB'ye birden fazla klavye bağlıysa kaydetmez.
-- Keymotion'ın deneme aşamasında desteklediği AJAZZ 3.01 klavye yazılımında önce klavyenin ayarlarının yedeğini alır. Yedek alınamazsa ya da klavyenin bildirdikleri beklendiği gibi görünmüyorsa hiçbir şey yazmaz. Kaydettiği her ayarı (tuş atama, ışık, makrolar) geri okuyarak denetler; klavye açıldıktan ya da sıfırlandıktan sonra yazmadan önce biraz bekler, çünkü klavye o sırada yazılanları yok sayar. [AJAZZ'ın en yeni klavye yazılımını kurmalı mıyım?](#ajazzın-en-yeni-klavye-yazılımını-kurmalı-mıyım) sorusuna bakın.
+- Keymotion için yeni bir klavyede, klavyeye yazan her şey [deneme rehberi](/keymotion/tr/help/keyboards/#deneme-rehberi) orada çalıştığını doğrulayana kadar, özellik özellik kilitli kalır.
+- AJAZZ'ın 3.01 klavye yazılımında önce klavyenin ayarlarının yedeğini alır. Yedek alınamazsa ya da klavyenin bildirdikleri beklendiği gibi görünmüyorsa hiçbir şey yazmaz. Kaydettiği her ayarı (tuş atama, ışık, makrolar) geri okuyarak denetler; klavye açıldıktan ya da sıfırlandıktan sonra yazmadan önce biraz bekler, çünkü klavye o sırada yazılanları yok sayar. [AJAZZ'ın en yeni klavye yazılımını kurmalı mıyım?](#ajazzın-en-yeni-klavye-yazılımını-kurmalı-mıyım) sorusuna bakın.
 - Kayıt sürerken Keymotion'ı kapatırsanız kaydın bitmesini bekler, sonra kapanır. Windows'u kapatırsanız Windows, Keymotion'ın klavyeye kayıt yaptığını gösterir.
 
 Ekranın belleği her yüklemeyle biraz yıpranır. Ömrü kesin bilinmiyor; bu tür belleklerin bilinen ömrüne göre günde birkaç yükleme yıllarca sorun çıkarmaz. Canlı ekranın günlük yükleme sınırı bu yüzden vardır.
@@ -142,25 +143,27 @@ GitHub'dan kurulan Keymotion, onu kendi Windows hesabınızdan kaldırdığını
 
 Zaten kaldırdıysanız Keymotion'ı yeniden kurup bağlantıları kaldırın ya da `%USERPROFILE%\.claude\settings.json` dosyasından `keymotion-cli` geçen kancaları kendiniz silin.
 
-## Başka klavyelerle çalışır mı?
+## Keymotion klavyemi destekleyecek mi?
 
-Keymotion AJAZZ AK980 PRO'yu destekler; AJAZZ AK980 V2 PRO'yu da deneme aşamasında destekler (bkz. [AK980 V2 PRO](/keymotion/tr/help/keyboards/#ak980-v2-pro-deneme-aşamasında)). Başka klavyeler henüz desteklenmiyor. Henüz desteklenmeyen bir SONiX ya da AJAZZ klavye takarsanız Keymotion bunu söyler, klavyeye hiçbir şey göndermez ve bilgilerini bize göndermeniz için **Bilgileri gönder**'i sunar; GitHub hesabı gerekmez. Bkz. [Desteklenen klavyeler](/keymotion/tr/help/keyboards/).
+Keymotion; AJAZZ, AULA, EPOMAKER ve aynı SONiX altyapısını kullanan başka markaların klavyeleri için yapılıyor. Klavyenizi USB kablosuyla takın: Keymotion klavyeyi tanır ve onun için hazır olan özellikleri açar. Klavye Keymotion için yeniyse kısa [deneme rehberi](/keymotion/tr/help/keyboards/#deneme-rehberi) önce yedek alır, sonra özellikleri tek tek açar.
 
-## AJAZZ AK980 V2'de çalışır mı?
+Keymotion klavyenizi henüz tanımıyorsa ona hiçbir şey göndermez ve **Bu klavyeyi henüz tanımıyoruz** der. **Bilgileri gönder**'e tıklayın, isterseniz **Klavyem desteklenince haber ver** kutusunu işaretleyin ve **Gönder**'e basın; GitHub hesabı gerekmez. Desteği bu bilgilerle ekleriz; kutuyu işaretlediyseniz klavyeniz desteklenince size haber veririz. Keymotion, bir özelliğin klavyede çalıştığını doğrulamadan klavyeye hiçbir şey yazmaz; denemek klavyenizi riske sokmaz. Bkz. [Klavyeniz](/keymotion/tr/help/keyboards/).
 
-Evet. Keymotion'ın denendiği klavye AK980 V2 olarak satıldı: AJAZZ'ın mağazası onu "AK980MAX … V2" adıyla listeliyordu, kutusunda "AK980 V2" yazıyor. USB'de üretici olarak SONiX'i, ad olarak "AK980 PRO"yu bildirir; Keymotion onu bu addan tanır. Önemli olan donanım: 240×135 ekranlı ve topuzlu 98 tuşlu model. Bkz. [Desteklenen klavyeler](/keymotion/tr/help/keyboards/).
+## AJAZZ AK980 V2, AK980 PRO ile aynı klavye mi?
+
+Çoğu zaman evet: mağazalar AK980 PRO'yu birden çok adla satıyor. AJAZZ'ın kendi mağazası birini "AK980MAX … V2" adıyla listeliyordu, kutusunda "AK980 V2" yazıyordu; USB'de ise kendini "AK980 PRO" diye tanıtıyor. AJAZZ AK980 V2 PRO ise adına rağmen başka bir klavye. Hangisine sahip olduğunuzu kutudaki ad belirlemez: kabloyu takın ve klavyenin bildirdiği adı **Bağlantı** sayfasında görün. Bkz. [Klavyeniz](/keymotion/tr/help/keyboards/#ak980-pro-mu-ak980-v2-pro-mu).
 
 ## AJAZZ'ın en yeni klavye yazılımını kurmalı mıyım?
 
-AJAZZ'ın AK980 PRO için en yeni klavye yazılımı "AK980 Led v2 Firmware 769" (sürüm 3.01), klavyeyi farklı bir komut takımına geçirir; klavye bundan sonra genellikle yeni bir USB kimliğiyle, 0C45:8039 olarak görünür. AJAZZ'ın web sitesindeki klavye aracı bunu eski AK980 PRO klavyelere de önerir. AJAZZ eski klavye yazılımına dönmenin bir yolunu sunmuyor; bu yüzden onu yalnızca Keymotion için kurmayın: eski klavye yazılımındaki klavyeler eskisi gibi çalışır ve Keymotion onlarda denendi.
+AJAZZ'ın AK980 PRO için en yeni klavye yazılımı 3.01 sürümüdür; onunla klavye başka komutlar kullanmaya başlar. AJAZZ'ın web sitesindeki klavye aracı bunu eski AK980 PRO klavyelere de önerir. AJAZZ eski klavye yazılımına dönmenin bir yolunu sunmuyor; bu yüzden onu yalnızca Keymotion için kurmayın: eski klavye yazılımındaki klavyeler eskisi gibi çalışmaya devam eder.
 
-Keymotion 3.01 klavye yazılımını USB kablosunda, deneme aşamasında destekliyor. Destek yeni ve hâlâ deneniyor; uygulamadaki isteğe bağlı [deneme rehberi](/keymotion/tr/help/keyboards/#deneme-rehberi) bunu denetlememize yardım ediyor. Klavyenizde hangi yazılımın olduğunu görmek için kabloyu takıp **Bağlantı** sayfasını açın: klavyenin bilgilerinde, **Klavye yazılımı** satırında 3.01 ya da başka bir sürüm yazar; 3.01 **Deneme aşamasında** diye işaretlidir. Nelerin çalıştığı [Desteklenen klavyeler](/keymotion/tr/help/keyboards/#301-klavye-yazılımındaki-ak980-pro-deneme-aşamasında) sayfasında.
+Klavyenizde zaten varsa Keymotion onunla USB kablosunda, [deneme rehberi](/keymotion/tr/help/keyboards/#deneme-rehberi) üzerinden çalışır. Klavyenizde hangi yazılımın olduğunu görmek için kabloyu takıp **Bağlantı** sayfasını açın: klavyenin bilgilerinde **Klavye yazılımı** satırında yazar.
 
 3.01 klavye yazılımında bilmeniz gerekenler:
 
 - **Keymotion önce klavyenin yedeğini alır.** Klavyeye ilk bağlandığında, bir şey yazabilmeden önce klavyenin ayarlarının yedeğini kaydeder: iki katmandaki tuş atamaları, ışıklar ve makrolar. Yedek yoksa hiçbir şey yazmaz. Yedeği nasıl geri yükleyeceğiniz [Bir şey ters giderse](/keymotion/tr/help/recovery/#301-klavye-yazılımında-klavyenin-yedeği) sayfasında.
 - **Yükleme, klavyenin saat sayfasının yerini alabilir.** Ekrana bir resim yüklendikten sonra klavyenin kendi saat sayfası ancak klavyenin tam sıfırlamasıyla (Fn+Boşluk) geri gelebilir; tam sıfırlama tuş atamanızı da fabrika düzenine döndürür. Keymotion ilk yüklemeden önce size sorar.
-- **Canlı ışıklar eski klavye yazılımındaki gibi çalışır.** Müzik modu, sistem göstergeleri ve öteki canlı ışıklar, ışığınız ne olursa olsun tuşlarda görünür ve hiçbiri klavyeye kaydedilmez. Kendi ışığınız, onlar bittikten yaklaşık 5 saniye sonra kendiliğinden geri gelir. Bkz. [Işıklar](/keymotion/tr/guide/lighting/#301-klavye-yazılımında-deneme-aşamasında).
+- **Canlı ışıklar eski klavye yazılımındaki gibi çalışır.** Müzik modu, sistem göstergeleri ve öteki canlı ışıklar, ışığınız ne olursa olsun tuşlarda görünür ve hiçbiri klavyeye kaydedilmez. Kendi ışığınız, onlar bittikten yaklaşık 5 saniye sonra kendiliğinden geri gelir. Bkz. [Işıklar](/keymotion/tr/guide/lighting/#301-klavye-yazılımında).
 - **Tuş atama ve makrolar klavyenin kendisinden gelir.** Tuş atama ve Makrolar sayfaları klavyede olanı gösterir; AJAZZ'ınki gibi başka programlarda ayarlanan tuşlar ve makrolar da buna dahildir. Kaydettiğinizde Keymotion'ın gösteremediği ya da değiştiremediği tuşlar ve makrolar olduğu gibi kalır.
 - **Pil düzeyi kabloda da görünür**, çünkü klavye onu orada da bildirir.
 - **Keymotion çalışırken AJAZZ'ın klavye aracını kapatın.** Bu araç klavyeyle tarayıcınızdan konuşur; Keymotion onu orada göremez ve iki programın komutları karışabilir. Klavye, Keymotion'ın sormadığı cevaplar gönderirse Keymotion başka bir programın klavyeyle konuşuyor gibi göründüğünü söyler.
@@ -173,7 +176,7 @@ Keymotion klavyeyi hâlâ tanıyor ama klavye yazılımının denenmediğini sö
 
 ## Keymotion'ı AJAZZ mı yaptı?
 
-Hayır. Keymotion bağımsız bir projedir. AJAZZ'la, klavyenin denetim yongasını üretenle ya da klavyenin resmi yazılımını yazanlarla bir bağı yoktur; onlar tarafından onaylanmaz, desteklenmez. AJAZZ adı yalnızca Keymotion'ın hangi klavyeyle çalıştığını söylemek için geçer.
+Hayır. Keymotion bağımsız bir projedir. AJAZZ, AULA, EPOMAKER ya da başka bir klavye markasıyla, klavyelerin denetim yongasını üretenle ya da klavyelerin resmi yazılımını yazanlarla bir bağı yoktur; onlar tarafından onaylanmaz, desteklenmez. Marka ve model adları yalnızca Keymotion'ın hangi klavyeler için yapıldığını söylemek için geçer.
 
 ## Keymotion nasıl yapılıyor?
 
