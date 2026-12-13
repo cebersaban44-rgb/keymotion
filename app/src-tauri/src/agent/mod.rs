@@ -1819,7 +1819,8 @@ impl Host for AppHost {
         });
         match usb {
             Some(k) => Cable::Usb(k.model_id.clone()),
-            None if snap.keyboards.is_empty() => Cable::None,
+            // A paired Bluetooth keyboard that is away is no keyboard here.
+            None if !snap.keyboards.iter().any(KeyboardInfo::present) => Cable::None,
             None => Cable::NotUsb,
         }
     }
@@ -2003,7 +2004,7 @@ impl Host for AppHost {
         } else if !with_screen.is_empty() {
             Err(AgentError::new(ErrorCode::NeedsUsb, "The keyboard's screen works only over the USB cable.")
                 .with_hint("Connect the keyboard with its USB cable."))
-        } else if keyboards.is_empty() {
+        } else if !keyboards.iter().any(KeyboardInfo::present) {
             Err(no_keyboard())
         } else {
             Err(AgentError::new(ErrorCode::Unsupported, "This keyboard has no screen."))

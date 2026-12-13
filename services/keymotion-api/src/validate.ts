@@ -24,12 +24,15 @@ export const EVENT_NAMES = [
   "feature-map", // once a day per feature of the connected keyboard: on, or the reason it isn't
   "feature-off", // a feature someone reached but couldn't use, and the reason
   "guide-step", // a test guide step's answer: keyboard, step, worked / failed-… / skipped
+  "connection", // a connection a known keyboard was on: usb / dongle / bluetooth, once a day each
 ] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
 /** Events about one feature: they must name it. */
 const NAMES_WITH_FEATURE = ["feature", "feature-map", "feature-off", "guide-step"] as const;
 
 export const DURATION_BUCKETS = ["lt5m", "5m-30m", "30m-2h", "gt2h"] as const;
+/** The `connection` event's values (the app's `tally::Connection`). */
+export const CONNECTIONS = ["usb", "dongle", "bluetooth"] as const;
 export const CHANNELS = ["github", "store", "dev"] as const;
 export const REPORT_KINDS = ["problem", "unsupported", "firmware", "crash", "guide"] as const;
 
@@ -94,7 +97,7 @@ function checkApp(x: Record<string, unknown>): string | null {
 }
 
 /** A batch of usage events, or why it was refused. Unknown fields are refused. */
-export function checkEvents(raw: unknown): Checked<EventBatch> {
+export function checkEvents(raw: unknown): Checked<EventBatch> & { skipped?: number } {
   if (!isObject(raw) || raw.v !== 1) return fail("v");
   const unknown = Object.keys(raw).filter((k) => !["v", "device", "version", "channel", "locale", "consent", "events"].includes(k));
   if (unknown.length) return fail(`field ${unknown[0]}`);
@@ -102,17 +105,26 @@ export function checkEvents(raw: unknown): Checked<EventBatch> {
   if (app) return fail(app);
   if (raw.consent !== "yes" && raw.consent !== "card") return fail("consent");
   if (!Array.isArray(raw.events) || raw.events.length === 0 || raw.events.length > MAX_EVENTS) return fail("events");
+  // A newer app may send an event name or a feature id this Worker doesn't
+  // know yet: that event is left out (never stored) and the rest of the
+  // batch is kept, so a release doesn't wait on a deploy. The shape is still
+  // checked strictly.
+  const kept: UsageEvent[] = [];
   for (const e of raw.events) {
     if (!isObject(e)) return fail("event");
     const extra = Object.keys(e).filter((k) => !["name", "feature", "bucket", "value"].includes(k));
     if (extra.length) return fail(`event field ${extra[0]}`);
-    if (!EVENT_NAMES.includes(e.name as never)) return fail("event name");
-    if (e.feature !== undefined && (typeof e.feature !== "string" || !FEATURE_IDS.has(e.feature))) return fail("feature");
+    if (typeof e.name !== "string" || !SHORT.test(e.name)) return fail("event name");
+    if (e.feature !== undefined && (typeof e.feature !== "string" || !SHORT.test(e.feature))) return fail("feature");
     if (NAMES_WITH_FEATURE.includes(e.name as never) && e.feature === undefined) return fail("feature missing");
     if (e.bucket !== undefined && !DURATION_BUCKETS.includes(e.bucket as never)) return fail("bucket");
     if (e.value !== undefined && (typeof e.value !== "string" || !SHORT.test(e.value))) return fail("value");
+    if (!EVENT_NAMES.includes(e.name as never) || (e.feature !== undefined && !FEATURE_IDS.has(e.feature as string))) continue;
+    // A connection only from the fixed list (a newer one is left out too).
+    if (e.name === "connection" && !CONNECTIONS.includes(e.value as never)) continue;
+    kept.push(e as unknown as UsageEvent);
   }
-  return { ok: true, value: raw as unknown as EventBatch };
+  return { ok: true, value: { ...(raw as unknown as EventBatch), events: kept }, skipped: raw.events.length - kept.length };
 }
 
 /** A report, or why it was refused. */

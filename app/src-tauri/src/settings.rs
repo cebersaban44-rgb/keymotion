@@ -32,6 +32,8 @@ const MACROS_FILE: &str = "macros.json";
 const MACROS_VERSION: u32 = 1;
 const BATTERY_FILE: &str = "battery.json";
 const BATTERY_VERSION: u32 = 1;
+const KEYBOARD_SETTINGS_FILE: &str = "keyboard-settings.json";
+const KEYBOARD_SETTINGS_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
 struct Versioned<T> {
@@ -330,6 +332,24 @@ pub fn load_keymaps(dir: &Path) -> Keymaps {
 
 pub fn save_keymaps(dir: &Path, keymaps: &Keymaps) -> io::Result<()> {
     save(dir, KEYMAP_FILE, KEYMAP_VERSION, keymaps)
+}
+
+/// What this app last wrote to each keyboard's settings page (sleep, key
+/// response, key locks). The keyboard cannot report them, so this file is
+/// the only record of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyboardSettingsRecord {
+    /// Record id → what was written.
+    #[serde(default)]
+    pub models: BTreeMap<String, crate::dto::StoredKeyboardSettings>,
+}
+
+pub fn load_keyboard_settings(dir: &Path) -> KeyboardSettingsRecord {
+    load(dir, KEYBOARD_SETTINGS_FILE, KEYBOARD_SETTINGS_VERSION).unwrap_or_default()
+}
+
+pub fn save_keyboard_settings(dir: &Path, record: &KeyboardSettingsRecord) -> io::Result<()> {
+    save(dir, KEYBOARD_SETTINGS_FILE, KEYBOARD_SETTINGS_VERSION, record)
 }
 
 /// What this app last wrote to each model's macro memory. The keyboard

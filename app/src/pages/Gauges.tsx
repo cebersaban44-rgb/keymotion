@@ -13,6 +13,7 @@ import type { GaugesSettings } from "../bindings/GaugesSettings";
 import type { Connection } from "../bindings/Connection";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
+import { ConnectionNote } from "../components/ConnectionNote";
 import { ColorPicker, InfoBar, Segmented, Slider, Toggle } from "../components/controls";
 import { KeyboardView } from "../components/KeyboardView";
 import { OWN_COLORS, heatRgb, rgbCss, useGauges, watchGauges } from "../lib/gauges";
@@ -87,7 +88,7 @@ export function Gauges({ kb }: { kb: KeyboardInfo }) {
         <p className="page-desc">{t("gauges.body")}</p>
       </header>
       {!usb && (
-        <InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("gauges.noUsb")} data="usb" />
+        <ConnectionNote kb={kb} feature="gauges" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("gauges.noUsb")} data="usb" />} liveBody={t("gauges.noUsb")} />
       )}
       <LiveLightsNotice />
 

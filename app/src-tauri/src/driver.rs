@@ -196,6 +196,16 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// Store the keyboard settings page (sleep, key response, key locks):
+    /// "04 xx" only, where it was measured (`04 17`); the keyboard echoes
+    /// the page's byte sum, which is checked. **Writes memory.**
+    pub fn write_settings(&mut self, settings: &kb_protocol::sonix::settings::KeyboardSettings) -> Result<()> {
+        match self {
+            Self::Ff13(d) => Ok(d.write_settings(settings)?),
+            Self::Aa(_) => Err(Error::Refused("this keyboard has no known settings page".into())),
+        }
+    }
+
     /// Set the keyboard clock.
     pub fn set_clock(&mut self, time: &ClockTime) -> Result<()> {
         match self {
@@ -400,6 +410,25 @@ impl Ports {
             Self::Hid(_) => false,
             #[cfg(any(test, feature = "sim"))]
             Self::Sim(_) => true,
+        }
+    }
+
+    /// The simulator's paired Bluetooth devices (none for the real ports:
+    /// Windows' events bring those).
+    pub fn sim_peers(&self) -> Vec<kb_core::detect::BlePeer> {
+        match self {
+            Self::Hid(_) => Vec::new(),
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(s) => s.peers(),
+        }
+    }
+
+    /// The simulator's Bluetooth battery level.
+    pub fn sim_battery(&self) -> Option<u8> {
+        match self {
+            Self::Hid(_) => None,
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(s) => s.battery(),
         }
     }
 

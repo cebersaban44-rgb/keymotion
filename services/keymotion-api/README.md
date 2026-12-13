@@ -59,6 +59,13 @@ pnpm deploy
 Addresses: `https://keymotion-api-staging.keymotion.workers.dev`,
 `https://keymotion-api.keymotion.workers.dev`.
 
+## Newer apps, older Worker
+
+An event name or feature id this Worker doesn't know yet is left out (never
+stored) and the rest of the batch is kept, so an app release doesn't have to
+wait for a deploy. The reply says how many were skipped (`skipped`). Deploy
+after a merge that adds events or feature ids, so they start being counted.
+
 ## Staged updates
 
 The app's updater asks `GET /v1/update/latest.json?bucket=0..99` before

@@ -62,11 +62,11 @@ use dto::{
     AgentApp, AgentAppPlan, AgentConnectOutcome, AgentConnectPlan, AgentConnections, AgentDisconnectOutcome, AgentLook,
     AgentSettings, AgentsState, AutoProfileSettings, AutoProfileState, BackgroundSettings, CalendarSettings,
     CalendarState, Calibration, CalibrationInfo, ClockStatus, CrashNote, EffectInfo, EffectRequest, FlashWrite,
-    GamesSettings, GamesState, GaugesSettings, GaugesState, IssueKind, KeyAssignment, KeyboardInfo, KeymapCatalog,
-    KeymapLayer, KeymapState, LedColor, LivePlan, LiveState, MacroInfo, MacrosState, MirrorHint, MusicSettings,
-    MusicState, PomodoroSettings, PomodoroState, Reminder, ReminderSettings, ReminderState, ScreenItem, ScreenItemKind,
-    ScreenState, SettingsReset, SongStop, ThemePreference, TrayTexts, UiEnvironment, UnsupportedKeyboard, UpdateMode,
-    UpdateState, WindowsPage,
+    GamesSettings, GamesState, GaugesSettings, GaugesState, IssueKind, KeyAssignment, KeyboardInfo, KeyboardSettings,
+    KeyboardSettingsState, KeymapCatalog, KeymapLayer, KeymapState, LedColor, LivePlan, LiveState, MacroInfo,
+    MacrosState, MirrorHint, MusicSettings, MusicState, PomodoroSettings, PomodoroState, Reminder, ReminderSettings,
+    ReminderState, ScreenItem, ScreenItemKind, ScreenState, SettingsReset, SongStop, ThemePreference, TrayTexts,
+    UiEnvironment, UnsupportedKeyboard, UpdateMode, UpdateState, WindowsPage,
 };
 use games::GamesHandle;
 use gauges::GaugesHandle;
@@ -1322,6 +1322,46 @@ async fn apply_macros(
     .map(|m| MacrosState::from(&m))
 }
 
+/// What the app last wrote to the settings page (sleep, key response, key
+/// locks) of the keyboards with this record id; AJAZZ's defaults when it
+/// never did. The keyboard cannot report them.
+#[tauri::command]
+fn keyboard_settings_state(device: Device<'_>, record_id: String) -> KeyboardSettingsState {
+    let snap = device.snapshot.lock();
+    let stored = snap.ok().and_then(|s| s.keyboard_settings.models.get(&record_id).copied());
+    KeyboardSettingsState::of(stored.as_ref())
+}
+
+/// Write the whole settings page of the USB keyboard (flash write), checked
+/// by the byte sum the keyboard echoes, and record it.
+#[tauri::command]
+async fn write_keyboard_settings(
+    device: Device<'_>,
+    settings: KeyboardSettings,
+) -> Result<KeyboardSettingsState, String> {
+    tracing::debug!(?settings, "ipc: write_keyboard_settings");
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        handle.call(|reply| Request::WriteKeyboardSettings { settings, by: FeatureId::KeyboardSettings, reply })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map(|s| KeyboardSettingsState::of(Some(&s)))
+}
+
+/// The keyboard simulator only: put its keyboard on or off the cable, and
+/// its Bluetooth keyboard nowhere (`null`), connected or away. Bluetooth
+/// changes go the way Windows' events do.
+#[tauri::command]
+fn sim_radio(device: Device<'_>, cable: bool, bluetooth: Option<bool>) -> Result<(), String> {
+    #[cfg(feature = "sim")]
+    if SIMULATED.load(Ordering::Relaxed) {
+        return device.call(|reply| Request::SimRadio(sim::SimRadio { cable, bluetooth }, reply));
+    }
+    let _ = (device, cable, bluetooth);
+    Err("only in the keyboard simulator".into())
+}
+
 /// Keyboard clock sync state (`clock-changed` events report updates).
 #[tauri::command]
 fn clock_status(device: Device<'_>) -> ClockStatus {
@@ -2390,6 +2430,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            keyboard_settings_state,
+            write_keyboard_settings,
+            sim_radio,
             usage_status,
             usage_set_choice,
             usage_card_shown,

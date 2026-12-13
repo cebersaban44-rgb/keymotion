@@ -45,6 +45,9 @@ verified_features = [
     "lighting.effect", "lighting.per-key", "lighting.preview", "calibration",
     "keymap", "macros", "screen.picture", "screen.live", "clock",
     "focus", "gauges", "music", "reminders", "calendar", "games", "agents",
+    # The settings page (04 17): the locks and the 1 min sleep on 2026-12-12
+    # (M5, kb settings), again with the app's own card in 1.4.0.
+    "keyboard.settings",
 ]
 
 # Firmware 769 (bcdDevice 0x0301): AJAZZ's "AA" command family, with 64-byte
@@ -106,6 +109,12 @@ verified = false
 verified_firmware = []
 verified_features = []
 
+# Bluetooth, measured 2026-12-12 on fw 0x0106 (Konu 5b): the keyboard comes
+# with the receiver's IDs (0C45:FEFE, release 0x0138) and is told apart by
+# its connection path only (Windows' Bluetooth bus); Windows names it
+# "AK980 PRO-1" (the channel). No vendor channel: nothing can be written or
+# read but the standard battery service. Settings stored on the cable keep
+# working here (an F13 key assignment reached Windows, K4).
 [[modes]]
 kind = "bluetooth"
 vid = 0x0C45

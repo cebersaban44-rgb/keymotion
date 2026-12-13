@@ -6,6 +6,7 @@ import type { ScreenItem } from "../bindings/ScreenItem";
 import { percent, useT, type MessageKey } from "../lib/i18n";
 import { builtIn, useScreen, useScreenLimits } from "../lib/screen";
 import { openSource, uploadSeconds, type Source } from "../lib/screenImport";
+import { ConnectionNote } from "../components/ConnectionNote";
 import { InfoBar, Tabs } from "../components/controls";
 import { KeyboardNotices } from "../components/KeyboardNotices";
 import { useAaKeyboard, useWriteBlock } from "../lib/aa";
@@ -77,7 +78,7 @@ export function Screen({ kb }: { kb: KeyboardInfo }) {
         />
       </header>
 
-      {!usb && <InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("sc.needsUsb")} data="usb" />}
+      {!usb && <ConnectionNote kb={kb} feature="screen.picture" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("sc.needsUsb")} data="usb" />} />}
       <KeyboardNotices kb={kb} />
 
       <KeyboardScreens usb={usb} aa={usb && kb.protocol === "ajazz-aa"} />
@@ -375,7 +376,7 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
   const screen = useScreenLimits();
   const state = useScreen((s) => s.state);
   const upload = useScreen((s) => s.upload);
-  const blocked = useWriteBlock(kb);
+  const blocked = useWriteBlock(kb, "screen.picture");
   const [flow, setFlow] = useState<Flow | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [matching, setMatching] = useState<ScreenItem | null>(null);

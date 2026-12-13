@@ -5,6 +5,7 @@ import type { KeymapCatalog } from "../bindings/KeymapCatalog";
 import type { KeymapLayer } from "../bindings/KeymapLayer";
 import type { MacroInfo } from "../bindings/MacroInfo";
 import type { MacroStepInfo } from "../bindings/MacroStepInfo";
+import { ConnectionNote } from "../components/ConnectionNote";
 import { ActionBar } from "../components/ActionBar";
 import { InfoBar, Segmented } from "../components/controls";
 import { KeyboardNotices } from "../components/KeyboardNotices";
@@ -74,7 +75,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
   const budget = budgetOf(rule, limits.budget, kb.device?.macroBytes);
   const full = draft.filter(Boolean).length + fixed.length >= limits.maxSlots;
   const changed = useMacros((s) => dirtySlots(s).length);
-  const readOnly = useWriteBlock(kb);
+  const readOnly = useWriteBlock(kb, "macros");
 
   return (
     <div className="@container flex flex-col gap-6">
@@ -87,7 +88,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
       </header>
 
       {!usb && (
-        <InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("mc.needsUsb")} data="usb" />
+        <ConnectionNote kb={kb} feature="macros" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("mc.needsUsb")} data="usb" />} />
       )}
       <KeyboardNotices kb={kb} />
 

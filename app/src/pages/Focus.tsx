@@ -5,6 +5,7 @@
 // without the live mode; the live mode lists it as one of its sources.
 
 import { Usb } from "lucide-react";
+import { ConnectionNote } from "../components/ConnectionNote";
 import { InfoBar } from "../components/controls";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { useT } from "../lib/i18n";
@@ -21,7 +22,7 @@ export function Focus({ kb }: { kb: KeyboardInfo }) {
         <p className="page-desc">{t("pomo.body")}</p>
       </header>
       {!usb && (
-        <InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("pomo.noUsb")} data="usb" />
+        <ConnectionNote kb={kb} feature="focus" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("pomo.noUsb")} data="usb" />} liveBody={t("pomo.noUsb")} />
       )}
       <LiveLightsNotice />
       <PomodoroPanel kb={kb} usb={usb} />

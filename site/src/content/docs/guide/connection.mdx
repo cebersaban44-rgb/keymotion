@@ -1,12 +1,12 @@
 ---
 title: Connection
-description: How the keyboard is connected now, what Keymotion can do over each connection, and the clock on the keyboard's screen.
+description: How the keyboard is connected now, what Keymotion can do over each connection, the clock on the keyboard's screen and the keyboard's own settings.
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside } from "@astrojs/starlight/components";
 
-The **Connection** page shows how your keyboard is connected, what Keymotion can do over each connection, and the clock on the keyboard's screen.
+The **Connection** page shows how your keyboard is connected, what Keymotion can do over each connection, the clock on the keyboard's screen and the keyboard's own settings: sleep, key response and key locks.
 
 <Screenshot name="connection" alt="The Connection page over the USB cable: the current connection, the switch drawing at USB, the features table and the keyboard clock" />
 
@@ -20,13 +20,17 @@ The first card names the connection, **USB cable**, **2.4 GHz receiver** or **Bl
 | 2.4 GHz receiver, while Keymotion asks the keyboard | **Asking your keyboard through the receiver…** |
 | 2.4 GHz receiver, the keyboard answers | **Your keyboard is connected to the receiver and answers. The battery level is read over this connection. For lighting, keys and the screen, use the USB cable.** |
 | 2.4 GHz receiver, the keyboard doesn't answer | **The receiver is plugged in, but your keyboard doesn't answer. It may be turned off or too far away, or the switch on its back isn't set to 2.4G. Keymotion notices on its own when the keyboard connects.** |
-| Bluetooth | **Your keyboard works. Only the battery level is read over this connection.** |
+| Bluetooth | **Your keyboard works, and what you saved over the cable is in force. Only the battery level is read over this connection; to change settings, connect the cable.** |
 
 Keymotion asks the keyboard through the receiver when the receiver is plugged in, again every so often while the keyboard doesn't answer (more and more rarely, up to every 5 minutes), and at once when the receiver reports that the keyboard has just connected to it. A keyboard whose screen has gone dark still answers.
 
 When Keymotion doesn't ask, the card keeps the earlier sentence: **The 2.4 GHz receiver is plugged in, but Keymotion can't tell yet whether your keyboard is turned on and connected to it. To change settings, use the USB cable.** That happens with two receivers plugged in. Keymotion doesn't ask either while another program that talks to the keyboard is open. If the keyboard is also connected by USB cable, Keymotion uses the cable, and the page shows **USB cable**. If the receiver stays plugged in while the keyboard is connected over Bluetooth, the page shows **Bluetooth**.
 
 Under it are the keyboard's details: **Device**, the model, and over the cable the **Firmware** version. Over the 2.4 GHz receiver, while the keyboard answers, you see **Firmware**, the version the keyboard reports about itself, and **Battery**. Over Bluetooth you see the **Bluetooth name**, the **Channel** the keyboard is on (out of its three Bluetooth channels) and the **Bluetooth address**.
+
+### Bluetooth: not connected
+
+When the keyboard is paired with your computer over Bluetooth but Windows doesn't see it connected, the page says **Bluetooth: not connected**: **The keyboard may be on another channel, asleep or switched off.** It also names the keyboard's Bluetooth channel this computer is on and the keys that bring the keyboard back (**Fn+Q** for channel 1), and shows the **Last battery reading** with how long ago it was taken. Keymotion learns this from Windows the moment it changes; it doesn't keep asking. The left pane and the menu of its icon next to the clock say **Bluetooth: not connected** too.
 
 On the right, **Switch on the keyboard** draws the switch on the back of the keyboard at its current position. It is only a picture, not a control: **Change the mode with this switch.** [Connecting the keyboard](/keymotion/guide/connecting/) explains the three positions.
 
@@ -35,9 +39,14 @@ On the right, **Switch on the keyboard** draws the switch on the back of the key
 The table lists what Keymotion can do over the USB cable, the 2.4 GHz receiver and Bluetooth. The column of your current connection is marked **Now**.
 
 - A check mark means **Available**, a dash means **Not available**.
+- **What's saved works** means Keymotion can't change it over that connection, but what you saved on the keyboard over the cable was seen to stay in force there (so far: key assignments, over 2.4 GHz and Bluetooth).
 - **Last reading** in the battery row means that, over the cable, Keymotion shows the last battery level it read over Bluetooth or through the 2.4 GHz receiver.
 
-Under the table, two notes say that live lighting and cards cover the focus timer, system gauges, reminders, the calendar and now playing, and that settings can be changed only over the USB cable, with the switch on the back in the middle.
+Under the table, notes say that live lighting and cards cover the focus timer, system gauges, reminders, the calendar and now playing, what **What's saved works** means, and that settings can be changed only over the USB cable, with the switch on the back in the middle.
+
+### Over Bluetooth
+
+Bluetooth carries no settings to the keyboard: nothing can be written or read over it but the battery level. The **Lighting**, **Key mapping**, **Macros** and **Screen** pages open without a lock and say **Can't be changed over Bluetooth** and **To change it, connect the cable and set the switch on the back to USB.** **Key mapping** also says that the key assignments saved on the keyboard work over Bluetooth too. Pages that light the keys live (focus timer, system gauges, music mode, reminders) say **Not on this connection** and ask you to switch to the cable; their settings stay ready.
 
 <Aside type="note" title="On firmware 3.01 (beta)">
 With AJAZZ's firmware 3.01, **Firmware** shows 3.01, marked **In beta**, with a note that this support is new. Under it, **Test guide** says how far you got with the [test guide](/keymotion/help/keyboards/#the-test-guide), and **Open the guide** opens it. The keyboard reports its battery over the cable, so the details also show **Battery** and the battery level is available over the cable too. Under **Keyboard backups**, the page lists the backups Keymotion saved of the keyboard: see [The keyboard's backup on firmware 3.01](/keymotion/help/recovery/#the-keyboards-backup-on-firmware-301). The **Keyboard clock** card doesn't say that syncing switches the screen to its clock page: on this firmware, that isn't known. The AK980 V2 PRO shows the same, with its firmware 1.29. Nobody has tried Keymotion on one yet, so **Test guide** also lists what is unlocked on it, and until the guide unlocks them, **Sync now** and restoring a backup say **Not tried on this keyboard yet**: see [A keyboard nobody has tried yet](/keymotion/help/keyboards/#a-keyboard-nobody-has-tried-yet).
@@ -53,6 +62,18 @@ The keyboard's screen has a clock page. The **Keyboard clock** card keeps it rig
 - On a firmware version that hasn't been tested with Keymotion, the clock waits for your go-ahead: Keymotion asks **Untested firmware**, as it does before saving, and sets the clock only after **Continue**.
 
 Over the 2.4 GHz receiver or Bluetooth, the card says **To sync, connect the cable and set the switch on the back to the middle.** and **Sync now** can't be clicked.
+
+## Keyboard settings
+
+The **Keyboard settings** card holds settings the keyboard keeps itself. They are saved on the keyboard, so they work with Keymotion closed too.
+
+- **Sleep**: **Never**, **1 min**, **5 min** or **30 min**. With no key pressed for this long, the keyboard sleeps and its screen goes dark.
+- **Key response time**: **1** to **5**. 1 is the quickest; AJAZZ's default is 2.
+- **Lock the Windows key**, **Lock Alt+F4** and **Lock Alt+Tab**: handy in games. The keyboard itself ignores the key, so the lock holds with Keymotion closed too.
+
+A choice is saved the moment you make it, as in Windows Settings: **Writing to the keyboard…**, then **Saved. The keyboard confirmed it.** The keyboard can't report these settings, so the card shows what this computer saved last. Until then it shows AJAZZ's defaults (5 min, level 2, nothing locked), and says so: every change writes all of them at once. On a firmware version that hasn't been tested with Keymotion, it asks **Untested firmware** first, as before every save.
+
+The card can be changed only over the USB cable, with the switch on the back at USB. Over 2.4 GHz or Bluetooth it shows what was saved and how to change it. A backup file of Keymotion's data includes the card; restoring it doesn't write to the keyboard.
 
 <Aside type="note">
 Without a keyboard, this page shows the welcome page instead. See [First launch](/keymotion/guide/first-launch/).

@@ -30,7 +30,7 @@ import type { FeatureId } from "../bindings/FeatureId";
 import { cardBack, useGuide } from "../lib/aaGuide";
 import { guideOffered, markShown } from "../lib/aaGuideRules";
 import { cardsBack, useCatch } from "../lib/catchCards";
-import { featureAvailable, featureUntested, writingFeaturesOf } from "../lib/features";
+import { featureInfo, featureState, featureUntested, storesOnKeyboard, writingFeaturesOf } from "../lib/features";
 import { connectionKey, modelTitle, percent, useT, type MessageKey } from "../lib/i18n";
 import { fmtClock, phaseColor, remainingNow, usePomodoro } from "../lib/pomodoro";
 import { looksLikeReceiver } from "../lib/newFirmware";
@@ -160,7 +160,16 @@ export function Sidebar() {
     // page waits for the test guide (the registry's pages).
     const writing = writingFeaturesOf(it.id);
     const untried = !!kb && writing.length > 0 && writing.every((f) => featureUntested(kb, f));
-    const locked = (!!it.feature && !featureAvailable(it.feature, kb?.features, kb?.connection)) || untried;
+    // No lock over Bluetooth for what the keyboard keeps (Konu 5b.3): the
+    // page explains instead (what was seen to keep working, how to change it).
+    const state = it.feature && kb ? featureState(it.feature, kb) : null;
+    const explained =
+      !!it.feature &&
+      kb?.connection === "bluetooth" &&
+      state?.ok === false &&
+      state.reason === "connection" &&
+      storesOnKeyboard(featureInfo(it.feature));
+    const locked = (!!it.feature && (!kb || (!!state && !state.ok && !explained))) || untried;
     const unsaved = unsavedPages.has(it.id);
     const Icon = it.icon;
     const label = t(it.label);
@@ -239,18 +248,22 @@ export function Sidebar() {
       : other
         ? (other.name ?? t("unsupported.unnamed"))
         : t("device.none.title");
+  // Paired over Bluetooth, but Windows does not see it connected.
+  const away = kb?.connection === "bluetooth" && !kb.bleConnected;
   const deviceSub = kb
-    ? kb.connection === "dongle" && kb.link && kb.link !== "answering"
-      ? `${t(connectionKey(kb.connection))} · ${t(kb.link === "silent" ? "conn.link.silent.short" : "conn.link.checking.short")}`
+    ? away
+      ? t("bt.off.short")
+      : kb.connection === "dongle" && kb.link && kb.link !== "answering"
+        ? `${t(connectionKey(kb.connection))} · ${t(kb.link === "silent" ? "conn.link.silent.short" : "conn.link.checking.short")}`
       : t(connectionKey(kb.connection))
     : newFirmware
       ? t("newfw.sub")
       : other
         ? t(looksLikeReceiver(other) ? "unsupported.receiver.sub" : "unsupported.sub")
         : t("device.none.sub");
-  // Not green for the receiver alone: only once the keyboard answers behind
-  // it.
-  const connected = !!kb && (kb.connection !== "dongle" || kb.link === "answering");
+  // Not green for the receiver alone (only once the keyboard answers behind
+  // it), nor for a paired keyboard Windows doesn't see connected.
+  const connected = !!kb && !away && (kb.connection !== "dongle" || kb.link === "answering");
 
   return (
     <aside
@@ -261,7 +274,7 @@ export function Sidebar() {
       <div
         className={`flex items-center ${collapsed ? "justify-center pb-3" : "mx-1 mt-1 mb-3.5 gap-3.5 py-1"}`}
         role={collapsed ? "img" : "group"}
-        aria-label={`${kb ? `${t("nav.keyboard")}: ` : ""}${deviceTitle}, ${deviceSub}`}
+        aria-label={`${kb ? `${t(away ? "nav.keyboard.paired" : "nav.keyboard")}: ` : ""}${deviceTitle}, ${deviceSub}`}
         tabIndex={collapsed ? 0 : undefined}
         onMouseEnter={showTip(`${deviceTitle}, ${deviceSub}`)}
         onFocus={showTip(`${deviceTitle}, ${deviceSub}`)}
@@ -278,7 +291,9 @@ export function Sidebar() {
         />
         {!collapsed && (
           <div className="flex min-w-0 flex-col" aria-hidden>
-            {kb && <span className="text-[12px] leading-4 text-ink-2">{t("nav.keyboard")}</span>}
+            {kb && (
+              <span className="text-[12px] leading-4 text-ink-2">{t(away ? "nav.keyboard.paired" : "nav.keyboard")}</span>
+            )}
             <span className="truncate text-[14px] leading-5 font-semibold">{deviceTitle}</span>
             <span className="flex items-center gap-1.5 text-[12px] leading-4 text-ink-2">
               <span
@@ -286,7 +301,7 @@ export function Sidebar() {
               />
               <span className="num truncate">
                 {deviceSub}
-                {kb?.battery ? ` · ${percent(kb.battery.percent)}` : ""}
+                {kb?.battery && !away ? ` · ${percent(kb.battery.percent)}` : ""}
               </span>
             </span>
           </div>
