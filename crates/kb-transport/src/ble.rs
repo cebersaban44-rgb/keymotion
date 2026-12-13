@@ -15,7 +15,9 @@ use windows::Devices::Bluetooth::GenericAttributeProfile::{
     GattCharacteristicUuids, GattCommunicationStatus, GattServiceUuids,
 };
 use windows::Devices::Bluetooth::{BluetoothCacheMode, BluetoothConnectionStatus, BluetoothLEDevice};
-use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind, DeviceInformationUpdate, DeviceWatcher};
+use windows::Devices::Enumeration::{
+    DeviceInformation, DeviceInformationKind, DeviceInformationUpdate, DeviceWatcher, DeviceWatcherStatus,
+};
 use windows::Foundation::{IReference, TypedEventHandler};
 use windows::Storage::Streams::DataReader;
 use windows_collections::IIterable;
@@ -71,6 +73,9 @@ pub fn paired_devices() -> Result<Vec<BleDevice>> {
 /// then after every change. Dropping it stops the watch.
 pub struct PairedWatch {
     watcher: DeviceWatcher,
+    /// Cleared when Windows stops the watcher on its own (`Stopped`, an
+    /// abort): the caller then goes back to asking.
+    running: Arc<AtomicBool>,
 }
 
 impl PairedWatch {
@@ -145,8 +150,26 @@ impl PairedWatch {
                 },
             ))?;
         }
+        let running = Arc::new(AtomicBool::new(true));
+        {
+            let running = running.clone();
+            watcher.Stopped(&TypedEventHandler::<DeviceWatcher, windows::core::IInspectable>::new(move |_, _| {
+                running.store(false, Ordering::SeqCst);
+                Ok(())
+            }))?;
+        }
         watcher.Start()?;
-        Ok(Self { watcher })
+        Ok(Self { watcher, running })
+    }
+
+    /// Windows still sends its events (it can stop or abort a watcher on
+    /// its own; the list would then go stale).
+    pub fn running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+            && self
+                .watcher
+                .Status()
+                .is_ok_and(|s| s != DeviceWatcherStatus::Aborted && s != DeviceWatcherStatus::Stopped)
     }
 }
 

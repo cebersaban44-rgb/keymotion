@@ -2291,11 +2291,23 @@ pub fn run() {
                 usage::spawn_sender(
                     usage.clone(),
                     move || {
-                        let known = app
+                        // A keyboard in use now (a paired Bluetooth one that
+                        // is away does not count), and the connections it is
+                        // on, every hour: a day the list doesn't change
+                        // counts them too.
+                        let present: Vec<_> = app
                             .try_state::<Arc<DeviceHandle>>()
-                            .and_then(|d| d.snapshot.lock().ok().map(|s| !s.keyboards.is_empty()))
-                            .unwrap_or(false);
-                        if known {
+                            .and_then(|d| {
+                                d.snapshot
+                                    .lock()
+                                    .ok()
+                                    .map(|s| s.keyboards.iter().filter_map(|k| k.usage_connection()).collect())
+                            })
+                            .unwrap_or_default();
+                        for &c in &present {
+                            usage::record(|t| t.note_connection(c));
+                        }
+                        if !present.is_empty() {
                             usage::tally::Keyboard::Known
                         } else {
                             usage::tally::Keyboard::None

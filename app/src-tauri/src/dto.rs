@@ -717,6 +717,23 @@ impl KeyboardInfo {
     /// keyboard is on behind it (nothing is sent to it yet, so nothing
     /// tells); Bluetooth not known to be connected. The tray follows it, and
     /// the UI's `useActiveKeyboard` (lib/store.ts) does the same.
+    /// In use now: on the cable or the receiver, or over Bluetooth while
+    /// Windows sees it connected. A paired keyboard that is away (another
+    /// channel, asleep, off) is listed too, but is not here.
+    pub fn present(&self) -> bool {
+        self.connection != Connection::Bluetooth || self.ble_connected
+    }
+
+    /// Its connection as usage data counts it (Konu 5b.5), while present.
+    pub fn usage_connection(&self) -> Option<crate::usage::tally::Connection> {
+        use crate::usage::tally::Connection as C;
+        self.present().then_some(match self.connection {
+            Connection::Usb => C::Usb,
+            Connection::Dongle => C::Dongle,
+            Connection::Bluetooth => C::Bluetooth,
+        })
+    }
+
     pub fn focus_rank(&self) -> u8 {
         match (self.connection, self.ble_connected) {
             (Connection::Usb, _) => 0,
@@ -780,8 +797,13 @@ mod tests {
         // Bluetooth collections only while the keyboard is connected
         // (measured 2026-12-12), so they tell.
         assert_eq!(shown(&[receiver.clone(), bluetooth], &[]), Connection::Bluetooth);
-        // Paired, not connected, nothing else: still shown, as not connected.
+        // Paired, not connected, nothing else: still shown, as not connected,
+        // but not in use: no keyboard for the usage data and the agents.
         assert_eq!(shown(&[], &[peer(false)]), Connection::Bluetooth);
+        let away = KeyboardInfo::from_detected(&kb_core::detect(&[], &[peer(false)])[0], None, None);
+        assert!(!away.present() && away.usage_connection().is_none());
+        let on = KeyboardInfo::from_detected(&kb_core::detect(&[], &[peer(true)])[0], None, None);
+        assert_eq!(on.usage_connection(), Some(crate::usage::tally::Connection::Bluetooth));
         // The cable comes first, whatever else is there.
         let cable = HidInterface { product: Some("AK980 PRO".into()), ..collection(0x8009, 0xFF13, Bus::Usb) };
         assert_eq!(shown(&[receiver, cable], &[peer(true)]), Connection::Usb);

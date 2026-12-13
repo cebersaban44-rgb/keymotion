@@ -219,7 +219,11 @@ fn group(
     for peer in ble {
         let Some((model, mode)) = match_ble_name(models, &peer.name) else { continue };
         if let Some(k) = out.iter_mut().find(|k| k.model.id == model.id && k.connection == ConnectionKind::Bluetooth) {
-            k.ble = Some(peer.clone());
+            // Several channels of the keyboard paired with this PC
+            // ("AK980 PRO-1", "-2"): the connected one tells.
+            if k.ble.as_ref().is_none_or(|b| !b.connected) {
+                k.ble = Some(peer.clone());
+            }
         } else {
             out.push(DetectedKeyboard {
                 model,
@@ -661,6 +665,15 @@ mod tests {
         assert!(!found[0].ble.as_ref().unwrap().connected);
         assert_eq!(found[0].standard_collections, 0);
         assert!(found[0].capabilities().is_empty(), "no battery reading while away");
+        // Two channels paired, the connected one listed first: it still tells.
+        let other_channel = BlePeer { name: "AK980 PRO-2".into(), address: 2, ..peer.clone() };
+        let connected = BlePeer { connected: true, ..peer.clone() };
+        for order in [[connected.clone(), other_channel.clone()], [other_channel.clone(), connected.clone()]] {
+            let found = detect(&[], &order);
+            assert_eq!(found.len(), 1);
+            assert!(found[0].ble.as_ref().unwrap().connected, "{order:?}");
+            assert_eq!(found[0].capabilities(), vec![Capability::Battery]);
+        }
         // Another paired device is not a keyboard of ours.
         let other = BlePeer { name: "Some Mouse".into(), ..peer };
         assert!(detect(&[], &[other]).is_empty());

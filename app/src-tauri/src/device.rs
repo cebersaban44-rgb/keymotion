@@ -2473,6 +2473,11 @@ impl Actor {
         let busy = self.streaming() || self.mirror.is_some();
         // The simulator stands for every device: no radio is scanned.
         let radio = !self.ports.simulated();
+        if self.ble_watch.as_ref().is_some_and(|w| !ble_watch_running(w)) {
+            tracing::warn!("Windows stopped the Bluetooth events; scanning instead");
+            self.ble_watch = None;
+            self.last_ble_scan = None;
+        }
         if radio && self.ble_watch.is_none() && !busy && self.last_ble_scan.is_none_or(|t| t.elapsed() >= BLE_RESCAN) {
             self.peers = scan_ble();
             self.last_ble_scan = Some(Instant::now());
@@ -2617,18 +2622,10 @@ impl Actor {
         }
         if changed {
             // Konu 5b.5: the connections a known keyboard is on, Bluetooth
-            // only while Windows sees it connected.
-            for k in &infos {
-                let c = match k.connection {
-                    crate::dto::Connection::Usb => Some(crate::usage::tally::Connection::Usb),
-                    crate::dto::Connection::Dongle => Some(crate::usage::tally::Connection::Dongle),
-                    crate::dto::Connection::Bluetooth => {
-                        k.ble_connected.then_some(crate::usage::tally::Connection::Bluetooth)
-                    }
-                };
-                if let Some(c) = c {
-                    crate::usage::record(|t| t.note_connection(c));
-                }
+            // only while Windows sees it connected (the usage sender notes
+            // them every hour too, for a day the list doesn't change).
+            for c in infos.iter().filter_map(KeyboardInfo::usage_connection) {
+                crate::usage::record(|t| t.note_connection(c));
             }
             tracing::info!(count = infos.len(), "keyboards changed");
             if let Err(e) = self.app.emit(EVENT_KEYBOARDS_CHANGED, &infos) {
@@ -2770,6 +2767,16 @@ fn watch_ble(tx: mpsc::Sender<Request>) -> Option<BleWatch> {
 #[cfg(not(windows))]
 fn watch_ble(_tx: mpsc::Sender<Request>) -> Option<BleWatch> {
     None
+}
+
+#[cfg(windows)]
+fn ble_watch_running(w: &BleWatch) -> bool {
+    w.running()
+}
+
+#[cfg(not(windows))]
+fn ble_watch_running(_w: &BleWatch) -> bool {
+    false
 }
 
 #[cfg(windows)]
