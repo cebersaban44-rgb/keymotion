@@ -1734,7 +1734,7 @@ export const tr: Messages = {
   "welcome.reminders": "Windows bildirimiyle hatırlatır.",
   "welcome.screen": "Ekran görselleri",
   "welcome.screen.body": "Hazırlayıp kütüphaneye kaydedin.",
-  "welcome.independent": "{name} bağımsız bir uygulamadır, AJAZZ ile bağlantısı yoktur. Klavyenin kalıcı belleğine yalnızca sizin onayınızla yazılır.",
+  "welcome.independent": "{name} bağımsız bir uygulamadır; AJAZZ, AULA ya da EPOMAKER ile bağlantısı yoktur. Klavyenin kalıcı belleğine yalnızca sizin onayınızla yazılır.",
   "overview.spec": "{list}.",
   "overview.spec.keys": "{count} tuş",
   "overview.spec.keys.one": "{count} tuş",

@@ -2,6 +2,8 @@
 
 *Türkçe: [Gizlilik politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/).* This file is the same text as the [privacy policy on the website](https://cebersaban44-rgb.github.io/keymotion/about/privacy/).
 
+Last changed: 13 December 2026. Keymotion 1.4.0 added usage data and in-app reports; versions up to 1.3.1 sent no usage data.
+
 Keymotion is a desktop app that controls your keyboard (lighting, key mapping, macros, the screen and the clock) and shows information on it. It does its work on your computer, and goes online only for the six things listed under [When Keymotion goes online](#when-keymotion-goes-online).
 
 ## Usage data

@@ -1,0 +1,100 @@
+---
+// The home page's "Find your keyboard": a tile for each brand with a page
+// of its own, with its models as chips, from tools/keyboard-family.json
+// (the same data as the family lists, so they never drift). Names only,
+// never a status: plug a keyboard in and Keymotion says what it does with it.
+import family from "../../../tools/keyboard-family.json";
+import { LANG, PREFIX, UI, siteLocale } from "../i18n";
+
+const locale = siteLocale(Astro.currentLocale);
+const zh = locale === "zh-cn";
+const PAGES = ["ajazz", "aula", "epomaker"];
+const tiles = family.brands
+  .filter((b) => PAGES.includes(b.brand.toLowerCase()))
+  .map((b) => ({
+    slug: b.brand.toLowerCase(),
+    name: (zh && "zh" in b && b.zh) || b.brand,
+    latin: b.brand,
+    models: b.models.map((m) => (zh && "zh" in m && m.zh) || m.name),
+    versions: "versions" in b && b.versions,
+  }));
+const t = UI[locale].findKeyboard;
+---
+
+<section class="brand-tiles not-content" lang={LANG[locale]} aria-labelledby="find-keyboard">
+  <h2 id="find-keyboard">{t.title}</h2>
+  <div class="tiles">
+    {
+      tiles.map((b) => (
+        <a class="tile" href={`/keymotion/${PREFIX[locale]}keyboards/${b.slug}/`}>
+          <span class="brand">
+            {b.name}
+            {b.name !== b.latin && <span class="latin"> {b.latin}</span>}
+          </span>
+          <span class="chips">
+            {b.models.map((m) => (
+              <span class="chip">{b.versions ? `${b.latin} ${m}` : m}</span>
+            ))}
+          </span>
+        </a>
+      ))
+    }
+  </div>
+  <p class="other">{t.other}</p>
+</section>
+
+<style>
+  .brand-tiles {
+    margin-block: 2rem;
+  }
+  .brand-tiles h2 {
+    font-size: var(--sl-text-h2);
+    margin-bottom: 1rem;
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: 1rem;
+  }
+  .tile {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1.25rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.75rem;
+    text-decoration: none;
+    color: var(--sl-color-white);
+    background: var(--sl-color-black);
+    transition: border-color 0.15s;
+  }
+  .tile:hover,
+  .tile:focus-visible {
+    border-color: var(--sl-color-text-accent);
+  }
+  .brand {
+    font-size: var(--sl-text-xl);
+    font-weight: 600;
+  }
+  .latin {
+    font-size: var(--sl-text-sm);
+    font-weight: 400;
+    color: var(--sl-color-gray-3);
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .chip {
+    font-size: var(--sl-text-xs);
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    background: var(--sl-color-gray-6);
+    color: var(--sl-color-gray-2);
+  }
+  .other {
+    margin-top: 1rem;
+    color: var(--sl-color-gray-3);
+  }
+</style>

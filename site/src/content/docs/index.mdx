@@ -1,7 +1,8 @@
 ---
 title: Keymotion
-description: "Keymotion is free, open-source Windows software for keyboards from AJAZZ, AULA, EPOMAKER and other brands on the same SONiX platform, with no vendor software needed. Per-key lighting, key mapping, macros, and your own GIFs and pictures on the keyboard's screen."
+description: "Free, open-source Windows app for AJAZZ, AULA and EPOMAKER keyboards like the AK980 PRO and F75 Max: per-key RGB, key remapping, macros and GIFs on the screen."
 template: splash
+editUrl: false
 head:
   - tag: title
     content: "Keymotion: free Windows app for AJAZZ, AULA and EPOMAKER keyboards"
@@ -16,7 +17,7 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Keymotion","url":"https://cebersaban44-rgb.github.io/keymotion/","inLanguage":"en","description":"Keymotion is free, open-source Windows software for keyboards from AJAZZ, AULA, EPOMAKER and other brands on the same SONiX platform, such as the AJAZZ AK980 PRO, AK820 Pro and AULA F75 Max, with no vendor software needed. Per-key lighting, key mapping, macros, and your own pictures, GIFs and videos on the keyboard''s screen.","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 10, Windows 11 (64-bit)","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"isAccessibleForFree":true,"downloadUrl":"https://github.com/cebersaban44-rgb/keymotion/releases/latest","installUrl":"https://apps.microsoft.com/detail/9NL03GDZZ0ZS","image":"https://cebersaban44-rgb.github.io/keymotion/images/social-preview.png","license":["https://spdx.org/licenses/MIT.html","https://spdx.org/licenses/Apache-2.0.html"],"author":{"@type":"Person","name":"cebersaban44-rgb","url":"https://github.com/cebersaban44-rgb"},"sameAs":["https://github.com/cebersaban44-rgb/keymotion","https://apps.microsoft.com/detail/9NL03GDZZ0ZS"],"keywords":"AJAZZ keyboard software, AULA keyboard software, EPOMAKER keyboard software, AJAZZ AK980 PRO, AJAZZ AK820 Pro, AULA F75 Max, AULA F108 Pro, RGB keyboard, key remapping, macros","featureList":["Per-key RGB lighting and 19 built-in effects","Key remapping on the base and Fn layers","Macros recorded by pressing keys and edited step by step","Pictures, GIFs, videos, text cards and slideshows on the keyboard''s screen","Live screen cards for music, the focus timer, reminders and meetings","Game session: start and summary cards on the screen, the game''s keys lit, and League of Legends health and mana on the keys","Music mode: key lights that move with the sound your PC plays","Profiles that can switch by program, a focus timer, system gauges, reminders and calendars","AI coding agents: Claude Code and Codex light the keys when a task is done, waits for approval or fails"]}'
+    content: '{"@context":"https://schema.org","@type":"SoftwareApplication","@id":"https://cebersaban44-rgb.github.io/keymotion/#app","name":"Keymotion","url":"https://cebersaban44-rgb.github.io/keymotion/","inLanguage":"en","description":"Keymotion is free, open-source Windows software for keyboards from AJAZZ, AULA, EPOMAKER and other brands on the same SONiX platform, such as the AJAZZ AK980 PRO, AK820 Pro and AULA F75 Max, with no vendor software needed. Per-key lighting, key mapping, macros, and your own pictures, GIFs and videos on the keyboard''s screen.","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 10, Windows 11 (64-bit)","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"isAccessibleForFree":true,"downloadUrl":"https://github.com/cebersaban44-rgb/keymotion/releases/latest","installUrl":"https://apps.microsoft.com/detail/9NL03GDZZ0ZS","image":"https://cebersaban44-rgb.github.io/keymotion/images/social-preview.png","license":["https://spdx.org/licenses/MIT.html","https://spdx.org/licenses/Apache-2.0.html"],"author":{"@type":"Person","name":"cebersaban44-rgb","url":"https://github.com/cebersaban44-rgb"},"sameAs":["https://github.com/cebersaban44-rgb/keymotion","https://apps.microsoft.com/detail/9NL03GDZZ0ZS"],"keywords":"AJAZZ keyboard software, AULA keyboard software, EPOMAKER keyboard software, AJAZZ AK980 PRO, AJAZZ AK820 Pro, AULA F75 Max, AULA F108 Pro, RGB keyboard, key remapping, macros","featureList":["Per-key RGB lighting and the keyboard''s built-in effects","Key remapping on the base and Fn layers","Macros recorded by pressing keys and edited step by step","Pictures, GIFs, videos, text cards and slideshows on the keyboard''s screen","Live screen cards for music, the focus timer, reminders and meetings","Game session: start and summary cards on the screen, the game''s keys lit, and League of Legends health and mana on the keys","Music mode: key lights that move with the sound your PC plays","Profiles that can switch by program, a focus timer, system gauges, reminders and calendars","AI coding agents: Claude Code and Codex light the keys when a task is done, waits for approval or fails"]}'
 hero:
   title: The free Windows app for AJAZZ, AULA and EPOMAKER keyboards
   tagline: Every key, every light, every pixel. Set the lighting key by key, remap any key, record macros and put your own GIFs and pictures on the keyboard's screen. The keys can also follow your music, your games and your AI coding agents.
@@ -39,6 +40,9 @@ hero:
 
 import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
 import Screenshot from "~/components/Screenshot.astro";
+import BrandTiles from "~/components/BrandTiles.astro";
+import PlugInLoop from "~/components/PlugInLoop.astro";
+import DownloadButtons from "~/components/DownloadButtons.astro";
 
 ## What is Keymotion?
 
@@ -47,7 +51,9 @@ Keymotion is a free, open-source Windows app for keyboards from AJAZZ, AULA, EPO
 This family includes AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 and AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro and F98 Pro; EPOMAKER's own-brand versions of these models and LangTu LT-104, among many others.
 {/* /keyboards:family */}
 
-Plug your keyboard in and Keymotion shows what it can do with it: see [Your keyboard](/keymotion/help/keyboards/).
+<BrandTiles />
+
+<PlugInLoop />
 
 <Screenshot name="overview" alt="Keymotion's Overview page with the AJAZZ AK980 PRO connected by USB cable" />
 
@@ -58,14 +64,14 @@ Plug your keyboard in and Keymotion shows what it can do with it: see [Your keyb
 | Windows | Windows 10 and 11, 64-bit |
 | Languages | English, Turkish, Russian and Simplified Chinese |
 | Keyboards | AJAZZ, AULA, EPOMAKER and other brands on the same SONiX platform: [Your keyboard](/keymotion/help/keyboards/) |
-| Settings | Over the USB cable |
+| Settings | Over the USB cable. What you save works over the 2.4 GHz receiver and Bluetooth too: [Connecting the keyboard](/keymotion/guide/connecting/) |
 | Get it | From the [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&mode=full), signed by Microsoft, or as an installer from [GitHub](https://github.com/cebersaban44-rgb/keymotion/releases/latest), not signed yet: [which to choose](/keymotion/guide/install/) |
 
 ## What you can do
 
 <CardGrid>
   <Card title="Lighting" icon="sun">
-    The keyboard's 19 effects, a color for every key, and a live mirror of what the keys show. [Lighting](/keymotion/guide/lighting/)
+    The keyboard's built-in effects, a color for every key, and a live mirror of what the keys show. [Lighting](/keymotion/guide/lighting/)
   </Card>
   <Card title="Key mapping" icon="puzzle">
     Change any key on the base and Fn layers: shortcuts, media keys, mouse buttons. [Key mapping](/keymotion/guide/key-mapping/)
@@ -96,15 +102,13 @@ Plug your keyboard in and Keymotion shows what it can do with it: see [Your keyb
   </Card>
 </CardGrid>
 
-## Connections
-
-Keymotion changes settings over the USB cable. What you save is kept on the keyboard itself, so it also works over the 2.4 GHz receiver and Bluetooth, and with Keymotion closed. [Connecting the keyboard](/keymotion/guide/connecting/) explains the connections.
-
 <LinkCard title="Put a GIF on your keyboard's screen" description="The steps, the file types and how long an upload takes." href="/keymotion/guide/screen/" />
 
 <LinkCard title="Frequently asked questions" description="Drivers and the brands' own software, the Windows warning, Bluetooth, keyboard safety and more." href="/keymotion/help/faq/" />
 
 <LinkCard title="Your keyboard" description="AJAZZ, AULA, EPOMAKER and the other brands on the same platform: plug yours in and see what it can do." href="/keymotion/help/keyboards/" />
+
+<DownloadButtons />
 
 <div class="km-unofficial">
 

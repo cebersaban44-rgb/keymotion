@@ -5,14 +5,9 @@
 <h1 align="center">Keymotion</h1>
 
 <p align="center">
-  A free, open-source Windows app for the AJAZZ AK980 PRO keyboard (also sold as AK980 V2):<br>
-  lighting, key mapping, macros and your own GIFs on its little screen. No AJAZZ software needed.<br>
+  A free, open-source Windows app for keyboards from AJAZZ, AULA, EPOMAKER and other brands on the same SONiX platform,<br>
+  such as the AJAZZ AK980 PRO, AK820 Pro and AULA F75 Max: lighting, key mapping, macros and your own GIFs on the keyboard's screen. No vendor software needed.<br>
   Plus music mode, game sessions with League of Legends lights, profiles by app and lights for AI coding agents.
-</p>
-
-<p align="center">
-  <b>An AJAZZ, AULA or EPOMAKER keyboard?</b> Keymotion is made for keyboards on their shared platform.<br>
-  <a href="#which-keyboards-does-it-work-with">Plug yours in</a> with Keymotion open and see what it can do.
 </p>
 
 <p align="center">
@@ -28,13 +23,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cebersaban44-rgb/keymotion/releases/latest"><img src="docs/images/download-windows.png" height="56" alt="Download from GitHub: the installer, Windows 10 and 11, 64-bit"></a>
-  &nbsp;
   <a href="https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&amp;mode=full"><picture><source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/en-us%20light.svg"><img src="https://get.microsoft.com/images/en-us%20dark.svg" height="56" alt="Get it from Microsoft"></picture></a>
+  &nbsp;
+  <a href="https://github.com/cebersaban44-rgb/keymotion/releases/latest"><img src="docs/images/download-windows.png" height="56" alt="Download from GitHub: the installer, Windows 10 and 11, 64-bit"></a>
 </p>
 
 <p align="center">
-  <sub>Free · Unofficial, not affiliated with AJAZZ · The same app either way: Microsoft signs the Store copy, while the GitHub installer isn't code-signed yet, so Windows may warn before it runs: <a href="#download-and-install">which to choose</a></sub>
+  <sub>Free · An independent project, not affiliated with AJAZZ, AULA or EPOMAKER · The same app either way: Microsoft signs the Store copy, while the GitHub installer isn't code-signed yet, so Windows may warn before it runs: <a href="#download-and-install">which to choose</a></sub>
 </p>
 
 <p align="center">
@@ -56,6 +51,20 @@
   <img src="docs/images/hero-dark.webp" width="900" alt="The AJAZZ AK980 PRO keyboard next to Keymotion's Overview page">
 </p>
 
+## At a glance
+
+| | |
+|---|---|
+| **What** | Settings app for AJAZZ, AULA, EPOMAKER and other keyboards on the same SONiX platform, instead of the brand's own software: per-key RGB lighting and effects, key mapping on the base and Fn layers, macros, pictures, GIFs and videos on the keyboard's screen |
+| **Keyboards** | [Which keyboards does it work with?](#which-keyboards-does-it-work-with) · Not recognized yet? Keymotion sends nothing to it and offers **Send details** in the app |
+| **Windows** | 10 and 11, 64-bit · no administrator rights |
+| **Price, license** | Free, no account · MIT or Apache-2.0 |
+| **Get it** | [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS) (signed by Microsoft) · [GitHub installer](https://github.com/cebersaban44-rgb/keymotion/releases/latest) |
+| **Connection** | Settings over the USB cable; what you save works over 2.4 GHz and Bluetooth too |
+| **Privacy** | Never sends your keys, text, files or window names · usage data: asked first in the EU, EEA, Switzerland and the UK, on after a one-time notice elsewhere, off with one switch · [Privacy policy](PRIVACY.md) |
+| **Official?** | No. An independent project, not affiliated with AJAZZ, AULA, EPOMAKER or any other brand |
+| **Help** | In the app: **Settings › About › Report a problem** · [Questions](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) · [User guide](https://cebersaban44-rgb.github.io/keymotion/) · [For AI assistants: llms.txt](https://cebersaban44-rgb.github.io/keymotion/llms.txt) |
+
 ## Which keyboards does it work with?
 
 Keymotion is made for keyboards from AJAZZ, AULA, EPOMAKER and other brands that use the same SONiX platform.
@@ -65,9 +74,9 @@ This family includes AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I 
 
 Plug your keyboard in and Keymotion shows what it can do with it:
 
-1. [Download Keymotion](https://github.com/cebersaban44-rgb/keymotion/releases/latest) and connect the keyboard with its USB cable.
+1. [Install Keymotion](https://cebersaban44-rgb.github.io/keymotion/guide/install/), from the Microsoft Store or GitHub, and connect the keyboard with its USB cable. If it has a connection switch, set it to USB.
 2. Keymotion recognizes the keyboard and turns on the features that are ready for it. If the keyboard is new to Keymotion, a short test guide saves a backup first, then turns the features on one by one.
-3. If Keymotion doesn't recognize your keyboard yet, it asks you to send its details from inside the app. We add the support, and if you like, we let you know when your keyboard is supported.
+3. If Keymotion doesn't recognize your keyboard yet, it offers **Send details** right in the app, with no GitHub account needed. We add the support, and if you tick **Tell me when my keyboard is supported**, we let you know when it is.
 
 Every new keyboard is added with the details its owner sends. Keymotion writes nothing to your keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. More on the [Your keyboard](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) page.
 
@@ -112,23 +121,23 @@ We suggest the Microsoft Store. Choose GitHub if your computer has no Microsoft 
 **From the Microsoft Store**
 
 1. Open [Keymotion in the Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&mode=full) and select **Get**.
-2. Connect the keyboard with the USB cable and set the switch on its back to the middle (USB).
+2. Connect the keyboard with its USB cable. If it has a connection switch, set it to USB.
 
 **From GitHub**
 
 1. Download the installer, `Keymotion_<version>_x64-setup.exe`, from the [latest release](https://github.com/cebersaban44-rgb/keymotion/releases/latest). The release page lists its SHA-256.
 2. Run it and follow the steps.
-3. Connect the keyboard with the USB cable and set the switch on its back to the middle (USB).
+3. Connect the keyboard with its USB cable. If it has a connection switch, set it to USB.
 
 > [!NOTE]
 > The GitHub installer isn't signed yet, so Windows may say "Windows protected your PC". Select **More info**, then **Run anyway**. If Smart App Control is on, Windows may block it outright; the Microsoft Store copy installs without either. See the [code signing policy](#code-signing-policy).
 
 Good to know before you install:
 
-- Keymotion is unofficial. It isn't made, endorsed or supported by AJAZZ.
+- Keymotion is an independent project, not affiliated with AJAZZ, AULA or EPOMAKER. It isn't made, endorsed or supported by any of them.
 - Both are built by GitHub Actions from the code in this repository: the installer, whose SHA-256 the release page lists, and the Microsoft Store package, which Microsoft checks and signs.
-- On VirusTotal, 70 of 71 antivirus engines find nothing in the 0.1.0 installer. One machine-learning engine flags it as a new, unsigned file; we've reported it as a false positive. [Details](https://cebersaban44-rgb.github.io/keymotion/about/code-signing/#antivirus-scans).
-- It sends usage data only as you choose, never your keys or text, and it never updates the keyboard's firmware.
+- You can check each release's installer on [VirusTotal](https://www.virustotal.com/): look up the SHA-256 from the release page, or upload the file. Machine-learning engines sometimes flag a new, unsigned file; the first installer's scan is under [Antivirus scans](https://cebersaban44-rgb.github.io/keymotion/about/code-signing/#antivirus-scans).
+- Usage data: Keymotion asks first in the EU, the EEA, Switzerland and the UK; elsewhere it's on after a one-time notice, and one switch turns it off. It never sends your keys or text, and it never updates the keyboard's firmware.
 
 Updates: the Microsoft Store updates its copy. The copy from GitHub looks for a new version once a day and asks before installing it; you can turn the check off in Settings. It asks Keymotion's own update service first, which may let a new version reach some computers a few days before others, and GitHub directly if that service can't be reached.
 
@@ -160,7 +169,7 @@ The full policy: [Code signing policy](https://cebersaban44-rgb.github.io/keymot
 Bug reports, keyboard requests and ideas are welcome:
 
 - [Report a bug](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=bug.yml)
-- [Ask for another keyboard](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)
+- Another keyboard? Easiest: **Send details** in the app, no GitHub account needed; or use the [keyboard form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)
 - [Questions and ideas](https://github.com/cebersaban44-rgb/keymotion/discussions)
 - [Report a security problem privately](SECURITY.md)
 
@@ -170,6 +179,6 @@ Want to write code? For a new feature, keyboard command or connection mode, firs
 
 Keymotion is licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT), at your option. Third-party software in the app is listed in [app/public/third-party-notices.txt](app/public/third-party-notices.txt).
 
-Keymotion is an independent project. It is not affiliated with, endorsed by or supported by AJAZZ, AULA or any other keyboard brand named here. Product names are used only to say which hardware this software works with. See [NOTICE](NOTICE).
+Keymotion is an independent project. It is not affiliated with, endorsed by or supported by AJAZZ, AULA, EPOMAKER or any other keyboard brand named here. Product names are used only to say which hardware this software works with. See [NOTICE](NOTICE).
 
 Keymotion isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.

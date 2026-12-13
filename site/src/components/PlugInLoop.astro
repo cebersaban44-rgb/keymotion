@@ -1,0 +1,47 @@
+---
+// The home page's band for a keyboard Keymotion may not know yet: plug it
+// in, ready features turn on, unknown ones send their details from the app
+// (the app's own words, catch.send and report.kb.notify), and support is
+// added from them. The way the project grows (owner's strategy, Dec 2026).
+import { LANG, PREFIX, UI, boldHtml, siteLocale } from "../i18n";
+
+const locale = siteLocale(Astro.currentLocale);
+const t = UI[locale].loop;
+---
+
+<section class="plug-loop not-content" lang={LANG[locale]} aria-labelledby="plug-loop">
+  <h2 id="plug-loop">{t.title}</h2>
+  <ol>
+    {t.steps.map((s) => <li set:html={boldHtml(s)} />)}
+  </ol>
+  <p class="note">
+    {t.note} <a href={`/keymotion/${PREFIX[locale]}help/keyboards/`}>→</a>
+  </p>
+</section>
+
+<style>
+  .plug-loop {
+    margin-block: 2rem;
+    padding: 1.5rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--sl-color-accent);
+    background: color-mix(in srgb, var(--sl-color-accent) 8%, transparent);
+  }
+  .plug-loop h2 {
+    font-size: var(--sl-text-h2);
+    margin-bottom: 1rem;
+  }
+  .plug-loop ol {
+    display: grid;
+    gap: 0.6rem;
+    padding-inline-start: 1.25rem;
+  }
+  .note {
+    margin-top: 1rem;
+    color: var(--sl-color-gray-3);
+  }
+  .note a {
+    color: var(--sl-color-text-accent);
+    text-decoration: none;
+  }
+</style>

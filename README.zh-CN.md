@@ -5,14 +5,9 @@
 <h1 align="center">Keymotion</h1>
 
 <p align="center">
-  适用于黑爵 AK980 V2（带屏版）键盘的免费开源 Windows 应用：<br>
-  灯光、自定义按键、宏，还能在键盘的小屏幕上显示你自己的 GIF。无需黑爵官方驱动。<br>
+  免费开源的 Windows 应用，适用于黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及其他采用同一 SONiX 平台的品牌键盘，<br>
+  例如黑爵 AK980 V2（带屏版）、AK820 Pro 和狼蛛 F75 Max：灯光、自定义按键、宏，还能在键盘屏幕上显示你自己的 GIF。无需官方驱动。<br>
   还有音乐模式、带英雄联盟灯光的游戏时段、按应用切换配置文件，以及 AI 编程智能体的灯光提醒。
-</p>
-
-<p align="center">
-  <b>用的是黑爵、狼蛛或 EPOMAKER 键盘？</b>Keymotion 专为这些品牌共用平台上的键盘打造。<br>
-  打开 Keymotion 后<a href="#支持哪些键盘">插上你的键盘</a>，看看它能做什么。
 </p>
 
 <p align="center">
@@ -32,13 +27,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cebersaban44-rgb/keymotion/releases/latest"><img src="docs/images/download-windows-zh-CN.png" height="56" alt="从 GitHub 下载：安装程序，适用于 64 位 Windows 10 和 11"></a>
-  &nbsp;
   <a href="https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&amp;mode=full"><picture><source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/zh-cn%20light.svg"><img src="https://get.microsoft.com/images/zh-cn%20dark.svg" height="56" alt="从 Microsoft Store 下载"></picture></a>
+  &nbsp;
+  <a href="https://github.com/cebersaban44-rgb/keymotion/releases/latest"><img src="docs/images/download-windows-zh-CN.png" height="56" alt="从 GitHub 下载：安装程序，适用于 64 位 Windows 10 和 11"></a>
 </p>
 
 <p align="center">
-  <sub>免费 · 非官方的独立应用，与 AJAZZ（黑爵）无关 · 两种方式安装的是同一个应用：Microsoft Store 版由 Microsoft 签名，而 GitHub 上的安装程序尚未进行代码签名，因此运行前 Windows 可能会发出警告：<a href="#下载与安装">如何选择</a></sub>
+  <sub>免费 · 独立项目，与黑爵（AJAZZ）、狼蛛（AULA）和 EPOMAKER 均无关联 · 两种方式安装的是同一个应用：Microsoft Store 版由 Microsoft 签名，而 GitHub 上的安装程序尚未进行代码签名，因此运行前 Windows 可能会发出警告：<a href="#下载与安装">如何选择</a></sub>
 </p>
 
 <p align="center">
@@ -60,6 +55,20 @@
   <img src="docs/images/hero-dark.webp" width="900" alt="黑爵 AK980 V2（带屏版）键盘和 Keymotion 的“概览”页面">
 </p>
 
+## 一览
+
+| | |
+|---|---|
+| **是什么** | 黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及同一 SONiX 平台上其他品牌键盘的设置应用，可代替品牌自己的软件：逐键 RGB 灯光和灯效、基础层和 Fn 层的自定义按键、宏，以及键盘屏幕上的图片、GIF 和视频 |
+| **键盘** | [支持哪些键盘？](#支持哪些键盘) · 还不认识你的键盘？Keymotion 不会向它发送任何内容，并在应用内提供**发送信息** |
+| **Windows** | 10 和 11，64 位 · 无需管理员权限 |
+| **价格、许可证** | 免费，无需账号 · MIT 或 Apache-2.0 |
+| **获取** | [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS)（由 Microsoft 签名）· [GitHub 安装程序](https://github.com/cebersaban44-rgb/keymotion/releases/latest) |
+| **连接** | 通过 USB 数据线更改设置；保存的内容通过 2.4G 和蓝牙也有效 |
+| **隐私** | 从不发送你按下的按键、输入的文字、文件或窗口名称 · 使用数据：在欧盟、欧洲经济区、瑞士和英国先征求你的同意，在其他地区告知一次后开启，一个开关即可关闭 · [隐私政策](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/privacy/) |
+| **官方？** | 不是。独立项目，与黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 或其他任何品牌均无关联 |
+| **帮助** | 在应用中：**设置 › 关于 › 报告问题** · [问答](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) · [使用指南](https://cebersaban44-rgb.github.io/keymotion/zh-cn/) · [供 AI 助手使用：llms.txt](https://cebersaban44-rgb.github.io/keymotion/llms.txt)（英文） |
+
 ## 支持哪些键盘？
 
 Keymotion 专为黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及其他采用同一 SONiX 平台的品牌键盘打造。
@@ -69,9 +78,9 @@ Keymotion 专为黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及其他采�
 
 插上键盘，Keymotion 会告诉你它能做什么：
 
-1. [下载 Keymotion](https://github.com/cebersaban44-rgb/keymotion/releases/latest)，用 USB 数据线连接键盘。
+1. 从 Microsoft Store 或 GitHub [安装 Keymotion](https://cebersaban44-rgb.github.io/keymotion/zh-cn/guide/install/)，用 USB 数据线连接键盘。如果键盘有连接方式开关，请拨到 USB。
 2. Keymotion 会识别键盘，并开启已为它准备好的功能。如果这款键盘对 Keymotion 来说是新的，简短的测试向导会先备份，再逐一开启功能。
-3. 如果 Keymotion 还不认识你的键盘，它会请你在应用内发送键盘信息。我们会添加支持；如果你愿意，键盘获得支持时我们会通知你。
+3. 如果 Keymotion 还不认识你的键盘，它会在应用内提供**发送信息**，不需要 GitHub 账号。我们会添加支持；如果你勾选**我的键盘获得支持时通知我**，键盘获得支持时我们会通知你。
 
 每款新键盘都是凭借其主人发送的信息添加的。在确认某项功能能在你的键盘上正常工作之前，Keymotion 不会向键盘写入任何内容，所以尝试不会给键盘带来任何风险。详见[你的键盘](https://cebersaban44-rgb.github.io/keymotion/zh-cn/help/keyboards/)页面。
 
@@ -116,23 +125,23 @@ Keymotion 有两种获取方式。两者是同一个应用，版本相同，发�
 **从 Microsoft Store 安装**
 
 1. 打开 [Microsoft Store 中的 Keymotion](https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&mode=full)，选择**获取**。
-2. 用 USB 数据线连接键盘，并将键盘背面的开关拨到中间（USB 档）。
+2. 用 USB 数据线连接键盘。如果键盘有连接方式开关，请拨到 USB。
 
 **从 GitHub 安装**
 
 1. 从[最新版本](https://github.com/cebersaban44-rgb/keymotion/releases/latest)页面下载安装程序 `Keymotion_<版本号>_x64-setup.exe`。该页面列有它的 SHA-256 校验值。
 2. 运行安装程序，按照步骤操作。
-3. 用 USB 数据线连接键盘，并将键盘背面的开关拨到中间（USB 档）。
+3. 用 USB 数据线连接键盘。如果键盘有连接方式开关，请拨到 USB。
 
 > [!NOTE]
 > GitHub 上的安装程序尚未签名，因此 Windows 可能会显示“Windows 已保护你的电脑”。选择**更多信息**，然后选择**仍要运行**。如果开启了智能应用控制，Windows 可能会直接阻止它运行；安装 Microsoft Store 版时不会遇到这两种情况。参见[代码签名政策](#代码签名政策)。
 
 安装前需要了解：
 
-- Keymotion 是非官方的独立应用，并非由 AJAZZ（黑爵）开发、认可或提供支持。
+- Keymotion 是一个独立项目，与黑爵（AJAZZ）、狼蛛（AULA）和 EPOMAKER 均无关联，并非由它们开发、认可或提供支持。
 - 两种版本都由 GitHub Actions 根据本仓库中的代码构建：安装程序（版本页面列有它的 SHA-256 校验值），以及由 Microsoft 检查并签名的 Microsoft Store 软件包。
-- 在 VirusTotal 上，71 个杀毒引擎中有 70 个在 0.1.0 版安装程序中未发现任何问题。有一个基于机器学习的引擎把它标记为新的未签名文件；我们已将其作为误报提交。[详细信息](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/code-signing/#杀毒软件扫描)。
-- 它只按你的选择发送使用数据，从不发送你按下的按键或输入的文字，也从不更新键盘的固件。
+- 每个版本的安装程序都可以自己在 [VirusTotal](https://www.virustotal.com/) 上检查：用版本页面列出的 SHA-256 校验值搜索，或直接上传文件。基于机器学习的引擎有时会标记新的未签名文件；第一个安装程序的扫描情况见[杀毒软件扫描](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/code-signing/#杀毒软件扫描)。
+- 使用数据：在欧盟、欧洲经济区、瑞士和英国，Keymotion 会先征求你的同意；在其他地区，它告知你一次后开启，一个开关即可关闭。它从不发送你按下的按键或输入的文字，也从不更新键盘的固件。
 
 更新：Microsoft Store 版由 Microsoft Store 负责更新。GitHub 版每天检查一次有没有新版本，安装前会先询问你；可以在“设置”中关闭这项检查。它会先询问 Keymotion 自己的更新服务，该服务可能让新版本先送达一部分电脑，几天后再送达其余电脑；如果无法连接该服务，则直接向 GitHub 检查。
 
@@ -164,7 +173,7 @@ GitHub 上的安装程序尚未签名。为开源项目免费提供签名的 Sig
 欢迎提交问题报告、键盘适配申请和想法：
 
 - [报告问题](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=bug.yml)
-- [申请适配其他键盘](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)
+- 其他键盘？最简单的方式：在应用中点**发送信息**，不需要 GitHub 账号；也可以使用[键盘表单](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)
 - [提问和建议](https://github.com/cebersaban44-rgb/keymotion/discussions)
 - [私下报告安全问题](SECURITY.md)
 
@@ -174,7 +183,7 @@ GitHub 上的安装程序尚未签名。为开源项目免费提供签名的 Sig
 
 Keymotion 采用 [Apache License 2.0](LICENSE-APACHE) 或 [MIT 许可证](LICENSE-MIT)授权，你可以任选其一。应用中包含的第三方软件列在 [app/public/third-party-notices.txt](app/public/third-party-notices.txt) 中。
 
-Keymotion 是一个独立项目，与 AJAZZ（黑爵）、AULA（狼蛛）或这里提到的任何其他键盘品牌均无关联，也未获得它们的认可或支持。提及产品名称只是为了说明本软件适用于哪些硬件。参见 [NOTICE](NOTICE)（英文）。
+Keymotion 是一个独立项目，与 AJAZZ（黑爵）、AULA（狼蛛）、EPOMAKER 或这里提到的任何其他键盘品牌均无关联，也未获得它们的认可或支持。提及产品名称只是为了说明本软件适用于哪些硬件。参见 [NOTICE](NOTICE)（英文）。
 
 Riot Games 为英雄联盟灯光功能要求附上的声明：
 

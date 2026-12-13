@@ -1,14 +1,16 @@
 ---
-title: 为黑爵 AK980 V2（带屏版）录制宏
+title: 为黑爵、狼蛛和 EPOMAKER 键盘录制宏
 sidebar:
   label: 宏
-description: 通过按键为黑爵 AK980 V2（带屏版）录制宏，编辑步骤和延迟，按一种播放方式分配给按键，并查看键盘存储空间还剩多少。
+description: 在黑爵 AK980 V2（带屏版）、狼蛛 F75 Max 等键盘上通过按键录制宏，编辑步骤和延迟，并按一种播放方式分配给按键。
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-宏可以用黑爵 AK980 V2（带屏版）的一个按键，播放一系列按键操作和鼠标单击。你在**宏**页面录制和编辑宏，然后在[自定义按键](/keymotion/zh-cn/guide/key-mapping/)页面把它分配给某个按键。
+宏可以用键盘上的一个按键，播放一系列按键操作和鼠标单击。你在**宏**页面录制和编辑宏，然后在[自定义按键](/keymotion/zh-cn/guide/key-mapping/)页面把它分配给某个按键。
+
+在 Keymotion 适用的每款键盘上，操作步骤都相同；这里提到的尺寸和上限以黑爵 AK980 V2（带屏版）为例，Keymotion 会使用你的键盘自己的数值。
 
 <Screenshot name="macros" alt="“宏”页面，已选中一个已录制的宏，并显示它的步骤列表" />
 
@@ -99,5 +101,5 @@ Windows 键和 Alt+Tab 等系统快捷键无法录制；与 Windows 键一起按
 其他宏的编号保持不变。播放已删除宏的按键会恢复默认，确认信息中会列出这些按键。这项更改会在**自定义按键**页面等待保存，所以也要在那里保存。
 
 <Aside type="note" title="需要 USB 数据线">
-键盘通过 2.4G 接收器或蓝牙连接时，也可以录制和编辑宏。要保存到键盘，连接 USB 数据线，并将键盘背面的开关拨到中间。
+键盘通过 2.4G 接收器或蓝牙连接时，也可以录制和编辑宏。要保存到键盘，连接 USB 数据线（如果键盘有连接方式开关，请拨到 USB）。
 </Aside>

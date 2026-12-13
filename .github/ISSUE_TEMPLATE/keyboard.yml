@@ -6,9 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Keymotion supports the **AJAZZ AK980 PRO** today. Other keyboards are added once someone can test them, so the details below matter most. The [supported keyboards](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) page lists the ones that look like they share its platform.
+        Keymotion is made for keyboards from AJAZZ, AULA, EPOMAKER and other brands on the same SONiX platform; the [Your keyboard](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) page names the family's models. Every new keyboard is added with the details its owner sends, so the details below matter most.
 
-        When Keymotion sees a keyboard it doesn't support yet, it offers **Request support**. That copies the keyboard's details: its USB ids, its name and the descriptions Windows reads from it. Paste them into the "Keyboard details" box below. Keymotion only reads these; it writes nothing to the keyboard.
+        The easiest way needs no form and no GitHub account: plug the keyboard in with Keymotion open and select **Send details** on its card. You see everything before it's sent, and you can tick **Tell me when my keyboard is supported**. To follow it here instead, select **Open on GitHub** in that window: it copies the keyboard's details (its USB ids, its name and the descriptions Windows reads from it). Paste them into the "Keyboard details" box below. Keymotion only reads these; it writes nothing to the keyboard.
 
         *Türkçe yazabilirsiniz. Можно писать по-русски. 可以用中文填写。*
   - type: input
@@ -43,7 +43,7 @@ body:
     id: details
     attributes:
       label: Keyboard details
-      description: What Keymotion copied with **Request support**.
+      description: What Keymotion copied with **Open on GitHub** or **Copy** in the **Send details** window.
       render: text
     validations:
       required: false

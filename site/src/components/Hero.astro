@@ -3,13 +3,36 @@
 // `data-store-badge` shows Microsoft's own "Get it from Microsoft" badge
 // (StoreBadge.astro) instead of a button, beside the GitHub download
 // (owner's request, 2026-11-16). Starlight's draft notice is left out: the
-// home page is never a draft.
+// home page is never a draft. Under the buttons (site review, Dec 2026): the
+// download facts with the version, the brands with a page each, and on a
+// phone the languages, since Starlight's header hides its language switcher
+// there.
 import { Image } from "astro:assets";
 import { LinkButton } from "@astrojs/starlight/components";
+import { LANG, PREFIX, UI, siteLocale } from "../i18n";
+import DownloadFacts from "./DownloadFacts.astro";
 import StoreBadge from "./StoreBadge.astro";
+
+const locale = siteLocale(Astro.currentLocale);
+const t = UI[locale];
+const BRANDS = [
+  { slug: "ajazz", name: locale === "zh-cn" ? "黑爵 AJAZZ" : "AJAZZ" },
+  { slug: "aula", name: locale === "zh-cn" ? "狼蛛 AULA" : "AULA" },
+  { slug: "epomaker", name: "EPOMAKER" },
+];
+const HOMES = [
+  { prefix: "", label: "English", lang: "en" },
+  { prefix: "tr/", label: "Türkçe", lang: "tr" },
+  { prefix: "ru/", label: "Русский", lang: "ru" },
+  { prefix: "zh-cn/", label: "简体中文", lang: "zh-CN" },
+];
 
 const { data } = Astro.locals.starlightRoute.entry;
 const { title = data.title, tagline, image, actions = [] } = data.hero || {};
+// The downloads first, with their facts right under them; quieter links
+// ("Read the guide") after.
+const downloads = actions.filter((a) => a.variant !== "minimal");
+const others = actions.filter((a) => a.variant === "minimal");
 
 const imageAttrs = {
   loading: "eager" as const,
@@ -52,22 +75,54 @@ if (image) {
       <h1 id="_top" data-page-title set:html={title} />
       {tagline && <div class="tagline" set:html={tagline} />}
     </div>
-    {
-      actions.length > 0 && (
-        <div class="sl-flex actions">
-          {actions.map(({ attrs: { class: className, ...attrs } = {}, icon, link: href, text, variant }) =>
-            "data-store-badge" in attrs ? (
-              <StoreBadge {href} />
-            ) : (
-              <LinkButton {href} {variant} icon={icon?.name} class:list={[className]} {...attrs}>
-                {text}
-                {icon?.html && <Fragment set:html={icon.html} />}
-              </LinkButton>
-            )
-          )}
-        </div>
-      )
-    }
+    <div class="sl-flex downloads">
+      {
+        downloads.length > 0 && (
+          <div class="sl-flex actions">
+            {downloads.map(({ attrs: { class: className, ...attrs } = {}, icon, link: href, text, variant }) =>
+              "data-store-badge" in attrs ? (
+                <StoreBadge {href} />
+              ) : (
+                <LinkButton {href} {variant} icon={icon?.name} class:list={[className]} {...attrs}>
+                  {text}
+                  {icon?.html && <Fragment set:html={icon.html} />}
+                </LinkButton>
+              )
+            )}
+          </div>
+        )
+      }
+      <DownloadFacts />
+    </div>
+    <div class="sl-flex meta" lang={LANG[locale]}>
+      {
+        others.map(({ icon, link: href, text, variant }) => (
+          <LinkButton {href} {variant} icon={icon?.name}>
+            {text}
+          </LinkButton>
+        ))
+      }
+      <p class="brands">
+        {t.forBrands}{" "}
+        {BRANDS.map((b, i) => (
+          <>
+            {i > 0 && <span aria-hidden="true"> · </span>}
+            <a href={`/keymotion/${PREFIX[locale]}keyboards/${b.slug}/`}>{b.name}</a>
+          </>
+        ))}
+      </p>
+      <nav class="phone-languages" aria-label={t.languages}>
+        {HOMES.map((h) =>
+          h.prefix === PREFIX[locale] ? (
+            <span aria-current="page">{h.label}</span>
+          ) : (
+            <a href={`/keymotion/${h.prefix}`} lang={h.lang} hreflang={h.lang}>
+              {h.label}
+            </a>
+          )
+        )}
+      </nav>
+    </div>
   </div>
 </div>
 
@@ -124,6 +179,45 @@ if (image) {
       align-items: center;
     }
 
+    .downloads {
+      flex-direction: column;
+      gap: 0.75rem;
+      align-items: center;
+    }
+
+    .meta {
+      flex-direction: column;
+      gap: 0.5rem;
+      align-items: center;
+    }
+
+    .meta p {
+      margin: 0;
+    }
+
+    .brands {
+      font-size: var(--sl-text-sm);
+      color: var(--sl-color-gray-3);
+    }
+
+    .brands a,
+    .phone-languages a {
+      color: var(--sl-color-text-accent);
+    }
+
+    .phone-languages {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.25rem 1rem;
+      font-size: var(--sl-text-sm);
+    }
+
+    .phone-languages [aria-current] {
+      color: var(--sl-color-white);
+      font-weight: 600;
+    }
+
     @media (min-width: 50rem) {
       .hero {
         grid-template-columns: 7fr 4fr;
@@ -147,6 +241,16 @@ if (image) {
 
       .actions {
         justify-content: flex-start;
+      }
+
+      .downloads,
+      .meta {
+        align-items: flex-start;
+      }
+
+      /* The header's language switcher shows from here on. */
+      .phone-languages {
+        display: none;
       }
     }
   }

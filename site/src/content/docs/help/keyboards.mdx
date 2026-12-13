@@ -1,6 +1,6 @@
 ---
 title: Your keyboard
-description: "Keymotion is free software for keyboards from AJAZZ, AULA, EPOMAKER and other brands on the same SONiX platform, such as the AJAZZ AK980 PRO, AK820 Pro and AULA F75 Max. Plug yours in and see what it can do."
+description: "Free software for AJAZZ, AULA, EPOMAKER and other keyboards on the same SONiX platform, such as the AJAZZ AK980 PRO and AULA F75 Max. Plug yours in."
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
@@ -21,7 +21,27 @@ Each brand has its own page with its models: [AJAZZ](/keymotion/keyboards/ajazz/
 
 Keymotion writes nothing to your keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. Every new keyboard is added with the details its owner sends.
 
-Keymotion changes settings over the USB cable. What you save is kept on the keyboard itself, so it keeps working with Keymotion closed and over the keyboard's other connections. [Connecting the keyboard](/keymotion/guide/connecting/) explains the connections.
+Keymotion changes settings over the USB cable; on the AK980 PRO, the lighting effect and the clock can also be set over the 2.4 GHz receiver. What you save is kept on the keyboard itself, so it keeps working with Keymotion closed and over the keyboard's other connections. [Connecting the keyboard](/keymotion/guide/connecting/) explains the connections.
+
+## A keyboard Keymotion doesn't recognize yet
+
+If Keymotion doesn't recognize your keyboard yet, it sends nothing to it. A card at the top says **We don't know this keyboard yet**, with **Send details**. If AJAZZ's own list knows the keyboard, the card says what AJAZZ calls it.
+
+1. Click **Send details**. The report window shows everything that will be sent: the keyboard's name, how Windows describes it and how it identifies itself over USB. Under **This keyboard's name** you can correct the name, and **What would you use most?** tells us which features matter to you.
+2. Tick **Tell me when my keyboard is supported** if you'd like to hear from us.
+3. Press **Send**. No GitHub account is needed. If it can't be sent, **Copy** and **Open on GitHub** are there.
+
+We add the support with the details you send, and if you ticked the box, we let you know when your keyboard is supported. On some keyboards the card also offers **Read its identity**: only when you click it, Keymotion asks the keyboard once what it says about itself, without changing any setting, and sends that with the details. [First launch](/keymotion/guide/first-launch/#a-keyboard-that-isnt-supported-yet) shows the card.
+
+Prefer GitHub? The [keyboard form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) asks the same questions.
+
+## A keyboard new to Keymotion
+
+When Keymotion knows a keyboard but its features haven't been confirmed on it yet, everything that writes to the keyboard is locked at first, live lighting included: seeing the keyboard's settings is fine. The pages that would write show a lock in the pane on the left, and at the top: **… not tried on this keyboard yet**, with **Start the test**. Their save buttons stay off; pointing at one says **Not tried on this keyboard yet**. On **Connection**, **Sync now** and restoring a backup say the same; the page itself stays open.
+
+Each step of the [test guide](#the-test-guide) unlocks only its own way of writing while it shows, and **Worked** keeps it unlocked on this computer, for that keyboard and firmware. **Didn't work** or **Skip** locks it again; you can try it again later. What the guide unlocked is part of Keymotion's own backup file (**Settings › Backup**). Nothing from the internet can unlock anything: Keymotion's signed notice list can only pause a feature. When enough people report that a feature works on a keyboard, a later version turns it on for everyone.
+
+Each keyboard has its own limits, such as how many frames its screen holds, so Keymotion turns a feature on only with that keyboard's own limits. If what the keyboard reports doesn't look as expected, Keymotion writes nothing to it and says why at the top of the page; see [If something goes wrong](/keymotion/help/recovery/#when-keymotion-writes-nothing-to-the-keyboard).
 
 ## The test guide
 
@@ -42,26 +62,6 @@ The test guide makes sure each feature works on your keyboard before Keymotion u
 The guide itself writes nothing to the keyboard: you save on the pages, as usual. Past the backup, saving asks no **Untested firmware** question while the guide is open. One step, the screen, may replace the keyboard's clock page; choose **Skip** to keep it.
 
 <Screenshot name="aa-guide-summary" alt="The test guide's last screen, Test finished: what was unlocked and what stays locked, the steps with their answers, and the Send results button" />
-
-## A keyboard new to Keymotion
-
-When Keymotion knows a keyboard but its features haven't been confirmed on it yet, everything that writes to the keyboard is locked at first, live lighting included: seeing the keyboard's settings is fine. The pages that would write show a lock in the pane on the left, and at the top: **… not tried on this keyboard yet**, with **Start the test**. Their save buttons stay off; pointing at one says **Not tried on this keyboard yet**. On **Connection**, **Sync now** and restoring a backup say the same; the page itself stays open.
-
-Each step of the [test guide](#the-test-guide) unlocks only its own way of writing while it shows, and **Worked** keeps it unlocked on this computer, for that keyboard and firmware. **Didn't work** or **Skip** locks it again; you can try it again later. What the guide unlocked is part of Keymotion's own backup file (**Settings › Backup**). Nothing from the internet can unlock anything: Keymotion's signed notice list can only pause a feature. When enough people report that a feature works on a keyboard, a later version turns it on for everyone.
-
-Each keyboard has its own limits, such as how many frames its screen holds, so Keymotion turns a feature on only with that keyboard's own limits. If what the keyboard reports doesn't look as expected, Keymotion writes nothing to it and says why at the top of the page; see [If something goes wrong](/keymotion/help/recovery/#when-keymotion-writes-nothing-to-the-keyboard).
-
-## A keyboard Keymotion doesn't recognize yet
-
-If Keymotion doesn't recognize your keyboard yet, it sends nothing to it. A card at the top says **We don't know this keyboard yet**, with **Send details**. If AJAZZ's own list knows the keyboard, the card says what AJAZZ calls it.
-
-1. Click **Send details**. The report window shows everything that will be sent: the keyboard's name, how Windows describes it and how it identifies itself over USB. Under **This keyboard's name** you can correct the name, and **What would you use most?** tells us which features matter to you.
-2. Tick **Tell me when my keyboard is supported** if you'd like to hear from us.
-3. Press **Send**. No GitHub account is needed. If it can't be sent, **Copy** and **Open on GitHub** are there.
-
-We add the support with the details you send, and if you ticked the box, we let you know when your keyboard is supported. On some keyboards the card also offers **Read its identity**: only when you click it, Keymotion asks the keyboard once what it says about itself, without changing any setting, and sends that with the details. [First launch](/keymotion/guide/first-launch/#a-keyboard-that-isnt-supported-yet) shows the card.
-
-Prefer GitHub? The [keyboard form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) asks the same questions.
 
 ## Good to know
 

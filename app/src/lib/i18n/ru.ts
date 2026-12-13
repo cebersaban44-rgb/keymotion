@@ -1701,7 +1701,7 @@ export const ru: Partial<Messages> = {
   "welcome.reminders": "Напоминает уведомлением Windows.",
   "welcome.screen": "Изображения для экрана",
   "welcome.screen.body": "Подготовьте их и сохраните в библиотеку.",
-  "welcome.independent": "{name} — независимое приложение, не связанное с AJAZZ. Оно записывает данные в постоянную память клавиатуры только с вашего согласия.",
+  "welcome.independent": "{name} — независимое приложение, не связанное с AJAZZ, AULA или EPOMAKER. Оно записывает данные в постоянную память клавиатуры только с вашего согласия.",
   "overview.spec": "{list}.",
   "overview.spec.keys": "{count, plural, one {# клавиша} few {# клавиши} many {# клавиш} other {# клавиши}}",
   "overview.spec.screen": "экран {size}",

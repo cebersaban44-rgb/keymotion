@@ -5,7 +5,7 @@ description: How a keyboard model is described, how detection works and why it i
 
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-Keymotion supports the AJAZZ AK980 PRO today, in both of its command families: the "04 xx" family of firmware 1.06 and the "AA" family of firmware 769 ([Protocol reference](/keymotion/developers/protocol/)). Many keyboards are built on the same SONiX platform and appear to speak one of these families, so they are candidates: [Supported keyboards](/keymotion/help/keyboards/) lists them. None of them is supported until it has been tested on that keyboard, because the details that keep a keyboard safe, such as its IDs, its screen size and its frame limit, differ from model to model.
+Keymotion is made for keyboards from AJAZZ, AULA, EPOMAKER and other brands on the same SONiX platform. [Your keyboard](/keymotion/help/keyboards/) names the family's models, from `tools/keyboard-family.json`, and never gives one a status. What the app does with a keyboard is decided when it is plugged in, from its model file. Two exist today: the AJAZZ AK980 PRO, in both of its command families (the "04 xx" family of firmware 1.06 and the "AA" family of firmware 769, [Protocol reference](/keymotion/developers/protocol/)), and the AJAZZ AK980 V2 PRO ("AA"). A mode and firmware tried in this project work as usual. A model nobody has tried here (the AK980 V2 PRO) starts with every write locked, and the [test guide](/keymotion/help/keyboards/#the-test-guide) unlocks one way of writing at a time, on the owner's computer, for that keyboard and firmware. A known model on a firmware nobody has tried (firmware 769) has no lock: each session asks before its first write, and the same guide collects the owner's results. A keyboard with no model file gets nothing at all, only **Send details**, and its report is where a new model file starts. The details that keep a keyboard safe, such as its IDs, its screen size and its frame limit, differ from model to model, so a model file is never copied from a look-alike.
 
 ## If you have another keyboard
 
@@ -197,11 +197,11 @@ A model is added only with measurements from that keyboard. Each one is written 
 
 Steps 3 to 6 use `kb`, which speaks the "04 xx" family only. An "AA" keyboard is measured in the same order through the app, whose driver keeps to it by design: the device information is its first request, it writes nothing before a full read has passed its sanity gate, every table it writes is read back, and the screen comes last ([The "AA" family](/keymotion/developers/protocol/#the-aa-family-firmware-769)).
 
-Only then does the model get `verified = true` for what was measured, and its tested firmware in `verified_firmware`. Update [Supported keyboards](/keymotion/help/keyboards/) and `CHANGELOG.md` in the same pull request.
+Only then does the model get `verified = true` for what was measured, and its tested firmware in `verified_firmware`. If the model isn't in `tools/keyboard-family.json` yet, add it there (`node tools/keyboards.mjs` rewrites the lists in the READMEs and on [Your keyboard](/keymotion/help/keyboards/)), and update `CHANGELOG.md` in the same pull request.
 
 ### What `verified_firmware` means for an "AA" mode
 
-The same as in the other family: every write the mode offers was tested on a real keyboard with that firmware version, and its settings were put back afterwards. A version on the list only spares the user the question before the first write of a session. The guard, the sanity gate (which also checks that the version in the keyboard's device information is the one USB reports) and the rest of the write gate apply all the same. The AK980 PRO's "AA" mode lists no version yet: firmware 769 (`0x0301`) goes on the list only after the beta's tests on real keyboards.
+The same as in the other family: every write the mode offers was tested on a real keyboard with that firmware version, and its settings were put back afterwards. A version on the list only spares the user the question before the first write of a session. The guard, the sanity gate (which also checks that the version in the keyboard's device information is the one USB reports) and the rest of the write gate apply all the same. The AK980 PRO's "AA" mode lists no version yet: firmware 769 (`0x0301`) goes on the list only once its writes have been tested on a real keyboard. Until then, owners on that firmware go through the test guide, and each session asks before the first write.
 
 ## Safety
 

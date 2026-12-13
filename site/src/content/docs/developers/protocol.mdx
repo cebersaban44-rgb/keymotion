@@ -14,7 +14,7 @@ An AJAZZ AK980 PRO runs one of two firmware generations, and they speak differen
 | Commands | 64-byte feature reports on `FF13`, in sessions | 64-byte output reports on `FF68`, each answered with an input report |
 | Screen | 4096-byte pages on `FF68` | 4104-byte packets on `FF67` |
 | Code | `kb_protocol::sonix`, `kb_core::sonix` | `kb_protocol::aa`, `kb_core::aa` |
-| Measured on a real keyboard | yes | not yet ([what is open](#still-unverified-on-a-real-769)) |
+| Measured on a real keyboard | yes | not in this project; owners' results come through the test guide ([what is open](#still-unverified-on-a-real-769)) |
 
 The sections up to [What is blocked, and why](#what-is-blocked-and-why) describe firmware 1.06, as measured on one keyboard in November 2026 with the `kb` developer tool and the app itself. The code that implements them is in `crates/kb-protocol` (packets), `crates/kb-core/src/sonix.rs` (sessions and timing) and `crates/kb-devices/models/ajazz-ak980-pro.toml` (the model). [The "AA" family](#the-aa-family-firmware-769) describes firmware 769. AJAZZ publishes neither protocol, and Keymotion is not affiliated with AJAZZ.
 
@@ -266,7 +266,7 @@ In the "04 xx" family these are refused in the code, whatever the caller asks fo
 AJAZZ's firmware 769 for the AK980 PRO (version 3.01) replaces the commands above with the "AA" family, which AJAZZ's web tools and several related keyboards (AK820 Pro, AK980 MAX, MK87 and others) speak too. The packets and their guard are in `crates/kb-protocol/src/aa/`, the driver in `crates/kb-core/src/aa.rs` and `crates/kb-core/src/aa/`.
 
 <Aside type="caution" title="Not yet measured on a 769 keyboard">
-No keyboard on firmware 769 has been measured here yet. Most of what follows was read from the code of AJAZZ's official firmware 769 image: how it stores the settings, how it handles each command and what its answers mean. The image was read, never run, and nothing was sent to a keyboard for it. The rest comes from what owners of 769 keyboards shared (the USB descriptors that **Request support** collects, and one device-information reply), from AJAZZ's own tools, also read but never run against a keyboard here, and from measurements other projects made on related keyboards of this family. Where these sources disagree, the firmware's code wins. The driver was tested against a simulated keyboard that behaves as that code does. The first tests on a real 769 keyboard are planned for the [beta](/keymotion/developers/contributing/#beta-pre-release); until they pass, the "AA" mode lists no tested firmware, so the app asks before the first write of every session. [Still unverified on a real 769](#still-unverified-on-a-real-769) lists what is open.
+No keyboard on firmware 769 has been measured here yet. Most of what follows was read from the code of AJAZZ's official firmware 769 image: how it stores the settings, how it handles each command and what its answers mean. The image was read, never run, and nothing was sent to a keyboard for it. The rest comes from what owners of 769 keyboards shared (the USB descriptors that **Request support** collects, and one device-information reply), from AJAZZ's own tools, also read but never run against a keyboard here, and from measurements other projects made on related keyboards of this family. Where these sources disagree, the firmware's code wins. The driver was tested against a simulated keyboard that behaves as that code does, and an owner who ran the 1.3.0 betas on their keyboard sent the reports that shaped it. Since 1.4.0 a 769 keyboard goes through the [test guide](/keymotion/help/keyboards/#the-test-guide), which collects its owner's results one way of writing at a time. Until a write has been tested on a real keyboard, the "AA" mode lists no tested firmware, so the app asks before the first write of every session. [Still unverified on a real 769](#still-unverified-on-a-real-769) lists what is open.
 </Aside>
 
 ### Identity and channels
@@ -463,7 +463,7 @@ Never sent to an "AA" keyboard: any "04 xx" command (on a related keyboard, the 
 
 ### Still unverified on a real 769
 
-Nobody has run this driver against a keyboard on firmware 769 yet. The firmware's code shows how the keyboard stores its settings and answers; the first tests, planned for the beta from reading to writing, one step at a time, check that a real keyboard does so. Until then these stay open as well:
+No keyboard on firmware 769 has been measured in this project. An owner ran the 1.3.0 betas on theirs and sent reports, and since 1.4.0 the [test guide](/keymotion/help/keyboards/#the-test-guide) collects owners' results, one way of writing at a time. The firmware's code shows how the keyboard stores its settings and answers; those results check that a real keyboard does so. Until a write has been tested on a real keyboard, these stay open as well:
 
 - whether every key's "AA" index is the right physical key (three tables of AJAZZ's agree on all 97 keys);
 - the brightness and speed ranges, whether level 1 is dim or off, which direction codes each effect uses, and whether the `AA 55` tail of the effect matters;

@@ -1,10 +1,17 @@
 ---
-// Starlight's MarkdownContent, with one addition: on Russian and Chinese
-// pages, the AI translation note (AiNote.astro) comes first. It is the one
-// part of a page that both the home page and the guide pages render.
+// Starlight's MarkdownContent, with two additions: on Russian and Chinese
+// pages, the AI translation note (AiNote.astro) comes first; and the guide
+// and help pages end with the download buttons, since people often land on
+// one of them from a search (the install page and the brand pages have
+// their own).
 import Default from "@astrojs/starlight/components/MarkdownContent.astro";
 import AiNote from "./AiNote.astro";
+import DownloadButtons from "./DownloadButtons.astro";
+
+const id: string = Astro.locals.starlightRoute?.id ?? "";
+const withDownload = /(^|\/)(guide|help)\//.test(id) && !/(^|\/)guide\/install$/.test(id);
 ---
 
 <AiNote />
 <Default><slot /></Default>
+{withDownload && <DownloadButtons />}

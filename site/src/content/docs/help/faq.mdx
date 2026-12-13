@@ -2,7 +2,7 @@
 title: "Frequently asked questions about Keymotion"
 sidebar:
   label: Frequently asked questions
-description: "Short answers about Keymotion and keyboards from AJAZZ, AULA and EPOMAKER: the Windows warning, antivirus scans, drivers and vendor software, putting a GIF on the screen, Bluetooth and the 2.4 GHz receiver, Windows only, keyboard safety, games and anti-cheat software, your data and whether your keyboard is supported."
+description: "Short answers about Keymotion for AJAZZ, AULA and EPOMAKER keyboards: the Windows warning, drivers, GIFs on the screen, wireless, safety, games, your data."
 ---
 
 import { Aside } from "@astrojs/starlight/components";
@@ -41,18 +41,18 @@ No. Keymotion talks to the keyboard by itself over the USB cable and does all of
 
 Keeping it installed has one use: if you ever want the keyboard's factory screen animation back, Keymotion can copy it from there. See [If something goes wrong](/keymotion/help/recovery/#put-the-factory-screen-animation-back).
 
-## Do I need a driver for the AK980 PRO?
+## Do I need my keyboard's driver?
 
-No. Windows recognizes the keyboard by itself, so typing, the media keys and the knob work without installing anything. What AJAZZ calls the keyboard's driver is a settings program. Keymotion does that job instead, and it installs no driver of its own. It also needs no administrator rights to install.
+No. Windows recognizes the keyboard by itself, so typing, the media keys and the knob, if there is one, work without installing anything. What brands such as AJAZZ call the keyboard's driver is a settings program. Keymotion does that job instead, and it installs no driver of its own. It also needs no administrator rights to install.
 
-## How do I put a GIF or my own picture on the AK980 PRO screen?
+## How do I put a GIF or my own picture on my keyboard's screen?
 
-1. Connect the USB cable and set the switch on the back of the keyboard to the middle.
+1. Connect the USB cable. If the keyboard has a connection switch, set it to USB.
 2. In Keymotion, open **Screen** and choose **Image or video**.
 3. Pick a PNG, JPEG, GIF, WebP, APNG, MP4 or WebM file, then place it and choose the part you want.
 4. Click **Preview**, then **Upload to keyboard**.
 
-A still picture uploads in a few seconds. The screen holds up to 140 frames, and a full 140-frame animation takes about five and a half minutes. On the keyboard, **Fn+Home** switches between the clock and your picture. You can also make text cards and slideshows: see [Screen](/keymotion/guide/screen/).
+A still picture uploads in a few seconds. On the AK980 PRO, the screen holds up to 140 frames, a full 140-frame animation takes about five and a half minutes, and **Fn+Home** switches between the clock and your picture. You can also make text cards and slideshows: see [Screen](/keymotion/guide/screen/).
 
 ## Does Keymotion work on macOS or Linux?
 
@@ -60,7 +60,7 @@ No. Keymotion runs on Windows 10 and 11, 64-bit.
 
 ## Why can't I change settings over Bluetooth?
 
-Over Bluetooth, the keyboard offers typing and its battery level, but no way to change its settings. So Keymotion only reads the battery there. To change settings, connect the USB cable and set the switch on the back to the middle.
+Over Bluetooth, the keyboard offers typing and its battery level, but no way to change its settings. So Keymotion only reads the battery there. To change settings, connect the USB cable (if the keyboard has a connection switch, set it to USB).
 
 Over the USB cable it's the other way round: the keyboard doesn't report its battery, so Keymotion shows the last wireless reading, from Bluetooth or the 2.4 GHz receiver, and how long ago it was taken. On AJAZZ's firmware 3.01, the keyboard reports its battery over the cable too, and Keymotion shows that.
 
@@ -122,14 +122,14 @@ In **Settings**, under **About**, **Data folder** and **Log files** open them. K
 
 Yes, for six things only, and never the keys you press or what you type:
 
-- **Usage data**, once a day: which features were used and which errors came up, with a device number that has no name in it. In the EU, the EEA, Switzerland and the UK Keymotion asks first; elsewhere it's on after a card has told you once. **Send usage data** in **Settings**, under **About**, turns it off.
+- **Usage data**, once a day: which features were used, which errors came up and which keyboards were seen, with a device number that has no name in it. In the EU, the EEA, Switzerland and the UK Keymotion asks first; elsewhere it's on after a card has told you once. **Send usage data** in **Settings**, under **About**, turns it off.
 - **A report**, only when you press **Send** in the report window. It goes to Keymotion's own service.
 - **Keymotion's notice list**, twice a day: a small file signed by Keymotion that can pause a feature on keyboards where we found a problem, or ask you to update. Reading it sends nothing about you.
 - **Our replies**: while you have a recent report, Keymotion asks once an hour whether we replied.
 - **The calendars you add**, every 15 minutes.
 - **The update check**, once a day: Keymotion's update service first, GitHub directly if that can't be reached.
 
-There's no account. Details are in the [privacy policy](/keymotion/about/privacy/#usage-data).
+There's no account. Usage data and in-app reports came with Keymotion 1.4.0; versions up to 1.3.1 sent no usage data. Details are in the [privacy policy](/keymotion/about/privacy/#usage-data).
 
 ## Codex asks me to approve new hooks. Should I?
 

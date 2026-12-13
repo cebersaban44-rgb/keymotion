@@ -1743,7 +1743,7 @@ export const en = {
   "welcome.reminders": "Reminds you with a Windows notification.",
   "welcome.screen": "Screen pictures",
   "welcome.screen.body": "Prepare them and save them to the library.",
-  "welcome.independent": "{name} is an independent app, not affiliated with AJAZZ. It writes to the keyboard's permanent memory only with your approval.",
+  "welcome.independent": "{name} is an independent app, not affiliated with AJAZZ, AULA or EPOMAKER. It writes to the keyboard's permanent memory only with your approval.",
   "overview.spec": "{list}.",
   "overview.spec.keys": "{count} keys",
   "overview.spec.keys.one": "{count} key",
