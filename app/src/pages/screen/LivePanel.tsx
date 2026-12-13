@@ -133,7 +133,7 @@ export function LivePanel({ usb, quitClock }: { usb: boolean; quitClock: boolean
       {s.enabled && (
         <div className="flex flex-col gap-1">
           <Hint tone="note">{t("sc.live.seeGif")}</Hint>
-          <Hint tone="note">{t("sc.live.appOpen")}</Hint>
+          <Hint tone="note">{t(quitClock ? "sc.live.appOpen.clock" : "sc.live.appOpen")}</Hint>
         </div>
       )}
       <AnimatePresence>

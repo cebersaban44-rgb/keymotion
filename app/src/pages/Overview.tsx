@@ -184,8 +184,8 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
         <div className="dev-caption">
           <span className="text-[14px] font-semibold text-ink">{modelTitle(t, kb.modelId, kb.modelName)}</span>
           <span className="flex items-center gap-[7px] text-[13px] text-ink" data-pill="connection">
-            <span className={`h-2 w-2 rounded-full ${receiver ? "bg-ink-3" : "bg-ok"}`} aria-hidden />
-            {t(connectionKey(kb.connection))}
+            <span className={`h-2 w-2 rounded-full ${receiver || !present ? "bg-ink-3" : "bg-ok"}`} aria-hidden />
+            {present ? t(connectionKey(kb.connection)) : t("bt.off.short")}
           </span>
           {firmware && <span>{t("overview.firmware.short", { version: firmware })}</span>}
           {kb.protocol === "ajazz-aa" && <BetaPill />}
@@ -203,7 +203,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
                 {t(charge === "charging" ? "overview.bat.charging" : "overview.bat.full")}
               </span>
             )}
-            {(!usb || kb.batteryOverUsb) && kb.battery && (
+            {(!usb || kb.batteryOverUsb) && present && kb.battery && (
               <span title={lastRead} className="flex items-center gap-1.5 text-ink" data-overview-battery>
                 {lowBattery ? (
                   <BatteryLow size={15} className="text-warn" aria-hidden />

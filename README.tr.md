@@ -81,8 +81,8 @@ Bu klavyeleri gerçek klavyelerde ölçen başka açık kaynak projelere göre, 
 Sizde var mı? Şöyle yardım edebilirsiniz:
 
 1. [Keymotion'ı indirin](https://github.com/cebersaban44-rgb/keymotion/releases/latest) ve klavyeyi USB kablosuyla bağlayın.
-2. Keymotion **Bu klavye henüz desteklenmiyor** derse **Destek iste**'yi seçin. Klavyenin bilgilerini kopyalar, klavyeye hiçbir şey yazmaz.
-3. Aşağıda klavyenizin yanındaki **Bildirin** bağlantısını seçin ve bilgileri yapıştırın; formu Türkçe doldurabilirsiniz. Bu bilgilerle size denemeniz için bir sürüm hazırlayabiliriz.
+2. Keymotion **Bu klavyeyi henüz tanımıyoruz** derse **Bilgileri gönder**'i seçin. Rapor penceresi gönderilecek her şeyi gösterir, **Gönder** onları bize gönderir. Klavyeye hiçbir şey yazılmaz.
+3. GitHub'da da takip etmek isterseniz aşağıda klavyenizin yanındaki **Bildirin** bağlantısını seçin; formu Türkçe doldurabilirsiniz. Bu bilgilerle size denemeniz için bir sürüm hazırlayabiliriz.
 
 | Klavye | Ekran | Durum | Sizde var mı? |
 |---|---|---|---|

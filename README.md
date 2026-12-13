@@ -81,8 +81,8 @@ According to other open-source projects that measured them on real keyboards, th
 Have one? Here's how to help:
 
 1. [Download Keymotion](https://github.com/cebersaban44-rgb/keymotion/releases/latest) and connect the keyboard with its USB cable.
-2. If Keymotion says **This keyboard isn't supported yet**, select **Request support**. It copies the keyboard's details and writes nothing to the keyboard.
-3. Select **Tell us** next to your keyboard below and paste the details. With them we can prepare a test build for you to try.
+2. If Keymotion says **We don't know this keyboard yet**, select **Send details**. The report window shows everything that will be sent, and **Send** sends it to us. Nothing is written to the keyboard.
+3. To follow it on GitHub too, select **Tell us** next to your keyboard below. With the details we can prepare a test build for you to try.
 
 | Keyboard | Screen | Status | Have one? |
 |---|---|---|---|

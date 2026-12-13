@@ -31,6 +31,9 @@ export interface ReportRequest {
   /** The keyboard's fingerprint (`UnsupportedKeyboard.fingerprint`), so
    *  reports about the same model and firmware are put together. */
   fingerprint?: string;
+  /** Called once the report reached Keymotion's service (not on Cancel,
+   *  copy or GitHub). */
+  onSent?: () => void;
 }
 
 interface ReportStore {

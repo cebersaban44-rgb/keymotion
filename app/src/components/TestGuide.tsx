@@ -295,7 +295,7 @@ export function GuideEntry({ kb }: { kb: KeyboardInfo }) {
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-guide-entry={state}>
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-[14px] font-medium">{t("guide.title")}</span>
-        <span className="text-[13px] text-ink-2">{t(STATE[state], { done, count: GUIDE_STEPS.length })}</span>
+        <span className="text-[13px] text-ink-2">{t(STATE[state], { done: done > 0 ? done + 1 : 0, count: SCREENS })}</span>
         {untested(kb) && (
           <span className="text-[13px] text-ink-2" data-guide-open-steps={open.length}>
             {open.length
@@ -637,7 +637,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                       onClick={() => (aa ? restoreFromGuide() : useApp.getState().setPage("settings"))}
                       data-guide-restore
                     >
-                      {t("guide.restore.go")}
+                      {t(aa ? "guide.restore.go" : "guide.restore.goSettings")}
                     </button>
                   </div>
                 )}
@@ -700,8 +700,9 @@ function Summary() {
         title: `[Keyboard] ${firmware ? `${model} firmware ${firmware}` : model} — test guide`,
         context: text,
         model,
+        // Only a report that was really sent counts as shared.
+        onSent: markShared,
       });
-      markShared();
     } catch (e) {
       console.error(e);
       setFailed(true);
@@ -733,15 +734,13 @@ function Summary() {
           <p className="mt-1 text-[13.5px] text-ink-2">{bad > 0 ? t("guide.done.failed", { count: bad }) : t("guide.done.ok")}</p>
         )}
         <ol className="mt-3 flex flex-col text-[13px]" data-guide-results>
-          {GUIDE_STEPS.filter((s) => s !== "prepare").map((s, i) => {
+          {GUIDE_STEPS.filter((s) => s !== "prepare").map((s) => {
             const r = progress.results[s];
             return (
               <li key={s} className="flex items-center justify-between gap-3 border-t border-line py-1.5 first:border-t-0">
-                <span className="min-w-0">
-                  {i + 1}. {t(TITLE[s])}
-                </span>
+                <span className="min-w-0">{t(TITLE[s])}</span>
                 <span className={`shrink-0 ${r === "failed" ? "text-danger" : r === "worked" ? "text-ok" : "text-ink-3"}`}>
-                  {r ? t(RESULT[r]) : "—"}
+                  {r ? t(r === "skipped" ? "guide.r.skippedPast" : RESULT[r]) : "—"}
                 </span>
               </li>
             );
@@ -787,7 +786,7 @@ function ClosedNotice() {
   if (shown) {
     const n = shown.opened;
     const where = kb?.protocol === "ajazz-aa";
-    if (shown.kind === "done") text = untested(kb) ? t("guide.closed.done.c", { count: n }) : t("guide.closed.done");
+    if (shown.kind === "done") text = untested(kb) && n > 0 ? t("guide.closed.done.c", { count: n }) : t("guide.closed.done");
     else if (untested(kb) && n > 0) text = t(where ? "guide.closed.cut.open" : "guide.closed.cut.open.file", { count: n });
     else text = t(where ? "guide.closed.cut" : "guide.closed.cut.file");
   }
@@ -798,7 +797,7 @@ function ClosedNotice() {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 12 }}
-          className="flyout fixed right-6 bottom-6 z-40 flex w-[340px] items-start gap-2 p-4"
+          className="flyout fixed right-6 bottom-24 z-40 flex w-[340px] items-start gap-2 p-4"
           role="status"
           data-guide-closed={shown.kind}
         >

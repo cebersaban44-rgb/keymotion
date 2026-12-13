@@ -167,10 +167,9 @@ ilgilendiren bir değişiklik bunu belirtir.
 - **Tek hata mesajı, ne yapılacağıyla:** başarısız bir kayıt bunu bir kez,
   alttaki çubukta, ne denenebileceğiyle söyler; beklenmeyen bir hatada köşede
   ikinci bir kart yerine çubukta **Sorunu bildir** bağlantısı vardır.
-- **Makro belleği (3.01 yazılımı):** Makrolar sayfası artık sabit 512 baytla
-  saymıyor. Klavyenin bildirdiği belleği, en çok bir flaş sayfası kadarını
-  (3.01 yazılımında 624 bayt) kullanıyor; orada bir makro 155 adıma kadar
-  çıkabiliyor. Daha az bildiren klavyede daha az.
+- **Makro belleği (3.01 klavye yazılımı):** Makrolar sayfası artık sabit bir
+  sınırla saymıyor, klavyenin bildirdiği bellek boyutunu kullanıyor; 3.01'de
+  bir makro 155 adıma kadar çıkabiliyor. Daha az bildiren klavyede daha az.
 - **Aynı modelden ikinci bir klavye (3.01 yazılımı):** Keymotion, bir klavye o
   modelde son gördüğünden farklı tuşlar, renkler ya da makrolar taşıdığında
   (ikinci bir klavye ya da AJAZZ'ın aracında yapılan değişiklikler gibi) ona
@@ -178,8 +177,8 @@ ilgilendiren bir değişiklik bunu belirtir.
   klavyesi yedekleniyordu. Bağlantı sayfası bunu **Ayarları farklı
   bulunduğunda** diye gösteriyor.
 - **AJAZZ'ın aracındaki değişikliklerden sonra uygulamaya göre profiller (3.01
-  yazılımı):** Keymotion yazılan bir geçişten önce klavyenin tuşlarını ve
-  makrolarını yeniden okuyor; geri dönüş, klavyenin gerçekten taşıdığını geri
+  klavye yazılımı):** Keymotion, uygulamaya göre profil klavyeye yazılmadan
+  önce klavyenin tuşlarını ve makrolarını yeniden okuyor; geri dönüş, klavyenin gerçekten taşıdığını geri
   getiriyor.
 - **AJAZZ'ın gelişmiş tuşları (3.01 yazılımı):** AJAZZ'ın web aracında
   gelişmiş tuş olarak kurulmuş tuşlar (örneğin Mod-Tap, Toggle ya da SOCD)
