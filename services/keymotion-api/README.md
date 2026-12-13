@@ -59,6 +59,16 @@ pnpm deploy
 Addresses: `https://keymotion-api-staging.keymotion.workers.dev`,
 `https://keymotion-api.keymotion.workers.dev`.
 
+## Staged updates
+
+The app's updater asks `GET /v1/update/latest.json?bucket=0..99` before
+GitHub. The share of PCs that get a new version is `rollout_percent` in
+`meta` (everyone when unset):
+
+```sh
+pnpm exec wrangler d1 execute keymotion-api --remote --command "INSERT INTO meta (name, value) VALUES ('rollout_percent', '10') ON CONFLICT (name) DO UPDATE SET value = excluded.value"
+```
+
 ## The signed notice list
 
 `GET /v1/inbox` serves one document, signed offline with the ECDSA P-256 key

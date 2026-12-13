@@ -16,6 +16,10 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Added
 
+- **New versions reach everyone in steps:** the update check now asks
+  Keymotion's own service first, which can let a new version reach a share of
+  computers before the rest, and goes to GitHub directly when that service
+  can't be reached.
 - **A safety switch that can only turn things off:** twice a day Keymotion
   reads a small notice list signed by Keymotion. If we find a problem with a
   feature on some keyboards, it can pause that feature's writes there until

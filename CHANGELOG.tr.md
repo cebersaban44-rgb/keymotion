@@ -14,6 +14,10 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Eklenenler
 
+- **Yeni sürümler herkese adım adım ulaşır:** güncelleme denetimi artık
+  önce Keymotion'ın kendi hizmetine sorar; hizmet yeni bir sürümü önce
+  bilgisayarların bir kısmına ulaştırabilir. Hizmete ulaşılamazsa denetim
+  doğrudan GitHub'a gider.
 - **Yalnız kapatabilen bir güvenlik anahtarı:** Keymotion günde iki kez
   Keymotion'ın imzaladığı küçük bir duyuru listesini okur. Bazı klavyelerde
   bir özellikte sorun bulursak, liste o özelliğin yazmalarını orada bir
