@@ -246,7 +246,20 @@ pub fn keyboard_label(info: &KeyboardInfo) -> String {
 /// The feature map of usage data for `info` (`feature-map`).
 pub fn feature_map(info: &KeyboardInfo) -> Vec<(FeatureId, String)> {
     let label = keyboard_label(info);
-    info.feature_states.iter().map(|s| (s.id, format!("{label}:{}", s.reason.map_or("on", Reason::as_str)))).collect()
+    // A guide step open only while it is tried is not the keyboard's state:
+    // the map is worked out again without it.
+    let settled = match info.trial.as_ref().filter(|t| t.trying.is_some()) {
+        Some(_) => {
+            let mut without = info.clone();
+            if let Some(t) = without.trial.as_mut() {
+                t.trying = None;
+            }
+            let paused = |id| info.feature_states.iter().any(|s| s.id == id && s.reason == Some(Reason::Paused));
+            feature_states(&without, paused)
+        }
+        None => info.feature_states.clone(),
+    };
+    settled.iter().map(|s| (s.id, format!("{label}:{}", s.reason.map_or("on", Reason::as_str)))).collect()
 }
 
 #[cfg(test)]

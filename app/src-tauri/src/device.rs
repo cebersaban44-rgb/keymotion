@@ -3642,6 +3642,11 @@ mod tests {
             a.enumerate();
             assert_eq!(info(&a).trial.unwrap().trying, Some(UnlockStep::Effect));
             assert_eq!(reason(&info(&a), FeatureId::LightingEffect), None);
+            let map = crate::catch::feature_map(&info(&a));
+            assert!(
+                map.contains(&(FeatureId::LightingEffect, "ajazz-ak980-v2-pro/1.29/usb:untested".into())),
+                "a step only being tried is not on the map: {map:?}"
+            );
             let e = call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap_err();
             assert_eq!(e, "untested keyboard firmware 1.29");
             a.handle(Request::ConfirmFirmware("1.29".into()));
