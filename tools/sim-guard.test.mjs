@@ -41,6 +41,11 @@ test("the app's sim feature exists, off by default, debug only", () => {
   }
 });
 
+// The one exception: the end-to-end workflow and its runner. A debug build
+// (the simulator doesn't compile without debug assertions) that never leaves
+// the CI machine: only its logs and screenshots are uploaded.
+const E2E = new Set([join(".github", "workflows", "e2e.yml"), join("tools", "e2e", "run.mjs")]);
+
 test("no workflow, release script or Tauri config builds with the simulator", () => {
   const checked = [
     ...files(".github/workflows", (n) => n.endsWith(".yml")),
@@ -51,6 +56,7 @@ test("no workflow, release script or Tauri config builds with the simulator", ()
   ];
   assert.ok(checked.length > 5);
   for (const p of checked) {
+    if (E2E.has(p)) continue;
     assert.doesNotMatch(read(p), SIM_ON, p);
   }
   // The pattern does find what it looks for.
@@ -58,4 +64,14 @@ test("no workflow, release script or Tauri config builds with the simulator", ()
     assert.match(on, SIM_ON, on);
   }
   assert.doesNotMatch("cargo build --features simd", SIM_ON);
+});
+
+test("the end-to-end workflow's simulator build is a debug build that is never uploaded", () => {
+  const e2e = read(".github/workflows/e2e.yml");
+  assert.match(e2e, /tauri build --debug --no-bundle --features sim/);
+  assert.doesNotMatch(e2e, /tauri build (?!--debug)/, "every build in it is --debug");
+  const uploads = [...e2e.matchAll(/upload-artifact@/g)].length;
+  assert.equal(uploads, 1, "one upload: the logs");
+  assert.match(e2e, /name: e2e-logs\n\s+path: e2e-logs\n/);
+  assert.doesNotMatch(e2e, /contents: write|secrets\./, "no write token and no secrets");
 });

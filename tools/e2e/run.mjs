@@ -136,6 +136,21 @@ function kill(child) {
   }
 }
 
+/** What the WebView2 processes were started with and which debugging ports
+ *  listen, for a scenario whose window never answered. */
+function diagnose() {
+  const ps = [
+    "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Select-Object -First 4 -ExpandProperty CommandLine",
+    "netstat -ano -p tcp | Select-String LISTENING | Select-String ':93'",
+    "Get-ChildItem 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge' -Recurse -ErrorAction SilentlyContinue | Out-String",
+  ].join("; '----'; ");
+  try {
+    return execFileSync("powershell", ["-NoProfile", "-Command", ps], { encoding: "utf8", timeout: 30000 });
+  } catch (e) {
+    return String(e.message ?? e);
+  }
+}
+
 function clearSimData() {
   for (const base of [process.env.APPDATA, process.env.LOCALAPPDATA]) {
     if (!base) continue;
@@ -196,6 +211,7 @@ for (const [index, s] of chosen.entries()) {
     await s.run({ ...h, page: cdp.page, check, log: () => Buffer.concat(out).toString("utf8") });
   } catch (e) {
     failed = String(e.message ?? e);
+    if (!cdp) writeFileSync(join(logs, `${s.name}.diag.txt`), diagnose());
     try {
       await cdp?.shot(join(logs, `${s.name}.png`));
     } catch {
