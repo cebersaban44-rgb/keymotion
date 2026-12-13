@@ -122,6 +122,9 @@ const RULES: Rule[] = [
   [/echoed different data|checksum|read back differs from what was written/i, "err.verify"],
   // "AA": "no answer to command 0x13", "only 32 of 64 bytes were written".
   [/refused|no valid echo|stayed busy|timed? ?out|status 0x|no answer to command|bytes were written/i, "err.noAnswer"],
+  // A file or folder (Rust's "… (os error 5)"), not the keyboard: a settings
+  // file Windows wouldn't let Keymotion write isn't "can't reach the keyboard".
+  [/\(os error \d+\)/i, "err.save"],
   // "AA": "channel not usable: …" (the keyboard went away).
   [
     /no keyboard|not connected|no command channel|disconnected|unavailable|no device|not found|access denied|channel not usable/i,

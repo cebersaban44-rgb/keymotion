@@ -115,3 +115,8 @@ test("a question the report window can't cover steps aside before it opens", () 
   }
   assert.match(files.get("components/UnsavedDialog.tsx"), /<ErrorText error=\{error\} onReport=\{onCancel\} \/>/);
 });
+
+test("a file Windows refused is a save error, not a missing keyboard", () => {
+  assert.equal(errorRule("could not write settings.json: Access is denied. (os error 5)").key, "err.save");
+  assert.equal(errorRule("hid: access denied").key, "err.noKeyboard");
+});

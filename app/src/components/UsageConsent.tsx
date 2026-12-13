@@ -24,7 +24,7 @@ function WhatIsSent() {
     <button
       type="button"
       className="text-[13px] text-signal hover:underline"
-      onClick={() => openLink(docsPage("about/privacy/", locale)).catch(console.error)}
+      onClick={() => openLink(docsPage("about/privacy/", locale)).catch((e) => unplacedError(e, t))}
     >
       {t("usage.what")}
     </button>
@@ -87,10 +87,10 @@ export function UsageConsent() {
               </div>
               {/* Two equal buttons: neither answer is the "right" one. */}
               <div className="dlg-foot !justify-stretch">
-                <button type="button" className="btn-secondary flex-1 justify-center" onClick={() => setChoice("on").catch(console.error)}>
+                <button type="button" className="btn-secondary flex-1 justify-center" onClick={() => setChoice("on").catch((e) => unplacedError(e, t))}>
                   {t("usage.ask.yes")}
                 </button>
-                <button type="button" className="btn-secondary flex-1 justify-center" onClick={() => setChoice("off").catch(console.error)}>
+                <button type="button" className="btn-secondary flex-1 justify-center" onClick={() => setChoice("off").catch((e) => unplacedError(e, t))}>
                   {t("usage.ask.no")}
                 </button>
               </div>
@@ -122,23 +122,19 @@ export function UsageCard() {
             <div className="flex items-start gap-2.5">
               <BarChart3 size={17} className="mt-0.5 shrink-0 text-signal" aria-hidden />
               <span className="flex-1 text-[14px] font-semibold">{t("usage.card.title")}</span>
-              <button type="button" aria-label={t("usage.card.ok")} className="text-ink-3 hover:text-ink" onClick={() => cardShown().catch(console.error)}>
+              <button type="button" aria-label={t("usage.card.ok")} className="text-ink-3 hover:text-ink" onClick={() => cardShown().catch((e) => unplacedError(e, t))}>
                 <X size={15} aria-hidden />
               </button>
             </div>
             <p className="text-[13px] text-ink-2">{t("usage.card.body")}</p>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="btn-primary" onClick={() => cardShown().catch(console.error)}>
+              <button type="button" className="btn-primary" onClick={() => cardShown().catch((e) => unplacedError(e, t))}>
                 {t("usage.card.ok")}
               </button>
               <button
                 type="button"
                 className={secondaryButton}
-                onClick={() => {
-                  setChoice("off")
-                    .then(() => cardShown())
-                    .catch(console.error);
-                }}
+                onClick={() => void setChoice("off").then(() => cardShown()).catch((e) => unplacedError(e, t))}
               >
                 {t("usage.card.off")}
               </button>

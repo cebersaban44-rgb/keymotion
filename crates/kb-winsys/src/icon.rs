@@ -457,14 +457,16 @@ mod tests {
             exe_icon(NOTEPAD, 32);
             exe_icon(&me, 32);
             let before = count();
-            for _ in 0..200 {
+            for _ in 0..400 {
                 assert!(exe_icon(NOTEPAD, 32).is_some());
                 assert!(exe_icon(&me, 48).is_some());
             }
-            // A leak would add hundreds; other tests running meanwhile only
-            // a few.
+            // The count is the whole process's, and other tests run in it
+            // meanwhile (windows, icons): they add dozens at most, and the
+            // old limit of 50 failed about one run in six. A leak of even one
+            // object per icon adds 800 here.
             let after = count();
-            assert!(after < before + 50, "{before} → {after}");
+            assert!(after < before + 400, "{before} → {after}");
         }
     }
 }
