@@ -23,6 +23,7 @@ const { file, width, label } = UI[locale].storeBadge;
 ---
 
 <a class="store-badge not-content" {href} aria-label={label} lang={LANG[locale]}>
+  <span class="sr-only">{label}</span>
   <img src={`/keymotion/images/store/get-it-from-microsoft-${file}-dark.svg`} {width} height="44" alt="" class="on-light" />
   <img src={`/keymotion/images/store/get-it-from-microsoft-${file}-light.svg`} {width} height="44" alt="" class="on-dark" />
 </a>
