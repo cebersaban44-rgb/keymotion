@@ -16,6 +16,25 @@ Every route except `/v1/health` answers only a `Keymotion/<version>` user
 agent. Workers Logs are off (`observability.enabled = false`), so request
 headers and IPs are not kept.
 
+## The hourly job
+
+Every hour (`7 * * * *`) the Worker:
+
+1. Opens an issue in the private `keymotion-inbox` repository for each new
+   report. A report of a problem that already has an open issue (same kind,
+   keyboard and error key or fingerprint) becomes a comment on that issue.
+   At most 50 new issues a day; the rest wait for the next day. The e-mail
+   address stays in D1; the issue only says whether there is one.
+2. Takes our replies from those issues into D1, where the app reads them.
+   Only comments by the repository's owner count:
+   - `/cevap <text>`: a reply.
+   - `/cozuldu <version> <text>`: solved in that version; the app offers the update.
+
+It needs the `GITHUB_TOKEN` secret: a fine-grained token with Issues read
+and write on `keymotion-inbox` only (expires 2027-12-13; renew before).
+Set it in the dashboard (Worker › Settings › Variables and secrets) or with
+`pnpm exec wrangler secret put GITHUB_TOKEN [--env staging]`.
+
 ## Develop
 
 ```sh
