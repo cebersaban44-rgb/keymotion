@@ -22,6 +22,7 @@
 //!   "lighting": { … },                                      // lighting.json's state
 //!   "screen": { "items": [ { "name", "kind", "createdMs", "data": "<base64>" } ] },
 //!   "profiles": { "profiles": [ { "id", "name", "modelId", … } ] }  // profiles.json
+//!   "trials": { "keyboards": { "<model>@<firmware>": { "unlocked": [..], … } } }  // trials.json
 //! }
 //! ```
 //!
@@ -120,6 +121,10 @@ pub struct Backup {
     pub screen: Option<ScreenBackup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profiles: Option<ProfilesBackup>,
+    /// The guided test's answers on keyboards nobody had tried (trial.rs):
+    /// restoring brings the unlocks back, never takes one away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trials: Option<crate::trial::Trials>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,6 +220,7 @@ pub enum BackupSection {
     Reminders,
     Calendar,
     Profiles,
+    Trials,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -384,6 +390,9 @@ pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(P
     if let Some(p) = backup.profiles.as_ref().filter(|p| !p.profiles.is_empty()) {
         add(BackupSection::Profiles, p.profiles.len());
     }
+    if let Some(t) = backup.trials.as_ref().filter(|t| t.keyboards.values().any(|k| !k.unlocked.is_empty())) {
+        add(BackupSection::Trials, t.keyboards.values().filter(|k| !k.unlocked.is_empty()).count());
+    }
     let summary = BackupSummary {
         created_ms: backup.created_ms,
         app_version: backup.app_version.chars().take(32).collect(),
@@ -437,6 +446,8 @@ pub fn collect(app: &AppHandle, with_addresses: bool) -> Result<Backup, String> 
     let profiles = app.state::<Arc<Mutex<ProfileStore>>>();
     let profiles = profiles.lock().map_err(|_| "profiles unavailable")?.profiles().to_vec();
     b.profiles = Some(ProfilesBackup { profiles });
+    b.trials =
+        app.path().app_config_dir().ok().map(|d| crate::trial::Trials::load(&d)).filter(|t| !t.keyboards.is_empty());
     Ok(b)
 }
 
@@ -579,6 +590,16 @@ pub fn apply(app: &AppHandle, pending: Pending, sections: &[BackupSection]) -> B
             let store = app.state::<Arc<Mutex<ProfileStore>>>();
             let mut store = store.lock().map_err(|_| "profiles unavailable")?;
             store.merge(p.profiles.clone(), now_ms())
+        });
+    }
+    if let Some(t) = &b.trials {
+        run(BackupSection::Trials, &mut out, &mut || {
+            for (key, k) in &t.keyboards {
+                let steps: Vec<_> = k.unlocked.iter().copied().collect();
+                let key = key.clone();
+                device.call(|reply| crate::device::Request::TrialBringIn { key, steps, reply })?;
+            }
+            Ok(0)
         });
     }
     if want(BackupSection::Keymap) {

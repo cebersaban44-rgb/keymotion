@@ -105,6 +105,12 @@ async function saveEffect(page, effect = "fx.8") {
 async function answerGuide(page, n, answers = {}) {
   for (let i = 0; i < n; i++) {
     const step = await page.locator("[data-guide-panel]").getAttribute("data-guide-panel");
+    // What will happen and the backup take no answer.
+    if (step === "intro" || step === "prepare") {
+      await page.locator("[data-guide-next]").click();
+      await page.waitForTimeout(250);
+      continue;
+    }
     const [result, note] = answers[step] ?? ["worked"];
     await page.locator(`[data-guide-result="${result}"]`).click();
     if (note) await page.locator("[data-guide-note]").fill(note);
@@ -219,15 +225,15 @@ export const SHOTS = [
       await page.waitForTimeout(1000);
     },
   },
-  // The 3.01 test guide: the invitation on the Overview, a step beside the
-  // page it opened, with Keymotion's own check after a save, and the
-  // summary with the text to share.
+  // The test guide on firmware 3.01: the card on the Overview, a step
+  // beside the page it opened, with Keymotion's own check after a save,
+  // and the summary with what opened and "Send results".
   {
     name: "aa-guide-invite",
     mock: "aa769",
     page: "overview",
     steps: async (page) => {
-      await scrollTo(page, page.locator('[data-infobar="aa-guide-invite"]'), 420);
+      await scrollTo(page, page.locator('[data-infobar="trial-card"]'), 420);
     },
   },
   {
@@ -237,6 +243,7 @@ export const SHOTS = [
     steps: async (page) => {
       await page.locator("[data-guide-open]").click();
       await page.waitForTimeout(500);
+      // What will happen, the backup: the first step that saves.
       await answerGuide(page, 2);
       await page.locator("[data-guide-go]").click();
       await page.waitForTimeout(900);
@@ -257,11 +264,11 @@ export const SHOTS = [
     steps: async (page, { lang }) => {
       await page.locator("[data-guide-open]").click();
       await page.waitForTimeout(500);
-      await answerGuide(page, 9, {
+      await answerGuide(page, 10, {
         effect: ["worked", L(lang, "The lowest brightness is dim, but on.", "En düşük parlaklık sönük ama açık.")],
         screen: ["skipped"],
       });
-      await page.locator("[data-guide-text]").waitFor();
+      await page.locator("[data-guide-send]").waitFor();
       await page.waitForTimeout(300);
     },
   },

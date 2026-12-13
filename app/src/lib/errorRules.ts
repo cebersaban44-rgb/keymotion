@@ -73,6 +73,9 @@ const RULES: Rule[] = [
   // Writes refused before anything was sent (device.rs `WriteBlock`).
   [/more than one keyboard on the usb cable/i, "err.several"],
   [/paused remotely for now/i, "err.paused"],
+  // A model nobody tried: this way of writing waits for the test guide
+  // (trial.rs). Its step is the backend's `UnlockStep`.
+  [/not tried on this keyboard yet/i, "err.notTried"],
   [/another program is using the keyboard \(ajazz-driver\)/i, "err.conflict.ajazz"],
   [/another program is using the keyboard \(signalrgb\)/i, "err.conflict.signalrgb"],
   [/another program is using the keyboard \(openrgb\)/i, "err.conflict.openrgb"],

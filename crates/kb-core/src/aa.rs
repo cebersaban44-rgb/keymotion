@@ -317,6 +317,26 @@ fn exchange<P: OutputPort>(
     Err(AaError::Timeout { cmd: expect.cmd })
 }
 
+/// Read a keyboard's device information (`10`) and nothing else, for a
+/// keyboard no model file drives (plan Konu 3.4): the "AA"-shaped one the
+/// user asked to read ("Read its identity"), whose answer goes into the
+/// support request. One guarded request of the read list, no reply skipped
+/// as an error, no other command before or after: the keyboard is not
+/// connected as a driven one, and nothing on it changes. A keyboard of the
+/// "04 xx" family never gets here (its collections have another shape).
+pub fn read_identity<P: OutputPort>(port: &mut P) -> Result<DeviceInfo> {
+    port.drain();
+    let chunk =
+        frame::chunks(info::LEN, 0, true).into_iter().next().ok_or(AaError::Invalid(CodecError::Malformed("chunk")))?;
+    let wire = frame::wire(&frame::request(cmd::DEVICE_INFO, &chunk, 0, &[]));
+    let expect = Expect { cmd: cmd::DEVICE_INFO, addr: chunk.addr, echo: None };
+    let reply = exchange(port, &wire, &expect, timeout_ms(cmd::DEVICE_INFO), &mut Watch::default())?;
+    let data = reply
+        .get(frame::HEADER_LEN..frame::HEADER_LEN + usize::from(chunk.len))
+        .ok_or(AaError::Invalid(CodecError::Malformed("reply")))?;
+    Ok(DeviceInfo::parse(data)?)
+}
+
 fn is_screen_ack(report: &[u8]) -> bool {
     report.get(..2) == Some(&screen::ACK[..2])
 }

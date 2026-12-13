@@ -146,7 +146,8 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
       body,
       model: (keyboard ? model.trim() : (request.model ?? active?.modelName)) || undefined,
       firmware: (!keyboard && active?.firmware) || undefined,
-      errorKey: request.context && !keyboard ? errorRule(request.context).key : undefined,
+      errorKey: request.context && !keyboard && reportKind(request) !== "guide" ? errorRule(request.context).key : undefined,
+      fingerprint: request.fingerprint,
       email: email.trim() || undefined,
       notifySupported: keyboard && notify,
     };

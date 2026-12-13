@@ -37,6 +37,7 @@ const SECTION_LABEL: Record<BackupSection, MessageKey> = {
   music: "nav.music",
   reminders: "nav.reminders",
   calendar: "data.section.calendar",
+  trials: "data.section.trials",
   profiles: "nav.profiles",
 };
 
@@ -88,6 +89,8 @@ function sectionHint(info: BackupSectionInfo, screenNew: number, t: Translate) {
       return count > 0 ? t("data.section.calendar.with", { count }) : t("data.section.calendar.settings");
     case "profiles":
       return t("data.section.profiles", { count });
+    case "trials":
+      return t("data.section.trials.hint", { count });
     default:
       return t("data.section.replace");
   }

@@ -450,6 +450,18 @@ impl Ports {
         }
     }
 
+    /// Open an unsupported keyboard's "AA"-shaped command collection at
+    /// `path` only to read its identity (catch.rs): its layout is checked
+    /// first, and the keyboard is not connected as a driven one.
+    pub fn open_identity(&self, path: &str) -> std::result::Result<crate::aa::AaPort, String> {
+        match self {
+            Self::Hid(Some(hid)) => open_aa(hid, path, InterfaceRole::Command).map(|(c, _)| crate::aa::AaPort::new(c)),
+            Self::Hid(None) => Err("HID unavailable".into()),
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(s) => s.command_port(path),
+        }
+    }
+
     /// Open the screen channel at `path` for a keyboard of `protocol`.
     pub fn open_display(&self, path: &str, protocol: Protocol) -> std::result::Result<Display, String> {
         match (self, protocol) {

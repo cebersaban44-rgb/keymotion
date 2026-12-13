@@ -33,6 +33,18 @@ describe("events", () => {
     expect(checkEvents({ v: 1, ...app, consent: "yes", user: "x", events: [{ name: "active" }] }).ok).toBe(false);
     expect(checkEvents({ v: 1, ...app, consent: "yes", device: "KM-ILOU-0000", events: [{ name: "active" }] }).ok).toBe(false);
     expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "error", value: "has spaces in it" }] }).ok).toBe(false);
+    // Catching keyboards and the test guide (plan Konu 3.2, 4.5, 11).
+    const caught = [
+      { name: "seen", value: "untested/0C45:8802/1.29/usb/3fa9c1d2e4/y/AJAZZ_AK980_V2_PRO" },
+      { name: "feature-map", feature: "macros", value: "ajazz-ak980-v2-pro/1.29/usb:untested" },
+      { name: "feature-off", feature: "macros", value: "untested" },
+      { name: "guide-step", feature: "macros", value: "ajazz-ak980-v2-pro/1.29:macros:failed-stuck" },
+    ];
+    expect(checkEvents({ v: 1, ...app, consent: "yes", events: caught }).ok).toBe(true);
+    for (const name of ["feature-map", "feature-off", "guide-step"]) {
+      expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name, value: "untested" }] }).ok, name).toBe(false);
+    }
+    expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "seen", value: "unknown/0C45:8047/1.19/usb/ab/n/AJAZZ KEYBOARD" }] }).ok).toBe(false);
   });
 
   it("refuses events while Analytics Engine is not bound", async () => {
@@ -111,6 +123,17 @@ describe("inbox", () => {
     await e.DB.prepare("INSERT INTO public_docs (name, body, sig, updated_at) VALUES ('inbox', '{\"v\":1}', 'c2ln', 'now')").run();
     const doc = await (await handle(new Request("https://api.test/v1/inbox", { headers: UA }), e)).json<{ body: string; sig: string }>();
     expect(doc).toEqual({ body: '{"v":1}', sig: "c2ln" });
+  });
+
+  it("serves the signed recognition table apart from the notice list", async () => {
+    const { env: e } = env();
+    const get = (path: string) => handle(new Request(`https://api.test${path}`, { headers: UA }), e);
+    await e.DB.prepare("INSERT INTO public_docs (name, body, sig, updated_at) VALUES ('inbox', '{\"v\":1}', 'aW5ib3g=', 'now')").run();
+    expect((await get("/v1/recognition")).status).toBe(204);
+    await e.DB.prepare("INSERT INTO public_docs (name, body, sig, updated_at) VALUES ('recognition', '{\"v\":1,\"usb\":[]}', 'cmVj', 'now')").run();
+    expect(await (await get("/v1/recognition")).json()).toEqual({ body: '{"v":1,"usb":[]}', sig: "cmVj" });
+    expect(await (await get("/v1/inbox")).json()).toEqual({ body: '{"v":1}', sig: "aW5ib3g=" });
+    expect((await handle(new Request("https://api.test/v1/recognition", { method: "POST", headers: UA }), e)).status).toBe(404);
   });
 });
 

@@ -20,8 +20,14 @@ export const EVENT_NAMES = [
   "conflict", // the kind of conflicting program, from a fixed list
   "firmware-question", // "untested firmware" asked, and the answer
   "resources", // the app's CPU and memory bucket, once a day
+  "seen", // a keyboard seen: kind, VID:PID, firmware, connection, fingerprint, in AJAZZ's list, name
+  "feature-map", // once a day per feature of the connected keyboard: on, or the reason it isn't
+  "feature-off", // a feature someone reached but couldn't use, and the reason
+  "guide-step", // a test guide step's answer: keyboard, step, worked / failed-… / skipped
 ] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
+/** Events about one feature: they must name it. */
+const NAMES_WITH_FEATURE = ["feature", "feature-map", "feature-off", "guide-step"] as const;
 
 export const DURATION_BUCKETS = ["lt5m", "5m-30m", "30m-2h", "gt2h"] as const;
 export const CHANNELS = ["github", "store", "dev"] as const;
@@ -102,7 +108,7 @@ export function checkEvents(raw: unknown): Checked<EventBatch> {
     if (extra.length) return fail(`event field ${extra[0]}`);
     if (!EVENT_NAMES.includes(e.name as never)) return fail("event name");
     if (e.feature !== undefined && (typeof e.feature !== "string" || !FEATURE_IDS.has(e.feature))) return fail("feature");
-    if (e.name === "feature" && e.feature === undefined) return fail("feature missing");
+    if (NAMES_WITH_FEATURE.includes(e.name as never) && e.feature === undefined) return fail("feature missing");
     if (e.bucket !== undefined && !DURATION_BUCKETS.includes(e.bucket as never)) return fail("bucket");
     if (e.value !== undefined && (typeof e.value !== "string" || !SHORT.test(e.value))) return fail("value");
   }

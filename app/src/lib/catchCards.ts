@@ -1,0 +1,68 @@
+// Card A (plan Konu 3.1): a keyboard Keymotion doesn't know. "Not now"
+// puts its card away for that model and firmware (its fingerprint); a dot
+// beside the Overview in the pane on the left brings it back. Kept in the
+// window's storage, like the UI's other preferences. Cards B and C keep
+// theirs with the test guide's progress (lib/aaGuide.ts).
+
+import { create } from "zustand";
+import type { IdentityInfo } from "../bindings/IdentityInfo";
+import { readIdentity } from "./ipc";
+
+const KEY = "ks.catch.dismissed.v1";
+
+function load(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string").slice(-50) : [];
+  } catch {
+    return [];
+  }
+}
+
+function persist(list: string[]) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(list));
+  } catch {
+    /* storage unavailable: the card stays away until the app closes */
+  }
+}
+
+interface CatchStore {
+  /** Fingerprints of the keyboards whose card was put away. */
+  dismissed: string[];
+  /** Identity reads running, by keyboard id. */
+  reading: Record<string, boolean>;
+  /** The keyboard didn't answer, by keyboard id (this session). */
+  readFailed: Record<string, boolean>;
+}
+
+export const useCatch = create<CatchStore>(() => ({ dismissed: load(), reading: {}, readFailed: {} }));
+
+export function dismissCard(fingerprint: string) {
+  const dismissed = [...useCatch.getState().dismissed.filter((f) => f !== fingerprint), fingerprint];
+  persist(dismissed);
+  useCatch.setState({ dismissed });
+}
+
+/** Every card put away comes back (the dot beside the Overview). */
+export function cardsBack(fingerprints: string[]) {
+  const dismissed = useCatch.getState().dismissed.filter((f) => !fingerprints.includes(f));
+  persist(dismissed);
+  useCatch.setState({ dismissed });
+}
+
+/** Read the keyboard's identity because the user asked (its device
+ *  information, one read, nothing changes on it). The backend keeps the
+ *  answer and lists it with the keyboard. */
+export async function askIdentity(id: string): Promise<IdentityInfo | null> {
+  useCatch.setState((s) => ({ reading: { ...s.reading, [id]: true }, readFailed: { ...s.readFailed, [id]: false } }));
+  try {
+    return await readIdentity(id);
+  } catch (e) {
+    console.error("identity not read", e);
+    useCatch.setState((s) => ({ readFailed: { ...s.readFailed, [id]: true } }));
+    return null;
+  } finally {
+    useCatch.setState((s) => ({ reading: { ...s.reading, [id]: false } }));
+  }
+}
