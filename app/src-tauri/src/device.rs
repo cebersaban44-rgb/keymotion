@@ -1005,6 +1005,28 @@ impl UploadCancels {
 /// A screen upload stopped before it began.
 pub const ERR_UPLOAD_CANCELLED: &str = "screen upload cancelled before it started";
 
+/// What a refused write says when a modifier key looks held
+/// ([`Actor::check_no_stuck_keys`]); the keys follow in brackets.
+/// lib/errorRules.ts matches it.
+pub const STUCK_KEYS: &str = "a key looks held, so nothing was written: a macro may be playing on the keyboard";
+/// How many times, and over how long, the held keys are looked at.
+const STUCK_SAMPLES: usize = 5;
+const STUCK_SPAN: Duration = Duration::from_millis(400);
+
+/// The modifier keys held in most of `samples` (a macro pressing and
+/// releasing a key still shows it held most of the time; a key pressed
+/// once does not), by name, joined: `"Ctrl"`, `"Ctrl, Shift"`.
+fn stuck_keys(samples: &[Vec<kb_winsys::held::Modifier>]) -> Option<String> {
+    let mut names: Vec<&'static str> = Vec::new();
+    for m in kb_winsys::held::Modifier::ALL {
+        let held = samples.iter().filter(|s| s.contains(&m)).count();
+        if held * 2 > samples.len() && !names.contains(&m.name()) {
+            names.push(m.name());
+        }
+    }
+    (!names.is_empty()).then(|| names.join(", "))
+}
+
 /// How often background work (live frames, the mirror, device reads) opens
 /// an "AA" keyboard again after its channel failed: every open reads the
 /// whole keyboard, and a stalling one would keep the actor busy.
@@ -1221,6 +1243,9 @@ struct Actor {
     layers: Layers,
     /// Live frames that failed in a row.
     live_failures: u32,
+    /// When the last live frame went ("04 xx" macro saves wait after it:
+    /// [`driver::family::macro_write_after_live`]).
+    last_live_frame: Option<Instant>,
     /// The "AA" keyboard contents the records were last taken from (record
     /// id and [`crate::aa::AaContents::fingerprint`]).
     aa_synced: Option<(String, String)>,
@@ -1314,6 +1339,7 @@ impl Actor {
             live: None,
             layers: Layers::default(),
             live_failures: 0,
+            last_live_frame: None,
             aa_synced: None,
             mirror: None,
             indicators: Vec::new(),
@@ -1902,6 +1928,10 @@ impl Actor {
         }
         let mut stored = StoredMacros { slots, ..Default::default() };
         let image = stored.image_slots();
+        if self.aa_driver().is_none() {
+            self.check_no_stuck_keys()?;
+            self.settle_live_before_macros();
+        }
         let written = self.with_command(|d| match d.aa_mut() {
             Some(aa) => aa.write_macros_from(&image, base.as_deref()),
             None => d.write_macros(&image),
@@ -1948,6 +1978,9 @@ impl Actor {
         let usb = self.usb.clone().ok_or_else(|| NO_USB.to_string())?;
         let map = kb_core::keymap::canonical(usb.model, layer, entries).map_err(|e| e.to_string())?;
         self.may_write()?;
+        if self.aa_driver().is_none() {
+            self.check_no_stuck_keys()?;
+        }
         let written = self.with_command(|d| match d.aa_mut() {
             Some(aa) => aa.apply_keymap_from(layer, &map, base.as_deref()),
             None => d.apply_keymap(layer, &map).map(|()| 0),
@@ -2177,6 +2210,48 @@ impl Actor {
         }
     }
 
+    /// Before an "04 xx" keymap or macro write: a modifier key Windows sees
+    /// held all along is most likely a macro still playing on the keyboard
+    /// (M5, 2026-12-12: a macro that pressed Ctrl kept playing while keys
+    /// and macros were written, and with its key gone nothing could stop
+    /// it). Nothing is written then; the message says to stop the macro, or
+    /// to turn the connection switch once if a key stays held. Sampled
+    /// [`STUCK_SAMPLES`] times over [`STUCK_SPAN`], so a key the user just
+    /// pressed does not count. An "AA" keyboard stops a playing macro on
+    /// every command: not asked.
+    fn check_no_stuck_keys(&mut self) -> Result<(), String> {
+        let mut samples = Vec::with_capacity(STUCK_SAMPLES);
+        for i in 0..STUCK_SAMPLES {
+            if i > 0 {
+                std::thread::sleep(STUCK_SPAN / (STUCK_SAMPLES as u32 - 1));
+            }
+            samples.push(self.ports.held_modifiers());
+        }
+        match stuck_keys(&samples) {
+            Some(keys) => {
+                tracing::info!(%keys, "keys look held; nothing written");
+                Err(format!("{STUCK_KEYS} ({keys})"))
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// An "04 xx" macro save after a live stream: the stream pauses and the
+    /// save waits until the keyboard has left its real-time state
+    /// ([`driver::family::macro_write_after_live`]). The stream comes back
+    /// with the next frame after the save.
+    fn settle_live_before_macros(&mut self) {
+        let Some(protocol) = self.command.as_ref().map(|c| c.driver.protocol()) else { return };
+        let Some(settle) = driver::family::macro_write_after_live(protocol) else { return };
+        let Some(last) = self.last_live_frame else { return };
+        self.end_live();
+        let wait = (last + settle).saturating_duration_since(Instant::now());
+        if !wait.is_zero() {
+            tracing::info!(ms = wait.as_millis() as u64, "macro save waits for the live stream to settle");
+            std::thread::sleep(wait);
+        }
+    }
+
     /// A live frame is being streamed (preview or background layer).
     fn streaming(&self) -> bool {
         self.live.is_some() || self.has_layer()
@@ -2224,7 +2299,10 @@ impl Actor {
             self.next_enumerate = Instant::now();
         }
         match sent {
-            Ok(()) => self.live_failures = 0,
+            Ok(()) => {
+                self.live_failures = 0;
+                self.last_live_frame = Some(Instant::now());
+            }
             // Refused on purpose during the quiet time after a cut upload.
             Err(e) if self.aa_driver().is_some_and(crate::aa::AaDriver::in_quiet_time) => {
                 tracing::debug!("live frame waits for the quiet time: {e}");
@@ -2542,6 +2620,29 @@ fn read_battery(_address: u64) -> Option<Battery> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_key_held_in_most_samples_counts_as_stuck() {
+        use super::stuck_keys;
+        use kb_winsys::held::Modifier::{LeftCtrl, LeftShift, RightCtrl};
+        assert_eq!(stuck_keys(&[vec![], vec![], vec![], vec![], vec![]]), None);
+        // Pressed once, as when the user clicked Save with Ctrl down a moment.
+        assert_eq!(stuck_keys(&[vec![LeftCtrl], vec![LeftCtrl], vec![], vec![], vec![]]), None);
+        // A macro pressing and releasing Ctrl: held most of the time.
+        assert_eq!(stuck_keys(&[vec![LeftCtrl], vec![], vec![LeftCtrl], vec![LeftCtrl], vec![]]).as_deref(), Some("Ctrl"));
+        // Left and right are one name; two keys are both named.
+        let both = vec![LeftCtrl, RightCtrl, LeftShift];
+        assert_eq!(stuck_keys(&[both.clone(), both.clone(), both]).as_deref(), Some("Ctrl, Shift"));
+        assert_eq!(stuck_keys(&[]), None);
+    }
+
+    #[test]
+    fn only_ff13_macro_saves_wait_after_a_live_stream() {
+        use crate::driver::family::macro_write_after_live;
+        use kb_devices::Protocol;
+        assert!(macro_write_after_live(Protocol::SonixFf13).is_some());
+        assert_eq!(macro_write_after_live(Protocol::AjazzAa), None);
+    }
+
     #[test]
     fn every_light_layer_belongs_to_a_live_feature() {
         use kb_features::{spec_of, Write};

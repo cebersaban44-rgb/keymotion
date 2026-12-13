@@ -402,6 +402,16 @@ impl Ports {
         }
     }
 
+    /// The modifier keys Windows sees held now (the stuck-key check before
+    /// an "04 xx" write). The simulator holds none.
+    pub fn held_modifiers(&self) -> Vec<kb_winsys::held::Modifier> {
+        match self {
+            Self::Hid(_) => kb_winsys::held::held_modifiers(),
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(_) => Vec::new(),
+        }
+    }
+
     /// Every HID collection there is now (listed again).
     pub fn interfaces(&mut self) -> Vec<HidInterface> {
         match self {
@@ -604,6 +614,18 @@ pub mod family {
     /// after the last frame when nothing was sent, still the last frame
     /// after 23 s of reads. "AA": not measured, no wait.
     pub fn mirror_rest_after_live(protocol: Protocol) -> Option<Duration> {
+        (protocol == Protocol::SonixFf13).then_some(FF13_MIRROR_REST)
+    }
+
+    /// How long after the last live frame a macro save waits ("04 xx"). The
+    /// macro session is the only one that does not start with `04 18`, and
+    /// while a live stream keeps the keyboard in its real-time state it
+    /// takes no macro pages (M4, 2026-12-12: the save failed with a byte
+    /// sum of 0 while the agent light streamed, and went through once the
+    /// light was off). The stream pauses for the save; the keyboard leaves
+    /// that state only after a while without commands (see
+    /// [`mirror_rest_after_live`]). "AA": nothing to wait for.
+    pub fn macro_write_after_live(protocol: Protocol) -> Option<Duration> {
         (protocol == Protocol::SonixFf13).then_some(FF13_MIRROR_REST)
     }
 
