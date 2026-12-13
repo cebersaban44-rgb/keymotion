@@ -3,8 +3,8 @@
 /**
  * A step of the guided test that unlocks one way of writing to the
  * keyboard on a model nobody has tested yet (Konu 4.2). The guide's other
- * steps (preparing, the backup, the connection) unlock nothing. The string
- * form is the guide's step id (`GUIDE_STEPS` in `guideRules.ts`); it never
+ * screens (what will happen, the backup) unlock nothing. The string
+ * form is the guide's step id (`GUIDE_STEPS` in `aaGuideRules.ts`); it never
  * changes, the unlocks kept on this computer refer to it.
  */
 export type UnlockStep = "effect" | "live" | "perKey" | "keymap" | "macros" | "screen" | "clock" | "restore";
