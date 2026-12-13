@@ -10,8 +10,8 @@
 // Only the app talks to it: requests without a "Keymotion/<version>" user
 // agent are refused (Cloudflare also turns away default library agents).
 
-import { clearForgotten, openIssues, restGitHub, takeReplies } from "./inbox";
-import { checkEvents, checkReport, sha256Hex, type EventBatch, type Report } from "./validate";
+import { clearForgotten, openIssues, purge, queueForget, restGitHub, takeReplies } from "./inbox";
+import { ASK_FIRST, checkEvents, checkReport, sha256Hex, type EventBatch, type Report } from "./validate";
 
 export interface Env {
   DB: D1Database;
@@ -24,8 +24,13 @@ export interface Env {
   GITHUB_TOKEN?: string;
 }
 
-/** Limits (Konu 2.9). */
+/** Limits (Konu 2.9). The device number is the sender's word, so a device's
+ *  own limit is keyed on its number and inbox key together, and global caps
+ *  hold the total whatever anyone claims to be. */
 export const REPORTS_PER_DEVICE_PER_DAY = 5;
+export const REPORTS_PER_HOUR = 60;
+export const REPORTS_PER_DAY = 300;
+export const EVENT_BATCHES_PER_DAY = 50_000;
 export const SAME_REPORT_HOURS = 24;
 
 const json = (body: unknown, status = 200): Response =>
@@ -36,12 +41,31 @@ const json = (body: unknown, status = 200): Response =>
 
 const today = (now: Date): string => now.toISOString().slice(0, 10);
 
+/** The body as JSON, read no further than `maxBytes`. */
 async function readJson(req: Request, maxBytes: number): Promise<unknown> {
   const len = Number(req.headers.get("content-length") ?? "0");
   if (len > maxBytes) throw new Error("too large");
-  const text = await req.text();
-  if (new TextEncoder().encode(text).length > maxBytes) throw new Error("too large");
-  return JSON.parse(text);
+  if (!req.body) throw new Error("empty");
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      throw new Error("too large");
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(all));
 }
 
 /** One data point per event: blobs are text columns, the index is the sampling key. */
@@ -74,7 +98,10 @@ export async function storeReport(db: D1Database, r: Report, country: string, no
     .bind(r.device, bodyHash, since)
     .first<{ id: number }>();
   if (same) return json({ ok: true, id: same.id, duplicate: true });
-  const count = await bump(db, `reports:${r.device}`, today(now));
+  const hour = now.toISOString().slice(0, 13);
+  if ((await bump(db, `reports-hour:${hour}`, today(now))) > REPORTS_PER_HOUR) return json({ ok: false, error: "busy" }, 503);
+  if ((await bump(db, "reports-day", today(now))) > REPORTS_PER_DAY) return json({ ok: false, error: "busy" }, 503);
+  const count = await bump(db, `reports:${r.device}:${r.inboxHash}`, today(now));
   if (count > REPORTS_PER_DEVICE_PER_DAY) return json({ ok: false, error: "too many reports today" }, 429);
   const row = await db
     .prepare(
@@ -118,17 +145,14 @@ export async function forget(db: D1Database, raw: unknown, now: Date): Promise<R
     return json({ ok: false, error: "bad request" }, 400);
   }
   const hash = await sha256Hex(body.key);
-  const { results } = await db
-    .prepare("SELECT id, issue_number FROM reports WHERE device = ?1 AND inbox_hash = ?2")
-    .bind(body.device, hash)
-    .all<{ id: number; issue_number: number | null }>();
-  const issues = [...new Set(results.map((r) => r.issue_number).filter((n): n is number => n !== null))];
-  for (const issue of issues) {
-    await db.prepare("INSERT INTO forget_queue (device, issue_number, created_at) VALUES (?1, ?2, ?3)").bind(body.device, issue, now.toISOString()).run();
-  }
+  const { results } = await db.prepare("SELECT id FROM reports WHERE device = ?1 AND inbox_hash = ?2").bind(body.device, hash).all<{ id: number }>();
+  if (results.length === 0) return json({ ok: true, deleted: 0 });
+  // Each report's own comment and our replies naming it (not the device
+  // number, which anyone can claim).
+  await queueForget(db, "device = ?2 AND inbox_hash = ?3", [body.device, hash], now);
   await db.prepare("DELETE FROM replies WHERE report_id IN (SELECT id FROM reports WHERE device = ?1 AND inbox_hash = ?2)").bind(body.device, hash).run();
   await db.prepare("DELETE FROM reports WHERE device = ?1 AND inbox_hash = ?2").bind(body.device, hash).run();
-  await db.prepare("DELETE FROM counters WHERE name = ?1").bind(`reports:${body.device}`).run();
+  await db.prepare("DELETE FROM counters WHERE name = ?1").bind(`reports:${body.device}:${hash}`).run();
   return json({ ok: true, deleted: results.length });
 }
 
@@ -162,7 +186,11 @@ export async function handle(req: Request, env: Env, now = new Date()): Promise<
     if (req.method === "POST" && url.pathname === "/v1/events") {
       const checked = checkEvents(await readJson(req, 16 * 1024));
       if (!checked.ok) return json({ ok: false, error: checked.error }, 400);
+      // On only because of the card, yet sent from where the question is
+      // asked (a Windows region set elsewhere): not counted.
+      if (checked.value.consent === "card" && ASK_FIRST.has(country)) return json({ ok: true, stored: 0 });
       if (!env.EVENTS) return json({ ok: false, error: "events off" }, 503);
+      if ((await bump(env.DB, "event-batches", today(now))) > EVENT_BATCHES_PER_DAY) return json({ ok: false, error: "busy" }, 503);
       for (const p of eventPoints(checked.value, country)) env.EVENTS.writeDataPoint(p);
       return json({ ok: true, stored: checked.value.events.length });
     }
@@ -183,6 +211,7 @@ export async function handle(req: Request, env: Env, now = new Date()): Promise<
     }
   } catch (e) {
     const message = e instanceof Error ? e.message : "error";
+    // A JSON body cut short reads as a bad request, not as too large.
     return json({ ok: false, error: message === "too large" ? message : "bad request" }, message === "too large" ? 413 : 400);
   }
   return json({ ok: false, error: "not found" }, 404);
@@ -192,10 +221,19 @@ export default {
   fetch: (req: Request, env: Env) => handle(req, env),
   // Hourly: new reports into keymotion-inbox, our replies back into D1.
   scheduled: async (_event: ScheduledController, env: Env) => {
+    // Each step on its own: one failing can't stop the others.
+    const step = async (f: () => Promise<unknown>) => {
+      try {
+        await f();
+      } catch {
+        // Tried again next hour; Workers Logs are off, so nothing is logged.
+      }
+    };
+    await step(() => purge(env.DB));
     if (!env.GITHUB_TOKEN) return;
     const gh = restGitHub(env.GITHUB_TOKEN, env.INBOX_REPO);
-    await clearForgotten(env.DB, gh);
-    await openIssues(env.DB, gh);
-    await takeReplies(env.DB, gh);
+    await step(() => clearForgotten(env.DB, gh));
+    await step(() => openIssues(env.DB, gh));
+    await step(() => takeReplies(env.DB, gh));
   },
 } satisfies ExportedHandler<Env>;

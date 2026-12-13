@@ -1,14 +1,25 @@
-// The hourly job (plan: Konu 2.7 and 2.8):
-// 1. New reports become issues in the private keymotion-inbox repository;
-//    a report of a problem that already has an issue (same group key) is a
-//    comment on it. At most ISSUES_PER_DAY new issues a day; the rest wait.
-// 2. Our replies, written on an issue as `/cevap …` or `/cozuldu 1.4.1 …`,
-//    are taken into D1, where the app reads them (/v1/inbox/mine).
+// The hourly job (plan: Konu 2.7 and 2.8), each step on its own so one
+// failing item can't stop the rest:
+// 1. clearForgotten: "Delete my data" and expired reports: their comments
+//    in keymotion-inbox are deleted (not edited: an edit keeps the old text).
+// 2. openIssues: each new report becomes a comment ("### Report #id") on its
+//    problem's issue, opened with a neutral body when there is none yet. At
+//    most ISSUES_PER_DAY new issues a day; a report whose issue exists still
+//    goes. A report that fails MAX_ATTEMPTS times is left out.
+// 3. takeReplies: the owner's `/cevap #id …` reaches that one report;
+//    `/cevap-hepsi …` every report on the issue; `/cevap …` only when the
+//    issue has a single report. `/cozuldu` works the same way.
+// 4. purge: reports are kept 180 days, or 30 days once solved; an e-mail
+//    address 90 days after the last message; counters two days.
 // Only comments by the repository's owner count as replies. The e-mail
 // address never goes to GitHub, only whether there is one.
 
 export const ISSUES_PER_DAY = 50;
 export const REPORTS_PER_RUN = 25;
+export const MAX_ATTEMPTS = 3;
+/** The report text in a comment (GitHub takes 65,536 characters). */
+export const TEXT_MAX = 60_000;
+const DAY_MS = 86_400_000;
 
 export interface Comment {
   id: number;
@@ -21,42 +32,23 @@ export interface Comment {
 /** What the job needs from GitHub (tests pass a fake). */
 export interface GitHub {
   createIssue(title: string, body: string, labels: string[]): Promise<number>;
-  comment(issue: number, body: string): Promise<void>;
-  /** Comments on any issue of the repository updated after `since`, oldest first. */
+  /** The new comment's id. */
+  comment(issue: number, body: string): Promise<number>;
+  /** Comments on any issue updated after `since`, oldest first. */
   commentsSince(since: string): Promise<Comment[]>;
-  /** The issue's body, and its comments (id and body). */
-  issue(number: number): Promise<{ body: string; comments: { id: number; body: string }[] }>;
-  editIssue(number: number, body: string): Promise<void>;
-  editComment(id: number, body: string): Promise<void>;
+  /** One issue's comments (id and body). */
+  issueComments(issue: number): Promise<{ id: number; body: string }[]>;
+  /** Gone already counts as done. */
+  deleteComment(id: number): Promise<void>;
 }
 
-export const CLEARED = "_Deleted at the reporter's request (Delete my data)._";
-
-/** "Delete my data", second half: the issue body or the comments that carried
- *  a deleted report (they name its device number) are replaced. */
-export async function clearForgotten(db: D1Database, gh: GitHub): Promise<number> {
-  const { results } = await db.prepare("SELECT id, device, issue_number FROM forget_queue ORDER BY id LIMIT 20").all<{
-    id: number;
-    device: string;
-    issue_number: number;
-  }>();
-  let cleared = 0;
-  for (const q of results) {
-    const issue = await gh.issue(q.issue_number);
-    const mark = `| Device | ${q.device} |`;
-    if (issue.body.includes(mark)) {
-      await gh.editIssue(q.issue_number, CLEARED);
-      cleared++;
-    }
-    for (const c of issue.comments) {
-      if (c.body.includes(mark)) {
-        await gh.editComment(c.id, CLEARED);
-        cleared++;
-      }
-    }
-    await db.prepare("DELETE FROM forget_queue WHERE id = ?1").bind(q.id).run();
+export class GitHubError extends Error {
+  constructor(
+    readonly status: number,
+    path: string,
+  ) {
+    super(`GitHub ${status} on ${path}`);
   }
-  return cleared;
 }
 
 interface ReportRow {
@@ -77,15 +69,20 @@ interface ReportRow {
   notify_supported: number;
 }
 
-/** Reports of the same problem share this: kind and the keyboard fingerprint (or error key). */
+/** Reports of the same problem share this: kind, model, and the error key (problem, crash) or fingerprint. */
 export function groupKey(r: { kind: string; fingerprint?: string | null; error_key?: string | null; model?: string | null }): string | null {
   const what = r.kind === "problem" || r.kind === "crash" ? r.error_key : r.fingerprint;
   return what ? `${r.kind}:${r.model ?? "-"}:${what}` : null;
 }
 
-/** A label-safe, mention-free short text (no @, no newlines, ≤ 60 characters). */
+/** A short text safe in a title or a table cell: one line, no mentions, no markdown that links, embeds or breaks the table. */
 export function clean(s: string | null | undefined, max = 60): string {
-  return (s ?? "").replace(/[\r\n\t]+/g, " ").replace(/@/g, "＠").trim().slice(0, max);
+  return (s ?? "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/@/g, "＠")
+    .replace(/[\\`*_[\]()<>!|#~]/g, (c) => `\\${c}`)
+    .trim()
+    .slice(0, max);
 }
 
 /** A code fence longer than any run of backticks in the text, so the text cannot close it. */
@@ -100,31 +97,48 @@ export function issueTitle(r: ReportRow): string {
   return parts.join(" · ");
 }
 
-export function issueBody(r: ReportRow): string {
+export const ISSUE_BODY = [
+  "Each report of this problem is a comment below, under its number.",
+  "",
+  "- `/cevap #<report> <text>`: reply to that report.",
+  "- `/cevap-hepsi <text>`: reply to every report here.",
+  "- `/cozuldu #<report> <version> <text>` or `/cozuldu-hepsi <version> <text>`: solved in that version.",
+].join("\n");
+
+export function reportComment(r: ReportRow): string {
   const rows: [string, string][] = [
     ["Report", `#${r.id} · ${r.created_at}`],
     ["Device", r.device],
-    ["Keymotion", `${r.app_version} (${r.channel}) · ${r.locale}${r.country ? ` · ${r.country}` : ""}`],
+    ["Keymotion", `${clean(r.app_version, 32)} (${r.channel}) · ${r.locale}${r.country ? ` · ${clean(r.country, 4)}` : ""}`],
     ["Keyboard", [clean(r.model, 80), r.firmware ? `firmware ${clean(r.firmware, 40)}` : ""].filter(Boolean).join(" · ") || "-"],
     ["Fingerprint", clean(r.fingerprint, 80) || "-"],
     ["Error", clean(r.error_key, 80) || "-"],
     ["E-mail", r.email ? "yes (in D1 only)" : "no"],
     ["Notify when supported", r.notify_supported ? "yes" : "no"],
   ];
-  const table = ["| | |", "|---|---|", ...rows.map(([k, v]) => `| ${k} | ${v.replace(/\|/g, "\\|")} |`)].join("\n");
-  const help = "Reply with `/cevap <text>`; mark solved with `/cozuldu <version> <text>`.";
-  return `${table}\n\n${fenced(r.body)}\n\n${help}`;
+  const table = ["| | |", "|---|---|", ...rows.map(([k, v]) => `| ${k} | ${v} |`)].join("\n");
+  const text = r.body.length > TEXT_MAX ? `${r.body.slice(0, TEXT_MAX)}\n[cut to fit]` : r.body;
+  return `### Report #${r.id}\n\n${table}\n\n${fenced(text)}`;
 }
 
 export function labels(r: ReportRow): string[] {
-  return [`kind:${r.kind}`, `lang:${r.locale}`, `from:${r.channel}`, `v${r.app_version}`].map((l) => clean(l, 50));
+  return [`kind:${r.kind}`, `lang:${r.locale}`, `from:${r.channel}`, `v${r.app_version}`].map((l) => l.replace(/[^A-Za-z0-9.:_-]/g, "").slice(0, 50));
 }
 
-/** `/cevap text` or `/cozuldu 1.4.1 text`; anything else is not a reply. */
-export function parseReply(body: string): { text: string; solvedIn: string | null } | null {
-  const m = body.trim().match(/^\/(cevap|cozuldu)\b[ \t]*([\s\S]*)$/i);
+export interface Reply {
+  /** A report number, every report on the issue, or the issue's only report. */
+  target: number | "all" | "only";
+  text: string;
+  solvedIn: string | null;
+}
+
+/** `/cevap [#id] text`, `/cevap-hepsi text`, `/cozuldu [#id] version text`, `/cozuldu-hepsi version text`. */
+export function parseReply(body: string): Reply | null {
+  const m = body.trim().match(/^\/(cevap|cozuldu)(-hepsi)?(?![\w-])[ \t]*(#\d+)?[ \t]*([\s\S]*)$/i);
   if (!m) return null;
-  let rest = m[2].trim();
+  if (m[2] && m[3]) return null;
+  const target: Reply["target"] = m[2] ? "all" : m[3] ? Number(m[3].slice(1)) : "only";
+  let rest = m[4].trim();
   let solvedIn: string | null = null;
   if (m[1].toLowerCase() === "cozuldu") {
     const v = rest.match(/^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\b[ \t]*/);
@@ -132,55 +146,65 @@ export function parseReply(body: string): { text: string; solvedIn: string | nul
     rest = v ? rest.slice(v[0].length).trim() : rest;
   }
   if (!rest && solvedIn === null) return null;
-  return { text: rest.slice(0, 8000), solvedIn };
+  return { target, text: rest.slice(0, 8000), solvedIn };
 }
 
 const day = (now: Date) => now.toISOString().slice(0, 10);
+const gone = (e: unknown) => e instanceof GitHubError && (e.status === 404 || e.status === 410);
 
 async function issuesToday(db: D1Database, now: Date): Promise<number> {
   const row = await db.prepare("SELECT value FROM counters WHERE name = 'issues' AND day = ?1").bind(day(now)).first<{ value: number }>();
   return row?.value ?? 0;
 }
 
-/** Step 1: reports without an issue get one, or a comment on their group's issue. */
-export async function openIssues(db: D1Database, gh: GitHub, now = new Date()): Promise<{ issues: number; comments: number }> {
+/** Step 2: reports without an issue go onto their problem's issue. */
+export async function openIssues(db: D1Database, gh: GitHub, now = new Date()): Promise<{ issues: number; comments: number; failed: number }> {
   const { results } = await db
-    .prepare("SELECT * FROM reports WHERE issue_number IS NULL ORDER BY id LIMIT ?1")
-    .bind(REPORTS_PER_RUN)
+    .prepare("SELECT * FROM reports WHERE issue_number IS NULL AND attempts < ?1 ORDER BY id LIMIT ?2")
+    .bind(MAX_ATTEMPTS, REPORTS_PER_RUN)
     .all<ReportRow>();
   let issues = 0;
   let comments = 0;
+  let failed = 0;
   for (const r of results) {
-    const key = groupKey(r);
-    const existing = key
-      ? await db
-          .prepare("SELECT issue_number FROM reports WHERE group_key = ?1 AND issue_number IS NOT NULL AND status != 'solved' ORDER BY id DESC LIMIT 1")
-          .bind(key)
-          .first<{ issue_number: number }>()
-      : null;
-    let number: number;
-    if (existing) {
-      await gh.comment(existing.issue_number, `Another report of this (${r.device}).\n\n${issueBody(r)}`);
-      number = existing.issue_number;
-      comments++;
-    } else {
-      if ((await issuesToday(db, now)) >= ISSUES_PER_DAY) break;
-      number = await gh.createIssue(issueTitle(r), issueBody(r), labels(r));
-      await db
-        .prepare("INSERT INTO counters (name, day, value) VALUES ('issues', ?1, 1) ON CONFLICT (name, day) DO UPDATE SET value = value + 1")
-        .bind(day(now))
-        .run();
-      issues++;
+    try {
+      const key = groupKey(r);
+      const existing = key
+        ? await db
+            .prepare("SELECT issue_number FROM reports WHERE group_key = ?1 AND issue_number > 0 AND status != 'solved' ORDER BY id DESC LIMIT 1")
+            .bind(key)
+            .first<{ issue_number: number }>()
+        : null;
+      let number = existing?.issue_number;
+      if (!number) {
+        if ((await issuesToday(db, now)) >= ISSUES_PER_DAY) continue;
+        number = await gh.createIssue(issueTitle(r), ISSUE_BODY, labels(r));
+        await db
+          .prepare("INSERT INTO counters (name, day, value) VALUES ('issues', ?1, 1) ON CONFLICT (name, day) DO UPDATE SET value = value + 1")
+          .bind(day(now))
+          .run();
+        issues++;
+      } else {
+        comments++;
+      }
+      const commentId = await gh.comment(number, reportComment(r));
+      await db.prepare("UPDATE reports SET issue_number = ?1, group_key = ?2, comment_id = ?3 WHERE id = ?4").bind(number, key, commentId, r.id).run();
+    } catch (e) {
+      failed++;
+      await db.prepare("UPDATE reports SET attempts = attempts + 1 WHERE id = ?1").bind(r.id).run();
+      // Its issue was deleted: the group's next report opens a new one.
+      if (gone(e)) {
+        await db.prepare("UPDATE reports SET group_key = NULL WHERE group_key = ?1 AND issue_number > 0").bind(groupKey(r)).run();
+      }
     }
-    await db.prepare("UPDATE reports SET issue_number = ?1, group_key = ?2 WHERE id = ?3").bind(number, key, r.id).run();
   }
-  return { issues, comments };
+  return { issues, comments, failed };
 }
 
-/** Step 2: our replies on the issues, into D1 for every report of that issue. */
+/** Step 3: our replies on the issues, into D1 for the reports they name. */
 export async function takeReplies(db: D1Database, gh: GitHub, now = new Date()): Promise<number> {
   const cursor = await db.prepare("SELECT value FROM meta WHERE name = 'comments_since'").first<{ value: string }>();
-  const since = cursor?.value ?? new Date(now.getTime() - 7 * 86400_000).toISOString();
+  const since = cursor?.value ?? new Date(now.getTime() - 7 * DAY_MS).toISOString();
   const comments = await gh.commentsSince(since);
   let taken = 0;
   let latest = since;
@@ -189,8 +213,18 @@ export async function takeReplies(db: D1Database, gh: GitHub, now = new Date()):
     if (!c.owner) continue;
     const reply = parseReply(c.body);
     if (!reply) continue;
-    const { results } = await db.prepare("SELECT id FROM reports WHERE issue_number = ?1").bind(c.issue).all<{ id: number }>();
-    for (const { id } of results) {
+    const { results } = await db.prepare("SELECT id FROM reports WHERE issue_number = ?1 ORDER BY id").bind(c.issue).all<{ id: number }>();
+    const ids =
+      reply.target === "all"
+        ? results.map((r) => r.id)
+        : reply.target === "only"
+          ? results.length === 1
+            ? [results[0].id]
+            : []
+          : results.some((r) => r.id === reply.target)
+            ? [reply.target]
+            : [];
+    for (const id of ids) {
       const inserted = await db
         .prepare("INSERT OR IGNORE INTO replies (report_id, created_at, comment_id, body, solved_in) VALUES (?1, ?2, ?3, ?4, ?5)")
         .bind(id, c.createdAt, c.id, reply.text, reply.solvedIn)
@@ -206,6 +240,72 @@ export async function takeReplies(db: D1Database, gh: GitHub, now = new Date()):
   return taken;
 }
 
+/** Queue the GitHub copies of the reports matching `where` for deletion
+ *  (before their rows go). `where` uses ?2, ?3… for `binds`. */
+export async function queueForget(db: D1Database, where: string, binds: unknown[], now: Date): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO forget_queue (device, issue_number, report_id, comment_id, created_at)
+       SELECT device, issue_number, id, comment_id, ?1 FROM reports WHERE issue_number > 0 AND (${where})`,
+    )
+    .bind(now.toISOString(), ...binds)
+    .run();
+}
+
+/** Step 1: a report's comment, and our replies naming it, are deleted. */
+export async function clearForgotten(db: D1Database, gh: GitHub): Promise<number> {
+  const { results } = await db.prepare("SELECT id, issue_number, report_id, comment_id, attempts FROM forget_queue ORDER BY id LIMIT 20").all<{
+    id: number;
+    issue_number: number;
+    report_id: number | null;
+    comment_id: number | null;
+    attempts: number;
+  }>();
+  let deleted = 0;
+  for (const q of results) {
+    try {
+      if (q.comment_id) {
+        await gh.deleteComment(q.comment_id);
+        deleted++;
+      }
+      if (q.report_id) {
+        const naming = new RegExp(`^/(cevap|cozuldu)\\s+#${q.report_id}(?!\\d)`, "i");
+        for (const c of await gh.issueComments(q.issue_number)) {
+          if (c.id !== q.comment_id && (naming.test(c.body.trim()) || c.body.includes(`| Report | #${q.report_id} ·`))) {
+            await gh.deleteComment(c.id);
+            deleted++;
+          }
+        }
+      }
+      await db.prepare("DELETE FROM forget_queue WHERE id = ?1").bind(q.id).run();
+    } catch (e) {
+      if (gone(e) || q.attempts + 1 >= 5) await db.prepare("DELETE FROM forget_queue WHERE id = ?1").bind(q.id).run();
+      else await db.prepare("UPDATE forget_queue SET attempts = attempts + 1 WHERE id = ?1").bind(q.id).run();
+    }
+  }
+  return deleted;
+}
+
+/** Step 4: what the privacy policy says isn't kept, goes. */
+export async function purge(db: D1Database, now = new Date()): Promise<void> {
+  const old = new Date(now.getTime() - 180 * DAY_MS).toISOString();
+  const solvedLong = new Date(now.getTime() - 30 * DAY_MS).toISOString();
+  const expired = (a: string, b: string) =>
+    `created_at < ${a} OR (status = 'solved' AND id IN (SELECT report_id FROM replies WHERE solved_in IS NOT NULL GROUP BY report_id HAVING MAX(created_at) < ${b}))`;
+  await queueForget(db, expired("?2", "?3"), [old, solvedLong], now);
+  await db.prepare(`DELETE FROM replies WHERE report_id IN (SELECT id FROM reports WHERE ${expired("?1", "?2")})`).bind(old, solvedLong).run();
+  await db.prepare(`DELETE FROM reports WHERE ${expired("?1", "?2")}`).bind(old, solvedLong).run();
+  const mailGone = new Date(now.getTime() - 90 * DAY_MS).toISOString();
+  await db
+    .prepare(
+      "UPDATE reports SET email = NULL WHERE email IS NOT NULL AND COALESCE((SELECT MAX(created_at) FROM replies p WHERE p.report_id = reports.id), created_at) < ?1",
+    )
+    .bind(mailGone)
+    .run();
+  const counters = new Date(now.getTime() - 2 * DAY_MS).toISOString().slice(0, 10);
+  await db.prepare("DELETE FROM counters WHERE day < ?1").bind(counters).run();
+}
+
 /** GitHub's REST API with a fine-grained token limited to the inbox repository. */
 export function restGitHub(token: string, repo: string, fetcher: typeof fetch = fetch): GitHub {
   const call = async (path: string, init: RequestInit = {}) => {
@@ -219,8 +319,17 @@ export function restGitHub(token: string, repo: string, fetcher: typeof fetch = 
         "content-type": "application/json",
       },
     });
-    if (!res.ok) throw new Error(`GitHub ${res.status} on ${path}`);
-    return res.json();
+    if (!res.ok) throw new GitHubError(res.status, path);
+    return res.status === 204 ? null : res.json();
+  };
+  const pages = async <T>(path: string, max = 10): Promise<T[]> => {
+    const out: T[] = [];
+    for (let page = 1; page <= max; page++) {
+      const list = (await call(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`)) as T[];
+      out.push(...list);
+      if (list.length < 100) break;
+    }
+    return out;
   };
   return {
     async createIssue(title, body, labels) {
@@ -228,27 +337,25 @@ export function restGitHub(token: string, repo: string, fetcher: typeof fetch = 
       return issue.number;
     },
     async comment(issue, body) {
-      await call(`/issues/${issue}/comments`, { method: "POST", body: JSON.stringify({ body }) });
+      const c = (await call(`/issues/${issue}/comments`, { method: "POST", body: JSON.stringify({ body }) })) as { id: number };
+      return c.id;
     },
-    async issue(number) {
-      const issue = (await call(`/issues/${number}`)) as { body: string | null };
-      const comments = (await call(`/issues/${number}/comments?per_page=100`)) as { id: number; body: string | null }[];
-      return { body: issue.body ?? "", comments: comments.map((c) => ({ id: c.id, body: c.body ?? "" })) };
+    async issueComments(issue) {
+      const list = await pages<{ id: number; body: string | null }>(`/issues/${issue}/comments`);
+      return list.map((c) => ({ id: c.id, body: c.body ?? "" }));
     },
-    async editIssue(number, body) {
-      await call(`/issues/${number}`, { method: "PATCH", body: JSON.stringify({ body }) });
-    },
-    async editComment(id, body) {
-      await call(`/issues/comments/${id}`, { method: "PATCH", body: JSON.stringify({ body }) });
+    async deleteComment(id) {
+      try {
+        await call(`/issues/comments/${id}`, { method: "DELETE" });
+      } catch (e) {
+        if (!gone(e)) throw e;
+      }
     },
     async commentsSince(since) {
-      const list = (await call(`/issues/comments?sort=created&direction=asc&per_page=100&since=${encodeURIComponent(since)}`)) as {
-        id: number;
-        issue_url: string;
-        body: string;
-        author_association: string;
-        created_at: string;
-      }[];
+      const list = await pages<{ id: number; issue_url: string; body: string; author_association: string; created_at: string }>(
+        `/issues/comments?sort=created&direction=asc&since=${encodeURIComponent(since)}`,
+        5,
+      );
       return list.map((c) => ({
         id: c.id,
         issue: Number(c.issue_url.split("/").pop()),
