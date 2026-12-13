@@ -15,15 +15,15 @@ You don't need to write code to help. Start here:
 
 1. Connect the keyboard with its USB cable and set it to USB mode, then start Keymotion.
 
-2. If Keymotion sees a SONiX or AJAZZ keyboard it doesn't support, the page it shows while it waits for a supported keyboard lists it under **This keyboard isn't supported yet**, with a **Request support** button.
+2. If Keymotion sees a SONiX or AJAZZ keyboard it doesn't support, it shows a card at the top: **We don't know this keyboard yet**, with a **Send details** button. If AJAZZ's own list of keyboards knows it, the card says what AJAZZ calls it.
 
-3. Press **Request support**. The window shows what will be sent; **Report on GitHub** copies it to the clipboard and opens the [Keyboard support request](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) form with the model filled in. You need a GitHub account to send it.
+3. Press **Send details**. The report window shows what will be sent, and sends it to the project when you press **Send**; no GitHub account is needed. If it can't be sent, **Copy** and **Open on GitHub** are there; the [Keyboard support request](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) form takes the details too.
 
-4. Paste the details into the **Keyboard details** box. Add the connection modes it has, the name and version of its official software and a link to its product page, and tick the box if you can try test builds.
+4. In the note box of the report window (or the form), add the connection modes it has, the name and version of its official software, a link to its product page, and whether you can try test builds.
 
 </Steps>
 
-The details are read from Windows only; nothing is sent to the keyboard. They contain:
+The details are read from Windows only; nothing is sent to the keyboard. (A keyboard built like AJAZZ's newer ones also offers **Read its identity** on its card: only when you click it, Keymotion asks the keyboard once what it says about itself, and adds the answer.) They contain:
 
 - the keyboard's name and maker as Windows reports them,
 - its USB IDs (VID, PID and the release number, which is the firmware version) and the connection,
@@ -149,7 +149,7 @@ The app also checks the shape of each cable channel's report descriptor (`kb_cor
 | "04 xx" (`sonix-ff13`) | 64-byte feature and output reports, no report IDs | a 4096-byte output report |
 | "AA" (`ajazz-aa`) | 64-byte output and input reports, no feature report, no report IDs | a 4104-byte output report and a 64-byte input report, no report IDs |
 
-A keyboard whose IDs and name match but whose shapes fit none of the model's families is not the model: it is listed as unsupported, with **Request support** (`kb_core::classify`). The shape is checked again when a channel is opened; if it is different, the channel is not used and nothing is sent.
+A keyboard whose IDs and name match but whose shapes fit none of the model's families is not the model: it is listed as unsupported, with **Send details** (`kb_core::classify`). The shape is checked again when a channel is opened; if it is different, the channel is not used and nothing is sent.
 
 ### How the family is chosen
 
@@ -158,7 +158,7 @@ One collection can match several modes: the same IDs and name behind two familie
 1. Each family is judged behind each USB ID. It is ruled out when one of its channels has another shape, or when the keyboard carries a channel of another of the model's families with that family's shape.
 2. Each collection then goes to a family that is not ruled out and has the most channels whose shape fits; on a tie, the first in the model file.
 3. A collection that matches a cable mode only ever goes to a cable mode, never to a receiver mode behind the same IDs.
-4. When every family is ruled out, the keyboard is listed with **Request support**, and nothing is sent to it.
+4. When every family is ruled out, the keyboard is listed with **Send details**, and nothing is sent to it.
 5. When a descriptor can't be read, the first matching family stands, and opening the channel checks the shape before anything is sent.
 
 The mode found this way decides everything after: the firmware check, the capabilities on offer, the driver the app opens ([Architecture](/keymotion/developers/architecture/#command-families-in-the-app)) and the records the keyboard's settings are kept under.
@@ -171,7 +171,7 @@ The mode found this way decides everything after: the firmware check, the capabi
 - A keyboard that calls itself only "USB KEYBOARD" can't be recognised by name, so it isn't recognised automatically at all. Neither is one that reports no name, which may be in its bootloader.
 - With two identical keyboards on the cable, the app refuses to write to permanent memory, because it can't tell which one the user means.
 
-A keyboard that has SONiX's vendor ID, or "AJAZZ" in its name, has a standard keyboard collection and matches no model is listed as unsupported, which is where **Request support** comes from (`kb_core::unknown_keyboards`). So is a keyboard that matches a model by name but not by shape.
+A keyboard that has SONiX's vendor ID, or "AJAZZ" in its name, has a standard keyboard collection and matches no model is listed as unsupported, which is where **Send details** comes from (`kb_core::unknown_keyboards`). So is a keyboard that matches a model by name but not by shape.
 
 ## What to measure before a model is added
 
@@ -179,9 +179,9 @@ A model is added only with measurements from that keyboard. Each one is written 
 
 <Steps>
 
-1. **Identity.** VID, PID, manufacturer and product names, the bus in every connection mode, the Bluetooth name, and the firmware version. **Request support** collects most of it.
+1. **Identity.** VID, PID, manufacturer and product names, the bus in every connection mode, the Bluetooth name, and the firmware version. **Send details** collects most of it.
 
-2. **Descriptor shape.** Every HID collection and its report descriptor. The command and screen collections must have the shapes of one of the two families (the table above); that decides which family the model file's mode gets. If they fit neither, the keyboard speaks a family Keymotion has no driver for, and nothing further can be measured with it: **Request support** sends what is needed to look into it.
+2. **Descriptor shape.** Every HID collection and its report descriptor. The command and screen collections must have the shapes of one of the two families (the table above); that decides which family the model file's mode gets. If they fit neither, the keyboard speaks a family Keymotion has no driver for, and nothing further can be measured with it: **Send details** sends what is needed to look into it.
 
 3. **Reading only.** With a draft model file on a branch (no `verified_firmware` yet), listen for reports the keyboard sends on its own (`kb listen`, which sends nothing), then check that the color read-back (`kb read-colors`) answers as it does on the AK980 PRO.
 

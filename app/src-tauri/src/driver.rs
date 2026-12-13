@@ -489,6 +489,18 @@ impl Ports {
         }
     }
 
+    /// Open an unsupported keyboard's "AA"-shaped command collection at
+    /// `path` only to read its identity (catch.rs): its layout is checked
+    /// first, and the keyboard is not connected as a driven one.
+    pub fn open_identity(&self, path: &str) -> std::result::Result<crate::aa::AaPort, String> {
+        match self {
+            Self::Hid(Some(hid)) => open_aa(hid, path, InterfaceRole::Command).map(|(c, _)| crate::aa::AaPort::new(c)),
+            Self::Hid(None) => Err("HID unavailable".into()),
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(s) => s.command_port(path),
+        }
+    }
+
     /// Open the screen channel at `path` for a keyboard of `protocol`.
     pub fn open_display(&self, path: &str, protocol: Protocol) -> std::result::Result<Display, String> {
         match (self, protocol) {
@@ -592,7 +604,7 @@ pub mod family {
             speed: levels,
             macro_budget: match protocol {
                 Protocol::SonixFf13 => MacroBudgetRule::Ff13,
-                Protocol::AjazzAa => MacroBudgetRule::Aa512,
+                Protocol::AjazzAa => MacroBudgetRule::Aa,
             },
             screen: screen_limits(protocol, device),
             key_actions: match protocol {
@@ -1015,10 +1027,7 @@ mod tests {
         assert_eq!(max(Some(&report(Some(120)))), 120);
         assert_eq!(max(Some(&report(Some(142)))), 140, "never above the app's limit");
         assert_eq!(max(Some(&report(Some(1)))), 1, "an untried firmware without a limit: a still picture");
-        assert_eq!(
-            family::limits(Protocol::AjazzAa, Some(0x0301), None).macro_budget,
-            crate::dto::MacroBudgetRule::Aa512
-        );
+        assert_eq!(family::limits(Protocol::AjazzAa, Some(0x0301), None).macro_budget, crate::dto::MacroBudgetRule::Aa);
     }
 
     #[test]

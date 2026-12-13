@@ -131,6 +131,112 @@ pub enum Row {
     Battery,
 }
 
+/// A step of the guided test that unlocks one way of writing to the
+/// keyboard on a model nobody has tested yet (Konu 4.2). The guide's other
+/// screens (what will happen, the backup) unlock nothing. The string
+/// form is the guide's step id (`GUIDE_STEPS` in `aaGuideRules.ts`); it never
+/// changes, the unlocks kept on this computer refer to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, serde::Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum UnlockStep {
+    /// Built-in lighting effects, and the lighting part of profiles.
+    Effect,
+    /// Live frames: music mode, gauges, the focus timer's and reminders'
+    /// lights, games, agents' signals, previews, calibration.
+    Live,
+    /// Per-key colours stored on the keyboard.
+    PerKey,
+    /// Key assignment, and the keys part of profiles.
+    Keymap,
+    Macros,
+    /// Pictures and live cards on the screen.
+    Screen,
+    /// Setting the keyboard's clock.
+    Clock,
+    /// Restoring a keyboard backup.
+    Restore,
+}
+
+impl UnlockStep {
+    /// Every step, in the guide's order.
+    pub const ALL: &'static [UnlockStep] = &[
+        UnlockStep::Effect,
+        UnlockStep::Live,
+        UnlockStep::PerKey,
+        UnlockStep::Keymap,
+        UnlockStep::Macros,
+        UnlockStep::Screen,
+        UnlockStep::Clock,
+        UnlockStep::Restore,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            UnlockStep::Effect => "effect",
+            UnlockStep::Live => "live",
+            UnlockStep::PerKey => "perKey",
+            UnlockStep::Keymap => "keymap",
+            UnlockStep::Macros => "macros",
+            UnlockStep::Screen => "screen",
+            UnlockStep::Clock => "clock",
+            UnlockStep::Restore => "restore",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|u| u.as_str() == s)
+    }
+}
+
+/// Why a feature can't be used on the connected keyboard right now (Konu
+/// 11, "neden" kodu). One fixed list: the interface says it, and usage data
+/// counts it once a day (`feature-off`, `feature-map`). The string form
+/// never changes; new reasons go at the end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, serde::Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export, rename = "FeatureReason")]
+pub enum Reason {
+    /// Locked: nobody has tried it on this model yet (the guided test opens it).
+    Untested,
+    /// The keyboard can't do it (its model has no such capability).
+    Unsupported,
+    /// Not over this connection (Bluetooth, the receiver).
+    Connection,
+    /// The keyboard doesn't answer.
+    NoResponse,
+    /// Another program is using the keyboard.
+    Conflict,
+    /// Paused by Keymotion's signed notice list.
+    Paused,
+    /// An error in the app.
+    Error,
+}
+
+impl Reason {
+    pub const ALL: &'static [Reason] = &[
+        Reason::Untested,
+        Reason::Unsupported,
+        Reason::Connection,
+        Reason::NoResponse,
+        Reason::Conflict,
+        Reason::Paused,
+        Reason::Error,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Reason::Untested => "untested",
+            Reason::Unsupported => "unsupported",
+            Reason::Connection => "connection",
+            Reason::NoResponse => "no-response",
+            Reason::Conflict => "conflict",
+            Reason::Paused => "paused",
+            Reason::Error => "error",
+        }
+    }
+}
+
 /// How far along a feature is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "kebab-case")]
@@ -157,9 +263,12 @@ pub struct FeatureSpec {
     /// that writes nothing may list it (tested). What a feature stored on
     /// the keyboard keeps working there all the same.
     pub connections: &'static [ConnectionKind],
-    /// The guided test step (`GUIDE_STEPS` in `aaGuideRules.ts`) that unlocks
-    /// it on a keyboard nobody has tested.
-    pub guide_step: Option<&'static str>,
+    /// The guided test step that unlocks it on a model nobody has tested.
+    /// A feature that writes in more than one way (a focus timer's lights
+    /// and its screen card) needs the step of each way it writes: the lock
+    /// follows what is written ([`UnlockStep`]), this is the step its page
+    /// offers.
+    pub guide_step: Option<UnlockStep>,
     /// Features it writes through: their locks and guide steps apply too.
     pub via: &'static [FeatureId],
     /// Pages (`PageId` in `store.ts`) the feature lives on.
@@ -219,7 +328,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[Flash],
         needs: Some(Capability::Lighting),
-        guide_step: Some("effect"),
+        guide_step: Some(UnlockStep::Effect),
         pages: &["lighting"],
         docs: Some("lighting"),
         row: Some(Row::Lighting),
@@ -228,7 +337,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[Flash],
         needs: Some(Capability::PerKeyRgb),
-        guide_step: Some("perKey"),
+        guide_step: Some(UnlockStep::PerKey),
         pages: &["lighting"],
         docs: Some("lighting"),
         row: Some(Row::Lighting),
@@ -237,7 +346,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[Live],
         needs: Some(Capability::Lighting),
-        guide_step: Some("live"),
+        guide_step: Some(UnlockStep::Live),
         pages: &["lighting"],
         docs: Some("lighting"),
         ..spec(FeatureId::LightingPreview)
@@ -252,7 +361,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[Live],
         needs: Some(Capability::Lighting),
-        guide_step: Some("live"),
+        guide_step: Some(UnlockStep::Live),
         pages: &["settings"],
         docs: Some("settings"),
         ..spec(FeatureId::Calibration)
@@ -260,7 +369,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[Flash],
         needs: Some(Capability::Keymap),
-        guide_step: Some("keymap"),
+        guide_step: Some(UnlockStep::Keymap),
         pages: &["keymap"],
         docs: Some("key-mapping"),
         row: Some(Row::Keymap),
@@ -270,7 +379,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[Flash],
         needs: Some(Capability::Macros),
-        guide_step: Some("macros"),
+        guide_step: Some(UnlockStep::Macros),
         pages: &["macros"],
         docs: Some("macros"),
         row: Some(Row::Macros),
@@ -279,7 +388,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[WScreen],
         needs: Some(Capability::Screen),
-        guide_step: Some("screen"),
+        guide_step: Some(UnlockStep::Screen),
         pages: &["screen"],
         docs: Some("screen"),
         row: Some(Row::Screen),
@@ -288,7 +397,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[WScreen],
         needs: Some(Capability::Screen),
-        guide_step: Some("screen"),
+        guide_step: Some(UnlockStep::Screen),
         pages: &["screen"],
         docs: Some("screen"),
         row: Some(Row::Live),
@@ -297,6 +406,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[WClock],
         needs: Some(Capability::Clock),
+        guide_step: Some(UnlockStep::Clock),
         pages: &["overview", "connection"],
         docs: Some("overview"),
         usage: false,
@@ -336,7 +446,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[Live, WScreen],
         needs: Some(Capability::Lighting),
-        guide_step: Some("live"),
+        guide_step: Some(UnlockStep::Live),
         via: &[FeatureId::ScreenLive],
         pages: &["focus"],
         docs: Some("focus-timer"),
@@ -346,7 +456,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[Live],
         needs: Some(Capability::Lighting),
-        guide_step: Some("live"),
+        guide_step: Some(UnlockStep::Live),
         pages: &["gauges"],
         docs: Some("system-gauges"),
         row: Some(Row::Live),
@@ -355,7 +465,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[Live],
         needs: Some(Capability::Lighting),
-        guide_step: Some("live"),
+        guide_step: Some(UnlockStep::Live),
         pages: &["music"],
         docs: Some("music-mode"),
         since: "1.2.0",
@@ -365,7 +475,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[Live, WScreen],
         needs: Some(Capability::Lighting),
-        guide_step: Some("live"),
+        guide_step: Some(UnlockStep::Live),
         via: &[FeatureId::ScreenLive],
         pages: &["reminders"],
         docs: Some("reminders"),
@@ -375,7 +485,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[Live, WScreen],
         needs: Some(Capability::Lighting),
-        guide_step: Some("live"),
+        guide_step: Some(UnlockStep::Live),
         via: &[FeatureId::ScreenLive],
         pages: &["calendar"],
         docs: Some("calendar"),
@@ -385,7 +495,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[Live, WScreen],
         needs: Some(Capability::Lighting),
-        guide_step: Some("live"),
+        guide_step: Some(UnlockStep::Live),
         via: &[FeatureId::ScreenLive],
         pages: &["games"],
         docs: Some("game-session"),
@@ -396,7 +506,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[Live, WScreen, Flash],
         needs: Some(Capability::Lighting),
-        guide_step: Some("live"),
+        guide_step: Some(UnlockStep::Live),
         via: &[FeatureId::ScreenLive, FeatureId::Profiles],
         pages: &["agents"],
         docs: Some("ai-agents"),
@@ -406,7 +516,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     },
     FeatureSpec {
         writes: &[Flash, WScreen],
-        guide_step: Some("restore"),
+        guide_step: Some(UnlockStep::Restore),
         pages: &["connection"],
         docs: Some("connection"),
         since: "1.3.0",
@@ -442,7 +552,7 @@ pub struct FeatureInfo {
     pub needs: Option<Capability>,
     #[ts(type = "Array<\"usb\" | \"dongle\" | \"bluetooth\">")]
     pub connections: Vec<ConnectionKind>,
-    pub guide_step: Option<String>,
+    pub guide_step: Option<UnlockStep>,
     pub via: Vec<FeatureId>,
     pub pages: Vec<String>,
     pub row: Option<Row>,
@@ -462,7 +572,7 @@ impl From<&FeatureSpec> for FeatureInfo {
             writes: s.writes.to_vec(),
             needs: s.needs,
             connections: s.connections.to_vec(),
-            guide_step: s.guide_step.map(str::to_owned),
+            guide_step: s.guide_step,
             via: s.via.to_vec(),
             pages: s.pages.iter().map(|p| (*p).to_owned()).collect(),
             row: s.row,
@@ -511,6 +621,21 @@ mod tests {
     /// tested: it needs a step there, unless only tested modes offer what it
     /// needs (the keyboard settings page: the "04 xx" AK980 PRO on the cable).
     #[test]
+    fn steps_and_reasons_round_trip() {
+        for &u in UnlockStep::ALL {
+            assert_eq!(UnlockStep::parse(u.as_str()), Some(u));
+            assert_eq!(serde_json::to_string(&u).unwrap(), format!("\"{}\"", u.as_str()));
+        }
+        for &r in Reason::ALL {
+            assert_eq!(serde_json::to_string(&r).unwrap(), format!("\"{}\"", r.as_str()));
+        }
+        // Every step unlocks something.
+        for &u in UnlockStep::ALL {
+            assert!(REGISTRY.iter().any(|s| s.guide_step == Some(u)), "{u:?} unlocks no feature");
+        }
+    }
+
+    #[test]
     fn writing_features_are_unlocked_by_a_guide_step_or_through_others() {
         let untested: Vec<Capability> = kb_devices::catalogue()
             .unwrap()
@@ -520,9 +645,8 @@ mod tests {
             .flat_map(|m| m.capabilities.iter().copied())
             .collect();
         for s in REGISTRY {
-            let clock_only = s.writes == [Write::Clock];
             let tested_only = s.needs.is_some_and(|c| !untested.contains(&c));
-            if s.writes_anything() && !clock_only && !tested_only {
+            if s.writes_anything() && !tested_only {
                 assert!(
                     s.guide_step.is_some() || !s.via.is_empty(),
                     "{:?} writes to the keyboard: it needs a guide step or the features it writes through",

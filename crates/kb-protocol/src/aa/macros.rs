@@ -38,6 +38,12 @@ pub const AREA_LEN: usize = 0x0C00;
 /// never reaches the second page; [`area`] goes further where the keyboard
 /// vouches for more, and on firmware 769.
 pub const CAPACITY: usize = 512;
+/// Bytes in one flash page of macro memory: the firmware erases a page
+/// only for a chunk that starts on it.
+pub const PAGE_LEN: usize = 1024;
+/// Most bytes of blocks the app's macro editor fills: what the first page
+/// holds after the table ([`edit_capacity`]).
+pub const EDIT_CAPACITY: usize = PAGE_LEN - TABLE_LEN;
 /// Shortest pause after an entry, except the last.
 pub const MIN_DELAY_MS: u16 = 5;
 
@@ -169,6 +175,19 @@ pub fn area(info: &DeviceInfo) -> usize {
 /// does not vouch for the size it reports, what it vouches for otherwise.
 pub fn capacity(info: &DeviceInfo) -> usize {
     area(info) - TABLE_LEN
+}
+
+/// Bytes of blocks the app's macro editor fills on a keyboard: its
+/// [`capacity`], at most [`EDIT_CAPACITY`] (624). A save that stops
+/// part-way within the first page leaves pointers only into that page,
+/// where the unwritten rest reads as erased flash and so as an empty slot
+/// (kb_core `snapshot::broken_macros`), and the next save repairs it. Past
+/// the first page, a cut save could leave the previous image's bytes where
+/// a new pointer goes, and they would read as a macro made in another
+/// program (beta.2 review, 2026-12-02). Restores and profiles keep to
+/// [`capacity`].
+pub fn edit_capacity(info: &DeviceInfo) -> usize {
+    capacity(info).min(EDIT_CAPACITY)
 }
 
 /// Bytes `macros` macros with `entries` entries in total take (headers and
@@ -331,6 +350,22 @@ mod tests {
         d[6..8].copy_from_slice(&pid.to_le_bytes());
         d[8..10].copy_from_slice(&version.to_le_bytes());
         DeviceInfo::parse(&d).unwrap()
+    }
+
+    #[test]
+    fn the_editor_fills_at_most_the_first_page() {
+        // Firmware 769: 2672 bytes of blocks, the editor 624 (one page
+        // after the 400-byte table).
+        assert_eq!(edit_capacity(&device(0x8039, 0x0301, 0, 0x0C00)), 624);
+        // A keyboard that does not vouch for its size: 512, as before.
+        assert_eq!(edit_capacity(&device(0x8802, 0x0129, 0, 0x0C00)), 512);
+        // One that vouches for less than a page: what it vouches for.
+        assert_eq!(edit_capacity(&device(0x8802, 0x0129, 1, 600)), 200);
+        assert_eq!(edit_capacity(&device(0x8802, 0x0129, 1, 0x0C00)), 624);
+        // What the editor fills always encodes within the capacity.
+        let entry = AaMacroEntry { delay_ms: 10, code: 4, flag: flag::KEY_DOWN };
+        assert!(encode(&[vec![entry; 155]], EDIT_CAPACITY).is_ok());
+        assert!(encode(&[vec![entry; 156]], EDIT_CAPACITY).is_err());
     }
 
     #[test]

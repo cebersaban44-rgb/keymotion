@@ -2571,3 +2571,21 @@ fn an_advanced_key_on_the_v2_pro_blocks_nothing_and_stays() {
     assert!(k.is_sane(), "{:?}", k.sanity_reasons());
     assert_eq!(slot(&sim.state().keymap, 49), mt);
 }
+
+#[test]
+fn reading_an_unknown_keyboards_identity_sends_the_device_information_request_only() {
+    let sim = Sim::ak980_v2_pro();
+    let mut port = sim.command();
+    let info = read_identity(&mut port).unwrap();
+    assert_eq!((info.pid, info.version, info.product), (0x8802, 0x0129, 14));
+    let s = sim.state();
+    assert_eq!(s.packets.len(), 1, "one request");
+    assert_eq!(&s.packets[0][1..3], &[0xAA, cmd::DEVICE_INFO]);
+}
+
+#[test]
+fn a_keyboard_that_does_not_answer_gives_no_identity() {
+    let sim = Sim::ak980().with_faults(Faults { silent_info: true, ..Faults::default() });
+    let mut port = sim.command();
+    assert!(matches!(read_identity(&mut port), Err(AaError::Timeout { .. })));
+}

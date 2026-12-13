@@ -72,7 +72,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
   // another program take their part.
   const rule = kb.limits.macroBudget;
   const used = budgetUsed(draft, rule, fixed);
-  const budget = budgetOf(rule, limits.budget);
+  const budget = budgetOf(rule, limits.budget, kb.device?.macroBytes);
   const full = draft.filter(Boolean).length + fixed.length >= limits.maxSlots;
   const changed = useMacros((s) => dirtySlots(s).length);
   const readOnly = useWriteBlock(kb);

@@ -483,7 +483,7 @@ pub fn support_request(app_name: &str, app_version: &str, windows: &str, details
 /// in its name, in any case and spacing, and never one on Bluetooth
 /// (receivers sit on USB). The same rule as the UI's card
 /// (app/src/lib/newFirmware.ts `looksLikeReceiver`).
-fn looks_like_receiver(k: &kb_core::UnknownKeyboard) -> bool {
+pub(crate) fn looks_like_receiver(k: &kb_core::UnknownKeyboard) -> bool {
     if k.bus == kb_transport::hid::Bus::Bluetooth {
         return false;
     }

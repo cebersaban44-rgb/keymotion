@@ -17,6 +17,7 @@ import { BetaNote, KeyboardNotices } from "../components/KeyboardNotices";
 import { KeyboardSettingsCard } from "../components/KeyboardSettingsCard";
 import { ModeSwitch } from "../components/ModeSwitch";
 import { GuideEntry } from "../components/TestGuide";
+import { featureUntested } from "../lib/features";
 import { writeBlock } from "../lib/aa";
 import { guideOffered } from "../lib/aaGuideRules";
 import { CONNECTIONS, connectionRows } from "../lib/features";
@@ -189,7 +190,11 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
       </section>
 
       {(kb.features.includes("clock") || featuresOf("usb").includes("clock")) && (
-        <ClockCard usb={kb.features.includes("clock")} blocked={writeBlock(kb, t)} aa={kb.protocol === "ajazz-aa"} />
+        <ClockCard
+          usb={kb.features.includes("clock")}
+          blocked={featureUntested(kb, "clock") ? t("trial.lock.short") : writeBlock(kb, t)}
+          aa={kb.protocol === "ajazz-aa"}
+        />
       )}
 
       <KeyboardSettingsCard kb={kb} />

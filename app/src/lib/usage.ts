@@ -3,6 +3,8 @@
 // are counted through `notePage` / `noteError`; the backend drops them while
 // usage data is off.
 
+import type { FeatureId } from "../bindings/FeatureId";
+import type { FeatureReason } from "../bindings/FeatureReason";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { MyReports } from "../bindings/MyReports";
@@ -77,6 +79,13 @@ export function notePage(page: string, locale: string): void {
 export function noteError(key: string): void {
   if (mock) return;
   invoke("usage_note", { error: key }).catch(() => {});
+}
+
+/** A feature the user reached but couldn't use, and why (the "reason"
+ *  code; counted once a day per pair). */
+export function noteFeatureOff(feature: FeatureId, reason: FeatureReason): void {
+  if (mock) return;
+  invoke("usage_note", { featureOff: { feature, reason } }).catch(() => {});
 }
 
 if (!mock) {

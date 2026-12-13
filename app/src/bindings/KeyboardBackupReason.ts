@@ -3,4 +3,4 @@
 /**
  * Why a keyboard backup was taken.
  */
-export type KeyboardBackupReason = "first-connect" | "before-restore";
+export type KeyboardBackupReason = "first-connect" | "before-restore" | "changed";
