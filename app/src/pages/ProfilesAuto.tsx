@@ -30,7 +30,7 @@ export function AutoProfiles({ profiles, usb }: { profiles: ProfilesState | null
   const [adding, setAdding] = useState<string>("");
   // An "AA" keyboard that takes no writes: its own reason, not "check the
   // cable".
-  const readOnly = useWriteBlock();
+  const readOnly = useWriteBlock(undefined, "profiles.by-app");
   if (!s || !profiles) return null;
   const lastError = (raw: string) => {
     if (raw === "daily limit reached") return t("auto.limit");
