@@ -136,7 +136,7 @@ export function KeyboardBackups({ kb }: { kb: KeyboardInfo }) {
           }
         />
       )}
-      {loadError && <InfoBar tone="error" title={<ErrorText error={loadError} />} />}
+      {loadError && <InfoBar tone="error" live title={<ErrorText error={loadError} />} />}
 
       {flow ? (
         <RestoreFlowView

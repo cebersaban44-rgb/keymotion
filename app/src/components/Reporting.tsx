@@ -10,6 +10,7 @@ import { ReportDialog } from "./ReportDialog";
 import { UpdateRequired } from "./UpdateRequired";
 import { UsageCard } from "./UsageConsent";
 import { useCornerRight } from "../lib/aaGuide";
+import { useHoldPage, usePageHeld, useReturnFocus } from "../lib/focus";
 
 /** The report dialog and the notices that offer it: an unexpected error,
  *  and a crash note from an earlier run. Top right, clear of the save bars
@@ -17,12 +18,16 @@ import { useCornerRight } from "../lib/aaGuide";
 export function Reporting() {
   const request = useReport((s) => s.request);
   const closeReport = useReport((s) => s.closeReport);
+  useHoldPage(!!request);
+  useReturnFocus(!!request);
+  // Behind a dialog, the cards are out of reach like the page.
+  const held = usePageHeld();
   // Left of the test guide while it is open, never over it.
   const right = useCornerRight();
   return (
     <>
       {/* Every corner card in one stack, so none covers another. */}
-      <div className={`pointer-events-none fixed top-5 z-40 flex w-[360px] flex-col gap-3 ${right}`}>
+      <div className={`pointer-events-none fixed top-5 z-40 flex w-[360px] flex-col gap-3 ${right}`} inert={held}>
         <LastRunNotice />
         <ProblemNotice />
         <UpdateRequired />

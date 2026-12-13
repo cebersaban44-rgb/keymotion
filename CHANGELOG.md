@@ -164,6 +164,15 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Fixed
 
+- **The new windows with the keyboard and a screen reader:** the usage data
+  question, the report window, **Your reports**, **What was sent** and
+  **Delete my data** now take focus when they open, keep it inside while
+  open (the page and the corner cards behind are out of reach), and give it
+  back to the button that opened them when they close; so does the test
+  guide. Escape no longer throws away a report you've started writing
+  (**Cancel** still does), the report window says which step it is on, a
+  wrong e-mail address is read out and its field takes focus, and errors on
+  the Screen page and in backups are read out as they appear.
 - **Saving macros while live lighting is on (AK980 PRO):** the save no
   longer fails with "The keyboard couldn't confirm the changes". Live
   lighting (music mode, agent lights and the like) pauses for a few seconds

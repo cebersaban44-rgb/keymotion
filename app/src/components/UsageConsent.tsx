@@ -6,8 +6,10 @@
 import { BarChart3, Check, Copy, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { UsageSent } from "../bindings/UsageSent";
 import { unplacedError } from "../lib/errors";
+import { focusFallback, useFocusOnMount, useHoldPage, useReturnFocus } from "../lib/focus";
 import { useT } from "../lib/i18n";
 import { openLink } from "../lib/ipc";
 import { docsPage } from "../lib/offline";
@@ -50,6 +52,11 @@ export function UsageConsent() {
     load().catch(console.error);
   }, [load]);
   const prompt = ready ? status?.prompt : "none";
+  // The page goes out of reach only once the question shows, and focus
+  // starts on the question itself: neither answer is pre-selected.
+  useHoldPage(prompt === "ask");
+  useReturnFocus(prompt === "ask");
+  const focusBox = useFocusOnMount<HTMLDivElement>();
 
   return (
     <>
@@ -67,9 +74,10 @@ export function UsageConsent() {
               role="dialog"
               aria-modal="true"
               aria-labelledby="usage-title"
+              aria-describedby="usage-body1 usage-body2"
               className="dlg flex w-full max-w-[480px] flex-col outline-none"
               tabIndex={-1}
-              autoFocus
+              ref={focusBox}
               initial={{ opacity: 0, scale: 1.04 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 1.02 }}
@@ -79,8 +87,12 @@ export function UsageConsent() {
                 <h2 id="usage-title" className="subtitle">
                   {t("usage.ask.title")}
                 </h2>
-                <p className="text-ink-2">{t("usage.ask.body1")}</p>
-                <p className="text-ink-2">{t("usage.ask.body2")}</p>
+                <p id="usage-body1" className="text-ink-2">
+                  {t("usage.ask.body1")}
+                </p>
+                <p id="usage-body2" className="text-ink-2">
+                  {t("usage.ask.body2")}
+                </p>
                 <div>
                   <WhatIsSent />
                 </div>
@@ -122,19 +134,19 @@ export function UsageCard() {
             <div className="flex items-start gap-2.5">
               <BarChart3 size={17} className="mt-0.5 shrink-0 text-signal" aria-hidden />
               <span className="flex-1 text-[14px] font-semibold">{t("usage.card.title")}</span>
-              <button type="button" aria-label={t("usage.card.ok")} className="text-ink-3 hover:text-ink" onClick={() => cardShown().catch((e) => unplacedError(e, t))}>
+              <button type="button" aria-label={t("usage.card.ok")} className="text-ink-3 hover:text-ink" onClick={() => cardShown().then(focusFallback).catch((e) => unplacedError(e, t))}>
                 <X size={15} aria-hidden />
               </button>
             </div>
             <p className="text-[13px] text-ink-2">{t("usage.card.body")}</p>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="btn-primary" onClick={() => cardShown().catch((e) => unplacedError(e, t))}>
+              <button type="button" className="btn-primary" onClick={() => cardShown().then(focusFallback).catch((e) => unplacedError(e, t))}>
                 {t("usage.card.ok")}
               </button>
               <button
                 type="button"
                 className={secondaryButton}
-                onClick={() => void setChoice("off").then(() => cardShown()).catch((e) => unplacedError(e, t))}
+                onClick={() => void setChoice("off").then(() => cardShown()).then(focusFallback).catch((e) => unplacedError(e, t))}
               >
                 {t("usage.card.off")}
               </button>
@@ -155,6 +167,8 @@ export function UsageRows() {
   const locale = useApp((s) => s.locale);
   const [copied, setCopied] = useState(false);
   const [sent, setSent] = useState<UsageSent[] | null>(null);
+  useHoldPage(!!sent);
+  useReturnFocus(!!sent);
   useEffect(() => {
     load().catch(console.error);
   }, [load]);
@@ -177,7 +191,7 @@ export function UsageRows() {
         <span className="num select-all text-[14px]" data-device-number>
           {status.deviceNumber}
         </span>
-        <button type="button" onClick={copy} className={secondaryButton} aria-label={t("settings.device.copy")}>
+        <button type="button" onClick={copy} className={secondaryButton}>
           {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
           {copied ? t("settings.device.copied") : t("settings.device.copy")}
         </button>
@@ -197,7 +211,8 @@ export function UsageRows() {
         </button>
       </Row>
       <ReportRows />
-      <AnimatePresence>{sent && <SentDialog items={sent} onClose={() => setSent(null)} />}</AnimatePresence>
+      {/* Over the Settings page, which goes out of reach meanwhile. */}
+      {createPortal(<AnimatePresence>{sent && <SentDialog items={sent} onClose={() => setSent(null)} />}</AnimatePresence>, document.body)}
     </>
   );
 }

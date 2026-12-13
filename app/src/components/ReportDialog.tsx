@@ -79,6 +79,13 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
   // Step 4.
   const [sending, setSending] = useState<Sending>({ state: "idle" });
   const next = useRef<HTMLButtonElement>(null);
+  const result = useRef<HTMLDivElement>(null);
+  const emailField = useRef<HTMLInputElement>(null);
+  // Something the user wrote or picked: Escape doesn't throw it away (Cancel
+  // and the x still do).
+  const dirty =
+    step < 4 &&
+    (what.trim() !== "" || email.trim() !== "" || wants.size > 0 || (keyboard && model.trim() !== (request.model ?? "").trim()));
 
   useEffect(() => {
     let gone = false;
@@ -97,14 +104,14 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // A dialog over this one (a safety question) takes its own Escape.
-      if (e.key === "Escape" && !document.querySelector('[role="alertdialog"]')) {
+      if (e.key === "Escape" && !dirty && !document.querySelector('[role="alertdialog"]')) {
         e.preventDefault();
         onClose();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, sending.state]);
+  }, [onClose, sending.state, dirty]);
 
   // The text sent, in English like the rest of the report (we read it).
   const head = useMemo(() => {
@@ -124,15 +131,18 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
   const details = diagFailed ? "(Keymotion couldn't read its details for this report.)" : diag;
   const body = details === null ? null : `${head}\n\n${keyboard || logs || diagFailed ? details : withoutLogs(details)}`.trim();
 
+  // Next keeps focus from step to step (the step's name is said, below);
+  // on step 4 Next is gone and the result takes it.
   const goTo = (s: Step) => {
     setStep(s);
-    window.setTimeout(() => next.current?.focus(), 0);
+    window.setTimeout(() => (s === 4 ? result.current : next.current)?.focus(), 0);
   };
   const forward = () => {
     if (step === 3) {
       const e = email.trim();
       if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) {
         setEmailError(true);
+        emailField.current?.focus();
         return;
       }
       void send();
@@ -244,12 +254,16 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
               </li>
             ))}
           </ol>
+          {/* The step's name, said when it changes (focus stays on Next). */}
+          <p className="sr-only" aria-live="polite">
+            {`${step} / ${steps.length}: ${t(steps[step - 1] ?? "report.step.what")}`}
+          </p>
 
           {step === 1 && keyboard && (
             <div className="flex flex-col gap-3.5" data-report-step="1">
               <label className="flex flex-col gap-1.5 text-[13px]">
                 {t("report.kb.name")}
-                <input className={`${FIELD} h-9`} value={model} onChange={(e) => setModel(e.target.value)} maxLength={100} />
+                <input className={`${FIELD} h-9`} value={model} onChange={(e) => setModel(e.target.value)} maxLength={100} autoFocus />
                 <span className="text-[12px] text-ink-3">{t("report.kb.name.hint")}</span>
               </label>
               <div className="flex flex-col gap-1.5 text-[13px]">
@@ -344,6 +358,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
               {body !== null ? (
                 <pre
                   tabIndex={0}
+                  aria-label={t("report.included")}
                   className="num max-h-[280px] min-h-[140px] overflow-auto rounded-lg border border-line bg-bg-raise p-3 text-[11.5px] leading-relaxed whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]"
                   data-report-text
                 >
@@ -382,12 +397,17 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
           {step === 3 && (
             <div className="flex flex-col gap-2" data-report-step="3">
               <p className="text-[14px]">{t("report.reply.inApp")}</p>
-              <p className="text-[13px] text-ink-2">{t("report.reply.email")}</p>
+              <p id="report-email-label" className="text-[13px] text-ink-2">
+                {t("report.reply.email")}
+              </p>
               <input
+                ref={emailField}
                 type="email"
                 className={`${FIELD} h-9`}
                 value={email}
                 placeholder={t("report.reply.placeholder")}
+                aria-labelledby="report-email-label"
+                aria-describedby={emailError ? "report-email-bad" : undefined}
                 aria-invalid={emailError}
                 onChange={(e) => {
                   setEmail(e.target.value);
@@ -395,12 +415,16 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
                 }}
                 maxLength={200}
               />
-              {emailError && <span className="text-[12.5px] text-danger">{t("report.reply.bad")}</span>}
+              {emailError && (
+                <span id="report-email-bad" className="text-[12.5px] text-danger" role="alert">
+                  {t("report.reply.bad")}
+                </span>
+              )}
             </div>
           )}
 
           {step === 4 && (
-            <div className="flex flex-col gap-2" data-report-step="4" role="status">
+            <div ref={result} tabIndex={-1} className="flex flex-col gap-2 outline-none" data-report-step="4" role="status">
               {sending.state === "busy" && (
                 <p className="flex items-center gap-2 text-ink-2">
                   <Loader2 size={15} className="animate-spin" aria-hidden />
@@ -421,7 +445,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
                   <p className="text-[14px] font-semibold">{t("report.fail.title")}</p>
                   <p className="text-[13px] text-ink-2">{t(failText(sending.error))}</p>
                   <div className="flex flex-wrap gap-2 pt-1">
-                    <button type="button" className="btn-secondary" onClick={() => void send()}>
+                    <button type="button" className="btn-secondary" onClick={() => void send()} autoFocus>
                       {t("report.retry")}
                     </button>
                     <button type="button" className="btn-secondary" onClick={() => fallback("copied")}>
