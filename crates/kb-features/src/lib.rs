@@ -835,4 +835,54 @@ mod tests {
         let json = serde_json::to_string_pretty(&catalog()).unwrap();
         std::fs::write(dir.join("features.json"), json + "\n").unwrap();
     }
+
+    /// `cargo test` also writes the keyboards for the generated lists in the
+    /// README and on the site (tools/keyboards.mjs): the model files' modes
+    /// with what was tried on each, and the names AJAZZ's own tools know.
+    /// CI fails when the committed copy is stale.
+    #[test]
+    fn export_keyboards_json() {
+        use serde_json::json;
+        let models = kb_devices::catalogue().expect("model files load");
+        let models: Vec<_> = models
+            .iter()
+            .map(|m| {
+                let modes: Vec<_> = m
+                    .modes
+                    .iter()
+                    .map(|mode| {
+                        json!({
+                            "kind": mode.kind,
+                            "protocol": m.protocol_of(mode),
+                            "verified": mode.verified,
+                            "firmware": mode.verified_firmware.iter().map(|f| kb_devices::firmware_text(*f)).collect::<Vec<_>>(),
+                            "firmwareLabel": mode.firmware_label,
+                            "features": mode.verified_features,
+                            "capabilities": mode.capabilities,
+                        })
+                    })
+                    .collect();
+                json!({
+                    "id": m.id,
+                    "name": m.name,
+                    "vendor": m.vendor,
+                    "screen": m.screen.as_ref().map(|s| [s.width, s.height]),
+                    "hasKnob": m.has_knob,
+                    "tested": m.tested(),
+                    "modes": modes,
+                })
+            })
+            .collect();
+        let mut seen = std::collections::BTreeSet::new();
+        let recognized: Vec<_> = kb_devices::recognition::Recognition::embedded()
+            .usb
+            .iter()
+            .filter(|u| seen.insert(u.name.clone()))
+            .map(|u| json!({ "name": u.name, "product": u.product, "family": u.family, "screen": u.screen, "magnetic": u.magnetic }))
+            .collect();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src/bindings");
+        std::fs::create_dir_all(&dir).unwrap();
+        let json = serde_json::to_string_pretty(&json!({ "models": models, "recognized": recognized })).unwrap();
+        std::fs::write(dir.join("keyboards.json"), json + "\n").unwrap();
+    }
 }

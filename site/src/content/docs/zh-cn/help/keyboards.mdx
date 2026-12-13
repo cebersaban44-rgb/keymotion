@@ -12,13 +12,19 @@ import ak980 from "../../../../assets/keyboards/ajazz-ak980-pro.webp";
 
 Keymotion 支持**黑爵 AK980 V2（带屏版）**，它的 USB 名称为 SONiX AK980 PRO。很多键盘基于同一平台打造：芯片类型相同，命令相同，厂商程序也常常相同，只是以不同的名称销售。这些键盘之后有可能得到支持，但每一款都要等有人实际试过之后才会加入，因为保证键盘安全的细节因型号而异。
 
-## 已测试，可用
+## 已测试与测试版
 
 <Image src={ak980} alt="黑爵 AK980 V2（带屏版）" width={520} />
 
+{/* keyboards:table */}
 | 键盘 | USB 有线 | 2.4G 接收器 | 蓝牙 | 状态 |
 |---|---|---|---|---|
-| **黑爵 AK980 V2（带屏版）** | 全部功能 | 打字、媒体键、旋钮、电量、时钟和灯光效果 | 打字、媒体键、旋钮和电量 | <span class="km-status" data-s="works">可用 · 已测试</span> |
+| **黑爵 AK980 V2（带屏版）**, 固件 1.06 | 全部功能 | 打字、媒体键、旋钮、电池电量、灯光效果和键盘时钟 | 打字、媒体键、旋钮和电池电量 | <span class="km-status" data-s="works">可用</span> |
+| **黑爵 AK980 V2（带屏版）**, 固件 3.01 | 测试版：所有功能，每项在应用中简短测试后逐一开放 | 打字、媒体键、旋钮 | 打字、媒体键、旋钮和电池电量 | <span class="km-status" data-s="testing">测试版</span> |
+| **黑爵 AK980 V2 PRO** | 测试版：所有功能，每项在应用中简短测试后逐一开放 | 暂无 | 暂无 | <span class="km-status" data-s="testing">测试版</span> |
+
+通过 USB 数据线保存的以下设置，在 2.4G 接收器和蓝牙下也继续有效：灯光效果、自定义按键和宏。
+{/* /keyboards:table */}
 
 这款键盘在不同商店里不止一个名称。Keymotion 测试所用的键盘购自 AJAZZ（黑爵）自己的店铺，商品名为“AK980MAX … V2”，包装盒上写着 **AK980 V2**。通过 USB 连接时，它报告的厂商是 SONiX，名称是“AK980 PRO”，Keymotion 正是根据这个名称识别它。所以，带屏幕的**黑爵 AK980 V2** 可以使用。通过 USB 报告名称为“AJAZZ AK980 V2 PRO”的键盘则是内部不同的另一款，参见 [AK980 V2 PRO](#ak980-v2-pro测试版)。其他 AK980 版本（例如不带屏幕的版本）内部可能不同。只有报告这个名称、并且在连接时的检查中确认内部结构相同的键盘，Keymotion 才会把它当作这款键盘；否则不会向它发送任何内容，而是提供**发送信息**。2026 款 AK980 PRO（原生双 8K）是另一款键盘，Keymotion 不支持。
 
@@ -104,6 +110,10 @@ Keymotion 通过 USB 数据线更改设置。通过 2.4G 接收器，它会读�
 | **黑爵 AK650 / AK650 Pro** | 0.85 英寸 | 只知道时钟。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK650&model=AJAZZ+AK650) |
 | **黑爵 AK980**，无屏版 | 无 | 只知道灯光。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+%28no+screen%29&model=AJAZZ+AK980+%28no+screen%29) |
 | **LangTu（狼途）LT-104** | 160×80 | 同一命令体系；由其作者测量。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+LangTu+LT-104&model=LangTu+LT-104) |
+
+{/* keyboards:recognized */}
+Keymotion 还能根据黑爵官方工具中的名称识别这些键盘：黑爵 AK980 V2（USB 名称为“AK980”）、黑爵 AK980 MAX、黑爵 MK87（USB 名称为“AJAZZ KEYBOARD”）、黑爵 AK820 Pro（USB 名称为“AK820”）、黑爵 AK820 MAX（USB 名称为“AK820MAX”）和黑爵 SK98。它们暂不支持。插上后，Keymotion 会说明这是哪款键盘，并建议发送它的信息，以便添加支持。
+{/* /keyboards:recognized */}
 
 你的键盘不在列表中？也可以先插上试试：如果 Keymotion 显示**发送信息**，[把它的信息发给我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)。
 

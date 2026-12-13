@@ -139,6 +139,11 @@ pub struct ModeSpec {
     /// keyboard lists every writing feature.
     #[serde(default)]
     pub verified_features: Vec<String>,
+    /// How people know this mode's firmware when it isn't in
+    /// `verified_firmware` yet ("3.01"), for the generated keyboard lists
+    /// in the docs (tools/keyboards.mjs).
+    #[serde(default)]
+    pub firmware_label: Option<String>,
 }
 
 impl ModeSpec {

@@ -1,0 +1,234 @@
+{
+  "models": [
+    {
+      "hasKnob": true,
+      "id": "ajazz-ak980-pro",
+      "modes": [
+        {
+          "capabilities": [
+            "lighting",
+            "per-key-rgb",
+            "keymap",
+            "macros",
+            "options",
+            "screen",
+            "clock"
+          ],
+          "features": [
+            "lighting.effect",
+            "lighting.per-key",
+            "lighting.preview",
+            "calibration",
+            "keymap",
+            "macros",
+            "screen.picture",
+            "screen.live",
+            "clock",
+            "focus",
+            "gauges",
+            "music",
+            "reminders",
+            "calendar",
+            "games",
+            "agents",
+            "keyboard.settings"
+          ],
+          "firmware": [
+            "1.06"
+          ],
+          "firmwareLabel": null,
+          "kind": "usb",
+          "protocol": "sonix-ff13",
+          "verified": true
+        },
+        {
+          "capabilities": [
+            "lighting",
+            "per-key-rgb",
+            "keymap",
+            "macros",
+            "screen",
+            "clock",
+            "battery"
+          ],
+          "features": [],
+          "firmware": [],
+          "firmwareLabel": "3.01",
+          "kind": "usb",
+          "protocol": "ajazz-aa",
+          "verified": false
+        },
+        {
+          "capabilities": [
+            "lighting",
+            "per-key-rgb",
+            "keymap",
+            "macros",
+            "screen",
+            "clock",
+            "battery"
+          ],
+          "features": [],
+          "firmware": [],
+          "firmwareLabel": null,
+          "kind": "usb",
+          "protocol": "ajazz-aa",
+          "verified": false
+        },
+        {
+          "capabilities": [
+            "lighting",
+            "clock",
+            "battery"
+          ],
+          "features": [
+            "lighting.effect",
+            "clock"
+          ],
+          "firmware": [
+            "1.06"
+          ],
+          "firmwareLabel": null,
+          "kind": "dongle",
+          "protocol": "sonix-ff13",
+          "verified": false
+        },
+        {
+          "capabilities": [
+            "battery"
+          ],
+          "features": [],
+          "firmware": [],
+          "firmwareLabel": null,
+          "kind": "bluetooth",
+          "protocol": "sonix-ff13",
+          "verified": true
+        }
+      ],
+      "name": "AJAZZ AK980 PRO",
+      "screen": [
+        240,
+        135
+      ],
+      "tested": true,
+      "vendor": "AJAZZ"
+    },
+    {
+      "hasKnob": false,
+      "id": "ajazz-ak980-v2-pro",
+      "modes": [
+        {
+          "capabilities": [
+            "lighting",
+            "per-key-rgb",
+            "keymap",
+            "macros",
+            "screen",
+            "clock",
+            "battery"
+          ],
+          "features": [],
+          "firmware": [],
+          "firmwareLabel": null,
+          "kind": "usb",
+          "protocol": "ajazz-aa",
+          "verified": false
+        },
+        {
+          "capabilities": [
+            "lighting",
+            "per-key-rgb",
+            "keymap",
+            "macros",
+            "screen",
+            "clock",
+            "battery"
+          ],
+          "features": [],
+          "firmware": [],
+          "firmwareLabel": null,
+          "kind": "usb",
+          "protocol": "ajazz-aa",
+          "verified": false
+        }
+      ],
+      "name": "AJAZZ AK980 V2 PRO",
+      "screen": [
+        240,
+        135
+      ],
+      "tested": false,
+      "vendor": "AJAZZ"
+    }
+  ],
+  "recognized": [
+    {
+      "family": "04",
+      "magnetic": false,
+      "name": "AK980 PRO",
+      "product": "AK980 PRO",
+      "screen": [
+        240,
+        135
+      ]
+    },
+    {
+      "family": "aa",
+      "magnetic": false,
+      "name": "AK980 V2 PRO",
+      "product": "AJAZZ AK980 V2 PRO",
+      "screen": [
+        240,
+        135
+      ]
+    },
+    {
+      "family": "aa",
+      "magnetic": false,
+      "name": "AK980 V2",
+      "product": "AK980",
+      "screen": null
+    },
+    {
+      "family": "aa",
+      "magnetic": true,
+      "name": "AK980 MAX",
+      "product": "AK980 MAX",
+      "screen": null
+    },
+    {
+      "family": "aa",
+      "magnetic": false,
+      "name": "MK87",
+      "product": "AJAZZ KEYBOARD",
+      "screen": [
+        240,
+        135
+      ]
+    },
+    {
+      "family": "04",
+      "magnetic": false,
+      "name": "AK820 Pro",
+      "product": "AK820",
+      "screen": [
+        128,
+        128
+      ]
+    },
+    {
+      "family": "aa",
+      "magnetic": true,
+      "name": "AK820 MAX",
+      "product": "AK820MAX",
+      "screen": null
+    },
+    {
+      "family": "aa",
+      "magnetic": false,
+      "name": "SK98",
+      "product": "AJAZZ SK98",
+      "screen": null
+    }
+  ]
+}

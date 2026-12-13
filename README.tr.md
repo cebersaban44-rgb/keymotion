@@ -12,7 +12,7 @@
 
 <p align="center">
   <b>Başka bir klavyeniz mi var?</b> AULA, AJAZZ ve LangTu'dan birkaç model de sırada olabilir.<br>
-  <a href="#desteklenen-klavyeler">Sizinki listede mi?</a> Keymotion açıkken takın ve ne bulduğunu bize bildirin.
+  <a href="#hangi-klavyelerle-çalışır">Sizinki listede mi?</a> Keymotion açıkken takın ve ne bulduğunu bize bildirin.
 </p>
 
 <p align="center">
@@ -56,17 +56,21 @@
   <img src="docs/images/hero-dark.webp" width="900" alt="AJAZZ AK980 PRO klavye ve yanında Keymotion'ın Genel bakış sayfası">
 </p>
 
-## Desteklenen klavyeler
+## Hangi klavyelerle çalışır?
 
-Keymotion AJAZZ AK980 PRO'da denendi. Aynı altyapıyla yapılmış başka klavyeler de sırada olabilir; sizde biri varsa eklenmesine yardım edebilirsiniz.
+Keymotion, AJAZZ'ın komutlarını kullanan SONiX yongalı klavyelerle çalışır. AJAZZ, AULA, EPOMAKER ve başka markalar bu altyapıyla klavye satıyor. Bir özellik bir klavyede ancak o klavyede denendikten sonra açılır; böylece denenmemiş hiçbir şey klavyenize yazılmaz. AJAZZ AK980 PRO denendi; AK980 PRO'nun en yeni klavye yazılımı ve AK980 V2 PRO deneme aşamasında.
 
-### Denendi, çalışıyor
+### Denenenler ve deneme aşamasındakiler
 
+<!-- keyboards:table -->
 | | Klavye | USB kablo | 2.4 GHz alıcı | Bluetooth |
 |---|---|---|---|---|
-| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="AJAZZ AK980 PRO"> | **AJAZZ AK980 PRO**<br>AK980 V2 adıyla da satılıyor | Her şey | Yazma, medya tuşları, topuz, pil düzeyi, saat ve ışık efektleri | Yazma, medya tuşları, topuz ve pil düzeyi |
+| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="AJAZZ AK980 PRO"> | **AJAZZ AK980 PRO**<br>klavye yazılımı 1.06 | Her şey | Yazma, medya tuşları, topuz, pil seviyesi, ışık efektleri ve klavye saati | Yazma, medya tuşları, topuz ve pil seviyesi |
+| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="AJAZZ AK980 PRO"> | **AJAZZ AK980 PRO**<br>klavye yazılımı 3.01 | Deneme aşamasında: her özellik, uygulamadaki kısa bir denemeyle tek tek açılır | Yazma, medya tuşları, topuz | Yazma, medya tuşları, topuz ve pil seviyesi |
+|  | **AJAZZ AK980 V2 PRO** | Deneme aşamasında: her özellik, uygulamadaki kısa bir denemeyle tek tek açılır | Henüz yok | Henüz yok |
 
-Ayarların çoğu USB kablosundan gider.
+USB kabloyla kaydedilenler 2.4 GHz alıcıda ve Bluetooth'ta da çalışmaya devam eder: ışık efektleri, tuş atama ve makrolar.
+<!-- /keyboards:table -->
 
 > [!NOTE]
 > AJAZZ'ın AK980 PRO için en yeni klavye yazılımı 3.01 ("AK980 Led v2 Firmware 769") farklı bir komut takımı kullanıyor. Keymotion onu USB kablosunda, deneme aşamasında destekliyor: destek yeni ve hâlâ deneniyor; uygulamadaki isteğe bağlı [deneme rehberi](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/#deneme-rehberi) bunu denetlememize yardım ediyor. AJAZZ eski yazılıma dönmenin bir yolunu sunmuyor; bu yüzden onu yalnızca Keymotion için kurmayın. [SSS'de ayrıntılar](https://cebersaban44-rgb.github.io/keymotion/tr/help/faq/#ajazzın-en-yeni-klavye-yazılımını-kurmalı-mıyım).
@@ -99,6 +103,10 @@ Sizde var mı? Şöyle yardım edebilirsiniz:
 | **AJAZZ AK650 / AK650 Pro** | 0,85 inç | Henüz denenmedi | [Bildirin][ak650] |
 | **AJAZZ AK980**<br><sub>ekransız</sub> | Yok | Henüz denenmedi | [Bildirin][ak980] |
 | **LangTu LT-104** | 160×80 | Henüz denenmedi | [Bildirin][lt104] |
+
+<!-- keyboards:recognized -->
+Keymotion şu klavyeleri de AJAZZ'ın kendi araçlarındaki adlarından tanır: AJAZZ AK980 V2 (USB'de kendini “AK980” diye tanıtır), AJAZZ AK980 MAX, AJAZZ MK87 (USB'de kendini “AJAZZ KEYBOARD” diye tanıtır), AJAZZ AK820 Pro (USB'de kendini “AK820” diye tanıtır), AJAZZ AK820 MAX (USB'de kendini “AK820MAX” diye tanıtır) ve AJAZZ SK98. Henüz desteklenmiyorlar. Birini taktığınızda Keymotion hangi klavye olduğunu söyler ve eklenebilmesi için bilgilerini göndermeyi önerir.
+<!-- /keyboards:recognized -->
 
 Klavyeniz listede yok mu? Yine de takın ve [bize bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml). Her model hakkında bilinenler, birbirine benzeyip içi farklı olan klavyeler ve bir klavyenin **Henüz denenmedi**'den **Çalışıyor**'a nasıl geçtiği [Desteklenen klavyeler sayfasında](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/).
 

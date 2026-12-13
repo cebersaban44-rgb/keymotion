@@ -12,7 +12,7 @@
 
 <p align="center">
   <b>用的是别的键盘？</b>AULA（狼蛛）、AJAZZ（黑爵）和 LangTu（狼途）的几款键盘可能会是下一批支持的型号。<br>
-  <a href="#支持的键盘">你的键盘在列表中吗？</a>打开 Keymotion 后插上键盘，然后把它检测到的信息告诉我们。
+  <a href="#支持哪些键盘">你的键盘在列表中吗？</a>打开 Keymotion 后插上键盘，然后把它检测到的信息告诉我们。
 </p>
 
 <p align="center">
@@ -60,17 +60,21 @@
   <img src="docs/images/hero-dark.webp" width="900" alt="黑爵 AK980 V2（带屏版）键盘和 Keymotion 的“概览”页面">
 </p>
 
-## 支持的键盘
+## 支持哪些键盘？
 
-Keymotion 已在黑爵 AK980 V2（带屏版）上测试。基于同一平台的其他键盘可能会是下一批支持的型号；如果你有这样的键盘，可以帮助我们添加对它的支持。
+Keymotion 适用于采用 SONiX 芯片、使用黑爵命令的键盘。黑爵、AULA、EPOMAKER 等品牌都在销售基于这一平台的键盘。某项功能只有在某款键盘上测试过之后，才会在这款键盘上开放，因此不会向你的键盘写入任何未经测试的内容：黑爵 AK980 V2（带屏版）已经测试，它的最新固件和黑爵 AK980 V2 PRO 处于测试版。
 
-### 已测试，可以使用
+### 已测试与测试版
 
+<!-- keyboards:table -->
 | | 键盘 | USB 有线 | 2.4G 接收器 | 蓝牙 |
 |---|---|---|---|---|
-| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="黑爵 AK980 V2（带屏版）"> | **黑爵 AK980 V2（带屏版）**<br>USB 名称为 SONiX AK980 PRO | 全部功能 | 打字、媒体键、旋钮、电量、时钟和灯光效果 | 打字、媒体键、旋钮和电量 |
+| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="黑爵 AK980 V2（带屏版）"> | **黑爵 AK980 V2（带屏版）**<br>固件 1.06 | 全部功能 | 打字、媒体键、旋钮、电池电量、灯光效果和键盘时钟 | 打字、媒体键、旋钮和电池电量 |
+| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="黑爵 AK980 V2（带屏版）"> | **黑爵 AK980 V2（带屏版）**<br>固件 3.01 | 测试版：所有功能，每项在应用中简短测试后逐一开放 | 打字、媒体键、旋钮 | 打字、媒体键、旋钮和电池电量 |
+|  | **黑爵 AK980 V2 PRO** | 测试版：所有功能，每项在应用中简短测试后逐一开放 | 暂无 | 暂无 |
 
-大多数设置通过 USB 数据线传输。
+通过 USB 数据线保存的以下设置，在 2.4G 接收器和蓝牙下也继续有效：灯光效果、自定义按键和宏。
+<!-- /keyboards:table -->
 
 外观或名称相近的 2026 款 AK980 PRO（原生双 8K）和 AK980 MAX（磁轴）是不同的键盘，Keymotion 不支持。
 
@@ -105,6 +109,10 @@ Keymotion 已在黑爵 AK980 V2（带屏版）上测试。基于同一平台的�
 | **AJAZZ AK650 / AK650 Pro** | 0.85 英寸 | 尚未测试 | [告诉我们][ak650] |
 | **AJAZZ AK980**<br><sub>无屏幕版</sub> | 无 | 尚未测试 | [告诉我们][ak980] |
 | **LangTu LT-104** | 160×80 | 尚未测试 | [告诉我们][lt104] |
+
+<!-- keyboards:recognized -->
+Keymotion 还能根据黑爵官方工具中的名称识别这些键盘：黑爵 AK980 V2（USB 名称为“AK980”）、黑爵 AK980 MAX、黑爵 MK87（USB 名称为“AJAZZ KEYBOARD”）、黑爵 AK820 Pro（USB 名称为“AK820”）、黑爵 AK820 MAX（USB 名称为“AK820MAX”）和黑爵 SK98。它们暂不支持。插上后，Keymotion 会说明这是哪款键盘，并建议发送它的信息，以便添加支持。
+<!-- /keyboards:recognized -->
 
 列表中没有你的键盘？也可以插上试试，然后[告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)。[支持的键盘](https://cebersaban44-rgb.github.io/keymotion/zh-cn/help/keyboards/)页面介绍了每款型号的已知情况、外观相似但内部不同的键盘，以及一款键盘如何从**尚未测试**变为**可用**。
 

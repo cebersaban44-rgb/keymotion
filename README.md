@@ -12,7 +12,7 @@
 
 <p align="center">
   <b>Have another keyboard?</b> Several from AULA, AJAZZ and LangTu could come next.<br>
-  <a href="#supported-keyboards">Is yours on the list?</a> Plug it in with Keymotion open and tell us what it finds.
+  <a href="#which-keyboards-does-it-work-with">Is yours on the list?</a> Plug it in with Keymotion open and tell us what it finds.
 </p>
 
 <p align="center">
@@ -56,17 +56,21 @@
   <img src="docs/images/hero-dark.webp" width="900" alt="The AJAZZ AK980 PRO keyboard next to Keymotion's Overview page">
 </p>
 
-## Supported keyboards
+## Which keyboards does it work with?
 
-Keymotion is tested on the AJAZZ AK980 PRO. Other keyboards built on the same platform could come next, and if you have one, you can help add it.
+Keymotion works with keyboards built on SONiX chips that use AJAZZ's commands. AJAZZ, AULA, EPOMAKER and other brands sell keyboards on this platform. A feature opens on a keyboard only after it has been tried on that keyboard, so nothing untested is written to yours: the AJAZZ AK980 PRO is tried, and the AK980 PRO's newest firmware and the AK980 V2 PRO are in beta.
 
-### Tested and working
+### Tried, and in beta
 
+<!-- keyboards:table -->
 | | Keyboard | USB cable | 2.4 GHz receiver | Bluetooth |
 |---|---|---|---|---|
-| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="AJAZZ AK980 PRO"> | **AJAZZ AK980 PRO**<br>also sold as AK980 V2 | Everything | Typing, media keys, the knob, the battery level, the clock and lighting effects | Typing, media keys, the knob and the battery level |
+| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="AJAZZ AK980 PRO"> | **AJAZZ AK980 PRO**<br>firmware 1.06 | Everything | Typing, media keys, the knob, battery level, lighting effects and keyboard clock | Typing, media keys, the knob and battery level |
+| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="AJAZZ AK980 PRO"> | **AJAZZ AK980 PRO**<br>firmware 3.01 | Beta: every feature, each one opened after a short test in the app | Typing, media keys, the knob | Typing, media keys, the knob and battery level |
+|  | **AJAZZ AK980 V2 PRO** | Beta: every feature, each one opened after a short test in the app | Nothing yet | Nothing yet |
 
-Most settings travel over the USB cable.
+Saved over the USB cable, these keep working over the 2.4 GHz receiver and Bluetooth too: lighting effects, key mapping and macros.
+<!-- /keyboards:table -->
 
 > [!NOTE]
 > AJAZZ's newest firmware for the AK980 PRO, 3.01 ("AK980 Led v2 Firmware 769"), uses a different set of commands. Keymotion supports it in beta over the USB cable: the support is new and still being tested, and an optional [test guide](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/#the-test-guide) in the app helps us check it. AJAZZ offers no way back to the older firmware, so don't install it just for Keymotion. [More in the FAQ](https://cebersaban44-rgb.github.io/keymotion/help/faq/#should-i-install-ajazzs-newest-firmware).
@@ -99,6 +103,10 @@ Have one? Here's how to help:
 | **AJAZZ AK650 / AK650 Pro** | 0.85 inch | Not tested yet | [Tell us][ak650] |
 | **AJAZZ AK980**<br><sub>without a screen</sub> | None | Not tested yet | [Tell us][ak980] |
 | **LangTu LT-104** | 160×80 | Not tested yet | [Tell us][lt104] |
+
+<!-- keyboards:recognized -->
+Keymotion also knows these keyboards by name from AJAZZ's own tools: AJAZZ AK980 V2 (calls itself “AK980” over USB), AJAZZ AK980 MAX, AJAZZ MK87 (calls itself “AJAZZ KEYBOARD” over USB), AJAZZ AK820 Pro (calls itself “AK820” over USB), AJAZZ AK820 MAX (calls itself “AK820MAX” over USB) and AJAZZ SK98. They aren't supported yet. Plug one in and Keymotion says which keyboard it is and offers to send its details, so it can be added.
+<!-- /keyboards:recognized -->
 
 Not on the list? Plug it in anyway and [tell us about it](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml). The [supported keyboards page](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) has what is known about each model, the keyboards that look alike but are different inside, and how a keyboard moves from **Not tested yet** to **Works**.
 

@@ -12,13 +12,19 @@ import ak980 from "../../../assets/keyboards/ajazz-ak980-pro.webp";
 
 Keymotion works with the **AJAZZ AK980 PRO**. Many keyboards are built on the same platform: the same kind of chip, the same command set and often the same vendor program, sold under different names. They could come next, but each one is added only after someone has tried it, because the details that keep a keyboard safe differ from model to model.
 
-## Tested and working
+## Tried, and in beta
 
 <Image src={ak980} alt="AJAZZ AK980 PRO" width={520} />
 
+{/* keyboards:table */}
 | Keyboard | USB cable | 2.4 GHz receiver | Bluetooth | Status |
 |---|---|---|---|---|
-| **AJAZZ AK980 PRO** | Everything | Typing, media keys, the knob, the battery level, the clock and lighting effects | Typing, media keys, the knob and the battery level | <span class="km-status" data-s="works">Works · tested</span> |
+| **AJAZZ AK980 PRO**, firmware 1.06 | Everything | Typing, media keys, the knob, battery level, lighting effects and keyboard clock | Typing, media keys, the knob and battery level | <span class="km-status" data-s="works">Works</span> |
+| **AJAZZ AK980 PRO**, firmware 3.01 | Beta: every feature, each one opened after a short test in the app | Typing, media keys, the knob | Typing, media keys, the knob and battery level | <span class="km-status" data-s="testing">Beta</span> |
+| **AJAZZ AK980 V2 PRO** | Beta: every feature, each one opened after a short test in the app | Nothing yet | Nothing yet | <span class="km-status" data-s="testing">Beta</span> |
+
+Saved over the USB cable, these keep working over the 2.4 GHz receiver and Bluetooth too: lighting effects, key mapping and macros.
+{/* /keyboards:table */}
 
 Shops sell this keyboard under more than one name. The one Keymotion is tested with came from AJAZZ's own store, listed as "AK980MAX … V2", with **AK980 V2** on the box. Over USB it gives SONiX as its maker and "AK980 PRO" as its name, and Keymotion recognizes it by that name. So the **AJAZZ AK980 V2** with the screen works too. A keyboard that calls itself "AJAZZ AK980 V2 PRO" over USB is another one inside: see [AK980 V2 PRO](#ak980-v2-pro-beta). Other AK980 versions, for example ones without the screen, may be different inside. Keymotion takes a keyboard for this one only if it gives that name and, when Keymotion checks it on connecting, is built the same way inside. Otherwise Keymotion sends nothing to it and offers **Send details** instead.
 
@@ -104,6 +110,10 @@ These keyboards appear to speak the same command set as the AK980 PRO, according
 | **AJAZZ AK650 / AK650 Pro** | 0.85 inch | Only the clock is known. | Not tested yet | [Tell us](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK650&model=AJAZZ+AK650) |
 | **AJAZZ AK980**, without a screen | None | Only the lighting is known. | Not tested yet | [Tell us](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+%28no+screen%29&model=AJAZZ+AK980+%28no+screen%29) |
 | **LangTu LT-104** | 160×80 | Same command family; measured by its author. | Not tested yet | [Tell us](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+LangTu+LT-104&model=LangTu+LT-104) |
+
+{/* keyboards:recognized */}
+Keymotion also knows these keyboards by name from AJAZZ's own tools: AJAZZ AK980 V2 (calls itself “AK980” over USB), AJAZZ AK980 MAX, AJAZZ MK87 (calls itself “AJAZZ KEYBOARD” over USB), AJAZZ AK820 Pro (calls itself “AK820” over USB), AJAZZ AK820 MAX (calls itself “AK820MAX” over USB) and AJAZZ SK98. They aren't supported yet. Plug one in and Keymotion says which keyboard it is and offers to send its details, so it can be added.
+{/* /keyboards:recognized */}
 
 Your keyboard isn't in the list? Plug it in anyway: if Keymotion offers **Send details**, [send us its details](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml).
 
