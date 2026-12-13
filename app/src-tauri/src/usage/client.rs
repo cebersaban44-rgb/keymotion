@@ -36,7 +36,6 @@ pub fn post_json(path: &str, json: &str) -> Result<Reply, String> {
 }
 
 /// GET `path`.
-#[allow(dead_code)] // the inbox (next step of stage 2)
 pub fn get(path: &str) -> Result<Reply, String> {
     sys::request(&format!("{}{path}", base_url()), None)
 }

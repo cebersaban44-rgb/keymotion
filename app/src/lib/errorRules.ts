@@ -72,6 +72,7 @@ const RULES: Rule[] = [
   [/not with the keyboard simulator/i, "err.sim.start"],
   // Writes refused before anything was sent (device.rs `WriteBlock`).
   [/more than one keyboard on the usb cable/i, "err.several"],
+  [/paused remotely for now/i, "err.paused"],
   [/another program is using the keyboard \(ajazz-driver\)/i, "err.conflict.ajazz"],
   [/another program is using the keyboard \(signalrgb\)/i, "err.conflict.signalrgb"],
   [/another program is using the keyboard \(openrgb\)/i, "err.conflict.openrgb"],
@@ -116,6 +117,7 @@ const RULES: Rule[] = [
  *  taken, a wrong file): the log records them as warnings ("action
  *  refused"), so real errors stand out in the diagnostics. */
 export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
+  "err.paused",
   "err.aa.reopenLater",
   "err.aa.otherKeyboard",
   "err.aa.notSane",
