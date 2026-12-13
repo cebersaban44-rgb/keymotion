@@ -404,6 +404,10 @@ pub enum Request {
         by: FeatureId,
         reply: Reply<StoredMacros>,
     },
+    /// Read the "AA" keyboard's keys and macros again and bring the records
+    /// up to it (reads only; nothing for an "04 xx" keyboard, whose records
+    /// are what the app wrote).
+    RereadKeyboard(Reply<()>),
     /// Describe an unsupported keyboard for a support request: its ids,
     /// names, collections and their report descriptors. Read-only: the
     /// descriptors come from Windows, nothing is sent to the keyboard.
@@ -463,6 +467,7 @@ impl Request {
             | Self::SyncClock(_)
             | Self::ApplyKeymap { .. }
             | Self::ApplyMacros { .. }
+            | Self::RereadKeyboard(_)
             | Self::DescribeUnsupported { .. }
             | Self::UploadScreen { .. }
             | Self::RestoreKeyboard { .. } => true,
@@ -777,6 +782,7 @@ pub fn list_keyboard_backups(dir: &std::path::Path, usb: Option<kb_core::aa::Usb
             reason: match b.reason {
                 backups::Reason::FirstConnect => KeyboardBackupReason::FirstConnect,
                 backups::Reason::BeforeRestore => KeyboardBackupReason::BeforeRestore,
+                backups::Reason::Changed => KeyboardBackupReason::Changed,
             },
             record_id: b.record_id.clone(),
             firmware: kb_devices::firmware_text(b.release),
@@ -1561,6 +1567,9 @@ impl Actor {
                 let _write = self.flash.begin(FlashWrite::Settings);
                 let _ = reply.send(self.apply_macros(slots, base));
             }
+            Request::RereadKeyboard(reply) => {
+                let _ = reply.send(self.reread_aa_contents());
+            }
             Request::DescribeUnsupported { id, reply } => {
                 let _ = reply.send(self.describe_unsupported(&id));
             }
@@ -1934,6 +1943,20 @@ impl Actor {
             }
         }
         Ok(stored)
+    }
+
+    /// [`Request::RereadKeyboard`].
+    fn reread_aa_contents(&mut self) -> Result<(), String> {
+        if self.aa_driver().is_none() {
+            return Ok(());
+        }
+        let read = self.with_command(|d| match d.aa_mut() {
+            Some(aa) => aa.reread_contents(),
+            None => Ok(()),
+        });
+        self.aa_synced = None;
+        self.sync_aa_records(false);
+        read
     }
 
     /// Write a keymap layer, then record it. The record changes only after
@@ -3650,6 +3673,27 @@ mod tests {
             assert_eq!(k.base.fixed, [b_led]);
             assert!(a.macros.models[RECORD].slots.iter().all(Option::is_none));
             assert_eq!(settings::load_macros(&dir.0).models[RECORD], a.macros.models[RECORD]);
+        }
+
+        #[test]
+        fn reading_the_keyboard_again_brings_the_records_up_to_it() {
+            use kb_core::keymap::LayerMap;
+            use kb_protocol::aa::keymap as aa_keymap;
+            let dir = TempDir::new("actor-reread");
+            let (mut a, sim) = actor(&dir.0, "");
+            let d = Sim::model().geometry.as_ref().unwrap().keys.iter().find(|k| k.id == "d").unwrap();
+            let before = a.keymaps.models[RECORD].clone();
+            // AJAZZ's tool sets D to B while Keymotion runs: the records
+            // don't know until the keyboard is read again (plan D4: the
+            // per-app profiles' copy to go back to).
+            aa_keymap::set_entry(&mut sim.state().keymap, d.aa.unwrap(), [aa_keymap::page::KEYBOARD, 0, 0x05, 0]);
+            assert_eq!(a.keymaps.models[RECORD], before);
+            call(&mut a, Request::RereadKeyboard).unwrap();
+            let k = &a.keymaps.models[RECORD];
+            assert_eq!(k.base.actions(), LayerMap::from([(d.led, KeyAction::key(0x05))]));
+            assert_ne!(k.source, before.source);
+            // Nothing was written.
+            assert!(sim.state().sent(kb_protocol::aa::cmd::SET_KEYMAP).is_empty());
         }
 
         #[test]

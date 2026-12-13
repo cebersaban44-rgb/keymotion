@@ -1422,7 +1422,7 @@ function mockKeyboards(): KeyboardInfo[] {
 const AA_LIMITS: KeyboardInfo["limits"] = {
   brightness: { min: 0, max: 5 },
   speed: { min: 0, max: 5 },
-  macroBudget: "aa512",
+  macroBudget: "aa",
   screen: { maxFrames: 140, provenFrames: 0, pageMs: 145 },
   keyActions: { disabled: false, holdMacro: false, doubleClick: false },
 };
@@ -1470,6 +1470,8 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
       battery: 100,
       charge: flags.has("charging") ? "charging" : null,
       screenMaxFrames: 146,
+      // Firmware 769: 2672 bytes, the editor one page (aa/macros.rs).
+      macroBytes: 624,
     },
     aaStatus: {
       readOnly,

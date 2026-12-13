@@ -234,9 +234,10 @@ pub enum MacroBudgetRule {
     /// "04 xx": `(steps + slots) × 8` bytes within `MacrosState.budget`.
     #[serde(rename = "ff13")]
     Ff13,
-    /// "AA": `(steps + slots) × 4` bytes within 512.
-    #[serde(rename = "aa512")]
-    Aa512,
+    /// "AA": `(steps + slots) × 4` bytes within `DeviceReport.macroBytes`
+    /// (512 until the keyboard reported).
+    #[serde(rename = "aa")]
+    Aa,
 }
 
 /// What a screen upload may hold on this keyboard.
@@ -380,6 +381,9 @@ pub enum KeyboardBackupReason {
     FirstConnect,
     /// Before a restore.
     BeforeRestore,
+    /// The keyboard held other keys, colours or macros than Keymotion last
+    /// saw on its model: another keyboard, or changes made elsewhere.
+    Changed,
 }
 
 /// A backup of an "AA" keyboard's settings (`keyboard_backups`).
@@ -468,6 +472,10 @@ pub struct DeviceReport {
     /// at most 140; 1 (a still picture) when a firmware other than 769
     /// reports none.
     pub screen_max_frames: Option<u32>,
+    /// Bytes of macro memory the macro editor may fill: the "AA"
+    /// keyboard's, at most one flash page after the table
+    /// (`kb_protocol::aa::macros::edit_capacity`).
+    pub macro_bytes: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
