@@ -166,7 +166,7 @@ node tools/check-vendor-files.mjs
 node tools/check-version.mjs
 ```
 
-**Uçtan uca** iş akışı uygulamayı klavye benzeticisiyle derler ve her senaryo için geçici bir ev klasörüyle bir kez çalıştırır; kullanıcının göreceğini denetler: yeni klavye yazılımındaki bilinen bir klavye, denenmemiş bir modelin kilitleri, tanınmayan bir klavye, klavye yanıt verirken ve uzaktayken 2.4 GHz alıcı, bağlı olmayan bir Bluetooth klavye. Uygulamaya dokunan PR'larda kısa senaryolar çalışır; her gece tam set ayrıca deneme hizmetine bir rapor gönderip yeniden siler. Kendiniz çalıştırmak için:
+**Uçtan uca** iş akışı uygulamayı klavye benzeticisiyle derler ve her senaryo için geçici bir ev klasörüyle bir kez çalıştırır; kullanıcının göreceğini denetler: yeni klavye yazılımındaki bilinen bir klavye, denenmemiş bir modelin kilitleri, tanınmayan bir klavye, klavye yanıt verirken ve uzaktayken 2.4 GHz alıcı, bağlı olmayan bir Bluetooth klavye. Uygulamaya dokunan PR'larda kısa senaryolar çalışır; develop'a her birleştirmede ve her gece tam set çalışır, ayrıca deneme hizmetine bir rapor gönderip yeniden siler. Kendiniz çalıştırmak için:
 
 ```bash
 pnpm --dir app tauri build --debug --no-bundle --features sim

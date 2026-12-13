@@ -4,8 +4,10 @@
 # (tools/e2e/run.mjs, tools/e2e/scenarios.mjs). No real keyboard exists on
 # the runner, and the app refuses to start the simulator in a release build.
 #
-# Pull requests run the short set; the nightly run takes every scenario,
-# including a report sent to the staging Worker and deleted again.
+# Pull requests run the short set. Every merge into develop and the nightly
+# run take every scenario, including a report sent to the staging Worker and
+# deleted again. (GitHub runs schedules from the default branch only, `main`,
+# so before a release the merges into develop are what run the full set.)
 #
 # Actions are pinned to commit SHAs, as in ci.yml.
 name: End-to-end
@@ -13,6 +15,14 @@ name: End-to-end
 on:
   pull_request:
     branches: [develop, main]
+    paths:
+      - "app/**"
+      - "crates/**"
+      - "Cargo.lock"
+      - "tools/e2e/**"
+      - ".github/workflows/e2e.yml"
+  push:
+    branches: [develop]
     paths:
       - "app/**"
       - "crates/**"
