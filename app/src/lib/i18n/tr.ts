@@ -269,7 +269,7 @@ export const tr: Messages = {
   "conn.cell.last": "Son okuma",
   "conn.cell.last.hint": "Kabloda pil okunamaz; son kablosuz okuma gösterilir.",
   "conn.cell.effectOnly": "Yalnız efekt",
-  "conn.note.live": "Canlı ışık ve kartlar odak zamanlayıcısını, sistem göstergelerini, hatırlatıcıları, takvimi ve çalan şarkıyı kapsar.",
+  "conn.note.live": "Canlı ışık ve ekran kartları odak zamanlayıcısını, sistem göstergelerini, hatırlatıcıları, takvimi ve çalan şarkıyı kapsar.",
   "conn.note.modes": "Ayarları yalnızca USB kabloyla değiştirebilirsiniz. Bunun için kabloyu takın ve arkadaki anahtarı USB konumuna alın.",
   "conn.note.modes.radio": "Işık efektini ve saati 2.4 GHz alıcıyla da değiştirebilirsiniz. Diğer ayarlar için kabloyu takın ve arkadaki anahtarı USB konumuna alın.",
   "err.firmware": "Bu klavyenin yazılımı tanınmadı, bu yüzden ona komut gönderilmedi.",
