@@ -2,6 +2,7 @@
 import type { FeatureId } from "./FeatureId";
 import type { FeatureStatus } from "./FeatureStatus";
 import type { FeatureWrite } from "./FeatureWrite";
+import type { UnlockStep } from "./UnlockStep";
 
 /**
  * One feature as the interface, the checks and the server read it
@@ -11,4 +12,4 @@ export type FeatureInfo = { id: FeatureId, writes: Array<FeatureWrite>,
 /**
  * The model capability (`Feature` in the bindings), if any.
  */
-needs: string | null, connections: Array<"usb" | "dongle" | "bluetooth">, guideStep: string | null, via: Array<FeatureId>, pages: Array<string>, docs: string | null, since: string, status: FeatureStatus, usage: boolean, nameKey: string, };
+needs: string | null, connections: Array<"usb" | "dongle" | "bluetooth">, guideStep: UnlockStep | null, via: Array<FeatureId>, pages: Array<string>, docs: string | null, since: string, status: FeatureStatus, usage: boolean, nameKey: string, };

@@ -28,6 +28,9 @@ export interface ReportRequest {
   /** What the Worker files it as; by default a problem, or an unsupported
    *  keyboard for a support request. */
   reportKind?: "problem" | "unsupported" | "firmware" | "crash" | "guide";
+  /** The keyboard's fingerprint (`UnsupportedKeyboard.fingerprint`), so
+   *  reports about the same model and firmware are put together. */
+  fingerprint?: string;
 }
 
 interface ReportStore {

@@ -76,4 +76,5 @@ export const OFFLINE_KEYBOARD: KeyboardInfo = {
   bleConnected: false,
   battery: null,
   geometry: ak980Geometry as GeometryInfo,
+  featureStates: [],
 };

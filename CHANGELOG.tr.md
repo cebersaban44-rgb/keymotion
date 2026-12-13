@@ -14,6 +14,37 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Eklenenler
 
+- **Kimsenin denemediği bir klavye adım adım açılır:** Keymotion'ı henüz
+  kimsenin denemediği bir klavyede (bugün AJAZZ AK980 V2 PRO) klavyeye yazan
+  her şey, canlı ışık dahil, başta kilitlidir; klavyedeki ayarları görmek
+  serbesttir. Yazacak sayfalar bir kilit ve **Denemeye başla** gösterir. Deneme
+  rehberi artık Keymotion'ın tanıyıp kimsenin denemediği her klavye ve
+  kimsenin denemediği bir klavye yazılımındaki bilinen klavye içindir: ne
+  olacağı, atlanamayan bir yedek, sonra yazmanın her yolu için bir adım (ışık
+  efektleri, canlı ışık, tuş başına renk, tuş atama, makrolar, ekran, saat,
+  yedekten geri yükleme). Her adım gösterildiği sürece yalnız kendi
+  özelliğinin kilidini açar; **Çalıştı** derseniz bilgisayarınızda açık kalır.
+  **Çalışmadı** ne olduğunu sorar; klavye yanlış davrandıysa yedeğini önerir.
+  **Vazgeç** hangi kilitlerin açık kaldığını söyler. **Sonuçları gönder** rapor
+  penceresini her şey yazılı olarak açar; **Gönder**'e basmadan hiçbir şey
+  gitmez. İnternetten gelen hiçbir şey bir özelliğin kilidini açamaz.
+- **Keymotion'ın tanımadığı ya da denemediği klavyeler için kartlar:**
+  Keymotion'ın tanımadığı bir klavye **Bu klavyeyi henüz tanımıyoruz** kartını
+  gösterir; AJAZZ'ın kendi klavye listesi onu tanıyorsa AJAZZ'ın verdiği adı
+  da söyler, **Bilgileri gönder** de oradadır (GitHub hesabı gerekmez). AJAZZ'ın
+  yeni klavyeleri gibi yapılmış bir klavyede ayrıca **Kimliğini oku** vardır:
+  yalnızca siz tıklarsanız Keymotion klavyeye bir kez kendisi hakkında ne
+  söylediğini sorar; hiçbir ayar değişmez. Kimsenin denemediği bir klavye
+  yazılımındaki bilinen bir klavye **Klavyenizde daha önce denemediğimiz bir
+  yazılım var** kartını, **Denemeye yardım et** ve **Bilgileri gönder** ile
+  gösterir. **Şimdi değil** kartı kaldırır; **Genel bakış**'ın yanındaki nokta
+  onu geri getirir.
+- **Kullanım verisi klavyeleri de sayar** (açıkken): görülen klavyeler (USB
+  kimlikleri, klavye yazılımı, bağlantısı, adı ve Windows'un modeli
+  tanımlayışının bir parmak izi), kullandığınız klavyede hangi özelliklerin
+  kullanılabildiği ve diğerlerinin neden kullanılamadığı, kullanamadığınız
+  bir özellik ve nedeni, deneme rehberindeki her cevap. Bkz. [gizlilik
+  politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/#kullanım-verisi).
 - **Düşük pil uyarısı:** kablo takılı değilken klavyenin pili %15'e indiğinde
   ve yeniden %5'te Keymotion bunu bir Windows bildirimiyle söyler. Saatin
   yanındaki simgesinde sarı bir nokta görünür; Genel bakış pil düzeyini sarı
@@ -58,7 +89,8 @@ ilgilendiren bir değişiklik bunu belirtir.
   kablosunda onunla çalışıyor: ışık efektleri ve tuş başına renk, canlı
   ışıklar, iki katmanda tuş atama, makrolar, ekrana resim, saat ve pil düzeyi.
   Keymotion'ı bu klavyede henüz kimse denemedi; bu yüzden **Bağlantı** ve
-  Genel bakış onu **Deneme aşamasında** diye işaretler ve Keymotion 3.01
+  Genel bakış onu **Deneme aşamasında** diye işaretler, yazmaları deneme
+  rehberi açana kadar kilitli kalır (yukarıda) ve Keymotion 3.01
   yazılımındaki özeni gösterir: yazabilmeden önce yedek, oturumun ilk
   yazmasından önce **Klavye yazılımı denenmedi** sorusu ve her kaydın geri
   okunması. Klavye ekranının kaç kare aldığını söylemiyorsa Keymotion
@@ -67,14 +99,14 @@ ilgilendiren bir değişiklik bunu belirtir.
   göndermez. Klavyenin bilgilerini gönderen
   [@MrFancyBugg](https://github.com/MrFancyBugg)'a teşekkürler.
 - **AK980 V2 PRO'da deneme rehberi:** isteğe bağlı deneme rehberi bu klavyede
-  de sunulur. Davet ve rehberin üstü klavyenin adını ve yazılım sürümünü
+  de sunulur. Kart ve rehberin üstü klavyenin adını ve yazılım sürümünü
   söyler; her klavye kendi cevaplarını saklar, böylece bir AK980 PRO ile bir
   AK980 V2 PRO'nun cevapları hiç karışmaz. Hoş geldiniz sayfası ikisini de
   **Desteklenen klavyeler** altında listeler.
 - **Yalnız 2.4 GHz alıcı takılıysa:** taktığınız şey Keymotion'ın tanımadığı
-  bir 2.4 GHz alıcıya benziyorsa **Bu klavye henüz desteklenmiyor** kartı
+  bir 2.4 GHz alıcıya benziyorsa **Bu klavyeyi henüz tanımıyoruz** kartı
   klavyeyi USB kablosuyla bağlamanızı, bağlantı anahtarı varsa onu USB
-  konumuna almanızı söyler; **Destek iste** de bunun bir alıcıya benzediğini
+  konumuna almanızı söyler; **Bilgileri gönder** de bunun bir alıcıya benzediğini
   not eder.
 
 ### Değişenler

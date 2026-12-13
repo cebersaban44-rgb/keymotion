@@ -1,10 +1,11 @@
 // node --test tools/aa-guide.test.mjs
-// The test guide for an "AA" keyboard on a firmware no one has tried yet
-// (the AK980 PRO on 3.01, the AK980 V2 PRO on 1.29; app/src/lib/
-// aaGuideRules.ts; Node runs the TypeScript file as it is): which keyboards
-// it is for, when the invitation shows, the progress kept on this computer
-// (each keyboard's apart), the checks Keymotion makes itself, and the
-// English text the user shares.
+// The test guide ("try and open", plan Konu 4) for a keyboard nobody tried
+// Keymotion with, or a firmware nobody tried, in any family (the AK980 V2
+// PRO, the AK980 PRO on 3.01; app/src/lib/aaGuideRules.ts; Node runs the
+// TypeScript file as it is): which keyboards it is for, when the card
+// shows, the progress kept on this computer (each keyboard's apart), the
+// checks Keymotion makes itself, and the English text the report window
+// sends.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -43,6 +44,15 @@ import {
   reportParts,
   sharedKeyboard,
   sharedText,
+  INTRO,
+  SCREENS,
+  UNLOCK_STEPS,
+  markShown,
+  restoreAfter,
+  screenNumber,
+  untested,
+  withCardBack,
+  workedUnlocks,
   withCurrent,
   withNote,
   withResult,
@@ -53,18 +63,30 @@ const ready = { aaOnCable: true, writable: true, laterNow: false, guideOpen: fal
 /** Every step answered with `result`. */
 const all = (result) => GUIDE_STEPS.reduce((p, s) => withResult(p, s, result), emptyProgress());
 
-test("nine steps, each with what it opens and what Keymotion checks itself", () => {
-  assert.deepEqual(GUIDE_STEPS, ["prepare", "connection", "effect", "live", "perKey", "keymap", "macros", "screen", "restore"]);
+test("the backup, then a step for each way of writing; ten screens with what will happen", () => {
+  assert.deepEqual(GUIDE_STEPS, ["prepare", "effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore"]);
+  assert.deepEqual([...UNLOCK_STEPS], GUIDE_STEPS.slice(1), "every step after the backup opens one way of writing");
   assert.equal(SUMMARY, 9);
+  assert.equal(SCREENS, 10, "what will happen, the backup and eight ways of writing");
+  assert.equal(screenNumber(INTRO), 1);
+  assert.equal(screenNumber(GUIDE_STEPS.length - 1), SCREENS);
   assert.equal(GUIDE_GO.prepare, null);
   assert.deepEqual(GUIDE_GO.effect, { page: "lighting", tab: "effects" });
   assert.deepEqual(GUIDE_GO.perKey, { page: "lighting", tab: "per-key" });
+  assert.deepEqual(GUIDE_GO.clock, { page: "connection", clock: true });
   assert.deepEqual(GUIDE_GO.restore, { page: "connection", backups: true });
-  // Nothing Keymotion could tell by itself: live lighting, the screen.
+  // Nothing Keymotion could tell by itself: live lighting, the screen, the clock.
   assert.equal(GUIDE_CHECK.live, null);
   assert.equal(GUIDE_CHECK.screen, null);
+  assert.equal(GUIDE_CHECK.clock, null);
   assert.equal(GUIDE_CHECK.prepare, "backup");
-  assert.equal(GUIDE_CHECK.connection, "writable");
+  // The registry's guide steps are these (crates/kb-features).
+  const features = JSON.parse(readFileSync(new URL("../app/src/bindings/features.json", import.meta.url), "utf8"));
+  for (const f of features) if (f.guideStep) assert.ok(UNLOCK_STEPS.includes(f.guideStep), f.id);
+  // Keyboards that misbehaved get the backup offered.
+  assert.equal(restoreAfter("stuck"), true);
+  assert.equal(restoreAfter("wrong"), true);
+  assert.equal(restoreAfter("nothing"), false);
 });
 
 test("the invitation: only an AA keyboard on the cable that takes writes", () => {
@@ -75,35 +97,51 @@ test("the invitation: only an AA keyboard on the cable that takes writes", () =>
   assert.equal(inviteShown(p, { ...ready, guideOpen: true }), false, "the guide is open");
 });
 
-test("the invitation: Not now twice, then only the Connection page", () => {
+test("the card: Not now puts it away, the dot brings it back", () => {
   let p = emptyProgress();
-  let r = answeredLater(p);
-  p = r.progress;
-  assert.equal(r.last, false);
-  assert.equal(inviteShown(p, { ...ready, laterNow: true }), false, "not again on this connection");
-  assert.equal(inviteShown(p, ready), true, "again at the next connection");
-  r = answeredLater(p);
+  assert.equal(markShown(p, true), false, "no dot while the card shows");
+  const r = answeredLater(p);
   p = r.progress;
   assert.equal(r.last, true);
   assert.equal(p.later, LATER_MAX);
-  assert.equal(inviteShown(p, ready), false, "never again");
-  assert.equal(answeredLater(p).progress.later, LATER_MAX, "the count stops");
+  assert.equal(inviteShown(p, ready), false, "put away");
+  assert.equal(markShown(p, true), true, "a dot beside the Overview");
+  assert.equal(markShown(p, false), false, "not for a keyboard the guide isn't for");
+  p = withCardBack(p);
+  assert.equal(inviteShown(p, ready), true, "back");
+  assert.equal(answeredLater(answeredLater(p).progress).progress.later, LATER_MAX, "the count stops");
 });
 
-test("the invitation: never after Don't show again, opening the guide or sharing", () => {
-  assert.equal(inviteShown({ ...emptyProgress(), never: true }, ready), false);
-  assert.equal(inviteShown({ ...emptyProgress(), opened: true }, ready), false);
+test("the card: never once sent or answered all through; still there after the guide was opened", () => {
+  assert.equal(inviteShown({ ...emptyProgress(), never: true }, ready), false, "1.3's Don't show again");
+  assert.equal(inviteShown({ ...emptyProgress(), opened: true }, ready), true, "opened but not finished");
   assert.equal(inviteShown({ ...emptyProgress(), shared: true }, ready), false);
+  assert.equal(inviteShown(all("worked"), ready), false, "every step answered");
+  assert.equal(markShown({ ...all("worked"), later: 1 }, true), false);
 });
 
 test("progress: answers, notes, where Next goes and where the guide opens", () => {
   let p = emptyProgress();
   assert.equal(guideState(p), "new");
-  assert.equal(nextAt(p), null, "Choose a result first");
+  assert.equal(p.at, INTRO, "what will happen first");
+  assert.equal(openAt(p), INTRO);
+  assert.equal(nextAt(p), 0, "then the backup");
+  p = { ...p, at: 0 };
+  assert.equal(nextAt(p), null, "the backup can't be skipped");
+  assert.equal(nextAt(p, true), 1, "once it is there");
   p = withResult(p, "prepare", "worked");
-  assert.equal(nextAt(p), 1);
+  p = { ...p, at: 1 };
+  assert.equal(nextAt(p), null, "Choose a result first");
+  p = withResult(p, "effect", "worked");
+  assert.equal(nextAt(p), 2);
   assert.equal(guideState(p), "partial");
-  assert.equal(answered(p), 1);
+  assert.equal(answered(p), 2);
+  assert.deepEqual(workedUnlocks(p), ["effect"]);
+  // What happened on a step that didn't work, kept only with that answer.
+  p = withResult(p, "macros", "failed", "stuck");
+  assert.equal(p.how.macros, "stuck");
+  p = withResult(p, "macros", "skipped");
+  assert.equal(p.how.macros, undefined);
   p = withNote(p, "prepare", "x".repeat(NOTE_MAX + 50));
   assert.equal(p.notes.prepare.length, NOTE_MAX);
   p = withNote(p, "prepare", "   ");
@@ -115,10 +153,10 @@ test("progress: answers, notes, where Next goes and where the guide opens", () =
   assert.equal(guideState({ ...p, shared: true }), "shared");
   // Left on the summary with a step unanswered (an older progress): the
   // first one without an answer.
-  const gap = { ...p, results: { ...p.results, keymap: undefined }, at: SUMMARY };
+  const gap = { ...p, results: { ...p.results, keymap: undefined }, at: SUMMARY, opened: true };
   delete gap.results.keymap;
   assert.equal(openAt(gap), GUIDE_STEPS.indexOf("keymap"));
-  assert.equal(openAt({ ...emptyProgress(), at: 3 }), 3, "where it was left");
+  assert.equal(openAt({ ...emptyProgress(), at: 3, opened: true }), 3, "where it was left");
   assert.equal(nextAt({ ...p, at: SUMMARY }), null);
   assert.equal(failedSteps(withResult(withResult(p, "macros", "failed"), "screen", "skipped")), 1);
 });
@@ -127,6 +165,7 @@ test("progress read back from storage: anything that doesn't fit is left out", (
   for (const raw of [null, undefined, 3, "x", [], { results: 5 }]) assert.deepEqual(parseProgress(raw), emptyProgress());
   const p = parseProgress({
     results: { prepare: "worked", effect: "maybe", nope: "worked", macros: "failed" },
+    how: { macros: "stuck", prepare: "stuck", live: "loud" },
     notes: { macros: "y".repeat(500), other: "z", live: 7 },
     checked: { effect: true, live: true, prepare: "yes" },
     at: 42,
@@ -136,6 +175,7 @@ test("progress read back from storage: anything that doesn't fit is left out", (
     shared: true,
   });
   assert.deepEqual(p.results, { prepare: "worked", macros: "failed" });
+  assert.deepEqual(p.how, { macros: "stuck" }, "only for a step that didn't work");
   assert.equal(p.notes.macros.length, NOTE_MAX);
   assert.deepEqual(Object.keys(p.notes), ["macros"]);
   assert.deepEqual(p.checked, { effect: true }, "only steps that have a check");
@@ -145,7 +185,7 @@ test("progress read back from storage: anything that doesn't fit is left out", (
   assert.equal(p.never, false);
   assert.equal(p.shared, true);
   // What JSON gives back is what was kept.
-  const kept = { ...all("skipped"), notes: { live: "ok" }, checked: { keymap: true }, at: 5, later: 1 };
+  const kept = { ...all("skipped"), notes: { live: "ok" }, how: {}, checked: { keymap: true }, at: 5, later: 1 };
   assert.deepEqual(parseProgress(JSON.parse(JSON.stringify(kept))), kept);
 });
 
@@ -153,7 +193,7 @@ test("Keymotion's own checks: only what happened, only while the guide was open"
   const since = 1_000;
   const facts = { backup: true, writable: true, readBack: { effect: 999, perKey: 1_000, keymap: null, macros: 2_000 } };
   assert.equal(checkHolds("backup", facts, since), true);
-  assert.equal(checkHolds("writable", { ...facts, writable: false }, since), false);
+  assert.equal(checkHolds("backup", { ...facts, writable: false }, since), false, "a keyboard that takes no writes");
   assert.equal(checkHolds("effect", facts, since), false, "saved before the guide opened");
   assert.equal(checkHolds("perKey", facts, since), true);
   assert.equal(checkHolds("keymap", facts, since), false, "never saved");
@@ -170,7 +210,7 @@ test("Keymotion's own checks: only what happened, only while the guide was open"
   assert.equal(checkShown(p, "macros", facts), false, "not noted yet");
   assert.equal(checkShown(p, "prepare", facts), true);
   assert.equal(checkShown(p, "prepare", null), false);
-  assert.equal(checkShown(p, "connection", { ...facts, writable: false }), false);
+  assert.equal(checkShown(p, "prepare", { ...facts, writable: false }), false);
   assert.equal(checkShown({ ...p, checked: { live: true } }, "live", facts), false);
 });
 
@@ -211,29 +251,33 @@ test("the report's parts the shared text takes: versions and the AA section only
     "  writes: allowed",
     "  saves read back as written since connected: effect, keymap",
   ]);
-  assert.deepEqual(reportParts("Keymotion diagnostics\r\nApp version: 1.0.0\r\n"), { app: "1.0.0", windows: null, aa: [] });
+  assert.deepEqual(parts.keyboards, ['  AJAZZ AK980 PRO (ajazz-ak980-pro), usb, firmware 3.01, product "AK980 PRO"']);
+  assert.deepEqual(reportParts("Keymotion diagnostics\r\nApp version: 1.0.0\r\n"), { app: "1.0.0", windows: null, aa: [], keyboards: [] });
 });
 
 test("the shared text: results, notes, checks, versions and the AA section; nothing else", () => {
   let progress = all("worked");
-  progress = withResult(progress, "macros", "failed");
+  progress = withResult(progress, "macros", "failed", "stuck");
   progress = withResult(progress, "screen", "skipped");
   progress = withNote(progress, "macros", "Typed half of it\nafter the cable came back");
-  const checks = { prepare: true, connection: true, effect: true, keymap: true, live: true };
-  const text = sharedText({ model: "AJAZZ AK980 PRO", firmware: "3.01", progress, checks, report: REPORT });
+  const checks = { prepare: true, effect: true, keymap: true, live: true };
+  const trial = { standing: "new-firmware", open: ["effect", "live"] };
+  const text = sharedText({ model: "AJAZZ AK980 PRO", firmware: "3.01", progress, checks, report: REPORT, trial });
   const lines = text.split("\n");
   assert.equal(lines[0], "Keymotion test guide: AJAZZ AK980 PRO, firmware 3.01");
-  assert.ok(lines.includes("1. Getting ready: worked. Checked by Keymotion: the backup from the first connection exists."), text);
-  assert.ok(lines.includes("3. Lighting effect: worked. Checked by Keymotion: an effect save read back as written."), text);
-  assert.ok(lines.includes("4. Live lighting: worked."), "a step without a check never claims one");
-  assert.ok(lines.includes("5. Per-key color: worked."), "a check that didn't happen isn't claimed");
-  assert.ok(lines.includes("7. Macros: didn't work. Note: Typed half of it after the cable came back"), text);
-  assert.ok(lines.includes("8. Screen (optional): skipped."), text);
+  assert.equal(lines[1], "Standing: a firmware nobody had tried. Open on this computer: effect, live.");
+  assert.ok(lines.includes("1. Backup: worked. Checked by Keymotion: the keyboard's backup exists and the keyboard takes writes."), text);
+  assert.ok(lines.includes("2. Lighting effect: worked. Checked by Keymotion: an effect save read back as written."), text);
+  assert.ok(lines.includes("3. Live lighting: worked."), "a step without a check never claims one");
+  assert.ok(lines.includes("4. Per-key color: worked."), "a check that didn't happen isn't claimed");
+  assert.ok(lines.includes("6. Macros: didn't work (the keyboard stopped responding). Note: Typed half of it after the cable came back"), text);
+  assert.ok(lines.includes("7. Screen (optional): skipped."), text);
+  assert.ok(lines.includes("8. Clock: worked."), text);
   assert.ok(lines.includes("App version: 1.3.0-beta.3"));
   assert.ok(lines.includes("Windows: Windows 11 Home 25H2 (build 26200.7171)"));
   assert.ok(text.includes('"AA" keyboard:\n  ajazz-ak980-pro.aa on USB 8039, firmware 3.01\n'), text);
   // Not the log (where a macro's text could be), the data files, the UI
-  // language or the keyboard list.
+  // language or the keyboard list (the "AA" section says more).
   for (const no of ["secret", "macros.json", "Data files", "UI language", "Last 2 log lines", "product"]) {
     assert.ok(!text.includes(no), `${no}:\n${text}`);
   }
@@ -244,8 +288,11 @@ test("the shared text: results, notes, checks, versions and the AA section; noth
 test("the shared text without an AA section, and never too long", () => {
   const short = sharedText({ model: "AJAZZ AK980 PRO", firmware: null, progress: emptyProgress(), checks: {}, report: "" });
   assert.ok(short.startsWith("Keymotion test guide: AJAZZ AK980 PRO, firmware unknown\n"));
-  assert.ok(short.includes("1. Getting ready: not answered."));
-  assert.ok(short.includes('"AA" keyboard:\n  not connected when this text was made\n'));
+  assert.ok(short.includes("1. Backup: not answered."));
+  assert.ok(short.includes("Keyboards:\n  not connected when this text was made\n"));
+  // A keyboard of the "04 xx" family: its line from the keyboard list.
+  const ff13 = sharedText({ model: "AJAZZ AK980 PRO", firmware: "1.07", progress: emptyProgress(), checks: {}, report: REPORT.split('"AA" keyboard:')[0] });
+  assert.ok(ff13.includes('Keyboards:\n  AJAZZ AK980 PRO (ajazz-ak980-pro), usb, firmware 3.01'), ff13);
   assert.ok(short.includes("App version: unknown"));
 
   // The longest notes and the backend's longest AA section (6,000
@@ -330,17 +377,16 @@ test("the shared text says when the keyboard was the simulator", () => {
 // ------------------------------------------------------ the AK980 V2 PRO
 
 const V2 = { modelId: "ajazz-ak980-v2-pro", model: "AJAZZ AK980 V2 PRO", firmware: "1.29" };
-const info = (protocol, connection, verified = false) => ({
-  protocol,
-  connection,
-  modes: [{ connection: "usb", features: [], verified }],
-});
+const info = (standing, connection = "usb") => ({ connection, trial: standing ? { standing } : null });
 
-test("the guide is for any AA keyboard on the cable on a firmware not tried yet, not one model", () => {
-  assert.equal(guideOffered(info("ajazz-aa", "usb")), true, "the AK980 PRO on 3.01, the AK980 V2 PRO on 1.29");
-  assert.equal(guideOffered(info("sonix-ff13", "usb", true)), false, "the AK980 PRO on 1.06");
-  assert.equal(guideOffered(info("ajazz-aa", "dongle")), false, "not on the cable");
-  assert.equal(guideOffered(info("ajazz-aa", "usb", true)), false, "a mode once tried on a keyboard");
+test("the guide is for any keyboard on the cable nobody tried, or on a firmware nobody tried", () => {
+  assert.equal(guideOffered(info("untested")), true, "the AK980 V2 PRO");
+  assert.equal(untested(info("untested")), true, "card C: locked until tried");
+  assert.equal(guideOffered(info("new-firmware")), true, "the AK980 PRO on 3.01, a 1.06 board on 1.07");
+  assert.equal(untested(info("new-firmware")), false, "card B: no lock");
+  assert.equal(guideOffered(info(null)), false, "the AK980 PRO on 1.06");
+  assert.equal(guideOffered(info("verified")), false);
+  assert.equal(guideOffered(info("untested", "dongle")), false, "not on the cable");
   assert.equal(guideOffered(null), false);
   assert.equal(guideOffered(undefined), false);
 });

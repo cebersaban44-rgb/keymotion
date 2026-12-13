@@ -1,0 +1,316 @@
+# "What AJAZZ says": keyboards AJAZZ's own tools know, by the USB ids and
+# name a keyboard reports, and the model codes its device information
+# (the "AA" family's `10` reply, bytes 14-15) carries (plan Konu 3.5, C3).
+#
+# Recognition only. Nothing here opens a write, a page or the test guide:
+# it gives the card for a keyboard Keymotion doesn't support a name people
+# know ("AJAZZ's own list calls this keyboard MK87"), and a report the
+# field "in AJAZZ's list: yes / no". A keyboard the model files drive is
+# never looked up here.
+#
+# Facts only from AJAZZ's own tools (its WebHID driver at ajazz.driveall.cn,
+# its web hub and their APIs), read on 5 and 12 Dec 2026 (notes:
+# research/yakalama-katalog-2026-12.md §4). A name AJAZZ gives several
+# keyboards on one id ("AJAZZ KEYBOARD" on 0x80C1) is left out, and so is
+# anything seen only in other projects. Checked again with every release;
+# Keymotion's Worker can serve a newer, signed copy between releases
+# (recognition.rs in the app).
+#
+# usb:   vid, pid, `product` (the USB product string, compared without
+#        case; leave it out only when AJAZZ gives the id one keyboard),
+#        AJAZZ's `name`, the `screen` size AJAZZ's driver uploads (none:
+#        no screen), the command `family` ("04", "aa", or "unknown" when
+#        AJAZZ's tools list both), `magnetic` (Hall-effect switches).
+# codes: a model code from the device information and AJAZZ's name for it.
+#        AJAZZ's driver names a receiver's settings after it, and three
+#        keyboards measured on real hardware matched (769 → 51, MK87 → 18,
+#        AK820 Pro 1.16 → 44).
+# makers: the maker code in the same reply (bytes 12-13).
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8009
+product = "AK980 PRO"
+name = "AK980 PRO"
+screen = [240, 135]
+family = "04"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8039
+product = "AK980 PRO"
+name = "AK980 PRO"
+screen = [240, 135]
+family = "aa"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8802
+product = "AJAZZ AK980 V2 PRO"
+name = "AK980 V2 PRO"
+screen = [240, 135]
+family = "aa"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8803
+product = "AJAZZ AK980 V2 PRO"
+name = "AK980 V2 PRO"
+screen = [240, 135]
+family = "aa"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8802
+product = "AK980 PRO"
+name = "AK980 PRO"
+screen = [240, 135]
+family = "aa"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8008
+product = "AK980"
+name = "AK980 V2"
+family = "aa"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8043
+product = "AK980 MAX"
+name = "AK980 MAX"
+family = "aa"
+magnetic = true
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8050
+product = "AK980 MAX"
+name = "AK980 MAX"
+family = "aa"
+magnetic = true
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8051
+product = "AK980 MAX"
+name = "AK980 MAX"
+family = "aa"
+magnetic = true
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8052
+product = "AK980 MAX"
+name = "AK980 MAX"
+family = "aa"
+magnetic = true
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8053
+product = "AK980 MAX"
+name = "AK980 MAX"
+family = "aa"
+magnetic = true
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8054
+product = "AK980 MAX"
+name = "AK980 MAX"
+family = "aa"
+magnetic = true
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8047
+product = "AJAZZ KEYBOARD"
+name = "MK87"
+screen = [240, 135]
+family = "aa"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8016
+product = "AJAZZ KEYBOARD"
+name = "MK87"
+family = "aa"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8009
+product = "AK820"
+name = "AK820 Pro"
+screen = [128, 128]
+family = "04"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x800A
+product = "AK820"
+name = "AK820 Pro"
+screen = [128, 128]
+family = "unknown"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x800A
+product = "820PRO"
+name = "AK820 Pro"
+screen = [128, 128]
+family = "aa"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8049
+product = "820PRO"
+name = "AK820 Pro"
+screen = [128, 128]
+family = "aa"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8099
+product = "AK820"
+name = "AK820 Pro"
+screen = [128, 128]
+family = "aa"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8019
+product = "AJAZZ KEYBOARD"
+name = "AK820 Pro"
+screen = [128, 128]
+family = "aa"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8033
+product = "AK820MAX"
+name = "AK820 MAX"
+family = "aa"
+magnetic = true
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8044
+product = "AK820MAX"
+name = "AK820 MAX"
+family = "aa"
+magnetic = true
+
+[[usb]]
+vid = 0x0C45
+pid = 0x8070
+product = "AK820MAX"
+name = "AK820 MAX"
+family = "aa"
+magnetic = true
+
+[[usb]]
+vid = 0x0C45
+pid = 0x809B
+product = "AK820MAX"
+name = "AK820 MAX"
+family = "aa"
+magnetic = true
+
+[[usb]]
+vid = 0x0C45
+pid = 0x80A0
+product = "AK820MAX"
+name = "AK820 MAX"
+family = "aa"
+magnetic = true
+
+[[usb]]
+vid = 0x0C45
+pid = 0x80B0
+product = "AK820MAX"
+name = "AK820 MAX"
+family = "aa"
+magnetic = true
+
+[[usb]]
+vid = 0x0C45
+pid = 0x80B1
+product = "AK820MAX"
+name = "AK820 MAX"
+family = "aa"
+magnetic = true
+
+[[usb]]
+vid = 0x0C45
+pid = 0x80B9
+product = "AK820MAX"
+name = "AK820 MAX"
+family = "aa"
+magnetic = true
+
+[[usb]]
+vid = 0x0C45
+pid = 0x800D
+product = "AJAZZ SK98"
+name = "SK98"
+family = "aa"
+
+[[usb]]
+vid = 0x0C45
+pid = 0x800F
+product = "AJAZZ SK98"
+name = "SK98"
+family = "aa"
+
+[[codes]]
+code = 51
+name = "AK980 PRO"
+
+[[codes]]
+code = 22
+name = "AK980 PRO"
+
+[[codes]]
+code = 102
+name = "AK980 PRO"
+
+[[codes]]
+code = 14
+name = "AK980 V2 PRO"
+
+[[codes]]
+code = 103
+name = "AK980 V2 PRO"
+
+[[codes]]
+code = 18
+name = "MK87"
+
+[[codes]]
+code = 42
+name = "MK87"
+
+[[codes]]
+code = 44
+name = "AK820 Pro"
+
+[[codes]]
+code = 17
+name = "AK820 Pro"
+
+[[codes]]
+code = 12
+name = "AK820 MAX"
+
+[[codes]]
+code = 109
+name = "SK98"
+
+[[codes]]
+code = 84
+name = "SK98"
+
+[[makers]]
+code = 1
+name = "AJAZZ"

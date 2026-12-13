@@ -8,7 +8,7 @@ import { Reporting } from "./components/Reporting";
 import { Sidebar } from "./components/Sidebar";
 import { UnsavedDialog } from "./components/UnsavedDialog";
 import { SafetyDialogs, useSafetyDialogOpen } from "./components/SafetyDialogs";
-import { GuidePanel } from "./components/TestGuide";
+import { GuidePanel, PageTrialNote } from "./components/TestGuide";
 import {
   cancelQuit,
   closeWindow,
@@ -452,12 +452,15 @@ export default function App() {
             >
               {/* A new version found by the daily look (or downloading). */}
               <UpdateStrip />
+              {/* A model nobody tried: the first feature of this page that
+                  waits for the test guide. */}
+              <PageTrialNote page={page} kb={kb} />
               {/* A page that fails to draw leaves the sidebar usable. */}
               <ErrorBoundary>{content()}</ErrorBoundary>
             </motion.div>
           </AnimatePresence>
         </main>
-        {/* The test guide of an "AA" keyboard, beside every page while it is open. */}
+        {/* The test guide, beside every page while it is open. */}
         <GuidePanel />
       </div>
       <ScreenUploadToast />

@@ -21,7 +21,7 @@ A new feature, keyboard command or connection mode is agreed in a discussion fir
 | `writes` | Where it writes on the keyboard: `flash` (settings memory), `live` (RAM frames), `screen` (the screen's memory), `clock`. Empty if it writes nothing. |
 | `needs` | The model capability it needs (`lighting`, `keymap`, `screen`…; see [Supporting another keyboard](/keymotion/developers/adding-a-keyboard/)). Empty for features that only combine others, such as profiles. |
 | `connections` | Where the app offers it: `usb`, `dongle`, `bluetooth`. The model's capabilities in each mode narrow it further. |
-| `guide_step` | The step of the guided test that unlocks it on a keyboard nobody has tested (`GUIDE_STEPS` in `aaGuideRules.ts`). |
+| `guide_step` | The step of the guided test that unlocks it on a keyboard nobody has tested (`UnlockStep`; the guide's `GUIDE_STEPS` in `aaGuideRules.ts`). On such a keyboard the backend refuses a write until its step is open: the lock follows what a request writes (an effect, per-key colours, the keymap, macros, the screen, live frames, the clock, a restore), so a feature that writes in two ways needs both steps. |
 | `via` | Features it writes through. Their locks and guide steps apply too. |
 | `pages` | The pages it lives on (`PageId` in `store.ts`). |
 | `docs` | Its user guide page, `site/src/content/docs/guide/<slug>.mdx`. |
@@ -38,7 +38,7 @@ A new feature, keyboard command or connection mode is agreed in a discussion fir
 
 2. Add its name, `feature.<id>`, to `en.ts` and `tr.ts`. Russian and Chinese follow (until then they show English).
 
-3. If it writes to the keyboard, give it a `guide_step`, or list in `via` the features it writes through. Writing only the clock needs neither.
+3. If it writes to the keyboard, give it a `guide_step`, or list in `via` the features it writes through. A new way of writing (not one of the `UnlockStep`s) needs a new step: the enum, the guide's step and its texts, and the lock in `device.rs`.
 
 4. Write its user guide page in English and Turkish. The maintainer adds Russian and Chinese.
 
