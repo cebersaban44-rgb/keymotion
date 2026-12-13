@@ -623,6 +623,7 @@ export const en = {
   "clock.auto": "Sync on connect",
   "clock.autoHint": "When the keyboard connects over USB, at most once a day",
   "clock.autoHint.radio": "When the keyboard connects over USB or the 2.4 GHz receiver, at most once a day",
+  "clock.radio.silent": "Your keyboard doesn't answer through the receiver, so the clock can't be synced right now. Turn the keyboard on or set its switch to 2.4G.",
   "clock.note": "Sets the clock on the keyboard's screen to your PC's time. Syncing switches the screen to the clock page.",
   "clock.note.aa": "Sets the clock on the keyboard's screen to your PC's time.",
   "clock.needsUsb": "To sync, connect the cable and set the switch on the back to the middle.",

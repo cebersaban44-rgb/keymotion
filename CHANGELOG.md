@@ -22,8 +22,12 @@ are only on GitHub. A change that concerns only one of them says so.
   dot once it answers, **no answer** when it is turned off, too far away or
   set to another connection. Keymotion asks again by itself when the
   keyboard connects. While it answers, you see its battery level, read
-  every minute, and its firmware version. Other settings still need the USB
-  cable for now. Thanks to [@Extrautior](https://github.com/Extrautior),
+  every minute, and its firmware version, and the keyboard clock and the
+  lighting effects work through the receiver too: **Sync now** and **Sync on
+  connect** on the Connection page, and **Save to keyboard** on the Lighting
+  page's Effects tab. Both were checked on our own keyboard. Per-key colors,
+  key mapping, macros, the screen and live lights still need the USB cable.
+  Thanks to [@Extrautior](https://github.com/Extrautior),
   whose 2.4 GHz measurements (pull request #242) were the starting point;
   each command was measured again on our own keyboard.
 - **Keyboard settings:** a new card on the Connection page sets how soon the

@@ -6,7 +6,8 @@
     ],
     "needs": "lighting",
     "connections": [
-      "usb"
+      "usb",
+      "dongle"
     ],
     "guideStep": "effect",
     "via": [],
@@ -205,7 +206,8 @@
     ],
     "needs": "clock",
     "connections": [
-      "usb"
+      "usb",
+      "dongle"
     ],
     "guideStep": "clock",
     "via": [],

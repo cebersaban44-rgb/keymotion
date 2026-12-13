@@ -20,7 +20,11 @@ ilgilendiren bir değişiklik bunu belirtir.
   **2.4 GHz alıcı**, kapalıyken, uzaktayken ya da başka bir bağlantıdayken
   **yanıt yok**. Klavye bağlanınca Keymotion kendiliğinden yeniden soruyor.
   Klavye yanıt verirken pil düzeyi (dakikada bir okunur) ve klavye yazılımının
-  sürümü görünüyor. Diğer ayarlar şimdilik USB kablosuyla. 2.4 GHz ölçümleriyle
+  sürümü görünüyor; klavye saati ve ışık efektleri de alıcı üzerinden
+  çalışıyor: Bağlantı sayfasında **Şimdi eşitle** ve **Bağlanınca eşitle**,
+  Işıklar sayfasının Efektler sekmesinde **Klavyeye kaydet**. İkisi de kendi
+  klavyemizde denendi. Tuş başına renk, tuş atama, makrolar, ekran ve canlı
+  ışıklar için yine USB kablosu gerekiyor. 2.4 GHz ölçümleriyle
   (#242 numaralı katkısı) başlangıç noktası olan
   [@Extrautior](https://github.com/Extrautior)'a teşekkürler; her komut kendi
   klavyemizde yeniden ölçüldü.

@@ -18,7 +18,7 @@ The first card names the connection, **USB cable**, **2.4 GHz receiver** or **Bl
 |---|---|
 | USB cable | **Every feature of the app is available.** |
 | 2.4 GHz receiver, while Keymotion asks the keyboard | **Asking your keyboard through the receiver…** |
-| 2.4 GHz receiver, the keyboard answers | **Your keyboard is connected to the receiver and answers. The battery level is read over this connection. For lighting, keys and the screen, use the USB cable.** |
+| 2.4 GHz receiver, the keyboard answers | **Your keyboard is connected to the receiver and answers. The battery level, the clock and lighting effects work over this connection too. For per-key colors, key mapping, macros and the screen, use the USB cable.** |
 | 2.4 GHz receiver, the keyboard doesn't answer | **The receiver is plugged in, but your keyboard doesn't answer. It may be turned off or too far away, or the switch on its back isn't set to 2.4G. Keymotion notices on its own when the keyboard connects.** |
 | Bluetooth | **Your keyboard works, and what you saved over the cable is in force. Only the battery level is read over this connection; to change settings, connect the cable.** |
 
@@ -41,12 +41,13 @@ The table lists what Keymotion can do over the USB cable, the 2.4 GHz receiver a
 - A check mark means **Available**, a dash means **Not available**.
 - **What's saved works** means Keymotion can't change it over that connection, but what you saved on the keyboard over the cable was seen to stay in force there (so far: key assignments, over 2.4 GHz and Bluetooth).
 - **Last reading** in the battery row means that, over the cable, Keymotion shows the last battery level it read over Bluetooth or through the 2.4 GHz receiver.
+- **Effects only** in the lighting row means that, through the 2.4 GHz receiver, Keymotion can save the built-in lighting effects, but not per-key colors.
 
-Under the table, notes say that live lighting and cards cover the focus timer, system gauges, reminders, the calendar and now playing, what **What's saved works** means, and that settings can be changed only over the USB cable, with the switch on the back in the middle.
+Under the table, notes say that live lighting and cards cover the focus timer, system gauges, reminders, the calendar and now playing, and what **What's saved works** means. The last note says where settings can be changed: **Lighting effects and the clock can be changed over the 2.4 GHz receiver too. For everything else, connect the cable and set the switch on the back to the middle.**
 
 ### Over Bluetooth
 
-Bluetooth carries no settings to the keyboard: nothing can be written or read over it but the battery level. The **Lighting**, **Key mapping**, **Macros** and **Screen** pages open without a lock and say **Can't be changed over Bluetooth** and **To change it, connect the cable and set the switch on the back to USB.** **Key mapping** also says that the key assignments saved on the keyboard work over Bluetooth too. Pages that light the keys live (focus timer, system gauges, music mode, reminders) say **Not on this connection** and ask you to switch to the cable; their settings stay ready.
+Bluetooth carries no settings to the keyboard: nothing can be written or read over it but the battery level. The **Lighting**, **Key mapping**, **Macros** and **Screen** pages open without a lock and say **Can't be changed over Bluetooth** and **To change it, connect the cable and set the switch on the back to USB.** On the **Effects** tab of **Lighting**, it says **To change it, connect the cable or switch to 2.4 GHz.** instead. **Key mapping** also says that the key assignments saved on the keyboard work over Bluetooth too. Pages that light the keys live (focus timer, system gauges, music mode, reminders) say **Not on this connection** and ask you to switch to the cable; their settings stay ready.
 
 <Aside type="note" title="On firmware 3.01 (beta)">
 With AJAZZ's firmware 3.01, **Firmware** shows 3.01, marked **In beta**, with a note that this support is new. Under it, **Test guide** says how far you got with the [test guide](/keymotion/help/keyboards/#the-test-guide), and **Open the guide** opens it. The keyboard reports its battery over the cable, so the details also show **Battery** and the battery level is available over the cable too. Under **Keyboard backups**, the page lists the backups Keymotion saved of the keyboard: see [The keyboard's backup on firmware 3.01](/keymotion/help/recovery/#the-keyboards-backup-on-firmware-301). The **Keyboard clock** card doesn't say that syncing switches the screen to its clock page: on this firmware, that isn't known. The AK980 V2 PRO shows the same, with its firmware 1.29. Nobody has tried Keymotion on one yet, so **Test guide** also lists what is unlocked on it, and until the guide unlocks them, **Sync now** and restoring a backup say **Not tried on this keyboard yet**: see [A keyboard nobody has tried yet](/keymotion/help/keyboards/#a-keyboard-nobody-has-tried-yet).
@@ -58,10 +59,10 @@ The keyboard's screen has a clock page. The **Keyboard clock** card keeps it rig
 
 - The card says how long ago the clock was synced, or **Not synced yet**. Point at it to see the exact date and time.
 - **Sync now** sets the keyboard's clock to your computer's time. Syncing also switches the keyboard's screen to its clock page.
-- **Sync on connect** syncs by itself when the keyboard connects over USB, at most once a day. It is on at first.
+- **Sync on connect** syncs by itself when the keyboard connects over USB or the 2.4 GHz receiver, at most once a day. It is on at first.
 - On a firmware version that hasn't been tested with Keymotion, the clock waits for your go-ahead: Keymotion asks **Untested firmware**, as it does before saving, and sets the clock only after **Continue**.
 
-Over the 2.4 GHz receiver or Bluetooth, the card says **To sync, connect the cable and set the switch on the back to the middle.** and **Sync now** can't be clicked.
+Over the 2.4 GHz receiver, the card works as over the cable while the keyboard answers behind the receiver. Over Bluetooth, the card says **To sync, connect the cable and set the switch on the back to the middle.** and **Sync now** can't be clicked.
 
 ## Keyboard settings
 

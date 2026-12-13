@@ -102,7 +102,9 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
         !usb && (
           <ConnectionNote
             kb={kb}
-            feature="lighting.effect"
+            // Over the receiver the effects are offered but per-key colors
+            // are not: the note follows the tab.
+            feature={tab === "effects" ? "lighting.effect" : "lighting.per-key"}
             fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("light.needsUsb")} data="usb" />}
           />
         )

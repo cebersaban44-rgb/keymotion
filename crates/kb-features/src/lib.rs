@@ -325,11 +325,13 @@ const fn spec(id: FeatureId) -> FeatureSpec {
 
 /// Every feature. Order is the order of the interface and the guide.
 pub const REGISTRY: &[FeatureSpec] = &[
-    // Over the 2.4 GHz receiver (`05 10`) once it is verified on the
-    // reference keyboard (K4); until then the cable only.
+    // Over the 2.4 GHz receiver too (`05 10`): verified on the reference
+    // keyboard behind its receiver on 2026-12-13 (K4: two effects seen on
+    // the keys, read back on the cable).
     FeatureSpec {
         writes: &[Flash],
         needs: Some(Capability::Lighting),
+        connections: &[Usb, Dongle],
         guide_step: Some(UnlockStep::Effect),
         pages: &["lighting"],
         docs: Some("lighting"),
@@ -405,11 +407,13 @@ pub const REGISTRY: &[FeatureSpec] = &[
         row: Some(Row::Live),
         ..spec(FeatureId::ScreenLive)
     },
-    // Over the 2.4 GHz receiver (`0C 10`) once it is verified on the
-    // reference keyboard (K4); until then the cable only.
+    // Over the 2.4 GHz receiver too (`0C 10`): verified on the reference
+    // keyboard behind its receiver on 2026-12-13 (K4: 12:34, then the PC's
+    // time, seen on the screen).
     FeatureSpec {
         writes: &[WClock],
         needs: Some(Capability::Clock),
+        connections: &[Usb, Dongle],
         guide_step: Some(UnlockStep::Clock),
         pages: &["overview", "connection"],
         docs: Some("overview"),

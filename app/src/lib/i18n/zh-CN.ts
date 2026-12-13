@@ -604,6 +604,7 @@ export const zhCN: Partial<Messages> = {
   "clock.auto": "连接时同步",
   "clock.autoHint": "键盘通过 USB 连接时同步，每天最多一次",
   "clock.autoHint.radio": "键盘通过 USB 或 2.4G 接收器连接时同步，每天最多一次",
+  "clock.radio.silent": "键盘没有通过接收器响应，现在无法同步时钟。请打开键盘，或将开关拨到 2.4G。",
   "clock.note": "将键盘屏幕上的时钟设为电脑的时间。同步会让屏幕切换到时钟页。",
   "clock.note.aa": "将键盘屏幕上的时钟设为电脑的时间。",
   "clock.needsUsb": "如需同步，连接数据线，并将键盘背面的开关拨到中间。",

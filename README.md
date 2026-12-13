@@ -64,9 +64,9 @@ Keymotion is tested on the AJAZZ AK980 PRO. Other keyboards built on the same pl
 
 | | Keyboard | USB cable | 2.4 GHz receiver | Bluetooth |
 |---|---|---|---|---|
-| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="AJAZZ AK980 PRO"> | **AJAZZ AK980 PRO**<br>also sold as AK980 V2 | Everything | Typing, media keys and the knob | Typing, media keys, the knob and the battery level |
+| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="AJAZZ AK980 PRO"> | **AJAZZ AK980 PRO**<br>also sold as AK980 V2 | Everything | Typing, media keys, the knob, the battery level, the clock and lighting effects | Typing, media keys, the knob and the battery level |
 
-Settings travel over the USB cable: that is how the keyboard is built.
+Most settings travel over the USB cable.
 
 > [!NOTE]
 > AJAZZ's newest firmware for the AK980 PRO, 3.01 ("AK980 Led v2 Firmware 769"), uses a different set of commands. Keymotion supports it in beta over the USB cable: the support is new and still being tested, and an optional [test guide](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/#the-test-guide) in the app helps us check it. AJAZZ offers no way back to the older firmware, so don't install it just for Keymotion. [More in the FAQ](https://cebersaban44-rgb.github.io/keymotion/help/faq/#should-i-install-ajazzs-newest-firmware).

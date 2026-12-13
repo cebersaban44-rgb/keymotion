@@ -24,13 +24,13 @@ Several of these commands write the keyboard's permanent memory. Don't send them
 
 ## Identity and connection modes
 
-A switch on the back picks the connection. From left to right it reads **2.4G · USB · BT**; USB is the middle position. Settings travel over the USB cable; through the 2.4 GHz receiver the app reads the battery level ([The 2.4 GHz receiver](#the-24-ghz-receiver)).
+A switch on the back picks the connection. From left to right it reads **2.4G · USB · BT**; USB is the middle position. Settings travel over the USB cable; through the 2.4 GHz receiver the app reads the battery level, sets the clock and saves the built-in lighting effect ([The 2.4 GHz receiver](#the-24-ghz-receiver)).
 
 | Mode | How Windows sees it | What Keymotion does |
 |---|---|---|
 | USB cable | VID `0C45`, PID `8009`. Manufacturer string `SONiX`, product string `AK980 PRO`. | Everything. The app matches VID, PID, the USB bus and "AK980 PRO" in the product name. |
 | Bluetooth | Name `AK980 PRO-1`; the suffix is the Bluetooth channel. PnP ID: VID `0C45`, PID `FEFE`, version `0x0138`. | Reads the battery level. There is no vendor channel over Bluetooth. |
-| 2.4 GHz receiver | VID `0C45`, PID `FEFE` on the USB bus, product string `AJAZZ AK980 PRO 2.4G`, with a vendor collection on usage page `FF60` (interface `MI_03`). Measured here. | Asks the keyboard behind it whether it answers, then reads its wired IDs, its firmware version and its battery level. Nothing else is sent. |
+| 2.4 GHz receiver | VID `0C45`, PID `FEFE` on the USB bus, product string `AJAZZ AK980 PRO 2.4G`, with a vendor collection on usage page `FF60` (interface `MI_03`). Measured here. | Asks the keyboard behind it whether it answers, then reads its wired IDs, its firmware version and its battery level. Writes the clock and the built-in lighting effect. Nothing else is sent. |
 
 The receiver and Bluetooth share `0C45:FEFE`, so the app tells them apart by bus (a test holds both at once). Windows lists the Bluetooth collections only while the keyboard is connected; the paired device stays, and its "connected" property (`System.Devices.Aep.IsConnected`) drops when the keyboard goes to another channel (Fn+W/E), sleeps or is switched off. The app follows that property through Windows' device watcher events, not by polling. The receiver shows up whether or not the keyboard is on, so the app asks the keyboard behind it; when the keyboard is connected over Bluetooth, the app shows that connection. Windows reports the firmware version only over the cable; over the receiver or Bluetooth it reports the radio's own version. Through the receiver the app asks the keyboard for its own (`02 00`).
 
@@ -210,21 +210,23 @@ The receiver that comes with the keyboard carries a small command set of its own
 
 - **Identity (K3).** On the USB bus the receiver is `0C45:FEFE` with the product string `AJAZZ AK980 PRO 2.4G`. Other makers' receivers, and AJAZZ's own for other boards, report the same IDs, so the app checks the name as on the cable.
 - **Reports (K3, from the receiver's descriptor).** The command collection, interface `MI_03` on usage page `FF60`, has 32-byte input and output reports, no report ID and no feature report. Windows adds a zero report ID in front, so a buffer is 33 bytes.
-- **Frame (K3 for the two reads, K0 for the payload of writes).** `CMD LEN 00`, then `LEN` payload bytes, then zeros, and at buffer offset 32 the byte sum (modulo 256) of the 32 bytes before it, the zero report ID included.
+- **Frame (K3 for the two reads, K4 for the two writes).** `CMD LEN 00`, then `LEN` payload bytes, then zeros, and at buffer offset 32 the byte sum (modulo 256) of the 32 bytes before it, the zero report ID included.
 - **Who answers (K3).** The reply echoes `CMD LEN`. It is the keyboard that answers, not the receiver: with the keyboard on the cable or on Bluetooth, nothing comes back. A reply takes 11–13 ms as a rule, and up to about a second from an idle keyboard. The first request after a pause is sometimes lost, so a request that gets no reply within 1.2 seconds is sent once more. A keyboard whose screen has gone dark still answers.
 - **`02 00`, who is behind the receiver (K3).** The reply carries the keyboard's wired IDs and firmware at bytes 7–12 of the report, little-endian: `45 0C 09 80 06 01` is `0C45:8009`, firmware 1.06. The app shows this firmware, not the receiver's.
 - **`20 01`, the battery level (K3).** The percentage is at byte 3 of the report; it matched the keyboard's screen at 100 %. 0 means unknown. Whether byte 2 tells charging is still open: it read 0 with a full battery on the charger.
 - **Join notice (K3).** When the keyboard joins the radio, the receiver's `FFFF` collection (`MI_02`, report `05`) sends `05 A6 FF 01`. Nothing comes when it leaves.
-- **Writes (K0).** The clock (`0C 10`) and the lighting effect (`05 10`) carry the same 16 bytes as the cable's `04 28` and `04 13` packets, with the `AA 55` trailer at payload bytes 14–15; the second command byte is the payload length. This comes from Extrautior's [pull request #242](https://github.com/cebersaban44-rgb/keymotion/pull/242). Until each write is verified on our keyboard (K4), the feature registry keeps it off over the receiver.
+- **Writes (K4).** The clock (`0C 10`) and the lighting effect (`05 10`) carry the same 16 bytes as the cable's `04 28` and `04 13` packets, with the `AA 55` trailer at payload bytes 14–15; the second command byte is the payload length. This first came from Extrautior's [pull request #242](https://github.com/cebersaban44-rgb/keymotion/pull/242) (K0). Both writes were verified on our keyboard on firmware 1.06 on 13 December 2026. The clock was set to 12:34, then to the PC's time, and the keyboard's screen showed each. A static green effect, then a rainbow wave at brightness 3, showed on the keys; read back over the cable (`04 F5`), the key colors matched the scale of brightness 3, and the effect stayed after switching 2.4G → Bluetooth → USB. Each write was answered within about 30 ms with its echo, `0C 10` or `05 10`, an all-zero payload and a correct checksum.
 
 How the app uses it:
 
 - It asks `02 00` when the receiver appears, and again while the keyboard doesn't answer: after 30 seconds, 1 minute, 2 minutes, then every 5 minutes. The join notice makes it ask at once. No reply after the second attempt counts as no answer.
 - While the keyboard answers, it reads `20 01` every minute, or every 5 minutes during a game session.
 - It asks only when exactly one receiver is plugged in and the keyboard isn't on the cable too: with the keyboard on USB nothing would answer, and with two receivers it couldn't tell which one answered. While another program that talks to the keyboard is open, it waits.
-- `kb dongle-info` and `kb dongle-battery` send the two reads by hand, with Keymotion closed. `kb dongle-clock` and `kb dongle-effect` send the two writes for their supervised verification and need `--yes`.
+- It writes the clock (`0C 10`) on **Sync now**, and by itself when the keyboard starts answering and a sync is due (**Sync on connect**, at most once a day). It writes the effect (`05 10`) on **Save to keyboard** on the Lighting page's Effects tab. Nothing live goes through the receiver: no per-key table, no live frames, no color read-back.
+- A write goes only to a keyboard that answered `02 00` as `0C45:8009`, the model's wired IDs, and only for a feature in the receiver mode's `verified_features` (`["lighting.effect", "clock"]` in `crates/kb-devices/models/ajazz-ak980-pro.toml`) on a firmware in its `verified_firmware` (`[0x0106]`). On any other firmware the write waits for the user's yes for the session, as on the cable. At most 200 writes a day go through the receiver, two effects go at least 2 seconds apart, and nothing is sent while another program that talks to the keyboard, such as AJAZZ's driver, is open.
+- `kb dongle-info` and `kb dongle-battery` send the two reads by hand, with Keymotion closed. `kb dongle-clock` and `kb dongle-effect` send the two writes by hand, as in the verification above, and need `--yes`.
 
-Only these four commands exist in the code. Reset commands (`0F`, `1F`, `50`, `51`), pairing, mode changes and the receiver's own update path have no constructor, and `kb_protocol::receiver::guard`, run right before any frame goes to the receiver, refuses any frame that isn't one of the four with exactly the values its encoder produces. On top of that, a write would go only to a keyboard that answered `02 00` with the model's wired IDs, with at least 2 seconds between two effects and at most 200 writes a day.
+Only these four commands exist in the code. Reset commands (`0F`, `1F`, `50`, `51`), pairing, mode changes and the receiver's own update path have no constructor, and `kb_protocol::receiver::guard`, run right before any frame goes to the receiver, refuses any frame that isn't one of the four with exactly the values its encoder produces.
 
 Thank you to Extrautior, whose pull request laid the groundwork for 2.4 GHz support; it was closed, and the receiver code in Keymotion is the project's own, written after measuring the receiver here.
 
@@ -237,6 +239,7 @@ Thank you to Extrautior, whose pull request laid the groundwork for 2.4 GHz supp
 | Keymap layer saved | 608–631 ms |
 | Macros saved (9 pages) | 600 ms |
 | Clock set | about 250 ms |
+| Clock or effect through the 2.4 GHz receiver | echoed within about 30 ms |
 | Screen page | first about 283 ms, then about 143 ms |
 | Live frame stream | 29.5 frames a second with 2 ms between packets; the app sends 20 a second |
 | Frame refusals | about 1 in 100 live frames |
@@ -254,7 +257,7 @@ In the "04 xx" family these are refused in the code, whatever the caller asks fo
 | Feature reads on the screen channel, and screen pages sent as SET_REPORT | On related keyboards, a feature read locked the firmware until power was removed, and pages sent as SET_REPORT crashed it. Pages always go as output reports, and `kb-transport` refuses GET_FEATURE on `FF68`. |
 | `04 F0` after a screen upload | Other projects report that it restarts the animation and the upload doesn't stay. The upload is closed with `04 02` only. |
 | Uploads over 140 frames or 2,215 pages | On an AULA F108 Pro, an animation past its limit overwrote the keyboard's menu graphics for good. The largest upload measured here is 135 frames. |
-| Any command to the 2.4 GHz receiver other than its four, and its two writes for now | Only the two reads have been measured through it here. Resets, pairing, mode changes and the receiver's update path have no constructor, and the writes stay off until verified: [The 2.4 GHz receiver](#the-24-ghz-receiver). |
+| Any command to the 2.4 GHz receiver other than its four: two reads and two writes | Each of the four was measured or verified through it here: the two reads at K3, the two writes at K4. Resets, pairing, mode changes and the receiver's update path have no constructor: [The 2.4 GHz receiver](#the-24-ghz-receiver). |
 
 ## The "AA" family: firmware 769
 
