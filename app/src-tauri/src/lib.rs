@@ -14,6 +14,7 @@ mod agent;
 mod autoprofile;
 mod backup;
 mod calendar;
+mod catch;
 mod channel;
 mod device;
 mod diagnostics;
@@ -37,6 +38,7 @@ mod official_driver;
 mod pomodoro;
 mod profiles;
 mod receiver;
+mod recognition;
 mod recur;
 mod reminders;
 mod remote;
@@ -46,6 +48,7 @@ mod settings;
 mod sim;
 mod spectrum;
 mod tray;
+mod trial;
 mod updates;
 mod usage;
 mod zones;
@@ -791,19 +794,28 @@ fn usage_sent(usage: State<'_, Arc<usage::Usage>>) -> Vec<usage::Sent> {
     usage.sent()
 }
 
+/// A feature the UI showed as not usable, and why.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+struct FeatureOff {
+    feature: kb_features::FeatureId,
+    reason: kb_features::Reason,
+}
+
 /// What the UI counts: a page opened, an error shown (its `errorRules`
-/// key), and the UI's language for the events.
+/// key), a feature reached but not usable (the "reason" code), and the
+/// UI's language for the events.
 #[tauri::command]
 fn usage_note(
     usage: State<'_, Arc<usage::Usage>>,
     page: Option<String>,
     error: Option<String>,
+    feature_off: Option<FeatureOff>,
     locale: Option<String>,
 ) {
     if let Some(l) = locale {
         usage.set_locale(&l);
     }
-    if page.is_none() && error.is_none() {
+    if page.is_none() && error.is_none() && feature_off.is_none() {
         return;
     }
     usage.note(&usage::today(), |t| {
@@ -812,6 +824,9 @@ fn usage_note(
         }
         if let Some(e) = &error {
             t.note_error(e);
+        }
+        if let Some(f) = feature_off {
+            t.note_feature_off(f.feature, f.reason);
         }
     });
 }
@@ -886,6 +901,13 @@ impl autoprofile::Host for AutoHost {
         let store = self.app.try_state::<Arc<Mutex<ProfileStore>>>()?;
         let profile = lock_profiles(&store).ok()?.get(id)?;
         Some(profile)
+    }
+
+    fn reread(&self) {
+        let device = self.app.state::<Arc<DeviceHandle>>();
+        if let Err(e) = device.call(Request::RereadKeyboard) {
+            tracing::debug!("keyboard not read again before a per-app profile: {e}");
+        }
     }
 
     fn keyboard(&self) -> Option<profiles::Profile> {
@@ -1095,6 +1117,44 @@ async fn unsupported_report(app: AppHandle, id: String) -> Result<String, String
     .map_err(|e| e.to_string())?
 }
 
+/// Read an unsupported "AA"-shaped keyboard's identity (its device
+/// information, one read and nothing else), because the user asked on its
+/// card (plan Konu 3.4).
+#[tauri::command]
+async fn unsupported_read_identity(app: AppHandle, id: String) -> Result<dto::IdentityInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let device = app.state::<Arc<DeviceHandle>>();
+        device.call(|reply| Request::ReadIdentity { id, reply })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The guide shows `step` (or none) on the keyboard `key` on the cable: on
+/// an untested model, that way of writing is open while it does (trial.rs).
+#[tauri::command]
+fn trial_try(device: Device<'_>, key: String, step: Option<kb_features::UnlockStep>) -> Result<(), String> {
+    device.call(|reply| Request::TrialTry { key, step, reply })
+}
+
+/// The user's answer to a guide step on the keyboard `key`.
+#[tauri::command]
+fn trial_answer(
+    device: Device<'_>,
+    key: String,
+    step: kb_features::UnlockStep,
+    answer: trial::StepAnswer,
+) -> Result<(), String> {
+    device.call(|reply| Request::TrialAnswer { key, step, answer, reply })
+}
+
+/// Unlocks from the 1.4.0 beta's guide ("Worked" answers kept in the
+/// window's storage), brought in once (plan Konu 4.11).
+#[tauri::command]
+fn trial_bring_in(device: Device<'_>, key: String, steps: Vec<kb_features::UnlockStep>) -> Result<bool, String> {
+    device.call(|reply| Request::TrialBringIn { key, steps, reply })
+}
+
 #[tauri::command]
 fn refresh_keyboards(device: Device<'_>) -> Result<(), String> {
     device.send(Request::Refresh)
@@ -1199,18 +1259,27 @@ fn keymap_state(device: Device<'_>, record_id: String) -> KeymapState {
 
 /// Write one keymap layer of the USB keyboard (flash write) and record it.
 /// The whole layer is replaced: keys not listed go back to the default.
+/// `skip_key_check`: "Save anyway" after the held-key warning.
 #[tauri::command]
 async fn apply_keymap(
     device: Device<'_>,
     layer: KeymapLayer,
     assignments: Vec<KeyAssignment>,
     base: Option<String>,
+    skip_key_check: Option<bool>,
 ) -> Result<KeymapState, String> {
     tracing::debug!(?layer, keys = assignments.len(), "ipc: apply_keymap");
     let entries = assignments.into_iter().map(|a| (a.led, a.action.into())).collect();
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyKeymap { layer: layer.into(), entries, base, by: FeatureId::Keymap, reply })
+        handle.call(|reply| Request::ApplyKeymap {
+            layer: layer.into(),
+            entries,
+            base,
+            check_keys: skip_key_check != Some(true),
+            by: FeatureId::Keymap,
+            reply,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1228,18 +1297,25 @@ fn macros_state(device: Device<'_>, record_id: String) -> MacrosState {
 
 /// Write every macro of the USB keyboard (flash write) and record them.
 /// Slot `i` is macro `i`; `null` leaves a slot unused so later slots keep
-/// their numbers.
+/// their numbers. `skip_key_check`: as for [`apply_keymap`].
 #[tauri::command]
 async fn apply_macros(
     device: Device<'_>,
     slots: Vec<Option<MacroInfo>>,
     base: Option<String>,
+    skip_key_check: Option<bool>,
 ) -> Result<MacrosState, String> {
     tracing::debug!(slots = slots.len(), "ipc: apply_macros");
     let slots = slots.into_iter().map(|m| m.map(Into::into)).collect();
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyMacros { slots, base, by: FeatureId::Macros, reply })
+        handle.call(|reply| Request::ApplyMacros {
+            slots,
+            base,
+            check_keys: skip_key_check != Some(true),
+            by: FeatureId::Macros,
+            reply,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1913,11 +1989,17 @@ impl profiles::Writer for DeviceWriter<'_> {
         layer: kb_protocol::sonix::keymap::Layer,
         entries: Vec<(u8, kb_protocol::sonix::keymap::KeyAction)>,
     ) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyKeymap { layer, entries, base: None, by: self.by, reply }).map(|_| ())
+        // Profiles are not checked for held keys: the editors' save bars
+        // are where the warning and "Save anyway" are.
+        self.device
+            .call(|reply| Request::ApplyKeymap { layer, entries, base: None, check_keys: false, by: self.by, reply })
+            .map(|_| ())
     }
 
     fn macros(&mut self, slots: Vec<Option<settings::StoredMacro>>) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyMacros { slots, base: None, by: self.by, reply }).map(|_| ())
+        self.device
+            .call(|reply| Request::ApplyMacros { slots, base: None, check_keys: false, by: self.by, reply })
+            .map(|_| ())
     }
 
     fn lighting_stored(&mut self, l: &profiles::ProfileLighting) -> Result<(), String> {
@@ -2229,15 +2311,12 @@ pub fn run() {
                 let notify = app.clone();
                 usage::spawn_sender(
                     usage.clone(),
-                    move || {
-                        let known = app
+                    move |t: &mut usage::tally::Tally| {
+                        if let Some(notes) = app
                             .try_state::<Arc<DeviceHandle>>()
-                            .and_then(|d| d.snapshot.lock().ok().map(|s| !s.keyboards.is_empty()))
-                            .unwrap_or(false);
-                        if known {
-                            usage::tally::Keyboard::Known
-                        } else {
-                            usage::tally::Keyboard::None
+                            .and_then(|d| d.snapshot.lock().ok().map(|s| s.day_notes.clone()))
+                        {
+                            notes.apply(t);
                         }
                     },
                     move |unseen| {
@@ -2355,6 +2434,10 @@ pub fn run() {
             crash_seen,
             unsupported_keyboards,
             unsupported_report,
+            unsupported_read_identity,
+            trial_try,
+            trial_answer,
+            trial_bring_in,
             set_window_theme,
             clock_status,
             sync_clock,

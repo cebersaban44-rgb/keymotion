@@ -14,6 +14,7 @@ import { KeyboardBackups } from "../components/KeyboardBackups";
 import { BetaNote, KeyboardNotices } from "../components/KeyboardNotices";
 import { ModeSwitch } from "../components/ModeSwitch";
 import { GuideEntry } from "../components/TestGuide";
+import { featureUntested } from "../lib/features";
 import { writeBlock } from "../lib/aa";
 import { guideOffered } from "../lib/aaGuideRules";
 import { connectionKey, modelTitle, percent, useT, type MessageKey } from "../lib/i18n";
@@ -211,7 +212,7 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
       {(kb.features.includes("clock") || featuresOf("usb").includes("clock")) && (
         <ClockCard
           usb={kb.features.includes("clock")}
-          blocked={writeBlock(kb, t)}
+          blocked={featureUntested(kb, "clock") ? t("trial.lock.short") : writeBlock(kb, t)}
           aa={kb.protocol === "ajazz-aa"}
           radio={featuresOf("dongle").includes("clock")}
         />

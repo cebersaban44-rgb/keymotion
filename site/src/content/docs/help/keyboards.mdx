@@ -20,7 +20,7 @@ Keymotion works with the **AJAZZ AK980 PRO**. Many keyboards are built on the sa
 |---|---|---|---|---|
 | **AJAZZ AK980 PRO** | Everything | Typing, media keys, the knob and the battery level | Typing, media keys, the knob and the battery level | <span class="km-status" data-s="works">Works · tested</span> |
 
-Shops sell this keyboard under more than one name. The one Keymotion is tested with came from AJAZZ's own store, listed as "AK980MAX … V2", with **AK980 V2** on the box. Over USB it gives SONiX as its maker and "AK980 PRO" as its name, and Keymotion recognizes it by that name. So the **AJAZZ AK980 V2** with the screen works too. A keyboard that calls itself "AJAZZ AK980 V2 PRO" over USB is another one inside: see [AK980 V2 PRO](#ak980-v2-pro-beta). Other AK980 versions, for example ones without the screen, may be different inside. Keymotion takes a keyboard for this one only if it gives that name and, when Keymotion checks it on connecting, is built the same way inside. Otherwise Keymotion sends nothing to it and offers **Request support** instead.
+Shops sell this keyboard under more than one name. The one Keymotion is tested with came from AJAZZ's own store, listed as "AK980MAX … V2", with **AK980 V2** on the box. Over USB it gives SONiX as its maker and "AK980 PRO" as its name, and Keymotion recognizes it by that name. So the **AJAZZ AK980 V2** with the screen works too. A keyboard that calls itself "AJAZZ AK980 V2 PRO" over USB is another one inside: see [AK980 V2 PRO](#ak980-v2-pro-beta). Other AK980 versions, for example ones without the screen, may be different inside. Keymotion takes a keyboard for this one only if it gives that name and, when Keymotion checks it on connecting, is built the same way inside. Otherwise Keymotion sends nothing to it and offers **Send details** instead.
 
 Keymotion is tested with the keyboard's firmware 1.06; on another version it asks you before it saves anything to the keyboard. AJAZZ's newest firmware, 3.01, uses a different set of commands; Keymotion supports it in beta, as described [below](#ak980-pro-on-firmware-301-beta).
 
@@ -47,26 +47,33 @@ A few things work differently on this firmware: an upload to the screen may repl
 
 Have you tried it? The [test guide](#the-test-guide) below takes you through it step by step; or [tell us how it works](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+PRO+firmware+3.01&model=AJAZZ+AK980+PRO+firmware+3.01) in your own words. If something goes wrong, send a report from **Settings**: under **About**, next to **Feedback**, click **Report a problem**. The report includes what Keymotion read about the keyboard, never your macros' contents; for a part that doesn't look as expected, it includes its first and last bytes.
 
-An AK980 PRO on another AJAZZ firmware that Keymotion doesn't know yet gets nothing sent to it; Keymotion offers **Request support** instead.
+An AK980 PRO on another AJAZZ firmware that Keymotion doesn't know yet gets nothing sent to it; Keymotion offers **Send details** instead.
 
 ### The test guide
 
-To help us check firmware 3.01 and the AK980 V2 PRO on real keyboards, Keymotion offers an optional test guide: nine steps, about ten minutes. The **Connection** page offers it for any keyboard on firmware 3.01, and for the AK980 V2 PRO, on the USB cable; the invitation on the Overview shows only when Keymotion can also write to the keyboard. On firmware 1.06 you never see either. Your answers belong to the keyboard and firmware they were given on: on another firmware the guide starts afresh, and each keyboard keeps its own.
+To help us check keyboards on real hardware, Keymotion offers an optional test guide: ten screens, about ten minutes. It's for any keyboard on the USB cable that nobody has tried Keymotion with yet, such as the AK980 V2 PRO, and for a known keyboard on a firmware nobody has tried, such as the AK980 PRO on firmware 3.01. On firmware 1.06 you never see it. Your answers belong to the keyboard and firmware they were given on: on another firmware the guide starts afresh, and each keyboard keeps its own.
 
-<Screenshot name="aa-guide-invite" alt="The Overview of a keyboard on firmware 3.01 with the invitation under the keyboard: Could you help us test this keyboard?, and the Start the test, Not now and Don't show again buttons" />
+<Screenshot name="aa-guide-invite" alt="The Overview of a keyboard on firmware 3.01 with a card under the keyboard: Your keyboard has a firmware we haven't tried yet (3.01), and the Help test it, Send details and Not now buttons" />
 
-- **The invitation.** The Overview asks once: **Start the test**, **Not now** (it asks once more the next time you connect the keyboard) or **Don't show again**. It's a strip on the page, not a window: the page works as usual.
-- **Where it stays.** **Connection** always shows **Test guide**, with how far you got, and **Open the guide**.
-- **The steps.** Getting ready, Connection, Lighting effect, Live lighting, Per-key color, Key mapping, Macros, Screen (optional) and Restore. The guide stays open beside the pages: **Go there** opens the page a step needs. Answer **Worked**, **Didn't work** or **Skipped**, and add a short note if you like; **Next step** asks for an answer first. **Cancel** closes the guide at any step and keeps your progress, also when Keymotion starts again.
-- **Checked by Keymotion.** Where Keymotion can tell by itself, a step says so with a check mark: the backup from the first connection exists, the keyboard was read and takes writes, or a save of that kind was read back from the keyboard while the guide was open (whatever saved it). It never claims a check that didn't happen.
+- **The card.** The Overview shows a card once. For a keyboard nobody has tried: **We know this keyboard, but nobody has tried its features yet**, with **Start the test** and **Not now**. For a new firmware: **Your keyboard has a firmware we haven't tried yet**, with **Help test it**, **Send details** (the report window, with the keyboard's details) and **Not now**. **Not now** puts the card away; a dot beside **Overview** in the pane on the left brings it back. It's a strip on the page, not a window: the page works as usual.
+- **Where it stays.** **Connection** always shows **Test guide**, with how far you got, what is unlocked on a keyboard nobody had tried, and **Open the guide**.
+- **The steps.** First **What will happen**, then **Backup**, which can't be skipped, then one step for each way of writing to the keyboard: Lighting effect, Live lighting, Per-key color, Key mapping, Macros, Screen (optional), Clock and Restore. The guide stays open beside the pages: **Go there** opens the page a step needs. Answer **Worked**, **Didn't work** or **Skip**, and add a short note if you like; **Next step** asks for an answer first. **Didn't work** asks what happened: **Nothing happened**, **Something went wrong**, **The keyboard stopped responding** or **Something else**; after the second and third, the guide suggests putting the keyboard back to its backup, with **Restore the backup**.
+- **Cancel** closes the guide at any step and keeps your progress, also when Keymotion starts again. It says what stays unlocked and where your backup is.
+- **Checked by Keymotion.** Where Keymotion can tell by itself, a step says so with a check mark: the backup exists and the keyboard takes writes, or a save of that kind was read back from the keyboard while the guide was open (whatever saved it). It never claims a check that didn't happen.
 - **When Keymotion only reads the keyboard.** If Keymotion writes nothing to the keyboard right now ([why](/keymotion/help/recovery/#when-keymotion-writes-nothing-to-the-keyboard)), the guide says plainly that the steps that save can't work, and offers **Report a problem**.
-- **Sending the results.** At the end, the guide shows the exact text that would go: your answers and notes, the app and Windows versions, and what Keymotion read about the keyboard (the same part as in **Report a problem**, never your macros' contents). The text is in English, for the developers. **Copy and open GitHub** puts it on your clipboard and opens the keyboard form with its title and the keyboard model filled in. GitHub doesn't let Keymotion answer the form's question, so the guide tells you which answer to pick; then paste the text into **Keyboard details**. **Copy only** just copies it. Nothing is sent by itself.
+- **Sending the results.** At the end, the guide lists what was unlocked and what stays locked. **Send results** opens the report window with the text filled in: your answers and notes, the app and Windows versions, and what Keymotion read about the keyboard (the same part as in **Report a problem**, never your macros' contents). The text is in English, for the developers. It goes only when you press **Send** there; if it can't be sent, **Copy** and **Open on GitHub** are there.
 
-<Screenshot name="aa-guide-step" alt="The Lighting page with the test guide open beside it at step 3, Lighting effect: A lighting effect saved to the keyboard was read back from it (Keymotion checked this itself), the Go there button, the Worked, Didn't work and Skipped choices, a note box, and Cancel, Back and Next step" />
+<Screenshot name="aa-guide-step" alt="The Lighting page with the test guide open beside it at step 3 of 10, Lighting effect: This step unlocks only lighting effects, for now; the Go there button, the Worked, Didn't work and Skip choices, a note box, and Cancel, Back and Next step" />
 
-The guide itself writes nothing to the keyboard: you save on the pages, as usual. One step, the screen, may replace the keyboard's clock page; choose **Skipped** to keep it.
+The guide itself writes nothing to the keyboard: you save on the pages, as usual. Past the backup, saving asks no **Untested firmware** question while the guide is open. One step, the screen, may replace the keyboard's clock page; choose **Skip** to keep it.
 
-<Screenshot name="aa-guide-summary" alt="The test guide's last screen, Test finished: the nine steps with their answers, the text to send, and the Copy and open GitHub and Copy only buttons" />
+<Screenshot name="aa-guide-summary" alt="The test guide's last screen, Test finished: what was unlocked and what stays locked, the steps with their answers, and the Send results button" />
+
+### A keyboard nobody has tried yet
+
+On a keyboard nobody has tried Keymotion with yet (today the AK980 V2 PRO), everything that writes to the keyboard is locked at first, live lighting included: seeing the keyboard's settings is fine. The pages that would write show a lock in the pane on the left, and at the top: **… not tried on this keyboard yet**, with **Start the test**. On **Connection**, **Sync now** and restoring a backup say the same; the page itself stays open.
+
+Each step of the test guide unlocks only its own way of writing while it shows, and **Worked** keeps it unlocked on this computer, for that keyboard and firmware. **Didn't work** or **Skip** locks it again; you can try it again later. What the guide unlocked is part of Keymotion's own backup file (**Settings › Backup**). Nothing from the internet can unlock anything: Keymotion's signed notice list can only pause a feature. When enough people report that a feature works on a keyboard, a later version unlocks it for everyone.
 
 ## AK980 V2 PRO (beta)
 
@@ -76,11 +83,11 @@ The **AJAZZ AK980 V2 PRO** is another keyboard than the AK980 PRO above, though 
 |---|---|---|---|---|
 | **AJAZZ AK980 V2 PRO** | Lighting effects and per-key color, live lighting, key mapping on both layers, macros, pictures on the screen, the clock and the battery level | Nothing yet | Nothing yet | <span class="km-status" data-s="testing">Being tested</span> |
 
-Nobody has tried Keymotion on this keyboard yet. What Keymotion knows about it comes from the details an owner sent with **Request support** and from AJAZZ's own keyboard tool. So it takes the same care as on firmware 3.01: a backup before the first write, a question before it first writes, and every save read back. Macros keep to the space AJAZZ's own tool uses on this keyboard. If the keyboard doesn't say how many frames its screen takes, Keymotion uploads still pictures only, and if it says it is waiting for a firmware update, Keymotion only reads it. The [test guide](#the-test-guide) is offered on it too. Have one? Try the guide, or [tell us how it works](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+V2+PRO&model=AJAZZ+AK980+V2+PRO).
+Nobody has tried Keymotion on this keyboard yet. What Keymotion knows about it comes from the details an owner sent and from AJAZZ's own keyboard tool. So everything that writes to it is locked until the [test guide](#the-test-guide) unlocks it, one way of writing at a time (see [A keyboard nobody has tried yet](#a-keyboard-nobody-has-tried-yet)), and Keymotion takes the same care as on firmware 3.01: a backup before the first write, a question before it first writes, and every save read back. Macros keep to the space AJAZZ's own tool uses on this keyboard. If the keyboard doesn't say how many frames its screen takes, Keymotion uploads still pictures only, and if it says it is waiting for a firmware update, Keymotion only reads it. Have one? Try the guide, or [tell us how it works](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+V2+PRO&model=AJAZZ+AK980+V2+PRO).
 
 ## Same platform, not tested yet
 
-These keyboards appear to speak the same command set as the AK980 PRO, according to other open-source projects that measured them on real keyboards. Keymotion doesn't recognise them yet: when you plug one in, it says **This keyboard isn't supported yet** and offers **Request support**. That button copies the keyboard's details (its USB identity, its name and how Windows describes it) without writing anything to the keyboard. Those details are exactly what we need to add it.
+These keyboards appear to speak the same command set as the AK980 PRO, according to other open-source projects that measured them on real keyboards. Keymotion doesn't recognise them yet: when you plug one in, it says **We don't know this keyboard yet** and offers **Send details**. That button opens the report window with the keyboard's details (its USB identity, its name and how Windows describes it) without writing anything to the keyboard. If AJAZZ's own list knows the keyboard, the card says what AJAZZ calls it. Those details are exactly what we need to add it.
 
 | Keyboard | Screen | What is known | Status | Have one? |
 |---|---|---|---|---|
@@ -98,7 +105,7 @@ These keyboards appear to speak the same command set as the AK980 PRO, according
 | **AJAZZ AK980**, without a screen | None | Only the lighting is known. | Not tested yet | [Tell us](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+%28no+screen%29&model=AJAZZ+AK980+%28no+screen%29) |
 | **LangTu LT-104** | 160×80 | Same command family; measured by its author. | Not tested yet | [Tell us](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+LangTu+LT-104&model=LangTu+LT-104) |
 
-Your keyboard isn't in the list? Plug it in anyway: if Keymotion offers **Request support**, [send us its details](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml).
+Your keyboard isn't in the list? Plug it in anyway: if Keymotion offers **Send details**, [send us its details](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml).
 
 <Aside type="caution" title="Why we don't just switch them on">
 These keyboards accept what they are sent without checking it. On an AULA F108 Pro, a screen animation longer than its limit overwrote the keyboard's own menu pictures for good. The limits are different on every model (107, 140, 141 or 255 frames), so a model is added only with its own measured limits.
@@ -106,7 +113,7 @@ These keyboards accept what they are sent without checking it. On an AULA F108 P
 
 ### How a keyboard moves up this list
 
-1. Someone with the keyboard sends its details with **Request support**, or [the keyboard form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml).
+1. Someone with the keyboard sends its details with **Send details**, or [the keyboard form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml).
 2. We describe the model in Keymotion and prepare a test build for it.
 3. The tester tries each feature and reports back. Each report is tracked on GitHub with the `keyboard support` label.
 4. Once everything has been tried, the model moves to **Tested and working**, with what works in each connection mode.

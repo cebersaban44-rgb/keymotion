@@ -610,18 +610,18 @@ impl Stopwatch {
 }
 
 /// Count the day and send the finished ones: a minute after start, then
-/// every hour. `keyboard` tells what is connected now.
+/// every hour. `keyboard` notes what is connected now (the keyboards seen
+/// and their feature map, so a new day hears them too).
 pub fn spawn_sender(
     usage: std::sync::Arc<Usage>,
-    keyboard: impl Fn() -> tally::Keyboard + Send + 'static,
+    keyboard: impl Fn(&mut Tally) + Send + 'static,
     on_replies: impl Fn(u32) + Send + 'static,
 ) {
     let spawned = std::thread::Builder::new().name("usage".into()).spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(60));
         loop {
             let day = today();
-            let k = keyboard();
-            usage.note(&day, |t| t.note_keyboard(k));
+            usage.note(&day, &keyboard);
             let app = AppInfo {
                 device: usage.identity().number.clone(),
                 version: env!("CARGO_PKG_VERSION").to_string(),

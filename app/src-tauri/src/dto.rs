@@ -172,7 +172,9 @@ pub enum ReceiverLink {
 }
 
 /// A keyboard that looks like a SONiX or AJAZZ one but isn't supported yet
-/// (kb_core `unknown_keyboards`): the UI offers "Request support".
+/// (kb_core `unknown_keyboards`): the UI offers "Request support" (card A,
+/// plan Konu 3.1). Everything comes from what Windows reports, apart from
+/// `identity`, read only when the user asked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -181,12 +183,75 @@ pub struct UnsupportedKeyboard {
     pub id: String,
     /// The name the keyboard reports, when it has one.
     pub name: Option<String>,
+    /// Its firmware as people read it ("1.19"; over a receiver, the
+    /// receiver's own).
+    pub firmware: String,
+    /// It looks like a 2.4 GHz receiver.
+    pub receiver: bool,
+    /// AJAZZ's own name for it, when AJAZZ's list knows its ids and name
+    /// (the recognition table, Konu 3.5).
+    pub ajazz_name: Option<String>,
+    /// AJAZZ's list knows it, or "AJAZZ" or one of its keyboards' names is
+    /// in its name; otherwise it may be another brand's.
+    pub ajazz: bool,
+    /// Its command collection has the "AA" layout: Keymotion may read its
+    /// identity if the user says so (Konu 3.4).
+    pub aa_shaped: bool,
+    /// The identity read on the user's request.
+    pub identity: Option<IdentityInfo>,
+    /// The identity was asked for and the keyboard didn't answer.
+    pub identity_failed: bool,
+    /// SHA-256 of what Windows reports about it (catch.rs `fingerprint`):
+    /// the same model on the same firmware gives the same value.
+    pub fingerprint: String,
 }
 
-impl UnsupportedKeyboard {
-    pub fn from_unknown(k: &kb_core::UnknownKeyboard) -> Self {
-        Self { id: k.key(), name: k.name().map(str::to_string) }
-    }
+/// What an "AA"-shaped keyboard said about itself (its `10` reply), read
+/// on the user's request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct IdentityInfo {
+    pub model_code: u16,
+    pub maker_code: u16,
+    pub vid: u16,
+    pub pid: u16,
+    pub firmware: String,
+    pub screen: bool,
+    pub frame_limit: u16,
+    pub firmware_status: u8,
+    /// AJAZZ's name for the model code, when its list has it.
+    pub ajazz_name: Option<String>,
+    /// The maker the maker code stands for ("AJAZZ"), when known.
+    pub maker: Option<String>,
+}
+
+/// A keyboard on the cable nobody tried Keymotion with yet, or on a
+/// firmware nobody tried (cards B and C, plan Konu 4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TrialInfo {
+    pub standing: crate::trial::Standing,
+    /// Model and firmware, "ajazz-ak980-v2-pro@1.29": what the answers and
+    /// unlocks are kept under.
+    pub key: String,
+    /// Ways of writing open: all of them unless the model is untested.
+    pub open: Vec<kb_features::UnlockStep>,
+    /// Steps answered "Didn't work" on this keyboard.
+    pub failed: Vec<kb_features::UnlockStep>,
+    /// The step the guide shows now, open for the session.
+    pub trying: Option<kb_features::UnlockStep>,
+}
+
+/// One feature on a keyboard: usable, or why not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FeatureState {
+    pub id: kb_features::FeatureId,
+    /// `None`: usable.
+    pub reason: Option<kb_features::Reason>,
 }
 
 /// A crash note from an earlier run, offered once for reporting.
@@ -247,9 +312,10 @@ pub enum MacroBudgetRule {
     /// "04 xx": `(steps + slots) × 8` bytes within `MacrosState.budget`.
     #[serde(rename = "ff13")]
     Ff13,
-    /// "AA": `(steps + slots) × 4` bytes within 512.
-    #[serde(rename = "aa512")]
-    Aa512,
+    /// "AA": `(steps + slots) × 4` bytes within `DeviceReport.macroBytes`
+    /// (512 until the keyboard reported).
+    #[serde(rename = "aa")]
+    Aa,
 }
 
 /// What a screen upload may hold on this keyboard.
@@ -273,6 +339,9 @@ pub struct KeyActionSupport {
     pub disabled: bool,
     /// A macro that plays while its key is held.
     pub hold_macro: bool,
+    /// The keyboard takes that mode but plays it until the key is pressed
+    /// again (firmware 1.06): a key set to it says so.
+    pub hold_macro_broken: bool,
     /// The double-click mouse action.
     pub double_click: bool,
 }
@@ -393,6 +462,9 @@ pub enum KeyboardBackupReason {
     FirstConnect,
     /// Before a restore.
     BeforeRestore,
+    /// The keyboard held other keys, colours or macros than Keymotion last
+    /// saw on its model: another keyboard, or changes made elsewhere.
+    Changed,
 }
 
 /// A backup of an "AA" keyboard's settings (`keyboard_backups`).
@@ -481,6 +553,10 @@ pub struct DeviceReport {
     /// at most 140; 1 (a still picture) when a firmware other than 769
     /// reports none.
     pub screen_max_frames: Option<u32>,
+    /// Bytes of macro memory the macro editor may fill: the "AA"
+    /// keyboard's, at most one flash page after the table
+    /// (`kb_protocol::aa::macros::edit_capacity`).
+    pub macro_bytes: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -537,6 +613,14 @@ pub struct KeyboardInfo {
     pub link: Option<ReceiverLink>,
     pub battery: Option<Battery>,
     pub geometry: Option<GeometryInfo>,
+    /// On the cable, a keyboard nobody tried yet or on a new firmware:
+    /// where it stands and what is open (catch.rs `trial_info`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub trial: Option<TrialInfo>,
+    /// Every feature of the registry: usable, or why not (catch.rs
+    /// `feature_states`; the "reason" code).
+    pub feature_states: Vec<FeatureState>,
 }
 
 impl KeyboardInfo {
@@ -566,7 +650,7 @@ impl KeyboardInfo {
             model_id: m.id.clone(),
             protocol: protocol.into(),
             record_id: k.record_id(),
-            limits: crate::driver::family::limits(protocol, device.as_ref()),
+            limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref()),
             battery_over_usb: crate::driver::family::battery_over_usb(protocol),
             device,
             aa_status: None,
@@ -590,6 +674,8 @@ impl KeyboardInfo {
             link: None,
             battery,
             geometry: m.geometry.as_ref().map(GeometryInfo::from_model),
+            trial: None,
+            feature_states: Vec::new(),
         }
     }
 
@@ -668,7 +754,8 @@ mod tests {
 
     #[test]
     fn an_ff13_keyboard_reports_todays_limits() {
-        let cable = HidInterface { product: Some("AK980 PRO".into()), ..collection(0x8009, 0xFF13, Bus::Usb) };
+        let cable =
+            HidInterface { product: Some("AK980 PRO".into()), release: 0x0106, ..collection(0x8009, 0xFF13, Bus::Usb) };
         let found = kb_core::detect(&[cable], &[]);
         let info = KeyboardInfo::from_detected(&found[0], None, None);
         assert_eq!(info.protocol, KeyboardProtocol::SonixFf13);
@@ -679,7 +766,10 @@ mod tests {
         assert_eq!((l.brightness, l.speed), (LevelRange { min: 0, max: 5 }, LevelRange { min: 0, max: 5 }));
         assert_eq!(l.macro_budget, MacroBudgetRule::Ff13);
         assert_eq!(l.screen, ScreenFrameLimits { max_frames: 140, proven_frames: 135, page_ms: 145 });
-        assert_eq!(l.key_actions, KeyActionSupport { disabled: true, hold_macro: true, double_click: true });
+        assert_eq!(
+            l.key_actions,
+            KeyActionSupport { disabled: true, hold_macro: false, hold_macro_broken: true, double_click: true }
+        );
         // One entry per connection, as before: what each mode offers.
         let modes: Vec<(Connection, usize)> = info.modes.iter().map(|m| (m.connection, m.features.len())).collect();
         // Over the receiver: what the registry offers there (the battery,
@@ -694,7 +784,7 @@ mod tests {
         assert_eq!(json["batteryOverUsb"], false);
         assert_eq!(json["limits"]["macroBudget"], "ff13");
         assert_eq!(json["limits"]["screen"]["maxFrames"], 140);
-        assert_eq!(json["limits"]["keyActions"]["holdMacro"], true);
+        assert_eq!(json["limits"]["keyActions"]["holdMacro"], false);
         assert!(json.get("device").is_none(), "left out when the keyboard reports nothing");
     }
 

@@ -26,6 +26,37 @@ are only on GitHub. A change that concerns only one of them says so.
   cable for now. Thanks to [@Extrautior](https://github.com/Extrautior),
   whose 2.4 GHz measurements (pull request #242) were the starting point;
   each command was measured again on our own keyboard.
+- **A keyboard nobody has tried yet opens one step at a time:** on a keyboard
+  nobody has tried Keymotion with (today the AJAZZ AK980 V2 PRO), everything
+  that writes to the keyboard starts locked, live lighting included; seeing
+  its settings is fine. The pages that would write show a lock and **Start
+  the test**. The test guide, now for every keyboard Keymotion knows but
+  nobody has tried, and for a known keyboard on a firmware nobody has tried,
+  takes you through it: what will happen, a backup that can't be skipped,
+  then one step for each way of writing (lighting effects, live lighting,
+  per-key color, key mapping, macros, the screen, the clock, restoring a
+  backup). Each step unlocks only its own feature while it shows, and
+  **Worked** keeps it unlocked on your computer. **Didn't work** asks what
+  happened and, if the keyboard misbehaved, offers its backup. **Cancel**
+  says what stays unlocked. **Send results** opens the report window with
+  everything filled in; nothing goes before you press **Send**. Nothing from
+  the internet can unlock a feature.
+- **Cards for keyboards Keymotion doesn't know, or hasn't tried:** a keyboard
+  Keymotion doesn't know shows **We don't know this keyboard yet**, with the
+  name AJAZZ's own list of keyboards gives it, when that list knows it, and
+  **Send details** (no GitHub account needed). A keyboard built like AJAZZ's
+  newer ones also offers **Read its identity**: only when you click it,
+  Keymotion asks the keyboard once what it says about itself, and no setting
+  changes. A known keyboard on a firmware nobody has tried shows **Your
+  keyboard has a firmware we haven't tried yet**, with **Help test it** and
+  **Send details**. **Not now** puts a card away; a dot beside **Overview**
+  brings it back.
+- **Usage data counts keyboards too** (while it's on): which keyboards were
+  seen (their USB ids, firmware, connection, name and a fingerprint of how
+  Windows describes the model), which features the keyboard you use can use
+  and why not the others, a feature you couldn't use and why, and each test
+  guide answer. See the [privacy policy](PRIVACY.md#usage-data).
+
 - **New versions reach everyone in steps:** the update check now asks
   Keymotion's own service first, which can let a new version reach a share of
   computers before the rest, and goes to GitHub directly when that service
@@ -62,7 +93,8 @@ are only on GitHub. A change that concerns only one of them says so.
   works with it: lighting effects and per-key color, live lighting, key
   mapping on both layers, macros, pictures on the screen, the clock and the
   battery level. Nobody has tried Keymotion on one yet, so **Connection** and
-  the Overview mark it **In beta**, and Keymotion takes the same care as on
+  the Overview mark it **In beta**, its writes stay locked until the test
+  guide opens them (above), and Keymotion takes the same care as on
   firmware 3.01: a backup before it can write, the **Untested firmware**
   question before the first write of a session, and every save read back.
   If the keyboard doesn't say how many frames its screen takes, Keymotion
@@ -71,7 +103,7 @@ are only on GitHub. A change that concerns only one of them says so.
   Over its 2.4 GHz receiver and Bluetooth, Keymotion sends nothing. Thanks to
   [@MrFancyBugg](https://github.com/MrFancyBugg) for sending its details.
 - **Test guide on the AK980 V2 PRO:** the optional test guide is offered on
-  it too. The invitation and the top of the guide name the keyboard and its
+  it too. The card and the top of the guide name the keyboard and its
   firmware, and each keyboard keeps its own answers, so an AK980 PRO and an
   AK980 V2 PRO never mix. The welcome page lists both under **Supported
   keyboards**.
@@ -83,6 +115,13 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Changed
 
+- **"While held" macros:** no longer offered on the AK980 PRO with
+  firmware 1.06, which keeps playing such a macro until the key is pressed again,
+  which is what **Until pressed again** does; a key already set to it says
+  so under **Playback**.
+- **F13 to F24:** Key mapping says they don't work over the AK980 PRO's
+  cable, only over 2.4 GHz and Bluetooth, where tools such as AutoHotkey can
+  use them.
 - **Other brands' receivers:** a 2.4 GHz receiver counts as the AK980 PRO's
   only when it gives the AK980 PRO's name. Other brands use the same USB ID
   for their receivers; they no longer show as the AK980 PRO's receiver and get
@@ -90,6 +129,34 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Fixed
 
+- **Saving macros while live lighting is on (AK980 PRO):** the save no
+  longer fails with "The keyboard couldn't confirm the changes". Live
+  lighting (music mode, agent lights and the like) pauses for a few seconds
+  while the macros are saved and comes back by itself.
+- **A key held by a playing macro:** before saving keys or macros to the
+  AK980 PRO, Keymotion checks that Windows doesn't see Ctrl, Shift, Alt or
+  Win held down. If it does, a macro may still be playing on the keyboard:
+  the save bar says how to stop it and offers **Save anyway**. If a key
+  stays held, the help pages say to move the connection switch to 2.4G and
+  back.
+- **Macro recorder:** the Windows key, and keys pressed together with it,
+  are no longer recorded, as the page says.
+- **One error message, with what to do:** a save that fails says so once,
+  in the bar at the bottom, with what to try; an unexpected one has **Report
+  the problem** right there instead of a second card in the corner.
+- **Macro memory (firmware 3.01):** the Macros page no longer counts with a
+  fixed 512 bytes. It uses the memory the keyboard reports, up to one flash
+  page (624 bytes on firmware 3.01), so a macro can have up to 155 steps
+  there; a keyboard that reports less gets less.
+- **A second keyboard of the same model (firmware 3.01):** Keymotion now
+  backs up a keyboard again before writing to it whenever it holds other
+  keys, colors or macros than Keymotion last saw on that model, as a second
+  keyboard or changes made in AJAZZ's tool do. Before, only the first
+  keyboard of a model got a backup. Connection lists it as **When its
+  settings were different**.
+- **Per-app profiles after changes in AJAZZ's tool (firmware 3.01):** before a
+  written switch Keymotion reads the keyboard's keys and macros again, so
+  going back puts back what the keyboard really held.
 - **AJAZZ's advanced keys (firmware 3.01):** keys set up in AJAZZ's web tool
   as advanced keys (Mod-Tap, Toggle or SOCD, for example) no longer stop
   Keymotion from saving anything to the keyboard. Keymotion leaves those keys

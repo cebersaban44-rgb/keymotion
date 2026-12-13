@@ -27,7 +27,10 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
 import type { FeatureId } from "../bindings/FeatureId";
-import { featureAvailable } from "../lib/features";
+import { cardBack, useGuide } from "../lib/aaGuide";
+import { guideOffered, markShown } from "../lib/aaGuideRules";
+import { cardsBack, useCatch } from "../lib/catchCards";
+import { featureAvailable, featureUntested, writingFeaturesOf } from "../lib/features";
 import { connectionKey, modelTitle, percent, useT, type MessageKey } from "../lib/i18n";
 import { fmtClock, phaseColor, remainingNow, usePomodoro } from "../lib/pomodoro";
 import { looksLikeReceiver } from "../lib/newFirmware";
@@ -60,7 +63,12 @@ const GROUPS: NavGroup[] = [
     title: "nav.section.device",
     items: [
       { id: "overview", label: "nav.overview", icon: LayoutGrid },
-      { id: "lighting", label: "nav.lighting", icon: Sparkles, feature: "lighting.effect" },
+      {
+        id: "lighting",
+        label: "nav.lighting",
+        icon: Sparkles,
+        feature: "lighting.effect",
+      },
       { id: "keymap", label: "nav.keymap", icon: Keyboard, feature: "keymap" },
       { id: "macros", label: "nav.macros", icon: Workflow, feature: "macros" },
       // The screen library works without the keyboard; only uploads need it.
@@ -102,6 +110,13 @@ export function Sidebar() {
   const updateKind = useUpdates((s) => s.state?.status.kind);
   const updateWaits = updateKind === "available" || updateKind === "ready";
   const collapsed = useNarrowWindow();
+  // A card put away with "Not now" (cards A, B and C): a dot beside the
+  // Overview brings it back.
+  const guideProgress = useGuide((s) => s.progress);
+  const dismissed = useCatch((s) => s.dismissed);
+  const trialMark = markShown(guideProgress, guideOffered(kb));
+  const unknownAway = kb ? [] : unsupported.list.filter((u) => dismissed.includes(u.fingerprint)).map((u) => u.fingerprint);
+  const cardMark = trialMark || unknownAway.length > 0;
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   // Collapsed, the names show as tooltips beside the icons. They are drawn
@@ -141,16 +156,25 @@ export function Sidebar() {
 
   const item = (it: NavItem) => {
     const active = page === it.id;
-    const locked = !!it.feature && !featureAvailable(it.feature, kb?.features, kb?.connection);
+    // A model nobody tried: locked while every feature writing from the
+    // page waits for the test guide (the registry's pages).
+    const writing = writingFeaturesOf(it.id);
+    const untried = !!kb && writing.length > 0 && writing.every((f) => featureUntested(kb, f));
+    const locked = (!!it.feature && !featureAvailable(it.feature, kb?.features, kb?.connection)) || untried;
     const unsaved = unsavedPages.has(it.id);
     const Icon = it.icon;
     const label = t(it.label);
-    const tipText = locked ? t("nav.locked", { page: label }) : label;
+    const mark = it.id === "overview" && cardMark;
+    const tipText = untried ? t("nav.untried", { page: label }) : locked ? t("nav.locked", { page: label }) : mark ? t("trial.mark", { page: label }) : label;
     return (
       <li key={it.id}>
         <button
           type="button"
           onClick={() => {
+            if (mark) {
+              if (trialMark) cardBack();
+              if (unknownAway.length) cardsBack(unknownAway);
+            }
             setPage(it.id);
             setQuery("");
           }}
@@ -173,6 +197,15 @@ export function Sidebar() {
               className={`h-2 w-2 shrink-0 rounded-full bg-warn ${collapsed ? "absolute top-1.5 right-2" : ""}`}
             />
           )}
+          {mark && !unsaved && (
+            <span
+              role="img"
+              aria-label={t("trial.mark", { page: label })}
+              title={t("trial.mark", { page: label })}
+              className={`h-2 w-2 shrink-0 rounded-full bg-signal ${collapsed ? "absolute top-1.5 right-2" : ""}`}
+              data-card-mark
+            />
+          )}
           {it.id === "settings" && updateWaits && !unsaved && (
             <span
               role="img"
@@ -182,7 +215,9 @@ export function Sidebar() {
               data-update-dot
             />
           )}
-          {locked && !collapsed && <Lock size={12} className="shrink-0 text-ink-3" aria-label={t("soon.needsUsb")} />}
+          {locked && !collapsed && (
+            <Lock size={12} className="shrink-0 text-ink-3" aria-label={t(untried ? "trial.lock.short" : "soon.needsUsb")} data-nav-lock={untried ? "untried" : "usb"} />
+          )}
         </button>
       </li>
     );

@@ -6,11 +6,21 @@
 
 import { Info, Loader2, Undo2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { friendlyError } from "../lib/errors";
+import { explainError, type SaveOptions } from "../lib/errors";
 import { useT } from "../lib/i18n";
+import { problemTitle, useReport } from "../lib/report";
 import { InfoBar } from "./controls";
 
-type Status = { kind: "idle" } | { kind: "busy" } | { kind: "ok" } | { kind: "error"; message: string };
+/** An error is said here only (M4, 2026-12-12: the bar and the corner card
+ *  both said it, neither why); an unexpected one keeps a link to report it. */
+type Status =
+  | { kind: "idle" }
+  | { kind: "busy" }
+  | { kind: "ok" }
+  | { kind: "error"; message: string; report: string | null }
+  // A modifier key looked held (a macro may be playing): nothing was
+  // written; "Save anyway" skips the check once.
+  | { kind: "held"; message: string };
 
 export function ActionBar({
   left,
@@ -28,11 +38,12 @@ export function ActionBar({
   blocked?: string | null;
   /** The keyboard can be written (connected over USB, records loaded). */
   canSave: boolean;
-  onSave: () => Promise<void>;
+  onSave: (opts?: SaveOptions) => Promise<void>;
   /** Drop the pending changes; omitted when there is nothing to go back to. */
   onRevert?: () => void;
 }) {
   const t = useT();
+  const openReport = useReport((s) => s.openReport);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const busy = status.kind === "busy";
   const pending = changes !== null;
@@ -43,13 +54,16 @@ export function ActionBar({
     if (changes !== null) setStatus((s) => (s.kind === "busy" ? s : { kind: "idle" }));
   }, [changes]);
 
-  const save = async () => {
+  const save = async (opts?: SaveOptions) => {
     setStatus({ kind: "busy" });
     try {
-      await onSave();
+      await onSave(opts);
       setStatus({ kind: "ok" });
     } catch (e) {
-      setStatus({ kind: "error", message: friendlyError(e, t) });
+      const { message, raw, key, unexpected } = explainError(e, t);
+      setStatus(
+        key === "err.stuckKey" ? { kind: "held", message } : { kind: "error", message, report: unexpected ? raw : null },
+      );
     }
   };
 
@@ -65,7 +79,29 @@ export function ActionBar({
   } else if (status.kind === "error") {
     tone = "error";
     title = notSaved;
-    line = <span className="text-danger">{status.message}</span>;
+    const report = status.report;
+    line = (
+      <span className="text-danger">
+        {status.message}
+        {report && (
+          <>
+            {" "}
+            <button
+              type="button"
+              className="font-medium text-signal hover:underline"
+              data-action-report
+              onClick={() => openReport({ kind: "bug", title: problemTitle(report), context: report })}
+            >
+              {t("report.problem.report")}
+            </button>
+          </>
+        )}
+      </span>
+    );
+  } else if (status.kind === "held") {
+    tone = "warn";
+    title = notSaved;
+    line = <span className="text-warn">{status.message}</span>;
   } else if (blocked && pending) {
     tone = "warn";
     title = notSaved;
@@ -103,7 +139,23 @@ export function ActionBar({
             <Undo2 size={15} strokeWidth={1.6} aria-hidden />
             {t("bar.revert")}
           </button>
-          <button type="button" className="btn-primary" disabled={!canSave || !pending || !!blocked || busy} onClick={save}>
+          {status.kind === "held" && (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={!canSave || !pending || !!blocked}
+              data-action-save-anyway
+              onClick={() => void save({ skipKeyCheck: true })}
+            >
+              {t("bar.saveAnyway")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!canSave || !pending || !!blocked || busy}
+            onClick={() => void save()}
+          >
             {busy && <Loader2 size={15} className="animate-spin" aria-hidden />}
             {t("bar.save")}
           </button>

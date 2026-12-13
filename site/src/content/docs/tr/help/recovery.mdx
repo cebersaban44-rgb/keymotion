@@ -102,7 +102,7 @@ Tuşlarda ışık tasarımınız yerine çubuklar görünüyorsa sistem gösterg
 
 ## 3.01 klavye yazılımında klavyenin yedeği
 
-AJAZZ'ın 3.01 klavye yazılımındaki bir AK980 PRO'ya ilk bağlandığında Keymotion, bir şey yazabilmeden önce klavyenin ayarlarının yedeğini alır: iki katmandaki tuş atamaları, ışık efekti, tuş başına renkler ve makrolar. Ekrandaki görsel yedekte yoktur.
+AJAZZ'ın 3.01 klavye yazılımındaki bir AK980 PRO'ya ilk bağlandığında Keymotion, bir şey yazabilmeden önce klavyenin ayarlarının yedeğini alır: iki katmandaki tuş atamaları, ışık efekti, tuş başına renkler ve makrolar. Ekrandaki görsel yedekte yoktur. Klavye, Keymotion'ın o modelde son gördüğünden farklı tuşlar, renkler ya da makrolar taşıyorsa (aynı modelden ikinci bir klavye ya da başka bir programda yapılan değişiklik) bir şey yazmadan önce bir yedek daha alır.
 
 Bir yedeği geri yüklemek için:
 
@@ -110,7 +110,7 @@ Bir yedeği geri yüklemek için:
 
 <Steps>
 
-1. Kabloyu takın ve **Bağlantı** sayfasını açın. **Klavye yedekleri** yedekleri en yenisi başta olmak üzere tarihi, neden alındığı (**İlk bağlantıda** ya da **Bir geri yüklemeden önce**) ve klavye yazılımıyla listeler. **Başka bir klavye ya da klavye yazılımı** diye işaretli bir yedek geri yüklenemez. Ekrana bir yükleme sürerken **Geri yükle** kapalıdır: "Ekrana bir yükleme sürüyor. Yedeği, yükleme bittikten sonra geri yükleyin."
+1. Kabloyu takın ve **Bağlantı** sayfasını açın. **Klavye yedekleri** yedekleri en yenisi başta olmak üzere tarihi, neden alındığı (**İlk bağlantıda**, **Ayarları farklı bulunduğunda** ya da **Bir geri yüklemeden önce**) ve klavye yazılımıyla listeler. **Başka bir klavye ya da klavye yazılımı** diye işaretli bir yedek geri yüklenemez. Ekrana bir yükleme sürerken **Geri yükle** kapalıdır: "Ekrana bir yükleme sürüyor. Yedeği, yükleme bittikten sonra geri yükleyin."
 2. Yedeğin yanındaki **Geri yükle**'ye tıklayın. **Neler geri gelir** adımı Keymotion'ın neleri yazacağını listeler. Ekrandaki görsel yedekte yoktur; Fn tuşu ve döner düğme olduğu gibi kalır. Yedeğin makroları klavyenin belleğine sığmazsa hiçbir şey geri yüklenmez. **Geri yükle**'ye ya da burada durmak için **Vazgeç**'e tıklayın.
 3. Yedek ışık efektinin hangi renkte olduğunu söylemiyorsa Keymotion rengi **Işık rengi** adımında sorar.
 4. Kabloyu takılı tutun. Keymotion önce klavyenin o anki hâlinin yedeğini alır, böylece yeniden geri dönebilirsiniz; sonra yedeği yazar. **Bitti** adımı neyin geri yüklendiğini ve olduğu gibi bırakılan tuşları listeler. **Tamam**'a tıklayın.
@@ -182,6 +182,23 @@ USB'ye birden fazla klavye bağlıyken de Keymotion kaydetmez: "Birden fazla kla
 
 AJAZZ'ın 3.01 klavye yazılımında AJAZZ'ın klavye aracı tarayıcınızda çalışır; Keymotion onu orada göremez. Keymotion çalışırken onu kapatın. Klavye, Keymotion'ın sormadığı cevaplar gönderirse Keymotion başka bir programın klavyeyle konuşuyor gibi göründüğünü söyler; hiçbir şey engellenmez.
 
+## Bir tuş basılı kalıyorsa
+
+Bilgisayar bir tuş basılıymış gibi davranıyorsa, örneğin Ctrl basılı göründüğü için fare tekerleği yakınlaştırıyor ya da harfler kısayol gibi çalışıyorsa, klavyede bir makro hâlâ çalışıyor olabilir. Bu, **Tekrar basana kadar** biçimindeki bir makro çalışırken tuşlar ya da makrolar kaydedilince olur: tuşu değiştiği için onu durduracak bir şey kalmaz.
+
+<Steps>
+
+1. Makroyu oynatan tuşa bir kez daha basın.
+2. İşe yaramazsa klavyenin arkasındaki anahtarı 2.4G'ye alın, bir saniye bekleyin ve ortadaki USB konumuna geri getirin. Klavye bağlantısını yeniden başlatır ve bütün tuşları bırakır.
+
+</Steps>
+
+Tuş ya da makro kaydederken Keymotion önce buna bakar ve bir tuş basılı görünürken uyarır; **Yine de kaydet** yine de kaydeder.
+
+## AJAZZ'ın kendi uygulaması yazısız açılıyorsa
+
+Türkçe gibi bir dile ayarlı Windows'ta AJAZZ'ın AK980 PRO ayar uygulaması düğmeleri ve yazıları boş açılabilir. Varsayılan klasör adında Çince harfler vardır ve uygulama o zaman kendi dil dosyalarını okuyamaz. Uygulamayı kaldırıp adında yalnız İngilizce harfler olan bir klasöre, örneğin `C:\AJAZZ-AK980` klasörüne yeniden kurun. Keymotion'ın AJAZZ'ın uygulamasına ihtiyacı yoktur; [Keymotion için AJAZZ'ın yazılımı gerekir mi?](/keymotion/tr/help/faq/#keymotion-için-ajazzın-yazılımı-gerekir-mi) bölümüne bakın.
+
 ## Keymotion klavyeyi bulamıyorsa
 
 Klavye yokken Keymotion **Klavyenizi bağlayın** başlığını ve "Klavye aranıyor…" yazısını gösterir.
@@ -198,7 +215,7 @@ Klavye yine görünmüyorsa:
 
 - Başka bir kablo ya da başka bir USB girişi deneyin.
 - Anahtara bakın. Anahtar 2.4G ya da BT konumundayken klavye kablosuz çalışır ve Keymotion ayarlarını değiştiremez. Kablo gerektiren sayfalarda "Klavyeniz bağlı değil" yazar. Ayrıntılar [Bağlantı](/keymotion/tr/guide/connection/) sayfasında.
-- Keymotion "Bu klavye henüz desteklenmiyor" diyorsa tanımadığı bir klavye bulmuştur ve ona hiçbir şey göndermez. [Desteklenen klavyeler](/keymotion/tr/help/keyboards/) sayfasına bakın.
+- Keymotion **Bu klavyeyi henüz tanımıyoruz** diyorsa tanımadığı bir klavye bulmuştur ve ona hiçbir şey göndermez. [Desteklenen klavyeler](/keymotion/tr/help/keyboards/) sayfasına bakın.
 - Keymotion "Bu klavyenin yazılımı tanınmadı, bu yüzden ona komut gönderilmedi." diyorsa lütfen sayfanın sonunda anlatıldığı gibi bize bildirin.
 
 İlk bağlantı [Klavyeyi bağlama](/keymotion/tr/guide/connecting/) sayfasında ayrıntılı anlatılıyor.

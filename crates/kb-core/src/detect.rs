@@ -280,6 +280,18 @@ impl UnknownKeyboard {
     }
 }
 
+/// Names AJAZZ gives its keyboards, besides "AJAZZ" itself: some boards
+/// carry another maker's USB ids (the AK650 and AF82 report Apple's
+/// `05AC:024F`) and only their name tells (plan Konu 3.3).
+pub const AJAZZ_NAMES: &[&str] =
+    &["ajazz", "ak650", "ak680", "ak820", "ak870", "ak980", "ak992", "aks075", "mk87", "sk98"];
+
+/// Whether a USB product or maker string is one of AJAZZ's.
+fn names_ajazz(s: &str) -> bool {
+    let s = s.to_ascii_lowercase();
+    AJAZZ_NAMES.iter().any(|n| s.contains(n))
+}
+
 /// Keyboards that look like SONiX or AJAZZ ones (SONiX's vendor id, or
 /// "AJAZZ" in their names) but match no model. Only devices with a
 /// standard keyboard collection count, so a SONiX webcam's buttons don't.
@@ -310,7 +322,7 @@ enum Status {
 /// The keyboards among `interfaces` the app does not drive; `status` says
 /// how each collection (same order) matched the catalogue.
 fn unknown_among(interfaces: &[HidInterface], status: &[Status]) -> Vec<UnknownKeyboard> {
-    let named = |s: &Option<String>| s.as_deref().is_some_and(|s| s.to_ascii_lowercase().contains("ajazz"));
+    let named = |s: &Option<String>| s.as_deref().is_some_and(names_ajazz);
     // Each keyboard, and whether it matched a model whose shape it lacks:
     // that one is a keyboard for sure, keyboard collection or not.
     let mut out: Vec<(UnknownKeyboard, bool)> = Vec::new();
@@ -673,6 +685,13 @@ mod tests {
         // Another maker's id with AJAZZ in the name.
         let other = HidInterface { vid: 0x3151, ..collection(0x4011, 0x0001, 0x0006, "AJAZZ AK35") };
         assert_eq!(unknown_keyboards(&[other])[0].key(), "3151:4011:usb");
+
+        // Apple's ids with an AJAZZ keyboard's name (the AK650).
+        let ak650 = HidInterface { vid: 0x05AC, ..collection(0x024F, 0x0001, 0x0006, "AK650") };
+        assert_eq!(unknown_keyboards(&[ak650])[0].key(), "05AC:024F:usb");
+        // An Apple keyboard is not one.
+        let apple = HidInterface { vid: 0x05AC, ..collection(0x024F, 0x0001, 0x0006, "Magic Keyboard") };
+        assert!(unknown_keyboards(&[apple]).is_empty());
     }
 
     #[test]

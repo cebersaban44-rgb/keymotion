@@ -21,7 +21,7 @@ Yeni bir özellik, klavye komutu ya da bağlantı modu önce bir tartışmada ka
 | `writes` | Klavyede nereye yazdığı: `flash` (ayar belleği), `live` (RAM'deki kareler), `screen` (ekranın belleği), `clock`. Hiçbir şey yazmıyorsa boş. |
 | `needs` | Gerektirdiği model yeteneği (`lighting`, `keymap`, `screen`…; [Başka bir klavyeyi desteklemek](/keymotion/tr/developers/adding-a-keyboard/) sayfasına bakın). Profiller gibi yalnız başkalarını birleştiren özelliklerde boş. |
 | `connections` | Uygulamanın onu sunduğu bağlantılar: `usb`, `dongle`, `bluetooth`. Modelin her moddaki yetenekleri bunu ayrıca daraltır. |
-| `guide_step` | Henüz kimsenin denemediği bir klavyede onu açan rehberli deneme adımı (`aaGuideRules.ts` içindeki `GUIDE_STEPS`). |
+| `guide_step` | Henüz kimsenin denemediği bir klavyede onu açan rehberli deneme adımı (`UnlockStep`; rehberde `aaGuideRules.ts` içindeki `GUIDE_STEPS`). Böyle bir klavyede arka uç, adımı açılana kadar yazmayı reddeder: kilit isteğin ne yazdığına bağlıdır (efekt, tuş renkleri, tuş atama, makrolar, ekran, canlı kareler, saat, geri yükleme); iki yoldan yazan bir özellik iki adımı da ister. |
 | `via` | Üzerinden yazdığı özellikler. Onların kilitleri ve rehber adımları da geçerlidir. |
 | `pages` | Bulunduğu sayfalar (`store.ts` içindeki `PageId`). |
 | `docs` | Kullanım kılavuzu sayfası: `site/src/content/docs/guide/<slug>.mdx`. |
@@ -38,7 +38,7 @@ Yeni bir özellik, klavye komutu ya da bağlantı modu önce bir tartışmada ka
 
 2. Adını, `feature.<id>`, `en.ts` ve `tr.ts` dosyalarına ekleyin. Rusça ve Çince sonra gelir (o zamana kadar İngilizce görünür).
 
-3. Klavyeye yazıyorsa ona bir `guide_step` verin ya da `via` alanında üzerinden yazdığı özellikleri listeleyin. Yalnız saati yazan bir özellik ikisini de gerektirmez.
+3. Klavyeye yazıyorsa ona bir `guide_step` verin ya da `via` alanında üzerinden yazdığı özellikleri listeleyin. Yeni bir yazma yolu (`UnlockStep`'lerden biri değilse) yeni bir adım ister: enum, rehberin adımı ve metinleri, `device.rs`'teki kilit.
 
 4. Kullanım kılavuzu sayfasını İngilizce ve Türkçe yazın. Rusçasını ve Çincesini proje sahibi ekler.
 

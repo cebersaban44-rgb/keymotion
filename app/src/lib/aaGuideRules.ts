@@ -1,75 +1,96 @@
-// The test guide for a keyboard of AJAZZ's "AA" family on the cable, on a
-// firmware no one has tried with Keymotion yet (the AK980 PRO on 3.01,
-// "769"; the AK980 V2 PRO on 1.29): an optional walk through what Keymotion
-// does with it, for owners who want to tell us how it works. It starts with
-// the backup and the read, before anything is saved. This file holds its
-// rules: the steps, when the invitation on the Overview shows, the progress
-// kept on this computer (each keyboard's apart), the checks Keymotion makes
-// itself, and the text shared with the developers. The store and
-// the side panel are in lib/aaGuide.ts and components/TestGuide.tsx; the
-// words for the user are in the dictionaries (lib/i18n).
+// The test guide ("try and open", plan Konu 4) for a keyboard on the cable
+// nobody has tried Keymotion with, in any command family: a model nobody
+// tried at all (the AK980 V2 PRO: its writes stay locked until a step opens
+// them, app/src-tauri/src/trial.rs), or a known model on a firmware nobody
+// tried (the AK980 PRO on 3.01, a 1.06 board on 1.07: no lock, the guide
+// collects results). It starts with what will happen and the backup, which
+// can't be skipped. This file holds its rules: the steps, when the card on
+// the Overview shows, the progress kept on this computer (each keyboard's
+// apart), the checks Keymotion makes itself, and the text sent to the
+// developers. The store and the side panel are in lib/aaGuide.ts and
+// components/TestGuide.tsx; the words for the user are in the dictionaries
+// (lib/i18n).
 //
-// The shared text is English whatever the UI language: the developers
-// read it. Keymotion sends nothing by itself: the user sees the text,
-// copies it and pastes it into GitHub's form.
+// The text sent is English whatever the UI language: the developers read
+// it. It goes through the report window ("Send results"), only when the
+// user presses Send there.
 //
 // No imports: tools/aa-guide.test.mjs runs this file in Node.
 
 /** The steps, in order. */
-export const GUIDE_STEPS = ["prepare", "connection", "effect", "live", "perKey", "keymap", "macros", "screen", "restore"] as const;
+export const GUIDE_STEPS = ["prepare", "effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore"] as const;
 export type GuideStep = (typeof GUIDE_STEPS)[number];
 
 /** The summary after the last step (`GuideProgress.at`). */
 export const SUMMARY = GUIDE_STEPS.length;
+/** "What will happen", before the first step (`GuideProgress.at`). */
+export const INTRO = -1;
+/** Screens the guide counts ("Step n of 10"): what will happen and every
+ *  step; the summary isn't one. */
+export const SCREENS = GUIDE_STEPS.length + 1;
+/** The number a screen shows (1 for what will happen). */
+export const screenNumber = (at: number) => at - INTRO + 1;
+
+/** The steps that open one way of writing on a model nobody tried
+ *  (`UnlockStep` in the bindings; kb-features). */
+export const UNLOCK_STEPS = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore"] as const;
+export type UnlockingStep = (typeof UNLOCK_STEPS)[number];
+export const unlocks = (s: GuideStep): s is UnlockingStep => (UNLOCK_STEPS as readonly string[]).includes(s);
 
 /** A step's answer. */
 export type GuideResult = "worked" | "failed" | "skipped";
+/** What happened on a step that didn't work (Konu 4.4). */
+export type FailedHow = "nothing" | "wrong" | "stuck" | "other";
+export const FAILED_HOW: readonly FailedHow[] = ["nothing", "wrong", "stuck", "other"];
+/** Answers after which the keyboard is best put back as it was. */
+export const restoreAfter = (how: FailedHow | undefined) => how === "wrong" || how === "stuck";
 
 /** What a step's "Go there" opens; the guide stays open beside it. */
 export type GuideGo =
-  | { page: "connection"; backups?: true }
+  | { page: "connection"; backups?: true; clock?: true }
   | { page: "lighting"; tab: "effects" | "per-key" }
   | { page: "music" | "keymap" | "macros" }
   | { page: "screen"; tab: "visuals" };
 
 export const GUIDE_GO: Record<GuideStep, GuideGo | null> = {
   prepare: null,
-  connection: { page: "connection" },
   effect: { page: "lighting", tab: "effects" },
   live: { page: "music" },
   perKey: { page: "lighting", tab: "per-key" },
   keymap: { page: "keymap" },
   macros: { page: "macros" },
   screen: { page: "screen", tab: "visuals" },
+  clock: { page: "connection", clock: true },
   restore: { page: "connection", backups: true },
 };
 
 /** A save the keyboard read back as written (`AaStatus.readBack`). */
 export type SaveKind = "effect" | "perKey" | "keymap" | "macros" | "restore";
 
-/** What Keymotion checks itself on a step: a state of the keyboard, or a
- *  save of a kind that read back while the guide was open. Steps without
- *  one (live lighting, the screen) have nothing Keymotion could tell. */
-export type GuideCheck = "backup" | "writable" | SaveKind;
+/** What Keymotion checks itself on a step: a state of the keyboard (the
+ *  backup, which can't be skipped), or a save of a kind that read back
+ *  while the guide was open. Steps without one (live lighting, the screen,
+ *  the clock) have nothing Keymotion could tell. */
+export type GuideCheck = "backup" | SaveKind;
 
 export const GUIDE_CHECK: Record<GuideStep, GuideCheck | null> = {
   prepare: "backup",
-  connection: "writable",
   effect: "effect",
   live: null,
   perKey: "perKey",
   keymap: "keymap",
   macros: "macros",
   screen: null,
+  clock: null,
   restore: "restore",
 };
 
 /** The longest note kept for a step. */
 export const NOTE_MAX = 300;
-/** "Not now" on the invitation: it comes back at the next connection
- *  until it was answered so this many times; then only the Connection
- *  page offers the guide. */
-export const LATER_MAX = 2;
+/** "Not now" on the card: once hides it (Konu 3.1: each kind once); the
+ *  mark in the pane on the left and the Connection page still offer the
+ *  guide. */
+export const LATER_MAX = 1;
 /** The longest shared text, well under GitHub's 65,536 characters for an
  *  issue (the diagnostics report's own limit is 20,000). */
 export const SHARED_MAX = 12_000;
@@ -93,22 +114,26 @@ export interface GuideProgress {
   results: Partial<Record<GuideStep, GuideResult>>;
   /** Each step's note, as typed (at most `NOTE_MAX` characters). */
   notes: Partial<Record<GuideStep, string>>;
+  /** What happened on each step that didn't work. */
+  how: Partial<Record<GuideStep, FailedHow>>;
   /** The save checks Keymotion saw hold while the guide was open. */
   checked: Partial<Record<GuideStep, true>>;
-  /** The step the guide opens at; `SUMMARY`: the summary. */
+  /** The step the guide opens at; `INTRO`: what will happen; `SUMMARY`:
+   *  the summary. */
   at: number;
   /** The guide was opened at least once. */
   opened: boolean;
-  /** Times the invitation was answered with "Not now". */
+  /** Times the card was answered with "Not now" (once hides it; the
+   *  pane on the left keeps a mark that brings it back). */
   later: number;
-  /** "Don't show again". */
+  /** "Don't show again" (Keymotion 1.3's invitation). */
   never: boolean;
-  /** The results were copied to be shared. */
+  /** The results were sent (or copied, before 1.4). */
   shared: boolean;
 }
 
 export function emptyProgress(): GuideProgress {
-  return { keyboard: null, results: {}, notes: {}, checked: {}, at: 0, opened: false, later: 0, never: false, shared: false };
+  return { keyboard: null, results: {}, notes: {}, how: {}, checked: {}, at: INTRO, opened: false, later: 0, never: false, shared: false };
 }
 
 /** `p` for the "AA" keyboard on the cable now (`kb`): the same progress
@@ -145,10 +170,15 @@ export function parseProgress(raw: unknown): GuideProgress {
   for (const [k, v] of entries(r.notes)) {
     if (isStep(k) && typeof v === "string" && v) p.notes[k] = v.slice(0, NOTE_MAX);
   }
+  for (const [k, v] of entries(r.how)) {
+    if (isStep(k) && typeof v === "string" && (FAILED_HOW as readonly string[]).includes(v) && p.results[k] === "failed") {
+      p.how[k] = v as FailedHow;
+    }
+  }
   for (const [k, v] of entries(r.checked)) {
     if (isStep(k) && v === true && GUIDE_CHECK[k]) p.checked[k] = true;
   }
-  if (typeof r.at === "number" && Number.isInteger(r.at)) p.at = Math.min(Math.max(r.at, 0), SUMMARY);
+  if (typeof r.at === "number" && Number.isInteger(r.at)) p.at = Math.min(Math.max(r.at, INTRO), SUMMARY);
   p.opened = r.opened === true;
   if (typeof r.later === "number" && Number.isInteger(r.later)) p.later = Math.min(Math.max(r.later, 0), LATER_MAX);
   p.never = r.never === true;
@@ -242,21 +272,27 @@ export function parseBook(raw: unknown): GuideBook {
 
 /** What `guideOffered` looks at (`KeyboardInfo`). */
 export interface GuideKeyboardInfo {
-  protocol: string;
   connection: string;
-  modes: readonly { connection: string; verified: boolean }[];
+  /** Set for a keyboard on the cable nobody tried yet, or on a firmware
+   *  nobody tried (`TrialInfo`). */
+  trial?: { standing: string } | null;
 }
 
-/** The keyboards the guide is for: one of AJAZZ's "AA" family on the
- *  cable, in a mode its model file doesn't mark as tried on a keyboard
- *  (every "AA" mode today: the AK980 PRO on 3.01, the AK980 V2 PRO on
- *  1.29). Any of them, not one model: the words come from the keyboard. */
+/** The keyboards the guide is for: on the cable, a model nobody tried
+ *  Keymotion with (card C) or a known one on a firmware nobody tried
+ *  (card B), in any command family. A keyboard tried in this project (the
+ *  AK980 PRO on 1.06) never sees it. */
 export function guideOffered(kb: GuideKeyboardInfo | null | undefined): boolean {
-  if (kb?.protocol !== "ajazz-aa" || kb.connection !== "usb") return false;
-  return !kb.modes.some((m) => m.connection === "usb" && m.verified);
+  if (!kb || kb.connection !== "usb") return false;
+  return kb.trial?.standing === "untested" || kb.trial?.standing === "new-firmware";
 }
 
-/** What the invitation looks at besides the progress. */
+/** Card C: a model nobody tried, whose writes stay locked until tried. */
+export function untested(kb: GuideKeyboardInfo | null | undefined): boolean {
+  return guideOffered(kb) && kb?.trial?.standing === "untested";
+}
+
+/** What the card looks at besides the progress. */
 export interface InviteFacts {
   /** The keyboard the UI shows is one the guide is for (`guideOffered`). */
   aaOnCable: boolean;
@@ -268,14 +304,24 @@ export interface InviteFacts {
   guideOpen: boolean;
 }
 
-/** The invitation on the Overview shows: only for an "AA" keyboard on the
- *  cable that Keymotion can write to, never once the guide was opened, the
- *  results shared, "Don't show again" answered or "Not now" answered
- *  `LATER_MAX` times, and not again before the next connection after
- *  "Not now". */
+/** The card on the Overview (B or C) shows: for a keyboard the guide is
+ *  for that Keymotion can read and write to, until "Not now", the guide
+ *  answered all through or the results sent, and not while the guide is
+ *  open. */
 export function inviteShown(p: GuideProgress, f: InviteFacts): boolean {
   if (!f.aaOnCable || !f.writable || f.laterNow || f.guideOpen) return false;
-  return !p.opened && !p.shared && !p.never && p.later < LATER_MAX;
+  return !p.shared && !p.never && p.later < LATER_MAX && answered(p) < GUIDE_STEPS.length;
+}
+
+/** The mark in the pane on the left: the card was put away with "Not now"
+ *  and the guide isn't done; clicking it brings the card back. */
+export function markShown(p: GuideProgress, offered: boolean): boolean {
+  return offered && !p.shared && (p.later >= LATER_MAX || p.never) && answered(p) < GUIDE_STEPS.length;
+}
+
+/** The card again, as the mark asks. */
+export function withCardBack(p: GuideProgress): GuideProgress {
+  return { ...p, later: 0, never: false };
 }
 
 /** After "Not now": the count goes up; whether it is the last time. */
@@ -305,9 +351,12 @@ export function guideState(p: GuideProgress): GuideState {
   return n === 0 ? "new" : "partial";
 }
 
-/** `p` with `step` answered. */
-export function withResult(p: GuideProgress, step: GuideStep, result: GuideResult): GuideProgress {
-  return { ...p, results: { ...p.results, [step]: result } };
+/** `p` with `step` answered (what happened, for "didn't work"). */
+export function withResult(p: GuideProgress, step: GuideStep, result: GuideResult, how?: FailedHow): GuideProgress {
+  const kept = { ...p.how };
+  if (result === "failed" && how) kept[step] = how;
+  else delete kept[step];
+  return { ...p, results: { ...p.results, [step]: result }, how: kept };
 }
 
 /** `p` with `step`'s note (cut to `NOTE_MAX`; an empty one is none). */
@@ -320,17 +369,28 @@ export function withNote(p: GuideProgress, step: GuideStep, note: string): Guide
 }
 
 /** Where "Next step" goes: the next step, or the summary after the last;
- *  `null` while the step has no answer ("Choose a result first"). */
-export function nextAt(p: GuideProgress): number | null {
+ *  `null` while the step has no answer ("Choose a result first"). What will
+ *  happen leads to the backup; the backup goes on only once it holds
+ *  (`backupDone`), and needs no answer. */
+export function nextAt(p: GuideProgress, backupDone = false): number | null {
+  if (p.at === INTRO) return 0;
   const step = GUIDE_STEPS[p.at];
   if (!step) return null;
+  if (step === "prepare") return backupDone ? p.at + 1 : null;
   return p.results[step] ? p.at + 1 : null;
 }
 
-/** Where the guide opens: the summary once every step is answered (its
- *  Back leads to the steps), else where it was left. */
+/** The steps that opened their way of writing ("Worked") on `p`. */
+export function workedUnlocks(p: GuideProgress): UnlockingStep[] {
+  return UNLOCK_STEPS.filter((s) => p.results[s] === "worked");
+}
+
+/** Where the guide opens: what will happen the first time, the summary
+ *  once every step is answered (its Back leads to the steps), else where
+ *  it was left. */
 export function openAt(p: GuideProgress): number {
   if (answered(p) === GUIDE_STEPS.length) return SUMMARY;
+  if (!p.opened) return INTRO;
   if (p.at >= SUMMARY) return Math.max(0, GUIDE_STEPS.findIndex((s) => !p.results[s]));
   return p.at;
 }
@@ -340,7 +400,8 @@ export function openAt(p: GuideProgress): number {
 /** What Keymotion knows about the keyboard now (`AaStatus`); `null`
  *  without an "AA" keyboard on the cable. */
 export interface CheckFacts {
-  /** The backup from its first connection exists. */
+  /** Its backup exists (an "AA" keyboard's from its first connection; the
+   *  app's backup file saved from the guide otherwise) and it takes writes. */
   backup: boolean;
   /** It was read, passed the check and takes writes. */
   writable: boolean;
@@ -352,8 +413,7 @@ export interface CheckFacts {
  *  that read back at `sinceMs` or later (the guide opened). */
 export function checkHolds(check: GuideCheck, f: CheckFacts | null, sinceMs: number): boolean {
   if (!f) return false;
-  if (check === "backup") return f.backup;
-  if (check === "writable") return f.writable;
+  if (check === "backup") return f.backup && f.writable;
   const at = f.readBack[check];
   return typeof at === "number" && at >= sinceMs;
 }
@@ -363,7 +423,7 @@ export function checkHolds(check: GuideCheck, f: CheckFacts | null, sinceMs: num
 export function newlyChecked(p: GuideProgress, f: CheckFacts | null, sinceMs: number): GuideStep[] {
   return GUIDE_STEPS.filter((s) => {
     const c = GUIDE_CHECK[s];
-    return c !== null && c !== "backup" && c !== "writable" && !p.checked[s] && checkHolds(c, f, sinceMs);
+    return c !== null && c !== "backup" && !p.checked[s] && checkHolds(c, f, sinceMs);
   });
 }
 
@@ -372,27 +432,33 @@ export function newlyChecked(p: GuideProgress, f: CheckFacts | null, sinceMs: nu
 export function checkShown(p: GuideProgress, step: GuideStep, f: CheckFacts | null): boolean {
   const c = GUIDE_CHECK[step];
   if (c === null) return false;
-  if (c === "backup" || c === "writable") return checkHolds(c, f, 0);
+  if (c === "backup") return checkHolds(c, f, 0);
   return p.checked[step] === true;
 }
 
 // ------------------------------------------------------------- shared text
 
 const STEP_NAME: Record<GuideStep, string> = {
-  prepare: "Getting ready",
-  connection: "Connection",
+  prepare: "Backup",
   effect: "Lighting effect",
   live: "Live lighting",
   perKey: "Per-key color",
   keymap: "Key mapping",
   macros: "Macros",
   screen: "Screen (optional)",
+  clock: "Clock",
   restore: "Restore",
 };
 
+const HOW_TEXT: Record<FailedHow, string> = {
+  nothing: "nothing happened",
+  wrong: "something else happened",
+  stuck: "the keyboard stopped responding",
+  other: "something else",
+};
+
 const CHECK_TEXT: Record<GuideCheck, string> = {
-  backup: "the backup from the first connection exists",
-  writable: "the keyboard was read and takes writes",
+  backup: "the keyboard's backup exists and the keyboard takes writes",
   effect: "an effect save read back as written",
   perKey: "a per-key color save read back as written",
   keymap: "a key mapping save read back as written",
@@ -405,7 +471,7 @@ const RESULT_TEXT: Record<GuideResult, string> = { worked: "worked", failed: "di
 /** The parts of the diagnostics report (app/src-tauri/src/diagnostics.rs)
  *  the shared text takes: the app and Windows versions and the "AA"
  *  keyboard section, nothing else (not the log, not the data files). */
-export function reportParts(report: string): { app: string | null; windows: string | null; aa: string[] } {
+export function reportParts(report: string): { app: string | null; windows: string | null; aa: string[]; keyboards: string[] } {
   const lines = report.split(/\r?\n/);
   const value = (prefix: string) => lines.find((l) => l.startsWith(prefix))?.slice(prefix.length).trim() || null;
   const aa: string[] = [];
@@ -416,7 +482,15 @@ export function reportParts(report: string): { app: string | null; windows: stri
       aa.push(line);
     }
   }
-  return { app: value("App version: "), windows: value("Windows: "), aa };
+  const keyboards: string[] = [];
+  const kbStart = lines.indexOf("Keyboards:");
+  if (kbStart >= 0) {
+    for (const line of lines.slice(kbStart + 1)) {
+      if (!line.startsWith("  ")) break;
+      keyboards.push(line);
+    }
+  }
+  return { app: value("App version: "), windows: value("Windows: "), aa, keyboards };
 }
 
 /** The keyboard form's required question (.github/ISSUE_TEMPLATE/
@@ -455,6 +529,9 @@ export interface ShareInput {
   checks: Partial<Record<GuideStep, boolean>>;
   /** The diagnostics report; only `reportParts` of it go in. */
   report: string;
+  /** Where the keyboard stands (`TrialInfo.standing`) and the ways of
+   *  writing open on it now; absent: not on the cable. */
+  trial?: { standing: string; open: readonly string[] } | null;
 }
 
 /** The model and firmware the shared results are about: those the answers
@@ -469,14 +546,19 @@ export function sharedKeyboard(p: GuideProgress, model: string, firmware: string
  *  simulated keyboard of a development build said at the top. English,
  *  at most `SHARED_MAX` characters. */
 export function sharedText(i: ShareInput): string {
-  const { app, windows, aa } = reportParts(i.report);
+  const { app, windows, aa, keyboards } = reportParts(i.report);
   const kb = sharedKeyboard(i.progress, i.model, i.firmware);
   const out = [`Keymotion test guide: ${kb.model}, firmware ${kb.firmware ?? "unknown"}`];
   if (aa.some((l) => l.includes(SIMULATED))) out.push("(simulated keyboard)");
+  if (i.trial) {
+    const standing = i.trial.standing === "untested" ? "a model nobody had tried" : "a firmware nobody had tried";
+    out.push(`Standing: ${standing}. Open on this computer: ${i.trial.open.length ? i.trial.open.join(", ") : "nothing yet"}.`);
+  }
   out.push("");
   GUIDE_STEPS.forEach((step, n) => {
     const result = i.progress.results[step];
-    let line = `${n + 1}. ${STEP_NAME[step]}: ${result ? RESULT_TEXT[result] : "not answered"}.`;
+    const how = result === "failed" ? i.progress.how[step] : undefined;
+    let line = `${n + 1}. ${STEP_NAME[step]}: ${result ? RESULT_TEXT[result] : "not answered"}${how ? ` (${HOW_TEXT[how]})` : ""}.`;
     const check = GUIDE_CHECK[step];
     if (check && i.checks[step]) line += ` Checked by Keymotion: ${CHECK_TEXT[check]}.`;
     const note = oneLine(i.progress.notes[step] ?? "");
@@ -484,7 +566,8 @@ export function sharedText(i: ShareInput): string {
     out.push(line);
   });
   out.push("", `App version: ${app ?? "unknown"}`, `Windows: ${windows ?? "unknown"}`, "");
-  out.push('"AA" keyboard:', ...(aa.length ? aa : ["  not connected when this text was made"]));
+  if (aa.length) out.push('"AA" keyboard:', ...aa);
+  else out.push("Keyboards:", ...(keyboards.length ? keyboards : ["  not connected when this text was made"]));
   const text = out.join("\n") + "\n";
   return text.length > SHARED_MAX ? `${text.slice(0, SHARED_MAX - 40)}\n[… ${text.length - SHARED_MAX + 40} characters left out]\n` : text;
 }
