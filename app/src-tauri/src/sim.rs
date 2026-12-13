@@ -61,6 +61,24 @@ const BT_BATTERY: u8 = 87;
 const BT_ADDRESS: u64 = 0x00_00_5E_00_53_01;
 /// The identifier the app runs under meanwhile.
 pub const IDENTIFIER: &str = "dev.keymotion.sim";
+/// WebView2's debugging port, for the end-to-end checks (tools/e2e). On a CI
+/// runner WebView2 ignored `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, so the
+/// simulator passes the port to its window itself.
+#[cfg(feature = "sim")]
+pub const ENV_CDP_PORT: &str = "KEYMOTION_SIM_CDP_PORT";
+
+/// The windows' WebView2 arguments with the debugging port, when asked for.
+#[cfg(feature = "sim")]
+pub fn browser_args() -> Option<String> {
+    args_with_port(std::env::var(ENV_CDP_PORT).ok().as_deref())
+}
+
+/// Tauri's own default WebView2 arguments (used when none are given), and
+/// the debugging port; nothing for a missing or unreadable port.
+fn args_with_port(port: Option<&str>) -> Option<String> {
+    let port: u16 = port?.trim().parse().ok()?;
+    Some(format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"))
+}
 
 const COMMAND: &str = "sim:aa769:ff68";
 const DISPLAY: &str = "sim:aa769:ff67";
@@ -458,6 +476,16 @@ fn bluetooth_of(value: Option<&str>) -> Result<Option<bool>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_debugging_port_keeps_tauris_own_arguments() {
+        let args = args_with_port(Some(" 9333 ")).unwrap();
+        assert!(args.starts_with("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection "));
+        assert!(args.ends_with(" --remote-debugging-port=9333"));
+        assert_eq!(args_with_port(None), None);
+        assert_eq!(args_with_port(Some("nope")), None);
+        assert_eq!(args_with_port(Some("70000")), None);
+    }
 
     #[test]
     fn the_simulated_keyboard_is_the_ak980_pro_on_firmware_769() {

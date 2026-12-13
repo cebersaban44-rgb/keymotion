@@ -166,6 +166,15 @@ node tools/check-vendor-files.mjs
 node tools/check-version.mjs
 ```
 
+**Uçtan uca** iş akışı uygulamayı klavye benzeticisiyle derler ve her senaryo için geçici bir ev klasörüyle bir kez çalıştırır; kullanıcının göreceğini denetler: yeni klavye yazılımındaki bilinen bir klavye, denenmemiş bir modelin kilitleri, tanınmayan bir klavye, klavye yanıt verirken ve uzaktayken 2.4 GHz alıcı, bağlı olmayan bir Bluetooth klavye. Uygulamaya dokunan PR'larda kısa senaryolar çalışır; her gece tam set ayrıca deneme hizmetine bir rapor gönderip yeniden siler. Kendiniz çalıştırmak için:
+
+```bash
+pnpm --dir app tauri build --debug --no-bundle --features sim
+node tools/e2e/run.mjs --exe target/debug/keymotion.exe
+```
+
+Bağımlılık değiştiğinde `node tools/notices.mjs` ile üçüncü taraf lisans bildirimini yenileyip dosyayı commit edin; CI `--check` ile denetler.
+
 `cargo deny` için aracı bir kez `cargo install --locked cargo-deny` ile kurun, sonra `cargo deny check` çalıştırın.
 
 ### Bağımlılıklar

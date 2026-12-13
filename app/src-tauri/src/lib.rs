@@ -2288,6 +2288,11 @@ pub fn run() {
         #[cfg(feature = "sim")]
         {
             context.config_mut().identifier = sim::IDENTIFIER.to_string();
+            if let Some(args) = sim::browser_args() {
+                for window in &mut context.config_mut().app.windows {
+                    window.additional_browser_args = Some(args.clone());
+                }
+            }
         }
         tracing::warn!(identifier = %context.config().identifier, "keyboard simulator: no real keyboard is reached");
     }
