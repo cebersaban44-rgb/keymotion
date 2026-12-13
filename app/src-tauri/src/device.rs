@@ -4230,7 +4230,7 @@ mod tests {
             rx.state().join();
             a.run_receiver_due(Instant::now());
             assert!(sent(&rx).is_empty());
-            assert_eq!(call(&mut a, Request::SyncClock).map(|_| ()).is_err(), true);
+            assert!(call(&mut a, Request::SyncClock).is_err(), "the clock waits for the other program too");
             assert!(sent(&rx).is_empty());
         }
 
