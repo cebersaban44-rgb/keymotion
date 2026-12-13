@@ -39,6 +39,7 @@ const SECTION_LABEL: Record<BackupSection, MessageKey> = {
   calendar: "data.section.calendar",
   trials: "data.section.trials",
   profiles: "nav.profiles",
+  "keyboard-settings": "kbset.title",
 };
 
 export const secondaryButton = "btn-secondary shrink-0";
@@ -91,6 +92,8 @@ function sectionHint(info: BackupSectionInfo, screenNew: number, t: Translate) {
       return t("data.section.profiles", { count });
     case "trials":
       return t("data.section.trials.hint", { count });
+    case "keyboard-settings":
+      return t("data.section.keyboardSettings");
     default:
       return t("data.section.replace");
   }

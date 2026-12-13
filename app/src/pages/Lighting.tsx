@@ -18,6 +18,7 @@ import type { EffectInfo } from "../bindings/EffectInfo";
 import type { EffectMotion } from "../bindings/EffectMotion";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyGeo } from "../bindings/KeyGeo";
+import { ConnectionNote } from "../components/ConnectionNote";
 import { ActionBar } from "../components/ActionBar";
 import { ColorPicker, InfoBar, Row, Rows, Segmented, Steps, Tabs, Toggle } from "../components/controls";
 import { EffectThumb } from "../components/EffectThumb";
@@ -86,7 +87,7 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
       </header>
 
       {!usb && (
-        <InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("light.needsUsb")} data="usb" />
+        <ConnectionNote kb={kb} feature="lighting.effect" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("light.needsUsb")} data="usb" />} />
       )}
       <KeyboardNotices kb={kb} />
       <LiveLightsNotice />
@@ -186,7 +187,7 @@ function EffectsTab({ kb, usb, mirror }: { kb: KeyboardInfo; usb: boolean; mirro
 
   const current = catalog.find((e) => e.id === effect.mode);
   const effects = catalog.filter((e) => e.id !== 0);
-  const blocked = useWriteBlock(kb);
+  const blocked = useWriteBlock(kb, "lighting.effect");
   const off = catalog.find((e) => e.id === 0);
   // Unknown until the app stores an effect once; then whatever differs.
   const changes = !appliedEffect ? t("bar.notSaved") : sameEffect(effect, appliedEffect) ? null : t("bar.effectChanged");
@@ -372,7 +373,7 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
     setTool,
   } = useLighting();
   const keys = kb.geometry?.keys ?? NO_KEYS;
-  const blocked = useWriteBlock(kb);
+  const blocked = useWriteBlock(kb, "lighting.per-key");
   // The preview covers every other light (agents, music, the focus timer,
   // reminders): only while the window is on screen, not in the tray.
   const windowShown = useApp((s) => s.windowShown);

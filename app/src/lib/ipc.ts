@@ -2,7 +2,7 @@
 //
 // Browser mock (development only): outside Tauri, `pnpm dev` in a browser
 // uses stand-ins for the backend so the UI can be designed and tested
-// (`?mock=usb|bluetooth|dongle|none`, `?fw=`, `?clock=wait`, `?reset=`, `?failPart=`,
+// (`?mock=usb|bluetooth|bt-away|dongle|none`, `?failSettings`, `?fw=`, `?clock=wait`, `?reset=`, `?failPart=`,
 // `?unsupported`, `?unsupported=receiver`, `?mock=newfw|old-8009`, `?mock=aa769&aa=…` (the AK980 PRO on 3.01),
 // `?mock=aa8802&aa=…` (the AK980 V2 PRO on 1.29), `?crash`, `mock-close-requested`; lib/screen.ts, live.ts,
 // pomodoro.ts, calendar.ts, reminders.ts and gauges.ts have their own). Every mock branch is guarded
@@ -28,6 +28,8 @@ import type { KeyAssignment } from "../bindings/KeyAssignment";
 import type { KeymapCatalog } from "../bindings/KeymapCatalog";
 import type { KeymapLayer } from "../bindings/KeymapLayer";
 import type { KeymapState } from "../bindings/KeymapState";
+import type { KeyboardSettings } from "../bindings/KeyboardSettings";
+import type { KeyboardSettingsState } from "../bindings/KeyboardSettingsState";
 import type { MacroInfo } from "../bindings/MacroInfo";
 import type { MacrosState } from "../bindings/MacrosState";
 import type { SettingsReset } from "../bindings/SettingsReset";
@@ -547,6 +549,37 @@ export function applyKeymap(
       return getKeymapState("");
     }
     return serial(() => invoke<KeymapState>("apply_keymap", { layer, assignments, base, skipKeyCheck }));
+  });
+}
+
+// ------------------------------------------------------------------ keyboard settings
+
+// Browser-only stand-in for the app's record of the settings page.
+let mockKeyboardSettings: KeyboardSettingsState = {
+  settings: { sleep: "5min", responseLevel: 2, lockWindowsKey: false, lockAltF4: false, lockAltTab: false },
+  source: "default",
+  writtenMs: null,
+};
+
+/** What the app last wrote to the settings page (sleep, key response, key
+ *  locks) of the keyboards with this record id; AJAZZ's defaults when it
+ *  never did (`source`). The keyboard cannot report them. */
+export function getKeyboardSettings(recordId: string): Promise<KeyboardSettingsState> {
+  if (import.meta.env.DEV && !inTauri) return Promise.resolve(mockKeyboardSettings);
+  return invoke<KeyboardSettingsState>("keyboard_settings_state", { recordId });
+}
+
+/** Write the whole settings page (flash write); the keyboard confirms it by
+ *  the byte sum it echoes. Resolves with the app's updated record. */
+export function writeKeyboardSettings(settings: KeyboardSettings): Promise<KeyboardSettingsState> {
+  return flashWrite(async () => {
+    if (import.meta.env.DEV && !inTauri) {
+      await mockDelay(500);
+      if (new URLSearchParams(location.search).has("failSettings")) throw new Error("no echo after command 04 02");
+      mockKeyboardSettings = { settings, source: "written", writtenMs: Date.now() };
+      return mockKeyboardSettings;
+    }
+    return serial(() => invoke<KeyboardSettingsState>("write_keyboard_settings", { settings }));
   });
 }
 
@@ -1533,7 +1566,10 @@ function mockKeyboardsBare(): KeyboardInfo[] {
   if (aa) return [mockAaKeyboard(aa)];
   const usb = mode === "usb";
   const dongle = mode === "dongle";
-  const usbFeatures: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
+  // `?mock=bt-away`: paired over Bluetooth, but Windows does not see it
+  // connected (another channel, asleep, off).
+  const away = mode === "bt-away";
+  const usbFeatures: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"];
   return [
     {
       key: `ajazz-ak980-pro:${usb ? "Usb" : dongle ? "Dongle" : "Bluetooth"}`,
@@ -1557,7 +1593,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
       product: usb ? "AK980 PRO" : null,
       firmware: usb ? mockFirmware() : null,
       // What the app drives in each mode (kb_core::app_capabilities).
-      features: usb ? usbFeatures : dongle ? [] : ["battery"],
+      features: usb ? usbFeatures : dongle || away ? [] : ["battery"],
       modes: [
         { connection: "usb", features: usbFeatures, verified: true },
         { connection: "dongle", features: [], verified: false },
@@ -1567,9 +1603,9 @@ function mockKeyboardsBare(): KeyboardInfo[] {
       hasDisplayChannel: usb,
       bleName: usb || dongle ? null : "AK980 PRO-1",
       bleAddress: usb || dongle ? null : "AA:BB:CC:DD:EE:FF",
-      bleConnected: !usb && !dongle,
+      bleConnected: !usb && !dongle && !away,
       // `?battery=12`: a low battery over Bluetooth (the amber level).
-      battery: usb || dongle ? null : { percent: mockBattery(), readAtMs: Date.now() - 40_000 },
+      battery: usb || dongle ? null : { percent: mockBattery(), readAtMs: Date.now() - (away ? 12 * 60_000 : 40_000) },
       geometry: ak980Geometry as GeometryInfo,
       featureStates: [],
     },

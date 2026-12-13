@@ -15,7 +15,11 @@ locale: string, open: string, noKeyboard: string,
 /**
  * `{n}`: percent.
  */
-battery: string, connUsb: string, connDongle: string, connBluetooth: string, focus: string, focusStart: string, focusPause: string, focusResume: string, focusSkip: string, focusStop: string, phaseFocus: string, phaseBreak: string, 
+battery: string, connUsb: string, connDongle: string, connBluetooth: string, 
+/**
+ * A paired Bluetooth keyboard Windows does not see connected.
+ */
+connBluetoothOff: string, focus: string, focusStart: string, focusPause: string, focusResume: string, focusSkip: string, focusStop: string, phaseFocus: string, phaseBreak: string, 
 /**
  * Block `{n}` of `{total}`.
  */

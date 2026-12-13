@@ -510,7 +510,7 @@ export function PreviewPanel({
 }) {
   const t = useT();
   const upload = useScreen((s) => s.upload);
-  const blocked = useWriteBlock();
+  const blocked = useWriteBlock(undefined, "screen.picture");
   const [confirm, setConfirm] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -694,7 +694,7 @@ export function LibraryConfirm({ item, onCancel, onConfirm }: { item: ScreenItem
 export function RetryUpload({ item, usb, onDone }: { item: ScreenItem; usb: boolean; onDone?: () => void }) {
   const t = useT();
   const upload = useScreen((s) => s.upload);
-  const blocked = useWriteBlock();
+  const blocked = useWriteBlock(undefined, "screen.picture");
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async () => {

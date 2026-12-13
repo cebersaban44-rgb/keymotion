@@ -14,6 +14,7 @@ import type { MusicPalette } from "../bindings/MusicPalette";
 import type { MusicRest } from "../bindings/MusicRest";
 import type { MusicSettings } from "../bindings/MusicSettings";
 import type { MusicSilence } from "../bindings/MusicSilence";
+import { ConnectionNote } from "../components/ConnectionNote";
 import { ColorPicker, InfoBar, Segmented, Slider, Toggle } from "../components/controls";
 import { KeyboardView } from "../components/KeyboardView";
 import { percent, useT, type MessageKey } from "../lib/i18n";
@@ -91,7 +92,7 @@ export function Music({ kb }: { kb: KeyboardInfo }) {
         <p className="page-desc">{t("music.body")}</p>
       </header>
       {!usb && (
-        <InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("music.noUsb")} data="usb" />
+        <ConnectionNote kb={kb} feature="music" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("music.noUsb")} data="usb" />} liveBody={t("music.noUsb")} />
       )}
       <LiveLightsNotice />
 

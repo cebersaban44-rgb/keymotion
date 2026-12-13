@@ -196,7 +196,7 @@ export async function handle(req: Request, env: Env, now = new Date()): Promise<
       if (!env.EVENTS) return json({ ok: false, error: "events off" }, 503);
       if ((await bump(env.DB, "event-batches", today(now))) > EVENT_BATCHES_PER_DAY) return json({ ok: false, error: "busy" }, 503);
       for (const p of eventPoints(checked.value, country)) env.EVENTS.writeDataPoint(p);
-      return json({ ok: true, stored: checked.value.events.length });
+      return json({ ok: true, stored: checked.value.events.length, skipped: checked.skipped ?? 0 });
     }
     if (req.method === "POST" && url.pathname === "/v1/reports") {
       const checked = checkReport(await readJson(req, 80 * 1024));

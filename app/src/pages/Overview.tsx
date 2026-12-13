@@ -168,7 +168,9 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   const firmware = firmwareOf(kb);
   // Away from the cable at 15 % or less: amber, as the tray icon's dot
   // (tray.rs `BATTERY_LOW`). On the cable it charges.
-  const lowBattery = !usb && !!kb.battery && kb.battery.percent <= BATTERY_LOW;
+  // A Bluetooth keyboard that isn't connected now keeps an old reading.
+  const present = kb.connection !== "bluetooth" || kb.bleConnected;
+  const lowBattery = !usb && present && !!kb.battery && kb.battery.percent <= BATTERY_LOW;
 
   return (
     <div className="flex flex-col" data-overview>

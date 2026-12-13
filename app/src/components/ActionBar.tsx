@@ -154,6 +154,10 @@ export function ActionBar({
             type="button"
             className="btn-primary"
             disabled={!canSave || !pending || !!blocked || busy}
+            // Why it stays off, on hover too: a locked feature or a keyboard
+            // that takes no writes says so even before anything changed.
+            title={blocked ?? undefined}
+            data-action-save
             onClick={() => void save()}
           >
             {busy && <Loader2 size={15} className="animate-spin" aria-hidden />}
