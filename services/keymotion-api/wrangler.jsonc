@@ -19,7 +19,7 @@
     }
   ],
   "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "keymotion_events" }],
-  "vars": { "STAGE": "production" },
+  "vars": { "STAGE": "production", "INBOX_REPO": "cebersaban44-rgb/keymotion-inbox" },
   // Replies from keymotion-inbox, every hour.
   "triggers": { "crons": ["7 * * * *"] },
   "env": {
@@ -36,7 +36,7 @@
         }
       ],
       "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "keymotion_events_staging" }],
-      "vars": { "STAGE": "staging" },
+      "vars": { "STAGE": "staging", "INBOX_REPO": "cebersaban44-rgb/keymotion-inbox" },
       "triggers": { "crons": ["7 * * * *"] }
     }
   }

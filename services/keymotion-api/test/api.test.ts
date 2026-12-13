@@ -8,7 +8,7 @@ const app = { device: "KM-7Q4F-K2XM", version: "1.4.0", channel: "github", local
 
 function env() {
   const events = fakeEvents();
-  return { env: { DB: fakeD1(), EVENTS: events, STAGE: "test" } satisfies Env, events };
+  return { env: { DB: fakeD1(), EVENTS: events, STAGE: "test", INBOX_REPO: "o/inbox" } satisfies Env, events };
 }
 
 const post = (path: string, body: unknown, headers: Record<string, string> = UA) =>

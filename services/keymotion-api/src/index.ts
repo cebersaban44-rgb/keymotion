@@ -7,6 +7,7 @@
 // Only the app talks to it: requests without a "Keymotion/<version>" user
 // agent are refused (Cloudflare also turns away default library agents).
 
+import { openIssues, restGitHub, takeReplies } from "./inbox";
 import { checkEvents, checkReport, sha256Hex, type EventBatch, type Report } from "./validate";
 
 export interface Env {
@@ -14,6 +15,10 @@ export interface Env {
   /** Missing until Analytics Engine is on for the account: events are then refused (503), nothing else changes. */
   EVENTS?: AnalyticsEngineDataset;
   STAGE: string;
+  /** owner/name of the private repository reports go to. */
+  INBOX_REPO: string;
+  /** Fine-grained token: Issues read and write on INBOX_REPO only (a secret). */
+  GITHUB_TOKEN?: string;
 }
 
 /** Limits (Konu 2.9). */
@@ -134,6 +139,11 @@ export async function handle(req: Request, env: Env, now = new Date()): Promise<
 
 export default {
   fetch: (req: Request, env: Env) => handle(req, env),
-  // Hourly: replies from keymotion-inbox (needs the GitHub token secret; next step).
-  scheduled: async () => {},
+  // Hourly: new reports into keymotion-inbox, our replies back into D1.
+  scheduled: async (_event: ScheduledController, env: Env) => {
+    if (!env.GITHUB_TOKEN) return;
+    const gh = restGitHub(env.GITHUB_TOKEN, env.INBOX_REPO);
+    await openIssues(env.DB, gh);
+    await takeReplies(env.DB, gh);
+  },
 } satisfies ExportedHandler<Env>;
