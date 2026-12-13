@@ -88,7 +88,7 @@ function checkApp(x: Record<string, unknown>): string | null {
 }
 
 /** A batch of usage events, or why it was refused. Unknown fields are refused. */
-export function checkEvents(raw: unknown): Checked<EventBatch> {
+export function checkEvents(raw: unknown): Checked<EventBatch> & { skipped?: number } {
   if (!isObject(raw) || raw.v !== 1) return fail("v");
   const unknown = Object.keys(raw).filter((k) => !["v", "device", "version", "channel", "locale", "consent", "events"].includes(k));
   if (unknown.length) return fail(`field ${unknown[0]}`);
@@ -96,17 +96,24 @@ export function checkEvents(raw: unknown): Checked<EventBatch> {
   if (app) return fail(app);
   if (raw.consent !== "yes" && raw.consent !== "card") return fail("consent");
   if (!Array.isArray(raw.events) || raw.events.length === 0 || raw.events.length > MAX_EVENTS) return fail("events");
+  // A newer app may send an event name or a feature id this Worker doesn't
+  // know yet: that event is left out (never stored) and the rest of the
+  // batch is kept, so a release doesn't wait on a deploy. The shape is still
+  // checked strictly.
+  const kept: UsageEvent[] = [];
   for (const e of raw.events) {
     if (!isObject(e)) return fail("event");
     const extra = Object.keys(e).filter((k) => !["name", "feature", "bucket", "value"].includes(k));
     if (extra.length) return fail(`event field ${extra[0]}`);
-    if (!EVENT_NAMES.includes(e.name as never)) return fail("event name");
-    if (e.feature !== undefined && (typeof e.feature !== "string" || !FEATURE_IDS.has(e.feature))) return fail("feature");
+    if (typeof e.name !== "string" || !SHORT.test(e.name)) return fail("event name");
+    if (e.feature !== undefined && (typeof e.feature !== "string" || !SHORT.test(e.feature))) return fail("feature");
     if (e.name === "feature" && e.feature === undefined) return fail("feature missing");
     if (e.bucket !== undefined && !DURATION_BUCKETS.includes(e.bucket as never)) return fail("bucket");
     if (e.value !== undefined && (typeof e.value !== "string" || !SHORT.test(e.value))) return fail("value");
+    if (!EVENT_NAMES.includes(e.name as never) || (e.feature !== undefined && !FEATURE_IDS.has(e.feature as string))) continue;
+    kept.push(e as unknown as UsageEvent);
   }
-  return { ok: true, value: raw as unknown as EventBatch };
+  return { ok: true, value: { ...(raw as unknown as EventBatch), events: kept }, skipped: raw.events.length - kept.length };
 }
 
 /** A report, or why it was refused. */
