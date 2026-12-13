@@ -362,3 +362,9 @@ test("check-version --tag: the tag must be v + the app's version", () => {
   assert.equal(wrong.status, 1);
   assert.match(wrong.stdout, /tag .* \(expected v/);
 });
+
+test("unwrapNotes: wrapped Chinese joins without a space, mixed text keeps one", () => {
+  assert.equal(unwrapNotes("- 通过 USB 数据线保存的设置\n  在接收器下也继续有效。"), "- 通过 USB 数据线保存的设置在接收器下也继续有效。");
+  assert.equal(unwrapNotes("- 支持 AK980\n  PRO 键盘"), "- 支持 AK980 PRO 键盘");
+  assert.equal(unwrapNotes("- Saved over the\n  cable"), "- Saved over the cable");
+});
