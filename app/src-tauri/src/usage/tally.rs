@@ -1,0 +1,234 @@
+//! One day's usage, counted on this PC and sent once the day is over
+//! (plan: Konu 1.1 and its additions). Only what is listed here is ever
+//! counted; the Worker refuses anything else (services/keymotion-api,
+//! `validate.ts`). Never: keys pressed, text, file names, window titles,
+//! program names (apart from the fixed list of conflicting programs),
+//! calendar contents, addresses.
+
+use kb_features::FeatureId;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The most events in one request (the Worker's limit).
+pub const MAX_EVENTS: usize = 50;
+
+/// What the keyboard was during the day: the best state seen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Keyboard {
+    /// No keyboard of the family seen.
+    #[default]
+    None,
+    /// One seen that Keymotion does not know.
+    Unknown,
+    /// A known one.
+    Known,
+}
+
+/// Conflicting programs (the only program names that are ever sent, and
+/// only these three kinds).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Conflict {
+    AjazzDriver,
+    Signalrgb,
+    Openrgb,
+}
+
+/// A day's counts.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Tally {
+    /// Local date, `YYYY-MM-DD`.
+    pub day: String,
+    pub keyboard: Keyboard,
+    /// Seconds each feature was in use (a write counts as a moment).
+    pub features: BTreeMap<FeatureId, u64>,
+    pub pages: BTreeSet<String>,
+    /// `errorRules` keys and how often.
+    pub errors: BTreeMap<String, u32>,
+    /// Write outcomes (`screen:done`, `screen:cut`, `screen:recovered`, `refused`, `budget`).
+    pub writes: BTreeMap<String, u32>,
+    /// VID:PID of keyboards Keymotion does not know.
+    pub unsupported: BTreeSet<String>,
+    pub conflicts: BTreeSet<Conflict>,
+    /// The "untested firmware" question and its answer (`asked`, `yes`, `no`).
+    pub firmware_question: BTreeSet<String>,
+    /// Update outcomes (`done`, `failed`, `declined`).
+    pub updates: BTreeSet<String>,
+    /// Where it crashed (code place, no paths).
+    pub crashes: BTreeSet<String>,
+    /// The app's own CPU and memory bucket, the highest of the day.
+    pub resources: Option<String>,
+}
+
+/// Values the Worker takes: letters, digits and `. _ : - /`, 1–80 long.
+pub fn short_value(s: &str) -> Option<String> {
+    let ok = !s.is_empty() && s.len() <= 80 && s.chars().all(|c| c.is_ascii_alphanumeric() || "._:-/".contains(c));
+    ok.then(|| s.to_string())
+}
+
+/// The duration bucket of a feature's seconds.
+pub fn bucket(seconds: u64) -> &'static str {
+    match seconds {
+        s if s < 5 * 60 => "lt5m",
+        s if s < 30 * 60 => "5m-30m",
+        s if s < 2 * 3600 => "30m-2h",
+        _ => "gt2h",
+    }
+}
+
+/// One event, as the Worker takes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, rename = "UsageEvent")]
+pub struct Event {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub feature: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bucket: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub value: Option<String>,
+}
+
+impl Event {
+    fn new(name: &str) -> Self {
+        Event { name: name.into(), feature: None, bucket: None, value: None }
+    }
+    fn value(name: &str, value: &str) -> Option<Self> {
+        Some(Event { value: Some(short_value(value)?), ..Event::new(name) })
+    }
+}
+
+impl Tally {
+    pub fn new(day: &str) -> Self {
+        Tally { day: day.into(), ..Tally::default() }
+    }
+
+    pub fn note_keyboard(&mut self, k: Keyboard) {
+        self.keyboard = self.keyboard.max(k);
+    }
+
+    pub fn note_feature(&mut self, f: FeatureId, seconds: u64) {
+        *self.features.entry(f).or_default() += seconds;
+    }
+
+    pub fn note_page(&mut self, page: &str) {
+        if let Some(p) = short_value(page) {
+            if self.pages.len() < 40 {
+                self.pages.insert(p);
+            }
+        }
+    }
+
+    pub fn note_error(&mut self, key: &str) {
+        if let Some(k) = short_value(key) {
+            if self.errors.len() < 20 || self.errors.contains_key(&k) {
+                *self.errors.entry(k).or_default() += 1;
+            }
+        }
+    }
+
+    pub fn note_write(&mut self, outcome: &str) {
+        if let Some(o) = short_value(outcome) {
+            *self.writes.entry(o).or_default() += 1;
+        }
+    }
+
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        *self == Tally::new(&self.day)
+    }
+
+    /// The day as events: `active` first, then the rest. A day without any
+    /// use still says the app ran (`active`).
+    pub fn events(&self) -> Vec<Event> {
+        let mut out = vec![Event::value(
+            "active",
+            match self.keyboard {
+                Keyboard::None => "none",
+                Keyboard::Unknown => "unknown",
+                Keyboard::Known => "known",
+            },
+        )
+        .expect("fixed value")];
+        for (f, secs) in &self.features {
+            out.push(Event {
+                feature: Some(f.as_str().into()),
+                bucket: Some(bucket(*secs).into()),
+                ..Event::new("feature")
+            });
+        }
+        out.extend(self.pages.iter().filter_map(|p| Event::value("pages", p)));
+        out.extend(self.errors.keys().filter_map(|k| Event::value("error", k)));
+        out.extend(self.writes.keys().filter_map(|w| Event::value("write", w)));
+        out.extend(self.unsupported.iter().filter_map(|u| Event::value("unsupported", u)));
+        out.extend(self.conflicts.iter().filter_map(|c| {
+            let v = serde_json::to_value(c).ok()?;
+            Event::value("conflict", v.as_str()?)
+        }));
+        out.extend(self.firmware_question.iter().filter_map(|a| Event::value("firmware-question", a)));
+        out.extend(self.updates.iter().filter_map(|u| Event::value("update", u)));
+        out.extend(self.crashes.iter().filter_map(|c| Event::value("crash", c)));
+        out.extend(self.resources.iter().filter_map(|r| Event::value("resources", r)));
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_day_becomes_the_events_the_worker_takes() {
+        let mut t = Tally::new("2026-12-13");
+        assert!(t.is_empty());
+        t.note_keyboard(Keyboard::Unknown);
+        t.note_keyboard(Keyboard::Known);
+        t.note_keyboard(Keyboard::None);
+        t.note_feature(FeatureId::LightingEffect, 0);
+        t.note_feature(FeatureId::Focus, 20 * 60);
+        t.note_feature(FeatureId::Focus, 15 * 60);
+        t.note_page("lighting");
+        t.note_page("C:\\Users\\someone");
+        t.note_error("err.save");
+        t.note_error("err.save");
+        t.note_write("screen:done");
+        t.conflicts.insert(Conflict::AjazzDriver);
+        let e = t.events();
+        assert_eq!(e[0], Event::value("active", "known").unwrap(), "the best state of the day");
+        let names: Vec<_> = e.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["active", "feature", "feature", "pages", "error", "write", "conflict"]);
+        assert_eq!(e[1].feature.as_deref(), Some("lighting.effect"));
+        assert_eq!(e[1].bucket.as_deref(), Some("lt5m"));
+        assert_eq!(e[2].bucket.as_deref(), Some("30m-2h"), "35 minutes of focus");
+        assert_eq!(e[6].value.as_deref(), Some("ajazz-driver"));
+        assert!(!serde_json::to_string(&e).unwrap().contains("Users"), "a path never passes");
+        assert_eq!(serde_json::to_string(&e[3]).unwrap(), r#"{"name":"pages","value":"lighting"}"#);
+    }
+
+    #[test]
+    fn buckets_and_values() {
+        assert_eq!(bucket(299), "lt5m");
+        assert_eq!(bucket(300), "5m-30m");
+        assert_eq!(bucket(7199), "30m-2h");
+        assert_eq!(bucket(7200), "gt2h");
+        assert_eq!(short_value("0C45:FEFE").as_deref(), Some("0C45:FEFE"));
+        assert_eq!(short_value("has space"), None);
+        assert_eq!(short_value(""), None);
+        assert_eq!(short_value(&"a".repeat(81)), None);
+    }
+
+    #[test]
+    fn a_saved_day_reads_back() {
+        let mut t = Tally::new("2026-12-13");
+        t.note_feature(FeatureId::Agents, 90);
+        t.unsupported.insert("3151:4002".into());
+        let back: Tally = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+        assert_eq!(back, t);
+    }
+}
