@@ -25,3 +25,7 @@ Thumbs.db
 
 # Astro
 .astro/
+
+# Wrangler (the Worker's local state and secrets for `wrangler dev`)
+.wrangler/
+.dev.vars*

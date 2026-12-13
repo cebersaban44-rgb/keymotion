@@ -1,0 +1,137 @@
+// What the app may send, checked before anything is stored. Everything the
+// app sends is listed here; anything else is refused (Konu 1: the "never"
+// list stays out by construction, not by trust).
+
+import features from "../../../app/src/bindings/features.json";
+
+/** Feature ids from the registry (crates/kb-features). */
+export const FEATURE_IDS: ReadonlySet<string> = new Set(features.map((f: { id: string }) => f.id));
+
+/** Usage events (Konu 1.1 and its additions). */
+export const EVENT_NAMES = [
+  "active", // once a day: keyboard none / unknown / known
+  "feature", // once a day per feature, with a duration bucket
+  "pages", // once a day: pages opened
+  "error", // an errorRules key
+  "crash", // where in the code
+  "update", // the update's outcome
+  "unsupported", // an unknown keyboard's VID:PID
+  "write", // a write's outcome: screen upload done / cut / recovered, refused, budget
+  "conflict", // the kind of conflicting program, from a fixed list
+  "firmware-question", // "untested firmware" asked, and the answer
+  "resources", // the app's CPU and memory bucket, once a day
+] as const;
+export type EventName = (typeof EVENT_NAMES)[number];
+
+export const DURATION_BUCKETS = ["lt5m", "5m-30m", "30m-2h", "gt2h"] as const;
+export const CHANNELS = ["github", "store", "dev"] as const;
+export const REPORT_KINDS = ["problem", "unsupported", "firmware", "crash", "guide"] as const;
+
+/** `KM-XXXX-XXXX`, Crockford base32 (no I, L, O, U). */
+const DEVICE = /^KM-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
+const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/;
+const LOCALE = /^[a-z]{2}(-[A-Z]{2})?$/;
+/** Short free values (error keys, VID:PID, outcomes): letters, digits and a few signs. */
+const SHORT = /^[A-Za-z0-9._:\-/]{1,80}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+
+export const MAX_EVENTS = 50;
+export const MAX_EVENTS_BYTES = 16 * 1024;
+export const MAX_REPORT_BYTES = 64 * 1024;
+
+export interface AppInfo {
+  device: string;
+  version: string;
+  channel: (typeof CHANNELS)[number];
+  locale: string;
+}
+
+export interface UsageEvent {
+  name: EventName;
+  feature?: string;
+  bucket?: (typeof DURATION_BUCKETS)[number];
+  value?: string;
+}
+
+export interface EventBatch extends AppInfo {
+  v: 1;
+  events: UsageEvent[];
+}
+
+export interface Report extends AppInfo {
+  v: 1;
+  inboxHash: string;
+  kind: (typeof REPORT_KINDS)[number];
+  model?: string;
+  firmware?: string;
+  fingerprint?: string;
+  errorKey?: string;
+  body: string;
+  email?: string;
+  notifySupported?: boolean;
+}
+
+export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
+
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
+
+function checkApp(x: Record<string, unknown>): string | null {
+  if (typeof x.device !== "string" || !DEVICE.test(x.device)) return "device";
+  if (typeof x.version !== "string" || !VERSION.test(x.version)) return "version";
+  if (!CHANNELS.includes(x.channel as never)) return "channel";
+  if (typeof x.locale !== "string" || !LOCALE.test(x.locale)) return "locale";
+  return null;
+}
+
+/** A batch of usage events, or why it was refused. Unknown fields are refused. */
+export function checkEvents(raw: unknown): Checked<EventBatch> {
+  if (!isObject(raw) || raw.v !== 1) return fail("v");
+  const unknown = Object.keys(raw).filter((k) => !["v", "device", "version", "channel", "locale", "events"].includes(k));
+  if (unknown.length) return fail(`field ${unknown[0]}`);
+  const app = checkApp(raw);
+  if (app) return fail(app);
+  if (!Array.isArray(raw.events) || raw.events.length === 0 || raw.events.length > MAX_EVENTS) return fail("events");
+  for (const e of raw.events) {
+    if (!isObject(e)) return fail("event");
+    const extra = Object.keys(e).filter((k) => !["name", "feature", "bucket", "value"].includes(k));
+    if (extra.length) return fail(`event field ${extra[0]}`);
+    if (!EVENT_NAMES.includes(e.name as never)) return fail("event name");
+    if (e.feature !== undefined && (typeof e.feature !== "string" || !FEATURE_IDS.has(e.feature))) return fail("feature");
+    if (e.name === "feature" && e.feature === undefined) return fail("feature missing");
+    if (e.bucket !== undefined && !DURATION_BUCKETS.includes(e.bucket as never)) return fail("bucket");
+    if (e.value !== undefined && (typeof e.value !== "string" || !SHORT.test(e.value))) return fail("value");
+  }
+  return { ok: true, value: raw as unknown as EventBatch };
+}
+
+/** A report, or why it was refused. */
+export function checkReport(raw: unknown): Checked<Report> {
+  if (!isObject(raw) || raw.v !== 1) return fail("v");
+  const allowed = [
+    "v", "device", "version", "channel", "locale", "inboxHash", "kind", "model", "firmware",
+    "fingerprint", "errorKey", "body", "email", "notifySupported",
+  ];
+  const unknown = Object.keys(raw).filter((k) => !allowed.includes(k));
+  if (unknown.length) return fail(`field ${unknown[0]}`);
+  const app = checkApp(raw);
+  if (app) return fail(app);
+  if (typeof raw.inboxHash !== "string" || !HEX64.test(raw.inboxHash)) return fail("inboxHash");
+  if (!REPORT_KINDS.includes(raw.kind as never)) return fail("kind");
+  for (const k of ["model", "firmware", "fingerprint", "errorKey"] as const) {
+    if (raw[k] !== undefined && (typeof raw[k] !== "string" || (raw[k] as string).length > 120)) return fail(k);
+  }
+  if (typeof raw.body !== "string" || raw.body.trim() === "") return fail("body");
+  if (new TextEncoder().encode(raw.body).length > MAX_REPORT_BYTES) return fail("body too large");
+  if (raw.email !== undefined && (typeof raw.email !== "string" || raw.email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.email))) {
+    return fail("email");
+  }
+  if (raw.notifySupported !== undefined && typeof raw.notifySupported !== "boolean") return fail("notifySupported");
+  return { ok: true, value: raw as unknown as Report };
+}
+
+/** SHA-256 of a text, hex. */
+export async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}

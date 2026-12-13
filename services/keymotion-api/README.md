@@ -1,0 +1,49 @@
+# keymotion-api
+
+Keymotion's Cloudflare Worker. It takes usage events, reports and inbox
+requests from the app. Plan and decisions: 1.4.0 tracking skeleton
+(stage 2), Konu 1, 2 and 8.
+
+| Route | What |
+|---|---|
+| `GET /v1/health` | `{ ok, stage }` |
+| `POST /v1/events` | Usage events. Only the names, features and fields in `src/validate.ts`; anything else is refused. Stored in Analytics Engine (kept 3 months) with the country Cloudflare sees at the edge. The IP is never read or stored. |
+| `POST /v1/reports` | A report the user chose to send. Stored in D1 (EU jurisdiction). The same text from the same device within 24 hours counts once. At most 5 reports per device per day. |
+| `GET /v1/inbox` | The signed document everyone downloads: announcements, kill switches, minimum version. |
+| `POST /v1/inbox/mine` | A device's reports and our replies, for the holder of its inbox key (the Worker only keeps the key's SHA-256). |
+
+Every route except `/v1/health` answers only a `Keymotion/<version>` user
+agent. Workers Logs are off (`observability.enabled = false`), so request
+headers and IPs are not kept.
+
+## Develop
+
+```sh
+pnpm install
+pnpm test        # Vitest; D1 runs on Node's SQLite with the real migrations
+pnpm typecheck
+pnpm dev         # local Worker (wrangler dev)
+```
+
+## Deploy
+
+Staging first, then production. Both need `wrangler login` on the account:
+
+```sh
+pnpm exec wrangler d1 migrations apply keymotion-api-staging --remote --env staging
+pnpm deploy:staging
+pnpm exec wrangler d1 migrations apply keymotion-api --remote
+pnpm deploy
+```
+
+Addresses: `https://keymotion-api-staging.keymotion.workers.dev`,
+`https://keymotion-api.keymotion.workers.dev`.
+
+## Switches
+
+Stop taking reports (for example during abuse) and start again:
+
+```sh
+pnpm exec wrangler d1 execute keymotion-api --remote --command "INSERT INTO switches (name, on_since) VALUES ('reports_paused', datetime('now'))"
+pnpm exec wrangler d1 execute keymotion-api --remote --command "DELETE FROM switches WHERE name = 'reports_paused'"
+```

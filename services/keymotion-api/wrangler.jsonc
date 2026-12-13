@@ -1,0 +1,43 @@
+// Keymotion's Worker (1.4.0 tracking skeleton; plan: Konu 1, 2 and 8).
+// `pnpm deploy:staging` deploys keymotion-api-staging, `pnpm deploy` the
+// real one. Both store in the EU (D1 jurisdiction "eu").
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "keymotion-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Workers Logs would keep request headers (and the client's IP) for 7
+  // days: off, as the privacy text promises.
+  "observability": { "enabled": false },
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "keymotion-api",
+      "database_id": "60493db3-c0ca-4413-ad92-6ebf352c7d6f",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "keymotion_events" }],
+  "vars": { "STAGE": "production" },
+  // Replies from keymotion-inbox, every hour.
+  "triggers": { "crons": ["7 * * * *"] },
+  "env": {
+    "staging": {
+      "name": "keymotion-api-staging",
+      "observability": { "enabled": false },
+      "workers_dev": true,
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "keymotion-api-staging",
+          "database_id": "14f2a5fb-3223-4a57-b9ce-576e423bd62e",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "keymotion_events_staging" }],
+      "vars": { "STAGE": "staging" },
+      "triggers": { "crons": ["7 * * * *"] }
+    }
+  }
+}
