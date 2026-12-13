@@ -189,3 +189,12 @@ export function errorRule(raw: string): { key: MessageKey; vars?: MessageVars } 
   const vars = hit[2]?.(raw);
   return vars ? { key: hit[1], vars } : { key: hit[1] };
 }
+
+/** What a failed action's own line offers for reporting: the backend's
+ *  text when the error was unexpected (its "Report the problem" link sends
+ *  it), nothing for an expected one (a busy keyboard, a refusal, a wrong
+ *  file). Said where the user acted, an error never also raises the
+ *  corner card (lib/errors.ts `inlineError`). */
+export function reportText(raw: string): string | null {
+  return EXPECTED.has(errorRule(raw).key) ? null : raw;
+}

@@ -7,6 +7,7 @@ import { BarChart3, Check, Copy, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import type { UsageSent } from "../bindings/UsageSent";
+import { unplacedError } from "../lib/errors";
 import { useT } from "../lib/i18n";
 import { openLink } from "../lib/ipc";
 import { docsPage } from "../lib/offline";
@@ -190,7 +191,7 @@ export function UsageRows() {
           state
           label={t("settings.usage")}
           checked={status.choice === "on" || (status.choice === "unasked" && status.allowed)}
-          onChange={(on) => setChoice(on ? "on" : "off").catch(console.error)}
+          onChange={(on) => setChoice(on ? "on" : "off").catch((e) => unplacedError(e, t))}
         />
       </Row>
       <Row label={t("settings.usage.sent")} hint={t("settings.usage.sent.hint")}>

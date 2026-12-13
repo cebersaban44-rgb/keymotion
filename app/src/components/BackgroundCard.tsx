@@ -1,17 +1,18 @@
 import { AlertTriangle, ArrowUpRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { BackgroundSettings } from "../bindings/BackgroundSettings";
-import { friendlyError } from "../lib/errors";
+import { inlineError, type InlineError } from "../lib/errors";
 import { useT } from "../lib/i18n";
 import { getBackground, openWindowsPage, setBackground } from "../lib/ipc";
 import { Row, secondaryButton } from "./BackupCard";
 import { Toggle } from "./controls";
+import { ErrorText } from "./ErrorText";
 
 /** Keep running in the tray when the window is closed; start with Windows. */
 export function BackgroundCard() {
   const t = useT();
   const [settings, setSettings] = useState<BackgroundSettings | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<InlineError | null>(null);
 
   useEffect(() => {
     getBackground().then(setSettings, console.error);
@@ -19,7 +20,7 @@ export function BackgroundCard() {
 
   const change = (next: BackgroundSettings) => {
     setError(null);
-    setBackground(next).then(setSettings, (e) => setError(friendlyError(e, t)));
+    setBackground(next).then(setSettings, (e) => setError(inlineError(e, t)));
   };
 
   // Turned off in Task Manager: Windows skips it, so the switch shows off.
@@ -58,7 +59,7 @@ export function BackgroundCard() {
       {error && (
         <p role="alert" className="flex items-start gap-2 pt-1 text-[13px] text-danger">
           <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-          {error}
+          <ErrorText error={error} />
         </p>
       )}
     </section>

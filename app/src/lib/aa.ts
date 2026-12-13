@@ -21,7 +21,7 @@ import type { KeyboardBackupInfo } from "../bindings/KeyboardBackupInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardRestoreResult } from "../bindings/KeyboardRestoreResult";
 import type { ReadOnlyReason } from "../bindings/ReadOnlyReason";
-import { friendlyError } from "./errors";
+import { inlineError, type InlineError } from "./errors";
 import { featureUntested } from "./features";
 import { useT, type MessageKey, type Translate } from "./i18n";
 import { MOCK_AA, flashWrite, inTauri, invoke, mockAa, mockAaBackupFile, mockSaved, type MockAa } from "./ipc";
@@ -100,8 +100,8 @@ export function useUploadRunning(): boolean {
  * every other page.
  */
 export type RestoreFlow =
-  | { step: "check"; backup: KeyboardBackupInfo; busy: boolean; error: string | null }
-  | { step: "color"; backup: KeyboardBackupInfo; busy: boolean; error: string | null; color: string; rainbow: boolean }
+  | { step: "check"; backup: KeyboardBackupInfo; busy: boolean; error: InlineError | null }
+  | { step: "color"; backup: KeyboardBackupInfo; busy: boolean; error: InlineError | null; color: string; rainbow: boolean }
   | { step: "done"; backup: KeyboardBackupInfo; result: KeyboardRestoreResult; askedColor: boolean };
 
 interface RestoreStore {
@@ -148,7 +148,7 @@ export async function runRestore(
       set({ step: "color", backup: f.backup, busy: false, error: null, color: known?.color ?? "#ffffff", rainbow: false });
       return;
     }
-    set({ ...f, busy: false, error: friendlyError(e, t) });
+    set({ ...f, busy: false, error: inlineError(e, t) });
     bump();
   }
 }

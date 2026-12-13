@@ -8,6 +8,7 @@ import { builtIn, useScreen, useScreenLimits } from "../lib/screen";
 import { openSource, uploadSeconds, type Source } from "../lib/screenImport";
 import { ConnectionNote } from "../components/ConnectionNote";
 import { InfoBar, Tabs } from "../components/controls";
+import { ErrorText } from "../components/ErrorText";
 import { KeyboardNotices } from "../components/KeyboardNotices";
 import { useAaKeyboard, useWriteBlock } from "../lib/aa";
 import { useCornerRight } from "../lib/aaGuide";
@@ -36,7 +37,7 @@ import { LivePanel } from "./screen/LivePanel";
 import { MatchLightsDialog } from "./screen/MatchLights";
 import { SlideFlow } from "./screen/SlideFlow";
 import { TextFlow } from "./screen/TextFlow";
-import { friendlyError } from "../lib/errors";
+import { inlineError, type InlineError } from "../lib/errors";
 
 // -------------------------------------------------------------- the page
 
@@ -384,8 +385,10 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  // `warn`: the user stopped the upload (an "AA" keyboard's Cancel).
-  const [notice, setNotice] = useState<{ ok: boolean; warn?: boolean; text: string } | null>(null);
+  // `warn`: the user stopped the upload (an "AA" keyboard's Cancel);
+  // `report`: a failure's text when it was unexpected.
+  const [notice, setNotice] = useState<{ ok: boolean; warn?: boolean; text: string; report?: string | null } | null>(null);
+  const failed = (error: InlineError) => setNotice({ ok: false, text: error.message, report: error.report });
   const [kind, setKind] = useState<LibraryFilter>("all");
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(LIBRARY_PAGE);
@@ -446,7 +449,8 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
     } catch (e) {
       // Stopped by the user, or the short wait after that: not a failure.
       const stopped = /screen upload cancelled|upload stopped part-way/i.test(e instanceof Error ? e.message : String(e));
-      setNotice({ ok: false, warn: stopped, text: friendlyError(e, t) });
+      const error = inlineError(e, t);
+      setNotice({ ok: false, warn: stopped, text: error.message, report: stopped ? null : error.report });
     }
   };
   const common = { usb, loaded, onCancel: () => setFlow(null), onFinished: finish };
@@ -576,7 +580,7 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
             setDeleting(false);
             const id = selected.id;
             setSelectedId(null);
-            useScreen.getState().remove(id).catch((x) => setNotice({ ok: false, text: friendlyError(x, t) }));
+            useScreen.getState().remove(id).catch((x) => failed(inlineError(x, t)));
           }}
         >
           <Trash2 size={16} strokeWidth={1.5} />
@@ -634,7 +638,11 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
       </AnimatePresence>
       {notice && (
         <div className="mb-3">
-          <InfoBar tone={notice.ok ? "ok" : notice.warn ? "warn" : "error"} live title={notice.text} />
+          <InfoBar
+            tone={notice.ok ? "ok" : notice.warn ? "warn" : "error"}
+            live
+            title={<ErrorText error={{ message: notice.text, report: notice.report ?? null }} />}
+          />
         </div>
       )}
 
@@ -672,7 +680,7 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
                   onBlur={(e) => {
                     setEditing(null);
                     const v = e.target.value.trim();
-                    if (v && v !== it.name) useScreen.getState().rename(it.id, v).catch((x) => setNotice({ ok: false, text: friendlyError(x, t) }));
+                    if (v && v !== it.name) useScreen.getState().rename(it.id, v).catch((x) => failed(inlineError(x, t)));
                   }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") (e.target as HTMLInputElement).blur();
