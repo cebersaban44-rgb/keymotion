@@ -1,8 +1,8 @@
 ---
-title: Frequently asked questions about Keymotion and the AK980 PRO
+title: "Frequently asked questions about Keymotion"
 sidebar:
   label: Frequently asked questions
-description: "Short answers about Keymotion and the AJAZZ AK980 PRO: the Windows warning, antivirus scans, drivers and AJAZZ's software, putting a GIF on the screen, Bluetooth and the 2.4 GHz receiver, Windows only, keyboard safety, games and anti-cheat software, your data and the AK980 V2."
+description: "Short answers about Keymotion and keyboards from AJAZZ, AULA and EPOMAKER: the Windows warning, antivirus scans, drivers and vendor software, putting a GIF on the screen, Bluetooth and the 2.4 GHz receiver, Windows only, keyboard safety, games and anti-cheat software, your data and whether your keyboard is supported."
 ---
 
 import { Aside } from "@astrojs/starlight/components";
@@ -77,7 +77,8 @@ Keymotion is built to be careful with the keyboard:
 - It sends only commands that were tested on this keyboard. Anything else is blocked before it leaves your computer, including the commands that would start a firmware update. Keymotion never updates the keyboard's firmware, and over Bluetooth it writes nothing at all.
 - Your settings go to the keyboard's permanent memory only when you choose to save or upload, for example with **Save to keyboard**. Previews aren't saved.
 - Before saving, it checks. If your keyboard's firmware version hasn't been tested with Keymotion, it asks you first, and it doesn't set the keyboard's clock either until you say yes. Live lighting, which the keyboard doesn't keep, goes on without asking. If it doesn't recognize the firmware, it sends nothing. While another program is using the keyboard, or more than one keyboard is connected by USB, it doesn't save.
-- On AJAZZ's firmware 3.01, which Keymotion supports in beta, it first saves a backup of the keyboard's settings. It writes nothing if the backup fails or if what the keyboard reports doesn't look as expected. It reads back every setting it saves (key mapping, lighting, macros) to check it, and after the keyboard starts up or is reset it waits a moment before writing, because the keyboard ignores writes then. See [Should I install AJAZZ's newest firmware?](#should-i-install-ajazzs-newest-firmware)
+- On a keyboard new to Keymotion, everything that writes to the keyboard stays locked until the [test guide](/keymotion/help/keyboards/#the-test-guide) confirms that it works there, one feature at a time.
+- On AJAZZ's firmware 3.01, it first saves a backup of the keyboard's settings. It writes nothing if the backup fails or if what the keyboard reports doesn't look as expected. It reads back every setting it saves (key mapping, lighting, macros) to check it, and after the keyboard starts up or is reset it waits a moment before writing, because the keyboard ignores writes then. See [Should I install AJAZZ's newest firmware?](#should-i-install-ajazzs-newest-firmware)
 - If you close Keymotion while it's saving, it waits and closes when the save is done. If you shut down Windows, Windows shows that Keymotion is still saving to the keyboard.
 
 The screen's memory wears out slowly with each upload. Its exact lifespan isn't known; by the usual estimate for this kind of memory, a few uploads a day are fine for years. The live screen has a daily upload limit for this reason.
@@ -142,25 +143,27 @@ Keymotion from GitHub removes its connections itself when you uninstall it from 
 
 If you've already uninstalled it, install Keymotion again and remove the connections, or delete the hooks that name `keymotion-cli` from `%USERPROFILE%\.claude\settings.json` yourself.
 
-## Does it work with other keyboards?
+## Will Keymotion support my keyboard?
 
-Keymotion supports the AJAZZ AK980 PRO and, in beta, the [AJAZZ AK980 V2 PRO](/keymotion/help/keyboards/#ak980-v2-pro-beta). Other keyboards not yet. If you connect a SONiX or AJAZZ keyboard that isn't supported yet, Keymotion says so, sends nothing to it, and offers **Send details** to send us its details, no GitHub account needed. See [Supported keyboards](/keymotion/help/keyboards/).
+Keymotion is made for keyboards from AJAZZ, AULA, EPOMAKER and other brands that use the same SONiX platform. Plug yours in with the USB cable: Keymotion recognizes the keyboard and turns on the features that are ready for it. If the keyboard is new to Keymotion, a short [test guide](/keymotion/help/keyboards/#the-test-guide) saves a backup first, then turns the features on one by one.
 
-## Does it work with the AJAZZ AK980 V2?
+If Keymotion doesn't recognize your keyboard yet, it sends nothing to it and shows **We don't know this keyboard yet**. Click **Send details**, tick **Tell me when my keyboard is supported** if you like, and press **Send**; no GitHub account is needed. We add the support with those details and, if you ticked the box, let you know when your keyboard is supported. Keymotion writes nothing to a keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. See [Your keyboard](/keymotion/help/keyboards/).
 
-Yes. The keyboard Keymotion is tested with was sold as the AK980 V2: AJAZZ's store listed it as "AK980MAX … V2" and the box says "AK980 V2". Over USB it gives SONiX as its maker and "AK980 PRO" as its name, and Keymotion recognizes it by that name. What matters is the hardware: the 98-key model with the 240×135 screen and the knob. See [Supported keyboards](/keymotion/help/keyboards/).
+## Is the AJAZZ AK980 V2 the same as the AK980 PRO?
+
+Often, yes: shops sell the AK980 PRO under more than one name. AJAZZ's own store listed one as "AK980MAX … V2", with "AK980 V2" on the box, and over USB it calls itself "AK980 PRO". The AJAZZ AK980 V2 PRO, though, is a different keyboard despite the name. The name on the box doesn't decide which one you have: connect the cable and look at the **Connection** page for the name the keyboard reports. See [Your keyboard](/keymotion/help/keyboards/#ak980-pro-or-ak980-v2-pro).
 
 ## Should I install AJAZZ's newest firmware?
 
-AJAZZ's newest firmware for the AK980 PRO, "AK980 Led v2 Firmware 769" (version 3.01), switches the keyboard to a different command set; afterwards the keyboard usually shows up under a new USB ID, 0C45:8039. AJAZZ's keyboard tool on its website offers it to older AK980 PRO keyboards too. AJAZZ offers no way back to the older firmware, so don't install it just for Keymotion: keyboards on the older firmware work as before, and Keymotion was tested on them.
+AJAZZ's newest firmware for the AK980 PRO, version 3.01, makes the keyboard use other commands, and AJAZZ's keyboard tool on its website offers it to older AK980 PRO keyboards too. AJAZZ offers no way back to the older firmware, so don't install it just for Keymotion: keyboards on the older firmware keep working as before.
 
-Keymotion supports firmware 3.01 in beta, over the USB cable. The support is new and still being tested; the optional [test guide](/keymotion/help/keyboards/#the-test-guide) in the app helps us check it. To see which firmware your keyboard has, connect the cable and open **Connection**: the keyboard's details show 3.01 or another version next to **Firmware**, and 3.01 is marked **In beta**. [Supported keyboards](/keymotion/help/keyboards/#ak980-pro-on-firmware-301-beta) lists what works.
+If your keyboard already has it, Keymotion works with it over the USB cable, through the [test guide](/keymotion/help/keyboards/#the-test-guide). To see which firmware your keyboard has, connect the cable and open **Connection**: the keyboard's details show it next to **Firmware**.
 
 What to know on firmware 3.01:
 
 - **Keymotion backs up the keyboard first.** The first time it connects to the keyboard, before it can write anything, it saves a backup of the keyboard's settings: the key mapping on both layers, the lighting and the macros. Without the backup, it writes nothing. [If something goes wrong](/keymotion/help/recovery/#the-keyboards-backup-on-firmware-301) shows how to put it back.
 - **An upload may replace the keyboard's clock page.** Once a picture is uploaded to the screen, the keyboard's own clock page may come back only after a full reset of the keyboard (Fn+Space), which also puts your key mapping back to the factory one. Keymotion asks you before the first upload.
-- **Live lighting works as on the older firmware.** Music mode, the system gauges and the other live lights show on the keys whatever your lighting is, and none of them is saved on the keyboard. Your own lighting comes back by itself about 5 seconds after they end. See [Lighting](/keymotion/guide/lighting/#on-firmware-301-beta).
+- **Live lighting works as on the older firmware.** Music mode, the system gauges and the other live lights show on the keys whatever your lighting is, and none of them is saved on the keyboard. Your own lighting comes back by itself about 5 seconds after they end. See [Lighting](/keymotion/guide/lighting/#on-firmware-301).
 - **Key mapping and macros come from the keyboard itself.** The Key mapping and Macros pages show what the keyboard has, including keys and macros set in other programs such as AJAZZ's. Saving keeps the ones Keymotion can't show or change as they are.
 - **The battery level shows over the cable too**, because the keyboard reports it there.
 - **Close AJAZZ's keyboard tool while Keymotion runs.** It talks to the keyboard from your browser, where Keymotion can't see it, and the commands of two programs can mix up. If the keyboard sends answers that Keymotion didn't ask for, Keymotion says that another program seems to be talking to it.
@@ -173,7 +176,7 @@ If Keymotion still recognizes the keyboard but says its firmware hasn't been tes
 
 ## Is Keymotion made by AJAZZ?
 
-No. Keymotion is an independent project. It isn't affiliated with, endorsed, sponsored or supported by AJAZZ, by the maker of the keyboard's controller chip, or by the authors of the keyboard's official software. The AJAZZ name is used only to say which keyboard Keymotion works with.
+No. Keymotion is an independent project. It isn't affiliated with, endorsed, sponsored or supported by AJAZZ, AULA, EPOMAKER or any other keyboard brand, by the maker of the keyboards' controller chip, or by the authors of the keyboards' official software. Brand and model names are used only to say which keyboards Keymotion is made for.
 
 ## How is Keymotion made?
 

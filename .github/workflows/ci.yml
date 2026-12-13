@@ -68,6 +68,11 @@ jobs:
       - name: Feature registry
         run: node tools/check-features.mjs
 
+      # The keyboard lists in the READMEs and on the site follow the model
+      # files (app/src/bindings/keyboards.json, written by cargo test).
+      - name: Keyboard lists
+        run: node tools/keyboards.mjs --check
+
       - name: No vendor files
         run: node tools/check-vendor-files.mjs
 

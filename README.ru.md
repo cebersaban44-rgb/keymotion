@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <b>У вас другая клавиатура?</b> Следующими могут стать несколько моделей AULA, AJAZZ и LangTu.<br>
-  <a href="#поддерживаемые-клавиатуры">Есть ли ваша в списке?</a> Подключите её при открытом приложении Keymotion и сообщите нам, что оно обнаружит.
+  <b>У вас клавиатура AJAZZ, AULA или EPOMAKER?</b> Keymotion создаётся для клавиатур на их общей платформе.<br>
+  <a href="#с-какими-клавиатурами-работает">Подключите свою</a> при открытом Keymotion и посмотрите, что с ней можно сделать.
 </p>
 
 <p align="center">
@@ -60,67 +60,22 @@
   <img src="docs/images/hero-dark.webp" width="900" alt="Клавиатура AJAZZ AK980 PRO рядом со страницей «Обзор» в Keymotion">
 </p>
 
-## Поддерживаемые клавиатуры
+## С какими клавиатурами работает?
 
-Работа Keymotion проверена на клавиатуре AJAZZ AK980 PRO. Следующими могут стать другие клавиатуры на той же платформе. Если у вас есть такая, вы можете помочь её добавить.
+Keymotion создаётся для клавиатур AJAZZ, AULA, EPOMAKER и других брендов на той же платформе SONiX.
+<!-- keyboards:family -->
+В это семейство входят AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 и AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro и F98 Pro; версии этих моделей, которые EPOMAKER продаёт под своим названием; LangTu LT-104 — и многие другие клавиатуры.
+<!-- /keyboards:family -->
 
-### Проверено и работает
-
-| | Клавиатура | USB-кабель | Приёмник 2,4 ГГц | Bluetooth |
-|---|---|---|---|---|
-| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="AJAZZ AK980 PRO"> | **AJAZZ AK980 PRO**<br>также продаётся как AK980 V2 | Всё | Набор текста, мультимедийные клавиши, регулятор, уровень заряда, часы и эффекты подсветки | Набор текста, мультимедийные клавиши, регулятор и уровень заряда |
-
-Большинство настроек передаётся через USB-кабель.
-
-> [!NOTE]
-> Новейшая прошивка AJAZZ для AK980 PRO, 3.01 («AK980 Led v2 Firmware 769»), использует другой набор команд. Keymotion поддерживает её в бета-режиме через USB-кабель: поддержка новая и ещё проверяется, а необязательная [пошаговая проверка](https://cebersaban44-rgb.github.io/keymotion/ru/help/keyboards/#пошаговая-проверка) в приложении помогает нам в этом. Вернуться на старую прошивку AJAZZ не позволяет, поэтому не устанавливайте её только ради Keymotion. [Подробнее в вопросах и ответах](https://cebersaban44-rgb.github.io/keymotion/ru/help/faq/#стоит-ли-устанавливать-новейшую-прошивку-ajazz).
-
-> [!NOTE]
-> **AJAZZ AK980 V2 PRO**, которая по USB называет себя «AJAZZ AK980 V2 PRO», — это другая клавиатура, чем AK980 PRO, с теми же командами, что и прошивка 3.01. Keymotion поддерживает её в бета-режиме через USB-кабель. На ней ещё никто не пробовал, а необязательная [пошаговая проверка](https://cebersaban44-rgb.github.io/keymotion/ru/help/keyboards/#пошаговая-проверка) в приложении помогает нам это проверить. [Что работает](https://cebersaban44-rgb.github.io/keymotion/ru/help/keyboards/#ak980-v2-pro-бета).
-
-### Та же платформа, ещё не проверены
-
-По данным других проектов с открытым исходным кодом, которые исследовали эти клавиатуры на настоящих устройствах, они, по-видимому, используют те же команды, что и AK980 PRO. Пока Keymotion с ними не работает: клавиатура добавляется только после того, как кто-то её проверит, потому что ограничения, которые обеспечивают её безопасность, у каждой модели свои.
-
-У вас есть одна из них? Вот как помочь:
+Подключите клавиатуру, и Keymotion покажет, что с ней можно сделать:
 
 1. [Скачайте Keymotion](https://github.com/cebersaban44-rgb/keymotion/releases/latest) и подключите клавиатуру USB-кабелем.
-2. Если Keymotion пишет **Мы ещё не знаем эту клавиатуру**, выберите **Отправить данные**. Окно отчёта покажет всё, что будет отправлено, а **Отправить** отправит это нам. В клавиатуру ничего не записывается.
-3. Чтобы следить за этим и на GitHub, выберите ниже **Сообщить** рядом с вашей клавиатурой. Форму можно заполнить по-русски. По этим сведениям мы сможем подготовить тестовую сборку для вашей клавиатуры.
+2. Keymotion узнаёт клавиатуру и включает готовые для неё функции. Если клавиатура для Keymotion новая, короткая пошаговая проверка сначала делает резервную копию, а затем включает функции одну за другой.
+3. Если Keymotion ещё не знает вашу клавиатуру, он предложит отправить её данные прямо из приложения. Мы добавим поддержку и, если хотите, сообщим, когда ваша клавиатура будет поддерживаться.
 
-| Клавиатура | Экран | Статус | Есть у вас? |
-|---|---|---|---|
-| **AULA F108 Pro**<br><sub>также EPOMAKER x AULA F108 Pro · самая близкая родственная модель</sub> | 240×135 | Пока не проверена | [Сообщить][f108] |
-| **AULA NOVA75** | 240×135 | Пока не проверена | [Сообщить][nova75] |
-| **AULA F75 Max**<br><sub>также EPOMAKER x AULA F75 Max</sub> | 128×128 | Пока не проверена | [Сообщить][f75max] |
-| **AULA EA75 Max** | 135×240, вертикальный | Пока не проверена | [Сообщить][ea75max] |
-| **AULA S75 Pro** | 135×240, вертикальный | Пока не проверена | [Сообщить][s75pro] |
-| **AULA F98 Pro** | 1,14 дюйма | Пока не проверена | [Сообщить][f98pro] |
-| **AJAZZ AK820 Pro**<br><sub>версия с программой SONiX; также EPOMAKER AK820 Pro</sub> | 128×128 | Пока не проверена | [Сообщить][ak820pro] |
-| **AJAZZ AK820 MAX / MAX PLUS**<br><sub>версия с экраном SONiX</sub> | 128×128 | Пока не проверена | [Сообщить][ak820max] |
-| **AJAZZ AK35I V3 MAX** | 240×135 | Пока не проверена | [Сообщить][ak35i] |
-| **AJAZZ AKS075** | 128×128 | Пока не проверена | [Сообщить][aks075] |
-| **AJAZZ AK650 / AK650 Pro** | 0,85 дюйма | Пока не проверена | [Сообщить][ak650] |
-| **AJAZZ AK980**<br><sub>без экрана</sub> | Нет | Пока не проверена | [Сообщить][ak980] |
-| **LangTu LT-104** | 160×80 | Пока не проверена | [Сообщить][lt104] |
-
-Вашей клавиатуры нет в списке? Всё равно подключите её и [расскажите нам о ней](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml). На [странице поддерживаемых клавиатур](https://cebersaban44-rgb.github.io/keymotion/ru/help/keyboards/) собрано то, что известно о каждой модели, о клавиатурах, которые выглядят одинаково, но внутри устроены по-разному, и о том, как клавиатура переходит из статуса **Пока не проверена** в статус **Работает**.
+Каждая новая клавиатура добавляется по данным, которые присылает её владелец. Keymotion ничего не записывает на клавиатуру, пока не подтверждено, что функция на ней работает, поэтому попробовать можно без риска для клавиатуры. Подробнее — на странице [Ваша клавиатура](https://cebersaban44-rgb.github.io/keymotion/ru/help/keyboards/).
 
 <sub>Сведения об этих клавиатурах взяты из других проектов с открытым исходным кодом, которые их исследовали, среди них OpenKey, sonix-keyboard-studio, ak820pro-modder и OpenRGB. Названия продуктов используются только для того, чтобы указать, о каком оборудовании идёт речь; проект Keymotion не связан ни с одним из этих брендов.</sub>
-
-[f108]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F108+Pro&model=AULA+F108+Pro
-[nova75]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+NOVA75&model=AULA+NOVA75
-[f75max]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F75+Max&model=AULA+F75+Max
-[ea75max]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+EA75+Max&model=AULA+EA75+Max
-[s75pro]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+S75+Pro&model=AULA+S75+Pro
-[f98pro]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F98+Pro&model=AULA+F98+Pro
-[ak820pro]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK820+Pro&model=AJAZZ+AK820+Pro
-[ak820max]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK820+MAX&model=AJAZZ+AK820+MAX
-[ak35i]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK35I+V3+MAX&model=AJAZZ+AK35I+V3+MAX
-[aks075]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AKS075&model=AJAZZ+AKS075
-[ak650]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK650&model=AJAZZ+AK650
-[ak980]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+%28no+screen%29&model=AJAZZ+AK980+%28no+screen%29
-[lt104]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+LangTu+LT-104&model=LangTu+LT-104
 
 ## Возможности
 
@@ -129,7 +84,7 @@
 | <img src="docs/images/features/lighting.webp" width="240" alt="Смена эффекта подсветки"> | **Подсветка**<br>19 эффектов клавиатуры, свой цвет для каждой клавиши и отображение того, что показывают клавиши, в реальном времени. |
 | <img src="docs/images/features/key-mapping.webp" width="240" alt="Назначение функции клавише"> | **Назначение клавиш**<br>Меняйте любую клавишу на основном слое и слое Fn: сочетания клавиш, мультимедийные клавиши, кнопки мыши. |
 | <img src="docs/images/features/macros.webp" width="240" alt="Редактирование макроса"> | **Макросы**<br>Запишите последовательность, нажимая клавиши, затем измените каждый шаг и его задержку. |
-| <img src="docs/images/features/screen.webp" width="240" alt="Подготовка изображения для экрана клавиатуры"> | **Студия экрана**<br>Выводите изображения, GIF, видео и текстовые карточки на экран 240×135. |
+| <img src="docs/images/features/screen.webp" width="240" alt="Подготовка изображения для экрана клавиатуры"> | **Студия экрана**<br>Выводите изображения, GIF, видео и текстовые карточки на экран клавиатуры. |
 | <img src="docs/images/features/live-screen.webp" width="240" alt="Живые карточки на экране"> | **Живой экран**<br>Карточки, которые обновляются сами: песня, которая сейчас играет, ваша следующая встреча, таймер фокусировки. |
 | <img src="docs/images/features/focus.webp" width="240" alt="Таймер фокусировки на клавишах"> | **Фокусировка и напоминания**<br>Таймер фокусировки, напоминания и системные показатели, которые светятся на клавишах. |
 | <img src="docs/images/features/music.webp" width="240" alt="Музыкальный режим: подсветка клавиш следует за звуком столбцами, ударами ритма, полосой уровня и волнами"> | **Музыкальный режим**<br>Подсветка клавиш, которая движется в такт звуку компьютера: столбцы от басов до высоких частот, вспышка на каждом ударе, полоса громкости или волны. Ничего не записывается, микрофон не используется. |
