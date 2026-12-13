@@ -1698,7 +1698,7 @@ export const zhCN: Partial<Messages> = {
   "welcome.reminders": "通过 Windows 通知提醒你。",
   "welcome.screen": "屏幕图片",
   "welcome.screen.body": "制作图片并保存到素材库。",
-  "welcome.independent": "{name} 是一款独立应用，与 AJAZZ（黑爵）无关。只有经过你的同意，它才会写入键盘的永久存储。",
+  "welcome.independent": "{name} 是一款独立应用，与黑爵、狼蛛和 EPOMAKER 均无关联。只有经过你的同意，它才会写入键盘的永久存储。",
   "overview.spec": "{list}。",
   "overview.spec.keys": "{count} 个按键",
   "overview.spec.screen": "{size} 屏幕",
