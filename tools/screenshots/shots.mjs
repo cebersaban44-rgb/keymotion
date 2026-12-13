@@ -225,9 +225,10 @@ export const SHOTS = [
       await page.waitForTimeout(1000);
     },
   },
-  // The test guide on firmware 3.01: the card on the Overview, a step
-  // beside the page it opened, with Keymotion's own check after a save,
-  // and the summary with what opened and "Send results".
+  // The test guide: the card on the Overview for firmware 3.01, then on a
+  // keyboard nobody has tried (the V2 PRO) a step beside the page it
+  // opened, with Keymotion's own check after a save, and the summary with
+  // what was unlocked, what stays locked and "Send results".
   {
     name: "aa-guide-invite",
     mock: "aa769",
@@ -238,7 +239,7 @@ export const SHOTS = [
   },
   {
     name: "aa-guide-step",
-    mock: "aa769",
+    mock: "aa8802",
     page: "connection",
     steps: async (page) => {
       await page.locator("[data-guide-open]").click();
@@ -259,7 +260,7 @@ export const SHOTS = [
   },
   {
     name: "aa-guide-summary",
-    mock: "aa769",
+    mock: "aa8802",
     page: "connection",
     steps: async (page, { lang }) => {
       await page.locator("[data-guide-open]").click();

@@ -266,10 +266,13 @@ export function TrialLockNote({ feature, kb }: { feature: FeatureId; kb: Keyboar
  *  reached but not usable, while usage data is on. */
 export function PageTrialNote({ page, kb }: { page: string; kb: KeyboardInfo | null }) {
   const first = writingFeaturesOf(page).find((f) => featureReason(kb, f) === "untested") ?? null;
+  // With the guide open beside the page, the guide says what is locked
+  // and what its step opens; a second note on the page would only repeat it.
+  const guideOpen = useGuide((s) => s.open);
   useEffect(() => {
     if (first) noteFeatureOff(first, "untested");
   }, [first]);
-  if (!first) return null;
+  if (!first || guideOpen) return null;
   return (
     <div className="mb-5">
       <TrialLockNote feature={first} kb={kb} />
