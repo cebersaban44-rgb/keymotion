@@ -2,7 +2,7 @@
 title: "Keymotion hakkında sık sorulanlar"
 sidebar:
   label: Sık sorulanlar
-description: "Keymotion ve AJAZZ, AULA, EPOMAKER klavyeler üzerine kısa yanıtlar: Windows uyarısı, virüs taramaları, sürücü ve üreticinin yazılımı, ekrana GIF koyma, Bluetooth ve 2.4 GHz alıcı, yalnızca Windows, klavyenin güvenliği, oyunlar ve hile önleyiciler, verileriniz ve klavyenizin desteklenip desteklenmediği."
+description: "Keymotion ve AJAZZ, AULA, EPOMAKER klavyeler üzerine kısa yanıtlar: Windows uyarısı, sürücüler, ekrana GIF, kablosuz bağlantı, güvenlik, oyunlar, verileriniz."
 ---
 
 import { Aside } from "@astrojs/starlight/components";
@@ -41,18 +41,18 @@ Hayır. Keymotion klavyeyle USB kablosu üzerinden kendisi konuşur ve her şeyi
 
 Kurulu kalmasının tek bir faydası var: klavyenin fabrika ekran animasyonunu bir gün geri isterseniz Keymotion onu oradan kopyalayabilir. Bkz. [Bir şey ters giderse](/keymotion/tr/help/recovery/#fabrika-ekran-animasyonunu-geri-getirme).
 
-## AK980 PRO için sürücü gerekir mi?
+## Klavyemin sürücüsü gerekir mi?
 
-Hayır. Windows klavyeyi kendisi tanır; yazma, medya tuşları ve topuz hiçbir şey kurmadan çalışır. AJAZZ'ın klavyenin sürücüsü dediği şey bir ayar programıdır. Keymotion bu işi onun yerine yapar ve kendisi sürücü kurmaz. Kurulum için yönetici izni de gerekmez.
+Hayır. Windows klavyeyi kendisi tanır; yazma, medya tuşları ve varsa topuz hiçbir şey kurmadan çalışır. AJAZZ gibi markaların klavyenin sürücüsü dediği şey bir ayar programıdır. Keymotion bu işi onun yerine yapar ve kendisi sürücü kurmaz. Kurulum için yönetici izni de gerekmez.
 
-## AK980 PRO'nun ekranına GIF ya da kendi görselimi nasıl koyarım?
+## Klavyemin ekranına GIF ya da kendi görselimi nasıl koyarım?
 
-1. USB kablosunu takın ve klavyenin arkasındaki anahtarı USB konumuna alın.
+1. USB kablosunu takın ve klavyenin bağlantı anahtarını USB konumuna alın.
 2. Keymotion'da **Ekran** sayfasını açın ve **Görsel ya da video**'yu seçin.
 3. Bir PNG, JPEG, GIF, WebP, APNG, MP4 ya da WebM dosyası seçin, yerleştirin ve istediğiniz bölümü belirleyin.
 4. **Önizle**'ye, ardından **Klavyeye yükle**'ye tıklayın.
 
-Durağan bir görsel birkaç saniyede yüklenir. Ekran en çok 140 kare alır ve 140 karelik bir animasyonun yüklenmesi yaklaşık beş buçuk dakika sürer. Klavyede **Fn+Home**, saat ile sizin görseliniz arasında geçiş yapar. Yazı kartları ve slayt gösterileri de hazırlayabilirsiniz: bkz. [Ekran](/keymotion/tr/guide/screen/).
+Durağan bir görsel birkaç saniyede yüklenir. AK980 PRO'da ekran en çok 140 kare alır, 140 karelik bir animasyonun yüklenmesi yaklaşık beş buçuk dakika sürer ve **Fn+Home** saat ile sizin görseliniz arasında geçiş yapar. Yazı kartları ve slayt gösterileri de hazırlayabilirsiniz: bkz. [Ekran](/keymotion/tr/guide/screen/).
 
 ## macOS'ta ya da Linux'ta çalışır mı?
 
@@ -122,14 +122,14 @@ Bilgisayarınızda, Windows kullanıcı klasörünüzde:
 
 Evet, yalnızca altı iş için; bastığınız tuşları ve yazdıklarınızı asla göndermez:
 
-- **Kullanım verisi**, günde bir kez: hangi özelliklerin kullanıldığı ve hangi hataların çıktığı; yanında adınızı içermeyen bir cihaz numarası gider. AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta Keymotion önce sorar; diğer ülkelerde bir kart bunu bir kez söyledikten sonra açıktır. **Ayarlar**'da, **Hakkında** altındaki **Kullanım verisi gönder** onu kapatır.
+- **Kullanım verisi**, günde bir kez: hangi özelliklerin kullanıldığı, hangi hataların çıktığı ve hangi klavyelerin görüldüğü; yanında adınızı içermeyen bir cihaz numarası gider. AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta Keymotion önce sorar; diğer ülkelerde bir kart bunu bir kez söyledikten sonra açıktır. **Ayarlar**'da, **Hakkında** altındaki **Kullanım verisi gönder** onu kapatır.
 - **Bir rapor**, yalnızca rapor penceresinde **Gönder**'e bastığınızda. Keymotion'ın kendi hizmetine gider.
 - **Keymotion'ın duyuru listesi**, günde iki kez: Keymotion'ın imzaladığı, sorun bulduğumuz klavyelerde bir özelliği durdurabilen ya da güncellemenizi isteyebilen küçük bir dosya. Onu okurken sizinle ilgili hiçbir şey gönderilmez.
 - **Cevaplarımız**: yeni bir raporunuz varken Keymotion saatte bir cevap verip vermediğimizi sorar.
 - **Eklediğiniz takvimler**, 15 dakikada bir.
 - **Güncelleme denetimi**, günde bir kez: önce Keymotion'ın güncelleme hizmetine, ona ulaşılamazsa doğrudan GitHub'a bakar.
 
-Hesap yoktur. Ayrıntılar [Gizlilik politikası](/keymotion/tr/about/privacy/#kullanım-verisi) sayfasında.
+Hesap yoktur. Kullanım verisi ve uygulama içinden rapor gönderme Keymotion 1.4.0 ile geldi; 1.3.1'e kadarki sürümler kullanım verisi göndermiyordu. Ayrıntılar [Gizlilik politikası](/keymotion/tr/about/privacy/#kullanım-verisi) sayfasında.
 
 ## Codex yeni kancaları onaylamamı istiyor. Onaylamalı mıyım?
 
