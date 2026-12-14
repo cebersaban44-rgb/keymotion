@@ -411,6 +411,25 @@ mod tests {
         assert_eq!(s.closes_ms, time_ms("2026-12-21T23:59:59Z"));
     }
 
+    /// The signing tool's own example (tools/inbox/messages.example.json),
+    /// signed as it is: what sign.mjs takes, the app reads whole.
+    #[test]
+    fn the_signing_tools_example_reads_whole() {
+        let example: Value =
+            serde_json::from_str(include_str!("../../../../tools/inbox/messages.example.json")).expect("JSON");
+        let d = read(&example.to_string()).expect("reads");
+        let given = example["messages"].as_array().unwrap();
+        assert_eq!(d.messages.len(), given.len(), "no message left out");
+        for (m, raw) in d.messages.iter().zip(given) {
+            assert_eq!(m.id, raw["id"].as_str().unwrap());
+            assert_ne!(m.kind, InboxKind::Other, "{}", m.id);
+            assert!(m.target.is_some(), "{}: its target reads", m.id);
+            let actions = raw["actions"].as_array().map_or(0, Vec::len);
+            assert_eq!(m.actions.len(), actions, "{}: every button kept", m.id);
+            assert_eq!(m.survey.is_some(), !raw["survey"].is_null(), "{}", m.id);
+        }
+    }
+
     #[test]
     fn unknown_fields_are_left_out_at_every_level() {
         let body = json!({
