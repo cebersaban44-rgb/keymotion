@@ -47,7 +47,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
@@ -61,6 +61,17 @@ jobs:
       # it an error).
       - name: Interface languages (dictionaries)
         run: node tools/check-i18n.mjs
+
+      # Every feature in the registry (crates/kb-features, exported to
+      # app/src/bindings/features.json) has its names, guide pages, pages
+      # and guide step.
+      - name: Feature registry
+        run: node tools/check-features.mjs
+
+      # The keyboard lists in the READMEs and on the site follow the model
+      # files (app/src/bindings/keyboards.json, written by cargo test).
+      - name: Keyboard lists
+        run: node tools/keyboards.mjs --check
 
       - name: No vendor files
         run: node tools/check-vendor-files.mjs
@@ -113,10 +124,10 @@ jobs:
           fi
 
       # The scripts the release (release.yml), site (pages.yml) and Store
-      # (store.yml) workflows use, and the checks above (with the app's
-      # message engine they share).
+      # (store.yml) workflows use, the checks above (with the app's message
+      # engine they share), and the tool that signs the Worker's documents.
       - name: Release, site, Store and check script tests
-        run: node --test "tools/*.test.mjs" "tools/release/*.test.mjs" "tools/site/*.test.mjs" "tools/store/*.test.mjs" "tools/screenshots/guard.test.mjs"
+        run: node --test "tools/*.test.mjs" "tools/inbox/*.test.mjs" "tools/release/*.test.mjs" "tools/site/*.test.mjs" "tools/store/*.test.mjs" "tools/screenshots/guard.test.mjs"
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -152,6 +163,17 @@ jobs:
 
       - name: Tests
         run: cargo test --workspace
+
+      # The licences shipped with the app (app/public/third-party-notices.txt)
+      # must match Cargo.lock and the UI's packages: 1.3.1 went out with an
+      # old list. After a dependency change (Dependabot included), run
+      # `node tools/notices.mjs` and commit the file.
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-about@0.9.3
+
+      - name: Third-party notices are up to date
+        run: node tools/notices.mjs --check
 
       # `cargo test` regenerates the TypeScript bindings from the Rust types.
       # They must be committed and up to date, or the UI and the backend
@@ -192,12 +214,42 @@ jobs:
           channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
           rustup toolchain install "$channel" --profile minimal -c rustfmt -c clippy --no-self-update
 
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-deny@0.20.2
 
       - name: cargo deny
         run: cargo deny --locked check
+
+  # The Worker (services/keymotion-api): types and tests. Deploys are by hand
+  # (`pnpm run deploy:staging`, then `pnpm run deploy`) until a release workflow does them.
+  api:
+    name: Worker (keymotion-api)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: services/keymotion-api/package.json
+          cache: true
+          cache_dependency_path: services/keymotion-api/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm --dir services/keymotion-api install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm --dir services/keymotion-api typecheck
+
+      - name: Test
+        run: pnpm --dir services/keymotion-api test
 
   # The documentation site (site/, published by pages.yml): it must build, and
   # the build fails on a broken internal link.
@@ -210,7 +262,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 

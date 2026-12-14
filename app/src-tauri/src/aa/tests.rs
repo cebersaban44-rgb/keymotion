@@ -167,7 +167,7 @@ fn every_write_goes_through_the_arm() {
     let report = d.device_info().unwrap().expect("a report");
     assert_eq!(report.battery, Some(100));
     assert_eq!(report.charge, None, "charge status 2 means nothing sure");
-    assert_eq!(report.screen_max_frames, Some(146), "firmware 769's own frame limit");
+    assert_eq!(report.screen_max_frames, Some(140), "firmware 769's own 146, kept to the app's 140");
 
     // The screen, over its own channel, with progress.
     let anim = ScreenAnimation::still(screen::test_pattern());
@@ -675,11 +675,22 @@ fn the_device_information_reports_what_is_known() {
     raw[..kb_protocol::aa::info::FIRMWARE_769_CABLE.len()].copy_from_slice(&kb_protocol::aa::info::FIRMWARE_769_CABLE);
     let i = DeviceInfo::parse(&raw).unwrap();
     let r = device_report(&i);
-    assert_eq!((r.battery, r.charge, r.screen_max_frames), (Some(100), None, None));
+    // No frame limit in the shared part of 769's reply: the app's 140.
+    assert_eq!((r.battery, r.charge, r.screen_max_frames), (Some(100), None, Some(140)));
     let charging = DeviceInfo { charge_status: 1, battery_level: 40, tft_max_frames: 120, ..i };
     let r = device_report(&charging);
     assert_eq!((r.battery, r.charge, r.screen_max_frames), (Some(40), Some(ChargeState::Charging), Some(120)));
+    // An untried firmware that reports no limit: a still picture only; one
+    // that does: its own.
+    let v2 = DeviceInfo { pid: 0x8802, version: 0x0129, ..i };
+    assert_eq!(device_report(&v2).screen_max_frames, Some(1));
+    assert_eq!(device_report(&DeviceInfo { tft_max_frames: 146, ..v2 }).screen_max_frames, Some(140));
+    assert_eq!(device_report(&DeviceInfo { tft_max_frames: 30, ..v2 }).screen_max_frames, Some(30));
     assert_eq!(device_report(&DeviceInfo { battery_level: 0xFF, ..i }).battery, None);
+    // Macro memory for the editor: firmware 769 one page (624), a keyboard
+    // that does not vouch for its size 512.
+    assert_eq!(device_report(&DeviceInfo { macro_space_size: 0x0C00, ..i }).macro_bytes, Some(624));
+    assert_eq!(device_report(&v2).macro_bytes, Some(512));
     // No "waiting for an update" field on firmware 769: the byte changes
     // nothing.
     assert_eq!(device_report(&DeviceInfo { firmware_status: 1, ..i }), device_report(&i));
@@ -867,6 +878,84 @@ impl OutputPort for Noticing {
         }
         self.0.read(timeout_ms)
     }
+}
+
+#[test]
+fn a_keyboard_holding_what_keymotion_had_not_seen_is_backed_up_again() {
+    use backups::Reason::{Changed, FirstConnect};
+    let dir = TempDir::new("seen");
+    let reasons = || backups_in(&dir.0).into_iter().map(|(_, b)| b.reason).collect::<Vec<_>>();
+    let sim = Sim::ak980();
+    let mut d = driver(&sim, Some(&dir.0));
+    assert_eq!(reasons(), [FirstConnect]);
+    let first = backups_in(&dir.0).remove(0).0;
+
+    // Keymotion's own writes are noted: the next connection finds the
+    // keyboard as Keymotion left it, and takes no backup.
+    d.apply_per_key(vec![(led("esc"), [255, 0, 0])], 3).unwrap();
+    drop(d);
+    let d = driver(&sim, Some(&dir.0));
+    assert_eq!(reasons(), [FirstConnect]);
+    assert!(d.read_only().is_none());
+    drop(d);
+
+    // Another keyboard of the same model and firmware (same USB ids): it
+    // holds other colours, so it gets a backup of its own before anything
+    // is written; the first backup stays the first.
+    let other = Sim::ak980();
+    let d = driver(&other, Some(&dir.0));
+    assert_eq!(reasons(), [FirstConnect, Changed]);
+    assert_eq!(backups::first_of(&backups::dir(&dir.0), Sim::usb()), Some(first));
+    let (_, changed) = backups_in(&dir.0).remove(1);
+    assert_eq!(backups::fingerprint(&changed.snapshot), backups::fingerprint(d.kb.snapshot().unwrap()));
+    assert!(d.read_only().is_none(), "writes stay open");
+    drop(d);
+
+    // Seen once, it is the keyboard Keymotion knows now: no third backup.
+    let _d = driver(&other, Some(&dir.0));
+    assert_eq!(reasons(), [FirstConnect, Changed]);
+
+    // A change made in another program shows the same way.
+    other.state().per_key[4] ^= 0x40;
+    let _d = driver(&other, Some(&dir.0));
+    assert_eq!(reasons(), [FirstConnect, Changed, Changed]);
+}
+
+#[test]
+fn a_backup_from_before_keymotion_noted_what_it_saw_is_compared_with_the_keyboard() {
+    use backups::Reason::{Changed, FirstConnect};
+    let dir = TempDir::new("no-seen");
+    let reasons = || backups_in(&dir.0).into_iter().map(|(_, b)| b.reason).collect::<Vec<_>>();
+    // What 1.3.x left: a backup from the first connection, nothing seen
+    // (`aa-seen.json` came with 1.4.0).
+    let seen = backups::dir(&dir.0).join("aa-seen.json");
+    let sim = Sim::ak980();
+    drop(driver(&sim, Some(&dir.0)));
+    assert_eq!(reasons(), [FirstConnect]);
+    std::fs::remove_file(&seen).unwrap();
+
+    // The keyboard holds what was backed up: no second backup, and what it
+    // holds is noted from now on.
+    drop(driver(&sim, Some(&dir.0)));
+    assert_eq!(reasons(), [FirstConnect]);
+    assert!(seen.exists());
+
+    // It holds something else (written by 1.3.x, or in another program):
+    // backed up again before anything is written over it.
+    std::fs::remove_file(&seen).unwrap();
+    sim.state().per_key[4] ^= 0x40;
+    let d = driver(&sim, Some(&dir.0));
+    assert_eq!(reasons(), [FirstConnect, Changed]);
+    let (_, changed) = backups_in(&dir.0).remove(1);
+    assert_eq!(backups::fingerprint(&changed.snapshot), backups::fingerprint(d.kb.snapshot().unwrap()));
+    assert!(seen.exists());
+    assert!(d.read_only().is_none(), "writes stay open");
+    drop(d);
+
+    // Compared with the newest backup, not the first: as that one, no third.
+    std::fs::remove_file(&seen).unwrap();
+    let _d = driver(&sim, Some(&dir.0));
+    assert_eq!(reasons(), [FirstConnect, Changed]);
 }
 
 #[test]

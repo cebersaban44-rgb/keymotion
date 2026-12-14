@@ -1,0 +1,12 @@
+• Gelen kutusu: raporlarınızın cevapları, klavyenizin desteklendiği haberi, duyurular ve anketler artık uygulamada tek bir yerde bekliyor.
+• AK980 PRO, 2.4 GHz alıcısıyla: pil düzeyi, yazılım sürümü, saat ve ışık efektleri artık alıcı üzerinden de çalışıyor.
+• Bluetooth artık açık açık: klavye eşleşmiş ama bağlı değilse Keymotion bunu ve neyin çalıştığını söylüyor.
+• Klavye ayarları: uyku ve tuş tepki süresi, klavyeye kaydedilir.
+• Keymotion için yeni klavyeler, yedekten sonra deneme rehberiyle adım adım açılıyor; yeni bir klavye ya da klavye yazılımının kartında Bilgileri gönder var.
+• Dört adımda sorun bildirme, GitHub hesabı gerekmeden. Ayarlar › Hakkında raporlarınızı ve cevaplarımızı listeliyor; Verilerimi sil onları sunucudan siliyor.
+• Kullanım verisi: günde bir kez kullanılan özellikler ve çıkan hatalar, adınızı bilmeyen bir cihaz numarasıyla. AB, AEA, İsviçre ve Birleşik Krallık'ta Keymotion önce soruyor; başka yerlerde bir kart bunu bir kez, Göndermeyi kapat düğmesiyle söylüyor.
+• AJAZZ AK980 V2 PRO: Keymotion artık USB kablosunda onunla da çalışıyor.
+• %15'te ve %5'te düşük pil uyarısı; müzik modu da seçtiğiniz bir ses çıkışını izleyebiliyor.
+• Güvenlik anahtarı: Keymotion'ın imzaladığı bir duyuru listesi, sorun bulduğumuz yerde bir özelliği durdurabilir ama hiçbir şeyi açamaz.
+• Makrolar, hata mesajları, ekran okuyucular ve 3.01 klavye yazılımı için düzeltmeler.
+• 2.4 GHz ölçümleri için Extrautior'a, AK980 V2 PRO'nun bilgileri için MrFancyBugg'a teşekkürler.

@@ -1,29 +1,30 @@
 ---
 title: 发行说明
-description: 在哪里查看每个 Keymotion 版本的变更，以及 1.3.1、1.3.0、1.2.1、1.2.0、1.1.0、1.0.0 和首个版本 0.1.0 的简要说明。
+description: 每个 Keymotion 版本的变更，最新版本在前：1.4.0、1.3.1、1.3.0、1.2.1、1.2.0、1.1.0、1.0.0 和首个版本 0.1.0，以及在哪里查看发行说明。
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
 
-每个 Keymotion 版本都附有发行说明，介绍有哪些变更。
+每个 Keymotion 版本都附有发行说明，介绍有哪些变更。最新版本排在最前面；在哪里查看发行说明，以及新版本如何发布到 GitHub 和 Microsoft Store，见[版本如何发布](#版本如何发布)。
 
-## 在哪里查看
+## Keymotion 1.4.0
 
-- **GitHub 上**。[发布页面](https://github.com/cebersaban44-rgb/keymotion/releases)中，每个版本的说明都与它的安装程序以及安装程序的 SHA-256 校验值放在一起。
-- **Keymotion 中**。Keymotion 发现新版本后，在**设置**的**关于**部分单击**新增内容**，或在页面上方的横条中单击**立即安装**。更新窗口会在**新增内容**下显示说明；如果该版本有应用当前语言的说明，就以该语言显示，否则会显示一个 **GitHub 上的发行说明**链接。
-- **完整历史**。所有版本都以英文列在 GitHub 上的 [`CHANGELOG.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.md) 中，土耳其文版本见 [`CHANGELOG.tr.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.tr.md)。从 1.2.0 起的中文更新日志见 [`CHANGELOG.zh-CN.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.zh-CN.md)。
+Keymotion 现在有了收件箱，用来接收我们的回复、消息和问卷。它还可以通过 2.4G 接收器使用 AK980 PRO，并通过 USB 数据线使用黑爵 AK980 V2 PRO。对 Keymotion 来说是新的键盘会通过测试向导逐项开放功能，报告问题也不再需要 GitHub 账号。
 
-<Screenshot name="update-whats-new" alt="更新窗口在“新增内容”下显示新版本的说明" />
-
-## GitHub 和 Microsoft Store
-
-从 1.0.0 起，无论从哪里获取，Keymotion 的版本号都相同，发行说明也只有一份。
-
-- **设置 › 关于**在两个版本中以相同的方式显示版本：“版本 1.0.0”。在 Microsoft Store 版中，同一行还会说明由 Microsoft Store 负责更新。
-- **Windows 的已安装应用列表**显示 Microsoft Store 版时，会多出第四位数字，始终为 0：1.0.0 显示为 1.0.0.0。它们是同一个版本。
-- **新版本何时推出**。新版本先在 GitHub 上推出。Microsoft 审核完 Microsoft Store 版后，它会随后推出，通常在一天之内。两者的版本号和发行说明都相同。
-- **测试版**（版本号中带“-rc”或“-beta”）只在 GitHub 上提供。
-- **同一时间只运行一个 Keymotion**。如果两个版本都已安装，它们使用相同的设置。打开 GitHub 版会改为打开 Microsoft Store 版，随 Windows 启动也会改由 Microsoft Store 版完成。测试版不会这样做：打开测试版之前，请先退出 Microsoft Store 版，包括时钟旁的图标。此时，Microsoft Store 版的“设置 › 关于”中会显示“GitHub 版”一行，其中的按钮可以打开 Windows 的“已安装的应用”，你可以在那里卸载 GitHub 版；要保留设置，不要勾选 **Also delete my settings and saved data**（同时删除我的设置和已保存的数据）。
+- **收件箱**。Keymotion 告诉你的所有内容现在都集中在应用中的一个地方，就像电子邮件收件箱：报告的回复、你的键盘获得支持的消息、公告、问卷和重要通知。**收件箱**位于左侧窗格底部、**设置**上方，并显示未读消息数；时钟旁 Keymotion 图标的菜单中也有。收到新消息时，右上角会出现一张卡片；回复或重要通知还会以 Windows 通知的形式出现。消息由 Keymotion 签名，你会看到哪些消息由你的电脑决定。问卷回答只在你按下**发送**时才会发出。**设置 › 收件箱**可以设置是否接收公告和问卷：**开启**、**仅重要**或**关闭**。参见[收件箱](/keymotion/zh-cn/guide/inbox/)。
+- **通过 2.4G 接收器使用 AK980 PRO**。Keymotion 现在会通过接收器询问键盘是否在线，并显示结果：键盘有响应时显示带绿点的 **2.4G 接收器**，键盘关机、离得太远或切换到其他连接时显示**无响应**。键盘有响应时，可以看到电量和固件版本，键盘时钟（**立即同步**、**连接时同步**）和灯效（**保存到键盘**）也可以通过接收器使用。逐键颜色、自定义按键、宏、屏幕和实时灯光仍需使用 USB 数据线。参见[用 2.4G 接收器连接](/keymotion/zh-cn/guide/connecting/#用-24g-接收器连接)。感谢 [@Extrautior](https://github.com/Extrautior)，他的 2.4G 测量是这项工作的起点。
+- **蓝牙状态一目了然**。蓝牙连接下左侧窗格显示“蓝牙 · 94%”。键盘已配对但在其他频道、休眠或关闭时，Keymotion 会显示**蓝牙：未连接**，并给出切换回来的按键，而不是找不到键盘。蓝牙连接下，**灯光**、**自定义按键**、**宏**和**屏幕**页面不再显示为锁定：它们会说明更改需要数据线，而键盘上已保存的内容仍然有效（**连接**页面表格中的**已保存的有效**）。参见[蓝牙连接下](/keymotion/zh-cn/guide/connection/#蓝牙连接下)。
+- **键盘设置**。**连接**页面上的新卡片可以设置键盘多久后休眠（从不、1、5 或 30 分钟）和按键响应快慢（1–5 级）。这些设置保存在键盘上，因此 Keymotion 关闭时也有效。它们适用于普通固件的 AK980 PRO，更改需要 USB 数据线。参见[键盘设置](/keymotion/zh-cn/guide/connection/#键盘设置)。
+- **对 Keymotion 来说是新的键盘按步骤开放**。在对 Keymotion 来说是新的键盘上，以及认识的键盘装有对 Keymotion 来说是新的固件时，所有会写入键盘的功能一开始都被锁定，会写入的页面显示**开始测试**。测试向导会带你完成：先做一次不能跳过的备份，然后每种写入方式一步。每一步只解锁对应的功能，选**正常**后该功能在你的电脑上保持解锁；来自互联网的任何内容都不能解锁功能。Keymotion 还不认识的键盘显示**我们还不认识这把键盘**，认识的键盘装有新固件时显示带**帮忙测试**的卡片。两者都提供**发送信息**，不需要 GitHub 账号。参见[对 Keymotion 来说是新的键盘](/keymotion/zh-cn/help/keyboards/#对-keymotion-来说是新的键盘)。
+- **分四步报告问题**。**报告问题**会询问发生了什么（用你自己的话，全部可选），完整显示将发送的内容；如果你也想通过邮件收到回复，可以填写电子邮件地址，最后发送。报告会发送到 Keymotion 自己的服务，因此不需要 GitHub 账号，而且只有你的电脑能读取我们的回复。**设置 › 关于**中的**我的报告**会列出这些报告和我们的回复；收到新回复时，会有卡片通知你。**删除我的数据**会立即从服务器删除你的报告、我们的回复、你的电子邮件地址和问卷回答。参见[报告问题](/keymotion/zh-cn/guide/settings/#报告问题)。
+- **使用数据**。Keymotion 每天发送一次用了哪些功能、出现了哪些错误、见到了哪些键盘以及它们能用哪些功能，并附带一个为你的电脑生成、不知道你姓名的设备编号。在欧盟、欧洲经济区、瑞士和英国，它会先用两个同等的按钮询问你，在你同意之前不统计任何内容；在其他地区，一张卡片告知你一次后即开启，卡片上提供**关闭发送**。它从不发送你按下的按键、输入的文字、文件或窗口名称。**设置 › 关于**会显示你的设备编号，提供开关，并列出最近发送的 100 条内容，与离开你电脑时完全一致。参见[使用数据](/keymotion/zh-cn/about/privacy/#使用数据)。
+- **黑爵 AK980 V2 PRO**。通过 USB 报告名称为“AJAZZ AK980 V2 PRO”的键盘，和 AK980 PRO 是两款不同的键盘。现在 Keymotion 可以通过 USB 数据线使用它：灯效和逐键颜色、实时灯光、两层的自定义按键、宏、屏幕图片、时钟和电量。和每一款对 Keymotion 来说是新的键盘一样，测试向导会在备份后逐项开放它的功能。Keymotion 不会通过它的 2.4G 接收器或蓝牙发送任何内容。参见[AK980 PRO 还是 AK980 V2 PRO？](/keymotion/zh-cn/help/keyboards/#ak980-pro-还是-ak980-v2-pro)感谢 [@MrFancyBugg](https://github.com/MrFancyBugg) 发来这款键盘的信息。
+- **低电量提醒**。不连接数据线时，键盘电量降到 15% 时以及再降到 5% 时，Windows 通知会提醒你。时钟旁的 Keymotion 图标上会出现黄点，**概览**页会把电量显示为黄色并标注**电量低**。参见[状态](/keymotion/zh-cn/guide/overview/#状态)。
+- **音乐模式的声音输出**。灯光可以跟随你选择的某个输出（例如耳机），而不是 Windows 当前使用的输出。参见[声音输出](/keymotion/zh-cn/guide/music-mode/#声音输出)。
+- **只能关闭功能的安全开关**。Keymotion 每天两次读取一份由 Keymotion 签名的小型通知列表。如果我们发现某项功能在部分键盘上有问题，列表可以在这些键盘上暂停该功能，直到更新修复为止；它也可以提醒你更新旧版本。列表中的任何内容都不能开启任何功能，没有用 Keymotion 的密钥签名的列表会被忽略。参见[Keymotion 要求更新或暂停某项功能](/keymotion/zh-cn/help/recovery/#keymotion-要求更新或暂停某项功能)。
+- **新版本分批送达**（仅限从 GitHub 安装的版本；Microsoft Store 版本由 Store 自行更新）。更新检查现在会先询问 Keymotion 自己的服务，该服务可以让新版本先送达一部分电脑，再送达其余电脑；无法连接该服务时，会直接向 GitHub 检查。
+- **其他变更**。Keymotion 请你连接数据线的地方不再描述 AK980 PRO 的开关，而是请你在键盘有连接方式开关时把它拨到 USB。没有连接键盘时，欢迎页面会显示 Keymotion 适用的键盘品牌。在 AK980 PRO 上，如果 Keymotion 关闭时屏幕上是它的某张实时卡片，它会把屏幕切换到键盘时钟；专注计时器的卡片也会写明这一段的结束时间。固件为 1.06 的 AK980 PRO 上不再提供**按住时**宏，因为该固件会一直播放这种宏，直到再次按下按键；其他品牌的 2.4G 接收器也不再显示为 AK980 PRO 的接收器。
+- **修复**。实时灯光开启时保存宏不再失败；向键盘保存按键或宏之前，Keymotion 会检查正在运行的宏是否按住了 Ctrl、Shift、Alt 或 Win。宏录制不再录制 Windows 键。操作失败时只在你操作的地方说明一次，并给出可以尝试的办法。新窗口打开时获得焦点、关闭后交还焦点，更便于用键盘和屏幕阅读器操作。在 3.01 固件上，**宏**页面使用键盘报告的存储空间（最多 155 个步骤），同型号的第二把键盘也会有自己的备份，在黑爵网页工具中设为高级按键的按键也不再妨碍保存。Keymotion 还会拒绝另一组可能让键盘芯片进入固件更新模式的字节序列，并会报错拒绝专门用来让 Keymotion 崩溃的备份文件或配置文件（RUSTSEC-2026-0650）。
 
 ## Keymotion 1.3.1
 
@@ -37,9 +38,9 @@ import Screenshot from "~/components/Screenshot.astro";
 
 Keymotion 现在也能通过 USB 线配合 AJAZZ 为 AK980 PRO 推出的最新固件 3.01（“769”）使用。这项支持是新的，因此标为**测试版**，并有一个可选的测试向导，请使用该固件的用户告诉我们效果如何。固件 1.06 上没有任何变化。
 
-- **AJAZZ 固件 3.01（测试版）**。该固件使用另一套指令，Keymotion 现在也支持它：灯效和逐键颜色、实时灯光、两层按键映射、宏、屏幕图片、时钟，以及通过数据线显示的电量。每次会话第一次写入前，Keymotion 会询问（**未经测试的固件**）。
+- **AJAZZ 固件 3.01（测试版）**。该固件使用另一套指令，Keymotion 现在也支持它：灯效和逐键颜色、实时灯光、两层按键映射、宏、屏幕图片、时钟，以及通过数据线显示的电量。每次会话第一次写入前，Keymotion 会询问（**未经测试的固件**）。参见[装有 3.01 固件的 AK980 PRO](/keymotion/zh-cn/help/keyboards/#黑爵为-ak980-pro-推出的最新固件)。
 - **安全为先**。Keymotion 第一次连接这类键盘时会备份其设置，每次恢复前还会再备份一次；**连接**页列出这些备份并可恢复。每项保存的设置都会从键盘读回核对，中途中断的保存会由下一次保存修正。实时灯光在任何键盘灯效下都能显示，且不会在键盘上保存任何内容。
-- **测试向导**。使用固件 3.01 键盘的用户会在**概览**页收到一次邀请，参加一个约十分钟、共九步的可选测试。向导会在页面旁保持打开，自动勾选 Keymotion 能自行检查的项目，最后显示可在 GitHub 上分享的完整文字。不会自动发送任何内容。
+- **测试向导**。使用固件 3.01 键盘的用户会在**概览**页收到一次邀请，参加一个约十分钟、共九步的可选测试。向导会在页面旁保持打开，自动勾选 Keymotion 能自行检查的项目，最后显示可在 GitHub 上分享的完整文字。不会自动发送任何内容。参见[测试向导](/keymotion/zh-cn/help/keyboards/#测试向导)。
 - **更简短的问题报告**。**报告问题**现在用几行说明哪里不对，通常一份报告就够了，而且长度适合 GitHub。
 - **GitHub 优先**。从这个版本起，新版本的安装程序通过测试后就会在 GitHub 上发布，Microsoft Store 版本在 Microsoft 审核后跟进，通常在一天之内。
 - **感谢** [j0p3s](https://github.com/j0p3s)：让我们注意到 AJAZZ 的新固件，在自己的键盘上试用了每个测试版，并发来报告，帮助我们完成了这项支持。
@@ -95,3 +96,23 @@ Keymotion 换上了 Windows 11 风格的新外观，还带来了新工具：音�
 - 英文和土耳其文界面，浅色和深色主题。
 
 Keymotion 0.1.0 尚未进行代码签名。参见[代码签名政策](/keymotion/zh-cn/about/code-signing/)。
+
+## 版本如何发布
+
+### 在哪里查看
+
+- **GitHub 上**。[发布页面](https://github.com/cebersaban44-rgb/keymotion/releases)中，每个版本的说明都与它的安装程序以及安装程序的 SHA-256 校验值放在一起。
+- **Keymotion 中**。Keymotion 发现新版本后，在**设置**的**关于**部分单击**新增内容**，或在页面上方的横条中单击**立即安装**。更新窗口会在**新增内容**下显示说明；如果该版本有应用当前语言的说明，就以该语言显示，否则会显示一个 **GitHub 上的发行说明**链接。
+- **完整历史**。所有版本都以英文列在 GitHub 上的 [`CHANGELOG.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.md) 中，土耳其文版本见 [`CHANGELOG.tr.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.tr.md)。从 1.2.0 起，更新内容也有俄文版 [`CHANGELOG.ru.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.ru.md) 和简体中文版 [`CHANGELOG.zh-CN.md`](https://github.com/cebersaban44-rgb/keymotion/blob/main/CHANGELOG.zh-CN.md)。
+
+<Screenshot name="update-whats-new" alt="更新窗口在“新增内容”下显示新版本的说明" />
+
+### GitHub 和 Microsoft Store
+
+从 1.0.0 起，无论从哪里获取，Keymotion 的版本号都相同，发行说明也只有一份。
+
+- **设置 › 关于**在两个版本中以相同的方式显示版本：“版本 1.0.0”。在 Microsoft Store 版中，同一行还会说明由 Microsoft Store 负责更新。
+- **Windows 的已安装应用列表**显示 Microsoft Store 版时，会多出第四位数字，始终为 0：1.0.0 显示为 1.0.0.0。它们是同一个版本。
+- **新版本何时推出**。新版本先在 GitHub 上推出。Microsoft 审核完 Microsoft Store 版后，它会随后推出，通常在一天之内。两者的版本号和发行说明都相同。
+- **测试版**（版本号中带“-rc”或“-beta”）只在 GitHub 上提供。
+- **同一时间只运行一个 Keymotion**。如果两个版本都已安装，它们使用相同的设置。打开 GitHub 版会改为打开 Microsoft Store 版，随 Windows 启动也会改由 Microsoft Store 版完成。测试版不会这样做：打开测试版之前，请先退出 Microsoft Store 版，包括时钟旁的图标。此时，Microsoft Store 版的“设置 › 关于”中会显示“GitHub 版”一行，其中的按钮可以打开 Windows 的“已安装的应用”，你可以在那里卸载 GitHub 版；要保留设置，不要勾选**同时删除我的设置和已保存的数据**。

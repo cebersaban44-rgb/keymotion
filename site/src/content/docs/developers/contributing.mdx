@@ -96,7 +96,7 @@ Commands that write the keyboard's permanent memory refuse to run without `--yes
 - Commit messages are in English. The first line is in the imperative and at most 72 characters; the body says why.
 - Never commit personal data: Bluetooth addresses, local paths with your user name, calendar addresses, keys.
 
-Releases are made by the maintainer, with the scripts in `tools/release/` ([Making a release](/keymotion/developers/microsoft-store/#making-a-release) has the steps). The version number lives in `Cargo.toml`, `app/package.json` and `app/src-tauri/tauri.conf.json`, and `tools/check-version.mjs` checks that they agree; `tools/release/prepare.mjs` raises it and turns the **Unreleased** sections of the changelogs into the new version. A release pull request merges `develop` into `main`; `tools/release/tag.mjs` then tags `main`, which starts the release workflow (`.github/workflows/release.yml`). It builds the installer, drafts a GitHub release and submits the same version to the Microsoft Store; once the Store has certified it, the maintainer publishes both. Release files are only ever built by that workflow, from a tag on `main` (for a beta, on its `beta/*` branch) and without build caches. After a release, `main` is merged back into `develop` with a merge commit (`tag.mjs` opens that pull request), so `develop` is never behind `main`.
+Releases are made by the maintainer, with the scripts in `tools/release/` ([Making a release](/keymotion/developers/microsoft-store/#making-a-release) has the steps). The version number lives in `Cargo.toml`, `app/package.json` and `app/src-tauri/tauri.conf.json`, and `tools/check-version.mjs` checks that they agree; `tools/release/prepare.mjs` raises it and turns the **Unreleased** sections of the changelogs into the new version. A release pull request merges `develop` into `main`; `tools/release/tag.mjs` then tags `main`, which starts the release workflow (`.github/workflows/release.yml`). It builds the installer, drafts a GitHub release and submits the same version to the Microsoft Store. Once the install test has passed, the maintainer publishes the GitHub release; the Store's copy publishes by itself when Microsoft has certified it. Release files are only ever built by that workflow, from a tag on `main` (for a beta, on its `beta/*` branch) and without build caches. After a release, `main` is merged back into `develop` with a merge commit (`tag.mjs` opens that pull request), so `develop` is never behind `main`.
 
 ### Beta (pre-release)
 
@@ -133,7 +133,7 @@ The beta branch is never merged; CI fails a pull request from it into `main`. Fi
 
 ## The checks
 
-CI (`.github/workflows/ci.yml`) runs on every pull request to `develop` or `main`, on every merge into them and on every push to a `beta/*` branch. It has two jobs.
+CI (`.github/workflows/ci.yml`) runs on every pull request to `develop` or `main`, on every merge into them and on every push to a `beta/*` branch. It has four jobs: **Build and test**, **Supply chain**, **Worker (keymotion-api)** and **Documentation site**; the end-to-end run is its own workflow (below).
 
 **Build and test** runs on Windows. It must pass before a pull request can be merged.
 
@@ -150,8 +150,16 @@ CI (`.github/workflows/ci.yml`) runs on every pull request to `develop` or `main
 | Clippy, warnings as errors | `cargo clippy --workspace --all-targets -- -D warnings` |
 | Rust tests | `cargo test --workspace` |
 | The TypeScript bindings are committed and up to date | `app/src/bindings` has no changes after the tests |
+| The third-party notices match the dependencies | `node tools/notices.mjs --check` (after a dependency change, run `node tools/notices.mjs` and commit the file) |
 
 **Supply chain** runs `cargo deny --locked check` with `deny.toml`: licenses, security advisories, duplicate crates and crate sources. A new advisory can turn it red without any change in the repository, so it is a separate job and not required for merging.
+
+**End-to-end** builds the app with the keyboard simulator and runs it once per scenario with a throwaway home, checking what the user would see: a known keyboard on a new firmware, an untried model's locks, an unknown keyboard, the 2.4 GHz receiver with the keyboard answering or away, a Bluetooth keyboard that isn't connected. Pull requests that touch the app run the short set; every merge into develop and every night run the full set, which also sends a report to the staging service and deletes it again. To run it yourself:
+
+```bash
+pnpm --dir app tauri build --debug --no-bundle --features sim
+node tools/e2e/run.mjs --exe target/debug/keymotion.exe
+```
 
 Run the same checks before you push:
 

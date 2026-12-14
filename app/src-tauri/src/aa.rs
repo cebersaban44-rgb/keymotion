@@ -268,6 +268,9 @@ pub struct AaDriver {
     /// When a save of each kind last read back as written (the driver reads
     /// back every one, and fails it otherwise).
     read_back: AaReadBack,
+    /// What was last noted as seen on this keyboard ([`backups::seen`]), so
+    /// an unchanged keyboard is not noted again.
+    seen: Option<String>,
 }
 
 impl AaDriver {
@@ -294,6 +297,7 @@ impl AaDriver {
             errors: VecDeque::new(),
             kept_read: None,
             read_back: AaReadBack::default(),
+            seen: None,
         })
     }
 
@@ -449,32 +453,82 @@ impl AaDriver {
     }
 
     /// The backup of the keyboard as it was before Keymotion wrote anything:
-    /// saved once per keyboard (USB product id and firmware version).
+    /// saved once per keyboard model and firmware (USB product id and
+    /// version). Those ids are all a keyboard tells about itself, so a
+    /// second keyboard of the same model, or one changed in another program
+    /// since, is told apart by what it holds: when it holds other keys,
+    /// colours or macros than Keymotion last saw on that model
+    /// ([`backups::seen`]), it is backed up again (`Reason::Changed`) before
+    /// anything is written over it.
     fn ensure_backup(&mut self, snap: &AaSnapshot, app_effect: Option<AaEffect>) {
-        if matches!(self.backup, Some(Ok(_))) {
-            return;
-        }
         let Some(dir) = self.target.data_dir.as_deref().map(backups::dir) else {
             self.backup = Some(Err("the app has no data folder".into()));
             return;
         };
-        if let Some(file) = backups::first_of(&dir, self.target.usb) {
-            self.backup = Some(Ok(file));
+        let usb = self.target.usb;
+        let now = backups::fingerprint(snap);
+        let first = match &self.backup {
+            Some(Ok(file)) => Some(file.clone()),
+            _ => backups::first_of(&dir, usb),
+        };
+        let reason = match (&first, backups::seen(&dir, usb)) {
+            (None, _) => Some(backups::Reason::FirstConnect),
+            (Some(_), Some(seen)) if seen != now => Some(backups::Reason::Changed),
+            // The same as last time.
+            (Some(_), Some(_)) => None,
+            // A backup but nothing seen: from before Keymotion noted what it
+            // saw (1.3.x), or the note was not saved. The newest backup is
+            // the last the keyboard is known to have held; holding anything
+            // else, it is backed up again first.
+            (Some(_), None) => match backups::newest_of(&dir, usb) {
+                Some(b) if backups::fingerprint(&b.snapshot) == now => None,
+                _ => Some(backups::Reason::Changed),
+            },
+        };
+        let Some(reason) = reason else {
+            self.backup = first.map(Ok);
+            self.note_seen_as(&dir, &now);
+            return;
+        };
+        let snapshot = with_app_effect(snap, app_effect);
+        let backup = backups::KeyboardBackup::new(&self.target, reason, snapshot);
+        let saved = backups::save(&dir, &backup);
+        match &saved {
+            Ok(file) if reason == backups::Reason::Changed => {
+                tracing::info!(%file, "keyboard holds what Keymotion had not seen; backed up before writing");
+            }
+            Ok(file) => tracing::info!(%file, "keyboard backed up before the first write"),
+            Err(e) => tracing::error!("keyboard backup not saved; writes refused: {e}"),
+        }
+        self.backup = Some(match saved {
+            Ok(file) => {
+                let keep = [file.as_str()];
+                backups::prune(&dir, usb, &keep);
+                self.note_seen_as(&dir, &now);
+                // The first backup stays the one a restore offers first.
+                Ok(first.unwrap_or(file))
+            }
+            Err(e) => Err(e.to_string()),
+        });
+    }
+
+    /// Remember what the keyboard holds now as what Keymotion last saw on
+    /// this model ([`backups::seen`]); after every write of keys, colours or
+    /// macros, so the next connection compares with that.
+    fn note_seen(&mut self) {
+        let Some(dir) = self.target.data_dir.as_deref().map(backups::dir) else { return };
+        let Some(now) = self.kb.snapshot().map(backups::fingerprint) else { return };
+        self.note_seen_as(&dir, &now);
+    }
+
+    fn note_seen_as(&mut self, dir: &Path, fingerprint: &str) {
+        if self.seen.as_deref() == Some(fingerprint) {
             return;
         }
-        let snapshot = with_app_effect(snap, app_effect);
-        let backup = backups::KeyboardBackup::new(&self.target, backups::Reason::FirstConnect, snapshot);
-        self.backup = Some(match backups::save(&dir, &backup) {
-            Ok(file) => {
-                tracing::info!(%file, "keyboard backed up before the first write");
-                backups::prune(&dir, self.target.usb, &[]);
-                Ok(file)
-            }
-            Err(e) => {
-                tracing::error!("keyboard backup not saved; writes refused: {e}");
-                Err(e.to_string())
-            }
-        });
+        match backups::note_seen(dir, self.target.usb, fingerprint) {
+            Ok(()) => self.seen = Some(fingerprint.to_string()),
+            Err(e) => tracing::warn!("what the keyboard holds was not noted: {e}"),
+        }
     }
 
     // ------------------------------------------------------------ background
@@ -574,6 +628,7 @@ impl AaDriver {
         self.after_io();
         self.check(r)?;
         self.read_back.per_key = Some(now_ms());
+        self.note_seen();
         Ok(())
     }
 
@@ -628,6 +683,7 @@ impl AaDriver {
         self.after_io();
         self.check(r)?;
         self.read_back.keymap = Some(now_ms());
+        self.note_seen();
         Ok(kept)
     }
 
@@ -753,7 +809,22 @@ impl AaDriver {
         self.after_io();
         self.check(r)?;
         self.read_back.macros = Some(now_ms());
+        self.note_seen();
         Ok(())
+    }
+
+    /// Read both keymap layers and the macros again, so what the records
+    /// show is what the keyboard holds now, also after a change made in
+    /// another program meanwhile (the per-app profiles keep a copy to go
+    /// back to: plan D4). Reads only.
+    pub fn reread_contents(&mut self) -> Result<(), Error> {
+        let r = self
+            .kb
+            .read_keymap(Layer::Base)
+            .and_then(|_| self.kb.read_keymap(Layer::Fn))
+            .and_then(|_| self.kb.read_macros());
+        self.after_io();
+        self.check(r).map(|_| ())
     }
 
     /// [`AaContents::keys_source`] of the last read (writes and fresh reads
@@ -937,6 +1008,7 @@ impl AaDriver {
             tracing::info!("the backup could not tell its effect mode (it read 0); chosen from its per-key table");
         }
         self.read_back.restore = Some(now_ms());
+        self.note_seen();
         Ok(report)
     }
 
@@ -1307,18 +1379,25 @@ fn app_mode(s: &AaSnapshot, app: Option<AaEffect>) -> Option<u8> {
 
 /// The device information as the app shows it. Only `1` is taken as
 /// "charging": what the other charge values mean is not known. Firmware
-/// 769 has no "waiting for an update" field (protocol notes §F.7).
+/// 769 has no "waiting for an update" field (protocol notes §F.7); on
+/// other firmware that byte closes the sanity gate, not shown here. The
+/// screen's frames are what an upload may hold, as the driver keeps to
+/// them ([`kb_protocol::aa::screen::frame_limit`]): an untried firmware
+/// that reports none gets a still picture only.
 pub fn device_report(i: &DeviceInfo) -> DeviceReport {
     DeviceReport {
         battery: (i.battery_level <= 100).then_some(i.battery_level),
         charge: (i.charge_status == 1).then_some(ChargeState::Charging),
-        screen_max_frames: (i.tft_max_frames > 0).then_some(u32::from(i.tft_max_frames)),
+        screen_max_frames: Some(kb_protocol::aa::screen::frame_limit(i) as u32),
+        macro_bytes: Some(kb_protocol::aa::macros::edit_capacity(i) as u32),
     }
 }
 
 /// Backups of "AA" keyboards in the app's data folder
 /// (`keyboard-backups/`): one before Keymotion first writes to a keyboard
-/// (per USB product id and firmware version), one before every restore.
+/// (per USB product id and firmware version), one before every restore,
+/// and one whenever a keyboard holds what Keymotion had not seen on it
+/// ([`seen`]: a second keyboard of the model, or changes made elsewhere).
 /// At most [`KEPT`] per keyboard: the first is always kept, then the
 /// newest.
 pub mod backups {
@@ -1343,6 +1422,11 @@ pub mod backups {
         FirstConnect,
         /// Before a restore overwrote what the keyboard held.
         BeforeRestore,
+        /// The keyboard held other keys, colours or macros than Keymotion
+        /// last saw on its model ([`seen`]): another keyboard of the same
+        /// model, or changes made in another program. Taken before
+        /// anything was written over it.
+        Changed,
     }
 
     /// One backup file.
@@ -1433,6 +1517,69 @@ pub mod backups {
     /// before Keymotion first wrote to it, whatever the clock said), if any.
     pub fn first_of(dir: &Path, usb: UsbIdentity) -> Option<String> {
         list(dir).into_iter().find(|(_, b)| b.usb() == usb && b.reason == Reason::FirstConnect).map(|(name, _)| name)
+    }
+
+    /// The newest readable backup of the keyboard with these ids, whatever
+    /// it was taken for.
+    pub fn newest_of(dir: &Path, usb: UsbIdentity) -> Option<KeyboardBackup> {
+        list(dir).into_iter().rev().find(|(_, b)| b.usb() == usb).map(|(_, b)| b)
+    }
+
+    /// What Keymotion last saw on each model's keyboard, by USB ids: a
+    /// [`fingerprint`] of the tables a write changes. Kept next to the
+    /// backups (not a backup itself: [`valid_name`] skips it).
+    const SEEN: &str = "aa-seen.json";
+    const SEEN_VERSION: u32 = 1;
+
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    struct Seen {
+        #[serde(default)]
+        keyboards: std::collections::BTreeMap<String, SeenEntry>,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SeenEntry {
+        fingerprint: String,
+        at_ms: u64,
+    }
+
+    fn seen_key(usb: UsbIdentity) -> String {
+        format!("{:04x}-{:04x}", usb.pid, usb.release)
+    }
+
+    /// The fingerprint Keymotion last noted for the keyboard with these ids.
+    pub fn seen(dir: &Path, usb: UsbIdentity) -> Option<String> {
+        let all: Seen = crate::settings::load(dir, SEEN, SEEN_VERSION)?;
+        all.keyboards.get(&seen_key(usb)).map(|e| e.fingerprint.clone())
+    }
+
+    /// Note what the keyboard with these ids holds now.
+    pub fn note_seen(dir: &Path, usb: UsbIdentity, fingerprint: &str) -> io::Result<()> {
+        let mut all: Seen = crate::settings::load(dir, SEEN, SEEN_VERSION).unwrap_or_default();
+        let entry = SeenEntry { fingerprint: fingerprint.to_string(), at_ms: super::now_ms() };
+        all.keyboards.insert(seen_key(usb), entry);
+        crate::settings::save(dir, SEEN, SEEN_VERSION, all)
+    }
+
+    /// What a write can change, in one short text: the keymaps, the per-key
+    /// colours and the macros (table and blocks). The effect is left out:
+    /// the keyboard's own Fn keys change it, and its read-back is not
+    /// reliable.
+    pub fn fingerprint(s: &AaSnapshot) -> String {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        for part in [&s.keymap.0, &s.fn_keymap.0, &s.per_key.0, &s.macro_table.0] {
+            h.update((part.len() as u32).to_le_bytes());
+            h.update(part);
+        }
+        for b in &s.macro_blocks {
+            h.update([b.slot]);
+            h.update(b.addr.to_le_bytes());
+            h.update((b.bytes.0.len() as u32).to_le_bytes());
+            h.update(&b.bytes.0);
+        }
+        h.finalize().iter().take(16).map(|b| format!("{b:02x}")).collect()
     }
 
     /// Save a backup; returns its file name. Nothing is pruned here

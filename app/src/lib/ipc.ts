@@ -2,16 +2,19 @@
 //
 // Browser mock (development only): outside Tauri, `pnpm dev` in a browser
 // uses stand-ins for the backend so the UI can be designed and tested
-// (`?mock=usb|bluetooth|dongle|none`, `?fw=`, `?clock=wait`, `?reset=`, `?failPart=`,
-// `?unsupported`, `?mock=newfw|old-8009`, `?mock=aa769&aa=…`, `?crash`, `mock-close-requested`; lib/screen.ts, live.ts, pomodoro.ts, calendar.ts,
-// reminders.ts and gauges.ts have their own). Every mock branch is guarded
+// (`?mock=usb|bluetooth|bt-away|dongle|none`, `?mock=dongle&link=answering|silent|checking`, `?failSettings`, `?fw=`, `?clock=wait`, `?reset=`, `?failPart=`,
+// `?unsupported`, `?unsupported=receiver`, `?mock=newfw|old-8009`, `?mock=aa769&aa=…` (the AK980 PRO on 3.01),
+// `?mock=aa8802&aa=…` (the AK980 V2 PRO on 1.29), `?crash`, `mock-close-requested`, `?inbox=new|reply|empty`, `?inboxFail[=busy|closed|other|many|refused]`; lib/screen.ts, live.ts,
+// pomodoro.ts, calendar.ts, reminders.ts and gauges.ts have their own). Every mock branch is guarded
 // by `import.meta.env.DEV`, written out at the guard itself: Vite replaces
 // it with `false` in a production build, so the mock code and its switches
 // are not in the installed app. There, outside Tauri, calls reject (below).
 
 import { invoke as tauriInvoke, isTauri, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { listen as tauriListen, type EventCallback, type EventName, type UnlistenFn } from "@tauri-apps/api/event";
+import type { FeatureId } from "../bindings/FeatureId";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
+import type { ReceiverLink } from "../bindings/ReceiverLink";
 import type { ThemePreference } from "../bindings/ThemePreference";
 import type { UiEnvironment } from "../bindings/UiEnvironment";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
@@ -26,6 +29,8 @@ import type { KeyAssignment } from "../bindings/KeyAssignment";
 import type { KeymapCatalog } from "../bindings/KeymapCatalog";
 import type { KeymapLayer } from "../bindings/KeymapLayer";
 import type { KeymapState } from "../bindings/KeymapState";
+import type { KeyboardSettings } from "../bindings/KeyboardSettings";
+import type { KeyboardSettingsState } from "../bindings/KeyboardSettingsState";
 import type { MacroInfo } from "../bindings/MacroInfo";
 import type { MacrosState } from "../bindings/MacrosState";
 import type { SettingsReset } from "../bindings/SettingsReset";
@@ -47,12 +52,26 @@ import type { TrayTexts } from "../bindings/TrayTexts";
 import type { CrashNote } from "../bindings/CrashNote";
 import type { IssueKind } from "../bindings/IssueKind";
 import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
+import type { IdentityInfo } from "../bindings/IdentityInfo";
+import type { StepAnswer } from "../bindings/StepAnswer";
+import type { UnlockStep } from "../bindings/UnlockStep";
+import type { TrialInfo } from "../bindings/TrialInfo";
+import type { Feature } from "../bindings/Feature";
+import type { FeatureState } from "../bindings/FeatureState";
+import { FEATURES } from "./features";
 import type { AaReadBack } from "../bindings/AaReadBack";
 import type { AaStatus } from "../bindings/AaStatus";
+import type { InboxChanged } from "../bindings/InboxChanged";
+import type { InboxItem } from "../bindings/InboxItem";
+import type { InboxSettings } from "../bindings/InboxSettings";
+import type { InboxState } from "../bindings/InboxState";
+import { settingsShow } from "./inboxRules";
 // Generated from Rust by `cargo test` (dto.rs export_mock_geometry).
 import ak980Geometry from "../bindings/geometry-ajazz-ak980-pro.json";
+import v2ProGeometry from "../bindings/geometry-ajazz-ak980-v2-pro.json";
 import mockKeymapCatalog from "../bindings/keymap-catalog.json";
 import mockCatalog from "../bindings/lighting-catalog.json";
+import { looksLikeReceiver } from "./newFirmware";
 import { FF13_LIMITS } from "./offline";
 
 export const inTauri = isTauri();
@@ -96,7 +115,7 @@ export async function refreshKeyboards(): Promise<void> {
 }
 
 export async function getUiEnvironment(): Promise<UiEnvironment> {
-  if (import.meta.env.DEV && !inTauri) return { appVersion: "0.1.0-dev", mica: false, osBuild: 0 };
+  if (import.meta.env.DEV && !inTauri) return { appVersion: __APP_VERSION__, mica: false, osBuild: 0 };
   return invoke<UiEnvironment>("ui_environment");
 }
 
@@ -209,6 +228,18 @@ export async function onWindowShown(cb: (shown: boolean) => void): Promise<Unlis
   return listen<boolean>("window-shown", (e) => cb(e.payload));
 }
 
+/** The backend opens a page (its id): the tray menu's or a Windows
+ *  notification's "Inbox". Browser preview:
+ *  `dispatchEvent(new CustomEvent("mock-open-page", { detail: "inbox" }))`. */
+export async function onOpenPage(cb: (page: string) => void): Promise<UnlistenFn> {
+  if (import.meta.env.DEV && !inTauri) {
+    const on = (e: Event) => cb(String((e as CustomEvent<unknown>).detail));
+    window.addEventListener("mock-open-page", on);
+    return () => window.removeEventListener("mock-open-page", on);
+  }
+  return listen<string>("open-page", (e) => cb(e.payload));
+}
+
 /** A profile chosen in the tray menu (its id). */
 export async function onTrayProfile(cb: (id: string) => void): Promise<UnlistenFn> {
   if (import.meta.env.DEV && !inTauri) return () => {};
@@ -236,7 +267,9 @@ export async function getLightingCatalog(): Promise<EffectInfo[]> {
 export function applyEffect(request: EffectRequest): Promise<void> {
   return flashWrite(() =>
     import.meta.env.DEV && !inTauri
-      ? mockDelay(300).then(() => mockSaved("effect"))
+      ? mockDelay(300)
+          .then(mockReceiverWrite)
+          .then(() => mockSaved("effect"))
       : serial(() => invoke<void>("apply_effect", { request })),
   );
 }
@@ -330,6 +363,7 @@ export async function dismissSettingsResets(): Promise<void> {
 
 // Browser-only: `?fw=1.07` plays a keyboard on untested firmware.
 const mockFirmware = () => new URLSearchParams(location.search).get("fw") ?? "1.06";
+const mockBattery = () => Number(new URLSearchParams(location.search).get("battery") ?? 94);
 let mockConfirmedFirmware: string | null = null;
 function mockFirmwareCheck() {
   const fw = mockFirmware();
@@ -347,17 +381,18 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
 }
 
 // Live frames: only the newest pending frame is sent.
-let pendingFrame: { colors: LedColor[] | null; brightness: number } | null = null;
+let pendingFrame: { feature: FeatureId; colors: LedColor[] | null; brightness: number } | null = null;
 let frameInFlight = false;
 
 /**
  * RAM-only live frame in screen colours; `null` stops the stream and the
  * keyboard reverts. `brightness` (0–5) dims after calibration with the
  * firmware's own brightness scale, so the preview matches the saved design.
+ * `feature` is whose preview it is (feature registry id).
  */
-export function setLiveFrame(colors: LedColor[] | null, brightness = 5): Promise<void> {
+export function setLiveFrame(feature: FeatureId, colors: LedColor[] | null, brightness = 5): Promise<void> {
   if (import.meta.env.DEV && !inTauri) return Promise.resolve();
-  pendingFrame = { colors, brightness };
+  pendingFrame = { feature, colors, brightness };
   if (frameInFlight) return Promise.resolve();
   frameInFlight = true;
   return serial(async () => {
@@ -365,7 +400,7 @@ export function setLiveFrame(colors: LedColor[] | null, brightness = 5): Promise
       while (pendingFrame) {
         const next = pendingFrame;
         pendingFrame = null;
-        await invoke("set_live_frame", { colors: next.colors, brightness: next.brightness });
+        await invoke("set_live_frame", { colors: next.colors, brightness: next.brightness, feature: next.feature });
       }
     } finally {
       frameInFlight = false;
@@ -443,6 +478,7 @@ export function syncClock(): Promise<ClockStatus> {
   return flashWrite(async () => {
     if (import.meta.env.DEV && !inTauri) {
       await mockDelay(300);
+      await mockReceiverWrite();
       return (mockClock = { ...mockClock, lastSyncMs: Date.now() });
     }
     return serial(() => invoke<ClockStatus>("sync_clock"));
@@ -480,10 +516,10 @@ let mockKeymap: KeymapState = {
  *  another one). */
 const mockSource = "mock";
 
-/** `?mock=aa769`: the keyboard reports its keymap and macros; with
- *  `&aa=elsewhere`, B and macro M2 were set in AJAZZ's tool. */
+/** `?mock=aa769` or `aa8802`: the keyboard reports its keymap and macros;
+ *  with `&aa=elsewhere`, B and macro M2 were set in AJAZZ's tool. */
 function mockAaRecords<T extends KeymapState | MacrosState>(state: T, fixed: (s: T) => T): T {
-  if (new URLSearchParams(location.search).get("mock") !== "aa769") return state;
+  if (!mockAa()) return state;
   const flags = new Set((new URLSearchParams(location.search).get("aa") ?? "").split(","));
   const read = { ...state, readMs: Date.now() - 4 * 60_000, source: flags.has("stale") ? "stale" : mockSource };
   return flags.has("elsewhere") ? fixed(read) : read;
@@ -516,10 +552,16 @@ export function getKeymapState(recordId: string): Promise<KeymapState> {
  * record's `source` the change was made against ("AA": refused when the
  * keys changed on the keyboard since; `null` for the "04 xx" family).
  */
-export function applyKeymap(layer: KeymapLayer, assignments: KeyAssignment[], base: string | null): Promise<KeymapState> {
+export function applyKeymap(
+  layer: KeymapLayer,
+  assignments: KeyAssignment[],
+  base: string | null,
+  skipKeyCheck = false,
+): Promise<KeymapState> {
   return flashWrite(async () => {
     if (import.meta.env.DEV && !inTauri) {
       await mockDelay(700);
+      mockHeldKeys(skipKeyCheck);
       if (base !== null && base !== mockSource) {
         throw new Error("the keyboard's keys changed in another program since Keymotion read them; nothing was written");
       }
@@ -527,8 +569,48 @@ export function applyKeymap(layer: KeymapLayer, assignments: KeyAssignment[], ba
       mockSaved("keymap");
       return getKeymapState("");
     }
-    return serial(() => invoke<KeymapState>("apply_keymap", { layer, assignments, base }));
+    return serial(() => invoke<KeymapState>("apply_keymap", { layer, assignments, base, skipKeyCheck }));
   });
+}
+
+// ------------------------------------------------------------------ keyboard settings
+
+// Browser-only stand-in for the app's record of the settings page.
+let mockKeyboardSettings: KeyboardSettingsState = {
+  settings: { sleep: "5min", responseLevel: 2, lockWindowsKey: false, lockAltF4: false, lockAltTab: false },
+  source: "default",
+  writtenMs: null,
+};
+
+/** What the app last wrote to the settings page (sleep, key response, key
+ *  locks) of the keyboards with this record id; AJAZZ's defaults when it
+ *  never did (`source`). The keyboard cannot report them. */
+export function getKeyboardSettings(recordId: string): Promise<KeyboardSettingsState> {
+  if (import.meta.env.DEV && !inTauri) return Promise.resolve(mockKeyboardSettings);
+  return invoke<KeyboardSettingsState>("keyboard_settings_state", { recordId });
+}
+
+/** Write the whole settings page (flash write); the keyboard confirms it by
+ *  the byte sum it echoes. Resolves with the app's updated record. */
+export function writeKeyboardSettings(settings: KeyboardSettings): Promise<KeyboardSettingsState> {
+  return flashWrite(async () => {
+    if (import.meta.env.DEV && !inTauri) {
+      await mockDelay(500);
+      if (new URLSearchParams(location.search).has("failSettings")) throw new Error("no echo after command 04 02");
+      mockKeyboardSettings = { settings, source: "written", writtenMs: Date.now() };
+      return mockKeyboardSettings;
+    }
+    return serial(() => invoke<KeyboardSettingsState>("write_keyboard_settings", { settings }));
+  });
+}
+
+/** `?held=Ctrl`: the "04 xx" keyboard's save finds that key held (device.rs
+ *  `STUCK_KEYS`) until "Save anyway". */
+function mockHeldKeys(skip: boolean) {
+  const held = new URLSearchParams(location.search).get("held");
+  if (held && !skip) {
+    throw new Error(`a key looks held, so nothing was written: a macro may be playing on the keyboard (${held})`);
+  }
 }
 
 // ------------------------------------------------------------------ macros
@@ -561,10 +643,11 @@ export function getMacrosState(recordId: string): Promise<MacrosState> {
  * slot unused. Resolves with the app's updated record. `base`: as for
  * `applyKeymap`.
  */
-export function applyMacros(slots: (MacroInfo | null)[], base: string | null): Promise<MacrosState> {
+export function applyMacros(slots: (MacroInfo | null)[], base: string | null, skipKeyCheck = false): Promise<MacrosState> {
   return flashWrite(async () => {
     if (import.meta.env.DEV && !inTauri) {
       await mockDelay(600);
+      mockHeldKeys(skipKeyCheck);
       if (base !== null && base !== mockSource) {
         throw new Error("the keyboard's macros changed in another program since Keymotion read them; nothing was written");
       }
@@ -573,7 +656,7 @@ export function applyMacros(slots: (MacroInfo | null)[], base: string | null): P
       mockSaved("macros");
       return getMacrosState("");
     }
-    return serial(() => invoke<MacrosState>("apply_macros", { slots, base }));
+    return serial(() => invoke<MacrosState>("apply_macros", { slots, base, skipKeyCheck }));
   });
 }
 
@@ -661,9 +744,9 @@ export async function getDiagnostics(language: string, context?: string): Promis
     // made-up values, so previews and screenshots look right.
     await mockDelay(150);
     const what = context ? `\n\nWhat happened:\n  ${context.split("\n").join("\n  ")}` : "";
-    // `?mock=aa769`: the "AA" keyboard's section, as the simulator gives it
-    // (app/src-tauri/src/aa.rs `AaDriver::diagnostics`).
-    const aa = new URLSearchParams(location.search).get("mock") === "aa769";
+    // `?mock=aa769` or `aa8802`: the "AA" keyboard's section, as the
+    // simulator gives it (app/src-tauri/src/aa.rs `AaDriver::diagnostics`).
+    const aa = mockAa();
     const saved = (Object.keys(mockReadBack) as (keyof AaReadBack)[]).filter((k) => mockReadBack[k] !== null);
     const names: Record<keyof AaReadBack, string> = {
       effect: "effect",
@@ -676,27 +759,30 @@ export async function getDiagnostics(language: string, context?: string): Promis
       ? [
           "",
           '"AA" keyboard:',
-          "  ajazz-ak980-pro.aa on USB 8039, firmware 3.01",
-          "  parsed: vid 0C45 pid 8039 version 0301 product 0033 work mode 0 battery 100 charge 2 macro space 3072 tft frames 146",
+          `  ${aa.modelId}.aa on USB ${aa.pid}, firmware ${aa.firmware}`,
+          `  parsed: vid 0C45 pid ${aa.pid} version ${aa.release} product ${aa.productCode.toString(16).toUpperCase().padStart(4, "0")} work mode 0 battery 100 charge 2 macro space 3072 tft frames 146`,
           "  effect (0x13, 16 bytes, full, 10 non-zero): 01 FF FF FF FF 00 00 00 01 05 03 00 00 00 AA 55 = mode 1, colour FF FF FF, colour mode 1, brightness 5, speed 3, direction 0",
           "  per-key table (0x14, 512 bytes, full, 129 non-zero): 128 entries, 1 all zero; byte 0 = its index in 128 of 128 entries",
           "  full read: done, passed the sanity check",
           "  writes: allowed",
           `  saves read back as written since connected: ${saved.map((k) => names[k]).join(", ") || "none yet"}`,
           "  unexpected replies: 0, resets reported: 0, another program suspected: false",
-          "  backup: aa-8039-0301-1763500000000.json",
+          `  backup: ${mockAaBackupFile(aa)}`,
         ]
       : [];
+    const keyboard = aa
+      ? `  ${aa.name} (${aa.modelId}), usb, firmware ${aa.firmware}, product "${aa.product}"`
+      : '  AJAZZ AK980 PRO (ajazz-ak980-pro), usb, firmware 1.06, product "AK980 PRO"';
     return [
       "Keymotion diagnostics",
       `Created: ${new Date().toISOString().replace(/\.\d{3}Z$/, "Z")}`,
-      "App version: 0.1.0",
+      `App version: ${__APP_VERSION__}`,
       "Windows: Windows 11 Home 25H2 (build 26200.7171)",
       "WebView2: 142.0.3595.80",
       `UI language: ${language}${what}`,
       "",
       "Keyboards:",
-      `  AJAZZ AK980 PRO (ajazz-ak980-pro), usb, firmware ${aa ? "3.01" : "1.06"}, product "AK980 PRO"`,
+      keyboard,
       ...aaSection,
       "",
       "Data files:",
@@ -736,7 +822,7 @@ export async function crashPending(): Promise<CrashNote | null> {
     if (!new URLSearchParams(location.search).has("crash")) return null;
     return {
       name: "crash-2026-11-12-101500.txt",
-      text: "Crash note\nVersion: 0.1.0-dev\nTime: 2026-11-12T10:15:00+03:00\nThread: device-actor\nLocation: src\\device.rs:812:9\nMessage: browser preview crash\n",
+      text: `Crash note\nVersion: ${__APP_VERSION__}\nTime: 2026-11-12T10:15:00+03:00\nThread: device-actor\nLocation: src\\device.rs:812:9\nMessage: browser preview crash\n`,
     };
   }
   return invoke<CrashNote | null>("crash_pending");
@@ -748,13 +834,41 @@ export async function crashSeen(name: string): Promise<void> {
   await invoke("crash_seen", { name });
 }
 
-const MOCK_UNSUPPORTED: UnsupportedKeyboard[] = [{ id: "0C45:8009:usb", name: "SONiX AK820 PRO" }];
+/** An unsupported keyboard as the backend describes it, for the mocks. */
+export function mockUnsupported(id: string, name: string | null, more: Partial<UnsupportedKeyboard> = {}): UnsupportedKeyboard {
+  return {
+    id,
+    name,
+    firmware: "1.09",
+    receiver: false,
+    ajazzName: null,
+    ajazz: true,
+    aaShaped: false,
+    identity: null,
+    identityFailed: false,
+    fingerprint: "0".repeat(64),
+    ...more,
+  };
+}
+
+/** `?unsupported`: an AK820 PRO (an AJAZZ name on the AK980's ids);
+ *  `?unsupported=aa`: AJAZZ's MK87, built like the newer keyboards (its
+ *  identity can be read), known to AJAZZ's own list; `?unsupported=other`:
+ *  another brand's receiver-less board. */
+const MOCK_UNSUPPORTED: UnsupportedKeyboard[] = [mockUnsupported("0C45:8009:usb", "SONiX AK820 PRO", { ajazzName: "AK820 Pro" })];
+const MOCK_AA_UNSUPPORTED: UnsupportedKeyboard[] = [
+  mockUnsupported("0C45:8047:usb", "AJAZZ KEYBOARD", { firmware: "1.19", ajazzName: "MK87", aaShaped: true }),
+];
+const MOCK_OTHER_BRAND: UnsupportedKeyboard[] = [mockUnsupported("0C45:4002:usb", "USB Keyboard", { ajazz: false })];
+/** `?unsupported=receiver`: a 2.4 GHz receiver Keymotion doesn't take
+ *  (another maker's, or AJAZZ's with a name that doesn't say AK980 PRO). */
+const MOCK_RECEIVER: UnsupportedKeyboard[] = [mockUnsupported("0C45:FEFC:usb", "HS USB Dongle", { receiver: true, firmware: "1.36" })];
 /** An AK980 PRO the backend doesn't take, and no supported keyboard:
  *  `?mock=newfw` on an AJAZZ firmware Keymotion doesn't know yet, as
  *  0C45:8029 with the new firmware's screen channel (usage page 0xFF67);
  *  `?mock=old-8009` on the old firmware but not taken (no 0xFF67: the
- *  generic card). Firmware 769 (3.01) is a supported keyboard now:
- *  `?mock=aa769`. */
+ *  generic card). Firmware 769 (3.01) and the AK980 V2 PRO are supported
+ *  keyboards now: `?mock=aa769`, `?mock=aa8802`. */
 const MOCK_AK980: Record<string, { id: string; release: string; pages: string[] }> = {
   newfw: { id: "0C45:8029:usb", release: "0302", pages: ["0001", "000C", "FF67", "FF68"] },
   "old-8009": { id: "0C45:8009:usb", release: "0106", pages: ["0001", "000C", "FF13"] },
@@ -765,8 +879,12 @@ const mockAk980 = () => MOCK_AK980[new URLSearchParams(location.search).get("moc
 export async function getUnsupportedKeyboards(): Promise<UnsupportedKeyboard[]> {
   if (import.meta.env.DEV && !inTauri) {
     const ak980 = mockAk980();
-    if (ak980) return [{ id: ak980.id, name: "AK980 PRO" }];
-    return new URLSearchParams(location.search).has("unsupported") ? MOCK_UNSUPPORTED : [];
+    if (ak980) return [mockUnsupported(ak980.id, "AK980 PRO", { ajazzName: "AK980 PRO" })];
+    const q = new URLSearchParams(location.search);
+    if (q.get("unsupported") === "receiver") return MOCK_RECEIVER;
+    if (q.get("unsupported") === "aa") return MOCK_AA_UNSUPPORTED;
+    if (q.get("unsupported") === "other") return MOCK_OTHER_BRAND;
+    return q.has("unsupported") ? MOCK_UNSUPPORTED : [];
   }
   return invoke<UnsupportedKeyboard[]>("unsupported_keyboards");
 }
@@ -774,6 +892,52 @@ export async function getUnsupportedKeyboards(): Promise<UnsupportedKeyboard[]> 
 export async function onUnsupportedChanged(cb: (list: UnsupportedKeyboard[]) => void): Promise<UnlistenFn> {
   if (import.meta.env.DEV && !inTauri) return () => {};
   return listen<UnsupportedKeyboard[]>("unsupported-keyboards-changed", (e) => cb(e.payload));
+}
+
+/** Read an unsupported "AA"-shaped keyboard's identity (its device
+ *  information, one read and nothing else), because the user asked on its
+ *  card. */
+export async function readIdentity(id: string): Promise<IdentityInfo> {
+  if (import.meta.env.DEV && !inTauri) {
+    await mockDelay(600);
+    return { modelCode: 18, makerCode: 1, vid: 0x0c45, pid: 0x8047, firmware: "1.19", screen: true, frameLimit: 146, firmwareStatus: 0, ajazzName: "MK87", maker: "AJAZZ" };
+  }
+  return invoke<IdentityInfo>("unsupported_read_identity", { id });
+}
+
+/** The guide shows `step` (or none) on the keyboard `key`: on a model
+ *  nobody tried, that way of writing is open while it does. */
+export async function trialTry(key: string, step: UnlockStep | null): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) {
+    mockTrial.trying = step;
+    mockEmitKeyboards();
+    return;
+  }
+  return invoke("trial_try", { key, step });
+}
+
+/** The answer to a guide step on the keyboard `key` ("Worked" keeps the
+ *  way of writing open on a model nobody tried). */
+export async function trialAnswer(key: string, step: UnlockStep, answer: StepAnswer): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) {
+    if (answer.result === "worked") {
+      mockTrial.open.add(step);
+      mockTrial.failed.delete(step);
+    } else {
+      mockTrial.open.delete(step);
+      if (answer.result === "failed") mockTrial.failed.add(step);
+      if (mockTrial.trying === step) mockTrial.trying = null;
+    }
+    mockEmitKeyboards();
+    return;
+  }
+  return invoke("trial_answer", { key, step, answer });
+}
+
+/** Unlocks from the 1.4.0 beta's guide, brought in once. */
+export async function trialBringIn(key: string, steps: UnlockStep[]): Promise<boolean> {
+  if (import.meta.env.DEV && !inTauri) return false;
+  return invoke<boolean>("trial_bring_in", { key, steps });
 }
 
 /** A support request for an unsupported keyboard: versions, its ids, names
@@ -785,9 +949,16 @@ export async function unsupportedReport(id: string): Promise<string> {
     if (ak980 && id === ak980.id) {
       const [vid, pid] = id.split(":");
       const pages = ak980.pages.map((p, i) => `  ${i + 1}. usage page 0x${p}, usage 0x0001, interface ${i}`);
-      return `Keymotion keyboard support request\nApp version: 0.1.0-dev\n\nKeyboard: AK980 PRO\nMaker: SONiX\nUSB ids: VID ${vid}, PID ${pid}, release 0x${ak980.release}\nConnection: USB\n\nCollections (${pages.length}):\n${pages.join("\n")}\n`;
+      return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\n\nKeyboard: AK980 PRO\nMaker: SONiX\nUSB ids: VID ${vid}, PID ${pid}, release 0x${ak980.release}\nConnection: USB\n\nCollections (${pages.length}):\n${pages.join("\n")}\n`;
     }
-    return `Keymotion keyboard support request\nApp version: 0.1.0-dev\n\nKeyboard: SONiX AK820 PRO\nUSB ids: ${id}\n\nCollections (1):\n  1. usage page 0x0001, usage 0x0006 (keyboard)\n     descriptor, 4 bytes:\n     05 01 09 06\n`;
+    const receiver = MOCK_RECEIVER.find((k) => k.id === id);
+    if (receiver) {
+      // As the backend notes it (diagnostics.rs `keyboard_details`).
+      const [vid, pid] = id.split(":");
+      const note = looksLikeReceiver(receiver) ? " (looks like a 2.4 GHz receiver)" : "";
+      return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\nWindows: Windows 11 Home 25H2 (build 26200.7171)\n\nKeyboard: ${receiver.name}${note}\nMaker: SONiX\nUSB ids: VID ${vid}, PID ${pid}, release 0x0100\nConnection: USB\n\nCollections (2):\n  1. usage page 0x0001, usage 0x0006 (keyboard), interface 0\n     descriptor, 4 bytes:\n     05 01 09 06\n  2. usage page 0x000C, usage 0x0001, interface 1\n     descriptor, 4 bytes:\n     05 0C 09 01\n`;
+    }
+    return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\n\nKeyboard: SONiX AK820 PRO\nUSB ids: ${id}\n\nCollections (1):\n  1. usage page 0x0001, usage 0x0006 (keyboard)\n     descriptor, 4 bytes:\n     05 01 09 06\n`;
   }
   return invoke<string>("unsupported_report", { id });
 }
@@ -805,7 +976,7 @@ export async function openFolder(folder: AppFolder): Promise<void> {
 export async function exportBackup(withAddresses: boolean, fileName: string): Promise<BackupExported> {
   if (import.meta.env.DEV && !inTauri) {
     const lighting = await lightingLoad();
-    const backup = { kind: "kb-backup", version: 1, createdMs: Date.now(), appVersion: "0.1.0-dev", lighting };
+    const backup = { kind: "kb-backup", version: 1, createdMs: Date.now(), appVersion: __APP_VERSION__, lighting };
     const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: `${fileName}.json` });
     a.click();
@@ -907,6 +1078,213 @@ async function mockInspect(bytes: ArrayBuffer): Promise<BackupSummary> {
   };
 }
 
+// ------------------------------------------------------------------- inbox
+
+const EVENT_INBOX_CHANGED = "inbox://changed";
+
+/** The inbox's messages in `lang` (the UI language), how many are unread,
+ *  and its settings. */
+export async function inboxState(lang: string): Promise<InboxState> {
+  if (import.meta.env.DEV && !inTauri) return mockInboxState();
+  return invoke<InboxState>("inbox_state", { lang });
+}
+
+/** Mark a message read or unread. */
+export async function inboxMark(id: string, read: boolean, lang: string): Promise<InboxState> {
+  if (import.meta.env.DEV && !inTauri) {
+    mockInboxItem(id).read = read;
+    return mockInboxState();
+  }
+  return invoke<InboxState>("inbox_mark", { id, read, lang });
+}
+
+/** Remove a message from this computer's inbox. */
+export async function inboxRemove(id: string, lang: string): Promise<InboxState> {
+  if (import.meta.env.DEV && !inTauri) {
+    const data = mockInboxData();
+    mockInboxItem(id);
+    data.items = data.items.filter((i) => i.id !== id);
+    return mockInboxState();
+  }
+  return invoke<InboxState>("inbox_remove", { id, lang });
+}
+
+/** Send (or change) a survey answer: the options chosen and the comment,
+ *  with the device number. Only the Send button calls this. */
+export async function inboxAnswer(id: string, options: string[], comment: string | null, lang: string): Promise<InboxState> {
+  if (import.meta.env.DEV && !inTauri) {
+    await mockDelay(500);
+    // The backend's error codes (messages/mod.rs `answer`), as strings.
+    const item = mockInboxItem(id);
+    const survey = item.survey;
+    if (!survey) throw "survey unknown";
+    const fail = new URLSearchParams(location.search).get("inboxFail");
+    if (fail === "closed") survey.closed = true;
+    if (survey.closed) throw "survey closed";
+    if (fail !== null) throw MOCK_SURVEY_FAILS[fail] ?? "survey offline: test";
+    const known = new Set(survey.options.map((o) => o.id));
+    if (!options.length || options.some((o) => !known.has(o))) throw "survey options";
+    if (survey.kind !== "multi" && options.length !== 1) throw "survey options";
+    if (comment && comment.length > 500) throw "survey options";
+    item.answer = { options, comment, sentMs: Date.now() };
+    item.read = true;
+    return mockInboxState();
+  }
+  return invoke<InboxState>("inbox_answer", { id, options, comment, lang });
+}
+
+/** Settings › Inbox: announcements and surveys, the Windows notification. */
+export async function inboxSettings(settings: InboxSettings): Promise<InboxSettings> {
+  if (import.meta.env.DEV && !inTauri) {
+    mockInboxData().settings = { ...settings };
+    return { ...settings };
+  }
+  return invoke<InboxSettings>("inbox_settings", { settings });
+}
+
+/** A message's button was pressed (counted for usage data while it is on;
+ *  nothing waits for it). */
+export function inboxNoteAction(id: string): void {
+  if (import.meta.env.DEV && !inTauri) return;
+  invoke("inbox_action", { id }).catch(console.error);
+}
+
+/** A message came, went, or was read (here or from the tray). */
+export async function onInboxChanged(cb: (change: InboxChanged) => void): Promise<UnlistenFn> {
+  if (import.meta.env.DEV && !inTauri) {
+    mockInboxListeners.add(cb);
+    return () => mockInboxListeners.delete(cb);
+  }
+  return listen<InboxChanged>(EVENT_INBOX_CHANGED, (e) => cb(e.payload));
+}
+
+// The browser stand-in: sample messages, kept in memory (read, removed,
+// answered, the settings). `?inbox=new`: an invitation comes a moment after
+// the start, with the new-message card; `?inbox=reply` (or `?reply`): a
+// reply comes then; `?inbox=empty`: no messages; `?inboxFail`: sending a
+// survey answer fails (no internet; `=busy`, `=closed`, `=other`, `=many`,
+// `=refused` for the backend's other codes).
+const MOCK_SURVEY_FAILS: Record<string, string> = {
+  busy: "survey busy",
+  other: "survey other account",
+  many: "survey too many",
+  refused: "survey refused: 400 bad answer",
+};
+const mockInboxListeners = new Set<(change: InboxChanged) => void>();
+let mockInbox: { items: InboxItem[]; settings: InboxSettings } | null = null;
+
+function mockInboxMessage(m: Partial<InboxItem> & Pick<InboxItem, "id" | "kind" | "title" | "body" | "publishedMs">): InboxItem {
+  return { important: false, expiresMs: null, read: false, actions: [], survey: null, answer: null, reportId: null, ...m };
+}
+
+function mockInboxData() {
+  if (mockInbox) return mockInbox;
+  const now = Date.now();
+  const hour = 3_600_000;
+  const day = 24 * hour;
+  const q = new URLSearchParams(location.search);
+  const later = q.get("inbox") === "new" ? "new" : q.get("inbox") === "reply" || q.has("reply") ? "reply" : null;
+  const reply = mockInboxMessage({
+    id: "reply:3:2",
+    kind: "reply",
+    title: "Reply to your report",
+    body: "Fixed: the lights now come back after saving.\n\nThe fix is in version 1.4.1. Thanks for the details, they helped us repeat it.",
+    publishedMs: now - 2 * hour,
+    actions: [{ label: "Open report", do: "report:3" }],
+    reportId: "3",
+  });
+  const items: InboxItem[] = [
+    mockInboxMessage({
+      id: "2026-12-14-next",
+      kind: "survey",
+      title: "What should come next?",
+      body: "We're choosing what to build after 1.4.0. Pick the one you would use most; a comment helps too.",
+      publishedMs: now - 5 * hour,
+      survey: {
+        question: "Which of these would you use most?",
+        kind: "single",
+        options: [
+          { id: "weather", label: "Weather on the keyboard's screen" },
+          { id: "game-lights", label: "Lighting for more games" },
+          { id: "knob-media", label: "Music controls on the knob" },
+          { id: "shared-profiles", label: "Profiles shared between computers" },
+        ],
+        comment: true,
+        closesMs: now + 7 * day,
+        closed: false,
+      },
+    }),
+    mockInboxMessage({
+      id: "2026-12-13-aula-f75-max",
+      kind: "support",
+      title: "AULA F75 Max is now supported",
+      body: "Keymotion can now drive the AULA F75 Max: lighting, key mapping and macros.\n\nUpdate Keymotion, connect the keyboard with its USB cable and open the test guide. It checks each feature with you in about ten minutes.",
+      publishedMs: now - day,
+      actions: [
+        { label: "Update", do: "update" },
+        { label: "Open the test guide", do: "guide" },
+      ],
+    }),
+    mockInboxMessage({
+      id: "2026-12-12-fw301",
+      kind: "alert",
+      important: true,
+      title: "Firmware 3.01: save with the cable connected",
+      body: "On AJAZZ firmware 3.01 a save over the 2.4 GHz receiver can stop half way, and the keyboard keeps its old lighting.\n\nUntil a fix comes, connect the USB cable before you save lighting, keys or macros.",
+      publishedMs: now - 2 * day,
+      read: true,
+      actions: [
+        { label: "Open Connection", do: "page:connection" },
+        // Hidden: not one of the project's own addresses.
+        { label: "Read more", do: "url:https://example.com/firmware-301" },
+      ],
+    }),
+    mockInboxMessage({
+      id: "2026-12-10-release-140",
+      kind: "news",
+      title: "Keymotion 1.4.0 is here",
+      body: "This version brings the inbox you are reading now, the test guide for new keyboards and support for AJAZZ firmware 3.01.\n\nThe full list of changes is on the release page.",
+      publishedMs: now - 4 * day,
+      read: true,
+      actions: [{ label: "What's new", do: "url:https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.4.0" }],
+    }),
+  ];
+  if (later !== "reply") items.unshift(reply);
+  mockInbox = { items: q.get("inbox") === "empty" ? [] : items, settings: { announcements: "on", windowsNotice: true } };
+  if (later) {
+    window.setTimeout(() => {
+      const data = mockInboxData();
+      const item =
+        later === "reply"
+          ? { ...reply, publishedMs: Date.now() }
+          : mockInboxMessage({
+              id: "2026-12-14-v2pro-invite",
+              kind: "invite",
+              title: "Help test the AK980 V2 PRO",
+              body: "Have an AJAZZ AK980 V2 PRO? The test guide opens its features one by one as you try them, and your results help everyone with this keyboard.",
+              publishedMs: Date.now(),
+              actions: [{ label: "Open the test guide", do: "guide" }],
+            });
+      data.items.unshift(item);
+      const unread = mockInboxState().unread;
+      mockInboxListeners.forEach((cb) => cb({ unread, newest: { id: item.id, kind: item.kind } }));
+    }, 2500);
+  }
+  return mockInbox;
+}
+
+function mockInboxItem(id: string): InboxItem {
+  const item = mockInboxData().items.find((i) => i.id === id);
+  if (!item) throw new Error(`no inbox message ${id}`);
+  return item;
+}
+
+function mockInboxState(): InboxState {
+  const data = mockInboxData();
+  const items = data.items.filter((i) => settingsShow(i, data.settings));
+  return structuredClone({ items, unread: items.filter((i) => !i.read).length, settings: data.settings });
+}
+
 // ---------------------------------------------------------------- profiles
 
 /** The profiles for the keyboard of `modelId`: which one it has, what loading each would write. */
@@ -960,7 +1338,7 @@ export async function exportProfile(id: string, fileName: string): Promise<Backu
     const p = mockProfiles().find((x) => x.id === id);
     if (!p) throw new Error("unknown profile");
     const profile = { name: p.name, lighting: p.lighting, keymap: p.keymap, macros: p.macros, screen: p.screen };
-    const file = { kind: "keymotion-profile", version: 1, createdMs: Date.now(), appVersion: "0.1.0-dev", profile };
+    const file = { kind: "keymotion-profile", version: 1, createdMs: Date.now(), appVersion: __APP_VERSION__, profile };
     const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: `${fileName}.json` });
     a.click();
@@ -1275,8 +1653,69 @@ async function mockLoadProfilePart(modelId: string, id: string, part: ProfilePar
 
 const mockDelay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** `?mock=aa769`: when a save of each kind last read back on the stand-in
- *  keyboard (`AaStatus.readBack`), and who follows its list. */
+/** A stand-in keyboard of AJAZZ's "AA" family: what it reports. */
+export interface MockAa {
+  modelId: string;
+  /** The model file's name. */
+  name: string;
+  /** Its USB product string. */
+  product: string;
+  /** Its USB product id and release, as the reports write them. */
+  pid: string;
+  release: string;
+  firmware: string;
+  /** The product code in its device information (command 0x10). */
+  productCode: number;
+  /** The model file has a 2.4 GHz and a Bluetooth mode too. */
+  wireless: boolean;
+  /** The AK980 PRO's measured body: a knob, a side light, a screen tried
+   *  on a keyboard. The V2 PRO's model file claims none of them. */
+  ak980Body: boolean;
+}
+
+/** `?mock=aa769`: an AK980 PRO on AJAZZ's firmware 3.01 ("769");
+ *  `?mock=aa8802`: an AK980 V2 PRO on firmware 1.29 (issue #221; its model
+ *  file has the cable only). */
+export const MOCK_AA = {
+  aa769: {
+    modelId: "ajazz-ak980-pro",
+    name: "AJAZZ AK980 PRO",
+    product: "AK980 PRO",
+    pid: "8039",
+    release: "0301",
+    firmware: "3.01",
+    productCode: 0x33,
+    wireless: true,
+    ak980Body: true,
+  },
+  aa8802: {
+    modelId: "ajazz-ak980-v2-pro",
+    name: "AJAZZ AK980 V2 PRO",
+    product: "AJAZZ AK980 V2 PRO",
+    pid: "8802",
+    release: "0129",
+    firmware: "1.29",
+    productCode: 14,
+    wireless: false,
+    ak980Body: false,
+  },
+} satisfies Record<string, MockAa>;
+
+/** Browser preview only: the stand-in "AA" keyboard the address asks for
+ *  (`?mock=aa769`, `?mock=aa8802`), if any. */
+export function mockAa(): MockAa | null {
+  if (!import.meta.env.DEV || inTauri || typeof location === "undefined") return null;
+  const mode = new URLSearchParams(location.search).get("mock") ?? "";
+  return Object.hasOwn(MOCK_AA, mode) ? MOCK_AA[mode as keyof typeof MOCK_AA] : null;
+}
+
+/** The backup the stand-in "AA" keyboard's first connection left. */
+export function mockAaBackupFile(aa: MockAa, atMs = 1763500000000): string {
+  return `aa-${aa.pid}-${aa.release}-${atMs}.json`;
+}
+
+/** `?mock=aa769`, `aa8802`: when a save of each kind last read back on the
+ *  stand-in keyboard (`AaStatus.readBack`), and who follows its list. */
 const mockReadBack: AaReadBack = { effect: null, perKey: null, keymap: null, macros: null, restore: null };
 const mockKeyboardListeners = new Set<(k: KeyboardInfo[]) => void>();
 
@@ -1290,21 +1729,110 @@ export function mockSaved(kind: keyof AaReadBack) {
   mockKeyboardListeners.forEach((cb) => cb(list));
 }
 
+/** `?mock=dongle&link=`: whether the keyboard answers behind the receiver
+ *  (receiver.rs); answering when not given. */
+function mockLink(): ReceiverLink {
+  const link = new URLSearchParams(location.search).get("link");
+  return link === "silent" || link === "checking" ? link : "answering";
+}
+
+/** A write over the receiver while the keyboard does not answer fails as
+ *  the backend's does (receiver.rs `ERR_SILENT`). */
+function mockReceiverWrite(): Promise<void> {
+  const q = new URLSearchParams(location.search);
+  return q.get("mock") === "dongle" && mockLink() !== "answering"
+    ? Promise.reject(new Error("the keyboard does not answer through the 2.4 GHz receiver"))
+    : Promise.resolve();
+}
+
+/** Browser preview only: the stand-in keyboards' trial (`?mock=aa8802`, a
+ *  model nobody tried: locked until its guide steps open; `?mock=aa769` and
+ *  a 1.06 board on another firmware: a firmware nobody tried, no lock). */
+const mockTrial = { open: new Set<UnlockStep>(), failed: new Set<UnlockStep>(), trying: null as UnlockStep | null };
+const ALL_STEPS: UnlockStep[] = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore"];
+
+function mockEmitKeyboards() {
+  const list = mockKeyboards();
+  mockKeyboardListeners.forEach((cb) => cb(list));
+}
+
+/** `kb` with its trial and each feature's state, as the backend adds them
+ *  (catch.rs `trial_info`, `feature_states`). */
+function withTrial(kb: KeyboardInfo): KeyboardInfo {
+  const standing: TrialInfo["standing"] | null =
+    kb.connection !== "usb"
+      ? null
+      : kb.modelId === "ajazz-ak980-v2-pro"
+        ? "untested"
+        : kb.protocol === "ajazz-aa" || (kb.firmware !== null && kb.firmware !== "1.06")
+          ? "new-firmware"
+          : null;
+  const trial: TrialInfo | undefined = standing
+    ? {
+        standing,
+        key: `${kb.modelId}@${kb.firmware ?? "-"}`,
+        open: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.open.has(s)) : ALL_STEPS,
+        failed: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.failed.has(s)) : [],
+        trying: standing === "untested" ? mockTrial.trying : null,
+      }
+    : undefined;
+  const open = (s: UnlockStep) => !trial || trial.open.includes(s) || trial.trying === s;
+  const readOnly = kb.aaStatus?.readOnly ?? null;
+  const featureStates: FeatureState[] = FEATURES.map((f) => {
+    const reason = ((): FeatureState["reason"] => {
+      if (f.needs) {
+        if (!kb.features.includes(f.needs as Feature)) {
+          return kb.modes.some((m) => m.features.includes(f.needs as Feature)) ? "connection" : "unsupported";
+        }
+        if (!f.connections.includes(kb.connection)) return "connection";
+      } else if (kb.connection !== "usb" && f.writes.length > 0) {
+        return "connection";
+      }
+      if (f.writes.length === 0) return null;
+      if (kb.connection === "dongle" && kb.link !== "answering") return "no-response";
+      if (readOnly) return "no-response";
+      const steps = f.guideStep ? [f.guideStep] : f.via.map((v) => FEATURES.find((x) => x.id === v)?.guideStep).filter((x): x is UnlockStep => !!x);
+      const locked = f.guideStep ? !open(f.guideStep) : !steps.some(open);
+      return locked ? "untested" : null;
+    })();
+    return { id: f.id, reason };
+  });
+  return { ...kb, trial, featureStates };
+}
+
 /** Browser-only stand-in mirroring what the hardware reported on 2026-11-10. */
 function mockKeyboards(): KeyboardInfo[] {
+  return mockKeyboardsBare().map(withTrial);
+}
+
+function mockKeyboardsBare(): KeyboardInfo[] {
   const mode = new URLSearchParams(location.search).get("mock") ?? "bluetooth";
   if (mode === "none" || mode in MOCK_AK980) return [];
-  if (mode === "aa769") return [mockAaKeyboard()];
+  const aa = mockAa();
+  if (aa) return [mockAaKeyboard(aa)];
   const usb = mode === "usb";
   const dongle = mode === "dongle";
-  const usbFeatures: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
+  // `?mock=bt-away`: paired over Bluetooth, but Windows does not see it
+  // connected (another channel, asleep, off).
+  const away = mode === "bt-away";
+  const usbFeatures: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"];
+  // Over the receiver: what the registry offers there (kb_core::mode_capabilities).
+  const dongleFeatures = [
+    ...new Set(FEATURES.filter((f) => f.needs !== null && f.connections.includes("dongle")).map((f) => f.needs)),
+  ] as KeyboardInfo["features"];
+  const link = mockLink();
+  const answering = dongle && link === "answering";
   return [
     {
       key: `ajazz-ak980-pro:${usb ? "Usb" : dongle ? "Dongle" : "Bluetooth"}`,
       modelId: "ajazz-ak980-pro",
       protocol: "sonix-ff13",
       recordId: "ajazz-ak980-pro",
-      limits: FF13_LIMITS,
+      // Firmware 1.06 plays "while held" until pressed again (driver.rs).
+      limits:
+        usb && mockFirmware() === "1.06"
+          ? { ...FF13_LIMITS, keyActions: { ...FF13_LIMITS.keyActions, holdMacro: false, holdMacroBroken: true } }
+          : FF13_LIMITS,
       batteryOverUsb: false,
       modelName: "AJAZZ AK980 PRO",
       vendor: "AJAZZ",
@@ -1315,21 +1843,28 @@ function mockKeyboards(): KeyboardInfo[] {
       screen: { width: 240, height: 135, verified: true },
       connection: usb ? "usb" : dongle ? "dongle" : "bluetooth",
       product: usb ? "AK980 PRO" : null,
-      firmware: usb ? mockFirmware() : null,
+      firmware: usb ? mockFirmware() : answering ? "1.06" : null,
       // What the app drives in each mode (kb_core::app_capabilities).
-      features: usb ? usbFeatures : dongle ? [] : ["battery"],
+      features: usb ? usbFeatures : dongle ? dongleFeatures : away ? [] : ["battery"],
       modes: [
         { connection: "usb", features: usbFeatures, verified: true },
-        { connection: "dongle", features: [], verified: false },
+        { connection: "dongle", features: dongleFeatures, verified: false },
         { connection: "bluetooth", features: ["battery"], verified: true },
       ],
       hasCommandChannel: usb || dongle,
       hasDisplayChannel: usb,
       bleName: usb || dongle ? null : "AK980 PRO-1",
       bleAddress: usb || dongle ? null : "AA:BB:CC:DD:EE:FF",
-      bleConnected: !usb && !dongle,
-      battery: usb || dongle ? null : { percent: 94, readAtMs: Date.now() - 40_000 },
+      bleConnected: !usb && !dongle && !away,
+      link: dongle ? link : undefined,
+      // `?battery=12`: a low battery over Bluetooth or the receiver (the amber level).
+      battery: answering
+        ? { percent: mockBattery(), readAtMs: Date.now() - 50_000 }
+        : usb || dongle
+          ? null
+          : { percent: mockBattery(), readAtMs: Date.now() - (away ? 12 * 60_000 : 40_000) },
       geometry: ak980Geometry as GeometryInfo,
+      featureStates: [],
     },
   ];
 }
@@ -1340,14 +1875,15 @@ function mockKeyboards(): KeyboardInfo[] {
 const AA_LIMITS: KeyboardInfo["limits"] = {
   brightness: { min: 0, max: 5 },
   speed: { min: 0, max: 5 },
-  macroBudget: "aa512",
+  macroBudget: "aa",
   screen: { maxFrames: 140, provenFrames: 0, pageMs: 145 },
-  keyActions: { disabled: false, holdMacro: false, doubleClick: false },
+  keyActions: { disabled: false, holdMacro: false, holdMacroBroken: false, doubleClick: false },
 };
 
 /**
  * `?mock=aa769`: an AK980 PRO on AJAZZ's firmware 3.01 ("769") on the cable,
- * the "AA" family, as the simulator reports it. `&aa=` adds states, comma
+ * the "AA" family, as the simulator reports it; `?mock=aa8802`: an AK980 V2
+ * PRO on firmware 1.29, the same family. `&aa=` adds states, comma
  * separated: `insane`, `notread`, `nobackup` (why nothing is written);
  * `blocked` (live lights don't show on its keys for now: it was just
  * switched on or reset); `other` (another program talks to it); `charging`; `clock` (its clock page is at
@@ -1357,7 +1893,7 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
  * factory reset on Fn+Space); `stale` (saves see keys and macros changed
  * in another program).
  */
-function mockAaKeyboard(): KeyboardInfo {
+function mockAaKeyboard(aa: MockAa): KeyboardInfo {
   const flags = new Set((new URLSearchParams(location.search).get("aa") ?? "").split(",").filter(Boolean));
   const features: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"];
   const readOnly: AaStatus["readOnly"] = flags.has("insane")
@@ -1370,48 +1906,53 @@ function mockAaKeyboard(): KeyboardInfo {
   const liveLightsOff: AaStatus["liveLightsOff"] = flags.has("blocked")
     ? { kind: "blocked", reason: "the keyboard was just switched on or reset and ignores live lights for a moment" }
     : null;
+  const wireless: KeyboardInfo["modes"] = aa.wireless
+    ? [
+        { connection: "dongle", features: [], verified: false },
+        { connection: "bluetooth", features: ["battery"], verified: true },
+      ]
+    : [];
   return {
-    key: "ajazz-ak980-pro.aa:Usb",
-    modelId: "ajazz-ak980-pro",
+    key: `${aa.modelId}.aa:Usb`,
+    modelId: aa.modelId,
     protocol: "ajazz-aa",
-    recordId: "ajazz-ak980-pro.aa",
+    recordId: `${aa.modelId}.aa`,
     limits: AA_LIMITS,
     batteryOverUsb: true,
     device: {
       battery: 100,
       charge: flags.has("charging") ? "charging" : null,
       screenMaxFrames: 146,
+      // Firmware 769: 2672 bytes, the editor one page (aa/macros.rs).
+      macroBytes: 624,
     },
     aaStatus: {
       readOnly,
       liveLightsOff,
       otherProgramSuspected: flags.has("other"),
-      backup: readOnly?.kind === "no-backup" ? null : "aa-8039-0301-1763500000000.json",
+      backup: readOnly?.kind === "no-backup" ? null : mockAaBackupFile(aa),
       effectColorKnown: true,
       readBack: { ...mockReadBack },
     },
-    modelName: "AJAZZ AK980 PRO",
+    modelName: aa.name,
     vendor: "AJAZZ",
     layout: "98",
     keyCount: 97,
-    hasKnob: true,
-    hasSideLight: true,
-    screen: { width: 240, height: 135, verified: true },
+    hasKnob: aa.ak980Body,
+    hasSideLight: aa.ak980Body,
+    screen: { width: 240, height: 135, verified: aa.ak980Body },
     connection: "usb",
-    product: "AK980 PRO",
-    firmware: "3.01",
+    product: aa.product,
+    firmware: aa.firmware,
     features,
-    modes: [
-      { connection: "usb", features, verified: false },
-      { connection: "dongle", features: [], verified: false },
-      { connection: "bluetooth", features: ["battery"], verified: true },
-    ],
+    modes: [{ connection: "usb", features, verified: false }, ...wireless],
     hasCommandChannel: true,
     hasDisplayChannel: true,
     bleName: null,
     bleAddress: null,
     bleConnected: false,
     battery: { percent: 100, readAtMs: Date.now() - 20_000 },
-    geometry: ak980Geometry as GeometryInfo,
+    featureStates: [],
+    geometry: (aa.ak980Body ? ak980Geometry : v2ProGeometry) as GeometryInfo,
   };
 }

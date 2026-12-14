@@ -12,6 +12,14 @@ export type DeviceReport = {
  */
 battery: number | null, charge: ChargeState | null, 
 /**
- * Frames its screen takes (the "AA" `tftMaxFrames`).
+ * Frames an upload to its screen may hold: the "AA" `tftMaxFrames`,
+ * at most 140; 1 (a still picture) when a firmware other than 769
+ * reports none.
  */
-screenMaxFrames: number | null, };
+screenMaxFrames: number | null, 
+/**
+ * Bytes of macro memory the macro editor may fill: the "AA"
+ * keyboard's, at most one flash page after the table
+ * (`kb_protocol::aa::macros::edit_capacity`).
+ */
+macroBytes: number | null, };

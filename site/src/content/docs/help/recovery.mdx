@@ -1,6 +1,6 @@
 ---
 title: If something goes wrong
-description: Put back the AJAZZ AK980 PRO's factory screen animation, key layout and lighting, finish an interrupted upload, and what to do when Keymotion can't find the keyboard.
+description: Put back your keyboard's factory screen animation, key layout and lighting, finish an interrupted upload, and what to do when Keymotion can't find it.
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
@@ -9,7 +9,7 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 Almost everything Keymotion changes on the keyboard can be put back from inside the app. This page goes through the common cases, then says where to ask when it doesn't help.
 
 <Aside type="note" title="Needs the USB cable">
-Everything on this page that changes the keyboard works only over the USB cable, with the switch on the back of the keyboard in the middle.
+Everything on this page that changes the keyboard works only over the USB cable (if the keyboard has a connection switch, set it to USB).
 </Aside>
 
 ## Put the factory screen animation back
@@ -102,7 +102,7 @@ If the keys show bars instead of your lighting, system gauges are on. The Lighti
 
 ## The keyboard's backup on firmware 3.01
 
-On an AK980 PRO with AJAZZ's firmware 3.01, Keymotion saves a backup of the keyboard's settings the first time it connects, before it can write anything: the key mapping on both layers, the lighting effect, the per-key colors and the macros. The screen picture isn't in it.
+On an AK980 PRO with AJAZZ's firmware 3.01, Keymotion saves a backup of the keyboard's settings the first time it connects, before it can write anything: the key mapping on both layers, the lighting effect, the per-key colors and the macros. The screen picture isn't in it. It saves another one before writing anything whenever the keyboard holds other keys, colors or macros than Keymotion last saw on that model: a second keyboard of the same model, or changes made in another program.
 
 To put a backup back:
 
@@ -110,7 +110,7 @@ To put a backup back:
 
 <Steps>
 
-1. Connect the cable and open **Connection**. **Keyboard backups** lists the backups, newest first, with the date, why each was saved (**At the first connection** or **Before a restore**) and the firmware. One marked **Another keyboard or firmware** can't be put back. While an upload to the screen runs, **Restore** is off: "An upload to the screen is running. Restore the backup when it's done."
+1. Connect the cable and open **Connection**. **Keyboard backups** lists the backups, newest first, with the date, why each was saved (**At the first connection**, **When its settings were different** or **Before a restore**) and the firmware. One marked **Another keyboard or firmware** can't be put back. While an upload to the screen runs, **Restore** is off: "An upload to the screen is running. Restore the backup when it's done."
 2. Click **Restore** next to the backup. **What comes back** lists what Keymotion writes. The picture on the screen isn't in the backup, and the Fn key and the knob stay as they are. If the backup's macros need more memory than the keyboard has, nothing is restored. Click **Restore**, or **Cancel** to stop here.
 3. If the backup doesn't say which color the lighting effect had, Keymotion asks for it under **Lighting color**.
 4. Keep the cable plugged in. Keymotion first backs up the keyboard as it is now, so you can go back again, then writes the backup. **Done** lists what was put back and the keys left as they were. Click **OK**.
@@ -157,7 +157,7 @@ Keymotion says "The upload stopped before it finished" and remembers it:
 
 <Steps>
 
-1. Plug the cable back in and set the switch on the back to the middle.
+1. Plug the USB cable back in (if the keyboard has a connection switch, set it to USB).
 2. Click **Upload again**, on the Screen page or in the notice.
 3. Click **Upload** in the window that opens.
 
@@ -182,6 +182,23 @@ When more than one keyboard is connected by USB, Keymotion doesn't save either: 
 
 On AJAZZ's firmware 3.01, AJAZZ's keyboard tool works from your browser, where Keymotion can't see it. Close it while Keymotion runs. If the keyboard sends answers that Keymotion didn't ask for, Keymotion says that another program seems to be talking to it; nothing is blocked.
 
+## A key stays held down
+
+If the computer acts as if a key were held, for example the mouse wheel zooms or letters work as shortcuts because Ctrl seems pressed, a macro may still be playing on the keyboard. It happens when keys or macros were saved while a macro set to **Until pressed again** was playing: with its key changed, nothing can stop it.
+
+<Steps>
+
+1. Press the key that plays the macro once more.
+2. On the AK980 PRO, if that doesn't help, move the switch on the back of the keyboard to 2.4G, wait a second, and move it back to the middle, the USB position. The keyboard restarts its connection and lets go of every key.
+
+</Steps>
+
+When you save keys or macros, Keymotion checks for this first and warns while a key looks held; **Save anyway** saves all the same.
+
+## AJAZZ's own app opens without any text
+
+On Windows set to a language such as Turkish, AJAZZ's settings app for the AK980 PRO can open with empty buttons and labels. Its default folder name has Chinese characters, and the app then can't read its own language files. Uninstall it and install it again into a folder whose name has only English letters, for example `C:\AJAZZ-AK980`. Keymotion doesn't need AJAZZ's app; see [Do I need AJAZZ's software to use Keymotion?](/keymotion/help/faq/#do-i-need-ajazzs-software-to-use-keymotion)
+
 ## Keymotion doesn't find the keyboard
 
 While there's no keyboard, Keymotion shows **Connect your keyboard** and "Looking for the keyboard…".
@@ -189,7 +206,7 @@ While there's no keyboard, Keymotion shows **Connect your keyboard** and "Lookin
 <Steps>
 
 1. Plug the USB-C cable into the keyboard and into your computer.
-2. Set the switch on the back of the keyboard to the middle, the USB position.
+2. If the keyboard has a connection switch, set it to USB.
 3. Keymotion finds the keyboard by itself within a few seconds.
 
 </Steps>
@@ -197,11 +214,20 @@ While there's no keyboard, Keymotion shows **Connect your keyboard** and "Lookin
 If it still doesn't appear:
 
 - Try another cable or another USB port.
-- Check the switch. With the switch on 2.4G or BT, the keyboard works wirelessly and Keymotion can't change its settings. Pages that need the cable say "Your keyboard isn't connected". See [Connection](/keymotion/guide/connection/).
-- If Keymotion shows "This keyboard isn't supported yet", it found a keyboard it doesn't know. Nothing is sent to it. See [Supported keyboards](/keymotion/help/keyboards/).
+- If the keyboard has a connection switch, check it. With the switch on 2.4G or BT, the keyboard works wirelessly, and Keymotion can change only its clock and lighting effects, and only on 2.4G. Over Bluetooth, the **Lighting**, **Key mapping**, **Macros** and **Screen** pages say **Can't be changed over Bluetooth**, and the pages that light the keys live say **Not on this connection**. Over 2.4G, **Key mapping** and **Macros** say "You can edit now. To save, connect the USB cable and set the keyboard's connection switch, if it has one, to USB." See [Connection](/keymotion/guide/connection/).
+- If Keymotion shows **We don't know this keyboard yet**, it found a keyboard it doesn't know. Nothing is sent to it. See [Your keyboard](/keymotion/help/keyboards/).
 - If Keymotion says "This keyboard's firmware wasn't recognized, so no commands were sent to it", please [report it](#where-to-ask-for-help).
 
 More about the first connection is in [Connecting the keyboard](/keymotion/guide/connecting/).
+
+## Keymotion asks for an update or pauses a feature
+
+Twice a day Keymotion reads a small notice list signed by Keymotion. Two things can come from it:
+
+- A card says **Update Keymotion**: "This version is no longer supported.", with the version you need. Click **Open updates** and install it; see [Updates](/keymotion/guide/settings/#updates).
+- Saving says "Keymotion has paused this on your keyboard for now while we fix a problem. It comes back once the problem is solved." We found a problem with that feature on keyboards like yours, so Keymotion doesn't write it there until an update fixes it. The rest of Keymotion works as before.
+
+Nothing in the list can turn a feature on, and a list that isn't signed with Keymotion's key is ignored.
 
 ## Uninstall Keymotion
 
@@ -220,16 +246,16 @@ Uninstalling also removes Keymotion from the programs that start with Windows, a
 Your saved data includes your picture library, the copy of the factory animation, and Keymotion's only record of your key mapping and macros. If you delete it, you can't restore the factory animation from Keymotion later.
 </Aside>
 
-The keyboard keeps its key mapping and macros, lighting, screen picture and clock after you uninstall Keymotion. To clear them before you give the keyboard away, follow the steps above while Keymotion is still installed: reset the key mapping, delete the macros and save, then upload a neutral picture, such as the Keymotion animation.
+The keyboard keeps its key mapping and macros, lighting, screen picture, clock and keyboard settings (sleep and key response time) after you uninstall Keymotion. To clear them before you give the keyboard away, follow the steps above while Keymotion is still installed: reset the key mapping, delete the macros and save, then upload a neutral picture, such as the Keymotion animation.
 
 What Keymotion stores, and where, is in the [privacy policy](/keymotion/about/privacy/).
 
 ## Where to ask for help
 
-- **Report a problem.** Open **Settings**. Under **About**, next to **Feedback**, click **Report a problem**. A window shows the details that will be included first. **Report on GitHub** copies them and opens the project's form on GitHub in your browser. Paste them into the form (Ctrl+V) and send it. You need a GitHub account.
+- **Report a problem.** Open **Settings**. Under **About**, next to **Feedback**, click **Report a problem**. A window takes you through four steps and shows everything that will be sent before you press **Send**. The report goes to Keymotion's own service, with no GitHub account needed, and our reply appears in Keymotion. If it can't be sent, **Try again**, **Copy** and **Open on GitHub** are there. See [Settings](/keymotion/guide/settings/#report-a-problem).
 - **After an error or a crash.** When something unexpected goes wrong, or Keymotion closed unexpectedly the last time, it offers the same report window.
 - **If the window shows "Something went wrong".** Click **Reload**. If it keeps happening, report it.
 - **Ask a question.** Use [Questions and help](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) on GitHub.
 - **A security problem.** Please report it privately with [the private report form](https://github.com/cebersaban44-rgb/keymotion/security/advisories/new), not in a public report.
 
-Keymotion sends nothing by itself. You see the text first and decide whether to send it. More answers are in the [FAQ](/keymotion/help/faq/).
+Keymotion sends no report by itself: you see the text first and decide whether to send it. Usage data is separate; see [Usage data](/keymotion/about/privacy/#usage-data). More answers are in the [FAQ](/keymotion/help/faq/).

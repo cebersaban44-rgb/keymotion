@@ -14,6 +14,7 @@ mod agent;
 mod autoprofile;
 mod backup;
 mod calendar;
+mod catch;
 mod channel;
 mod device;
 mod diagnostics;
@@ -29,6 +30,7 @@ mod lighting;
 mod live;
 mod logging;
 mod lol;
+mod messages;
 pub mod migrate;
 mod music;
 mod notify;
@@ -36,15 +38,20 @@ mod now_playing;
 mod official_driver;
 mod pomodoro;
 mod profiles;
+mod receiver;
+mod recognition;
 mod recur;
 mod reminders;
+mod remote;
 mod screen_lib;
 mod settings;
 #[cfg(any(test, feature = "sim"))]
 mod sim;
 mod spectrum;
 mod tray;
+mod trial;
 mod updates;
+mod usage;
 mod zones;
 
 use agent::AgentHandle;
@@ -56,15 +63,16 @@ use dto::{
     AgentApp, AgentAppPlan, AgentConnectOutcome, AgentConnectPlan, AgentConnections, AgentDisconnectOutcome, AgentLook,
     AgentSettings, AgentsState, AutoProfileSettings, AutoProfileState, BackgroundSettings, CalendarSettings,
     CalendarState, Calibration, CalibrationInfo, ClockStatus, CrashNote, EffectInfo, EffectRequest, FlashWrite,
-    GamesSettings, GamesState, GaugesSettings, GaugesState, IssueKind, KeyAssignment, KeyboardInfo, KeymapCatalog,
-    KeymapLayer, KeymapState, LedColor, LivePlan, LiveState, MacroInfo, MacrosState, MirrorHint, MusicSettings,
-    MusicState, PomodoroSettings, PomodoroState, Reminder, ReminderSettings, ReminderState, ScreenItem, ScreenItemKind,
-    ScreenState, SettingsReset, SongStop, ThemePreference, TrayTexts, UiEnvironment, UnsupportedKeyboard, UpdateMode,
-    UpdateState, WindowsPage,
+    GamesSettings, GamesState, GaugesSettings, GaugesState, IssueKind, KeyAssignment, KeyboardInfo, KeyboardSettings,
+    KeyboardSettingsState, KeymapCatalog, KeymapLayer, KeymapState, LedColor, LivePlan, LiveState, MacroInfo,
+    MacrosState, MirrorHint, MusicSettings, MusicState, PomodoroSettings, PomodoroState, Reminder, ReminderSettings,
+    ReminderState, ScreenItem, ScreenItemKind, ScreenState, SettingsReset, SongStop, ThemePreference, TrayTexts,
+    UiEnvironment, UnsupportedKeyboard, UpdateMode, UpdateState, WindowsPage,
 };
 use games::GamesHandle;
 use gauges::GaugesHandle;
 use kb_core::color::{LedCalibration, GAMMA_MAX, GAMMA_MIN};
+use kb_features::FeatureId;
 use live::LiveHandle;
 use music::MusicHandle;
 use now_playing::NowPlaying;
@@ -248,9 +256,11 @@ async fn screen_upload(
     // on the path every upload takes).
     let anim = lock_library(&library)?.animation(&id)?;
     let handle = device.inner().clone();
-    let (result, id) = tauri::async_runtime::spawn_blocking(move || (handle.upload_screen(id.clone(), anim), id))
-        .await
-        .map_err(|e| e.to_string())?;
+    let (result, id) = tauri::async_runtime::spawn_blocking(move || {
+        (handle.upload_screen(id.clone(), anim, FeatureId::ScreenPicture), id)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     let mut lib = lock_library(&library)?;
     let record = result.record_id.clone().unwrap_or(record_id.clone());
     match &result.error {
@@ -734,11 +744,26 @@ fn music_state(music: Music<'_>) -> Result<MusicState, String> {
 /// New music mode settings (saved).
 #[tauri::command]
 fn music_configure(app: AppHandle, music: Music<'_>, settings: MusicSettings) -> Result<MusicState, String> {
-    tracing::debug!(?settings, "ipc: music_configure");
+    // The output's id is Windows' own: logged only as chosen or not.
+    let logged = MusicSettings { output: settings.output.as_ref().map(|_| "chosen".into()), ..settings.clone() };
+    tracing::debug!(settings = ?logged, "ipc: music_configure");
     let state = music.configure(settings)?;
     // The tray menu's tick follows.
     tray::refresh(&app);
     Ok(state)
+}
+
+/// The sound outputs music mode can follow, as Windows lists them now
+/// (outputs in use only).
+#[tauri::command]
+async fn music_outputs() -> Result<Vec<dto::MusicOutput>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let output = kb_winsys::loopback::Output::new().ok_or("Windows' sound system is not available")?;
+        let devices = output.devices().map_err(|e| e.to_string())?;
+        Ok(devices.into_iter().map(|d| dto::MusicOutput { id: d.id, name: d.name, default: d.default }).collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The music page opened or closed: it gets frames (`music` events) while
@@ -761,6 +786,301 @@ pub(crate) fn usb_model(app: &AppHandle) -> Option<String> {
         .map(|k| k.model_id.clone())
 }
 
+/// Usage data: the device number, the choice and what was sent (Settings ›
+/// About, the first-start question).
+#[tauri::command]
+fn usage_status(usage: State<'_, Arc<usage::Usage>>) -> usage::Status {
+    usage.status()
+}
+
+#[tauri::command]
+fn usage_set_choice(usage: State<'_, Arc<usage::Usage>>, choice: usage::consent::Choice) {
+    usage.set_choice(choice, now_ms());
+}
+
+/// The one-time "usage data is on" card was shown (outside the EU).
+#[tauri::command]
+fn usage_card_shown(usage: State<'_, Arc<usage::Usage>>) {
+    usage.card_shown();
+}
+
+/// The last events sent, newest first ("Show what was sent").
+#[tauri::command]
+fn usage_sent(usage: State<'_, Arc<usage::Usage>>) -> Vec<usage::Sent> {
+    usage.sent()
+}
+
+/// A feature the UI showed as not usable, and why.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+struct FeatureOff {
+    feature: kb_features::FeatureId,
+    reason: kb_features::Reason,
+}
+
+/// What the UI counts: a page opened, an error shown (its `errorRules`
+/// key), a feature reached but not usable (the "reason" code), and the
+/// UI's language for the events.
+#[tauri::command]
+fn usage_note(
+    usage: State<'_, Arc<usage::Usage>>,
+    page: Option<String>,
+    error: Option<String>,
+    feature_off: Option<FeatureOff>,
+    locale: Option<String>,
+) {
+    if let Some(l) = locale {
+        usage.set_locale(&l);
+    }
+    if page.is_none() && error.is_none() && feature_off.is_none() {
+        return;
+    }
+    usage.note(&usage::today(), |t| {
+        if let Some(p) = &page {
+            t.note_page(p);
+        }
+        if let Some(e) = &error {
+            t.note_error(e);
+        }
+        if let Some(f) = feature_off {
+            t.note_feature_off(f.feature, f.reason);
+        }
+    });
+}
+
+/// Send a report from the report window to Keymotion's Worker. Reports
+/// go whatever the usage data switch says: each is sent by pressing Send.
+#[tauri::command]
+async fn report_send(
+    usage: State<'_, Arc<usage::Usage>>,
+    inbox: State<'_, Arc<messages::Inbox>>,
+    draft: usage::ReportDraft,
+    locale: String,
+) -> Result<u64, String> {
+    let usage = usage.inner().clone();
+    let inbox = inbox.inner().clone();
+    // "Tell me when my keyboard is supported": remembered here for the
+    // inbox's targeting (the Worker keeps reports 180 days).
+    let requested = draft.notify_supported.then(|| (draft.model.clone(), draft.fingerprint.clone()));
+    tauri::async_runtime::spawn_blocking(move || {
+        let sent = usage::send_report(&usage, draft, &locale, |body| usage::client::post_json("/v1/reports", body));
+        if let (Ok(_), Some((name, fingerprint))) = (&sent, requested) {
+            inbox.note_requested(name.as_deref(), fingerprint.as_deref(), now_ms());
+        }
+        sent
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The lowest version Keymotion's signed document still supports, when
+/// this one is older (the UI asks to update).
+#[tauri::command]
+fn update_required() -> Option<String> {
+    remote::update_needed(env!("CARGO_PKG_VERSION"))
+}
+
+/// This PC's reports and our replies ("Your reports"), and how many
+/// replies weren't shown yet.
+#[derive(serde::Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+struct MyReports {
+    reports: Vec<usage::MyReport>,
+    unseen: u32,
+}
+
+#[tauri::command]
+async fn my_reports(
+    app: AppHandle,
+    usage: State<'_, Arc<usage::Usage>>,
+    inbox: State<'_, Arc<messages::Inbox>>,
+) -> Result<MyReports, String> {
+    let (usage, inbox) = (usage.inner().clone(), inbox.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || -> Result<MyReports, String> {
+        let (reports, unseen) = usage.my_reports(|body| usage::client::post_json("/v1/inbox/mine", body))?;
+        // Each reply is an item of the inbox too.
+        if inbox.take_replies(&reports, usage.replies_seen_at().as_deref()) {
+            messages::announce(&app, inbox.arrived(now_ms()));
+        }
+        Ok(MyReports { reports, unseen })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The replies up to `at` (the newest one shown, ISO time) were seen.
+#[tauri::command]
+fn replies_seen(
+    app: AppHandle,
+    usage: State<'_, Arc<usage::Usage>>,
+    inbox: State<'_, Arc<messages::Inbox>>,
+    at: String,
+) {
+    usage.replies_seen(&at);
+    // Read in the inbox too.
+    inbox.replies_seen(&at);
+    messages::announce(&app, inbox.state(now_ms()).1);
+}
+
+/// "Delete my data" (Settings › About): on the Worker the reports, replies
+/// and survey answers; here the same (usage/mod.rs `forget`,
+/// messages/mod.rs `forget`).
+#[tauri::command]
+async fn usage_forget(
+    app: AppHandle,
+    usage: State<'_, Arc<usage::Usage>>,
+    inbox: State<'_, Arc<messages::Inbox>>,
+) -> Result<u64, String> {
+    let (usage, inbox) = (usage.inner().clone(), inbox.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || -> Result<u64, String> {
+        let deleted = usage.forget(|body| usage::client::post_json("/v1/forget", body))?;
+        inbox.forget();
+        messages::announce(&app, inbox.state(now_ms()).1);
+        Ok(deleted)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The inbox page (plan gelen-kutusu §3): its items with their texts in
+/// `lang`, newest first, the unread count and the settings.
+#[tauri::command]
+fn inbox_state(app: AppHandle, inbox: State<'_, Arc<messages::Inbox>>, lang: String) -> messages::InboxState {
+    inbox.set_lang(&lang);
+    told_inbox_state(&app, &inbox)
+}
+
+/// The inbox's state after a change, told to the UI and the tray.
+fn told_inbox_state(app: &AppHandle, inbox: &messages::Inbox) -> messages::InboxState {
+    let (state, change) = inbox.state(now_ms());
+    messages::announce(app, change);
+    state
+}
+
+/// Mark an item read (it was opened) or unread ("Mark as unread").
+#[tauri::command]
+fn inbox_mark(
+    app: AppHandle,
+    inbox: State<'_, Arc<messages::Inbox>>,
+    usage: State<'_, Arc<usage::Usage>>,
+    id: String,
+    read: bool,
+    lang: String,
+) -> messages::InboxState {
+    inbox.set_lang(&lang);
+    inbox.mark(&id, read);
+    if read {
+        messages::count("inbox.open", &id);
+        // "Your reports" counts a reply read here as seen.
+        if let Some(at) = inbox.replies_read_up_to() {
+            usage.replies_seen(&at);
+        }
+    }
+    told_inbox_state(&app, &inbox)
+}
+
+/// "Remove from inbox" (from this PC's inbox only).
+#[tauri::command]
+fn inbox_remove(
+    app: AppHandle,
+    inbox: State<'_, Arc<messages::Inbox>>,
+    id: String,
+    lang: String,
+) -> messages::InboxState {
+    inbox.set_lang(&lang);
+    inbox.remove(&id);
+    told_inbox_state(&app, &inbox)
+}
+
+/// Send a survey answer (only on Send) and keep it. The error is a code
+/// the UI words: `survey offline: …` and `survey busy` (try again later),
+/// `survey closed`, `survey other account`, `survey too many`, `survey
+/// unknown`, `survey options`, `survey refused: …`.
+#[tauri::command]
+async fn inbox_answer(
+    app: AppHandle,
+    inbox: State<'_, Arc<messages::Inbox>>,
+    usage: State<'_, Arc<usage::Usage>>,
+    id: String,
+    options: Vec<String>,
+    comment: Option<String>,
+    lang: String,
+) -> Result<messages::InboxState, String> {
+    let (inbox, usage) = (inbox.inner().clone(), usage.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        inbox.set_lang(&lang);
+        let identity = usage.identity();
+        let sent = inbox.answer(&id, options, comment, now_ms(), &identity.number, &identity.inbox_key, |body| {
+            usage::client::post_json("/v1/survey", body)
+        });
+        if sent.is_ok() {
+            messages::count("survey.answer", &id);
+        }
+        // A closed survey (410) is read-only now: the state changed either way.
+        let state = told_inbox_state(&app, &inbox);
+        sent.map(|()| state)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Settings › Inbox.
+#[tauri::command]
+fn inbox_settings(
+    app: AppHandle,
+    inbox: State<'_, Arc<messages::Inbox>>,
+    settings: messages::InboxSettings,
+) -> messages::InboxSettings {
+    let settings = inbox.set_settings(settings);
+    messages::announce(&app, inbox.state(now_ms()).1);
+    settings
+}
+
+/// A button was pressed on an item (for usage data, when it is on).
+#[tauri::command]
+fn inbox_action(id: String) {
+    messages::count("inbox.action", &id);
+}
+
+/// How long quitting waits for the clock to be set (it takes about 0.3 s).
+const QUIT_CLOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// Keymotion is closing with one of its live cards on the screen of an
+/// "04 xx" keyboard on the cable (a meeting, a reminder, the focus timer…):
+/// the clock is set, which turns the screen to its clock page, so a card
+/// that soon tells something no longer true is not what stays in view
+/// (Konu 7.2b). RAM and the keyboard's battery-backed clock only, nothing
+/// written for good; never over the user's own picture; an untested
+/// firmware's clock write waits for the user and so does not happen here.
+fn clock_page_on_quit(app: &AppHandle) {
+    let Some(live) = app.try_state::<Arc<LiveHandle>>() else { return };
+    if !live.card_on_screen() {
+        return;
+    }
+    let device = app.state::<Arc<DeviceHandle>>();
+    // Only when the user lets Keymotion set the clock, and judged on the
+    // keyboard the write goes to (the first on the cable with a command
+    // channel, as `usb_record`).
+    let ff13 = device.snapshot.lock().ok().is_some_and(|s| {
+        s.clock.auto_sync
+            && s.keyboards.iter().find(|k| k.connection == dto::Connection::Usb && k.has_command_channel).is_some_and(
+                |k| {
+                    driver::family::clock_shows_clock_page(match k.protocol {
+                        dto::KeyboardProtocol::SonixFf13 => kb_devices::Protocol::SonixFf13,
+                        dto::KeyboardProtocol::AjazzAa => kb_devices::Protocol::AjazzAa,
+                    })
+                },
+            )
+    });
+    if !ff13 {
+        return;
+    }
+    match device.call_waiting(QUIT_CLOCK_WAIT, Request::SyncClock) {
+        Ok(_) => tracing::info!("closing: the keyboard's screen went back to its clock page"),
+        Err(e) => tracing::info!("closing: the clock page was not brought back: {e}"),
+    }
+}
+
 /// What the per-app profiles need from the rest of the app.
 struct AutoHost {
     app: AppHandle,
@@ -771,6 +1091,13 @@ impl autoprofile::Host for AutoHost {
         let store = self.app.try_state::<Arc<Mutex<ProfileStore>>>()?;
         let profile = lock_profiles(&store).ok()?.get(id)?;
         Some(profile)
+    }
+
+    fn reread(&self) {
+        let device = self.app.state::<Arc<DeviceHandle>>();
+        if let Err(e) = device.call(Request::RereadKeyboard) {
+            tracing::debug!("keyboard not read again before a per-app profile: {e}");
+        }
     }
 
     fn keyboard(&self) -> Option<profiles::Profile> {
@@ -808,7 +1135,11 @@ impl autoprofile::Host for AutoHost {
     fn write(&self, profile: &profiles::Profile) -> Result<u32, String> {
         let model = usb_model(&self.app).ok_or("no keyboard on the USB cable")?;
         let device = self.app.state::<Arc<DeviceHandle>>().inner().clone();
-        let mut writer = DeviceWriter { device: &device, config_dir: self.app.path().app_config_dir().ok() };
+        let mut writer = DeviceWriter {
+            device: &device,
+            config_dir: self.app.path().app_config_dir().ok(),
+            by: FeatureId::ProfilesByApp,
+        };
         let mut written = 0;
         let mut skipped = false;
         // Never the screen: that is a library upload, on the live budget.
@@ -976,6 +1307,44 @@ async fn unsupported_report(app: AppHandle, id: String) -> Result<String, String
     .map_err(|e| e.to_string())?
 }
 
+/// Read an unsupported "AA"-shaped keyboard's identity (its device
+/// information, one read and nothing else), because the user asked on its
+/// card (plan Konu 3.4).
+#[tauri::command]
+async fn unsupported_read_identity(app: AppHandle, id: String) -> Result<dto::IdentityInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let device = app.state::<Arc<DeviceHandle>>();
+        device.call(|reply| Request::ReadIdentity { id, reply })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The guide shows `step` (or none) on the keyboard `key` on the cable: on
+/// an untested model, that way of writing is open while it does (trial.rs).
+#[tauri::command]
+fn trial_try(device: Device<'_>, key: String, step: Option<kb_features::UnlockStep>) -> Result<(), String> {
+    device.call(|reply| Request::TrialTry { key, step, reply })
+}
+
+/// The user's answer to a guide step on the keyboard `key`.
+#[tauri::command]
+fn trial_answer(
+    device: Device<'_>,
+    key: String,
+    step: kb_features::UnlockStep,
+    answer: trial::StepAnswer,
+) -> Result<(), String> {
+    device.call(|reply| Request::TrialAnswer { key, step, answer, reply })
+}
+
+/// Unlocks from the 1.4.0 beta's guide ("Worked" answers kept in the
+/// window's storage), brought in once (plan Konu 4.11).
+#[tauri::command]
+fn trial_bring_in(device: Device<'_>, key: String, steps: Vec<kb_features::UnlockStep>) -> Result<bool, String> {
+    device.call(|reply| Request::TrialBringIn { key, steps, reply })
+}
+
 #[tauri::command]
 fn refresh_keyboards(device: Device<'_>) -> Result<(), String> {
     device.send(Request::Refresh)
@@ -1021,9 +1390,11 @@ async fn apply_effect(device: Device<'_>, request: EffectRequest) -> Result<(), 
     tracing::debug!(?request, "ipc: apply_effect");
     let settings = request.to_settings()?;
     let handle = device.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::ApplyEffect(settings, reply)))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        handle.call(|reply| Request::ApplyEffect(settings, FeatureId::LightingEffect, reply))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Store per-key colours (flash write). Runs off the main thread.
@@ -1033,7 +1404,7 @@ async fn apply_per_key(device: Device<'_>, colors: Vec<LedColor>, brightness: u8
     let colors: Vec<(u8, [u8; 3])> = colors.into_iter().map(|c| (c.led, [c.r, c.g, c.b])).collect();
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyPerKey { colors, brightness, reply })
+        handle.call(|reply| Request::ApplyPerKey { colors, brightness, by: FeatureId::LightingPerKey, reply })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1042,12 +1413,23 @@ async fn apply_per_key(device: Device<'_>, colors: Vec<LedColor>, brightness: u8
 /// Start/update (`Some`) or stop (`None`) the RAM-only live frame.
 /// `brightness` (0–5, default 5) dims after calibration with the
 /// firmware's own brightness scale, so a preview matches the saved design.
+/// `feature`: whose preview it is (the Lighting page or colour calibration).
 #[tauri::command]
-fn set_live_frame(device: Device<'_>, colors: Option<Vec<LedColor>>, brightness: Option<u8>) -> Result<(), String> {
-    tracing::trace!(keys = colors.as_ref().map(Vec::len), brightness, "ipc: set_live_frame");
+fn set_live_frame(
+    device: Device<'_>,
+    colors: Option<Vec<LedColor>>,
+    brightness: Option<u8>,
+    feature: FeatureId,
+) -> Result<(), String> {
+    tracing::trace!(
+        keys = colors.as_ref().map(Vec::len),
+        brightness,
+        feature = feature.as_str(),
+        "ipc: set_live_frame"
+    );
     let level = kb_protocol::sonix::level_factor(brightness.unwrap_or(5));
     let frame = colors.map(|c| LiveFrame { colors: c.into_iter().map(|c| (c.led, [c.r, c.g, c.b])).collect(), level });
-    device.send(Request::SetLive(frame))
+    device.send(Request::SetLive(frame, feature))
 }
 
 /// Everything a key can be assigned.
@@ -1067,18 +1449,27 @@ fn keymap_state(device: Device<'_>, record_id: String) -> KeymapState {
 
 /// Write one keymap layer of the USB keyboard (flash write) and record it.
 /// The whole layer is replaced: keys not listed go back to the default.
+/// `skip_key_check`: "Save anyway" after the held-key warning.
 #[tauri::command]
 async fn apply_keymap(
     device: Device<'_>,
     layer: KeymapLayer,
     assignments: Vec<KeyAssignment>,
     base: Option<String>,
+    skip_key_check: Option<bool>,
 ) -> Result<KeymapState, String> {
     tracing::debug!(?layer, keys = assignments.len(), "ipc: apply_keymap");
     let entries = assignments.into_iter().map(|a| (a.led, a.action.into())).collect();
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyKeymap { layer: layer.into(), entries, base, reply })
+        handle.call(|reply| Request::ApplyKeymap {
+            layer: layer.into(),
+            entries,
+            base,
+            check_keys: skip_key_check != Some(true),
+            by: FeatureId::Keymap,
+            reply,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1096,20 +1487,69 @@ fn macros_state(device: Device<'_>, record_id: String) -> MacrosState {
 
 /// Write every macro of the USB keyboard (flash write) and record them.
 /// Slot `i` is macro `i`; `null` leaves a slot unused so later slots keep
-/// their numbers.
+/// their numbers. `skip_key_check`: as for [`apply_keymap`].
 #[tauri::command]
 async fn apply_macros(
     device: Device<'_>,
     slots: Vec<Option<MacroInfo>>,
     base: Option<String>,
+    skip_key_check: Option<bool>,
 ) -> Result<MacrosState, String> {
     tracing::debug!(slots = slots.len(), "ipc: apply_macros");
     let slots = slots.into_iter().map(|m| m.map(Into::into)).collect();
     let handle = device.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::ApplyMacros { slots, base, reply }))
-        .await
-        .map_err(|e| e.to_string())?
-        .map(|m| MacrosState::from(&m))
+    tauri::async_runtime::spawn_blocking(move || {
+        handle.call(|reply| Request::ApplyMacros {
+            slots,
+            base,
+            check_keys: skip_key_check != Some(true),
+            by: FeatureId::Macros,
+            reply,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map(|m| MacrosState::from(&m))
+}
+
+/// What the app last wrote to the settings page (sleep, key response, key
+/// locks) of the keyboards with this record id; AJAZZ's defaults when it
+/// never did. The keyboard cannot report them.
+#[tauri::command]
+fn keyboard_settings_state(device: Device<'_>, record_id: String) -> KeyboardSettingsState {
+    let snap = device.snapshot.lock();
+    let stored = snap.ok().and_then(|s| s.keyboard_settings.models.get(&record_id).copied());
+    KeyboardSettingsState::of(stored.as_ref())
+}
+
+/// Write the whole settings page of the USB keyboard (flash write), checked
+/// by the byte sum the keyboard echoes, and record it.
+#[tauri::command]
+async fn write_keyboard_settings(
+    device: Device<'_>,
+    settings: KeyboardSettings,
+) -> Result<KeyboardSettingsState, String> {
+    tracing::debug!(?settings, "ipc: write_keyboard_settings");
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        handle.call(|reply| Request::WriteKeyboardSettings { settings, by: FeatureId::KeyboardSettings, reply })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map(|s| KeyboardSettingsState::of(Some(&s)))
+}
+
+/// The keyboard simulator only: put its keyboard on or off the cable, and
+/// its Bluetooth keyboard nowhere (`null`), connected or away. Bluetooth
+/// changes go the way Windows' events do.
+#[tauri::command]
+fn sim_radio(device: Device<'_>, cable: bool, bluetooth: Option<bool>) -> Result<(), String> {
+    #[cfg(feature = "sim")]
+    if SIMULATED.load(Ordering::Relaxed) {
+        return device.call(|reply| Request::SimRadio(sim::SimRadio { cable, bluetooth }, reply));
+    }
+    let _ = (device, cable, bluetooth);
+    Err("only in the keyboard simulator".into())
 }
 
 /// Keyboard clock sync state (`clock-changed` events report updates).
@@ -1513,13 +1953,21 @@ fn now_ms() -> f64 {
 
 /// The record id of the keyboard of `model_id` the app shows (the cable
 /// first, as `useActiveKeyboard`): its records are kept per command family.
-/// The model id (the "04 xx" family's) while none is connected.
+/// While none is connected, the model's own family's: the model id for an
+/// "04 xx" model (the AK980 PRO, as before families), `<model>.aa` for a
+/// model that speaks only "AA" (the AK980 V2 PRO).
 fn record_of(keyboards: &[KeyboardInfo], model_id: &str) -> String {
+    let own = || {
+        kb_devices::catalogue()
+            .ok()
+            .and_then(|models| models.iter().find(|m| m.id == model_id))
+            .map_or_else(|| model_id.to_string(), |m| driver::family::record_id(model_id, m.protocol))
+    };
     keyboards
         .iter()
         .filter(|k| k.model_id == model_id)
         .min_by_key(|k| k.focus_rank())
-        .map_or_else(|| model_id.to_string(), |k| k.record_id.clone())
+        .map_or_else(own, |k| k.record_id.clone())
 }
 
 /// What the keyboard of `model_id` has, as this computer recorded it: the
@@ -1752,15 +2200,18 @@ async fn profiles_import(app: AppHandle, request: tauri::ipc::Request<'_>) -> Re
 pub(crate) struct DeviceWriter<'a> {
     pub(crate) device: &'a DeviceHandle,
     pub(crate) config_dir: Option<PathBuf>,
+    /// The feature loading the profile (a profile, a per-app profile, an
+    /// agent's `profile apply`).
+    pub(crate) by: FeatureId,
 }
 
 impl profiles::Writer for DeviceWriter<'_> {
     fn effect(&mut self, effect: kb_protocol::sonix::EffectSettings) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyEffect(effect, reply))
+        self.device.call(|reply| Request::ApplyEffect(effect, self.by, reply))
     }
 
     fn per_key(&mut self, colors: Vec<(u8, [u8; 3])>, brightness: u8) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyPerKey { colors, brightness, reply })
+        self.device.call(|reply| Request::ApplyPerKey { colors, brightness, by: self.by, reply })
     }
 
     fn keymap(
@@ -1768,11 +2219,17 @@ impl profiles::Writer for DeviceWriter<'_> {
         layer: kb_protocol::sonix::keymap::Layer,
         entries: Vec<(u8, kb_protocol::sonix::keymap::KeyAction)>,
     ) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyKeymap { layer, entries, base: None, reply }).map(|_| ())
+        // Profiles are not checked for held keys: the editors' save bars
+        // are where the warning and "Save anyway" are.
+        self.device
+            .call(|reply| Request::ApplyKeymap { layer, entries, base: None, check_keys: false, by: self.by, reply })
+            .map(|_| ())
     }
 
     fn macros(&mut self, slots: Vec<Option<settings::StoredMacro>>) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyMacros { slots, base: None, reply }).map(|_| ())
+        self.device
+            .call(|reply| Request::ApplyMacros { slots, base: None, check_keys: false, by: self.by, reply })
+            .map(|_| ())
     }
 
     fn lighting_stored(&mut self, l: &profiles::ProfileLighting) -> Result<(), String> {
@@ -1799,7 +2256,8 @@ async fn profiles_load(
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let current = profile_current(&app, &model_id)?;
-        let mut writer = DeviceWriter { device: &handle, config_dir: app.path().app_config_dir().ok() };
+        let mut writer =
+            DeviceWriter { device: &handle, config_dir: app.path().app_config_dir().ok(), by: FeatureId::Profiles };
         let result = profiles::load_part(&profile, part, &current, &mut writer);
         match &result {
             Ok(r) => tracing::info!(?part, ?r, "profile part loaded"),
@@ -1896,6 +2354,10 @@ fn open_app_link(app: &AppHandle, link: updates::Link) {
         tracing::debug!("asked to run in the background: already running");
         return;
     }
+    if link == updates::Link::Inbox {
+        messages::open_inbox(app);
+        return;
+    }
     let Some(updates) = app.try_state::<Arc<updates::Updates>>() else {
         tray::show_main(app);
         return;
@@ -1904,7 +2366,7 @@ fn open_app_link(app: &AppHandle, link: updates::Link) {
         updates::Link::Open => tray::show_main(app),
         updates::Link::Update => updates.open_dialog(),
         updates::Link::Install { token } => updates.install_from_notice(&token),
-        updates::Link::Background => {}
+        updates::Link::Background | updates::Link::Inbox => {}
     }
 }
 
@@ -1966,6 +2428,11 @@ pub fn run() {
         #[cfg(feature = "sim")]
         {
             context.config_mut().identifier = sim::IDENTIFIER.to_string();
+            if let Some(args) = sim::browser_args() {
+                for window in &mut context.config_mut().app.windows {
+                    window.additional_browser_args = Some(args.clone());
+                }
+            }
         }
         tracing::warn!(identifier = %context.config().identifier, "keyboard simulator: no real keyboard is reached");
     }
@@ -2075,6 +2542,39 @@ pub fn run() {
             let library = Arc::new(Mutex::new(ScreenLibrary::open(config_dir.as_deref())));
             app.manage(Arc::new(Mutex::new(ProfileStore::open(config_dir.as_deref()))));
             app.manage(Background::open(config_dir.clone()));
+            remote::spawn_fetch(config_dir.clone());
+            // The inbox: the message list beside the notice list, and the
+            // replies to this PC's reports (messages/).
+            let inbox = Arc::new(messages::Inbox::open(config_dir.clone()));
+            messages::start(app.handle(), inbox.clone());
+            app.manage(inbox.clone());
+            let usage = Arc::new(usage::Usage::open(config_dir.clone()));
+            usage::install(usage.clone());
+            {
+                let app = app.handle().clone();
+                let notify = app.clone();
+                let replies_usage = usage.clone();
+                usage::spawn_sender(
+                    usage.clone(),
+                    move |t: &mut usage::tally::Tally| {
+                        if let Some(notes) = app
+                            .try_state::<Arc<DeviceHandle>>()
+                            .and_then(|d| d.snapshot.lock().ok().map(|s| s.day_notes.clone()))
+                        {
+                            notes.apply(t);
+                        }
+                    },
+                    move |reports, unseen| {
+                        if unseen > 0 {
+                            let _ = notify.emit(usage::EVENT_REPLIES, unseen);
+                        }
+                        if inbox.take_replies(reports, replies_usage.replies_seen_at().as_deref()) {
+                            messages::announce(&notify, inbox.arrived(now_ms()));
+                        }
+                    },
+                );
+            }
+            app.manage(usage);
             let device = Arc::new(device::spawn(
                 app.handle().clone(),
                 calibration,
@@ -2140,6 +2640,25 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            keyboard_settings_state,
+            write_keyboard_settings,
+            sim_radio,
+            usage_status,
+            usage_set_choice,
+            usage_card_shown,
+            usage_sent,
+            usage_note,
+            report_send,
+            update_required,
+            my_reports,
+            replies_seen,
+            usage_forget,
+            inbox_state,
+            inbox_mark,
+            inbox_remove,
+            inbox_answer,
+            inbox_settings,
+            inbox_action,
             keyboards,
             refresh_keyboards,
             confirm_firmware,
@@ -2174,6 +2693,10 @@ pub fn run() {
             crash_seen,
             unsupported_keyboards,
             unsupported_report,
+            unsupported_read_identity,
+            trial_try,
+            trial_answer,
+            trial_bring_in,
             set_window_theme,
             clock_status,
             sync_clock,
@@ -2225,6 +2748,7 @@ pub fn run() {
             gauges_watch,
             music_state,
             music_configure,
+            music_outputs,
             music_watch,
             games_state,
             games_configure,
@@ -2274,7 +2798,11 @@ pub fn run() {
         ])
         .build(context)
         .expect("error while building Keymotion")
-        .run(|_, _| {});
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                clock_page_on_quit(app);
+            }
+        });
 }
 
 #[cfg(test)]
@@ -2309,8 +2837,12 @@ mod tests {
         assert_eq!(keyboards.len(), 2);
         // A "04 xx" keyboard's records are its model's, as before families.
         assert_eq!(record_of(&keyboards, "ajazz-ak980-pro"), "ajazz-ak980-pro");
-        // Nothing connected: the model id.
+        // Nothing connected: the model's own family's, the model id for
+        // the AK980 PRO; the V2 PRO speaks only "AA".
         assert_eq!(record_of(&[], "ajazz-ak980-pro"), "ajazz-ak980-pro");
+        assert_eq!(record_of(&keyboards, "ajazz-ak980-v2-pro"), "ajazz-ak980-v2-pro.aa");
+        assert_eq!(record_of(&[], "ajazz-ak980-v2-pro"), "ajazz-ak980-v2-pro.aa");
+        assert_eq!(record_of(&[], "no-such-model"), "no-such-model");
         // The cable comes first.
         let mut aa = keyboards.clone();
         let usb = aa.iter_mut().find(|k| k.connection == crate::dto::Connection::Usb).unwrap();

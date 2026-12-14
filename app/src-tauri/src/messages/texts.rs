@@ -1,0 +1,95 @@
+//! The inbox's own words on the backend side, in the four UI languages:
+//! the reply items made here (their title and button), the tray menu's
+//! line and the Windows notification. The UI's words for the tray come
+//! from the UI (`TrayTexts`, i18n.rs); these few are the backend's because
+//! it makes the items and the notification by itself, also before the UI
+//! has loaded. A language not listed reads English.
+
+/// A text the backend writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Text {
+    /// A reply item's button: opens the report in "Your reports".
+    OpenReport,
+    /// A reply item's title.
+    ReplyTitle,
+    /// Added under a reply that says which version fixed it. `{version}`.
+    FixedIn,
+    /// The tray menu's line (the count follows in brackets).
+    Tray,
+    /// The notification's title for a new message.
+    NoticeNew,
+    /// The notification's title for a new reply (as the UI's reply card).
+    NoticeReply,
+}
+
+/// `text` in `lang` ("en", "tr", "ru", "zh-CN"); English for any other.
+pub fn text(lang: &str, text: Text) -> &'static str {
+    use Text::*;
+    match (lang, text) {
+        ("tr", OpenReport) => "Raporu aç",
+        ("tr", ReplyTitle) => "Raporunuza cevap",
+        ("tr", FixedIn) => "{version} sürümünde düzeltildi",
+        ("tr", Tray) => "Gelen kutusu",
+        ("tr", NoticeNew) => "Keymotion'dan yeni mesaj",
+        ("tr", NoticeReply) => "Keymotion'dan cevap var",
+        ("ru", OpenReport) => "Открыть отчёт",
+        ("ru", ReplyTitle) => "Ответ на ваш отчёт",
+        ("ru", FixedIn) => "Исправлено в версии {version}",
+        ("ru", Tray) => "Входящие",
+        ("ru", NoticeNew) => "Новое сообщение от Keymotion",
+        ("ru", NoticeReply) => "Ответ от Keymotion",
+        ("zh-CN", OpenReport) => "打开报告",
+        ("zh-CN", ReplyTitle) => "对你的报告的回复",
+        ("zh-CN", FixedIn) => "已在 {version} 版本中修复",
+        ("zh-CN", Tray) => "收件箱",
+        ("zh-CN", NoticeNew) => "Keymotion 发来新消息",
+        ("zh-CN", NoticeReply) => "Keymotion 回复了你",
+        (_, OpenReport) => "Open the report",
+        (_, ReplyTitle) => "Reply to your report",
+        (_, FixedIn) => "Fixed in version {version}",
+        (_, Tray) => "Inbox",
+        (_, NoticeNew) => "New message from Keymotion",
+        (_, NoticeReply) => "There's a reply from Keymotion",
+    }
+}
+
+/// The tray menu's line: "Inbox", or "Inbox (3)" with unread messages.
+/// `label` is the UI's word when it sent one, else the table's.
+pub fn tray_line(lang: &str, label: Option<&str>, unread: u32) -> String {
+    let label = label.map(str::trim).filter(|l| !l.is_empty()).unwrap_or_else(|| text(lang, Text::Tray));
+    if unread == 0 {
+        label.to_string()
+    } else {
+        format!("{label} ({unread})")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_language_has_every_text_and_others_read_english() {
+        let all = [Text::OpenReport, Text::ReplyTitle, Text::FixedIn, Text::Tray, Text::NoticeNew, Text::NoticeReply];
+        for t in all {
+            let en = text("en", t);
+            for lang in ["tr", "ru", "zh-CN"] {
+                assert_ne!(text(lang, t), en, "{lang} {t:?}");
+            }
+            assert_eq!(text("de", t), en);
+            assert_eq!(text("zh-cn", t), en, "language tags are exact");
+        }
+        assert_eq!(text("tr", Text::OpenReport), "Raporu aç");
+        for lang in ["en", "tr", "ru", "zh-CN"] {
+            assert!(text(lang, Text::FixedIn).contains("{version}"), "{lang}");
+        }
+    }
+
+    #[test]
+    fn the_tray_line_counts_unread_messages() {
+        assert_eq!(tray_line("tr", None, 0), "Gelen kutusu");
+        assert_eq!(tray_line("tr", None, 3), "Gelen kutusu (3)");
+        assert_eq!(tray_line("en", Some("Messages"), 2), "Messages (2)");
+        assert_eq!(tray_line("ru", Some("  "), 1), "Входящие (1)", "an empty word from the UI is not used");
+    }
+}

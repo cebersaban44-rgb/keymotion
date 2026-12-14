@@ -14,6 +14,258 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-14
+
+Keymotion now has an inbox for our replies, news and surveys. It works with the AK980 PRO over its 2.4 GHz receiver, and with the AJAZZ AK980 V2 PRO over the USB cable. A keyboard new to Keymotion opens one feature at a time through the test guide, and reporting a problem no longer needs a GitHub account.
+
+### Added
+
+- **The AK980 PRO over its 2.4 GHz receiver:** Keymotion now asks the
+  keyboard through the receiver whether it is there, and the sidebar, the
+  Overview and the Connection page say so: **2.4 GHz receiver** with a green
+  dot once it answers, **no answer** when it is turned off, too far away or
+  set to another connection. Keymotion asks again by itself when the
+  keyboard connects. While it answers, you see its battery level, read
+  as it connects or wakes and then once an hour, and its firmware version, and the keyboard clock and the
+  lighting effects work through the receiver too: **Sync now** and **Sync on
+  connect** on the Connection page, and **Save to keyboard** on the Lighting
+  page's Effects tab.  Per-key colors,
+  key mapping, macros, the screen and live lights still need the USB cable.
+  Thanks to [@Extrautior](https://github.com/Extrautior),
+  whose 2.4 GHz measurements (pull request #242) were the starting point;
+  each command was measured again on our own keyboard.
+- **Keyboard settings:** a new card on the Connection page sets how soon the
+  keyboard sleeps (never, 1, 5 or 30 minutes), how quickly it responds to
+  keys (levels 1–5). They are saved on the keyboard, so they work with Keymotion closed. A choice is saved the moment you make it, and the
+  keyboard confirms it. Changing them needs the USB cable; AK980 PRO on its
+  usual firmware.
+- **Bluetooth, clearly:** over Bluetooth the left pane shows
+  "Bluetooth · 94%", and when the keyboard is paired but on another channel,
+  asleep or off, Keymotion says **Bluetooth: not connected** (on the
+  Connection page with the keys that bring it back, and in the tray menu)
+  instead of losing the keyboard. Windows tells Keymotion the moment this
+  changes; nothing is asked over and over. The battery is read as the
+  keyboard connects.
+- **What still works over Bluetooth:** the Lighting, Key mapping, Macros and
+  Screen pages no longer look locked over Bluetooth: they say that changing
+  them needs the cable, and Key mapping that the assignments saved on the
+  keyboard work there too. Live-lighting pages say they aren't on this
+  connection. The Connection page's table marks this **What's saved works**,
+  and has new rows for macros and keyboard settings.
+- **A keyboard new to Keymotion opens one step at a time:** on a keyboard
+  new to Keymotion, everything that writes to the keyboard starts locked,
+  live lighting included; seeing its settings is fine. The pages that would
+  write show a lock and **Start the test**, and their save buttons stay off.
+  The test guide, now for every keyboard new to Keymotion and for a known
+  keyboard on a firmware new to Keymotion, takes you through it: what will happen, a backup that can't be skipped,
+  then one step for each way of writing (lighting effects, live lighting,
+  per-key color, key mapping, macros, the screen, the clock, restoring a
+  backup). Each step unlocks only its own feature while it shows, and
+  **Worked** keeps it unlocked on your computer. **Didn't work** asks what
+  happened and, if the keyboard misbehaved, offers its backup. **Cancel**
+  says what stays unlocked. **Send results** opens the report window with
+  everything filled in; nothing goes before you press **Send**. Nothing from
+  the internet can unlock a feature.
+- **Cards for a keyboard or firmware new to Keymotion:** a keyboard
+  Keymotion doesn't know shows **We don't know this keyboard yet**, with the
+  name AJAZZ's own list of keyboards gives it, when that list knows it, and
+  **Send details** (no GitHub account needed). A keyboard built like AJAZZ's
+  newer ones also offers **Read its identity**: only when you click it,
+  Keymotion asks the keyboard once what it says about itself, and no setting
+  changes. A known keyboard on a firmware new to Keymotion shows **Your
+  keyboard has a firmware we haven't tried yet**, with **Help test it** and
+  **Send details**. **Not now** puts a card away; a dot beside **Overview**
+  brings it back.
+- **Low battery warning:** away from the cable, Keymotion tells you with a
+  Windows notification when the keyboard's battery reaches 15% and again at
+  5%. Its icon next to the clock gets an amber dot, and the Overview shows the
+  level in amber with **low**. It warns again after the keyboard was charged
+  above 20%.
+- **Sound output for music mode:** the lights can follow one output you
+  choose, such as your headphones, instead of the one Windows uses. If it's
+  unplugged, they follow Windows' output until it's back.
+- **New versions reach everyone in steps** (the copy from GitHub; the
+  Microsoft Store updates its own copy): the update check now asks
+  Keymotion's own service first, which can let a new version reach a share of
+  computers before the rest, and goes to GitHub directly when that service
+  can't be reached.
+- **A safety switch that can only turn things off:** twice a day Keymotion
+  reads a small notice list signed by Keymotion. If we find a problem with a
+  feature on some keyboards, it can pause that feature's writes there until
+  an update fixes it, and it can ask you to update an old version. Nothing in
+  it can turn a write on, and a list that isn't signed with Keymotion's key
+  is ignored.
+- **Your reports and Delete my data:** Settings › About lists the reports you
+  sent from this computer with our replies, and a card tells you when a new
+  reply arrives. **Delete my data** deletes your reports, our replies and your
+  e-mail address from the server at once.
+- **Report a problem, in four steps:** what happened (in your words, all
+  optional), everything that will be sent in full, an e-mail address if you
+  also want the reply by e-mail, and Send. The report goes to Keymotion's own
+  service, so there's no GitHub account needed, and only your computer can
+  read our reply. If it can't be sent, **Try again**, **Copy** and **Open on
+  GitHub** are right there. **Send details**, for a keyboard Keymotion
+  doesn't support yet, works the same way and adds **Tell me when my
+  keyboard is supported**.
+- **Inbox:** everything Keymotion tells you now waits in one place, like an
+  e-mail inbox: replies to your reports, news that your keyboard is
+  supported, announcements, surveys, important notices and invitations.
+  **Inbox** sits at the bottom of the sidebar, above Settings, with the
+  number of unread messages, and in the tray menu as **Inbox (3)**. Show
+  **All**, **Unread**, **Surveys** or **Replies**; under each message,
+  **Mark as unread** and **Remove from inbox** (this computer only).
+  Messages are signed by Keymotion and the list is the same for everyone:
+  which ones you see is decided on your computer, from your keyboards, app
+  version and language. A survey answer goes only when you press **Send**,
+  with your device number, and you can change it until the survey closes;
+  it is kept for 365 days, and **Delete my data** deletes it. A card at the
+  top right says when a new message arrives, and a reply or an important
+  notice also comes as a Windows notification. **Settings › Inbox** sets
+  **Announcements and surveys** (**On**, **Important only**, **Off**) and
+  the notification; replies, news about supported keyboards and important
+  notices always come. The news after **Tell me when my keyboard is
+  supported** now comes to the inbox too, and your computer remembers that
+  you asked, so it no longer depends on how long the report is kept. See
+  the [guide](https://cebersaban44-rgb.github.io/keymotion/guide/inbox/).
+- **Usage data:** once a day Keymotion sends which features were used and
+  which errors came up, with a device number made for your computer that
+  doesn't know your name. In the EU, the EEA, Switzerland and the UK it asks
+  first, with two equal buttons, and counts nothing before you say yes;
+  elsewhere it's on after a card has told you so once, with **Turn off
+  sending**. **Settings › About** shows your device number, has the switch,
+  and lists the last 100 items sent, exactly as they left your computer. It
+  never sends your keys, text, files or window names. See the
+  [privacy policy](https://cebersaban44-rgb.github.io/keymotion/about/privacy/#usage-data).
+- **Usage data counts keyboards too** (while it's on): which keyboards were
+  seen (their USB ids, firmware, connection, name and a fingerprint of how
+  Windows describes the model), which features the keyboard you use can use
+  and why not the others, a feature you couldn't use and why, and each test
+  guide answer. See the [privacy policy](https://cebersaban44-rgb.github.io/keymotion/about/privacy/#usage-data).
+- **AJAZZ AK980 V2 PRO:** the keyboard that calls itself "AJAZZ
+  AK980 V2 PRO" over USB is another keyboard than the AK980 PRO, with the
+  same set of commands as firmware 3.01. Over the USB cable, Keymotion now
+  works with it: lighting effects and per-key color, live lighting, key
+  mapping on both layers, macros, pictures on the screen, the clock and the
+  battery level. As on every keyboard new to Keymotion, its writes stay
+  locked until the test guide opens them (above), and Keymotion takes the
+  same care as on firmware 3.01: a backup before it can write
+  and every save read back.
+  If the keyboard doesn't say how many frames its screen takes, Keymotion
+  uploads still pictures only; if it says it is waiting for a firmware
+  update, Keymotion only reads it.
+  Over its 2.4 GHz receiver and Bluetooth, Keymotion sends nothing. Thanks to
+  [@MrFancyBugg](https://github.com/MrFancyBugg) for sending its details.
+- **Test guide on the AK980 V2 PRO:** the optional test guide is offered on
+  it too. The card and the top of the guide name the keyboard and its
+  firmware, and each keyboard keeps its own answers, so an AK980 PRO and an
+  AK980 V2 PRO never mix.
+- **A 2.4 GHz receiver on its own:** when what you plugged in looks like a
+  2.4 GHz receiver Keymotion doesn't know, the **We don't know this keyboard
+  yet** card says to connect the keyboard with its USB cable and, if it has a
+  connection switch, set it to USB; **Send details** notes that it looks like
+  a receiver.
+
+### Changed
+
+- **Connection hints for any keyboard:** where Keymotion asks you to connect
+  the cable (to save, to sync the clock, on locked pages, on the welcome
+  page), it no longer says to move "the switch on the back to the middle",
+  which is the AK980 PRO's. It says to connect the USB cable and set the
+  keyboard's connection switch, if it has one, to USB; the welcome page adds
+  where it is on the AK980 PRO, and the drawing under it is now **Connection
+  switch**.
+- **Keyboards new to Keymotion open through the test guide:** keyboards on AJAZZ's newer firmware and the AK980 V2 PRO now open like
+  every keyboard new to Keymotion: the test guide opens what Keymotion does
+  with them, one feature at a time. With no keyboard
+  connected, the welcome page shows **Keyboards**: AJAZZ, AULA, EPOMAKER and
+  other brands on the same platform; **About your keyboard** opens the page
+  on plugging yours in.
+- **Screen cards that stay true (AK980 PRO):** when Keymotion closes with one
+  of its live cards on the screen and the keyboard on the cable, it sets the
+  keyboard's clock, which turns the screen to its clock page; only the clock,
+  nothing written for good, never over your own picture. The focus timer's
+  card says when the block ends (**Ends 14:25**) and an agent's **Done** card
+  when the task ended, so a card seen later still says something true.
+- **"While held" macros:** no longer offered on the AK980 PRO with
+  firmware 1.06, which keeps playing such a macro until the key is pressed again,
+  which is what **Until pressed again** does; a key already set to it says
+  so under **Playback**.
+- **F13 to F24:** Key mapping says they don't work over the AK980 PRO's
+  cable, only over 2.4 GHz and Bluetooth, where tools such as AutoHotkey can
+  use them.
+- **Other brands' receivers:** a 2.4 GHz receiver counts as the AK980 PRO's
+  only when it gives the AK980 PRO's name. Other brands use the same USB ID
+  for their receivers; they no longer show as the AK980 PRO's receiver and get
+  the **We don't know this keyboard yet** card, with **Send details**, instead.
+  Keymotion never sent anything to them.
+
+### Fixed
+
+- **The new windows with the keyboard and a screen reader:** the usage data
+  question, the report window, **Your reports**, **What was sent** and
+  **Delete my data** now take focus when they open, keep it inside while
+  open (the page and the corner cards behind are out of reach), and give it
+  back to the button that opened them when they close; so does the test
+  guide. Escape no longer throws away a report you've started writing
+  (**Cancel** still does), the report window says which step it is on, a
+  wrong e-mail address is read out and its field takes focus, and errors on
+  the Screen page and in backups are read out as they appear.
+- **Saving macros while live lighting is on (AK980 PRO):** the save no
+  longer fails with "The keyboard couldn't confirm the changes". Live
+  lighting (music mode, agent lights and the like) pauses for a few seconds
+  while the macros are saved and comes back by itself.
+- **A key held by a playing macro:** before saving keys or macros to the
+  AK980 PRO, Keymotion checks that Windows doesn't see Ctrl, Shift, Alt or
+  Win held down. If it does, a macro may still be playing on the keyboard:
+  the save bar says how to stop it and offers **Save anyway**. If a key
+  stays held, the help pages say to move the connection switch to 2.4G and
+  back.
+- **Macro recorder:** the Windows key, and keys pressed together with it,
+  are no longer recorded, as the page says.
+- **One error message, with what to do:** an action that fails says so once,
+  where you did it (the save bar at the bottom, a card, a dialog, a page's
+  message), with what to try; an unexpected error has **Report the problem**
+  right there instead of a second card in the corner. The corner card is
+  left for a click that has no place to say it, such as **Show in folder**.
+- **Macro memory (firmware 3.01):** the Macros page no longer counts with a
+  fixed 512 bytes. It uses the memory the keyboard reports, up to one flash
+  page (624 bytes on firmware 3.01), so a macro can have up to 155 steps
+  there; a keyboard that reports less gets less.
+- **A second keyboard of the same model (firmware 3.01):** Keymotion now
+  backs up a keyboard again before writing to it whenever it holds other
+  keys, colors or macros than Keymotion last saw on that model, as a second
+  keyboard or changes made in AJAZZ's tool do. Before, only the first
+  keyboard of a model got a backup. Connection lists it as **When its
+  settings were different**.
+- **Per-app profiles after changes in AJAZZ's tool (firmware 3.01):** before a
+  written switch Keymotion reads the keyboard's keys and macros again, so
+  going back puts back what the keyboard really held.
+- **AJAZZ's advanced keys (firmware 3.01):** keys set up in AJAZZ's web tool
+  as advanced keys (Mod-Tap, Toggle or SOCD, for example) no longer stop
+  Keymotion from saving anything to the keyboard. Keymotion leaves those keys
+  as they are.
+- **Per-key color (firmware 3.01):** saving or restoring per-key colors leaves
+  the places of the keyboard's color table that belong to no key as the
+  keyboard holds them, as AJAZZ's own tool does. Before, Keymotion cleared
+  them.
+
+### Security
+
+- **Firmware update mode:** Keymotion never sends the byte sequences that
+  switch a keyboard's chip to its firmware update mode, not even inside
+  colors or macros. AJAZZ's own tool lists one more such sequence, for
+  another chip; Keymotion now refuses that one too, on every keyboard.
+- **Backup and profile files:** a backup or profile file made to crash
+  Keymotion could do so when you chose it under **Restore from a backup** or
+  Profiles › **Import**. A flaw in serde_json, the library that reads JSON,
+  let the file's data nest deeper than the library's own limit
+  (RUSTSEC-2026-0650). Keymotion now uses serde_json 1.0.157, which turns
+  such a file down with an error. Keymotion had not saved anything from the
+  file before the crash, and the crash revealed nothing. The library's two
+  other December advisories (RUSTSEC-2026-0649, RUSTSEC-2026-0659) are about
+  code Keymotion doesn't use; the update covers them too, and replaces serde
+  1.0.229, which was withdrawn from crates.io.
+
 ## [1.3.1] - 2026-12-04
 
 Two fixes, and the app's framework is up to date.
@@ -506,7 +758,8 @@ The first release. It supports the AJAZZ AK980 PRO on Windows.
   something goes wrong, the supported keyboards and the ones that could come
   next, and pages for developers. Settings › About opens it.
 
-[Unreleased]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.3.1...develop
+[Unreleased]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.4.0...develop
+[1.4.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.4.0
 [1.3.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.1
 [1.3.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.0
 [1.2.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.2.1

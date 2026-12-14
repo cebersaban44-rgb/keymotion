@@ -31,7 +31,24 @@ export function macroBytes(raw: string): { bytes: number; limit: number } | null
   return m ? { bytes: Number(m[1]), limit: Number(m[2]) } : null;
 }
 
+/** "… may be playing on the keyboard (Ctrl, Shift)": the keys named. */
+export function stuckKeys(raw: string): string | null {
+  const m = /may be playing on the keyboard \(([^)]+)\)/i.exec(raw);
+  return m ? m[1]!.trim() : null;
+}
+
 const RULES: Rule[] = [
+  // A survey answer (messages/mod.rs `answer`): stable codes, first, since
+  // "survey offline: …" carries the network's own words ("timed out").
+  [/^survey offline\b/i, "err.survey.offline"],
+  [/^survey busy\b/i, "err.survey.busy"],
+  [/^survey closed\b/i, "err.survey.closed"],
+  [/^survey other account\b/i, "err.survey.otherAccount"],
+  [/^survey too many\b/i, "err.survey.tooMany"],
+  [/^survey (unknown|options|refused)\b/i, "err.survey.failed"],
+  // "04 xx": a modifier key looked held before a keymap or macro write
+  // (device.rs `STUCK_KEYS`); nothing was written.
+  [/a key looks held, so nothing was written/i, "err.stuckKey", (raw) => ({ keys: stuckKeys(raw) ?? "Ctrl" })],
   // A keyboard of AJAZZ's "AA" family (aa.rs, kb_core::aa): first, since
   // their texts carry the driver's own errors after a colon.
   [/the restore stopped while writing/i, "err.aa.restoreStopped"],
@@ -72,11 +89,20 @@ const RULES: Rule[] = [
   [/not with the keyboard simulator/i, "err.sim.start"],
   // Writes refused before anything was sent (device.rs `WriteBlock`).
   [/more than one keyboard on the usb cable/i, "err.several"],
+  [/paused remotely for now/i, "err.paused"],
+  // A model nobody tried: this way of writing waits for the test guide
+  // (trial.rs). Its step is the backend's `UnlockStep`.
+  [/not tried on this keyboard yet/i, "err.notTried"],
   [/another program is using the keyboard \(ajazz-driver\)/i, "err.conflict.ajazz"],
   [/another program is using the keyboard \(signalrgb\)/i, "err.conflict.signalrgb"],
   [/another program is using the keyboard \(openrgb\)/i, "err.conflict.openrgb"],
   [/another program is using the keyboard \(kb-cli\)/i, "err.conflict.kb"],
   [/untested keyboard firmware/i, "err.untested"],
+  // The 2.4 GHz receiver (receiver.rs).
+  [/does not answer through the 2\.4 ghz receiver/i, "err.rx.silent"],
+  [/not available over the 2\.4 ghz receiver/i, "err.rx.notOffered"],
+  [/behind the 2\.4 ghz receiver is not this model/i, "err.rx.other"],
+  [/too many writes through the 2\.4 ghz receiver/i, "err.rx.tooMany"],
   [/write cancelled by the user/i, "err.cancelled"],
   // Profiles and profile files (profiles.rs). A load's own failure reads
   // "profile part failed (keymap): …" and falls through to its cause.
@@ -104,6 +130,9 @@ const RULES: Rule[] = [
   [/echoed different data|checksum|read back differs from what was written/i, "err.verify"],
   // "AA": "no answer to command 0x13", "only 32 of 64 bytes were written".
   [/refused|no valid echo|stayed busy|timed? ?out|status 0x|no answer to command|bytes were written/i, "err.noAnswer"],
+  // A file or folder (Rust's "… (os error 5)"), not the keyboard: a settings
+  // file Windows wouldn't let Keymotion write isn't "can't reach the keyboard".
+  [/\(os error \d+\)/i, "err.save"],
   // "AA": "channel not usable: …" (the keyboard went away).
   [
     /no keyboard|not connected|no command channel|disconnected|unavailable|no device|not found|access denied|channel not usable/i,
@@ -116,6 +145,9 @@ const RULES: Rule[] = [
  *  taken, a wrong file): the log records them as warnings ("action
  *  refused"), so real errors stand out in the diagnostics. */
 export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
+  "err.notTried",
+  "err.stuckKey",
+  "err.paused",
   "err.aa.reopenLater",
   "err.aa.otherKeyboard",
   "err.aa.notSane",
@@ -160,6 +192,13 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.tooLarge",
   "err.badFile",
   "err.noKeyboard",
+  // A survey answer that waits for the connection, the service, a new day,
+  // or can't be given any more from here.
+  "err.survey.offline",
+  "err.survey.busy",
+  "err.survey.closed",
+  "err.survey.otherAccount",
+  "err.survey.tooMany",
 ]);
 
 /** The message for a backend error text, and its numbers. */
@@ -168,4 +207,13 @@ export function errorRule(raw: string): { key: MessageKey; vars?: MessageVars } 
   if (!hit) return { key: "err.generic" };
   const vars = hit[2]?.(raw);
   return vars ? { key: hit[1], vars } : { key: hit[1] };
+}
+
+/** What a failed action's own line offers for reporting: the backend's
+ *  text when the error was unexpected (its "Report the problem" link sends
+ *  it), nothing for an expected one (a busy keyboard, a refusal, a wrong
+ *  file). Said where the user acted, an error never also raises the
+ *  corner card (lib/errors.ts `inlineError`). */
+export function reportText(raw: string): string | null {
+  return EXPECTED.has(errorRule(raw).key) ? null : raw;
 }

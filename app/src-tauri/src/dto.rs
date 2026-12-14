@@ -158,8 +158,152 @@ pub struct Battery {
     pub read_at_ms: u64,
 }
 
+/// Whether the keyboard behind the 2.4 GHz receiver answers (receiver.rs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum ReceiverLink {
+    /// Not asked yet, or asking now.
+    Checking,
+    /// It answered: on the radio.
+    Answering,
+    /// No answer, twice: off, out of reach, or on another connection.
+    Silent,
+}
+
+/// How long the keyboard waits without a key press before it sleeps (the
+/// settings page, `04 17`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum SleepTime {
+    #[serde(rename = "never")]
+    Never,
+    #[serde(rename = "1min")]
+    OneMinute,
+    #[serde(rename = "5min")]
+    FiveMinutes,
+    #[serde(rename = "30min")]
+    ThirtyMinutes,
+}
+
+/// The keyboard's own settings (the "04 xx" settings page, `04 17`): stored
+/// on the keyboard, in force on every connection, with Keymotion closed too.
+/// The keyboard cannot report them; the page is always written whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KeyboardSettings {
+    pub sleep: SleepTime,
+    /// 1–5; 1 is the quickest (2–3 ms on the cable, AJAZZ's driver says).
+    pub response_level: u8,
+    pub lock_windows_key: bool,
+    pub lock_alt_f4: bool,
+    pub lock_alt_tab: bool,
+}
+
+impl KeyboardSettings {
+    /// What AJAZZ's driver shows on a fresh install: 5 min, level 2,
+    /// nothing locked. The card starts there when nothing was written yet.
+    pub fn driver_default() -> Self {
+        Self::from_protocol(&kb_protocol::sonix::settings::KeyboardSettings::driver_default())
+    }
+
+    pub fn to_protocol(self) -> kb_protocol::sonix::settings::KeyboardSettings {
+        use kb_protocol::sonix::settings::Sleep;
+        kb_protocol::sonix::settings::KeyboardSettings {
+            sleep: match self.sleep {
+                SleepTime::Never => Sleep::Never,
+                SleepTime::OneMinute => Sleep::OneMinute,
+                SleepTime::FiveMinutes => Sleep::FiveMinutes,
+                SleepTime::ThirtyMinutes => Sleep::ThirtyMinutes,
+            },
+            response_level: self.response_level,
+            lock_windows_key: self.lock_windows_key,
+            lock_alt_f4: self.lock_alt_f4,
+            lock_alt_tab: self.lock_alt_tab,
+        }
+    }
+
+    pub fn from_protocol(s: &kb_protocol::sonix::settings::KeyboardSettings) -> Self {
+        use kb_protocol::sonix::settings::Sleep;
+        Self {
+            sleep: match s.sleep {
+                Sleep::Never => SleepTime::Never,
+                Sleep::OneMinute => SleepTime::OneMinute,
+                Sleep::FiveMinutes => SleepTime::FiveMinutes,
+                Sleep::ThirtyMinutes => SleepTime::ThirtyMinutes,
+            },
+            response_level: s.response_level,
+            lock_windows_key: s.lock_windows_key,
+            lock_alt_f4: s.lock_alt_f4,
+            lock_alt_tab: s.lock_alt_tab,
+        }
+    }
+}
+
+/// What Keymotion last wrote to a keyboard's settings page (per record id),
+/// the only record of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StoredKeyboardSettings {
+    pub settings: KeyboardSettings,
+    /// When this computer wrote them and the keyboard confirmed the page
+    /// (Unix ms). `None`: they came from a backup file and were not written
+    /// from here since, so the keyboard may hold others.
+    #[ts(type = "number | null")]
+    pub written_ms: Option<u64>,
+}
+
+/// Where the settings the card shows come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum KeyboardSettingsSource {
+    /// Written from this computer; the keyboard confirmed the page.
+    Written,
+    /// From a backup file, not written from here since.
+    Backup,
+    /// Nothing recorded: AJAZZ's defaults, which the keyboard may not hold.
+    Default,
+}
+
+/// The keyboard settings card's state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KeyboardSettingsState {
+    pub settings: KeyboardSettings,
+    pub source: KeyboardSettingsSource,
+    #[ts(type = "number | null")]
+    pub written_ms: Option<u64>,
+}
+
+impl KeyboardSettingsState {
+    pub fn of(stored: Option<&StoredKeyboardSettings>) -> Self {
+        match stored {
+            Some(s) => Self {
+                settings: s.settings,
+                source: if s.written_ms.is_some() {
+                    KeyboardSettingsSource::Written
+                } else {
+                    KeyboardSettingsSource::Backup
+                },
+                written_ms: s.written_ms,
+            },
+            None => Self {
+                settings: KeyboardSettings::driver_default(),
+                source: KeyboardSettingsSource::Default,
+                written_ms: None,
+            },
+        }
+    }
+}
+
 /// A keyboard that looks like a SONiX or AJAZZ one but isn't supported yet
-/// (kb_core `unknown_keyboards`): the UI offers "Request support".
+/// (kb_core `unknown_keyboards`): the UI offers "Request support" (card A,
+/// plan Konu 3.1). Everything comes from what Windows reports, apart from
+/// `identity`, read only when the user asked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -168,12 +312,75 @@ pub struct UnsupportedKeyboard {
     pub id: String,
     /// The name the keyboard reports, when it has one.
     pub name: Option<String>,
+    /// Its firmware as people read it ("1.19"; over a receiver, the
+    /// receiver's own).
+    pub firmware: String,
+    /// It looks like a 2.4 GHz receiver.
+    pub receiver: bool,
+    /// AJAZZ's own name for it, when AJAZZ's list knows its ids and name
+    /// (the recognition table, Konu 3.5).
+    pub ajazz_name: Option<String>,
+    /// AJAZZ's list knows it, or "AJAZZ" or one of its keyboards' names is
+    /// in its name; otherwise it may be another brand's.
+    pub ajazz: bool,
+    /// Its command collection has the "AA" layout: Keymotion may read its
+    /// identity if the user says so (Konu 3.4).
+    pub aa_shaped: bool,
+    /// The identity read on the user's request.
+    pub identity: Option<IdentityInfo>,
+    /// The identity was asked for and the keyboard didn't answer.
+    pub identity_failed: bool,
+    /// SHA-256 of what Windows reports about it (catch.rs `fingerprint`):
+    /// the same model on the same firmware gives the same value.
+    pub fingerprint: String,
 }
 
-impl UnsupportedKeyboard {
-    pub fn from_unknown(k: &kb_core::UnknownKeyboard) -> Self {
-        Self { id: k.key(), name: k.name().map(str::to_string) }
-    }
+/// What an "AA"-shaped keyboard said about itself (its `10` reply), read
+/// on the user's request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct IdentityInfo {
+    pub model_code: u16,
+    pub maker_code: u16,
+    pub vid: u16,
+    pub pid: u16,
+    pub firmware: String,
+    pub screen: bool,
+    pub frame_limit: u16,
+    pub firmware_status: u8,
+    /// AJAZZ's name for the model code, when its list has it.
+    pub ajazz_name: Option<String>,
+    /// The maker the maker code stands for ("AJAZZ"), when known.
+    pub maker: Option<String>,
+}
+
+/// A keyboard on the cable nobody tried Keymotion with yet, or on a
+/// firmware nobody tried (cards B and C, plan Konu 4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TrialInfo {
+    pub standing: crate::trial::Standing,
+    /// Model and firmware, "ajazz-ak980-v2-pro@1.29": what the answers and
+    /// unlocks are kept under.
+    pub key: String,
+    /// Ways of writing open: all of them unless the model is untested.
+    pub open: Vec<kb_features::UnlockStep>,
+    /// Steps answered "Didn't work" on this keyboard.
+    pub failed: Vec<kb_features::UnlockStep>,
+    /// The step the guide shows now, open for the session.
+    pub trying: Option<kb_features::UnlockStep>,
+}
+
+/// One feature on a keyboard: usable, or why not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FeatureState {
+    pub id: kb_features::FeatureId,
+    /// `None`: usable.
+    pub reason: Option<kb_features::Reason>,
 }
 
 /// A crash note from an earlier run, offered once for reporting.
@@ -234,9 +441,10 @@ pub enum MacroBudgetRule {
     /// "04 xx": `(steps + slots) × 8` bytes within `MacrosState.budget`.
     #[serde(rename = "ff13")]
     Ff13,
-    /// "AA": `(steps + slots) × 4` bytes within 512.
-    #[serde(rename = "aa512")]
-    Aa512,
+    /// "AA": `(steps + slots) × 4` bytes within `DeviceReport.macroBytes`
+    /// (512 until the keyboard reported).
+    #[serde(rename = "aa")]
+    Aa,
 }
 
 /// What a screen upload may hold on this keyboard.
@@ -260,6 +468,9 @@ pub struct KeyActionSupport {
     pub disabled: bool,
     /// A macro that plays while its key is held.
     pub hold_macro: bool,
+    /// The keyboard takes that mode but plays it until the key is pressed
+    /// again (firmware 1.06): a key set to it says so.
+    pub hold_macro_broken: bool,
     /// The double-click mouse action.
     pub double_click: bool,
 }
@@ -380,6 +591,9 @@ pub enum KeyboardBackupReason {
     FirstConnect,
     /// Before a restore.
     BeforeRestore,
+    /// The keyboard held other keys, colours or macros than Keymotion last
+    /// saw on its model: another keyboard, or changes made elsewhere.
+    Changed,
 }
 
 /// A backup of an "AA" keyboard's settings (`keyboard_backups`).
@@ -464,8 +678,14 @@ pub struct DeviceReport {
     /// Battery level (%).
     pub battery: Option<u8>,
     pub charge: Option<ChargeState>,
-    /// Frames its screen takes (the "AA" `tftMaxFrames`).
+    /// Frames an upload to its screen may hold: the "AA" `tftMaxFrames`,
+    /// at most 140; 1 (a still picture) when a firmware other than 769
+    /// reports none.
     pub screen_max_frames: Option<u32>,
+    /// Bytes of macro memory the macro editor may fill: the "AA"
+    /// keyboard's, at most one flash page after the table
+    /// (`kb_protocol::aa::macros::edit_capacity`).
+    pub macro_bytes: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -516,8 +736,20 @@ pub struct KeyboardInfo {
     pub ble_address: Option<String>,
     /// Bluetooth only: the paired keyboard says it is connected right now.
     pub ble_connected: bool,
+    /// 2.4 GHz receiver only: whether the keyboard behind it answers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub link: Option<ReceiverLink>,
     pub battery: Option<Battery>,
     pub geometry: Option<GeometryInfo>,
+    /// On the cable, a keyboard nobody tried yet or on a new firmware:
+    /// where it stands and what is open (catch.rs `trial_info`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub trial: Option<TrialInfo>,
+    /// Every feature of the registry: usable, or why not (catch.rs
+    /// `feature_states`; the "reason" code).
+    pub feature_states: Vec<FeatureState>,
 }
 
 impl KeyboardInfo {
@@ -547,7 +779,7 @@ impl KeyboardInfo {
             model_id: m.id.clone(),
             protocol: protocol.into(),
             record_id: k.record_id(),
-            limits: crate::driver::family::limits(protocol, device.as_ref()),
+            limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref()),
             battery_over_usb: crate::driver::family::battery_over_usb(protocol),
             device,
             aa_status: None,
@@ -567,24 +799,56 @@ impl KeyboardInfo {
             has_display_channel: k.display.is_some(),
             ble_name: k.ble.as_ref().map(|b| b.name.clone()),
             ble_address: k.ble.as_ref().map(|b| b.address_text.clone()),
-            ble_connected: k.connection == ConnectionKind::Bluetooth && k.ble.as_ref().is_some_and(|b| b.connected),
+            // Windows' "connected" property, by its events (kb-transport
+            // `PairedWatch`). Without a paired entry to ask, its HID
+            // collections tell: Windows lists them only while connected.
+            ble_connected: k.connection == ConnectionKind::Bluetooth
+                && k.ble.as_ref().map_or(k.standard_collections > 0, |b| b.connected),
+            link: None,
             battery,
             geometry: m.geometry.as_ref().map(GeometryInfo::from_model),
+            trial: None,
+            feature_states: Vec::new(),
         }
     }
 
+    /// In use now: on the cable, over the 2.4 GHz receiver while the
+    /// keyboard answers behind it, or over Bluetooth while Windows sees it
+    /// connected. A paired keyboard that is away (another channel, asleep,
+    /// off), or one that doesn't answer behind the receiver, is listed too,
+    /// but is not here.
+    pub fn present(&self) -> bool {
+        match self.connection {
+            Connection::Usb => true,
+            Connection::Dongle => self.link == Some(ReceiverLink::Answering),
+            Connection::Bluetooth => self.ble_connected,
+        }
+    }
+
+    /// Its connection as usage data counts it (Konu 5b.5), while present.
+    pub fn usage_connection(&self) -> Option<crate::usage::tally::Connection> {
+        use crate::usage::tally::Connection as C;
+        self.present().then_some(match self.connection {
+            Connection::Usb => C::Usb,
+            Connection::Dongle => C::Dongle,
+            Connection::Bluetooth => C::Bluetooth,
+        })
+    }
+
     /// Which entry the app shows when it sees the keyboard more than one
-    /// way, lowest first: the cable; Bluetooth while the keyboard says it
-    /// is connected; the 2.4 GHz receiver, which shows up whether or not a
-    /// keyboard is on behind it (nothing is sent to it yet, so nothing
-    /// tells); Bluetooth not known to be connected. The tray follows it, and
-    /// the UI's `useActiveKeyboard` (lib/store.ts) does the same.
+    /// way, lowest first: the cable; the 2.4 GHz receiver while the
+    /// keyboard answers behind it, or Bluetooth while the keyboard says it
+    /// is connected; the receiver not asked yet; the receiver the keyboard
+    /// does not answer behind; Bluetooth not known to be connected. The
+    /// tray follows it, and the UI's `useActiveKeyboard` (lib/store.ts) does
+    /// the same.
     pub fn focus_rank(&self) -> u8 {
-        match (self.connection, self.ble_connected) {
-            (Connection::Usb, _) => 0,
-            (Connection::Bluetooth, true) => 1,
-            (Connection::Dongle, _) => 2,
-            (Connection::Bluetooth, false) => 3,
+        match (self.connection, self.ble_connected, self.link) {
+            (Connection::Usb, ..) => 0,
+            (Connection::Dongle, _, Some(ReceiverLink::Answering)) | (Connection::Bluetooth, true, _) => 1,
+            (Connection::Dongle, _, None | Some(ReceiverLink::Checking)) => 2,
+            (Connection::Dongle, _, Some(ReceiverLink::Silent)) => 3,
+            (Connection::Bluetooth, false, _) => 4,
         }
     }
 }
@@ -623,7 +887,8 @@ mod tests {
 
     #[test]
     fn a_receiver_does_not_hide_a_connected_bluetooth_keyboard() {
-        let receiver = collection(0xFEFE, 0xFF60, Bus::Usb);
+        let receiver =
+            HidInterface { product: Some("AJAZZ AK980 PRO 2.4G".into()), ..collection(0xFEFE, 0xFF60, Bus::Usb) };
         let bluetooth = collection(0xFEFE, 0x0001, Bus::Bluetooth);
         let peer = |connected| BlePeer {
             name: "AK980 PRO-1".into(),
@@ -637,7 +902,17 @@ mod tests {
         // Bluetooth paired but not connected: the keyboard may well be on
         // the receiver.
         assert_eq!(shown(&[receiver.clone(), bluetooth.clone()], &[peer(false)]), Connection::Dongle);
-        assert_eq!(shown(&[receiver.clone(), bluetooth], &[]), Connection::Dongle);
+        // No paired entry to ask (not listed yet): Windows lists the
+        // Bluetooth collections only while the keyboard is connected
+        // (measured 2026-12-12), so they tell.
+        assert_eq!(shown(&[receiver.clone(), bluetooth], &[]), Connection::Bluetooth);
+        // Paired, not connected, nothing else: still shown, as not connected,
+        // but not in use: no keyboard for the usage data and the agents.
+        assert_eq!(shown(&[], &[peer(false)]), Connection::Bluetooth);
+        let away = KeyboardInfo::from_detected(&kb_core::detect(&[], &[peer(false)])[0], None, None);
+        assert!(!away.present() && away.usage_connection().is_none());
+        let on = KeyboardInfo::from_detected(&kb_core::detect(&[], &[peer(true)])[0], None, None);
+        assert_eq!(on.usage_connection(), Some(crate::usage::tally::Connection::Bluetooth));
         // The cable comes first, whatever else is there.
         let cable = HidInterface { product: Some("AK980 PRO".into()), ..collection(0x8009, 0xFF13, Bus::Usb) };
         assert_eq!(shown(&[receiver, cable], &[peer(true)]), Connection::Usb);
@@ -645,7 +920,8 @@ mod tests {
 
     #[test]
     fn an_ff13_keyboard_reports_todays_limits() {
-        let cable = HidInterface { product: Some("AK980 PRO".into()), ..collection(0x8009, 0xFF13, Bus::Usb) };
+        let cable =
+            HidInterface { product: Some("AK980 PRO".into()), release: 0x0106, ..collection(0x8009, 0xFF13, Bus::Usb) };
         let found = kb_core::detect(&[cable], &[]);
         let info = KeyboardInfo::from_detected(&found[0], None, None);
         assert_eq!(info.protocol, KeyboardProtocol::SonixFf13);
@@ -656,10 +932,18 @@ mod tests {
         assert_eq!((l.brightness, l.speed), (LevelRange { min: 0, max: 5 }, LevelRange { min: 0, max: 5 }));
         assert_eq!(l.macro_budget, MacroBudgetRule::Ff13);
         assert_eq!(l.screen, ScreenFrameLimits { max_frames: 140, proven_frames: 135, page_ms: 145 });
-        assert_eq!(l.key_actions, KeyActionSupport { disabled: true, hold_macro: true, double_click: true });
+        assert_eq!(
+            l.key_actions,
+            KeyActionSupport { disabled: true, hold_macro: false, hold_macro_broken: true, double_click: true }
+        );
         // One entry per connection, as before: what each mode offers.
         let modes: Vec<(Connection, usize)> = info.modes.iter().map(|m| (m.connection, m.features.len())).collect();
-        assert_eq!(modes, vec![(Connection::Usb, 6), (Connection::Dongle, 0), (Connection::Bluetooth, 1)]);
+        // The cable's seven include the settings page (`options`). Over the
+        // receiver: what the registry offers there (the battery, and the
+        // clock and the effect once verified).
+        let receiver = kb_core::app_capabilities(found[0].model, kb_devices::ConnectionKind::Dongle).len();
+        assert!(receiver >= 1, "the battery is read over the receiver");
+        assert_eq!(modes, vec![(Connection::Usb, 7), (Connection::Dongle, receiver), (Connection::Bluetooth, 1)]);
 
         let json = serde_json::to_value(&info).unwrap();
         assert_eq!(json["protocol"], "sonix-ff13");
@@ -667,7 +951,7 @@ mod tests {
         assert_eq!(json["batteryOverUsb"], false);
         assert_eq!(json["limits"]["macroBudget"], "ff13");
         assert_eq!(json["limits"]["screen"]["maxFrames"], 140);
-        assert_eq!(json["limits"]["keyActions"]["holdMacro"], true);
+        assert_eq!(json["limits"]["keyActions"]["holdMacro"], false);
         assert!(json.get("device").is_none(), "left out when the keyboard reports nothing");
     }
 
@@ -770,6 +1054,8 @@ pub struct TrayTexts {
     pub conn_usb: String,
     pub conn_dongle: String,
     pub conn_bluetooth: String,
+    /// A paired Bluetooth keyboard Windows does not see connected.
+    pub conn_bluetooth_off: String,
     pub focus: String,
     pub focus_start: String,
     pub focus_pause: String,
@@ -824,12 +1110,47 @@ pub struct TrayTexts {
     /// Its line when the app installed the update by itself.
     pub notice_installed_auto: String,
     pub notice_whats_new: String,
+    /// The keyboard's battery is low (15 % or less): the notification's
+    /// title and line (`{model}`, `{n}`).
+    #[serde(default = "default_battery_low_title")]
+    pub battery_low_title: String,
+    #[serde(default = "default_battery_low_body")]
+    pub battery_low_body: String,
+    /// Almost empty (5 % or less).
+    #[serde(default = "default_battery_empty_title")]
+    pub battery_empty_title: String,
+    #[serde(default = "default_battery_empty_body")]
+    pub battery_empty_body: String,
+    /// Added to the icon's tooltip while the battery is low. `{n}`.
+    #[serde(default = "default_battery_low_tooltip")]
+    pub battery_low_tooltip: String,
     /// Keyboard models' names in the UI language, by model id, for the
     /// models sold under another name there (Chinese: 黑爵 AK980 V2（带屏版）).
     /// A model not listed keeps its model file's name.
     #[serde(default)]
     #[ts(type = "Record<string, string>")]
     pub model_names: std::collections::BTreeMap<String, String>,
+    /// The inbox's line ("Inbox"; the unread count follows in brackets).
+    /// Without it, the backend's own word in `locale` (messages/texts.rs).
+    #[serde(default)]
+    #[ts(optional)]
+    pub inbox: Option<String>,
+}
+
+fn default_battery_low_title() -> String {
+    "Keyboard battery low".into()
+}
+fn default_battery_low_body() -> String {
+    "{model}: {n}%. Plug in the cable to charge it.".into()
+}
+fn default_battery_empty_title() -> String {
+    "Keyboard battery almost empty".into()
+}
+fn default_battery_empty_body() -> String {
+    "{model}: {n}%. Plug in the cable.".into()
+}
+fn default_battery_low_tooltip() -> String {
+    "keyboard battery {n}%".into()
 }
 
 /// Until the UI has sent its words (a start with Windows, before the page
@@ -845,6 +1166,7 @@ impl Default for TrayTexts {
             conn_usb: s("USB cable"),
             conn_dongle: s("2.4 GHz receiver"),
             conn_bluetooth: s("Bluetooth"),
+            conn_bluetooth_off: s("Bluetooth: not connected"),
             focus: s("Focus timer"),
             focus_start: s("Start"),
             focus_pause: s("Pause"),
@@ -885,7 +1207,13 @@ impl Default for TrayTexts {
             notice_installed_title: s("Keymotion {version} installed"),
             notice_installed_auto: s("It updated by itself while the computer wasn't in use."),
             notice_whats_new: s("What's new"),
+            battery_low_title: default_battery_low_title(),
+            battery_low_body: default_battery_low_body(),
+            battery_empty_title: default_battery_empty_title(),
+            battery_empty_body: default_battery_empty_body(),
+            battery_low_tooltip: default_battery_low_tooltip(),
             model_names: Default::default(),
+            inbox: None,
         }
     }
 }
@@ -2131,6 +2459,10 @@ pub struct PomodoroCard {
     /// Summary: every round was done, the long break included.
     pub complete: bool,
     pub ended_ms: f64,
+    /// When the phase ends if it runs on (Unix ms): the card says it, so a
+    /// card left on the screen stays true (Konu 7.2b). 0: not running (a
+    /// paused timer asks for a new card when it resumes).
+    pub ends_ms: f64,
 }
 
 // ------------------------------------------------------------ system gauges
@@ -2338,6 +2670,23 @@ pub struct MusicSettings {
     pub pause_in_games: bool,
     /// Light brightness in the keyboard's own steps, 1–5.
     pub brightness: u8,
+    /// The sound output the lights follow, by Windows' id; `None`: the one
+    /// Windows uses (it follows a switch). While the chosen one is not
+    /// there, the one Windows uses is heard.
+    pub output: Option<String>,
+}
+
+/// A sound output music mode can follow (`music_outputs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MusicOutput {
+    /// Windows' id: what `MusicSettings.output` takes.
+    pub id: String,
+    /// The name Windows shows ("Speakers (Realtek Audio)").
+    pub name: String,
+    /// The one Windows uses now.
+    pub default: bool,
 }
 
 impl Default for MusicSettings {
@@ -2354,6 +2703,7 @@ impl Default for MusicSettings {
             silence: MusicSilence::default(),
             pause_in_games: true,
             brightness: 4,
+            output: None,
         }
     }
 }

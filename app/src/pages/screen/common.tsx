@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom";
 import type { ScreenItem } from "../../bindings/ScreenItem";
 import { Field } from "../../components/controls";
+import { ErrorText } from "../../components/ErrorText";
 import { decimal, percent, tNow, useT, type MessageKey } from "../../lib/i18n";
 import { useLive } from "../../lib/live";
 import { useAaKeyboard, useAaOnCable, useWriteBlock } from "../../lib/aa";
@@ -30,7 +31,7 @@ import {
   uploadSeconds,
   type Prepared,
 } from "../../lib/screenImport";
-import { friendlyError } from "../../lib/errors";
+import { inlineError, type InlineError } from "../../lib/errors";
 
 // ---------------------------------------------------------------- helpers
 
@@ -109,7 +110,7 @@ export function DriverBackup({ onDone }: { onDone?: () => void }) {
   const driver = useScreen((s) => s.driver);
   const hasFactory = useHasFactory();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<InlineError | null>(null);
   useEffect(() => {
     if (!hasFactory) useScreen.getState().findDriver();
   }, [hasFactory]);
@@ -123,7 +124,7 @@ export function DriverBackup({ onDone }: { onDone?: () => void }) {
       await useLive.getState().load();
       onDone?.();
     } catch (e) {
-      setError(friendlyError(e, t));
+      setError(inlineError(e, t));
     } finally {
       setBusy(false);
     }
@@ -140,7 +141,11 @@ export function DriverBackup({ onDone }: { onDone?: () => void }) {
         {busy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
         {busy ? t("sc.factory.backingUp") : t("sc.factory.backup")}
       </button>
-      {error && <Hint tone="error">{error}</Hint>}
+      {error && (
+        <Hint tone="error">
+          <ErrorText error={error} />
+        </Hint>
+      )}
     </div>
   );
 }
@@ -305,7 +310,7 @@ export function Hint({ tone, children }: { tone: "warn" | "note" | "usb" | "erro
     );
   const color = tone === "warn" ? "text-warn" : tone === "error" ? "text-danger" : "text-ink-3";
   return (
-    <p className={`flex items-start gap-2 text-[12px] ${color}`}>
+    <p className={`flex items-start gap-2 text-[12px] ${color}`} role={tone === "error" ? "alert" : undefined}>
       {icon}
       {children}
     </p>
@@ -313,16 +318,14 @@ export function Hint({ tone, children }: { tone: "warn" | "note" | "usb" | "erro
 }
 
 /** Frames not proven on this kind of keyboard: past 135 on a "04 xx" one;
- *  on an "AA" one, the limit the keyboard reports. */
+ *  on an "AA" one, the limit the keyboard reports, or a still picture only
+ *  when an untried firmware reports none (one frame). */
 export function UnprovenHint({ frames }: { frames: number }) {
   const t = useT();
   const screen = useScreenLimits();
   if (frames <= screen.provenFrames) return null;
-  return (
-    <Hint tone="note">
-      {screen.provenFrames === 0 ? t("sc.warn.unprovenAa", { max: screen.maxFrames }) : t("sc.warn.unproven")}
-    </Hint>
-  );
+  const aa = screen.maxFrames === 1 ? t("sc.warn.stillOnlyAa") : t("sc.warn.unprovenAa", { max: screen.maxFrames });
+  return <Hint tone="note">{screen.provenFrames === 0 ? aa : t("sc.warn.unproven")}</Hint>;
 }
 
 /** What an upload does to the keyboard's two pages: only the GIF page on a
@@ -512,10 +515,10 @@ export function PreviewPanel({
 }) {
   const t = useT();
   const upload = useScreen((s) => s.upload);
-  const blocked = useWriteBlock();
+  const blocked = useWriteBlock(undefined, "screen.picture");
   const [confirm, setConfirm] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<InlineError | null>(null);
   const finalName = name.trim() || fallbackName;
   const frames = prepared.frames.length;
   const loopMs = loopMsOf(prepared.delaysMs);
@@ -528,7 +531,7 @@ export function PreviewPanel({
       const item = await store();
       onFinished({ kind: "saved", name: finalName, id: item.id });
     } catch (e) {
-      setError(friendlyError(e, t));
+      setError(inlineError(e, t));
     }
   };
 
@@ -544,7 +547,7 @@ export function PreviewPanel({
       onBusy(false);
       onFinished({ kind: "uploaded", name: finalName, seconds: (performance.now() - started) / 1000, id: item.id });
     } catch (e) {
-      setError(friendlyError(e, t));
+      setError(inlineError(e, t));
       setUploading(false);
       onBusy(false);
     }
@@ -624,7 +627,11 @@ export function PreviewPanel({
       <UnprovenHint frames={frames} />
       {!usb && !uploading && <Hint tone="usb">{t("sc.needsUsbShort")}</Hint>}
       {usb && !uploading && blocked && <Hint tone="warn">{blocked}</Hint>}
-      {error && <Hint tone="error">{error}</Hint>}
+      {error && (
+        <Hint tone="error">
+          <ErrorText error={error} />
+        </Hint>
+      )}
 
       <AnimatePresence>
         {confirm && (
@@ -696,9 +703,9 @@ export function LibraryConfirm({ item, onCancel, onConfirm }: { item: ScreenItem
 export function RetryUpload({ item, usb, onDone }: { item: ScreenItem; usb: boolean; onDone?: () => void }) {
   const t = useT();
   const upload = useScreen((s) => s.upload);
-  const blocked = useWriteBlock();
+  const blocked = useWriteBlock(undefined, "screen.picture");
   const [confirm, setConfirm] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<InlineError | null>(null);
   const run = async () => {
     setConfirm(false);
     setError(null);
@@ -706,7 +713,7 @@ export function RetryUpload({ item, usb, onDone }: { item: ScreenItem; usb: bool
       await useScreen.getState().uploadToKeyboard(item, "library");
       onDone?.();
     } catch (e) {
-      setError(friendlyError(e, t));
+      setError(inlineError(e, t));
     }
   };
   return (
@@ -722,7 +729,11 @@ export function RetryUpload({ item, usb, onDone }: { item: ScreenItem; usb: bool
         {upload?.id === item.id ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
         {t("sc.incomplete.action")}
       </button>
-      {error && <Hint tone="error">{error}</Hint>}
+      {error && (
+        <Hint tone="error">
+          <ErrorText error={error} />
+        </Hint>
+      )}
       {/* On the page body: the button may sit in a floating notice. */}
       {createPortal(
         <AnimatePresence>
@@ -758,7 +769,7 @@ export function ConfirmUpload({
   // AJAZZ's old official driver doesn't know an "AA" keyboard's firmware.
   const aa = useAaKeyboard();
   const [acking, setAcking] = useState(false);
-  const [ackError, setAckError] = useState<string | null>(null);
+  const [ackError, setAckError] = useState<InlineError | null>(null);
   const go = async () => {
     if (!clockAtRisk) return onConfirm();
     setAcking(true);
@@ -767,7 +778,7 @@ export function ConfirmUpload({
       await useScreen.getState().ackClockPage();
       onConfirm();
     } catch (e) {
-      setAckError(friendlyError(e, t));
+      setAckError(inlineError(e, t));
       setAcking(false);
     }
   };
@@ -825,7 +836,11 @@ export function ConfirmUpload({
             <Info size={14} className="mt-0.5 shrink-0 text-ink-3" /> {t("sc.wear.hint")}
           </li>
         </ul>
-        {ackError && <Hint tone="error">{ackError}</Hint>}
+        {ackError && (
+          <Hint tone="error">
+            <ErrorText error={ackError} />
+          </Hint>
+        )}
         <div className="flex justify-end gap-2 pt-1">
           <button
             type="button"

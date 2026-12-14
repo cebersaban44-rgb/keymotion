@@ -27,6 +27,7 @@ use kb_core::aa::{AaEffect, AaError, EffectColor, RestoreReport, UsbIdentity};
 use kb_core::color::LedCalibration;
 use kb_core::keymap::LayerMap;
 use kb_core::readback;
+use kb_core::receiver::ReceiverPort;
 use kb_core::sonix::{DisplayPort, FeaturePort, SonixFf13};
 use kb_devices::{InterfaceRole, Model, Protocol};
 use kb_protocol::sonix::keymap::Layer;
@@ -192,6 +193,16 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(d) => Ok(d.write_macros(slots)?),
             Self::Aa(d) => d.write_macros(slots),
+        }
+    }
+
+    /// Store the keyboard settings page (sleep, key response, key locks):
+    /// "04 xx" only, where it was measured (`04 17`); the keyboard echoes
+    /// the page's byte sum, which is checked. **Writes memory.**
+    pub fn write_settings(&mut self, settings: &kb_protocol::sonix::settings::KeyboardSettings) -> Result<()> {
+        match self {
+            Self::Ff13(d) => Ok(d.write_settings(settings)?),
+            Self::Aa(_) => Err(Error::Refused("this keyboard has no known settings page".into())),
         }
     }
 
@@ -402,6 +413,35 @@ impl Ports {
         }
     }
 
+    /// The simulator's paired Bluetooth devices (none for the real ports:
+    /// Windows' events bring those).
+    pub fn sim_peers(&self) -> Vec<kb_core::detect::BlePeer> {
+        match self {
+            Self::Hid(_) => Vec::new(),
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(s) => s.peers(),
+        }
+    }
+
+    /// The simulator's Bluetooth battery level.
+    pub fn sim_battery(&self) -> Option<u8> {
+        match self {
+            Self::Hid(_) => None,
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(s) => s.battery(),
+        }
+    }
+
+    /// The modifier keys Windows sees held now (the stuck-key check before
+    /// an "04 xx" write). The simulator holds none.
+    pub fn held_modifiers(&self) -> Vec<kb_winsys::held::Modifier> {
+        match self {
+            Self::Hid(_) => kb_winsys::held::held_modifiers(),
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(_) => Vec::new(),
+        }
+    }
+
     /// Every HID collection there is now (listed again).
     pub fn interfaces(&mut self) -> Vec<HidInterface> {
         match self {
@@ -447,6 +487,55 @@ impl Ports {
             }
             #[cfg(any(test, feature = "sim"))]
             (Self::Sim(_), Protocol::SonixFf13) => Err(UNEXPECTED_LAYOUT.into()),
+        }
+    }
+
+    /// Open the 2.4 GHz receiver's command collection at `path`, only if
+    /// its report layout is the measured 32-byte one
+    /// (kb_core::receiver::is_command_shape).
+    pub fn open_receiver(&self, path: &str) -> std::result::Result<Box<dyn ReceiverPort>, String> {
+        match self {
+            Self::Hid(Some(hid)) => {
+                let iface = hid.interfaces().into_iter().find(|i| i.path == path).ok_or("receiver unplugged")?;
+                let channel = hid.open(&iface).map_err(|e| e.to_string())?;
+                let desc = channel.report_descriptor().map_err(|e| e.to_string())?;
+                if !kb_core::receiver::is_command_shape(&desc)
+                    || channel.output_limit() != kb_protocol::receiver::WIRE_LEN
+                {
+                    tracing::warn!(shape = ?kb_core::shape::report_shape(&desc), "unexpected receiver layout; not used");
+                    return Err(UNEXPECTED_LAYOUT.into());
+                }
+                Ok(Box::new(channel))
+            }
+            Self::Hid(None) => Err("HID unavailable".into()),
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(s) => s.receiver_port(path),
+        }
+    }
+
+    /// Open the receiver's `FFFF` collection at `path`, read for the notice
+    /// that the keyboard joined the radio. Nothing is ever written to it.
+    pub fn open_receiver_notices(&self, path: &str) -> std::result::Result<Box<dyn ReceiverPort>, String> {
+        match self {
+            Self::Hid(Some(hid)) => {
+                let iface = hid.interfaces().into_iter().find(|i| i.path == path).ok_or("receiver unplugged")?;
+                Ok(Box::new(ReadOnlyChannel(hid.open(&iface).map_err(|e| e.to_string())?)))
+            }
+            Self::Hid(None) => Err("HID unavailable".into()),
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(s) => s.receiver_notices(path),
+        }
+    }
+
+    /// Open an unsupported keyboard's "AA"-shaped command collection at
+    /// `path` only to read its identity (catch.rs): its layout is checked
+    /// first, and the keyboard is not connected as a driven one.
+    pub fn open_identity(&self, path: &str) -> std::result::Result<crate::aa::AaPort, String> {
+        match self {
+            Self::Hid(Some(hid)) => open_aa(hid, path, InterfaceRole::Command).map(|(c, _)| crate::aa::AaPort::new(c)),
+            Self::Hid(None) => Err("HID unavailable".into()),
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(s) => s.command_port(path),
         }
     }
 
@@ -520,6 +609,20 @@ fn open_checked(
     Ok(channel)
 }
 
+/// A collection the app only reads (the receiver's `FFFF` notices): its
+/// writes are refused here, whatever asks.
+struct ReadOnlyChannel(HidChannel);
+
+impl ReceiverPort for ReadOnlyChannel {
+    fn write(&mut self, _: &[u8]) -> kb_core::receiver::Result<usize> {
+        Err(kb_transport::TransportError::Refused("nothing is written to the receiver's FFFF collection").into())
+    }
+
+    fn read(&mut self, timeout: std::time::Duration) -> kb_core::receiver::Result<Option<Vec<u8>>> {
+        self.0.read(timeout)
+    }
+}
+
 /// What the app knows about each command family without asking the
 /// keyboard. The "04 xx" values are the constants the app used before
 /// families existed; the "AA" ones come from the protocol research (notes:
@@ -530,6 +633,10 @@ pub mod family {
     use kb_protocol::sonix::{screen, MAX_LEVEL};
     use std::time::Duration;
 
+    /// "04 xx": the firmware whose "while held" macros play until the key is
+    /// pressed again (the AK980 PRO's 1.06).
+    pub const FF13_HOLD_BROKEN: u16 = 0x0106;
+
     /// "04 xx": measured time per 4 KiB screen page (E1/E4, 2026-11-10).
     pub const FF13_PAGE_MS: u32 = 145;
 
@@ -537,22 +644,37 @@ pub mod family {
     /// speed are the app's own 0–5 scale in every family (a driver maps it
     /// to its keyboard's); the rest is the family's. `device` refines what
     /// the keyboard reports about itself.
-    pub fn limits(protocol: Protocol, device: Option<&DeviceReport>) -> KeyboardLimits {
+    pub fn limits(protocol: Protocol, firmware: Option<u16>, device: Option<&DeviceReport>) -> KeyboardLimits {
+        // "While held" is written as AJAZZ's driver writes it, but firmware
+        // 1.06 plays it until the key is pressed again (Oturum B K4, M5 K2,
+        // 2026-12-12): not offered there. Other "04 xx" firmware is untried
+        // either way and keeps it.
+        let hold_broken = protocol == Protocol::SonixFf13 && firmware == Some(FF13_HOLD_BROKEN);
         let levels = LevelRange { min: 0, max: MAX_LEVEL };
         KeyboardLimits {
             brightness: levels,
             speed: levels,
             macro_budget: match protocol {
                 Protocol::SonixFf13 => MacroBudgetRule::Ff13,
-                Protocol::AjazzAa => MacroBudgetRule::Aa512,
+                Protocol::AjazzAa => MacroBudgetRule::Aa,
             },
             screen: screen_limits(protocol, device),
             key_actions: match protocol {
-                Protocol::SonixFf13 => KeyActionSupport { disabled: true, hold_macro: true, double_click: true },
+                Protocol::SonixFf13 => KeyActionSupport {
+                    disabled: true,
+                    hold_macro: !hold_broken,
+                    hold_macro_broken: hold_broken,
+                    double_click: true,
+                },
                 // "Disabled" is only inferred (`02 00 00 00`), "while held"
                 // is not among the AA macro modes, and a double click is
                 // not documented: hidden until the beta shows otherwise.
-                Protocol::AjazzAa => KeyActionSupport { disabled: false, hold_macro: false, double_click: false },
+                Protocol::AjazzAa => KeyActionSupport {
+                    disabled: false,
+                    hold_macro: false,
+                    hold_macro_broken: false,
+                    double_click: false,
+                },
             },
         }
     }
@@ -605,6 +727,25 @@ pub mod family {
     /// after 23 s of reads. "AA": not measured, no wait.
     pub fn mirror_rest_after_live(protocol: Protocol) -> Option<Duration> {
         (protocol == Protocol::SonixFf13).then_some(FF13_MIRROR_REST)
+    }
+
+    /// How long after the last live frame a macro save waits ("04 xx"). The
+    /// macro session is the only one that does not start with `04 18`, and
+    /// while a live stream keeps the keyboard in its real-time state it
+    /// takes no macro pages (M4, 2026-12-12: the save failed with a byte
+    /// sum of 0 while the agent light streamed, and went through once the
+    /// light was off). The stream pauses for the save; the keyboard leaves
+    /// that state only after a while without commands (see
+    /// [`mirror_rest_after_live`]). "AA": nothing to wait for.
+    pub fn macro_write_after_live(protocol: Protocol) -> Option<Duration> {
+        (protocol == Protocol::SonixFf13).then_some(FF13_MIRROR_REST)
+    }
+
+    /// Setting the clock switches the screen to its clock page: "04 xx"
+    /// (measured, Oturum B5 K4: and the clock runs on the battery, nothing
+    /// is written for good). "AA": not known.
+    pub fn clock_shows_clock_page(protocol: Protocol) -> bool {
+        protocol == Protocol::SonixFf13
     }
 
     /// The first upload to the screen may replace the keyboard's clock page
@@ -898,6 +1039,12 @@ mod tests {
     }
 
     #[test]
+    fn only_ff13_turns_its_screen_to_the_clock_when_the_clock_is_set() {
+        assert!(family::clock_shows_clock_page(Protocol::SonixFf13));
+        assert!(!family::clock_shows_clock_page(Protocol::AjazzAa), "not known on the AA family");
+    }
+
+    #[test]
     fn the_mirror_reads_through_the_driver() {
         let leds = [(1u8, [0x20u8, 0x40u8, 0x60u8]), (33, [0, 0x10, 0])];
         let fake = Fake { colors: Some(table(&leds)), ..Fake::default() };
@@ -918,12 +1065,17 @@ mod tests {
 
     #[test]
     fn ff13_limits_are_todays_constants() {
-        let l = family::limits(Protocol::SonixFf13, None);
+        let l = family::limits(Protocol::SonixFf13, Some(0x0106), None);
         assert_eq!((l.brightness.min, l.brightness.max), (0, 5));
         assert_eq!((l.speed.min, l.speed.max), (0, 5));
         assert_eq!(l.macro_budget, crate::dto::MacroBudgetRule::Ff13);
         assert_eq!((l.screen.max_frames, l.screen.proven_frames, l.screen.page_ms), (140, 135, 145));
-        assert!(l.key_actions.disabled && l.key_actions.hold_macro && l.key_actions.double_click);
+        assert!(l.key_actions.disabled && !l.key_actions.hold_macro && l.key_actions.double_click);
+        assert!(l.key_actions.hold_macro_broken, "1.06 plays it until pressed again");
+        // Another "04 xx" firmware is untried either way: offered as before.
+        let other = family::limits(Protocol::SonixFf13, Some(0x0107), None).key_actions;
+        assert!(other.hold_macro && !other.hold_macro_broken);
+        assert!(family::limits(Protocol::SonixFf13, None, None).key_actions.hold_macro);
         // The same values the screen library hands the UI.
         let s = crate::dto::ScreenLimits::new();
         assert_eq!((s.max_frames, s.proven_frames, s.page_ms), (140, 135, 145));
@@ -939,7 +1091,8 @@ mod tests {
         assert_eq!(max(None), 140);
         assert_eq!(max(Some(&report(Some(120)))), 120);
         assert_eq!(max(Some(&report(Some(142)))), 140, "never above the app's limit");
-        assert_eq!(family::limits(Protocol::AjazzAa, None).macro_budget, crate::dto::MacroBudgetRule::Aa512);
+        assert_eq!(max(Some(&report(Some(1)))), 1, "an untried firmware without a limit: a still picture");
+        assert_eq!(family::limits(Protocol::AjazzAa, Some(0x0301), None).macro_budget, crate::dto::MacroBudgetRule::Aa);
     }
 
     #[test]
@@ -953,6 +1106,9 @@ mod tests {
         assert!(family::known_record("ajazz-ak980-pro.aa"));
         assert_eq!(family::protocol_of_record("ajazz-ak980-pro.aa"), Some(Protocol::AjazzAa));
         assert!(!family::known_record("unknown-model.aa"));
+        // The AK980 V2 PRO speaks only "AA": no "04 xx" record.
+        assert_eq!(family::protocol_of_record("ajazz-ak980-v2-pro.aa"), Some(Protocol::AjazzAa));
+        assert!(!family::known_record("ajazz-ak980-v2-pro"));
         // The same rule kb_core detects keyboards with.
         let iface = kb_transport::hid::HidInterface {
             vid: 0x0C45,

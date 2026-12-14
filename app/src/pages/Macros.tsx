@@ -5,6 +5,7 @@ import type { KeymapCatalog } from "../bindings/KeymapCatalog";
 import type { KeymapLayer } from "../bindings/KeymapLayer";
 import type { MacroInfo } from "../bindings/MacroInfo";
 import type { MacroStepInfo } from "../bindings/MacroStepInfo";
+import { ConnectionNote } from "../components/ConnectionNote";
 import { ActionBar } from "../components/ActionBar";
 import { InfoBar, Segmented } from "../components/controls";
 import { KeyboardNotices } from "../components/KeyboardNotices";
@@ -24,6 +25,9 @@ const MOUSE: { mask: number; key: MessageKey }[] = [
   { mask: 2, key: "mc.mouse.right" },
   { mask: 4, key: "mc.mouse.middle" },
 ];
+
+/** The Windows keys (`KeyboardEvent.code`), left out of a recording. */
+const WIN_KEYS: ReadonlySet<string> = new Set(["MetaLeft", "MetaRight", "OSLeft", "OSRight"]);
 
 let catalogCache: Promise<KeymapCatalog> | null = null;
 function useCatalog(): KeymapCatalog | null {
@@ -68,10 +72,10 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
   // another program take their part.
   const rule = kb.limits.macroBudget;
   const used = budgetUsed(draft, rule, fixed);
-  const budget = budgetOf(rule, limits.budget);
+  const budget = budgetOf(rule, limits.budget, kb.device?.macroBytes);
   const full = draft.filter(Boolean).length + fixed.length >= limits.maxSlots;
   const changed = useMacros((s) => dirtySlots(s).length);
-  const readOnly = useWriteBlock(kb);
+  const readOnly = useWriteBlock(kb, "macros");
 
   return (
     <div className="@container flex flex-col gap-6">
@@ -84,7 +88,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
       </header>
 
       {!usb && (
-        <InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("mc.needsUsb")} data="usb" />
+        <ConnectionNote kb={kb} feature="macros" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("mc.needsUsb")} data="usb" />} />
       )}
       <KeyboardNotices kb={kb} />
 
@@ -253,17 +257,23 @@ function Editor({
       last = now;
       setSteps(slot, next);
     };
+    // The Windows key and what is pressed with it belong to Windows (the
+    // page says so): Win+Shift+S added "Shift, Win" steps, and a played
+    // Win opens Start (M4, 2026-12-12). Neither is recorded.
+    let win = false;
     const down = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      if (WIN_KEYS.has(e.code)) win = true;
       const code = hidFromCode(e.code);
-      if (e.repeat || code === undefined || held.has(code)) return;
+      if (win || e.repeat || code === undefined || held.has(code)) return;
       held.add(code);
       add("key-down", code);
     };
     const up = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      if (WIN_KEYS.has(e.code)) win = false;
       const code = hidFromCode(e.code);
       if (code === undefined || !held.has(code)) return;
       held.delete(code);

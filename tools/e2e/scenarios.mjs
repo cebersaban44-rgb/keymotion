@@ -1,0 +1,384 @@
+// The end-to-end scenarios (run.mjs). Each one names the simulated keyboard
+// (`sim`, the KEYMOTION_SIM value; `env` adds faults) and checks what the
+// user would see. `short` scenarios run on pull requests, all of them at
+// night. Texts are checked through data attributes, not words, so the
+// runner's Windows language doesn't matter.
+
+const KEYBOARDS = `(await window.__TAURI_INTERNALS__.invoke("keyboards"))`;
+
+/** Wait for the app's log to contain `needle`. */
+async function logged(h, needle, what, timeoutMs = 30000) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (h.log().includes(needle)) return true;
+    await h.sleep(500);
+  }
+  throw new Error(`timed out waiting for ${what} in the app's log`);
+}
+
+/** Wait until the page expression `expr` gives `want`; the last value it
+ *  gave is in the error. */
+async function settles(h, expr, want, what, timeoutMs = 20000) {
+  const end = Date.now() + timeoutMs;
+  let last;
+  while (Date.now() < end) {
+    try {
+      last = await h.page(`return (${expr});`);
+    } catch (e) {
+      last = String(e.message ?? e);
+    }
+    if (JSON.stringify(last) === JSON.stringify(want)) return last;
+    await h.sleep(250);
+  }
+  throw new Error(`${what}: expected ${JSON.stringify(want)}, last ${JSON.stringify(last)?.slice(0, 200)}`);
+}
+
+// ------------------------------------------------------------------ inbox
+
+/** The staging Worker: run.mjs points every scenario at it (KEYMOTION_API),
+ *  and a simulator build uses it anyway (usage/client.rs). */
+export const STAGING = "https://keymotion-api-staging.keymotion.workers.dev";
+/** The Worker answers only a Keymotion user agent. */
+const AGENT = "Keymotion/1.4.0 (Windows; e2e)";
+/** The staging Worker's signed messages document is the inbox scenario's
+ *  fixture (services/keymotion-api/README.md, "The end-to-end fixture"). */
+const FIXTURE = ["e2e-alert", "e2e-survey", "e2e-support-ak980", "e2e-hidden-aula", "e2e-news"];
+/** What an AK980 PRO sees with the default settings (not the AULA one). */
+const SHOWN = ["e2e-alert", "e2e-news", "e2e-support-ak980", "e2e-survey"];
+const FIXTURE_HELP = "publish the signed e2e test messages on staging (services/keymotion-api/README.md, 'The end-to-end fixture')";
+
+/** The inbox's count beside its sidebar item (0 when none shows). */
+const BADGE = `Number(document.querySelector('[data-nav="inbox"] [data-inbox-count]')?.getAttribute("data-inbox-count") ?? 0)`;
+/** The messages the inbox page lists, sorted. */
+const LISTED = `[...document.querySelectorAll("[data-inbox-item]")].map((b) => b.getAttribute("data-inbox-item")).sort()`;
+/** Of those, the unread ones. */
+const UNREAD = `document.querySelectorAll("[data-inbox-item][data-unread]").length`;
+/** The backend's inbox state, in the UI's language. */
+const STATE = `(await window.__TAURI_INTERNALS__.invoke("inbox_state", { lang: document.documentElement.lang || "en" }))`;
+const COMMENT = "End-to-end check from Keymotion's CI (simulated keyboard). Deleted again by the same run.";
+
+async function staging(path, body) {
+  const r = await fetch(`${STAGING}${path}`, {
+    method: body ? "POST" : "GET",
+    headers: { "user-agent": AGENT, ...(body ? { "content-type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(20000),
+  });
+  return { status: r.status, text: await r.text() };
+}
+
+/** The staging messages document, when it is the fixture this scenario
+ *  expects (otherwise it fails saying what to publish). */
+async function inboxFixture() {
+  const r = await staging("/v1/messages");
+  if (r.status === 204) throw new Error(`the staging Worker has no messages document (204): ${FIXTURE_HELP}`);
+  if (r.status !== 200) throw new Error(`GET /v1/messages on staging answered ${r.status}`);
+  const doc = JSON.parse(JSON.parse(r.text).body);
+  const ids = (doc.messages ?? []).map((m) => m.id);
+  const missing = FIXTURE.filter((id) => !ids.includes(id));
+  if (missing.length) throw new Error(`the staging messages document lacks ${missing.join(", ")}: ${FIXTURE_HELP}`);
+  const closes = doc.messages.find((m) => m.id === "e2e-survey").survey?.closes;
+  if (!(Date.parse(closes) > Date.now() + 3600_000)) throw new Error(`the staging survey e2e-survey closes ${closes}: re-sign the fixture with a later "closes"`);
+  return doc;
+}
+
+// There is no endpoint that reads a survey answer back, so the Worker's own
+// rule tells: an answer sent without an inbox key never replaces one given
+// with a key (409). Asked that way, staging answers 409 while the app's
+// answer is stored and 200 once it is gone (the keyless answer is stored
+// then: `unprobe` deletes it, and an app's later answer would take it over).
+const probe = (device) =>
+  staging("/v1/survey", { device, message: "e2e-survey", options: ["first"], comment: null, lang: "en", app: "1.4.0" });
+const unprobe = (device) => staging("/v1/forget", { device, key: `e2e-probe-${crypto.randomUUID()}` });
+
+/** Click `selector`. The simulator's firmware (3.01) is untried, so a few
+ *  seconds after start setting the clock asks first ("Firmware not tested"),
+ *  over the page: answered Cancel (nothing is written) before the click. */
+function tapper(h) {
+  return async (selector) => {
+    const asked = await h.page(`const b = document.querySelector('[data-safety-dialog="firmware"] .btn-secondary'); if (b) b.click(); return !!b;`);
+    if (asked) await h.until(`!document.querySelector('[data-safety-dialog="firmware"]')`, "the firmware question to close");
+    await h.click(selector);
+  };
+}
+
+/** Type `text` into a React-controlled text field. */
+const typeInto = (h, selector, text) =>
+  h.page(`const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) throw new Error("no element " + ${JSON.stringify(selector)});
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, ${JSON.stringify(text)});
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;`);
+
+export const SCENARIOS = [
+  {
+    // A known keyboard on a firmware nobody has tried (the simulator is 3.01).
+    name: "ak980",
+    sim: "aa769",
+    short: true,
+    async run(h) {
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.modelId === "ajazz-ak980-pro") ?? null`, "the simulated AK980 PRO", 40000);
+      h.check(kb.connection === "usb", `AK980 PRO on the cable (firmware ${kb.firmware})`);
+      await h.until(`!!document.querySelector('[data-overview-keyboard]')`, "the Overview");
+      h.check(true, "Overview shows the keyboard");
+      await h.until(`!!document.querySelector('[data-trial-card="new-firmware"]')`, "the new-firmware card");
+      h.check(true, "the new-firmware card asks for help testing");
+      const st = await h.invoke("usage_status");
+      h.check(st.prompt === "ask" || st.prompt === "card", `usage data asks first or shows its card (prompt ${st.prompt}, region ${st.region})`);
+      h.check(st.allowed === false, "nothing is counted before the user answers");
+      await logged(h, "inbox: document taken", "the signed notice list");
+      h.check(true, "the signed notice list was downloaded and verified");
+      const required = await h.invoke("update_required");
+      h.check(required === null, "no update is required");
+    },
+  },
+  {
+    // A known model nobody has tried: everything that writes is locked.
+    name: "v2pro",
+    sim: "aa8802",
+    short: true,
+    async run(h) {
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.modelId === "ajazz-ak980-v2-pro") ?? null`, "the simulated AK980 V2 PRO", 40000);
+      h.check(!!kb.trial, "the keyboard is marked as not tried yet");
+      await h.until(`!!document.querySelector('[data-trial-card="untested"]')`, "the untried-model card");
+      h.check(true, "the untried-model card offers the test guide");
+      let refused = "";
+      try {
+        await h.invoke("sync_clock");
+      } catch (e) {
+        refused = String(e);
+      }
+      h.check(/not tried on this keyboard yet/.test(refused), `a write is refused until the guide opens it (${refused.slice(0, 80)})`);
+    },
+  },
+  {
+    // A keyboard Keymotion doesn't know.
+    name: "mk87",
+    sim: "aa-mk87",
+    short: true,
+    async run(h) {
+      const list = await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards")).length ? true : null`, "the unknown keyboard", 40000);
+      h.check(list === true, "the unknown keyboard is caught");
+      await h.until(`!!document.querySelector('[data-catch-card="unknown"]')`, "the We don't know this keyboard yet card");
+      h.check(true, "the card offers Send details");
+      const known = await h.invoke("keyboards");
+      h.check(known.length === 0, "nothing is offered as a supported keyboard");
+    },
+  },
+  {
+    // The 2.4 GHz receiver with the keyboard answering behind it.
+    name: "receiver",
+    sim: "rx980",
+    async run(h) {
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "dongle" && k.link === "answering") ?? null`, "the keyboard answering behind the receiver", 40000);
+      h.check(true, `the keyboard answers behind the receiver (battery ${kb.battery?.percent ?? "none"})`);
+      h.check(!!kb.battery, "its battery is read over the receiver");
+    },
+  },
+  {
+    // The receiver plugged in, the keyboard away.
+    name: "receiver-away",
+    sim: "rx980",
+    env: { KEYMOTION_SIM_FAULTS: "away" },
+    async run(h) {
+      await h.until(`${KEYBOARDS}.find((k) => k.connection === "dongle" && k.link === "silent") ?? null`, "the receiver saying the keyboard doesn't answer", 40000);
+      h.check(true, "the receiver says the keyboard doesn't answer");
+    },
+  },
+  {
+    // A paired Bluetooth keyboard that isn't connected.
+    name: "bluetooth-away",
+    sim: "aa769",
+    env: { KEYMOTION_SIM_BT: "away" },
+    async run(h) {
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "bluetooth") ?? null`, "the paired Bluetooth keyboard", 40000);
+      h.check(kb.bleConnected === false, "the paired keyboard is shown as not connected");
+    },
+  },
+  {
+    // Report a problem to the staging Worker, see it under Your reports,
+    // then Delete my data. Needs the internet.
+    name: "reports",
+    sim: "aa769",
+    async run(h) {
+      await h.until(`${KEYBOARDS}.length > 0 || null`, "the keyboard", 40000);
+      const draft = {
+        kind: "problem",
+        body: "End-to-end check from Keymotion's CI (simulated keyboard). Deleted again by the same run.",
+        model: "AJAZZ AK980 PRO",
+        notifySupported: false,
+      };
+      await h.invoke("report_send", { draft, locale: "en" });
+      h.check(true, "a report reached the staging Worker");
+      const mine = await h.invoke("my_reports");
+      h.check(mine.reports.length >= 1, `Your reports lists it (${mine.reports.length})`);
+      const deleted = await h.invoke("usage_forget");
+      h.check(deleted >= 1, `Delete my data deleted it on the Worker (${deleted})`);
+      const after = await h.invoke("my_reports");
+      h.check(after.reports.length === 0, "Your reports is empty afterwards");
+    },
+  },
+  {
+    // The inbox on a first start, with the staging Worker's signed test
+    // messages (FIXTURE): the count, the new-message card, targeting, read
+    // and unread, the buttons, a survey answered, changed and deleted with
+    // Delete my data, and Settings › Inbox. Needs the internet.
+    name: "inbox",
+    sim: "aa769",
+    fresh: true,
+    async run(h) {
+      const tap = tapper(h);
+      const doc = await inboxFixture();
+      h.check(true, `the staging messages document is the e2e fixture (${doc.messages.length} messages, issued ${doc.issued})`);
+      await h.until(`${KEYBOARDS}.find((k) => k.modelId === "ajazz-ak980-pro") ?? null`, "the simulated AK980 PRO", 40000);
+      const usage = await h.invoke("usage_status");
+      const device = usage.deviceNumber;
+      // In the EU the usage data question holds the page: answered "No"
+      // (its second button), as a user would before anything else.
+      if (usage.prompt === "ask") {
+        const no = "[data-usage-ask] .dlg-foot button:nth-of-type(2)";
+        await h.until(`!!document.querySelector(${JSON.stringify(no)})`, "the usage data question");
+        await tap(no);
+        await h.until(`!document.querySelector("[data-usage-ask]")`, "the usage data question to close");
+      }
+
+      // The list is fetched a little after start (messages/mod.rs, 15 s).
+      // The new-message card says the first start's new messages.
+      const card = await h.until(`document.querySelector("[data-inbox-card]")?.getAttribute("data-inbox-card") ?? null`, "the new-message card", 60000);
+      let state = await h.page(`return ${STATE};`);
+      const cardTitle = await h.page(`return document.querySelector("[data-inbox-card-title]")?.innerText.trim() ?? "";`);
+      const cardItem = state.items.find((i) => i.title === cardTitle && i.kind === card);
+      h.check(!!cardItem && SHOWN.includes(cardItem.id), `the new-message card shows a new message on the first start (${card}: ${cardItem?.id})`);
+      await logged(h, "inbox: message list taken", "the signed messages document");
+      h.check(!/inbox: message list (refused|unreadable)/.test(h.log()), "the signed messages document was downloaded and accepted");
+
+      // 1. The count beside Inbox: every message shown, none read yet.
+      await settles(h, BADGE, SHOWN.length, "the sidebar's inbox count");
+      h.check(true, `the sidebar shows Inbox with ${SHOWN.length} unread`);
+      h.check(JSON.stringify(state.items.map((i) => i.id).sort()) === JSON.stringify(SHOWN), `the backend shows ${SHOWN.join(", ")}`);
+
+      // The card's Show opens its message in the inbox, read.
+      const opened = new Set();
+      const unreadLeft = () => SHOWN.filter((id) => !opened.has(id)).length;
+      await tap("[data-inbox-card-show]");
+      opened.add(cardItem.id);
+      await h.until(`!!document.querySelector('[data-inbox-detail="${cardItem.id}"]')`, "the card's message in the inbox");
+      await settles(h, BADGE, unreadLeft(), "the count after Show");
+      await h.until(`!document.querySelector("[data-inbox-card]")`, "the card to go");
+      h.check(true, `Show opens ${cardItem.id} in the inbox, read; the card is gone`);
+
+      // 2. The page lists them: the AK980 PRO's support message, not the AULA one.
+      await settles(h, LISTED, SHOWN, "the inbox's list");
+      h.check(true, `the inbox lists ${SHOWN.join(", ")}`);
+      h.check(!(await h.page(`return !!document.querySelector('[data-inbox-item="e2e-hidden-aula"]');`)), "the AULA-only message is not listed");
+      h.check(h.log().includes("inbox: keyboard noted for targeting"), "the support message shows because the AK980 PRO was seen");
+      h.check((await h.page(`return ${UNREAD};`)) === (await h.page(`return ${BADGE};`)), "the count equals the unread messages listed");
+
+      // 3. Opening a message marks it read; the count goes down.
+      const open = async (id) => {
+        await tap(`[data-inbox-item="${id}"]`);
+        opened.add(id);
+        await h.until(`!!document.querySelector('[data-inbox-detail="${id}"]')`, `${id} open`);
+        await settles(h, `!document.querySelector('[data-inbox-item="${id}"]').hasAttribute("data-unread")`, true, `${id} read`);
+        await settles(h, BADGE, unreadLeft(), `the count after opening ${id}`);
+      };
+      if (!opened.has("e2e-alert")) await open("e2e-alert");
+      else await tap('[data-inbox-item="e2e-alert"]');
+      h.check(true, `opening a message marks it read and the count goes down (${unreadLeft()} left)`);
+
+      // 4. The alert's link to the site's guide, and the support message's
+      //    Open Profiles. (The link isn't pressed: it opens the browser.)
+      const link = await h.until(`document.querySelector('[data-inbox-detail="e2e-alert"] [data-inbox-action^="url:"]')?.getAttribute("data-inbox-action") ?? null`, "the alert's link");
+      h.check(link === "url:https://cebersaban44-rgb.github.io/keymotion/guide/inbox/", `the alert shows its link (${link})`);
+      if (!opened.has("e2e-support-ak980")) await open("e2e-support-ak980");
+      else await tap('[data-inbox-item="e2e-support-ak980"]');
+      await tap('[data-inbox-detail="e2e-support-ak980"] [data-inbox-action="page:profiles"]');
+      await h.until(`!!document.querySelector('[data-nav="profiles"][aria-current="page"]')`, "the Profiles page");
+      h.check(true, "the support message's Open Profiles opens Profiles");
+
+      // 5. The survey: Send needs a choice; sent, changed, kept.
+      await tap('[data-nav="inbox"]');
+      await h.until(`!!document.querySelector("[data-inbox-page]")`, "the inbox page");
+      let answered = false;
+      let forgot = false;
+      try {
+        const before = await probe(device);
+        if (before.status === 409) {
+          throw new Error(
+            `staging still holds an answer to e2e-survey from ${device} given with another inbox key (an earlier run that stopped before Delete my data). ` +
+              `Delete it: wrangler d1 execute keymotion-api-staging --remote --env staging --command "DELETE FROM survey_answers WHERE message = 'e2e-survey' AND device = '${device}'"`,
+          );
+        }
+        h.check(before.status === 200, `staging holds no earlier answer from this device (${before.status})`);
+        if (!opened.has("e2e-survey")) await open("e2e-survey");
+        else await tap('[data-inbox-item="e2e-survey"]');
+        await h.until(`!!document.querySelector('[data-inbox-survey="open"]')`, "the survey's choices");
+        await tap("[data-inbox-send]");
+        await h.until(`!!document.querySelector("[data-inbox-survey-invalid]")`, "the message asking for a choice");
+        state = await h.page(`return ${STATE};`);
+        h.check(!state.items.find((i) => i.id === "e2e-survey").answer, "Send without a choice asks for one and sends nothing");
+
+        await tap('[data-inbox-option="first"]');
+        await settles(h, `!!document.querySelector('[data-inbox-option="first"] input:checked')`, true, "the first choice");
+        await typeInto(h, "[data-inbox-comment]", COMMENT);
+        await tap("[data-inbox-send]");
+        answered = true;
+        await h.until(`!!document.querySelector('[data-inbox-survey="answered"] [data-inbox-sent]')`, "the answer sent", 30000);
+        state = await h.page(`return ${STATE};`);
+        let answer = state.items.find((i) => i.id === "e2e-survey").answer;
+        h.check(JSON.stringify(answer?.options) === '["first"]' && answer?.comment === COMMENT, "the answer is sent and kept (first, with the comment)");
+        const stored = await probe(device);
+        h.check(stored.status === 409, `staging holds this device's answer (a keyless answer is refused: ${stored.status})`);
+
+        const firstSent = answer.sentMs;
+        await tap("[data-inbox-change]");
+        await h.until(`!!document.querySelector('[data-inbox-survey="open"]')`, "the choices again");
+        await tap('[data-inbox-option="second"]');
+        await settles(h, `!!document.querySelector('[data-inbox-option="second"] input:checked')`, true, "the second choice");
+        await tap("[data-inbox-send]");
+        await h.until(`!!document.querySelector('[data-inbox-survey="answered"] [data-inbox-sent]')`, "the changed answer sent", 30000);
+        state = await h.page(`return ${STATE};`);
+        answer = state.items.find((i) => i.id === "e2e-survey").answer;
+        h.check(JSON.stringify(answer?.options) === '["second"]' && answer.sentMs > firstSent, "Change answer sends the second choice: staging takes it in place of the first");
+
+        // 6. Settings › Inbox, "Announcements and surveys".
+        const showsWith = async (value, ids) => {
+          await tap('[data-nav="settings"]');
+          const button = `[data-inbox-settings] [data-value="${value}"]`;
+          await h.until(`!!document.querySelector('${button}') && !document.querySelector('${button}').disabled`, "Settings › Inbox");
+          await tap(button);
+          await settles(h, `${STATE}.settings.announcements`, value, `announcements ${value}`);
+          await settles(h, `document.querySelector('${button}').getAttribute("aria-checked")`, "true", `${value} chosen`);
+          await tap('[data-nav="inbox"]');
+          await settles(h, LISTED, [...ids].sort(), `the inbox with announcements ${value}`);
+          await settles(h, BADGE, await h.page(`return ${UNREAD};`), `the count with announcements ${value}`);
+        };
+        await showsWith("off", ["e2e-alert", "e2e-support-ak980"]);
+        h.check(true, "Off hides the announcement and the survey");
+        await showsWith("important", ["e2e-alert", "e2e-support-ak980"]);
+        h.check(true, "Important only keeps the important alert and the support message");
+        await showsWith("on", SHOWN);
+        h.check(true, "On shows them all again");
+
+        // 7. Delete my data (as in the reports scenario): the answer goes
+        //    on staging and here.
+        const deleted = await h.invoke("usage_forget");
+        forgot = true;
+        h.check(typeof deleted === "number", `Delete my data succeeds (${deleted} reports)`);
+        state = await h.page(`return ${STATE};`);
+        h.check(!state.items.find((i) => i.id === "e2e-survey").answer, "the survey answer is gone here");
+        const gone = await probe(device);
+        h.check(gone.status === 200, `staging holds no answer from this device any more (${gone.status})`);
+      } finally {
+        // Never leave an answer on staging: the next run's new inbox key
+        // couldn't change it.
+        if (answered && !forgot) await h.invoke("usage_forget").catch(() => {});
+        await unprobe(device).catch(() => {});
+      }
+
+      // 8. The AULA-only message stays hidden whatever was chosen.
+      state = await h.page(`return ${STATE};`);
+      h.check(!state.items.some((i) => i.id === "e2e-hidden-aula"), "the AULA-only message never showed on the AK980 PRO");
+    },
+  },
+];

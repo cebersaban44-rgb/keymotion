@@ -26,11 +26,13 @@ import {
   type RestoreFlow,
 } from "../lib/aa";
 import { keptKeys, keptWhy, restoredParts, restoreHeldBy, type KeptWhy, type RestoredPart } from "../lib/aaText";
-import { friendlyError } from "../lib/errors";
+import { inlineError, type InlineError } from "../lib/errors";
+import { featureUntested } from "../lib/features";
 import { intlTag, useT, type MessageKey } from "../lib/i18n";
 import { useCornerRight } from "../lib/aaGuide";
 import { useApp } from "../lib/store";
 import { ColorPicker, InfoBar, Toggle } from "./controls";
+import { ErrorText } from "./ErrorText";
 
 const PART: Record<RestoredPart, MessageKey> = {
   base: "aa.rs.part.base",
@@ -40,6 +42,13 @@ const PART: Record<RestoredPart, MessageKey> = {
   macros: "aa.rs.part.macros",
 };
 const ALL_PARTS: RestoredPart[] = ["base", "fn", "effect", "perKey", "macros"];
+
+/** Why a backup was taken, as the list says it. */
+const REASON: Record<KeyboardBackupInfo["reason"], MessageKey> = {
+  "first-connect": "aa.bk.reason.first",
+  "before-restore": "aa.bk.reason.restore",
+  changed: "aa.bk.reason.changed",
+};
 
 const KEPT: Record<KeptWhy, MessageKey> = {
   fn: "aa.rs.kept.fn",
@@ -61,14 +70,17 @@ export function KeyboardBackups({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const when = useWhen();
   const [list, setList] = useState<KeyboardBackupInfo[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<InlineError | null>(null);
   const flow = useRestore((s) => s.flow);
   const restored = useRestore((s) => s.restored);
   const listVersion = useRestore((s) => s.listVersion);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const uploading = useUploadRunning();
   const held = restoreHeldBy(writeBlock(kb, t), uploading);
-  const blocked = held === "read-only" ? writeBlock(kb, t) : held === "upload" ? t("aa.bk.uploadBusy") : null;
+  // A model nobody tried: restoring waits for the test guide's step (or
+  // its offer after a step that went wrong), like every other write.
+  const untried = featureUntested(kb, "backup.restore") ? t("trial.lock.short") : null;
+  const blocked = untried ?? (held === "read-only" ? writeBlock(kb, t) : held === "upload" ? t("aa.bk.uploadBusy") : null);
 
   // On screen: the outcome shows here, not over the page.
   useEffect(() => {
@@ -82,7 +94,7 @@ export function KeyboardBackups({ kb }: { kb: KeyboardInfo }) {
         setList(l);
         setLoadError(null);
       },
-      (e) => setLoadError(friendlyError(e, t)),
+      (e) => setLoadError(inlineError(e, t)),
     );
     // The text of a failure is fixed when it happens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -124,7 +136,7 @@ export function KeyboardBackups({ kb }: { kb: KeyboardInfo }) {
           }
         />
       )}
-      {loadError && <InfoBar tone="error" title={loadError} />}
+      {loadError && <InfoBar tone="error" live title={<ErrorText error={loadError} />} />}
 
       {flow ? (
         <RestoreFlowView
@@ -146,10 +158,11 @@ export function KeyboardBackups({ kb }: { kb: KeyboardInfo }) {
               <span className="flex min-w-[220px] flex-1 flex-col">
                 <span className="num text-[13px] font-medium">{when(b.savedAtMs)}</span>
                 <span className="text-[12px] text-ink-2">
-                  {t(b.reason === "first-connect" ? "aa.bk.reason.first" : "aa.bk.reason.restore")} ·{" "}
+                  {t(REASON[b.reason])} ·{" "}
                   <span className="num">{t("overview.firmware.short", { version: b.firmware })}</span>
                   {!b.matches && <> · {t("aa.bk.other")}</>}
                 </span>
+                {b.reason === "changed" && <span className="text-[12px] text-ink-3">{t("aa.bk.reason.changed.desc")}</span>}
               </span>
               {b.matches && (
                 <button
@@ -218,7 +231,7 @@ export function RestoreToast() {
             )}
             <span>{busy ? t("aa.rs.toast.busy") : failed ? t("aa.rs.toast.failed") : t("aa.rs.done.title")}</span>
           </div>
-          {error && <p className="text-[12px] text-ink-2">{error}</p>}
+          {error && <ErrorText className="text-[12px] text-ink-2" error={error} />}
           {!busy && (
             <div className="flex justify-end gap-2">
               <button type="button" className="btn-subtle btn-sm" onClick={() => closeRestore(done ? flow.backup : undefined)}>
@@ -429,7 +442,7 @@ function RestoreFlowView({
         </div>
         {body}
         {busy && <p className="text-[13px] text-ink-2" role="status">{t("aa.rs.cable")}</p>}
-        {flow.step !== "done" && flow.error && <InfoBar tone="error" live title={flow.error} />}
+        {flow.step !== "done" && flow.error && <InfoBar tone="error" live title={<ErrorText error={flow.error} />} />}
         <div className="flex flex-wrap justify-end gap-2 pt-1">{actions}</div>
       </div>
     </section>

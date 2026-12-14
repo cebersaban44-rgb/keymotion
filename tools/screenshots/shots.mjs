@@ -105,6 +105,12 @@ async function saveEffect(page, effect = "fx.8") {
 async function answerGuide(page, n, answers = {}) {
   for (let i = 0; i < n; i++) {
     const step = await page.locator("[data-guide-panel]").getAttribute("data-guide-panel");
+    // What will happen and the backup take no answer.
+    if (step === "intro" || step === "prepare") {
+      await page.locator("[data-guide-next]").click();
+      await page.waitForTimeout(250);
+      continue;
+    }
     const [result, note] = answers[step] ?? ["worked"];
     await page.locator(`[data-guide-result="${result}"]`).click();
     if (note) await page.locator("[data-guide-note]").fill(note);
@@ -219,24 +225,26 @@ export const SHOTS = [
       await page.waitForTimeout(1000);
     },
   },
-  // The 3.01 test guide: the invitation on the Overview, a step beside the
-  // page it opened, with Keymotion's own check after a save, and the
-  // summary with the text to share.
+  // The test guide: the card on the Overview for firmware 3.01, then on a
+  // keyboard nobody has tried (the V2 PRO) a step beside the page it
+  // opened, with Keymotion's own check after a save, and the summary with
+  // what was unlocked, what stays locked and "Send results".
   {
     name: "aa-guide-invite",
     mock: "aa769",
     page: "overview",
     steps: async (page) => {
-      await scrollTo(page, page.locator('[data-infobar="aa-guide-invite"]'), 420);
+      await scrollTo(page, page.locator('[data-infobar="trial-card"]'), 420);
     },
   },
   {
     name: "aa-guide-step",
-    mock: "aa769",
+    mock: "aa8802",
     page: "connection",
     steps: async (page) => {
       await page.locator("[data-guide-open]").click();
       await page.waitForTimeout(500);
+      // What will happen, the backup: the first step that saves.
       await answerGuide(page, 2);
       await page.locator("[data-guide-go]").click();
       await page.waitForTimeout(900);
@@ -252,16 +260,16 @@ export const SHOTS = [
   },
   {
     name: "aa-guide-summary",
-    mock: "aa769",
+    mock: "aa8802",
     page: "connection",
     steps: async (page, { lang }) => {
       await page.locator("[data-guide-open]").click();
       await page.waitForTimeout(500);
-      await answerGuide(page, 9, {
+      await answerGuide(page, 10, {
         effect: ["worked", L(lang, "The lowest brightness is dim, but on.", "En düşük parlaklık sönük ama açık.")],
         screen: ["skipped"],
       });
-      await page.locator("[data-guide-text]").waitFor();
+      await page.locator("[data-guide-send]").waitFor();
       await page.waitForTimeout(300);
     },
   },
@@ -335,8 +343,34 @@ export const SHOTS = [
     steps: async (page) => {
       await scrollToBottom(page);
       await click(page, "report.settings.problem", { wait: 900 });
+      // Step 1 (what happened), then step 2: what would be sent.
+      await page.locator("[data-report-step='1'] textarea").fill("The lighting effect didn't change after I pressed Save to keyboard.");
+      await page.locator("[data-report-next]").click();
       await page.locator("[data-report-text]").waitFor();
       await page.waitForTimeout(400);
+    },
+  },
+  // The inbox: the survey open beside the list, a choice made (the stand-in's
+  // sample messages, app/src/lib/ipc.ts).
+  {
+    name: "inbox",
+    page: "inbox",
+    steps: async (page) => {
+      await page.locator('[data-inbox-item="2026-12-14-next"]').click();
+      await page.locator('[data-inbox-survey="open"]').waitFor();
+      await page.locator('[data-inbox-option="game-lights"]').click();
+      await page.waitForTimeout(300);
+    },
+  },
+  // A new message: the card in the top right corner (`?inbox=new` sends one
+  // 2.5 s after the start).
+  {
+    name: "inbox-card",
+    query: { inbox: "new" },
+    page: "overview",
+    steps: async (page) => {
+      await page.locator("[data-inbox-card]").waitFor({ timeout: 10_000 });
+      await page.waitForTimeout(600);
     },
   },
   { name: "profiles", page: "profiles", steps: twoProfiles },

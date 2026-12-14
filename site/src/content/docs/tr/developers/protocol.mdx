@@ -1,6 +1,6 @@
 ---
 title: Protokol ayrıntıları
-description: AJAZZ AK980 PRO'nun iki komut ailesi hakkında USB ve Bluetooth üzerinden bilinenler, komut ve ekran kanallarının işleyişi, hangi komutların kapalı olduğu ve neden.
+description: AJAZZ AK980 PRO'nun iki komut ailesi hakkında USB, Bluetooth ve 2.4 GHz alıcı üzerinden bilinenler, komut ve ekran kanallarının işleyişi, hangi komutların kapalı olduğu ve neden.
 ---
 
 import { Aside } from "@astrojs/starlight/components";
@@ -14,7 +14,7 @@ Bir AJAZZ AK980 PRO iki klavye yazılımı kuşağından birini çalıştırır 
 | Komutlar | `FF13` üzerinde, oturumlar halinde 64 baytlık feature raporları | `FF68` üzerinde, her biri bir giriş raporuyla cevaplanan 64 baytlık output raporları |
 | Ekran | `FF68` üzerinde 4096 baytlık sayfalar | `FF67` üzerinde 4104 baytlık paketler |
 | Kod | `kb_protocol::sonix`, `kb_core::sonix` | `kb_protocol::aa`, `kb_core::aa` |
-| Gerçek bir klavyede ölçüldü mü | evet | henüz değil ([açık kalanlar](#gerçek-bir-769da-henüz-doğrulanmayanlar)) |
+| Gerçek bir klavyede ölçüldü mü | evet | bu projede değil; sahiplerin sonuçları deneme rehberiyle gelir ([açık kalanlar](#gerçek-bir-769da-henüz-doğrulanmayanlar)) |
 
 [Neler kapalı ve neden](#neler-kapalı-ve-neden) bölümüne kadarki bölümler, Kasım 2026'da tek bir klavyede `kb` geliştirici aracıyla ve uygulamanın kendisiyle ölçülen 1.06 sürümünü anlatır. Bunları uygulayan kod `crates/kb-protocol` (paketler), `crates/kb-core/src/sonix.rs` (oturumlar ve zamanlama) ve `crates/kb-devices/models/ajazz-ak980-pro.toml` (model) içindedir. ["AA" ailesi](#aa-ailesi-klavye-yazılımı-769) bölümü 769 sürümünü anlatır. AJAZZ iki protokolü de yayımlamaz; Keymotion'ın da AJAZZ ile bir bağı yoktur.
 
@@ -24,15 +24,15 @@ Bu komutların birçoğu klavyenin kalıcı belleğine yazar. Onları elle gönd
 
 ## Kimlik ve bağlantı modları
 
-Bağlantıyı arkadaki anahtar seçer. Soldan sağa **2.4G · USB · BT** yazar; USB ortadaki konumdur. Ayarlar yalnızca USB kablosundan gider.
+Bağlantıyı arkadaki anahtar seçer. Soldan sağa **2.4G · USB · BT** yazar; USB ortadaki konumdur. Ayarlar USB kablosundan gider; uygulama 2.4 GHz alıcı üzerinden pil düzeyini okur, saati ayarlar ve hazır ışık efektini kaydeder ([2.4 GHz alıcı](#24-ghz-alıcı)).
 
 | Mod | Windows'un gördüğü | Keymotion'ın yaptığı |
 |---|---|---|
 | USB kablo | VID `0C45`, PID `8009`. Üretici dizgesi `SONiX`, ürün dizgesi `AK980 PRO`. | Her şey. Uygulama VID, PID, USB veri yolu ve ürün adında "AK980 PRO" geçmesine bakar. |
 | Bluetooth | Ad `AK980 PRO-1`; son ek Bluetooth kanalıdır. PnP kimliği: VID `0C45`, PID `FEFE`, sürüm `0x0138`. | Pil düzeyini okur. Bluetooth'ta üreticiye özel kanal yoktur. |
-| 2.4 GHz alıcı | USB veri yolunda VID `0C45`, PID `FEFE`, `FF60` usage page'inde üreticiye özel bir koleksiyon. Bu bilgi model dosyasından gelir; burada ölçülmedi. | Alıcının takılı olduğunu gösterir. Ona hiçbir şey gönderilmediği için arkasındaki klavyenin açık olup olmadığı bilinmez. |
+| 2.4 GHz alıcı | USB veri yolunda VID `0C45`, PID `FEFE`, ürün dizgesi `AJAZZ AK980 PRO 2.4G`, `FF60` usage page'inde (`MI_03` arayüzü) üreticiye özel bir koleksiyon. Burada ölçüldü. | Arkasındaki klavyeye yanıt verip vermediğini sorar, sonra kablodaki kimliklerini, klavye yazılımının sürümünü ve pil düzeyini okur. Saati ve hazır ışık efektini yazar. Başka hiçbir şey gönderilmez. |
 
-Alıcı ile Bluetooth aynı `0C45:FEFE` kimliğini taşır; uygulama ikisini veri yoluna bakarak ayırır. Alıcı, klavye açık olsun olmasın görünür; klavye Bluetooth'la da bağlıysa uygulama o bağlantıyı gösterir. Windows klavye yazılımının sürümünü yalnızca kabloda bildirir; alıcıda ya da Bluetooth'ta radyonun kendi sürümünü verir.
+Alıcı ile Bluetooth aynı `0C45:FEFE` kimliğini taşır; uygulama ikisini veri yoluna bakarak ayırır (bir test ikisini birlikte tutar). Windows Bluetooth koleksiyonlarını yalnızca klavye bağlıyken listeler; eşleşmiş aygıt kalır ve klavye başka kanala geçince (Fn+W/E), uyuyunca ya da kapanınca "bağlı" özelliği (`System.Devices.Aep.IsConnected`) düşer. Uygulama bu özelliği yoklayarak değil, Windows'un aygıt izleyicisinin olaylarıyla izler. Alıcı, klavye açık olsun olmasın görünür; bu yüzden uygulama arkasındaki klavyeye sorar. Klavye Bluetooth'la bağlıysa uygulama o bağlantıyı gösterir. Windows klavye yazılımının sürümünü yalnızca kabloda bildirir; alıcıda ya da Bluetooth'ta radyonun kendi sürümünü verir. Uygulama alıcı üzerinden klavyenin kendi sürümünü sorar (`02 00`).
 
 ## USB arayüzleri
 
@@ -105,7 +105,9 @@ Uygulamanın kullandığı ve izin listesinde olan işlem kodları bunlardır. H
 | Canlı kare (yalnızca RAM) | `04 20` (8) → 8 paket → `04 02` | saniyede 29,5 kare |
 | Renk geri okuma | `04 F5` (9) → 9 okuma → `04 02` | uygulama her 250 ms'de bir okur |
 
-`04 17` (uyku ve Windows tuşu kilidi gibi klavye seçenekleri) izin listesinde değildir: kalıcı belleğe yazar ve ölçülmemiştir. Ölçüldüğünde, onu kuran kodla birlikte listeye eklenir.
+`04 17` klavye ayarları sayfasıdır (12 Aralık 2026'da AJAZZ'ın kendi sürücüsünden ölçüldü, sonra Keymotion'ın kodlayıcısıyla yazıldı): `04 18`, ardından `04 17 01 00 00 00 00 00 01`, 64 baytlık tek sayfa, sonra `04 02`; bunun yankısı sayfanın bayt toplamını taşır. Sayfa baytları: [1] `01`, [2] Alt+Tab kilidi, [3] Alt+F4 kilidi, [4] Windows tuşu kilidi (0/1), [6] uyku (0 hiç, 1 = 1 dk, 2 = 5 dk, 3 = 30 dk), [8] tuş tepki seviyesi 1–5, [62–63] `AA 55`. Klavye sayfayı bildiremez; uygulama yazdığını saklar ve sayfayı her zaman bütün olarak yazar (`kb_protocol::sonix::settings`). Kilitler ve 1 dakikalık uyku klavyede denendi; tepki seviyesi sürücüyle bayt bayt ve toplamıyla aynıdır.
+
+AK980 PRO'da (klavye yazılımı 1.06, 2026-12-13) Windows tuşu kilidi sayfa yazılınca etkin oldu, kablo çıkarılıp takılınca ve anahtar 2.4G'ye alınınca kaldı; ama anahtar USB'ye geri dönünce ve alıcı üzerinden yazmalardan sonra kendiliğinden kalktı. Bu anlaşılana kadar Keymotion kilitleri sunmuyor ve kapalı yazıyor.
 
 `kb-core`, ayar paketlerinin önünde ve arkasında sabit bir bekleme yapar (`crates/kb-core/src/sonix.rs` içindeki `CMD_DELAY`). Ölçüldü: son geri okuma paketinin hemen ardından gönderilen `04 02` işlenmiyor, oturum açık kalıyor ve bir sonraki geri okuma başarısız oluyor.
 
@@ -200,8 +202,35 @@ Bir sayfa başarısız olursa uygulama oturumu `04 02` ile kapatır. GIF sayfas�
 
 - **USB:** Klavye kabloda pil düzeyi bildirmez. Tanımlayıcılarında pil usage'ı yoktur ve kendiliğinden bir şey göndermez. Klavye yazılımı şarj olurken Fn tuşunu kırmızı yakar, pil dolunca söndürür; uygulama bunu `04 F5` ile okur ve şarj durumunu gösterir.
 - **Bluetooth:** Standart GATT Battery Service okunabilir (ilk denemede %94).
+- **2.4 GHz alıcı:** Alıcı üzerinden `20 01` yüzdeyi döndürür ([aşağıda](#24-ghz-alıcı)). Uygulama Bluetooth'tan ya da alıcıdan gelen son okumayı kabloda göstermek için saklar.
 
 Klavye Bluetooth'ta yalnızca standart HID raporları (sistem denetimleri, LED çıkışıyla birlikte boot klavye, fare, NKRO klavye, tüketici denetimleri, topuz için Windows Dial ve Apple Fn tuşuyla birlikte Eject) ile pil servisini sunar. Üreticiye özel GATT servisi radyo yongasının yazılım güncelleme kanalıdır.
+
+## 2.4 GHz alıcı
+
+Klavyeyle gelen alıcının kendine ait küçük bir komut takımı vardır. Aşağıdaki her bilgi, projenin kanıt merdiveninde nereden bilindiğini söyler: **K0** başkasının söylediği, **K1** üreticinin kendi dosyaları, **K3** klavyede bizim yaptığımız okuma ölçümü, **K4** klavyeye bizim gönderip doğruladığımız bir yazma. Bir ayar alıcı üzerinden ancak K4'te sunulur. Ölçümler Aralık 2026'da, 1.06 klavye yazılımlı tek bir klavyede yapıldı. Çerçeveler ve güvenlik denetimi `crates/kb-protocol/src/receiver.rs`, istek ve yeniden denemesi `crates/kb-core/src/receiver.rs`, uygulamanın onları nasıl kullandığı `app/src-tauri/src/receiver.rs` içindedir.
+
+- **Kimlik (K3).** Alıcı USB veri yolunda `0C45:FEFE`'dir, ürün dizgesi `AJAZZ AK980 PRO 2.4G`'dir. Başka üreticilerin alıcıları ve AJAZZ'ın başka klavyeler için yaptığı alıcılar da aynı kimlikleri bildirir; bu yüzden uygulama, kablodaki gibi adı da denetler.
+- **Raporlar (K3, alıcının tanımlayıcısından).** Komut koleksiyonu, `FF60` usage page'indeki `MI_03` arayüzü, 32 baytlık giriş ve çıkış raporları taşır; rapor kimliği ve feature raporu yoktur. Windows başa sıfır bir rapor kimliği ekler; bu yüzden bir arabellek 33 bayttır.
+- **Çerçeve (iki okuma için K3, iki yazma için K4).** `CMD LEN 00`, ardından `LEN` bayt veri, sonra sıfırlar ve arabelleğin 32. baytında, sıfır rapor kimliği de dahil, ondan önceki 32 baytın bayt toplamı (256'ya göre).
+- **Kim cevap verir (K3).** Cevap `CMD LEN`'i yankılar. Cevap veren alıcı değil klavyedir: klavye kablodayken ya da Bluetooth'tayken hiçbir şey dönmez. Bir cevap çoğunlukla 11–13 ms, boşta bekleyen bir klavyeden bir saniyeye kadar sürer. Bir aradan sonraki ilk istek bazen kaybolur; bu yüzden 1,2 saniye içinde cevap almayan istek bir kez daha gönderilir. Ekranı kararmış bir klavye de cevap verir.
+- **`02 00`, alıcının arkasında kim var (K3).** Cevap, klavyenin kablodaki kimliklerini ve klavye yazılımının sürümünü raporun 7–12. baytlarında, küçük uçlu taşır: `45 0C 09 80 06 01`, `0C45:8009` ve 1.06 sürümü demektir. Uygulama alıcının değil bu sürümü gösterir.
+- **`20 01`, pil düzeyi (K3).** Yüzde raporun 3. baytındadır; %100'de klavyenin ekranıyla tuttu. 0 bilinmiyor demektir. 2. baytın şarjı gösterip göstermediği henüz belli değil: pil dolu ve şarj aletindeyken 0 okundu.
+- **Katılma bildirimi (K3).** Klavye kablosuz bağlantıya katılınca alıcının `FFFF` koleksiyonu (`MI_02`, rapor `05`) `05 A6 FF 01` gönderir. Klavye ayrılınca hiçbir şey gelmez.
+- **Yazmalar (K4).** Saat (`0C 10`) ve ışık efekti (`05 10`), kablodaki `04 28` ve `04 13` paketleriyle aynı 16 baytı taşır; `AA 55` sonu verinin 14–15. baytlarındadır, ikinci komut baytı da veri uzunluğudur. Bu bilgi ilk olarak Extrautior'un [#242 numaralı değişiklik önerisinden](https://github.com/cebersaban44-rgb/keymotion/pull/242) geldi (K0). İki yazma da 13 Aralık 2026'da, 1.06 klavye yazılımlı klavyemizde doğrulandı. Saat önce 12:34'e, sonra bilgisayarın saatine ayarlandı; klavyenin ekranı ikisini de gösterdi. Önce durağan yeşil bir efekt, sonra 3. parlaklıkta gökkuşağı renkli bir dalga tuşlarda göründü; kablodan geri okununca (`04 F5`) tuş renkleri 3. parlaklığın ölçeğine uydu ve efekt 2.4G → Bluetooth → USB geçişinden sonra da kaldı. Her yazmaya yaklaşık 30 ms içinde cevap geldi: yankı (`0C 10` ya da `05 10`), tamamen sıfır veri ve doğru sağlama toplamı.
+
+Uygulama onları şöyle kullanır:
+
+- Alıcı görününce `02 00` sorar; klavye cevap vermedikçe de yeniden sorar: 30 saniye, 1 dakika, 2 dakika sonra, ardından beş dakikada bir. Katılma bildirimi gelince hemen sorar. İkinci denemeden sonra da cevap gelmezse klavye cevap vermiyor sayılır.
+- Klavye cevap vermeye başlayınca (alıcı görününce, katılma bildirimi gelince, sessizlikten sonraki ilk cevapta) `20 01`'i hemen okur, sonra oyun oturumu sırasında da saatte bir. Alıcı üzerinden giden bir isteğin klavyenin uyku sayacını baştan başlatıp başlatmadığı ölçülmedi; bir saat, klavyenin en uzun uyku süresinden (30 dakika) uzundur.
+- Yalnızca tek bir alıcı takılıysa ve klavye aynı anda kabloda değilse sorar: klavye USB'deyken hiçbir şey cevap vermez, iki alıcıyla da hangisinin cevap verdiği bilinemez. Klavyeyle konuşan başka bir program açıkken bekler.
+- Saati (`0C 10`) **Şimdi eşitle** ile yazar; klavye cevap vermeye başlayınca eşitleme zamanı gelmişse kendiliğinden de yazar (**Bağlanınca eşitle**, günde en fazla bir kez). Efekti (`05 10`) Işıklar sayfasının Efektler sekmesindeki **Klavyeye kaydet** ile yazar. Alıcı üzerinden canlı hiçbir şey gitmez: tuş başına renk tablosu, canlı kare ve renk geri okuma yoktur.
+- Bir yazma yalnızca `02 00`'ye `0C45:8009`, yani modelin kablodaki kimlikleriyle cevap veren bir klavyeye gider; o da yalnızca alıcı modunun `verified_features` listesindeki bir özellik için (`crates/kb-devices/models/ajazz-ak980-pro.toml` içinde `["lighting.effect", "clock"]`) ve `verified_firmware` listesindeki bir klavye yazılımında (`[0x0106]`). Başka bir klavye yazılımında yazma, kablodaki gibi, kullanıcının o oturum için onayını bekler. Alıcı üzerinden günde en çok 200 yazma gider, iki efekt arasında en az 2 saniye olur ve klavyeyle konuşan başka bir program (örneğin AJAZZ'ın sürücüsü) açıkken hiçbir şey gönderilmez.
+- `kb dongle-info` ve `kb dongle-battery` iki okumayı Keymotion kapalıyken elle gönderir. `kb dongle-clock` ve `kb dongle-effect` iki yazmayı, yukarıdaki doğrulamadaki gibi, elle gönderir ve `--yes` ister.
+
+Kodda yalnızca bu dört komut vardır. Sıfırlama komutlarının (`0F`, `1F`, `50`, `51`), eşleştirmenin, mod değiştirmenin ve alıcının kendi güncelleme yolunun kurucusu yoktur; alıcıya giden her çerçeveden hemen önce çalışan `kb_protocol::receiver::guard`, dört komuttan biri olmayan ya da kodlayıcısının ürettiği değerleri birebir taşımayan her çerçeveyi reddeder.
+
+2.4 GHz desteğinin temelini atan değişiklik önerisi için Extrautior'a teşekkür ederiz; öneri kapatıldı, Keymotion'daki alıcı kodu ise alıcı burada ölçüldükten sonra yazılan, projenin kendi kodudur.
 
 ## Süreler bir bakışta
 
@@ -212,6 +241,7 @@ Klavye Bluetooth'ta yalnızca standart HID raporları (sistem denetimleri, LED �
 | Tuş atama katmanı kaydı | 608–631 ms |
 | Makro kaydı (9 sayfa) | 600 ms |
 | Saat ayarı | yaklaşık 250 ms |
+| 2.4 GHz alıcı üzerinden saat ya da efekt | yaklaşık 30 ms içinde yankılanır |
 | Ekran sayfası | ilki yaklaşık 283 ms, sonrakiler yaklaşık 143 ms |
 | Canlı kare akışı | paketler arasında 2 ms ile saniyede 29,5 kare; uygulama saniyede 20 kare gönderir |
 | Reddedilen kareler | yaklaşık 100 canlı kareden biri |
@@ -229,14 +259,14 @@ Klavye Bluetooth'ta yalnızca standart HID raporları (sistem denetimleri, LED �
 | Ekran kanalında feature okumak ve ekran sayfalarını SET_REPORT ile göndermek | Benzer klavyelerde bir feature okuması klavye yazılımını güç kesilene kadar kilitledi, SET_REPORT ile gönderilen sayfalar da onu çökertti. Sayfalar her zaman output raporu olarak gider; `kb-transport` de `FF68` üzerinde GET_FEATURE'ı reddeder. |
 | Ekran yüklemesinden sonra `04 F0` | Başka projelere göre animasyonu yeniden başlatıyor ve yükleme kalıcı olmuyor. Yükleme yalnızca `04 02` ile kapatılır. |
 | 140 kareyi ya da 2.215 sayfayı aşan yüklemeler | Bir AULA F108 Pro'da sınırını aşan bir animasyon klavyenin menü görsellerinin üzerine yazdı ve bu kalıcı oldu. Burada ölçülen en büyük yükleme 135 karedir. |
-| 2.4 GHz alıcıya komut göndermek | Alıcı üzerinden burada hiçbir şey ölçülmedi. |
+| 2.4 GHz alıcıya dört komutu dışındaki komutlar: iki okuma ve iki yazma | Dördü de burada alıcı üzerinden ölçüldü ya da doğrulandı: iki okuma K3'te, iki yazma K4'te. Sıfırlamanın, eşleştirmenin, mod değiştirmenin ve alıcının güncelleme yolunun kurucusu yoktur: [2.4 GHz alıcı](#24-ghz-alıcı). |
 
 ## "AA" ailesi: klavye yazılımı 769
 
 AJAZZ'ın AK980 PRO için çıkardığı 769 klavye yazılımı (sürüm 3.01), yukarıdaki komutların yerine "AA" ailesini getirir; AJAZZ'ın web araçları ve benzer birkaç klavye (AK820 Pro, AK980 MAX, MK87 ve başkaları) da bu aileyi konuşur. Paketler ve onların güvenlik denetimi `crates/kb-protocol/src/aa/` içinde, sürücü `crates/kb-core/src/aa.rs` ve `crates/kb-core/src/aa/` içindedir.
 
 <Aside type="caution" title="769'lu bir klavyede henüz ölçülmedi">
-Burada henüz 769 yazılımlı hiçbir klavye ölçülmedi. Aşağıdakilerin çoğu, AJAZZ'ın resmi 769 klavye yazılımı görüntüsünün kodundan okundu: ayarları nasıl sakladığı, her komutu nasıl işlediği ve cevaplarının ne anlama geldiği. Görüntü okundu, hiç çalıştırılmadı ve bunun için hiçbir klavyeye bir şey gönderilmedi. Geri kalanı; 769'lu klavyelerin sahiplerinin paylaştıklarından (**Destek iste**'nin topladığı USB tanımlayıcıları ve bir cihaz bilgisi cevabı), AJAZZ'ın kendi araçlarından (onlar da okundu, burada hiçbir klavyeye karşı çalıştırılmadı) ve başka projelerin bu ailedeki benzer klavyelerde yaptığı ölçümlerden gelir. Bu kaynaklar birbirini tutmadığında klavye yazılımının kodu geçerlidir. Sürücü, o kod gibi davranan benzetici bir klavyeye karşı denendi. Gerçek bir 769'lu klavyedeki ilk denemeler [beta](/keymotion/tr/developers/contributing/#beta-ön-sürüm) için planlanıyor; bunlar başarıyla bitene kadar "AA" modunda denenmiş klavye yazılımı listelenmez, bu yüzden uygulama her oturumda ilk yazmadan önce sorar. Açık kalanlar [Gerçek bir 769'da henüz doğrulanmayanlar](#gerçek-bir-769da-henüz-doğrulanmayanlar) bölümünde.
+Burada henüz 769 yazılımlı hiçbir klavye ölçülmedi. Aşağıdakilerin çoğu, AJAZZ'ın resmi 769 klavye yazılımı görüntüsünün kodundan okundu: ayarları nasıl sakladığı, her komutu nasıl işlediği ve cevaplarının ne anlama geldiği. Görüntü okundu, hiç çalıştırılmadı ve bunun için hiçbir klavyeye bir şey gönderilmedi. Geri kalanı; 769'lu klavyelerin sahiplerinin paylaştıklarından (**Destek iste**'nin topladığı USB tanımlayıcıları ve bir cihaz bilgisi cevabı), AJAZZ'ın kendi araçlarından (onlar da okundu, burada hiçbir klavyeye karşı çalıştırılmadı) ve başka projelerin bu ailedeki benzer klavyelerde yaptığı ölçümlerden gelir. Bu kaynaklar birbirini tutmadığında klavye yazılımının kodu geçerlidir. Sürücü, o kod gibi davranan benzetici bir klavyeye karşı denendi; 1.3.0 betalarını kendi klavyesinde çalıştıran bir sahibin gönderdiği raporlar da ona yön verdi. 1.4.0'dan beri 769'lu bir klavye [deneme rehberinden](/keymotion/tr/help/keyboards/#deneme-rehberi) geçer; rehber sahibinin sonuçlarını yazma yolu yazma yolu toplar. Bir yazma gerçek bir klavyede denenene kadar "AA" modunda denenmiş klavye yazılımı listelenmez, bu yüzden uygulama her oturumda ilk yazmadan önce sorar. Açık kalanlar [Gerçek bir 769'da henüz doğrulanmayanlar](#gerçek-bir-769da-henüz-doğrulanmayanlar) bölümünde.
 </Aside>
 
 ### Kimlik ve kanallar
@@ -355,7 +385,7 @@ Efekt 16 bayttır: `MOD R G B FF 00 00 00 GÖKKUŞAĞI PARLAKLIK HIZ YÖN 00 00 
 - Kalıcı belleğe hiçbir şey yazılmaz. Kareler kesilince sonuncusu yaklaşık 5 saniye kalır, sonra klavye kendi efektine kendiliğinden döner. Bir akıştan önce geçirilecek, sonra geri konacak bir şey yoktur.
 - Kareler klavyenin parlaklık düzeyini atlar. Kilit, pil ve eşleşme ışıkları onların üstüne çizilir; tuş birleşimiyle yapılan bir sıfırlama sürerken kareler yok sayılır.
 - Kareler yalnızca RAM'e dokunduğu için [tutarlılık kapısının](#güvenlik-kuralları) yalnızca okunur tuttuğu bir klavye de onları alır. Yerleşme süresinde (uygulama bu sırada canlı ışıkların birkaç saniye içinde yeniden görüneceğini söyler), bir ekran yüklemesi ve yarıda kesilen bir yüklemeden sonraki sessiz süre boyunca ve cihaz bilgisi cevapsız kaldıkça beklerler.
-- 2.4 GHz alıcı üzerinden klavye yazılımı kareleri `35` komutuyla alır; Keymotion alıcı üzerinden hiçbir şey göndermez.
+- 2.4 GHz alıcı üzerinden klavye yazılımı kareleri `35` komutuyla alır; Keymotion alıcı üzerinden hiçbir "AA" komutu göndermez.
 - Bir parçadaki komşularıyla birlikte önyükleyici dizilerinden birini ([Güvenlik kuralları](#güvenlik-kuralları)) oluşturacak bir renk, tek bir kanalda bir adım değiştirilir; bu fark gözle görülmez. Numara baytları hiçbir zaman değiştirilmez.
 
 ### Tuş atama katmanları
@@ -425,7 +455,7 @@ Bunlar, çağıran ne isterse istesin kodda geçerlidir:
 10. **Yükleme sırasında komut kanalında trafik yok** ([Ekran yüklemeleri](#ekran-yüklemeleri)).
 11. **Uygulamanın yazma kapısı yine geçerlidir:** kabloda tek klavye, çakışan program yok ve denenmiş bir klavye yazılımı ya da kullanıcının bu oturum için onayı.
 
-Bir "AA" klavyeye hiçbir zaman gönderilmeyenler: "04 xx" ailesinin herhangi bir komutu (benzer bir klavyede "04 xx" ekran yükleme komutu kayıtlı görseli sildi), 2.4 GHz alıcı üzerinden herhangi bir şey ve kanalları bu ailenin şekline uymayan bir klavyeye hiçbir şey.
+Bir "AA" klavyeye hiçbir zaman gönderilmeyenler: "04 xx" ailesinin herhangi bir komutu (benzer bir klavyede "04 xx" ekran yükleme komutu kayıtlı görseli sildi), 2.4 GHz alıcı üzerinden herhangi bir "AA" komutu ya da yazma ve kanalları bu ailenin şekline uymayan bir klavyeye hiçbir şey. Uygulama bir alıcıyı yalnızca komut koleksiyonu AK980 PRO'nun alıcısında ölçülen 32 baytlık düzendeyse açar; başka düzendeki bir alıcıya hiçbir şey gitmez. 769'lu bir klavyenin alıcısı bu düzende olsaydı ona yalnızca iki okuma (`02 00`, `20 01`) giderdi; bir yazma yine `02 00` cevabında "04 xx" klavyesinin kablodaki kimliklerini (`0C45:8009`) isterdi.
 
 ### Benzetici klavye
 
@@ -433,7 +463,7 @@ Bir "AA" klavyeye hiçbir zaman gönderilmeyenler: "04 xx" ailesinin herhangi bi
 
 ### Gerçek bir 769'da henüz doğrulanmayanlar
 
-Bu sürücüyü henüz kimse 769 yazılımlı bir klavyede çalıştırmadı. Klavye yazılımının kodu, klavyenin ayarlarını nasıl sakladığını ve nasıl cevap verdiğini gösteriyor; okumadan yazmaya doğru adım adım beta için planlanan ilk denemeler, gerçek bir klavyenin de öyle yaptığını denetleyecek. O zamana kadar bunlar da açık kalıyor:
+Bu projede 769 yazılımlı hiçbir klavye ölçülmedi. Bir sahip 1.3.0 betalarını kendi klavyesinde çalıştırıp raporlar gönderdi; 1.4.0'dan beri de [deneme rehberi](/keymotion/tr/help/keyboards/#deneme-rehberi) sahiplerin sonuçlarını yazma yolu yazma yolu topluyor. Klavye yazılımının kodu, klavyenin ayarlarını nasıl sakladığını ve nasıl cevap verdiğini gösteriyor; bu sonuçlar gerçek bir klavyenin de öyle yaptığını denetler. Bir yazma gerçek bir klavyede denenene kadar bunlar da açık kalıyor:
 
 - her tuşun "AA" numarasının doğru fiziksel tuş olup olmadığı (AJAZZ'ın üç tablosu 97 tuşun hepsinde aynı);
 - parlaklık ve hız aralıkları, 1. düzeyin sönük mü kapalı mı olduğu, her efektin hangi yön kodlarını kullandığı ve efektin `AA 55` kuyruğunun önemli olup olmadığı;
@@ -445,7 +475,7 @@ Bu sürücüyü henüz kimse 769 yazılımlı bir klavyede çalıştırmadı. Kl
 - ekran: paket başına süre, görselin kablo çıkarılınca yerinde kalıp kalmadığı, hangi sayfada göründüğü ve saat sayfasının gerçekten yerine geçip geçmediği;
 - bir saat paketinin ekranın sayfasını değiştirip değiştirmediği;
 - şarj durumu 2'nin ne anlama geldiği;
-- 769'lu bir klavyenin 2.4 GHz alıcısı: onun üzerinden hiçbir şey gönderilmez.
+- 769'lu bir klavyenin 2.4 GHz alıcısı: rapor düzeni (uygulama ölçülen 32 baytlık düzende olmayan bir alıcıya hiçbir şey göndermez) ve bu düzendeyse klavyenin iki okumaya cevap verip vermediği, hangi kimliklerle verdiği; onun üzerinden hiçbir "AA" komutu ya da yazma gönderilmez.
 
 ## Teşekkürler
 

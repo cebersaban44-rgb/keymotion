@@ -1,0 +1,45 @@
+---
+// Starlight's Head, with one addition: the brand pages describe themselves
+// to search engines and AI tools as a page about Keymotion (schema.org
+// WebPage with the app as its subject), naming the brand's models from
+// tools/keyboard-family.json and the app's version from app/package.json.
+// Never a Product or a brand of Keymotion's own: that would read as an
+// affiliation with the brand. The home pages carry the app's own
+// SoftwareApplication (same "@id") in their front matter.
+import Default from "@astrojs/starlight/components/Head.astro";
+import family from "../../../tools/keyboard-family.json";
+import { VERSION } from "../release";
+
+const route = Astro.locals.starlightRoute;
+const match = /^(?:(tr|ru|zh-cn)\/)?keyboards\/(ajazz|aula|epomaker)$/.exec(route.id);
+const SITE = "https://cebersaban44-rgb.github.io/keymotion";
+let ld: string | undefined;
+if (match) {
+  const [, prefix, slug] = match;
+  const brand = family.brands.find((b) => b.brand.toLowerCase() === slug);
+  const models = (brand?.models ?? []).map((m) => `${brand!.brand} ${m.name}`);
+  ld = JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    url: `${SITE}/${prefix ? `${prefix}/` : ""}keyboards/${slug}/`,
+    name: route.entry.data.title,
+    inLanguage: { tr: "tr", ru: "ru", "zh-cn": "zh-CN" }[prefix ?? ""] ?? "en",
+    about: {
+      "@type": "SoftwareApplication",
+      "@id": `${SITE}/#app`,
+      name: "Keymotion",
+      applicationCategory: "UtilitiesApplication",
+      operatingSystem: "Windows 10, Windows 11 (64-bit)",
+      softwareVersion: VERSION,
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      isAccessibleForFree: true,
+      downloadUrl: "https://github.com/cebersaban44-rgb/keymotion/releases/latest",
+      installUrl: "https://apps.microsoft.com/detail/9NL03GDZZ0ZS",
+      keywords: [`${brand?.brand} keyboard software`, ...models].join(", "),
+    },
+  }).replace(/</g, "\\u003c");
+}
+---
+
+<Default />
+{ld && <script type="application/ld+json" set:html={ld} />}

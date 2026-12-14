@@ -224,6 +224,7 @@ export function Segmented<T extends string>({
           lang={o.lang}
           disabled={disabled}
           onClick={() => onChange(o.value)}
+          data-value={o.value}
         >
           {o.icon}
           {o.label}
@@ -449,7 +450,7 @@ export function InfoBar({
   children?: ReactNode;
   actions?: ReactNode;
   floating?: boolean;
-  /** Read out when it changes (role="status"). */
+  /** Read out when it changes (role="status"; an error interrupts: "alert"). */
   live?: boolean;
   data?: string;
   className?: string;
@@ -460,7 +461,7 @@ export function InfoBar({
       <span className={`flex shrink-0 self-start pt-0.5 ${TONE_COLOR[tone]}`} aria-hidden>
         {icon ?? <Icon size={20} strokeWidth={1.6} />}
       </span>
-      <div className="flex min-w-0 flex-1 flex-col" role={live ? "status" : undefined}>
+      <div className="flex min-w-0 flex-1 flex-col" role={live ? (tone === "error" ? "alert" : "status") : undefined}>
         {title && <span className="text-[14px] font-semibold">{title}</span>}
         {children && <span className="text-[13px] text-ink-2">{children}</span>}
       </div>

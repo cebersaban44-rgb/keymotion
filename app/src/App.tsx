@@ -8,7 +8,7 @@ import { Reporting } from "./components/Reporting";
 import { Sidebar } from "./components/Sidebar";
 import { UnsavedDialog } from "./components/UnsavedDialog";
 import { SafetyDialogs, useSafetyDialogOpen } from "./components/SafetyDialogs";
-import { GuidePanel } from "./components/TestGuide";
+import { GuidePanel, PageTrialNote } from "./components/TestGuide";
 import {
   cancelQuit,
   closeWindow,
@@ -17,6 +17,7 @@ import {
   isWindowShown,
   onCloseRequested,
   onKeyboardsChanged,
+  onOpenPage,
   onTrayProfile,
   onWindowShown,
   setTrayTexts,
@@ -25,6 +26,7 @@ import {
 } from "./lib/ipc";
 import { follow } from "./lib/follow";
 import { useGuideFollow } from "./lib/aaGuide";
+import { looksLikeReceiver } from "./lib/newFirmware";
 import { useUnsupported } from "./lib/report";
 import { useUnsaved } from "./lib/unsaved";
 import { connectionKey, modelNames, tNow, useT, type MessageKey } from "./lib/i18n";
@@ -60,7 +62,7 @@ import { followAutoWrites, followKeyboardRecords } from "./lib/profiles";
 import { useScreen } from "./lib/screen";
 import { followSelectWidths } from "./lib/selectWidth";
 import { OFFLINE_KEYBOARD } from "./lib/offline";
-import { useActiveKeyboard, useApp, type PageId } from "./lib/store";
+import { isPageId, useActiveKeyboard, useApp, type PageId } from "./lib/store";
 import { Calendar } from "./pages/Calendar";
 import { Games } from "./pages/Games";
 import { Connection } from "./pages/Connection";
@@ -77,6 +79,12 @@ import { Screen, ScreenUploadToast } from "./pages/Screen";
 import { ScreenNotices } from "./pages/screen/Safety";
 import { Settings } from "./pages/Settings";
 import { Agents } from "./pages/Agents";
+import { Inbox } from "./pages/Inbox";
+import { startInbox } from "./lib/inbox";
+import { MyReportsDialog } from "./components/MyReports";
+import { UsageConsent } from "./components/UsageConsent";
+import { notePage } from "./lib/usage";
+import { usePageHeld } from "./lib/focus";
 import { Welcome } from "./pages/Welcome";
 import { finishIntro } from "./lib/intro";
 
@@ -179,6 +187,8 @@ function useLiveScreen() {
     [],
   );
   useEffect(() => startUpdates(), []);
+  // The inbox: its count in the sidebar and the new-message card.
+  useEffect(() => startInbox(), []);
   // Whether the system gauges are on (the Lighting page says so); the
   // tray menu can switch them too.
   useEffect(() => {
@@ -195,27 +205,40 @@ function useLiveScreen() {
 
 /**
  * The tray: its menu's words in the UI language, whether the window is on
- * screen (hidden, the app runs in the tray), and profiles chosen there.
+ * screen (hidden, the app runs in the tray), profiles chosen there, and a
+ * page it opens ("Inbox", also from a Windows notification).
  */
 function useTray() {
   const locale = useApp((s) => s.locale);
   const setWindowShown = useApp((s) => s.setWindowShown);
   const requestProfile = useApp((s) => s.requestProfile);
+  const setPage = useApp((s) => s.setPage);
   // A keyboard Keymotion can't drive yet (an AK980 PRO on an AJAZZ firmware
   // it doesn't know, or another model): the menu says why no keyboard shows.
+  // Only 2.4 GHz receivers: to connect the keyboard's cable.
   const unsupported = useUnsupported();
   const newFirmware = unsupported.newFirmware.length > 0;
   const otherKeyboard = unsupported.list.length > 0;
+  const receiverOnly = otherKeyboard && unsupported.list.every(looksLikeReceiver);
   useEffect(() => {
     // Templates go as they are: the backend fills in {min}, {n}, ….
     setTrayTexts({
       locale,
       open: tNow("tray.open"),
-      noKeyboard: tNow(newFirmware ? "newfw.tray" : otherKeyboard ? "unsupported.tray" : "tray.noKeyboard"),
+      noKeyboard: tNow(
+        newFirmware
+          ? "newfw.tray"
+          : receiverOnly
+            ? "unsupported.receiver.sub"
+            : otherKeyboard
+              ? "unsupported.tray"
+              : "tray.noKeyboard",
+      ),
       battery: tNow("tray.battery"),
       connUsb: tNow(connectionKey("usb")),
       connDongle: tNow(connectionKey("dongle")),
       connBluetooth: tNow(connectionKey("bluetooth")),
+      connBluetoothOff: tNow("bt.off.short"),
       focus: tNow("tray.focus"),
       focusStart: tNow("tray.focus.start"),
       focusPause: tNow("tray.focus.pause"),
@@ -256,9 +279,16 @@ function useTray() {
       noticeInstalledTitle: tNow("notice.update.installed.title"),
       noticeInstalledAuto: tNow("notice.update.installed.auto"),
       noticeWhatsNew: tNow("update.whatsNew"),
+      batteryLowTitle: tNow("tray.battery.lowTitle"),
+      batteryLowBody: tNow("tray.battery.lowBody"),
+      batteryEmptyTitle: tNow("tray.battery.emptyTitle"),
+      batteryEmptyBody: tNow("tray.battery.emptyBody"),
+      batteryLowTooltip: tNow("tray.battery.lowTooltip"),
       modelNames: modelNames(),
+      // "Inbox"; the backend adds the unread count in brackets.
+      inbox: tNow("nav.inbox"),
     }).catch(console.error);
-  }, [locale, newFirmware, otherKeyboard]);
+  }, [locale, newFirmware, otherKeyboard, receiverOnly]);
   useEffect(() => {
     let alive = true;
     const offs: (() => void)[] = [];
@@ -275,12 +305,14 @@ function useTray() {
     onWindowShown(fromBackend).then(keep);
     document.addEventListener("visibilitychange", update);
     onTrayProfile(requestProfile).then(keep);
+    // Only a page this version has.
+    onOpenPage((id) => (isPageId(id) ? setPage(id) : console.warn("open-page: no page", id))).then(keep);
     return () => {
       alive = false;
       offs.forEach((off) => off());
       document.removeEventListener("visibilitychange", update);
     };
-  }, [setWindowShown, requestProfile]);
+  }, [setWindowShown, requestProfile, setPage]);
 }
 
 /**
@@ -352,8 +384,15 @@ export default function App() {
   const guard = useCloseGuard();
   const safetyOpen = useSafetyDialogOpen();
   const updateOpen = useUpdates((s) => s.dialog);
+  // The report window, "Your reports", the usage question, What was sent and
+  // Delete my data keep the page behind out of reach while they are open
+  // (lib/focus.ts).
+  const ownDialog = usePageHeld();
   const page = useApp((s) => s.page);
+  const locale = useApp((s) => s.locale);
   const loaded = useApp((s) => s.loaded);
+  // Usage data: the pages opened today (dropped while usage data is off).
+  useEffect(() => notePage(page, locale), [page, locale]);
   const kb = useActiveKeyboard();
   // The launch animation (index.html) ends once the first page can show,
   // and never later than a few seconds, should the keyboards not answer.
@@ -367,6 +406,8 @@ export default function App() {
 
   const content = () => {
     if (page === "settings") return <Settings />;
+    // Keymotion's messages need no keyboard.
+    if (page === "inbox") return <Inbox />;
     if (!loaded) return null;
     // Tools, the screen library and the profiles work without the keyboard.
     const tool = kb ?? OFFLINE_KEYBOARD;
@@ -409,7 +450,7 @@ export default function App() {
     // Follows Windows' "Animation effects" setting.
     <MotionConfig reducedMotion="user">
     <div className="flex h-full">
-      <div className="contents" inert={guard.asking || safetyOpen || updateOpen}>
+      <div className="contents" inert={guard.asking || safetyOpen || updateOpen || ownDialog}>
         <Sidebar />
         <main className="page-layer relative min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
           <AnimatePresence mode="wait">
@@ -423,12 +464,15 @@ export default function App() {
             >
               {/* A new version found by the daily look (or downloading). */}
               <UpdateStrip />
+              {/* A model nobody tried: the first feature of this page that
+                  waits for the test guide. */}
+              <PageTrialNote page={page} kb={kb} />
               {/* A page that fails to draw leaves the sidebar usable. */}
               <ErrorBoundary>{content()}</ErrorBoundary>
             </motion.div>
           </AnimatePresence>
         </main>
-        {/* The 3.01 test guide, beside every page while it is open. */}
+        {/* The test guide, beside every page while it is open. */}
         <GuidePanel />
       </div>
       <ScreenUploadToast />
@@ -436,6 +480,8 @@ export default function App() {
       <SafetyDialogs />
       <ScreenNotices />
       <Reporting />
+      <UsageConsent />
+      <MyReportsDialog />
       <UpdateDialog />
       <AnimatePresence>
         {guard.asking && <UnsavedDialog items={guard.items} onCancel={guard.cancel} />}

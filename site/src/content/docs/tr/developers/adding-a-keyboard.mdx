@@ -5,7 +5,7 @@ description: Bir klavye modelinin nasıl tanımlandığı, tanımanın nasıl ç
 
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-Keymotion bugün AJAZZ AK980 PRO'yu iki komut ailesinde de destekliyor: 1.06 klavye yazılımının "04 xx" ailesi ve 769 klavye yazılımının "AA" ailesi ([Protokol ayrıntıları](/keymotion/tr/developers/protocol/)). Birçok klavye aynı SONiX altyapısı üzerine kurulu ve bu ailelerden birini konuşuyor görünüyor; bu yüzden bunlar aday klavyelerdir ve [Desteklenen klavyeler](/keymotion/tr/help/keyboards/) sayfasında listelenir. Hiçbiri, o klavyede denenmeden desteklenmiş sayılmaz; çünkü bir klavyeyi güvende tutan ayrıntılar, örneğin kimlikleri, ekran boyutu ve kare sınırı, modelden modele değişir.
+Keymotion; AJAZZ, AULA, EPOMAKER ve aynı SONiX altyapısını kullanan başka markaların klavyeleri için yapılıyor. [Klavyeniz](/keymotion/tr/help/keyboards/) sayfası ailenin modellerini `tools/keyboard-family.json` dosyasından adlarıyla sayar ve hiçbirine bir durum vermez. Uygulamanın bir klavyeyle ne yapacağı, klavye takıldığında model dosyasına göre belirlenir. Bugün iki model dosyası var: iki komut ailesinde de AJAZZ AK980 PRO (1.06 klavye yazılımının "04 xx" ailesi ve 769 klavye yazılımının "AA" ailesi, [Protokol ayrıntıları](/keymotion/tr/developers/protocol/)) ve AJAZZ AK980 V2 PRO ("AA"). Bu projede denenmiş bir mod ve klavye yazılımı her zamanki gibi çalışır. Burada kimsenin denemediği bir modelde (AK980 V2 PRO) başta bütün yazmalar kilitlidir; [deneme rehberi](/keymotion/tr/help/keyboards/#deneme-rehberi) sahibinin bilgisayarında, o klavye ve klavye yazılımı için yazma yollarının kilidini tek tek açar. Bilinen bir modelin kimsenin denemediği bir klavye yazılımında (769) kilit yoktur: her oturum ilk yazmadan önce sorar, aynı rehber de sahibinin sonuçlarını toplar. Model dosyası olmayan bir klavyeye hiçbir şey gönderilmez, yalnızca **Bilgileri gönder** sunulur; yeni bir model dosyası bu raporla başlar. Bir klavyeyi güvende tutan ayrıntılar, örneğin kimlikleri, ekran boyutu ve kare sınırı, modelden modele değişir; bu yüzden model dosyası benzer görünen bir klavyeden asla kopyalanmaz.
 
 ## Başka bir klavyeniz varsa
 
@@ -15,15 +15,15 @@ Yardım etmek için kod yazmanız gerekmez. Buradan başlayın:
 
 1. Klavyeyi USB kablosuyla bağlayıp USB moduna alın, sonra Keymotion'ı başlatın.
 
-2. Keymotion desteklemediği bir SONiX ya da AJAZZ klavye görürse, desteklenen bir klavyeyi beklerken gösterdiği sayfada onu **Bu klavye henüz desteklenmiyor** başlığıyla ve bir **Destek iste** düğmesiyle listeler.
+2. Keymotion desteklemediği bir SONiX ya da AJAZZ klavye görürse sayfanın üstünde bir kart gösterir: **Bu klavyeyi henüz tanımıyoruz**, yanında **Bilgileri gönder** düğmesi. AJAZZ'ın kendi klavye listesi onu tanıyorsa kart, AJAZZ'ın ona verdiği adı da söyler.
 
-3. **Destek iste** düğmesine basın. Açılan pencere gönderilecek bilgileri gösterir; **GitHub'da bildir** bunları panoya kopyalar ve model adı doldurulmuş olarak [Keyboard support request](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) formunu açar. Göndermek için bir GitHub hesabı gerekir.
+3. **Bilgileri gönder** düğmesine basın. Rapor penceresi gönderilecek bilgileri gösterir ve **Gönder**'e bastığınızda projeye gönderir; GitHub hesabı gerekmez. Gönderilemezse **Kopyala** ve **GitHub'da aç** düğmeleri oradadır; bilgileri [Keyboard support request](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) formu da alır.
 
-4. Bilgileri formdaki **Keyboard details** kutusuna yapıştırın. Klavyenin bağlantı modlarını, resmi yazılımının adını ve sürümünü ve ürün sayfasının bağlantısını ekleyin; deneme sürümlerini deneyebilecekseniz ilgili kutuyu işaretleyin. Form İngilizcedir, ama Türkçe yazabilirsiniz.
+4. Rapor penceresinin (ya da formun) not kutusuna klavyenin bağlantı modlarını, resmi yazılımının adını ve sürümünü, ürün sayfasının bağlantısını ve deneme sürümlerini deneyip deneyemeyeceğinizi yazın. Türkçe yazabilirsiniz.
 
 </Steps>
 
-Bu bilgiler yalnızca Windows'tan okunur; klavyeye hiçbir şey gönderilmez. İçlerinde şunlar vardır:
+Bu bilgiler yalnızca Windows'tan okunur; klavyeye hiçbir şey gönderilmez. (AJAZZ'ın yeni klavyeleri gibi yapılmış bir klavyenin kartında ayrıca **Kimliğini oku** vardır: yalnız tıkladığınızda Keymotion klavyeye kendisi hakkında ne söylediğini bir kez sorar ve cevabı bilgilere ekler.) İçlerinde şunlar vardır:
 
 - Windows'un bildirdiği klavye adı ve üretici,
 - USB kimlikleri (VID, PID ve klavye yazılımının sürümü olan yayın numarası) ve bağlantı türü,
@@ -111,6 +111,7 @@ keys = [
 | `capabilities` | Klavyenin o modda sunduğu özellikler: `lighting`, `per-key-rgb`, `keymap`, `macros`, `options`, `screen`, `clock`, `battery`. Uygulama bunlardan yalnızca o modda gerçekten sürdüklerini sunar (`kb_core::app_capabilities`): kabloda `battery` yalnızca pili bildiren "AA" ailesinde, `options` ise henüz hiçbir ailede sunulmaz. |
 | `verified` | Yalnızca bu projede gerçek bir klavyede ölçülen bilgiler için `true`. |
 | `verified_firmware` | Modun sunduğu her yazmanın gerçek bir klavyede denendiği klavye yazılımı sürümleri (`bcdDevice`). Her modun kendi listesi vardır; bir "AA" modunun listesi "04 xx" modu hakkında hiçbir şey söylemez. Başka bir sürümde uygulama, her oturumda ilk yazmadan önce kullanıcıya bir kez sorar. |
+| `verified_features` | [Özellik kaydındaki](/keymotion/tr/developers/adding-a-feature/) kimliklerden, bu modda ve bu yazılım sürümlerinde gerçek bir klavyede gerçek uygulamayla denenmiş olanlar. Başvuru klavyesi (AK980 PRO, "04 xx" ailesi) sürümden önce yazan her özelliği listelemelidir. |
 | `[[indicators]]` | Klavye yazılımının kendi yaktığı ışıklar (Num Lock, Fn): LED'i, modelin bir "AA" modu varsa `aa` numarası, ne gösterdiği ve rengi. |
 | `[geometry]` | Klavyenin bir fotoğrafından tuş birimi cinsinden ölçülen fiziksel düzen; kaynağı `source` alanına yazılır. Ekran, topuz ve her tuş: `id`, `label`, `led` numarası ("04 xx" ailesinde aynı zamanda tuşun tuş atama numarası), `aa` numarası, varsayılan `hid` usage'ı, konumu ve boyutu. |
 
@@ -129,7 +130,7 @@ Bir dosya eklemek için onu `crates/kb-devices/src/lib.rs` içindeki `MODEL_SOUR
 - başka bir ekran boyutu, piksel düzeni ya da kare sınırı (`kb-protocol`'deki ekran biçimi bugün AK980 PRO'ya göre sabittir),
 - "AA" ailesinde başka topuz yuvaları ya da başka bir makro belleği boyutu (`kb_core::aa` AK980 PRO'nunkileri kullanır),
 - başka bir komut ailesi ya da tanımlayıcı şekli (`kb-protocol`'de yeni bir modül, `kb-core`'da onun sürücüsü ve uygulamanın `Driver`'ında onun kolu, [Mimari](/keymotion/tr/developers/architecture/#uygulamada-komut-aileleri)),
-- henüz sürücüsü olmayan 2.4 GHz alıcı.
+- AK980 PRO'nunkine benzemeyen bir 2.4 GHz alıcı: uygulama, komut koleksiyonu o alıcının 32 baytlık düzeninde olmayan bir alıcıya hiçbir şey göndermez ([2.4 GHz alıcı](/keymotion/tr/developers/protocol/#24-ghz-alıcı)).
 
 ## Tanıma nasıl çalışır
 
@@ -148,7 +149,7 @@ Uygulama kablodaki her üreticiye özel kanalın rapor tanımlayıcısının şe
 | "04 xx" (`sonix-ff13`) | rapor kimliği olmayan 64 baytlık feature ve output raporları | 4096 baytlık bir output raporu |
 | "AA" (`ajazz-aa`) | 64 baytlık output ve giriş raporları, feature raporu yok, rapor kimliği yok | 4104 baytlık bir output raporu ve 64 baytlık bir giriş raporu, rapor kimliği yok |
 
-Kimliği ve adı eşleşip şekli modelin hiçbir ailesine uymayan klavye model sayılmaz; desteklenmeyenler arasında **Destek iste** ile listelenir (`kb_core::classify`). Kanal açılırken şekil yeniden denetlenir; farklıysa kanal kullanılmaz ve hiçbir şey gönderilmez.
+Kimliği ve adı eşleşip şekli modelin hiçbir ailesine uymayan klavye model sayılmaz; desteklenmeyenler arasında **Bilgileri gönder** ile listelenir (`kb_core::classify`). Kanal açılırken şekil yeniden denetlenir; farklıysa kanal kullanılmaz ve hiçbir şey gönderilmez.
 
 ### Aile nasıl seçilir
 
@@ -157,7 +158,7 @@ Bir koleksiyon birden çok modla eşleşebilir: aynı kimliklerin ve adın arkas
 1. Her aile, her USB kimliğinin arkasında ayrı ayrı değerlendirilir. Kanallarından birinin şekli farklıysa ya da klavye, modelin başka bir ailesinin kanalını o ailenin şekliyle taşıyorsa o aile elenir.
 2. Ardından her koleksiyon, elenmemiş ve şekli uyan kanalı en çok olan aileye gider; eşitlikte model dosyasında önce gelene.
 3. Bir kablo moduyla eşleşen koleksiyon yalnızca bir kablo moduna gider; aynı kimliklerin arkasındaki bir alıcı moduna hiçbir zaman.
-4. Bütün aileler elenirse klavye **Destek iste** ile listelenir ve ona hiçbir şey gönderilmez.
+4. Bütün aileler elenirse klavye **Bilgileri gönder** ile listelenir ve ona hiçbir şey gönderilmez.
 5. Bir tanımlayıcı okunamazsa ilk eşleşen aile geçerli kalır; kanal açılırken bir şey gönderilmeden önce şekil denetlenir.
 
 Böyle bulunan mod, sonrasındaki her şeye karar verir: klavye yazılımı denetimine, sunulan özelliklere, uygulamanın açtığı sürücüye ([Mimari](/keymotion/tr/developers/architecture/#uygulamada-komut-aileleri)) ve klavyenin ayarlarının altında tutulduğu kayıtlara.
@@ -170,7 +171,7 @@ Böyle bulunan mod, sonrasındaki her şeye karar verir: klavye yazılımı dene
 - Kendini yalnızca "USB KEYBOARD" diye tanıtan bir klavye adından tanınamaz; bu yüzden hiç kendiliğinden tanınmaz. Önyükleyicisinde olabilecek, adını bildirmeyen bir klavye de tanınmaz.
 - Kabloda aynı modelden iki klavye varsa uygulama kalıcı belleğe yazmayı reddeder; çünkü kullanıcının hangisini kastettiğini bilemez.
 
-SONiX'in üretici kimliğini taşıyan ya da adında "AJAZZ" geçen, standart bir klavye koleksiyonu olan ve hiçbir modelle eşleşmeyen klavye desteklenmeyenler arasında listelenir; **Destek iste** düğmesi buradan gelir (`kb_core::unknown_keyboards`). Adıyla bir modele uyup şekliyle uymayan klavye de oraya düşer.
+SONiX'in üretici kimliğini taşıyan ya da adında "AJAZZ" geçen, standart bir klavye koleksiyonu olan ve hiçbir modelle eşleşmeyen klavye desteklenmeyenler arasında listelenir; **Bilgileri gönder** düğmesi buradan gelir (`kb_core::unknown_keyboards`). Adıyla bir modele uyup şekliyle uymayan klavye de oraya düşer.
 
 ## Bir model eklenmeden önce neler ölçülmeli
 
@@ -178,9 +179,9 @@ Bir model yalnızca o klavyeden alınmış ölçümlerle eklenir. Her ölçüm t
 
 <Steps>
 
-1. **Kimlik.** Her bağlantı modunda VID, PID, üretici ve ürün adları, veri yolu, Bluetooth adı ve klavye yazılımının sürümü. Bunların çoğunu **Destek iste** toplar.
+1. **Kimlik.** Her bağlantı modunda VID, PID, üretici ve ürün adları, veri yolu, Bluetooth adı ve klavye yazılımının sürümü. Bunların çoğunu **Bilgileri gönder** toplar.
 
-2. **Tanımlayıcı şekli.** Her HID koleksiyonu ve rapor tanımlayıcısı. Komut ve ekran koleksiyonları iki aileden birinin şekline sahip olmalıdır (yukarıdaki tablo); model dosyasındaki modun hangi aileyi alacağına bu karar verir. İkisine de uymuyorsa klavye, Keymotion'ın sürücüsü olmayan bir aile konuşuyordur ve onunla başka bir şey ölçülemez: **Destek iste**, incelemek için gerekenleri gönderir.
+2. **Tanımlayıcı şekli.** Her HID koleksiyonu ve rapor tanımlayıcısı. Komut ve ekran koleksiyonları iki aileden birinin şekline sahip olmalıdır (yukarıdaki tablo); model dosyasındaki modun hangi aileyi alacağına bu karar verir. İkisine de uymuyorsa klavye, Keymotion'ın sürücüsü olmayan bir aile konuşuyordur ve onunla başka bir şey ölçülemez: **Bilgileri gönder**, incelemek için gerekenleri gönderir.
 
 3. **Yalnızca okuma.** Bir daldaki taslak model dosyasıyla (henüz `verified_firmware` olmadan) klavyenin kendiliğinden gönderdiği raporları dinleyin (`kb listen`, hiçbir şey göndermez), sonra renk geri okumasının (`kb read-colors`) AK980 PRO'daki gibi cevap verdiğini denetleyin.
 
@@ -196,11 +197,11 @@ Bir model yalnızca o klavyeden alınmış ölçümlerle eklenir. Her ölçüm t
 
 3–6. adımlar yalnızca "04 xx" ailesini konuşan `kb`'yi kullanır. Bir "AA" klavye aynı sırayla uygulama üzerinden ölçülür; uygulamanın sürücüsü bu sıraya zaten uyar: ilk isteği cihaz bilgisidir, tam bir okuma tutarlılık kapısından geçmeden hiçbir şey yazmaz, yazdığı her tabloyu geri okur ve ekran en sona kalır (["AA" ailesi](/keymotion/tr/developers/protocol/#aa-ailesi-klavye-yazılımı-769)).
 
-Ancak bundan sonra model, ölçülen bilgiler için `verified = true` alır ve denenmiş klavye yazılımı `verified_firmware` listesine girer. Aynı PR'da [Desteklenen klavyeler](/keymotion/tr/help/keyboards/) sayfasını ve `CHANGELOG.md`'yi de güncelleyin.
+Ancak bundan sonra model, ölçülen bilgiler için `verified = true` alır ve denenmiş klavye yazılımı `verified_firmware` listesine girer. Model `tools/keyboard-family.json` dosyasında henüz yoksa oraya ekleyin (`node tools/keyboards.mjs` README'lerdeki ve [Klavyeniz](/keymotion/tr/help/keyboards/) sayfasındaki listeleri yeniden yazar); aynı PR'da `CHANGELOG.md`'yi de güncelleyin.
 
 ### Bir "AA" modu için `verified_firmware` ne demek
 
-Öteki ailedekiyle aynı şey: modun sunduğu her yazma, o klavye yazılımı sürümüne sahip gerçek bir klavyede denendi ve ardından ayarlar geri yazıldı. Listedeki bir sürüm, kullanıcıyı yalnızca bir oturumdaki ilk yazmadan önceki sorudan kurtarır. Güvenlik denetimi, tutarlılık kapısı (klavyenin cihaz bilgisindeki sürümün USB'nin bildirdiğiyle aynı olduğunu da denetler) ve yazma kapısının geri kalanı yine aynen geçerlidir. AK980 PRO'nun "AA" modu henüz hiçbir sürüm listelemiyor: 769 klavye yazılımı (`0x0301`) listeye ancak betadaki gerçek klavye denemelerinden sonra girer.
+Öteki ailedekiyle aynı şey: modun sunduğu her yazma, o klavye yazılımı sürümüne sahip gerçek bir klavyede denendi ve ardından ayarlar geri yazıldı. Listedeki bir sürüm, kullanıcıyı yalnızca bir oturumdaki ilk yazmadan önceki sorudan kurtarır. Güvenlik denetimi, tutarlılık kapısı (klavyenin cihaz bilgisindeki sürümün USB'nin bildirdiğiyle aynı olduğunu da denetler) ve yazma kapısının geri kalanı yine aynen geçerlidir. AK980 PRO'nun "AA" modu henüz hiçbir sürüm listelemiyor: 769 klavye yazılımı (`0x0301`) listeye ancak yazmaları gerçek bir klavyede denendikten sonra girer. O zamana kadar bu klavye yazılımındaki sahipler deneme rehberinden geçer ve her oturum ilk yazmadan önce sorar.
 
 ## Güvenlik
 

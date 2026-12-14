@@ -1,61 +1,87 @@
-// The test guide for a keyboard of AJAZZ's "AA" family on the cable (rules:
-// lib/aaGuideRules.ts; the panel and its two ways in:
-// components/TestGuide.tsx). Here: its store, kept on this computer, and
-// what follows the keyboard while the app runs.
+// The test guide for a keyboard on the cable nobody tried Keymotion with,
+// or on a firmware nobody tried (rules: lib/aaGuideRules.ts; the panel, the
+// cards and the Connection page's entry: components/TestGuide.tsx). Here:
+// its store, kept on this computer, and what follows the keyboard while the
+// app runs.
 //
 // - The progress (answers, notes, the checks seen, the invitation's
 //   answers) is in the webview's local storage, as the UI's other
 //   preferences: it survives a restart, never leaves the computer and is
-//   shared only when the user copies the results. It belongs to one model
-//   on one firmware: another firmware starts afresh (`progressFor`).
+//   shared only when the user copies the results. Each keyboard model has
+//   its own, about one firmware: another firmware starts afresh, another
+//   model keeps its own (`bookFor`).
 // - The panel stays open beside every page: "Go there" opens a page, the
 //   guide waits at the side.
 // - The guide writes nothing to the keyboard. It only opens the pages that
-//   do, and the user saves there.
+//   do, and the user saves there. On a model nobody tried, the step it
+//   shows opens that way of writing for the session (the backend's lock,
+//   trial.rs), and "Worked" keeps it open on this computer.
 
 import { useEffect } from "react";
 import { create } from "zustand";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { aaStatusOf } from "./aa";
+import type { UnlockStep } from "../bindings/UnlockStep";
 import {
   answeredLater,
-  emptyProgress,
+  bookFor,
+  currentProgress,
+  emptyBook,
+  guideOffered,
   inviteShown,
   newlyChecked,
   openAt,
-  parseProgress,
-  progressFor,
+  parseBook,
+  unlocks,
+  untested,
+  workedUnlocks,
+  withCardBack,
+  withCurrent,
   withNote,
   withResult,
+  GUIDE_STEPS,
   type CheckFacts,
+  type FailedHow,
+  type GuideBook,
   type GuideGo,
   type GuideProgress,
   type GuideResult,
   type GuideStep,
 } from "./aaGuideRules";
+import { confirmFirmware, exportBackup as backupExport, trialAnswer, trialBringIn, trialTry } from "./ipc";
 import { useLighting } from "./lighting";
-import { useActiveKeyboard, useApp } from "./store";
+import { focusRank, useActiveKeyboard, useApp } from "./store";
+import { focusWhenFree } from "./focus";
 
-const KEY = "ks.aaGuide.v1";
+/** Every keyboard's progress (`GuideBook`). */
+const KEY = "ks.aaGuide.v2";
+/** Keymotion 1.3's, one keyboard's progress: read into the book while
+ *  there is none yet, and left as it is (for a 1.3 installed again). */
+const KEY_V1 = "ks.aaGuide.v1";
 
-function load(): GuideProgress {
+function load(): GuideBook {
   try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? parseProgress(JSON.parse(raw)) : emptyProgress();
+    const raw = localStorage.getItem(KEY) ?? localStorage.getItem(KEY_V1);
+    return raw ? parseBook(JSON.parse(raw)) : emptyBook();
   } catch {
-    return emptyProgress();
+    return emptyBook();
   }
 }
 
-function persist(p: GuideProgress) {
+function persist(book: GuideBook) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(p));
+    localStorage.setItem(KEY, JSON.stringify(book));
   } catch {
     /* storage unavailable: the progress lasts until the app closes */
   }
 }
 
+const loaded = load();
+
 interface GuideStore {
+  /** Every keyboard's progress. */
+  book: GuideBook;
+  /** The progress of the keyboard the guide follows (`book.current`). */
   progress: GuideProgress;
   /** The panel is open. */
   open: boolean;
@@ -63,47 +89,127 @@ interface GuideStore {
   openedAtMs: number;
   /** "Not now" was answered since the keyboard was connected. */
   laterNow: boolean;
-  /** "The guide is closed, your progress is kept", for a moment. */
-  closedNotice: boolean;
+  /** What the guide says for a moment after it closes: finished, or cut
+   *  short (Cancel), with the steps that worked. */
+  closedNotice: { kind: "done" | "cut"; opened: number } | null;
   /** Bumped when "Open the guide" is clicked while it is open: the panel
    *  draws the eye to itself. */
   attention: number;
+  /** A keyboard without a backup of its own (the "04 xx" family): the
+   *  app's backup file was saved from the guide in this session. */
+  backupFile: string | null;
 }
 
 export const useGuide = create<GuideStore>(() => ({
-  progress: load(),
+  book: loaded,
+  progress: currentProgress(loaded),
   open: false,
   openedAtMs: 0,
   laterNow: false,
-  closedNotice: false,
+  closedNotice: null,
   attention: 0,
+  backupFile: null,
 }));
 
+/** Keep and show `book` (and `more` of the store with it). */
+function setBook(book: GuideBook, more?: Partial<GuideStore>) {
+  persist(book);
+  useGuide.setState({ ...more, book, progress: currentProgress(book) });
+}
+
+/** Change the progress of the keyboard the guide follows. */
 function update(change: (p: GuideProgress) => GuideProgress) {
-  const progress = change(useGuide.getState().progress);
-  persist(progress);
-  useGuide.setState({ progress });
+  const { book, progress } = useGuide.getState();
+  setBook(withCurrent(book, change(progress)));
 }
 
 /** Open the panel where the guide was left (the summary once every step
- *  is answered). */
-export function openGuide() {
+ *  is answered); at `step`, a locked page's way of writing, once the
+ *  backup is behind (it can't be skipped). */
+// The control that opened the guide: focus goes back there when it closes.
+let opener: HTMLElement | null = null;
+
+export function openGuide(step?: UnlockStep) {
   if (useGuide.getState().open) {
     useGuide.setState((s) => ({ attention: s.attention + 1 }));
     return;
   }
-  update((p) => ({ ...p, opened: true, at: openAt(p) }));
-  useGuide.setState({ open: true, openedAtMs: Date.now(), closedNotice: false });
+  opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  update((p) => {
+    const at = step && p.results.prepare === "worked" ? GUIDE_STEPS.indexOf(step) : openAt(p);
+    return { ...p, opened: true, at };
+  });
+  useGuide.setState({ open: true, openedAtMs: Date.now(), closedNotice: null });
 }
 
-/** Close the panel; the progress stays. `notice`: say so for a moment
- *  (Cancel, not Close after the summary). */
-export function closeGuide(notice: boolean) {
-  useGuide.setState({ open: false, closedNotice: notice });
+/** Close the panel; the progress stays. `cut`: Cancel before the end
+ *  (else Close after the summary); either way the guide says for a moment
+ *  what stays open. */
+export function closeGuide(cut: boolean) {
+  const opened = workedUnlocks(useGuide.getState().progress).length;
+  useGuide.setState({ open: false, closedNotice: { kind: cut ? "cut" : "done", opened } });
+  focusWhenFree(opener);
+  opener = null;
 }
 
-export function answerStep(step: GuideStep, result: GuideResult) {
-  update((p) => withResult(p, step, result));
+/** Past the backup, the steps begin: the user chose to try this firmware,
+ *  so saving asks no "untested firmware" question while they do (the
+ *  backend's lock still holds each way of writing on a model nobody
+ *  tried). */
+export function beginSteps() {
+  const kb = [...useApp.getState().keyboards].sort((a, b) => focusRank(a) - focusRank(b))[0] ?? null;
+  if (kb?.trial && kb.firmware) confirmFirmware(kb.firmware).catch((e) => console.error("firmware not confirmed", e));
+}
+
+/** The trial key of the keyboard the answers are about, when it is the
+ *  one on the cable now (`TrialInfo.key`). */
+function trialKey(): string | null {
+  const kb = [...useApp.getState().keyboards].sort((a, b) => focusRank(a) - focusRank(b))[0] ?? null;
+  const p = useGuide.getState().progress.keyboard;
+  if (!kb?.trial || !p) return null;
+  return kb.trial.key === `${p.modelId}@${p.firmware}` ? kb.trial.key : null;
+}
+
+/** `step`'s answer. A step that opens a way of writing also tells the
+ *  backend: "Worked" keeps it open on a model nobody tried, anything else
+ *  locks it again; the answer is counted while usage data is on. */
+export function answerStep(step: GuideStep, result: GuideResult, how?: FailedHow) {
+  update((p) => withResult(p, step, result, how));
+  const key = trialKey();
+  if (key && unlocks(step)) {
+    const answer = result === "failed" ? { result: "failed" as const, how: how ?? "other" } : { result };
+    trialAnswer(key, step as UnlockStep, answer).catch((e) => console.error("guide answer not kept", e));
+  }
+}
+
+/** "Restore the backup" after a step that went wrong: on a model nobody
+ *  tried, restoring is opened for the session first (the safety net comes
+ *  before the lock), then the backups are shown. */
+export function restoreFromGuide() {
+  const key = trialKey();
+  const go = () => goThere({ page: "connection", backups: true });
+  if (key) trialTry(key, "restore").then(go, (e) => {
+    console.error("restore not opened", e);
+    go();
+  });
+  else go();
+}
+
+/** Save the app's backup file before the steps, for a keyboard that keeps
+ *  no backup of its own. */
+export async function saveGuideBackup(): Promise<string> {
+  const d = new Date();
+  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const r = await backupExport(false, `keymotion-before-test-guide-${stamp}`);
+  useGuide.setState({ backupFile: r.file });
+  return r.file;
+}
+
+/** The mark in the pane on the left: bring the card back on the Overview. */
+export function cardBack() {
+  update(withCardBack);
+  useGuide.setState({ laterNow: false });
+  useApp.getState().setPage("overview");
 }
 
 export function noteStep(step: GuideStep, note: string) {
@@ -117,13 +223,13 @@ export function showStep(at: number) {
 
 /** "Not now" on the invitation; whether it was the last time it shows. */
 export function inviteLater(): boolean {
-  const { progress, last } = answeredLater(useGuide.getState().progress);
-  persist(progress);
-  useGuide.setState({ progress, laterNow: true });
+  const { book, progress: now } = useGuide.getState();
+  const { progress, last } = answeredLater(now);
+  setBook(withCurrent(book, progress), { laterNow: true });
   return last;
 }
 
-/** "Don't show again" on the invitation. */
+/** "Don't show again" (Keymotion 1.3's invitation; kept for its tests). */
 export function inviteNever() {
   update((p) => ({ ...p, never: true }));
 }
@@ -145,6 +251,7 @@ export function goThere(go: GuideGo) {
     app.setPage(go.page);
   }
   if (go.page === "connection" && go.backups) scrollWhenShown("[data-keyboard-backups]");
+  if (go.page === "connection" && go.clock) scrollWhenShown("[data-clock]");
 }
 
 /** Scroll `selector` into view once the page that holds it has drawn (a
@@ -153,23 +260,30 @@ function scrollWhenShown(selector: string) {
   let tries = 0;
   const look = () => {
     const el = document.querySelector(selector);
-    if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (el) el.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
     else if (++tries < 20) window.setTimeout(look, 100);
   };
   window.setTimeout(look, 250);
 }
 
-/** What the guide's checks look at, from the keyboard the UI shows. */
+/** What the guide's checks look at, from the keyboard the UI shows. An
+ *  "AA" keyboard keeps its own backup and reports each save read back; a
+ *  keyboard of the "04 xx" family has the app's backup file saved from the
+ *  guide, and no read-back. */
 export function checkFacts(kb: KeyboardInfo | null | undefined): CheckFacts | null {
-  const s = kb?.protocol === "ajazz-aa" ? aaStatusOf(kb) : null;
+  if (!kb || kb.connection !== "usb") return null;
+  if (kb.protocol !== "ajazz-aa") return { backup: useGuide.getState().backupFile !== null, writable: true, readBack: {} };
+  const s = aaStatusOf(kb);
   if (!s) return null;
   return { backup: s.backup !== null, writable: s.readOnly === null, readBack: s.readBack };
 }
 
-/** An "AA" keyboard on the cable that Keymotion can write to. */
+/** A keyboard the guide is for, and whether Keymotion can write to it. */
 function writableAa(kb: KeyboardInfo | null): { aaOnCable: boolean; writable: boolean } {
-  const aaOnCable = kb?.protocol === "ajazz-aa" && kb.connection === "usb";
-  return { aaOnCable, writable: aaOnCable && !!kb?.aaStatus && kb.aaStatus.readOnly === null };
+  const aaOnCable = guideOffered(kb);
+  const writable = kb?.protocol === "ajazz-aa" ? !!kb.aaStatus && kb.aaStatus.readOnly === null : true;
+  return { aaOnCable, writable: aaOnCable && writable };
 }
 
 /** Whether the invitation shows on the Overview now. */
@@ -190,27 +304,68 @@ export function useCornerRight(): string {
   return useGuide((s) => s.open) ? "right-[364px]" : "right-6";
 }
 
-/** For the whole session (App): the progress follows the "AA" keyboard on
- *  the cable (another firmware starts afresh), "Not now" lasts until the
- *  keyboard is connected again, and while the panel is open the saves that
- *  read back are noted as its checks. */
+/** The 1.4.0 beta's guide answers "Worked" on a model nobody had tried:
+ *  brought in once as unlocks (plan Konu 4.11). */
+const BROUGHT_IN = "ks.aaGuide.broughtIn";
+
+function bringInBeta(kb: KeyboardInfo) {
+  if (!untested(kb) || !kb.trial) return;
+  try {
+    const done = new Set<string>(JSON.parse(localStorage.getItem(BROUGHT_IN) ?? "[]"));
+    if (done.has(kb.trial.key)) return;
+    const p = useGuide.getState().book.byModel[kb.modelId];
+    const fits = p?.keyboard && `${p.keyboard.modelId}@${p.keyboard.firmware}` === kb.trial.key;
+    const steps = fits ? GUIDE_STEPS.filter((s) => unlocks(s) && p.results[s] === "worked") : [];
+    const key = kb.trial.key;
+    trialBringIn(key, steps as UnlockStep[]).then(
+      () => {
+        done.add(key);
+        localStorage.setItem(BROUGHT_IN, JSON.stringify([...done]));
+      },
+      (e) => console.error("beta answers not brought in", e),
+    );
+  } catch {
+    /* storage unavailable: tried again next start */
+  }
+}
+
+/** For the whole session (App): the progress follows the keyboard on the
+ *  cable the guide is for (its model's own; another firmware starts
+ *  afresh), "Not now" lasts until the keyboard is connected again, while
+ *  the panel is open the saves that read back are noted as its checks, and
+ *  on a model nobody tried the step it shows is open for the session. */
 export function useGuideFollow() {
   const kb = useActiveKeyboard();
-  const onCable = kb?.protocol === "ajazz-aa" && kb.connection === "usb";
+  const on = guideOffered(kb) ? kb : null;
+  const onCable = on !== null;
   useEffect(() => {
     if (!onCable && useGuide.getState().laterNow) useGuide.setState({ laterNow: false });
   }, [onCable]);
-  const modelId = onCable ? kb.modelId : null;
-  const model = onCable ? kb.modelName : null;
-  const firmware = onCable ? (kb.firmware?.trim() ?? "") : "";
+  const modelId = on?.modelId ?? null;
+  const model = on?.modelName ?? null;
+  const firmware = on?.firmware?.trim() ?? "";
   useEffect(() => {
     if (!modelId || !model || !firmware) return;
-    const now = useGuide.getState().progress;
-    const next = progressFor(now, { modelId, model, firmware });
-    if (next !== now) update(() => next);
+    const now = useGuide.getState().book;
+    const next = bookFor(now, { modelId, model, firmware });
+    if (next !== now) setBook(next);
   }, [modelId, model, firmware]);
   const open = useGuide((s) => s.open);
   const since = useGuide((s) => s.openedAtMs);
+  const trialKeyNow = on?.trial?.key ?? null;
+  const isUntested = untested(on);
+  useEffect(() => {
+    if (on && trialKeyNow) bringInBeta(on);
+    // Once per keyboard and firmware.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trialKeyNow]);
+  const at = useGuide((s) => s.progress.at);
+  const shownStep = open ? GUIDE_STEPS[at] : undefined;
+  const trying = isUntested && trialKeyNow && shownStep && unlocks(shownStep) ? shownStep : null;
+  useEffect(() => {
+    if (!trialKeyNow || !isUntested) return;
+    trialTry(trialKeyNow, trying as UnlockStep | null).catch((e) => console.error("guide step not opened", e));
+  }, [trialKeyNow, isUntested, trying]);
   const facts = checkFacts(kb);
   const key = JSON.stringify(facts?.readBack ?? null);
   useEffect(() => {

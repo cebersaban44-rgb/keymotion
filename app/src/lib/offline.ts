@@ -1,4 +1,4 @@
-// What the app shows while no keyboard is connected: the model it supports,
+// What the app shows while no keyboard is connected: the models it supports,
 // where the list of keyboards lives, and a stand-in keyboard for the pages
 // that work without one (tools and the screen library).
 
@@ -9,9 +9,11 @@ import type { Locale } from "./i18n/locales";
 // Generated from Rust by `cargo test` (dto.rs export_mock_geometry).
 import ak980Geometry from "../bindings/geometry-ajazz-ak980-pro.json";
 
-/** The keyboard the app supports today (site: help/keyboards). */
+/** The keyboard the app supports today (site: help/keyboards), the one the
+ *  stand-in below is and whose new firmware has a card of its own. */
 export const SUPPORTED_MODEL = "AJAZZ AK980 PRO";
 export const SUPPORTED_MODEL_ID = "ajazz-ak980-pro";
+
 
 /** The project's documentation site (site/, published from main). */
 export const DOCS_URL = "https://cebersaban44-rgb.github.io/keymotion/";
@@ -32,7 +34,8 @@ export const FF13_LIMITS: KeyboardLimits = {
   speed: { min: 0, max: 5 },
   macroBudget: "ff13",
   screen: { maxFrames: 140, provenFrames: 135, pageMs: 145 },
-  keyActions: { disabled: true, holdMacro: true, doubleClick: true },
+  // Firmware unknown: "while held" is offered (1.06 hides it, ipc.ts mock).
+  keyActions: { disabled: true, holdMacro: true, holdMacroBroken: false, doubleClick: true },
 };
 
 /**
@@ -67,4 +70,5 @@ export const OFFLINE_KEYBOARD: KeyboardInfo = {
   bleConnected: false,
   battery: null,
   geometry: ak980Geometry as GeometryInfo,
+  featureStates: [],
 };

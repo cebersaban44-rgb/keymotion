@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { STORE_URL, changelogSection, foldNotes, formatSize, latestJson, releaseAssetUrl, releaseBody, unwrapNotes } from "./latest-json.mjs";
+import { ABOUT, STORE_URL, changelogSection, foldNotes, formatSize, latestJson, releaseAssetUrl, releaseBody, unwrapNotes } from "./latest-json.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const script = join(root, "tools", "release", "latest-json.mjs");
@@ -159,9 +159,16 @@ test("releaseBody: download button, notes, how to install, the SHA-256 line and 
       '<img alt="Download Keymotion 0\\.2\\.0-beta\\.1 for Windows" ' +
       'src="https://img\\.shields\\.io/badge/Download_for_Windows-Keymotion_0\\.2\\.0--beta\\.1-d65f12\\?style=for-the-badge" height="40"></a></p>\n' +
       '<p align="center"><sub>Windows 10 and 11, 64-bit · 5\\.1 MB · no administrator rights</sub></p>\n\n' +
+      "\\*\\*Keymotion\\*\\* is a free, open-source Windows app for keyboards from AJAZZ, AULA, EPOMAKER and other brands on the same SONiX platform\\. " +
+      "\\[Which keyboards\\?\\]\\(https://cebersaban44-rgb\\.github\\.io/keymotion/help/keyboards/\\)\n\n" +
       "> \\[!NOTE\\]\n> This release isn't signed yet",
   ));
+  // What Keymotion is: the brands, never a model's status.
+  assert.doesNotMatch(ABOUT, /AK980|tested|tried|beta/i);
   assert.match(body, /\n\n- A bug\.\n\n---\n\n### Install\n\nDownload \*\*`setup\.exe`\*\* with the button above/);
+  // Any keyboard of the family: the cable, and the switch only if it has one.
+  assert.match(body, /Connect the keyboard with its USB cable; if it has a connection switch, set it to USB\./);
+  assert.doesNotMatch(body, /switch on its back|in the middle/);
   assert.match(body, /only the `\.exe` is needed/);
   assert.match(body, new RegExp(`SHA-256 of \`setup\\.exe\`: \`${SHA}\``));
   assert.match(body, /\[Code signing policy\]\(https:\/\/cebersaban44-rgb\.github\.io\/keymotion\/about\/code-signing\/\)/);
@@ -361,4 +368,10 @@ test("check-version --tag: the tag must be v + the app's version", () => {
   const wrong = spawnSync(process.execPath, [checkVersion, "--tag", version], { env, encoding: "utf8" });
   assert.equal(wrong.status, 1);
   assert.match(wrong.stdout, /tag .* \(expected v/);
+});
+
+test("unwrapNotes: wrapped Chinese joins without a space, mixed text keeps one", () => {
+  assert.equal(unwrapNotes("- 通过 USB 数据线保存的设置\n  在接收器下也继续有效。"), "- 通过 USB 数据线保存的设置在接收器下也继续有效。");
+  assert.equal(unwrapNotes("- 支持 AK980\n  PRO 键盘"), "- 支持 AK980 PRO 键盘");
+  assert.equal(unwrapNotes("- Saved over the\n  cable"), "- Saved over the cable");
 });

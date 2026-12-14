@@ -8,22 +8,26 @@
 // gauges, the screen, profile), each saying what is on now and opening its
 // page. The connection details and the clock live on the Bağlantı page.
 
-import { BatteryCharging, BatteryFull, BatteryMedium, Radio, Usb } from "lucide-react";
+import { BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Radio, Usb } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { KeyboardView } from "../components/KeyboardView";
-import { BetaPill, KeyboardNotices } from "../components/KeyboardNotices";
-import { GuideInvite } from "../components/TestGuide";
+import { KeyboardNotices } from "../components/KeyboardNotices";
+import { TrialCard } from "../components/TestGuide";
 import { hidFromCode } from "../lib/hidCodes";
 import { connectionKey, listOf, modelTitle, percent, useAgo, useT } from "../lib/i18n";
 import { useMirror } from "../lib/mirror";
 import { InfoBar, Rows } from "../components/controls";
 import { DARK_UNTIL_PRESSED, useLighting } from "../lib/lighting";
 import { useApp } from "../lib/store";
+import { connectionSummary } from "./Connection";
 import { FocusRow } from "./overview/FocusRow";
 import { GlassStrip } from "./overview/GlassStrip";
 import { CalendarRow, GaugesRow, LightRow, ProfileRow, RemindersRow, ScreenRow } from "./overview/tiles";
+
+/** The keyboard's battery counts as low at this level or under (tray.rs). */
+const BATTERY_LOW = 15;
 
 /** LEDs of the keys held down while the window has focus. The Fn key and
  *  keys the system keeps (Win, Print Screen) send nothing here. */
@@ -138,9 +142,9 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const ago = useAgo();
   const usb = kb.connection === "usb";
-  // Only the receiver is seen: whether the keyboard is on behind it is not
-  // known yet, so nothing here says it is connected.
+  // Over the receiver: green only once the keyboard answers behind it.
   const receiver = kb.connection === "dongle";
+  const answering = receiver && kb.link === "answering";
   const live = usb && kb.hasCommandChannel && kb.features.includes("lighting");
   const mirror = useMirror(live, kb.protocol);
   const pressed = usePressedKeys(kb.geometry ?? null);
@@ -163,6 +167,14 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
     : undefined;
   const level = useKnobLevel();
   const firmware = firmwareOf(kb);
+  // Away from the cable at 15 % or less: amber, as the tray icon's dot
+  // (tray.rs `BATTERY_LOW`). On the cable it charges.
+  // A Bluetooth keyboard that isn't connected now keeps an old reading.
+  const present = kb.connection !== "bluetooth" || kb.bleConnected;
+  // Only a recent reading: one remembered from another connection (the last
+  // Bluetooth reading on the receiver) says nothing about now (tray.rs).
+  const fresh = !!kb.battery && Date.now() - kb.battery.readAtMs < 5 * 60_000;
+  const lowBattery = !usb && present && fresh && !!kb.battery && kb.battery.percent <= BATTERY_LOW;
 
   return (
     <div className="flex flex-col" data-overview>
@@ -176,11 +188,15 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
         <div className="dev-caption">
           <span className="text-[14px] font-semibold text-ink">{modelTitle(t, kb.modelId, kb.modelName)}</span>
           <span className="flex items-center gap-[7px] text-[13px] text-ink" data-pill="connection">
-            <span className={`h-2 w-2 rounded-full ${receiver ? "bg-ink-3" : "bg-ok"}`} aria-hidden />
-            {t(connectionKey(kb.connection))}
+            <span className={`h-2 w-2 rounded-full ${(receiver && !answering) || !present ? "bg-ink-3" : "bg-ok"}`} aria-hidden />
+            {present ? t(connectionKey(kb.connection)) : t("bt.off.short")}
+            {receiver && kb.link && !answering && (
+              <span className="text-ink-2" data-pill-link={kb.link}>
+                · {t(kb.link === "silent" ? "conn.link.silent" : "conn.link.checking")}
+              </span>
+            )}
           </span>
           {firmware && <span>{t("overview.firmware.short", { version: firmware })}</span>}
-          {kb.protocol === "ajazz-aa" && <BetaPill />}
           <span className="num" data-overview-specs>
             {specs}
           </span>
@@ -195,10 +211,17 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
                 {t(charge === "charging" ? "overview.bat.charging" : "overview.bat.full")}
               </span>
             )}
-            {(!usb || kb.batteryOverUsb) && kb.battery && (
+            {(!usb || kb.batteryOverUsb) && present && kb.battery && (
               <span title={lastRead} className="flex items-center gap-1.5 text-ink" data-overview-battery>
-                <BatteryMedium size={15} className="text-ok" aria-hidden />
-                <span className="num">{t("overview.bat.level", { level: percent(kb.battery.percent) })}</span>
+                {lowBattery ? (
+                  <BatteryLow size={15} className="text-warn" aria-hidden />
+                ) : (
+                  <BatteryMedium size={15} className="text-ok" aria-hidden />
+                )}
+                <span className={`num ${lowBattery ? "text-warn" : ""}`} data-overview-battery-low={lowBattery || undefined}>
+                  {t("overview.bat.level", { level: percent(kb.battery.percent) })}
+                  {lowBattery && ` · ${t("overview.bat.low")}`}
+                </span>
               </span>
             )}
             {kb.hasKnob && level != null && <span className="num">{t("overview.knob", { level })}</span>}
@@ -224,10 +247,10 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
         </div>
       </section>
 
-      {kb.aaStatus && (
+      {(kb.aaStatus || kb.trial) && (
         <div className="mt-6 flex flex-col gap-3">
-          <KeyboardNotices kb={kb} />
-          <GuideInvite kb={kb} />
+          {kb.aaStatus && <KeyboardNotices kb={kb} />}
+          <TrialCard kb={kb} />
         </div>
       )}
 
@@ -239,7 +262,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
           data={receiver ? "receiver" : "usb"}
         >
           <span className="block max-w-[80ch]" data-overview-unlock={receiver ? "receiver" : "usb"}>
-            {t(receiver ? "overview.receiver.body" : "overview.unlock.body")}
+            {t(receiver ? (kb.link ? connectionSummary(kb) : "overview.receiver.body") : "overview.unlock.body")}
           </span>
         </InfoBar>
       )}

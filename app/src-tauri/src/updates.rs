@@ -28,8 +28,9 @@
 //! running app gets it through its single-instance lock (lib.rs). "Update
 //! now" carries a token made at start, so only this run's notification can
 //! start an install; `keymotion://background` (keymotion-cli starting the
-//! app for an agent) opens nothing; any other address only opens the
-//! window.
+//! app for an agent) opens nothing; `keymotion://inbox` (a new message's
+//! notification) opens the window on the inbox; any other address only
+//! opens the window.
 //!
 //! A test version ("0.1.0-rc.1") also looks at GitHub's pre-releases, so
 //! an update from one test version to the next can be tried for real; a
@@ -58,6 +59,19 @@ pub const EVENT_UPDATE_OPEN: &str = "update-open";
 pub const SCHEME: &str = "keymotion";
 const ADDRESS_OPEN: &str = "keymotion://open";
 const ADDRESS_UPDATE: &str = "keymotion://update";
+
+/// GitHub's own address for the latest release's manifest (also in
+/// tauri.conf.json), the fall-back when Keymotion's Worker can't be reached.
+const LATEST_MANIFEST: &str = "https://github.com/cebersaban44-rgb/keymotion/releases/latest/download/latest.json";
+
+/// A new staged-update bucket, 0–99.
+fn new_bucket() -> u8 {
+    let mut b = [0u8; 1];
+    if getrandom::fill(&mut b).is_err() {
+        b[0] = (now_ms() as u64 % 251) as u8;
+    }
+    b[0] % 100
+}
 
 const FILE: &str = "updates.json";
 const VERSION: u32 = 1;
@@ -102,11 +116,23 @@ struct Stored {
     last_run: Option<String>,
     /// Left just before installing, for the new version.
     restart: Option<RestartNote>,
+    /// A random 0–99 kept for staged updates (plan C1): the Worker gives a
+    /// new version to the PCs under the rollout's share first. 100 values,
+    /// so it tells nobody apart.
+    bucket: Option<u8>,
 }
 
 impl Default for Stored {
     fn default() -> Self {
-        Self { mode: None, auto_check: true, last_check_ms: None, notified: None, last_run: None, restart: None }
+        Self {
+            mode: None,
+            auto_check: true,
+            last_check_ms: None,
+            notified: None,
+            last_run: None,
+            restart: None,
+            bucket: None,
+        }
     }
 }
 
@@ -188,6 +214,9 @@ pub enum Link {
     /// keymotion-cli opens through Explorer to start the app for an agent).
     /// A running app does nothing.
     Background,
+    /// Open the window on the inbox (`keymotion://inbox`, a new message's
+    /// notification).
+    Inbox,
 }
 
 /// The address among a program's arguments, if any.
@@ -205,6 +234,7 @@ fn parse_link(arg: &str) -> Option<Link> {
     Some(match path.trim_end_matches('/').to_ascii_lowercase().as_str() {
         "update" => Link::Update,
         "background" => Link::Background,
+        "inbox" => Link::Inbox,
         "update/install" => {
             Link::Install { token: query.split('&').find_map(|p| p.strip_prefix("t=")).unwrap_or_default().to_string() }
         }
@@ -295,6 +325,8 @@ impl Updates {
         let updated = stored.last_run.as_deref().is_some_and(|last| newer(&current, last));
         let changed = stored.last_run.as_deref() != Some(current.as_str()) || note.is_some();
         stored.last_run = Some(current.clone());
+        let changed = changed || stored.bucket.is_none();
+        stored.bucket.get_or_insert_with(new_bucket);
         let token = format!("{:016x}", std::collections::hash_map::RandomState::new().build_hasher().finish());
         let me = Arc::new(Self {
             app,
@@ -448,7 +480,16 @@ impl Updates {
             tracing::info!("the update's installer starts; the app closes");
         });
         let current = self.app.package_info().version.clone();
-        if !current.pre.is_empty() {
+        if current.pre.is_empty() {
+            // Keymotion's Worker first (staged updates; 204 is "not yet"),
+            // GitHub itself when the Worker can't be reached.
+            let bucket = self.stored.lock().map(|s| s.bucket.unwrap_or(0)).unwrap_or(0);
+            let staged = format!("{}/v1/update/latest.json?bucket={bucket}", crate::usage::client::base_url());
+            match (staged.parse(), LATEST_MANIFEST.parse()) {
+                (Ok(a), Ok(b)) => builder = builder.endpoints(vec![a, b])?,
+                _ => tracing::warn!("update addresses not valid; using the built-in one"),
+            }
+        } else {
             let list = tauri::async_runtime::spawn_blocking(|| crate::calendar::http_get(RELEASES_API)).await;
             match list.ok().map(|r| r.map(|text| newest_manifest(&text))) {
                 Some(Ok(Some(url))) => match url.parse() {
@@ -809,6 +850,15 @@ impl Updates {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_bucket_is_one_of_a_hundred() {
+        for _ in 0..200 {
+            assert!(new_bucket() < 100);
+        }
+        let old: Stored = serde_json::from_str(r#"{"autoCheck":true}"#).unwrap();
+        assert_eq!(old.bucket, None, "a file from before gets one at the next start");
+    }
+
     use super::*;
 
     fn with(mode: Option<UpdateMode>, auto_check: bool, last: Option<f64>) -> Stored {
@@ -883,6 +933,8 @@ mod tests {
         assert_eq!(link(&["KEYMOTION://Update/Install?t=00ab"]), Some(Link::Install { token: "00ab".into() }));
         assert_eq!(link(&["keymotion://update/install"]), Some(Link::Install { token: String::new() }));
         assert_eq!(link(&["keymotion://open"]), Some(Link::Open));
+        assert_eq!(link(&["C:\\x\\keymotion.exe", "keymotion://inbox"]), Some(Link::Inbox));
+        assert_eq!(link(&["KEYMOTION://Inbox/"]), Some(Link::Inbox));
         assert_eq!(link(&["C:\\x\\keymotion.exe", "keymotion://background"]), Some(Link::Background));
         assert_eq!(link(&["KEYMOTION://Background/"]), Some(Link::Background));
         assert_eq!(link(&["--background"]), None);

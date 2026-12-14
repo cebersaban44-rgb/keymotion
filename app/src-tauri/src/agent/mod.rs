@@ -40,10 +40,10 @@
 //!   patterns are kept in `agent-patterns.json`, per agent.
 
 mod apps;
-mod cards;
+pub(crate) mod cards;
 mod config;
 mod effects;
-mod engine;
+pub(crate) mod engine;
 mod keys;
 mod limits;
 
@@ -1819,7 +1819,8 @@ impl Host for AppHost {
         });
         match usb {
             Some(k) => Cable::Usb(k.model_id.clone()),
-            None if snap.keyboards.is_empty() => Cable::None,
+            // A paired Bluetooth keyboard that is away is no keyboard here.
+            None if !snap.keyboards.iter().any(KeyboardInfo::present) => Cable::None,
             None => Cable::NotUsb,
         }
     }
@@ -1976,7 +1977,11 @@ impl Host for AppHost {
         if let Some(block) = self.device.call(Request::WriteBlocked).map_err(WriteError::Failed)? {
             return Err(WriteError::Blocked(block.to_string()));
         }
-        let mut writer = crate::DeviceWriter { device: &self.device, config_dir: self.config_dir.clone() };
+        let mut writer = crate::DeviceWriter {
+            device: &self.device,
+            config_dir: self.config_dir.clone(),
+            by: kb_features::FeatureId::Agents,
+        };
         let loaded = crate::profiles::load_part(profile, crate::profiles::ProfilePart::Lighting, &current, &mut writer)
             .map_err(WriteError::Failed)?;
         let written = loaded == crate::profiles::PartLoaded::Written;
@@ -1999,7 +2004,7 @@ impl Host for AppHost {
         } else if !with_screen.is_empty() {
             Err(AgentError::new(ErrorCode::NeedsUsb, "The keyboard's screen works only over the USB cable.")
                 .with_hint("Connect the keyboard with its USB cable."))
-        } else if keyboards.is_empty() {
+        } else if !keyboards.iter().any(KeyboardInfo::present) {
             Err(no_keyboard())
         } else {
             Err(AgentError::new(ErrorCode::Unsupported, "This keyboard has no screen."))

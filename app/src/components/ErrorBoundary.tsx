@@ -4,7 +4,7 @@ import { Component, useState, type ErrorInfo, type ReactNode } from "react";
 import { useT } from "../lib/i18n";
 import { logUiError } from "../lib/ipc";
 import { problemTitle } from "../lib/report";
-import { ReportDialog } from "./Reporting";
+import { ReportDialog } from "./ReportDialog";
 
 interface Props {
   children: ReactNode;

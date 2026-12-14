@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { SaveOptions } from "./errors";
 import type { KeyActionInfo } from "../bindings/KeyActionInfo";
 import type { KeyAssignment } from "../bindings/KeyAssignment";
 import type { KeymapLayer } from "../bindings/KeymapLayer";
@@ -56,7 +57,8 @@ export interface KeymapStore {
   /** Every key of `layer` back to the firmware default (in the draft). */
   resetLayer: (layer: KeymapLayer) => void;
   /** Write every layer that differs from the record (flash writes). */
-  save: () => Promise<void>;
+  /** `skipKeyCheck`: "Save anyway" after the held-key warning. */
+  save: (opts?: SaveOptions) => Promise<void>;
   /** Drop the draft: back to what the keyboard has. */
   discard: () => void;
 }
@@ -167,12 +169,12 @@ export const useKeymap = create<KeymapStore>((set, get) => {
       for (const led of pinned[layer]) if (draft[layer][led]) kept[led] = draft[layer][led];
       update({ draft: { ...draft, [layer]: kept } });
     },
-    save: async () => {
+    save: async (opts) => {
       saving += 1;
       try {
         for (const layer of dirtyLayers(get())) {
           // "AA": refused when the keys changed on the keyboard since `source`.
-          const state = await applyKeymap(layer, toAssignments(get().draft[layer]), get().source);
+          const state = await applyKeymap(layer, toAssignments(get().draft[layer]), get().source, opts?.skipKeyCheck);
           const r = record(state);
           // The backend stores keys in canonical form; keep the draft in step.
           const draft = { ...get().draft, [layer]: clone(r.saved)[layer] };

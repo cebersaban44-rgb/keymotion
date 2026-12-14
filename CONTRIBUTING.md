@@ -6,8 +6,8 @@ The full guide, with setup steps and how the code is organised, is on the site: 
 
 ## Ways to help
 
-- **Report a bug** with the [bug form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=bug.yml). In the app, **Settings** has a button that copies the diagnostic information the form asks for.
-- **Have another keyboard?** Plug it in. Keymotion says it isn't supported yet and offers **Request support**, which copies the keyboard's details without writing anything to it. Paste them into the [keyboard form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml). The [supported keyboards](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) page lists the ones we know about.
+- **Report a bug** with the [bug form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=bug.yml). In the app, **Settings** has a button that copies the diagnostic information the form asks for. You can also send it from the app, with no GitHub account: **Report a problem**, in **Settings** under **About**.
+- **Have another keyboard?** Plug it in with Keymotion open. Keymotion writes nothing to it and shows **We don't know this keyboard yet**, with **Send details**: you see everything that will be sent before it goes, and it comes straight to us, with no GitHub account needed. If you'd rather follow it on GitHub, use the [keyboard form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml). The [Your keyboard](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) page names the brands and models in the family and explains how a keyboard is added.
 - **Measured something?** Commands, answers and captures from a keyboard you own are often the most useful help, and they need no code. Share them in [Ideas](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/ideas): for each command, the date, the firmware version, the tool, what was sent, what came back and what the keyboard did. When Keymotion uses them, you are credited in the [protocol reference](https://cebersaban44-rgb.github.io/keymotion/developers/protocol/) and the changelog.
 - **Questions and ideas** go to [Discussions](https://github.com/cebersaban44-rgb/keymotion/discussions).
 - **Security problems** are reported privately; see [SECURITY.md](SECURITY.md).
@@ -29,7 +29,8 @@ Keymotion writes to the permanent memory of people's keyboards, so every feature
 - **Small enough to review.** If it grows past a few hundred lines, split it into the steps agreed in the discussion.
 - **Say how you tested it:** in the running app as well as in the tests, and on which keyboard, firmware version and connection mode.
 - **You are the author.** Using AI tools is fine, but you have read every line, can explain it, and tested it yourself.
-- The checks must pass: `cargo fmt`, `cargo clippy -D warnings`, `cargo test --workspace`, the TypeScript build, ESLint, the `tools/check-*.mjs` scripts and `cargo deny`. CI runs all of them. For a first pull request, GitHub waits for a maintainer to start CI.
+- **A new feature starts in the feature registry** (`crates/kb-features`): its stable id, what it writes, where it works, its guide step and its guide page. The checks then show what else it needs. See [Adding a feature](https://cebersaban44-rgb.github.io/keymotion/developers/adding-a-feature/).
+- The checks must pass: `cargo fmt`, `cargo clippy -D warnings`, `cargo test --workspace`, the TypeScript build, ESLint, the `tools/check-*.mjs` scripts and `cargo deny`. CI runs all of them, and also the end-to-end scenarios: the app with a simulated keyboard (`tools/e2e/run.mjs`, after `pnpm --dir app tauri build --debug --no-bundle --features sim`). For a first pull request, GitHub waits for a maintainer to start CI.
 
 ### Texts and translations
 

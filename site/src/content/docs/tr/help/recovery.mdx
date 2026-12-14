@@ -1,6 +1,6 @@
 ---
 title: Bir şey ters giderse
-description: AJAZZ AK980 PRO'nun fabrika ekran animasyonunu, tuş düzenini ve ışıklarını geri getirme, yarım kalan yüklemeyi tamamlama ve Keymotion klavyeyi bulamadığında yapılacaklar.
+description: Klavyenizin fabrika ekran animasyonunu, tuş düzenini ve ışıklarını geri getirme, yarım kalan yüklemeyi tamamlama ve Keymotion onu bulamazsa yapılacaklar.
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
@@ -9,7 +9,7 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 Keymotion'ın klavyede değiştirdiği hemen her şeyi uygulamanın içinden geri alabilirsiniz. Bu sayfada sık karşılaşılan durumlar sırayla anlatılıyor; sonunda da işe yaramazsa nereye danışabileceğiniz yazıyor.
 
 <Aside type="note" title="USB kablosu gerekir">
-Bu sayfada klavyeyi değiştiren her adım yalnızca USB kablosuyla çalışır. Klavyenin arkasındaki anahtar ortada olmalıdır.
+Bu sayfada klavyeyi değiştiren her adım yalnızca USB kablosuyla çalışır (klavyede bağlantı anahtarı varsa USB'ye alın).
 </Aside>
 
 ## Fabrika ekran animasyonunu geri getirme
@@ -102,7 +102,7 @@ Tuşlarda ışık tasarımınız yerine çubuklar görünüyorsa sistem gösterg
 
 ## 3.01 klavye yazılımında klavyenin yedeği
 
-AJAZZ'ın 3.01 klavye yazılımındaki bir AK980 PRO'ya ilk bağlandığında Keymotion, bir şey yazabilmeden önce klavyenin ayarlarının yedeğini alır: iki katmandaki tuş atamaları, ışık efekti, tuş başına renkler ve makrolar. Ekrandaki görsel yedekte yoktur.
+AJAZZ'ın 3.01 klavye yazılımındaki bir AK980 PRO'ya ilk bağlandığında Keymotion, bir şey yazabilmeden önce klavyenin ayarlarının yedeğini alır: iki katmandaki tuş atamaları, ışık efekti, tuş başına renkler ve makrolar. Ekrandaki görsel yedekte yoktur. Klavye, Keymotion'ın o modelde son gördüğünden farklı tuşlar, renkler ya da makrolar taşıyorsa (aynı modelden ikinci bir klavye ya da başka bir programda yapılan değişiklik) bir şey yazmadan önce bir yedek daha alır.
 
 Bir yedeği geri yüklemek için:
 
@@ -110,7 +110,7 @@ Bir yedeği geri yüklemek için:
 
 <Steps>
 
-1. Kabloyu takın ve **Bağlantı** sayfasını açın. **Klavye yedekleri** yedekleri en yenisi başta olmak üzere tarihi, neden alındığı (**İlk bağlantıda** ya da **Bir geri yüklemeden önce**) ve klavye yazılımıyla listeler. **Başka bir klavye ya da klavye yazılımı** diye işaretli bir yedek geri yüklenemez. Ekrana bir yükleme sürerken **Geri yükle** kapalıdır: "Ekrana bir yükleme sürüyor. Yedeği, yükleme bittikten sonra geri yükleyin."
+1. Kabloyu takın ve **Bağlantı** sayfasını açın. **Klavye yedekleri** yedekleri en yenisi başta olmak üzere tarihi, neden alındığı (**İlk bağlantıda**, **Ayarları farklı bulunduğunda** ya da **Bir geri yüklemeden önce**) ve klavye yazılımıyla listeler. **Başka bir klavye ya da klavye yazılımı** diye işaretli bir yedek geri yüklenemez. Ekrana bir yükleme sürerken **Geri yükle** kapalıdır: "Ekrana bir yükleme sürüyor. Yedeği, yükleme bittikten sonra geri yükleyin."
 2. Yedeğin yanındaki **Geri yükle**'ye tıklayın. **Neler geri gelir** adımı Keymotion'ın neleri yazacağını listeler. Ekrandaki görsel yedekte yoktur; Fn tuşu ve döner düğme olduğu gibi kalır. Yedeğin makroları klavyenin belleğine sığmazsa hiçbir şey geri yüklenmez. **Geri yükle**'ye ya da burada durmak için **Vazgeç**'e tıklayın.
 3. Yedek ışık efektinin hangi renkte olduğunu söylemiyorsa Keymotion rengi **Işık rengi** adımında sorar.
 4. Kabloyu takılı tutun. Keymotion önce klavyenin o anki hâlinin yedeğini alır, böylece yeniden geri dönebilirsiniz; sonra yedeği yazar. **Bitti** adımı neyin geri yüklendiğini ve olduğu gibi bırakılan tuşları listeler. **Tamam**'a tıklayın.
@@ -157,7 +157,7 @@ Keymotion yüklemenin yarıda kaldığını söyler ve bunu unutmaz:
 
 <Steps>
 
-1. Kabloyu yeniden takın ve arkadaki anahtarı ortaya alın.
+1. USB kablosunu yeniden takın (klavyede bağlantı anahtarı varsa USB'ye alın).
 2. Ekran sayfasında ya da bildirimde **Yeniden yükle**'ye tıklayın.
 3. Açılan pencerede **Yükle**'ye tıklayın.
 
@@ -182,6 +182,23 @@ USB'ye birden fazla klavye bağlıyken de Keymotion kaydetmez: "Birden fazla kla
 
 AJAZZ'ın 3.01 klavye yazılımında AJAZZ'ın klavye aracı tarayıcınızda çalışır; Keymotion onu orada göremez. Keymotion çalışırken onu kapatın. Klavye, Keymotion'ın sormadığı cevaplar gönderirse Keymotion başka bir programın klavyeyle konuşuyor gibi göründüğünü söyler; hiçbir şey engellenmez.
 
+## Bir tuş basılı kalıyorsa
+
+Bilgisayar bir tuş basılıymış gibi davranıyorsa, örneğin Ctrl basılı göründüğü için fare tekerleği yakınlaştırıyor ya da harfler kısayol gibi çalışıyorsa, klavyede bir makro hâlâ çalışıyor olabilir. Bu, **Tekrar basana kadar** biçimindeki bir makro çalışırken tuşlar ya da makrolar kaydedilince olur: tuşu değiştiği için onu durduracak bir şey kalmaz.
+
+<Steps>
+
+1. Makroyu oynatan tuşa bir kez daha basın.
+2. AK980 PRO'da bu işe yaramazsa klavyenin arkasındaki anahtarı 2.4G'ye alın, bir saniye bekleyin ve ortadaki USB konumuna geri getirin. Klavye bağlantısını yeniden başlatır ve bütün tuşları bırakır.
+
+</Steps>
+
+Tuş ya da makro kaydederken Keymotion önce buna bakar ve bir tuş basılı görünürken uyarır; **Yine de kaydet** yine de kaydeder.
+
+## AJAZZ'ın kendi uygulaması yazısız açılıyorsa
+
+Türkçe gibi bir dile ayarlı Windows'ta AJAZZ'ın AK980 PRO ayar uygulaması düğmeleri ve yazıları boş açılabilir. Varsayılan klasör adında Çince harfler vardır ve uygulama o zaman kendi dil dosyalarını okuyamaz. Uygulamayı kaldırıp adında yalnız İngilizce harfler olan bir klasöre, örneğin `C:\AJAZZ-AK980` klasörüne yeniden kurun. Keymotion'ın AJAZZ'ın uygulamasına ihtiyacı yoktur; [Keymotion için AJAZZ'ın yazılımı gerekir mi?](/keymotion/tr/help/faq/#keymotion-için-ajazzın-yazılımı-gerekir-mi) bölümüne bakın.
+
 ## Keymotion klavyeyi bulamıyorsa
 
 Klavye yokken Keymotion **Klavyenizi bağlayın** başlığını ve "Klavye aranıyor…" yazısını gösterir.
@@ -189,7 +206,7 @@ Klavye yokken Keymotion **Klavyenizi bağlayın** başlığını ve "Klavye aran
 <Steps>
 
 1. USB-C kablosunu klavyeye ve bilgisayarınıza takın.
-2. Klavyenin arkasındaki anahtarı ortaya, USB konumuna getirin.
+2. Klavyenin bağlantı anahtarı varsa USB konumuna getirin.
 3. Keymotion birkaç saniye içinde klavyeyi kendiliğinden bulur.
 
 </Steps>
@@ -197,11 +214,20 @@ Klavye yokken Keymotion **Klavyenizi bağlayın** başlığını ve "Klavye aran
 Klavye yine görünmüyorsa:
 
 - Başka bir kablo ya da başka bir USB girişi deneyin.
-- Anahtara bakın. Anahtar 2.4G ya da BT konumundayken klavye kablosuz çalışır ve Keymotion ayarlarını değiştiremez. Kablo gerektiren sayfalarda "Klavyeniz bağlı değil" yazar. Ayrıntılar [Bağlantı](/keymotion/tr/guide/connection/) sayfasında.
-- Keymotion "Bu klavye henüz desteklenmiyor" diyorsa tanımadığı bir klavye bulmuştur ve ona hiçbir şey göndermez. [Desteklenen klavyeler](/keymotion/tr/help/keyboards/) sayfasına bakın.
-- Keymotion "Bu klavyenin yazılımı tanınmadı, bu yüzden ona komut gönderilmedi." diyorsa lütfen sayfanın sonunda anlatıldığı gibi bize bildirin.
+- Klavyede bağlantı anahtarı varsa ona bakın. Anahtar 2.4G ya da BT konumundayken klavye kablosuz çalışır; Keymotion o zaman yalnızca saatini ve ışık efektini değiştirebilir, o da yalnızca 2.4G'de. Bluetooth'ta **Işıklar**, **Tuş atama**, **Makrolar** ve **Ekran** sayfalarında **Bluetooth'tayken değiştirilemez**, tuşları canlı yakan sayfalarda **Bu bağlantıda yok** yazar. 2.4G'de **Tuş atama** ve **Makrolar** "Şimdi düzenleyebilirsiniz. Kaydetmek için USB kablosunu takın; klavyede bağlantı anahtarı varsa USB'ye alın." der. Ayrıntılar [Bağlantı](/keymotion/tr/guide/connection/) sayfasında.
+- Keymotion **Bu klavyeyi henüz tanımıyoruz** diyorsa tanımadığı bir klavye bulmuştur ve ona hiçbir şey göndermez. [Klavyeniz](/keymotion/tr/help/keyboards/) sayfasına bakın.
+- Keymotion "Bu klavyenin yazılımı tanınmadı, bu yüzden ona komut gönderilmedi." diyorsa lütfen [bize bildirin](#nereye-danışabilirsiniz).
 
 İlk bağlantı [Klavyeyi bağlama](/keymotion/tr/guide/connecting/) sayfasında ayrıntılı anlatılıyor.
+
+## Keymotion güncelleme istiyor ya da bir özelliği durduruyorsa
+
+Keymotion günde iki kez, Keymotion'ın imzaladığı küçük bir duyuru listesini okur. Bu listeden iki şey gelebilir:
+
+- Bir kart **Keymotion'ı güncelleyin** der: "Bu sürüm artık desteklenmiyor." ve gereken sürümü söyler. **Güncellemeleri aç**'a tıklayıp o sürümü kurun; bkz. [Güncellemeler](/keymotion/tr/guide/settings/#güncellemeler).
+- Kaydederken "Bir sorunu düzeltirken Keymotion bunu klavyenizde şimdilik durdurdu. Sorun çözülünce yeniden açılır." yazar. Sizinkine benzeyen klavyelerde o özellikte bir sorun bulduk; bu yüzden Keymotion, bir güncelleme sorunu çözene kadar onu orada klavyeye yazmaz. Keymotion'ın geri kalanı eskisi gibi çalışır.
+
+Listedeki hiçbir şey bir özelliği açamaz; Keymotion'ın anahtarıyla imzalanmamış bir liste yok sayılır.
 
 ## Keymotion'ı kaldırma
 
@@ -220,16 +246,16 @@ Kaldırma, Keymotion'ı Windows açılınca başlayan programlardan ve Windows b
 Kayıtlarınızın içinde görsel kütüphaneniz, fabrika animasyonunun kopyası ve Keymotion'ın tuş atamanızla makrolarınızın tek kaydı vardır. Bunları silerseniz fabrika animasyonunu daha sonra Keymotion'dan geri yükleyemezsiniz.
 </Aside>
 
-Keymotion'ı kaldırdıktan sonra da klavye tuş atamasını ve makrolarını, ışıklarını, ekrandaki görseli ve saatini korur. Klavyeyi başkasına vermeden önce bunları temizlemek için Keymotion kuruluyken yukarıdaki adımları izleyin: tuş atamasını sıfırlayın, makroları silip kaydedin, ardından ekrana Keymotion animasyonu gibi yansız bir görsel yükleyin.
+Keymotion'ı kaldırdıktan sonra da klavye tuş atamasını ve makrolarını, ışıklarını, ekrandaki görseli, saatini ve klavye ayarlarını (uyku ve tuş tepki süresi) korur. Klavyeyi başkasına vermeden önce bunları temizlemek için Keymotion kuruluyken yukarıdaki adımları izleyin: tuş atamasını sıfırlayın, makroları silip kaydedin, ardından ekrana Keymotion animasyonu gibi yansız bir görsel yükleyin.
 
 Keymotion'ın neyi nerede sakladığı [Gizlilik politikası](/keymotion/tr/about/privacy/) sayfasında yazıyor.
 
 ## Nereye danışabilirsiniz
 
-- **Sorun bildirmek.** **Ayarlar**'ı açın. **Hakkında** bölümünde, **Geri bildirim** satırında **Sorun bildir**'e tıklayın. Açılan pencere gönderilecek bilgileri önce gösterir. **GitHub'da bildir** bu bilgileri panoya kopyalar ve projenin GitHub'daki formunu tarayıcınızda açar. Bilgileri forma yapıştırıp (Ctrl+V) gönderin. Bunun için bir GitHub hesabı gerekir.
+- **Sorun bildirmek.** **Ayarlar**'ı açın. **Hakkında** bölümünde, **Geri bildirim** satırında **Sorun bildir**'e tıklayın. Açılan pencere sizi dört adımdan geçirir ve siz **Gönder**'e basmadan önce gönderilecek her şeyi gösterir. Rapor Keymotion'ın kendi hizmetine gider; GitHub hesabı gerekmez, cevabımız Keymotion'da görünür. Gönderilemezse **Tekrar dene**, **Kopyala** ve **GitHub'da aç** oradadır. Bkz. [Ayarlar](/keymotion/tr/guide/settings/#sorun-bildirme).
 - **Bir hatadan ya da çökmeden sonra.** Beklenmeyen bir sorun olduğunda ya da Keymotion geçen sefer beklenmedik biçimde kapandıysa aynı bildirim penceresini önerir.
 - **Pencerede "Bir sorun oluştu" yazıyorsa.** **Yeniden yükle**'ye tıklayın. Sorun sürerse bize bildirin.
 - **Soru sormak.** GitHub'daki [Sorular ve yardım](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) bölümünü kullanın.
 - **Bir güvenlik sorunu.** Herkese açık bir bildirim yerine [gizli bildirim formuyla](https://github.com/cebersaban44-rgb/keymotion/security/advisories/new) bildirin.
 
-Keymotion kendiliğinden hiçbir şey göndermez. Metni önce siz görürsünüz, göndermeye siz karar verirsiniz. Başka yanıtlar [Sık sorulanlar](/keymotion/tr/help/faq/) sayfasında.
+Keymotion kendiliğinden rapor göndermez: metni önce siz görürsünüz, göndermeye siz karar verirsiniz. Kullanım verisi bundan ayrıdır; bkz. [Kullanım verisi](/keymotion/tr/about/privacy/#kullanım-verisi). Başka yanıtlar [Sık sorulanlar](/keymotion/tr/help/faq/) sayfasında.

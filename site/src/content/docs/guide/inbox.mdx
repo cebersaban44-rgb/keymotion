@@ -1,0 +1,77 @@
+---
+title: Inbox
+description: Replies to your reports, news that your keyboard is supported, announcements and surveys from Keymotion, kept in one place in the app, and their settings.
+---
+
+import Screenshot from "~/components/Screenshot.astro";
+import { Steps } from "@astrojs/starlight/components";
+
+The **Inbox** keeps everything Keymotion tells you in one place, like an e-mail inbox: replies to your reports, news that your keyboard is supported, announcements and surveys. A message you closed stays there, so you can read it again later or answer a survey when you have time. It works without a keyboard connected.
+
+Open **Inbox** at the bottom of the sidebar, just above **Settings**. A number beside it shows how many messages you haven't read. The menu of Keymotion's icon next to the clock has it too: **Inbox (3)** opens the window on the inbox.
+
+<Screenshot name="inbox" alt="The Inbox page: the messages on the left under All, Unread, Surveys and Replies, and a survey open on the right with an answer chosen" />
+
+## What comes in
+
+Each message says what kind it is:
+
+- **Reply**: our reply to a report you sent from this computer. **Open the report** shows it in **Your reports**.
+- **Support**: news that a keyboard is supported now, such as one you sent the details of.
+- **Announcement**: news about Keymotion, such as a new feature.
+- **Survey**: a short question for you; see [Surveys](#surveys).
+- **Important**: a notice you shouldn't miss, shown in yellow.
+- **Invitation**: an invitation to try something, such as the test guide on your keyboard.
+
+Every message is signed by Keymotion, and Keymotion checks the signature before it shows anything. A button in a message opens a page of the app, the test guide, the update, Keymotion's website or its GitHub repository; a button that would lead anywhere else isn't shown.
+
+A message can be meant for some computers only: those that have seen a certain keyboard model, use a certain version of Keymotion or have the app in a certain language. That choice is made on your computer. Keymotion downloads the same list of messages as everyone else, with nothing about you in the request, and your computer keeps the messages meant for it. See [Privacy](/keymotion/about/privacy/#the-inbox-and-surveys).
+
+## Reading and removing messages
+
+- The newest message is at the top. Unread messages are in bold, with a dot.
+- The buttons above the list show **All**, **Unread**, **Surveys** or **Replies**.
+- Click a message to read it beside the list (below it in a narrow window): its kind and date, its title, its text and its buttons. Opening it marks it as read.
+- **Mark as unread**, under the message, puts it back in bold.
+- **Remove from inbox** removes it from this computer only.
+
+A message with an end date leaves the list by itself once that date has passed.
+
+## Surveys
+
+A survey asks one question. Depending on the survey, you choose one answer, several, or a score from 1 to 5, and if the survey allows it, you can add a comment of up to 500 characters.
+
+<Steps>
+
+1. Open the survey and choose your answer. Under **Comment (optional)**, write something if you like.
+2. Click **Send**. Nothing is sent before you do. **Answer later** closes the survey, which waits in the list.
+3. Keymotion says **Your answer was sent** and until when you can change it. To change it, click **Change answer**, choose again and click **Send**; **Cancel** keeps the answer you sent.
+
+</Steps>
+
+When a survey closes, it says **This survey has closed** and shows your answer, if you gave one.
+
+What is sent is written under the survey: your answer and comment, your device number, and the app's language and version. Answers are kept for 365 days, and **Delete my data**, in **Settings** under **About**, deletes them. [Privacy](/keymotion/about/privacy/#the-inbox-and-surveys) has the details.
+
+## When your keyboard is supported
+
+If you sent the details of a keyboard Keymotion doesn't support yet with **Tell me when my keyboard is supported** ticked, the news comes to the inbox as a **Support** message. Your computer remembers that you asked, so the news reaches you even after the report itself is no longer kept. See [Your keyboard](/keymotion/help/keyboards/#a-keyboard-keymotion-doesnt-recognize-yet).
+
+## The new-message card
+
+When a new message arrives, a card appears at the top right of the window: **New message from Keymotion**, the message's title, **Show** and **Close**. For a reply, it says **There's a reply from Keymotion**. **Show** opens the message in the inbox. **Close** puts the card away until a newer message arrives. The card doesn't appear while the inbox is open.
+
+<Screenshot name="inbox-card" alt="The card at the top right of the window: New message from Keymotion, the message's title, Show and Close" />
+
+## Windows notifications
+
+A new reply or important notice also comes as a Windows notification, so you see it while Keymotion runs next to the clock with its window closed. It doesn't come while Keymotion's window is in front, where the card says it. Click the notification to open Keymotion. Announcements, surveys and invitations never come as notifications.
+
+## Settings
+
+In **Settings**, the **Inbox** section sets what comes:
+
+- **Announcements and surveys**: **On** (how Keymotion starts), **Important only** or **Off**. With **Important only**, just the announcements, surveys and invitations marked important come; **Off** hides them all.
+- **Windows notification**: for replies and important notices. It starts on.
+
+Replies to your reports, news about supported keyboards and important notices always come, whatever you choose. See [Settings](/keymotion/guide/settings/#inbox).

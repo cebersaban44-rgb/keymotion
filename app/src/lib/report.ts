@@ -1,10 +1,13 @@
-// Reporting problems on GitHub. The app sends nothing by itself: the
-// report dialog shows the text first, puts it on the clipboard and opens
-// GitHub's issue form in the browser.
+// Reporting problems. The report window (components/ReportDialog.tsx) shows
+// everything first and sends it to Keymotion's Worker only when the user
+// presses Send; copying the text or opening GitHub's form stays as a
+// fallback.
 //
 // Offered from: Settings, a page that failed to draw (ErrorBoundary), an
-// unexpected error (errors.ts; each one once a session), a crash note from
-// an earlier run (once), and a keyboard that isn't supported yet (Welcome).
+// unexpected error where it is said (components/ErrorText.tsx, the save
+// bar), the corner card for one with no line of its own (errors.ts
+// `unplacedError`; each one once a session), a crash note from an earlier
+// run (once), and a keyboard that isn't supported yet (Welcome).
 
 import { useEffect, useState } from "react";
 import { create } from "zustand";
@@ -24,6 +27,15 @@ export interface ReportRequest {
   keyboardId?: string;
   /** Its name, for the form's model field. */
   model?: string;
+  /** What the Worker files it as; by default a problem, or an unsupported
+   *  keyboard for a support request. */
+  reportKind?: "problem" | "unsupported" | "firmware" | "crash" | "guide";
+  /** The keyboard's fingerprint (`UnsupportedKeyboard.fingerprint`), so
+   *  reports about the same model and firmware are put together. */
+  fingerprint?: string;
+  /** Called once the report reached Keymotion's service (not on Cancel,
+   *  copy or GitHub). */
+  onSent?: () => void;
 }
 
 interface ReportStore {

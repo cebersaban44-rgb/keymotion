@@ -7,7 +7,7 @@ import type { BackupSection } from "../bindings/BackupSection";
 import type { BackupSectionInfo } from "../bindings/BackupSectionInfo";
 import type { BackupSummary } from "../bindings/BackupSummary";
 import { useCalendar } from "../lib/calendar";
-import { friendlyError } from "../lib/errors";
+import { inlineError, unplacedError, type InlineError } from "../lib/errors";
 import { useGauges } from "../lib/gauges";
 import { useMusic } from "../lib/music";
 import { intlTag, useT, type MessageKey, type Translate } from "../lib/i18n";
@@ -17,10 +17,12 @@ import { initLighting } from "../lib/lighting";
 import { stageMacrosImport } from "../lib/macros";
 import { usePomodoro } from "../lib/pomodoro";
 import { useProfiles } from "../lib/profiles";
+import { useReport } from "../lib/report";
 import { useReminders } from "../lib/reminders";
 import { useScreen } from "../lib/screen";
 import { useApp } from "../lib/store";
 import { Toggle } from "./controls";
+import { ErrorText } from "./ErrorText";
 
 /** Larger files are not read (backup.rs MAX_BYTES). */
 const MAX_FILE_BYTES = 256 * 1024 * 1024;
@@ -37,7 +39,9 @@ const SECTION_LABEL: Record<BackupSection, MessageKey> = {
   music: "nav.music",
   reminders: "nav.reminders",
   calendar: "data.section.calendar",
+  trials: "data.section.trials",
   profiles: "nav.profiles",
+  "keyboard-settings": "kbset.title",
 };
 
 export const secondaryButton = "btn-secondary shrink-0";
@@ -62,13 +66,19 @@ function localDate(ms = Date.now()) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function importErrorText(e: unknown, t: Translate) {
+const FILE_ERRORS = new Map<string, MessageKey>([
+  ["not a backup", "data.import.err.notBackup"],
+  ["backup from a newer version", "data.import.err.newer"],
+  ["backup damaged", "data.import.err.damaged"],
+  ["backup too large", "data.import.err.tooLarge"],
+]);
+
+/** A file the import can't take says why, with nothing to report; any
+ *  other failure is a failed action's error. */
+function importError(e: unknown, t: Translate): InlineError {
   const raw = e instanceof Error ? e.message : String(e);
-  if (raw === "not a backup") return t("data.import.err.notBackup");
-  if (raw === "backup from a newer version") return t("data.import.err.newer");
-  if (raw === "backup damaged") return t("data.import.err.damaged");
-  if (raw === "backup too large") return t("data.import.err.tooLarge");
-  return friendlyError(e, t);
+  const known = FILE_ERRORS.get(raw);
+  return known ? { message: t(known), report: null } : inlineError(e, t);
 }
 
 /** What a section of the file holds and what restoring it does. */
@@ -88,6 +98,10 @@ function sectionHint(info: BackupSectionInfo, screenNew: number, t: Translate) {
       return count > 0 ? t("data.section.calendar.with", { count }) : t("data.section.calendar.settings");
     case "profiles":
       return t("data.section.profiles", { count });
+    case "trials":
+      return t("data.section.trials.hint", { count });
+    case "keyboard-settings":
+      return t("data.section.keyboardSettings");
     default:
       return t("data.section.replace");
   }
@@ -126,7 +140,7 @@ export function BackupCard({ onImported }: { onImported: () => void }) {
   const [exportError, setExportError] = useState(false);
   const [reading, setReading] = useState(false);
   const [summary, setSummary] = useState<BackupSummary | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
+  const [importFailure, setImportFailure] = useState<InlineError | null>(null);
   const [done, setDone] = useState<{ result: BackupImported; drafts: boolean } | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
@@ -151,17 +165,17 @@ export function BackupCard({ onImported }: { onImported: () => void }) {
     // The same file can be chosen again after a cancel.
     e.target.value = "";
     if (!file) return;
-    setImportError(null);
+    setImportFailure(null);
     setDone(null);
     if (file.size > MAX_FILE_BYTES) {
-      setImportError(t("data.import.err.tooLarge"));
+      setImportFailure({ message: t("data.import.err.tooLarge"), report: null });
       return;
     }
     setReading(true);
     try {
       setSummary(await inspectBackup(await file.arrayBuffer()));
     } catch (err) {
-      setImportError(importErrorText(err, t));
+      setImportFailure(importError(err, t));
     } finally {
       setReading(false);
     }
@@ -203,7 +217,7 @@ export function BackupCard({ onImported }: { onImported: () => void }) {
                 <Check size={14} className="shrink-0 text-signal" />
                 {t(exported.inDownloads ? "data.export.done" : "data.export.doneElsewhere", { file: exported.file })}
               </span>
-              <button type="button" onClick={() => revealExport().catch(console.error)} className={secondaryButton}>
+              <button type="button" onClick={() => revealExport().catch((e) => unplacedError(e, t))} className={secondaryButton}>
                 <FolderOpen size={14} />
                 {t("data.export.show")}
               </button>
@@ -228,10 +242,10 @@ export function BackupCard({ onImported }: { onImported: () => void }) {
         </button>
         <input ref={input} type="file" accept=".json,application/json" className="hidden" onChange={onFile} />
       </Row>
-      {importError && (
+      {importFailure && (
         <p role="alert" className="flex items-start gap-2 pb-4 text-[13px] text-danger">
           <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-          {importError}
+          <ErrorText error={importFailure} />
         </p>
       )}
       {done && (
@@ -271,7 +285,7 @@ function ImportDialog({
   const locale = useApp((s) => s.locale);
   const [chosen, setChosen] = useState<BackupSection[]>(() => summary.sections.map((s) => s.section));
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<InlineError | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -280,7 +294,8 @@ function ImportDialog({
   }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) {
+      // The report window, opened from this dialog's error, takes its own Escape.
+      if (e.key === "Escape" && !busy && !useReport.getState().request) {
         e.preventDefault();
         onCancel();
       }
@@ -298,7 +313,7 @@ function ImportDialog({
     try {
       await onRestore(chosen);
     } catch (e) {
-      setError(importErrorText(e, t));
+      setError(importError(e, t));
       setBusy(false);
     }
   };
@@ -362,7 +377,7 @@ function ImportDialog({
         {error && (
           <p role="alert" className="flex items-start gap-2 text-[13px] text-danger">
             <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-            {error}
+            <ErrorText error={error} />
           </p>
         )}
 

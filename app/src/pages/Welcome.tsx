@@ -1,28 +1,45 @@
-// First run, or no keyboard connected: which keyboard the app supports, how
+// First run, or no keyboard connected: which keyboards the app supports, how
 // to connect it, and what works without it. Shown in place of Genel bakış
 // and Bağlantı until a keyboard is found (the app looks every 2 seconds).
 // A SONiX or AJAZZ keyboard the app doesn't support yet gets a card on top
-// with "Request support" (lib/report.ts). An AK980 PRO on an AJAZZ firmware
-// Keymotion doesn't know yet gets its own card: what it is, calmly. (Firmware
-// 769, 3.01, is supported in beta: such a keyboard opens the app as usual.)
+// (card A, components/CatchCards.tsx) with "Send details"; one that looks
+// like a 2.4 GHz receiver also says to connect the keyboard with its cable. An AK980 PRO
+// on an AJAZZ firmware Keymotion doesn't know yet gets its own card: what it
+// is, calmly. (Firmware 769, 3.01, and the AK980 V2 PRO open the app as
+// usual; the test guide turns their features on.)
 
 import { ArrowUpRight, BellRing, Images, Keyboard, Timer, type LucideIcon } from "lucide-react";
 import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
+import { useState } from "react";
+import { sendUnknownDetails, UnknownKeyboardCard } from "../components/CatchCards";
 import { ModeSwitch } from "../components/ModeSwitch";
 import { modelTitle, useT, type MessageKey } from "../lib/i18n";
 import { openLink } from "../lib/ipc";
 import { SUPPORTED_MODEL, SUPPORTED_MODEL_ID, docsPage } from "../lib/offline";
-import { useReport, useUnsupported } from "../lib/report";
+import { dismissCard, useCatch } from "../lib/catchCards";
+import { useUnsupported } from "../lib/report";
 import { useApp } from "../lib/store";
+import { useFocusOnMount } from "../lib/focus";
 
 const STEPS: MessageKey[] = ["welcome.step1", "welcome.step2", "welcome.step3"];
 
 /** An AK980 PRO on an AJAZZ firmware Keymotion doesn't know yet: what it
- *  is, without alarm, and that nothing is sent to it. "Request support"
+ *  is, without alarm, and that nothing is sent to it. "Send details"
  *  sends its details, which help add it. */
 function NewFirmwareCard({ k, version }: { k: UnsupportedKeyboard; version: string | null }) {
   const t = useT();
-  const openReport = useReport((s) => s.openReport);
+  const away = useCatch((s) => s.dismissed.includes(k.fingerprint));
+  // "Not now" was answered; the line takes focus from the button that went away.
+  const [after, setAfter] = useState(false);
+  const focusLine = useFocusOnMount<HTMLParagraphElement>();
+  if (after) {
+    return (
+      <p ref={focusLine} tabIndex={-1} className="text-[12.5px] text-ink-2 outline-none" role="status" data-catch-after={k.id}>
+        {t("trial.card.closed")}
+      </p>
+    );
+  }
+  if (away) return null;
   return (
     <section className="card flex flex-col gap-4 p-5" data-unsupported={k.id} data-new-firmware>
       <div className="flex items-start gap-5">
@@ -35,20 +52,20 @@ function NewFirmwareCard({ k, version }: { k: UnsupportedKeyboard; version: stri
           <p className="text-[13px] text-ink-2">{version ? t("newfw.body", { version }) : t("newfw.body.unknown")}</p>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pl-15">
+      <div className="flex flex-wrap items-center gap-2 pl-15">
+        <button type="button" onClick={() => sendUnknownDetails(k, "firmware", version)} className="btn-primary" data-catch-send>
+          {t("catch.send")}
+        </button>
         <button
           type="button"
-          onClick={() =>
-            openReport({
-              kind: "keyboard",
-              title: `[Keyboard] ${k.name ?? k.id}${version ? ` (firmware ${version})` : ""}`,
-              keyboardId: k.id,
-              model: k.name ?? undefined,
-            })
-          }
-          className="btn-primary"
+          className="btn-subtle"
+          onClick={() => {
+            dismissCard(k.fingerprint);
+            setAfter(true);
+          }}
+          data-catch-later
         >
-          {t("unsupported.request")}
+          {t("guide.invite.later")}
         </button>
       </div>
     </section>
@@ -60,7 +77,6 @@ export function Welcome() {
   const setPage = useApp((s) => s.setPage);
   const locale = useApp((s) => s.locale);
   const openScreen = useApp((s) => s.openScreen);
-  const openReport = useReport((s) => s.openReport);
   const unsupported = useUnsupported();
 
   const tools: { icon: LucideIcon; title: MessageKey; body: MessageKey; open: () => void }[] = [
@@ -81,30 +97,7 @@ export function Welcome() {
         <NewFirmwareCard key={k.id} k={k} version={version} />
       ))}
       {unsupported.others.map((k) => (
-        <section key={k.id} className="card flex flex-wrap items-center gap-x-5 gap-y-4 p-5" data-unsupported={k.id}>
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-warn/15 text-warn">
-            <Keyboard size={19} aria-hidden />
-          </span>
-          <div className="flex min-w-[240px] flex-1 flex-col gap-1">
-            <span className="text-[12px] text-ink-3">{t("unsupported.title")}</span>
-            <span className="text-[15px] font-semibold">{k.name ?? t("unsupported.unnamed")}</span>
-            <p className="text-[13px] text-ink-2">{t("unsupported.body")}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() =>
-              openReport({
-                kind: "keyboard",
-                title: `[Keyboard] ${k.name ?? k.id}`,
-                keyboardId: k.id,
-                model: k.name ?? undefined,
-              })
-            }
-            className="btn-primary"
-          >
-            {t("unsupported.request")}
-          </button>
-        </section>
+        <UnknownKeyboardCard key={k.id} k={k} />
       ))}
 
       <section className="card flex flex-wrap gap-x-8 gap-y-5 p-6" aria-labelledby="welcome-connect">
@@ -135,7 +128,11 @@ export function Welcome() {
       <section className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
         <div className="flex flex-col gap-0.5">
           <span className="text-[12px] text-ink-3">{t("welcome.supported")}</span>
-          <span className="text-[15px] font-semibold">{modelTitle(t, SUPPORTED_MODEL_ID, SUPPORTED_MODEL)}</span>
+          {/* The brands of the platform, not a list of models: plug a
+              keyboard in and Keymotion says what it does with it. */}
+          <span className="text-[15px] font-semibold" data-welcome-brands>
+            {t("welcome.brands")}
+          </span>
         </div>
         <button
           type="button"

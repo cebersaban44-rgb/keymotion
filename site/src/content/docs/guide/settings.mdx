@@ -1,14 +1,14 @@
 ---
 title: Settings
-description: Theme and language, keeping Keymotion running in the background, color calibration, backups, updates, and reporting a problem.
+description: Theme and language, keeping Keymotion running in the background, the inbox, color calibration, backups, updates, and reporting a problem.
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-**Settings** holds how the app looks and which language it uses, what happens when you close the window, the keyboard's color tuning, backups, updates and the ways to get help. Open it at the bottom of the sidebar.
+**Settings** holds how the app looks and which language it uses, what happens when you close the window, what comes to the inbox, the keyboard's color tuning, backups, updates and the ways to get help. Open it at the bottom of the sidebar.
 
-<Screenshot name="settings" alt="The top of the Settings page: Appearance, and Closing and starting with its two switches" />
+<Screenshot name="settings" alt="The top of the Settings page: Appearance, Closing and starting with its two switches, and the Inbox section with Announcements and surveys and Windows notification" />
 
 ## Appearance
 
@@ -17,7 +17,7 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 
 ## Closing and starting
 
-Lighting, key mapping, macros and the picture on the screen are saved on the keyboard itself, so they work with Keymotion closed. The focus timer, reminders, calendar cards, the live screen and the gauges on the keys need Keymotion running.
+Lighting, key mapping, macros, the picture on the screen and the keyboard settings (sleep and key response time) are saved on the keyboard itself, so they work with Keymotion closed. The focus timer, reminders, calendar cards, the live screen and the gauges on the keys need Keymotion running.
 
 - **Keep running after closing the window** is on at first. Closing the window then leaves Keymotion running, with its icon at the bottom right of the screen, next to the clock. The first time you close the window after Keymotion starts, a Windows notification says it is **Still running**.
   - To open the window again, click the icon, or open Keymotion again from the Start menu.
@@ -26,9 +26,18 @@ Lighting, key mapping, macros and the picture on the screen are saved on the key
   - With this switch off, closing the window quits Keymotion.
 - **Start Keymotion when the computer starts** is off at first. With it on, Keymotion starts when you sign in to Windows, without opening its window; only its icon next to the clock appears. If Keymotion is turned off in Windows' own startup settings, this switch shows off and says so; you can turn it on again here.
 
-The icon's right-click menu also shows the keyboard and its battery, runs the **Focus timer** (start, pause, skip to the next phase, stop), shows the next reminder, turns **Reminders** and **System gauges on the keys** on or off, lists your **Profiles**, and has **Open Keymotion**. Choosing a profile there opens its load confirmation on the [Profiles](/keymotion/guide/profiles/) page; nothing is saved until you confirm.
+The icon's right-click menu also shows the keyboard and its battery, runs the **Focus timer** (start, pause, skip to the next phase, stop), shows the next reminder, turns **Reminders** and **System gauges on the keys** on or off, lists your **Profiles**, and has **Open Keymotion** and **Inbox**, with the number of unread messages. Choosing a profile there opens its load confirmation on the [Profiles](/keymotion/guide/profiles/) page; nothing is saved until you confirm.
 
 If you quit while some changes aren't saved to the keyboard, Keymotion asks first.
+
+## Inbox
+
+These rows set what comes to the [Inbox](/keymotion/guide/inbox/):
+
+- **Announcements and surveys**: **On** (how Keymotion starts), **Important only** or **Off**. With **Important only**, just the ones marked important come; **Off** hides announcements, surveys and invitations.
+- **Windows notification**: a new reply or important notice also shows as a Windows notification. It starts on.
+
+Replies to your reports, news about supported keyboards and important notices always come.
 
 ## Color calibration
 
@@ -51,7 +60,7 @@ With **Include calendar addresses** on, the addresses are saved in the file in p
 
 ## Updates
 
-The **About** section starts with the **Version** row: the version you have and what Keymotion found the last time it looked, for example that it is up to date. **Check for updates** looks on GitHub right away.
+The **About** section starts with the **Version** row: the version you have and what Keymotion found the last time it looked, for example that it is up to date. **Check for updates** looks right away. Keymotion asks its own update service first, which may let a new version reach some computers a few days before others, and asks GitHub directly if that service can't be reached.
 
 Under **Updates** you choose what Keymotion does by itself:
 
@@ -79,29 +88,35 @@ When a new version is out, Keymotion tells you in several places, so you see it 
 
 The download is checked before it is installed. If you have changes that aren't saved to the keyboard, the window warns that installing loses them. If something goes wrong, Keymotion says what happened, such as no internet connection or a download that couldn't be verified, and **Try again** looks once more.
 
+If Keymotion's notice list says your version can no longer work with your keyboard safely, a card says **Update Keymotion**: "This version is no longer supported.", with the version you need. **Open updates** takes you to the **Version** row.
+
+The same list can pause a feature on keyboards where we found a problem, until an update fixes it. Saving it then says "Keymotion has paused this on your keyboard for now while we fix a problem. It comes back once the problem is solved." See [If something goes wrong](/keymotion/help/recovery/#keymotion-asks-for-an-update-or-pauses-a-feature).
+
 ## Report a problem
 
 <Steps>
 
 1. In **About**, next to **Feedback**, click **Report a problem**.
-2. The **Report the problem** window shows **What will be sent**: the app and Windows versions, the keyboard and its connection, and the latest lines of Keymotion's log. Web addresses and your Windows user name are left out.
-3. Click **Report on GitHub**. The details go to the clipboard, and the project's problem form opens in your browser. You need a GitHub account to send it.
-4. Describe what happened, paste the details into the form's details box with Ctrl+V, and send the form.
+2. **What happened**: say in a few words what went wrong, what you were doing and how often it happens. Every answer is optional.
+3. **What's sent**: the report exactly as it will leave your computer: your words, the app and Windows versions, the keyboard and its connection, and, with **Add the app's recent records** (on unless you turn it off), the latest lines of Keymotion's log. Web addresses and your Windows user name are left out.
+4. **Reply**: our reply arrives in Keymotion's [Inbox](/keymotion/guide/inbox/). If you like, leave an e-mail address too; it's used only to answer you and is deleted 90 days after the last message.
+5. **Send**: the report goes to Keymotion's own service; no GitHub account is needed. When it's sent, **Back to start** or **Close**.
 
 </Steps>
 
-<Screenshot name="report-dialog" alt="The Report the problem window with the details that will be sent, and the Copy and Report on GitHub buttons" />
+<Screenshot name="report-dialog" alt="The Report the problem window at its What's sent step, with the details that will be sent" />
 
-**Copy** puts the same text on the clipboard without opening GitHub, if you'd rather send it another way. Keymotion itself never sends anything.
+If the report can't be sent, the last step says why, with **Try again**, **Copy** and **Open on GitHub**. **Copy** and **Open on GitHub** are also in the **What's sent** step, if you'd rather send it yourself. When we reply, the reply comes to the inbox and a card says **There's a reply from Keymotion**; **Your reports** in **About** lists the reports sent from this computer and our replies.
 
-Keymotion also offers this window on its own. After an unexpected error, a notice says **Something unexpected went wrong**, with **Report the problem**. After a crash, the next start shows **Keymotion ran into a problem last time**, with **Report**, once.
+Keymotion also offers this window on its own. An unexpected error is said once, where it happened (the save bar, a card, a window), and that message ends with **Report the problem**. When a click has no place to say it, such as **Show in folder**, a notice in the top corner says **Something unexpected went wrong**, with **Report the problem**. After a crash, the next start shows **Keymotion ran into a problem last time**, with **Report**, once.
 
 ## The rest of About
 
-<Screenshot name="settings-about" alt="The About section of Settings: Version with Check for updates, Updates with its three choices (Let me know chosen), Window look, User guide, Feedback and Diagnostics" />
+<Screenshot name="settings-about" alt="The About section of Settings: Version with Check for updates, Updates with its three choices (Let me know chosen), Your device number, Send usage data, What was sent, Your reports and Delete my data" />
 
 - **Suggest an idea**, next to **Feedback**, opens the project's idea form on GitHub.
 - **Diagnostics**, then **Copy**, puts the same kind of report on the clipboard, for a message of your own. Calendar addresses and personal details are left out.
 - **Log files** and **Data folder**, each with **Open folder**, open the folder with the last seven days of logs and any crash notes, and the folder that holds your settings and library.
 - **Window look** shows **Translucent (Windows 11)** or **Solid**. Keymotion picks it to suit your version of Windows; there is nothing to set.
-- **Privacy** says that the app doesn't collect or send usage data, and goes online only to read the calendars you add and to check GitHub for a new version. [Privacy](/keymotion/about/privacy/) has the details.
+- **Send usage data**: once a day, which features were used, which errors came up and which keyboards were seen; never the keys you press or what you type. **Your device number**, a number made for your computer with no name in it, goes with it, and **What was sent** shows the last 100 items exactly as they left. In the EU, the EEA, Switzerland and the UK Keymotion asks before counting anything; elsewhere a card tells you once that it's on, with **Turn off sending**. [Privacy](/keymotion/about/privacy/) has the details.
+- **Your reports** lists the reports sent from this computer and our replies. **Delete my data** deletes them, our replies, your e-mail address and your survey answers on our side.

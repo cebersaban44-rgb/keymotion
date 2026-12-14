@@ -44,7 +44,7 @@ img.hero { position: absolute; right: -64px; top: 92px; width: 790px }
 </style>
 <div class="glow"></div>
 <div class="text"><div class="brand">${logo}Keymotion</div>
-<p class="tag">Lighting, key mapping, macros and the little screen of the AJAZZ AK980 PRO, from Windows.</p>
+<p class="tag">The free Windows app for AJAZZ, AULA and EPOMAKER keyboards: lighting, key mapping, macros and the keyboard's screen.</p>
 <ul><li>Music mode</li><li>Game session and League of Legends lights</li><li>Profiles by app</li><li>Lights for AI coding agents</li></ul></div>
 <img class="hero" src="${url("docs/images/hero-dark.webp")}">
 <div class="meta"><i></i>Free and open source · Windows 10 and 11</div>`;

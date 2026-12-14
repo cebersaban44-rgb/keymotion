@@ -162,7 +162,7 @@ export const CAPTURES = [
     pages: ["guide/first-launch"],
     state: "No keyboard: the welcome page with the steps to connect one.",
     source: "prep",
-    prep: "Unplug the keyboard's USB cable (and turn it off, or take out the 2.4 GHz receiver).",
+    prep: "Unplug the keyboard's USB cable (and turn it off, or take out the 2.4 GHz receiver). A keyboard paired over Bluetooth still shows as paired, not the welcome page: then take this one with shoot.mjs (the stand-in), which shows nothing of the keyboard.",
     mock: "none",
     page: "overview",
   },
@@ -224,13 +224,16 @@ export const CAPTURES = [
   {
     name: "report-dialog",
     pages: ["guide/settings"],
-    state: "Report a problem: the dialog with the details that would be sent (nothing is sent).",
+    state: "Report a problem, step 2 (What's sent): the details that would be sent (nothing is sent).",
     source: "app",
     page: "settings",
     clip: dialogClip(),
     steps: async (page) => {
       await scrollToBottom(page);
       await click(page, "report.settings.problem", { wait: 900 });
+      // Step 1 (what happened), then step 2: what would be sent.
+      await page.locator("[data-report-step='1'] textarea").fill("The lighting effect didn't change after I pressed Save to keyboard.");
+      await page.locator("[data-report-next]").click();
       await page.locator("[data-report-text]").waitFor();
       await page.waitForTimeout(600);
     },

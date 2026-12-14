@@ -5,18 +5,20 @@
 // music goes over the system gauges (owner's decision, 2026-11-22). The pill
 // pickers sit in a <div> so they keep their own width in the column.
 
-import { AudioLines, Gamepad2, Palette, ShieldCheck, Sparkles, Usb, Volume2, type LucideIcon } from "lucide-react";
+import { AudioLines, Gamepad2, Palette, ShieldCheck, Speaker, Sparkles, Usb, Volume2, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { MusicMode } from "../bindings/MusicMode";
+import type { MusicOutput } from "../bindings/MusicOutput";
 import type { MusicPalette } from "../bindings/MusicPalette";
 import type { MusicRest } from "../bindings/MusicRest";
 import type { MusicSettings } from "../bindings/MusicSettings";
 import type { MusicSilence } from "../bindings/MusicSilence";
+import { ConnectionNote } from "../components/ConnectionNote";
 import { ColorPicker, InfoBar, Segmented, Slider, Toggle } from "../components/controls";
 import { KeyboardView } from "../components/KeyboardView";
 import { percent, useT, type MessageKey } from "../lib/i18n";
-import { SENSITIVITY_MAX, SENSITIVITY_MIN, useMusic, watchMusic } from "../lib/music";
+import { getMusicOutputs, SENSITIVITY_MAX, SENSITIVITY_MIN, useMusic, watchMusic } from "../lib/music";
 import { usePomodoro } from "../lib/pomodoro";
 import { fromHex, toHex } from "../lib/pomodoroLights";
 import { useApp } from "../lib/store";
@@ -90,7 +92,7 @@ export function Music({ kb }: { kb: KeyboardInfo }) {
         <p className="page-desc">{t("music.body")}</p>
       </header>
       {!usb && (
-        <InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("music.noUsb")} data="usb" />
+        <ConnectionNote kb={kb} feature="music" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("music.noUsb")} data="usb" />} liveBody={t("music.noUsb")} />
       )}
       <LiveLightsNotice />
 
@@ -226,6 +228,7 @@ export function Music({ kb }: { kb: KeyboardInfo }) {
               />
             </div>
           </Row>
+          <OutputRow value={shown.output} onChange={(output) => set({ output })} />
           <Row
             icon={Gamepad2}
             title={t("music.games")}
@@ -247,6 +250,52 @@ export function Music({ kb }: { kb: KeyboardInfo }) {
         </div>
       </section>
     </div>
+  );
+}
+
+/** The sound output the lights follow: the one Windows uses, or one of the
+ *  outputs in use now (listed again when the window gets the focus, after
+ *  a device was plugged in). A chosen one that is not there stays chosen. */
+function OutputRow({ value, onChange }: { value: string | null; onChange: (id: string | null) => void }) {
+  const t = useT();
+  const [outputs, setOutputs] = useState<MusicOutput[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () => {
+      getMusicOutputs()
+        .then((o) => live && setOutputs(o))
+        .catch(console.error);
+    };
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", load);
+    };
+  }, []);
+  const current = outputs?.find((o) => o.default)?.name;
+  const missing = value !== null && outputs !== null && !outputs.some((o) => o.id === value);
+  return (
+    <Row icon={Speaker} title={t("music.output")} body={t("music.output.body")}>
+      <div>
+        <select
+          className="h-8 max-w-full rounded-lg border border-line bg-bg-raise px-2 text-[13px] outline-none focus:border-signal"
+          value={value ?? ""}
+          aria-label={t("music.output")}
+          data-music-output
+          onChange={(e) => onChange(e.target.value || null)}
+        >
+          <option value="">{current ? t("music.output.default", { name: current }) : t("music.output.defaultPlain")}</option>
+          {outputs?.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name || t("music.output.unnamed")}
+            </option>
+          ))}
+          {missing && <option value={value}>{t("music.output.missing")}</option>}
+        </select>
+      </div>
+      <p className="text-[12px] text-ink-3">{t("music.output.note")}</p>
+    </Row>
   );
 }
 

@@ -1,14 +1,16 @@
 ---
-title: AK980 PRO için makro kaydetme
+title: AJAZZ, AULA ve EPOMAKER klavyelerde makro kaydetme
 sidebar:
   label: Makrolar
-description: AJAZZ AK980 PRO'da tuşlara basarak makro kaydedin, adımlarını ve beklemelerini düzenleyin, oynatma biçimiyle bir tuşa atayın ve klavye belleğinde ne kadar yer kaldığını görün.
+description: AJAZZ AK980 PRO, AULA F75 Max gibi klavyelerde tuşlara basarak makro kaydedin, adımlarını ve beklemelerini düzenleyin ve bir tuşa atayın.
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-Makro, bir dizi tuş basışını ve fare tıklamasını AJAZZ AK980 PRO'nun tek bir tuşuyla oynatır. Makroları **Makrolar** sayfasında kaydedip düzenlersiniz, sonra [Tuş atama](/keymotion/tr/guide/key-mapping/) sayfasında bir tuşa atarsınız.
+Makro, bir dizi tuş basışını ve fare tıklamasını klavyenizin tek bir tuşuyla oynatır. Makroları **Makrolar** sayfasında kaydedip düzenlersiniz, sonra [Tuş atama](/keymotion/tr/guide/key-mapping/) sayfasında bir tuşa atarsınız.
+
+Adımlar Keymotion'ın çalıştığı her klavyede aynıdır; burada geçen boyutlar ve sınırlar AK980 PRO'nunkilerdir, Keymotion sizin klavyenizinkileri kullanır.
 
 <Screenshot name="macros" alt="Makrolar sayfasında kaydedilmiş bir makro seçili ve adımları listelenmiş" />
 
@@ -24,7 +26,7 @@ Makro, bir dizi tuş basışını ve fare tıklamasını AJAZZ AK980 PRO'nun tek
 
 </Steps>
 
-Windows tuşu ve Alt+Tab gibi sistem kısayolları kaydedilemez. Basılı tuttuğunuz tuş tekrar etmez, tek basış olarak kaydedilir. Kaydı durdurduğunuzda hâlâ basılı olan tuşlara bir bırakma adımı eklenir; böylece makro hiçbir tuşu basılı bırakmaz. Fare tıklamaları kayda girmez, onları aşağıdaki düğmelerle eklersiniz.
+Windows tuşu ve Alt+Tab gibi sistem kısayolları kaydedilemez; Windows tuşuyla birlikte bastığınız tuşlar da kayda girmez. Basılı tuttuğunuz tuş tekrar etmez, tek basış olarak kaydedilir. Kaydı durdurduğunuzda hâlâ basılı olan tuşlara bir bırakma adımı eklenir; böylece makro hiçbir tuşu basılı bırakmaz. Fare tıklamaları kayda girmez, onları aşağıdaki düğmelerle eklersiniz.
 
 ## Adımları düzenleme
 
@@ -40,6 +42,10 @@ Listenin altında adım sayısı ve makronun ne kadar sürdüğü yazar. "Bir tu
 ## Makroları kaydetme
 
 Alttaki çubuk değişiklikleri sayar, örneğin **1 makro değişti**; listede de değişen her makronun yanında bir nokta görünür. **Klavyeye kaydet** bütün makrolarınızı tek seferde klavyeye yazar. **Geri al**, henüz kaydedilmemiş bütün değişiklikleri bırakır.
+
+1.06 klavye yazılımlı AK980 PRO'da canlı ışıklar (müzik modu, ajan ışıkları, odak zamanlayıcısı gibi) makrolar kaydedilirken birkaç saniye durur, sonra kendiliğinden geri gelir. Canlı ışık yanarken klavye makro kabul etmez.
+
+O klavyeye makro ya da tuş kaydederken Keymotion, Windows'un Ctrl, Shift, Alt ya da Win'i basılı görüp görmediğine bakar. Görüyorsa klavyede bir makro hâlâ çalışıyor olabilir; henüz hiçbir şey yazılmaz ve çubuk uyarır: "Ctrl basılı kalmış görünüyor; klavyede bir makro çalışıyor olabilir. Makronun tuşuna bir kez daha basın, sonra kaydedin." **Klavyeye kaydet** yeniden bakar; **Yine de kaydet** bakmadan kaydeder, örneğin tuşu siz basılı tuttuysanız. Makroyu durdurduktan sonra da tuş basılı kalırsa [Bir tuş basılı kalıyorsa](/keymotion/tr/help/recovery/#bir-tuş-basılı-kalıyorsa) bölümüne bakın.
 
 <Aside type="note" title="Listede ne görünür">
 Makrolar ve adları klavyeden geri okunamaz, bu yüzden liste Keymotion'dan en son neyi ve ne zaman kaydettiğinizi gösterir. Kaydetmek klavyedeki bütün makroların yerini alır; başka bir programla kaydedilmiş makrolar da buna dahildir.
@@ -66,9 +72,11 @@ Oynatma biçimleri:
 - **Bir kez:** Tuşa her bastığınızda makro bir kez oynar.
 - **Belirli sayıda:** Yanındaki kutuya yazdığınız kadar, 1 ile 255 kez arasında oynar.
 - **Tekrar basana kadar:** Tuşa yeniden basana kadar oynamaya devam eder.
-- **Basılı tuttukça:** Tuşu basılı tuttuğunuz sürece oynar.
+- **Basılı tuttukça:** Tuşu basılı tuttuğunuz sürece oynar. 1.06 ya da 3.01 klavye yazılımındaki AK980 PRO'da ve AK980 V2 PRO'da kullanılamaz: bu klavyeler bu biçimi sunmaz (aşağıya bakın).
 
-AJAZZ'ın 3.01 klavye yazılımında (deneme aşamasında), Keymotion klavyeye canlı ışıklar dışında bir şey gönderdiğinde oynamakta olan makro durur: klavyeye bir şey kaydettiğinde, saatini ayarladığında, bir yedeği geri yüklediğinde, klavyeye bağlandığında ya da pil düzeyine baktığında (bağlanırken bir kez, sonra yalnızca pencerede Genel bakış sayfası ya da Işıklar sayfasının Efektler sekmesi açıkken, en çok 5 dakikada bir). Canlı ışıklar ve tuşları canlı izlemek makroyu durdurmaz. Makroyu yeniden başlatmak için tuşa yeniden basın. Makro bir fare düğmesine basılmasıyla bırakılması arasında durursa o düğme, siz tıklayana kadar basılı kalabilir.
+AJAZZ'ın 3.01 klavye yazılımında, Keymotion klavyeye canlı ışıklar dışında bir şey gönderdiğinde oynamakta olan makro durur: klavyeye bir şey kaydettiğinde, saatini ayarladığında, bir yedeği geri yüklediğinde, klavyeye bağlandığında ya da pil düzeyine baktığında (bağlanırken bir kez, sonra yalnızca pencerede Genel bakış sayfası ya da Işıklar sayfasının Efektler sekmesi açıkken, en çok 5 dakikada bir). Canlı ışıklar ve tuşları canlı izlemek makroyu durdurmaz. Makroyu yeniden başlatmak için tuşa yeniden basın. Makro bir fare düğmesine basılmasıyla bırakılması arasında durursa o düğme, siz tıklayana kadar basılı kalabilir.
+
+1.06 klavye yazılımlı AK980 PRO'da **Basılı tuttukça** sunulmaz: klavye böyle bir makroyu tuşu bıraktığınızda durdurmaz, ancak tuşa yeniden basınca durdurur; bu da **Tekrar basana kadar**ın yaptığıdır. Önceden bu biçime ayarlanmış bir tuşta **Oynatma** altında bir not görünür. 3.01 klavye yazılımında ve AK980 V2 PRO'da da bu biçim yoktur.
 
 Henüz kaydetmediğiniz bir makronun yanında bu listede **Kaydedilmedi** yazar. **Makrolar** sayfasındaki **Atandığı tuşlar**, seçili makroyu oynatan tuşları gösterir; Fn katmanındaki tuşlar "Fn + tuş" diye yazılır.
 
@@ -76,7 +84,7 @@ Henüz kaydetmediğiniz bir makronun yanında bu listede **Kaydedilmedi** yazar.
 
 Sayfanın sağ üstündeki **Klavye belleği**, makrolarınızın klavyenin makro belleğinin ne kadarını kullandığını gösterir. Her adım ve her makro aynı payı kullanır ve bellekte toplam 337 pay vardır: tek bir makro 336 adım alabilir, on makro ise toplam 327 adımı paylaşır. En çok 100 makro olabilir, M1'den M100'e.
 
-AJAZZ'ın 3.01 klavye yazılımında (deneme aşamasında) klavyenin makro belleği daha küçüktür ve çubuk o klavye yazılımının kuralıyla sayar: orada tek bir makro en çok 127 adım alabilir ve en çok 99 makro olabilir. Orada **Basılı tuttukça** sunulmaz.
+AJAZZ'ın 3.01 klavye yazılımında klavyenin makro belleği daha küçüktür ve çubuk o klavye yazılımının kuralıyla ve klavyenin bildirdiği bellekle sayar: orada tek bir makro en çok 155 adım alabilir ve en çok 99 makro olabilir.
 
 Makrolar sığmadığında çubuk kırmızıya döner, **Klavyeye kaydet** çalışmaz ve alttaki çubukta "Makrolar klavye belleğine sığmıyor. Birkaç adım silin." yazar.
 
@@ -93,5 +101,5 @@ Makrolar sığmadığında çubuk kırmızıya döner, **Klavyeye kaydet** çal�
 Diğer makroların numaraları değişmez. Silinen makroyu oynatan tuşlar varsayılana döner ve onay sırasında listelenir. Bu değişiklik **Tuş atama** sayfasında kaydedilmeyi bekler, orada da kaydedin.
 
 <Aside type="note" title="USB kablosu gerekir">
-Klavye 2.4 GHz alıcı ya da Bluetooth ile bağlıyken de makro kaydedip düzenleyebilirsiniz. Klavyeye kaydetmek için USB kablosunu takın ve klavyenin arkasındaki anahtarı ortaya alın.
+Klavye 2.4 GHz alıcı ya da Bluetooth ile bağlıyken de makro kaydedip düzenleyebilirsiniz. Klavyeye kaydetmek için USB kablosunu takın (klavyede bağlantı anahtarı varsa USB'ye alın).
 </Aside>

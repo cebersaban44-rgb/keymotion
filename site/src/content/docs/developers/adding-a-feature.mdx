@@ -1,0 +1,60 @@
+---
+title: Adding a feature
+description: The feature registry, what a new feature needs before it ships, and the checks that keep every part of the project in step with it.
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+
+Every Keymotion feature is listed once, in the **feature registry** (`crates/kb-features`). The interface texts, the user guide, the guided test for keyboards nobody has tested yet and the release checks all follow that list instead of keeping their own copies. A feature that is missing from one of them fails the checks, so nothing is forgotten as the app grows.
+
+<Aside>
+A new feature, keyboard command or connection mode is agreed in a discussion first: see [Contributing](/keymotion/developers/contributing/).
+</Aside>
+
+## The registry
+
+`REGISTRY` in `crates/kb-features/src/lib.rs` has one entry per feature:
+
+| Field | Meaning |
+|---|---|
+| `id` | A stable id such as `lighting.effect` or `screen.live`. It leaves the app (model files, reports, usage counts), so it is **never renamed**. |
+| `writes` | Where it writes on the keyboard: `flash` (settings memory), `live` (RAM frames), `screen` (the screen's memory), `clock`. Empty if it writes nothing. |
+| `needs` | The model capability it needs (`lighting`, `keymap`, `screen`…; see [Supporting another keyboard](/keymotion/developers/adding-a-keyboard/)). Empty for features that only combine others, such as profiles. |
+| `connections` | Where the app offers it: `usb`, `dongle`, `bluetooth`. The model's capabilities in each mode narrow it further. |
+| `guide_step` | The step of the guided test that unlocks it on a keyboard nobody has tested (`UnlockStep`; the guide's `GUIDE_STEPS` in `aaGuideRules.ts`). On such a keyboard the backend refuses a write until its step is open: the lock follows what a request writes (an effect, per-key colours, the keymap, macros, the screen, live frames, the clock, a restore), so a feature that writes in two ways needs both steps. |
+| `via` | Features it writes through. Their locks and guide steps apply too. |
+| `pages` | The pages it lives on (`PageId` in `store.ts`). |
+| `docs` | Its user guide page, `site/src/content/docs/guide/<slug>.mdx`. |
+| `since`, `status` | The first version with it, and `experimental`, `stable` or `deprecated`. |
+| `usage` | Whether its usage time is counted. |
+
+`cargo test` writes the registry to `app/src/bindings/features.json`, with the `FeatureId` type next to it, for the interface and the checks. CI fails if the committed copy is stale.
+
+## Adding one
+
+<Steps>
+
+1. Add the id to `feature_ids!` and its entry to `REGISTRY`. Where the code matches on `FeatureId`, the compiler shows every place that needs a decision.
+
+2. Add its name, `feature.<id>`, to `en.ts` and `tr.ts`. Russian and Chinese follow (until then they show English).
+
+3. If it writes to the keyboard, give it a `guide_step`, or list in `via` the features it writes through. A new way of writing (not one of the `UnlockStep`s) needs a new step: the enum, the guide's step and its texts, and the lock in `device.rs`.
+
+4. Write its user guide page in English and Turkish. The maintainer adds Russian and Chinese.
+
+5. Try it on the reference keyboard (AK980 PRO, firmware 1.06, cable) in the running app, then add its id to that mode's `verified_features` in `ajazz-ak980-pro.toml`.
+
+6. Add a line to the changelogs under **Unreleased**.
+
+</Steps>
+
+A feature is done when it has: the registry entry; a design preview the maintainer agreed to; its texts; a guide step if it writes; tests, including the simulated keyboard; a check on the real keyboard; the user guide in English and Turkish; and the changelog line.
+
+## The checks
+
+- **Rust tests** (`cargo test -p kb-features`): one entry per id, in order; ids are lower case with dots and dashes; every writing feature has a guide step or writes through others; every feature has a page, a guide page and a version; **the release gate**: every stable feature that writes through a model capability is in the reference keyboard's `verified_features`, and every id listed in a model file exists.
+- **`node tools/check-features.mjs`** (CI): the name in English and Turkish (Russian and Chinese warn, or fail with `--release`); the guide page in all four site languages; the pages, the guide step and the capability exist; no `feature.*` text without a registry entry.
+
+## After release
+
+A new feature can ship as `experimental` first, behind a switch in Settings. Once it has held up, it becomes `stable`. A feature that goes away is marked `deprecated` first and keeps its id.

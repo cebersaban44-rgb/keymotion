@@ -50,6 +50,8 @@ pub fn register(identifier: &str, dir: &Path) {
 /// documentation site.
 const PROJECT_PAGES: &str = "https://github.com/cebersaban44-rgb/keymotion/";
 const DOCS_SITE: &str = "https://cebersaban44-rgb.github.io/keymotion/";
+/// The project's GitHub page itself (an inbox button may lead there).
+const PROJECT_ROOT: &str = "https://github.com/cebersaban44-rgb/keymotion";
 
 /// The app id notifications are shown under.
 pub fn app_id(identifier: &str) -> String {
@@ -144,8 +146,9 @@ pub fn show_notice(_app_id: &str, _n: &Notice) -> Result<(), String> {
 }
 
 /// Whether `url` is one of the project's own pages, written plainly.
-fn project_page(url: &str) -> bool {
-    (url.starts_with(PROJECT_PAGES) || url.starts_with(DOCS_SITE))
+pub(crate) fn project_page(url: &str) -> bool {
+    let root = url.strip_prefix(PROJECT_ROOT).is_some_and(|rest| rest.is_empty() || rest.starts_with('#'));
+    (root || url.starts_with(PROJECT_PAGES) || url.starts_with(DOCS_SITE))
         && url.len() < 300
         && !url.contains("..")
         && url.chars().all(|c| c.is_ascii_alphanumeric() || "-._~/:#".contains(c))
@@ -273,6 +276,10 @@ mod tests {
         assert!(!project_page("https://cebersaban44-rgb.github.io/keymotion.example.com/"));
         assert!(!project_page("https://cebersaban44-rgb.github.io/other-site/"));
         assert!(!project_page("https://github.com/someone-else/repo"));
+        assert!(project_page("https://github.com/cebersaban44-rgb/keymotion"));
+        assert!(project_page("https://github.com/cebersaban44-rgb/keymotion#readme"));
+        assert!(!project_page("https://github.com/cebersaban44-rgb/keymotion-evil"));
+        assert!(!project_page("https://github.com/cebersaban44-rgb/keymotionx/"));
         assert!(!project_page("https://github.com/cebersaban44-rgb/keymotion/../../someone-else"));
         assert!(!project_page("https://github.com/cebersaban44-rgb/keymotion/\" & calc"));
         assert!(!project_page("file:///C:/Windows/System32/calc.exe"));

@@ -113,7 +113,7 @@ Arayüz üzerinde uygulama ya da klavye olmadan çalışmak için `pnpm --dir ap
 |---|---|
 | `?mock=usb`, `bluetooth`, `dongle`, `none` | Taklit edilecek bağlantı. Varsayılan: `bluetooth`. |
 | `?fw=1.07` | Kimsenin denemediği bir klavye yazılımı sürümü; yazmadan önceki onayı görmek için. |
-| `?unsupported` | Uygulamanın henüz desteklemediği bir klavye ve **Destek iste** düğmesi. |
+| `?unsupported` | Uygulamanın henüz desteklemediği bir klavye ve **Bilgileri gönder** düğmesi; `?unsupported=aa` AJAZZ'ın yeni klavyeleri gibi yapılmış biri, **Kimliğini oku** ile. |
 | `?reset=keymap,macros` | Varsayılana dönen ayar dosyaları hakkındaki bildirim. |
 | `?failPart=lighting` | Yüklenemeyen bir profil parçası. |
 | `?crash` | Geçen sefer yaşanan sorunla ilgili not. |
@@ -176,5 +176,5 @@ Her katman kendi başına çalışır; birindeki bir hatayı bir sonraki yakalar
 | Süren yazmalar | `flash-write`, `kb-winsys` | Kalıcı belleğe yazılırken uygulamayı kapatmak yazmanın bitmesini bekler; Windows'a da şimdi kapatmanın neden kötü bir fikir olduğu bildirilir. |
 
 <Aside type="note" title="Önce ölçüldü">
-`kb_core::sonix`'teki her akış gerçek bir AK980 PRO'da ölçülmüştür. Bu ölçümler [Protokol ayrıntıları](/keymotion/tr/developers/protocol/) sayfasında. `kb_core::aa`'daki akışlar ise 769 yazılımlı gerçek bir klavyede henüz çalıştırılmadı: AJAZZ'ın resmi 769 klavye yazılımı görüntüsünün kodunun yaptığını izleyen benzetici klavyeye (`kb_core::aa::sim`) karşı denenirler; gerçek klavyedeki ilk denemeler beta için planlanıyor ([Gerçek bir 769'da henüz doğrulanmayanlar](/keymotion/tr/developers/protocol/#gerçek-bir-769da-henüz-doğrulanmayanlar)).
+`kb_core::sonix`'teki her akış gerçek bir AK980 PRO'da ölçülmüştür. Bu ölçümler [Protokol ayrıntıları](/keymotion/tr/developers/protocol/) sayfasında. `kb_core::aa`'daki akışlar ise bu projede 769 yazılımlı bir klavyede ölçülmedi: AJAZZ'ın resmi 769 klavye yazılımı görüntüsünün kodunun yaptığını izleyen benzetici klavyeye (`kb_core::aa::sim`) karşı denenirler; 1.3.0 betalarını kendi klavyesinde çalıştıran bir sahibin gönderdiği raporlar da onlara yön verdi. 1.4.0'dan beri 769 yazılımlı bir klavyenin ve AK980 V2 PRO'nun sahipleri [deneme rehberinden](/keymotion/tr/help/keyboards/#deneme-rehberi) geçer; rehber sonuçlarını yazma yolu yazma yolu toplar, V2 PRO'da da her birinin kilidini açar ([Gerçek bir 769'da henüz doğrulanmayanlar](/keymotion/tr/developers/protocol/#gerçek-bir-769da-henüz-doğrulanmayanlar)).
 </Aside>

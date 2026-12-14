@@ -16,7 +16,7 @@ Keymotion comes two ways: from the Microsoft Store, or as an installer from GitH
 | | Microsoft Store | GitHub |
 |---|---|---|
 | Signed | Yes, by Microsoft: Windows installs it without a warning | Not yet: Windows may warn before it runs |
-| Updates | The Microsoft Store keeps it up to date | Keymotion checks GitHub once a day and asks before installing |
+| Updates | The Microsoft Store keeps it up to date | Keymotion checks for a new version once a day and asks before installing |
 | Test versions | No | Yes |
 | Works without the Microsoft Store | No | Yes |
 
@@ -26,7 +26,7 @@ We suggest the Microsoft Store. Choose GitHub if your computer has no Microsoft 
 
 - Windows 10 or Windows 11, 64-bit.
 - WebView2, the part of Windows that draws the app's window. Windows 11 and an up-to-date Windows 10 already have it. If your computer doesn't, the GitHub installer downloads and installs it, so stay online while you install.
-- To change the keyboard's settings: an AJAZZ AK980 PRO and its USB-C cable. Keymotion also opens without the keyboard.
+- To change the keyboard's settings: a keyboard from AJAZZ, AULA, EPOMAKER or another brand on the same platform, such as the AJAZZ AK980 PRO or AULA F75 Max, and its USB cable ([Your keyboard](/keymotion/help/keyboards/) lists the models). Keymotion also opens without the keyboard.
 
 ## Install from the Microsoft Store
 
@@ -46,7 +46,7 @@ The Store copy is signed by Microsoft, so no warning appears. The Store also upd
 
 1. Open Keymotion's [Releases page on GitHub](https://github.com/cebersaban44-rgb/keymotion/releases).
 2. Under the newest version, find the **Assets** list.
-3. Download the file whose name ends in `x64-setup.exe`, for example `Keymotion_1.0.0_x64-setup.exe`.
+3. Download the file whose name ends in `x64-setup.exe`, for example `Keymotion_<version>_x64-setup.exe`.
 
 </Steps>
 
@@ -93,7 +93,7 @@ Only one copy of Keymotion runs at a time. While it runs in the background, with
 
 The Microsoft Store updates its copy by itself; Settings › About opens the Store's updates page. The rest of this section is about the copy from GitHub.
 
-A short while after it opens, Keymotion checks GitHub for a newer version, once a day. When it finds one, a strip appears above the page.
+A short while after it opens, Keymotion checks for a newer version, once a day: it asks Keymotion's own update service first, and GitHub directly if that service can't be reached. The installer itself always comes from GitHub. When it finds one, a strip appears above the page.
 
 <Screenshot name="update-strip" alt="A strip above the Overview page saying a new version of Keymotion is ready, with Later and Install now" />
 
@@ -112,5 +112,5 @@ Click **Install now**, read **What's new**, then click **Install and restart**. 
 The uninstaller removes the app, its shortcuts, its entry in the list of installed apps, its start-with-Windows entry and the name Windows shows on Keymotion's notifications. If you connected [AI agents](/keymotion/guide/ai-agents/), it also removes Keymotion's connections to Claude Code and Codex, and the folder of its command-line tool from your PATH if Keymotion put it there. Unless you tick the box, your settings, records and picture library stay on the computer, so a later install carries on where you left off. If Keymotion is open, the uninstaller offers to close it.
 
 <Aside type="caution" title="The keyboard keeps its own settings">
-Lighting, key mapping, macros and the picture on the screen are stored in the keyboard's own memory, and uninstalling Keymotion doesn't change them. Before you uninstall, you can load the **Default** profile on the [Profiles](/keymotion/guide/profiles/) page to put back the factory lighting and key layout and remove the macros. See [Recovery](/keymotion/help/recovery/) for more.
+Lighting, key mapping, macros, the picture on the screen and the keyboard settings (sleep and key response time) are stored in the keyboard's own memory, and uninstalling Keymotion doesn't change them. Before you uninstall, you can load the **Default** profile on the [Profiles](/keymotion/guide/profiles/) page to put back the factory lighting and key layout and remove the macros. See [Recovery](/keymotion/help/recovery/) for more.
 </Aside>

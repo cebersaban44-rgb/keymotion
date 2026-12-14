@@ -7,6 +7,7 @@ import type { KeyGeo } from "../bindings/KeyGeo";
 import type { KeymapCatalog } from "../bindings/KeymapCatalog";
 import type { KeyUsageGroup } from "../bindings/KeyUsageGroup";
 import type { KeymapLayer } from "../bindings/KeymapLayer";
+import { ConnectionNote } from "../components/ConnectionNote";
 import { ActionBar } from "../components/ActionBar";
 import { InfoBar, Segmented, Tabs } from "../components/controls";
 import { KeyboardView, type Legend } from "../components/KeyboardView";
@@ -55,7 +56,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const keys = kb.geometry?.keys ?? [];
   const selectedKey = keys.find((k) => k.led === selected) ?? null;
   const changed = useKeymap((s) => countChanges(s.draft, s.saved));
-  const blocked = useWriteBlock(kb);
+  const blocked = useWriteBlock(kb, "keymap");
 
   return (
     <div className="@container flex flex-col gap-5">
@@ -75,7 +76,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
       </header>
 
       {!usb && (
-        <InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("km.needsUsb")} data="usb" />
+        <ConnectionNote kb={kb} feature="keymap" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("km.needsUsb")} data="usb" />} />
       )}
       <KeyboardNotices kb={kb} />
 
@@ -88,6 +89,10 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
           keyGeo={selectedKey}
           disabled={!loaded}
           support={kb.limits.keyActions}
+          // Measured on the AK980 PRO (Oturum B, Aşama 0b, 2026-12-12): the
+          // cable's keyboard report stops at 0x65, so F13–F24 reach Windows
+          // only over 2.4 GHz and Bluetooth.
+          wiredF13={kb.protocol === "sonix-ff13"}
         />
         <div className="flex flex-col gap-5 @4xl:sticky @4xl:top-4">
           <SelectedCard layer={layer} catalog={catalog} keyGeo={selectedKey} />
@@ -216,6 +221,7 @@ function Picker({
   keyGeo,
   disabled,
   support,
+  wiredF13,
 }: {
   layer: KeymapLayer;
   catalog: KeymapCatalog | null;
@@ -223,6 +229,8 @@ function Picker({
   disabled: boolean;
   /** The actions this keyboard takes besides the common ones. */
   support: KeyActionSupport;
+  /** F13–F24 do not reach Windows over this keyboard's cable. */
+  wiredF13: boolean;
 }) {
   const t = useT();
   const [category, setCategory] = useState<Category>("keys");
@@ -301,6 +309,12 @@ function Picker({
                 <div className="text-[12px] font-semibold text-ink-3">
                   {t(`km.group.${g}` as MessageKey)}
                 </div>
+                {g === "function" && wiredF13 && (
+                  <p className="flex items-center gap-1.5 text-[12px] text-ink-3" data-keymap-f13>
+                    <Info size={13} className="shrink-0" />
+                    {t("km.f13Wired")}
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-1.5">
                   {items.map((u) => {
                     const a = usageAction(u.code, mods);
@@ -380,6 +394,7 @@ function Picker({
           chip={chip}
           keyLed={keyGeo?.led}
           hold={support.holdMacro}
+          holdBroken={support.holdMacroBroken}
         />
       )}
 
@@ -430,6 +445,7 @@ function MacroPicker({
   chip,
   keyLed,
   hold,
+  holdBroken,
 }: {
   off: boolean;
   current: KeyActionInfo | undefined;
@@ -439,6 +455,8 @@ function MacroPicker({
   keyLed: number | undefined;
   /** The keyboard plays a macro while its key is held. */
   hold: boolean;
+  /** It takes that mode but plays it until pressed again (firmware 1.06). */
+  holdBroken: boolean;
 }) {
   const t = useT();
   const draft = useMacros((s) => s.draft);
@@ -518,6 +536,12 @@ function MacroPicker({
           </label>
         )}
       </div>
+      {holdBroken && current?.kind === "macro" && current.mode === "hold" && (
+        <p className="flex gap-2 rounded-lg border border-warn/30 bg-warn/10 p-3 text-[12.5px]" data-keymap-hold-note>
+          <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />
+          {t("km.play.holdBroken")}
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-2">
         {macros.map(({ m, slot }) => {
           const a = action(slot);

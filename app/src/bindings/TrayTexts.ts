@@ -15,7 +15,11 @@ locale: string, open: string, noKeyboard: string,
 /**
  * `{n}`: percent.
  */
-battery: string, connUsb: string, connDongle: string, connBluetooth: string, focus: string, focusStart: string, focusPause: string, focusResume: string, focusSkip: string, focusStop: string, phaseFocus: string, phaseBreak: string, 
+battery: string, connUsb: string, connDongle: string, connBluetooth: string, 
+/**
+ * A paired Bluetooth keyboard Windows does not see connected.
+ */
+connBluetoothOff: string, focus: string, focusStart: string, focusPause: string, focusResume: string, focusSkip: string, focusStop: string, phaseFocus: string, phaseBreak: string, 
 /**
  * Block `{n}` of `{total}`.
  */
@@ -73,8 +77,26 @@ noticeInstalledTitle: string,
  */
 noticeInstalledAuto: string, noticeWhatsNew: string, 
 /**
+ * The keyboard's battery is low (15 % or less): the notification's
+ * title and line (`{model}`, `{n}`).
+ */
+batteryLowTitle: string, batteryLowBody: string, 
+/**
+ * Almost empty (5 % or less).
+ */
+batteryEmptyTitle: string, batteryEmptyBody: string, 
+/**
+ * Added to the icon's tooltip while the battery is low. `{n}`.
+ */
+batteryLowTooltip: string, 
+/**
  * Keyboard models' names in the UI language, by model id, for the
  * models sold under another name there (Chinese: 黑爵 AK980 V2（带屏版）).
  * A model not listed keeps its model file's name.
  */
-modelNames: Record<string, string>, };
+modelNames: Record<string, string>, 
+/**
+ * The inbox's line ("Inbox"; the unread count follows in brackets).
+ * Without it, the backend's own word in `locale` (messages/texts.rs).
+ */
+inbox?: string, };

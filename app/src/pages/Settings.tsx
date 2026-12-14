@@ -5,8 +5,11 @@ import { BackgroundCard } from "../components/BackgroundCard";
 import { BackupCard, Row, secondaryButton } from "../components/BackupCard";
 import { UpdateRows } from "../components/Updates";
 import { CalibrationCard } from "../components/CalibrationCard";
+import { InboxSettings } from "../components/InboxSettings";
+import { UsageRows } from "../components/UsageConsent";
 import { Segmented } from "../components/controls";
 import { copyDiagnostics } from "../lib/diagnostics";
+import { unplacedError } from "../lib/errors";
 import { LOCALE_NAMES, LOCALES, useT, type Locale, type MessageKey } from "../lib/i18n";
 import { openFolder, openIssue, openLink } from "../lib/ipc";
 import { docsPage } from "../lib/offline";
@@ -47,7 +50,7 @@ export function Settings() {
         <p className="page-desc">{t("settings.desc")}</p>
       </header>
 
-      <section className="rows">
+      <section className="rows" data-section="appearance">
         <h2 className="section-title">{t("settings.appearance")}</h2>
         <Row label={t("settings.theme")}>
           <Segmented
@@ -69,13 +72,16 @@ export function Settings() {
 
       <BackgroundCard />
 
+      <InboxSettings />
+
       <CalibrationCard key={imports} />
 
       <BackupCard onImported={() => setImports((n) => n + 1)} />
 
-      <section className="rows">
+      <section className="rows" data-section="about">
         <h2 className="section-title">{t("settings.about")}</h2>
         <UpdateRows />
+        <UsageRows />
         <Row label={t("settings.backdrop")}>
           <span className="num text-[13px] text-ink-2" title={env && env.osBuild > 0 ? t("settings.build", { build: env.osBuild }) : undefined}>
             {env?.mica ? t("settings.backdrop.mica") : t("settings.backdrop.solid")}
@@ -84,7 +90,7 @@ export function Settings() {
         <Row label={t("settings.guide")} hint={t("settings.guide.hint")}>
           <button
             type="button"
-            onClick={() => openLink(docsPage("", locale)).catch(console.error)}
+            onClick={() => openLink(docsPage("", locale)).catch((e) => unplacedError(e, t))}
             className={secondaryButton}
             data-guide-open
           >
@@ -104,7 +110,7 @@ export function Settings() {
             </button>
             <button
               type="button"
-              onClick={() => openIssue("idea", "").catch(console.error)}
+              onClick={() => openIssue("idea", "").catch((e) => unplacedError(e, t))}
               className={secondaryButton}
             >
               {t("report.settings.idea")}
@@ -122,12 +128,12 @@ export function Settings() {
           </button>
         </Row>
         <Row label={t("data.logs")} hint={t("data.logs.hint")}>
-          <button type="button" onClick={() => openFolder("logs").catch(console.error)} className={secondaryButton}>
+          <button type="button" onClick={() => openFolder("logs").catch((e) => unplacedError(e, t))} className={secondaryButton}>
             {t("data.open")}
           </button>
         </Row>
         <Row label={t("data.folder")} hint={t("data.folder.hint")}>
-          <button type="button" onClick={() => openFolder("data").catch(console.error)} className={secondaryButton}>
+          <button type="button" onClick={() => openFolder("data").catch((e) => unplacedError(e, t))} className={secondaryButton}>
             {t("data.open")}
           </button>
         </Row>

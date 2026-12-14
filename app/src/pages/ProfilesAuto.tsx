@@ -15,7 +15,7 @@ import { ProgramIcon } from "../components/ProgramIcon";
 import { useWriteBlock } from "../lib/aa";
 import { RULE_GAMES, followAuto, useAuto } from "../lib/autoprofile";
 import { errorRule } from "../lib/errorRules";
-import { friendlyError } from "../lib/errors";
+import { errorMessage } from "../lib/errors";
 import { useGames } from "../lib/games";
 import { useT } from "../lib/i18n";
 import { profileName } from "../lib/profiles";
@@ -30,12 +30,12 @@ export function AutoProfiles({ profiles, usb }: { profiles: ProfilesState | null
   const [adding, setAdding] = useState<string>("");
   // An "AA" keyboard that takes no writes: its own reason, not "check the
   // cable".
-  const readOnly = useWriteBlock();
+  const readOnly = useWriteBlock(undefined, "profiles.by-app");
   if (!s || !profiles) return null;
   const lastError = (raw: string) => {
     if (raw === "daily limit reached") return t("auto.limit");
     if (readOnly) return readOnly;
-    return errorRule(raw).key.startsWith("err.aa.") ? friendlyError(raw, t, true) : t("auto.error");
+    return errorRule(raw).key.startsWith("err.aa.") ? errorMessage(raw, t) : t("auto.error");
   };
 
   const set = (patch: Parameters<typeof configure>[0]) => configure(patch).catch(console.error);

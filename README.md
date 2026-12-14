@@ -5,14 +5,9 @@
 <h1 align="center">Keymotion</h1>
 
 <p align="center">
-  A free, open-source Windows app for the AJAZZ AK980 PRO keyboard (also sold as AK980 V2):<br>
-  lighting, key mapping, macros and your own GIFs on its little screen. No AJAZZ software needed.<br>
+  A free, open-source Windows app for keyboards from AJAZZ, AULA, EPOMAKER and other brands on the same SONiX platform,<br>
+  such as the AJAZZ AK980 PRO, AK820 Pro and AULA F75 Max: lighting, key mapping, macros and your own GIFs on the keyboard's screen. No vendor software needed.<br>
   Plus music mode, game sessions with League of Legends lights, profiles by app and lights for AI coding agents.
-</p>
-
-<p align="center">
-  <b>Have another keyboard?</b> Several from AULA, AJAZZ and LangTu could come next.<br>
-  <a href="#supported-keyboards">Is yours on the list?</a> Plug it in with Keymotion open and tell us what it finds.
 </p>
 
 <p align="center">
@@ -28,13 +23,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cebersaban44-rgb/keymotion/releases/latest"><img src="docs/images/download-windows.png" height="56" alt="Download from GitHub: the installer, Windows 10 and 11, 64-bit"></a>
-  &nbsp;
   <a href="https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&amp;mode=full"><picture><source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/en-us%20light.svg"><img src="https://get.microsoft.com/images/en-us%20dark.svg" height="56" alt="Get it from Microsoft"></picture></a>
+  &nbsp;
+  <a href="https://github.com/cebersaban44-rgb/keymotion/releases/latest"><img src="docs/images/download-windows.png" height="56" alt="Download from GitHub: the installer, Windows 10 and 11, 64-bit"></a>
 </p>
 
 <p align="center">
-  <sub>Free · Unofficial, not affiliated with AJAZZ · The same app either way: Microsoft signs the Store copy, while the GitHub installer isn't code-signed yet, so Windows may warn before it runs: <a href="#download-and-install">which to choose</a></sub>
+  <sub>Free · An independent project, not affiliated with AJAZZ, AULA or EPOMAKER · The same app either way: Microsoft signs the Store copy, while the GitHub installer isn't code-signed yet, so Windows may warn before it runs: <a href="#download-and-install">which to choose</a></sub>
 </p>
 
 <p align="center">
@@ -56,64 +51,36 @@
   <img src="docs/images/hero-dark.webp" width="900" alt="The AJAZZ AK980 PRO keyboard next to Keymotion's Overview page">
 </p>
 
-## Supported keyboards
+## At a glance
 
-Keymotion is tested on the AJAZZ AK980 PRO. Other keyboards built on the same platform could come next, and if you have one, you can help add it.
+| | |
+|---|---|
+| **What** | Settings app for AJAZZ, AULA, EPOMAKER and other keyboards on the same SONiX platform, instead of the brand's own software: per-key RGB lighting and effects, key mapping on the base and Fn layers, macros, pictures, GIFs and videos on the keyboard's screen |
+| **Keyboards** | [Which keyboards does it work with?](#which-keyboards-does-it-work-with) · Not recognized yet? Keymotion sends nothing to it and offers **Send details** in the app |
+| **Windows** | 10 and 11, 64-bit · no administrator rights |
+| **Price, license** | Free, no account · MIT or Apache-2.0 |
+| **Get it** | [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS) (signed by Microsoft) · [GitHub installer](https://github.com/cebersaban44-rgb/keymotion/releases/latest) |
+| **Connection** | Settings over the USB cable; what you save works over 2.4 GHz and Bluetooth too |
+| **Privacy** | Never sends your keys, text, files or window names · usage data: asked first in the EU, EEA, Switzerland and the UK, on after a one-time notice elsewhere, off with one switch · [Privacy policy](PRIVACY.md) |
+| **Official?** | No. An independent project, not affiliated with AJAZZ, AULA, EPOMAKER or any other brand |
+| **Help** | In the app: **Settings › About › Report a problem**; replies and news arrive in the app's **Inbox** · [Questions](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) · [User guide](https://cebersaban44-rgb.github.io/keymotion/) · [For AI assistants: llms.txt](https://cebersaban44-rgb.github.io/keymotion/llms.txt) |
 
-### Tested and working
+## Which keyboards does it work with?
 
-| | Keyboard | USB cable | 2.4 GHz receiver | Bluetooth |
-|---|---|---|---|---|
-| <img src="docs/images/ajazz-ak980-pro.webp" width="170" alt="AJAZZ AK980 PRO"> | **AJAZZ AK980 PRO**<br>also sold as AK980 V2 | Everything | Typing, media keys and the knob | Typing, media keys, the knob and the battery level |
+Keymotion is made for keyboards from AJAZZ, AULA, EPOMAKER and other brands that use the same SONiX platform.
+<!-- keyboards:family -->
+This family includes AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 and AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro and F98 Pro; EPOMAKER's own-brand versions of these models and LangTu LT-104, among many others.
+<!-- /keyboards:family -->
 
-Settings travel over the USB cable: that is how the keyboard is built.
+Plug your keyboard in and Keymotion shows what it can do with it:
 
-> [!NOTE]
-> AJAZZ's newest firmware for the AK980 PRO, 3.01 ("AK980 Led v2 Firmware 769"), uses a different set of commands. Keymotion supports it in beta over the USB cable: the support is new and still being tested, and an optional [test guide](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/#the-test-guide) in the app helps us check it. AJAZZ offers no way back to the older firmware, so don't install it just for Keymotion. [More in the FAQ](https://cebersaban44-rgb.github.io/keymotion/help/faq/#should-i-install-ajazzs-newest-firmware).
+1. [Install Keymotion](https://cebersaban44-rgb.github.io/keymotion/guide/install/), from the Microsoft Store or GitHub, and connect the keyboard with its USB cable. If it has a connection switch, set it to USB.
+2. Keymotion recognizes the keyboard and turns on the features that are ready for it. If the keyboard is new to Keymotion, a short test guide saves a backup first, then turns the features on one by one.
+3. If Keymotion doesn't recognize your keyboard yet, it offers **Send details** right in the app, with no GitHub account needed. We add the support, and if you tick **Tell me when my keyboard is supported**, we let you know when it is.
 
-### Same platform, not tested yet
-
-According to other open-source projects that measured them on real keyboards, these appear to use the same commands as the AK980 PRO. Keymotion doesn't work with them yet: a keyboard is added only after someone has tried it, because the limits that keep it safe differ from model to model.
-
-Have one? Here's how to help:
-
-1. [Download Keymotion](https://github.com/cebersaban44-rgb/keymotion/releases/latest) and connect the keyboard with its USB cable.
-2. If Keymotion says **This keyboard isn't supported yet**, select **Request support**. It copies the keyboard's details and writes nothing to the keyboard.
-3. Select **Tell us** next to your keyboard below and paste the details. With them we can prepare a test build for you to try.
-
-| Keyboard | Screen | Status | Have one? |
-|---|---|---|---|
-| **AULA F108 Pro**<br><sub>also EPOMAKER x AULA F108 Pro · the closest relative</sub> | 240×135 | Not tested yet | [Tell us][f108] |
-| **AULA NOVA75** | 240×135 | Not tested yet | [Tell us][nova75] |
-| **AULA F75 Max**<br><sub>also EPOMAKER x AULA F75 Max</sub> | 128×128 | Not tested yet | [Tell us][f75max] |
-| **AULA EA75 Max** | 135×240, upright | Not tested yet | [Tell us][ea75max] |
-| **AULA S75 Pro** | 135×240, upright | Not tested yet | [Tell us][s75pro] |
-| **AULA F98 Pro** | 1.14 inch | Not tested yet | [Tell us][f98pro] |
-| **AJAZZ AK820 Pro**<br><sub>the version with the SONiX program; also EPOMAKER AK820 Pro</sub> | 128×128 | Not tested yet | [Tell us][ak820pro] |
-| **AJAZZ AK820 MAX / MAX PLUS**<br><sub>the version with a SONiX screen</sub> | 128×128 | Not tested yet | [Tell us][ak820max] |
-| **AJAZZ AK35I V3 MAX** | 240×135 | Not tested yet | [Tell us][ak35i] |
-| **AJAZZ AKS075** | 128×128 | Not tested yet | [Tell us][aks075] |
-| **AJAZZ AK650 / AK650 Pro** | 0.85 inch | Not tested yet | [Tell us][ak650] |
-| **AJAZZ AK980**<br><sub>without a screen</sub> | None | Not tested yet | [Tell us][ak980] |
-| **LangTu LT-104** | 160×80 | Not tested yet | [Tell us][lt104] |
-
-Not on the list? Plug it in anyway and [tell us about it](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml). The [supported keyboards page](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) has what is known about each model, the keyboards that look alike but are different inside, and how a keyboard moves from **Not tested yet** to **Works**.
+Every new keyboard is added with the details its owner sends. Keymotion writes nothing to your keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. More on the [Your keyboard](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) page.
 
 <sub>What we know about these keyboards comes from other open-source projects that measured them, among them OpenKey, sonix-keyboard-studio, ak820pro-modder and OpenRGB. Product names are used only to say which hardware this is about; Keymotion isn't affiliated with any of these brands.</sub>
-
-[f108]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F108+Pro&model=AULA+F108+Pro
-[nova75]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+NOVA75&model=AULA+NOVA75
-[f75max]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F75+Max&model=AULA+F75+Max
-[ea75max]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+EA75+Max&model=AULA+EA75+Max
-[s75pro]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+S75+Pro&model=AULA+S75+Pro
-[f98pro]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F98+Pro&model=AULA+F98+Pro
-[ak820pro]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK820+Pro&model=AJAZZ+AK820+Pro
-[ak820max]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK820+MAX&model=AJAZZ+AK820+MAX
-[ak35i]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK35I+V3+MAX&model=AJAZZ+AK35I+V3+MAX
-[aks075]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AKS075&model=AJAZZ+AKS075
-[ak650]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK650&model=AJAZZ+AK650
-[ak980]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+%28no+screen%29&model=AJAZZ+AK980+%28no+screen%29
-[lt104]: https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+LangTu+LT-104&model=LangTu+LT-104
 
 ## What it does
 
@@ -122,7 +89,7 @@ Not on the list? Plug it in anyway and [tell us about it](https://github.com/ceb
 | <img src="docs/images/features/lighting.webp" width="240" alt="Changing the lighting effect"> | **Lighting**<br>The keyboard's 19 effects, a color for every key, and a live mirror of what the keys show. |
 | <img src="docs/images/features/key-mapping.webp" width="240" alt="Assigning a key"> | **Key mapping**<br>Change any key on the base and Fn layers: shortcuts, media keys, mouse buttons. |
 | <img src="docs/images/features/macros.webp" width="240" alt="Editing a macro"> | **Macros**<br>Record a sequence by pressing keys, then edit each step and its timing. |
-| <img src="docs/images/features/screen.webp" width="240" alt="Preparing a picture for the keyboard's screen"> | **Screen studio**<br>Put images, GIFs, videos and text cards on the 240×135 screen. |
+| <img src="docs/images/features/screen.webp" width="240" alt="Preparing a picture for the keyboard's screen"> | **Screen studio**<br>Put images, GIFs, videos and text cards on the keyboard's screen. |
 | <img src="docs/images/features/live-screen.webp" width="240" alt="Live cards on the screen"> | **Live screen**<br>Cards that update on their own: the song that is playing, your next meeting, the focus timer. |
 | <img src="docs/images/features/focus.webp" width="240" alt="The focus timer on the keys"> | **Focus and reminders**<br>A focus timer, reminders and system gauges that light up on the keys. |
 | <img src="docs/images/features/music.webp" width="240" alt="Music mode: the key lights follow the sound as bars, a beat, a level band and waves"> | **Music mode**<br>Key lights that move with the sound your PC plays: bars from bass to treble, a pulse on each beat, a band of loudness, or waves. Nothing is recorded and the microphone isn't used. |
@@ -146,7 +113,7 @@ Keymotion comes two ways. It is the same app, with the same version and the same
 |---|---|---|
 | Get it | [Keymotion in the Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&mode=full) | `Keymotion_<version>_x64-setup.exe` from the [latest release](https://github.com/cebersaban44-rgb/keymotion/releases/latest) |
 | Signed | Yes, by Microsoft: Windows installs it without a warning | Not yet: Windows may warn before it runs |
-| Updates | The Microsoft Store | Keymotion checks GitHub and asks before installing |
+| Updates | The Microsoft Store | Keymotion looks for new versions and asks before installing |
 | Test versions | No | Yes |
 
 We suggest the Microsoft Store. Choose GitHub if your computer has no Microsoft Store (Windows LTSC, or a work PC where it is turned off), or to try test versions.
@@ -154,25 +121,25 @@ We suggest the Microsoft Store. Choose GitHub if your computer has no Microsoft 
 **From the Microsoft Store**
 
 1. Open [Keymotion in the Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&mode=full) and select **Get**.
-2. Connect the keyboard with the USB cable and set the switch on its back to the middle (USB).
+2. Connect the keyboard with its USB cable. If it has a connection switch, set it to USB.
 
 **From GitHub**
 
 1. Download the installer, `Keymotion_<version>_x64-setup.exe`, from the [latest release](https://github.com/cebersaban44-rgb/keymotion/releases/latest). The release page lists its SHA-256.
 2. Run it and follow the steps.
-3. Connect the keyboard with the USB cable and set the switch on its back to the middle (USB).
+3. Connect the keyboard with its USB cable. If it has a connection switch, set it to USB.
 
 > [!NOTE]
 > The GitHub installer isn't signed yet, so Windows may say "Windows protected your PC". Select **More info**, then **Run anyway**. If Smart App Control is on, Windows may block it outright; the Microsoft Store copy installs without either. See the [code signing policy](#code-signing-policy).
 
 Good to know before you install:
 
-- Keymotion is unofficial. It isn't made, endorsed or supported by AJAZZ.
+- Keymotion is an independent project, not affiliated with AJAZZ, AULA or EPOMAKER. It isn't made, endorsed or supported by any of them.
 - Both are built by GitHub Actions from the code in this repository: the installer, whose SHA-256 the release page lists, and the Microsoft Store package, which Microsoft checks and signs.
-- On VirusTotal, 70 of 71 antivirus engines find nothing in the 0.1.0 installer. One machine-learning engine flags it as a new, unsigned file; we've reported it as a false positive. [Details](https://cebersaban44-rgb.github.io/keymotion/about/code-signing/#antivirus-scans).
-- It collects no usage data, and it never updates the keyboard's firmware.
+- You can check each release's installer on [VirusTotal](https://www.virustotal.com/): look up the SHA-256 from the release page, or upload the file. Machine-learning engines sometimes flag a new, unsigned file; the first installer's scan is under [Antivirus scans](https://cebersaban44-rgb.github.io/keymotion/about/code-signing/#antivirus-scans).
+- Usage data: Keymotion asks first in the EU, the EEA, Switzerland and the UK; elsewhere it's on after a one-time notice, and one switch turns it off. It never sends your keys or text, and it never updates the keyboard's firmware.
 
-Updates: the Microsoft Store updates its copy. The copy from GitHub checks GitHub for a new version once a day and asks before installing it; you can turn the check off in Settings.
+Updates: the Microsoft Store updates its copy. The copy from GitHub looks for a new version once a day and asks before installing it; you can turn the check off in Settings. It asks Keymotion's own update service first, which may let a new version reach some computers a few days before others, and GitHub directly if that service can't be reached.
 
 ## Safety
 
@@ -180,7 +147,7 @@ Keymotion only sends commands that were measured on a real keyboard, and firmwar
 
 ## Privacy
 
-Keymotion collects nothing about you. It goes online for two things only: your calendar, if you add one, and a daily update check on GitHub, which you can turn off. Read the [privacy policy](PRIVACY.md).
+Keymotion goes online for your calendar, if you add one, a daily update check (Keymotion's own update service, or GitHub if that can't be reached), which you can turn off, and usage data: once a day, which features were used and which errors came up, with a device number that doesn't know your name. In the EU, the EEA, Switzerland and the UK it asks first; elsewhere it tells you once, and you can turn it off any time and see every item it sent. It also goes online when you send a report, then for a while to look for our reply, and twice a day for a small notice list signed by Keymotion, which can pause a feature where we found a problem. It never sends your keys, text, files or window names. Read the [privacy policy](PRIVACY.md).
 
 ## How Keymotion is made
 
@@ -202,7 +169,7 @@ The full policy: [Code signing policy](https://cebersaban44-rgb.github.io/keymot
 Bug reports, keyboard requests and ideas are welcome:
 
 - [Report a bug](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=bug.yml)
-- [Ask for another keyboard](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)
+- Another keyboard? Easiest: **Send details** in the app, no GitHub account needed; or use the [keyboard form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)
 - [Questions and ideas](https://github.com/cebersaban44-rgb/keymotion/discussions)
 - [Report a security problem privately](SECURITY.md)
 
@@ -212,6 +179,6 @@ Want to write code? For a new feature, keyboard command or connection mode, firs
 
 Keymotion is licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT), at your option. Third-party software in the app is listed in [app/public/third-party-notices.txt](app/public/third-party-notices.txt).
 
-Keymotion is an independent project. It is not affiliated with, endorsed by or supported by AJAZZ, AULA or any other keyboard brand named here. Product names are used only to say which hardware this software works with. See [NOTICE](NOTICE).
+Keymotion is an independent project. It is not affiliated with, endorsed by or supported by AJAZZ, AULA, EPOMAKER or any other keyboard brand named here. Product names are used only to say which hardware this software works with. See [NOTICE](NOTICE).
 
 Keymotion isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.

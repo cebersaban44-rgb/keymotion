@@ -11,6 +11,7 @@
 //! * the keyboard and its connection (and battery, without the cable unless
 //!   the keyboard reports it there);
 //! * Open Keymotion;
+//! * Inbox (and the unread count), which opens the window on the inbox;
 //! * Focus timer ▸ the phase and the minutes left, start / pause / resume,
 //!   skip to the next phase, stop;
 //! * Reminders ▸ the next one, on / off;
@@ -400,6 +401,9 @@ struct KeyboardLine {
     model_id: String,
     name: String,
     connection: Connection,
+    /// Bluetooth: Windows sees it connected (`KeyboardInfo::ble_connected`);
+    /// always true on the other connections.
+    connected: bool,
     battery: Option<u8>,
     /// The keyboard reports its battery on the cable too
     /// (`KeyboardInfo::battery_over_usb`); else a reading there is the last
@@ -424,6 +428,8 @@ struct Facts {
     game: Option<(String, f64)>,
     /// Per-app profiles run (on and not paused).
     auto: bool,
+    /// Unread items in the inbox.
+    inbox_unread: u32,
 }
 
 /// Everything the menu shows, as text: what changed is set on its item.
@@ -435,6 +441,8 @@ struct View {
     /// The line under the keyboard's while a game session runs.
     game: Option<String>,
     open: String,
+    /// "Inbox (3)".
+    inbox: String,
     focus: String,
     focus_status: String,
     focus_toggle: String,
@@ -456,6 +464,62 @@ struct View {
     auto_on: bool,
     quit: String,
     tooltip: String,
+    /// The keyboard's battery is low (the icon's amber dot).
+    battery_low: bool,
+}
+
+/// The keyboard's battery is low at this level or under (Konu 7.1a: a
+/// notification at 15 % and at 5 %, the icon's amber dot while low)...
+pub const BATTERY_LOW: u8 = 15;
+pub const BATTERY_EMPTY: u8 = 5;
+/// ... and warns again only after it was charged above this.
+pub const BATTERY_REARM: u8 = 20;
+
+/// The battery reading that counts for the warning: only away from the
+/// cable (on the cable the keyboard charges, and an "04 xx" keyboard shows
+/// its last Bluetooth reading there), and only while the keyboard is there
+/// (a Bluetooth keyboard on another channel or asleep keeps an old reading).
+fn wireless_battery(k: Option<&KeyboardLine>) -> Option<u8> {
+    k.filter(|k| k.connection != Connection::Usb && k.connected).and_then(|k| k.battery)
+}
+
+/// A low battery notification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BatteryAlert {
+    Low,
+    Empty,
+}
+
+/// Which notification a battery reading calls for: each level once, until
+/// the battery was above [`BATTERY_REARM`] again. No reading (the cable, no
+/// keyboard) changes nothing.
+#[derive(Debug, Default)]
+struct BatteryAlerts {
+    given: Option<BatteryAlert>,
+}
+
+impl BatteryAlerts {
+    fn next(&mut self, battery: Option<u8>) -> Option<BatteryAlert> {
+        let n = battery?;
+        if n > BATTERY_REARM {
+            self.given = None;
+            return None;
+        }
+        let due = if n <= BATTERY_EMPTY {
+            BatteryAlert::Empty
+        } else if n <= BATTERY_LOW {
+            BatteryAlert::Low
+        } else {
+            return None;
+        };
+        match (self.given, due) {
+            (Some(BatteryAlert::Empty), _) | (Some(BatteryAlert::Low), BatteryAlert::Low) => None,
+            _ => {
+                self.given = Some(due);
+                Some(due)
+            }
+        }
+    }
 }
 
 /// A template from the UI with its places filled in, plural forms chosen by
@@ -527,11 +591,16 @@ fn view_of(t: &TrayTexts, f: &Facts, now_ms: f64, tz: &TimeZone) -> View {
         Some(k) => {
             // The name the UI gives the model in its language, if any.
             let name = t.model_names.get(&k.model_id).unwrap_or(&k.name).clone();
-            let mut parts = vec![name, connection_word(t, k.connection).to_string()];
-            if let Some(n) = k.battery.filter(|_| k.connection != Connection::Usb || k.battery_over_usb) {
-                parts.push(fill(t, &t.battery, &[("n", &n.to_string())]));
+            if !k.connected {
+                // Paired but not connected: an old reading would read as now.
+                format!("{name} · {}", t.conn_bluetooth_off)
+            } else {
+                let mut parts = vec![name, connection_word(t, k.connection).to_string()];
+                if let Some(n) = k.battery.filter(|_| k.connection != Connection::Usb || k.battery_over_usb) {
+                    parts.push(fill(t, &t.battery, &[("n", &n.to_string())]));
+                }
+                parts.join(" · ")
             }
-            parts.join(" · ")
         }
     };
     let status = f.pomodoro.as_ref().map(|p| p.status).unwrap_or_default();
@@ -570,11 +639,16 @@ fn view_of(t: &TrayTexts, f: &Facts, now_ms: f64, tz: &TimeZone) -> View {
     if f.update.is_some() {
         tooltip = format!("{tooltip} · {}", t.update_tooltip);
     }
+    let low = wireless_battery(f.keyboard.as_ref()).filter(|n| *n <= BATTERY_LOW);
+    if let Some(n) = low {
+        tooltip = format!("{tooltip} · {}", fill(t, &t.battery_low_tooltip, &[("n", &n.to_string())]));
+    }
     View {
         update,
         keyboard,
         game,
         open: t.open.clone(),
+        inbox: crate::messages::texts::tray_line(&t.locale, t.inbox.as_deref(), f.inbox_unread),
         focus: t.focus.clone(),
         focus_status: focus_line.clone(),
         focus_toggle: match status {
@@ -605,7 +679,27 @@ fn view_of(t: &TrayTexts, f: &Facts, now_ms: f64, tz: &TimeZone) -> View {
         auto_on: f.auto,
         quit: t.quit.clone(),
         tooltip,
+        battery_low: low.is_some(),
     }
+}
+
+/// Tell the user the keyboard's battery is low, as a Windows notification.
+fn notify_battery(app: &AppHandle, t: &TrayTexts, k: &KeyboardLine, alert: BatteryAlert) {
+    let Some(n) = k.battery else { return };
+    let name = t.model_names.get(&k.model_id).unwrap_or(&k.name).clone();
+    let (title, body) = match alert {
+        BatteryAlert::Low => (&t.battery_low_title, &t.battery_low_body),
+        BatteryAlert::Empty => (&t.battery_empty_title, &t.battery_empty_body),
+    };
+    let title = fill(t, title, &[("n", &n.to_string())]);
+    let body = fill(t, body, &[("model", &name), ("n", &n.to_string())]);
+    tracing::info!(battery = n, ?alert, "keyboard battery low; notified");
+    let app_id = notify::app_id(&app.config().identifier);
+    std::thread::spawn(move || {
+        if let Err(e) = notify::show(&app_id, &title, &body) {
+            tracing::warn!("battery notification not shown: {e}");
+        }
+    });
 }
 
 /// The keyboard the UI shows (`KeyboardInfo::focus_rank`, as
@@ -623,9 +717,24 @@ fn keyboard_line(app: &AppHandle) -> Option<KeyboardLine> {
         model_id: k.model_id.clone(),
         name,
         connection: k.connection,
-        battery: k.battery.as_ref().map(|b| b.percent),
+        connected: k.connection != Connection::Bluetooth || k.ble_connected,
+        battery: k.battery.as_ref().filter(|b| fresh_battery(b.read_at_ms, unix_ms())).map(|b| b.percent),
         battery_over_usb: k.battery_over_usb,
     })
+}
+
+/// A battery reading this recent counts for the warning and the tooltip.
+/// An older one is remembered from another connection (the last Bluetooth
+/// reading while on the receiver, or before charging on the cable) and
+/// says nothing about now.
+const BATTERY_FRESH_MS: u64 = 5 * 60_000;
+
+fn fresh_battery(read_at_ms: u64, now_ms: u64) -> bool {
+    now_ms.saturating_sub(read_at_ms) < BATTERY_FRESH_MS
+}
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 fn next_reminder(s: &ReminderState) -> Option<(f64, String)> {
@@ -650,6 +759,7 @@ fn facts(app: &AppHandle) -> Facts {
         update: update_line(app),
         game: app.try_state::<Arc<GamesHandle>>().and_then(|g| g.session()),
         auto: app.try_state::<Arc<crate::autoprofile::AutoProfiles>>().and_then(|a| a.running()).unwrap_or(false),
+        inbox_unread: app.try_state::<Arc<crate::messages::Inbox>>().map(|i| i.unread(crate::now_ms())).unwrap_or(0),
         keyboard: keyboard_line(app),
         pomodoro: app.try_state::<Arc<PomodoroHandle>>().and_then(|p| p.state().ok()),
         reminders: app
@@ -687,6 +797,7 @@ struct Items {
     /// Under the keyboard's line while a game session runs.
     game: MenuItem<Wry>,
     open: MenuItem<Wry>,
+    inbox: MenuItem<Wry>,
     focus: Submenu<Wry>,
     focus_status: MenuItem<Wry>,
     focus_toggle: MenuItem<Wry>,
@@ -753,6 +864,7 @@ fn build(app: &AppHandle, v: &View) -> tauri::Result<(Menu<Wry>, Items)> {
     let profiles = Submenu::with_items(app, menu_text(&v.profiles_label), true, &refs)?;
     let keyboard = item(app, "keyboard", &v.keyboard, false)?;
     let open = item(app, "open", &v.open, true)?;
+    let inbox = item(app, "inbox", &v.inbox, true)?;
     let quit = item(app, "quit", &v.quit, true)?;
     let update = item(app, "update", v.update.as_deref().unwrap_or_default(), true)?;
     let update_sep = PredefinedMenuItem::separator(app)?;
@@ -762,6 +874,7 @@ fn build(app: &AppHandle, v: &View) -> tauri::Result<(Menu<Wry>, Items)> {
         &[
             &keyboard,
             &open,
+            &inbox,
             &PredefinedMenuItem::separator(app)?,
             &focus,
             &reminders,
@@ -788,6 +901,7 @@ fn build(app: &AppHandle, v: &View) -> tauri::Result<(Menu<Wry>, Items)> {
             keyboard,
             game,
             open,
+            inbox,
             focus,
             focus_status,
             focus_toggle,
@@ -841,6 +955,7 @@ fn apply(app: &AppHandle, items: &mut Items, old: &View, new: &View) -> tauri::R
     }
     text!(items.keyboard, keyboard);
     text!(items.open, open);
+    text!(items.inbox, inbox);
     text!(items.focus, focus);
     text!(items.focus_status, focus_status);
     text!(items.focus_toggle, focus_toggle);
@@ -889,6 +1004,7 @@ fn focus_control(app: &AppHandle, action: PomodoroAction) {
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => show_main(app),
+        "inbox" => crate::messages::open_inbox(app),
         "update" => {
             if let Some(updates) = app.try_state::<Arc<Updates>>() {
                 updates.open_dialog();
@@ -963,19 +1079,24 @@ fn on_menu(app: &AppHandle, id: &str) {
 
 /// Keep the menu and the tooltip true: on each nudge, and every few
 /// seconds while the focus timer runs.
-/// The tray icon, and the same with a dot while a new version waits.
+/// The tray icon, with a green dot (bottom right) while a new version
+/// waits and an amber one (top right) while the keyboard's battery is low.
 struct Icons {
     plain: Option<Image<'static>>,
-    dotted: Option<Image<'static>>,
+    update: Option<Image<'static>>,
+    low: Option<Image<'static>>,
+    both: Option<Image<'static>>,
 }
 
 impl Icons {
-    fn of(&self, update: bool) -> Option<Image<'static>> {
-        if update {
-            self.dotted.clone().or_else(|| self.plain.clone())
-        } else {
-            self.plain.clone()
-        }
+    fn of(&self, update: bool, low: bool) -> Option<Image<'static>> {
+        let dotted = match (update, low) {
+            (false, false) => None,
+            (true, false) => self.update.clone(),
+            (false, true) => self.low.clone(),
+            (true, true) => self.both.clone(),
+        };
+        dotted.or_else(|| self.plain.clone())
     }
 }
 
@@ -983,20 +1104,27 @@ impl Icons {
 /// ring that sets it off from the icon (the icon's own dark background).
 const DOT: [u8; 3] = [0x5f, 0xd3, 0x9a];
 const DOT_RING: [u8; 3] = [0x16, 0x18, 0x1c];
+/// The low battery dot: the app's warning amber (`--warn`).
+const LOW_DOT: [u8; 3] = [0xfc, 0xb3, 0x4d];
 
 /// `rgba` (width × height) with a dot in its bottom-right corner, two
 /// fifths of the icon across, in a ring of the icon's background colour.
 fn with_dot(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
+    with_dot_at(rgba, width, height, false, DOT)
+}
+
+/// The same, in the top-right corner when `top`, in `dot`'s colour.
+fn with_dot_at(rgba: &[u8], width: u32, height: u32, top: bool, dot: [u8; 3]) -> Vec<u8> {
     let mut out = rgba.to_vec();
     let size = width.min(height) as f32;
     let radius = size * 0.2;
     let ring = radius + (size * 0.07).max(1.0);
-    let (cx, cy) = (width as f32 - ring, height as f32 - ring);
+    let (cx, cy) = (width as f32 - ring, if top { ring } else { height as f32 - ring });
     for y in 0..height {
         for x in 0..width {
             let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
             let color = if d <= radius {
-                DOT
+                dot
             } else if d <= ring {
                 DOT_RING
             } else {
@@ -1012,11 +1140,17 @@ fn with_dot(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
 }
 
 fn icons(app: &AppHandle) -> Icons {
-    let Some(icon) = app.default_window_icon() else { return Icons { plain: None, dotted: None } };
+    let Some(icon) = app.default_window_icon() else {
+        return Icons { plain: None, update: None, low: None, both: None };
+    };
     let (w, h) = (icon.width(), icon.height());
+    let update = with_dot(icon.rgba(), w, h);
+    let image = |rgba: Vec<u8>| Some(Image::new_owned(rgba, w, h));
     Icons {
-        plain: Some(Image::new_owned(icon.rgba().to_vec(), w, h)),
-        dotted: Some(Image::new_owned(with_dot(icon.rgba(), w, h), w, h)),
+        plain: image(icon.rgba().to_vec()),
+        low: image(with_dot_at(icon.rgba(), w, h, true, LOW_DOT)),
+        both: image(with_dot_at(&update, w, h, true, LOW_DOT)),
+        update: image(update),
     }
 }
 
@@ -1029,6 +1163,7 @@ fn keep_up(
     mut shown: View,
     rx: mpsc::Receiver<()>,
 ) {
+    let mut alerts = BatteryAlerts::default();
     loop {
         match rx.recv_timeout(if shown.focus_active { TICK_RUNNING } else { TICK_IDLE }) {
             Ok(()) => {
@@ -1038,15 +1173,26 @@ fn keep_up(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
-        let view = view_of(&bg.texts(), &facts(&app), crate::now_ms(), &crate::zones::pc_zone());
+        let texts = bg.texts();
+        let facts = facts(&app);
+        // Only once the UI has sent its words: a start with Windows warns in
+        // the user's language, a moment later.
+        if bg.texts_received() {
+            if let Some(alert) = alerts.next(wireless_battery(facts.keyboard.as_ref())) {
+                if let Some(k) = &facts.keyboard {
+                    notify_battery(&app, &texts, k, alert);
+                }
+            }
+        }
+        let view = view_of(&texts, &facts, crate::now_ms(), &crate::zones::pc_zone());
         if let Err(e) = apply(&app, &mut items, &shown, &view) {
             tracing::warn!("tray menu not updated: {e}");
         }
         if view.tooltip != shown.tooltip {
             let _ = tray.set_tooltip(Some(&view.tooltip));
         }
-        if view.update.is_some() != shown.update.is_some() {
-            if let Err(e) = tray.set_icon(icons.of(view.update.is_some())) {
+        if view.update.is_some() != shown.update.is_some() || view.battery_low != shown.battery_low {
+            if let Err(e) = tray.set_icon(icons.of(view.update.is_some(), view.battery_low)) {
                 tracing::warn!("tray icon not changed: {e}");
             }
         }
@@ -1070,7 +1216,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
             }
         });
     let icons = icons(app);
-    if let Some(icon) = icons.of(first.update.is_some()) {
+    if let Some(icon) = icons.of(first.update.is_some(), first.battery_low) {
         builder = builder.icon(icon);
     }
     let tray = builder.build(app)?;
@@ -1086,6 +1232,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
         EVENT_UPDATE,
         EVENT_GAMES,
         crate::autoprofile::EVENT_AUTO_PROFILE,
+        crate::messages::EVENT_CHANGED,
     ] {
         let app = app.clone();
         app.clone().listen_any(event, move |_| refresh(&app));
@@ -1100,8 +1247,70 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_recent_battery_reading_counts() {
+        let now = 10 * 60_000_000;
+        assert!(fresh_battery(now - 60_000, now));
+        assert!(!fresh_battery(now - 6 * 60_000, now), "remembered from another connection");
+        assert!(fresh_battery(now + 1_000, now), "a clock step back is not stale");
+    }
+
     use super::*;
     use jiff::civil::date;
+
+    #[test]
+    fn a_low_battery_warns_once_per_level_until_it_is_charged() {
+        let mut a = BatteryAlerts::default();
+        let seq: Vec<Option<BatteryAlert>> =
+            [80, 16, 15, 14, 12, 15, 6, 5, 4, 3, 18, 15, 21, 15].into_iter().map(|n| a.next(Some(n))).collect();
+        use BatteryAlert::{Empty, Low};
+        assert_eq!(
+            seq,
+            [None, None, Some(Low), None, None, None, None, Some(Empty), None, None, None, None, None, Some(Low)]
+        );
+        // Straight to 4 %: the "almost empty" one, and no "low" after it.
+        let mut a = BatteryAlerts::default();
+        assert_eq!((a.next(Some(4)), a.next(Some(10))), (Some(Empty), None));
+        // No reading (the cable): nothing changes, nothing is re-armed.
+        assert_eq!((a.next(None), a.next(Some(5))), (None, None));
+    }
+
+    #[test]
+    fn the_battery_counts_only_away_from_the_cable() {
+        let line = |connection, battery| KeyboardLine {
+            model_id: "ajazz-ak980-pro".into(),
+            name: "AJAZZ AK980 PRO".into(),
+            connection,
+            connected: true,
+            battery,
+            battery_over_usb: true,
+        };
+        assert_eq!(wireless_battery(Some(&line(Connection::Bluetooth, Some(12)))), Some(12));
+        assert_eq!(wireless_battery(Some(&line(Connection::Dongle, Some(9)))), Some(9));
+        // On the cable it charges, even where the keyboard reports there.
+        assert_eq!(wireless_battery(Some(&line(Connection::Usb, Some(12)))), None);
+        assert_eq!(wireless_battery(None), None);
+        // Paired but not connected (another channel, asleep): an old reading.
+        let away = KeyboardLine { connected: false, ..line(Connection::Bluetooth, Some(12)) };
+        assert_eq!(wireless_battery(Some(&away)), None);
+        // The tooltip says it and the icon gets its dot.
+        let t = TrayTexts::default();
+        let f = Facts { keyboard: Some(line(Connection::Bluetooth, Some(12))), ..Facts::default() };
+        let v = view_of(&t, &f, 0.0, &TimeZone::UTC);
+        assert!(v.battery_low);
+        assert_eq!(v.tooltip, "Keymotion · keyboard battery 12%");
+        let f = Facts { keyboard: Some(line(Connection::Bluetooth, Some(40))), ..Facts::default() };
+        assert!(!view_of(&t, &f, 0.0, &TimeZone::UTC).battery_low);
+    }
+
+    #[test]
+    fn the_low_battery_dot_sits_in_the_top_right_corner() {
+        let rgba = vec![0u8; 10 * 10 * 4];
+        let out = with_dot_at(&rgba, 10, 10, true, LOW_DOT);
+        let px = |x: usize, y: usize| out[(y * 10 + x) * 4..(y * 10 + x) * 4 + 3].to_vec();
+        assert_eq!(px(7, 2), LOW_DOT.to_vec());
+        assert_eq!(px(7, 7), vec![0, 0, 0], "the bottom right stays for the update dot");
+    }
 
     #[test]
     fn the_simulator_leaves_starting_with_windows_alone() {
@@ -1192,6 +1401,7 @@ mod tests {
                 model_id: "ajazz-ak980-pro".into(),
                 name: "AJAZZ AK980 PRO".into(),
                 connection: Connection::Bluetooth,
+                connected: true,
                 battery: Some(80),
                 battery_over_usb: false,
             }),
@@ -1203,9 +1413,24 @@ mod tests {
             update: None,
             game: None,
             auto: false,
+            inbox_unread: 0,
         };
         let v = view_of(&t, &f, now, &tz);
         assert_eq!(v.keyboard, "AJAZZ AK980 PRO · Bluetooth · battery 80%");
+        // The inbox's line: the backend's word in the UI language until the
+        // UI sends its own, and the unread count.
+        assert_eq!(v.inbox, "Gelen kutusu");
+        f.inbox_unread = 3;
+        assert_eq!(view_of(&t, &f, now, &tz).inbox, "Gelen kutusu (3)");
+        let mut own = t.clone();
+        own.inbox = Some("Kutu".into());
+        assert_eq!(view_of(&own, &f, now, &tz).inbox, "Kutu (3)");
+        f.inbox_unread = 0;
+        // On another channel, asleep or off: said so, without an old reading.
+        if let Some(k) = f.keyboard.as_mut() {
+            k.connected = false;
+        }
+        assert_eq!(view_of(&t, &f, now, &tz).keyboard, "AJAZZ AK980 PRO · Bluetooth: not connected");
         assert_eq!(v.focus_toggle, "Pause");
         assert!(v.focus_active);
         assert_eq!(v.reminders_next, "Next: 14:30 · Su iç");
@@ -1227,6 +1452,7 @@ mod tests {
             model_id: "ajazz-ak980-pro".into(),
             name: "AJAZZ AK980 PRO".into(),
             connection: Connection::Usb,
+            connected: true,
             battery: Some(80),
             battery_over_usb: false,
         });

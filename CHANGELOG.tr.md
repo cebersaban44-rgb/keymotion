@@ -12,6 +12,261 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ## [Yayımlanmamış]
 
+## [1.4.0] - 2026-12-14
+
+Keymotion'da artık cevaplarımız, haberler ve anketler için bir gelen kutusu var. Uygulama AK980 PRO'yla 2.4 GHz alıcısı üzerinden, AJAZZ AK980 V2 PRO'yla da USB kablosuyla çalışıyor. Keymotion için yeni bir klavye deneme rehberiyle özellik özellik açılıyor; sorun bildirmek için de artık GitHub hesabı gerekmiyor.
+
+### Eklenenler
+
+- **AK980 PRO'nun 2.4 GHz alıcısıyla:** Keymotion artık alıcı üzerinden
+  klavyenin orada olup olmadığını soruyor; kenar çubuğu, Genel bakış ve
+  Bağlantı sayfası bunu gösteriyor: klavye yanıt verince yeşil noktayla
+  **2.4 GHz alıcı**, kapalıyken, uzaktayken ya da başka bir bağlantıdayken
+  **yanıt yok**. Klavye bağlanınca Keymotion kendiliğinden yeniden soruyor.
+  Klavye yanıt verirken pil düzeyi (bağlanınca ya da uyanınca, sonra saatte bir okunur) ve klavye yazılımının
+  sürümü görünüyor; klavye saati ve ışık efektleri de alıcı üzerinden
+  çalışıyor: Bağlantı sayfasında **Şimdi eşitle** ve **Bağlanınca eşitle**,
+  Işıklar sayfasının Efektler sekmesinde **Klavyeye kaydet**.  Tuş başına renk, tuş atama, makrolar, ekran ve canlı
+  ışıklar için yine USB kablosu gerekiyor. 2.4 GHz ölçümleriyle
+  (#242 numaralı katkısı) başlangıç noktası olan
+  [@Extrautior](https://github.com/Extrautior)'a teşekkürler; her komut kendi
+  klavyemizde yeniden ölçüldü.
+- **Klavye ayarları:** Bağlantı sayfasındaki yeni kartla klavyenin ne kadar
+  sonra uyuyacağını (hiç, 1, 5 ya da 30 dakika) ve tuşlara ne kadar hızlı
+  tepki vereceğini (1–5 seviye) seçebilirsiniz. Ayarlar klavyeye kaydedilir;
+  Keymotion kapalıyken de geçerlidir. Bir seçim yaptığınız anda
+  kaydedilir ve klavye doğrular. Değiştirmek için USB kablosu gerekir;
+  olağan klavye yazılımındaki AK980 PRO'da.
+- **Bluetooth artık açık açık:** Bluetooth'ta sol bölmede
+  "Bluetooth · %94" görünür; klavye eşleşmiş ama başka bir kanalda, uykuda ya
+  da kapalıysa Keymotion klavyeyi kaybetmek yerine **Bluetooth: bağlı değil**
+  der (Bağlantı sayfasında klavyeyi geri getiren tuşlarla, saatin yanındaki
+  simgenin menüsünde de). Windows bu değişikliği Keymotion'a anında bildirir;
+  sürekli sorulmaz. Pil, klavye bağlanınca okunur.
+- **Bluetooth'ta ne çalışır:** Işıklar, Tuş atama, Makrolar ve Ekran sayfaları
+  Bluetooth'ta artık kilitli görünmez: değiştirmek için kablonun gerektiğini,
+  Tuş atama sayfası da klavyede kayıtlı atamaların orada da çalıştığını
+  söyler. Canlı ışık sayfaları bu bağlantıda olmadıklarını söyler. Bağlantı sayfasındaki tablo
+  bunu **Kayıtlı olan çalışır** diye gösterir; makrolar ve klavye ayarları için
+  yeni satırlar da var.
+- **Keymotion için yeni bir klavye adım adım açılır:** Keymotion için yeni
+  bir klavyede klavyeye yazan her şey, canlı ışık dahil, başta kilitlidir;
+  klavyedeki ayarları görmek serbesttir. Yazacak sayfalar bir kilit ve
+  **Denemeye başla** gösterir, kaydet düğmeleri kapalı kalır. Deneme rehberi
+  artık Keymotion için yeni olan her klavye ve Keymotion için yeni bir
+  klavye yazılımındaki bilinen klavye içindir: ne
+  olacağı, atlanamayan bir yedek, sonra yazmanın her yolu için bir adım (ışık
+  efektleri, canlı ışık, tuş başına renk, tuş atama, makrolar, ekran, saat,
+  yedekten geri yükleme). Her adım gösterildiği sürece yalnız kendi
+  özelliğinin kilidini açar; **Çalıştı** derseniz bilgisayarınızda açık kalır.
+  **Çalışmadı** ne olduğunu sorar; klavye yanlış davrandıysa yedeğini önerir.
+  **Vazgeç** hangi kilitlerin açık kaldığını söyler. **Sonuçları gönder** rapor
+  penceresini her şey yazılı olarak açar; **Gönder**'e basmadan hiçbir şey
+  gitmez. İnternetten gelen hiçbir şey bir özelliğin kilidini açamaz.
+- **Yeni bir klavye ya da klavye yazılımı için kartlar:**
+  Keymotion'ın tanımadığı bir klavye **Bu klavyeyi henüz tanımıyoruz** kartını
+  gösterir; AJAZZ'ın kendi klavye listesi onu tanıyorsa AJAZZ'ın verdiği adı
+  da söyler, **Bilgileri gönder** de oradadır (GitHub hesabı gerekmez). AJAZZ'ın
+  yeni klavyeleri gibi yapılmış bir klavyede ayrıca **Kimliğini oku** vardır:
+  yalnızca siz tıklarsanız Keymotion klavyeye bir kez kendisi hakkında ne
+  söylediğini sorar; hiçbir ayar değişmez. Keymotion için yeni bir klavye
+  yazılımındaki bilinen bir klavye **Klavyenizde daha önce denemediğimiz bir
+  klavye yazılımı var** kartını, **Denemeye yardım et** ve **Bilgileri gönder** ile
+  gösterir. **Şimdi değil** kartı kaldırır; **Genel bakış**'ın yanındaki nokta
+  onu geri getirir.
+- **Düşük pil uyarısı:** kablo takılı değilken klavyenin pili %15'e indiğinde
+  ve yeniden %5'te Keymotion bunu bir Windows bildirimiyle söyler. Saatin
+  yanındaki simgesinde sarı bir nokta görünür; Genel bakış pil düzeyini sarı
+  ve **düşük** diye gösterir. Klavye %20'nin üstüne şarj edilince yeniden
+  uyarabilir.
+- **Müzik modu için ses çıkışı:** ışıklar Windows'un kullandığı çıkış yerine
+  seçtiğiniz bir çıkışı, örneğin kulaklığınızı izleyebilir. O çıkarılırsa
+  geri takılana kadar Windows'un çıkışını izler.
+- **Yeni sürümler herkese adım adım ulaşır** (GitHub'dan kurulan kopya;
+  Microsoft Store kendi kopyasını kendisi günceller): güncelleme denetimi artık
+  önce Keymotion'ın kendi hizmetine sorar; hizmet yeni bir sürümü önce
+  bilgisayarların bir kısmına ulaştırabilir. Hizmete ulaşılamazsa denetim
+  doğrudan GitHub'a gider.
+- **Yalnız kapatabilen bir güvenlik anahtarı:** Keymotion günde iki kez
+  Keymotion'ın imzaladığı küçük bir duyuru listesini okur. Bazı klavyelerde
+  bir özellikte sorun bulursak, liste o özelliğin yazmalarını orada bir
+  güncelleme düzeltene kadar durdurabilir; eski bir sürümü güncellemenizi de
+  isteyebilir. İçindeki hiçbir şey bir yazmayı açamaz; Keymotion'ın anahtarıyla
+  imzalanmamış bir liste dikkate alınmaz.
+- **Raporlarım ve Verilerimi sil:** Ayarlar › Hakkında, bu bilgisayardan
+  gönderdiğiniz raporları cevaplarımızla birlikte listeler; yeni bir cevap
+  gelince bir kart haber verir. **Verilerimi sil**, raporlarınızı,
+  cevaplarımızı ve e-posta adresinizi sunucudan hemen siler.
+- **Dört adımda sorun bildirme:** ne olduğu (kendi sözlerinizle, hepsi
+  isteğe bağlı), gönderilecek her şeyin tamamı, cevabı e-postayla da
+  isterseniz bir adres ve Gönder. Rapor Keymotion'ın kendi hizmetine gider;
+  GitHub hesabı gerekmez ve cevabımızı yalnızca sizin bilgisayarınız okuyabilir.
+  Gönderilemezse **Tekrar dene**, **Kopyala** ve **GitHub'da aç** hemen orada.
+  Keymotion'ın henüz desteklemediği bir klavye için **Bilgileri gönder** de
+  aynı şekilde çalışır ve **Klavyem desteklenince haber ver** seçeneğini ekler.
+- **Gelen kutusu:** Keymotion'ın size söylediği her şey artık bir e-posta
+  kutusu gibi tek bir yerde bekler: raporlarınıza gelen cevaplar, klavyenizin
+  desteklendiği haberi, duyurular, anketler, önemli uyarılar ve davetler.
+  **Gelen kutusu**, kenar çubuğunun en altında, Ayarlar'ın üstünde,
+  okunmamış mesajların sayısıyla durur; saatin yanındaki simgenin menüsünde
+  de **Gelen kutusu (3)** olarak vardır. **Tümü**, **Okunmamış**,
+  **Anketler** ya da **Cevaplar** gösterilebilir; her mesajın altında
+  **Okunmadı yap** ve **Kutudan kaldır** (yalnız bu bilgisayardan) vardır.
+  Mesajları Keymotion imzalar ve liste herkes için aynıdır: hangilerini
+  göreceğinize klavyelerinize, uygulama sürümüne ve diline bakarak
+  bilgisayarınız karar verir. Bir anket cevabı yalnız **Gönder**'e
+  bastığınızda, cihaz numaranızla gider ve anket kapanana kadar
+  değiştirilebilir; 365 gün tutulur ve **Verilerimi sil** onu siler. Yeni
+  bir mesaj gelince sağ üstte bir kart çıkar; bir cevap ya da önemli bir
+  uyarı Windows bildirimi olarak da gelir. **Ayarlar › Gelen kutusu**,
+  **Duyurular ve anketler** (**Açık**, **Yalnız önemli**, **Kapalı**) ile
+  bildirimi ayarlar; cevaplar, desteklenen klavyelerle ilgili haberler ve
+  önemli uyarılar her zaman gelir. **Klavyem desteklenince haber ver**'in
+  haberi de artık gelen kutusuna gelir; bilgisayarınız bunu istediğinizi
+  hatırlar, böylece haber raporun ne kadar tutulduğuna bağlı kalmaz. Bkz.
+  [kullanım kılavuzu](https://cebersaban44-rgb.github.io/keymotion/tr/guide/inbox/).
+- **Kullanım verisi:** Keymotion günde bir kez hangi özelliklerin
+  kullanıldığını ve hangi hataların çıktığını, bilgisayarınıza özel ve
+  adınızı bilmeyen bir cihaz numarasıyla gönderir. AB'de, AEA'da, İsviçre'de
+  ve Birleşik Krallık'ta önce iki eşit düğmeyle sorar ve siz evet demeden
+  hiçbir şey saymaz; diğer ülkelerde bir kart bunu bir kez, **Göndermeyi
+  kapat** düğmesiyle söyledikten sonra açıktır. **Ayarlar › Hakkında** cihaz
+  numaranızı ve anahtarı gösterir, gönderilen son 100 kaydı bilgisayarınızdan çıktığı
+  hâliyle listeler. Tuşlarınızı, yazdıklarınızı, dosya ve pencere adlarını
+  asla göndermez. Bkz. [gizlilik politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/#kullanım-verisi).
+- **Kullanım verisi klavyeleri de sayar** (açıkken): görülen klavyeler (USB
+  kimlikleri, klavye yazılımı, bağlantısı, adı ve Windows'un modeli
+  tanımlayışının bir parmak izi), kullandığınız klavyede hangi özelliklerin
+  kullanılabildiği ve diğerlerinin neden kullanılamadığı, kullanamadığınız
+  bir özellik ve nedeni, deneme rehberindeki her cevap. Bkz. [gizlilik
+  politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/#kullanım-verisi).
+- **AJAZZ AK980 V2 PRO:** USB'de kendini "AJAZZ AK980 V2
+  PRO" diye bildiren klavye, AK980 PRO'dan başka bir klavyedir ve 3.01
+  klavye yazılımıyla aynı komut takımını kullanır. Keymotion artık USB
+  kablosunda onunla çalışıyor: ışık efektleri ve tuş başına renk, canlı
+  ışıklar, iki katmanda tuş atama, makrolar, ekrana resim, saat ve pil düzeyi.
+  Keymotion için yeni her klavyede olduğu gibi yazmaları deneme rehberi
+  açana kadar kilitli kalır (yukarıda) ve Keymotion 3.01
+  yazılımındaki özeni gösterir: yazabilmeden önce yedek ve
+  her kaydın geri okunması. Klavye ekranının kaç kare aldığını söylemiyorsa Keymotion
+  yalnız durağan resim yükler; bir yazılım güncellemesi beklediğini
+  söylüyorsa Keymotion onu yalnızca okur. 2.4 GHz alıcısı ve Bluetooth üzerinden Keymotion hiçbir şey
+  göndermez. Klavyenin bilgilerini gönderen
+  [@MrFancyBugg](https://github.com/MrFancyBugg)'a teşekkürler.
+- **AK980 V2 PRO'da deneme rehberi:** isteğe bağlı deneme rehberi bu klavyede
+  de sunulur. Kart ve rehberin üstü klavyenin adını ve yazılım sürümünü
+  söyler; her klavye kendi cevaplarını saklar, böylece bir AK980 PRO ile bir
+  AK980 V2 PRO'nun cevapları hiç karışmaz.
+- **Yalnız 2.4 GHz alıcı takılıysa:** taktığınız şey Keymotion'ın tanımadığı
+  bir 2.4 GHz alıcıya benziyorsa **Bu klavyeyi henüz tanımıyoruz** kartı
+  klavyeyi USB kablosuyla bağlamanızı, bağlantı anahtarı varsa onu USB
+  konumuna almanızı söyler; **Bilgileri gönder** de bunun bir alıcıya benzediğini
+  not eder.
+
+### Değişenler
+
+- **Her klavyeye uyan bağlantı uyarıları:** Keymotion kabloyu takmanızı
+  istediği yerlerde (kaydetmek, saati eşitlemek, kilitli sayfalar, karşılama
+  sayfası) artık AK980 PRO'ya özgü "arkadaki anahtarı USB konumuna alın"
+  demiyor: USB kablosunu takmanızı, klavyede bağlantı anahtarı varsa onu
+  USB'ye almanızı söylüyor. Karşılama sayfası AK980 PRO'da nerede olduğunu da
+  ekliyor; altındaki çizimin adı artık **Bağlantı anahtarı**.
+- **Keymotion için yeni klavyeler deneme rehberiyle açılır:** AJAZZ'ın yeni
+  klavye yazılımındaki klavyeler ve AK980 V2 PRO da artık Keymotion için yeni
+  her klavye gibi açılıyor: Keymotion'ın onlarla yaptıklarını deneme rehberi
+  özellik özellik açıyor.
+  Klavye bağlı değilken karşılama sayfası **Klavyeler** başlığını gösterir:
+  AJAZZ, AULA, EPOMAKER ve aynı altyapıdaki başka markalar; **Klavyeniz
+  hakkında** klavyenizi takmayı anlatan sayfayı açar.
+- **Doğru kalan ekran kartları (AK980 PRO):** Keymotion, ekranda kendi canlı
+  kartlarından biri varken ve klavye kabloyla bağlıyken kapanırsa klavyenin
+  saatini ayarlar; bu, ekranı saat sayfasına çevirir. Yalnızca saattir, kalıcı
+  bir şey yazılmaz, kendi görselinizin üstüne yapılmaz. Odak zamanlayıcısının
+  kartı bloğun ne zaman biteceğini (**Bitiş 14:25**), ajanın **Bitti** kartı
+  işin ne zaman bittiğini söyler; sonradan bakılan bir kart da doğru kalır.
+- **"Basılı tuttukça" makroları:** 1.06 yazılımlı AK980 PRO'da artık
+  sunulmuyor. Bu yazılım böyle bir makroyu tuşa yeniden basılana kadar oynatıyor; bu
+  da **Tekrar basana kadar**ın yaptığı. Bu biçime ayarlı bir tuşta
+  **Oynatma** altında bir not görünür.
+- **F13–F24:** Tuş atama, bunların AK980 PRO'da kabloyla çalışmadığını,
+  yalnız 2.4 GHz ve Bluetooth'ta çalıştığını söylüyor; orada AutoHotkey gibi
+  araçlar bunları kullanabilir.
+- **Başka markaların alıcıları:** bir 2.4 GHz alıcı, ancak AK980 PRO'nun
+  adını bildiriyorsa AK980 PRO'nun alıcısı sayılır. Başka markalar kendi
+  alıcıları için aynı USB kimliğini kullanıyor; bu alıcılar artık AK980
+  PRO'nun alıcısı gibi görünmez; onun yerine **Bilgileri gönder** ile
+  birlikte **Bu klavyeyi henüz tanımıyoruz** kartını gösterirler. Keymotion
+  onlara hiçbir zaman bir şey göndermedi.
+
+### Düzeltilenler
+
+- **Yeni pencereler klavyeyle ve ekran okuyucuyla:** kullanım verisi
+  sorusu, rapor penceresi, **Raporlarım**, **Gönderilenler** ve **Verilerimi
+  sil** artık açılınca odağı alıyor, açıkken odağı içinde tutuyor (arkadaki
+  sayfaya ve köşe kartlarına ulaşılamıyor) ve kapanınca onları açan düğmeye
+  geri veriyor; deneme rehberi de öyle. Esc artık yazmaya başladığınız
+  raporu silmiyor (**Vazgeç** yine siler); rapor penceresi hangi adımda
+  olduğunu söylüyor, hatalı e-posta adresi okunuyor ve alanı odağı alıyor;
+  Ekran sayfasındaki ve yedeklerdeki hatalar çıktıkları anda okunuyor.
+- **Canlı ışık açıkken makro kaydetme (AK980 PRO):** kayıt artık "Klavyeye
+  yazılanlar doğrulanamadı" diye düşmüyor. Canlı ışık (müzik modu, ajan
+  ışıkları gibi) makrolar kaydedilirken birkaç saniye durur, sonra kendiliğinden
+  geri gelir.
+- **Çalışan bir makronun basılı tuttuğu tuş:** AK980 PRO'ya tuş ya da makro
+  kaydetmeden önce Keymotion, Windows'un Ctrl, Shift, Alt ya da Win'i basılı
+  görüp görmediğine bakar. Görüyorsa klavyede bir makro hâlâ çalışıyor
+  olabilir: kaydetme çubuğu makronun nasıl durdurulacağını söyler ve **Yine de
+  kaydet** düğmesini sunar. Tuş basılı kalırsa yardım sayfaları bağlantı anahtarını 2.4G'ye
+  alıp geri getirmeyi anlatır.
+- **Makro kaydedici:** Windows tuşu ve onunla birlikte basılan tuşlar artık
+  kaydedilmiyor; sayfa da bunu söylüyordu.
+- **Tek hata mesajı, ne yapılacağıyla:** başarısız bir işlem bunu bir kez,
+  yapıldığı yerde (alttaki kaydetme çubuğu, bir kart, bir pencere, sayfadaki
+  mesaj), ne denenebileceğiyle söyler; beklenmeyen bir hatada köşede ikinci
+  bir kart yerine orada **Sorunu bildir** bağlantısı vardır. Köşedeki kart
+  yalnız bunu söyleyecek yeri olmayan bir tıklama için kalır (örneğin
+  **Klasörde göster**).
+- **Makro belleği (3.01 klavye yazılımı):** Makrolar sayfası artık sabit 512
+  baytla saymıyor. Klavyenin bildirdiği belleği, en çok bir kalıcı bellek
+  sayfası kadar (3.01 yazılımında 624 bayt) kullanıyor; böylece 3.01'de bir
+  makro 155 adıma kadar çıkabiliyor. Daha az bildiren klavyede daha az.
+- **Aynı modelden ikinci bir klavye (3.01 yazılımı):** Keymotion, bir klavye o
+  modelde son gördüğünden farklı tuşlar, renkler ya da makrolar taşıdığında
+  (ikinci bir klavye ya da AJAZZ'ın aracında yapılan değişiklikler gibi) ona
+  yazmadan önce onu yeniden yedekliyor. Önceden yalnız bir modelin ilk
+  klavyesi yedekleniyordu. Bağlantı sayfası bunu **Ayarları farklı
+  bulunduğunda** diye gösteriyor.
+- **AJAZZ'ın aracındaki değişikliklerden sonra uygulamaya göre profiller (3.01
+  klavye yazılımı):** Keymotion, uygulamaya göre profil klavyeye yazılmadan
+  önce klavyenin tuşlarını ve makrolarını yeniden okuyor; geri dönüş, klavyenin gerçekten taşıdığını geri
+  getiriyor.
+- **AJAZZ'ın gelişmiş tuşları (3.01 yazılımı):** AJAZZ'ın web aracında
+  gelişmiş tuş olarak kurulmuş tuşlar (örneğin Mod-Tap, Toggle ya da SOCD)
+  artık Keymotion'ın klavyeye bir şey kaydetmesini engellemez. Keymotion bu
+  tuşları olduğu gibi bırakır.
+- **Tuş başına renk (3.01 yazılımı):** tuş başına renkleri kaydetmek ya da
+  geri yüklemek, klavyenin renk tablosunda hiçbir tuşa ait olmayan yerleri
+  AJAZZ'ın kendi aracı gibi klavyede olduğu gibi bırakır. Önceden Keymotion
+  onları siliyordu.
+
+### Güvenlik
+
+- **Yazılım güncelleme kipi:** Keymotion, klavyenin yongasını yazılım
+  güncelleme kipine geçiren bayt dizilerini renklerin ya da makroların içinde
+  bile hiçbir zaman göndermez. AJAZZ'ın kendi aracı başka bir yonga için bir
+  dizi daha listeliyor; Keymotion artık onu da her klavyede reddediyor.
+- **Yedek ve profil dosyaları:** Keymotion'ı çökertmek için hazırlanmış bir
+  yedek ya da profil dosyası, **Yedekten geri yükle** ya da Profiller ›
+  **İçe aktar** ile seçildiğinde bunu yapabiliyordu. JSON okuyan serde_json
+  kitaplığındaki bir hata, dosyadaki verinin kitaplığın kendi sınırından
+  daha derin iç içe geçmesine izin veriyordu (RUSTSEC-2026-0650). Keymotion
+  artık böyle bir dosyayı hata vererek reddeden serde_json 1.0.157'yi
+  kullanıyor. Çökmeden önce Keymotion dosyadan hiçbir şey kaydetmemiş
+  oluyordu ve çökme hiçbir şeyi açığa çıkarmıyordu. Kitaplığın aralıktaki
+  diğer iki uyarısı (RUSTSEC-2026-0649, RUSTSEC-2026-0659) Keymotion'ın
+  kullanmadığı kodlarla ilgili; güncelleme onları da kapsıyor ve crates.io'dan
+  geri çekilen serde 1.0.229'un yerini alıyor.
+
 ## [1.3.1] - 2026-12-04
 
 İki düzeltme ve güncel altyapı.
@@ -526,7 +781,8 @@ Store 0 ile başlayan sürüm numarası kabul etmediği için bu sürüm 1.0.0.
   yapılacağı, desteklenen ve sırada olabilecek klavyeler, geliştiriciler için
   sayfalar. Ayarlar › Hakkında'dan açılır.
 
-[Yayımlanmamış]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.3.1...develop
+[Yayımlanmamış]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.4.0...develop
+[1.4.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.4.0
 [1.3.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.1
 [1.3.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.0
 [1.2.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.2.1

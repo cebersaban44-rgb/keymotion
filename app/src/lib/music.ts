@@ -10,6 +10,7 @@
 import { create } from "zustand";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { LedColor } from "../bindings/LedColor";
+import type { MusicOutput } from "../bindings/MusicOutput";
 import type { MusicSettings } from "../bindings/MusicSettings";
 import type { MusicState } from "../bindings/MusicState";
 import { inTauri, invoke, listen } from "./ipc";
@@ -26,6 +27,7 @@ export const DEFAULT_MUSIC: MusicSettings = {
   silence: "saved",
   pauseInGames: true,
   brightness: 4,
+  output: null,
 };
 
 export const SENSITIVITY_MIN = 50;
@@ -315,6 +317,18 @@ if (import.meta.env.DEV && !inTauri && typeof window !== "undefined") {
 export function getMusic(): Promise<MusicState> {
   if (import.meta.env.DEV && !inTauri) return Promise.resolve(mockState());
   return invoke<MusicState>("music_state");
+}
+
+/** The sound outputs music mode can follow (Windows' outputs in use). */
+export function getMusicOutputs(): Promise<MusicOutput[]> {
+  if (import.meta.env.DEV && !inTauri) {
+    return Promise.resolve([
+      { id: "{0.0.0}.{speakers}", name: "Speakers (Realtek Audio)", default: true },
+      { id: "{0.0.0}.{headset}", name: "Headphones (USB Audio)", default: false },
+      { id: "{0.0.0}.{monitor}", name: "DELL U2723QE (NVIDIA High Definition Audio)", default: false },
+    ]);
+  }
+  return invoke<MusicOutput[]>("music_outputs");
 }
 
 export function configureMusic(settings: MusicSettings): Promise<MusicState> {

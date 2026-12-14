@@ -1,14 +1,16 @@
 ---
-title: Remap keys on the AK980 PRO
+title: Remap keys on AJAZZ, AULA and EPOMAKER keyboards
 sidebar:
   label: Key mapping
-description: Remap any key on the AJAZZ AK980 PRO to another key, a shortcut, a media key, a mouse button or a macro, on the base or Fn layer, and save it to the keyboard.
+description: Remap any key on keyboards such as the AJAZZ AK980 PRO and AULA F75 Max to another key, a shortcut, a media key, a mouse button or a macro.
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-On the **Key mapping** page you change what each key of the AJAZZ AK980 PRO does. A key can send another key or a shortcut, work as a media key or a mouse button, scroll, play a macro, or do nothing at all.
+On the **Key mapping** page you change what each key of your keyboard does. A key can send another key or a shortcut, work as a media key or a mouse button, scroll, play a macro, or do nothing at all.
+
+The steps are the same on every keyboard Keymotion works with; sizes and limits named here are the AK980 PRO's, and Keymotion uses your keyboard's own.
 
 <Screenshot name="key-mapping" alt="The Key mapping page with the Num / key selected and Volume up chosen under Media" />
 
@@ -43,13 +45,17 @@ Changed keys get an orange outline, and disabled keys a red one. A small dot mar
 
 | Category | What you can choose |
 |---|---|
-| **Keys** | Any key, grouped as Letters, Digits, Function keys, Editing, Navigation, Symbols, Number pad and Modifier keys. For a shortcut such as Ctrl + C, first turn on **Ctrl**, **Shift**, **Alt** or **Win** under **Held with**, then click the key. |
+| **Keys** | Any key, grouped as Letters, Digits, Function keys, Editing, Navigation, Symbols, Number pad and Modifier keys. For a shortcut such as Ctrl + C, first turn on **Ctrl**, **Shift**, **Alt** or **Win** under **Held with**, then click the key. F13 to F24 are under Function keys; on the AK980 PRO they don't reach Windows over the cable, only over 2.4 GHz and Bluetooth. |
 | **Media** | Play / pause, Next track, Previous track, Stop, Volume up, Volume down and Mute; Media player, Email, Calculator and This PC; and the browser's home, back, forward, stop, refresh, favorites and search. |
 | **Mouse** | Left click, Right click, Middle click, Back button, Forward button and Double-click, plus Wheel up and Wheel down. |
 | **Macro** | One of your macros, with a play mode. See [Macros](/keymotion/guide/macros/). |
 | **Special** | **Default** is the key's factory function, or its built-in shortcut on the Fn layer. **Disabled** means pressing the key does nothing. |
 
-On AJAZZ's firmware 3.01 (beta), **Disabled**, **Double-click** and the macro playback mode **While held** aren't offered yet.
+On AJAZZ's firmware 3.01, **Disabled** and **Double-click** aren't offered yet. The macro playback mode **While held** isn't offered there, nor on the AK980 PRO with firmware 1.06; see [Macros](/keymotion/guide/macros/#give-a-macro-to-a-key).
+
+<Aside type="tip" title="F13 to F24 with your own tools">
+A key set to F13 to F24 sends a key that no keyboard has, so programs such as AutoHotkey or PowerToys can give it a job without taking a key you use. On the AK980 PRO this works over 2.4 GHz and Bluetooth; over the cable Windows never receives these keys.
+</Aside>
 
 ## Undo changes and reset a layer
 
@@ -80,5 +86,5 @@ On AJAZZ's firmware 3.01 it's different: the page shows the key mapping on the k
 </Aside>
 
 <Aside type="note" title="Needs the USB cable">
-You can change keys while the keyboard is connected with the 2.4 GHz receiver or Bluetooth. To save them, connect the USB cable and set the switch on the back of the keyboard to the middle.
+You can change keys while the keyboard is connected with the 2.4 GHz receiver or Bluetooth. To save them, connect the USB cable (if the keyboard has a connection switch, set it to USB).
 </Aside>

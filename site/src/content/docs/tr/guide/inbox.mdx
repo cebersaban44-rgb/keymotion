@@ -1,0 +1,77 @@
+---
+title: Gelen kutusu
+description: Raporlarınıza gelen cevaplar, klavyenizin desteklendiği haberi, Keymotion'ın duyuruları ve anketleri uygulamada tek bir yerde; ayarlarıyla birlikte.
+---
+
+import Screenshot from "~/components/Screenshot.astro";
+import { Steps } from "@astrojs/starlight/components";
+
+**Gelen kutusu**, Keymotion'ın size söylediği her şeyi bir e-posta kutusu gibi tek bir yerde tutar: raporlarınıza gelen cevaplar, klavyenizin desteklendiği haberi, duyurular ve anketler. Kapattığınız bir mesaj orada kalır; sonra yeniden okuyabilir, bir anketi vaktiniz olunca cevaplayabilirsiniz. Klavye bağlı olmadan da çalışır.
+
+Kenar çubuğunun en altında, **Ayarlar**'ın hemen üstündeki **Gelen kutusu**'nu açın. Yanındaki sayı, okumadığınız mesajların sayısını gösterir. Saatin yanındaki Keymotion simgesinin menüsünde de vardır: **Gelen kutusu (3)** pencereyi gelen kutusunda açar.
+
+<Screenshot name="inbox" alt="Gelen kutusu sayfası: solda Tümü, Okunmamış, Anketler ve Cevaplar düğmelerinin altında mesajlar, sağda bir cevabı seçilmiş açık bir anket" />
+
+## Neler gelir
+
+Her mesaj türünü söyler:
+
+- **Cevap**: bu bilgisayardan gönderdiğiniz bir rapora cevabımız. **Raporu aç** onu **Raporlarım**'da gösterir.
+- **Destek**: bir klavyenin artık desteklendiği haberi; örneğin bilgilerini gönderdiğiniz klavyenin.
+- **Duyuru**: Keymotion'la ilgili bir haber; örneğin yeni bir özellik.
+- **Anket**: size kısa bir soru; bkz. [Anketler](#anketler).
+- **Önemli**: kaçırmamanız gereken, sarıyla gösterilen bir uyarı.
+- **Davet**: bir şeyi denemeye davet; örneğin klavyenizde deneme rehberi.
+
+Her mesajı Keymotion imzalar; Keymotion bir şey göstermeden önce imzayı denetler. Mesajdaki bir düğme uygulamanın bir sayfasını, deneme rehberini, güncellemeyi, Keymotion'ın web sitesini ya da GitHub deposunu açar; başka bir yere götürecek düğme gösterilmez.
+
+Bir mesaj yalnızca bazı bilgisayarlar için olabilir: belirli bir klavye modelini görmüş, Keymotion'ın belirli bir sürümünü kullanan ya da uygulamayı belirli bir dilde kullanan bilgisayarlar. Bu seçim bilgisayarınızda yapılır. Keymotion herkesle aynı mesaj listesini indirir, istekte sizinle ilgili hiçbir şey yoktur; bilgisayarınız kendisi için olan mesajları alır. Bkz. [Gizlilik](/keymotion/tr/about/privacy/#gelen-kutusu-ve-anketler).
+
+## Mesajları okuma ve kaldırma
+
+- En yeni mesaj en üsttedir. Okunmamış mesajlar kalın yazılır, yanlarında bir nokta vardır.
+- Listenin üstündeki düğmeler **Tümü**, **Okunmamış**, **Anketler** ya da **Cevaplar**'ı gösterir.
+- Bir mesaja tıklayınca listenin yanında (dar bir pencerede altında) açılır: türü ve tarihi, başlığı, metni ve düğmeleri. Açılan mesaj okundu sayılır.
+- Mesajın altındaki **Okunmadı yap** onu yeniden kalın yapar.
+- **Kutudan kaldır** onu yalnız bu bilgisayardan kaldırır.
+
+Bitiş tarihi olan bir mesaj, o tarih geçince listeden kendiliğinden düşer.
+
+## Anketler
+
+Bir anket tek bir soru sorar. Ankete göre bir cevap, birkaç cevap ya da 1'den 5'e bir puan seçersiniz; anket izin veriyorsa en çok 500 karakterlik bir yorum da ekleyebilirsiniz.
+
+<Steps>
+
+1. Anketi açın ve cevabınızı seçin. İsterseniz **Yorum (isteğe bağlı)** alanına bir şeyler yazın.
+2. **Gönder**'e tıklayın. Siz tıklamadan hiçbir şey gönderilmez. **Sonra cevapla** anketi kapatır; anket listede bekler.
+3. Keymotion **Cevabınız gönderildi** der ve cevabı hangi tarihe kadar değiştirebileceğinizi söyler. Değiştirmek için **Cevabı değiştir**'e tıklayın, yeniden seçin ve **Gönder**'e tıklayın; **Vazgeç** gönderdiğiniz cevabı korur.
+
+</Steps>
+
+Bir anket kapanınca **Bu anket kapandı** der ve cevap verdiyseniz cevabınızı gösterir.
+
+Neyin gönderildiği anketin altında yazar: seçtiğiniz cevap ve yorumunuz, cihaz numaranız, uygulamanın dili ve sürümü. Cevaplar 365 gün tutulur; **Ayarlar**'da **Hakkında** altındaki **Verilerimi sil** onları siler. Ayrıntılar [Gizlilik](/keymotion/tr/about/privacy/#gelen-kutusu-ve-anketler) sayfasında.
+
+## Klavyeniz desteklenince
+
+Keymotion'ın henüz desteklemediği bir klavyenin bilgilerini **Klavyem desteklenince haber ver** işaretli olarak gönderdiyseniz haber gelen kutusuna **Destek** mesajı olarak gelir. Bilgisayarınız bunu istediğinizi hatırlar; böylece rapor artık tutulmasa da haber size ulaşır. Bkz. [Klavyeniz](/keymotion/tr/help/keyboards/#keymotionın-henüz-tanımadığı-bir-klavye).
+
+## Yeni mesaj kartı
+
+Yeni bir mesaj gelince pencerenin sağ üstünde bir kart çıkar: **Keymotion'dan yeni mesaj**, mesajın başlığı, **Göster** ve **Kapat**. Cevapsa kart **Keymotion'dan cevap var** der. **Göster** mesajı gelen kutusunda açar. **Kapat** kartı daha yeni bir mesaj gelene kadar kaldırır. Gelen kutusu açıkken kart çıkmaz.
+
+<Screenshot name="inbox-card" alt="Pencerenin sağ üstündeki kart: Keymotion'dan yeni mesaj, mesajın başlığı, Göster ve Kapat" />
+
+## Windows bildirimleri
+
+Yeni bir cevap ya da önemli bir uyarı Windows bildirimi olarak da gelir; böylece Keymotion penceresi kapalı, saatin yanında çalışırken de görürsünüz. Keymotion'ın penceresi öndeyken gelmez; orada kart söyler. Keymotion'ı açmak için bildirime tıklayın. Duyurular, anketler ve davetler hiçbir zaman bildirim olarak gelmez.
+
+## Ayarlar
+
+**Ayarlar**'daki **Gelen kutusu** bölümü nelerin geleceğini belirler:
+
+- **Duyurular ve anketler**: **Açık** (Keymotion böyle başlar), **Yalnız önemli** ya da **Kapalı**. **Yalnız önemli** seçiliyken yalnız önemli olarak işaretlenmiş duyurular, anketler ve davetler gelir; **Kapalı** hepsini gizler.
+- **Windows bildirimi**: cevaplar ve önemli uyarılar için. Başta açıktır.
+
+Raporlarınıza gelen cevaplar, desteklenen klavyelerle ilgili haberler ve önemli uyarılar, ne seçerseniz seçin her zaman gelir. Bkz. [Ayarlar](/keymotion/tr/guide/settings/#gelen-kutusu).

@@ -1,15 +1,14 @@
 // node --test tools/aa-ui.test.mjs
 // What the app makes of the "AA" driver's English texts (the AK980 PRO on
-// firmware 3.01): the sections a restore wrote, why it left a key as it
-// was, the numbers in the upload's cancel and wait messages, and which
-// message each of its errors gets (app/src/lib/aaText.ts and
-// errorRules.ts; Node runs the TypeScript files as they are). The
-// texts are the backend's (kb_core::aa, app/src-tauri/src/aa.rs); a change
-// there shows up here.
+// firmware 3.01, the AK980 V2 PRO): the sections a restore wrote, why it
+// left a key as it was, the numbers in the upload's cancel and wait
+// messages, and which message each of its errors gets (app/src/lib/aaText.ts
+// and errorRules.ts; Node runs the TypeScript files as they are). The texts
+// are the backend's (kb_core::aa, app/src-tauri/src/aa.rs); a change there
+// shows up here.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  betaIssue,
   draftFits,
   freeMacroSlot,
   IMPORTED,
@@ -62,12 +61,13 @@ test("the wait after a cut upload, in whole seconds", () => {
   assert.equal(uploadWaitSeconds("screen upload stopped"), null);
 });
 
-test("the beta's issue form names the model and firmware as the docs do", () => {
-  assert.deepEqual(betaIssue("AJAZZ AK980 PRO", "3.01"), {
-    title: "[Keyboard] AJAZZ AK980 PRO firmware 3.01",
-    model: "AJAZZ AK980 PRO firmware 3.01",
-  });
-  assert.deepEqual(betaIssue("AJAZZ AK980 PRO", null), { title: "[Keyboard] AJAZZ AK980 PRO", model: "AJAZZ AK980 PRO" });
+test("a key held before a write names the keys and is the user's to fix", () => {
+  const raw = "a key looks held, so nothing was written: a macro may be playing on the keyboard (Ctrl, Shift)";
+  assert.deepEqual(errorRule(raw), { key: "err.stuckKey", vars: { keys: "Ctrl, Shift" } });
+  assert.deepEqual(errorRule("a key looks held, so nothing was written").vars, { keys: "Ctrl" });
+  assert.ok(EXPECTED.has("err.stuckKey"));
+  // A failed macro save on "04 xx" (the byte sum differs) says what to try.
+  assert.equal(errorRule("keyboard received different data (checksum 0x0000, expected 0x03D3)").key, "err.verify");
 });
 
 test("the AA driver's failures say what to do, not 'something went wrong'", () => {

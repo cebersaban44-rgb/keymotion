@@ -1,14 +1,16 @@
 ---
-title: AK980 PRO'da tuş atama
+title: AJAZZ, AULA ve EPOMAKER klavyelerde tuş atama
 sidebar:
   label: Tuş atama
-description: AJAZZ AK980 PRO'da temel ya da Fn katmanındaki herhangi bir tuşa başka bir tuş, kısayol, medya tuşu, fare düğmesi ya da makro atayın ve klavyeye kaydedin.
+description: AJAZZ AK980 PRO, AULA F75 Max gibi klavyelerde herhangi bir tuşa başka bir tuş, kısayol, medya tuşu, fare düğmesi ya da makro atayın.
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-**Tuş atama** sayfasında AJAZZ AK980 PRO'nun her tuşunun ne yapacağını değiştirirsiniz. Bir tuş başka bir tuş ya da kısayol gönderebilir, medya tuşu ya da fare düğmesi gibi çalışabilir, sayfayı kaydırabilir, makro oynatabilir ya da hiçbir şey yapmayabilir.
+**Tuş atama** sayfasında klavyenizin her tuşunun ne yapacağını değiştirirsiniz. Bir tuş başka bir tuş ya da kısayol gönderebilir, medya tuşu ya da fare düğmesi gibi çalışabilir, sayfayı kaydırabilir, makro oynatabilir ya da hiçbir şey yapmayabilir.
+
+Adımlar Keymotion'ın çalıştığı her klavyede aynıdır; burada geçen boyutlar ve sınırlar AK980 PRO'nunkilerdir, Keymotion sizin klavyenizinkileri kullanır.
 
 <Screenshot name="key-mapping" alt="Tuş atama sayfasında Num / tuşu seçili, Medya altında Sesi aç seçilmiş" />
 
@@ -43,13 +45,17 @@ Değiştirdiğiniz tuşların kenarı turuncu, devre dışı bıraktıklarınız
 
 | Tür | Seçebilecekleriniz |
 |---|---|
-| **Tuşlar** | Harfler, Rakamlar, İşlev tuşları, Düzenleme, Gezinme, Simgeler, Sayısal tuş takımı ve Değiştirici tuşlar başlıkları altında her tuş. Ctrl + C gibi bir kısayol için önce **Birlikte basılı** satırında **Ctrl**, **Shift**, **Alt** ya da **Win**'i seçin, sonra tuşa tıklayın. |
+| **Tuşlar** | Harfler, Rakamlar, İşlev tuşları, Düzenleme, Gezinme, Simgeler, Sayısal tuş takımı ve Değiştirici tuşlar başlıkları altında her tuş. Ctrl + C gibi bir kısayol için önce **Birlikte basılı** satırında **Ctrl**, **Shift**, **Alt** ya da **Win**'i seçin, sonra tuşa tıklayın. F13–F24 İşlev tuşları altındadır; AK980 PRO'da kabloyla Windows'a ulaşmazlar, yalnız 2.4 GHz ve Bluetooth'ta çalışırlar. |
 | **Medya** | Oynat / duraklat, Sonraki parça, Önceki parça, Durdur, Sesi aç, Sesi kıs ve Sesi kapat; Medya oynatıcı, E-posta, Hesap makinesi ve Bu bilgisayar; tarayıcının ana sayfa, geri, ileri, durdur, yenile, sık kullanılanlar ve arama tuşları. |
 | **Fare** | Sol tıklama, Sağ tıklama, Orta tıklama, Geri düğmesi, İleri düğmesi ve Çift tıklama; ayrıca Tekerlek yukarı ve Tekerlek aşağı. |
 | **Makro** | Makrolarınızdan biri ve oynatma biçimi. [Makrolar](/keymotion/tr/guide/macros/) sayfasına bakın. |
 | **Özel** | **Varsayılan**, tuşun fabrika işlevi ya da Fn katmanındaki hazır kısayoludur. **Devre dışı** seçilirse tuşa basınca hiçbir şey olmaz. |
 
-AJAZZ'ın 3.01 klavye yazılımında (deneme aşamasında) **Devre dışı**, **Çift tıklama** ve makroların **Basılı tuttukça** oynatma biçimi henüz sunulmaz.
+AJAZZ'ın 3.01 klavye yazılımında **Devre dışı** ve **Çift tıklama** henüz sunulmaz. Makroların **Basılı tuttukça** oynatma biçimi orada ve 1.06 klavye yazılımlı AK980 PRO'da sunulmaz; [Makrolar](/keymotion/tr/guide/macros/#makroyu-bir-tuşa-atama) sayfasına bakın.
+
+<Aside type="tip" title="Kendi araçlarınızla F13–F24">
+F13–F24'e ayarlanan bir tuş hiçbir klavyede olmayan bir tuş gönderir; AutoHotkey ya da PowerToys gibi programlar ona, kullandığınız bir tuşu almadan iş verebilir. AK980 PRO'da bu 2.4 GHz ve Bluetooth'ta çalışır; kabloyla Windows bu tuşları hiç almaz.
+</Aside>
 
 ## Değişiklikleri geri alma ve katmanı sıfırlama
 
@@ -80,5 +86,5 @@ AJAZZ'ın 3.01 klavye yazılımında durum farklıdır: sayfa, klavyenin kendisi
 </Aside>
 
 <Aside type="note" title="USB kablosu gerekir">
-Klavye 2.4 GHz alıcı ya da Bluetooth ile bağlıyken de tuşları değiştirebilirsiniz. Kaydetmek için USB kablosunu takın ve klavyenin arkasındaki anahtarı ortaya alın.
+Klavye 2.4 GHz alıcı ya da Bluetooth ile bağlıyken de tuşları değiştirebilirsiniz. Kaydetmek için USB kablosunu takın (klavyede bağlantı anahtarı varsa USB'ye alın).
 </Aside>

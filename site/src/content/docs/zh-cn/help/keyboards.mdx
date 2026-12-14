@@ -1,122 +1,93 @@
 ---
-title: "支持的键盘：黑爵 AK980 V2（带屏版）及其他"
-sidebar:
-  label: 支持的键盘
-description: "Keymotion 支持黑爵 AK980 V2（带屏版），它的 USB 名称为 SONiX AK980 PRO。本页还介绍采用同一平台、之后可能支持的键盘，以及如何告诉我们你的键盘。"
+title: 你的键盘
+description: "Keymotion 是一款免费软件，适用于黑爵、狼蛛、EPOMAKER 等采用同一 SONiX 平台的品牌键盘，例如黑爵 AK980 V2（带屏版）和狼蛛 F75 Max。插上你的键盘即可。"
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
-import { Aside } from "@astrojs/starlight/components";
-import { Image } from "astro:assets";
-import ak980 from "../../../../assets/keyboards/ajazz-ak980-pro.webp";
 
-Keymotion 支持**黑爵 AK980 V2（带屏版）**，它的 USB 名称为 SONiX AK980 PRO。很多键盘基于同一平台打造：芯片类型相同，命令相同，厂商程序也常常相同，只是以不同的名称销售。这些键盘之后有可能得到支持，但每一款都要等有人实际试过之后才会加入，因为保证键盘安全的细节因型号而异。
+Keymotion 专为**黑爵（AJAZZ）**、**狼蛛（AULA）**、**EPOMAKER** 以及其他采用同一 SONiX 平台的品牌键盘打造：它们内部是同一类芯片，厂商程序也常常相同，只是以不同的名称销售。
 
-## 已测试，可用
+{/* keyboards:family */}
+这个家族包括黑爵 AK980 V2（带屏版）、AK980 V2 PRO、AK820 Pro、AK820 MAX、AK35I V3 MAX、AKS075、AK650 和 AK980；狼蛛 F75 Max、F108 Pro、NOVA75、EA75 Max、S75 Pro 和 F98 Pro；EPOMAKER 以自己品牌销售的这些型号，以及狼途 LT-104 等众多键盘。
+{/* /keyboards:family */}
 
-<Image src={ak980} alt="黑爵 AK980 V2（带屏版）" width={520} />
+每个品牌都有自己的页面，列出它的型号：[黑爵 AJAZZ](/keymotion/zh-cn/keyboards/ajazz/)、[狼蛛 AULA](/keymotion/zh-cn/keyboards/aula/) 和 [EPOMAKER](/keymotion/zh-cn/keyboards/epomaker/)。
 
-| 键盘 | USB 有线 | 2.4G 接收器 | 蓝牙 | 状态 |
-|---|---|---|---|---|
-| **黑爵 AK980 V2（带屏版）** | 全部功能 | 打字、媒体键和旋钮 | 打字、媒体键、旋钮和电量 | <span class="km-status" data-s="works">可用 · 已测试</span> |
+## 插上键盘
 
-这款键盘在不同商店里不止一个名称。Keymotion 测试所用的键盘购自 AJAZZ（黑爵）自己的店铺，商品名为“AK980MAX … V2”，包装盒上写着 **AK980 V2**。通过 USB 连接时，它报告的厂商是 SONiX，名称是“AK980 PRO”，Keymotion 正是根据这个名称识别它。所以，带屏幕的**黑爵 AK980 V2** 可以使用。其他 AK980 版本（例如不带屏幕的版本）内部可能不同。只有报告这个名称、并且在连接时的检查中确认内部结构相同的键盘，Keymotion 才会把它当作这款键盘；否则不会向它发送任何内容，而是提供**申请适配**。2026 款 AK980 PRO（原生双 8K）是另一款键盘，Keymotion 不支持。
+1. [下载 Keymotion](https://github.com/cebersaban44-rgb/keymotion/releases/latest)，或从 Microsoft Store 获取（[如何选择](/keymotion/zh-cn/guide/install/)），然后用 USB 数据线连接键盘。如果键盘有连接方式开关，请拨到 USB。
+2. Keymotion 会识别键盘，并开启已为它准备好的功能。
+3. 如果这款键盘对 Keymotion 来说是新的，简短的[测试向导](#测试向导)会先备份，再逐一开启功能。
+4. 如果 Keymotion 还不认识你的键盘，它会请你在应用内发送键盘信息。我们会添加支持；如果你愿意，键盘获得支持时我们会在应用的**收件箱**中通知你：参见 [Keymotion 还不认识的键盘](#keymotion-还不认识的键盘)。
 
-Keymotion 在键盘固件 1.06 上经过测试；在其他版本上，它会在向键盘保存任何内容之前先询问你。黑爵最新的固件 3.01 使用另一套命令；Keymotion 以测试版形式支持它，详见[下文](#装有-301-固件的-ak980-pro测试版)。
+在确认某项功能能在你的键盘上正常工作之前，Keymotion 不会向键盘写入任何内容，所以尝试不会给键盘带来任何风险。每款新键盘都是凭借其主人发送的信息添加的。
 
-设置通过 USB 数据线传输，这是由键盘本身的设计决定的。[连接键盘](/keymotion/zh-cn/guide/connecting/)页面介绍了三种连接方式。
+Keymotion 通过 USB 数据线更改设置；在黑爵 AK980 V2（带屏版）上，灯效和时钟也可以通过 2.4G 接收器设置。你保存的内容存储在键盘本身，所以即使关闭 Keymotion，或使用键盘的其他连接方式，也照样有效。[连接键盘](/keymotion/zh-cn/guide/connecting/)页面介绍了各种连接方式。
 
-## 装有 3.01 固件的 AK980 PRO（测试版）
+## Keymotion 还不认识的键盘
 
-黑爵为 AK980 PRO 推出的最新固件 3.01（“AK980 Led v2 Firmware 769”）会把键盘切换到另一套命令。Keymotion 以测试版形式支持它，需通过 USB 数据线连接。要查看键盘装的是哪个固件，连接数据线并打开**连接**页面：键盘信息中的**固件**一项会显示版本。装有 3.01 固件时，**概览**和**连接**页面会把它标为**测试版**。
+如果 Keymotion 还不认识你的键盘，就不会向它发送任何内容。页面顶部的卡片会显示**我们还不认识这把键盘**，并提供**发送信息**。如果黑爵自己的列表中有这把键盘，卡片会说明黑爵怎么称呼它。
 
-| 连接方式 | 装有 3.01 固件时 Keymotion 做什么 |
-|---|---|
-| USB 有线 | 灯效和逐键颜色、实时灯光、两层的自定义按键、宏、屏幕图片、时钟和电量 |
-| 2.4G 接收器 | 没有变化：和旧固件一样，不通过接收器发送任何内容 |
-| 蓝牙 | 和以前一样：读取电量 |
+1. 单击**发送信息**。报告窗口会显示将要发送的全部内容：键盘的名称、Windows 对它的描述，以及它通过 USB 报告的身份。可以在**这款键盘的名称**中更正名称；**你最想用什么功能？**能让我们知道你看重哪些功能。
+2. 如果希望我们通知你，请勾选**我的键盘获得支持时通知我**。
+3. 点击**发送**。不需要 GitHub 账户。如果无法发送，还可以使用**复制**和**在 GitHub 上打开**。
 
-测试版的意思是这项支持是新的，仍在测试中。所以 Keymotion 对它格外谨慎：
+我们会根据你发送的信息添加支持；如果你勾选了这一项，键盘获得支持时，消息会进入 Keymotion 的[收件箱](/keymotion/zh-cn/guide/inbox/)。你的电脑会记住你的请求，所以无论需要多久，消息都能送到你这里。在某些键盘上，卡片还会提供**读取身份信息**：只有在你单击时，Keymotion 才会询问键盘一次它关于自身的说明，不会更改任何设置，并把结果随信息一起发送。[首次启动](/keymotion/zh-cn/guide/first-launch/#尚未支持的键盘)页面展示了这张卡片。
 
-- 在能够写入任何内容之前，它会先保存一份键盘设置的备份，之后可以用来恢复。
-- 第一次向键盘写入之前，它会先询问你，和对待任何未在 Keymotion 上测试过的固件一样。
-- 它保存的每项设置（自定义按键、灯光、宏）都会读回检查。键盘开机或重置后的一小段时间内会忽略写入，所以 Keymotion 会等一会儿再进行第一次写入。
-- 如果键盘报告的内容看起来不符合预期，Keymotion 不会向键盘写入任何内容，并会在页面顶部说明原因；参见[出现问题时](/keymotion/zh-cn/help/recovery/#keymotion-不向键盘写入任何内容时)。键盘上没有逐键颜色（例如固件更新之后，或用黑爵网页工具重置之后）是正常的，不会妨碍写入。
+更喜欢用 GitHub？[键盘表单](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)提出的问题相同。
 
-这个固件上有几处不同：上传到屏幕可能会替换键盘自带的时钟页；使用数据线时也能看到电量；“自定义按键”和“宏”页面显示键盘本身存储的内容；有几个按键选项不提供。[要安装黑爵最新的固件吗？](/keymotion/zh-cn/help/faq/#要安装黑爵最新的固件吗)逐一说明了这些不同。
+## 对 Keymotion 来说是新的键盘
 
-已经试过了？下面的[测试向导](#测试向导)会一步步带你完成；你也可以用自己的话[告诉我们效果如何](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+PRO+firmware+3.01&model=AJAZZ+AK980+PRO+firmware+3.01)。如果出了问题，请从**设置**发送报告：在**关于**部分的**反馈**旁边，单击**报告问题**。报告中包含 Keymotion 从键盘读取到的信息，但从不包含你的宏的内容；对于看起来不符合预期的部分，会包含它开头和结尾的字节。
+当 Keymotion 认识一把键盘、但它的功能还没有在这把键盘上得到确认时，所有会写入键盘的功能一开始都处于锁定状态，包括实时灯光；查看键盘的设置不受影响。会写入键盘的页面在左侧窗格中带有锁形图标，页面顶部显示**…：尚未在这把键盘上测试过**，并带有**开始测试**。这些页面的保存按钮不可用；把指针移到按钮上会显示**尚未在这把键盘上测试过**。在**连接**页面上，**立即同步**和恢复备份也会显示同样的提示；页面本身仍可正常打开。
 
-装有 Keymotion 尚不认识的其他黑爵固件的 AK980 PRO 不会收到任何内容；Keymotion 会改为提供**申请适配**。
+[测试向导](#测试向导)的每一步只在显示期间解锁它自己的那种写入方式；选择**正常**后，它会在这台电脑上为这把键盘和这个固件保持解锁。选择**不正常**或**跳过**会重新锁定它；你可以之后再试。向导解锁的内容包含在 Keymotion 自己的备份文件中（**设置 › 备份**）。来自互联网的任何内容都无法解锁任何功能：Keymotion 签名的通知列表只能暂停某项功能。当有足够多的人报告某项功能在某款键盘上正常时，之后的版本会为所有人开启它。
 
-### 测试向导
+每把键盘都有自己的上限，例如屏幕能容纳多少帧，所以 Keymotion 只会按这把键盘自己的上限开启功能。如果键盘报告的内容看起来不符合预期，Keymotion 不会向它写入任何内容，并会在页面顶部说明原因；参见[出现问题时](/keymotion/zh-cn/help/recovery/#keymotion-不向键盘写入任何内容时)。
 
-如果你愿意帮我们在真实键盘上检查 3.01 固件，Keymotion 提供一个可选的测试向导：共 9 步，约 10 分钟。对于通过 USB 数据线连接、装有 3.01 固件的任何键盘，**连接**页面都会提供它；而“概览”中的邀请只在 Keymotion 还能写入键盘时才会出现。装有 1.06 固件时这两者都不会出现。你的回答属于给出它们时的固件：换成另一个固件后，向导会重新开始。
+## 测试向导
 
-<Screenshot name="aa-guide-invite" alt="装有 3.01 固件的键盘的“概览”页面，键盘下方是邀请横幅，带有开始测试、以后再说和不再显示按钮" />
+测试向导会在 Keymotion 使用每项功能之前，先确认它能在你的键盘上正常工作：共 10 个画面，约 10 分钟。它适用于通过 USB 数据线连接、对 Keymotion 来说是新的键盘，以及装有对 Keymotion 来说是新固件的已知键盘。如果你的键盘的所有功能都已准备好，就不会出现。你的回答属于给出它们时的键盘和固件：换成另一个固件后，向导会重新开始；每把键盘各自保存回答。
 
-- **邀请**。“概览”只会询问一次：**开始测试**、**以后再说**（下次连接键盘时会再问一次）或**不再显示**。它是页面上的一条横幅，不是弹窗：页面照常可用。
-- **固定位置**。**连接**页面上始终有**测试向导**，并显示你完成了多少；**打开向导**会打开它。
-- **步骤**。准备、连接、灯效、实时灯光、逐键颜色、自定义按键、宏、屏幕（可选）和恢复。向导会一直开在页面旁边：**前往**会打开这一步需要的页面。回答**正常**、**不正常**或**已跳过**，愿意的话再写一句简短的备注；**下一步**会先要求你选择一个结果。**取消**可以在任何一步关闭向导并保存进度，Keymotion 重新启动后也能继续。
-- **Keymotion 自己检查过**。凡是 Keymotion 自己能确认的地方，这一步都会打勾说明：第一次连接时的备份存在、键盘已读取并且 Keymotion 可以写入，或者在向导打开期间保存的同类设置已从键盘读回（不论是什么保存的）。它从不声称做过没有发生的检查。
+<Screenshot name="aa-guide-invite" alt="装有 3.01 固件的键盘的“概览”页面，键盘下方是一张卡片：你的键盘装有我们还没测试过的固件（3.01），带有帮忙测试、发送信息和以后再说按钮" />
+
+- **卡片**。“概览”会显示卡片。如果键盘对 Keymotion 来说是新的：**我们认识这把键盘，但还没有人测试过它的功能**，带有**开始测试**和**以后再说**。如果是新固件：**你的键盘装有我们还没测试过的固件**，带有**帮忙测试**、**发送信息**（打开显示键盘信息的报告窗口）和**以后再说**。**以后再说**会收起卡片；左侧窗格中**概览**旁边的圆点可以把它找回来。它是页面上的一条横幅，不是弹窗：页面照常可用。
+- **固定位置**。**连接**页面上始终有**测试向导**，显示你完成了多少、在对 Keymotion 来说是新的键盘上已解锁的功能，以及**打开向导**。
+- **步骤**。先是**接下来会怎样**，然后是不能跳过的**备份**，再为每种写入键盘的方式各设一步：灯效、实时灯光、逐键颜色、自定义按键、宏、屏幕（可选）、时钟和恢复。向导会一直开在页面旁边：**前往**会打开这一步需要的页面。回答**正常**、**不正常**或**跳过**，愿意的话再写一句简短的备注；**下一步**会先要求你选择一个结果。选择**不正常**后，向导会问发生了什么：**没有任何反应**、**出现了意料之外的情况**、**键盘没有响应了**或**其他情况**；选择第二项或第三项后，向导会建议把键盘恢复到备份，并提供**恢复备份**。
+- **取消**可以在任何一步关闭向导并保存进度，Keymotion 重新启动后也能继续。它会说明哪些功能保持解锁，以及你的备份在哪里。
+- **Keymotion 自己检查过**。凡是 Keymotion 自己能确认的地方，这一步都会打勾说明：备份存在并且 Keymotion 可以写入键盘，或者在向导打开期间保存的同类设置已从键盘读回（不论是什么保存的）。它从不声称做过没有发生的检查。
 - **当 Keymotion 只读取键盘时**。如果 Keymotion 目前不向键盘写入任何内容（[原因](/keymotion/zh-cn/help/recovery/#keymotion-不向键盘写入任何内容时)），向导会直接说明需要保存的步骤无法完成，并提供**报告问题**。
-- **发送结果**。最后，向导会先显示将要发送的全部文字：你的回答和备注、应用和 Windows 的版本，以及 Keymotion 读取到的键盘信息（和**报告问题**中的那部分相同；从不包含你的宏的内容）。这段文字是英文的，供开发者阅读。**复制并打开 GitHub** 会把它放到剪贴板上，并打开已填好标题和键盘型号的键盘表单。GitHub 不允许 Keymotion 替你回答表单中的问题，所以向导会告诉你该选哪个答案；然后把文字粘贴到 **Keyboard details** 框中。**只复制**只复制文字。不会自动发送任何东西。
+- **发送结果**。最后，向导会列出已解锁和仍锁定的功能。**发送结果**会打开报告窗口，并填好文字：你的回答和备注、应用和 Windows 的版本，以及 Keymotion 读取到的键盘信息（和**报告问题**中的那部分相同；从不包含你的宏的内容）。这段文字是英文的，供开发者阅读。只有在那里点击**发送**后才会发送；如果无法发送，还可以使用**复制**和**在 GitHub 上打开**。
 
-<Screenshot name="aa-guide-step" alt="“灯光”页面，旁边打开着测试向导的第 3 步“灯效”：已从键盘读回保存到键盘的灯效（Keymotion 自己检查过），前往按钮，正常、不正常和已跳过选项，备注框，以及取消、返回和下一步按钮" />
+<Screenshot name="aa-guide-step" alt="“灯光”页面，旁边打开着测试向导的步骤 3 / 10“灯效”：这一步目前只解锁灯效；前往按钮，正常、不正常和跳过选项，备注框，以及取消、返回和下一步按钮" />
 
-向导本身不会向键盘写入任何内容：和平时一样，由你在各个页面上保存。“屏幕”这一步可能会替换键盘的时钟页；如果想保留时钟页，请选择**已跳过**。
+向导本身不会向键盘写入任何内容：和平时一样，由你在各个页面上保存。完成备份这一步后，向导打开期间保存时不会再询问**未经测试的固件**。“屏幕”这一步可能会替换键盘的时钟页；如果想保留时钟页，请选择**跳过**。
 
-<Screenshot name="aa-guide-summary" alt="测试向导的最后一个画面“测试完成”：9 个步骤及其回答、要发送的文字，以及复制并打开 GitHub 和只复制按钮" />
+<Screenshot name="aa-guide-summary" alt="测试向导的最后一个画面“测试完成”：已解锁和仍锁定的功能、各步骤及其回答，以及发送结果按钮" />
 
-## 同一平台，尚未测试
+## 值得了解
 
-据其他在真实键盘上测量过这些键盘的开源项目，它们似乎与黑爵 AK980 V2（带屏版）使用同一套命令。Keymotion 目前还不识别它们：插上其中一款时，它会显示**暂不支持此键盘**，并提供**申请适配**按钮。这个按钮会复制键盘的信息（USB 标识、名称以及 Windows 对它的描述），不会向键盘写入任何内容。添加一款键盘所需要的，正是这些信息。
+### 黑爵为 AK980 PRO 推出的最新固件
 
-| 键盘 | 屏幕 | 已知信息 | 状态 | 你有这款键盘？ |
-|---|---|---|---|---|
-| **AULA（狼蛛）F108 Pro**，也以 EPOMAKER x AULA F108 Pro 的名称销售 | 240×135，最多 141 帧 | 关系最近的一款：命令相同，所有共有按键的编号相同，厂商程序也相同。全尺寸配列，按键更多。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F108+Pro&model=AULA+F108+Pro) |
-| **AULA NOVA75** | 240×135，最多 107 帧 | 命令相同；屏幕和时钟已由他人测量。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+NOVA75&model=AULA+NOVA75) |
-| **AULA F75 Max**（也有 EPOMAKER x AULA 版） | 128×128，最多 255 帧 | 命令相同；已由他人测量。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F75+Max&model=AULA+F75+Max) |
-| **AULA EA75 Max** | 135×240，竖屏 | 命令相同；已由他人测量。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+EA75+Max&model=AULA+EA75+Max) |
-| **AULA S75 Pro** | 135×240，竖屏 | 命令相同，只有一个来源。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+S75+Pro&model=AULA+S75+Pro) |
-| **AULA F98 Pro** | 1.14 英寸 | 只知道灯光命令，来源只有一个。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AULA+F98+Pro&model=AULA+F98+Pro) |
-| **黑爵 AK820 Pro**，使用 SONiX 程序的版本（也有 EPOMAKER AK820 Pro） | 128×128 | 命令相同；已由他人测量。另一个 AK820 Pro 版本使用不同的命令体系，见下文。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK820+Pro&model=AJAZZ+AK820+Pro) |
-| **黑爵 AK820 MAX / MAX PLUS**，带 SONiX 屏幕的版本 | 128×128 | 命令相同；已由他人测量。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK820+MAX&model=AJAZZ+AK820+MAX) |
-| **黑爵 AK35I V3 MAX** | 240×135，最多 141 帧 | 命令相同。它只把自己报告为“USB KEYBOARD”，所以永远无法仅凭名称识别。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK35I+V3+MAX&model=AJAZZ+AK35I+V3+MAX) |
-| **黑爵 AKS075** | 128×128 | 屏幕和时钟已由他人测量。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AKS075&model=AJAZZ+AKS075) |
-| **黑爵 AK650 / AK650 Pro** | 0.85 英寸 | 只知道时钟。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK650&model=AJAZZ+AK650) |
-| **黑爵 AK980**，无屏版 | 无 | 只知道灯光。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+AJAZZ+AK980+%28no+screen%29&model=AJAZZ+AK980+%28no+screen%29) |
-| **LangTu（狼途）LT-104** | 160×80 | 同一命令体系；由其作者测量。 | 尚未测试 | [告诉我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml&title=%5BKeyboard%5D+LangTu+LT-104&model=LangTu+LT-104) |
+黑爵为 AK980 PRO 推出的最新固件（3.01 版）会让键盘改用另一套命令。黑爵不提供退回旧固件的方法，所以不要只为了 Keymotion 而安装它。如果你的键盘已经装了它，Keymotion 可以通过[测试向导](#测试向导)使用它。要查看键盘装的是哪个固件，连接数据线并打开**连接**页面：键盘信息中的**固件**一项会显示版本。[要安装黑爵最新的固件吗？](/keymotion/zh-cn/help/faq/#要安装黑爵最新的固件吗)说明了这个固件上有哪些不同。
 
-你的键盘不在列表中？也可以先插上试试：如果 Keymotion 显示**申请适配**，[把它的信息发给我们](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)。
+### AK980 PRO 还是 AK980 V2 PRO？
 
-<Aside type="caution" title="为什么不直接开放支持">
-这些键盘对收到的内容不加检查就会接受。在一台 AULA F108 Pro 上，一段超出上限的屏幕动画永久覆盖了键盘自带的菜单图片。每个型号的上限都不同（107、140、141 或 255 帧），所以一个型号只有在测量出它自己的上限之后才会加入。
-</Aside>
+黑爵 AK980 V2（带屏版）通过 USB 报告的名称是“AK980 PRO”；它和黑爵 AK980 V2 PRO 名称相近，却是两款不同的键盘。这款键盘在不同商店里不止一个名称：黑爵自己的店铺把它列为“AK980MAX … V2”，包装盒上写着 **AK980 V2**。包装盒上的名称不能说明你的键盘是哪一款：连接数据线，在**连接**页面查看键盘报告的名称。Keymotion 根据这个名称识别键盘，并在连接时检查键盘的内部结构是否与预期相同；否则不会向它发送任何内容，而是提供**发送信息**。2026 款 AK980 PRO（原生双 8K）也是内部不同的另一款键盘。
 
-### 键盘如何逐步获得支持
+### 外观相似，内部不同
 
-1. 有这款键盘的人通过**申请适配**或[键盘表单](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)发送它的信息。
-2. 我们在 Keymotion 中描述这个型号，并为它准备一个测试版本。
-3. 测试者逐项试过每个功能并反馈结果。每份反馈都会在 GitHub 上用 `keyboard support` 标签跟踪。
-4. 所有功能都试过之后，这个型号会移到**已测试，可用**，并注明每种连接方式下可以使用的功能。
-
-状态一栏从**尚未测试**变为**测试中**，然后是**可用**或**不可用**。
-
-## 外观相似，内部不同
-
-有些键盘看起来像黑爵 AK980 V2（带屏版），或者与本页某款键盘同名，但使用的是另一种芯片或另一种命令体系。Keymotion 从不向它们发送任何内容。
+有些键盘看起来像这个家族的键盘，或者与其中某款同名，但使用的是另一种芯片或另一套命令。Keymotion 从不向它们发送任何内容。
 
 | 键盘 | 不同之处 |
 |---|---|
-| AK980 MAX（磁轴） | 另一种命令体系 |
-| 黑爵 AK820 Pro，固件版本为 1.07 或 1.16 的版本 | 另一种命令体系 |
-| 黑爵 AK820 MAX，使用网页设置工具的版本（包括 MAX HE） | 另一种命令体系 |
+| 黑爵 AK980 MAX（磁轴） | 另一套命令 |
+| 黑爵 AK820 Pro，固件版本为 1.07 或 1.16 的版本 | 另一套命令 |
+| 黑爵 AK820 MAX，使用网页设置工具的版本（包括 MAX HE） | 另一套命令 |
 | 黑爵 AK820 Max Plus（SinoWealth 版本）、AK820（非 Pro 版）、AK992 | 另一种芯片 |
-| AULA F75、F87、F87 Pro、F99、F99 Pro | 另一种芯片 |
-| AULA F87S 8K、Nova98；黑爵 AK680 V2 / MAX | 另一种命令体系 |
+| 狼蛛 F75、F87、F87 Pro、F99、F99 Pro | 另一种芯片 |
+| 狼蛛 F87S 8K、Nova98；黑爵 AK680 V2 / MAX | 另一套命令 |
 | 黑爵 AKS068 | VIA/QMK 键盘 |
 
-尚不清楚的型号：黑爵 AK870 V2、AK820 MAX Ultra、AK870、AK873、AK966 和 AULA F99 Max。如果你有其中一款，[发送它的信息](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)，我们来弄清楚。
+我们还不清楚黑爵 AK870 V2、AK820 MAX Ultra、AK870、AK873、AK966 和狼蛛 F99 Max 的内部情况。如果你有其中一款，插上它并从应用内发送它的信息，我们来弄清楚。
 
 <p class="km-unofficial">我们对这些键盘的了解来自其他测量过它们的开源项目，包括 OpenKey、sonix-keyboard-studio、ak820pro-modder 和 OpenRGB，在此表示感谢。产品名称仅用于说明本软件适用于哪些硬件；Keymotion 与这些品牌均无关联。</p>

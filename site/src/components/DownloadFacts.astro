@@ -1,0 +1,27 @@
+---
+// The line under every download: free, the version, Windows, the size, no
+// account, and a link to what's new. The version is the app's own
+// (src/release.ts), so the published site never names another one.
+import { LANG, PREFIX, UI, siteLocale } from "../i18n";
+import { VERSION, releaseNotesPath } from "../release";
+
+const locale = siteLocale(Astro.currentLocale);
+const t = UI[locale];
+---
+
+<p class="download-facts not-content" lang={LANG[locale]}>
+  <span>{t.facts.replace("{version}", VERSION)}</span>
+  <span aria-hidden="true"> · </span>
+  <a href={releaseNotesPath(PREFIX[locale])}>{t.whatsNew}</a>
+</p>
+
+<style>
+  .download-facts {
+    margin: 0;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+  .download-facts a {
+    color: var(--sl-color-text-accent);
+  }
+</style>

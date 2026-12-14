@@ -1,8 +1,8 @@
 // The navigation pane (Windows Settings' pane): at the top the connected
 // keyboard, like the account block in Windows Settings (the app's logo, "Connected
 // keyboard", its name and how it is connected); a search box that narrows
-// the list; the pages in groups; Settings at the bottom. Below 1200 px the
-// pane shrinks to its icons.
+// the list; the pages in groups; the inbox with its unread count and
+// Settings at the bottom. Below 1200 px the pane shrinks to its icons.
 
 import {
   AudioLines,
@@ -12,6 +12,7 @@ import {
   CalendarDays,
   Gamepad2,
   Gauge,
+  Inbox,
   Keyboard,
   Layers,
   LayoutGrid,
@@ -26,9 +27,15 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
-import type { Feature } from "../bindings/Feature";
+import type { FeatureId } from "../bindings/FeatureId";
+import { cardBack, useGuide } from "../lib/aaGuide";
+import { guideOffered, markShown } from "../lib/aaGuideRules";
+import { cardsBack, useCatch } from "../lib/catchCards";
+import { featureInfo, featureState, featureUntested, storesOnKeyboard, writingFeaturesOf } from "../lib/features";
 import { connectionKey, modelTitle, percent, useT, type MessageKey } from "../lib/i18n";
+import { useInbox } from "../lib/inbox";
 import { fmtClock, phaseColor, remainingNow, usePomodoro } from "../lib/pomodoro";
+import { looksLikeReceiver } from "../lib/newFirmware";
 import { SUPPORTED_MODEL, SUPPORTED_MODEL_ID } from "../lib/offline";
 import { useUnsupported } from "../lib/report";
 import { useActiveKeyboard, useApp, useNarrowWindow, type PageId } from "../lib/store";
@@ -43,8 +50,9 @@ interface NavItem {
   id: PageId;
   label: MessageKey;
   icon: LucideIcon;
-  /** Page needs this feature, which only the USB cable gives. */
-  requires?: Feature;
+  /** Page is this feature of the registry; it is locked while the keyboard
+   *  doesn't offer what the feature needs (today only the USB cable does). */
+  feature?: FeatureId;
 }
 
 interface NavGroup {
@@ -57,9 +65,14 @@ const GROUPS: NavGroup[] = [
     title: "nav.section.device",
     items: [
       { id: "overview", label: "nav.overview", icon: LayoutGrid },
-      { id: "lighting", label: "nav.lighting", icon: Sparkles, requires: "lighting" },
-      { id: "keymap", label: "nav.keymap", icon: Keyboard, requires: "keymap" },
-      { id: "macros", label: "nav.macros", icon: Workflow, requires: "macros" },
+      {
+        id: "lighting",
+        label: "nav.lighting",
+        icon: Sparkles,
+        feature: "lighting.effect",
+      },
+      { id: "keymap", label: "nav.keymap", icon: Keyboard, feature: "keymap" },
+      { id: "macros", label: "nav.macros", icon: Workflow, feature: "macros" },
       // The screen library works without the keyboard; only uploads need it.
       { id: "screen", label: "nav.screen", icon: Monitor },
       ...(PROFILES_ENABLED ? [{ id: "profiles", label: "nav.profiles", icon: Layers } as NavItem] : []),
@@ -84,6 +97,8 @@ const GROUPS: NavGroup[] = [
 
 /** Settings, at the bottom of the pane as in Windows. */
 const SETTINGS: NavItem = { id: "settings", label: "nav.settings", icon: Settings2 };
+/** Keymotion's messages, just above Settings (no keyboard needed). */
+const INBOX: NavItem = { id: "inbox", label: "nav.inbox", icon: Inbox };
 
 type ShowTip = (text: string) => (e: SyntheticEvent<HTMLElement>) => void;
 
@@ -99,6 +114,15 @@ export function Sidebar() {
   const updateKind = useUpdates((s) => s.state?.status.kind);
   const updateWaits = updateKind === "available" || updateKind === "ready";
   const collapsed = useNarrowWindow();
+  // Messages not read yet: a count beside the inbox.
+  const unread = useInbox((s) => s.state?.unread ?? 0);
+  // A card put away with "Not now" (cards A, B and C): a dot beside the
+  // Overview brings it back.
+  const guideProgress = useGuide((s) => s.progress);
+  const dismissed = useCatch((s) => s.dismissed);
+  const trialMark = markShown(guideProgress, guideOffered(kb));
+  const unknownAway = kb ? [] : unsupported.list.filter((u) => dismissed.includes(u.fingerprint)).map((u) => u.fingerprint);
+  const cardMark = trialMark || unknownAway.length > 0;
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   // Collapsed, the names show as tooltips beside the icons. They are drawn
@@ -124,7 +148,9 @@ export function Sidebar() {
   const groups = GROUPS.map((g) => ({ ...g, items: words.length ? g.items.filter(matches) : g.items })).filter(
     (g) => g.items.length > 0,
   );
-  const found = [...groups.flatMap((g) => g.items), ...(words.length && matches(SETTINGS) ? [SETTINGS] : [])];
+  // At the bottom, the inbox and Settings.
+  const bottom = [INBOX, SETTINGS].filter((it) => !words.length || matches(it));
+  const found = [...groups.flatMap((g) => g.items), ...(words.length ? bottom : [])];
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape" && query) {
       e.preventDefault();
@@ -138,16 +164,36 @@ export function Sidebar() {
 
   const item = (it: NavItem) => {
     const active = page === it.id;
-    const locked = !!it.requires && !kb?.features.includes(it.requires);
+    // A model nobody tried: locked while every feature writing from the
+    // page waits for the test guide (the registry's pages).
+    const writing = writingFeaturesOf(it.id);
+    const untried = !!kb && writing.length > 0 && writing.every((f) => featureUntested(kb, f));
+    // No lock over Bluetooth for what the keyboard keeps (Konu 5b.3): the
+    // page explains instead (what was seen to keep working, how to change it).
+    const state = it.feature && kb ? featureState(it.feature, kb) : null;
+    const explained =
+      !!it.feature &&
+      kb?.connection === "bluetooth" &&
+      state?.ok === false &&
+      state.reason === "connection" &&
+      storesOnKeyboard(featureInfo(it.feature));
+    const locked = (!!it.feature && (!kb || (!!state && !state.ok && !explained))) || untried;
     const unsaved = unsavedPages.has(it.id);
     const Icon = it.icon;
     const label = t(it.label);
-    const tipText = locked ? t("nav.locked", { page: label }) : label;
+    const mark = it.id === "overview" && cardMark;
+    const count = it.id === "inbox" ? unread : 0;
+    const counted = count > 0 ? `${label}, ${t("inbox.unreadCount", { count })}` : label;
+    const tipText = untried ? t("nav.untried", { page: label }) : locked ? t("nav.locked", { page: label }) : mark ? t("trial.mark", { page: label }) : counted;
     return (
       <li key={it.id}>
         <button
           type="button"
           onClick={() => {
+            if (mark) {
+              if (trialMark) cardBack();
+              if (unknownAway.length) cardsBack(unknownAway);
+            }
             setPage(it.id);
             setQuery("");
           }}
@@ -170,6 +216,15 @@ export function Sidebar() {
               className={`h-2 w-2 shrink-0 rounded-full bg-warn ${collapsed ? "absolute top-1.5 right-2" : ""}`}
             />
           )}
+          {mark && !unsaved && (
+            <span
+              role="img"
+              aria-label={t("trial.mark", { page: label })}
+              title={t("trial.mark", { page: label })}
+              className={`h-2 w-2 shrink-0 rounded-full bg-signal ${collapsed ? "absolute top-1.5 right-2" : ""}`}
+              data-card-mark
+            />
+          )}
           {it.id === "settings" && updateWaits && !unsaved && (
             <span
               role="img"
@@ -179,7 +234,20 @@ export function Sidebar() {
               data-update-dot
             />
           )}
-          {locked && !collapsed && <Lock size={12} className="shrink-0 text-ink-3" aria-label={t("soon.needsUsb")} />}
+          {count > 0 && (
+            <span
+              className={`num grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full bg-signal px-1.5 text-[11px] leading-none font-semibold text-signal-ink ${
+                collapsed ? "absolute top-0.5 right-1 h-4 min-w-4 px-1 text-[10px]" : ""
+              }`}
+              data-inbox-count={count}
+            >
+              <span aria-hidden>{count > 99 ? "99+" : count}</span>
+              {!collapsed && <span className="sr-only">, {t("inbox.unreadCount", { count })}</span>}
+            </span>
+          )}
+          {locked && !collapsed && (
+            <Lock size={12} className="shrink-0 text-ink-3" aria-label={t(untried ? "trial.lock.short" : "soon.needsUsb")} data-nav-lock={untried ? "untried" : "usb"} />
+          )}
         </button>
       </li>
     );
@@ -187,9 +255,13 @@ export function Sidebar() {
 
   // A keyboard is there that Keymotion can't drive yet (an AK980 PRO on an
   // AJAZZ firmware it doesn't know, or another model): say so rather than
-  // "Waiting for a keyboard".
+  // "Waiting for a keyboard". A 2.4 GHz receiver: connect the keyboard's
+  // cable instead.
   const newFirmware = !kb && unsupported.newFirmware.length > 0;
-  const other = kb || newFirmware ? null : (unsupported.others[0] ?? null);
+  // A keyboard Keymotion can't drive says more than a receiver beside it.
+  const other = kb || newFirmware
+    ? null
+    : (unsupported.others.find((o) => !looksLikeReceiver(o)) ?? unsupported.others[0] ?? null);
   const deviceTitle = kb
     ? modelTitle(t, kb.modelId, kb.modelName)
     : newFirmware
@@ -197,16 +269,22 @@ export function Sidebar() {
       : other
         ? (other.name ?? t("unsupported.unnamed"))
         : t("device.none.title");
+  // Paired over Bluetooth, but Windows does not see it connected.
+  const away = kb?.connection === "bluetooth" && !kb.bleConnected;
   const deviceSub = kb
-    ? t(connectionKey(kb.connection))
+    ? away
+      ? t("bt.off.short")
+      : kb.connection === "dongle" && kb.link && kb.link !== "answering"
+        ? `${t(connectionKey(kb.connection))} · ${t(kb.link === "silent" ? "conn.link.silent.short" : "conn.link.checking.short")}`
+      : t(connectionKey(kb.connection))
     : newFirmware
       ? t("newfw.sub")
       : other
-        ? t("unsupported.sub")
+        ? t(looksLikeReceiver(other) ? "unsupported.receiver.sub" : "unsupported.sub")
         : t("device.none.sub");
-  // Not green for the receiver alone: whether the keyboard is on behind it
-  // is not known yet.
-  const connected = !!kb && kb.connection !== "dongle";
+  // Not green for the receiver alone (only once the keyboard answers behind
+  // it), nor for a paired keyboard Windows doesn't see connected.
+  const connected = !!kb && !away && (kb.connection !== "dongle" || kb.link === "answering");
 
   return (
     <aside
@@ -217,7 +295,7 @@ export function Sidebar() {
       <div
         className={`flex items-center ${collapsed ? "justify-center pb-3" : "mx-1 mt-1 mb-3.5 gap-3.5 py-1"}`}
         role={collapsed ? "img" : "group"}
-        aria-label={`${kb ? `${t("nav.keyboard")}: ` : ""}${deviceTitle}, ${deviceSub}`}
+        aria-label={`${kb ? `${t(away ? "nav.keyboard.paired" : "nav.keyboard")}: ` : ""}${deviceTitle}, ${deviceSub}`}
         tabIndex={collapsed ? 0 : undefined}
         onMouseEnter={showTip(`${deviceTitle}, ${deviceSub}`)}
         onFocus={showTip(`${deviceTitle}, ${deviceSub}`)}
@@ -234,7 +312,9 @@ export function Sidebar() {
         />
         {!collapsed && (
           <div className="flex min-w-0 flex-col" aria-hidden>
-            {kb && <span className="text-[12px] leading-4 text-ink-2">{t("nav.keyboard")}</span>}
+            {kb && (
+              <span className="text-[12px] leading-4 text-ink-2">{t(away ? "nav.keyboard.paired" : "nav.keyboard")}</span>
+            )}
             <span className="truncate text-[14px] leading-5 font-semibold">{deviceTitle}</span>
             <span className="flex items-center gap-1.5 text-[12px] leading-4 text-ink-2">
               <span
@@ -242,7 +322,7 @@ export function Sidebar() {
               />
               <span className="num truncate">
                 {deviceSub}
-                {kb?.battery ? ` · ${percent(kb.battery.percent)}` : ""}
+                {kb?.battery && !away ? ` · ${percent(kb.battery.percent)}` : ""}
               </span>
             </span>
           </div>
@@ -303,7 +383,7 @@ export function Sidebar() {
       <div className={`flex flex-col gap-2 pt-2 ${collapsed ? "" : "mx-1"}`}>
         <UpdateCard collapsed={collapsed} onTip={showTip} onTipEnd={hideTip} />
         <PomodoroChip collapsed={collapsed} showTip={showTip} hideTip={hideTip} />
-        <ul className={collapsed ? "" : "mx-0"}>{(!words.length || matches(SETTINGS)) && item(SETTINGS)}</ul>
+        <ul className={`flex flex-col gap-0.5 ${collapsed ? "" : "mx-0"}`}>{bottom.map(item)}</ul>
       </div>
 
       {collapsed && tip && (

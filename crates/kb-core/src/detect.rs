@@ -55,13 +55,16 @@ pub fn app_capabilities(model: &Model, kind: ConnectionKind) -> Vec<Capability> 
 /// Features this app drives in `mode` (one of `model`'s), out of what the
 /// model file says the keyboard offers there.
 ///
-/// - USB: the command and screen channels. Keyboard options are not built
-///   yet. The "04 xx" firmware has no battery reading over USB; the "AA"
-///   family reports the battery in its device information.
+/// - USB: the command and screen channels. Keyboard options (the settings
+///   page `04 17`: sleep, key response, key locks) only in the "04 xx"
+///   family, where they were measured. The "04 xx" firmware has no battery
+///   reading over USB; the "AA" family reports the battery in its device
+///   information.
 /// - Bluetooth: no vendor channel; only the standard GATT battery service.
-/// - 2.4 GHz receiver: no driver yet (the other modes come after USB), so
-///   nothing is offered even though the model file lists what the receiver
-///   is said to carry.
+/// - 2.4 GHz receiver: what the feature registry offers there
+///   ([`kb_features::offered`]): the battery reading, and the clock and the
+///   lighting effect once each is verified over the receiver. Nothing else
+///   the model file lists for the receiver is driven yet.
 pub fn mode_capabilities(model: &Model, mode: &ModeSpec) -> Vec<Capability> {
     let protocol = model.protocol_of(mode);
     mode.capabilities
@@ -69,12 +72,12 @@ pub fn mode_capabilities(model: &Model, mode: &ModeSpec) -> Vec<Capability> {
         .copied()
         .filter(|c| match mode.kind {
             ConnectionKind::Usb => match c {
-                Capability::Options => false,
+                Capability::Options => protocol == Protocol::SonixFf13,
                 Capability::Battery => protocol == Protocol::AjazzAa,
                 _ => true,
             },
             ConnectionKind::Bluetooth => *c == Capability::Battery,
-            ConnectionKind::Dongle => false,
+            ConnectionKind::Dongle => kb_features::offered(*c, ConnectionKind::Dongle),
         })
         .collect()
 }
@@ -86,7 +89,10 @@ impl DetectedKeyboard {
         mode_capabilities(self.model, self.mode)
             .into_iter()
             .filter(|c| match c {
-                Capability::Battery if self.connection == ConnectionKind::Bluetooth => self.ble.is_some(),
+                // Read only while Windows sees the keyboard connected.
+                Capability::Battery if self.connection == ConnectionKind::Bluetooth => {
+                    self.ble.as_ref().is_some_and(|b| b.connected)
+                }
                 Capability::Screen => self.display.is_some(),
                 _ => self.command.is_some(),
             })
@@ -207,11 +213,19 @@ fn group(
         }
     }
 
+    // A paired keyboard is listed whether or not Windows sees it connected:
+    // on another channel, asleep or off it says so (`KeyboardInfo::
+    // ble_connected`). Windows lists its HID collections only while it is
+    // connected (measured 2026-12-12), so the paired entry is all there is.
     for peer in ble {
         let Some((model, mode)) = match_ble_name(models, &peer.name) else { continue };
         if let Some(k) = out.iter_mut().find(|k| k.model.id == model.id && k.connection == ConnectionKind::Bluetooth) {
-            k.ble = Some(peer.clone());
-        } else if peer.connected {
+            // Several channels of the keyboard paired with this PC
+            // ("AK980 PRO-1", "-2"): the connected one tells.
+            if k.ble.as_ref().is_none_or(|b| !b.connected) {
+                k.ble = Some(peer.clone());
+            }
+        } else {
             out.push(DetectedKeyboard {
                 model,
                 mode,
@@ -279,6 +293,18 @@ impl UnknownKeyboard {
     }
 }
 
+/// Names AJAZZ gives its keyboards, besides "AJAZZ" itself: some boards
+/// carry another maker's USB ids (the AK650 and AF82 report Apple's
+/// `05AC:024F`) and only their name tells (plan Konu 3.3).
+pub const AJAZZ_NAMES: &[&str] =
+    &["ajazz", "ak650", "ak680", "ak820", "ak870", "ak980", "ak992", "aks075", "mk87", "sk98"];
+
+/// Whether a USB product or maker string is one of AJAZZ's.
+fn names_ajazz(s: &str) -> bool {
+    let s = s.to_ascii_lowercase();
+    AJAZZ_NAMES.iter().any(|n| s.contains(n))
+}
+
 /// Keyboards that look like SONiX or AJAZZ ones (SONiX's vendor id, or
 /// "AJAZZ" in their names) but match no model. Only devices with a
 /// standard keyboard collection count, so a SONiX webcam's buttons don't.
@@ -309,7 +335,7 @@ enum Status {
 /// The keyboards among `interfaces` the app does not drive; `status` says
 /// how each collection (same order) matched the catalogue.
 fn unknown_among(interfaces: &[HidInterface], status: &[Status]) -> Vec<UnknownKeyboard> {
-    let named = |s: &Option<String>| s.as_deref().is_some_and(|s| s.to_ascii_lowercase().contains("ajazz"));
+    let named = |s: &Option<String>| s.as_deref().is_some_and(names_ajazz);
     // Each keyboard, and whether it matched a model whose shape it lacks:
     // that one is a keyboard for sure, keyboard collection or not.
     let mut out: Vec<(UnknownKeyboard, bool)> = Vec::new();
@@ -541,12 +567,16 @@ mod tests {
         }
     }
 
+    /// The AK980 PRO's 2.4 GHz receiver's product string (AJAZZ's driver
+    /// settings).
+    const RECEIVER: &str = "AJAZZ AK980 PRO 2.4G";
+
     #[test]
     fn wired_reports_firmware() {
         let list = [iface(0x8009, 0xFF13, hid::Bus::Usb, "SONiX AK980 PRO")];
         assert_eq!(detect(&list, &[])[0].firmware, Some(0x0138));
         // The receiver's own version is not the keyboard's.
-        let list = [iface(0xFEFE, 0xFF60, hid::Bus::Usb, "")];
+        let list = [iface(0xFEFE, 0xFF60, hid::Bus::Usb, RECEIVER)];
         assert_eq!(detect(&list, &[])[0].firmware, None);
     }
 
@@ -573,7 +603,7 @@ mod tests {
 
         // The receiver and Bluetooth do not count: nothing is written there.
         let mut mixed = one.to_vec();
-        mixed.push(iface(0xFEFE, 0xFF60, hid::Bus::Usb, ""));
+        mixed.push(iface(0xFEFE, 0xFF60, hid::Bus::Usb, RECEIVER));
         assert_eq!(wired_count(&detect(&mixed, &[])), 1);
 
         // A keyboard whose vendor channels did not show up still counts once.
@@ -612,6 +642,71 @@ mod tests {
         assert_eq!(found[0].capabilities(), vec![Capability::Battery]);
     }
 
+    /// Konu 5b.1: the receiver and Bluetooth come with the same ids
+    /// (0C45:FEFE, measured 2026-12-12); only the connection path (the bus
+    /// Windows reports) tells them apart, both at once included.
+    #[test]
+    fn the_receiver_and_bluetooth_share_ids_and_differ_by_path() {
+        let list = [
+            iface(0xFEFE, 0x0001, hid::Bus::Usb, "AJAZZ AK980 PRO 2.4G"),
+            iface(0xFEFE, 0xFF60, hid::Bus::Usb, "AJAZZ AK980 PRO 2.4G"),
+            iface(0xFEFE, 0x0001, hid::Bus::Bluetooth, ""),
+            iface(0xFEFE, 0x000C, hid::Bus::Bluetooth, ""),
+        ];
+        let peer = BlePeer { name: "AK980 PRO-1".into(), address: 1, address_text: String::new(), connected: true };
+        let found = detect(&list, &[peer]);
+        let kinds: Vec<ConnectionKind> = found.iter().map(|k| k.connection).collect();
+        assert_eq!(kinds, [ConnectionKind::Dongle, ConnectionKind::Bluetooth]);
+        let bt = &found[1];
+        assert_eq!(bt.standard_collections, 2, "both Bluetooth collections, none of the receiver's");
+        assert!(bt.command.is_none(), "no vendor channel over Bluetooth");
+        assert!(found[0].command.is_some() && found[0].ble.is_none());
+        // On the other path alone, the other connection.
+        assert_eq!(detect(&list[..2], &[])[0].connection, ConnectionKind::Dongle);
+        assert_eq!(detect(&list[2..], &[])[0].connection, ConnectionKind::Bluetooth);
+    }
+
+    /// A paired keyboard Windows does not see connected (another channel,
+    /// asleep, off): its HID collections are gone, the paired entry stays,
+    /// and the keyboard is still listed, with nothing usable.
+    #[test]
+    fn a_paired_keyboard_that_is_not_connected_is_listed() {
+        let peer = BlePeer { name: "AK980 PRO-1".into(), address: 1, address_text: String::new(), connected: false };
+        let found = detect(&[], std::slice::from_ref(&peer));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].connection, ConnectionKind::Bluetooth);
+        assert!(!found[0].ble.as_ref().unwrap().connected);
+        assert_eq!(found[0].standard_collections, 0);
+        assert!(found[0].capabilities().is_empty(), "no battery reading while away");
+        // Two channels paired, the connected one listed first: it still tells.
+        let other_channel = BlePeer { name: "AK980 PRO-2".into(), address: 2, ..peer.clone() };
+        let connected = BlePeer { connected: true, ..peer.clone() };
+        for order in [[connected.clone(), other_channel.clone()], [other_channel.clone(), connected.clone()]] {
+            let found = detect(&[], &order);
+            assert_eq!(found.len(), 1);
+            assert!(found[0].ble.as_ref().unwrap().connected, "{order:?}");
+            assert_eq!(found[0].capabilities(), vec![Capability::Battery]);
+        }
+        // Another paired device is not a keyboard of ours.
+        let other = BlePeer { name: "Some Mouse".into(), ..peer };
+        assert!(detect(&[], &[other]).is_empty());
+    }
+
+    /// The settings page is offered on the "04 xx" cable only.
+    #[test]
+    fn keyboard_options_only_on_the_04xx_cable() {
+        let models = catalogue().unwrap();
+        let ak = models.iter().find(|m| m.id == "ajazz-ak980-pro").unwrap();
+        let ff13 = ak.modes.iter().find(|m| m.kind == ConnectionKind::Usb && ak.protocol_of(m) == Protocol::SonixFf13);
+        assert!(mode_capabilities(ak, ff13.unwrap()).contains(&Capability::Options));
+        for m in models.iter().flat_map(|m| m.modes.iter().map(move |mode| (m, mode))) {
+            let (model, mode) = m;
+            if !(mode.kind == ConnectionKind::Usb && model.protocol_of(mode) == Protocol::SonixFf13) {
+                assert!(!mode_capabilities(model, mode).contains(&Capability::Options), "{} {:?}", model.id, mode.kind);
+            }
+        }
+    }
+
     #[test]
     fn wired_offers_only_what_the_app_drives() {
         let list = [
@@ -619,21 +714,30 @@ mod tests {
             iface(0x8009, 0xFF68, hid::Bus::Usb, "SONiX AK980 PRO"),
         ];
         let caps = detect(&list, &[])[0].capabilities();
-        assert!(!caps.contains(&Capability::Options), "keyboard options are not built");
+        assert!(caps.contains(&Capability::Options), "the settings page (04 17)");
         assert!(!caps.contains(&Capability::Battery), "no battery reading over USB");
         assert!(caps.contains(&Capability::Lighting) && caps.contains(&Capability::Clock));
     }
 
     #[test]
-    fn receiver_offers_nothing_until_its_driver_exists() {
-        // The receiver's vendor channel is found, but the app has no driver
-        // for it: no page may unlock and no command may be sent.
-        let list = [iface(0xFEFE, 0xFF60, hid::Bus::Usb, "")];
+    fn the_receiver_offers_what_the_registry_offers_there() {
+        // The battery reading; the clock and the lighting effect only once
+        // the registry lists the receiver for them (K4); nothing else.
+        let list = [iface(0xFEFE, 0xFF60, hid::Bus::Usb, RECEIVER)];
         let found = detect(&list, &[]);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].connection, ConnectionKind::Dongle);
         assert!(found[0].command.is_some());
-        assert!(found[0].capabilities().is_empty());
+        let caps = found[0].capabilities();
+        assert!(caps.contains(&Capability::Battery));
+        for c in &caps {
+            assert!(kb_features::offered(*c, ConnectionKind::Dongle), "{c:?}");
+        }
+        for c in
+            [Capability::PerKeyRgb, Capability::Keymap, Capability::Macros, Capability::Screen, Capability::Options]
+        {
+            assert!(!caps.contains(&c), "{c:?}");
+        }
     }
 
     fn collection(pid: u16, page: u16, usage: u16, product: &str) -> HidInterface {
@@ -659,6 +763,13 @@ mod tests {
         // Another maker's id with AJAZZ in the name.
         let other = HidInterface { vid: 0x3151, ..collection(0x4011, 0x0001, 0x0006, "AJAZZ AK35") };
         assert_eq!(unknown_keyboards(&[other])[0].key(), "3151:4011:usb");
+
+        // Apple's ids with an AJAZZ keyboard's name (the AK650).
+        let ak650 = HidInterface { vid: 0x05AC, ..collection(0x024F, 0x0001, 0x0006, "AK650") };
+        assert_eq!(unknown_keyboards(&[ak650])[0].key(), "05AC:024F:usb");
+        // An Apple keyboard is not one.
+        let apple = HidInterface { vid: 0x05AC, ..collection(0x024F, 0x0001, 0x0006, "Magic Keyboard") };
+        assert!(unknown_keyboards(&[apple]).is_empty());
     }
 
     #[test]
@@ -776,7 +887,7 @@ mod tests {
     fn only_the_cable_channels_are_checked() {
         // The receiver and Bluetooth have no layout to check (nothing is sent
         // there), so their descriptors are never read.
-        let list = [iface(0xFEFE, 0xFF60, hid::Bus::Usb, ""), iface(0xFEFE, 0x0001, hid::Bus::Bluetooth, "")];
+        let list = [iface(0xFEFE, 0xFF60, hid::Bus::Usb, RECEIVER), iface(0xFEFE, 0x0001, hid::Bus::Bluetooth, "")];
         let found = classify(&list, &[], |i| panic!("read {:04X}", i.usage_page));
         assert_eq!(found.keyboards.len(), 2);
         assert!(found.unknown.is_empty());
@@ -880,7 +991,8 @@ mod tests {
         // in this family, though its mode lists one.
         let caps = k.capabilities();
         assert!(caps.contains(&Capability::Clock) && caps.contains(&Capability::PerKeyRgb));
-        assert!(!caps.contains(&Capability::Battery) && !caps.contains(&Capability::Options));
+        assert!(!caps.contains(&Capability::Battery));
+        assert!(caps.contains(&Capability::Options), "the settings page, where the mode lists it");
     }
 
     #[test]
@@ -1191,5 +1303,166 @@ mod tests {
             assert_eq!(found.keyboards[0].model.id, first);
             assert!(found.keyboards[0].command.is_some() && found.keyboards[0].display.is_some());
         }
+    }
+
+    // ---- The AK980 V2 PRO, and the receiver's name ------------------------
+
+    // An AK980 V2 PRO (USB 0C45:8802, release 0x0129), from its "Request
+    // support" report (issue #221), as in shape.rs: FF68 as on 769, FF67
+    // with its input and output usages swapped.
+    const V2PRO_FF68: &str = "06 68 FF 09 61 A1 01 09 62 15 00 26 FF 00 75 08 95 40 81 02 09 63 15 00 26 FF 00 75 08 \
+                              95 40 91 02 C0";
+    const V2PRO_FF67: &str = "06 67 FF 09 61 A1 01 09 63 15 00 26 FF 00 75 08 95 40 81 02 09 64 15 00 26 FF 00 75 08 \
+                              96 08 10 91 02 09 62 15 00 26 FF 00 75 08 95 40 B1 02 C0";
+
+    /// #221's seven collections (usage page, usage, interface) with USB
+    /// product id `pid` and product string `product`, at release 0x0129.
+    fn v2_pro_board(pid: u16, product: &str) -> Vec<HidInterface> {
+        [
+            (0xFF68, 0x0061, 2),
+            (0x0001, 0x0006, 0),
+            (0x0001, 0x0006, 1),
+            (0xFF67, 0x0061, 3),
+            (0x000C, 0x0001, 1),
+            (0x0001, 0x0080, 1),
+            (0x0001, 0x0002, 1),
+        ]
+        .into_iter()
+        .map(|(page, usage, interface_number)| HidInterface {
+            release: 0x0129,
+            interface_number,
+            manufacturer: Some("SONiX.".into()),
+            path: format!("path-{pid:x}-{page:x}-{usage:x}-{interface_number}"),
+            ..collection(pid, page, usage, product)
+        })
+        .collect()
+    }
+
+    /// #221's vendor channels; a standard collection is never read.
+    fn v2_pro_layouts(i: &HidInterface) -> Option<Vec<u8>> {
+        Some(hex(match i.usage_page {
+            0xFF68 => V2PRO_FF68,
+            0xFF67 => V2PRO_FF67,
+            page => panic!("collection {page:04X} has no vendor layout to check"),
+        }))
+    }
+
+    #[test]
+    fn the_v2_pro_is_its_own_unverified_aa_model() {
+        // #221's keyboard, and the same name on the second id AJAZZ's
+        // driver lists (its descriptors taken to be the same).
+        for pid in [0x8802, 0x8803] {
+            let board = v2_pro_board(pid, "AJAZZ AK980 V2 PRO");
+            let found = classify(&board, &[], v2_pro_layouts);
+            assert!(found.unknown.is_empty(), "{pid:04X}");
+            assert_eq!(found.keyboards.len(), 1, "{pid:04X}");
+            let k = &found.keyboards[0];
+            assert_eq!((k.model.id.as_str(), k.protocol(), k.mode.pid), ("ajazz-ak980-v2-pro", Protocol::AjazzAa, pid));
+            assert_eq!(k.record_id(), "ajazz-ak980-v2-pro.aa");
+            assert_eq!(k.key(), "ajazz-ak980-v2-pro.aa:Usb");
+            assert_eq!(k.command.as_ref().unwrap().usage_page, 0xFF68);
+            assert_eq!(k.display.as_ref().unwrap().usage_page, 0xFF67);
+            assert_eq!(k.standard_collections, 5);
+            assert_eq!(k.product.as_deref(), Some("AJAZZ AK980 V2 PRO"));
+            assert_eq!(wired_count(&found.keyboards), 1);
+            // Firmware 0x0129 was never tried: the first write asks
+            // (device.rs `FirmwareCheck`).
+            assert_eq!(k.firmware, Some(0x0129));
+            assert!(!k.mode.verified && !k.mode.firmware_verified(0x0129));
+            let caps = k.capabilities();
+            for c in [
+                Capability::Lighting,
+                Capability::PerKeyRgb,
+                Capability::Keymap,
+                Capability::Macros,
+                Capability::Screen,
+                Capability::Clock,
+                Capability::Battery,
+            ] {
+                assert!(caps.contains(&c), "{pid:04X}: {c:?}");
+            }
+            assert!(!caps.contains(&Capability::Options));
+            // Layouts not read: the same mode, and opening the channels
+            // checks them before anything is sent.
+            assert_eq!(classify(&board, &[], |_| None).keyboards[0].model.id, "ajazz-ak980-v2-pro");
+            assert_eq!(detect(&board, &[])[0].model.id, "ajazz-ak980-v2-pro");
+        }
+    }
+
+    #[test]
+    fn a_v2_pro_with_another_layout_asks_for_support() {
+        // The name and the ids, but the "04 xx" family's channels: nothing
+        // may be sent to it.
+        let board = v2_pro_board(0x8802, "AJAZZ AK980 V2 PRO");
+        let found = classify(&board, &[], |i| Some(hex(if i.usage_page == 0xFF68 { FF68 } else { FF13 })));
+        assert!(found.keyboards.is_empty());
+        assert_eq!(found.unknown.len(), 1);
+        assert_eq!(found.unknown[0].key(), "0C45:8802:usb");
+        assert_eq!(found.unknown[0].collections.len(), 7);
+    }
+
+    #[test]
+    fn other_boards_on_the_v2_pros_ids_still_ask_for_support() {
+        // AJAZZ's driver knows other keyboards on these ids. No model
+        // matches them: they are listed for "Request support" with every
+        // collection, FF67 included (the app shows an AK980 PRO with that
+        // channel as one on a new AJAZZ firmware), and no layout is read.
+        for (pid, name) in [(0x8802, "AK980 PRO"), (0x8803, "AJAZZ KEYBOARD"), (0x8802, "AJAZZ KEYBOARD")] {
+            let board = v2_pro_board(pid, name);
+            let found = classify(&board, &[], |i| panic!("{name}: read {:04X}", i.usage_page));
+            assert!(found.keyboards.is_empty(), "{name}");
+            assert_eq!(found.unknown.len(), 1, "{name}");
+            let k = &found.unknown[0];
+            assert_eq!((k.key(), k.name()), (format!("0C45:{pid:04X}:usb"), Some(name)));
+            assert_eq!(k.release, 0x0129);
+            assert_eq!(k.collections.len(), 7);
+            assert!(k.collections.iter().any(|&(page, _, _)| page == 0xFF67));
+            assert!(detect(&board, &[]).is_empty(), "{name}");
+        }
+    }
+
+    /// A 2.4 GHz receiver on `0C45:FEFE` with a keyboard collection and a
+    /// vendor one, reporting `product`.
+    fn receiver(product: Option<&str>) -> [HidInterface; 2] {
+        [(0x0001, 0x0006), (0xFF60, 0x0061)].map(|(page, usage)| HidInterface {
+            product: product.map(Into::into),
+            ..collection(0xFEFE, page, usage, "")
+        })
+    }
+
+    #[test]
+    fn only_the_ak980_pros_receiver_is_shown_as_one() {
+        let found = classify(&receiver(Some(RECEIVER)), &[], |i| panic!("read {:04X}", i.usage_page));
+        assert!(found.unknown.is_empty());
+        assert_eq!(found.keyboards.len(), 1);
+        let k = &found.keyboards[0];
+        assert_eq!((k.model.id.as_str(), k.connection), ("ajazz-ak980-pro", ConnectionKind::Dongle));
+        assert!(
+            k.capabilities().iter().all(|c| kb_features::offered(*c, ConnectionKind::Dongle)),
+            "only what the registry offers over the receiver"
+        );
+        // Other makers' receivers on the same ids, AJAZZ's for other
+        // boards, one that names nothing: offered "Request support", not
+        // shown as an AK980 PRO.
+        for other in [Some("AULA NOVA98 Dongle"), Some("2.4G Dongle"), Some("Womier L98 2.4G"), Some(""), None] {
+            let list = receiver(other);
+            let found = classify(&list, &[], |i| panic!("read {:04X}", i.usage_page));
+            assert!(found.keyboards.is_empty(), "{other:?}");
+            assert_eq!(found.unknown.len(), 1, "{other:?}");
+            assert_eq!(found.unknown[0].key(), "0C45:FEFE:usb");
+            assert_eq!(found.unknown[0].collections.len(), 2);
+            assert!(detect(&list, &[]).is_empty(), "{other:?}");
+            assert_eq!(unknown_keyboards(&list).len(), 1, "{other:?}");
+        }
+        // Over Bluetooth the keyboard's advertised name is what counts.
+        let peer = BlePeer {
+            name: "AK980 PRO-1".into(),
+            address: 1,
+            address_text: "00:00:00:00:00:01".into(),
+            connected: true,
+        };
+        let ble = [iface(0xFEFE, 0x0001, hid::Bus::Bluetooth, "")];
+        let found = detect(&ble, &[peer]);
+        assert_eq!((found.len(), found[0].connection), (1, ConnectionKind::Bluetooth));
     }
 }

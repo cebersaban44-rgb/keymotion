@@ -30,6 +30,7 @@ pub const COLOR_TABLE_PACKETS: usize = 9;
 pub mod keymap;
 pub mod macros;
 pub mod screen;
+pub mod settings;
 
 /// Command opcodes this project is allowed to send.
 ///
@@ -60,6 +61,9 @@ pub enum Op {
     MacroData = 0x15,
     /// Set the keyboard clock.
     Clock = 0x28,
+    /// Settings page: sleep time, key response, Win/Alt+F4/Alt+Tab locks
+    /// (captured from AJAZZ's driver, M5 2026-12-12).
+    Settings = 0x17,
     /// Screen image upload announcement (flash write on the display channel).
     ScreenUpload = 0x72,
     /// Real-time LED frame (RAM only, no flash write).
@@ -81,6 +85,7 @@ impl Op {
             0x19 => MacroBegin,
             0x15 => MacroData,
             0x28 => Clock,
+            0x17 => Settings,
             0x72 => ScreenUpload,
             0x20 => Realtime,
             _ => return None,
@@ -88,10 +93,22 @@ impl Op {
     }
 }
 
-/// Byte sequences that switch the MCU into firmware-update/ISP mode.
-/// Never sent, in any position of the protocol.
-const BOOTLOADER_MAGIC: &[&[u8]] =
-    &[&[0xAA, 0x42, 0x89, 0x5A, 0xFF, 0x71, 0x62, 0xCC], &[0xAA, 0x55, 0xA5, 0x5A, 0xFF, 0x00, 0x33, 0xCC]];
+/// Byte sequences that switch the MCU into firmware-update/ISP mode. No
+/// packet or screen page starts with one: [`guard`] and
+/// [`guard_screen_page`] look at the start of each and refuse it there.
+/// They do not look further in (unlike the "AA" family's guard, which
+/// refuses one at any offset); the encoders' own tests show no valid
+/// packet starts with one. The third is the one
+/// AJAZZ's WebHID driver keeps for its chip type 2 ("248"; its ISP table
+/// lists the first for types 1, 3 and 4, the second for 5 and 255; 8802
+/// notes §5): which chip a keyboard of this family has is not always
+/// known, so it is refused here too (the "AA" family's
+/// `aa::guard::FORBIDDEN` holds the same three).
+pub(crate) const BOOTLOADER_MAGIC: &[&[u8]] = &[
+    &[0xAA, 0x42, 0x89, 0x5A, 0xFF, 0x71, 0x62, 0xCC],
+    &[0xAA, 0x55, 0xA5, 0x5A, 0xFF, 0x00, 0x33, 0xCC],
+    &[0xAA, 0x42, 0x89, 0x5A, 0xFF, 0x75, 0x62, 0xCC],
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Blocked {
@@ -545,13 +562,20 @@ mod tests {
     fn guard_blocks_unknown_opcodes() {
         let mut p = header(Op::Begin, 0, 0);
         // 38 writes external flash from address 0, 1F reboots into the
-        // bootloader, 50/51 are unverified resets, 17 (keyboard options:
-        // sleep, Win lock) writes flash but has not been measured yet; it
-        // goes back on the list with its encoder once it is.
-        for op in [0x38u8, 0x1F, 0x05, 0x10, 0x12, 0x17, 0x22, 0x26, 0x50, 0x51, 0xAB, 0xE0, 0xF1, 0xF6] {
+        // bootloader, 50/51 are unverified resets. 17 (settings: sleep,
+        // response, Win/Alt+F4/Alt+Tab locks) is allowed since it was
+        // captured from AJAZZ's driver with its full layout (M5, 2026-12-12;
+        // `settings` module).
+        for op in [0x38u8, 0x1F, 0x05, 0x10, 0x12, 0x22, 0x26, 0x50, 0x51, 0xAB, 0xE0, 0xF1, 0xF6] {
             p[1] = op;
             assert_eq!(guard(&p, PacketKind::Header), Err(Blocked::Opcode(op)), "op {op:02X}");
         }
+        assert_eq!(guard(&header(Op::Settings, 1, 1), PacketKind::Header), Ok(()));
+        assert_eq!(
+            &header(Op::Settings, 1, 1)[..10],
+            &[0x04, 0x17, 0x01, 0, 0, 0, 0, 0, 0x01, 0],
+            "as the driver sends it"
+        );
         // A header must start with 04.
         assert!(guard(&[0x20, 0x01], PacketKind::Header).is_err());
     }
@@ -560,16 +584,33 @@ mod tests {
     fn screen_page_guard() {
         assert!(guard_screen_page(&[0u8; screen::PAGE]).is_ok());
         assert_eq!(guard_screen_page(&[0u8; 64]), Err(Blocked::PageLength(64)));
-        let mut p = [0u8; screen::PAGE];
-        p[..8].copy_from_slice(&[0xAA, 0x42, 0x89, 0x5A, 0xFF, 0x71, 0x62, 0xCC]);
-        assert_eq!(guard_screen_page(&p), Err(Blocked::BootloaderMagic));
+        for magic in BOOTLOADER_MAGIC {
+            let mut p = [0u8; screen::PAGE];
+            p[..8].copy_from_slice(magic);
+            assert_eq!(guard_screen_page(&p), Err(Blocked::BootloaderMagic), "{magic:02X?}");
+        }
     }
 
     #[test]
     fn guard_blocks_bootloader_everywhere() {
-        let magic = [0xAA, 0x42, 0x89, 0x5A, 0xFF, 0x71, 0x62, 0xCC, 0, 0];
-        assert_eq!(guard(&magic, PacketKind::Data), Err(Blocked::BootloaderMagic));
-        assert_eq!(guard(&magic, PacketKind::Header), Err(Blocked::BootloaderMagic));
+        // AJAZZ's WebHID driver's ISP table (8802 notes §5): chip types 1,
+        // 3 and 4 share the first, 5 and 255 the second; type 2 ("248") has
+        // its own, one byte apart from the first.
+        let table: [&[u8]; 3] = [
+            &[0xAA, 0x42, 0x89, 0x5A, 0xFF, 0x71, 0x62, 0xCC],
+            &[0xAA, 0x55, 0xA5, 0x5A, 0xFF, 0x00, 0x33, 0xCC],
+            &[0xAA, 0x42, 0x89, 0x5A, 0xFF, 0x75, 0x62, 0xCC],
+        ];
+        assert_eq!(BOOTLOADER_MAGIC, table, "every sequence of the table, nothing else");
+        assert_eq!(BOOTLOADER_MAGIC, crate::aa::guard::FORBIDDEN.map(|f| f.to_vec()), "the same as the AA family's");
+        for magic in BOOTLOADER_MAGIC {
+            let packet = [*magic, &[0, 0]].concat();
+            assert_eq!(guard(&packet, PacketKind::Data), Err(Blocked::BootloaderMagic), "{magic:02X?}");
+            assert_eq!(guard(&packet, PacketKind::Header), Err(Blocked::BootloaderMagic), "{magic:02X?}");
+        }
+        // One byte off is not the sequence.
+        let near = [0xAA, 0x42, 0x89, 0x5A, 0xFF, 0x76, 0x62, 0xCC];
+        assert_eq!(guard(&near, PacketKind::Data), Ok(()));
         assert_eq!(guard(&[0x05, 0xAA, 0x55, 0], PacketKind::Data), Err(Blocked::IspPattern));
         assert_eq!(guard(&[0u8; 65], PacketKind::Data), Err(Blocked::TooLong(65)));
     }

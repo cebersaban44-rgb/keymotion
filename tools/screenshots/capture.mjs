@@ -96,7 +96,8 @@ const { values: opt } = parseArgs({
 });
 
 if (opt.list) {
-  const cell = (s) => String(s).replace(/\|/g, "\\|");
+  // A Markdown table cell: backslashes first, then the column bars.
+  const cell = (s) => String(s).replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
   console.log("| Name | Source | Site pages | State | Before |\n|---|---|---|---|---|");
   for (const c of CAPTURES) {
     console.log(`| ${c.name} | ${c.source} | ${c.pages.join(", ") || "(new)"} | ${cell(c.state)} | ${cell(c.prep ?? "")} |`);
@@ -178,11 +179,28 @@ async function sized(page, cdp, s) {
   await page.waitForTimeout(250);
 }
 
+/** The real keyboard's Bluetooth address (the Connection page shows it over
+ *  Bluetooth) never goes into a picture: it becomes AA:BB:CC:DD:EE:FF. Only
+ *  the page's text changes, right before the capture; the app and the
+ *  keyboard are untouched. */
+async function hideHardwareIds(page) {
+  await page.evaluate(() => {
+    const mac = /\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b/g;
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (mac.test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(mac, "AA:BB:CC:DD:EE:FF");
+      mac.lastIndex = 0;
+    }
+  });
+  await page.waitForTimeout(50);
+}
+
 /** The picture: over CDP the page's own capture, which keeps the 1.5×
  *  pixels the emulation set (Playwright's would be 1×); in the browser,
  *  Playwright's. `clip` is in CSS pixels; the app scrolls inside <main>,
  *  never the document, so the window's coordinates are the page's. */
 async function capture(page, cdp, clip) {
+  await hideHardwareIds(page);
   if (!cdp) return page.screenshot({ clip, animations: "disabled" });
   const params = { format: "png", captureBeyondViewport: false };
   if (clip) params.clip = { x: clip.x, y: clip.y, width: clip.width, height: clip.height, scale: 1 };

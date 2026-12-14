@@ -1,6 +1,6 @@
 // A keyboard of AJAZZ's "AA" family on the cable (the AK980 PRO on firmware
-// 3.01, "769"): what the backend says about it beyond the model file
-// (`KeyboardInfo.aaStatus`), and its backups.
+// 3.01, "769"; the AK980 V2 PRO): what the backend says about it beyond the
+// model file (`KeyboardInfo.aaStatus`), and its backups.
 //
 // - Read-only: nothing is written to it (what it reported doesn't look as
 //   expected, it couldn't be read in full, or its backup couldn't
@@ -16,13 +16,15 @@
 
 import { create } from "zustand";
 import type { AaStatus } from "../bindings/AaStatus";
+import type { FeatureId } from "../bindings/FeatureId";
 import type { KeyboardBackupInfo } from "../bindings/KeyboardBackupInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardRestoreResult } from "../bindings/KeyboardRestoreResult";
 import type { ReadOnlyReason } from "../bindings/ReadOnlyReason";
-import { friendlyError } from "./errors";
+import { inlineError, type InlineError } from "./errors";
+import { featureUntested } from "./features";
 import { useT, type MessageKey, type Translate } from "./i18n";
-import { flashWrite, inTauri, invoke, mockSaved } from "./ipc";
+import { MOCK_AA, flashWrite, inTauri, invoke, mockAa, mockAaBackupFile, mockSaved, type MockAa } from "./ipc";
 import { adoptKeymapRecord } from "./keymap";
 import { useLighting } from "./lighting";
 import { useLive } from "./live";
@@ -44,18 +46,21 @@ const READ_ONLY_SHORT: Record<ReadOnlyReason["kind"], MessageKey> = {
 };
 
 /** Why nothing can be written to `kb` now, in one sentence; `null` when it
- *  can (as far as its read-only state goes: the cable and the rest are
- *  each page's own checks). */
-export function writeBlock(kb: KeyboardInfo | null | undefined, t: Translate): string | null {
+ *  can (as far as its read-only state goes, and, given `feature`, whether
+ *  that feature is still locked on a model nobody has tried: the cable and
+ *  the rest are each page's own checks). The read-only reason comes first,
+ *  as in the backend's own order. */
+export function writeBlock(kb: KeyboardInfo | null | undefined, t: Translate, feature?: FeatureId): string | null {
   const r = aaStatusOf(kb)?.readOnly;
-  return r ? t(READ_ONLY_SHORT[r.kind]) : null;
+  if (r) return t(READ_ONLY_SHORT[r.kind]);
+  return feature && featureUntested(kb, feature) ? t("trial.lock.short") : null;
 }
 
 /** `writeBlock` for `kb`, or for the keyboard the UI shows. */
-export function useWriteBlock(kb?: KeyboardInfo | null): string | null {
+export function useWriteBlock(kb?: KeyboardInfo | null, feature?: FeatureId): string | null {
   const t = useT();
   const active = useActiveKeyboard();
-  return writeBlock(kb === undefined ? active : kb, t);
+  return writeBlock(kb === undefined ? active : kb, t, feature);
 }
 
 /** The keyboard the UI shows is of the "AA" family and on the cable. */
@@ -95,8 +100,8 @@ export function useUploadRunning(): boolean {
  * every other page.
  */
 export type RestoreFlow =
-  | { step: "check"; backup: KeyboardBackupInfo; busy: boolean; error: string | null }
-  | { step: "color"; backup: KeyboardBackupInfo; busy: boolean; error: string | null; color: string; rainbow: boolean }
+  | { step: "check"; backup: KeyboardBackupInfo; busy: boolean; error: InlineError | null }
+  | { step: "color"; backup: KeyboardBackupInfo; busy: boolean; error: InlineError | null; color: string; rainbow: boolean }
   | { step: "done"; backup: KeyboardBackupInfo; result: KeyboardRestoreResult; askedColor: boolean };
 
 interface RestoreStore {
@@ -143,7 +148,7 @@ export async function runRestore(
       set({ step: "color", backup: f.backup, busy: false, error: null, color: known?.color ?? "#ffffff", rainbow: false });
       return;
     }
-    set({ ...f, busy: false, error: friendlyError(e, t) });
+    set({ ...f, busy: false, error: inlineError(e, t) });
     bump();
   }
 }
@@ -181,7 +186,8 @@ export function restoreKeyboardBackup(
 
 // ------------------------------------------------- browser preview (mock)
 
-/** `?mock=aa769&aa=…` (lib/ipc.ts): the stand-in keyboard's states. */
+/** `?mock=aa769&aa=…`, `?mock=aa8802&aa=…` (lib/ipc.ts): the stand-in
+ *  keyboard's states. */
 export function mockAaFlags(): Set<string> {
   if (!import.meta.env.DEV || typeof location === "undefined") return new Set();
   return new Set((new URLSearchParams(location.search).get("aa") ?? "").split(",").filter(Boolean));
@@ -189,29 +195,35 @@ export function mockAaFlags(): Set<string> {
 
 let mockList: KeyboardBackupInfo[] | null = null;
 
+/** The stand-in keyboard (the AK980 PRO on 3.01 without one). */
+const mockOwn = (): MockAa => mockAa() ?? MOCK_AA.aa769;
+
 function mockBackups(): KeyboardBackupInfo[] {
   if (!mockList) {
     const flags = mockAaFlags();
     const day = 86_400_000;
     const now = Date.now();
+    const own = mockOwn();
+    // Another keyboard's: the AK980 PRO on 3.01 beside the AK980 V2 PRO, or
+    // the AK980 PRO itself before a firmware update. Listed, not
+    // restorable.
+    const other = own.pid === "8039" ? { firmware: "3.00", release: "0300" } : { firmware: "3.01", release: "0301" };
     mockList = [
-      // Another keyboard's (or this one before a firmware update): listed,
-      // not restorable.
       {
-        file: "aa-8039-0300-1763000000000.json",
+        file: `aa-8039-${other.release}-1763000000000.json`,
         savedAtMs: now - 9 * day,
         reason: "first-connect",
         recordId: "ajazz-ak980-pro.aa",
-        firmware: "3.00",
+        firmware: other.firmware,
         matches: false,
         colorKnown: true,
       },
       {
-        file: "aa-8039-0301-1763500000000.json",
+        file: mockAaBackupFile(own),
         savedAtMs: now - 2 * day - 3_600_000,
         reason: "first-connect",
-        recordId: "ajazz-ak980-pro.aa",
-        firmware: "3.01",
+        recordId: `${own.modelId}.aa`,
+        firmware: own.firmware,
         matches: true,
         colorKnown: !flags.has("nocolor"),
       },
@@ -231,14 +243,15 @@ async function mockRestore(file: string, color?: { color: string; rainbow: boole
     );
   }
   await new Promise((r) => setTimeout(r, 1400));
+  const own = mockOwn();
   mockList = [
     ...mockBackups(),
     {
-      file: `aa-8039-0301-${Date.now()}.json`,
+      file: mockAaBackupFile(own, Date.now()),
       savedAtMs: Date.now(),
       reason: "before-restore",
-      recordId: "ajazz-ak980-pro.aa",
-      firmware: "3.01",
+      recordId: `${own.modelId}.aa`,
+      firmware: own.firmware,
       matches: true,
       colorKnown: false,
     },

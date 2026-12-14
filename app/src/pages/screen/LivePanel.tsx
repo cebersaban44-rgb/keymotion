@@ -23,7 +23,7 @@ import { useWriteBlock } from "../../lib/aa";
 import { calendarStatus } from "./CalendarPanel";
 import { useClockAsk } from "./Safety";
 import { FramePlayer, Hint, fmtSeconds, loadFrames, pickThumb, useItemName, useNow } from "./common";
-import { friendlyError } from "../../lib/errors";
+import { errorMessage } from "../../lib/errors";
 
 const PLANS: { id: LivePlan; label: MessageKey; years: MessageKey }[] = [
   { id: "saver", label: "sc.live.plan.saver", years: "sc.live.years.saver" },
@@ -31,14 +31,17 @@ const PLANS: { id: LivePlan; label: MessageKey; years: MessageKey }[] = [
   { id: "heavy", label: "sc.live.plan.heavy", years: "sc.live.years.heavy" },
 ];
 
-export function LivePanel({ usb }: { usb: boolean }) {
+/** `quitClock`: this keyboard's screen goes back to its clock when
+ *  Keymotion closes with a card on it ("04 xx": lib.rs
+ *  `clock_page_on_quit`). */
+export function LivePanel({ usb, quitClock }: { usb: boolean; quitClock: boolean }) {
   const t = useT();
   const name = useItemName();
   const s = useLive((x) => x.state);
   const drawError = useLive((x) => x.drawError);
   const configure = useLive((x) => x.configure);
   const [closing, setClosing] = useState(false);
-  const readOnly = useWriteBlock();
+  const readOnly = useWriteBlock(undefined, "screen.live");
   useNow(); // refresh the waiting times
   if (!s) return null;
   const plan = PLANS.find((p) => p.id === s.plan) ?? PLANS[1]!;
@@ -88,6 +91,12 @@ export function LivePanel({ usb }: { usb: boolean }) {
       </div>
 
       <StatusLine s={s} usb={usb} />
+      {quitClock && (
+        <p className="flex items-start gap-2 text-[12px] text-ink-3" data-live-quit-clock>
+          <Clock3 size={14} className="mt-px shrink-0" aria-hidden />
+          {t("sc.live.quitClock")}
+        </p>
+      )}
       {s.enabled && s.clockAckNeeded && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warn/40 bg-warn/10 px-4 py-3" data-live-clock-waiting>
           <span className="flex gap-2 text-[13px] text-ink">
@@ -124,7 +133,7 @@ export function LivePanel({ usb }: { usb: boolean }) {
       {s.enabled && (
         <div className="flex flex-col gap-1">
           <Hint tone="note">{t("sc.live.seeGif")}</Hint>
-          <Hint tone="note">{t("sc.live.appOpen")}</Hint>
+          <Hint tone="note">{t(quitClock ? "sc.live.appOpen.clock" : "sc.live.appOpen")}</Hint>
         </div>
       )}
       <AnimatePresence>
@@ -654,7 +663,7 @@ function StatusLine({ s, usb }: { s: LiveState; usb: boolean }) {
       )}
       {s.lastError && !s.uploading && (
         <p className={`${row} text-warn`}>
-          <AlertTriangle size={14} /> {friendlyError(s.lastError, t, true)}
+          <AlertTriangle size={14} /> {errorMessage(s.lastError, t)}
         </p>
       )}
     </div>

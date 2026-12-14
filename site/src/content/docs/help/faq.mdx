@@ -1,8 +1,8 @@
 ---
-title: Frequently asked questions about Keymotion and the AK980 PRO
+title: "Frequently asked questions about Keymotion"
 sidebar:
   label: Frequently asked questions
-description: "Short answers about Keymotion and the AJAZZ AK980 PRO: the Windows warning, antivirus scans, drivers and AJAZZ's software, putting a GIF on the screen, Bluetooth and the 2.4 GHz receiver, Windows only, keyboard safety, games and anti-cheat software, your data and the AK980 V2."
+description: "Short answers about Keymotion for AJAZZ, AULA and EPOMAKER keyboards: the Windows warning, drivers, GIFs on the screen, wireless, safety, games, your data."
 ---
 
 import { Aside } from "@astrojs/starlight/components";
@@ -41,18 +41,18 @@ No. Keymotion talks to the keyboard by itself over the USB cable and does all of
 
 Keeping it installed has one use: if you ever want the keyboard's factory screen animation back, Keymotion can copy it from there. See [If something goes wrong](/keymotion/help/recovery/#put-the-factory-screen-animation-back).
 
-## Do I need a driver for the AK980 PRO?
+## Do I need my keyboard's driver?
 
-No. Windows recognizes the keyboard by itself, so typing, the media keys and the knob work without installing anything. What AJAZZ calls the keyboard's driver is a settings program. Keymotion does that job instead, and it installs no driver of its own. It also needs no administrator rights to install.
+No. Windows recognizes the keyboard by itself, so typing, the media keys and the knob, if there is one, work without installing anything. What brands such as AJAZZ call the keyboard's driver is a settings program. Keymotion does that job instead, and it installs no driver of its own. It also needs no administrator rights to install.
 
-## How do I put a GIF or my own picture on the AK980 PRO screen?
+## How do I put a GIF or my own picture on my keyboard's screen?
 
-1. Connect the USB cable and set the switch on the back of the keyboard to the middle.
+1. Connect the USB cable. If the keyboard has a connection switch, set it to USB.
 2. In Keymotion, open **Screen** and choose **Image or video**.
 3. Pick a PNG, JPEG, GIF, WebP, APNG, MP4 or WebM file, then place it and choose the part you want.
 4. Click **Preview**, then **Upload to keyboard**.
 
-A still picture uploads in a few seconds. The screen holds up to 140 frames, and a full 140-frame animation takes about five and a half minutes. On the keyboard, **Fn+Home** switches between the clock and your picture. You can also make text cards and slideshows: see [Screen](/keymotion/guide/screen/).
+A still picture uploads in a few seconds. On the AK980 PRO, the screen holds up to 140 frames, a full 140-frame animation takes about five and a half minutes, and **Fn+Home** switches between the clock and your picture. You can also make text cards and slideshows: see [Screen](/keymotion/guide/screen/).
 
 ## Does Keymotion work on macOS or Linux?
 
@@ -60,13 +60,15 @@ No. Keymotion runs on Windows 10 and 11, 64-bit.
 
 ## Why can't I change settings over Bluetooth?
 
-Over Bluetooth, the keyboard offers typing and its battery level, but no way to change its settings. So Keymotion only reads the battery there. To change settings, connect the USB cable and set the switch on the back to the middle.
+Over Bluetooth, the keyboard offers typing and its battery level, but no way to change its settings. So Keymotion only reads the battery there. To change settings, connect the USB cable (if the keyboard has a connection switch, set it to USB).
 
-Over the USB cable it's the other way round: the keyboard doesn't report its battery, so Keymotion shows the last Bluetooth reading and how long ago it was taken. On AJAZZ's firmware 3.01, the keyboard reports its battery over the cable too, and Keymotion shows that.
+Over the USB cable it's the other way round: the keyboard doesn't report its battery, so Keymotion shows the last wireless reading, from Bluetooth or the 2.4 GHz receiver, and how long ago it was taken. On AJAZZ's firmware 3.01, the keyboard reports its battery over the cable too, and Keymotion shows that.
 
 ## What about the 2.4 GHz receiver?
 
-You can type over the receiver as usual. Keymotion sees that the receiver is plugged in, but it doesn't talk to it yet, so it can't tell whether the keyboard behind it is turned on, and settings can't be changed over the receiver. Use the USB cable to change them. [Connection](/keymotion/guide/connection/) shows what works in each mode.
+You can type over the receiver as usual. Keymotion asks the keyboard through the receiver whether it is there, and while the keyboard answers, it reads its battery level when the keyboard connects or wakes, then once an hour, and shows its firmware version. Through the receiver you can also sync the keyboard's clock and save the built-in lighting effects. Per-key colors, key mapping, macros, the screen and the keyboard settings still need the USB cable. Keymotion will add more settings over the receiver once each is tested on the keyboard.
+
+If the sidebar says **2.4 GHz receiver · no answer**, the keyboard may be turned off or too far away, or its switch isn't set to 2.4G. Keymotion notices on its own when the keyboard connects. [Connecting the keyboard](/keymotion/guide/connecting/#connect-with-the-24-ghz-receiver) says where the receiver is stored, and [Connection](/keymotion/guide/connection/) shows what works in each mode.
 
 ## Can Keymotion break my keyboard?
 
@@ -75,7 +77,8 @@ Keymotion is built to be careful with the keyboard:
 - It sends only commands that were tested on this keyboard. Anything else is blocked before it leaves your computer, including the commands that would start a firmware update. Keymotion never updates the keyboard's firmware, and over Bluetooth it writes nothing at all.
 - Your settings go to the keyboard's permanent memory only when you choose to save or upload, for example with **Save to keyboard**. Previews aren't saved.
 - Before saving, it checks. If your keyboard's firmware version hasn't been tested with Keymotion, it asks you first, and it doesn't set the keyboard's clock either until you say yes. Live lighting, which the keyboard doesn't keep, goes on without asking. If it doesn't recognize the firmware, it sends nothing. While another program is using the keyboard, or more than one keyboard is connected by USB, it doesn't save.
-- On AJAZZ's firmware 3.01, which Keymotion supports in beta, it first saves a backup of the keyboard's settings. It writes nothing if the backup fails or if what the keyboard reports doesn't look as expected. It reads back every setting it saves (key mapping, lighting, macros) to check it, and after the keyboard starts up or is reset it waits a moment before writing, because the keyboard ignores writes then. See [Should I install AJAZZ's newest firmware?](#should-i-install-ajazzs-newest-firmware)
+- On a keyboard new to Keymotion, everything that writes to the keyboard stays locked until the [test guide](/keymotion/help/keyboards/#the-test-guide) confirms that it works there, one feature at a time.
+- On AJAZZ's firmware 3.01, it first saves a backup of the keyboard's settings. It writes nothing if the backup fails or if what the keyboard reports doesn't look as expected. It reads back every setting it saves (key mapping, lighting, macros) to check it, and after the keyboard starts up or is reset it waits a moment before writing, because the keyboard ignores writes then. See [Should I install AJAZZ's newest firmware?](#should-i-install-ajazzs-newest-firmware)
 - If you close Keymotion while it's saving, it waits and closes when the save is done. If you shut down Windows, Windows shows that Keymotion is still saving to the keyboard.
 
 The screen's memory wears out slowly with each upload. Its exact lifespan isn't known; by the usual estimate for this kind of memory, a few uploads a day are fine for years. The live screen has a daily upload limit for this reason.
@@ -86,7 +89,7 @@ Writing to a device's permanent memory can always leave it in an unwanted state,
 
 ## Do I need to keep Keymotion open?
 
-No, not for what you save. Lighting, key assignments, macros and the screen picture are saved on the keyboard itself.
+No, not for what you save. Lighting, key assignments, macros, the screen picture and the keyboard settings (sleep and key response time) are saved on the keyboard itself.
 
 The focus timer, reminders, calendar cards, the live screen, the system gauges, the game session and profiles by app need Keymotion running. When you close its window, Keymotion keeps running with an icon next to the clock. You can change this in **Settings**, under **Closing and starting**. See [Settings](/keymotion/guide/settings/).
 
@@ -104,7 +107,7 @@ No. It reads only the sound your PC plays, on its way to your speakers or headph
 
 ## Why don't the music lights react to some apps?
 
-Some music players can keep the sound to themselves (often called exclusive mode in their settings), and some protected films and series in streaming apps aren't shared either. Windows then gives that sound to no other program, so the lights stay still. Music mode also follows Windows' default output: if the sound plays on another device, choose that one in Windows' sound settings.
+Some music players can keep the sound to themselves (often called exclusive mode in their settings), and some protected films and series in streaming apps aren't shared either. Windows then gives that sound to no other program, so the lights stay still. Music mode also follows one sound output, at first the one Windows uses: if the sound plays on another device, choose that one under **Sound output** on the [Music mode](/keymotion/guide/music-mode/#sound-output) page.
 
 ## Where are my settings stored?
 
@@ -117,7 +120,18 @@ In **Settings**, under **About**, **Data folder** and **Log files** open them. K
 
 ## Does Keymotion send data anywhere?
 
-No. It collects no usage data, has no account and sends nothing about you or your computer. It goes online only to read the calendars you add and to check GitHub for a new version. Problem reports go to GitHub only when you send them yourself. Details are in the [privacy policy](/keymotion/about/privacy/).
+Yes, for eight things only, and never the keys you press or what you type:
+
+- **Usage data**, once a day: which features were used, which errors came up and which keyboards were seen, with a device number that has no name in it. In the EU, the EEA, Switzerland and the UK Keymotion asks first; elsewhere it's on after a card has told you once. **Send usage data** in **Settings**, under **About**, turns it off.
+- **A report**, only when you press **Send** in the report window. It goes to Keymotion's own service.
+- **A survey answer**, only when you press **Send** under a survey in the **Inbox**: the answer you chose and your comment, with your device number. Answers are kept for 365 days, and **Delete my data** in **Settings**, under **About**, deletes them.
+- **Keymotion's notice list**, twice a day: a small file signed by Keymotion that can pause a feature on keyboards where we found a problem, or ask you to update. Reading it sends nothing about you.
+- **The inbox's list of messages**, every 6 hours: the same list for everyone, signed by Keymotion. Reading it sends nothing about you; your computer picks the messages meant for it.
+- **Our replies**: while you have a recent report, Keymotion asks once an hour whether we replied.
+- **The calendars you add**, every 15 minutes.
+- **The update check**, once a day: Keymotion's update service first, GitHub directly if that can't be reached.
+
+There's no account. Usage data, in-app reports and the inbox with its surveys came with Keymotion 1.4.0; versions up to 1.3.1 sent no usage data. Details are in the [privacy policy](/keymotion/about/privacy/#usage-data).
 
 ## Codex asks me to approve new hooks. Should I?
 
@@ -131,38 +145,40 @@ Keymotion from GitHub removes its connections itself when you uninstall it from 
 
 If you've already uninstalled it, install Keymotion again and remove the connections, or delete the hooks that name `keymotion-cli` from `%USERPROFILE%\.claude\settings.json` yourself.
 
-## Does it work with other keyboards?
+## Will Keymotion support my keyboard?
 
-Not yet. Keymotion supports the AJAZZ AK980 PRO. If you connect a SONiX or AJAZZ keyboard that isn't supported yet, Keymotion says so, sends nothing to it, and offers **Request support** to ask for it on GitHub. See [Supported keyboards](/keymotion/help/keyboards/).
+Keymotion is made for keyboards from AJAZZ, AULA, EPOMAKER and other brands that use the same SONiX platform. Plug yours in with the USB cable: Keymotion recognizes the keyboard and turns on the features that are ready for it. If the keyboard is new to Keymotion, a short [test guide](/keymotion/help/keyboards/#the-test-guide) saves a backup first, then turns the features on one by one.
 
-## Does it work with the AJAZZ AK980 V2?
+If Keymotion doesn't recognize your keyboard yet, it sends nothing to it and shows **We don't know this keyboard yet**. Click **Send details**, tick **Tell me when my keyboard is supported** if you like, and press **Send**; no GitHub account is needed. We add the support with those details and, if you ticked the box, let you know in the app's **Inbox** when your keyboard is supported. Keymotion writes nothing to a keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. See [Your keyboard](/keymotion/help/keyboards/).
 
-Yes. The keyboard Keymotion is tested with was sold as the AK980 V2: AJAZZ's store listed it as "AK980MAX … V2" and the box says "AK980 V2". Over USB it gives SONiX as its maker and "AK980 PRO" as its name, and Keymotion recognizes it by that name. What matters is the hardware: the 98-key model with the 240×135 screen and the knob. See [Supported keyboards](/keymotion/help/keyboards/).
+## Is the AJAZZ AK980 V2 the same as the AK980 PRO?
+
+Often, yes: shops sell the AK980 PRO under more than one name. AJAZZ's own store listed one as "AK980MAX … V2", with "AK980 V2" on the box, and over USB it calls itself "AK980 PRO". The AJAZZ AK980 V2 PRO, though, is a different keyboard despite the name. The name on the box doesn't decide which one you have: connect the cable and look at the **Connection** page for the name the keyboard reports. See [Your keyboard](/keymotion/help/keyboards/#ak980-pro-or-ak980-v2-pro).
 
 ## Should I install AJAZZ's newest firmware?
 
-AJAZZ's newest firmware for the AK980 PRO, "AK980 Led v2 Firmware 769" (version 3.01), switches the keyboard to a different command set; afterwards the keyboard usually shows up under a new USB ID, 0C45:8039. AJAZZ's keyboard tool on its website offers it to older AK980 PRO keyboards too. AJAZZ offers no way back to the older firmware, so don't install it just for Keymotion: keyboards on the older firmware work as before, and Keymotion was tested on them.
+AJAZZ's newest firmware for the AK980 PRO, version 3.01, makes the keyboard use other commands, and AJAZZ's keyboard tool on its website offers it to older AK980 PRO keyboards too. AJAZZ offers no way back to the older firmware, so don't install it just for Keymotion: keyboards on the older firmware keep working as before.
 
-Keymotion supports firmware 3.01 in beta, over the USB cable. The support is new and still being tested; the optional [test guide](/keymotion/help/keyboards/#the-test-guide) in the app helps us check it. To see which firmware your keyboard has, connect the cable and open **Connection**: the keyboard's details show 3.01 or another version next to **Firmware**, and 3.01 is marked **In beta**. [Supported keyboards](/keymotion/help/keyboards/#ak980-pro-on-firmware-301-beta) lists what works.
+If your keyboard already has it, Keymotion works with it over the USB cable, through the [test guide](/keymotion/help/keyboards/#the-test-guide). To see which firmware your keyboard has, connect the cable and open **Connection**: the keyboard's details show it next to **Firmware**.
 
 What to know on firmware 3.01:
 
 - **Keymotion backs up the keyboard first.** The first time it connects to the keyboard, before it can write anything, it saves a backup of the keyboard's settings: the key mapping on both layers, the lighting and the macros. Without the backup, it writes nothing. [If something goes wrong](/keymotion/help/recovery/#the-keyboards-backup-on-firmware-301) shows how to put it back.
 - **An upload may replace the keyboard's clock page.** Once a picture is uploaded to the screen, the keyboard's own clock page may come back only after a full reset of the keyboard (Fn+Space), which also puts your key mapping back to the factory one. Keymotion asks you before the first upload.
-- **Live lighting works as on the older firmware.** Music mode, the system gauges and the other live lights show on the keys whatever your lighting is, and none of them is saved on the keyboard. Your own lighting comes back by itself about 5 seconds after they end. See [Lighting](/keymotion/guide/lighting/#on-firmware-301-beta).
+- **Live lighting works as on the older firmware.** Music mode, the system gauges and the other live lights show on the keys whatever your lighting is, and none of them is saved on the keyboard. Your own lighting comes back by itself about 5 seconds after they end. See [Lighting](/keymotion/guide/lighting/#on-firmware-301).
 - **Key mapping and macros come from the keyboard itself.** The Key mapping and Macros pages show what the keyboard has, including keys and macros set in other programs such as AJAZZ's. Saving keeps the ones Keymotion can't show or change as they are.
 - **The battery level shows over the cable too**, because the keyboard reports it there.
 - **Close AJAZZ's keyboard tool while Keymotion runs.** It talks to the keyboard from your browser, where Keymotion can't see it, and the commands of two programs can mix up. If the keyboard sends answers that Keymotion didn't ask for, Keymotion says that another program seems to be talking to it.
 
 ## My keyboard isn't recognized any more
 
-If Keymotion no longer recognizes a keyboard, after a firmware update for example, it sends nothing to it and shows **This keyboard isn't supported yet** with **Request support**. Click it, then **Report on GitHub**: the keyboard's details go to the clipboard and the project's form opens on GitHub. Paste them into the form's details box (Ctrl+V) and send it; those details are what we need to support it. Nothing is written to the keyboard.
+If Keymotion no longer recognizes a keyboard, after a firmware update for example, it sends nothing to it and shows **We don't know this keyboard yet** with **Send details**. Click it: the report window shows the keyboard's details, and **Send** sends them to the project; those details are what we need to support it. Tick **Tell me when my keyboard is supported** to hear from us in the **Inbox** when it is. If it can't be sent, **Copy** and **Open on GitHub** are there. Nothing is written to the keyboard.
 
 If Keymotion still recognizes the keyboard but says its firmware hasn't been tested, it keeps working and asks you before saving to the keyboard. See [Can Keymotion break my keyboard?](#can-keymotion-break-my-keyboard)
 
 ## Is Keymotion made by AJAZZ?
 
-No. Keymotion is an independent project. It isn't affiliated with, endorsed, sponsored or supported by AJAZZ, by the maker of the keyboard's controller chip, or by the authors of the keyboard's official software. The AJAZZ name is used only to say which keyboard Keymotion works with.
+No. Keymotion is an independent project. It isn't affiliated with, endorsed, sponsored or supported by AJAZZ, AULA, EPOMAKER or any other keyboard brand, by the maker of the keyboards' controller chip, or by the authors of the keyboards' official software. Brand and model names are used only to say which keyboards Keymotion is made for.
 
 ## How is Keymotion made?
 
@@ -172,8 +188,12 @@ I made Keymotion with Claude, an AI coding assistant. Claude wrote most of the c
 
 Yes. Keymotion is free and open source, under the MIT or Apache 2.0 license, at your choice. There's no account and nothing to buy. The source code is on [GitHub](https://github.com/cebersaban44-rgb/keymotion).
 
+## How do you tell me about updates, supported keyboards and surveys?
+
+In the app's **Inbox**, at the bottom of the sidebar just above **Settings**. Replies to your reports, news that your keyboard is supported, announcements and surveys arrive there, signed by Keymotion, and a number beside **Inbox** counts the ones you haven't read. **Announcements and surveys** in **Settings**, under **Inbox**, can be **On**, **Important only** or **Off**; replies, news about supported keyboards and important notices always come. See [Inbox](/keymotion/guide/inbox/). A new version of Keymotion itself is announced by the update check, as described under [Updates](/keymotion/guide/settings/#updates).
+
 ## How do I report a problem?
 
-Open **Settings**. Under **About**, next to **Feedback**, click **Report a problem**. A window shows the details that will be included. **Report on GitHub** copies them and opens the project's form on GitHub, where you paste them and send it. You need a GitHub account. Nothing is sent until you do.
+Open **Settings**. Under **About**, next to **Feedback**, click **Report a problem**. A window takes you through four steps: what happened, in your words (optional); everything that will be sent, in full; an e-mail address if you also want our reply by e-mail (optional); and **Send**. The report goes to Keymotion's own service, so no GitHub account is needed, and nothing is sent until you press **Send**. Our reply arrives in Keymotion's [Inbox](/keymotion/guide/inbox/). If the report can't be sent, **Try again**, **Copy** and **Open on GitHub** are there. See [Settings](/keymotion/guide/settings/#report-a-problem).
 
 For questions, use [Questions and help](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a). Please report security problems privately, with [the private report form](https://github.com/cebersaban44-rgb/keymotion/security/advisories/new).
