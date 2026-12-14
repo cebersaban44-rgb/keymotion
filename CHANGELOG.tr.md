@@ -23,7 +23,7 @@ Keymotion'da artık cevaplarımız, haberler ve anketler için bir gelen kutusu 
   Bağlantı sayfası bunu gösteriyor: klavye yanıt verince yeşil noktayla
   **2.4 GHz alıcı**, kapalıyken, uzaktayken ya da başka bir bağlantıdayken
   **yanıt yok**. Klavye bağlanınca Keymotion kendiliğinden yeniden soruyor.
-  Klavye yanıt verirken pil düzeyi (dakikada bir okunur) ve klavye yazılımının
+  Klavye yanıt verirken pil düzeyi (bağlanınca ya da uyanınca, sonra saatte bir okunur) ve klavye yazılımının
   sürümü görünüyor; klavye saati ve ışık efektleri de alıcı üzerinden
   çalışıyor: Bağlantı sayfasında **Şimdi eşitle** ve **Bağlanınca eşitle**,
   Işıklar sayfasının Efektler sekmesinde **Klavyeye kaydet**.  Tuş başına renk, tuş atama, makrolar, ekran ve canlı

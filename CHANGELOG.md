@@ -26,7 +26,7 @@ Keymotion now has an inbox for our replies, news and surveys. It works with the 
   dot once it answers, **no answer** when it is turned off, too far away or
   set to another connection. Keymotion asks again by itself when the
   keyboard connects. While it answers, you see its battery level, read
-  every minute, and its firmware version, and the keyboard clock and the
+  as it connects or wakes and then once an hour, and its firmware version, and the keyboard clock and the
   lighting effects work through the receiver too: **Sync now** and **Sync on
   connect** on the Connection page, and **Save to keyboard** on the Lighting
   page's Effects tab.  Per-key colors,
