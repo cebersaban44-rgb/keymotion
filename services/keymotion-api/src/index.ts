@@ -11,8 +11,8 @@
 // Only the app talks to it: requests without a "Keymotion/<version>" user
 // agent are refused (Cloudflare also turns away default library agents).
 
-import { clearForgotten, openIssues, purge, queueForget, restGitHub, takeReplies } from "./inbox";
-import { ASK_FIRST, checkEvents, checkReport, sha256Hex, type EventBatch, type Report } from "./validate";
+import { clearForgotten, noteFailure, openIssues, purge, queueForget, queueRemoved, restGitHub, takeReplies } from "./inbox";
+import { cardNotEnough, checkEvents, checkReport, sha256Hex, type EventBatch, type Report } from "./validate";
 
 export interface Env {
   DB: D1Database;
@@ -42,11 +42,22 @@ const json = (body: unknown, status = 200): Response =>
 
 const today = (now: Date): string => now.toISOString().slice(0, 10);
 
+/** A body the app must not send again as it is (the app drops it): 400, or
+ *  413 when too large. Any other error is ours and answered with 503. */
+class BadRequest extends Error {
+  constructor(
+    readonly status: 400 | 413,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 /** The body as JSON, read no further than `maxBytes`. */
 async function readJson(req: Request, maxBytes: number): Promise<unknown> {
   const len = Number(req.headers.get("content-length") ?? "0");
-  if (len > maxBytes) throw new Error("too large");
-  if (!req.body) throw new Error("empty");
+  if (len > maxBytes) throw new BadRequest(413, "too large");
+  if (!req.body) throw new BadRequest(400, "bad request");
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -56,7 +67,7 @@ async function readJson(req: Request, maxBytes: number): Promise<unknown> {
     size += value.byteLength;
     if (size > maxBytes) {
       await reader.cancel();
-      throw new Error("too large");
+      throw new BadRequest(413, "too large");
     }
     chunks.push(value);
   }
@@ -66,7 +77,12 @@ async function readJson(req: Request, maxBytes: number): Promise<unknown> {
     all.set(c, at);
     at += c.byteLength;
   }
-  return JSON.parse(new TextDecoder().decode(all));
+  try {
+    return JSON.parse(new TextDecoder().decode(all));
+  } catch {
+    // A JSON body cut short reads as a bad request, not as too large.
+    throw new BadRequest(400, "bad request");
+  }
 }
 
 /** One data point per event: blobs are text columns, the index is the sampling key. */
@@ -152,9 +168,15 @@ export async function forget(db: D1Database, raw: unknown, now: Date): Promise<R
   // number, which anyone can claim).
   await queueForget(db, "device = ?2 AND inbox_hash = ?3", [body.device, hash], now);
   await db.prepare("DELETE FROM replies WHERE report_id IN (SELECT id FROM reports WHERE device = ?1 AND inbox_hash = ?2)").bind(body.device, hash).run();
-  await db.prepare("DELETE FROM reports WHERE device = ?1 AND inbox_hash = ?2").bind(body.device, hash).run();
+  const removed = await db
+    .prepare("DELETE FROM reports WHERE device = ?1 AND inbox_hash = ?2 RETURNING id, device, issue_number, comment_id")
+    .bind(body.device, hash)
+    .all<{ id: number; device: string; issue_number: number | null; comment_id: number | null }>();
+  // A report the hourly job put on GitHub after the queue above was written:
+  // its comment goes too.
+  await queueRemoved(db, removed.results, now);
   await db.prepare("DELETE FROM counters WHERE name = ?1").bind(`reports:${body.device}:${hash}`).run();
-  return json({ ok: true, deleted: results.length });
+  return json({ ok: true, deleted: removed.results.length });
 }
 
 /** The signed documents everyone downloads, by path: their `public_docs` name. */
@@ -182,17 +204,18 @@ export async function update(db: D1Database, url: URL, fetcher: typeof fetch = f
 export async function handle(req: Request, env: Env, now = new Date()): Promise<Response> {
   const url = new URL(req.url);
   if (url.pathname === "/v1/health") return json({ ok: true, stage: env.STAGE });
-  // The updater sends its own user agent (tauri-plugin-updater).
-  if (req.method === "GET" && url.pathname === "/v1/update/latest.json") return update(env.DB, url);
-  if (!/^Keymotion\/\d+\.\d+\.\d+/.test(req.headers.get("user-agent") ?? "")) return json({ ok: false, error: "client" }, 403);
-  const country = (req as Request & { cf?: { country?: string } }).cf?.country ?? "";
   try {
+    // The updater sends its own user agent (tauri-plugin-updater).
+    if (req.method === "GET" && url.pathname === "/v1/update/latest.json") return await update(env.DB, url);
+    if (!/^Keymotion\/\d+\.\d+\.\d+/.test(req.headers.get("user-agent") ?? "")) return json({ ok: false, error: "client" }, 403);
+    const country = (req as Request & { cf?: { country?: string } }).cf?.country ?? "";
     if (req.method === "POST" && url.pathname === "/v1/events") {
       const checked = checkEvents(await readJson(req, 16 * 1024));
       if (!checked.ok) return json({ ok: false, error: checked.error }, 400);
       // On only because of the card, yet sent from where the question is
-      // asked (a Windows region set elsewhere): not counted.
-      if (checked.value.consent === "card" && ASK_FIRST.has(country)) return json({ ok: true, stored: 0 });
+      // asked (a Windows region set elsewhere), or from a country Cloudflare
+      // can't tell (unknown, Tor): not counted.
+      if (checked.value.consent === "card" && cardNotEnough(country)) return json({ ok: true, stored: 0 });
       if (!env.EVENTS) return json({ ok: false, error: "events off" }, 503);
       if ((await bump(env.DB, "event-batches", today(now))) > EVENT_BATCHES_PER_DAY) return json({ ok: false, error: "busy" }, 503);
       for (const p of eventPoints(checked.value, country)) env.EVENTS.writeDataPoint(p);
@@ -217,9 +240,10 @@ export async function handle(req: Request, env: Env, now = new Date()): Promise<
       return await forget(env.DB, await readJson(req, 2 * 1024), now);
     }
   } catch (e) {
-    const message = e instanceof Error ? e.message : "error";
-    // A JSON body cut short reads as a bad request, not as too large.
-    return json({ ok: false, error: message === "too large" ? message : "bad request" }, message === "too large" ? 413 : 400);
+    if (e instanceof BadRequest) return json({ ok: false, error: e.message }, e.status);
+    // Ours (D1 failing, a bug), not the app's: 503, so the app keeps what it
+    // sent and tries again later instead of dropping it as refused.
+    return json({ ok: false, error: "unavailable" }, 503);
   }
   return json({ ok: false, error: "not found" }, 404);
 }
@@ -229,18 +253,20 @@ export default {
   // Hourly: new reports into keymotion-inbox, our replies back into D1.
   scheduled: async (_event: ScheduledController, env: Env) => {
     // Each step on its own: one failing can't stop the others.
-    const step = async (f: () => Promise<unknown>) => {
+    const step = async (name: string, f: () => Promise<unknown>) => {
       try {
         await f();
-      } catch {
-        // Tried again next hour; Workers Logs are off, so nothing is logged.
+      } catch (e) {
+        // Tried again next hour. Workers Logs are off, so the last failure
+        // is kept in `meta` for the maintainer (README, "The hourly job").
+        await noteFailure(env.DB, name, e, new Date());
       }
     };
-    await step(() => purge(env.DB));
+    await step("purge", () => purge(env.DB));
     if (!env.GITHUB_TOKEN) return;
     const gh = restGitHub(env.GITHUB_TOKEN, env.INBOX_REPO);
-    await step(() => clearForgotten(env.DB, gh));
-    await step(() => openIssues(env.DB, gh));
-    await step(() => takeReplies(env.DB, gh));
+    await step("forget", () => clearForgotten(env.DB, gh));
+    await step("forward", () => openIssues(env.DB, gh));
+    await step("replies", () => takeReplies(env.DB, gh));
   },
 } satisfies ExportedHandler<Env>;

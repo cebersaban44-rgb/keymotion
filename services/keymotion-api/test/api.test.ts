@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { handle, REPORTS_PER_DEVICE_PER_DAY, update, type Env } from "../src/index";
-import { checkEvents, checkReport, sha256Hex } from "../src/validate";
+import { cardNotEnough, checkEvents, checkReport, sha256Hex } from "../src/validate";
 import { fakeD1, fakeEvents } from "./fakes";
 
 const UA = { "user-agent": "Keymotion/1.4.0 (Windows)" };
@@ -78,6 +78,25 @@ describe("events", () => {
     expect(checkEvents({ v: 1, ...app, events: [{ name: "active" }] }).ok).toBe(false);
   });
 
+  it("drops card-only consent where Cloudflare can't tell the country (unknown, Tor), keeps it elsewhere", async () => {
+    const cases: [string | undefined, number][] = [[undefined, 0], ["", 0], ["XX", 0], ["T1", 0], ["US", 1], ["TR", 1]];
+    for (const [country, stored] of cases) {
+      const { env: e, events } = env();
+      const req = post("/v1/events", { v: 1, ...app, consent: "card", events: [{ name: "active" }] });
+      if (country !== undefined) Object.defineProperty(req, "cf", { value: { country } });
+      expect(await (await handle(req, e)).json(), String(country)).toMatchObject({ ok: true, stored });
+      expect(events.points, String(country)).toHaveLength(stored);
+    }
+    expect(cardNotEnough("PL")).toBe(true);
+    expect(cardNotEnough("us")).toBe(true);
+    // A "yes" counts wherever it is sent from.
+    const { env: e, events } = env();
+    const yes = post("/v1/events", { v: 1, ...app, consent: "yes", events: [{ name: "active" }] });
+    Object.defineProperty(yes, "cf", { value: { country: "T1" } });
+    expect((await handle(yes, e)).status).toBe(200);
+    expect(events.points).toHaveLength(1);
+  });
+
   it("only answers the app", async () => {
     const { env: e } = env();
     const res = await handle(post("/v1/events", { v: 1, ...app, consent: "yes", events: [{ name: "active" }] }, { "user-agent": "curl/8" }), e);
@@ -146,6 +165,51 @@ describe("inbox", () => {
     expect(await (await get("/v1/recognition")).json()).toEqual({ body: '{"v":1,"usb":[]}', sig: "cmVj" });
     expect(await (await get("/v1/inbox")).json()).toEqual({ body: '{"v":1}', sig: "aW5ib3g=" });
     expect((await handle(new Request("https://api.test/v1/recognition", { method: "POST", headers: UA }), e)).status).toBe(404);
+  });
+
+  it("serves a document with fields it doesn't know, such as kind, exactly as signed", async () => {
+    const { env: e } = env();
+    const get = async (path: string) => (await handle(new Request(`https://api.test${path}`, { headers: UA }), e)).json<{ body: string; sig: string }>();
+    const docs = {
+      inbox: '{"v":1,"kind":"inbox","issued":"2026-12-14T00:00:00Z","minVersion":null,"pause":[],"note":"Güncelleme  ✓ \\"quoted\\""}',
+      recognition: '{"v":1, "kind":"recognition", "issued":"2026-12-14T00:00:00Z", "usb":[]}',
+    };
+    for (const [name, body] of Object.entries(docs)) {
+      await e.DB.prepare("INSERT INTO public_docs (name, body, sig, updated_at) VALUES (?1, ?2, 'c2ln', 'now')").bind(name, body).run();
+    }
+    expect((await get("/v1/inbox")).body).toBe(docs.inbox);
+    expect((await get("/v1/recognition")).body).toBe(docs.recognition);
+  });
+});
+
+describe("errors", () => {
+  // D1 failing every query, as when the database can't be reached.
+  const broken = async () => {
+    throw new Error("D1_ERROR: storage unavailable");
+  };
+  const down = { prepare: () => ({ bind() { return this; }, first: broken, all: broken, run: broken }) } as unknown as D1Database;
+
+  it("answers 503, not 400, when storage fails, and keeps 400 and 413 for what the app got wrong", async () => {
+    const e: Env = { DB: down, EVENTS: fakeEvents(), STAGE: "test", INBOX_REPO: "o/inbox" };
+    const key = "k".repeat(43);
+    const report = { v: 1, ...app, inboxHash: await sha256Hex(key), kind: "problem", body: "Lights stay off." };
+    for (const req of [
+      post("/v1/reports", report),
+      post("/v1/events", { v: 1, ...app, consent: "yes", events: [{ name: "active" }] }),
+      post("/v1/inbox/mine", { device: app.device, key }),
+      post("/v1/forget", { device: app.device, key }),
+      new Request("https://api.test/v1/inbox", { headers: UA }),
+      new Request("https://api.test/v1/update/latest.json?bucket=5", { headers: { "user-agent": "tauri-plugin-updater/2.9" } }),
+    ]) {
+      const res = await handle(req, e);
+      expect(res.status, new URL(req.url).pathname).toBe(503);
+      expect(await res.json()).toEqual({ ok: false, error: "unavailable" });
+    }
+    const cut = new Request("https://api.test/v1/reports", { method: "POST", headers: { ...UA, "content-type": "application/json" }, body: '{"v":1,' });
+    expect((await handle(cut, e)).status).toBe(400);
+    expect((await handle(post("/v1/reports", { ...report, kind: "spam" }), e)).status).toBe(400);
+    expect((await handle(post("/v1/forget", { device: app.device, key: "short" }), e)).status).toBe(400);
+    expect((await handle(post("/v1/reports", { ...report, body: "x".repeat(90 * 1024) }), e)).status).toBe(413);
   });
 });
 

@@ -31,6 +31,17 @@ Every hour (`7 * * * *`) the Worker:
    - `/cevap <text>`: a reply.
    - `/cozuldu <version> <text>`: solved in that version; the app offers the update.
 
+When GitHub turns the Worker away (expired token, rate limit) or is down,
+nothing is given up: the job tries again the next hour, and on 401, 403 or
+429 it stops that step until then. A report GitHub refuses for itself (for
+example 422) is left out after three tries. A deletion stays queued until
+GitHub says the comment or issue is gone. Workers Logs are off, so each
+step's last failure (time, GitHub's status, where) is kept in `meta`:
+
+```sh
+pnpm exec wrangler d1 execute keymotion-api --remote --command "SELECT name, value FROM meta WHERE name LIKE 'failure:%'"
+```
+
 It needs the `GITHUB_TOKEN` secret: a fine-grained token with Issues read
 and write on `keymotion-inbox` only (expires 2027-12-13; renew before).
 Set it in the dashboard (Worker › Settings › Variables and secrets) or with

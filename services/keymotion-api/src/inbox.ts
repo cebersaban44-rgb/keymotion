@@ -2,10 +2,12 @@
 // failing item can't stop the rest:
 // 1. clearForgotten: "Delete my data" and expired reports: their comments
 //    in keymotion-inbox are deleted (not edited: an edit keeps the old text).
+//    A deletion is kept until GitHub confirms the comment or issue is gone.
 // 2. openIssues: each new report becomes a comment ("### Report #id") on its
 //    problem's issue, opened with a neutral body when there is none yet. At
 //    most ISSUES_PER_DAY new issues a day; a report whose issue exists still
-//    goes. A report that fails MAX_ATTEMPTS times is left out.
+//    goes. A report GitHub refuses MAX_ATTEMPTS times (a 4xx that won't
+//    change) is left out.
 // 3. takeReplies: the owner's `/cevap #id …` reaches that one report;
 //    `/cevap-hepsi …` every report on the issue; `/cevap …` only when the
 //    issue has a single report. `/cozuldu` works the same way.
@@ -13,6 +15,10 @@
 //    address 90 days after the last message; counters two days.
 // Only comments by the repository's owner count as replies. The e-mail
 // address never goes to GitHub, only whether there is one.
+// GitHub being unwell (an expired token, a rate limit, an outage) uses up no
+// tries: the item waits for the next hour, and on 401/403/429 the rest of
+// that step waits too. Each step's last failure is kept in `meta`
+// ('failure:<step>'), since Workers Logs are off.
 
 export const ISSUES_PER_DAY = 50;
 export const REPORTS_PER_RUN = 25;
@@ -45,7 +51,7 @@ export interface GitHub {
 export class GitHubError extends Error {
   constructor(
     readonly status: number,
-    path: string,
+    readonly path: string,
   ) {
     super(`GitHub ${status} on ${path}`);
   }
@@ -151,6 +157,30 @@ export function parseReply(body: string): Reply | null {
 
 const day = (now: Date) => now.toISOString().slice(0, 10);
 const gone = (e: unknown) => e instanceof GitHubError && (e.status === 404 || e.status === 410);
+/** The whole account is turned away for now (token expired or lacking, rate
+ *  limit): every further call in this run would fail the same way. */
+const blocked = (e: unknown) => e instanceof GitHubError && (e.status === 401 || e.status === 403 || e.status === 429);
+/** Not the item's fault, and it will pass: the account is turned away, GitHub
+ *  is down (5xx), or it wasn't reached (network, D1). Uses up no tries. */
+const passing = (e: unknown) => !(e instanceof GitHubError) || blocked(e) || e.status >= 500;
+
+/** Keep a step's last failure in `meta` as 'failure:<step>': when, GitHub's
+ *  status (0 when it wasn't GitHub's answer), and where. Never throws. */
+export async function noteFailure(db: D1Database, step: string, e: unknown, now: Date): Promise<void> {
+  const value = JSON.stringify({
+    at: now.toISOString(),
+    status: e instanceof GitHubError ? e.status : 0,
+    where: e instanceof GitHubError ? e.path : (e instanceof Error ? e.message : String(e)).slice(0, 200),
+  });
+  try {
+    await db
+      .prepare("INSERT INTO meta (name, value) VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET value = excluded.value")
+      .bind(`failure:${step}`, value)
+      .run();
+  } catch {
+    // D1 itself is failing: nothing to keep it in.
+  }
+}
 
 async function issuesToday(db: D1Database, now: Date): Promise<number> {
   const row = await db.prepare("SELECT value FROM counters WHERE name = 'issues' AND day = ?1").bind(day(now)).first<{ value: number }>();
@@ -188,17 +218,41 @@ export async function openIssues(db: D1Database, gh: GitHub, now = new Date()): 
         comments++;
       }
       const commentId = await gh.comment(number, reportComment(r));
-      await db.prepare("UPDATE reports SET issue_number = ?1, group_key = ?2, comment_id = ?3 WHERE id = ?4").bind(number, key, commentId, r.id).run();
+      const saved = await db
+        .prepare("UPDATE reports SET issue_number = ?1, group_key = ?2, comment_id = ?3 WHERE id = ?4")
+        .bind(number, key, commentId, r.id)
+        .run();
+      // "Delete my data" took the report while it was on its way: its
+      // comment goes straight away (the issue keeps only the neutral body).
+      if (!saved.meta.changes) await unpost(db, gh, r.device, number, r.id, commentId, now);
     } catch (e) {
       failed++;
-      await db.prepare("UPDATE reports SET attempts = attempts + 1 WHERE id = ?1").bind(r.id).run();
-      // Its issue was deleted: the group's next report opens a new one.
+      await noteFailure(db, "forward", e, now);
       if (gone(e)) {
+        // Its issue was deleted: the group's next report opens a new one, so
+        // the next try differs and this one isn't counted.
         await db.prepare("UPDATE reports SET group_key = NULL WHERE group_key = ?1 AND issue_number > 0").bind(groupKey(r)).run();
+      } else if (!passing(e)) {
+        // GitHub refuses this report itself (a 422, say): left out after MAX_ATTEMPTS.
+        await db.prepare("UPDATE reports SET attempts = attempts + 1 WHERE id = ?1").bind(r.id).run();
       }
+      if (blocked(e)) break;
     }
   }
   return { issues, comments, failed };
+}
+
+/** A comment whose report is already deleted: deleted now, or queued for
+ *  the next hour's clearForgotten if GitHub can't take it right now. */
+async function unpost(db: D1Database, gh: GitHub, device: string, issue: number, reportId: number, commentId: number, now: Date): Promise<void> {
+  try {
+    await gh.deleteComment(commentId);
+  } catch {
+    await db
+      .prepare("INSERT INTO forget_queue (device, issue_number, report_id, comment_id, created_at) VALUES (?1, ?2, ?3, ?4, ?5)")
+      .bind(device, issue, reportId, commentId, now.toISOString())
+      .run();
+  }
 }
 
 /** Step 3: our replies on the issues, into D1 for the reports they name. */
@@ -252,9 +306,31 @@ export async function queueForget(db: D1Database, where: string, binds: unknown[
     .run();
 }
 
-/** Step 1: a report's comment, and our replies naming it, are deleted. */
-export async function clearForgotten(db: D1Database, gh: GitHub): Promise<number> {
-  const { results } = await db.prepare("SELECT id, issue_number, report_id, comment_id, attempts FROM forget_queue ORDER BY id LIMIT 20").all<{
+/** The same for reports already deleted (`DELETE … RETURNING`) that aren't
+ *  queued yet: one the hourly job put on GitHub between queueForget and the
+ *  delete. */
+export async function queueRemoved(
+  db: D1Database,
+  rows: { id: number; device: string; issue_number: number | null; comment_id: number | null }[],
+  now: Date,
+): Promise<void> {
+  for (const r of rows) {
+    if (!r.issue_number || r.issue_number <= 0) continue;
+    await db
+      .prepare(
+        `INSERT INTO forget_queue (device, issue_number, report_id, comment_id, created_at)
+         SELECT ?1, ?2, ?3, ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM forget_queue WHERE report_id = ?3)`,
+      )
+      .bind(r.device, r.issue_number, r.id, r.comment_id, now.toISOString())
+      .run();
+  }
+}
+
+/** Step 1: a report's comment, and our replies naming it, are deleted. A
+ *  row goes only once that is done or GitHub says the issue is gone; rows
+ *  GitHub keeps refusing are counted and go last, behind the rest. */
+export async function clearForgotten(db: D1Database, gh: GitHub, now = new Date()): Promise<number> {
+  const { results } = await db.prepare("SELECT id, issue_number, report_id, comment_id, attempts FROM forget_queue ORDER BY attempts, id LIMIT 20").all<{
     id: number;
     issue_number: number;
     report_id: number | null;
@@ -279,8 +355,17 @@ export async function clearForgotten(db: D1Database, gh: GitHub): Promise<number
       }
       await db.prepare("DELETE FROM forget_queue WHERE id = ?1").bind(q.id).run();
     } catch (e) {
-      if (gone(e) || q.attempts + 1 >= 5) await db.prepare("DELETE FROM forget_queue WHERE id = ?1").bind(q.id).run();
-      else await db.prepare("UPDATE forget_queue SET attempts = attempts + 1 WHERE id = ?1").bind(q.id).run();
+      // The issue is gone, and every comment on it with it: done. (A gone
+      // comment already counts as deleted in deleteComment.)
+      if (gone(e)) {
+        await db.prepare("DELETE FROM forget_queue WHERE id = ?1").bind(q.id).run();
+        continue;
+      }
+      await noteFailure(db, "forget", e, now);
+      // Kept until GitHub confirms: an expired token, a rate limit or an
+      // outage only waits for the next hour; a refusal is counted.
+      if (!passing(e)) await db.prepare("UPDATE forget_queue SET attempts = attempts + 1 WHERE id = ?1").bind(q.id).run();
+      if (blocked(e)) break;
     }
   }
   return deleted;
