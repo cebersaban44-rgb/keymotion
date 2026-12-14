@@ -14,6 +14,10 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-14
+
+Keymotion now has an inbox for our replies, news and surveys. It works with the AK980 PRO over its 2.4 GHz receiver, and with the AJAZZ AK980 V2 PRO over the USB cable. A keyboard new to Keymotion opens one feature at a time through the test guide, and reporting a problem no longer needs a GitHub account.
+
 ### Added
 
 - **The AK980 PRO over its 2.4 GHz receiver:** Keymotion now asks the
@@ -756,7 +760,8 @@ The first release. It supports the AJAZZ AK980 PRO on Windows.
   something goes wrong, the supported keyboards and the ones that could come
   next, and pages for developers. Settings › About opens it.
 
-[Unreleased]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.3.1...develop
+[Unreleased]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.4.0...develop
+[1.4.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.4.0
 [1.3.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.1
 [1.3.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.0
 [1.2.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.2.1

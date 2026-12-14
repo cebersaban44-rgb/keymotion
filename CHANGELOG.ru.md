@@ -17,6 +17,10 @@
 
 ## [Не выпущено]
 
+## [1.4.0] - 2026-12-14
+
+В Keymotion появились «Входящие» для наших ответов, новостей и опросов. Он работает с AK980 PRO через её приёмник 2,4 ГГц и с AJAZZ AK980 V2 PRO по USB-кабелю. Новая для Keymotion клавиатура открывается функция за функцией через пошаговую проверку, а чтобы сообщить о проблеме, больше не нужна учётная запись GitHub.
+
 ### Добавлено
 
 - **AK980 PRO через приёмник 2,4 ГГц:** теперь Keymotion спрашивает
@@ -664,7 +668,8 @@ AK980 PRO стоит новая прошивка AJAZZ 769, Keymotion тепер
   установленной копии больше не выключает **Запускать Keymotion при
   включении компьютера**.
 
-[Не выпущено]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.3.1...develop
+[Не выпущено]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.4.0...develop
+[1.4.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.4.0
 [1.3.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.1
 [1.3.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.0
 [1.2.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.2.1

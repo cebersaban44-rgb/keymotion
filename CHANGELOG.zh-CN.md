@@ -8,6 +8,10 @@
 
 ## [未发布]
 
+## [1.4.0] - 2026-12-14
+
+Keymotion 现在有了收件箱，用来接收我们的回复、消息和问卷。它还可以通过 2.4G 接收器使用 AK980 PRO，并通过 USB 数据线使用黑爵 AK980 V2 PRO。对 Keymotion 来说是新的键盘会通过测试向导逐项开放功能，报告问题也不再需要 GitHub 账号。
+
 ### 新增
 
 - **通过 2.4G 接收器连接 AK980 PRO：** Keymotion 现在会通过接收器询问键盘是否在线，侧边栏、
@@ -254,7 +258,8 @@ Keymotion 换上了 Windows 11 风格的新外观，还带来了新工具：音�
 - **屏幕**：以“…”结尾的歌曲、会议或提醒标题，不再以最小字号绘制。
 - **安装程序**：从 GitHub 在已安装的副本上再次安装 Keymotion 时，不会再关闭**开机时启动 Keymotion**。
 
-[未发布]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.3.1...develop
+[未发布]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.4.0...develop
+[1.4.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.4.0
 [1.3.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.1
 [1.3.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.0
 [1.2.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.2.1

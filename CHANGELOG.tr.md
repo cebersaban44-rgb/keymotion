@@ -12,6 +12,10 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ## [Yayımlanmamış]
 
+## [1.4.0] - 2026-12-14
+
+Keymotion'da artık cevaplarımız, haberler ve anketler için bir gelen kutusu var. Uygulama AK980 PRO'yla 2.4 GHz alıcısı üzerinden, AJAZZ AK980 V2 PRO'yla da USB kablosuyla çalışıyor. Keymotion için yeni bir klavye deneme rehberiyle özellik özellik açılıyor; sorun bildirmek için de artık GitHub hesabı gerekmiyor.
+
 ### Eklenenler
 
 - **AK980 PRO'nun 2.4 GHz alıcısıyla:** Keymotion artık alıcı üzerinden
@@ -779,7 +783,8 @@ Store 0 ile başlayan sürüm numarası kabul etmediği için bu sürüm 1.0.0.
   yapılacağı, desteklenen ve sırada olabilecek klavyeler, geliştiriciler için
   sayfalar. Ayarlar › Hakkında'dan açılır.
 
-[Yayımlanmamış]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.3.1...develop
+[Yayımlanmamış]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.4.0...develop
+[1.4.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.4.0
 [1.3.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.1
 [1.3.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.0
 [1.2.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.2.1
