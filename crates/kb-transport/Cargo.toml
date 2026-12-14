@@ -16,7 +16,7 @@ tracing.workspace = true
 windows.workspace = true
 # The list of properties a device watcher asks for (`windows` uses it
 # without re-exporting it).
-windows-collections = "0.3"
+windows-collections = "0.101"
 
 [lints]
 workspace = true
