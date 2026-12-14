@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "kind": "messages",
+  "issued": "2026-12-14T00:00:00Z",
+  "messages": [
+    {
+      "id": "2026-12-14-tip-profiles",
+      "type": "news",
+      "priority": "normal",
+      "published": "2026-12-14T00:00:00Z",
+      "expires": null,
+      "title": { "en": "Keep your settings in profiles", "tr": "Ayarlarınızı profillerde saklayın" },
+      "body": {
+        "en": "Profiles keep your keyboard settings together. Make one for work and one for games.\n\nSwitch between them in one click.",
+        "tr": "Profiller klavye ayarlarınızı bir arada tutar. İş için bir tane, oyun için bir tane yapın.\n\nAralarında tek tıkla geçin."
+      },
+      "actions": [{ "label": { "en": "Open Profiles", "tr": "Profillere git" }, "do": "page:profiles" }],
+      "target": { "models": [], "brands": [], "firmware": [], "app": ">=1.4.0", "languages": [], "channel": null, "requested": [] }
+    },
+    {
+      "id": "2026-12-14-survey-next",
+      "type": "survey",
+      "published": "2026-12-14T00:00:00Z",
+      "expires": "2027-01-31T00:00:00Z",
+      "title": { "en": "What should come next?", "tr": "Sırada ne olsun?" },
+      "body": {
+        "en": "One question, under a minute. Your answer helps us choose what to build next.",
+        "tr": "Tek soru, bir dakikadan kısa sürer. Cevabınız sıradaki işi seçmemize yardım eder."
+      },
+      "survey": {
+        "question": { "en": "Which would you use most?", "tr": "En çok hangisini kullanırdınız?" },
+        "kind": "single",
+        "options": [
+          { "id": "weather", "label": { "en": "Weather on the keyboard's screen", "tr": "Klavye ekranında hava durumu" } },
+          { "id": "lighting", "label": { "en": "New lighting effects", "tr": "Yeni ışık efektleri" } },
+          { "id": "focus", "label": { "en": "More from the focus timer", "tr": "Odak zamanlayıcısına yenilikler" } }
+        ],
+        "comment": true,
+        "closes": "2026-12-21T23:59:59Z"
+      }
+    }
+  ]
+}

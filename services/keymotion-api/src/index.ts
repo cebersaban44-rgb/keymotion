@@ -7,12 +7,24 @@
 //   POST /v1/inbox/mine    a device's replies, for the holder of its inbox key
 //   GET  /v1/update/latest.json?bucket=0..99   the updater's manifest, for the
 //                          share of PCs the rollout has reached (204 = not yet)
-//   POST /v1/forget        "Delete my data": a device's reports, replies and e-mail, for the same key
+//   GET  /v1/messages      the inbox's signed messages document, the same for everyone (cached 5 minutes)
+//   POST /v1/survey        a survey answer from the inbox; the same device changes it until the survey closes
+//   POST /v1/forget        "Delete my data": a device's reports, replies, e-mail and survey answers, for the same key
 // Only the app talks to it: requests without a "Keymotion/<version>" user
 // agent are refused (Cloudflare also turns away default library agents).
 
 import { clearForgotten, noteFailure, openIssues, purge, queueForget, queueRemoved, restGitHub, takeReplies } from "./inbox";
-import { cardNotEnough, checkEvents, checkReport, sha256Hex, type EventBatch, type Report } from "./validate";
+import {
+  cardNotEnough,
+  checkEvents,
+  checkReport,
+  checkSurvey,
+  MAX_SURVEY_BYTES,
+  sha256Hex,
+  type EventBatch,
+  type Report,
+  type SurveyAnswer,
+} from "./validate";
 
 export interface Env {
   DB: D1Database;
@@ -33,11 +45,16 @@ export const REPORTS_PER_HOUR = 60;
 export const REPORTS_PER_DAY = 300;
 export const EVENT_BATCHES_PER_DAY = 50_000;
 export const SAME_REPORT_HOURS = 24;
+/** Survey answers: the same kind of limits. A device changing its answer a
+ *  few times fits well under its own; the global caps hold the total. */
+export const SURVEY_ANSWERS_PER_DEVICE_PER_DAY = 10;
+export const SURVEY_ANSWERS_PER_HOUR = 600;
+export const SURVEY_ANSWERS_PER_DAY = 5_000;
 
-const json = (body: unknown, status = 200): Response =>
+const json = (body: unknown, status = 200, cache = "no-store"): Response =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": cache },
   });
 
 const today = (now: Date): string => now.toISOString().slice(0, 10);
@@ -152,16 +169,77 @@ export async function myReplies(db: D1Database, raw: unknown): Promise<Response>
   return json({ ok: true, items: results });
 }
 
+/** The per-device survey counter: the device number with the inbox key's
+ *  hash, so someone claiming a number can't use up its holder's limit. */
+const surveyCounter = (device: string, keyHash: string | null) => `survey:${device}:${keyHash ?? ""}`;
+
+/** Whether the signed messages document (when there is one) says the
+ *  survey of `message` closed before `now`. A message it doesn't list, or a
+ *  document it can't read, closes nothing: the app checks the signature,
+ *  the Worker only reads the date. */
+export async function surveyClosed(db: D1Database, message: string, now: Date): Promise<boolean> {
+  const doc = await db.prepare("SELECT body FROM public_docs WHERE name = 'messages'").first<{ body: string }>();
+  if (!doc) return false;
+  let list: unknown;
+  try {
+    list = (JSON.parse(doc.body) as { messages?: unknown })?.messages;
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(list)) return false;
+  const m = list.find((x) => typeof x === "object" && x !== null && (x as { id?: unknown }).id === message) as
+    | { survey?: { closes?: unknown } | null }
+    | undefined;
+  const closes = m?.survey?.closes;
+  if (typeof closes !== "string") return false;
+  const at = Date.parse(closes);
+  return !Number.isNaN(at) && at <= now.getTime();
+}
+
+/** A survey answer: one row per device and message, replaced when the same
+ *  device answers again, until the survey closes (410). An answer given with
+ *  an inbox key is changed only with that key (409 otherwise): the device
+ *  number is the sender's word. */
+export async function storeSurvey(db: D1Database, a: SurveyAnswer, now: Date): Promise<Response> {
+  if (await surveyClosed(db, a.message, now)) return json({ ok: false, error: "closed" }, 410);
+  const keyHash = a.key ? await sha256Hex(a.key) : null;
+  const hour = now.toISOString().slice(0, 13);
+  if ((await bump(db, `survey-hour:${hour}`, today(now))) > SURVEY_ANSWERS_PER_HOUR) return json({ ok: false, error: "busy" }, 503);
+  if ((await bump(db, "survey-day", today(now))) > SURVEY_ANSWERS_PER_DAY) return json({ ok: false, error: "busy" }, 503);
+  if ((await bump(db, surveyCounter(a.device, keyHash), today(now))) > SURVEY_ANSWERS_PER_DEVICE_PER_DAY) {
+    return json({ ok: false, error: "too many answers today" }, 429);
+  }
+  const saved = await db
+    .prepare(
+      `INSERT INTO survey_answers (device, message, key_hash, options, comment, lang, app, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
+       ON CONFLICT (device, message) DO UPDATE SET
+         key_hash = COALESCE(excluded.key_hash, survey_answers.key_hash), options = excluded.options,
+         comment = excluded.comment, lang = excluded.lang, app = excluded.app, updated_at = excluded.updated_at
+       WHERE survey_answers.key_hash IS NULL OR survey_answers.key_hash = excluded.key_hash`,
+    )
+    .bind(a.device, a.message, keyHash, JSON.stringify(a.options), a.comment, a.lang, a.app, now.toISOString())
+    .run();
+  if (!saved.meta.changes) return json({ ok: false, error: "answered with another key" }, 409);
+  return json({ ok: true });
+}
+
 /** "Delete my data": every report of the device that the key opens, with its
- *  replies and e-mail address, at once; the issues that carried them are
- *  cleared by the hourly job. Usage events have no link to the key and
- *  expire on their own after three months (the privacy policy says so). */
+ *  replies and e-mail address, and its survey answers, at once; the issues
+ *  that carried the reports are cleared by the hourly job. Usage events have
+ *  no link to the key and expire on their own after three months (the
+ *  privacy policy says so). */
 export async function forget(db: D1Database, raw: unknown, now: Date): Promise<Response> {
   const body = raw as { device?: unknown; key?: unknown };
   if (typeof body?.device !== "string" || typeof body?.key !== "string" || body.key.length < 32 || body.key.length > 200) {
     return json({ ok: false, error: "bad request" }, 400);
   }
   const hash = await sha256Hex(body.key);
+  // Survey answers given with this key, and those from this device given
+  // without one; an answer another key gave (another Windows user on the
+  // same PC) stays.
+  await db.prepare("DELETE FROM survey_answers WHERE device = ?1 AND (key_hash IS NULL OR key_hash = ?2)").bind(body.device, hash).run();
+  await db.prepare("DELETE FROM counters WHERE name IN (?1, ?2)").bind(surveyCounter(body.device, hash), surveyCounter(body.device, null)).run();
   const { results } = await db.prepare("SELECT id FROM reports WHERE device = ?1 AND inbox_hash = ?2").bind(body.device, hash).all<{ id: number }>();
   if (results.length === 0) return json({ ok: true, deleted: 0 });
   // Each report's own comment and our replies naming it (not the device
@@ -180,7 +258,17 @@ export async function forget(db: D1Database, raw: unknown, now: Date): Promise<R
 }
 
 /** The signed documents everyone downloads, by path: their `public_docs` name. */
-export const PUBLIC_DOCS: Readonly<Record<string, string>> = { "/v1/inbox": "inbox", "/v1/recognition": "recognition" };
+export const PUBLIC_DOCS: Readonly<Record<string, string>> = {
+  "/v1/inbox": "inbox",
+  "/v1/recognition": "recognition",
+  "/v1/messages": "messages",
+};
+
+/** How long a document may be cached, by name. The notice list (kill
+ *  switches) and the recognition table are never cached; the messages
+ *  document is the same for everyone and fetched every 6 hours, so a few
+ *  minutes late is fine. */
+export const DOC_CACHE: Readonly<Record<string, string>> = { messages: "public, max-age=300" };
 
 /** The release manifest the app's updater reads (GitHub's latest release). */
 export const LATEST_MANIFEST = "https://github.com/cebersaban44-rgb/keymotion/releases/latest/download/latest.json";
@@ -230,8 +318,14 @@ export async function handle(req: Request, env: Env, now = new Date()): Promise<
     // app checks the signature and reads them itself.
     const docName = req.method === "GET" ? PUBLIC_DOCS[url.pathname] : undefined;
     if (docName) {
+      const cache = DOC_CACHE[docName] ?? "no-store";
       const doc = await env.DB.prepare("SELECT body, sig FROM public_docs WHERE name = ?1").bind(docName).first<{ body: string; sig: string }>();
-      return doc ? json({ body: doc.body, sig: doc.sig }) : new Response(null, { status: 204 });
+      return doc ? json({ body: doc.body, sig: doc.sig }, 200, cache) : new Response(null, { status: 204, headers: { "cache-control": cache } });
+    }
+    if (req.method === "POST" && url.pathname === "/v1/survey") {
+      const checked = checkSurvey(await readJson(req, MAX_SURVEY_BYTES));
+      if (!checked.ok) return json({ ok: false, error: checked.error }, 400);
+      return await storeSurvey(env.DB, checked.value, now);
     }
     if (req.method === "POST" && url.pathname === "/v1/inbox/mine") {
       return await myReplies(env.DB, await readJson(req, 2 * 1024));

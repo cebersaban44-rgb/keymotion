@@ -30,6 +30,7 @@ mod lighting;
 mod live;
 mod logging;
 mod lol;
+mod messages;
 pub mod migrate;
 mod music;
 mod notify;
@@ -851,12 +852,21 @@ fn usage_note(
 #[tauri::command]
 async fn report_send(
     usage: State<'_, Arc<usage::Usage>>,
+    inbox: State<'_, Arc<messages::Inbox>>,
     draft: usage::ReportDraft,
     locale: String,
 ) -> Result<u64, String> {
     let usage = usage.inner().clone();
+    let inbox = inbox.inner().clone();
+    // "Tell me when my keyboard is supported": remembered here for the
+    // inbox's targeting (the Worker keeps reports 180 days).
+    let requested = draft.notify_supported.then(|| (draft.model.clone(), draft.fingerprint.clone()));
     tauri::async_runtime::spawn_blocking(move || {
-        usage::send_report(&usage, draft, &locale, |body| usage::client::post_json("/v1/reports", body))
+        let sent = usage::send_report(&usage, draft, &locale, |body| usage::client::post_json("/v1/reports", body));
+        if let (Ok(_), Some((name, fingerprint))) = (&sent, requested) {
+            inbox.note_requested(name.as_deref(), fingerprint.as_deref(), now_ms());
+        }
+        sent
     })
     .await
     .map_err(|e| e.to_string())?
@@ -880,12 +890,19 @@ struct MyReports {
 }
 
 #[tauri::command]
-async fn my_reports(usage: State<'_, Arc<usage::Usage>>) -> Result<MyReports, String> {
-    let usage = usage.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        usage
-            .my_reports(|body| usage::client::post_json("/v1/inbox/mine", body))
-            .map(|(reports, unseen)| MyReports { reports, unseen })
+async fn my_reports(
+    app: AppHandle,
+    usage: State<'_, Arc<usage::Usage>>,
+    inbox: State<'_, Arc<messages::Inbox>>,
+) -> Result<MyReports, String> {
+    let (usage, inbox) = (usage.inner().clone(), inbox.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || -> Result<MyReports, String> {
+        let (reports, unseen) = usage.my_reports(|body| usage::client::post_json("/v1/inbox/mine", body))?;
+        // Each reply is an item of the inbox too.
+        if inbox.take_replies(&reports, usage.replies_seen_at().as_deref()) {
+            messages::announce(&app, inbox.arrived(now_ms()));
+        }
+        Ok(MyReports { reports, unseen })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -893,17 +910,136 @@ async fn my_reports(usage: State<'_, Arc<usage::Usage>>) -> Result<MyReports, St
 
 /// The replies up to `at` (the newest one shown, ISO time) were seen.
 #[tauri::command]
-fn replies_seen(usage: State<'_, Arc<usage::Usage>>, at: String) {
+fn replies_seen(
+    app: AppHandle,
+    usage: State<'_, Arc<usage::Usage>>,
+    inbox: State<'_, Arc<messages::Inbox>>,
+    at: String,
+) {
     usage.replies_seen(&at);
+    // Read in the inbox too.
+    inbox.replies_seen(&at);
+    messages::announce(&app, inbox.state(now_ms()).1);
 }
 
-/// "Delete my data" (Settings › About).
+/// "Delete my data" (Settings › About): on the Worker the reports, replies
+/// and survey answers; here the same (usage/mod.rs `forget`,
+/// messages/mod.rs `forget`).
 #[tauri::command]
-async fn usage_forget(usage: State<'_, Arc<usage::Usage>>) -> Result<u64, String> {
-    let usage = usage.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || usage.forget(|body| usage::client::post_json("/v1/forget", body)))
-        .await
-        .map_err(|e| e.to_string())?
+async fn usage_forget(
+    app: AppHandle,
+    usage: State<'_, Arc<usage::Usage>>,
+    inbox: State<'_, Arc<messages::Inbox>>,
+) -> Result<u64, String> {
+    let (usage, inbox) = (usage.inner().clone(), inbox.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || -> Result<u64, String> {
+        let deleted = usage.forget(|body| usage::client::post_json("/v1/forget", body))?;
+        inbox.forget();
+        messages::announce(&app, inbox.state(now_ms()).1);
+        Ok(deleted)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The inbox page (plan gelen-kutusu §3): its items with their texts in
+/// `lang`, newest first, the unread count and the settings.
+#[tauri::command]
+fn inbox_state(app: AppHandle, inbox: State<'_, Arc<messages::Inbox>>, lang: String) -> messages::InboxState {
+    inbox.set_lang(&lang);
+    told_inbox_state(&app, &inbox)
+}
+
+/// The inbox's state after a change, told to the UI and the tray.
+fn told_inbox_state(app: &AppHandle, inbox: &messages::Inbox) -> messages::InboxState {
+    let (state, change) = inbox.state(now_ms());
+    messages::announce(app, change);
+    state
+}
+
+/// Mark an item read (it was opened) or unread ("Mark as unread").
+#[tauri::command]
+fn inbox_mark(
+    app: AppHandle,
+    inbox: State<'_, Arc<messages::Inbox>>,
+    usage: State<'_, Arc<usage::Usage>>,
+    id: String,
+    read: bool,
+    lang: String,
+) -> messages::InboxState {
+    inbox.set_lang(&lang);
+    inbox.mark(&id, read);
+    if read {
+        messages::count("inbox.open", &id);
+        // "Your reports" counts a reply read here as seen.
+        if let Some(at) = inbox.replies_read_up_to() {
+            usage.replies_seen(&at);
+        }
+    }
+    told_inbox_state(&app, &inbox)
+}
+
+/// "Remove from inbox" (from this PC's inbox only).
+#[tauri::command]
+fn inbox_remove(
+    app: AppHandle,
+    inbox: State<'_, Arc<messages::Inbox>>,
+    id: String,
+    lang: String,
+) -> messages::InboxState {
+    inbox.set_lang(&lang);
+    inbox.remove(&id);
+    told_inbox_state(&app, &inbox)
+}
+
+/// Send a survey answer (only on Send) and keep it. The error is a code
+/// the UI words: `survey offline: …` and `survey busy` (try again later),
+/// `survey closed`, `survey other account`, `survey too many`, `survey
+/// unknown`, `survey options`, `survey refused: …`.
+#[tauri::command]
+async fn inbox_answer(
+    app: AppHandle,
+    inbox: State<'_, Arc<messages::Inbox>>,
+    usage: State<'_, Arc<usage::Usage>>,
+    id: String,
+    options: Vec<String>,
+    comment: Option<String>,
+    lang: String,
+) -> Result<messages::InboxState, String> {
+    let (inbox, usage) = (inbox.inner().clone(), usage.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        inbox.set_lang(&lang);
+        let identity = usage.identity();
+        let sent = inbox.answer(&id, options, comment, now_ms(), &identity.number, &identity.inbox_key, |body| {
+            usage::client::post_json("/v1/survey", body)
+        });
+        if sent.is_ok() {
+            messages::count("survey.answer", &id);
+        }
+        // A closed survey (410) is read-only now: the state changed either way.
+        let state = told_inbox_state(&app, &inbox);
+        sent.map(|()| state)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Settings › Inbox.
+#[tauri::command]
+fn inbox_settings(
+    app: AppHandle,
+    inbox: State<'_, Arc<messages::Inbox>>,
+    settings: messages::InboxSettings,
+) -> messages::InboxSettings {
+    let settings = inbox.set_settings(settings);
+    messages::announce(&app, inbox.state(now_ms()).1);
+    settings
+}
+
+/// A button was pressed on an item (for usage data, when it is on).
+#[tauri::command]
+fn inbox_action(id: String) {
+    messages::count("inbox.action", &id);
 }
 
 /// How long quitting waits for the clock to be set (it takes about 0.3 s).
@@ -2218,6 +2354,10 @@ fn open_app_link(app: &AppHandle, link: updates::Link) {
         tracing::debug!("asked to run in the background: already running");
         return;
     }
+    if link == updates::Link::Inbox {
+        messages::open_inbox(app);
+        return;
+    }
     let Some(updates) = app.try_state::<Arc<updates::Updates>>() else {
         tray::show_main(app);
         return;
@@ -2226,7 +2366,7 @@ fn open_app_link(app: &AppHandle, link: updates::Link) {
         updates::Link::Open => tray::show_main(app),
         updates::Link::Update => updates.open_dialog(),
         updates::Link::Install { token } => updates.install_from_notice(&token),
-        updates::Link::Background => {}
+        updates::Link::Background | updates::Link::Inbox => {}
     }
 }
 
@@ -2403,11 +2543,17 @@ pub fn run() {
             app.manage(Arc::new(Mutex::new(ProfileStore::open(config_dir.as_deref()))));
             app.manage(Background::open(config_dir.clone()));
             remote::spawn_fetch(config_dir.clone());
+            // The inbox: the message list beside the notice list, and the
+            // replies to this PC's reports (messages/).
+            let inbox = Arc::new(messages::Inbox::open(config_dir.clone()));
+            messages::start(app.handle(), inbox.clone());
+            app.manage(inbox.clone());
             let usage = Arc::new(usage::Usage::open(config_dir.clone()));
             usage::install(usage.clone());
             {
                 let app = app.handle().clone();
                 let notify = app.clone();
+                let replies_usage = usage.clone();
                 usage::spawn_sender(
                     usage.clone(),
                     move |t: &mut usage::tally::Tally| {
@@ -2418,8 +2564,13 @@ pub fn run() {
                             notes.apply(t);
                         }
                     },
-                    move |unseen| {
-                        let _ = notify.emit(usage::EVENT_REPLIES, unseen);
+                    move |reports, unseen| {
+                        if unseen > 0 {
+                            let _ = notify.emit(usage::EVENT_REPLIES, unseen);
+                        }
+                        if inbox.take_replies(reports, replies_usage.replies_seen_at().as_deref()) {
+                            messages::announce(&notify, inbox.arrived(now_ms()));
+                        }
                     },
                 );
             }
@@ -2502,6 +2653,12 @@ pub fn run() {
             my_reports,
             replies_seen,
             usage_forget,
+            inbox_state,
+            inbox_mark,
+            inbox_remove,
+            inbox_answer,
+            inbox_settings,
+            inbox_action,
             keyboards,
             refresh_keyboards,
             confirm_firmware,

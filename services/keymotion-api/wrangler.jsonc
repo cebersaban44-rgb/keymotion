@@ -1,5 +1,5 @@
 // Keymotion's Worker (1.4.0 tracking skeleton; plan: Konu 1, 2 and 8).
-// `pnpm deploy:staging` deploys keymotion-api-staging, `pnpm deploy` the
+// `pnpm run deploy:staging` deploys keymotion-api-staging, `pnpm run deploy` the
 // real one. Both store in the EU (D1 jurisdiction "eu").
 {
   "$schema": "node_modules/wrangler/config-schema.json",

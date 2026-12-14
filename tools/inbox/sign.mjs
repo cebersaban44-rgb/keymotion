@@ -13,12 +13,16 @@
 //                                          the same for a newer "What AJAZZ says" table
 //                                          (crates/kb-devices/recognition.toml's fields as JSON,
 //                                          with "v": 1 and "issued"; recognition only)
+//   node tools/inbox/sign.mjs sign msgs.json --name messages
+//                                          the same for the inbox's messages (news, surveys,
+//                                          alerts…); check and preview a draft first with
+//                                          tools/inbox/message.mjs check msgs.json
 //
-// Both documents are signed with the same key, so the signed text says which
-// one it is: "kind" is written from --name ("inbox" or "recognition"), and the
-// app refuses a document of the other kind, of none, or holding the other
-// kind's fields. A recognition table taken for the notice list would
-// otherwise lift every pause.
+// All documents are signed with the same key, so the signed text says which
+// one it is: "kind" is written from --name ("inbox", "recognition" or
+// "messages"), and the app refuses a document of another kind, of none, or
+// holding another kind's fields. A recognition table taken for the notice
+// list would otherwise lift every pause.
 //
 // The private key: %USERPROFILE%\.keymotion\inbox-signing-key.pem. Keep a
 // copy in a password manager; without it no new document can be signed
@@ -40,13 +44,16 @@ const KEY = join(homedir(), ".keymotion", "inbox-signing-key.pem");
 export const FIELDS = {
   inbox: ["v", "kind", "issued", "minVersion", "pause"],
   recognition: ["v", "kind", "issued", "usb", "codes", "makers"],
+  messages: ["v", "kind", "issued", "messages"],
 };
-const OTHER = { inbox: "recognition", recognition: "inbox" };
+const NAMES = Object.keys(FIELDS);
+const NAME_HELP = '--name is "inbox" (the default), "recognition" or "messages".';
 
 /** The text to sign for `doc` as a document of kind `name`, or an Error
- *  saying why it can't be signed. `now` (ms) is for the "issued" check. */
-export function prepare(doc, name, now = Date.now()) {
-  if (!Object.hasOwn(FIELDS, name)) throw new Error('--name is "inbox" (the default) or "recognition".');
+ *  saying why it can't be signed. `now` (ms) is for the time checks; `warn`
+ *  gets what is allowed but likely a mistake (messages only). */
+export function prepare(doc, name, now = Date.now(), warn = () => {}) {
+  if (!Object.hasOwn(FIELDS, name)) throw new Error(NAME_HELP);
   if (doc === null || typeof doc !== "object" || Array.isArray(doc)) throw new Error("The document is not a JSON object.");
   if (doc.v !== 1 || typeof doc.issued !== "string" || Number.isNaN(Date.parse(doc.issued))) {
     throw new Error('The document needs "v": 1 and an ISO "issued" time.');
@@ -57,14 +64,193 @@ export function prepare(doc, name, now = Date.now()) {
   if (Object.hasOwn(doc, "kind") && doc.kind !== name) {
     throw new Error(`The document says "kind": ${JSON.stringify(doc.kind)}, but it is signed as "${name}" (--name).`);
   }
-  const foreign = Object.keys(doc).filter((k) => FIELDS[OTHER[name]].includes(k) && !FIELDS[name].includes(k));
+  const foreign = Object.keys(doc).filter((k) => !FIELDS[name].includes(k) && NAMES.some((n) => FIELDS[n].includes(k)));
   if (foreign.length) {
-    throw new Error(`The ${name} document can't hold ${foreign.join(", ")}: that belongs in the ${OTHER[name]} document.`);
+    const owners = NAMES.filter((n) => n !== name && foreign.some((k) => FIELDS[n].includes(k)));
+    throw new Error(
+      `The ${name} document can't hold ${foreign.join(", ")}: ${foreign.length > 1 ? "those belong" : "that belongs"} in the ${owners.join(" or ")} document.`,
+    );
   }
   const unknown = Object.keys(doc).filter((k) => !FIELDS[name].includes(k));
   if (unknown.length) throw new Error(`Unknown field ${unknown.join(", ")}; a misspelling? The app would leave it out.`);
+  if (name === "messages") {
+    if (!isTime(doc.issued)) throw new Error('"issued" is not an RFC 3339 time such as 2026-12-15T10:00:00Z.');
+    const { errors, warnings } = checkMessages(doc.messages, now);
+    for (const w of warnings) warn(w);
+    if (errors.length) throw new Error(errors.join("\n"));
+  }
   const { v, kind: _, issued, ...rest } = doc;
-  return JSON.stringify({ v, kind: name, issued, ...rest });
+  const text = JSON.stringify({ v, kind: name, issued, ...rest });
+  if (name === "messages" && Buffer.byteLength(text) > LIMITS.bytes) {
+    throw new Error(`The document is ${Buffer.byteLength(text)} bytes; at most ${LIMITS.bytes} (256 KiB).`);
+  }
+  return text;
+}
+
+// The inbox's messages (gelen kutusu plan §2). The app shows a message only
+// as far as it understands it: an unknown type as a plain message, an
+// unknown action or address not at all, a message with an unknown target
+// field to no one. So what is signed is checked here, strictly.
+
+export const MESSAGE_TYPES = ["reply", "support", "news", "survey", "alert", "invite"];
+/** The app's languages; "en" and "tr" are required, the others fall back to "en". */
+export const LANGUAGES = ["en", "tr", "ru", "zh-CN"];
+const REQUIRED_LANGUAGES = ["en", "tr"];
+export const LIMITS = { messages: 50, bytes: 256 * 1024, title: 120, body: 4000, options: 10 };
+/** The only addresses a `url:` action may open (the app holds the same list). */
+export const URL_PREFIXES = ["https://cebersaban44-rgb.github.io/keymotion/", "https://github.com/cebersaban44-rgb/keymotion"];
+/** The Worker takes survey answers for these ids only (services/keymotion-api/src/validate.ts). */
+const MESSAGE_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
+const OPTION_ID = /^[a-z0-9-]{1,40}$/;
+const PAGE = /^page:[a-z0-9][a-z0-9/-]{0,63}$/;
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+const PRIORITIES = ["normal", "important"];
+const CHANNELS = ["store", "github"];
+const SURVEY_KINDS = ["single", "multi", "scale"];
+const MESSAGE_FIELDS = ["id", "type", "priority", "published", "expires", "title", "body", "actions", "target", "survey"];
+const ACTION_FIELDS = ["label", "do"];
+const TARGET_LISTS = ["models", "brands", "firmware", "languages", "requested"];
+const TARGET_FIELDS = [...TARGET_LISTS, "app", "channel"];
+const SURVEY_FIELDS = ["question", "kind", "options", "comment", "closes"];
+const OPTION_FIELDS = ["id", "label"];
+
+const isObject = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+/** Characters as the app counts them (code points, not UTF-16 units). */
+export const chars = (s) => [...s].length;
+/** An RFC 3339 time, such as 2026-12-15T10:00:00Z. */
+export const isTime = (s) => typeof s === "string" && RFC3339.test(s) && !Number.isNaN(Date.parse(s));
+
+/** Whether a `url:` action's address is one the app opens: under the site,
+ *  or the repository itself (not another repository whose name starts the
+ *  same). Checked as written and as the browser reads it, so "/../" can't
+ *  climb out. */
+export function allowedUrl(address) {
+  if (typeof address !== "string" || /[\s\\\u0000-\u001f\u007f]/.test(address)) return false;
+  let parsed;
+  try {
+    parsed = new URL(address);
+  } catch {
+    return false;
+  }
+  if (parsed.username || parsed.password) return false;
+  const under = (u) =>
+    u.startsWith(URL_PREFIXES[0]) || (u.startsWith(URL_PREFIXES[1]) && /^($|[/?#])/.test(u.slice(URL_PREFIXES[1].length)));
+  return under(address) && under(parsed.href);
+}
+
+/** Why an action's `do` can't be signed, or null. */
+function checkDo(d) {
+  if (typeof d !== "string") return "is not a text";
+  if (d === "guide" || d === "update") return null;
+  if (d.startsWith("page:")) return PAGE.test(d) ? null : "needs a page id, such as page:profiles";
+  if (d.startsWith("url:")) return allowedUrl(d.slice(4)) ? null : `may only open an address under ${URL_PREFIXES.join(" or ")}`;
+  if (d.startsWith("report:")) return "report: is only for the app's own reply items";
+  return "is not one the app knows: page:<page>, guide, update or url:<address>";
+}
+
+/** What is wrong with a message list (`errors`: not signed) and what looks
+ *  like a mistake (`warnings`). `now` (ms) is for "already past" warnings. */
+export function checkMessages(list, now = Date.now()) {
+  const errors = [];
+  const warnings = [];
+  if (!Array.isArray(list)) return { errors: ['"messages" must be a list (it may be empty).'], warnings };
+  if (list.length > LIMITS.messages) errors.push(`${list.length} messages; at most ${LIMITS.messages}.`);
+  const ids = new Set();
+  list.forEach((m, i) => {
+    let at = `messages[${i}]`;
+    if (!isObject(m)) {
+      errors.push(`${at} is not an object.`);
+      return;
+    }
+    if (typeof m.id === "string" && m.id) at += ` (${m.id})`;
+    const err = (s) => errors.push(`${at}: ${s}`);
+    const warning = (s) => warnings.push(`${at}: ${s}`);
+    const unknown = (obj, allowed, where) => {
+      const extra = Object.keys(obj).filter((k) => !allowed.includes(k));
+      if (extra.length) err(`unknown field ${extra.map((k) => where + k).join(", ")}; a misspelling?`);
+    };
+    const texts = (where, value, max) => {
+      if (!isObject(value)) return err(`${where} needs a text per language, such as { "en": "…", "tr": "…" }.`);
+      for (const lang of REQUIRED_LANGUAGES) if (!Object.hasOwn(value, lang)) err(`${where}.${lang} is required.`);
+      for (const [lang, text] of Object.entries(value)) {
+        if (typeof text !== "string" || text.trim() === "") err(`${where}.${lang} is empty or not a text; leave a language out to show English.`);
+        else if (max && chars(text) > max) err(`${where}.${lang} is ${chars(text)} characters; at most ${max}.`);
+        if (!LANGUAGES.includes(lang)) warning(`${where}.${lang}: the app has no such language (${LANGUAGES.join(", ")}); it is never shown.`);
+      }
+    };
+    unknown(m, MESSAGE_FIELDS, "");
+    if (typeof m.id !== "string" || !MESSAGE_ID.test(m.id)) err('"id" must be lower-case letters, digits and "-" (at most 80), such as 2026-12-15-tip-profiles.');
+    else if (ids.has(m.id)) err(`"id" ${m.id} is used twice.`);
+    else ids.add(m.id);
+    if (typeof m.type !== "string" || !m.type) err('"type" is missing.');
+    else if (!MESSAGE_TYPES.includes(m.type)) warning(`type "${m.type}" is not one the app knows (${MESSAGE_TYPES.join(", ")}); it is shown as a plain message.`);
+    if (m.priority !== undefined && !PRIORITIES.includes(m.priority)) err(`"priority" is ${PRIORITIES.join(" or ")}.`);
+    if (!isTime(m.published)) err('"published" must be an RFC 3339 time, such as 2026-12-15T10:00:00Z.');
+    if (m.expires !== undefined && m.expires !== null) {
+      if (!isTime(m.expires)) err('"expires" must be null or an RFC 3339 time.');
+      else if (Date.parse(m.expires) <= now) warning('"expires" has passed; the app drops this message.');
+    }
+    texts("title", m.title, LIMITS.title);
+    texts("body", m.body, LIMITS.body);
+    if (m.actions !== undefined) {
+      if (!Array.isArray(m.actions)) err('"actions" must be a list.');
+      else
+        m.actions.forEach((a, j) => {
+          if (!isObject(a)) return err(`actions[${j}] is not an object.`);
+          unknown(a, ACTION_FIELDS, `actions[${j}].`);
+          texts(`actions[${j}].label`, a.label, LIMITS.title);
+          const why = checkDo(a.do);
+          if (why) err(`actions[${j}].do ${JSON.stringify(a.do)} ${why}.`);
+        });
+    }
+    if (m.target !== undefined && m.target !== null) {
+      if (!isObject(m.target)) err('"target" must be an object.');
+      else {
+        // The app shows a message with a target field it doesn't know to no one.
+        unknown(m.target, TARGET_FIELDS, "target.");
+        for (const k of TARGET_LISTS) {
+          const v = m.target[k];
+          if (v !== undefined && (!Array.isArray(v) || !v.every((x) => typeof x === "string" && x))) err(`target.${k} must be a list of texts.`);
+        }
+        if (m.target.app !== undefined && m.target.app !== null && (typeof m.target.app !== "string" || !m.target.app.trim())) {
+          err("target.app must be null or a version range, such as >=1.4.0.");
+        }
+        if (m.target.channel !== undefined && m.target.channel !== null && !CHANNELS.includes(m.target.channel)) {
+          err(`target.channel is null, ${CHANNELS.join(" or ")}.`);
+        }
+      }
+    }
+    if (m.survey === undefined || m.survey === null) {
+      if (m.type === "survey") err('a "survey" message needs a "survey".');
+      return;
+    }
+    if (!isObject(m.survey)) return err('"survey" must be an object.');
+    if (m.type !== "survey") warning(`has a "survey" but its type is "${m.type}".`);
+    const s = m.survey;
+    unknown(s, SURVEY_FIELDS, "survey.");
+    texts("survey.question", s.question);
+    if (!SURVEY_KINDS.includes(s.kind)) err(`survey.kind is ${SURVEY_KINDS.join(", ")}.`);
+    // A scale is 1–5 points; its options, if listed, name the points.
+    if (s.options === undefined && s.kind === "scale") {
+      // nothing to check
+    } else if (!Array.isArray(s.options) || s.options.length < (s.kind === "scale" ? 1 : 2) || s.options.length > LIMITS.options) {
+      err(`survey.options must list ${s.kind === "scale" ? 1 : 2}–${LIMITS.options} options.`);
+    } else {
+      const seen = new Set();
+      s.options.forEach((o, j) => {
+        if (!isObject(o)) return err(`survey.options[${j}] is not an object.`);
+        unknown(o, OPTION_FIELDS, `survey.options[${j}].`);
+        if (typeof o.id !== "string" || !OPTION_ID.test(o.id)) err(`survey.options[${j}].id must be 1–40 lower-case letters, digits or "-".`);
+        else if (seen.has(o.id)) err(`survey.options[${j}].id ${o.id} is used twice.`);
+        else seen.add(o.id);
+        texts(`survey.options[${j}].label`, o.label);
+      });
+    }
+    if (s.comment !== undefined && typeof s.comment !== "boolean") err("survey.comment is true or false.");
+    if (!isTime(s.closes)) err("survey.closes must be an RFC 3339 time, such as 2026-12-21T23:59:59Z.");
+    else if (Date.parse(s.closes) <= now) warning("survey.closes has passed; the survey shows as closed.");
+  });
+  return { errors, warnings };
 }
 
 function publicKeyOf(pem) {
@@ -76,7 +262,7 @@ function main(argv) {
   const nameAt = rest.indexOf("--name");
   const docName = nameAt >= 0 ? rest[nameAt + 1] : "inbox";
   if (!Object.hasOwn(FIELDS, docName)) {
-    console.error('--name is "inbox" (the default) or "recognition".');
+    console.error(NAME_HELP);
     process.exit(1);
   }
   if (cmd === "keygen") {
@@ -94,7 +280,7 @@ function main(argv) {
   } else if (cmd === "sign" && file) {
     let body;
     try {
-      body = prepare(JSON.parse(readFileSync(file, "utf8")), docName);
+      body = prepare(JSON.parse(readFileSync(file, "utf8")), docName, Date.now(), (w) => console.error(`warning: ${w}`));
     } catch (e) {
       console.error(e.message);
       process.exit(1);
@@ -106,7 +292,7 @@ function main(argv) {
         `ON CONFLICT (name) DO UPDATE SET body = excluded.body, sig = excluded.sig, updated_at = excluded.updated_at;`,
     );
   } else {
-    console.error("Usage: sign.mjs keygen | pubkey | sign <doc.json> [--name inbox|recognition]");
+    console.error("Usage: sign.mjs keygen | pubkey | sign <doc.json> [--name inbox|recognition|messages]");
     process.exit(2);
   }
 }

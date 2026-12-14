@@ -1,7 +1,7 @@
 # keymotion-api
 
-Keymotion's Cloudflare Worker. It takes usage events, reports and inbox
-requests from the app. Plan and decisions: 1.4.0 tracking skeleton
+Keymotion's Cloudflare Worker. It takes usage events, reports, inbox
+requests and survey answers from the app. Plan and decisions: 1.4.0 tracking skeleton
 (stage 2), Konu 1, 2 and 8.
 
 | Route | What |
@@ -11,7 +11,9 @@ requests from the app. Plan and decisions: 1.4.0 tracking skeleton
 | `POST /v1/reports` | A report the user chose to send. Stored in D1 (EU jurisdiction). The same text from the same device within 24 hours counts once. At most 5 reports per device per day. |
 | `GET /v1/inbox` | The signed document everyone downloads: announcements, kill switches, minimum version. |
 | `POST /v1/inbox/mine` | A device's reports and our replies, for the holder of its inbox key (the Worker only keeps the key's SHA-256). |
-| `POST /v1/forget` | "Delete my data": the device's reports, replies and e-mail address go at once, for the holder of its inbox key; the hourly job then clears the issue text and comments that carried them in `keymotion-inbox`. Usage events aren't linked to the key and expire after three months. |
+| `GET /v1/messages` | The inbox's signed messages document (news, surveys, alerts…), the same for everyone; `Cache-Control: public, max-age=300`. See [The inbox's messages](#the-inboxs-messages). |
+| `POST /v1/survey` | A survey answer from the inbox: one per device and message, changed in place until the survey closes. Kept 365 days. |
+| `POST /v1/forget` | "Delete my data": the device's reports, replies, e-mail address and survey answers go at once, for the holder of its inbox key; the hourly job then clears the issue text and comments that carried them in `keymotion-inbox`. Usage events aren't linked to the key and expire after three months. |
 
 Every route except `/v1/health` answers only a `Keymotion/<version>` user
 agent. Workers Logs are off (`observability.enabled = false`), so request
@@ -30,6 +32,10 @@ Every hour (`7 * * * *`) the Worker:
    Only comments by the repository's owner count:
    - `/cevap <text>`: a reply.
    - `/cozuldu <version> <text>`: solved in that version; the app offers the update.
+3. Deletes what the privacy policy says isn't kept: reports after 180 days
+   (30 days once solved), an e-mail address 90 days after the last message,
+   survey answers 365 days after they were first given, and counters after
+   two days. This step runs even without `GITHUB_TOKEN`.
 
 When GitHub turns the Worker away (expired token, rate limit) or is down,
 nothing is given up: the job tries again the next hour, and on 401, 403 or
@@ -58,14 +64,20 @@ pnpm dev         # local Worker (wrangler dev)
 
 ## Deploy
 
-Staging first, then production. Both need `wrangler login` on the account:
+Staging first, then production. Both need `wrangler login` on the account.
+`migrations apply` applies every migration the database doesn't have yet
+(for the inbox: `0005_survey_answers.sql`), so run it before the deploy
+whose code needs it:
 
 ```sh
 pnpm exec wrangler d1 migrations apply keymotion-api-staging --remote --env staging
-pnpm deploy:staging
+pnpm run deploy:staging
 pnpm exec wrangler d1 migrations apply keymotion-api --remote
-pnpm deploy
+pnpm run deploy
 ```
+
+Use `pnpm run deploy`, not `pnpm deploy`: the latter is pnpm's own command
+(it copies a workspace package) and never runs the script.
 
 Addresses: `https://keymotion-api-staging.keymotion.workers.dev`,
 `https://keymotion-api.keymotion.workers.dev`.
@@ -116,14 +128,93 @@ The document:
 table (`crates/kb-devices/recognition.toml` as JSON: `usb`, `codes`,
 `makers`), signed with the same key: `sign table.json --name recognition`.
 
-Both are signed with one key, so the signed text says which document it is:
-`sign.mjs` writes `"kind"` from `--name` (`inbox`, the default, or
-`recognition`), and refuses a document whose `kind` says otherwise, the
-other document's fields, or a field it doesn't know (a misspelling). The app
-refuses a document of the other kind, of no kind or holding the other
-document's fields, and keeps the last one it took: a recognition table
-served as the notice list would otherwise read as one with no pause. A field
-the app doesn't know is left out, so a later version can add one.
+These and the inbox's messages are signed with one key, so the signed text
+says which document it is: `sign.mjs` writes `"kind"` from `--name`
+(`inbox`, the default, `recognition` or `messages`), and refuses a document
+whose `kind` says otherwise, another document's fields, or a field it
+doesn't know (a misspelling). The app refuses a document of another kind,
+of no kind or holding another document's fields, and keeps the last one it
+took: a recognition table served as the notice list would otherwise read as
+one with no pause. A field the app doesn't know is left out, so a later
+version can add one.
+
+## The inbox's messages
+
+`GET /v1/messages` serves the inbox's messages: news, surveys, alerts and
+invitations, the same document for everyone (no device number is sent). It
+is signed with the same key, as `"kind": "messages"`; the app checks the
+signature and the kind, never takes an older `issued`, and decides on the
+PC whom each message is for (`target`). The format is in
+`tools/inbox/messages.example.json`; the rules, which `sign.mjs` checks
+before it signs:
+
+- `en` and `tr` in every text (title, body, action labels, survey question
+  and option labels); `ru` and `zh-CN` are optional and fall back to `en`.
+  Plain text; an empty line starts a paragraph.
+- Message ids are lower-case letters, digits and `-` (at most 80), unique.
+  Types: `reply`, `support`, `news`, `survey`, `alert`, `invite` (another
+  type is a warning: the app shows it as a plain message).
+- Titles at most 120 characters, bodies 4000; at most 50 messages and
+  256 KiB.
+- Actions (`do`): `page:<page>`, `guide`, `update`, or `url:` with an
+  address under `https://cebersaban44-rgb.github.io/keymotion/` or
+  `https://github.com/cebersaban44-rgb/keymotion` only.
+- A survey is `single`, `multi` or `scale`, with an RFC 3339 `closes`;
+  option ids are 1–40 lower-case letters, digits or `-`.
+
+Check the draft first: the same checks, a plain-text preview per language,
+and a warning for more than one `news` in 7 days or one `survey` in 30
+days (by `published`). Then sign it, and publish it on staging before
+production (from the repository root):
+
+```sh
+node tools/inbox/message.mjs check msgs.json
+node tools/inbox/sign.mjs sign msgs.json --name messages > msgs.sql
+cd services/keymotion-api
+pnpm exec wrangler d1 execute keymotion-api-staging --remote --env staging --file ../../msgs.sql
+curl -A "Keymotion/1.4.0" https://keymotion-api-staging.keymotion.workers.dev/v1/messages
+pnpm exec wrangler d1 execute keymotion-api --remote --file ../../msgs.sql
+```
+
+A new list replaces the old one; keep the messages that should stay in it.
+Clients may keep the document for up to 5 minutes (`max-age=300`). The
+Worker itself still answers every request (one D1 read): Cloudflare would
+serve it from its cache only with Workers Caching turned on
+(`"cache": { "enabled": true }` in `wrangler.jsonc`), which it isn't.
+
+### Survey answers
+
+`POST /v1/survey` takes
+`{ device, key?, message, options, comment, lang, app }`: a message id, 1–10
+different option ids, a comment of at most 500 characters or `null`.
+Answers:
+
+- 200: stored. The same device answering the same message again replaces
+  its answer (`created_at` stays, `updated_at` changes).
+- 400 (413 when larger than 8 KiB): not a valid answer; the app doesn't send
+  it again.
+- 409: the answer was given with another inbox key (another Windows user on
+  the same PC): only that key changes it.
+- 410: the signed messages document says the survey has closed.
+- 429: more than 10 answers from the device today; 503: busy (more than 600
+  answers an hour or 5,000 a day) or our error; the app tries again later.
+
+The results, read by the maintainer (put the survey's message id in):
+
+```sh
+# Answers per survey, and how many left a comment
+pnpm exec wrangler d1 execute keymotion-api --remote --command "SELECT message, COUNT(*) AS answers, SUM(comment IS NOT NULL) AS comments FROM survey_answers GROUP BY message ORDER BY message"
+# Answers per option (a multi answer counts once for each option it chose)
+pnpm exec wrangler d1 execute keymotion-api --remote --command "SELECT o.value AS option, COUNT(*) AS answers FROM survey_answers, json_each(survey_answers.options) AS o WHERE message = '2026-12-14-survey-next' GROUP BY o.value ORDER BY answers DESC"
+# Per language
+pnpm exec wrangler d1 execute keymotion-api --remote --command "SELECT lang, COUNT(*) AS answers FROM survey_answers WHERE message = '2026-12-14-survey-next' GROUP BY lang"
+# The comments, to summarise
+pnpm exec wrangler d1 execute keymotion-api --remote --command "SELECT updated_at, lang, options, comment FROM survey_answers WHERE message = '2026-12-14-survey-next' AND comment IS NOT NULL ORDER BY updated_at"
+```
+
+Answers are deleted with "Delete my data" (those given with the device's
+key, and the device's answers given without one) and 365 days after they
+were first given.
 
 ## Switches
 

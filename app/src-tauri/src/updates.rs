@@ -28,8 +28,9 @@
 //! running app gets it through its single-instance lock (lib.rs). "Update
 //! now" carries a token made at start, so only this run's notification can
 //! start an install; `keymotion://background` (keymotion-cli starting the
-//! app for an agent) opens nothing; any other address only opens the
-//! window.
+//! app for an agent) opens nothing; `keymotion://inbox` (a new message's
+//! notification) opens the window on the inbox; any other address only
+//! opens the window.
 //!
 //! A test version ("0.1.0-rc.1") also looks at GitHub's pre-releases, so
 //! an update from one test version to the next can be tried for real; a
@@ -213,6 +214,9 @@ pub enum Link {
     /// keymotion-cli opens through Explorer to start the app for an agent).
     /// A running app does nothing.
     Background,
+    /// Open the window on the inbox (`keymotion://inbox`, a new message's
+    /// notification).
+    Inbox,
 }
 
 /// The address among a program's arguments, if any.
@@ -230,6 +234,7 @@ fn parse_link(arg: &str) -> Option<Link> {
     Some(match path.trim_end_matches('/').to_ascii_lowercase().as_str() {
         "update" => Link::Update,
         "background" => Link::Background,
+        "inbox" => Link::Inbox,
         "update/install" => {
             Link::Install { token: query.split('&').find_map(|p| p.strip_prefix("t=")).unwrap_or_default().to_string() }
         }
@@ -928,6 +933,8 @@ mod tests {
         assert_eq!(link(&["KEYMOTION://Update/Install?t=00ab"]), Some(Link::Install { token: "00ab".into() }));
         assert_eq!(link(&["keymotion://update/install"]), Some(Link::Install { token: String::new() }));
         assert_eq!(link(&["keymotion://open"]), Some(Link::Open));
+        assert_eq!(link(&["C:\\x\\keymotion.exe", "keymotion://inbox"]), Some(Link::Inbox));
+        assert_eq!(link(&["KEYMOTION://Inbox/"]), Some(Link::Inbox));
         assert_eq!(link(&["C:\\x\\keymotion.exe", "keymotion://background"]), Some(Link::Background));
         assert_eq!(link(&["KEYMOTION://Background/"]), Some(Link::Background));
         assert_eq!(link(&["--background"]), None);
