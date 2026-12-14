@@ -25,6 +25,9 @@ export const EVENT_NAMES = [
   "feature-off", // a feature someone reached but couldn't use, and the reason
   "guide-step", // a test guide step's answer: keyboard, step, worked / failed-… / skipped
   "connection", // a connection a known keyboard was on: usb / dongle / bluetooth, once a day each
+  "inbox.open", // an inbox message opened: its id (or "reply")
+  "inbox.action", // a message's button pressed: its id (or "reply")
+  "survey.answer", // a survey answered: the message id
 ] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
 /** Events about one feature: they must name it. */

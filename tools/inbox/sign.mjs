@@ -134,7 +134,7 @@ export function allowedUrl(address) {
   }
   if (parsed.username || parsed.password) return false;
   const under = (u) =>
-    u.startsWith(URL_PREFIXES[0]) || (u.startsWith(URL_PREFIXES[1]) && /^($|[/?#])/.test(u.slice(URL_PREFIXES[1].length)));
+    u.startsWith(URL_PREFIXES[0]) || (u.startsWith(URL_PREFIXES[1]) && /^($|[/#])/.test(u.slice(URL_PREFIXES[1].length)));
   return under(address) && under(parsed.href);
 }
 

@@ -43,6 +43,12 @@ describe("events", () => {
     // The connection a keyboard was on: one of three, nothing else.
     expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "connection", value: "bluetooth" }] }).ok).toBe(true);
     expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "connection", value: "AK980 PRO-1" }] }).ok).toBe(false);
+    // The inbox's counts (the app's tally::INBOX_EVENTS), with a message id.
+    for (const name of ["inbox.open", "inbox.action", "survey.answer"]) {
+      const r = checkEvents({ v: 1, ...app, consent: "yes", events: [{ name, value: "2026-12-15-tip-profiles" }] });
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(r.value.events.length).toBe(1);
+    }
     const odd = checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "connection" }, { name: "connection", value: "usb2" }, { name: "active", value: "known" }] });
     expect(odd.ok && odd.value.events.map((e) => e.name)).toEqual(["active"]);
     // Catching keyboards and the test guide (plan Konu 3.2, 4.5, 11).

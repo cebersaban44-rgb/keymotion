@@ -137,6 +137,8 @@ test("url: actions only open the site or the repository", () => {
     "https://cebersaban44-rgb.github.io/keymotion/%2e%2e/other/",
     "https://github.com/cebersaban44-rgb/keymotion-inbox",
     "https://github.com/cebersaban44-rgb/keymotion.evil.example",
+    // The app can't open a query on the repository's address, so it hides that button.
+    "https://github.com/cebersaban44-rgb/keymotion?tab=readme",
     "https://github.com/cebersaban44-rgb/keymotion/../keymotion-inbox",
     "https://github.com/cebersaban44-rgb/keymotion\\..\\keymotion-inbox",
     "https://github.com/cebersaban44-rgb/keymotion/ x",
