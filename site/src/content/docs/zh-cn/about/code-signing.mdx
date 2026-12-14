@@ -32,14 +32,6 @@ Keymotion 有两种获取方式。[Microsoft Store](https://apps.microsoft.com/d
 
 </Steps>
 
-## 杀毒软件扫描
-
-2026 年 11 月 15 日，Keymotion 0.1.0 的安装程序在 VirusTotal 上进行了扫描。71 个杀毒引擎中有 70 个没有发现任何问题，其中包括 Microsoft Defender。
-
-只有一个引擎 Trapmine 根据机器学习评分（“Malicious.high.ml.score”）标记了它，并且用同一个模型给安装程序中的应用打了较低的分数。这是该引擎对新的、未签名文件的推测，并不是与已知恶意软件相匹配。我们已于 2026 年 11 月 15 日将其作为误报报告给 Trapmine。有了签名的发布版本后，这类推测应该会减少。
-
-- [安装程序的 VirusTotal 报告](https://www.virustotal.com/gui/file/f2a1208007ba947c5ec082835328b8dbb0240baa22839d8ea439d1423f897531)
-
 ## 更新如何验证
 
 每个安装程序还会另外用 Keymotion 自己的更新签名签一次。这套签名使用一对私钥和公钥：

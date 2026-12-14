@@ -138,7 +138,6 @@ Kurmadan önce bilmeniz iyi olur:
 
 - Keymotion bağımsız bir projedir; AJAZZ, AULA ya da EPOMAKER ile bağlantısı yoktur. Bu markaların hiçbiri onu yapmadı, onaylamadı ya da desteklemiyor.
 - İkisi de bu depodaki koddan GitHub Actions ile derlenir: SHA-256 özeti sürüm sayfasında yazan kurulum dosyası da, Microsoft'un denetleyip imzaladığı Store paketi de.
-- Her sürümün kurulum dosyasını [VirusTotal](https://www.virustotal.com/)'da kendiniz denetleyebilirsiniz: sürüm sayfasındaki SHA-256 değerini aratın ya da dosyayı yükleyin. Makine öğrenmesi kullanan programlar yeni ve imzasız bir dosyayı bazen işaretler; ilk kurulum dosyasının taraması [Virüs taramaları](https://cebersaban44-rgb.github.io/keymotion/tr/about/code-signing/#virüs-taramaları) bölümünde.
 - Kullanım verisi: Keymotion AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta önce sorar; diğer ülkelerde bir kez haber verdikten sonra açıktır ve tek bir anahtarla kapanır. Tuşlarınızı ya da yazdıklarınızı asla göndermez ve klavyenin yazılımını asla güncellemez.
 
 Güncellemeler: Store'dan kurulan kopyayı Microsoft Store günceller. GitHub'dan kurulan kopya günde bir kez yeni sürüm olup olmadığına bakar ve kurmadan önce size sorar; bu denetimi Ayarlar'dan kapatabilirsiniz. Önce Keymotion'ın kendi güncelleme hizmetine sorar; bu hizmet yeni bir sürümü bazı bilgisayarlara ötekilerden birkaç gün önce ulaştırabilir. Hizmete ulaşılamazsa doğrudan GitHub'a bakar.

@@ -21,11 +21,11 @@ If **Smart App Control** is on (Windows Security, **App & browser control**), Wi
 
 No. It is the same app with the same version numbers and the same release notes. What differs: the Store updates its copy (the app's own update check stays off), and Windows shows its version with a fourth number, always 0 (1.0.0.0). A new version comes out on GitHub first, and in the Store once Microsoft has reviewed its copy, usually within a day. Test versions are only on GitHub. One copy is enough: with both installed, the GitHub copy opens the Store's copy instead; see [GitHub and the Microsoft Store](/keymotion/about/release-notes/#github-and-the-microsoft-store). A test version doesn't, but only one copy can run at a time: quit the Store copy, also from its icon next to the clock, before you open a test version.
 
-## My antivirus or VirusTotal flags Keymotion. Is it safe?
+## My antivirus flags Keymotion. Is it safe?
 
-For Keymotion 0.1.0, 70 of the 71 antivirus engines on VirusTotal find nothing, Microsoft Defender included. The one that flags it, Trapmine, gives new, unsigned files a machine-learning score; it isn't a match with known malware, and we've reported it as a false positive.
+The simplest choice is the [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&mode=full) copy: Microsoft checks and signs it. The installer from GitHub isn't code-signed yet. Some antivirus programs flag new, unsigned files on a guess, not because they found anything in them.
 
-Download Keymotion only from the GitHub Releases page and compare the SHA-256. The VirusTotal report is in the [code signing policy](/keymotion/about/code-signing/#antivirus-scans).
+If you use the installer, download it only from the [GitHub Releases page](https://github.com/cebersaban44-rgb/keymotion/releases) and compare its SHA-256 with the one on the release page. The [code signing policy](/keymotion/about/code-signing/#how-releases-are-built) shows how.
 
 ## Does it work with AJAZZ's official software open?
 
