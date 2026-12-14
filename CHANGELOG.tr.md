@@ -79,7 +79,8 @@ ilgilendiren bir değişiklik bunu belirtir.
 - **Müzik modu için ses çıkışı:** ışıklar Windows'un kullandığı çıkış yerine
   seçtiğiniz bir çıkışı, örneğin kulaklığınızı izleyebilir. O çıkarılırsa
   geri takılana kadar Windows'un çıkışını izler.
-- **Yeni sürümler herkese adım adım ulaşır:** güncelleme denetimi artık
+- **Yeni sürümler herkese adım adım ulaşır** (GitHub'dan kurulan kopya;
+  Microsoft Store kendi kopyasını kendisi günceller): güncelleme denetimi artık
   önce Keymotion'ın kendi hizmetine sorar; hizmet yeni bir sürümü önce
   bilgisayarların bir kısmına ulaştırabilir. Hizmete ulaşılamazsa denetim
   doğrudan GitHub'a gider.

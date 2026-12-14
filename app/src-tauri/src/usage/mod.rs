@@ -1,7 +1,7 @@
 //! Usage data (1.4.0 tracking skeleton; plan: Konu 1, 2 and 10 stage 2).
 //!
 //! A day is counted on this PC ([`tally`]) while the user allows it
-//! ([`consent`]); when the day is over it waits in `usage-pending.json`
+//! ([`consent`]); when the day is over it waits in `usage-state.json`
 //! until the Worker takes it ([`client`]). The last 100 events sent are
 //! kept for "Show what was sent". Every event carries the device number
 //! ([`identity`]).

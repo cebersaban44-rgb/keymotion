@@ -96,7 +96,7 @@ Klavyenin kalıcı belleğine yazan komutlar `--yes` olmadan çalışmaz. `kb` k
 - Commit mesajları İngilizce yazılır. İlk satır emir kipinde ve en çok 72 karakterdir; gövde nedenini anlatır.
 - Kişisel veri commit'lemeyin: Bluetooth adresleri, kullanıcı adınızı içeren yerel yollar, takvim adresleri, anahtarlar.
 
-Sürümleri proje sahibi, `tools/release/` altındaki betiklerle çıkarır (adımlar [Sürüm yayımlama](/keymotion/tr/developers/microsoft-store/#sürüm-yayımlama) bölümünde). Sürüm numarası `Cargo.toml`, `app/package.json` ve `app/src-tauri/tauri.conf.json` dosyalarında durur; `tools/check-version.mjs` üçünün aynı olduğunu denetler. `tools/release/prepare.mjs` numarayı yükseltir ve değişiklik listelerindeki **Unreleased** bölümlerini yeni sürüme çevirir. Bir sürüm PR'ı `develop`'u `main`'e birleştirir; ardından `tools/release/tag.mjs` `main`'i etiketler ve bu etiket sürüm iş akışını (`.github/workflows/release.yml`) başlatır. İş akışı kurulum dosyasını derler, taslak bir GitHub sürümü açar ve aynı sürümü Microsoft Store'a gönderir; Store sertifikasyonu geçince proje sahibi ikisini birlikte yayımlar. Sürüm dosyaları yalnızca bu iş akışında, `main`'deki bir etiketten (betada, kendi `beta/*` dalındaki etiketten) ve derleme önbelleği kullanılmadan üretilir. Sürümden sonra `main`, bir birleştirme commit'iyle `develop`'a geri birleştirilir (bu PR'ı `tag.mjs` açar); böylece `develop` hiçbir zaman `main`'in gerisinde kalmaz.
+Sürümleri proje sahibi, `tools/release/` altındaki betiklerle çıkarır (adımlar [Sürüm yayımlama](/keymotion/tr/developers/microsoft-store/#sürüm-yayımlama) bölümünde). Sürüm numarası `Cargo.toml`, `app/package.json` ve `app/src-tauri/tauri.conf.json` dosyalarında durur; `tools/check-version.mjs` üçünün aynı olduğunu denetler. `tools/release/prepare.mjs` numarayı yükseltir ve değişiklik listelerindeki **Unreleased** bölümlerini yeni sürüme çevirir. Bir sürüm PR'ı `develop`'u `main`'e birleştirir; ardından `tools/release/tag.mjs` `main`'i etiketler ve bu etiket sürüm iş akışını (`.github/workflows/release.yml`) başlatır. İş akışı kurulum dosyasını derler, taslak bir GitHub sürümü açar ve aynı sürümü Microsoft Store'a gönderir. Kurulum denemesi geçince proje sahibi GitHub sürümünü yayımlar; Store'daki kopya Microsoft sertifikasyonu geçince kendiliğinden yayımlanır. Sürüm dosyaları yalnızca bu iş akışında, `main`'deki bir etiketten (betada, kendi `beta/*` dalındaki etiketten) ve derleme önbelleği kullanılmadan üretilir. Sürümden sonra `main`, bir birleştirme commit'iyle `develop`'a geri birleştirilir (bu PR'ı `tag.mjs` açar); böylece `develop` hiçbir zaman `main`'in gerisinde kalmaz.
 
 ### Beta (ön sürüm)
 
@@ -133,7 +133,7 @@ Beta dalı hiçbir yere birleştirilmez; ondan `main`'e açılan bir PR'da CI ba
 
 ## Denetimler
 
-CI (`.github/workflows/ci.yml`), `develop` ya da `main`'e açılan her PR'da, bu dallara yapılan her birleştirmede ve `beta/*` dallarına yapılan her gönderimde çalışır. İki işi vardır.
+CI (`.github/workflows/ci.yml`), `develop` ya da `main`'e açılan her PR'da, bu dallara yapılan her birleştirmede ve `beta/*` dallarına yapılan her gönderimde çalışır. Dört işi vardır: **Build and test**, **Supply chain**, **Worker (keymotion-api)** ve **Documentation site**; uçtan uca koşu ayrı bir iş akışıdır (aşağıda).
 
 **Build and test** Windows'ta çalışır. Bir PR'ın birleştirilebilmesi için bu işin geçmesi gerekir.
 
