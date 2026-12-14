@@ -29,7 +29,7 @@ const MOCK_NOTES = JSON.stringify({
 
 const mock = {
   state: {
-    current: "0.1.0",
+    current: __APP_VERSION__,
     mode: "notify",
     lastCheckMs: null,
     status: { kind: "idle" },
@@ -45,11 +45,14 @@ function mockSet(status: UpdateStatus, patch: Partial<UpdateState> = {}) {
   mock.emit?.(mock.state);
 }
 
+/** The stand-in's newer version: the next patch release after this one. */
+const mockNext = (current: string) => current.replace(/^(\d+)\.(\d+)\.(\d+).*$/, (_, a, b, c) => `${a}.${b}.${Number(c) + 1}`);
+
 function mockLook(): UpdateState {
   const now = Date.now();
   const mode = mockMode();
   if (mode === "available" || mode === "ready") {
-    mockSet({ kind: mode, version: "0.1.1", notes: MOCK_NOTES, dateMs: now - 86_400_000 }, { lastCheckMs: now });
+    mockSet({ kind: mode, version: mockNext(mock.state.current), notes: MOCK_NOTES, dateMs: now - 86_400_000 }, { lastCheckMs: now });
   } else if (mode === "offline" || mode === "norelease") {
     mockSet({ kind: "failed", reason: mode === "offline" ? "offline" : "noRelease" }, { lastCheckMs: now });
   } else {
