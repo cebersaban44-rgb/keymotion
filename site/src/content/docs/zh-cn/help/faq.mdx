@@ -21,11 +21,11 @@ SignPath Foundation 免费为开源项目签名，但因为项目还很新，暂
 
 没有。两者是同一个应用，版本号和发行说明都相同。不同之处在于：Microsoft Store 版由 Microsoft Store 负责更新（应用自身的更新检查保持关闭）；Windows 显示它的版本号时会多出第四位数字，始终为 0（1.0.0.0）。新版本先在 GitHub 上推出；Microsoft 审核完 Microsoft Store 版后，它也会在 Microsoft Store 推出，通常在一天之内。测试版只在 GitHub 上提供。装一个就够了：如果两个都安装了，打开 GitHub 版时会改为打开 Microsoft Store 版；参见 [GitHub 和 Microsoft Store](/keymotion/zh-cn/about/release-notes/#github-和-microsoft-store)。测试版不会这样做，但同一时间只能运行一个副本：打开测试版之前，请先退出 Microsoft Store 版，包括时钟旁的图标。
 
-## 杀毒软件或 VirusTotal 标记了 Keymotion，它安全吗？
+## 杀毒软件标记了 Keymotion，它安全吗？
 
-对于 Keymotion 0.1.0，VirusTotal 上的 71 个杀毒引擎中有 70 个没有发现任何问题，其中包括 Microsoft Defender。唯一标记它的引擎 Trapmine 会用机器学习给新的、未签名的文件打分；这并不是与已知恶意软件相匹配，我们已将其作为误报上报。
+最简单的选择是 [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&mode=full) 版：它由 Microsoft 检查并签名。GitHub 上的安装程序还没有代码签名。有些杀毒软件会凭推测标记新的、未签名的文件，并不是因为在其中发现了什么问题。
 
-只从 GitHub 发布页面下载 Keymotion，并核对 SHA-256 校验值。VirusTotal 报告见[代码签名政策](/keymotion/zh-cn/about/code-signing/#杀毒软件扫描)。
+如果使用安装程序，请只从项目的 [GitHub 发布页面](https://github.com/cebersaban44-rgb/keymotion/releases)下载，并将它的 SHA-256 校验值与发布页面上列出的校验值进行核对。具体方法见[代码签名政策](/keymotion/zh-cn/about/code-signing/#发布版本如何构建)。
 
 ## 开着黑爵官方驱动时，Keymotion 能用吗？
 

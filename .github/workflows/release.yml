@@ -421,7 +421,11 @@ jobs:
     name: Install test on a clean Windows
     needs: release
     runs-on: windows-latest
-    timeout-minutes: 45
+    # It takes about two minutes (123-143 s in every release since 1.2.0).
+    # 1.4.0's first run hung with no log until it was cancelled after 45
+    # minutes; 15 still leaves room for a slow runner and the script's own
+    # 10-minute setup limit.
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read
