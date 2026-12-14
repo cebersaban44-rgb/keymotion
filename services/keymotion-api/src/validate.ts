@@ -165,3 +165,14 @@ export const ASK_FIRST = new Set([
   "PL", "PT", "RO", "SK", "SI", "ES", "SE", "IS", "LI", "NO", "CH", "GB",
   "RE", "GP", "MQ", "GF", "YT", "MF", "AX", "IC", "EA", "GI", "GG", "JE", "IM",
 ]);
+
+/** What Cloudflare says when it can't tell the country: XX (unknown), T1
+ *  (Tor), or nothing at all. */
+export const UNKNOWN_COUNTRIES: ReadonlySet<string> = new Set(["", "XX", "T1"]);
+
+/** Whether usage that is on only because of the one-time card is left out
+ *  when sent from `country`: an asking country, or one Cloudflare can't
+ *  name (the PC may well be in an asking country). */
+export function cardNotEnough(country: string): boolean {
+  return ASK_FIRST.has(country) || UNKNOWN_COUNTRIES.has(country) || !/^[A-Z]{2}$/.test(country);
+}
