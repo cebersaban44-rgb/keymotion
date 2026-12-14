@@ -1,7 +1,8 @@
 // The capture guard: while capture.mjs drives the real app, the page's calls
 // to the backend that would write to the keyboard's memory, change another
-// program's files, or open a window outside the app are refused. A step that
-// tries one fails with a clear message instead of writing.
+// program's files, send something to the server, or open a window outside
+// the app are refused. A step that tries one fails with a clear message
+// instead of writing.
 
 /** Backend commands the guard refuses (app/src-tauri/src/lib.rs). */
 export const DENY = [
@@ -42,6 +43,8 @@ export const DENY = [
   "open_windows_page",
   "open_folder",
   "games_clear_history",
+  // A survey answer goes to Keymotion's server with the device number.
+  "inbox_answer",
 ];
 
 /**

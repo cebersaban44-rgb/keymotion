@@ -5,6 +5,7 @@ import { BackgroundCard } from "../components/BackgroundCard";
 import { BackupCard, Row, secondaryButton } from "../components/BackupCard";
 import { UpdateRows } from "../components/Updates";
 import { CalibrationCard } from "../components/CalibrationCard";
+import { InboxSettings } from "../components/InboxSettings";
 import { UsageRows } from "../components/UsageConsent";
 import { Segmented } from "../components/controls";
 import { copyDiagnostics } from "../lib/diagnostics";
@@ -70,6 +71,8 @@ export function Settings() {
       </section>
 
       <BackgroundCard />
+
+      <InboxSettings />
 
       <CalibrationCard key={imports} />
 

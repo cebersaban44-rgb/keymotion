@@ -1,58 +1,19 @@
-// Your reports and our replies (plan Konu 2.5c), the "There's a reply"
-// card, and "Delete my data" (Settings › About).
+// Your reports and our replies (plan Konu 2.5c), and "Delete my data"
+// (Settings › About). A new reply also comes to the inbox, whose corner
+// card says so (components/InboxCard.tsx).
 
-import { MessageCircleReply, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { MyReports } from "../bindings/MyReports";
-import { focusFallback, useHoldPage, useReturnFocus } from "../lib/focus";
+import { useHoldPage, useReturnFocus } from "../lib/focus";
 import { useT, type MessageKey } from "../lib/i18n";
+import { useInbox } from "../lib/inbox";
 import { useApp } from "../lib/store";
 import { forgetData, myReports, repliesSeen, useUsage } from "../lib/usage";
 import { Row, secondaryButton } from "./BackupCard";
 
-/** Top right, when the hourly check found replies not shown yet. */
-export function RepliesCard() {
-  const t = useT();
-  const unseen = useUsage((s) => s.unseenReplies);
-  const open = useUsage((s) => s.openReports);
-  // Closed for these replies; a newer one brings it back.
-  const [closedAt, setClosedAt] = useState(0);
-  const closed = unseen <= closedAt;
-  return (
-    <AnimatePresence>
-      {unseen > 0 && !closed && (
-        <motion.div
-          initial={{ opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -8 }}
-          className="card pointer-events-auto flex flex-col gap-2.5 p-4 shadow-xl"
-          role="status"
-          data-replies-card
-        >
-          <div className="flex items-start gap-2.5">
-            <MessageCircleReply size={17} className="mt-0.5 shrink-0 text-signal" aria-hidden />
-            <span className="flex-1 text-[14px] font-semibold">{t("replies.card.title")}</span>
-            <button type="button" aria-label={t("reports.close")} className="text-ink-3 hover:text-ink" onClick={() => {
-                setClosedAt(unseen);
-                focusFallback();
-              }}
-            >
-              <X size={15} aria-hidden />
-            </button>
-          </div>
-          <p className="text-[13px] text-ink-2">{t("replies.card.body")}</p>
-          <button type="button" className="btn-primary self-start" onClick={() => open(true)}>
-            {t("replies.card.show")}
-          </button>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-}
-
-/** "Your reports", opened from the card or from Settings. */
+/** "Your reports", opened from a reply in the inbox or from Settings. */
 export function MyReportsDialog() {
   const t = useT();
   const locale = useApp((s) => s.locale);
@@ -166,8 +127,9 @@ export function ReportRows() {
       () => {
         setState("done");
         setAsking(false);
-        useUsage.setState({ unseenReplies: 0 });
         load().catch(console.error);
+        // Replies to the deleted reports leave the inbox too.
+        useInbox.getState().load().catch(console.error);
       },
       (e) => {
         console.error(e);

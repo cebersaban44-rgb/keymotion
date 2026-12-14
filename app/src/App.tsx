@@ -78,6 +78,8 @@ import { Screen, ScreenUploadToast } from "./pages/Screen";
 import { ScreenNotices } from "./pages/screen/Safety";
 import { Settings } from "./pages/Settings";
 import { Agents } from "./pages/Agents";
+import { Inbox } from "./pages/Inbox";
+import { startInbox } from "./lib/inbox";
 import { MyReportsDialog } from "./components/MyReports";
 import { UsageConsent } from "./components/UsageConsent";
 import { notePage } from "./lib/usage";
@@ -184,6 +186,8 @@ function useLiveScreen() {
     [],
   );
   useEffect(() => startUpdates(), []);
+  // The inbox: its count in the sidebar and the new-message card.
+  useEffect(() => startInbox(), []);
   // Whether the system gauges are on (the Lighting page says so); the
   // tray menu can switch them too.
   useEffect(() => {
@@ -395,6 +399,8 @@ export default function App() {
 
   const content = () => {
     if (page === "settings") return <Settings />;
+    // Keymotion's messages need no keyboard.
+    if (page === "inbox") return <Inbox />;
     if (!loaded) return null;
     // Tools, the screen library and the profiles work without the keyboard.
     const tool = kb ?? OFFLINE_KEYBOARD;

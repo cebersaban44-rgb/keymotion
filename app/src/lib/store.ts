@@ -20,7 +20,29 @@ export type PageId =
   | "calendar"
   | "games"
   | "agents"
+  | "inbox"
   | "settings";
+/** Every page of the app (a message's "page:<id>" button may open one);
+ *  the type checker asks for each PageId here. */
+const PAGES: Record<PageId, true> = {
+  overview: true,
+  lighting: true,
+  keymap: true,
+  macros: true,
+  screen: true,
+  profiles: true,
+  connection: true,
+  focus: true,
+  gauges: true,
+  music: true,
+  reminders: true,
+  calendar: true,
+  games: true,
+  agents: true,
+  inbox: true,
+  settings: true,
+};
+export const PAGE_IDS = Object.keys(PAGES) as PageId[];
 /** Tabs of the Screen page. */
 export type ScreenTab = "visuals" | "live";
 

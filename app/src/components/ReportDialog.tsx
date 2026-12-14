@@ -22,7 +22,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 const PAGES: PageId[] = [
   "overview", "lighting", "keymap", "macros", "screen", "profiles", "connection",
-  "focus", "gauges", "music", "reminders", "calendar", "games", "agents", "settings",
+  "focus", "gauges", "music", "reminders", "calendar", "games", "agents", "inbox", "settings",
 ];
 const OFTEN = ["once", "sometimes", "always"] as const;
 const WANTS = ["lighting", "screen", "keymap", "macros"] as const;

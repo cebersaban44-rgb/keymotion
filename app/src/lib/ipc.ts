@@ -4,7 +4,7 @@
 // uses stand-ins for the backend so the UI can be designed and tested
 // (`?mock=usb|bluetooth|bt-away|dongle|none`, `?mock=dongle&link=answering|silent|checking`, `?failSettings`, `?fw=`, `?clock=wait`, `?reset=`, `?failPart=`,
 // `?unsupported`, `?unsupported=receiver`, `?mock=newfw|old-8009`, `?mock=aa769&aa=…` (the AK980 PRO on 3.01),
-// `?mock=aa8802&aa=…` (the AK980 V2 PRO on 1.29), `?crash`, `mock-close-requested`; lib/screen.ts, live.ts,
+// `?mock=aa8802&aa=…` (the AK980 V2 PRO on 1.29), `?crash`, `mock-close-requested`, `?inbox=new|reply|empty`, `?inboxFail`; lib/screen.ts, live.ts,
 // pomodoro.ts, calendar.ts, reminders.ts and gauges.ts have their own). Every mock branch is guarded
 // by `import.meta.env.DEV`, written out at the guard itself: Vite replaces
 // it with `false` in a production build, so the mock code and its switches
@@ -61,6 +61,9 @@ import type { FeatureState } from "../bindings/FeatureState";
 import { FEATURES } from "./features";
 import type { AaReadBack } from "../bindings/AaReadBack";
 import type { AaStatus } from "../bindings/AaStatus";
+// Written in lib/inbox.ts until the backend's bindings land.
+import type { InboxChanged, InboxItem, InboxSettings, InboxState } from "./inbox";
+import { settingsShow } from "./inboxRules";
 // Generated from Rust by `cargo test` (dto.rs export_mock_geometry).
 import ak980Geometry from "../bindings/geometry-ajazz-ak980-pro.json";
 import v2ProGeometry from "../bindings/geometry-ajazz-ak980-v2-pro.json";
@@ -1059,6 +1062,196 @@ async function mockInspect(bytes: ArrayBuffer): Promise<BackupSummary> {
     sections,
     screenNew: list(b.screen, "items"),
   };
+}
+
+// ------------------------------------------------------------------- inbox
+
+const EVENT_INBOX_CHANGED = "inbox://changed";
+
+/** The inbox's messages in `lang` (the UI language), how many are unread,
+ *  and its settings. */
+export async function inboxState(lang: string): Promise<InboxState> {
+  if (import.meta.env.DEV && !inTauri) return mockInboxState();
+  return invoke<InboxState>("inbox_state", { lang });
+}
+
+/** Mark a message read or unread. */
+export async function inboxMark(id: string, read: boolean, lang: string): Promise<InboxState> {
+  if (import.meta.env.DEV && !inTauri) {
+    mockInboxItem(id).read = read;
+    return mockInboxState();
+  }
+  return invoke<InboxState>("inbox_mark", { id, read, lang });
+}
+
+/** Remove a message from this computer's inbox. */
+export async function inboxRemove(id: string, lang: string): Promise<InboxState> {
+  if (import.meta.env.DEV && !inTauri) {
+    const data = mockInboxData();
+    mockInboxItem(id);
+    data.items = data.items.filter((i) => i.id !== id);
+    return mockInboxState();
+  }
+  return invoke<InboxState>("inbox_remove", { id, lang });
+}
+
+/** Send (or change) a survey answer: the options chosen and the comment,
+ *  with the device number. Only the Send button calls this. */
+export async function inboxAnswer(id: string, options: string[], comment: string | null, lang: string): Promise<InboxState> {
+  if (import.meta.env.DEV && !inTauri) {
+    await mockDelay(500);
+    if (new URLSearchParams(location.search).has("inboxFail")) throw new Error("survey offline: test");
+    const item = mockInboxItem(id);
+    const survey = item.survey;
+    if (!survey) throw new Error("not a survey");
+    if (survey.closed) throw new Error("survey closed");
+    const known = new Set(survey.options.map((o) => o.id));
+    if (!options.length || options.some((o) => !known.has(o))) throw new Error("survey answer: unknown option");
+    if (survey.kind !== "multi" && options.length !== 1) throw new Error("survey answer: one option");
+    if (comment && comment.length > 500) throw new Error("survey answer: comment too long");
+    item.answer = { options, comment, sentMs: Date.now() };
+    item.read = true;
+    return mockInboxState();
+  }
+  return invoke<InboxState>("inbox_answer", { id, options, comment, lang });
+}
+
+/** Settings › Inbox: announcements and surveys, the Windows notification. */
+export async function inboxSettings(settings: InboxSettings): Promise<InboxSettings> {
+  if (import.meta.env.DEV && !inTauri) {
+    mockInboxData().settings = { ...settings };
+    return { ...settings };
+  }
+  return invoke<InboxSettings>("inbox_settings", { settings });
+}
+
+/** A message came, went, or was read (here or from the tray). */
+export async function onInboxChanged(cb: (change: InboxChanged) => void): Promise<UnlistenFn> {
+  if (import.meta.env.DEV && !inTauri) {
+    mockInboxListeners.add(cb);
+    return () => mockInboxListeners.delete(cb);
+  }
+  return listen<InboxChanged>(EVENT_INBOX_CHANGED, (e) => cb(e.payload));
+}
+
+// The browser stand-in: sample messages, kept in memory (read, removed,
+// answered, the settings). `?inbox=new`: an invitation comes a moment after
+// the start, with the new-message card; `?inbox=reply` (or `?reply`): a
+// reply comes then; `?inbox=empty`: no messages; `?inboxFail`: sending a
+// survey answer fails.
+const mockInboxListeners = new Set<(change: InboxChanged) => void>();
+let mockInbox: { items: InboxItem[]; settings: InboxSettings } | null = null;
+
+function mockInboxMessage(m: Partial<InboxItem> & Pick<InboxItem, "id" | "kind" | "title" | "body" | "publishedMs">): InboxItem {
+  return { important: false, expiresMs: null, read: false, actions: [], survey: null, answer: null, reportId: null, ...m };
+}
+
+function mockInboxData() {
+  if (mockInbox) return mockInbox;
+  const now = Date.now();
+  const hour = 3_600_000;
+  const day = 24 * hour;
+  const q = new URLSearchParams(location.search);
+  const later = q.get("inbox") === "new" ? "new" : q.get("inbox") === "reply" || q.has("reply") ? "reply" : null;
+  const reply = mockInboxMessage({
+    id: "reply:3:2",
+    kind: "reply",
+    title: "Reply to your report",
+    body: "Fixed: the lights now come back after saving.\n\nThe fix is in version 1.4.1. Thanks for the details, they helped us repeat it.",
+    publishedMs: now - 2 * hour,
+    actions: [{ label: "Open report", do: "report:3" }],
+    reportId: "3",
+  });
+  const items: InboxItem[] = [
+    mockInboxMessage({
+      id: "2026-12-14-next",
+      kind: "survey",
+      title: "What should come next?",
+      body: "We're choosing what to build after 1.4.0. Pick the one you would use most; a comment helps too.",
+      publishedMs: now - 5 * hour,
+      survey: {
+        question: "Which of these would you use most?",
+        kind: "single",
+        options: [
+          { id: "weather", label: "Weather on the keyboard's screen" },
+          { id: "game-lights", label: "Lighting for more games" },
+          { id: "knob-media", label: "Music controls on the knob" },
+          { id: "shared-profiles", label: "Profiles shared between computers" },
+        ],
+        comment: true,
+        closesMs: now + 7 * day,
+        closed: false,
+      },
+    }),
+    mockInboxMessage({
+      id: "2026-12-13-aula-f75-max",
+      kind: "support",
+      title: "AULA F75 Max is now supported",
+      body: "Keymotion can now drive the AULA F75 Max: lighting, key mapping and macros.\n\nUpdate Keymotion, connect the keyboard with its USB cable and open the test guide. It checks each feature with you in about ten minutes.",
+      publishedMs: now - day,
+      actions: [
+        { label: "Update", do: "update" },
+        { label: "Open the test guide", do: "guide" },
+      ],
+    }),
+    mockInboxMessage({
+      id: "2026-12-12-fw301",
+      kind: "alert",
+      important: true,
+      title: "Firmware 3.01: save with the cable connected",
+      body: "On AJAZZ firmware 3.01 a save over the 2.4 GHz receiver can stop half way, and the keyboard keeps its old lighting.\n\nUntil a fix comes, connect the USB cable before you save lighting, keys or macros.",
+      publishedMs: now - 2 * day,
+      read: true,
+      actions: [
+        { label: "Open Connection", do: "page:connection" },
+        // Hidden: not one of the project's own addresses.
+        { label: "Read more", do: "url:https://example.com/firmware-301" },
+      ],
+    }),
+    mockInboxMessage({
+      id: "2026-12-10-release-140",
+      kind: "news",
+      title: "Keymotion 1.4.0 is here",
+      body: "This version brings the inbox you are reading now, the test guide for new keyboards and support for AJAZZ firmware 3.01.\n\nThe full list of changes is on the release page.",
+      publishedMs: now - 4 * day,
+      read: true,
+      actions: [{ label: "What's new", do: "url:https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.4.0" }],
+    }),
+  ];
+  if (later !== "reply") items.unshift(reply);
+  mockInbox = { items: q.get("inbox") === "empty" ? [] : items, settings: { announcements: "on", windowsNotice: true } };
+  if (later) {
+    window.setTimeout(() => {
+      const data = mockInboxData();
+      const item =
+        later === "reply"
+          ? { ...reply, publishedMs: Date.now() }
+          : mockInboxMessage({
+              id: "2026-12-14-v2pro-invite",
+              kind: "invite",
+              title: "Help test the AK980 V2 PRO",
+              body: "Have an AJAZZ AK980 V2 PRO? The test guide opens its features one by one as you try them, and your results help everyone with this keyboard.",
+              publishedMs: Date.now(),
+              actions: [{ label: "Open the test guide", do: "guide" }],
+            });
+      data.items.unshift(item);
+      const unread = mockInboxState().unread;
+      mockInboxListeners.forEach((cb) => cb({ unread, newest: { id: item.id, kind: item.kind } }));
+    }, 2500);
+  }
+  return mockInbox;
+}
+
+function mockInboxItem(id: string): InboxItem {
+  const item = mockInboxData().items.find((i) => i.id === id);
+  if (!item) throw new Error(`no inbox message ${id}`);
+  return item;
+}
+
+function mockInboxState(): InboxState {
+  const data = mockInboxData();
+  const items = data.items.filter((i) => settingsShow(i, data.settings));
+  return structuredClone({ items, unread: items.filter((i) => !i.read).length, settings: data.settings });
 }
 
 // ---------------------------------------------------------------- profiles

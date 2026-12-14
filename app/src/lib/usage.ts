@@ -6,7 +6,6 @@
 import type { FeatureId } from "../bindings/FeatureId";
 import type { FeatureReason } from "../bindings/FeatureReason";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import type { MyReports } from "../bindings/MyReports";
 import { create } from "zustand";
 import type { UsageChoice } from "../bindings/UsageChoice";
@@ -32,8 +31,6 @@ function mockStatus(): UsageStatus {
 
 interface UsageStore {
   status: UsageStatus | null;
-  /** Replies to this PC's reports not shown yet (from the hourly check). */
-  unseenReplies: number;
   reportsOpen: boolean;
   openReports: (open: boolean) => void;
   load: () => Promise<void>;
@@ -43,9 +40,8 @@ interface UsageStore {
 
 export const useUsage = create<UsageStore>((set, get) => ({
   status: null,
-  unseenReplies: mock && new URLSearchParams(location.search).has("reply") ? 1 : 0,
   reportsOpen: false,
-  openReports: (reportsOpen) => set(reportsOpen ? { reportsOpen, unseenReplies: 0 } : { reportsOpen }),
+  openReports: (reportsOpen) => set({ reportsOpen }),
   load: async () => {
     const status = mock ? mockStatus() : await invoke<UsageStatus>("usage_status");
     set({ status });
@@ -86,10 +82,6 @@ export function noteError(key: string): void {
 export function noteFeatureOff(feature: FeatureId, reason: FeatureReason): void {
   if (mock) return;
   invoke("usage_note", { featureOff: { feature, reason } }).catch(() => {});
-}
-
-if (!mock) {
-  void listen<number>("usage://replies", (e) => useUsage.setState({ unseenReplies: e.payload }));
 }
 
 const MOCK_REPORTS: MyReports = {
