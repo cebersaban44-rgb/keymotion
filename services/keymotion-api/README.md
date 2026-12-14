@@ -89,6 +89,30 @@ node tools/inbox/sign.mjs sign doc.json > doc.sql
 pnpm exec wrangler d1 execute keymotion-api --remote --file doc.sql
 ```
 
+The document:
+
+```json
+{
+  "v": 1,
+  "kind": "inbox",
+  "issued": "2026-12-13T02:00:00Z",
+  "minVersion": null,
+  "pause": [{ "feature": "screen.picture", "models": ["ajazz-ak980-pro"], "firmware": ["1.06"], "until": "2026-12-20T00:00:00Z" }]
+}
+```
+
+`GET /v1/recognition` serves a newer copy of the app's "What AJAZZ says"
+table (`crates/kb-devices/recognition.toml` as JSON: `usb`, `codes`,
+`makers`), signed with the same key: `sign table.json --name recognition`.
+
+Both are signed with one key, so the signed text says which document it is:
+`sign.mjs` writes `"kind"` from `--name` (`inbox`, the default, or
+`recognition`), and refuses a document whose `kind` says otherwise, the
+other document's fields, or a field the app doesn't know. The app refuses a
+document of the other kind, of no kind or with an unknown field, and keeps
+the last one it took: a recognition table served as the notice list would
+otherwise read as one with no pause.
+
 ## Switches
 
 Stop taking reports (for example during abuse) and start again:
