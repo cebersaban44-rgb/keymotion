@@ -1130,6 +1130,11 @@ pub struct TrayTexts {
     #[serde(default)]
     #[ts(type = "Record<string, string>")]
     pub model_names: std::collections::BTreeMap<String, String>,
+    /// The inbox's line ("Inbox"; the unread count follows in brackets).
+    /// Without it, the backend's own word in `locale` (messages/texts.rs).
+    #[serde(default)]
+    #[ts(optional)]
+    pub inbox: Option<String>,
 }
 
 fn default_battery_low_title() -> String {
@@ -1208,6 +1213,7 @@ impl Default for TrayTexts {
             battery_empty_body: default_battery_empty_body(),
             battery_low_tooltip: default_battery_low_tooltip(),
             model_names: Default::default(),
+            inbox: None,
         }
     }
 }

@@ -11,6 +11,7 @@
 //! * the keyboard and its connection (and battery, without the cable unless
 //!   the keyboard reports it there);
 //! * Open Keymotion;
+//! * Inbox (and the unread count), which opens the window on the inbox;
 //! * Focus timer ▸ the phase and the minutes left, start / pause / resume,
 //!   skip to the next phase, stop;
 //! * Reminders ▸ the next one, on / off;
@@ -427,6 +428,8 @@ struct Facts {
     game: Option<(String, f64)>,
     /// Per-app profiles run (on and not paused).
     auto: bool,
+    /// Unread items in the inbox.
+    inbox_unread: u32,
 }
 
 /// Everything the menu shows, as text: what changed is set on its item.
@@ -438,6 +441,8 @@ struct View {
     /// The line under the keyboard's while a game session runs.
     game: Option<String>,
     open: String,
+    /// "Inbox (3)".
+    inbox: String,
     focus: String,
     focus_status: String,
     focus_toggle: String,
@@ -643,6 +648,7 @@ fn view_of(t: &TrayTexts, f: &Facts, now_ms: f64, tz: &TimeZone) -> View {
         keyboard,
         game,
         open: t.open.clone(),
+        inbox: crate::messages::texts::tray_line(&t.locale, t.inbox.as_deref(), f.inbox_unread),
         focus: t.focus.clone(),
         focus_status: focus_line.clone(),
         focus_toggle: match status {
@@ -753,6 +759,7 @@ fn facts(app: &AppHandle) -> Facts {
         update: update_line(app),
         game: app.try_state::<Arc<GamesHandle>>().and_then(|g| g.session()),
         auto: app.try_state::<Arc<crate::autoprofile::AutoProfiles>>().and_then(|a| a.running()).unwrap_or(false),
+        inbox_unread: app.try_state::<Arc<crate::messages::Inbox>>().map(|i| i.unread(crate::now_ms())).unwrap_or(0),
         keyboard: keyboard_line(app),
         pomodoro: app.try_state::<Arc<PomodoroHandle>>().and_then(|p| p.state().ok()),
         reminders: app
@@ -790,6 +797,7 @@ struct Items {
     /// Under the keyboard's line while a game session runs.
     game: MenuItem<Wry>,
     open: MenuItem<Wry>,
+    inbox: MenuItem<Wry>,
     focus: Submenu<Wry>,
     focus_status: MenuItem<Wry>,
     focus_toggle: MenuItem<Wry>,
@@ -856,6 +864,7 @@ fn build(app: &AppHandle, v: &View) -> tauri::Result<(Menu<Wry>, Items)> {
     let profiles = Submenu::with_items(app, menu_text(&v.profiles_label), true, &refs)?;
     let keyboard = item(app, "keyboard", &v.keyboard, false)?;
     let open = item(app, "open", &v.open, true)?;
+    let inbox = item(app, "inbox", &v.inbox, true)?;
     let quit = item(app, "quit", &v.quit, true)?;
     let update = item(app, "update", v.update.as_deref().unwrap_or_default(), true)?;
     let update_sep = PredefinedMenuItem::separator(app)?;
@@ -865,6 +874,7 @@ fn build(app: &AppHandle, v: &View) -> tauri::Result<(Menu<Wry>, Items)> {
         &[
             &keyboard,
             &open,
+            &inbox,
             &PredefinedMenuItem::separator(app)?,
             &focus,
             &reminders,
@@ -891,6 +901,7 @@ fn build(app: &AppHandle, v: &View) -> tauri::Result<(Menu<Wry>, Items)> {
             keyboard,
             game,
             open,
+            inbox,
             focus,
             focus_status,
             focus_toggle,
@@ -944,6 +955,7 @@ fn apply(app: &AppHandle, items: &mut Items, old: &View, new: &View) -> tauri::R
     }
     text!(items.keyboard, keyboard);
     text!(items.open, open);
+    text!(items.inbox, inbox);
     text!(items.focus, focus);
     text!(items.focus_status, focus_status);
     text!(items.focus_toggle, focus_toggle);
@@ -992,6 +1004,7 @@ fn focus_control(app: &AppHandle, action: PomodoroAction) {
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => show_main(app),
+        "inbox" => crate::messages::open_inbox(app),
         "update" => {
             if let Some(updates) = app.try_state::<Arc<Updates>>() {
                 updates.open_dialog();
@@ -1219,6 +1232,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
         EVENT_UPDATE,
         EVENT_GAMES,
         crate::autoprofile::EVENT_AUTO_PROFILE,
+        crate::messages::EVENT_CHANGED,
     ] {
         let app = app.clone();
         app.clone().listen_any(event, move |_| refresh(&app));
@@ -1399,9 +1413,19 @@ mod tests {
             update: None,
             game: None,
             auto: false,
+            inbox_unread: 0,
         };
         let v = view_of(&t, &f, now, &tz);
         assert_eq!(v.keyboard, "AJAZZ AK980 PRO · Bluetooth · battery 80%");
+        // The inbox's line: the backend's word in the UI language until the
+        // UI sends its own, and the unread count.
+        assert_eq!(v.inbox, "Gelen kutusu");
+        f.inbox_unread = 3;
+        assert_eq!(view_of(&t, &f, now, &tz).inbox, "Gelen kutusu (3)");
+        let mut own = t.clone();
+        own.inbox = Some("Kutu".into());
+        assert_eq!(view_of(&own, &f, now, &tz).inbox, "Kutu (3)");
+        f.inbox_unread = 0;
         // On another channel, asleep or off: said so, without an old reading.
         if let Some(k) = f.keyboard.as_mut() {
             k.connected = false;
