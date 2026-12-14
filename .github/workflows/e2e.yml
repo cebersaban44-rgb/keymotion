@@ -5,9 +5,11 @@
 # the runner, and the app refuses to start the simulator in a release build.
 #
 # Pull requests run the short set. Every merge into develop and the nightly
-# run take every scenario, including a report sent to the staging Worker and
-# deleted again. (GitHub runs schedules from the default branch only, `main`,
-# so before a release the merges into develop are what run the full set.)
+# run take every scenario, including a report and a survey answer sent to the
+# staging Worker and deleted again (the survey needs the staging Worker's
+# test messages: services/keymotion-api/README.md, "The end-to-end fixture").
+# (GitHub runs schedules from the default branch only, `main`, so before a
+# release the merges into develop are what run the full set.)
 #
 # Actions are pinned to commit SHAs, as in ci.yml.
 name: End-to-end

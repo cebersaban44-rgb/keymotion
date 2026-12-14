@@ -224,6 +224,7 @@ export function Segmented<T extends string>({
           lang={o.lang}
           disabled={disabled}
           onClick={() => onChange(o.value)}
+          data-value={o.value}
         >
           {o.icon}
           {o.label}

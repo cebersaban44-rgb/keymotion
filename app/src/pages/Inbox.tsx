@@ -428,7 +428,7 @@ function Survey({ item, survey }: { item: InboxItem; survey: InboxSurvey }) {
         </div>
       </fieldset>
       {invalid && (
-        <p id={`${id}-err`} role="alert" className="text-[13px] text-danger">
+        <p id={`${id}-err`} role="alert" className="text-[13px] text-danger" data-inbox-survey-invalid>
           {t("inbox.survey.choose")}
         </p>
       )}
