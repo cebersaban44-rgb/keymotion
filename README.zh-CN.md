@@ -67,7 +67,7 @@
 | **连接** | 通过 USB 数据线更改设置；保存的内容通过 2.4G 和蓝牙也有效 |
 | **隐私** | 从不发送你按下的按键、输入的文字、文件或窗口名称 · 使用数据：在欧盟、欧洲经济区、瑞士和英国先征求你的同意，在其他地区告知一次后开启，一个开关即可关闭 · [隐私政策](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/privacy/) |
 | **官方？** | 不是。独立项目，与黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 或其他任何品牌均无关联 |
-| **帮助** | 在应用中：**设置 › 关于 › 报告问题** · [问答](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) · [使用指南](https://cebersaban44-rgb.github.io/keymotion/zh-cn/) · [供 AI 助手使用：llms.txt](https://cebersaban44-rgb.github.io/keymotion/llms.txt)（英文） |
+| **帮助** | 在应用中：**设置 › 关于 › 报告问题**；回复和消息会进入应用的**收件箱** · [问答](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) · [使用指南](https://cebersaban44-rgb.github.io/keymotion/zh-cn/) · [供 AI 助手使用：llms.txt](https://cebersaban44-rgb.github.io/keymotion/llms.txt)（英文） |
 
 ## 支持哪些键盘？
 

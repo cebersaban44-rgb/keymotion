@@ -120,16 +120,18 @@ In **Settings**, under **About**, **Data folder** and **Log files** open them. K
 
 ## Does Keymotion send data anywhere?
 
-Yes, for six things only, and never the keys you press or what you type:
+Yes, for eight things only, and never the keys you press or what you type:
 
 - **Usage data**, once a day: which features were used, which errors came up and which keyboards were seen, with a device number that has no name in it. In the EU, the EEA, Switzerland and the UK Keymotion asks first; elsewhere it's on after a card has told you once. **Send usage data** in **Settings**, under **About**, turns it off.
 - **A report**, only when you press **Send** in the report window. It goes to Keymotion's own service.
+- **A survey answer**, only when you press **Send** under a survey in the **Inbox**: the answer you chose and your comment, with your device number. Answers are kept for 365 days, and **Delete my data** in **Settings**, under **About**, deletes them.
 - **Keymotion's notice list**, twice a day: a small file signed by Keymotion that can pause a feature on keyboards where we found a problem, or ask you to update. Reading it sends nothing about you.
+- **The inbox's list of messages**, every 6 hours: the same list for everyone, signed by Keymotion. Reading it sends nothing about you; your computer picks the messages meant for it.
 - **Our replies**: while you have a recent report, Keymotion asks once an hour whether we replied.
 - **The calendars you add**, every 15 minutes.
 - **The update check**, once a day: Keymotion's update service first, GitHub directly if that can't be reached.
 
-There's no account. Usage data and in-app reports came with Keymotion 1.4.0; versions up to 1.3.1 sent no usage data. Details are in the [privacy policy](/keymotion/about/privacy/#usage-data).
+There's no account. Usage data, in-app reports and the inbox with its surveys came with Keymotion 1.4.0; versions up to 1.3.1 sent no usage data. Details are in the [privacy policy](/keymotion/about/privacy/#usage-data).
 
 ## Codex asks me to approve new hooks. Should I?
 
@@ -147,7 +149,7 @@ If you've already uninstalled it, install Keymotion again and remove the connect
 
 Keymotion is made for keyboards from AJAZZ, AULA, EPOMAKER and other brands that use the same SONiX platform. Plug yours in with the USB cable: Keymotion recognizes the keyboard and turns on the features that are ready for it. If the keyboard is new to Keymotion, a short [test guide](/keymotion/help/keyboards/#the-test-guide) saves a backup first, then turns the features on one by one.
 
-If Keymotion doesn't recognize your keyboard yet, it sends nothing to it and shows **We don't know this keyboard yet**. Click **Send details**, tick **Tell me when my keyboard is supported** if you like, and press **Send**; no GitHub account is needed. We add the support with those details and, if you ticked the box, let you know when your keyboard is supported. Keymotion writes nothing to a keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. See [Your keyboard](/keymotion/help/keyboards/).
+If Keymotion doesn't recognize your keyboard yet, it sends nothing to it and shows **We don't know this keyboard yet**. Click **Send details**, tick **Tell me when my keyboard is supported** if you like, and press **Send**; no GitHub account is needed. We add the support with those details and, if you ticked the box, let you know in the app's **Inbox** when your keyboard is supported. Keymotion writes nothing to a keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. See [Your keyboard](/keymotion/help/keyboards/).
 
 ## Is the AJAZZ AK980 V2 the same as the AK980 PRO?
 
@@ -170,7 +172,7 @@ What to know on firmware 3.01:
 
 ## My keyboard isn't recognized any more
 
-If Keymotion no longer recognizes a keyboard, after a firmware update for example, it sends nothing to it and shows **We don't know this keyboard yet** with **Send details**. Click it: the report window shows the keyboard's details, and **Send** sends them to the project; those details are what we need to support it. Tick **Tell me when my keyboard is supported** to hear from us when it is. If it can't be sent, **Copy** and **Open on GitHub** are there. Nothing is written to the keyboard.
+If Keymotion no longer recognizes a keyboard, after a firmware update for example, it sends nothing to it and shows **We don't know this keyboard yet** with **Send details**. Click it: the report window shows the keyboard's details, and **Send** sends them to the project; those details are what we need to support it. Tick **Tell me when my keyboard is supported** to hear from us in the **Inbox** when it is. If it can't be sent, **Copy** and **Open on GitHub** are there. Nothing is written to the keyboard.
 
 If Keymotion still recognizes the keyboard but says its firmware hasn't been tested, it keeps working and asks you before saving to the keyboard. See [Can Keymotion break my keyboard?](#can-keymotion-break-my-keyboard)
 
@@ -186,8 +188,12 @@ I made Keymotion with Claude, an AI coding assistant. Claude wrote most of the c
 
 Yes. Keymotion is free and open source, under the MIT or Apache 2.0 license, at your choice. There's no account and nothing to buy. The source code is on [GitHub](https://github.com/cebersaban44-rgb/keymotion).
 
+## How do you tell me about updates, supported keyboards and surveys?
+
+In the app's **Inbox**, at the bottom of the sidebar just above **Settings**. Replies to your reports, news that your keyboard is supported, announcements and surveys arrive there, signed by Keymotion, and a number beside **Inbox** counts the ones you haven't read. **Announcements and surveys** in **Settings**, under **Inbox**, can be **On**, **Important only** or **Off**; replies, news about supported keyboards and important notices always come. See [Inbox](/keymotion/guide/inbox/). A new version of Keymotion itself is announced by the update check, as described under [Updates](/keymotion/guide/settings/#updates).
+
 ## How do I report a problem?
 
-Open **Settings**. Under **About**, next to **Feedback**, click **Report a problem**. A window takes you through four steps: what happened, in your words (optional); everything that will be sent, in full; an e-mail address if you also want our reply by e-mail (optional); and **Send**. The report goes to Keymotion's own service, so no GitHub account is needed, and nothing is sent until you press **Send**. Our reply appears in Keymotion. If the report can't be sent, **Try again**, **Copy** and **Open on GitHub** are there. See [Settings](/keymotion/guide/settings/#report-a-problem).
+Open **Settings**. Under **About**, next to **Feedback**, click **Report a problem**. A window takes you through four steps: what happened, in your words (optional); everything that will be sent, in full; an e-mail address if you also want our reply by e-mail (optional); and **Send**. The report goes to Keymotion's own service, so no GitHub account is needed, and nothing is sent until you press **Send**. Our reply arrives in Keymotion's [Inbox](/keymotion/guide/inbox/). If the report can't be sent, **Try again**, **Copy** and **Open on GitHub** are there. See [Settings](/keymotion/guide/settings/#report-a-problem).
 
 For questions, use [Questions and help](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a). Please report security problems privately, with [the private report form](https://github.com/cebersaban44-rgb/keymotion/security/advisories/new).
