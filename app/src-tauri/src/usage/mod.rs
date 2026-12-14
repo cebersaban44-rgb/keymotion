@@ -456,6 +456,11 @@ impl Usage {
         Ok((out, unseen))
     }
 
+    /// The newest reply already seen (its time).
+    pub fn replies_seen_at(&self) -> Option<String> {
+        self.lock().state.replies_seen_at.clone()
+    }
+
     /// The replies up to `at` (the newest shown) were seen.
     pub fn replies_seen(&self, at: &str) {
         let mut inner = self.lock();
@@ -628,11 +633,13 @@ impl Stopwatch {
 
 /// Count the day and send the finished ones: a minute after start, then
 /// every hour. `keyboard` notes what is connected now (the keyboards seen
-/// and their feature map, so a new day hears them too).
+/// and their feature map, so a new day hears them too). `on_replies` gets
+/// this PC's reports and replies, and how many replies weren't seen yet,
+/// each time they are read.
 pub fn spawn_sender(
     usage: std::sync::Arc<Usage>,
     keyboard: impl Fn(&mut Tally) + Send + 'static,
-    on_replies: impl Fn(u32) + Send + 'static,
+    on_replies: impl Fn(&[MyReport], u32) + Send + 'static,
 ) {
     let spawned = std::thread::Builder::new().name("usage".into()).spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(60));
@@ -655,8 +662,7 @@ pub fn spawn_sender(
             // the user asked for them by sending a report).
             if usage.asks_replies(now_ms) {
                 match usage.my_reports(|body| client::post_json("/v1/inbox/mine", body)) {
-                    Ok((_, unseen)) if unseen > 0 => on_replies(unseen),
-                    Ok(_) => {}
+                    Ok((reports, unseen)) => on_replies(&reports, unseen),
                     Err(e) => tracing::debug!("usage: replies not read ({e})"),
                 }
             }

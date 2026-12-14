@@ -86,9 +86,16 @@ pub struct Tally {
     /// Test guide steps answered (Konu 4.5): the feature and
     /// `<keyboard>:<step>:<result>`.
     pub guide_steps: BTreeSet<(FeatureId, String)>,
+    /// The inbox (gelen-kutusu §3): a message opened, a button pressed on
+    /// one, a survey answered; each with the message's id (`reply` for a
+    /// reply to a report, whose id names the report).
+    pub inbox: BTreeSet<(String, String)>,
     /// Parts of the finished day already sent (a later try starts after them).
     pub sent_chunks: u32,
 }
+
+/// The inbox's events.
+pub const INBOX_EVENTS: [&str; 3] = ["inbox.open", "inbox.action", "survey.answer"];
 
 /// Values the Worker takes: letters, digits and `. _ : - /`, 1–80 long.
 pub fn short_value(s: &str) -> Option<String> {
@@ -201,6 +208,16 @@ impl Tally {
         }
     }
 
+    /// An inbox event ([`INBOX_EVENTS`]) about the message `value`.
+    pub fn note_inbox(&mut self, name: &str, value: &str) {
+        let Some(name) = INBOX_EVENTS.iter().find(|n| **n == name) else { return };
+        if let Some(v) = short_value(value) {
+            if self.inbox.len() < 40 {
+                self.inbox.insert((name.to_string(), v));
+            }
+        }
+    }
+
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         *self == Tally::new(&self.day)
@@ -248,6 +265,7 @@ impl Tally {
         out.extend(self.feature_map.iter().filter_map(|(f, v)| with_feature("feature-map", f, v)));
         out.extend(self.feature_off.iter().filter_map(|(f, r)| with_feature("feature-off", f, r.as_str())));
         out.extend(self.guide_steps.iter().filter_map(|(f, v)| with_feature("guide-step", f, v)));
+        out.extend(self.inbox.iter().filter_map(|(name, v)| Event::value(name, v)));
         out
     }
 }
@@ -315,6 +333,35 @@ mod tests {
         );
         let back: Tally = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
         assert_eq!(back, t, "a saved day with them reads back");
+    }
+
+    #[test]
+    fn inbox_events_carry_the_message_id() {
+        let mut t = Tally::new("2026-12-15");
+        t.note_inbox("inbox.open", "2026-12-15-tip-profiles");
+        t.note_inbox("inbox.open", "2026-12-15-tip-profiles");
+        t.note_inbox("inbox.action", "reply");
+        t.note_inbox("survey.answer", "2026-12-16-survey");
+        t.note_inbox("inbox.deleted", "x");
+        t.note_inbox("inbox.open", "has a space");
+        t.note_inbox("inbox.open", &"a".repeat(81));
+        let e = t.events();
+        let got: Vec<_> = e.iter().skip(1).map(|e| (e.name.as_str(), e.value.as_deref().unwrap())).collect();
+        assert_eq!(
+            got,
+            [
+                ("inbox.action", "reply"),
+                ("inbox.open", "2026-12-15-tip-profiles"),
+                ("survey.answer", "2026-12-16-survey")
+            ],
+            "once a day each, known names only, values the Worker takes"
+        );
+        for i in 0..50 {
+            t.note_inbox("inbox.open", &format!("m{i}"));
+        }
+        assert_eq!(t.inbox.len(), 40);
+        let back: Tally = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+        assert_eq!(back, t);
     }
 
     #[test]

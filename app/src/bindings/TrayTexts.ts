@@ -94,4 +94,9 @@ batteryLowTooltip: string,
  * models sold under another name there (Chinese: 黑爵 AK980 V2（带屏版）).
  * A model not listed keeps its model file's name.
  */
-modelNames: Record<string, string>, };
+modelNames: Record<string, string>, 
+/**
+ * The inbox's line ("Inbox"; the unread count follows in brackets).
+ * Without it, the backend's own word in `locale` (messages/texts.rs).
+ */
+inbox?: string, };

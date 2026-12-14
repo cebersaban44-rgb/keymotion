@@ -10,12 +10,12 @@
 //! every 12 hours, whatever the usage data switch says: the request carries
 //! nothing about the user, and the app filters the document itself.
 //!
-//! The recognition table (recognition.rs) is signed with the same key, so
-//! every signed document says which one it is (`"kind"`, written by
-//! sign.mjs from `--name`): one of another kind, of none, or holding the
-//! other kind's fields is refused like a bad signature. A recognition table
-//! taken for this document would read as one with no pause, and lift every
-//! pause.
+//! The recognition table (recognition.rs) and the message list (messages/)
+//! are signed with the same key, so every signed document says which one it
+//! is (`"kind"`, written by sign.mjs from `--name`): one of another kind, of
+//! none, or holding another kind's fields is refused like a bad signature. A
+//! recognition table or a message list taken for this document would read
+//! as one with no pause, and lift every pause.
 
 use kb_features::FeatureId;
 use serde::{Deserialize, Serialize};
@@ -23,16 +23,21 @@ use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
 /// tools/inbox/sign.mjs `pubkey` (SPKI, base64).
-const PUBLIC_KEY: &str = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELZxveQD8k9NTZaMdejbnIn3u0elwZqMidrrd1lXRKB+tLFoXybktOMzsQAgWjN/WTDVC5e6z9qr8z+wuF9z5Hw==";
+pub(crate) const PUBLIC_KEY: &str = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELZxveQD8k9NTZaMdejbnIn3u0elwZqMidrrd1lXRKB+tLFoXybktOMzsQAgWjN/WTDVC5e6z9qr8z+wuF9z5Hw==";
 const FILE: &str = "inbox.json";
 
-/// The `kind` of the notice list and of the recognition table.
+/// The `kind` of the notice list, of the recognition table and of the
+/// message list.
 pub(crate) const KIND_INBOX: &str = "inbox";
 pub(crate) const KIND_RECOGNITION: &str = "recognition";
-/// The top-level fields only the notice list holds, and only the
-/// recognition table (sign.mjs `FIELDS`).
-const INBOX_FIELDS: [&str; 2] = ["pause", "minVersion"];
-const RECOGNITION_FIELDS: [&str; 3] = ["usb", "codes", "makers"];
+pub(crate) const KIND_MESSAGES: &str = "messages";
+/// The top-level fields only one kind holds (sign.mjs `FIELDS`): a document
+/// holding another kind's is refused.
+const KIND_FIELDS: [(&str, &[&str]); 3] = [
+    (KIND_INBOX, &["pause", "minVersion"]),
+    (KIND_RECOGNITION, &["usb", "codes", "makers"]),
+    (KIND_MESSAGES, &["messages"]),
+];
 
 /// One pause: a feature's writes, on some models and firmware, until a time.
 /// A field this version doesn't know is left out rather than refused: each
@@ -108,7 +113,7 @@ pub(crate) struct SignedText {
 }
 
 /// Whether a signed document is of kind `want`: it says so (sign.mjs writes
-/// `"kind"` from `--name`) and holds none of the other kind's fields.
+/// `"kind"` from `--name`) and holds none of another kind's fields.
 /// Checked before anything else is read from it. Other fields are the
 /// reader's, which leaves out what it doesn't know.
 pub(crate) fn check_kind(body: &str, want: &str) -> Result<(), String> {
@@ -119,9 +124,9 @@ pub(crate) fn check_kind(body: &str, want: &str) -> Result<(), String> {
         None | Some(Value::Null) => return Err(format!("a document that names no kind, not \"{want}\"")),
         Some(k) => return Err(format!("a document of kind {k}, not \"{want}\"")),
     }
-    let foreign: &[&str] = if want == KIND_INBOX { &RECOGNITION_FIELDS } else { &INBOX_FIELDS };
-    match foreign.iter().find(|f| head.contains_key(**f)) {
-        Some(f) => Err(format!("a \"{want}\" document holding \"{f}\", a field of the other kind")),
+    let foreign = KIND_FIELDS.iter().filter(|(kind, _)| *kind != want).flat_map(|(_, fields)| fields.iter());
+    match foreign.into_iter().find(|f| head.contains_key(**f)) {
+        Some(f) => Err(format!("a \"{want}\" document holding \"{f}\", a field of another kind")),
         None => Ok(()),
     }
 }
@@ -314,6 +319,9 @@ mod tests {
             r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","usb":[]}"#,
             r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","pause":[],"codes":[]}"#,
             r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","makers":null}"#,
+            // ... or the message list's.
+            r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","messages":[]}"#,
+            r#"{"v":1,"kind":"messages","issued":"2026-12-13T02:00:00Z","messages":[]}"#,
             r#"{"v":2,"kind":"inbox","issued":"2026-12-13T02:00:00Z"}"#,
         ] {
             assert!(read(body).is_err(), "{body}");
