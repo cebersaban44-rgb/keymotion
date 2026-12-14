@@ -1,0 +1,12 @@
+• Inbox: replies to your reports, news that your keyboard is supported, announcements and surveys now wait in one place in the app.
+• AK980 PRO over its 2.4 GHz receiver: the battery level, firmware version, clock and lighting effects now work through the receiver.
+• Bluetooth, clearly: Keymotion says when the keyboard is paired but not connected, and what still works.
+• Keyboard settings: sleep time and key response speed, saved on the keyboard.
+• Keyboards new to Keymotion open one step at a time through the test guide, after a backup. Cards for a new keyboard or firmware offer Send details.
+• Report a problem in four steps, no GitHub account needed. Settings › About lists your reports with our replies; Delete my data deletes them from the server.
+• Usage data: once a day, which features were used and which errors came up, with a device number that doesn't know your name. In the EU, the EEA, Switzerland and the UK, Keymotion asks first; elsewhere a card tells you once, with Turn off sending.
+• AJAZZ AK980 V2 PRO: Keymotion now works with it over the USB cable.
+• Low battery warnings at 15% and 5%, and music mode can follow a sound output you choose.
+• A safety switch: a notice list signed by Keymotion can pause a feature where we found a problem, but never turn anything on.
+• Fixes for macros, error messages, screen readers and firmware 3.01.
+• Thanks to Extrautior for the 2.4 GHz measurements and to MrFancyBugg for the AK980 V2 PRO's details.

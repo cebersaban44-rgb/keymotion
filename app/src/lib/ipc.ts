@@ -115,7 +115,7 @@ export async function refreshKeyboards(): Promise<void> {
 }
 
 export async function getUiEnvironment(): Promise<UiEnvironment> {
-  if (import.meta.env.DEV && !inTauri) return { appVersion: "0.1.0-dev", mica: false, osBuild: 0 };
+  if (import.meta.env.DEV && !inTauri) return { appVersion: __APP_VERSION__, mica: false, osBuild: 0 };
   return invoke<UiEnvironment>("ui_environment");
 }
 
@@ -776,7 +776,7 @@ export async function getDiagnostics(language: string, context?: string): Promis
     return [
       "Keymotion diagnostics",
       `Created: ${new Date().toISOString().replace(/\.\d{3}Z$/, "Z")}`,
-      "App version: 0.1.0",
+      `App version: ${__APP_VERSION__}`,
       "Windows: Windows 11 Home 25H2 (build 26200.7171)",
       "WebView2: 142.0.3595.80",
       `UI language: ${language}${what}`,
@@ -822,7 +822,7 @@ export async function crashPending(): Promise<CrashNote | null> {
     if (!new URLSearchParams(location.search).has("crash")) return null;
     return {
       name: "crash-2026-11-12-101500.txt",
-      text: "Crash note\nVersion: 0.1.0-dev\nTime: 2026-11-12T10:15:00+03:00\nThread: device-actor\nLocation: src\\device.rs:812:9\nMessage: browser preview crash\n",
+      text: `Crash note\nVersion: ${__APP_VERSION__}\nTime: 2026-11-12T10:15:00+03:00\nThread: device-actor\nLocation: src\\device.rs:812:9\nMessage: browser preview crash\n`,
     };
   }
   return invoke<CrashNote | null>("crash_pending");
@@ -949,16 +949,16 @@ export async function unsupportedReport(id: string): Promise<string> {
     if (ak980 && id === ak980.id) {
       const [vid, pid] = id.split(":");
       const pages = ak980.pages.map((p, i) => `  ${i + 1}. usage page 0x${p}, usage 0x0001, interface ${i}`);
-      return `Keymotion keyboard support request\nApp version: 0.1.0-dev\n\nKeyboard: AK980 PRO\nMaker: SONiX\nUSB ids: VID ${vid}, PID ${pid}, release 0x${ak980.release}\nConnection: USB\n\nCollections (${pages.length}):\n${pages.join("\n")}\n`;
+      return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\n\nKeyboard: AK980 PRO\nMaker: SONiX\nUSB ids: VID ${vid}, PID ${pid}, release 0x${ak980.release}\nConnection: USB\n\nCollections (${pages.length}):\n${pages.join("\n")}\n`;
     }
     const receiver = MOCK_RECEIVER.find((k) => k.id === id);
     if (receiver) {
       // As the backend notes it (diagnostics.rs `keyboard_details`).
       const [vid, pid] = id.split(":");
       const note = looksLikeReceiver(receiver) ? " (looks like a 2.4 GHz receiver)" : "";
-      return `Keymotion keyboard support request\nApp version: 0.1.0-dev\nWindows: Windows 11 Home 25H2 (build 26200.7171)\n\nKeyboard: ${receiver.name}${note}\nMaker: SONiX\nUSB ids: VID ${vid}, PID ${pid}, release 0x0100\nConnection: USB\n\nCollections (2):\n  1. usage page 0x0001, usage 0x0006 (keyboard), interface 0\n     descriptor, 4 bytes:\n     05 01 09 06\n  2. usage page 0x000C, usage 0x0001, interface 1\n     descriptor, 4 bytes:\n     05 0C 09 01\n`;
+      return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\nWindows: Windows 11 Home 25H2 (build 26200.7171)\n\nKeyboard: ${receiver.name}${note}\nMaker: SONiX\nUSB ids: VID ${vid}, PID ${pid}, release 0x0100\nConnection: USB\n\nCollections (2):\n  1. usage page 0x0001, usage 0x0006 (keyboard), interface 0\n     descriptor, 4 bytes:\n     05 01 09 06\n  2. usage page 0x000C, usage 0x0001, interface 1\n     descriptor, 4 bytes:\n     05 0C 09 01\n`;
     }
-    return `Keymotion keyboard support request\nApp version: 0.1.0-dev\n\nKeyboard: SONiX AK820 PRO\nUSB ids: ${id}\n\nCollections (1):\n  1. usage page 0x0001, usage 0x0006 (keyboard)\n     descriptor, 4 bytes:\n     05 01 09 06\n`;
+    return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\n\nKeyboard: SONiX AK820 PRO\nUSB ids: ${id}\n\nCollections (1):\n  1. usage page 0x0001, usage 0x0006 (keyboard)\n     descriptor, 4 bytes:\n     05 01 09 06\n`;
   }
   return invoke<string>("unsupported_report", { id });
 }
@@ -976,7 +976,7 @@ export async function openFolder(folder: AppFolder): Promise<void> {
 export async function exportBackup(withAddresses: boolean, fileName: string): Promise<BackupExported> {
   if (import.meta.env.DEV && !inTauri) {
     const lighting = await lightingLoad();
-    const backup = { kind: "kb-backup", version: 1, createdMs: Date.now(), appVersion: "0.1.0-dev", lighting };
+    const backup = { kind: "kb-backup", version: 1, createdMs: Date.now(), appVersion: __APP_VERSION__, lighting };
     const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: `${fileName}.json` });
     a.click();
@@ -1338,7 +1338,7 @@ export async function exportProfile(id: string, fileName: string): Promise<Backu
     const p = mockProfiles().find((x) => x.id === id);
     if (!p) throw new Error("unknown profile");
     const profile = { name: p.name, lighting: p.lighting, keymap: p.keymap, macros: p.macros, screen: p.screen };
-    const file = { kind: "keymotion-profile", version: 1, createdMs: Date.now(), appVersion: "0.1.0-dev", profile };
+    const file = { kind: "keymotion-profile", version: 1, createdMs: Date.now(), appVersion: __APP_VERSION__, profile };
     const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: `${fileName}.json` });
     a.click();

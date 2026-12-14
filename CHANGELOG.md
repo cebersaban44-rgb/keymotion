@@ -14,6 +14,10 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-14
+
+Keymotion now has an inbox for our replies, news and surveys. It works with the AK980 PRO over its 2.4 GHz receiver, and with the AJAZZ AK980 V2 PRO over the USB cable. A keyboard new to Keymotion opens one feature at a time through the test guide, and reporting a problem no longer needs a GitHub account.
+
 ### Added
 
 - **The AK980 PRO over its 2.4 GHz receiver:** Keymotion now asks the
@@ -22,10 +26,10 @@ are only on GitHub. A change that concerns only one of them says so.
   dot once it answers, **no answer** when it is turned off, too far away or
   set to another connection. Keymotion asks again by itself when the
   keyboard connects. While it answers, you see its battery level, read
-  every minute, and its firmware version, and the keyboard clock and the
+  as it connects or wakes and then once an hour, and its firmware version, and the keyboard clock and the
   lighting effects work through the receiver too: **Sync now** and **Sync on
   connect** on the Connection page, and **Save to keyboard** on the Lighting
-  page's Effects tab. Both were checked on our own keyboard. Per-key colors,
+  page's Effects tab.  Per-key colors,
   key mapping, macros, the screen and live lights still need the USB cable.
   Thanks to [@Extrautior](https://github.com/Extrautior),
   whose 2.4 GHz measurements (pull request #242) were the starting point;
@@ -144,9 +148,8 @@ are only on GitHub. A change that concerns only one of them says so.
   mapping on both layers, macros, pictures on the screen, the clock and the
   battery level. As on every keyboard new to Keymotion, its writes stay
   locked until the test guide opens them (above), and Keymotion takes the
-  same care as on firmware 3.01: a backup before it can write, the
-  **Untested firmware** question before the first write of a session, and
-  every save read back.
+  same care as on firmware 3.01: a backup before it can write
+  and every save read back.
   If the keyboard doesn't say how many frames its screen takes, Keymotion
   uploads still pictures only; if it says it is waiting for a firmware
   update, Keymotion only reads it.
@@ -171,10 +174,9 @@ are only on GitHub. A change that concerns only one of them says so.
   keyboard's connection switch, if it has one, to USB; the welcome page adds
   where it is on the AK980 PRO, and the drawing under it is now **Connection
   switch**.
-- **Keyboards new to Keymotion open through the test guide:** keyboards on
-  AJAZZ's newer firmware and the AK980 V2 PRO no longer carry the **In beta**
-  mark on the Overview and the **Connection** page; the test guide opens what
-  Keymotion does with them, one feature at a time. With no keyboard
+- **Keyboards new to Keymotion open through the test guide:** keyboards on AJAZZ's newer firmware and the AK980 V2 PRO now open like
+  every keyboard new to Keymotion: the test guide opens what Keymotion does
+  with them, one feature at a time. With no keyboard
   connected, the welcome page shows **Keyboards**: AJAZZ, AULA, EPOMAKER and
   other brands on the same platform; **About your keyboard** opens the page
   on plugging yours in.
@@ -756,7 +758,8 @@ The first release. It supports the AJAZZ AK980 PRO on Windows.
   something goes wrong, the supported keyboards and the ones that could come
   next, and pages for developers. Settings › About opens it.
 
-[Unreleased]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.3.1...develop
+[Unreleased]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.4.0...develop
+[1.4.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.4.0
 [1.3.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.1
 [1.3.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.0
 [1.2.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.2.1

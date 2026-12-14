@@ -12,6 +12,10 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ## [Yayımlanmamış]
 
+## [1.4.0] - 2026-12-14
+
+Keymotion'da artık cevaplarımız, haberler ve anketler için bir gelen kutusu var. Uygulama AK980 PRO'yla 2.4 GHz alıcısı üzerinden, AJAZZ AK980 V2 PRO'yla da USB kablosuyla çalışıyor. Keymotion için yeni bir klavye deneme rehberiyle özellik özellik açılıyor; sorun bildirmek için de artık GitHub hesabı gerekmiyor.
+
 ### Eklenenler
 
 - **AK980 PRO'nun 2.4 GHz alıcısıyla:** Keymotion artık alıcı üzerinden
@@ -19,11 +23,10 @@ ilgilendiren bir değişiklik bunu belirtir.
   Bağlantı sayfası bunu gösteriyor: klavye yanıt verince yeşil noktayla
   **2.4 GHz alıcı**, kapalıyken, uzaktayken ya da başka bir bağlantıdayken
   **yanıt yok**. Klavye bağlanınca Keymotion kendiliğinden yeniden soruyor.
-  Klavye yanıt verirken pil düzeyi (dakikada bir okunur) ve klavye yazılımının
+  Klavye yanıt verirken pil düzeyi (bağlanınca ya da uyanınca, sonra saatte bir okunur) ve klavye yazılımının
   sürümü görünüyor; klavye saati ve ışık efektleri de alıcı üzerinden
   çalışıyor: Bağlantı sayfasında **Şimdi eşitle** ve **Bağlanınca eşitle**,
-  Işıklar sayfasının Efektler sekmesinde **Klavyeye kaydet**. İkisi de kendi
-  klavyemizde denendi. Tuş başına renk, tuş atama, makrolar, ekran ve canlı
+  Işıklar sayfasının Efektler sekmesinde **Klavyeye kaydet**.  Tuş başına renk, tuş atama, makrolar, ekran ve canlı
   ışıklar için yine USB kablosu gerekiyor. 2.4 GHz ölçümleriyle
   (#242 numaralı katkısı) başlangıç noktası olan
   [@Extrautior](https://github.com/Extrautior)'a teşekkürler; her komut kendi
@@ -144,9 +147,8 @@ ilgilendiren bir değişiklik bunu belirtir.
   ışıklar, iki katmanda tuş atama, makrolar, ekrana resim, saat ve pil düzeyi.
   Keymotion için yeni her klavyede olduğu gibi yazmaları deneme rehberi
   açana kadar kilitli kalır (yukarıda) ve Keymotion 3.01
-  yazılımındaki özeni gösterir: yazabilmeden önce yedek, oturumun ilk
-  yazmasından önce **Klavye yazılımı denenmedi** sorusu ve her kaydın geri
-  okunması. Klavye ekranının kaç kare aldığını söylemiyorsa Keymotion
+  yazılımındaki özeni gösterir: yazabilmeden önce yedek ve
+  her kaydın geri okunması. Klavye ekranının kaç kare aldığını söylemiyorsa Keymotion
   yalnız durağan resim yükler; bir yazılım güncellemesi beklediğini
   söylüyorsa Keymotion onu yalnızca okur. 2.4 GHz alıcısı ve Bluetooth üzerinden Keymotion hiçbir şey
   göndermez. Klavyenin bilgilerini gönderen
@@ -170,9 +172,9 @@ ilgilendiren bir değişiklik bunu belirtir.
   USB'ye almanızı söylüyor. Karşılama sayfası AK980 PRO'da nerede olduğunu da
   ekliyor; altındaki çizimin adı artık **Bağlantı anahtarı**.
 - **Keymotion için yeni klavyeler deneme rehberiyle açılır:** AJAZZ'ın yeni
-  klavye yazılımındaki klavyeler ve AK980 V2 PRO, Genel bakış'ta ve
-  **Bağlantı** sayfasında artık **Deneme aşamasında** işaretini taşımıyor;
-  Keymotion'ın onlarla yaptıklarını deneme rehberi özellik özellik açıyor.
+  klavye yazılımındaki klavyeler ve AK980 V2 PRO da artık Keymotion için yeni
+  her klavye gibi açılıyor: Keymotion'ın onlarla yaptıklarını deneme rehberi
+  özellik özellik açıyor.
   Klavye bağlı değilken karşılama sayfası **Klavyeler** başlığını gösterir:
   AJAZZ, AULA, EPOMAKER ve aynı altyapıdaki başka markalar; **Klavyeniz
   hakkında** klavyenizi takmayı anlatan sayfayı açar.
@@ -779,7 +781,8 @@ Store 0 ile başlayan sürüm numarası kabul etmediği için bu sürüm 1.0.0.
   yapılacağı, desteklenen ve sırada olabilecek klavyeler, geliştiriciler için
   sayfalar. Ayarlar › Hakkında'dan açılır.
 
-[Yayımlanmamış]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.3.1...develop
+[Yayımlanmamış]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.4.0...develop
+[1.4.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.4.0
 [1.3.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.1
 [1.3.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.0
 [1.2.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.2.1
