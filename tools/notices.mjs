@@ -59,7 +59,10 @@ function tidy(text) {
 // ---------------------------------------------------------------- Rust crates
 // Crate sources must be in the local cargo cache; then cargo-about runs
 // offline and does not depend on what a remote repository serves today.
-run("cargo", ["fetch", "--locked", "--target", TARGET]);
+// Every platform's crates, not only Windows': `cargo metadata` (under
+// cargo-about) reads the manifest of each package in Cargo.lock, such as
+// android_system_properties, and a CI cache without one failed the check.
+run("cargo", ["fetch", "--locked"]);
 const rust = run("cargo", ["about", "generate", "--frozen", "--workspace", "tools/notices/about.hbs"]);
 const rustCrates = new Set(
   [...rust.matchAll(/^ {2}(\S+) (\S+)$/gm)].map((m) => `${m[1]} ${m[2]}`),
