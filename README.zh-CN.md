@@ -140,7 +140,6 @@ Keymotion 有两种获取方式。两者是同一个应用，版本相同，发�
 
 - Keymotion 是一个独立项目，与黑爵（AJAZZ）、狼蛛（AULA）和 EPOMAKER 均无关联，并非由它们开发、认可或提供支持。
 - 两种版本都由 GitHub Actions 根据本仓库中的代码构建：安装程序（版本页面列有它的 SHA-256 校验值），以及由 Microsoft 检查并签名的 Microsoft Store 软件包。
-- 每个版本的安装程序都可以自己在 [VirusTotal](https://www.virustotal.com/) 上检查：用版本页面列出的 SHA-256 校验值搜索，或直接上传文件。基于机器学习的引擎有时会标记新的未签名文件；第一个安装程序的扫描情况见[杀毒软件扫描](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/code-signing/#杀毒软件扫描)。
 - 使用数据：在欧盟、欧洲经济区、瑞士和英国，Keymotion 会先征求你的同意；在其他地区，它告知你一次后开启，一个开关即可关闭。它从不发送你按下的按键或输入的文字，也从不更新键盘的固件。
 
 更新：Microsoft Store 版由 Microsoft Store 负责更新。GitHub 版每天检查一次有没有新版本，安装前会先询问你；可以在“设置”中关闭这项检查。它会先询问 Keymotion 自己的更新服务，该服务可能让新版本先送达一部分电脑，几天后再送达其余电脑；如果无法连接该服务，则直接向 GitHub 检查。

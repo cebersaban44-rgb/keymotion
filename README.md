@@ -136,7 +136,6 @@ Good to know before you install:
 
 - Keymotion is an independent project, not affiliated with AJAZZ, AULA or EPOMAKER. It isn't made, endorsed or supported by any of them.
 - Both are built by GitHub Actions from the code in this repository: the installer, whose SHA-256 the release page lists, and the Microsoft Store package, which Microsoft checks and signs.
-- You can check each release's installer on [VirusTotal](https://www.virustotal.com/): look up the SHA-256 from the release page, or upload the file. Machine-learning engines sometimes flag a new, unsigned file; the first installer's scan is under [Antivirus scans](https://cebersaban44-rgb.github.io/keymotion/about/code-signing/#antivirus-scans).
 - Usage data: Keymotion asks first in the EU, the EEA, Switzerland and the UK; elsewhere it's on after a one-time notice, and one switch turns it off. It never sends your keys or text, and it never updates the keyboard's firmware.
 
 Updates: the Microsoft Store updates its copy. The copy from GitHub looks for a new version once a day and asks before installing it; you can turn the check off in Settings. It asks Keymotion's own update service first, which may let a new version reach some computers a few days before others, and GitHub directly if that service can't be reached.
