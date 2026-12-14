@@ -1,0 +1,143 @@
+#!/usr/bin/env node
+// The inbox's messages document (gelen kutusu plan §2), before it is signed:
+// the same checks sign.mjs makes, a plain-text preview of what each
+// language shows, and a warning when messages come too often.
+//
+//   node tools/inbox/message.mjs check msgs.json             every language
+//   node tools/inbox/message.mjs check msgs.json --lang tr   one language
+//
+// Then sign and publish it (services/keymotion-api/README.md, "The inbox's
+// messages"):
+//
+//   node tools/inbox/sign.mjs sign msgs.json --name messages > msgs.sql
+//
+// Exits 1 when the document can't be signed; warnings alone don't fail.
+
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { LANGUAGES, prepare } from "./sign.mjs";
+
+const DAY_MS = 86_400_000;
+/** At most one message of a type in this many days (plan §5.4: the rule is a warning here, the level a setting in the app). */
+export const FREQUENCY = { news: 7, survey: 30 };
+
+const isObject = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+
+/** Messages of one type published closer together than FREQUENCY allows, by `published`. */
+export function frequencyWarnings(messages) {
+  const warnings = [];
+  if (!Array.isArray(messages)) return warnings;
+  for (const [type, days] of Object.entries(FREQUENCY)) {
+    const list = messages
+      .filter((m) => isObject(m) && m.type === type && !Number.isNaN(Date.parse(m.published)))
+      .sort((a, b) => Date.parse(a.published) - Date.parse(b.published));
+    for (let i = 1; i < list.length; i++) {
+      const gap = Date.parse(list[i].published) - Date.parse(list[i - 1].published);
+      if (gap < days * DAY_MS) {
+        warnings.push(
+          `More than one ${type} in ${days} days: ${list[i - 1].id} and ${list[i].id} are ${(gap / DAY_MS).toFixed(1)} days apart (at most one every ${days} days).`,
+        );
+      }
+    }
+  }
+  return warnings;
+}
+
+/** A time as the preview shows it: 2026-12-15 10:00 UTC. */
+const when = (s) => {
+  const t = Date.parse(s);
+  return Number.isNaN(t) ? String(s) : `${new Date(t).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+};
+
+/** A text in `lang`, or in English (marked) when the message has none in it. */
+const pick = (texts, lang) => {
+  if (!isObject(texts)) return "";
+  if (typeof texts[lang] === "string") return texts[lang];
+  return typeof texts.en === "string" ? `[en] ${texts.en}` : "";
+};
+
+const indent = (text, pad) =>
+  String(text)
+    .split(/\r?\n/)
+    .map((line) => (line ? pad + line : ""))
+    .join("\n");
+
+/** What the inbox shows in `lang`, as plain text: one block per message. */
+export function preview(doc, lang) {
+  const out = [`== ${lang} ==`];
+  const list = isObject(doc) && Array.isArray(doc.messages) ? doc.messages : [];
+  if (list.length === 0) out.push("", "(no messages)");
+  list.forEach((m, i) => {
+    if (!isObject(m)) return;
+    const tags = [m.type, m.priority === "important" ? "important" : null].filter(Boolean).join(", ");
+    const dates = [when(m.published), m.expires ? `until ${when(m.expires)}` : null].filter(Boolean).join(" · ");
+    out.push("", `${i + 1}. [${tags}] ${m.id} · ${dates}`, indent(pick(m.title, lang), "   "));
+    const body = pick(m.body, lang);
+    if (body) out.push("", indent(body, "   "));
+    if (Array.isArray(m.actions) && m.actions.length) {
+      out.push("", ...m.actions.map((a) => `   [ ${pick(a?.label, lang)} ] -> ${a?.do}`));
+    }
+    const s = m.survey;
+    if (isObject(s)) {
+      const kind = { single: "pick one", multi: "pick any", scale: "1 to 5" }[s.kind] ?? s.kind;
+      out.push("", `   Survey (${kind}): ${pick(s.question, lang)}`);
+      const mark = s.kind === "multi" ? "[ ]" : "( )";
+      if (Array.isArray(s.options) && s.options.length) {
+        for (const o of s.options) out.push(`     ${mark} ${pick(o?.label, lang)}  {${o?.id}}`);
+      } else if (s.kind === "scale") {
+        out.push("     ( )1  ( )2  ( )3  ( )4  ( )5");
+      }
+      if (s.comment) out.push("     Comment: optional, at most 500 characters");
+      out.push(`     Closes ${when(s.closes)}`);
+    }
+    if (isObject(m.target)) {
+      const t = Object.entries(m.target)
+        .filter(([, v]) => v !== null && v !== undefined && !(Array.isArray(v) && v.length === 0))
+        .map(([k, v]) => `${k} ${Array.isArray(v) ? v.join(", ") : v}`);
+      out.push("", `   For: ${t.length ? t.join("; ") : "everyone"}`);
+    }
+  });
+  return out.join("\n");
+}
+
+/** Check a draft (its JSON text): what stops it being signed, warnings, and the preview. */
+export function check(text, { now = Date.now(), langs = LANGUAGES } = {}) {
+  const errors = [];
+  const warnings = [];
+  let doc;
+  try {
+    doc = JSON.parse(text);
+  } catch (e) {
+    return { errors: [`Not JSON: ${e.message}`], warnings, preview: "" };
+  }
+  try {
+    prepare(doc, "messages", now, (w) => warnings.push(w));
+  } catch (e) {
+    errors.push(...e.message.split("\n"));
+  }
+  warnings.push(...frequencyWarnings(doc?.messages));
+  return { errors, warnings, preview: langs.map((l) => preview(doc, l)).join("\n\n") };
+}
+
+function main(argv) {
+  const [cmd, file, ...rest] = argv;
+  const langAt = rest.indexOf("--lang");
+  const langs = langAt >= 0 ? [rest[langAt + 1]] : LANGUAGES;
+  if (cmd !== "check" || !file || !langs.every((l) => LANGUAGES.includes(l))) {
+    console.error(`Usage: message.mjs check <msgs.json> [--lang ${LANGUAGES.join("|")}]`);
+    process.exit(2);
+  }
+  const { errors, warnings, preview: shown } = check(readFileSync(file, "utf8"), { langs });
+  if (shown) console.log(shown);
+  console.log("");
+  for (const w of warnings) console.log(`warning: ${w}`);
+  for (const e of errors) console.log(`error: ${e}`);
+  if (errors.length) {
+    console.log(`\n${errors.length} error(s): not ready to sign.`);
+    process.exit(1);
+  }
+  console.log(`Ready to sign${warnings.length ? `, with ${warnings.length} warning(s)` : ""}: node tools/inbox/sign.mjs sign ${file} --name messages > msgs.sql`);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));

@@ -152,6 +152,59 @@ export function checkReport(raw: unknown): Checked<Report> {
   return { ok: true, value: raw as unknown as Report };
 }
 
+/** A message id in the signed messages document (tools/inbox/sign.mjs checks the same). */
+export const MESSAGE_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
+/** A survey option's id. */
+const OPTION_ID = /^[a-z0-9-]{1,40}$/;
+export const MAX_SURVEY_OPTIONS = 10;
+/** Characters (code points), as the app counts them. */
+export const MAX_SURVEY_COMMENT = 500;
+export const MAX_SURVEY_BYTES = 8 * 1024;
+
+/** A survey answer from the inbox (gelen kutusu plan §3, §4). */
+export interface SurveyAnswer {
+  device: string;
+  /** The device's inbox key: binds the answer to it, so only its holder changes or deletes it. */
+  key: string | null;
+  message: string;
+  options: string[];
+  comment: string | null;
+  lang: string;
+  app: string;
+}
+
+/** A survey answer, or why it was refused. Unknown fields are refused. */
+export function checkSurvey(raw: unknown): Checked<SurveyAnswer> {
+  if (!isObject(raw)) return fail("body");
+  const unknown = Object.keys(raw).filter((k) => !["device", "key", "message", "options", "comment", "lang", "app"].includes(k));
+  if (unknown.length) return fail(`field ${unknown[0]}`);
+  if (typeof raw.device !== "string" || !DEVICE.test(raw.device)) return fail("device");
+  const key = raw.key ?? null;
+  if (key !== null && (typeof key !== "string" || key.length < 32 || key.length > 200)) return fail("key");
+  if (typeof raw.message !== "string" || !MESSAGE_ID.test(raw.message)) return fail("message");
+  const options = raw.options;
+  if (!Array.isArray(options) || options.length === 0 || options.length > MAX_SURVEY_OPTIONS) return fail("options");
+  if (!options.every((o) => typeof o === "string" && OPTION_ID.test(o))) return fail("option");
+  if (new Set(options).size !== options.length) return fail("options repeated");
+  const comment = raw.comment ?? null;
+  if (comment !== null && (typeof comment !== "string" || [...comment].length > MAX_SURVEY_COMMENT)) return fail("comment");
+  if (typeof raw.lang !== "string" || !LOCALE.test(raw.lang)) return fail("lang");
+  if (typeof raw.app !== "string" || !VERSION.test(raw.app)) return fail("app");
+  return {
+    ok: true,
+    value: {
+      device: raw.device,
+      key: key as string | null,
+      message: raw.message,
+      options: options as string[],
+      // An empty comment is no comment.
+      comment: typeof comment === "string" && comment.trim() !== "" ? comment : null,
+      lang: raw.lang,
+      app: raw.app,
+    },
+  };
+}
+
 /** SHA-256 of a text, hex. */
 export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
