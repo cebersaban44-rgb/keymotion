@@ -12,7 +12,8 @@
 //    `/cevap-hepsi …` every report on the issue; `/cevap …` only when the
 //    issue has a single report. `/cozuldu` works the same way.
 // 4. purge: reports are kept 180 days, or 30 days once solved; an e-mail
-//    address 90 days after the last message; counters two days.
+//    address 90 days after the last message; survey answers 365 days;
+//    counters two days.
 // Only comments by the repository's owner count as replies. The e-mail
 // address never goes to GitHub, only whether there is one.
 // GitHub being unwell (an expired token, a rate limit, an outage) uses up no
@@ -25,6 +26,8 @@ export const REPORTS_PER_RUN = 25;
 export const MAX_ATTEMPTS = 3;
 /** The report text in a comment (GitHub takes 65,536 characters). */
 export const TEXT_MAX = 60_000;
+/** Survey answers are kept this long after they were first given. */
+export const SURVEY_ANSWER_DAYS = 365;
 const DAY_MS = 86_400_000;
 
 export interface Comment {
@@ -387,6 +390,8 @@ export async function purge(db: D1Database, now = new Date()): Promise<void> {
     )
     .bind(mailGone)
     .run();
+  const answersGone = new Date(now.getTime() - SURVEY_ANSWER_DAYS * DAY_MS).toISOString();
+  await db.prepare("DELETE FROM survey_answers WHERE created_at < ?1").bind(answersGone).run();
   const counters = new Date(now.getTime() - 2 * DAY_MS).toISOString().slice(0, 10);
   await db.prepare("DELETE FROM counters WHERE day < ?1").bind(counters).run();
 }

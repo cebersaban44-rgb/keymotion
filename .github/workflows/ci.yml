@@ -222,7 +222,7 @@ jobs:
         run: cargo deny --locked check
 
   # The Worker (services/keymotion-api): types and tests. Deploys are by hand
-  # (`pnpm deploy:staging`, then `pnpm deploy`) until a release workflow does them.
+  # (`pnpm run deploy:staging`, then `pnpm run deploy`) until a release workflow does them.
   api:
     name: Worker (keymotion-api)
     runs-on: ubuntu-latest
