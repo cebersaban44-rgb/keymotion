@@ -922,6 +922,43 @@ fn a_keyboard_holding_what_keymotion_had_not_seen_is_backed_up_again() {
 }
 
 #[test]
+fn a_backup_from_before_keymotion_noted_what_it_saw_is_compared_with_the_keyboard() {
+    use backups::Reason::{Changed, FirstConnect};
+    let dir = TempDir::new("no-seen");
+    let reasons = || backups_in(&dir.0).into_iter().map(|(_, b)| b.reason).collect::<Vec<_>>();
+    // What 1.3.x left: a backup from the first connection, nothing seen
+    // (`aa-seen.json` came with 1.4.0).
+    let seen = backups::dir(&dir.0).join("aa-seen.json");
+    let sim = Sim::ak980();
+    drop(driver(&sim, Some(&dir.0)));
+    assert_eq!(reasons(), [FirstConnect]);
+    std::fs::remove_file(&seen).unwrap();
+
+    // The keyboard holds what was backed up: no second backup, and what it
+    // holds is noted from now on.
+    drop(driver(&sim, Some(&dir.0)));
+    assert_eq!(reasons(), [FirstConnect]);
+    assert!(seen.exists());
+
+    // It holds something else (written by 1.3.x, or in another program):
+    // backed up again before anything is written over it.
+    std::fs::remove_file(&seen).unwrap();
+    sim.state().per_key[4] ^= 0x40;
+    let d = driver(&sim, Some(&dir.0));
+    assert_eq!(reasons(), [FirstConnect, Changed]);
+    let (_, changed) = backups_in(&dir.0).remove(1);
+    assert_eq!(backups::fingerprint(&changed.snapshot), backups::fingerprint(d.kb.snapshot().unwrap()));
+    assert!(seen.exists());
+    assert!(d.read_only().is_none(), "writes stay open");
+    drop(d);
+
+    // Compared with the newest backup, not the first: as that one, no third.
+    std::fs::remove_file(&seen).unwrap();
+    let _d = driver(&sim, Some(&dir.0));
+    assert_eq!(reasons(), [FirstConnect, Changed]);
+}
+
+#[test]
 fn a_refused_restore_removes_no_backup_and_the_first_stays_first() {
     let dir = TempDir::new("restore-prune");
     let sim = Sim::ak980();

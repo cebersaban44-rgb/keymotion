@@ -474,9 +474,16 @@ impl AaDriver {
         let reason = match (&first, backups::seen(&dir, usb)) {
             (None, _) => Some(backups::Reason::FirstConnect),
             (Some(_), Some(seen)) if seen != now => Some(backups::Reason::Changed),
-            // The same as last time, or nothing seen yet (a backup from
-            // before Keymotion kept this): taken as the keyboard it was.
-            (Some(_), _) => None,
+            // The same as last time.
+            (Some(_), Some(_)) => None,
+            // A backup but nothing seen: from before Keymotion noted what it
+            // saw (1.3.x), or the note was not saved. The newest backup is
+            // the last the keyboard is known to have held; holding anything
+            // else, it is backed up again first.
+            (Some(_), None) => match backups::newest_of(&dir, usb) {
+                Some(b) if backups::fingerprint(&b.snapshot) == now => None,
+                _ => Some(backups::Reason::Changed),
+            },
         };
         let Some(reason) = reason else {
             self.backup = first.map(Ok);
@@ -1510,6 +1517,12 @@ pub mod backups {
     /// before Keymotion first wrote to it, whatever the clock said), if any.
     pub fn first_of(dir: &Path, usb: UsbIdentity) -> Option<String> {
         list(dir).into_iter().find(|(_, b)| b.usb() == usb && b.reason == Reason::FirstConnect).map(|(name, _)| name)
+    }
+
+    /// The newest readable backup of the keyboard with these ids, whatever
+    /// it was taken for.
+    pub fn newest_of(dir: &Path, usb: UsbIdentity) -> Option<KeyboardBackup> {
+        list(dir).into_iter().rev().find(|(_, b)| b.usb() == usb).map(|(_, b)| b)
     }
 
     /// What Keymotion last saw on each model's keyboard, by USB ids: a

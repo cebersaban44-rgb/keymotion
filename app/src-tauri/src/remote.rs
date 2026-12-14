@@ -9,6 +9,13 @@
 //! takes one older than the one it has. Fetched a little after start and
 //! every 12 hours, whatever the usage data switch says: the request carries
 //! nothing about the user, and the app filters the document itself.
+//!
+//! The recognition table (recognition.rs) is signed with the same key, so
+//! every signed document says which one it is (`"kind"`, written by
+//! sign.mjs from `--name`): one of another kind, of none, or holding the
+//! other kind's fields is refused like a bad signature. A recognition table
+//! taken for this document would read as one with no pause, and lift every
+//! pause.
 
 use kb_features::FeatureId;
 use serde::{Deserialize, Serialize};
@@ -19,7 +26,18 @@ use std::sync::RwLock;
 const PUBLIC_KEY: &str = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELZxveQD8k9NTZaMdejbnIn3u0elwZqMidrrd1lXRKB+tLFoXybktOMzsQAgWjN/WTDVC5e6z9qr8z+wuF9z5Hw==";
 const FILE: &str = "inbox.json";
 
+/// The `kind` of the notice list and of the recognition table.
+pub(crate) const KIND_INBOX: &str = "inbox";
+pub(crate) const KIND_RECOGNITION: &str = "recognition";
+/// The top-level fields only the notice list holds, and only the
+/// recognition table (sign.mjs `FIELDS`).
+const INBOX_FIELDS: [&str; 2] = ["pause", "minVersion"];
+const RECOGNITION_FIELDS: [&str; 3] = ["usb", "codes", "makers"];
+
 /// One pause: a feature's writes, on some models and firmware, until a time.
+/// A field this version doesn't know is left out rather than refused: each
+/// one could only narrow the pause, so without it the pause covers more,
+/// never less, and the document's other pauses still hold.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pause {
@@ -35,6 +53,9 @@ pub struct Pause {
     pub until: Option<String>,
 }
 
+/// The notice list, once [`check_kind`] found it is one. A field it doesn't
+/// name (`kind`, or one a later version adds) is left out, so a newer
+/// document still reads here.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Doc {
@@ -86,9 +107,28 @@ pub(crate) struct SignedText {
     pub sig: String,
 }
 
-/// Check `body` against `sig` with `public_key` and read it.
-fn verify_with(public_key: &str, body: &str, sig: &str) -> Result<Doc, String> {
-    check_signature(public_key, body, sig)?;
+/// Whether a signed document is of kind `want`: it says so (sign.mjs writes
+/// `"kind"` from `--name`) and holds none of the other kind's fields.
+/// Checked before anything else is read from it. Other fields are the
+/// reader's, which leaves out what it doesn't know.
+pub(crate) fn check_kind(body: &str, want: &str) -> Result<(), String> {
+    use serde_json::Value;
+    let head: serde_json::Map<String, Value> = serde_json::from_str(body).map_err(|e| e.to_string())?;
+    match head.get("kind") {
+        Some(Value::String(k)) if k == want => {}
+        None | Some(Value::Null) => return Err(format!("a document that names no kind, not \"{want}\"")),
+        Some(k) => return Err(format!("a document of kind {k}, not \"{want}\"")),
+    }
+    let foreign: &[&str] = if want == KIND_INBOX { &RECOGNITION_FIELDS } else { &INBOX_FIELDS };
+    match foreign.iter().find(|f| head.contains_key(**f)) {
+        Some(f) => Err(format!("a \"{want}\" document holding \"{f}\", a field of the other kind")),
+        None => Ok(()),
+    }
+}
+
+/// Read a signed notice list (the signature already checked).
+fn read(body: &str) -> Result<Doc, String> {
+    check_kind(body, KIND_INBOX)?;
     let doc: Doc = serde_json::from_str(body).map_err(|e| e.to_string())?;
     if doc.v != 1 || parse_time(&doc.issued).is_none() {
         return Err("unknown document".into());
@@ -96,10 +136,21 @@ fn verify_with(public_key: &str, body: &str, sig: &str) -> Result<Doc, String> {
     Ok(doc)
 }
 
-/// Take a document fetched from the Worker: kept if the signature holds
-/// and it isn't older than the one already kept.
+/// Check `body` against `sig` with `public_key` and read it.
+fn verify_with(public_key: &str, body: &str, sig: &str) -> Result<Doc, String> {
+    check_signature(public_key, body, sig)?;
+    read(body)
+}
+
+/// Take a document fetched from the Worker: kept if the signature holds,
+/// it is the notice list, and it isn't older than the one already kept.
+/// Refused, the one kept stays (and every pause in it).
 pub fn accept(dir: Option<&Path>, body: &str, sig: &str) -> Result<bool, String> {
-    let doc = verify_with(PUBLIC_KEY, body, sig)?;
+    accept_with(PUBLIC_KEY, dir, body, sig)
+}
+
+fn accept_with(public_key: &str, dir: Option<&Path>, body: &str, sig: &str) -> Result<bool, String> {
+    let doc = verify_with(public_key, body, sig)?;
     let mut current = CURRENT.write().map_err(|e| e.to_string())?;
     let newer = current.as_ref().is_none_or(|c| parse_time(&doc.issued) > parse_time(&c.issued));
     if !newer {
@@ -219,10 +270,22 @@ mod sys {
 mod tests {
     use super::*;
 
-    // A throwaway key made only for these tests (not the real one).
-    const TEST_KEY: &str = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaUv5LTD17+mRUwuAKlY1RcK2rIJbyC65r7uwGkjvBBWQVj09td8oOYQ7zb5w1RyfRmSboV2tHplSA0CL2T+7kQ==";
-    const TEST_BODY: &str = r#"{"v":1,"issued":"2026-12-13T02:00:00Z","minVersion":"1.4.0","pause":[{"feature":"screen.picture","models":["ajazz-ak980-pro"],"firmware":["1.06"],"until":"2099-01-01T00:00:00Z"}]}"#;
-    const TEST_SIG: &str = "dlEiS6TJ3OcEz5ai3je2ArXkhaXuoUsROtjlJRr4uJeG6gJQRSboI3GmhlGy7PAvYielZZmu9JewFlo2mq/zkA==";
+    // A throwaway key made only for these tests (not the real one), and
+    // documents signed with it.
+    const TEST_KEY: &str = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKvlauZ4SpftkK+ocWmk7P9bzQxWrhMRqsrHljw2sXjHzu6ZSA8fXiwCamV4QHT1R+F9yX/fmjm5M9cee9Gc+XQ==";
+    const TEST_BODY: &str = r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","minVersion":"1.4.0","pause":[{"feature":"screen.picture","models":["ajazz-ak980-pro"],"firmware":["1.06"],"until":"2099-01-01T00:00:00Z"}]}"#;
+    const TEST_SIG: &str = "ILITLSl/FJ43c8/bC/R5xUs32u66GN94ubQ+16ghnW445F+MBc224UWkXEvdVANzU6kGvHE32STl7GY61xfrQA==";
+    /// A pause on a keyboard no other test uses (the document is global).
+    const PAUSE_BODY: &str = r#"{"v":1,"kind":"inbox","issued":"2026-12-13T03:00:00Z","minVersion":null,"pause":[{"feature":"screen.picture","models":["test-only-keyboard"]}]}"#;
+    const PAUSE_SIG: &str = "FtBjuhiRDw2NpDYbsswMoTUDY0qX1wnMZckCPx0pGnkBGImZsH0zCd5UyvC4+xlVrDw0cAzmfVNgEjzvNGwRXQ==";
+    /// The recognition table, signed with the same key and newer.
+    const RECOGNITION_BODY: &str = r#"{"v":1,"kind":"recognition","issued":"2026-12-13T04:00:00Z","usb":[{"vid":3141,"pid":34952,"name":"AK999","family":"aa"}],"codes":[]}"#;
+    const RECOGNITION_SIG: &str =
+        "pY4iqMpXKqBxGPT68+Hf4Gj2LZsBPyBPNnLgfwfHBliOIMQTC/7hbBcUdAFFKBKfSP9Yewi0J0V4damMlPEyfg==";
+    /// A document as signed before kinds: no pause, newer.
+    const KINDLESS_BODY: &str = r#"{"v":1,"issued":"2026-12-13T05:00:00Z","pause":[]}"#;
+    const KINDLESS_SIG: &str =
+        "I7fBMUDwX0D5EEMBwyY/5vzGhExr7nv1zDLwSXwLlr1JK8ffW1T4ayIBfedajbpmKdMn+QrjiXi27u8QZHLZdQ==";
 
     #[test]
     fn a_signed_document_reads_and_a_changed_one_does_not() {
@@ -233,6 +296,57 @@ mod tests {
         assert!(verify_with(TEST_KEY, &changed, TEST_SIG).is_err(), "one changed word breaks it");
         assert!(verify_with(PUBLIC_KEY, TEST_BODY, TEST_SIG).is_err(), "another key's signature is refused");
         assert!(verify_with(TEST_KEY, TEST_BODY, "not base64!").is_err());
+    }
+
+    #[test]
+    fn only_a_document_of_the_inbox_kind_is_read_as_the_notice_list() {
+        // Signed with the right key, but another kind, or none.
+        let e = verify_with(TEST_KEY, RECOGNITION_BODY, RECOGNITION_SIG).unwrap_err();
+        assert!(e.contains("\"recognition\""), "{e}");
+        let e = verify_with(TEST_KEY, KINDLESS_BODY, KINDLESS_SIG).unwrap_err();
+        assert!(e.contains("names no kind"), "{e}");
+        // The same checks without a signature.
+        for body in [
+            r#"{"v":1,"kind":"Inbox","issued":"2026-12-13T02:00:00Z"}"#,
+            r#"{"v":1,"kind":null,"issued":"2026-12-13T02:00:00Z"}"#,
+            r#"{"v":1,"kind":["inbox"],"issued":"2026-12-13T02:00:00Z"}"#,
+            // Its own kind, but holding the recognition table's fields.
+            r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","usb":[]}"#,
+            r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","pause":[],"codes":[]}"#,
+            r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","makers":null}"#,
+            r#"{"v":2,"kind":"inbox","issued":"2026-12-13T02:00:00Z"}"#,
+        ] {
+            assert!(read(body).is_err(), "{body}");
+        }
+        // A field a later version adds is left out: the rest still holds.
+        let doc = read(
+            r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","message":"hi","pause":[{"feature":"keymap"}]}"#,
+        )
+        .expect("an unknown field");
+        assert_eq!(doc.pause[0].feature, "keymap");
+        let doc =
+            read(r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z"}"#).expect("the least a notice list holds");
+        assert!(doc.pause.is_empty() && doc.min_version.is_none());
+        // A pause's own fields: one this version doesn't know is left out.
+        let doc =
+            read(r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","pause":[{"feature":"keymap","later":1}]}"#)
+                .expect("an unknown pause field");
+        assert_eq!(doc.pause[0].feature, "keymap");
+    }
+
+    #[test]
+    fn a_refused_document_keeps_the_last_one_and_its_pauses() {
+        let paused_here = || paused(FeatureId::ScreenPicture, "test-only-keyboard", "1.06");
+        assert!(accept_with(TEST_KEY, None, PAUSE_BODY, PAUSE_SIG).unwrap());
+        assert!(paused_here());
+        // Newer, signed with the same key, and with no pause: refused, and
+        // the pause stays.
+        assert!(accept_with(TEST_KEY, None, RECOGNITION_BODY, RECOGNITION_SIG).is_err());
+        assert!(accept_with(TEST_KEY, None, KINDLESS_BODY, KINDLESS_SIG).is_err());
+        assert!(paused_here(), "no pause lifted");
+        assert_eq!(CURRENT.read().unwrap().as_ref().map(|d| d.issued.as_str()), Some("2026-12-13T03:00:00Z"));
+        // Leave nothing behind for other tests.
+        *CURRENT.write().unwrap() = None;
     }
 
     /// By hand: `cargo test -p keymotion live_staging_inbox -- --ignored`.

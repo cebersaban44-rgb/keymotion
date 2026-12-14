@@ -1537,6 +1537,9 @@ struct Actor {
     trying: Option<(String, UnlockStep)>,
     /// A live stream was held back on an untested model (logged once).
     live_locked: bool,
+    /// A live stream was held back by the write gate, a pause in Keymotion's
+    /// signed document (logged and counted once, not per frame).
+    live_held: bool,
     /// Identities read on the user's request, by unsupported keyboard id
     /// (`None`: it didn't answer).
     identities: HashMap<String, Option<IdentityInfo>>,
@@ -1565,6 +1568,7 @@ impl Actor {
             trials: config_dir.as_deref().map(crate::trial::Trials::load).unwrap_or_default(),
             trying: None,
             live_locked: false,
+            live_held: false,
             identities: HashMap::new(),
             live_by: FeatureId::LightingPreview,
             running: crate::usage::Stopwatch::default(),
@@ -2451,8 +2455,16 @@ impl Actor {
         }
     }
 
-    /// [`Self::gate`]'s reason, as it is.
+    /// [`Self::gate`]'s reason, as it is; logged and counted ([`note_block`]).
     fn gate_block(&self, kind: WriteKind) -> Option<WriteBlock> {
+        let block = self.gate_reason(kind)?;
+        note_block(&self.app, kind, self.write_by, &block, self.wired);
+        Some(block)
+    }
+
+    /// [`Self::gate_block`] without the log and the count: for live frames,
+    /// which come several times a second ([`Self::send_live`] says it once).
+    fn gate_reason(&self, kind: WriteKind) -> Option<WriteBlock> {
         // Without a keyboard on the cable the write fails on its own.
         self.command_path.as_ref()?;
         let step = self.write_step.or(match kind {
@@ -2465,13 +2477,11 @@ impl Actor {
         let paused = self.usb.as_ref().and_then(|usb| {
             self.pause_features(kind, step).into_iter().find(|f| crate::remote::paused(*f, &usb.model.id, &firmware))
         });
-        let block = match (paused, step.filter(|s| self.step_locked(*s))) {
+        Some(match (paused, step.filter(|s| self.step_locked(*s))) {
             (Some(by), _) => WriteBlock::Paused(by),
             (None, Some(step)) => WriteBlock::Untested(step),
             (None, None) => write_gate_for(kind, self.wired, self.read_only(), self.firmware_check(), self.programs)?,
-        };
-        note_block(&self.app, kind, self.write_by, &block, self.wired);
-        Some(block)
+        })
     }
 
     /// The features a write of `kind` touches, for the remote pause: the
@@ -2664,11 +2674,18 @@ impl Actor {
         }
         self.live_locked = false;
         // Live frames leave nothing on the keyboard: they never wait, not
-        // even on an untested firmware (write_gate).
-        if let Err(e) = self.gate(WriteKind::Live) {
-            tracing::debug!("live frame held: {e}");
+        // even on an untested firmware (write_gate). A pause holds every
+        // frame: logged and counted once until a frame goes again, so the
+        // log isn't filled with one line per frame.
+        if let Some(block) = self.gate_reason(WriteKind::Live) {
+            if !self.live_held {
+                self.live_held = true;
+                note_block(&self.app, WriteKind::Live, self.write_by, &block, self.wired);
+            }
+            tracing::debug!("live frame held: {block}");
             return;
         }
+        self.live_held = false;
         let heard;
         let layers = if self.quiet == Quiet::Off {
             &self.layers
@@ -3296,11 +3313,10 @@ impl Actor {
     /// next look for keyboards (at once); a battery reading is kept for the
     /// cable; a keyboard that just joined gets its clock set when due.
     fn run_receiver_due(&mut self, now: Instant) {
-        let quiet = self.quiet != Quiet::Off;
         let programs = self.programs;
         let Some(link) = self.receiver.as_mut() else { return };
         let was = link.answering();
-        if !link.poll(now, quiet, now_ms(), &mut || programs().is_some()) {
+        if !link.poll(now, now_ms(), &mut || programs().is_some()) {
             return;
         }
         let (answering, battery) = (link.answering(), link.battery.clone());

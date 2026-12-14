@@ -49,11 +49,25 @@ pub struct Consent {
     pub changed_ms: Option<f64>,
 }
 
+/// Codes that name no country: `ZZ` ("unknown region" in Windows and
+/// Unicode's region list) and `XX` (what services send when they can't
+/// tell).
+const NO_COUNTRY: [&str; 2] = ["ZZ", "XX"];
+
+/// The region as a country's two letters (upper case), or none when it
+/// names no country: empty, [`NO_COUNTRY`], or not two letters.
+fn country(region: Option<&str>) -> Option<String> {
+    let r = region?.trim().to_ascii_uppercase();
+    let letters = r.len() == 2 && r.bytes().all(|b| b.is_ascii_alphabetic());
+    (letters && !NO_COUNTRY.contains(&r.as_str())).then_some(r)
+}
+
 /// Whether this region asks before anything is counted. An unknown region
-/// asks too: asking when it was not needed costs one click; not asking when
-/// it was needed is the mistake that matters.
+/// (none, or a code that names no country) asks too: asking when it was not
+/// needed costs one click; not asking when it was needed is the mistake that
+/// matters.
 pub fn asks_first(region: Option<&str>) -> bool {
-    region.is_none_or(|r| ASK_FIRST.contains(&r.to_ascii_uppercase().as_str()))
+    country(region).is_none_or(|r| ASK_FIRST.contains(&r.as_str()))
 }
 
 impl Consent {
@@ -102,8 +116,7 @@ pub fn windows_region() -> Option<String> {
     #[cfg(windows)]
     {
         let code = windows::Globalization::GeographicRegion::new().and_then(|r| r.CodeTwoLetter()).ok()?;
-        let code = code.to_string_lossy();
-        (code.len() == 2 && code.chars().all(|c| c.is_ascii_alphabetic())).then(|| code.to_ascii_uppercase())
+        country(Some(code.to_string_lossy().as_str()))
     }
     #[cfg(not(windows))]
     {
@@ -125,6 +138,18 @@ mod tests {
         }
         assert!(asks_first(None), "an unknown region is asked");
         assert_eq!(ASK_FIRST.len(), 45);
+    }
+
+    #[test]
+    fn a_code_that_names_no_country_is_asked_first() {
+        for r in ["ZZ", "zz", "XX", "", "  ", "T", "TUR", "1A", "001"] {
+            assert!(asks_first(Some(r)), "{r:?}");
+            assert_eq!(Consent::default().prompt(Some(r)), Prompt::Ask, "{r:?}");
+            let shown = Consent { card_shown: true, ..Consent::default() };
+            assert!(!shown.allowed(Some(r)), "the card is no yes there: {r:?}");
+        }
+        assert!(!asks_first(Some(" tr ")), "a real country, however written");
+        assert_eq!(country(Some(" pl ")).as_deref(), Some("PL"));
     }
 
     #[test]

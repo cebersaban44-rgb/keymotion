@@ -4,7 +4,9 @@
 //! served by the Worker at `/v1/recognition`. Laid over the table built
 //! into this version; recognition only, so a copy can never open a write.
 //! Fetched with the notice list (remote.rs), kept in the app's folder, and
-//! never replaced by an older copy.
+//! never replaced by an older copy. It must say it is the recognition table
+//! (`"kind": "recognition"`) and hold none of the notice list's fields
+//! (remote.rs `check_kind`): the notice list is signed with the same key.
 
 use kb_devices::recognition::Recognition;
 use serde::Deserialize;
@@ -14,6 +16,8 @@ use std::sync::RwLock;
 const FILE: &str = "recognition.json";
 
 /// The signed document: the table's fields, a version and when it was made.
+/// Its kind is checked first (remote.rs `check_kind`); a field this version
+/// doesn't know is left out, so a newer copy still reads here.
 #[derive(Debug, Clone, Deserialize)]
 struct Doc {
     v: u8,
@@ -26,6 +30,7 @@ struct Doc {
 static NEWER: RwLock<Option<(jiff::Timestamp, Recognition)>> = RwLock::new(None);
 
 fn read(body: &str) -> Result<(jiff::Timestamp, Recognition), String> {
+    crate::remote::check_kind(body, crate::remote::KIND_RECOGNITION)?;
     let doc: Doc = serde_json::from_str(body).map_err(|e| e.to_string())?;
     let issued = doc.issued.parse::<jiff::Timestamp>().map_err(|e| e.to_string())?;
     if doc.v != 1 {
@@ -34,8 +39,9 @@ fn read(body: &str) -> Result<(jiff::Timestamp, Recognition), String> {
     Ok((issued, doc.table))
 }
 
-/// Take a copy whose signature holds and that isn't older than the one
-/// kept. Whether it was taken.
+/// Take a copy whose signature holds, that is the recognition table and
+/// that isn't older than the one kept. Whether it was taken; refused, the
+/// one kept stays.
 fn take(
     dir: Option<&Path>,
     body: &str,
@@ -101,7 +107,7 @@ mod tests {
 
     #[test]
     fn a_signed_copy_is_read_and_an_older_one_refused() {
-        let body = r#"{"v":1,"issued":"2026-12-13T10:00:00Z","usb":[{"vid":3141,"pid":34952,"name":"AK999","family":"aa"}],"codes":[{"code":200,"name":"AK999"}]}"#;
+        let body = r#"{"v":1,"kind":"recognition","issued":"2026-12-13T10:00:00Z","usb":[{"vid":3141,"pid":34952,"name":"AK999","family":"aa"}],"codes":[{"code":200,"name":"AK999"}]}"#;
         let ok = |_: &str, _: &str| Ok(());
         assert!(take(None, body, "sig", ok).unwrap());
         let t = current();
@@ -112,7 +118,23 @@ mod tests {
         assert!(!take(None, &older, "sig", ok).unwrap(), "older: not taken");
         let bad = |_: &str, _: &str| Err("signature does not match".to_string());
         assert!(take(None, &body.replace("10:00", "11:00"), "sig", bad).is_err());
-        assert!(take(None, r#"{"v":2,"issued":"2026-12-14T00:00:00Z"}"#, "sig", ok).is_err());
+        assert!(take(None, r#"{"v":2,"kind":"recognition","issued":"2026-12-14T00:00:00Z"}"#, "sig", ok).is_err());
+        // Newer and signed, but the notice list, a copy that names no kind,
+        // or one holding the notice list's fields: refused, and the copy
+        // taken stays.
+        for refused in [
+            r#"{"v":1,"kind":"inbox","issued":"2026-12-14T00:00:00Z","minVersion":null,"pause":[]}"#,
+            r#"{"v":1,"issued":"2026-12-14T00:00:00Z","usb":[]}"#,
+            r#"{"v":1,"kind":"recognition","issued":"2026-12-14T00:00:00Z","usb":[],"pause":[]}"#,
+            r#"{"v":1,"kind":"recognition","issued":"2026-12-14T00:00:00Z","minVersion":"1.4.0"}"#,
+        ] {
+            assert!(take(None, refused, "sig", ok).is_err(), "{refused}");
+        }
+        assert_eq!(current().code(200), Some("AK999"), "the copy taken stays");
+        // A field a later version adds is left out: the copy is taken.
+        let later = r#"{"v":1,"kind":"recognition","issued":"2026-12-15T00:00:00Z","receivers":[1],"codes":[{"code":201,"name":"AK998"}]}"#;
+        assert!(take(None, later, "sig", ok).unwrap());
+        assert_eq!(current().code(201), Some("AK998"));
         // Leave nothing behind for other tests.
         *NEWER.write().unwrap() = None;
     }
