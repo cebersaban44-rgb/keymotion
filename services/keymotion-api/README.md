@@ -154,13 +154,30 @@ before it signs:
 - Message ids are lower-case letters, digits and `-` (at most 80), unique.
   Types: `reply`, `support`, `news`, `survey`, `alert`, `invite` (another
   type is a warning: the app shows it as a plain message).
+- A type the app doesn't know counts as an announcement: "Announcements
+  and surveys: Off" hides it, and "Important only" shows it only with
+  `"priority": "important"`.
 - Titles at most 120 characters, bodies 4000; at most 50 messages and
-  256 KiB.
+  256 KiB, and at most 400 KiB as the Worker serves it (the signed text as a
+  JSON string, its quotes and line breaks escaped again; the app takes
+  512 KiB).
+- `target.app` is a range the app reads: `>=1.4.0`, `>=1.4.0, <2.0.0` (or
+  npm's `>=1.4.0 <2.0.0`), `~1.4`, `1.*`; no `||` or hyphen ranges. Test
+  versions are ordered like any other, so `>=1.4.0` reaches the testers of
+  `1.5.0-beta.1` but not of `1.4.0-beta.1`.
 - Actions (`do`): `page:<page>`, `guide`, `update`, or `url:` with an
   address under `https://cebersaban44-rgb.github.io/keymotion/` or
   `https://github.com/cebersaban44-rgb/keymotion` only.
 - A survey is `single`, `multi` or `scale`, with an RFC 3339 `closes`;
   option ids are 1–40 lower-case letters, digits or `-`.
+
+Set `issued` to the time you sign. Each app keeps the list with the newest
+`issued` it has taken and ignores a list issued at or before it, so an
+older or equal `issued` changes nothing for anyone; `message.mjs` warns when
+`issued` is an hour old or more, and, given the live list's `issued` with
+`--live`, when it isn't after it (`curl -A "Keymotion/1.4.0"
+https://keymotion-api.keymotion.workers.dev/v1/messages` prints the live
+list; `issued` is in its `body`).
 
 Check the draft first: the same checks, a plain-text preview per language,
 and a warning for more than one `news` in 7 days or one `survey` in 30
@@ -168,7 +185,7 @@ days (by `published`). Then sign it, and publish it on staging before
 production (from the repository root):
 
 ```sh
-node tools/inbox/message.mjs check msgs.json
+node tools/inbox/message.mjs check msgs.json --live 2026-12-14T00:00:00Z
 node tools/inbox/sign.mjs sign msgs.json --name messages > msgs.sql
 cd services/keymotion-api
 pnpm exec wrangler d1 execute keymotion-api-staging --remote --env staging --file ../../msgs.sql
@@ -186,15 +203,19 @@ serve it from its cache only with Workers Caching turned on
 
 `POST /v1/survey` takes
 `{ device, key?, message, options, comment, lang, app }`: a message id, 1–10
-different option ids, a comment of at most 500 characters or `null`.
-Answers:
+different option ids, a comment of at most 500 characters or `null`. The
+message must have a survey in the signed messages document the Worker
+serves, and the options must be that survey's (exactly one for `single` and
+`scale`; a scale without options takes `1`…`5`). These are checked before
+the limits below, so made-up answers use up no one's. Answers:
 
 - 200: stored. The same device answering the same message again replaces
   its answer (`created_at` stays, `updated_at` changes).
-- 400 (413 when larger than 8 KiB): not a valid answer; the app doesn't send
-  it again.
+- 400 (413 when larger than 8 KiB): not a valid answer, or options that
+  aren't the survey's; the app doesn't send it again.
+- 404: the signed messages document lists no such survey.
 - 409: the answer was given with another inbox key (another Windows user on
-  the same PC): only that key changes it.
+  the same PC, or a key made again): only that key changes it.
 - 410: the signed messages document says the survey has closed.
 - 429: more than 10 answers from the device today; 503: busy (more than 600
   answers an hour or 5,000 a day) or our error; the app tries again later.

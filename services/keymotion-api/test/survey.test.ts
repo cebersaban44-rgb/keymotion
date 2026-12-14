@@ -1,7 +1,7 @@
 // The inbox's messages document and survey answers (gelen kutusu plan §4).
 
 import { describe, expect, it } from "vitest";
-import { handle, SURVEY_ANSWERS_PER_DEVICE_PER_DAY, SURVEY_ANSWERS_PER_HOUR, type Env } from "../src/index";
+import { findSurvey, handle, SURVEY_ANSWERS_PER_DEVICE_PER_DAY, SURVEY_ANSWERS_PER_HOUR, type Env } from "../src/index";
 import { purge, SURVEY_ANSWER_DAYS } from "../src/inbox";
 import { checkSurvey, MAX_SURVEY_BYTES, sha256Hex } from "../src/validate";
 import { fakeD1, fakeEvents } from "./fakes";
@@ -71,6 +71,38 @@ const messagesDoc = (closes: unknown, survey = true) => ({
   ],
 });
 
+/** The ten options of the survey most tests answer. */
+const OPTIONS = ["weather", "lighting", "focus", "a", "b-2", "3", "b", "c", "d", "changed"];
+const surveyMessage = (id: string, kind: string, options: string[] | undefined, closes = "2099-12-31T23:59:59Z") => ({
+  id,
+  type: "survey",
+  title: { en: "?", tr: "?" },
+  body: { en: "…", tr: "…" },
+  survey: {
+    question: { en: "?", tr: "?" },
+    kind,
+    ...(options ? { options: options.map((o) => ({ id: o, label: { en: o, tr: o } })) } : {}),
+    comment: true,
+    closes,
+  },
+});
+/** The signed messages document the answers below are for. */
+const surveysDoc = () => ({
+  v: 1,
+  kind: "messages",
+  issued: "2026-12-15T10:00:00Z",
+  messages: [
+    surveyMessage("2026-12-15-survey-next", "multi", OPTIONS),
+    ...["2027-01-20-survey-other", "other-survey", "keyless-survey", "theirs"].map((id) => surveyMessage(id, "multi", ["weather", "lighting"])),
+  ],
+});
+/** A Worker serving that document. */
+const ready = async (): Promise<Env> => {
+  const e = fresh();
+  await publish(e, surveysDoc());
+  return e;
+};
+
 describe("messages document", () => {
   it("answers 204 when there is none, with the same cache header", async () => {
     const e = fresh();
@@ -118,7 +150,7 @@ describe("messages document", () => {
 
 describe("survey answers", () => {
   it("stores a valid answer", async () => {
-    const e = fresh();
+    const e = await ready();
     const res = await post(e, "/v1/survey", answer());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
@@ -138,7 +170,7 @@ describe("survey answers", () => {
   });
 
   it("takes several options, no comment, no key, and 500 characters of comment counted as the app counts them", async () => {
-    const e = fresh();
+    const e = await ready();
     expect((await post(e, "/v1/survey", answer({ options: ["a", "b-2", "3"], comment: null }))).status).toBe(200);
     expect((await post(e, "/v1/survey", answer({ device: "KM-0000-0001", key: undefined, comment: undefined }))).status).toBe(200);
     expect((await post(e, "/v1/survey", answer({ device: "KM-0000-0002", key: null, comment: "   " }))).status).toBe(200);
@@ -153,7 +185,7 @@ describe("survey answers", () => {
   });
 
   it("refuses what the app must not send, with 400 (413 when too large)", async () => {
-    const e = fresh();
+    const e = await ready();
     const bad: [string, unknown][] = [
       ["device", answer({ device: "KM-ILOU-0000" })],
       ["device missing", answer({ device: undefined })],
@@ -191,7 +223,7 @@ describe("survey answers", () => {
   });
 
   it("replaces the device's answer when it answers again, keeping when it first answered", async () => {
-    const e = fresh();
+    const e = await ready();
     await post(e, "/v1/survey", answer());
     const later = new Date(NOW.getTime() + 3600_000);
     expect((await post(e, "/v1/survey", answer({ options: ["lighting", "focus"], comment: null, lang: "en", app: "1.4.1" }), later)).status).toBe(200);
@@ -210,7 +242,7 @@ describe("survey answers", () => {
   });
 
   it("lets only the inbox key that answered change the answer", async () => {
-    const e = fresh();
+    const e = await ready();
     await post(e, "/v1/survey", answer({ key: null, options: ["a"] }));
     // A keyless answer is taken over by the first key that answers.
     expect((await post(e, "/v1/survey", answer({ options: ["b"] }))).status).toBe(200);
@@ -228,11 +260,11 @@ describe("survey answers", () => {
     expect(res.status).toBe(410);
     expect(await res.json()).toEqual({ ok: false, error: "closed" });
     expect(await rows(e)).toEqual([]);
-    // The same second it closes counts as closed; another message isn't touched.
+    // The same second it closes counts as closed; another survey isn't touched.
     const exact = fresh();
-    await publish(exact, messagesDoc(NOW.toISOString()));
+    await publish(exact, { ...messagesDoc(NOW.toISOString()), messages: [...messagesDoc(NOW.toISOString()).messages, surveyMessage("open-survey", "single", ["weather"])] });
     expect((await post(exact, "/v1/survey", answer())).status).toBe(410);
-    expect((await post(exact, "/v1/survey", answer({ message: "not-in-the-document" }))).status).toBe(200);
+    expect((await post(exact, "/v1/survey", answer({ message: "open-survey" }))).status).toBe(200);
   });
 
   it("takes answers while the survey is open, or when nothing says it closed", async () => {
@@ -241,33 +273,111 @@ describe("survey answers", () => {
       ["closes with an offset, later", messagesDoc("2026-12-16T16:00:00+03:00")],
       ["no closing date", messagesDoc(undefined)],
       ["closing date not a date", messagesDoc("soon")],
-      ["no survey", messagesDoc(null, false)],
-      ["a document without messages", { v: 1, kind: "messages", issued: "2026-12-15T10:00:00Z" }],
-      ["a document that isn't JSON", "{not json"],
     ];
     for (const [what, doc] of open) {
       const e = fresh();
       await publish(e, doc);
       expect((await post(e, "/v1/survey", answer())).status, what).toBe(200);
     }
+  });
+
+  it("answers 404 unless the signed document lists the survey, and stores nothing", async () => {
+    const lists: [string, unknown, Record<string, unknown>?][] = [
+      ["a message the document doesn't list", messagesDoc("2026-12-21T23:59:59Z"), { message: "not-in-the-document" }],
+      ["a message that is no survey", messagesDoc("2026-12-21T23:59:59Z"), { message: "2026-12-15-tip-profiles" }],
+      ["a message without its survey", messagesDoc(null, false)],
+      ["a survey of a kind the app doesn't know", { ...surveysDoc(), messages: [surveyMessage("2026-12-15-survey-next", "ranking", ["weather"])] }],
+      ["a survey with no option the app shows", { ...surveysDoc(), messages: [surveyMessage("2026-12-15-survey-next", "single", ["Bad Id"])] }],
+      ["a document without messages", { v: 1, kind: "messages", issued: "2026-12-15T10:00:00Z" }],
+      ["a document that isn't JSON", "{not json"],
+    ];
+    for (const [what, doc, extra] of lists) {
+      const e = fresh();
+      await publish(e, doc);
+      const res = await post(e, "/v1/survey", answer(extra));
+      expect(res.status, what).toBe(404);
+      expect(await res.json(), what).toEqual({ ok: false, error: "no such survey" });
+      expect(await rows(e), what).toEqual([]);
+    }
     const none = fresh();
-    expect((await post(none, "/v1/survey", answer())).status, "no document").toBe(200);
+    expect((await post(none, "/v1/survey", answer())).status, "no document").toBe(404);
+    // A made-up survey uses up no one's daily limit.
+    const e = await ready();
+    for (let i = 0; i < SURVEY_ANSWERS_PER_DEVICE_PER_DAY + 2; i++) {
+      expect((await post(e, "/v1/survey", answer({ message: `made-up-${i}` }))).status).toBe(404);
+    }
+    expect((await post(e, "/v1/survey", answer())).status).toBe(200);
+  });
+
+  it("takes only the survey's own options: one for single and scale, any of them for multi", async () => {
+    const e = fresh();
+    await publish(e, {
+      ...surveysDoc(),
+      messages: [
+        surveyMessage("pick-one", "single", ["weather", "lighting"]),
+        surveyMessage("pick-any", "multi", ["weather", "lighting", "focus"]),
+        surveyMessage("score", "scale", undefined),
+        surveyMessage("score-named", "scale", ["low", "high"]),
+      ],
+    });
+    const status = async (message: string, options: string[]) => (await post(e, "/v1/survey", answer({ message, options }))).status;
+    expect(await status("pick-one", ["lighting"])).toBe(200);
+    expect(await status("pick-one", ["weather", "lighting"]), "two for single").toBe(400);
+    expect(await status("pick-one", ["focus"]), "not its option").toBe(400);
+    expect(await status("pick-any", ["weather", "focus"])).toBe(200);
+    expect(await status("pick-any", ["weather", "music"]), "one not its option").toBe(400);
+    expect(await status("score", ["4"]), "a scale without options: 1 to 5").toBe(200);
+    expect(await status("score", ["6"])).toBe(400);
+    expect(await status("score", ["1", "2"]), "two for scale").toBe(400);
+    expect(await status("score-named", ["high"])).toBe(200);
+    expect(await status("score-named", ["3"]), "a scale's listed options, not 1 to 5").toBe(400);
+    const res = await post(e, "/v1/survey", answer({ message: "pick-one", options: ["focus"] }));
+    expect(await res.json()).toEqual({ ok: false, error: "options" });
+    expect((await rows(e)).map((r) => [r.message, r.options])).toEqual([
+      ["pick-one", '["lighting"]'],
+      ["pick-any", '["weather","focus"]'],
+      ["score", '["4"]'],
+      ["score-named", '["high"]'],
+    ]);
+    // Options that aren't the survey's use up no limit either.
+    const before = await e.DB.prepare("SELECT COUNT(*) AS n FROM counters WHERE name LIKE 'survey:%'").first<{ n: number }>();
+    for (let i = 0; i < SURVEY_ANSWERS_PER_DEVICE_PER_DAY + 2; i++) expect(await status("pick-one", ["focus"])).toBe(400);
+    const after = await e.DB.prepare("SELECT value FROM counters WHERE name LIKE 'survey:KM-7Q4F-K2XM:%'").first<{ value: number }>();
+    expect(before?.n).toBe(1);
+    expect(after?.value).toBe(4);
+  });
+
+  it("reads the survey from the document as the app shows it", async () => {
+    const e = fresh();
+    expect(await findSurvey(e.DB, "2026-12-15-survey-next"), "no document").toBeNull();
+    await publish(e, {
+      ...surveysDoc(),
+      messages: [
+        surveyMessage("many", "multi", [...Array.from({ length: 12 }, (_, i) => `o${i}`), "o0", "Bad Id"]),
+        surveyMessage("closes", "single", ["a", "b"], "2026-12-21T23:59:59+02:00"),
+        surveyMessage("never", "single", ["a"], "soon"),
+      ],
+    });
+    expect((await findSurvey(e.DB, "many"))?.options).toEqual(Array.from({ length: 10 }, (_, i) => `o${i}`));
+    expect(await findSurvey(e.DB, "closes")).toEqual({ kind: "single", options: ["a", "b"], closes: Date.parse("2026-12-21T21:59:59Z") });
+    expect((await findSurvey(e.DB, "never"))?.closes).toBeNull();
+    expect(await findSurvey(e.DB, "absent")).toBeNull();
   });
 
   it("limits answers per device and key, and in all", async () => {
-    const e = fresh();
+    const e = await ready();
     for (let i = 0; i < SURVEY_ANSWERS_PER_DEVICE_PER_DAY; i++) {
-      expect((await post(e, "/v1/survey", answer({ options: [`o${i}`] }))).status).toBe(200);
+      expect((await post(e, "/v1/survey", answer({ options: [OPTIONS[i]] }))).status).toBe(200);
     }
-    const res = await post(e, "/v1/survey", answer({ options: ["one-too-many"] }));
+    const res = await post(e, "/v1/survey", answer({ options: ["weather"] }));
     expect(res.status).toBe(429);
-    expect(JSON.parse((await rows(e))[0].options)).toEqual([`o${SURVEY_ANSWERS_PER_DEVICE_PER_DAY - 1}`]);
+    expect(JSON.parse((await rows(e))[0].options)).toEqual([OPTIONS[SURVEY_ANSWERS_PER_DEVICE_PER_DAY - 1]]);
     // Someone claiming the same number with another key has a limit of their own.
     expect((await post(e, "/v1/survey", answer({ key: "z".repeat(43), message: "other-survey" }))).status).toBe(200);
     // The next day the device answers again.
-    expect((await post(e, "/v1/survey", answer({ options: ["next-day"] }), new Date(NOW.getTime() + DAY_MS))).status).toBe(200);
+    expect((await post(e, "/v1/survey", answer({ options: ["focus"] }), new Date(NOW.getTime() + DAY_MS))).status).toBe(200);
 
-    const busy = fresh();
+    const busy = await ready();
     await busy.DB.prepare("INSERT INTO counters (name, day, value) VALUES (?1, ?2, ?3)")
       .bind(`survey-hour:${NOW.toISOString().slice(0, 13)}`, NOW.toISOString().slice(0, 10), SURVEY_ANSWERS_PER_HOUR)
       .run();
@@ -291,7 +401,7 @@ describe("survey answers", () => {
   });
 
   it("the README's result queries work", async () => {
-    const e = fresh();
+    const e = await ready();
     await post(e, "/v1/survey", answer({ device: "KM-0000-0001", options: ["weather", "focus"], lang: "en", comment: "Nice" }));
     await post(e, "/v1/survey", answer({ device: "KM-0000-0002", options: ["weather"], comment: null }));
     await post(e, "/v1/survey", answer({ device: "KM-0000-0003", options: ["lighting"], message: "other-survey" }));
@@ -314,7 +424,7 @@ describe("survey answers", () => {
 
 describe("delete my data and keeping answers", () => {
   it("deletes the device's survey answers with its key, even with no reports", async () => {
-    const e = fresh();
+    const e = await ready();
     await post(e, "/v1/survey", answer());
     await post(e, "/v1/survey", answer({ message: "keyless-survey", key: null }));
     // Another Windows user on the same PC (another key), and another device.
@@ -336,7 +446,7 @@ describe("delete my data and keeping answers", () => {
   });
 
   it("deletes answers along with reports", async () => {
-    const e = fresh();
+    const e = await ready();
     const report = { v: 1, device: "KM-7Q4F-K2XM", version: "1.4.0", channel: "github", locale: "tr", inboxHash: await sha256Hex(KEY), kind: "problem", body: "Lights off." };
     expect((await post(e, "/v1/reports", report)).status).toBe(200);
     await post(e, "/v1/survey", answer());
@@ -345,7 +455,7 @@ describe("delete my data and keeping answers", () => {
   });
 
   it(`purges answers first given more than ${SURVEY_ANSWER_DAYS} days ago`, async () => {
-    const e = fresh();
+    const e = await ready();
     const now = new Date();
     await post(e, "/v1/survey", answer({ device: "KM-0000-0001" }), new Date(now.getTime() - (SURVEY_ANSWER_DAYS + 1) * DAY_MS));
     // First given long ago, changed recently: the first answer's date counts.

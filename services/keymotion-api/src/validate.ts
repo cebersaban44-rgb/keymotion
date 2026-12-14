@@ -158,7 +158,7 @@ export function checkReport(raw: unknown): Checked<Report> {
 /** A message id in the signed messages document (tools/inbox/sign.mjs checks the same). */
 export const MESSAGE_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
 /** A survey option's id. */
-const OPTION_ID = /^[a-z0-9-]{1,40}$/;
+export const OPTION_ID = /^[a-z0-9-]{1,40}$/;
 export const MAX_SURVEY_OPTIONS = 10;
 /** Characters (code points), as the app counts them. */
 export const MAX_SURVEY_COMMENT = 500;
