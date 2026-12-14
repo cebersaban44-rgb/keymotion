@@ -327,33 +327,34 @@ impl Usage {
                 }
                 // Turned off meanwhile, or the day dropped: stop here.
                 if !self.still_waiting(&tally.day) {
-                    self.finish(done, &days, now_ms);
+                    self.finish(done, &days);
                     return Outcome::Nothing;
                 }
                 let body = serde_json::to_string(&Batch { v: 1, app, consent, events: chunk }).expect("plain data");
                 match send(&body) {
-                    Ok(r) if r.status == 200 => self.chunk_sent(&tally.day),
+                    Ok(r) if r.status == 200 => self.chunk_sent(&tally.day, chunk, now_ms),
                     Ok(r) if (400..500).contains(&r.status) && r.status != 429 => {
                         // The Worker will never take it (a bug on our side):
-                        // drop it rather than send it forever.
+                        // drop it rather than send it forever. It still
+                        // left this PC, so it is logged as sent.
                         tracing::warn!(status = r.status, body = %r.body.chars().take(200).collect::<String>(), "usage: batch refused");
-                        self.chunk_sent(&tally.day);
+                        self.chunk_sent(&tally.day, chunk, now_ms);
                     }
                     Ok(r) => {
                         tracing::debug!(status = r.status, "usage: try later");
-                        self.finish(done, &days, now_ms);
+                        self.finish(done, &days);
                         return Outcome::Later;
                     }
                     Err(e) => {
                         tracing::debug!("usage: not sent ({e})");
-                        self.finish(done, &days, now_ms);
+                        self.finish(done, &days);
                         return Outcome::Later;
                     }
                 }
             }
             done += 1;
         }
-        self.finish(done, &days, now_ms);
+        self.finish(done, &days);
         Outcome::Sent(done)
     }
 
@@ -363,18 +364,26 @@ impl Usage {
         self.allowed(&inner) && inner.state.pending.iter().any(|p| p.day == day)
     }
 
-    /// One part of `day` went: remembered, so a later try starts after it.
-    fn chunk_sent(&self, day: &str) {
+    /// One part of `day` went: into the sent log at once (sending turned
+    /// off before the day is done doesn't take back what went), and
+    /// remembered, so a later try starts after it.
+    fn chunk_sent(&self, day: &str, events: &[Event], now_ms: f64) {
         let mut inner = self.lock();
         if let Some(p) = inner.state.pending.iter_mut().find(|p| p.day == day) {
             p.sent_chunks += 1;
         }
+        for event in events {
+            inner.state.sent.push_back(Sent { at_ms: now_ms, day: day.to_string(), event: event.clone() });
+        }
+        let extra = inner.state.sent.len().saturating_sub(SENT_KEPT);
+        inner.state.sent.drain(..extra);
         self.save_state(&inner);
     }
 
-    /// The first `done` of `days` were sent: off the waiting list, into the
-    /// sent log. (Days counted meanwhile stay.)
-    fn finish(&self, done: usize, days: &[Tally], now_ms: f64) {
+    /// The first `done` of `days` were sent: off the waiting list (their
+    /// parts went into the sent log as they went, [`Self::chunk_sent`]).
+    /// Days counted meanwhile stay.
+    fn finish(&self, done: usize, days: &[Tally]) {
         if done == 0 {
             return;
         }
@@ -382,12 +391,7 @@ impl Usage {
         for tally in &days[..done] {
             let Some(i) = inner.state.pending.iter().position(|p| p.day == tally.day) else { continue };
             inner.state.pending.remove(i);
-            for event in tally.events() {
-                inner.state.sent.push_back(Sent { at_ms: now_ms, day: tally.day.clone(), event });
-            }
         }
-        let extra = inner.state.sent.len().saturating_sub(SENT_KEPT);
-        inner.state.sent.drain(..extra);
         self.save_state(&inner);
     }
 
@@ -509,8 +513,29 @@ pub struct ReportDraft {
     pub notify_supported: bool,
 }
 
-/// The most text a report carries (the Worker takes 64 KB).
+/// The most text a report carries, in UTF-8 bytes: the Worker refuses a
+/// longer one (services/keymotion-api `MAX_REPORT_BYTES`).
 const REPORT_BODY_MAX: usize = 60 * 1024;
+/// Added to a report cut to fit.
+const REPORT_CUT: &str = "\n[cut to fit]";
+/// Left free under [`REPORT_BODY_MAX`] when a report is cut.
+const REPORT_CUT_MARGIN: usize = 64;
+
+/// The report's text as sent: whole when it fits; otherwise cut at a
+/// character, so that with [`REPORT_CUT`] added it stays [`REPORT_CUT_MARGIN`]
+/// under the limit.
+fn fit_report(mut body: String) -> String {
+    if body.len() <= REPORT_BODY_MAX {
+        return body;
+    }
+    let mut cut = REPORT_BODY_MAX - REPORT_CUT.len() - REPORT_CUT_MARGIN;
+    while !body.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    body.truncate(cut);
+    body.push_str(REPORT_CUT);
+    body
+}
 
 /// Send a report. `Ok(id)`, or an error the UI words: `report offline`,
 /// `report too many`, `report paused`, `report refused: …`.
@@ -521,15 +546,7 @@ pub fn send_report(
     post: impl Fn(&str) -> Result<client::Reply, String>,
 ) -> Result<u64, String> {
     let notify = draft.notify_supported;
-    let mut body = draft.body;
-    if body.len() > REPORT_BODY_MAX {
-        let mut cut = REPORT_BODY_MAX;
-        while !body.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        body.truncate(cut);
-        body.push_str("\n[cut to fit]");
-    }
+    let body = fit_report(draft.body);
     let short = |v: Option<String>| v.map(|s| s.chars().take(120).collect::<String>()).filter(|s| !s.trim().is_empty());
     let json = serde_json::json!({
         "v": 1,
@@ -777,6 +794,87 @@ mod tests {
         u.send_pending("2026-12-15", &app(), 5.0, stopper);
         assert_eq!(u.status().pending_days, 0);
         assert!(u.sent().len() <= sent_before + 2, "at most the one part already in flight is logged");
+    }
+
+    #[test]
+    fn every_part_that_went_is_logged_once() {
+        let u = usage("TR");
+        u.card_shown();
+        // 1 + 40 pages + 20 errors: 61 events, two parts.
+        let busy_day = |t: &mut Tally| {
+            for i in 0..40 {
+                t.note_page(&format!("page{i}"));
+            }
+            for i in 0..20 {
+                t.note_error(&format!("err.e{i}"));
+            }
+        };
+        u.note("2026-12-11", busy_day);
+        // The first part goes, then sending is turned off: what went shows.
+        let stopper = |_: &str| {
+            u.set_choice(Choice::Off, 2.0);
+            ok()
+        };
+        assert_eq!(u.send_pending("2026-12-12", &app(), 1.0, stopper), Outcome::Nothing);
+        let sent = u.sent();
+        assert_eq!(sent.len(), MAX_EVENTS, "the part that went");
+        assert!(sent.iter().all(|s| s.day == "2026-12-11" && s.at_ms == 1.0));
+
+        // A day sent in two tries: every event once.
+        u.set_choice(Choice::On, 3.0);
+        u.note("2026-12-12", busy_day);
+        let calls = std::cell::Cell::new(0);
+        let flaky = |_: &str| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 1 {
+                ok()
+            } else {
+                Err::<Reply, String>("offline".into())
+            }
+        };
+        assert_eq!(u.send_pending("2026-12-13", &app(), 4.0, flaky), Outcome::Later);
+        let of_day = |at: f64| u.sent().iter().filter(|s| s.day == "2026-12-12" && s.at_ms == at).count();
+        assert_eq!(of_day(4.0), MAX_EVENTS);
+        assert_eq!(u.send_pending("2026-12-13", &app(), 5.0, |_: &str| ok()), Outcome::Sent(1));
+        assert_eq!((of_day(4.0), of_day(5.0)), (MAX_EVENTS, 61 - MAX_EVENTS));
+        assert_eq!(u.sent().len(), SENT_KEPT, "the oldest go past the limit");
+    }
+
+    #[test]
+    fn a_long_report_is_cut_to_what_the_worker_takes() {
+        // The Worker's limit (validate.ts `MAX_REPORT_BYTES`), in UTF-8 bytes.
+        const WORKER_MAX: usize = 60 * 1024;
+        let u = usage("TR");
+        let draft = |body: String| ReportDraft {
+            kind: "problem".into(),
+            body,
+            model: None,
+            firmware: None,
+            fingerprint: None,
+            error_key: None,
+            email: None,
+            notify_supported: false,
+        };
+        let sent = RefCell::new(String::new());
+        let post = |b: &str| {
+            let v: serde_json::Value = serde_json::from_str(b).unwrap();
+            *sent.borrow_mut() = v["body"].as_str().unwrap().to_string();
+            Ok(Reply { status: 200, body: r#"{"ok":true,"id":1}"#.into() })
+        };
+        // Just over the limit, in characters of one to four bytes.
+        for unit in ["a", "ş", "中", "🙂", "a中"] {
+            send_report(&u, draft(unit.repeat(WORKER_MAX / unit.len() + 1)), "tr", post).unwrap();
+            let body = sent.borrow();
+            assert!(body.len() <= WORKER_MAX - REPORT_CUT_MARGIN, "{unit}: {}", body.len());
+            assert!(body.ends_with(REPORT_CUT), "{unit}");
+            assert!(body.len() > WORKER_MAX - REPORT_CUT_MARGIN - REPORT_CUT.len() - 4, "cut no shorter than needed");
+        }
+        // Up to the limit, whole; one byte over, cut.
+        let whole = "a".repeat(WORKER_MAX);
+        send_report(&u, draft(whole.clone()), "tr", post).unwrap();
+        assert_eq!(*sent.borrow(), whole);
+        send_report(&u, draft("a".repeat(WORKER_MAX + 1)), "tr", post).unwrap();
+        assert!(sent.borrow().len() <= WORKER_MAX && sent.borrow().ends_with(REPORT_CUT));
     }
 
     #[test]
