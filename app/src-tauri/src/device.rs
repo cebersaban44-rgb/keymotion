@@ -3313,11 +3313,10 @@ impl Actor {
     /// next look for keyboards (at once); a battery reading is kept for the
     /// cable; a keyboard that just joined gets its clock set when due.
     fn run_receiver_due(&mut self, now: Instant) {
-        let quiet = self.quiet != Quiet::Off;
         let programs = self.programs;
         let Some(link) = self.receiver.as_mut() else { return };
         let was = link.answering();
-        if !link.poll(now, quiet, now_ms(), &mut || programs().is_some()) {
+        if !link.poll(now, now_ms(), &mut || programs().is_some()) {
             return;
         }
         let (answering, battery) = (link.answering(), link.battery.clone());
