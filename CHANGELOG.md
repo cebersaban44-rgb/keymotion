@@ -103,6 +103,26 @@ are only on GitHub. A change that concerns only one of them says so.
   GitHub** are right there. **Send details**, for a keyboard Keymotion
   doesn't support yet, works the same way and adds **Tell me when my
   keyboard is supported**.
+- **Inbox:** everything Keymotion tells you now waits in one place, like an
+  e-mail inbox: replies to your reports, news that your keyboard is
+  supported, announcements, surveys, important notices and invitations.
+  **Inbox** sits at the bottom of the sidebar, above Settings, with the
+  number of unread messages, and in the tray menu as **Inbox (3)**. Show
+  **All**, **Unread**, **Surveys** or **Replies**; under each message,
+  **Mark as unread** and **Remove from inbox** (this computer only).
+  Messages are signed by Keymotion and the list is the same for everyone:
+  which ones you see is decided on your computer, from your keyboards, app
+  version and language. A survey answer goes only when you press **Send**,
+  with your device number, and you can change it until the survey closes;
+  it is kept for 365 days, and **Delete my data** deletes it. A card at the
+  top right says when a new message arrives, and a reply or an important
+  notice also comes as a Windows notification. **Settings › Inbox** sets
+  **Announcements and surveys** (**On**, **Important only**, **Off**) and
+  the notification; replies, news about supported keyboards and important
+  notices always come. The news after **Tell me when my keyboard is
+  supported** now comes to the inbox too, and your computer remembers that
+  you asked, so it no longer depends on how long the report is kept. See
+  the [guide](https://cebersaban44-rgb.github.io/keymotion/guide/inbox/).
 - **Usage data:** once a day Keymotion sends which features were used and
   which errors came up, with a device number made for your computer that
   doesn't know your name. In the EU, the EEA, Switzerland and the UK it asks

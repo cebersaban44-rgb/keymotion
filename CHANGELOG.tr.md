@@ -101,6 +101,27 @@ ilgilendiren bir değişiklik bunu belirtir.
   Gönderilemezse **Tekrar dene**, **Kopyala** ve **GitHub'da aç** hemen orada.
   Keymotion'ın henüz desteklemediği bir klavye için **Bilgileri gönder** de
   aynı şekilde çalışır ve **Klavyem desteklenince haber ver** seçeneğini ekler.
+- **Gelen kutusu:** Keymotion'ın size söylediği her şey artık bir e-posta
+  kutusu gibi tek bir yerde bekler: raporlarınıza gelen cevaplar, klavyenizin
+  desteklendiği haberi, duyurular, anketler, önemli uyarılar ve davetler.
+  **Gelen kutusu**, kenar çubuğunun en altında, Ayarlar'ın üstünde,
+  okunmamış mesajların sayısıyla durur; saatin yanındaki simgenin menüsünde
+  de **Gelen kutusu (3)** olarak vardır. **Tümü**, **Okunmamış**,
+  **Anketler** ya da **Cevaplar** gösterilebilir; her mesajın altında
+  **Okunmadı yap** ve **Kutudan kaldır** (yalnız bu bilgisayardan) vardır.
+  Mesajları Keymotion imzalar ve liste herkes için aynıdır: hangilerini
+  göreceğinize klavyelerinize, uygulama sürümüne ve diline bakarak
+  bilgisayarınız karar verir. Bir anket cevabı yalnız **Gönder**'e
+  bastığınızda, cihaz numaranızla gider ve anket kapanana kadar
+  değiştirilebilir; 365 gün tutulur ve **Verilerimi sil** onu siler. Yeni
+  bir mesaj gelince sağ üstte bir kart çıkar; bir cevap ya da önemli bir
+  uyarı Windows bildirimi olarak da gelir. **Ayarlar › Gelen kutusu**,
+  **Duyurular ve anketler** (**Açık**, **Yalnız önemli**, **Kapalı**) ile
+  bildirimi ayarlar; cevaplar, desteklenen klavyelerle ilgili haberler ve
+  önemli uyarılar her zaman gelir. **Klavyem desteklenince haber ver**'in
+  haberi de artık gelen kutusuna gelir; bilgisayarınız bunu istediğinizi
+  hatırlar, böylece haber raporun ne kadar tutulduğuna bağlı kalmaz. Bkz.
+  [kullanım kılavuzu](https://cebersaban44-rgb.github.io/keymotion/tr/guide/inbox/).
 - **Kullanım verisi:** Keymotion günde bir kez hangi özelliklerin
   kullanıldığını ve hangi hataların çıktığını, bilgisayarınıza özel ve
   adınızı bilmeyen bir cihaz numarasıyla gönderir. AB'de, AEA'da, İsviçre'de

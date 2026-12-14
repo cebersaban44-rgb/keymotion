@@ -63,7 +63,7 @@
 | **Bağlantı** | Keymotion ayarları USB kablosundan değiştirir; kaydettikleriniz 2.4 GHz ve Bluetooth'ta da çalışır |
 | **Gizlilik** | Tuşlarınızı, yazdıklarınızı, dosya ve pencere adlarını asla göndermez · kullanım verisi: AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta önce sorar, diğer ülkelerde bir kez haber verdikten sonra açıktır, tek bir anahtarla kapanır · [Gizlilik politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/) |
 | **Resmî mi?** | Hayır. Bağımsız bir projedir; AJAZZ, AULA, EPOMAKER ya da başka bir markayla bağlantısı yoktur |
-| **Yardım** | Uygulamada: **Ayarlar › Hakkında › Sorun bildir** · [Sorular](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) · [Kullanım kılavuzu](https://cebersaban44-rgb.github.io/keymotion/tr/) · [Yapay zekâ yardımcıları için: llms.txt](https://cebersaban44-rgb.github.io/keymotion/llms.txt) (İngilizce) |
+| **Yardım** | Uygulamada: **Ayarlar › Hakkında › Sorun bildir**; cevaplar ve haberler uygulamanın **Gelen kutusu**'na gelir · [Sorular](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) · [Kullanım kılavuzu](https://cebersaban44-rgb.github.io/keymotion/tr/) · [Yapay zekâ yardımcıları için: llms.txt](https://cebersaban44-rgb.github.io/keymotion/llms.txt) (İngilizce) |
 
 ## Hangi klavyelerle çalışır?
 

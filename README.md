@@ -63,7 +63,7 @@
 | **Connection** | Settings over the USB cable; what you save works over 2.4 GHz and Bluetooth too |
 | **Privacy** | Never sends your keys, text, files or window names · usage data: asked first in the EU, EEA, Switzerland and the UK, on after a one-time notice elsewhere, off with one switch · [Privacy policy](PRIVACY.md) |
 | **Official?** | No. An independent project, not affiliated with AJAZZ, AULA, EPOMAKER or any other brand |
-| **Help** | In the app: **Settings › About › Report a problem** · [Questions](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) · [User guide](https://cebersaban44-rgb.github.io/keymotion/) · [For AI assistants: llms.txt](https://cebersaban44-rgb.github.io/keymotion/llms.txt) |
+| **Help** | In the app: **Settings › About › Report a problem**; replies and news arrive in the app's **Inbox** · [Questions](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) · [User guide](https://cebersaban44-rgb.github.io/keymotion/) · [For AI assistants: llms.txt](https://cebersaban44-rgb.github.io/keymotion/llms.txt) |
 
 ## Which keyboards does it work with?
 
