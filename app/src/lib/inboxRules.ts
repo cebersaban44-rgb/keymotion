@@ -5,11 +5,13 @@
 //
 // No imports but types: tools/inbox-ui.test.mjs runs this file in Node.
 
-import type { InboxItem, InboxKind, InboxSettings } from "./inbox";
+import type { InboxItem } from "../bindings/InboxItem";
+import type { InboxKind } from "../bindings/InboxKind";
+import type { InboxSettings } from "../bindings/InboxSettings";
 
 /** What a message's button does, once its `do` is known and allowed. */
 export type InboxDo =
-  | { kind: "page"; page: string }
+  | { kind: "page"; page: string; section: string | null }
   | { kind: "guide" }
   | { kind: "update" }
   | { kind: "report"; id: string }
@@ -50,8 +52,10 @@ export function allowedLink(raw: string): string | null {
 
 /**
  * What a message's `do` does, or null when this version doesn't know it or
- * may not do it (the button is hidden): `page:<id>` (one of `pages`),
- * `guide`, `update`, `report:<id>`, `url:<address>` (allowedLink).
+ * may not do it (the button is hidden): `page:<id>` (one of `pages`), also
+ * `page:<id>/<section>` (Settings › About is `page:settings/about`; a
+ * section this version lacks opens the page), `guide`, `update`,
+ * `report:<id>`, `url:<address>` (allowedLink).
  */
 export function inboxAction(action: string, pages: readonly string[]): InboxDo | null {
   if (action === "guide") return { kind: "guide" };
@@ -60,7 +64,10 @@ export function inboxAction(action: string, pages: readonly string[]): InboxDo |
   if (colon < 1) return null;
   const head = action.slice(0, colon);
   const rest = action.slice(colon + 1);
-  if (head === "page") return pages.includes(rest) ? { kind: "page", page: rest } : null;
+  if (head === "page") {
+    const m = /^([a-z0-9-]+)(?:\/([a-z0-9-]+))?$/.exec(rest);
+    return m && pages.includes(m[1]!) ? { kind: "page", page: m[1]!, section: m[2] ?? null } : null;
+  }
   if (head === "report") return /^[\w-]{1,64}$/.test(rest) ? { kind: "report", id: rest } : null;
   if (head === "url") {
     const url = allowedLink(rest);

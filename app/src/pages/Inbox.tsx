@@ -12,16 +12,10 @@ import { kindInfo } from "../components/InboxCard";
 import { inlineError, unplacedError, type InlineError } from "../lib/errors";
 import { focusWhenFree } from "../lib/focus";
 import { clockTime, intlTag, listOf, shortDate, useT, type Locale, type MessageKey } from "../lib/i18n";
-import {
-  actionOf,
-  COMMENT_MAX,
-  runAction,
-  useInbox,
-  type ActionOutcome,
-  type InboxAnswer,
-  type InboxItem,
-  type InboxSurvey,
-} from "../lib/inbox";
+import type { InboxAnswer } from "../bindings/InboxAnswer";
+import type { InboxItem } from "../bindings/InboxItem";
+import type { InboxSurvey } from "../bindings/InboxSurvey";
+import { actionOf, COMMENT_MAX, runAction, useInbox, type ActionOutcome } from "../lib/inbox";
 import { filterItems, knownKind, paragraphs, previewLine, type InboxFilter } from "../lib/inboxRules";
 import { useApp } from "../lib/store";
 
@@ -256,7 +250,7 @@ function MessageView({ item, onSay, onRemoved }: { item: InboxItem; onSay: (text
           {actions.map((a, i) => {
             const link = actionOf(a.do)?.kind === "url";
             return (
-              <button key={`${i}-${a.do}`} type="button" className={i === 0 ? "btn-primary" : "btn-secondary"} data-inbox-action={a.do} onClick={() => void runAction(a.do).then(setOutcome).catch((e) => unplacedError(e, t))}>
+              <button key={`${i}-${a.do}`} type="button" className={i === 0 ? "btn-primary" : "btn-secondary"} data-inbox-action={a.do} onClick={() => void runAction(item.id, a.do).then(setOutcome).catch((e) => unplacedError(e, t))}>
                 {a.label}
                 {link && <ArrowUpRight size={14} aria-hidden />}
               </button>
@@ -304,7 +298,16 @@ function Survey({ item, survey }: { item: InboxItem; survey: InboxSurvey }) {
   const [focusChoice, setFocusChoice] = useState(0);
   const group = useRef<HTMLFieldSetElement>(null);
   const changeButton = useRef<HTMLButtonElement>(null);
+  const closedNote = useRef<HTMLDivElement>(null);
+  const wasClosed = useRef(survey.closed);
   const id = useId();
+
+  // It closed while open here (Send found it closed): the note says so and
+  // takes the focus, Send being gone.
+  useEffect(() => {
+    if (survey.closed && !wasClosed.current) closedNote.current?.focus();
+    wasClosed.current = survey.closed;
+  }, [survey.closed]);
 
   useEffect(() => {
     if (focusChange) changeButton.current?.focus();
@@ -329,6 +332,9 @@ function Survey({ item, survey }: { item: InboxItem; survey: InboxSurvey }) {
   const multi = survey.kind === "multi";
   const scale = survey.kind === "scale";
   const showSent = !!answer && !editing && !survey.closed;
+  // What the choices show: the answer sent, unless it is being changed (a
+  // choice not sent before the survey closed doesn't stay marked).
+  const marked = survey.closed ? (answer?.options ?? []) : editing ? chosen : (answer?.options ?? chosen);
 
   const toggle = (option: string) => {
     setInvalid(false);
@@ -386,7 +392,7 @@ function Survey({ item, survey }: { item: InboxItem; survey: InboxSurvey }) {
         <legend className="mb-2.5 p-0 text-[14px] font-semibold">{survey.question}</legend>
         <div className={scale ? "flex flex-wrap gap-2" : "flex flex-col gap-1.5"}>
           {options.map((o) => {
-            const on = chosen.includes(o.id);
+            const on = marked.includes(o.id);
             return (
               <label
                 key={o.id}
@@ -460,13 +466,14 @@ function Survey({ item, survey }: { item: InboxItem; survey: InboxSurvey }) {
       </div>
 
       {survey.closed && (
-        <div className="flex flex-col gap-1 text-[13px]" data-inbox-survey-closed>
+        <div ref={closedNote} tabIndex={-1} className="flex flex-col gap-1 text-[13px] outline-none" data-inbox-survey-closed>
           <p className="font-semibold text-ink-2">{t("inbox.survey.closed")}</p>
           {answer && <p className="text-ink-2">{t("inbox.survey.yours", { answer: answerText(answer) })}</p>}
         </div>
       )}
 
-      {error && (
+      {/* Closed meanwhile: the note above says it. */}
+      {error && !survey.closed && (
         <p role="alert" className="text-[13px] text-danger">
           <ErrorText error={error} />
         </p>

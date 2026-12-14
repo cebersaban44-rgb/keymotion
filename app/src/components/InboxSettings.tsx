@@ -7,7 +7,9 @@ import { AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { inlineError, type InlineError } from "../lib/errors";
 import { useT } from "../lib/i18n";
-import { useInbox, type InboxSettings as Settings } from "../lib/inbox";
+import type { InboxAnnouncements } from "../bindings/InboxAnnouncements";
+import type { InboxSettings as Settings } from "../bindings/InboxSettings";
+import { useInbox } from "../lib/inbox";
 import { Row } from "./BackupCard";
 import { Segmented, Toggle } from "./controls";
 import { ErrorText } from "./ErrorText";
@@ -29,10 +31,10 @@ export function InboxSettings() {
   };
 
   return (
-    <section className="rows" data-inbox-settings>
+    <section className="rows" data-section="inbox" data-inbox-settings>
       <h2 className="section-title">{t("nav.inbox")}</h2>
       <Row label={t("inbox.set.news")} hint={t("inbox.set.news.hint")}>
-        <Segmented<Settings["announcements"]>
+        <Segmented<InboxAnnouncements>
           label={t("inbox.set.news")}
           value={settings?.announcements ?? "on"}
           disabled={!settings}

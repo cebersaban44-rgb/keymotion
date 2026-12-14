@@ -43,6 +43,9 @@ const PAGES: Record<PageId, true> = {
   settings: true,
 };
 export const PAGE_IDS = Object.keys(PAGES) as PageId[];
+/** Whether `id` is one of the app's pages (an id from outside, such as
+ *  the backend's "open-page"). */
+export const isPageId = (id: string): id is PageId => (PAGE_IDS as string[]).includes(id);
 /** Tabs of the Screen page. */
 export type ScreenTab = "visuals" | "live";
 

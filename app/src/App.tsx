@@ -17,6 +17,7 @@ import {
   isWindowShown,
   onCloseRequested,
   onKeyboardsChanged,
+  onOpenPage,
   onTrayProfile,
   onWindowShown,
   setTrayTexts,
@@ -61,7 +62,7 @@ import { followAutoWrites, followKeyboardRecords } from "./lib/profiles";
 import { useScreen } from "./lib/screen";
 import { followSelectWidths } from "./lib/selectWidth";
 import { OFFLINE_KEYBOARD } from "./lib/offline";
-import { useActiveKeyboard, useApp, type PageId } from "./lib/store";
+import { isPageId, useActiveKeyboard, useApp, type PageId } from "./lib/store";
 import { Calendar } from "./pages/Calendar";
 import { Games } from "./pages/Games";
 import { Connection } from "./pages/Connection";
@@ -204,12 +205,14 @@ function useLiveScreen() {
 
 /**
  * The tray: its menu's words in the UI language, whether the window is on
- * screen (hidden, the app runs in the tray), and profiles chosen there.
+ * screen (hidden, the app runs in the tray), profiles chosen there, and a
+ * page it opens ("Inbox", also from a Windows notification).
  */
 function useTray() {
   const locale = useApp((s) => s.locale);
   const setWindowShown = useApp((s) => s.setWindowShown);
   const requestProfile = useApp((s) => s.requestProfile);
+  const setPage = useApp((s) => s.setPage);
   // A keyboard Keymotion can't drive yet (an AK980 PRO on an AJAZZ firmware
   // it doesn't know, or another model): the menu says why no keyboard shows.
   // Only 2.4 GHz receivers: to connect the keyboard's cable.
@@ -282,6 +285,8 @@ function useTray() {
       batteryEmptyBody: tNow("tray.battery.emptyBody"),
       batteryLowTooltip: tNow("tray.battery.lowTooltip"),
       modelNames: modelNames(),
+      // "Inbox"; the backend adds the unread count in brackets.
+      inbox: tNow("nav.inbox"),
     }).catch(console.error);
   }, [locale, newFirmware, otherKeyboard, receiverOnly]);
   useEffect(() => {
@@ -300,12 +305,14 @@ function useTray() {
     onWindowShown(fromBackend).then(keep);
     document.addEventListener("visibilitychange", update);
     onTrayProfile(requestProfile).then(keep);
+    // Only a page this version has.
+    onOpenPage((id) => (isPageId(id) ? setPage(id) : console.warn("open-page: no page", id))).then(keep);
     return () => {
       alive = false;
       offs.forEach((off) => off());
       document.removeEventListener("visibilitychange", update);
     };
-  }, [setWindowShown, requestProfile]);
+  }, [setWindowShown, requestProfile, setPage]);
 }
 
 /**

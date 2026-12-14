@@ -7,67 +7,16 @@
 // the page, the sidebar's count, the new-message card and Settings › Inbox.
 
 import { create } from "zustand";
+import type { InboxNewest } from "../bindings/InboxNewest";
+import type { InboxSettings } from "../bindings/InboxSettings";
+import type { InboxState } from "../bindings/InboxState";
 import { openGuide } from "./aaGuide";
 import { guideOffered } from "./aaGuideRules";
-import { inboxAnswer, inboxMark, inboxRemove, inboxSettings, inboxState, onInboxChanged, openLink, openWindowsPage } from "./ipc";
+import { inboxAnswer, inboxMark, inboxNoteAction, inboxRemove, inboxSettings, inboxState, onInboxChanged, openLink, openWindowsPage } from "./ipc";
 import { inboxAction } from "./inboxRules";
 import { focusRank, PAGE_IDS, useApp, type PageId } from "./store";
 import { useUpdates } from "./updates";
 import { useUsage } from "./usage";
-
-// ------------------------------------------------------------------ types
-//
-// The backend's IPC types, written here until its ts-rs bindings land in
-// app/src/bindings (InboxKind.ts, InboxItem.ts, …): then these go and the
-// imports point there. The names and fields are the same.
-
-export type InboxKind = "reply" | "support" | "news" | "survey" | "alert" | "invite" | "other";
-export interface InboxAction {
-  label: string;
-  do: string;
-}
-export interface InboxSurvey {
-  question: string;
-  kind: "single" | "multi" | "scale";
-  options: { id: string; label: string }[];
-  comment: boolean;
-  closesMs: number | null;
-  closed: boolean;
-}
-export interface InboxAnswer {
-  options: string[];
-  comment: string | null;
-  sentMs: number;
-}
-export interface InboxItem {
-  id: string;
-  kind: InboxKind;
-  important: boolean;
-  title: string;
-  body: string;
-  publishedMs: number;
-  expiresMs: number | null;
-  read: boolean;
-  actions: InboxAction[];
-  survey: InboxSurvey | null;
-  answer: InboxAnswer | null;
-  reportId: string | null;
-}
-export interface InboxSettings {
-  announcements: "on" | "important" | "off";
-  windowsNotice: boolean;
-}
-export interface InboxState {
-  items: InboxItem[];
-  unread: number;
-  settings: InboxSettings;
-}
-/** The `inbox://changed` event: the unread count and the newest message,
- *  when one came that the card may offer. */
-export interface InboxChanged {
-  unread: number;
-  newest: { id: string; kind: InboxKind } | null;
-}
 
 /** A survey answer is at most this long. */
 export const COMMENT_MAX = 500;
@@ -84,9 +33,10 @@ interface InboxStore {
    *  list or from the card). */
   focusDetail: boolean;
   /** The new message the corner card offers, until shown or closed. */
-  card: InboxChanged["newest"];
+  card: InboxNewest | null;
   load: () => Promise<void>;
-  /** Show `id` (null: none); an unread message is marked read. */
+  /** Show `id` (null: none), marked read (the backend counts the opening
+   *  for usage data there). */
   select: (id: string | null, focus?: boolean) => void;
   mark: (id: string, read: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
@@ -116,7 +66,7 @@ export const useInbox = create<InboxStore>((set, get) => ({
   select: (selected, focus = false) => {
     set({ selected, focusDetail: focus && !!selected });
     const item = get().state?.items.find((i) => i.id === selected);
-    if (item && !item.read) get().mark(item.id, true).catch(console.error);
+    if (item) get().mark(item.id, true).catch(console.error);
   },
   mark: async (id, read) => {
     set({ state: await inboxMark(id, read, lang()) });
@@ -126,7 +76,13 @@ export const useInbox = create<InboxStore>((set, get) => ({
     set((s) => ({ state, selected: s.selected === id ? null : s.selected, card: s.card?.id === id ? null : s.card }));
   },
   answer: async (id, options, comment) => {
-    set({ state: await inboxAnswer(id, options, comment, lang()) });
+    try {
+      set({ state: await inboxAnswer(id, options, comment, lang()) });
+    } catch (e) {
+      // A survey that closed meanwhile is read-only now: the state says so.
+      await get().load().catch(console.error);
+      throw e;
+    }
   },
   setSettings: async (settings) => {
     const saved = await inboxSettings(settings);
@@ -196,13 +152,28 @@ function openUpdate() {
   });
 }
 
-/** Run a message's action (`actionOf` allowed it). */
-export async function runAction(action: string): Promise<ActionOutcome> {
+/** A section of the page just opened (`data-section`), scrolled to the
+ *  top once the page shows; none by that name: the page stays at its top. */
+function showSection(section: string) {
+  let tries = 0;
+  const go = () => {
+    const el = document.querySelector<HTMLElement>(`[data-section="${CSS.escape(section)}"]`);
+    if (el) el.scrollIntoView({ block: "start" });
+    else if (tries++ < 30) window.setTimeout(go, 50);
+  };
+  window.setTimeout(go, 0);
+}
+
+/** Run the action of message `id`'s button (`actionOf` allowed it); the
+ *  press is counted while usage data is on. */
+export async function runAction(id: string, action: string): Promise<ActionOutcome> {
   const what = actionOf(action);
   if (!what) return "done";
+  inboxNoteAction(id);
   switch (what.kind) {
     case "page":
       useApp.getState().setPage(what.page as PageId);
+      if (what.section) showSection(what.section);
       return "done";
     case "guide": {
       // The guide is for a keyboard on the cable that nobody tried yet

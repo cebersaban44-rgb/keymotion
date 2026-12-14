@@ -38,6 +38,14 @@ export function stuckKeys(raw: string): string | null {
 }
 
 const RULES: Rule[] = [
+  // A survey answer (messages/mod.rs `answer`): stable codes, first, since
+  // "survey offline: …" carries the network's own words ("timed out").
+  [/^survey offline\b/i, "err.survey.offline"],
+  [/^survey busy\b/i, "err.survey.busy"],
+  [/^survey closed\b/i, "err.survey.closed"],
+  [/^survey other account\b/i, "err.survey.otherAccount"],
+  [/^survey too many\b/i, "err.survey.tooMany"],
+  [/^survey (unknown|options|refused)\b/i, "err.survey.failed"],
   // "04 xx": a modifier key looked held before a keymap or macro write
   // (device.rs `STUCK_KEYS`); nothing was written.
   [/a key looks held, so nothing was written/i, "err.stuckKey", (raw) => ({ keys: stuckKeys(raw) ?? "Ctrl" })],
@@ -184,6 +192,13 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.tooLarge",
   "err.badFile",
   "err.noKeyboard",
+  // A survey answer that waits for the connection, the service, a new day,
+  // or can't be given any more from here.
+  "err.survey.offline",
+  "err.survey.busy",
+  "err.survey.closed",
+  "err.survey.otherAccount",
+  "err.survey.tooMany",
 ]);
 
 /** The message for a backend error text, and its numbers. */

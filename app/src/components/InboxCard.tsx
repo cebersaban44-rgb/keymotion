@@ -19,7 +19,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { focusFallback, usePageHeld } from "../lib/focus";
 import { useT, type MessageKey } from "../lib/i18n";
-import { useInbox, type InboxKind } from "../lib/inbox";
+import type { InboxKind } from "../bindings/InboxKind";
+import { useInbox } from "../lib/inbox";
 import { knownKind } from "../lib/inboxRules";
 import { useApp } from "../lib/store";
 

@@ -1,10 +1,12 @@
 // node --test tools/inbox-ui.test.mjs
-// The inbox's rules on the app's side (app/src/lib/inboxRules.ts; Node
-// runs the TypeScript file as it is): a message's button shows only for an
-// action this version knows, and opens only the project's own pages, even
-// if the backend's check were to let another address through.
+// The inbox's rules on the app's side (app/src/lib/inboxRules.ts and
+// errorRules.ts; Node runs the TypeScript files as they are): a message's
+// button shows only for an action this version knows, and opens only the
+// project's own pages, even if the backend's check were to let another
+// address through; a survey answer's error codes get their own words.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { EXPECTED, errorRule, reportText } from "../app/src/lib/errorRules.ts";
 import { allowedLink, filterItems, inboxAction, knownKind, paragraphs, previewLine, settingsShow } from "../app/src/lib/inboxRules.ts";
 
 const PAGES = ["overview", "profiles", "connection", "settings"];
@@ -45,7 +47,9 @@ test("any other address is refused", () => {
 });
 
 test("a known action shows, an unknown or disallowed one is hidden", () => {
-  assert.deepEqual(inboxAction("page:profiles", PAGES), { kind: "page", page: "profiles" });
+  assert.deepEqual(inboxAction("page:profiles", PAGES), { kind: "page", page: "profiles", section: null });
+  // As sign.mjs allows: a section of a page (Settings › About).
+  assert.deepEqual(inboxAction("page:settings/about", PAGES), { kind: "page", page: "settings", section: "about" });
   assert.deepEqual(inboxAction("guide", PAGES), { kind: "guide" });
   assert.deepEqual(inboxAction("update", PAGES), { kind: "update" });
   assert.deepEqual(inboxAction("report:12", PAGES), { kind: "report", id: "12" });
@@ -53,7 +57,7 @@ test("a known action shows, an unknown or disallowed one is hidden", () => {
     kind: "url",
     url: "https://github.com/cebersaban44-rgb/keymotion/releases",
   });
-  for (const action of ["page:nowhere", "page:", "url:https://example.com/", "report:", "report:a b", "open:x", "guide:now", "", ":", "updates"]) {
+  for (const action of ["page:nowhere", "page:", "page:Profiles", "page:../settings", "page:settings/", "page:settings/a/b", "page:nowhere/about", "url:https://example.com/", "report:", "report:a b", "open:x", "guide:now", "", ":", "updates"]) {
     assert.equal(inboxAction(action, PAGES), null, action);
   }
 });
@@ -92,5 +96,23 @@ test("Announcements and surveys: replies, support news and important notices alw
     assert.equal(settingsShow({ kind, important: false }, important), false, kind);
     assert.ok(settingsShow({ kind, important: true }, important), kind);
     assert.equal(settingsShow({ kind, important: true }, off), false, kind);
+  }
+});
+
+test("a survey answer's error codes: their own words; only the unexpected ones offer a report", () => {
+  const cases = [
+    ["survey offline: error sending request: operation timed out", "err.survey.offline", true],
+    ["survey busy", "err.survey.busy", true],
+    ["survey closed", "err.survey.closed", true],
+    ["survey other account", "err.survey.otherAccount", true],
+    ["survey too many", "err.survey.tooMany", true],
+    ["survey unknown", "err.survey.failed", false],
+    ["survey options", "err.survey.failed", false],
+    ["survey refused: 400 bad answer", "err.survey.failed", false],
+  ];
+  for (const [raw, key, expected] of cases) {
+    assert.equal(errorRule(raw).key, key, raw);
+    assert.equal(EXPECTED.has(key), expected, raw);
+    assert.equal(reportText(raw), expected ? null : raw, raw);
   }
 });

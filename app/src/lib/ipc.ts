@@ -4,7 +4,7 @@
 // uses stand-ins for the backend so the UI can be designed and tested
 // (`?mock=usb|bluetooth|bt-away|dongle|none`, `?mock=dongle&link=answering|silent|checking`, `?failSettings`, `?fw=`, `?clock=wait`, `?reset=`, `?failPart=`,
 // `?unsupported`, `?unsupported=receiver`, `?mock=newfw|old-8009`, `?mock=aa769&aa=…` (the AK980 PRO on 3.01),
-// `?mock=aa8802&aa=…` (the AK980 V2 PRO on 1.29), `?crash`, `mock-close-requested`, `?inbox=new|reply|empty`, `?inboxFail`; lib/screen.ts, live.ts,
+// `?mock=aa8802&aa=…` (the AK980 V2 PRO on 1.29), `?crash`, `mock-close-requested`, `?inbox=new|reply|empty`, `?inboxFail[=busy|closed|other|many|refused]`; lib/screen.ts, live.ts,
 // pomodoro.ts, calendar.ts, reminders.ts and gauges.ts have their own). Every mock branch is guarded
 // by `import.meta.env.DEV`, written out at the guard itself: Vite replaces
 // it with `false` in a production build, so the mock code and its switches
@@ -61,8 +61,10 @@ import type { FeatureState } from "../bindings/FeatureState";
 import { FEATURES } from "./features";
 import type { AaReadBack } from "../bindings/AaReadBack";
 import type { AaStatus } from "../bindings/AaStatus";
-// Written in lib/inbox.ts until the backend's bindings land.
-import type { InboxChanged, InboxItem, InboxSettings, InboxState } from "./inbox";
+import type { InboxChanged } from "../bindings/InboxChanged";
+import type { InboxItem } from "../bindings/InboxItem";
+import type { InboxSettings } from "../bindings/InboxSettings";
+import type { InboxState } from "../bindings/InboxState";
 import { settingsShow } from "./inboxRules";
 // Generated from Rust by `cargo test` (dto.rs export_mock_geometry).
 import ak980Geometry from "../bindings/geometry-ajazz-ak980-pro.json";
@@ -224,6 +226,18 @@ export async function isWindowShown(): Promise<boolean> {
 export async function onWindowShown(cb: (shown: boolean) => void): Promise<UnlistenFn> {
   if (import.meta.env.DEV && !inTauri) return () => {};
   return listen<boolean>("window-shown", (e) => cb(e.payload));
+}
+
+/** The backend opens a page (its id): the tray menu's or a Windows
+ *  notification's "Inbox". Browser preview:
+ *  `dispatchEvent(new CustomEvent("mock-open-page", { detail: "inbox" }))`. */
+export async function onOpenPage(cb: (page: string) => void): Promise<UnlistenFn> {
+  if (import.meta.env.DEV && !inTauri) {
+    const on = (e: Event) => cb(String((e as CustomEvent<unknown>).detail));
+    window.addEventListener("mock-open-page", on);
+    return () => window.removeEventListener("mock-open-page", on);
+  }
+  return listen<string>("open-page", (e) => cb(e.payload));
 }
 
 /** A profile chosen in the tray menu (its id). */
@@ -1100,15 +1114,18 @@ export async function inboxRemove(id: string, lang: string): Promise<InboxState>
 export async function inboxAnswer(id: string, options: string[], comment: string | null, lang: string): Promise<InboxState> {
   if (import.meta.env.DEV && !inTauri) {
     await mockDelay(500);
-    if (new URLSearchParams(location.search).has("inboxFail")) throw new Error("survey offline: test");
+    // The backend's error codes (messages/mod.rs `answer`), as strings.
     const item = mockInboxItem(id);
     const survey = item.survey;
-    if (!survey) throw new Error("not a survey");
-    if (survey.closed) throw new Error("survey closed");
+    if (!survey) throw "survey unknown";
+    const fail = new URLSearchParams(location.search).get("inboxFail");
+    if (fail === "closed") survey.closed = true;
+    if (survey.closed) throw "survey closed";
+    if (fail !== null) throw MOCK_SURVEY_FAILS[fail] ?? "survey offline: test";
     const known = new Set(survey.options.map((o) => o.id));
-    if (!options.length || options.some((o) => !known.has(o))) throw new Error("survey answer: unknown option");
-    if (survey.kind !== "multi" && options.length !== 1) throw new Error("survey answer: one option");
-    if (comment && comment.length > 500) throw new Error("survey answer: comment too long");
+    if (!options.length || options.some((o) => !known.has(o))) throw "survey options";
+    if (survey.kind !== "multi" && options.length !== 1) throw "survey options";
+    if (comment && comment.length > 500) throw "survey options";
     item.answer = { options, comment, sentMs: Date.now() };
     item.read = true;
     return mockInboxState();
@@ -1125,6 +1142,13 @@ export async function inboxSettings(settings: InboxSettings): Promise<InboxSetti
   return invoke<InboxSettings>("inbox_settings", { settings });
 }
 
+/** A message's button was pressed (counted for usage data while it is on;
+ *  nothing waits for it). */
+export function inboxNoteAction(id: string): void {
+  if (import.meta.env.DEV && !inTauri) return;
+  invoke("inbox_action", { id }).catch(console.error);
+}
+
 /** A message came, went, or was read (here or from the tray). */
 export async function onInboxChanged(cb: (change: InboxChanged) => void): Promise<UnlistenFn> {
   if (import.meta.env.DEV && !inTauri) {
@@ -1138,7 +1162,14 @@ export async function onInboxChanged(cb: (change: InboxChanged) => void): Promis
 // answered, the settings). `?inbox=new`: an invitation comes a moment after
 // the start, with the new-message card; `?inbox=reply` (or `?reply`): a
 // reply comes then; `?inbox=empty`: no messages; `?inboxFail`: sending a
-// survey answer fails.
+// survey answer fails (no internet; `=busy`, `=closed`, `=other`, `=many`,
+// `=refused` for the backend's other codes).
+const MOCK_SURVEY_FAILS: Record<string, string> = {
+  busy: "survey busy",
+  other: "survey other account",
+  many: "survey too many",
+  refused: "survey refused: 400 bad answer",
+};
 const mockInboxListeners = new Set<(change: InboxChanged) => void>();
 let mockInbox: { items: InboxItem[]; settings: InboxSettings } | null = null;
 

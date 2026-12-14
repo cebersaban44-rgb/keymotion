@@ -50,7 +50,7 @@ export function Settings() {
         <p className="page-desc">{t("settings.desc")}</p>
       </header>
 
-      <section className="rows">
+      <section className="rows" data-section="appearance">
         <h2 className="section-title">{t("settings.appearance")}</h2>
         <Row label={t("settings.theme")}>
           <Segmented
@@ -78,7 +78,7 @@ export function Settings() {
 
       <BackupCard onImported={() => setImports((n) => n + 1)} />
 
-      <section className="rows">
+      <section className="rows" data-section="about">
         <h2 className="section-title">{t("settings.about")}</h2>
         <UpdateRows />
         <UsageRows />
