@@ -80,7 +80,8 @@ are only on GitHub. A change that concerns only one of them says so.
 - **Sound output for music mode:** the lights can follow one output you
   choose, such as your headphones, instead of the one Windows uses. If it's
   unplugged, they follow Windows' output until it's back.
-- **New versions reach everyone in steps:** the update check now asks
+- **New versions reach everyone in steps** (the copy from GitHub; the
+  Microsoft Store updates its own copy): the update check now asks
   Keymotion's own service first, which can let a new version reach a share of
   computers before the rest, and goes to GitHub directly when that service
   can't be reached.
@@ -110,12 +111,12 @@ are only on GitHub. A change that concerns only one of them says so.
   sending**. **Settings › About** shows your device number, has the switch,
   and lists the last 100 items sent, exactly as they left your computer. It
   never sends your keys, text, files or window names. See the
-  [privacy policy](PRIVACY.md#usage-data).
+  [privacy policy](https://cebersaban44-rgb.github.io/keymotion/about/privacy/#usage-data).
 - **Usage data counts keyboards too** (while it's on): which keyboards were
   seen (their USB ids, firmware, connection, name and a fingerprint of how
   Windows describes the model), which features the keyboard you use can use
   and why not the others, a feature you couldn't use and why, and each test
-  guide answer. See the [privacy policy](PRIVACY.md#usage-data).
+  guide answer. See the [privacy policy](https://cebersaban44-rgb.github.io/keymotion/about/privacy/#usage-data).
 - **AJAZZ AK980 V2 PRO:** the keyboard that calls itself "AJAZZ
   AK980 V2 PRO" over USB is another keyboard than the AK980 PRO, with the
   same set of commands as firmware 3.01. Over the USB cable, Keymotion now

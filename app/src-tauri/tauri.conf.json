@@ -37,7 +37,7 @@
     "homepage": "https://github.com/cebersaban44-rgb/keymotion",
     "license": "MIT OR Apache-2.0",
     "shortDescription": "Lighting, keys and screen for your keyboard",
-    "longDescription": "Keymotion controls the lighting, key assignments, macros and screen of AJAZZ AK980 PRO keyboards on Windows, and shows a focus timer, reminders, calendar cards and system gauges on the keys and the screen.",
+    "longDescription": "Keymotion controls the lighting, key assignments, macros and screen of keyboards from AJAZZ, AULA, EPOMAKER and other brands on the same platform, on Windows, and shows a focus timer, reminders, calendar cards and system gauges on the keys and the screen.",
     "windows": {
       "nsis": {
         "installMode": "currentUser",
