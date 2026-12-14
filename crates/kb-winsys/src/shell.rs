@@ -109,7 +109,8 @@ mod sys {
             CreateProcessW, WaitForSingleObject, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, STARTUPINFOW,
         };
         let program = HSTRING::from(program.as_os_str());
-        let mut line: Vec<u16> = format!("\"{program}\" \"{argument}\"").encode_utf16().chain([0]).collect();
+        let mut line: Vec<u16> =
+            format!("\"{}\" \"{argument}\"", program.display()).encode_utf16().chain([0]).collect();
         let startup = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, ..Default::default() };
         let mut process = PROCESS_INFORMATION::default();
         // SAFETY: NUL-terminated program and a writable, NUL-terminated
@@ -149,7 +150,7 @@ mod sys {
         };
         let program = HSTRING::from(program.as_os_str());
         let dir = HSTRING::from(dir.as_os_str());
-        let mut text = format!("\"{program}\"");
+        let mut text = format!("\"{}\"", program.display());
         for a in args {
             text.push_str(&format!(" \"{a}\""));
         }

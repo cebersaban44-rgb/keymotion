@@ -14,9 +14,9 @@ tracing.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true
-# The list of properties a device watcher asks for (`windows` uses it
-# without re-exporting it).
-windows-collections = "0.3"
+# The list of properties a device watcher asks for (`IIterable`). Must be
+# the same release as `windows`: all windows-rs crates share one version.
+windows-collections = "0.101"
 
 [lints]
 workspace = true

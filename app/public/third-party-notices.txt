@@ -8,7 +8,7 @@ The source code of each Rust crate is available from https://crates.io and
 of each JavaScript package from https://www.npmjs.com, under the name and
 version given here.
 
-Part 1. Rust crates (301)
+Part 1. Rust crates (313)
 Part 2. HIDAPI C library
 Part 3. JavaScript packages (10)
 Part 4. Fonts (3)
@@ -926,21 +926,33 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ========================================================================
 Apache License 2.0 (Apache-2.0)
 Used by:
+  windows-collections 0.101.0
   windows-collections 0.3.2
+  windows-core 0.101.0
   windows-core 0.62.2
+  windows-future 0.101.0
   windows-future 0.3.2
+  windows-implement 0.101.0
   windows-implement 0.60.2
+  windows-interface 0.101.0
   windows-interface 0.59.3
   windows-link 0.101.0
   windows-link 0.2.1
+  windows-numerics 0.101.0
   windows-numerics 0.3.1
+  windows-reference 0.101.0
   windows-registry 0.6.1
+  windows-result 0.101.0
   windows-result 0.4.1
+  windows-strings 0.101.0
   windows-strings 0.5.1
   windows-sys 0.61.2
+  windows-threading 0.101.0
   windows-threading 0.2.1
+  windows-time 0.101.0
   windows-version 0.1.7
   windows-version 0.101.0
+  windows 0.101.0
   windows 0.62.2
 ------------------------------------------------------------------------
 
