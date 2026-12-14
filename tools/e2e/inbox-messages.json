@@ -1,0 +1,134 @@
+{
+  "v": 1,
+  "issued": "2026-12-14T02:25:44Z",
+  "messages": [
+    {
+      "id": "e2e-alert",
+      "type": "alert",
+      "priority": "important",
+      "published": "2026-12-14T02:25:44Z",
+      "expires": null,
+      "title": {
+        "en": "Test notice (staging)",
+        "tr": "Deneme uyarısı (deneme sunucusu)"
+      },
+      "body": {
+        "en": "An important notice the end-to-end test looks for.",
+        "tr": "Uçtan uca testin aradığı önemli bir uyarı."
+      },
+      "actions": [
+        {
+          "label": {
+            "en": "Read the guide",
+            "tr": "Kılavuzu oku"
+          },
+          "do": "url:https://cebersaban44-rgb.github.io/keymotion/guide/inbox/"
+        }
+      ]
+    },
+    {
+      "id": "e2e-survey",
+      "type": "survey",
+      "priority": "normal",
+      "published": "2026-12-14T02:25:44Z",
+      "expires": null,
+      "title": {
+        "en": "Test survey (staging)",
+        "tr": "Deneme anketi (deneme sunucusu)"
+      },
+      "body": {
+        "en": "A survey the end-to-end test answers, changes and deletes.",
+        "tr": "Uçtan uca testin cevaplayıp değiştirdiği ve sildiği bir anket."
+      },
+      "survey": {
+        "question": {
+          "en": "Which one?",
+          "tr": "Hangisi?"
+        },
+        "kind": "single",
+        "options": [
+          {
+            "id": "first",
+            "label": {
+              "en": "The first",
+              "tr": "Birincisi"
+            }
+          },
+          {
+            "id": "second",
+            "label": {
+              "en": "The second",
+              "tr": "İkincisi"
+            }
+          }
+        ],
+        "comment": true,
+        "closes": "2027-01-13T02:25:44Z"
+      }
+    },
+    {
+      "id": "e2e-support-ak980",
+      "type": "support",
+      "priority": "normal",
+      "published": "2026-12-14T02:25:44Z",
+      "expires": null,
+      "title": {
+        "en": "Test: for the AK980 PRO only",
+        "tr": "Deneme: yalnız AK980 PRO için"
+      },
+      "body": {
+        "en": "Shown only where an AJAZZ AK980 PRO was seen.",
+        "tr": "Yalnız AJAZZ AK980 PRO görülen bilgisayarda görünür."
+      },
+      "actions": [
+        {
+          "label": {
+            "en": "Open Profiles",
+            "tr": "Profillere git"
+          },
+          "do": "page:profiles"
+        }
+      ],
+      "target": {
+        "models": [
+          "ajazz-ak980-pro"
+        ]
+      }
+    },
+    {
+      "id": "e2e-hidden-aula",
+      "type": "news",
+      "priority": "normal",
+      "published": "2026-12-14T02:25:44Z",
+      "expires": null,
+      "title": {
+        "en": "Test: AULA only (must stay hidden)",
+        "tr": "Deneme: yalnız AULA (gizli kalmalı)"
+      },
+      "body": {
+        "en": "If you see this on an AK980 PRO, targeting is broken.",
+        "tr": "Bunu AK980 PRO'da görüyorsanız hedefleme bozuk."
+      },
+      "target": {
+        "models": [
+          "aula-f75-max"
+        ]
+      }
+    },
+    {
+      "id": "e2e-news",
+      "type": "news",
+      "priority": "normal",
+      "published": "2026-12-14T02:25:44Z",
+      "expires": null,
+      "title": {
+        "en": "Test announcement (staging)",
+        "tr": "Deneme duyurusu (deneme sunucusu)"
+      },
+      "body": {
+        "en": "An announcement that the Off setting hides.",
+        "tr": "Kapalı ayarının gizlediği bir duyuru."
+      }
+    }
+  ]
+}

@@ -11,15 +11,17 @@
 //
 // `--fresh` deletes the simulator's own settings folders
 // (%APPDATA%\dev.keymotion.sim, %LOCALAPPDATA%\dev.keymotion.sim) before each
-// scenario, for a clean CI runner; never the installed app's.
+// scenario, for a clean CI runner; never the installed app's. A scenario
+// with `fresh: true` (the inbox's first start) gets that without the flag.
 // The reports scenario sends one report to the staging Worker and deletes
-// it again with Delete my data in the same run.
+// it again with Delete my data in the same run; the inbox scenario does the
+// same with a survey answer.
 
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { SCENARIOS } from "./scenarios.mjs";
+import { SCENARIOS, STAGING } from "./scenarios.mjs";
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -179,7 +181,8 @@ const results = [];
 for (const [index, s] of chosen.entries()) {
   PORT = BASE_PORT + index;
   if (await answers(PORT)) throw new Error(`port ${PORT} is already in use; pass --port with a free base`);
-  if (fresh) clearSimData();
+  // A scenario that checks a first start (the inbox) always starts clean.
+  if (fresh || s.fresh) clearSimData();
   const home = mkdtempSync(join(tmpdir(), `keymotion-e2e-${s.name}-`));
   const env = {
     ...process.env,
@@ -188,6 +191,8 @@ for (const [index, s] of chosen.entries()) {
     // The simulator passes it to WebView2 itself (sim.rs): WebView2 ignored
     // WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS on the CI runner.
     KEYMOTION_SIM_CDP_PORT: String(PORT),
+    // Reports and survey answers go to the staging Worker, never the real one.
+    KEYMOTION_API: STAGING,
     RUST_LOG: process.env.RUST_LOG ?? "keymotion=debug",
     ...(s.env ?? {}),
   };

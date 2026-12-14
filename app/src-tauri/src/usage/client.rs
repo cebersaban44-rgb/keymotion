@@ -2,19 +2,30 @@
 //! HTTP client: the system's proxy and certificates, nothing cached, and a
 //! `Keymotion/<version>` user agent (the Worker answers nothing else).
 
+const STAGING: &str = "https://keymotion-api-staging.keymotion.workers.dev";
+const PRODUCTION: &str = "https://keymotion-api.keymotion.workers.dev";
+
 /// The Worker's address: the real one for release builds, staging for
-/// development builds; `KEYMOTION_API` overrides both (tests, a local
-/// `wrangler dev`).
+/// development builds and the keyboard simulator; `KEYMOTION_API`
+/// overrides both (tests, a local `wrangler dev`).
 pub fn base_url() -> String {
     if let Ok(url) = std::env::var("KEYMOTION_API") {
         if url.starts_with("https://") || url.starts_with("http://127.0.0.1") || url.starts_with("http://localhost") {
             return url.trim_end_matches('/').to_string();
         }
     }
-    if tauri::is_dev() {
-        "https://keymotion-api-staging.keymotion.workers.dev".into()
+    default_base(tauri::is_dev(), crate::simulated()).into()
+}
+
+/// Staging under `tauri dev` and with the keyboard simulator: the
+/// end-to-end checks run a `tauri build --debug --features sim` copy, which
+/// carries its UI inside and so isn't `is_dev`, and must never reach the
+/// real Worker (a report, a survey answer).
+fn default_base(dev: bool, simulated: bool) -> &'static str {
+    if dev || simulated {
+        STAGING
     } else {
-        "https://keymotion-api.keymotion.workers.dev".into()
+        PRODUCTION
     }
 }
 
@@ -134,5 +145,14 @@ mod tests {
         let version = ua.strip_prefix("Keymotion/").unwrap().split(' ').next().unwrap();
         assert_eq!(version.split('.').count(), 3, "{ua}");
         assert!(version.split('.').all(|n| n.chars().next().is_some_and(|c| c.is_ascii_digit())));
+    }
+
+    #[test]
+    fn only_a_release_copy_without_the_simulator_reaches_the_real_worker() {
+        use super::{default_base, PRODUCTION, STAGING};
+        assert_eq!(default_base(false, false), PRODUCTION);
+        assert_eq!(default_base(true, false), STAGING, "tauri dev");
+        assert_eq!(default_base(false, true), STAGING, "the end-to-end checks' simulator build");
+        assert_eq!(default_base(true, true), STAGING);
     }
 }

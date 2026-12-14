@@ -216,6 +216,36 @@ Answers are deleted with "Delete my data" (those given with the device's
 key, and the device's answers given without one) and 365 days after they
 were first given.
 
+### The end-to-end fixture
+
+The staging Worker's messages document is the fixture of the `inbox`
+end-to-end scenario (`tools/e2e/scenarios.mjs`, simulated AK980 PRO). Its
+source is `tools/e2e/inbox-messages.json`; the scenario expects these ids
+and fails, saying so, when the document is missing (204) or lacks one:
+
+| id | type | for |
+|---|---|---|
+| `e2e-alert` | alert, important | always shown; its `url:` button to the site's inbox guide is shown |
+| `e2e-survey` | survey, single choice `first` / `second`, comment allowed | answered, changed and deleted with Delete my data |
+| `e2e-support-ak980` | support, `target.models: ["ajazz-ak980-pro"]` | shown because an AK980 PRO was seen; `page:profiles` opens Profiles |
+| `e2e-hidden-aula` | news, `target.models: ["aula-f75-max"]` | must stay hidden on an AK980 PRO |
+| `e2e-news` | news | hidden by "Announcements and surveys" Off and Important only |
+
+`e2e-survey` closes 30 days after it was signed (`closes`): before then,
+the maintainer moves `issued`, `published` and `closes` forward and signs it
+again (`message.mjs` warns about two `news` in 7 days; that is expected
+here):
+
+```sh
+node tools/inbox/sign.mjs sign tools/e2e/inbox-messages.json --name messages > msgs.sql
+cd services/keymotion-api
+pnpm exec wrangler d1 execute keymotion-api-staging --remote --env staging --file ../../msgs.sql
+```
+
+Never publish it on production. The scenario sends its answer with the
+PC's device number and deletes it again; when a run stops in between, the
+next one (with a new inbox key) says which row to delete.
+
 ## Switches
 
 Stop taking reports (for example during abuse) and start again:
