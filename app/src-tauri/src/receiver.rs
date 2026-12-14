@@ -10,8 +10,11 @@
 //!   not answer last time: a reply means it is on the radio, and it names
 //!   the keyboard and its firmware. No reply after the second attempt means
 //!   it is not (off, out of reach, or its switch is on USB or Bluetooth).
-//! * `20 01` every [`BATTERY_EVERY`] while it answers, every
-//!   [`BATTERY_EVERY_QUIET`] while a game wants the keyboard left alone.
+//! * `20 01` (the battery) as soon as it answers: when the receiver
+//!   appears, when the keyboard joins the radio again (it woke up, or came
+//!   back in reach) and when it answers after a silence. After that every
+//!   [`BATTERY_EVERY`], every [`BATTERY_EVERY_QUIET`] while a game wants the
+//!   keyboard left alone.
 //! * While it does not answer, the next `02 00` waits longer each time
 //!   ([`SILENT_BACKOFF`]), but the receiver's `05 A6 FF 01` notice (the
 //!   keyboard joined the radio) asks at once.
@@ -23,10 +26,19 @@ use crate::dto::{Battery, ReceiverLink};
 use kb_core::receiver::{self as rx, Identity, ReceiverPort, Request};
 use std::time::{Duration, Instant};
 
-/// Battery reading while the keyboard answers.
-pub const BATTERY_EVERY: Duration = Duration::from_secs(60);
+/// Battery reading while the keyboard answers, after the first one.
+///
+/// Not measured yet: whether a request through the receiver counts as use
+/// and starts the keyboard's sleep timer over. If it does, asking every
+/// minute would keep a keyboard set to sleep after 1 or 5 minutes awake for
+/// good. Every 15 minutes lets those sleep; one set to 30 minutes could
+/// still be kept awake, if requests count. The device actor does not know
+/// whether the window is on screen, so this is the pace whether or not
+/// anyone looks. A battery runs down over days, so the low battery warning
+/// (tray.rs) comes at most this much later.
+pub const BATTERY_EVERY: Duration = Duration::from_secs(15 * 60);
 /// … while a game wants the keyboard left alone.
-pub const BATTERY_EVERY_QUIET: Duration = Duration::from_secs(5 * 60);
+pub const BATTERY_EVERY_QUIET: Duration = Duration::from_secs(30 * 60);
 /// Waits before asking again after the keyboard did not answer, one per
 /// miss in a row; the last repeats.
 pub const SILENT_BACKOFF: [Duration; 4] =
@@ -372,6 +384,26 @@ mod tests {
         sim.state().leave();
         assert!(l.poll(l.next_due(), false, 2, &mut || false));
         assert_eq!((l.state, l.battery.clone()), (ReceiverLink::Silent, None));
+    }
+
+    #[test]
+    fn the_battery_is_read_on_connect_and_on_joining_then_seldom() {
+        let sim = Sim::ak980();
+        sim.state().battery = 87;
+        let mut l = link(&sim);
+        l.poll(Instant::now(), false, 1, &mut || false);
+        assert_eq!(l.battery.as_ref().map(|b| b.percent), Some(87), "read as it connects");
+        // Not a minute later, nor ten (the keyboard may want to sleep).
+        let asked = sim.state().sent.len();
+        assert!(!l.poll(Instant::now() + Duration::from_secs(10 * 60), false, 2, &mut || false));
+        assert_eq!(sim.state().sent.len(), asked);
+        assert!(BATTERY_EVERY >= Duration::from_secs(15 * 60));
+        // Woken up, it joins the radio again: read at once.
+        sim.state().battery = 80;
+        sim.state().join();
+        assert!(l.poll(Instant::now(), false, 3, &mut || false));
+        assert_eq!(l.battery, Some(Battery { percent: 80, read_at_ms: 3 }));
+        assert!(l.next_due() > Instant::now() + BATTERY_EVERY - Duration::from_secs(2));
     }
 
     #[test]
