@@ -350,6 +350,29 @@ export const SHOTS = [
       await page.waitForTimeout(400);
     },
   },
+  // The inbox: the survey open beside the list, a choice made (the stand-in's
+  // sample messages, app/src/lib/ipc.ts).
+  {
+    name: "inbox",
+    page: "inbox",
+    steps: async (page) => {
+      await page.locator('[data-inbox-item="2026-12-14-next"]').click();
+      await page.locator('[data-inbox-survey="open"]').waitFor();
+      await page.locator('[data-inbox-option="game-lights"]').click();
+      await page.waitForTimeout(300);
+    },
+  },
+  // A new message: the card in the top right corner (`?inbox=new` sends one
+  // 2.5 s after the start).
+  {
+    name: "inbox-card",
+    query: { inbox: "new" },
+    page: "overview",
+    steps: async (page) => {
+      await page.locator("[data-inbox-card]").waitFor({ timeout: 10_000 });
+      await page.waitForTimeout(600);
+    },
+  },
   { name: "profiles", page: "profiles", steps: twoProfiles },
   {
     name: "profile-load",

@@ -1,8 +1,8 @@
 // The navigation pane (Windows Settings' pane): at the top the connected
 // keyboard, like the account block in Windows Settings (the app's logo, "Connected
 // keyboard", its name and how it is connected); a search box that narrows
-// the list; the pages in groups; Settings at the bottom. Below 1200 px the
-// pane shrinks to its icons.
+// the list; the pages in groups; the inbox with its unread count and
+// Settings at the bottom. Below 1200 px the pane shrinks to its icons.
 
 import {
   AudioLines,
@@ -12,6 +12,7 @@ import {
   CalendarDays,
   Gamepad2,
   Gauge,
+  Inbox,
   Keyboard,
   Layers,
   LayoutGrid,
@@ -32,6 +33,7 @@ import { guideOffered, markShown } from "../lib/aaGuideRules";
 import { cardsBack, useCatch } from "../lib/catchCards";
 import { featureInfo, featureState, featureUntested, storesOnKeyboard, writingFeaturesOf } from "../lib/features";
 import { connectionKey, modelTitle, percent, useT, type MessageKey } from "../lib/i18n";
+import { useInbox } from "../lib/inbox";
 import { fmtClock, phaseColor, remainingNow, usePomodoro } from "../lib/pomodoro";
 import { looksLikeReceiver } from "../lib/newFirmware";
 import { SUPPORTED_MODEL, SUPPORTED_MODEL_ID } from "../lib/offline";
@@ -95,6 +97,8 @@ const GROUPS: NavGroup[] = [
 
 /** Settings, at the bottom of the pane as in Windows. */
 const SETTINGS: NavItem = { id: "settings", label: "nav.settings", icon: Settings2 };
+/** Keymotion's messages, just above Settings (no keyboard needed). */
+const INBOX: NavItem = { id: "inbox", label: "nav.inbox", icon: Inbox };
 
 type ShowTip = (text: string) => (e: SyntheticEvent<HTMLElement>) => void;
 
@@ -110,6 +114,8 @@ export function Sidebar() {
   const updateKind = useUpdates((s) => s.state?.status.kind);
   const updateWaits = updateKind === "available" || updateKind === "ready";
   const collapsed = useNarrowWindow();
+  // Messages not read yet: a count beside the inbox.
+  const unread = useInbox((s) => s.state?.unread ?? 0);
   // A card put away with "Not now" (cards A, B and C): a dot beside the
   // Overview brings it back.
   const guideProgress = useGuide((s) => s.progress);
@@ -142,7 +148,9 @@ export function Sidebar() {
   const groups = GROUPS.map((g) => ({ ...g, items: words.length ? g.items.filter(matches) : g.items })).filter(
     (g) => g.items.length > 0,
   );
-  const found = [...groups.flatMap((g) => g.items), ...(words.length && matches(SETTINGS) ? [SETTINGS] : [])];
+  // At the bottom, the inbox and Settings.
+  const bottom = [INBOX, SETTINGS].filter((it) => !words.length || matches(it));
+  const found = [...groups.flatMap((g) => g.items), ...(words.length ? bottom : [])];
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape" && query) {
       e.preventDefault();
@@ -174,7 +182,9 @@ export function Sidebar() {
     const Icon = it.icon;
     const label = t(it.label);
     const mark = it.id === "overview" && cardMark;
-    const tipText = untried ? t("nav.untried", { page: label }) : locked ? t("nav.locked", { page: label }) : mark ? t("trial.mark", { page: label }) : label;
+    const count = it.id === "inbox" ? unread : 0;
+    const counted = count > 0 ? `${label}, ${t("inbox.unreadCount", { count })}` : label;
+    const tipText = untried ? t("nav.untried", { page: label }) : locked ? t("nav.locked", { page: label }) : mark ? t("trial.mark", { page: label }) : counted;
     return (
       <li key={it.id}>
         <button
@@ -223,6 +233,17 @@ export function Sidebar() {
               className={`h-2 w-2 shrink-0 rounded-full bg-signal ${collapsed ? "absolute top-1.5 right-2" : ""}`}
               data-update-dot
             />
+          )}
+          {count > 0 && (
+            <span
+              className={`num grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full bg-signal px-1.5 text-[11px] leading-none font-semibold text-signal-ink ${
+                collapsed ? "absolute top-0.5 right-1 h-4 min-w-4 px-1 text-[10px]" : ""
+              }`}
+              data-inbox-count={count}
+            >
+              <span aria-hidden>{count > 99 ? "99+" : count}</span>
+              {!collapsed && <span className="sr-only">, {t("inbox.unreadCount", { count })}</span>}
+            </span>
           )}
           {locked && !collapsed && (
             <Lock size={12} className="shrink-0 text-ink-3" aria-label={t(untried ? "trial.lock.short" : "soon.needsUsb")} data-nav-lock={untried ? "untried" : "usb"} />
@@ -362,7 +383,7 @@ export function Sidebar() {
       <div className={`flex flex-col gap-2 pt-2 ${collapsed ? "" : "mx-1"}`}>
         <UpdateCard collapsed={collapsed} onTip={showTip} onTipEnd={hideTip} />
         <PomodoroChip collapsed={collapsed} showTip={showTip} hideTip={hideTip} />
-        <ul className={collapsed ? "" : "mx-0"}>{(!words.length || matches(SETTINGS)) && item(SETTINGS)}</ul>
+        <ul className={`flex flex-col gap-0.5 ${collapsed ? "" : "mx-0"}`}>{bottom.map(item)}</ul>
       </div>
 
       {collapsed && tip && (

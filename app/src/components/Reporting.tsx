@@ -5,7 +5,7 @@ import type { CrashNote } from "../bindings/CrashNote";
 import { useT } from "../lib/i18n";
 import { crashPending, crashSeen } from "../lib/ipc";
 import { crashTitle, problemTitle, useReport } from "../lib/report";
-import { RepliesCard } from "./MyReports";
+import { InboxCard } from "./InboxCard";
 import { ReportDialog } from "./ReportDialog";
 import { UpdateRequired } from "./UpdateRequired";
 import { UsageCard } from "./UsageConsent";
@@ -31,7 +31,7 @@ export function Reporting() {
         <LastRunNotice />
         <ProblemNotice />
         <UpdateRequired />
-        <RepliesCard />
+        <InboxCard />
         <UsageCard />
       </div>
       <AnimatePresence>{request && <ReportDialog request={request} onClose={closeReport} />}</AnimatePresence>

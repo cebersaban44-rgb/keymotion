@@ -1,0 +1,118 @@
+// node --test tools/inbox-ui.test.mjs
+// The inbox's rules on the app's side (app/src/lib/inboxRules.ts and
+// errorRules.ts; Node runs the TypeScript files as they are): a message's
+// button shows only for an action this version knows, and opens only the
+// project's own pages, even if the backend's check were to let another
+// address through; a survey answer's error codes get their own words.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { EXPECTED, errorRule, reportText } from "../app/src/lib/errorRules.ts";
+import { allowedLink, filterItems, inboxAction, knownKind, paragraphs, previewLine, settingsShow } from "../app/src/lib/inboxRules.ts";
+
+const PAGES = ["overview", "profiles", "connection", "settings"];
+
+test("the project's own site and repository are allowed", () => {
+  for (const url of [
+    "https://cebersaban44-rgb.github.io/keymotion/",
+    "https://cebersaban44-rgb.github.io/keymotion/tr/guide/inbox/",
+    "https://github.com/cebersaban44-rgb/keymotion",
+    "https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.4.0",
+    "https://github.com/cebersaban44-rgb/keymotion?tab=readme",
+    "https://github.com/cebersaban44-rgb/keymotion#readme",
+  ]) {
+    assert.ok(allowedLink(url), url);
+  }
+});
+
+test("any other address is refused", () => {
+  for (const url of [
+    "",
+    "https://example.com/",
+    "http://cebersaban44-rgb.github.io/keymotion/",
+    "https://cebersaban44-rgb.github.io/keymotion",
+    "https://cebersaban44-rgb.github.io/other/",
+    "https://cebersaban44-rgb.github.io/keymotion/../other/",
+    "https://cebersaban44-rgb.github.io/keymotion/%2e%2e/other/",
+    "https://github.com/cebersaban44-rgb/keymotion-evil",
+    "https://github.com/cebersaban44-rgb/keymotion.evil.com/",
+    "https://github.com/cebersaban44-rgb/keymotion/../other",
+    "https://github.com/cebersaban44-rgb/keymotion\\@evil.com",
+    "https://github.com/cebersaban44-rgb/keymotion @evil.com",
+    "https://github.com.evil.com/cebersaban44-rgb/keymotion",
+    "javascript:alert(1)",
+    "file:///C:/Windows/System32/calc.exe",
+  ]) {
+    assert.equal(allowedLink(url), null, url);
+  }
+});
+
+test("a known action shows, an unknown or disallowed one is hidden", () => {
+  assert.deepEqual(inboxAction("page:profiles", PAGES), { kind: "page", page: "profiles", section: null });
+  // As sign.mjs allows: a section of a page (Settings › About).
+  assert.deepEqual(inboxAction("page:settings/about", PAGES), { kind: "page", page: "settings", section: "about" });
+  assert.deepEqual(inboxAction("guide", PAGES), { kind: "guide" });
+  assert.deepEqual(inboxAction("update", PAGES), { kind: "update" });
+  assert.deepEqual(inboxAction("report:12", PAGES), { kind: "report", id: "12" });
+  assert.deepEqual(inboxAction("url:https://github.com/cebersaban44-rgb/keymotion/releases", PAGES), {
+    kind: "url",
+    url: "https://github.com/cebersaban44-rgb/keymotion/releases",
+  });
+  for (const action of ["page:nowhere", "page:", "page:Profiles", "page:../settings", "page:settings/", "page:settings/a/b", "page:nowhere/about", "url:https://example.com/", "report:", "report:a b", "open:x", "guide:now", "", ":", "updates"]) {
+    assert.equal(inboxAction(action, PAGES), null, action);
+  }
+});
+
+test("a kind this version doesn't know is a plain message", () => {
+  assert.equal(knownKind("survey"), "survey");
+  assert.equal(knownKind("poll"), "other");
+});
+
+test("plain text: a blank line between paragraphs, line breaks kept inside one", () => {
+  assert.deepEqual(paragraphs("One\nline two\n\n  Second \r\n\r\nThird"), ["One\nline two", "Second", "Third"]);
+  assert.equal(previewLine("A  first\n\nline"), "A first line");
+  assert.equal(previewLine("x".repeat(200), 10), `${"x".repeat(9)}…`);
+});
+
+const item = (id, kind, publishedMs, more = {}) => ({ id, kind, publishedMs, read: false, important: false, ...more });
+
+test("the filters, newest first; under Unread the open message stays", () => {
+  const items = [item("a", "news", 1, { read: true }), item("b", "survey", 3), item("c", "reply", 2), item("d", "reply", 4, { read: true })];
+  assert.deepEqual(filterItems(items, "all", null).map((i) => i.id), ["d", "b", "c", "a"]);
+  assert.deepEqual(filterItems(items, "unread", null).map((i) => i.id), ["b", "c"]);
+  assert.deepEqual(filterItems(items, "unread", "d").map((i) => i.id), ["d", "b", "c"]);
+  assert.deepEqual(filterItems(items, "surveys", null).map((i) => i.id), ["b"]);
+  assert.deepEqual(filterItems(items, "replies", null).map((i) => i.id), ["d", "c"]);
+});
+
+test("Announcements and surveys: replies, support news and important notices always come", () => {
+  const on = { announcements: "on", windowsNotice: true };
+  const important = { announcements: "important", windowsNotice: true };
+  const off = { announcements: "off", windowsNotice: true };
+  for (const kind of ["reply", "support", "alert", "other"]) {
+    assert.ok(settingsShow({ kind, important: false }, off), kind);
+  }
+  for (const kind of ["news", "survey", "invite"]) {
+    assert.ok(settingsShow({ kind, important: false }, on), kind);
+    assert.equal(settingsShow({ kind, important: false }, important), false, kind);
+    assert.ok(settingsShow({ kind, important: true }, important), kind);
+    assert.equal(settingsShow({ kind, important: true }, off), false, kind);
+  }
+});
+
+test("a survey answer's error codes: their own words; only the unexpected ones offer a report", () => {
+  const cases = [
+    ["survey offline: error sending request: operation timed out", "err.survey.offline", true],
+    ["survey busy", "err.survey.busy", true],
+    ["survey closed", "err.survey.closed", true],
+    ["survey other account", "err.survey.otherAccount", true],
+    ["survey too many", "err.survey.tooMany", true],
+    ["survey unknown", "err.survey.failed", false],
+    ["survey options", "err.survey.failed", false],
+    ["survey refused: 400 bad answer", "err.survey.failed", false],
+  ];
+  for (const [raw, key, expected] of cases) {
+    assert.equal(errorRule(raw).key, key, raw);
+    assert.equal(EXPECTED.has(key), expected, raw);
+    assert.equal(reportText(raw), expected ? null : raw, raw);
+  }
+});

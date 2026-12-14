@@ -5,6 +5,7 @@ import { BackgroundCard } from "../components/BackgroundCard";
 import { BackupCard, Row, secondaryButton } from "../components/BackupCard";
 import { UpdateRows } from "../components/Updates";
 import { CalibrationCard } from "../components/CalibrationCard";
+import { InboxSettings } from "../components/InboxSettings";
 import { UsageRows } from "../components/UsageConsent";
 import { Segmented } from "../components/controls";
 import { copyDiagnostics } from "../lib/diagnostics";
@@ -49,7 +50,7 @@ export function Settings() {
         <p className="page-desc">{t("settings.desc")}</p>
       </header>
 
-      <section className="rows">
+      <section className="rows" data-section="appearance">
         <h2 className="section-title">{t("settings.appearance")}</h2>
         <Row label={t("settings.theme")}>
           <Segmented
@@ -71,11 +72,13 @@ export function Settings() {
 
       <BackgroundCard />
 
+      <InboxSettings />
+
       <CalibrationCard key={imports} />
 
       <BackupCard onImported={() => setImports((n) => n + 1)} />
 
-      <section className="rows">
+      <section className="rows" data-section="about">
         <h2 className="section-title">{t("settings.about")}</h2>
         <UpdateRows />
         <UsageRows />
