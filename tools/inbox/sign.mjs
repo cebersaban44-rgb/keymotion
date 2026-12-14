@@ -16,8 +16,9 @@
 //
 // Both documents are signed with the same key, so the signed text says which
 // one it is: "kind" is written from --name ("inbox" or "recognition"), and the
-// app refuses a document of the other kind or of none. A recognition table
-// taken for the notice list would otherwise lift every pause.
+// app refuses a document of the other kind, of none, or holding the other
+// kind's fields. A recognition table taken for the notice list would
+// otherwise lift every pause.
 //
 // The private key: %USERPROFILE%\.keymotion\inbox-signing-key.pem. Keep a
 // copy in a password manager; without it no new document can be signed
@@ -32,9 +33,10 @@ import { fileURLToPath } from "node:url";
 const KEY = join(homedir(), ".keymotion", "inbox-signing-key.pem");
 
 // The fields each kind may hold. The app (remote.rs, recognition.rs) refuses
-// a document with any other top-level field, so a field added here must be
-// added there first: an app that doesn't know it refuses the whole document
-// (for the notice list: every pause in it too).
+// a document holding the other kind's fields (`OTHER`), and leaves out any
+// field it doesn't know, so a later version can add one. Signing refuses
+// unknown fields all the same: a misspelt "pause" would otherwise be signed,
+// and left out by every app.
 export const FIELDS = {
   inbox: ["v", "kind", "issued", "minVersion", "pause"],
   recognition: ["v", "kind", "issued", "usb", "codes", "makers"],
@@ -60,7 +62,7 @@ export function prepare(doc, name, now = Date.now()) {
     throw new Error(`The ${name} document can't hold ${foreign.join(", ")}: that belongs in the ${OTHER[name]} document.`);
   }
   const unknown = Object.keys(doc).filter((k) => !FIELDS[name].includes(k));
-  if (unknown.length) throw new Error(`Unknown field ${unknown.join(", ")}; the app refuses a document with it.`);
+  if (unknown.length) throw new Error(`Unknown field ${unknown.join(", ")}; a misspelling? The app would leave it out.`);
   const { v, kind: _, issued, ...rest } = doc;
   return JSON.stringify({ v, kind: name, issued, ...rest });
 }

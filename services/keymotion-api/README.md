@@ -108,10 +108,11 @@ table (`crates/kb-devices/recognition.toml` as JSON: `usb`, `codes`,
 Both are signed with one key, so the signed text says which document it is:
 `sign.mjs` writes `"kind"` from `--name` (`inbox`, the default, or
 `recognition`), and refuses a document whose `kind` says otherwise, the
-other document's fields, or a field the app doesn't know. The app refuses a
-document of the other kind, of no kind or with an unknown field, and keeps
-the last one it took: a recognition table served as the notice list would
-otherwise read as one with no pause.
+other document's fields, or a field it doesn't know (a misspelling). The app
+refuses a document of the other kind, of no kind or holding the other
+document's fields, and keeps the last one it took: a recognition table
+served as the notice list would otherwise read as one with no pause. A field
+the app doesn't know is left out, so a later version can add one.
 
 ## Switches
 

@@ -5,34 +5,25 @@
 //! into this version; recognition only, so a copy can never open a write.
 //! Fetched with the notice list (remote.rs), kept in the app's folder, and
 //! never replaced by an older copy. It must say it is the recognition table
-//! (`"kind": "recognition"`, remote.rs `check_kind`): the notice list is
-//! signed with the same key.
+//! (`"kind": "recognition"`) and hold none of the notice list's fields
+//! (remote.rs `check_kind`): the notice list is signed with the same key.
 
-use kb_devices::recognition::{Code, Recognition, UsbEntry};
+use kb_devices::recognition::Recognition;
 use serde::Deserialize;
 use std::path::Path;
 use std::sync::RwLock;
 
 const FILE: &str = "recognition.json";
 
-/// The signed document: the table's fields ([`Recognition`]'s, named here
-/// because a flattened table cannot refuse unknown fields), its kind, a
-/// version and when it was made. Any other field refuses the whole copy, so
-/// nothing meant for the notice list (`pause`, `minVersion`) is read here.
+/// The signed document: the table's fields, a version and when it was made.
+/// Its kind is checked first (remote.rs `check_kind`); a field this version
+/// doesn't know is left out, so a newer copy still reads here.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Doc {
     v: u8,
-    /// Checked first (remote::check_kind), before the rest is read.
-    #[serde(rename = "kind")]
-    _kind: String,
     issued: String,
-    #[serde(default)]
-    usb: Vec<UsbEntry>,
-    #[serde(default)]
-    codes: Vec<Code>,
-    #[serde(default)]
-    makers: Vec<Code>,
+    #[serde(flatten)]
+    table: Recognition,
 }
 
 /// The newer copy taken, and when it was issued.
@@ -45,7 +36,7 @@ fn read(body: &str) -> Result<(jiff::Timestamp, Recognition), String> {
     if doc.v != 1 {
         return Err("unknown document".into());
     }
-    Ok((issued, Recognition { usb: doc.usb, codes: doc.codes, makers: doc.makers }))
+    Ok((issued, doc.table))
 }
 
 /// Take a copy whose signature holds, that is the recognition table and
@@ -128,8 +119,9 @@ mod tests {
         let bad = |_: &str, _: &str| Err("signature does not match".to_string());
         assert!(take(None, &body.replace("10:00", "11:00"), "sig", bad).is_err());
         assert!(take(None, r#"{"v":2,"kind":"recognition","issued":"2026-12-14T00:00:00Z"}"#, "sig", ok).is_err());
-        // Newer and signed, but the notice list, or a copy that names no
-        // kind: refused, and the copy taken stays.
+        // Newer and signed, but the notice list, a copy that names no kind,
+        // or one holding the notice list's fields: refused, and the copy
+        // taken stays.
         for refused in [
             r#"{"v":1,"kind":"inbox","issued":"2026-12-14T00:00:00Z","minVersion":null,"pause":[]}"#,
             r#"{"v":1,"issued":"2026-12-14T00:00:00Z","usb":[]}"#,
@@ -139,6 +131,10 @@ mod tests {
             assert!(take(None, refused, "sig", ok).is_err(), "{refused}");
         }
         assert_eq!(current().code(200), Some("AK999"), "the copy taken stays");
+        // A field a later version adds is left out: the copy is taken.
+        let later = r#"{"v":1,"kind":"recognition","issued":"2026-12-15T00:00:00Z","receivers":[1],"codes":[{"code":201,"name":"AK998"}]}"#;
+        assert!(take(None, later, "sig", ok).unwrap());
+        assert_eq!(current().code(201), Some("AK998"));
         // Leave nothing behind for other tests.
         *NEWER.write().unwrap() = None;
     }

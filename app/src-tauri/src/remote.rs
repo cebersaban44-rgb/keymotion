@@ -12,9 +12,10 @@
 //!
 //! The recognition table (recognition.rs) is signed with the same key, so
 //! every signed document says which one it is (`"kind"`, written by
-//! sign.mjs from `--name`): one of another kind, or of none, is refused like
-//! a bad signature. A recognition table taken for this document would read
-//! as one with no pause, and lift every pause.
+//! sign.mjs from `--name`): one of another kind, of none, or holding the
+//! other kind's fields is refused like a bad signature. A recognition table
+//! taken for this document would read as one with no pause, and lift every
+//! pause.
 
 use kb_features::FeatureId;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,10 @@ const FILE: &str = "inbox.json";
 /// The `kind` of the notice list and of the recognition table.
 pub(crate) const KIND_INBOX: &str = "inbox";
 pub(crate) const KIND_RECOGNITION: &str = "recognition";
+/// The top-level fields only the notice list holds, and only the
+/// recognition table (sign.mjs `FIELDS`).
+const INBOX_FIELDS: [&str; 2] = ["pause", "minVersion"];
+const RECOGNITION_FIELDS: [&str; 3] = ["usb", "codes", "makers"];
 
 /// One pause: a feature's writes, on some models and firmware, until a time.
 /// A field this version doesn't know is left out rather than refused: each
@@ -48,15 +53,13 @@ pub struct Pause {
     pub until: Option<String>,
 }
 
-/// The notice list. Any field it doesn't name refuses the whole document
-/// (sign.mjs signs no other), so nothing meant for another document is read
-/// as this one.
+/// The notice list, once [`check_kind`] found it is one. A field it doesn't
+/// name (`kind`, or one a later version adds) is left out, so a newer
+/// document still reads here.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct Doc {
     pub v: u8,
-    /// Always [`KIND_INBOX`] ([`check_kind`]).
-    pub kind: String,
     /// RFC 3339: a document older than the one kept is refused.
     pub issued: String,
     #[serde(default)]
@@ -104,19 +107,22 @@ pub(crate) struct SignedText {
     pub sig: String,
 }
 
-/// Whether a signed document says it is of kind `want` (sign.mjs writes it
-/// from `--name`). Checked before anything else is read from it.
+/// Whether a signed document is of kind `want`: it says so (sign.mjs writes
+/// `"kind"` from `--name`) and holds none of the other kind's fields.
+/// Checked before anything else is read from it. Other fields are the
+/// reader's, which leaves out what it doesn't know.
 pub(crate) fn check_kind(body: &str, want: &str) -> Result<(), String> {
-    #[derive(Deserialize)]
-    struct Head {
-        #[serde(default)]
-        kind: Option<serde_json::Value>,
+    use serde_json::Value;
+    let head: serde_json::Map<String, Value> = serde_json::from_str(body).map_err(|e| e.to_string())?;
+    match head.get("kind") {
+        Some(Value::String(k)) if k == want => {}
+        None | Some(Value::Null) => return Err(format!("a document that names no kind, not \"{want}\"")),
+        Some(k) => return Err(format!("a document of kind {k}, not \"{want}\"")),
     }
-    let head: Head = serde_json::from_str(body).map_err(|e| e.to_string())?;
-    match head.kind {
-        Some(serde_json::Value::String(k)) if k == want => Ok(()),
-        Some(k) => Err(format!("a document of kind {k}, not \"{want}\"")),
-        None => Err(format!("a document that names no kind, not \"{want}\"")),
+    let foreign: &[&str] = if want == KIND_INBOX { &RECOGNITION_FIELDS } else { &INBOX_FIELDS };
+    match foreign.iter().find(|f| head.contains_key(**f)) {
+        Some(f) => Err(format!("a \"{want}\" document holding \"{f}\", a field of the other kind")),
+        None => Ok(()),
     }
 }
 
@@ -304,13 +310,20 @@ mod tests {
             r#"{"v":1,"kind":"Inbox","issued":"2026-12-13T02:00:00Z"}"#,
             r#"{"v":1,"kind":null,"issued":"2026-12-13T02:00:00Z"}"#,
             r#"{"v":1,"kind":["inbox"],"issued":"2026-12-13T02:00:00Z"}"#,
-            // Its own kind, but a field it doesn't know: refused whole.
+            // Its own kind, but holding the recognition table's fields.
             r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","usb":[]}"#,
-            r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","message":"hi"}"#,
+            r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","pause":[],"codes":[]}"#,
+            r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","makers":null}"#,
             r#"{"v":2,"kind":"inbox","issued":"2026-12-13T02:00:00Z"}"#,
         ] {
             assert!(read(body).is_err(), "{body}");
         }
+        // A field a later version adds is left out: the rest still holds.
+        let doc = read(
+            r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z","message":"hi","pause":[{"feature":"keymap"}]}"#,
+        )
+        .expect("an unknown field");
+        assert_eq!(doc.pause[0].feature, "keymap");
         let doc =
             read(r#"{"v":1,"kind":"inbox","issued":"2026-12-13T02:00:00Z"}"#).expect("the least a notice list holds");
         assert!(doc.pause.is_empty() && doc.min_version.is_none());
