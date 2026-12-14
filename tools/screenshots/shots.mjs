@@ -343,6 +343,9 @@ export const SHOTS = [
     steps: async (page) => {
       await scrollToBottom(page);
       await click(page, "report.settings.problem", { wait: 900 });
+      // Step 1 (what happened), then step 2: what would be sent.
+      await page.locator("[data-report-step='1'] textarea").fill("The lighting effect didn't change after I pressed Save to keyboard.");
+      await page.locator("[data-report-next]").click();
       await page.locator("[data-report-text]").waitFor();
       await page.waitForTimeout(400);
     },
