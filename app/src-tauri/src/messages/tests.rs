@@ -214,20 +214,26 @@ fn the_settings_filter_announcements_but_never_replies_support_or_alerts() {
         message("alert", "alert", "2026-12-16T10:00:00Z"),
         message("reply", "reply", "2026-12-16T10:00:00Z"),
         message("later", "a-type-of-tomorrow", "2026-12-16T10:00:00Z"),
+        important(message("later-important", "a-type-of-tomorrow", "2026-12-16T10:00:00Z")),
     ]));
     let sorted = |i: &Inbox| {
         let mut ids = i.ids();
         ids.sort();
         ids
     };
-    assert_eq!(sorted(&i).len(), 9, "on: everything");
+    assert_eq!(sorted(&i).len(), 10, "on: everything");
     i.set_settings(InboxSettings { announcements: InboxAnnouncements::Important, windows_notice: true });
-    assert_eq!(sorted(&i), ["alert", "invite-important", "later", "news-important", "reply", "support"]);
+    assert_eq!(
+        sorted(&i),
+        ["alert", "invite-important", "later-important", "news-important", "reply", "support"],
+        "a type this version doesn't know is an announcement: only the important one"
+    );
     assert!(i.item("news-important").important);
+    assert_eq!(i.item("later-important").kind, InboxKind::Other);
     i.set_settings(InboxSettings { announcements: InboxAnnouncements::Off, windows_notice: true });
-    assert_eq!(sorted(&i), ["alert", "later", "reply", "support"]);
+    assert_eq!(sorted(&i), ["alert", "reply", "support"], "off hides a type of tomorrow too");
     assert!(i.item("alert").kind == InboxKind::Alert && !i.item("alert").important);
-    assert_eq!(i.state(NOW).0.unread, 4, "only items shown count");
+    assert_eq!(i.state(NOW).0.unread, 3, "only items shown count");
 }
 
 #[test]
@@ -437,6 +443,11 @@ fn survey_errors_are_worded_like_report_errors() {
         Err("survey other account".into()),
         "answered from another Windows user on this PC"
     );
+    assert_eq!(
+        i.answer("s", options("weather"), None, NOW, "KM", "k", with_reply(404)),
+        Err("survey unknown".into()),
+        "the Worker's list has no such survey: the general failure"
+    );
     let e = i.answer("s", options("weather"), None, NOW, "KM", "k", with_reply(400)).unwrap_err();
     assert!(e.starts_with("survey refused: 400"), "{e}");
     let e = i.answer("s", options("weather"), None, NOW, "KM", "k", with_reply(413)).unwrap_err();
@@ -446,6 +457,55 @@ fn survey_errors_are_worded_like_report_errors() {
     assert_eq!(i.answer("s", options("weather"), None, NOW, "KM", "k", with_reply(410)), Err("survey closed".into()));
     assert!(i.item("s").survey.unwrap().closed);
     assert_eq!(i.answer("s", options("weather"), None, NOW, "KM", "k", |_: &str| ok()), Err("survey closed".into()));
+}
+
+#[test]
+fn a_newer_list_that_keeps_a_survey_open_clears_closed() {
+    let i = inbox("reopen");
+    let list = |issued: &str, closes: Option<&str>| {
+        let body = json!({ "v": 1, "kind": "messages", "issued": issued,
+                           "messages": [survey("s", "single", closes), message("n", "news", "2026-12-16T10:00:00Z")] });
+        doc::read(&body.to_string()).expect("a message list")
+    };
+    let signed = || SignedText { body: "{}".into(), sig: "c2ln".into() };
+    assert!(i.take(list("2026-12-16T10:00:00Z", Some("2026-12-21T23:59:59Z")), signed(), NOW));
+    // The Worker's list had it closed already (410): read-only here.
+    let closed = |_: &str| Ok(HttpReply { status: 410, body: "{}".into() });
+    assert_eq!(i.answer("s", vec!["weather".into()], None, NOW, "KM", "k", closed), Err("survey closed".into()));
+    assert!(i.item("s").survey.unwrap().closed);
+    // The same list again, or an older one: still closed.
+    assert!(!i.take(list("2026-12-16T10:00:00Z", Some("2026-12-28T23:59:59Z")), signed(), NOW));
+    assert!(i.item("s").survey.unwrap().closed);
+    // A newer list whose closing date is past: still closed.
+    assert!(i.take(list("2026-12-17T10:00:00Z", Some("2026-12-19T00:00:00Z")), signed(), NOW));
+    assert!(i.lock().stored.local["s"].closed);
+    // A newer list that keeps it open past now: it can be answered again.
+    assert!(i.take(list("2026-12-18T10:00:00Z", Some("2026-12-28T23:59:59Z")), signed(), NOW));
+    assert!(!i.lock().stored.local["s"].closed);
+    let survey = i.item("s").survey.unwrap();
+    assert!(!survey.closed);
+    assert_eq!(i.answer("s", vec!["weather".into()], None, NOW, "KM", "k", |_: &str| ok()), Ok(()));
+    // No closing date at all is open too; a message that is no survey keeps its state.
+    let j = inbox("reopen-open");
+    assert!(j.take(list("2026-12-16T10:00:00Z", Some("2026-12-21T23:59:59Z")), signed(), NOW));
+    j.answer("s", vec!["weather".into()], None, NOW, "KM", "k", closed).unwrap_err();
+    j.lock().stored.local.entry("n".into()).or_default().closed = true;
+    assert!(j.take(list("2026-12-17T10:00:00Z", None), signed(), NOW));
+    assert!(!j.lock().stored.local["s"].closed);
+    assert!(j.lock().stored.local["n"].closed, "not a survey: left alone");
+}
+
+#[test]
+fn a_failed_fetch_is_tried_again_after_2_10_and_30_minutes_then_6_hours() {
+    let min = |m: u64| std::time::Duration::from_secs(m * 60);
+    let mut r = Retry::default();
+    assert_eq!(r.after(false), FETCH_EVERY, "reached: the usual 6 hours");
+    assert_eq!([r.after(true), r.after(true), r.after(true)], [min(2), min(10), min(30)]);
+    assert_eq!(r.after(true), FETCH_EVERY, "then every 6 hours again");
+    assert_eq!(r.after(true), min(2), "and if that one fails too, the tries start over");
+    assert_eq!(r.after(false), FETCH_EVERY, "reached again");
+    assert_eq!(r.after(true), min(2), "from the first try");
+    assert_eq!(FETCH_EVERY, min(6 * 60));
 }
 
 #[test]

@@ -8,7 +8,8 @@
 //   GET  /v1/update/latest.json?bucket=0..99   the updater's manifest, for the
 //                          share of PCs the rollout has reached (204 = not yet)
 //   GET  /v1/messages      the inbox's signed messages document, the same for everyone (cached 5 minutes)
-//   POST /v1/survey        a survey answer from the inbox; the same device changes it until the survey closes
+//   POST /v1/survey        a survey answer from the inbox, for a survey in the signed messages document;
+//                          the same device changes it until the survey closes
 //   POST /v1/forget        "Delete my data": a device's reports, replies, e-mail and survey answers, for the same key
 // Only the app talks to it: requests without a "Keymotion/<version>" user
 // agent are refused (Cloudflare also turns away default library agents).
@@ -20,6 +21,8 @@ import {
   checkReport,
   checkSurvey,
   MAX_SURVEY_BYTES,
+  MAX_SURVEY_OPTIONS,
+  OPTION_ID,
   sha256Hex,
   type EventBatch,
   type Report,
@@ -173,35 +176,61 @@ export async function myReplies(db: D1Database, raw: unknown): Promise<Response>
  *  hash, so someone claiming a number can't use up its holder's limit. */
 const surveyCounter = (device: string, keyHash: string | null) => `survey:${device}:${keyHash ?? ""}`;
 
-/** Whether the signed messages document (when there is one) says the
- *  survey of `message` closed before `now`. A message it doesn't list, or a
- *  document it can't read, closes nothing: the app checks the signature,
- *  the Worker only reads the date. */
-export async function surveyClosed(db: D1Database, message: string, now: Date): Promise<boolean> {
+/** A survey of the signed messages document, as far as an answer is
+ *  checked against it. */
+export interface ListedSurvey {
+  kind: "single" | "multi" | "scale";
+  /** Its option ids, as the app shows them: the first ten valid ones, or
+   *  "1"…"5" for a scale that lists none. */
+  options: string[];
+  /** When it closes (ms), when the document says so in a time it reads. */
+  closes: number | null;
+}
+
+const SURVEY_KINDS = ["single", "multi", "scale"] as const;
+const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+
+/** The survey of `message` in the signed messages document, or null: no
+ *  document, one it can't read, no such message, or a message without a
+ *  survey the app would show. The app checks the signature; the Worker only
+ *  reads what it serves. */
+export async function findSurvey(db: D1Database, message: string): Promise<ListedSurvey | null> {
   const doc = await db.prepare("SELECT body FROM public_docs WHERE name = 'messages'").first<{ body: string }>();
-  if (!doc) return false;
+  if (!doc) return null;
   let list: unknown;
   try {
     list = (JSON.parse(doc.body) as { messages?: unknown })?.messages;
   } catch {
-    return false;
+    return null;
   }
-  if (!Array.isArray(list)) return false;
-  const m = list.find((x) => typeof x === "object" && x !== null && (x as { id?: unknown }).id === message) as
-    | { survey?: { closes?: unknown } | null }
-    | undefined;
-  const closes = m?.survey?.closes;
-  if (typeof closes !== "string") return false;
-  const at = Date.parse(closes);
-  return !Number.isNaN(at) && at <= now.getTime();
+  if (!Array.isArray(list)) return null;
+  const m = list.find((x) => isRecord(x) && x.id === message) as Record<string, unknown> | undefined;
+  const s = m?.survey;
+  if (!isRecord(s) || !SURVEY_KINDS.includes(s.kind as never)) return null;
+  const kind = s.kind as ListedSurvey["kind"];
+  const listed = (Array.isArray(s.options) ? s.options : []).map((o) => (isRecord(o) ? o.id : undefined));
+  const ids = [...new Set(listed.filter((id): id is string => typeof id === "string" && OPTION_ID.test(id)))].slice(0, MAX_SURVEY_OPTIONS);
+  const options = ids.length === 0 && kind === "scale" ? ["1", "2", "3", "4", "5"] : ids;
+  if (options.length === 0) return null;
+  const at = typeof s.closes === "string" ? Date.parse(s.closes) : Number.NaN;
+  return { kind, options, closes: Number.isNaN(at) ? null : at };
 }
 
 /** A survey answer: one row per device and message, replaced when the same
- *  device answers again, until the survey closes (410). An answer given with
- *  an inbox key is changed only with that key (409 otherwise): the device
- *  number is the sender's word. */
+ *  device answers again, until the survey closes (410). Only for a survey
+ *  the signed messages document lists (404 otherwise), with options of that
+ *  survey (400 otherwise; one for `single` and `scale`): checked before the
+ *  limits, so made-up answers use up no one's. An answer given with an inbox
+ *  key is changed only with that key (409 otherwise): the device number is
+ *  the sender's word. */
 export async function storeSurvey(db: D1Database, a: SurveyAnswer, now: Date): Promise<Response> {
-  if (await surveyClosed(db, a.message, now)) return json({ ok: false, error: "closed" }, 410);
+  const survey = await findSurvey(db, a.message);
+  if (!survey) return json({ ok: false, error: "no such survey" }, 404);
+  if (survey.closes !== null && survey.closes <= now.getTime()) return json({ ok: false, error: "closed" }, 410);
+  const one = survey.kind !== "multi";
+  if (!a.options.every((o) => survey.options.includes(o)) || (one && a.options.length !== 1)) {
+    return json({ ok: false, error: "options" }, 400);
+  }
   const keyHash = a.key ? await sha256Hex(a.key) : null;
   const hour = now.toISOString().slice(0, 13);
   if ((await bump(db, `survey-hour:${hour}`, today(now))) > SURVEY_ANSWERS_PER_HOUR) return json({ ok: false, error: "busy" }, 503);

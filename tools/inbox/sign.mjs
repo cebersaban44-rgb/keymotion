@@ -84,7 +84,22 @@ export function prepare(doc, name, now = Date.now(), warn = () => {}) {
   if (name === "messages" && Buffer.byteLength(text) > LIMITS.bytes) {
     throw new Error(`The document is ${Buffer.byteLength(text)} bytes; at most ${LIMITS.bytes} (256 KiB).`);
   }
+  if (name === "messages" && servedBytes(text) > LIMITS.served) {
+    throw new Error(
+      `The Worker would serve the document as ${servedBytes(text)} bytes (its quotes, backslashes and line breaks escaped once more); ` +
+        `at most ${LIMITS.served} (400 KiB). Shorten the texts.`,
+    );
+  }
   return text;
+}
+
+/** What `GET /v1/messages` sends for the signed text `text`: the text as a
+ *  JSON string next to the signature (services/keymotion-api `json`), its
+ *  quotes, backslashes and line breaks escaped again. The app takes a reply
+ *  of up to 512 KiB (messages/mod.rs `MAX_LIST_REPLY`). */
+export function servedBytes(text) {
+  // An ECDSA P-256 signature, base64: 88 characters.
+  return Buffer.byteLength(JSON.stringify({ body: text, sig: "x".repeat(88) }));
 }
 
 // The inbox's messages (gelen kutusu plan §2). The app shows a message only
@@ -96,7 +111,7 @@ export const MESSAGE_TYPES = ["reply", "support", "news", "survey", "alert", "in
 /** The app's languages; "en" and "tr" are required, the others fall back to "en". */
 export const LANGUAGES = ["en", "tr", "ru", "zh-CN"];
 const REQUIRED_LANGUAGES = ["en", "tr"];
-export const LIMITS = { messages: 50, bytes: 256 * 1024, title: 120, body: 4000, options: 10 };
+export const LIMITS = { messages: 50, bytes: 256 * 1024, served: 400 * 1024, title: 120, body: 4000, options: 10 };
 /** The only addresses a `url:` action may open (the app holds the same list). */
 export const URL_PREFIXES = ["https://cebersaban44-rgb.github.io/keymotion/", "https://github.com/cebersaban44-rgb/keymotion"];
 /** The Worker takes survey answers for these ids only (services/keymotion-api/src/validate.ts). */
@@ -115,6 +130,118 @@ const SURVEY_FIELDS = ["question", "kind", "options", "comment", "closes"];
 const OPTION_FIELDS = ["id", "label"];
 
 const isObject = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+
+// target.app as the app reads it (app/src-tauri/src/messages/target.rs
+// `parse_range`): the semver crate's version requirement (`>=1.4.0`,
+// `>=1.4.0, <2.0.0`, `~1.4`, `1.*`), or npm's comparators separated by
+// spaces (`>=1.4.0 <2.0.0`), turned into the former. No `||`, no hyphen
+// ranges, no `v`. tools/inbox/app-ranges.json holds cases both test.
+
+/** Rust's `str::trim` (Unicode White_Space), as doc.rs trims the range. */
+const RUST_SPACE = "[\\t\\n\\u000b\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
+const RUST_TRIM = new RegExp(`^${RUST_SPACE}+|${RUST_SPACE}+$`, "g");
+const U64_MAX = 18446744073709551615n;
+const skipSpaces = (s) => s.replace(/^ +/, "");
+
+/** A number of a version (no leading zero, at most u64), or null; the rest. */
+function semverNumber(text) {
+  const digits = /^[0-9]+/.exec(text)?.[0];
+  if (!digits || (digits.length > 1 && digits[0] === "0") || BigInt(digits) > U64_MAX) return null;
+  return text.slice(digits.length);
+}
+
+/** `*`, `x` or `X` first: the rest; else null. */
+const semverWildcard = (text) => (/^[*xX]/.test(text) ? text.slice(1) : null);
+
+/** A pre-release (`pre`) or build tag: dot-separated [0-9A-Za-z-] parts, none
+ *  empty (a numeric pre-release part without a leading zero). `{ empty,
+ *  rest }`, or null. */
+function semverTag(input, pre) {
+  let at = 0;
+  for (;;) {
+    const part = /^[0-9A-Za-z-]*/.exec(input.slice(at))[0];
+    const boundary = input.charAt(at + part.length);
+    if (!part) return at === 0 && boundary !== "." ? { empty: true, rest: input } : null;
+    if (pre && part.length > 1 && /^[0-9]+$/.test(part) && part[0] === "0") return null;
+    at += part.length;
+    if (boundary !== ".") return { empty: false, rest: input.slice(at) };
+    at += 1;
+  }
+}
+
+/** One comparator (`>=1.4.0-beta.1`, `~1.4`, `1.*`): the rest after it and
+ *  its trailing spaces, or null. */
+function semverComparator(input) {
+  let text = skipSpaces(input.replace(/^(>=|<=|=|>|<|~|\^)/, ""));
+  text = semverNumber(text);
+  if (text === null) return null;
+  let wildcard = false;
+  let patch = false;
+  if (text.startsWith(".")) {
+    text = text.slice(1);
+    const rest = semverWildcard(text);
+    wildcard = rest !== null;
+    text = wildcard ? rest : semverNumber(text);
+    if (text === null) return null;
+  }
+  if (text.startsWith(".")) {
+    text = text.slice(1);
+    const rest = semverWildcard(text);
+    if (rest !== null) text = rest;
+    else if (wildcard) return null;
+    else {
+      text = semverNumber(text);
+      if (text === null) return null;
+      patch = true;
+    }
+  }
+  for (const [sign, pre] of [["-", true], ["+", false]]) {
+    if (!patch || !text.startsWith(sign)) continue;
+    const tag = semverTag(text.slice(1), pre);
+    if (!tag || tag.empty) return null;
+    text = tag.rest;
+  }
+  return skipSpaces(text);
+}
+
+/** Whether the semver crate's `VersionReq::parse` takes `input`. */
+function semverRequirement(input) {
+  let text = skipSpaces(input);
+  const star = semverWildcard(text);
+  if (star !== null) return skipSpaces(star) === "";
+  // At most 32 comparators, separated by commas.
+  for (let count = 1; ; count++) {
+    text = semverComparator(text);
+    if (text === null) return false;
+    if (text === "") return true;
+    if (!text.startsWith(",") || count === 32) return false;
+    text = skipSpaces(text.slice(1));
+  }
+}
+
+/** npm's `>=1.4.0 <2.0.0` as `>=1.4.0, <2.0.0` (a bare operator joins the
+ *  next word), as target.rs `npm_range` does. */
+function npmRange(range) {
+  const parts = [];
+  let pending = "";
+  for (const word of range.split(/[ ,]/).filter(Boolean)) {
+    pending += word;
+    if (![...word].every((c) => "<>=~^".includes(c))) {
+      parts.push(pending);
+      pending = "";
+    }
+  }
+  if (pending) parts.push(pending);
+  return parts.join(", ");
+}
+
+/** Whether the app reads `range` as a target.app range. */
+export function appRange(range) {
+  if (typeof range !== "string") return false;
+  const text = range.replace(RUST_TRIM, "");
+  return semverRequirement(text) || semverRequirement(npmRange(text));
+}
+
 /** Characters as the app counts them (code points, not UTF-16 units). */
 export const chars = (s) => [...s].length;
 /** An RFC 3339 time, such as 2026-12-15T10:00:00Z. */
@@ -183,7 +310,9 @@ export function checkMessages(list, now = Date.now()) {
     else if (ids.has(m.id)) err(`"id" ${m.id} is used twice.`);
     else ids.add(m.id);
     if (typeof m.type !== "string" || !m.type) err('"type" is missing.');
-    else if (!MESSAGE_TYPES.includes(m.type)) warning(`type "${m.type}" is not one the app knows (${MESSAGE_TYPES.join(", ")}); it is shown as a plain message.`);
+    else if (!MESSAGE_TYPES.includes(m.type)) {
+      warning(`type "${m.type}" is not one the app knows (${MESSAGE_TYPES.join(", ")}); it is shown as a plain message, and like an announcement ("Announcements and surveys" can hide it).`);
+    }
     if (m.priority !== undefined && !PRIORITIES.includes(m.priority)) err(`"priority" is ${PRIORITIES.join(" or ")}.`);
     if (!isTime(m.published)) err('"published" must be an RFC 3339 time, such as 2026-12-15T10:00:00Z.');
     if (m.expires !== undefined && m.expires !== null) {
@@ -214,6 +343,9 @@ export function checkMessages(list, now = Date.now()) {
         }
         if (m.target.app !== undefined && m.target.app !== null && (typeof m.target.app !== "string" || !m.target.app.trim())) {
           err("target.app must be null or a version range, such as >=1.4.0.");
+        } else if (typeof m.target.app === "string" && !appRange(m.target.app)) {
+          // The app shows a message whose range it can't read to no one.
+          err(`target.app ${JSON.stringify(m.target.app)} is not a range the app reads; write it like >=1.4.0 or >=1.4.0, <2.0.0 (no ||, no hyphen ranges).`);
         }
         if (m.target.channel !== undefined && m.target.channel !== null && !CHANNELS.includes(m.target.channel)) {
           err(`target.channel is null, ${CHANNELS.join(" or ")}.`);

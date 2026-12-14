@@ -117,15 +117,19 @@ export function filterItems(items: readonly InboxItem[], filter: InboxFilter, se
   return items.filter(keep).sort((a, b) => b.publishedMs - a.publishedMs);
 }
 
+/** The kinds that come whatever "Announcements and surveys" says. */
+const ALWAYS: readonly string[] = ["reply", "support", "alert"];
+
 /**
  * Whether the settings let a message show (the backend decides; the
- * browser stand-in follows the same rule): replies, support news, important
- * notices and other messages always come; announcements, surveys and
- * invitations follow "Announcements and surveys" (Off hides them,
- * "Important only" keeps the important ones).
+ * browser stand-in follows the same rule): replies, support news and
+ * important notices always come; announcements, surveys, invitations and
+ * any kind this version doesn't know follow "Announcements and surveys"
+ * (Off hides them, "Important only" keeps the important ones), so a later
+ * kind of message can't get past Off.
  */
 export function settingsShow(item: Pick<InboxItem, "kind" | "important">, settings: InboxSettings): boolean {
-  if (item.kind !== "news" && item.kind !== "survey" && item.kind !== "invite") return true;
+  if (ALWAYS.includes(item.kind)) return true;
   if (settings.announcements === "off") return false;
   if (settings.announcements === "important") return item.important;
   return true;

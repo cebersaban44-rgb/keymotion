@@ -7,7 +7,8 @@
 //!
 //! * **The message list**, signed offline with the same key as the notice
 //!   list (tools/inbox/sign.mjs, `kind: "messages"`), the same for
-//!   everyone: `GET /v1/messages` a little after start and every 6 hours.
+//!   everyone: `GET /v1/messages` a little after start and every 6 hours
+//!   (sooner again after a network error or the Worker's 5xx: [`Retry`]).
 //!   Taken only with a valid signature, of its own kind and newer than the
 //!   one kept; otherwise the one kept stays ([`doc`]). Who sees a message
 //!   is decided here ([`target`]): the request carries nothing about the
@@ -60,6 +61,18 @@ const VERSION: u32 = 1;
 /// The list is fetched a little after start, then this often.
 const FIRST_FETCH_AFTER: std::time::Duration = std::time::Duration::from_secs(15);
 const FETCH_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
+/// After a fetch that failed (offline, the Worker's 5xx): tried again after
+/// these, then every [`FETCH_EVERY`] again ([`Retry`]).
+const RETRY_AFTER: [std::time::Duration; 3] = [
+    std::time::Duration::from_secs(2 * 60),
+    std::time::Duration::from_secs(10 * 60),
+    std::time::Duration::from_secs(30 * 60),
+];
+/// The most a message-list reply may be: the Worker sends the signed text
+/// as a JSON string, its quotes and line breaks escaped (about a fifth
+/// larger than the text, which is at most 256 KiB; sign.mjs refuses a list
+/// whose reply would pass 400 KiB).
+const MAX_LIST_REPLY: usize = 512 * 1024;
 /// Kept at most: keyboards seen, keyboards asked about, replies.
 const MAX_SEEN: usize = 20;
 const MAX_REQUESTED: usize = 20;
@@ -108,9 +121,11 @@ impl InboxKind {
         }
     }
 
-    /// Shown whatever "Announcements and surveys" is set to.
+    /// Shown whatever "Announcements and surveys" is set to. A type this
+    /// version doesn't know follows the setting like an announcement: a
+    /// later kind of message must not get past "Off".
     fn always_shown(self) -> bool {
-        !matches!(self, InboxKind::News | InboxKind::Survey | InboxKind::Invite)
+        matches!(self, InboxKind::Reply | InboxKind::Support | InboxKind::Alert)
     }
 }
 
@@ -500,15 +515,29 @@ impl Inbox {
     /// Refused, the one kept stays. `Ok(false)`: not newer.
     pub fn accept(&self, body: &str, sig: &str) -> Result<bool, String> {
         let doc = verify(self.key, body, sig)?;
+        Ok(self.take(doc, SignedText { body: body.into(), sig: sig.into() }, now_ms()))
+    }
+
+    /// Keep `doc` (its signature checked) if it is newer than the one kept.
+    /// A survey the Worker said was closed (410) and that the new list keeps
+    /// open past `now_ms` (its closing date moved) can be answered again.
+    fn take(&self, doc: Doc, signed: SignedText, now_ms: f64) -> bool {
         let mut inner = self.lock();
         if inner.doc.as_ref().is_some_and(|c| doc.issued_ms <= c.issued_ms) {
-            return Ok(false);
+            return false;
         }
         tracing::info!(issued = %doc.issued, messages = doc.messages.len(), "inbox: message list taken");
-        inner.stored.doc = Some(SignedText { body: body.into(), sig: sig.into() });
+        for m in &doc.messages {
+            let open = m.survey.as_ref().is_some_and(|s| s.closes_ms.is_none_or(|c| now_ms < c));
+            if let Some(l) = inner.stored.local.get_mut(&m.id).filter(|l| open && l.closed) {
+                l.closed = false;
+                tracing::info!(message = %m.id, "inbox: survey open again in the new list");
+            }
+        }
+        inner.stored.doc = Some(signed);
         inner.doc = Some(doc);
         self.save(&inner);
-        Ok(true)
+        true
     }
 
     /// The UI's language (each command says it).
@@ -654,8 +683,9 @@ impl Inbox {
     /// Send the answer to survey `id` and keep it. Errors the UI words
     /// (stable codes, as for reports): `survey offline: …` and `survey
     /// busy` (try again later), `survey closed`, `survey other account`
-    /// (answered from another Windows user on this PC, whose inbox key
-    /// differs: 409), `survey too many`, `survey unknown`, `survey
+    /// (answered from this PC with another inbox key: another Windows user,
+    /// or a key made again; 409), `survey too many`, `survey unknown` (also
+    /// the Worker's 404: no such survey in the list it holds), `survey
     /// options`, `survey refused: …`. Only a 200 keeps the answer.
     #[allow(clippy::too_many_arguments)]
     pub fn answer(
@@ -722,8 +752,12 @@ impl Inbox {
                 Err("survey closed".into())
             }
             // Sent first with another inbox key (another Windows user on
-            // this PC): never taken from this one, so not tried again.
+            // this PC, or a key made again): never taken from this one, so
+            // not tried again.
             409 => Err("survey other account".into()),
+            // The Worker's list has no such survey (the app's list is newer
+            // or older than the Worker's): the answer can't go.
+            404 => Err("survey unknown".into()),
             429 => Err("survey too many".into()),
             500..=599 => Err("survey busy".into()),
             s => Err(format!("survey refused: {s} {}", reply.body.chars().take(200).collect::<String>())),
@@ -938,24 +972,70 @@ fn note_keyboards(app: &AppHandle, inbox: &Inbox) {
     }
 }
 
-/// Fetch the message list once.
-fn fetch(inbox: &Inbox) {
-    match crate::usage::client::get("/v1/messages") {
-        Ok(r) if r.status == 200 => match serde_json::from_str::<SignedText>(&r.body) {
-            Ok(s) => {
-                if let Err(e) = inbox.accept(&s.body, &s.sig) {
-                    tracing::warn!("inbox: message list refused: {e}");
-                }
+/// When the message list is fetched next: every [`FETCH_EVERY`]; after a
+/// fetch that failed, again after each of [`RETRY_AFTER`] in turn, then
+/// every [`FETCH_EVERY`] again (and the tries start over if that one fails
+/// too).
+#[derive(Debug, Default)]
+pub struct Retry {
+    /// Failed fetches since the last one that reached the Worker, up to
+    /// the tries of [`RETRY_AFTER`].
+    failed: usize,
+}
+
+impl Retry {
+    /// How long to wait after a fetch: `failed` when it didn't reach the
+    /// Worker or the Worker failed (5xx).
+    pub fn after(&mut self, failed: bool) -> std::time::Duration {
+        match RETRY_AFTER.get(self.failed).filter(|_| failed) {
+            Some(wait) => {
+                self.failed += 1;
+                *wait
             }
-            Err(e) => tracing::warn!("inbox: message list unreadable: {e}"),
-        },
-        Ok(r) => tracing::debug!(status = r.status, "inbox: no message list"),
-        Err(e) => tracing::debug!("inbox: message list not fetched ({e})"),
+            None => {
+                self.failed = 0;
+                FETCH_EVERY
+            }
+        }
+    }
+}
+
+/// Fetch the message list once. Whether it failed in a way worth trying
+/// again soon: offline, or the Worker failed (5xx). A reply too large, a
+/// list refused or none at all waits for the usual time.
+fn fetch(inbox: &Inbox) -> bool {
+    match crate::usage::client::get_up_to("/v1/messages", MAX_LIST_REPLY) {
+        Ok(r) if r.status == 200 => {
+            match serde_json::from_str::<SignedText>(&r.body) {
+                Ok(s) => {
+                    if let Err(e) = inbox.accept(&s.body, &s.sig) {
+                        tracing::warn!("inbox: message list refused: {e}");
+                    }
+                }
+                Err(e) => tracing::warn!("inbox: message list unreadable: {e}"),
+            }
+            false
+        }
+        Ok(r) if r.status >= 500 => {
+            tracing::debug!(status = r.status, "inbox: message list not fetched, the Worker failed");
+            true
+        }
+        Ok(r) => {
+            tracing::debug!(status = r.status, "inbox: no message list");
+            false
+        }
+        // Logged as a warning where it was refused.
+        Err(e) if e == crate::usage::client::TOO_LARGE => false,
+        Err(e) => {
+            tracing::debug!("inbox: message list not fetched ({e})");
+            true
+        }
     }
 }
 
 /// Note the keyboards seen, and fetch the message list a little after start
-/// and every 6 hours (offline, the kept one stays).
+/// and every 6 hours, sooner again after a failure ([`Retry`]; offline, the
+/// kept one stays).
 pub fn start(app: &AppHandle, inbox: Arc<Inbox>) {
     {
         let (app2, inbox) = (app.clone(), inbox.clone());
@@ -964,11 +1044,12 @@ pub fn start(app: &AppHandle, inbox: Arc<Inbox>) {
     let app = app.clone();
     let spawned = std::thread::Builder::new().name("messages".into()).spawn(move || {
         std::thread::sleep(FIRST_FETCH_AFTER);
+        let mut retry = Retry::default();
         loop {
             note_keyboards(&app, &inbox);
-            fetch(&inbox);
+            let failed = fetch(&inbox);
             announce(&app, inbox.arrived(now_ms()));
-            std::thread::sleep(FETCH_EVERY);
+            std::thread::sleep(retry.after(failed));
         }
     });
     if let Err(e) = spawned {

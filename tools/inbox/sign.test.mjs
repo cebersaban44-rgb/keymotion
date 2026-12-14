@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { prepare } from "./sign.mjs";
+import { appRange, prepare } from "./sign.mjs";
 
 const NOW = Date.parse("2026-12-14T00:00:00Z");
 const inbox = { v: 1, issued: "2026-12-13T02:00:00Z", minVersion: null, pause: [] };
@@ -64,6 +64,14 @@ test("unknown fields, other versions, bad or future times and other names are re
   assert.throws(() => prepare({ ...inbox, issued: "2026-12-15T00:00:00Z" }, "inbox", NOW), /future/);
   assert.throws(() => prepare([inbox], "inbox", NOW), /not a JSON object/);
   assert.throws(() => prepare(inbox, "other", NOW), /--name is "inbox" \(the default\), "recognition" or "messages"/);
+});
+
+test("target.app: the ranges the app reads, and only those (app-ranges.json, which target.rs tests too)", () => {
+  const cases = JSON.parse(readFileSync(new URL("./app-ranges.json", import.meta.url), "utf8"));
+  assert.ok(cases.read.length > 10 && cases.refused.length > 10);
+  for (const range of cases.read) assert.equal(appRange(range), true, `reads ${JSON.stringify(range)}`);
+  for (const range of cases.refused) assert.equal(appRange(range), false, `refuses ${JSON.stringify(range)}`);
+  for (const notText of [null, undefined, 140, [">=1.4.0"]]) assert.equal(appRange(notText), false, String(notText));
 });
 
 test("the example document signs as it is", () => {

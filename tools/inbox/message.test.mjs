@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { check, frequencyWarnings, preview } from "./message.mjs";
-import { allowedUrl, checkMessages, LIMITS, prepare } from "./sign.mjs";
+import { check, frequencyWarnings, issuedWarnings, preview } from "./message.mjs";
+import { allowedUrl, checkMessages, LIMITS, prepare, servedBytes } from "./sign.mjs";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");
 const EXAMPLE = fileURLToPath(new URL("./messages.example.json", import.meta.url));
@@ -117,6 +117,22 @@ test("at most 50 messages and 256 KiB", () => {
   assert.doesNotThrow(() => sign(big.slice(0, 5)));
 });
 
+test("the list as the Worker serves it stays under 400 KiB (the app takes 512 KiB)", () => {
+  // Quotes double once in the signed text and again in the Worker's reply:
+  // under 256 KiB signed, over 400 KiB served.
+  const quoted = Array.from({ length: 40 }, (_, i) => news({ id: `q-${i}`, body: { en: '"'.repeat(1500), tr: '"'.repeat(1500) } }));
+  const text = JSON.stringify({ v: 1, kind: "messages", ...doc(quoted) });
+  assert.ok(Buffer.byteLength(text) < LIMITS.bytes, "the signed text is under 256 KiB");
+  assert.ok(servedBytes(text) > LIMITS.served);
+  assert.equal(errorsOf(quoted), "", "each message is fine on its own");
+  assert.throws(() => sign(quoted), /The Worker would serve the document as \d+ bytes.*at most 409600 \(400 KiB\)/);
+  assert.doesNotThrow(() => sign(quoted.slice(0, 25)));
+  // What the Worker sends: the signed text as a JSON string beside the signature.
+  const served = JSON.stringify({ body: '{"a":"b\n"}', sig: "x".repeat(88) });
+  assert.equal(servedBytes('{"a":"b\n"}'), Buffer.byteLength(served));
+  assert.equal(LIMITS.served, 400 * 1024);
+});
+
 test("url: actions only open the site or the repository", () => {
   for (const ok of [
     "https://cebersaban44-rgb.github.io/keymotion/",
@@ -199,6 +215,18 @@ test("times, priority, unknown fields and targets", () => {
   assert.match(errorsOf([news(), "text"]), /messages\[1\] is not an object/);
 });
 
+test("target.app: a range the app can't read is refused, since the app would show the message to no one", () => {
+  for (const app of [">=1.4.0", ">=1.4.0, <2.0.0", ">=1.4.0 <2.0.0", "~1.4", "1.*", ">=1.5.0-beta.1"]) {
+    assert.equal(errorsOf([news({ target: { app } })]), "", app);
+  }
+  for (const app of ["1.4 || 1.5", "1.4.0 - 1.6.0", "v1.4.0", "latest", ">=1.4.0-", "1.*.3"]) {
+    assert.match(errorsOf([news({ target: { app } })]), /target\.app ".*" is not a range the app reads/, app);
+  }
+  assert.match(errorsOf([news({ target: { app: "  " } })]), /target\.app must be null or a version range/);
+  assert.match(errorsOf([news({ target: { app: 1.4 } })]), /target\.app must be null or a version range/);
+  assert.throws(() => sign([news({ target: { app: ">=1.4 || >=2" } })]), /not a range the app reads/);
+});
+
 test("frequency: at most one news a week and one survey a month, by published", () => {
   const at = (days) => new Date(NOW + days * 86_400_000).toISOString();
   assert.deepEqual(frequencyWarnings([news({ id: "a", published: at(0) }), news({ id: "b", published: at(7) })]), []);
@@ -211,6 +239,26 @@ test("frequency: at most one news a week and one survey a month, by published", 
   const drafted = check(JSON.stringify(doc([news({ id: "a" }), news({ id: "b", published: "2026-12-15T11:00:00Z" })])), { now: NOW });
   assert.deepEqual(drafted.errors, []);
   assert.match(drafted.warnings.join(), /More than one news in 7 days/);
+});
+
+test("issued: a warning when it is an hour old or more, or not after the live list's", () => {
+  const hour = 3_600_000;
+  const at = (ms) => new Date(ms).toISOString().replace(".000", "");
+  assert.deepEqual(issuedWarnings(at(NOW), NOW), []);
+  assert.deepEqual(issuedWarnings(at(NOW - hour + 1000), NOW), [], "under an hour");
+  assert.match(issuedWarnings(at(NOW - hour), NOW).join(), /an hour old or more.*ignore one older than or equal to the live list's/);
+  assert.match(issuedWarnings(at(NOW), NOW, at(NOW)).join(), /is not after the live list's.*ignore this one/);
+  assert.match(issuedWarnings(at(NOW - 1000), NOW, at(NOW)).join(), /not after the live list's/);
+  assert.deepEqual(issuedWarnings(at(NOW), NOW, at(NOW - 1000)), [], "after the live one");
+  assert.deepEqual(issuedWarnings("soon", NOW), [], "sign.mjs refuses that itself");
+  // check() reports it, and the document still signs.
+  const old = check(JSON.stringify({ ...doc([news()]), issued: at(NOW - 3 * hour) }), { now: NOW });
+  assert.deepEqual(old.errors, []);
+  assert.match(old.warnings.join(), /an hour old or more/);
+  const fresh = check(JSON.stringify({ ...doc([news()]), issued: at(NOW) }), { now: NOW, live: at(NOW + 1000) });
+  assert.deepEqual(fresh.errors, []);
+  assert.match(fresh.warnings.join(), /not after the live list's/);
+  assert.deepEqual(check(JSON.stringify({ ...doc([news()]), issued: at(NOW) }), { now: NOW }).warnings, []);
 });
 
 test("the preview shows each language, falling back to English where a text is missing", () => {
@@ -250,4 +298,10 @@ test("the command line: 0 for a document ready to sign, 1 for one that isn't", (
   assert.equal(refused.status, 1);
   assert.match(refused.stdout, /error: .*may only open an address under/);
   assert.equal(spawnSync(process.execPath, [tool, "check", bad, "--lang", "de"], { encoding: "utf8" }).status, 2);
+  // --live: the live list's issued; a warning only, not an error.
+  const live = spawnSync(process.execPath, [tool, "check", EXAMPLE, "--lang", "en", "--live", "2099-01-01T00:00:00Z"], { encoding: "utf8" });
+  assert.equal(live.status, 0, live.stdout + live.stderr);
+  assert.match(live.stdout, /warning: "issued" 2026-12-14T00:00:00Z is not after the live list's 2099-01-01T00:00:00Z/);
+  assert.equal(spawnSync(process.execPath, [tool, "check", EXAMPLE, "--live", "yesterday"], { encoding: "utf8" }).status, 2);
+  assert.equal(spawnSync(process.execPath, [tool, "check", EXAMPLE, "--live"], { encoding: "utf8" }).status, 2);
 });

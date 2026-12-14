@@ -43,23 +43,33 @@ pub struct Reply {
 /// POST `json` to `path` (`/v1/...`). Blocking; an error is a failure to
 /// reach the Worker at all (offline, blocked), not an error status.
 pub fn post_json(path: &str, json: &str) -> Result<Reply, String> {
-    sys::request(&format!("{}{path}", base_url()), Some(json))
+    sys::request(&format!("{}{path}", base_url()), Some(json), MAX_REPLY)
 }
 
 /// GET `path`.
 pub fn get(path: &str) -> Result<Reply, String> {
-    sys::request(&format!("{}{path}", base_url()), None)
+    get_up_to(path, MAX_REPLY)
+}
+
+/// GET `path`, taking a reply of up to `max` bytes ([`TOO_LARGE`] beyond).
+pub fn get_up_to(path: &str, max: usize) -> Result<Reply, String> {
+    sys::request(&format!("{}{path}", base_url()), None, max)
 }
 
 /// How long one request may take before it is given up.
 const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
-/// The most a reply may be (the inbox document is the largest, a few KB).
+/// The most a reply may be, unless the caller says more ([`get_up_to`]: the
+/// inbox's message list).
 const MAX_REPLY: usize = 256 * 1024;
+
+/// The error for a reply larger than its caller takes (logged as a warning:
+/// a document we publish that no app can read is our mistake).
+pub const TOO_LARGE: &str = "reply too large";
 
 #[cfg(windows)]
 mod sys {
-    use super::{Reply, MAX_REPLY};
+    use super::Reply;
     use windows::core::HSTRING;
     use windows::Foundation::Uri;
     use windows::Storage::Streams::UnicodeEncoding;
@@ -76,7 +86,7 @@ mod sys {
         }
     }
 
-    pub fn request(url: &str, json: Option<&str>) -> Result<Reply, String> {
+    pub fn request(url: &str, json: Option<&str>, max: usize) -> Result<Reply, String> {
         let filter = HttpBaseProtocolFilter::new().map_err(short)?;
         filter.SetAllowUI(false).map_err(short)?;
         filter.CacheControl().and_then(|c| c.SetReadBehavior(HttpCacheReadBehavior::NoCache)).map_err(short)?;
@@ -122,8 +132,9 @@ mod sys {
         let status = response.StatusCode().map_err(short)?.0 as u16;
         let body = response.Content().and_then(|c| c.ReadAsStringAsync()).map_err(short)?.join().map_err(short)?;
         let body = body.to_string_lossy();
-        if body.len() > MAX_REPLY {
-            return Err("reply too large".into());
+        if body.len() > max {
+            tracing::warn!(url, bytes = body.len(), max, "reply refused: larger than this app takes");
+            return Err(super::TOO_LARGE.into());
         }
         Ok(Reply { status, body })
     }
@@ -132,7 +143,7 @@ mod sys {
 #[cfg(not(windows))]
 mod sys {
     use super::Reply;
-    pub fn request(_url: &str, _json: Option<&str>) -> Result<Reply, String> {
+    pub fn request(_url: &str, _json: Option<&str>, _max: usize) -> Result<Reply, String> {
         Err("no HTTP client on this system".into())
     }
 }
