@@ -176,13 +176,13 @@ function MessageList({ items, empty }: { items: InboxItem[]; empty: string }) {
                 <span className="flex items-baseline gap-2">
                   {!item.read && <span className="sr-only">{t("inbox.unread")}, </span>}
                   <span className="sr-only">{t(info.name)}: </span>
-                  <span className={`min-w-0 flex-1 truncate text-[14px] leading-5 ${item.read ? "" : "font-semibold"}`}>{item.title}</span>
+                  <span className={`min-w-0 flex-1 truncate text-[14px] leading-5 [overflow-wrap:anywhere] ${item.read ? "" : "font-semibold"}`}>{item.title}</span>
                   <span className={`num shrink-0 text-[12px] ${item.read ? "text-ink-3" : "font-semibold text-ink-2"}`}>
                     {listDate(item.publishedMs, locale)}
                   </span>
                 </span>
                 <span className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-[12.5px] leading-[18px] text-ink-2">{previewLine(item.body)}</span>
+                  <span className="min-w-0 flex-1 truncate text-[12.5px] leading-[18px] text-ink-2 [overflow-wrap:anywhere]">{previewLine(item.body)}</span>
                   {!item.read && <span className="h-2 w-2 shrink-0 rounded-full bg-signal" aria-hidden />}
                 </span>
               </span>
@@ -235,10 +235,11 @@ function MessageView({ item, onSay, onRemoved }: { item: InboxItem; onSay: (text
         <span aria-hidden>·</span>
         <time dateTime={new Date(item.publishedMs).toISOString()}>{fullDate(item.publishedMs, locale)}</time>
       </div>
-      <h2 id={titleId} ref={heading} tabIndex={-1} className="subtitle -mt-1 rounded-[2px] focus-visible:outline-offset-4">
+      {/* A long word (an address, a model code) breaks rather than widening the page. */}
+      <h2 id={titleId} ref={heading} tabIndex={-1} className="subtitle -mt-1 rounded-[2px] [overflow-wrap:anywhere] focus-visible:outline-offset-4">
         {item.title}
       </h2>
-      <div className="flex max-w-[72ch] flex-col gap-3 text-[14px] leading-[22px]" data-inbox-body>
+      <div className="flex max-w-[72ch] min-w-0 flex-col gap-3 text-[14px] leading-[22px] [overflow-wrap:anywhere]" data-inbox-body>
         {paragraphs(item.body).map((p, i) => (
           <p key={i} className="whitespace-pre-line">
             {p}
@@ -389,7 +390,7 @@ function Survey({ item, survey }: { item: InboxItem; survey: InboxSurvey }) {
         aria-describedby={invalid ? `${id}-err` : undefined}
         className="m-0 min-w-0 border-0 p-0"
       >
-        <legend className="mb-2.5 p-0 text-[14px] font-semibold">{survey.question}</legend>
+        <legend className="mb-2.5 p-0 text-[14px] font-semibold [overflow-wrap:anywhere]">{survey.question}</legend>
         <div className={scale ? "flex flex-wrap gap-2" : "flex flex-col gap-1.5"}>
           {options.map((o) => {
             const on = marked.includes(o.id);
@@ -421,7 +422,7 @@ function Survey({ item, survey }: { item: InboxItem; survey: InboxSurvey }) {
                     {on && <span className={`h-2 w-2 bg-signal ${multi ? "rounded-[1px]" : "rounded-full"}`} />}
                   </span>
                 )}
-                <span className={scale ? "num" : ""}>{o.label}</span>
+                <span className={scale ? "num" : "min-w-0 [overflow-wrap:anywhere]"}>{o.label}</span>
               </label>
             );
           })}
@@ -460,7 +461,7 @@ function Survey({ item, survey }: { item: InboxItem; survey: InboxSurvey }) {
               {t("inbox.survey.sent", { answer: answerText(answer) })}
               {until ? ` ${t("inbox.survey.until", { date: until })}` : ""}
             </p>
-            {answer.comment && <p className="whitespace-pre-line text-ink-2 italic">{answer.comment}</p>}
+            {answer.comment && <p className="whitespace-pre-line text-ink-2 italic [overflow-wrap:anywhere]">{answer.comment}</p>}
           </>
         )}
       </div>

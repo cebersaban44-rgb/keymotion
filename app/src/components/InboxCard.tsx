@@ -90,7 +90,7 @@ export function InboxCard() {
             <Icon size={17} className={`mt-0.5 shrink-0 ${item.kind === "alert" ? "text-warn" : "text-signal"}`} aria-hidden />
             <span className="flex-1 text-[14px] font-semibold">{t(reply ? "replies.card.title" : "inbox.card.title")}</span>
           </div>
-          <p className="line-clamp-3 text-[13px] text-ink-2" data-inbox-card-title>
+          <p className="line-clamp-3 text-[13px] text-ink-2 [overflow-wrap:anywhere]" data-inbox-card-title>
             {reply ? t("replies.card.body") : item.title}
           </p>
           <div className="flex flex-wrap gap-2">

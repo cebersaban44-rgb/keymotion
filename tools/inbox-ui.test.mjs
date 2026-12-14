@@ -88,10 +88,12 @@ test("Announcements and surveys: replies, support news and important notices alw
   const on = { announcements: "on", windowsNotice: true };
   const important = { announcements: "important", windowsNotice: true };
   const off = { announcements: "off", windowsNotice: true };
-  for (const kind of ["reply", "support", "alert", "other"]) {
+  for (const kind of ["reply", "support", "alert"]) {
     assert.ok(settingsShow({ kind, important: false }, off), kind);
   }
-  for (const kind of ["news", "survey", "invite"]) {
+  // A kind this version doesn't know ("other", or one the backend passes on
+  // as it is) follows the setting like an announcement.
+  for (const kind of ["news", "survey", "invite", "other", "poll-v2"]) {
     assert.ok(settingsShow({ kind, important: false }, on), kind);
     assert.equal(settingsShow({ kind, important: false }, important), false, kind);
     assert.ok(settingsShow({ kind, important: true }, important), kind);
