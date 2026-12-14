@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 // The inbox's messages document (gelen kutusu plan §2), before it is signed:
 // the same checks sign.mjs makes, a plain-text preview of what each
-// language shows, and a warning when messages come too often.
+// language shows, a warning when messages come too often, and one when
+// "issued" is old: an app takes a list only if its "issued" is newer than
+// the one it has, so a list issued at or before the live one is ignored.
 //
 //   node tools/inbox/message.mjs check msgs.json             every language
 //   node tools/inbox/message.mjs check msgs.json --lang tr   one language
+//   node tools/inbox/message.mjs check msgs.json --live 2026-12-15T10:00:00Z
+//                                   also warn unless "issued" is after the
+//                                   live list's (GET /v1/messages, its body)
 //
 // Then sign and publish it (services/keymotion-api/README.md, "The inbox's
 // messages"):
@@ -19,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { LANGUAGES, prepare } from "./sign.mjs";
 
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 /** At most one message of a type in this many days (plan §5.4: the rule is a warning here, the level a setting in the app). */
 export const FREQUENCY = { news: 7, survey: 30 };
 
@@ -40,6 +46,29 @@ export function frequencyWarnings(messages) {
         );
       }
     }
+  }
+  return warnings;
+}
+
+/**
+ * Warnings about the list's `issued`. Every app keeps the list with the
+ * newest `issued` it has seen and ignores one issued at or before it, so:
+ * one issued an hour ago or more likely isn't newer than the live list, and
+ * one at or before `live` (the live list's `issued`, when known) is ignored
+ * for certain.
+ */
+export function issuedWarnings(issued, now = Date.now(), live = undefined) {
+  const at = Date.parse(issued);
+  if (typeof issued !== "string" || Number.isNaN(at)) return [];
+  const warnings = [];
+  const liveAt = typeof live === "string" ? Date.parse(live) : Number.NaN;
+  if (!Number.isNaN(liveAt) && at <= liveAt) {
+    warnings.push(`"issued" ${issued} is not after the live list's ${live}: apps keep the live list and ignore this one. Set "issued" to now.`);
+  }
+  if (at <= now - HOUR_MS) {
+    warnings.push(
+      `"issued" ${issued} is an hour old or more: apps take a list only if its "issued" is newer than the one they have, and ignore one older than or equal to the live list's. Set it to now.`,
+    );
   }
   return warnings;
 }
@@ -101,8 +130,9 @@ export function preview(doc, lang) {
   return out.join("\n");
 }
 
-/** Check a draft (its JSON text): what stops it being signed, warnings, and the preview. */
-export function check(text, { now = Date.now(), langs = LANGUAGES } = {}) {
+/** Check a draft (its JSON text): what stops it being signed, warnings, and
+ *  the preview. `live`: the live list's `issued`, when known. */
+export function check(text, { now = Date.now(), langs = LANGUAGES, live = undefined } = {}) {
   const errors = [];
   const warnings = [];
   let doc;
@@ -116,6 +146,7 @@ export function check(text, { now = Date.now(), langs = LANGUAGES } = {}) {
   } catch (e) {
     errors.push(...e.message.split("\n"));
   }
+  warnings.push(...issuedWarnings(doc?.issued, now, live));
   warnings.push(...frequencyWarnings(doc?.messages));
   return { errors, warnings, preview: langs.map((l) => preview(doc, l)).join("\n\n") };
 }
@@ -124,11 +155,14 @@ function main(argv) {
   const [cmd, file, ...rest] = argv;
   const langAt = rest.indexOf("--lang");
   const langs = langAt >= 0 ? [rest[langAt + 1]] : LANGUAGES;
-  if (cmd !== "check" || !file || !langs.every((l) => LANGUAGES.includes(l))) {
-    console.error(`Usage: message.mjs check <msgs.json> [--lang ${LANGUAGES.join("|")}]`);
+  const liveAt = rest.indexOf("--live");
+  const live = liveAt >= 0 ? rest[liveAt + 1] : undefined;
+  const liveBad = liveAt >= 0 && (typeof live !== "string" || Number.isNaN(Date.parse(live)));
+  if (cmd !== "check" || !file || !langs.every((l) => LANGUAGES.includes(l)) || liveBad) {
+    console.error(`Usage: message.mjs check <msgs.json> [--lang ${LANGUAGES.join("|")}] [--live <the live list's issued>]`);
     process.exit(2);
   }
-  const { errors, warnings, preview: shown } = check(readFileSync(file, "utf8"), { langs });
+  const { errors, warnings, preview: shown } = check(readFileSync(file, "utf8"), { langs, live });
   if (shown) console.log(shown);
   console.log("");
   for (const w of warnings) console.log(`warning: ${w}`);
