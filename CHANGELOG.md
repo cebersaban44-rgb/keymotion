@@ -29,7 +29,7 @@ Keymotion now has an inbox for our replies, news and surveys. It works with the 
   every minute, and its firmware version, and the keyboard clock and the
   lighting effects work through the receiver too: **Sync now** and **Sync on
   connect** on the Connection page, and **Save to keyboard** on the Lighting
-  page's Effects tab. Both were checked on our own keyboard. Per-key colors,
+  page's Effects tab.  Per-key colors,
   key mapping, macros, the screen and live lights still need the USB cable.
   Thanks to [@Extrautior](https://github.com/Extrautior),
   whose 2.4 GHz measurements (pull request #242) were the starting point;
@@ -148,9 +148,8 @@ Keymotion now has an inbox for our replies, news and surveys. It works with the 
   mapping on both layers, macros, pictures on the screen, the clock and the
   battery level. As on every keyboard new to Keymotion, its writes stay
   locked until the test guide opens them (above), and Keymotion takes the
-  same care as on firmware 3.01: a backup before it can write, the
-  **Untested firmware** question before the first write of a session, and
-  every save read back.
+  same care as on firmware 3.01: a backup before it can write
+  and every save read back.
   If the keyboard doesn't say how many frames its screen takes, Keymotion
   uploads still pictures only; if it says it is waiting for a firmware
   update, Keymotion only reads it.
@@ -175,10 +174,9 @@ Keymotion now has an inbox for our replies, news and surveys. It works with the 
   keyboard's connection switch, if it has one, to USB; the welcome page adds
   where it is on the AK980 PRO, and the drawing under it is now **Connection
   switch**.
-- **Keyboards new to Keymotion open through the test guide:** keyboards on
-  AJAZZ's newer firmware and the AK980 V2 PRO no longer carry the **In beta**
-  mark on the Overview and the **Connection** page; the test guide opens what
-  Keymotion does with them, one feature at a time. With no keyboard
+- **Keyboards new to Keymotion open through the test guide:** keyboards on AJAZZ's newer firmware and the AK980 V2 PRO now open like
+  every keyboard new to Keymotion: the test guide opens what Keymotion does
+  with them, one feature at a time. With no keyboard
   connected, the welcome page shows **Keyboards**: AJAZZ, AULA, EPOMAKER and
   other brands on the same platform; **About your keyboard** opens the page
   on plugging yours in.

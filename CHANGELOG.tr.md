@@ -26,8 +26,7 @@ Keymotion'da artık cevaplarımız, haberler ve anketler için bir gelen kutusu 
   Klavye yanıt verirken pil düzeyi (dakikada bir okunur) ve klavye yazılımının
   sürümü görünüyor; klavye saati ve ışık efektleri de alıcı üzerinden
   çalışıyor: Bağlantı sayfasında **Şimdi eşitle** ve **Bağlanınca eşitle**,
-  Işıklar sayfasının Efektler sekmesinde **Klavyeye kaydet**. İkisi de kendi
-  klavyemizde denendi. Tuş başına renk, tuş atama, makrolar, ekran ve canlı
+  Işıklar sayfasının Efektler sekmesinde **Klavyeye kaydet**.  Tuş başına renk, tuş atama, makrolar, ekran ve canlı
   ışıklar için yine USB kablosu gerekiyor. 2.4 GHz ölçümleriyle
   (#242 numaralı katkısı) başlangıç noktası olan
   [@Extrautior](https://github.com/Extrautior)'a teşekkürler; her komut kendi
@@ -148,9 +147,8 @@ Keymotion'da artık cevaplarımız, haberler ve anketler için bir gelen kutusu 
   ışıklar, iki katmanda tuş atama, makrolar, ekrana resim, saat ve pil düzeyi.
   Keymotion için yeni her klavyede olduğu gibi yazmaları deneme rehberi
   açana kadar kilitli kalır (yukarıda) ve Keymotion 3.01
-  yazılımındaki özeni gösterir: yazabilmeden önce yedek, oturumun ilk
-  yazmasından önce **Klavye yazılımı denenmedi** sorusu ve her kaydın geri
-  okunması. Klavye ekranının kaç kare aldığını söylemiyorsa Keymotion
+  yazılımındaki özeni gösterir: yazabilmeden önce yedek ve
+  her kaydın geri okunması. Klavye ekranının kaç kare aldığını söylemiyorsa Keymotion
   yalnız durağan resim yükler; bir yazılım güncellemesi beklediğini
   söylüyorsa Keymotion onu yalnızca okur. 2.4 GHz alıcısı ve Bluetooth üzerinden Keymotion hiçbir şey
   göndermez. Klavyenin bilgilerini gönderen
@@ -174,9 +172,9 @@ Keymotion'da artık cevaplarımız, haberler ve anketler için bir gelen kutusu 
   USB'ye almanızı söylüyor. Karşılama sayfası AK980 PRO'da nerede olduğunu da
   ekliyor; altındaki çizimin adı artık **Bağlantı anahtarı**.
 - **Keymotion için yeni klavyeler deneme rehberiyle açılır:** AJAZZ'ın yeni
-  klavye yazılımındaki klavyeler ve AK980 V2 PRO, Genel bakış'ta ve
-  **Bağlantı** sayfasında artık **Deneme aşamasında** işaretini taşımıyor;
-  Keymotion'ın onlarla yaptıklarını deneme rehberi özellik özellik açıyor.
+  klavye yazılımındaki klavyeler ve AK980 V2 PRO da artık Keymotion için yeni
+  her klavye gibi açılıyor: Keymotion'ın onlarla yaptıklarını deneme rehberi
+  özellik özellik açıyor.
   Klavye bağlı değilken karşılama sayfası **Klavyeler** başlığını gösterir:
   AJAZZ, AULA, EPOMAKER ve aynı altyapıdaki başka markalar; **Klavyeniz
   hakkında** klavyenizi takmayı anlatan sayfayı açar.
