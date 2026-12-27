@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { handle, REPORTS_PER_DEVICE_PER_DAY, update, type Env } from "../src/index";
+import {
+  handle,
+  REPORTS_PER_COUNTRY_PER_DAY,
+  REPORTS_PER_COUNTRY_PER_HOUR,
+  REPORTS_PER_DAY,
+  REPORTS_PER_DEVICE_PER_DAY,
+  REPORTS_PER_HOUR,
+  update,
+  type Env,
+} from "../src/index";
 import { cardNotEnough, checkEvents, checkReport, sha256Hex } from "../src/validate";
 import { compareVersions, parseVersion } from "../src/version";
 import { fakeD1, fakeEvents } from "./fakes";
@@ -128,6 +137,67 @@ describe("reports and replies", () => {
       expect((await handle(post("/v1/reports", await report(`text ${i}`)), e)).status).toBe(200);
     }
     expect((await handle(post("/v1/reports", await report("one too many")), e)).status).toBe(429);
+  });
+
+  const NOW = new Date("2026-12-16T12:00:00Z");
+  const from = async (e: Env, country: string | undefined, extra: Record<string, unknown> = {}, now = NOW) => {
+    const req = post("/v1/reports", { ...(await report()), ...extra });
+    if (country !== undefined) Object.defineProperty(req, "cf", { value: { country } });
+    return (await handle(req, e, now)).status;
+  };
+  const device = (i: number) => `KM-0000-${String(i).padStart(4, "0")}`;
+  const counted = async (e: Env, name: string) =>
+    (await e.DB.prepare("SELECT value FROM counters WHERE name = ?1 AND day = '2026-12-16'").bind(name).first<{ value: number }>())?.value ?? 0;
+  const count = (e: Env, name: string, value: number) =>
+    e.DB.prepare("INSERT INTO counters (name, day, value) VALUES (?1, '2026-12-16', ?2) ON CONFLICT (name, day) DO UPDATE SET value = excluded.value").bind(name, value).run();
+
+  it("a device refused over and over uses up none of what everyone shares", async () => {
+    const { env: e } = env();
+    for (let i = 0; i < REPORTS_PER_HOUR + 10; i++) expect(await from(e, "PL", { body: `text ${i}` })).toBe(i < REPORTS_PER_DEVICE_PER_DAY ? 200 : 429);
+    expect(await counted(e, "reports-day")).toBe(REPORTS_PER_DEVICE_PER_DAY);
+    expect(await from(e, "PL", { device: device(1) })).toBe(200);
+  });
+
+  it("one sender making up device numbers uses up only its country's part", async () => {
+    const { env: e } = env();
+    const hour = (n: number) => new Date(NOW.getTime() + n * 3600_000);
+    let taken = 0;
+    for (let h = 0; h < 6; h++) {
+      let now = 0;
+      for (let i = 0; i < REPORTS_PER_COUNTRY_PER_HOUR + 5; i++) if ((await from(e, "FR", { device: device(h * 100 + i) }, hour(h))) === 200) now++;
+      expect(now).toBeLessThanOrEqual(REPORTS_PER_COUNTRY_PER_HOUR);
+      taken += now;
+      expect(await from(e, "TR", { device: device(9000 + h) }, hour(h)), "another country").toBe(200);
+    }
+    expect(taken).toBe(REPORTS_PER_COUNTRY_PER_DAY);
+    expect(await counted(e, "reports-day")).toBe(REPORTS_PER_COUNTRY_PER_DAY + 6);
+    // A small part of the day's and the hour's total.
+    expect(REPORTS_PER_COUNTRY_PER_DAY / REPORTS_PER_DAY).toBeLessThanOrEqual(1 / 5);
+    expect(REPORTS_PER_COUNTRY_PER_HOUR / REPORTS_PER_HOUR).toBeLessThanOrEqual(1 / 3);
+  });
+
+  it("reports from where Cloudflare can't tell share one part", async () => {
+    const { env: e } = env();
+    await count(e, "reports-country-day:XX", REPORTS_PER_COUNTRY_PER_DAY);
+    for (const country of [undefined, "", "XX", "T1"]) expect(await from(e, country), String(country)).toBe(503);
+    expect(await from(e, "PL")).toBe(200);
+  });
+
+  it("a busy hour or day uses up no device's own limit", async () => {
+    const { env: e } = env();
+    for (const [name, max] of [["reports-hour:2026-12-16T12", REPORTS_PER_HOUR], ["reports-day", REPORTS_PER_DAY]] as const) {
+      await count(e, name, max);
+      for (let i = 0; i <= REPORTS_PER_DEVICE_PER_DAY; i++) expect(await from(e, "PL", { body: `text ${i}` })).toBe(503);
+      await count(e, name, 0);
+    }
+    expect(await from(e, "PL")).toBe(200);
+  });
+
+  it("holds the limits when reports arrive together", async () => {
+    const { env: e } = env();
+    const same = await Promise.all(Array.from({ length: 30 }, (_, i) => from(e, "PL", { body: `text ${i}` })));
+    expect(same.filter((s) => s === 200)).toHaveLength(REPORTS_PER_DEVICE_PER_DAY);
+    expect(await counted(e, "reports-day")).toBe(REPORTS_PER_DEVICE_PER_DAY);
   });
 
   it("gives replies only to the inbox key's holder", async () => {
