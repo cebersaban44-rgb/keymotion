@@ -1820,6 +1820,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
     ? {
         standing,
         key: `${kb.modelId}@${kb.firmware ?? "-"}`,
+        fingerprint: "0".repeat(64),
         open: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.open.has(s)) : ALL_STEPS,
         failed: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.failed.has(s)) : [],
         trying: standing === "untested" ? mockTrial.trying : null,

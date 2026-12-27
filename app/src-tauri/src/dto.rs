@@ -412,6 +412,9 @@ pub struct TrialInfo {
     /// Model and firmware, "ajazz-ak980-v2-pro@1.29": what the answers and
     /// unlocks are kept under.
     pub key: String,
+    /// Goes with a report about it, so one keyboard's reports come together
+    /// (catch.rs `known_fingerprint`).
+    pub fingerprint: String,
     /// Ways of writing open: all of them unless the model is untested.
     pub open: Vec<kb_features::UnlockStep>,
     /// Steps answered "Didn't work" on this keyboard.

@@ -13,6 +13,11 @@ export type TrialInfo = { standing: Standing,
  */
 key: string, 
 /**
+ * Goes with a report about it, so one keyboard's reports come together
+ * (catch.rs `known_fingerprint`).
+ */
+fingerprint: string, 
+/**
  * Ways of writing open: all of them unless the model is untested.
  */
 open: Array<UnlockStep>, 

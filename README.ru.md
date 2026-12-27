@@ -73,7 +73,7 @@
 
 Keymotion создаётся для клавиатур AJAZZ, AULA, EPOMAKER и других брендов на той же платформе SONiX.
 <!-- keyboards:family -->
-В это семейство входят AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 и AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro и F98 Pro; версии этих моделей, которые EPOMAKER продаёт под своим названием; LangTu LT-104 — и многие другие клавиатуры.
+В это семейство входят AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 и AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro и F98 Pro; EPOMAKER TH108 PRO, TH99 PRO, TH85 MAX, TH80 V2 PRO, G84 Pro, EA75, x AULA F75 Max, x AULA F108 Pro и AK820 Pro; Womier SK80 PRO, WK75, M87 Pro и M90; LangTu LT-104. На той же платформе построены клавиатуры Attack Shark, LEOBOG, YUNZII, EWEADN, Fantech, WEIKAV, Redragon, Lenovo, ABKO, QSENN, CIDOO, XuanYuan, VOICSKY и Valkyrie и многих других брендов: [все названия, которые знает Keymotion](https://cebersaban44-rgb.github.io/keymotion/ru/keyboards/all/).
 <!-- /keyboards:family -->
 
 Подключите клавиатуру, и Keymotion покажет, что с ней можно сделать:

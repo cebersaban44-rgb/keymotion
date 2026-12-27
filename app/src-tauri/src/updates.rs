@@ -484,7 +484,10 @@ impl Updates {
             // Keymotion's Worker first (staged updates; 204 is "not yet"),
             // GitHub itself when the Worker can't be reached.
             let bucket = self.stored.lock().map(|s| s.bucket.unwrap_or(0)).unwrap_or(0);
-            let staged = format!("{}/v1/update/latest.json?bucket={bucket}", crate::usage::client::base_url());
+            // The version, so nothing older is offered and an unsupported
+            // version isn't told "not yet".
+            let base = crate::usage::client::base_url();
+            let staged = format!("{base}/v1/update/latest.json?bucket={bucket}&version={current}");
             match (staged.parse(), LATEST_MANIFEST.parse()) {
                 (Ok(a), Ok(b)) => builder = builder.endpoints(vec![a, b])?,
                 _ => tracing::warn!("update addresses not valid; using the built-in one"),

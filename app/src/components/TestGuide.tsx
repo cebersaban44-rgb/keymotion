@@ -184,6 +184,7 @@ function sendFirmwareDetails(kb: KeyboardInfo) {
     title: `[Keyboard] ${kb.modelName} firmware ${kb.firmware ?? "?"}`,
     context: `A known keyboard on a firmware nobody had tried: ${kb.modelName}, firmware ${kb.firmware ?? "unknown"}.`,
     model: kb.modelName,
+    fingerprint: kb.trial?.fingerprint,
   });
 }
 
@@ -739,6 +740,8 @@ function Summary() {
         title: `[Keyboard] ${firmware ? `${model} firmware ${firmware}` : model} — test guide`,
         context: text,
         model,
+        // Of the keyboard the answers are about, if it is still there.
+        fingerprint: kb?.modelId === progress.keyboard?.modelId ? kb?.trial?.fingerprint : undefined,
         // Only a report that was really sent counts as shared.
         onSent: markShared,
       });

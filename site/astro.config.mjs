@@ -24,10 +24,8 @@ const STORE = "https://apps.microsoft.com/detail/9NL03GDZZ0ZS";
 // the brand pages (tools/keyboard-family.json, tools/keyboards.mjs).
 const familySentence = (() => {
   const and = (items) => new Intl.ListFormat("en-GB", { type: "conjunction" }).format(items);
-  const parts = keyboardFamily.brands.map((b) =>
-    b.versions ? `${b.brand}'s own-brand versions of these models` : `${b.brand} ${and(b.models.map((m) => m.name))}`,
-  );
-  return `${parts.slice(0, -1).join("; ")} and ${parts.at(-1)}, among many others`;
+  const parts = keyboardFamily.brands.map((b) => `${b.brand} ${and([...b.models, ...(b.more ?? [])].map((m) => m.name))}`);
+  return `${parts.join("; ")}; and keyboards from ${and(keyboardFamily.others)} and many other brands`;
 })();
 
 export default defineConfig({
@@ -94,7 +92,7 @@ export default defineConfig({
           // or model; the lists come from tools/keyboard-family.json.
           label: "Keyboards",
           translations: { tr: "Klavyeler", ru: "Клавиатуры", "zh-CN": "键盘" },
-          items: ["keyboards/ajazz", "keyboards/aula", "keyboards/epomaker"],
+          items: ["keyboards/ajazz", "keyboards/aula", "keyboards/epomaker", "keyboards/all"],
         },
         {
           label: "Device",
@@ -154,7 +152,7 @@ export default defineConfig({
           description: `Keymotion is a free, open-source Windows app (Windows 10 and 11, 64-bit) for mechanical keyboards from AJAZZ, AULA, EPOMAKER and other brands on the same SONiX platform, such as the AJAZZ AK980 PRO, AJAZZ AK820 Pro and AULA F75 Max. It does the job of the brand's own software (often called the driver): per-key RGB lighting and the built-in effects, key mapping on the base and Fn layers, macros, and pictures, GIFs and videos on the keyboard's screen. It is an independent project, not made, endorsed or supported by AJAZZ, AULA, EPOMAKER or any other brand.`,
           details: [
             `- Get it (free, no account; MIT or Apache-2.0; current version ${app.version}): Microsoft Store, signed by Microsoft: ${STORE} · installer from GitHub: ${REPO}/releases/latest · which to choose: ${SITE}/guide/install/`,
-            `- Keyboards in this family: ${familySentence}. Some keyboards share a name but not the platform, such as the AULA F75 (without "Max") and the AJAZZ AK980 MAX: ${SITE}/help/keyboards/#look-alike-different-inside. Brand pages: ${SITE}/keyboards/ajazz/, ${SITE}/keyboards/aula/, ${SITE}/keyboards/epomaker/.`,
+            `- Keyboards in this family: ${familySentence}. Every name Keymotion recognizes: ${SITE}/keyboards/all/. Some models are sold with more than one kind of inside under one name, such as the AULA F75 and the AJAZZ AK820: ${SITE}/help/keyboards/#look-alike-different-inside. Brand pages: ${SITE}/keyboards/ajazz/, ${SITE}/keyboards/aula/, ${SITE}/keyboards/epomaker/.`,
             `- Does it work with my keyboard? Plug it in with its USB cable (a connection switch, if any, on USB). Keymotion recognizes it and turns on the features that are ready for it; a keyboard new to Keymotion goes through a short test guide in the app (a backup first, then the features one by one). If Keymotion doesn't recognize a keyboard yet, it sends nothing to it and offers Send details in the app, no GitHub account needed; support is added from those details, and the owner can ask to be told when it is ready. More: ${SITE}/help/keyboards/.`,
             "- Connections: settings are changed over the USB cable. What is saved stays on the keyboard, so it also works over the 2.4 GHz receiver and Bluetooth, and with Keymotion closed. On the AK980 PRO the receiver also takes the lighting effects and the clock, and shows the battery level.",
             "- Safety: Keymotion never updates the keyboard's firmware and blocks the commands that would start an update. On a keyboard or firmware new to it, it saves a backup first and keeps each feature locked until the test guide confirms it; it reads back what it saves. AJAZZ's newest AK980 PRO firmware (3.01) can't be undone, so don't install it just for Keymotion; Keymotion works with it.",

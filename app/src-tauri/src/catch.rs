@@ -191,6 +191,7 @@ pub fn trial_info(
         open: trial::open_steps(standing, mode, kept).into_iter().collect(),
         failed: kept.map(|k| k.failed.keys().copied().collect()).unwrap_or_default(),
         trying: if standing == Standing::Untested { trying } else { None },
+        fingerprint: known_fingerprint(&model.id, firmware, model.protocol_of(mode).as_str()),
         key,
     })
 }
