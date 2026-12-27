@@ -302,8 +302,8 @@ export async function storeSurvey(db: D1Database, a: SurveyAnswer, now: Date): P
 }
 
 /** "Delete my data": every report of the device that the key opens, with its
- *  replies and e-mail address, and its survey answers, at once; the issues
- *  that carried the reports are cleared by the hourly job. Usage events have
+ *  replies and e-mail address, and its survey answers, at once; the comments
+ *  that carried the reports are deleted by the hourly job. Usage events have
  *  no link to the key and expire on their own after three months (the
  *  privacy policy says so). */
 export async function forget(db: D1Database, raw: unknown, now: Date): Promise<Response> {

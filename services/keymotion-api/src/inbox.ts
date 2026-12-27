@@ -11,9 +11,11 @@
 // 3. takeReplies: the owner's `/cevap #id …` reaches that one report;
 //    `/cevap-hepsi …` every report on the issue; `/cevap …` only when the
 //    issue has a single report. `/cozuldu` works the same way.
-// 4. purge: reports are kept 180 days, or 30 days once solved; an e-mail
-//    address 90 days after the last message; survey answers 365 days;
-//    counters two days.
+// 4. purge: reports and their replies are kept 180 days, or 30 days once
+//    solved, whether or not they ask to be told when the keyboard is
+//    supported (the app remembers that itself); an e-mail address 90 days
+//    after the last message; survey answers 365 days after they were first
+//    given; counters two days after theirs.
 // Only comments by the repository's owner count as replies. The e-mail
 // address never goes to GitHub, only whether there is one.
 // GitHub being unwell (an expired token, a rate limit, an outage) uses up no

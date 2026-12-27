@@ -8,13 +8,13 @@ requests and survey answers from the app. Plan and decisions: 1.4.0 tracking ske
 |---|---|
 | `GET /v1/health` | `{ ok, stage }` |
 | `POST /v1/events` | Usage events. Only the names, features and fields in `src/validate.ts`; anything else is refused. Stored in Analytics Engine (kept 3 months) with the country Cloudflare sees at the edge. The IP is never read or stored. |
-| `POST /v1/reports` | A report the user chose to send. Stored in D1 (EU jurisdiction). The same text from the same device within 24 hours counts once. See [Limits on reports](#limits-on-reports). |
+| `POST /v1/reports` | A report the user chose to send. Stored in D1 (EU jurisdiction), kept 180 days, or 30 days once solved. The same text from the same device within 24 hours counts once. See [Limits on reports](#limits-on-reports). |
 | `GET /v1/inbox` | The signed document everyone downloads: announcements, kill switches, minimum version. |
 | `GET /v1/update/latest.json` | The updater's manifest, GitHub's latest one passed on. See [Staged updates](#staged-updates). |
 | `POST /v1/inbox/mine` | A device's reports and our replies, for the holder of its inbox key (the Worker only keeps the key's SHA-256). |
 | `GET /v1/messages` | The inbox's signed messages document (news, surveys, alerts…), the same for everyone; `Cache-Control: public, max-age=300`. See [The inbox's messages](#the-inboxs-messages). |
-| `POST /v1/survey` | A survey answer from the inbox: one per device and message, changed in place until the survey closes. Kept 365 days. |
-| `POST /v1/forget` | "Delete my data": the device's reports, replies, e-mail address and survey answers go at once, for the holder of its inbox key; the hourly job then clears the issue text and comments that carried them in `keymotion-inbox`. Usage events aren't linked to the key and expire after three months. |
+| `POST /v1/survey` | A survey answer from the inbox: one per device and message, changed in place until the survey closes. Kept 365 days after it was first given. |
+| `POST /v1/forget` | "Delete my data": the device's reports, replies, e-mail address and survey answers go at once, for the holder of its inbox key; the hourly job then deletes the comments that carried them in `keymotion-inbox`. Usage events aren't linked to the key and expire after three months. |
 
 Every route except `/v1/health` and `/v1/update/latest.json` (the updater
 sends its own) answers only a `Keymotion/<version>` user agent. Workers Logs
@@ -56,10 +56,12 @@ Every hour (`7 * * * *`) the Worker:
 
    Without `#<report>` or `-hepsi`, a command counts only on an issue with a
    single report.
-3. Deletes what the privacy policy says isn't kept: reports after 180 days
-   (30 days once solved), an e-mail address 90 days after the last message,
-   survey answers 365 days after they were first given, and counters after
-   two days. This step runs even without `GITHUB_TOKEN`.
+3. Deletes what the privacy policy says isn't kept: reports and their
+   replies after 180 days (30 days once solved), also when they ask to be
+   told when the keyboard is supported (the app remembers that itself); an
+   e-mail address 90 days after the last message; survey answers 365 days
+   after they were first given; and counters two days after theirs. This
+   step runs even without `GITHUB_TOKEN`.
 
 When GitHub turns the Worker away (expired token, rate limit) or is down,
 nothing is given up: the job tries again the next hour, and on 401, 403 or
