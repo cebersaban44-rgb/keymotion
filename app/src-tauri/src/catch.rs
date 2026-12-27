@@ -301,7 +301,6 @@ mod tests {
             collections: vec![(0x0001, 0x0006, -1), (0xFF68, 0x0061, -1), (0xFF67, 0x0061, -1)],
             paths: vec!["a".into(), "b".into(), "c".into()],
             family: false,
-            family: false,
         }
     }
 
