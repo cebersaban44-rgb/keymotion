@@ -187,7 +187,7 @@ mod tests {
     #[test]
     fn the_list_is_whole() {
         let all = models().unwrap();
-        assert!(all.len() > 400, "{}", all.len());
+        assert!(all.len() > 800, "{}", all.len());
         let ids: HashSet<&str> = all.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(ids.len(), all.len(), "each id once");
         let mut seen = HashSet::new();
@@ -217,7 +217,9 @@ mod tests {
                     let same = (file.1.vid, file.1.pid) == (mode.vid, mode.pid)
                         && file.0.protocol_of(file.1) == m.protocol
                         && file.1.kind == ConnectionKind::Usb;
-                    let named = file.1.product_is.iter().any(|n| n.eq_ignore_ascii_case(&mode.product_is[0]));
+                    let product = mode.product_is[0].to_ascii_lowercase();
+                    let named = file.1.product_is.iter().any(|n| n.eq_ignore_ascii_case(&product))
+                        || file.1.product_contains.as_ref().is_some_and(|n| product.contains(&n.to_ascii_lowercase()));
                     assert!(!(same && named), "{} is {}", m.id, file.0.id);
                 }
             }

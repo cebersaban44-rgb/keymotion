@@ -1674,7 +1674,7 @@ mod tests {
         for (vid, pid, name, page, usage) in [
             (0x0DB0, 0xEA47, "MSI FORGE GK600 GAMING KEYBOARD", 0xFF13, 0x0001),
             (0x05AC, 0x024F, "GMK67", 0xFF13, 0x0001),
-            (0x38A6, 0x2747, "AULA F87ProV2C", 0xFF68, 0x0061),
+            (0x38A6, 0x2747, "NOVA Q87", 0xFF68, 0x0061),
         ] {
             let found = classify(&board(vid, pid, name, page, usage), &[], layouts);
             // Only the "04 xx" family is driven without a model file.

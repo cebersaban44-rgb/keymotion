@@ -876,17 +876,23 @@ mod tests {
                 }
             }
         }
-        // AJAZZ's driver knows six keyboards on 0x8802 and two on 0x8803:
-        // the others' names, and none, match nothing. They are offered
+        // The makers' drivers know more keyboards on these ids: each is its
+        // own model from the list, never the V2 PRO.
+        for (pid, product) in
+            [(0x8802, "AK980 PRO"), (0x8802, "AJAZZ KEYBOARD"), (0x8802, "MJ84+"), (0x8803, "AJAZZ KEYBOARD")]
+        {
+            let found = match_interfaces(models(), &probe(pid, 0xFF68, Some(product)));
+            assert_eq!(found.len(), 1, "{pid:04X} {product}");
+            assert!(found[0].model.id.starts_with("board-") && !found[0].model.tested(), "{pid:04X} {product}");
+        }
+        // Names on no list, and none, match nothing. They are offered
         // "Request support".
         let others = [
-            (0x8802, Some("AK980 PRO")),
-            (0x8802, Some("AJAZZ KEYBOARD")),
-            (0x8802, Some("CSOL Keyboard")),
-            (0x8802, Some("MJ84+")),
-            (0x8802, Some("AJAZZ AK980 PRO")),
+            (0x8802, Some("AK980 PRO X")),
+            (0x8802, Some("AJAZZ X")),
             (0x8802, Some("AK980 V2")),
-            (0x8803, Some("AJAZZ KEYBOARD")),
+            (0x8802, Some("Gaming Keyboard")),
+            (0x8803, Some("Keyboard")),
             (0x8802, None),
             (0x8803, Some("")),
         ];
