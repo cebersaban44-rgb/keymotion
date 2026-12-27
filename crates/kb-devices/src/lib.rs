@@ -410,7 +410,9 @@ fn mode_matches(mode: &ModeSpec, probe: &InterfaceProbe<'_>) -> bool {
         return false;
     }
     if !mode.product_is.is_empty() {
-        return probe.product.is_some_and(|p| mode.product_is.iter().any(|n| n.eq_ignore_ascii_case(p.trim())));
+        // Never a board without a name (below), whatever the file says.
+        let name = probe.product.map(str::trim).filter(|p| !p.is_empty());
+        return name.is_some_and(|p| mode.product_is.iter().any(|n| n.eq_ignore_ascii_case(p)));
     }
     match mode.product_contains.as_deref().map(str::trim) {
         Some(needle) if !needle.is_empty() => {
@@ -699,8 +701,12 @@ mod tests {
         // Every shipped USB mode names the product it is for.
         for m in models() {
             for mode in m.modes_of(ConnectionKind::Usb) {
-                let name = mode.product_contains.as_deref().unwrap_or("");
-                assert!(!name.trim().is_empty(), "{}: a USB mode needs `product_contains`", m.id);
+                let names: Vec<&str> = mode.product_contains.iter().chain(&mode.product_is).map(|n| n.trim()).collect();
+                assert!(
+                    !names.is_empty() && names.iter().all(|n| !n.is_empty()),
+                    "{}: a USB mode needs `product_contains` or `product_is`",
+                    m.id
+                );
             }
         }
         // A USB mode without one, or with a blank one, matches nothing.
@@ -716,6 +722,15 @@ mod tests {
                 bus: Bus::Usb,
             };
             assert!(match_interfaces(std::slice::from_ref(&model), &probe).is_empty());
+        }
+        // Nor does a blank whole name match a board without one.
+        for blank in ["product_is = [\"\"]", "product_is = [\" \"]"] {
+            let model: Model =
+                toml::from_str(&TWO_FAMILIES.replace("product_contains = \"AK980 PRO\"", blank)).unwrap();
+            for product in [None, Some(""), Some("  "), Some("AK980 PRO")] {
+                let probe = InterfaceProbe { vid: 0x0C45, pid: 0x8009, usage_page: 0xFF68, product, bus: Bus::Usb };
+                assert!(match_interfaces(std::slice::from_ref(&model), &probe).is_empty(), "{blank} {product:?}");
+            }
         }
     }
 
