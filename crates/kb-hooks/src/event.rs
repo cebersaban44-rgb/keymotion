@@ -18,6 +18,7 @@
 //! `hook_runtime.rs` and `tools/approvals.rs`.
 
 use kb_agent::protocol::{HookArgs, HookEvent, MAX_HOOK_LABEL_CHARS};
+use serde::de::{Deserializer, IgnoredAny};
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -74,8 +75,31 @@ struct Payload {
     error: Option<Value>,
     /// `SubagentStop`.
     agent_type: Option<String>,
+    /// Claude Code's `Stop`: the session's work still running in the
+    /// background (commands, helper agents), which wakes it up when it ends.
+    background_tasks: Count,
     /// Codex's `PostModelRequest`: `completed`, `failed` or `cancelled`.
     status: Option<String>,
+}
+
+/// How many entries a list has. What they say (commands, descriptions) is
+/// not kept; anything but a list counts as none.
+#[derive(Debug, Default)]
+struct Count(usize);
+
+impl<'de> Deserialize<'de> for Count {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Entries {
+            List(Vec<IgnoredAny>),
+            Other(#[allow(dead_code)] IgnoredAny),
+        }
+        Ok(Self(match Entries::deserialize(d)? {
+            Entries::List(entries) => entries.len(),
+            Entries::Other(_) => 0,
+        }))
+    }
 }
 
 /// One hook event, read: the session's source and what to send.
@@ -114,6 +138,7 @@ pub fn read(agent: Agent, input: &[u8]) -> Option<Read> {
         agent: Some(agent.id().to_string()),
         label: p.cwd.as_deref().and_then(folder_label),
         calls,
+        working: event == HookEvent::Done && p.background_tasks.0 > 0,
     };
     Some(Read { source, args })
 }
@@ -624,6 +649,30 @@ mod tests {
             .validate()
             .is_ok());
         }
+    }
+
+    #[test]
+    fn a_turn_that_ends_with_work_in_the_background_says_so() {
+        let working = |tasks: &str| {
+            let json = format!(r#"{{"hook_event_name":"Stop","session_id":"s1","background_tasks":{tasks}}}"#);
+            let r = read(Agent::ClaudeCode, json.as_bytes()).unwrap();
+            assert_eq!(r.event(), HookEvent::Done);
+            let sent = serde_json::to_string(&r.args).unwrap();
+            assert!(!sent.contains("secret"), "{sent}");
+            r.args.working
+        };
+        // As in Claude Code's docs, read 2026-12-27.
+        let shell =
+            r#"[{"id":"task-001","type":"shell","status":"running","description":"secret","command":"secret"}]"#;
+        assert!(working(shell));
+        assert!(!working("[]"));
+        // Not the list the docs describe: the event still counts.
+        for other in ["null", "3", r#""x""#, r#"{"a":[1]}"#] {
+            assert!(!working(other), "{other}");
+        }
+        // Claude Code before the field.
+        let r = read(Agent::ClaudeCode, br#"{"hook_event_name":"Stop","session_id":"s1"}"#).unwrap();
+        assert!(!r.args.working);
     }
 
     #[test]

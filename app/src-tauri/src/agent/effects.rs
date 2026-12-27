@@ -30,6 +30,10 @@ pub const fn flash_period_ms() -> u64 {
 pub const BURST_FLASHES: u64 = 3;
 pub const BURST_MS: u64 = BURST_FLASHES * flash_period_ms();
 
+/// A light without an opening that only passes over the keys stays at least
+/// this long, so that it is seen ([`Look::brief_ms`]).
+pub const BRIEF_MS: u64 = 1500;
+
 /// The darkest a pulse gets.
 const PULSE_FLOOR: f32 = 0.12;
 /// Unlit keys of a progress bar.
@@ -196,6 +200,15 @@ impl Look {
     /// How long the opening runs, in ms.
     pub fn intro_ms(&self) -> u64 {
         self.intro.map_or(0, |(m, cycles)| m.period_ms().unwrap_or(0) * u64::from(cycles))
+    }
+
+    /// How long the light takes when it only passes over the keys: its
+    /// opening, else one cycle of its motion or [`BRIEF_MS`], the longer.
+    pub fn brief_ms(&self) -> u64 {
+        match self.intro_ms() {
+            0 => self.main.period_ms().unwrap_or(0).max(BRIEF_MS),
+            ms => ms,
+        }
     }
 
     /// The brightness of the key at `place`, `t` ms after the light came.

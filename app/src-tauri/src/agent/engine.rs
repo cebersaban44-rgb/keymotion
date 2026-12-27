@@ -176,6 +176,17 @@ pub struct Lamp {
     script: Option<Script>,
 }
 
+impl Lamp {
+    /// It ends with its opening ([`Look::brief_ms`]); whether that is
+    /// sooner than it would have ended.
+    fn make_brief(&mut self) -> bool {
+        let end = self.since.saturating_add(self.look.brief_ms());
+        let sooner = end < self.until;
+        self.until = self.until.min(end);
+        sooner
+    }
+}
+
 /// A scene's step, worked out for the keyboard in use.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScriptStep {
@@ -700,7 +711,11 @@ impl Engine {
                 let mut turn = None;
                 if let Some(s) = self.sessions.get_mut(name) {
                     s.failed = if hook.event == HookEvent::Error { hook.calls.clone() } else { Vec::new() };
-                    turn = s.turn_since.take().map(|t| now.mono.saturating_sub(t));
+                    // With work in the background the task goes on: its
+                    // length is known when that is done too.
+                    if !hook.working {
+                        turn = s.turn_since.take().map(|t| now.mono.saturating_sub(t));
+                    }
                 }
                 let signal = if hook.event == HookEvent::Done { "done" } else { "error" };
                 // Lit or not (no cable), the turn's length is the app's to
@@ -715,6 +730,11 @@ impl Engine {
                     Err(e) => return Err(e),
                 };
                 a["cleared"] = json!(cleared);
+                // The agent answered, and goes on when its work in the
+                // background ends: a steady "done" would say too much.
+                if let Some(id) = id_out.as_deref().filter(|_| hook.working) {
+                    self.make_brief(name, id);
+                }
                 if hook.event == HookEvent::Done {
                     a["turn_ms"] = json!(turn);
                 }
@@ -1558,6 +1578,27 @@ impl Engine {
     }
 
     // ------------------------------------------------------------ the clock
+
+    /// Music lights are on the keys: a finished turn's light only passes
+    /// over them (its opening, a wave unless the user chose otherwise) and
+    /// is over then. Steady for minutes, it would hide the music (owner,
+    /// 2026-12-27). A question or an error stays its time.
+    pub fn pass_over_music(&mut self) {
+        for lamp in self.sources.values_mut().flat_map(|s| s.lamps.iter_mut()) {
+            if lamp.kind == Kind::Signal(SignalName::Done) && lamp.make_brief() {
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// The light `id` of `source` only passes over the keys.
+    fn make_brief(&mut self, source: &str, id: &str) {
+        if let Some(s) = self.sources.get_mut(source) {
+            for lamp in s.lamps.iter_mut().chain(&mut s.queued).filter(|l| l.id == id) {
+                lamp.make_brief();
+            }
+        }
+    }
 
     /// Lights whose time is up go. One that came while the user was away
     /// is kept for their return, for up to [`MISSED_KEEP_MS`].
@@ -2554,6 +2595,7 @@ mod tests {
             agent: Some("claude-code".into()),
             label: Some("klavye".into()),
             calls: calls.iter().map(|c| c.to_string()).collect(),
+            working: false,
         })
     }
 
@@ -2788,6 +2830,56 @@ mod tests {
         let left: Vec<String> = e.infos(5_000, true).into_iter().filter(|i| i.source == A).map(|i| i.kind).collect();
         assert_eq!(left, ["usage_limit", "error"]);
         assert!(e.sessions(5_000).iter().all(|s| s.source != A));
+    }
+
+    #[test]
+    fn a_finished_turn_only_passes_over_the_music() {
+        let mut e = on();
+        run(&mut e, A, hook("done", &[]), 0).unwrap();
+        // Without music: its two minutes.
+        e.prune(60_000);
+        assert!(key_at(&e, "a", 60_000).is_some());
+        // The music starts later: it is over at once.
+        e.pass_over_music();
+        e.prune(60_000);
+        assert!(e.frame(60_000, 1.0).is_empty());
+        // Over the music from the start: the wave, then the music again.
+        run(&mut e, A, hook("done", &[]), 70_000).unwrap();
+        let wave = e.lamps().next().unwrap().look.brief_ms();
+        assert!((500..=5_000).contains(&wave), "{wave} ms");
+        for ms in [0, wave / 2, wave - 1] {
+            e.pass_over_music();
+            e.prune(70_000 + ms);
+            assert!(e.lit(), "{ms}");
+        }
+        e.pass_over_music();
+        e.prune(70_000 + wave);
+        assert!(!e.lit());
+        // A question and an error stay.
+        run(&mut e, A, hook("attention", &["c1"]), 80_000).unwrap();
+        run(&mut e, B, hook("error", &[]), 80_000).unwrap();
+        e.pass_over_music();
+        e.prune(100_000);
+        let mut left: Vec<String> = e.infos(100_000, true).into_iter().map(|i| i.kind).collect();
+        left.sort();
+        assert_eq!(left, ["attention", "error"]);
+    }
+
+    #[test]
+    fn a_turn_with_work_in_the_background_is_no_steady_done() {
+        let working = || Command::Hook(HookArgs { event: "done".into(), working: true, ..Default::default() });
+        let mut e = on();
+        run(&mut e, A, hook("busy", &[]), 0).unwrap();
+        let done = run(&mut e, A, working(), 10_000).unwrap();
+        assert_eq!((done["lit"].clone(), done["turn_ms"].clone()), (json!(true), Value::Null));
+        e.prune(10_100);
+        assert!(e.lit(), "the wave: the agent answered");
+        e.prune(16_000);
+        assert!(!e.lit());
+        // Really done: steady, and the task's length from its start.
+        assert_eq!(run(&mut e, A, hook("done", &[]), 61_000).unwrap()["turn_ms"], 61_000);
+        e.prune(100_000);
+        assert!(e.lit());
     }
 
     #[test]
