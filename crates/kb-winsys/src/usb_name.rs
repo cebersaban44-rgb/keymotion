@@ -1,11 +1,12 @@
 //! The name a USB device gave Windows when it was plugged in.
 //!
 //! `HidD_GetProductString` asks the device itself each time, and sometimes
-//! gets no answer: usage data shows AK980 PROs without a name (December
-//! 2026). When is not known. An AK980 PRO on firmware 1.06 answered all
-//! 9,416 requests while its cable was put back five times, and all 584 when
-//! idle (2026-12-27). Windows keeps the answer it got while setting the
-//! device up
+//! gets no answer. Measured on an AK980 PRO, firmware 1.06 (2026-12-27): with
+//! Keymotion lighting its keys, another program's requests for its name or
+//! maker failed about once in 14,000, mostly with `ERROR_GEN_FAILURE`. None
+//! of about 37,000 failed with no lights being sent, too few to rule it out
+//! there. Windows keeps the answer it got while setting the device up, and
+//! had it every time a request failed
 //! (`DEVPKEY_Device_BusReportedDeviceDesc`): on the USB device and on each
 //! of its interfaces, one or two levels above a HID collection. Reading it
 //! sends nothing to the device.
