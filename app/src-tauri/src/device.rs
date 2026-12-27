@@ -4531,13 +4531,13 @@ mod tests {
         #[test]
         fn an_unknown_aa_keyboard_has_its_identity_read_only_when_asked() {
             let dir = TempDir::new("actor-identity");
-            let (mut a, sim) = actor_on("aa-mk87", &dir.0, "", |_| {});
+            let (mut a, sim) = actor_on("aa-unknown", &dir.0, "", |_| {});
             let unsupported = a.shared.lock().unwrap().unsupported.clone();
             assert_eq!(unsupported.len(), 1);
             let u = &unsupported[0];
             assert_eq!(
                 (u.id.as_str(), u.ajazz_name.as_deref(), u.firmware.as_str()),
-                ("0C45:8047:usb", Some("MK87"), "1.19")
+                ("0C45:8047:usb", None, "1.19")
             );
             assert!(u.aa_shaped && u.ajazz && !u.receiver && u.identity.is_none());
             assert_eq!(sim.state().packets.len(), 0, "nothing is sent to it by itself");
@@ -4545,10 +4545,7 @@ mod tests {
             assert_eq!(notes.keyboard, crate::usage::tally::Keyboard::Unknown);
             assert_eq!(notes.unsupported, ["0C45:8047"]);
             assert!(
-                notes
-                    .seen
-                    .iter()
-                    .any(|v| v.starts_with("unknown/0C45:8047/1.19/usb/") && v.ends_with("/y/AJAZZ_KEYBOARD")),
+                notes.seen.iter().any(|v| v.starts_with("unknown/0C45:8047/1.19/usb/") && v.ends_with("AJAZZ_TEST_BOARD")),
                 "{:?}",
                 notes.seen
             );
@@ -4564,7 +4561,7 @@ mod tests {
             let u = a.shared.lock().unwrap().unsupported[0].clone();
             assert_eq!(u.identity.map(|i| i.model_code), Some(18));
             let text = a.describe_unsupported(&id).unwrap();
-            assert!(text.contains("In AJAZZ's list: yes (MK87)"), "{text}");
+            assert!(text.contains("In AJAZZ's list: no"), "{text}");
             assert!(
                 text.contains("Fingerprint: ") && text.contains("Identity (read with the user's go-ahead"),
                 "{text}"

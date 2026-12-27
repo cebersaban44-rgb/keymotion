@@ -152,9 +152,28 @@ export const SCENARIOS = [
     },
   },
   {
-    // A keyboard Keymotion doesn't know.
-    name: "mk87",
+    // A keyboard known from its maker's own driver only: named, drawn with
+    // its own keys, and nothing written before the guide opens it.
+    name: "listed",
     sim: "aa-mk87",
+    short: true,
+    async run(h) {
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb") ?? null`, "the keyboard on the cable", 40000);
+      h.check(kb.modelName === "AJAZZ MK87" && kb.modelId.startsWith("board-"), `it is known by its maker's name (${kb.modelName})`);
+      h.check(kb.geometry?.keys.length === 87, `its own 87 keys are drawn (${kb.geometry?.keys.length ?? "none"})`);
+      let refused = "";
+      try {
+        await h.invoke("sync_clock");
+      } catch (e) {
+        refused = String(e);
+      }
+      h.check(/not tried on this keyboard yet/.test(refused), `a write is refused until the guide opens it (${refused.slice(0, 80)})`);
+    },
+  },
+  {
+    // A keyboard Keymotion doesn't know.
+    name: "unknown",
+    sim: "aa-unknown",
     short: true,
     async run(h) {
       const list = await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards")).length ? true : null`, "the unknown keyboard", 40000);

@@ -902,7 +902,7 @@ mod tests {
         assert_eq!(unknown_keyboards(&[other])[0].key(), "3151:4011:usb");
 
         // Apple's ids with an AJAZZ keyboard's name (the AK650).
-        let ak650 = HidInterface { vid: 0x05AC, ..collection(0x024F, 0x0001, 0x0006, "AK650") };
+        let ak650 = HidInterface { vid: 0x05AC, ..collection(0x024F, 0x0001, 0x0006, "AK650 X") };
         assert_eq!(unknown_keyboards(&[ak650])[0].key(), "05AC:024F:usb");
         // An Apple keyboard is not one.
         let apple = HidInterface { vid: 0x05AC, ..collection(0x024F, 0x0001, 0x0006, "Magic Keyboard") };
@@ -1540,11 +1540,11 @@ mod tests {
 
     #[test]
     fn other_boards_on_the_v2_pros_ids_still_ask_for_support() {
-        // AJAZZ's driver knows other keyboards on these ids. No model
+        // Keyboards on these ids that are on no list of ours. No model
         // matches them: they are listed for "Request support" with every
         // collection, FF67 included (the app shows an AK980 PRO with that
         // channel as one on a new AJAZZ firmware), and no layout is read.
-        for (pid, name) in [(0x8802, "AK980 PRO"), (0x8803, "AJAZZ KEYBOARD"), (0x8802, "AJAZZ KEYBOARD")] {
+        for (pid, name) in [(0x8802, "AK980 PRO X"), (0x8803, "AJAZZ KEYBOARD X"), (0x8802, "AJAZZ X")] {
             let board = v2_pro_board(pid, name);
             let found = classify(&board, &[], |i| panic!("{name}: read {:04X}", i.usage_page));
             assert!(found.keyboards.is_empty(), "{name}");
@@ -1555,6 +1555,17 @@ mod tests {
             assert_eq!(k.collections.len(), 7);
             assert!(k.collections.iter().any(|&(page, _, _)| page == 0xFF67));
             assert!(detect(&board, &[]).is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn boards_ajazzs_driver_lists_on_the_v2_pros_ids_are_their_own_models() {
+        for (pid, name, keys) in [(0x8802, "AK980 PRO", 97), (0x8802, "AJAZZ KEYBOARD", 87)] {
+            let found = classify(&v2_pro_board(pid, name), &[], v2_pro_layouts);
+            assert_eq!((found.keyboards.len(), found.unknown.len()), (1, 0), "{name}");
+            let k = &found.keyboards[0];
+            assert!(k.model.id.starts_with("board-"), "{name}: {}", k.model.id);
+            assert_eq!((k.model.key_count, k.model.tested()), (keys, false), "{name}");
         }
     }
 

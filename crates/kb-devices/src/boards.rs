@@ -46,6 +46,10 @@ struct Board {
     id: String,
     /// Its whole USB product string.
     name: String,
+    /// The maker's name for it, where the product string does not say it
+    /// ("AJAZZ KEYBOARD" is the MK87).
+    #[serde(default)]
+    title: Option<String>,
     family: Family,
     ids: Vec<(u16, u16)>,
     layout: usize,
@@ -145,7 +149,7 @@ fn model(b: Board, layouts: &[Arc<Geometry>]) -> Result<Model, ModelError> {
         layout: size_of(geometry.keys.len()).into(),
         key_count: geometry.keys.len() as u16,
         id: b.id,
-        name: b.name,
+        name: b.title.unwrap_or(b.name),
         vendor: String::new(),
         protocol,
         has_knob: b.knob,
@@ -193,8 +197,9 @@ mod tests {
             assert!(!m.tested(), "{}", m.id);
             assert!(!m.modes.is_empty() && m.name.trim() == m.name && !m.name.is_empty(), "{}", m.id);
             for mode in &m.modes {
+                let [product] = &mode.product_is[..] else { panic!("{}: one product string", m.id) };
                 assert!(
-                    seen.insert((m.protocol, mode.vid, mode.pid, m.name.to_lowercase())),
+                    seen.insert((m.protocol, mode.vid, mode.pid, product.to_lowercase())),
                     "{}: nothing tells it from another",
                     m.id
                 );
@@ -212,7 +217,7 @@ mod tests {
                     let same = (file.1.vid, file.1.pid) == (mode.vid, mode.pid)
                         && file.0.protocol_of(file.1) == m.protocol
                         && file.1.kind == ConnectionKind::Usb;
-                    let named = file.1.product_is.iter().any(|n| n.eq_ignore_ascii_case(&m.name));
+                    let named = file.1.product_is.iter().any(|n| n.eq_ignore_ascii_case(&mode.product_is[0]));
                     assert!(!(same && named), "{} is {}", m.id, file.0.id);
                 }
             }
