@@ -1,8 +1,11 @@
 //! The name a USB device gave Windows when it was plugged in.
 //!
-//! `HidD_GetProductString` asks the device itself each time, and a keyboard
-//! that is just waking or being plugged in may not answer. Windows keeps the
-//! answer it got while setting the device up
+//! `HidD_GetProductString` asks the device itself each time, and sometimes
+//! gets no answer: usage data shows AK980 PROs without a name (December
+//! 2026). When is not known. An AK980 PRO on firmware 1.06 answered all
+//! 9,416 requests while its cable was put back five times, and all 584 when
+//! idle (2026-12-27). Windows keeps the answer it got while setting the
+//! device up
 //! (`DEVPKEY_Device_BusReportedDeviceDesc`): on the USB device and on each
 //! of its interfaces, one or two levels above a HID collection. Reading it
 //! sends nothing to the device.
