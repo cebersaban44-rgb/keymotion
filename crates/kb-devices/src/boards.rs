@@ -24,13 +24,19 @@ const SOURCE: &str = include_str!("../boards.json");
 /// Places in the file are in twentieths of a key.
 const UNIT: f32 = 20.0;
 
+/// HID usage, light (= "04 xx" keymap) index, "AA" index, id, label.
+#[derive(Deserialize)]
+struct Key(u8, u8, u8, String, String);
+
+/// HID usage, x, y, width, height.
+#[derive(Deserialize)]
+struct Place(u8, u16, u16, u16, u16);
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct List {
-    /// HID usage, light (= "04 xx" keymap) index, "AA" index, id, label.
-    keys: Vec<(u8, u8, u8, String, String)>,
-    /// HID usage, x, y, width, height of each key.
-    layouts: Vec<Vec<(u8, u16, u16, u16, u16)>>,
+    keys: Vec<Key>,
+    layouts: Vec<Vec<Place>>,
     boards: Vec<Board>,
 }
 
@@ -62,20 +68,17 @@ enum Family {
 
 pub(crate) fn models() -> Result<Vec<Model>, ModelError> {
     let list: List = serde_json::from_str(SOURCE).map_err(|e| ModelError::Boards(e.to_string()))?;
-    let keys: HashMap<u8, &(u8, u8, u8, String, String)> = list.keys.iter().map(|k| (k.0, k)).collect();
+    let keys: HashMap<u8, &Key> = list.keys.iter().map(|k| (k.0, k)).collect();
     let layouts = list.layouts.iter().map(|l| geometry(l, &keys).map(Arc::new)).collect::<Result<Vec<_>, _>>()?;
     list.boards.into_iter().map(|b| model(b, &layouts)).collect()
 }
 
-fn geometry(
-    places: &[(u8, u16, u16, u16, u16)],
-    keys: &HashMap<u8, &(u8, u8, u8, String, String)>,
-) -> Result<Geometry, ModelError> {
+fn geometry(places: &[Place], keys: &HashMap<u8, &Key>) -> Result<Geometry, ModelError> {
     let at = |v: u16| f32::from(v) / UNIT;
     let keys = places
         .iter()
-        .map(|&(hid, x, y, w, h)| {
-            let (_, led, aa, id, label) =
+        .map(|&Place(hid, x, y, w, h)| {
+            let Key(_, led, aa, id, label) =
                 keys.get(&hid).ok_or_else(|| ModelError::Boards(format!("no key for usage 0x{hid:02X}")))?;
             Ok(KeySpec {
                 id: id.clone(),
