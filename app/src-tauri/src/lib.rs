@@ -2824,6 +2824,7 @@ mod tests {
             bus,
             manufacturer: None,
             product: product.map(str::to_string),
+            product_stored: false,
             serial: None,
             path: format!("p-{pid:x}-{usage_page:x}"),
         };

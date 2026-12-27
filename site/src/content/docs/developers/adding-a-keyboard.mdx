@@ -138,7 +138,7 @@ The device actor lists the HID collections every 2 seconds and matches each one 
 
 1. **VID and PID** must match a mode.
 2. **Bus.** USB and receiver modes match only on the USB bus, Bluetooth only on the Bluetooth bus.
-3. **Product name.** The USB product name must contain the mode's `product_contains`. A USB mode always needs one, and a keyboard that reports no product name never matches a USB mode: a SONiX controller in its bootloader can keep the keyboard's IDs and drop its name, and nothing may be sent to it.
+3. **Product name.** The USB product name must contain the mode's `product_contains`. A USB mode always needs one, and a keyboard that reports no product name never matches a USB mode: a SONiX controller in its bootloader can keep the keyboard's IDs and drop its name, and nothing may be sent to it. A keyboard that only didn't answer when asked is known by the name Windows kept from when it was plugged in, if it is there in full: a standard keyboard collection, and a command or screen collection whose layout was read and fits.
 4. **Role.** The collection's usage page decides, in the mode's family, whether it is the command channel, the screen channel or a standard collection (keyboard, media keys, mouse), which the app only counts. `FF68` is the screen channel in the "04 xx" family and the command channel in the "AA" family.
 5. **Bluetooth.** A paired Bluetooth LE device is matched by its name (`ble_name_prefix`).
 
@@ -171,7 +171,7 @@ The mode found this way decides everything after: the firmware check, the capabi
 - A keyboard that calls itself only "USB KEYBOARD" can't be recognised by name, so it isn't recognised automatically at all. Neither is one that reports no name, which may be in its bootloader.
 - With two identical keyboards on the cable, the app refuses to write to permanent memory, because it can't tell which one the user means.
 
-A keyboard that has SONiX's vendor ID, or "AJAZZ" in its name, has a standard keyboard collection and matches no model is listed as unsupported, which is where **Send details** comes from (`kb_core::unknown_keyboards`). So is a keyboard that matches a model by name but not by shape.
+A keyboard that has SONiX's vendor ID, "AJAZZ" in its name, or, under any vendor ID, a command collection with the layout of one of the two command families (`kb_core::shape::command_family`), has a standard keyboard collection and matches no model is listed as unsupported, which is where **Send details** comes from (`kb_core::classify`). AJAZZ's mice are left out. So is a keyboard that matches a model by name but not by shape.
 
 ## What to measure before a model is added
 

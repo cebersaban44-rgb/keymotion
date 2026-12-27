@@ -14,6 +14,24 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ## [Unreleased]
 
+### Fixed
+
+- **An AK980 PRO that Keymotion sometimes didn't recognize:** when the
+  keyboard didn't answer as Windows asked its name, Keymotion showed **We
+  don't know this keyboard yet** for a keyboard it supports. It now uses the
+  name Windows kept from when the keyboard was plugged in, and only for a
+  keyboard that is there in full.
+
+### Changed
+
+- **More keyboards can ask for support:** Keymotion used to notice an unknown
+  keyboard only by SONiX's USB ids or an AJAZZ name. It now also notices, by
+  the way they talk to the computer, keyboards of the same families that
+  other brands sell under their own ids. Nothing is sent to them.
+- **With only the wireless receiver plugged in,** the card now asks for the
+  USB cable first: a receiver's details don't tell which keyboard it is.
+- An AJAZZ mouse is no longer shown as an unknown keyboard.
+
 ## [1.4.0] - 2026-12-14
 
 Keymotion now has an inbox for our replies, news and surveys. It works with the AK980 PRO over its 2.4 GHz receiver, and with the AJAZZ AK980 V2 PRO over the USB cable. A keyboard new to Keymotion opens one feature at a time through the test guide, and reporting a problem no longer needs a GitHub account.

@@ -873,6 +873,7 @@ mod tests {
             bus,
             manufacturer: None,
             product: None,
+            product_stored: false,
             serial: None,
             path: format!("path-{pid:x}-{usage_page:x}"),
         }

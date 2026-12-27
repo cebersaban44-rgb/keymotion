@@ -89,13 +89,14 @@ export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
               {t("unsupported.receiver")}
             </p>
           )}
-          <p className="text-[13px] text-ink-2">{t("catch.a.body")}</p>
+          {/* A receiver's details don't tell which keyboard it belongs to. */}
+          {!k.receiver && <p className="text-[13px] text-ink-2">{t("catch.a.body")}</p>}
           {k.ajazzName && (
             <p className="text-[13px]" data-ajazz-name>
               {t("catch.a.ajazz", { name: k.ajazzName })}
             </p>
           )}
-          {!k.ajazz && (
+          {!k.ajazz && !k.receiver && (
             <p className="text-[13px] text-ink-2" data-other-brand>
               {t("catch.a.other")}
             </p>
@@ -104,7 +105,12 @@ export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 pl-15">
-        <button type="button" onClick={() => sendUnknownDetails(k)} className="btn-primary" data-catch-send>
+        <button
+          type="button"
+          onClick={() => sendUnknownDetails(k)}
+          className={k.receiver ? "btn-subtle" : "btn-primary"}
+          data-catch-send
+        >
           {t("catch.send")}
         </button>
         <button

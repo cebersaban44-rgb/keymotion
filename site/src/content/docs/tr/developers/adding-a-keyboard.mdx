@@ -138,7 +138,7 @@ Cihaz aktörü her 2 saniyede bir HID koleksiyonlarını listeler ve her birini 
 
 1. **VID ve PID** bir modla eşleşmelidir.
 2. **Veri yolu.** USB ve alıcı modları yalnızca USB veri yolunda, Bluetooth yalnızca Bluetooth veri yolunda eşleşir.
-3. **Ürün adı.** USB ürün adı modun `product_contains` değerini içermelidir. Bir USB modu bunu her zaman belirtmek zorundadır; ürün adı bildirmeyen bir klavye de hiçbir USB moduyla eşleşmez: önyükleyicisindeki bir SONiX denetleyicisi klavyenin kimliklerini koruyup adını bırakabilir ve ona hiçbir şey gönderilmemelidir.
+3. **Ürün adı.** USB ürün adı modun `product_contains` değerini içermelidir. Bir USB modu bunu her zaman belirtmek zorundadır; ürün adı bildirmeyen bir klavye de hiçbir USB moduyla eşleşmez: önyükleyicisindeki bir SONiX denetleyicisi klavyenin kimliklerini koruyup adını bırakabilir ve ona hiçbir şey gönderilmemelidir. Yalnızca sorulduğunda cevap vermeyen bir klavye, Windows'un takılırken kaydettiği adla tanınır; bunun için eksiksiz görünmesi gerekir: standart bir klavye koleksiyonu ve düzeni okunup uyan bir komut ya da ekran koleksiyonu.
 4. **Görev.** Koleksiyonun usage page'i, modun ailesinde onun komut kanalı mı, ekran kanalı mı yoksa uygulamanın yalnızca saydığı standart bir koleksiyon mu (klavye, medya tuşları, fare) olduğunu belirler. `FF68`, "04 xx" ailesinde ekran kanalı, "AA" ailesinde komut kanalıdır.
 5. **Bluetooth.** Eşleştirilmiş bir Bluetooth LE aygıtı adına göre eşleştirilir (`ble_name_prefix`).
 
@@ -171,7 +171,7 @@ Böyle bulunan mod, sonrasındaki her şeye karar verir: klavye yazılımı dene
 - Kendini yalnızca "USB KEYBOARD" diye tanıtan bir klavye adından tanınamaz; bu yüzden hiç kendiliğinden tanınmaz. Önyükleyicisinde olabilecek, adını bildirmeyen bir klavye de tanınmaz.
 - Kabloda aynı modelden iki klavye varsa uygulama kalıcı belleğe yazmayı reddeder; çünkü kullanıcının hangisini kastettiğini bilemez.
 
-SONiX'in üretici kimliğini taşıyan ya da adında "AJAZZ" geçen, standart bir klavye koleksiyonu olan ve hiçbir modelle eşleşmeyen klavye desteklenmeyenler arasında listelenir; **Bilgileri gönder** düğmesi buradan gelir (`kb_core::unknown_keyboards`). Adıyla bir modele uyup şekliyle uymayan klavye de oraya düşer.
+SONiX'in üretici kimliğini taşıyan, adında "AJAZZ" geçen ya da hangi üretici kimliğiyle olursa olsun komut koleksiyonu iki komut ailesinden birinin düzeninde olan (`kb_core::shape::command_family`), standart bir klavye koleksiyonu bulunan ve hiçbir modelle eşleşmeyen klavye desteklenmeyenler arasında listelenir; **Bilgileri gönder** düğmesi buradan gelir (`kb_core::classify`). AJAZZ fareleri bunun dışındadır. Adıyla bir modele uyup şekliyle uymayan klavye de oraya düşer.
 
 ## Bir model eklenmeden önce neler ölçülmeli
 

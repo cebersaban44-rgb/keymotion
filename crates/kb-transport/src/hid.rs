@@ -28,6 +28,11 @@ pub struct HidInterface {
     pub bus: Bus,
     pub manufacturer: Option<String>,
     pub product: Option<String>,
+    /// `product` is the name Windows kept from when the device was plugged
+    /// in: asked just now, the device gave none. A keyboard in its
+    /// bootloader gives none either, so such a name alone never makes a
+    /// keyboard one the app writes to (kb_core::classify).
+    pub product_stored: bool,
     pub serial: Option<String>,
     pub path: String,
 }
@@ -60,22 +65,29 @@ impl Hid {
     pub fn interfaces(&self) -> Vec<HidInterface> {
         self.api
             .device_list()
-            .map(|d| HidInterface {
-                vid: d.vendor_id(),
-                pid: d.product_id(),
-                release: d.release_number(),
-                usage_page: d.usage_page(),
-                usage: d.usage(),
-                interface_number: d.interface_number(),
-                bus: match d.bus_type() {
+            .map(|d| {
+                let bus = match d.bus_type() {
                     BusType::Usb => Bus::Usb,
                     BusType::Bluetooth => Bus::Bluetooth,
                     _ => Bus::Other,
-                },
-                manufacturer: d.manufacturer_string().map(str::to_owned),
-                product: d.product_string().map(str::to_owned),
-                serial: d.serial_number().map(str::to_owned),
-                path: d.path().to_string_lossy().into_owned(),
+                };
+                let path = d.path().to_string_lossy().into_owned();
+                let told = d.product_string().filter(|p| !p.trim().is_empty()).map(str::to_owned);
+                let stored = if told.is_none() && bus == Bus::Usb { kb_winsys::usb_name::stored(&path) } else { None };
+                HidInterface {
+                    vid: d.vendor_id(),
+                    pid: d.product_id(),
+                    release: d.release_number(),
+                    usage_page: d.usage_page(),
+                    usage: d.usage(),
+                    interface_number: d.interface_number(),
+                    bus,
+                    manufacturer: d.manufacturer_string().map(str::to_owned),
+                    product_stored: stored.is_some(),
+                    product: told.or(stored),
+                    serial: d.serial_number().map(str::to_owned),
+                    path,
+                }
             })
             .collect()
     }

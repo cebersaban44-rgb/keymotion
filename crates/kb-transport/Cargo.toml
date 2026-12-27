@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 hidapi.workspace = true
+kb-winsys.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

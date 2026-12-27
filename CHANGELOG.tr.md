@@ -12,6 +12,25 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ## [Yayımlanmamış]
 
+### Düzeltildi
+
+- **Keymotion'ın bazen tanımadığı AK980 PRO:** Windows adını sorduğunda
+  klavye cevap vermezse Keymotion, desteklediği bir klavye için **Bu
+  klavyeyi henüz tanımıyoruz** diyordu. Artık Windows'un klavye takılırken
+  kaydettiği adı kullanıyor; bunu yalnızca bütün parçalarıyla görünen bir
+  klavye için yapıyor.
+
+### Değişti
+
+- **Daha çok klavye destek isteyebiliyor:** Keymotion tanımadığı bir
+  klavyeyi yalnızca SONiX'in USB kimliğinden ya da AJAZZ adından fark
+  ediyordu. Artık aynı ailelerden olup başka markaların kendi kimliğiyle
+  sattığı klavyeleri de bilgisayarla konuşma biçiminden fark ediyor. Bu
+  klavyelere hiçbir şey gönderilmiyor.
+- **Yalnızca kablosuz alıcı takılıysa** kart artık önce USB kablosunu
+  istiyor: alıcının bilgileri hangi klavye olduğunu söylemiyor.
+- AJAZZ faresi artık tanınmayan klavye olarak gösterilmiyor.
+
 ## [1.4.0] - 2026-12-14
 
 Keymotion'da artık cevaplarımız, haberler ve anketler için bir gelen kutusu var. Uygulama AK980 PRO'yla 2.4 GHz alıcısı üzerinden, AJAZZ AK980 V2 PRO'yla da USB kablosuyla çalışıyor. Keymotion için yeni bir klavye deneme rehberiyle özellik özellik açılıyor; sorun bildirmek için de artık GitHub hesabı gerekmiyor.

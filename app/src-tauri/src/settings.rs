@@ -573,6 +573,7 @@ mod tests {
             bus: kb_transport::hid::Bus::Usb,
             manufacturer: None,
             product: Some("AK980 PRO".into()),
+            product_stored: false,
             serial: None,
             path: "p".into(),
         };

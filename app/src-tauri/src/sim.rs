@@ -343,6 +343,7 @@ impl SimBoard {
                 bus: Bus::Bluetooth,
                 manufacturer: None,
                 product: None,
+                product_stored: false,
                 serial: None,
                 path: path.into(),
             });
@@ -363,6 +364,7 @@ impl SimBoard {
                 bus: Bus::Usb,
                 manufacturer: Some(maker.into()),
                 product: Some(product.into()),
+                product_stored: false,
                 serial: None,
                 path: path.into(),
             })
@@ -391,6 +393,7 @@ impl SimBoard {
             bus: Bus::Usb,
             manufacturer: None,
             product: Some(product.into()),
+            product_stored: false,
             serial: None,
             path: path.into(),
         })

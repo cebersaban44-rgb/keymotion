@@ -2128,6 +2128,7 @@ name = "kb-transport"
 version = "1.4.0"
 dependencies = [
  "hidapi",
+ "kb-winsys",
  "thiserror 2.0.21",
  "tracing",
  "windows",
