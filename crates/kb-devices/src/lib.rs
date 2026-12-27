@@ -527,7 +527,7 @@ mod tests {
         for aa in &usb[1..] {
             assert_eq!((aa.command_usage_page, aa.display_usage_page), (Some(0xFF68), Some(0xFF67)));
             assert_eq!(aa.product_contains.as_deref(), Some("AK980 PRO"));
-            assert!(!aa.verified && aa.verified_firmware.is_empty(), "nothing tried on a keyboard yet");
+            assert!(!aa.verified && !aa.firmware_verified(0x0301), "no keyboard of this project's own");
             assert!(!aa.capabilities.contains(&Capability::Options), "options are not written (plan K-16)");
             assert!(aa.capabilities.contains(&Capability::Battery));
         }

@@ -52,8 +52,9 @@ pub fn standing(model: &Model, mode: &ModeSpec, firmware: Option<u16>) -> Standi
     if !model.tested() {
         return Standing::Untested;
     }
-    let firmware_ok = firmware.is_none_or(|f| mode.firmware_verified(f));
-    if mode.verified && firmware_ok {
+    // A mode this project has no keyboard for may still have a firmware its
+    // owners went through the guide on.
+    if firmware.map_or(mode.verified, |f| mode.firmware_verified(f)) {
         Standing::Verified
     } else {
         Standing::NewFirmware
@@ -262,6 +263,14 @@ mod tests {
         assert_eq!(standing(ak980, ff13, Some(0x0106)), Standing::Verified);
         assert_eq!(standing(ak980, ff13, Some(0x0107)), Standing::NewFirmware);
         assert_eq!(standing(ak980, aa, Some(0x0301)), Standing::NewFirmware, "3.01: the known model's new firmware");
+        assert_eq!(standing(ak980, aa, None), Standing::NewFirmware);
+        assert_eq!(standing(ak980, aa, Some(0x0307)), Standing::Verified, "two owners tried it");
+        let tried = verified_steps(aa);
+        assert!(tried.contains(&UnlockStep::Effect) && tried.contains(&UnlockStep::Restore));
+        assert!(
+            !tried.contains(&UnlockStep::Keymap) && !tried.contains(&UnlockStep::Macros),
+            "one of them skipped these"
+        );
         assert_eq!(standing(ak980, dongle, None), Standing::Verified, "only the cable is judged");
         assert_eq!(standing(v2, &v2.modes[0], Some(0x0129)), Standing::Untested);
         assert_eq!(key("ajazz-ak980-v2-pro", Some(0x0129)), "ajazz-ak980-v2-pro@1.29");

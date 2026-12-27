@@ -180,7 +180,7 @@ impl Usage {
     pub fn open(dir: Option<PathBuf>) -> Self {
         let identity = match &dir {
             Some(d) => identity::load(d),
-            None => identity::Identity::from_secret(b"no config folder", identity::Source::Seed),
+            None => identity::without_folder(),
         };
         Self::with(dir, identity, consent::windows_region())
     }

@@ -650,6 +650,19 @@ fn classify_among(
         });
         chosen.push(pick);
     }
+    // Every keyboard with SONiX's radio has the same ids over Bluetooth, and
+    // most give no name there. The paired device's name tells: another
+    // keyboard's is not this model.
+    let other = chosen.iter().flatten().any(|m| m.mode.kind == ConnectionKind::Bluetooth);
+    let other = other.then(|| other_bluetooth_keyboard(ble, models)).flatten();
+    if other.is_some() {
+        for (slot, status) in chosen.iter_mut().zip(&mut status) {
+            if slot.is_some_and(|m| m.mode.kind == ConnectionKind::Bluetooth) {
+                *slot = None;
+                *status = Status::Rejected;
+            }
+        }
+    }
     // The app writes to one keyboard, and to none while two are on the
     // cable. One nobody has tried does not take that away from one that was:
     // it waits, listed with those that are not driven, until it is alone.
@@ -687,9 +700,27 @@ fn classify_among(
         if k.bus == hid::Bus::Usb {
             let same = waiting.iter().find(|(ids, product, _)| *ids == (k.vid, k.pid) && *product == k.product);
             k.waiting = same.map(|&(_, _, m)| m.name.as_str());
+        } else if k.product.as_deref().is_none_or(|p| !is_meaningful_product(p)) {
+            k.product = other.map(str::to_owned).or(k.product.take());
         }
     }
     Found { keyboards: group(interfaces, &chosen, ble, models), unknown }
+}
+
+/// The name of a keyboard connected over Bluetooth that is none of `models`'
+/// Bluetooth modes, while none of theirs is connected. Only a name known for
+/// a keyboard: headphones and mice are paired too.
+fn other_bluetooth_keyboard<'a>(ble: &'a [BlePeer], models: &[Model]) -> Option<&'a str> {
+    let connected = || ble.iter().filter(|p| p.connected).map(|p| p.name.as_str());
+    if connected().any(|name| match_ble_name(models, name).is_some()) {
+        return None;
+    }
+    let listed = |name: &str| {
+        let name = name.to_lowercase();
+        let products = models.iter().flat_map(|m| &m.modes).flat_map(|q| &q.product_is);
+        products.map(|p| p.trim().to_lowercase()).any(|p| p.len() >= 4 && name.starts_with(&p))
+    };
+    connected().find(|&name| (names_ajazz(name) && !names_ajazz_mouse(name)) || listed(name))
 }
 
 /// A board on the cable whose command channel has one of our families'
@@ -820,6 +851,33 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].product, None);
         assert_eq!(found[0].capabilities(), vec![Capability::Battery]);
+    }
+
+    /// Another keyboard on the same ids was shown as the AK980 PRO.
+    #[test]
+    fn another_keyboard_over_bluetooth_is_not_an_ak980_pro() {
+        let list = [iface(0xFEFE, 0x0001, hid::Bus::Bluetooth, "Model_Number")];
+        let peer = |name: &str, connected| BlePeer {
+            name: name.into(),
+            address: name.len() as u64,
+            address_text: String::new(),
+            connected,
+        };
+        let see = |peers: &[BlePeer]| classify(&list, peers, |_| None);
+        for name in ["AK820-1", "AJAZZ AK35I V3", "AULA F75Max-2"] {
+            let found = see(&[peer(name, true), peer("MX Master 3", true)]);
+            assert!(found.keyboards.is_empty(), "{name}");
+            assert_eq!(found.unknown.iter().map(UnknownKeyboard::name).collect::<Vec<_>>(), [Some(name)]);
+        }
+        // Ours, or nothing that says otherwise.
+        let ours = [peer("AK980 PRO-1", true), peer("AK820-1", true)];
+        for peers in
+            [&ours[..], &[peer("AK820-1", false)], &[peer("MX Master 3", true), peer("AJAZZ AJ139", true)], &[]]
+        {
+            let found = see(peers);
+            assert_eq!(found.keyboards.len(), 1, "{peers:?}");
+            assert!(found.unknown.is_empty(), "{peers:?}");
+        }
     }
 
     /// Konu 5b.1: the receiver and Bluetooth come with the same ids
@@ -1249,7 +1307,7 @@ mod tests {
             assert_eq!(k.display.as_ref().unwrap().usage_page, 0xFF67);
             assert_eq!(k.record_id(), "ajazz-ak980-pro.aa");
             assert_eq!(k.firmware, Some(0x0301));
-            assert!(!k.mode.verified && k.mode.verified_firmware.is_empty(), "nothing tried on a keyboard");
+            assert!(!k.mode.verified && !k.mode.firmware_verified(0x0301), "nothing tried on this firmware");
             let caps = k.capabilities();
             for c in [
                 Capability::Lighting,

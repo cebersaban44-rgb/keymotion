@@ -57,6 +57,9 @@ verified_features = [
 # battery on the cable) matches a published one (protocol notes,
 # research/protokol-aa.md). Nothing here was tried on a keyboard by this
 # project: `verified = false`, and every write asks once per session.
+# Firmware 3.07 is the exception: two owners went through the test guide on
+# it (reports of 2026-12-17 and 2026-12-26). What both tried and saw work is
+# listed; keys and macros, which one of them skipped, still ask.
 [[modes]]
 kind = "usb"
 protocol = "ajazz-aa"
@@ -67,7 +70,11 @@ command_usage_page = 0xFF68
 display_usage_page = 0xFF67
 capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"]
 verified = false
-verified_firmware = []
+verified_firmware = [0x0307]
+verified_features = [
+    "lighting.effect", "lighting.per-key", "lighting.preview", "screen.picture", "screen.live", "clock",
+    "focus", "gauges", "music", "reminders", "calendar", "games", "agents", "backup.restore",
+]
 
 # "AA" firmware behind the old product id: AJAZZ's own tools list this PID
 # for both families, though no such board was seen yet. The report layout

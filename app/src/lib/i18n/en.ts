@@ -307,7 +307,7 @@ export const en = {
   "err.stuckKey": "{keys} looks held down; a macro may be playing on the keyboard. Press the macro's key once more, then save. If it stays held, move the keyboard's connection switch to 2.4G and back to USB.",
   "err.screen.otherSize": "This picture was made for a screen of another size. Nothing was written to the keyboard.",
   "err.screen.tooMany": "This picture has more frames than this keyboard's screen takes. Nothing was written to the keyboard. Choose a shorter one, or make it again with this keyboard connected.",
-  "err.uploadStopped": "The upload stopped before it finished. Keep the cable connected and try again.",
+  "err.uploadStopped": "The upload stopped before it finished. If another program lights the keyboard (its maker's own, SignalRGB, OpenRGB), close it completely. Keep the cable connected and try again.",
   "err.guard": "This action was blocked to protect the keyboard.",
   "err.liveOff": "Live screen is off.",
   "err.fn": "The Fn key can't be changed.",

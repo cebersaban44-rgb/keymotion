@@ -41,6 +41,16 @@ ilgilendiren bir değişiklik bunu belirtir.
   klavyeyi henüz tanımıyoruz** diyordu. Artık Windows'un klavye takılırken
   kaydettiği adı kullanıyor; bunu yalnızca bütün parçalarıyla görünen bir
   klavye için yapıyor.
+- **Yükleme, klavyenizin ekranının alabileceğini hiç aşmıyor:** daha çok kare
+  alan bir klavye için hazırlanmış görsel, yedekten ya da profilden gelse
+  bile hiçbir şey gönderilmeden geri çevriliyor.
+- **AK980 V2 PRO'da tuş renkleri:** klavye rengi aldığı hâlde Keymotion
+  kaydın başarısız olduğunu söylüyordu; 1.33 sürümlü klavye yazılımı bu
+  renkleri kendine göre bildiriyor.
+- **Yarıda kalan yükleme artık nedenini söylüyor:** o sırada SignalRGB gibi
+  klavyeyi aydınlatan başka bir program açıldıysa onu gösteriyor.
+- **Bluetooth'la bağlı başka bir klavye,** aynı kablosuz çipi kullanıyorsa
+  AK980 PRO diye görünüyordu. Keymotion artık eşleştirildiği ada bakıyor.
 
 ### Değişti
 
@@ -57,6 +67,18 @@ ilgilendiren bir değişiklik bunu belirtir.
   geri geliyor. Eskiden tuşlar iki dakika yeşil kalıyordu.
 - Claude Code cevap verdiği hâlde arka planda işi sürüyorsa **Bitti** yine
   kısa bir dalga oluyor: iş henüz bitmemiştir.
+- **Kabloda iki klavye:** Keymotion'ın hiç denenmediği bir klavye, denendiği
+  klavyeye kaydetmenizi artık engellemiyor. Bekliyor ve Genel bakış bunu
+  söylüyor.
+- **3.07 yazılımlı AK980 PRO:** ışıklar, ekran, saat ve yedeği geri yükleme
+  artık önce sormuyor. İki klavye sahibi denedi; teşekkürler.
+- Deneme rehberi yalnız klavyenizde olan adımları gösteriyor; klavyenizde
+  olmayan bir şeyin sayfası da kabloyu istemek yerine bunu söylüyor.
+- **Yedek dosyaları:** deneme rehberinin açtıkları yalnız siz işaretlerseniz
+  geliyor; denenmemiş bir klavye yazılımına verdiğiniz onay da artık yalnız o
+  klavye için geçerli.
+- Windows kullanıcı adınız günlüklerde ve raporlarda daha çok yerden
+  siliniyor.
 
 ## [1.4.0] - 2026-12-14
 

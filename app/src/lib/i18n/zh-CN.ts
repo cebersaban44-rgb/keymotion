@@ -302,7 +302,7 @@ export const zhCN: Partial<Messages> = {
   "err.stuckKey": "{keys} 似乎一直处于按下状态；键盘上可能正在运行宏。请再按一次该宏的按键，然后保存。如果仍然按住，请把键盘的连接开关拨到 2.4G 再拨回 USB。",
   "err.screen.otherSize": "这张图片是为其他尺寸的屏幕制作的。没有向键盘写入任何内容。",
   "err.screen.tooMany": "这张图片的帧数超过了此键盘屏幕的上限。没有向键盘写入任何内容。请选择较短的图片，或在连接此键盘时重新制作。",
-  "err.uploadStopped": "上传在完成前中断了。请保持数据线连接，然后重试。",
+  "err.uploadStopped": "上传在完成前中断了。如果有其他程序在控制键盘（厂商自己的软件、SignalRGB、OpenRGB），请将其完全关闭。请保持数据线连接，然后重试。",
   "err.guard": "为保护键盘，已阻止此操作。",
   "err.liveOff": "实时屏幕已关闭。",
   "err.fn": "Fn 键无法更改。",

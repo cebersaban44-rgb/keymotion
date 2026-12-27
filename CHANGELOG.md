@@ -44,6 +44,16 @@ are only on GitHub. A change that concerns only one of them says so.
   don't know this keyboard yet** for a keyboard it supports. It now uses the
   name Windows kept from when the keyboard was plugged in, and only for a
   keyboard that is there in full.
+- **An upload never goes past what your keyboard's screen takes:** a picture
+  made for a keyboard that takes more frames is refused before anything is
+  sent, also when it comes from a backup or a profile.
+- **Per-key colors on the AK980 V2 PRO:** Keymotion said a save had failed
+  though the keyboard had taken it: firmware 1.33 reports these colors in its
+  own way.
+- **An upload that stops now says why** when another program that lights the
+  keyboard, such as SignalRGB, was opened meanwhile.
+- **Another keyboard over Bluetooth** was shown as the AK980 PRO when it uses
+  the same wireless chip. Keymotion now goes by the name it is paired with.
 
 ### Changed
 
@@ -59,6 +69,15 @@ are only on GitHub. A change that concerns only one of them says so.
   keys stayed green for two minutes.
 - When Claude Code answers but still has work running in the background,
   **Done** is a short wave too: the work isn't finished yet.
+- **Two keyboards on the cable:** one Keymotion was never tried on no longer
+  stops you from saving to one it was. It waits, and the Overview says so.
+- **AK980 PRO on firmware 3.07:** lighting, the screen, the clock and restoring
+  a backup no longer ask first. Two owners tried them; thank you.
+- The test guide only shows the steps your keyboard has, and a page about
+  something it doesn't have says so instead of asking for the cable.
+- **Backup files:** what the test guide unlocked is brought in only if you tick
+  it, and a yes to an untried firmware is now for that keyboard alone.
+- Your Windows user name is removed from more places in logs and reports.
 
 ## [1.4.0] - 2026-12-14
 

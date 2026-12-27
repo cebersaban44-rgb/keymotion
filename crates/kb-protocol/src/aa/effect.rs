@@ -48,9 +48,14 @@ pub fn is_valid_mode(m: u8) -> bool {
 }
 
 /// Whether a read that reports mode `read` can follow a write of mode
-/// `written`: the same mode, or 0 for any mode in [`READS_AS_OFF`].
+/// `written`: the same mode, or 0 for any mode in [`READS_AS_OFF`]. The
+/// AK980 V2 PRO's firmware 1.33 reports the per-key modes as 20, one of them
+/// (an owner's report, December 2026: every per-key save took, and read back
+/// as 20).
 pub fn mode_reads_as(written: u8, read: u8) -> bool {
-    written == read || (read == 0 && READS_AS_OFF.contains(&written))
+    written == read
+        || (read == 0 && READS_AS_OFF.contains(&written))
+        || (read == PER_KEY_MODES[0] && PER_KEY_MODES.contains(&written))
 }
 
 /// Whether the effect colour shows in mode `m` (not off, not a per-key
@@ -316,6 +321,12 @@ mod tests {
         for m in (1..=19).chain([22]) {
             assert!(!mode_reads_as(m, 0), "{m}");
             assert!(shows_color(m));
+        }
+        // The per-key modes may read back as the first of them.
+        let read = AaEffect { mode: 20, color: [0xFF; 3], color_mode: 1, ..base };
+        for m in 0..=MODE_PER_KEY {
+            let same = matches!(m, 20 | 21 | MODE_PER_KEY);
+            assert_eq!(AaEffect { mode: m, ..base }.matches_readback(&read), same, "{m}");
         }
         let static_one = AaEffect { mode: 1, ..base };
         assert!(static_one.matches_readback(&AaEffect { mode: 1, color: [0xFF; 3], ..base }));

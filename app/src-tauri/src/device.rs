@@ -1993,7 +1993,12 @@ impl Actor {
             return;
         }
         self.clock_due = None;
-        let result = match self.gate_block(WriteKind::Clock) {
+        let block = match self.radio.filter(|_| self.over_receiver()) {
+            // Behind the receiver the cable's checks see no keyboard.
+            Some((model, mode)) => self.receiver_block(WriteKind::Clock, FeatureId::Clock, model, mode),
+            None => self.gate_block(WriteKind::Clock),
+        };
+        let result = match block {
             // The user is asked; a yes starts it (ConfirmFirmware).
             Some(WriteBlock::UnverifiedFirmware(_)) => return self.wait_clock(true),
             // Not tried on this keyboard yet, or paused by the notice list:
@@ -2296,7 +2301,18 @@ impl Actor {
                 ScreenUploadResult { record_id, flash_written: true, error: None }
             }
             // A failure after the first page left the GIF page half written.
-            Err(e) => fail(record_id, started, e),
+            // Another program that opened the keyboard meanwhile is the
+            // likely reason: it says so instead.
+            Err(e) => {
+                let e = match (self.programs)() {
+                    Some(c) if !e.contains("cancelled") => {
+                        tracing::warn!("screen upload failed with another program on the keyboard: {e}");
+                        WriteBlock::Program(c).to_string()
+                    }
+                    _ => e,
+                };
+                fail(record_id, started, e)
+            }
         }
     }
 
@@ -2515,6 +2531,17 @@ impl Actor {
         }
     }
 
+    /// [`Self::firmware_check`] for a write of `step`: a firmware can be
+    /// tried in some ways of writing and not in others (the mode's
+    /// `verified_features`).
+    fn firmware_check_of(&self, step: Option<UnlockStep>) -> Option<FirmwareCheck> {
+        let mut check = self.firmware_check()?;
+        if let (Some(usb), Some(step)) = (&self.usb, step) {
+            check.verified &= crate::trial::verified_steps(usb.mode).contains(&step);
+        }
+        Some(check)
+    }
+
     /// Whether a write of `kind` may go now ([`write_gate`]). An untested
     /// firmware also tells the UI, so it can ask the user even when the
     /// write came from the background (the live mode, the clock sync on
@@ -2551,7 +2578,9 @@ impl Actor {
         Some(match (paused, step.filter(|s| self.step_locked(*s))) {
             (Some(by), _) => WriteBlock::Paused(by),
             (None, Some(step)) => WriteBlock::Untested(step),
-            (None, None) => write_gate_for(kind, self.wired, self.read_only(), self.firmware_check(), self.programs)?,
+            (None, None) => {
+                write_gate_for(kind, self.wired, self.read_only(), self.firmware_check_of(step), self.programs)?
+            }
         })
     }
 

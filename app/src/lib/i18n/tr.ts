@@ -299,7 +299,7 @@ export const tr: Messages = {
   "err.stuckKey": "{keys} basılı kalmış görünüyor; klavyede bir makro çalışıyor olabilir. Makronun tuşuna bir kez daha basın, sonra kaydedin. Düzelmezse klavyenin bağlantı anahtarını bir kez 2.4G'ye alıp USB'ye geri getirin.",
   "err.screen.otherSize": "Bu görsel başka boyutta bir ekran için hazırlanmış. Klavyeye hiçbir şey yazılmadı.",
   "err.screen.tooMany": "Bu görselde, bu klavyenin ekranının alabileceğinden fazla kare var. Klavyeye hiçbir şey yazılmadı. Daha kısa bir görsel seçin ya da bu klavye bağlıyken yeniden hazırlayın.",
-  "err.uploadStopped": "Yükleme yarıda kaldı. Kabloyu çıkarmadan tekrar deneyin.",
+  "err.uploadStopped": "Yükleme yarıda kaldı. Klavyeyi yöneten başka bir program (üreticinin kendi yazılımı, SignalRGB, OpenRGB) açıksa tamamen kapatın. Kabloyu çıkarmadan tekrar deneyin.",
   "err.guard": "Bu işlem klavyeyi korumak için engellendi.",
   "err.liveOff": "Canlı ekran kapalı.",
   "err.fn": "Fn tuşu değiştirilemez.",
