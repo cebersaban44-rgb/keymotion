@@ -145,7 +145,7 @@
       "h": 1.0
     },
     {
-      "id": "printscreen",
+      "id": "print-screen",
       "label": "PrtSc",
       "led": 112,
       "hid": 70,
@@ -155,7 +155,7 @@
       "h": 1.0
     },
     {
-      "id": "scrolllock",
+      "id": "scroll-lock",
       "label": "ScrLk",
       "led": 113,
       "hid": 71,

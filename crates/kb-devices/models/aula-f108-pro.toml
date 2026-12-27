@@ -56,8 +56,8 @@ keys = [
   { id = "f10", label = "F10", led = 11, hid = 0x43, x = 12.0, y = 0.0 },
   { id = "f11", label = "F11", led = 12, hid = 0x44, x = 13.0, y = 0.0 },
   { id = "f12", label = "F12", led = 13, hid = 0x45, x = 14.0, y = 0.0 },
-  { id = "printscreen", label = "PrtSc", led = 112, hid = 0x46, x = 15.25, y = 0.0 },
-  { id = "scrolllock", label = "ScrLk", led = 113, hid = 0x47, x = 16.25, y = 0.0 },
+  { id = "print-screen", label = "PrtSc", led = 112, hid = 0x46, x = 15.25, y = 0.0 },
+  { id = "scroll-lock", label = "ScrLk", led = 113, hid = 0x47, x = 16.25, y = 0.0 },
   { id = "pause", label = "Pause", led = 115, hid = 0x48, x = 17.25, y = 0.0 },
   # Row 1
   { id = "grave", label = "`", led = 19, hid = 0x35, x = 0.0, y = 1.25 },
