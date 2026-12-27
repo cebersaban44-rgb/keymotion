@@ -403,8 +403,10 @@ export async function purge(db: D1Database, now = new Date()): Promise<void> {
   const expired = (a: string, b: string) =>
     `created_at < ${a} OR (status = 'solved' AND id IN (SELECT report_id FROM replies WHERE solved_in IS NOT NULL GROUP BY report_id HAVING MAX(created_at) < ${b}))`;
   await queueForget(db, expired("?2", "?3"), [old, solvedLong], now);
-  await db.prepare(`DELETE FROM replies WHERE report_id IN (SELECT id FROM reports WHERE ${expired("?1", "?2")})`).bind(old, solvedLong).run();
+  // The reports first: when one was solved is read from its replies, so
+  // with those gone it would stay for the full 180 days.
   await db.prepare(`DELETE FROM reports WHERE ${expired("?1", "?2")}`).bind(old, solvedLong).run();
+  await db.prepare("DELETE FROM replies WHERE report_id NOT IN (SELECT id FROM reports)").run();
   const mailGone = new Date(now.getTime() - 90 * DAY_MS).toISOString();
   await db
     .prepare(

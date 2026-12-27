@@ -423,6 +423,48 @@ describe("keeping only what the policy says", () => {
   });
 });
 
+describe("how long each kind of data is kept", () => {
+  const NOW = new Date("2026-12-16T12:07:00Z");
+  const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
+
+  it("reports 180 days, asked to be told or not, and 30 days once solved", async () => {
+    const { env, send } = await setup();
+    const aged = async (i: number, days: number, extra: Record<string, unknown> = {}, solvedDaysAgo?: number) => {
+      const id = await send(`KM-AAAA-000${i}`, "Details", { kind: "unsupported", ...extra });
+      await env.DB.prepare("UPDATE reports SET created_at = ?1, status = ?2 WHERE id = ?3").bind(ago(days), solvedDaysAgo === undefined ? "received" : "solved", id).run();
+      if (solvedDaysAgo !== undefined) {
+        await env.DB.prepare("INSERT INTO replies (report_id, created_at, comment_id, body, solved_in) VALUES (?1, ?2, ?1, 'Done', '1.4.1')").bind(id, ago(solvedDaysAgo)).run();
+      }
+      return id;
+    };
+    const kept = [await aged(1, 179), await aged(2, 179, { notifySupported: true }), await aged(3, 60, {}, 29)];
+    await aged(4, 181);
+    await aged(5, 181, { notifySupported: true });
+    await aged(6, 60, {}, 31);
+    await aged(7, 181, {}, 1);
+    await purge(env.DB, NOW);
+    expect((await env.DB.prepare("SELECT id FROM reports ORDER BY id").all<{ id: number }>()).results.map((r) => r.id)).toEqual(kept);
+    expect((await env.DB.prepare("SELECT report_id AS id FROM replies").all<{ id: number }>()).results.map((r) => r.id)).toEqual([kept[2]]);
+  });
+
+  it("an e-mail address 90 days after the last message, counters two days after theirs", async () => {
+    const { env, send } = await setup();
+    for (const [i, days] of [89, 91, 170].entries()) {
+      const id = await send(`KM-AAAA-000${i}`, "Details", { kind: "unsupported", email: "x@y.co" });
+      await env.DB.prepare("UPDATE reports SET created_at = ?1 WHERE id = ?2").bind(ago(days), id).run();
+      // The oldest one was answered lately.
+      if (days === 170) await env.DB.prepare("INSERT INTO replies (report_id, created_at, comment_id, body) VALUES (?1, ?2, 1, 'Hi')").bind(id, ago(10)).run();
+    }
+    await env.DB.prepare("DELETE FROM counters").run();
+    for (const days of [0, 2, 3]) await env.DB.prepare("INSERT INTO counters (name, day, value) VALUES ('reports-day', ?1, 1)").bind(ago(days).slice(0, 10)).run();
+    await purge(env.DB, NOW);
+    const mails = await env.DB.prepare("SELECT email FROM reports ORDER BY id").all<{ email: string | null }>();
+    expect(mails.results.map((r) => r.email)).toEqual(["x@y.co", null, "x@y.co"]);
+    const days = await env.DB.prepare("SELECT day FROM counters ORDER BY day").all<{ day: string }>();
+    expect(days.results.map((c) => c.day)).toEqual(["2026-12-14", "2026-12-16"]);
+  });
+});
+
 describe("safety of what goes to GitHub", () => {
   it("cannot break out of the code block, mention anyone or link in a cell", () => {
     const f = fenced("```\n@octocat look ````");
