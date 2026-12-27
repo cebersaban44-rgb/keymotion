@@ -712,6 +712,11 @@ impl MusicHandle {
         Ok(Self::state_of(&inner))
     }
 
+    /// Its lights are on the keys now.
+    pub fn covers(&self) -> bool {
+        self.inner.lock().is_ok_and(|i| i.sent.is_some())
+    }
+
     fn state_of(inner: &Inner) -> MusicState {
         MusicState {
             settings: inner.settings.clone(),

@@ -31,6 +31,11 @@ are only on GitHub. A change that concerns only one of them says so.
 - **With only the wireless receiver plugged in,** the card now asks for the
   USB cable first: a receiver's details don't tell which keyboard it is.
 - An AJAZZ mouse is no longer shown as an unknown keyboard.
+- **An AI agent's Done light no longer hides the music:** while music mode
+  lights the keys it is a short wave, then the music is back. Before, the
+  keys stayed green for two minutes.
+- When Claude Code answers but still has work running in the background,
+  **Done** is a short wave too: the work isn't finished yet.
 
 ## [1.4.0] - 2026-12-14
 

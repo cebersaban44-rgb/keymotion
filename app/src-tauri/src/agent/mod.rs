@@ -316,6 +316,8 @@ pub trait Host: Send + Sync {
     fn cable(&self) -> Cable;
     fn keyboards(&self) -> Vec<KeyboardInfo>;
     fn quiet(&self) -> Quiet;
+    /// Music mode's lights are on the keys now.
+    fn music_on_keys(&self) -> bool;
     fn focus(&self) -> Option<FocusNow>;
     fn screen_budget(&self) -> Option<BudgetNow>;
     fn flash_write(&self) -> Option<FlashWrite>;
@@ -1704,6 +1706,7 @@ impl Core {
         let idle = self.host.idle_ms();
         let index = self.lights().ok();
         let settings = self.settings();
+        let music = self.host.music_on_keys();
         // Hidden while a game wants the keyboard left alone: no frames at all.
         // Night quiet dims every light but the page's own try (the engine).
         let (hidden, night) = match self.lights_now(&settings) {
@@ -1716,6 +1719,9 @@ impl Core {
             let mut e = lock(&self.engine);
             e.set_visible(index.is_some() && !hidden && night > 0.0, now);
             e.observe_idle(idle, now);
+            if music {
+                e.pass_over_music();
+            }
             e.prune(now);
             e.apply_queued(now);
             let frame = match &index {
@@ -1831,6 +1837,11 @@ impl Host for AppHost {
 
     fn quiet(&self) -> Quiet {
         self.device.snapshot.lock().map(|s| s.quiet).unwrap_or_default()
+    }
+
+    fn music_on_keys(&self) -> bool {
+        use tauri::Manager;
+        self.app.try_state::<Arc<crate::music::MusicHandle>>().is_some_and(|m| m.covers())
     }
 
     fn focus(&self) -> Option<FocusNow> {
@@ -2294,6 +2305,7 @@ mod tests {
         clock: AtomicU64,
         cable: Mutex<Cable>,
         quiet: Mutex<Quiet>,
+        music: AtomicBool,
         minute: Mutex<u16>,
         frames: Mutex<Vec<Option<LiveFrame>>>,
         in_quiet: Mutex<Vec<bool>>,
@@ -2366,6 +2378,7 @@ mod tests {
                 clock: AtomicU64::new(1_000),
                 cable: Mutex::new(Cable::Usb("ajazz-ak980-pro".into())),
                 quiet: Mutex::new(Quiet::Off),
+                music: AtomicBool::new(false),
                 minute: Mutex::new(12 * 60),
                 frames: Mutex::new(Vec::new()),
                 in_quiet: Mutex::new(Vec::new()),
@@ -2421,6 +2434,9 @@ mod tests {
         }
         fn quiet(&self) -> Quiet {
             *lock(&self.quiet)
+        }
+        fn music_on_keys(&self) -> bool {
+            self.music.load(Ordering::SeqCst)
         }
         fn focus(&self) -> Option<FocusNow> {
             None
@@ -3076,6 +3092,30 @@ mod tests {
     }
 
     #[test]
+    fn over_the_music_a_finished_turn_is_a_short_wave() {
+        let fake = Fake::new();
+        let core = core_with(&fake, AgentSettings { enabled: true, ..AgentSettings::default() });
+        let mut w = Worker::default();
+        fake.music.store(true, Ordering::SeqCst);
+        call(&core, "claude-code:a1", signal("done")).unwrap();
+        core.tick(&mut w);
+        assert!(fake.last_frame().is_some(), "the wave");
+        fake.advance(5_000);
+        core.tick(&mut w);
+        assert!(fake.last_frame().is_none(), "the music again");
+        // Without music it stays, until the music starts.
+        fake.music.store(false, Ordering::SeqCst);
+        call(&core, "claude-code:a1", signal("done")).unwrap();
+        core.tick(&mut w);
+        fake.advance(60_000);
+        core.tick(&mut w);
+        assert!(fake.last_frame().is_some(), "two minutes");
+        fake.music.store(true, Ordering::SeqCst);
+        core.tick(&mut w);
+        assert!(fake.last_frame().is_none());
+    }
+
+    #[test]
     fn a_long_task_done_puts_a_card_up_when_the_user_lets_it() {
         let fake = Fake::new();
         let hook = |event: &str| {
@@ -3084,6 +3124,7 @@ mod tests {
                 agent: Some("claude-code".into()),
                 label: Some("klavye".into()),
                 calls: Vec::new(),
+                working: false,
             })
         };
         // Without the screen permission F does nothing.

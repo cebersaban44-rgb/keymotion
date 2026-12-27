@@ -30,6 +30,11 @@ ilgilendiren bir değişiklik bunu belirtir.
 - **Yalnızca kablosuz alıcı takılıysa** kart artık önce USB kablosunu
   istiyor: alıcının bilgileri hangi klavye olduğunu söylemiyor.
 - AJAZZ faresi artık tanınmayan klavye olarak gösterilmiyor.
+- **Yapay zekâ ajanının Bitti ışığı artık müziği kapatmıyor:** müzik modu
+  tuşları aydınlatırken kısa bir dalga olarak geçiyor, sonra müzik ışığı
+  geri geliyor. Eskiden tuşlar iki dakika yeşil kalıyordu.
+- Claude Code cevap verdiği hâlde arka planda işi sürüyorsa **Bitti** yine
+  kısa bir dalga oluyor: iş henüz bitmemiştir.
 
 ## [1.4.0] - 2026-12-14
 
