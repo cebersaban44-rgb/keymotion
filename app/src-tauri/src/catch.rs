@@ -228,6 +228,13 @@ pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -
         } else if info.connection != Connection::Usb && spec.writes_anything() {
             return Some(Reason::Connection);
         }
+        // Live lights and the mirror work key by key: without the key layout
+        // (a keyboard known only by its command family) there is nothing to
+        // draw on.
+        let by_key = id == FeatureId::Mirror || spec.writes.contains(&kb_features::Write::Live);
+        if by_key && info.connection == Connection::Usb && info.geometry.is_none() {
+            return Some(Reason::Unsupported);
+        }
         if !spec.writes_anything() {
             return None;
         }
@@ -293,6 +300,8 @@ mod tests {
             product: Some("AJAZZ KEYBOARD".into()),
             collections: vec![(0x0001, 0x0006, -1), (0xFF68, 0x0061, -1), (0xFF67, 0x0061, -1)],
             paths: vec!["a".into(), "b".into(), "c".into()],
+            family: false,
+            family: false,
         }
     }
 

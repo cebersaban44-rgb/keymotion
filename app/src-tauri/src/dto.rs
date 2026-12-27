@@ -330,6 +330,9 @@ pub struct UnsupportedKeyboard {
     pub identity: Option<IdentityInfo>,
     /// The identity was asked for and the keyboard didn't answer.
     pub identity_failed: bool,
+    /// It speaks a command family Keymotion knows, so it is among the
+    /// keyboards too, for its light effects; its details help add the rest.
+    pub family: bool,
     /// SHA-256 of what Windows reports about it (catch.rs `fingerprint`):
     /// the same model on the same firmware gives the same value.
     pub fingerprint: String,

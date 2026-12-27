@@ -2,7 +2,8 @@
 //!
 //! Every supported keyboard is described by a TOML file in `models/`, embedded
 //! at compile time. Supporting a new model that speaks an existing protocol
-//! family means adding one file here; no code changes.
+//! family means adding one file here; no code changes. A keyboard of such a
+//! family without a file gets a small model of its own ([`family`]).
 //!
 //! This crate performs no I/O: callers hand it plain descriptions of the HID
 //! interfaces they found and get back which model and connection mode they
@@ -12,6 +13,7 @@ use serde::Deserialize;
 use std::fmt;
 use std::sync::OnceLock;
 
+pub mod family;
 pub mod recognition;
 
 /// Embedded model files. Keep sorted by id.

@@ -2759,6 +2759,11 @@ impl Actor {
         if self.command_path.is_none() {
             return;
         }
+        // Without the key layout there is nothing to show the colours on,
+        // and a keyboard nobody has tried is not asked on its own.
+        if self.usb.as_ref().is_some_and(|u| u.model.geometry.is_none()) {
+            return;
+        }
         // An "AA" keyboard that left its device information unanswered, or
         // in its quiet time after a cut upload, is not asked four times a
         // second; its background read asks at its own pace.
@@ -3136,6 +3141,7 @@ impl Actor {
             name: k.name().map(str::to_string),
             firmware: kb_devices::firmware_text(k.release),
             receiver: crate::catch::looks_like_receiver(k),
+            family: k.family,
             ajazz: maker_ajazz.unwrap_or(ajazz_name.is_some() || crate::catch::named_ajazz(k)),
             ajazz_name,
             aa_shaped: crate::catch::aa_shaped(k, &descriptors),

@@ -841,6 +841,7 @@ export function mockUnsupported(id: string, name: string | null, more: Partial<U
     name,
     firmware: "1.09",
     receiver: false,
+    family: false,
     ajazzName: null,
     ajazz: true,
     aaShaped: false,

@@ -49,6 +49,11 @@ identity: IdentityInfo | null,
  */
 identityFailed: boolean, 
 /**
+ * It speaks a command family Keymotion knows, so it is among the
+ * keyboards too, for its light effects; its details help add the rest.
+ */
+family: boolean, 
+/**
  * SHA-256 of what Windows reports about it (catch.rs `fingerprint`):
  * the same model on the same firmware gives the same value.
  */

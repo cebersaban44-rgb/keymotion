@@ -272,6 +272,10 @@ pub struct UnknownKeyboard {
     /// The OS paths of those collections, same order (for reading their
     /// descriptors; never shown or sent).
     pub paths: Vec<String>,
+    /// It speaks a command family we know and is also among the keyboards
+    /// the app drives, by the model made for it ([`kb_devices::family`]):
+    /// its light effects can be tried. The rest waits for its details.
+    pub family: bool,
 }
 
 impl UnknownKeyboard {
@@ -385,6 +389,7 @@ fn unknown_among(interfaces: &[HidInterface], status: &[Status], family: &[(u16,
                         product: iface.product.clone(),
                         collections: Vec::new(),
                         paths: Vec::new(),
+                        family: false,
                     },
                     false,
                 ));
@@ -442,6 +447,8 @@ pub struct Found {
 /// Boards of the two command families under other makers' IDs (AULA's,
 /// MSI's, Apple's) are found by their command channel's layout
 /// ([`crate::shape::command_family`]) and listed with the unknown keyboards.
+/// One of the "04 xx" family that gives its name is driven too, by a model
+/// made for it ([`kb_devices::family`]), for what needs no key layout.
 ///
 /// `descriptor` gives a collection's report descriptor, as the OS keeps it
 /// (reading it sends nothing to the keyboard). `None` (it could not be
@@ -551,20 +558,36 @@ fn classify_among(
         }
     }
 
-    // Boards of our families the ids and names say nothing about.
-    let mut family_boards: Vec<(u16, u16)> = Vec::new();
+    // Boards of our families the ids and names say nothing about, with the
+    // model made for the ones that can be driven without a model file.
+    let mut family_boards: Vec<FamilyBoard> = Vec::new();
     for (iface, c) in interfaces.iter().zip(&candidates) {
         let ids = (iface.vid, iface.pid);
-        // SONiX's own ids are listed as they are; the rest is read only
-        // when its usage is one of the two command channels'.
-        let candidate = c.is_empty() && iface.bus == hid::Bus::Usb && iface.vid != SONIX_VID;
+        let name = iface.product.as_deref().filter(|p| is_meaningful_product(p));
+        // A SONiX board without a name may be in its bootloader: it is
+        // listed as it is, and nothing about it is read.
+        let candidate = c.is_empty() && iface.bus == hid::Bus::Usb && (iface.vid != SONIX_VID || name.is_some());
         let channel = matches!((iface.usage_page, iface.usage), (0xFF13, 0x0001) | (0xFF68, 0x0061));
-        if candidate && channel && !family_boards.contains(&ids) {
-            let desc = descriptor(iface);
-            if desc.is_some_and(|d| crate::shape::command_family(iface.usage_page, iface.usage, &d).is_some()) {
-                family_boards.push(ids);
+        if !candidate || !channel || family_boards.iter().any(|b| b.ids == ids) {
+            continue;
+        }
+        let Some(desc) = descriptor(iface) else { continue };
+        let Some(protocol) = crate::shape::command_family(iface.usage_page, iface.usage, &desc) else { continue };
+        let mut board = FamilyBoard { ids, name: name.map(str::to_owned), model: None };
+        let (mut screen, mut types) = (false, false);
+        for i in interfaces.iter().filter(|i| board.has(i)) {
+            types |= (i.usage_page, i.usage) == (0x0001, 0x0006);
+            // The "04 xx" family's screen channel; the "AA" family's
+            // commands use the same usage.
+            if protocol == Protocol::SonixFf13 && (i.usage_page, i.usage) == (0xFF68, 0x0061) {
+                screen |= descriptor(i).is_some_and(|d| crate::shape::is_display_shape(&d));
             }
         }
+        if let (true, Some(product)) = (types, name) {
+            let (vid, pid) = ids;
+            board.model = kb_devices::family::model(kb_devices::family::Board { protocol, vid, pid, product, screen });
+        }
+        family_boards.push(board);
     }
 
     let verdict = |m: &InterfaceMatch<'static>| &verdicts[at(&verdicts, m)].1;
@@ -596,9 +619,46 @@ fn classify_among(
         });
         chosen.push(pick);
     }
-    Found {
-        keyboards: group(interfaces, &chosen, ble, models),
-        unknown: unknown_among(interfaces, &status, &family_boards),
+    // A family board is driven by the model made for it, and stays on the
+    // list of keyboards whose details help. One at a time, and never beside
+    // a keyboard with a model file: with two on the cable the app would not
+    // know which one to write to, and would write to neither.
+    let on_cable = chosen.iter().flatten().any(|m| m.mode.kind == ConnectionKind::Usb);
+    let driven = family_boards.iter().find(|b| !on_cable && b.model.is_some());
+    if let Some((board, m)) = driven.and_then(|b| Some((b, b.model?))) {
+        let mode = &m.modes[0];
+        for ((iface, c), slot) in interfaces.iter().zip(&candidates).zip(&mut chosen) {
+            if c.is_empty() && board.has(iface) {
+                let command = Some(iface.usage_page) == mode.command_usage_page;
+                let role = if command { InterfaceRole::Command } else { InterfaceRole::Standard };
+                *slot = Some(InterfaceMatch { model: m, mode, role, protocol: m.protocol });
+            }
+        }
+    }
+    let ids: Vec<(u16, u16)> = family_boards.iter().map(|b| b.ids).collect();
+    let mut unknown = unknown_among(interfaces, &status, &ids);
+    for k in &mut unknown {
+        k.family = k.bus == hid::Bus::Usb && driven.is_some_and(|b| b.ids == (k.vid, k.pid) && b.name == k.product);
+    }
+    Found { keyboards: group(interfaces, &chosen, ble, models), unknown }
+}
+
+/// A board on the cable whose command channel has one of our families'
+/// layouts, and whose IDs and name match no model file.
+struct FamilyBoard {
+    ids: (u16, u16),
+    name: Option<String>,
+    /// The model made for it ([`kb_devices::family`]).
+    model: Option<&'static Model>,
+}
+
+impl FamilyBoard {
+    /// Whether `iface` is one of its collections. One that gave no name
+    /// belongs to it by its IDs.
+    fn has(&self, iface: &HidInterface) -> bool {
+        iface.bus == hid::Bus::Usb
+            && self.ids == (iface.vid, iface.pid)
+            && (iface.product == self.name || !iface.product.as_deref().is_some_and(is_meaningful_product))
     }
 }
 
@@ -1600,9 +1660,11 @@ mod tests {
             (0x38A6, 0x2747, "AULA F87ProV2C", 0xFF68, 0x0061),
         ] {
             let found = classify(&board(vid, pid, name, page, usage), &[], layouts);
-            assert!(found.keyboards.is_empty(), "{name}");
+            // Only the "04 xx" family is driven without a model file.
+            assert_eq!(found.keyboards.len(), usize::from(page == 0xFF13), "{name}");
             assert_eq!(found.unknown.len(), 1, "{name}");
             assert_eq!(found.unknown[0].name(), Some(name));
+            assert_eq!(found.unknown[0].family, page == 0xFF13, "{name}");
             assert_eq!(found.unknown[0].collections.len(), 3, "{name}: with its keyboard collection");
         }
         // The usage with another layout, or one that cannot be read, is
@@ -1627,5 +1689,77 @@ mod tests {
             let k = HidInterface { vid: 0x3151, ..collection(0x4011, 0x0001, 0x0006, keyboard) };
             assert_eq!(unknown_keyboards(&[k]).len(), 1, "{keyboard}");
         }
+    }
+
+    #[test]
+    fn a_family_board_without_a_model_file_is_driven_by_its_own_model() {
+        // An AULA F75 Max, from its owners' reports, December 2026.
+        let f75 = |name: &str| {
+            [(0x0001, 0x0006), (0x000C, 0x0001), (0xFF13, 0x0001), (0xFF68, 0x0061)]
+                .map(|(page, usage)| collection(0x800A, page, usage, name))
+        };
+        let found = classify(&f75("AULA F75Max"), &[], descriptors(FF13, FF68));
+        assert_eq!(found.keyboards.len(), 1);
+        let k = &found.keyboards[0];
+        assert_eq!((k.model.name.as_str(), k.connection), ("AULA F75Max", ConnectionKind::Usb));
+        assert_eq!(k.protocol(), Protocol::SonixFf13);
+        assert_eq!(k.command.as_ref().unwrap().usage_page, 0xFF13);
+        assert!(k.display.is_none(), "its screen's size is not known: the channel is not used");
+        assert_eq!(k.capabilities(), vec![Capability::Lighting, Capability::Clock]);
+        assert!(!k.model.tested(), "every way of writing starts locked");
+        assert_eq!(k.record_id(), "family-0c45-800a-aula-f75max");
+        // Its details are still wanted.
+        assert_eq!((found.unknown.len(), found.unknown[0].family), (1, true));
+        assert_eq!(found.unknown[0].collections.len(), 4);
+        // Without the screen channel, no clock.
+        let [keyboard, consumer, command, _] = f75("X87");
+        let found = classify(&[keyboard, consumer, command], &[], descriptors(FF13, FF68));
+        assert_eq!(found.keyboards[0].capabilities(), vec![Capability::Lighting]);
+        // A model file comes first.
+        let found = classify(&ak980_pro(), &[], descriptors(FF13, FF68));
+        assert_eq!((found.keyboards[0].model.id.as_str(), found.unknown.len()), ("ajazz-ak980-pro", 0));
+    }
+
+    #[test]
+    fn a_family_board_needs_its_layout_a_name_and_keys() {
+        let board = |name: &str| [(0x0001, 0x0006), (0xFF13, 0x0001)].map(|(p, u)| collection(0x800A, p, u, name));
+        assert_eq!(classify(&board("AK820"), &[], descriptors(FF13, FF68)).keyboards.len(), 1);
+        // Another layout, or one that cannot be read.
+        for desc in [Some(hex("06 13 ff 09 01 a1 01 c0")), None] {
+            let found = classify(&board("AK820"), &[], |_| desc.clone());
+            assert!(found.keyboards.is_empty());
+            assert_eq!((found.unknown.len(), found.unknown[0].family), (1, false));
+        }
+        // No name: it may be in its bootloader, and nothing is read.
+        for nameless in ["", "Model_Number"] {
+            let found = classify(&board(nameless), &[], |i| panic!("read {:04X}", i.usage_page));
+            assert!(found.keyboards.is_empty(), "{nameless:?}");
+        }
+        // No keyboard collection.
+        let [_, command] = board("AK820");
+        assert!(classify(&[command], &[], descriptors(FF13, FF68)).keyboards.is_empty());
+        // Two boards on the same ids: the first is driven, the other is
+        // still asked about.
+        let two = [board("AK820"), board("KG991W USB keyboard")].concat();
+        let found = classify(&two, &[], descriptors(FF13, FF68));
+        assert_eq!(found.keyboards.len(), 1);
+        assert_eq!(found.unknown.iter().map(|k| k.family).collect::<Vec<_>>().len(), 2);
+    }
+
+    #[test]
+    fn a_family_board_never_stops_the_keyboard_beside_it() {
+        let ak820 = [(0x0001, 0x0006), (0xFF13, 0x0001)].map(|(p, u)| collection(0x800A, p, u, "AK820"));
+        // Beside an AK980 PRO: one keyboard on the cable, writes go on.
+        let both = [ak980_pro().to_vec(), ak820.to_vec()].concat();
+        let found = classify(&both, &[], descriptors(FF13, FF68));
+        assert_eq!((found.keyboards.len(), wired_count(&found.keyboards)), (1, 1));
+        assert_eq!(found.keyboards[0].model.id, "ajazz-ak980-pro");
+        assert_eq!((found.unknown.len(), found.unknown[0].family), (1, false));
+        // Two family boards: the first.
+        let x87 = [(0x0001, 0x0006), (0xFF13, 0x0001)].map(|(p, u)| collection(0x8006, p, u, "X87"));
+        let found = classify(&[ak820, x87].concat(), &[], descriptors(FF13, FF68));
+        assert_eq!((found.keyboards.len(), wired_count(&found.keyboards)), (1, 1));
+        assert_eq!(found.keyboards[0].model.name, "AK820");
+        assert_eq!(found.unknown.iter().filter(|k| k.family).count(), 1);
     }
 }
