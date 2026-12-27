@@ -12,7 +12,9 @@
 //! index, in both families (`keys` in the file); what differs is which keys
 //! a keyboard has and where they are.
 
-use crate::{Capability, ConnectionKind, Geometry, KeySpec, ModeSpec, Model, ModelError, Protocol, ScreenSpec};
+use crate::{
+    Capability, ConnectionKind, Geometry, KeySpec, Knob, ModeSpec, Model, ModelError, Protocol, Rect, ScreenSpec,
+};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -72,7 +74,65 @@ pub(crate) fn models() -> Result<Vec<Model>, ModelError> {
     let list: List = serde_json::from_str(SOURCE).map_err(|e| ModelError::Boards(e.to_string()))?;
     let keys: HashMap<u8, &Key> = list.keys.iter().map(|k| (k.0, k)).collect();
     let layouts = list.layouts.iter().map(|l| geometry(l, &keys).map(Arc::new)).collect::<Result<Vec<_>, _>>()?;
-    list.boards.into_iter().map(|b| model(b, &layouts)).collect()
+    let mut furnished = HashMap::new();
+    list.boards
+        .into_iter()
+        .map(|b| {
+            let plain = layouts.get(b.layout).ok_or_else(|| ModelError::Boards(format!("{}: no layout", b.id)))?;
+            let size = b.screen.map(|(w, h, _)| (w, h));
+            let geometry = if size.is_none() && !b.knob {
+                plain.clone()
+            } else {
+                furnished
+                    .entry((b.layout, size, b.knob))
+                    .or_insert_with(|| Arc::new(furnish(plain, size, b.knob)))
+                    .clone()
+            };
+            Ok(model(b, geometry))
+        })
+        .collect()
+}
+
+/// The drawing with the keyboard's screen and knob. The drivers say that a
+/// keyboard has them, not where; they are drawn where every keyboard whose
+/// places we know has them: the knob in the top right corner, the screen
+/// beside it in the top row, or, when the row is full, in the right column's
+/// gap above the arrow keys. Where there is no free room, they are not drawn.
+fn furnish(plain: &Geometry, screen: Option<(u32, u32)>, knob: bool) -> Geometry {
+    let mut g = plain.clone();
+    let free = |r: Rect| {
+        let clear = |a: f32, b: f32, c: f32, d: f32| a + b <= c + 0.05 || c + d <= a + 0.05;
+        r.x >= 0.0 && r.y >= 0.0 && plain.keys.iter().all(|k| clear(r.x, r.w, k.x, k.w) || clear(r.y, r.h, k.y, k.h))
+    };
+    let corner = Rect { x: plain.width - 1.0, y: 0.0, w: 1.0, h: 1.0 };
+    g.knob = (knob && free(corner)).then_some(Knob { x: corner.x, y: corner.y, d: 1.0 });
+    g.screen = screen.filter(|&(w, h)| w > 0 && h > 0).and_then(|(w, h)| {
+        let shape = w as f32 / h as f32;
+        let row_end = plain.keys.iter().filter(|k| k.y < 0.9).map(|k| k.x + k.w).fold(0.0, f32::max);
+        let room = g.knob.map_or(plain.width, |k| k.x) - row_end;
+        if room >= 0.99 {
+            let w = shape.min(room - 0.1).min(3.0);
+            let h = (w / shape).min(1.0);
+            return Some(Rect { x: row_end + (room - w) / 2.0, y: (1.0 - h) / 2.0, w, h }).filter(|&r| free(r));
+        }
+        // Only on the compact boards: elsewhere nobody told us.
+        if plain.keys.len() > 84 {
+            return None;
+        }
+        let mut column: Vec<_> =
+            plain.keys.iter().filter(|k| k.x + k.w > plain.width - 0.9).map(|k| (k.y, k.y + k.h)).collect();
+        column.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (top, bottom) = column
+            .windows(2)
+            .map(|pair| (pair[0].1, pair[1].0))
+            .max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)))
+            .filter(|gap| gap.1 - gap.0 >= 0.9)?;
+        let h = (1.0 / shape).min(bottom - top - 0.1);
+        let w = (h * shape).min(1.0);
+        let r = Rect { x: plain.width - (1.0 + w) / 2.0, y: (top + bottom - h) / 2.0, w, h };
+        free(r).then_some(r)
+    });
+    g
 }
 
 fn geometry(places: &[Place], keys: &HashMap<u8, &Key>) -> Result<Geometry, ModelError> {
@@ -106,8 +166,7 @@ fn geometry(places: &[Place], keys: &HashMap<u8, &Key>) -> Result<Geometry, Mode
     })
 }
 
-fn model(b: Board, layouts: &[Arc<Geometry>]) -> Result<Model, ModelError> {
-    let geometry = layouts.get(b.layout).ok_or_else(|| ModelError::Boards(format!("{}: no layout", b.id)))?.clone();
+fn model(b: Board, geometry: Arc<Geometry>) -> Model {
     let (protocol, command, display) = match b.family {
         Family::Ff13 => (Protocol::SonixFf13, 0xFF13, 0xFF68),
         Family::Aa => (Protocol::AjazzAa, 0xFF68, 0xFF67),
@@ -140,7 +199,7 @@ fn model(b: Board, layouts: &[Arc<Geometry>]) -> Result<Model, ModelError> {
             verified_features: Vec::new(),
         })
         .collect();
-    Ok(Model {
+    Model {
         layout: size_of(geometry.keys.len()).into(),
         key_count: geometry.keys.len() as u16,
         id: b.id,
@@ -159,7 +218,7 @@ fn model(b: Board, layouts: &[Arc<Geometry>]) -> Result<Model, ModelError> {
         modes,
         geometry: Some(geometry),
         indicators: Vec::new(),
-    })
+    }
 }
 
 /// How sellers call a keyboard with this many keys.
@@ -200,6 +259,32 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The rule against the keyboards whose screen and knob places are known.
+    #[test]
+    fn the_screen_and_the_knob_are_drawn_where_they_are() {
+        let mut screens = 0;
+        for m in crate::described() {
+            let (Some(real), Some(screen)) = (&m.geometry, &m.screen) else { continue };
+            let plain = Geometry { screen: None, knob: None, ..(**real).clone() };
+            let drawn = furnish(&plain, Some((screen.width, screen.height)), m.has_knob);
+            assert_eq!(drawn.knob.is_some(), real.knob.is_some(), "{}", m.id);
+            if let (Some(a), Some(b)) = (drawn.knob, real.knob) {
+                assert!((a.x - b.x).abs() < 0.5 && (a.y - b.y).abs() < 0.5, "{}: {a:?}, really {b:?}", m.id);
+            }
+            if let Some(b) = real.screen {
+                let a = drawn.screen.unwrap_or_else(|| panic!("{}: no screen drawn", m.id));
+                let inside = |at: f32, from: f32, long: f32| at > from && at < from + long;
+                assert!(
+                    inside(a.x + a.w / 2.0, b.x, b.w) && inside(a.y + a.h / 2.0, b.y, b.h),
+                    "{}: {a:?}, really {b:?}",
+                    m.id
+                );
+                screens += 1;
+            }
+        }
+        assert!(screens >= 6, "{screens}");
     }
 
     /// The same keyboard in a model file and in the list would be two

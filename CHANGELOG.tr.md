@@ -16,7 +16,7 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 - **Yüzlerce klavye adıyla tanınıyor:** üreticilerin kendi yazılımları,
   çalıştıkları klavyeleri tanımlar. Keymotion bu tanımlardan 865 kadar yeni
-  klavyeyi adıyla ve kendi tuşlarının çizimiyle tanıyor. Bunları Keymotion'la
+  klavyeyi adıyla ve kendi tuşlarının, ekranının ve topuzunun çizimiyle tanıyor. Bunları Keymotion'la
   henüz kimse denemedi; bu yüzden her şey kilitli başlar ve deneme rehberi
   adım adım açar. Manyetik tuşlu klavyelerde tuş atama ve makro şimdilik yok.
 - **Her ekran boyutuna görsel:** görsel, video, yazı ve slaytlar artık yalnız
