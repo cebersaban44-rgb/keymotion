@@ -51,6 +51,7 @@ import {
 } from "../lib/aaGuide";
 import { aaStatusOf } from "../lib/aa";
 import { sendUnknownDetails } from "./CatchCards";
+import { ChooseButton } from "./ChooseKeyboard";
 import { useFamilyDetails } from "./FamilyNote";
 import {
   FAILED_HOW,
@@ -208,6 +209,7 @@ export function TrialCard({ kb }: { kb: KeyboardInfo }) {
   if (!shown) return null;
   const c = untested(kb);
   const family = isFamily(kb.modelId);
+  const choices = family && !!details?.choices.length;
   const model = modelTitle(t, kb.modelId, kb.modelName);
   return (
     <section className="infobar !items-start" data-infobar="trial-card" data-trial-card={family ? "family" : c ? "untested" : "new-firmware"} aria-labelledby="trial-card-title">
@@ -221,8 +223,12 @@ export function TrialCard({ kb }: { kb: KeyboardInfo }) {
         <p className="max-w-[80ch] text-[13px] text-ink-2" data-trial-card-body>
           {family ? t("family.card.body", { model }) : c ? t("trial.c.body", { model }) : t("trial.b.body", { model, firmware: kb.firmware ?? "?" })}
         </p>
+        {choices && <p className="max-w-[80ch] text-[13px]">{t("choose.card")}</p>}
         <div className="mt-2 flex flex-wrap gap-2">
-          <button type="button" className="btn-primary" onClick={() => openGuide()} data-guide-start>
+          {/* Known by its drawing, it can have every feature, not only the
+              light effects. */}
+          {choices && <ChooseButton k={details} primary />}
+          <button type="button" className={choices ? "btn-secondary" : "btn-primary"} onClick={() => openGuide()} data-guide-start>
             {t(c ? "trial.c.start" : "trial.b.start")}
           </button>
           {family && details && (

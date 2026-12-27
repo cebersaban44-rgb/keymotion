@@ -17,6 +17,7 @@ import { askIdentity, dismissCard, useCatch } from "../lib/catchCards";
 import { useT } from "../lib/i18n";
 import { useReport } from "../lib/report";
 import { useFocusOnMount } from "../lib/focus";
+import { ChooseButton } from "./ChooseKeyboard";
 
 /** The report window for a keyboard Keymotion doesn't know. */
 export function sendUnknownDetails(k: UnsupportedKeyboard, reportKind: "unsupported" | "firmware" = "unsupported", firmware?: string | null) {
@@ -101,14 +102,16 @@ export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
               {t("catch.a.other")}
             </p>
           )}
+          {k.choices.length > 0 && <p className="text-[13px]">{t("choose.card")}</p>}
           <Identity k={k} />
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 pl-15">
+        <ChooseButton k={k} primary />
         <button
           type="button"
           onClick={() => sendUnknownDetails(k)}
-          className={k.receiver ? "btn-subtle" : "btn-primary"}
+          className={k.receiver ? "btn-subtle" : k.choices.length > 0 ? "btn-secondary" : "btn-primary"}
           data-catch-send
         >
           {t("catch.send")}

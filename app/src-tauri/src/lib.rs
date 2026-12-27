@@ -16,6 +16,7 @@ mod backup;
 mod calendar;
 mod catch;
 mod channel;
+mod choice;
 mod device;
 mod diagnostics;
 mod driver;
@@ -1333,6 +1334,19 @@ async fn unsupported_read_identity(app: AppHandle, id: String) -> Result<dto::Id
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The user picked `model` for the unsupported keyboard `id`, one of the
+/// choices listed with it (choice.rs).
+#[tauri::command]
+fn keyboard_choose(device: Device<'_>, id: String, model: String) -> Result<(), String> {
+    device.call(|reply| Request::Choose { id, model, reply })
+}
+
+/// Take the pick of `model` back: the keyboard is asked about again.
+#[tauri::command]
+fn keyboard_unchoose(device: Device<'_>, model: String) -> Result<(), String> {
+    device.call(|reply| Request::Unchoose { model, reply })
 }
 
 /// The guide shows `step` (or none) on the keyboard `key` on the cable: on
@@ -2709,6 +2723,8 @@ pub fn run() {
             unsupported_keyboards,
             unsupported_report,
             unsupported_read_identity,
+            keyboard_choose,
+            keyboard_unchoose,
             trial_try,
             trial_answer,
             trial_bring_in,

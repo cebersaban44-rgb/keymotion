@@ -15,6 +15,7 @@ use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 mod boards;
+pub mod choices;
 pub mod family;
 pub mod recognition;
 
@@ -256,6 +257,10 @@ pub struct Model {
     /// ignore effects, per-key tables and live frames.
     #[serde(default)]
     pub indicators: Vec<Indicator>,
+    /// Only its owner can say that a keyboard is this one: never matched by
+    /// itself ([`choices`]).
+    #[serde(skip)]
+    pub by_choice: bool,
 }
 
 /// A firmware status light on one LED.
@@ -394,7 +399,7 @@ pub fn reference() -> Option<&'static Model> {
 /// modes of several command families behind the same IDs and name, only
 /// the report layout tells them apart: [`match_interfaces`] lists them all.
 pub fn match_interface<'m>(models: &'m [Model], probe: &InterfaceProbe<'_>) -> Option<InterfaceMatch<'m>> {
-    for model in models {
+    for model in models.iter().filter(|m| !m.by_choice) {
         for mode in &model.modes {
             if mode_matches(mode, probe) {
                 return Some(interface_match(model, mode, probe));
@@ -409,6 +414,7 @@ pub fn match_interface<'m>(models: &'m [Model], probe: &InterfaceProbe<'_>) -> O
 pub fn match_interfaces<'m>(models: &'m [Model], probe: &InterfaceProbe<'_>) -> Vec<InterfaceMatch<'m>> {
     models
         .iter()
+        .filter(|model| !model.by_choice)
         .flat_map(|model| model.modes.iter().map(move |mode| (model, mode)))
         .filter(|(_, mode)| mode_matches(mode, probe))
         .map(|(model, mode)| interface_match(model, mode, probe))
@@ -715,8 +721,10 @@ mod tests {
                 }
             }
         }
-        // Every shipped USB mode names the product it is for.
-        for m in models() {
+        // Every shipped USB mode names the product it is for. A keyboard only
+        // its owner can tell may have none (`choices`): nothing matches it
+        // by itself.
+        for m in models().iter().filter(|m| !m.by_choice) {
             for mode in m.modes_of(ConnectionKind::Usb) {
                 let names: Vec<&str> = mode.product_contains.iter().chain(&mode.product_is).map(|n| n.trim()).collect();
                 assert!(

@@ -7,6 +7,7 @@ import { RestoreToast } from "./components/KeyboardBackups";
 import { Reporting } from "./components/Reporting";
 import { Sidebar } from "./components/Sidebar";
 import { UnsavedDialog } from "./components/UnsavedDialog";
+import { ChooseKeyboardDialog } from "./components/ChooseKeyboard";
 import { SafetyDialogs, useSafetyDialogOpen } from "./components/SafetyDialogs";
 import type { KeyboardInfo } from "./bindings/KeyboardInfo";
 import { FamilyNote, PageFamilyNote } from "./components/FamilyNote";
@@ -492,6 +493,7 @@ export default function App() {
       <Reporting />
       <UsageConsent />
       <MyReportsDialog />
+      <ChooseKeyboardDialog />
       <UpdateDialog />
       <AnimatePresence>
         {guard.asking && <UnsavedDialog items={guard.items} onCancel={guard.cancel} />}

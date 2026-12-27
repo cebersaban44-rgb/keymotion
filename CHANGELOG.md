@@ -16,6 +16,10 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Added
 
+- **Choose your keyboard:** some keyboards only call themselves "Gaming
+  Keyboard", or share their name with another one. When Keymotion knows which
+  they can be, it shows their drawings: choose yours, press the keys it asks
+  for, and it is remembered on this computer.
 - **Hundreds of keyboards known by name:** the makers' own software describes
   the keyboards it serves. From those descriptions Keymotion now knows about
   870 more keyboards by name, with a drawing of their own keys, screen and knob. Nobody has

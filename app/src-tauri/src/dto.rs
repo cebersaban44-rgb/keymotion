@@ -300,11 +300,41 @@ impl KeyboardSettingsState {
     }
 }
 
+/// A keyboard the one on the cable may be, for the user to pick
+/// (kb_devices `choices`).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KeyboardChoice {
+    pub model_id: String,
+    pub name: String,
+    pub key_count: u16,
+    pub screen: Option<ScreenInfo>,
+    pub geometry: GeometryInfo,
+    /// HID usages of the keys that tell it from the other choices, the most
+    /// telling first; the user presses them before it is taken.
+    pub ask: Vec<u8>,
+}
+
+impl KeyboardChoice {
+    /// `m` among `all`. `None` without a drawing.
+    pub fn new(m: &kb_devices::Model, all: &[&kb_devices::Model]) -> Option<Self> {
+        Some(Self {
+            model_id: m.id.clone(),
+            name: m.name.clone(),
+            key_count: m.key_count,
+            screen: m.screen.as_ref().map(|s| ScreenInfo { width: s.width, height: s.height, verified: s.verified }),
+            geometry: GeometryInfo::from_model(m.geometry.as_deref()?),
+            ask: kb_devices::choices::telling_keys(m, all),
+        })
+    }
+}
+
 /// A keyboard that looks like a SONiX or AJAZZ one but isn't supported yet
 /// (kb_core `unknown_keyboards`): the UI offers "Request support" (card A,
 /// plan Konu 3.1). Everything comes from what Windows reports, apart from
 /// `identity`, read only when the user asked.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct UnsupportedKeyboard {
@@ -336,6 +366,8 @@ pub struct UnsupportedKeyboard {
     /// SHA-256 of what Windows reports about it (catch.rs `fingerprint`):
     /// the same model on the same firmware gives the same value.
     pub fingerprint: String,
+    /// The keyboards it may be, when its name does not say which.
+    pub choices: Vec<KeyboardChoice>,
 }
 
 /// What an "AA"-shaped keyboard said about itself (its `10` reply), read
@@ -739,6 +771,8 @@ pub struct KeyboardInfo {
     #[ts(optional)]
     pub aa_status: Option<AaStatus>,
     pub model_name: String,
+    /// The user picked this model for it (choice.rs); it can be taken back.
+    pub by_choice: bool,
     pub vendor: String,
     pub layout: String,
     pub key_count: u16,
@@ -807,6 +841,7 @@ impl KeyboardInfo {
             device,
             aa_status: None,
             model_name: m.name.clone(),
+            by_choice: m.by_choice,
             vendor: m.vendor.clone(),
             layout: m.layout.clone(),
             key_count: m.key_count,

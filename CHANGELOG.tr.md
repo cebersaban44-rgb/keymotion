@@ -14,6 +14,10 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Eklendi
 
+- **Klavyenizi siz seçin:** bazı klavyeler kendini yalnız "Gaming Keyboard"
+  diye tanıtır ya da adını başka bir klavyeyle paylaşır. Keymotion hangileri
+  olabileceğini biliyorsa çizimlerini gösterir: sizinkini seçin, istediği
+  tuşlara basın; seçiminiz bu bilgisayarda hatırlanır.
 - **Yüzlerce klavye adıyla tanınıyor:** üreticilerin kendi yazılımları,
   çalıştıkları klavyeleri tanımlar. Keymotion bu tanımlardan 870 kadar yeni
   klavyeyi adıyla ve kendi tuşlarının, ekranının ve topuzunun çizimiyle tanıyor. Bunları Keymotion'la

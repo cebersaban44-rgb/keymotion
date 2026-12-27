@@ -61,6 +61,10 @@ struct Board {
     magnetic: bool,
     #[serde(default)]
     knob: bool,
+    /// Its name, or its name and ids, are not enough to know it by
+    /// ([`crate::choices`]).
+    #[serde(default)]
+    choice: bool,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -218,6 +222,7 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
         modes,
         geometry: Some(geometry),
         indicators: Vec::new(),
+        by_choice: b.choice,
     }
 }
 
@@ -246,12 +251,15 @@ mod tests {
         assert_eq!(ids.len(), all.len(), "each id once");
         let mut seen = HashSet::new();
         for m in &all {
-            assert!(m.id.starts_with("board-"), "{}", m.id);
+            assert!(m.id.starts_with(if m.by_choice { "choice-" } else { "board-" }), "{}", m.id);
             assert!(m.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'), "{}", m.id);
             assert!(!m.tested(), "{}", m.id);
             assert!(!m.modes.is_empty() && m.name.trim() == m.name && !m.name.is_empty(), "{}", m.id);
             for mode in &m.modes {
                 let [product] = &mode.product_is[..] else { panic!("{}: one product string", m.id) };
+                if m.by_choice {
+                    continue;
+                }
                 assert!(
                     seen.insert((m.protocol, mode.vid, mode.pid, product.to_lowercase())),
                     "{}: nothing tells it from another",

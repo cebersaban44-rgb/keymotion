@@ -6,6 +6,14 @@
 
 const KEYBOARDS = `(await window.__TAURI_INTERNALS__.invoke("keyboards"))`;
 
+/** `KeyboardEvent.code` of the keys the choice window may ask for
+ *  (kb-devices choices.rs `ASK`), by HID usage. */
+const CODES = {
+  0x58: "NumpadEnter", 0x5b: "Numpad3", 0x57: "NumpadAdd", 0x49: "Insert", 0x4d: "End", 0x4a: "Home", 0x4e: "PageDown",
+  0x4b: "PageUp", 0x4c: "Delete", 0x43: "F10", 0x3d: "F4", 0x64: "IntlBackslash", 0xe4: "ControlRight", 0x52: "ArrowUp",
+  0x4f: "ArrowRight", 0x35: "Backquote", 0x31: "Backslash", 0x2d: "Minus", 0x1d: "KeyZ",
+};
+
 /** Wait for the app's log to contain `needle`. */
 async function logged(h, needle, what, timeoutMs = 30000) {
   const end = Date.now() + timeoutMs;
@@ -182,6 +190,44 @@ export const SCENARIOS = [
       h.check(true, "the card offers Send details");
       const known = await h.invoke("keyboards");
       h.check(known.length === 0, "nothing is offered as a supported keyboard");
+    },
+  },
+  {
+    // A keyboard that only says "Gaming Keyboard": picked from the drawings,
+    // checked with its keys, driven (still locked), and given back.
+    name: "choose",
+    sim: "aa-nameless",
+    short: true,
+    async run(h) {
+      const tap = tapper(h);
+      const asked = await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards"))[0] ?? null`, "the keyboard that doesn't say its name", 40000);
+      h.check(asked.choices.length === 2, `the two keyboards it may be are listed (${asked.choices.map((c) => c.keyCount).join(" and ")} keys)`);
+      const pick = asked.choices[1];
+      await h.until(`!!document.querySelector("[data-choose-open]")`, "Choose my keyboard on the card");
+      await tap("[data-choose-open]");
+      await h.until(`document.querySelectorAll("[data-choose-option]").length === 2`, "both drawings");
+      await h.page(`document.querySelector('[data-choose-option="${pick.modelId}"] input').click(); return true;`);
+      await tap("[data-choose-next]");
+      for (const hid of pick.ask) {
+        await h.until(`!!document.querySelector('[data-choose-ask="${hid}"]')`, `the question about key ${hid}`);
+        await tap("[data-choose-notlit]");
+      }
+      await h.until(`!!document.querySelector('[data-choose-ask="over"]')`, "the end of the keys");
+      h.check(await h.page(`return !document.querySelector("[data-choose-confirm]");`), "no key pressed, nothing to confirm");
+      // Again, with the keys pressed this time.
+      await tap("[data-choose-back]");
+      await tap("[data-choose-next]");
+      for (const hid of pick.ask) {
+        await h.until(`!!document.querySelector('[data-choose-ask="${hid}"]')`, `the question about key ${hid}`);
+        await h.page(`window.dispatchEvent(new KeyboardEvent("keydown", { code: ${JSON.stringify(CODES[hid])}, bubbles: true, cancelable: true })); return true;`);
+      }
+      await h.until(`!!document.querySelector("[data-choose-confirm]")`, "This is my keyboard");
+      await tap("[data-choose-confirm]");
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.modelId === "${pick.modelId}") ?? null`, "the keyboard picked", 20000);
+      h.check(kb.byChoice === true && kb.trial?.open.length === 0, "it is the keyboard picked, with every feature still locked");
+      await h.invoke("keyboard_unchoose", { model: pick.modelId });
+      await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards")).length === 1 || null`, "the question again", 20000);
+      h.check(true, "taken back, it is asked about again");
     },
   },
   {

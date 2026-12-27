@@ -14,6 +14,7 @@ import { modelTitle, useT, type MessageKey } from "../lib/i18n";
 import { useUnsupported } from "../lib/report";
 import { useApp, type PageId } from "../lib/store";
 import { sendUnknownDetails } from "./CatchCards";
+import { ChooseButton } from "./ChooseKeyboard";
 
 /** What "Send details" sends for `kb`: its entry among the keyboards whose
  *  details are wanted. */
@@ -52,6 +53,7 @@ export function FamilyNote({ kb, missing }: { kb: KeyboardInfo; missing: Missing
         <h2 className="text-[14px] font-semibold">{t("family.note.title")}</h2>
         <p className="max-w-[80ch] text-[13px] text-ink-2">{t(BODY[missing], { model: modelTitle(t, kb.modelId, kb.modelName) })}</p>
         <div className="mt-2 flex flex-wrap gap-2">
+          <ChooseButton k={details} primary />
           {details && (
             <button type="button" className="btn-secondary" onClick={() => sendUnknownDetails(details)} data-family-send>
               {t("catch.send")}

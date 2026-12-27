@@ -35,8 +35,8 @@
 use crate::aa::{backups, ReadOnly};
 use crate::driver::{self, Driver, OpenTarget, Ports};
 use crate::dto::{
-    Battery, DeviceReport, FlashWrite, IdentityInfo, KeyboardBackupInfo, KeyboardBackupReason, KeyboardInfo,
-    KeyboardRestoreResult, KeyboardSettings, LedColor, StoredKeyboardSettings, UnsupportedKeyboard,
+    Battery, DeviceReport, FlashWrite, IdentityInfo, KeyboardBackupInfo, KeyboardBackupReason, KeyboardChoice,
+    KeyboardInfo, KeyboardRestoreResult, KeyboardSettings, LedColor, StoredKeyboardSettings, UnsupportedKeyboard,
 };
 use crate::settings::{
     self, ClockSettings, FixedMacro, KeyboardSettingsRecord, Keymaps, MacroRecord, StoredKeymap, StoredLayer,
@@ -504,6 +504,18 @@ pub enum Request {
         id: String,
         reply: Reply<IdentityInfo>,
     },
+    /// The user picked `model` for the unsupported keyboard `id`, one of its
+    /// choices (choice.rs). Nothing is sent to the keyboard.
+    Choose {
+        id: String,
+        model: String,
+        reply: Reply<()>,
+    },
+    /// Take the pick of `model` back.
+    Unchoose {
+        model: String,
+        reply: Reply<()>,
+    },
 }
 
 /// What a frame request sets: the preview or one background layer.
@@ -557,7 +569,9 @@ impl Request {
             | Self::WriteBlocked(_)
             | Self::TrialTry { .. }
             | Self::TrialAnswer { .. }
-            | Self::TrialBringIn { .. } => false,
+            | Self::TrialBringIn { .. }
+            | Self::Choose { .. }
+            | Self::Unchoose { .. } => false,
             #[cfg(any(test, feature = "sim"))]
             Self::SimRadio(..) => false,
         }
@@ -1545,6 +1559,9 @@ struct Actor {
     write_step: Option<UnlockStep>,
     /// Every keyboard's guided test answers and unlocks (trial.rs).
     trials: crate::trial::Trials,
+    /// The models the user picked for keyboards whose name does not say
+    /// which they are.
+    choices: crate::choice::Choices,
     /// The step the guide shows now, on the keyboard with this key: open
     /// for the session.
     trying: Option<(String, UnlockStep)>,
@@ -1579,6 +1596,7 @@ impl Actor {
             write_by: None,
             write_step: None,
             trials: config_dir.as_deref().map(crate::trial::Trials::load).unwrap_or_default(),
+            choices: config_dir.as_deref().map(crate::choice::Choices::load).unwrap_or_default(),
             trying: None,
             live_locked: false,
             live_held: false,
@@ -1932,6 +1950,12 @@ impl Actor {
             }
             Request::ReadIdentity { id, reply } => {
                 let _ = reply.send(self.read_identity(&id));
+            }
+            Request::Choose { id, model, reply } => {
+                let _ = reply.send(self.choose(&id, &model));
+            }
+            Request::Unchoose { model, reply } => {
+                let _ = reply.send(self.unchoose(&model));
             }
         }
         self.write_step = None;
@@ -2856,7 +2880,7 @@ impl Actor {
         // to the keyboard). A failed read is tried again next time.
         self.layouts.retain(|(path, _), _| interfaces.iter().any(|i| &i.path == path));
         let (ports, layouts) = (&self.ports, &mut self.layouts);
-        let found = kb_core::classify(&interfaces, &self.peers, |iface| {
+        let found = kb_core::classify_chosen(&interfaces, &self.peers, &self.choices.models(), |iface| {
             let key = (iface.path.clone(), iface.release);
             if let Some(desc) = layouts.get(&key) {
                 return Some(desc.clone());
@@ -3154,6 +3178,12 @@ impl Actor {
         let descriptors = self.unknown_descriptors(k);
         let ajazz_name = table.usb(k.vid, k.pid, k.product.as_deref()).map(|e| e.name.clone());
         let identity = self.identities.get(&k.key()).cloned();
+        let choices = match k.bus {
+            kb_transport::hid::Bus::Usb => kb_devices::choices::of(k.vid, k.pid, k.product.as_deref(), |page| {
+                k.collections.iter().any(|c| c.0 == page)
+            }),
+            _ => Vec::new(),
+        };
         let maker_ajazz = identity.as_ref().and_then(|i| i.as_ref()).map(|i| i.maker.is_some());
         UnsupportedKeyboard {
             id: k.key(),
@@ -3167,6 +3197,33 @@ impl Actor {
             identity_failed: matches!(identity, Some(None)),
             identity: identity.flatten(),
             fingerprint: crate::catch::fingerprint(k, &descriptors),
+            choices: choices.iter().filter_map(|m| KeyboardChoice::new(m, &choices)).collect(),
+        }
+    }
+
+    /// The user picked `model` for the unsupported keyboard `id`: from the
+    /// next look on it is that keyboard, every way of writing locked.
+    fn choose(&mut self, id: &str, model: &str) -> Result<(), String> {
+        let k = self.unknown.iter().find(|k| k.key() == id).ok_or("unsupported keyboard not found")?;
+        self.choices.choose(k.vid, k.pid, k.product.as_deref(), model)?;
+        tracing::info!(keyboard = id, model, "the user picked their keyboard");
+        self.next_enumerate = Instant::now();
+        self.store_choices()
+    }
+
+    fn unchoose(&mut self, model: &str) -> Result<(), String> {
+        if !self.choices.forget(model) {
+            return Err(format!("{model} was not picked"));
+        }
+        tracing::info!(model, "the pick was taken back");
+        self.next_enumerate = Instant::now();
+        self.store_choices()
+    }
+
+    fn store_choices(&self) -> Result<(), String> {
+        match &self.config_dir {
+            Some(dir) => self.choices.save(dir).map_err(|e| format!("pick not saved: {e}")),
+            None => Ok(()),
         }
     }
 
@@ -4583,6 +4640,41 @@ mod tests {
                 "{text}"
             );
             assert!(call(&mut a, |reply| Request::ReadIdentity { id: "0C45:9999:usb".into(), reply }).is_err());
+        }
+
+        #[test]
+        fn a_keyboard_that_does_not_say_its_name_is_the_one_the_user_picks() {
+            let dir = TempDir::new("actor-choice");
+            let (mut a, sim) = actor_on("aa-nameless", &dir.0, "", |_| {});
+            let asked = a.shared.lock().unwrap().unsupported.clone();
+            assert_eq!(asked.len(), 1);
+            let (id, choices) = (asked[0].id.clone(), &asked[0].choices);
+            assert_eq!(choices.len(), 2, "two keyboards with this name and these ids");
+            assert!(choices.iter().all(|c| c.ask.len() == 3 && !c.geometry.keys.is_empty()));
+            assert_eq!(sim.state().packets.len(), 0, "nothing is sent to ask");
+
+            let model = choices[1].model_id.clone();
+            let pick = |a: &mut Actor, model: &str| {
+                let (id, model) = (id.clone(), model.to_string());
+                call(a, |reply| Request::Choose { id, model, reply })
+            };
+            assert!(pick(&mut a, "ajazz-ak980-pro").is_err(), "not one of them");
+            pick(&mut a, &model).unwrap();
+            a.enumerate();
+            assert!(a.shared.lock().unwrap().unsupported.is_empty());
+            let k = info(&a);
+            assert_eq!((k.model_id.as_str(), k.by_choice, k.key_count), (model.as_str(), true, choices[1].key_count));
+            // Picked is not tried: every way of writing is still locked.
+            assert_eq!(k.trial.map(|t| (t.standing, t.open.len())), Some((crate::trial::Standing::Untested, 0)));
+
+            // The next start knows it, until the pick is taken back.
+            drop(a);
+            let (mut a, _) = actor_on("aa-nameless", &dir.0, "", |_| {});
+            assert_eq!(info(&a).model_id, model);
+            call(&mut a, |reply| Request::Unchoose { model: model.clone(), reply }).unwrap();
+            a.enumerate();
+            assert_eq!(a.shared.lock().unwrap().unsupported.len(), 1);
+            assert!(call(&mut a, |reply| Request::Unchoose { model, reply }).is_err(), "only once");
         }
 
         #[test]

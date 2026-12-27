@@ -16,7 +16,9 @@
 //! * `aa-unknown`: the same board under a name on no list (made up, so no
 //!   list ever has it: "AJAZZ TEST BOARD"), for the card of a keyboard
 //!   Keymotion doesn't know and its "Read its identity" (plan Konu 3.4).
-//!   Only that read reaches it.
+//!   Only that read reaches it;
+//! * `aa-nameless`: a board that only says "Gaming Keyboard" (USB
+//!   0C45:8810), for the user to pick from the keyboards it may be.
 //!
 //! The device actor then lists this keyboard and nothing else: no HID
 //! device is enumerated or opened and Bluetooth is not scanned, so a real
@@ -125,6 +127,8 @@ enum Board {
     Mk87,
     /// `aa-unknown`: the same board under a made-up name.
     Unknown,
+    /// `aa-nameless`: a board that only says "Gaming Keyboard".
+    Nameless,
 }
 
 impl Board {
@@ -135,6 +139,7 @@ impl Board {
             "rx980" => Some(Self::Receiver),
             "aa-mk87" => Some(Self::Mk87),
             "aa-unknown" => Some(Self::Unknown),
+            "aa-nameless" => Some(Self::Nameless),
             _ => None,
         }
     }
@@ -144,7 +149,7 @@ impl Board {
             // Never listed or opened: the receiver board has no "AA" channel.
             Self::Ak980 | Self::Receiver => Sim::ak980(),
             Self::V2Pro => Sim::ak980_v2_pro(),
-            Self::Mk87 | Self::Unknown => {
+            Self::Mk87 | Self::Unknown | Self::Nameless => {
                 let sim = Sim::ak980();
                 {
                     let mut s = sim.state();
@@ -164,6 +169,7 @@ impl Board {
             Self::Ak980 | Self::Receiver => Sim::usb(),
             Self::V2Pro => Sim::v2_pro_usb(),
             Self::Mk87 | Self::Unknown => UsbIdentity { pid: 0x8047, release: 0x0119 },
+            Self::Nameless => UsbIdentity { pid: 0x8810, release: 0x0119 },
         }
     }
 
@@ -176,6 +182,7 @@ impl Board {
             Self::V2Pro => ("AJAZZ AK980 V2 PRO", "SONiX."),
             Self::Mk87 => ("AJAZZ KEYBOARD", "SONiX"),
             Self::Unknown => ("AJAZZ TEST BOARD", "SONiX"),
+            Self::Nameless => ("Gaming Keyboard", "SONiX"),
         }
     }
 
@@ -185,13 +192,13 @@ impl Board {
             Self::Ak980 => [KEYBOARD, COMMAND, DISPLAY],
             Self::Receiver => [RX_KEYBOARD, RX_COMMAND, RX_NOTICES],
             Self::V2Pro => [V2_PRO_KEYBOARD, V2_PRO_COMMAND, V2_PRO_DISPLAY],
-            Self::Mk87 | Self::Unknown => [MK87_KEYBOARD, MK87_COMMAND, MK87_DISPLAY],
+            Self::Mk87 | Self::Unknown | Self::Nameless => [MK87_KEYBOARD, MK87_COMMAND, MK87_DISPLAY],
         }
     }
 
     fn display_descriptor(self) -> &'static str {
         match self {
-            Self::Ak980 | Self::Receiver | Self::Mk87 | Self::Unknown => FF67,
+            Self::Ak980 | Self::Receiver | Self::Mk87 | Self::Unknown | Self::Nameless => FF67,
             Self::V2Pro => V2_PRO_FF67,
         }
     }
@@ -229,7 +236,7 @@ impl SimBoard {
     pub fn new(name: &str, faults: &str) -> Result<Self, String> {
         let Some(board) = Board::named(name) else {
             return Err(format!(
-                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-unknown` and `rx980`"
+                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-unknown`, `aa-nameless` and `rx980`"
             ));
         };
         let sim = board.sim();
