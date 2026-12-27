@@ -279,6 +279,12 @@ pub struct Indicator {
 }
 
 impl Model {
+    /// Whether it comes from the makers' list (`boards.json`), matched by the
+    /// name the keyboard gives, not from a model file of its own.
+    pub fn listed(&self) -> bool {
+        self.id.starts_with("board-")
+    }
+
     /// Whether any of its modes was tried on a real keyboard in this
     /// project. A model none of whose modes was (the AK980 V2 PRO today)
     /// is "untested": everything that writes to it, live lighting included,

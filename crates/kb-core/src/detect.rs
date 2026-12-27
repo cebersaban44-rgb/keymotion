@@ -591,7 +591,7 @@ fn classify_among(
         let name = iface.product.as_deref().filter(|p| is_meaningful_product(p));
         // A SONiX board without a name may be in its bootloader: it is
         // listed as it is, and nothing about it is read.
-        let candidate = c.is_empty() && iface.bus == hid::Bus::Usb && (iface.vid != SONIX_VID || name.is_some());
+        let candidate = iface.bus == hid::Bus::Usb && (iface.vid != SONIX_VID || name.is_some());
         // An "AA" board needs its model file to be driven; one with SONiX's
         // ids is listed anyway, so its layout has nothing to add.
         let channel = match (iface.usage_page, iface.usage) {
@@ -604,7 +604,17 @@ fn classify_among(
         }
         let Some(desc) = descriptor(iface) else { continue };
         let Some(protocol) = crate::shape::command_family(iface.usage_page, iface.usage, &desc) else { continue };
-        let mut board = FamilyBoard { ids, name: name.map(str::to_owned), model: None };
+        // One the ids and name do say something about has a model, unless
+        // the makers' list knows only its version for the other family (the
+        // AULA S75 Pro is sold with both): then this one is a board like
+        // any other.
+        let known = |m: &InterfaceMatch<'static>| {
+            !m.model.listed() || m.protocol == protocol || verdicts[at(&verdicts, m)].1.unproven
+        };
+        if c.iter().any(known) {
+            continue;
+        }
+        let mut board = FamilyBoard { ids, name: name.map(str::to_owned), protocol, model: None };
         let (mut screen, mut types) = (false, false);
         for i in interfaces.iter().filter(|i| board.has(i)) {
             types |= (i.usage_page, i.usage) == (0x0001, 0x0006);
@@ -624,7 +634,7 @@ fn classify_among(
     let verdict = |m: &InterfaceMatch<'static>| &verdicts[at(&verdicts, m)].1;
     let mut chosen: Vec<Option<InterfaceMatch<'static>>> = Vec::with_capacity(interfaces.len());
     let mut status: Vec<Status> = Vec::with_capacity(interfaces.len());
-    for (c, &judged) in candidates.iter().zip(&judged_channel) {
+    for ((iface, c), &judged) in interfaces.iter().zip(&candidates).zip(&judged_channel) {
         // A collection whose IDs and name match a cable mode belongs to a
         // cable mode or to none: a receiver mode behind the same IDs is
         // never the fallback for a rejected cable family.
@@ -633,6 +643,8 @@ fn classify_among(
         let pick = c
             .iter()
             .filter(|m| !cable || m.mode.kind == ConnectionKind::Usb)
+            // Its command channel is another family's.
+            .filter(|m| !(m.model.listed() && family_boards.iter().any(|b| b.has(iface) && b.protocol != m.protocol)))
             .filter(|m| !verdict(m).rejected && !verdict(m).unproven)
             // A vendor channel whose layout was read is not another family's
             // plain collection unless that family has a channel that fits:
@@ -685,8 +697,8 @@ fn classify_among(
     let driven = family_boards.iter().find(|b| !on_cable && b.model.is_some());
     if let Some((board, m)) = driven.and_then(|b| Some((b, b.model?))) {
         let mode = &m.modes[0];
-        for ((iface, c), slot) in interfaces.iter().zip(&candidates).zip(&mut chosen) {
-            if c.is_empty() && board.has(iface) {
+        for (iface, slot) in interfaces.iter().zip(&mut chosen) {
+            if slot.is_none() && board.has(iface) {
                 let command = Some(iface.usage_page) == mode.command_usage_page;
                 let role = if command { InterfaceRole::Command } else { InterfaceRole::Standard };
                 *slot = Some(InterfaceMatch { model: m, mode, role, protocol: m.protocol });
@@ -728,6 +740,7 @@ fn other_bluetooth_keyboard<'a>(ble: &'a [BlePeer], models: &[Model]) -> Option<
 struct FamilyBoard {
     ids: (u16, u16),
     name: Option<String>,
+    protocol: Protocol,
     /// The model made for it ([`kb_devices::family`]).
     model: Option<&'static Model>,
 }
@@ -1831,6 +1844,26 @@ mod tests {
             .model
             .id
             .starts_with("family-"));
+    }
+
+    /// The list knows the AULA S75 Pro's "AA" version only; two owners have
+    /// the "04 xx" one (reports of 2026-12-21).
+    #[test]
+    fn a_name_known_for_the_other_family_leaves_the_light_effects() {
+        let board = [(0x0001, 0x0006), (0xFF13, 0x0001), (0xFF68, 0x0061)]
+            .map(|(p, u)| collection(0x800A, p, u, "AULA-S75Pro"));
+        let listed = match_interface(catalogue().unwrap(), &probe(&board[0])).expect("on the list");
+        assert_eq!(listed.protocol, Protocol::AjazzAa);
+        let found = classify(&board, &[], descriptors(FF13, FF68));
+        assert_eq!(
+            found.keyboards.iter().map(|k| k.model.id.as_str()).collect::<Vec<_>>(),
+            ["family-0c45-800a-aula-s75pro"]
+        );
+        assert!(found.keyboards[0].command.is_some());
+        assert!(found.unknown.len() == 1 && found.unknown[0].family, "its details still help");
+        // Without the screen's channel too: nothing there speaks "AA".
+        let found = classify(&board[..2], &[], descriptors(FF13, FF68));
+        assert_eq!(found.keyboards[0].model.id, "family-0c45-800a-aula-s75pro");
     }
 
     /// A keyboard nobody has tried does not stop the writes of one that was.
