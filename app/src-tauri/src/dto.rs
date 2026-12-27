@@ -809,7 +809,7 @@ impl KeyboardInfo {
                 && k.ble.as_ref().map_or(k.standard_collections > 0, |b| b.connected),
             link: None,
             battery,
-            geometry: m.geometry.as_ref().map(GeometryInfo::from_model),
+            geometry: m.geometry.as_deref().map(GeometryInfo::from_model),
             trial: None,
             feature_states: Vec::new(),
         }
@@ -969,7 +969,7 @@ mod tests {
         std::fs::write(dir.join("lighting-catalog.json"), catalog + "\n").unwrap();
         let keymap = serde_json::to_string_pretty(&KeymapCatalog::build()).unwrap();
         std::fs::write(dir.join("keymap-catalog.json"), keymap + "\n").unwrap();
-        for m in kb_devices::catalogue().unwrap() {
+        for m in kb_devices::described() {
             let Some(g) = &m.geometry else { continue };
             let json = serde_json::to_string_pretty(&GeometryInfo::from_model(g)).unwrap();
             std::fs::write(dir.join(format!("geometry-{}.json", m.id)), json + "\n").unwrap();

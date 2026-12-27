@@ -2090,6 +2090,7 @@ name = "kb-devices"
 version = "1.4.0"
 dependencies = [
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "toml",
 ]

@@ -2,8 +2,9 @@
 //!
 //! Every supported keyboard is described by a TOML file in `models/`, embedded
 //! at compile time. Supporting a new model that speaks an existing protocol
-//! family means adding one file here; no code changes. A keyboard of such a
-//! family without a file gets a small model of its own ([`family`]).
+//! family means adding one file here; no code changes. The other keyboards
+//! their makers' own drivers describe come from one list ([`boards`]), and one
+//! nobody has described gets a small model of its own ([`family`]).
 //!
 //! This crate performs no I/O: callers hand it plain descriptions of the HID
 //! interfaces they found and get back which model and connection mode they
@@ -11,8 +12,9 @@
 
 use serde::Deserialize;
 use std::fmt;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
+mod boards;
 pub mod family;
 pub mod recognition;
 
@@ -36,7 +38,12 @@ pub enum ModelError {
     },
     #[error("model file `{file}` declares id `{found}`, expected `{file}`")]
     IdMismatch { file: &'static str, found: String },
+    #[error("the keyboard list `boards.json` is invalid: {0}")]
+    Boards(String),
 }
+
+/// The screen the app draws for today. Another size is known, not used.
+const FULL_SCREEN: (u32, u32) = (240, 135);
 
 /// How the keyboard is connected to the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, serde::Serialize)]
@@ -172,6 +179,10 @@ fn one() -> f32 {
     1.0
 }
 
+fn shared<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Arc<Geometry>>, D::Error> {
+    Ok(Option::<Geometry>::deserialize(d)?.map(Arc::new))
+}
+
 /// One key: where it sits and which LED/keymap index drives it.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -241,8 +252,9 @@ pub struct Model {
     #[serde(default)]
     pub screen: Option<ScreenSpec>,
     pub modes: Vec<ModeSpec>,
-    #[serde(default)]
-    pub geometry: Option<Geometry>,
+    /// Shared by the keyboards that have the same keys.
+    #[serde(default, deserialize_with = "shared")]
+    pub geometry: Option<Arc<Geometry>>,
     /// Status lights driven by the firmware itself (Num Lock, Fn, …). They
     /// ignore effects, per-key tables and live frames.
     #[serde(default)]
@@ -333,12 +345,13 @@ pub enum InterfaceRole {
     Standard,
 }
 
-/// All models compiled into this build, parsed once.
+/// All models compiled into this build, parsed once: the model files first,
+/// then the keyboards of the list ([`boards`]).
 pub fn catalogue() -> Result<&'static [Model], &'static ModelError> {
     static CATALOGUE: OnceLock<Result<Vec<Model>, ModelError>> = OnceLock::new();
     CATALOGUE
         .get_or_init(|| {
-            MODEL_SOURCES
+            let mut models = MODEL_SOURCES
                 .iter()
                 .map(|(file, src)| {
                     let model: Model = toml::from_str(src).map_err(|source| ModelError::Parse { file, source })?;
@@ -347,9 +360,16 @@ pub fn catalogue() -> Result<&'static [Model], &'static ModelError> {
                     }
                     Ok(model)
                 })
-                .collect()
+                .collect::<Result<Vec<_>, _>>()?;
+            models.extend(boards::models()?);
+            Ok(models)
         })
         .as_deref()
+}
+
+/// The models with a file of their own, described key by key by hand.
+pub fn described() -> &'static [Model] {
+    catalogue().map_or(&[], |all| &all[..MODEL_SOURCES.len()])
 }
 
 /// The reference keyboard, tried feature by feature in this project (the
@@ -783,7 +803,7 @@ mod tests {
         sorted.dedup();
         assert_eq!(ids, sorted, "sorted by id, each once");
         // Each file declares its own name as id (`ModelError::IdMismatch`).
-        assert_eq!(models().iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ids);
+        assert_eq!(described().iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ids);
         assert_eq!(reference().unwrap().id, "ajazz-ak980-pro");
     }
 
@@ -932,9 +952,7 @@ mod tests {
             assert!(m.modes.iter().all(|mode| !mode.capabilities.contains(&Capability::Options)), "{id}");
         }
         // Their owners' neighbours: other keyboards on the same ids.
-        for (pid, product) in
-            [(0x8009, "AK820 MAX"), (0x800A, "AK820 MAX"), (0x800A, "AULA-S75Pro"), (0x8009, "AULA F75Max")]
-        {
+        for (pid, product) in [(0x8009, "AK820 X"), (0x800A, "AK82"), (0x8009, "AULA F75Max")] {
             assert!(find(pid, product).is_none(), "{product}");
         }
         assert!(find(0x8009, " ak820 ").is_some(), "case and spaces around it don't matter");
@@ -952,6 +970,6 @@ mod tests {
                 assert_eq!(led, k.led, "{}: {} ({first} has another)", m.id, k.id);
             }
         }
-        assert_eq!(lights.len(), 104, "a full-size keyboard's keys");
+        assert!(lights.len() >= 104, "a full-size keyboard's keys");
     }
 }

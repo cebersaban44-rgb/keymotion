@@ -183,6 +183,8 @@ Model dosyası her zaman önce gelir ve bu yolla aynı anda tek klavye sürülü
 
 "04 xx" klavyelerin Windows sürücüleri klavyenin bir tanımını taşır: USB kimlikleri ve ürün adı, ekranın boyutu ve kare sınırı, her tuşun yeri, usage değeri ve ışık numarası. Kurulum dosyası çalıştırılmadan okunabilir. Yalnız olguları alın, kod ya da görsel almayın; dosyanın nereden geldiğini ve SHA-256 değerini model dosyasına yazın. Şimdiye kadar okunan sürücülerde (KG991W, AK820 Pro, F75 Max, EA75 Max, F108 Pro) bir tuşun ışık ve tuş atama numarası AK980 PRO'dakiyle aynıdır; bir test model dosyalarını buna uydurur. Böyle eklenen bir model denenmemiş olarak başlar.
 
+Bu yolla okunan ve kendi dosyası olmayan klavyeler tek bir listededir, `crates/kb-devices/boards.json`: her klavyenin USB ürün adı, kimlikleri, komut ailesi, ekran boyutu ve tuşlarının yeri (bir tuşun yirmide biri cinsinden). Üreticilerin web sürücüleri "AA" klavyelerini de aynı biçimde tanımlar. Uygulama her girdiden bir model yapar (`boards.rs`); aynı ad ve kimlikle bir model dosyası varsa onun yerine o geçer. Adı ve kimlikleri iki farklı klavyeye ait olan bir klavye listeye alınmaz: onları ayıracak bir şey olmazdı.
+
 ## Bir model eklenmeden önce neler ölçülmeli
 
 Bir model yalnızca o klavyeden alınmış ölçümlerle eklenir. Her ölçüm tarihi, klavye yazılımının sürümü, kullanılan araç, ne gönderildiği, ne geldiği ve klavyenin ne yaptığıyla birlikte yazılır; PR bu notları içerir. En güvenli adımdan en riskliye doğru ilerleyin:
