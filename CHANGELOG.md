@@ -18,7 +18,7 @@ are only on GitHub. A change that concerns only one of them says so.
 
 - **Hundreds of keyboards known by name:** the makers' own software describes
   the keyboards it serves. From those descriptions Keymotion now knows about
-  630 more keyboards by name, with a drawing of their own keys. Nobody has
+  865 more keyboards by name, with a drawing of their own keys. Nobody has
   tried them with Keymotion yet, so everything starts locked and the test
   guide opens it one step at a time. On keyboards with magnetic switches, key
   assignments and macros are not offered yet.
