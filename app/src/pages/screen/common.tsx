@@ -20,7 +20,8 @@ import { ErrorText } from "../../components/ErrorText";
 import { decimal, percent, tNow, useT, type MessageKey } from "../../lib/i18n";
 import { useLive } from "../../lib/live";
 import { useAaKeyboard, useAaOnCable, useWriteBlock } from "../../lib/aa";
-import { cancelUpload, itemData, useScreen, useScreenLimits } from "../../lib/screen";
+import { cancelUpload, isAk980, itemData, useScreen, useScreenLimits } from "../../lib/screen";
+import { useActiveKeyboard } from "../../lib/store";
 import {
   H,
   ImportError,
@@ -168,7 +169,8 @@ export function errorKey(e: unknown): MessageKey {
 /** What the last finished flow did, shown above the source picker. */
 export type Done = { kind: "uploaded" | "saved"; name: string; seconds?: number; /** library item */ id?: string };
 
-/** Plays RGB565 frames on a 240×135 canvas, scaled with sharp pixels. */
+/** Plays RGB565 frames on a canvas of the panel's size, scaled with sharp
+ *  pixels and never out of proportion. */
 export function FramePlayer({
   frames,
   delaysMs,
@@ -202,7 +204,7 @@ export function FramePlayer({
     draw();
     return () => window.clearTimeout(timer);
   }, [frames, delaysMs, playing]);
-  return <canvas ref={ref} width={W} height={H} className={`pixelated ${className}`} />;
+  return <canvas ref={ref} width={W} height={H} className={`pixelated object-contain ${className}`} />;
 }
 
 /** A library item's representative frame, 120×68. */
@@ -270,7 +272,7 @@ export function useGifPage() {
   return { frames, item, shown, showsLive, incomplete, waiting, caption };
 }
 
-/** The picture on the keyboard's GIF page (inside a 240×135 frame). */
+/** The picture on the keyboard's GIF page (inside its frame). */
 export function GifPicture({ gif }: { gif: ReturnType<typeof useGifPage> }) {
   const t = useT();
   const { frames, item, shown, showsLive, incomplete } = gif;
@@ -333,6 +335,14 @@ export function UnprovenHint({ frames }: { frames: number }) {
 export function PagesLine({ size = 13 }: { size?: number }) {
   const t = useT();
   const aa = useAaOnCable();
+  const kb = useActiveKeyboard();
+  // Measured on the AK980 only.
+  if (kb && !isAk980(kb.modelId) && !aa)
+    return (
+      <>
+        <Info size={size} className="mt-0.5 shrink-0 text-signal" /> {t("sc.pages.new")}
+      </>
+    );
   return aa ? (
     <>
       <AlertTriangle size={size} className="mt-0.5 shrink-0 text-warn" /> {t("sc.confirm.clock")}

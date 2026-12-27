@@ -22,6 +22,7 @@ import { connectionKey, listOf, modelTitle, percent, useAgo, useT } from "../lib
 import { useMirror } from "../lib/mirror";
 import { InfoBar, Rows } from "../components/controls";
 import { DARK_UNTIL_PRESSED, useLighting } from "../lib/lighting";
+import { isAk980 } from "../lib/screen";
 import { useApp } from "../lib/store";
 import { connectionSummary } from "./Connection";
 import { FocusRow } from "./overview/FocusRow";
@@ -189,7 +190,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
           whole width, so the keys' letters and numbers stay readable. The
           strip's screen and the drawing start at the same left edge. */}
       <section className="dev" data-overview-keyboard>
-        {kb.screen && <GlassStrip level={level} knob={kb.hasKnob} />}
+        {kb.screen && isAk980(kb.modelId) && <GlassStrip level={level} knob={kb.hasKnob} />}
         <div className="dev-caption">
           <span className="text-[14px] font-semibold text-ink">{modelTitle(t, kb.modelId, kb.modelName)}</span>
           <span className="flex items-center gap-[7px] text-[13px] text-ink" data-pill="connection">

@@ -2010,7 +2010,13 @@ impl Host for AppHost {
         let keyboards = self.keyboards();
         let with_screen: Vec<&KeyboardInfo> =
             keyboards.iter().filter(|k| k.features.contains(&Feature::Screen)).collect();
-        let ready = if with_screen.iter().any(|k| k.connection == Connection::Usb && k.has_command_channel) {
+        let other_size = |k: &&KeyboardInfo| !k.screen.as_ref().is_some_and(crate::catch::card_size);
+        let ready = if !with_screen.is_empty() && with_screen.iter().all(other_size) {
+            Err(AgentError::new(
+                ErrorCode::Unsupported,
+                "This keyboard's screen has another size than the cards are drawn for (240x135).",
+            ))
+        } else if with_screen.iter().any(|k| k.connection == Connection::Usb && k.has_command_channel) {
             Ok(())
         } else if !with_screen.is_empty() {
             Err(AgentError::new(ErrorCode::NeedsUsb, "The keyboard's screen works only over the USB cable.")

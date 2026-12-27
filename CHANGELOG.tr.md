@@ -14,6 +14,15 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Eklendi
 
+- **Yüzlerce klavye adıyla tanınıyor:** üreticilerin kendi yazılımları,
+  çalıştıkları klavyeleri tanımlar. Keymotion bu tanımlardan 630 kadar yeni
+  klavyeyi adıyla ve kendi tuşlarının çizimiyle tanıyor. Bunları Keymotion'la
+  henüz kimse denemedi; bu yüzden her şey kilitli başlar ve deneme rehberi
+  adım adım açar. Manyetik tuşlu klavyelerde tuş atama ve makro şimdilik yok.
+- **Her ekran boyutuna görsel:** görsel, video, yazı ve slaytlar artık yalnız
+  240×135 için değil, klavyenizin ekranına göre hazırlanıyor. Başka boyut için
+  hazırlanmış bir görsel hiç gönderilmez. Canlı kartlar için hâlâ 240×135
+  ekran gerekiyor.
 - **Daha çok klavyede ışık efektleri:** birçok marka, içinde aynı biçimde
   çalışan klavyeler satıyor. Keymotion bilgilerini henüz bilmediği böyle bir
   klavye görünce kısa bir deneme rehberiyle hazır ışık efektlerini ve ekranı

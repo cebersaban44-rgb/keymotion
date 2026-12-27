@@ -42,9 +42,6 @@ pub enum ModelError {
     Boards(String),
 }
 
-/// The screen the app draws for today. Another size is known, not used.
-const FULL_SCREEN: (u32, u32) = (240, 135);
-
 /// How the keyboard is connected to the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]

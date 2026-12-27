@@ -235,6 +235,10 @@ pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -
         if by_key && info.connection == Connection::Usb && info.geometry.is_none() {
             return Some(Reason::Unsupported);
         }
+        // The live cards are drawn for the AK980 PRO's screen.
+        if id == FeatureId::ScreenLive && !info.screen.as_ref().is_some_and(card_size) {
+            return Some(Reason::Unsupported);
+        }
         if !spec.writes_anything() {
             return None;
         }
@@ -255,6 +259,11 @@ pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -
         locked.then_some(Reason::Untested)
     };
     REGISTRY.iter().map(|s| FeatureState { id: s.id, reason: state(s.id) }).collect()
+}
+
+/// Whether the live cards are drawn for a screen of this size.
+pub fn card_size(screen: &crate::dto::ScreenInfo) -> bool {
+    (screen.width, screen.height) == (240, 135)
 }
 
 /// The keyboard part of a usage value: `<model>/<firmware>/<connection>`.

@@ -173,16 +173,18 @@ fn screen_state(library: Library<'_>, record_id: String) -> Result<ScreenState, 
 
 /// Store an animation the UI prepared. The body is the blob (header +
 /// RGB565 frames, kb-protocol `screen::blob`); headers `x-name` (URI
-/// encoded) and `x-kind` (`image` | `animation` | `keymotion`, the app's own
-/// start-up animation, one per library). Everything is validated
+/// encoded), `x-size` (`128x128`; without it 240x135) and `x-kind` (`image`
+/// | `animation` | `keymotion`, the app's own start-up animation, one per
+/// library). Everything is validated
 /// again here: the UI is not trusted with the keyboard's format.
 #[tauri::command]
 fn screen_add(library: Library<'_>, request: tauri::ipc::Request<'_>) -> Result<ScreenItem, String> {
     let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
         return Err("expected binary data".into());
     };
-    let anim = kb_protocol::sonix::screen::from_blob(data).map_err(|e| e.to_string())?;
     let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let panel = picture_size(header("x-size")).ok_or("unknown picture size")?;
+    let anim = kb_protocol::sonix::screen::from_blob_on(panel, data).map_err(|e| e.to_string())?;
     let name = percent_decode(header("x-name"));
     let kind = match header("x-kind") {
         "animation" => ScreenItemKind::Animation,
@@ -192,6 +194,16 @@ fn screen_add(library: Library<'_>, request: tauri::ipc::Request<'_>) -> Result<
     };
     tracing::debug!(frames = anim.frames().len(), %name, "ipc: screen_add");
     lock_library(&library)?.add(&name, kind, &anim).map_err(|e| e.to_string())
+}
+
+/// The size in an `x-size` header; `None` when it is no screen's size.
+fn picture_size(header: &str) -> Option<kb_protocol::sonix::screen::Panel> {
+    use kb_protocol::sonix::screen::Panel;
+    if header.is_empty() {
+        return Some(Panel::AK980);
+    }
+    let (w, h) = header.split_once('x')?;
+    Panel::new(w.parse().ok()?, h.parse().ok()?)
 }
 
 /// Decode `%XX` escapes (the UI sends names with `encodeURIComponent`).
@@ -217,10 +229,13 @@ fn percent_decode(s: &str) -> String {
 /// frames, as raw bytes for previews.
 #[tauri::command]
 fn screen_data(library: Library<'_>, id: String, frames: Option<u32>) -> Result<tauri::ipc::Response, String> {
-    let mut data = lock_library(&library)?.data(&id)?;
+    let (mut data, panel) = {
+        let lib = lock_library(&library)?;
+        (lib.data(&id)?, lib.panel(&id))
+    };
     if let Some(n) = frames {
-        use kb_protocol::sonix::screen::{FRAME_BYTES, HEADER_LEN};
-        data.truncate(HEADER_LEN + n.max(1) as usize * FRAME_BYTES);
+        use kb_protocol::sonix::screen::HEADER_LEN;
+        data.truncate(HEADER_LEN + n.max(1) as usize * panel.frame_bytes());
     }
     Ok(tauri::ipc::Response::new(data))
 }
@@ -2143,7 +2158,7 @@ async fn profiles_export(
             let data = lib.data(&s.id).map_err(|e| tracing::warn!("profile picture left out: {e}")).ok()?;
             Some((item, data))
         });
-        let screen = picture.as_ref().map(|(i, data)| (i.name.as_str(), i.kind, i.created_ms, data.as_slice()));
+        let screen = picture.as_ref().map(|(item, data)| (item, data.as_slice()));
         let bytes = profiles::export(&profile, screen, &app.package_info().version.to_string(), now_ms())?;
         let downloads = app.path().download_dir().ok();
         let in_downloads = downloads.is_some();

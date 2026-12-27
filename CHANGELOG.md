@@ -16,6 +16,16 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Added
 
+- **Hundreds of keyboards known by name:** the makers' own software describes
+  the keyboards it serves. From those descriptions Keymotion now knows about
+  630 more keyboards by name, with a drawing of their own keys. Nobody has
+  tried them with Keymotion yet, so everything starts locked and the test
+  guide opens it one step at a time. On keyboards with magnetic switches, key
+  assignments and macros are not offered yet.
+- **Pictures for every screen size:** pictures, videos, text and slide shows
+  are now made for the screen your keyboard has, not only for 240×135. A
+  picture made for another size is never sent. Live cards still need a
+  240×135 screen.
 - **Light effects on more keyboards:** many brands sell keyboards that work
   the same way inside. When Keymotion sees one it has no details for yet, you
   can try its built-in light effects and, on a keyboard with a screen, its

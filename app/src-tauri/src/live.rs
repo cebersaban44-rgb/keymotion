@@ -855,6 +855,11 @@ impl LiveHandle {
         if self.rt.lock().is_ok_and(|rt| quieted(&rt)) {
             return;
         }
+        // A keyboard without a screen of the cards' size: they wait for one
+        // that has it, and nothing is charged or written.
+        if !device.takes_cards() {
+            return;
+        }
         if self.restore(device) {
             self.wake();
             return;

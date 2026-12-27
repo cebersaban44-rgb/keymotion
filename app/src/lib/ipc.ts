@@ -68,6 +68,7 @@ import type { InboxState } from "../bindings/InboxState";
 import { settingsShow } from "./inboxRules";
 // Generated from Rust by `cargo test` (dto.rs export_mock_geometry).
 import ak980Geometry from "../bindings/geometry-ajazz-ak980-pro.json";
+import f75Geometry from "../bindings/geometry-aula-f75-max.json";
 import v2ProGeometry from "../bindings/geometry-ajazz-ak980-v2-pro.json";
 import mockKeymapCatalog from "../bindings/keymap-catalog.json";
 import mockCatalog from "../bindings/lighting-catalog.json";
@@ -1795,6 +1796,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
         }
         if (!f.connections.includes(kb.connection)) return "connection";
         if (!kb.geometry && kb.connection === "usb" && (f.id === "mirror" || f.writes.includes("live"))) return "unsupported";
+        if (f.id === "screen.live" && (kb.screen?.width !== 240 || kb.screen.height !== 135)) return "unsupported";
       } else if (kb.connection !== "usb" && f.writes.length > 0) {
         return "connection";
       }
@@ -1849,6 +1851,42 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         bleConnected: false,
         battery: null,
         geometry: null,
+        featureStates: [],
+      },
+    ];
+  }
+  // `?mock=listed`: a keyboard with another screen (AULA F75 Max, 128×128;
+  // `&panel=160x96` for another size).
+  if (mode === "listed") {
+    const [width, height] = (new URLSearchParams(location.search).get("panel") ?? "128x128").split("x").map(Number) as [number, number];
+    const features: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
+    return [
+      {
+        key: "aula-f75-max:Usb",
+        modelId: "aula-f75-max",
+        protocol: "sonix-ff13",
+        recordId: "aula-f75-max",
+        limits: { ...FF13_LIMITS, screen: { ...FF13_LIMITS.screen, maxFrames: 255, provenFrames: 0 } },
+        batteryOverUsb: false,
+        modelName: "AULA F75 Max",
+        vendor: "AULA",
+        layout: "75",
+        keyCount: 80,
+        hasKnob: true,
+        hasSideLight: false,
+        screen: { width, height, verified: false },
+        connection: "usb",
+        product: "AULA F75Max",
+        firmware: "1.10",
+        features,
+        modes: [{ connection: "usb", features, verified: false }],
+        hasCommandChannel: true,
+        hasDisplayChannel: true,
+        bleName: null,
+        bleAddress: null,
+        bleConnected: false,
+        battery: null,
+        geometry: f75Geometry as GeometryInfo,
         featureStates: [],
       },
     ];

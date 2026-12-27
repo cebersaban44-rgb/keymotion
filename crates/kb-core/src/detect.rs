@@ -1793,7 +1793,9 @@ mod tests {
         assert_eq!((k.model.name.as_str(), k.protocol()), ("AKS075", Protocol::SonixFf13));
         assert!(!k.model.tested(), "every way of writing starts locked");
         assert!(k.capabilities().contains(&Capability::PerKeyRgb), "its keys are known");
-        assert!(!k.capabilities().contains(&Capability::Screen), "its screen has another size");
+        assert!(k.capabilities().contains(&Capability::Screen), "its screen's size is known");
+        let screen = k.model.screen.as_ref().unwrap();
+        assert_eq!((screen.width, screen.height, screen.max_frames), (128, 128, Some(255)));
         assert_eq!(k.record_id(), k.model.id);
     }
 }

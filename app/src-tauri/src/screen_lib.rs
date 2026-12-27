@@ -12,7 +12,7 @@
 
 use crate::dto::{LiveItem, LiveRestore, ScreenIncomplete, ScreenItem, ScreenItemKind, ScreenLimits, ScreenState};
 use crate::live::LiveStored;
-use kb_protocol::sonix::screen::{self, from_blob, ScreenAnimation};
+use kb_protocol::sonix::screen::{self, from_blob_on, Panel, ScreenAnimation};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -321,6 +321,8 @@ impl ScreenLibrary {
             pages: anim.pages() as u32,
             created_ms: now_ms(),
             uploaded_ms: None,
+            width: anim.panel().width as u32,
+            height: anim.panel().height as u32,
         };
         self.index.items.push(item.clone());
         self.save_index()?;
@@ -330,7 +332,13 @@ impl ScreenLibrary {
     /// The stored data, validated again on the way out.
     pub fn animation(&self, id: &str) -> Result<ScreenAnimation, String> {
         let data = self.data(id)?;
-        from_blob(&data).map_err(|e| e.to_string())
+        from_blob_on(self.panel(id), &data).map_err(|e| e.to_string())
+    }
+
+    /// The size of an item's frames. Live cards are drawn for the AK980
+    /// PRO's screen.
+    pub fn panel(&self, id: &str) -> Panel {
+        self.index.items.iter().find(|i| i.id == id).and_then(ScreenItem::panel).unwrap_or(Panel::AK980)
     }
 
     /// Raw stored data (header + frames), optionally only the first frames.

@@ -12,9 +12,7 @@
 //! index, in both families (`keys` in the file); what differs is which keys
 //! a keyboard has and where they are.
 
-use crate::{
-    Capability, ConnectionKind, Geometry, KeySpec, ModeSpec, Model, ModelError, Protocol, ScreenSpec, FULL_SCREEN,
-};
+use crate::{Capability, ConnectionKind, Geometry, KeySpec, ModeSpec, Model, ModelError, Protocol, ScreenSpec};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -120,11 +118,8 @@ fn model(b: Board, layouts: &[Arc<Geometry>]) -> Result<Model, ModelError> {
     if !b.magnetic {
         capabilities.extend([Capability::Keymap, Capability::Macros]);
     }
-    if let Some((width, height, _)) = b.screen {
-        capabilities.push(Capability::Clock);
-        if (width, height) == FULL_SCREEN {
-            capabilities.push(Capability::Screen);
-        }
+    if b.screen.is_some() {
+        capabilities.extend([Capability::Clock, Capability::Screen]);
     }
     let modes = b
         .ids

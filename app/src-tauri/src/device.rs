@@ -50,7 +50,7 @@ use kb_core::receiver::Request as RxRequest;
 use kb_devices::{ConnectionKind, ModeSpec, Model, Protocol};
 use kb_features::{FeatureId, Reason, UnlockStep};
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
-use kb_protocol::sonix::screen::ScreenAnimation;
+use kb_protocol::sonix::screen::{Panel, ScreenAnimation};
 use kb_protocol::sonix::{EffectSettings, Rgb};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -88,6 +88,8 @@ const SCREEN_PROGRESS_EVERY: Duration = Duration::from_millis(150);
 /// Error when a request needs the cable. English, like every backend error;
 /// the UI shows its own text for it (lib/errors.ts).
 const NO_USB: &str = "no keyboard on the USB cable";
+/// A picture made for another keyboard's screen: nothing is written.
+const ERR_OTHER_SCREEN: &str = "the picture is for a screen of another size";
 /// A keyboard backup that is not of the keyboard on the cable (another
 /// keyboard, another firmware, or none there).
 pub const ERR_BACKUP_OTHER_KEYBOARD: &str = "the backup is not of the keyboard on the USB cable";
@@ -1303,6 +1305,14 @@ impl DeviceHandle {
             .map(|k| k.record_id.clone())
     }
 
+    /// Whether the keyboard on the cable has the screen the live cards are
+    /// drawn for. True without one: the card waits for the cable.
+    pub fn takes_cards(&self) -> bool {
+        let Ok(snap) = self.snapshot.lock() else { return true };
+        let usb = snap.keyboards.iter().find(|k| k.connection == crate::dto::Connection::Usb && k.has_command_channel);
+        usb.is_none_or(|k| k.screen.as_ref().is_some_and(crate::catch::card_size))
+    }
+
     /// Send a request carrying a reply channel and wait for the answer.
     pub fn call<T>(&self, make: impl FnOnce(Reply<T>) -> Request) -> Result<T, String> {
         self.call_waiting(Duration::from_secs(20), make)
@@ -2191,6 +2201,12 @@ impl Actor {
         };
         if let Err(e) = self.may_write() {
             return fail(record_id, false, e);
+        }
+        // The page never offers it; the keyboard would show stripes.
+        let own = self.usb.as_ref().and_then(|k| k.model.screen.as_ref()).and_then(|s| Panel::new(s.width, s.height));
+        if own != Some(anim.panel()) {
+            tracing::warn!(label = id, "screen upload refused: a picture of another size");
+            return fail(record_id, false, ERR_OTHER_SCREEN.into());
         }
         // The clock page guard and the "incomplete" mark (lib.rs
         // `screen_journal`): every upload passes here, and may stop here.

@@ -494,6 +494,26 @@ pub struct KeyboardLimits {
     pub key_actions: KeyActionSupport,
 }
 
+impl KeyboardLimits {
+    /// Kept to the screen this keyboard has: the maker's own frame limit,
+    /// and what fits an upload of its size. Nothing is proven on a screen of
+    /// another size than the AK980 PRO's.
+    pub fn on_screen(mut self, screen: Option<&kb_devices::ScreenSpec>) -> Self {
+        use kb_protocol::sonix::screen::Panel;
+        let Some(spec) = screen else { return self };
+        let Some(panel) = Panel::new(spec.width, spec.height) else { return self };
+        let fit = panel.max_frames() as u32;
+        let own = spec.max_frames.map_or(fit, u32::from).min(fit);
+        // The "AA" family's own report can only lower it.
+        self.screen.max_frames =
+            if panel == Panel::AK980 || self.screen.proven_frames == 0 { self.screen.max_frames.min(own) } else { own };
+        if panel != Panel::AK980 {
+            self.screen.proven_frames = 0;
+        }
+        self
+    }
+}
+
 /// Whether the battery charges, as the keyboard reports it. Only what is
 /// known: the "AA" device information's charge status 1. Its other values
 /// (2 on the cable with a full battery, 0 over the receiver) mean nothing
@@ -782,7 +802,7 @@ impl KeyboardInfo {
             model_id: m.id.clone(),
             protocol: protocol.into(),
             record_id: k.record_id(),
-            limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref()),
+            limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref()).on_screen(m.screen.as_ref()),
             battery_over_usb: crate::driver::family::battery_over_usb(protocol),
             device,
             aa_status: None,
@@ -1826,6 +1846,27 @@ pub struct ScreenItem {
     pub created_ms: f64,
     /// Last upload the keyboard confirmed; `null` when never uploaded.
     pub uploaded_ms: Option<f64>,
+    /// The size of its frames: it goes to a screen of this size only.
+    #[serde(default = "ak980_width")]
+    pub width: u32,
+    #[serde(default = "ak980_height")]
+    pub height: u32,
+}
+
+/// Libraries from before other screen sizes hold 240×135 pictures.
+fn ak980_width() -> u32 {
+    kb_protocol::sonix::screen::WIDTH as u32
+}
+
+fn ak980_height() -> u32 {
+    kb_protocol::sonix::screen::HEIGHT as u32
+}
+
+impl ScreenItem {
+    /// The panel its frames are for.
+    pub fn panel(&self) -> Option<kb_protocol::sonix::screen::Panel> {
+        kb_protocol::sonix::screen::Panel::new(self.width, self.height)
+    }
 }
 
 /// The panel and upload limits (kb-protocol `screen`). The frame limits

@@ -30,7 +30,7 @@ pid = 0x800A
 product_is = ["AULA F75Max"]
 command_usage_page = 0xFF13
 display_usage_page = 0xFF68
-capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "clock"]
+capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"]
 verified = false
 
 # Key units, from the places in the driver's own drawing. `led` is the light and

@@ -200,7 +200,9 @@ export function KeyboardView({
       )}
       {g.screen && (
         <div className="kb-screen" style={at(g.screen.x + 0.06, g.screen.y + 0.06, g.screen.w - 0.12, g.screen.h - 0.12)}>
-          {!compact && <MiniScreen battery={battery ?? null} connection={connection} />}
+          {/* The AK980's wide window only: what another keyboard's screen
+              shows is not known, so it stays dark. */}
+          {!compact && g.screen.w >= 2.5 * g.screen.h && <MiniScreen battery={battery ?? null} connection={connection} />}
         </div>
       )}
       {g.knob && (

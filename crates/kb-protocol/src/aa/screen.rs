@@ -4,12 +4,12 @@
 //! `AA 50 IDX_LO IDX_HI TOTAL_LO TOTAL_HI 50 06` and 4096 bytes of the blob.
 //! Blob: a 256-byte header filled with `FF`, B[0] = frame count N, B[1..N]
 //! the delays of frames 0..N−2 in 2 ms units, B[N] = 0; then the frames,
-//! 240×135 RGB565 little-endian, no padding between them; the last packet
+//! RGB565 little-endian of the panel's size, no padding between them; the last packet
 //! is zero-padded. Every packet is answered `55 41 00 01` on FF67, but FF67
 //! answers anything that way: the answer is no proof.
 //!
 //! The image comes from the "04 xx" family's validated
-//! [`ScreenAnimation`] (1–140 frames, 240×135, delays 1–254).
+//! [`ScreenAnimation`] (here 1–140 frames, delays 1–254).
 
 use super::info::DeviceInfo;
 use crate::sonix::screen::{ScreenAnimation, FRAME_BYTES};
@@ -70,7 +70,7 @@ pub fn blob_header(delays: &[u8]) -> [u8; BLOB_HEADER] {
 pub fn blob(anim: &ScreenAnimation) -> Vec<u8> {
     let frames = anim.frames();
     let delays: Vec<u8> = frames.iter().map(|(_, d)| *d).collect();
-    let mut out = Vec::with_capacity(BLOB_HEADER + frames.len() * FRAME_BYTES);
+    let mut out = Vec::with_capacity(BLOB_HEADER + frames.len() * anim.panel().frame_bytes());
     out.extend_from_slice(&blob_header(&delays));
     for (frame, _) in frames {
         for &p in frame.pixels() {
@@ -80,7 +80,7 @@ pub fn blob(anim: &ScreenAnimation) -> Vec<u8> {
     out
 }
 
-/// Packets an upload of `frames` frames takes.
+/// Packets a 240×135 upload of `frames` frames takes.
 pub const fn packets_for(frames: usize) -> usize {
     (BLOB_HEADER + FRAME_BYTES * frames).div_ceil(PAYLOAD)
 }

@@ -10,8 +10,21 @@ import type { ScreenState } from "../bindings/ScreenState";
 import type { ScreenFrameLimits } from "../bindings/ScreenFrameLimits";
 import { keymotionAnimation } from "./bootAnimation";
 import { flashWrite, inTauri, invoke, listen, mockAa } from "./ipc";
-import { FRAME_PIXELS, HEADER_LEN, MAX_FRAMES, PAGE_MS, PROVEN_FRAMES, pagesFor, toBlob, type Prepared } from "./screenImport";
-import { useActiveKeyboard } from "./store";
+import {
+  FRAME_PIXELS,
+  H,
+  HEADER_LEN,
+  MAX_FRAMES,
+  PAGE_MS,
+  PROVEN_FRAMES,
+  W,
+  isCardPanel,
+  pagesFor,
+  setPanel,
+  toBlob,
+  type Prepared,
+} from "./screenImport";
+import { useActiveKeyboard, useApp } from "./store";
 
 // ------------------------------------------------------------------- ipc
 
@@ -109,7 +122,7 @@ function mockFactoryItem(): ScreenItem {
   const frame = new Uint16Array(FRAME_PIXELS).fill(0x10a6);
   frame.fill(0xffff, FRAME_PIXELS / 2 - 240 * 4, FRAME_PIXELS / 2 + 240 * 4);
   mock.data.set(id, toBlob({ frames: [frame], delaysMs: [100], name: "", kind: "image" }));
-  return { id, name: "AJAZZ factory animation", kind: "factory", frames: 135, loopMs: 13_500, pages: 2136, createdMs: 0, uploadedMs: null };
+  return { id, name: "AJAZZ factory animation", kind: "factory", frames: 135, loopMs: 13_500, pages: 2136, createdMs: 0, uploadedMs: null, width: 240, height: 135 };
 }
 
 /** Browser preview: no factory backup and nothing uploaded yet (the live
@@ -170,13 +183,15 @@ export async function addToLibrary(p: Prepared, kind: ScreenItemKind = p.kind): 
       pages: pagesFor(p.frames.length),
       createdMs: Date.now(),
       uploadedMs: null,
+      width: W,
+      height: H,
     };
     mock.items.push(item);
     mock.data.set(id, blob);
     return item;
   }
   return invoke<ScreenItem>("screen_add", blob, {
-    headers: { "x-name": encodeURIComponent(p.name), "x-kind": kind },
+    headers: { "x-name": encodeURIComponent(p.name), "x-kind": kind, "x-size": `${W}x${H}` },
   });
 }
 
@@ -274,6 +289,10 @@ export async function cancelUpload(id: string): Promise<boolean> {
   return invoke<boolean>("screen_upload_cancel", { id });
 }
 
+/** Whether the screen page's facts about pages, Fn+Home and the factory
+ *  animation hold: they were measured on the AK980. */
+export const isAk980 = (modelId: string) => modelId.startsWith("ajazz-ak980");
+
 /** The "04 xx" family's screen limits, while no keyboard says otherwise. */
 const FF13_SCREEN: ScreenFrameLimits = { maxFrames: MAX_FRAMES, provenFrames: PROVEN_FRAMES, pageMs: PAGE_MS };
 
@@ -336,6 +355,14 @@ interface ScreenStore {
   remove: (id: string) => Promise<void>;
 }
 
+/** The library as the keyboard with `recordId` can use it: the pictures of
+ *  its screen's size. The others stay in the library for the keyboard they
+ *  were made for. */
+function forKeyboard(recordId: string, state: ScreenState): ScreenState {
+  setPanel(useApp.getState().keyboards.find((k) => k.recordId === recordId)?.screen);
+  return { ...state, items: state.items.filter((i) => i.width === W && i.height === H) };
+}
+
 let keymotionAdding = false;
 
 /** The built-in Keymotion animation is drawn and stored once: a new
@@ -346,7 +373,7 @@ async function addKeymotion() {
   try {
     await addToLibrary(await keymotionAnimation(), "keymotion");
     const recordId = useScreen.getState().recordId;
-    if (recordId) useScreen.setState({ state: await getScreenState(recordId) });
+    if (recordId) useScreen.setState({ state: forKeyboard(recordId, await getScreenState(recordId)) });
   } catch (e) {
     console.error(e);
     // Tried again on the next load.
@@ -374,21 +401,22 @@ export const useScreen = create<ScreenStore>((set, get) => ({
   backupFromDriver: async () => {
     const recordId = get().recordId;
     if (!recordId) return;
-    set({ state: await backupFromDriver(recordId) });
+    set({ state: forKeyboard(recordId, await backupFromDriver(recordId)) });
   },
   load: async (recordId) => {
-    const state = await getScreenState(recordId);
+    const state = forKeyboard(recordId, await getScreenState(recordId));
     set({ recordId, state });
-    if (!state.items.some((i) => i.kind === "keymotion")) void addKeymotion();
+    // Keymotion's own animation is drawn for the AK980 PRO's screen.
+    if (isCardPanel() && !state.items.some((i) => i.kind === "keymotion")) void addKeymotion();
   },
   ackClockPage: async () => {
     const recordId = get().recordId;
-    if (recordId) set({ state: await ackClockPage(recordId) });
+    if (recordId) set({ state: forKeyboard(recordId, await ackClockPage(recordId)) });
   },
   add: async (p) => {
     const item = await addToLibrary(p);
     const recordId = get().recordId;
-    if (recordId) set({ state: await getScreenState(recordId) });
+    if (recordId) set({ state: forKeyboard(recordId, await getScreenState(recordId)) });
     return item;
   },
   uploadToKeyboard: async (item, origin) => {
@@ -401,10 +429,10 @@ export const useScreen = create<ScreenStore>((set, get) => ({
       const state = await uploadItem(recordId, item.id, (p) =>
         set((s) => (s.upload ? { upload: { ...s.upload, done: p.done, total: p.total } } : {})),
       );
-      set({ state });
+      set({ state: forKeyboard(recordId, state) });
     } catch (e) {
       // The count of uploads may have changed even when it failed.
-      getScreenState(recordId).then((state) => set({ state }), console.error);
+      getScreenState(recordId).then((state) => set({ state: forKeyboard(recordId, state) }), console.error);
       throw e;
     } finally {
       set({ upload: null, running: null });
@@ -413,10 +441,10 @@ export const useScreen = create<ScreenStore>((set, get) => ({
   },
   rename: async (id, name) => {
     const recordId = get().recordId;
-    if (recordId) set({ state: await renameItem(recordId, id, name) });
+    if (recordId) set({ state: forKeyboard(recordId, await renameItem(recordId, id, name)) });
   },
   remove: async (id) => {
     const recordId = get().recordId;
-    if (recordId) set({ state: await removeItem(recordId, id) });
+    if (recordId) set({ state: forKeyboard(recordId, await removeItem(recordId, id)) });
   },
 }));

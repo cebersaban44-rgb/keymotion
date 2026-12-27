@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { ScreenItem } from "../bindings/ScreenItem";
 import { percent, useT, type MessageKey } from "../lib/i18n";
-import { builtIn, useScreen, useScreenLimits } from "../lib/screen";
-import { openSource, uploadSeconds, type Source } from "../lib/screenImport";
+import { featureReason } from "../lib/features";
+import { builtIn, isAk980, useScreen, useScreenLimits } from "../lib/screen";
+import { H, W, openSource, uploadSeconds, type Source } from "../lib/screenImport";
 import { ConnectionNote } from "../components/ConnectionNote";
 import { InfoBar, Tabs } from "../components/controls";
 import { ErrorText } from "../components/ErrorText";
@@ -82,13 +83,25 @@ export function Screen({ kb }: { kb: KeyboardInfo }) {
       {!usb && <ConnectionNote kb={kb} feature="screen.picture" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("sc.needsUsb")} data="usb" />} />}
       <KeyboardNotices kb={kb} />
 
-      <KeyboardScreens usb={usb} aa={usb && kb.protocol === "ajazz-aa"} />
+      <KeyboardScreens usb={usb} aa={usb && kb.protocol === "ajazz-aa"} known={isAk980(kb.modelId)} />
 
       {/* Kept mounted on other tabs, so a visual being made is not lost. */}
       <div className={tab === "visuals" ? "flex flex-col gap-5" : "hidden"}>
         <Library kb={kb} usb={usb} loaded={loaded} />
       </div>
-      {tab === "live" && <LivePanel usb={usb} quitClock={kb.protocol === "sonix-ff13"} />}
+      {tab === "live" &&
+        (featureReason(kb, "screen.live") === "unsupported" && kb.screen ? (
+          <InfoBar
+            tone="info"
+            icon={<Radio size={20} strokeWidth={1.6} />}
+            title={t("sc.live.otherPanel")}
+            data="live-other-panel"
+          >
+            {t("sc.live.otherPanel.body", { size: `${kb.screen.width}×${kb.screen.height}` })}
+          </InfoBar>
+        ) : (
+          <LivePanel usb={usb} quitClock={kb.protocol === "sonix-ff13"} />
+        ))}
     </div>
   );
 }
@@ -200,7 +213,7 @@ function Panel({
 /** The keyboard's two pages. On a keyboard of AJAZZ's "AA" family an
  *  upload may replace the clock page too (plan K-13): its lines say so
  *  instead of "the clock page always stays". */
-function KeyboardScreens({ usb, aa }: { usb: boolean; aa: boolean }) {
+function KeyboardScreens({ usb, aa, known }: { usb: boolean; aa: boolean; known: boolean }) {
   const t = useT();
   const state = useScreen((s) => s.state);
   const gif = useGifPage();
@@ -212,9 +225,11 @@ function KeyboardScreens({ usb, aa }: { usb: boolean; aa: boolean }) {
         <GifPicture gif={gif} />
       </Panel>
       <div className="flex min-w-0 flex-col gap-4">
-        <Panel label={t("sc.page.home")} sub={t(aa ? "sc.page.home.sub.aa" : "sc.page.home.sub")} className="max-w-[256px]">
-          <ClockPage />
-        </Panel>
+        {known && (
+          <Panel label={t("sc.page.home")} sub={t(aa ? "sc.page.home.sub.aa" : "sc.page.home.sub")} className="max-w-[256px]">
+            <ClockPage />
+          </Panel>
+        )}
         <div className="flex flex-col gap-2.5 text-[13px] text-ink-2">
           <IncompleteLine usb={usb} />
           {waiting && (
@@ -230,7 +245,7 @@ function KeyboardScreens({ usb, aa }: { usb: boolean; aa: boolean }) {
           )}
           <p className="flex gap-2">
             <Info size={14} className="mt-0.5 shrink-0 text-signal" />
-            <span>{t(aa ? "sc.pages.note.aa" : "sc.pages.note")}</span>
+            <span>{t(!known ? "sc.pages.new" : aa ? "sc.pages.note.aa" : "sc.pages.note")}</span>
           </p>
           {aa ? (
             <p className="flex gap-2" data-clock-page-note>
@@ -238,12 +253,14 @@ function KeyboardScreens({ usb, aa }: { usb: boolean; aa: boolean }) {
               <span>{t("sc.pages.aa")}</span>
             </p>
           ) : (
-            <p className="flex gap-2">
-              <Check size={14} className="mt-0.5 shrink-0 text-ok" />
-              <span>{t("sc.pages.safe")}</span>
-            </p>
+            known && (
+              <p className="flex gap-2">
+                <Check size={14} className="mt-0.5 shrink-0 text-ok" />
+                <span>{t("sc.pages.safe")}</span>
+              </p>
+            )
           )}
-          <FactoryLine />
+          {known && <FactoryLine />}
         </div>
       </div>
     </section>
@@ -593,7 +610,7 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
         )}
       </div>
       <p className="mt-2.5 mb-3.5 text-[12px] text-ink-2">
-        {t("sc.library.note")} {t("sc.src.body")}
+        {t("sc.library.note")} {t("sc.src.body", { size: `${W}×${H}`, frames: screen.maxFrames })}
       </p>
 
       {openError && (
