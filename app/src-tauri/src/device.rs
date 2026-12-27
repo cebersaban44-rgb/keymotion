@@ -4535,17 +4535,17 @@ mod tests {
             let unsupported = a.shared.lock().unwrap().unsupported.clone();
             assert_eq!(unsupported.len(), 1);
             let u = &unsupported[0];
-            assert_eq!(
-                (u.id.as_str(), u.ajazz_name.as_deref(), u.firmware.as_str()),
-                ("0C45:8047:usb", None, "1.19")
-            );
+            assert_eq!((u.id.as_str(), u.ajazz_name.as_deref(), u.firmware.as_str()), ("0C45:8047:usb", None, "1.19"));
             assert!(u.aa_shaped && u.ajazz && !u.receiver && u.identity.is_none());
             assert_eq!(sim.state().packets.len(), 0, "nothing is sent to it by itself");
             let notes = a.shared.lock().unwrap().day_notes.clone();
             assert_eq!(notes.keyboard, crate::usage::tally::Keyboard::Unknown);
             assert_eq!(notes.unsupported, ["0C45:8047"]);
             assert!(
-                notes.seen.iter().any(|v| v.starts_with("unknown/0C45:8047/1.19/usb/") && v.ends_with("AJAZZ_TEST_BOARD")),
+                notes
+                    .seen
+                    .iter()
+                    .any(|v| v.starts_with("unknown/0C45:8047/1.19/usb/") && v.ends_with("AJAZZ_TEST_BOARD")),
                 "{:?}",
                 notes.seen
             );
