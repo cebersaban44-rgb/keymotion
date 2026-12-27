@@ -23,15 +23,23 @@ headers and IPs are not kept.
 
 Every hour (`7 * * * *`) the Worker:
 
-1. Opens an issue in the private `keymotion-inbox` repository for each new
-   report. A report of a problem that already has an open issue (same kind,
-   keyboard and error key or fingerprint) becomes a comment on that issue.
-   At most 50 new issues a day; the rest wait for the next day. The e-mail
-   address stays in D1; the issue only says whether there is one.
+1. Puts each new report in a comment on its issue in the private
+   `keymotion-inbox` repository, and opens the issue when there is none yet.
+   Problems and crashes share an issue by kind, keyboard and error key.
+   Reports about a keyboard ("Send details", the test guide's results) share
+   one by the keyboard's fingerprint alone, whatever name the user typed;
+   without a fingerprint each opens its own. At most 50 new issues a day; the
+   rest wait for the next day. The e-mail address stays in D1; the comment
+   only says whether there is one.
 2. Takes our replies from those issues into D1, where the app reads them.
    Only comments by the repository's owner count:
-   - `/cevap <text>`: a reply.
-   - `/cozuldu <version> <text>`: solved in that version; the app offers the update.
+   - `/cevap #<report> <text>`: a reply to that report.
+   - `/cevap-hepsi <text>`: a reply to every report on the issue.
+   - `/cozuldu #<report> <version> <text>`, `/cozuldu-hepsi <version> <text>`:
+     solved in that version; the app offers the update.
+
+   Without `#<report>` or `-hepsi`, a command counts only on an issue with a
+   single report.
 3. Deletes what the privacy policy says isn't kept: reports after 180 days
    (30 days once solved), an e-mail address 90 days after the last message,
    survey answers 365 days after they were first given, and counters after

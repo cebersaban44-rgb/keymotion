@@ -78,10 +78,34 @@ interface ReportRow {
   notify_supported: number;
 }
 
-/** Reports of the same problem share this: kind, model, and the error key (problem, crash) or fingerprint. */
+/** Reports about a problem in the app; every other kind is about a keyboard
+ *  ("Send details", the test guide's results). */
+const PROBLEM_KINDS = ["problem", "crash"];
+
+/** Reports that belong on one issue share this. A problem: kind, model and
+ *  error key. A keyboard: its fingerprint alone, since the model is the name
+ *  the user typed, and two people name the same keyboard differently. */
 export function groupKey(r: { kind: string; fingerprint?: string | null; error_key?: string | null; model?: string | null }): string | null {
-  const what = r.kind === "problem" || r.kind === "crash" ? r.error_key : r.fingerprint;
-  return what ? `${r.kind}:${r.model ?? "-"}:${what}` : null;
+  if (PROBLEM_KINDS.includes(r.kind)) return r.error_key ? `${r.kind}:${r.model ?? "-"}:${r.error_key}` : null;
+  return r.fingerprint ? `keyboard:${r.fingerprint}` : null;
+}
+
+/** The open issue of the report's group, if there is one. A keyboard's is
+ *  looked up by the fingerprint column, not the key: rows from before
+ *  1.4.1 have the kind and the typed name in theirs
+ *  (`unsupported:AF82:<fingerprint>`). A row without a key was taken out of
+ *  its group because its issue is gone. */
+async function groupIssue(db: D1Database, r: ReportRow): Promise<number | undefined> {
+  const key = groupKey(r);
+  if (!key) return undefined;
+  const [same, value] = PROBLEM_KINDS.includes(r.kind)
+    ? ["group_key = ?1", key]
+    : ["fingerprint = ?1 AND group_key IS NOT NULL AND kind NOT IN ('problem', 'crash')", r.fingerprint];
+  const row = await db
+    .prepare(`SELECT issue_number FROM reports WHERE ${same} AND issue_number > 0 AND status != 'solved' ORDER BY id DESC LIMIT 1`)
+    .bind(value)
+    .first<{ issue_number: number }>();
+  return row?.issue_number;
 }
 
 /** A short text safe in a title or a table cell: one line, no mentions, no markdown that links, embeds or breaks the table. */
@@ -117,6 +141,8 @@ export const ISSUE_BODY = [
 export function reportComment(r: ReportRow): string {
   const rows: [string, string][] = [
     ["Report", `#${r.id} · ${r.created_at}`],
+    // The issue's title and labels are its first report's; a keyboard's issue takes every kind.
+    ["Kind", r.kind],
     ["Device", r.device],
     ["Keymotion", `${clean(r.app_version, 32)} (${r.channel}) · ${r.locale}${r.country ? ` · ${clean(r.country, 4)}` : ""}`],
     ["Keyboard", [clean(r.model, 80), r.firmware ? `firmware ${clean(r.firmware, 40)}` : ""].filter(Boolean).join(" · ") || "-"],
@@ -200,15 +226,9 @@ export async function openIssues(db: D1Database, gh: GitHub, now = new Date()): 
   let comments = 0;
   let failed = 0;
   for (const r of results) {
+    let number: number | undefined;
     try {
-      const key = groupKey(r);
-      const existing = key
-        ? await db
-            .prepare("SELECT issue_number FROM reports WHERE group_key = ?1 AND issue_number > 0 AND status != 'solved' ORDER BY id DESC LIMIT 1")
-            .bind(key)
-            .first<{ issue_number: number }>()
-        : null;
-      let number = existing?.issue_number;
+      number = await groupIssue(db, r);
       if (!number) {
         if ((await issuesToday(db, now)) >= ISSUES_PER_DAY) continue;
         number = await gh.createIssue(issueTitle(r), ISSUE_BODY, labels(r));
@@ -223,7 +243,7 @@ export async function openIssues(db: D1Database, gh: GitHub, now = new Date()): 
       const commentId = await gh.comment(number, reportComment(r));
       const saved = await db
         .prepare("UPDATE reports SET issue_number = ?1, group_key = ?2, comment_id = ?3 WHERE id = ?4")
-        .bind(number, key, commentId, r.id)
+        .bind(number, groupKey(r), commentId, r.id)
         .run();
       // "Delete my data" took the report while it was on its way: its
       // comment goes straight away (the issue keeps only the neutral body).
@@ -232,9 +252,11 @@ export async function openIssues(db: D1Database, gh: GitHub, now = new Date()): 
       failed++;
       await noteFailure(db, "forward", e, now);
       if (gone(e)) {
-        // Its issue was deleted: the group's next report opens a new one, so
-        // the next try differs and this one isn't counted.
-        await db.prepare("UPDATE reports SET group_key = NULL WHERE group_key = ?1 AND issue_number > 0").bind(groupKey(r)).run();
+        // Its issue was deleted: the group's next report opens a new one (or
+        // goes onto another of the group's), so the next try differs and
+        // this one isn't counted. By the issue, not the key: a keyboard's
+        // older rows have a key of another form.
+        await db.prepare("UPDATE reports SET group_key = NULL WHERE issue_number = ?1").bind(number ?? 0).run();
       } else if (!passing(e)) {
         // GitHub refuses this report itself (a 422, say): left out after MAX_ATTEMPTS.
         await db.prepare("UPDATE reports SET attempts = attempts + 1 WHERE id = ?1").bind(r.id).run();
