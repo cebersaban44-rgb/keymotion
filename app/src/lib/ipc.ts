@@ -875,10 +875,10 @@ const MOCK_AK980: Record<string, { id: string; release: string; pages: string[] 
   "old-8009": { id: "0C45:8009:usb", release: "0106", pages: ["0001", "000C", "FF13"] },
 };
 /** `?mock=family`: a keyboard without a model file of a command family
- *  Keymotion knows (an AULA F75 Max on the cable, as its owners reported it,
+ *  Keymotion knows (an AULA S75 Pro on the cable, as its owner reported it,
  *  December 2026); `&noclock`: one without a screen. */
 const MOCK_FAMILY: UnsupportedKeyboard[] = [
-  mockUnsupported("0C45:800A:usb", "AULA F75Max", { family: true, ajazz: false, fingerprint: "f".repeat(64) }),
+  mockUnsupported("0C45:800A:usb", "AULA-S75Pro", { family: true, ajazz: false, fingerprint: "f".repeat(64) }),
 ];
 const mockFamily = () => new URLSearchParams(location.search).get("mock") === "family";
 const mockAk980 = () => MOCK_AK980[new URLSearchParams(location.search).get("mock") ?? ""];
@@ -1824,13 +1824,13 @@ function mockKeyboardsBare(): KeyboardInfo[] {
     const features: KeyboardInfo["features"] = new URLSearchParams(location.search).has("noclock") ? ["lighting"] : ["lighting", "clock"];
     return [
       {
-        key: "family-0c45-800a-aula-f75max:Usb",
-        modelId: "family-0c45-800a-aula-f75max",
+        key: "family-0c45-800a-aula-s75pro:Usb",
+        modelId: "family-0c45-800a-aula-s75pro",
         protocol: "sonix-ff13",
-        recordId: "family-0c45-800a-aula-f75max",
+        recordId: "family-0c45-800a-aula-s75pro",
         limits: FF13_LIMITS,
         batteryOverUsb: false,
-        modelName: "AULA F75Max",
+        modelName: "AULA-S75Pro",
         vendor: "",
         layout: "",
         keyCount: 0,
@@ -1838,7 +1838,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         hasSideLight: false,
         screen: null,
         connection: "usb",
-        product: "AULA F75Max",
+        product: "AULA-S75Pro",
         firmware: "1.09",
         features,
         modes: [{ connection: "usb", features, verified: false }],

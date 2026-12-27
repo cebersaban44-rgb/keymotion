@@ -503,7 +503,7 @@ impl GaugesHandle {
 /// The catalogue's first model, for the page's preview without a keyboard.
 fn fallback_keys() -> Option<Arc<Keys>> {
     static KEYS: OnceLock<Option<Arc<Keys>>> = OnceLock::new();
-    KEYS.get_or_init(|| kb_devices::catalogue().ok().and_then(|c| c.first()).map(|m| Arc::new(Keys::of(m)))).clone()
+    KEYS.get_or_init(|| kb_devices::reference().map(|m| Arc::new(Keys::of(m)))).clone()
 }
 
 #[cfg(test)]

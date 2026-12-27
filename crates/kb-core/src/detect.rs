@@ -1699,26 +1699,26 @@ mod tests {
 
     #[test]
     fn a_family_board_without_a_model_file_is_driven_by_its_own_model() {
-        // An AULA F75 Max, from its owners' reports, December 2026.
-        let f75 = |name: &str| {
+        // An AULA S75 Pro, from its owner's report, December 2026.
+        let s75 = |name: &str| {
             [(0x0001, 0x0006), (0x000C, 0x0001), (0xFF13, 0x0001), (0xFF68, 0x0061)]
                 .map(|(page, usage)| collection(0x800A, page, usage, name))
         };
-        let found = classify(&f75("AULA F75Max"), &[], descriptors(FF13, FF68));
+        let found = classify(&s75("AULA-S75Pro"), &[], descriptors(FF13, FF68));
         assert_eq!(found.keyboards.len(), 1);
         let k = &found.keyboards[0];
-        assert_eq!((k.model.name.as_str(), k.connection), ("AULA F75Max", ConnectionKind::Usb));
+        assert_eq!((k.model.name.as_str(), k.connection), ("AULA-S75Pro", ConnectionKind::Usb));
         assert_eq!(k.protocol(), Protocol::SonixFf13);
         assert_eq!(k.command.as_ref().unwrap().usage_page, 0xFF13);
         assert!(k.display.is_none(), "its screen's size is not known: the channel is not used");
         assert_eq!(k.capabilities(), vec![Capability::Lighting, Capability::Clock]);
         assert!(!k.model.tested(), "every way of writing starts locked");
-        assert_eq!(k.record_id(), "family-0c45-800a-aula-f75max");
+        assert_eq!(k.record_id(), "family-0c45-800a-aula-s75pro");
         // Its details are still wanted.
         assert_eq!((found.unknown.len(), found.unknown[0].family), (1, true));
         assert_eq!(found.unknown[0].collections.len(), 4);
         // Without the screen channel, no clock.
-        let [keyboard, consumer, command, _] = f75("X87");
+        let [keyboard, consumer, command, _] = s75("X87");
         let found = classify(&[keyboard, consumer, command], &[], descriptors(FF13, FF68));
         assert_eq!(found.keyboards[0].capabilities(), vec![Capability::Lighting]);
         // A model file comes first.
@@ -1729,10 +1729,10 @@ mod tests {
     #[test]
     fn a_family_board_needs_its_layout_a_name_and_keys() {
         let board = |name: &str| [(0x0001, 0x0006), (0xFF13, 0x0001)].map(|(p, u)| collection(0x800A, p, u, name));
-        assert_eq!(classify(&board("AK820"), &[], descriptors(FF13, FF68)).keyboards.len(), 1);
+        assert_eq!(classify(&board("AKS075"), &[], descriptors(FF13, FF68)).keyboards.len(), 1);
         // Another layout, or one that cannot be read.
         for desc in [Some(hex("06 13 ff 09 01 a1 01 c0")), None] {
-            let found = classify(&board("AK820"), &[], |_| desc.clone());
+            let found = classify(&board("AKS075"), &[], |_| desc.clone());
             assert!(found.keyboards.is_empty());
             assert_eq!((found.unknown.len(), found.unknown[0].family), (1, false));
         }
@@ -1742,11 +1742,11 @@ mod tests {
             assert!(found.keyboards.is_empty(), "{nameless:?}");
         }
         // No keyboard collection.
-        let [_, command] = board("AK820");
+        let [_, command] = board("AKS075");
         assert!(classify(&[command], &[], descriptors(FF13, FF68)).keyboards.is_empty());
         // Two boards on the same ids: the first is driven, the other is
         // still asked about.
-        let two = [board("AK820"), board("KG991W USB keyboard")].concat();
+        let two = [board("AKS075"), board("KG991W USB keyboard")].concat();
         let found = classify(&two, &[], descriptors(FF13, FF68));
         assert_eq!(found.keyboards.len(), 1);
         assert_eq!(found.unknown.iter().map(|k| k.family).collect::<Vec<_>>().len(), 2);
@@ -1754,18 +1754,18 @@ mod tests {
 
     #[test]
     fn a_family_board_never_stops_the_keyboard_beside_it() {
-        let ak820 = [(0x0001, 0x0006), (0xFF13, 0x0001)].map(|(p, u)| collection(0x800A, p, u, "AK820"));
+        let aks075 = [(0x0001, 0x0006), (0xFF13, 0x0001)].map(|(p, u)| collection(0x800A, p, u, "AKS075"));
         // Beside an AK980 PRO: one keyboard on the cable, writes go on.
-        let both = [ak980_pro().to_vec(), ak820.to_vec()].concat();
+        let both = [ak980_pro().to_vec(), aks075.to_vec()].concat();
         let found = classify(&both, &[], descriptors(FF13, FF68));
         assert_eq!((found.keyboards.len(), wired_count(&found.keyboards)), (1, 1));
         assert_eq!(found.keyboards[0].model.id, "ajazz-ak980-pro");
         assert_eq!((found.unknown.len(), found.unknown[0].family), (1, false));
         // Two family boards: the first.
         let x87 = [(0x0001, 0x0006), (0xFF13, 0x0001)].map(|(p, u)| collection(0x8006, p, u, "X87"));
-        let found = classify(&[ak820, x87].concat(), &[], descriptors(FF13, FF68));
+        let found = classify(&[aks075, x87].concat(), &[], descriptors(FF13, FF68));
         assert_eq!((found.keyboards.len(), wired_count(&found.keyboards)), (1, 1));
-        assert_eq!(found.keyboards[0].model.name, "AK820");
+        assert_eq!(found.keyboards[0].model.name, "AKS075");
         assert_eq!(found.unknown.iter().filter(|k| k.family).count(), 1);
     }
 }

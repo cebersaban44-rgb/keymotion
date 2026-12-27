@@ -98,7 +98,8 @@ fn make(board: Board<'_>) -> Option<Model> {
             protocol: None,
             vid: board.vid,
             pid: board.pid,
-            product_contains: Some(name.to_owned()),
+            product_contains: None,
+            product_is: vec![name.to_owned()],
             command_usage_page: Some(0xFF13),
             // Its screen's size is not known: the channel is not used.
             display_usage_page: None,
