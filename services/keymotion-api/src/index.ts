@@ -5,8 +5,10 @@
 //   GET  /v1/inbox         the signed document everyone downloads (announcements, kill switches…)
 //   GET  /v1/recognition   a newer signed copy of the app's "What AJAZZ says" table (recognition only)
 //   POST /v1/inbox/mine    a device's replies, for the holder of its inbox key
-//   GET  /v1/update/latest.json?bucket=0..99   the updater's manifest, for the
-//                          share of PCs the rollout has reached (204 = not yet)
+//   GET  /v1/update/latest.json?bucket=0..99&version=1.4.1   the updater's
+//                          manifest when it is newer than `version`, for the
+//                          share of PCs the rollout has reached and any below
+//                          the notice list's minVersion (204 = nothing, or not yet)
 //   GET  /v1/messages      the inbox's signed messages document, the same for everyone (cached 5 minutes)
 //   POST /v1/survey        a survey answer from the inbox, for a survey in the signed messages document;
 //                          the same device changes it until the survey closes
@@ -28,6 +30,7 @@ import {
   type Report,
   type SurveyAnswer,
 } from "./validate";
+import { compareVersions, parseVersion, type Version } from "./version";
 
 export interface Env {
   DB: D1Database;
@@ -302,20 +305,60 @@ export const DOC_CACHE: Readonly<Record<string, string>> = { messages: "public, 
 /** The release manifest the app's updater reads (GitHub's latest release). */
 export const LATEST_MANIFEST = "https://github.com/cebersaban44-rgb/keymotion/releases/latest/download/latest.json";
 
+/** The version of an app that asks without saying its own: 1.4.0 is the
+ *  first to ask here, and doesn't say it. Such an app is at least this, so
+ *  nothing up to it is an update for it, and a minVersion above it may well
+ *  mean it. */
+export const FIRST_TO_ASK = "1.4.0";
+
+/** The lowest version still supported: `minVersion` of the signed notice
+ *  list, by which the app shows "update required". Null when there is none.
+ *  The app checks the signature; the Worker only reads what it serves. */
+async function minVersion(db: D1Database): Promise<Version | null> {
+  const doc = await db.prepare("SELECT body FROM public_docs WHERE name = 'inbox'").first<{ body: string }>();
+  try {
+    return parseVersion((JSON.parse(doc?.body ?? "null") as { minVersion?: unknown } | null)?.minVersion);
+  } catch {
+    return null;
+  }
+}
+
+/** The version a release manifest offers, or null when it can't be read. */
+function offeredVersion(manifest: string): Version | null {
+  try {
+    return parseVersion((JSON.parse(manifest) as { version?: unknown } | null)?.version);
+  } catch {
+    return null;
+  }
+}
+
 /** Staged updates (plan C1): a PC whose bucket (a random 0–99 it keeps,
  *  not an identifier) is under the rollout share gets the manifest; the
  *  rest get 204, "no update", until the share grows. The share is
- *  `rollout_percent` in `meta` (100 when unset). If GitHub can't be read,
- *  an error makes the updater go to GitHub itself, its next address. */
+ *  `rollout_percent` in `meta` (100 when unset). A version below the notice
+ *  list's minVersion isn't held back whatever the share: the app tells its
+ *  user to update, so there must be one to get. A manifest that isn't newer
+ *  than the app's `version` is no update either (204). If GitHub can't be
+ *  read, or its manifest names no version, an error makes the updater go to
+ *  GitHub itself, its next address. */
 export async function update(db: D1Database, url: URL, fetcher: typeof fetch = fetch): Promise<Response> {
   const bucket = Number(url.searchParams.get("bucket"));
   if (!Number.isInteger(bucket) || bucket < 0 || bucket > 99) return json({ ok: false, error: "bucket" }, 400);
+  const have = parseVersion(url.searchParams.get("version") ?? FIRST_TO_ASK);
+  if (!have) return json({ ok: false, error: "version" }, 400);
   const row = await db.prepare("SELECT value FROM meta WHERE name = 'rollout_percent'").first<{ value: string }>();
   const percent = row ? Math.min(100, Math.max(0, Number(row.value) || 0)) : 100;
-  if (bucket >= percent) return new Response(null, { status: 204 });
+  if (bucket >= percent) {
+    const min = await minVersion(db);
+    if (!min || compareVersions(have, min) >= 0) return new Response(null, { status: 204 });
+  }
   const res = await fetcher(LATEST_MANIFEST, { redirect: "follow" });
   if (!res.ok) return json({ ok: false, error: "upstream" }, 502);
-  return new Response(await res.text(), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  const manifest = await res.text();
+  const offered = offeredVersion(manifest);
+  if (!offered) return json({ ok: false, error: "upstream" }, 502);
+  if (compareVersions(offered, have) <= 0) return new Response(null, { status: 204 });
+  return new Response(manifest, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 }
 
 export async function handle(req: Request, env: Env, now = new Date()): Promise<Response> {
