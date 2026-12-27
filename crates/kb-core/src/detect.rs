@@ -567,7 +567,13 @@ fn classify_among(
         // A SONiX board without a name may be in its bootloader: it is
         // listed as it is, and nothing about it is read.
         let candidate = c.is_empty() && iface.bus == hid::Bus::Usb && (iface.vid != SONIX_VID || name.is_some());
-        let channel = matches!((iface.usage_page, iface.usage), (0xFF13, 0x0001) | (0xFF68, 0x0061));
+        // An "AA" board needs its model file to be driven; one with SONiX's
+        // ids is listed anyway, so its layout has nothing to add.
+        let channel = match (iface.usage_page, iface.usage) {
+            (0xFF13, 0x0001) => true,
+            (0xFF68, 0x0061) => iface.vid != SONIX_VID,
+            _ => false,
+        };
         if !candidate || !channel || family_boards.iter().any(|b| b.ids == ids) {
             continue;
         }
