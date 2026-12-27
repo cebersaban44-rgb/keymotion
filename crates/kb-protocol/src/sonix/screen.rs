@@ -5,8 +5,9 @@
 //!
 //! Only a validated [`ScreenAnimation`] can be turned into upload pages, so
 //! whatever the user imported, the keyboard always receives the one format
-//! it was built for: 240×135 RGB565, 1–140 frames, delays the firmware
-//! handles safely.
+//! it was built for: RGB565 frames of its panel's size, as many as it
+//! takes, delays the firmware handles safely. The makers' own drivers write
+//! every size the same way; only the number of pixels differs ([`Panel`]).
 
 use super::Invalid;
 
@@ -45,6 +46,60 @@ pub const SLOT: u8 = 1;
 /// hardware, and it avoids redrawing every 2 ms.
 pub const STILL_DELAY: u8 = 50;
 
+/// A screen's size: what a picture for it has to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Panel {
+    pub width: usize,
+    pub height: usize,
+}
+
+impl Panel {
+    /// The AK980 PRO's, which the app's own cards are drawn for.
+    pub const AK980: Self = Self { width: WIDTH, height: HEIGHT };
+    /// Longest side taken: every screen read so far is far below it.
+    const MAX_SIDE: usize = 480;
+
+    /// `None` for a size no screen of these keyboards has.
+    pub const fn new(width: u32, height: u32) -> Option<Self> {
+        let (width, height) = (width as usize, height as usize);
+        if width == 0 || height == 0 || width > Self::MAX_SIDE || height > Self::MAX_SIDE {
+            return None;
+        }
+        Some(Self { width, height })
+    }
+
+    /// Width and height.
+    pub const fn size(self) -> (usize, usize) {
+        (self.width, self.height)
+    }
+
+    pub const fn pixels(self) -> usize {
+        self.width * self.height
+    }
+
+    /// Bytes in one frame.
+    pub const fn frame_bytes(self) -> usize {
+        self.pixels() * 2
+    }
+
+    /// Most frames that fit the largest upload known to be safe
+    /// ([`MAX_PAGES`]) and the header: 140 on the AK980 PRO. A keyboard's
+    /// own limit may be lower.
+    pub const fn max_frames(self) -> usize {
+        let fit = (MAX_PAGES * PAGE - HEADER_LEN) / self.frame_bytes();
+        if fit < HEADER_LEN - 1 {
+            fit
+        } else {
+            HEADER_LEN - 1
+        }
+    }
+
+    /// Pages an upload of `frames` frames takes.
+    pub const fn pages_for(self, frames: usize) -> usize {
+        (HEADER_LEN + self.frame_bytes() * frames).div_ceil(PAGE)
+    }
+}
+
 /// Pack 8-bit RGB into RGB565, each channel to the nearest level (the UI's
 /// converter does the same, so both give identical bytes).
 pub const fn rgb565(r: u8, g: u8, b: u8) -> u16 {
@@ -69,56 +124,68 @@ pub fn delay_from_ms(ms: u32) -> u8 {
     units.clamp(MIN_DELAY as u32, MAX_DELAY as u32) as u8
 }
 
-/// One 240×135 RGB565 frame, rows top to bottom.
+/// One RGB565 frame, rows top to bottom.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Frame(Box<[u16]>);
+pub struct Frame {
+    panel: Panel,
+    px: Box<[u16]>,
+}
 
 impl std::fmt::Debug for Frame {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Frame({WIDTH}x{HEIGHT})")
+        write!(f, "Frame({}x{})", self.panel.width, self.panel.height)
     }
 }
 
 impl Frame {
-    /// A frame filled with one colour.
+    /// A 240×135 frame filled with one colour.
     pub fn filled(color: u16) -> Self {
-        Self(vec![color; FRAME_PIXELS].into_boxed_slice())
+        Self { panel: Panel::AK980, px: vec![color; FRAME_PIXELS].into_boxed_slice() }
     }
 
-    /// Take exactly `FRAME_PIXELS` RGB565 values.
+    /// Take exactly the RGB565 values of a 240×135 frame.
     pub fn from_pixels(pixels: Vec<u16>) -> Result<Self, Invalid> {
-        if pixels.len() != FRAME_PIXELS {
-            return Err(Invalid::Screen("frame must be 240×135 pixels"));
+        Self::on(Panel::AK980, pixels)
+    }
+
+    /// Take exactly the RGB565 values of a frame of `panel`'s size.
+    pub fn on(panel: Panel, pixels: Vec<u16>) -> Result<Self, Invalid> {
+        if pixels.len() != panel.pixels() {
+            return Err(Invalid::Screen("frame must have the screen's size"));
         }
-        Ok(Self(pixels.into_boxed_slice()))
+        Ok(Self { panel, px: pixels.into_boxed_slice() })
+    }
+
+    pub fn panel(&self) -> Panel {
+        self.panel
     }
 
     pub fn pixels(&self) -> &[u16] {
-        &self.0
+        &self.px
     }
 
     pub fn get(&self, x: usize, y: usize) -> u16 {
-        self.0[y * WIDTH + x]
+        self.px[y * self.panel.width + x]
     }
 
     pub fn set(&mut self, x: usize, y: usize, color: u16) {
-        if x < WIDTH && y < HEIGHT {
-            self.0[y * WIDTH + x] = color;
+        if x < self.panel.width && y < self.panel.height {
+            self.px[y * self.panel.width + x] = color;
         }
     }
 
     /// Fill a rectangle, clipped to the panel.
     pub fn fill_rect(&mut self, x: usize, y: usize, w: usize, h: usize, color: u16) {
-        for yy in y..(y + h).min(HEIGHT) {
-            for xx in x..(x + w).min(WIDTH) {
-                self.0[yy * WIDTH + xx] = color;
+        for yy in y..(y + h).min(self.panel.height) {
+            for xx in x..(x + w).min(self.panel.width) {
+                self.px[yy * self.panel.width + xx] = color;
             }
         }
     }
 }
 
-/// What the keyboard can show: 1–140 frames with safe delays. The only
-/// input to [`upload_pages`].
+/// What the keyboard can show: frames of one size, as many as its panel
+/// takes, with safe delays. The only input to [`upload_pages`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScreenAnimation {
     frames: Vec<(Frame, u8)>,
@@ -127,11 +194,15 @@ pub struct ScreenAnimation {
 impl ScreenAnimation {
     /// Validate frames and their delay bytes.
     pub fn new(frames: Vec<(Frame, u8)>) -> Result<Self, Invalid> {
-        if frames.is_empty() {
+        let Some((first, _)) = frames.first() else {
             return Err(Invalid::Screen("an animation needs at least one frame"));
+        };
+        let panel = first.panel;
+        if frames.iter().any(|(f, _)| f.panel != panel) {
+            return Err(Invalid::Screen("every frame must have the same size"));
         }
-        if frames.len() > MAX_FRAMES {
-            return Err(Invalid::Screen("at most 140 frames"));
+        if frames.len() > panel.max_frames() {
+            return Err(Invalid::Screen("more frames than the screen takes"));
         }
         if frames.iter().any(|(_, d)| !(MIN_DELAY..=MAX_DELAY).contains(d)) {
             return Err(Invalid::Screen("frame delay must be 1–254 (2–508 ms)"));
@@ -148,9 +219,14 @@ impl ScreenAnimation {
         &self.frames
     }
 
+    /// The size of its frames.
+    pub fn panel(&self) -> Panel {
+        self.frames[0].0.panel
+    }
+
     /// Pages the upload takes.
     pub fn pages(&self) -> usize {
-        pages_for(self.frames.len())
+        self.panel().pages_for(self.frames.len())
     }
 
     /// One loop, in milliseconds.
@@ -159,9 +235,9 @@ impl ScreenAnimation {
     }
 }
 
-/// Pages an upload of `frames` frames takes: ⌈(256 + 64 800·n) / 4096⌉.
+/// Pages a 240×135 upload of `frames` frames takes: ⌈(256 + 64 800·n) / 4096⌉.
 pub const fn pages_for(frames: usize) -> usize {
-    (HEADER_LEN + FRAME_BYTES * frames).div_ceil(PAGE)
+    Panel::AK980.pages_for(frames)
 }
 
 /// The upload blob: header, frames (RGB565 LE), `FF` padding to whole pages.
@@ -180,23 +256,30 @@ pub fn blob(anim: &ScreenAnimation) -> Vec<u8> {
     out
 }
 
+/// Read back a 240×135 blob ([`from_blob_on`]).
+pub fn from_blob(data: &[u8]) -> Result<ScreenAnimation, Invalid> {
+    from_blob_on(Panel::AK980, data)
+}
+
 /// Read back a blob made by [`blob`] (trailing page padding optional),
 /// validating it again: frame count, delays and length. Used for the app's
-/// stored library and for data coming from the UI.
-pub fn from_blob(data: &[u8]) -> Result<ScreenAnimation, Invalid> {
+/// stored library and for data coming from the UI. The blob does not say
+/// its size: `panel` does.
+pub fn from_blob_on(panel: Panel, data: &[u8]) -> Result<ScreenAnimation, Invalid> {
     let count = *data.first().ok_or(Invalid::Screen("empty data"))? as usize;
-    if count == 0 || count > MAX_FRAMES {
-        return Err(Invalid::Screen("frame count must be 1–140"));
+    if count == 0 || count > panel.max_frames() {
+        return Err(Invalid::Screen("more frames than the screen takes, or none"));
     }
-    if data.len() < HEADER_LEN + count * FRAME_BYTES {
+    let frame_bytes = panel.frame_bytes();
+    if data.len() < HEADER_LEN + count * frame_bytes {
         return Err(Invalid::Screen("data is shorter than its frame count"));
     }
     let frames = (0..count)
         .map(|i| {
-            let start = HEADER_LEN + i * FRAME_BYTES;
+            let start = HEADER_LEN + i * frame_bytes;
             let pixels =
-                data[start..start + FRAME_BYTES].chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
-            Ok((Frame::from_pixels(pixels)?, data[1 + i]))
+                data[start..start + frame_bytes].chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
+            Ok((Frame::on(panel, pixels)?, data[1 + i]))
         })
         .collect::<Result<Vec<_>, Invalid>>()?;
     ScreenAnimation::new(frames)
@@ -205,7 +288,7 @@ pub fn from_blob(data: &[u8]) -> Result<ScreenAnimation, Invalid> {
 /// The blob without page padding: header and frames only.
 pub fn blob_unpadded(anim: &ScreenAnimation) -> Vec<u8> {
     let mut data = blob(anim);
-    data.truncate(HEADER_LEN + anim.frames.len() * FRAME_BYTES);
+    data.truncate(HEADER_LEN + anim.frames.len() * anim.panel().frame_bytes());
     data
 }
 
@@ -214,7 +297,7 @@ pub fn blob_unpadded(anim: &ScreenAnimation) -> Vec<u8> {
 pub fn upload_pages(anim: &ScreenAnimation) -> Result<Vec<[u8; PAGE]>, Invalid> {
     let data = blob(anim);
     let pages = data.len() / PAGE;
-    if pages == 0 || pages > MAX_PAGES || data.len() % PAGE != 0 || data[0] as usize > MAX_FRAMES {
+    if pages == 0 || pages > MAX_PAGES || data.len() % PAGE != 0 || data[0] as usize > anim.panel().max_frames() {
         return Err(Invalid::Screen("upload exceeds the page limit"));
     }
     Ok(data
@@ -322,6 +405,32 @@ mod tests {
         assert!(ScreenAnimation::new(vec![(f.clone(), 50); MAX_FRAMES]).is_ok());
         assert!(ScreenAnimation::new(vec![(f, 50); MAX_FRAMES + 1]).is_err());
         assert!(Frame::from_pixels(vec![0; FRAME_PIXELS - 1]).is_err());
+    }
+
+    #[test]
+    fn other_panels_are_written_the_same_way() {
+        assert_eq!(Panel::AK980.max_frames(), MAX_FRAMES);
+        // The sizes the makers' drivers give, with their own frame limits.
+        for (w, h, frames) in [(128, 128, 255), (160, 96, 255), (96, 160, 255), (160, 80, 255), (320, 170, 75)] {
+            let panel = Panel::new(w, h).unwrap();
+            assert!(panel.max_frames() >= frames, "{w}x{h}: {}", panel.max_frames());
+            let anim =
+                ScreenAnimation::new(vec![(Frame::on(panel, vec![7; panel.pixels()]).unwrap(), 5); frames]).unwrap();
+            assert!(upload_pages(&anim).unwrap().len() <= MAX_PAGES, "{w}x{h}");
+        }
+        let small = Panel::new(128, 128).unwrap();
+        let mut px = vec![0u16; small.pixels()];
+        px[128] = 0x1234;
+        let f = Frame::on(small, px).unwrap();
+        assert_eq!(f.get(0, 1), 0x1234, "rows are the panel's width");
+        let anim = ScreenAnimation::new(vec![(f.clone(), 9), (f.clone(), 10)]).unwrap();
+        let data = blob_unpadded(&anim);
+        assert_eq!(data.len(), 256 + 2 * 128 * 128 * 2);
+        assert_eq!((&data[..3], &data[256 + 256..256 + 258]), (&[2u8, 9, 10][..], &[0x34u8, 0x12][..]));
+        assert_eq!(from_blob_on(small, &data).unwrap(), anim);
+        assert!(from_blob(&data).is_err(), "too short for 240×135");
+        assert!(ScreenAnimation::new(vec![(f, 9), (Frame::filled(0), 9)]).is_err(), "two sizes");
+        assert!(Panel::new(0, 10).is_none() && Panel::new(10, 5000).is_none());
     }
 
     #[test]

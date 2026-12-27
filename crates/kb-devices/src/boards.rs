@@ -1,0 +1,339 @@
+//! Keyboards known from their makers' own drivers.
+//!
+//! The makers' Windows drivers and web drivers carry a description of every
+//! keyboard they serve: its USB ids and name, its keys, its screen's size.
+//! `boards.json` holds those facts (names and numbers only, no code or
+//! pictures; how they were read: docs site, developers/adding-a-keyboard),
+//! so that a keyboard is known before anyone sends its details. Nobody here
+//! has tried these keyboards: every way of writing starts locked
+//! ([`Model::tested`]).
+//!
+//! On every board described so far a key has the same light and keymap
+//! index, in both families (`keys` in the file); what differs is which keys
+//! a keyboard has and where they are.
+
+use crate::{
+    Capability, ConnectionKind, Geometry, KeySpec, Knob, ModeSpec, Model, ModelError, Protocol, Rect, ScreenSpec,
+};
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+const SOURCE: &str = include_str!("../boards.json");
+
+/// Places in the file are in twentieths of a key.
+const UNIT: f32 = 20.0;
+
+/// HID usage, light (= "04 xx" keymap) index, "AA" index, id, label.
+#[derive(Deserialize)]
+struct Key(u8, u8, u8, String, String);
+
+/// HID usage, x, y, width, height.
+#[derive(Deserialize)]
+struct Place(u8, u16, u16, u16, u16);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct List {
+    keys: Vec<Key>,
+    layouts: Vec<Vec<Place>>,
+    boards: Vec<Board>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Board {
+    id: String,
+    /// Its whole USB product string.
+    name: String,
+    /// The maker's name for it, where the product string does not say it
+    /// ("AJAZZ KEYBOARD" is the MK87).
+    #[serde(default)]
+    title: Option<String>,
+    family: Family,
+    ids: Vec<(u16, u16)>,
+    layout: usize,
+    /// Width, height and most frames (0: not said).
+    #[serde(default)]
+    screen: Option<(u32, u32, u16)>,
+    /// Magnetic switches: its keymap also holds how far a key travels.
+    #[serde(default)]
+    magnetic: bool,
+    #[serde(default)]
+    knob: bool,
+    /// Its name, or its name and ids, are not enough to know it by
+    /// ([`crate::choices`]).
+    #[serde(default)]
+    choice: bool,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Family {
+    Ff13,
+    Aa,
+}
+
+pub(crate) fn models() -> Result<Vec<Model>, ModelError> {
+    let list: List = serde_json::from_str(SOURCE).map_err(|e| ModelError::Boards(e.to_string()))?;
+    let keys: HashMap<u8, &Key> = list.keys.iter().map(|k| (k.0, k)).collect();
+    let layouts = list.layouts.iter().map(|l| geometry(l, &keys).map(Arc::new)).collect::<Result<Vec<_>, _>>()?;
+    let mut furnished = HashMap::new();
+    list.boards
+        .into_iter()
+        .map(|b| {
+            let plain = layouts.get(b.layout).ok_or_else(|| ModelError::Boards(format!("{}: no layout", b.id)))?;
+            let size = b.screen.map(|(w, h, _)| (w, h));
+            let geometry = if size.is_none() && !b.knob {
+                plain.clone()
+            } else {
+                furnished
+                    .entry((b.layout, size, b.knob))
+                    .or_insert_with(|| Arc::new(furnish(plain, size, b.knob)))
+                    .clone()
+            };
+            Ok(model(b, geometry))
+        })
+        .collect()
+}
+
+/// The drawing with the keyboard's screen and knob. The drivers say that a
+/// keyboard has them, not where; they are drawn where every keyboard whose
+/// places we know has them: the knob in the top right corner, the screen
+/// beside it in the top row, or, when the row is full, in the right column's
+/// gap above the arrow keys. Where there is no free room, they are not drawn.
+fn furnish(plain: &Geometry, screen: Option<(u32, u32)>, knob: bool) -> Geometry {
+    let mut g = plain.clone();
+    let free = |r: Rect| {
+        let clear = |a: f32, b: f32, c: f32, d: f32| a + b <= c + 0.05 || c + d <= a + 0.05;
+        r.x >= 0.0 && r.y >= 0.0 && plain.keys.iter().all(|k| clear(r.x, r.w, k.x, k.w) || clear(r.y, r.h, k.y, k.h))
+    };
+    let corner = Rect { x: plain.width - 1.0, y: 0.0, w: 1.0, h: 1.0 };
+    g.knob = (knob && free(corner)).then_some(Knob { x: corner.x, y: corner.y, d: 1.0 });
+    g.screen = screen.filter(|&(w, h)| w > 0 && h > 0).and_then(|(w, h)| {
+        let shape = w as f32 / h as f32;
+        let row_end = plain.keys.iter().filter(|k| k.y < 0.9).map(|k| k.x + k.w).fold(0.0, f32::max);
+        let room = g.knob.map_or(plain.width, |k| k.x) - row_end;
+        if room >= 0.99 {
+            let w = shape.min(room - 0.1).min(3.0);
+            let h = (w / shape).min(1.0);
+            return Some(Rect { x: row_end + (room - w) / 2.0, y: (1.0 - h) / 2.0, w, h }).filter(|&r| free(r));
+        }
+        // Only on the compact boards: elsewhere nobody told us.
+        if plain.keys.len() > 84 {
+            return None;
+        }
+        let mut column: Vec<_> =
+            plain.keys.iter().filter(|k| k.x + k.w > plain.width - 0.9).map(|k| (k.y, k.y + k.h)).collect();
+        column.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (top, bottom) = column
+            .windows(2)
+            .map(|pair| (pair[0].1, pair[1].0))
+            .max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)))
+            .filter(|gap| gap.1 - gap.0 >= 0.9)?;
+        let h = (1.0 / shape).min(bottom - top - 0.1);
+        let w = (h * shape).min(1.0);
+        let r = Rect { x: plain.width - (1.0 + w) / 2.0, y: (top + bottom - h) / 2.0, w, h };
+        free(r).then_some(r)
+    });
+    g
+}
+
+fn geometry(places: &[Place], keys: &HashMap<u8, &Key>) -> Result<Geometry, ModelError> {
+    let at = |v: u16| f32::from(v) / UNIT;
+    let keys = places
+        .iter()
+        .map(|&Place(hid, x, y, w, h)| {
+            let Key(_, led, aa, id, label) =
+                keys.get(&hid).ok_or_else(|| ModelError::Boards(format!("no key for usage 0x{hid:02X}")))?;
+            Ok(KeySpec {
+                id: id.clone(),
+                label: label.clone(),
+                led: *led,
+                aa: Some(*aa),
+                hid,
+                x: at(x),
+                y: at(y),
+                w: at(w),
+                h: at(h),
+            })
+        })
+        .collect::<Result<Vec<_>, ModelError>>()?;
+    let far = |end: fn(&KeySpec) -> f32| keys.iter().map(end).fold(0.0, f32::max);
+    Ok(Geometry {
+        width: far(|k| k.x + k.w),
+        height: far(|k| k.y + k.h),
+        source: "maker's driver, key list".into(),
+        screen: None,
+        knob: None,
+        keys,
+    })
+}
+
+fn model(b: Board, geometry: Arc<Geometry>) -> Model {
+    let (protocol, command, display) = match b.family {
+        Family::Ff13 => (Protocol::SonixFf13, 0xFF13, 0xFF68),
+        Family::Aa => (Protocol::AjazzAa, 0xFF68, 0xFF67),
+    };
+    let mut capabilities = vec![Capability::Lighting, Capability::PerKeyRgb];
+    // On magnetic switches the same tables may hold more than assignments:
+    // not written until one was looked at.
+    if !b.magnetic {
+        capabilities.extend([Capability::Keymap, Capability::Macros]);
+    }
+    if b.screen.is_some() {
+        capabilities.extend([Capability::Clock, Capability::Screen]);
+    }
+    let modes = b
+        .ids
+        .iter()
+        .map(|&(vid, pid)| ModeSpec {
+            kind: ConnectionKind::Usb,
+            protocol: None,
+            vid,
+            pid,
+            product_contains: None,
+            product_is: vec![b.name.clone()],
+            command_usage_page: Some(command),
+            display_usage_page: Some(display),
+            ble_name_prefix: None,
+            capabilities: capabilities.clone(),
+            verified: false,
+            verified_firmware: Vec::new(),
+            verified_features: Vec::new(),
+        })
+        .collect();
+    Model {
+        layout: size_of(geometry.keys.len()).into(),
+        key_count: geometry.keys.len() as u16,
+        id: b.id,
+        name: b.title.unwrap_or(b.name),
+        vendor: String::new(),
+        protocol,
+        has_knob: b.knob,
+        has_side_light: false,
+        screen: b.screen.map(|(width, height, frames)| ScreenSpec {
+            width,
+            height,
+            max_frames: (frames > 0).then_some(frames),
+            pixel_format: "rgb565-le".into(),
+            verified: false,
+        }),
+        modes,
+        geometry: Some(geometry),
+        indicators: Vec::new(),
+        by_choice: b.choice,
+    }
+}
+
+/// How sellers call a keyboard with this many keys.
+fn size_of(keys: usize) -> &'static str {
+    match keys {
+        0..=64 => "60",
+        65..=71 => "65",
+        72..=84 => "75",
+        85..=93 => "80",
+        94..=102 => "98",
+        _ => "100",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn the_list_is_whole() {
+        let all = models().unwrap();
+        assert!(all.len() > 800, "{}", all.len());
+        let ids: HashSet<&str> = all.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids.len(), all.len(), "each id once");
+        let mut seen = HashSet::new();
+        for m in &all {
+            assert!(m.id.starts_with(if m.by_choice { "choice-" } else { "board-" }), "{}", m.id);
+            assert!(m.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'), "{}", m.id);
+            assert!(!m.tested(), "{}", m.id);
+            assert!(!m.modes.is_empty() && m.name.trim() == m.name && !m.name.is_empty(), "{}", m.id);
+            for mode in &m.modes {
+                let [product] = &mode.product_is[..] else { panic!("{}: one product string", m.id) };
+                if m.by_choice {
+                    continue;
+                }
+                assert!(
+                    seen.insert((m.protocol, mode.vid, mode.pid, product.to_lowercase())),
+                    "{}: nothing tells it from another",
+                    m.id
+                );
+            }
+        }
+    }
+
+    /// SONiX's 2.4 GHz receivers sit on `0C45:FExx`: the list is for the
+    /// cable, where such an id would be a keyboard that isn't there.
+    #[test]
+    fn no_receiver_is_on_the_list() {
+        for m in models().unwrap() {
+            assert!(m.modes.iter().all(|q| q.vid != 0x0C45 || q.pid >> 8 != 0xFE), "{}", m.id);
+        }
+    }
+
+    /// One name on one id for a keyboard with magnetic switches and one
+    /// without: whichever the user picks, its key tables are left alone.
+    #[test]
+    fn a_choice_that_may_be_magnetic_is_treated_as_magnetic() {
+        let keys = |m: &Model| m.modes[0].capabilities.contains(&Capability::Keymap);
+        let mut told: HashMap<(Protocol, u16, u16, String), bool> = HashMap::new();
+        for m in models().unwrap().iter().filter(|m| m.by_choice) {
+            for q in &m.modes {
+                let name = (m.protocol, q.vid, q.pid, q.product_is[0].to_lowercase());
+                assert_eq!(*told.entry(name).or_insert_with(|| keys(m)), keys(m), "{}", m.id);
+            }
+        }
+    }
+
+    /// The rule against the keyboards whose screen and knob places are known.
+    #[test]
+    fn the_screen_and_the_knob_are_drawn_where_they_are() {
+        let mut screens = 0;
+        for m in crate::described() {
+            let (Some(real), Some(screen)) = (&m.geometry, &m.screen) else { continue };
+            let plain = Geometry { screen: None, knob: None, ..(**real).clone() };
+            let drawn = furnish(&plain, Some((screen.width, screen.height)), m.has_knob);
+            assert_eq!(drawn.knob.is_some(), real.knob.is_some(), "{}", m.id);
+            if let (Some(a), Some(b)) = (drawn.knob, real.knob) {
+                assert!((a.x - b.x).abs() < 0.5 && (a.y - b.y).abs() < 0.5, "{}: {a:?}, really {b:?}", m.id);
+            }
+            if let Some(b) = real.screen {
+                let a = drawn.screen.unwrap_or_else(|| panic!("{}: no screen drawn", m.id));
+                let inside = |at: f32, from: f32, long: f32| at > from && at < from + long;
+                assert!(
+                    inside(a.x + a.w / 2.0, b.x, b.w) && inside(a.y + a.h / 2.0, b.y, b.h),
+                    "{}: {a:?}, really {b:?}",
+                    m.id
+                );
+                screens += 1;
+            }
+        }
+        assert!(screens >= 6, "{screens}");
+    }
+
+    /// The same keyboard in a model file and in the list would be two
+    /// answers to one question: the model file's is the one to keep.
+    #[test]
+    fn a_model_file_is_not_repeated() {
+        for m in models().unwrap() {
+            for mode in &m.modes {
+                for file in crate::described().iter().flat_map(|f| f.modes.iter().map(move |q| (f, q))) {
+                    let same = (file.1.vid, file.1.pid) == (mode.vid, mode.pid)
+                        && file.0.protocol_of(file.1) == m.protocol
+                        && file.1.kind == ConnectionKind::Usb;
+                    let product = mode.product_is[0].to_ascii_lowercase();
+                    let named = file.1.product_is.iter().any(|n| n.eq_ignore_ascii_case(&product))
+                        || file.1.product_contains.as_ref().is_some_and(|n| product.contains(&n.to_ascii_lowercase()));
+                    assert!(!(same && named), "{} is {}", m.id, file.0.id);
+                }
+            }
+        }
+    }
+}

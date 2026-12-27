@@ -259,7 +259,7 @@ export function TextFlow({
 
         <div className="grid grid-cols-1 gap-6 @min-[860px]:grid-cols-[480px_minmax(280px,1fr)]">
           <div className="flex flex-col gap-2">
-            <CardCanvas spec={spec} className="h-[270px] w-[480px] rounded-lg" onLayout={setLayout} />
+            <CardCanvas spec={spec} className="h-[270px] w-[480px] rounded-lg object-contain" onLayout={setLayout} />
             <p className="text-[12px] text-ink-3">{t("sc.tx.liveNote")}</p>
             <div className="mt-3">
               <Colors spec={spec} set={set} />

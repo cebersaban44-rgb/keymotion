@@ -133,6 +133,7 @@ impl AaLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     fn ak980() -> &'static Model {
         kb_devices::catalogue().unwrap().iter().find(|m| m.id == "ajazz-ak980-pro").unwrap()
@@ -159,14 +160,14 @@ mod tests {
     #[test]
     fn every_key_needs_a_unique_index() {
         let mut m = ak980().clone();
-        m.geometry.as_mut().unwrap().keys[3].aa = None;
+        Arc::make_mut(m.geometry.as_mut().unwrap()).keys[3].aa = None;
         assert!(matches!(AaLayout::from_model(&m), Err(LayoutError::MissingIndex { .. })));
         let mut m = ak980().clone();
-        let g = m.geometry.as_mut().unwrap();
+        let g = Arc::make_mut(m.geometry.as_mut().unwrap());
         g.keys[3].aa = g.keys[4].aa;
         assert!(matches!(AaLayout::from_model(&m), Err(LayoutError::BadIndex { .. })));
         let mut m = ak980().clone();
-        m.geometry.as_mut().unwrap().keys[3].aa = Some(128);
+        Arc::make_mut(m.geometry.as_mut().unwrap()).keys[3].aa = Some(128);
         assert!(matches!(AaLayout::from_model(&m), Err(LayoutError::BadIndex { aa: 128, .. })));
         let mut m = ak980().clone();
         m.geometry = None;

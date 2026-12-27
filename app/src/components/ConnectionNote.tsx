@@ -11,7 +11,7 @@ import { Bluetooth, Usb } from "lucide-react";
 import type { ReactNode } from "react";
 import type { FeatureId } from "../bindings/FeatureId";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
-import { featureInfo, featureState, storesOnKeyboard } from "../lib/features";
+import { featureInfo, featureState, lacks, storesOnKeyboard } from "../lib/features";
 import { useT, type MessageKey } from "../lib/i18n";
 import { InfoBar } from "./controls";
 
@@ -43,6 +43,8 @@ export function ConnectionNote({
   const t = useT();
   const state = featureState(feature, kb);
   if (state.ok) return null;
+  // Not a matter of the cable: the page says it (FamilyNote, LackNote).
+  if (lacks(kb, feature)) return null;
   if (kb.connection !== "bluetooth" || state.reason !== "connection") return <>{fallback}</>;
   const saved = SAVED[feature];
   const change = state.works.includes("dongle") ? "bt.change.cableOrDongle" : "bt.change.cable";

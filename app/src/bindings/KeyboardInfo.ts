@@ -42,7 +42,11 @@ device?: DeviceReport,
  * An "AA" keyboard on the cable, once the app read it: read-only or
  * not, live lights, the backup, the conflict hint. Absent otherwise.
  */
-aaStatus?: AaStatus, modelName: string, vendor: string, layout: string, keyCount: number, hasKnob: boolean, hasSideLight: boolean, screen: ScreenInfo | null, connection: Connection, product: string | null, 
+aaStatus?: AaStatus, modelName: string, 
+/**
+ * The user picked this model for it (choice.rs); it can be taken back.
+ */
+byChoice: boolean, vendor: string, layout: string, keyCount: number, hasKnob: boolean, hasSideLight: boolean, screen: ScreenInfo | null, connection: Connection, product: string | null, 
 /**
  * Firmware version over the cable, as people read it ("1.06").
  */

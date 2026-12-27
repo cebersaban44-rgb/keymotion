@@ -10,11 +10,15 @@
 //! * `rx980`: the AK980 PRO (firmware 1.06) behind its 2.4 GHz receiver
 //!   (`0C45:FEFE`), answering as measured on 2026-12-12
 //!   (kb_core `receiver::sim`).
-//! * `aa-mk87`: a keyboard no model file drives, AJAZZ's MK87 with a screen
-//!   (USB 0C45:8047 "AJAZZ KEYBOARD", firmware 1.19, the "AA" layout; its
-//!   device information has model code 18 and maker 1), for the card of a
-//!   keyboard Keymotion doesn't know and its "Read its identity" (plan
-//!   Konu 3.4). Only that read reaches it.
+//! * `aa-mk87`: a keyboard known from AJAZZ's own driver only
+//!   (kb_devices `boards.json`), the MK87 with a screen (USB 0C45:8047
+//!   "AJAZZ KEYBOARD", firmware 1.19, the "AA" layout, model code 18);
+//! * `aa-unknown`: the same board under a name on no list (made up, so no
+//!   list ever has it: "AJAZZ TEST BOARD"), for the card of a keyboard
+//!   Keymotion doesn't know and its "Read its identity" (plan Konu 3.4).
+//!   Only that read reaches it;
+//! * `aa-nameless`: a board that only says "Gaming Keyboard" (USB
+//!   0C45:8810), for the user to pick from the keyboards it may be.
 //!
 //! The device actor then lists this keyboard and nothing else: no HID
 //! device is enumerated or opened and Bluetooth is not scanned, so a real
@@ -119,8 +123,12 @@ enum Board {
     V2Pro,
     /// `rx980`: the AK980 PRO behind its 2.4 GHz receiver.
     Receiver,
-    /// `aa-mk87`: AJAZZ's MK87, which no model file drives.
+    /// `aa-mk87`: AJAZZ's MK87, known from its maker's driver only.
     Mk87,
+    /// `aa-unknown`: the same board under a made-up name.
+    Unknown,
+    /// `aa-nameless`: a board that only says "Gaming Keyboard".
+    Nameless,
 }
 
 impl Board {
@@ -130,6 +138,8 @@ impl Board {
             "aa8802" => Some(Self::V2Pro),
             "rx980" => Some(Self::Receiver),
             "aa-mk87" => Some(Self::Mk87),
+            "aa-unknown" => Some(Self::Unknown),
+            "aa-nameless" => Some(Self::Nameless),
             _ => None,
         }
     }
@@ -139,11 +149,11 @@ impl Board {
             // Never listed or opened: the receiver board has no "AA" channel.
             Self::Ak980 | Self::Receiver => Sim::ak980(),
             Self::V2Pro => Sim::ak980_v2_pro(),
-            Self::Mk87 => {
+            Self::Mk87 | Self::Unknown | Self::Nameless => {
                 let sim = Sim::ak980();
                 {
                     let mut s = sim.state();
-                    let usb = Self::Mk87.usb();
+                    let usb = self.usb();
                     s.info[6..8].copy_from_slice(&usb.pid.to_le_bytes());
                     s.info[8..10].copy_from_slice(&usb.release.to_le_bytes());
                     s.info[12..14].copy_from_slice(&1u16.to_le_bytes());
@@ -158,7 +168,8 @@ impl Board {
         match self {
             Self::Ak980 | Self::Receiver => Sim::usb(),
             Self::V2Pro => Sim::v2_pro_usb(),
-            Self::Mk87 => UsbIdentity { pid: 0x8047, release: 0x0119 },
+            Self::Mk87 | Self::Unknown => UsbIdentity { pid: 0x8047, release: 0x0119 },
+            Self::Nameless => UsbIdentity { pid: 0x8810, release: 0x0119 },
         }
     }
 
@@ -170,6 +181,8 @@ impl Board {
             Self::Receiver => ("AJAZZ AK980 PRO 2.4G", ""),
             Self::V2Pro => ("AJAZZ AK980 V2 PRO", "SONiX."),
             Self::Mk87 => ("AJAZZ KEYBOARD", "SONiX"),
+            Self::Unknown => ("AJAZZ TEST BOARD", "SONiX"),
+            Self::Nameless => ("Gaming Keyboard", "SONiX"),
         }
     }
 
@@ -179,13 +192,13 @@ impl Board {
             Self::Ak980 => [KEYBOARD, COMMAND, DISPLAY],
             Self::Receiver => [RX_KEYBOARD, RX_COMMAND, RX_NOTICES],
             Self::V2Pro => [V2_PRO_KEYBOARD, V2_PRO_COMMAND, V2_PRO_DISPLAY],
-            Self::Mk87 => [MK87_KEYBOARD, MK87_COMMAND, MK87_DISPLAY],
+            Self::Mk87 | Self::Unknown | Self::Nameless => [MK87_KEYBOARD, MK87_COMMAND, MK87_DISPLAY],
         }
     }
 
     fn display_descriptor(self) -> &'static str {
         match self {
-            Self::Ak980 | Self::Receiver | Self::Mk87 => FF67,
+            Self::Ak980 | Self::Receiver | Self::Mk87 | Self::Unknown | Self::Nameless => FF67,
             Self::V2Pro => V2_PRO_FF67,
         }
     }
@@ -222,7 +235,9 @@ impl SimBoard {
     /// `faults` says.
     pub fn new(name: &str, faults: &str) -> Result<Self, String> {
         let Some(board) = Board::named(name) else {
-            return Err(format!("{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87` and `rx980`"));
+            return Err(format!(
+                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-unknown`, `aa-nameless` and `rx980`"
+            ));
         };
         let sim = board.sim();
         let mut radio = SimRadio { cable: true, bluetooth: None };
@@ -343,6 +358,7 @@ impl SimBoard {
                 bus: Bus::Bluetooth,
                 manufacturer: None,
                 product: None,
+                product_stored: false,
                 serial: None,
                 path: path.into(),
             });
@@ -363,6 +379,7 @@ impl SimBoard {
                 bus: Bus::Usb,
                 manufacturer: Some(maker.into()),
                 product: Some(product.into()),
+                product_stored: false,
                 serial: None,
                 path: path.into(),
             })
@@ -391,6 +408,7 @@ impl SimBoard {
             bus: Bus::Usb,
             manufacturer: None,
             product: Some(product.into()),
+            product_stored: false,
             serial: None,
             path: path.into(),
         })
@@ -556,13 +574,23 @@ mod tests {
     }
 
     #[test]
-    fn aa_mk87_is_a_keyboard_keymotion_does_not_know() {
+    fn aa_mk87_is_known_from_its_makers_driver() {
         let board = SimBoard::new("aa-mk87", "").unwrap();
         let found = kb_core::classify(&board.interfaces(), &[], |i| board.report_descriptor_at(&i.path).ok());
-        assert!(found.keyboards.is_empty(), "no model file drives it");
+        assert_eq!((found.keyboards.len(), found.unknown.len()), (1, 0));
+        let m = found.keyboards[0].model;
+        assert!(m.id.starts_with("board-"), "{}", m.id);
+        assert_eq!((m.name.as_str(), m.key_count, m.tested()), ("AJAZZ MK87", 87, false));
+    }
+
+    #[test]
+    fn aa_unknown_is_a_keyboard_keymotion_does_not_know() {
+        let board = SimBoard::new("aa-unknown", "").unwrap();
+        let found = kb_core::classify(&board.interfaces(), &[], |i| board.report_descriptor_at(&i.path).ok());
+        assert!(found.keyboards.is_empty(), "on no list");
         assert_eq!(found.unknown.len(), 1);
         let k = &found.unknown[0];
-        assert_eq!((k.key().as_str(), k.name()), ("0C45:8047:usb", Some("AJAZZ KEYBOARD")));
+        assert_eq!((k.key().as_str(), k.name()), ("0C45:8047:usb", Some("AJAZZ TEST BOARD")));
         // Its identity, read the one way the app reads it.
         let mut port = board.command_port(MK87_COMMAND).unwrap();
         let i = kb_core::aa::read_identity(&mut port).unwrap();

@@ -8,34 +8,60 @@ requests and survey answers from the app. Plan and decisions: 1.4.0 tracking ske
 |---|---|
 | `GET /v1/health` | `{ ok, stage }` |
 | `POST /v1/events` | Usage events. Only the names, features and fields in `src/validate.ts`; anything else is refused. Stored in Analytics Engine (kept 3 months) with the country Cloudflare sees at the edge. The IP is never read or stored. |
-| `POST /v1/reports` | A report the user chose to send. Stored in D1 (EU jurisdiction). The same text from the same device within 24 hours counts once. At most 5 reports per device per day. |
+| `POST /v1/reports` | A report the user chose to send. Stored in D1 (EU jurisdiction), kept 180 days, or 30 days once solved. The same text from the same device within 24 hours counts once. See [Limits on reports](#limits-on-reports). |
 | `GET /v1/inbox` | The signed document everyone downloads: announcements, kill switches, minimum version. |
+| `GET /v1/update/latest.json` | The updater's manifest, GitHub's latest one passed on. See [Staged updates](#staged-updates). |
 | `POST /v1/inbox/mine` | A device's reports and our replies, for the holder of its inbox key (the Worker only keeps the key's SHA-256). |
 | `GET /v1/messages` | The inbox's signed messages document (news, surveys, alerts…), the same for everyone; `Cache-Control: public, max-age=300`. See [The inbox's messages](#the-inboxs-messages). |
-| `POST /v1/survey` | A survey answer from the inbox: one per device and message, changed in place until the survey closes. Kept 365 days. |
-| `POST /v1/forget` | "Delete my data": the device's reports, replies, e-mail address and survey answers go at once, for the holder of its inbox key; the hourly job then clears the issue text and comments that carried them in `keymotion-inbox`. Usage events aren't linked to the key and expire after three months. |
+| `POST /v1/survey` | A survey answer from the inbox: one per device and message, changed in place until the survey closes. Kept 365 days after it was first given. |
+| `POST /v1/forget` | "Delete my data": the device's reports, replies, e-mail address and survey answers go at once, for the holder of its inbox key; the hourly job then deletes the comments that carried them in `keymotion-inbox`. Usage events aren't linked to the key and expire after three months. |
 
-Every route except `/v1/health` answers only a `Keymotion/<version>` user
-agent. Workers Logs are off (`observability.enabled = false`), so request
-headers and IPs are not kept.
+Every route except `/v1/health` and `/v1/update/latest.json` (the updater
+sends its own) answers only a `Keymotion/<version>` user agent. Workers Logs
+are off (`observability.enabled = false`), so request headers and IPs are
+not kept.
+
+## Limits on reports
+
+| Who | An hour | A day (UTC) | Answer when used up |
+|---|---|---|---|
+| A device (its number with its inbox key) | | 5 | 429 |
+| A country (Cloudflare's guess at the edge; those it can't tell share one part) | 20 | 60 | 503, `busy` |
+| Everyone | 60 | 300 | 503, `busy` |
+
+A refused report counts against none of them. The device number is only the
+sender's word, so the country's part is what keeps one sender making numbers
+up from using up everyone's day; the IP address is never read for it. The
+counters hold a count per name and day, and go with the hourly job. When real
+reports come near a country's part, raise it in `src/index.ts`.
 
 ## The hourly job
 
 Every hour (`7 * * * *`) the Worker:
 
-1. Opens an issue in the private `keymotion-inbox` repository for each new
-   report. A report of a problem that already has an open issue (same kind,
-   keyboard and error key or fingerprint) becomes a comment on that issue.
-   At most 50 new issues a day; the rest wait for the next day. The e-mail
-   address stays in D1; the issue only says whether there is one.
+1. Puts each new report in a comment on its issue in the private
+   `keymotion-inbox` repository, and opens the issue when there is none yet.
+   Problems and crashes share an issue by kind, keyboard and error key.
+   Reports about a keyboard ("Send details", the test guide's results) share
+   one by the keyboard's fingerprint alone, whatever name the user typed;
+   without a fingerprint each opens its own. At most 50 new issues a day; the
+   rest wait for the next day. The e-mail address stays in D1; the comment
+   only says whether there is one.
 2. Takes our replies from those issues into D1, where the app reads them.
    Only comments by the repository's owner count:
-   - `/cevap <text>`: a reply.
-   - `/cozuldu <version> <text>`: solved in that version; the app offers the update.
-3. Deletes what the privacy policy says isn't kept: reports after 180 days
-   (30 days once solved), an e-mail address 90 days after the last message,
-   survey answers 365 days after they were first given, and counters after
-   two days. This step runs even without `GITHUB_TOKEN`.
+   - `/cevap #<report> <text>`: a reply to that report.
+   - `/cevap-hepsi <text>`: a reply to every report on the issue.
+   - `/cozuldu #<report> <version> <text>`, `/cozuldu-hepsi <version> <text>`:
+     solved in that version; the app offers the update.
+
+   Without `#<report>` or `-hepsi`, a command counts only on an issue with a
+   single report.
+3. Deletes what the privacy policy says isn't kept: reports and their
+   replies after 180 days (30 days once solved), also when they ask to be
+   told when the keyboard is supported (the app remembers that itself); an
+   e-mail address 90 days after the last message; survey answers 365 days
+   after they were first given; and counters two days after theirs. This
+   step runs even without `GITHUB_TOKEN`.
 
 When GitHub turns the Worker away (expired token, rate limit) or is down,
 nothing is given up: the job tries again the next hour, and on 401, 403 or
@@ -91,13 +117,24 @@ after a merge that adds events or feature ids, so they start being counted.
 
 ## Staged updates
 
-The app's updater asks `GET /v1/update/latest.json?bucket=0..99` before
-GitHub. The share of PCs that get a new version is `rollout_percent` in
+The app's updater asks
+`GET /v1/update/latest.json?bucket=0..99&version=1.4.1` (its own version)
+before GitHub. It gets GitHub's `latest.json`, or 204 when there is nothing
+for it yet. The share of PCs that get a new version is `rollout_percent` in
 `meta` (everyone when unset):
 
 ```sh
 pnpm exec wrangler d1 execute keymotion-api --remote --command "INSERT INTO meta (name, value) VALUES ('rollout_percent', '10') ON CONFLICT (name) DO UPDATE SET value = excluded.value"
 ```
+
+- A version below the `minVersion` of [the signed notice list](#the-signed-notice-list)
+  is offered the update whatever the share, even at 0: the app is telling its
+  user to update. To stop a bad release for everyone, take it back on GitHub.
+- A version that isn't newer than the app's is never offered (204).
+- 1.4.0 asks without `version`; an app that doesn't say its version counts as
+  1.4.0.
+- 400 and 502 (GitHub can't be read, or its manifest names no version) make
+  the updater ask GitHub itself.
 
 ## The signed notice list
 

@@ -10,6 +10,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  stepsOf,
+  stepsFor,
+  before,
+  after,
   FORM_DETAILS,
   FORM_FAILS,
   FORM_QUESTION,
@@ -479,4 +483,79 @@ test("each keyboard, read back from storage: Keymotion 1.3's progress becomes it
   assert.deepEqual(Object.keys(odd.byModel), [V2.modelId]);
   assert.equal(odd.current, null);
   assert.deepEqual(currentProgress(odd), emptyProgress());
+});
+
+// ------------------------------------------- a keyboard without a model file
+
+const F75 = {
+  modelId: "family-0c45-800a-aula-f75max",
+  model: "AULA F75Max",
+  firmware: "1.09",
+  steps: stepsFor("family-0c45-800a-aula-f75max", ["lighting", "clock"], "sonix-ff13"),
+};
+
+test("a keyboard has the steps of what it offers", () => {
+  const all = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"];
+  assert.equal(stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa"), GUIDE_STEPS, "everything: every step, as before");
+  const without = (...f) => all.filter((x) => !f.includes(x));
+  assert.deepEqual(
+    stepsFor("aula-f75-max", all, "sonix-ff13"),
+    GUIDE_STEPS.filter((s) => s !== "restore"),
+    "no keyboard backups in the 04 xx family",
+  );
+  assert.deepEqual(
+    stepsFor("board-x", without("screen", "clock"), "ajazz-aa"),
+    ["prepare", "effect", "live", "perKey", "keymap", "macros", "restore"],
+    "no screen",
+  );
+  assert.deepEqual(
+    stepsFor("board-x", without("keymap", "macros"), "ajazz-aa"),
+    ["prepare", "effect", "live", "perKey", "screen", "clock"],
+    "magnetic switches: no keys, and no backup put back",
+  );
+});
+
+test("a keyboard without a model file has only the steps it offers", () => {
+  assert.deepEqual(F75.steps, ["prepare", "effect", "clock"]);
+  assert.deepEqual(stepsFor(F75.modelId, ["lighting"], "sonix-ff13"), ["prepare", "effect"]);
+  assert.equal(stepsOf(emptyProgress()), GUIDE_STEPS);
+
+  let p = progressFor(emptyProgress(), F75);
+  assert.equal(openAt(p), INTRO);
+  p = { ...p, opened: true, at: 0 };
+  assert.equal(nextAt(p), null, "the first step waits");
+  const effect = GUIDE_STEPS.indexOf("effect");
+  const clock = GUIDE_STEPS.indexOf("clock");
+  assert.equal(nextAt(p, true), effect);
+  p = withResult({ ...withResult(p, "prepare", "worked"), at: effect }, "effect", "worked");
+  assert.equal(nextAt(p), clock, "nothing between them");
+  assert.deepEqual([screenNumber(INTRO, F75.steps), screenNumber(0, F75.steps), screenNumber(effect, F75.steps), screenNumber(clock, F75.steps)], [1, 2, 3, 4]);
+  assert.deepEqual([before(p, SUMMARY), before(p, clock), before(p, effect), before(p, 0)], [clock, effect, 0, INTRO]);
+  assert.equal(after(p, clock), SUMMARY);
+  assert.equal(guideState(p), "partial");
+  p = withResult({ ...p, at: clock }, "clock", "skipped");
+  assert.equal(guideState(p), "done");
+  assert.equal(openAt(p), SUMMARY);
+});
+
+test("its steps are kept, and follow what it offers", () => {
+  const p = { ...progressFor(emptyProgress(), F75), opened: true, at: GUIDE_STEPS.indexOf("clock") };
+  assert.deepEqual(parseProgress(JSON.parse(JSON.stringify(p))), p);
+  // A step left behind, and one no longer offered.
+  const odd = parseProgress({ ...p, keyboard: { ...F75, steps: ["effect", "teleport", 3] } });
+  assert.deepEqual(odd.keyboard.steps, ["effect"]);
+  assert.equal(openAt(odd), GUIDE_STEPS.indexOf("effect"), "a step it doesn't have: the first it has");
+  const less = progressFor(p, { ...F75, steps: ["prepare", "effect"] });
+  assert.deepEqual(stepsOf(less), ["prepare", "effect"]);
+  assert.equal(progressFor(p, { ...F75 }), p, "nothing changed");
+});
+
+test("its shared text speaks of no backup and no other step", () => {
+  let p = progressFor(emptyProgress(), F75);
+  p = withResult(withResult(p, "prepare", "worked"), "effect", "worked");
+  const text = sharedText({ model: "x", firmware: null, progress: p, checks: { prepare: true }, report: "", trial: { standing: "untested", open: ["effect"] } });
+  assert.match(text, /AULA F75Max, firmware 1\.09/);
+  assert.match(text, /without a model file/);
+  assert.match(text, /1\. Other programs closed: worked\.\n2\. Lighting effect: worked\.\n3\. Clock: not answered\./);
+  assert.doesNotMatch(text, /[Bb]ackup|Macros|Key mapping/);
 });

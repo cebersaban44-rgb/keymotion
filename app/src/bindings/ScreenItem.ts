@@ -20,4 +20,8 @@ pages: number, createdMs: number,
 /**
  * Last upload the keyboard confirmed; `null` when never uploaded.
  */
-uploadedMs: number | null, };
+uploadedMs: number | null, 
+/**
+ * The size of its frames: it goes to a screen of this size only.
+ */
+width: number, height: number, };

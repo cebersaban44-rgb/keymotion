@@ -769,6 +769,11 @@ pub mod family {
     /// The family whose records `id` names: a known model's record id in a
     /// family the model has (its own or one of its modes').
     pub fn protocol_of_record(id: &str) -> Option<Protocol> {
+        // A keyboard without a model file has a model made for it, under an
+        // id of its own.
+        if let Some(p) = kb_devices::family::protocol_of(id) {
+            return Some(p);
+        }
         let models = kb_devices::catalogue().ok()?;
         models.iter().find_map(|m| {
             std::iter::once(m.protocol)
@@ -1106,6 +1111,7 @@ mod tests {
         assert!(family::known_record("ajazz-ak980-pro.aa"));
         assert_eq!(family::protocol_of_record("ajazz-ak980-pro.aa"), Some(Protocol::AjazzAa));
         assert!(!family::known_record("unknown-model.aa"));
+        assert_eq!(family::protocol_of_record("family-0c45-800a-aula-f75max"), Some(Protocol::SonixFf13));
         // The AK980 V2 PRO speaks only "AA": no "04 xx" record.
         assert_eq!(family::protocol_of_record("ajazz-ak980-v2-pro.aa"), Some(Protocol::AjazzAa));
         assert!(!family::known_record("ajazz-ak980-v2-pro"));
@@ -1120,6 +1126,7 @@ mod tests {
             bus: kb_transport::hid::Bus::Usb,
             manufacturer: None,
             product: Some("AK980 PRO".into()),
+            product_stored: false,
             serial: None,
             path: "p".into(),
         };

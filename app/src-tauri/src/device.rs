@@ -35,8 +35,8 @@
 use crate::aa::{backups, ReadOnly};
 use crate::driver::{self, Driver, OpenTarget, Ports};
 use crate::dto::{
-    Battery, DeviceReport, FlashWrite, IdentityInfo, KeyboardBackupInfo, KeyboardBackupReason, KeyboardInfo,
-    KeyboardRestoreResult, KeyboardSettings, LedColor, StoredKeyboardSettings, UnsupportedKeyboard,
+    Battery, DeviceReport, FlashWrite, IdentityInfo, KeyboardBackupInfo, KeyboardBackupReason, KeyboardChoice,
+    KeyboardInfo, KeyboardRestoreResult, KeyboardSettings, LedColor, StoredKeyboardSettings, UnsupportedKeyboard,
 };
 use crate::settings::{
     self, ClockSettings, FixedMacro, KeyboardSettingsRecord, Keymaps, MacroRecord, StoredKeymap, StoredLayer,
@@ -50,7 +50,7 @@ use kb_core::receiver::Request as RxRequest;
 use kb_devices::{ConnectionKind, ModeSpec, Model, Protocol};
 use kb_features::{FeatureId, Reason, UnlockStep};
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
-use kb_protocol::sonix::screen::ScreenAnimation;
+use kb_protocol::sonix::screen::{Panel, ScreenAnimation};
 use kb_protocol::sonix::{EffectSettings, Rgb};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -88,6 +88,11 @@ const SCREEN_PROGRESS_EVERY: Duration = Duration::from_millis(150);
 /// Error when a request needs the cable. English, like every backend error;
 /// the UI shows its own text for it (lib/errors.ts).
 const NO_USB: &str = "no keyboard on the USB cable";
+/// A picture made for another keyboard's screen: nothing is written.
+const ERR_OTHER_SCREEN: &str = "the picture is for a screen of another size";
+/// More frames than the keyboard's maker writes to it: what follows the
+/// picture in its memory may be its own menus (kb-devices `max_frames`).
+const ERR_TOO_MANY_FRAMES: &str = "the picture has more frames than this keyboard takes";
 /// A keyboard backup that is not of the keyboard on the cable (another
 /// keyboard, another firmware, or none there).
 pub const ERR_BACKUP_OTHER_KEYBOARD: &str = "the backup is not of the keyboard on the USB cable";
@@ -502,6 +507,18 @@ pub enum Request {
         id: String,
         reply: Reply<IdentityInfo>,
     },
+    /// The user picked `model` for the unsupported keyboard `id`, one of its
+    /// choices (choice.rs). Nothing is sent to the keyboard.
+    Choose {
+        id: String,
+        model: String,
+        reply: Reply<()>,
+    },
+    /// Take the pick of `model` back.
+    Unchoose {
+        model: String,
+        reply: Reply<()>,
+    },
 }
 
 /// What a frame request sets: the preview or one background layer.
@@ -555,7 +572,9 @@ impl Request {
             | Self::WriteBlocked(_)
             | Self::TrialTry { .. }
             | Self::TrialAnswer { .. }
-            | Self::TrialBringIn { .. } => false,
+            | Self::TrialBringIn { .. }
+            | Self::Choose { .. }
+            | Self::Unchoose { .. } => false,
             #[cfg(any(test, feature = "sim"))]
             Self::SimRadio(..) => false,
         }
@@ -905,6 +924,20 @@ impl DayNotes {
     }
 }
 
+/// The wired id the keyboard reports behind the receiver: the model's on the
+/// cable, in the receiver mode's command family.
+fn cable_ids(model: &Model, mode: &ModeSpec) -> (u16, u16) {
+    let protocol = model.protocol_of(mode);
+    let cable = model.modes.iter().find(|m| m.kind == ConnectionKind::Usb && model.protocol_of(m) == protocol);
+    cable.map_or((0, 0), |m| (m.vid, m.pid))
+}
+
+/// Most frames `screen` takes: its maker's limit, and what fits an upload
+/// to a panel of its size.
+fn most_frames(screen: &kb_devices::ScreenSpec, panel: Panel) -> usize {
+    screen.max_frames.map_or(usize::MAX, usize::from).min(panel.max_frames())
+}
+
 /// What usage data counts about the keyboards shown: the best state, every
 /// keyboard seen, and the feature map of the one the UI shows first.
 fn day_notes(
@@ -914,7 +947,10 @@ fn day_notes(
 ) -> DayNotes {
     use crate::usage::tally::Keyboard;
     // A paired Bluetooth keyboard that is away is listed but not in use.
-    let keyboard = if infos.iter().any(KeyboardInfo::present) {
+    // One driven by its command family alone isn't known: it is among the
+    // unsupported ones, and counted there.
+    let family = |model_id: &str| model_id.starts_with(kb_devices::family::ID_PREFIX);
+    let keyboard = if infos.iter().any(|i| i.present() && !family(&i.model_id)) {
         Keyboard::Known
     } else if !unsupported.is_empty() {
         Keyboard::Unknown
@@ -923,7 +959,7 @@ fn day_notes(
     };
     let table = crate::recognition::current();
     let mut seen = Vec::new();
-    for k in detected {
+    for k in detected.iter().filter(|k| !family(&k.model.id)) {
         let kind = match k.connection {
             ConnectionKind::Usb => match crate::trial::standing(k.model, k.mode, k.firmware) {
                 crate::trial::Standing::Verified => "known",
@@ -952,7 +988,8 @@ fn day_notes(
         ));
     }
     let mut ids = Vec::new();
-    for u in unsupported {
+    // One Keymotion knows and only waits for the cable isn't unknown.
+    for u in unsupported.iter().filter(|u| u.waiting.is_none()) {
         let mut parts = u.id.split(':');
         let (Some(vid), Some(pid), bus) = (parts.next(), parts.next(), parts.next().unwrap_or("usb")) else { continue };
         ids.push(format!("{vid}:{pid}"));
@@ -1300,6 +1337,14 @@ impl DeviceHandle {
             .map(|k| k.record_id.clone())
     }
 
+    /// Whether the keyboard on the cable has the screen the live cards are
+    /// drawn for. True without one: the card waits for the cable.
+    pub fn takes_cards(&self) -> bool {
+        let Ok(snap) = self.snapshot.lock() else { return true };
+        let usb = snap.keyboards.iter().find(|k| k.connection == crate::dto::Connection::Usb && k.has_command_channel);
+        usb.is_none_or(|k| k.screen.as_ref().is_some_and(crate::catch::card_size))
+    }
+
     /// Send a request carrying a reply channel and wait for the answer.
     pub fn call<T>(&self, make: impl FnOnce(Reply<T>) -> Request) -> Result<T, String> {
         self.call_waiting(Duration::from_secs(20), make)
@@ -1395,6 +1440,9 @@ pub fn spawn(
 /// The open command channel of the keyboard on the cable.
 struct Command {
     path: String,
+    /// The keyboard it was opened as: its driver has that one's keys. A user
+    /// who picks another one (choice.rs) keeps the path.
+    record_id: String,
     driver: Driver,
     /// A live stream runs on this handle: `Driver::live_starting` went out
     /// and `Driver::live_stopped` has not yet.
@@ -1474,7 +1522,7 @@ struct Actor {
     /// Keyboards on the cable, identical ones counted separately.
     wired: usize,
     /// Firmware version the user confirmed writes on in this session.
-    firmware_confirmed: Option<u16>,
+    firmware_confirmed: Option<(&'static str, u16)>,
     command: Option<Command>,
     live: Option<LiveFrame>,
     /// Background layers, shown while `live` is not set.
@@ -1532,6 +1580,9 @@ struct Actor {
     write_step: Option<UnlockStep>,
     /// Every keyboard's guided test answers and unlocks (trial.rs).
     trials: crate::trial::Trials,
+    /// The models the user picked for keyboards whose name does not say
+    /// which they are.
+    choices: crate::choice::Choices,
     /// The step the guide shows now, on the keyboard with this key: open
     /// for the session.
     trying: Option<(String, UnlockStep)>,
@@ -1566,6 +1617,7 @@ impl Actor {
             write_by: None,
             write_step: None,
             trials: config_dir.as_deref().map(crate::trial::Trials::load).unwrap_or_default(),
+            choices: config_dir.as_deref().map(crate::choice::Choices::load).unwrap_or_default(),
             trying: None,
             live_locked: false,
             live_held: false,
@@ -1827,11 +1879,11 @@ impl Actor {
                 let _ = reply.send(r);
             }
             Request::ConfirmFirmware(version) => {
-                let shown = self.usb_firmware.or_else(|| self.radio_firmware());
-                match shown.filter(|&r| kb_devices::firmware_text(r) == version) {
-                    Some(release) => {
+                let shown = self.confirmable();
+                match shown.filter(|&(_, r)| kb_devices::firmware_text(r) == version) {
+                    Some(keyboard) => {
                         tracing::info!(firmware = %version, "writes on untested firmware confirmed for this session");
-                        self.firmware_confirmed = Some(release);
+                        self.firmware_confirmed = Some(keyboard);
                         self.driver_rest_until = None;
                         if self.clock_waits {
                             tracing::debug!("automatic clock sync goes ahead");
@@ -1920,6 +1972,12 @@ impl Actor {
             Request::ReadIdentity { id, reply } => {
                 let _ = reply.send(self.read_identity(&id));
             }
+            Request::Choose { id, model, reply } => {
+                let _ = reply.send(self.choose(&id, &model));
+            }
+            Request::Unchoose { model, reply } => {
+                let _ = reply.send(self.unchoose(&model));
+            }
         }
         self.write_step = None;
         // Writes the actor starts on its own (the clock sync on connect, live
@@ -1943,7 +2001,25 @@ impl Actor {
             return;
         }
         self.clock_due = None;
-        let result = match self.gate_block(WriteKind::Clock) {
+        let block = match self.radio.filter(|_| self.over_receiver()) {
+            // Behind the receiver the cable's checks see no keyboard.
+            Some((model, mode)) => {
+                // Another keyboard behind it: nobody is asked about a write
+                // that can't go. One that hasn't said which it is yet gets
+                // the retries below.
+                let ids = cable_ids(model, mode);
+                if self.receiver.as_ref().is_some_and(|l| l.identity.is_some() && !l.identity_is(ids)) {
+                    return;
+                }
+                let block = self.receiver_block(WriteKind::Clock, FeatureId::Clock, model, mode);
+                if let Some(b) = &block {
+                    note_block(&self.app, WriteKind::Clock, Some(FeatureId::Clock), b, 1);
+                }
+                block
+            }
+            None => self.gate_block(WriteKind::Clock),
+        };
+        let result = match block {
             // The user is asked; a yes starts it (ConfirmFirmware).
             Some(WriteBlock::UnverifiedFirmware(_)) => return self.wait_clock(true),
             // Not tried on this keyboard yet, or paused by the notice list:
@@ -1969,7 +2045,7 @@ impl Actor {
     fn aa_driver(&self) -> Option<&crate::aa::AaDriver> {
         let c = self.command.as_ref()?;
         let current = Some(&c.path) == self.command_path.as_ref()
-            && self.usb.as_ref().is_some_and(|u| u.protocol() == c.driver.protocol());
+            && self.usb.as_ref().is_some_and(|u| u.protocol() == c.driver.protocol() && u.record_id == c.record_id);
         current.then(|| c.driver.aa()).flatten()
     }
 
@@ -2189,6 +2265,17 @@ impl Actor {
         if let Err(e) = self.may_write() {
             return fail(record_id, false, e);
         }
+        // The page never offers it; the keyboard would show stripes.
+        let own = self.usb.as_ref().and_then(|k| k.model.screen.as_ref()).and_then(|s| Panel::new(s.width, s.height));
+        if own != Some(anim.panel()) {
+            tracing::warn!(label = id, "screen upload refused: a picture of another size");
+            return fail(record_id, false, ERR_OTHER_SCREEN.into());
+        }
+        let most = self.usb.as_ref().and_then(|k| k.model.screen.as_ref()).map_or(0, |s| most_frames(s, anim.panel()));
+        if anim.frames().len() > most {
+            tracing::warn!(label = id, frames = anim.frames().len(), most, "screen upload refused: too many frames");
+            return fail(record_id, false, ERR_TOO_MANY_FRAMES.into());
+        }
         // The clock page guard and the "incomplete" mark (lib.rs
         // `screen_journal`): every upload passes here, and may stop here.
         if let Err(e) = (self.screen_hook)(ScreenWriteStep::Starting { label: id, record_id: record_id.as_deref() }) {
@@ -2235,7 +2322,18 @@ impl Actor {
                 ScreenUploadResult { record_id, flash_written: true, error: None }
             }
             // A failure after the first page left the GIF page half written.
-            Err(e) => fail(record_id, started, e),
+            // Another program that opened the keyboard meanwhile is the
+            // likely reason: it says so instead.
+            Err(e) => {
+                let e = match (self.programs)() {
+                    Some(c) if !e.contains("cancelled") => {
+                        tracing::warn!("screen upload failed with another program on the keyboard: {e}");
+                        WriteBlock::Program(c).to_string()
+                    }
+                    _ => e,
+                };
+                fail(record_id, started, e)
+            }
         }
     }
 
@@ -2427,21 +2525,42 @@ impl Actor {
         self.gate(WriteKind::Memory)
     }
 
+    /// The keyboard the user is asked about when its firmware was not
+    /// tried, with that firmware: the one on the cable, else the one behind
+    /// the receiver. A yes is for it alone: another model with the same
+    /// version number is another firmware.
+    fn confirmable(&self) -> Option<(&'static str, u16)> {
+        let wired = self.usb.as_ref().map(|k| k.model.id.as_str()).zip(self.usb_firmware);
+        wired.or_else(|| self.radio.map(|(m, _)| m.id.as_str()).zip(self.radio_firmware()))
+    }
+
     /// The wired keyboard's firmware: tested in the detected mode, or said
     /// yes to this session.
     /// Without a keyboard on the cable, the one behind the receiver: its
     /// firmware as it reported it, against the receiver mode's list.
     fn firmware_check(&self) -> Option<FirmwareCheck> {
+        let confirmed = self.firmware_confirmed.is_some() && self.firmware_confirmed == self.confirmable();
         let check = |mode: &ModeSpec, release: u16| FirmwareCheck {
             release,
             verified: mode.firmware_verified(release),
-            confirmed: self.firmware_confirmed == Some(release),
+            confirmed,
         };
         match (&self.usb, self.usb_firmware) {
             (Some(k), Some(release)) => Some(check(k.mode, release)),
             _ if self.over_receiver() => self.radio.zip(self.radio_firmware()).map(|((_, mode), r)| check(mode, r)),
             _ => None,
         }
+    }
+
+    /// [`Self::firmware_check`] for a write of `step`: a firmware can be
+    /// tried in some ways of writing and not in others (the mode's
+    /// `verified_features`).
+    fn firmware_check_of(&self, step: Option<UnlockStep>) -> Option<FirmwareCheck> {
+        let mut check = self.firmware_check()?;
+        if let (Some(usb), Some(step)) = (&self.usb, step) {
+            check.verified &= crate::trial::verified_steps(usb.mode).contains(&step);
+        }
+        Some(check)
     }
 
     /// Whether a write of `kind` may go now ([`write_gate`]). An untested
@@ -2480,7 +2599,9 @@ impl Actor {
         Some(match (paused, step.filter(|s| self.step_locked(*s))) {
             (Some(by), _) => WriteBlock::Paused(by),
             (None, Some(step)) => WriteBlock::Untested(step),
-            (None, None) => write_gate_for(kind, self.wired, self.read_only(), self.firmware_check(), self.programs)?,
+            (None, None) => {
+                write_gate_for(kind, self.wired, self.read_only(), self.firmware_check_of(step), self.programs)?
+            }
         })
     }
 
@@ -2543,7 +2664,8 @@ impl Actor {
         let usb = self.usb.clone().ok_or_else(|| NO_USB.to_string())?;
         let protocol = usb.protocol();
         let aa = protocol == Protocol::AjazzAa;
-        if self.command.as_ref().is_none_or(|c| c.path != path || c.driver.protocol() != protocol) {
+        let fits = |c: &Command| c.path == path && c.driver.protocol() == protocol && c.record_id == usb.record_id;
+        if !self.command.as_ref().is_some_and(fits) {
             let waiting = self.aa_reopen_after.as_ref().is_some_and(|(p, until)| *p == path && Instant::now() < *until);
             if background && aa && waiting {
                 return Err(ERR_AA_REOPEN_LATER.into());
@@ -2575,7 +2697,7 @@ impl Actor {
                 self.next_enumerate = Instant::now();
             }
             self.driver_rest_until = None;
-            self.command = Some(Command { path: path.clone(), driver, live: false });
+            self.command = Some(Command { path: path.clone(), record_id: usb.record_id, driver, live: false });
         }
         let cmd = self.command.as_mut().expect("opened above");
         match f(cmd) {
@@ -2759,6 +2881,12 @@ impl Actor {
         if self.command_path.is_none() {
             return;
         }
+        // Without the key layout there is nothing to show the colours on,
+        // and a keyboard nobody has tried is not asked on its own: not
+        // before the user opened a way of writing in the guide.
+        if self.usb.as_ref().is_some_and(|u| u.model.geometry.is_none()) || self.all_locked() {
+            return;
+        }
         // An "AA" keyboard that left its device information unanswered, or
         // in its quiet time after a cut upload, is not asked four times a
         // second; its background read asks at its own pace.
@@ -2832,7 +2960,12 @@ impl Actor {
         // to the keyboard). A failed read is tried again next time.
         self.layouts.retain(|(path, _), _| interfaces.iter().any(|i| &i.path == path));
         let (ports, layouts) = (&self.ports, &mut self.layouts);
-        let found = kb_core::classify(&interfaces, &self.peers, |iface| {
+        // A tried keyboard that answers over its receiver keeps its place
+        // when one nobody has tried is plugged in; one already in use on the
+        // cable keeps its own.
+        let in_use = self.usb.as_ref().is_some_and(|k| !k.model.tested());
+        let radio = !in_use && self.receiver.as_ref().is_some_and(crate::receiver::Link::answering);
+        let found = kb_core::classify_chosen(&interfaces, &self.peers, &self.choices.picks(), radio, |iface| {
             let key = (iface.path.clone(), iface.release);
             if let Some(desc) = layouts.get(&key) {
                 return Some(desc.clone());
@@ -3130,18 +3263,53 @@ impl Actor {
         let descriptors = self.unknown_descriptors(k);
         let ajazz_name = table.usb(k.vid, k.pid, k.product.as_deref()).map(|e| e.name.clone());
         let identity = self.identities.get(&k.key()).cloned();
+        let choices = match k.bus {
+            kb_transport::hid::Bus::Usb => kb_devices::choices::of(k.vid, k.pid, k.product.as_deref(), |page| {
+                k.collections.iter().any(|c| c.0 == page)
+            }),
+            _ => Vec::new(),
+        };
         let maker_ajazz = identity.as_ref().and_then(|i| i.as_ref()).map(|i| i.maker.is_some());
         UnsupportedKeyboard {
             id: k.key(),
             name: k.name().map(str::to_string),
             firmware: kb_devices::firmware_text(k.release),
             receiver: crate::catch::looks_like_receiver(k),
+            family: k.family,
+            waiting: k.waiting.map(str::to_string),
             ajazz: maker_ajazz.unwrap_or(ajazz_name.is_some() || crate::catch::named_ajazz(k)),
             ajazz_name,
             aa_shaped: crate::catch::aa_shaped(k, &descriptors),
             identity_failed: matches!(identity, Some(None)),
             identity: identity.flatten(),
             fingerprint: crate::catch::fingerprint(k, &descriptors),
+            choices: choices.iter().filter_map(|m| KeyboardChoice::new(m, &choices)).collect(),
+        }
+    }
+
+    /// The user picked `model` for the unsupported keyboard `id`: from the
+    /// next look on it is that keyboard, every way of writing locked.
+    fn choose(&mut self, id: &str, model: &str) -> Result<(), String> {
+        let k = self.unknown.iter().find(|k| k.key() == id).ok_or("unsupported keyboard not found")?;
+        self.choices.choose(k.vid, k.pid, k.product.as_deref(), model)?;
+        tracing::info!(keyboard = id, model, "the user picked their keyboard");
+        self.next_enumerate = Instant::now();
+        self.store_choices()
+    }
+
+    fn unchoose(&mut self, model: &str) -> Result<(), String> {
+        if !self.choices.forget(model) {
+            return Err(format!("{model} was not picked"));
+        }
+        tracing::info!(model, "the pick was taken back");
+        self.next_enumerate = Instant::now();
+        self.store_choices()
+    }
+
+    fn store_choices(&self) -> Result<(), String> {
+        match &self.config_dir {
+            Some(dir) => self.choices.save(dir).map_err(|e| format!("pick not saved: {e}")),
+            None => Ok(()),
         }
     }
 
@@ -3172,11 +3340,19 @@ impl Actor {
         if standing != crate::trial::Standing::Untested {
             return false;
         }
+        if !crate::trial::offered(usb.mode, step) {
+            return true;
+        }
         let key = crate::trial::key(&usb.model.id, self.usb_firmware);
         if self.trying.as_ref().is_some_and(|(k, s)| *k == key && *s == step) {
             return false;
         }
         !crate::trial::open_steps(standing, usb.mode, self.trials.keyboards.get(&key)).contains(&step)
+    }
+
+    /// Whether every way of writing to the keyboard on the cable is locked.
+    fn all_locked(&self) -> bool {
+        UnlockStep::ALL.iter().all(|&step| self.step_locked(step))
     }
 
     /// The trial key of the keyboard on the cable.
@@ -3348,7 +3524,7 @@ impl Actor {
         let check = release.map(|release| FirmwareCheck {
             release,
             verified: mode.firmware_verified(release),
-            confirmed: self.firmware_confirmed == Some(release),
+            confirmed: self.firmware_confirmed.is_some_and(|(m, r)| m == model.id && r == release),
         });
         write_gate(kind, 1, check, || None)
     }
@@ -3379,14 +3555,7 @@ impl Actor {
             note_block(&self.app, kind, Some(by), &block, 1);
             return Err(block.to_string());
         }
-        // The wired id the keyboard reports behind the receiver: the
-        // model's on the cable, in the receiver mode's command family.
-        let protocol = model.protocol_of(mode);
-        let expect = model
-            .modes
-            .iter()
-            .find(|m| m.kind == ConnectionKind::Usb && model.protocol_of(m) == protocol)
-            .map_or((0, 0), |m| (m.vid, m.pid));
+        let expect = cable_ids(model, mode);
         let link = self.receiver.as_mut().ok_or_else(|| NO_USB.to_string())?;
         let r = link.write(req, expect, &mut self.receiver_budget, now_ms() / 86_400_000);
         crate::usage::record(|t| t.note_write(if r.is_ok() { "rx:done" } else { "rx:cut" }));
@@ -3865,6 +4034,16 @@ mod tests {
         assert!(!shows_a_layer(&agent, Quiet::ButReminders, false, false));
         assert!(shows_a_layer(&agent, Quiet::All, false, true), "the user lets it show");
         assert!(shows_a_layer(&agent, Quiet::ButReminders, false, true));
+    }
+
+    /// Past the maker's limit, an upload can reach the keyboard's own menus.
+    #[test]
+    fn an_upload_keeps_to_the_makers_frame_limit() {
+        for (id, most) in [("ajazz-ak820-pro", 140), ("aula-f75-max", 255), ("ajazz-ak980-pro", 140)] {
+            let m = kb_devices::catalogue().unwrap().iter().find(|m| m.id == id).unwrap();
+            let screen = m.screen.as_ref().unwrap();
+            assert_eq!(most_frames(screen, Panel::new(screen.width, screen.height).unwrap()), most, "{id}");
+        }
     }
 
     fn layer(layer: LightLayer, v: u8) -> Request {
@@ -4522,14 +4701,11 @@ mod tests {
         #[test]
         fn an_unknown_aa_keyboard_has_its_identity_read_only_when_asked() {
             let dir = TempDir::new("actor-identity");
-            let (mut a, sim) = actor_on("aa-mk87", &dir.0, "", |_| {});
+            let (mut a, sim) = actor_on("aa-unknown", &dir.0, "", |_| {});
             let unsupported = a.shared.lock().unwrap().unsupported.clone();
             assert_eq!(unsupported.len(), 1);
             let u = &unsupported[0];
-            assert_eq!(
-                (u.id.as_str(), u.ajazz_name.as_deref(), u.firmware.as_str()),
-                ("0C45:8047:usb", Some("MK87"), "1.19")
-            );
+            assert_eq!((u.id.as_str(), u.ajazz_name.as_deref(), u.firmware.as_str()), ("0C45:8047:usb", None, "1.19"));
             assert!(u.aa_shaped && u.ajazz && !u.receiver && u.identity.is_none());
             assert_eq!(sim.state().packets.len(), 0, "nothing is sent to it by itself");
             let notes = a.shared.lock().unwrap().day_notes.clone();
@@ -4539,7 +4715,7 @@ mod tests {
                 notes
                     .seen
                     .iter()
-                    .any(|v| v.starts_with("unknown/0C45:8047/1.19/usb/") && v.ends_with("/y/AJAZZ_KEYBOARD")),
+                    .any(|v| v.starts_with("unknown/0C45:8047/1.19/usb/") && v.ends_with("AJAZZ_TEST_BOARD")),
                 "{:?}",
                 notes.seen
             );
@@ -4555,12 +4731,47 @@ mod tests {
             let u = a.shared.lock().unwrap().unsupported[0].clone();
             assert_eq!(u.identity.map(|i| i.model_code), Some(18));
             let text = a.describe_unsupported(&id).unwrap();
-            assert!(text.contains("In AJAZZ's list: yes (MK87)"), "{text}");
+            assert!(text.contains("In AJAZZ's list: no"), "{text}");
             assert!(
                 text.contains("Fingerprint: ") && text.contains("Identity (read with the user's go-ahead"),
                 "{text}"
             );
             assert!(call(&mut a, |reply| Request::ReadIdentity { id: "0C45:9999:usb".into(), reply }).is_err());
+        }
+
+        #[test]
+        fn a_keyboard_that_does_not_say_its_name_is_the_one_the_user_picks() {
+            let dir = TempDir::new("actor-choice");
+            let (mut a, sim) = actor_on("aa-nameless", &dir.0, "", |_| {});
+            let asked = a.shared.lock().unwrap().unsupported.clone();
+            assert_eq!(asked.len(), 1);
+            let (id, choices) = (asked[0].id.clone(), &asked[0].choices);
+            assert_eq!(choices.len(), 2, "two keyboards with this name and these ids");
+            assert!(choices.iter().all(|c| c.ask.len() == 3 && !c.geometry.keys.is_empty()));
+            assert_eq!(sim.state().packets.len(), 0, "nothing is sent to ask");
+
+            let model = choices[1].model_id.clone();
+            let pick = |a: &mut Actor, model: &str| {
+                let (id, model) = (id.clone(), model.to_string());
+                call(a, |reply| Request::Choose { id, model, reply })
+            };
+            assert!(pick(&mut a, "ajazz-ak980-pro").is_err(), "not one of them");
+            pick(&mut a, &model).unwrap();
+            a.enumerate();
+            assert!(a.shared.lock().unwrap().unsupported.is_empty());
+            let k = info(&a);
+            assert_eq!((k.model_id.as_str(), k.by_choice, k.key_count), (model.as_str(), true, choices[1].key_count));
+            // Picked is not tried: every way of writing is still locked.
+            assert_eq!(k.trial.map(|t| (t.standing, t.open.len())), Some((crate::trial::Standing::Untested, 0)));
+
+            // The next start knows it, until the pick is taken back.
+            drop(a);
+            let (mut a, _) = actor_on("aa-nameless", &dir.0, "", |_| {});
+            assert_eq!(info(&a).model_id, model);
+            call(&mut a, |reply| Request::Unchoose { model: model.clone(), reply }).unwrap();
+            a.enumerate();
+            assert_eq!(a.shared.lock().unwrap().unsupported.len(), 1);
+            assert!(call(&mut a, |reply| Request::Unchoose { model, reply }).is_err(), "only once");
         }
 
         #[test]
@@ -4773,7 +4984,7 @@ mod tests {
             let dir = TempDir::new("actor-clock-settle");
             let (mut a, sim) = actor(&dir.0, "");
             // Untested firmware: the user said yes this session.
-            a.firmware_confirmed = a.usb_firmware;
+            a.firmware_confirmed = a.confirmable();
             fn settle(a: &mut Actor, d: Duration) {
                 a.command.as_mut().unwrap().driver.aa_mut().unwrap().keyboard_mut().set_settle(d);
             }
@@ -4913,7 +5124,7 @@ mod tests {
             a.usb = Some(UsbKeyboard { model, mode: ff13, record_id: "ajazz-ak980-pro".into() });
             a.command_path = Some("ff13-command".into());
             assert_eq!(a.read_only(), None);
-            a.firmware_confirmed = a.usb_firmware;
+            a.firmware_confirmed = a.confirmable();
             let block = a.gate_block(WriteKind::Memory);
             assert!(!matches!(block, Some(WriteBlock::NotSane(_) | WriteBlock::NoBackup(_))), "{block:?}");
 

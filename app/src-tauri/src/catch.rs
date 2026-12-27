@@ -191,6 +191,7 @@ pub fn trial_info(
         open: trial::open_steps(standing, mode, kept).into_iter().collect(),
         failed: kept.map(|k| k.failed.keys().copied().collect()).unwrap_or_default(),
         trying: if standing == Standing::Untested { trying } else { None },
+        fingerprint: known_fingerprint(&model.id, firmware, model.protocol_of(mode).as_str()),
         key,
     })
 }
@@ -228,6 +229,22 @@ pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -
         } else if info.connection != Connection::Usb && spec.writes_anything() {
             return Some(Reason::Connection);
         }
+        // A backup puts the key tables back: never on a keyboard whose keys
+        // are not written (trial.rs `offered`).
+        if id == FeatureId::BackupRestore && !(offered(Feature::Keymap) && offered(Feature::Macros)) {
+            return Some(Reason::Unsupported);
+        }
+        // Live lights and the mirror work key by key: without the key layout
+        // (a keyboard known only by its command family) there is nothing to
+        // draw on.
+        let by_key = id == FeatureId::Mirror || spec.writes.contains(&kb_features::Write::Live);
+        if by_key && info.connection == Connection::Usb && info.geometry.is_none() {
+            return Some(Reason::Unsupported);
+        }
+        // The live cards are drawn for the AK980 PRO's screen.
+        if id == FeatureId::ScreenLive && !info.screen.as_ref().is_some_and(card_size) {
+            return Some(Reason::Unsupported);
+        }
         if !spec.writes_anything() {
             return None;
         }
@@ -248,6 +265,11 @@ pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -
         locked.then_some(Reason::Untested)
     };
     REGISTRY.iter().map(|s| FeatureState { id: s.id, reason: state(s.id) }).collect()
+}
+
+/// Whether the live cards are drawn for a screen of this size.
+pub fn card_size(screen: &crate::dto::ScreenInfo) -> bool {
+    (screen.width, screen.height) == (240, 135)
 }
 
 /// The keyboard part of a usage value: `<model>/<firmware>/<connection>`.
@@ -293,6 +315,8 @@ mod tests {
             product: Some("AJAZZ KEYBOARD".into()),
             collections: vec![(0x0001, 0x0006, -1), (0xFF68, 0x0061, -1), (0xFF67, 0x0061, -1)],
             paths: vec!["a".into(), "b".into(), "c".into()],
+            family: false,
+            waiting: None,
         }
     }
 

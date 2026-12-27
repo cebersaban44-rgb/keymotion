@@ -1,0 +1,131 @@
+# AULA EA75 Max. Nothing here was tried on a keyboard by this project yet: every
+# way of writing starts locked and the test guide opens it.
+#
+# Facts only, read from the maker's own Windows driver without running it
+# (epomaker.com/blogs/software/epomaker-x-aula-ea75-max-driver, read 2026-12-27; SHA-256 of the download
+# 6fd2ec69c577d3cbd3cfaf9395eaf5cfa76dc5bb621a16ea614b7cc6147fa0a0): the USB ids and name, the
+# screen's size and frame limit, and each key's place, usage and light. The
+# report layouts are the AK980 PRO's, byte for byte, in the owners' reports.
+
+id = "aula-ea75-max"
+name = "AULA EA75 Max"
+vendor = "AULA"
+protocol = "sonix-ff13"
+layout = "75"
+key_count = 80
+has_knob = true
+has_side_light = false
+
+[screen]
+width = 135
+height = 240
+max_frames = 141
+pixel_format = "rgb565-le"
+verified = false
+
+[[modes]]
+kind = "usb"
+vid = 0x0C45
+pid = 0x800A
+product_is = ["AULA EA75MAX"]
+command_usage_page = 0xFF13
+display_usage_page = 0xFF68
+capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"]
+verified = false
+
+# Key units, from the places in the driver's own drawing. `led` is the light and
+# keymap index, the same for a key on every "04 xx" board read so far.
+[geometry]
+width = 16.5
+height = 6.4
+source = "vendor driver key table, 2026-12-27"
+screen = { x = 15.5, y = 3.38, w = 1.0, h = 1.55 }
+knob = { x = 15.5, y = 0.0, d = 1.0 }
+keys = [
+  # Row 0
+  { id = "esc", label = "Esc", led = 1, hid = 0x29, x = 0.0, y = 0.0 },
+  { id = "f1", label = "F1", led = 2, hid = 0x3A, x = 1.25, y = 0.0 },
+  { id = "f2", label = "F2", led = 3, hid = 0x3B, x = 2.25, y = 0.0 },
+  { id = "f3", label = "F3", led = 4, hid = 0x3C, x = 3.25, y = 0.0 },
+  { id = "f4", label = "F4", led = 5, hid = 0x3D, x = 4.25, y = 0.0 },
+  { id = "f5", label = "F5", led = 6, hid = 0x3E, x = 5.5, y = 0.0 },
+  { id = "f6", label = "F6", led = 7, hid = 0x3F, x = 6.5, y = 0.0 },
+  { id = "f7", label = "F7", led = 8, hid = 0x40, x = 7.5, y = 0.0 },
+  { id = "f8", label = "F8", led = 9, hid = 0x41, x = 8.5, y = 0.0 },
+  { id = "f9", label = "F9", led = 10, hid = 0x42, x = 9.75, y = 0.0 },
+  { id = "f10", label = "F10", led = 11, hid = 0x43, x = 10.75, y = 0.0 },
+  { id = "f11", label = "F11", led = 12, hid = 0x44, x = 11.75, y = 0.0 },
+  { id = "f12", label = "F12", led = 13, hid = 0x45, x = 12.75, y = 0.0 },
+  { id = "delete", label = "Del", led = 119, hid = 0x4C, x = 14.0, y = 0.0 },
+  # Row 1
+  { id = "grave", label = "`", led = 19, hid = 0x35, x = 0.0, y = 1.25 },
+  { id = "1", label = "1", led = 20, hid = 0x1E, x = 1.0, y = 1.25 },
+  { id = "2", label = "2", led = 21, hid = 0x1F, x = 2.0, y = 1.25 },
+  { id = "3", label = "3", led = 22, hid = 0x20, x = 3.0, y = 1.25 },
+  { id = "4", label = "4", led = 23, hid = 0x21, x = 4.0, y = 1.25 },
+  { id = "5", label = "5", led = 24, hid = 0x22, x = 5.0, y = 1.25 },
+  { id = "6", label = "6", led = 25, hid = 0x23, x = 6.0, y = 1.25 },
+  { id = "7", label = "7", led = 26, hid = 0x24, x = 7.0, y = 1.25 },
+  { id = "8", label = "8", led = 27, hid = 0x25, x = 8.0, y = 1.25 },
+  { id = "9", label = "9", led = 28, hid = 0x26, x = 9.0, y = 1.25 },
+  { id = "0", label = "0", led = 29, hid = 0x27, x = 10.0, y = 1.25 },
+  { id = "minus", label = "-", led = 30, hid = 0x2D, x = 11.0, y = 1.25 },
+  { id = "equal", label = "=", led = 31, hid = 0x2E, x = 12.0, y = 1.25 },
+  { id = "backspace", label = "Backspace", led = 103, hid = 0x2A, x = 13.0, y = 1.25, w = 2.0 },
+  { id = "home", label = "Home", led = 117, hid = 0x4A, x = 15.5, y = 1.25 },
+  # Row 2
+  { id = "tab", label = "Tab", led = 37, hid = 0x2B, x = 0.0, y = 2.25, w = 1.5 },
+  { id = "q", label = "Q", led = 38, hid = 0x14, x = 1.5, y = 2.25 },
+  { id = "w", label = "W", led = 39, hid = 0x1A, x = 2.5, y = 2.25 },
+  { id = "e", label = "E", led = 40, hid = 0x08, x = 3.5, y = 2.25 },
+  { id = "r", label = "R", led = 41, hid = 0x15, x = 4.5, y = 2.25 },
+  { id = "t", label = "T", led = 42, hid = 0x17, x = 5.5, y = 2.25 },
+  { id = "y", label = "Y", led = 43, hid = 0x1C, x = 6.5, y = 2.25 },
+  { id = "u", label = "U", led = 44, hid = 0x18, x = 7.5, y = 2.25 },
+  { id = "i", label = "I", led = 45, hid = 0x0C, x = 8.5, y = 2.25 },
+  { id = "o", label = "O", led = 46, hid = 0x12, x = 9.5, y = 2.25 },
+  { id = "p", label = "P", led = 47, hid = 0x13, x = 10.5, y = 2.25 },
+  { id = "lbracket", label = "[", led = 48, hid = 0x2F, x = 11.5, y = 2.25 },
+  { id = "rbracket", label = "]", led = 49, hid = 0x30, x = 12.5, y = 2.25 },
+  { id = "backslash", label = "\\", led = 67, hid = 0x31, x = 13.5, y = 2.25, w = 1.5 },
+  { id = "end", label = "End", led = 120, hid = 0x4D, x = 15.5, y = 2.25 },
+  # Row 3
+  { id = "caps", label = "Caps", led = 55, hid = 0x39, x = 0.0, y = 3.25, w = 1.75 },
+  { id = "a", label = "A", led = 56, hid = 0x04, x = 1.75, y = 3.25 },
+  { id = "s", label = "S", led = 57, hid = 0x16, x = 2.75, y = 3.25 },
+  { id = "d", label = "D", led = 58, hid = 0x07, x = 3.75, y = 3.25 },
+  { id = "f", label = "F", led = 59, hid = 0x09, x = 4.75, y = 3.25 },
+  { id = "g", label = "G", led = 60, hid = 0x0A, x = 5.75, y = 3.25 },
+  { id = "h", label = "H", led = 61, hid = 0x0B, x = 6.75, y = 3.25 },
+  { id = "j", label = "J", led = 62, hid = 0x0D, x = 7.75, y = 3.25 },
+  { id = "k", label = "K", led = 63, hid = 0x0E, x = 8.75, y = 3.25 },
+  { id = "l", label = "L", led = 64, hid = 0x0F, x = 9.75, y = 3.25 },
+  { id = "semicolon", label = ";", led = 65, hid = 0x33, x = 10.75, y = 3.25 },
+  { id = "quote", label = "'", led = 66, hid = 0x34, x = 11.75, y = 3.25 },
+  { id = "enter", label = "Enter", led = 85, hid = 0x28, x = 12.75, y = 3.25, w = 2.25 },
+  # Row 4
+  { id = "lshift", label = "Shift", led = 73, hid = 0xE1, x = 0.0, y = 4.25, w = 2.25 },
+  { id = "z", label = "Z", led = 74, hid = 0x1D, x = 2.25, y = 4.25 },
+  { id = "x", label = "X", led = 75, hid = 0x1B, x = 3.25, y = 4.25 },
+  { id = "c", label = "C", led = 76, hid = 0x06, x = 4.25, y = 4.25 },
+  { id = "v", label = "V", led = 77, hid = 0x19, x = 5.25, y = 4.25 },
+  { id = "b", label = "B", led = 78, hid = 0x05, x = 6.25, y = 4.25 },
+  { id = "n", label = "N", led = 79, hid = 0x11, x = 7.25, y = 4.25 },
+  { id = "m", label = "M", led = 80, hid = 0x10, x = 8.25, y = 4.25 },
+  { id = "comma", label = ",", led = 81, hid = 0x36, x = 9.25, y = 4.25 },
+  { id = "period", label = ".", led = 82, hid = 0x37, x = 10.25, y = 4.25 },
+  { id = "slash", label = "/", led = 83, hid = 0x38, x = 11.25, y = 4.25 },
+  { id = "rshift", label = "Shift", led = 84, hid = 0xE5, x = 12.25, y = 4.25, w = 1.75 },
+  { id = "up", label = "↑", led = 101, hid = 0x52, x = 14.25, y = 4.4 },
+  # Row 5
+  { id = "lctrl", label = "Ctrl", led = 91, hid = 0xE0, x = 0.0, y = 5.25, w = 1.25 },
+  { id = "lwin", label = "Win", led = 92, hid = 0xE3, x = 1.25, y = 5.25, w = 1.25 },
+  { id = "lalt", label = "Alt", led = 93, hid = 0xE2, x = 2.5, y = 5.25, w = 1.25 },
+  { id = "space", label = "", led = 94, hid = 0x2C, x = 3.75, y = 5.25, w = 6.25 },
+  { id = "ralt", label = "Alt", led = 95, hid = 0xE6, x = 10.05, y = 5.25 },
+  { id = "fn", label = "Fn", led = 96, hid = 0xAF, x = 11.05, y = 5.25, w = 0.95 },
+  { id = "rctrl", label = "Ctrl", led = 98, hid = 0xE4, x = 12.0, y = 5.25 },
+  { id = "left", label = "←", led = 99, hid = 0x50, x = 13.25, y = 5.4 },
+  { id = "down", label = "↓", led = 100, hid = 0x51, x = 14.25, y = 5.4 },
+  { id = "right", label = "→", led = 102, hid = 0x4F, x = 15.25, y = 5.4 },
+]

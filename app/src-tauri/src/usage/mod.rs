@@ -86,10 +86,10 @@ struct SentReport {
     notify_supported: bool,
 }
 
-/// Replies are asked for while a report is younger than this (Konu 2.5b),
-/// a "tell me when it's supported" request for a year.
+/// Replies are asked for while a report is younger than this (Konu 2.5b):
+/// the Worker deletes it then. That a keyboard is supported now comes with
+/// the inbox's messages, however long it takes.
 const REPLIES_FOR_MS: f64 = 180.0 * 86_400_000.0;
-const NOTIFY_FOR_MS: f64 = 365.0 * 86_400_000.0;
 
 /// One report and what we answered, for "Your reports".
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -180,7 +180,7 @@ impl Usage {
     pub fn open(dir: Option<PathBuf>) -> Self {
         let identity = match &dir {
             Some(d) => identity::load(d),
-            None => identity::Identity::from_secret(b"no config folder", identity::Source::Seed),
+            None => identity::without_folder(),
         };
         Self::with(dir, identity, consent::windows_region())
     }
@@ -407,11 +407,7 @@ impl Usage {
 
     /// Whether this PC has a report young enough to ask for replies.
     pub fn asks_replies(&self, now_ms: f64) -> bool {
-        self.lock()
-            .state
-            .reports
-            .iter()
-            .any(|r| now_ms - r.at_ms < REPLIES_FOR_MS || (r.notify_supported && now_ms - r.at_ms < NOTIFY_FOR_MS))
+        self.lock().state.reports.iter().any(|r| now_ms - r.at_ms < REPLIES_FOR_MS)
     }
 
     /// This PC's reports and our replies, from the Worker. Replies not shown

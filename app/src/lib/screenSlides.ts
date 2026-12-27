@@ -80,7 +80,7 @@ export function assemble(stills: Uint16Array[], seconds: number[], transition: T
   return { frames, delaysMs };
 }
 
-/** One moment of a file as a 240×135 panel frame. */
+/** One moment of a file as a frame of the panel's size. */
 export async function renderStill(source: Source, fit: SlideFit, atMs: number, dither: boolean): Promise<Uint16Array> {
   const { ctx } = outputCanvas();
   await renderAt(source, ctx, atMs, { fit, zoom: 1, panX: 0, panY: 0 });

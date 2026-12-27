@@ -8,19 +8,22 @@
 // test guide, and the backups Keymotion saved of its settings.
 
 import { Bluetooth, BluetoothOff, Check, Radio, Usb, type LucideIcon } from "lucide-react";
+import { useState } from "react";
 import type { Connection as Conn } from "../bindings/Connection";
 import type { FeatureRow } from "../bindings/FeatureRow";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { ClockCard } from "../components/ClockCard";
 import { KeyboardBackups } from "../components/KeyboardBackups";
 import { KeyboardNotices } from "../components/KeyboardNotices";
+import { WaitingNote } from "../components/LackNote";
 import { KeyboardSettingsCard } from "../components/KeyboardSettingsCard";
 import { ModeSwitch } from "../components/ModeSwitch";
 import { GuideEntry } from "../components/TestGuide";
 import { writeBlock } from "../lib/aa";
-import { guideOffered } from "../lib/aaGuideRules";
+import { guideOffered, isFamily } from "../lib/aaGuideRules";
 import { CONNECTIONS, connectionRows, type RowCell } from "../lib/features";
 import { connectionKey, modelTitle, percent, useAgo, useT, type MessageKey } from "../lib/i18n";
+import { unchooseKeyboard } from "../lib/ipc";
 
 export const CONNECTION_ICON: Record<Conn, LucideIcon> = { usb: Usb, dongle: Radio, bluetooth: Bluetooth };
 
@@ -33,7 +36,10 @@ const CHANNEL_KEY: Record<string, string> = { "1": "Fn+Q", "2": "Fn+W" };
  *  receiver: whether the keyboard answers behind it, and what works there
  *  (what the registry offers over the receiver, KeyboardInfo.features). */
 export function connectionSummary(kb: KeyboardInfo): MessageKey {
-  if (kb.connection === "usb") return "conn.summary.usb";
+  if (kb.connection === "usb") {
+    if (isFamily(kb.modelId)) return "conn.summary.family";
+    return kb.trial?.standing === "untested" ? "conn.summary.untried" : "conn.summary.usb";
+  }
   if (kb.connection === "bluetooth") return "conn.summary.bluetooth";
   switch (kb.link) {
     case "checking":
@@ -70,6 +76,32 @@ const ROW_LABEL: Record<FeatureRow, MessageKey> = {
 };
 
 type Cell = RowCell;
+
+/** The user said which keyboard this is (lib/choose.ts): they can take it
+ *  back, and it is asked about again. */
+function PickedByUser({ kb }: { kb: KeyboardInfo }) {
+  const t = useT();
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="flex basis-full flex-wrap items-center justify-between gap-3 border-t border-line pt-4" data-picked={kb.modelId}>
+      <p className="max-w-[60ch] text-[13px] text-ink-2">{t(failed ? "choose.change.failed" : "choose.picked", { model: `${kb.modelName} (${t("choose.keys", { count: kb.keyCount })})` })}</p>
+      <button
+        type="button"
+        className="btn-secondary"
+        onClick={() => {
+          setFailed(false);
+          unchooseKeyboard(kb.modelId).catch((e) => {
+            console.error("pick not taken back", e);
+            setFailed(true);
+          });
+        }}
+        data-picked-change
+      >
+        {t("choose.change")}
+      </button>
+    </div>
+  );
+}
 
 export function Connection({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
@@ -115,6 +147,7 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
       </header>
 
       <KeyboardNotices kb={kb} />
+      <WaitingNote kb={kb} />
 
       <section className="card flex flex-wrap items-start justify-between gap-x-8 gap-y-5 p-5">
         <div className="flex min-w-[280px] flex-1 flex-col gap-1">
@@ -146,6 +179,7 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
           <ModeSwitch value={kb.connection} />
           <span className="text-[12px] text-ink-3">{t("conn.switch.hint")}</span>
         </div>
+        {kb.byChoice && <PickedByUser kb={kb} />}
         {guideOffered(kb) && (
           <div className="basis-full border-t border-line pt-4">
             <GuideEntry kb={kb} />

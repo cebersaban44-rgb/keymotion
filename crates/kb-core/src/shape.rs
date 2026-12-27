@@ -54,6 +54,18 @@ pub fn fits(protocol: Protocol, role: InterfaceRole, desc: &[u8]) -> bool {
     }
 }
 
+/// The command family a collection is the command channel of, by its usage
+/// and report layout alone: whose keyboard it is, and under which USB ids,
+/// does not matter. Many brands sell boards of these two families, some
+/// under Apple's ids or their own.
+pub fn command_family(usage_page: u16, usage: u16, desc: &[u8]) -> Option<Protocol> {
+    match (usage_page, usage) {
+        (0xFF13, 0x0001) if is_command_shape(desc) => Some(Protocol::SonixFf13),
+        (0xFF68, 0x0061) if is_aa_command_shape(desc) => Some(Protocol::AjazzAa),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,6 +191,7 @@ mod tests {
         let (v2, aa) = (hex(V2PRO_FF67), hex(AA_FF67));
         let differ: Vec<(usize, u8, u8)> =
             v2.iter().zip(&aa).enumerate().filter(|(_, (a, b))| a != b).map(|(i, (a, b))| (i, *a, *b)).collect();
+        assert_eq!(command_family(0xFF68, 0x0061, &hex(V2PRO_FF68)), Some(Protocol::AjazzAa));
         assert_eq!((v2.len(), differ), (aa.len(), vec![(8, 0x63, 0x64), (21, 0x64, 0x63)]));
 
         use InterfaceRole::{Command, Display, Standard};
@@ -201,5 +214,18 @@ mod tests {
         assert!(!is_aa_command_shape(&hex(AK980_FF13)) && !is_aa_display_shape(&hex(AK980_FF68)));
         assert!(!is_command_shape(&hex(V2PRO_FF68)) && !is_display_shape(&hex(V2PRO_FF68)));
         assert!(!is_command_shape(&hex(V2PRO_FF67)) && !is_display_shape(&hex(V2PRO_FF67)));
+    }
+
+    #[test]
+    fn a_command_channel_tells_its_family() {
+        assert_eq!(command_family(0xFF13, 0x0001, &hex(AK980_FF13)), Some(Protocol::SonixFf13));
+        assert_eq!(command_family(0xFF68, 0x0061, &hex(AA_FF68)), Some(Protocol::AjazzAa));
+        // FF68 is the "04 xx" family's screen, not a command channel.
+        assert_eq!(command_family(0xFF68, 0x0061, &hex(AK980_FF68)), None);
+        // The right layout on another usage, the usage with another layout.
+        assert_eq!(command_family(0xFF13, 0x0002, &hex(AK980_FF13)), None);
+        assert_eq!(command_family(0xFF13, 0x0001, &hex(AA_FF68)), None);
+        assert_eq!(command_family(0xFF13, 0x0001, &[]), None);
+        assert_eq!(command_family(0x0001, 0x0006, &hex(AA_KEYBOARD)), None);
     }
 }

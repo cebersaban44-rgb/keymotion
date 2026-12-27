@@ -8,7 +8,7 @@ import Screenshot from "~/components/Screenshot.astro";
 Keymotion 专为**黑爵（AJAZZ）**、**狼蛛（AULA）**、**EPOMAKER** 以及其他采用同一 SONiX 平台的品牌键盘打造：它们内部是同一类芯片，厂商程序也常常相同，只是以不同的名称销售。
 
 {/* keyboards:family */}
-这个家族包括黑爵 AK980 V2（带屏版）、AK980 V2 PRO、AK820 Pro、AK820 MAX、AK35I V3 MAX、AKS075、AK650 和 AK980；狼蛛 F75 Max、F108 Pro、NOVA75、EA75 Max、S75 Pro 和 F98 Pro；EPOMAKER 以自己品牌销售的这些型号，以及狼途 LT-104 等众多键盘。
+这个家族包括黑爵 AK980 V2（带屏版）、AK980 V2 PRO、AK820 Pro、AK820 MAX、AK35I V3 MAX、AKS075、AK650 和 AK980；狼蛛 F75 Max、F108 Pro、NOVA75、EA75 Max、S75 Pro 和 F98 Pro；EPOMAKER TH108 PRO、TH99 PRO、TH85 MAX、TH80 V2 PRO、G84 Pro、EA75、x AULA F75 Max、x AULA F108 Pro 和 AK820 Pro；Womier SK80 PRO、WK75、M87 Pro 和 M90，以及狼途 LT-104。Attack Shark、LEOBOG、YUNZII、EWEADN、Fantech、WEIKAV、Redragon、Lenovo、ABKO、QSENN、CIDOO、XuanYuan、VOICSKY 和 Valkyrie 等众多品牌的键盘也采用同一平台：[Keymotion 认识的所有名称](/keymotion/zh-cn/keyboards/all/)。
 {/* /keyboards:family */}
 
 每个品牌都有自己的页面，列出它的型号：[黑爵 AJAZZ](/keymotion/zh-cn/keyboards/ajazz/)、[狼蛛 AULA](/keymotion/zh-cn/keyboards/aula/) 和 [EPOMAKER](/keymotion/zh-cn/keyboards/epomaker/)。
@@ -20,7 +20,7 @@ Keymotion 专为**黑爵（AJAZZ）**、**狼蛛（AULA）**、**EPOMAKER** 以�
 3. 如果这款键盘对 Keymotion 来说是新的，简短的[测试向导](#测试向导)会先备份，再逐一开启功能。
 4. 如果 Keymotion 还不认识你的键盘，它会请你在应用内发送键盘信息。我们会添加支持；如果你愿意，键盘获得支持时我们会在应用的**收件箱**中通知你：参见 [Keymotion 还不认识的键盘](#keymotion-还不认识的键盘)。
 
-在确认某项功能能在你的键盘上正常工作之前，Keymotion 不会向键盘写入任何内容，所以尝试不会给键盘带来任何风险。每款新键盘都是凭借其主人发送的信息添加的。
+在确认某项功能能在你的键盘上正常工作之前，Keymotion 不会向键盘写入任何内容，所以尝试不会给键盘带来任何风险。键盘信息来自厂商自己的软件，以及键盘主人发送的信息。
 
 Keymotion 通过 USB 数据线更改设置；在黑爵 AK980 V2（带屏版）上，灯效和时钟也可以通过 2.4G 接收器设置。你保存的内容存储在键盘本身，所以即使关闭 Keymotion，或使用键盘的其他连接方式，也照样有效。[连接键盘](/keymotion/zh-cn/guide/connecting/)页面介绍了各种连接方式。
 
@@ -36,6 +36,16 @@ Keymotion 通过 USB 数据线更改设置；在黑爵 AK980 V2（带屏版）�
 
 更喜欢用 GitHub？[键盘表单](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)提出的问题相同。
 
+### 没有说明自己是哪一款的键盘
+
+有些键盘只自称“Gaming Keyboard”或“USB DEVICE”，还有少数键盘与按键不同的另一款同名。如果 Keymotion 知道它可能是哪几款，卡片上还会有 **选择我的键盘**：
+
+1. **选择键盘。** 窗口会显示每一款的示意图、按键数量和屏幕。如果没有你的键盘，请选择 **都不是** 并发送它的信息。
+2. **按键确认。** Keymotion 会请你按最多三个键，然后询问你的键盘上有没有这款键盘所没有的键。按下的键会在图中亮起，不会向键盘写入任何内容。如果有哪个回答对不上，请返回选择另一款。
+3. **完成。** Keymotion 会在这台电脑上记住你的选择。和所有新键盘一样，功能一开始是锁定的，由[测试向导](#测试向导)打开。
+
+请认真确认：选错键盘会让灯光和按键设置落到错误的键上。**连接** 页面会显示你的选择，并提供 **撤销选择**。
+
 ## 对 Keymotion 来说是新的键盘
 
 当 Keymotion 认识一把键盘、但它的功能还没有在这把键盘上得到确认时，所有会写入键盘的功能一开始都处于锁定状态，包括实时灯光；查看键盘的设置不受影响。会写入键盘的页面在左侧窗格中带有锁形图标，页面顶部显示**…：尚未在这把键盘上测试过**，并带有**开始测试**。这些页面的保存按钮不可用；把指针移到按钮上会显示**尚未在这把键盘上测试过**。在**连接**页面上，**立即同步**和恢复备份也会显示同样的提示；页面本身仍可正常打开。
@@ -43,6 +53,12 @@ Keymotion 通过 USB 数据线更改设置；在黑爵 AK980 V2（带屏版）�
 [测试向导](#测试向导)的每一步只在显示期间解锁它自己的那种写入方式；选择**正常**后，它会在这台电脑上为这把键盘和这个固件保持解锁。选择**不正常**或**跳过**会重新锁定它；你可以之后再试。向导解锁的内容包含在 Keymotion 自己的备份文件中（**设置 › 备份**）。来自互联网的任何内容都无法解锁任何功能：Keymotion 签名的通知列表只能暂停某项功能。当有足够多的人报告某项功能在某款键盘上正常时，之后的版本会为所有人开启它。
 
 每把键盘都有自己的上限，例如屏幕能容纳多少帧，所以 Keymotion 只会按这把键盘自己的上限开启功能。如果键盘报告的内容看起来不符合预期，Keymotion 不会向它写入任何内容，并会在页面顶部说明原因；参见[出现问题时](/keymotion/zh-cn/help/recovery/#keymotion-不向键盘写入任何内容时)。
+
+### 在我们还不认识的键盘上使用灯效
+
+许多品牌出售的键盘内部工作方式相同。如果 Keymotion 发现你的键盘与电脑的通信方式和它了解的键盘一样，“概览”中的卡片会显示**你可以在这把键盘上试用灯效**。这时[测试向导](#测试向导)很短，只有三到四个画面：内置灯效；如果键盘有屏幕，还有时钟。在你开始之前，不会向键盘发送任何内容，也绝不会改动你的按键和宏。
+
+逐键颜色、按键映射、宏、屏幕和实时灯光需要知道按键的位置和屏幕的尺寸。请使用同一张卡片上的**发送信息**。
 
 ## 测试向导
 
@@ -76,18 +92,8 @@ Keymotion 通过 USB 数据线更改设置；在黑爵 AK980 V2（带屏版）�
 
 ### 外观相似，内部不同
 
-有些键盘看起来像这个家族的键盘，或者与其中某款同名，但使用的是另一种芯片或另一套命令。Keymotion 从不向它们发送任何内容。
+有些型号以同一个名称出售，内部却不止一种：有的使用这个平台，有的使用另一种芯片，有的使用自己的命令。所以 Keymotion 不看包装盒上的名称，而是看键盘自己报告的名称和 USB 标识符，并检查它的内部结构是否与预期相同；对于其他版本，不会发送任何内容。
 
-| 键盘 | 不同之处 |
-|---|---|
-| 黑爵 AK980 MAX（磁轴） | 另一套命令 |
-| 黑爵 AK820 Pro，固件版本为 1.07 或 1.16 的版本 | 另一套命令 |
-| 黑爵 AK820 MAX，使用网页设置工具的版本（包括 MAX HE） | 另一套命令 |
-| 黑爵 AK820 Max Plus（SinoWealth 版本）、AK820（非 Pro 版）、AK992 | 另一种芯片 |
-| 狼蛛 F75、F87、F87 Pro、F99、F99 Pro | 另一种芯片 |
-| 狼蛛 F87S 8K、Nova98；黑爵 AK680 V2 / MAX | 另一套命令 |
-| 黑爵 AKS068 | VIA/QMK 键盘 |
-
-我们还不清楚黑爵 AK870 V2、AK820 MAX Ultra、AK870、AK873、AK966 和狼蛛 F99 Max 的内部情况。如果你有其中一款，插上它并从应用内发送它的信息，我们来弄清楚。
+我们知道有这种情况的名称：黑爵 AK820、AK820 Pro、AK820 MAX、AK820 Max Plus、AK680 V2、AK680 MAX、AK980 MAX、AK992 和 AKS068；狼蛛 F75、F87、F87 Pro、F99、F99 Pro 和 Nova98。如果你的键盘在其中，请插上它：Keymotion 要么认识它，要么会提供**发送信息**。
 
 <p class="km-unofficial">我们对这些键盘的了解来自其他测量过它们的开源项目，包括 OpenKey、sonix-keyboard-studio、ak820pro-modder 和 OpenRGB，在此表示感谢。产品名称仅用于说明本软件适用于哪些硬件；Keymotion 与这些品牌均无关联。</p>

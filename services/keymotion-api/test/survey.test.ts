@@ -385,6 +385,10 @@ describe("survey answers", () => {
     expect(full.status).toBe(503);
     expect(await full.json()).toEqual({ ok: false, error: "busy" });
     expect(await rows(busy)).toEqual([]);
+    // Refused answers count against no one: not the device's own limit above, nor everyone's.
+    const day = await e.DB.prepare("SELECT value FROM counters WHERE name = 'survey-day' AND day = ?1").bind(NOW.toISOString().slice(0, 10)).first();
+    expect(day).toEqual({ value: SURVEY_ANSWERS_PER_DEVICE_PER_DAY + 1 });
+    expect(await busy.DB.prepare("SELECT name FROM counters WHERE name LIKE 'survey:%'").first()).toBeNull();
   });
 
   it("answers 503 when storage fails", async () => {

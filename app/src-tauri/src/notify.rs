@@ -178,7 +178,8 @@ pub fn issue_form_url(kind: IssueKind, title: &str, model: Option<&str>) -> Stri
         IssueKind::Idea => "idea.yml",
     };
     let mut url = format!("{PROJECT_PAGES}issues/new?template={template}");
-    let title: String = title.trim().chars().take(TITLE_MAX).collect();
+    // It ends up on a public page, and may hold an error's own words.
+    let title: String = crate::logging::redact(title.trim()).chars().take(TITLE_MAX).collect();
     if !title.is_empty() {
         url.push_str("&title=");
         url.push_str(&encode(&title));

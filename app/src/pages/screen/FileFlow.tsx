@@ -18,6 +18,7 @@ import {
   DEFAULT_FRAMING,
   H,
   W,
+  previewSize,
   openSource,
   outputCanvas,
   plan,
@@ -379,7 +380,7 @@ function CropCanvas({
   }, [render, framing, atMs, dither]);
 
   const drag = useRef<{ x: number; y: number; f: Framing } | null>(null);
-  const scale = 2; // CSS px per output px
+  const scale = previewSize().width / W; // CSS px per output px
   const onDown = (e: ReactPointerEvent) => {
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     drag.current = { x: e.clientX, y: e.clientY, f: framing };
@@ -412,7 +413,8 @@ function CropCanvas({
       onPointerMove={onMove}
       onPointerUp={() => (drag.current = null)}
       onWheel={onWheel}
-      className={`pixelated h-[270px] w-[480px] touch-none rounded-lg bg-black ${
+      style={previewSize()}
+      className={`pixelated touch-none rounded-lg bg-black ${
         framing.fit === "stretch" ? "" : "cursor-grab active:cursor-grabbing"
       }`}
     />

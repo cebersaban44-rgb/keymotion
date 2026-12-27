@@ -50,6 +50,9 @@ import {
   GUIDE_WIDTH,
 } from "../lib/aaGuide";
 import { aaStatusOf } from "../lib/aa";
+import { sendUnknownDetails } from "./CatchCards";
+import { ChooseButton, chooseLine } from "./ChooseKeyboard";
+import { useFamilyDetails } from "./FamilyNote";
 import {
   FAILED_HOW,
   GUIDE_CHECK,
@@ -57,19 +60,22 @@ import {
   GUIDE_STEPS,
   INTRO,
   NOTE_MAX,
-  SCREENS,
   SUMMARY,
   UNLOCK_STEPS,
+  after,
   answered,
+  before,
   checkShown,
   failedSteps,
   guideOffered,
   guideState,
+  isFamily,
   nextAt,
   restoreAfter,
   screenNumber,
   sharedKeyboard,
   sharedText,
+  stepsOf,
   unlocks,
   untested,
   type FailedHow,
@@ -178,6 +184,7 @@ function sendFirmwareDetails(kb: KeyboardInfo) {
     title: `[Keyboard] ${kb.modelName} firmware ${kb.firmware ?? "?"}`,
     context: `A known keyboard on a firmware nobody had tried: ${kb.modelName}, firmware ${kb.firmware ?? "unknown"}.`,
     model: kb.modelName,
+    fingerprint: kb.trial?.fingerprint,
   });
 }
 
@@ -188,6 +195,7 @@ function sendFirmwareDetails(kb: KeyboardInfo) {
 export function TrialCard({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const shown = useGuideInvite();
+  const details = useFamilyDetails(kb);
   // "Not now" was answered, until the page is left. The line takes focus
   // from the button that went away.
   const [after, setAfter] = useState(false);
@@ -201,23 +209,34 @@ export function TrialCard({ kb }: { kb: KeyboardInfo }) {
   }
   if (!shown) return null;
   const c = untested(kb);
+  const family = isFamily(kb.modelId);
+  const choices = family && !!details?.choices.length;
   const model = modelTitle(t, kb.modelId, kb.modelName);
   return (
-    <section className="infobar !items-start" data-infobar="trial-card" data-trial-card={c ? "untested" : "new-firmware"} aria-labelledby="trial-card-title">
+    <section className="infobar !items-start" data-infobar="trial-card" data-trial-card={family ? "family" : c ? "untested" : "new-firmware"} aria-labelledby="trial-card-title">
       <span className="flex shrink-0 pt-0.5 text-signal" aria-hidden>
         <FlaskConical size={20} strokeWidth={1.6} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <h2 id="trial-card-title" className="text-[14px] font-semibold">
-          {c ? t("trial.c.title") : t("trial.b.title", { firmware: kb.firmware ?? "?" })}
+          {family ? t("family.card.title") : c ? t("trial.c.title") : t("trial.b.title", { firmware: kb.firmware ?? "?" })}
         </h2>
         <p className="max-w-[80ch] text-[13px] text-ink-2" data-trial-card-body>
-          {c ? t("trial.c.body", { model }) : t("trial.b.body", { model, firmware: kb.firmware ?? "?" })}
+          {family ? t("family.card.body", { model }) : c ? t("trial.c.body", { model }) : t("trial.b.body", { model, firmware: kb.firmware ?? "?" })}
         </p>
+        {choices && <p className="max-w-[80ch] text-[13px]">{chooseLine(t, details.choices.length)}</p>}
         <div className="mt-2 flex flex-wrap gap-2">
-          <button type="button" className="btn-primary" onClick={() => openGuide()} data-guide-start>
+          {/* Known by its drawing, it can have every feature, not only the
+              light effects. */}
+          {choices && <ChooseButton k={details} primary />}
+          <button type="button" className={choices ? "btn-secondary" : "btn-primary"} onClick={() => openGuide()} data-guide-start>
             {t(c ? "trial.c.start" : "trial.b.start")}
           </button>
+          {family && details && (
+            <button type="button" className="btn-secondary" onClick={() => sendUnknownDetails(details)} data-trial-send>
+              {t("catch.send")}
+            </button>
+          )}
           {!c && (
             <button type="button" className="btn-secondary" onClick={() => sendFirmwareDetails(kb)} data-trial-send>
               {t("catch.send")}
@@ -298,7 +317,12 @@ export function GuideEntry({ kb }: { kb: KeyboardInfo }) {
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-guide-entry={state}>
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-[14px] font-medium">{t("guide.title")}</span>
-        <span className="text-[13px] text-ink-2">{t(STATE[state], { done: done > 0 ? done + 1 : 0, count: SCREENS })}</span>
+        <span className="text-[13px] text-ink-2">
+          {t(state === "new" && isFamily(kb.modelId) ? "guide.state.new.family" : STATE[state], {
+            done: done > 0 ? done + 1 : 0,
+            count: stepsOf(progress).length + 1,
+          })}
+        </span>
         {untested(kb) && (
           <span className="text-[13px] text-ink-2" data-guide-open-steps={open.length}>
             {open.length
@@ -417,12 +441,13 @@ function ReadOnlyNote() {
 function Progress({ at }: { at: number }) {
   const t = useT();
   const progress = useGuide((s) => s.progress);
-  const n = screenNumber(at);
+  const steps = stepsOf(progress);
+  const n = screenNumber(at, steps);
   return (
     <>
       <ol className="mb-3 flex gap-1" aria-hidden>
-        {Array.from({ length: SCREENS }, (_, i) => {
-          const step = GUIDE_STEPS[i - 1];
+        {Array.from({ length: steps.length + 1 }, (_, i) => {
+          const step = steps[i - 1];
           const r = step ? progress.results[step] : undefined;
           const past = i + 1 < n;
           const color =
@@ -439,7 +464,7 @@ function Progress({ at }: { at: number }) {
         })}
       </ol>
       <p className="text-[12px] text-ink-3" data-guide-count={n}>
-        {t("guide.step", { n, count: SCREENS })}
+        {t("guide.step", { n, count: steps.length + 1 })}
       </p>
     </>
   );
@@ -447,6 +472,7 @@ function Progress({ at }: { at: number }) {
 
 function Footer({ at, onNext, last }: { at: number; onNext: () => void; last?: boolean }) {
   const t = useT();
+  const progress = useGuide((s) => s.progress);
   return (
     <footer className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
       <button type="button" className="btn-subtle" onClick={() => closeGuide(true)} data-guide-cancel>
@@ -454,7 +480,7 @@ function Footer({ at, onNext, last }: { at: number; onNext: () => void; last?: b
       </button>
       <div className="flex gap-2">
         {at > INTRO && (
-          <button type="button" className="btn-secondary" onClick={() => showStep(at - 1)} data-guide-back>
+          <button type="button" className="btn-secondary" onClick={() => showStep(before(progress, at))} data-guide-back>
             {t("guide.back")}
           </button>
         )}
@@ -466,10 +492,17 @@ function Footer({ at, onNext, last }: { at: number; onNext: () => void; last?: b
   );
 }
 
+/** The guide changes nothing of its keys: a keyboard without a model file, or
+ *  one with magnetic switches (trial.rs `offered`). No backup is put back on
+ *  it either. */
+const keepsKeys = (kb: KeyboardInfo | null) => !!kb && (isFamily(kb.modelId) || (kb.connection === "usb" && !kb.features.includes("keymap")));
+
 /** What will happen, before the backup (Konu 4.3, 1). */
 function IntroView() {
   const t = useT();
   const kb = useActiveKeyboard();
+  const family = !!kb && isFamily(kb.modelId);
+  const lightsOnly = keepsKeys(kb);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
@@ -481,8 +514,8 @@ function IntroView() {
         <h2 ref={title} tabIndex={-1} className="mt-1 text-[16px] font-semibold outline-none" data-guide-step="intro">
           {t("guide.intro.title")}
         </h2>
-        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(untested(kb) ? "guide.intro.c" : "guide.intro.b")}</p>
-        <p className="mt-2 text-[13.5px] leading-relaxed text-ink-2">{t("guide.intro.undo")}</p>
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(family ? "guide.intro.family" : untested(kb) ? "guide.intro.c" : "guide.intro.b")}</p>
+        <p className="mt-2 text-[13.5px] leading-relaxed text-ink-2">{t(lightsOnly ? "guide.intro.undo.family" : "guide.intro.undo")}</p>
       </div>
       <Footer at={INTRO} onNext={() => showStep(0)} />
     </>
@@ -506,20 +539,25 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   const how = progress.how[step];
   const go = GUIDE_GO[step];
   const facts = checkFacts(kb);
-  const checkKey = GUIDE_CHECK[step] !== null ? CHECKED[step] : undefined;
+  // Without a model file there is no backup to take or to speak of.
+  const family = !!kb && isFamily(kb.modelId);
+  const checkKey = GUIDE_CHECK[step] !== null && !(family && step === "prepare") ? CHECKED[step] : undefined;
   const ticked = checkKey !== undefined && checkShown(progress, step, facts);
-  const last = at === GUIDE_STEPS.length - 1;
+  const last = after(progress, at) === SUMMARY;
   const prepare = step === "prepare";
   const aa = kb?.protocol === "ajazz-aa";
+  // No F12 to try an assignment on.
+  const small = !!kb?.geometry && !kb.geometry.keys.some((k) => k.hid === 0x45);
+  const lightsOnly = keepsKeys(kb);
   const next = () => {
     if (prepare) {
-      if (nextAt(progress, ticked) === null) {
+      if (nextAt(progress, ticked || family) === null) {
         setError("guide.backup.first");
         return;
       }
       answerStep("prepare", "worked");
       beginSteps();
-      showStep(at + 1);
+      showStep(after(progress, at));
       return;
     }
     const to = nextAt(progress);
@@ -543,21 +581,21 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
         <Progress at={at} />
         <h2 ref={title} tabIndex={-1} className="mt-1 text-[16px] font-semibold outline-none" data-guide-step={step}>
-          {t(TITLE[step])}
+          {t(prepare && family ? "guide.s.prepare.title.family" : TITLE[step])}
         </h2>
         {unlocks(step) && (
           <p className="mt-1 text-[12.5px] text-signal" data-guide-hint>
             {untested(kb) ? t("guide.hint.c", { what: t(UNLOCK_NAME[step]) }) : t("guide.hint.b")}
           </p>
         )}
-        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && !aa ? "guide.s.prepare.body.file" : BODY[step])}</p>
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && lightsOnly ? "guide.s.prepare.body.lights" : prepare && !aa ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : BODY[step])}</p>
         {ticked && checkKey && (
           <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" data-guide-check={step}>
             <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />
             <span>{prepare ? t(checkKey) : t("guide.checked", { what: t(checkKey) })}</span>
           </p>
         )}
-        {prepare && !aa && !ticked && (
+        {prepare && !aa && !family && !ticked && (
           <div className="mt-3 flex flex-col gap-1.5">
             <button type="button" className="btn-secondary btn-sm self-start" disabled={saving === "busy"} onClick={backUp} data-guide-backup>
               {t("guide.backup.save")}
@@ -632,16 +670,18 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                   <div className="mt-3 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" role="status" data-guide-restore-offer>
                     <span className="flex items-start gap-2">
                       <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden />
-                      {t(aa ? "guide.restore.offer" : "guide.restore.offer.file")}
+                      {t(lightsOnly ? "guide.restore.offer.family" : aa ? "guide.restore.offer" : "guide.restore.offer.file")}
                     </span>
-                    <button
-                      type="button"
-                      className="btn-primary btn-sm self-start"
-                      onClick={() => (aa ? restoreFromGuide() : useApp.getState().setPage("settings"))}
-                      data-guide-restore
-                    >
-                      {t(aa ? "guide.restore.go" : "guide.restore.goSettings")}
-                    </button>
+                    {!lightsOnly && (
+                      <button
+                        type="button"
+                        className="btn-primary btn-sm self-start"
+                        onClick={() => (aa ? restoreFromGuide() : useApp.getState().setPage("settings"))}
+                        data-guide-restore
+                      >
+                        {t(aa ? "guide.restore.go" : "guide.restore.goSettings")}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -684,8 +724,10 @@ function Summary() {
     title.current?.focus({ preventScroll: true });
   }, []);
   const c = untested(kb);
-  const opened = UNLOCK_STEPS.filter((s) => progress.results[s] === "worked");
-  const closed = UNLOCK_STEPS.filter((s) => progress.results[s] !== "worked");
+  const steps = stepsOf(progress);
+  const ways = UNLOCK_STEPS.filter((s) => steps.includes(s));
+  const opened = ways.filter((s) => progress.results[s] === "worked");
+  const closed = ways.filter((s) => progress.results[s] !== "worked");
   const bad = failedSteps(progress);
   const { model, firmware } = sharedKeyboard(progress, kb?.modelName ?? "unknown keyboard", kb?.firmware ?? null);
 
@@ -695,7 +737,7 @@ function Summary() {
     try {
       const report = await getDiagnostics(locale);
       const facts = checkFacts(kb);
-      const checks = Object.fromEntries(GUIDE_STEPS.map((s) => [s, checkShown(progress, s, facts)]));
+      const checks = Object.fromEntries(steps.map((s) => [s, checkShown(progress, s, facts)]));
       const text = sharedText({ model, firmware, progress, checks, report, trial: kb?.trial ?? null });
       openReport({
         kind: "bug",
@@ -703,6 +745,8 @@ function Summary() {
         title: `[Keyboard] ${firmware ? `${model} firmware ${firmware}` : model} — test guide`,
         context: text,
         model,
+        // Of the keyboard the answers are about, if it is still there.
+        fingerprint: kb?.modelId === progress.keyboard?.modelId ? kb?.trial?.fingerprint : undefined,
         // Only a report that was really sent counts as shared.
         onSent: markShared,
       });
@@ -737,7 +781,7 @@ function Summary() {
           <p className="mt-1 text-[13.5px] text-ink-2">{bad > 0 ? t("guide.done.failed", { count: bad }) : t("guide.done.ok")}</p>
         )}
         <ol className="mt-3 flex flex-col text-[13px]" data-guide-results>
-          {GUIDE_STEPS.filter((s) => s !== "prepare").map((s) => {
+          {steps.filter((s) => s !== "prepare").map((s) => {
             const r = progress.results[s];
             return (
               <li key={s} className="flex items-center justify-between gap-3 border-t border-line py-1.5 first:border-t-0">
@@ -763,7 +807,7 @@ function Summary() {
         )}
       </div>
       <footer className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
-        <button type="button" className="btn-secondary" onClick={() => showStep(SUMMARY - 1)} data-guide-back>
+        <button type="button" className="btn-secondary" onClick={() => showStep(before(progress, SUMMARY))} data-guide-back>
           {t("guide.back")}
         </button>
         <button type="button" className="btn-primary" onClick={() => closeGuide(false)} data-guide-close>
@@ -790,6 +834,7 @@ function ClosedNotice() {
     const n = shown.opened;
     const where = kb?.protocol === "ajazz-aa";
     if (shown.kind === "done") text = untested(kb) && n > 0 ? t("guide.closed.done.c", { count: n }) : t("guide.closed.done");
+    else if (kb && isFamily(kb.modelId) && n > 0) text = t("guide.closed.cut.open.family");
     else if (untested(kb) && n > 0) text = t(where ? "guide.closed.cut.open" : "guide.closed.cut.open.file", { count: n });
     else text = t(where ? "guide.closed.cut" : "guide.closed.cut.file");
   }

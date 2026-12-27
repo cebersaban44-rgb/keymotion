@@ -5,8 +5,10 @@
 //   GET  /v1/inbox         the signed document everyone downloads (announcements, kill switches…)
 //   GET  /v1/recognition   a newer signed copy of the app's "What AJAZZ says" table (recognition only)
 //   POST /v1/inbox/mine    a device's replies, for the holder of its inbox key
-//   GET  /v1/update/latest.json?bucket=0..99   the updater's manifest, for the
-//                          share of PCs the rollout has reached (204 = not yet)
+//   GET  /v1/update/latest.json?bucket=0..99&version=1.4.1   the updater's
+//                          manifest when it is newer than `version`, for the
+//                          share of PCs the rollout has reached and any below
+//                          the notice list's minVersion (204 = nothing, or not yet)
 //   GET  /v1/messages      the inbox's signed messages document, the same for everyone (cached 5 minutes)
 //   POST /v1/survey        a survey answer from the inbox, for a survey in the signed messages document;
 //                          the same device changes it until the survey closes
@@ -24,10 +26,12 @@ import {
   MAX_SURVEY_OPTIONS,
   OPTION_ID,
   sha256Hex,
+  UNKNOWN_COUNTRIES,
   type EventBatch,
   type Report,
   type SurveyAnswer,
 } from "./validate";
+import { compareVersions, parseVersion, type Version } from "./version";
 
 export interface Env {
   DB: D1Database;
@@ -42,8 +46,14 @@ export interface Env {
 
 /** Limits (Konu 2.9). The device number is the sender's word, so a device's
  *  own limit is keyed on its number and inbox key together, and global caps
- *  hold the total whatever anyone claims to be. */
+ *  hold the total whatever anyone claims to be. One sender making up numbers
+ *  (or deleting its data between reports, which clears its count) could
+ *  still use up the total, and the IP that would tell is never read: so a
+ *  country, which Cloudflare names at the edge, gets only a part of it, and
+ *  the others can still send. */
 export const REPORTS_PER_DEVICE_PER_DAY = 5;
+export const REPORTS_PER_COUNTRY_PER_HOUR = 20;
+export const REPORTS_PER_COUNTRY_PER_DAY = 60;
 export const REPORTS_PER_HOUR = 60;
 export const REPORTS_PER_DAY = 300;
 export const EVENT_BATCHES_PER_DAY = 50_000;
@@ -124,6 +134,29 @@ async function bump(db: D1Database, name: string, day: string): Promise<number> 
   return row?.value ?? 1;
 }
 
+interface Limit {
+  /** The counter's name. */
+  name: string;
+  max: number;
+}
+
+/** Counts one more against each of `limits`, or returns the first that is
+ *  used up. They are all looked at first, so a refused request counts
+ *  against none: a sender refused over and over can't use up what everyone
+ *  shares, and a busy hour doesn't use up a device's own. Requests that
+ *  arrive together are held by the counting itself; for them too the
+ *  sender's own limit goes first in `limits`, the shared ones last. */
+async function take(db: D1Database, limits: Limit[], day: string): Promise<Limit | null> {
+  const { results } = await db
+    .prepare(`SELECT name, value FROM counters WHERE day = ?1 AND name IN (${limits.map((_, i) => `?${i + 2}`).join(", ")})`)
+    .bind(day, ...limits.map((l) => l.name))
+    .all<{ name: string; value: number }>();
+  const used = new Map(results.map((c) => [c.name, c.value]));
+  for (const l of limits) if ((used.get(l.name) ?? 0) >= l.max) return l;
+  for (const l of limits) if ((await bump(db, l.name, day)) > l.max) return l;
+  return null;
+}
+
 export async function storeReport(db: D1Database, r: Report, country: string, now: Date): Promise<Response> {
   if (await db.prepare("SELECT 1 FROM switches WHERE name = 'reports_paused'").first()) {
     return json({ ok: false, error: "paused" }, 503);
@@ -136,10 +169,22 @@ export async function storeReport(db: D1Database, r: Report, country: string, no
     .first<{ id: number }>();
   if (same) return json({ ok: true, id: same.id, duplicate: true });
   const hour = now.toISOString().slice(0, 13);
-  if ((await bump(db, `reports-hour:${hour}`, today(now))) > REPORTS_PER_HOUR) return json({ ok: false, error: "busy" }, 503);
-  if ((await bump(db, "reports-day", today(now))) > REPORTS_PER_DAY) return json({ ok: false, error: "busy" }, 503);
-  const count = await bump(db, `reports:${r.device}:${r.inboxHash}`, today(now));
-  if (count > REPORTS_PER_DEVICE_PER_DAY) return json({ ok: false, error: "too many reports today" }, 429);
+  const own = { name: `reports:${r.device}:${r.inboxHash}`, max: REPORTS_PER_DEVICE_PER_DAY };
+  // Where Cloudflare can't tell the country, those reports share one part.
+  const from = UNKNOWN_COUNTRIES.has(country) ? "XX" : country;
+  const full = await take(
+    db,
+    [
+      own,
+      { name: `reports-country-hour:${from}:${hour}`, max: REPORTS_PER_COUNTRY_PER_HOUR },
+      { name: `reports-country-day:${from}`, max: REPORTS_PER_COUNTRY_PER_DAY },
+      { name: `reports-hour:${hour}`, max: REPORTS_PER_HOUR },
+      { name: "reports-day", max: REPORTS_PER_DAY },
+    ],
+    today(now),
+  );
+  if (full === own) return json({ ok: false, error: "too many reports today" }, 429);
+  if (full) return json({ ok: false, error: "busy" }, 503);
   const row = await db
     .prepare(
       `INSERT INTO reports (created_at, device, inbox_hash, kind, locale, app_version, channel, country, model, firmware,
@@ -233,11 +278,14 @@ export async function storeSurvey(db: D1Database, a: SurveyAnswer, now: Date): P
   }
   const keyHash = a.key ? await sha256Hex(a.key) : null;
   const hour = now.toISOString().slice(0, 13);
-  if ((await bump(db, `survey-hour:${hour}`, today(now))) > SURVEY_ANSWERS_PER_HOUR) return json({ ok: false, error: "busy" }, 503);
-  if ((await bump(db, "survey-day", today(now))) > SURVEY_ANSWERS_PER_DAY) return json({ ok: false, error: "busy" }, 503);
-  if ((await bump(db, surveyCounter(a.device, keyHash), today(now))) > SURVEY_ANSWERS_PER_DEVICE_PER_DAY) {
-    return json({ ok: false, error: "too many answers today" }, 429);
-  }
+  const own = { name: surveyCounter(a.device, keyHash), max: SURVEY_ANSWERS_PER_DEVICE_PER_DAY };
+  const full = await take(
+    db,
+    [own, { name: `survey-hour:${hour}`, max: SURVEY_ANSWERS_PER_HOUR }, { name: "survey-day", max: SURVEY_ANSWERS_PER_DAY }],
+    today(now),
+  );
+  if (full === own) return json({ ok: false, error: "too many answers today" }, 429);
+  if (full) return json({ ok: false, error: "busy" }, 503);
   const saved = await db
     .prepare(
       `INSERT INTO survey_answers (device, message, key_hash, options, comment, lang, app, created_at, updated_at)
@@ -254,8 +302,8 @@ export async function storeSurvey(db: D1Database, a: SurveyAnswer, now: Date): P
 }
 
 /** "Delete my data": every report of the device that the key opens, with its
- *  replies and e-mail address, and its survey answers, at once; the issues
- *  that carried the reports are cleared by the hourly job. Usage events have
+ *  replies and e-mail address, and its survey answers, at once; the comments
+ *  that carried the reports are deleted by the hourly job. Usage events have
  *  no link to the key and expire on their own after three months (the
  *  privacy policy says so). */
 export async function forget(db: D1Database, raw: unknown, now: Date): Promise<Response> {
@@ -302,20 +350,60 @@ export const DOC_CACHE: Readonly<Record<string, string>> = { messages: "public, 
 /** The release manifest the app's updater reads (GitHub's latest release). */
 export const LATEST_MANIFEST = "https://github.com/cebersaban44-rgb/keymotion/releases/latest/download/latest.json";
 
+/** The version of an app that asks without saying its own: 1.4.0 is the
+ *  first to ask here, and doesn't say it. Such an app is at least this, so
+ *  nothing up to it is an update for it, and a minVersion above it may well
+ *  mean it. */
+export const FIRST_TO_ASK = "1.4.0";
+
+/** The lowest version still supported: `minVersion` of the signed notice
+ *  list, by which the app shows "update required". Null when there is none.
+ *  The app checks the signature; the Worker only reads what it serves. */
+async function minVersion(db: D1Database): Promise<Version | null> {
+  const doc = await db.prepare("SELECT body FROM public_docs WHERE name = 'inbox'").first<{ body: string }>();
+  try {
+    return parseVersion((JSON.parse(doc?.body ?? "null") as { minVersion?: unknown } | null)?.minVersion);
+  } catch {
+    return null;
+  }
+}
+
+/** The version a release manifest offers, or null when it can't be read. */
+function offeredVersion(manifest: string): Version | null {
+  try {
+    return parseVersion((JSON.parse(manifest) as { version?: unknown } | null)?.version);
+  } catch {
+    return null;
+  }
+}
+
 /** Staged updates (plan C1): a PC whose bucket (a random 0–99 it keeps,
  *  not an identifier) is under the rollout share gets the manifest; the
  *  rest get 204, "no update", until the share grows. The share is
- *  `rollout_percent` in `meta` (100 when unset). If GitHub can't be read,
- *  an error makes the updater go to GitHub itself, its next address. */
+ *  `rollout_percent` in `meta` (100 when unset). A version below the notice
+ *  list's minVersion isn't held back whatever the share: the app tells its
+ *  user to update, so there must be one to get. A manifest that isn't newer
+ *  than the app's `version` is no update either (204). If GitHub can't be
+ *  read, or its manifest names no version, an error makes the updater go to
+ *  GitHub itself, its next address. */
 export async function update(db: D1Database, url: URL, fetcher: typeof fetch = fetch): Promise<Response> {
   const bucket = Number(url.searchParams.get("bucket"));
   if (!Number.isInteger(bucket) || bucket < 0 || bucket > 99) return json({ ok: false, error: "bucket" }, 400);
+  const have = parseVersion(url.searchParams.get("version") ?? FIRST_TO_ASK);
+  if (!have) return json({ ok: false, error: "version" }, 400);
   const row = await db.prepare("SELECT value FROM meta WHERE name = 'rollout_percent'").first<{ value: string }>();
   const percent = row ? Math.min(100, Math.max(0, Number(row.value) || 0)) : 100;
-  if (bucket >= percent) return new Response(null, { status: 204 });
+  if (bucket >= percent) {
+    const min = await minVersion(db);
+    if (!min || compareVersions(have, min) >= 0) return new Response(null, { status: 204 });
+  }
   const res = await fetcher(LATEST_MANIFEST, { redirect: "follow" });
   if (!res.ok) return json({ ok: false, error: "upstream" }, 502);
-  return new Response(await res.text(), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  const manifest = await res.text();
+  const offered = offeredVersion(manifest);
+  if (!offered) return json({ ok: false, error: "upstream" }, 502);
+  if (compareVersions(offered, have) <= 0) return new Response(null, { status: 204 });
+  return new Response(manifest, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 }
 
 export async function handle(req: Request, env: Env, now = new Date()): Promise<Response> {

@@ -35,6 +35,8 @@
 //!   descriptor (`pipe`, Windows only).
 //! * The user's own PATH, for the GitHub copy's `keymotion-cli` folder
 //!   ([`user_path`]): read, added to, taken from, nothing else changed.
+//! * The name a USB device gave Windows when it was plugged in
+//!   ([`usb_name`]), for a keyboard that does not answer when asked.
 //! * Whether a file `keymotion-cli` is asked to read stays on this computer
 //!   ([`local`]): what a drive letter stands for, what kind of link a
 //!   folder is, without following it or reaching the network.
@@ -63,6 +65,7 @@ pub mod shell;
 pub mod startup;
 pub mod thermal;
 pub mod time;
+pub mod usb_name;
 pub mod user_path;
 
 use std::collections::HashMap;

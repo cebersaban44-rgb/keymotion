@@ -13,6 +13,7 @@
 import { invoke as tauriInvoke, isTauri, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { listen as tauriListen, type EventCallback, type EventName, type UnlistenFn } from "@tauri-apps/api/event";
 import type { FeatureId } from "../bindings/FeatureId";
+import type { KeyboardChoice } from "../bindings/KeyboardChoice";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { ReceiverLink } from "../bindings/ReceiverLink";
 import type { ThemePreference } from "../bindings/ThemePreference";
@@ -68,6 +69,7 @@ import type { InboxState } from "../bindings/InboxState";
 import { settingsShow } from "./inboxRules";
 // Generated from Rust by `cargo test` (dto.rs export_mock_geometry).
 import ak980Geometry from "../bindings/geometry-ajazz-ak980-pro.json";
+import f75Geometry from "../bindings/geometry-aula-f75-max.json";
 import v2ProGeometry from "../bindings/geometry-ajazz-ak980-v2-pro.json";
 import mockKeymapCatalog from "../bindings/keymap-catalog.json";
 import mockCatalog from "../bindings/lighting-catalog.json";
@@ -841,12 +843,15 @@ export function mockUnsupported(id: string, name: string | null, more: Partial<U
     name,
     firmware: "1.09",
     receiver: false,
+    family: false,
     ajazzName: null,
     ajazz: true,
     aaShaped: false,
     identity: null,
     identityFailed: false,
     fingerprint: "0".repeat(64),
+    choices: [],
+    waiting: null,
     ...more,
   };
 }
@@ -873,6 +878,33 @@ const MOCK_AK980: Record<string, { id: string; release: string; pages: string[] 
   newfw: { id: "0C45:8029:usb", release: "0302", pages: ["0001", "000C", "FF67", "FF68"] },
   "old-8009": { id: "0C45:8009:usb", release: "0106", pages: ["0001", "000C", "FF13"] },
 };
+/** `?mock=family`: a keyboard without a model file of a command family
+ *  Keymotion knows (an AULA S75 Pro on the cable, as its owner reported it,
+ *  December 2026); `&noclock`: one without a screen. */
+const MOCK_FAMILY: UnsupportedKeyboard[] = [
+  mockUnsupported("0C45:800A:usb", "AULA-S75Pro", { family: true, ajazz: false, fingerprint: "f".repeat(64) }),
+];
+/** `?unsupported=choose`: a keyboard that only says "Gaming Keyboard", with
+ *  two it may be; `?mock=family&choose`: the same for one whose light
+ *  effects work already; `&one`: a single one. */
+const mockChoices = (): KeyboardChoice[] => {
+  const choice = (modelId: string, name: string, geometry: GeometryInfo, screen: [number, number] | null, ask: number[], lacks: number[]): KeyboardChoice => ({
+    modelId,
+    name,
+    keyCount: geometry.keys.length,
+    screen: screen && { width: screen[0], height: screen[1], verified: false },
+    geometry,
+    magnetic: false,
+    ask,
+    lacks,
+  });
+  const all = [
+    choice("choice-large", "Womier M90", ak980Geometry as GeometryInfo, [160, 96], [0x58, 0x5b, 0x57], []),
+    choice("choice-small", "Womier SK80 PRO", f75Geometry as GeometryInfo, [128, 128], [0x4d, 0x4e, 0x4b], [0x58, 0xe4]),
+  ];
+  return new URLSearchParams(location.search).has("one") ? all.slice(0, 1) : all;
+};
+const mockFamily = () => new URLSearchParams(location.search).get("mock") === "family";
 const mockAk980 = () => MOCK_AK980[new URLSearchParams(location.search).get("mock") ?? ""];
 
 /** Keyboards that look like SONiX or AJAZZ ones but aren't supported yet. */
@@ -881,6 +913,10 @@ export async function getUnsupportedKeyboards(): Promise<UnsupportedKeyboard[]> 
     const ak980 = mockAk980();
     if (ak980) return [mockUnsupported(ak980.id, "AK980 PRO", { ajazzName: "AK980 PRO" })];
     const q = new URLSearchParams(location.search);
+    if (mockFamily()) return q.has("choose") ? MOCK_FAMILY.map((k) => ({ ...k, name: "Gaming Keyboard", choices: mockChoices() })) : MOCK_FAMILY;
+    if (q.get("unsupported") === "choose") {
+      return [mockUnsupported("05AC:024F:usb", "Gaming Keyboard", { ajazz: false, fingerprint: "c".repeat(64), choices: mockChoices() })];
+    }
     if (q.get("unsupported") === "receiver") return MOCK_RECEIVER;
     if (q.get("unsupported") === "aa") return MOCK_AA_UNSUPPORTED;
     if (q.get("unsupported") === "other") return MOCK_OTHER_BRAND;
@@ -903,6 +939,19 @@ export async function readIdentity(id: string): Promise<IdentityInfo> {
     return { modelCode: 18, makerCode: 1, vid: 0x0c45, pid: 0x8047, firmware: "1.19", screen: true, frameLimit: 146, firmwareStatus: 0, ajazzName: "MK87", maker: "AJAZZ" };
   }
   return invoke<IdentityInfo>("unsupported_read_identity", { id });
+}
+
+/** The user picked `model`, one of the choices of the unsupported keyboard
+ *  `id`. Nothing is sent to the keyboard. */
+export async function chooseKeyboard(id: string, model: string): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) return mockDelay(300);
+  await invoke("keyboard_choose", { id, model });
+}
+
+/** Take the pick of `model` back: the keyboard is asked about again. */
+export async function unchooseKeyboard(model: string): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) return mockDelay(300);
+  await invoke("keyboard_unchoose", { model });
 }
 
 /** The guide shows `step` (or none) on the keyboard `key`: on a model
@@ -1762,7 +1811,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
   const standing: TrialInfo["standing"] | null =
     kb.connection !== "usb"
       ? null
-      : kb.modelId === "ajazz-ak980-v2-pro"
+      : kb.modelId === "ajazz-ak980-v2-pro" || !kb.geometry
         ? "untested"
         : kb.protocol === "ajazz-aa" || (kb.firmware !== null && kb.firmware !== "1.06")
           ? "new-firmware"
@@ -1771,6 +1820,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
     ? {
         standing,
         key: `${kb.modelId}@${kb.firmware ?? "-"}`,
+        fingerprint: "0".repeat(64),
         open: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.open.has(s)) : ALL_STEPS,
         failed: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.failed.has(s)) : [],
         trying: standing === "untested" ? mockTrial.trying : null,
@@ -1785,6 +1835,8 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
           return kb.modes.some((m) => m.features.includes(f.needs as Feature)) ? "connection" : "unsupported";
         }
         if (!f.connections.includes(kb.connection)) return "connection";
+        if (!kb.geometry && kb.connection === "usb" && (f.id === "mirror" || f.writes.includes("live"))) return "unsupported";
+        if (f.id === "screen.live" && (kb.screen?.width !== 240 || kb.screen.height !== 135)) return "unsupported";
       } else if (kb.connection !== "usb" && f.writes.length > 0) {
         return "connection";
       }
@@ -1810,6 +1862,81 @@ function mockKeyboardsBare(): KeyboardInfo[] {
   if (mode === "none" || mode in MOCK_AK980) return [];
   const aa = mockAa();
   if (aa) return [mockAaKeyboard(aa)];
+  if (mode === "family") {
+    const features: KeyboardInfo["features"] = new URLSearchParams(location.search).has("noclock") ? ["lighting"] : ["lighting", "clock"];
+    return [
+      {
+        key: "family-0c45-800a-aula-s75pro:Usb",
+        modelId: "family-0c45-800a-aula-s75pro",
+        protocol: "sonix-ff13",
+        recordId: "family-0c45-800a-aula-s75pro",
+        limits: FF13_LIMITS,
+        batteryOverUsb: false,
+        byChoice: false,
+        modelName: "AULA-S75Pro",
+        vendor: "",
+        layout: "",
+        keyCount: 0,
+        hasKnob: false,
+        hasSideLight: false,
+        screen: null,
+        connection: "usb",
+        product: "AULA-S75Pro",
+        firmware: "1.09",
+        features,
+        modes: [{ connection: "usb", features, verified: false }],
+        hasCommandChannel: true,
+        hasDisplayChannel: false,
+        bleName: null,
+        bleAddress: null,
+        bleConnected: false,
+        battery: null,
+        geometry: null,
+        featureStates: [],
+      },
+    ];
+  }
+  // `?mock=listed`: a keyboard with another screen (AULA F75 Max, 128×128;
+  // `&panel=160x96` for another size; `&noscreen`: one without a screen;
+  // `&magnetic`: one whose keys are left alone).
+  if (mode === "listed") {
+    const [width, height] = (new URLSearchParams(location.search).get("panel") ?? "128x128").split("x").map(Number) as [number, number];
+    const query = new URLSearchParams(location.search);
+    const without: string[] = [...(query.has("noscreen") ? ["screen", "clock"] : []), ...(query.has("magnetic") ? ["keymap", "macros"] : [])];
+    const every: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
+    const features = every.filter((f) => !without.includes(f));
+    return [
+      {
+        key: "aula-f75-max:Usb",
+        modelId: "aula-f75-max",
+        protocol: "sonix-ff13",
+        recordId: "aula-f75-max",
+        limits: { ...FF13_LIMITS, screen: { ...FF13_LIMITS.screen, maxFrames: 255, provenFrames: 0 } },
+        batteryOverUsb: false,
+        byChoice: false,
+        modelName: "AULA F75 Max",
+        vendor: "AULA",
+        layout: "75",
+        keyCount: 80,
+        hasKnob: true,
+        hasSideLight: false,
+        screen: query.has("noscreen") ? null : { width, height, verified: false },
+        connection: "usb",
+        product: "AULA F75Max",
+        firmware: "1.10",
+        features,
+        modes: [{ connection: "usb", features, verified: false }],
+        hasCommandChannel: true,
+        hasDisplayChannel: true,
+        bleName: null,
+        bleAddress: null,
+        bleConnected: false,
+        battery: null,
+        geometry: f75Geometry as GeometryInfo,
+        featureStates: [],
+      },
+    ];
+  }
   const usb = mode === "usb";
   const dongle = mode === "dongle";
   // `?mock=bt-away`: paired over Bluetooth, but Windows does not see it
@@ -1834,6 +1961,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
           ? { ...FF13_LIMITS, keyActions: { ...FF13_LIMITS.keyActions, holdMacro: false, holdMacroBroken: true } }
           : FF13_LIMITS,
       batteryOverUsb: false,
+      byChoice: false,
       modelName: "AJAZZ AK980 PRO",
       vendor: "AJAZZ",
       layout: "98",
@@ -1934,6 +2062,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
       effectColorKnown: true,
       readBack: { ...mockReadBack },
     },
+    byChoice: false,
     modelName: aa.name,
     vendor: "AJAZZ",
     layout: "98",

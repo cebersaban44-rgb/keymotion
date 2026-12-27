@@ -7,7 +7,7 @@ import Screenshot from "~/components/Screenshot.astro";
 
 Keymotion is made for keyboards from **AJAZZ**, **AULA**, **EPOMAKER** and other brands that use the same SONiX platform: the same kind of chip inside, often the same vendor program, sold under different names.
 {/* keyboards:family */}
-This family includes AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 and AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro and F98 Pro; EPOMAKER's own-brand versions of these models and LangTu LT-104, among many others.
+This family includes AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 and AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro and F98 Pro; EPOMAKER TH108 PRO, TH99 PRO, TH85 MAX, TH80 V2 PRO, G84 Pro, EA75, x AULA F75 Max, x AULA F108 Pro and AK820 Pro; Womier SK80 PRO, WK75, M87 Pro and M90; and LangTu LT-104. Keyboards from Attack Shark, LEOBOG, YUNZII, EWEADN, Fantech, WEIKAV, Redragon, Lenovo, ABKO, QSENN, CIDOO, XuanYuan, VOICSKY and Valkyrie and many other brands are built on it too: [every name Keymotion knows](/keymotion/keyboards/all/).
 {/* /keyboards:family */}
 
 Each brand has its own page with its models: [AJAZZ](/keymotion/keyboards/ajazz/), [AULA](/keymotion/keyboards/aula/) and [EPOMAKER](/keymotion/keyboards/epomaker/).
@@ -19,7 +19,7 @@ Each brand has its own page with its models: [AJAZZ](/keymotion/keyboards/ajazz/
 3. If the keyboard is new to Keymotion, a short [test guide](#the-test-guide) saves a backup first, then turns the features on one by one.
 4. If Keymotion doesn't recognize your keyboard yet, it asks you to send its details from inside the app. We add the support, and if you like, we let you know in the app's **Inbox** when your keyboard is supported: see [A keyboard Keymotion doesn't recognize yet](#a-keyboard-keymotion-doesnt-recognize-yet).
 
-Keymotion writes nothing to your keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. Every new keyboard is added with the details its owner sends.
+Keymotion writes nothing to your keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. Keyboards are added from their makers' own software and from the details their owners send.
 
 Keymotion changes settings over the USB cable; on the AK980 PRO, the lighting effect and the clock can also be set over the 2.4 GHz receiver. What you save is kept on the keyboard itself, so it keeps working with Keymotion closed and over the keyboard's other connections. [Connecting the keyboard](/keymotion/guide/connecting/) explains the connections.
 
@@ -35,6 +35,16 @@ We add the support with the details you send, and if you ticked the box, the new
 
 Prefer GitHub? The [keyboard form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) asks the same questions.
 
+### A keyboard that doesn't say which one it is
+
+Some keyboards only call themselves "Gaming Keyboard" or "USB DEVICE", and a few share their name with a keyboard that has other keys. When Keymotion knows which keyboards that can be, the card also offers **Choose my keyboard**:
+
+1. **Choose your keyboard.** The window shows a drawing of each one, with its number of keys and its screen. If yours isn't there, choose **None of these** and send its details.
+2. **Check with its keys.** Keymotion asks you to press up to three keys, then whether you have a key this keyboard doesn't. The key you press lights up in the drawing; nothing is written to the keyboard. If an answer doesn't fit, go back and pick another keyboard.
+3. **Done.** Keymotion remembers your choice on this computer. The features start locked, as on every keyboard that is new to Keymotion, and the [test guide](#the-test-guide) opens them.
+
+Take care with the check: with the wrong keyboard, lights and key assignments go to the wrong keys. **Connection** shows what you chose, with **Undo this choice**.
+
 ## A keyboard new to Keymotion
 
 When Keymotion knows a keyboard but its features haven't been confirmed on it yet, everything that writes to the keyboard is locked at first, live lighting included: seeing the keyboard's settings is fine. The pages that would write show a lock in the pane on the left, and at the top: **… not tried on this keyboard yet**, with **Start the test**. Their save buttons stay off; pointing at one says **Not tried on this keyboard yet**. On **Connection**, **Sync now** and restoring a backup say the same; the page itself stays open.
@@ -42,6 +52,12 @@ When Keymotion knows a keyboard but its features haven't been confirmed on it ye
 Each step of the [test guide](#the-test-guide) unlocks only its own way of writing while it shows, and **Worked** keeps it unlocked on this computer, for that keyboard and firmware. **Didn't work** or **Skip** locks it again; you can try it again later. What the guide unlocked is part of Keymotion's own backup file (**Settings › Backup**). Nothing from the internet can unlock anything: Keymotion's signed notice list can only pause a feature. When enough people report that a feature works on a keyboard, a later version turns it on for everyone.
 
 Each keyboard has its own limits, such as how many frames its screen holds, so Keymotion turns a feature on only with that keyboard's own limits. If what the keyboard reports doesn't look as expected, Keymotion writes nothing to it and says why at the top of the page; see [If something goes wrong](/keymotion/help/recovery/#when-keymotion-writes-nothing-to-the-keyboard).
+
+### Light effects on a keyboard we don't know yet
+
+Many brands sell keyboards that work the same way inside. When Keymotion sees that yours talks to the computer like keyboards it knows, the card on the Overview says **You can try the light effects on this keyboard**. The [test guide](#the-test-guide) is short then, three or four screens: the built-in light effects and, on a keyboard with a screen, the clock. Until you start it, nothing is sent to the keyboard, and your keys and macros are never touched.
+
+Per-key color, key mapping, macros, the screen and the live lights need to know where the keys are and how large the screen is. **Send details** on the same card is the way to them.
 
 ## The test guide
 
@@ -75,18 +91,8 @@ The AJAZZ AK980 PRO and the AJAZZ AK980 V2 PRO are different keyboards, despite 
 
 ### Look alike, different inside
 
-Some keyboards look like the ones in this family or share a name with one, but use another chip or other commands. Keymotion never sends them anything.
+Some models are sold with more than one kind of inside under the same name: on this platform, with another chip, or with commands of their own. So Keymotion doesn't go by the name on the box. It looks at what the keyboard itself reports, its name and USB identifiers, and checks that it is built the way it expects; to any other version it sends nothing.
 
-| Keyboard | Why it is different |
-|---|---|
-| AJAZZ AK980 MAX | Other commands |
-| AJAZZ AK820 Pro, the version with firmware 1.07 or 1.16 | Other commands |
-| AJAZZ AK820 MAX with the web configurator (MAX HE included) | Other commands |
-| AJAZZ AK820 Max Plus (SinoWealth version), AK820 (non-Pro), AK992 | Another chip |
-| AULA F75, F87, F87 Pro, F99, F99 Pro | Another chip |
-| AULA F87S 8K, Nova98; AJAZZ AK680 V2 / MAX | Other commands |
-| AJAZZ AKS068 | VIA/QMK keyboard |
-
-We don't know yet what is inside the AJAZZ AK870 V2, AK820 MAX Ultra, AK870, AK873, AK966 and AULA F99 Max. If you have one, plug it in and send its details from the app, and we'll find out.
+The names we know this about: AJAZZ AK820, AK820 Pro, AK820 MAX, AK820 Max Plus, AK680 V2, AK680 MAX, AK980 MAX, AK992 and AKS068; AULA F75, F87, F87 Pro, F99, F99 Pro and Nova98. If yours is one of them, plug it in: Keymotion either recognizes it or offers **Send details**.
 
 <p class="km-unofficial">What we know about these keyboards comes from other open-source projects that measured them, among them OpenKey, sonix-keyboard-studio, ak820pro-modder and OpenRGB. Thank you. Product names are used only to say which hardware this software works with; Keymotion isn't affiliated with any of these brands.</p>

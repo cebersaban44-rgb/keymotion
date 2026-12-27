@@ -2,7 +2,9 @@
 //!
 //! Every supported keyboard is described by a TOML file in `models/`, embedded
 //! at compile time. Supporting a new model that speaks an existing protocol
-//! family means adding one file here; no code changes.
+//! family means adding one file here; no code changes. The other keyboards
+//! their makers' own drivers describe come from one list ([`boards`]), and one
+//! nobody has described gets a small model of its own ([`family`]).
 //!
 //! This crate performs no I/O: callers hand it plain descriptions of the HID
 //! interfaces they found and get back which model and connection mode they
@@ -10,14 +12,21 @@
 
 use serde::Deserialize;
 use std::fmt;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
+mod boards;
+pub mod choices;
+pub mod family;
 pub mod recognition;
 
 /// Embedded model files. Keep sorted by id.
 const MODEL_SOURCES: &[(&str, &str)] = &[
+    ("ajazz-ak820-pro", include_str!("../models/ajazz-ak820-pro.toml")),
     ("ajazz-ak980-pro", include_str!("../models/ajazz-ak980-pro.toml")),
     ("ajazz-ak980-v2-pro", include_str!("../models/ajazz-ak980-v2-pro.toml")),
+    ("aula-ea75-max", include_str!("../models/aula-ea75-max.toml")),
+    ("aula-f108-pro", include_str!("../models/aula-f108-pro.toml")),
+    ("aula-f75-max", include_str!("../models/aula-f75-max.toml")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -30,6 +39,8 @@ pub enum ModelError {
     },
     #[error("model file `{file}` declares id `{found}`, expected `{file}`")]
     IdMismatch { file: &'static str, found: String },
+    #[error("the keyboard list `boards.json` is invalid: {0}")]
+    Boards(String),
 }
 
 /// How the keyboard is connected to the host.
@@ -103,6 +114,9 @@ pub enum Capability {
 pub struct ScreenSpec {
     pub width: u32,
     pub height: u32,
+    /// Most frames its firmware takes, as the maker's driver says.
+    #[serde(default)]
+    pub max_frames: Option<u16>,
     pub pixel_format: String,
     pub verified: bool,
 }
@@ -120,6 +134,11 @@ pub struct ModeSpec {
     /// Case-insensitive substring the USB product string must contain.
     #[serde(default)]
     pub product_contains: Option<String>,
+    /// The whole USB product strings, case-insensitive, for a name that is
+    /// part of another keyboard's ("AK820", "AK820 MAX"). Used instead of
+    /// `product_contains`.
+    #[serde(default)]
+    pub product_is: Vec<String>,
     #[serde(default)]
     pub command_usage_page: Option<u16>,
     #[serde(default)]
@@ -156,6 +175,10 @@ pub fn firmware_text(release: u16) -> String {
 
 fn one() -> f32 {
     1.0
+}
+
+fn shared<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Arc<Geometry>>, D::Error> {
+    Ok(Option::<Geometry>::deserialize(d)?.map(Arc::new))
 }
 
 /// One key: where it sits and which LED/keymap index drives it.
@@ -227,12 +250,17 @@ pub struct Model {
     #[serde(default)]
     pub screen: Option<ScreenSpec>,
     pub modes: Vec<ModeSpec>,
-    #[serde(default)]
-    pub geometry: Option<Geometry>,
+    /// Shared by the keyboards that have the same keys.
+    #[serde(default, deserialize_with = "shared")]
+    pub geometry: Option<Arc<Geometry>>,
     /// Status lights driven by the firmware itself (Num Lock, Fn, …). They
     /// ignore effects, per-key tables and live frames.
     #[serde(default)]
     pub indicators: Vec<Indicator>,
+    /// Only its owner can say that a keyboard is this one: never matched by
+    /// itself ([`choices`]).
+    #[serde(skip)]
+    pub by_choice: bool,
 }
 
 /// A firmware status light on one LED.
@@ -251,6 +279,12 @@ pub struct Indicator {
 }
 
 impl Model {
+    /// Whether it comes from the makers' list (`boards.json`), matched by the
+    /// name the keyboard gives, not from a model file of its own.
+    pub fn listed(&self) -> bool {
+        self.id.starts_with("board-")
+    }
+
     /// Whether any of its modes was tried on a real keyboard in this
     /// project. A model none of whose modes was (the AK980 V2 PRO today)
     /// is "untested": everything that writes to it, live lighting included,
@@ -319,12 +353,13 @@ pub enum InterfaceRole {
     Standard,
 }
 
-/// All models compiled into this build, parsed once.
+/// All models compiled into this build, parsed once: the model files first,
+/// then the keyboards of the list ([`boards`]).
 pub fn catalogue() -> Result<&'static [Model], &'static ModelError> {
     static CATALOGUE: OnceLock<Result<Vec<Model>, ModelError>> = OnceLock::new();
     CATALOGUE
         .get_or_init(|| {
-            MODEL_SOURCES
+            let mut models = MODEL_SOURCES
                 .iter()
                 .map(|(file, src)| {
                     let model: Model = toml::from_str(src).map_err(|source| ModelError::Parse { file, source })?;
@@ -333,16 +368,30 @@ pub fn catalogue() -> Result<&'static [Model], &'static ModelError> {
                     }
                     Ok(model)
                 })
-                .collect()
+                .collect::<Result<Vec<_>, _>>()?;
+            models.extend(boards::models()?);
+            Ok(models)
         })
         .as_deref()
+}
+
+/// The models with a file of their own, described key by key by hand.
+pub fn described() -> &'static [Model] {
+    catalogue().map_or(&[], |all| &all[..MODEL_SOURCES.len()])
+}
+
+/// The reference keyboard, tried feature by feature in this project (the
+/// AK980 PRO): whose keys previews are drawn on without a keyboard.
+pub fn reference() -> Option<&'static Model> {
+    catalogue().ok()?.iter().find(|m| m.id == "ajazz-ak980-pro")
 }
 
 /// Match one HID interface against `models`.
 ///
 /// USB and dongle share VID/PIDs with unrelated SONiX boards, so a USB match
 /// also requires the product string to contain the mode's
-/// `product_contains`: a USB mode without one, or a board with no product
+/// `product_contains`, or be one of its `product_is`: a USB mode without
+/// either, or a board with no product
 /// string (a bootloader keeps the IDs and drops the name), never matches.
 /// The dongle matches the product string when the model declares one.
 /// Bluetooth and the 2.4G dongle report the same VID/PID and are told apart
@@ -356,7 +405,7 @@ pub fn catalogue() -> Result<&'static [Model], &'static ModelError> {
 /// modes of several command families behind the same IDs and name, only
 /// the report layout tells them apart: [`match_interfaces`] lists them all.
 pub fn match_interface<'m>(models: &'m [Model], probe: &InterfaceProbe<'_>) -> Option<InterfaceMatch<'m>> {
-    for model in models {
+    for model in models.iter().filter(|m| !m.by_choice) {
         for mode in &model.modes {
             if mode_matches(mode, probe) {
                 return Some(interface_match(model, mode, probe));
@@ -371,6 +420,7 @@ pub fn match_interface<'m>(models: &'m [Model], probe: &InterfaceProbe<'_>) -> O
 pub fn match_interfaces<'m>(models: &'m [Model], probe: &InterfaceProbe<'_>) -> Vec<InterfaceMatch<'m>> {
     models
         .iter()
+        .filter(|model| !model.by_choice)
         .flat_map(|model| model.modes.iter().map(move |mode| (model, mode)))
         .filter(|(_, mode)| mode_matches(mode, probe))
         .map(|(model, mode)| interface_match(model, mode, probe))
@@ -387,6 +437,11 @@ fn mode_matches(mode: &ModeSpec, probe: &InterfaceProbe<'_>) -> bool {
     };
     if !bus_ok {
         return false;
+    }
+    if !mode.product_is.is_empty() {
+        // Never a board without a name (below), whatever the file says.
+        let name = probe.product.map(str::trim).filter(|p| !p.is_empty());
+        return name.is_some_and(|p| mode.product_is.iter().any(|n| n.eq_ignore_ascii_case(p)));
     }
     match mode.product_contains.as_deref().map(str::trim) {
         Some(needle) if !needle.is_empty() => {
@@ -431,7 +486,7 @@ mod tests {
 
     #[test]
     fn catalogue_parses() {
-        let m = &models()[0];
+        let m = reference().unwrap();
         assert_eq!(m.id, "ajazz-ak980-pro");
         assert_eq!(m.screen.as_ref().unwrap().width, 240);
         assert!(m.mode(ConnectionKind::Usb).is_some());
@@ -478,7 +533,7 @@ mod tests {
         for aa in &usb[1..] {
             assert_eq!((aa.command_usage_page, aa.display_usage_page), (Some(0xFF68), Some(0xFF67)));
             assert_eq!(aa.product_contains.as_deref(), Some("AK980 PRO"));
-            assert!(!aa.verified && aa.verified_firmware.is_empty(), "nothing tried on a keyboard yet");
+            assert!(!aa.verified && !aa.firmware_verified(0x0301), "no keyboard of this project's own");
             assert!(!aa.capabilities.contains(&Capability::Options), "options are not written (plan K-16)");
             assert!(aa.capabilities.contains(&Capability::Battery));
         }
@@ -562,15 +617,16 @@ mod tests {
         assert_eq!(firmware_text(0x0138), "1.38");
         assert_eq!(firmware_text(0x1210), "12.10");
         assert_eq!(firmware_text(0x0009), "0.09");
-        let usb = models()[0].mode(ConnectionKind::Usb).unwrap();
+        let usb = reference().unwrap().mode(ConnectionKind::Usb).unwrap();
         assert!(usb.firmware_verified(0x0106), "the owner's keyboard");
         assert!(!usb.firmware_verified(0x0107));
         // The receiver's writes were verified on 1.06 only (K4, 2026-12-13).
-        let dongle = models()[0].mode(ConnectionKind::Dongle).unwrap();
+        let dongle = reference().unwrap().mode(ConnectionKind::Dongle).unwrap();
         assert!(dongle.firmware_verified(0x0106));
         assert!(!dongle.firmware_verified(0x0107));
         // The "AA" cable mode has an empty list: nothing is verified.
-        let aa = models()[0].modes.iter().find(|m| m.kind == ConnectionKind::Usb && m.verified_firmware.is_empty());
+        let aa =
+            reference().unwrap().modes.iter().find(|m| m.kind == ConnectionKind::Usb && m.verified_firmware.is_empty());
         assert!(!aa.expect("the AA cable mode").firmware_verified(0x0106), "no list: nothing is verified");
     }
 
@@ -671,11 +727,17 @@ mod tests {
                 }
             }
         }
-        // Every shipped USB mode names the product it is for.
-        for m in models() {
+        // Every shipped USB mode names the product it is for. A keyboard only
+        // its owner can tell may have none (`choices`): nothing matches it
+        // by itself.
+        for m in models().iter().filter(|m| !m.by_choice) {
             for mode in m.modes_of(ConnectionKind::Usb) {
-                let name = mode.product_contains.as_deref().unwrap_or("");
-                assert!(!name.trim().is_empty(), "{}: a USB mode needs `product_contains`", m.id);
+                let names: Vec<&str> = mode.product_contains.iter().chain(&mode.product_is).map(|n| n.trim()).collect();
+                assert!(
+                    !names.is_empty() && names.iter().all(|n| !n.is_empty()),
+                    "{}: a USB mode needs `product_contains` or `product_is`",
+                    m.id
+                );
             }
         }
         // A USB mode without one, or with a blank one, matches nothing.
@@ -691,6 +753,15 @@ mod tests {
                 bus: Bus::Usb,
             };
             assert!(match_interfaces(std::slice::from_ref(&model), &probe).is_empty());
+        }
+        // Nor does a blank whole name match a board without one.
+        for blank in ["product_is = [\"\"]", "product_is = [\" \"]"] {
+            let model: Model =
+                toml::from_str(&TWO_FAMILIES.replace("product_contains = \"AK980 PRO\"", blank)).unwrap();
+            for product in [None, Some(""), Some("  "), Some("AK980 PRO")] {
+                let probe = InterfaceProbe { vid: 0x0C45, pid: 0x8009, usage_page: 0xFF68, product, bus: Bus::Usb };
+                assert!(match_interfaces(std::slice::from_ref(&model), &probe).is_empty(), "{blank} {product:?}");
+            }
         }
     }
 
@@ -743,9 +814,8 @@ mod tests {
         sorted.dedup();
         assert_eq!(ids, sorted, "sorted by id, each once");
         // Each file declares its own name as id (`ModelError::IdMismatch`).
-        assert_eq!(models().iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ids);
-        // The AK980 PRO stays first: the app's preview keys without a keyboard.
-        assert_eq!(models()[0].id, "ajazz-ak980-pro");
+        assert_eq!(described().iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ids);
+        assert_eq!(reference().unwrap().id, "ajazz-ak980-pro");
     }
 
     fn v2_pro() -> &'static Model {
@@ -817,17 +887,23 @@ mod tests {
                 }
             }
         }
-        // AJAZZ's driver knows six keyboards on 0x8802 and two on 0x8803:
-        // the others' names, and none, match nothing. They are offered
+        // The makers' drivers know more keyboards on these ids: each is its
+        // own model from the list, never the V2 PRO.
+        for (pid, product) in
+            [(0x8802, "AK980 PRO"), (0x8802, "AJAZZ KEYBOARD"), (0x8802, "MJ84+"), (0x8803, "AJAZZ KEYBOARD")]
+        {
+            let found = match_interfaces(models(), &probe(pid, 0xFF68, Some(product)));
+            assert_eq!(found.len(), 1, "{pid:04X} {product}");
+            assert!(found[0].model.id.starts_with("board-") && !found[0].model.tested(), "{pid:04X} {product}");
+        }
+        // Names on no list, and none, match nothing. They are offered
         // "Request support".
         let others = [
-            (0x8802, Some("AK980 PRO")),
-            (0x8802, Some("AJAZZ KEYBOARD")),
-            (0x8802, Some("CSOL Keyboard")),
-            (0x8802, Some("MJ84+")),
-            (0x8802, Some("AJAZZ AK980 PRO")),
+            (0x8802, Some("AK980 PRO X")),
+            (0x8802, Some("AJAZZ X")),
             (0x8802, Some("AK980 V2")),
-            (0x8803, Some("AJAZZ KEYBOARD")),
+            (0x8802, Some("Gaming Keyboard")),
+            (0x8803, Some("Keyboard")),
             (0x8802, None),
             (0x8803, Some("")),
         ];
@@ -867,5 +943,50 @@ mod tests {
         // Over Bluetooth the advertised name is what counts, as before.
         let ble = InterfaceProbe { usage_page: 0x0001, bus: Bus::Bluetooth, ..probe(None) };
         assert_eq!(match_interface(models(), &ble).unwrap().mode.kind, ConnectionKind::Bluetooth);
+    }
+
+    /// Four keyboards described from their maker's own drivers: ids, name,
+    /// screen, keys. Nothing was tried on them.
+    #[test]
+    fn keyboards_known_from_their_makers_drivers() {
+        let find = |pid, product| {
+            let probe = InterfaceProbe { vid: 0x0C45, pid, usage_page: 0xFF13, product: Some(product), bus: Bus::Usb };
+            match_interface(models(), &probe).map(|m| (m.model, m.role))
+        };
+        for (pid, product, id, size, frames, keys) in [
+            (0x8009, "AK820", "ajazz-ak820-pro", (128, 128), 140, 81),
+            (0x800A, "AK820", "ajazz-ak820-pro", (128, 128), 140, 81),
+            (0x800A, "AULA F75Max", "aula-f75-max", (128, 128), 255, 80),
+            (0x800A, "AULA EA75MAX", "aula-ea75-max", (135, 240), 141, 80),
+            (0x800A, "AULA F108Pro", "aula-f108-pro", (240, 135), 141, 104),
+        ] {
+            let (m, role) = find(pid, product).unwrap_or_else(|| panic!("{product}"));
+            assert_eq!((m.id.as_str(), role), (id, InterfaceRole::Command));
+            let screen = m.screen.as_ref().unwrap();
+            assert_eq!(((screen.width, screen.height), screen.max_frames), (size, Some(frames)), "{id}");
+            assert_eq!((m.key_count, m.protocol), (keys, Protocol::SonixFf13), "{id}");
+            assert!(!m.tested() && !screen.verified, "{id}: every way of writing starts locked");
+            assert!(m.modes.iter().all(|mode| !mode.capabilities.contains(&Capability::Options)), "{id}");
+        }
+        // Their owners' neighbours: other keyboards on the same ids.
+        for (pid, product) in [(0x8009, "AK820 X"), (0x800A, "AK82"), (0x8009, "AULA F75Max")] {
+            assert!(find(pid, product).is_none(), "{product}");
+        }
+        assert!(find(0x8009, " ak820 ").is_some(), "case and spaces around it don't matter");
+    }
+
+    /// The light (and keymap) index of a key is the same on every "04 xx"
+    /// board whose maker's driver was read: a new file that says otherwise
+    /// has a mistake, or is another family.
+    #[test]
+    fn a_key_has_the_same_light_on_every_04xx_board() {
+        let mut lights = std::collections::BTreeMap::new();
+        for m in models().iter().filter(|m| m.protocol == Protocol::SonixFf13) {
+            for k in &m.geometry.as_ref().unwrap().keys {
+                let (led, first) = *lights.entry(k.hid).or_insert((k.led, m.id.as_str()));
+                assert_eq!(led, k.led, "{}: {} ({first} has another)", m.id, k.id);
+            }
+        }
+        assert!(lights.len() >= 104, "a full-size keyboard's keys");
     }
 }

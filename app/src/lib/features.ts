@@ -74,6 +74,10 @@ export function storesOnKeyboard(f: FeatureInfo): boolean {
 
 export function featureState(id: FeatureId, kb: KeyboardInfo): FeatureState {
   const f = featureInfo(id);
+  // Live lights and the mirror work key by key: nothing to draw on without
+  // the key layout (catch.rs `feature_states`).
+  const byKey = id === "mirror" || f.writes.includes("live");
+  if (byKey && kb.connection === "usb" && !kb.geometry) return { ok: false, reason: "capability" };
   if (featureAvailable(id, kb.features) && f.connections.includes(kb.connection)) return { ok: true };
   const works = CONNECTIONS.filter((c) => c !== kb.connection && offeredOn(f, c, kb.modes));
   if (works.length === 0) return { ok: false, reason: "capability" };
@@ -134,6 +138,15 @@ export function connectionRows(modes: readonly ModeInfo[]): { row: FeatureRow; c
  */
 export function featureReason(kb: KeyboardInfo | null | undefined, id: FeatureId): FeatureReason | null {
   return kb?.featureStates?.find((s) => s.id === id)?.reason ?? null;
+}
+
+/** Whether the keyboard on the cable is one that can't do `id` at all: a
+ *  cable changes nothing, and its page says why. Not the stand-in shown
+ *  while nothing is connected (lib/offline.ts). */
+export function lacks(kb: KeyboardInfo | null | undefined, id: FeatureId): boolean {
+  if (!kb || kb.connection !== "usb" || kb.key === "offline") return false;
+  const state = featureState(id, kb);
+  return !state.ok && state.reason === "capability";
 }
 
 /** Whether `id` waits for the test guide on `kb` (a model nobody tried). */

@@ -399,7 +399,29 @@ fn redact_user_paths(text: &str) -> String {
 
 /// What may be written to the log or copied into a diagnostics report.
 pub fn redact(text: &str) -> String {
-    redact_user_paths(&redact_urls(text))
+    static USER: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let user = USER.get_or_init(|| std::env::var("USERNAME").ok());
+    redact_folder(&redact_user_paths(&redact_urls(text)), user.as_deref().unwrap_or_default())
+}
+
+/// The Windows user's own name as a folder anywhere else in a path
+/// (`D:\Backup\<name>\…`). Short names could be any folder, and stay.
+fn redact_folder(text: &str, name: &str) -> String {
+    let name = name.trim().to_lowercase();
+    if name.chars().count() < 3 {
+        return text.to_string();
+    }
+    let separator = |c: char| c == '\\' || c == '/';
+    text.split_inclusive(separator)
+        .enumerate()
+        .map(|(i, part)| {
+            let folder = part.strip_suffix(separator);
+            match folder.filter(|f| i > 0 && f.to_lowercase() == name) {
+                Some(f) => format!("<user>{}", &part[f.len()..]),
+                None => part.to_string(),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -473,6 +495,12 @@ mod tests {
         assert_eq!(redact("going home/away"), "going home/away");
         assert_eq!(redact(r"C:\Users\"), r"C:\Users\");
         assert_eq!(redact(r"in C:\Users\bob now"), r"in C:\Users\<user> now", "no separator: up to the space");
+        // The name as a folder elsewhere.
+        assert_eq!(redact_folder(r"read D:\Yedek\Ayşe\x.json", "ayşe"), r"read D:\Yedek\<user>\x.json");
+        assert_eq!(redact_folder(r"D:\\ayşe\\x and ayşe/x", "Ayşe"), r"D:\\<user>\\x and ayşe/x", "a folder in a path");
+        assert_eq!(redact_folder(r"D:\ali2\ali.txt", "ali"), r"D:\ali2\ali.txt", "the whole folder name");
+        assert_eq!(redact_folder(r"D:\pc\x", "pc"), r"D:\pc\x");
+        assert_eq!(redact_folder(r"D:\x\y", ""), r"D:\x\y");
     }
 
     #[test]

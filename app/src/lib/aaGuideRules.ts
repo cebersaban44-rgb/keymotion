@@ -28,14 +28,47 @@ export const INTRO = -1;
 /** Screens the guide counts ("Step n of 10"): what will happen and every
  *  step; the summary isn't one. */
 export const SCREENS = GUIDE_STEPS.length + 1;
-/** The number a screen shows (1 for what will happen). */
-export const screenNumber = (at: number) => at - INTRO + 1;
+/** The number a screen shows (1 for what will happen), among the
+ *  keyboard's own steps. */
+export function screenNumber(at: number, steps: readonly GuideStep[] = GUIDE_STEPS): number {
+  const step = GUIDE_STEPS[at];
+  return step ? steps.indexOf(step) + 2 : at === INTRO ? 1 : steps.length + 2;
+}
 
 /** The steps that open one way of writing on a model nobody tried
  *  (`UnlockStep` in the bindings; kb-features). */
 export const UNLOCK_STEPS = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore"] as const;
 export type UnlockingStep = (typeof UNLOCK_STEPS)[number];
 export const unlocks = (s: GuideStep): s is UnlockingStep => (UNLOCK_STEPS as readonly string[]).includes(s);
+
+/** How the ids of keyboards without a model file start: Keymotion knows
+ *  only their command family (crates/kb-devices/src/family.rs `ID_PREFIX`). */
+export const FAMILY_ID = "family-";
+export const isFamily = (modelId: string) => modelId.startsWith(FAMILY_ID);
+
+/** The steps for a keyboard: those of what it offers (`features`). No
+ *  screen, no picture and no clock; magnetic switches, no keys and macros,
+ *  and no backup put back, which would write them (trial.rs `offered`); no
+ *  model file, no lights key by key. Keymotion keeps backups of "AA"
+ *  keyboards only. */
+export function stepsFor(modelId: string, features: readonly string[], protocol: string): readonly GuideStep[] {
+  const has = (f: string) => features.includes(f);
+  const drawn = !isFamily(modelId);
+  const keys = has("keymap") && has("macros");
+  const offered: Record<GuideStep, boolean> = {
+    prepare: true,
+    effect: has("lighting"),
+    live: has("lighting") && drawn,
+    perKey: has("per-key-rgb") && drawn,
+    keymap: has("keymap"),
+    macros: has("macros"),
+    screen: has("screen"),
+    clock: has("clock"),
+    restore: protocol === "ajazz-aa" && keys,
+  };
+  const steps = GUIDE_STEPS.filter((s) => offered[s]);
+  return steps.length === GUIDE_STEPS.length ? GUIDE_STEPS : steps;
+}
 
 /** A step's answer. */
 export type GuideResult = "worked" | "failed" | "skipped";
@@ -103,7 +136,14 @@ export interface GuideKeyboard {
   model: string;
   /** As the keyboard reports it ("1.29"). */
   firmware: string;
+  /** Its steps, when they are not all of them (`stepsFor`). */
+  steps?: readonly GuideStep[];
 }
+
+/** The steps of the keyboard `p` is about. `at` counts in `GUIDE_STEPS`
+ *  whatever the keyboard. */
+export const stepsOf = (p: GuideProgress): readonly GuideStep[] => p.keyboard?.steps ?? GUIDE_STEPS;
+const sameSteps = (a: GuideKeyboard, b: GuideKeyboard) => (a.steps ?? GUIDE_STEPS).join() === (b.steps ?? GUIDE_STEPS).join();
 
 /** The progress, kept on this computer (it survives a restart). */
 export interface GuideProgress {
@@ -144,7 +184,7 @@ export function emptyProgress(): GuideProgress {
 export function progressFor(p: GuideProgress, kb: GuideKeyboard): GuideProgress {
   const was = p.keyboard;
   if (was && was.modelId === kb.modelId && was.firmware === kb.firmware) {
-    return was.model === kb.model ? p : { ...p, keyboard: kb };
+    return was.model === kb.model && sameSteps(was, kb) ? p : { ...p, keyboard: kb };
   }
   if (!was) return { ...p, keyboard: kb };
   return { ...emptyProgress(), never: p.never, keyboard: kb };
@@ -163,6 +203,9 @@ export function parseProgress(raw: unknown): GuideProgress {
   const kb = r.keyboard && typeof r.keyboard === "object" ? (r.keyboard as Record<string, unknown>) : null;
   if (kb && [kb.modelId, kb.model, kb.firmware].every((v) => typeof v === "string" && v)) {
     p.keyboard = { modelId: kb.modelId as string, model: kb.model as string, firmware: kb.firmware as string };
+    const listed = Array.isArray(kb.steps) ? kb.steps : null;
+    const steps = GUIDE_STEPS.filter((s) => listed?.includes(s));
+    if (steps.length) p.keyboard.steps = steps;
   }
   for (const [k, v] of entries(r.results)) {
     if (isStep(k) && typeof v === "string" && RESULTS.includes(v)) p.results[k] = v as GuideResult;
@@ -310,13 +353,13 @@ export interface InviteFacts {
  *  open. */
 export function inviteShown(p: GuideProgress, f: InviteFacts): boolean {
   if (!f.aaOnCable || !f.writable || f.laterNow || f.guideOpen) return false;
-  return !p.shared && !p.never && p.later < LATER_MAX && answered(p) < GUIDE_STEPS.length;
+  return !p.shared && !p.never && p.later < LATER_MAX && answered(p) < stepsOf(p).length;
 }
 
 /** The mark in the pane on the left: the card was put away with "Not now"
  *  and the guide isn't done; clicking it brings the card back. */
 export function markShown(p: GuideProgress, offered: boolean): boolean {
-  return offered && !p.shared && (p.later >= LATER_MAX || p.never) && answered(p) < GUIDE_STEPS.length;
+  return offered && !p.shared && (p.later >= LATER_MAX || p.never) && answered(p) < stepsOf(p).length;
 }
 
 /** The card again, as the mark asks. */
@@ -334,12 +377,12 @@ export function answeredLater(p: GuideProgress): { progress: GuideProgress; last
 
 /** Steps answered so far. */
 export function answered(p: GuideProgress): number {
-  return GUIDE_STEPS.filter((s) => p.results[s]).length;
+  return stepsOf(p).filter((s) => p.results[s]).length;
 }
 
 /** Steps whose answer is "didn't work". */
 export function failedSteps(p: GuideProgress): number {
-  return GUIDE_STEPS.filter((s) => p.results[s] === "failed").length;
+  return stepsOf(p).filter((s) => p.results[s] === "failed").length;
 }
 
 /** What the Connection page says about the guide. */
@@ -347,7 +390,7 @@ export type GuideState = "new" | "partial" | "done" | "shared";
 
 export function guideState(p: GuideProgress): GuideState {
   const n = answered(p);
-  if (n === GUIDE_STEPS.length) return p.shared ? "shared" : "done";
+  if (n === stepsOf(p).length) return p.shared ? "shared" : "done";
   return n === 0 ? "new" : "partial";
 }
 
@@ -376,8 +419,22 @@ export function nextAt(p: GuideProgress, backupDone = false): number | null {
   if (p.at === INTRO) return 0;
   const step = GUIDE_STEPS[p.at];
   if (!step) return null;
-  if (step === "prepare") return backupDone ? p.at + 1 : null;
-  return p.results[step] ? p.at + 1 : null;
+  if (step === "prepare") return backupDone ? after(p, p.at) : null;
+  return p.results[step] ? after(p, p.at) : null;
+}
+
+/** The keyboard's step after `at`, or the summary. */
+export function after(p: GuideProgress, at: number): number {
+  const steps = stepsOf(p);
+  const next = GUIDE_STEPS.findIndex((s, i) => i > at && steps.includes(s));
+  return next < 0 ? SUMMARY : next;
+}
+
+/** Where "Back" goes from `at`: the keyboard's step before it, or what
+ *  will happen. */
+export function before(p: GuideProgress, at: number): number {
+  const steps = stepsOf(p);
+  return GUIDE_STEPS.findLastIndex((s, i) => i < at && steps.includes(s));
 }
 
 /** The steps that opened their way of writing ("Worked") on `p`. */
@@ -389,9 +446,13 @@ export function workedUnlocks(p: GuideProgress): UnlockingStep[] {
  *  once every step is answered (its Back leads to the steps), else where
  *  it was left. */
 export function openAt(p: GuideProgress): number {
-  if (answered(p) === GUIDE_STEPS.length) return SUMMARY;
+  const steps = stepsOf(p);
+  if (answered(p) === steps.length) return SUMMARY;
   if (!p.opened) return INTRO;
-  if (p.at >= SUMMARY) return Math.max(0, GUIDE_STEPS.findIndex((s) => !p.results[s]));
+  const step = GUIDE_STEPS[p.at];
+  if (p.at >= SUMMARY || (step && !steps.includes(step))) {
+    return Math.max(0, GUIDE_STEPS.findIndex((s) => steps.includes(s) && !p.results[s]));
+  }
   return p.at;
 }
 
@@ -550,17 +611,22 @@ export function sharedText(i: ShareInput): string {
   const kb = sharedKeyboard(i.progress, i.model, i.firmware);
   const out = [`Keymotion test guide: ${kb.model}, firmware ${kb.firmware ?? "unknown"}`];
   if (aa.some((l) => l.includes(SIMULATED))) out.push("(simulated keyboard)");
+  const family = !!i.progress.keyboard && isFamily(i.progress.keyboard.modelId);
   if (i.trial) {
-    const standing = i.trial.standing === "untested" ? "a model nobody had tried" : "a firmware nobody had tried";
+    const standing = family
+      ? "a keyboard without a model file, known by its command family"
+      : i.trial.standing === "untested"
+        ? "a model nobody had tried"
+        : "a firmware nobody had tried";
     out.push(`Standing: ${standing}. Open on this computer: ${i.trial.open.length ? i.trial.open.join(", ") : "nothing yet"}.`);
   }
   out.push("");
-  GUIDE_STEPS.forEach((step, n) => {
+  stepsOf(i.progress).forEach((step, n) => {
     const result = i.progress.results[step];
     const how = result === "failed" ? i.progress.how[step] : undefined;
-    let line = `${n + 1}. ${STEP_NAME[step]}: ${result ? RESULT_TEXT[result] : "not answered"}${how ? ` (${HOW_TEXT[how]})` : ""}.`;
+    let line = `${n + 1}. ${family && step === "prepare" ? "Other programs closed" : STEP_NAME[step]}: ${result ? RESULT_TEXT[result] : "not answered"}${how ? ` (${HOW_TEXT[how]})` : ""}.`;
     const check = GUIDE_CHECK[step];
-    if (check && i.checks[step]) line += ` Checked by Keymotion: ${CHECK_TEXT[check]}.`;
+    if (check && i.checks[step] && !(family && check === "backup")) line += ` Checked by Keymotion: ${CHECK_TEXT[check]}.`;
     const note = oneLine(i.progress.notes[step] ?? "");
     if (note) line += ` Note: ${note}`;
     out.push(line);

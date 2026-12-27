@@ -300,11 +300,49 @@ impl KeyboardSettingsState {
     }
 }
 
+/// A keyboard the one on the cable may be, for the user to pick
+/// (kb_devices `choices`).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KeyboardChoice {
+    pub model_id: String,
+    pub name: String,
+    pub key_count: u16,
+    pub screen: Option<ScreenInfo>,
+    pub geometry: GeometryInfo,
+    /// Its switches are magnetic, as far as its maker's driver tells.
+    pub magnetic: bool,
+    /// HID usages of the keys that tell it from the other choices, the most
+    /// telling first; the user presses them before it is taken.
+    pub ask: Vec<u8>,
+    /// HID usages of keys it doesn't have and another choice, or a bigger
+    /// keyboard, does: a user whose keyboard has one of them has another
+    /// keyboard.
+    pub lacks: Vec<u8>,
+}
+
+impl KeyboardChoice {
+    /// `m` among `all`. `None` without a drawing.
+    pub fn new(m: &kb_devices::Model, all: &[&kb_devices::Model]) -> Option<Self> {
+        Some(Self {
+            model_id: m.id.clone(),
+            name: m.name.clone(),
+            key_count: m.key_count,
+            screen: m.screen.as_ref().map(|s| ScreenInfo { width: s.width, height: s.height, verified: s.verified }),
+            geometry: GeometryInfo::from_model(m.geometry.as_deref()?),
+            magnetic: !m.modes.iter().any(|q| q.capabilities.contains(&kb_devices::Capability::Keymap)),
+            ask: kb_devices::choices::telling_keys(m, all),
+            lacks: kb_devices::choices::missing_keys(m, all),
+        })
+    }
+}
+
 /// A keyboard that looks like a SONiX or AJAZZ one but isn't supported yet
 /// (kb_core `unknown_keyboards`): the UI offers "Request support" (card A,
 /// plan Konu 3.1). Everything comes from what Windows reports, apart from
 /// `identity`, read only when the user asked.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct UnsupportedKeyboard {
@@ -330,9 +368,18 @@ pub struct UnsupportedKeyboard {
     pub identity: Option<IdentityInfo>,
     /// The identity was asked for and the keyboard didn't answer.
     pub identity_failed: bool,
+    /// It speaks a command family Keymotion knows, so it is among the
+    /// keyboards too, for its light effects; its details help add the rest.
+    pub family: bool,
     /// SHA-256 of what Windows reports about it (catch.rs `fingerprint`):
     /// the same model on the same firmware gives the same value.
     pub fingerprint: String,
+    /// The keyboards it may be, when its name does not say which.
+    pub choices: Vec<KeyboardChoice>,
+    /// The name Keymotion knows it by, when it only waits: nobody has tried
+    /// it, and the keyboard beside it on the cable is one Keymotion was
+    /// tried on. Unplugged, that one makes room.
+    pub waiting: Option<String>,
 }
 
 /// What an "AA"-shaped keyboard said about itself (its `10` reply), read
@@ -365,6 +412,9 @@ pub struct TrialInfo {
     /// Model and firmware, "ajazz-ak980-v2-pro@1.29": what the answers and
     /// unlocks are kept under.
     pub key: String,
+    /// Goes with a report about it, so one keyboard's reports come together
+    /// (catch.rs `known_fingerprint`).
+    pub fingerprint: String,
     /// Ways of writing open: all of them unless the model is untested.
     pub open: Vec<kb_features::UnlockStep>,
     /// Steps answered "Didn't work" on this keyboard.
@@ -489,6 +539,26 @@ pub struct KeyboardLimits {
     pub macro_budget: MacroBudgetRule,
     pub screen: ScreenFrameLimits,
     pub key_actions: KeyActionSupport,
+}
+
+impl KeyboardLimits {
+    /// Kept to the screen this keyboard has: the maker's own frame limit,
+    /// and what fits an upload of its size. Nothing is proven on a screen of
+    /// another size than the AK980 PRO's.
+    pub fn on_screen(mut self, screen: Option<&kb_devices::ScreenSpec>) -> Self {
+        use kb_protocol::sonix::screen::Panel;
+        let Some(spec) = screen else { return self };
+        let Some(panel) = Panel::new(spec.width, spec.height) else { return self };
+        let fit = panel.max_frames() as u32;
+        let own = spec.max_frames.map_or(fit, u32::from).min(fit);
+        // The "AA" family's own report can only lower it.
+        self.screen.max_frames =
+            if panel == Panel::AK980 || self.screen.proven_frames == 0 { self.screen.max_frames.min(own) } else { own };
+        if panel != Panel::AK980 {
+            self.screen.proven_frames = 0;
+        }
+        self
+    }
 }
 
 /// Whether the battery charges, as the keyboard reports it. Only what is
@@ -716,6 +786,8 @@ pub struct KeyboardInfo {
     #[ts(optional)]
     pub aa_status: Option<AaStatus>,
     pub model_name: String,
+    /// The user picked this model for it (choice.rs); it can be taken back.
+    pub by_choice: bool,
     pub vendor: String,
     pub layout: String,
     pub key_count: u16,
@@ -779,11 +851,12 @@ impl KeyboardInfo {
             model_id: m.id.clone(),
             protocol: protocol.into(),
             record_id: k.record_id(),
-            limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref()),
+            limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref()).on_screen(m.screen.as_ref()),
             battery_over_usb: crate::driver::family::battery_over_usb(protocol),
             device,
             aa_status: None,
             model_name: m.name.clone(),
+            by_choice: m.by_choice,
             vendor: m.vendor.clone(),
             layout: m.layout.clone(),
             key_count: m.key_count,
@@ -806,7 +879,7 @@ impl KeyboardInfo {
                 && k.ble.as_ref().map_or(k.standard_collections > 0, |b| b.connected),
             link: None,
             battery,
-            geometry: m.geometry.as_ref().map(GeometryInfo::from_model),
+            geometry: m.geometry.as_deref().map(GeometryInfo::from_model),
             trial: None,
             feature_states: Vec::new(),
         }
@@ -873,6 +946,7 @@ mod tests {
             bus,
             manufacturer: None,
             product: None,
+            product_stored: false,
             serial: None,
             path: format!("path-{pid:x}-{usage_page:x}"),
         }
@@ -965,7 +1039,7 @@ mod tests {
         std::fs::write(dir.join("lighting-catalog.json"), catalog + "\n").unwrap();
         let keymap = serde_json::to_string_pretty(&KeymapCatalog::build()).unwrap();
         std::fs::write(dir.join("keymap-catalog.json"), keymap + "\n").unwrap();
-        for m in kb_devices::catalogue().unwrap() {
+        for m in kb_devices::described() {
             let Some(g) = &m.geometry else { continue };
             let json = serde_json::to_string_pretty(&GeometryInfo::from_model(g)).unwrap();
             std::fs::write(dir.join(format!("geometry-{}.json", m.id)), json + "\n").unwrap();
@@ -1822,6 +1896,27 @@ pub struct ScreenItem {
     pub created_ms: f64,
     /// Last upload the keyboard confirmed; `null` when never uploaded.
     pub uploaded_ms: Option<f64>,
+    /// The size of its frames: it goes to a screen of this size only.
+    #[serde(default = "ak980_width")]
+    pub width: u32,
+    #[serde(default = "ak980_height")]
+    pub height: u32,
+}
+
+/// Libraries from before other screen sizes hold 240×135 pictures.
+fn ak980_width() -> u32 {
+    kb_protocol::sonix::screen::WIDTH as u32
+}
+
+fn ak980_height() -> u32 {
+    kb_protocol::sonix::screen::HEIGHT as u32
+}
+
+impl ScreenItem {
+    /// The panel its frames are for.
+    pub fn panel(&self) -> Option<kb_protocol::sonix::screen::Panel> {
+        kb_protocol::sonix::screen::Panel::new(self.width, self.height)
+    }
 }
 
 /// The panel and upload limits (kb-protocol `screen`). The frame limits

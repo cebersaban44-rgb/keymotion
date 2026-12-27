@@ -17,6 +17,7 @@ import { askIdentity, dismissCard, useCatch } from "../lib/catchCards";
 import { useT } from "../lib/i18n";
 import { useReport } from "../lib/report";
 import { useFocusOnMount } from "../lib/focus";
+import { ChooseButton, chooseLine } from "./ChooseKeyboard";
 
 /** The report window for a keyboard Keymotion doesn't know. */
 export function sendUnknownDetails(k: UnsupportedKeyboard, reportKind: "unsupported" | "firmware" = "unsupported", firmware?: string | null) {
@@ -62,6 +63,8 @@ function Identity({ k }: { k: UnsupportedKeyboard }) {
 export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
   const t = useT();
   const away = useCatch((s) => s.dismissed.includes(k.fingerprint));
+  // Over Bluetooth even one Keymotion knows says only its name.
+  const bluetooth = k.id.endsWith(":bluetooth");
   // "Not now" was answered, until the page is left. The line takes focus
   // from the button that went away.
   const [after, setAfter] = useState(false);
@@ -81,7 +84,7 @@ export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
           <Keyboard size={19} aria-hidden />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-[12px] text-ink-3">{t("catch.a.title")}</span>
+          <span className="text-[12px] text-ink-3">{t(bluetooth ? "catch.bt.title" : "catch.a.title")}</span>
           <span className="text-[15px] font-semibold">{k.name ?? t("unsupported.unnamed")}</span>
           {/* A receiver: Keymotion works with the keyboard on its cable. */}
           {k.receiver && (
@@ -89,22 +92,30 @@ export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
               {t("unsupported.receiver")}
             </p>
           )}
-          <p className="text-[13px] text-ink-2">{t("catch.a.body")}</p>
+          {/* A receiver's details don't tell which keyboard it belongs to. */}
+          {!k.receiver && <p className="text-[13px] text-ink-2">{t(bluetooth ? "catch.bt.body" : "catch.a.body")}</p>}
           {k.ajazzName && (
             <p className="text-[13px]" data-ajazz-name>
               {t("catch.a.ajazz", { name: k.ajazzName })}
             </p>
           )}
-          {!k.ajazz && (
+          {!k.ajazz && !k.receiver && !bluetooth && (
             <p className="text-[13px] text-ink-2" data-other-brand>
               {t("catch.a.other")}
             </p>
           )}
+          {k.choices.length > 0 && <p className="text-[13px]">{chooseLine(t, k.choices.length)}</p>}
           <Identity k={k} />
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 pl-15">
-        <button type="button" onClick={() => sendUnknownDetails(k)} className="btn-primary" data-catch-send>
+        <ChooseButton k={k} primary />
+        <button
+          type="button"
+          onClick={() => sendUnknownDetails(k)}
+          className={k.receiver || bluetooth ? "btn-subtle" : k.choices.length > 0 ? "btn-secondary" : "btn-primary"}
+          data-catch-send
+        >
           {t("catch.send")}
         </button>
         <button

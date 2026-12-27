@@ -181,6 +181,51 @@ describe("reports to issues", () => {
     expect(await env.DB.prepare("SELECT attempts FROM reports WHERE id = 2").first()).toEqual({ attempts: 0 });
   });
 
+  it("puts reports about the same keyboard on one issue, whatever it is called and whichever kind they are", async () => {
+    const { env, send } = await setup();
+    const { gh, issues, comments } = fakeGitHub();
+    const fingerprint = "a".repeat(64);
+    await send("KM-AAAA-0001", "Details", { kind: "unsupported", model: "AJAZZ AF82", fingerprint });
+    await send("KM-AAAA-0002", "Details", { kind: "unsupported", model: "af 82 keyboard", fingerprint });
+    await send("KM-AAAA-0003", "Details", { kind: "unsupported", fingerprint });
+    await send("KM-AAAA-0004", "Results", { kind: "guide", model: "AF82", fingerprint });
+    // Another keyboard under the same name, a problem on this one, and results without a fingerprint: apart.
+    await send("KM-AAAA-0005", "Details", { kind: "unsupported", model: "AJAZZ AF82", fingerprint: "b".repeat(64) });
+    await send("KM-AAAA-0006", "Lights off", { kind: "problem", model: "AJAZZ AF82", errorKey: "err.save", fingerprint });
+    await send("KM-AAAA-0007", "Results", { kind: "guide", model: "AF82" });
+    await send("KM-AAAA-0008", "Results", { kind: "guide", model: "AF82" });
+    expect(await openIssues(env.DB, gh)).toEqual({ issues: 5, comments: 3, failed: 0 });
+    expect(comments.map((c) => c.issue)).toEqual([1, 1, 1, 1, 2, 3, 4, 5]);
+    expect(issues[0].title).toBe("unsupported · AJAZZ AF82");
+    // Each comment says its kind, as the issue's title is the first report's.
+    expect(comments[3].body).toContain("| Kind | guide |");
+  });
+
+  it("still finds the issue of a keyboard whose reports were grouped by the typed name too, until it is solved or deleted", async () => {
+    const { env, send } = await setup();
+    const { gh, comments, fail } = fakeGitHub();
+    const fingerprint = "a".repeat(64);
+    const details = (device: string, model: string) => send(device, "Details", { kind: "unsupported", model, fingerprint });
+    // As 1.4.0's Worker left them: one keyboard, two names, two issues.
+    for (const [i, model] of ["AF82", "AJAZZ AF82"].entries()) {
+      const id = await details(`KM-AAAA-000${i + 1}`, model);
+      await env.DB.prepare("UPDATE reports SET issue_number = ?1, group_key = ?2 WHERE id = ?3").bind(i + 41, `unsupported:${model}:${fingerprint}`, id).run();
+    }
+    await details("KM-AAAA-0003", "Some other name");
+    expect(await openIssues(env.DB, gh)).toEqual({ issues: 0, comments: 1, failed: 0 });
+    expect(comments.at(-1)?.issue).toBe(42);
+    // That issue is deleted on GitHub: the next one goes onto the older issue.
+    await details("KM-AAAA-0004", "AF82");
+    fail("comment", 404);
+    expect(await openIssues(env.DB, gh)).toEqual({ issues: 0, comments: 1, failed: 1 });
+    expect(await openIssues(env.DB, gh)).toEqual({ issues: 0, comments: 1, failed: 0 });
+    expect(comments.at(-1)?.issue).toBe(41);
+    // Solved there: a later report opens a new issue.
+    await env.DB.prepare("UPDATE reports SET status = 'solved' WHERE issue_number = 41").run();
+    await details("KM-AAAA-0005", "AF82");
+    expect(await openIssues(env.DB, gh)).toEqual({ issues: 1, comments: 0, failed: 0 });
+  });
+
   it("stops opening issues at the daily limit but still comments, and goes on the next day", async () => {
     const { env, send } = await setup();
     const { gh } = fakeGitHub();
@@ -378,6 +423,48 @@ describe("keeping only what the policy says", () => {
   });
 });
 
+describe("how long each kind of data is kept", () => {
+  const NOW = new Date("2026-12-16T12:07:00Z");
+  const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
+
+  it("reports 180 days, asked to be told or not, and 30 days once solved", async () => {
+    const { env, send } = await setup();
+    const aged = async (i: number, days: number, extra: Record<string, unknown> = {}, solvedDaysAgo?: number) => {
+      const id = await send(`KM-AAAA-000${i}`, "Details", { kind: "unsupported", ...extra });
+      await env.DB.prepare("UPDATE reports SET created_at = ?1, status = ?2 WHERE id = ?3").bind(ago(days), solvedDaysAgo === undefined ? "received" : "solved", id).run();
+      if (solvedDaysAgo !== undefined) {
+        await env.DB.prepare("INSERT INTO replies (report_id, created_at, comment_id, body, solved_in) VALUES (?1, ?2, ?1, 'Done', '1.4.1')").bind(id, ago(solvedDaysAgo)).run();
+      }
+      return id;
+    };
+    const kept = [await aged(1, 179), await aged(2, 179, { notifySupported: true }), await aged(3, 60, {}, 29)];
+    await aged(4, 181);
+    await aged(5, 181, { notifySupported: true });
+    await aged(6, 60, {}, 31);
+    await aged(7, 181, {}, 1);
+    await purge(env.DB, NOW);
+    expect((await env.DB.prepare("SELECT id FROM reports ORDER BY id").all<{ id: number }>()).results.map((r) => r.id)).toEqual(kept);
+    expect((await env.DB.prepare("SELECT report_id AS id FROM replies").all<{ id: number }>()).results.map((r) => r.id)).toEqual([kept[2]]);
+  });
+
+  it("an e-mail address 90 days after the last message, counters two days after theirs", async () => {
+    const { env, send } = await setup();
+    for (const [i, days] of [89, 91, 170].entries()) {
+      const id = await send(`KM-AAAA-000${i}`, "Details", { kind: "unsupported", email: "x@y.co" });
+      await env.DB.prepare("UPDATE reports SET created_at = ?1 WHERE id = ?2").bind(ago(days), id).run();
+      // The oldest one was answered lately.
+      if (days === 170) await env.DB.prepare("INSERT INTO replies (report_id, created_at, comment_id, body) VALUES (?1, ?2, 1, 'Hi')").bind(id, ago(10)).run();
+    }
+    await env.DB.prepare("DELETE FROM counters").run();
+    for (const days of [0, 2, 3]) await env.DB.prepare("INSERT INTO counters (name, day, value) VALUES ('reports-day', ?1, 1)").bind(ago(days).slice(0, 10)).run();
+    await purge(env.DB, NOW);
+    const mails = await env.DB.prepare("SELECT email FROM reports ORDER BY id").all<{ email: string | null }>();
+    expect(mails.results.map((r) => r.email)).toEqual(["x@y.co", null, "x@y.co"]);
+    const days = await env.DB.prepare("SELECT day FROM counters ORDER BY day").all<{ day: string }>();
+    expect(days.results.map((c) => c.day)).toEqual(["2026-12-14", "2026-12-16"]);
+  });
+});
+
 describe("safety of what goes to GitHub", () => {
   it("cannot break out of the code block, mention anyone or link in a cell", () => {
     const f = fenced("```\n@octocat look ````");
@@ -385,7 +472,9 @@ describe("safety of what goes to GitHub", () => {
     expect(clean("@octocat\nhi")).toBe("＠octocat hi");
     expect(clean("![x](http://evil) | [a](b)")).toBe("\\!\\[x\\]\\(http://evil\\) \\| \\[a\\]\\(b\\)");
     expect(groupKey({ kind: "problem", error_key: null })).toBeNull();
-    expect(groupKey({ kind: "unsupported", fingerprint: "0C45:8009/1.06", model: null })).toBe("unsupported:-:0C45:8009/1.06");
+    expect(groupKey({ kind: "problem", error_key: "err.save", model: "AK980 PRO" })).toBe("problem:AK980 PRO:err.save");
+    expect(groupKey({ kind: "unsupported", fingerprint: "3fa9c1d2e4", model: "AF82" })).toBe("keyboard:3fa9c1d2e4");
+    expect(groupKey({ kind: "guide", fingerprint: null, model: "AF82" })).toBeNull();
   });
 
   it("calls GitHub with the token and the API version, and reads pages", async () => {

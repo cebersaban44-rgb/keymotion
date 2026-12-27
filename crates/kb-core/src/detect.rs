@@ -1,5 +1,6 @@
 //! Turn raw HID collections and paired BLE devices into a list of keyboards.
 
+use kb_devices::choices::Pick;
 use kb_devices::{
     catalogue, match_ble_name, match_interface, match_interfaces, Bus, Capability, ConnectionKind, InterfaceMatch,
     InterfaceProbe, InterfaceRole, ModeSpec, Model, Protocol,
@@ -152,7 +153,10 @@ pub fn detect(interfaces: &[HidInterface], ble: &[BlePeer]) -> Vec<DetectedKeybo
 }
 
 fn detect_among(interfaces: &[HidInterface], ble: &[BlePeer], models: &'static [Model]) -> Vec<DetectedKeyboard> {
-    let chosen: Vec<_> = interfaces.iter().map(|i| match_interface(models, &probe(i))).collect();
+    // Without the layouts, a name Windows stored proves nothing (`classify`
+    // checks such a keyboard further).
+    let chosen: Vec<_> =
+        interfaces.iter().map(|i| if i.product_stored { None } else { match_interface(models, &probe(i)) }).collect();
     group(interfaces, &chosen, ble, models)
 }
 
@@ -269,6 +273,14 @@ pub struct UnknownKeyboard {
     /// The OS paths of those collections, same order (for reading their
     /// descriptors; never shown or sent).
     pub paths: Vec<String>,
+    /// It speaks a command family we know and is also among the keyboards
+    /// the app drives, by the model made for it ([`kb_devices::family`]):
+    /// its light effects can be tried. The rest waits for its details.
+    pub family: bool,
+    /// The app knows it, but nobody has tried it, and one it was tried on
+    /// is on the cable too: only that one is driven. Its name in the model
+    /// catalogue.
+    pub waiting: Option<&'static str>,
 }
 
 impl UnknownKeyboard {
@@ -305,6 +317,16 @@ fn names_ajazz(s: &str) -> bool {
     AJAZZ_NAMES.iter().any(|n| s.contains(n))
 }
 
+/// Whether a product string is one of AJAZZ's mice ("AJAZZ AJ139 V2 MC"):
+/// "AJ" and a number of three digits. A gaming mouse has a keyboard
+/// collection too, for its side buttons.
+fn names_ajazz_mouse(s: &str) -> bool {
+    s.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| {
+        let w = w.as_bytes();
+        w.len() == 5 && w[..2].eq_ignore_ascii_case(b"aj") && w[2..].iter().all(u8::is_ascii_digit)
+    })
+}
+
 /// Keyboards that look like SONiX or AJAZZ ones (SONiX's vendor id, or
 /// "AJAZZ" in their names) but match no model. Only devices with a
 /// standard keyboard collection count, so a SONiX webcam's buttons don't.
@@ -317,7 +339,7 @@ pub fn unknown_keyboards(interfaces: &[HidInterface]) -> Vec<UnknownKeyboard> {
             None => Status::Unmatched,
         })
         .collect();
-    unknown_among(interfaces, &status)
+    unknown_among(interfaces, &status, &[])
 }
 
 /// How one HID collection relates to the model catalogue.
@@ -333,9 +355,11 @@ enum Status {
 }
 
 /// The keyboards among `interfaces` the app does not drive; `status` says
-/// how each collection (same order) matched the catalogue.
-fn unknown_among(interfaces: &[HidInterface], status: &[Status]) -> Vec<UnknownKeyboard> {
+/// how each collection (same order) matched the catalogue, `family` the USB
+/// ids of boards whose command channel is one of ours by its layout.
+fn unknown_among(interfaces: &[HidInterface], status: &[Status], family: &[(u16, u16)]) -> Vec<UnknownKeyboard> {
     let named = |s: &Option<String>| s.as_deref().is_some_and(names_ajazz);
+    let mouse = |s: &Option<String>| s.as_deref().is_some_and(names_ajazz_mouse);
     // Each keyboard, and whether it matched a model whose shape it lacks:
     // that one is a keyboard for sure, keyboard collection or not.
     let mut out: Vec<(UnknownKeyboard, bool)> = Vec::new();
@@ -345,8 +369,14 @@ fn unknown_among(interfaces: &[HidInterface], status: &[Status]) -> Vec<UnknownK
             Status::Driven => continue,
             Status::Unmatched => false,
         };
-        if !rejected_model && iface.vid != SONIX_VID && !named(&iface.product) && !named(&iface.manufacturer) {
-            continue;
+        if !rejected_model {
+            let ours = iface.bus == hid::Bus::Usb && family.contains(&(iface.vid, iface.pid));
+            if !ours
+                && (mouse(&iface.product)
+                    || iface.vid != SONIX_VID && !named(&iface.product) && !named(&iface.manufacturer))
+            {
+                continue;
+            }
         }
         let same = |k: &UnknownKeyboard| {
             k.vid == iface.vid && k.pid == iface.pid && k.bus == iface.bus && k.product == iface.product
@@ -364,6 +394,8 @@ fn unknown_among(interfaces: &[HidInterface], status: &[Status]) -> Vec<UnknownK
                         product: iface.product.clone(),
                         collections: Vec::new(),
                         paths: Vec::new(),
+                        family: false,
+                        waiting: None,
                     },
                     false,
                 ));
@@ -412,6 +444,18 @@ pub struct Found {
 /// not rejected, with the most channels whose layout fits, the first in
 /// the model files on a tie.
 ///
+/// A keyboard that gave no name when asked, but whose name Windows stored
+/// when it was plugged in (`HidInterface::product_stored`), is that model
+/// only when it is there in full: a standard keyboard collection, and a
+/// command or screen channel whose layout was read and fits. A bootloader
+/// can keep the keyboard's IDs, and maybe the stored name, but not those.
+///
+/// Boards of the two command families under other makers' IDs (AULA's,
+/// MSI's, Apple's) are found by their command channel's layout
+/// ([`crate::shape::command_family`]) and listed with the unknown keyboards.
+/// One of the "04 xx" family that gives its name is driven too, by a model
+/// made for it ([`kb_devices::family`]), for what needs no key layout.
+///
 /// `descriptor` gives a collection's report descriptor, as the OS keeps it
 /// (reading it sends nothing to the keyboard). `None` (it could not be
 /// read) leaves the keyboard as found, in the first family that matches:
@@ -421,17 +465,43 @@ pub fn classify(
     ble: &[BlePeer],
     descriptor: impl FnMut(&HidInterface) -> Option<Vec<u8>>,
 ) -> Found {
+    classify_chosen(interfaces, ble, &[], false, descriptor)
+}
+
+/// [`classify`], with the keyboards the user said theirs are
+/// ([`kb_devices::choices`]): one of them is a candidate like a match by
+/// name, and its channels must have its family's layout all the same.
+pub fn classify_chosen(
+    interfaces: &[HidInterface],
+    ble: &[BlePeer],
+    chosen: &[Pick],
+    radio: bool,
+    descriptor: impl FnMut(&HidInterface) -> Option<Vec<u8>>,
+) -> Found {
     let Ok(models) = catalogue() else {
         tracing::error!("embedded model catalogue failed to parse");
         return Found::default();
     };
-    classify_among(interfaces, ble, models, descriptor)
+    classify_with(interfaces, ble, models, chosen, radio, descriptor)
 }
 
+#[cfg(test)]
 fn classify_among(
     interfaces: &[HidInterface],
     ble: &[BlePeer],
     models: &'static [Model],
+    picked: &[Pick],
+    descriptor: impl FnMut(&HidInterface) -> Option<Vec<u8>>,
+) -> Found {
+    classify_with(interfaces, ble, models, picked, false, descriptor)
+}
+
+fn classify_with(
+    interfaces: &[HidInterface],
+    ble: &[BlePeer],
+    models: &'static [Model],
+    picked: &[Pick],
+    radio: bool,
     mut descriptor: impl FnMut(&HidInterface) -> Option<Vec<u8>>,
 ) -> Found {
     /// What the cable's vendor channels say about one family.
@@ -440,13 +510,21 @@ fn classify_among(
         rejected: bool,
         /// Channels whose layout was read and fits.
         fitting: usize,
+        /// Known only by the name Windows stored, and not there in full.
+        unproven: bool,
     }
     // A family is judged per USB ID: boards with other IDs never share a
     // collection with it.
     type Judged = (Family<'static>, u16, u16);
     let judged = |m: &InterfaceMatch<'static>| -> Judged { (family(m), m.mode.vid, m.mode.pid) };
-    let candidates: Vec<Vec<InterfaceMatch<'static>>> =
-        interfaces.iter().map(|i| match_interfaces(models, &probe(i))).collect();
+    let candidates: Vec<Vec<InterfaceMatch<'static>>> = interfaces
+        .iter()
+        .map(|i| {
+            let mut c = match_interfaces(models, &probe(i));
+            c.extend(picked.iter().filter_map(|&p| kb_devices::choices::match_chosen(p, &probe(i))));
+            c
+        })
+        .collect();
     let mut verdicts: Vec<(Judged, Verdict)> = Vec::new();
     for m in candidates.iter().flatten() {
         if !verdicts.iter().any(|(k, _)| *k == judged(m)) {
@@ -459,6 +537,11 @@ fn classify_among(
 
     // Collections whose layout was read: a vendor channel of some family.
     let mut judged_channel = vec![false; interfaces.len()];
+    // Screen channels of the makers' list with a layout of their own: the
+    // AK820 MAX's (`0C45:80B1`, reports of December 2026) takes 4096 bytes
+    // without the "AA" header and answers nothing. The rest of such a
+    // keyboard speaks "AA"; its screen is left alone.
+    let mut other_screen = vec![false; interfaces.len()];
     for (i, (iface, candidates)) in interfaces.iter().zip(&candidates).enumerate() {
         // Only the cable's vendor channels have a layout to check: nothing
         // is sent to the receiver or over Bluetooth yet.
@@ -484,6 +567,11 @@ fn classify_among(
             } else {
                 crate::shape::fits(m.protocol, m.role, &desc)
             };
+            let from_list = m.model.listed() || m.model.by_choice;
+            if !fits && from_list && (m.protocol, m.role) == (Protocol::AjazzAa, InterfaceRole::Display) {
+                other_screen[i] = true;
+                continue;
+            }
             let i = at(&verdicts, m);
             let v = &mut verdicts[i].1;
             if fits {
@@ -502,10 +590,75 @@ fn classify_among(
         }
     }
 
+    for (key, v) in &mut verdicts {
+        let of_family = || {
+            interfaces.iter().zip(&candidates).filter_map(|(i, c)| c.iter().find(|m| judged(m) == *key).map(|m| (i, m)))
+        };
+        if of_family().any(|(i, _)| i.product_stored) {
+            let types = of_family().any(|(i, _)| (i.usage_page, i.usage) == (0x0001, 0x0006));
+            // A receiver's layout is not read: its command channel has to
+            // be there.
+            let channel = match key.0 .1 {
+                ConnectionKind::Usb => v.fitting > 0,
+                _ => of_family().any(|(_, m)| m.role == InterfaceRole::Command),
+            };
+            v.unproven = !(types && channel);
+        }
+    }
+
+    // Boards of our families the ids and names say nothing about, with the
+    // model made for the ones that can be driven without a model file.
+    let mut family_boards: Vec<FamilyBoard> = Vec::new();
+    for (iface, c) in interfaces.iter().zip(&candidates) {
+        let ids = (iface.vid, iface.pid);
+        let name = iface.product.as_deref().filter(|p| is_meaningful_product(p));
+        // A SONiX board without a name may be in its bootloader: it is
+        // listed as it is, and nothing about it is read.
+        let candidate = iface.bus == hid::Bus::Usb && (iface.vid != SONIX_VID || name.is_some());
+        // An "AA" board needs its model file to be driven; one with SONiX's
+        // ids is listed anyway, so its layout has nothing to add.
+        let channel = match (iface.usage_page, iface.usage) {
+            (0xFF13, 0x0001) => true,
+            (0xFF68, 0x0061) => iface.vid != SONIX_VID,
+            _ => false,
+        };
+        if !candidate || !channel || family_boards.iter().any(|b| b.ids == ids) {
+            continue;
+        }
+        let Some(desc) = descriptor(iface) else { continue };
+        let Some(protocol) = crate::shape::command_family(iface.usage_page, iface.usage, &desc) else { continue };
+        // One the ids and name do say something about has a model, unless
+        // the makers' list knows only its version for the other family (the
+        // AULA S75 Pro is sold with both): then this one is a board like
+        // any other.
+        let known = |m: &InterfaceMatch<'static>| {
+            !m.model.listed() || m.protocol == protocol || verdicts[at(&verdicts, m)].1.unproven
+        };
+        if c.iter().any(known) {
+            continue;
+        }
+        let mut board = FamilyBoard { ids, name: name.map(str::to_owned), protocol, model: None };
+        let (mut screen, mut types) = (false, false);
+        for i in interfaces.iter().filter(|i| board.has(i)) {
+            types |= (i.usage_page, i.usage) == (0x0001, 0x0006);
+            // The "04 xx" family's screen channel; the "AA" family's
+            // commands use the same usage.
+            if protocol == Protocol::SonixFf13 && (i.usage_page, i.usage) == (0xFF68, 0x0061) {
+                screen |= descriptor(i).is_some_and(|d| crate::shape::is_display_shape(&d));
+            }
+        }
+        if let (true, Some(product)) = (types, name) {
+            let (vid, pid) = ids;
+            board.model = kb_devices::family::model(kb_devices::family::Board { protocol, vid, pid, product, screen });
+        }
+        family_boards.push(board);
+    }
+
     let verdict = |m: &InterfaceMatch<'static>| &verdicts[at(&verdicts, m)].1;
     let mut chosen: Vec<Option<InterfaceMatch<'static>>> = Vec::with_capacity(interfaces.len());
     let mut status: Vec<Status> = Vec::with_capacity(interfaces.len());
-    for (c, &judged) in candidates.iter().zip(&judged_channel) {
+    let read = judged_channel.iter().zip(&other_screen);
+    for ((iface, c), (&judged, &other_screen)) in interfaces.iter().zip(&candidates).zip(read) {
         // A collection whose IDs and name match a cable mode belongs to a
         // cable mode or to none: a receiver mode behind the same IDs is
         // never the fallback for a rejected cable family.
@@ -514,22 +667,129 @@ fn classify_among(
         let pick = c
             .iter()
             .filter(|m| !cable || m.mode.kind == ConnectionKind::Usb)
-            .filter(|m| !verdict(m).rejected)
+            // Its command channel is another family's.
+            .filter(|m| !(m.model.listed() && family_boards.iter().any(|b| b.has(iface) && b.protocol != m.protocol)))
+            .filter(|m| !verdict(m).rejected && !verdict(m).unproven)
             // A vendor channel whose layout was read is not another family's
             // plain collection unless that family has a channel that fits:
             // a "04 xx" command channel with the wrong layout does not make
             // an "AA" keyboard without channels appear.
             .filter(|m| !judged || m.role != InterfaceRole::Standard || verdict(m).fitting > 0)
             .min_by_key(|m| Reverse(verdict(m).fitting))
-            .copied();
+            .copied()
+            .map(|m| if other_screen { InterfaceMatch { role: InterfaceRole::Standard, ..m } } else { m });
         status.push(match (&pick, c.is_empty()) {
             (Some(_), _) => Status::Driven,
+            // Not a keyboard we can speak of yet: the next look may find it.
+            (None, false) if c.iter().all(|m| verdict(m).unproven) => Status::Unmatched,
             (None, false) => Status::Rejected,
             (None, true) => Status::Unmatched,
         });
         chosen.push(pick);
     }
-    Found { keyboards: group(interfaces, &chosen, ble, models), unknown: unknown_among(interfaces, &status) }
+    // Every keyboard with SONiX's radio has the same ids over Bluetooth, and
+    // most give no name there. The paired device's name tells: another
+    // keyboard's is not this model.
+    let other = chosen.iter().flatten().any(|m| m.mode.kind == ConnectionKind::Bluetooth);
+    let other = other.then(|| other_bluetooth_keyboard(ble, models)).flatten();
+    if other.is_some() {
+        for (slot, status) in chosen.iter_mut().zip(&mut status) {
+            if slot.is_some_and(|m| m.mode.kind == ConnectionKind::Bluetooth) {
+                *slot = None;
+                *status = Status::Rejected;
+            }
+        }
+    }
+    // The app writes to one keyboard, and to none while two are on the
+    // cable. One nobody has tried does not take that away from one that was:
+    // it waits, listed with those that are not driven, until it is alone.
+    // Nor from one that answers over its receiver (`radio`).
+    let on = |m: &InterfaceMatch<'static>, tried: bool| m.mode.kind == ConnectionKind::Usb && m.model.tested() == tried;
+    let mut waiting: Vec<((u16, u16), Option<String>, &'static Model)> = Vec::new();
+    let radio = radio
+        && chosen
+            .iter()
+            .flatten()
+            .any(|m| m.mode.kind == ConnectionKind::Dongle && m.model.tested() && m.role == InterfaceRole::Command);
+    if radio || chosen.iter().flatten().any(|m| on(m, true) && m.role == InterfaceRole::Command) {
+        for ((iface, slot), status) in interfaces.iter().zip(&mut chosen).zip(&mut status) {
+            if let Some(m) = slot.filter(|m| on(m, false)) {
+                waiting.push(((iface.vid, iface.pid), iface.product.clone(), m.model));
+                *slot = None;
+                *status = Status::Rejected;
+            }
+        }
+    }
+    // A family board is driven by the model made for it, and stays on the
+    // list of keyboards whose details help. One at a time, and never beside
+    // a keyboard with a model file: with two on the cable the app would not
+    // know which one to write to, and would write to neither.
+    let on_cable = chosen.iter().flatten().any(|m| m.mode.kind == ConnectionKind::Usb);
+    let driven = family_boards.iter().find(|b| !on_cable && !radio && b.model.is_some());
+    if let Some((board, m)) = driven.and_then(|b| Some((b, b.model?))) {
+        let mode = &m.modes[0];
+        for (iface, slot) in interfaces.iter().zip(&mut chosen) {
+            if slot.is_none() && board.has(iface) {
+                let command = Some(iface.usage_page) == mode.command_usage_page;
+                let role = if command { InterfaceRole::Command } else { InterfaceRole::Standard };
+                *slot = Some(InterfaceMatch { model: m, mode, role, protocol: m.protocol });
+            }
+        }
+    }
+    let ids: Vec<(u16, u16)> = family_boards.iter().map(|b| b.ids).collect();
+    let mut unknown = unknown_among(interfaces, &status, &ids);
+    for k in &mut unknown {
+        k.family = k.bus == hid::Bus::Usb && driven.is_some_and(|b| b.ids == (k.vid, k.pid) && b.name == k.product);
+        if k.bus == hid::Bus::Usb {
+            let same = waiting.iter().find(|(ids, product, _)| *ids == (k.vid, k.pid) && *product == k.product);
+            k.waiting = same.map(|&(_, _, m)| m.name.as_str());
+        } else if k.product.as_deref().is_none_or(|p| !is_meaningful_product(p)) {
+            k.product = other.map(str::to_owned).or(k.product.take());
+        }
+    }
+    Found { keyboards: group(interfaces, &chosen, ble, models), unknown }
+}
+
+/// The name of a keyboard connected over Bluetooth that is none of `models`'
+/// Bluetooth modes, while none of theirs is connected. Only a name known for
+/// a keyboard: headphones and mice are paired too.
+fn other_bluetooth_keyboard<'a>(ble: &'a [BlePeer], models: &[Model]) -> Option<&'a str> {
+    let connected = || ble.iter().filter(|p| p.connected).map(|p| p.name.as_str());
+    // One of ours, however it was renamed around its own name.
+    let ours = |name: &str| {
+        let name = name.to_lowercase();
+        let own = models.iter().flat_map(|m| &m.modes).filter_map(|q| q.ble_name_prefix.as_ref());
+        own.map(|p| p.to_lowercase()).any(|p| name.contains(&p))
+    };
+    if connected().any(ours) {
+        return None;
+    }
+    let listed = |name: &str| {
+        let name = name.to_lowercase();
+        let products = models.iter().flat_map(|m| &m.modes).flat_map(|q| &q.product_is);
+        products.map(|p| p.trim().to_lowercase()).any(|p| p.len() >= 4 && name.starts_with(&p))
+    };
+    connected().find(|&name| (names_ajazz(name) && !names_ajazz_mouse(name)) || listed(name))
+}
+
+/// A board on the cable whose command channel has one of our families'
+/// layouts, and whose IDs and name match no model file.
+struct FamilyBoard {
+    ids: (u16, u16),
+    name: Option<String>,
+    protocol: Protocol,
+    /// The model made for it ([`kb_devices::family`]).
+    model: Option<&'static Model>,
+}
+
+impl FamilyBoard {
+    /// Whether `iface` is one of its collections. One that gave no name
+    /// belongs to it by its IDs.
+    fn has(&self, iface: &HidInterface) -> bool {
+        iface.bus == hid::Bus::Usb
+            && self.ids == (iface.vid, iface.pid)
+            && (iface.product == self.name || !iface.product.as_deref().is_some_and(is_meaningful_product))
+    }
 }
 
 /// What the model catalogue needs to know about one HID collection.
@@ -562,6 +822,7 @@ mod tests {
             bus,
             manufacturer: None,
             product: Some(product.into()),
+            product_stored: false,
             serial: None,
             path: format!("path-{pid:x}-{up:x}"),
         }
@@ -640,6 +901,37 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].product, None);
         assert_eq!(found[0].capabilities(), vec![Capability::Battery]);
+    }
+
+    /// Another keyboard on the same ids was shown as the AK980 PRO.
+    #[test]
+    fn another_keyboard_over_bluetooth_is_not_an_ak980_pro() {
+        let list = [iface(0xFEFE, 0x0001, hid::Bus::Bluetooth, "Model_Number")];
+        let peer = |name: &str, connected| BlePeer {
+            name: name.into(),
+            address: name.len() as u64,
+            address_text: String::new(),
+            connected,
+        };
+        let see = |peers: &[BlePeer]| classify(&list, peers, |_| None);
+        for name in ["AK820-1", "AJAZZ AK35I V3", "AULA F75Max-2"] {
+            let found = see(&[peer(name, true), peer("MX Master 3", true)]);
+            assert!(found.keyboards.is_empty(), "{name}");
+            assert_eq!(found.unknown.iter().map(UnknownKeyboard::name).collect::<Vec<_>>(), [Some(name)]);
+        }
+        // Ours, or nothing that says otherwise.
+        let ours = [peer("AK980 PRO-1", true), peer("AK820-1", true)];
+        for peers in [
+            &ours[..],
+            &[peer("My AJAZZ ak980 pro", true)],
+            &[peer("AK820-1", false)],
+            &[peer("MX Master 3", true), peer("AJAZZ AJ139", true)],
+            &[],
+        ] {
+            let found = see(peers);
+            assert_eq!(found.keyboards.len(), 1, "{peers:?}");
+            assert!(found.unknown.is_empty(), "{peers:?}");
+        }
     }
 
     /// Konu 5b.1: the receiver and Bluetooth come with the same ids
@@ -765,7 +1057,7 @@ mod tests {
         assert_eq!(unknown_keyboards(&[other])[0].key(), "3151:4011:usb");
 
         // Apple's ids with an AJAZZ keyboard's name (the AK650).
-        let ak650 = HidInterface { vid: 0x05AC, ..collection(0x024F, 0x0001, 0x0006, "AK650") };
+        let ak650 = HidInterface { vid: 0x05AC, ..collection(0x024F, 0x0001, 0x0006, "AK650 X") };
         assert_eq!(unknown_keyboards(&[ak650])[0].key(), "05AC:024F:usb");
         // An Apple keyboard is not one.
         let apple = HidInterface { vid: 0x05AC, ..collection(0x024F, 0x0001, 0x0006, "Magic Keyboard") };
@@ -978,7 +1270,7 @@ mod tests {
 
     #[test]
     fn an_ff13_board_is_the_ff13_mode() {
-        let found = classify_among(&ak980_pro(), &[], two_families(), either_family);
+        let found = classify_among(&ak980_pro(), &[], two_families(), &[], either_family);
         assert!(found.unknown.is_empty());
         assert_eq!(found.keyboards.len(), 1, "the \"AA\" mode of the same ids is ruled out");
         let k = &found.keyboards[0];
@@ -998,7 +1290,7 @@ mod tests {
     #[test]
     fn an_aa_board_is_the_aa_mode_when_the_model_has_one() {
         for pid in [0x8009, 0x8039] {
-            let found = classify_among(&aa_board(pid), &[], two_families(), either_family);
+            let found = classify_among(&aa_board(pid), &[], two_families(), &[], either_family);
             assert!(found.unknown.is_empty(), "{pid:04X}: the \"04 xx\" family's rejection hides nothing");
             assert_eq!(found.keyboards.len(), 1, "{pid:04X}");
             let k = &found.keyboards[0];
@@ -1023,7 +1315,7 @@ mod tests {
     #[test]
     fn an_aa_battery_needs_the_command_channel() {
         let bare: Vec<HidInterface> = aa_board(0x8039).into_iter().filter(|i| i.usage_page != 0xFF68).collect();
-        let found = classify_among(&bare, &[], two_families(), either_family);
+        let found = classify_among(&bare, &[], two_families(), &[], either_family);
         let k = &found.keyboards[0];
         assert_eq!(k.protocol(), Protocol::AjazzAa, "the screen channel alone tells the family");
         assert_eq!(k.capabilities(), vec![Capability::Screen]);
@@ -1042,7 +1334,7 @@ mod tests {
     #[test]
     fn an_aa_board_on_the_old_pid_asks_for_support_without_an_aa_mode() {
         // Only the "04 xx" mode behind 0x8009.
-        let found = classify_among(&aa_board(0x8009), &[], ff13_only(), either_family);
+        let found = classify_among(&aa_board(0x8009), &[], ff13_only(), &[], either_family);
         assert!(found.keyboards.is_empty());
         assert_eq!(found.unknown.len(), 1);
         let k = &found.unknown[0];
@@ -1050,7 +1342,7 @@ mod tests {
         assert_eq!(k.release, 0x0301);
         assert_eq!(k.collections.len(), 5, "every collection's details for the request");
         // On firmware 769's own id it matches no model at all.
-        let found = classify_among(&aa_board(0x8039), &[], ff13_only(), |i| panic!("read {:04X}", i.usage_page));
+        let found = classify_among(&aa_board(0x8039), &[], ff13_only(), &[], |i| panic!("read {:04X}", i.usage_page));
         assert!(found.keyboards.is_empty());
         assert_eq!(found.unknown.len(), 1);
         assert_eq!(found.unknown[0].key(), "0C45:8039:usb");
@@ -1069,7 +1361,7 @@ mod tests {
             assert_eq!(k.display.as_ref().unwrap().usage_page, 0xFF67);
             assert_eq!(k.record_id(), "ajazz-ak980-pro.aa");
             assert_eq!(k.firmware, Some(0x0301));
-            assert!(!k.mode.verified && k.mode.verified_firmware.is_empty(), "nothing tried on a keyboard");
+            assert!(!k.mode.verified && !k.mode.firmware_verified(0x0301), "nothing tried on this firmware");
             let caps = k.capabilities();
             for c in [
                 Capability::Lighting,
@@ -1112,7 +1404,7 @@ mod tests {
         // As with one family: the first mode in the model file, and opening
         // the channel checks the layout before anything is sent.
         for board in [ak980_pro().to_vec(), aa_board(0x8009)] {
-            let found = classify_among(&board, &[], two_families(), |_| None);
+            let found = classify_among(&board, &[], two_families(), &[], |_| None);
             assert!(found.unknown.is_empty());
             assert_eq!(found.keyboards.len(), 1);
             assert_eq!(found.keyboards[0].protocol(), Protocol::SonixFf13);
@@ -1122,7 +1414,7 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].protocol(), Protocol::SonixFf13);
         // Firmware 769's id has only the "AA" mode.
-        let found = classify_among(&aa_board(0x8039), &[], two_families(), |_| None);
+        let found = classify_among(&aa_board(0x8039), &[], two_families(), &[], |_| None);
         assert_eq!(found.keyboards[0].protocol(), Protocol::AjazzAa);
     }
 
@@ -1131,7 +1423,7 @@ mod tests {
         // A "04 xx" board on 0x8009 rules out the "AA" mode behind 0x8009,
         // not the "AA" board on 0x8039 next to it.
         let both: Vec<HidInterface> = ak980_pro().into_iter().chain(aa_board(0x8039)).collect();
-        let found = classify_among(&both, &[], two_families(), either_family);
+        let found = classify_among(&both, &[], two_families(), &[], either_family);
         assert!(found.unknown.is_empty());
         let families: Vec<_> = found.keyboards.iter().map(|k| (k.protocol(), k.mode.pid, k.key())).collect();
         assert_eq!(
@@ -1156,7 +1448,7 @@ mod tests {
             let boards = [nameless(ak980_pro().to_vec()), nameless(aa_board(0x8009)), nameless(aa_board(0x8039))];
             for board in &boards {
                 for models in [catalogue().unwrap(), two_families()] {
-                    let found = classify_among(board, &[], models, |i| panic!("read {:04X}", i.usage_page));
+                    let found = classify_among(board, &[], models, &[], |i| panic!("read {:04X}", i.usage_page));
                     assert!(found.keyboards.is_empty(), "{product:?}");
                     assert!(detect_among(board, &[], models).is_empty(), "{product:?}");
                 }
@@ -1175,7 +1467,7 @@ mod tests {
             collection(0x8009, 0xFF13, 0x0001, "AK980 PRO"),
             collection(0x8009, 0xFF68, 0x0061, "AK980 PRO"),
         ];
-        let found = classify_among(&mixed, &[], two_families(), descriptors(FF13, AA_769_FF68));
+        let found = classify_among(&mixed, &[], two_families(), &[], descriptors(FF13, AA_769_FF68));
         assert!(found.keyboards.is_empty());
         assert_eq!(found.unknown.len(), 1);
         assert_eq!(found.unknown[0].collections.len(), 3);
@@ -1184,7 +1476,7 @@ mod tests {
         // "AA" screen, rules the "04 xx" family out on its own.
         let mut aa = aa_board(0x8009);
         aa.retain(|i| i.usage_page != 0xFF68);
-        let found = classify_among(&aa, &[], two_families(), either_family);
+        let found = classify_among(&aa, &[], two_families(), &[], either_family);
         assert_eq!(found.keyboards.len(), 1);
         assert_eq!(found.keyboards[0].protocol(), Protocol::AjazzAa);
         assert!(found.unknown.is_empty());
@@ -1237,13 +1529,13 @@ mod tests {
         let models = catalogue_of(vec![toml::from_str(RECEIVER_SAME_IDS).unwrap()]);
         // An "AA" board on 0x8009: the cable mode's layout does not fit, and
         // the receiver mode behind the same IDs must not take it instead.
-        let found = classify_among(&aa_board(0x8009), &[], models, either_family);
+        let found = classify_among(&aa_board(0x8009), &[], models, &[], either_family);
         assert!(found.keyboards.is_empty(), "driven as {:?}", found.keyboards.first().map(|k| k.connection));
         assert_eq!(found.unknown.len(), 1, "\"Request support\" instead");
         assert_eq!(found.unknown[0].key(), "0C45:8009:usb");
         assert_eq!(found.unknown[0].collections.len(), 5);
         // The right layout is the cable mode, as before.
-        let found = classify_among(&ak980_pro(), &[], models, either_family);
+        let found = classify_among(&ak980_pro(), &[], models, &[], either_family);
         assert_eq!(found.keyboards.len(), 1);
         assert_eq!(found.keyboards[0].connection, ConnectionKind::Usb);
         assert!(found.unknown.is_empty());
@@ -1277,7 +1569,7 @@ mod tests {
         // Listed first, the other model file would own every collection; the
         // AK980 PRO's has two fitting channels on this board, it has none.
         let models = catalogue_of(vec![toml::from_str(OTHER_PAGES).unwrap(), shipped_ak980()]);
-        let found = classify_among(&ak980_pro(), &[], models, descriptors(FF13, FF68));
+        let found = classify_among(&ak980_pro(), &[], models, &[], descriptors(FF13, FF68));
         assert_eq!(found.keyboards.len(), 1);
         let k = &found.keyboards[0];
         assert_eq!(k.model.id, "ajazz-ak980-pro");
@@ -1285,7 +1577,7 @@ mod tests {
         assert_eq!(k.standard_collections, 1);
         assert!(found.unknown.is_empty());
         // Without layouts the first model file keeps them, like `detect`.
-        let found = classify_among(&ak980_pro(), &[], models, |_| None);
+        let found = classify_among(&ak980_pro(), &[], models, &[], |_| None);
         assert_eq!(found.keyboards.len(), 1);
         assert_eq!(found.keyboards[0].model.id, "test-other-pages");
         assert_eq!(detect_among(&ak980_pro(), &[], models)[0].model.id, "test-other-pages");
@@ -1298,7 +1590,7 @@ mod tests {
             (catalogue_of(vec![twin.clone(), shipped_ak980()]), "test-twin"),
             (catalogue_of(vec![shipped_ak980(), twin]), "ajazz-ak980-pro"),
         ] {
-            let found = classify_among(&ak980_pro(), &[], models, descriptors(FF13, FF68));
+            let found = classify_among(&ak980_pro(), &[], models, &[], descriptors(FF13, FF68));
             assert_eq!(found.keyboards.len(), 1, "one keyboard, not one per model file");
             assert_eq!(found.keyboards[0].model.id, first);
             assert!(found.keyboards[0].command.is_some() && found.keyboards[0].display.is_some());
@@ -1403,11 +1695,11 @@ mod tests {
 
     #[test]
     fn other_boards_on_the_v2_pros_ids_still_ask_for_support() {
-        // AJAZZ's driver knows other keyboards on these ids. No model
+        // Keyboards on these ids that are on no list of ours. No model
         // matches them: they are listed for "Request support" with every
         // collection, FF67 included (the app shows an AK980 PRO with that
         // channel as one on a new AJAZZ firmware), and no layout is read.
-        for (pid, name) in [(0x8802, "AK980 PRO"), (0x8803, "AJAZZ KEYBOARD"), (0x8802, "AJAZZ KEYBOARD")] {
+        for (pid, name) in [(0x8802, "AK980 PRO X"), (0x8803, "AJAZZ KEYBOARD X"), (0x8802, "AJAZZ X")] {
             let board = v2_pro_board(pid, name);
             let found = classify(&board, &[], |i| panic!("{name}: read {:04X}", i.usage_page));
             assert!(found.keyboards.is_empty(), "{name}");
@@ -1418,6 +1710,17 @@ mod tests {
             assert_eq!(k.collections.len(), 7);
             assert!(k.collections.iter().any(|&(page, _, _)| page == 0xFF67));
             assert!(detect(&board, &[]).is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn boards_ajazzs_driver_lists_on_the_v2_pros_ids_are_their_own_models() {
+        for (pid, name, keys) in [(0x8802, "AK980 PRO", 97), (0x8802, "AJAZZ KEYBOARD", 87)] {
+            let found = classify(&v2_pro_board(pid, name), &[], v2_pro_layouts);
+            assert_eq!((found.keyboards.len(), found.unknown.len()), (1, 0), "{name}");
+            let k = &found.keyboards[0];
+            assert!(k.model.id.starts_with("board-"), "{name}: {}", k.model.id);
+            assert_eq!((k.model.key_count, k.model.tested()), (keys, false), "{name}");
         }
     }
 
@@ -1464,5 +1767,303 @@ mod tests {
         let ble = [iface(0xFEFE, 0x0001, hid::Bus::Bluetooth, "")];
         let found = detect(&ble, &[peer]);
         assert_eq!((found.len(), found[0].connection), (1, ConnectionKind::Bluetooth));
+    }
+
+    /// `board` after the keyboard stopped answering when asked its name:
+    /// every collection carries the one Windows stored.
+    fn stored(board: impl IntoIterator<Item = HidInterface>) -> Vec<HidInterface> {
+        board.into_iter().map(|i| HidInterface { product_stored: true, ..i }).collect()
+    }
+
+    #[test]
+    fn a_keyboard_that_did_not_give_its_name_is_known_by_the_stored_one() {
+        // Usage data, December 2026: the same AK980 PRO, some days by name,
+        // some days "SONiX" without one.
+        let found = classify(&stored(ak980_pro()), &[], descriptors(FF13, FF68));
+        assert_eq!(found.keyboards.len(), 1);
+        assert_eq!(found.keyboards[0].record_id(), "ajazz-ak980-pro");
+        assert_eq!(found.keyboards[0].product.as_deref(), Some("AK980 PRO"));
+        assert!(found.unknown.is_empty());
+        // Only some of its collections did not answer: one keyboard, not a
+        // known one beside an unknown one.
+        let [keyboard, command, display] = ak980_pro();
+        let mixed = [HidInterface { product_stored: true, ..keyboard }, command, display];
+        let found = classify(&mixed, &[], descriptors(FF13, FF68));
+        assert_eq!((found.keyboards.len(), found.unknown.len()), (1, 0));
+        assert_eq!(found.keyboards[0].standard_collections, 1);
+    }
+
+    #[test]
+    fn a_stored_name_alone_makes_no_keyboard() {
+        // A bootloader that kept the ids, with the name from before: no
+        // keyboard collection, or channels with another layout, or layouts
+        // that cannot be read.
+        let [_, command, display] = ak980_pro();
+        let found = classify(&stored([command, display]), &[], descriptors(FF13, FF68));
+        assert!(found.keyboards.is_empty() && found.unknown.is_empty());
+        let found = classify(&stored(ak980_pro()), &[], |_| None);
+        assert!(found.keyboards.is_empty());
+        let found = classify(&stored(ak980_pro()), &[], descriptors("06 13 ff 09 01 a1 01 c0", FF68));
+        assert!(found.keyboards.is_empty());
+        // Without the layouts it is not taken for one either.
+        assert!(detect(&stored(ak980_pro()), &[]).is_empty());
+        // The receiver: known while its command channel is there.
+        let link = classify(&stored(receiver(Some(RECEIVER))), &[], |_| None);
+        assert_eq!((link.keyboards.len(), link.keyboards[0].connection), (1, ConnectionKind::Dongle));
+        let [keyboard, _] = receiver(Some(RECEIVER));
+        assert!(classify(&stored([keyboard]), &[], |_| None).keyboards.is_empty());
+    }
+
+    #[test]
+    fn boards_of_our_families_are_found_under_any_makers_ids() {
+        let board = |vid: u16, pid: u16, name: &str, page: u16, usage: u16| {
+            [(0x0001, 0x0006), (0x000C, 0x0001), (page, usage)]
+                .map(|(p, u)| HidInterface { vid, ..collection(pid, p, u, name) })
+                .to_vec()
+        };
+        let layouts = |i: &HidInterface| match i.usage_page {
+            0xFF13 => Some(hex(FF13)),
+            0xFF68 => Some(hex(AA_FF68)),
+            page => panic!("collection {page:04X} is not a command channel"),
+        };
+        for (vid, pid, name, page, usage) in [
+            (0x0DB0, 0xEA47, "MSI FORGE GK600 GAMING KEYBOARD", 0xFF13, 0x0001),
+            (0x05AC, 0x024F, "GMK67", 0xFF13, 0x0001),
+            (0x38A6, 0x2747, "NOVA Q87", 0xFF68, 0x0061),
+        ] {
+            let found = classify(&board(vid, pid, name, page, usage), &[], layouts);
+            // Only the "04 xx" family is driven without a model file.
+            assert_eq!(found.keyboards.len(), usize::from(page == 0xFF13), "{name}");
+            assert_eq!(found.unknown.len(), 1, "{name}");
+            assert_eq!(found.unknown[0].name(), Some(name));
+            assert_eq!(found.unknown[0].family, page == 0xFF13, "{name}");
+            assert_eq!(found.unknown[0].collections.len(), 3, "{name}: with its keyboard collection");
+        }
+        // The usage with another layout, or one that cannot be read, is
+        // somebody else's keyboard; so is one without such a channel, whose
+        // layouts are never read.
+        let other = board(0x3434, 0x0001, "Q1", 0xFF13, 0x0001);
+        assert!(classify(&other, &[], |_| Some(hex("06 13 ff 09 01 a1 01 c0"))).unknown.is_empty());
+        assert!(classify(&other, &[], |_| None).unknown.is_empty());
+        let plain = board(0x046D, 0xC31C, "USB Keyboard", 0xFF00, 0x0001);
+        assert!(classify(&plain, &[], |i| panic!("read {:04X}", i.usage_page)).unknown.is_empty());
+        // No keyboard collection: not a keyboard.
+        let lone = [HidInterface { vid: 0x0DB0, ..collection(0xEA47, 0xFF13, 0x0001, "X") }];
+        assert!(classify(&lone, &[], layouts).unknown.is_empty());
+    }
+
+    #[test]
+    fn the_users_pick_is_driven_when_its_layout_fits() {
+        let board = |name: &str| {
+            [(0x0001, 0x0006), (0xFF13, 0x0001), (0xFF68, 0x0061)]
+                .map(|(p, u)| HidInterface { vid: 0x05AC, ..collection(0x024F, p, u, name) })
+        };
+        let choices = |name| kb_devices::choices::of(0x05AC, 0x024F, name, |page| page == 0xFF13);
+        let pick = |model| Pick { model, vid: 0x05AC, pid: 0x024F };
+
+        // Nobody said which: only what needs no layout, and its details help.
+        let generic = board("Gaming Keyboard");
+        let found = classify_chosen(&generic, &[], &[], false, descriptors(FF13, FF68));
+        assert!(found.keyboards[0].model.id.starts_with("family-") && found.unknown.len() == 1);
+
+        // The AC100 MAX says no name at all; its owner may pick it too.
+        for (interfaces, name) in [(generic.clone(), Some("Gaming Keyboard")), (board(""), None)] {
+            for m in choices(name) {
+                let found = classify_chosen(&interfaces, &[], &[pick(m)], false, descriptors(FF13, FF68));
+                assert_eq!((found.keyboards.len(), found.unknown.len()), (1, 0), "{}", m.id);
+                let k = &found.keyboards[0];
+                assert_eq!((k.model.id.as_str(), k.standard_collections), (m.id.as_str(), 1));
+                assert!(k.command.is_some() && k.display.is_some());
+                // Channels with another layout are not this family's.
+                let other =
+                    classify_chosen(&interfaces, &[], &[pick(m)], false, |_| Some(hex("06 13 ff 09 01 a1 01 c0")));
+                assert!(other.keyboards.is_empty(), "{}", m.id);
+            }
+        }
+        // A pick says nothing about another keyboard.
+        let pick = pick(choices(Some("Gaming Keyboard"))[0]);
+        assert!(classify_chosen(&board("Q1 X"), &[], &[pick], false, descriptors(FF13, FF68)).keyboards[0]
+            .model
+            .id
+            .starts_with("family-"));
+    }
+
+    /// The AK820 MAX as three owners reported it: its screen channel is not
+    /// the "AA" family's, and its lights are.
+    #[test]
+    fn a_screen_channel_of_its_own_is_left_alone() {
+        const SCREEN: &str =
+            "06 67 ff 09 61 a1 01 09 63 15 00 26 ff 00 75 08 96 00 10 91 02 09 62 15 00 26 ff 00 75 08 \
+                              95 40 b1 02 c0";
+        for pid in [0x8033, 0x80B1] {
+            let board =
+                [(0x0001, 0x0006), (0xFF67, 0x0061), (0xFF68, 0x0061)].map(|(p, u)| collection(pid, p, u, "AK820MAX"));
+            let layouts = |i: &HidInterface| match i.usage_page {
+                0xFF67 => Some(hex(SCREEN)),
+                0xFF68 => Some(hex(AA_FF68)),
+                _ => None,
+            };
+            let found = classify(&board, &[], layouts);
+            assert!(found.unknown.is_empty(), "{pid:04X}");
+            let k = &found.keyboards[0];
+            assert!(k.model.listed() && k.command.is_some() && k.display.is_none(), "{pid:04X}");
+            let caps = k.capabilities();
+            assert!(caps.contains(&Capability::Lighting) && !caps.contains(&Capability::Screen));
+        }
+    }
+
+    /// The list knows the AULA S75 Pro's "AA" version only; two owners have
+    /// the "04 xx" one (reports of 2026-12-21).
+    #[test]
+    fn a_name_known_for_the_other_family_leaves_the_light_effects() {
+        let board = [(0x0001, 0x0006), (0xFF13, 0x0001), (0xFF68, 0x0061)]
+            .map(|(p, u)| collection(0x800A, p, u, "AULA-S75Pro"));
+        let listed = match_interface(catalogue().unwrap(), &probe(&board[0])).expect("on the list");
+        assert_eq!(listed.protocol, Protocol::AjazzAa);
+        let found = classify(&board, &[], descriptors(FF13, FF68));
+        assert_eq!(
+            found.keyboards.iter().map(|k| k.model.id.as_str()).collect::<Vec<_>>(),
+            ["family-0c45-800a-aula-s75pro"]
+        );
+        assert!(found.keyboards[0].command.is_some());
+        assert!(found.unknown.len() == 1 && found.unknown[0].family, "its details still help");
+        // Without the screen's channel too: nothing there speaks "AA".
+        let found = classify(&board[..2], &[], descriptors(FF13, FF68));
+        assert_eq!(found.keyboards[0].model.id, "family-0c45-800a-aula-s75pro");
+    }
+
+    /// A keyboard nobody has tried does not stop the writes of one that was.
+    #[test]
+    fn an_untried_keyboard_waits_beside_a_tried_one() {
+        // On the list, by its own name (boards.json).
+        let m = catalogue().unwrap().iter().find(|m| m.id.starts_with("board-") && m.protocol == Protocol::SonixFf13);
+        let m = m.unwrap();
+        let mode = &m.modes[0];
+        let listed = [(0x0001, 0x0006), (0xFF13, 0x0001), (0xFF68, 0x0061)]
+            .map(|(p, u)| HidInterface { vid: mode.vid, ..collection(mode.pid, p, u, &mode.product_is[0]) });
+        let alone = classify(&listed, &[], descriptors(FF13, FF68));
+        assert_eq!((alone.keyboards[0].model.id.as_str(), alone.unknown.len()), (m.id.as_str(), 0));
+
+        let both: Vec<HidInterface> = listed.iter().cloned().chain(ak980_pro()).collect();
+        let found = classify(&both, &[], descriptors(FF13, FF68));
+        assert_eq!(found.keyboards.iter().map(|k| k.model.id.as_str()).collect::<Vec<_>>(), ["ajazz-ak980-pro"]);
+        assert_eq!(wired_count(&found.keyboards), 1, "it is written to as ever");
+        assert_eq!(found.unknown.iter().map(|k| k.waiting).collect::<Vec<_>>(), [Some(m.name.as_str())]);
+        // The same for a tried one that answers over its receiver, and only
+        // while it does.
+        let receiver = [(0x0001, 0x0006), (0xFF60, 0x0061)].map(|(p, u)| collection(0xFEFE, p, u, RECEIVER));
+        let both: Vec<HidInterface> = listed.iter().cloned().chain(receiver).collect();
+        let see = |radio| classify_chosen(&both, &[], &[], radio, descriptors(FF13, FF68));
+        let found = see(true);
+        assert_eq!((found.keyboards.len(), found.keyboards[0].connection), (1, ConnectionKind::Dongle));
+        assert_eq!(found.unknown[0].waiting, Some(m.name.as_str()));
+        assert!(see(false).keyboards.iter().any(|k| k.model.id == m.id));
+        // Without its command channel it can't be written to, and keeps no
+        // place.
+        let plain = ak980_pro().into_iter().filter(|i| i.usage_page < 0xFF00);
+        let quiet: Vec<HidInterface> = listed.iter().cloned().chain(plain).collect();
+        assert!(classify(&quiet, &[], descriptors(FF13, FF68)).keyboards.iter().any(|k| k.model.id == m.id));
+    }
+
+    #[test]
+    fn an_ajazz_mouse_is_not_an_unknown_keyboard() {
+        // Usage data, December 2026.
+        let mouse = HidInterface { vid: 0xA8A4, ..collection(0x2255, 0x0001, 0x0006, "AJAZZ AJ139 V2 MC") };
+        assert!(unknown_keyboards(&[mouse]).is_empty());
+        for keyboard in ["AJAZZ AK820", "AJAZZ KEYBOARD", "AJAZZ AK029", "AJAZZ"] {
+            let k = HidInterface { vid: 0x3151, ..collection(0x4011, 0x0001, 0x0006, keyboard) };
+            assert_eq!(unknown_keyboards(&[k]).len(), 1, "{keyboard}");
+        }
+    }
+
+    #[test]
+    fn a_family_board_without_a_model_file_is_driven_by_its_own_model() {
+        // A keyboard in no list of ours.
+        let q75 = |name: &str| {
+            [(0x0001, 0x0006), (0x000C, 0x0001), (0xFF13, 0x0001), (0xFF68, 0x0061)]
+                .map(|(page, usage)| collection(0x800A, page, usage, name))
+        };
+        let found = classify(&q75("NOVA Q75"), &[], descriptors(FF13, FF68));
+        assert_eq!(found.keyboards.len(), 1);
+        let k = &found.keyboards[0];
+        assert_eq!((k.model.name.as_str(), k.connection), ("NOVA Q75", ConnectionKind::Usb));
+        assert_eq!(k.protocol(), Protocol::SonixFf13);
+        assert_eq!(k.command.as_ref().unwrap().usage_page, 0xFF13);
+        assert!(k.display.is_none(), "its screen's size is not known: the channel is not used");
+        assert_eq!(k.capabilities(), vec![Capability::Lighting, Capability::Clock]);
+        assert!(!k.model.tested(), "every way of writing starts locked");
+        assert_eq!(k.record_id(), "family-0c45-800a-nova-q75");
+        // Its details are still wanted.
+        assert_eq!((found.unknown.len(), found.unknown[0].family), (1, true));
+        assert_eq!(found.unknown[0].collections.len(), 4);
+        // Without the screen channel, no clock.
+        let [keyboard, consumer, command, _] = q75("NOVA Q98");
+        let found = classify(&[keyboard, consumer, command], &[], descriptors(FF13, FF68));
+        assert_eq!(found.keyboards[0].capabilities(), vec![Capability::Lighting]);
+        // A model file comes first.
+        let found = classify(&ak980_pro(), &[], descriptors(FF13, FF68));
+        assert_eq!((found.keyboards[0].model.id.as_str(), found.unknown.len()), ("ajazz-ak980-pro", 0));
+    }
+
+    #[test]
+    fn a_family_board_needs_its_layout_a_name_and_keys() {
+        let board = |name: &str| [(0x0001, 0x0006), (0xFF13, 0x0001)].map(|(p, u)| collection(0x800A, p, u, name));
+        assert_eq!(classify(&board("NOVA Q87"), &[], descriptors(FF13, FF68)).keyboards.len(), 1);
+        // Another layout, or one that cannot be read.
+        for desc in [Some(hex("06 13 ff 09 01 a1 01 c0")), None] {
+            let found = classify(&board("NOVA Q87"), &[], |_| desc.clone());
+            assert!(found.keyboards.is_empty());
+            assert_eq!((found.unknown.len(), found.unknown[0].family), (1, false));
+        }
+        // No name: it may be in its bootloader, and nothing is read.
+        for nameless in ["", "Model_Number"] {
+            let found = classify(&board(nameless), &[], |i| panic!("read {:04X}", i.usage_page));
+            assert!(found.keyboards.is_empty(), "{nameless:?}");
+        }
+        // No keyboard collection.
+        let [_, command] = board("NOVA Q87");
+        assert!(classify(&[command], &[], descriptors(FF13, FF68)).keyboards.is_empty());
+        // Two boards on the same ids: the first is driven, the other is
+        // still asked about.
+        let two = [board("NOVA Q87"), board("KG991W USB keyboard")].concat();
+        let found = classify(&two, &[], descriptors(FF13, FF68));
+        assert_eq!(found.keyboards.len(), 1);
+        assert_eq!(found.unknown.iter().map(|k| k.family).collect::<Vec<_>>().len(), 2);
+    }
+
+    #[test]
+    fn a_family_board_never_stops_the_keyboard_beside_it() {
+        let q87 = [(0x0001, 0x0006), (0xFF13, 0x0001)].map(|(p, u)| collection(0x800A, p, u, "NOVA Q87"));
+        // Beside an AK980 PRO: one keyboard on the cable, writes go on.
+        let both = [ak980_pro().to_vec(), q87.to_vec()].concat();
+        let found = classify(&both, &[], descriptors(FF13, FF68));
+        assert_eq!((found.keyboards.len(), wired_count(&found.keyboards)), (1, 1));
+        assert_eq!(found.keyboards[0].model.id, "ajazz-ak980-pro");
+        assert_eq!((found.unknown.len(), found.unknown[0].family), (1, false));
+        // Two family boards: the first.
+        let q98 = [(0x0001, 0x0006), (0xFF13, 0x0001)].map(|(p, u)| collection(0x8006, p, u, "NOVA Q98"));
+        let found = classify(&[q87, q98].concat(), &[], descriptors(FF13, FF68));
+        assert_eq!((found.keyboards.len(), wired_count(&found.keyboards)), (1, 1));
+        assert_eq!(found.keyboards[0].model.name, "NOVA Q87");
+        assert_eq!(found.unknown.iter().filter(|k| k.family).count(), 1);
+    }
+
+    /// Keyboards known from their makers' own drivers: found by name, and
+    /// by which family's layout answers behind the same ids.
+    #[test]
+    fn a_listed_board_is_known_in_the_family_it_speaks() {
+        let board = |pid, name: &str| {
+            [(0x0001, 0x0006), (0xFF13, 0x0001), (0xFF68, 0x0061)].map(|(p, u)| collection(pid, p, u, name))
+        };
+        let found = classify(&board(0x8009, "AKS075"), &[], descriptors(FF13, FF68));
+        assert_eq!((found.keyboards.len(), found.unknown.len()), (1, 0));
+        let k = &found.keyboards[0];
+        assert_eq!((k.model.name.as_str(), k.protocol()), ("AKS075", Protocol::SonixFf13));
+        assert!(!k.model.tested(), "every way of writing starts locked");
+        assert!(k.capabilities().contains(&Capability::PerKeyRgb), "its keys are known");
+        assert!(k.capabilities().contains(&Capability::Screen), "its screen's size is known");
+        let screen = k.model.screen.as_ref().unwrap();
+        assert_eq!((screen.width, screen.height, screen.max_frames), (128, 128, Some(255)));
+        assert_eq!(k.record_id(), k.model.id);
     }
 }

@@ -61,7 +61,7 @@ use crate::screen_lib::ScreenLibrary;
 use crate::settings::{self, ClockSettings, KeyboardSettingsRecord, Keymaps, MacroRecord};
 use base64::Engine;
 use kb_core::color::LedCalibration;
-use kb_protocol::sonix::screen::{self, ScreenAnimation};
+use kb_protocol::sonix::screen::{self, Panel, ScreenAnimation};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::fs;
@@ -167,6 +167,9 @@ pub struct ScreenItemBackup {
     pub created_ms: f64,
     /// Base64 of the stored blob (header + frames).
     pub data: String,
+    /// Width and height of its frames; left out for 240×135.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<(u32, u32)>,
 }
 
 impl Backup {
@@ -181,7 +184,19 @@ impl Backup {
 
 impl ScreenItemBackup {
     pub fn new(name: &str, kind: ScreenItemKind, created_ms: f64, blob: &[u8]) -> Self {
-        Self { name: name.into(), kind, created_ms, data: B64.encode(blob) }
+        Self { name: name.into(), kind, created_ms, data: B64.encode(blob), size: None }
+    }
+
+    /// The same picture, for a screen of `panel`'s size.
+    pub fn sized(self, panel: Panel) -> Self {
+        let size = (panel != Panel::AK980).then_some((panel.width as u32, panel.height as u32));
+        Self { size, ..self }
+    }
+
+    /// Decode and check the picture; `None` when it is damaged.
+    pub fn animation(&self) -> Option<ScreenAnimation> {
+        let panel = self.size.map_or(Some(Panel::AK980), |(w, h)| Panel::new(w, h))?;
+        screen::from_blob_on(panel, &B64.decode(self.data.as_bytes()).ok()?).ok()
     }
 }
 
@@ -321,7 +336,9 @@ pub struct PendingImport(pub Mutex<Option<Pending>>);
 pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(Pending, BackupSummary), String> {
     // Records are kept per record id: the model id, or `<model>.aa` for the
     // "AA" family (driver.rs `family::record_id`).
-    let known = crate::driver::family::known_record;
+    // A keyboard without a model file has no keys, macros or settings here:
+    // an id of one was made up.
+    let known = |id: &str| !id.starts_with(kb_devices::family::ID_PREFIX) && crate::driver::family::known_record(id);
     if let Some(k) = backup.keymaps.as_mut() {
         k.models.retain(|id, _| known(id));
     }
@@ -351,9 +368,8 @@ pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(P
             if item.kind.built_in() {
                 continue;
             }
-            let blob = B64.decode(item.data.as_bytes()).map_err(|_| ERR_DAMAGED.to_string())?;
-            let anim = screen::from_blob(&blob).map_err(|_| ERR_DAMAGED.to_string())?;
-            if !in_library(&crate::screen_lib::content_id(&screen::blob_unpadded(&anim))) {
+            let anim = item.animation().ok_or(ERR_DAMAGED)?;
+            if !in_library(&crate::screen_lib::content_id(&anim)) {
                 screen_new += 1;
             }
             items.push(ReadyItem { name: item.name, kind: item.kind, anim });
@@ -403,6 +419,9 @@ pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(P
     }
     if let Some(p) = backup.profiles.as_ref().filter(|p| !p.profiles.is_empty()) {
         add(BackupSection::Profiles, p.profiles.len());
+    }
+    if let Some(t) = backup.trials.as_mut() {
+        t.keep_known();
     }
     if let Some(t) = backup.trials.as_ref().filter(|t| t.keyboards.values().any(|k| !k.unlocked.is_empty())) {
         add(BackupSection::Trials, t.keyboards.values().filter(|k| !k.unlocked.is_empty()).count());
@@ -455,7 +474,10 @@ pub fn collect(app: &AppHandle, with_addresses: bool) -> Result<Backup, String> 
     // Built-in items stay out: the app has them already.
     for item in lib.state("").items.iter().filter(|i| !i.kind.built_in()) {
         match lib.data(&item.id) {
-            Ok(blob) => items.push(ScreenItemBackup::new(&item.name, item.kind, item.created_ms, &blob)),
+            Ok(blob) => items.push(
+                ScreenItemBackup::new(&item.name, item.kind, item.created_ms, &blob)
+                    .sized(item.panel().unwrap_or(Panel::AK980)),
+            ),
             Err(e) => tracing::warn!(id = %item.id, "library item left out of the backup: {e}"),
         }
     }
@@ -787,7 +809,7 @@ mod tests {
     #[test]
     fn checking_counts_what_can_be_restored() {
         let b = sample();
-        let still_id = crate::screen_lib::content_id(&screen::blob_unpadded(&ScreenAnimation::still(test_pattern())));
+        let still_id = crate::screen_lib::content_id(&ScreenAnimation::still(test_pattern()));
         let (pending, summary) = check(b, &|id| id == still_id).unwrap();
         let count = |s| summary.sections.iter().find(|i| i.section == s).map(|i| i.count);
         assert_eq!(count(BackupSection::Keymap), Some(1));

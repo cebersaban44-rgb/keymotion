@@ -790,6 +790,10 @@ pub struct HookArgs {
     /// session; for `attention`, a question with no call of its own.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub calls: Vec<String>,
+    /// For `done`: the session still has work running in the background
+    /// and goes on when that ends.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub working: bool,
 }
 
 /// A checked `hook`.
@@ -799,6 +803,7 @@ pub struct Hook {
     pub agent: Option<SourceName>,
     pub label: Option<String>,
     pub calls: Vec<String>,
+    pub working: bool,
 }
 
 impl HookArgs {
@@ -829,7 +834,7 @@ impl HookArgs {
                 ));
             }
         }
-        Ok(Hook { event, agent, label, calls: self.calls.clone() })
+        Ok(Hook { event, agent, label, calls: self.calls.clone(), working: self.working })
     }
 }
 
@@ -1779,7 +1784,9 @@ mod tests {
                 agent: Some("claude-code".into()),
                 label: Some("klavye".into()),
                 calls: vec!["3f9a0c1d2b4e5f60".into()],
+                working: false,
             }),
+            Command::Hook(HookArgs { event: "done".into(), working: true, ..Default::default() }),
             Command::Hook(HookArgs { event: "answered".into(), ..Default::default() }),
             Command::Focus(FocusArgs { action: "start".into(), for_ms: Some(50 * 60_000) }),
             Command::Focus(FocusArgs { action: "status".into(), for_ms: None }),
@@ -2145,6 +2152,7 @@ mod tests {
             agent: Some("Codex".into()),
             label: Some("  my project  ".into()),
             calls: vec!["ab12".into(), "c-3".into()],
+            working: false,
         }
         .validate()
         .unwrap();
@@ -2153,6 +2161,11 @@ mod tests {
         assert_eq!(hook.label.as_deref(), Some("my project"));
         let bare = HookArgs { event: "done".into(), label: Some(" ".into()), ..Default::default() }.validate().unwrap();
         assert_eq!((bare.agent, bare.label, bare.calls.len()), (None, None, 0));
+        // Said only when it is so: a Keymotion that doesn't know the field
+        // gets what it always got.
+        let json =
+            |working| serde_json::to_string(&HookArgs { event: "done".into(), working, ..Default::default() }).unwrap();
+        assert_eq!((json(false).as_str(), json(true).contains("working")), (r#"{"event":"done"}"#, true));
 
         let code = |a: HookArgs| a.validate().unwrap_err().code;
         assert_eq!(code(HookArgs::default()), ErrorCode::BadValue);

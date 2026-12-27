@@ -1,5 +1,5 @@
 {
-  "_comment": "Keyboards built on the same platform (SONiX chips with AJAZZ's commands), for the family lists in the READMEs, on the site and on its brand pages (tools/keyboards.mjs). Names only, never a status: what Keymotion does with a keyboard is decided on the keyboard itself (model files, the app's recognition and test guide). Sources: the model files, AJAZZ's own tools (crates/kb-devices/recognition.toml) and other open-source projects' measurements (docs site: help/keyboards). `zh`: the name Chinese readers know. `versions`: the brand sells other brands' models under its own name.",
+  "_comment": "Keyboards built on the same platform (SONiX chips with AJAZZ's commands), for the family lists in the READMEs, on the site and on its brand pages (tools/keyboards.mjs). Names only, never a status: what Keymotion does with a keyboard is decided on the keyboard itself (model files, the app's recognition and test guide). Sources: the model files, the keyboards' makers' own tools (crates/kb-devices/recognition.toml and boards.json) and other open-source projects' measurements (docs site: help/keyboards). `zh`: the name Chinese readers know. `more`: on the brand's own page only. `others`: brands named without their models. Every name in boards.json is on the site's keyboards/all page.",
   "brands": [
     {
       "brand": "AJAZZ",
@@ -13,6 +13,25 @@
         { "name": "AKS075" },
         { "name": "AK650" },
         { "name": "AK980" }
+      ],
+      "more": [
+        { "name": "AK820" },
+        { "name": "AK820 V3" },
+        { "name": "AK680 V2" },
+        { "name": "AK680 MAX" },
+        { "name": "AK35I" },
+        { "name": "AK35I TKL" },
+        { "name": "AK992" },
+        { "name": "AK870 PRO" },
+        { "name": "AK980 MAX" },
+        { "name": "AK980 V3" },
+        { "name": "AC100 MAX" },
+        { "name": "AKS068 PRO" },
+        { "name": "ALUX75" },
+        { "name": "ALUX87" },
+        { "name": "MK87" },
+        { "name": "NS87" },
+        { "name": "SK98" }
       ]
     },
     {
@@ -25,17 +44,79 @@
         { "name": "EA75 Max" },
         { "name": "S75 Pro" },
         { "name": "F98 Pro" }
+      ],
+      "more": [
+        { "name": "F65" },
+        { "name": "F75 V2" },
+        { "name": "F75 GT" },
+        { "name": "F87 Pro V2" },
+        { "name": "F99 MAX" },
+        { "name": "F104 Pro V2" },
+        { "name": "F108 Pro V2" },
+        { "name": "NOVA87" },
+        { "name": "NOVA98" },
+        { "name": "NOVA99" },
+        { "name": "A87" },
+        { "name": "AMG65" },
+        { "name": "MG75" },
+        { "name": "S87 8K" },
+        { "name": "Hi97 Pro" }
       ]
     },
     {
       "brand": "EPOMAKER",
-      "versions": true,
-      "models": [{ "name": "x AULA F108 Pro" }, { "name": "x AULA F75 Max" }, { "name": "AK820 Pro" }]
+      "models": [
+        { "name": "TH108 PRO" },
+        { "name": "TH99 PRO" },
+        { "name": "TH85 MAX" },
+        { "name": "TH80 V2 PRO" },
+        { "name": "G84 Pro" },
+        { "name": "EA75" },
+        { "name": "x AULA F75 Max" },
+        { "name": "x AULA F108 Pro" },
+        { "name": "AK820 Pro" }
+      ],
+      "more": [
+        { "name": "EK65" },
+        { "name": "Glow75" },
+        { "name": "HE80" },
+        { "name": "Neo" },
+        { "name": "TH65" },
+        { "name": "TH87" },
+        { "name": "TH108" },
+        { "name": "TH108 V2" }
+      ]
+    },
+    {
+      "brand": "Womier",
+      "models": [
+        { "name": "SK80 PRO" },
+        { "name": "WK75" },
+        { "name": "M87 Pro" },
+        { "name": "M90" }
+      ],
+      "more": [
+        { "name": "F87" },
+        { "name": "L75" },
+        { "name": "L80" },
+        { "name": "L98" },
+        { "name": "M98" },
+        { "name": "WK60" },
+        { "name": "WK98" }
+      ]
     },
     {
       "brand": "LangTu",
       "zh": "狼途",
-      "models": [{ "name": "LT-104" }]
+      "models": [
+        { "name": "LT-104" }
+      ],
+      "more": [
+        { "name": "L21" },
+        { "name": "T87" },
+        { "name": "T99 PRO" }
+      ]
     }
-  ]
+  ],
+  "others": ["Attack Shark", "LEOBOG", "YUNZII", "EWEADN", "Fantech", "WEIKAV", "Redragon", "Lenovo", "ABKO", "QSENN", "CIDOO", "XuanYuan", "VOICSKY", "Valkyrie"]
 }

@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { handle, REPORTS_PER_DEVICE_PER_DAY, update, type Env } from "../src/index";
+import {
+  handle,
+  REPORTS_PER_COUNTRY_PER_DAY,
+  REPORTS_PER_COUNTRY_PER_HOUR,
+  REPORTS_PER_DAY,
+  REPORTS_PER_DEVICE_PER_DAY,
+  REPORTS_PER_HOUR,
+  update,
+  type Env,
+} from "../src/index";
 import { cardNotEnough, checkEvents, checkReport, sha256Hex } from "../src/validate";
+import { compareVersions, parseVersion } from "../src/version";
 import { fakeD1, fakeEvents } from "./fakes";
 
 const UA = { "user-agent": "Keymotion/1.4.0 (Windows)" };
@@ -129,6 +139,67 @@ describe("reports and replies", () => {
     expect((await handle(post("/v1/reports", await report("one too many")), e)).status).toBe(429);
   });
 
+  const NOW = new Date("2026-12-16T12:00:00Z");
+  const from = async (e: Env, country: string | undefined, extra: Record<string, unknown> = {}, now = NOW) => {
+    const req = post("/v1/reports", { ...(await report()), ...extra });
+    if (country !== undefined) Object.defineProperty(req, "cf", { value: { country } });
+    return (await handle(req, e, now)).status;
+  };
+  const device = (i: number) => `KM-0000-${String(i).padStart(4, "0")}`;
+  const counted = async (e: Env, name: string) =>
+    (await e.DB.prepare("SELECT value FROM counters WHERE name = ?1 AND day = '2026-12-16'").bind(name).first<{ value: number }>())?.value ?? 0;
+  const count = (e: Env, name: string, value: number) =>
+    e.DB.prepare("INSERT INTO counters (name, day, value) VALUES (?1, '2026-12-16', ?2) ON CONFLICT (name, day) DO UPDATE SET value = excluded.value").bind(name, value).run();
+
+  it("a device refused over and over uses up none of what everyone shares", async () => {
+    const { env: e } = env();
+    for (let i = 0; i < REPORTS_PER_HOUR + 10; i++) expect(await from(e, "PL", { body: `text ${i}` })).toBe(i < REPORTS_PER_DEVICE_PER_DAY ? 200 : 429);
+    expect(await counted(e, "reports-day")).toBe(REPORTS_PER_DEVICE_PER_DAY);
+    expect(await from(e, "PL", { device: device(1) })).toBe(200);
+  });
+
+  it("one sender making up device numbers uses up only its country's part", async () => {
+    const { env: e } = env();
+    const hour = (n: number) => new Date(NOW.getTime() + n * 3600_000);
+    let taken = 0;
+    for (let h = 0; h < 6; h++) {
+      let now = 0;
+      for (let i = 0; i < REPORTS_PER_COUNTRY_PER_HOUR + 5; i++) if ((await from(e, "FR", { device: device(h * 100 + i) }, hour(h))) === 200) now++;
+      expect(now).toBeLessThanOrEqual(REPORTS_PER_COUNTRY_PER_HOUR);
+      taken += now;
+      expect(await from(e, "TR", { device: device(9000 + h) }, hour(h)), "another country").toBe(200);
+    }
+    expect(taken).toBe(REPORTS_PER_COUNTRY_PER_DAY);
+    expect(await counted(e, "reports-day")).toBe(REPORTS_PER_COUNTRY_PER_DAY + 6);
+    // A small part of the day's and the hour's total.
+    expect(REPORTS_PER_COUNTRY_PER_DAY / REPORTS_PER_DAY).toBeLessThanOrEqual(1 / 5);
+    expect(REPORTS_PER_COUNTRY_PER_HOUR / REPORTS_PER_HOUR).toBeLessThanOrEqual(1 / 3);
+  });
+
+  it("reports from where Cloudflare can't tell share one part", async () => {
+    const { env: e } = env();
+    await count(e, "reports-country-day:XX", REPORTS_PER_COUNTRY_PER_DAY);
+    for (const country of [undefined, "", "XX", "T1"]) expect(await from(e, country), String(country)).toBe(503);
+    expect(await from(e, "PL")).toBe(200);
+  });
+
+  it("a busy hour or day uses up no device's own limit", async () => {
+    const { env: e } = env();
+    for (const [name, max] of [["reports-hour:2026-12-16T12", REPORTS_PER_HOUR], ["reports-day", REPORTS_PER_DAY]] as const) {
+      await count(e, name, max);
+      for (let i = 0; i <= REPORTS_PER_DEVICE_PER_DAY; i++) expect(await from(e, "PL", { body: `text ${i}` })).toBe(503);
+      await count(e, name, 0);
+    }
+    expect(await from(e, "PL")).toBe(200);
+  });
+
+  it("holds the limits when reports arrive together", async () => {
+    const { env: e } = env();
+    const same = await Promise.all(Array.from({ length: 30 }, (_, i) => from(e, "PL", { body: `text ${i}` })));
+    expect(same.filter((s) => s === 200)).toHaveLength(REPORTS_PER_DEVICE_PER_DAY);
+    expect(await counted(e, "reports-day")).toBe(REPORTS_PER_DEVICE_PER_DAY);
+  });
+
   it("gives replies only to the inbox key's holder", async () => {
     const { env: e } = env();
     await handle(post("/v1/reports", await report()), e);
@@ -220,18 +291,76 @@ describe("errors", () => {
 });
 
 describe("staged updates", () => {
-  const manifest = JSON.stringify({ version: "1.4.0", platforms: {} });
-  const github = (async () => new Response(manifest, { status: 200 })) as unknown as typeof fetch;
-  const ask = (db: D1Database, bucket: string) => update(db, new URL(`https://api.test/v1/update/latest.json?bucket=${bucket}`), github);
+  const manifest = JSON.stringify({ version: "1.4.1", platforms: {} });
+  const serving = (text: string) => (async () => new Response(text, { status: 200 })) as unknown as typeof fetch;
+  const ask = (db: D1Database, bucket: string, version?: string, text = manifest) =>
+    update(db, new URL(`https://api.test/v1/update/latest.json?bucket=${bucket}${version === undefined ? "" : `&version=${version}`}`), serving(text));
+  const rollout = (db: D1Database, percent: string) =>
+    db.prepare("INSERT INTO meta (name, value) VALUES ('rollout_percent', ?1) ON CONFLICT (name) DO UPDATE SET value = excluded.value").bind(percent).run();
+  const notices = (db: D1Database, body: string) =>
+    db.prepare("INSERT INTO public_docs (name, body, sig, updated_at) VALUES ('inbox', ?1, 'c2ln', 'now') ON CONFLICT (name) DO UPDATE SET body = excluded.body").bind(body).run();
 
   it("serves everyone by default and only the rollout's share once one is set", async () => {
     const { env: e } = env();
     expect(await (await ask(e.DB, "99")).text()).toBe(manifest);
-    await e.DB.prepare("INSERT INTO meta (name, value) VALUES ('rollout_percent', '10')").run();
+    await rollout(e.DB, "10");
     expect((await ask(e.DB, "9")).status).toBe(200);
     expect((await ask(e.DB, "10")).status).toBe(204);
     expect((await ask(e.DB, "abc")).status).toBe(400);
     expect((await ask(e.DB, "100")).status).toBe(400);
+    expect((await ask(e.DB, "9", "latest")).status).toBe(400);
+  });
+
+  it("never holds back a version below the notice list's minVersion", async () => {
+    const { env: e } = env();
+    await rollout(e.DB, "0");
+    await notices(e.DB, '{"v":1,"kind":"inbox","minVersion":"1.4.1","pause":[]}');
+    expect(await (await ask(e.DB, "99", "1.4.0")).text()).toBe(manifest);
+    expect((await ask(e.DB, "99", "1.4.1-beta.1")).status).toBe(200);
+    // 1.4.0 doesn't say its version: it is offered the update too.
+    expect((await ask(e.DB, "99")).status).toBe(200);
+    // Supported versions wait for their share, as before.
+    const newer = JSON.stringify({ version: "1.4.2" });
+    expect((await ask(e.DB, "99", "1.4.1", newer)).status).toBe(204);
+    // A list that sets no lowest version, or can't be read, holds as if there were none.
+    for (const body of ['{"v":1,"minVersion":null}', '{"v":1,"minVersion":"soon"}', "null", "{not json"]) {
+      await notices(e.DB, body);
+      expect((await ask(e.DB, "99", "1.4.0")).status, body).toBe(204);
+    }
+  });
+
+  it("never offers a version that isn't newer than the app's", async () => {
+    const { env: e } = env();
+    const cases: [string | undefined, string, number][] = [
+      ["1.4.0", "1.4.1", 200],
+      ["1.4.1", "1.4.1", 204],
+      ["1.4.2", "1.4.1", 204],
+      ["1.10.0", "1.9.9", 204],
+      ["1.9.9", "v1.10.0", 200],
+      ["1.5.0-beta.1", "1.4.9", 204],
+      ["1.5.0-beta.1", "1.5.0", 200],
+      // An app that doesn't say its version is 1.4.0 or later.
+      [undefined, "1.4.0", 204],
+      [undefined, "1.3.1", 204],
+    ];
+    for (const [have, offered, status] of cases) {
+      expect((await ask(e.DB, "0", have, JSON.stringify({ version: offered }))).status, `${have} offered ${offered}`).toBe(status);
+    }
+    // Not even to one the notice list no longer supports.
+    await notices(e.DB, '{"v":1,"minVersion":"2.0.0"}');
+    await rollout(e.DB, "0");
+    expect((await ask(e.DB, "0", "1.4.1")).status).toBe(204);
+    // A manifest without a version it can compare: the updater asks GitHub itself.
+    for (const text of ["{}", "null", "<html>", '{"version":"new"}']) expect((await ask(e.DB, "0", "1.4.0", text)).status, text).toBe(502);
+  });
+
+  it("orders versions as semver does", () => {
+    const order = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0", "1.0.1", "1.1.0", "2.0.0"];
+    const v = order.map((t) => parseVersion(t)!);
+    for (let i = 0; i < v.length; i++) {
+      for (let j = 0; j < v.length; j++) expect(Math.sign(compareVersions(v[i], v[j])), `${order[i]} ${order[j]}`).toBe(Math.sign(i - j));
+    }
+    for (const bad of ["1.4", "1.4.0.0", "", " 1.4.0", "1.4.0-", null, 140]) expect(parseVersion(bad), String(bad)).toBeNull();
   });
 
   it("answers the updater's own user agent, and fails over when GitHub can't be read", async () => {

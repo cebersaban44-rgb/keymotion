@@ -14,6 +14,72 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ## [Unreleased]
 
+### Added
+
+- **Choose your keyboard:** some keyboards only call themselves "Gaming
+  Keyboard", or share their name with another one. When Keymotion knows which
+  they can be, it shows their drawings: choose yours, press the keys it asks
+  for, and it is remembered on this computer.
+- **Hundreds of keyboards known by name:** the makers' own software describes
+  the keyboards it serves. From those descriptions Keymotion now knows about
+  870 more keyboards by name, with a drawing of their own keys, screen and knob. Nobody has
+  tried them with Keymotion yet, so everything starts locked and the test
+  guide opens it one step at a time. On keyboards with magnetic switches, key
+  assignments and macros are not offered yet.
+- **Pictures for every screen size:** pictures, videos, text and slide shows
+  are now made for the screen your keyboard has, not only for 240×135. A
+  picture made for another size is never sent. Live cards still need a
+  240×135 screen.
+- **Light effects on more keyboards:** many brands sell keyboards that work
+  the same way inside. When Keymotion sees one it has no details for yet, you
+  can try its built-in light effects and, on a keyboard with a screen, its
+  clock, through a short test guide. Nothing is sent to the keyboard until you
+  start it, and your keys and macros are not touched. For everything else,
+  **Send details** is on the same card.
+
+### Fixed
+
+- **An AK980 PRO that Keymotion sometimes didn't recognize:** when the
+  keyboard didn't answer as Windows asked its name, Keymotion showed **We
+  don't know this keyboard yet** for a keyboard it supports. It now uses the
+  name Windows kept from when the keyboard was plugged in, and only for a
+  keyboard that is there in full.
+- **An upload never goes past what your keyboard's screen takes:** a picture
+  made for a keyboard that takes more frames is refused before anything is
+  sent, also when it comes from a backup or a profile.
+- **Per-key colors on the AK980 V2 PRO:** Keymotion said a save had failed
+  though the keyboard had taken it: firmware 1.33 reports these colors in its
+  own way.
+- **An upload that stops now says why** when another program that lights the
+  keyboard, such as SignalRGB, was opened meanwhile.
+- **Another keyboard over Bluetooth** was shown as the AK980 PRO when it uses
+  the same wireless chip. When the name it is paired with is another
+  keyboard's, Keymotion now asks for its cable.
+
+### Changed
+
+- **More keyboards can ask for support:** Keymotion used to notice an unknown
+  keyboard only by SONiX's USB ids or an AJAZZ name. It now also notices, by
+  the way they talk to the computer, keyboards of the same families that
+  other brands sell under their own ids. Nothing is sent to them.
+- **With only the wireless receiver plugged in,** the card now asks for the
+  USB cable first: a receiver's details don't tell which keyboard it is.
+- An AJAZZ mouse is no longer shown as an unknown keyboard.
+- **An AI agent's Done light no longer hides the music:** while music mode
+  lights the keys it is a short wave, then the music is back. Before, the
+  keys stayed green for two minutes.
+- When Claude Code answers but still has work running in the background,
+  **Done** is a short wave too: the work isn't finished yet.
+- **Two keyboards on the cable:** one Keymotion was never tried on no longer
+  stops you from saving to one it was. It waits, and the Overview says so.
+- **AK980 PRO on firmware 3.07:** lighting, the screen, the clock and restoring
+  a backup no longer ask first. Two owners tried them; thank you.
+- The test guide only shows the steps your keyboard has, and a page about
+  something it doesn't have says so instead of asking for the cable.
+- **Backup files:** what the test guide unlocked is brought in only if you tick
+  it, and a yes to an untried firmware is now for that keyboard alone.
+- Your Windows user name is removed from more places in logs and reports.
+
 ## [1.4.0] - 2026-12-14
 
 Keymotion now has an inbox for our replies, news and surveys. It works with the AK980 PRO over its 2.4 GHz receiver, and with the AJAZZ AK980 V2 PRO over the USB cable. A keyboard new to Keymotion opens one feature at a time through the test guide, and reporting a problem no longer needs a GitHub account.

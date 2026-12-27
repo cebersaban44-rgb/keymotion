@@ -61,12 +61,11 @@
 //! whole before anything is stored.
 
 use crate::backup::ScreenItemBackup;
-use crate::dto::{ScreenItemKind, MACRO_NAME_MAX};
+use crate::dto::{ScreenItem, ScreenItemKind, MACRO_NAME_MAX};
 use crate::settings::{self, StoredKeymap, StoredLayer, StoredMacro, StoredMacros};
-use base64::Engine;
 use kb_devices::Model;
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
-use kb_protocol::sonix::screen::{self, ScreenAnimation};
+use kb_protocol::sonix::screen::{Panel, ScreenAnimation};
 use kb_protocol::sonix::{caps, EffectSettings, MAX_LEVEL, PER_KEY_MAX_IDX};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -104,8 +103,6 @@ pub const ERR_NOTHING: &str = "nothing to put in the profile";
 pub const ERR_BUILT_IN: &str = "the default profile cannot be changed";
 pub const ERR_UNKNOWN: &str = "unknown profile";
 pub const ERR_SCREEN_PART: &str = "the screen part is uploaded from the library";
-
-const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
 // ------------------------------------------------------------------ parts
 
@@ -1082,17 +1079,17 @@ pub struct ExportedProfile {
     pub screen: Option<ScreenItemBackup>,
 }
 
-/// The file for `profile`. `screen` is its library item (name, kind,
-/// created, stored data) when it has one; the factory animation stays out.
+/// The file for `profile`. `screen` is its library item and the item's
+/// stored data when it has one; the factory animation stays out.
 pub fn export(
     profile: &Profile,
-    screen: Option<(&str, ScreenItemKind, f64, &[u8])>,
+    screen: Option<(&ScreenItem, &[u8])>,
     app_version: &str,
     now: f64,
 ) -> Result<Vec<u8>, String> {
-    let screen = screen
-        .filter(|(_, kind, _, _)| *kind != ScreenItemKind::Factory)
-        .map(|(name, kind, created, blob)| ScreenItemBackup::new(name, kind, created, blob));
+    let screen = screen.filter(|(item, _)| item.kind != ScreenItemKind::Factory).map(|(item, blob)| {
+        ScreenItemBackup::new(&item.name, item.kind, item.created_ms, blob).sized(item.panel().unwrap_or(Panel::AK980))
+    });
     let file = ProfileFile {
         kind: FILE_KIND.into(),
         version: FILE_VERSION,
@@ -1145,8 +1142,7 @@ pub fn check_import(file: ProfileFile) -> Result<Imported, String> {
     let p = file.profile;
     let picture = match p.screen {
         Some(item) if item.kind != ScreenItemKind::Factory => {
-            let blob = B64.decode(item.data.as_bytes()).map_err(|_| ERR_DAMAGED.to_string())?;
-            let anim = screen::from_blob(&blob).map_err(|_| ERR_DAMAGED.to_string())?;
+            let anim = item.animation().ok_or(ERR_DAMAGED)?;
             Some((item.name, item.kind, anim))
         }
         _ => None,
@@ -1183,7 +1179,7 @@ mod tests {
     use super::*;
     use kb_core::keymap::LayerMap;
     use kb_protocol::sonix::macros::{MacroStep, StepKind};
-    use kb_protocol::sonix::screen::{rgb565, Frame};
+    use kb_protocol::sonix::screen::{self, rgb565, Frame};
     use std::fs;
 
     const MODEL: &str = "ajazz-ak980-pro";
@@ -1230,6 +1226,21 @@ mod tests {
 
     fn all_parts() -> ProfileParts {
         ProfileParts { lighting: true, keymap: true, macros: true, screen: true }
+    }
+
+    fn item(name: &str, kind: ScreenItemKind) -> ScreenItem {
+        ScreenItem {
+            id: "0".repeat(16),
+            name: name.into(),
+            kind,
+            frames: 2,
+            loop_ms: 0,
+            pages: 1,
+            created_ms: 5.0,
+            uploaded_ms: None,
+            width: 240,
+            height: 135,
+        }
     }
 
     #[test]
@@ -1598,7 +1609,7 @@ mod tests {
         let p = store.create("Oyun", all_parts(), &cur, 1.0).unwrap();
         let anim = ScreenAnimation::new(vec![(Frame::filled(rgb565(255, 0, 0)), 50), (Frame::filled(0), 50)]).unwrap();
         let blob = screen::blob_unpadded(&anim);
-        let bytes = export(&p, Some(("Kedi", ScreenItemKind::Animation, 5.0, &blob)), "0.1.0", 9.0).unwrap();
+        let bytes = export(&p, Some((&item("Kedi", ScreenItemKind::Animation), &blob)), "0.1.0", 9.0).unwrap();
         let text = std::str::from_utf8(&bytes).unwrap();
         assert!(text.contains(r#""kind": "keymotion-profile""#) && text.contains(r#""version": 1"#), "{text}");
         let mut bom = b"\xEF\xBB\xBF".to_vec();
@@ -1615,7 +1626,7 @@ mod tests {
         assert_eq!(added.name, "Oyun (2)");
 
         // The factory animation never leaves.
-        let bytes = export(&p, Some(("AJAZZ", ScreenItemKind::Factory, 0.0, &blob)), "0.1.0", 9.0).unwrap();
+        let bytes = export(&p, Some((&item("AJAZZ", ScreenItemKind::Factory), &blob)), "0.1.0", 9.0).unwrap();
         let imported = check_import(parse(&bytes).unwrap()).unwrap();
         assert!(imported.picture.is_none() && imported.profile.screen.is_none());
     }

@@ -80,6 +80,17 @@ pub fn load(config_dir: &Path) -> Identity {
     id
 }
 
+/// The identity where the app has no folder to keep anything in: nothing two
+/// computers share. Without Windows' install id it lasts for this run.
+pub fn without_folder() -> Identity {
+    let mut id = match machine_guid() {
+        Some(guid) => Identity::from_secret(guid.trim().to_ascii_lowercase().as_bytes(), Source::Windows),
+        None => Identity::from_secret(&random32(), Source::Seed),
+    };
+    id.inbox_key = URL_SAFE_NO_PAD.encode(random32());
+    id
+}
+
 fn random32() -> Vec<u8> {
     let mut bytes = vec![0u8; 32];
     if getrandom::fill(&mut bytes).is_err() {
@@ -192,6 +203,13 @@ mod tests {
             hex(&hmac_sha256(&[0xaa; 131], b"Test Using Larger Than Block-Size Key - Hash Key First")),
             "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
         );
+    }
+
+    #[test]
+    fn without_a_folder_no_two_runs_share_an_inbox() {
+        let (a, b) = (without_folder(), without_folder());
+        assert_ne!(a.inbox_key, b.inbox_key);
+        assert_eq!(a.number == b.number, a.source == Source::Windows);
     }
 
     #[test]

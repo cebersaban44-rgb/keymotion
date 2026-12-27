@@ -15,11 +15,15 @@ import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { KeyboardView } from "../components/KeyboardView";
 import { KeyboardNotices } from "../components/KeyboardNotices";
 import { TrialCard } from "../components/TestGuide";
+import { FamilyNote } from "../components/FamilyNote";
+import { WaitingNote } from "../components/LackNote";
+import { useGuideInvite } from "../lib/aaGuide";
 import { hidFromCode } from "../lib/hidCodes";
 import { connectionKey, listOf, modelTitle, percent, useAgo, useT } from "../lib/i18n";
 import { useMirror } from "../lib/mirror";
 import { InfoBar, Rows } from "../components/controls";
 import { DARK_UNTIL_PRESSED, useLighting } from "../lib/lighting";
+import { isAk980 } from "../lib/screen";
 import { useApp } from "../lib/store";
 import { connectionSummary } from "./Connection";
 import { FocusRow } from "./overview/FocusRow";
@@ -117,6 +121,7 @@ function firmwareOf(kb: KeyboardInfo): string | null {
 function useSpecs(kb: KeyboardInfo): string {
   const t = useT();
   const locale = useApp((s) => s.locale);
+  if (!kb.keyCount) return "";
   const layout = /^\d+$/.test(kb.layout) ? percent(Number(kb.layout)) : kb.layout;
   return listOf([t("overview.spec.layout", { layout }), t("overview.spec.keys", { count: kb.keyCount })], locale);
 }
@@ -145,7 +150,8 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   // Over the receiver: green only once the keyboard answers behind it.
   const receiver = kb.connection === "dongle";
   const answering = receiver && kb.link === "answering";
-  const live = usb && kb.hasCommandChannel && kb.features.includes("lighting");
+  // Without the key layout there is no drawing to show the light on.
+  const live = usb && kb.hasCommandChannel && kb.features.includes("lighting") && !!kb.geometry;
   const mirror = useMirror(live, kb.protocol);
   const pressed = usePressedKeys(kb.geometry ?? null);
   const pressedClass = useMemo(() => Object.fromEntries([...pressed].map((l) => [l, "is-pressed"])), [pressed]);
@@ -157,6 +163,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   const lightsOff = !onPress && !!mirror && Object.keys(mirror).length > 0 && lit <= 3;
   const charge = useChargeState(kb, live ? mirror : null);
   const specs = useSpecs(kb);
+  const invited = useGuideInvite();
   // On the cable, a keyboard that reports its battery ("AA") gives its own
   // reading; otherwise the level is the last Bluetooth one.
   const ownReading = usb && kb.batteryOverUsb;
@@ -184,7 +191,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
           whole width, so the keys' letters and numbers stay readable. The
           strip's screen and the drawing start at the same left edge. */}
       <section className="dev" data-overview-keyboard>
-        {kb.screen && <GlassStrip level={level} knob={kb.hasKnob} />}
+        {kb.screen && isAk980(kb.modelId) && <GlassStrip level={level} knob={kb.hasKnob} />}
         <div className="dev-caption">
           <span className="text-[14px] font-semibold text-ink">{modelTitle(t, kb.modelId, kb.modelName)}</span>
           <span className="flex items-center gap-[7px] text-[13px] text-ink" data-pill="connection">
@@ -227,8 +234,8 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
             {kb.hasKnob && level != null && <span className="num">{t("overview.knob", { level })}</span>}
           </span>
         </div>
-        <div className="dev-plate">
-          {kb.geometry && (
+        {kb.geometry && (
+          <div className="dev-plate">
             <KeyboardView
               geometry={kb.geometry}
               battery={kb.battery?.percent ?? null}
@@ -236,21 +243,25 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
               colors={live ? (mirror ?? {}) : {}}
               keyClass={pressedClass}
             />
-          )}
-        </div>
-        <div className="dev-live">
-          <span className="flex items-center gap-2" data-overview-live={live ? (onPress ? "on-press" : lightsOff ? "off" : "on") : "unavailable"}>
-            <span className={`h-[7px] w-[7px] rounded-full ${live && mirror ? "bg-ok" : "bg-ink-3"}`} aria-hidden />
-            {!live ? t("overview.kb.usbOnly") : onPress ? t("overview.kb.onPress") : lightsOff ? t("overview.kb.off") : t("overview.kb.live")}
-          </span>
-          <span>{t("overview.kb.press")}</span>
-        </div>
+          </div>
+        )}
+        {kb.geometry && (
+          <div className="dev-live">
+            <span className="flex items-center gap-2" data-overview-live={live ? (onPress ? "on-press" : lightsOff ? "off" : "on") : "unavailable"}>
+              <span className={`h-[7px] w-[7px] rounded-full ${live && mirror ? "bg-ok" : "bg-ink-3"}`} aria-hidden />
+              {!live ? t("overview.kb.usbOnly") : onPress ? t("overview.kb.onPress") : lightsOff ? t("overview.kb.off") : t("overview.kb.live")}
+            </span>
+            <span>{t("overview.kb.press")}</span>
+          </div>
+        )}
       </section>
 
       {(kb.aaStatus || kb.trial) && (
         <div className="mt-6 flex flex-col gap-3">
           {kb.aaStatus && <KeyboardNotices kb={kb} />}
           <TrialCard kb={kb} />
+          {!invited && <FamilyNote kb={kb} missing="overview" />}
+          <WaitingNote kb={kb} />
         </div>
       )}
 

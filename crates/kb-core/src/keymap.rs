@@ -59,7 +59,7 @@ mod tests {
     use kb_protocol::sonix::keymap::{usage, MouseButton};
 
     fn ak980() -> &'static Model {
-        &kb_devices::catalogue().unwrap()[0]
+        kb_devices::reference().unwrap()
     }
 
     fn led(id: &str) -> u8 {

@@ -106,8 +106,8 @@ keys = [
 |---|---|
 | `id`, `name`, `vendor` | The model's identity. `id` must equal the file name. |
 | `protocol`, `layout`, `key_count`, `has_knob`, `has_side_light` | What kind of keyboard it is. `protocol` is the command family, `sonix-ff13` ("04 xx") or `ajazz-aa` ("AA"), of every mode that doesn't name its own. `key_count` must equal the number of keys in `geometry`. |
-| `[screen]` | Panel size and pixel format. |
-| `[[modes]]` | One entry per connection and command family: `kind` (`usb`, `dongle` or `bluetooth`), the mode's own `protocol` when it differs from the model's, `vid` and `pid`, and what identifies it further: `product_contains` (a case-insensitive part of the USB product name), `command_usage_page` and `display_usage_page` for the vendor channels, `ble_name_prefix` for Bluetooth. A connection can have one mode per family, even behind the same IDs and name. |
+| `[screen]` | Panel size, pixel format, and `max_frames`: the most frames the firmware takes, as the maker's driver says. |
+| `[[modes]]` | One entry per connection and command family: `kind` (`usb`, `dongle` or `bluetooth`), the mode's own `protocol` when it differs from the model's, `vid` and `pid`, and what identifies it further: `product_contains` (a case-insensitive part of the USB product name) or `product_is` (the whole names it can have, for one that is part of another keyboard's, as "AK820" is of "AK820 MAX"), `command_usage_page` and `display_usage_page` for the vendor channels, `ble_name_prefix` for Bluetooth. A connection can have one mode per family, even behind the same IDs and name. |
 | `capabilities` | What the keyboard offers in that mode: `lighting`, `per-key-rgb`, `keymap`, `macros`, `options`, `screen`, `clock`, `battery`. The app offers only those it drives in that mode (`kb_core::app_capabilities`): on the cable, `battery` only in the "AA" family, which reports it, and `options` in neither family yet. |
 | `verified` | `true` only for facts measured on a real keyboard in this project. |
 | `verified_firmware` | Firmware versions (`bcdDevice`) on which every write the mode offers was tested on a real keyboard. Each mode has its own list, so an "AA" mode's list says nothing about the "04 xx" mode's. On any other version the app asks the user once per session before the first write. |
@@ -138,7 +138,7 @@ The device actor lists the HID collections every 2 seconds and matches each one 
 
 1. **VID and PID** must match a mode.
 2. **Bus.** USB and receiver modes match only on the USB bus, Bluetooth only on the Bluetooth bus.
-3. **Product name.** The USB product name must contain the mode's `product_contains`. A USB mode always needs one, and a keyboard that reports no product name never matches a USB mode: a SONiX controller in its bootloader can keep the keyboard's IDs and drop its name, and nothing may be sent to it.
+3. **Product name.** The USB product name must contain the mode's `product_contains`, or be one of its `product_is`. A USB mode always needs one, and a keyboard that reports no product name never matches a USB mode: a SONiX controller in its bootloader can keep the keyboard's IDs and drop its name, and nothing may be sent to it. A keyboard that only didn't answer when asked is known by the name Windows kept from when it was plugged in, if it is there in full: a standard keyboard collection, and a command or screen collection whose layout was read and fits.
 4. **Role.** The collection's usage page decides, in the mode's family, whether it is the command channel, the screen channel or a standard collection (keyboard, media keys, mouse), which the app only counts. `FF68` is the screen channel in the "04 xx" family and the command channel in the "AA" family.
 5. **Bluetooth.** A paired Bluetooth LE device is matched by its name (`ble_name_prefix`).
 
@@ -171,7 +171,19 @@ The mode found this way decides everything after: the firmware check, the capabi
 - A keyboard that calls itself only "USB KEYBOARD" can't be recognised by name, so it isn't recognised automatically at all. Neither is one that reports no name, which may be in its bootloader.
 - With two identical keyboards on the cable, the app refuses to write to permanent memory, because it can't tell which one the user means.
 
-A keyboard that has SONiX's vendor ID, or "AJAZZ" in its name, has a standard keyboard collection and matches no model is listed as unsupported, which is where **Send details** comes from (`kb_core::unknown_keyboards`). So is a keyboard that matches a model by name but not by shape.
+A keyboard that has SONiX's vendor ID, "AJAZZ" in its name, or, under any vendor ID, a command collection with the layout of one of the two command families (`kb_core::shape::command_family`), has a standard keyboard collection and matches no model is listed as unsupported, which is where **Send details** comes from (`kb_core::classify`). AJAZZ's mice are left out. So is a keyboard that matches a model by name but not by shape.
+
+### A keyboard without a model file
+
+A board on the cable that matches no model file, gives its name, has a keyboard collection and whose FF13 command channel has the layout of the "04 xx" family gets a model of its own (`kb_devices::family`). Its id is made from its USB ids and its name (`family-0c45-800a-aula-s75pro`), so its records and unlocks never mix with another keyboard's. It offers `lighting` and, with the family's screen channel, `clock`: what needs no key layout. It counts as untested, so every way of writing starts locked and the test guide shows only those steps. Live lights and the mirror stay off, and the app asks the keyboard nothing on its own. It stays on the list of unknown keyboards, so that its details can be sent.
+
+A model file always comes first, and only one keyboard is driven this way at a time. The "AA" family needs a model file.
+
+### What the maker's driver tells
+
+The Windows drivers of "04 xx" keyboards carry a description of the keyboard: its USB ids and product name, the screen's size and frame limit, and every key's place, usage and light index. It can be read from the installer without running it. Take the facts, never code or pictures, and note where the file came from and its SHA-256 in the model file. On the drivers read so far (KG991W, AK820 Pro, F75 Max, EA75 Max, F108 Pro), a key has the same light and keymap index as on the AK980 PRO; a test keeps the model files to it. A model made this way starts as untested.
+
+The keyboards read this way without a file of their own are in one list, `crates/kb-devices/boards.json`: each keyboard's USB product name, ids, command family, screen size and key places (in twentieths of a key). The makers' web drivers describe the "AA" boards the same way. The app makes a model from each entry (`boards.rs`), and a model file with the same name and ids takes its place. A keyboard whose name says nothing ("Gaming Keyboard"), or whose name and ids belong to two different keyboards, is marked `choice`: it is never matched by itself. The user picks it from the drawings and presses the keys that tell it from the others (`crates/kb-devices/src/choices.rs`); its channels must still have the family's layout.
 
 ## What to measure before a model is added
 

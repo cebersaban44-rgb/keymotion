@@ -1,16 +1,39 @@
 // Screen import pipeline, UI side (owner's rule, 2026-11-10): whatever the
 // user brings is decoded here with the webview's own decoders, framed and
-// converted to the keyboard's format (240×135 RGB565, ≤140 frames), shown
+// converted to the keyboard's format (RGB565 frames of its screen's size,
+// as many as it takes), shown
 // as a preview made from exactly those bytes, and sent only after the user
 // confirms. Rust validates the result again before storing or uploading.
 //
 // Only the frames that will be sent are rendered, so a long video never
 // sits in memory as a whole.
 
-export const W = 240;
-export const H = 135;
+/** The size pictures are made for: the screen of the keyboard the UI shows
+ *  ([`setPanel`]). Everything that draws, stores or reads a picture uses
+ *  these, so nothing keeps a value of them past one drawing. */
+export let W = 240;
+export let H = 135;
+export let FRAME_PIXELS = W * H;
 export const HEADER_LEN = 256;
-export const FRAME_PIXELS = W * H;
+
+/** The AK980 PRO's screen, which the text and live cards were drawn for. */
+export const CARD_PANEL = { width: 240, height: 135 };
+
+/** Make pictures for this screen from now on. */
+export function setPanel(panel: { width: number; height: number }) {
+  ({ width: W, height: H } = panel);
+  FRAME_PIXELS = W * H;
+}
+
+/** Whether pictures are now made for the AK980 PRO's screen size. */
+export const isCardPanel = () => W === CARD_PANEL.width && H === CARD_PANEL.height;
+
+/** CSS size of the editor's preview: whole pixels of the picture, as large
+ *  as fits 480×270 (exactly that for a 240×135 screen). */
+export function previewSize() {
+  const scale = Math.max(1, Math.floor(Math.min(480 / W, 270 / H) * 2) / 2);
+  return { width: W * scale, height: H * scale };
+}
 export const MAX_FRAMES = 140;
 export const PROVEN_FRAMES = 135;
 export const MIN_DELAY_MS = 2;
@@ -315,7 +338,7 @@ export interface Framing {
 
 export const DEFAULT_FRAMING: Framing = { fit: "fill", zoom: 1, panX: 0, panY: 0 };
 
-/** Where the source lands in the 240×135 output. */
+/** Where the source lands in the output. */
 export function placement(sw: number, sh: number, f: Framing): Rect {
   if (f.fit === "stretch") return { x: 0, y: 0, w: W, h: H };
   const base = f.fit === "fill" ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh);
@@ -402,7 +425,7 @@ export function uploadSeconds(frames: number, pageMs = PAGE_MS) {
 
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
-/** RGBA (240×135) → RGB565. Ordered (Bayer 4×4) dithering spreads the
+/** RGBA of one frame → RGB565. Ordered (Bayer 4×4) dithering spreads the
  *  RGB565 steps so gradients do not band; it is stable from frame to frame,
  *  so animations do not shimmer. `dither` may be a per-pixel mask (non-zero =
  *  dither): text cards dither only their background and keep text crisp. */
@@ -472,7 +495,7 @@ export interface Prepared {
   kind: "image" | "animation";
 }
 
-/** A canvas for one 240×135 output frame. */
+/** A canvas for one output frame. */
 export function outputCanvas() {
   const c = document.createElement("canvas");
   c.width = W;

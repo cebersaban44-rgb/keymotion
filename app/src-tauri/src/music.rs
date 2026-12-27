@@ -712,6 +712,11 @@ impl MusicHandle {
         Ok(Self::state_of(&inner))
     }
 
+    /// Its lights are on the keys now.
+    pub fn covers(&self) -> bool {
+        self.inner.lock().is_ok_and(|i| i.sent.is_some())
+    }
+
     fn state_of(inner: &Inner) -> MusicState {
         MusicState {
             settings: inner.settings.clone(),
@@ -835,7 +840,7 @@ impl MusicHandle {
 /// The catalogue's first model, for the page's preview without a keyboard.
 fn fallback_keys() -> Option<Arc<Keys>> {
     static KEYS: OnceLock<Option<Arc<Keys>>> = OnceLock::new();
-    KEYS.get_or_init(|| kb_devices::catalogue().ok().and_then(|c| c.first()).map(|m| Arc::new(Keys::of(m)))).clone()
+    KEYS.get_or_init(|| kb_devices::reference().map(|m| Arc::new(Keys::of(m)))).clone()
 }
 
 #[cfg(test)]

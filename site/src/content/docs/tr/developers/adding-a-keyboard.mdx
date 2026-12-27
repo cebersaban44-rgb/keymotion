@@ -106,8 +106,8 @@ keys = [
 |---|---|
 | `id`, `name`, `vendor` | Modelin kimliği. `id` dosya adıyla aynı olmalıdır. |
 | `protocol`, `layout`, `key_count`, `has_knob`, `has_side_light` | Klavyenin türü. `protocol`, kendi ailesini belirtmeyen her modun komut ailesidir: `sonix-ff13` ("04 xx") ya da `ajazz-aa` ("AA"). `key_count`, `geometry` içindeki tuş sayısına eşit olmalıdır. |
-| `[screen]` | Panelin boyutu ve piksel biçimi. |
-| `[[modes]]` | Her bağlantı ve komut ailesi için bir girdi: `kind` (`usb`, `dongle` ya da `bluetooth`), modelinkinden farklıysa modun kendi `protocol` değeri, `vid` ve `pid` ile bağlantıyı ayrıca tanımlayan alanlar: `product_contains` (USB ürün adında geçmesi gereken, büyük-küçük harf ayırmayan bir parça), üreticiye özel kanallar için `command_usage_page` ve `display_usage_page`, Bluetooth için `ble_name_prefix`. Bir bağlantının, aynı kimliklerin ve adın arkasında bile, her aile için bir modu olabilir. |
+| `[screen]` | Panelin boyutu, piksel biçimi ve `max_frames`: üreticinin sürücüsüne göre klavye yazılımının aldığı en çok kare. |
+| `[[modes]]` | Her bağlantı ve komut ailesi için bir girdi: `kind` (`usb`, `dongle` ya da `bluetooth`), modelinkinden farklıysa modun kendi `protocol` değeri, `vid` ve `pid` ile bağlantıyı ayrıca tanımlayan alanlar: `product_contains` (USB ürün adında geçmesi gereken, büyük-küçük harf ayırmayan bir parça) ya da `product_is` (alabileceği tam adlar; adı başka bir klavyeninkinde geçiyorsa, "AK820"nin "AK820 MAX"te geçmesi gibi), üreticiye özel kanallar için `command_usage_page` ve `display_usage_page`, Bluetooth için `ble_name_prefix`. Bir bağlantının, aynı kimliklerin ve adın arkasında bile, her aile için bir modu olabilir. |
 | `capabilities` | Klavyenin o modda sunduğu özellikler: `lighting`, `per-key-rgb`, `keymap`, `macros`, `options`, `screen`, `clock`, `battery`. Uygulama bunlardan yalnızca o modda gerçekten sürdüklerini sunar (`kb_core::app_capabilities`): kabloda `battery` yalnızca pili bildiren "AA" ailesinde, `options` ise henüz hiçbir ailede sunulmaz. |
 | `verified` | Yalnızca bu projede gerçek bir klavyede ölçülen bilgiler için `true`. |
 | `verified_firmware` | Modun sunduğu her yazmanın gerçek bir klavyede denendiği klavye yazılımı sürümleri (`bcdDevice`). Her modun kendi listesi vardır; bir "AA" modunun listesi "04 xx" modu hakkında hiçbir şey söylemez. Başka bir sürümde uygulama, her oturumda ilk yazmadan önce kullanıcıya bir kez sorar. |
@@ -138,7 +138,7 @@ Cihaz aktörü her 2 saniyede bir HID koleksiyonlarını listeler ve her birini 
 
 1. **VID ve PID** bir modla eşleşmelidir.
 2. **Veri yolu.** USB ve alıcı modları yalnızca USB veri yolunda, Bluetooth yalnızca Bluetooth veri yolunda eşleşir.
-3. **Ürün adı.** USB ürün adı modun `product_contains` değerini içermelidir. Bir USB modu bunu her zaman belirtmek zorundadır; ürün adı bildirmeyen bir klavye de hiçbir USB moduyla eşleşmez: önyükleyicisindeki bir SONiX denetleyicisi klavyenin kimliklerini koruyup adını bırakabilir ve ona hiçbir şey gönderilmemelidir.
+3. **Ürün adı.** USB ürün adı modun `product_contains` değerini içermeli ya da `product_is` adlarından biri olmalıdır. Bir USB modu bunu her zaman belirtmek zorundadır; ürün adı bildirmeyen bir klavye de hiçbir USB moduyla eşleşmez: önyükleyicisindeki bir SONiX denetleyicisi klavyenin kimliklerini koruyup adını bırakabilir ve ona hiçbir şey gönderilmemelidir. Yalnızca sorulduğunda cevap vermeyen bir klavye, Windows'un takılırken kaydettiği adla tanınır; bunun için eksiksiz görünmesi gerekir: standart bir klavye koleksiyonu ve düzeni okunup uyan bir komut ya da ekran koleksiyonu.
 4. **Görev.** Koleksiyonun usage page'i, modun ailesinde onun komut kanalı mı, ekran kanalı mı yoksa uygulamanın yalnızca saydığı standart bir koleksiyon mu (klavye, medya tuşları, fare) olduğunu belirler. `FF68`, "04 xx" ailesinde ekran kanalı, "AA" ailesinde komut kanalıdır.
 5. **Bluetooth.** Eşleştirilmiş bir Bluetooth LE aygıtı adına göre eşleştirilir (`ble_name_prefix`).
 
@@ -171,7 +171,19 @@ Böyle bulunan mod, sonrasındaki her şeye karar verir: klavye yazılımı dene
 - Kendini yalnızca "USB KEYBOARD" diye tanıtan bir klavye adından tanınamaz; bu yüzden hiç kendiliğinden tanınmaz. Önyükleyicisinde olabilecek, adını bildirmeyen bir klavye de tanınmaz.
 - Kabloda aynı modelden iki klavye varsa uygulama kalıcı belleğe yazmayı reddeder; çünkü kullanıcının hangisini kastettiğini bilemez.
 
-SONiX'in üretici kimliğini taşıyan ya da adında "AJAZZ" geçen, standart bir klavye koleksiyonu olan ve hiçbir modelle eşleşmeyen klavye desteklenmeyenler arasında listelenir; **Bilgileri gönder** düğmesi buradan gelir (`kb_core::unknown_keyboards`). Adıyla bir modele uyup şekliyle uymayan klavye de oraya düşer.
+SONiX'in üretici kimliğini taşıyan, adında "AJAZZ" geçen ya da hangi üretici kimliğiyle olursa olsun komut koleksiyonu iki komut ailesinden birinin düzeninde olan (`kb_core::shape::command_family`), standart bir klavye koleksiyonu bulunan ve hiçbir modelle eşleşmeyen klavye desteklenmeyenler arasında listelenir; **Bilgileri gönder** düğmesi buradan gelir (`kb_core::classify`). AJAZZ fareleri bunun dışındadır. Adıyla bir modele uyup şekliyle uymayan klavye de oraya düşer.
+
+### Model dosyası olmayan bir klavye
+
+Kabloda olup hiçbir model dosyasına uymayan, adını veren, klavye koleksiyonu bulunan ve FF13 komut kanalı "04 xx" ailesinin düzeninde olan bir klavyeye kendi modeli yapılır (`kb_devices::family`). Kimliği USB kimliklerinden ve adından oluşur (`family-0c45-800a-aula-s75pro`); böylece kayıtları ve kilitleri başka bir klavyeninkiyle karışmaz. `lighting` ve ailenin ekran kanalı varsa `clock` sunar: tuş düzeni istemeyenler. Denenmemiş sayılır; bu yüzden klavyeye yazan her şey kilitli başlar ve deneme rehberi yalnız bu adımları gösterir. Canlı ışıklar ve ayna kapalıdır; uygulama klavyeye kendiliğinden hiçbir şey sormaz. Bilgileri gönderilebilsin diye tanınmayan klavyeler listesinde de kalır.
+
+Model dosyası her zaman önce gelir ve bu yolla aynı anda tek klavye sürülür. "AA" ailesi model dosyası ister.
+
+### Üreticinin sürücüsü ne söyler
+
+"04 xx" klavyelerin Windows sürücüleri klavyenin bir tanımını taşır: USB kimlikleri ve ürün adı, ekranın boyutu ve kare sınırı, her tuşun yeri, usage değeri ve ışık numarası. Kurulum dosyası çalıştırılmadan okunabilir. Yalnız olguları alın, kod ya da görsel almayın; dosyanın nereden geldiğini ve SHA-256 değerini model dosyasına yazın. Şimdiye kadar okunan sürücülerde (KG991W, AK820 Pro, F75 Max, EA75 Max, F108 Pro) bir tuşun ışık ve tuş atama numarası AK980 PRO'dakiyle aynıdır; bir test model dosyalarını buna uydurur. Böyle eklenen bir model denenmemiş olarak başlar.
+
+Bu yolla okunan ve kendi dosyası olmayan klavyeler tek bir listededir, `crates/kb-devices/boards.json`: her klavyenin USB ürün adı, kimlikleri, komut ailesi, ekran boyutu ve tuşlarının yeri (bir tuşun yirmide biri cinsinden). Üreticilerin web sürücüleri "AA" klavyelerini de aynı biçimde tanımlar. Uygulama her girdiden bir model yapar (`boards.rs`); aynı ad ve kimlikle bir model dosyası varsa onun yerine o geçer. Adı bir şey söylemeyen ("Gaming Keyboard") ya da adı ve kimlikleri iki farklı klavyeye ait olan bir klavye `choice` diye işaretlenir: kendiliğinden hiç eşleşmez. Kullanıcı onu çizimlerden seçer ve ötekilerden ayıran tuşlara basar (`crates/kb-devices/src/choices.rs`); kanallarının düzeni yine ailesininkine uymalıdır.
 
 ## Bir model eklenmeden önce neler ölçülmeli
 

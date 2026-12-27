@@ -283,7 +283,11 @@ function ImportDialog({
 }) {
   const t = useT();
   const locale = useApp((s) => s.locale);
-  const [chosen, setChosen] = useState<BackupSection[]>(() => summary.sections.map((s) => s.section));
+  const [chosen, setChosen] = useState<BackupSection[]>(() =>
+    // What the test guide opened is a word about the user's own keyboard: it
+    // is brought in only when they say so, a file may be anyone's.
+    summary.sections.map((s) => s.section).filter((s) => s !== "trials"),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<InlineError | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);

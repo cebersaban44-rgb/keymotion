@@ -51,6 +51,7 @@ export const OFFLINE_KEYBOARD: KeyboardInfo = {
   recordId: SUPPORTED_MODEL_ID,
   limits: FF13_LIMITS,
   batteryOverUsb: false,
+  byChoice: false,
   modelName: SUPPORTED_MODEL,
   vendor: "AJAZZ",
   layout: "98",
