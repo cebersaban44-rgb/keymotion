@@ -11,6 +11,7 @@ import type { ScreenFrameLimits } from "../bindings/ScreenFrameLimits";
 import { keymotionAnimation } from "./bootAnimation";
 import { flashWrite, inTauri, invoke, listen, mockAa } from "./ipc";
 import {
+  CARD_PANEL,
   FRAME_PIXELS,
   H,
   HEADER_LEN,
@@ -359,8 +360,34 @@ interface ScreenStore {
  *  its screen's size. The others stay in the library for the keyboard they
  *  were made for. */
 function forKeyboard(recordId: string, state: ScreenState): ScreenState {
-  setPanel(useApp.getState().keyboards.find((k) => k.recordId === recordId)?.screen);
-  return { ...state, items: state.items.filter((i) => i.width === W && i.height === H) };
+  setPanel(panelFor(useApp.getState().keyboards.find((k) => k.recordId === recordId)?.screen));
+  const items = state.items.filter((i) => i.width === W && i.height === H);
+  otherSizes = state.items.length - items.length;
+  return { ...state, items };
+}
+
+/** Pictures in the library for screens of another size, as of the last
+ *  state shown. */
+export let otherSizes = 0;
+
+const PANEL_KEY = "keymotion.screen.panel";
+
+/** The screen pictures are made for: the keyboard's own, else the one last
+ *  connected (its owner prepares pictures without the cable), else the AK980
+ *  PRO's. */
+function panelFor(own: { width: number; height: number } | null | undefined): { width: number; height: number } {
+  try {
+    if (own) {
+      localStorage.setItem(PANEL_KEY, `${own.width}x${own.height}`);
+      return own;
+    }
+    const [width, height] = (localStorage.getItem(PANEL_KEY) ?? "").split("x").map(Number);
+    const fits = (n: number | undefined): n is number => Number.isInteger(n) && n! > 0 && n! <= 480;
+    if (fits(width) && fits(height)) return { width, height };
+  } catch {
+    /* storage unavailable */
+  }
+  return own ?? CARD_PANEL;
 }
 
 let keymotionAdding = false;

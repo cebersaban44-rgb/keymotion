@@ -726,15 +726,19 @@ fn ensure_alone() -> Result<()> {
 }
 
 /// The wired "04 xx" channel of `role` among the modes `iface` matches: kb
-/// drives no other command family.
+/// drives no other command family, and no keyboard nobody has tried: it has
+/// no lock and no backup, and its screen commands know one screen size.
 fn ff13_channel(
     models: &'static [kb_devices::Model],
     iface: &HidInterface,
     role: InterfaceRole,
 ) -> Option<InterfaceMatch<'static>> {
-    match_interfaces(models, &probe(iface))
-        .into_iter()
-        .find(|m| m.protocol == Protocol::SonixFf13 && m.role == role && m.mode.kind == kb_devices::ConnectionKind::Usb)
+    match_interfaces(models, &probe(iface)).into_iter().find(|m| {
+        m.model.tested()
+            && m.protocol == Protocol::SonixFf13
+            && m.role == role
+            && m.mode.kind == kb_devices::ConnectionKind::Usb
+    })
 }
 
 /// Why kb refuses a keyboard of AJAZZ's "AA" command family.

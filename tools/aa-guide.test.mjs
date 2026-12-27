@@ -491,13 +491,33 @@ const F75 = {
   modelId: "family-0c45-800a-aula-f75max",
   model: "AULA F75Max",
   firmware: "1.09",
-  steps: stepsFor("family-0c45-800a-aula-f75max", ["lighting", "clock"]),
+  steps: stepsFor("family-0c45-800a-aula-f75max", ["lighting", "clock"], "sonix-ff13"),
 };
+
+test("a keyboard has the steps of what it offers", () => {
+  const all = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"];
+  assert.equal(stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa"), GUIDE_STEPS, "everything: every step, as before");
+  const without = (...f) => all.filter((x) => !f.includes(x));
+  assert.deepEqual(
+    stepsFor("aula-f75-max", all, "sonix-ff13"),
+    GUIDE_STEPS.filter((s) => s !== "restore"),
+    "no keyboard backups in the 04 xx family",
+  );
+  assert.deepEqual(
+    stepsFor("board-x", without("screen", "clock"), "ajazz-aa"),
+    ["prepare", "effect", "live", "perKey", "keymap", "macros", "restore"],
+    "no screen",
+  );
+  assert.deepEqual(
+    stepsFor("board-x", without("keymap", "macros"), "ajazz-aa"),
+    ["prepare", "effect", "live", "perKey", "screen", "clock"],
+    "magnetic switches: no keys, and no backup put back",
+  );
+});
 
 test("a keyboard without a model file has only the steps it offers", () => {
   assert.deepEqual(F75.steps, ["prepare", "effect", "clock"]);
-  assert.deepEqual(stepsFor(F75.modelId, ["lighting"]), ["prepare", "effect"]);
-  assert.equal(stepsFor("ajazz-ak980-v2-pro", ["lighting"]), GUIDE_STEPS, "a model file: every step, as before");
+  assert.deepEqual(stepsFor(F75.modelId, ["lighting"], "sonix-ff13"), ["prepare", "effect"]);
   assert.equal(stepsOf(emptyProgress()), GUIDE_STEPS);
 
   let p = progressFor(emptyProgress(), F75);

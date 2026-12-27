@@ -62,4 +62,10 @@ fingerprint: string,
 /**
  * The keyboards it may be, when its name does not say which.
  */
-choices: Array<KeyboardChoice>, };
+choices: Array<KeyboardChoice>, 
+/**
+ * The name Keymotion knows it by, when it only waits: nobody has tried
+ * it, and the keyboard beside it on the cable is one Keymotion was
+ * tried on. Unplugged, that one makes room.
+ */
+waiting: string | null, };

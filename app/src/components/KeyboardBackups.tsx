@@ -27,7 +27,7 @@ import {
 } from "../lib/aa";
 import { keptKeys, keptWhy, restoredParts, restoreHeldBy, type KeptWhy, type RestoredPart } from "../lib/aaText";
 import { inlineError, type InlineError } from "../lib/errors";
-import { featureUntested } from "../lib/features";
+import { featureReason, featureUntested } from "../lib/features";
 import { intlTag, useT, type MessageKey } from "../lib/i18n";
 import { useCornerRight } from "../lib/aaGuide";
 import { useApp } from "../lib/store";
@@ -79,7 +79,8 @@ export function KeyboardBackups({ kb }: { kb: KeyboardInfo }) {
   const held = restoreHeldBy(writeBlock(kb, t), uploading);
   // A model nobody tried: restoring waits for the test guide's step (or
   // its offer after a step that went wrong), like every other write.
-  const untried = featureUntested(kb, "backup.restore") ? t("trial.lock.short") : null;
+  const never = featureReason(kb, "backup.restore") === "unsupported" ? t("lack.keys.title") : null;
+  const untried = never ?? (featureUntested(kb, "backup.restore") ? t("trial.lock.short") : null);
   const blocked = untried ?? (held === "read-only" ? writeBlock(kb, t) : held === "upload" ? t("aa.bk.uploadBusy") : null);
 
   // On screen: the outcome shows here, not over the page.

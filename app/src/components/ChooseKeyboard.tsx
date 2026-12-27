@@ -8,13 +8,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { KeyboardChoice } from "../bindings/KeyboardChoice";
 import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
-import { closeChoose, onNumpad, openChoose, pressed, useChoose, WINDOW_KEYS } from "../lib/choose";
+import { CAPS, closeChoose, onNumpad, openChoose, pressed, RIGHT_CTRL, useChoose, WINDOW_KEYS } from "../lib/choose";
 import { useHoldPage, useReturnFocus } from "../lib/focus";
 import { hidFromCode } from "../lib/hidCodes";
-import { useT, type MessageKey } from "../lib/i18n";
+import { useT, type MessageKey, type Translate } from "../lib/i18n";
 import { chooseKeyboard } from "../lib/ipc";
 import { sendUnknownDetails } from "./CatchCards";
 import { KeyboardView } from "./KeyboardView";
+
+/** What a card says about the choices it offers. */
+export const chooseLine = (t: Translate, count: number) => (count > 1 ? t("choose.card", { count }) : t("choose.cardSingle"));
 
 /** Opens the window, on every card of a keyboard with choices. */
 export function ChooseButton({ k, primary }: { k: UnsupportedKeyboard | null; primary?: boolean }) {
@@ -162,6 +165,7 @@ function Pick({
             const about = [
               t("choose.keys", { count: c.keyCount }),
               c.screen ? t("choose.screen", { width: c.screen.width, height: c.screen.height }) : t("choose.noScreen"),
+              ...(c.magnetic ? [t("choose.magnetic")] : []),
             ].join(" · ");
             return (
               <label
@@ -218,15 +222,22 @@ function Press({ k, choice, back, done }: { k: UnsupportedKeyboard; choice: Keyb
   const t = useT();
   const [at, setAt] = useState(0);
   const [lit, setLit] = useState<Set<number>>(new Set());
-  // The keys asked for that were pressed; the rest did not light.
+  // The keys asked for that were pressed, and those that did not light.
   const [seen, setSeen] = useState(0);
+  const [unlit, setUnlit] = useState(0);
+  // The user has a key this keyboard doesn't: theirs is another one.
+  const [other, setOther] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const asked = choice.ask[at];
-  const over = asked === undefined;
+  // After its own keys, the ones it doesn't have: a bigger keyboard has all
+  // of its keys too.
+  const lacked = asked === undefined ? choice.lacks[at - choice.ask.length] : undefined;
+  const over = other || (asked === undefined && lacked === undefined);
+  const fits = !other && seen > 0 && unlit < 2;
 
   useEffect(() => {
-    if (over) return;
+    if (asked === undefined) return;
     const onKey = (e: KeyboardEvent) => {
       if (WINDOW_KEYS.has(e.code)) return;
       // Not the app's or the window's shortcut now: a key of the drawing.
@@ -245,11 +256,11 @@ function Press({ k, choice, back, done }: { k: UnsupportedKeyboard; choice: Keyb
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [choice, asked, over, t]);
+  }, [choice, asked, t]);
 
   const name = (hid: number) => {
-    const key = choice.geometry.keys.find((g) => g.hid === hid)?.label ?? "";
-    return onNumpad(hid) ? t("choose.key.numpad", { key }) : key;
+    const key = choice.geometry.keys.find((g) => g.hid === hid)?.label ?? CAPS[hid] ?? "";
+    return onNumpad(hid) ? t("choose.key.numpad", { key }) : hid === RIGHT_CTRL ? t("choose.key.right", { key }) : key;
   };
   const confirm = async () => {
     setSaving(true);
@@ -263,15 +274,23 @@ function Press({ k, choice, back, done }: { k: UnsupportedKeyboard; choice: Keyb
     }
   };
 
+  const [head, body] = other
+    ? [t("choose.other"), t("choose.other.body")]
+    : asked !== undefined
+      ? [t("choose.press", { key: name(asked) }), t("choose.press.body", { n: at + 1, total: choice.ask.length })]
+      : lacked !== undefined
+        ? [t("choose.have", { key: name(lacked) }), t("choose.have.body")]
+        : fits
+          ? [t("choose.fits"), t("choose.fits.body")]
+          : [t("choose.unsure"), t("choose.unsure.body")];
+
   return (
     <>
       <div role="status" className="flex flex-col gap-1">
-        <p className="text-[15px] font-semibold" data-choose-ask={asked ?? "over"}>
-          {over ? t(seen > 0 ? "choose.fits" : "choose.unsure") : t("choose.press", { key: name(asked) })}
+        <p className="text-[15px] font-semibold" data-choose-ask={other ? "other" : (asked ?? lacked ?? "over")}>
+          {head}
         </p>
-        <p className="text-[13px] leading-relaxed text-ink-2">
-          {note ?? (over ? t(seen > 0 ? "choose.fits.body" : "choose.unsure.body") : t("choose.press.body", { n: at + 1, total: choice.ask.length }))}
-        </p>
+        <p className="text-[13px] leading-relaxed text-ink-2">{note ?? body}</p>
       </div>
       <Drawing choice={choice} lit={lit} />
       <div className="flex flex-wrap justify-end gap-2">
@@ -279,11 +298,20 @@ function Press({ k, choice, back, done }: { k: UnsupportedKeyboard; choice: Keyb
           <ArrowLeft size={14} aria-hidden /> {t("choose.back")}
         </button>
         {over ? (
-          seen > 0 && (
+          fits && (
             <button type="button" className="btn-primary" disabled={saving} onClick={() => void confirm()} data-choose-confirm>
               {t("choose.confirm")}
             </button>
           )
+        ) : lacked !== undefined ? (
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setOther(true)} data-choose-have-yes>
+              {t("choose.have.yes")}
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => setAt((n) => n + 1)} data-choose-have-no>
+              {t("choose.have.no")}
+            </button>
+          </>
         ) : (
           <>
             <button
@@ -291,6 +319,7 @@ function Press({ k, choice, back, done }: { k: UnsupportedKeyboard; choice: Keyb
               className="btn-subtle"
               onClick={() => {
                 setNote(null);
+                setUnlit((n) => n + 1);
                 setAt((n) => n + 1);
               }}
               data-choose-notlit

@@ -20,7 +20,7 @@
 //! no lock: the "untested firmware" question of each session stays, and
 //! the same guide only collects results.
 
-use kb_devices::{ConnectionKind, ModeSpec, Model};
+use kb_devices::{Capability, ConnectionKind, ModeSpec, Model};
 use kb_features::{FeatureId, UnlockStep, REGISTRY};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -130,7 +130,34 @@ impl StepAnswer {
     }
 }
 
+/// Most keyboards whose answers a backup brings in.
+const MAX_KEYBOARDS: usize = 200;
+
+/// Whether `key` is one [`key`] makes for a keyboard the app knows, or for
+/// one without a model file.
+fn known_key(key: &str) -> bool {
+    let Some((id, firmware)) = key.rsplit_once('@') else { return false };
+    let version = firmware == "-"
+        || (firmware.len() <= 8
+            && firmware.contains('.')
+            && firmware.bytes().all(|b| b.is_ascii_hexdigit() || b == b'.'));
+    version
+        && (kb_devices::family::protocol_of(id).is_some()
+            || kb_devices::catalogue().is_ok_and(|models| models.iter().any(|m| m.id == id)))
+}
+
 impl Trials {
+    /// Only the keyboards that can exist, and not without end: a backup file
+    /// may come from anyone.
+    pub fn keep_known(&mut self) {
+        let mut left = MAX_KEYBOARDS;
+        self.keyboards.retain(|key, _| {
+            let keep = left > 0 && known_key(key);
+            left -= usize::from(keep);
+            keep
+        });
+    }
+
     pub fn load(dir: &Path) -> Self {
         crate::settings::load(dir, FILE, VERSION).unwrap_or_default()
     }
@@ -197,7 +224,20 @@ pub fn open_steps(standing: Standing, mode: &ModeSpec, kept: Option<&KeyboardTri
     if let Some(t) = kept {
         open.extend(t.unlocked.iter().copied());
     }
+    open.retain(|&step| offered(mode, step));
     open
+}
+
+/// Whether a keyboard nobody tried has something `step` writes. On magnetic
+/// switches the key tables hold more than assignments, so neither they nor a
+/// backup, which puts every table back, is ever written; whatever was
+/// answered or brought in from a backup file.
+pub fn offered(mode: &ModeSpec, step: UnlockStep) -> bool {
+    let has = |c: &Capability| mode.capabilities.contains(c);
+    match step {
+        UnlockStep::Restore => has(&Capability::Keymap) && has(&Capability::Macros),
+        _ => REGISTRY.iter().any(|s| s.guide_step == Some(step) && s.needs.as_ref().is_none_or(has)),
+    }
 }
 
 #[cfg(test)]
@@ -226,6 +266,39 @@ mod tests {
         assert_eq!(standing(v2, &v2.modes[0], Some(0x0129)), Standing::Untested);
         assert_eq!(key("ajazz-ak980-v2-pro", Some(0x0129)), "ajazz-ak980-v2-pro@1.29");
         assert_eq!(key("x", None), "x@-");
+    }
+
+    #[test]
+    fn a_backup_brings_only_keyboards_that_can_exist() {
+        let mut t = Trials::default();
+        let kept = [key("ajazz-ak980-v2-pro", Some(0x0129)), key("family-0c45-800a-a-board", None)];
+        let made_up = ["nobody@1.29", "ajazz-ak980-v2-pro", "ajazz-ak980-v2-pro@../x", "family-x@1.00", "@1.00"];
+        for k in kept.iter().map(String::as_str).chain(made_up) {
+            t.keyboards.insert(k.to_string(), KeyboardTrial::default());
+        }
+        t.keep_known();
+        assert_eq!(t.keyboards.keys().cloned().collect::<Vec<_>>(), kept);
+        for n in 0..500 {
+            t.keyboards.insert(key("ajazz-ak980-v2-pro", Some(n)), KeyboardTrial::default());
+        }
+        t.keep_known();
+        assert_eq!(t.keyboards.len(), MAX_KEYBOARDS);
+    }
+
+    #[test]
+    fn keys_of_magnetic_switches_never_open() {
+        let magnetic = |m: &&Model| {
+            m.id.starts_with("board-") && !m.modes.iter().any(|q| q.capabilities.contains(&Capability::Keymap))
+        };
+        let m = models().iter().find(magnetic).expect("a magnetic keyboard on the list");
+        let all = KeyboardTrial { unlocked: UnlockStep::ALL.iter().copied().collect(), ..KeyboardTrial::default() };
+        let open = open_steps(Standing::Untested, &m.modes[0], Some(&all));
+        for step in [UnlockStep::Keymap, UnlockStep::Macros, UnlockStep::Restore] {
+            assert!(!open.contains(&step) && !offered(&m.modes[0], step), "{step:?}");
+        }
+        assert!(open.contains(&UnlockStep::Effect) && open.contains(&UnlockStep::PerKey));
+        let v2 = &model("ajazz-ak980-v2-pro").modes[0];
+        assert!(UnlockStep::ALL.iter().all(|&step| offered(v2, step)));
     }
 
     #[test]

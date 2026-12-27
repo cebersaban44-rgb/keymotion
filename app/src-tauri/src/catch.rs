@@ -228,6 +228,11 @@ pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -
         } else if info.connection != Connection::Usb && spec.writes_anything() {
             return Some(Reason::Connection);
         }
+        // A backup puts the key tables back: never on a keyboard whose keys
+        // are not written (trial.rs `offered`).
+        if id == FeatureId::BackupRestore && !(offered(Feature::Keymap) && offered(Feature::Macros)) {
+            return Some(Reason::Unsupported);
+        }
         // Live lights and the mirror work key by key: without the key layout
         // (a keyboard known only by its command family) there is nothing to
         // draw on.
@@ -310,6 +315,7 @@ mod tests {
             collections: vec![(0x0001, 0x0006, -1), (0xFF68, 0x0061, -1), (0xFF67, 0x0061, -1)],
             paths: vec!["a".into(), "b".into(), "c".into()],
             family: false,
+            waiting: None,
         }
     }
 

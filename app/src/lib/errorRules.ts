@@ -88,6 +88,10 @@ const RULES: Rule[] = [
   [/would replace the keyboard's clock page; not acknowledged/i, "err.clockPage"],
   [/not with the keyboard simulator/i, "err.sim.start"],
   // Writes refused before anything was sent (device.rs `WriteBlock`).
+  // A picture for another keyboard's screen, or longer than this one takes
+  // (device.rs `upload_screen_now`).
+  [/picture is for a screen of another size/i, "err.screen.otherSize"],
+  [/picture has more frames than this keyboard takes/i, "err.screen.tooMany"],
   [/more than one keyboard on the usb cable/i, "err.several"],
   [/paused remotely for now/i, "err.paused"],
   // A model nobody tried: this way of writing waits for the test guide

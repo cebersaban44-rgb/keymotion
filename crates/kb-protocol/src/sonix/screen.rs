@@ -68,6 +68,11 @@ impl Panel {
         Some(Self { width, height })
     }
 
+    /// Width and height.
+    pub const fn size(self) -> (usize, usize) {
+        (self.width, self.height)
+    }
+
     pub const fn pixels(self) -> usize {
         self.width * self.height
     }

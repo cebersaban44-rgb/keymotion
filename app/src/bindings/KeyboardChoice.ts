@@ -8,7 +8,17 @@ import type { ScreenInfo } from "./ScreenInfo";
  */
 export type KeyboardChoice = { modelId: string, name: string, keyCount: number, screen: ScreenInfo | null, geometry: GeometryInfo, 
 /**
+ * Its switches are magnetic, as far as its maker's driver tells.
+ */
+magnetic: boolean, 
+/**
  * HID usages of the keys that tell it from the other choices, the most
  * telling first; the user presses them before it is taken.
  */
-ask: Array<number>, };
+ask: Array<number>, 
+/**
+ * HID usages of keys it doesn't have and another choice, or a bigger
+ * keyboard, does: a user whose keyboard has one of them has another
+ * keyboard.
+ */
+lacks: Array<number>, };

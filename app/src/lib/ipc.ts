@@ -851,6 +851,7 @@ export function mockUnsupported(id: string, name: string | null, more: Partial<U
     identityFailed: false,
     fingerprint: "0".repeat(64),
     choices: [],
+    waiting: null,
     ...more,
   };
 }
@@ -887,17 +888,19 @@ const MOCK_FAMILY: UnsupportedKeyboard[] = [
  *  two it may be; `?mock=family&choose`: the same for one whose light
  *  effects work already; `&one`: a single one. */
 const mockChoices = (): KeyboardChoice[] => {
-  const choice = (modelId: string, name: string, geometry: GeometryInfo, screen: [number, number] | null, ask: number[]): KeyboardChoice => ({
+  const choice = (modelId: string, name: string, geometry: GeometryInfo, screen: [number, number] | null, ask: number[], lacks: number[]): KeyboardChoice => ({
     modelId,
     name,
     keyCount: geometry.keys.length,
     screen: screen && { width: screen[0], height: screen[1], verified: false },
     geometry,
+    magnetic: false,
     ask,
+    lacks,
   });
   const all = [
-    choice("choice-large", "Womier M90", ak980Geometry as GeometryInfo, [160, 96], [0x58, 0x5b, 0x57]),
-    choice("choice-small", "Womier SK80 PRO", f75Geometry as GeometryInfo, [128, 128], [0x4d, 0x4e, 0x4b]),
+    choice("choice-large", "Womier M90", ak980Geometry as GeometryInfo, [160, 96], [0x58, 0x5b, 0x57], []),
+    choice("choice-small", "Womier SK80 PRO", f75Geometry as GeometryInfo, [128, 128], [0x4d, 0x4e, 0x4b], [0x58, 0xe4]),
   ];
   return new URLSearchParams(location.search).has("one") ? all.slice(0, 1) : all;
 };
@@ -1893,10 +1896,14 @@ function mockKeyboardsBare(): KeyboardInfo[] {
     ];
   }
   // `?mock=listed`: a keyboard with another screen (AULA F75 Max, 128×128;
-  // `&panel=160x96` for another size).
+  // `&panel=160x96` for another size; `&noscreen`: one without a screen;
+  // `&magnetic`: one whose keys are left alone).
   if (mode === "listed") {
     const [width, height] = (new URLSearchParams(location.search).get("panel") ?? "128x128").split("x").map(Number) as [number, number];
-    const features: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
+    const query = new URLSearchParams(location.search);
+    const without: string[] = [...(query.has("noscreen") ? ["screen", "clock"] : []), ...(query.has("magnetic") ? ["keymap", "macros"] : [])];
+    const every: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
+    const features = every.filter((f) => !without.includes(f));
     return [
       {
         key: "aula-f75-max:Usb",
@@ -1912,7 +1919,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         keyCount: 80,
         hasKnob: true,
         hasSideLight: false,
-        screen: { width, height, verified: false },
+        screen: query.has("noscreen") ? null : { width, height, verified: false },
         connection: "usb",
         product: "AULA F75Max",
         firmware: "1.10",

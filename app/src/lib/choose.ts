@@ -27,5 +27,32 @@ export function pressed(choice: KeyboardChoice, asked: number | undefined, hid: 
 /** Keys that work the window itself while it waits for a key press. */
 export const WINDOW_KEYS = new Set(["Escape", "Tab", "Enter", "Space"]);
 
+/** Caps of the keys the window may ask about (kb-devices choices.rs `ASK`),
+ *  for one the drawing doesn't have. */
+export const CAPS: Record<number, string> = {
+  0x58: "Enter",
+  0x5b: "3",
+  0x57: "+",
+  0x49: "Ins",
+  0x4d: "End",
+  0x4a: "Home",
+  0x4e: "PgDn",
+  0x4b: "PgUp",
+  0x4c: "Del",
+  0x43: "F10",
+  0x3d: "F4",
+  0x64: "<",
+  0xe4: "Ctrl",
+  0x52: "↑",
+  0x4f: "→",
+  0x35: "`",
+  0x31: "\\",
+  0x2d: "-",
+  0x1d: "Z",
+};
+
+/** The right one of a pair whose caps say the same. */
+export const RIGHT_CTRL = 0xe4;
+
 /** On the number pad, where a cap says the same as another key's. */
 export const onNumpad = (hid: number) => hid >= 0x53 && hid <= 0x63;

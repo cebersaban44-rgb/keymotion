@@ -467,7 +467,7 @@ impl LiveHandle {
 
     /// [`Self::submit`]'s work: the waiting card this one replaced, if any.
     fn put(&self, anim: ScreenAnimation, source: &str, name: &str) -> Result<Option<LiveItem>, String> {
-        let content = crate::screen_lib::content_id(&kb_protocol::sonix::screen::blob_unpadded(&anim));
+        let content = crate::screen_lib::content_id(&anim);
         {
             let lib = self.library.lock().map_err(|_| "screen library unavailable")?;
             if !lib.live().enabled {

@@ -46,17 +46,28 @@ export const unlocks = (s: GuideStep): s is UnlockingStep => (UNLOCK_STEPS as re
 export const FAMILY_ID = "family-";
 export const isFamily = (modelId: string) => modelId.startsWith(FAMILY_ID);
 
-/** The steps for a keyboard: all of them, or, without a model file, only
- *  what it offers (`features`): the effects, and the clock with a screen.
- *  Nothing of its keys is written, so there is nothing to back up. */
-export function stepsFor(modelId: string, features: readonly string[]): readonly GuideStep[] {
-  if (!isFamily(modelId)) return GUIDE_STEPS;
-  const offered: Partial<Record<GuideStep, boolean>> = {
+/** The steps for a keyboard: those of what it offers (`features`). No
+ *  screen, no picture and no clock; magnetic switches, no keys and macros,
+ *  and no backup put back, which would write them (trial.rs `offered`); no
+ *  model file, no lights key by key. Keymotion keeps backups of "AA"
+ *  keyboards only. */
+export function stepsFor(modelId: string, features: readonly string[], protocol: string): readonly GuideStep[] {
+  const has = (f: string) => features.includes(f);
+  const drawn = !isFamily(modelId);
+  const keys = has("keymap") && has("macros");
+  const offered: Record<GuideStep, boolean> = {
     prepare: true,
-    effect: features.includes("lighting"),
-    clock: features.includes("clock"),
+    effect: has("lighting"),
+    live: has("lighting") && drawn,
+    perKey: has("per-key-rgb") && drawn,
+    keymap: has("keymap"),
+    macros: has("macros"),
+    screen: has("screen"),
+    clock: has("clock"),
+    restore: protocol === "ajazz-aa" && keys,
   };
-  return GUIDE_STEPS.filter((s) => offered[s]);
+  const steps = GUIDE_STEPS.filter((s) => offered[s]);
+  return steps.length === GUIDE_STEPS.length ? GUIDE_STEPS : steps;
 }
 
 /** A step's answer. */

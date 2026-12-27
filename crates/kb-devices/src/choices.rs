@@ -50,11 +50,22 @@ pub fn matches(m: &Model, vid: u16, pid: u16, product: Option<&str>) -> bool {
             .any(|q| (q.vid, q.pid) == (vid, pid) && q.product_is.iter().any(|p| product_key(Some(p)) == name))
 }
 
-/// `probe` as a collection of `m`, which the user said their keyboard is.
-/// Like a match by name, it says nothing about the channels' layout: the
-/// caller checks it before the keyboard is driven.
-pub fn match_chosen<'m>(m: &'m Model, probe: &InterfaceProbe<'_>) -> Option<InterfaceMatch<'m>> {
-    if probe.bus != Bus::Usb || !matches(m, probe.vid, probe.pid, probe.product) {
+/// What the user said: the keyboard with these ids is a `model`.
+#[derive(Debug, Clone, Copy)]
+pub struct Pick {
+    pub model: &'static Model,
+    pub vid: u16,
+    pub pid: u16,
+}
+
+/// `probe` as a collection of the keyboard the user picked. Like a match by
+/// name, it says nothing about the channels' layout: the caller checks it
+/// before the keyboard is driven. A pick says nothing about the model's
+/// other ids: the keyboard there may be another one.
+pub fn match_chosen(pick: Pick, probe: &InterfaceProbe<'_>) -> Option<InterfaceMatch<'static>> {
+    let m = pick.model;
+    let ids = (pick.vid, pick.pid) == (probe.vid, probe.pid);
+    if !ids || probe.bus != Bus::Usb || !matches(m, probe.vid, probe.pid, probe.product) {
         return None;
     }
     let mode = m.modes.iter().find(|q| q.kind == ConnectionKind::Usb && (q.vid, q.pid) == (probe.vid, probe.pid))?;
@@ -68,17 +79,60 @@ pub fn match_chosen<'m>(m: &'m Model, probe: &InterfaceProbe<'_>) -> Option<Inte
 const ASK: &[u8] =
     &[0x58, 0x5B, 0x57, 0x49, 0x4D, 0x4A, 0x4E, 0x4B, 0x4C, 0x43, 0x3D, 0x64, 0xE4, 0x52, 0x4F, 0x35, 0x31, 0x2D, 0x1D];
 
-/// Up to three keys (HID usages) of `m` that tell it from `others`: first
-/// the ones most of them lack.
+fn has(m: &Model, hid: u8) -> bool {
+    m.geometry.as_ref().is_some_and(|g| g.keys.iter().any(|k| k.hid == hid))
+}
+
+/// Up to `most` of [`ASK`] that `m` has (`owned`) or lacks, each the one
+/// that rules out most of `left`, which keeps those not told apart.
+fn sorting_keys(m: &Model, left: &mut Vec<&Model>, owned: bool, most: usize) -> Vec<u8> {
+    let mut keys = Vec::new();
+    while keys.len() < most {
+        let ruled_out = |hid: u8| left.iter().filter(|o| has(o, hid) != owned).count();
+        let best = ASK
+            .iter()
+            .copied()
+            .filter(|&hid| has(m, hid) == owned && !keys.contains(&hid) && ruled_out(hid) > 0)
+            // `max_by_key` keeps the last of equals: ours is the first.
+            .rev()
+            .max_by_key(|&hid| ruled_out(hid));
+        let Some(hid) = best else { break };
+        left.retain(|o| has(o, hid) == owned);
+        keys.push(hid);
+    }
+    keys
+}
+
+/// Up to three keys (HID usages) of `m` to press: first those that tell it
+/// from `others`, then the ones worth asking about anyway.
 pub fn telling_keys(m: &Model, others: &[&Model]) -> Vec<u8> {
-    let has = |m: &Model, hid: u8| m.geometry.as_ref().is_some_and(|g| g.keys.iter().any(|k| k.hid == hid));
-    let mut keys: Vec<(usize, u8)> = ASK
-        .iter()
-        .filter(|&&hid| has(m, hid))
-        .map(|&hid| (others.iter().filter(|o| o.id != m.id && !has(o, hid)).count(), hid))
-        .collect();
-    keys.sort_by_key(|&(lacking, _)| std::cmp::Reverse(lacking));
-    keys.into_iter().take(3).map(|(_, hid)| hid).collect()
+    let mut left: Vec<&Model> = others.iter().copied().filter(|o| o.id != m.id).collect();
+    let mut keys = sorting_keys(m, &mut left, true, 3);
+    for &hid in ASK {
+        if keys.len() < 3 && has(m, hid) && !keys.contains(&hid) {
+            keys.push(hid);
+        }
+    }
+    keys
+}
+
+/// What bigger keyboards have: the number pad, the function row, the keys
+/// above the arrows, the arrows.
+const BIGGER: [u8; 4] = [0x58, 0x43, 0x4E, 0x52];
+
+/// Up to two keys `m` lacks: pressing its keys says nothing about a
+/// keyboard that has all of them and more. First those of the `others` its
+/// own keys do not rule out, then what a bigger keyboard would have.
+pub fn missing_keys(m: &Model, others: &[&Model]) -> Vec<u8> {
+    let mut left: Vec<&Model> = others.iter().copied().filter(|o| o.id != m.id).collect();
+    sorting_keys(m, &mut left, true, 3);
+    let mut keys = sorting_keys(m, &mut left, false, 2);
+    for hid in BIGGER {
+        if keys.len() < 2 && !has(m, hid) && !keys.contains(&hid) {
+            keys.push(hid);
+        }
+    }
+    keys
 }
 
 #[cfg(test)]
@@ -115,15 +169,18 @@ mod tests {
             assert!(m.id.starts_with("choice-") && !m.tested() && m.geometry.is_some(), "{}", m.id);
             for mode in &m.modes {
                 let product = mode.product_is.first().map(String::as_str);
+                let pick = Pick { model: m, vid: mode.vid, pid: mode.pid };
                 for page in [mode.command_usage_page.unwrap(), 0x0001] {
                     let probe = probe(mode.vid, mode.pid, page, product);
                     assert!(match_interfaces(models, &probe).iter().all(|f| !f.model.by_choice), "{}", m.id);
                     // Picked, it is this one.
-                    let picked = match_chosen(m, &probe).unwrap_or_else(|| panic!("{}: {product:?}", m.id));
+                    let picked = match_chosen(pick, &probe).unwrap_or_else(|| panic!("{}: {product:?}", m.id));
                     assert_eq!(picked.model.id, m.id);
                     assert_eq!(picked.role == InterfaceRole::Command, page != 0x0001);
                 }
-                assert!(match_chosen(m, &probe(mode.vid, mode.pid, 0xFF13, Some("Another keyboard"))).is_none());
+                assert!(match_chosen(pick, &probe(mode.vid, mode.pid, 0xFF13, Some("Another keyboard"))).is_none());
+                let elsewhere = Pick { pid: mode.pid ^ 1, ..pick };
+                assert!(match_chosen(elsewhere, &probe(mode.vid, mode.pid, 0xFF13, product)).is_none(), "{}", m.id);
             }
         }
     }
@@ -133,7 +190,8 @@ mod tests {
     fn a_sonix_board_without_a_name_is_nobodys_to_pick() {
         for m in catalogue().unwrap().iter().filter(|m| m.by_choice) {
             for mode in m.modes.iter().filter(|q| q.vid == SONIX_VID) {
-                assert!(match_chosen(m, &probe(SONIX_VID, mode.pid, 0xFF13, None)).is_none(), "{}", m.id);
+                let pick = Pick { model: m, vid: SONIX_VID, pid: mode.pid };
+                assert!(match_chosen(pick, &probe(SONIX_VID, mode.pid, 0xFF13, None)).is_none(), "{}", m.id);
             }
         }
         assert_eq!(names(0x05AC, 0x024F, None).len(), 2, "the AC100 MAX, with a screen and without");
@@ -150,5 +208,29 @@ mod tests {
         }
         let m90 = all.iter().find(|m| m.name == "Womier M90").unwrap();
         assert_eq!(telling_keys(m90, &all), [0x58, 0x5B, 0x57], "the number pad only it has");
+        // The WK60 has no key the others lack: they have keys it lacks.
+        let wk60 = all.iter().find(|m| m.name == "Womier WK60").unwrap();
+        let lacks = missing_keys(wk60, &all);
+        assert!(!lacks.is_empty() && lacks.iter().all(|&hid| !has(wk60, hid)), "{lacks:02X?}");
+    }
+
+    /// The answers leave one keyboard, or keyboards whose keys are the same
+    /// but for a few the user sees in the drawing.
+    #[test]
+    fn the_answers_leave_no_keyboard_with_other_keys() {
+        for m in catalogue().unwrap().iter().filter(|m| m.by_choice) {
+            for mode in &m.modes {
+                let product = mode.product_is.first().map(String::as_str);
+                let all = of(mode.vid, mode.pid, product, |page| Some(page) == mode.command_usage_page);
+                let (ask, lacks) = (telling_keys(m, &all), missing_keys(m, &all));
+                assert!(ask.iter().all(|&h| has(m, h)) && lacks.iter().all(|&h| !has(m, h)), "{}", m.id);
+                assert!(ask.len() == 3 && lacks.len() <= 2, "{}", m.id);
+                let left = |o: &&&Model| ask.iter().all(|&h| has(o, h)) && !lacks.iter().any(|&h| has(o, h));
+                for o in all.iter().filter(left) {
+                    let count = |m: &Model| m.geometry.as_ref().unwrap().keys.len();
+                    assert!(count(o).abs_diff(count(m)) <= 2, "{} or {}", m.id, o.id);
+                }
+            }
+        }
     }
 }

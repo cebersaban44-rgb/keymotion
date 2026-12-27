@@ -6,7 +6,7 @@
 //! same about itself would be taken for this one too, which is why the
 //! choice is shown there.
 
-use kb_devices::{choices, Model};
+use kb_devices::choices::{self, Pick};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -51,15 +51,17 @@ impl Choices {
         self.keyboards.len() != before
     }
 
-    /// The models chosen. One the list no longer has, or that is not a
-    /// choice for that keyboard any more, is left out: it is asked again.
-    pub fn models(&self) -> Vec<&'static Model> {
+    /// What was chosen, for which ids. A model the list no longer has, or
+    /// that is not a choice for that keyboard any more, is left out: it is
+    /// asked again.
+    pub fn picks(&self) -> Vec<Pick> {
         self.keyboards
             .iter()
             .filter_map(|(k, id)| {
                 let m = choices::model(id)?;
                 let mut names = m.modes.iter().flat_map(|q| q.product_is.iter().map(move |p| (q.vid, q.pid, p)));
-                names.any(|(vid, pid, p)| key(vid, pid, Some(p)) == *k).then_some(m)
+                let (vid, pid, _) = names.find(|&(vid, pid, p)| key(vid, pid, Some(p)) == *k)?;
+                Some(Pick { model: m, vid, pid })
             })
             .collect()
     }
@@ -81,19 +83,23 @@ mod tests {
         let mut c = Choices::default();
         c.choose(0x05AC, 0x024F, NAME, womier("Womier M90")).unwrap();
         c.choose(0x05AC, 0x024F, Some(" gaming keyboard"), womier("Womier WK60")).unwrap();
-        assert_eq!(c.models().iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["Womier WK60"], "the last one");
+        assert_eq!(
+            c.picks().iter().map(|p| p.model.name.as_str()).collect::<Vec<_>>(),
+            ["Womier WK60"],
+            "the last one"
+        );
         // Another keyboard's, one that is known by its name, and none.
         assert!(c.choose(0x0C45, 0x8009, NAME, womier("Womier WK60")).is_err());
         assert!(c.choose(0x0C45, 0x8009, Some("SONiX AK980 PRO"), "ajazz-ak980-pro").is_err());
         assert!(c.choose(0x05AC, 0x024F, NAME, "choice-nobody").is_err());
-        assert_eq!(c.models().len(), 1);
+        assert_eq!(c.picks().len(), 1);
         assert!(!c.forget("choice-nobody"));
-        assert!(c.forget(womier("Womier WK60")) && c.models().is_empty());
+        assert!(c.forget(womier("Womier WK60")) && c.picks().is_empty());
     }
 
     #[test]
     fn a_choice_that_makes_no_sense_any_more_is_left_out() {
-        let read = |json: &str| serde_json::from_str::<Choices>(json).unwrap().models().len();
+        let read = |json: &str| serde_json::from_str::<Choices>(json).unwrap().picks().len();
         assert_eq!(read(r#"{"keyboards":{"05AC:024F/gaming keyboard":"choice-gone"}}"#), 0);
         assert_eq!(read(r#"{"keyboards":{"05AC:024F/gaming keyboard":"ajazz-ak980-pro"}}"#), 0);
         let other = format!(r#"{{"keyboards":{{"0C45:8009/usb keyboard":"{}"}}}}"#, womier("Womier M90"));

@@ -353,13 +353,15 @@ export function useGuideFollow() {
   const model = on?.modelName ?? null;
   const firmware = on?.firmware?.trim() ?? "";
   const features = on?.features.join() ?? "";
+  const protocol = on?.protocol ?? "";
   useEffect(() => {
     if (!modelId || !model || !firmware) return;
     const now = useGuide.getState().book;
-    const steps = isFamily(modelId) ? { steps: stepsFor(modelId, features.split(",")) } : {};
+    const own = stepsFor(modelId, features.split(","), protocol);
+    const steps = own === GUIDE_STEPS ? {} : { steps: own };
     const next = bookFor(now, { modelId, model, firmware, ...steps });
     if (next !== now) setBook(next);
-  }, [modelId, model, firmware, features]);
+  }, [modelId, model, firmware, features, protocol]);
   const open = useGuide((s) => s.open);
   const since = useGuide((s) => s.openedAtMs);
   const trialKeyNow = on?.trial?.key ?? null;

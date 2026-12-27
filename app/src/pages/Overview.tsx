@@ -16,6 +16,7 @@ import { KeyboardView } from "../components/KeyboardView";
 import { KeyboardNotices } from "../components/KeyboardNotices";
 import { TrialCard } from "../components/TestGuide";
 import { FamilyNote } from "../components/FamilyNote";
+import { WaitingNote } from "../components/LackNote";
 import { useGuideInvite } from "../lib/aaGuide";
 import { hidFromCode } from "../lib/hidCodes";
 import { connectionKey, listOf, modelTitle, percent, useAgo, useT } from "../lib/i18n";
@@ -260,6 +261,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
           {kb.aaStatus && <KeyboardNotices kb={kb} />}
           <TrialCard kb={kb} />
           {!invited && <FamilyNote kb={kb} missing="overview" />}
+          <WaitingNote kb={kb} />
         </div>
       )}
 

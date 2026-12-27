@@ -778,6 +778,7 @@ export function ConfirmUpload({
   const clockAtRisk = !!state?.clockPageAtRisk;
   // AJAZZ's old official driver doesn't know an "AA" keyboard's firmware.
   const aa = useAaKeyboard();
+  const ak980 = isAk980(useActiveKeyboard()?.modelId ?? "");
   const [acking, setAcking] = useState(false);
   const [ackError, setAckError] = useState<InlineError | null>(null);
   const go = async () => {
@@ -838,8 +839,8 @@ export function ConfirmUpload({
               <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />
             )}
             <span className="flex flex-col gap-2">
-              {factory ? t("sc.confirm.factoryKept") : t(aa ? "sc.confirm.noFactory.aa" : "sc.confirm.noFactory")}
-              {!aa && <DriverBackup />}
+              {factory ? t("sc.confirm.factoryKept") : t(aa ? "sc.confirm.noFactory.aa" : ak980 ? "sc.confirm.noFactory" : "sc.confirm.noFactory.maker")}
+              {!aa && ak980 && <DriverBackup />}
             </span>
           </li>
           <li className="flex gap-2">

@@ -269,6 +269,29 @@ mod tests {
         }
     }
 
+    /// SONiX's 2.4 GHz receivers sit on `0C45:FExx`: the list is for the
+    /// cable, where such an id would be a keyboard that isn't there.
+    #[test]
+    fn no_receiver_is_on_the_list() {
+        for m in models().unwrap() {
+            assert!(m.modes.iter().all(|q| q.vid != 0x0C45 || q.pid >> 8 != 0xFE), "{}", m.id);
+        }
+    }
+
+    /// One name on one id for a keyboard with magnetic switches and one
+    /// without: whichever the user picks, its key tables are left alone.
+    #[test]
+    fn a_choice_that_may_be_magnetic_is_treated_as_magnetic() {
+        let keys = |m: &Model| m.modes[0].capabilities.contains(&Capability::Keymap);
+        let mut told: HashMap<(Protocol, u16, u16, String), bool> = HashMap::new();
+        for m in models().unwrap().iter().filter(|m| m.by_choice) {
+            for q in &m.modes {
+                let name = (m.protocol, q.vid, q.pid, q.product_is[0].to_lowercase());
+                assert_eq!(*told.entry(name).or_insert_with(|| keys(m)), keys(m), "{}", m.id);
+            }
+        }
+    }
+
     /// The rule against the keyboards whose screen and knob places are known.
     #[test]
     fn the_screen_and_the_knob_are_drawn_where_they_are() {

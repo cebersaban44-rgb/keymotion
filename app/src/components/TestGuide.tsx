@@ -51,7 +51,7 @@ import {
 } from "../lib/aaGuide";
 import { aaStatusOf } from "../lib/aa";
 import { sendUnknownDetails } from "./CatchCards";
-import { ChooseButton } from "./ChooseKeyboard";
+import { ChooseButton, chooseLine } from "./ChooseKeyboard";
 import { useFamilyDetails } from "./FamilyNote";
 import {
   FAILED_HOW,
@@ -223,7 +223,7 @@ export function TrialCard({ kb }: { kb: KeyboardInfo }) {
         <p className="max-w-[80ch] text-[13px] text-ink-2" data-trial-card-body>
           {family ? t("family.card.body", { model }) : c ? t("trial.c.body", { model }) : t("trial.b.body", { model, firmware: kb.firmware ?? "?" })}
         </p>
-        {choices && <p className="max-w-[80ch] text-[13px]">{t("choose.card")}</p>}
+        {choices && <p className="max-w-[80ch] text-[13px]">{chooseLine(t, details.choices.length)}</p>}
         <div className="mt-2 flex flex-wrap gap-2">
           {/* Known by its drawing, it can have every feature, not only the
               light effects. */}
@@ -539,6 +539,10 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   const last = after(progress, at) === SUMMARY;
   const prepare = step === "prepare";
   const aa = kb?.protocol === "ajazz-aa";
+  // No F12 to try an assignment on.
+  const small = !!kb?.geometry && !kb.geometry.keys.some((k) => k.hid === 0x45);
+  // Its backup is never put back: it holds the keys of magnetic switches.
+  const lightsOnly = family || (aa && !stepsOf(progress).includes("restore"));
   const next = () => {
     if (prepare) {
       if (nextAt(progress, ticked || family) === null) {
@@ -578,7 +582,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
             {untested(kb) ? t("guide.hint.c", { what: t(UNLOCK_NAME[step]) }) : t("guide.hint.b")}
           </p>
         )}
-        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && !aa ? "guide.s.prepare.body.file" : BODY[step])}</p>
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && !aa ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : BODY[step])}</p>
         {ticked && checkKey && (
           <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" data-guide-check={step}>
             <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />
@@ -660,9 +664,9 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                   <div className="mt-3 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" role="status" data-guide-restore-offer>
                     <span className="flex items-start gap-2">
                       <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden />
-                      {t(aa ? "guide.restore.offer" : family ? "guide.restore.offer.family" : "guide.restore.offer.file")}
+                      {t(lightsOnly ? "guide.restore.offer.family" : aa ? "guide.restore.offer" : "guide.restore.offer.file")}
                     </span>
-                    {!family && (
+                    {!lightsOnly && (
                       <button
                         type="button"
                         className="btn-primary btn-sm self-start"

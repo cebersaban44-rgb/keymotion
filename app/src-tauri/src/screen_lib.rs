@@ -89,9 +89,18 @@ pub fn factory_animation(gif: &[u8]) -> Result<ScreenAnimation, String> {
 
 /// FNV-1a 64: a stable content id (std's hasher may change between Rust
 /// versions; ids end up in file names).
-pub(crate) fn content_id(data: &[u8]) -> String {
+///
+/// A panel's size counts too, or a plain 96x160 picture would be the 160x96
+/// one; the AK980 PRO's size doesn't, so ids from before other sizes hold.
+pub(crate) fn content_id(anim: &ScreenAnimation) -> String {
+    id_of(anim.panel(), &screen::blob_unpadded(anim))
+}
+
+fn id_of(panel: Panel, data: &[u8]) -> String {
+    let (w, h) = panel.size();
+    let size = if panel == Panel::AK980 { Vec::new() } else { [w.to_le_bytes(), h.to_le_bytes()].concat() };
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in data {
+    for &b in size.iter().chain(data) {
         h ^= b as u64;
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
@@ -291,7 +300,7 @@ impl ScreenLibrary {
             }
         }
         let data = screen::blob_unpadded(anim);
-        let id = content_id(&data);
+        let id = id_of(anim.panel(), &data);
         let name = clean_name(name);
         if let Some(item) = self.index.items.iter_mut().find(|i| i.id == id) {
             if kind == ScreenItemKind::Keymotion && !item.kind.built_in() {

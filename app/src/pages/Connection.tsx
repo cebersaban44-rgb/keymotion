@@ -15,6 +15,7 @@ import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { ClockCard } from "../components/ClockCard";
 import { KeyboardBackups } from "../components/KeyboardBackups";
 import { KeyboardNotices } from "../components/KeyboardNotices";
+import { WaitingNote } from "../components/LackNote";
 import { KeyboardSettingsCard } from "../components/KeyboardSettingsCard";
 import { ModeSwitch } from "../components/ModeSwitch";
 import { GuideEntry } from "../components/TestGuide";
@@ -35,7 +36,10 @@ const CHANNEL_KEY: Record<string, string> = { "1": "Fn+Q", "2": "Fn+W" };
  *  receiver: whether the keyboard answers behind it, and what works there
  *  (what the registry offers over the receiver, KeyboardInfo.features). */
 export function connectionSummary(kb: KeyboardInfo): MessageKey {
-  if (kb.connection === "usb") return isFamily(kb.modelId) ? "conn.summary.family" : "conn.summary.usb";
+  if (kb.connection === "usb") {
+    if (isFamily(kb.modelId)) return "conn.summary.family";
+    return kb.trial?.standing === "untested" ? "conn.summary.untried" : "conn.summary.usb";
+  }
   if (kb.connection === "bluetooth") return "conn.summary.bluetooth";
   switch (kb.link) {
     case "checking":
@@ -80,7 +84,7 @@ function PickedByUser({ kb }: { kb: KeyboardInfo }) {
   const [failed, setFailed] = useState(false);
   return (
     <div className="flex basis-full flex-wrap items-center justify-between gap-3 border-t border-line pt-4" data-picked={kb.modelId}>
-      <p className="max-w-[60ch] text-[13px] text-ink-2">{t(failed ? "choose.change.failed" : "choose.picked", { model: kb.modelName })}</p>
+      <p className="max-w-[60ch] text-[13px] text-ink-2">{t(failed ? "choose.change.failed" : "choose.picked", { model: `${kb.modelName} (${t("choose.keys", { count: kb.keyCount })})` })}</p>
       <button
         type="button"
         className="btn-secondary"
@@ -143,6 +147,7 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
       </header>
 
       <KeyboardNotices kb={kb} />
+      <WaitingNote kb={kb} />
 
       <section className="card flex flex-wrap items-start justify-between gap-x-8 gap-y-5 p-5">
         <div className="flex min-w-[280px] flex-1 flex-col gap-1">

@@ -4,13 +4,15 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { ScreenItem } from "../bindings/ScreenItem";
 import { percent, useT, type MessageKey } from "../lib/i18n";
-import { featureReason } from "../lib/features";
-import { builtIn, isAk980, useScreen, useScreenLimits } from "../lib/screen";
+import { isFamily } from "../lib/aaGuideRules";
+import { featureReason, lacks } from "../lib/features";
+import { builtIn, isAk980, otherSizes, useScreen, useScreenLimits } from "../lib/screen";
 import { H, W, openSource, uploadSeconds, type Source } from "../lib/screenImport";
 import { ConnectionNote } from "../components/ConnectionNote";
 import { InfoBar, Tabs } from "../components/controls";
 import { ErrorText } from "../components/ErrorText";
 import { KeyboardNotices } from "../components/KeyboardNotices";
+import { LackNote } from "../components/LackNote";
 import { useAaKeyboard, useWriteBlock } from "../lib/aa";
 import { useCornerRight } from "../lib/aaGuide";
 import { useApp, type ScreenTab } from "../lib/store";
@@ -83,13 +85,18 @@ export function Screen({ kb }: { kb: KeyboardInfo }) {
       {!usb && <ConnectionNote kb={kb} feature="screen.picture" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("sc.needsUsb")} data="usb" />} />}
       <KeyboardNotices kb={kb} />
 
-      <KeyboardScreens usb={usb} aa={usb && kb.protocol === "ajazz-aa"} known={isAk980(kb.modelId)} />
+      {lacks(kb, "screen.picture") && !isFamily(kb.modelId) ? (
+        <LackNote kb={kb} missing="screen" />
+      ) : (
+        <KeyboardScreens usb={usb} aa={usb && kb.protocol === "ajazz-aa"} known={isAk980(kb.modelId)} />
+      )}
 
       {/* Kept mounted on other tabs, so a visual being made is not lost. */}
       <div className={tab === "visuals" ? "flex flex-col gap-5" : "hidden"}>
         <Library kb={kb} usb={usb} loaded={loaded} />
       </div>
       {tab === "live" &&
+        !lacks(kb, "screen.picture") &&
         (featureReason(kb, "screen.live") === "unsupported" && kb.screen ? (
           <InfoBar
             tone="info"
@@ -477,6 +484,8 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
   if (flow?.kind === "slides") return <SlideFlow {...common} />;
 
   const cut = !!selected && state?.incomplete?.id === selected.id;
+  // Made for another keyboard with the same screen size.
+  const tooMany = usb && !!selected && selected.frames > screen.maxFrames;
   const busy = !!selected && upload?.id === selected.id;
   const own = !!selected && !builtIn(selected.kind);
 
@@ -566,7 +575,7 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
         <button
           type="button"
           className="cb acc"
-          disabled={!selected || !usb || !!upload || !!blocked}
+          disabled={!selected || !usb || !!upload || !!blocked || tooMany}
           title={
             !usb ? t("sc.needsUsbShort") : (blocked ?? (selected?.kind === "factory" ? t("sc.factory.restoreHint") : undefined))
           }
@@ -611,7 +620,18 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
       </div>
       <p className="mt-2.5 mb-3.5 text-[12px] text-ink-2">
         {t("sc.library.note")} {t("sc.src.body", { size: `${W}×${H}`, frames: screen.maxFrames })}
+        {otherSizes > 0 && (
+          <span data-library-others>
+            {" "}
+            {t("sc.library.others", { count: otherSizes })}
+          </span>
+        )}
       </p>
+      {tooMany && (
+        <div className="mb-3" role="status" data-library-toomany>
+          <Hint tone="warn">{t("sc.library.tooMany", { frames: selected.frames, max: screen.maxFrames })}</Hint>
+        </div>
+      )}
 
       {openError && (
         <div className="mb-3">

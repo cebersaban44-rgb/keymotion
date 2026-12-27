@@ -19,9 +19,9 @@ export const HEADER_LEN = 256;
 /** The AK980 PRO's screen, which the text and live cards were drawn for. */
 export const CARD_PANEL = { width: 240, height: 135 };
 
-/** Make pictures for this screen from now on; no screen: the AK980 PRO's. */
-export function setPanel(panel: { width: number; height: number } | null | undefined) {
-  ({ width: W, height: H } = panel ?? CARD_PANEL);
+/** Make pictures for this screen from now on. */
+export function setPanel(panel: { width: number; height: number }) {
+  ({ width: W, height: H } = panel);
   FRAME_PIXELS = W * H;
 }
 

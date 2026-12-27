@@ -855,6 +855,7 @@ second line"
             collections: vec![(0x0001, 0x0006, 0), (0xFF13, 0x0001, 3)],
             paths: vec![r"\\?\hid#vid_0c45&pid_8009&mi_00#7&serial".into(), "p2".into()],
             family: false,
+            waiting: None,
         };
         let descriptor: Vec<u8> = (0u8..20).collect();
         let r = keyboard_details(&k, &[Ok(descriptor), Err("access denied".into())]);
@@ -889,6 +890,7 @@ second line"
             collections: vec![(0x0001, 0x0006, 0)],
             paths: vec!["p".into()],
             family: false,
+            waiting: None,
         };
         for (k, receiver) in [
             // SONiX's receiver ids, whatever the name.

@@ -30,6 +30,8 @@ import {
 import { follow } from "./lib/follow";
 import { useGuideFollow } from "./lib/aaGuide";
 import { isFamily } from "./lib/aaGuideRules";
+import { lacks } from "./lib/features";
+import { LackNote } from "./components/LackNote";
 import { looksLikeReceiver } from "./lib/newFirmware";
 import { useUnsupported } from "./lib/report";
 import { useUnsaved } from "./lib/unsaved";
@@ -369,7 +371,11 @@ function DeviceLocked({ page, kb }: { page: PageId; kb?: KeyboardInfo }) {
         </header>
       )}
       {kb ? (
-        <FamilyNote kb={kb} missing="keys" />
+        isFamily(kb.modelId) ? (
+          <FamilyNote kb={kb} missing="keys" />
+        ) : (
+          <LackNote kb={kb} missing="keys" />
+        )
       ) : (
         <div className="rows">
           <Row icon={Lock} title={t("locked.title")} desc={t("locked.body")}>
@@ -441,7 +447,7 @@ export default function App() {
         return <Agents />;
     }
     if (!kb) return page === "overview" || page === "connection" ? <Welcome /> : <DeviceLocked page={page} />;
-    if (isFamily(kb.modelId) && (page === "keymap" || page === "macros")) return <DeviceLocked page={page} kb={kb} />;
+    if ((page === "keymap" || page === "macros") && lacks(kb, page)) return <DeviceLocked page={page} kb={kb} />;
     switch (page) {
       case "overview":
         return <Overview kb={kb} />;

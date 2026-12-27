@@ -1,5 +1,6 @@
 //! Turn raw HID collections and paired BLE devices into a list of keyboards.
 
+use kb_devices::choices::Pick;
 use kb_devices::{
     catalogue, match_ble_name, match_interface, match_interfaces, Bus, Capability, ConnectionKind, InterfaceMatch,
     InterfaceProbe, InterfaceRole, ModeSpec, Model, Protocol,
@@ -276,6 +277,10 @@ pub struct UnknownKeyboard {
     /// the app drives, by the model made for it ([`kb_devices::family`]):
     /// its light effects can be tried. The rest waits for its details.
     pub family: bool,
+    /// The app knows it, but nobody has tried it, and one it was tried on
+    /// is on the cable too: only that one is driven. Its name in the model
+    /// catalogue.
+    pub waiting: Option<&'static str>,
 }
 
 impl UnknownKeyboard {
@@ -390,6 +395,7 @@ fn unknown_among(interfaces: &[HidInterface], status: &[Status], family: &[(u16,
                         collections: Vec::new(),
                         paths: Vec::new(),
                         family: false,
+                        waiting: None,
                     },
                     false,
                 ));
@@ -468,7 +474,7 @@ pub fn classify(
 pub fn classify_chosen(
     interfaces: &[HidInterface],
     ble: &[BlePeer],
-    chosen: &[&'static Model],
+    chosen: &[Pick],
     descriptor: impl FnMut(&HidInterface) -> Option<Vec<u8>>,
 ) -> Found {
     let Ok(models) = catalogue() else {
@@ -482,7 +488,7 @@ fn classify_among(
     interfaces: &[HidInterface],
     ble: &[BlePeer],
     models: &'static [Model],
-    picked: &[&'static Model],
+    picked: &[Pick],
     mut descriptor: impl FnMut(&HidInterface) -> Option<Vec<u8>>,
 ) -> Found {
     /// What the cable's vendor channels say about one family.
@@ -502,7 +508,7 @@ fn classify_among(
         .iter()
         .map(|i| {
             let mut c = match_interfaces(models, &probe(i));
-            c.extend(picked.iter().filter_map(|m| kb_devices::choices::match_chosen(m, &probe(i))));
+            c.extend(picked.iter().filter_map(|&p| kb_devices::choices::match_chosen(p, &probe(i))));
             c
         })
         .collect();
@@ -644,6 +650,20 @@ fn classify_among(
         });
         chosen.push(pick);
     }
+    // The app writes to one keyboard, and to none while two are on the
+    // cable. One nobody has tried does not take that away from one that was:
+    // it waits, listed with those that are not driven, until it is alone.
+    let on = |m: &InterfaceMatch<'static>, tried: bool| m.mode.kind == ConnectionKind::Usb && m.model.tested() == tried;
+    let mut waiting: Vec<((u16, u16), Option<String>, &'static Model)> = Vec::new();
+    if chosen.iter().flatten().any(|m| on(m, true) && m.role == InterfaceRole::Command) {
+        for ((iface, slot), status) in interfaces.iter().zip(&mut chosen).zip(&mut status) {
+            if let Some(m) = slot.filter(|m| on(m, false)) {
+                waiting.push(((iface.vid, iface.pid), iface.product.clone(), m.model));
+                *slot = None;
+                *status = Status::Rejected;
+            }
+        }
+    }
     // A family board is driven by the model made for it, and stays on the
     // list of keyboards whose details help. One at a time, and never beside
     // a keyboard with a model file: with two on the cable the app would not
@@ -664,6 +684,10 @@ fn classify_among(
     let mut unknown = unknown_among(interfaces, &status, &ids);
     for k in &mut unknown {
         k.family = k.bus == hid::Bus::Usb && driven.is_some_and(|b| b.ids == (k.vid, k.pid) && b.name == k.product);
+        if k.bus == hid::Bus::Usb {
+            let same = waiting.iter().find(|(ids, product, _)| *ids == (k.vid, k.pid) && *product == k.product);
+            k.waiting = same.map(|&(_, _, m)| m.name.as_str());
+        }
     }
     Found { keyboards: group(interfaces, &chosen, ble, models), unknown }
 }
@@ -1723,6 +1747,7 @@ mod tests {
                 .map(|(p, u)| HidInterface { vid: 0x05AC, ..collection(0x024F, p, u, name) })
         };
         let choices = |name| kb_devices::choices::of(0x05AC, 0x024F, name, |page| page == 0xFF13);
+        let pick = |model| Pick { model, vid: 0x05AC, pid: 0x024F };
 
         // Nobody said which: only what needs no layout, and its details help.
         let generic = board("Gaming Keyboard");
@@ -1732,22 +1757,46 @@ mod tests {
         // The AC100 MAX says no name at all; its owner may pick it too.
         for (interfaces, name) in [(generic.clone(), Some("Gaming Keyboard")), (board(""), None)] {
             for m in choices(name) {
-                let found = classify_chosen(&interfaces, &[], &[m], descriptors(FF13, FF68));
+                let found = classify_chosen(&interfaces, &[], &[pick(m)], descriptors(FF13, FF68));
                 assert_eq!((found.keyboards.len(), found.unknown.len()), (1, 0), "{}", m.id);
                 let k = &found.keyboards[0];
                 assert_eq!((k.model.id.as_str(), k.standard_collections), (m.id.as_str(), 1));
                 assert!(k.command.is_some() && k.display.is_some());
                 // Channels with another layout are not this family's.
-                let other = classify_chosen(&interfaces, &[], &[m], |_| Some(hex("06 13 ff 09 01 a1 01 c0")));
+                let other = classify_chosen(&interfaces, &[], &[pick(m)], |_| Some(hex("06 13 ff 09 01 a1 01 c0")));
                 assert!(other.keyboards.is_empty(), "{}", m.id);
             }
         }
         // A pick says nothing about another keyboard.
-        let pick = choices(Some("Gaming Keyboard"))[0];
+        let pick = pick(choices(Some("Gaming Keyboard"))[0]);
         assert!(classify_chosen(&board("Q1 X"), &[], &[pick], descriptors(FF13, FF68)).keyboards[0]
             .model
             .id
             .starts_with("family-"));
+    }
+
+    /// A keyboard nobody has tried does not stop the writes of one that was.
+    #[test]
+    fn an_untried_keyboard_waits_beside_a_tried_one() {
+        // On the list, by its own name (boards.json).
+        let m = catalogue().unwrap().iter().find(|m| m.id.starts_with("board-") && m.protocol == Protocol::SonixFf13);
+        let m = m.unwrap();
+        let mode = &m.modes[0];
+        let listed = [(0x0001, 0x0006), (0xFF13, 0x0001), (0xFF68, 0x0061)]
+            .map(|(p, u)| HidInterface { vid: mode.vid, ..collection(mode.pid, p, u, &mode.product_is[0]) });
+        let alone = classify(&listed, &[], descriptors(FF13, FF68));
+        assert_eq!((alone.keyboards[0].model.id.as_str(), alone.unknown.len()), (m.id.as_str(), 0));
+
+        let both: Vec<HidInterface> = listed.iter().cloned().chain(ak980_pro()).collect();
+        let found = classify(&both, &[], descriptors(FF13, FF68));
+        assert_eq!(found.keyboards.iter().map(|k| k.model.id.as_str()).collect::<Vec<_>>(), ["ajazz-ak980-pro"]);
+        assert_eq!(wired_count(&found.keyboards), 1, "it is written to as ever");
+        assert_eq!(found.unknown.iter().map(|k| k.waiting).collect::<Vec<_>>(), [Some(m.name.as_str())]);
+        // Without its command channel it can't be written to, and keeps no
+        // place.
+        let plain = ak980_pro().into_iter().filter(|i| i.usage_page < 0xFF00);
+        let quiet: Vec<HidInterface> = listed.iter().cloned().chain(plain).collect();
+        assert!(classify(&quiet, &[], descriptors(FF13, FF68)).keyboards.iter().any(|k| k.model.id == m.id));
     }
 
     #[test]

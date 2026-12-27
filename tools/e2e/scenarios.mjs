@@ -212,6 +212,13 @@ export const SCENARIOS = [
         await h.until(`!!document.querySelector('[data-choose-ask="${hid}"]')`, `the question about key ${hid}`);
         await tap("[data-choose-notlit]");
       }
+      const noneOfThese = async () => {
+        for (const hid of pick.lacks) {
+          await h.until(`!!document.querySelector('[data-choose-ask="${hid}"]')`, `the question about key ${hid}, which it lacks`);
+          await tap("[data-choose-have-no]");
+        }
+      };
+      await noneOfThese();
       await h.until(`!!document.querySelector('[data-choose-ask="over"]')`, "the end of the keys");
       h.check(await h.page(`return !document.querySelector("[data-choose-confirm]");`), "no key pressed, nothing to confirm");
       // Again, with the keys pressed this time.
@@ -221,6 +228,7 @@ export const SCENARIOS = [
         await h.until(`!!document.querySelector('[data-choose-ask="${hid}"]')`, `the question about key ${hid}`);
         await h.page(`window.dispatchEvent(new KeyboardEvent("keydown", { code: ${JSON.stringify(CODES[hid])}, bubbles: true, cancelable: true })); return true;`);
       }
+      await noneOfThese();
       await h.until(`!!document.querySelector("[data-choose-confirm]")`, "This is my keyboard");
       await tap("[data-choose-confirm]");
       const kb = await h.until(`${KEYBOARDS}.find((k) => k.modelId === "${pick.modelId}") ?? null`, "the keyboard picked", 20000);

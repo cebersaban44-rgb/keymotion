@@ -336,7 +336,9 @@ pub struct PendingImport(pub Mutex<Option<Pending>>);
 pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(Pending, BackupSummary), String> {
     // Records are kept per record id: the model id, or `<model>.aa` for the
     // "AA" family (driver.rs `family::record_id`).
-    let known = crate::driver::family::known_record;
+    // A keyboard without a model file has no keys, macros or settings here:
+    // an id of one was made up.
+    let known = |id: &str| !id.starts_with(kb_devices::family::ID_PREFIX) && crate::driver::family::known_record(id);
     if let Some(k) = backup.keymaps.as_mut() {
         k.models.retain(|id, _| known(id));
     }
@@ -367,7 +369,7 @@ pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(P
                 continue;
             }
             let anim = item.animation().ok_or(ERR_DAMAGED)?;
-            if !in_library(&crate::screen_lib::content_id(&screen::blob_unpadded(&anim))) {
+            if !in_library(&crate::screen_lib::content_id(&anim)) {
                 screen_new += 1;
             }
             items.push(ReadyItem { name: item.name, kind: item.kind, anim });
@@ -417,6 +419,9 @@ pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(P
     }
     if let Some(p) = backup.profiles.as_ref().filter(|p| !p.profiles.is_empty()) {
         add(BackupSection::Profiles, p.profiles.len());
+    }
+    if let Some(t) = backup.trials.as_mut() {
+        t.keep_known();
     }
     if let Some(t) = backup.trials.as_ref().filter(|t| t.keyboards.values().any(|k| !k.unlocked.is_empty())) {
         add(BackupSection::Trials, t.keyboards.values().filter(|k| !k.unlocked.is_empty()).count());
@@ -804,7 +809,7 @@ mod tests {
     #[test]
     fn checking_counts_what_can_be_restored() {
         let b = sample();
-        let still_id = crate::screen_lib::content_id(&screen::blob_unpadded(&ScreenAnimation::still(test_pattern())));
+        let still_id = crate::screen_lib::content_id(&ScreenAnimation::still(test_pattern()));
         let (pending, summary) = check(b, &|id| id == still_id).unwrap();
         let count = |s| summary.sections.iter().find(|i| i.section == s).map(|i| i.count);
         assert_eq!(count(BackupSection::Keymap), Some(1));

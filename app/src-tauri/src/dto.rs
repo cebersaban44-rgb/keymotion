@@ -311,9 +311,15 @@ pub struct KeyboardChoice {
     pub key_count: u16,
     pub screen: Option<ScreenInfo>,
     pub geometry: GeometryInfo,
+    /// Its switches are magnetic, as far as its maker's driver tells.
+    pub magnetic: bool,
     /// HID usages of the keys that tell it from the other choices, the most
     /// telling first; the user presses them before it is taken.
     pub ask: Vec<u8>,
+    /// HID usages of keys it doesn't have and another choice, or a bigger
+    /// keyboard, does: a user whose keyboard has one of them has another
+    /// keyboard.
+    pub lacks: Vec<u8>,
 }
 
 impl KeyboardChoice {
@@ -325,7 +331,9 @@ impl KeyboardChoice {
             key_count: m.key_count,
             screen: m.screen.as_ref().map(|s| ScreenInfo { width: s.width, height: s.height, verified: s.verified }),
             geometry: GeometryInfo::from_model(m.geometry.as_deref()?),
+            magnetic: !m.modes.iter().any(|q| q.capabilities.contains(&kb_devices::Capability::Keymap)),
             ask: kb_devices::choices::telling_keys(m, all),
+            lacks: kb_devices::choices::missing_keys(m, all),
         })
     }
 }
@@ -368,6 +376,10 @@ pub struct UnsupportedKeyboard {
     pub fingerprint: String,
     /// The keyboards it may be, when its name does not say which.
     pub choices: Vec<KeyboardChoice>,
+    /// The name Keymotion knows it by, when it only waits: nobody has tried
+    /// it, and the keyboard beside it on the cable is one Keymotion was
+    /// tried on. Unplugged, that one makes room.
+    pub waiting: Option<String>,
 }
 
 /// What an "AA"-shaped keyboard said about itself (its `10` reply), read

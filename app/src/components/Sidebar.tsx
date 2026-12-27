@@ -31,7 +31,7 @@ import type { FeatureId } from "../bindings/FeatureId";
 import { cardBack, useGuide } from "../lib/aaGuide";
 import { guideOffered, isFamily, markShown } from "../lib/aaGuideRules";
 import { cardsBack, useCatch } from "../lib/catchCards";
-import { featureInfo, featureState, featureUntested, storesOnKeyboard, writingFeaturesOf } from "../lib/features";
+import { featureInfo, featureState, featureUntested, lacks, storesOnKeyboard, writingFeaturesOf } from "../lib/features";
 import { connectionKey, modelTitle, percent, useT, type MessageKey } from "../lib/i18n";
 import { useInbox } from "../lib/inbox";
 import { fmtClock, phaseColor, remainingNow, usePomodoro } from "../lib/pomodoro";
@@ -184,9 +184,10 @@ export function Sidebar() {
     const mark = it.id === "overview" && cardMark;
     const count = it.id === "inbox" ? unread : 0;
     const counted = count > 0 ? `${label}, ${t("inbox.unreadCount", { count })}` : label;
-    // Nothing the cable would open: its keys are not known yet.
-    const notReady = locked && !!kb && isFamily(kb.modelId) && state?.ok === false && state.reason === "capability";
-    const tipText = notReady ? t("family.nav", { page: label }) : untried ? t("nav.untried", { page: label }) : locked ? t("nav.locked", { page: label }) : mark ? t("trial.mark", { page: label }) : counted;
+    // Nothing the cable would open: its keys are not known yet, or it
+    // hasn't what the page is about.
+    const lacking = locked && !!it.feature && lacks(kb, it.feature);
+    const tipText = lacking ? t(kb && isFamily(kb.modelId) ? "family.nav" : "nav.lacks", { page: label }) : untried ? t("nav.untried", { page: label }) : locked ? t("nav.locked", { page: label }) : mark ? t("trial.mark", { page: label }) : counted;
     return (
       <li key={it.id}>
         <button
@@ -248,7 +249,7 @@ export function Sidebar() {
             </span>
           )}
           {locked && !collapsed && (
-            <Lock size={12} className="shrink-0 text-ink-3" aria-label={t(notReady ? "family.short" : untried ? "trial.lock.short" : "soon.needsUsb")} data-nav-lock={notReady ? "family" : untried ? "untried" : "usb"} />
+            <Lock size={12} className="shrink-0 text-ink-3" aria-label={t(lacking ? (kb && isFamily(kb.modelId) ? "family.short" : "lack.short") : untried ? "trial.lock.short" : "soon.needsUsb")} data-nav-lock={lacking ? "lacks" : untried ? "untried" : "usb"} />
           )}
         </button>
       </li>

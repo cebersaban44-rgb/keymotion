@@ -140,6 +140,15 @@ export function featureReason(kb: KeyboardInfo | null | undefined, id: FeatureId
   return kb?.featureStates?.find((s) => s.id === id)?.reason ?? null;
 }
 
+/** Whether the keyboard on the cable is one that can't do `id` at all: a
+ *  cable changes nothing, and its page says why. Not the stand-in shown
+ *  while nothing is connected (lib/offline.ts). */
+export function lacks(kb: KeyboardInfo | null | undefined, id: FeatureId): boolean {
+  if (!kb || kb.connection !== "usb" || kb.key === "offline") return false;
+  const state = featureState(id, kb);
+  return !state.ok && state.reason === "capability";
+}
+
 /** Whether `id` waits for the test guide on `kb` (a model nobody tried). */
 export function featureUntested(kb: KeyboardInfo | null | undefined, id: FeatureId): boolean {
   return featureReason(kb, id) === "untested";
