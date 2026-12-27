@@ -24,6 +24,12 @@ const MAX_MODELS: usize = 32;
 /// Longest part of an id that comes from the name.
 const MAX_SLUG: usize = 40;
 
+/// Boards that use the family's command channel for other commands: on
+/// `0C45:7044` sit keyboards of another maker's platform, with its own
+/// meaning for `04` (21 of them in that platform's driver, read 2026-12-27).
+/// Nothing of ours is ever sent to them.
+const OTHER_COMMANDS: &[(u16, u16)] = &[(0x0C45, 0x7044)];
+
 /// What a board on the cable says about itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Board<'a> {
@@ -38,10 +44,11 @@ pub struct Board<'a> {
 }
 
 /// The model of `board`, the same one each time. `None` for a family not
-/// driven this way yet, a name without a letter or digit, or too many.
+/// driven this way yet, a board known to speak other commands, a name
+/// without a letter or digit, or too many.
 pub fn model(board: Board<'_>) -> Option<&'static Model> {
     static MODELS: Mutex<Vec<&'static Model>> = Mutex::new(Vec::new());
-    if board.protocol != Protocol::SonixFf13 {
+    if board.protocol != Protocol::SonixFf13 || OTHER_COMMANDS.contains(&(board.vid, board.pid)) {
         return None;
     }
     let made = make(board)?;
@@ -164,6 +171,17 @@ mod tests {
             assert_eq!(mode.capabilities, offered);
             assert!(!mode.verified && mode.verified_firmware.is_empty() && mode.verified_features.is_empty());
             assert_eq!((mode.command_usage_page, mode.display_usage_page), (Some(0xFF13), None));
+        }
+    }
+
+    #[test]
+    fn a_board_with_other_commands_on_the_channel_gets_no_model() {
+        assert!(model(Board { pid: 0x7044, ..board("Elite Pro") }).is_none());
+        // Nor may the keyboards known by name bring one in.
+        for m in crate::catalogue().unwrap() {
+            for mode in &m.modes {
+                assert!(!OTHER_COMMANDS.contains(&(mode.vid, mode.pid)), "{}", m.id);
+            }
         }
     }
 
