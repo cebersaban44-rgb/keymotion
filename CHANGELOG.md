@@ -53,7 +53,8 @@ are only on GitHub. A change that concerns only one of them says so.
 - **An upload that stops now says why** when another program that lights the
   keyboard, such as SignalRGB, was opened meanwhile.
 - **Another keyboard over Bluetooth** was shown as the AK980 PRO when it uses
-  the same wireless chip. Keymotion now goes by the name it is paired with.
+  the same wireless chip. When the name it is paired with is another
+  keyboard's, Keymotion now asks for its cable.
 
 ### Changed
 

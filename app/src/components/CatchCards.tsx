@@ -63,6 +63,8 @@ function Identity({ k }: { k: UnsupportedKeyboard }) {
 export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
   const t = useT();
   const away = useCatch((s) => s.dismissed.includes(k.fingerprint));
+  // Over Bluetooth even one Keymotion knows says only its name.
+  const bluetooth = k.id.endsWith(":bluetooth");
   // "Not now" was answered, until the page is left. The line takes focus
   // from the button that went away.
   const [after, setAfter] = useState(false);
@@ -82,7 +84,7 @@ export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
           <Keyboard size={19} aria-hidden />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-[12px] text-ink-3">{t("catch.a.title")}</span>
+          <span className="text-[12px] text-ink-3">{t(bluetooth ? "catch.bt.title" : "catch.a.title")}</span>
           <span className="text-[15px] font-semibold">{k.name ?? t("unsupported.unnamed")}</span>
           {/* A receiver: Keymotion works with the keyboard on its cable. */}
           {k.receiver && (
@@ -91,13 +93,13 @@ export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
             </p>
           )}
           {/* A receiver's details don't tell which keyboard it belongs to. */}
-          {!k.receiver && <p className="text-[13px] text-ink-2">{t("catch.a.body")}</p>}
+          {!k.receiver && <p className="text-[13px] text-ink-2">{t(bluetooth ? "catch.bt.body" : "catch.a.body")}</p>}
           {k.ajazzName && (
             <p className="text-[13px]" data-ajazz-name>
               {t("catch.a.ajazz", { name: k.ajazzName })}
             </p>
           )}
-          {!k.ajazz && !k.receiver && (
+          {!k.ajazz && !k.receiver && !bluetooth && (
             <p className="text-[13px] text-ink-2" data-other-brand>
               {t("catch.a.other")}
             </p>
@@ -111,7 +113,7 @@ export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
         <button
           type="button"
           onClick={() => sendUnknownDetails(k)}
-          className={k.receiver ? "btn-subtle" : k.choices.length > 0 ? "btn-secondary" : "btn-primary"}
+          className={k.receiver || bluetooth ? "btn-subtle" : k.choices.length > 0 ? "btn-secondary" : "btn-primary"}
           data-catch-send
         >
           {t("catch.send")}

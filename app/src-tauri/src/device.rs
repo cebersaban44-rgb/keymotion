@@ -924,6 +924,14 @@ impl DayNotes {
     }
 }
 
+/// The wired id the keyboard reports behind the receiver: the model's on the
+/// cable, in the receiver mode's command family.
+fn cable_ids(model: &Model, mode: &ModeSpec) -> (u16, u16) {
+    let protocol = model.protocol_of(mode);
+    let cable = model.modes.iter().find(|m| m.kind == ConnectionKind::Usb && model.protocol_of(m) == protocol);
+    cable.map_or((0, 0), |m| (m.vid, m.pid))
+}
+
 /// Most frames `screen` takes: its maker's limit, and what fits an upload
 /// to a panel of its size.
 fn most_frames(screen: &kb_devices::ScreenSpec, panel: Panel) -> usize {
@@ -1995,7 +2003,20 @@ impl Actor {
         self.clock_due = None;
         let block = match self.radio.filter(|_| self.over_receiver()) {
             // Behind the receiver the cable's checks see no keyboard.
-            Some((model, mode)) => self.receiver_block(WriteKind::Clock, FeatureId::Clock, model, mode),
+            Some((model, mode)) => {
+                // Another keyboard behind it: nobody is asked about a write
+                // that can't go. One that hasn't said which it is yet gets
+                // the retries below.
+                let ids = cable_ids(model, mode);
+                if self.receiver.as_ref().is_some_and(|l| l.identity.is_some() && !l.identity_is(ids)) {
+                    return;
+                }
+                let block = self.receiver_block(WriteKind::Clock, FeatureId::Clock, model, mode);
+                if let Some(b) = &block {
+                    note_block(&self.app, WriteKind::Clock, Some(FeatureId::Clock), b, 1);
+                }
+                block
+            }
             None => self.gate_block(WriteKind::Clock),
         };
         let result = match block {
@@ -2024,7 +2045,7 @@ impl Actor {
     fn aa_driver(&self) -> Option<&crate::aa::AaDriver> {
         let c = self.command.as_ref()?;
         let current = Some(&c.path) == self.command_path.as_ref()
-            && self.usb.as_ref().is_some_and(|u| u.protocol() == c.driver.protocol());
+            && self.usb.as_ref().is_some_and(|u| u.protocol() == c.driver.protocol() && u.record_id == c.record_id);
         current.then(|| c.driver.aa()).flatten()
     }
 
@@ -2939,7 +2960,12 @@ impl Actor {
         // to the keyboard). A failed read is tried again next time.
         self.layouts.retain(|(path, _), _| interfaces.iter().any(|i| &i.path == path));
         let (ports, layouts) = (&self.ports, &mut self.layouts);
-        let found = kb_core::classify_chosen(&interfaces, &self.peers, &self.choices.picks(), |iface| {
+        // A tried keyboard that answers over its receiver keeps its place
+        // when one nobody has tried is plugged in; one already in use on the
+        // cable keeps its own.
+        let in_use = self.usb.as_ref().is_some_and(|k| !k.model.tested());
+        let radio = !in_use && self.receiver.as_ref().is_some_and(crate::receiver::Link::answering);
+        let found = kb_core::classify_chosen(&interfaces, &self.peers, &self.choices.picks(), radio, |iface| {
             let key = (iface.path.clone(), iface.release);
             if let Some(desc) = layouts.get(&key) {
                 return Some(desc.clone());
@@ -3529,14 +3555,7 @@ impl Actor {
             note_block(&self.app, kind, Some(by), &block, 1);
             return Err(block.to_string());
         }
-        // The wired id the keyboard reports behind the receiver: the
-        // model's on the cable, in the receiver mode's command family.
-        let protocol = model.protocol_of(mode);
-        let expect = model
-            .modes
-            .iter()
-            .find(|m| m.kind == ConnectionKind::Usb && model.protocol_of(m) == protocol)
-            .map_or((0, 0), |m| (m.vid, m.pid));
+        let expect = cable_ids(model, mode);
         let link = self.receiver.as_mut().ok_or_else(|| NO_USB.to_string())?;
         let r = link.write(req, expect, &mut self.receiver_budget, now_ms() / 86_400_000);
         crate::usage::record(|t| t.note_write(if r.is_ok() { "rx:done" } else { "rx:cut" }));

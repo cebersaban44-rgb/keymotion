@@ -492,11 +492,17 @@ function Footer({ at, onNext, last }: { at: number; onNext: () => void; last?: b
   );
 }
 
+/** The guide changes nothing of its keys: a keyboard without a model file, or
+ *  one with magnetic switches (trial.rs `offered`). No backup is put back on
+ *  it either. */
+const keepsKeys = (kb: KeyboardInfo | null) => !!kb && (isFamily(kb.modelId) || (kb.connection === "usb" && !kb.features.includes("keymap")));
+
 /** What will happen, before the backup (Konu 4.3, 1). */
 function IntroView() {
   const t = useT();
   const kb = useActiveKeyboard();
   const family = !!kb && isFamily(kb.modelId);
+  const lightsOnly = keepsKeys(kb);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
@@ -509,7 +515,7 @@ function IntroView() {
           {t("guide.intro.title")}
         </h2>
         <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(family ? "guide.intro.family" : untested(kb) ? "guide.intro.c" : "guide.intro.b")}</p>
-        <p className="mt-2 text-[13.5px] leading-relaxed text-ink-2">{t(family ? "guide.intro.undo.family" : "guide.intro.undo")}</p>
+        <p className="mt-2 text-[13.5px] leading-relaxed text-ink-2">{t(lightsOnly ? "guide.intro.undo.family" : "guide.intro.undo")}</p>
       </div>
       <Footer at={INTRO} onNext={() => showStep(0)} />
     </>
@@ -542,8 +548,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   const aa = kb?.protocol === "ajazz-aa";
   // No F12 to try an assignment on.
   const small = !!kb?.geometry && !kb.geometry.keys.some((k) => k.hid === 0x45);
-  // Its backup is never put back: it holds the keys of magnetic switches.
-  const lightsOnly = family || (aa && !stepsOf(progress).includes("restore"));
+  const lightsOnly = keepsKeys(kb);
   const next = () => {
     if (prepare) {
       if (nextAt(progress, ticked || family) === null) {
@@ -583,7 +588,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
             {untested(kb) ? t("guide.hint.c", { what: t(UNLOCK_NAME[step]) }) : t("guide.hint.b")}
           </p>
         )}
-        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && !aa ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : BODY[step])}</p>
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && lightsOnly ? "guide.s.prepare.body.lights" : prepare && !aa ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : BODY[step])}</p>
         {ticked && checkKey && (
           <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" data-guide-check={step}>
             <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />

@@ -23,10 +23,10 @@ export function LackNote({ kb, missing }: { kb: KeyboardInfo; missing: "keys" | 
 export function WaitingNote({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const waiting = useUnsupported().list.find((u) => u.waiting)?.waiting;
-  if (!waiting || kb.connection !== "usb") return null;
+  if (!waiting || kb.connection === "bluetooth") return null;
   return (
     <InfoBar icon={<Keyboard size={20} strokeWidth={1.6} />} title={t("wait.title", { waiting })} data="waiting">
-      {t("wait.body", { model: modelTitle(t, kb.modelId, kb.modelName) })}
+      {t(kb.connection === "usb" ? "wait.body" : "wait.body.radio", { model: modelTitle(t, kb.modelId, kb.modelName) })}
     </InfoBar>
   );
 }

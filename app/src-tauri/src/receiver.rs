@@ -187,6 +187,11 @@ impl Link {
         before != (self.state, self.identity, self.battery.clone())
     }
 
+    /// Whether the keyboard behind it said it is the one with these wired ids.
+    pub fn identity_is(&self, ids: (u16, u16)) -> bool {
+        self.identity.is_some_and(|id| (id.vid, id.pid) == ids)
+    }
+
     fn read_identity(&mut self) {
         // Known to be off the radio, with the join notice watched: one
         // request is enough (the notice says when to ask again).
@@ -283,7 +288,7 @@ impl Link {
         if !self.answering() {
             return Err(ERR_SILENT.into());
         }
-        if self.identity.is_none_or(|id| (id.vid, id.pid) != expect) {
+        if !self.identity_is(expect) {
             return Err(ERR_OTHER_KEYBOARD.into());
         }
         if !budget.take(day) {

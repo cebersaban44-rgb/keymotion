@@ -50,7 +50,8 @@ ilgilendiren bir değişiklik bunu belirtir.
 - **Yarıda kalan yükleme artık nedenini söylüyor:** o sırada SignalRGB gibi
   klavyeyi aydınlatan başka bir program açıldıysa onu gösteriyor.
 - **Bluetooth'la bağlı başka bir klavye,** aynı kablosuz çipi kullanıyorsa
-  AK980 PRO diye görünüyordu. Keymotion artık eşleştirildiği ada bakıyor.
+  AK980 PRO diye görünüyordu. Eşleştirildiği ad başka bir klavyeninse
+  Keymotion artık kablosunu istiyor.
 
 ### Değişti
 
