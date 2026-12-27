@@ -12,6 +12,15 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ## [Yayımlanmamış]
 
+### Eklendi
+
+- **Daha çok klavyede ışık efektleri:** birçok marka, içinde aynı biçimde
+  çalışan klavyeler satıyor. Keymotion bilgilerini henüz bilmediği böyle bir
+  klavye görünce kısa bir deneme rehberiyle hazır ışık efektlerini ve ekranı
+  varsa saatini deneyebiliyorsunuz. Siz başlatana kadar klavyeye hiçbir şey
+  gönderilmiyor; tuşlarınıza ve makrolarınıza dokunulmuyor. Geri kalan her şey
+  için aynı kartta **Bilgileri gönder** var.
+
 ### Düzeltildi
 
 - **Keymotion'ın bazen tanımadığı AK980 PRO:** Windows adını sorduğunda

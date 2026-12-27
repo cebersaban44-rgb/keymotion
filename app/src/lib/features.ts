@@ -74,6 +74,10 @@ export function storesOnKeyboard(f: FeatureInfo): boolean {
 
 export function featureState(id: FeatureId, kb: KeyboardInfo): FeatureState {
   const f = featureInfo(id);
+  // Live lights and the mirror work key by key: nothing to draw on without
+  // the key layout (catch.rs `feature_states`).
+  const byKey = id === "mirror" || f.writes.includes("live");
+  if (byKey && kb.connection === "usb" && !kb.geometry) return { ok: false, reason: "capability" };
   if (featureAvailable(id, kb.features) && f.connections.includes(kb.connection)) return { ok: true };
   const works = CONNECTIONS.filter((c) => c !== kb.connection && offeredOn(f, c, kb.modes));
   if (works.length === 0) return { ok: false, reason: "capability" };

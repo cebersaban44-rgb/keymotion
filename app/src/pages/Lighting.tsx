@@ -18,6 +18,8 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } 
 import type { EffectInfo } from "../bindings/EffectInfo";
 import type { EffectMotion } from "../bindings/EffectMotion";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
+import { FamilyNote } from "../components/FamilyNote";
+import { isFamily } from "../lib/aaGuideRules";
 import type { KeyGeo } from "../bindings/KeyGeo";
 import { ConnectionNote } from "../components/ConnectionNote";
 import { ActionBar } from "../components/ActionBar";
@@ -67,7 +69,9 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
   // once the registry offers them there; nothing live, no colour read-back.
   const radio = kb.connection === "dongle" && featureAvailable("lighting.effect", kb.features, kb.connection);
   const answering = kb.link === "answering";
-  const mirror = useMirror(usb && tab === "effects", kb.protocol);
+  // Without the key layout nothing is drawn, and no live light runs.
+  const drawn = !!kb.geometry;
+  const mirror = useMirror(usb && drawn && tab === "effects", kb.protocol);
   const perKey = useLighting((s) => s.perKey);
   // The gauges draw the keys while on: the saved lighting does not show.
   const gaugesOn = useGauges((s) => !!s.state?.settings.enabled);
@@ -111,7 +115,7 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
       )}
       <KeyboardNotices kb={kb} />
       <LiveLightsNotice />
-      {usb && gaugesOn && (
+      {usb && drawn && gaugesOn && (
         <InfoBar
           icon={<Gauge size={20} strokeWidth={1.6} />}
           title={t("light.gaugesOn")}
@@ -123,7 +127,7 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
           }
         />
       )}
-      {usb && musicOn && (
+      {usb && drawn && musicOn && (
         <InfoBar
           icon={<AudioLines size={20} strokeWidth={1.6} />}
           title={t("light.musicOn")}
@@ -136,7 +140,9 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
         />
       )}
 
-      {tab === "effects" ? (
+      {tab === "per-key" && isFamily(kb.modelId) ? (
+        <FamilyNote kb={kb} missing="keys" />
+      ) : tab === "effects" ? (
         <EffectsTab key="effects" kb={kb} canWrite={usb || (radio && answering)} mirror={mirror} />
       ) : (
         <PerKeyTab key="per-key" kb={kb} usb={usb} perKey={perKey} />
@@ -163,6 +169,7 @@ function Plate({
   /** Pointer down on the plate outside any key (clears a selection). */
   onBackgroundPress?: () => void;
 }) {
+  if (!kb.geometry) return null;
   return (
     <section className="dev">
       <div
@@ -171,17 +178,15 @@ function Plate({
         }}
         className="dev-plate relative overflow-hidden"
       >
-        {kb.geometry && (
-          <KeyboardView
-            geometry={kb.geometry}
-            battery={kb.battery?.percent ?? null}
-            connection={kb.connection}
-            colors={colors}
-            onKeyAction={onKeyAction}
-            selected={selected}
-            tool={tool}
-          />
-        )}
+        <KeyboardView
+          geometry={kb.geometry}
+          battery={kb.battery?.percent ?? null}
+          connection={kb.connection}
+          colors={colors}
+          onKeyAction={onKeyAction}
+          selected={selected}
+          tool={tool}
+        />
       </div>
       {caption && (
         <div className="dev-live">

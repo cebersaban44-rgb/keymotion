@@ -874,6 +874,13 @@ const MOCK_AK980: Record<string, { id: string; release: string; pages: string[] 
   newfw: { id: "0C45:8029:usb", release: "0302", pages: ["0001", "000C", "FF67", "FF68"] },
   "old-8009": { id: "0C45:8009:usb", release: "0106", pages: ["0001", "000C", "FF13"] },
 };
+/** `?mock=family`: a keyboard without a model file of a command family
+ *  Keymotion knows (an AULA F75 Max on the cable, as its owners reported it,
+ *  December 2026); `&noclock`: one without a screen. */
+const MOCK_FAMILY: UnsupportedKeyboard[] = [
+  mockUnsupported("0C45:800A:usb", "AULA F75Max", { family: true, ajazz: false, fingerprint: "f".repeat(64) }),
+];
+const mockFamily = () => new URLSearchParams(location.search).get("mock") === "family";
 const mockAk980 = () => MOCK_AK980[new URLSearchParams(location.search).get("mock") ?? ""];
 
 /** Keyboards that look like SONiX or AJAZZ ones but aren't supported yet. */
@@ -882,6 +889,7 @@ export async function getUnsupportedKeyboards(): Promise<UnsupportedKeyboard[]> 
     const ak980 = mockAk980();
     if (ak980) return [mockUnsupported(ak980.id, "AK980 PRO", { ajazzName: "AK980 PRO" })];
     const q = new URLSearchParams(location.search);
+    if (mockFamily()) return MOCK_FAMILY;
     if (q.get("unsupported") === "receiver") return MOCK_RECEIVER;
     if (q.get("unsupported") === "aa") return MOCK_AA_UNSUPPORTED;
     if (q.get("unsupported") === "other") return MOCK_OTHER_BRAND;
@@ -1763,7 +1771,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
   const standing: TrialInfo["standing"] | null =
     kb.connection !== "usb"
       ? null
-      : kb.modelId === "ajazz-ak980-v2-pro"
+      : kb.modelId === "ajazz-ak980-v2-pro" || !kb.geometry
         ? "untested"
         : kb.protocol === "ajazz-aa" || (kb.firmware !== null && kb.firmware !== "1.06")
           ? "new-firmware"
@@ -1786,6 +1794,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
           return kb.modes.some((m) => m.features.includes(f.needs as Feature)) ? "connection" : "unsupported";
         }
         if (!f.connections.includes(kb.connection)) return "connection";
+        if (!kb.geometry && kb.connection === "usb" && (f.id === "mirror" || f.writes.includes("live"))) return "unsupported";
       } else if (kb.connection !== "usb" && f.writes.length > 0) {
         return "connection";
       }
@@ -1811,6 +1820,39 @@ function mockKeyboardsBare(): KeyboardInfo[] {
   if (mode === "none" || mode in MOCK_AK980) return [];
   const aa = mockAa();
   if (aa) return [mockAaKeyboard(aa)];
+  if (mode === "family") {
+    const features: KeyboardInfo["features"] = new URLSearchParams(location.search).has("noclock") ? ["lighting"] : ["lighting", "clock"];
+    return [
+      {
+        key: "family-0c45-800a-aula-f75max:Usb",
+        modelId: "family-0c45-800a-aula-f75max",
+        protocol: "sonix-ff13",
+        recordId: "family-0c45-800a-aula-f75max",
+        limits: FF13_LIMITS,
+        batteryOverUsb: false,
+        modelName: "AULA F75Max",
+        vendor: "",
+        layout: "",
+        keyCount: 0,
+        hasKnob: false,
+        hasSideLight: false,
+        screen: null,
+        connection: "usb",
+        product: "AULA F75Max",
+        firmware: "1.09",
+        features,
+        modes: [{ connection: "usb", features, verified: false }],
+        hasCommandChannel: true,
+        hasDisplayChannel: false,
+        bleName: null,
+        bleAddress: null,
+        bleConnected: false,
+        battery: null,
+        geometry: null,
+        featureStates: [],
+      },
+    ];
+  }
   const usb = mode === "usb";
   const dongle = mode === "dongle";
   // `?mock=bt-away`: paired over Bluetooth, but Windows does not see it

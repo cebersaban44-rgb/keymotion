@@ -18,7 +18,7 @@ import { KeyboardSettingsCard } from "../components/KeyboardSettingsCard";
 import { ModeSwitch } from "../components/ModeSwitch";
 import { GuideEntry } from "../components/TestGuide";
 import { writeBlock } from "../lib/aa";
-import { guideOffered } from "../lib/aaGuideRules";
+import { guideOffered, isFamily } from "../lib/aaGuideRules";
 import { CONNECTIONS, connectionRows, type RowCell } from "../lib/features";
 import { connectionKey, modelTitle, percent, useAgo, useT, type MessageKey } from "../lib/i18n";
 
@@ -33,7 +33,7 @@ const CHANNEL_KEY: Record<string, string> = { "1": "Fn+Q", "2": "Fn+W" };
  *  receiver: whether the keyboard answers behind it, and what works there
  *  (what the registry offers over the receiver, KeyboardInfo.features). */
 export function connectionSummary(kb: KeyboardInfo): MessageKey {
-  if (kb.connection === "usb") return "conn.summary.usb";
+  if (kb.connection === "usb") return isFamily(kb.modelId) ? "conn.summary.family" : "conn.summary.usb";
   if (kb.connection === "bluetooth") return "conn.summary.bluetooth";
   switch (kb.link) {
     case "checking":

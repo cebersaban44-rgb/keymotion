@@ -914,7 +914,10 @@ fn day_notes(
 ) -> DayNotes {
     use crate::usage::tally::Keyboard;
     // A paired Bluetooth keyboard that is away is listed but not in use.
-    let keyboard = if infos.iter().any(KeyboardInfo::present) {
+    // One driven by its command family alone isn't known: it is among the
+    // unsupported ones, and counted there.
+    let family = |model_id: &str| model_id.starts_with(kb_devices::family::ID_PREFIX);
+    let keyboard = if infos.iter().any(|i| i.present() && !family(&i.model_id)) {
         Keyboard::Known
     } else if !unsupported.is_empty() {
         Keyboard::Unknown
@@ -923,7 +926,7 @@ fn day_notes(
     };
     let table = crate::recognition::current();
     let mut seen = Vec::new();
-    for k in detected {
+    for k in detected.iter().filter(|k| !family(&k.model.id)) {
         let kind = match k.connection {
             ConnectionKind::Usb => match crate::trial::standing(k.model, k.mode, k.firmware) {
                 crate::trial::Standing::Verified => "known",

@@ -173,6 +173,12 @@ The mode found this way decides everything after: the firmware check, the capabi
 
 A keyboard that has SONiX's vendor ID, "AJAZZ" in its name, or, under any vendor ID, a command collection with the layout of one of the two command families (`kb_core::shape::command_family`), has a standard keyboard collection and matches no model is listed as unsupported, which is where **Send details** comes from (`kb_core::classify`). AJAZZ's mice are left out. So is a keyboard that matches a model by name but not by shape.
 
+### A keyboard without a model file
+
+A board on the cable that matches no model file, gives its name, has a keyboard collection and whose FF13 command channel has the layout of the "04 xx" family gets a model of its own (`kb_devices::family`). Its id is made from its USB ids and its name (`family-0c45-800a-aula-f75max`), so its records and unlocks never mix with another keyboard's. It offers `lighting` and, with the family's screen channel, `clock`: what needs no key layout. It counts as untested, so every way of writing starts locked and the test guide shows only those steps. Live lights and the mirror stay off, and the app asks the keyboard nothing on its own. It stays on the list of unknown keyboards, so that its details can be sent.
+
+A model file always comes first, and only one keyboard is driven this way at a time. The "AA" family needs a model file.
+
 ## What to measure before a model is added
 
 A model is added only with measurements from that keyboard. Each one is written up with the date, the firmware version, the tool, what was sent, what came back and what the keyboard did, and the pull request includes them. Work from the safest step to the riskiest:

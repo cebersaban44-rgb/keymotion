@@ -8,6 +8,8 @@ import { Reporting } from "./components/Reporting";
 import { Sidebar } from "./components/Sidebar";
 import { UnsavedDialog } from "./components/UnsavedDialog";
 import { SafetyDialogs, useSafetyDialogOpen } from "./components/SafetyDialogs";
+import type { KeyboardInfo } from "./bindings/KeyboardInfo";
+import { FamilyNote, PageFamilyNote } from "./components/FamilyNote";
 import { GuidePanel, PageTrialNote } from "./components/TestGuide";
 import {
   cancelQuit,
@@ -26,6 +28,7 @@ import {
 } from "./lib/ipc";
 import { follow } from "./lib/follow";
 import { useGuideFollow } from "./lib/aaGuide";
+import { isFamily } from "./lib/aaGuideRules";
 import { looksLikeReceiver } from "./lib/newFirmware";
 import { useUnsupported } from "./lib/report";
 import { useUnsaved } from "./lib/unsaved";
@@ -350,8 +353,9 @@ const LOCKED_PAGE: Partial<Record<PageId, { title: MessageKey; desc: MessageKey 
   macros: { title: "nav.macros", desc: "mc.eyebrow" },
 };
 
-/** A keyboard page while no keyboard is connected. */
-function DeviceLocked({ page }: { page: PageId }) {
+/** A keyboard page while no keyboard is connected, or with one whose keys
+ *  Keymotion doesn't know (`kb`: a keyboard without a model file). */
+function DeviceLocked({ page, kb }: { page: PageId; kb?: KeyboardInfo }) {
   const t = useT();
   const setPage = useApp((s) => s.setPage);
   const info = LOCKED_PAGE[page];
@@ -363,13 +367,17 @@ function DeviceLocked({ page }: { page: PageId }) {
           <p className="page-desc">{t(info.desc)}</p>
         </header>
       )}
-      <div className="rows">
-        <Row icon={Lock} title={t("locked.title")} desc={t("locked.body")}>
-          <button type="button" onClick={() => setPage("overview")} className="btn-secondary">
-            {t("locked.steps")}
-          </button>
-        </Row>
-      </div>
+      {kb ? (
+        <FamilyNote kb={kb} missing="keys" />
+      ) : (
+        <div className="rows">
+          <Row icon={Lock} title={t("locked.title")} desc={t("locked.body")}>
+            <button type="button" onClick={() => setPage("overview")} className="btn-secondary">
+              {t("locked.steps")}
+            </button>
+          </Row>
+        </div>
+      )}
     </div>
   );
 }
@@ -432,6 +440,7 @@ export default function App() {
         return <Agents />;
     }
     if (!kb) return page === "overview" || page === "connection" ? <Welcome /> : <DeviceLocked page={page} />;
+    if (isFamily(kb.modelId) && (page === "keymap" || page === "macros")) return <DeviceLocked page={page} kb={kb} />;
     switch (page) {
       case "overview":
         return <Overview kb={kb} />;
@@ -467,6 +476,7 @@ export default function App() {
               {/* A model nobody tried: the first feature of this page that
                   waits for the test guide. */}
               <PageTrialNote page={page} kb={kb} />
+              <PageFamilyNote page={page} kb={kb} />
               {/* A page that fails to draw leaves the sidebar usable. */}
               <ErrorBoundary>{content()}</ErrorBoundary>
             </motion.div>

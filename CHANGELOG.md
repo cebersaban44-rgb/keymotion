@@ -14,6 +14,15 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ## [Unreleased]
 
+### Added
+
+- **Light effects on more keyboards:** many brands sell keyboards that work
+  the same way inside. When Keymotion sees one it has no details for yet, you
+  can try its built-in light effects and, on a keyboard with a screen, its
+  clock, through a short test guide. Nothing is sent to the keyboard until you
+  start it, and your keys and macros are not touched. For everything else,
+  **Send details** is on the same card.
+
 ### Fixed
 
 - **An AK980 PRO that Keymotion sometimes didn't recognize:** when the

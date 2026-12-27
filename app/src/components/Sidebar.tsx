@@ -29,7 +29,7 @@ import {
 import { useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
 import type { FeatureId } from "../bindings/FeatureId";
 import { cardBack, useGuide } from "../lib/aaGuide";
-import { guideOffered, markShown } from "../lib/aaGuideRules";
+import { guideOffered, isFamily, markShown } from "../lib/aaGuideRules";
 import { cardsBack, useCatch } from "../lib/catchCards";
 import { featureInfo, featureState, featureUntested, storesOnKeyboard, writingFeaturesOf } from "../lib/features";
 import { connectionKey, modelTitle, percent, useT, type MessageKey } from "../lib/i18n";
@@ -184,7 +184,9 @@ export function Sidebar() {
     const mark = it.id === "overview" && cardMark;
     const count = it.id === "inbox" ? unread : 0;
     const counted = count > 0 ? `${label}, ${t("inbox.unreadCount", { count })}` : label;
-    const tipText = untried ? t("nav.untried", { page: label }) : locked ? t("nav.locked", { page: label }) : mark ? t("trial.mark", { page: label }) : counted;
+    // Nothing the cable would open: its keys are not known yet.
+    const notReady = locked && !!kb && isFamily(kb.modelId) && state?.ok === false && state.reason === "capability";
+    const tipText = notReady ? t("family.nav", { page: label }) : untried ? t("nav.untried", { page: label }) : locked ? t("nav.locked", { page: label }) : mark ? t("trial.mark", { page: label }) : counted;
     return (
       <li key={it.id}>
         <button
@@ -246,7 +248,7 @@ export function Sidebar() {
             </span>
           )}
           {locked && !collapsed && (
-            <Lock size={12} className="shrink-0 text-ink-3" aria-label={t(untried ? "trial.lock.short" : "soon.needsUsb")} data-nav-lock={untried ? "untried" : "usb"} />
+            <Lock size={12} className="shrink-0 text-ink-3" aria-label={t(notReady ? "family.short" : untried ? "trial.lock.short" : "soon.needsUsb")} data-nav-lock={notReady ? "family" : untried ? "untried" : "usb"} />
           )}
         </button>
       </li>
