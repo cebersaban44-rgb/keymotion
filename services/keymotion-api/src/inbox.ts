@@ -30,6 +30,8 @@ export const MAX_ATTEMPTS = 3;
 export const TEXT_MAX = 60_000;
 /** Survey answers are kept this long after they were first given. */
 export const SURVEY_ANSWER_DAYS = 365;
+/** Usage data: three months, as in Analytics Engine. */
+export const USAGE_DAYS = 90;
 const DAY_MS = 86_400_000;
 
 export interface Comment {
@@ -418,6 +420,8 @@ export async function purge(db: D1Database, now = new Date()): Promise<void> {
     .run();
   const answersGone = new Date(now.getTime() - SURVEY_ANSWER_DAYS * DAY_MS).toISOString();
   await db.prepare("DELETE FROM survey_answers WHERE created_at < ?1").bind(answersGone).run();
+  const usageGone = new Date(now.getTime() - USAGE_DAYS * DAY_MS).toISOString();
+  await db.prepare("DELETE FROM usage_batches WHERE created_at < ?1").bind(usageGone).run();
   const counters = new Date(now.getTime() - 2 * DAY_MS).toISOString().slice(0, 10);
   await db.prepare("DELETE FROM counters WHERE day < ?1").bind(counters).run();
 }

@@ -1,6 +1,6 @@
 // Keymotion's Worker. Routes (all versioned):
 //   GET  /v1/health        → { ok, stage }
-//   POST /v1/events        usage events → Analytics Engine (no IP, country from the edge)
+//   POST /v1/events        usage events → D1 (EU) in full, and Analytics Engine (no IP, country from the edge)
 //   POST /v1/reports       a report → D1 (EU); the issue in keymotion-inbox comes with the cron
 //   GET  /v1/inbox         the signed document everyone downloads (announcements, kill switches…)
 //   GET  /v1/recognition   a newer signed copy of the app's "What AJAZZ says" table (recognition only)
@@ -57,6 +57,11 @@ export const REPORTS_PER_COUNTRY_PER_DAY = 60;
 export const REPORTS_PER_HOUR = 60;
 export const REPORTS_PER_DAY = 300;
 export const EVENT_BATCHES_PER_DAY = 50_000;
+/** Batches kept in D1. A day is a few batches at most (50 events each), and
+ *  up to 14 days wait on a computer that was offline. Past these, a batch
+ *  goes to Analytics Engine only. */
+export const USAGE_BATCHES_PER_DEVICE_PER_DAY = 60;
+export const USAGE_BATCHES_PER_DAY = 10_000;
 export const SAME_REPORT_HOURS = 24;
 /** Survey answers: the same kind of limits. A device changing its answer a
  *  few times fits well under its own; the global caps hold the total. */
@@ -122,6 +127,24 @@ export function eventPoints(batch: EventBatch, country: string): AnalyticsEngine
     blobs: [e.name, e.feature ?? "", e.bucket ?? "", e.value ?? "", batch.version, batch.channel, batch.locale, country],
     doubles: [1],
   }));
+}
+
+/** Keeps a batch as it came: Analytics Engine keeps only a sample of what one
+ *  device sends at once. */
+export async function storeUsage(db: D1Database, batch: EventBatch, country: string, now: Date): Promise<void> {
+  if (!batch.events.length) return;
+  const events = JSON.stringify(batch.events);
+  const limits = [
+    { name: `usage:${batch.device}`, max: USAGE_BATCHES_PER_DEVICE_PER_DAY },
+    { name: "usage", max: USAGE_BATCHES_PER_DAY },
+  ];
+  if (await take(db, limits, today(now))) return;
+  await db
+    .prepare(
+      "INSERT OR IGNORE INTO usage_batches (device, day, hash, version, channel, locale, country, events, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+    )
+    .bind(batch.device, today(now), await sha256Hex(events), batch.version, batch.channel, batch.locale, country, events, now.toISOString())
+    .run();
 }
 
 async function bump(db: D1Database, name: string, day: string): Promise<number> {
@@ -423,6 +446,9 @@ export async function handle(req: Request, env: Env, now = new Date()): Promise<
       if (checked.value.consent === "card" && cardNotEnough(country)) return json({ ok: true, stored: 0 });
       if (!env.EVENTS) return json({ ok: false, error: "events off" }, 503);
       if ((await bump(env.DB, "event-batches", today(now))) > EVENT_BATCHES_PER_DAY) return json({ ok: false, error: "busy" }, 503);
+      // First: if it fails, the app keeps the batch and sends it again, and
+      // nothing was counted twice.
+      await storeUsage(env.DB, checked.value, country, now);
       for (const p of eventPoints(checked.value, country)) env.EVENTS.writeDataPoint(p);
       return json({ ok: true, stored: checked.value.events.length, skipped: checked.skipped ?? 0 });
     }
