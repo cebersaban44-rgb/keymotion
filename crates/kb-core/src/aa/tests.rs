@@ -2795,7 +2795,7 @@ fn levels_stop_where_the_keyboards_maker_stops() {
         assert_eq!((held.effect.brightness, held.effect.speed), (most, most), "{pid:04X}");
         assert!(held.color_known, "read back as written");
         k.apply_effect(&EffectSettings { brightness: 3, speed: 2, ..full }).unwrap();
-        assert_eq!((sim.state().effect[9], sim.state().effect[10]), (3, 2));
+        assert_eq!(sim.state().effect[9..=10], [3, 2]);
         k.apply_per_key([(ENTER, [1, 2, 3])], 5).unwrap();
         assert_eq!(sim.state().effect[9], most);
         // What the app remembers as 5 is what this keyboard holds as 4.
