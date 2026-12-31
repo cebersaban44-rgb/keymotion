@@ -2023,8 +2023,19 @@ impl Host for AppHost {
                 ErrorCode::Unsupported,
                 "This keyboard's screen has another size than the cards are drawn for (240x135).",
             ))
-        } else if with_screen.iter().any(|k| k.connection == Connection::Usb && k.has_command_channel) {
-            Ok(())
+        } else if let Some(k) = with_screen.iter().find(|k| k.connection == Connection::Usb && k.has_command_channel) {
+            // A card would only wait: nobody has seen a picture work there.
+            if crate::catch::takes_cards(k) {
+                Ok(())
+            } else {
+                Err(AgentError::new(
+                    ErrorCode::WriteBlocked,
+                    "Pictures have not been tried on this keyboard's screen yet.",
+                )
+                .with_hint(
+                    "The user can try one in Keymotion's test guide (Connection page); do not retry until then.",
+                ))
+            }
         } else if !with_screen.is_empty() {
             Err(AgentError::new(ErrorCode::NeedsUsb, "The keyboard's screen works only over the USB cable.")
                 .with_hint("Connect the keyboard with its USB cable."))
