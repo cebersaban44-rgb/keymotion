@@ -193,19 +193,28 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
   ]),
 );
 
-const FILE_DRAWINGS: Record<string, () => Promise<{ default: unknown }>> = {
-  "ajazz-ak820-pro": () => import("../bindings/geometry-ajazz-ak820-pro.json"),
-  "aula-ea75-max": () => import("../bindings/geometry-aula-ea75-max.json"),
-  "aula-f108-pro": () => import("../bindings/geometry-aula-f108-pro.json"),
-  "aula-f75-max": () => import("../bindings/geometry-aula-f75-max.json"),
-};
+/** The measured drawing of a keyboard with a model file. */
+async function fileDrawing(id: string): Promise<GeometryInfo | null> {
+  switch (id) {
+    case "ajazz-ak820-pro":
+      return (await import("../bindings/geometry-ajazz-ak820-pro.json")).default;
+    case "aula-ea75-max":
+      return (await import("../bindings/geometry-aula-ea75-max.json")).default;
+    case "aula-f108-pro":
+      return (await import("../bindings/geometry-aula-f108-pro.json")).default;
+    case "aula-f75-max":
+      return (await import("../bindings/geometry-aula-f75-max.json")).default;
+    default:
+      return null;
+  }
+}
 
 /** The keyboard the address asks for. An id nobody knows is an error: a
  *  picture of another keyboard would be taken for it. */
 export async function loadBoard(id: string): Promise<MockBoard> {
   const file = MODEL_FILES[id];
-  const drawn = FILE_DRAWINGS[id];
-  if (file && drawn) return { id, ...file, geometry: (await drawn()).default as GeometryInfo };
+  const drawn = await fileDrawing(id);
+  if (file && drawn) return { id, ...file, geometry: drawn };
   // As text: its thousands of numbers are not for the type checker to read.
   const { default: text } = await import("../../../crates/kb-devices/boards.json?raw");
   const board = listedBoard(JSON.parse(text) as BoardList, id);
