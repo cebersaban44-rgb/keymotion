@@ -34,6 +34,7 @@ mod lol;
 mod messages;
 pub mod migrate;
 mod music;
+mod notices;
 mod notify;
 mod now_playing;
 mod official_driver;
@@ -969,7 +970,17 @@ async fn usage_forget(
 #[tauri::command]
 fn inbox_state(app: AppHandle, inbox: State<'_, Arc<messages::Inbox>>, lang: String) -> messages::InboxState {
     inbox.set_lang(&lang);
-    told_inbox_state(&app, &inbox)
+    let (state, change) = inbox.state_for_page(now_ms());
+    messages::announce(&app, change);
+    state
+}
+
+/// The new-message card was on screen. `known`: the user closed it, or has
+/// the inbox itself in front, so no notification needs to say it any more.
+#[tauri::command]
+fn inbox_card(app: AppHandle, inbox: State<'_, Arc<messages::Inbox>>, known: bool) {
+    inbox.card_seen(known);
+    notices::nudge(&app);
 }
 
 /// The inbox's state after a change, told to the UI and the tray.
@@ -2453,8 +2464,8 @@ fn open_app_link(app: &AppHandle, link: updates::Link) {
         tracing::debug!("asked to run in the background: already running");
         return;
     }
-    if link == updates::Link::Inbox {
-        messages::open_inbox(app);
+    if let updates::Link::Inbox { id } = &link {
+        messages::open_inbox(app, id.as_deref());
         return;
     }
     let Some(updates) = app.try_state::<Arc<updates::Updates>>() else {
@@ -2465,7 +2476,7 @@ fn open_app_link(app: &AppHandle, link: updates::Link) {
         updates::Link::Open => tray::show_main(app),
         updates::Link::Update => updates.open_dialog(),
         updates::Link::Install { token } => updates.install_from_notice(&token),
-        updates::Link::Background | updates::Link::Inbox => {}
+        updates::Link::Background | updates::Link::Inbox { .. } => {}
     }
 }
 
@@ -2646,7 +2657,12 @@ pub fn run() {
             let library = Arc::new(Mutex::new(ScreenLibrary::open(config_dir.as_deref())));
             app.manage(Arc::new(Mutex::new(ProfileStore::open(config_dir.as_deref()))));
             app.manage(Background::open(config_dir.clone()));
-            remote::spawn_fetch(config_dir.clone());
+            // Before anything that has something to tell.
+            app.manage(notices::Notices::spawn(app.handle().clone(), config_dir.clone()));
+            {
+                let app = app.handle().clone();
+                remote::spawn_fetch(config_dir.clone(), move || notices::nudge(&app));
+            }
             // The inbox: the message list beside the notice list, and the
             // replies to this PC's reports (messages/).
             let inbox = Arc::new(messages::Inbox::open(config_dir.clone()));
@@ -2697,6 +2713,13 @@ pub fn run() {
             let updates = updates::Updates::spawn(app.handle().clone(), config_dir.clone());
             let after_update = updates.start_hidden();
             app.manage(updates);
+            // Windows started the app for a click on a message's
+            // notification: the page opens it. Not after an update, which
+            // starts the new version with the old one's arguments.
+            let args: Vec<String> = std::env::args().collect();
+            if let (None, Some(updates::Link::Inbox { id })) = (after_update, updates::link(&args)) {
+                app.state::<Arc<messages::Inbox>>().ask_open(id.as_deref(), now_ms());
+            }
             app.manage(RemindersHandle::spawn(app.handle().clone(), live.clone(), device.clone(), config_dir.clone()));
             let front = front::FrontHub::new();
             let games = GamesHandle::spawn(
@@ -2732,7 +2755,6 @@ pub fn run() {
                 || (channel::store() && kb_winsys::package::started_at_sign_in());
             // keymotion-cli started it for an agent: the tray icon only, and
             // not a start with Windows.
-            let args: Vec<String> = std::env::args().collect();
             if tray::background_start(&args) {
                 tracing::info!("started in the background for an agent, in the tray");
             // Just updated: the window as the last version left it.
@@ -2758,6 +2780,7 @@ pub fn run() {
             replies_seen,
             usage_forget,
             inbox_state,
+            inbox_card,
             inbox_mark,
             inbox_remove,
             inbox_answer,

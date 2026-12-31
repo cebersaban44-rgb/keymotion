@@ -18,6 +18,7 @@ import type { InboxItem } from "../bindings/InboxItem";
 import type { InboxSurvey } from "../bindings/InboxSurvey";
 import { actionOf, COMMENT_MAX, runAction, useInbox, WRITE_MAX, type ActionOutcome } from "../lib/inbox";
 import { filterItems, knownKind, paragraphs, previewLine, type InboxFilter } from "../lib/inboxRules";
+import { inboxCard } from "../lib/ipc";
 import { useApp } from "../lib/store";
 
 const FILTERS: { id: InboxFilter; label: MessageKey; empty: MessageKey }[] = [
@@ -58,9 +59,24 @@ export function Inbox() {
     if (!useInbox.getState().state) load().catch(console.error);
   }, [load]);
 
+  // A message opened from the card or a Windows notification shows whatever
+  // the filter was.
+  const opened = useInbox((s) => s.opened);
+  useEffect(() => setFilter("all"), [opened]);
+
   const items = state ? filterItems(state.items, filter, selected) : [];
   const open = items.find((i) => i.id === selected) ?? null;
   const unread = state?.unread ?? 0;
+  // With the list in front, no card or Windows notification needs to say
+  // what is in it.
+  useEffect(() => {
+    const seen = () => {
+      if (document.hasFocus()) inboxCard(true);
+    };
+    seen();
+    window.addEventListener("focus", seen);
+    return () => window.removeEventListener("focus", seen);
+  }, [unread]);
   const emptyText = FILTERS.find((f) => f.id === filter)?.empty ?? "inbox.empty";
 
   /** After Remove, focus goes to the next message in the list (or the one

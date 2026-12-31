@@ -80,8 +80,11 @@ pub struct Notice<'a> {
     /// Buttons: the label, and the address the button opens (`None`: the
     /// button only closes the notification).
     pub buttons: Vec<(&'a str, Option<&'a str>)>,
-    /// A later notification with the same tag replaces this one.
+    /// A later notification with the same tag replaces this one, and
+    /// [`remove`] takes it back. At most 64 characters.
     pub tag: Option<&'a str>,
+    /// Straight to the notification centre, without appearing on screen.
+    pub quiet: bool,
 }
 
 /// The notification's XML, with no sound of its own (the reminder plays
@@ -89,18 +92,33 @@ pub struct Notice<'a> {
 /// activation): they work after the notification has gone to the
 /// notification centre too, where the click event of a program without a
 /// package does not (kb_winsys::protocol).
-fn notice_xml(n: &Notice) -> String {
+///
+/// `family`: the package this copy runs from (the Store's). Its own
+/// `keymotion:` addresses name it, so they open this copy even where the
+/// GitHub copy beside it has registered the same scheme
+/// (`ProtocolActivationTargetApplicationPfn` in Microsoft's toast schema).
+fn notice_xml(n: &Notice, family: Option<&str>) -> String {
     let body = if n.body.is_empty() { String::new() } else { format!("<text>{}</text>", escape(n.body)) };
-    let open = n.open.map(|a| format!(" launch=\"{}\" activationType=\"protocol\"", escape(a))).unwrap_or_default();
+    let target = |address: &str| {
+        family
+            .filter(|_| crate::updates::link(&[address]).is_some())
+            .map(|f| format!(" protocolActivationTargetApplicationPfn=\"{}\"", escape(f)))
+            .unwrap_or_default()
+    };
+    let open = n
+        .open
+        .map(|a| format!(" launch=\"{}\" activationType=\"protocol\"{}", escape(a), target(a)))
+        .unwrap_or_default();
     let buttons: String = n
         .buttons
         .iter()
         .map(|(label, address)| match address {
             Some(a) => {
                 format!(
-                    "<action content=\"{}\" activationType=\"protocol\" arguments=\"{}\"/>",
+                    "<action content=\"{}\" activationType=\"protocol\" arguments=\"{}\"{}/>",
                     escape(label),
-                    escape(a)
+                    escape(a),
+                    target(a)
                 )
             }
             None => format!("<action content=\"{}\" activationType=\"system\" arguments=\"dismiss\"/>", escape(label)),
@@ -119,30 +137,85 @@ pub fn show(app_id: &str, title: &str, body: &str) -> Result<(), String> {
 }
 
 /// Show a notification with buttons now.
-#[cfg(windows)]
 pub fn show_notice(app_id: &str, n: &Notice) -> Result<(), String> {
+    sys::show(app_id, &notice_xml(n, crate::channel::family()), n.tag, n.quiet)
+}
+
+/// Take a notification back from the notification centre by its tag (one
+/// that isn't there any more: nothing to do).
+pub fn remove(app_id: &str, tag: &str) -> Result<(), String> {
+    sys::remove(app_id, tag)
+}
+
+/// Windows doesn't show Keymotion's notifications: turned off for it or
+/// for every app.
+pub fn blocked(app_id: &str) -> bool {
+    sys::blocked(app_id)
+}
+
+#[cfg(windows)]
+mod sys {
     use windows::core::HSTRING;
     use windows::Data::Xml::Dom::XmlDocument;
-    use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+    use windows::UI::Notifications::{NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier};
 
-    let doc = XmlDocument::new().map_err(|e| e.to_string())?;
-    doc.LoadXml(&HSTRING::from(notice_xml(n))).map_err(|e| e.to_string())?;
-    let toast = ToastNotification::CreateToastNotification(&doc).map_err(|e| e.to_string())?;
-    if let Some(tag) = n.tag {
-        toast.SetTag(&HSTRING::from(tag)).map_err(|e| e.to_string())?;
+    /// The Store build shows under its package's own app id.
+    fn notifier(app_id: &str) -> windows::core::Result<ToastNotifier> {
+        if crate::channel::store() {
+            ToastNotificationManager::CreateToastNotifier()
+        } else {
+            ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))
+        }
     }
-    // The Store build shows under its package's own app id.
-    let notifier = if crate::channel::store() {
-        ToastNotificationManager::CreateToastNotifier()
-    } else {
-        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))
-    };
-    notifier.and_then(|n| n.Show(&toast)).map_err(|e| e.to_string())
+
+    pub fn show(app_id: &str, xml: &str, tag: Option<&str>, quiet: bool) -> Result<(), String> {
+        let show = || -> windows::core::Result<()> {
+            let doc = XmlDocument::new()?;
+            doc.LoadXml(&HSTRING::from(xml))?;
+            let toast = ToastNotification::CreateToastNotification(&doc)?;
+            if let Some(tag) = tag {
+                toast.SetTag(&HSTRING::from(tag))?;
+            }
+            if quiet {
+                toast.SetSuppressPopup(true)?;
+            }
+            notifier(app_id)?.Show(&toast)
+        };
+        show().map_err(|e| e.to_string())
+    }
+
+    pub fn remove(app_id: &str, tag: &str) -> Result<(), String> {
+        let (tag, group) = (HSTRING::from(tag), HSTRING::new());
+        ToastNotificationManager::History()
+            .and_then(|h| {
+                if crate::channel::store() {
+                    h.RemoveGroupedTag(&tag, &group)
+                } else {
+                    h.RemoveGroupedTagWithId(&tag, &group, &HSTRING::from(app_id))
+                }
+            })
+            .map_err(|e| e.to_string())
+    }
+
+    /// `false` when Windows doesn't say (an app it hasn't seen yet).
+    pub fn blocked(app_id: &str) -> bool {
+        notifier(app_id).and_then(|n| n.Setting()).is_ok_and(|s| s != NotificationSetting::Enabled)
+    }
 }
 
 #[cfg(not(windows))]
-pub fn show_notice(_app_id: &str, _n: &Notice) -> Result<(), String> {
-    Err("notifications are only available on Windows".into())
+mod sys {
+    pub fn show(_app_id: &str, _xml: &str, _tag: Option<&str>, _quiet: bool) -> Result<(), String> {
+        Err("notifications are only available on Windows".into())
+    }
+
+    pub fn remove(_app_id: &str, _tag: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn blocked(_app_id: &str) -> bool {
+        false
+    }
 }
 
 /// Whether `url` is one of the project's own pages, written plainly.
@@ -220,7 +293,7 @@ mod tests {
     use super::*;
 
     fn toast_xml(title: &str, body: &str) -> String {
-        notice_xml(&Notice { title, body, ..Notice::default() })
+        notice_xml(&Notice { title, body, ..Notice::default() }, None)
     }
 
     #[test]
@@ -235,18 +308,40 @@ mod tests {
 
     #[test]
     fn clicks_and_buttons_open_addresses() {
-        let xml = notice_xml(&Notice {
+        let notice = Notice {
             title: "Keymotion 1.1.0 hazır",
             body: "",
             open: Some("keymotion://update"),
             buttons: vec![("Şimdi güncelle", Some("keymotion://update/install?t=ab&c")), ("Sonra", None)],
             tag: Some("update"),
-        });
+            quiet: false,
+        };
+        let xml = notice_xml(&notice, None);
         assert!(xml.starts_with("<toast launch=\"keymotion://update\" activationType=\"protocol\"><visual>"), "{xml}");
         assert!(xml.contains(
             "<actions><action content=\"Şimdi güncelle\" activationType=\"protocol\" arguments=\"keymotion://update/install?t=ab&amp;c\"/>\
              <action content=\"Sonra\" activationType=\"system\" arguments=\"dismiss\"/></actions><audio silent=\"true\"/></toast>"
         ), "{xml}");
+    }
+
+    #[test]
+    fn the_store_copys_own_addresses_open_the_store_copy() {
+        let notice = Notice {
+            title: "Keymotion 1.4.3 kuruldu",
+            open: Some("keymotion://open"),
+            buttons: vec![("Neler yeni", Some("https://cebersaban44-rgb.github.io/keymotion/")), ("Sonra", None)],
+            ..Notice::default()
+        };
+        let xml = notice_xml(&notice, Some("Keymotion_x"));
+        assert!(
+            xml.starts_with(
+                "<toast launch=\"keymotion://open\" activationType=\"protocol\" \
+                 protocolActivationTargetApplicationPfn=\"Keymotion_x\"><visual>"
+            ),
+            "{xml}"
+        );
+        assert_eq!(xml.matches("protocolActivationTargetApplicationPfn").count(), 1, "the browser's page is not ours");
+        assert!(!notice_xml(&notice, None).contains("protocolActivationTargetApplicationPfn"));
     }
 
     #[test]

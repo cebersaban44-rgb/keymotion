@@ -634,42 +634,66 @@ impl Stopwatch {
     }
 }
 
+/// Replies to this PC's reports are first asked for this long after start:
+/// someone who opens the app for a moment should get theirs too.
+const REPLIES_AFTER: std::time::Duration = std::time::Duration::from_secs(15);
+/// The day is first counted and sent this long after start.
+const SEND_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
+/// Both again this often (the replies sooner after a failure).
+const HOUR: std::time::Duration = std::time::Duration::from_secs(3600);
+
 /// Count the day and send the finished ones: a minute after start, then
 /// every hour. `keyboard` notes what is connected now (the keyboards seen
 /// and their feature map, so a new day hears them too). `on_replies` gets
 /// this PC's reports and replies, and how many replies weren't seen yet,
-/// each time they are read.
+/// each time they are read ([`REPLIES_AFTER`] the start, then every hour).
 pub fn spawn_sender(
     usage: std::sync::Arc<Usage>,
     keyboard: impl Fn(&mut Tally) + Send + 'static,
     on_replies: impl Fn(&[MyReport], u32) + Send + 'static,
 ) {
+    use std::time::Instant;
+    let now_ms = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as f64)
+            .unwrap_or_default()
+    };
     let spawned = std::thread::Builder::new().name("usage".into()).spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(60));
+        let start = Instant::now();
+        let (mut replies_at, mut send_at) = (start + REPLIES_AFTER, start + SEND_AFTER);
+        let mut retry = crate::messages::Retry::default();
         loop {
-            let day = today();
-            usage.note(&day, &keyboard);
-            let app = AppInfo {
-                device: usage.identity().number.clone(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
-                channel: channel(),
-                locale: usage.locale(),
-            };
-            let now_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as f64)
-                .unwrap_or_default();
-            let outcome = usage.send_pending(&day, &app, now_ms, |body| client::post_json("/v1/events", body));
-            tracing::debug!(?outcome, "usage: send");
-            // Replies to this PC's reports (whatever the usage switch says:
-            // the user asked for them by sending a report).
-            if usage.asks_replies(now_ms) {
-                match usage.my_reports(|body| client::post_json("/v1/inbox/mine", body)) {
-                    Ok((reports, unseen)) => on_replies(&reports, unseen),
-                    Err(e) => tracing::debug!("usage: replies not read ({e})"),
+            std::thread::sleep(replies_at.min(send_at).saturating_duration_since(Instant::now()));
+            if Instant::now() >= replies_at {
+                // Replies to this PC's reports (whatever the usage switch
+                // says: the user asked for them by sending a report).
+                let mut failed = false;
+                if usage.asks_replies(now_ms()) {
+                    match usage.my_reports(|body| client::post_json("/v1/inbox/mine", body)) {
+                        Ok((reports, unseen)) => on_replies(&reports, unseen),
+                        Err(e) => {
+                            tracing::debug!("usage: replies not read ({e})");
+                            // Refused (4xx) is an answer: the usual time.
+                            failed = !e.starts_with("http 4");
+                        }
+                    }
                 }
+                replies_at = Instant::now() + retry.after(failed, HOUR);
             }
-            std::thread::sleep(std::time::Duration::from_secs(3600));
+            if Instant::now() >= send_at {
+                let day = today();
+                usage.note(&day, &keyboard);
+                let app = AppInfo {
+                    device: usage.identity().number.clone(),
+                    version: env!("CARGO_PKG_VERSION").to_string(),
+                    channel: channel(),
+                    locale: usage.locale(),
+                };
+                let outcome = usage.send_pending(&day, &app, now_ms(), |body| client::post_json("/v1/events", body));
+                tracing::debug!(?outcome, "usage: send");
+                send_at = Instant::now() + HOUR;
+            }
         }
     });
     if let Err(e) = spawned {

@@ -10,14 +10,15 @@
 //!   tray for days). A look that fails is tried again soon, and a version
 //!   found stays known when the app closes: the next start shows it at once
 //!   and asks again whether it is still there. A new version shows as a
-//!   Windows notification with "Update now" and "Later" (when the window is
-//!   not in front, and once more after three days), the first line of the
-//!   tray menu with a dot on the icon, a card at the bottom of the sidebar
-//!   and the strip above the page. The user installs it.
+//!   Windows notification with "Update now" and "Later" (when notices.rs
+//!   finds the moment right, and once more after three days), the first line
+//!   of the tray menu with a dot on the icon, a card at the bottom of the
+//!   sidebar and the strip above the page. The user installs it.
 //! * **Auto**: it looks the same way, downloads the new version in the
 //!   background and installs it once the computer has not been used for a
 //!   while. It never does so during a write to the keyboard, while the
-//!   focus timer runs or with changes not yet on the keyboard.
+//!   focus timer runs or with changes not yet on the keyboard. A version
+//!   that couldn't be installed that way is left alone for a day.
 //! * **Off**: it never looks by itself; the button still does.
 //!
 //! Installing waits for a write to the keyboard to finish; on Windows the
@@ -31,9 +32,11 @@
 //! running app gets it through its single-instance lock (lib.rs). "Update
 //! now" carries a token made at start, so only this run's notification can
 //! start an install; `keymotion://background` (keymotion-cli starting the
-//! app for an agent) opens nothing; `keymotion://inbox` (a new message's
-//! notification) opens the window on the inbox; any other address only
-//! opens the window.
+//! app for an agent) opens nothing; `keymotion://inbox` and
+//! `keymotion://inbox/<id>` (new messages' notifications) open the window on
+//! the inbox, on that message if the inbox holds it; any other address only
+//! opens the window. Anyone can open these addresses, so none does more than
+//! that. The Store's package declares the scheme (store/AppxManifest.xml).
 //!
 //! A test version ("0.1.0-rc.1") also looks at GitHub's pre-releases, so
 //! an update from one test version to the next can be tried for real; a
@@ -44,7 +47,7 @@
 //! the running app to install a Store update; the app asks to be started
 //! again afterwards (hidden, in the tray) and then says it was updated.
 
-use crate::dto::{TrayTexts, UpdateFailure, UpdateMode, UpdateState, UpdateStatus};
+use crate::dto::{UpdateFailure, UpdateMode, UpdateState, UpdateStatus};
 use crate::settings;
 use serde::{Deserialize, Serialize};
 use std::hash::{BuildHasher, Hasher};
@@ -61,8 +64,8 @@ pub const EVENT_UPDATE_OPEN: &str = "update-open";
 
 /// The app's own address scheme: `keymotion://…` (kb_winsys::protocol).
 pub const SCHEME: &str = "keymotion";
-const ADDRESS_OPEN: &str = "keymotion://open";
-const ADDRESS_UPDATE: &str = "keymotion://update";
+pub(crate) const ADDRESS_OPEN: &str = "keymotion://open";
+pub(crate) const ADDRESS_UPDATE: &str = "keymotion://update";
 
 /// GitHub's own address for the latest release's manifest (also in
 /// tauri.conf.json), the fall-back when Keymotion's Worker can't be reached.
@@ -87,8 +90,6 @@ const FIRST_LOOK_AFTER: Duration = Duration::from_secs(5);
 /// then after twice as long each time, up to [`RETRY_AT_MOST`].
 const RETRY_FIRST: Duration = Duration::from_secs(120);
 const RETRY_AT_MOST: Duration = Duration::from_secs(4 * 3600);
-/// A notification Windows didn't take is tried again after this long.
-const TELL_AGAIN: Duration = Duration::from_secs(3600);
 /// A download that failed stays on screen this long; then the version is
 /// offered again.
 const FAILED_SHOWS: Duration = Duration::from_secs(300);
@@ -104,8 +105,8 @@ const PREFETCH_RETRY: Duration = Duration::from_secs(3600);
 /// The note left before installing is only believed this long: the new
 /// version starts within seconds.
 const RESTART_NOTE_MS: f64 = 10.0 * 60_000.0;
-/// The "updated" notification waits this long at most for the UI's words.
-const TEXTS_WAIT: Duration = Duration::from_secs(90);
+/// A version "update by itself" couldn't install is left alone this long.
+const LEAVE_ALONE_MS: f64 = DAY_MS;
 /// One request to GitHub, at most.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Download progress goes to the UI at most this often.
@@ -113,9 +114,7 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(150);
 /// GitHub's list of releases, newest first (test versions only).
 const RELEASES_API: &str = "https://api.github.com/repos/cebersaban44-rgb/keymotion/releases?per_page=10";
 /// The release notes on the documentation site (in the UI language's folder).
-const NOTES_PAGE: &str = "about/release-notes/";
-/// Notifications about updates replace each other.
-const NOTICE_TAG: &str = "update";
+pub(crate) const NOTES_PAGE: &str = "about/release-notes/";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -137,6 +136,8 @@ struct Stored {
     last_run: Option<String>,
     /// Left just before installing, for the new version.
     restart: Option<RestartNote>,
+    /// A version "update by itself" couldn't install, and when.
+    not_installed: Option<NotInstalled>,
     /// A random 0–99 kept for staged updates (plan C1): the Worker gives a
     /// new version to the PCs under the rollout's share first. 100 values,
     /// so it tells nobody apart.
@@ -155,6 +156,7 @@ impl Default for Stored {
             reminded: false,
             last_run: None,
             restart: None,
+            not_installed: None,
             bucket: None,
         }
     }
@@ -170,6 +172,22 @@ impl Stored {
     /// them).
     fn waiting(&self, current: &str) -> Option<&str> {
         self.waiting.as_deref().filter(|v| newer(v, current) && (!is_test(v) || is_test(current)))
+    }
+
+    /// Whether "update by itself" may download and install `version` now:
+    /// not within [`LEAVE_ALONE_MS`] of failing to. (By hand it always may.)
+    fn may_try(&self, version: &str, now_ms: f64) -> bool {
+        !self
+            .not_installed
+            .as_ref()
+            .is_some_and(|n| n.version == version && (0.0..LEAVE_ALONE_MS).contains(&(now_ms - n.at_ms)))
+    }
+
+    /// The note an install by itself left before it closed the app, when
+    /// `current` isn't what it installed: the installer failed.
+    fn install_failed(&self, current: &str) -> Option<NotInstalled> {
+        let n = self.restart.as_ref().filter(|n| n.by_itself && newer(&n.version, current))?;
+        Some(NotInstalled { version: n.version.clone(), at_ms: n.at_ms })
     }
 
     /// Whether to tell the user about `version` now: not told yet, or told
@@ -252,6 +270,32 @@ struct RestartNote {
     at_ms: f64,
 }
 
+/// A version "update by itself" couldn't install.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NotInstalled {
+    version: String,
+    at_ms: f64,
+}
+
+/// The status, and when it was set: a failure stays on screen for a while
+/// from then.
+struct Shown {
+    status: UpdateStatus,
+    since: Instant,
+}
+
+impl Shown {
+    fn set(&mut self, status: UpdateStatus, now: Instant) {
+        *self = Shown { status, since: now };
+    }
+
+    /// A failure that was on screen for [`FAILED_SHOWS`].
+    fn failure_over(&self, now: Instant) -> bool {
+        matches!(self.status, UpdateStatus::Failed { .. }) && now.duration_since(self.since) >= FAILED_SHOWS
+    }
+}
+
 /// The note, if it is about `version` and was left a moment ago.
 fn fresh_note(note: Option<RestartNote>, version: &str, now_ms: f64) -> Option<RestartNote> {
     note.filter(|n| n.version == version && n.at_ms <= now_ms && now_ms - n.at_ms < RESTART_NOTE_MS)
@@ -281,23 +325,6 @@ fn now_ms() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0)
 }
 
-fn fill(template: &str, version: &str) -> String {
-    template.replace("{version}", version)
-}
-
-/// The UI's words, once it has sent them; English if it has not within
-/// `TEXTS_WAIT`.
-fn ui_texts(app: &AppHandle) -> TrayTexts {
-    let since = Instant::now();
-    loop {
-        match app.try_state::<Arc<crate::tray::Background>>() {
-            Some(bg) if bg.texts_received() || since.elapsed() >= TEXTS_WAIT => return bg.texts(),
-            None if since.elapsed() >= TEXTS_WAIT => return TrayTexts::default(),
-            _ => std::thread::sleep(Duration::from_millis(500)),
-        }
-    }
-}
-
 /// What a `keymotion:` address asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Link {
@@ -312,9 +339,23 @@ pub enum Link {
     /// keymotion-cli opens through Explorer to start the app for an agent).
     /// A running app does nothing.
     Background,
-    /// Open the window on the inbox (`keymotion://inbox`, a new message's
-    /// notification).
-    Inbox,
+    /// Open the window on the inbox (`keymotion://inbox`, a notification
+    /// about new messages), on one message (`keymotion://inbox/<id>`) if
+    /// there is one by that id.
+    Inbox { id: Option<String> },
+}
+
+impl Link {
+    /// The address, for another copy of Keymotion to open (handoff.rs):
+    /// written anew, so nothing of what came in goes along. `None` for one
+    /// that only opens the window. An install's token is this copy's.
+    pub fn address(&self) -> Option<String> {
+        match self {
+            Link::Open | Link::Background => None,
+            Link::Update | Link::Install { .. } => Some(ADDRESS_UPDATE.to_string()),
+            Link::Inbox { id } => Some(crate::messages::address(id.as_deref())),
+        }
+    }
 }
 
 /// The address among a program's arguments, if any.
@@ -329,10 +370,14 @@ fn parse_link(arg: &str) -> Option<Link> {
     }
     let rest = rest.trim_start_matches('/');
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
-    Some(match path.trim_end_matches('/').to_ascii_lowercase().as_str() {
+    let path = path.trim_end_matches('/');
+    if let Some((_, id)) = path.split_once('/').filter(|(page, _)| page.eq_ignore_ascii_case("inbox")) {
+        return Some(Link::Inbox { id: crate::messages::address_id(id) });
+    }
+    Some(match path.to_ascii_lowercase().as_str() {
         "update" => Link::Update,
         "background" => Link::Background,
-        "inbox" => Link::Inbox,
+        "inbox" => Link::Inbox { id: None },
         "update/install" => {
             Link::Install { token: query.split('&').find_map(|p| p.strip_prefix("t=")).unwrap_or_default().to_string() }
         }
@@ -407,7 +452,7 @@ pub struct Updates {
     app: AppHandle,
     dir: Option<PathBuf>,
     stored: Mutex<Stored>,
-    status: Mutex<UpdateStatus>,
+    status: Mutex<Shown>,
     /// The update found by the last look, ready to install.
     found: Mutex<Option<Update>>,
     /// Its installer, downloaded in the background ("update by itself").
@@ -423,10 +468,6 @@ pub struct Updates {
     start_hidden: Option<bool>,
     /// The page opens the update dialog when it first asks ([`asked`]).
     asked: AtomicBool,
-    /// The "ready" notification is on its way.
-    telling: AtomicBool,
-    /// Windows didn't take it: not before then.
-    tell_after: Mutex<Option<Instant>>,
 }
 
 impl Updates {
@@ -435,9 +476,14 @@ impl Updates {
     pub fn spawn(app: AppHandle, dir: Option<PathBuf>) -> Arc<Self> {
         let mut stored = dir.as_deref().and_then(|d| settings::load::<Stored>(d, FILE, VERSION)).unwrap_or_default();
         let current = app.package_info().version.to_string();
+        if let Some(failed) = stored.install_failed(&current) {
+            tracing::warn!(version = %failed.version, "the update did not install by itself; not tried again for a day");
+            stored.not_installed = Some(failed);
+        }
+        let left_note = stored.restart.is_some();
         let note = fresh_note(stored.restart.take(), &current, now_ms());
         let updated = stored.last_run.as_deref().is_some_and(|last| newer(&current, last));
-        let changed = stored.last_run.as_deref() != Some(current.as_str()) || note.is_some();
+        let changed = stored.last_run.as_deref() != Some(current.as_str()) || note.is_some() || left_note;
         stored.last_run = Some(current.clone());
         let changed = changed || stored.bucket.is_none();
         stored.bucket.get_or_insert_with(new_bucket);
@@ -459,16 +505,16 @@ impl Updates {
             token,
             start_hidden: note.as_ref().map(|n| n.hidden),
             asked: AtomicBool::new(asked(&args, &status)),
-            status: Mutex::new(status),
-            telling: AtomicBool::new(false),
-            tell_after: Mutex::new(None),
+            status: Mutex::new(Shown { status, since: Instant::now() }),
         });
         if changed {
             me.change(|_| {});
         }
         if updated {
             tracing::info!(version = %current, by_itself = note.as_ref().is_some_and(|n| n.by_itself), "updated");
-            me.tell_installed(&current, note.is_some_and(|n| n.by_itself));
+            if let Some(notices) = me.notices() {
+                notices.updated(&current, note.is_some_and(|n| n.by_itself));
+            }
         }
         // The keyboard simulator is a development run beside the installed
         // copy: it neither takes over the `keymotion:` link (the installed
@@ -499,7 +545,6 @@ impl Updates {
         let spawned = std::thread::Builder::new().name("updates".into()).spawn(move || {
             std::thread::sleep(FIRST_LOOK_AFTER);
             let mut failed: Option<(u32, Instant)> = None;
-            let mut broken: Option<Instant> = None;
             loop {
                 let since = failed.map(|(n, at)| (n, at.elapsed()));
                 let stored = worker.stored();
@@ -513,12 +558,10 @@ impl Updates {
                         failed = Some((failed.map_or(1, |(n, _)| n.saturating_add(1)), Instant::now()));
                     }
                 }
-                let is_failed = |s: &UpdateStatus| matches!(s, UpdateStatus::Failed { .. });
-                broken = is_failed(&worker.status()).then(|| broken.unwrap_or_else(Instant::now));
-                if let (Some(known), true) = (worker.known(), broken.is_some_and(|at| at.elapsed() >= FAILED_SHOWS)) {
-                    worker.set_if(is_failed, known);
+                worker.offer_again();
+                if worker.to_tell().is_some() {
+                    crate::notices::nudge(&worker.app);
                 }
-                worker.tell_available();
                 worker.keep_prefetching();
                 worker.install_when_quiet();
                 std::thread::sleep(TICK);
@@ -573,12 +616,26 @@ impl Updates {
     }
 
     pub fn status(&self) -> UpdateStatus {
-        self.status.lock().map(|s| s.clone()).unwrap_or(UpdateStatus::Idle)
+        self.status.lock().map(|s| s.status.clone()).unwrap_or(UpdateStatus::Idle)
     }
 
     fn set(&self, status: UpdateStatus) {
         if let Ok(mut s) = self.status.lock() {
-            *s = status;
+            s.set(status, Instant::now());
+        }
+        self.tell_page();
+    }
+
+    /// After a failure was on screen for a while, the version is offered
+    /// again.
+    fn offer_again(&self) {
+        let Some(known) = self.known() else { return };
+        {
+            let Ok(mut s) = self.status.lock() else { return };
+            if !s.failure_over(Instant::now()) {
+                return;
+            }
+            s.set(known, Instant::now());
         }
         self.tell_page();
     }
@@ -597,10 +654,10 @@ impl Updates {
     fn set_if(&self, from: impl Fn(&UpdateStatus) -> bool, next: UpdateStatus) -> bool {
         {
             let Ok(mut s) = self.status.lock() else { return false };
-            if !from(&s) {
+            if !from(&s.status) {
                 return false;
             }
-            *s = next;
+            s.set(next, Instant::now());
         }
         self.tell_page();
         true
@@ -652,6 +709,7 @@ impl Updates {
     pub fn later(&self) {
         if let UpdateStatus::Available { version, .. } | UpdateStatus::Ready { version, .. } = self.status() {
             self.change(|s| s.knows(&version, now_ms()));
+            self.notice_done();
         }
     }
 
@@ -702,6 +760,10 @@ impl Updates {
 
     /// Note an answer: when it came, and the version found, if any.
     fn note_answer(&self, update: Option<&Update>, by_hand: bool) {
+        if update.is_none() && self.stored().waiting.is_some() {
+            // Withdrawn: a notification must not offer it any more.
+            self.notice_done();
+        }
         if let Ok(mut f) = self.found.lock() {
             *f = update.cloned();
         }
@@ -765,98 +827,49 @@ impl Updates {
 
     // ------------------------------------------------------- notifications
 
-    /// Show a notification in the UI's words. They may take a moment (a
-    /// start with Windows loads the page in the hidden window), so not on
-    /// the caller's thread.
-    fn notify(&self, what: &'static str, notice: impl FnOnce(&TrayTexts, &str) -> Result<(), String> + Send + 'static) {
-        let app = self.app.clone();
-        std::thread::spawn(move || {
-            let texts = ui_texts(&app);
-            let app_id = crate::notify::app_id(&app.config().identifier);
-            if let Err(e) = notice(&texts, &app_id) {
-                tracing::warn!("{what} notification not shown: {e}");
-            }
-        });
+    fn notices(&self) -> Option<tauri::State<'_, Arc<crate::notices::Notices>>> {
+        self.app.try_state::<Arc<crate::notices::Notices>>()
     }
 
-    /// "Let me know": tell about the version found, when it is time to.
-    /// Only one this run has asked about: it may have been withdrawn.
-    fn tell_available(self: &Arc<Self>) {
-        if self.stored().mode() != UpdateMode::Notify || !matches!(self.status(), UpdateStatus::Available { .. }) {
-            return;
-        }
-        if let Some(update) = self.found() {
-            self.tell_ready(&update.version);
+    /// What the notification offered is known, chosen or gone: it leaves the
+    /// notification centre.
+    fn notice_done(&self) {
+        if let Some(n) = self.notices() {
+            n.done(crate::notices::TAG_UPDATE);
         }
     }
 
-    /// A new version is ready: say so once, and once more after some days.
-    /// While the window is in front the strip says it there, and a game is
-    /// left alone; the notification waits, and counts only once shown.
-    fn tell_ready(self: &Arc<Self>, version: &str) {
-        let waits = self.tell_after.lock().is_ok_and(|t| t.is_some_and(|t| Instant::now() < t));
-        if waits || !self.stored().tells(version, now_ms()) || crate::playing(&self.app) {
-            return;
+    /// "Let me know": the version to tell about as a Windows notification,
+    /// once, and once more after some days. Only one this run has asked
+    /// about: it may have been withdrawn. When is up to notices.rs.
+    pub fn to_tell(&self) -> Option<String> {
+        let stored = self.stored();
+        if stored.mode() != UpdateMode::Notify || !matches!(self.status(), UpdateStatus::Available { .. }) {
+            return None;
         }
-        let in_front = self
-            .app
-            .get_webview_window("main")
-            .is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
-        if in_front || self.telling.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let version = version.to_string();
-        let install = format!("{ADDRESS_UPDATE}/install?t={}", self.token);
-        tracing::info!(%version, "telling about the update");
-        let me = self.clone();
-        self.notify("update", move |t, app_id| {
-            let title = fill(&t.notice_ready_title, &version);
-            let shown = crate::notify::show_notice(
-                app_id,
-                &crate::notify::Notice {
-                    title: &title,
-                    body: &t.notice_ready_body,
-                    open: Some(ADDRESS_UPDATE),
-                    buttons: vec![(&t.notice_install, Some(&install)), (&t.notice_later, None)],
-                    tag: Some(NOTICE_TAG),
-                },
-            );
-            if shown.is_ok() {
-                me.change(|s| s.told(&version, now_ms()));
-            } else if let Ok(mut t) = me.tell_after.lock() {
-                *t = Some(Instant::now() + TELL_AGAIN);
-            }
-            me.telling.store(false, Ordering::Release);
-            shown
-        });
+        let version = self.found()?.version;
+        stored.tells(&version, now_ms()).then_some(version)
     }
 
-    /// The new version runs: say so, with the notes on the site.
-    fn tell_installed(&self, version: &str, by_itself: bool) {
-        let version = version.to_string();
-        let store = crate::channel::store();
-        self.notify("updated", move |t, app_id| {
-            let title = fill(&t.notice_installed_title, &version);
-            let notes = crate::i18n::docs_page(&t.locale, NOTES_PAGE);
-            crate::notify::show_notice(
-                app_id,
-                &crate::notify::Notice {
-                    title: &title,
-                    body: if by_itself { &t.notice_installed_auto } else { "" },
-                    // The Store build has no `keymotion:` address: Windows
-                    // starts it by itself when the notification is clicked.
-                    open: (!store).then_some(ADDRESS_OPEN),
-                    buttons: vec![(&t.notice_whats_new, Some(&notes))],
-                    tag: Some(NOTICE_TAG),
-                },
-            )
-        });
+    /// The notification about `version` was shown.
+    pub fn told(&self, version: &str) {
+        self.change(|s| s.told(version, now_ms()));
+    }
+
+    /// The address of "Update now" on a notification, while there is an
+    /// update to install.
+    pub fn install_address(&self) -> Option<String> {
+        matches!(self.status(), UpdateStatus::Available { .. } | UpdateStatus::Ready { .. })
+            .then(|| format!("{ADDRESS_UPDATE}/install?t={}", self.token))
     }
 
     // ------------------------------------------------------------- install
 
     /// "Update by itself": download the update found in the background.
     fn start_prefetch(self: &Arc<Self>, update: Update) {
+        if !self.stored().may_try(&update.version, now_ms()) {
+            return;
+        }
         let Ok(mut slot) = self.prefetch.lock() else { return };
         if slot.as_ref().is_some_and(|(t, _)| !t.inner().is_finished()) {
             return;
@@ -918,7 +931,10 @@ impl Updates {
             return;
         }
         let (Some(update), UpdateStatus::Ready { version, .. }) = (self.found(), self.status()) else { return };
-        if update.version != version || !self.begin(self.downloaded(&version)) {
+        if update.version != version || !self.stored().may_try(&version, now_ms()) {
+            return;
+        }
+        if !self.begin(self.downloaded(&version)) {
             return;
         }
         let ready = self.ready.lock().ok().and_then(|mut r| r.take()).filter(|(v, _)| *v == version);
@@ -945,6 +961,7 @@ impl Updates {
         if crate::channel::store() {
             return Ok(self.state());
         }
+        self.notice_done();
         let Some(update) = self.found() else {
             // Found by an earlier run and not asked about yet in this one:
             // ask first, as part of the download (it can be cancelled).
@@ -1095,6 +1112,7 @@ impl Updates {
         .unwrap_or(false);
         if !free {
             tracing::warn!(%version, "a write to the keyboard did not finish; update not installed");
+            self.note_not_installed(&version, by_itself);
             self.set_if(is_downloading, UpdateStatus::Failed { reason: UpdateFailure::KeyboardBusy });
             return;
         }
@@ -1109,7 +1127,16 @@ impl Updates {
         if let Err(e) = update.install(bytes) {
             tracing::warn!(%version, "update not installed: {e}");
             self.change(|s| s.restart = None);
+            self.note_not_installed(&version, by_itself);
             self.set(UpdateStatus::Failed { reason: failure(&e) });
+        }
+    }
+
+    /// An install failed: one "update by itself" began isn't tried again
+    /// for a while.
+    fn note_not_installed(&self, version: &str, by_itself: bool) {
+        if by_itself {
+            self.change(|s| s.not_installed = Some(NotInstalled { version: version.to_string(), at_ms: now_ms() }));
         }
     }
 
@@ -1193,6 +1220,7 @@ mod tests {
         assert!(asked(&["x.exe", "keymotion://update"], &there));
         assert!(asked(&["x.exe", "keymotion://update/install?t=0"], &there));
         assert!(!asked(&["x.exe"], &there) && !asked(&["x.exe", "keymotion://inbox"], &there));
+        assert!(!asked(&["x.exe", "keymotion://inbox/update"], &there));
         // The new version starts with the old one's arguments.
         assert!(!asked(&["x.exe", "keymotion://update"], &UpdateStatus::Idle));
     }
@@ -1301,8 +1329,8 @@ mod tests {
         assert_eq!(link(&["KEYMOTION://Update/Install?t=00ab"]), Some(Link::Install { token: "00ab".into() }));
         assert_eq!(link(&["keymotion://update/install"]), Some(Link::Install { token: String::new() }));
         assert_eq!(link(&["keymotion://open"]), Some(Link::Open));
-        assert_eq!(link(&["C:\\x\\keymotion.exe", "keymotion://inbox"]), Some(Link::Inbox));
-        assert_eq!(link(&["KEYMOTION://Inbox/"]), Some(Link::Inbox));
+        assert_eq!(link(&["C:\\x\\keymotion.exe", "keymotion://inbox"]), Some(Link::Inbox { id: None }));
+        assert_eq!(link(&["KEYMOTION://Inbox/"]), Some(Link::Inbox { id: None }));
         assert_eq!(link(&["C:\\x\\keymotion.exe", "keymotion://background"]), Some(Link::Background));
         assert_eq!(link(&["KEYMOTION://Background/"]), Some(Link::Background));
         assert_eq!(link(&["--background"]), None);
@@ -1310,6 +1338,115 @@ mod tests {
         assert_eq!(link(&["keymotion:whatever/../x"]), Some(Link::Open));
         assert_eq!(link(&["https://example.com/keymotion://update"]), None);
         assert_eq!(link(&["C:\\Users\\a\\file.txt"]), None);
+    }
+
+    #[test]
+    fn an_address_of_a_message_carries_a_plain_id_and_nothing_else() {
+        let id = |a: &str| match link(&[a]) {
+            Some(Link::Inbox { id }) => id,
+            other => panic!("{a}: {other:?}"),
+        };
+        assert_eq!(id("keymotion://inbox/2026-12-15-tip").as_deref(), Some("2026-12-15-tip"));
+        assert_eq!(id("KEYMOTION://Inbox/reply:3:1797210000000/").as_deref(), Some("reply:3:1797210000000"));
+        assert_eq!(id("keymotion://inbox/reply%3A3%3a20261214T020000Z").as_deref(), Some("reply:3:20261214T020000Z"));
+        assert_eq!(id("keymotion://inbox/a?do=update").as_deref(), Some("a"), "a query is not looked at");
+        // Anything else is the inbox itself.
+        for odd in [
+            "/",
+            "/a b",
+            "/a/b",
+            "/..%2Fx",
+            "/<script>",
+            "/a\"--hidden",
+            "/ç",
+            format!("/{}", "a".repeat(121)).as_str(),
+        ] {
+            assert_eq!(id(&format!("keymotion://inbox{odd}")), None, "{odd}");
+        }
+        // Handed to another copy, an address is written anew.
+        let again = |a: &str| link(&[a]).unwrap().address();
+        assert_eq!(again("KEYMOTION://Inbox/a-1/?x=y").as_deref(), Some("keymotion://inbox/a-1"));
+        assert_eq!(again("keymotion://inbox/a b").as_deref(), Some("keymotion://inbox"));
+        assert_eq!(again("keymotion://update/install?t=00ab").as_deref(), Some("keymotion://update"));
+        assert_eq!(
+            (again("keymotion://open"), again("keymotion://background"), again("keymotion:x y")),
+            (None, None, None)
+        );
+    }
+
+    #[test]
+    fn a_version_that_did_not_install_by_itself_is_left_alone_for_a_day() {
+        let t = 100.0 * DAY_MS;
+        let mut s = Stored::default();
+        assert!(s.may_try("1.4.4", t));
+        s.not_installed = Some(NotInstalled { version: "1.4.4".into(), at_ms: t });
+        assert!(!s.may_try("1.4.4", t) && !s.may_try("1.4.4", t + 0.9 * DAY_MS));
+        assert!(s.may_try("1.4.4", t + DAY_MS));
+        assert!(s.may_try("1.4.5", t), "the next version is another matter");
+        assert!(s.may_try("1.4.4", t - DAY_MS), "the clock went back");
+        // The installer ran, and the old version runs again.
+        let note =
+            |version: &str, by_itself| Some(RestartNote { version: version.into(), hidden: true, by_itself, at_ms: t });
+        let s = Stored { restart: note("1.4.4", true), ..Stored::default() };
+        assert_eq!(s.install_failed("1.4.3"), Some(NotInstalled { version: "1.4.4".into(), at_ms: t }));
+        assert_eq!(s.install_failed("1.4.4"), None, "it did install");
+        let by_hand = Stored { restart: note("1.4.4", false), ..Stored::default() };
+        assert_eq!(by_hand.install_failed("1.4.3"), None, "by hand may be tried again at once");
+        assert_eq!(Stored::default().install_failed("1.4.3"), None);
+    }
+
+    #[test]
+    fn a_failure_stays_on_screen_from_the_time_it_happened() {
+        let failed = || UpdateStatus::Failed { reason: UpdateFailure::Offline };
+        let start = Instant::now();
+        let after = |s: u64| start + Duration::from_secs(s);
+        let mut shown = Shown { status: failed(), since: start };
+        assert!(!shown.failure_over(after(299)) && shown.failure_over(after(300)));
+        // The same failure again, shortly before: its own five minutes.
+        shown.set(failed(), after(290));
+        assert!(!shown.failure_over(after(310)) && shown.failure_over(after(590)));
+        shown.set(available("1.4.4"), after(600));
+        assert!(!shown.failure_over(after(6000)), "not a failure");
+    }
+
+    #[test]
+    fn the_file_reads_in_1_4_2_and_back() {
+        /// `Stored` of 1.4.2.
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        #[serde(rename_all = "camelCase", default)]
+        struct Old {
+            mode: Option<UpdateMode>,
+            auto_check: bool,
+            last_check_ms: Option<f64>,
+            notified: Option<String>,
+            last_run: Option<String>,
+            restart: Option<RestartNote>,
+            bucket: Option<u8>,
+        }
+        impl Default for Old {
+            fn default() -> Self {
+                let (mode, notified, last_run) = (None, None, None);
+                Old { mode, auto_check: true, last_check_ms: None, notified, last_run, restart: None, bucket: None }
+            }
+        }
+        let new = Stored {
+            mode: Some(UpdateMode::Auto),
+            last_check_ms: Some(5.0),
+            waiting: Some("1.4.4".into()),
+            notified: Some("1.4.4".into()),
+            notified_ms: Some(6.0),
+            reminded: true,
+            last_run: Some("1.4.3".into()),
+            not_installed: Some(NotInstalled { version: "1.4.4".into(), at_ms: 7.0 }),
+            bucket: Some(42),
+            ..Stored::default()
+        };
+        let old: Old = serde_json::from_str(&serde_json::to_string(&new).unwrap()).unwrap();
+        assert_eq!((old.mode, old.bucket, old.notified.as_deref()), (Some(UpdateMode::Auto), Some(42), Some("1.4.4")));
+        let back: Stored = serde_json::from_str(&serde_json::to_string(&old).unwrap()).unwrap();
+        assert_eq!((back.mode(), back.bucket, back.last_run.as_deref()), (UpdateMode::Auto, Some(42), Some("1.4.3")));
+        // Told by 1.4.2: told, and no reminder out of the blue.
+        assert!(back.waiting.is_none() && back.not_installed.is_none() && !back.tells("1.4.4", 100.0 * DAY_MS));
     }
 
     #[test]
