@@ -151,9 +151,12 @@ impl Tried<'_> {
 
     /// Pictures wait for the guide whatever else is open: nobody has seen
     /// one come out right on a screen like this one, the user included. An
-    /// answer given while it asked for pictures another way doesn't count.
+    /// answer counts when the picture went out as it would now, whatever the
+    /// bytes say beside that; one with nothing kept about the screen was
+    /// about a picture as every keyboard seen takes it.
     fn screen_waits(&self) -> bool {
-        let worked = |t: &KeyboardTrial| t.unlocked.contains(&UnlockStep::Screen) && t.screen == Some(self.screen);
+        let same = |was: Option<[u8; 2]>| PictureFormat::of(was.unwrap_or_default()) == PictureFormat::of(self.screen);
+        let worked = |t: &KeyboardTrial| t.unlocked.contains(&UnlockStep::Screen) && same(t.screen);
         self.mode.kind == ConnectionKind::Usb
             && offered(self.mode, UnlockStep::Screen)
             && self.screen[0] != NO_SCREEN
@@ -645,9 +648,14 @@ mod tests {
         // screen that asked for pictures as every other one does.
         t.answer(&k, UnlockStep::Screen, StepAnswer::Worked, 1);
         t.screen_was(&k, [0, 0]);
-        assert!(open(&t, [0, 0]) && !open(&t, [0, 1]));
+        assert!(open(&t, [0, 0]) && !open(&t, [0, 1]) && !open(&t, [1, 0]));
+        // A value that means nothing: the very bytes that worked go out.
+        assert!(open(&t, [0, 7]) && open(&t, [2, 0]));
+        t.screen_was(&k, [1, 9]);
+        assert!(open(&t, [1, 9]) && open(&t, [1, 4]) && open(&t, [1, 0]), "a leftover byte that changes");
+        assert!(!open(&t, [1, 1]) && !open(&t, [0, 9]));
         t.screen_was(&k, [0, 1]);
-        assert!(open(&t, [0, 1]) && !open(&t, [1, 1]) && open(&t, [0, 0]));
+        assert!(open(&t, [0, 1]) && !open(&t, [1, 1]) && !open(&t, [0, 9]) && open(&t, [0, 0]));
         t.answer(&k, UnlockStep::Screen, StepAnswer::Failed(FailedHow::Wrong), 2);
         assert!(!open(&t, [0, 1]));
         // Kept with the answers, and left out where there is nothing to say.

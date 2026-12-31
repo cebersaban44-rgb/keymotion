@@ -5308,7 +5308,7 @@ mod tests {
                 assert_eq!(info(&a).limits.screen.max_frames, 140, "{faults}");
                 let key = a.trial_key().unwrap();
                 let cards_fit = own == (240, 135);
-                if !faults.is_empty() {
+                if red != [0x00, 0xF8] || own != (240, 135) {
                     // Everything was opened here before, pictures among it:
                     // they went out another way then, so they wait again.
                     assert_eq!(reason(&a, FeatureId::ScreenPicture), Some(Reason::Untested), "{faults}");
