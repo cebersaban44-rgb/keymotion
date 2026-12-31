@@ -14,6 +14,17 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Keyboards Keymotion recognized but only read:** if a keyboard left one
+  question unanswered, Keymotion changed nothing on it. It now closes only the
+  part the keyboard doesn't have, and the rest works. On the Epomaker HE80,
+  for example, that is the Fn layer. Found and measured by nqble.
+- The same happened on keyboards that carry their brand's own USB id, such as
+  many AULA models, and while one of the keyboard's own extra light effects
+  was running.
+- A keyboard without a battery no longer shows a battery level.
+
 ## [1.4.2] - 2026-12-31
 
 ### Added

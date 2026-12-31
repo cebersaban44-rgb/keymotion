@@ -335,7 +335,7 @@ Güvenlik denetiminden (`kb_protocol::aa::guard`) yalnızca bu komutlar geçer:
 | `11` okuma | 56 bayt | Klavyenin sistem seçenekleri; yedekte tutulur. Hiç yazılmaz. |
 | `12` okuma, `22` yazma | 512 bayt | Temel tuş atama katmanı |
 | `16` okuma, `26` yazma | 512 bayt | Fn tuş atama katmanı |
-| `1C` okuma | 512 bayt | Fabrika Fn katmanı |
+| `1C` okuma | 512 bayt | Fabrika Fn katmanı. Bazı klavyeler buna hiç cevap vermez (aşağıda). |
 | `13` okuma, `23` yazma | 16 bayt | Işık efekti |
 | `14` okuma, `24` yazma | 512 bayt | Tuş başına renk tablosu |
 | `15` okuma, `25` yazma | 400 bayt ve makrolar | Makrolar |
@@ -346,6 +346,16 @@ Güvenlik denetiminden (`kb_protocol::aa::guard`) yalnızca bu komutlar geçer:
 
 Geri kalan her komut iki kanalda da reddedilir; aralarında seçeneklerin yazılması, fabrika ayarlarına sıfırlama, klavye yazılımı güncelleme ve kalıcı belleğe ham yazma komutları, LED animasyonları, kalibrasyon ve profil değiştirme vardır. `FF67` `50`'den başka hiçbir şey almaz; `50` de başka hiçbir yere gitmez.
 
+### Bir klavyede olmayabilecek bölümler
+
+Ailedeki her klavye her okumaya cevap vermez. Bir Epomaker HE80'de (`0C45:8092`, klavye yazılımı 1.16) `1C`, her biri 500 ms süren üç denemenin üçünde de cevapsız kaldı; `10`, `11`, `12`, `16`, `13`, `14` ve `15` ise tam cevap verdi (klavyenin sahibi nqble ölçtü, 31 Aralık 2026, [#374](https://github.com/cebersaban44-rgb/keymotion/issues/374)). Üreticinin web sürücüsü başarısız bir `1C` okumasını "desteklenmiyor olabilir" sayıp devam eder; bazı klavyelerde Fn katmanını (`16`, `1C`), ışıkları (`13`, `14`) ya da makroları (`15`) hiç sormaz.
+
+Bu yüzden yalnızca üreticisinin listesinden bilinen bir klavyede, ilk isteği cevapsız kalan bir bölüm, cihaz bilgisi hemen ardından yine cevap veriyorsa o klavyede yok sayılır. Olmayan bir bölüme hiçbir zaman yazılmaz. `1C` yoksa Fn katmanı da değiştirilmez: hangi tuşlarında klavye yazılımının işlevleri olduğunu, bunların arasında fabrika ayarlarına dönmeyi, hiçbir şey söylemez. Kendi dosyası olan bir modelde ise eskisi gibi her bölümün cevap vermesi gerekir.
+
+Kapı ayrıca 4–5. baytlarda USB aygıtının kendi üretici kimliğini de kabul eder, çünkü birçok marka SONiX'in `0C45` kimliğini kullanmaz; web sürücüsünün bazı klavyelerde sunduğu 22–33 ve 254 efekt modlarını da. Keymotion bu efektleri sunmaz, ama yedekteki birini geri koyar.
+
+Pil düzeyi yalnızca kablosuz olduğu bilinen klavyede gösterilir: üreticinin web sürücüsü her 2.4 GHz alıcıyı, klavyesinin üretici ve model koduyla adlandırır; bu çiftler `kb-devices/receivers.json` dosyasındadır.
+
 Keymotion'ın okuduğu şekliyle cihaz bilgisi:
 
 | Baytlar | Alan |
@@ -353,9 +363,10 @@ Keymotion'ın okuduğu şekliyle cihaz bilgisi:
 | 2–3 | Bayt cinsinden makro belleği (769'da 3072) |
 | 4–7 | VID ve PID, küçük uçlu |
 | 8–9 | `bcdDevice`'taki gibi klavye yazılımı sürümü (769'da `01 03`, yani 3.01) |
+| 12–13 | Üretici kodu (769'da 1) |
 | 14–15 | Model kodu (769'da `0x0033`) |
 | 16 | Kabloda 0, alıcı üzerinden 2 |
-| 17 | Yüzde olarak pil düzeyi, kabloda da |
+| 17 | Yüzde olarak pil düzeyi, kabloda da. Pili olmayan klavye de bu baytı doldurur: bir Epomaker HE80 16 bildirir. |
 | 18 | Şarj durumu, 0 ile 2 arası |
 | 22–23 | Klavye yazılımının alabileceği en çok ekran karesi (769'da 146; 0: bildirilmedi) |
 | 28 | Ekranın yönü; 255 ekran yok demektir |
@@ -450,7 +461,7 @@ Bunlar, çağıran ne isterse istesin kodda geçerlidir:
 5. **Klavye yazılımı işlevleri** hiçbir zaman yeni bir yuvaya yazılmaz; tehlikeli olanlar adıyla reddedilir ([Tuş atama katmanları](#tuş-atama-katmanları)).
 6. **Oku, değiştir, yaz.** Tuş atama tabloları taze bir okumadan kurulur ve yalnızca istenen yerlerde değişir; Fn tuşu, topuz ve 126 ile 127. yuvalar okunduğu gibi kalır. Tuş başına renk tablosu bütün olarak, her girdisi kendi numarasıyla işaretlenerek yazılır.
 7. **İlk yazmadan önce tam okuma.** Sürücü, klavyenin okunmasına izin verdiği her şeyi okumadan hiçbir şey yazmaz: cihaz bilgisi, seçenekler, iki katman ve fabrika Fn katmanı, efekt, tuş başına renk tablosu ve makrolar. Bu okuma, uygulamanın klavyeye ilk yazmasından önce sakladığı yedektir. Sürücü bir yedeği geri yazabilir: iki katmanı, efekti, tuş başına renk tablosunu ve makroları; seçenekleri hiçbir zaman. Fn tuşu, topuz ve tuş atamanın 126 ile 127. yuvaları klavyede şu an nasılsa öyle kalır (yarıda kesilen bir yazma onları silinmiş bırakmadıysa); yedek de yalnızca alındığı klavyeyle aynı kimliklere ve model koduna sahip bir klavyeye yazılır. Ekran geri okunamadığı için hiçbir yedek onun görselini tutmaz. Klavye kapalı ve tuş başına renk modlarının hepsini 0 okuduğu için yedek, uygulamanın bildiği efekt modunu tutar: uygulamanın yazdığı modu ya da kendi ışık kaydındaki modu. Modunu bilmeyen bir yedeği geri yüklerken, aynı okunan bir klavyeye dokunulmaz; değilse yedeğin tuş başına renk tablosu bir tuşu yakıyorsa tuş başına renk modu, yakmıyorsa kapalı seçilir.
-8. **Tutarlılık kapısı.** Yazmalar ancak bu tam okuma sürücünün tanıdığı klavyeye benziyorsa açılır: her blok kendi uzunluğunda; cihaz bilgisindeki VID `0C45`, PID ve klavye yazılımı sürümü USB'nin bildirdikleriyle aynı; her tuş atama girdisi bilinen bir sayfada; efektin modu bilinen bir mod, düzeyleri (kapalı değilse) 1–5 arasında, yönü 0–3; her makro adresi makro belleğinin içinde ve bloğu okunabiliyor; silinmiş belleğe ya da tablonun içine işaret eden bir adres ise boş yuva olarak okunur. Tuş başına renk tablosu bir koşul değildir: klavye yazılımı yüklendikten sonraki gibi tamamen `00` ya da hiç yazılmamış bir karttaki gibi tamamen `FF` olması olağandır. Silinmiş tuş atama yuvaları da bir neden değildir. Değilse klavye yalnızca okunur kalır; nedenler, kullanıcıdan gönderilmesi istenen rapor için saklanır. Bir sıfırlama bildirimi, bitmemiş bir tam okuma, yarıda kalan bir tablo yazması ya da yazılanı tutmayan bir geri okuma kapıyı yeniden kapatır; kapı bunlardan biri yüzünden kapalı kaldıkça uygulama klavyeyi en çok 30 saniyede bir yeniden okur.
+8. **Tutarlılık kapısı.** Yazmalar ancak bu tam okuma sürücünün tanıdığı klavyeye benziyorsa açılır: her blok kendi uzunluğunda ya da [bu klavyede hiç yok](#bir-klavyede-olmayabilecek-bölümler); cihaz bilgisindeki VID, USB aygıtının VID'i ya da `0C45`; PID ve klavye yazılımı sürümü USB'nin bildirdikleriyle aynı; her tuş atama girdisi bilinen bir sayfada; efektin modu bilinen bir mod, düzeyleri (kapalı değilse) 1–5 arasında, yönü 0–3; her makro adresi makro belleğinin içinde ve bloğu okunabiliyor; silinmiş belleğe ya da tablonun içine işaret eden bir adres ise boş yuva olarak okunur. Tuş başına renk tablosu bir koşul değildir: klavye yazılımı yüklendikten sonraki gibi tamamen `00` ya da hiç yazılmamış bir karttaki gibi tamamen `FF` olması olağandır. Silinmiş tuş atama yuvaları da bir neden değildir. Değilse klavye yalnızca okunur kalır; nedenler, kullanıcıdan gönderilmesi istenen rapor için saklanır. Bir sıfırlama bildirimi, bitmemiş bir tam okuma, yarıda kalan bir tablo yazması ya da yazılanı tutmayan bir geri okuma kapıyı yeniden kapatır; kapı bunlardan biri yüzünden kapalı kaldıkça uygulama klavyeyi en çok 30 saniyede bir yeniden okur.
 9. **Bırakılan yazmalar.** Klavye, açılış animasyonu ve sıfırlamadan sonraki yanıp sönmesi sırasında bıraktığı yazmaları da geri yansıtır; bu yüzden sürücü kanalı açtıktan, bir sıfırlama bildiriminden ve geri okuması tutmayan bir yazmadan sonra yerleşme süresinin geçmesini bekler ve yazdığı her tabloyu geri okur. Klavye yazılımının bir durum alanı olmadığı için hiçbir durum okunmaz. Keymotion klavye yazılımını hiçbir zaman güncellemez.
 10. **Yükleme sırasında komut kanalında trafik yok** ([Ekran yüklemeleri](#ekran-yüklemeleri)).
 11. **Uygulamanın yazma kapısı yine geçerlidir:** kabloda tek klavye, çakışan program yok ve denenmiş bir klavye yazılımı ya da kullanıcının bu oturum için onayı.
