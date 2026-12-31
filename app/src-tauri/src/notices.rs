@@ -571,9 +571,10 @@ fn tell_version(app_id: &str, lang: &str, version: &str) -> Result<(), String> {
 
 /// Tell what the look at sign-in found (look.rs), by the same rules as the
 /// app: not over a full-screen program, and no more often. `version`: the
-/// new one to tell. Nothing can wait here: what isn't told now, the app
-/// tells when it runs. Whether the version was told.
-pub fn tell_at_sign_in(dir: Option<&Path>, app_id: &str, inbox: &Inbox, version: Option<&str>) -> bool {
+/// new one to tell; an error when the answer about it didn't come. Nothing
+/// can wait here: what isn't told now, the app tells when it runs. Whether
+/// the version was told.
+pub fn tell_at_sign_in(dir: Option<&Path>, app_id: &str, inbox: &Inbox, version: Result<Option<&str>, ()>) -> bool {
     if away(kb_winsys::notices_welcome(), false, None) {
         tracing::info!("not a moment for a notification: the app tells it later");
         return false;
@@ -587,7 +588,7 @@ pub fn tell_at_sign_in(dir: Option<&Path>, app_id: &str, inbox: &Inbox, version:
     if !personal.is_empty() {
         due.push(Waiting::Messages(personal));
     }
-    due.extend(version.map(|v| Waiting::Update(v.to_string())));
+    due.extend(version.unwrap_or_default().map(|v| Waiting::Update(v.to_string())));
     if !news.is_empty() {
         due.push(Waiting::News(news));
     }
@@ -595,7 +596,7 @@ pub fn tell_at_sign_in(dir: Option<&Path>, app_id: &str, inbox: &Inbox, version:
     let times = Times { since: now, newest: now - SETTLE_MS, awake: now, now };
     let kinds: Vec<(Kind, Times)> = due.iter().map(|w| (w.kind(), times)).collect();
     let allows = |kind| past.borrow().allows(kind, now);
-    turn(&kinds, Scene::default(), false, allows, |i, _| {
+    turn(&kinds, Scene::default(), version.is_err(), allows, |i, _| {
         let Some(w) = due.get(i) else { return false };
         let shown = match w {
             Waiting::Messages(m) | Waiting::News(m) => tell_messages(app_id, inbox, m, false, now),

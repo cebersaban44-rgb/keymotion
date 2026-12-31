@@ -120,7 +120,11 @@ fn look(dir: Option<PathBuf>, mut updates: AtSignIn, started: Instant) {
             Err(e) => Err(e),
         });
     }
-    if let Some(path) = updates.question() {
+    let question = updates.question();
+    // What the notifications wait for: an announcement would take the place
+    // of a version nobody heard about.
+    let mut version = if question.is_some() { Err(()) } else { Ok(None) };
+    if let Some(path) = question {
         asked += 1;
         ask(&tx, move || client::get(&path).and_then(|r| updates::offered_in(&r)).map(Answer::Version));
     }
@@ -133,7 +137,6 @@ fn look(dir: Option<PathBuf>, mut updates: AtSignIn, started: Instant) {
         return;
     }
     let inbox = Inbox::open(dir.clone());
-    let mut version = None;
     for answer in answers {
         match answer {
             Answer::List(Some(s)) => {
@@ -145,11 +148,16 @@ fn look(dir: Option<PathBuf>, mut updates: AtSignIn, started: Instant) {
             Answer::Replies(reports) => {
                 inbox.take_replies(&reports, usage.replies_seen_at().as_deref());
             }
-            Answer::Version(v) => version = updates.answered(v),
+            Answer::Version(v) => version = Ok(updates.answered(v)),
         }
     }
     inbox.arrived(crate::now_ms());
-    if notices::tell_at_sign_in(dir.as_deref(), &app_id, &inbox, version.as_deref()) {
+    if notices::tell_at_sign_in(
+        dir.as_deref(),
+        &app_id,
+        &inbox,
+        version.as_ref().map(|v| v.as_deref()).map_err(|()| ()),
+    ) {
         updates.told();
     }
     std::thread::sleep(LINGER.min((started + LOOK_FOR).saturating_duration_since(Instant::now())));
