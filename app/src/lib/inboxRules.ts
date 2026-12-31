@@ -7,6 +7,7 @@
 
 import type { InboxItem } from "../bindings/InboxItem";
 import type { InboxKind } from "../bindings/InboxKind";
+import type { InboxNewest } from "../bindings/InboxNewest";
 import type { InboxSettings } from "../bindings/InboxSettings";
 
 /** What a message's button does, once its `do` is known and allowed. */
@@ -133,4 +134,16 @@ export function settingsShow(item: Pick<InboxItem, "kind" | "important">, settin
   if (settings.announcements === "off") return false;
   if (settings.announcements === "important") return item.important;
   return true;
+}
+
+/**
+ * The corner card after the backend's answer: the message whose card is next
+ * (`next`) takes the place of the card shown (`now`), but an important notice
+ * stays until it is closed, unless another one comes. Not on the inbox page,
+ * whose list shows them, and not `closed`, the card closed last: an answer
+ * already on its way then must not bring it back.
+ */
+export function cardAfter(now: InboxNewest | null, next: InboxNewest | null, closed: string | null, onInbox: boolean): InboxNewest | null {
+  if (!next || onInbox || next.id === closed) return now;
+  return now?.kind === "alert" && next.kind !== "alert" ? now : next;
 }

@@ -35,7 +35,6 @@ import { featureInfo, featureState, featureUntested, lacks, storesOnKeyboard, wr
 import { connectionKey, modelTitle, percent, useT, type MessageKey } from "../lib/i18n";
 import { useInbox } from "../lib/inbox";
 import { fmtClock, phaseColor, remainingNow, usePomodoro } from "../lib/pomodoro";
-import { looksLikeReceiver } from "../lib/newFirmware";
 import { SUPPORTED_MODEL, SUPPORTED_MODEL_ID } from "../lib/offline";
 import { useUnsupported } from "../lib/report";
 import { useActiveKeyboard, useApp, useNarrowWindow, type PageId } from "../lib/store";
@@ -266,7 +265,7 @@ export function Sidebar() {
   // A keyboard Keymotion can't drive says more than a receiver beside it.
   const other = kb || newFirmware
     ? null
-    : (unsupported.others.find((o) => !looksLikeReceiver(o)) ?? unsupported.others[0] ?? null);
+    : (unsupported.others.find((o) => !o.receiver) ?? unsupported.others[0] ?? null);
   const deviceTitle = kb
     ? modelTitle(t, kb.modelId, kb.modelName)
     : newFirmware
@@ -285,7 +284,7 @@ export function Sidebar() {
     : newFirmware
       ? t("newfw.sub")
       : other
-        ? t(looksLikeReceiver(other) ? "unsupported.receiver.sub" : "unsupported.sub")
+        ? t(other.receiver ? "unsupported.receiver.sub" : "unsupported.sub")
         : t("device.none.sub");
   // Not green for the receiver alone (only once the keyboard answers behind
   // it), nor for a paired keyboard Windows doesn't see connected.

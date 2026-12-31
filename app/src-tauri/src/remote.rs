@@ -7,8 +7,9 @@
 //! app checks the signature with the public key below, through Windows' own
 //! cryptography, keeps the newest valid document in its folder, and never
 //! takes one older than the one it has. Fetched a little after start and
-//! every 12 hours, whatever the usage data switch says: the request carries
-//! nothing about the user, and the app filters the document itself.
+//! every 12 hours (sooner again after a failure, as the message list),
+//! whatever the usage data switch says: the request carries nothing about
+//! the user, and the app filters the document itself.
 //!
 //! The recognition table (recognition.rs) and the message list (messages/)
 //! are signed with the same key, so every signed document says which one it
@@ -25,6 +26,8 @@ use std::sync::RwLock;
 /// tools/inbox/sign.mjs `pubkey` (SPKI, base64).
 pub(crate) const PUBLIC_KEY: &str = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELZxveQD8k9NTZaMdejbnIn3u0elwZqMidrrd1lXRKB+tLFoXybktOMzsQAgWjN/WTDVC5e6z9qr8z+wuF9z5Hw==";
 const FILE: &str = "inbox.json";
+const FIRST_FETCH_AFTER: std::time::Duration = std::time::Duration::from_secs(20);
+const FETCH_EVERY: std::time::Duration = std::time::Duration::from_secs(12 * 3600);
 
 /// The `kind` of the notice list, of the recognition table and of the
 /// message list.
@@ -213,29 +216,49 @@ pub fn update_needed(version: &str) -> Option<String> {
     (have < need).then_some(min)
 }
 
-/// Fetch the document 20 seconds after start, then every 12 hours.
-pub fn spawn_fetch(dir: Option<PathBuf>) {
+/// Fetch the document once. Whether it failed in a way worth trying again
+/// soon: offline, or the Worker failed (5xx).
+fn fetch(dir: Option<&Path>) -> bool {
+    match crate::usage::client::get("/v1/inbox") {
+        Ok(r) if r.status == 200 => {
+            match serde_json::from_str::<Signed>(&r.body) {
+                Ok(s) => {
+                    if let Err(e) = accept(dir, &s.body, &s.sig) {
+                        tracing::warn!("inbox document refused: {e}");
+                    }
+                }
+                Err(e) => tracing::warn!("inbox document unreadable: {e}"),
+            }
+            false
+        }
+        Ok(r) => {
+            tracing::debug!(status = r.status, "inbox: no document");
+            r.status >= 500
+        }
+        Err(e) => {
+            tracing::debug!("inbox: not fetched ({e})");
+            true
+        }
+    }
+}
+
+/// Fetch the document and the recognition table [`FIRST_FETCH_AFTER`] the
+/// start, then every [`FETCH_EVERY`], sooner again after a failure: a pause
+/// or "no longer supported" must not wait half a day for a network that came
+/// a minute late. `fetched` runs after each try.
+pub fn spawn_fetch(dir: Option<PathBuf>, fetched: impl Fn() + Send + 'static) {
     let spawned = std::thread::Builder::new().name("inbox".into()).spawn(move || {
         if let Some(d) = &dir {
             load(d);
             crate::recognition::load(d);
         }
-        std::thread::sleep(std::time::Duration::from_secs(20));
+        std::thread::sleep(FIRST_FETCH_AFTER);
+        let mut retry = crate::messages::Retry::default();
         loop {
-            crate::recognition::fetch(dir.as_deref());
-            match crate::usage::client::get("/v1/inbox") {
-                Ok(r) if r.status == 200 => match serde_json::from_str::<Signed>(&r.body) {
-                    Ok(s) => {
-                        if let Err(e) = accept(dir.as_deref(), &s.body, &s.sig) {
-                            tracing::warn!("inbox document refused: {e}");
-                        }
-                    }
-                    Err(e) => tracing::warn!("inbox document unreadable: {e}"),
-                },
-                Ok(r) => tracing::debug!(status = r.status, "inbox: no document"),
-                Err(e) => tracing::debug!("inbox: not fetched ({e})"),
-            }
-            std::thread::sleep(std::time::Duration::from_secs(12 * 3600));
+            let table_failed = crate::recognition::fetch(dir.as_deref());
+            let failed = fetch(dir.as_deref()) || table_failed;
+            fetched();
+            std::thread::sleep(retry.after(failed, FETCH_EVERY));
         }
     });
     if let Err(e) = spawned {

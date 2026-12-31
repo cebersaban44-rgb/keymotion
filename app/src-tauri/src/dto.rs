@@ -353,8 +353,12 @@ pub struct UnsupportedKeyboard {
     /// Its firmware as people read it ("1.19"; over a receiver, the
     /// receiver's own).
     pub firmware: String,
-    /// It looks like a 2.4 GHz receiver.
+    /// It is a 2.4 GHz receiver: the keyboard it came with has to be on the
+    /// cable.
     pub receiver: bool,
+    /// The keyboard it came with, when the receiver's name says one
+    /// Keymotion knows.
+    pub receiver_of: Option<String>,
     /// AJAZZ's own name for it, when AJAZZ's list knows its ids and name
     /// (the recognition table, Konu 3.5).
     pub ajazz_name: Option<String>,
@@ -1247,6 +1251,10 @@ pub struct TrayTexts {
     /// Its line when the app installed the update by itself.
     pub notice_installed_auto: String,
     pub notice_whats_new: String,
+    /// The notification that this version is no longer supported (the
+    /// window's card says the same). `{version}`: the lowest that is.
+    pub notice_required_title: String,
+    pub notice_required_body: String,
     /// The keyboard's battery is low (15 % or less): the notification's
     /// title and line (`{model}`, `{n}`).
     #[serde(default = "default_battery_low_title")]
@@ -1344,6 +1352,10 @@ impl Default for TrayTexts {
             notice_installed_title: s("Keymotion {version} installed"),
             notice_installed_auto: s("It updated by itself while the computer wasn't in use."),
             notice_whats_new: s("What's new"),
+            notice_required_title: s("Update Keymotion"),
+            notice_required_body: s(
+                "This version is no longer supported. Version {version} or later is needed to keep working with your keyboard safely.",
+            ),
             battery_low_title: default_battery_low_title(),
             battery_low_body: default_battery_low_body(),
             battery_empty_title: default_battery_empty_title(),

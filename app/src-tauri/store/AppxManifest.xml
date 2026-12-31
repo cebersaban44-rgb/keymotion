@@ -27,12 +27,13 @@
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
   xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap5 uap10 desktop desktop4 rescap">
+  IgnorableNamespaces="uap uap3 uap5 uap10 desktop desktop4 rescap">
 
   <Identity
     Name="{{IdentityName}}"
@@ -82,6 +83,16 @@
           uap10:Parameters="--hidden">
           <desktop:StartupTask TaskId="KeymotionStartup" Enabled="false" DisplayName="Keymotion" />
         </desktop:Extension>
+        <!-- The app's own addresses (updates.rs SCHEME), which its
+             notifications open: Windows starts the app with the address on
+             its command line, as the GitHub copy's own registration does
+             (learn.microsoft.com, desktop-to-uwp-extensions: parameters
+             reach a packaged full-trust app only this way). With both copies
+             installed, this copy's notifications name its package, so they
+             never go to the other one (notify.rs). -->
+        <uap3:Extension Category="windows.protocol">
+          <uap3:Protocol Name="keymotion" Parameters="&quot;%1&quot;" />
+        </uap3:Extension>
         <!-- keymotion-cli, the console tool for terminals and coding agents'
              hooks: an app execution alias of this application that runs
              keymotion-cli.exe (as Windows Terminal's wt.exe). A second

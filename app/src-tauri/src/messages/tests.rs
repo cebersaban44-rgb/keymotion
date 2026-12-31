@@ -542,12 +542,13 @@ fn a_newer_list_that_keeps_a_survey_open_clears_closed() {
 fn a_failed_fetch_is_tried_again_after_2_10_and_30_minutes_then_6_hours() {
     let min = |m: u64| std::time::Duration::from_secs(m * 60);
     let mut r = Retry::default();
-    assert_eq!(r.after(false), FETCH_EVERY, "reached: the usual 6 hours");
-    assert_eq!([r.after(true), r.after(true), r.after(true)], [min(2), min(10), min(30)]);
-    assert_eq!(r.after(true), FETCH_EVERY, "then every 6 hours again");
-    assert_eq!(r.after(true), min(2), "and if that one fails too, the tries start over");
-    assert_eq!(r.after(false), FETCH_EVERY, "reached again");
-    assert_eq!(r.after(true), min(2), "from the first try");
+    let mut after = |failed| r.after(failed, FETCH_EVERY);
+    assert_eq!(after(false), FETCH_EVERY, "reached: the usual 6 hours");
+    assert_eq!([after(true), after(true), after(true)], [min(2), min(10), min(30)]);
+    assert_eq!(after(true), FETCH_EVERY, "then every 6 hours again");
+    assert_eq!(after(true), min(2), "and if that one fails too, the tries start over");
+    assert_eq!(after(false), FETCH_EVERY, "reached again");
+    assert_eq!(after(true), min(2), "from the first try");
     assert_eq!(FETCH_EVERY, min(6 * 60));
 }
 
@@ -580,6 +581,31 @@ fn unread_counts_items_shown_and_not_read() {
     assert_eq!(i.ids(), ["c".to_string(), reply("2026-12-14T02:00:00Z"), reply("2026-12-13T01:00:00Z")]);
 }
 
+impl Inbox {
+    /// The messages waiting for a notification: id, title and line.
+    fn telling(&self) -> Vec<String> {
+        self.to_tell(NOW).into_iter().map(|t| format!("{} | {} | {}", t.id, t.title, t.line)).collect()
+    }
+
+    fn waiting(&self) -> Vec<String> {
+        self.to_tell(NOW).into_iter().map(|t| t.id).collect()
+    }
+
+    fn card(&self) -> Option<String> {
+        self.state(NOW).0.card.map(|c| c.id)
+    }
+
+    /// The same folder, opened again by version `version`.
+    fn again(&self, version: &str) -> Inbox {
+        Inbox::open_with(self.dir.clone(), TEST_KEY, version, "github")
+    }
+}
+
+/// A reply's id in the inbox.
+fn reply_id(report: u64, at: &str) -> String {
+    format!("reply:{report}:{}", doc::time_ms(at).unwrap() as i64)
+}
+
 #[test]
 fn new_arrivals_make_the_card_and_replies_or_alerts_the_notification() {
     let i = inbox("arrivals");
@@ -594,29 +620,40 @@ fn new_arrivals_make_the_card_and_replies_or_alerts_the_notification() {
         c.payload,
         InboxChanged { unread: 1, newest: Some(InboxNewest { id: "news".into(), kind: InboxKind::News }) }
     );
-    assert_eq!(c.notice, None);
+    assert!(i.telling().is_empty());
     assert!(!i.arrived(NOW).tell, "arrived once");
-    // An alert and a news item: the newest is the card's, the alert the notification's.
+    // An alert and a news item: the alert is the card's before a newer
+    // announcement, and the notification's.
     i.take_unsigned(json!([
         message("news", "news", "2026-12-16T10:00:00Z"),
         message("alert", "alert", "2026-12-17T10:00:00Z"),
         message("later-news", "news", "2026-12-18T10:00:00Z"),
     ]));
     let c = i.arrived(NOW);
-    assert_eq!(c.payload.newest.as_ref().map(|n| n.id.as_str()), Some("later-news"));
-    assert_eq!(c.notice, Some(("Keymotion'dan yeni mesaj".into(), "alert başlık".into())));
+    assert_eq!(c.payload.newest.as_ref().map(|n| n.id.as_str()), Some("alert"));
+    assert_eq!(i.telling(), ["alert | Keymotion'dan yeni mesaj | alert başlık"]);
+    i.told(&i.waiting(), "tag-1");
+    assert!(i.telling().is_empty(), "told once");
     // A reply: the notification says so and shows its start.
-    i.take_replies(&reports()[..1], None);
+    let mut reports = reports();
+    reports[0].replies.truncate(1);
+    i.take_replies(&reports, None);
     let c = i.arrived(NOW);
     assert_eq!(c.payload.newest.as_ref().map(|n| n.kind), Some(InboxKind::Reply));
-    assert_eq!(c.notice, Some(("Keymotion'dan cevap var".into(), "Fixed.".into())));
-    // Off: no notification, the card still.
+    let id = reply_id(3, "2026-12-13T01:00:00Z");
+    assert_eq!(i.telling(), [format!("{id} | Keymotion'dan cevap var | Looking into it.")]);
+    // Read before it was told: nothing left to tell, not even marked unread.
+    i.mark(&id, true);
+    i.mark(&id, false);
+    assert!(i.telling().is_empty());
+    // Off: no notification, the card still; on again, only what comes then.
     i.set_settings(InboxSettings { announcements: InboxAnnouncements::On, windows_notice: false });
     i.take_unsigned(json!([message("alert-2", "alert", "2026-12-19T10:00:00Z")]));
     let c = i.arrived(NOW);
-    assert!(c.payload.newest.is_some() && c.notice.is_none());
+    assert!(c.payload.newest.is_some() && i.telling().is_empty());
     // Shown because of a setting or the page: no arrival.
     i.set_settings(InboxSettings { announcements: InboxAnnouncements::Off, windows_notice: true });
+    assert!(i.telling().is_empty());
     i.take_unsigned(json!([
         message("alert-2", "alert", "2026-12-19T10:00:00Z"),
         message("hidden", "news", "2026-12-19T11:00:00Z")
@@ -627,6 +664,343 @@ fn new_arrivals_make_the_card_and_replies_or_alerts_the_notification() {
     assert!(state.items.iter().any(|x| x.id == "hidden"));
     assert_eq!(change.payload.newest, None, "a setting, not an arrival");
     assert!(change.tell, "the count changed");
+    assert_ne!(state.card.map(|c| c.id).as_deref(), Some("hidden"));
+    // Turned off while one waits: it isn't told when turned on again.
+    i.take_unsigned(json!([message("alert-3", "alert", "2026-12-19T12:00:00Z")]));
+    i.arrived(NOW);
+    assert_eq!(i.waiting(), ["alert-3"]);
+    i.set_settings(InboxSettings { announcements: InboxAnnouncements::On, windows_notice: false });
+    i.set_settings(InboxSettings { announcements: InboxAnnouncements::On, windows_notice: true });
+    assert!(i.waiting().is_empty());
+}
+
+#[test]
+fn what_someone_asked_for_is_a_notification_and_what_everyone_gets_is_not() {
+    let i = inbox("asked-for");
+    i.note_requested(Some("SONiX AK820 PRO"), None, 1.0);
+    i.note_keyboards([SeenKeyboard { model: "ajazz-ak980-pro".into(), brand: "AJAZZ".into(), firmware: None }]);
+    let requested = || json!({ "requested": ["SONiX AK820 PRO"] });
+    let model = || json!({ "models": ["ajazz-ak980-pro"] });
+    let at = |m: Value, target: Value| with(m, "target", target);
+    i.take_unsigned(json!([
+        at(message("supported", "support", "2026-12-16T10:00:00Z"), requested()),
+        at(message("supported-model", "support", "2026-12-16T10:00:00Z"), model()),
+        message("support-all", "support", "2026-12-16T10:00:00Z"),
+        at(survey("question", "single", None), requested()),
+        at(survey("survey-model", "single", None), model()),
+        survey("survey-all", "single", None),
+        at(message("news-asked", "news", "2026-12-16T10:00:00Z"), requested()),
+        with(message("invite", "invite", "2026-12-16T10:00:00Z"), "priority", json!("important")),
+        message("tomorrow", "a-type-of-tomorrow", "2026-12-16T10:00:00Z"),
+    ]));
+    i.arrived(NOW);
+    let mut telling = i.to_tell(NOW);
+    telling.sort_by(|a, b| a.id.cmp(&b.id));
+    let got: Vec<_> = telling.iter().map(|t| (t.id.as_str(), t.kind, t.title, t.line.as_str())).collect();
+    assert_eq!(
+        got,
+        [
+            ("question", Kind::Question, "Keymotion size bir şey soruyor", "question başlık"),
+            ("supported", Kind::Support, "Klavyenizle ilgili haber var", "supported başlık"),
+        ]
+    );
+    assert_eq!(telling[0].since_ms, NOW);
+}
+
+#[test]
+fn a_message_seen_first_by_the_page_still_arrived() {
+    // The page may ask between the list taken and the thread's own look.
+    let i = inbox("race");
+    i.state(NOW);
+    i.accept(SECOND_BODY, SECOND_SIG).unwrap();
+    let (state, change) = i.state(NOW);
+    assert_eq!(change.payload.newest.map(|n| n.id).as_deref(), Some("2026-12-16-alert"));
+    assert_eq!(state.card.map(|c| c.id).as_deref(), Some("2026-12-16-alert"));
+    assert_eq!(i.waiting(), ["2026-12-16-alert"]);
+    assert_eq!(i.arrived(NOW).payload.newest, None, "once");
+}
+
+#[test]
+fn a_message_for_a_new_version_arrives_once_that_version_runs() {
+    // "Your keyboard is supported now" names the version that supports it;
+    // the list came to the old version, which didn't show it.
+    let i = inbox("after-update");
+    i.note_requested(Some("SONiX AK820 PRO"), None, 1.0);
+    let target = json!({ "requested": ["SONiX AK820 PRO"], "app": ">=1.4.3" });
+    let list = json!([with(message("supported", "support", "2026-12-16T10:00:00Z"), "target", target)]);
+    i.take_unsigned(list.clone());
+    i.arrived(NOW);
+    assert!(i.ids().is_empty() && i.waiting().is_empty());
+    let updated = i.again("1.4.3");
+    updated.take_unsigned(list);
+    assert_eq!(updated.card().as_deref(), Some("supported"));
+    assert_eq!(updated.waiting(), ["supported"]);
+}
+
+#[test]
+fn the_card_comes_back_until_it_was_on_screen() {
+    let i = inbox("card");
+    i.accept(SECOND_BODY, SECOND_SIG).unwrap();
+    i.arrived(NOW);
+    // Never seen: an app started again still owes it, and the notification.
+    let again = i.again("1.4.3");
+    assert_eq!(again.card().as_deref(), Some("2026-12-16-alert"));
+    assert_eq!(again.waiting(), ["2026-12-16-alert"]);
+    // On screen once: not again; the notification waits on, as the window
+    // may have been behind others.
+    again.card_seen(Some("2026-12-16-alert"), false);
+    assert_eq!(again.card(), None);
+    assert_eq!(again.waiting(), ["2026-12-16-alert"]);
+    let again = again.again("1.4.3");
+    assert_eq!((again.card(), again.waiting().len()), (None, 1));
+    // Closed by the user: they know.
+    again.card_seen(Some("2026-12-16-alert"), true);
+    assert!(again.waiting().is_empty() && again.again("1.4.3").waiting().is_empty());
+    assert_eq!(again.state(NOW).0.unread, 1, "still unread");
+    // Read elsewhere: no card for it either.
+    let j = inbox("card-read");
+    j.accept(SECOND_BODY, SECOND_SIG).unwrap();
+    j.arrived(NOW);
+    j.mark("2026-12-16-alert", true);
+    j.mark("2026-12-16-alert", false);
+    assert_eq!(j.card(), None);
+}
+
+#[test]
+fn closing_one_card_leaves_the_others_their_turn() {
+    let i = inbox("cards");
+    i.take_unsigned(json!([
+        message("alert", "alert", "2026-12-15T10:00:00Z"),
+        message("news", "news", "2026-12-17T10:00:00Z"),
+        message("older-news", "news", "2026-12-16T10:00:00Z"),
+    ]));
+    let mut reports = reports();
+    reports[0].replies.truncate(1);
+    i.take_replies(&reports, None);
+    i.arrived(NOW);
+    let reply = reply_id(3, "2026-12-13T01:00:00Z");
+    assert_eq!(i.waiting(), ["alert", reply.as_str()]);
+    // The important notice first, though it is not the newest.
+    assert_eq!(i.card().as_deref(), Some("alert"));
+    i.card_seen(Some("alert"), false);
+    i.card_seen(Some("alert"), true);
+    assert_eq!(i.waiting(), [reply.as_str()], "the reply is still told");
+    // Then the others, newest first, also over a restart.
+    assert_eq!(i.card().as_deref(), Some("news"));
+    i.card_seen(Some("news"), true);
+    let i = i.again("1.4.3");
+    assert_eq!(i.card().as_deref(), Some(reply.as_str()), "a restart doesn't keep the unsigned list");
+    i.card_seen(Some("not-an-item"), true);
+    assert_eq!(i.waiting(), [reply.as_str()]);
+    // The inbox itself in front shows them all.
+    i.card_seen(None, true);
+    assert!(i.card().is_none() && i.waiting().is_empty());
+}
+
+#[test]
+fn a_notification_leaves_the_notification_centre_once_all_it_told_is_read() {
+    let i = inbox("read-away");
+    i.take_replies(&reports(), None);
+    i.arrived(NOW);
+    let ids = i.waiting();
+    assert_eq!(ids.len(), 2);
+    assert_eq!((i.told_as(None, NOW), i.told_as(Some(&ids[0]), NOW)), (None, None));
+    i.told(&ids, "inbox-1");
+    assert_eq!((i.told_as(None, NOW), i.told_as(Some(&ids[0]), NOW)), (Some("several"), Some("reply")));
+    assert_eq!(i.told_as(Some("reply:9:9"), NOW), None, "no such message");
+    assert!(i.notices_done().is_empty());
+    i.mark(&ids[0], true);
+    assert!(i.notices_done().is_empty(), "the other is unread");
+    // Across a restart too.
+    let i = i.again("1.4.3");
+    i.mark(&ids[1], true);
+    assert_eq!(i.notices_done(), ["inbox-1"]);
+    assert!(i.notices_done().is_empty(), "once");
+    // A message gone from the list, and "Delete my data".
+    let j = inbox("gone-away");
+    j.accept(SECOND_BODY, SECOND_SIG).unwrap();
+    j.take_replies(&reports(), None);
+    j.arrived(NOW);
+    j.told(&["2026-12-16-alert".to_string()], "alert-tag");
+    j.told(&[reply_id(3, "2026-12-13T01:00:00Z")], "reply-tag");
+    j.take_unsigned(json!([]));
+    j.arrived(NOW);
+    assert_eq!(j.notices_done(), ["alert-tag"]);
+    j.forget();
+    assert_eq!(j.notices_done(), ["reply-tag"]);
+}
+
+#[test]
+fn an_address_opens_only_a_message_kept_here_and_only_once() {
+    let i = inbox("open");
+    i.accept(SECOND_BODY, SECOND_SIG).unwrap();
+    let opened = |i: &Inbox| i.state_for_page(NOW).0.open;
+    assert_eq!(opened(&i), None);
+    assert_eq!(address(Some("2026-12-16-alert")), "keymotion://inbox/2026-12-16-alert");
+    i.ask_open(Some("2026-12-16-alert"), NOW);
+    assert_eq!(i.state(NOW).0.open, None, "told to the page's question only");
+    assert_eq!(opened(&i), Some(InboxOpen { id: Some("2026-12-16-alert".into()) }));
+    assert_eq!(opened(&i), None, "once");
+    assert!(!i.item("2026-12-16-alert").read, "asking reads nothing");
+    // Not a message here, or one removed: the inbox itself.
+    i.ask_open(Some("reply:1:1"), NOW);
+    assert_eq!(opened(&i), Some(InboxOpen { id: None }));
+    i.remove("2026-12-16-alert");
+    i.ask_open(Some("2026-12-16-alert"), NOW);
+    assert_eq!(opened(&i), Some(InboxOpen { id: None }));
+    i.ask_open(None, NOW);
+    assert_eq!(opened(&i), Some(InboxOpen { id: None }));
+}
+
+// ------------------------------------------------------- from and to 1.4.2
+
+/// `messages.json` as 1.4.2 writes it: a signed list with an alert, three
+/// replies (one read), all shown before, none with the newer fields.
+fn file_of_1_4_2() -> Value {
+    let reply = |report: u64, at: &str, text: &str| {
+        json!({ "report": report, "reply": format!("{}", doc::time_ms(at).unwrap() as i64), "text": text, "at": at,
+                "solvedIn": null, "asks": false })
+    };
+    let local = |read: bool| json!({ "read": read, "removed": false, "answer": null, "firstSeenMs": 1.0, "closed": false, "written": [] });
+    json!({
+        "version": 1,
+        "doc": { "body": SECOND_BODY, "sig": SECOND_SIG },
+        "local": {
+            "2026-12-16-alert": local(false),
+            (reply_id(1, "2026-12-01T10:00:00Z")): local(true),
+            (reply_id(1, "2026-12-02T10:00:00Z")): local(false),
+            (reply_id(2, "2026-12-03T10:00:00Z")): local(false),
+        },
+        "settings": { "announcements": "on", "windowsNotice": true },
+        "replies": [
+            reply(1, "2026-12-01T10:00:00Z", "One."),
+            reply(1, "2026-12-02T10:00:00Z", "Two."),
+            reply(2, "2026-12-03T10:00:00Z", "Three."),
+        ],
+        "keyboards": [ { "model": "ajazz-ak980-pro", "brand": "AJAZZ", "firmware": "1.06" } ],
+        "requested": [ { "name": "SONiX AK820 PRO", "fingerprint": null, "atMs": 1.0 } ],
+        "lang": "tr"
+    })
+}
+
+/// What 1.4.2 reads of the file (its `Stored`, `Local` and the rest).
+mod v1_4_2 {
+    use super::super::{InboxAnswer, InboxSettings, InboxWritten, Requested, SeenKeyboard, SignedText};
+    use serde::{Deserialize, Serialize};
+    use std::collections::BTreeMap;
+
+    #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase", default)]
+    pub(super) struct Local {
+        pub(super) read: bool,
+        pub(super) removed: bool,
+        pub(super) answer: Option<InboxAnswer>,
+        pub(super) first_seen_ms: Option<f64>,
+        pub(super) closed: bool,
+        pub(super) written: Vec<InboxWritten>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(super) struct ReplyRecord {
+        pub(super) report: u64,
+        pub(super) reply: String,
+        pub(super) text: String,
+        pub(super) at: String,
+        #[serde(default)]
+        pub(super) solved_in: Option<String>,
+        #[serde(default)]
+        pub(super) asks: bool,
+    }
+
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase", default)]
+    pub(super) struct Stored {
+        pub(super) doc: Option<SignedText>,
+        pub(super) local: BTreeMap<String, Local>,
+        pub(super) settings: InboxSettings,
+        pub(super) replies: Vec<ReplyRecord>,
+        pub(super) keyboards: Vec<SeenKeyboard>,
+        pub(super) requested: Vec<Requested>,
+        pub(super) lang: Option<String>,
+    }
+}
+
+#[test]
+fn old_unread_messages_from_1_4_2_bring_no_notification_and_no_card() {
+    let dir = folder("from-1-4-2");
+    std::fs::write(dir.join(FILE), file_of_1_4_2().to_string()).unwrap();
+    let i = Inbox::open_with(Some(dir), TEST_KEY, "1.4.3", "github");
+    // Whoever looks first, the page or the thread.
+    let (state, change) = i.state(NOW);
+    assert_eq!((state.items.len(), state.unread), (4, 3), "all of it is still there");
+    assert_eq!((state.card, change.payload.newest), (None, None));
+    i.arrived(NOW);
+    i.arrived(NOW + 90.0 * 86_400_000.0);
+    assert!(i.waiting().is_empty(), "nothing old is told");
+    // A reply that comes now is told, alone.
+    let id = reply_id(2, "2026-12-19T10:00:00Z");
+    let mut new = reports();
+    new[0].id = 2;
+    new[0].replies.truncate(1);
+    new[0].replies[0].at = "2026-12-19T10:00:00Z".into();
+    i.take_replies(&new, None);
+    i.arrived(NOW);
+    assert_eq!(i.waiting(), [id.as_str()]);
+    assert_eq!(i.card(), Some(id));
+}
+
+#[test]
+fn the_file_reads_in_1_4_2_and_back() {
+    let dir = folder("to-1-4-2");
+    std::fs::write(dir.join(FILE), file_of_1_4_2().to_string()).unwrap();
+    let i = Inbox::open_with(Some(dir.clone()), TEST_KEY, "1.4.3", "github");
+    i.take_replies(&reports(), None);
+    i.arrived(NOW);
+    let ids = i.waiting();
+    assert_eq!(ids.len(), 2);
+    i.told(&ids[..1], "inbox-1");
+    // 1.4.2 opens it: everything it knows is there.
+    let old: v1_4_2::Stored = crate::settings::load(&dir, FILE, VERSION).expect("the same version of the file");
+    assert_eq!((old.replies.len(), old.local.len(), old.lang.as_deref()), (5, 6, Some("tr")));
+    assert!(old.local[&reply_id(1, "2026-12-01T10:00:00Z")].read);
+    assert_eq!(old.keyboards.len() + old.requested.len(), 2);
+    // It writes it back without the newer fields: no notification or card
+    // for what waited, and nothing is lost.
+    crate::settings::save(&dir, FILE, VERSION, &old).unwrap();
+    let back = Inbox::open_with(Some(dir), TEST_KEY, "1.4.3", "github");
+    let (state, _) = back.state(NOW);
+    assert_eq!((state.items.len(), state.unread, state.card), (6, 5, None));
+    assert!(back.waiting().is_empty() && back.notices_done().is_empty());
+}
+
+#[test]
+fn a_new_install_and_weeks_away_bring_one_notification() {
+    // A new install, its first list with several alerts: one telling, and
+    // announcements none.
+    let i = Inbox::open_with(Some(folder("new-install")), TEST_KEY, "1.4.3", "github");
+    i.state(NOW);
+    i.take_unsigned(json!([
+        message("a", "alert", "2026-11-01T10:00:00Z"),
+        message("b", "alert", "2026-11-02T10:00:00Z"),
+        message("c", "news", "2026-11-03T10:00:00Z"),
+        message("d", "support", "2026-11-03T10:00:00Z"),
+        survey("e", "single", None),
+    ]));
+    i.lock().arriving = true;
+    i.arrived(NOW);
+    assert_eq!(i.waiting(), ["b", "a"], "told together (notices.rs)");
+    // Weeks away: everything that came meanwhile waits since the same time.
+    let j = inbox("weeks-away");
+    j.accept(FIRST_BODY, FIRST_SIG).unwrap();
+    j.arrived(NOW - 30.0 * 86_400_000.0);
+    let j = j.again("1.4.3");
+    j.accept(SECOND_BODY, SECOND_SIG).unwrap();
+    j.take_replies(&reports(), None);
+    j.arrived(NOW);
+    let telling = j.to_tell(NOW);
+    assert_eq!(telling.len(), 3);
+    assert!(telling.iter().all(|t| t.since_ms == NOW));
 }
 
 #[test]
