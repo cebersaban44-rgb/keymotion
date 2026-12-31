@@ -9,10 +9,11 @@
 //! the settings back; it always sends the whole page from its own copy.
 //!
 //! The same page on the family's other keyboards (read as data on
-//! 2026-12-31, nothing run; evidence level K1): 56 of the 57 makers'
-//! programs looked at, for 51 keyboards of the list, build it with the same
-//! 193 instructions, each byte from the database field named below. The one
-//! that doesn't (the Marvo KG991W's) puts other things on it: a keyboard
+//! 2026-12-31, nothing run; evidence level K1): 58 of the 64 makers'
+//! programs looked at, for 56 keyboards, build it with the same 193
+//! instructions, each byte from the database field named below. The other
+//! six are of an older make (Marvo KG991W, AULA F98 Pro, INFI75, EPOMAKER
+//! EK68 and EK68 ISO, RECCAZR KW75) and put other things on it: a keyboard
 //! has the page here only when its own maker's program was read
 //! (kb-devices, `settings`).
 //!

@@ -926,6 +926,8 @@ pub struct KeyboardInfo {
     pub by_choice: bool,
     /// Its switches are magnetic: how far they travel is not changed here.
     pub magnetic: bool,
+    /// Its key lights have one colour: there is none to choose.
+    pub one_color: bool,
     pub vendor: String,
     pub layout: String,
     pub key_count: u16,
@@ -1043,6 +1045,7 @@ impl KeyboardInfo {
             model_name: m.name.clone(),
             by_choice: m.by_choice,
             magnetic: m.magnetic,
+            one_color: k.mode.one_color,
             vendor: m.vendor.clone(),
             layout: m.layout.clone(),
             key_count: m.key_count,
@@ -1087,6 +1090,13 @@ impl KeyboardInfo {
             Connection::Dongle => self.link == Some(ReceiverLink::Answering),
             Connection::Bluetooth => self.ble_connected,
         }
+    }
+
+    /// Lights can be drawn on its keys for a while (music, gauges, an
+    /// agent's signal): it has lights, and their places are known. Whether
+    /// it keeps colours key by key is another matter.
+    pub fn live_lights(&self) -> bool {
+        self.features.contains(&Feature::Lighting) && self.geometry.is_some()
     }
 
     /// Its connection as usage data counts it (Konu 5b.5), while present.
@@ -1282,7 +1292,8 @@ pub struct BackgroundSettings {
     /// Windows starts the app (hidden) when the user signs in.
     pub start_with_windows: bool,
     /// The startup entry is there but Task Manager or Settings turned it
-    /// off (read only: setting `start_with_windows` turns it on again).
+    /// off. Sent back `false` with `start_with_windows`, it is turned on
+    /// again.
     #[serde(default)]
     pub start_turned_off: bool,
     /// Only Windows' startup settings can change it now (read only; the
@@ -1290,9 +1301,14 @@ pub struct BackgroundSettings {
     /// policy set).
     #[serde(default)]
     pub start_locked: bool,
+    /// Windows starts the app when the user signs in only to look for new
+    /// messages (look.rs): no window, some 10 seconds, and it ends. Off
+    /// while `start_with_windows` is on, which makes it unnecessary.
+    #[serde(default)]
+    pub look_at_sign_in: bool,
 }
 
-/// Windows' own pages the app opens (the Store build).
+/// Windows' own pages the app opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "kebab-case")]
 #[ts(export)]
@@ -1305,6 +1321,8 @@ pub enum WindowsPage {
     InstalledApps,
     /// Microsoft Store: the window to rate Keymotion.
     StoreReview,
+    /// Settings › System › Notifications.
+    Notifications,
 }
 
 /// The tray menu's words and the background notice, in the UI language.
@@ -1399,6 +1417,10 @@ pub struct TrayTexts {
     /// Added to the icon's tooltip while the battery is low. `{n}`.
     #[serde(default = "default_battery_low_tooltip")]
     pub battery_low_tooltip: String,
+    /// Added to it while a message waits to be read. `{count}`: the unread
+    /// messages (a plural form).
+    #[serde(default = "default_unread_tooltip")]
+    pub unread_tooltip: String,
     /// Keyboard models' names in the UI language, by model id, for the
     /// models sold under another name there (Chinese: 黑爵 AK980 V2（带屏版）).
     /// A model not listed keeps its model file's name.
@@ -1426,6 +1448,9 @@ fn default_battery_empty_body() -> String {
 }
 fn default_battery_low_tooltip() -> String {
     "keyboard battery {n}%".into()
+}
+fn default_unread_tooltip() -> String {
+    "{count, plural, one {# unread message} other {# unread messages}}".into()
 }
 
 /// Until the UI has sent its words (a start with Windows, before the page
@@ -1475,7 +1500,7 @@ impl Default for TrayTexts {
             game_minutes: s("{min} min"),
             game_less: s("under 1 min"),
             auto_profile: s("Switch by app"),
-            notice_ready_title: s("Keymotion {version} is ready"),
+            notice_ready_title: s("A new version of Keymotion is out: {version}"),
             notice_ready_body: s("Installing it closes the app and opens it again in a few seconds."),
             notice_install: s("Update now"),
             notice_later: s("Later"),
@@ -1491,6 +1516,7 @@ impl Default for TrayTexts {
             battery_empty_title: default_battery_empty_title(),
             battery_empty_body: default_battery_empty_body(),
             battery_low_tooltip: default_battery_low_tooltip(),
+            unread_tooltip: default_unread_tooltip(),
             model_names: Default::default(),
             inbox: None,
         }

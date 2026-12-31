@@ -46,11 +46,11 @@ const SECTION_LABEL: Record<BackupSection, MessageKey> = {
 
 export const secondaryButton = "btn-secondary shrink-0";
 
-/** A settings row: name and an optional one-line explanation, the control on the right. */
-/** One setting as a Windows Settings row: its name and a line under it, the control on the right. */
-export function Row({ label, hint, children }: { label: string; hint?: string; children?: ReactNode }) {
+/** One setting as a Windows Settings row: its name and a line under it, the
+ *  control on the right. `sub`: it belongs to the row above it. */
+export function Row({ label, hint, sub, children }: { label: string; hint?: string; sub?: boolean; children?: ReactNode }) {
   return (
-    <div className="row">
+    <div className={`row ${sub ? "row-sub" : ""}`}>
       <div className="row-text">
         <span className="row-title">{label}</span>
         {hint && <span className="row-desc">{hint}</span>}

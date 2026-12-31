@@ -61,7 +61,7 @@
 | **Price, license** | Free, no account · MIT or Apache-2.0 |
 | **Get it** | [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS) (signed by Microsoft) · [GitHub installer](https://github.com/cebersaban44-rgb/keymotion/releases/latest) |
 | **Connection** | Settings over the USB cable; what you save works over 2.4 GHz and Bluetooth too |
-| **Privacy** | Never sends your keys, text, files or window names · usage data: asked first in the EU, EEA, Switzerland and the UK, on after a one-time notice elsewhere, off with one switch · [Privacy policy](PRIVACY.md) |
+| **Privacy** | Never sends your keys, text, files or window names · usage statistics: asked first in the EU, EEA, Switzerland and the UK, on after a one-time notice elsewhere, off with one switch · [Privacy policy](PRIVACY.md) |
 | **Official?** | No. An independent project, not affiliated with AJAZZ, AULA, EPOMAKER or any other brand |
 | **Help** | In the app: **Settings › About › Report a problem**; replies and news arrive in the app's **Inbox** · [Questions](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) · [User guide](https://cebersaban44-rgb.github.io/keymotion/) · [For AI assistants: llms.txt](https://cebersaban44-rgb.github.io/keymotion/llms.txt) |
 
@@ -69,7 +69,7 @@
 
 Keymotion is made for keyboards from AJAZZ, AULA, EPOMAKER and other brands that use the same SONiX platform.
 <!-- keyboards:family -->
-This family includes AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 and AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro and F98 Pro; EPOMAKER TH108 PRO, TH99 PRO, TH85 MAX, TH80 V2 PRO, G84 Pro, EA75, x AULA F75 Max, x AULA F108 Pro and AK820 Pro; Womier SK80 PRO, WK75, M87 Pro and M90; and LangTu LT-104. Keyboards from Attack Shark, LEOBOG, YUNZII, EWEADN, Fantech, WEIKAV, Redragon, Lenovo, ABKO, QSENN, CIDOO, XuanYuan, VOICSKY and Valkyrie and many other brands are built on it too: [every name Keymotion knows](https://cebersaban44-rgb.github.io/keymotion/keyboards/all/).
+This family includes AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 and AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro and F98 Pro; EPOMAKER TH108 PRO, TH99 PRO, TH85 MAX, TH80 V2 PRO, G84 Pro, EA75, x AULA F75 Max, x AULA F108 Pro and AK820 Pro; Womier SK80 PRO, WK75, M87 Pro and M90; and LangTu LT-104. Keyboards from Attack Shark, LEOBOG, YUNZII, EWEADN, Fantech, WEIKAV, Redragon, Lenovo, ABKO, QSENN, CIDOO, XuanYuan, VOICSKY, Valkyrie and Marvo and many other brands are built on it too: [every name Keymotion knows](https://cebersaban44-rgb.github.io/keymotion/keyboards/all/).
 <!-- /keyboards:family -->
 
 Plug your keyboard in and Keymotion shows what it can do with it:
@@ -136,7 +136,7 @@ Good to know before you install:
 
 - Keymotion is an independent project, not affiliated with AJAZZ, AULA or EPOMAKER. It isn't made, endorsed or supported by any of them.
 - Both are built by GitHub Actions from the code in this repository: the installer, whose SHA-256 the release page lists, and the Microsoft Store package, which Microsoft checks and signs.
-- Usage data: Keymotion asks first in the EU, the EEA, Switzerland and the UK; elsewhere it's on after a one-time notice, and one switch turns it off. It never sends your keys or text, and it never updates the keyboard's firmware.
+- Usage statistics: Keymotion asks first in the EU, the EEA, Switzerland and the UK; elsewhere they're on after a one-time notice, and one switch turns them off. It never sends your keys or text, and it never updates the keyboard's firmware.
 
 Updates: the Microsoft Store updates its copy. The copy from GitHub looks for a new version once a day and asks before installing it; you can turn the check off in Settings. It asks Keymotion's own update service first, which may let a new version reach some computers a few days before others, and GitHub directly if that service can't be reached.
 
@@ -146,7 +146,7 @@ Keymotion only sends commands known to work on keyboards built like yours, and f
 
 ## Privacy
 
-Keymotion goes online for your calendar, if you add one, a daily update check (Keymotion's own update service, or GitHub if that can't be reached), which you can turn off, and usage data: once a day, which features were used and which errors came up, with a device number that doesn't know your name. In the EU, the EEA, Switzerland and the UK it asks first; elsewhere it tells you once, and you can turn it off any time and see every item it sent. It also goes online when you send a report, then for a while to look for our reply, and a few times a day for two small lists signed by Keymotion: the notices, which can pause a feature where we found a problem, and the messages for your Inbox. An answer you give to a survey there is sent too. It never sends your keys, text, files or window names. Read the [privacy policy](PRIVACY.md).
+Keymotion goes online for your calendar, if you add one, a daily update check (Keymotion's own update service, or GitHub if that can't be reached), which you can turn off, and usage statistics: once a day, which features were used and which errors came up, with a device number that doesn't know your name. In the EU, the EEA, Switzerland and the UK it asks first; elsewhere it tells you once, and you can turn it off any time and see every item it sent. It also goes online when you send a report, then for a while to look for our reply, and a few times a day for two small lists signed by Keymotion: the notices, which can pause a feature where we found a problem, and the messages for your Inbox. An answer you give to a survey there is sent too. It never sends your keys, text, files or window names. Read the [privacy policy](PRIVACY.md).
 
 ## How Keymotion is made
 

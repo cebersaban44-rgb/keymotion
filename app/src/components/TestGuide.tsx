@@ -758,7 +758,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
         {step === "settings" ? (
           <SettingsStep answered={result !== null} />
         ) : (
-          <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && !aa ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : BODY[step])}</p>
+          <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && !aa ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : step === "effect" && kb?.oneColor ? "guide.s.effect.body.oneColor" : BODY[step])}</p>
         )}
         {ticked && checkKey && (
           <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" data-guide-check={step}>

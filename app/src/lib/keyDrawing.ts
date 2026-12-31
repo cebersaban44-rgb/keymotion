@@ -8,7 +8,8 @@
 
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyGeo } from "../bindings/KeyGeo";
-import { capOf, keyRole, SHADE, WELL, type Rgb } from "./keyColor";
+import { capOf, CAPS, keyRole, over, SHADE, WELL, type Rgb } from "./keyColor";
+import { CASE } from "./keyScale";
 
 /** How far the canvas reaches past the keys, in keys. */
 export const REACH = 0.3;
@@ -146,7 +147,9 @@ export function plan(g: GeometryInfo, u: number): Plan {
     d.addColorStop(1, "rgb(0 0 0 / 0.4)");
     shade.fillStyle = d;
     fillRound(shade, cap, round);
+    // Not on the top: it has a shading of its own.
     shade.globalCompositeOperation = "destination-out";
+    shade.fillStyle = "#000";
     fillRound(shade, top, round * 0.85);
     shade.globalCompositeOperation = "source-over";
     d = shade.createLinearGradient(0, ty, 0, ty + th);
@@ -198,16 +201,17 @@ function paintLight(c: Ctx, g: GeometryInfo, p: Plan, light: ArrayLike<number>, 
   s.fillStyle = "#000";
   s.fillRect(0, 0, s.canvas.width, s.canvas.height);
   s.setTransform(GLOW, 0, 0, GLOW, GLOW_EDGE * GLOW, GLOW_EDGE * GLOW);
-  s.globalCompositeOperation = "lighter";
+  // Not added up: between four orange keys the light would turn yellow.
+  s.globalCompositeOperation = "lighten";
   let any = false;
   g.keys.forEach((k, i) => {
     if (light[i * 3]! + light[i * 3 + 1]! + light[i * 3 + 2]! < 8) return;
     any = true;
     s.fillStyle = css(light, i * 3);
     for (const [edge, share] of [
-      [0.5, 0.12],
-      [0.27, 0.2],
-      [0.08, 0.36],
+      [0.5, 0.16],
+      [0.27, 0.28],
+      [0.08, 0.5],
     ] as const) {
       s.globalAlpha = share;
       s.fillRect(k.x - edge, k.y - edge, k.w + 2 * edge, k.h + 2 * edge);
@@ -250,6 +254,52 @@ export function paint(c: Ctx, g: GeometryInfo, p: Plan, u: number, faces: ArrayL
     fillRound(c, [x, down?.has(g.keys[i]!.led) ? y + p.sink : y, w, h], p.round * 0.85);
   });
   c.drawImage(p.shade, 0, 0);
+}
+
+/** How much white each tone gets on the small drawing: the tones stay apart. */
+const SMALL_CAPS = { letter: 0.55, modifier: 0.34, accent: 0.8 };
+
+/**
+ * The whole keyboard at a few pixels a key, for the menu: its case, its keys
+ * in their three tones, its screen and knob, with the lights off. `u`: a
+ * key's width in device pixels.
+ */
+export function paintSmall(c: Ctx, g: GeometryInfo, u: number) {
+  const [w, h] = [(g.width + 2 * CASE) * u, (g.height + 2 * CASE) * u];
+  const line = Math.max(1, u * 0.12);
+  const body = c.createLinearGradient(0, 0, 0, h);
+  body.addColorStop(0, "#34373c");
+  body.addColorStop(0.2, "#212327");
+  body.addColorStop(1, "#141518");
+  c.fillStyle = body;
+  fillRound(c, [0, 0, w, h], u * 0.6);
+  c.strokeStyle = "rgb(255 255 255 / 0.2)";
+  c.lineWidth = line;
+  c.beginPath();
+  c.roundRect(line / 2, line / 2, w - line, h - line, u * 0.55);
+  c.stroke();
+  c.save();
+  c.translate(CASE * u, CASE * u);
+  c.scale(u, u);
+  c.fillStyle = "#08090b";
+  c.fill(wellPath(g));
+  for (const k of g.keys) {
+    // Lighter than on the large drawing, and the case darker: this small,
+    // the gaps take much of each cap's light away.
+    c.fillStyle = css(over(CAPS[keyRole(k.hid)], SMALL_CAPS[keyRole(k.hid)]));
+    fillRound(c, [k.x + 0.08, k.y + 0.09, k.w - 0.16, k.h - 0.18], 0.14);
+  }
+  if (g.screen) {
+    c.fillStyle = "#050607";
+    fillRound(c, [g.screen.x, g.screen.y, g.screen.w, g.screen.h], 0.13);
+  }
+  if (g.knob) {
+    c.fillStyle = "#c9cdd3";
+    c.beginPath();
+    c.arc(g.knob.x + g.knob.d / 2, g.knob.y + g.knob.d / 2, g.knob.d * 0.38, 0, 2 * Math.PI);
+    c.fill();
+  }
+  c.restore();
 }
 
 /** What the keys show: three bytes a key, in the order of the drawing. */

@@ -11,6 +11,12 @@ export type InboxSettings = {
  */
 announcements: InboxAnnouncements, 
 /**
- * A Windows notification for a new reply or important alert.
+ * A Windows notification for what is meant for this person: a reply, a
+ * question, support for a keyboard they asked about, an important alert.
  */
-windowsNotice: boolean, };
+windowsNotice: boolean, 
+/**
+ * Announcements, surveys and invitations as Windows notifications too,
+ * at most one a week. `None`: not answered yet, so none come.
+ */
+newsNotice: boolean | null, };

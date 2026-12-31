@@ -52,7 +52,11 @@ byChoice: boolean,
 /**
  * Its switches are magnetic: how far they travel is not changed here.
  */
-magnetic: boolean, vendor: string, layout: string, keyCount: number, hasKnob: boolean, hasSideLight: boolean, screen: ScreenInfo | null, connection: Connection, product: string | null, 
+magnetic: boolean, 
+/**
+ * Its key lights have one colour: there is none to choose.
+ */
+oneColor: boolean, vendor: string, layout: string, keyCount: number, hasKnob: boolean, hasSideLight: boolean, screen: ScreenInfo | null, connection: Connection, product: string | null, 
 /**
  * Firmware version over the cable, as people read it ("1.06").
  */

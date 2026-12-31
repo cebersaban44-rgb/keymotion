@@ -173,6 +173,14 @@ pub struct ModeSpec {
     /// What its own settings are, where it has [`Capability::Options`].
     #[serde(default)]
     pub settings: Option<SettingsSpec>,
+    /// Its key lights have one colour, as its maker's driver tells: effects
+    /// and brightness, no colour to choose.
+    #[serde(default)]
+    pub one_color: bool,
+    /// The highest brightness and speed its maker's driver writes, where
+    /// that is less than the family takes.
+    #[serde(default)]
+    pub level_max: Option<u8>,
     pub verified: bool,
     /// Firmware versions (USB `bcdDevice`, e.g. `0x0106`) this project has
     /// tested writes on. Writing to the keyboard's memory on any other

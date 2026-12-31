@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { parse } from "./board-lock.mjs";
 import { furnish, listedBoard, MODEL_FILES } from "../app/src/lib/mockBoard.ts";
 import { CAPTURES } from "./screenshots/capture-list.mjs";
 import { SHOTS } from "./screenshots/shots.mjs";
@@ -30,6 +31,23 @@ test("every keyboard of the list can be shown, nothing drawn over a key", () => 
     }
   }
   assert.equal(listedBoard(list, "board-nobody-made"), null);
+});
+
+// What the backend offers on each is in boards.lock, which a Rust test holds
+// it to.
+test("every keyboard of the list offers what the backend offers on it", () => {
+  const locked = parse(read("crates/kb-devices/boards.lock")).map((l) => l.split("\t"));
+  for (const b of list.boards) {
+    const board = listedBoard(list, b.id);
+    const record = b.family === "aa" ? `${b.id}.aa` : b.id;
+    const line = locked.find(([id, , usb]) => id === record && usb.endsWith(`:${board.pid}`));
+    assert.ok(line, b.id);
+    const has = line[4].split(" ");
+    for (const f of ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"]) {
+      assert.equal(board.features.includes(f), has.includes(f), `${b.id}: ${f}`);
+    }
+    assert.deepEqual([board.oneColor, board.magnetic], [has.includes("one-color"), has.includes("magnetic")], b.id);
+  }
 });
 
 // boards.rs `the_screen_and_the_knob_are_drawn_where_they_are`.

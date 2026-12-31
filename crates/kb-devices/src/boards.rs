@@ -62,14 +62,22 @@ struct Board {
     magnetic: bool,
     #[serde(default)]
     knob: bool,
-    /// It has a screen whose size nobody told us: its clock can be set,
-    /// nothing is drawn on it.
-    #[serde(default)]
-    clock: bool,
     /// Those of its `ids` sold without lights: the maker's driver has no
     /// page for them.
     #[serde(default)]
     unlit: Vec<(u16, u16)>,
+    /// Those of its `ids` whose key lights have one colour: the maker's
+    /// driver offers no colour for them, of an effect or of a key.
+    #[serde(default)]
+    one_color: Vec<(u16, u16)>,
+    /// Its lights are effects only: the maker's driver has no colours key by
+    /// key for it.
+    #[serde(default)]
+    no_per_key: bool,
+    /// USB id and the highest brightness and speed the maker's driver
+    /// writes on it, for those below the family's.
+    #[serde(default)]
+    level_max: Vec<(u16, u16, u8)>,
     /// The maker's driver has no macro page for it.
     #[serde(default)]
     no_macros: bool,
@@ -195,10 +203,11 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
     if b.no_macros {
         capabilities.retain(|c| *c != Capability::Macros);
     }
+    if b.no_per_key {
+        capabilities.retain(|c| *c != Capability::PerKeyRgb);
+    }
     if b.screen.is_some() {
         capabilities.extend([Capability::Clock, Capability::Screen]);
-    } else if b.clock {
-        capabilities.push(Capability::Clock);
     }
     if b.settings.is_some() {
         capabilities.push(Capability::Options);
@@ -219,11 +228,15 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
             capabilities: capabilities
                 .iter()
                 .copied()
-                .filter(|c| {
-                    !matches!(c, Capability::Lighting | Capability::PerKeyRgb) || !b.unlit.contains(&(vid, pid))
+                .filter(|c| match c {
+                    Capability::Lighting => !b.unlit.contains(&(vid, pid)),
+                    Capability::PerKeyRgb => !b.unlit.contains(&(vid, pid)) && !b.one_color.contains(&(vid, pid)),
+                    _ => true,
                 })
                 .collect(),
             settings: b.settings,
+            one_color: b.one_color.contains(&(vid, pid)),
+            level_max: b.level_max.iter().find(|l| (l.0, l.1) == (vid, pid)).map(|l| l.2),
             verified: false,
             verified_firmware: Vec::new(),
             verified_features: Vec::new(),
@@ -324,6 +337,19 @@ mod tests {
         assert!(!hids("board-epomaker-th99-keyboard").contains(&0x64));
     }
 
+    /// One name, two keyboards that differ in how many frames their screen
+    /// takes: more than its own may spoil the menu for good.
+    #[test]
+    fn each_nova75_has_its_own_frame_limit() {
+        let all = models().unwrap();
+        let most = |id: &str| {
+            let m = all.iter().find(|m| m.id == id).unwrap();
+            assert_eq!(m.modes[0].product_is, ["AULA-NOVA75"], "{id}");
+            m.screen.as_ref().and_then(|s| s.max_frames)
+        };
+        assert_eq!((most("board-aula-nova75"), most("board-aula-nova75-274f")), (Some(107), Some(125)));
+    }
+
     /// The maker's web driver has no macro page for these (2026-12-31).
     #[test]
     fn a_keyboard_without_macros_is_offered_none() {
@@ -332,9 +358,9 @@ mod tests {
             let m = all.iter().find(|m| m.id == id).unwrap();
             m.modes.iter().all(|q| q.capabilities.contains(&Capability::Macros))
         };
-        assert!(!macros("board-kd2-aa") && !macros("board-k980-aa-8800"));
+        assert!(!macros("board-kd2-aa") && !macros("board-k980-aa-8800") && !macros("board-fk680-aa"));
         assert!(macros("board-k980-aa") && macros("board-epomaker-he80-aa"));
-        assert_eq!(all.iter().filter(|m| !macros(&m.id)).count(), 4);
+        assert_eq!(all.iter().filter(|m| !macros(&m.id)).count(), 7);
     }
 
     /// The AK820 MAX is sold without lights too, under a name of its own and
@@ -351,9 +377,64 @@ mod tests {
         assert!(!lit("board-ak820-max-lightles-aa", 0x80B9));
         assert!(!lit("board-ak820max-aa", 0x809B));
         assert!(lit("board-ak820max-aa", 0x8033) && lit("board-ak820max-aa", 0x80B1));
+        // The makers' shared package hides its light page for these.
+        assert!(!lit("board-ajazz-alux75-aa", 0x80B8) && lit("board-ajazz-alux75-aa", 0x80BA));
+        assert!(!lit("board-ajazz-ak680-max-aa", 0x8046));
     }
 
-    /// Their own settings, as their makers' programs offer them (57 programs,
+    /// Lights of one colour, or effects only (the makers' drivers,
+    /// 2026-12-31): what is there stays offered, the rest is not.
+    #[test]
+    fn a_keyboard_with_plain_lights_is_offered_its_effects() {
+        let all = models().unwrap();
+        let mode = |id: &str, pid: u16| {
+            let m = all.iter().find(|m| m.id == id).unwrap();
+            m.modes.iter().find(|q| q.pid == pid).unwrap()
+        };
+        for (id, pid, one_color, per_key) in [
+            ("board-nk87-bl-aa", 0x8016, true, false),
+            // One name, sold with either kind.
+            ("board-tk900-v2-aa", 0x8016, true, false),
+            ("board-tk900-v2-aa", 0x80A1, false, true),
+            ("board-eweadn-x87-aa", 0x8001, true, false),
+            ("board-eweadn-x87-aa", 0x80B2, false, true),
+            ("board-ajazz-sk98-aa", 0x800D, false, false),
+        ] {
+            let q = mode(id, pid);
+            assert!(q.capabilities.contains(&Capability::Lighting), "{id}");
+            assert_eq!(q.one_color, one_color, "{id} {pid:04X}");
+            assert_eq!(q.capabilities.contains(&Capability::PerKeyRgb), per_key, "{id} {pid:04X}");
+        }
+        assert_eq!(
+            (mode("board-x87pro-aa", 0x80A1).level_max, mode("board-x87pro-aa", 0x8802).level_max),
+            (Some(4), None)
+        );
+        for m in &all {
+            for q in m.modes.iter().filter(|q| q.one_color) {
+                assert!(!q.capabilities.contains(&Capability::PerKeyRgb), "{}", m.id);
+            }
+            assert!(m.modes.iter().all(|q| q.level_max.is_none_or(|l| (2..5).contains(&l))), "{}", m.id);
+        }
+    }
+
+    /// Four keyboards whose maker mistyped a key's code: it is drawn, with
+    /// the index every other keyboard has for it.
+    #[test]
+    fn a_key_with_a_mistyped_code_is_drawn() {
+        let all = models().unwrap();
+        for (id, hid, aa) in [
+            ("board-k68-aa-2713", 0x4A, 104),
+            ("board-womier-m98-aa", 0x4A, 104),
+            ("board-k980-aa", 0x4A, 104),
+            ("board-k980-aa", 0x4D, 107),
+            ("board-sz75-aa", 0x4D, 107),
+        ] {
+            let g = all.iter().find(|m| m.id == id).unwrap().geometry.as_ref().unwrap();
+            assert_eq!(g.keys.iter().find(|k| k.hid == hid).and_then(|k| k.aa), Some(aa), "{id}");
+        }
+    }
+
+    /// Their own settings, as their makers' programs offer them (64 programs,
     /// 2026-12-31).
     #[test]
     fn a_keyboards_settings_are_its_makers() {
@@ -366,6 +447,11 @@ mod tests {
         // Its program hides the sleep time; these are sold on a cable only.
         for id in ["choice-womier-f87", "board-ajazz-ak980", "board-akl982-pro", "board-galaxy80-rgb"] {
             assert_eq!(of(id).sleep, None, "{id}");
+        }
+        // Their makers' programs are of an older make: other things are on
+        // the same page.
+        for id in ["board-kg991w-usb-keyboard", "board-aula-f98pro", "board-infi75", "board-ek68", "board-kw75"] {
+            assert!(all.iter().find(|m| m.id == id).unwrap().modes[0].settings.is_none(), "{id}");
         }
         for m in &all {
             for q in &m.modes {
