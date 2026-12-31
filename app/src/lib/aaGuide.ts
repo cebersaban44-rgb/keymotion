@@ -35,6 +35,7 @@ import {
   newlyChecked,
   onlyKeysLeft,
   openAt,
+  openedHere,
   parseBook,
   unlocks,
   untested,
@@ -365,17 +366,16 @@ export function useGuideFollow() {
   const firmware = on?.firmware?.trim() ?? "";
   const features = on?.features.join() ?? "";
   const proven = on?.trial?.proven.join() ?? "";
+  const opened = openedHere(on?.trial).join();
   const protocol = on?.protocol ?? "";
   useEffect(() => {
     if (!modelId || !model || !firmware) return;
     const now = useGuide.getState().book;
     const own = stepsFor(modelId, features.split(","), protocol, proven.split(","));
     const steps = own === GUIDE_STEPS ? {} : { steps: own };
-    const next = bookFor(now, { modelId, model, firmware, ...steps }, on?.trial);
+    const next = bookFor(now, { modelId, model, firmware, ...steps }, opened.split(","));
     if (next !== now) setBook(next);
-    // `trial` counts only when a keyboard is met for the first time.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modelId, model, firmware, features, protocol, proven]);
+  }, [modelId, model, firmware, features, protocol, proven, opened]);
   const open = useGuide((s) => s.open);
   const since = useGuide((s) => s.openedAtMs);
   const trialKeyNow = on?.trial?.key ?? null;

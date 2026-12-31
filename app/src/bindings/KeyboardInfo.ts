@@ -75,7 +75,20 @@ bleConnected: boolean,
 /**
  * 2.4 GHz receiver only: whether the keyboard behind it answers.
  */
-link?: ReceiverLink, battery: Battery | null, geometry: GeometryInfo | null, 
+link?: ReceiverLink, 
+/**
+ * The last key code (HID usage, as in `KeyActionInfo.key.code`) the
+ * keyboard's own report carries in this connection: 0x65 or 0xFF on the
+ * keyboards seen so far. Windows drops a code past it, so F13–F24
+ * (0x68–0x73) never arrive from a keyboard that ends at 0x65. A code up
+ * to it is one Windows would take; whether the keyboard sends it is
+ * another matter. Absent when not known: nothing is said about it then.
+ */
+topKey?: number, 
+/**
+ * The same for its media keys (`KeyActionInfo.media.usage`).
+ */
+topMedia?: number, battery: Battery | null, geometry: GeometryInfo | null, 
 /**
  * On the cable, a keyboard nobody tried yet or on a new firmware:
  * where it stands and what is open (catch.rs `trial_info`).

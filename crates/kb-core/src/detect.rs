@@ -5,9 +5,15 @@ use kb_devices::{
     catalogue, match_ble_name, match_interface, match_interfaces, Bus, Capability, ConnectionKind, InterfaceMatch,
     InterfaceProbe, InterfaceRole, ModeSpec, Model, Protocol,
 };
+use kb_transport::descriptor::array_top;
 use kb_transport::hid::{self, HidInterface};
 use serde::Serialize;
 use std::cmp::Reverse;
+
+/// Usage page and usage of a keyboard's collections: its keys, and its
+/// media keys (consumer control).
+const KEYBOARD: (u16, u16) = (0x0001, 0x0006);
+const CONSUMER: (u16, u16) = (0x000C, 0x0001);
 
 /// Minimal view of a paired Bluetooth LE device, independent of the
 /// platform module that produced it.
@@ -35,6 +41,9 @@ pub struct DetectedKeyboard {
     pub display: Option<HidInterface>,
     /// Number of standard HID collections (keyboard, consumer, mouse...).
     pub standard_collections: usize,
+    /// Of those, the ones Windows takes its keys and its media keys from
+    /// ([`Self::reach`]).
+    typing: Vec<HidInterface>,
     /// Matching paired BLE device, for Bluetooth connections.
     pub ble: Option<BlePeer>,
     /// Firmware version (USB `bcdDevice`) of a keyboard on the cable. Over
@@ -45,6 +54,19 @@ pub struct DetectedKeyboard {
     /// keyboards on the same connection share one entry, and each brings its
     /// own channels, so these tell how many there are.
     channels: (usize, usize),
+}
+
+/// How far the codes in a keyboard's own reports go, in the connection it
+/// was found on: Windows drops a code past the end, so a key set to one does
+/// nothing. A code up to the end is one Windows would take, not one the
+/// keyboard was seen to send. `None`: not known.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Reach {
+    /// The last key code (HID usage page 0x07): 0x65 on some keyboards,
+    /// which leaves F13–F24 (0x68–0x73) out, 0xFF on others.
+    pub key: Option<u16>,
+    /// The last media key code (usage page 0x0C).
+    pub media: Option<u16>,
 }
 
 /// Features this app drives in `kind`, out of what the model file says the
@@ -119,6 +141,25 @@ impl DetectedKeyboard {
     /// the connection.
     pub fn key(&self) -> String {
         format!("{}:{:?}", self.record_id(), self.connection)
+    }
+
+    /// How far its key and media key codes go, by the report descriptors of
+    /// its collections (`descriptor`, as [`classify`] takes it; nothing is
+    /// sent to the keyboard). One that can't be read, or two that say
+    /// different things, leave it not known.
+    pub fn reach(&self, mut descriptor: impl FnMut(&HidInterface) -> Option<Vec<u8>>) -> Reach {
+        let mut end = |collection: (u16, u16), codes: u16| -> Option<u16> {
+            let mut said = None;
+            for i in self.typing.iter().filter(|i| (i.usage_page, i.usage) == collection) {
+                let Some(top) = array_top(&descriptor(i)?, codes) else { continue };
+                if said.is_some_and(|s| s != top) {
+                    return None;
+                }
+                said = Some(top);
+            }
+            said
+        };
+        Reach { key: end(KEYBOARD, 0x07), media: end(CONSUMER, 0x0C) }
     }
 
     /// How many physical keyboards stand behind this entry (at least one):
@@ -196,6 +237,7 @@ fn group(
                     command: None,
                     display: None,
                     standard_collections: 0,
+                    typing: Vec::new(),
                     ble: None,
                     firmware: (m.mode.kind == ConnectionKind::Usb).then_some(iface.release),
                     channels: (0, 0),
@@ -213,7 +255,12 @@ fn group(
                 k.display = Some(iface.clone());
                 k.channels.1 += 1;
             }
-            InterfaceRole::Standard => k.standard_collections += 1,
+            InterfaceRole::Standard => {
+                k.standard_collections += 1;
+                if [KEYBOARD, CONSUMER].contains(&(iface.usage_page, iface.usage)) {
+                    k.typing.push(iface.clone());
+                }
+            }
         }
     }
 
@@ -238,6 +285,7 @@ fn group(
                 command: None,
                 display: None,
                 standard_collections: 0,
+                typing: Vec::new(),
                 ble: Some(peer.clone()),
                 firmware: None,
                 channels: (0, 0),
@@ -1191,6 +1239,79 @@ mod tests {
         let found = classify(&ak980_pro(), &[], |_| None);
         assert_eq!(found.keyboards.len(), 1);
         assert!(found.unknown.is_empty());
+    }
+
+    // The keyboard collections in owners' "Request support" reports: the key
+    // array ends at 0x65 or 0xFF, the bitmap beside it at 0x77 on both.
+    const KEYS_65: &str = "05 01 09 06 A1 01 05 07 19 E0 29 E7 15 00 25 01 75 01 95 08 81 02 75 08 95 01 81 03 19 00 \
+                           29 65 15 00 26 FF 00 75 08 95 06 81 00 05 08 19 01 29 05 15 00 25 01 75 01 95 05 91 02 75 \
+                           03 95 01 91 03 C0";
+    const KEYS_FF: &str = "05 01 09 06 A1 01 05 07 19 E0 29 E7 15 00 25 01 75 01 95 08 81 02 75 08 95 01 81 03 19 00 \
+                           29 FF 15 00 26 FF 00 75 08 95 06 81 00 05 08 19 01 29 05 15 00 25 01 75 01 95 05 91 02 75 \
+                           03 95 01 91 03 C0";
+    const BITMAP: &str = "05 01 09 06 A1 01 85 01 05 07 19 00 29 77 15 00 25 01 75 01 95 78 81 02 C0";
+    const MEDIA: &str = "05 0C 09 01 A1 01 85 03 19 00 2A 3C 03 15 00 26 3C 03 75 10 95 01 81 00 C0";
+
+    /// How far the codes of a keyboard with these collections go. Each is
+    /// (page, usage, descriptor), the descriptor `None` when Windows doesn't
+    /// give it.
+    fn reach_of(collections: &[(u16, u16, Option<&str>)]) -> Reach {
+        let list: Vec<HidInterface> = collections
+            .iter()
+            .enumerate()
+            .map(|(n, &(page, usage, _))| HidInterface {
+                path: n.to_string(),
+                ..collection(0x8009, page, usage, "AK980 PRO")
+            })
+            .collect();
+        let found = detect(&list, &[]);
+        assert_eq!(found.len(), 1);
+        found[0].reach(|i| {
+            assert!(i.usage_page < 0xFF00, "a vendor channel has nothing to say about it");
+            collections[i.path.parse::<usize>().unwrap()].2.map(hex)
+        })
+    }
+
+    #[test]
+    fn how_far_the_key_codes_go_is_the_arrays_word() {
+        let board = |keys| {
+            [
+                (0x0001, 0x0006, Some(keys)),
+                (0x000C, 0x0001, Some(MEDIA)),
+                (0x0001, 0x0006, Some(BITMAP)),
+                (0xFF13, 0x0001, None),
+            ]
+        };
+        assert_eq!(reach_of(&board(KEYS_65)), Reach { key: Some(0x65), media: Some(0x33C) });
+        assert_eq!(reach_of(&board(KEYS_FF)), Reach { key: Some(0xFF), media: Some(0x33C) });
+        // Windows lists them in any order.
+        let mut turned = board(KEYS_65);
+        turned.reverse();
+        assert_eq!(reach_of(&turned), Reach { key: Some(0x65), media: Some(0x33C) });
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_not_known() {
+        let command = (0xFF13, 0x0001, None);
+        // No collection of the kind (still plugging in), or only the bitmap.
+        assert_eq!(reach_of(&[command]), Reach::default());
+        assert_eq!(reach_of(&[command, (0x0001, 0x0006, Some(BITMAP))]), Reach::default());
+        // Windows gives one of them no descriptor.
+        let keys = (0x0001, 0x0006, Some(KEYS_65));
+        assert_eq!(reach_of(&[command, (0x0001, 0x0006, None), (0x000C, 0x0001, Some(MEDIA))]).key, None);
+        assert_eq!(reach_of(&[command, keys, (0x0001, 0x0006, None)]).key, None);
+        assert_eq!(reach_of(&[command, keys, (0x000C, 0x0001, None)]), Reach { key: Some(0x65), media: None });
+        // Two keyboards of one name, or two arrays: only what both say.
+        assert_eq!(reach_of(&[command, keys, keys]).key, Some(0x65));
+        assert_eq!(reach_of(&[command, keys, (0x0001, 0x0006, Some(KEYS_FF))]).key, None);
+        // Paired over Bluetooth but away: Windows lists no collections.
+        let peer = BlePeer {
+            name: "AK980 PRO-1".into(),
+            address: 1,
+            address_text: "00:00:00:00:00:01".into(),
+            connected: false,
+        };
+        assert_eq!(detect(&[], &[peer])[0].reach(|_| panic!("nothing to read")), Reach::default());
     }
 
     #[test]

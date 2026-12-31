@@ -838,6 +838,19 @@ pub struct KeyboardInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link: Option<ReceiverLink>,
+    /// The last key code (HID usage, as in `KeyActionInfo.key.code`) the
+    /// keyboard's own report carries in this connection: 0x65 or 0xFF on the
+    /// keyboards seen so far. Windows drops a code past it, so F13–F24
+    /// (0x68–0x73) never arrive from a keyboard that ends at 0x65. A code up
+    /// to it is one Windows would take; whether the keyboard sends it is
+    /// another matter. Absent when not known: nothing is said about it then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub top_key: Option<u16>,
+    /// The same for its media keys (`KeyActionInfo.media.usage`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub top_media: Option<u16>,
     pub battery: Option<Battery>,
     pub geometry: Option<GeometryInfo>,
     /// On the cable, a keyboard nobody tried yet or on a new firmware:
@@ -911,6 +924,9 @@ impl KeyboardInfo {
             ble_connected: k.connection == ConnectionKind::Bluetooth
                 && k.ble.as_ref().map_or(k.standard_collections > 0, |b| b.connected),
             link: None,
+            // Read by the device actor, from the report descriptors.
+            top_key: None,
+            top_media: None,
             battery,
             geometry: m.geometry.as_deref().map(GeometryInfo::from_model),
             trial: None,
@@ -1068,6 +1084,7 @@ mod tests {
         assert_eq!(json["limits"]["screen"]["maxFrames"], 140);
         assert_eq!(json["limits"]["keyActions"]["holdMacro"], false);
         assert!(json.get("device").is_none(), "left out when the keyboard reports nothing");
+        assert!(json.get("topKey").is_none() && json.get("topMedia").is_none(), "left out while not known");
     }
 
     /// Writes each model's geometry and the effect catalog for the UI's
@@ -3211,6 +3228,11 @@ pub struct UpdateState {
     /// The Store build, with the GitHub copy installed beside it: it no
     /// longer opens (it starts this one instead) and can be removed.
     pub github_copy: bool,
+    /// A newer version an earlier look found, not installed yet.
+    pub waiting: Option<String>,
+    /// A click on the update notification started the app: the page opens
+    /// the update dialog. Told once, to the page's first question.
+    pub asked: bool,
 }
 
 /// What the app does about new versions by itself (Settings › About).

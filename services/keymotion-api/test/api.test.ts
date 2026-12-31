@@ -121,6 +121,22 @@ describe("events", () => {
     }
     const odd = checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "connection" }, { name: "connection", value: "usb2" }, { name: "active", value: "known" }] });
     expect(odd.ok && odd.value.events.map((e) => e.name)).toEqual(["active"]);
+    // Updates, notifications and how the app ran: only values from the lists.
+    const listed = [
+      ["update", "found"], ["update", "done"], ["update", "failed-keyboard-busy"], ["update", "mode-auto"],
+      ["notice", "shown-reply"], ["notice", "quiet-support"], ["notice", "clicked-several"], ["notice", "off-app"], ["notice", "off-windows"],
+      ["run", "window"], ["run", "tray"], ["run", "sign-in"],
+    ].map(([name, value]) => ({ name, value }));
+    const all = checkEvents({ v: 1, ...app, consent: "yes", events: listed });
+    expect(all.ok && all.value.events).toEqual(listed);
+    const unlisted = [
+      { name: "update" }, { name: "update", value: "1.4.3" }, { name: "update", value: "failed-" },
+      { name: "notice", value: "shown" }, { name: "notice", value: "shown-2026-12-15-tip-profiles" }, { name: "notice", value: "off" },
+      { name: "run", value: "Window" }, { name: "run", value: "KM-0000-0000" },
+    ];
+    const rest = checkEvents({ v: 1, ...app, consent: "yes", events: [...unlisted, { name: "active", value: "known" }] });
+    expect(rest.ok && rest.value.events).toEqual([{ name: "active", value: "known" }]);
+    expect(rest.skipped).toBe(unlisted.length);
     // Catching keyboards and the test guide (plan Konu 3.2, 4.5, 11).
     const caught = [
       { name: "seen", value: "untested/0C45:8802/1.29/usb/3fa9c1d2e4/y/AJAZZ_AK980_V2_PRO" },

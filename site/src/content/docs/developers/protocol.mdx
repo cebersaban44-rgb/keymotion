@@ -57,6 +57,8 @@ Read from the report descriptors (`kb descriptors`), and kept as test data in `c
 
 Windows adds a report ID byte of `00` in front, so a command travels as 65 bytes and a screen page as 4,097. In a 20-second passive listen on the `FF13` and `FFFF` collections, the keyboard sent no input reports at all.
 
+The keyboard collections say which key codes can arrive, too. The boot keyboard's report lists the keys held down, with codes up to `0x65` on the AK980 PRO's cable; Windows drops anything past that, so F13 (`0x68`) never arrives. The NKRO bitmap beside it reaches `0x77`, but F13 was measured not to come through it. On other keyboards the first one ends at `0xFF`. `DetectedKeyboard::reach` reads where the key and media key codes end, and the Key mapping page follows it.
+
 These shapes are what the app checks when it finds a keyboard on the cable, and again before it uses a channel (`kb_core::shape`). Keyboards of the "AA" family, some of which share the AK980 PRO's USB IDs and name, put 64-byte commands on `FF68` and add an `FF67` collection. They fail this check; when the model file lists an "AA" mode for them, they are driven in that family ([Telling the families apart](#telling-the-families-apart)). A keyboard whose channels fit neither family gets nothing and is listed as unsupported.
 
 ## The command channel
