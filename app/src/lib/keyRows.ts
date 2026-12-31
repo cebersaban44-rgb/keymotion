@@ -25,9 +25,9 @@ export const topRow = <K extends { id: string }>(g: Keys<K>) => (hasFRow(g) ? F_
 export const besideNumbers = <K extends { id: string }>(g: Keys<K>) => (hasFRow(g) ? F_ROW : Q_TO_P);
 
 /** The key of a light that has one to itself: the chosen one, or on a
- *  keyboard without an F row and without that key the one in its place. */
+ *  keyboard without that key the one in its place. */
 export function singleKey<K extends { id: string }>(g: Keys<K>, chosen: string | undefined): K | undefined {
   if (!g || !chosen) return undefined;
   const key = (id: string) => g.keys.find((k) => k.id === id);
-  return key(chosen) ?? (hasFRow(g) ? undefined : key(chosen === "esc" ? "grave" : "backspace"));
+  return key(chosen) ?? key(chosen === "esc" ? "grave" : "backspace");
 }

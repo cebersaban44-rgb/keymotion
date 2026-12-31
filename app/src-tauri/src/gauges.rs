@@ -596,12 +596,13 @@ mod tests {
         assert!(rows::F_ROW.iter().all(|id| color(&f, led(&k, id)) == Some(MUTED_COLOR)));
     }
 
-    /// Every known keyboard with an F row shows the volume there and the
-    /// muted microphone on its key, to the byte as in 1.4.2.
+    /// Every known keyboard with an F row shows the volume there and, where
+    /// it has the key, the muted microphone on it, to the byte as in 1.4.2.
+    /// Without the key (nothing lit then) Backspace does.
     #[test]
     fn a_keyboard_with_an_f_row_keeps_its_frames() {
         let f_row = ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"];
-        let mut seen = 0;
+        let (mut seen, mut without_delete) = (0, 0);
         for m in kb_devices::catalogue().unwrap() {
             let k = Keys::of(m);
             if !k.by_id.contains_key("f1") {
@@ -624,13 +625,15 @@ mod tests {
                 } else {
                     bar(&row, 55.0, if track { TRACK } else { 0.0 }, |_| VOLUME_COLOR)
                 };
-                if let (true, Some(&led)) = (mic_muted, k.by_id.get("delete")) {
-                    overlay(&mut want, vec![(led, MIC_COLOR)]);
+                if mic_muted {
+                    let key = if k.by_id.contains_key("delete") { "delete" } else { "backspace" };
+                    without_delete += usize::from(key == "backspace");
+                    overlay(&mut want, vec![(led(&k, key), MIC_COLOR)]);
                 }
                 assert_eq!(layers(&k, &s, &r, true), (Some(gauges_frame(&k, &s, &r)), Some(want)), "{}", m.id);
             }
         }
-        assert!(seen > 700, "{seen}");
+        assert!(seen > 700 && without_delete > 0, "{seen} {without_delete}");
     }
 
     /// Without an F row the volume shows on 1–0, over the processor's bar

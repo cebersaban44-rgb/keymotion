@@ -26,13 +26,10 @@ test("every listed keyboard has the rows it is given", () => {
     const ids = new Set(b.keys.map((k) => k.id));
     for (const row of [topRow(b), besideNumbers(b), NUMBERS]) assert.ok(row.every((id) => ids.has(id)), b.id);
     assert.notEqual(besideNumbers(b), NUMBERS, "health and mana never share a row");
-    if (hasFRow(b)) {
-      assert.deepEqual([topRow(b), besideNumbers(b)], [F_ROW, F_ROW], b.id);
-      assert.equal(singleKey(b, "delete")?.id, ids.has("delete") ? "delete" : undefined, b.id);
-      continue;
-    }
-    without += 1;
-    assert.deepEqual([topRow(b), besideNumbers(b)], [NUMBERS, Q_TO_P], b.id);
+    const f = hasFRow(b);
+    if (!f) without += 1;
+    assert.deepEqual([topRow(b), besideNumbers(b)], f ? [F_ROW, F_ROW] : [NUMBERS, Q_TO_P], b.id);
+    // The keyboard's own key where it has one, F row or not.
     assert.equal(singleKey(b, "delete").id, ids.has("delete") ? "delete" : "backspace", b.id);
     assert.equal(singleKey(b, "esc").id, ids.has("esc") ? "esc" : "grave", b.id);
   }

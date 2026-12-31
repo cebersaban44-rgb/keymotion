@@ -37,15 +37,14 @@ pub fn beside_numbers(has: impl Fn(&str) -> bool) -> &'static [&'static str] {
 }
 
 /// The key of a light that has one to itself: `chosen`, or on a keyboard
-/// without an F row and without that key the one in its place, outside the
-/// rows of the bars (the top left corner for Esc, else Backspace). With an F
-/// row nothing stands in, as before.
+/// without that key one in its place, outside the rows of the bars: the top
+/// left corner for Esc, else Backspace.
 pub fn single(has: impl Fn(&str) -> bool, chosen: &str) -> Option<&str> {
     if has(chosen) {
         return Some(chosen);
     }
     let other = if chosen == "esc" { "grave" } else { "backspace" };
-    (!has_f_row(&has) && has(other)).then_some(other)
+    has(other).then_some(other)
 }
 
 #[cfg(test)]
@@ -66,11 +65,18 @@ mod tests {
             } else {
                 without += 1;
                 assert_eq!((top(has), beside_numbers(has)), (&NUMBERS[..], &Q_TO_P[..]), "{}", m.id);
-                // The lone lights: the microphone's key and the meeting's.
-                for key in ["delete", "esc", "kp-minus"] {
-                    let one = single(has, key).unwrap_or_else(|| panic!("{}: nothing for {key}", m.id));
-                    assert!(has(one) && !NUMBERS.contains(&one) && !Q_TO_P.contains(&one), "{}: {one}", m.id);
-                }
+            }
+            // The lone lights: the microphone's key and the meeting's. The
+            // chosen key where there is one.
+            for key in ["delete", "esc", "kp-minus"] {
+                let one = single(has, key).unwrap_or_else(|| panic!("{}: nothing for {key}", m.id));
+                assert!(has(one) && (one == key || !has(key)), "{}: {one} for {key}", m.id);
+                assert!(!NUMBERS.contains(&one) && !Q_TO_P.contains(&one) && !F_ROW.contains(&one), "{}: {one}", m.id);
+            }
+            // The pages call the key in Esc's place the top left one.
+            if !has("esc") {
+                let corner = g.keys.iter().min_by(|a, b| (a.x + a.y).total_cmp(&(b.x + b.y))).unwrap();
+                assert_eq!(single(has, "esc"), Some(corner.id.as_str()), "{}", m.id);
             }
             // Whole rows: a bar never loses its end.
             assert!(top(has).iter().chain(beside_numbers(has)).chain(&NUMBERS).all(|id| has(id)), "{}", m.id);
@@ -85,7 +91,8 @@ mod tests {
         assert_eq!(single(small, "a"), Some("a"));
         assert_eq!(single(small, "delete"), Some("backspace"));
         assert_eq!(single(small, "esc"), Some("grave"));
-        // With an F row, a key the keyboard lacks stays dark.
-        assert_eq!(single(|id| id == "f1" || small(id), "delete"), None);
+        // An F row changes nothing here.
+        assert_eq!(single(|id| id == "f1" || small(id), "delete"), Some("backspace"));
+        assert_eq!(single(|id| id == "f1", "delete"), None);
     }
 }
