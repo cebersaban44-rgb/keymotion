@@ -58,9 +58,18 @@ const kindOf = (v: KeyActionView): MessageKey =>
       : "act.list.file"
     : v.job?.kind === "web"
       ? "act.list.site"
+      : v.job?.kind === "text"
+        ? "act.list.text"
       : v.job?.kind === "focus"
         ? "act.focus.help"
         : "act.list.program";
+
+/** What the row calls it: a text by its first words. */
+function nameOf(v: KeyActionView, t: ReturnType<typeof useT>): string {
+  if (v.job?.kind === "focus") return t("act.focus");
+  if (v.job?.kind === "text") return `“${v.job.text}”`;
+  return v.name || actionSays(v, t);
+}
 
 /** What it really opens, where the name alone does not say it: an action
  *  that came with a backup has the name its maker gave it. */
@@ -97,7 +106,7 @@ export function ActionList({
         const { layer, led, cap, view, ready, gone, unsaved } = row;
         const id = `${layer}:${led}`;
         const off = !!view && !view.on;
-        const name = ready ? t(ready.name) : view!.job?.kind === "focus" ? t("act.focus") : view!.name || actionSays(view!, t);
+        const name = ready ? t(ready.name) : nameOf(view!, t);
         const Ready = ready?.icon;
         const known = !!view?.job;
         const saveable = known && view.slot !== null && !unsaved && !gone;

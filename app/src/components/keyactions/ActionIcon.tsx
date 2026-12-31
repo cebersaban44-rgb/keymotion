@@ -1,8 +1,8 @@
-import { AppWindow, CircleHelp, FileText, Folder, Globe, Timer, type LucideIcon } from "lucide-react";
+import { AppWindow, CircleHelp, FileText, Folder, Globe, TextCursorInput, Timer, type LucideIcon } from "lucide-react";
 import type { ActionJob } from "../../bindings/ActionJob";
 import { useAppIcon, useProgramIcon } from "../../lib/icons";
 
-const ICONS: Record<ActionJob["kind"], LucideIcon> = { app: AppWindow, path: FileText, web: Globe, focus: Timer };
+const ICONS: Record<ActionJob["kind"], LucideIcon> = { app: AppWindow, path: FileText, web: Globe, text: TextCursorInput, focus: Timer };
 
 /** What a key opens, as a picture: the program's own icon, or one for the
  *  kind. `job` null: not known on this computer. */

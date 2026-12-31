@@ -23,15 +23,20 @@
 //! `tried`: a press of its key has started it once.
 //!
 //! Kinds: `app` (a Start menu program), `path` (a file or folder), `web`,
-//! `focus` (the focus timer). An entry this version can't read (a kind or a
+//! `focus` (the focus timer), `text` (typed where the cursor is). A text is
+//! on disk only sealed for this Windows user (`"sealed"`, like the calendar
+//! addresses): in a backup too, so another computer can't open it and
+//! nobody can put one into a file for someone else. An entry this version can't read (a kind or a
 //! way a later one added) is kept as it is and never run; its slot stays
 //! taken.
 
 use crate::settings;
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine as _;
 use kb_winsys::action_keys::{code_of, shortcut_of, slot_of, slot_of_shortcut, CODE_SLOTS, SHORTCUT_MODS, SLOTS};
-use kb_winsys::launch;
+use kb_winsys::{launch, type_text};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
@@ -41,6 +46,12 @@ pub const FILE: &str = "actions.json";
 const VERSION: u32 = 1;
 /// Longest name, in characters.
 pub const NAME_MAX: usize = 60;
+/// Longest text to type, in characters.
+pub const TEXT_MAX: usize = 500;
+/// Binds a sealed text to this purpose.
+const SEAL_ENTROPY: &[u8] = b"kb action text";
+/// The name every text's action has: its own would tell the text.
+const TEXT_NAME: &str = "Text";
 /// Longest address and path.
 const URL_MAX: usize = 2_000;
 const PATH_MAX: usize = 1_000;
@@ -51,6 +62,7 @@ pub const ERR_FULL: &str = "no room for another action";
 pub const ERR_NAME: &str = "action name";
 pub const ERR_WEB: &str = "action address";
 pub const ERR_PATH: &str = "action path";
+pub const ERR_TEXT: &str = "action text";
 /// Followed by the ending (`action file type: .bat`).
 pub const ERR_TYPE: &str = "action file type:";
 
@@ -96,10 +108,10 @@ pub enum ActionJob {
     },
     /// Open a web page.
     Web { url: String },
+    /// Type a text where the cursor is, in one line and without Enter.
+    Text { text: String },
     /// Start the focus timer, or pause it.
     Focus,
-    // Typing the user's text comes here as `Text`, sealed for this Windows
-    // user like the calendar addresses (`kb_winsys::secret`).
 }
 
 impl ActionJob {
@@ -109,6 +121,7 @@ impl ActionJob {
             Self::App { .. } => "app",
             Self::Path { .. } => "path",
             Self::Web { .. } => "web",
+            Self::Text { .. } => "text",
             Self::Focus => "focus",
         }
     }
@@ -133,6 +146,11 @@ impl ActionJob {
                     None => Ok(Self::Path { path, folder }),
                 }
             }
+            Self::Text { text } => {
+                let text = type_text::one_line(&text);
+                let fits = !text.is_empty() && text.chars().count() <= TEXT_MAX;
+                fits.then_some(Self::Text { text }).ok_or_else(|| ERR_TEXT.into())
+            }
             job => Ok(job),
         }
     }
@@ -144,9 +162,29 @@ impl ActionJob {
                 let folder = launch::plain_path(Path::new(&path)).is_some_and(|p| p.is_dir());
                 Self::Path { path, folder }.checked()
             }
+            // Only what can be kept: never in the open.
+            Self::Text { text } => {
+                sealed(&text).ok_or("actions not saved: the text can't be sealed")?;
+                Self::Text { text }.checked()
+            }
             job => job.checked(),
         }
     }
+}
+
+fn sealed(text: &str) -> Option<String> {
+    match kb_winsys::secret::protect(text.as_bytes(), SEAL_ENTROPY) {
+        Ok(blob) => Some(B64.encode(blob)),
+        Err(e) => {
+            tracing::warn!("a text for a key can't be sealed: {e}");
+            None
+        }
+    }
+}
+
+fn unsealed(blob: &str) -> Option<String> {
+    let text = kb_winsys::secret::unprotect(&B64.decode(blob).ok()?, SEAL_ENTROPY).ok()?;
+    String::from_utf8(text).ok()
 }
 
 /// `text` has characters that do not show or turn the reading direction
@@ -226,7 +264,13 @@ enum Entry {
 
 impl Entry {
     fn read(v: Value) -> Self {
-        serde_json::from_value::<Action>(v.clone()).ok().and_then(Action::checked).map_or(Self::Other(v), Self::Known)
+        let mut open = v.clone();
+        if open["do"]["kind"] == "text" {
+            // Only a sealed one: a text in the open is not this app's.
+            let Some(text) = open["do"]["sealed"].as_str().and_then(unsealed) else { return Self::Other(v) };
+            open["do"] = json!({ "kind": "text", "text": text });
+        }
+        serde_json::from_value::<Action>(open).ok().and_then(Action::checked).map_or(Self::Other(v), Self::Known)
     }
 
     fn slot(&self) -> Option<u8> {
@@ -238,7 +282,13 @@ impl Entry {
 
     fn value(&self) -> Value {
         match self {
-            Self::Known(a) => serde_json::to_value(a).unwrap_or_default(),
+            Self::Known(a) => {
+                let mut v = serde_json::to_value(a).unwrap_or_default();
+                if let ActionJob::Text { text } = &a.job {
+                    v["do"] = json!({ "kind": "text", "sealed": sealed(text) });
+                }
+                v
+            }
             Self::Other(v) => v.clone(),
         }
     }
@@ -382,8 +432,9 @@ impl Book {
     /// Add an action that comes in by `way`, or change the one in `slot`
     /// (its way stays). The slot it has.
     pub fn put(&mut self, slot: Option<u8>, name: &str, job: ActionJob, way: Way, busy: &Busy) -> Result<u8, String> {
-        let name = clean_name(name).ok_or(ERR_NAME)?;
         let job = job.chosen()?;
+        let name = if matches!(job, ActionJob::Text { .. }) { TEXT_NAME } else { name };
+        let name = clean_name(name).ok_or(ERR_NAME)?;
         if let Some(slot) = slot {
             let known = self.entries.iter_mut().find_map(|e| match e {
                 Entry::Known(a) if a.slot == slot => Some(a),
@@ -563,7 +614,6 @@ pub fn move_slots(layer: &mut BTreeMap<String, String>, slots: &SlotMap) -> u32 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn web(url: &str) -> ActionJob {
         ActionJob::Web { url: url.into() }
@@ -720,6 +770,42 @@ mod tests {
         }
         let far = json!({ "slot": 43, "name": "x", "on": true, "way": "code", "do": { "kind": "focus" } });
         assert_eq!(Book::from_values(vec![far], None).actions().count(), 0);
+    }
+
+    /// On disk and in a backup a text can only be read by this Windows user
+    /// on this computer, and its name does not tell it.
+    #[test]
+    fn a_text_is_never_in_the_open() {
+        let t = Temp::new("text");
+        let mut book = Book::default();
+        let text = |s: &str| ActionJob::Text { text: s.into() };
+        let slot = new(&mut book, "Hello there", text("Hello there,\r\nPrivet 🙂"), &none()).unwrap();
+        assert_eq!(book.get(slot).unwrap().job, text("Hello there, Privet 🙂"), "one line, no Enter");
+        assert_eq!(book.get(slot).unwrap().name, "Text");
+        book.save(&t.0).unwrap();
+        let file = std::fs::read_to_string(t.0.join(FILE)).unwrap();
+        assert!(file.contains("sealed") && !file.contains("Hello") && !file.contains("\"text\":"), "{file}");
+        assert_eq!(Book::load(&t.0), book);
+        // The same user's own backup brings it back, turned off.
+        let backup = book.backup();
+        assert!(!serde_json::to_string(&backup).unwrap().contains("Hello"));
+        let mut again = Book::default();
+        assert_eq!(again.merge(&backup, &none()).added, 1);
+        assert_eq!((again.get(slot).unwrap().on, &again.get(slot).unwrap().job), (false, &book.get(slot).unwrap().job));
+        // One in the open, or sealed by someone else, is not taken.
+        for job in [
+            json!({ "kind": "text", "text": "rm -rf" }),
+            json!({ "kind": "text", "sealed": "AAAA" }),
+            json!({ "kind": "text", "sealed": "AAAA", "text": "rm -rf" }),
+            json!({ "kind": "text", "sealed": null }),
+        ] {
+            let v = json!({ "slot": 0, "name": "x", "on": true, "way": "code", "do": job });
+            let mut own = Book::default();
+            assert_eq!(own.merge(&ActionsBackup { actions: vec![v] }, &none()).added, 0);
+        }
+        for bad in ["", " \n\t ", &"x".repeat(TEXT_MAX + 1)] {
+            assert_eq!(new(&mut book, "x", text(bad), &none()), Err(ERR_TEXT.into()));
+        }
     }
 
     #[test]

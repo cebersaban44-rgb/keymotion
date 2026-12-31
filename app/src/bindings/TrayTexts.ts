@@ -113,4 +113,9 @@ actionMissingTitle: string, actionMissingBody: string,
 /**
  * A key with an action was pressed too often and rests. `{key}`.
  */
-actionFastTitle: string, actionFastBody: string, };
+actionFastTitle: string, actionFastBody: string, 
+/**
+ * A key's text was not typed: a program run as administrator, or a
+ * game, is in front.
+ */
+actionTextTitle: string, actionAdminBody: string, actionGameBody: string, };

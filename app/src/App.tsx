@@ -311,6 +311,9 @@ function useTray() {
       actionMissingBody: tNow("act.notice.missing.body"),
       actionFastTitle: tNow("act.notice.fast.title"),
       actionFastBody: tNow("act.notice.fast.body"),
+      actionTextTitle: tNow("act.notice.admin.title"),
+      actionAdminBody: tNow("act.notice.admin.body"),
+      actionGameBody: tNow("act.notice.game.body"),
     }).catch(console.error);
   }, [locale, newFirmware, otherKeyboard, needsCable]);
   useEffect(() => {

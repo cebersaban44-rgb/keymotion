@@ -124,8 +124,16 @@ type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 export function actionSays(v: KeyActionView, t: T): string {
   if (v.newer) return v.name || t("act.list.newer");
   if (!v.job) return t("act.list.elsewhere");
+  if (v.job.kind === "text") return t("act.sel.text");
   return v.job.kind === "focus" ? t("act.focus") : t("act.sel.opens", { name: v.name });
 }
+
+/** Longest text a key types (actions/book.rs). */
+export const TEXT_MAX = 500;
+
+/** A text as it is kept: on one line, as a line end would press Enter
+ *  (kb-winsys `type_text::one_line`). */
+export const oneLine = (text: string): string => text.replace(/[\s\u0085]*[\r\n\t\v\f\u0085\u2028\u2029][\s\u0085]*/g, " ");
 
 /** `youtube.com` for `https://youtube.com/`. */
 export const siteName = (url: string): string =>

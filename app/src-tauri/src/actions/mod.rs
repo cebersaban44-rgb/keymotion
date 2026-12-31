@@ -1,5 +1,6 @@
 //! Keys that do something on this computer: open a program, a file, a
-//! folder or a web page, or start the focus timer ("Quick actions").
+//! folder or a web page, type a text the user saved, or start the focus
+//! timer ("Quick actions").
 //!
 //! The keyboard sends a code no one uses and knows nothing more
 //! (`kb_winsys::action_keys`); what the code stands for is in `actions.json`
@@ -26,6 +27,7 @@ pub mod rules;
 
 use crate::device::DeviceHandle;
 use crate::dto::{KeyActionInfo, PomodoroStatus, TrayTexts};
+use crate::games::GamesHandle;
 use crate::pomodoro::{PomodoroAction, PomodoroHandle};
 use crate::profiles::ProfileStore;
 use crate::settings::Keymaps;
@@ -35,7 +37,8 @@ use kb_winsys::action_keys::{
     code_of, shortcut_free, shortcut_of, Listener, Press, Wanted, CODE_SLOTS, SHORTCUT_MODS, SLOTS,
 };
 use kb_winsys::launch::{self, OpenError};
-use rules::{ActionOutcome, Hands, Rules, Tell};
+use kb_winsys::type_text::{type_text, TypeError};
+use rules::{ActionOutcome, Hands, Rules, Tell, Trouble};
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -343,6 +346,15 @@ impl ActionsHandle {
         Ok(out)
     }
 
+    /// A game is in front: one Keymotion knows, or a program that has the
+    /// whole screen to itself, as games do.
+    fn game_in_front(&self) -> bool {
+        /// `QUNS_RUNNING_D3D_FULL_SCREEN`.
+        const FULL_SCREEN: i32 = 3;
+        kb_winsys::notification_state() == Some(FULL_SCREEN)
+            || self.app.try_state::<Arc<GamesHandle>>().is_some_and(|g| g.playing_in_front())
+    }
+
     /// Slots some key sends, here or in a profile.
     fn on_keys(&self) -> BTreeSet<u8> {
         let mut slots = BTreeSet::new();
@@ -493,7 +505,7 @@ impl Hands for ActionsHandle {
         }
     }
 
-    fn perform(&self, job: &ActionJob) -> Result<(), OpenError> {
+    fn perform(&self, job: &ActionJob) -> Result<(), Trouble> {
         if crate::simulated() && *job != ActionJob::Focus {
             return Ok(());
         }
@@ -506,15 +518,32 @@ impl Hands for ActionsHandle {
                     self.installed().map_err(OpenError::Failed)?;
                     apps = self.apps.lock().map(|a| a.clone()).unwrap_or_default();
                 }
-                launch::open_app(id, &apps)
+                Ok(launch::open_app(id, &apps)?)
             }
-            ActionJob::Path { path, .. } => launch::open_path(Path::new(path)),
-            ActionJob::Web { url } => launch::open_web(url),
+            ActionJob::Path { path, .. } => Ok(launch::open_path(Path::new(path))?),
+            ActionJob::Web { url } => Ok(launch::open_web(url)?),
+            ActionJob::Text { text } => {
+                if !kb_winsys::held::held_modifiers().is_empty() {
+                    return Err(Trouble::Held);
+                }
+                // First: the program in front is looked at before typing,
+                // and a game must not be, for its anti-cheat's sake.
+                if self.game_in_front() {
+                    return Err(Trouble::Game);
+                }
+                match type_text(text) {
+                    Ok(()) => Ok(()),
+                    Err(TypeError::Elevated) => Err(Trouble::Admin),
+                    // The user went on to another window: that is no fault.
+                    Err(TypeError::Left) => Ok(()),
+                    Err(TypeError::Failed(e)) => Err(Trouble::Failed(e)),
+                }
+            }
             ActionJob::Focus => {
                 let timer = self.app.try_state::<Arc<PomodoroHandle>>().ok_or(OpenError::Missing)?;
-                let running = timer.state().map_err(OpenError::Failed)?.status == PomodoroStatus::Running;
+                let running = timer.state().map_err(Trouble::Failed)?.status == PomodoroStatus::Running;
                 let next = if running { PomodoroAction::Pause } else { PomodoroAction::Start };
-                timer.control(next).map(|_| ()).map_err(OpenError::Failed)
+                timer.control(next).map(|_| ()).map_err(Trouble::Failed)
             }
         }
     }
@@ -536,6 +565,13 @@ impl Hands for ActionsHandle {
 /// A notification's title and line.
 fn words(t: &TrayTexts, action: &Action, key: Option<&str>, what: Tell) -> (String, String) {
     match what {
+        Tell::NotOpened { .. } if matches!(action.job, ActionJob::Text { .. }) => {
+            (t.action_text_title.clone(), String::new())
+        }
+        Tell::NotTyped { admin } => {
+            let body = if admin { &t.action_admin_body } else { &t.action_game_body };
+            (t.action_text_title.clone(), body.clone())
+        }
         Tell::NotOpened { missing } => (
             t.action_missing_title.replace("{name}", &action.name),
             if missing { t.action_missing_body.clone() } else { String::new() },
@@ -642,6 +678,11 @@ mod tests {
             )
         );
         assert_eq!(words(&t, &a, None, Tell::NotOpened { missing: false }).1, "");
+        // A text's name is never shown, not even that there is one.
+        let text = Action { job: ActionJob::Text { text: "Dear".into() }, ..a.clone() };
+        assert_eq!(words(&t, &text, None, Tell::NotOpened { missing: false }).0, "The text couldn't be typed");
+        assert!(words(&t, &text, None, Tell::NotTyped { admin: true }).1.contains("administrator"));
+        assert!(words(&t, &text, None, Tell::NotTyped { admin: false }).1.contains("game"));
         assert_eq!(words(&t, &a, Some("Num +"), Tell::Resting).0, "Num + is paused for 10 seconds");
         assert_eq!(words(&t, &a, None, Tell::Resting).0, "Spotify is paused for 10 seconds");
     }

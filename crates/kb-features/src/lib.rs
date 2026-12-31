@@ -64,8 +64,8 @@ feature_ids! {
     Calibration = "calibration",
     /// Key assignment, base and Fn layers.
     Keymap = "keymap",
-    /// Quick actions: a key opens a program, a file or a website, or starts
-    /// the focus timer. On the keyboard it is a key assignment.
+    /// Quick actions: a key opens a program, a file or a website, types a
+    /// saved text, or starts the focus timer. On the keyboard it is a key assignment.
     Actions = "actions",
     /// Macros stored on the keyboard.
     Macros = "macros",

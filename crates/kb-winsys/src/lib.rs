@@ -46,7 +46,8 @@
 //!   folder is, without following it or reaching the network.
 //! * Presses of the keys that stand for something the app does
 //!   ([`action_keys`]): the raw reports of the media keys only, never of
-//!   the keys that type; and opening what such a key is for ([`launch`]).
+//!   the keys that type; and opening what such a key is for ([`launch`]) or
+//!   typing the text it stands for ([`type_text`]).
 //!
 //! Types holding COM or PDH handles are not `Send`: make them on the thread
 //! that uses them.
@@ -76,6 +77,7 @@ pub mod shell;
 pub mod startup;
 pub mod thermal;
 pub mod time;
+pub mod type_text;
 pub mod usb_name;
 pub mod user_path;
 

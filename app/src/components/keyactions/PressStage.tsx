@@ -28,8 +28,8 @@ export interface AskedKey {
 
 type Phase = "wait" | "ok" | "failed" | "wireless" | "miss";
 
-/** Outcomes that say the thing did not open. */
-const NOT_OPENED: readonly ActionOutcome[] = ["missing", "blocked", "declined", "failed"];
+/** Outcomes that say it was not done. */
+const NOT_DONE: readonly ActionOutcome[] = ["missing", "blocked", "declined", "game", "admin", "failed"];
 
 export function PressStage({
   kb,
@@ -61,6 +61,7 @@ export function PressStage({
   const view = viewOf(action, state, {});
   const slot = slotOf(action);
   const [phase, setPhase] = useState<Phase>("wait");
+  const [outcome, setOutcome] = useState<ActionOutcome | null>(null);
   const [quiet, setQuiet] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<InlineError | null>(null);
@@ -72,7 +73,10 @@ export function PressStage({
     const off = onActionPressed((p) => {
       if (!live || p.slot !== slot) return;
       if (p.outcome === "ran") setPhase("ok");
-      else if (NOT_OPENED.includes(p.outcome)) setPhase("failed");
+      else if (NOT_DONE.includes(p.outcome)) {
+        setOutcome(p.outcome);
+        setPhase("failed");
+      }
     });
     return () => {
       live = false;
@@ -131,6 +135,11 @@ export function PressStage({
       {t("act.miss.again")}
     </button>
   );
+  const later = (
+    <button type="button" className="btn-subtle" onClick={onEnd} data-action-later>
+      {t("act.try.later")}
+    </button>
+  );
   const next = (label: string, onClick: () => void) => (
     <button type="button" className="btn-primary" disabled={busy} onClick={onClick} data-next>
       {label}
@@ -142,7 +151,13 @@ export function PressStage({
   let buttons: ReactNode;
   if (phase === "wait") {
     title = t(layer === "fn" ? "act.try.pressFn" : "act.try.press", { key: cap });
-    body = quiet ? t("act.try.quiet") : job.kind === "focus" ? t("act.try.focus") : t("act.try.opens", { name });
+    body = quiet
+      ? t("act.try.quiet")
+      : job.kind === "focus"
+        ? t("act.try.focus")
+        : job.kind === "text"
+          ? t("act.try.text")
+          : t("act.try.opens", { name });
     buttons = (
       <>
         <button
@@ -155,19 +170,34 @@ export function PressStage({
         >
           {t("act.try.nothing")}
         </button>
-        <button type="button" className="btn-subtle" onClick={onEnd} data-action-later>
-          {t("act.try.later")}
-        </button>
+        {later}
       </>
     );
   } else if (phase === "ok") {
     title = t("act.try.ok.title");
-    body = job.kind === "focus" ? t("act.try.ok.focus") : t("act.try.ok.opens", { name });
+    body =
+      job.kind === "focus"
+        ? t("act.try.ok.focus")
+        : job.kind === "text"
+          ? t("act.try.ok.text")
+          : t("act.try.ok.opens", { name });
     buttons = more ? next(t("act.try.next"), onNext) : next(t("act.try.done"), onEnd);
   } else if (phase === "failed") {
-    title = t("act.notice.missing.title", { name });
-    body = t("act.notice.missing.body");
-    buttons = (
+    const text = job.kind === "text";
+    title = text ? t("act.notice.admin.title") : t("act.notice.missing.title", { name });
+    body = !text
+      ? t("act.notice.missing.body")
+      : outcome === "admin"
+        ? t("act.notice.admin.body")
+        : outcome === "game"
+          ? t("act.notice.game.body")
+          : null;
+    buttons = text ? (
+      <>
+        {next(t("act.miss.again"), () => setPhase("wait"))}
+        {later}
+      </>
+    ) : (
       <>
         {next(t("act.list.again"), onEdit)}
         {again}
@@ -179,9 +209,7 @@ export function PressStage({
     buttons = (
       <>
         {next(t("act.miss.again"), () => setPhase("wait"))}
-        <button type="button" className="btn-subtle" onClick={onEnd}>
-          {t("act.try.later")}
-        </button>
+        {later}
       </>
     );
   } else if (view.shortcut) {
@@ -257,6 +285,16 @@ export function PressStage({
           <h2 className="font-display text-[26px] leading-[33px] font-semibold">{title}</h2>
           <p className="mt-1 text-[15px] leading-[21px] text-ink-2">{body}</p>
         </div>
+        {/* Where the text goes: the cursor is in it, whatever was in front. */}
+        {job.kind === "text" && (phase === "wait" || phase === "ok") && (
+          <textarea
+            className="mt-3 block min-h-[60px] w-full"
+            aria-label={t("act.text.try")}
+            placeholder={t("act.text.try")}
+            autoFocus
+            data-action-text-here
+          />
+        )}
         {error && <ErrorText className="mt-2 text-danger" error={error} />}
         <div className="mt-5 flex flex-wrap gap-2">{buttons}</div>
       </div>

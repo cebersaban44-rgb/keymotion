@@ -1281,6 +1281,14 @@ pub struct TrayTexts {
     pub action_fast_title: String,
     #[serde(default = "default_action_fast_body")]
     pub action_fast_body: String,
+    /// A key's text was not typed: a program run as administrator, or a
+    /// game, is in front.
+    #[serde(default = "default_action_text_title")]
+    pub action_text_title: String,
+    #[serde(default = "default_action_admin_body")]
+    pub action_admin_body: String,
+    #[serde(default = "default_action_game_body")]
+    pub action_game_body: String,
 }
 
 fn default_action_missing_title() -> String {
@@ -1294,6 +1302,16 @@ fn default_action_fast_title() -> String {
 }
 fn default_action_fast_body() -> String {
     "It was pressed too often; the key may be stuck.".into()
+}
+
+fn default_action_text_title() -> String {
+    "The text couldn't be typed".into()
+}
+fn default_action_admin_body() -> String {
+    "The program in front runs as administrator, and Windows doesn't let other programs type into it.".into()
+}
+fn default_action_game_body() -> String {
+    "Your saved text isn't typed while a game is in front.".into()
 }
 
 fn default_battery_low_title() -> String {
@@ -1381,6 +1399,9 @@ impl Default for TrayTexts {
             action_missing_body: default_action_missing_body(),
             action_fast_title: default_action_fast_title(),
             action_fast_body: default_action_fast_body(),
+            action_text_title: default_action_text_title(),
+            action_admin_body: default_action_admin_body(),
+            action_game_body: default_action_game_body(),
         }
     }
 }
