@@ -1,0 +1,171 @@
+//! A simulated keyboard of the "04 xx" family on the cable, for tests and
+//! for the app's simulator (`KEYMOTION_SIM=ff13-aks075`). It answers on the
+//! command collection the way the AK980 PRO (firmware 1.06) was measured to
+//! (docs site: developers/protocol): a header is echoed with status 01, a
+//! data packet as it is, and `04 02` with the byte sum of the data since the
+//! header. What a session wrote is kept when its `04 02` comes. Its settings
+//! page (`04 17`) can only be looked at here: like the real one, it has no
+//! command that reads it back.
+
+use super::{DriverError, FeaturePort, Result};
+use kb_protocol::sonix::{Op, PAYLOAD, REPORT_LEN};
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+/// The command collection's report descriptor (FF13).
+pub const FF13: &[u8] = &[
+    0x06, 0x13, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x09, 0x02, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x40, 0x81,
+    0x02, 0x09, 0x03, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x40, 0x91, 0x02, 0x0A, 0x00, 0xFF, 0x15, 0x00,
+    0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x40, 0xB1, 0x02, 0xC0,
+];
+/// The screen collection's (FF68, 4096-byte pages).
+pub const FF68: &[u8] = &[
+    0x06, 0x68, 0xFF, 0x09, 0x61, 0xA1, 0x01, 0x09, 0x62, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x40, 0x81,
+    0x02, 0x09, 0x63, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x96, 0x00, 0x10, 0x91, 0x02, 0xC0,
+];
+
+/// What the keyboard holds and got.
+#[derive(Debug, Default)]
+pub struct SimState {
+    /// The settings page it holds, once one was written.
+    pub settings: Option<[u8; PAYLOAD]>,
+    /// Every settings page written, in order.
+    pub settings_written: Vec<[u8; PAYLOAD]>,
+    /// The opcode of every header it got, in order.
+    pub ops: Vec<u8>,
+    /// From now on it says it got other bytes than were sent, and keeps
+    /// nothing.
+    pub garbles: bool,
+    /// The cable is out: every operation on an open channel fails.
+    pub gone: bool,
+    /// The session's data so far, its opcode and how many packets are due.
+    data: Vec<u8>,
+    op: u8,
+    due: usize,
+    /// Reports to read before the latest echo again.
+    queue: VecDeque<Vec<u8>>,
+    last: Vec<u8>,
+}
+
+/// A handle on the simulated keyboard.
+#[derive(Debug, Clone, Default)]
+pub struct Sim(Arc<Mutex<SimState>>);
+
+impl Sim {
+    pub fn state(&self) -> MutexGuard<'_, SimState> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Its command collection.
+    pub fn command(&self) -> SimPort {
+        SimPort(self.clone())
+    }
+}
+
+/// The command collection, opened.
+#[derive(Debug)]
+pub struct SimPort(Sim);
+
+fn unplugged() -> DriverError {
+    DriverError::Transport(kb_transport::TransportError::Timeout(1000))
+}
+
+impl FeaturePort for SimPort {
+    fn set_feature(&mut self, report: &[u8; REPORT_LEN]) -> Result<()> {
+        let mut s = self.0.state();
+        if s.gone {
+            return Err(unplugged());
+        }
+        let packet = &report[1..];
+        if s.due > 0 {
+            s.due -= 1;
+            s.data.extend_from_slice(packet);
+            s.last = report.to_vec();
+            return Ok(());
+        }
+        if packet[0] != 0x04 {
+            return Ok(());
+        }
+        let op = packet[1];
+        s.ops.push(op);
+        let mut echo = report.to_vec();
+        echo[4] = 0x01;
+        if op == Op::Commit as u8 {
+            let sum = s.data.iter().fold(0u16, |sum, &b| sum.wrapping_add(u16::from(b)));
+            let sum = if s.garbles { sum ^ 1 } else { sum };
+            echo[5..7].copy_from_slice(&sum.to_le_bytes());
+            let page: Option<[u8; PAYLOAD]> = s.data.as_slice().try_into().ok();
+            if let Some(page) = page.filter(|_| s.op == Op::Settings as u8 && !s.garbles) {
+                s.settings = Some(page);
+                s.settings_written.push(page);
+            }
+            s.data.clear();
+            s.op = 0;
+        } else {
+            s.data.clear();
+            s.op = op;
+            let count = usize::from(packet[8]) | usize::from(packet[9]) << 8;
+            if op == Op::ReadColors as u8 {
+                // The keys are dark: its echo, then the empty table.
+                s.queue.push_back(echo.clone());
+                s.queue.extend(std::iter::repeat_n(vec![0u8; REPORT_LEN], count));
+            } else {
+                s.due = count;
+            }
+        }
+        s.last = echo;
+        Ok(())
+    }
+
+    fn get_feature(&mut self) -> Result<Vec<u8>> {
+        let mut s = self.0.state();
+        if s.gone {
+            return Err(unplugged());
+        }
+        if let Some(r) = s.queue.pop_front() {
+            return Ok(r);
+        }
+        Ok(if s.last.is_empty() { vec![0; REPORT_LEN] } else { s.last.clone() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::SonixFf13;
+    use super::*;
+    use kb_protocol::sonix::settings::{KeyboardSettings, Sleep};
+    use kb_protocol::sonix::ClockTime;
+
+    #[test]
+    fn it_has_the_familys_channels() {
+        assert!(crate::shape::fits(kb_devices::Protocol::SonixFf13, kb_devices::InterfaceRole::Command, FF13));
+        assert!(crate::shape::fits(kb_devices::Protocol::SonixFf13, kb_devices::InterfaceRole::Display, FF68));
+    }
+
+    #[test]
+    fn it_keeps_the_settings_page_it_was_sent() {
+        let sim = Sim::default();
+        let mut d = SonixFf13::new(sim.command());
+        let s = KeyboardSettings { sleep: Sleep::OneMinute, response_level: 3, ..KeyboardSettings::driver_default() };
+        d.write_settings(&s).unwrap();
+        assert_eq!(sim.state().settings.map(|p| (p[1], p[5], p[6], p[8])), Some((1, 0, 1, 3)));
+        assert_eq!(sim.state().ops, [0x18, 0x17, 0x02]);
+        // The clock and the colours of the keys go another way.
+        let t = ClockTime { year: 2026, month: 12, day: 31, hour: 5, minute: 9, second: 0, weekday: 4 };
+        d.set_clock(&t).unwrap();
+        assert!(d.read_colors().unwrap().iter().all(|(_, c)| *c == [0, 0, 0]));
+        assert_eq!(sim.state().settings_written.len(), 1);
+    }
+
+    #[test]
+    fn a_page_that_arrived_wrong_is_not_kept() {
+        let sim = Sim::default();
+        sim.state().garbles = true;
+        let mut d = SonixFf13::new(sim.command());
+        let e = d.write_settings(&KeyboardSettings::driver_default()).unwrap_err();
+        assert!(matches!(e, DriverError::Checksum { .. }), "{e:?}");
+        assert_eq!(sim.state().settings, None);
+        sim.state().gone = true;
+        assert!(matches!(d.write_settings(&KeyboardSettings::driver_default()), Err(DriverError::Transport(_))));
+    }
+}

@@ -15,6 +15,9 @@ use kb_transport::hid::HidChannel;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+#[cfg(any(test, feature = "sim"))]
+pub mod sim;
+
 /// Pause the official driver keeps before and after configuration packets.
 const CMD_DELAY: Duration = Duration::from_millis(35);
 /// Gap between real-time data packets (≥1 ms or the pipe stalls).

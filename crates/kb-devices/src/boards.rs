@@ -14,6 +14,7 @@
 
 use crate::{
     Capability, ConnectionKind, Geometry, KeySpec, Knob, ModeSpec, Model, ModelError, Protocol, Rect, ScreenSpec,
+    SettingsSpec,
 };
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -72,6 +73,10 @@ struct Board {
     /// The maker's driver has no macro page for it.
     #[serde(default)]
     no_macros: bool,
+    /// Its own settings, as its maker's program offers them ("04 xx"). None
+    /// where no program of its maker's was read.
+    #[serde(default)]
+    settings: Option<SettingsSpec>,
     /// Its name, or its name and ids, are not enough to know it by
     /// ([`crate::choices`]).
     #[serde(default)]
@@ -195,6 +200,9 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
     } else if b.clock {
         capabilities.push(Capability::Clock);
     }
+    if b.settings.is_some() {
+        capabilities.push(Capability::Options);
+    }
     let modes = b
         .ids
         .iter()
@@ -215,6 +223,7 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
                     !matches!(c, Capability::Lighting | Capability::PerKeyRgb) || !b.unlit.contains(&(vid, pid))
                 })
                 .collect(),
+            settings: b.settings,
             verified: false,
             verified_firmware: Vec::new(),
             verified_features: Vec::new(),
@@ -342,6 +351,32 @@ mod tests {
         assert!(!lit("board-ak820-max-lightles-aa", 0x80B9));
         assert!(!lit("board-ak820max-aa", 0x809B));
         assert!(lit("board-ak820max-aa", 0x8033) && lit("board-ak820max-aa", 0x80B1));
+    }
+
+    /// Their own settings, as their makers' programs offer them (57 programs,
+    /// 2026-12-31).
+    #[test]
+    fn a_keyboards_settings_are_its_makers() {
+        let all = models().unwrap();
+        let of = |id: &str| all.iter().find(|m| m.id == id).unwrap().modes[0].settings.unwrap();
+        let spec = |sleep, sleep_default| SettingsSpec { sleep, sleep_default };
+        assert_eq!(of("board-aks075"), spec(Some([1, 5, 30]), 2));
+        assert_eq!(of("board-epomaker-ea75"), spec(Some([1, 5, 30]), 1));
+        assert_eq!(of("choice-attack-shark-x66"), spec(Some([2, 5, 30]), 2), "its program says 2 minutes");
+        // Its program hides the sleep time; these are sold on a cable only.
+        for id in ["choice-womier-f87", "board-ajazz-ak980", "board-akl982-pro", "board-galaxy80-rgb"] {
+            assert_eq!(of(id).sleep, None, "{id}");
+        }
+        for m in &all {
+            for q in &m.modes {
+                assert_eq!(q.settings.is_some(), q.capabilities.contains(&Capability::Options), "{}", m.id);
+                if let Some(s) = q.settings {
+                    assert_eq!(m.protocol, Protocol::SonixFf13, "{}", m.id);
+                    assert!((1..=3).contains(&s.sleep_default), "{}", m.id);
+                    assert!(s.sleep.is_none_or(|[a, b, c]| 0 < a && a < b && b < c), "{}", m.id);
+                }
+            }
+        }
     }
 
     /// SONiX's 2.4 GHz receivers sit on `0C45:FExx`: the list is for the
