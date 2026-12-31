@@ -2621,6 +2621,7 @@ export const tr: Messages = {
   "feature.mirror": "Genel bakışta tuş renkleri",
   "feature.calibration": "Renk kalibrasyonu",
   "feature.keymap": "Tuş atama",
+  "feature.actions": "Hızlı işlemler",
   "feature.macros": "Makrolar",
   "feature.screen.picture": "Ekran görselleri",
   "feature.screen.live": "Canlı ekran",

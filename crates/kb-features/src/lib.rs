@@ -64,6 +64,9 @@ feature_ids! {
     Calibration = "calibration",
     /// Key assignment, base and Fn layers.
     Keymap = "keymap",
+    /// Quick actions: a key opens a program, a file or a website, or starts
+    /// the focus timer. On the keyboard it is a key assignment.
+    Actions = "actions",
     /// Macros stored on the keyboard.
     Macros = "macros",
     /// A picture or animation uploaded to the screen.
@@ -381,6 +384,17 @@ pub const REGISTRY: &[FeatureSpec] = &[
         row: Some(Row::Keymap),
         stored_works_on: &[Dongle, Bluetooth],
         ..spec(FeatureId::Keymap)
+    },
+    // Whether the key reaches the computer over 2.4 GHz and Bluetooth has
+    // not been measured yet: nothing is claimed there.
+    FeatureSpec {
+        writes: &[Flash],
+        needs: Some(Capability::Keymap),
+        via: &[FeatureId::Keymap],
+        pages: &["keymap"],
+        docs: Some("key-actions"),
+        since: "1.4.3",
+        ..spec(FeatureId::Actions)
     },
     FeatureSpec {
         writes: &[Flash],

@@ -2631,6 +2631,7 @@ export const en = {
   "feature.mirror": "Key colors on the Overview",
   "feature.calibration": "Color calibration",
   "feature.keymap": "Key mapping",
+  "feature.actions": "Quick actions",
   "feature.macros": "Macros",
   "feature.screen.picture": "Screen pictures",
   "feature.screen.live": "Live screen",

@@ -30,6 +30,7 @@ use crate::pomodoro::{PomodoroAction, PomodoroHandle};
 use crate::profiles::ProfileStore;
 use crate::settings::Keymaps;
 use book::{Action, ActionJob, ActionsBackup, Book, Busy, Merged, Way, WAY};
+use kb_features::FeatureId;
 use kb_winsys::action_keys::{
     code_of, shortcut_free, shortcut_of, Listener, Press, Wanted, CODE_SLOTS, SHORTCUT_MODS, SLOTS,
 };
@@ -295,6 +296,10 @@ impl ActionsHandle {
         let outcome = rules::press(&self.rules, slot, at, action.as_ref(), self);
         tracing::info!(kind = action.as_ref().map_or("none", |a| a.job.kind()), ?outcome, "action key");
         let _ = self.app.emit(EVENT_PRESSED, ActionPressed { slot, outcome });
+        if outcome == ActionOutcome::Ran {
+            // That it was used, never what it opened.
+            crate::usage::record(|t| t.note_feature(FeatureId::Actions, 0));
+        }
         if outcome == ActionOutcome::Ran && action.is_some_and(|a| !a.tried) {
             if let Err(e) = self.change(|b| {
                 b.set_tried(slot);

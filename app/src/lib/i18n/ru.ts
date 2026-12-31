@@ -2566,6 +2566,7 @@ export const ru: Partial<Messages> = {
   "feature.mirror": "Цвета клавиш в обзоре",
   "feature.calibration": "Калибровка цвета",
   "feature.keymap": "Назначение клавиш",
+  "feature.actions": "Быстрые действия",
   "feature.macros": "Макросы",
   "feature.screen.picture": "Изображения на экране",
   "feature.screen.live": "Живой экран",

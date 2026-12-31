@@ -1,0 +1,66 @@
+---
+title: Tek tuşla program, dosya ya da site açma
+sidebar:
+  label: Hızlı işlemler
+description: AJAZZ, AULA ya da EPOMAKER klavyenizin bir tuşuna bilgisayarda bir iş verin. Tuş program, dosya, klasör ya da site açabilir, odak zamanlayıcısını başlatabilir.
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+
+**Hızlı işlemler** ile bir tuş bilgisayarınızda bir iş yapar: program, dosya, klasör ya da site açar veya odak zamanlayıcısını başlatır. **Tuş atama** sayfasında, **Atanacak işlev** altındadır.
+
+<Aside type="note" title="Keymotion'ın açık olması gerekir">
+Klavye bilgisayara yalnızca tuşa basıldığını bildirir; gerisini Keymotion yapar. Penceresini kapatabilirsiniz: saatin yanında çalışmaya devam eder. Tuşların yanındaki **Bilgisayar açılınca Keymotion'ı başlat** anahtarını açarsanız her zaman hazır olur.
+
+Aynı yerdeki [hazır Windows kısayolları](/keymotion/tr/guide/key-mapping/) farklıdır: onları klavye kendisi gönderir, Keymotion kapalıyken de çalışırlar.
+</Aside>
+
+## Bir tuş ayarlayın
+
+<Steps>
+
+1. **Tuş atama** sayfasını açıp **Hızlı işlemler**'i seçin.
+2. Klavye çiziminde bir tuşa tıklayın. Az kullandığınız tuşlar en iyisidir: sayı bölümündeki işaretler, Home, Page Up. Harf ya da rakam seçerseniz Keymotion tuşun artık onu yazmayacağını söyler ve yerine **Fn** ile birlikte kullanmayı önerir.
+3. Ne yapacağını, sonra hangisini açacağını seçin:
+   - **Program aç:** Başlat menünüzdeki programlar; açık olanlar üstte. Programınız listede yoksa dosyasını seçin.
+   - **Dosya ya da klasör aç:** İndirilenler, Belgeler, Resimler ve Masaüstü tek tıkla seçilir.
+   - **Web sitesi aç:** youtube.com gibi adresini yazın. Site, her zaman kullandığınız tarayıcıda açılır.
+   - **Odak zamanlayıcısı:** Basınca başlar, yeniden basınca duraklar.
+4. USB kablosunu takıp **Klavyeye kaydet**'e tıklayın.
+5. Tuşa bir kez basın. Program açılınca Keymotion **Çalışıyor** der.
+
+</Steps>
+
+Önce tuşun ne yapacağını, sonra tuşu da seçebilirsiniz.
+
+## Ayarladığınız tuşlar
+
+Listede hızlı işlem ya da Windows kısayolu verdiğiniz bütün tuşlar vardır. Bir satırın üstüne gelince tuşu çizimde parlar.
+
+- Anahtar, hızlı işlemi kapatır ve yeniden açar. Tuş klavyede olduğu gibi kalır, yalnızca bir şey yapmaz.
+- **Dene**, tuşa basmanızı ister ve basışın gelip gelmediğini söyler.
+- Kalem, tuşun ne yapacağını değiştirir. Bu yalnız bu bilgisayara kaydedilir, kablo gerekmez.
+- Çöp kutusu, işlemi tuştan kaldırır. **Klavyeye kaydet**'ten sonra tuş eski işine döner.
+
+## Bir şey olmuyorsa
+
+**Bastım, bir şey olmadı**'ya tıklayın. Bazı klavyeler bu tür bir tuşu bilgisayara iletmez. Keymotion o zaman tuşu az kullanılan bir kısayol olarak göndermeyi önerir: F1–F11'den biriyle Ctrl + Alt + Shift. Farkı şudur: Keymotion kapalıyken basarsanız kısayol o an açık olan programa gider.
+
+Program ya da dosya taşınmış veya silinmişse Windows'ta Keymotion'dan bir bildirim çıkar ve satırda **Bulunamadı, yeniden seçin** yazar.
+
+## Bir tuşun yapamayacakları
+
+- `.bat`, `.ps1`, `.msi` ya da `.reg` gibi komut çalıştıran veya Windows'u değiştiren dosyalar seçilemez. Komut ya da seçenek yazılacak bir alan da yoktur.
+- Hiçbir şey yönetici olarak açılmaz. Buna ihtiyacı olan program kendisi sorar.
+- Windows kilitliyken hiçbir şey çalışmaz.
+- Takıldığı için ya da başka bir nedenle üst üste basılan tuş, on saniye sessiz kalana kadar durdurulur.
+
+## Başka bilgisayarlar, yedekler ve profiller
+
+Tuşun ne yaptığı klavyede değil, bu bilgisayarda saklanır. Başka bir bilgisayarda tuş, orada bir şey seçene kadar hiçbir şey yapmaz.
+
+**Ayarlar**'dan aldığınız yedekte hızlı işlemleriniz de vardır. Yedeği geri yüklediğinizde kapalı gelirler: her birinin ne açtığına bakıp istediklerinizi açın. Ağınızdaki başka bilgisayarlarda duran dosyalar gelmez. Dosya olarak paylaştığınız profilde hızlı işlem yoktur; o tuşlar varsayılana döner.
+
+## Keymotion ne duyar?
+
+Yalnızca hızlı işlem verdiğiniz tuşları, o da biri açıkken. Ses ve müzik tuşlarının geldiği kanalı dinler; harfler ve rakamlar oradan geçmez. Bkz. [gizlilik politikası](/keymotion/tr/about/privacy/).

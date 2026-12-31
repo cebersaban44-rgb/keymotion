@@ -2563,6 +2563,7 @@ export const zhCN: Partial<Messages> = {
   "feature.mirror": "概览中的按键颜色",
   "feature.calibration": "颜色校准",
   "feature.keymap": "自定义按键",
+  "feature.actions": "快速操作",
   "feature.macros": "宏",
   "feature.screen.picture": "屏幕图片",
   "feature.screen.live": "实时屏幕",

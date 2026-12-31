@@ -6,7 +6,7 @@ import type { KeyActionInfo } from "../../bindings/KeyActionInfo";
 import type { KeyGeo } from "../../bindings/KeyGeo";
 import type { KeymapLayer } from "../../bindings/KeymapLayer";
 import { useT, type MessageKey } from "../../lib/i18n";
-import { actionSays, useActions, viewOf, type KeyActionView, type NewActions } from "../../lib/keyActions";
+import { actionSays, siteName, useActions, viewOf, type KeyActionView, type NewActions } from "../../lib/keyActions";
 import { LAYERS, sameAction, useKeymap, type Layers } from "../../lib/keymap";
 import { readyShortcut, type ReadyShortcut } from "../../lib/windowsShortcuts";
 import type { ActionsState } from "../../bindings/ActionsState";
@@ -62,6 +62,15 @@ const kindOf = (v: KeyActionView): MessageKey =>
         ? "act.focus.help"
         : "act.list.program";
 
+/** What it really opens, where the name alone does not say it: an action
+ *  that came with a backup has the name its maker gave it. */
+function targetOf(v: KeyActionView): string | null {
+  if (v.job?.kind === "path") return v.job.path;
+  if (v.job?.kind === "web") return siteName(v.job.url) === v.name ? null : v.job.url;
+  if (v.job?.kind === "app") return v.on ? null : v.job.id;
+  return null;
+}
+
 export function ActionList({
   rows,
   fresh,
@@ -92,6 +101,7 @@ export function ActionList({
         const Ready = ready?.icon;
         const known = !!view?.job;
         const saveable = known && view.slot !== null && !unsaved && !gone;
+        const target = view && !gone ? targetOf(view) : null;
         const sub = gone
           ? t("act.list.gone")
           : view?.newer
@@ -127,6 +137,11 @@ export function ActionList({
                 <span className={`flex items-center gap-1 text-[12px] ${view?.missing && !gone ? "text-warn" : "text-ink-2"}`}>
                   {view?.missing && !gone && <TriangleAlert size={13} className="shrink-0" aria-hidden />}
                   {sub}
+                </span>
+              )}
+              {target && (
+                <span className="block truncate text-[12px] text-ink-3" title={target} data-action-target>
+                  {target}
                 </span>
               )}
             </span>
