@@ -86,6 +86,21 @@ pub fn report_shape(desc: &[u8]) -> ReportShape {
     ReportShape { input: bytes(bits[0]), output: bytes(bits[1]), feature: bytes(bits[2]), has_report_ids }
 }
 
+/// The report IDs a collection's reports carry, each once, in order. Empty
+/// when it uses none.
+pub fn report_ids(desc: &[u8]) -> Vec<u8> {
+    let mut ids = Vec::new();
+    for item in short_items(desc) {
+        if (item.kind, item.tag) == (1, 0x8) {
+            let id = u8::try_from(item.value).unwrap_or(0);
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
 /// The last usage of `page` that an input array of this collection carries:
 /// Windows drops a code past it. `None` when it has no such array.
 ///
@@ -144,6 +159,20 @@ mod tests {
         let pushed = hex("75 08 95 40 a4 75 01 95 08 81 02 b4 b1 02");
         let s = report_shape(&pushed);
         assert_eq!((s.input, s.feature), (1, 64));
+    }
+
+    #[test]
+    fn report_ids_are_listed_once_each() {
+        // Shinetek's command collections: the AK820 MAX has no report ID,
+        // the AK820 has 07 for its output and its feature report.
+        let ff02 = "06 02 FF 09 02 A1 01 09 03 15 00 26 FF 00 75 08 95 40 81 00 09 04 15 00 26 FF 00 75 08 95 40 91 \
+                    00 C0";
+        let ff01 = "06 01 FF 09 01 A1 01 85 07 09 04 15 00 26 FF 00 75 08 95 3F 91 02 09 03 15 00 26 FF 00 75 08 95 \
+                    3F B1 02 C0";
+        assert!(report_ids(&hex(ff02)).is_empty());
+        assert_eq!(report_ids(&hex(ff01)), [7]);
+        assert_eq!(report_ids(&hex("85 01 81 02 85 04 81 02 85 01 91 02")), [1, 4]);
+        assert!(report_ids(&[]).is_empty());
     }
 
     // From owners' "Request support" reports, as Windows rebuilds them.

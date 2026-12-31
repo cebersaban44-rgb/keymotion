@@ -492,6 +492,47 @@ Bu projede 769 yazılımlı hiçbir klavye ölçülmedi. Bir sahip 1.3.0 betalar
 - şarj durumu 2'nin ne anlama geldiği;
 - 769'lu bir klavyenin 2.4 GHz alıcısı: rapor düzeni (uygulama ölçülen 32 baytlık düzende olmayan bir alıcıya hiçbir şey göndermez) ve bu düzendeyse klavyenin iki okumaya cevap verip vermediği, hangi kimliklerle verdiği; onun üzerinden hiçbir "AA" komutu ya da yazma gönderilmez.
 
+## Shinetek kartları (USB `1A2C`)
+
+Bazı AJAZZ klavyelerinde başka bir üreticinin, Shinetek'in (SEMICO) yongası var ve bunlar yukarıdaki ailelerin ikisini de konuşmuyor. Burada üçü biliniyor, tam ürün kimliğiyle:
+
+| | AK820 MAX | AK108 V2 | AK820 |
+|---|---|---|---|
+| Kablodaki USB kimliği | `1A2C:A036` | `1A2C:A143` | `1A2C:6E81` |
+| Komut koleksiyonu | `FF02` / `0002`, rapor kimliği yok | aynı | `FF01` / `0001`, rapor kimliği `07` |
+| Raporlar | 64 bayt giriş ve çıkış | aynı | 63 bayt çıkış, 63 baytlık özellik raporu |
+| Tuş | 82 | 108 | 81 |
+| Hazır efekt | 16 | 20 | 19, tek renk ışık |
+
+<Aside type="caution" title="Üreticinin kendi araçlarından yazıldı">
+Bu projede kimsede bu klavyelerden biri yok. Aşağıdakiler AJAZZ'ın her biri için yayımladığı web sayfalarından, Windows programı 1.0.4.6'dan (AK820 MAX) ve sahiplerinin raporlarından geliyor. Kod `kb_protocol::shinetek` ve `kb_core::shinetek` içinde; uygulama henüz kullanmıyor.
+</Aside>
+
+Bir `FF02` paketi `AA 55 CC 33`, bir komut, verisi ve 64 bayta kadar sıfırdan oluşur. Sağlama toplamı ve oturum yok; yalnız iki komut cevaplanıyor:
+
+| Komut | Veri | Ne yapıyor |
+|---|---|---|
+| `0E` | yok | Pili, bağlantıyı, USB kimliğini, yazılım sürümünü ve çalışan ışığı söyler. Bazı yazılımlar 8. bayttan sonrasını boş bırakıyor. Klavye bu raporu kendiliğinden de gönderiyor: birkaç saniyede bir ve ışığı kendi tuşlarıyla değiştirilince (o zaman 19. bayt 1). |
+| `12` | `F0`–`F5` | 18 LED'in o anki rengini söyler. |
+| `07` | efekt−1, parlaklık−1, hız−1, yön, renk numarası | Bir efekt kurar. `0E` aynı beş değeri **başka sırayla** bildirir: efekt, renk, parlaklık, hız, yön. |
+| `07` | `AA 00 00 00 00` (AK820 MAX), `7F 04 02 00 07` (AK108 V2) | Canlı kipi açar. Onu kesin olarak yalnız bir efekt kapatır. |
+| `F0`–`F5` | 54 bayt | Canlı karenin altıda biri: 18 LED, her biri üç bayt. |
+| `0B`, `F6`–`FB`, `0A` | tablo numarası; 54'er bayt; yok | Her tuş için bir renk saklar. |
+| `04` | katman, tuş, yeni tuş | Tek bir tuşu değiştirir. Tuşun kendi kodu, kendi işlevini geri verir. |
+
+AK108 V2'nin sayfası ışık paketlerini iki kez gönderiyor; Keymotion'ın kodu da öyle yapıyor. AK820'ye yalnız `07 FF FF`, efekt−1, parlaklık−1 ve hız−1 gidiyor; yazılım sürümü `07` numaralı özellik raporundan okunuyor.
+
+### Yalnız üreticinin aracının gönderdiği
+
+Buradaki kurallar öteki ailelerdekinden sıkı, çünkü bir hata başkasının klavyesinde olur:
+
+- **Yalnız komut değil, paketin tamamı denetleniyor.** Bir ışık, ancak üreticinin kendi menüsünden çıkabiliyorsa koruma katmanından geçiyor. Böylece paketler sayılabiliyor ve testler sayıyor: AK820 MAX'te 3.730, AK108 V2'de 3.490, AK820'de 455.
+- **Ürün kimliği belirliyor.** Kardeş kartların adı, koleksiyonları ve çerçevesi aynı, komut tablosu değil: `14` birinde saati, ötekinde nokta ekranın resmini kuruyor. Yukarıdaki tabloda olmayan bir ürüne ya da durum cevabında kendini başka bir klavye diye tanıtana hiçbir şey gönderilmiyor.
+- **Sıra önemli.** Son canlı parçadan sonraki numara olan `F6` belleğe yazar. Bu yüzden canlı kare `F5`'te biter ve açık bir canlı kip ister; saklanan renkler de yalnız ilk parçadan sonuncuya sırayla geçer.
+- **Cevap vermeyen klavyeye hiçbir şey gitmiyor.** Her yazma, son 0,7 saniyede cevaplanmış bir durum sorusu ister (canlı kareler arasında 2 saniye).
+
+Hiç gönderilmeyenler: `00`–`02` (makrolar; komut baytı unutulan paket makro yazar), `08` (Bluetooth eşleşmeleri dahil fabrika ayarları), `0F` (bütün tuş atamalarını unutur), `09`, `0C`, `0D`, `10`, `13`, `14`, ekran komutları, AK820'nin tuş tabloları ile sıfırlaması `F0 AA` ve güncelleyiciye ait her şey.
+
 ## Teşekkürler
 
 Keymotion'ın protokol kodu kendisine aittir. Aşağıdaki topluluk projeleri bu klavye ailelerini ilk belgeleyenlerdi ve nereye bakılacağını gösterdiler. Bu sayfadaki "04 xx" bilgileri, bir nedenin benzer bir klavyeden geldiği yerler dışında, sonradan bizim klavyemizde ölçüldü; "AA" bilgileri bu projelerden, AJAZZ'ın kendi araçlarından, 769'lu klavyelerin sahiplerinin paylaştıklarından ve AJAZZ'ın resmi 769 klavye yazılımı görüntüsünün kodunu okumaktan geliyor ve betadaki denemeleri bekliyor. Hepsine teşekkür ederiz.

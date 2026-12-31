@@ -10,6 +10,7 @@ pub mod readback;
 pub mod receiver;
 pub mod screen_import;
 pub mod shape;
+pub mod shinetek;
 pub mod sonix;
 
 pub use detect::{
