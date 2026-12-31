@@ -239,6 +239,8 @@ export const SCENARIOS = [
       const codes = [[0x04, site], [0x05, timer]].map(([hid, slot]) => ({ led: ledOf(hid), action: { kind: "media", usage: 0x1d0 + slot } }));
       const keep = before.base.assignments.filter((a) => !codes.some((c) => c.led === a.led));
       const set = (assignments, base) => h.invoke("apply_keymap", { layer: "base", assignments, base, skipKeyCheck: true });
+      // The question the app asks before the first write to this firmware.
+      await h.invoke("confirm_firmware", { firmware: kb.firmware });
       const written = await set([...keep, ...codes], before.source);
       h.check((await press(site)) === "ran" && (await press(site)) === "too-soon", "a press runs it, a second one right after does not");
       h.check((await press((site + 5) % 32)) === "unknown", "a code without an action does nothing");
