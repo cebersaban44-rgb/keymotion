@@ -497,6 +497,51 @@ impl From<kb_devices::Protocol> for KeyboardProtocol {
     }
 }
 
+/// What is known about the keyboard's command family without asking it, as
+/// far as the pages need it (`kb_devices::Facts`). They look here for what
+/// they need to know, never at which family it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KeyboardFacts {
+    /// Keymotion keeps backups of what the keyboard holds and can put one
+    /// back; else its settings are in the app's own backup file only.
+    pub backups: bool,
+    /// The keyboard says itself how it stands (whether it charges, its
+    /// screen); else its lights tell what they can.
+    pub reports_itself: bool,
+    /// The saved lighting comes back some seconds after a preview, and the
+    /// page says so.
+    pub says_light_lingers: bool,
+    /// The colours it reads back leave red open between two values: what was
+    /// last saved tells which.
+    pub red_read_back_is_open: bool,
+    /// Setting the clock turns its screen to the clock page.
+    pub clock_turns_the_screen: bool,
+    /// An upload to its screen may replace the clock page for good.
+    pub upload_replaces_clock: bool,
+    /// An upload to its screen can be stopped halfway.
+    pub upload_stops: bool,
+    /// AJAZZ's old driver knows its firmware and can put the factory
+    /// animation back.
+    pub known_to_old_driver: bool,
+}
+
+impl From<&kb_devices::Facts> for KeyboardFacts {
+    fn from(f: &kb_devices::Facts) -> Self {
+        Self {
+            backups: f.backups,
+            reports_itself: f.reports_itself,
+            says_light_lingers: f.says_light_lingers,
+            red_read_back_is_open: f.red_read_back_is_open,
+            clock_turns_the_screen: f.clock_turns_the_screen,
+            upload_replaces_clock: f.upload_replaces_clock,
+            upload_stops: f.upload_stops,
+            known_to_old_driver: f.known_to_old_driver,
+        }
+    }
+}
+
 /// The steps a slider offers, `min` to `max`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
@@ -838,6 +883,8 @@ pub struct KeyboardInfo {
     pub model_id: String,
     /// The command family of the detected mode.
     pub protocol: KeyboardProtocol,
+    /// What is known about that family.
+    pub facts: KeyboardFacts,
     /// What the app keys this keyboard's records by (keymap, macros, what
     /// its screen shows): the model id in the "04 xx" family, `<model>.aa`
     /// in the "AA" family.
@@ -968,9 +1015,10 @@ impl KeyboardInfo {
             key: k.key(),
             model_id: m.id.clone(),
             protocol: protocol.into(),
+            facts: protocol.facts().into(),
             record_id: k.record_id(),
             limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref()).on_screen(screen.as_ref()),
-            battery_over_usb: crate::driver::family::battery_over_usb(protocol),
+            battery_over_usb: protocol.facts().battery_on_cable,
             device,
             aa_status: None,
             model_name: m.name.clone(),
@@ -1178,8 +1226,21 @@ mod tests {
                     "ajazz-aa" => (".aa", true, "aa", 0, keys(false)),
                     other => panic!("say here what a keyboard of the {other} family is known for"),
                 };
+                let aa = family == "ajazz-aa";
                 assert_eq!(json["recordId"], format!("{}{suffix}", m.id));
                 assert_eq!(json["batteryOverUsb"], battery, "{}", m.id);
+                // In step with the stand-ins of the pages (lib/offline.ts).
+                let facts = serde_json::json!({
+                    "backups": aa,
+                    "reportsItself": aa,
+                    "saysLightLingers": aa,
+                    "redReadBackIsOpen": !aa,
+                    "clockTurnsTheScreen": !aa,
+                    "uploadReplacesClock": aa,
+                    "uploadStops": aa,
+                    "knownToOldDriver": !aa,
+                });
+                assert_eq!(json["facts"], facts);
                 let limits = KeyboardLimits {
                     brightness: LevelRange { min: 0, max: 5 },
                     speed: LevelRange { min: 0, max: 5 },

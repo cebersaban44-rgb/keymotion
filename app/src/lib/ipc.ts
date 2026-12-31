@@ -76,7 +76,7 @@ import mockKeymapCatalog from "../bindings/keymap-catalog.json";
 import mockWindowsShortcuts from "../bindings/windows-shortcuts.json";
 import mockCatalog from "../bindings/lighting-catalog.json";
 import type { MockBoard } from "./mockBoard";
-import { FF13_LIMITS } from "./offline";
+import { FF13_FACTS, FF13_LIMITS } from "./offline";
 
 export const inTauri = isTauri();
 
@@ -2061,6 +2061,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         key: "family-0c45-800a-aula-s75pro:Usb",
         modelId: "family-0c45-800a-aula-s75pro",
         protocol: "sonix-ff13",
+        facts: FF13_FACTS,
         recordId: "family-0c45-800a-aula-s75pro",
         limits: FF13_LIMITS,
         batteryOverUsb: false,
@@ -2108,6 +2109,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         key: "aula-f75-max:Usb",
         modelId: "aula-f75-max",
         protocol: "sonix-ff13",
+        facts: FF13_FACTS,
         recordId: "aula-f75-max",
         limits: { ...FF13_LIMITS, screen: { ...FF13_LIMITS.screen, maxFrames: 255, provenFrames: 0 } },
         batteryOverUsb: false,
@@ -2156,6 +2158,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
       key: `ajazz-ak980-pro:${usb ? "Usb" : dongle ? "Dongle" : "Bluetooth"}`,
       modelId: "ajazz-ak980-pro",
       protocol: "sonix-ff13",
+      facts: FF13_FACTS,
       recordId: "ajazz-ak980-pro",
       // Firmware 1.06 plays "while held" until pressed again (driver.rs).
       limits:
@@ -2216,6 +2219,18 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
   keyActions: { disabled: false, holdMacro: false, holdMacroBroken: false, doubleClick: false },
 };
 
+/** What is known about the "AA" family, as [`FF13_FACTS`]. */
+const AA_FACTS: KeyboardInfo["facts"] = {
+  backups: true,
+  reportsItself: true,
+  saysLightLingers: true,
+  redReadBackIsOpen: false,
+  clockTurnsTheScreen: false,
+  uploadReplacesClock: true,
+  uploadStops: true,
+  knownToOldDriver: false,
+};
+
 /**
  * `?mock=aa769`: an AK980 PRO on AJAZZ's firmware 3.01 ("769") on the cable,
  * the "AA" family, as the simulator reports it; `?mock=aa8802`: an AK980 V2
@@ -2255,6 +2270,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     key: `${aa.modelId}.aa:Usb`,
     modelId: aa.modelId,
     protocol: "ajazz-aa",
+    facts: AA_FACTS,
     recordId: `${aa.modelId}.aa`,
     limits: AA_LIMITS,
     batteryOverUsb: true,

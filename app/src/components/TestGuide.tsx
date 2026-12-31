@@ -599,7 +599,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   const ticked = checkKey !== undefined && checkShown(progress, step, facts);
   const last = after(progress, at) === SUMMARY;
   const prepare = step === "prepare";
-  const aa = kb?.protocol === "ajazz-aa";
+  const backups = !!kb?.facts.backups;
   // No F12 to try an assignment on.
   const small = !!kb?.geometry && !kb.geometry.keys.some((k) => k.hid === 0x45);
   const lightsOnly = keepsKeys(kb);
@@ -642,7 +642,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
             {untested(kb) ? t("guide.hint.c", { what: t(UNLOCK_NAME[step]) }) : t("guide.hint.b")}
           </p>
         )}
-        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && !aa ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : step === "effect" && kb?.oneColor ? "guide.s.effect.body.oneColor" : BODY[step])}</p>
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && !backups ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : step === "effect" && kb?.oneColor ? "guide.s.effect.body.oneColor" : BODY[step])}</p>
         {ticked && checkKey && (
           <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" data-guide-check={step}>
             <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />
@@ -650,7 +650,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
           </p>
         )}
         {step === "keymap" && <KeyTry />}
-        {prepare && !aa && !family && !ticked && (
+        {prepare && !backups && !family && !ticked && (
           <div className="mt-3 flex flex-col gap-1.5">
             <button type="button" className="btn-secondary btn-sm self-start" disabled={saving === "busy"} onClick={backUp} data-guide-backup>
               {t("guide.backup.save")}
@@ -662,7 +662,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
             )}
           </div>
         )}
-        {prepare && !aa && backupFile && (
+        {prepare && !backups && backupFile && (
           <p className="mt-1 text-[12px] text-ink-3" data-guide-backup-file>
             {t("guide.backup.where", { file: backupFile })}
           </p>
@@ -725,16 +725,16 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                   <div className="mt-3 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" role="status" data-guide-restore-offer>
                     <span className="flex items-start gap-2">
                       <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden />
-                      {t(lightsOnly ? "guide.restore.offer.family" : aa ? "guide.restore.offer" : "guide.restore.offer.file")}
+                      {t(lightsOnly ? "guide.restore.offer.family" : backups ? "guide.restore.offer" : "guide.restore.offer.file")}
                     </span>
                     {!lightsOnly && (
                       <button
                         type="button"
                         className="btn-primary btn-sm self-start"
-                        onClick={() => (aa ? restoreFromGuide() : useApp.getState().setPage("settings"))}
+                        onClick={() => (backups ? restoreFromGuide() : useApp.getState().setPage("settings"))}
                         data-guide-restore
                       >
-                        {t(aa ? "guide.restore.go" : "guide.restore.goSettings")}
+                        {t(backups ? "guide.restore.go" : "guide.restore.goSettings")}
                       </button>
                     )}
                   </div>
@@ -887,7 +887,7 @@ function ClosedNotice() {
   let text = "";
   if (shown) {
     const n = shown.opened;
-    const where = kb?.protocol === "ajazz-aa";
+    const where = !!kb?.facts.backups;
     if (shown.kind === "done") text = untested(kb) && n > 0 ? t("guide.closed.done.c", { count: n }) : t("guide.closed.done");
     else if (kb && isFamily(kb.modelId) && n > 0) text = t("guide.closed.cut.open.family");
     else if (untested(kb) && n > 0) text = t(where ? "guide.closed.cut.open" : "guide.closed.cut.open.file", { count: n });

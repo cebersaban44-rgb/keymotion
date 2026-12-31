@@ -30,7 +30,7 @@
 //! the same guide only collects results.
 
 use kb_devices::proofs::{Ring, Way};
-use kb_devices::{Capability, ConnectionKind, ModeSpec, Model, Protocol};
+use kb_devices::{Capability, ConnectionKind, ModeSpec, Model};
 use kb_features::{FeatureId, UnlockStep, REGISTRY};
 use kb_protocol::aa::{info::NO_SCREEN, screen::PictureFormat};
 use serde::{Deserialize, Serialize};
@@ -110,11 +110,11 @@ fn standing(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Option<
     if mode.kind != ConnectionKind::Usb {
         return Standing::Verified;
     }
-    // Keyboard backups are the "AA" family's: elsewhere there is none to
-    // put back, and nothing to try.
-    let aa = model.protocol_of(mode) == Protocol::AjazzAa;
+    // Without keyboard backups there is none to put back, and nothing to
+    // try.
+    let backups = model.protocol_of(mode).facts().backups;
     let free = free(model, mode, firmware, kept);
-    let mut steps = UnlockStep::ALL.iter().filter(|&&s| offered(mode, s) && (aa || s != UnlockStep::Restore));
+    let mut steps = UnlockStep::ALL.iter().filter(|&&s| offered(mode, s) && (backups || s != UnlockStep::Restore));
     if !free.is_empty() && steps.all(|s| free.contains(s)) {
         return Standing::Verified;
     }
@@ -354,7 +354,7 @@ impl Trials {
     /// answered under the keyboard's own name. The old entry is left as it
     /// is, for an older Keymotion put back. Whether anything changed.
     pub fn follow(&mut self, k: &kb_core::DetectedKeyboard) -> bool {
-        if k.connection != ConnectionKind::Usb || k.protocol() != Protocol::SonixFf13 {
+        if k.connection != ConnectionKind::Usb || k.protocol() != kb_devices::family::DRIVEN {
             return false;
         }
         let old = k.product.as_deref().and_then(|name| kb_devices::family::id(k.mode.vid, k.mode.pid, name));

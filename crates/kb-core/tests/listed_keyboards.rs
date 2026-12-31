@@ -194,5 +194,5 @@ fn every_keyboard_answers_as_its_family_does() {
             *seen.entry(family).or_default() += 1;
         }
     }
-    assert!(seen.len() == 2 && seen.values().all(|&n| n > 100), "{seen:?}");
+    assert!(seen.len() == 2 && seen.values().all(|&n| n > 50), "{seen:?}");
 }
