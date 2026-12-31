@@ -56,7 +56,7 @@
 | | |
 |---|---|
 | **What** | Settings app for AJAZZ, AULA, EPOMAKER and other keyboards on the same SONiX platform, instead of the brand's own software: per-key RGB lighting and effects, key mapping on the base and Fn layers, macros, pictures, GIFs and videos on the keyboard's screen |
-| **Keyboards** | [Which keyboards does it work with?](#which-keyboards-does-it-work-with) · Not recognized yet? Keymotion sends nothing to it and offers **Send details** in the app |
+| **Keyboards** | [Which keyboards does it work with?](#which-keyboards-does-it-work-with) · Not recognized yet? Keymotion sends nothing to it and offers **Send keyboard details** in the app |
 | **Windows** | 10 and 11, 64-bit · no administrator rights |
 | **Price, license** | Free, no account · MIT or Apache-2.0 |
 | **Get it** | [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS) (signed by Microsoft) · [GitHub installer](https://github.com/cebersaban44-rgb/keymotion/releases/latest) |
@@ -76,7 +76,7 @@ Plug your keyboard in and Keymotion shows what it can do with it:
 
 1. [Install Keymotion](https://cebersaban44-rgb.github.io/keymotion/guide/install/), from the Microsoft Store or GitHub, and connect the keyboard with its USB cable. If it has a connection switch, set it to USB.
 2. Keymotion recognizes the keyboard and turns on the features that are ready for it. If something hasn't been confirmed on your keyboard yet, a short test guide turns it on, one step at a time.
-3. If Keymotion doesn't recognize your keyboard yet, it offers **Send details** right in the app, with no GitHub account needed. We add the support, and if you tick **Tell me when my keyboard is supported**, we let you know when it is.
+3. If Keymotion doesn't recognize your keyboard yet, it offers **Send keyboard details** right in the app, with no GitHub account needed. We add the support, and if you tick **Tell me when my keyboard is supported**, we let you know when it is.
 
 Keyboards are added from their makers' own software and from the details their owners send. Keymotion writes nothing to your keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. More on the [Your keyboard](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) page.
 
@@ -168,7 +168,7 @@ The full policy: [Code signing policy](https://cebersaban44-rgb.github.io/keymot
 Bug reports, keyboard requests and ideas are welcome:
 
 - [Report a bug](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=bug.yml)
-- Another keyboard? Easiest: **Send details** in the app, no GitHub account needed; or use the [keyboard form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)
+- Another keyboard? Easiest: **Send keyboard details** in the app, no GitHub account needed; or use the [keyboard form](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)
 - [Questions and ideas](https://github.com/cebersaban44-rgb/keymotion/discussions)
 - [Report a security problem privately](SECURITY.md)
 

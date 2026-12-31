@@ -51,6 +51,8 @@
 
 mod channel;
 mod layout;
+#[cfg(test)]
+mod screen_tests;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
 mod snapshot;
@@ -180,6 +182,8 @@ pub enum AaError {
     ColorUnknown,
     #[error("a screen upload stopped part-way; no commands for another {wait_ms} ms")]
     UploadInterrupted { wait_ms: u64 },
+    #[error("the picture is for a screen of another size: {width}×{height}")]
+    OtherScreen { width: usize, height: usize },
     /// A restore failed while writing `section`; `report` holds what was
     /// written before it (complete sections only; `section` itself may be
     /// partly written).
@@ -1846,7 +1850,12 @@ impl<P: OutputPort> AaKeyboard<P> {
 
     /// Upload an image or animation to the screen over FF67 (`display`),
     /// one packet at a time, each waiting for FF67's answer, which is no
-    /// proof (FF67 answers anything). Holding `self` keeps the command
+    /// proof (FF67 answers anything). The frames are encoded the way the
+    /// keyboard says its screen takes them ([`screen::PictureFormat`]): the
+    /// one place every picture, card and restored visual passes. A picture
+    /// of another size is refused before anything is sent. Whether a format
+    /// nobody saw work may be tried at all is the caller's business
+    /// ([`screen::PictureFormat::seen`]). Holding `self` keeps the command
     /// channel silent meanwhile. Every packet is checked before the first
     /// is sent; `cancel` stops before the next one. Once a packet has gone
     /// out, stopping part-way (cancel or error) leaves the screen incomplete
@@ -1868,6 +1877,12 @@ impl<P: OutputPort> AaKeyboard<P> {
         if !info.has_screen() {
             return Err(AaError::Unsupported("the keyboard reports no screen"));
         }
+        let format = screen::PictureFormat::of(info.screen_bytes());
+        let own = self.layout.screen().ok_or(AaError::Unsupported("the size of its screen is not known"))?;
+        let (width, height) = anim.panel().size();
+        if (width, height) != format.panel(own).size() {
+            return Err(AaError::OtherScreen { width, height });
+        }
         // An untried firmware that reports no limit: a still picture only.
         let limit = screen::frame_limit(&info);
         let frames = anim.frames().len();
@@ -1879,7 +1894,7 @@ impl<P: OutputPort> AaKeyboard<P> {
                 max: limit as u32,
             }));
         }
-        let blob = screen::blob(anim);
+        let blob = screen::blob(anim, format.order);
         let total = blob.len().div_ceil(screen::PAYLOAD);
         let packets: Vec<Vec<u8>> = (0..total)
             .map(|i| {

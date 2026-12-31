@@ -382,6 +382,19 @@ export const SCENARIOS = [
       // Its own function again: no draft is left behind.
       await tap('button[title="A"]');
       await settles(h, `!!document.querySelector("[data-key-f13]")`, false, "and stops when it is A again");
+
+      // Windows' own shortcuts: the keyboard sends them itself, so they are
+      // ordinary key combinations, shown by what they do.
+      const shortcuts = await h.invoke("windows_shortcuts");
+      h.check(shortcuts.length === 11 && shortcuts.some((s) => s.id === "lock" && s.modifiers === 8 && s.code === 0x0f), `the ready shortcuts, Win + L among them (${shortcuts.length})`);
+      await tap('[role="radiogroup"] [data-value="actions"]');
+      await h.until(`document.querySelectorAll("[data-shortcut]").length === 11`, "the ready-made shortcuts");
+      await tap('[data-shortcut="lock"]');
+      await settles(h, `document.querySelector('[data-shortcut="lock"]').getAttribute("aria-pressed")`, "true", "the key locks the computer");
+      const drawn = await h.page(`const k = document.querySelector('[data-key="${key}"]'); return { label: k.getAttribute("aria-label"), icon: !!k.querySelector("svg") };`);
+      h.check(/Win \+ L/.test(drawn.label ?? "") && drawn.icon, `the drawing names it and shows its icon (${drawn.label})`);
+      await tap('[role="radiogroup"] [data-value="keys"]');
+      await tap('button[title="A"]');
     },
   },
   {
@@ -404,6 +417,30 @@ export const SCENARIOS = [
     },
   },
   {
+    // A screen that stands the other way round and takes the high byte of a
+    // pixel first, as its keyboard says: pictures are made for it upright,
+    // and wait for the guide, since nobody has seen one work like that. The
+    // same keyboard without them has its screen open (its family's owners).
+    name: "screen-turned",
+    sim: "aa-mk87",
+    env: { KEYMOTION_SIM_FAULTS: "turned,high-first" },
+    short: true,
+    async run(h) {
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb" && k.device) ?? null`, "the keyboard read once", 40000);
+      h.check(kb.device.screen === "turned" && kb.screen.width === 135 && kb.screen.height === 240, `its 240×135 screen is 135×240 (${kb.screen.width}×${kb.screen.height})`);
+      const reason = (id) => kb.featureStates.find((s) => s.id === id).reason;
+      h.check(kb.trial.open.includes("effect") && !kb.trial.open.includes("screen"), `its lights are open, its screen waits (${kb.trial.open.join(", ")})`);
+      h.check(reason("screen.picture") === "untested" && reason("clock") !== "untested", "pictures wait for the guide, its clock doesn't");
+      const tap = tapper(h);
+      await tap('[data-nav="screen"]');
+      await settles(h, `document.querySelector("[data-screen-pages] figure [style*='aspect-ratio']")?.style.aspectRatio ?? null`, "135 / 240", "the page draws it upright");
+      await h.until(`!!document.querySelector('[data-trial-lock="screen.picture"]')`, "the Screen page says that pictures wait for the guide");
+      h.check(await h.page(`return [...document.querySelectorAll("[data-library-upload]")].every((b) => b.disabled);`), "nothing can be uploaded before");
+      await tap('[data-screen-tab="live"]');
+      await h.until(`!!document.querySelector('[data-infobar="live-other-panel"]')`, "the live cards say they are drawn for another size");
+    },
+  },
+  {
     // A keyboard Keymotion doesn't know.
     name: "unknown",
     sim: "aa-unknown",
@@ -412,7 +449,7 @@ export const SCENARIOS = [
       const list = await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards")).length ? true : null`, "the unknown keyboard", 40000);
       h.check(list === true, "the unknown keyboard is caught");
       await h.until(`!!document.querySelector('[data-catch-card="unknown"]')`, "the We don't know this keyboard yet card");
-      h.check(true, "the card offers Send details");
+      h.check(true, "the card offers Send keyboard details");
       const known = await h.invoke("keyboards");
       h.check(known.length === 0, "nothing is offered as a supported keyboard");
     },
@@ -461,6 +498,64 @@ export const SCENARIOS = [
       await h.invoke("keyboard_unchoose", { model: pick.modelId });
       await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards")).length === 1 || null`, "the question again", 20000);
       h.check(true, "taken back, it is asked about again");
+    },
+  },
+  {
+    // Another keyboard's 2.4 GHz receiver and no cable, on the ids and the
+    // name AULA and EPOMAKER give it: the card with the steps, the three
+    // things to try, a report that asks for the model, and "Keyboard found"
+    // once the cable is in.
+    name: "receiver-cable",
+    sim: "aa-mk87",
+    env: { KEYMOTION_SIM_FAULTS: "unplugged", KEYMOTION_SIM_RECEIVER: "2.4G Dongle" },
+    short: true,
+    async run(h) {
+      const tap = tapper(h);
+      const list = await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards"))[0] ?? null`, "the receiver", 40000);
+      h.check(list.receiver && list.id === "05AC:024F:usb" && list.receiverOf === null, "the receiver is known by its channels");
+      await h.until(`!!document.querySelector('[data-catch-card="receiver"] [data-connect-part="steps"]')`, "the receiver's card");
+      h.check(await h.page(`return !document.querySelector("[data-catch-send]");`), "it asks for the cable, not for details");
+      await tap("[data-connect-stuck]");
+      await h.until(`document.querySelectorAll('[data-connect-part="stuck"] ol > li').length === 3`, "the three things to try");
+      await tap("[data-catch-send]");
+      await h.until(`!!document.querySelector("[data-report-model]")`, "the question which keyboard it is");
+      const next = `document.querySelector("[data-report-next]").disabled`;
+      h.check((await h.page(`return document.querySelector("[data-report-model]").value;`)) === "" && (await h.page(`return ${next};`)), "nothing goes without the model's name");
+      await typeInto(h, "[data-report-model]", "MK87");
+      await h.until(`!${next}`, "Next, once the model is written");
+      await tap("[data-report-next]");
+      await h.until(`/Keyboard name \\(from the user\\): MK87/.test(document.querySelector("[data-report-text]")?.textContent ?? "")`, "the model in what would be sent");
+      h.check(await h.page(`return /looks like a 2.4 GHz receiver/.test(document.querySelector("[data-report-text]").textContent);`), "with the receiver's details");
+      await h.page(`document.querySelector("[data-report-dialog] .dlg-foot button").click(); return true;`);
+      await h.until(`!document.querySelector("[data-report-dialog]")`, "the report window closed");
+      await tap("[data-connect-back]");
+      await h.until(`!!document.querySelector('[data-connect-part="steps"]')`, "the steps again");
+
+      await h.invoke("sim_radio", { cable: true, bluetooth: null });
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb") ?? null`, "the keyboard on its cable", 20000);
+      await h.until(`!!document.querySelector("[data-overview-keyboard]")`, "its Overview, by itself");
+      const found = await h.until(`document.querySelector('[data-infobar="keyboard-found"]')?.innerText ?? null`, "the line that it was found");
+      h.check(found.includes(kb.modelName), `the page says so (${found})`);
+      await tap("[data-found-close]");
+      await h.until(`!document.querySelector('[data-infobar="keyboard-found"]')`, "the line closed");
+      h.check((await h.invoke("unsupported_keyboards")).length === 1, "the receiver stays plugged in, and nobody mentions it");
+    },
+  },
+  {
+    // The same, but the keyboard that comes is one Keymotion doesn't know:
+    // its own card, and the receiver is one line.
+    name: "receiver-unknown",
+    sim: "aa-unknown",
+    env: { KEYMOTION_SIM_FAULTS: "unplugged", KEYMOTION_SIM_RECEIVER: "2.4G Dongle" },
+    short: true,
+    async run(h) {
+      await h.until(`!!document.querySelector('[data-catch-card="receiver"]')`, "the receiver's card", 40000);
+      await h.invoke("sim_radio", { cable: true, bluetooth: null });
+      await h.until(`!!document.querySelector('[data-catch-card="unknown"]')`, "the keyboard's own card", 20000);
+      h.check(await h.page(`return !!document.querySelector("[data-receiver-too]") && !document.querySelector("[data-connect]");`), "the receiver is one line, and no cable is asked for");
+      // Its label: a narrow window shows only the icon.
+      const pane = await h.page(`return document.querySelector("[data-device-status] [aria-label], [data-device-status][aria-label]").getAttribute("aria-label");`);
+      h.check(pane.includes("AJAZZ TEST BOARD"), `the pane on the left names the keyboard, not the receiver (${pane})`);
     },
   },
   {

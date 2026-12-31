@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { KeyboardView } from "../components/KeyboardView";
+import { KeyboardFound, KnownKeyboardSteps, StepsToggle } from "../components/ConnectNotes";
 import { KeyboardNotices } from "../components/KeyboardNotices";
 import { TrialCard } from "../components/TestGuide";
 import { FamilyNote } from "../components/FamilyNote";
@@ -194,6 +195,8 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   const charge = useChargeState(kb, live ? mirror : null, covered);
   const specs = useSpecs(kb);
   const invited = useGuideInvite();
+  // The steps to the cable, for a keyboard on another connection.
+  const [steps, setSteps] = useState(false);
   // On the cable, a keyboard that reports its battery ("AA") gives its own
   // reading; otherwise the level is the last Bluetooth one.
   const ownReading = usb && kb.batteryOverUsb;
@@ -215,6 +218,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   return (
     <div className="flex flex-col" data-overview>
       <h1 className="page-title mb-5">{t("nav.overview")}</h1>
+      <KeyboardFound kb={kb} className="mb-5" />
 
       {/* The glass strip, then the keyboard as it is lit right now: the
           whole width as far as the keys grow, so their letters and numbers
@@ -307,12 +311,14 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
           icon={receiver ? <Radio size={20} strokeWidth={1.6} /> : <Usb size={20} strokeWidth={1.6} />}
           title={t(receiver ? "overview.receiver.title" : "overview.unlock.title")}
           data={receiver ? "receiver" : "usb"}
+          actions={<StepsToggle open={steps} onToggle={() => setSteps((s) => !s)} />}
         >
           <span className="block max-w-[80ch]" data-overview-unlock={receiver ? "receiver" : "usb"}>
             {t(receiver ? (kb.link ? connectionSummary(kb) : "overview.receiver.body") : "overview.unlock.body")}
           </span>
         </InfoBar>
       )}
+      {!usb && steps && <KnownKeyboardSteps kb={kb} />}
 
       {/* One row for each thing the app does. */}
       <div className="mt-6">

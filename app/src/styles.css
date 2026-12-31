@@ -832,6 +832,228 @@ select option {
 }
 
 /* ------------------------------------------------------------------
+   The way to the cable (ConnectGuide): two steps side by side, or the
+   three things to try under each other. The pictures move by `data-frame`
+   (lib/connectRules.ts `beat`): 0 unplugged, 1 the cable in, 2 the switch
+   on USB.
+   ------------------------------------------------------------------ */
+.cn {
+  /* Where the drawn switch comes from: 2.4G, or BT for a keyboard over
+     Bluetooth. */
+  --from: -38px;
+  container-type: inline-size;
+  padding: 22px 22px 18px;
+}
+.cn[data-from="bluetooth"] {
+  --from: 38px;
+}
+.cn-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--signal) 15%, transparent);
+  color: var(--signal);
+}
+.cn-title {
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 25px;
+  font-weight: 600;
+  text-wrap: balance;
+  outline: none;
+}
+.cn-steps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 18px;
+}
+.cn-steps:first-child,
+.cn-tries:first-child {
+  margin-top: 0;
+}
+.cn-steps > li {
+  min-width: 0;
+}
+.cn-pic {
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--plate);
+  box-shadow: 0 0 0 1px var(--line);
+  transition: box-shadow 0.25s;
+}
+.cn-text {
+  display: flex;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 19px;
+  text-wrap: pretty;
+}
+.cn-steps .cn-text {
+  margin-top: 11px;
+}
+.cn-num {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--subtle-sel);
+  font-size: 12px;
+  font-weight: 600;
+  transition:
+    background-color 0.25s,
+    color 0.25s;
+}
+.cn-steps > li[data-now] .cn-pic {
+  box-shadow: 0 0 0 2px var(--signal);
+}
+.cn-steps > li[data-now] .cn-num {
+  background: var(--signal);
+  color: var(--signal-ink);
+}
+.cn-tries {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 18px;
+}
+.cn-tries > li {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+}
+.cn-tries .cn-text {
+  font-size: 13.5px;
+  line-height: 20px;
+}
+.cn-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 18px;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+}
+@container (max-width: 520px) {
+  .cn-steps {
+    grid-template-columns: 1fr;
+  }
+  .cn-tries > li {
+    grid-template-columns: 104px minmax(0, 1fr);
+    gap: 13px;
+  }
+}
+/* Keymotion is watching for the keyboard. */
+.cn-dot {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--signal);
+}
+.cn-dot::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--signal);
+  content: "";
+  animation: cn-ping 1.8s ease-out infinite;
+}
+@keyframes cn-ping {
+  from {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(3);
+  }
+}
+.cn-plug {
+  transition: transform 0.55s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+.cn-thumb {
+  transition:
+    transform 0.45s cubic-bezier(0.3, 0.9, 0.3, 1),
+    fill 0.3s;
+}
+.cn-usb {
+  transition: fill 0.3s;
+}
+[data-frame="0"] .cn-plug {
+  transform: translateY(-20px);
+}
+[data-frame="0"] .cn-thumb,
+[data-frame="1"] .cn-thumb {
+  transform: translateX(var(--from));
+  fill: #cfccc5;
+}
+[data-frame="0"] .cn-usb,
+[data-frame="1"] .cn-usb {
+  fill: #a9a59e;
+}
+/* What to try: a few rounds, then at rest as it should be. */
+.cn-slide .cn-thumb {
+  animation: cn-slide 3.6s cubic-bezier(0.5, 0, 0.3, 1) 4;
+}
+@keyframes cn-slide {
+  0%,
+  22% {
+    transform: translateX(var(--from));
+    fill: #fcb34d;
+  }
+  42%,
+  100% {
+    transform: none;
+    fill: #ff9a55;
+  }
+}
+.cn-port {
+  transform: translate(0, 30px);
+  animation: cn-port 3.6s cubic-bezier(0.5, 0, 0.3, 1) 4;
+}
+@keyframes cn-port {
+  0%,
+  18% {
+    transform: translate(0, 0);
+  }
+  30% {
+    transform: translate(-14px, 0);
+  }
+  44% {
+    transform: translate(-14px, 30px);
+  }
+  56%,
+  100% {
+    transform: translate(0, 30px);
+  }
+}
+.cn-found {
+  animation: cn-found 0.3s ease-out;
+}
+@keyframes cn-found {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cn-found,
+  .cn *,
+  .cn *::after {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------------------------
    Command bar (Windows' CommandBar): one row of commands with icons, the
    main one in the accent colour, a separator between groups.
    ------------------------------------------------------------------ */

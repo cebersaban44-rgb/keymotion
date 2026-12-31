@@ -39,6 +39,8 @@
 //!   ([`user_path`]): read, added to, taken from, nothing else changed.
 //! * The name a USB device gave Windows when it was plugged in
 //!   ([`usb_name`]), for a keyboard that does not answer when asked.
+//! * Where a key sits on the user's keyboard layout ([`layout`]), for the
+//!   ready-made shortcuts of the key mapping.
 //! * Whether a file `keymotion-cli` is asked to read stays on this computer
 //!   ([`local`]): what a drive letter stands for, what kind of link a
 //!   folder is, without following it or reaching the network.
@@ -54,6 +56,7 @@ pub mod foreground;
 pub mod games;
 pub mod held;
 pub mod icon;
+pub mod layout;
 pub mod local;
 pub mod loopback;
 pub mod os;

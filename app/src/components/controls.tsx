@@ -458,7 +458,7 @@ export function InfoBar({
   const Icon = TONE_ICON[tone];
   return (
     <div className={`infobar ${floating ? "floating sticky bottom-4 z-20" : ""} ${className}`} data-tone={tone} data-infobar={data}>
-      <span className={`flex shrink-0 self-start pt-0.5 ${TONE_COLOR[tone]}`} aria-hidden>
+      <span className={`flex shrink-0 ${children ? "self-start pt-0.5" : ""} ${TONE_COLOR[tone]}`} aria-hidden>
         {icon ?? <Icon size={20} strokeWidth={1.6} />}
       </span>
       <div className="flex min-w-0 flex-1 flex-col" role={live ? (tone === "error" ? "alert" : "status") : undefined}>
