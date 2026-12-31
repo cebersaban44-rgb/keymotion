@@ -4,7 +4,7 @@
 // uses stand-ins for the backend so the UI can be designed and tested
 // (`?mock=usb|bluetooth|bt-away|dongle|none`, `?mock=dongle&link=answering|silent|checking`, `?failSettings`, `?fw=`, `?clock=wait`, `?reset=`, `?failPart=`,
 // `?unsupported`, `?unsupported=receiver`, `?mock=newfw|old-8009`, `?mock=aa769&aa=…` (the AK980 PRO on 3.01),
-// `?mock=aa8802&aa=…` (the AK980 V2 PRO on 1.29), `?crash`, `mock-close-requested`, `?inbox=new|reply|empty`, `?inboxFail[=busy|closed|other|many|refused]`; lib/screen.ts, live.ts,
+// `?mock=aa8802&aa=…` (the AK980 V2 PRO on 1.29), `?mock=listed&board=<id>` (any keyboard Keymotion knows: lib/mockBoard.ts), `?crash`, `mock-close-requested`, `?inbox=new|reply|empty`, `?inboxFail[=busy|closed|other|many|refused]`; lib/screen.ts, live.ts,
 // pomodoro.ts, calendar.ts, reminders.ts and gauges.ts have their own). Every mock branch is guarded
 // by `import.meta.env.DEV`, written out at the guard itself: Vite replaces
 // it with `false` in a production build, so the mock code and its switches
@@ -73,6 +73,7 @@ import f75Geometry from "../bindings/geometry-aula-f75-max.json";
 import v2ProGeometry from "../bindings/geometry-ajazz-ak980-v2-pro.json";
 import mockKeymapCatalog from "../bindings/keymap-catalog.json";
 import mockCatalog from "../bindings/lighting-catalog.json";
+import type { MockBoard } from "./mockBoard";
 import { looksLikeReceiver } from "./newFirmware";
 import { FF13_LIMITS } from "./offline";
 
@@ -107,7 +108,12 @@ export function listen<T>(event: EventName, handler: EventCallback<T>): Promise<
 const EVENT_KEYBOARDS_CHANGED = "keyboards-changed";
 
 export async function getKeyboards(): Promise<KeyboardInfo[]> {
-  if (import.meta.env.DEV && !inTauri) return mockKeyboards();
+  if (import.meta.env.DEV && !inTauri) {
+    const q = new URLSearchParams(location.search);
+    const id = q.get("mock") === "listed" ? q.get("board") : null;
+    if (id) mockBoard ??= await (await import("./mockBoard")).loadBoard(id);
+    return mockKeyboards();
+  }
   return invoke<KeyboardInfo[]>("keyboards");
 }
 
@@ -417,27 +423,58 @@ export function setLiveFrame(feature: FeatureId, colors: LedColor[] | null, brig
  */
 export function setMirror(enabled: boolean, hint: MirrorHint | null = null, glance = false): Promise<void> {
   if (import.meta.env.DEV && !inTauri) {
-    if (enabled && hint) mockMirrorListener?.(mockMirrorColors(hint));
-    return Promise.resolve();
+    return mockMirror(enabled);
   }
   return serial(() => invoke<void>("set_mirror", { enabled, hint, glance }));
 }
 
 export async function onMirror(cb: (colors: LedColor[]) => void): Promise<UnlistenFn> {
   if (import.meta.env.DEV && !inTauri) {
-    mockMirrorListener = cb;
-    return () => {
-      if (mockMirrorListener === cb) mockMirrorListener = null;
-    };
+    mockMirrorListeners.add(cb);
+    return () => mockMirrorListeners.delete(cb);
   }
   return listen<LedColor[]>("lighting-mirror", (e) => cb(e.payload));
 }
 
-// Browser mock: the mirror reports what was last saved, as the keyboard
-// would (a single-colour effect on every key, a rainbow across the board for
-// the others, a per-key design as saved), so previews and screenshots show
-// lit keys.
-let mockMirrorListener: ((colors: LedColor[]) => void) | null = null;
+// Browser mock: the mirror reports what the keys show, as the keyboard would:
+// a feature's light while one is on them (lib/onKeys.ts says which, the same
+// that the menu names), else what was last saved (a single-colour effect on
+// every key, a rainbow across the board for the others and for a keyboard as
+// it came, a per-key design as saved, nothing for an effect that is dark
+// until a key is pressed), so previews and screenshots show lit keys.
+const mockMirrorListeners = new Set<(colors: LedColor[]) => void>();
+const mockMirrorRun = { turn: 0, timer: 0 };
+/** What the features put on the keys now; null: nothing. */
+let mockOnKeys: () => LedColor[] | null = () => null;
+
+/** Browser preview only: who says what the features put on the keys. */
+export function mockLightsFrom(read: () => LedColor[] | null) {
+  if (import.meta.env.DEV && !inTauri) mockOnKeys = read;
+}
+
+/** About four times a second, as the backend reads it; told when it changed. */
+async function mockMirror(enabled: boolean) {
+  const turn = ++mockMirrorRun.turn;
+  window.clearInterval(mockMirrorRun.timer);
+  if (!enabled) return;
+  const [{ DARK_UNTIL_PRESSED, useLighting }, { mirrorHint }] = await Promise.all([import("./lighting"), import("./mirror")]);
+  if (turn !== mockMirrorRun.turn) return;
+  let last = "";
+  const look = () => {
+    // Read here, not from the hint: an "AA" keyboard gets none.
+    const light = useLighting.getState();
+    const mode = light.appliedEffect?.mode;
+    const saved = mirrorHint(light) ?? { brightness: 5, color: null, keys: null };
+    const shown = mockMirrorColors(mode === 0 || (mode !== undefined && DARK_UNTIL_PRESSED.has(mode)) ? { ...saved, brightness: 0 } : saved);
+    const colors = [...new Map([...shown, ...(mockOnKeys() ?? [])].map((c) => [c.led, c])).values()];
+    const now = JSON.stringify(colors);
+    if (now === last) return;
+    last = now;
+    mockMirrorListeners.forEach((cb) => cb(colors));
+  };
+  look();
+  mockMirrorRun.timer = window.setInterval(look, 250);
+}
 
 function mockMirrorColors(hint: MirrorHint): LedColor[] {
   const scale = Math.max(0, Math.min(5, hint.brightness)) / 5;
@@ -448,14 +485,14 @@ function mockMirrorColors(hint: MirrorHint): LedColor[] {
     b: Math.round(c.b * scale),
   });
   if (hint.keys) return hint.keys.map(dim);
-  const keys = ak980Geometry.keys;
+  const { keys, width } = mockKeyboards()[0]?.geometry ?? (ak980Geometry as GeometryInfo);
   if (hint.color) {
     const n = Number.parseInt(hint.color.slice(1), 16);
     return keys.map((k) => dim({ led: k.led, r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 }));
   }
   return keys.map((k) => {
     // Hue by position, full saturation: the rainbow most effects start with.
-    const h = ((k.x / ak980Geometry.width) * 360) % 360;
+    const h = ((k.x / width) * 360) % 360;
     const f = (o: number) => {
       const t = (o + h / 60) % 6;
       return Math.round(255 * (1 - Math.max(0, Math.min(1, Math.min(t, 4 - t)))));
@@ -1788,9 +1825,13 @@ export const MOCK_AA = {
 } satisfies Record<string, MockAa>;
 
 /** Browser preview only: the stand-in "AA" keyboard the address asks for
- *  (`?mock=aa769`, `?mock=aa8802`), if any. */
+ *  (`?mock=aa769`, `?mock=aa8802`, a `&board=` of that family), if any. */
 export function mockAa(): MockAa | null {
   if (!import.meta.env.DEV || inTauri || typeof location === "undefined") return null;
+  if (mockBoard?.protocol === "ajazz-aa") {
+    const { id, name, product, pid } = mockBoard;
+    return { modelId: id, name, product, pid, release: "0110", firmware: "1.10", productCode: 0, wireless: false, ak980Body: false, topKey: 0xff };
+  }
   const mode = new URLSearchParams(location.search).get("mock") ?? "";
   return Object.hasOwn(MOCK_AA, mode) ? MOCK_AA[mode as keyof typeof MOCK_AA] : null;
 }
@@ -1846,9 +1887,9 @@ function mockEmitKeyboards() {
  *  (catch.rs `trial_info`, `feature_states`). */
 function withTrial(kb: KeyboardInfo): KeyboardInfo {
   const standing: TrialInfo["standing"] | null =
-    kb.connection !== "usb"
+    kb.connection !== "usb" || (mockBoard && !new URLSearchParams(location.search).has("untried"))
       ? null
-      : kb.modelId === "ajazz-ak980-v2-pro" || !kb.geometry
+      : mockBoard || kb.modelId === "ajazz-ak980-v2-pro" || !kb.geometry
         ? "untested"
         : kb.protocol === "ajazz-aa" || (kb.firmware !== null && kb.firmware !== "1.06")
           ? "new-firmware"
@@ -1892,7 +1933,48 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
 
 /** Browser-only stand-in mirroring what the hardware reported on 2026-11-10. */
 function mockKeyboards(): KeyboardInfo[] {
-  return mockKeyboardsBare().map(withTrial);
+  return mockKeyboardsBare().map(withBoard).map(withTrial);
+}
+
+/** `?mock=listed&board=<id>`: any keyboard of the makers' list
+ *  (crates/kb-devices/boards.json) or with a model file, as `loadBoard`
+ *  read it: with its own name, keys, screen and knob, its owner done with
+ *  the test guide (`&untried`: a keyboard nobody tried, before the guide).
+ *  The other switches of `?mock=listed` go on top. */
+let mockBoard: MockBoard | null = null;
+
+function withBoard(kb: KeyboardInfo): KeyboardInfo {
+  const b = mockBoard;
+  if (!b) return kb;
+  const q = new URLSearchParams(location.search);
+  const without: string[] = [...(q.has("noscreen") ? ["screen", "clock"] : []), ...(q.has("unlit") ? ["lighting", "per-key-rgb"] : [])];
+  const features = kb.features.filter((f) => (f === "battery" || b.features.includes(f)) && !without.includes(f));
+  const screen = kb.screen && b.screen && !q.has("noscreen") ? { ...(q.has("panel") ? kb.screen : b.screen), verified: false } : null;
+  const recordId = b.protocol === "ajazz-aa" ? `${b.id}.aa` : b.id;
+  return {
+    ...kb,
+    key: `${recordId}:Usb`,
+    modelId: b.id,
+    recordId,
+    modelName: b.name,
+    product: b.product,
+    firmware: b.firmware,
+    vendor: b.vendor,
+    layout: b.layout,
+    keyCount: b.geometry.keys.length,
+    hasKnob: b.hasKnob,
+    hasSideLight: false,
+    byChoice: b.byChoice,
+    magnetic: b.magnetic || kb.magnetic,
+    screen,
+    limits: { ...kb.limits, screen: { ...kb.limits.screen, maxFrames: screen ? Math.min(b.maxFrames, kb.limits.screen.maxFrames) : kb.limits.screen.maxFrames, provenFrames: 0 } },
+    features,
+    modes: [{ connection: "usb", features, verified: false }],
+    // Not in the list: nothing is said about its last key.
+    topKey: undefined,
+    topMedia: undefined,
+    geometry: b.geometry,
+  };
 }
 
 /** `?mock=listed&nofrow`: a small keyboard's layout, what is left under the

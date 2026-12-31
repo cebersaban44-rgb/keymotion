@@ -145,6 +145,7 @@ CI (`.github/workflows/ci.yml`), `develop` ya da `main`'e açılan her PR'da, bu
 | Sürüm betiklerinin testleri | `node --test "tools/release/*.test.mjs"` |
 | `main`'e açılan ve henüz etiketi olmayan bir sürüm getiren PR'ın sürüm metinleri yazılmış: değişiklik listeleri, sürüm notları, Store'un "Yenilikler" metni (`beta/*` dalında: betanın değişiklik listesi bölümleri) | `node tools/release/check-release.mjs` |
 | TypeScript tip denetimi ve arayüzün derlenmesi | `pnpm --dir app build` |
+| Derlenen arayüzde tarayıcıdaki sahte arka uçtan hiçbir şey yok | `node tools/check-stand-in.mjs` (derlemeden sonra) |
 | Tek bir uyarının bile kırmızı yaptığı ESLint | `pnpm --dir app lint` |
 | rustfmt | `cargo fmt --all -- --check` |
 | Uyarıları hata sayan Clippy | `cargo clippy --workspace --all-targets -- -D warnings` |
@@ -160,6 +161,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 pnpm --dir app build
+node tools/check-stand-in.mjs
 pnpm --dir app lint
 node tools/check-text.mjs
 node tools/check-vendor-files.mjs
