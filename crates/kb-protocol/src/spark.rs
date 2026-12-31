@@ -63,7 +63,7 @@ pub fn cell(row: u8, col: u8) -> Option<u8> {
 
 /// The row and column of `cell`.
 pub fn row_col(cell: u8) -> Option<(u8, u8)> {
-    (usize::from(cell) < CELLS).then(|| (cell / COLS, cell % COLS))
+    (usize::from(cell) < CELLS).then_some((cell / COLS, cell % COLS))
 }
 
 /// Which of the two sets of key layers.
