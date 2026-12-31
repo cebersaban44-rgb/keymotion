@@ -24,7 +24,7 @@ import { useApp } from "../lib/store";
 import { useFocusOnMount } from "../lib/focus";
 
 /** An AK980 PRO on an AJAZZ firmware Keymotion doesn't know yet: what it
- *  is, without alarm, and that nothing is sent to it. "Send details"
+ *  is, without alarm, and that nothing is sent to it. "Send keyboard details"
  *  sends its details, which help add it. */
 function NewFirmwareCard({ k, version }: { k: UnsupportedKeyboard; version: string | null }) {
   const t = useT();

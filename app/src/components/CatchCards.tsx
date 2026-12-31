@@ -7,7 +7,7 @@
 // have its identity read, only when the user asks
 // ("Read its identity": one read, nothing changes on it, Konu 3.4); what it
 // said goes with the details, in plain words here and in full in the
-// report. "Send details" opens the report window; "Not now" puts the card
+// report. "Send keyboard details" opens the report window; "Not now" puts the card
 // away for this model and firmware, and a dot beside the Overview brings it
 // back (Sidebar).
 

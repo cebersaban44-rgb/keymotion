@@ -67,6 +67,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
   const [page, setPage] = useState<PageId | "other">(currentPage);
   const [often, setOften] = useState<(typeof OFTEN)[number] | null>(null);
   const [model, setModel] = useState(request.model ?? "");
+  const noModel = !!request.askModel && !model.trim();
   // The connected keyboard, so a report from Settings still says which one
   // (the issue's title and grouping use it).
   const active = useActiveKeyboard();
@@ -276,9 +277,14 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
                   autoFocus
                   autoComplete="off"
                   aria-required={request.askModel}
+                  aria-describedby="report-model-hint"
                   data-report-model
                 />
-                <span className="text-[12px] text-ink-3">{t(request.askModel ? "report.kb.model.hint" : "report.kb.name.hint")}</span>
+                <span id="report-model-hint" className="text-[12px] text-ink-3">
+                  {t(request.askModel ? "report.kb.model.hint" : "report.kb.name.hint")}
+                  {/* Why Next is off. */}
+                  {noModel && <span className="block text-ink-2">{t("report.kb.model.missing")}</span>}
+                </span>
               </label>
               <div className="flex flex-col gap-1.5 text-[13px]">
                 {t("report.kb.wants")}
@@ -499,7 +505,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
                 type="button"
                 className="btn-primary justify-center"
                 onClick={forward}
-                disabled={(step === 1 && !!request.askModel && !model.trim()) || (step === 2 && body === null)}
+                disabled={(step === 1 && noModel) || (step === 2 && body === null)}
                 data-report-next
               >
                 {step === 3 ? t("report.send.worker") : t("report.next")}

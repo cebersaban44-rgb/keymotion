@@ -365,7 +365,7 @@ export const SCENARIOS = [
       const list = await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards")).length ? true : null`, "the unknown keyboard", 40000);
       h.check(list === true, "the unknown keyboard is caught");
       await h.until(`!!document.querySelector('[data-catch-card="unknown"]')`, "the We don't know this keyboard yet card");
-      h.check(true, "the card offers Send details");
+      h.check(true, "the card offers Send keyboard details");
       const known = await h.invoke("keyboards");
       h.check(known.length === 0, "nothing is offered as a supported keyboard");
     },
