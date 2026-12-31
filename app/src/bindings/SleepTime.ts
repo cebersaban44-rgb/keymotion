@@ -2,6 +2,8 @@
 
 /**
  * How long the keyboard waits without a key press before it sleeps (the
- * settings page, `04 17`).
+ * settings page, `04 17`): one of the four values the page takes. The
+ * minutes are the AK980 PRO's and nearly every other's; what a keyboard's
+ * own are is in [`SettingsOffer`].
  */
 export type SleepTime = "never" | "1min" | "5min" | "30min";

@@ -138,6 +138,7 @@ fn make(board: Board<'_>) -> Option<Model> {
             display_usage_page: None,
             ble_name_prefix: None,
             capabilities,
+            settings: None,
             one_color: false,
             level_max: None,
             no_effects: Vec::new(),

@@ -81,7 +81,7 @@ pub fn app_capabilities(model: &Model, kind: ConnectionKind) -> Vec<Capability> 
 ///
 /// - USB: the command and screen channels. Keyboard options (the settings
 ///   page `04 17`: sleep, key response, key locks) only in the "04 xx"
-///   family, where they were measured. The "04 xx" firmware has no battery
+///   family, on the keyboards whose maker's program builds that page. The "04 xx" firmware has no battery
 ///   reading over USB; the "AA" family reports the battery in its device
 ///   information.
 /// - Bluetooth: no vendor channel; only the standard GATT battery service.
@@ -1103,7 +1103,8 @@ mod tests {
         assert!(detect(&[], &[other]).is_empty());
     }
 
-    /// The settings page is offered on the "04 xx" cable only.
+    /// The settings page is offered on the "04 xx" cable only, and only with
+    /// what the maker's program offers there.
     #[test]
     fn keyboard_options_only_on_the_04xx_cable() {
         let models = catalogue().unwrap();
@@ -1114,6 +1115,9 @@ mod tests {
             let (model, mode) = m;
             if !(mode.kind == ConnectionKind::Usb && model.protocol_of(mode) == Protocol::SonixFf13) {
                 assert!(!mode_capabilities(model, mode).contains(&Capability::Options), "{} {:?}", model.id, mode.kind);
+            } else {
+                let offered = mode_capabilities(model, mode).contains(&Capability::Options);
+                assert_eq!(offered, mode.settings.is_some(), "{}", model.id);
             }
         }
     }

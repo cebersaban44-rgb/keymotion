@@ -11,6 +11,7 @@ import type { KeyboardProtocol } from "./KeyboardProtocol";
 import type { ModeInfo } from "./ModeInfo";
 import type { ReceiverLink } from "./ReceiverLink";
 import type { ScreenInfo } from "./ScreenInfo";
+import type { SettingsOffer } from "./SettingsOffer";
 import type { TrialAsk } from "./TrialAsk";
 import type { TrialInfo } from "./TrialInfo";
 
@@ -104,6 +105,10 @@ trial?: TrialInfo,
  * them work: asked about once, after the first save (trial.rs `to_ask`).
  */
 ask?: TrialAsk, 
+/**
+ * Its own settings (sleep time, key response), when it has them.
+ */
+settings?: SettingsOffer, 
 /**
  * Every feature of the registry: usable, or why not (catch.rs
  * `feature_states`; the "reason" code).

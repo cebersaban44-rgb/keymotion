@@ -66,14 +66,18 @@ Over the 2.4 GHz receiver, the card works as over the cable while the keyboard a
 
 ## Keyboard settings
 
-The **Keyboard settings** card holds settings the keyboard keeps itself. They are saved on the keyboard, so they work with Keymotion closed too. Only the AK980 PRO on firmware 1.06 has this card; on other keyboards, Keymotion doesn't change these settings.
+The **Keyboard settings** card holds settings the keyboard keeps itself. They are saved on the keyboard, so they work with Keymotion closed too. Most keyboards that [can't report their settings](/keymotion/help/keyboards/#keyboards-that-report-their-settings) have it, such as the AK980 PRO on firmware 1.06, the AK820 Pro or the AULA F75 Max; on others, Keymotion doesn't change these settings.
 
-- **Sleep**: **Never**, **1 min**, **5 min** or **30 min**. With no key pressed for this long, the keyboard sleeps and its screen goes dark.
-- **Key response time**: **1** to **5**. 1 is the quickest; AJAZZ's default is 2.
+- **Sleep after**: with no key pressed for this long, the keyboard goes to sleep; a key press wakes it. The choices are your keyboard's own, usually **Never**, **1 min**, **5 min** and **30 min**. A keyboard that works on a cable only doesn't have this row.
+- **Key response time**: **1** to **5**. 1 is the quickest. If one press types two letters, try a higher value.
 
-A choice is saved the moment you make it, as in Windows Settings: **Writing to the keyboard…**, then **Saved. The keyboard confirmed it.** The keyboard can't report these settings, so the card shows what this computer saved last. Until then it shows AJAZZ's defaults (5 min, level 2), and says so: every change writes all of them at once. On a firmware version that hasn't been tested with Keymotion, it asks **Untested firmware** first, as before the first save of a session.
+**Not tried on your keyboard yet?** Then the card is locked and says so. **Start the test** opens the [test guide](/keymotion/help/keyboards/#the-test-guide) at its last step. The guide sets the shortest sleep time, asks you to switch the keyboard to wireless and see whether it goes to sleep, and then changes the setting back. It takes a few minutes. After **Worked**, the card is yours to use. On the AK980 PRO with firmware 1.06, where we tried it ourselves, the card is open from the start.
 
-The card can be changed only over the USB cable (if the keyboard has a connection switch, set it to USB). Over 2.4 GHz or Bluetooth it shows what was saved and how to change it. A backup file of Keymotion's data includes the card; restoring it doesn't write to the keyboard.
+A choice is saved the moment you make it, as in Windows Settings: **Writing to the keyboard…**, then **Saved. The keyboard confirmed it.** The keyboard can't report these settings, so the card shows what this computer saved last. Until then it shows the maker's usual values and says that the keyboard may hold others.
+
+Sleep and key response are always written together, and two things you may have set in the maker's own program go back to normal with them: a key you locked there (such as the Windows key) is unlocked, and if you set Fn to stay on after one press, it works while held again.
+
+On a firmware version that hasn't been tested with Keymotion, it asks **Untested firmware** first, as before the first save of a session. The card can be changed only over the USB cable (if the keyboard has a connection switch, set it to USB). Over 2.4 GHz or Bluetooth it shows what was saved and how to change it. A backup file of Keymotion's data includes the card; restoring it doesn't write to the keyboard.
 
 <Aside type="note">
 Without a keyboard, this page shows the welcome page instead. See [First launch](/keymotion/guide/first-launch/).

@@ -30,6 +30,7 @@ import {
   stepsFor,
   stepsOf,
   emptyBook,
+  guideFollows,
   guideOffered,
   inviteShown,
   newlyChecked,
@@ -53,7 +54,7 @@ import {
   type GuideResult,
   type GuideStep,
 } from "./aaGuideRules";
-import { confirmFirmware, exportBackup as backupExport, trialAnswer, trialBringIn, trialTry } from "./ipc";
+import { confirmFirmware, exportBackup as backupExport, trialAnswer, trialBringIn, trialTry, tryKeyboardSettings } from "./ipc";
 import { useKeymap } from "./keymap";
 import { useLighting } from "./lighting";
 import { focusRank, useActiveKeyboard, useApp } from "./store";
@@ -104,6 +105,10 @@ interface GuideStore {
   /** A keyboard without a backup of its own (the "04 xx" family): the
    *  app's backup file was saved from the guide in this session. */
   backupFile: string | null;
+  /** The guide's try of the keyboard's own settings: the sleep time it set,
+   *  in minutes, or `null` for the key response. Kept while the keyboard is
+   *  off the cable, where the sleep time shows. */
+  settingsTry: { minutes: number | null } | null;
 }
 
 export const useGuide = create<GuideStore>(() => ({
@@ -115,6 +120,7 @@ export const useGuide = create<GuideStore>(() => ({
   closedNotice: null,
   attention: 0,
   backupFile: null,
+  settingsTry: null,
 }));
 
 /** Keep and show `book` (and `more` of the store with it). */
@@ -177,12 +183,27 @@ function trialKey(): string | null {
   return kb.trial.key === `${p.modelId}@${p.firmware}` ? kb.trial.key : null;
 }
 
+/** The trial key of the keyboard the answers are about, while it is off the
+ *  cable for its sleep time to be seen. */
+function keyOffTheCable(): string | null {
+  const p = useGuide.getState().progress.keyboard;
+  return useGuide.getState().settingsTry && p ? `${p.modelId}@${p.firmware}` : null;
+}
+
+/** Try the keyboard's own settings: the backend puts aside what was last
+ *  saved and writes a value the user can tell, `minutes` of sleep or the
+ *  slowest key response. It goes back when the step is answered or left. */
+export async function trySettings(minutes: number | null): Promise<void> {
+  await tryKeyboardSettings();
+  useGuide.setState({ settingsTry: { minutes } });
+}
+
 /** `step`'s answer. A step that opens a way of writing also tells the
  *  backend: "Worked" keeps it open on a model nobody tried, anything else
  *  locks it again; the answer is counted while usage data is on. */
 export function answerStep(step: GuideStep, result: GuideResult, how?: FailedHow) {
   update((p) => withResult(p, step, result, how));
-  const key = trialKey();
+  const key = trialKey() ?? (step === "settings" ? keyOffTheCable() : null);
   if (key && unlocks(step)) {
     const answer = result === "failed" ? { result: "failed" as const, how: how ?? "other" } : { result };
     trialAnswer(key, step as UnlockStep, answer).catch((e) => console.error("guide answer not kept", e));
@@ -356,7 +377,7 @@ function bringInBeta(kb: KeyboardInfo) {
  *  on a model nobody tried the step it shows is open for the session. */
 export function useGuideFollow() {
   const kb = useActiveKeyboard();
-  const on = guideOffered(kb) ? kb : null;
+  const on = guideFollows(kb) ? kb : null;
   const onCable = on !== null;
   useEffect(() => {
     if (!onCable && useGuide.getState().laterNow) useGuide.setState({ laterNow: false });
@@ -387,11 +408,14 @@ export function useGuideFollow() {
   }, [trialKeyNow]);
   const at = useGuide((s) => s.progress.at);
   const shownStep = open ? GUIDE_STEPS[at] : undefined;
-  const trying = isUntested && trialKeyNow && shownStep && unlocks(shownStep) ? shownStep : null;
+  // The keyboard's own settings wait for this step wherever it stands.
+  const locked = isUntested || shownStep === "settings";
+  const trying = locked && trialKeyNow && shownStep && unlocks(shownStep) ? shownStep : null;
+  const waits = isUntested || (on?.features.includes("options") ?? false);
   useEffect(() => {
-    if (!trialKeyNow || !isUntested) return;
+    if (!trialKeyNow || !waits) return;
     trialTry(trialKeyNow, trying as UnlockStep | null).catch((e) => console.error("guide step not opened", e));
-  }, [trialKeyNow, isUntested, trying]);
+  }, [trialKeyNow, waits, trying]);
   const facts = checkFacts(kb);
   const key = JSON.stringify(facts?.readBack ?? null);
   useEffect(() => {
