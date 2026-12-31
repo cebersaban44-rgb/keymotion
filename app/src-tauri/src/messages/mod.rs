@@ -33,6 +33,7 @@ pub mod target;
 mod tests;
 pub mod texts;
 
+use crate::notices::Kind;
 use crate::remote::SignedText;
 use crate::usage::client::Reply as HttpReply;
 use doc::{Doc, Message, SurveyKind};
@@ -53,8 +54,11 @@ pub const EVENT_CHANGED: &str = "inbox://changed";
 pub const EVENT_OPEN_PAGE: &str = "open-page";
 /// The inbox page's id.
 pub const PAGE: &str = "inbox";
-/// The app's own address that opens the inbox (a notification's click).
-pub const ADDRESS: &str = "keymotion://inbox";
+/// The app's own address that opens the inbox (a notification's click);
+/// `keymotion://inbox/<id>` opens that message ([`address`]).
+const ADDRESS: &str = "keymotion://inbox";
+/// An id in an address, at most.
+const MAX_ADDRESS_ID: usize = 120;
 
 const FILE: &str = "messages.json";
 const VERSION: u32 = 1;
@@ -62,7 +66,7 @@ const VERSION: u32 = 1;
 const FIRST_FETCH_AFTER: std::time::Duration = std::time::Duration::from_secs(15);
 const FETCH_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
 /// After a fetch that failed (offline, the Worker's 5xx): tried again after
-/// these, then every [`FETCH_EVERY`] again ([`Retry`]).
+/// these, then as usual again ([`Retry`]).
 const RETRY_AFTER: [std::time::Duration; 3] = [
     std::time::Duration::from_secs(2 * 60),
     std::time::Duration::from_secs(10 * 60),
@@ -82,8 +86,6 @@ pub const MAX_COMMENT: usize = 500;
 /// What is written back to a reply, at most (the Worker takes no more).
 pub const MAX_WRITTEN: usize = 1000;
 const REPLY_PREFIX: &str = "reply:";
-/// Notifications about new messages replace each other.
-const NOTICE_TAG: &str = "inbox";
 /// A notification's line: the start of the message.
 const NOTICE_BODY: usize = 150;
 
@@ -249,6 +251,21 @@ pub struct InboxState {
     /// Items shown and not read.
     pub unread: u32,
     pub settings: InboxSettings,
+    /// The unread item whose corner card is next: one the user hasn't had
+    /// on screen yet, as it came while the window was closed (perhaps in an
+    /// earlier run) or together with others. An important notice first,
+    /// else the newest.
+    pub card: Option<InboxNewest>,
+    /// The page opens the inbox (a notification or the tray menu asked):
+    /// told once, to the page's own question (`inbox_state`).
+    pub open: Option<InboxOpen>,
+}
+
+/// The inbox opens, on one message or on the list.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct InboxOpen {
+    pub id: Option<String>,
 }
 
 /// The [`EVENT_CHANGED`] payload.
@@ -256,8 +273,8 @@ pub struct InboxState {
 #[ts(export)]
 pub struct InboxChanged {
     pub unread: u32,
-    /// An item that just arrived, for the card; `null` when only the count
-    /// changed.
+    /// An item that just arrived, for the card (an important notice first,
+    /// else the newest); `null` when only the count changed.
     pub newest: Option<InboxNewest>,
 }
 
@@ -266,6 +283,12 @@ pub struct InboxChanged {
 pub struct InboxNewest {
     pub id: String,
     pub kind: InboxKind,
+}
+
+impl InboxNewest {
+    fn of(item: &InboxItem) -> Self {
+        InboxNewest { id: item.id.clone(), kind: item.kind }
+    }
 }
 
 // ------------------------------------------------------------------- store
@@ -284,6 +307,22 @@ struct Local {
     closed: bool,
     /// What was written back to a reply.
     written: Vec<InboxWritten>,
+    /// It came while nobody saw the corner card: the card is still to show.
+    card_owed: bool,
+    /// Since when it waits to be told as a Windows notification (ms), until
+    /// one was shown or the user knows of it (notices.rs).
+    notice_waits_ms: Option<f64>,
+    /// The tag of the notification that told it: taken back from the
+    /// notification centre once all it told is read.
+    notice_tag: Option<String>,
+}
+
+impl Local {
+    fn set_read(&mut self) {
+        self.read = true;
+        self.card_owed = false;
+        self.notice_waits_ms = None;
+    }
 }
 
 /// A reply to one of this PC's reports, kept here.
@@ -341,11 +380,40 @@ struct Inner {
     doc: Option<Doc>,
     /// The unread count last told to the UI.
     told_unread: Option<u32>,
+    /// Something new came (a list, replies, a keyboard seen, a new version
+    /// of the app): what shows for the first time from it is an arrival,
+    /// whoever looks first ([`Inbox::refresh`]).
+    arriving: bool,
+    /// What the page opens on its next question.
+    open: Option<InboxOpen>,
+    /// Tags of notifications about messages gone meanwhile.
+    gone_tags: Vec<String>,
 }
 
 impl Inner {
     fn lang(&self) -> &str {
         self.stored.lang.as_deref().unwrap_or("en")
+    }
+
+    /// What a Windows notification about `item` is, or `None` when it gets
+    /// none. Only what is meant for this person: a reply, an important
+    /// notice, and what is aimed at a keyboard they asked to hear about
+    /// (its support, a question on it). Announcements, surveys and
+    /// invitations to everyone show in the window only; should they ever be
+    /// told as notifications too, for those who chose that, this is the
+    /// place (with [`Kind::daily`]).
+    fn notice_kind(&self, item: &InboxItem) -> Option<Kind> {
+        let asked_for = || {
+            let m = self.doc.iter().flat_map(|d| &d.messages).find(|m| m.id == item.id);
+            m.and_then(|m| m.target.as_ref()).is_some_and(|t| !t.requested.is_empty())
+        };
+        match item.kind {
+            InboxKind::Reply => Some(Kind::Reply),
+            InboxKind::Alert => Some(Kind::Alert),
+            InboxKind::Support if asked_for() => Some(Kind::Support),
+            InboxKind::Survey if asked_for() => Some(Kind::Question),
+            _ => None,
+        }
     }
 
     /// Whether `id` is a message of the list kept or a reply kept.
@@ -361,8 +429,19 @@ pub struct Change {
     pub payload: InboxChanged,
     /// The count or the newest item changed: the UI and the tray hear it.
     pub tell: bool,
-    /// A Windows notification to show: its title and line.
-    pub notice: Option<(String, String)>,
+}
+
+/// A message to tell as a Windows notification (notices.rs decides when).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Telling {
+    pub id: String,
+    pub kind: Kind,
+    /// Since when it waits (ms).
+    pub since_ms: f64,
+    /// The notification's title when it tells this alone.
+    pub title: &'static str,
+    /// Its line: the start of a reply, another message's title.
+    pub line: String,
 }
 
 /// The inbox (managed by Tauri).
@@ -467,9 +546,11 @@ fn reply_item(r: &ReplyRecord, local: &Local, lang: &str) -> InboxItem {
     }
 }
 
-/// The newest of `items`.
-fn newest_of<'a>(items: impl Iterator<Item = &'a InboxItem>) -> Option<&'a InboxItem> {
-    items.max_by(|a, b| a.published_ms.total_cmp(&b.published_ms))
+/// The one of `items` the corner card shows first: an important notice, else
+/// the newest.
+fn card_of<'a>(items: impl Iterator<Item = &'a InboxItem>) -> Option<&'a InboxItem> {
+    let alert = |i: &InboxItem| i.kind == InboxKind::Alert;
+    items.max_by(|a, b| alert(a).cmp(&alert(b)).then(a.published_ms.total_cmp(&b.published_ms)))
 }
 
 /// The start of `text`: its first paragraph, cut to `max` characters.
@@ -481,6 +562,24 @@ fn snippet(text: &str, max: usize) -> String {
     } else {
         format!("{}…", flat.chars().take(max - 1).collect::<String>())
     }
+}
+
+/// The address that opens message `id`, or the inbox.
+pub fn address(id: Option<&str>) -> String {
+    match id {
+        Some(id) => format!("{ADDRESS}/{id}"),
+        None => ADDRESS.to_string(),
+    }
+}
+
+/// A message's id from an address (anyone can open one): the characters
+/// ids are made of, and no more. Whether there is such a message is asked
+/// later ([`Inbox::ask_open`]).
+pub fn address_id(text: &str) -> Option<String> {
+    let id = text.replace("%3A", ":").replace("%3a", ":");
+    let ok = (1..=MAX_ADDRESS_ID).contains(&id.len())
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | ':'));
+    ok.then_some(id)
 }
 
 /// The app's channel as targeting names it (a development build is a
@@ -517,7 +616,16 @@ impl Inbox {
             key,
             version: version.to_string(),
             channel,
-            inner: Mutex::new(Inner { stored, doc, told_unread: None }),
+            inner: Mutex::new(Inner {
+                stored,
+                doc,
+                told_unread: None,
+                // An update of the app may bring messages meant for it, in
+                // the list kept from before.
+                arriving: true,
+                open: None,
+                gone_tags: Vec::new(),
+            }),
         }
     }
 
@@ -559,6 +667,7 @@ impl Inbox {
         }
         inner.stored.doc = Some(signed);
         inner.doc = Some(doc);
+        inner.arriving = true;
         self.save(&inner);
         true
     }
@@ -607,47 +716,36 @@ impl Inbox {
     }
 
     /// Bring the kept state up to date with what is shown now: items shown
-    /// for the first time are noted (with `arrivals`, the newest of them is
-    /// the card's, and a reply or alert among them the notification's),
-    /// and the state of messages gone from the list or expired is dropped.
+    /// for the first time are noted, and the state of messages gone from the
+    /// list or expired is dropped. With `arrivals`, or after something came
+    /// ([`Inner::arriving`]), the new ones arrived: each is owed its card,
+    /// and those a notification tells wait for it.
     fn refresh(&self, inner: &mut Inner, now_ms: f64, arrivals: bool) -> (Vec<InboxItem>, Change) {
         let items = self.items(inner, now_ms);
-        let mut fresh: Vec<&InboxItem> = Vec::new();
-        let mut changed = false;
-        for item in &items {
+        let arrivals = std::mem::take(&mut inner.arriving) || arrivals;
+        let seen = |inner: &Inner, id: &str| inner.stored.local.get(id).is_some_and(|l| l.first_seen_ms.is_some());
+        let first: Vec<(&InboxItem, Option<Kind>)> =
+            items.iter().filter(|i| !seen(inner, &i.id)).map(|i| (i, inner.notice_kind(i))).collect();
+        let notices = inner.stored.settings.windows_notice;
+        for (item, kind) in &first {
             let l = inner.stored.local.entry(item.id.clone()).or_default();
-            if l.first_seen_ms.is_none() {
-                l.first_seen_ms = Some(now_ms);
-                changed = true;
-                if !item.read {
-                    fresh.push(item);
-                }
+            l.first_seen_ms = Some(now_ms);
+            if arrivals && !item.read {
+                l.card_owed = true;
+                l.notice_waits_ms = kind.filter(|_| notices).map(|_| now_ms);
             }
         }
-        changed |= prune(inner, now_ms);
+        let changed = prune(inner, now_ms) || !first.is_empty();
         if changed {
             self.save(inner);
         }
         let unread = items.iter().filter(|i| !i.read).count() as u32;
-        let newest = if arrivals { newest_of(fresh.iter().copied()) } else { None };
-        let noticed = if arrivals && inner.stored.settings.windows_notice {
-            newest_of(fresh.iter().copied().filter(|i| matches!(i.kind, InboxKind::Reply | InboxKind::Alert)))
-        } else {
-            None
-        };
-        let lang = inner.lang();
-        let notice = noticed.map(|i| match i.kind {
-            InboxKind::Reply => {
-                let title = if i.asks { Text::NoticeAsk } else { Text::NoticeReply };
-                (texts::text(lang, title).to_string(), snippet(&i.body, NOTICE_BODY))
-            }
-            _ => (texts::text(lang, Text::NoticeNew).to_string(), snippet(&i.title, NOTICE_BODY)),
-        });
+        let fresh = first.iter().map(|(i, _)| *i).filter(|i| arrivals && !i.read);
+        let newest = card_of(fresh);
         let tell = inner.told_unread != Some(unread) || newest.is_some();
         inner.told_unread = Some(unread);
-        let payload = InboxChanged { unread, newest: newest.map(|i| InboxNewest { id: i.id.clone(), kind: i.kind }) };
-        let change = Change { payload, tell, notice };
-        (items, change)
+        let payload = InboxChanged { unread, newest: newest.map(InboxNewest::of) };
+        (items, Change { payload, tell })
     }
 
     /// Check what arrived (the list, replies, a keyboard seen): the change
@@ -663,7 +761,109 @@ impl Inbox {
         let mut inner = self.lock();
         let (items, change) = self.refresh(&mut inner, now_ms, false);
         let settings = inner.stored.settings;
-        (InboxState { unread: change.payload.unread, items, settings }, change)
+        let owed = |i: &&InboxItem| !i.read && inner.stored.local.get(&i.id).is_some_and(|l| l.card_owed);
+        let card = card_of(items.iter().filter(owed)).map(InboxNewest::of);
+        (InboxState { unread: change.payload.unread, items, settings, card, open: None }, change)
+    }
+
+    /// [`Self::state`] for the page's own question: what to open is told
+    /// once.
+    pub fn state_for_page(&self, now_ms: f64) -> (InboxState, Change) {
+        let (state, change) = self.state(now_ms);
+        let open = self.lock().open.take();
+        (InboxState { open, ..state }, change)
+    }
+
+    /// The page opens the inbox on its next question, on message `id` if
+    /// the inbox holds it. The id may come from anywhere (an address):
+    /// opening a message kept here is all it can do.
+    pub fn ask_open(&self, id: Option<&str>, now_ms: f64) {
+        let mut inner = self.lock();
+        let items = self.items(&inner, now_ms);
+        let id = id.filter(|id| items.iter().any(|i| i.id == *id)).map(str::to_string);
+        inner.open = Some(InboxOpen { id });
+    }
+
+    /// The corner card of `id` was on screen: it isn't owed any more.
+    /// `known`: the user closed it, so no notification needs to tell that
+    /// message either. Without an id, the inbox itself is in front, whose
+    /// list shows them all. The other messages' cards still come.
+    pub fn card_seen(&self, id: Option<&str>, known: bool) {
+        let mut inner = self.lock();
+        let mut changed = false;
+        for (_, l) in inner.stored.local.iter_mut().filter(|(k, _)| id.is_none_or(|id| *k == id)) {
+            changed |= std::mem::take(&mut l.card_owed);
+            changed |= known && l.notice_waits_ms.take().is_some();
+        }
+        if changed {
+            self.save(&inner);
+        }
+    }
+
+    // ------------------------------------------- notifications (notices.rs)
+
+    /// The messages waiting to be told as a Windows notification, newest
+    /// first.
+    pub fn to_tell(&self, now_ms: f64) -> Vec<Telling> {
+        let inner = self.lock();
+        if !inner.stored.settings.windows_notice || inner.stored.local.values().all(|l| l.notice_waits_ms.is_none()) {
+            return Vec::new();
+        }
+        let lang = inner.lang();
+        let telling = |i: InboxItem| {
+            let since_ms = inner.stored.local.get(&i.id)?.notice_waits_ms?;
+            let kind = inner.notice_kind(&i)?;
+            let title = match kind {
+                Kind::Reply if !i.asks => Text::NoticeReply,
+                Kind::Reply | Kind::Question => Text::NoticeAsk,
+                Kind::Support => Text::NoticeSupport,
+                _ => Text::NoticeNew,
+            };
+            let line = snippet(if kind == Kind::Reply { &i.body } else { &i.title }, NOTICE_BODY);
+            Some(Telling { id: i.id, kind, since_ms, title: texts::text(lang, title), line })
+        };
+        self.items(&inner, now_ms).into_iter().filter(|i| !i.read).filter_map(telling).collect()
+    }
+
+    /// A notification with `tag` told the messages `ids`.
+    pub fn told(&self, ids: &[String], tag: &str) {
+        let mut inner = self.lock();
+        for id in ids {
+            if let Some(l) = inner.stored.local.get_mut(id) {
+                l.notice_waits_ms = None;
+                l.notice_tag = Some(tag.to_string());
+            }
+        }
+        self.save(&inner);
+    }
+
+    /// The tags of notifications whose messages are all read or gone, each
+    /// told once.
+    pub fn notices_done(&self) -> Vec<String> {
+        let mut inner = self.lock();
+        let mut done = std::mem::take(&mut inner.gone_tags);
+        let open: Vec<String> =
+            inner.stored.local.values().filter(|l| !l.read).filter_map(|l| l.notice_tag.clone()).collect();
+        let mut changed = false;
+        for l in inner.stored.local.values_mut() {
+            if let Some(tag) = l.notice_tag.take_if(|t| !open.contains(t)) {
+                changed = true;
+                if !done.contains(&tag) {
+                    done.push(tag);
+                }
+            }
+        }
+        if changed {
+            self.save(&inner);
+        }
+        done
+    }
+
+    /// The user wants Windows notifications for what is meant for them, and
+    /// the language they read.
+    pub fn notices(&self) -> (bool, String) {
+        let inner = self.lock();
+        (inner.stored.settings.windows_notice, inner.lang().to_string())
     }
 
     /// Items shown and not read (the tray's count).
@@ -680,7 +880,11 @@ impl Inbox {
         }
         let l = inner.stored.local.entry(id.to_string()).or_default();
         if l.read != read {
-            l.read = read;
+            if read {
+                l.set_read();
+            } else {
+                l.read = false;
+            }
             self.save(&inner);
         }
     }
@@ -694,13 +898,17 @@ impl Inbox {
         }
         let l = inner.stored.local.entry(id.to_string()).or_default();
         l.removed = true;
-        l.read = true;
+        l.set_read();
         self.save(&inner);
     }
 
     pub fn set_settings(&self, settings: InboxSettings) -> InboxSettings {
         let mut inner = self.lock();
         inner.stored.settings = settings;
+        if !settings.windows_notice {
+            // Turned on again later, it tells what comes then.
+            inner.stored.local.values_mut().for_each(|l| l.notice_waits_ms = None);
+        }
         self.save(&inner);
         tracing::info!(?settings, "inbox settings");
         settings
@@ -766,7 +974,7 @@ impl Inbox {
                 let mut inner = self.lock();
                 let l = inner.stored.local.entry(id.to_string()).or_default();
                 l.answer = Some(InboxAnswer { options, comment, sent_ms: now_ms });
-                l.read = true;
+                l.set_read();
                 self.save(&inner);
                 tracing::info!(message = %id, "survey answer sent");
                 Ok(())
@@ -820,7 +1028,7 @@ impl Inbox {
                 let mut inner = self.lock();
                 let l = inner.stored.local.entry(id.to_string()).or_default();
                 l.written.push(InboxWritten { text, sent_ms: now_ms });
-                l.read = true;
+                l.set_read();
                 self.save(&inner);
                 tracing::info!(report, "inbox: written back to a reply");
                 Ok(())
@@ -862,6 +1070,7 @@ impl Inbox {
         if added {
             let extra = inner.stored.replies.len().saturating_sub(MAX_REPLIES);
             inner.stored.replies.drain(..extra);
+            inner.arriving = true;
             self.save(&inner);
         }
         added
@@ -876,7 +1085,7 @@ impl Inbox {
         for id in ids {
             let l = inner.stored.local.entry(id).or_default();
             changed |= !l.read;
-            l.read = true;
+            l.set_read();
         }
         if changed {
             self.save(&inner);
@@ -909,6 +1118,7 @@ impl Inbox {
         if added {
             let extra = inner.stored.keyboards.len().saturating_sub(MAX_SEEN);
             inner.stored.keyboards.drain(..extra);
+            inner.arriving = true;
             self.save(&inner);
         }
         added
@@ -937,7 +1147,7 @@ impl Inbox {
         let mut inner = self.lock();
         inner.stored.replies.clear();
         inner.stored.requested.clear();
-        inner.stored.local.retain(|id, _| !id.starts_with(REPLY_PREFIX));
+        drop_local(&mut inner, |id| !id.starts_with(REPLY_PREFIX));
         for l in inner.stored.local.values_mut() {
             l.answer = None;
             l.closed = false;
@@ -950,19 +1160,29 @@ impl Inbox {
 /// Drop the kept state of messages gone from the list or expired, and of
 /// replies no longer kept. Whether anything went.
 fn prune(inner: &mut Inner, now_ms: f64) -> bool {
+    let mut keep: std::collections::BTreeSet<String> = inner.stored.replies.iter().map(ReplyRecord::id).collect();
+    // Without a list (none taken yet), nothing to compare with.
+    let list = inner.doc.is_some();
+    let live = |m: &&Message| m.expires_ms.is_none_or(|e| now_ms < e);
+    keep.extend(inner.doc.iter().flat_map(|d| &d.messages).filter(live).map(|m| m.id.clone()));
+    drop_local(inner, |id| keep.contains(id) || (!list && !id.starts_with(REPLY_PREFIX)))
+}
+
+/// Drop the kept state of the items `keep` says no to; a notification that
+/// told only those goes too ([`Inbox::notices_done`]). Whether anything
+/// went.
+fn drop_local(inner: &mut Inner, keep: impl Fn(&str) -> bool) -> bool {
     let before = inner.stored.local.len();
-    let replies: Vec<String> = inner.stored.replies.iter().map(ReplyRecord::id).collect();
-    let doc = inner.doc.as_ref();
-    inner.stored.local.retain(|id, _| {
-        if id.starts_with(REPLY_PREFIX) {
-            return replies.contains(id);
+    let mut tags = Vec::new();
+    inner.stored.local.retain(|id, l| {
+        let stays = keep(id);
+        if !stays {
+            tags.extend(l.notice_tag.take());
         }
-        match doc {
-            // Without a list (none taken yet), nothing to compare with.
-            None => true,
-            Some(d) => d.messages.iter().any(|m| m.id == *id && m.expires_ms.is_none_or(|e| now_ms < e)),
-        }
+        stays
     });
+    tags.retain(|t| inner.stored.local.values().all(|l| l.notice_tag.as_ref() != Some(t)));
+    inner.gone_tags.extend(tags);
     inner.stored.local.len() != before
 }
 
@@ -985,14 +1205,18 @@ pub fn count(name: &str, id: &str) {
     crate::usage::record(|t| t.note_inbox(name, value));
 }
 
-/// Open the window on the inbox (the tray menu, a notification's click).
-pub fn open_inbox(app: &AppHandle) {
+/// Open the window on the inbox (the tray menu, a notification's click), on
+/// message `id` if there is one.
+pub fn open_inbox(app: &AppHandle, id: Option<&str>) {
+    if let Some(inbox) = app.try_state::<Arc<Inbox>>() {
+        inbox.ask_open(id, now_ms());
+    }
     crate::tray::show_main(app);
     let _ = app.emit(EVENT_OPEN_PAGE, PAGE);
 }
 
-/// Tell the UI and the tray what changed, and show the notification, if
-/// any (not while the window is in front: the card says it there).
+/// Tell the UI and the tray what changed, and the notifications that
+/// something may have come or been read.
 pub fn announce(app: &AppHandle, change: Change) {
     if change.tell {
         if let Err(e) = app.emit(EVENT_CHANGED, &change.payload) {
@@ -1000,29 +1224,7 @@ pub fn announce(app: &AppHandle, change: Change) {
         }
         crate::tray::refresh(app);
     }
-    let Some((title, body)) = change.notice else { return };
-    let in_front = app
-        .get_webview_window("main")
-        .is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
-    if in_front {
-        return;
-    }
-    let app_id = crate::notify::app_id(&app.config().identifier);
-    // The Store build has no `keymotion:` address: Windows starts it by
-    // itself when the notification is clicked.
-    let store = crate::channel::store();
-    std::thread::spawn(move || {
-        let notice = crate::notify::Notice {
-            title: &title,
-            body: &body,
-            open: (!store).then_some(ADDRESS),
-            buttons: Vec::new(),
-            tag: Some(NOTICE_TAG),
-        };
-        if let Err(e) = crate::notify::show_notice(&app_id, &notice) {
-            tracing::warn!("inbox notification not shown: {e}");
-        }
-    });
+    crate::notices::nudge(app);
 }
 
 /// The keyboards connected now, noted for targeting.
@@ -1041,10 +1243,10 @@ fn note_keyboards(app: &AppHandle, inbox: &Inbox) {
     }
 }
 
-/// When the message list is fetched next: every [`FETCH_EVERY`]; after a
-/// fetch that failed, again after each of [`RETRY_AFTER`] in turn, then
-/// every [`FETCH_EVERY`] again (and the tries start over if that one fails
-/// too).
+/// When something is fetched next: every `usual`; after a fetch that
+/// failed, again after each of [`RETRY_AFTER`] in turn, then every `usual`
+/// again (and the tries start over if that one fails too). The message
+/// list, the replies (usage/mod.rs) and the notice list (remote.rs).
 #[derive(Debug, Default)]
 pub struct Retry {
     /// Failed fetches since the last one that reached the Worker, up to
@@ -1055,7 +1257,7 @@ pub struct Retry {
 impl Retry {
     /// How long to wait after a fetch: `failed` when it didn't reach the
     /// Worker or the Worker failed (5xx).
-    pub fn after(&mut self, failed: bool) -> std::time::Duration {
+    pub fn after(&mut self, failed: bool, usual: std::time::Duration) -> std::time::Duration {
         match RETRY_AFTER.get(self.failed).filter(|_| failed) {
             Some(wait) => {
                 self.failed += 1;
@@ -1063,7 +1265,7 @@ impl Retry {
             }
             None => {
                 self.failed = 0;
-                FETCH_EVERY
+                usual
             }
         }
     }
@@ -1118,7 +1320,7 @@ pub fn start(app: &AppHandle, inbox: Arc<Inbox>) {
             note_keyboards(&app, &inbox);
             let failed = fetch(&inbox);
             announce(&app, inbox.arrived(now_ms()));
-            std::thread::sleep(retry.after(failed));
+            std::thread::sleep(retry.after(failed, FETCH_EVERY));
         }
     });
     if let Err(e) = spawned {

@@ -290,6 +290,8 @@ function useTray() {
       noticeInstalledTitle: tNow("notice.update.installed.title"),
       noticeInstalledAuto: tNow("notice.update.installed.auto"),
       noticeWhatsNew: tNow("update.whatsNew"),
+      noticeRequiredTitle: tNow("required.title"),
+      noticeRequiredBody: tNow("required.body"),
       batteryLowTitle: tNow("tray.battery.lowTitle"),
       batteryLowBody: tNow("tray.battery.lowBody"),
       batteryEmptyTitle: tNow("tray.battery.emptyTitle"),

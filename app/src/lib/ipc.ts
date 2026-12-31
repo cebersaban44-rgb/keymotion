@@ -1246,6 +1246,14 @@ export async function inboxSettings(settings: InboxSettings): Promise<InboxSetti
   return invoke<InboxSettings>("inbox_settings", { settings });
 }
 
+/** Message `id`'s card was on screen; without an id, the inbox itself is in
+ *  front. `known`: the user closed the card or has the inbox in front, so no
+ *  Windows notification needs to say it any more. */
+export async function inboxCard(id: string | null, known: boolean): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) return;
+  await invoke("inbox_card", { id, known });
+}
+
 /** A message's button was pressed (counted for usage data while it is on;
  *  nothing waits for it). */
 export function inboxNoteAction(id: string): void {
@@ -1401,7 +1409,7 @@ function mockInboxItem(id: string): InboxItem {
 function mockInboxState(): InboxState {
   const data = mockInboxData();
   const items = data.items.filter((i) => settingsShow(i, data.settings));
-  return structuredClone({ items, unread: items.filter((i) => !i.read).length, settings: data.settings });
+  return structuredClone({ items, unread: items.filter((i) => !i.read).length, settings: data.settings, card: null, open: null });
 }
 
 // ---------------------------------------------------------------- profiles

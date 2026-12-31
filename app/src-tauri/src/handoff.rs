@@ -71,8 +71,9 @@ enum Plan {
     /// Started with Windows while a copy already runs: end quietly (the
     /// single-instance plugin would bring its window forward).
     End,
-    /// Start the Store copy with `args` and end; once it started, remove
-    /// this copy's `Run` value when there is one.
+    /// Start the Store copy with `args` (and the address this copy was
+    /// opened with) and end; once it started, remove this copy's `Run`
+    /// value when there is one.
     HandOver { args: Vec<&'static str>, drop_run_entry: bool },
 }
 
@@ -150,8 +151,12 @@ pub fn before_start() -> bool {
             tracing::info!("started with Windows while Keymotion already runs: nothing more to do");
             true
         }
-        Plan::HandOver { args, drop_run_entry } => {
+        Plan::HandOver { args: pass, drop_run_entry } => {
             keep_log();
+            // A click on this copy's notification, or on one of the Store
+            // copy's that Windows brought here: the Store copy opens it.
+            let address = crate::updates::link(&args).and_then(|l| l.address());
+            let args: Vec<&str> = pass.into_iter().chain(address.as_deref()).collect();
             let aumid = format!("{STORE_FAMILY}!{STORE_APP}");
             match kb_winsys::package::activate(&aumid, &args.join(" ")) {
                 Ok(pid) => {

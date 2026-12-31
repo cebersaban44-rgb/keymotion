@@ -1648,7 +1648,7 @@ export const tr: Messages = {
   "inbox.set.important": "Yalnız önemli",
   "inbox.set.off": "Kapalı",
   "inbox.set.notice": "Windows bildirimi",
-  "inbox.set.notice.hint": "Cevaplar ve önemli uyarılar için.",
+  "inbox.set.notice.hint": "Cevaplar, klavyenizle ilgili haberler ve önemli uyarılar için.",
   "inbox.set.always": "Raporlarınıza gelen cevaplar, desteklenen klavyelerle ilgili haberler ve önemli uyarılar her zaman gelir.",
   "settings.reports": "Raporlarım",
   "settings.reports.hint": "Bu bilgisayardan gönderdiğiniz raporlar ve cevaplarımız.",

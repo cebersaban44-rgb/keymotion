@@ -18,7 +18,7 @@ The app tells the two apart while it runs, by the package identity Windows gives
 | | GitHub (installer, development build) | Microsoft Store |
 |---|---|---|
 | Updates | The app's updater, from GitHub releases: Settings › About › Updates chooses update automatically, let me know or off | The Store. The updater stays off; Settings › About opens the Store's updates page. The app registers with `RegisterApplicationRestart`, so it opens again, hidden, after Windows closes it to install a Store update. |
-| Notification buttons | Open the app's own `keymotion:` addresses (`crates/kb-winsys/src/protocol.rs`), registered per user at start and removed by the uninstaller | No `keymotion:` address; a click starts the app the package's way |
+| Notification buttons | Open the app's own `keymotion:` addresses (`crates/kb-winsys/src/protocol.rs`), registered per user at start and removed by the uninstaller | The same addresses, declared by the package (`uap3:Protocol`). Its notifications name the package, so a click opens the Store copy even where the GitHub copy has registered the scheme too |
 | Start with Windows | A value in the per-user `Run` key, with `--hidden` | The package's startup task (`KeymotionStartup`), also with `--hidden`. If the user turns it off in Windows' settings, only they can turn it on again there; Settings › Background then links to that page. |
 | Notification name and logo | Registered at start under the app id `dev.keymotion` | The package's own |
 | Data folders | `%APPDATA%\dev.keymotion`, `%LOCALAPPDATA%\dev.keymotion` | The same paths, as the app sees them. Where the folders were not there before, Windows keeps them in the package's own folder (`%LOCALAPPDATA%\Packages\<package family>\LocalCache\…`) and removes them with the app; "Open folder" opens that folder. |
@@ -33,7 +33,7 @@ If Keymotion from GitHub was installed before, its folders are already there, an
 
 Left alone, both copies would start with Windows and whichever came first would run: one day the GitHub copy its updater raised, the next day the Store's. So the GitHub copy steps aside once the Store copy is installed (`app/src-tauri/src/handoff.rs`), as Microsoft advises for moving users to a Store-packaged app:
 
-- When the installed GitHub copy starts (the program in the folder its installer recorded, never a development or repository build), it looks for the Store package (`GetPackagesByPackageFamily`). If it is there, it starts the Store copy with `IApplicationActivationManager` and ends.
+- When the installed GitHub copy starts (the program in the folder its installer recorded, never a development or repository build), it looks for the Store package (`GetPackagesByPackageFamily`). If it is there, it starts the Store copy with `IApplicationActivationManager` and ends. An address it was opened with goes along, written anew: `keymotion://inbox/<id>` still opens that message.
 - If the GitHub copy was set to start with Windows, it removes its `Run` value and passes `--take-startup`: the Store copy turns its startup task on, unless the user or a policy turned it off.
 - A start with Windows that finds a copy already running ends quietly, and a second launch with `--hidden` does not bring the window forward.
 - The Store copy's **Settings › About** shows a "GitHub copy" row while the GitHub copy is installed, with a button to Windows' Installed apps, where the user can remove it. The settings stay, as both copies share them, unless **Also delete my settings and saved data** is ticked in the uninstaller.

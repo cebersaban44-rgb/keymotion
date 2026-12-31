@@ -1004,7 +1004,7 @@ fn focus_control(app: &AppHandle, action: PomodoroAction) {
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => show_main(app),
-        "inbox" => crate::messages::open_inbox(app),
+        "inbox" => crate::messages::open_inbox(app, None),
         "update" => {
             if let Some(updates) = app.try_state::<Arc<Updates>>() {
                 updates.open_dialog();

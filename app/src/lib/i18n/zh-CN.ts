@@ -1618,7 +1618,7 @@ export const zhCN: Partial<Messages> = {
   "inbox.set.important": "仅重要",
   "inbox.set.off": "关闭",
   "inbox.set.notice": "Windows 通知",
-  "inbox.set.notice.hint": "用于回复和重要通知。",
+  "inbox.set.notice.hint": "用于回复、你的键盘的消息和重要通知。",
   "inbox.set.always": "报告的回复、键盘支持消息和重要通知总会送达。",
   "settings.reports": "我的报告",
   "settings.reports.hint": "你从这台电脑发送的报告和我们的回复。",

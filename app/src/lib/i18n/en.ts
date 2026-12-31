@@ -1656,7 +1656,7 @@ export const en = {
   "inbox.set.important": "Important only",
   "inbox.set.off": "Off",
   "inbox.set.notice": "Windows notification",
-  "inbox.set.notice.hint": "For replies and important notices.",
+  "inbox.set.notice.hint": "For replies, news about your keyboard and important notices.",
   "inbox.set.always": "Replies to your reports, news about supported keyboards and important notices always come.",
   "settings.reports": "Your reports",
   "settings.reports.hint": "The reports you sent from this computer and our replies.",
