@@ -456,7 +456,7 @@ fn writes_that_keep_failing_wait_for_the_owner() {
     let mut fake = Fake { fail_writes: 8, ..Fake::new() };
     assert_eq!(put_back(&mut fake, &own, false).tries, 9);
     assert_eq!(fake.said.iter().filter(|t| t.contains("5 denemede geri yazılamadı")).count(), 1, "{:?}", fake.said);
-    assert_eq!(fake.written, [own.clone()]);
+    assert_eq!(fake.written, std::slice::from_ref(&own));
     // Leaving from there works too.
     let mut fake = Fake { fail_writes: 100, end_at: Some((2, Heard::Stop)), then: Some(Heard::Stop), ..Fake::new() };
     assert_eq!(put_back(&mut fake, &own, false), Restored { written: false, tries: 5, checked_by_presses: None });
