@@ -141,7 +141,7 @@ export function ConnectGuide({
   };
   const head = stuck ? t("connect.stuck.title") : title;
   return (
-    <section className="cn" data-connect={data} data-connect-part={stuck ? "stuck" : "steps"} aria-labelledby={head ? `connect-${data}` : undefined}>
+    <section className="cn" data-from={from ?? undefined} data-connect={data} data-connect-part={stuck ? "stuck" : "steps"} aria-labelledby={head ? `connect-${data}` : undefined}>
       {head && (
         <div className="flex gap-[15px]">
           <span className="cn-icon" aria-hidden>

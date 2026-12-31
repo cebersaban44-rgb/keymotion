@@ -836,8 +836,14 @@ select option {
    on USB.
    ------------------------------------------------------------------ */
 .cn {
+  /* Where the drawn switch comes from: 2.4G, or BT for a keyboard over
+     Bluetooth. */
+  --from: -38px;
   container-type: inline-size;
   padding: 22px 22px 18px;
+}
+.cn[data-from="bluetooth"] {
+  --from: 38px;
 }
 .cn-icon {
   display: grid;
@@ -984,7 +990,7 @@ select option {
 }
 [data-frame="0"] .cn-thumb,
 [data-frame="1"] .cn-thumb {
-  transform: translateX(-38px);
+  transform: translateX(var(--from));
   fill: #cfccc5;
 }
 [data-frame="0"] .cn-usb,
@@ -998,7 +1004,7 @@ select option {
 @keyframes cn-slide {
   0%,
   22% {
-    transform: translateX(-38px);
+    transform: translateX(var(--from));
     fill: #fcb34d;
   }
   42%,
