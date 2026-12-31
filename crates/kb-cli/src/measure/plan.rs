@@ -84,6 +84,15 @@ impl Link {
             Self::Bluetooth => "Bluetooth",
         }
     }
+
+    /// Where a press came from, and where the switch belongs.
+    fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Cable => ("kablodan", "ortaya (USB)"),
+            Self::Receiver => ("2.4 GHz alıcıdan", "2.4G'ye"),
+            Self::Bluetooth => ("Bluetooth'tan", "BT'ye"),
+        }
+    }
 }
 
 /// Something the owner, the keyboard or Windows did.
@@ -187,6 +196,13 @@ pub struct Restored {
     pub checked_by_presses: Option<bool>,
 }
 
+impl Restored {
+    /// The owner's keys are back: written, and no test code seen since.
+    pub fn back(&self) -> bool {
+        self.written && self.checked_by_presses != Some(false)
+    }
+}
+
 /// One thing the owner was asked to do.
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -205,7 +221,24 @@ pub struct StepRecord {
     pub opened: Option<What>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
+    /// Presses that came by another connection than the one being
+    /// measured (the switch was not moved): the count starts again.
+    pub elsewhere: u32,
     pub events: Vec<Seen>,
+    /// A shortcut names no keyboard: one that belongs to a press from
+    /// elsewhere is told by its time.
+    #[serde(skip)]
+    pub not_before: u64,
+}
+
+/// What an event was in a step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Noted {
+    /// A press of this key.
+    Press(&'static str),
+    /// A press, but by this other connection.
+    Elsewhere(Link),
+    Other,
 }
 
 /// What came of one key.
@@ -290,6 +323,12 @@ impl Tally {
         press
     }
 
+    /// Drop what was counted; the step begins anew.
+    fn start_again(&mut self) {
+        (self.presses, self.releases, self.repeats, self.raw_presses) = (0, 0, 0, 0);
+        (self.longest_hold_ms, self.while_locked, self.held_since) = (0, 0, None);
+    }
+
     fn arrived(&self) -> bool {
         self.presses >= self.asked
     }
@@ -313,6 +352,13 @@ const SETTLED: Duration = Duration::from_millis(900);
 const PATIENCE: Duration = Duration::from_secs(9);
 /// Lines typed before a question is on screen do not answer it.
 const DRAIN: Duration = Duration::from_millis(300);
+/// The registered shortcut and the raw report of one press come this close
+/// together, in either order.
+const SAME_PRESS_MS: u64 = 600;
+/// Failed writes on the way back before the owner is asked to look.
+const TRIES: u32 = 5;
+/// The things the owner is asked to do, the way back included.
+pub const TASKS: u32 = 37;
 /// How many of a step's events the result keeps.
 const KEPT_EVENTS: usize = 400;
 
@@ -320,15 +366,21 @@ const KEPT_EVENTS: usize = 400;
 const TERMINALS: [&str; 6] =
     ["WindowsTerminal.exe", "OpenConsole.exe", "conhost.exe", "cmd.exe", "powershell.exe", "pwsh.exe"];
 
+/// Said before anything is written and when the cable comes out.
+pub const KEEP_OPEN: &str = "Pencereyi kapatmayın; kapanırsa kabloyu takıp geri-yukle.cmd dosyasına çift tıklayın.";
+/// What is asked once the keyboard is on the receiver: five keys, two
+/// looks, and the receiver out and in.
+const RECEIVER_TASKS: u32 = 8;
+
 fn is_skip(line: &str) -> bool {
     matches!(line.trim().to_lowercase().as_str(), "g" | "geç" | "gec")
 }
 
-fn is_yes(line: &str) -> bool {
+pub fn is_yes(line: &str) -> bool {
     matches!(line.trim().to_lowercase().as_str(), "e" | "evet")
 }
 
-fn is_no(line: &str) -> bool {
+pub fn is_no(line: &str) -> bool {
     matches!(line.trim().to_lowercase().as_str(), "h" | "hayır" | "hayir")
 }
 
@@ -341,6 +393,8 @@ pub struct Run<'a, W: World> {
     /// Which of [`LOOKS`] the owner sees on the cable: only those are asked
     /// about again elsewhere.
     seen_on_cable: [bool; 2],
+    /// How many of [`TASKS`] were asked.
+    task: u32,
 }
 
 /// Two things saved over the cable that may or may not show on the other
@@ -349,8 +403,8 @@ pub struct Run<'a, W: World> {
 const LOOKS: [(&str, &str, &str); 2] = [
     (
         "key colours",
-        "\n► Tuşlara bakın: Keymotion'da tek tek seçip klavyeye kaydettiğiniz renkler mi yanıyor? (e/h)",
-        "\n► Tuşlara bakın: kablodayken yanan aynı renkler mi yanıyor? (e/h)",
+        "► Tuşlara bakın: Keymotion'da tek tek seçip klavyeye kaydettiğiniz renkler mi yanıyor? (e/h)",
+        "► Tuşlara bakın: kablodayken yanan aynı renkler mi yanıyor? (e/h)",
     ),
     (
         "screen picture",
@@ -361,7 +415,7 @@ const LOOKS: [(&str, &str, &str); 2] = [
 
 impl<'a, W: World> Run<'a, W> {
     pub fn new(w: &'a mut W, out: &'a mut Outcome) -> Self {
-        Self { w, out, front: String::new(), locked: false, seen_on_cable: [false; 2] }
+        Self { w, out, front: String::new(), locked: false, seen_on_cable: [false; 2], task: 0 }
     }
 
     /// The next event, with what ends the run taken out.
@@ -387,6 +441,12 @@ impl<'a, W: World> Run<'a, W> {
         Ok(())
     }
 
+    /// Put the next thing to do on the screen, with its number.
+    fn ask(&mut self, text: &str) {
+        self.task += 1;
+        self.w.say(&format!("\n[Adım {} / {TASKS}]\n{}", self.task, text));
+    }
+
     fn line(&mut self) -> Go<String> {
         loop {
             if let Some(Heard::Line(l)) = self.hear(LOOK)? {
@@ -398,12 +458,17 @@ impl<'a, W: World> Run<'a, W> {
     /// Wait for Enter; `false` for "skip".
     fn enter(&mut self, text: &str) -> Go<bool> {
         self.drain()?;
-        self.w.say(text);
+        self.ask(text);
         Ok(!is_skip(&self.line()?))
     }
 
-    fn yes_no(&mut self, text: &str) -> Go<bool> {
+    /// A question after something was done (`numbered`: one of its own).
+    fn yes_no(&mut self, text: &str, numbered: bool) -> Go<bool> {
         self.drain()?;
+        if numbered {
+            self.task += 1;
+            self.w.say(&format!("\n[Adım {} / {TASKS}]", self.task));
+        }
         loop {
             self.w.say(text);
             let l = self.line()?;
@@ -418,29 +483,57 @@ impl<'a, W: World> Run<'a, W> {
         self.w.save(&*self.out);
     }
 
-    /// Take an event into a step's record; the key it was a press of.
-    pub fn note(&mut self, step: &mut StepRecord, seen: Seen) -> Option<&'static str> {
-        // By another connection than the one being measured: not counted.
-        let from = match &seen.what {
-            What::Media { from, .. } | What::Key { from, .. } => self.w.link_of(from),
-            _ => None,
+    /// Take an event into a step's record. A press by another connection
+    /// than the one being measured is no answer, neither yes nor no: what
+    /// was counted before it is dropped too, as a shortcut does not say
+    /// which keyboard it came from.
+    pub fn note(&mut self, step: &mut StepRecord, seen: Seen) -> Noted {
+        let ms = seen.ms;
+        let (from, down) = match &seen.what {
+            What::Media { from, codes, .. } => (self.w.link_of(from), codes.as_ref().is_some_and(|c| !c.is_empty())),
+            What::Key { from, down, .. } => (self.w.link_of(from), *down),
+            _ => (None, false),
         };
-        let elsewhere = from.is_some() && step.link.is_some() && from != step.link;
-        let mut pressed = None;
-        if !elsewhere {
+        let other = from.filter(|_| step.link.is_some() && from != step.link);
+        let mut noted = Noted::Other;
+        if let Some(link) = other {
+            // Only a key of the measurement: `take` on a copy tells.
+            let ours = step.keys.iter().any(|t| {
+                let mut t = Tally { held_since: None, ..t.clone() };
+                let raw = t.raw_presses;
+                t.take(&seen, false) || t.raw_presses > raw
+            });
+            if down && ours {
+                step.elsewhere += 1;
+                step.not_before = ms + SAME_PRESS_MS;
+                for t in &mut step.keys {
+                    t.start_again();
+                }
+                noted = Noted::Elsewhere(link);
+            }
+        } else if !(matches!(seen.what, What::Shortcut { .. }) && ms < step.not_before) {
             for t in &mut step.keys {
                 if t.take(&seen, self.locked) {
-                    pressed = Some(t.key);
+                    noted = Noted::Press(t.key);
                 }
             }
         }
-        if pressed.is_some() && !self.front.is_empty() {
+        if matches!(noted, Noted::Press(_)) && !self.front.is_empty() {
             step.in_front.insert(self.front.clone());
         }
         if !matches!(seen.what, What::OtherKey { .. }) && step.events.len() < KEPT_EVENTS {
             step.events.push(seen);
         }
-        pressed
+        noted
+    }
+
+    /// Say that the keyboard is still on `from` while `on` is measured.
+    fn wrong_link(&mut self, from: Link, on: Link) {
+        self.w.say(&format!(
+            "    Basış {} geldi, sayılmadı. Klavyenin arkasındaki anahtarı {} alın, sonra baştan basın.",
+            from.words().0,
+            on.words().1
+        ));
     }
 
     /// Ask for presses of one key (`hold`: one, held) and count them. Ends
@@ -456,18 +549,21 @@ impl<'a, W: World> Run<'a, W> {
             ..Default::default()
         };
         self.drain()?;
-        self.w.say(&if hold {
-            format!("\n► {} tuşunu 2 saniye basılı tutun, sonra bırakın.", key.cap)
+        self.ask(&if hold {
+            format!("► {} tuşunu 2 saniye basılı tutun, sonra bırakın.", key.cap)
         } else {
-            format!("\n► Şimdi {} tuşuna {asked} kez basın.", key.cap)
+            format!("► Şimdi {} tuşuna {asked} kez basın.", key.cap)
         });
         let mut last = self.w.clock();
         let mut asked_again = false;
         loop {
             match self.hear(LOOK)? {
                 Some(Heard::Seen(seen)) => {
-                    if self.note(&mut step, seen).is_some() {
-                        self.w.say(&format!("    {}. basış geldi", step.keys[0].presses));
+                    match self.note(&mut step, seen) {
+                        Noted::Press(_) => self.w.say(&format!("    {}. basış geldi", step.keys[0].presses)),
+                        // Once for a row of them.
+                        Noted::Elsewhere(from) if step.elsewhere % 3 == 1 => self.wrong_link(from, link),
+                        _ => {}
                     }
                     last = self.w.clock();
                 }
@@ -489,6 +585,7 @@ impl<'a, W: World> Run<'a, W> {
             if !asked_again && quiet >= PATIENCE {
                 asked_again = true;
                 let so_far = match t.presses {
+                    0 if step.elsewhere > 0 => format!("{} henüz bir basış gelmedi.", link.words().0),
                     0 => "Hiçbir şey gelmedi.".to_owned(),
                     n => format!("{asked} basıştan {n} tanesi geldi."),
                 };
@@ -504,8 +601,12 @@ impl<'a, W: World> Run<'a, W> {
             let held = format!(", {} ms basılı kaldı, {} tekrar", t.longest_hold_ms, t.repeats);
             let held = if hold { held.as_str() } else { "" };
             format!("    ✓ Geldi: {} basış, {} bırakış{held}.", t.presses, t.releases)
+        } else if t.presses > 0 {
+            format!("    ✗ {asked} basıştan {} tanesi geldi.", t.presses)
         } else if t.raw_presses > 0 {
             format!("    ✗ Tuş geldi ({}), ama Windows kısayolu vermedi.", t.raw_presses)
+        } else if step.elsewhere > 0 {
+            format!("    – Ölçülmedi: basışlar başka bağlantıdan geldi, {} gelen olmadı.", link.words().0)
         } else {
             "    ✗ Gelmedi.".to_owned()
         };
@@ -517,14 +618,18 @@ impl<'a, W: World> Run<'a, W> {
     /// Ask for something done outside this window, and collect until Enter.
     fn watch(&mut self, mut step: StepRecord, text: &str) -> Go<StepRecord> {
         self.drain()?;
-        self.w.say(text);
+        self.ask(text);
         loop {
             match self.hear(LOOK)? {
                 Some(Heard::Seen(seen)) => {
                     if matches!(seen.what, What::Opened { .. } | What::Failed { .. }) {
                         step.opened = Some(seen.what.clone());
                     }
-                    self.note(&mut step, seen);
+                    if let (Noted::Elsewhere(from), Some(on)) = (self.note(&mut step, seen), step.link) {
+                        if step.elsewhere % 3 == 1 {
+                            self.wrong_link(from, on);
+                        }
+                    }
                 }
                 Some(Heard::Line(l)) => {
                     step.skipped = is_skip(&l);
@@ -547,7 +652,11 @@ impl<'a, W: World> Run<'a, W> {
                     0 => String::new(),
                     n => format!(", {n} tanesi ekran kilitliyken"),
                 };
-                self.w.say(&format!("    {}: {} basış geldi{locked}.", key.cap, t.presses));
+                self.w.say(&if step.elsewhere > 0 && t.presses == 0 {
+                    format!("    {}: ölçülmedi, basışlar başka bağlantıdan geldi.", key.cap)
+                } else {
+                    format!("    {}: {} basış geldi{locked}.", key.cap, t.presses)
+                });
             }
         }
         self.keep(step);
@@ -557,14 +666,17 @@ impl<'a, W: World> Run<'a, W> {
     /// M5: open a program for a key, with another program in front.
     fn opens(&mut self, what: &'static str, way: Way, program: &str, key: &TestKey) -> Go<()> {
         let name = if program == "notepad" { "Not Defteri" } else { "Karakter Eşlem" };
+        // Tried again, it is the same thing to do.
+        let task = self.task;
         for last_try in [false, false, true] {
+            self.task = task;
             self.w.ask_probe(&format!("open {} {program}", way.id()));
             let step = StepRecord { measure: "M5", what, keys: vec![Tally::new(key, 1)], ..Default::default() };
             let step = self.watch(
                 step,
                 &format!(
-                    "\n► İnternet tarayıcınızı açın ve sayfanın içine tıklayın. Sonra {} tuşuna bir kez basın.\n  \
-                     {name} açılacak. Sonra bu pencereye dönüp Enter'a basın. (Atlamak için g)",
+                    "► İnternet tarayıcınızı açın ve sayfanın içine tıklayın. Sonra {} tuşuna bir kez basın.\n  \
+                     {name} açılacak. Açılan pencereyi kapatın, sonra buraya dönüp Enter'a basın. (Atlamak için g)",
                     key.cap
                 ),
             )?;
@@ -604,6 +716,7 @@ impl<'a, W: World> Run<'a, W> {
         let leaked = self.yes_no(
             "  Bir şey oldu mu: yazı yazıldı, menü ya da program açıldı, ses değişti? \
              (olduysa e, hiçbir şey olmadıysa h yazıp Enter)",
+            false,
         )?;
         step.answer = Some(if leaked {
             self.w.say("  Hangi tuşta ne oldu? Kısaca yazıp Enter'a basın.");
@@ -645,7 +758,7 @@ impl<'a, W: World> Run<'a, W> {
         self.out.reach.push(Reached { link, top_key, top_media });
         let show = |v: Option<u16>| v.map_or("okunamadı".to_owned(), |v| format!("0x{v:03X}"));
         self.w.say(&format!(
-            "  Klavyenin Windows'a söylediği sınır: tuşlar {}, medya kodları {}.",
+            "  Teknik not, bir şey yapmanız gerekmez: klavyenin Windows'a söylediği sınır, tuşlar {}, medya kodları {}.",
             show(top_key),
             show(top_media)
         ));
@@ -660,9 +773,10 @@ impl<'a, W: World> Run<'a, W> {
         for (i, (what, on_cable, elsewhere)) in LOOKS.into_iter().enumerate() {
             let cable = link == Link::Cable;
             if !cable && !self.seen_on_cable[i] {
+                self.task += 1;
                 continue;
             }
-            let shows = self.yes_no(if cable { on_cable } else { elsewhere })?;
+            let shows = self.yes_no(if cable { on_cable } else { elsewhere }, true)?;
             if cable {
                 self.seen_on_cable[i] = shows;
             }
@@ -674,7 +788,9 @@ impl<'a, W: World> Run<'a, W> {
 
     /// Move the keyboard to `link`; `false`: skipped.
     fn switch_to(&mut self, link: Link, text: &str) -> Go<bool> {
+        let task = self.task;
         loop {
+            self.task = task;
             if !self.enter(text)? {
                 self.w.say("    – Atlandı.");
                 return Ok(false);
@@ -714,7 +830,7 @@ impl<'a, W: World> Run<'a, W> {
             "M4",
             "a full-screen game in front",
             None,
-            "\n► Tam ekran bir oyununuz varsa açın; oyundayken Num + tuşuna 3 kez, Num * tuşuna 3 kez basın.\n  \
+            "► Tam ekran bir oyununuz varsa açın; oyundayken Num + tuşuna 3 kez, Num * tuşuna 3 kez basın.\n  \
              Sonra bu pencereye dönüp Enter'a basın. (Oyun yoksa g yazıp Enter)",
         )?;
 
@@ -730,7 +846,7 @@ impl<'a, W: World> Run<'a, W> {
             "locked",
             None,
             "► Win + L ile ekranı kilitleyin. Kilit ekranında Num + tuşuna 3 kez, Num * tuşuna 3 kez basın.\n  \
-             Ekranı açıp bu pencereye dönün ve Enter'a basın. (Atlamak için g)",
+             Oturumunuzu açın, bu pencereye dönün ve Enter'a basın. (Atlamak için g)",
         )?;
 
         self.w.say("\n── Hiçbir şey dinlemezken ──");
@@ -738,11 +854,11 @@ impl<'a, W: World> Run<'a, W> {
         self.leaks(
             "Notepad in front",
             "► Not Defteri'ni açıp içine tıklayın. Beş tuşa birer kez basın: Num +  Num .  Num -  Num *  Num /\n  \
-             Ne olduğuna bakın, sonra bu pencereye dönüp Enter'a basın. (Atlamak için g)",
+             Ne olduğuna bakın, Not Defteri'ni kaydetmeden kapatın, sonra buraya dönüp Enter'a basın. (Atlamak için g)",
         )?;
         self.leaks(
             "a browser in front",
-            "\n► Şimdi aynısını internet tarayıcısı öndeyken yapın: beş tuşa birer kez basın.\n  \
+            "► Şimdi aynısını internet tarayıcısı öndeyken yapın: beş tuşa birer kez basın.\n  \
              Sonra bu pencereye dönüp Enter'a basın. (Atlamak için g)",
         )?;
         self.start_probe()?;
@@ -753,14 +869,20 @@ impl<'a, W: World> Run<'a, W> {
             "after sleep",
             None,
             "► Bilgisayarı uykuya alın (Başlat › Güç › Uyku), sonra uyandırın.\n  \
+             Oturumunuzu açın, bu pencereye dönün.\n  \
              Num + tuşuna 3 kez, Num * tuşuna 3 kez basın, sonra Enter'a basın. (Atlamak için g)",
         )?;
 
         if self.switch_to(
             Link::Receiver,
-            "\n── 2.4 GHz ──\n\
-             ► Alıcıyı bilgisayara takın, klavyenin arkasındaki anahtarı 2.4G konumuna getirin ve kabloyu çekin.\n  \
-             Klavye yazmaya başlayınca Enter'a basın. (Alıcı yoksa g yazıp Enter)",
+            &format!(
+                "── 2.4 GHz ──\n\
+                 ► 1) Alıcıyı bilgisayara takın.\n  \
+                   2) Klavyenin arkasındaki anahtarı 2.4G'ye alın.\n  \
+                   3) Kabloyu klavyeden çekin.\n  \
+                   4) Bu klavyede Enter'a basın; olmazsa 5 saniye bekleyip yeniden basın. (Alıcı yoksa g yazıp Enter)\n  \
+                 {KEEP_OPEN}"
+            ),
         )? {
             self.all_keys(Link::Receiver)?;
             self.looks(Link::Receiver)?;
@@ -768,13 +890,15 @@ impl<'a, W: World> Run<'a, W> {
                 "M7",
                 "receiver out and in again",
                 Some(Link::Receiver),
-                "\n► Alıcıyı çıkarın, 3 saniye sonra yeniden takın.\n  \
+                "► Alıcıyı çıkarın, 3 saniye sonra yeniden takın.\n  \
                  Num + tuşuna 3 kez, Num * tuşuna 3 kez basın, sonra Enter'a basın. (Atlamak için g)",
             )?;
+        } else {
+            self.task += RECEIVER_TASKS;
         }
         if self.switch_to(
             Link::Bluetooth,
-            "\n── Bluetooth ──\n\
+            "── Bluetooth ──\n\
              ► Klavyenin arkasındaki anahtarı BT konumuna getirin.\n  \
              Klavye bağlanıp yazmaya başlayınca Enter'a basın. (Eşleşmiş değilse g yazıp Enter)",
         )? {
@@ -785,11 +909,44 @@ impl<'a, W: World> Run<'a, W> {
     }
 }
 
+/// What the owner or Windows does while the way back waits.
+#[derive(Default)]
+struct Leaving {
+    /// Ctrl+C came once: a second one leaves.
+    asked: bool,
+    gone: bool,
+    closing: bool,
+}
+
+impl Leaving {
+    /// Listen for `wait`; `true` for a line (Enter).
+    fn hear(&mut self, w: &mut impl World, wait: Duration) -> bool {
+        match w.next(wait) {
+            Some(Heard::Stop) if self.asked => self.gone = true,
+            Some(Heard::Stop) => {
+                self.asked = true;
+                w.say("  Tuşlarınız henüz geri yüklenmedi. Yine de çıkmak için bir daha Ctrl + C'ye basın.");
+            }
+            Some(Heard::Closing) => self.closing = true,
+            Some(Heard::Line(_)) => return true,
+            _ => {}
+        }
+        false
+    }
+
+    fn over(&self) -> bool {
+        self.gone || self.closing
+    }
+}
+
 /// Write the owner's layer back, waiting for the cable when it is out.
-/// `closing`: no time to wait.
-pub fn put_back(w: &mut impl World, layer: &LayerMap, mut closing: bool) -> Restored {
+/// `closing`: no time to wait. The probe must not run: a program from a
+/// folder named like the keyboard would be taken for AJAZZ's, and every
+/// write refused.
+pub fn put_back(w: &mut impl World, layer: &LayerMap, closing: bool) -> Restored {
     let mut done = Restored::default();
-    let (mut said, mut leaving) = (String::new(), false);
+    let mut leaving = Leaving { closing, ..Default::default() };
+    let (mut said, mut failed) = (String::new(), 0);
     loop {
         let problem = if w.connected(Link::Cable) {
             done.tries += 1;
@@ -798,13 +955,16 @@ pub fn put_back(w: &mut impl World, layer: &LayerMap, mut closing: bool) -> Rest
                     done.written = true;
                     return done;
                 }
-                Err(e) => format!("  Henüz geri yazılamadı: {e:#}\n  Yeniden deneniyor…"),
+                Err(e) => {
+                    failed += 1;
+                    format!("  Henüz geri yazılamadı: {e:#}\n  Yeniden deneniyor…")
+                }
             }
         } else {
             "► Tuşlarınızı eski hâline getirmek için kabloyu takın ve arkadaki anahtarı ortaya (USB) getirin. Bekliyorum…"
                 .to_owned()
         };
-        if closing {
+        if leaving.closing {
             return done;
         }
         // Once, not every second.
@@ -812,17 +972,29 @@ pub fn put_back(w: &mut impl World, layer: &LayerMap, mut closing: bool) -> Rest
             w.say(&problem);
             said = problem;
         }
-        let next = w.clock() + Duration::from_secs(1);
-        while !closing && w.clock() < next {
-            match w.next(Duration::from_millis(250)) {
-                Some(Heard::Stop) if leaving => return done,
-                Some(Heard::Stop) => {
-                    leaving = true;
-                    w.say("  Tuşlarınız henüz geri yüklenmedi. Yine de çıkmak için bir daha Ctrl + C'ye basın.");
-                }
-                Some(Heard::Closing) => closing = true,
-                _ => {}
+        // Writing on and on does not help: something has to change first.
+        let ask = failed >= TRIES;
+        if ask {
+            let until = w.clock() + DRAIN;
+            while !leaving.over() && w.clock() < until {
+                leaving.hear(w, DRAIN);
             }
+            failed = 0;
+            said.clear();
+            w.say(&format!(
+                "\n► {TRIES} denemede geri yazılamadı. Yedeğiniz duruyor.\n  \
+                 Klavyeyi kullanan başka bir program açıksa kapatın, kabloyu çıkarıp yeniden takın,\n  \
+                 sonra yeniden denemek için Enter'a basın."
+            ));
+        }
+        let next = w.clock() + Duration::from_secs(1);
+        while !leaving.over() && (ask || w.clock() < next) {
+            if leaving.hear(w, Duration::from_millis(250)) && ask {
+                break;
+            }
+        }
+        if leaving.gone {
+            return done;
         }
     }
 }
@@ -855,6 +1027,7 @@ pub fn measure(w: &mut impl World, out: &mut Outcome, backup: &Backup, test: &La
         Err(Halt::Failed(why)) => w.say(&format!("\nÖlçüm durdu: {why}\nTuşlarınız geri yükleniyor…")),
         Err(_) => w.say("\nÖlçüm durduruldu. Tuşlarınız geri yükleniyor…"),
     }
+    w.stop_probe();
     out.restored = put_back(w, &own, ended == Err(Halt::Closing));
     if out.restored.written {
         w.say("  ✓ Geri yüklendi, klavye onayladı.");
@@ -869,32 +1042,43 @@ pub fn measure(w: &mut impl World, out: &mut Outcome, backup: &Backup, test: &La
 }
 
 /// The keys are back: have them pressed once. A test code that still
-/// arrives means they are not, and the layer is written once more.
+/// arrives means they are not, and the layer is written once more. From
+/// then on only a press without one says that they are.
 pub fn check_back(w: &mut impl World, out: &mut Outcome, own: &LayerMap) {
     for _ in 0..2 {
         let mut run = Run::new(&mut *w, &mut *out);
+        // The last of them, whatever was skipped before.
+        run.task = TASKS - 1;
+        if run.start_probe().is_err() {
+            return;
+        }
         let step = StepRecord {
             measure: "back",
             what: "the owner's keys again",
             keys: KEYS.iter().map(|k| Tally::new(k, 0)).collect(),
             ..Default::default()
         };
-        let Ok(step) = run.watch(
+        let step = run.watch(
             step,
-            "\n► Son denetim: beş tuşa birer kez basın (Num +  Num .  Num -  Num *  Num /), sonra Enter'a basın.\n  \
-             Hepsi eski işini yapmalı.",
-        ) else {
-            return;
-        };
+            "► Son denetim: beş tuşa birer kez basın (Num +  Num .  Num -  Num *  Num /), sonra Enter'a basın.\n  \
+             Hepsi eski işini yapmalı. Ekranda + . - * / görünmesi normaldir.",
+        );
+        let Ok(step) = step else { return };
         let test_codes = step.keys.iter().any(|t| t.presses + t.raw_presses > 0);
         let arrived = step.events.iter().any(|e| matches!(e.what, What::Key { down: true, .. } | What::Media { .. }));
         run.keep(step);
-        out.restored.checked_by_presses = if test_codes { Some(false) } else { arrived.then_some(true) };
+        w.stop_probe();
+        let was = out.restored.checked_by_presses;
+        out.restored.checked_by_presses = match (test_codes, arrived) {
+            (true, _) => Some(false),
+            (false, true) => Some(true),
+            (false, false) => was.filter(|ok| !ok),
+        };
         if !test_codes {
-            w.say(if arrived {
-                "  ✓ Deneme kodları artık gelmiyor."
-            } else {
-                "  Tuş görülmedi; klavyenin onayı yeterli sayıldı."
+            w.say(match out.restored.checked_by_presses {
+                Some(true) => "  ✓ Deneme kodları artık gelmiyor.",
+                Some(false) => "  Tuş görülmedi; düzeldiği görülmeden bitti sayılmıyor.",
+                None => "  Tuş görülmedi; klavyenin onayı yeterli sayıldı.",
             });
             return;
         }
@@ -908,22 +1092,45 @@ pub fn check_back(w: &mut impl World, out: &mut Outcome, own: &LayerMap) {
     }
 }
 
+/// How a key did on one connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Came {
+    All,
+    /// Some of the presses asked for: a miscount or a lost one.
+    Some(u32, u32),
+    Never,
+    /// Skipped, or pressed on another connection only.
+    NotMeasured,
+}
+
+impl Came {
+    fn word(self) -> String {
+        match self {
+            Self::All => "geldi".into(),
+            Self::Some(n, asked) => format!("{asked}'te {n}"),
+            Self::Never => "GELMEDİ".into(),
+            Self::NotMeasured => "ölçülmedi".into(),
+        }
+    }
+}
+
 /// What the numbers say, by the rule written down before measuring
 /// (03-tus-eylemleri.md §8).
-fn verdict(out: &Outcome) -> Vec<String> {
+pub fn verdict(out: &Outcome) -> Vec<String> {
     let on = |key: &TestKey, link: Link| {
-        let step = out.steps.iter().find(|s| s.measure == "M1" && s.link == Some(link) && s.keys[0].key == key.id)?;
-        (!step.skipped).then(|| step.keys[0].arrived())
-    };
-    let word = |came: Option<bool>| match came {
-        Some(true) => "geldi",
-        Some(false) => "GELMEDİ",
-        None => "ölçülmedi",
+        let step = out.steps.iter().find(|s| s.measure == "M1" && s.link == Some(link) && s.keys[0].key == key.id);
+        let Some(step) = step.filter(|s| !s.skipped) else { return Came::NotMeasured };
+        match &step.keys[0] {
+            t if t.arrived() => Came::All,
+            t if t.presses > 0 => Came::Some(t.presses, t.asked),
+            t if step.elsewhere > 0 && t.raw_presses == 0 => Came::NotMeasured,
+            _ => Came::Never,
+        }
     };
     let mut lines: Vec<String> = KEYS
         .iter()
         .map(|key| {
-            let links = Link::ALL.map(|l| format!("{} {}", l.name(), word(on(key, l))));
+            let links = Link::ALL.map(|l| format!("{} {}", l.name(), on(key, l).word()));
             format!("{} ({}): {}", key.cap, key.sends, links.join(" · "))
         })
         .collect();
@@ -947,13 +1154,15 @@ fn verdict(out: &Outcome) -> Vec<String> {
     }
     let code = Link::ALL.map(|l| on(CODE, l));
     let shortcut = Link::ALL.map(|l| on(SHORTCUT, l));
-    let decision = if code[0].is_none() {
+    let decision = if code[0] == Came::NotMeasured {
         "ölçüm yarım, bir şey söylemez."
-    } else if code.contains(&Some(false)) && shortcut.contains(&Some(false)) {
+    } else if code.contains(&Came::Never) && shortcut.contains(&Came::Never) {
         "iki yol da her bağlantıda gelmedi, yeniden konuşulur."
-    } else if code.contains(&Some(false)) {
+    } else if code.contains(&Came::Never) {
         "ikinci yol (Ctrl+Alt+Shift+F8 gibi kısayollar)."
-    } else if code.contains(&None) {
+    } else if code.iter().any(|c| matches!(c, Came::Some(..))) {
+        "belirsiz: boş medya kodu geldi, ama her basışta değil. O bağlantıda yeniden ölçün."
+    } else if code.contains(&Came::NotMeasured) {
         "birinci yol (boş medya kodu), ölçülen bağlantılarda geldi."
     } else {
         "birinci yol (boş medya kodu), üç bağlantıda da geldi."

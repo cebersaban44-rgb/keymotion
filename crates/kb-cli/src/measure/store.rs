@@ -113,6 +113,18 @@ pub struct Backup {
 impl Backup {
     pub const VERSION: u32 = 1;
 
+    /// The app's record says something else by now (`files`: where to look
+    /// when the backup names no file): the owner has saved keys since, or
+    /// the record can't be read. Writing the backup would take those away.
+    pub fn is_older_than_the_record(&self, files: &[PathBuf]) -> bool {
+        let from = self.source.as_ref().map(PathBuf::from).filter(|f| f.is_file());
+        let files = from.map_or_else(|| files.to_vec(), |f| vec![f]);
+        match (owners_base(&files, &self.model), self.layer()) {
+            (Ok((now, _)), Ok(then)) => now != then,
+            _ => true,
+        }
+    }
+
     pub fn new(model: &str, made: &str, source: Option<String>, base: &LayerMap) -> Result<Self> {
         let base = base
             .iter()
@@ -150,7 +162,8 @@ fn layer(entries: &BTreeMap<String, String>) -> Result<LayerMap> {
 }
 
 /// The base layer `keymap.json` (its text) holds for `model`; `None` when
-/// the app never wrote one.
+/// the app never wrote one (`writtenMs` is null: "no keys of the owner's"
+/// would be a claim no one made).
 fn base_in(text: &str, model: &str) -> Result<Option<LayerMap>> {
     #[derive(Deserialize)]
     struct File {
@@ -167,10 +180,34 @@ fn base_in(text: &str, model: &str) -> Result<Option<LayerMap>> {
     struct Layer {
         #[serde(default)]
         entries: BTreeMap<String, String>,
+        #[serde(default, rename = "writtenMs")]
+        written_ms: Option<u64>,
     }
     let file: File = serde_json::from_str(text).context("dosya okunamadı")?;
     ensure!(file.version == 1, "dosyanın sürümü bilinmiyor ({})", file.version);
-    file.models.get(model).map(|m| layer(&m.base.entries)).transpose()
+    let written = |l: &&Layer| l.written_ms.is_some() || !l.entries.is_empty();
+    file.models.get(model).map(|m| &m.base).filter(written).map(|l| layer(&l.entries)).transpose()
+}
+
+/// Whether this program's `%APPDATA%` is another app's private copy of it,
+/// and whose: so it is for whatever the Claude desktop app starts, with no
+/// other sign of it (measured 2026-11-22, `kb_winsys::package`). The app's
+/// record read there may be an old one. A file written there and looked for
+/// in the packages' folders tells.
+pub fn boxed_in() -> Option<String> {
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let (roaming, local) = (var("APPDATA")?, var("LOCALAPPDATA")?);
+    let name = format!("kb-measure-{}.tmp", std::process::id());
+    let probe = roaming.join(&name);
+    fs::write(&probe, b"kb measure: deleted right away").ok()?;
+    let packages = fs::read_dir(local.join("Packages")).ok();
+    let whose = packages
+        .into_iter()
+        .flatten()
+        .flatten()
+        .find(|p| p.path().join("LocalCache").join("Roaming").join(&name).symlink_metadata().is_ok());
+    let _ = fs::remove_file(&probe);
+    whose.map(|p| p.file_name().to_string_lossy().into_owned())
 }
 
 /// Where the app keeps `keymap.json`: its own folder, and the Store copy's.
@@ -252,8 +289,19 @@ impl Store {
     /// The assignments are on the keyboard again: the backup stays, under a
     /// name that says so.
     pub fn done(&self, stamp: &str) -> Result<()> {
-        fs::rename(self.pending_path(), self.dir.join(format!("restored-{stamp}.json")))
-            .context("yedek dosyasının adı değiştirilemedi")
+        self.set_aside(&format!("restored-{stamp}.json")).map(drop)
+    }
+
+    /// The owner has put newer keys on the keyboard and keeps them: the
+    /// backup stays, out of the way.
+    pub fn not_used(&self, stamp: &str) -> Result<PathBuf> {
+        self.set_aside(&format!("not-used-{stamp}.json"))
+    }
+
+    fn set_aside(&self, name: &str) -> Result<PathBuf> {
+        let to = self.dir.join(name);
+        fs::rename(self.pending_path(), &to).context("yedek dosyasının adı değiştirilemedi")?;
+        Ok(to)
     }
 
     pub fn result_path(&self, stamp: &str) -> PathBuf {
@@ -344,6 +392,39 @@ pub mod tests {
     }
 
     #[test]
+    fn a_layer_never_written_is_no_record() {
+        let t = Temp::new("never");
+        let (a, b) = (t.0.join("a.json"), t.0.join("b.json"));
+        fs::write(&a, record("").replace("\"writtenMs\":5", "\"writtenMs\":null")).unwrap();
+        assert_eq!(owners_base(std::slice::from_ref(&a), MODEL).unwrap(), (LayerMap::new(), None));
+        // Written, with every key at its own function: that is one.
+        fs::write(&b, record("")).unwrap();
+        assert_eq!(owners_base(std::slice::from_ref(&b), MODEL).unwrap(), (LayerMap::new(), Some(b.clone())));
+        // And only that copy of the app has a say.
+        fs::write(&b, record(r#""123":"02080f00""#)).unwrap();
+        assert_eq!(owners_base(&[a, b.clone()], MODEL).unwrap().1, Some(b));
+    }
+
+    #[test]
+    fn a_backup_knows_when_newer_keys_were_saved() {
+        let t = Temp::new("newer");
+        let file = t.0.join("keymap.json");
+        fs::write(&file, record(r#""123":"02080f00""#)).unwrap();
+        let (base, _) = owners_base(std::slice::from_ref(&file), MODEL).unwrap();
+        let named = Backup::new(MODEL, "now", Some(file.display().to_string()), &base).unwrap();
+        assert!(!named.is_older_than_the_record(&[]));
+        fs::write(&file, record(r#""123":"02000400""#)).unwrap();
+        assert!(named.is_older_than_the_record(&[]));
+        fs::write(&file, "{").unwrap();
+        assert!(named.is_older_than_the_record(&[]), "nobody knows: asked");
+        // Made when the app had no record, and it has one now.
+        let none = Backup::new(MODEL, "now", None, &LayerMap::new()).unwrap();
+        assert!(!none.is_older_than_the_record(&[]));
+        fs::write(&file, record(r#""123":"02000400""#)).unwrap();
+        assert!(none.is_older_than_the_record(&[file]));
+    }
+
+    #[test]
     fn a_record_that_cannot_be_put_back_stops_it() {
         for bad in [record(r#""123":"0502""#), record(r#""123":"05020100""#), record(r#""x":"02000400""#)] {
             assert!(base_in(&bad, MODEL).is_err(), "{bad}");
@@ -365,6 +446,9 @@ pub mod tests {
         store.done("1").unwrap();
         assert_eq!(store.pending().unwrap(), None);
         assert!(t.0.join("measure/restored-1.json").is_file());
+        store.keep(&backup).unwrap();
+        assert!(store.not_used("2").unwrap().ends_with("not-used-2.json"));
+        assert_eq!(store.pending().unwrap(), None);
         // One that can't be read is not taken for none.
         fs::write(store.pending_path(), "{").unwrap();
         assert!(store.pending().is_err());

@@ -34,6 +34,12 @@ struct Fake {
     fail_writes: u32,
     /// The yes/no question answered with no.
     no_to: Option<&'static str>,
+    /// The owner forgets to move the switch: this many presses come over
+    /// the cable once the receiver is being measured.
+    still_on_cable: u32,
+    asked: Option<&'static TestKey>,
+    /// What comes right after `end_at`.
+    then: Option<Heard>,
 }
 
 impl Fake {
@@ -53,6 +59,9 @@ impl Fake {
             panic_at: None,
             fail_writes: 0,
             no_to: None,
+            still_on_cable: 0,
+            asked: None,
+            then: None,
         }
     }
 
@@ -90,7 +99,9 @@ impl Fake {
         if test && self.deaf_to.contains(&key.sends) {
             return;
         }
-        let from = self.device();
+        let late = self.link == Link::Receiver && self.still_on_cable > 0;
+        self.still_on_cable -= u32::from(late);
+        let from = if late { "0C45:8009 MI_00 COL02".into() } else { self.device() };
         match action {
             Some(KeyAction::Consumer(code)) => {
                 let [lo, hi] = code.to_le_bytes();
@@ -104,8 +115,14 @@ impl Fake {
             }
             _ if test => {
                 let base = key.sends.rsplit('+').next().unwrap();
-                self.see(What::Shortcut { shortcut: key.sends.into() });
-                self.see(What::Key { from: from.clone(), key: base.into(), down: true });
+                // Either may come first.
+                if held > Duration::from_secs(1) {
+                    self.see(What::Shortcut { shortcut: key.sends.into() });
+                    self.see(What::Key { from: from.clone(), key: base.into(), down: true });
+                } else {
+                    self.see(What::Key { from: from.clone(), key: base.into(), down: true });
+                    self.see(What::Shortcut { shortcut: key.sends.into() });
+                }
                 self.now += held;
                 self.see(What::Key { from: from.clone(), key: base.into(), down: true });
                 self.see(What::Key { from, key: base.into(), down: false });
@@ -113,6 +130,7 @@ impl Fake {
                     self.opened(Way::Shortcut, program);
                 }
             }
+            _ if self.deaf_to.contains(&"own") => {}
             _ => {
                 let own = key.cap.replace("Num ", "num");
                 self.see(What::Key { from: from.clone(), key: own.clone(), down: true });
@@ -128,8 +146,16 @@ impl Fake {
         if self.no_to.is_some_and(|no| text.contains(no)) {
             self.line("h");
         } else if text.contains("3 kez basın.") && !text.contains("Enter") {
+            self.asked = Some(named());
             for _ in 0..3 {
                 self.press(named(), short);
+            }
+        } else if text.contains("sonra baştan basın") {
+            // Once; then they give up.
+            if let Some(key) = self.asked.take() {
+                for _ in 0..3 {
+                    self.press(key, short);
+                }
             }
         } else if text.contains("2 saniye basılı") {
             self.press(named(), Duration::from_secs(2));
@@ -198,12 +224,16 @@ impl World for Fake {
             self.obey(text);
         }
         if let Some((_, how)) = ends {
+            if let Some(then) = self.then.take() {
+                self.inbox.push_front(then);
+            }
             self.inbox.push_front(how);
         }
     }
 
     fn write_base(&mut self, layer: &LayerMap) -> Result<()> {
         assert_eq!(self.link, Link::Cable, "written over the cable only");
+        assert!(!self.listening, "the probe is not to run during a write");
         if self.fail_writes > 0 {
             self.fail_writes -= 1;
             bail!("sağlama toplamı tutmadı");
@@ -237,6 +267,8 @@ impl World for Fake {
 
     fn stop_probe(&mut self) {
         self.listening = false;
+        // What an earlier run of it said is dropped, as the real one does.
+        self.inbox.retain(|h| !matches!(h, Heard::Seen(_) | Heard::ProbeGone));
     }
 
     fn ask_probe(&mut self, order: &str) {
@@ -315,6 +347,13 @@ fn a_whole_measurement() {
     );
     assert!(out.verdict.last().unwrap().contains("birinci yol"), "{:?}", out.verdict);
     assert!(fake.saves > 20, "kept after every step");
+    // The numbers on screen: 1 to the last, each once.
+    let numbers: Vec<u32> = fake
+        .said
+        .iter()
+        .filter_map(|t| t.trim_start().strip_prefix("[Adım ")?.split(' ').next()?.parse().ok())
+        .collect();
+    assert_eq!(numbers, (1..=TASKS).collect::<Vec<_>>());
 }
 
 #[test]
@@ -383,10 +422,76 @@ fn keys_that_did_not_come_back_are_written_again() {
     let own = own();
     let mut out = outcome();
     out.restored = Restored { written: true, tries: 1, checked_by_presses: None };
-    let mut fake = Fake { listening: true, written: vec![test_layer(&own, led).unwrap()], ..Fake::new() };
+    let mut fake = Fake { written: vec![test_layer(&own, led).unwrap()], ..Fake::new() };
     check_back(&mut fake, &mut out, &own);
     assert_eq!(fake.written.last(), Some(&own));
     assert_eq!(out.restored, Restored { written: true, tries: 2, checked_by_presses: Some(true) });
+    assert!(out.restored.back());
+}
+
+/// Test codes in both looks: written, but not back. The backup has to stay.
+#[test]
+fn keys_that_never_come_back_are_not_called_back() {
+    let own = own();
+    let test = test_layer(&own, led).unwrap();
+    let mut out = outcome();
+    out.restored = Restored { written: true, tries: 1, checked_by_presses: None };
+    // The "owner's layer" it writes is the test one: nothing helps.
+    let mut fake = Fake { written: vec![test.clone()], ..Fake::new() };
+    check_back(&mut fake, &mut out, &test);
+    assert_eq!(out.restored, Restored { written: true, tries: 3, checked_by_presses: Some(false) });
+    assert!(!out.restored.back());
+    assert!(!fake.said.iter().any(|t| t.contains('✓')), "{:?}", fake.said);
+    // Not pressing any more does not make it good.
+    out.restored.checked_by_presses = Some(false);
+    let mut fake = Fake { written: vec![own.clone()], deaf_to: vec!["own"], ..Fake::new() };
+    check_back(&mut fake, &mut out, &own);
+    assert!(!out.restored.back());
+}
+
+/// After a few failures in a row it waits for the owner.
+#[test]
+fn writes_that_keep_failing_wait_for_the_owner() {
+    let own = own();
+    let mut fake = Fake { fail_writes: 8, ..Fake::new() };
+    assert_eq!(put_back(&mut fake, &own, false).tries, 9);
+    assert_eq!(fake.said.iter().filter(|t| t.contains("5 denemede geri yazılamadı")).count(), 1, "{:?}", fake.said);
+    assert_eq!(fake.written, [own.clone()]);
+    // Leaving from there works too.
+    let mut fake = Fake { fail_writes: 100, end_at: Some((2, Heard::Stop)), then: Some(Heard::Stop), ..Fake::new() };
+    assert_eq!(put_back(&mut fake, &own, false), Restored { written: false, tries: 5, checked_by_presses: None });
+}
+
+/// The receiver is in, the keyboard still on the cable: neither the codes
+/// nor the shortcuts count, and nothing says "did not come".
+#[test]
+fn presses_over_the_cable_say_nothing_about_the_receiver() {
+    // All three presses of every key, first with the switch not moved.
+    let (fake, out) = go(Fake { still_on_cable: 3, ..Fake::new() });
+    assert!(fake.said.iter().any(|t| t.contains("Basış kablodan geldi")), "{:?}", fake.said);
+    let first = out.steps.iter().find(|s| s.measure == "M1" && s.link == Some(Link::Receiver)).unwrap();
+    assert_eq!((first.elsewhere, first.keys[0].presses), (3, 3), "{first:?}");
+    assert!(out.verdict.last().unwrap().contains("üç bağlantıda da geldi"), "{:?}", out.verdict);
+    // Never moved at all.
+    let (_, out) = go(Fake { still_on_cable: u32::MAX, ..Fake::new() });
+    for s in out.steps.iter().filter(|s| s.measure == "M1" && s.link == Some(Link::Receiver)) {
+        assert_eq!(s.keys[0].presses, 0, "{s:?}");
+        assert!(s.elsewhere > 0);
+    }
+    let said = out.verdict.join("\n");
+    assert!(!said.contains("GELMEDİ") && said.contains("2.4 GHz ölçülmedi"), "{said}");
+    assert!(said.contains("ölçülen bağlantılarda geldi"), "{said}");
+}
+
+#[test]
+fn two_of_three_presses_are_not_none() {
+    let mut out = outcome();
+    let mut some = Tally::new(CODE, 3);
+    some.presses = 2;
+    out.steps = vec![StepRecord { measure: "M1", link: Some(Link::Cable), keys: vec![some], ..Default::default() }];
+    let said = verdict(&out);
+    assert!(said[0].contains("Kablo 3'te 2 ·"), "{said:?}");
+    assert!(said.last().unwrap().contains("belirsiz"), "{said:?}");
 }
 
 /// Leaving with the test codes still on the keys takes asking twice.
@@ -410,8 +515,20 @@ fn a_press_by_another_connection_does_not_count() {
         ms: 1,
         what: What::Media { from: from.into(), bytes: String::new(), codes: Some(vec![0x1D0]) },
     };
-    assert_eq!(run.note(&mut step, seen("0C45:8009 MI_00 COL02")), None);
-    assert_eq!(run.note(&mut step, seen("0C45:FEFE MI_00 COL02")), Some("kp-plus"));
+    assert_eq!(run.note(&mut step, seen("0C45:8009 MI_00 COL02")), Noted::Elsewhere(Link::Cable));
+    assert_eq!(run.note(&mut step, seen("0C45:FEFE MI_00 COL02")), Noted::Press("kp-plus"));
+    // A shortcut names no keyboard: the key it came with does, before it or
+    // after it.
+    let mut step = StepRecord { link: Some(Link::Receiver), keys: vec![Tally::new(SHORTCUT, 3)], ..Default::default() };
+    let shortcut = |ms| Seen { ms, what: What::Shortcut { shortcut: "ctrl+alt+shift+f8".into() } };
+    let key = |ms, from: &str| Seen { ms, what: What::Key { from: from.into(), key: "f8".into(), down: true } };
+    run.note(&mut step, shortcut(100));
+    assert_eq!(run.note(&mut step, key(101, "0C45:8009 MI_00")), Noted::Elsewhere(Link::Cable));
+    assert_eq!(run.note(&mut step, shortcut(102)), Noted::Other);
+    assert_eq!((step.keys[0].presses, step.elsewhere), (0, 1));
+    run.note(&mut step, key(2_000, "0C45:FEFE MI_00"));
+    assert_eq!(run.note(&mut step, shortcut(2_001)), Noted::Press("kp-star"));
+    assert_eq!((step.keys[0].presses, step.keys[0].raw_presses), (1, 1));
 }
 
 #[test]

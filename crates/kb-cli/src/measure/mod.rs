@@ -43,6 +43,13 @@ use store::{Backup, Lock, Store};
 /// Nothing is left to put back: a closing window need not wait.
 static SAFE: AtomicBool = AtomicBool::new(true);
 
+/// A line for the owner. Not `println!`: that panics when the window is
+/// gone, and between the first write and the way back nothing may.
+fn show(text: &str) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{text}").and_then(|()| out.flush());
+}
+
 /// What arrives, with the run of the probe it is from (0: not the probe).
 type Mail = (u32, Heard);
 
@@ -105,6 +112,20 @@ impl Real {
         Ok(Self { model, started: Instant::now(), rx, tx, probe_exe, probe: None, runs: 0, store, stamp })
     }
 
+    /// A question before anything is written; `None`: the owner leaves.
+    fn yes_no(&mut self, text: &str) -> Option<bool> {
+        show(text);
+        loop {
+            match self.next(Duration::from_millis(200)) {
+                Some(Heard::Line(l)) if plan::is_yes(&l) => return Some(true),
+                Some(Heard::Line(l)) if plan::is_no(&l) => return Some(false),
+                Some(Heard::Line(_)) => show("e ya da h yazıp Enter'a basın."),
+                Some(Heard::Stop | Heard::Closing) => return None,
+                _ => {}
+            }
+        }
+    }
+
     fn keyboard(&self, link: Link) -> Option<(Hid, DetectedKeyboard)> {
         let (hid, found) = found().ok()?;
         let k = found.into_iter().find(|k| k.model.id == self.model.id && k.connection == kind_of(link))?;
@@ -136,8 +157,7 @@ impl World for Real {
     }
 
     fn say(&mut self, text: &str) {
-        println!("{text}");
-        let _ = std::io::stdout().flush();
+        show(text);
     }
 
     fn write_base(&mut self, layer: &LayerMap) -> Result<()> {
@@ -226,7 +246,7 @@ impl World for Real {
 
     fn save(&mut self, outcome: &Outcome) {
         if let Err(e) = self.store.save_result(&self.stamp, outcome) {
-            println!("  Sonuç dosyası yazılamadı: {e:#}");
+            show(&format!("  Sonuç dosyası yazılamadı: {e:#}"));
         }
     }
 }
@@ -237,8 +257,10 @@ impl Drop for Real {
     }
 }
 
+/// `kb` runs under this process id. The name too: Windows gives the id of
+/// a program that is gone to another one.
 fn running(pid: u32) -> bool {
-    kb_winsys::running_programs().iter().any(|p| p.pid == pid)
+    kb_winsys::running_programs().iter().any(|p| p.pid == pid && p.name.eq_ignore_ascii_case("kb.exe"))
 }
 
 /// The keyboard on the cable that may be measured: one the project has
@@ -265,17 +287,51 @@ fn on_the_cable() -> Result<(&'static Model, u16)> {
 }
 
 /// Put what `backup` holds back on the keyboard and set the file aside.
-fn restore_now(world: &mut Real, backup: &Backup) -> Result<()> {
+/// Keys the owner has saved since are not written over without asking.
+/// `false`: the owner left, nothing changed.
+fn restore_now(world: &mut Real, backup: &Backup) -> Result<bool> {
     ensure!(backup.model == world.model.id, "yedek başka bir klavyenin: {}", backup.model);
     let layer = backup.layer()?;
+    if backup.is_older_than_the_record(&store::records()) {
+        let answer = world.yes_no(&format!(
+            "{} tarihli yedek, Keymotion'ın şimdiki tuş kaydından farklı: ölçümden sonra tuş ataması kaydetmiş olabilirsiniz.\n\
+             Yedek yüklenirse o yeni atamalar klavyeden silinir. Yine de yedek yüklensin mi? (e/h)",
+            backup.made
+        ));
+        match answer {
+            Some(true) => {}
+            Some(false) => {
+                let kept = world.store.not_used(&world.stamp)?;
+                show(&format!(
+                    "Klavyeye hiçbir şey yazılmadı. Yedek kenara kondu: {}\n\
+                     Sayı bölümündeki tuşlar hâlâ işini yapmıyorsa Keymotion'da tuş atamalarınızı yeniden kaydedin.",
+                    kept.display()
+                ));
+                return Ok(true);
+            }
+            None => {
+                show("Vazgeçildi. Yedek duruyor, klavyeye hiçbir şey yazılmadı.");
+                return Ok(false);
+            }
+        }
+    }
     SAFE.store(false, Ordering::SeqCst);
-    println!("{} tarihli yedek geri yükleniyor ({} özel tuş)…", backup.made, layer.len());
+    show(&format!("{} tarihli yedek geri yükleniyor ({})…", backup.made, own_keys(layer.len())));
     let done = plan::put_back(world, &layer, false);
+    let kept = if done.written { world.store.done(&world.stamp) } else { Ok(()) };
     SAFE.store(true, Ordering::SeqCst);
     ensure!(done.written, "Geri yüklenmedi. Yedek duruyor: {}", world.store.pending_path().display());
-    world.store.done(&world.stamp)?;
-    println!("✓ Tuşlarınız geri yüklendi, klavye onayladı.");
-    Ok(())
+    kept?;
+    show("✓ Tuşlarınız geri yüklendi, klavye onayladı.");
+    Ok(true)
+}
+
+fn own_keys(n: usize) -> String {
+    if n == 0 {
+        "bütün tuşlar kendi işinde".to_owned()
+    } else {
+        format!("{n} özel tuş")
+    }
 }
 
 /// What both commands start with: the files, the lock, and the time (for
@@ -302,12 +358,12 @@ impl Session {
 pub fn restore() -> Result<()> {
     let s = Session::open()?;
     let Some(backup) = s.store.pending()? else {
-        println!("Geri yüklenecek bir şey yok: son ölçüm tuşlarınızı geri yükleyip bitmiş.");
+        show("Geri yüklenecek bir şey yok: son ölçüm tuşlarınızı geri yükleyip bitmiş.");
         return Ok(());
     };
     let models = kb_devices::catalogue().map_err(|e| anyhow::anyhow!("{e}"))?;
     let model = models.iter().find(|m| m.id == backup.model).context("yedekteki klavye bilinmiyor")?;
-    restore_now(&mut Real::new(model, s.store.clone(), s.stamp.clone())?, &backup)
+    restore_now(&mut Real::new(model, s.store.clone(), s.stamp.clone())?, &backup).map(drop)
 }
 
 /// `kb measure`: the whole session.
@@ -320,8 +376,10 @@ pub fn measure(keymap: Option<&Path>) -> Result<()> {
 
     // A measurement that did not get to its end: its way back first.
     if let Some(left) = s.store.pending()? {
-        println!("Son ölçüm yarıda kalmış; önce tuşlarınız geri yükleniyor.");
-        restore_now(&mut world, &left)?;
+        show("Son ölçüm yarıda kalmış; önce tuşlarınız geri yükleniyor.");
+        if !restore_now(&mut world, &left)? {
+            return Ok(());
+        }
     }
 
     let files = keymap.map_or_else(store::records, |f| vec![f.to_path_buf()]);
@@ -330,28 +388,37 @@ pub fn measure(keymap: Option<&Path>) -> Result<()> {
     let test = plan::test_layer(&own, |id| geometry.keys.iter().find(|k| k.id == id).map(|k| k.led))?;
     let backup = Backup::new(&model.id, &s.now, source.as_ref().map(|p| p.display().to_string()), &own)?;
 
-    println!("{} (yazılım 0x{firmware:04X})", model.name);
-    println!("\nBu ölçüm, sayı bölümündeki beş tuşun başka programlara nasıl ulaştığına bakar. 10-15 dakika sürer.");
-    println!("  • Beş tuş (Num +  Num -  Num *  Num /  Num .) ölçüm boyunca kendi işini yapmaz.");
-    println!("  • Sonunda, ya da Ctrl + C'ye bastığınızda, tuşlarınız eski hâline getirilir.");
-    println!("  • Yazdığınız harfler kaydedilmez; yalnız bu beş tuşa bakılır.");
-    println!("  • Ölçüm bitene kadar Keymotion'ı açmayın.");
-    println!("  • İki soru, tuşlara tek tek verip kaydettiğiniz renkler ve ekrana yüklediğiniz resim hakkında. Yoksa,");
-    println!("    Ctrl + C ile çıkıp önce Keymotion'da kaydedebilirsiniz; istemezseniz sorulara h deyin.");
-    match &source {
-        Some(file) => println!("\nEski hâl: {} özel tuş ({})", own.len(), file.display()),
-        None => println!("\nEski hâl: fabrika ayarı (Keymotion bu klavyeye tuş ataması yazmamış)."),
+    show(&format!("{} (yazılım 0x{firmware:04X})\n", model.name));
+    show(&format!(
+        "Bu ölçüm, sayı bölümündeki beş tuşun başka programlara nasıl ulaştığına bakar. {} adım, 20-25 dakika sürer.\n  \
+         • Beş tuş (Num +  Num -  Num *  Num /  Num .) ölçüm boyunca kendi işini yapmaz.\n  \
+         • Sonunda, ya da Ctrl + C'ye bastığınızda, tuşlarınız eski hâline getirilir.\n  \
+         • {}\n  \
+         • Yazdığınız harfler kaydedilmez. Sonuç dosyasında bu beş tuşun, Shift, Ctrl, Alt ve Win tuşlarının basılma\n    \
+           zamanları ve o sırada önde olan programların adları bulunur; dosya bu bilgisayarda kalır.\n  \
+         • Ölçüm bitene kadar Keymotion'ı açmayın.\n  \
+         • İki soru, tuşlara tek tek verip kaydettiğiniz renkler ve ekrana yüklediğiniz resim hakkında. Yoksa,\n    \
+           Ctrl + C ile çıkıp önce Keymotion'da kaydedebilirsiniz; istemezseniz sorulara h deyin.",
+        plan::TASKS,
+        plan::KEEP_OPEN
+    ));
+    show(&match &source {
+        Some(file) => format!("\nEski hâl: {} ({})", own_keys(own.len()), file.display()),
+        None => "\nEski hâl: Keymotion bu klavyeye hiç tuş yazmamış; bütün tuşlar fabrika ayarında sayılır.".to_owned(),
+    });
+    if let Some(app) = store::boxed_in() {
+        show(&format!(
+            "\nDİKKAT: Bu pencere başka bir uygulamanın içinden açılmış ({app}). Keymotion'ın tuş kaydı buradan eski\n\
+             görünebilir ve yanlış tuşlar geri yüklenebilir. Ctrl + C ile çıkıp olcum.cmd dosyasını Dosya Gezgini'nden açın."
+        ));
     }
-    world.say("\nBaşlamak için Enter'a basın. (Vazgeçmek için Ctrl + C)");
-    loop {
-        match world.next(Duration::from_millis(200)) {
-            Some(Heard::Line(_)) => break,
-            Some(Heard::Stop | Heard::Closing) => {
-                println!("Vazgeçildi, klavyeye hiçbir şey yazılmadı.");
-                return Ok(());
-            }
-            _ => {}
-        }
+    let go = world.yes_no(
+        "\nAJAZZ'ın programıyla tuş atadıysanız bu atamalar silinir. Devam? (e/h)\n\
+         (e ya da h yazıp Enter'a basın.)",
+    );
+    if go != Some(true) {
+        show("Vazgeçildi, klavyeye hiçbir şey yazılmadı.");
+        return Ok(());
     }
 
     // Before the first write: what a crash would need.
@@ -360,22 +427,23 @@ pub fn measure(keymap: Option<&Path>) -> Result<()> {
     let mut out = Outcome::new(s.now.clone(), model.name.clone(), format!("0x{firmware:04X}"));
     let measured = plan::measure(&mut world, &mut out, &backup, &test);
     world.stop_probe();
-    let kept = if out.restored.written { s.store.done(&s.stamp) } else { Ok(()) };
+    let kept = if out.restored.back() { s.store.done(&s.stamp) } else { Ok(()) };
     SAFE.store(true, Ordering::SeqCst);
     measured?;
 
-    println!("\n── Sonuç ──");
+    show("\n── Sonuç ──");
     for line in &out.verdict {
-        println!("  {line}");
+        show(&format!("  {line}"));
     }
-    println!("\nSonuç dosyası: {}", s.store.result_path(&s.stamp).display());
-    if !out.restored.written {
+    show(&format!("\nSonuç dosyası: {}", s.store.result_path(&s.stamp).display()));
+    if !out.restored.back() {
         bail!(
-            "TUŞLARINIZ GERİ YÜKLENMEDİ. Kabloyu takıp geri-yukle.cmd dosyasını (kb measure-restore) çalıştırın.\n  \
+            "TUŞLARINIZ GERİ YÜKLENMEDİ{}. Kabloyu takıp geri-yukle.cmd dosyasını (kb measure-restore) çalıştırın.\n  \
              Yedek: {}",
+            if out.restored.written { ": son denetimde bir tuş hâlâ deneme kodunu gönderiyordu" } else { "" },
             s.store.pending_path().display()
         );
     }
-    println!("Tuşlarınız eski hâlinde. Keymotion'ı açabilirsiniz.");
+    show("Tuşlarınız eski hâlinde. Keymotion'ı açabilirsiniz.");
     kept
 }
