@@ -204,6 +204,7 @@ let mockBackground: BackgroundSettings = {
   startWithWindows: false,
   startTurnedOff: false,
   startLocked: new URLSearchParams(location.search).get("startup") === "locked",
+  lookAtSignIn: false,
 };
 
 /** Keep running in the tray when closed; start with Windows. */

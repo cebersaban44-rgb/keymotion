@@ -37,7 +37,7 @@ use crate::updates::{Link, Updates};
 use crate::usage::tally::NoticeNote;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -530,6 +530,107 @@ pub fn clicked(app: &AppHandle, link: &Link) {
     }
 }
 
+/// Show the notification about `m` (not empty), and note that it was.
+fn tell_messages(app_id: &str, inbox: &Inbox, m: &[Telling], quiet: bool, now_ms: f64) -> Result<(), String> {
+    let lang = inbox.notices().1;
+    let (title, body) = words(&lang, m);
+    let (open, tag) = (address(m), tag_of(m, now_ms));
+    let off = m.first().filter(|m| m.kind.announcement()).map(|m| messages::quiet_address(&m.id, &tag));
+    let buttons = off.as_deref().and_then(own).map(|a| (text(&lang, Text::NoticeNewsOff), Some(a)));
+    let notice = Notice {
+        title: &title,
+        body: &body,
+        open: own(&open),
+        buttons: buttons.into_iter().collect(),
+        tag: Some(&tag),
+        quiet,
+    };
+    notify::show_notice(app_id, &notice)?;
+    let ids: Vec<String> = m.iter().map(|t| t.id.clone()).collect();
+    inbox.told(&ids, &tag);
+    Ok(())
+}
+
+/// The notification about a new version, without the page's words and
+/// without the app to install it: its button opens the app on the update.
+fn tell_version(app_id: &str, lang: &str, version: &str) -> Result<(), String> {
+    let open = own(crate::updates::ADDRESS_UPDATE);
+    let install = open.map(|a| (text(lang, Text::UpdateInstall), Some(a)));
+    notify::show_notice(
+        app_id,
+        &Notice {
+            title: &text(lang, Text::UpdateTitle).replace("{version}", version),
+            body: text(lang, Text::UpdateBody),
+            open,
+            buttons: install.into_iter().chain([(text(lang, Text::UpdateLater), None)]).collect(),
+            tag: Some(TAG_UPDATE),
+            quiet: false,
+        },
+    )
+}
+
+/// Tell what the look at sign-in found (look.rs), by the same rules as the
+/// app: not over a full-screen program, and no more often. `version`: the
+/// new one to tell. Nothing can wait here: what isn't told now, the app
+/// tells when it runs. Whether the version was told.
+pub fn tell_at_sign_in(dir: Option<&Path>, app_id: &str, inbox: &Inbox, version: Option<&str>) -> bool {
+    if away(kb_winsys::notices_welcome(), false, None) {
+        tracing::info!("not a moment for a notification: the app tells it later");
+        return false;
+    }
+    let now = crate::now_ms();
+    let before: Past = dir.and_then(|d| settings::load(d, FILE, VERSION)).unwrap_or_default();
+    let past = std::cell::RefCell::new(before.clone());
+    let mut version_told = false;
+    let (personal, news) = split(inbox.to_tell(now));
+    let mut due = Vec::new();
+    if !personal.is_empty() {
+        due.push(Waiting::Messages(personal));
+    }
+    due.extend(version.map(|v| Waiting::Update(v.to_string())));
+    if !news.is_empty() {
+        due.push(Waiting::News(news));
+    }
+    // All of it came just now, together, to someone who just signed in.
+    let times = Times { since: now, newest: now - SETTLE_MS, awake: now, now };
+    let kinds: Vec<(Kind, Times)> = due.iter().map(|w| (w.kind(), times)).collect();
+    let allows = |kind| past.borrow().allows(kind, now);
+    turn(&kinds, Scene::default(), false, allows, |i, _| {
+        let Some(w) = due.get(i) else { return false };
+        let shown = match w {
+            Waiting::Messages(m) | Waiting::News(m) => tell_messages(app_id, inbox, m, false, now),
+            Waiting::Update(version) => tell_version(app_id, &inbox.notices().1, version),
+            Waiting::Updated(_) | Waiting::Required(_) => return false,
+        };
+        let kind = w.kind();
+        if let Err(e) = shown {
+            tracing::warn!(?kind, "notification not shown: {e}");
+            return false;
+        }
+        tracing::info!(?kind, "notification shown at sign-in");
+        let mut past = past.borrow_mut();
+        past.note(kind, now);
+        if let Waiting::Update(version) = w {
+            past.told = Some(ToldVersion { version: version.clone(), required: false });
+            version_told = true;
+        }
+        true
+    });
+    let past = past.into_inner();
+    if past != before {
+        if let Some(Err(e)) = dir.map(|d| settings::save(d, FILE, VERSION, &past)) {
+            tracing::warn!("{FILE} not saved: {e}");
+        }
+    }
+    version_told
+}
+
+/// What waits of the inbox's messages: those for this person, and the
+/// announcements.
+fn split(messages: Vec<Telling>) -> (Vec<Telling>, Vec<Telling>) {
+    messages.into_iter().partition(|m| !m.kind.announcement())
+}
+
 impl Notices {
     pub fn spawn(app: AppHandle, dir: Option<PathBuf>) -> Arc<Self> {
         let past = dir.as_deref().and_then(|d| settings::load(d, FILE, VERSION)).unwrap_or_default();
@@ -598,9 +699,9 @@ impl Notices {
         let mut out = Vec::new();
         let inbox = self.app.try_state::<Arc<Inbox>>();
         let messages = inbox.as_ref().map(|i| i.to_tell(now_ms)).unwrap_or_default();
-        let (news, messages): (Vec<_>, Vec<_>) = messages.into_iter().partition(|m| m.kind.announcement());
-        if !messages.is_empty() {
-            out.push(Waiting::Messages(messages));
+        let (personal, news) = split(messages);
+        if !personal.is_empty() {
+            out.push(Waiting::Messages(personal));
         }
         let current = self.app.package_info().version.to_string();
         out.extend(self.past().installed(&current, now_ms).cloned().map(Waiting::Updated));
@@ -744,25 +845,7 @@ impl Notices {
         let updates = self.app.try_state::<Arc<Updates>>();
         if let Waiting::Messages(m) | Waiting::News(m) = w {
             let inbox = self.app.try_state::<Arc<Inbox>>()?;
-            let lang = inbox.notices().1;
-            let (title, body) = words(&lang, m);
-            let (open, tag) = (address(m), tag_of(m, now_ms));
-            let off = m.first().filter(|m| m.kind.announcement()).map(|m| messages::quiet_address(&m.id, &tag));
-            let buttons = off.as_deref().and_then(own).map(|a| (text(&lang, Text::NoticeNewsOff), Some(a)));
-            let notice = Notice {
-                title: &title,
-                body: &body,
-                open: own(&open),
-                buttons: buttons.into_iter().collect(),
-                tag: Some(&tag),
-                quiet,
-            };
-            let shown = notify::show_notice(&app_id, &notice);
-            if shown.is_ok() {
-                let ids: Vec<String> = m.iter().map(|t| t.id.clone()).collect();
-                inbox.told(&ids, &tag);
-            }
-            return Some(shown);
+            return Some(tell_messages(&app_id, &inbox, m, quiet, now_ms));
         }
         let t = self.texts(started)?;
         let fill = |template: &str, version: &str| template.replace("{version}", version);
