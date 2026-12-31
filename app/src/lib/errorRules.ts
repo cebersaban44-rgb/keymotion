@@ -98,6 +98,9 @@ const RULES: Rule[] = [
   // A picture for another keyboard's screen, or longer than this one takes
   // (device.rs `upload_screen_now`).
   [/picture is for a screen of another size/i, "err.screen.otherSize"],
+  // A screen that asks for pictures in a way nobody knows (kb-protocol
+  // aa/screen.rs `UnknownFormat`): the line offers to report it.
+  [/screen takes pictures in a way not known yet/i, "err.screen.unknown"],
   [/picture has more frames than this keyboard takes/i, "err.screen.tooMany"],
   [/more than one keyboard on the usb cable/i, "err.several"],
   [/paused remotely for now/i, "err.paused"],

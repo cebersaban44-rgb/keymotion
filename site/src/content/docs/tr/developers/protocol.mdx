@@ -371,7 +371,8 @@ Keymotion'ın okuduğu şekliyle cihaz bilgisi:
 | 17 | Yüzde olarak pil düzeyi, kabloda da. Pili olmayan klavye de bu baytı doldurur: bir Epomaker HE80 16 bildirir. |
 | 18 | Şarj durumu, 0 ile 2 arası |
 | 22–23 | Klavye yazılımının alabileceği en çok ekran karesi (769'da 146; 0: bildirilmedi) |
-| 28 | Ekranın yönü; 255 ekran yok demektir |
+| 28 | Ekranın duruşu: 0 üreticinin yazdığı gibi, 1 öteki yöne dönük, 255 ekran yok |
+| 35 | Ekranda bir pikselin hangi baytı önce gider: 0 düşük bayt, 1 yüksek bayt |
 
 Gerçek bir 769'lu klavyenin kabloda gönderdiği ilk 19 bayt `40 00 00 0C 45 0C 39 80 01 03 FF FF 01 00 33 00 00 64 02` idi: pil %100, şarj durumu 2. Şarj durumu 2'nin ne anlama geldiği bilinmiyor.
 
@@ -440,9 +441,10 @@ Bir katman 512 bayttır: 4 baytlık 128 yuva, `SAYFA P1 P2 P3`; `i` numaralı yu
 ### Ekran yüklemeleri
 
 - **Paketler.** `FF67` üzerinde her biri 4104 bayt: `AA 50`, paketin numarası ve paket sayısı (ikisi de küçük uçlu), `50 06`, ardından görselin 4096 baytı. Son paket sıfırlarla tamamlanır.
-- **Görsel.** "04 xx" ailesindekiyle aynı: 256 baytlık bir başlık (kare sayısı, sonuncusu dışında her karenin 2 ms birimli beklemesi, bir 0, sonra `FF`), ardından aralarında dolgu olmadan RGB565 küçük uçlu 240×135 kareler. Bir kare 16, 140 kare 2.215 paket tutar.
+- **Görsel.** "04 xx" ailesindekiyle aynı: 256 baytlık bir başlık (kare sayısı, sonuncusu dışında her karenin 2 ms birimli beklemesi, bir 0, sonra `FF`), ardından aralarında dolgu olmadan, satır satır RGB565 kareler. 240×135'lik bir kare 16, 140 kare 2.215 paket tutar.
+- **Renkler ve yön.** Ekranının görselleri nasıl aldığını klavye kendisi bildirir. Cihaz bilgisinin 35. baytı 1 ise her pikselin yüksek baytı önce gider, değilse düşük baytı. 28. bayt 1 ise ekranın eni ile boyu yer değiştirir: 240×135'lik bir ekran 135×240'lık görselleri dik olarak, 135 piksellik satırlarla alır; hiçbir şey döndürülmez. İkisi de üreticilerin web araçlarından okundu, araçların hepsi aynı şeyi söylüyor. 1 bildiren bir klavye burada henüz görülmedi: AK980 PRO'nun 3.01 ve 3.07, AK980 V2 PRO'nun 1.33 ve üçüncü bir klavyenin (`0C45:8019`) 1.62 sürümü ikisinde de 0 bildiriyor. Başka bir değerin ne demek olduğunu kimse bilmiyor; böyle bir klavyeye görsel gönderilmez, Ekran sayfası bunu söyler ve klavyenin bilgilerini göndermeyi önerir.
 - **Cevaplar.** Her paket, bir sonraki gitmeden önce `FF67`'nin `55 41 00 01` cevabını bekler. Ama `FF67` ne taşırsa taşısın her pakete böyle cevap verir: bu cevap ekranın değiştiğinin kanıtı değildir. `FF67`'ye gönderilen bir komut kanalı isteği de aynı cevabı alırdı ve etkisi bilinmezdi; oraya hiçbiri gönderilmez.
-- **Sınırlar.** En çok, klavyenin cihaz bilgisinde bildirdiği kare sınırı, hiçbir zaman 140'tan fazla; hiç bildirmezse 140. 769'lu bir klavye 146 bildirir ve klavye yazılımı daha büyük bir sayıyı ona indirir. Ekranı olmadığını bildiren bir klavyeye yükleme yapılmaz. Güvenlik denetimi, ilki gönderilmeden önce her paketi denetler.
+- **Sınırlar.** En çok, klavyenin cihaz bilgisinde bildirdiği kare sınırı, hiçbir zaman 140'tan fazla; hiç bildirmezse 769'da 140, başka bir klavye yazılımında tek kare. 769'lu bir klavye 146 bildirir ve klavye yazılımı daha büyük bir sayıyı ona indirir. Ekranı olmadığını bildiren bir klavyeye yükleme yapılmaz. Güvenlik denetimi, ilki gönderilmeden önce her paketi denetler.
 - **Komut kanalı sessiz kalır.** Benzer bir klavyede yükleme sırasında gönderilen canlı kareler ilk paketin cevapsız kalmasına, bir pil okuması da USB bağlantısının sıfırlanmasına yol açtı. Sürücü komut kanalını yükleme boyunca elinde tutar: canlı kareler, ayna, saat ve cihaz okumaları yükleme bitene kadar bekler.
 - **Vazgeçmek** bir sonraki paketten önce durur. Ekran bir sonraki yüklemeye kadar eksik kalır.
 - **Saat sayfası.** Bildirildiğine göre 769'da bir yükleme, tarihin ve saatin göründüğü fabrika ekranının yerine geçiyor ve o ekranı yalnızca tam sıfırlama geri getiriyor (klavyede Fn+Boşluk). Bunu tek bir kaynak bildiriyor ve doğrulanmadı. Aynı kaynak sıfırlamanın tuşları, makroları ve ışığı da sildiğini bildiriyor; klavye yazılımının kodunda ise klavyeden yapılan sıfırlama iki katmanın tuş atamasını geri kurar, ışığı ve makroları olduğu gibi bırakır; Keymotion'ın hiç göndermediği fabrika ayarlarına sıfırlama komutu `0F` ise tuş başına renk tablosunu ve makroları da temizler. Uygulama bir "AA" klavyeye ilk yüklemeden önce saat sayfasının gidebileceğini söyler ve kullanıcının onayını bekler.

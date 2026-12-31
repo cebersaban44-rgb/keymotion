@@ -34,10 +34,16 @@ fn one_of_each_size() -> Vec<(Panel, &'static kb_devices::Model)> {
     out
 }
 
-/// A simulated `model`, read in full.
-fn board(model: &'static kb_devices::Model) -> (Sim, AaKeyboard<SimPort>) {
+/// A simulated `model` that reports `direction` and `order` for its screen
+/// (bytes 28 and 35 of its device information), read in full.
+fn board(model: &'static kb_devices::Model, direction: u8, order: u8) -> (Sim, AaKeyboard<SimPort>) {
     let usb = UsbIdentity { vid: model.modes[0].vid, pid: model.modes[0].pid, release: 0x0119 };
     let sim = Sim::listed(&model.id, usb);
+    {
+        let mut s = sim.state();
+        s.info[28] = direction;
+        s.info[35] = order;
+    }
     let mut k = AaKeyboard::new(sim.command(), AaLayout::from_model(model).unwrap(), usb);
     k.set_settle(Duration::ZERO);
     k.read_all().unwrap();
@@ -76,11 +82,89 @@ fn a_screen_that_reports_nothing_special_gets_the_bytes_it_always_got() {
     for (w, h, packets, print) in AS_IN_1_4_2 {
         let panel = Panel::new(w, h).unwrap();
         let (_, model) = sizes.iter().find(|(p, _)| *p == panel).unwrap_or_else(|| panic!("no {w}×{h} on the list"));
-        let (sim, mut k) = board(model);
+        let (sim, mut k) = board(model, 0, 0);
         let info = k.device_info().unwrap();
         assert_eq!((info.tft_direction, info.tft_color_byte_order), (0, 0));
         send(&sim, &mut k, &picture(panel)).unwrap();
         let s = sim.state();
         assert_eq!((s.screen.len(), fingerprint(&s.screen)), (packets, print), "{w}×{h} ({})", model.id);
+    }
+}
+
+/// The packets `anim` is, its pixels' high byte first or last: written out
+/// here a second time, apart from the encoder.
+fn packets_of(anim: &ScreenAnimation, high_first: bool) -> Vec<Vec<u8>> {
+    let mut blob = vec![0xFF; 256];
+    blob[..3].copy_from_slice(&[2, 25, 0]);
+    for (frame, _) in anim.frames() {
+        for p in frame.pixels() {
+            let (high, low) = ((p >> 8) as u8, (p & 0xFF) as u8);
+            blob.extend(if high_first { [high, low] } else { [low, high] });
+        }
+    }
+    let total = blob.len().div_ceil(4096);
+    let packet = |(i, part): (usize, &[u8])| {
+        let mut p = vec![0xAA, 0x50, i as u8, 0, total as u8, 0, 0x50, 0x06];
+        p.extend_from_slice(part);
+        p.resize(4104, 0);
+        p
+    };
+    blob.chunks(4096).enumerate().map(packet).collect()
+}
+
+/// Both colour orders, a screen as listed and one that stands the other way
+/// round, on every size: the picture is of the size the screen has for its
+/// user, and goes out row by row in it.
+#[test]
+fn every_known_format_on_every_size() {
+    for (listed, model) in one_of_each_size() {
+        for (direction, panel) in [(0, listed), (1, listed.turned())] {
+            for order in [0, 1] {
+                let (sim, mut k) = board(model, direction, order);
+                let anim = picture(panel);
+                send(&sim, &mut k, &anim).unwrap();
+                let s = sim.state();
+                assert!(s.screen == packets_of(&anim, order == 1), "{}: {direction}, {order}", model.id);
+            }
+        }
+    }
+}
+
+/// Bytes nobody can tell the meaning of: nothing leaves the computer, on the
+/// screen's channel or the other one, and the keyboard is as usable as before.
+#[test]
+fn an_unknown_format_gets_no_picture() {
+    let (panel, model) = one_of_each_size().into_iter().find(|(p, _)| *p == Panel::AK980).unwrap();
+    for (direction, order) in [(2, 0), (0, 2), (1, 0xFF), (254, 1), (90, 0), (3, 3)] {
+        let (sim, mut k) = board(model, direction, order);
+        let before = sim.state().packets.len();
+        for anim in [picture(panel), picture(panel.turned())] {
+            let e = send(&sim, &mut k, &anim).unwrap_err();
+            assert!(matches!(e, AaError::UnknownFormat(f) if (f.direction, f.order) == (direction, order)), "{e}");
+            assert!(!e.needs_reopen());
+        }
+        let s = sim.state();
+        assert!(s.screen.is_empty());
+        assert_eq!(s.packets.len(), before);
+        drop(s);
+        k.read_effect().unwrap();
+    }
+}
+
+/// A picture made for the listed size would come out as stripes on a screen
+/// that stands the other way round, and the other way about.
+#[test]
+fn a_picture_of_another_size_is_refused() {
+    for (listed, model) in one_of_each_size() {
+        for (direction, wrong) in [(0, listed.turned()), (1, listed)] {
+            if listed == listed.turned() {
+                continue;
+            }
+            let (sim, mut k) = board(model, direction, 0);
+            let e = send(&sim, &mut k, &picture(wrong)).unwrap_err();
+            assert!(matches!(e, AaError::OtherScreen { .. }), "{}: {e}", model.id);
+            assert!(e.to_string().starts_with("the picture is for a screen of another size"), "{e}");
+            assert!(sim.state().screen.is_empty());
+        }
     }
 }

@@ -4,15 +4,18 @@
 //! `AA 50 IDX_LO IDX_HI TOTAL_LO TOTAL_HI 50 06` and 4096 bytes of the blob.
 //! Blob: a 256-byte header filled with `FF`, B[0] = frame count N, B[1..N]
 //! the delays of frames 0..N−2 in 2 ms units, B[N] = 0; then the frames,
-//! RGB565 little-endian of the panel's size, no padding between them; the last packet
+//! RGB565 rows of the panel's size, no padding between them; the last packet
 //! is zero-padded. Every packet is answered `55 41 00 01` on FF67, but FF67
 //! answers anything that way: the answer is no proof.
+//!
+//! Which byte of a pixel goes first, and which way round the screen stands,
+//! the keyboard says itself ([`PictureFormat`]).
 //!
 //! The image comes from the "04 xx" family's validated
 //! [`ScreenAnimation`] (here 1–140 frames, delays 1–254).
 
 use super::info::DeviceInfo;
-use crate::sonix::screen::{ScreenAnimation, FRAME_BYTES};
+use crate::sonix::screen::{Panel, ScreenAnimation, FRAME_BYTES};
 
 /// Blob bytes in one packet.
 pub const PAYLOAD: usize = 4096;
@@ -56,6 +59,84 @@ pub fn frame_limit(info: &DeviceInfo) -> usize {
     }
 }
 
+/// Which byte of an RGB565 pixel goes first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ByteOrder {
+    LowFirst,
+    HighFirst,
+}
+
+impl ByteOrder {
+    fn bytes(self, pixel: u16) -> [u8; 2] {
+        match self {
+            Self::LowFirst => pixel.to_le_bytes(),
+            Self::HighFirst => pixel.to_be_bytes(),
+        }
+    }
+}
+
+/// How the keyboard's screen takes its pictures, as its device information
+/// says (bytes 28 and 35).
+///
+/// Both meanings are read from the makers' web tools, where all that know a
+/// byte agree on it; no keyboard that reports a 1 has been seen, and the
+/// four firmwares whose reply is known report 0 for both.
+///
+/// * Byte 28, direction (109 program files): at 1 the tools swap the width
+///   and height of the model's screen, and draw, show and send every
+///   picture upright in that size. Nothing is rotated: the screen stands the
+///   other way round.
+/// * Byte 35, colour order (the 38 newest of them): at 1 the high byte of
+///   every pixel goes first, at 0 the low one.
+///
+/// What any other value means nobody has said, so it is no format
+/// ([`UnknownFormat`]) and the keyboard gets no picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PictureFormat {
+    /// As wide as the model's screen is said to be high.
+    pub turned: bool,
+    pub order: ByteOrder,
+}
+
+/// The keyboard reports a direction or a colour order whose meaning nobody
+/// knows; a picture would show in wrong colours or torn into stripes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "the screen takes pictures in a way not known yet (direction {direction}, colour order {order}), so none was sent"
+)]
+pub struct UnknownFormat {
+    pub direction: u8,
+    pub order: u8,
+}
+
+impl PictureFormat {
+    /// The format `info` reports. A keyboard that reports no screen
+    /// ([`DeviceInfo::has_screen`]) has none either.
+    pub fn of(info: &DeviceInfo) -> Result<Self, UnknownFormat> {
+        let (direction, order) = (info.tft_direction, info.tft_color_byte_order);
+        let turned = match direction {
+            0 => false,
+            1 => true,
+            _ => return Err(UnknownFormat { direction, order }),
+        };
+        let order = match order {
+            0 => ByteOrder::LowFirst,
+            1 => ByteOrder::HighFirst,
+            _ => return Err(UnknownFormat { direction, order }),
+        };
+        Ok(Self { turned, order })
+    }
+
+    /// The size a picture must have on a screen its model lists as `listed`.
+    pub const fn panel(self, listed: Panel) -> Panel {
+        if self.turned {
+            listed.turned()
+        } else {
+            listed
+        }
+    }
+}
+
 /// The blob header: N, the delays of every frame but the last, 0, `FF`s.
 pub fn blob_header(delays: &[u8]) -> [u8; BLOB_HEADER] {
     let mut h = [0xFFu8; BLOB_HEADER];
@@ -66,15 +147,15 @@ pub fn blob_header(delays: &[u8]) -> [u8; BLOB_HEADER] {
     h
 }
 
-/// The whole blob: header and frames, unpadded.
-pub fn blob(anim: &ScreenAnimation) -> Vec<u8> {
+/// The whole blob: header and frames, unpadded, each pixel in `order`.
+pub fn blob(anim: &ScreenAnimation, order: ByteOrder) -> Vec<u8> {
     let frames = anim.frames();
     let delays: Vec<u8> = frames.iter().map(|(_, d)| *d).collect();
     let mut out = Vec::with_capacity(BLOB_HEADER + frames.len() * anim.panel().frame_bytes());
     out.extend_from_slice(&blob_header(&delays));
     for (frame, _) in frames {
         for &p in frame.pixels() {
-            out.extend_from_slice(&p.to_le_bytes());
+            out.extend_from_slice(&order.bytes(p));
         }
     }
     out
@@ -118,7 +199,7 @@ mod tests {
     #[test]
     fn one_and_140_frames() {
         let one = ScreenAnimation::still(test_pattern());
-        let b = blob(&one);
+        let b = blob(&one, ByteOrder::LowFirst);
         assert_eq!(b.len(), 256 + FRAME_BYTES);
         assert_eq!(packets_for(1), 16);
         let last = packet(&b, 15, 16);
@@ -131,11 +212,75 @@ mod tests {
         assert_eq!(packets_for(MAX_FRAMES), MAX_PACKETS);
         let red = Frame::filled(rgb565(255, 0, 0));
         let anim = ScreenAnimation::new(vec![(red, 50); MAX_FRAMES]).unwrap();
-        let b = blob(&anim);
+        let b = blob(&anim, ByteOrder::LowFirst);
         assert_eq!(b.len().div_ceil(PAYLOAD), MAX_PACKETS);
         let p = packet(&b, MAX_PACKETS - 1, MAX_PACKETS);
         assert_eq!(&p[2..6], &[0xA6, 0x08, 0xA7, 0x08], "index 2214 of 2215");
         assert_eq!(&p[HEADER_LEN..HEADER_LEN + 2], &[0x00, 0xF8]);
+    }
+
+    /// A keyboard that reports `direction` and `order` in its device
+    /// information.
+    fn reporting(direction: u8, order: u8) -> DeviceInfo {
+        let mut d = [0u8; crate::aa::info::LEN];
+        (d[28], d[35]) = (direction, order);
+        DeviceInfo::parse(&d).unwrap()
+    }
+
+    #[test]
+    fn a_format_is_known_by_its_two_bytes_and_nothing_else_is_guessed() {
+        use ByteOrder::{HighFirst, LowFirst};
+        for (direction, turned) in [(0, false), (1, true)] {
+            for (order, want) in [(0, LowFirst), (1, HighFirst)] {
+                let known = PictureFormat::of(&reporting(direction, order)).unwrap();
+                assert_eq!(known, PictureFormat { turned, order: want });
+            }
+        }
+        for unknown in 2..=u8::MAX {
+            for known in [0, 1] {
+                for (direction, order) in [(unknown, known), (known, unknown), (unknown, unknown)] {
+                    let e = PictureFormat::of(&reporting(direction, order)).unwrap_err();
+                    assert_eq!(e, UnknownFormat { direction, order });
+                }
+            }
+        }
+        let e = PictureFormat::of(&reporting(3, 1)).unwrap_err().to_string();
+        assert!(e.contains("direction 3, colour order 1"), "{e}");
+    }
+
+    #[test]
+    fn a_turned_screen_is_as_wide_as_it_was_high() {
+        let of = |turned| PictureFormat { turned, order: ByteOrder::LowFirst };
+        let wide = Panel::new(240, 135).unwrap();
+        assert_eq!(of(false).panel(wide), wide);
+        assert_eq!(of(true).panel(wide).size(), (135, 240));
+        assert_eq!(of(true).panel(Panel::new(135, 240).unwrap()), wide, "and one listed upright lies down");
+        let square = Panel::new(128, 128).unwrap();
+        assert_eq!(of(true).panel(square), square);
+    }
+
+    /// The colour order moves the bytes within a pixel and nothing else: not
+    /// the header, not the place of a pixel, on a screen of either shape.
+    #[test]
+    fn the_colour_order_swaps_the_bytes_of_every_pixel() {
+        for (w, h) in [(240, 135), (135, 240)] {
+            let panel = Panel::new(w, h).unwrap();
+            let mut frame = Frame::on(panel, vec![0; panel.pixels()]).unwrap();
+            frame.set(0, 0, rgb565(255, 0, 0));
+            frame.set(panel.width - 1, 0, rgb565(0, 255, 0));
+            frame.set(0, 1, rgb565(0, 0, 255));
+            let anim = ScreenAnimation::new(vec![(frame, 25); 2]).unwrap();
+            let (low, high) = (blob(&anim, ByteOrder::LowFirst), blob(&anim, ByteOrder::HighFirst));
+            assert_eq!(low.len(), high.len());
+            assert_eq!(low[..BLOB_HEADER], high[..BLOB_HEADER], "the delays are bytes, not colours");
+            for (l, h) in low[BLOB_HEADER..].chunks_exact(2).zip(high[BLOB_HEADER..].chunks_exact(2)) {
+                assert_eq!([l[0], l[1]], [h[1], h[0]]);
+            }
+            let at = |x: usize, y: usize| BLOB_HEADER + (y * panel.width + x) * 2;
+            assert_eq!((&low[at(0, 0)..][..2], &high[at(0, 0)..][..2]), (&[0x00, 0xF8][..], &[0xF8, 0x00][..]));
+            assert_eq!(&high[at(panel.width - 1, 0)..][..2], &[0x07, 0xE0]);
+            assert_eq!(&high[at(0, 1)..][..2], &[0x00, 0x1F], "the second row starts after the screen's own width");
+        }
     }
 
     #[test]

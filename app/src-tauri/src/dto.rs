@@ -760,6 +760,51 @@ impl From<kb_core::aa::RestoreReport> for KeyboardRestoreResult {
     }
 }
 
+/// How the keyboard's screen takes pictures, as the keyboard itself says
+/// (the "AA" device information; kb-protocol `aa::screen::PictureFormat`).
+/// The colour order it may ask for is the driver's own business.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum ReportedScreen {
+    /// It stands as its maker's list says.
+    #[default]
+    AsListed,
+    /// It stands the other way round: as wide as the list says it is high.
+    Turned,
+    /// The keyboard says it has no screen.
+    Missing,
+    /// It reports values whose meaning nobody knows: no picture is sent.
+    Unknown,
+}
+
+impl ReportedScreen {
+    pub fn of(i: &kb_core::aa::DeviceInfo) -> Self {
+        use kb_protocol::aa::screen::PictureFormat;
+        match PictureFormat::of(i) {
+            _ if !i.has_screen() => Self::Missing,
+            Err(_) => Self::Unknown,
+            Ok(f) if f.turned => Self::Turned,
+            Ok(_) => Self::AsListed,
+        }
+    }
+
+    /// Whether Keymotion can send it pictures.
+    pub fn takes_pictures(self) -> bool {
+        matches!(self, Self::AsListed | Self::Turned)
+    }
+
+    /// `spec` as the screen stands: what the app makes and shows pictures
+    /// for, and the size an upload must have.
+    pub fn stands(self, spec: &kb_devices::ScreenSpec) -> kb_devices::ScreenSpec {
+        let mut s = spec.clone();
+        if self == Self::Turned {
+            std::mem::swap(&mut s.width, &mut s.height);
+        }
+        s
+    }
+}
+
 /// What a keyboard reports about itself on the cable (driver.rs
 /// `Driver::device_info`; the "AA" family's device information). The
 /// "04 xx" family reports nothing.
@@ -778,6 +823,7 @@ pub struct DeviceReport {
     /// keyboard's, at most one flash page after the table
     /// (`kb_protocol::aa::macros::edit_capacity`).
     pub macro_bytes: Option<u32>,
+    pub screen: ReportedScreen,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -879,12 +925,24 @@ impl KeyboardInfo {
                 kinds.push(mode.kind);
             }
         }
+        // The screen as this keyboard says it stands; the list only knows the
+        // model. One that takes no picture Keymotion can make is none here,
+        // so no page offers it (its clock may still show there).
+        let reported = device.as_ref().map(|d| d.screen).unwrap_or_default();
+        let screen = m.screen.as_ref().filter(|_| reported != ReportedScreen::Missing).map(|s| reported.stands(s));
+        let usable = |kind: ConnectionKind, f: &Feature| {
+            *f != Feature::Screen || kind != k.connection || reported.takes_pictures()
+        };
         let modes = kinds
             .into_iter()
             .filter_map(|kind| if kind == k.connection { Some(k.mode) } else { m.mode(kind) })
             .map(|mode| ModeInfo {
                 connection: mode.kind.into(),
-                features: kb_core::mode_capabilities(m, mode).into_iter().map(Feature::from).collect(),
+                features: kb_core::mode_capabilities(m, mode)
+                    .into_iter()
+                    .map(Feature::from)
+                    .filter(|f| usable(mode.kind, f))
+                    .collect(),
                 verified: mode.verified,
             })
             .collect();
@@ -893,7 +951,7 @@ impl KeyboardInfo {
             model_id: m.id.clone(),
             protocol: protocol.into(),
             record_id: k.record_id(),
-            limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref()).on_screen(m.screen.as_ref()),
+            limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref()).on_screen(screen.as_ref()),
             battery_over_usb: crate::driver::family::battery_over_usb(protocol),
             device,
             aa_status: None,
@@ -905,11 +963,11 @@ impl KeyboardInfo {
             key_count: m.key_count,
             has_knob: m.has_knob,
             has_side_light: m.has_side_light,
-            screen: m.screen.as_ref().map(|s| ScreenInfo { width: s.width, height: s.height, verified: s.verified }),
+            screen: screen.map(|s| ScreenInfo { width: s.width, height: s.height, verified: s.verified }),
             connection: k.connection.into(),
             product: k.product.clone(),
             firmware: k.firmware.map(kb_devices::firmware_text),
-            features: k.capabilities().into_iter().map(Feature::from).collect(),
+            features: k.capabilities().into_iter().map(Feature::from).filter(|f| usable(k.connection, f)).collect(),
             modes,
             has_command_channel: k.command.is_some(),
             has_display_channel: k.display.is_some(),

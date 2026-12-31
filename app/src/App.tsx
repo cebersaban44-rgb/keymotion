@@ -152,12 +152,17 @@ function useKeyboardRecords() {
   const kb = useActiveKeyboard();
   const modelId = kb?.modelId;
   const recordId = kb?.recordId;
+  const screen = kb?.screen && `${kb.screen.width}x${kb.screen.height}`;
   useEffect(() => {
     if (!recordId) return;
     useKeymap.getState().load(recordId).catch(console.error);
     useMacros.getState().load(recordId).catch(console.error);
-    useScreen.getState().load(recordId).catch(console.error);
   }, [recordId]);
+  // Its size too: a keyboard may say that its screen stands the other way
+  // round, and pictures are made for the screen as it stands.
+  useEffect(() => {
+    if (recordId) useScreen.getState().load(recordId).catch(console.error);
+  }, [recordId, screen]);
   // A profile written by the per-app profiles: those records are read again.
   useEffect(() => (modelId ? followAutoWrites(modelId) : undefined), [modelId]);
   // An "AA" keyboard's keys and macros, as the keyboard holds them.

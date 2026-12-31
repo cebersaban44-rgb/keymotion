@@ -36,7 +36,11 @@
 //! answer to the device information), `color-unknown` (another tool wrote
 //! the effect, so its colour reads back white), `erased` (a per-key table
 //! never programmed: all FF), `booting` (its power-on animation runs for
-//! 3 s after the app starts: writes meanwhile are dropped). The receiver
+//! 3 s after the app starts: writes meanwhile are dropped). Three make its
+//! screen one of another kind, as its device information would say:
+//! `turned` (it stands the other way round), `high-first` (the high byte of
+//! every pixel first), `odd-screen` (a direction nobody knows the meaning
+//! of: it gets no picture). The receiver
 //! has its own: `away` (the keyboard is off the radio), `joins-later` (it
 //! joins 15 s after the app starts, with the receiver's notice), `lossy`
 //! (the first request is lost and has to be sent again). The cable has
@@ -317,6 +321,9 @@ impl SimBoard {
                     "erased" => s.erased_per_key(),
                     "booting" => s.power_on(std::time::Duration::from_secs(3)),
                     "unplugged" => radio.cable = false,
+                    "turned" => s.info[28] = 1,
+                    "high-first" => s.info[35] = 1,
+                    "odd-screen" => s.info[28] = 2,
                     "color-unknown" => {
                         let e = s.effect;
                         s.set_effect_by_another_tool(e);

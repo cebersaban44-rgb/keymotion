@@ -286,6 +286,42 @@ export const SCENARIOS = [
     },
   },
   {
+    // A screen that stands the other way round and takes the high byte of a
+    // pixel first, as its keyboard says: pictures are made for it upright.
+    name: "screen-turned",
+    sim: "aa-mk87",
+    env: { KEYMOTION_SIM_FAULTS: "turned,high-first" },
+    short: true,
+    async run(h) {
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb" && k.device) ?? null`, "the keyboard read once", 40000);
+      h.check(kb.device.screen === "turned" && kb.screen.width === 135 && kb.screen.height === 240, `its 240×135 screen is 135×240 (${kb.screen.width}×${kb.screen.height})`);
+      const tap = tapper(h);
+      await tap('[data-nav="screen"]');
+      await settles(h, `document.querySelector("[data-screen-pages] figure [style*='aspect-ratio']")?.style.aspectRatio ?? null`, "135 / 240", "the page draws it upright");
+      h.check(await h.page(`return !document.querySelector('[data-infobar="screen-unknown"], [data-infobar="lacks-screen"]');`), "pictures are offered as on any screen");
+      await tap('[data-screen-tab="live"]');
+      await h.until(`!!document.querySelector('[data-infobar="live-other-panel"]')`, "the live cards say they are drawn for another size");
+    },
+  },
+  {
+    // A screen that reports a direction nobody knows the meaning of: no
+    // picture is offered, and the page offers to send the details.
+    name: "screen-unknown",
+    sim: "aa-mk87",
+    env: { KEYMOTION_SIM_FAULTS: "odd-screen" },
+    short: true,
+    async run(h) {
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb" && k.device) ?? null`, "the keyboard read once", 40000);
+      h.check(kb.device.screen === "unknown" && !kb.features.includes("screen") && kb.features.includes("clock"), "no pictures are offered, its clock is");
+      const tap = tapper(h);
+      await tap('[data-nav="screen"]');
+      await h.until(`!!document.querySelector('[data-infobar="screen-unknown"]')`, "the Screen page says why");
+      h.check(await h.page(`return [...document.querySelectorAll("[data-library-upload]")].every((b) => b.disabled);`), "nothing can be uploaded");
+      await tap("[data-screen-unknown-send]");
+      await h.until(`!!document.querySelector("[data-report-dialog]")`, "the report window");
+    },
+  },
+  {
     // A keyboard Keymotion doesn't know.
     name: "unknown",
     sim: "aa-unknown",

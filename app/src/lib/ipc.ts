@@ -2070,11 +2070,15 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
  * lib/screen.ts); `elsewhere` (a key and a macro set in AJAZZ's tool, the
  * factory reset on Fn+Space); `stale` (saves see keys and macros changed
  * in another program); `nofn` (its Fn layer can't be changed and it has no
- * battery, as on an Epomaker HE80).
+ * battery, as on an Epomaker HE80); `turned` (its screen stands the other
+ * way round) or `oddscreen` (how it takes pictures is not known).
  */
 function mockAaKeyboard(aa: MockAa): KeyboardInfo {
   const flags = new Set((new URLSearchParams(location.search).get("aa") ?? "").split(",").filter(Boolean));
-  const features: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"];
+  const odd = flags.has("oddscreen");
+  const turned = flags.has("turned");
+  const every: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"];
+  const features = every.filter((f) => f !== "screen" || !odd);
   const readOnly: AaStatus["readOnly"] = flags.has("insane")
     ? { kind: "not-sane", reasons: ["keymap page 0x0E at slot 12 is not one this app knows"], readFailed: false }
     : flags.has("notread")
@@ -2104,6 +2108,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
       screenMaxFrames: 146,
       // Firmware 769: 2672 bytes, the editor one page (aa/macros.rs).
       macroBytes: 624,
+      screen: odd ? "unknown" : turned ? "turned" : "as-listed",
     },
     aaStatus: {
       readOnly,
@@ -2122,7 +2127,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     keyCount: 97,
     hasKnob: aa.ak980Body,
     hasSideLight: aa.ak980Body,
-    screen: { width: 240, height: 135, verified: aa.ak980Body },
+    screen: { width: turned ? 135 : 240, height: turned ? 240 : 135, verified: aa.ak980Body },
     connection: "usb",
     product: aa.product,
     firmware: aa.firmware,

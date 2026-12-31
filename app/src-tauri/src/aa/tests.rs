@@ -721,6 +721,14 @@ fn the_device_information_reports_what_is_known() {
     // No "waiting for an update" field on firmware 769: the byte changes
     // nothing.
     assert_eq!(device_report(&DeviceInfo { firmware_status: 1, ..i }, true), device_report(&i, true));
+    // The screen: as listed, the other way round, none, or not known.
+    let screen = |direction: u8, order: u8| {
+        device_report(&DeviceInfo { tft_direction: direction, tft_color_byte_order: order, ..i }, true).screen
+    };
+    assert_eq!((screen(0, 0), screen(0, 1)), (ReportedScreen::AsListed, ReportedScreen::AsListed));
+    assert_eq!((screen(1, 0), screen(1, 1)), (ReportedScreen::Turned, ReportedScreen::Turned));
+    assert_eq!((screen(255, 0), screen(255, 7)), (ReportedScreen::Missing, ReportedScreen::Missing));
+    assert_eq!((screen(2, 0), screen(0, 2)), (ReportedScreen::Unknown, ReportedScreen::Unknown));
     // Wired: whatever the byte says, there is no battery (issue #374).
     let wired = device_report(&DeviceInfo { battery_level: 16, charge_status: 1, ..i }, false);
     assert_eq!((wired.battery, wired.charge), (None, None));

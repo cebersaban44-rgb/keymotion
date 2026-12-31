@@ -68,7 +68,8 @@ pub struct DeviceInfo {
     pub tft_max_frames: u16,
     pub gif_max_frames: u16,
     pub led_max_frames: u16,
-    /// 255 = no screen.
+    /// How the screen stands ([`super::screen::PictureFormat`]): 0 as its
+    /// maker's list describes it, 1 the other way round, 255 = no screen.
     pub tft_direction: u8,
     pub rt_precision: u8,
     /// 1 = longer timeouts and FUNC_V2 entries (not this keyboard).
@@ -81,7 +82,8 @@ pub struct DeviceInfo {
     /// other than 0 closes the sanity gate.
     pub firmware_status: u8,
     pub max_profile: u8,
-    /// 0 = RGB565 little-endian.
+    /// Which byte of a pixel goes first
+    /// ([`super::screen::PictureFormat`]): 0 the low one, 1 the high one.
     pub tft_color_byte_order: u8,
 }
 

@@ -2356,6 +2356,14 @@ impl Actor {
         })
     }
 
+    /// The screen of the keyboard on the cable: its model's, standing as the
+    /// keyboard itself says.
+    fn usb_screen(&self) -> Option<kb_devices::ScreenSpec> {
+        let listed = self.usb.as_ref()?.model.screen.as_ref()?;
+        let reported = self.device_report.as_ref().map(|(r, _)| r.screen).unwrap_or_default();
+        Some(reported.stands(listed))
+    }
+
     /// Upload to the GIF page: command channel for the session, display
     /// channel (opened just for this) for the pages. Progress is emitted as
     /// `screen-upload-progress`.
@@ -2396,12 +2404,14 @@ impl Actor {
             return fail(record_id, false, e);
         }
         // The page never offers it; the keyboard would show stripes.
-        let own = self.usb.as_ref().and_then(|k| k.model.screen.as_ref()).and_then(|s| Panel::new(s.width, s.height));
-        if own != Some(anim.panel()) {
+        // An "AA" driver asks the keyboard the same once more, and refuses a
+        // screen whose pictures nobody knows how to write.
+        let screen = self.usb_screen();
+        if screen.as_ref().and_then(|s| Panel::new(s.width, s.height)) != Some(anim.panel()) {
             tracing::warn!(label = id, "screen upload refused: a picture of another size");
             return fail(record_id, false, ERR_OTHER_SCREEN.into());
         }
-        let most = self.usb.as_ref().and_then(|k| k.model.screen.as_ref()).map_or(0, |s| most_frames(s, anim.panel()));
+        let most = screen.map_or(0, |s| most_frames(&s, anim.panel()));
         if anim.frames().len() > most {
             tracing::warn!(label = id, frames = anim.frames().len(), most, "screen upload refused: too many frames");
             return fail(record_id, false, ERR_TOO_MANY_FRAMES.into());
@@ -5165,6 +5175,88 @@ mod tests {
             assert!(sim.state().clock.is_some());
             assert!(call(&mut a, Request::WriteBlocked).unwrap().is_none());
             assert_eq!(info(&a).aa_status.unwrap().read_only, None, "every write read back");
+        }
+
+        /// An MK87 whose screen is as `faults` say, every way of writing open.
+        fn mk87(dir: &Path, faults: &str) -> (Actor, Sim) {
+            let (mut a, sim) = actor_on("aa-mk87", dir, faults, |_| {});
+            let key = info(&a).trial.expect("a keyboard nobody tried").key;
+            call(&mut a, |reply| Request::TrialBringIn { key, steps: UnlockStep::ALL.to_vec(), reply }).unwrap();
+            a.handle(Request::ConfirmFirmware("1.19".into()));
+            a.enumerate();
+            (a, sim)
+        }
+
+        /// A still picture of `w`×`h` with one red pixel in its first corner.
+        fn send_red(a: &mut Actor, w: u32, h: u32) -> ScreenUploadResult {
+            use kb_protocol::sonix::screen::{rgb565, Frame};
+            let panel = Panel::new(w, h).unwrap();
+            let mut frame = Frame::on(panel, vec![0; panel.pixels()]).unwrap();
+            frame.set(0, 0, rgb565(255, 0, 0));
+            let (tx, rx) = mpsc::channel();
+            a.handle(Request::UploadScreen {
+                id: "red".into(),
+                anim: Box::new(ScreenAnimation::still(frame)),
+                by: FeatureId::ScreenPicture,
+                reply: tx,
+            });
+            rx.try_recv().expect("answered")
+        }
+
+        fn reason(a: &Actor, id: FeatureId) -> Option<Reason> {
+            info(a).feature_states.iter().find(|s| s.id == id).unwrap().reason
+        }
+
+        #[test]
+        fn a_screen_gets_its_pictures_the_way_the_keyboard_says_it_takes_them() {
+            let first_pixel = |sim: &Sim| sim.state().screen[0][264..266].to_vec();
+            for (faults, own, other, red) in [
+                ("", (240, 135), (135, 240), [0x00, 0xF8]),
+                ("high-first", (240, 135), (135, 240), [0xF8, 0x00]),
+                ("turned", (135, 240), (240, 135), [0x00, 0xF8]),
+                ("turned,high-first", (135, 240), (240, 135), [0xF8, 0x00]),
+            ] {
+                let dir = TempDir::new("actor-screen");
+                let (mut a, sim) = mk87(&dir.0, faults);
+                let k = info(&a);
+                assert_eq!(k.screen.map(|s| (s.width, s.height)), Some(own), "{faults}: what the pages draw for");
+                assert_eq!(k.limits.screen.max_frames, 140, "{faults}");
+                assert_eq!(reason(&a, FeatureId::ScreenPicture), None, "{faults}");
+                // The live cards are drawn for a screen lying down.
+                let cards = (own != (240, 135)).then_some(Reason::Unsupported);
+                assert_eq!(reason(&a, FeatureId::ScreenLive), cards, "{faults}");
+
+                let r = send_red(&mut a, other.0, other.1);
+                assert_eq!((r.error.as_deref(), r.flash_written), (Some(ERR_OTHER_SCREEN), false), "{faults}");
+                assert!(sim.state().screen.is_empty(), "{faults}");
+                let r = send_red(&mut a, own.0, own.1);
+                assert_eq!((r.error, r.flash_written), (None, true), "{faults}");
+                assert_eq!(first_pixel(&sim), red, "{faults}");
+            }
+        }
+
+        #[test]
+        fn a_screen_nobody_knows_how_to_write_gets_no_picture_and_is_not_offered() {
+            let dir = TempDir::new("actor-odd-screen");
+            let (mut a, sim) = mk87(&dir.0, "odd-screen");
+            let k = info(&a);
+            assert_eq!(k.device.as_ref().map(|d| d.screen), Some(crate::dto::ReportedScreen::Unknown));
+            assert!(!k.features.contains(&crate::dto::Feature::Screen));
+            for id in [FeatureId::ScreenPicture, FeatureId::ScreenLive] {
+                assert_eq!(reason(&a, id), Some(Reason::Unsupported), "no other connection would do");
+            }
+            let r = send_red(&mut a, 240, 135);
+            let e = r.error.expect("refused");
+            assert!(e.contains("in a way not known yet (direction 2, colour order 0)"), "{e}");
+            assert!(!r.flash_written && sim.state().screen.is_empty());
+            // Everything else works, and its clock is none of this.
+            call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap();
+            assert!(info(&a).features.contains(&crate::dto::Feature::Clock));
+
+            // A keyboard that says it has no screen has none.
+            let dir = TempDir::new("actor-no-screen");
+            let (a, _) = actor_on("aa-mk87", &dir.0, "", |s| s.state().info[28] = 255);
+            assert_eq!((info(&a).screen, reason(&a, FeatureId::ScreenPicture)), (None, Some(Reason::Unsupported)));
         }
 
         #[test]

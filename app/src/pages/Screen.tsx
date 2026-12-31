@@ -14,7 +14,7 @@ import { ConnectionNote } from "../components/ConnectionNote";
 import { InfoBar, Tabs } from "../components/controls";
 import { ErrorText } from "../components/ErrorText";
 import { KeyboardNotices } from "../components/KeyboardNotices";
-import { LackNote } from "../components/LackNote";
+import { LackNote, UnknownScreenNote } from "../components/LackNote";
 import { useAaKeyboard, useWriteBlock } from "../lib/aa";
 import { useCornerRight } from "../lib/aaGuide";
 import { useApp, type ScreenTab } from "../lib/store";
@@ -88,7 +88,7 @@ export function Screen({ kb }: { kb: KeyboardInfo }) {
       <KeyboardNotices kb={kb} />
 
       {lacks(kb, "screen.picture") && !isFamily(kb.modelId) ? (
-        <LackNote kb={kb} missing="screen" />
+        kb.device?.screen === "unknown" ? <UnknownScreenNote kb={kb} /> : <LackNote kb={kb} missing="screen" />
       ) : (
         <KeyboardScreens usb={usb} aa={usb && kb.protocol === "ajazz-aa"} known={isAk980(kb.modelId)} />
       )}
