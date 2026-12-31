@@ -17,19 +17,22 @@
 //! * With the keyboard simulator the real keyboard is not listened to and
 //!   nothing is opened.
 //!
-//! Until the measurement on a real keyboard has decided how the presses
-//! come in ([`book::WAY`]), no page of the app offers any of this.
+//! Which way a new action's presses come in is one constant
+//! ([`book::WAY`]); a key whose presses don't arrive can get the other way
+//! from the page.
 
 pub mod book;
 pub mod rules;
 
 use crate::device::DeviceHandle;
-use crate::dto::{PomodoroStatus, TrayTexts};
+use crate::dto::{KeyActionInfo, PomodoroStatus, TrayTexts};
 use crate::pomodoro::{PomodoroAction, PomodoroHandle};
 use crate::profiles::ProfileStore;
 use crate::settings::Keymaps;
-use book::{Action, ActionJob, ActionsBackup, Book, Merged};
-use kb_winsys::action_keys::{code_of, Listener, Press, SLOTS};
+use book::{Action, ActionJob, ActionsBackup, Book, Busy, Merged, Way, WAY};
+use kb_winsys::action_keys::{
+    code_of, shortcut_free, shortcut_of, Listener, Press, Wanted, CODE_SLOTS, SHORTCUT_MODS, SLOTS,
+};
 use kb_winsys::launch::{self, OpenError};
 use rules::{ActionOutcome, Hands, Rules, Tell};
 use serde::Serialize;
@@ -54,11 +57,15 @@ const MODIFIERS_UP_WITHIN: Duration = Duration::from_secs(1);
 #[ts(export)]
 pub struct ActionInfo {
     pub slot: u8,
-    /// The media code a key with it sends: the key's action in the keymap
-    /// is `{ kind: "media", usage }`.
-    pub usage: u16,
+    /// What a key with it sends: the key's action in the keymap.
+    pub key: KeyActionInfo,
+    /// It sends a shortcut, not a code of its own: with the app closed the
+    /// program in front gets it.
+    pub shortcut: bool,
     pub name: String,
     pub on: bool,
+    /// A press of its key has started it once.
+    pub tried: bool,
     pub job: ActionJob,
     /// Its file or folder is not there. Looked at only for one that is on
     /// and on this computer's own drives.
@@ -71,7 +78,7 @@ pub struct ActionInfo {
 #[ts(export)]
 pub struct NewerAction {
     pub slot: u8,
-    pub usage: u16,
+    pub key: KeyActionInfo,
     /// Empty when it has none this version can read.
     pub name: String,
 }
@@ -106,7 +113,6 @@ pub struct ActionsState {
 #[ts(export)]
 pub struct ActionPressed {
     pub slot: u8,
-    pub usage: u16,
     pub outcome: ActionOutcome,
 }
 
@@ -116,6 +122,17 @@ pub struct ActionPressed {
 pub struct InstalledApp {
     /// Windows' id of it.
     pub id: String,
+    pub name: String,
+    /// It has a window on the desktop now.
+    pub open: bool,
+}
+
+/// A file or folder the user chose, or one of Windows' own folders.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct ChosenPath {
+    pub path: String,
+    /// As Explorer shows it.
     pub name: String,
 }
 
@@ -150,6 +167,15 @@ fn ours(vid: u16, pid: u16) -> bool {
             .is_ok_and(|all| all.iter().any(|m| m.modes.iter().any(|mode| (mode.vid, mode.pid) == (vid, pid))))
 }
 
+/// What a key of `slot` sends, as the keymap has it.
+fn key_of(slot: u8) -> KeyActionInfo {
+    match (code_of(slot), shortcut_of(slot)) {
+        (Some(usage), _) => KeyActionInfo::Media { usage },
+        (_, Some(code)) => KeyActionInfo::Key { modifiers: SHORTCUT_MODS, code },
+        _ => KeyActionInfo::Default,
+    }
+}
+
 /// Slots that keys send now, by the keymap records and the profiles.
 fn slots_on_keys<'a>(entries: impl Iterator<Item = &'a String>) -> BTreeSet<u8> {
     entries.filter_map(|e| book::slot_in(e)).collect()
@@ -157,6 +183,22 @@ fn slots_on_keys<'a>(entries: impl Iterator<Item = &'a String>) -> BTreeSet<u8> 
 
 fn keymap_entries(k: &Keymaps) -> impl Iterator<Item = &String> {
     k.models.values().flat_map(|m| [&m.base, &m.fn_layer]).flat_map(|l| l.entries.values())
+}
+
+/// Windows' own folders people open most, by their names on this computer.
+pub fn usual_folders(app: &AppHandle) -> Vec<ChosenPath> {
+    let paths = app.path();
+    [paths.download_dir(), paths.document_dir(), paths.picture_dir(), paths.desktop_dir()]
+        .into_iter()
+        .flatten()
+        .filter(|p| p.is_dir())
+        .map(|p| {
+            let path = p.to_string_lossy().into_owned();
+            let own = p.file_name().map(|n| n.to_string_lossy().into_owned());
+            let name = kb_winsys::chooser::shown_name(&path).or(own).unwrap_or_else(|| path.clone());
+            ChosenPath { path, name }
+        })
+        .collect()
 }
 
 /// The cap of the first key that sends `slot`, as Windows names it
@@ -202,25 +244,37 @@ impl ActionsHandle {
         handle
     }
 
-    /// Listen exactly while some action is on.
+    /// Listen exactly while some action is on, and only to what the ones
+    /// that are on need.
     fn listen(&self, inner: &mut Inner) {
-        if !inner.book.any_on() {
-            if inner.listener.take().is_some() {
+        let wanted = Wanted::of(inner.book.on());
+        if inner.listener.as_ref().is_some_and(|l| l.wanted == wanted) {
+            return;
+        }
+        // The old one first: giving the media keys back is the program's,
+        // not one listener's.
+        let was = inner.listener.take().is_some();
+        if wanted.is_empty() {
+            if was {
                 tracing::info!("no key action is on: not listening any more");
             }
             inner.listening = ActionsListening::Off;
-            return;
-        }
-        if inner.listener.is_some() {
             return;
         }
         if crate::simulated() {
             inner.listening = ActionsListening::On;
             return;
         }
-        match Listener::start(ours, self.presses.clone()) {
+        match Listener::start(wanted, ours, self.presses.clone()) {
             Ok(l) => {
-                tracing::info!("listening for the keys with an action");
+                tracing::info!(
+                    codes = l.wanted.codes,
+                    shortcuts = l.wanted.shortcuts.len(),
+                    "listening for action keys"
+                );
+                if !l.refused.is_empty() {
+                    tracing::warn!(slots = ?l.refused, "another program has these shortcuts: their keys are not heard");
+                }
                 inner.listener = Some(l);
                 inner.listening = ActionsListening::On;
             }
@@ -235,22 +289,21 @@ impl ActionsHandle {
     /// or profile here has was put on the keyboard by another computer: it
     /// stands for something there, not here.
     pub fn pressed(&self, slot: u8, at: Instant) -> Option<ActionOutcome> {
-        let usage = code_of(slot)?;
+        (slot < SLOTS).then_some(())?;
         let action = self.inner.lock().ok()?.book.get(slot).cloned();
         let action = action.filter(|_| self.on_keys().contains(&slot));
         let outcome = rules::press(&self.rules, slot, at, action.as_ref(), self);
         tracing::info!(kind = action.as_ref().map_or("none", |a| a.job.kind()), ?outcome, "action key");
-        let _ = self.app.emit(EVENT_PRESSED, ActionPressed { slot, usage, outcome });
+        let _ = self.app.emit(EVENT_PRESSED, ActionPressed { slot, outcome });
+        if outcome == ActionOutcome::Ran && action.is_some_and(|a| !a.tried) {
+            if let Err(e) = self.change(|b| {
+                b.set_tried(slot);
+                Ok(())
+            }) {
+                tracing::warn!("{e}");
+            }
+        }
         Some(outcome)
-    }
-
-    /// "Try" in the list: do it now, on or off. Takes a moment.
-    pub fn run_now(&self, slot: u8) -> Result<ActionOutcome, String> {
-        let action = self.inner.lock().map_err(|_| "actions unavailable")?.book.get(slot).cloned();
-        let action = action.ok_or(book::ERR_UNKNOWN)?;
-        let outcome = rules::run(&action, self);
-        tracing::info!(kind = action.job.kind(), ?outcome, "action tried");
-        Ok(outcome)
     }
 
     /// Everything the UI shows. Looks at the disk for files that are gone:
@@ -302,11 +355,26 @@ impl ActionsHandle {
         slots
     }
 
-    /// Add an action, or change the one in `slot`. Its slot.
-    pub fn save(&self, slot: Option<u8>, name: &str, job: ActionJob) -> Result<u8, String> {
-        let on_keys = self.on_keys();
+    /// Slots a new action should not get. Asking Windows about the
+    /// shortcuts takes each for a moment, so only when one is wanted.
+    fn busy(&self, shortcuts: bool) -> Busy {
+        let mut busy = Busy { on_keys: self.on_keys(), ..Default::default() };
+        if shortcuts && !crate::simulated() {
+            let own = |slot: &u8| {
+                self.inner.lock().is_ok_and(|i| i.listener.as_ref().is_some_and(|l| l.wanted.shortcuts.contains(slot)))
+            };
+            busy.elsewhere = (CODE_SLOTS..SLOTS).filter(|slot| !own(slot) && !shortcut_free(*slot)).collect();
+        }
+        busy
+    }
+
+    /// Add an action, or change the one in `slot`. Its slot. `shortcut`: a
+    /// new one's key sends a shortcut, as its code did not arrive.
+    pub fn save(&self, slot: Option<u8>, name: &str, job: ActionJob, shortcut: bool) -> Result<u8, String> {
+        let way = if shortcut { Way::Shortcut } else { WAY };
+        let busy = self.busy(slot.is_none() && way == Way::Shortcut);
         let kind = job.kind();
-        let slot = self.change(|b| b.put(slot, name, job, &on_keys))?;
+        let slot = self.change(|b| b.put(slot, name, job, way, &busy))?;
         self.forget(slot);
         tracing::info!(slot, kind, "action saved");
         Ok(slot)
@@ -316,10 +384,21 @@ impl ActionsHandle {
         self.change(|b| b.set_on(slot, on))
     }
 
-    /// Keys that send it do nothing from now on; the UI puts them back.
-    pub fn remove(&self, slot: u8) -> Result<(), String> {
-        self.change(|b| b.remove(slot))?;
-        self.forget(slot);
+    /// Take out those of `slots` that no key sends any more, on any
+    /// keyboard or in a profile: their keys were given something else.
+    pub fn tidy(&self, slots: &[u8]) -> Result<(), String> {
+        let on_keys = self.on_keys();
+        let gone: Vec<u8> = slots.iter().copied().filter(|s| !on_keys.contains(s)).collect();
+        self.change(|b| {
+            for &slot in &gone {
+                // Not there any more: nothing to do.
+                let _ = b.remove(slot);
+            }
+            Ok(())
+        })?;
+        for slot in gone {
+            self.forget(slot);
+        }
         Ok(())
     }
 
@@ -332,7 +411,11 @@ impl ActionsHandle {
     /// The programs of the Start menu. Takes up to a second.
     pub fn installed(&self) -> Result<Vec<InstalledApp>, String> {
         let apps = launch::apps()?;
-        let list = apps.iter().map(|a| InstalledApp { id: a.id.clone(), name: a.name.clone() }).collect();
+        let open = launch::open_programs();
+        let list = apps
+            .iter()
+            .map(|a| InstalledApp { id: a.id.clone(), name: a.name.clone(), open: launch::is_open(a, &open) })
+            .collect();
         if let Ok(mut known) = self.apps.lock() {
             *known = apps;
         }
@@ -350,29 +433,30 @@ impl ActionsHandle {
     /// find out which of them are here already.
     pub fn restore(&self, backup: &ActionsBackup, take: bool) -> Result<Merged, String> {
         if take {
-            let on_keys = self.on_keys();
-            return self.change(|b| Ok(b.merge(backup, &on_keys)));
+            let busy = self.busy(true);
+            return self.change(|b| Ok(b.merge(backup, &busy)));
         }
         Ok(self.inner.lock().map_err(|_| "actions unavailable")?.book.same_as(backup))
     }
 }
 
 fn state_of(book: &Book, listening: ActionsListening) -> ActionsState {
-    let usage = |slot| code_of(slot).unwrap_or_default();
     let actions: Vec<ActionInfo> = book
         .actions()
         .map(|a| ActionInfo {
             slot: a.slot,
-            usage: usage(a.slot),
+            key: key_of(a.slot),
+            shortcut: a.way == Way::Shortcut,
             name: a.name.clone(),
             on: a.on,
+            tried: a.tried,
             missing: a.on && gone(&a.job),
             job: a.job.clone(),
         })
         .collect();
     let newer: Vec<NewerAction> =
-        book.others().map(|(slot, name)| NewerAction { slot, usage: usage(slot), name }).collect();
-    ActionsState { full: actions.len() + newer.len() >= usize::from(SLOTS), actions, newer, listening }
+        book.others().map(|(slot, name)| NewerAction { slot, key: key_of(slot), name }).collect();
+    ActionsState { full: book.is_full(WAY), actions, newer, listening }
 }
 
 /// The file or folder is not there. Never asks another computer, by its
@@ -480,6 +564,19 @@ mod tests {
     }
 
     #[test]
+    fn a_key_is_told_what_to_send() {
+        assert_eq!(key_of(0), KeyActionInfo::Media { usage: 0x1D0 });
+        // Ctrl+Alt+Shift+F8: what `kb measure` puts on Num *.
+        assert_eq!(key_of(39), KeyActionInfo::Key { modifiers: 7, code: 0x41 });
+        // Every slot's key is found again in a keymap record.
+        for slot in 0..SLOTS {
+            let action = KeyAction::from(key_of(slot));
+            let entry: String = action.encode().unwrap().iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(book::slot_in(&entry), Some(slot));
+        }
+    }
+
+    #[test]
     fn slots_on_keys_come_from_both_layers() {
         assert_eq!(slots_on_keys(keymap_entries(&keymaps())), BTreeSet::from([3, 4]));
     }
@@ -502,7 +599,7 @@ mod tests {
     #[test]
     fn both_families_keep_every_code() {
         for slot in 0..SLOTS {
-            let action = KeyAction::Consumer(code_of(slot).unwrap());
+            let action = KeyAction::from(key_of(slot));
             assert_eq!(KeyAction::decode(action.encode().unwrap()), Some(action));
             let entry = kb_protocol::aa::keymap::encode(action).unwrap();
             assert_eq!(kb_protocol::aa::keymap::decode(entry), kb_protocol::aa::keymap::Binding::Action(action));
@@ -528,7 +625,8 @@ mod tests {
             slot: 3,
             name: "Spotify".into(),
             on: true,
-            way: book::WAY,
+            way: WAY,
+            tried: false,
             job: ActionJob::App { id: "x".into() },
         };
         assert_eq!(

@@ -165,8 +165,8 @@ pub fn press(rules: &Mutex<Rules>, slot: u8, at: Instant, action: Option<&Action
     }
 }
 
-/// Do it now: a press that passed, or the user's "Try".
-pub fn run(action: &Action, hands: &dyn Hands) -> ActionOutcome {
+/// Do it now: a press that passed.
+fn run(action: &Action, hands: &dyn Hands) -> ActionOutcome {
     hands.wait_for_modifiers();
     match hands.perform(&action.job) {
         Ok(()) => ActionOutcome::Ran,
@@ -261,7 +261,7 @@ mod tests {
     }
 
     fn timer(on: bool) -> Action {
-        Action { slot: 0, name: "Timer".into(), on, way: Way::Code, job: ActionJob::Focus }
+        Action { slot: 0, name: "Timer".into(), on, way: Way::Code, tried: false, job: ActionJob::Focus }
     }
 
     #[test]

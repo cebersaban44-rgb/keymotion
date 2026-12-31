@@ -1,0 +1,202 @@
+// The keys that do something: this keyboard's quick actions and Windows
+// shortcuts, on both layers, in the order of the keys.
+
+import { Keyboard, Pencil, Trash2, TriangleAlert, Undo2 } from "lucide-react";
+import type { KeyActionInfo } from "../../bindings/KeyActionInfo";
+import type { KeyGeo } from "../../bindings/KeyGeo";
+import type { KeymapLayer } from "../../bindings/KeymapLayer";
+import { useT, type MessageKey } from "../../lib/i18n";
+import { actionSays, useActions, viewOf, type KeyActionView, type NewActions } from "../../lib/keyActions";
+import { LAYERS, sameAction, useKeymap, type Layers } from "../../lib/keymap";
+import { readyShortcut, type ReadyShortcut } from "../../lib/windowsShortcuts";
+import type { ActionsState } from "../../bindings/ActionsState";
+import { Toggle } from "../controls";
+import { ActionIcon } from "./ActionIcon";
+
+export interface ActionRow {
+  layer: KeymapLayer;
+  led: number;
+  /** The key's cap, "Fn + " before it on that layer. */
+  cap: string;
+  /** A quick action, or one of Windows' own shortcuts. */
+  view: KeyActionView | null;
+  ready: ReadyShortcut | null;
+  /** Not on the keyboard yet. */
+  unsaved: boolean;
+  /** Taken off the key, not saved yet. */
+  gone: boolean;
+}
+
+export function actionRows(
+  keys: readonly KeyGeo[],
+  { draft, saved, chosen }: { draft: Layers; saved: Layers | null; chosen: NewActions },
+  state: ActionsState | null,
+  ready: readonly ReadyShortcut[],
+): ActionRow[] {
+  const of = (a: KeyActionInfo | undefined) => {
+    const view = viewOf(a, state, chosen);
+    const known = a && !view ? (readyShortcut(ready, a) ?? null) : null;
+    return view || known ? { view, ready: known } : null;
+  };
+  return LAYERS.flatMap((layer) =>
+    keys.flatMap((k): ActionRow[] => {
+      const now = draft[layer][k.led];
+      const was = saved?.[layer][k.led];
+      const at = { layer, led: k.led, cap: `${layer === "fn" ? "Fn + " : ""}${k.label || "␣"}` };
+      const own = of(now);
+      if (own) return [{ ...at, ...own, unsaved: !sameAction(now, was), gone: false }];
+      const before = of(was);
+      return before ? [{ ...at, ...before, unsaved: true, gone: true }] : [];
+    }),
+  );
+}
+
+const kindOf = (v: KeyActionView): MessageKey =>
+  v.job?.kind === "path"
+    ? v.job.folder
+      ? "act.list.folder"
+      : "act.list.file"
+    : v.job?.kind === "web"
+      ? "act.list.site"
+      : v.job?.kind === "focus"
+        ? "act.focus.help"
+        : "act.list.program";
+
+export function ActionList({
+  rows,
+  fresh,
+  onTry,
+  onEdit,
+  onSwitch,
+  onHover,
+}: {
+  rows: ActionRow[];
+  /** `layer:led` of the row that was just set. */
+  fresh: string | null;
+  onTry: (row: ActionRow) => void;
+  onEdit: (row: ActionRow) => void;
+  onSwitch: (slot: number, on: boolean) => void;
+  onHover: (row: ActionRow | null) => void;
+}) {
+  const t = useT();
+  const assign = useKeymap((s) => s.assign);
+  const saved = useKeymap((s) => s.saved);
+  const listening = useActions((s) => s.state?.listening);
+  return (
+    <ul className="-mx-2 flex flex-col gap-px" data-action-list>
+      {rows.map((row) => {
+        const { layer, led, cap, view, ready, gone, unsaved } = row;
+        const id = `${layer}:${led}`;
+        const off = !!view && !view.on;
+        const name = ready ? t(ready.name) : view!.job?.kind === "focus" ? t("act.focus") : view!.name || actionSays(view!, t);
+        const Ready = ready?.icon;
+        const known = !!view?.job;
+        const saveable = known && view.slot !== null && !unsaved && !gone;
+        const sub = gone
+          ? t("act.list.gone")
+          : view?.newer
+            ? t("act.list.newer")
+            : view && !view.job
+              ? null
+              : view?.missing
+                ? t("act.list.missing")
+                : off
+                  ? t("act.list.off")
+                  : unsaved
+                    ? t("act.list.unsaved")
+                    : ready
+                      ? t("act.list.keyboard")
+                      : !view!.tried
+                        ? t("act.list.tryOnce")
+                        : t(kindOf(view!));
+        return (
+          <li
+            key={id}
+            className={`km-row ${gone ? "is-gone" : ""} ${off ? "is-off" : ""} ${fresh === id ? "is-fresh" : ""}`}
+            data-action-row={id}
+            onPointerEnter={() => onHover(row)}
+            onPointerLeave={() => onHover(null)}
+          >
+            <span className="km-keychip num">{cap}</span>
+            <span className="km-cap" aria-hidden>
+              {Ready ? <Ready size={18} strokeWidth={1.8} /> : <ActionIcon job={view?.job ?? null} size={20} />}
+            </span>
+            <span className="min-w-0">
+              <span className="km-row-name">{name}</span>
+              {sub && (
+                <span className={`flex items-center gap-1 text-[12px] ${view?.missing && !gone ? "text-warn" : "text-ink-2"}`}>
+                  {view?.missing && !gone && <TriangleAlert size={13} className="shrink-0" aria-hidden />}
+                  {sub}
+                </span>
+              )}
+            </span>
+            <span className="flex items-center gap-0.5">
+              {gone ? (
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => assign(led, saved?.[layer][led] ?? { kind: "default" }, layer)}
+                >
+                  <Undo2 size={14} aria-hidden />
+                  {t("act.list.undo")}
+                </button>
+              ) : (
+                <>
+                  {view && !view.newer && (!known || view.missing) ? (
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => onEdit(row)}>
+                      {t(known ? "act.list.again" : "act.list.choose")}
+                    </button>
+                  ) : (
+                    saveable && (
+                      <button
+                        type="button"
+                        className={`${view.tried || off ? "btn-secondary" : "btn-primary"} btn-sm`}
+                        disabled={off || listening === "failed"}
+                        onClick={() => onTry(row)}
+                        data-action-try
+                      >
+                        {t("act.list.try")}
+                      </button>
+                    )
+                  )}
+                  {!view?.newer && (
+                    <button
+                      type="button"
+                      className="km-iconbtn"
+                      aria-label={t("act.list.edit", { key: cap })}
+                      title={t("act.list.edit", { key: cap })}
+                      onClick={() => onEdit(row)}
+                    >
+                      <Pencil size={15} aria-hidden />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="km-iconbtn"
+                    aria-label={t("act.list.remove", { key: cap })}
+                    title={t("act.list.remove", { key: cap })}
+                    onClick={() => assign(led, { kind: "default" }, layer)}
+                    data-action-remove
+                  >
+                    <Trash2 size={15} aria-hidden />
+                  </button>
+                  <span className="ml-2 grid w-10 place-items-center">
+                    {saveable ? (
+                      <Toggle
+                        label={t("act.list.switch", { key: cap, name })}
+                        checked={view.on}
+                        onChange={(on) => onSwitch(view.slot!, on)}
+                      />
+                    ) : (
+                      ready && <Keyboard size={16} className="text-ink-3" aria-hidden />
+                    )}
+                  </span>
+                </>
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

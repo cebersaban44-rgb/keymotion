@@ -14,6 +14,12 @@
 //! `tests/typing_is_not_read.rs` keeps the whole source to that; a change
 //! that needs more changes the promise first.
 //!
+//! A keyboard whose codes don't arrive has a second way: the key sends
+//! Ctrl+Alt+Shift with one of F1–F11 ([`SHORTCUTS`]), and Windows is asked
+//! to tell the app about that one combination (`RegisterHotKey`). Windows
+//! says nothing about any other key that way. F12 is the debugger's, and
+//! combinations with the Windows key are Windows' own.
+//!
 //! The window library underneath (tao) asks for the raw reports of mice and
 //! keyboards by itself, while its window is in front; the app switches that
 //! off when it starts (`DeviceEventFilter::Always` in the app's `lib.rs`).
@@ -39,14 +45,42 @@ pub const MEDIA_KEYS: (u16, u16) = (0x000C, 0x0001);
 /// The first code, and how many there are. 0x1CC–0x1FF is free in the HID
 /// usage tables; the codes after these stay in reserve.
 pub const FIRST_CODE: u16 = 0x01D0;
-pub const SLOTS: u8 = 32;
+pub const CODE_SLOTS: u8 = 32;
 
 /// Every code a key can have.
-pub const CODES: RangeInclusive<u16> = FIRST_CODE..=FIRST_CODE + SLOTS as u16 - 1;
+pub const CODES: RangeInclusive<u16> = FIRST_CODE..=FIRST_CODE + CODE_SLOTS as u16 - 1;
 
-/// The code of slot `slot`, `None` past the last one.
+/// The function keys of the second way as HID usages, F1 to F11.
+pub const SHORTCUTS: RangeInclusive<u8> = 0x3A..=0x44;
+/// What is held with them, as a keyboard's modifier bits: left Ctrl, Shift
+/// and Alt.
+pub const SHORTCUT_MODS: u8 = 0b0111;
+const SHORTCUT_SLOTS: u8 = 11;
+
+/// Every slot: the codes first, then the shortcuts.
+pub const SLOTS: u8 = CODE_SLOTS + SHORTCUT_SLOTS;
+
+/// The code of slot `slot`, `None` for a shortcut's and past the last one.
 pub fn code_of(slot: u8) -> Option<u16> {
-    (slot < SLOTS).then(|| FIRST_CODE + u16::from(slot))
+    (slot < CODE_SLOTS).then(|| FIRST_CODE + u16::from(slot))
+}
+
+/// The function key (HID usage) of slot `slot`, sent with
+/// [`SHORTCUT_MODS`]; `None` for a code's slot.
+pub fn shortcut_of(slot: u8) -> Option<u8> {
+    (CODE_SLOTS..SLOTS).contains(&slot).then(|| SHORTCUTS.start() + (slot - CODE_SLOTS))
+}
+
+/// The slot the shortcut with function key `hid` stands for.
+pub fn slot_of_shortcut(hid: u8) -> Option<u8> {
+    SHORTCUTS.contains(&hid).then(|| CODE_SLOTS + (hid - SHORTCUTS.start()))
+}
+
+/// No other program holds the shortcut of `slot`: Windows gives one to one
+/// program at a time. Asked by taking it for a moment, so not for one the
+/// app's own listener holds.
+pub fn shortcut_free(slot: u8) -> bool {
+    shortcut_of(slot).is_some_and(sys::shortcut_free)
 }
 
 /// The slot `code` stands for, `None` for every other media key.
@@ -92,7 +126,10 @@ impl Held {
 }
 
 fn changes(before: u32, now: u32) -> Vec<Change> {
-    (0..SLOTS).filter(|slot| (before ^ now) & (1 << slot) != 0).map(|slot| (slot, now & (1 << slot) != 0)).collect()
+    (0..CODE_SLOTS)
+        .filter(|slot| (before ^ now) & (1 << slot) != 0)
+        .map(|slot| (slot, now & (1 << slot) != 0))
+        .collect()
 }
 
 /// The vendor and product id in a device's path, over USB (`VID_0C45&PID_…`)
@@ -106,20 +143,53 @@ fn ids_in(path: &str) -> Option<(u16, u16)> {
     Some((hex("VID_", 0).or_else(|| hex("VID&", 2))?, hex("PID_", 0).or_else(|| hex("PID&", 0))?))
 }
 
+/// What to listen to: only what some action needs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Wanted {
+    /// The media keys' reports, for the codes.
+    pub codes: bool,
+    /// The slots of the shortcuts to ask Windows for.
+    pub shortcuts: Vec<u8>,
+}
+
+impl Wanted {
+    /// For the actions in `slots`.
+    pub fn of(slots: impl IntoIterator<Item = u8>) -> Self {
+        let mut out = Self::default();
+        for slot in slots {
+            if code_of(slot).is_some() {
+                out.codes = true;
+            } else if shortcut_of(slot).is_some() {
+                out.shortcuts.push(slot);
+            }
+        }
+        out.shortcuts.sort_unstable();
+        out.shortcuts.dedup();
+        out
+    }
+
+    pub fn is_empty(&self) -> bool {
+        !self.codes && self.shortcuts.is_empty()
+    }
+}
+
 /// Listens while it exists; dropping it stops listening.
 #[derive(Debug)]
 pub struct Listener {
+    pub wanted: Wanted,
+    /// Shortcuts another program has: their keys are not heard.
+    pub refused: Vec<u8>,
     window: isize,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Listener {
-    /// Send the presses of keyboards `ours` says are ours (vendor and
-    /// product id) to `tx`. With `tx` full they are dropped: nobody waits
-    /// for what a stuck key says next.
-    pub fn start(ours: fn(u16, u16) -> bool, tx: SyncSender<Press>) -> Result<Self, String> {
-        let (window, thread) = sys::start(ours, tx)?;
-        Ok(Self { window, thread: Some(thread) })
+    /// Send the presses `wanted` names to `tx`; of the codes, those of
+    /// keyboards `ours` says are ours (vendor and product id). With `tx`
+    /// full they are dropped: nobody waits for what a stuck key says next.
+    pub fn start(wanted: Wanted, ours: fn(u16, u16) -> bool, tx: SyncSender<Press>) -> Result<Self, String> {
+        let (window, refused, thread) = sys::start(wanted.clone(), ours, tx)?;
+        Ok(Self { wanted, refused, window, thread: Some(thread) })
     }
 }
 
@@ -134,7 +204,7 @@ impl Drop for Listener {
 
 #[cfg(windows)]
 mod sys {
-    use super::{ids_in, Held, Press, MEDIA_KEYS};
+    use super::{ids_in, shortcut_of, Held, Press, Wanted, CODE_SLOTS, MEDIA_KEYS, SHORTCUTS, SLOTS};
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::ffi::c_void;
@@ -146,6 +216,9 @@ mod sys {
         HidP_GetUsages, HidP_Input, HIDP_STATUS_SUCCESS, PHIDP_PREPARSED_DATA,
     };
     use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_F1,
+    };
     use windows::Win32::UI::Input::{
         GetRawInputData, GetRawInputDeviceInfoW, GetRegisteredRawInputDevices, RegisterRawInputDevices, HRAWINPUT,
         RAWINPUT, RAWINPUTDEVICE, RAWINPUTDEVICE_FLAGS, RAWINPUTHEADER, RIDEV_DEVNOTIFY, RIDEV_INPUTSINK, RIDEV_REMOVE,
@@ -153,7 +226,7 @@ mod sys {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, PostMessageW, PostQuitMessage, RegisterClassW,
-        GIDC_REMOVAL, HWND_MESSAGE, MSG, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_INPUT,
+        GIDC_REMOVAL, HWND_MESSAGE, MSG, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_HOTKEY, WM_INPUT,
         WM_INPUT_DEVICE_CHANGE, WNDCLASSW,
     };
 
@@ -202,34 +275,64 @@ mod sys {
         unsafe { RegisterRawInputDevices(&[media], size_of::<RAWINPUTDEVICE>() as u32) }
     }
 
-    pub fn start(ours: fn(u16, u16) -> bool, tx: SyncSender<Press>) -> Result<(isize, JoinHandle<()>), String> {
-        let (ready_tx, ready) = mpsc::channel::<Result<isize, String>>();
+    /// The one combination of the second way with function key `hid`; held
+    /// down it comes once.
+    fn ask_for(window: Option<HWND>, id: i32, hid: u8) -> windows::core::Result<()> {
+        const HELD: HOT_KEY_MODIFIERS = HOT_KEY_MODIFIERS(MOD_CONTROL.0 | MOD_ALT.0 | MOD_SHIFT.0 | MOD_NOREPEAT.0);
+        let key = u32::from(VK_F1.0) + u32::from(hid - SHORTCUTS.start());
+        // SAFETY: a window of this thread, or none: the thread itself.
+        unsafe { RegisterHotKey(window, id, HELD, key) }
+    }
+
+    pub fn shortcut_free(hid: u8) -> bool {
+        let id = i32::from(SLOTS) + i32::from(hid);
+        let free = ask_for(None, id, hid).is_ok();
+        if free {
+            // SAFETY: registered for this thread just now.
+            let _ = unsafe { UnregisterHotKey(None, id) };
+        }
+        free
+    }
+
+    type Started = (isize, Vec<u8>, JoinHandle<()>);
+
+    pub fn start(wanted: Wanted, ours: fn(u16, u16) -> bool, tx: SyncSender<Press>) -> Result<Started, String> {
+        let (ready_tx, ready) = mpsc::channel::<Result<(isize, Vec<u8>), String>>();
         let thread = std::thread::Builder::new()
             .name("action-keys".into())
             .spawn(move || {
                 STATE.set(Some(State { ours, tx, devices: HashMap::new(), held: Held::default() }));
-                match window() {
-                    Ok(hwnd) => {
-                        let _ = ready_tx.send(Ok(hwnd.0 as isize));
-                    }
+                let hwnd = match window(wanted.codes) {
+                    Ok(hwnd) => hwnd,
                     Err(e) => {
                         let _ = ready_tx.send(Err(e));
                         return;
                     }
-                }
+                };
+                let asked =
+                    |&slot: &u8| shortcut_of(slot).is_some_and(|hid| ask_for(Some(hwnd), i32::from(slot), hid).is_ok());
+                let (got, refused): (Vec<u8>, Vec<u8>) = wanted.shortcuts.iter().copied().partition(asked);
+                let _ = ready_tx.send(Ok((hwnd.0 as isize, refused)));
                 let mut msg = MSG::default();
                 // SAFETY: this thread's own message loop.
                 while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
                     // SAFETY: the message just received.
                     unsafe { DispatchMessageW(&msg) };
                 }
-                if let Err(e) = register(RIDEV_REMOVE, HWND::default()) {
-                    tracing::debug!("media keys not given back: {e}");
+                for slot in got {
+                    // SAFETY: registered above; with the window gone Windows
+                    // has given it back already, and the call only fails.
+                    let _ = unsafe { UnregisterHotKey(Some(hwnd), i32::from(slot)) };
+                }
+                if wanted.codes {
+                    if let Err(e) = register(RIDEV_REMOVE, HWND::default()) {
+                        tracing::debug!("media keys not given back: {e}");
+                    }
                 }
             })
             .map_err(|e| e.to_string())?;
         match ready.recv() {
-            Ok(Ok(window)) => Ok((window, thread)),
+            Ok(Ok((window, refused))) => Ok((window, refused, thread)),
             Ok(Err(e)) => {
                 let _ = thread.join();
                 Err(e)
@@ -243,8 +346,8 @@ mod sys {
         let _ = unsafe { PostMessageW(Some(HWND(window as *mut c_void)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
     }
 
-    /// A window no one sees, for the reports.
-    fn window() -> Result<HWND, String> {
+    /// A window no one sees, for the reports (`codes`) and the shortcuts.
+    fn window(codes: bool) -> Result<HWND, String> {
         let class = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
             lpszClassName: w!("KeymotionActionKeys"),
@@ -271,14 +374,23 @@ mod sys {
             )
         }
         .map_err(|e| format!("no window for the media keys: {}", e.message()))?;
-        register(RIDEV_INPUTSINK | RIDEV_DEVNOTIFY, hwnd)
-            .map_err(|e| format!("media keys not available: {}", e.message()))?;
+        if codes {
+            register(RIDEV_INPUTSINK | RIDEV_DEVNOTIFY, hwnd)
+                .map_err(|e| format!("media keys not available: {}", e.message()))?;
+        }
         Ok(hwnd)
     }
 
     unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match msg {
             WM_INPUT => on_input(HRAWINPUT(lp.0 as *mut c_void)),
+            // Windows says that it was pressed, not when it is let go.
+            WM_HOTKEY => STATE.with_borrow(|s| {
+                let slot = u8::try_from(wp.0).ok().filter(|slot| (CODE_SLOTS..SLOTS).contains(slot));
+                if let (Some(s), Some(slot)) = (s, slot) {
+                    send(&s.tx, vec![(slot, true), (slot, false)]);
+                }
+            }),
             WM_INPUT_DEVICE_CHANGE if wp.0 as u32 == GIDC_REMOVAL => {
                 let device = lp.0 as usize;
                 STATE.with_borrow_mut(|s| {
@@ -399,16 +511,22 @@ mod sys {
 
 #[cfg(not(windows))]
 mod sys {
-    use super::Press;
+    use super::{Press, Wanted};
     use std::sync::mpsc::SyncSender;
     use std::thread::JoinHandle;
+
+    type Started = (isize, Vec<u8>, JoinHandle<()>);
 
     pub fn registered() -> Vec<(u16, u16)> {
         Vec::new()
     }
 
-    pub fn start(_ours: fn(u16, u16) -> bool, _tx: SyncSender<Press>) -> Result<(isize, JoinHandle<()>), String> {
+    pub fn start(_wanted: Wanted, _ours: fn(u16, u16) -> bool, _tx: SyncSender<Press>) -> Result<Started, String> {
         Err("only available on Windows".into())
+    }
+
+    pub fn shortcut_free(_hid: u8) -> bool {
+        false
     }
 
     pub fn stop(_window: isize) {}
@@ -429,10 +547,30 @@ mod tests {
     #[test]
     fn codes_and_slots_agree() {
         assert_eq!((code_of(0), code_of(31), code_of(32)), (Some(0x1D0), Some(0x1EF), None));
-        for slot in 0..SLOTS {
+        for slot in 0..CODE_SLOTS {
             assert_eq!(slot_of(code_of(slot).unwrap()), Some(slot));
         }
         assert_eq!((slot_of(0x1CF), slot_of(0x1F0)), (None, None));
+    }
+
+    /// F1 to F11 and no other key: F12 is the debugger's.
+    #[test]
+    fn shortcuts_have_the_slots_after_the_codes() {
+        assert_eq!((shortcut_of(31), shortcut_of(32), shortcut_of(42)), (None, Some(0x3A), Some(0x44)));
+        assert_eq!((shortcut_of(43), SLOTS), (None, 43));
+        assert_eq!((slot_of_shortcut(0x39), slot_of_shortcut(0x45)), (None, None));
+        for slot in CODE_SLOTS..SLOTS {
+            assert_eq!(code_of(slot), None);
+            assert_eq!(slot_of_shortcut(shortcut_of(slot).unwrap()), Some(slot));
+        }
+    }
+
+    #[test]
+    fn only_what_an_action_needs_is_listened_to() {
+        assert!(Wanted::of([]).is_empty());
+        assert_eq!(Wanted::of([3, 0]), Wanted { codes: true, shortcuts: vec![] });
+        assert_eq!(Wanted::of([40, 33, 40]), Wanted { codes: false, shortcuts: vec![33, 40] });
+        assert!(Wanted::of([99]).is_empty(), "no such slot");
     }
 
     /// The keys everyone uses: nothing leaves this module for them.
@@ -489,10 +627,14 @@ mod tests {
     #[test]
     fn it_starts_and_stops_and_hears_nothing_else() {
         assert_eq!(registered(), []);
-        for _ in 0..2 {
+        for wanted in [Wanted::of([0]), Wanted::of([0, 42]), Wanted::of([42])] {
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
-            let listener = Listener::start(|_, _| true, tx).unwrap();
-            assert_eq!(registered(), [MEDIA_KEYS]);
+            let listener = Listener::start(wanted.clone(), |_, _| true, tx).unwrap();
+            assert_eq!(listener.wanted, wanted);
+            assert_eq!(registered(), if wanted.codes { vec![MEDIA_KEYS] } else { vec![] });
+            if !wanted.shortcuts.is_empty() && listener.refused.is_empty() {
+                assert!(!shortcut_free(42), "held by the listener");
+            }
             drop(listener);
             assert_eq!(registered(), [], "given back");
             assert!(rx.recv().is_err(), "the thread is gone, and its sender with it");

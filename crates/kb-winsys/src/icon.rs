@@ -43,6 +43,12 @@ pub fn exe_icon(path: &str, size: u32) -> Option<Vec<u8>> {
     sys::exe_icon(path, size)
 }
 
+/// The Start menu's icon of the program with Windows' id `id`
+/// ([`crate::launch::app_icon`] checks both).
+pub(crate) fn app_icon(id: &str, size: u32) -> Option<Vec<u8>> {
+    sys::app_icon(id, size)
+}
+
 /// `path` names a program (`.exe`) by a drive letter (`C:\…` or
 /// `\\?\C:\…`): not a network share (`\\server\…`), not a shortcut or
 /// another kind of file. Whether the drive is a mapped network one is
@@ -89,16 +95,20 @@ mod sys {
     use super::to_rgba;
     use std::ffi::c_void;
     use std::sync::{Mutex, PoisonError};
-    use windows::core::HSTRING;
+    use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Foundation::S_OK;
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GdiFlush, SelectObject, BITMAPINFO,
         BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
     };
     use windows::Win32::Storage::FileSystem::{GetDriveTypeW, FILE_ATTRIBUTE_NORMAL};
-    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    use windows::Win32::System::Com::{
+        CoInitializeEx, CoTaskMemFree, CoUninitialize, IBindCtx, COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
-        SHDefExtractIconW, SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES,
+        SHDefExtractIconW, SHGetFileInfoW, SHParseDisplayName, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_PIDL,
+        SHGFI_USEFILEATTRIBUTES,
     };
     use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, DrawIconEx, DI_FLAGS, DI_MASK, DI_NORMAL, HICON};
 
@@ -165,6 +175,34 @@ mod sys {
     pub fn exe_icon(path: &str, size: u32) -> Option<Vec<u8>> {
         let path = HSTRING::from(path);
         let icon = from_file(&path, size).or_else(|| shell_default(&path))?;
+        let (pixels, opaque) = render(&icon, size)?;
+        Some(to_rgba(pixels, &opaque))
+    }
+
+    pub fn app_icon(id: &str, size: u32) -> Option<Vec<u8>> {
+        let _com = crate::launch::sys::Com::new();
+        let name = HSTRING::from(format!(r"shell:AppsFolder\{id}"));
+        let mut item: *mut ITEMIDLIST = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated name and one out pointer; no bind context.
+        unsafe { SHParseDisplayName(&name, None::<&IBindCtx>, &mut item, 0, None) }.ok()?;
+        let mut info = SHFILEINFOW::default();
+        // SAFETY: with SHGFI_PIDL the first argument is the item just made,
+        // given back right after; an out structure with its size.
+        let found = unsafe {
+            let found = SHGetFileInfoW(
+                PCWSTR(item.cast()),
+                FILE_ATTRIBUTE_NORMAL,
+                Some(&mut info),
+                size_of::<SHFILEINFOW>() as u32,
+                SHGFI_PIDL | SHGFI_ICON | SHGFI_LARGEICON,
+            );
+            CoTaskMemFree(Some(item.cast()));
+            found
+        };
+        let icon = Icon(info.hIcon);
+        if found == 0 || icon.0.is_invalid() {
+            return None;
+        }
         let (pixels, opaque) = render(&icon, size)?;
         Some(to_rgba(pixels, &opaque))
     }
@@ -278,6 +316,10 @@ mod sys {
 mod sys {
     pub fn network_drive(_letter: char) -> bool {
         false
+    }
+
+    pub fn app_icon(_id: &str, _size: u32) -> Option<Vec<u8>> {
+        None
     }
 
     pub fn exe_icon(_path: &str, _size: u32) -> Option<Vec<u8>> {

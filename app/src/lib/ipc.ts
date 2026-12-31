@@ -43,6 +43,12 @@ import type { BackupSection } from "../bindings/BackupSection";
 import type { BackupSummary } from "../bindings/BackupSummary";
 import type { PartLoaded } from "../bindings/PartLoaded";
 import type { ProfileInfo } from "../bindings/ProfileInfo";
+import type { ActionJob } from "../bindings/ActionJob";
+import type { ActionPressed } from "../bindings/ActionPressed";
+import type { ActionsState } from "../bindings/ActionsState";
+import type { ChosenPath } from "../bindings/ChosenPath";
+import type { InstalledApp } from "../bindings/InstalledApp";
+import type { KeyActionInfo } from "../bindings/KeyActionInfo";
 import type { BackgroundSettings } from "../bindings/BackgroundSettings";
 import type { WindowsPage } from "../bindings/WindowsPage";
 import type { ProfilePart } from "../bindings/ProfilePart";
@@ -550,6 +556,114 @@ export async function getKeymapCatalog(): Promise<KeymapCatalog> {
 export async function getWindowsShortcuts(): Promise<WindowsShortcut[]> {
   if (import.meta.env.DEV && !inTauri) return mockWindowsShortcuts;
   return invoke<WindowsShortcut[]>("windows_shortcuts");
+}
+
+// ----------------------------------------------------------- quick actions
+
+// Browser-only stand-in: actions kept in memory, a few programs, and a
+// press sent by hand (`dispatchEvent(new CustomEvent("mock-action-press",
+// { detail: slot }))`).
+const NO_ACTIONS: ActionsState = { actions: [], newer: [], full: false, listening: "off" };
+let mockActions: ActionsState = NO_ACTIONS;
+const mockActionViewers = new Set<(s: ActionsState) => void>();
+
+function mockSetActions(actions: ActionsState["actions"]) {
+  mockActions = { ...NO_ACTIONS, actions, listening: actions.some((a) => a.on) ? "on" : "off" };
+  mockActionViewers.forEach((cb) => cb(mockActions));
+}
+
+/** What keys do on this computer. */
+export async function getActions(): Promise<ActionsState> {
+  if (import.meta.env.DEV && !inTauri) return mockActions;
+  return invoke<ActionsState>("actions_state");
+}
+
+export async function onActionsChanged(cb: (state: ActionsState) => void): Promise<UnlistenFn> {
+  if (import.meta.env.DEV && !inTauri) {
+    mockActionViewers.add(cb);
+    return () => mockActionViewers.delete(cb);
+  }
+  return listen<ActionsState>("actions-changed", (e) => cb(e.payload));
+}
+
+/** A key with an action was pressed. */
+export async function onActionPressed(cb: (press: ActionPressed) => void): Promise<UnlistenFn> {
+  if (import.meta.env.DEV && !inTauri) {
+    const on = (e: Event) => {
+      const slot = (e as CustomEvent<number>).detail;
+      cb({ slot, outcome: "ran" });
+      mockSetActions(mockActions.actions.map((a) => (a.slot === slot ? { ...a, tried: true } : a)));
+    };
+    window.addEventListener("mock-action-press", on);
+    return () => window.removeEventListener("mock-action-press", on);
+  }
+  return listen<ActionPressed>("action-pressed", (e) => cb(e.payload));
+}
+
+/** Add an action (`slot` null) or change one; its slot. `shortcut`: a new
+ *  one whose code did not arrive. */
+export async function saveAction(
+  slot: number | null,
+  name: string,
+  job: ActionJob,
+  shortcut: boolean,
+): Promise<number> {
+  if (import.meta.env.DEV && !inTauri) {
+    const taken = new Set(mockActions.actions.map((a) => a.slot));
+    let free = shortcut ? 32 : 0;
+    while (taken.has(free)) free += 1;
+    const at = slot ?? free;
+    const key: KeyActionInfo =
+      at < 32 ? { kind: "media", usage: 0x1d0 + at } : { kind: "key", modifiers: 7, code: 0x3a + at - 32 };
+    const own = mockActions.actions.find((a) => a.slot === at);
+    const next = { slot: at, key, shortcut: at >= 32, name, on: own?.on ?? true, tried: false, job, missing: false };
+    mockSetActions([...mockActions.actions.filter((a) => a.slot !== at), next].sort((a, b) => a.slot - b.slot));
+    return at;
+  }
+  return invoke<number>("actions_save", { slot, name, job, shortcut });
+}
+
+export async function setActionOn(slot: number, on: boolean): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) {
+    mockSetActions(mockActions.actions.map((a) => (a.slot === slot ? { ...a, on } : a)));
+    return;
+  }
+  await invoke("actions_set_on", { slot, on });
+}
+
+/** Take out those of `slots` that no key sends any more. */
+export async function tidyActions(slots: number[]): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) {
+    mockSetActions(mockActions.actions.filter((a) => !slots.includes(a.slot)));
+    return;
+  }
+  await invoke("actions_tidy", { slots });
+}
+
+/** The programs of the Start menu, by name. */
+export async function getApps(): Promise<InstalledApp[]> {
+  if (import.meta.env.DEV && !inTauri) {
+    await mockDelay(300);
+    const names = "Calculator Discord Excel Firefox Notepad OBS Paint Spotify Steam Word".split(" ");
+    return names.map((name) => ({ id: name, name, open: name === "Discord" || name === "Spotify" }));
+  }
+  return invoke<InstalledApp[]>("actions_apps");
+}
+
+/** Downloads, Documents, Pictures and the desktop. */
+export async function getUsualFolders(): Promise<ChosenPath[]> {
+  if (import.meta.env.DEV && !inTauri)
+    return ["Downloads", "Documents", "Pictures", "Desktop"].map((name) => ({ path: `C:\\Users\\me\\${name}`, name }));
+  return invoke<ChosenPath[]>("actions_folders");
+}
+
+/** Windows' window to choose a file or folder; `null` when it was left. */
+export async function choosePath(folder: boolean): Promise<ChosenPath | null> {
+  if (import.meta.env.DEV && !inTauri)
+    return folder
+      ? { path: "D:\\Tatil 2026", name: "Tatil 2026" }
+      : { path: "C:\\Program Files\\Game\\game.exe", name: "game.exe" };
+  return invoke<ChosenPath | null>("actions_choose", { folder });
 }
 
 // Browser-only stand-in for the app's keymap record.

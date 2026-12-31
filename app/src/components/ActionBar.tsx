@@ -34,6 +34,7 @@ export function ActionBar({
   onSave,
   onRevert,
   step,
+  local = false,
 }: {
   /** Optional control on the left, such as "Klavyede önizle". */
   left?: ReactNode;
@@ -49,12 +50,17 @@ export function ActionBar({
   /** The way of writing a save here is: the first one on a keyboard like
    *  the owners' asks whether it went right. */
   step?: UnlockStep;
+  /** The changes are this computer's only: nothing is written to the
+   *  keyboard. */
+  local?: boolean;
 }) {
   const t = useT();
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const busy = status.kind === "busy";
   const pending = changes !== null;
-  const notSaved = t("bar.notSaved");
+  const notSaved = t(local ? "act.bar.local" : "bar.notSaved");
+  // What the last save was: afterwards nothing is pending any more.
+  const [savedLocal, setSavedLocal] = useState(false);
 
   // A new edit replaces the last result ("saved" or the error).
   useEffect(() => {
@@ -63,6 +69,7 @@ export function ActionBar({
 
   const save = async (opts?: SaveOptions) => {
     setStatus({ kind: "busy" });
+    setSavedLocal(local);
     try {
       await onSave(opts);
       setStatus({ kind: "ok" });
@@ -99,8 +106,8 @@ export function ActionBar({
     line = detail && <span className="num">{detail}</span>;
   } else if (status.kind === "ok") {
     tone = "ok";
-    title = t("bar.saved");
-    line = step && <WorkedAsk step={step} />;
+    title = t(savedLocal ? "bar.savedLocal" : "bar.saved");
+    line = step && !savedLocal && <WorkedAsk step={step} />;
   } else {
     icon = <Info size={20} strokeWidth={1.6} className="text-ink-3" />;
   }
@@ -150,7 +157,7 @@ export function ActionBar({
             onClick={() => void save()}
           >
             {busy && <Loader2 size={15} className="animate-spin" aria-hidden />}
-            {t("bar.save")}
+            {t(local || (savedLocal && status.kind === "ok") ? "bar.saveLocal" : "bar.save")}
           </button>
         </>
       }

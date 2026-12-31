@@ -1202,8 +1202,8 @@ pub fn check_import(file: ProfileFile) -> Result<Imported, String> {
     let mut p = file.profile;
     // The numbers on its keys mean something on the other computer only.
     let action_keys = p.keymap.as_mut().map_or(0, |k| {
-        let gone = |_: u8| None;
-        crate::actions::book::move_slots(&mut k.base, gone) + crate::actions::book::move_slots(&mut k.fn_layer, gone)
+        let none = crate::actions::book::SlotMap::new();
+        crate::actions::book::move_slots(&mut k.base, &none) + crate::actions::book::move_slots(&mut k.fn_layer, &none)
     });
     let picture = match p.screen {
         Some(item) if item.kind != ScreenItemKind::Factory => {

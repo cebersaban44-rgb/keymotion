@@ -568,16 +568,15 @@ pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
 /// Give the keys of the file's keymaps (`keys`) and profiles (`profiles`)
 /// this computer's action numbers. How many keys lost their action.
 fn follow_actions(b: &mut Backup, slots: &SlotMap, keys: bool, profiles: bool) -> u32 {
-    let to = |slot: u8| slots.get(&slot).copied().flatten();
     let mut dropped = 0;
     if let Some(k) = b.keymaps.as_mut().filter(|_| keys) {
         for m in k.models.values_mut() {
-            dropped += move_slots(&mut m.base.entries, to) + move_slots(&mut m.fn_layer.entries, to);
+            dropped += move_slots(&mut m.base.entries, slots) + move_slots(&mut m.fn_layer.entries, slots);
         }
     }
     if let Some(p) = b.profiles.as_mut().filter(|_| profiles) {
         for k in p.profiles.iter_mut().filter_map(|p| p.keymap.as_mut()) {
-            dropped += move_slots(&mut k.base, to) + move_slots(&mut k.fn_layer, to);
+            dropped += move_slots(&mut k.base, slots) + move_slots(&mut k.fn_layer, slots);
         }
     }
     dropped

@@ -1,5 +1,5 @@
 import { AlertTriangle, Ban, Info, Keyboard, Lock, Mouse, RotateCcw, Usb } from "lucide-react";
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { KeyActionInfo } from "../bindings/KeyActionInfo";
 import type { KeyActionSupport } from "../bindings/KeyActionSupport";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
@@ -13,14 +13,21 @@ import { ActionBar } from "../components/ActionBar";
 import { InfoBar, Segmented, Tabs } from "../components/controls";
 import { KeyboardView, type Legend } from "../components/KeyboardView";
 import { KeyboardNotices } from "../components/KeyboardNotices";
+import { ActionIcon } from "../components/keyactions/ActionIcon";
+import { ActionList, actionRows, type ActionRow } from "../components/keyactions/ActionList";
+import { ActionsPanel, Tiles, type ActionKind } from "../components/keyactions/ActionsPanel";
+import { NeedsCard } from "../components/keyactions/NeedsCard";
+import { PressStage, type AskedKey } from "../components/keyactions/PressStage";
 import { aaStatusOf, useWriteBlock } from "../lib/aa";
-import { getKeymapCatalog } from "../lib/ipc";
+import type { SaveOptions } from "../lib/errors";
+import { getKeymapCatalog, setActionOn } from "../lib/ipc";
 import { useAgo, useT, type MessageKey } from "../lib/i18n";
 import { F13, farKey, reachNote, type ReachNote } from "../lib/keyReach";
-import { FN_USAGE, normalize, sameAction, usageAction, useKeymap, type LayerMap } from "../lib/keymap";
+import { actionSays, useActions, viewOf, type KeyActionView, type NewAction } from "../lib/keyActions";
+import { changedActions, FN_USAGE, LAYERS, normalize, sameAction, usageAction, useKeymap, type LayerMap } from "../lib/keymap";
 import { actionShort, actionText, comboText, MEDIA_ICONS, MOD_TOGGLES, usageShort, type MacroNames } from "../lib/keymapLabels";
 import { dirtySlots, useMacros } from "../lib/macros";
-import { useReadyShortcuts, type ReadyShortcut } from "../lib/windowsShortcuts";
+import { readyShortcut, useReadyShortcuts, type ReadyShortcut } from "../lib/windowsShortcuts";
 import { layoutLabel, useLayout, useLayoutLabel } from "../lib/layout";
 import { useApp } from "../lib/store";
 import type { MacroPlayMode } from "../bindings/MacroPlayMode";
@@ -50,6 +57,25 @@ function useCatalog(): KeymapCatalog | null {
   return catalog;
 }
 
+/** What a key is called: its letter on the user's layout, else its name
+ *  ("Num +", not "+"). */
+function useKeyName(catalog: KeymapCatalog | null, keys: readonly KeyGeo[]) {
+  const layoutMap = useLayout((s) => s.map);
+  return useCallback(
+    (led: number) => {
+      const k = keys.find((x) => x.led === led);
+      if (!k) return "";
+      const usage = catalog?.keys.find((u) => u.code === k.hid);
+      const typed = usage && ["letter", "digit", "symbol"].includes(usage.group) ? layoutLabel(layoutMap, k.hid) : undefined;
+      return typed ?? usage?.label ?? (k.label || "␣");
+    },
+    [catalog, keys, layoutMap],
+  );
+}
+
+/** What was chosen before a key was: a quick action or a ready shortcut. */
+type Waiting = { action: NewAction } | { key: KeyActionInfo };
+
 export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const usb = kb.connection === "usb" && kb.hasCommandChannel && kb.features.includes("keymap");
@@ -57,7 +83,8 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const ready = useReadyShortcuts();
   const { layer, setLayer, saved, selected, select, recordId, save, discard } = useKeymap();
   const loaded = saved !== null && recordId === kb.recordId;
-  const keys = kb.geometry?.keys ?? [];
+  const keys = kb.geometry?.keys ?? NO_KEYS;
+  const nameOf = useKeyName(catalog, keys);
   const selectedKey = keys.find((k) => k.led === selected) ?? null;
   const changed = useKeymap((s) => countChanges(s.draft, s.saved));
   const blocked = useWriteBlock(kb, "keymap");
@@ -73,6 +100,184 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
     if (loaded && fnClosed) dropLayer("fn");
   }, [loaded, fnClosed, fnDraft, dropLayer]);
 
+  // ------------------------------------------------------- quick actions
+  const draft = useKeymap((s) => s.draft);
+  const chosen = useKeymap((s) => s.chosen);
+  const { assign, assignAction, revertKey } = useKeymap.getState();
+  const actions = useActions((s) => s.state);
+  const rows = useMemo(
+    () =>
+      actionRows(keys, { draft, saved, chosen }, actions, ready).map((r) => ({
+        ...r,
+        cap: `${r.layer === "fn" ? "Fn + " : ""}${nameOf(r.led)}`,
+      })),
+    [keys, draft, saved, chosen, actions, ready, nameOf],
+  );
+  // Someone who has quick actions finds them open.
+  const [category, setCategory] = useState<Category | null>(null);
+  const shown: Category = category ?? (rows.some((r) => r.view) ? "actions" : "keys");
+  const [kind, setKind] = useState<ActionKind | null>(null);
+  const [waiting, setWaiting] = useState<Waiting | null>(null);
+  const [stage, setStage] = useState<{ queue: AskedKey[]; at: number } | null>(null);
+  const [fresh, setFresh] = useState<string | null>(null);
+  const [hot, setHot] = useState<ActionRow | null>(null);
+  const now = selectedKey ? draft[layer][selectedKey.led] : undefined;
+  const view = viewOf(now, actions, chosen);
+  const pickable = (led: number, on: KeymapLayer = layer) => {
+    const k = keys.find((x) => x.led === led);
+    return !!k && k.hid !== FN_USAGE && !useKeymap.getState().fixed[on].includes(led);
+  };
+
+  const pick = (led: number | null) => {
+    setStage(null);
+    setFresh(null);
+    select(led);
+    if (led === null) {
+      // The empty plate was clicked: what waits for a key stays.
+      if (!waiting) setKind(null);
+      return;
+    }
+    if (waiting && pickable(led)) {
+      if ("action" in waiting) assignAction(led, waiting.action);
+      else assign(led, waiting.key);
+      setWaiting(null);
+      return;
+    }
+    const a = draft[layer][led];
+    const v = viewOf(a, actions, chosen);
+    setWaiting(null);
+    setKind(v?.job?.kind ?? null);
+    if (v || (a && readyShortcut(ready, a))) setCategory("actions");
+  };
+  const editRow = (row: ActionRow) => {
+    if (row.layer !== layer) setLayer(row.layer);
+    setStage(null);
+    setFresh(null);
+    setHot(null);
+    setWaiting(null);
+    select(row.led);
+    setKind(row.view?.job?.kind ?? null);
+    setCategory("actions");
+  };
+  const choose = (action: NewAction) => {
+    setFresh(null);
+    if (selectedKey) assignAction(selectedKey.led, action);
+    else setWaiting({ action });
+  };
+  const chooseKind = (next: ActionKind) => {
+    if (next === kind) return;
+    setKind(next);
+    // Another kind: what was chosen for the last one no longer waits.
+    setWaiting(null);
+    if (next === "focus") choose({ name: t("act.focus"), job: { kind: "focus" } });
+  };
+  const cancel = () => {
+    if (selectedKey) revertKey(selectedKey.led);
+    setWaiting(null);
+    setKind(null);
+    select(null);
+  };
+  /** Try these keys: each is on the drawing's layer while it is asked for. */
+  const openStage = (queue: AskedKey[], at = 0) => {
+    const next = queue[at];
+    if (!next) return;
+    select(null);
+    setKind(null);
+    setWaiting(null);
+    setHot(null);
+    setCategory("actions");
+    setLayer(next.layer);
+    setStage({ queue, at });
+  };
+  const saveAll = async (opts?: SaveOptions) => {
+    const before = useKeymap.getState().saved;
+    await save(opts);
+    const after = useKeymap.getState().saved;
+    const state = useActions.getState().state;
+    if (state?.listening !== "on") return;
+    const queue = LAYERS.flatMap((l) =>
+      keys
+        .filter((k) => {
+          const a = after?.[l][k.led];
+          const v = viewOf(a, state, {});
+          return !!v?.job && v.on && !v.tried && !sameAction(a, before?.[l][k.led]);
+        })
+        .map((k) => ({ layer: l, led: k.led })),
+    );
+    if (queue.length > 0) openStage(queue);
+  };
+  const asked = stage?.queue[stage.at] ?? null;
+  const endStage = () => {
+    if (asked) setFresh(`${asked.layer}:${asked.led}`);
+    setStage(null);
+  };
+  const waitingView: KeyActionView | null =
+    waiting && "action" in waiting
+      ? { slot: null, on: true, tried: false, missing: false, newer: false, ...waiting.action, shortcut: false }
+      : null;
+  // Only on this computer: the keyboard needs no write, nor the cable.
+  const edits = changedActions({ chosen });
+  const local = changed === 0 && edits > 0;
+  const changes = changed + edits;
+  const pendingRows = rows.filter((r) => r.unsaved || (r.view?.slot != null && r.view.slot in chosen));
+  const only = changes === 1 && pendingRows.length === 1 ? pendingRows[0]! : null;
+  const change = only
+    ? `${only.cap}: ${only.gone ? t("km.default") : only.ready ? t(only.ready.name) : actionSays(only.view!, t)}`
+    : t("bar.keysChanged", { count: changes });
+  const list = (
+    <>
+      <div className="flex items-baseline gap-2">
+        <h2 className="km-title">{t("act.list.title")}</h2>
+        <span className="num text-ink-2">{rows.filter((r) => !r.gone).length}</span>
+      </div>
+      <ActionList
+        rows={rows}
+        fresh={fresh}
+        onTry={(r) => openStage([{ layer: r.layer, led: r.led }])}
+        onEdit={editRow}
+        onSwitch={(slot, on) => void setActionOn(slot, on).catch(console.error)}
+        onHover={setHot}
+      />
+    </>
+  );
+  const locked = !!selectedKey && !pickable(selectedKey.led);
+  const busy = !!selectedKey || !!kind || !!waiting;
+  const panel = (shortcuts: ReactNode) =>
+    rows.length > 0 && !busy ? (
+      <div className="flex flex-col gap-2">
+        {list}
+        <div className="mt-2 flex flex-col gap-2.5 border-t border-line pt-4">
+          <div className="eyebrow">{t("act.list.add")}</div>
+          <Tiles kind={null} small disabled={!loaded} onKind={chooseKind} />
+        </div>
+      </div>
+    ) : (
+      <ActionsPanel
+        key={selectedKey ? `${layer}:${selectedKey.led}` : "none"}
+        cap={selectedKey ? `${layer === "fn" ? "Fn + " : ""}${nameOf(selectedKey.led)}` : null}
+        view={selectedKey ? view : waitingView}
+        pending={!!waiting}
+        kind={kind}
+        onKind={chooseKind}
+        onChoose={choose}
+        onUndo={() => (selectedKey ? revertKey(selectedKey.led) : setWaiting(null))}
+        onCancel={cancel}
+        disabled={!loaded || locked}
+        shortcuts={shortcuts}
+      />
+    );
+  const useFn =
+    fnClosed || !selectedKey || !pickable(selectedKey.led, "fn") || draft.fn[selectedKey.led]
+      ? null
+      : () => {
+          const led = selectedKey.led;
+          if (view?.job && view.slot === null) assignAction(led, { name: view.name, job: view.job }, "fn");
+          else if (now && !view && !sameAction(now, saved?.base[led])) assign(led, now, "fn");
+          revertKey(led, "base");
+          setLayer("fn");
+          select(led);
+        };
+
   return (
     <div className="@container flex flex-col gap-5">
       <header>
@@ -82,7 +287,10 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
           className="mt-3.5"
           label={t("nav.keymap")}
           value={layer}
-          onChange={setLayer}
+          onChange={(l) => {
+            setStage(null);
+            setLayer(l);
+          }}
           options={[
             { value: "base", label: t("km.layer.base") },
             { value: "fn", label: t("km.layer.fn") },
@@ -98,37 +306,94 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
       )}
       <KeyboardNotices kb={kb} />
 
-      <Plate kb={kb} layer={layer} catalog={catalog} ready={ready} onSelect={select} selected={selected} />
+      <Plate
+        kb={kb}
+        layer={layer}
+        catalog={catalog}
+        ready={ready}
+        onSelect={pick}
+        selected={selected}
+        asked={asked?.led ?? hot?.led ?? null}
+      />
 
       {!closed && (
         <div className="grid grid-cols-1 items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_340px]">
-          <Picker
-            layer={layer}
-            catalog={catalog}
-            ready={ready}
-            keyGeo={selectedKey}
-            disabled={!loaded}
-            support={kb.limits.keyActions}
-            f13={reachNote(kb, F13)}
-            macros={kb.features.includes("macros")}
-          />
+          {stage && asked ? (
+            <PressStage
+              key={`${stage.at}:${asked.layer}:${asked.led}`}
+              kb={kb}
+              asked={asked}
+              more={stage.at < stage.queue.length - 1}
+              count={stage.queue.length > 1 ? t("act.try.count", { n: stage.at + 1, count: stage.queue.length }) : null}
+              nameOf={nameOf}
+              onNext={() => openStage(stage.queue, stage.at + 1)}
+              onEnd={endStage}
+              onEdit={() => {
+                const row = rows.find((r) => r.layer === asked.layer && r.led === asked.led);
+                if (row) editRow(row);
+              }}
+            />
+          ) : (
+            <div className="flex min-w-0 flex-col gap-5">
+              <Picker
+                category={shown}
+                onCategory={(c) => {
+                  setCategory(c);
+                  setWaiting(null);
+                  setKind(c === "actions" ? (view?.job?.kind ?? null) : null);
+                }}
+                panel={panel}
+                onWaitKey={(key) => setWaiting({ key })}
+                layer={layer}
+                catalog={catalog}
+                ready={ready}
+                keyGeo={selectedKey}
+                disabled={!loaded}
+                support={kb.limits.keyActions}
+                f13={reachNote(kb, F13)}
+                macros={kb.features.includes("macros")}
+              />
+              {shown === "actions" && rows.length > 0 && busy && (
+                <section className="card flex flex-col gap-2 p-5">{list}</section>
+              )}
+            </div>
+          )}
           <div className="flex flex-col gap-5 @4xl:sticky @4xl:top-4">
-            <SelectedCard kb={kb} layer={layer} catalog={catalog} ready={ready} keyGeo={selectedKey} />
-            <LayerCard layer={layer} />
+            {!stage && (
+              <SelectedCard
+                kb={kb}
+                layer={layer}
+                catalog={catalog}
+                ready={ready}
+                keyGeo={selectedKey}
+                view={view}
+                warn={shown === "actions" && layer === "base"}
+                nameOf={nameOf}
+                onFn={useFn}
+              />
+            )}
+            {shown === "actions" && !(now && readyShortcut(ready, now)) ? <NeedsCard /> : <LayerCard layer={layer} />}
           </div>
         </div>
       )}
 
       <KeyTester />
 
-      <ActionBar
-        changes={changed > 0 ? t("bar.keysChanged", { count: changed }) : null}
-        blocked={blocked}
-        canSave={usb && loaded}
-        onSave={save}
-        onRevert={discard}
-        step="keymap"
-      />
+      {!stage && (
+        <ActionBar
+          changes={changes > 0 ? change : null}
+          local={local}
+          blocked={local ? null : blocked}
+          canSave={(usb || local) && loaded}
+          onSave={saveAll}
+          onRevert={() => {
+            discard();
+            setKind(null);
+            setWaiting(null);
+          }}
+          step="keymap"
+        />
+      )}
     </div>
   );
 }
@@ -143,6 +408,7 @@ function Plate({
   ready,
   selected,
   onSelect,
+  asked,
 }: {
   kb: KeyboardInfo;
   layer: KeymapLayer;
@@ -150,8 +416,12 @@ function Plate({
   ready: ReadyShortcut[];
   selected: number | null;
   onSelect: (led: number | null) => void;
+  /** The key to press now, or the one whose row is pointed at. */
+  asked: number | null;
 }) {
   const t = useT();
+  const actions = useActions((s) => s.state);
+  const chosen = useKeymap((s) => s.chosen);
   const draft = useKeymap((s) => s.draft[layer]);
   const saved = useKeymap((s) => s.saved?.[layer] ?? null);
   const fixed = useKeymap((s) => s.fixed[layer]);
@@ -177,7 +447,11 @@ function Plate({
         classes[k.led] = own ? "is-locked" : "is-mapped is-locked";
         continue;
       }
-      if (a) {
+      const view = viewOf(a, actions, chosen);
+      if (view) {
+        legends[k.led] = { main: <ActionIcon job={view.job} size={16} />, text: actionSays(view, t), sub: k.label };
+        cls.push(view.on ? "is-mapped" : "is-mapped is-rest");
+      } else if (a) {
         legends[k.led] = {
           main: actionShort(a, catalog, layout, ready),
           text: actionText(a, catalog, t, names, layout, ready),
@@ -185,12 +459,14 @@ function Plate({
         };
         cls.push(a.kind === "disabled" ? "is-blocked" : "is-mapped");
       }
+      if (k.led === asked) cls.push("is-asked");
       if (k.hid === FN_USAGE) cls.push("is-locked");
-      else if (saved && !sameAction(a, saved[k.led])) cls.push("is-pending");
+      else if (saved && (!sameAction(a, saved[k.led]) || (view?.slot != null && view.slot in chosen)))
+        cls.push("is-pending");
       if (cls.length) classes[k.led] = cls.join(" ");
     }
     return { legends, classes };
-  }, [keys, draft, saved, fixed, builtin, catalog, ready, t, names, layoutMap]);
+  }, [keys, draft, saved, fixed, builtin, catalog, ready, t, names, layoutMap, actions, chosen, asked]);
 
   const selectedSet = useMemo(() => new Set(selected === null ? [] : [selected]), [selected]);
 
@@ -239,6 +515,10 @@ function useAssign(layer: KeymapLayer, keyGeo: KeyGeo | null) {
 }
 
 function Picker({
+  category,
+  onCategory,
+  panel,
+  onWaitKey,
   layer,
   catalog,
   ready,
@@ -248,6 +528,12 @@ function Picker({
   f13,
   macros,
 }: {
+  category: Category;
+  onCategory: (c: Category) => void;
+  /** The quick actions, around the row of Windows' own shortcuts. */
+  panel: (shortcuts: ReactNode) => ReactNode;
+  /** A ready shortcut chosen before a key. */
+  onWaitKey: (key: KeyActionInfo) => void;
   layer: KeymapLayer;
   catalog: KeymapCatalog | null;
   /** Windows' own shortcuts, on this computer's layout. */
@@ -262,7 +548,6 @@ function Picker({
   macros: boolean;
 }) {
   const t = useT();
-  const [category, setCategory] = useState<Category>("keys");
   const layout = useLayoutLabel();
   const [mods, setMods] = useState(0);
   const current = useKeymap((s) => (keyGeo ? s.draft[layer][keyGeo.led] : undefined));
@@ -287,28 +572,30 @@ function Picker({
         : "border-line bg-surface-2 text-ink-2 hover:border-line-strong hover:text-ink"
     }`;
 
+  // The quick actions can be chosen before a key.
+  const dim = off && category !== "actions";
   return (
-    <section className={`card flex flex-col gap-4 p-5 ${off ? "opacity-60" : ""}`} aria-disabled={off}>
+    <section className={`card flex flex-col gap-4 p-5 ${dim ? "opacity-60" : ""}`} aria-disabled={dim}>
       {/* The title above: beside it, the row doesn't fit in English and Russian. */}
       <div className="flex flex-col items-start gap-2.5">
         <div className="eyebrow">{t("km.target")}</div>
         <Segmented
           label={t("km.target")}
           value={category}
-          onChange={setCategory}
+          onChange={onCategory}
           disabled={!catalog}
           options={[
             { value: "keys", label: t("km.cat.keys") },
             { value: "media", label: t("km.cat.media") },
             { value: "mouse", label: t("km.cat.mouse") },
             ...(macros ? [{ value: "macro" as const, label: t("km.cat.macro") }] : []),
-            { value: "actions", label: t("km.cat.actions") },
+            { value: "actions", label: t("km.cat.actions"), title: t("km.cat.actions.hint") },
             { value: "special", label: t("km.cat.special") },
           ]}
         />
       </div>
 
-      {!keyGeo && (
+      {!keyGeo && category !== "actions" && (
         <p className="flex items-center gap-2 text-[13px] text-ink-2">
           <Info size={14} className="shrink-0 text-ink-3" />
           {t("km.selectHint")}
@@ -429,7 +716,7 @@ function Picker({
         />
       )}
 
-      {category === "actions" && (
+      {category === "actions" && panel(
         <div className="flex flex-col gap-2.5" data-keymap-shortcuts>
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
             <div className="text-[12px] font-semibold text-ink-3">{t("act.win.title")}</div>
@@ -440,10 +727,10 @@ function Picker({
               <button
                 key={id}
                 type="button"
-                disabled={off}
+                disabled={disabled || locked || !catalog}
                 title={comboText(action, catalog, layout)}
                 aria-pressed={isCurrent(action)}
-                onClick={() => assign(action)}
+                onClick={() => (keyGeo ? assign(action) : onWaitKey(action))}
                 className={chip(isCurrent(action))}
                 data-shortcut={id}
               >
@@ -452,7 +739,7 @@ function Picker({
               </button>
             ))}
           </div>
-        </div>
+        </div>,
       )}
 
       {category === "special" && (
@@ -628,12 +915,23 @@ function SelectedCard({
   catalog,
   ready,
   keyGeo,
+  view,
+  warn,
+  nameOf,
+  onFn,
 }: {
   kb: KeyboardInfo;
   layer: KeymapLayer;
   catalog: KeymapCatalog | null;
   ready: ReadyShortcut[];
   keyGeo: KeyGeo | null;
+  /** Its quick action. */
+  view: KeyActionView | null;
+  /** Say what an everyday key loses with an action on it. */
+  warn: boolean;
+  nameOf: (led: number) => string;
+  /** Use Fn with the key instead; `null` where that is not possible. */
+  onFn: (() => void) | null;
 }) {
   const t = useT();
   const action = useKeymap((s) => (keyGeo ? s.draft[layer][keyGeo.led] : undefined));
@@ -676,9 +974,22 @@ function SelectedCard({
         </span>
         <span className="text-ink-3">→</span>
         <span className="font-display text-[17px] font-semibold">
-          {locked ? "Fn" : action ? actionText(action, catalog, t, names, layout, ready) : own}
+          {locked ? "Fn" : view ? actionSays(view, t) : action ? actionText(action, catalog, t, names, layout, ready) : own}
         </span>
       </div>
+      {warn && !locked && isEveryday(keyGeo.hid) && (
+        <div className="flex gap-2 rounded-lg border border-warn/30 bg-warn/10 p-3 text-[12.5px]" data-key-everyday>
+          <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />
+          <div className="flex flex-col items-start gap-2">
+            {typesSomething(keyGeo.hid) ? t("act.warn.letter", { key: nameOf(keyGeo.led) }) : t("act.warn.daily")}
+            {onFn && (
+              <button type="button" className="btn-secondary btn-sm" onClick={onFn} data-action-fn>
+                {t("act.warn.fn", { key: nameOf(keyGeo.led) })}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {far !== null && note && (
         <p className="flex gap-2 rounded-lg border border-warn/30 bg-warn/10 p-3 text-[12.5px]" data-key-f13={note}>
           <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />
@@ -706,6 +1017,17 @@ function SelectedCard({
     </section>
   );
 }
+
+/** Letters, digits and signs: the key writes something. */
+const typesSomething = (hid: number): boolean => (hid >= 0x04 && hid <= 0x27) || (hid >= 0x2d && hid <= 0x38);
+
+/** Keys used all the time: those, Enter, Backspace, Tab, Space, Caps Lock,
+ *  the arrows, Ctrl, Shift, Alt and Win. */
+const isEveryday = (hid: number): boolean =>
+  typesSomething(hid) ||
+  [0x28, 0x2a, 0x2b, 0x2c, 0x39].includes(hid) ||
+  (hid >= 0x4f && hid <= 0x52) ||
+  (hid >= 0xe0 && hid <= 0xe7);
 
 /** About the layer: how the app knows it, the Fn caveat, and a reset. */
 function LayerCard({ layer }: { layer: KeymapLayer }) {

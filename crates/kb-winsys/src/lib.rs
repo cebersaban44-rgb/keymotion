@@ -55,6 +55,7 @@
 
 pub mod action_keys;
 pub mod appid;
+pub mod chooser;
 pub mod copies;
 pub mod foreground;
 pub mod games;
