@@ -705,6 +705,8 @@ pub struct KeyboardBackupInfo {
     /// It knows its effect's colour. If not, a restore that changes the
     /// effect needs one (`color` of `keyboard_backup_restore`).
     pub color_known: bool,
+    /// The Fn layer is in it (the keyboard reported it then).
+    pub holds_fn: bool,
 }
 
 /// A key a restore left as the keyboard has it.

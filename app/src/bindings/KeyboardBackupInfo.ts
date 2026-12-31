@@ -22,4 +22,8 @@ matches: boolean,
  * It knows its effect's colour. If not, a restore that changes the
  * effect needs one (`color` of `keyboard_backup_restore`).
  */
-colorKnown: boolean, };
+colorKnown: boolean, 
+/**
+ * The Fn layer is in it (the keyboard reported it then).
+ */
+holdsFn: boolean, };

@@ -2077,6 +2077,10 @@ pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profile
                 .unwrap_or_default(),
             base_pinned: stored.map(|k| k.base.pinned.clone()).unwrap_or_default(),
             fn_pinned: stored.map(|k| k.fn_layer.pinned.clone()).unwrap_or_default(),
+            fn_closed: snap
+                .keyboards
+                .iter()
+                .any(|k| k.record_id == record && k.aa_status.as_ref().is_some_and(|s| s.fn_layer_closed)),
         };
         (
             profiles::ProfileKeymap::from_record(stored),

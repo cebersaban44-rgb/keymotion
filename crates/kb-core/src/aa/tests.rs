@@ -2613,12 +2613,15 @@ fn a_keyboard_without_the_factory_fn_layer_is_driven_all_but_its_fn_layer() {
     assert!(k.is_sane(), "{:?}", k.sanity_reasons());
     assert_eq!((snap.keymap.0.len(), snap.fn_keymap.0.len(), snap.default_fn.0.len()), (512, 512, 0));
     assert!(k.lacks(Section::FnLayer) && !k.lacks(Section::Lights) && !k.lacks(Section::Macros));
-    // Asked as often as anything unanswered, then left alone; the device
-    // information was asked again right after.
+    // Asked as often as anything unanswered, once more after the device
+    // information answered, then left alone.
     let asked: Vec<u8> = sim.state().packets.iter().map(|p| p[2]).collect();
-    assert_eq!(asked.iter().filter(|&&c| c == cmd::DEFAULT_FN).count(), ATTEMPTS);
-    let last = asked.iter().rposition(|&c| c == cmd::DEFAULT_FN).unwrap();
-    assert_eq!((asked[last + 1], asked[last + 2]), (cmd::DEVICE_INFO, cmd::EFFECT));
+    let first = asked.iter().position(|&c| c == cmd::DEFAULT_FN).unwrap();
+    let mut want = vec![cmd::DEFAULT_FN; ATTEMPTS];
+    want.push(cmd::DEVICE_INFO);
+    want.extend([cmd::DEFAULT_FN; ATTEMPTS]);
+    want.push(cmd::EFFECT);
+    assert_eq!(asked[first..first + want.len()], want);
 
     // Lights, the base layer and macros are written and read back.
     k.apply_effect(&red_breath()).unwrap();
@@ -2652,6 +2655,52 @@ fn a_backup_without_the_fn_layer_puts_the_rest_back() {
     assert!(!r.written.contains(&"Fn layer"));
     assert!(sim.state().sent(cmd::SET_FN_KEYMAP).is_empty());
     assert_eq!(sim.state().keymap, backup.keymap.0);
+}
+
+#[test]
+fn a_section_that_answers_late_is_not_missing() {
+    let sim = Sim::he80();
+    sim.state().faults.unanswered.clear();
+    sim.state().faults.slow_start = Some((cmd::DEFAULT_FN, ATTEMPTS));
+    let mut k = he80(&sim);
+    let snap = k.read_all().unwrap();
+    assert!(k.is_sane() && !k.lacks(Section::FnLayer));
+    assert_eq!(snap.default_fn.0.len(), keymap::LEN);
+}
+
+#[test]
+fn a_backup_missing_only_the_factory_fn_layer_still_holds_the_user_s() {
+    // Taken while `1C` was silent; the keyboard answers it now.
+    let sim = Sim::he80();
+    let mut k = he80(&sim);
+    let backup = k.read_all().unwrap();
+    assert!(backup.lacks(Section::FnLayer));
+    sim.state().faults.unanswered.clear();
+    k.read_all().unwrap();
+    k.apply_keymap(Layer::Fn, [(A, KeyAction::key(0x05))]).unwrap();
+    let r = k.restore(&backup, None).unwrap();
+    assert_eq!((r.written.as_slice(), r.lacking.as_slice()), (&["Fn layer"][..], &[][..]));
+    assert_eq!(sim.state().fn_keymap, backup.fn_keymap.0);
+}
+
+#[test]
+fn a_keyboard_without_macros_takes_everything_else() {
+    // The KD2 (0C45:80AF): its maker's driver has no macro page.
+    let usb = UsbIdentity { pid: 0x80AF, release: 0x0100, ..Sim::usb() };
+    let id = "board-kd2-aa";
+    let sim = Sim::listed(id, usb);
+    sim.state().faults.unanswered = vec![(cmd::MACROS, 0)];
+    let mut k = listed(&sim, id, usb);
+    let backup = k.read_all().unwrap();
+    assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+    assert!(k.lacks(Section::Macros) && !k.lacks(Section::FnLayer) && !k.lacks(Section::Lights));
+    k.apply_keymap(Layer::Base, [(A, KeyAction::key(0x05))]).unwrap();
+    let steps = vec![MacroStep::new(StepKind::KeyDown, 4, 10), MacroStep::new(StepKind::KeyUp, 4, 10)];
+    let n = writes(&sim);
+    assert!(matches!(k.write_macros(&[steps]), Err(AaError::Unsupported(_))));
+    assert_eq!(writes(&sim), n);
+    let r = k.restore(&backup, None).unwrap();
+    assert_eq!((r.written.as_slice(), r.lacking.as_slice()), (&["base layer"][..], &[Section::Macros][..]));
 }
 
 #[test]

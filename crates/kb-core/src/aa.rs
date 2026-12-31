@@ -846,26 +846,27 @@ impl<P: OutputPort> AaKeyboard<P> {
 
     /// Read section `c`, or find that the keyboard does not have it: empty
     /// when `may_lack` and its very first request stayed unanswered (every
-    /// attempt), while the device information still answers right after. A
-    /// keyboard that went silent altogether fails the read, as does a
-    /// section that breaks off part-way.
+    /// attempt), the device information answered right after, and the
+    /// section, asked for once more, stayed unanswered again. A keyboard
+    /// that went silent altogether fails the read, as does a section that
+    /// breaks off part-way.
     fn read_section(&mut self, c: u8, len: usize, may_lack: bool) -> Result<Vec<u8>> {
         self.ensure_idle()?;
-        let (out, result) = self.read_chunks(c, len, 0, None);
-        match result {
-            Ok(()) => Ok(out),
-            Err(e @ AaError::Timeout { .. }) if may_lack && out.is_empty() => {
-                if self.read_block(cmd::DEVICE_INFO, info::LEN, 0, None).is_err() {
-                    return Err(e);
-                }
-                tracing::info!(
-                    cmd = format_args!("{c:02X}"),
-                    "the keyboard does not have this section; the rest is read"
-                );
-                Ok(Vec::new())
-            }
-            Err(e) => Err(e),
+        let silent = match self.read_chunks(c, len, 0, None) {
+            (out, Ok(())) => return Ok(out),
+            (out, Err(e @ AaError::Timeout { .. })) if may_lack && out.is_empty() => e,
+            (_, Err(e)) => return Err(e),
+        };
+        if self.read_block(cmd::DEVICE_INFO, info::LEN, 0, None).is_err() {
+            return Err(silent);
         }
+        match self.read_chunks(c, len, 0, None) {
+            (out, Ok(())) => return Ok(out),
+            (out, Err(AaError::Timeout { .. })) if out.is_empty() => {}
+            (_, Err(e)) => return Err(e),
+        }
+        tracing::info!(cmd = format_args!("{c:02X}"), "the keyboard does not have this section; the rest is read");
+        Ok(Vec::new())
     }
 
     /// The chunks of a read that were answered, and how it ended.
@@ -1716,8 +1717,14 @@ impl<P: OutputPort> AaKeyboard<P> {
             return Err(AaError::NotSane(vec!["the backup is from another keyboard".into()]));
         }
 
-        // 1. Fresh reads, of what both the keyboard and the backup have.
-        let lacking: Vec<Section> = Section::ALL.into_iter().filter(|&s| self.lacks(s) || backup.lacks(s)).collect();
+        // 1. Fresh reads, of what both the keyboard and the backup have. The
+        // factory Fn layer is the keyboard's own, read now: a backup without
+        // it still holds the user's.
+        let not_in_backup = |s: Section| match s {
+            Section::FnLayer => backup.fn_keymap.0.is_empty(),
+            s => backup.lacks(s),
+        };
+        let lacking: Vec<Section> = Section::ALL.into_iter().filter(|&s| self.lacks(s) || not_in_backup(s)).collect();
         let has = |s: Section| !lacking.contains(&s);
         let fresh_base = self.read_block(cmd::KEYMAP, keymap::LEN, 0, None)?;
         let fresh_fn = match has(Section::FnLayer) {

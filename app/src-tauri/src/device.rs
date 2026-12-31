@@ -1083,8 +1083,9 @@ pub fn list_keyboard_backups(dir: &std::path::Path, usb: Option<kb_core::aa::Usb
             },
             record_id: b.record_id.clone(),
             firmware: kb_devices::firmware_text(b.release),
-            matches: usb == Some(b.usb()),
+            matches: usb.is_some_and(|u| b.is_of(u)),
             color_known: b.snapshot.effect_color.is_some(),
+            holds_fn: !b.snapshot.fn_keymap.0.is_empty(),
         })
         .collect()
 }
@@ -2288,7 +2289,7 @@ impl Actor {
             self.with_open(|_| Ok(())).map_err(|e| format!("{ERR_KEYBOARD_NOT_READ}: {e}"))?;
         }
         let usb = self.aa_driver().map(crate::aa::AaDriver::usb);
-        if usb != Some(backup.usb()) {
+        if !usb.is_some_and(|u| backup.is_of(u)) {
             return Err(ERR_BACKUP_OTHER_KEYBOARD.into());
         }
         self.may_write()?;

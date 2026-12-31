@@ -350,11 +350,11 @@ Geri kalan her komut iki kanalda da reddedilir; aralarında seçeneklerin yazıl
 
 Ailedeki her klavye her okumaya cevap vermez. Bir Epomaker HE80'de (`0C45:8092`, klavye yazılımı 1.16) `1C`, her biri 500 ms süren üç denemenin üçünde de cevapsız kaldı; `10`, `11`, `12`, `16`, `13`, `14` ve `15` ise tam cevap verdi (klavyenin sahibi nqble ölçtü, 31 Aralık 2026, [#374](https://github.com/cebersaban44-rgb/keymotion/issues/374)). Üreticinin web sürücüsü başarısız bir `1C` okumasını "desteklenmiyor olabilir" sayıp devam eder; bazı klavyelerde Fn katmanını (`16`, `1C`), ışıkları (`13`, `14`) ya da makroları (`15`) hiç sormaz.
 
-Bu yüzden yalnızca üreticisinin listesinden bilinen bir klavyede, ilk isteği cevapsız kalan bir bölüm, cihaz bilgisi hemen ardından yine cevap veriyorsa o klavyede yok sayılır. Olmayan bir bölüme hiçbir zaman yazılmaz. `1C` yoksa Fn katmanı da değiştirilmez: hangi tuşlarında klavye yazılımının işlevleri olduğunu, bunların arasında fabrika ayarlarına dönmeyi, hiçbir şey söylemez. Kendi dosyası olan bir modelde ise eskisi gibi her bölümün cevap vermesi gerekir.
+Bu yüzden yalnızca üreticisinin listesinden bilinen bir klavyede Fn katmanı, ilk isteği cevapsız kalır, cihaz bilgisi hemen ardından yine cevap verir ve bir kez daha sormak da bir şey değiştirmezse yok sayılır. Işıklar ve makrolar da aynı yolla yok sayılır, ama yalnızca listede o klavyede olmadıkları yazıyorsa. Olmayan bir bölüme hiçbir zaman yazılmaz. `1C` yoksa Fn katmanı da değiştirilmez: hangi tuşlarında klavye yazılımının işlevleri olduğunu, bunların arasında fabrika ayarlarına dönmeyi, hiçbir şey söylemez. Kendi dosyası olan bir modelde ise eskisi gibi her bölümün cevap vermesi gerekir.
 
 Kapı ayrıca 4–5. baytlarda USB aygıtının kendi üretici kimliğini de kabul eder, çünkü birçok marka SONiX'in `0C45` kimliğini kullanmaz; web sürücüsünün bazı klavyelerde sunduğu 22–33 ve 254 efekt modlarını da. Keymotion bu efektleri sunmaz, ama yedekteki birini geri koyar.
 
-Pil düzeyi yalnızca kablosuz olduğu bilinen klavyede gösterilir: üreticinin web sürücüsü her 2.4 GHz alıcıyı, klavyesinin üretici ve model koduyla adlandırır; bu çiftler `kb-devices/receivers.json` dosyasındadır.
+Pil düzeyi yalnızca kablosuz olduğu kendi model dosyasından ya da kodlarından bilinen klavyede gösterilir: üreticinin web sürücüsü her 2.4 GHz alıcıyı, klavyesinin üretici ve model koduyla adlandırır; bu çiftler `kb-devices/receivers.json` dosyasındadır.
 
 Keymotion'ın okuduğu şekliyle cihaz bilgisi:
 

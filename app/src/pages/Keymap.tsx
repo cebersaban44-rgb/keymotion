@@ -60,7 +60,15 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const blocked = useWriteBlock(kb, "keymap");
   // The keyboard doesn't say which of its Fn shortcuts are built in: that
   // layer stays as it is.
-  const closed = layer === "fn" && (aaStatusOf(kb)?.fnLayerClosed ?? false);
+  const fnClosed = aaStatusOf(kb)?.fnLayerClosed ?? false;
+  const closed = layer === "fn" && fnClosed;
+  // Edits made on it before that was known (an earlier version, a backup
+  // file) could never be saved.
+  const fnDraft = useKeymap((s) => s.draft.fn);
+  const dropLayer = useKeymap((s) => s.dropLayer);
+  useEffect(() => {
+    if (loaded && fnClosed) dropLayer("fn");
+  }, [loaded, fnClosed, fnDraft, dropLayer]);
 
   return (
     <div className="@container flex flex-col gap-5">
@@ -101,6 +109,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
             // cable's keyboard report stops at 0x65, so F13–F24 reach Windows
             // only over 2.4 GHz and Bluetooth.
             wiredF13={kb.protocol === "sonix-ff13"}
+            macros={kb.features.includes("macros")}
           />
           <div className="flex flex-col gap-5 @4xl:sticky @4xl:top-4">
             <SelectedCard layer={layer} catalog={catalog} keyGeo={selectedKey} />
@@ -232,6 +241,7 @@ function Picker({
   disabled,
   support,
   wiredF13,
+  macros,
 }: {
   layer: KeymapLayer;
   catalog: KeymapCatalog | null;
@@ -241,6 +251,8 @@ function Picker({
   support: KeyActionSupport;
   /** F13–F24 do not reach Windows over this keyboard's cable. */
   wiredF13: boolean;
+  /** The keyboard holds macros a key can play. */
+  macros: boolean;
 }) {
   const t = useT();
   const [category, setCategory] = useState<Category>("keys");
@@ -281,7 +293,7 @@ function Picker({
             { value: "keys", label: t("km.cat.keys") },
             { value: "media", label: t("km.cat.media") },
             { value: "mouse", label: t("km.cat.mouse") },
-            { value: "macro", label: t("km.cat.macro") },
+            ...(macros ? [{ value: "macro" as const, label: t("km.cat.macro") }] : []),
             { value: "special", label: t("km.cat.special") },
           ]}
         />

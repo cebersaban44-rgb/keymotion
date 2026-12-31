@@ -67,6 +67,8 @@ pub struct Faults {
     /// Read commands never answered from this address on (0: at all), as on
     /// a keyboard without the section, or one whose section breaks off.
     pub unanswered: Vec<(u8, u16)>,
+    /// So many first requests of this read command go unanswered.
+    pub slow_start: Option<(u8, usize)>,
     /// Replies to this read command come back with their first data byte
     /// inverted.
     pub corrupt: Option<u8>,
@@ -475,6 +477,10 @@ impl SimState {
     /// with a read's data filled in.
     fn handle(&mut self, req: &[u8], n: usize) -> Option<Vec<u8>> {
         let (c, len, addr) = (req[1], usize::from(req[2]), usize::from(u16::from_le_bytes([req[3], req[4]])));
+        let asked = self.packets.iter().filter(|p| p[2] == c).count();
+        if self.faults.slow_start.is_some_and(|(slow, n)| slow == c && asked <= n) {
+            return None;
+        }
         if self.faults.unanswered.iter().any(|&(silent, from)| silent == c && addr >= usize::from(from)) {
             return None;
         }

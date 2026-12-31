@@ -14,13 +14,13 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Düzeltildi
 
-- **Keymotion'ın tanıyıp yalnızca okuduğu klavyeler:** klavye tek bir soruyu
-  bile cevapsız bırakırsa Keymotion o klavyede hiçbir şeyi değiştirmiyordu.
-  Artık yalnız klavyede olmayan bölüm kapalı kalıyor, gerisi çalışıyor. Örneğin
-  Epomaker HE80'de bu bölüm Fn katmanı. Hatayı nqble buldu ve ölçtü.
+- **Keymotion'ın tanıyıp yalnızca okuduğu klavyeler:** klavye hazır Fn
+  kısayollarının hangi tuşlarda olduğunu bildirmezse Keymotion o klavyede
+  hiçbir şeyi değiştirmiyordu. Artık yalnız Fn katmanı kapalı kalıyor, gerisi
+  çalışıyor; Epomaker HE80 böyle bir klavye. Hatayı nqble buldu ve ölçtü.
 - Aynısı, birçok AULA modeli gibi markasının kendi USB kimliğini taşıyan
-  klavyelerde ve klavyenin kendi ek ışık efektlerinden biri açıkken de
-  oluyordu.
+  klavyelerde, ışığı ya da makrosu olmayan klavyelerde ve klavyenin kendi ek
+  ışık efektlerinden biri açıkken de olabiliyordu.
 - Pili olmayan klavyede artık pil düzeyi görünmüyor.
 
 ## [1.4.2] - 2026-12-31

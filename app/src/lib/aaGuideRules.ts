@@ -54,7 +54,6 @@ export const isFamily = (modelId: string) => modelId.startsWith(FAMILY_ID);
 export function stepsFor(modelId: string, features: readonly string[], protocol: string, proven: readonly string[] = []): readonly GuideStep[] {
   const has = (f: string) => features.includes(f);
   const drawn = !isFamily(modelId);
-  const keys = has("keymap") && has("macros");
   const offered: Record<GuideStep, boolean> = {
     prepare: true,
     effect: has("lighting"),
@@ -64,7 +63,7 @@ export function stepsFor(modelId: string, features: readonly string[], protocol:
     macros: has("macros"),
     screen: has("screen"),
     clock: has("clock"),
-    restore: protocol === "ajazz-aa" && keys,
+    restore: protocol === "ajazz-aa" && has("keymap"),
   };
   const steps = GUIDE_STEPS.filter((s) => offered[s] && !proven.includes(s));
   return steps.length === GUIDE_STEPS.length ? GUIDE_STEPS : steps;

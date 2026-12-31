@@ -422,6 +422,8 @@ pub struct KeptOnKeyboard {
     /// doesn't name them leaves them as they are.
     pub base_pinned: Vec<u8>,
     pub fn_pinned: Vec<u8>,
+    /// The keyboard doesn't report its Fn layer: all of it stays as it is.
+    pub fn_closed: bool,
 }
 
 impl KeptOnKeyboard {
@@ -459,6 +461,9 @@ impl KeptOnKeyboard {
     /// were left out.
     fn keys(&self, k: &ProfileKeymap, layer: Layer) -> (BTreeMap<String, String>, usize) {
         let all = k.layer(layer);
+        if layer == Layer::Fn && self.fn_closed {
+            return (BTreeMap::new(), all.len());
+        }
         let kept = self.layer(layer);
         let out: BTreeMap<String, String> = all
             .iter()
@@ -1330,6 +1335,16 @@ mod tests {
         assert_eq!(store.create("Bir tane daha", parts, &cur, 0.0).err(), Some(ERR_FULL.into()));
         let first = store.profiles()[0].id.clone();
         assert_eq!(store.duplicate(&first, "Kopya", 0.0).err(), Some(ERR_FULL.into()));
+    }
+
+    #[test]
+    fn a_closed_fn_layer_keeps_every_key_and_says_so() {
+        let kept = KeptOnKeyboard { fn_closed: true, ..Default::default() };
+        let mut k = ProfileKeymap::default();
+        k.layer_mut(Layer::Base).insert("33".into(), "02000400".into());
+        k.layer_mut(Layer::Fn).insert("34".into(), "02000500".into());
+        assert_eq!(kept.keys(&k, Layer::Fn), (BTreeMap::new(), 1));
+        assert_eq!(kept.keys(&k, Layer::Base), (k.layer(Layer::Base).clone(), 0));
     }
 
     #[test]
