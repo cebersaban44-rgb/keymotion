@@ -9,9 +9,10 @@
 // `unplacedError`; each one once a session), a crash note from an earlier
 // run (once), and a keyboard that isn't supported yet (Welcome).
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { create } from "zustand";
 import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
+import { unknownOnCable } from "./connectRules";
 import { follow } from "./follow";
 import { getUnsupportedKeyboards, onUnsupportedChanged, unsupportedReport } from "./ipc";
 import { firmwareVersion, isAk980Candidate, isNewAk980Firmware, parseDetails, type KeyboardDetails } from "./newFirmware";
@@ -23,10 +24,15 @@ export interface ReportRequest {
   title: string;
   /** What happened, for a problem: an error, a crash note. */
   context?: string;
-  /** The unsupported keyboard's id, for a support request. */
+  /** The unsupported keyboard's id, for a support request; without one,
+   *  the app's own details go (nothing was seen). */
   keyboardId?: string;
   /** Its name, for the form's model field. */
   model?: string;
+  /** What Windows calls it doesn't say which keyboard it is (a receiver,
+   *  or nothing seen at all): the user has to say, or the report is no
+   *  help. */
+  askModel?: boolean;
   /** What the Worker files it as; by default a problem, or an unsupported
    *  keyboard for a support request. */
   reportKind?: "problem" | "unsupported" | "firmware" | "crash" | "guide";
@@ -88,6 +94,24 @@ const useDetails = create<{ byId: Record<string, KeyboardDetails | null> }>(() =
 const asked = new Set<string>();
 const NONE: UnsupportedKeyboard[] = [];
 
+/** The keyboards the backend sees and doesn't take; `null` until it said. */
+const useKnown = create<{ list: UnsupportedKeyboard[] | null }>(() => ({ list: null }));
+
+/** Follow them, for the app's whole life (App.tsx, once). */
+export function useUnsupportedFollow() {
+  useEffect(
+    () =>
+      follow(getUnsupportedKeyboards, onUnsupportedChanged, (list) => {
+        useKnown.setState({ list });
+        readDetails(list);
+      }),
+    [],
+  );
+}
+
+/** One of them is a keyboard on the cable. */
+export const useUnknownOnCable = () => useKnown((s) => !!s.list?.some(unknownOnCable));
+
 /** Read the details of the keyboards that may run AJAZZ's new firmware; a
  *  keyboard that went away is read again when it comes back (its firmware
  *  may have changed). */
@@ -120,15 +144,7 @@ export interface UnsupportedView {
 /** Keyboards that look like SONiX or AJAZZ ones but aren't supported yet,
  *  with the AK980 PROs on AJAZZ's new firmware told apart. */
 export function useUnsupported(): UnsupportedView {
-  // Nothing known until the first answer: a page opened later (Welcome)
-  // must not take its empty start for "every keyboard went away" and drop
-  // the details the sidebar and the tray still use.
-  const [known, setList] = useState<UnsupportedKeyboard[] | null>(null);
-  useEffect(() => follow(getUnsupportedKeyboards, onUnsupportedChanged, setList), []);
-  useEffect(() => {
-    if (known) readDetails(known);
-  }, [known]);
-  const list = known ?? NONE;
+  const list = useKnown((s) => s.list) ?? NONE;
   const byId = useDetails((s) => s.byId);
   const fresh = list.filter((k) => isNewAk980Firmware(k, byId[k.id]));
   return {

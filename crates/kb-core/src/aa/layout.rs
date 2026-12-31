@@ -9,6 +9,7 @@ use super::snapshot::Section;
 use kb_devices::{Capability, Model};
 use kb_protocol::aa::keymap;
 use kb_protocol::sonix::keymap::FN_USAGE;
+use kb_protocol::sonix::screen::Panel;
 
 /// Keymap slots of the knob (volume up, volume down, mute in the web hub's
 /// key table). Kept as read on every model: AJAZZ's WebHID driver offers no
@@ -50,6 +51,7 @@ pub struct AaLayout {
     factory_base: Vec<u8>,
     /// Sections the keyboard may leave unanswered ([`Self::may_lack`]).
     may_lack: Vec<Section>,
+    screen: Option<Panel>,
 }
 
 impl AaLayout {
@@ -99,7 +101,25 @@ impl AaLayout {
                 })
                 .collect(),
         };
-        Ok(Self { model: model.id.clone(), keys, led_to_aa, aa_to_led, fn_slot, indicators, factory_base, may_lack })
+        let screen = model.screen.as_ref().and_then(|s| Panel::new(s.width, s.height));
+        Ok(Self {
+            model: model.id.clone(),
+            keys,
+            led_to_aa,
+            aa_to_led,
+            fn_slot,
+            indicators,
+            factory_base,
+            may_lack,
+            screen,
+        })
+    }
+
+    /// The size of the model's screen, as its maker describes it. The
+    /// keyboard may say that it stands the other way round
+    /// ([`kb_protocol::aa::screen::PictureFormat`]).
+    pub fn screen(&self) -> Option<Panel> {
+        self.screen
     }
 
     /// Whether a keyboard of this model may leave `section` unanswered and

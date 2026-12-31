@@ -68,6 +68,11 @@ impl Panel {
         Some(Self { width, height })
     }
 
+    /// The same screen standing the other way round.
+    pub const fn turned(self) -> Self {
+        Self { width: self.height, height: self.width }
+    }
+
     /// Width and height.
     pub const fn size(self) -> (usize, usize) {
         (self.width, self.height)

@@ -74,11 +74,6 @@ pub fn known_fingerprint(model_id: &str, firmware: Option<u16>, family: &str) ->
     hex(&Sha256::digest(format!("v1|{}|{family}", trial::key(model_id, firmware)).as_bytes()))
 }
 
-/// A device that looks like a 2.4 GHz receiver (diagnostics.rs has the rule).
-pub fn looks_like_receiver(k: &UnknownKeyboard) -> bool {
-    crate::diagnostics::looks_like_receiver(k)
-}
-
 /// Whether an unknown keyboard's command collection has the "AA" layout:
 /// the only kind whose identity may be read, on the user's request.
 pub fn aa_shaped(k: &UnknownKeyboard, descriptors: &[Option<Vec<u8>>]) -> bool {
@@ -187,17 +182,19 @@ pub fn trial_info(
     firmware: Option<u16>,
     trials: &trial::Trials,
     trying: Option<kb_features::UnlockStep>,
+    screen: [u8; 2],
 ) -> Option<TrialInfo> {
     let key = trial::key(&model.id, firmware);
     let kept = trials.keyboards.get(&key);
-    let standing = trial::standing(model, mode, firmware, kept);
+    let tried = trial::Tried { model, mode, firmware, kept, screen };
+    let standing = tried.standing();
     if standing == Standing::Verified {
         return None;
     }
     Some(TrialInfo {
         standing,
-        open: trial::open_steps(standing, model, mode, firmware, kept).into_iter().collect(),
-        proven: trial::free(model, mode, firmware, kept).into_iter().collect(),
+        open: tried.open().into_iter().collect(),
+        proven: tried.settled().into_iter().collect(),
         failed: kept.map(|k| k.failed.keys().copied().collect()).unwrap_or_default(),
         trying: if standing == Standing::Untested { trying } else { None },
         fingerprint: known_fingerprint(&model.id, firmware, model.protocol_of(mode).as_str()),
@@ -281,6 +278,17 @@ pub fn card_size(screen: &crate::dto::ScreenInfo) -> bool {
     (screen.width, screen.height) == (240, 135)
 }
 
+/// Whether a live card can go to `info`'s keyboard as it stands: it has the
+/// screen they are drawn for, and that way of writing is open.
+pub fn takes_cards(info: &KeyboardInfo) -> bool {
+    let shut = |s: &FeatureState| {
+        s.id == FeatureId::ScreenLive && matches!(s.reason, Some(Reason::Unsupported | Reason::Untested))
+    };
+    info.features.contains(&Feature::Screen)
+        && info.screen.as_ref().is_some_and(card_size)
+        && !info.feature_states.iter().any(shut)
+}
+
 /// The keyboard part of a usage value: `<model>/<firmware>/<connection>`.
 pub fn keyboard_label(info: &KeyboardInfo) -> String {
     let connection = match info.connection {
@@ -324,6 +332,7 @@ mod tests {
             product: Some("AJAZZ KEYBOARD".into()),
             collections: vec![(0x0001, 0x0006, -1), (0xFF68, 0x0061, -1), (0xFF67, 0x0061, -1)],
             paths: vec!["a".into(), "b".into(), "c".into()],
+            receiver: false,
             family: false,
             waiting: None,
         }
