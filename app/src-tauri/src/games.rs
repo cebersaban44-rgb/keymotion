@@ -1229,7 +1229,8 @@ impl GamesHandle {
         let show = trying || (playing && s.lights == GameLights::Keys);
         // The profile's design, when it was made for this keyboard.
         let model = inner.model.as_ref().map(|(id, _)| id.as_str());
-        let design = design.filter(|(m, _, _)| playing && (m.is_empty() || Some(m.as_str()) == model));
+        let fits = |m: &str| m.is_empty() || model.is_some_and(|now| crate::profiles::same_model(m, now));
+        let design = design.filter(|(m, _, _)| playing && fits(m));
         let tried = Self::trying_lol(inner, keys.as_deref(), now);
         let trying_lol = tried.is_some();
         // The match's lights, when they can show.

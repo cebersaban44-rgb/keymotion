@@ -68,12 +68,41 @@ pub fn model(board: Board<'_>) -> Option<&'static Model> {
 /// The command family whose keyboards `model_id` names, if it is one of
 /// these ids. Records outlive the run that made the model.
 pub fn protocol_of(model_id: &str) -> Option<Protocol> {
-    let rest = model_id.strip_prefix(ID_PREFIX)?;
-    let mut parts = rest.splitn(3, '-');
-    let hex = |s: Option<&str>| s.is_some_and(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_hexdigit()));
-    let ids = hex(parts.next()) && hex(parts.next());
-    let slug = parts.next().is_some_and(|s| !s.is_empty() && s.len() <= MAX_SLUG && slug(s) == s);
-    (ids && slug).then_some(Protocol::SonixFf13)
+    parse(model_id).map(|_| Protocol::SonixFf13)
+}
+
+/// The USB ids and the name in one of these ids.
+fn parse(model_id: &str) -> Option<(u16, u16, &str)> {
+    let mut parts = model_id.strip_prefix(ID_PREFIX)?.splitn(3, '-');
+    let mut hex = || {
+        let s = parts.next().filter(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_hexdigit()))?;
+        u16::from_str_radix(s, 16).ok()
+    };
+    let (vid, pid) = (hex()?, hex()?);
+    let name = parts.next().filter(|s| !s.is_empty() && s.len() <= MAX_SLUG && slug(s) == *s)?;
+    Some((vid, pid, name))
+}
+
+/// The id a keyboard with these USB ids and this product string has while
+/// only its command family is known. `None` for a name that gives none.
+pub fn id(vid: u16, pid: u16, product: &str) -> Option<String> {
+    let slug = slug(product.trim());
+    (!slug.is_empty()).then(|| format!("{ID_PREFIX}{vid:04x}-{pid:04x}-{slug}"))
+}
+
+/// Whether the keyboard once driven as `old`, by its command family alone,
+/// is `model_id` now that it is described: what was kept for the one is the
+/// other's too. True for each of the keyboards the user can pick from when
+/// the name fits several ([`crate::choices`]).
+pub fn became(old: &str, model_id: &str) -> bool {
+    let Some((vid, pid, name)) = parse(old) else { return false };
+    let Some(m) = crate::catalogue().ok().and_then(|all| all.iter().find(|m| m.id == model_id)) else { return false };
+    m.modes_of(ConnectionKind::Usb).any(|q| {
+        (q.vid, q.pid) == (vid, pid)
+            && m.protocol_of(q) == Protocol::SonixFf13
+            && (q.product_is.iter().any(|p| slug(p.trim()) == name)
+                || q.product_contains.as_deref().map(slug).is_some_and(|p| !p.is_empty() && name.contains(&p)))
+    })
 }
 
 fn clock(m: &Model) -> bool {
@@ -82,16 +111,13 @@ fn clock(m: &Model) -> bool {
 
 fn make(board: Board<'_>) -> Option<Model> {
     let name = board.product.trim();
-    let slug = slug(name);
-    if slug.is_empty() {
-        return None;
-    }
+    let id = id(board.vid, board.pid, name)?;
     let mut capabilities = vec![Capability::Lighting];
     if board.screen {
         capabilities.push(Capability::Clock);
     }
     Some(Model {
-        id: format!("{ID_PREFIX}{:04x}-{:04x}-{slug}", board.vid, board.pid),
+        id,
         name: name.to_owned(),
         vendor: String::new(),
         protocol: board.protocol,
@@ -193,6 +219,30 @@ mod tests {
             assert!(model(board(name)).is_none(), "{name:?}");
         }
         assert!(model(Board { protocol: Protocol::AjazzAa, ..board("AK820MAX") }).is_none(), "not driven this way yet");
+    }
+
+    #[test]
+    fn a_keyboard_put_on_the_list_is_the_one_driven_before() {
+        // The AULA S75 Pro: by its family in 1.4.1, on the list since 1.4.2.
+        let s75 = id(0x0C45, 0x800A, "AULA-S75Pro").unwrap();
+        assert_eq!(s75, model(board("AULA-S75Pro")).unwrap().id);
+        assert!(became(&s75, "board-aula-s75pro"));
+        // Not the one of the other family, nor another name or other ids.
+        assert!(!became(&s75, "board-aula-s75pro-aa") && !became(&s75, "aula-f75-max"));
+        assert!(!became(&id(0x0C45, 0x8009, "AULA-S75Pro").unwrap(), "board-aula-s75pro"));
+        // A model file's, by its names or by a part of the name.
+        assert!(became("family-0c45-800a-aula-f75max", "aula-f75-max"));
+        assert!(became("family-0c45-8009-sonix-ak980-pro", "ajazz-ak980-pro"));
+        assert!(!became("family-0c45-8039-ak980-pro", "ajazz-ak980-pro"), "the other family's mode");
+        // One the user picks from several: any of them.
+        let womier = crate::choices::of(0x05AC, 0x024F, Some("Gaming Keyboard"), |page| page == 0xFF13);
+        assert!(womier.len() > 1);
+        assert!(womier.iter().all(|m| became("family-05ac-024f-gaming-keyboard", &m.id)));
+        // Only these ids are ever anything's old name.
+        for old in ["", "ajazz-ak980-pro", "board-aula-s75pro", "family-0c45-800a-", "family-x-800a-aula-s75pro"] {
+            assert!(!became(old, "board-aula-s75pro"), "{old:?}");
+        }
+        assert!(!became(&s75, &s75) && !became(&s75, "board-nobody"));
     }
 
     #[test]

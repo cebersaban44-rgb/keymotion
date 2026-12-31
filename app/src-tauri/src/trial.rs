@@ -18,6 +18,9 @@
 //! from the server can open one (Keymotion's signed notice list can only
 //! pause, and a pause comes first: device.rs `gate_block`).
 //!
+//! A keyboard driven by its command family alone that the list describes by
+//! now has another id: its answers go with it ([`Trials::follow`]).
+//!
 //! A known model on a firmware nobody tried ("new firmware", Konu 4.9) has
 //! no lock: the "untested firmware" question of each session stays, and
 //! the same guide only collects results.
@@ -142,6 +145,10 @@ pub struct KeyboardTrial {
     pub failed: BTreeMap<UnlockStep, String>,
     /// When it last changed (Unix ms).
     pub changed_ms: u64,
+    /// The answers given while only its command family was known are in
+    /// ([`Trials::follow`]). Once: a step skipped here later stays locked.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub followed: bool,
 }
 
 /// Every keyboard's answers, by [`key`].
@@ -251,6 +258,36 @@ impl Trials {
             }
         }
         t.changed_ms = now_ms;
+    }
+
+    /// The answers of `k` from when only its command family was known: the
+    /// same keyboard, on the same firmware, over the same commands. "Worked"
+    /// stays open and "Didn't work" stays shut, each only where nothing was
+    /// answered under the keyboard's own name. The old entry is left as it
+    /// is, for an older Keymotion put back. Whether anything changed.
+    pub fn follow(&mut self, k: &kb_core::DetectedKeyboard) -> bool {
+        if k.connection != ConnectionKind::Usb || k.protocol() != Protocol::SonixFf13 {
+            return false;
+        }
+        let old = k.product.as_deref().and_then(|name| kb_devices::family::id(k.mode.vid, k.mode.pid, name));
+        let Some(old) = old.filter(|id| *id != k.model.id) else { return false };
+        let Some(was) = self.keyboards.get(&key(&old, k.firmware)).cloned() else { return false };
+        let t = self.keyboards.entry(key(&k.model.id, k.firmware)).or_default();
+        if std::mem::replace(&mut t.followed, true) {
+            return false;
+        }
+        for step in was.unlocked {
+            if !t.failed.contains_key(&step) {
+                t.unlocked.insert(step);
+            }
+        }
+        for (step, how) in was.failed {
+            if !t.unlocked.contains(&step) {
+                t.failed.entry(step).or_insert(how);
+            }
+        }
+        t.changed_ms = t.changed_ms.max(was.changed_ms);
+        true
     }
 
     /// Unlocks brought in from somewhere else (the 1.4.0 beta's guide in
@@ -470,6 +507,95 @@ mod tests {
         assert!(!t.bring_in("m@1.00", &[UnlockStep::Effect], 3), "nothing new");
         assert!(!t.bring_in("other@1.00", &[], 4));
         assert!(!t.keyboards.contains_key("other@1.00"), "no empty entry left");
+    }
+
+    /// The AULA S75 Pro ("04 xx") on the cable: driven by its family alone
+    /// until 1.4.1, on the list since.
+    fn s75_pro(firmware: u16) -> kb_core::DetectedKeyboard {
+        let on = |usage_page, usage| kb_transport::hid::HidInterface {
+            vid: 0x0C45,
+            pid: 0x800A,
+            release: firmware,
+            usage_page,
+            usage,
+            interface_number: -1,
+            bus: kb_transport::hid::Bus::Usb,
+            manufacturer: None,
+            product: Some("AULA-S75Pro".into()),
+            product_stored: false,
+            serial: None,
+            path: format!("{usage_page:04x}"),
+        };
+        kb_core::detect(&[on(0x0001, 0x0006), on(0xFF13, 0x0001)], &[]).remove(0)
+    }
+
+    /// `trials.json` as Keymotion 1.4.1 and 1.4.2 write it.
+    fn kept_by_1_4(keyboards: serde_json::Value) -> Trials {
+        let dir = std::env::temp_dir().join(format!(
+            "keymotion-trials-{}-{}",
+            std::process::id(),
+            keyboards.to_string().len()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(FILE), serde_json::json!({ "version": 1, "keyboards": keyboards }).to_string())
+            .unwrap();
+        let t = Trials::load(&dir);
+        // What this version writes, the next start reads the same.
+        t.save(&dir).unwrap();
+        assert_eq!(Trials::load(&dir), t);
+        let _ = std::fs::remove_dir_all(&dir);
+        t
+    }
+
+    #[test]
+    fn a_step_opened_by_the_family_alone_is_open_under_the_keyboards_own_name() {
+        NO_PROOFS.set(true);
+        const OLD: &str = "family-0c45-800a-aula-s75pro@1.09";
+        const NEW: &str = "board-aula-s75pro@1.09";
+        let mut t = kept_by_1_4(serde_json::json!({
+            OLD: { "unlocked": ["effect"], "failed": { "clock": "nothing" }, "changedMs": 7 },
+            "family-0c45-800a-another@1.09": { "unlocked": ["clock"], "failed": {}, "changedMs": 7 },
+        }));
+        let s75 = s75_pro(0x0109);
+        assert_eq!(key(&s75.model.id, s75.firmware), NEW);
+        let open = |t: &Trials| {
+            let kept = t.keyboards.get(NEW);
+            open_steps(standing(s75.model, s75.mode, s75.firmware, kept), s75.model, s75.mode, s75.firmware, kept)
+        };
+        assert!(open(&t).is_empty());
+        let before = t.keyboards.clone();
+        // Another firmware is another keyboard.
+        assert!(!t.follow(&s75_pro(0x0110)));
+        assert_eq!(t.keyboards, before);
+
+        assert!(t.follow(&s75));
+        assert_eq!(open(&t).into_iter().collect::<Vec<_>>(), [UnlockStep::Effect], "what was tried, and nothing else");
+        assert_eq!(t.keyboards[NEW].failed.keys().copied().collect::<Vec<_>>(), [UnlockStep::Clock]);
+        assert_eq!(t.keyboards[NEW].changed_ms, 7);
+        assert_eq!(t.keyboards[OLD], before[OLD], "left for an older Keymotion");
+        // Once: also after a restart, and after the user skipped the step.
+        assert!(!t.follow(&s75));
+        t.answer(NEW, UnlockStep::Effect, StepAnswer::Skipped, 9);
+        let mut t: Trials = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+        assert!(!t.follow(&s75) && open(&t).is_empty());
+    }
+
+    #[test]
+    fn answers_under_the_keyboards_own_name_come_first() {
+        // Both files of someone who used 1.4.1 and then 1.4.2.
+        let mut t = kept_by_1_4(serde_json::json!({
+            "family-0c45-800a-aula-s75pro@1.09": { "unlocked": ["clock", "effect"], "failed": {}, "changedMs": 7 },
+            "board-aula-s75pro@1.09": { "unlocked": ["keymap"], "failed": { "effect": "wrong" }, "changedMs": 8 },
+        }));
+        assert!(t.follow(&s75_pro(0x0109)));
+        let k = &t.keyboards["board-aula-s75pro@1.09"];
+        assert_eq!(k.unlocked.iter().copied().collect::<Vec<_>>(), [UnlockStep::Keymap, UnlockStep::Clock]);
+        assert_eq!(k.failed.get(&UnlockStep::Effect).map(String::as_str), Some("wrong"), "said later: it stays shut");
+        assert_eq!(k.changed_ms, 8);
+        // One with nothing to follow gets no entry.
+        let mut none = Trials::default();
+        assert!(!none.follow(&s75_pro(0x0109)) && none.keyboards.is_empty());
     }
 
     #[test]

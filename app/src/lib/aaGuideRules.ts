@@ -266,13 +266,33 @@ export function withCurrent(b: GuideBook, p: GuideProgress): GuideBook {
   return { ...b, byModel: { ...b.byModel, [b.current ?? NO_MODEL]: p } };
 }
 
+/** The steps the user opened on this keyboard, as the backend has them
+ *  (`TrialInfo`): not those open because owners saw them work, and none on
+ *  a keyboard where nothing was ever locked. */
+export function openedHere(t: { standing: string; open: readonly string[]; proven: readonly string[] } | null | undefined): UnlockingStep[] {
+  if (t?.standing !== "untested") return [];
+  return UNLOCK_STEPS.filter((s) => t.open.includes(s) && !t.proven.includes(s));
+}
+
+/** `p` with "worked" on each of `opened` it has no answer for: steps opened
+ *  while only the keyboard's command family was known, under another id
+ *  (trial.rs `Trials::follow`). Without them the guide would ask again, and
+ *  "Skip" would lock what works. An answer that is there stays, "skipped"
+ *  too. A step that didn't work is not filled in: the guide offers it again. */
+function withOpened(p: GuideProgress, opened: readonly string[]): GuideProgress {
+  const missing = UNLOCK_STEPS.filter((s) => opened.includes(s) && !p.results[s]);
+  if (!missing.length) return p;
+  return { ...p, results: { ...p.results, ...Object.fromEntries(missing.map((s) => [s, "worked"])) } };
+}
+
 /** `b` for the "AA" keyboard on the cable now (`kb`): its model's own
  *  progress (`progressFor`: another firmware starts afresh), the other
  *  models' left as they are. A model met for the first time takes the
  *  progress from before any keyboard was met, or starts afresh with
  *  "Don't show again" kept if the user answered it for another keyboard.
- *  The same `b` when nothing changed. */
-export function bookFor(b: GuideBook, kb: GuideKeyboard): GuideBook {
+ *  `opened`: the steps the user opened on it (`openedHere`), which count as
+ *  answered. The same `b` when nothing changed. */
+export function bookFor(b: GuideBook, kb: GuideKeyboard, opened: readonly string[] = []): GuideBook {
   const own = kept(b, kb.modelId);
   const loose = kept(b, NO_MODEL);
   const byModel = { ...b.byModel };
@@ -285,6 +305,7 @@ export function bookFor(b: GuideBook, kb: GuideKeyboard): GuideBook {
   } else {
     p = { ...emptyProgress(), never: Object.values(b.byModel).some((x) => x.never), keyboard: kb };
   }
+  p = withOpened(p, opened);
   if (p === own && b.current === kb.modelId) return b;
   byModel[kb.modelId] = p;
   return { current: kb.modelId, byModel };
