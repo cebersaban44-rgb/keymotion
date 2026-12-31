@@ -1,6 +1,7 @@
 // The end-to-end scenarios (run.mjs). Each one names the simulated keyboard
-// (`sim`, the KEYMOTION_SIM value; `env` adds faults) and checks what the
-// user would see. `short` scenarios run on pull requests, all of them at
+// (`sim`, the KEYMOTION_SIM value; `env` adds faults), or the page's query for
+// one that needs the interface alone (`browser`), and checks what the user
+// would see. `short` scenarios run on pull requests, all of them at
 // night. Texts are checked through data attributes, not words, so the
 // runner's Windows language doesn't matter.
 
@@ -135,7 +136,77 @@ async function keysRefused(h, kb) {
   return "";
 }
 
+/** The colour a key of the drawing in `box` is lit with. */
+const LIT = (box, key) => `getComputedStyle(document.querySelector('${box} [data-key="${key}"]')).getPropertyValue("--c").replaceAll(",", "").trim()`;
+
 export const SCENARIOS = [
+  {
+    // A keyboard without an F row (and without Esc): what shows on F1–F12
+    // elsewhere is on keys it has, in the drawings and in every language's
+    // words. The device part's side is in rows.rs, over every known keyboard.
+    name: "small-keyboard",
+    browser: "?mock=listed&nofrow",
+    short: true,
+    async run(h) {
+      const open = async (query, locale) => {
+        await h.page(`localStorage.setItem("ks.locale", ${JSON.stringify(locale)}); window.__before = true; location.replace(${JSON.stringify("/" + query)}); return true;`);
+        await h.until(`!window.__before && !!document.querySelector('[data-nav="gauges"]')`, `the page in ${locale}`, 90000);
+      };
+      const go = async (page, selector) => {
+        await h.click(`[data-nav="${page}"]`);
+        await h.until(`!!document.querySelector(${JSON.stringify(selector)})`, `the ${page} page`);
+      };
+      /** What each page says about its keys. */
+      const words = async () => {
+        const said = {};
+        const text = (selector) => h.page(`return document.querySelector(${JSON.stringify(selector)}).innerText;`);
+        await go("gauges", "[data-gauges-settings]");
+        said.gauges = await text("[data-gauges-settings]");
+        await go("games", "[data-game-special]");
+        await h.click("[data-game-special]");
+        await h.until(`!!document.querySelector("[data-lol-bars]")`, "the League of Legends lights");
+        said.lol = await text("[data-lol]");
+        await go("calendar", "[data-calendar-reminder]");
+        said.calendar = await text("[data-calendar-reminder]");
+        await go("agents", '[data-expander="extra-H"]');
+        said.wave = await text('[data-expander="extra-H"]');
+        await h.click('[data-expander="extra-E"] button[aria-expanded]');
+        await h.until(`!!document.querySelector('[data-expander="extra-E"] select')`, "the progress bar's settings");
+        said.bar = await h.page(`const s = document.querySelector('[data-expander="extra-E"] select'); return { value: s.value, options: s.length, off: s.disabled };`);
+        return said;
+      };
+
+      await h.until(`!!document.querySelector('[data-nav="gauges"]')`, "the interface", 90000);
+      for (const locale of ["en", "tr", "ru", "zh-CN"]) {
+        await open("?mock=listed", locale);
+        const full = await words();
+        await open(this.browser, locale);
+        const small = await words();
+        h.check(/F1.F12/.test(full.gauges) && /F1.F12/.test(full.lol) && /Esc/.test(full.calendar), `${locale}: with an F row the pages name F1–F12 and Esc`);
+        h.check(full.bar.value === "fRow" && !full.bar.off, `${locale}: with an F row the agent's bar has a choice`);
+        h.check(!/F1/.test(small.gauges + small.lol) && !/Esc/.test(small.calendar), `${locale}: without one they don't`);
+        h.check(/1.0/.test(small.gauges) && /Q.P/.test(small.lol), `${locale}: the volume is on 1–0, mana on Q–P`);
+        h.check(small.wave !== full.wave && small.calendar !== full.calendar, `${locale}: the helper's wave and the meeting's key are named anew`);
+        h.check(small.bar.value === "numbers" && small.bar.options === 1 && small.bar.off, `${locale}: the agent's bar is on the number row`);
+      }
+
+      // The drawings, on the small keyboard: the volume at 60 %.
+      await go("gauges", "[data-gauges-preview]");
+      const volume = await h.page(`window.__ksMockVolume(60); await new Promise((r) => setTimeout(r, 200)); return [${LIT("[data-gauges-preview]", "6")}, ${LIT("[data-gauges-preview]", "7")}];`);
+      h.check(volume[0] === "rgb(235 235 235)" && volume[1] !== volume[0], `six of the keys 1–0 show the volume (${volume.join(", ")})`);
+
+      // Mana beside the game's own keys: W keeps the colour chosen for it.
+      await go("games", "[data-game-special]");
+      await h.click('[data-games] [data-value="keys"]');
+      await h.click("[data-game-special]");
+      await h.until(`!!document.querySelector("[data-lol-layout]")`, "the League of Legends lights");
+      await h.click('[data-lol-layout] [data-value="row"]');
+      const MANA = "rgb(61 139 255)";
+      const box = "[data-lol-preview]";
+      await settles(h, `[${["1", "q", "w", "e", "a"].map((k) => LIT(box, k)).join(", ")}]`, ["rgb(52 199 89)", MANA, "rgb(255 138 61)", MANA, "rgb(255 138 61)"], "health on 1–0, mana on the letters around the chosen keys");
+      h.check(true, "mana leaves the chosen keys lit");
+    },
+  },
   {
     // A known keyboard on a firmware nobody has tried (the simulator is 3.01).
     name: "ak980",

@@ -30,7 +30,7 @@ agent ──runs──▶ keymotion-cli ──named pipe──▶ Keymotion (age
 | `keys` | The keyboard's key ids and labels, their position in key units, and the groups. | Yes |
 | `signal <name>` | A ready signal: `done`, `attention`, `error`, `busy` or `info`. The user chooses each one's look in the app; `--color`, `--effect`, `--direction`, `--speed`, `--times`, `--for` and `--keys` override it for this call. `busy` shows nothing by default and clears the source's earlier signals. | Yes |
 | `light` | A light of the agent's own: `--color` (required), `--keys` (default: the whole keyboard), `--effect solid\|pulse\|blink\|flash\|wave`, `--direction left\|right\|up\|down` (wave), `--speed 1-5`, and `--times N` or `--for <duration>` (default 60 s). | Yes |
-| `progress <percent>` | A bar from 0 to 100 on a row of keys: the user's choice of the F row or the number row, or `--keys`. `--label`, `--color`, `--for` (default 10 minutes after the last update). Send it again with the new percent. | Yes |
+| `progress <percent>` | A bar from 0 to 100 on a row of keys: the user's choice of the F row or the number row (always the number row on a keyboard without an F row), or `--keys`. `--label`, `--color`, `--for` (default 10 minutes after the last update). Send it again with the new percent. | Yes |
 | `clear` | Takes away one light (`--id`) or every light of this source. Never another source's. | Yes |
 | `log` | The last agent requests the app took or refused (`--limit`, default 20, at most 200): source, command, result, id, and the settings a request changed. | Yes |
 | `settings get [key]` | The looks and behaviour settings (signal looks, progress keys, night quiet and the rest), and which keys only the user may change. | Yes |

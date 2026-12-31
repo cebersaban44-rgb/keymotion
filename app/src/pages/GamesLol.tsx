@@ -20,6 +20,7 @@ import { KeyboardView } from "../components/KeyboardView";
 import { LOL_STEP_MS, lolPreview, tryLol, useGames, type LolFrame } from "../lib/games";
 import { useT, type MessageKey } from "../lib/i18n";
 import { gameSummaryCard, gameWords } from "../lib/liveCards";
+import { hasFRow } from "../lib/keyRows";
 import { fromHex, toHex } from "../lib/pomodoroLights";
 import { useApp } from "../lib/store";
 import { Switch } from "./gamesRows";
@@ -64,6 +65,7 @@ export function LolLights({
   const [draft, setDraft] = useState<LolSettings | null>(null);
   const pending = useRef<LolSettings | null>(null);
   const l = draft ?? s.lol;
+  const fRow = hasFRow(kb.geometry);
   const flush = useEffectEvent((lol: LolSettings) => {
     pending.current = null;
     set({ lol });
@@ -132,7 +134,7 @@ export function LolLights({
               )}
             </div>
           )}
-          <Switch label={t("games.lol.bars")} body={t("games.lol.bars.body")} on={l.bars} onChange={(bars) => setLol({ bars })} />
+          <Switch label={t("games.lol.bars")} body={t(fRow ? "games.lol.bars.body" : "games.lol.bars.body.noF")} on={l.bars} onChange={(bars) => setLol({ bars })} />
           {l.bars && (
             <div className="flex flex-col gap-3" data-lol-bars>
               <Field label={t("games.lol.healthColor")}>
@@ -152,7 +154,7 @@ export function LolLights({
               <div className="flex flex-wrap items-center gap-3">
                 <label className="flex items-center gap-2 text-[13px]">
                   <input type="checkbox" checked={l.mana} onChange={(e) => setLol({ mana: e.target.checked })} />
-                  {t("games.lol.mana")}
+                  {t(fRow ? "games.lol.mana" : "games.lol.mana.noF")}
                 </label>
                 {l.mana && <Swatch label={t("games.lol.manaColor")} value={l.manaColor} onChange={(manaColor) => setLolSoon({ manaColor })} />}
                 <span className="text-[12px] text-ink-3">{t("games.lol.mana.body")}</span>

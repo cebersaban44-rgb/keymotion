@@ -1,5 +1,5 @@
 // "Sistem göstergeleri" page (Araçlar): processor, graphics and memory load
-// as bars on key rows, the volume on the F row for a moment when it
+// as bars on key rows, the volume on the F row (or 1–0) for a moment when it
 // changes, a red key while the microphone is muted. The backend reads the
 // PC and lights the keys (app/src-tauri/src/gauges.rs); this page sets it
 // up and shows what the keys show. What covers
@@ -19,6 +19,7 @@ import { KeyboardView } from "../components/KeyboardView";
 import { nameOf, useHiddenBy } from "../components/nowkeys/useNow";
 import { OWN_COLORS, heatRgb, rgbCss, useGauges, watchGauges } from "../lib/gauges";
 import { percent, useT, type MessageKey } from "../lib/i18n";
+import { hasFRow, singleKey } from "../lib/keyRows";
 import { fromHex, toHex } from "../lib/pomodoroLights";
 import { useApp } from "../lib/store";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
@@ -69,7 +70,7 @@ export function Gauges({ kb }: { kb: KeyboardInfo }) {
         ? "gauges.status.empty"
         : "gauges.status.on";
   const pct = (v: number | null) => (v == null ? t("gauges.r.none") : percent(Math.round(v)));
-  const micKey = geometry?.keys.find((k) => k.id === shown.micKey);
+  const micKey = singleKey(geometry, shown.micKey);
   const micLed = micKey?.led;
 
   return (
@@ -153,7 +154,7 @@ export function Gauges({ kb }: { kb: KeyboardInfo }) {
           <Row
             icon={Volume2}
             title={t("gauges.volume")}
-            body={t("gauges.volume.body")}
+            body={t(hasFRow(geometry) ? "gauges.volume.body" : "gauges.volume.body.noF")}
             checked={shown.volume}
             onChange={(volume) => set({ volume })}
           />

@@ -45,6 +45,7 @@ import {
   newlyChecked,
   nextAt,
   openAt,
+  openedHere,
   parseBook,
   parseProgress,
   progressFor,
@@ -523,6 +524,36 @@ const F75 = {
   firmware: "1.09",
   steps: stepsFor("family-0c45-800a-aula-f75max", ["lighting", "clock"], "sonix-ff13"),
 };
+
+test("steps opened before the keyboard was on the list count as answered in its guide", () => {
+  const features = ["lighting", "per-key-rgb", "keymap", "macros", "clock"];
+  const now = { modelId: "board-x", model: "X", firmware: "1.09", steps: stepsFor("board-x", features, "sonix-ff13") };
+  const trial = { standing: "untested", open: ["effect", "live", "clock"], proven: ["live"] };
+  assert.deepEqual(openedHere(trial), ["effect", "clock"], "what owners saw is nobody's answer here");
+  // Nothing is locked on a new firmware of a known keyboard: "open" says
+  // nothing about what was tried.
+  assert.deepEqual(openedHere({ ...trial, standing: "new-firmware" }), []);
+  assert.deepEqual(openedHere(null), []);
+
+  // Met for the first time.
+  const before = bookFor(emptyBook(), F75);
+  const book = bookFor(before, now, openedHere(trial));
+  assert.deepEqual(currentProgress(book).results, { effect: "worked", clock: "worked" });
+  assert.equal(book.byModel[F75.modelId], before.byModel[F75.modelId], "the old one stays");
+  assert.equal(bookFor(book, now, openedHere(trial)), book, "nothing new");
+
+  // Met by an earlier version, which didn't know of the steps: an AULA S75
+  // Pro that went from 1.4.1 to 1.4.2. What was answered there stays.
+  const empty = bookFor(before, now);
+  assert.deepEqual(currentProgress(empty).results, {});
+  assert.deepEqual(currentProgress(bookFor(empty, now, openedHere(trial))).results, { effect: "worked", clock: "worked" });
+  const answeredThere = withCurrent(empty, withResult(withResult(currentProgress(empty), "effect", "skipped"), "keymap", "failed", "wrong"));
+  const filled = currentProgress(bookFor(answeredThere, now, openedHere(trial)));
+  assert.deepEqual(filled.results, { effect: "skipped", keymap: "failed", clock: "worked" });
+  assert.equal(filled.how.keymap, "wrong");
+  // Another firmware is another keyboard, with its own steps open.
+  assert.deepEqual(currentProgress(bookFor(answeredThere, { ...now, firmware: "1.10" }, [])).results, {});
+});
 
 test("a keyboard has the steps of what it offers", () => {
   const all = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"];
