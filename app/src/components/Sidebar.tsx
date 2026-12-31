@@ -36,6 +36,7 @@ import { connectionKey, modelTitle, percent, useT, type MessageKey } from "../li
 import { useInbox } from "../lib/inbox";
 import { fmtClock, phaseColor, remainingNow, usePomodoro } from "../lib/pomodoro";
 import { SUPPORTED_MODEL, SUPPORTED_MODEL_ID } from "../lib/offline";
+import { unknownOnCable } from "../lib/connectRules";
 import { useUnsupported } from "../lib/report";
 import { useActiveKeyboard, useApp, useNarrowWindow, type PageId } from "../lib/store";
 import { useUnsaved } from "../lib/unsaved";
@@ -259,19 +260,22 @@ export function Sidebar() {
 
   // A keyboard is there that Keymotion can't drive yet (an AK980 PRO on an
   // AJAZZ firmware it doesn't know, or another model): say so rather than
-  // "Waiting for a keyboard". A 2.4 GHz receiver: connect the keyboard's
-  // cable instead.
+  // "Waiting for a keyboard". A 2.4 GHz receiver, or a keyboard over
+  // Bluetooth: connect the keyboard's cable instead.
   const newFirmware = !kb && unsupported.newFirmware.length > 0;
-  // A keyboard Keymotion can't drive says more than a receiver beside it.
+  // A keyboard on the cable says more than one over Bluetooth, and that one
+  // more than a receiver.
   const other = kb || newFirmware
     ? null
-    : (unsupported.others.find((o) => !o.receiver) ?? unsupported.others[0] ?? null);
+    : (unsupported.others.find(unknownOnCable) ?? unsupported.others.find((o) => !o.receiver) ?? unsupported.others[0] ?? null);
   const deviceTitle = kb
     ? modelTitle(t, kb.modelId, kb.modelName)
     : newFirmware
       ? modelTitle(t, SUPPORTED_MODEL_ID, SUPPORTED_MODEL)
       : other
-        ? (other.name ?? t("unsupported.unnamed"))
+        ? other.receiver
+          ? t(connectionKey("dongle"))
+          : (other.name ?? t("unsupported.unnamed"))
         : t("device.none.title");
   // Paired over Bluetooth, but Windows does not see it connected.
   const away = kb?.connection === "bluetooth" && !kb.bleConnected;
@@ -284,7 +288,7 @@ export function Sidebar() {
     : newFirmware
       ? t("newfw.sub")
       : other
-        ? t(other.receiver ? "unsupported.receiver.sub" : "unsupported.sub")
+        ? t(unknownOnCable(other) ? "unsupported.sub" : "unsupported.receiver.sub")
         : t("device.none.sub");
   // Not green for the receiver alone (only once the keyboard answers behind
   // it), nor for a paired keyboard Windows doesn't see connected.

@@ -2330,7 +2330,7 @@ fn the_simulator_reads_like_firmware_769() {
 fn the_simulator_catches_a_screen_packet_sent_too_early() {
     let sim = Sim::ak980();
     let mut port = sim.display();
-    let blob = kb_protocol::aa::screen::blob(&ScreenAnimation::still(test_pattern()));
+    let blob = kb_protocol::aa::screen::blob(&ScreenAnimation::still(test_pattern()), screen::ByteOrder::LowFirst);
     for i in 0..2 {
         let mut w = vec![0u8; screen::WIRE_LEN];
         w[1..].copy_from_slice(&screen::packet(&blob, i, 16));

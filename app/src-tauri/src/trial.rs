@@ -21,6 +21,10 @@
 //! A keyboard driven by its command family alone that the list describes by
 //! now has another id: its answers go with it ([`Trials::follow`]).
 //!
+//! Pictures wait for the guide on any keyboard whose screen asks for them in
+//! a way nobody has seen come out right ([`Tried::screen`]), whatever its
+//! model's owners saw: the bytes sent to it are others than theirs.
+//!
 //! A known model on a firmware nobody tried ("new firmware", Konu 4.9) has
 //! no lock: the "untested firmware" question of each session stays, and
 //! the same guide only collects results.
@@ -28,6 +32,7 @@
 use kb_devices::proofs::{Ring, Way};
 use kb_devices::{Capability, ConnectionKind, ModeSpec, Model, Protocol};
 use kb_features::{FeatureId, UnlockStep, REGISTRY};
+use kb_protocol::aa::{info::NO_SCREEN, screen::PictureFormat};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -58,7 +63,7 @@ thread_local! {
 
 /// The ways of writing owners' results open on this keyboard for everyone,
 /// and how near their keyboards are to it (kb-devices `proofs`).
-pub fn proven(model: &Model, mode: &ModeSpec, firmware: Option<u16>) -> BTreeMap<UnlockStep, Ring> {
+fn proven(model: &Model, mode: &ModeSpec, firmware: Option<u16>) -> BTreeMap<UnlockStep, Ring> {
     #[cfg(test)]
     if NO_PROOFS.get() {
         return BTreeMap::new();
@@ -78,12 +83,7 @@ pub fn proven(model: &Model, mode: &ModeSpec, firmware: Option<u16>) -> BTreeMap
 
 /// [`proven`], without what this user said doesn't work on theirs. The very
 /// same keyboard stays open: their answer is then one of several.
-pub fn free(
-    model: &Model,
-    mode: &ModeSpec,
-    firmware: Option<u16>,
-    kept: Option<&KeyboardTrial>,
-) -> BTreeSet<UnlockStep> {
+fn free(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Option<&KeyboardTrial>) -> BTreeSet<UnlockStep> {
     let failed = |s: &UnlockStep| kept.is_some_and(|t| t.failed.contains_key(s));
     proven(model, mode, firmware)
         .into_iter()
@@ -95,7 +95,7 @@ pub fn free(
 /// The steps opened by keyboards like this one, not the very same, that the
 /// user has not answered here: after the first save, the page asks once
 /// whether it went right (the answer is the guide's, `Trials::answer`).
-pub fn to_ask(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Option<&KeyboardTrial>) -> Vec<UnlockStep> {
+fn to_ask(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Option<&KeyboardTrial>) -> Vec<UnlockStep> {
     let answered = |s: &UnlockStep| kept.is_some_and(|t| t.unlocked.contains(s) || t.failed.contains_key(s));
     proven(model, mode, firmware)
         .into_iter()
@@ -106,7 +106,7 @@ pub fn to_ask(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Optio
 
 /// Where a keyboard on `connection` stands. Only the cable is judged: the
 /// receiver and Bluetooth have their own pages and cards.
-pub fn standing(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Option<&KeyboardTrial>) -> Standing {
+fn standing(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Option<&KeyboardTrial>) -> Standing {
     if mode.kind != ConnectionKind::Usb {
         return Standing::Verified;
     }
@@ -130,6 +130,90 @@ pub fn standing(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Opt
     }
 }
 
+/// A keyboard on the cable, for the questions this module answers.
+#[derive(Clone, Copy)]
+pub struct Tried<'a> {
+    pub model: &'a Model,
+    pub mode: &'a ModeSpec,
+    pub firmware: Option<u16>,
+    /// The user's answers on it ([`Trials::keyboards`] under its [`key`]).
+    pub kept: Option<&'a KeyboardTrial>,
+    /// How it says its screen takes pictures (`DeviceInfo::screen_bytes`);
+    /// zeros where it says nothing.
+    pub screen: [u8; 2],
+}
+
+impl Tried<'_> {
+    /// Owners' pictures went out as this screen takes them.
+    fn screen_seen(&self) -> bool {
+        PictureFormat::seen(self.screen)
+    }
+
+    /// Pictures wait for the guide whatever else is open: nobody has seen
+    /// one come out right on a screen like this one, the user included. An
+    /// answer counts when the picture went out as it would now, whatever the
+    /// bytes say beside that; one with nothing kept about the screen was
+    /// about a picture as every keyboard seen takes it.
+    fn screen_waits(&self) -> bool {
+        let same = |was: Option<[u8; 2]>| PictureFormat::of(was.unwrap_or_default()) == PictureFormat::of(self.screen);
+        let worked = |t: &KeyboardTrial| t.unlocked.contains(&UnlockStep::Screen) && same(t.screen);
+        self.mode.kind == ConnectionKind::Usb
+            && offered(self.mode, UnlockStep::Screen)
+            && self.screen[0] != NO_SCREEN
+            && !self.screen_seen()
+            && !self.kept.is_some_and(worked)
+    }
+
+    fn model_stands(&self) -> Standing {
+        standing(self.model, self.mode, self.firmware, self.kept)
+    }
+
+    /// Where it stands: with its screen still to be tried, even a model this
+    /// project knows well has something locked.
+    pub fn standing(&self) -> Standing {
+        if self.screen_waits() {
+            Standing::Untested
+        } else {
+            self.model_stands()
+        }
+    }
+
+    /// The ways of writing open on it.
+    pub fn open(&self) -> BTreeSet<UnlockStep> {
+        let mut open = open_steps(self.model_stands(), self.model, self.mode, self.firmware, self.kept);
+        if self.screen_waits() {
+            open.retain(|&step| step != UnlockStep::Screen && offered(self.mode, step));
+        }
+        open
+    }
+
+    /// Those open because owners of such keyboards saw them work ([`free`]).
+    pub fn free(&self) -> BTreeSet<UnlockStep> {
+        let mut free = free(self.model, self.mode, self.firmware, self.kept);
+        if !self.screen_seen() {
+            free.remove(&UnlockStep::Screen);
+        }
+        free
+    }
+
+    /// Those the guide has nothing to ask about: [`Self::free`], and on a
+    /// keyboard where only the screen waits, everything else.
+    pub fn settled(&self) -> BTreeSet<UnlockStep> {
+        if self.screen_waits() && self.model_stands() != Standing::Untested {
+            self.open()
+        } else {
+            self.free()
+        }
+    }
+
+    /// [`to_ask`]; about pictures nobody saw, the guide asks instead.
+    pub fn to_ask(self) -> Vec<UnlockStep> {
+        let mut ask = to_ask(self.model, self.mode, self.firmware, self.kept);
+        ask.retain(|&step| step != UnlockStep::Screen || self.screen_seen());
+        ask
+    }
+}
+
 /// The key the unlocks of a keyboard are kept under: its model and firmware.
 pub fn key(model_id: &str, firmware: Option<u16>) -> String {
     format!("{model_id}@{}", firmware.map(kb_devices::firmware_text).unwrap_or_else(|| "-".into()))
@@ -149,6 +233,10 @@ pub struct KeyboardTrial {
     /// ([`Trials::follow`]). Once: a step skipped here later stays locked.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub followed: bool,
+    /// How its screen asked for pictures when the user answered that step,
+    /// where that is another way than owners saw ([`Tried::screen`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen: Option<[u8; 2]>,
 }
 
 /// Every keyboard's answers, by [`key`].
@@ -290,6 +378,14 @@ impl Trials {
         true
     }
 
+    /// What the keyboard `key` said about its screen (`Tried::screen`) when
+    /// the user answered the picture's step.
+    pub fn screen_was(&mut self, key: &str, screen: [u8; 2]) {
+        if let Some(t) = self.keyboards.get_mut(key) {
+            t.screen = (!PictureFormat::seen(screen)).then_some(screen);
+        }
+    }
+
     /// Unlocks brought in from somewhere else (the 1.4.0 beta's guide in
     /// the window's storage, Konu 4.11; an app backup): added, never taken
     /// away. Whether anything changed.
@@ -321,7 +417,7 @@ pub fn verified_steps(mode: &ModeSpec) -> BTreeSet<UnlockStep> {
 /// The ways of writing open on a keyboard of `standing`: all of them unless
 /// it is untested; then what owners saw work, the model file's and the
 /// user's unlocks.
-pub fn open_steps(
+fn open_steps(
     standing: Standing,
     model: &Model,
     mode: &ModeSpec,
@@ -495,6 +591,77 @@ mod tests {
         assert!(to_ask(ak980, aa, Some(0x0307), None).is_empty());
         let no = KeyboardTrial { failed: [(UnlockStep::Effect, "nothing".into())].into(), ..KeyboardTrial::default() };
         assert_eq!(standing(ak980, aa, Some(0x0307), Some(&no)), Standing::Verified);
+    }
+
+    /// Every keyboard whose screen says nothing special stands exactly as its
+    /// model, firmware and answers have it; any other bytes shut the
+    /// pictures, on a keyboard whose model's owners saw them too, and
+    /// nothing else.
+    #[test]
+    fn a_screen_like_nobodys_waits_for_the_guide_and_nothing_else_does() {
+        let mut shut = 0;
+        for m in models() {
+            for mode in m.modes.iter().filter(|q| q.kind == ConnectionKind::Usb) {
+                // On the list one firmware stands as another.
+                let firmwares: &[u16] = if m.listed() { &[0x0119] } else { &[0x0119, 0x0301, 0x0307] };
+                for firmware in firmwares.iter().copied().map(Some) {
+                    let tried = |screen| Tried { model: m, mode, firmware, kept: None, screen };
+                    let model = standing(m, mode, firmware, None);
+                    let open = open_steps(model, m, mode, firmware, None);
+                    let plain = tried([0, 0]);
+                    assert_eq!((plain.standing(), plain.open()), (model, open.clone()), "{}", m.id);
+                    let own = free(m, mode, firmware, None);
+                    assert_eq!((plain.free(), plain.settled()), (own.clone(), own), "{}", m.id);
+                    assert_eq!(plain.to_ask(), to_ask(m, mode, firmware, None), "{}", m.id);
+                    if !offered(mode, UnlockStep::Screen) {
+                        continue;
+                    }
+                    for screen in [[1, 0], [0, 1], [2, 0xFF]] {
+                        let t = tried(screen);
+                        assert_eq!(t.standing(), Standing::Untested, "{}", m.id);
+                        let mut want = open.clone();
+                        want.retain(|&s| s != UnlockStep::Screen && offered(mode, s));
+                        assert_eq!(t.open(), want, "{} {screen:?}", m.id);
+                        assert!(!t.free().contains(&UnlockStep::Screen) && !t.settled().contains(&UnlockStep::Screen));
+                        assert!(!t.to_ask().contains(&UnlockStep::Screen), "the guide asks, not the page");
+                        shut += usize::from(open.contains(&UnlockStep::Screen));
+                    }
+                    // No screen at all: nothing to try there.
+                    assert_eq!(tried([NO_SCREEN, 0]).standing(), model, "{}", m.id);
+                }
+            }
+        }
+        assert!(shut > 300, "keyboards whose owners' results would have opened it: {shut}");
+    }
+
+    #[test]
+    fn a_picture_that_worked_counts_for_the_way_it_was_sent() {
+        let mk87 = model("board-ajazz-keyboard-aa-8047");
+        let (mode, firmware) = (&mk87.modes[0], Some(0x0119));
+        let k = key(&mk87.id, firmware);
+        let mut t = Trials::default();
+        let open = |t: &Trials, screen| {
+            let kept = t.keyboards.get(&k);
+            Tried { model: mk87, mode, firmware, kept, screen }.open().contains(&UnlockStep::Screen)
+        };
+        // An answer from before the app looked at these bytes, or for a
+        // screen that asked for pictures as every other one does.
+        t.answer(&k, UnlockStep::Screen, StepAnswer::Worked, 1);
+        t.screen_was(&k, [0, 0]);
+        assert!(open(&t, [0, 0]) && !open(&t, [0, 1]) && !open(&t, [1, 0]));
+        // A value that means nothing: the very bytes that worked go out.
+        assert!(open(&t, [0, 7]) && open(&t, [2, 0]));
+        t.screen_was(&k, [1, 9]);
+        assert!(open(&t, [1, 9]) && open(&t, [1, 4]) && open(&t, [1, 0]), "a leftover byte that changes");
+        assert!(!open(&t, [1, 1]) && !open(&t, [0, 9]));
+        t.screen_was(&k, [0, 1]);
+        assert!(open(&t, [0, 1]) && !open(&t, [1, 1]) && !open(&t, [0, 9]) && open(&t, [0, 0]));
+        t.answer(&k, UnlockStep::Screen, StepAnswer::Failed(FailedHow::Wrong), 2);
+        assert!(!open(&t, [0, 1]));
+        // Kept with the answers, and left out where there is nothing to say.
+        let kept = serde_json::to_value(&t).unwrap();
+        assert_eq!(kept["keyboards"][&k]["screen"], serde_json::json!([0, 1]));
+        assert!(serde_json::to_value(KeyboardTrial::default()).unwrap().get("screen").is_none());
     }
 
     #[test]

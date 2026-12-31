@@ -5,7 +5,7 @@
 // - TrialCard: once on the Overview, a strip that keeps the page usable
 //   (never a dialog). Card C, a model nobody tried: its writes are locked
 //   until tried, "Start the test" / "Not now". Card B, a known model on a
-//   firmware nobody tried: "Help test it", "Send details", "Not now".
+//   firmware nobody tried: "Help test it", "Send keyboard details", "Not now".
 //   "Not now" puts it away; a dot beside the Overview in the pane on the
 //   left brings it back (Sidebar).
 // - GuideEntry: always on the Connection page: how far the guide got, the
@@ -180,7 +180,7 @@ function goLabel(t: Translate, go: GuideGo): string {
   }
 }
 
-/** The report window for card B's "Send details": a known keyboard on a
+/** The report window for card B's "Send keyboard details": a known keyboard on a
  *  firmware nobody tried. */
 function sendFirmwareDetails(kb: KeyboardInfo) {
   useReport.getState().openReport({

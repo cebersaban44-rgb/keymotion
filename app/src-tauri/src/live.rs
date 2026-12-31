@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Listener};
 
 pub const EVENT_LIVE: &str = "live-screen";
 /// Retry a waiting card this often while the keyboard is not reachable.
@@ -334,6 +334,40 @@ fn clock_ack_needed(lib: &ScreenLibrary, record: Option<&str>) -> bool {
     record.is_some_and(|r| lib.clock_page_at_risk(r))
 }
 
+/// How long the worker sleeps before it looks again: until the first thing
+/// that can go now or later. Without a keyboard that shows the cards
+/// (`takes_cards`) nothing can: whatever is due waits, and the worker with
+/// it, until the keyboards change.
+fn next_wait(lib: &mut ScreenLibrary, rt: &Runtime, record: Option<&str>, takes_cards: bool, now: f64) -> Duration {
+    if !takes_cards || quieted(rt) || clock_ack_needed(lib, record) {
+        // Another keyboard, `set_quiet`, the clock page's answer and a new
+        // card wake the worker.
+        return IDLE;
+    }
+    if rt.restore.is_some() {
+        return Duration::from_millis(rt.retry_at.map_or(0.0, |t| (t - now).max(0.0)) as u64);
+    }
+    if rt.pending.is_none() && lib.live().enabled {
+        if let Some(b) = &rt.back {
+            return Duration::from_millis((b.at_ms - now).clamp(0.0, IDLE.as_millis() as f64) as u64);
+        }
+    }
+    if rt.pending.is_none() || !lib.live().enabled {
+        return IDLE;
+    }
+    let mut wait = IDLE.as_millis() as f64;
+    if let Some(t) = rt.retry_at {
+        wait = wait.min((t - now).max(0.0));
+    }
+    if let Some(b) = &rt.back {
+        wait = wait.min((b.at_ms - now).max(0.0));
+    }
+    if let Some(ms) = rt.pending.as_ref().and_then(|p| pending_wait(lib, p, now)) {
+        wait = wait.min(ms + 50.0);
+    }
+    Duration::from_millis(wait.max(0.0) as u64)
+}
+
 impl LiveHandle {
     pub fn spawn(app: AppHandle, library: Arc<Mutex<ScreenLibrary>>, device: Arc<DeviceHandle>) -> Arc<Self> {
         let (tx, rx) = mpsc::channel();
@@ -352,6 +386,10 @@ impl LiveHandle {
                 worker.try_upload(&device);
             })
             .expect("spawn live-screen thread");
+        // What waits for another keyboard, or for this one's screen to be
+        // tried, goes as soon as it can.
+        let waiting = handle.clone();
+        app.listen_any(crate::device::EVENT_KEYBOARDS_CHANGED, move |_| waiting.wake());
         handle
     }
 
@@ -740,36 +778,10 @@ impl LiveHandle {
 
     fn next_wait(&self) -> Duration {
         let record = self.device.usb_record();
+        let takes_cards = self.device.takes_cards();
         let Ok(mut lib) = self.library.lock() else { return IDLE };
         let Ok(rt) = self.rt.lock() else { return IDLE };
-        let now = now_ms();
-        if quieted(&rt) || clock_ack_needed(&lib, record.as_deref()) {
-            // `set_quiet`, the clock page's answer and a new card wake the
-            // worker.
-            return IDLE;
-        }
-        if rt.restore.is_some() {
-            return Duration::from_millis(rt.retry_at.map_or(0.0, |t| (t - now).max(0.0)) as u64);
-        }
-        if rt.pending.is_none() && lib.live().enabled {
-            if let Some(b) = &rt.back {
-                return Duration::from_millis((b.at_ms - now).clamp(0.0, IDLE.as_millis() as f64) as u64);
-            }
-        }
-        if rt.pending.is_none() || !lib.live().enabled {
-            return IDLE;
-        }
-        let mut wait = IDLE.as_millis() as f64;
-        if let Some(t) = rt.retry_at {
-            wait = wait.min((t - now).max(0.0));
-        }
-        if let Some(b) = &rt.back {
-            wait = wait.min((b.at_ms - now).max(0.0));
-        }
-        if let Some(ms) = rt.pending.as_ref().and_then(|p| pending_wait(&mut lib, p, now)) {
-            wait = wait.min(ms + 50.0);
-        }
-        Duration::from_millis(wait.max(0.0) as u64)
+        next_wait(&mut lib, &rt, record.as_deref(), takes_cards, now_ms())
     }
 
     /// Put a library item back on the GIF page: asked for by the user, or
@@ -1064,6 +1076,34 @@ mod tests {
     use super::*;
 
     const H: f64 = HOUR_MS;
+
+    /// 1.4.1 and 1.4.2 asked again at once, for ever: each of these is due
+    /// now, and a keyboard that can't show the cards lets none of them go.
+    #[test]
+    fn what_is_due_waits_quietly_for_a_keyboard_that_shows_the_cards() {
+        let now = 1_000_000.0;
+        let card = || Pending {
+            anim: ScreenAnimation::still(kb_protocol::sonix::screen::Frame::filled(0)),
+            content: "c".into(),
+            item: LiveItem { source: crate::now_playing::SOURCE.into(), name: "x".into() },
+        };
+        let back = LiveBack { source: crate::now_playing::SOURCE.into(), at_ms: now - 1.0 };
+        let due = [
+            ("a put-back asked for", Runtime { restore: Some("own".into()), ..Runtime::default() }),
+            ("a planned return", Runtime { back: Some(back), ..Runtime::default() }),
+            (
+                "a card to be tried again",
+                Runtime { pending: Some(card()), retry_at: Some(now - 1.0), ..Runtime::default() },
+            ),
+        ];
+        for (what, rt) in due {
+            let mut lib = ScreenLibrary::open(None);
+            lib.live_mut().enabled = true;
+            let mut wait = |takes_cards| next_wait(&mut lib, &rt, None, takes_cards, now);
+            assert_eq!(wait(true), Duration::ZERO, "{what}: goes now");
+            assert_eq!(wait(false), IDLE, "{what}: nothing to do until the keyboards change");
+        }
+    }
 
     #[test]
     fn the_timer_and_the_song_leave_one_upload_for_reminders() {
