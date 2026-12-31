@@ -109,4 +109,13 @@ modelNames: Record<string, string>,
  * The inbox's line ("Inbox"; the unread count follows in brackets).
  * Without it, the backend's own word in `locale` (messages/texts.rs).
  */
-inbox?: string, };
+inbox?: string, 
+/**
+ * A key's action could not open what it is for: the notification's
+ * title (`{name}`), and its line when it is not there any more.
+ */
+actionMissingTitle: string, actionMissingBody: string, 
+/**
+ * A key with an action was pressed too often and rests. `{key}`.
+ */
+actionFastTitle: string, actionFastBody: string, };

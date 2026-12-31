@@ -47,6 +47,7 @@ import type { BackgroundSettings } from "../bindings/BackgroundSettings";
 import type { WindowsPage } from "../bindings/WindowsPage";
 import type { ProfilePart } from "../bindings/ProfilePart";
 import type { ProfileParts } from "../bindings/ProfileParts";
+import type { ProfileImported } from "../bindings/ProfileImported";
 import type { ProfileSaved } from "../bindings/ProfileSaved";
 import type { ProfilesState } from "../bindings/ProfilesState";
 import type { ScreenItem } from "../bindings/ScreenItem";
@@ -1140,7 +1141,7 @@ export async function importBackup(sections: BackupSection[]): Promise<BackupImp
       });
     }
     mockPending = null;
-    return { keymaps: [], macros: [], failed: [], skipped: 0 };
+    return { keymaps: [], macros: [], failed: [], skipped: 0, actionsOff: 0, actionKeys: 0 };
   }
   return invoke<BackupImported>("backup_import", { sections });
 }
@@ -1520,9 +1521,9 @@ export async function exportProfile(id: string, fileName: string): Promise<Backu
 }
 
 /** Add the profile in a file; it is checked whole first. */
-export async function importProfile(bytes: ArrayBuffer): Promise<ProfileSaved> {
+export async function importProfile(bytes: ArrayBuffer): Promise<ProfileImported> {
   if (import.meta.env.DEV && !inTauri) return mockImportProfile(bytes);
-  return invoke<ProfileSaved>("profiles_import", bytes);
+  return invoke<ProfileImported>("profiles_import", bytes);
 }
 
 /**
@@ -1764,7 +1765,7 @@ async function mockUpdateProfile(modelId: string, id: string): Promise<void> {
   });
 }
 
-async function mockImportProfile(bytes: ArrayBuffer): Promise<ProfileSaved> {
+async function mockImportProfile(bytes: ArrayBuffer): Promise<ProfileImported> {
   await mockDelay(200);
   let f: Record<string, unknown>;
   try {
@@ -1789,7 +1790,7 @@ async function mockImportProfile(bytes: ArrayBuffer): Promise<ProfileSaved> {
     screen: p.screen ?? null,
   };
   if (!PARTS.some((part) => profile[part] !== null)) throw new Error("profile file damaged");
-  return mockAdd(profile);
+  return { ...mockAdd(profile), actionKeys: 0 };
 }
 
 async function mockLoadProfilePart(modelId: string, id: string, part: ProfilePart): Promise<PartLoaded> {
