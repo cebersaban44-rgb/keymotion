@@ -1891,6 +1891,14 @@ function mockKeyboards(): KeyboardInfo[] {
   return mockKeyboardsBare().map(withTrial);
 }
 
+/** `?mock=listed&nofrow`: a small keyboard's layout, what is left under the
+ *  top row (so there is no Esc either). */
+function withoutTopRow(g: GeometryInfo): GeometryInfo {
+  const keys = g.keys.filter((k) => k.y >= 1);
+  const top = Math.min(...keys.map((k) => k.y));
+  return { ...g, height: g.height - top, screen: null, knob: null, keys: keys.map((k) => ({ ...k, y: k.y - top })) };
+}
+
 function mockKeyboardsBare(): KeyboardInfo[] {
   const mode = new URLSearchParams(location.search).get("mock") ?? "bluetooth";
   if (mode === "none" || mode in MOCK_AK980) return [];
@@ -1968,7 +1976,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         bleAddress: null,
         bleConnected: false,
         battery: null,
-        geometry: f75Geometry as GeometryInfo,
+        geometry: query.has("nofrow") ? withoutTopRow(f75Geometry as GeometryInfo) : (f75Geometry as GeometryInfo),
         featureStates: [],
       },
     ];

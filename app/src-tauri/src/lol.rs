@@ -24,6 +24,7 @@
 use crate::dto::{GameRest, GamesSettings, LolAnim, LolEvent, LolLayout, LolResult, LolScene, LolSettings};
 use crate::games::KeyIds;
 use crate::pomodoro::{drain_order, lit};
+use crate::rows;
 use kb_protocol::sonix::Rgb;
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,9 +37,6 @@ const POLL: Duration = Duration::from_millis(300);
 const SLOW_EVERY: u32 = 3;
 /// Not answering (loading screen, between matches): try again after this.
 const RETRY: Duration = Duration::from_secs(2);
-
-const NUMBER_ROW: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
-const F_ROW: [&str; 12] = ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"];
 
 const HP_GREEN: Rgb = [52, 199, 89];
 const HP_AMBER: Rgb = [255, 176, 32];
@@ -383,7 +381,7 @@ pub fn frame(live: &Live, ids: &KeyIds, s: &GamesSettings, now: f64) -> Vec<(u8,
             for k in &mut out {
                 k.1 = DEAD;
             }
-            bar(&mut out, &row(ids, &NUMBER_ROW), left, RESPAWN);
+            bar(&mut out, &row(ids, &rows::NUMBERS), left, RESPAWN);
         }
     } else if !over && l.bars {
         if let Some((h, max)) = live.health {
@@ -395,7 +393,7 @@ pub fn frame(live: &Live, ids: &KeyIds, s: &GamesSettings, now: f64) -> Vec<(u8,
                     k.1 = mix(scale(color, TRACK), color, lit(l.motion, drain_order(l.motion, x, y), share));
                 }
             } else {
-                bar(&mut out, &row(ids, &NUMBER_ROW), share, color);
+                bar(&mut out, &row(ids, &rows::NUMBERS), share, color);
             }
         }
         if let (true, Some((kind, v, max))) = (l.mana, &live.resource) {
@@ -404,7 +402,8 @@ pub fn frame(live: &Live, ids: &KeyIds, s: &GamesSettings, now: f64) -> Vec<(u8,
                 "MANA" => l.mana_color,
                 _ => FURY,
             };
-            bar(&mut out, &row(ids, &F_ROW), v / max, color);
+            // Never on 1–0, where health may be.
+            bar(&mut out, &row(ids, rows::beside_numbers(|id| ids.by_id.contains_key(id))), v / max, color);
         }
     }
     if l.events {
@@ -724,7 +723,7 @@ mod tests {
         let mut all = Vec::new();
         let mut x = HashMap::new();
         let mut y = HashMap::new();
-        for (i, k) in NUMBER_ROW.iter().chain(F_ROW.iter()).chain(["q", "w"].iter()).enumerate() {
+        for (i, k) in rows::NUMBERS.iter().chain(rows::F_ROW.iter()).chain(["q", "w"].iter()).enumerate() {
             by_id.insert((*k).to_string(), i as u8);
             all.push(i as u8);
             x.insert(i as u8, i as f32 / 23.0);
@@ -803,6 +802,30 @@ mod tests {
             }
         }
         assert!(seen > 700, "{seen}");
+    }
+
+    /// Without an F row mana shows on Q–P, and health on 1–0 stays whole.
+    #[test]
+    fn a_keyboard_without_an_f_row_shows_health_and_mana_on_two_rows() {
+        let mut seen = 0;
+        for m in kb_devices::catalogue().unwrap() {
+            let ids = KeyIds::of(m);
+            if ids.all.is_empty() || ids.by_id.contains_key("f1") {
+                continue;
+            }
+            seen += 1;
+            let mut s = on_the_row();
+            let f = scene_frame(&ids, &s, LolScene::Bars { health: 1.0, mana: 1.0 }, 0.0).unwrap();
+            let at = |f: &[(u8, Rgb)], id: &str| f.iter().find(|k| k.0 == ids.by_id[id]).unwrap().1;
+            for (health, mana) in rows::NUMBERS.iter().zip(&rows::Q_TO_P) {
+                assert_eq!((at(&f, health), at(&f, mana)), (HP_GREEN, s.lol.mana_color), "{}", m.id);
+            }
+            // Health on the whole keyboard: mana keeps its row there too.
+            s.lol.layout = LolLayout::Keyboard;
+            let f = scene_frame(&ids, &s, LolScene::Bars { health: 1.0, mana: 0.0 }, 0.0).unwrap();
+            assert_eq!((at(&f, "1"), at(&f, "q")), (HP_GREEN, scale(s.lol.mana_color, 0.06)), "{}", m.id);
+        }
+        assert!(seen > 200, "{seen}");
     }
 
     #[test]

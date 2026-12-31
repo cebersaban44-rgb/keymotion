@@ -26,7 +26,8 @@ import {
 import { calendarCard, calendarWords } from "../../lib/liveCards";
 import { submitLive, useLive } from "../../lib/live";
 import type { Prepared } from "../../lib/screenImport";
-import { useApp } from "../../lib/store";
+import { singleKey } from "../../lib/keyRows";
+import { useActiveKeyboard, useApp } from "../../lib/store";
 import { tNow, useT, type MessageKey } from "../../lib/i18n";
 import { FramePlayer, Hint } from "./common";
 import { errorMessage } from "../../lib/errors";
@@ -78,6 +79,9 @@ export function CalendarBody() {
   const refresh = useCalendar((x) => x.refresh);
   const [adding, setAdding] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  // A few keyboards have no Esc: there the key in its place blinks.
+  const blinking = singleKey(useActiveKeyboard()?.geometry, c?.settings.reminderKey)?.id;
+  const blink = blinking === "grave" ? "calendar.corner" : "calendar.reminder";
   if (!c) return null;
   const set = (patch: Parameters<typeof configure>[0]) => configure(patch).catch(console.error);
   const empty = c.sources.length === 0;
@@ -164,8 +168,8 @@ export function CalendarBody() {
 
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-line px-4 py-3" data-calendar-reminder>
         <span className="flex max-w-[70ch] flex-col">
-          <span className="text-[13px] font-medium">{t("calendar.reminder")}</span>
-          <span className="text-[12px] text-ink-3">{t("calendar.reminder.body")}</span>
+          <span className="text-[13px] font-medium">{t(blink)}</span>
+          <span className="text-[12px] text-ink-3">{t(`${blink}.body`)}</span>
         </span>
         <span className="flex items-center gap-2">
           {c.settings.reminder && (
@@ -178,7 +182,7 @@ export function CalendarBody() {
               {t("calendar.reminder.try")}
             </button>
           )}
-          <Toggle checked={c.settings.reminder} onChange={(reminder) => set({ reminder })} label={t("calendar.reminder")} />
+          <Toggle checked={c.settings.reminder} onChange={(reminder) => set({ reminder })} label={t(blink)} />
         </span>
       </div>
       {drawError && <Hint tone="error">{t("err.draw")}</Hint>}

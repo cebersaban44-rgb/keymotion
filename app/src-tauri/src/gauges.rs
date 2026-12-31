@@ -1,7 +1,8 @@
 //! Sistem göstergeleri (phase C, the LED live layer): processor, graphics
-//! and memory load as bars on key rows, the speaker volume on the F row for
-//! a moment when it changes (the knob turns it), and a key lit red while
-//! the microphone is muted in Windows. RAM only (`04 20`), never the flash.
+//! and memory load as bars on key rows, the speaker volume on the F row (on
+//! 1–0 on a keyboard without one, `rows`) for a moment when it changes, and
+//! a key lit red while the microphone is muted in Windows. RAM only
+//! (`04 20`), never the flash.
 //!
 //! * Readings come from `kb-winsys`, on this module's own thread: its COM
 //!   and performance-counter handles must stay on one thread.
@@ -15,9 +16,11 @@
 //!   are off, so it can show what they would look like.
 
 use crate::device::{DeviceHandle, LightLayer, LiveFrame, Request};
-use crate::dto::{Connection, GaugeBase, GaugeReadings, GaugeStyle, GaugesSettings, GaugesState, LedColor};
+use crate::dto::{
+    Connection, GaugeBase, GaugeReadings, GaugeStyle, GaugesSettings, GaugesState, KeyboardInfo, LedColor,
+};
 use crate::live::now_ms;
-use crate::settings;
+use crate::{rows, settings};
 use kb_devices::Model;
 use kb_protocol::sonix::{level_factor, Rgb};
 use kb_winsys::{memory_load, Audio, CpuMeter, GpuMeter, Volume};
@@ -64,10 +67,9 @@ const TINT: f32 = 0.12;
 const STEPS: f32 = 32.0;
 
 /// Key rows of the gauges (key ids of the model geometry), left to right.
-const CPU_KEYS: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
-const GPU_KEYS: [&str; 10] = ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"];
+const CPU_KEYS: [&str; 10] = rows::NUMBERS;
+const GPU_KEYS: [&str; 10] = rows::Q_TO_P;
 const RAM_KEYS: [&str; 10] = ["a", "s", "d", "f", "g", "h", "j", "k", "l", "semicolon"];
-const VOLUME_KEYS: [&str; 12] = ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"];
 
 const HEAT_GREEN: Rgb = [52, 199, 89];
 const HEAT_AMBER: Rgb = [255, 176, 32];
@@ -174,9 +176,10 @@ fn gauges_frame(keys: &Keys, s: &GaugesSettings, r: &GaugeReadings) -> Vec<(u8, 
 
 /// The volume bar (while it shows) and the microphone key (while muted).
 fn alerts_frame(keys: &Keys, s: &GaugesSettings, r: &GaugeReadings, volume_showing: bool) -> Vec<(u8, Rgb)> {
+    let has = |id: &str| keys.by_id.contains_key(id);
     let mut frame = Vec::new();
     if s.volume && volume_showing {
-        let row = keys.row(&VOLUME_KEYS);
+        let row = keys.row(rows::top(has));
         if r.muted == Some(true) {
             frame.extend(row.into_iter().map(|l| (l, MUTED_COLOR)));
         } else if let Some(v) = r.volume {
@@ -185,7 +188,7 @@ fn alerts_frame(keys: &Keys, s: &GaugesSettings, r: &GaugeReadings, volume_showi
         }
     }
     if s.mic && r.mic_muted == Some(true) {
-        if let Some(&led) = keys.by_id.get(&s.mic_key) {
+        if let Some(&led) = rows::single(has, &s.mic_key).and_then(|id| keys.by_id.get(id)) {
             overlay(&mut frame, vec![(led, MIC_COLOR)]);
         }
     }
@@ -443,9 +446,11 @@ impl GaugesHandle {
         let active = s.enabled || inner.watched;
 
         // The keyboard on the cable gets the layers; without one, the page
-        // still shows what they would look like on the catalogue's model.
-        let usb_keys = self.usb_keys(inner, device);
-        let keys = usb_keys.clone().or_else(fallback_keys);
+        // still shows what they would look like, on the keyboard connected
+        // some other way or on the catalogue's model.
+        let usb_keys = self.keys_of(inner, device, |k| k.connection == Connection::Usb && k.has_command_channel);
+        let keys =
+            usb_keys.clone().or_else(|| self.keys_of(inner, device, |k| k.geometry.is_some())).or_else(fallback_keys);
         let (gauges, alerts) = match &keys {
             Some(k) if active => layers(k, &s, &inner.readings, showing),
             _ => (None, None),
@@ -483,15 +488,19 @@ impl GaugesHandle {
         }
     }
 
-    /// Keys of the keyboard on the USB cable (the only connection that takes
-    /// live frames), cached per model.
-    fn usb_keys(&self, inner: &mut Inner, device: &DeviceHandle) -> Option<Arc<Keys>> {
-        let model_id = device.snapshot.lock().ok().and_then(|s| {
-            s.keyboards
-                .iter()
-                .find(|k| k.connection == Connection::Usb && k.has_command_channel)
-                .map(|k| k.model_id.clone())
-        })?;
+    /// Keys of the first keyboard that `which` picks, cached per model. Only
+    /// one on the USB cable takes live frames.
+    fn keys_of(
+        &self,
+        inner: &mut Inner,
+        device: &DeviceHandle,
+        which: impl Fn(&KeyboardInfo) -> bool,
+    ) -> Option<Arc<Keys>> {
+        let model_id = device
+            .snapshot
+            .lock()
+            .ok()
+            .and_then(|s| s.keyboards.iter().find(|k| which(k)).map(|k| k.model_id.clone()))?;
         if inner.model.as_ref().is_none_or(|(id, _)| *id != model_id) {
             let model = kb_devices::catalogue().ok()?.iter().find(|m| m.id == model_id)?;
             inner.model = Some((model_id, Arc::new(Keys::of(model))));
@@ -584,7 +593,7 @@ mod tests {
         // Muted speakers: the whole F row red.
         let muted = GaugeReadings { muted: Some(true), mic_muted: Some(false), ..r };
         let f = alerts_frame(&k, &s, &muted, true);
-        assert!(VOLUME_KEYS.iter().all(|id| color(&f, led(&k, id)) == Some(MUTED_COLOR)));
+        assert!(rows::F_ROW.iter().all(|id| color(&f, led(&k, id)) == Some(MUTED_COLOR)));
     }
 
     /// Every known keyboard with an F row shows the volume there and the
@@ -622,6 +631,38 @@ mod tests {
             }
         }
         assert!(seen > 700, "{seen}");
+    }
+
+    /// Without an F row the volume shows on 1–0, over the processor's bar
+    /// for its moment, and the microphone still has a key.
+    #[test]
+    fn a_keyboard_without_an_f_row_shows_every_alert() {
+        let mut seen = 0;
+        for m in kb_devices::catalogue().unwrap() {
+            let k = Keys::of(m);
+            if k.all.is_empty() || k.by_id.contains_key("f1") {
+                continue;
+            }
+            seen += 1;
+            let s = GaugesSettings::default();
+            let r = GaugeReadings {
+                cpu: Some(90.0),
+                volume: Some(50.0),
+                mic_muted: Some(true),
+                ..GaugeReadings::default()
+            };
+            let f = alerts_frame(&k, &s, &r, true);
+            assert_eq!(f.len(), 11, "{}: ten keys and the microphone's", m.id);
+            assert_eq!(color(&f, led(&k, "5")), Some(VOLUME_COLOR), "{}", m.id);
+            assert_eq!(color(&f, led(&k, "6")), Some(scale(VOLUME_COLOR, TRACK)), "{}", m.id);
+            let mic = if k.by_id.contains_key("delete") { "delete" } else { "backspace" };
+            assert_eq!(color(&f, led(&k, mic)), Some(MIC_COLOR), "{}", m.id);
+            // Muted speakers: all ten red.
+            let muted = GaugeReadings { muted: Some(true), mic_muted: None, ..r };
+            let f = alerts_frame(&k, &s, &muted, true);
+            assert!(f.len() == 10 && f.iter().all(|k| k.1 == MUTED_COLOR), "{}", m.id);
+        }
+        assert!(seen > 200, "{seen}");
     }
 
     #[test]

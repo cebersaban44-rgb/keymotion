@@ -604,14 +604,11 @@ impl Engine {
         let id = p.id.as_ref().map_or_else(|| format!("{}:progress", source.as_str()), |id| id.as_str().to_string());
         *id_out = Some(id.clone());
         let admit = self.admit(source.as_str(), Some(&id), now.mono)?;
-        let keys = p.keys.clone().unwrap_or_else(|| {
-            let row = match self.settings.progress.keys {
-                AgentProgressKeys::FRow => KeyGroup::FRow,
-                AgentProgressKeys::Numbers => KeyGroup::Numbers,
-            };
-            KeySpec::parse(row.as_str()).unwrap_or_default()
-        });
         let index = lights?;
+        let keys = p.keys.clone().unwrap_or_else(|| match self.settings.progress.keys {
+            AgentProgressKeys::FRow => index.top_row(),
+            AgentProgressKeys::Numbers => KeySpec::parse(KeyGroup::Numbers.as_str()).unwrap_or_default(),
+        });
         let leds = index.resolve(&keys)?;
         let color = p.color.map(rgb).unwrap_or(self.settings.progress.color);
         let look = Look::plain(color, Motion::Bar { fraction: (p.percent / 100.0) as f32 });
@@ -990,7 +987,8 @@ impl Engine {
         Ok(self.put(lamp, admit, now.mono))
     }
 
-    /// H: one short wave across the F row, when the user turned it on.
+    /// H: one short wave across the F row (the number row on a keyboard
+    /// without one), when the user turned it on.
     fn helper(
         &mut self,
         source: &SourceName,
@@ -1005,7 +1003,7 @@ impl Engine {
         *id_out = Some(id.clone());
         let admit = self.admit(source.as_str(), Some(&id), now.mono)?;
         let index = lights?;
-        let keys = KeySpec::parse(KeyGroup::FRow.as_str()).unwrap_or_default();
+        let keys = index.top_row();
         let leds = index.resolve(&keys)?;
         let effect = kb_agent::Effect::new(kb_agent::EffectKind::Wave, None, Some(HELPER_SPEED), Some(1))?;
         let for_ms = effect.run_time().map_or(2_000, duration_ms);
@@ -2310,6 +2308,36 @@ mod tests {
             }
         }
         assert!(seen > 700, "{seen}");
+    }
+
+    /// Without an F row both use the number row; an agent that names the F
+    /// row itself is still told that there is none.
+    #[test]
+    fn a_keyboard_without_an_f_row_shows_progress_and_the_wave_on_the_number_row() {
+        let small = |m: &&kb_devices::Model| {
+            m.geometry.as_ref().is_some_and(|g| !g.keys.is_empty() && g.keys.iter().all(|k| k.id != "f1"))
+        };
+        let index = KeyIndex::of(kb_devices::catalogue().unwrap().iter().find(small).unwrap()).unwrap();
+        let mut e = on();
+        let mut s = *e.settings();
+        s.helper.on = true;
+        e.set_settings(s);
+        let bar = |keys: Option<&str>| {
+            Command::Progress(ProgressArgs {
+                percent: Some(50.0),
+                keys: keys.map(str::to_string),
+                ..Default::default()
+            })
+        };
+        e.command(&src("a"), bar(None), Ok(&index), at(0)).0.unwrap();
+        e.command(&src(A), hook("helper", &[]), Ok(&index), at(1_000)).0.unwrap();
+        let numbers = index.resolve(&KeySpec::parse("numbers").unwrap()).unwrap();
+        for name in ["a", A] {
+            let lamp = &e.sources[name].lamps[0];
+            assert_eq!((lamp.keys.to_string().as_str(), &lamp.leds), ("numbers", &numbers), "{name}");
+        }
+        let named = e.command(&src("a"), bar(Some("f-row")), Ok(&index), at(2_000)).0.unwrap_err();
+        assert_eq!(named.code, ErrorCode::UnknownKey);
     }
 
     #[test]

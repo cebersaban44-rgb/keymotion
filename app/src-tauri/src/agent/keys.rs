@@ -7,6 +7,7 @@
 //! letters, `kp…` and `numlock` the number pad.
 
 use crate::agent::effects::Place;
+use crate::rows;
 use kb_agent::{AgentError, ErrorCode, KeyGroup, KeyItem, KeySpec};
 use kb_devices::Model;
 use serde::Serialize;
@@ -79,6 +80,13 @@ impl KeyIndex {
     /// The model with id `model_id` in the catalogue.
     pub fn for_model(model_id: &str) -> Option<Self> {
         kb_devices::catalogue().ok()?.iter().find(|m| m.id == model_id).and_then(Self::of)
+    }
+
+    /// The row of a bar or a wave nobody named keys for: the F row, the
+    /// number row on a keyboard without one.
+    pub fn top_row(&self) -> KeySpec {
+        let group = if rows::has_f_row(|id| self.by_id.contains_key(id)) { KeyGroup::FRow } else { KeyGroup::Numbers };
+        KeySpec::parse(group.as_str()).unwrap_or_default()
     }
 
     #[cfg(test)]

@@ -45,6 +45,7 @@ mod recognition;
 mod recur;
 mod reminders;
 mod remote;
+mod rows;
 mod screen_lib;
 mod settings;
 #[cfg(any(test, feature = "sim"))]
