@@ -2552,7 +2552,7 @@ export const tr: Messages = {
   "act.notice.fast.body": "Çok sık basıldı; tuş takılmış olabilir.",
   "act.notice.admin.title": "Metin yazılamadı",
   "act.notice.admin.body": "Öndeki program yönetici olarak çalışıyor; Windows ona başka programların yazmasına izin vermiyor.",
-  "act.notice.game.body": "Oyun öndeyken kayıtlı metniniz yazılmaz.",
+  "act.notice.game.body": "Oyun ya da tam ekran bir program öndeyken kayıtlı metniniz yazılmaz.",
   "act.import.off": "Yedekteki tuşlar kapalı geldi. Her birinin ne yaptığına bakın, kullanacaklarınızı tek tek etkinleştirin.",
   "act.import.profile": "Bu dosyada {count} tuşta hızlı işlem vardı. Hızlı işlemler dosyayla gelmez; bu tuşlar varsayılana döndü.",
   "lack.screen.title": "Bu klavyede Keymotion'ın kullanabileceği bir ekran yok",

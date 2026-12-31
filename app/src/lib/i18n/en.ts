@@ -2562,7 +2562,7 @@ export const en = {
   "act.notice.fast.body": "It was pressed too often; the key may be stuck.",
   "act.notice.admin.title": "The text couldn't be typed",
   "act.notice.admin.body": "The program in front runs as administrator, and Windows doesn't let other programs type into it.",
-  "act.notice.game.body": "Your saved text isn't typed while a game is in front.",
+  "act.notice.game.body": "Your saved text isn't typed while a game or a full-screen program is in front.",
   "act.import.off": "The keys in this backup came turned off. Check what each one does, then turn on the ones you want.",
   "act.import.profile": "{count, plural, one {In this file, # key had a quick action. Quick actions don't come with the file; the key is back to its default.} other {In this file, # keys had a quick action. Quick actions don't come with the file; the keys are back to their defaults.}}",
   "lack.screen.title": "Keymotion has no screen to use on this keyboard",

@@ -1282,7 +1282,7 @@ pub struct TrayTexts {
     #[serde(default = "default_action_fast_body")]
     pub action_fast_body: String,
     /// A key's text was not typed: a program run as administrator, or a
-    /// game, is in front.
+    /// game or full-screen program, is in front.
     #[serde(default = "default_action_text_title")]
     pub action_text_title: String,
     #[serde(default = "default_action_admin_body")]
@@ -1311,7 +1311,7 @@ fn default_action_admin_body() -> String {
     "The program in front runs as administrator, and Windows doesn't let other programs type into it.".into()
 }
 fn default_action_game_body() -> String {
-    "Your saved text isn't typed while a game is in front.".into()
+    "Your saved text isn't typed while a game or a full-screen program is in front.".into()
 }
 
 fn default_battery_low_title() -> String {

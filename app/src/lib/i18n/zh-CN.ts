@@ -2499,7 +2499,7 @@ export const zhCN: Partial<Messages> = {
   "act.notice.fast.body": "按得过于频繁，按键可能卡住了。",
   "act.notice.admin.title": "无法输入文字",
   "act.notice.admin.body": "前台程序正以管理员身份运行，Windows 不允许其他程序向它输入文字。",
-  "act.notice.game.body": "游戏在前台时，不会输入你保存的文字。",
+  "act.notice.game.body": "游戏或全屏程序在前台时，不会输入你保存的文字。",
   "act.import.off": "这份备份中的按键默认处于关闭状态。请查看每个按键的操作，再逐个开启你需要的。",
   "act.import.profile": "这个文件中有 {count} 个按键设置了快速操作。快速操作不会随文件导入，这些按键已恢复默认。",
   "lack.screen.title": "此键盘没有 Keymotion 可用的屏幕",

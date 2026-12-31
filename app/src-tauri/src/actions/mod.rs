@@ -36,6 +36,7 @@ use kb_features::FeatureId;
 use kb_winsys::action_keys::{
     code_of, shortcut_free, shortcut_of, Listener, Press, Wanted, CODE_SLOTS, SHORTCUT_MODS, SLOTS,
 };
+use kb_winsys::foreground::{front_now, Front};
 use kb_winsys::launch::{self, OpenError};
 use kb_winsys::type_text::{type_text, TypeError};
 use rules::{ActionOutcome, Hands, Rules, Tell, Trouble};
@@ -346,13 +347,21 @@ impl ActionsHandle {
         Ok(out)
     }
 
-    /// A game is in front: one Keymotion knows, or a program that has the
-    /// whole screen to itself, as games do.
+    /// A game may be in front: one Keymotion knows (its session runs, the
+    /// user marked it, a launcher lists it), or anything that fills the
+    /// screen. With the game session off no launcher's list is read, so a
+    /// full screen is all there is to tell a game by; one in a window that
+    /// nobody named can't be told from another program.
     fn game_in_front(&self) -> bool {
         /// `QUNS_RUNNING_D3D_FULL_SCREEN`.
         const FULL_SCREEN: i32 = 3;
+        let front = front_now();
         kb_winsys::notification_state() == Some(FULL_SCREEN)
-            || self.app.try_state::<Arc<GamesHandle>>().is_some_and(|g| g.playing_in_front())
+            || front.as_ref().is_some_and(fills_the_screen)
+            || self
+                .app
+                .try_state::<Arc<GamesHandle>>()
+                .is_some_and(|g| g.playing_in_front() || front.as_ref().is_some_and(|f| g.game_of(f).is_some()))
     }
 
     /// Slots some key sends, here or in a profile.
@@ -582,6 +591,13 @@ fn words(t: &TrayTexts, action: &Action, key: Option<&str>, what: Tell) -> (Stri
     }
 }
 
+/// A full-screen or borderless program: a game, or as good as one. The
+/// desktop fills the screen too and is none; a program Windows gives no name
+/// for counts as one.
+fn fills_the_screen(front: &Front) -> bool {
+    front.covers_monitor && (front.name.is_empty() || !front.is_shell())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -602,6 +618,23 @@ mod tests {
         let stored = StoredKeymap { base: layer("kp-plus", 0x1D3), fn_layer: layer("a", 0x1D4), ..Default::default() };
         k.models.insert("ajazz-ak980-pro".into(), stored);
         k
+    }
+
+    /// A text goes to no full-screen program, known as a game or not.
+    #[test]
+    fn a_borderless_game_nobody_named_is_one() {
+        let front = |name: &str, class: &str, covers_monitor| Front {
+            pid: 1,
+            name: name.into(),
+            path: None,
+            class: class.into(),
+            covers_monitor,
+            minimized: false,
+        };
+        assert!(fills_the_screen(&front("new-game.exe", "UnityWndClass", true)));
+        assert!(fills_the_screen(&front("", "UnityWndClass", true)), "no name: rather not");
+        assert!(!fills_the_screen(&front("notepad.exe", "Notepad", false)));
+        assert!(!fills_the_screen(&front("explorer.exe", "Progman", true)), "the desktop");
     }
 
     #[test]

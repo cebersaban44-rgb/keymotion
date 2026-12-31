@@ -116,6 +116,6 @@ actionMissingTitle: string, actionMissingBody: string,
 actionFastTitle: string, actionFastBody: string, 
 /**
  * A key's text was not typed: a program run as administrator, or a
- * game, is in front.
+ * game or full-screen program, is in front.
  */
 actionTextTitle: string, actionAdminBody: string, actionGameBody: string, };
