@@ -143,10 +143,11 @@ export interface NoticeAnswer {
   on: boolean;
 }
 
-/** The answer is said where it was given only while the setting is still
- *  that (Settings, or a notification's own button, may change it). */
+/** The answer is said where it was given until the setting is another one
+ *  (Settings, or a notification's own button, may change it). Not answered
+ *  yet is what a state from before the save says. */
 export function answerStands(answer: NoticeAnswer | null, settings: InboxSettings): NoticeAnswer | null {
-  return answer && settings.newsNotice === answer.on ? answer : null;
+  return answer && (settings.newsNotice ?? answer.on) === answer.on ? answer : null;
 }
 
 /**
@@ -155,9 +156,11 @@ export function answerStands(answer: NoticeAnswer | null, settings: InboxSetting
  * stays until it is closed, unless another one comes. Not on the inbox page,
  * whose list shows them, and not `closed`, the card closed last: an answer
  * already on its way then must not bring it back. Nor does another card
- * take the place of the one that says what was just `answered` on it.
+ * take the place of the one that says what was just `answered` on it, but
+ * for an important notice's.
  */
 export function cardAfter(now: InboxNewest | null, next: InboxNewest | null, closed: string | null, onInbox: boolean, answered: string | null = null): InboxNewest | null {
-  if (!next || onInbox || next.id === closed || (now && now.id === answered)) return now;
+  if (!next || onInbox || next.id === closed) return now;
+  if (now && now.id === answered && next.kind !== "alert") return now;
   return now?.kind === "alert" && next.kind !== "alert" ? now : next;
 }

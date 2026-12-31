@@ -187,12 +187,12 @@ pub fn before_start() -> bool {
 /// a window. `false` for any other start; a running copy is asked as usual.
 pub fn news_off_while_closed() -> bool {
     let args: Vec<String> = std::env::args().collect();
-    let Some(crate::updates::Link::NewsOff { id }) = crate::updates::link(&args) else { return false };
+    let Some(crate::updates::Link::NewsOff { id, tag }) = crate::updates::link(&args) else { return false };
     if kb_winsys::copies::running(INSTANCE_LOCK) {
         return false;
     }
     keep_log();
-    let changed = crate::messages::Inbox::open(data_dir()).quiet_news(&id, crate::now_ms());
+    let changed = crate::messages::Inbox::open(data_dir()).quiet_news(&id, &tag, crate::now_ms());
     tracing::info!(changed, "announcements as notifications turned off from one of them");
     true
 }

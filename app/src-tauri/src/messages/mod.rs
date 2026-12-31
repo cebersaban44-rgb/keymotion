@@ -57,8 +57,8 @@ pub const PAGE: &str = "inbox";
 /// The app's own address that opens the inbox (a notification's click);
 /// `keymotion://inbox/<id>` opens that message ([`address`]).
 const ADDRESS: &str = "keymotion://inbox";
-/// Ends the address of an announcement's "Turn off these notifications" (ids hold no
-/// slash).
+/// In the address of an announcement's "Turn off these notifications",
+/// between its id and the notification's tag (neither holds a slash).
 const QUIET: &str = "/quiet";
 /// An id in an address, at most.
 const MAX_ADDRESS_ID: usize = 120;
@@ -620,16 +620,17 @@ pub fn address(id: Option<&str>) -> String {
     }
 }
 
-/// The address of "Turn off these notifications" on the notification that told
-/// announcement `id`.
-pub fn quiet_address(id: &str) -> String {
-    format!("{ADDRESS}/{id}{QUIET}")
+/// The address of "Turn off these notifications" on the notification with
+/// `tag` that told announcement `id`.
+pub fn quiet_address(id: &str, tag: &str) -> String {
+    format!("{ADDRESS}/{id}{QUIET}/{tag}")
 }
 
-/// The announcement whose notification asked for no more of them, from the
-/// part of an address after `inbox/`.
-pub fn quiet_id(text: &str) -> Option<String> {
-    text.strip_suffix(QUIET).and_then(address_id)
+/// The announcement whose notification asked for no more of them, and that
+/// notification's tag, from the part of an address after `inbox/`.
+pub fn quiet_of(text: &str) -> Option<(String, String)> {
+    let (id, tag) = text.split_once(QUIET)?;
+    Some((address_id(id)?, address_id(tag.strip_prefix('/')?)?))
 }
 
 /// A message's id from an address (anyone can open one): the characters
@@ -1016,14 +1017,20 @@ impl Inbox {
         tracing::info!(?settings, "inbox settings");
     }
 
-    /// "Turn off these notifications" on an announcement's notification: no more of
-    /// them. Only from a notification that told message `id`, as anyone can
-    /// open an address. Whether it changed the setting.
-    pub fn quiet_news(&self, id: &str, now_ms: f64) -> bool {
+    /// "Turn off these notifications" on an announcement's notification: no
+    /// more of them. Anyone can open an address, so only for an announcement
+    /// `id` with the `tag` of the notification that told it, which nobody
+    /// else knows. Whether it changed the setting.
+    pub fn quiet_news(&self, id: &str, tag: &str, now_ms: f64) -> bool {
         let mut inner = self.lock();
-        let told = inner.stored.local.get(id).is_some_and(|l| l.notice_tag.is_some());
+        let told = inner.stored.local.get(id).is_some_and(|l| l.notice_tag.as_deref() == Some(tag));
+        let news = told
+            && self
+                .items(&inner, now_ms)
+                .iter()
+                .any(|i| i.id == id && inner.notice_kind(i).is_some_and(Kind::announcement));
         let settings = inner.stored.settings;
-        if !told || settings.news_notice != Some(true) {
+        if !news || settings.news_notice != Some(true) {
             return false;
         }
         self.change_settings(&mut inner, InboxSettings { news_notice: Some(false), ..settings }, now_ms);
@@ -1348,11 +1355,11 @@ pub fn announce(app: &AppHandle, change: Change) {
     crate::notices::nudge(app);
 }
 
-/// "Turn off these notifications" on an announcement's notification: the setting goes
-/// off, and Settings shows it. No window opens.
-pub fn quiet_news(app: &AppHandle, id: &str) {
+/// "Turn off these notifications" on an announcement's notification: the
+/// setting goes off, and Settings shows it. No window opens.
+pub fn quiet_news(app: &AppHandle, id: &str, tag: &str) {
     let Some(inbox) = app.try_state::<Arc<Inbox>>() else { return };
-    if inbox.quiet_news(id, now_ms()) {
+    if inbox.quiet_news(id, tag, now_ms()) {
         let change = inbox.state(now_ms()).1;
         announce(app, Change { tell: true, ..change });
     }

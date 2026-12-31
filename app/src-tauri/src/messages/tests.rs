@@ -835,22 +835,29 @@ fn dont_show_these_works_only_from_a_notification_that_was_shown() {
     i.take_unsigned(json!([
         message("news", "news", "2026-12-16T10:00:00Z"),
         message("other", "news", "2026-12-16T10:00:00Z"),
+        message("alert", "alert", "2026-12-16T10:00:00Z"),
     ]));
+    i.take_replies(&reports(), None);
     i.arrived(NOW);
     // Anyone can open the address.
-    assert!(!i.quiet_news("news", NOW) && !i.quiet_news("no-such", NOW));
+    assert!(!i.quiet_news("news", "tag", NOW) && !i.quiet_news("no-such", "tag", NOW));
     i.told(&["news".to_string()], "tag");
-    assert!(!i.quiet_news("other", NOW));
-    assert!(i.quiet_news("news", NOW));
+    assert!(!i.quiet_news("other", "tag", NOW) && !i.quiet_news("news", "inbox-1", NOW), "another's tag");
+    // Nor from the notification of an important notice or a reply.
+    let reply = reply_id(3, "2026-12-13T01:00:00Z");
+    i.told(&["alert".to_string(), reply.clone()], "personal");
+    assert!(!i.quiet_news("alert", "personal", NOW) && !i.quiet_news(&reply, "personal", NOW));
+    assert_eq!(i.state(NOW).0.settings, news_notice(true));
+    assert!(i.quiet_news("news", "tag", NOW));
     let state = i.state(NOW).0;
     assert_eq!(state.settings, news_notice(false), "only this one, and it isn't asked again");
-    assert!(state.items.iter().all(|x| !x.asks_notice && !x.read) && i.waiting().is_empty());
-    assert!(!i.quiet_news("news", NOW), "off already");
+    assert!(state.items.iter().all(|x| !x.asks_notice && !x.read));
+    assert!(!i.quiet_news("news", "tag", NOW), "off already");
     // Its address, and nothing else that looks like it.
-    assert_eq!(quiet_address("2026-12-15-tip"), "keymotion://inbox/2026-12-15-tip/quiet");
-    assert_eq!(quiet_id("2026-12-15-tip/quiet").as_deref(), Some("2026-12-15-tip"));
-    for odd in ["quiet", "/quiet", "a/b/quiet", "a/quiet/", "a b/quiet", "2026-12-15-tip"] {
-        assert_eq!(quiet_id(odd), None, "{odd}");
+    assert_eq!(quiet_address("2026-12-15-tip", "news-7"), "keymotion://inbox/2026-12-15-tip/quiet/news-7");
+    assert_eq!(quiet_of("2026-12-15-tip/quiet/news-7"), Some(("2026-12-15-tip".into(), "news-7".into())));
+    for odd in ["quiet", "/quiet/t", "a/b/quiet/t", "a/quiet", "a/quiet/", "a/quiett", "a b/quiet/t", "a/quiet/t/u"] {
+        assert_eq!(quiet_of(odd), None, "{odd}");
     }
 }
 
