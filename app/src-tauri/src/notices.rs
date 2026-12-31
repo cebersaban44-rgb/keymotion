@@ -351,7 +351,7 @@ fn words(lang: &str, messages: &[Telling]) -> (String, String) {
 }
 
 /// Since when the first of `messages` waits, and when the last of them came.
-fn waits(messages: &[Telling]) -> (f64, f64) {
+fn waiting_since(messages: &[Telling]) -> (f64, f64) {
     messages.iter().fold((f64::MAX, f64::MIN), |(a, b), t| (a.min(t.since_ms), b.max(t.since_ms)))
 }
 
@@ -599,9 +599,9 @@ impl Notices {
             }
             waits = true;
             let (since, newest) = match &w {
-                Waiting::Messages(m) => waits(m),
+                Waiting::Messages(m) => waiting_since(m),
                 Waiting::News(m) => {
-                    let (since, newest) = waits(m);
+                    let (since, newest) = waiting_since(m);
                     (self.past().free_since(since, now), newest)
                 }
                 Waiting::Updated(i) => (i.at_ms, i.at_ms),
