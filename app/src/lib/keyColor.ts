@@ -80,16 +80,18 @@ export const keyLegend = (k: { hid: number; label: string; w: number }) =>
 export const CAPS: Record<KeyRole, Rgb> = {
   letter: [74, 79, 88],
   modifier: [54, 58, 66],
-  accent: [89, 96, 107],
+  accent: [95, 101, 112],
 };
 /** What the caps stand in. */
 export const WELL: Rgb = [16, 17, 20];
 /** Legends: on a bright cap, and on a dark one. */
 export const INK: Record<"dark" | "light", Rgb> = { dark: [12, 13, 15], light: [255, 255, 255] };
 
-/** The shading painted over a cap: lighter at the top edge, a little darker
- *  at the bottom (keyDrawing.ts draws it; the legend must be read on it). */
-export const SHADE = { top: 0.13, middle: 0.02, bottom: 0.08 };
+/** The shading painted over a cap: white at the top edge that is almost gone
+ *  half-way down, a little black at the bottom (keyDrawing.ts draws it). */
+export const SHADE = { top: 0.11, middle: 0.02, bottom: 0.08 };
+/** The most of that white behind a legend, which starts below the edge. */
+const BEHIND = 0.1;
 
 /** What a legend's contrast against its cap is kept above (WCAG AA). */
 export const READABLE = 4.5;
@@ -105,21 +107,20 @@ export interface Cap {
   ink: "dark" | "light";
 }
 
-/** The least contrast a legend has anywhere on a shaded cap. */
-export function legendContrast(face: Rgb, ink: Cap["ink"]): number {
-  const l = luminance(INK[ink]);
-  return Math.min(contrast(l, luminance(over(face, SHADE.top))), contrast(l, luminance(over(face, -SHADE.bottom))));
-}
+/** The least contrast a legend has on a cap with its shading: a white one at
+ *  its top, a dark one at its foot. */
+export const legendContrast = (face: Rgb, ink: Cap["ink"]) =>
+  contrast(luminance(INK[ink]), luminance(ink === "light" ? over(face, BEHIND) : face));
 
 /**
  * A cap with `light` on it (`null`: none). The light adds to the cap, whose
- * own grey gives way as the light gets stronger, so colours stay clean and a
- * dim light only tints it. In the narrow band where neither legend would be
+ * own grey gives way as the light gets stronger, so a strong colour is the
+ * one chosen and a dim one only tints the cap. In the narrow band where neither legend would be
  * readable the cap is moved a little to the darker or the lighter side.
  */
 export function capOf(light: Rgb | null, role: KeyRole): Cap {
   const cap = CAPS[role];
-  const grey = light ? 1 - 0.72 * (Math.max(...light) / 255) : 1;
+  const grey = light ? 1 - 0.96 * (Math.max(...light) / 255) : 1;
   let face = cap.map((v, i) => 255 - (255 - v * grey) * (1 - (light?.[i] ?? 0) / 255)) as Rgb;
   const ink = legendContrast(face, "light") >= legendContrast(face, "dark") ? "light" : "dark";
   for (let i = 0; i < 24 && legendContrast(face, ink) < READABLE + 0.05; i++) face = over(face, ink === "light" ? -0.02 : 0.02);
