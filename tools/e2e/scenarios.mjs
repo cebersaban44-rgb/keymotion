@@ -469,7 +469,9 @@ export const SCENARIOS = [
       await h.invoke("sim_radio", { cable: true, bluetooth: null });
       await h.until(`!!document.querySelector('[data-catch-card="unknown"]')`, "the keyboard's own card", 20000);
       h.check(await h.page(`return !!document.querySelector("[data-receiver-too]") && !document.querySelector("[data-connect]");`), "the receiver is one line, and no cable is asked for");
-      h.check(await h.page(`return document.querySelector('[data-device-status]').innerText.includes("AJAZZ TEST BOARD");`), "the pane on the left names the keyboard");
+      // Its label: a narrow window shows only the icon.
+      const pane = await h.page(`return document.querySelector("[data-device-status] [aria-label], [data-device-status][aria-label]").getAttribute("aria-label");`);
+      h.check(pane.includes("AJAZZ TEST BOARD"), `the pane on the left names the keyboard, not the receiver (${pane})`);
     },
   },
   {
