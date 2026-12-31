@@ -173,8 +173,15 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
         </section>
       )}
       <div className="rows">
+        {/* Six choices: under the text where the window is narrow. */}
         {now && sleep.length > 0 && (
-          <Row icon={Moon} title={t("kbset.sleep")} desc={t("kbset.sleep.hint")} data="kbset-sleep">
+          <Row
+            icon={Moon}
+            title={t("kbset.sleep")}
+            desc={t("kbset.sleep.hint")}
+            data="kbset-sleep"
+            className="flex-wrap [&>.row-text]:!min-w-[220px]"
+          >
             <Segmented<string>
               label={t("kbset.sleep")}
               value={String(now.sleep)}
