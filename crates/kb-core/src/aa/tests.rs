@@ -3107,6 +3107,46 @@ fn an_effect_only_the_keyboard_offers_does_not_close_it_and_comes_back() {
     let r = k.restore(&backup, None).unwrap();
     assert!(r.written.contains(&"effect"), "{:?}", r.written);
     assert_eq!(sim.state().effect[0], 24);
-    // The app itself never asks for one.
-    assert!(matches!(k.apply_effect(&EffectSettings { mode: 24, ..red_breath() }), Err(AaError::Invalid(_))));
+    // Its maker lists none for it: the app doesn't ask for one.
+    let n = writes(&sim);
+    assert!(matches!(k.apply_effect(&EffectSettings { mode: 24, ..red_breath() }), Err(AaError::Unsupported(_))));
+    assert_eq!(writes(&sim), n);
+}
+
+#[test]
+fn a_maker_s_extra_effects_go_to_the_keyboards_it_lists_them_for() {
+    // An AJAZZ SK98 has its own eight; three others the 23 to 25 of most.
+    let other = |p: fn(&Model) -> bool| {
+        let all = kb_devices::catalogue().unwrap();
+        all.iter().find(|m| p(m) && m.modes[0].more_effects == [23, 24, 25]).unwrap()
+    };
+    let plain = other(|m| !m.magnetic && m.modes[0].level_max.is_none());
+    let six = other(|m| m.modes[0].level_max == Some(6));
+    for (id, mine, not_mine) in
+        [("board-ajazz-sk98-aa", 26..=33, 23), (plain.id.as_str(), 23..=25, 26), (six.id.as_str(), 23..=25, 33)]
+    {
+        let mode = &Sim::listed_model(id).modes[0];
+        let usb = UsbIdentity { vid: mode.vid, pid: mode.pid, release: 0x0100 };
+        let sim = Sim::listed(id, usb);
+        let mut k = listed(&sim, id, usb);
+        k.read_all().unwrap();
+        assert!(k.is_sane(), "{id}: {:?}", k.sanity_reasons());
+        let top = mode.level_max.unwrap_or(5);
+        for m in mine {
+            let e = EffectSettings { mode: m, brightness: 5, speed: 4, direction: 1, ..red_breath() };
+            k.apply_effect(&e).unwrap();
+            let held = sim.state().effect;
+            assert_eq!((held[0], held[9], held[10], held[11]), (m, top, 4, 1), "{id}");
+            // Saved here, it is in the next backup and comes back.
+            let backup = k.snapshot().unwrap().clone();
+            k.apply_effect(&EffectSettings { mode: 2, ..e }).unwrap();
+            k.restore(&backup, None).unwrap();
+            assert_eq!(sim.state().effect, held, "{id}");
+        }
+        let n = writes(&sim);
+        for m in [not_mine, 22, 34, 254] {
+            assert!(k.apply_effect(&EffectSettings { mode: m, ..red_breath() }).is_err(), "{id} {m}");
+        }
+        assert_eq!(writes(&sim), n, "{id}: nothing sent");
+    }
 }

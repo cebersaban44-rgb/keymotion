@@ -61,7 +61,12 @@ oneColor: boolean,
  * The built-in effects its lights have ([`EffectInfo::id`]), as its
  * maker's program shows them.
  */
-effects: Array<number>, vendor: string, layout: string, keyCount: number, hasKnob: boolean, hasSideLight: boolean, screen: ScreenInfo | null, connection: Connection, product: string | null, 
+effects: Array<number>, 
+/**
+ * Those of them past the family's own: nobody has seen what they look
+ * like, and they wait for [`kb_features::UnlockStep::MoreEffects`].
+ */
+moreEffects: Array<number>, vendor: string, layout: string, keyCount: number, hasKnob: boolean, hasSideLight: boolean, screen: ScreenInfo | null, connection: Connection, product: string | null, 
 /**
  * Firmware version over the cable, as people read it ("1.06").
  */

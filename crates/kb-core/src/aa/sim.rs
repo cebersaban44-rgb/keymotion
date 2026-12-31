@@ -339,7 +339,10 @@ impl SimState {
     }
 
     fn store_effect(&mut self, data: &[u8]) {
-        if !effect::is_valid_mode(data[0]) && !(self.extra_effects && effect::is_known_mode(data[0])) {
+        if !effect::is_valid_mode(data[0])
+            && !self.lights.more_effects.contains(&data[0])
+            && !(self.extra_effects && effect::is_known_mode(data[0]))
+        {
             // An unknown mode is ignored: the old effect keeps running.
             return;
         }
@@ -791,9 +794,14 @@ impl Sim {
             if model.screen.is_none() {
                 s.info[28] = info::NO_SCREEN;
             }
-            s.lights = AaLayout::from_model(model).expect("a layout").lights(usb.vid, usb.pid);
+            s.lights = Self::listed_lights(id, usb);
         }
         sim
+    }
+
+    /// What the lights of the listed keyboard with these USB ids have.
+    pub fn listed_lights(id: &str, usb: UsbIdentity) -> Lights {
+        AaLayout::from_model(Self::listed_model(id)).expect("a layout").lights(usb.vid, usb.pid)
     }
 
     /// An Epomaker HE80 (USB 0C45:8092, firmware 0x0116) as its owner

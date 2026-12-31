@@ -203,7 +203,15 @@ export interface Savable {
 }
 
 export function savableLights(kb: KeyboardInfo | null): Savable {
-  return { designs: hasOnCable(kb, "per-key-rgb"), effects: kb?.effects ?? null };
+  return { designs: hasOnCable(kb, "per-key-rgb"), effects: kb && openEffects(kb) };
+}
+
+/** `kb`'s effects without the makers' extra ones its owner still has to try
+ *  in the test guide. */
+export function openEffects(kb: KeyboardInfo): number[] {
+  const t = kb.trial;
+  const open = !t || t.open.includes("moreEffects") || t.trying === "moreEffects";
+  return open ? kb.effects : kb.effects.filter((e) => !kb.moreEffects.includes(e));
 }
 
 /**

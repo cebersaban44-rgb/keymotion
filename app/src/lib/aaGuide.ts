@@ -30,6 +30,8 @@ import {
   stepsFor,
   stepsOf,
   emptyBook,
+  OWN_STEPS,
+  after,
   guideFollows,
   guideOffered,
   inviteShown,
@@ -109,6 +111,9 @@ interface GuideStore {
    *  in minutes, or `null` for the key response. Kept while the keyboard is
    *  off the cable, where the sleep time shows. */
   settingsTry: { minutes: number | null } | null;
+  /** The step a page opened the guide for: after the backup it comes first,
+   *  before those the user didn't ask about. */
+  goal: UnlockStep | null;
 }
 
 export const useGuide = create<GuideStore>(() => ({
@@ -121,6 +126,7 @@ export const useGuide = create<GuideStore>(() => ({
   attention: 0,
   backupFile: null,
   settingsTry: null,
+  goal: null,
 }));
 
 /** Keep and show `book` (and `more` of the store with it). */
@@ -152,7 +158,14 @@ export function openGuide(step?: UnlockStep) {
     const at = known && p.results.prepare === "worked" ? GUIDE_STEPS.indexOf(step) : openAt(p);
     return { ...p, opened: true, at };
   });
-  useGuide.setState({ open: true, openedAtMs: Date.now(), closedNotice: null });
+  useGuide.setState({ open: true, openedAtMs: Date.now(), closedNotice: null, goal: step ?? null });
+}
+
+/** The step after the backup: the one the guide was opened for, once. */
+export function afterBackup(p: GuideProgress, at: number): number {
+  const goal = useGuide.getState().goal;
+  useGuide.setState({ goal: null });
+  return goal && stepsOf(p).includes(goal) ? GUIDE_STEPS.indexOf(goal) : after(p, at);
 }
 
 /** Close the panel; the progress stays. `cut`: Cancel before the end
@@ -389,14 +402,15 @@ export function useGuideFollow() {
   const proven = on?.trial?.proven.join() ?? "";
   const opened = openedHere(on?.trial).join();
   const protocol = on?.protocol ?? "";
+  const more = !!on?.moreEffects.length;
   useEffect(() => {
     if (!modelId || !model || !firmware) return;
     const now = useGuide.getState().book;
-    const own = stepsFor(modelId, features.split(","), protocol, proven.split(","));
+    const own = stepsFor(modelId, features.split(","), protocol, proven.split(","), more);
     const steps = own === GUIDE_STEPS ? {} : { steps: own };
     const next = bookFor(now, { modelId, model, firmware, ...steps }, opened.split(","));
     if (next !== now) setBook(next);
-  }, [modelId, model, firmware, features, protocol, proven, opened]);
+  }, [modelId, model, firmware, features, protocol, proven, more, opened]);
   const open = useGuide((s) => s.open);
   const since = useGuide((s) => s.openedAtMs);
   const trialKeyNow = on?.trial?.key ?? null;
@@ -408,10 +422,9 @@ export function useGuideFollow() {
   }, [trialKeyNow]);
   const at = useGuide((s) => s.progress.at);
   const shownStep = open ? GUIDE_STEPS[at] : undefined;
-  // The keyboard's own settings wait for this step wherever it stands.
-  const locked = isUntested || shownStep === "settings";
+  const locked = isUntested || (!!shownStep && OWN_STEPS.includes(shownStep));
   const trying = locked && trialKeyNow && shownStep && unlocks(shownStep) ? shownStep : null;
-  const waits = isUntested || (on?.features.includes("options") ?? false);
+  const waits = isUntested || more || (on?.features.includes("options") ?? false);
   useEffect(() => {
     if (!trialKeyNow || !waits) return;
     trialTry(trialKeyNow, trying as UnlockStep | null).catch((e) => console.error("guide step not opened", e));

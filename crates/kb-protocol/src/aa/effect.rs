@@ -18,7 +18,7 @@
 //! colour never.
 
 use super::{range, CodecError};
-use crate::sonix::{EffectSettings, Rgb};
+use crate::sonix::{self, Effect, EffectSettings, Rgb};
 
 /// Bytes in the effect block.
 pub const LEN: usize = 16;
@@ -47,7 +47,35 @@ pub const MAX_DIRECTION: u8 = 3;
 /// keyboard is not measured yet.
 pub const LEVELS: [u8; 6] = [1, 1, 2, 3, 4, 5];
 
-/// Whether `m` is one of the effects the app offers.
+/// Effects the makers' web drivers add on some keyboards of the family
+/// (`lightingConfig.customEffect`; about one listed keyboard in five has 23
+/// to 25, the AJAZZ SK98 has 26 to 33), with the controls those drivers show.
+/// Nobody has seen one with Keymotion: how a direction moves them is not
+/// known, so none has a [`sonix::Motion`]. A keyboard without one
+/// ignores its mode (firmware 769's code). 254 asks for a second
+/// colour and is not here.
+pub const MORE_EFFECTS: [Effect; 11] = [
+    Effect { id: 23, name: "Rainbow windmill", caps: 0x07, motion: None },
+    Effect { id: 24, name: "Colourful gathering", caps: 0x33, motion: None },
+    Effect { id: 25, name: "Neon shadows", caps: 0x37, motion: None },
+    Effect { id: 26, name: "Tide", caps: 0x33, motion: None },
+    Effect { id: 27, name: "Silicon breath", caps: 0x33, motion: None },
+    Effect { id: 28, name: "Gradient", caps: 0x31, motion: None },
+    // Its driver offers no rainbow for it.
+    Effect { id: 29, name: "One-colour breath", caps: 0x13, motion: None },
+    Effect { id: 30, name: "Moving static", caps: 0x31, motion: None },
+    Effect { id: 31, name: "Colours across 1", caps: 0x33, motion: None },
+    Effect { id: 32, name: "RGB breath", caps: 0x33, motion: None },
+    Effect { id: 33, name: "Colours across 2", caps: 0x33, motion: None },
+];
+
+/// The effect `id` of the family, the makers' extra ones among them.
+pub fn info(id: u8) -> Option<Effect> {
+    sonix::effect(id).or_else(|| MORE_EFFECTS.iter().copied().find(|e| e.id == id))
+}
+
+/// Whether `m` is one of the effects the app offers on every keyboard of the
+/// family that doesn't lack it.
 pub fn is_valid_mode(m: u8) -> bool {
     m <= 21 || m == MODE_PER_KEY
 }
@@ -55,7 +83,7 @@ pub fn is_valid_mode(m: u8) -> bool {
 /// Whether a keyboard of the family can report effect mode `m`: the app's,
 /// and those the maker's web driver adds on some of its keyboards (22-25,
 /// 26-33 and 254, `lightingConfig.customEffect`; about one listed keyboard
-/// in five has some). The app offers none of them, but a keyboard running
+/// in five has some). The app offers [`MORE_EFFECTS`] where the maker does; a keyboard running
 /// one is the keyboard this driver knows, and a backup taken then puts the
 /// same mode back.
 pub fn is_known_mode(m: u8) -> bool {
@@ -129,7 +157,7 @@ pub struct AaEffect {
 impl AaEffect {
     /// The app's effect, with its levels mapped through [`LEVELS`].
     pub fn from_settings(s: &EffectSettings) -> Result<Self, CodecError> {
-        if !is_valid_mode(s.mode) {
+        if !is_valid_mode(s.mode) && info(s.mode).is_none() {
             return Err(CodecError::Mode(s.mode));
         }
         range("direction", u32::from(s.direction), 0, u32::from(MAX_DIRECTION))?;
@@ -335,7 +363,7 @@ mod tests {
         for m in (0..=21).chain([128]) {
             assert!(is_valid_mode(m), "{m}");
         }
-        // The maker's extra effects: known, never offered.
+        // The maker's extra effects: known, offered where the maker does.
         for m in (22u8..=33).chain([254]) {
             assert!(is_known_mode(m) && !is_valid_mode(m), "{m}");
         }

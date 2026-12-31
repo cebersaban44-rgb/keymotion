@@ -33,6 +33,8 @@ export interface MockBoard {
   topLevel: number;
   /** Built-in effects it doesn't have. */
   noEffects: number[];
+  /** Effects past the family's own that it has. */
+  moreEffects: number[];
   screen: { width: number; height: number } | null;
   /** The most frames its screen takes; 0 without one. */
   maxFrames: number;
@@ -66,6 +68,7 @@ interface BoardList {
     no_per_key?: boolean;
     level_max?: [vid: number, pid: number, level: number][];
     no_effects?: [vid: number, pid: number, effects: number[]][];
+    more_effects?: [vid: number, pid: number, effects: number[]][];
     /** Minutes of its sleep values 1 to 3. */
     settings?: { sleep?: [number, number, number] };
     choice?: boolean;
@@ -177,6 +180,7 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     oneColor,
     topLevel: own(b.level_max) ?? 5,
     noEffects: own(b.no_effects) ?? [],
+    moreEffects: own(b.more_effects) ?? [],
     screen,
     maxFrames: b.screen ? frames(...b.screen) : 0,
     features,
@@ -212,6 +216,7 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       oneColor: false,
       topLevel: 5,
       noEffects: [],
+      moreEffects: [],
       screen: { width, height },
       features: ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"],
       settings: { sleep: [0, 1, 5, 30] },

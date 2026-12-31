@@ -105,8 +105,21 @@ function levelAt(kind: Kind, phase: number, lo: number): number {
 
 type Vars = CSSProperties & Record<`--${string}`, string | number>;
 
+/** An effect nobody has seen: the keys, unlit, and a question mark. */
+function Unseen() {
+  return (
+    <div className="fxp relative" aria-hidden data-effect-unseen>
+      {Array.from({ length: COLS * ROWS }, (_, i) => (
+        <span key={i} />
+      ))}
+      <span className="!absolute inset-0 !m-auto flex !h-6 !w-6 items-center justify-center !rounded-full !bg-bg-raise text-[13px] text-ink-2">?</span>
+    </div>
+  );
+}
+
 export function EffectThumb({ id, color, rainbow }: { id: number; color: string; rainbow: boolean }) {
-  const spec = SPECS[id] ?? SPECS[11]!;
+  const spec = SPECS[id];
+  if (!spec) return <Unseen />;
   const lo = spec.lo ?? 0.1;
   const box: Vars = { "--p": `${spec.period}s`, "--lo": lo };
   return (

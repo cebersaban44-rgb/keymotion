@@ -44,7 +44,8 @@ import {
 import { useGauges } from "../lib/gauges";
 import { useMusic } from "../lib/music";
 import { useMirror } from "../lib/mirror";
-import { useApp } from "../lib/store";
+import { openEffects, useApp } from "../lib/store";
+import { openGuide, useGuide } from "../lib/aaGuide";
 
 /**
  * Labels for direction codes 0 and 1, by how the effect moves. Measured on
@@ -58,6 +59,9 @@ const DIRECTION_LABELS: Record<EffectMotion, [MessageKey, MessageKey]> = {
   path: ["light.dir.forward", "light.dir.reverse"],
   diagonal: ["light.dir.upRight", "light.dir.downLeft"],
 };
+
+/** Of an effect nobody has seen: which way is which isn't known. */
+const UNSEEN_DIRECTIONS: [MessageKey, MessageKey] = ["light.dir.a", "light.dir.b"];
 
 /** The effect pictures of a keyboard whose lights have one colour: which
  *  one, its maker's driver doesn't say. */
@@ -227,7 +231,10 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
   }, []);
 
   // The effects this keyboard's maker shows for it.
-  const catalog = every.filter((e) => kb.effects.includes(e.id));
+  const open = openEffects(kb);
+  const catalog = every.filter((e) => open.includes(e.id));
+  const untried = kb.effects.filter((e) => !open.includes(e));
+  const guideOpen = useGuide((s) => s.open);
   // None when the effect chosen last is another keyboard's.
   const current = catalog.find((e) => e.id === effect.mode);
   const { brightness, speed } = kb.limits;
@@ -240,7 +247,8 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
   const card = (fx: EffectInfo) => {
     const selected = fx.id === effect.mode;
     const isApplied = appliedEffect?.mode === fx.id;
-    const notes = [REACTIVE_EFFECTS.has(fx.id) && t("light.reactive"), fx.factoryDefault && t("light.factory")].filter(Boolean);
+    const unseen = kb.moreEffects.includes(fx.id);
+    const notes = [unseen && t("light.unseen"), REACTIVE_EFFECTS.has(fx.id) && t("light.reactive"), fx.factoryDefault && t("light.factory")].filter(Boolean);
     return (
       <button
         key={fx.id}
@@ -296,6 +304,22 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
             {off && card(off)}
             {effects.map(card)}
           </div>
+          {untried.length > 0 && !guideOpen && kb.connection === "usb" && (
+            <div className="mt-3">
+              <InfoBar
+                icon={<Sparkles size={20} strokeWidth={1.6} />}
+                title={t("light.more.title")}
+                data="more-effects"
+                actions={
+                  <button type="button" className="btn-secondary" onClick={() => openGuide("moreEffects")} data-light-more>
+                    {t("light.more.try")}
+                  </button>
+                }
+              >
+                {t("light.more.body", { list: untried.map((e) => t(`fx.${e}` as MessageKey)).join(", ") })}
+              </InfoBar>
+            </div>
+          )}
         </section>
 
         <section className="@3xl:sticky @3xl:top-4" data-effect-settings>
@@ -369,7 +393,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
                   className="h-8 min-w-[132px] rounded-md border border-line bg-bg-raise px-2.5 text-[13px]"
                   data-direction
                 >
-                  {DIRECTION_LABELS[current.motion ?? "path"].map((label, v) => (
+                  {(current.motion ? DIRECTION_LABELS[current.motion] : UNSEEN_DIRECTIONS).map((label, v) => (
                     <option key={v} value={v}>
                       {t(label)}
                     </option>
@@ -396,7 +420,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
         canSave={canWrite && !!current}
         onSave={applyEffectDraft}
         onRevert={appliedEffect ? revertEffect : undefined}
-        step="effect"
+        step={current && kb.moreEffects.includes(current.id) ? "moreEffects" : "effect"}
       />
     </>
   );

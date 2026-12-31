@@ -101,8 +101,10 @@ fn line(m: &'static Model, mode: &'static ModeSpec) -> String {
     }
     has.extend(k.mode.one_color.then(|| "one-color".to_string()));
     has.extend(k.mode.level_max.map(|l| format!("level-max-{l}")));
-    let ids: Vec<String> = k.mode.no_effects.iter().map(u8::to_string).collect();
-    has.extend((!ids.is_empty()).then(|| format!("no-effects-{}", ids.join(","))));
+    for (word, ids) in [("no-effects", &k.mode.no_effects), ("more-effects", &k.mode.more_effects)] {
+        let ids: Vec<String> = ids.iter().map(u8::to_string).collect();
+        has.extend((!ids.is_empty()).then(|| format!("{word}-{}", ids.join(","))));
+    }
     let flags = [(k.model.has_knob, "knob"), (k.model.magnetic, "magnetic"), (k.model.by_choice, "choice")];
     has.extend(flags.iter().filter(|(on, _)| *on).map(|(_, name)| (*name).to_string()));
     let family = if k.protocol() == Protocol::AjazzAa { "aa" } else { "ff13" };

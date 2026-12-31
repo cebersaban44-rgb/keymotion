@@ -1344,7 +1344,11 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// **Writes flash.**
     pub fn apply_effect(&mut self, s: &EffectSettings) -> Result<()> {
         let e = AaEffect::from_settings(s)?;
-        self.write_effect(&e.with_top(self.lights().top))
+        let lights = self.lights();
+        if !lights.offers(e.mode) {
+            return Err(AaError::Unsupported(NO_SUCH_EFFECT));
+        }
+        self.write_effect(&e.with_top(lights.top))
     }
 
     /// `current` in per-key mode, at the app's `brightness` on a keyboard

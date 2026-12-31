@@ -19,14 +19,14 @@
 
 /** The steps, in order. New ones go at the end: the progress kept on this
  *  computer counts them (`GuideProgress.at`). */
-export const GUIDE_STEPS = ["prepare", "effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings"] as const;
+export const GUIDE_STEPS = ["prepare", "effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings", "moreEffects"] as const;
 export type GuideStep = (typeof GUIDE_STEPS)[number];
 
 /** The summary after the last step (`GuideProgress.at`). */
 export const SUMMARY = GUIDE_STEPS.length;
 /** "What will happen", before the first step (`GuideProgress.at`). */
 export const INTRO = -1;
-/** Screens the guide counts ("Step n of 11"): what will happen and every
+/** Screens the guide counts ("Step n of 12"): what will happen and every
  *  step; the summary isn't one. */
 export const SCREENS = GUIDE_STEPS.length + 1;
 /** The number a screen shows (1 for what will happen), among the
@@ -38,9 +38,14 @@ export function screenNumber(at: number, steps: readonly GuideStep[] = GUIDE_STE
 
 /** The steps that open one way of writing on a model nobody tried
  *  (`UnlockStep` in the bindings; kb-features). */
-export const UNLOCK_STEPS = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings"] as const;
+export const UNLOCK_STEPS = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings", "moreEffects"] as const;
 export type UnlockingStep = (typeof UNLOCK_STEPS)[number];
 export const unlocks = (s: GuideStep): s is UnlockingStep => (UNLOCK_STEPS as readonly string[]).includes(s);
+
+/** Steps a keyboard's owner opens for themself, wherever the keyboard stands
+ *  (trial.rs `OWN`): its own settings, and the makers' extra effects. Their
+ *  page offers them; nothing else asks. */
+export const OWN_STEPS: readonly string[] = ["settings", "moreEffects"];
 
 /** How the ids of keyboards without a model file start: Keymotion knows
  *  only their command family (crates/kb-devices/src/family.rs `ID_PREFIX`). */
@@ -51,8 +56,15 @@ export const isFamily = (modelId: string) => modelId.startsWith(FAMILY_ID);
  *  screen, no picture and no clock; no lights, no effects; no keys, no macros
  *  and no backup put back, which would write them (trial.rs `offered`); no
  *  model file, no lights key by key. Keymotion keeps backups of "AA"
- *  keyboards only. Nor what owners already saw work (`proven`). */
-export function stepsFor(modelId: string, features: readonly string[], protocol: string, proven: readonly string[] = []): readonly GuideStep[] {
+ *  keyboards only. Nor what owners already saw work (`proven`). `more`: its maker lists extra
+ *  effects for it. */
+export function stepsFor(
+  modelId: string,
+  features: readonly string[],
+  protocol: string,
+  proven: readonly string[] = [],
+  more = false,
+): readonly GuideStep[] {
   const has = (f: string) => features.includes(f);
   const drawn = !isFamily(modelId);
   const offered: Record<GuideStep, boolean> = {
@@ -66,6 +78,7 @@ export function stepsFor(modelId: string, features: readonly string[], protocol:
     clock: has("clock"),
     restore: protocol === "ajazz-aa" && has("keymap"),
     settings: has("options"),
+    moreEffects: more && has("lighting"),
   };
   const steps = GUIDE_STEPS.filter((s) => offered[s] && !proven.includes(s));
   return steps.length === GUIDE_STEPS.length ? GUIDE_STEPS : steps;
@@ -98,6 +111,7 @@ export const GUIDE_GO: Record<GuideStep, GuideGo | null> = {
   restore: { page: "connection", backups: true },
   // Tried in the panel itself (components/TestGuide.tsx `SettingsStep`).
   settings: null,
+  moreEffects: { page: "lighting", tab: "effects" },
 };
 
 /** A save the keyboard read back as written (`AaStatus.readBack`). */
@@ -120,6 +134,7 @@ export const GUIDE_CHECK: Record<GuideStep, GuideCheck | null> = {
   clock: null,
   restore: "restore",
   settings: null,
+  moreEffects: null,
 };
 
 /** The longest note kept for a step. */
@@ -276,8 +291,7 @@ export function withCurrent(b: GuideBook, p: GuideProgress): GuideBook {
  *  a keyboard where nothing was ever locked. */
 export function openedHere(t: { standing: string; open: readonly string[]; proven: readonly string[] } | null | undefined): UnlockingStep[] {
   if (!t) return [];
-  // The keyboard's own settings are locked wherever it stands.
-  const locked = (s: UnlockingStep) => t.standing === "untested" || s === "settings";
+  const locked = (s: UnlockingStep) => t.standing === "untested" || OWN_STEPS.includes(s);
   return UNLOCK_STEPS.filter((s) => locked(s) && t.open.includes(s) && !t.proven.includes(s));
 }
 
@@ -352,9 +366,9 @@ export interface GuideKeyboardInfo {
   trial?: { standing: string; proven?: readonly string[] } | null;
 }
 
-/** Steps that write keys, and the keyboard's own settings: their pages say
+/** Steps that write keys, and those of `OWN_STEPS`: their pages say
  *  themselves that they wait. */
-const KEY_STEPS: readonly GuideStep[] = ["keymap", "macros", "restore", "settings"];
+const KEY_STEPS: readonly string[] = ["keymap", "macros", "restore", ...OWN_STEPS];
 
 /** Only keys are left to try: lights, screen and clock work as on any
  *  keyboard, so nothing on the Overview asks for a test. */
@@ -372,8 +386,8 @@ export function guideOffered(kb: GuideKeyboardInfo | null | undefined): boolean 
 }
 
 /** The guide has something for the keyboard: one it is for, or a known one
- *  whose own settings (sleep, key response) are still its owner's to try.
- *  That one is asked nothing; its settings card opens the guide. */
+ *  with a step of `OWN_STEPS`. That one is asked nothing; the step's page
+ *  opens the guide. */
 export function guideFollows(kb: GuideKeyboardInfo | null | undefined): boolean {
   return kb?.connection === "usb" && !!kb.trial;
 }
@@ -404,9 +418,9 @@ export function inviteShown(p: GuideProgress, f: InviteFacts): boolean {
   return !p.shared && !p.never && p.later < LATER_MAX && unanswered(p);
 }
 
-/** Steps worth asking about on their own are left. The keyboard's own
- *  settings are not: their card on the Connection page offers the step. */
-const unanswered = (p: GuideProgress) => stepsOf(p).some((s) => s !== "settings" && !p.results[s]);
+/** Steps worth asking about on their own are left: not those of
+ *  `OWN_STEPS`. */
+const unanswered = (p: GuideProgress) => stepsOf(p).some((s) => !OWN_STEPS.includes(s) && !p.results[s]);
 
 /** The mark in the pane on the left: the card was put away with "Not now"
  *  and the guide isn't done; clicking it brings the card back. */
@@ -604,6 +618,7 @@ const STEP_NAME: Record<GuideStep, string> = {
   clock: "Clock",
   restore: "Restore",
   settings: "Keyboard settings (sleep, key response)",
+  moreEffects: "The maker's extra lighting effects",
 };
 
 const HOW_TEXT: Record<FailedHow, string> = {
@@ -713,7 +728,7 @@ export function sharedText(i: ShareInput): string {
       : i.trial.standing === "untested"
         ? "a model nobody had tried"
         : i.trial.standing === "verified"
-          ? "a known keyboard, its own settings still to be tried"
+          ? "a known keyboard with a step of its owner's own"
           : "a firmware nobody had tried";
     out.push(`Standing: ${standing}. Open on this computer: ${i.trial.open.length ? i.trial.open.join(", ") : "nothing yet"}.`);
   }

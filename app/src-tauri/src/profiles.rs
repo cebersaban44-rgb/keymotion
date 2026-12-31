@@ -64,6 +64,7 @@ use crate::backup::ScreenItemBackup;
 use crate::dto::{Feature, ScreenItem, ScreenItemKind, MACRO_NAME_MAX};
 use crate::settings::{self, StoredKeymap, StoredLayer, StoredMacro, StoredMacros};
 use kb_devices::Model;
+use kb_protocol::aa::effect::MORE_EFFECTS;
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
 use kb_protocol::sonix::screen::{Panel, ScreenAnimation};
 use kb_protocol::sonix::{caps, EffectSettings, EFFECTS, MAX_LEVEL, PER_KEY_MAX_IDX};
@@ -274,7 +275,7 @@ fn same_effect(a: &EffectSettings, b: &EffectSettings) -> bool {
     if a.mode != b.mode {
         return false;
     }
-    let Some(fx) = kb_protocol::sonix::effect(a.mode) else { return a == b };
+    let Some(fx) = kb_protocol::aa::effect::info(a.mode) else { return a == b };
     let rainbow = fx.has(caps::RAINBOW);
     let color = fx.has(caps::COLOR) && !(rainbow && a.rainbow);
     (!rainbow || a.rainbow == b.rainbow)
@@ -432,7 +433,7 @@ impl Lacks {
         let no = |f: Feature| !features.contains(&f);
         Self {
             effects: no(Feature::Lighting),
-            no_effects: EFFECTS.iter().map(|e| e.id).filter(|id| !effects.contains(id)).collect(),
+            no_effects: EFFECTS.iter().chain(&MORE_EFFECTS).map(|e| e.id).filter(|id| !effects.contains(id)).collect(),
             per_key: no(Feature::PerKeyRgb),
             keymap: no(Feature::Keymap),
             macros: no(Feature::Macros),
@@ -1765,13 +1766,21 @@ mod tests {
             let has: Vec<Feature> = kb_core::mode_capabilities(m, mode).into_iter().map(Feature::from).collect();
             Lacks::of(&has, &crate::dto::EffectInfo::on(mode))
         };
+        // Of the effects every keyboard of the family has; of the makers'
+        // extra ones none of these has more than its own.
+        let own = |id, pid| {
+            let mut l = lacks(id, pid);
+            l.no_effects.retain(|e| *e < 20);
+            l
+        };
         let nothing = Lacks::default();
         let one_color = Lacks { per_key: true, no_effects: vec![6, 8], ..nothing.clone() };
-        assert_eq!(lacks("board-nk87-bl-aa", 0x8016), one_color);
-        let sk98 = lacks("board-ajazz-sk98-aa", 0x800D);
+        assert_eq!(own("board-nk87-bl-aa", 0x8016), one_color);
+        let sk98 = own("board-ajazz-sk98-aa", 0x800D);
         assert_eq!((sk98.per_key, sk98.no_effects.len(), sk98.effects, sk98.macros), (true, 14, false, false));
-        assert_eq!(lacks("board-ak980-aa-8800", 0x8800), Lacks { macros: true, ..nothing.clone() });
-        assert_eq!(lacks("board-x87pro-aa", 0x80A1), nothing);
+        assert_eq!(own("board-ak980-aa-8800", 0x8800), Lacks { macros: true, ..nothing.clone() });
+        assert_eq!(own("board-x87pro-aa", 0x80A1), nothing);
+        assert!(!lacks("board-ajazz-sk98-aa", 0x800D).no_effects.contains(&26));
 
         use PartLoaded::{Absent, Same, Written};
         for (id, pid, how, writes) in [
@@ -1822,7 +1831,10 @@ mod tests {
             let spectrum = Profile { lighting: Some(effect(6, "#ffffff", true, 3)), ..profile.clone() };
             let one_it_has = Profile { lighting: Some(effect(13, "#ffffff", true, 3)), ..profile.clone() };
             let has_6 = !bare.lacks.no_effects.contains(&6);
-            for (p, loaded) in [(&spectrum, if has_6 { Written } else { Absent }), (&one_it_has, Written)] {
+            // One of the makers' extra effects, of a keyboard with others.
+            let windmill = Profile { lighting: Some(effect(23, "#ffffff", true, 3)), ..profile.clone() };
+            let not_6 = if has_6 { Written } else { Absent };
+            for (p, loaded) in [(&spectrum, not_6), (&one_it_has, Written), (&windmill, Absent)] {
                 let mut kb = FakeKeyboard::default();
                 assert_eq!(load_part(p, ProfilePart::Lighting, &after, &mut kb), Ok(loaded), "{id}");
                 assert_eq!(kb.writes.len(), usize::from(loaded == Written), "{id}");
