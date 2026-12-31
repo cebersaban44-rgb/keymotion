@@ -243,6 +243,25 @@ export const SCENARIOS = [
     },
   },
   {
+    // An Epomaker HE80 (issue #374): it never answers for its factory Fn
+    // layer. Everything but that layer works, and it has no battery.
+    name: "partial",
+    sim: "aa-he80",
+    short: true,
+    async run(h) {
+      const kb = await h.until(
+        `${KEYBOARDS}.find((k) => k.connection === "usb" && k.aaStatus && (k.aaStatus.backup || k.aaStatus.readOnly?.readFailed === false)) ?? null`,
+        "the keyboard read once",
+        40000,
+      );
+      h.check(kb.modelName === "Epomaker HE80" && kb.aaStatus.readOnly === null, `it is not read-only (${JSON.stringify(kb.aaStatus.readOnly)})`);
+      h.check(kb.aaStatus.fnLayerClosed === true, "its Fn layer is said to be closed");
+      h.check(!kb.battery && !kb.device?.battery, "no battery level is made up for it");
+      const refused = await keysRefused(h, kb);
+      h.check(/not tried on this keyboard yet/.test(refused), `its keys wait for the guide, as on any untried keyboard (${refused.slice(0, 80)})`);
+    },
+  },
+  {
     // A keyboard Keymotion doesn't know.
     name: "unknown",
     sim: "aa-unknown",

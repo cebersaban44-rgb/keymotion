@@ -9,6 +9,10 @@
 //! is not either there. On any other firmware it is AJAZZ's "firmware
 //! status": 1 makes AJAZZ's own driver stop and offer an update (8802 notes
 //! §3.10), and anything but 0 closes the gate.
+//!
+//! Not every board of the family has every section ([`Section`]): one its
+//! keyboard left unanswered is kept empty, is no reason to refuse the rest,
+//! and is never written ([`AaSnapshot::lacks`]).
 
 use super::UsbIdentity;
 use kb_protocol::aa::effect::{self, AaEffect, EffectColor};
@@ -178,8 +182,39 @@ pub struct AaSnapshot {
     pub macro_blocks: Vec<MacroBlock>,
 }
 
+/// A part of a full read some keyboards of the family do not have: their
+/// firmware never answers the command that reads it. The maker's web driver
+/// leaves the Fn layer, the lights or the macros out for such keyboards, and
+/// goes on when only the factory Fn layer stays unanswered (an Epomaker
+/// HE80, firmware 1.16, measured by its owner in December 2026).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    /// The Fn layer (`16`) or its factory state (`1C`): without the second,
+    /// nothing tells which of its keys are the keyboard's own functions (a
+    /// factory reset among them), so the layer is not changed.
+    FnLayer,
+    /// The effect (`13`) and the per-key table (`14`).
+    Lights,
+    /// The macros (`15`).
+    Macros,
+}
+
+impl Section {
+    pub const ALL: [Section; 3] = [Section::FnLayer, Section::Lights, Section::Macros];
+}
+
 impl AaSnapshot {
     pub const FORMAT: u32 = 1;
+
+    /// Whether the keyboard left `section` unanswered: it is empty here,
+    /// and nothing of it is written.
+    pub fn lacks(&self, section: Section) -> bool {
+        match section {
+            Section::FnLayer => self.fn_keymap.0.is_empty() || self.default_fn.0.is_empty(),
+            Section::Lights => self.effect.0.is_empty() || self.per_key.0.is_empty(),
+            Section::Macros => self.macro_table.0.is_empty(),
+        }
+    }
 
     pub fn device_info(&self) -> Option<DeviceInfo> {
         DeviceInfo::parse(&self.info.0).ok()
@@ -275,8 +310,10 @@ pub enum Reason {
     },
     /// The parsed device information differs from its bytes (a backup).
     DeviceRecord,
+    /// Neither the USB device's vendor id nor SONiX's.
     VendorId {
         got: u16,
+        usb: u16,
     },
     ProductId {
         got: u16,
@@ -360,7 +397,7 @@ impl std::fmt::Display for Reason {
             Self::Length { section, got, want } => write!(f, "the {section} read is {got} bytes, expected {want}"),
             Self::Format { got } => write!(f, "backup format {got} is not {}", AaSnapshot::FORMAT),
             Self::DeviceRecord => write!(f, "the parsed device information does not match its bytes"),
-            Self::VendorId { got } => write!(f, "vendor id {got:04X}, expected {:04X}", crate::detect::SONIX_VID),
+            Self::VendorId { got, usb } => write!(f, "vendor id {got:04X}, but the USB device is {usb:04X}"),
             Self::ProductId { got, usb } => write!(f, "product id {got:04X}, but the USB device is {usb:04X}"),
             Self::Version { got, usb } => {
                 write!(f, "firmware version {got:04X}, but the USB device reports {usb:04X}")
@@ -410,18 +447,21 @@ pub fn check(s: &AaSnapshot, usb: UsbIdentity) -> Result<(), Vec<String>> {
 /// read came from; none: writes are allowed.
 pub fn check_reasons(s: &AaSnapshot, usb: UsbIdentity) -> Vec<Reason> {
     let mut why = Vec::new();
+    // Empty: the keyboard does not have it ([`AaSnapshot::lacks`]). A
+    // keyboard known to have every section never gets here without one: its
+    // read fails instead (`AaLayout::may_lack`).
     let lengths = [
-        ("device information", s.info.0.len(), info::LEN),
-        ("options", s.options.0.len(), 56),
-        ("base layer", s.keymap.0.len(), keymap::LEN),
-        ("Fn layer", s.fn_keymap.0.len(), keymap::LEN),
-        ("factory Fn layer", s.default_fn.0.len(), keymap::LEN),
-        ("effect", s.effect.0.len(), effect::LEN),
-        ("per-key table", s.per_key.0.len(), perkey::LEN),
-        ("macro table", s.macro_table.0.len(), macros::TABLE_LEN),
+        ("device information", s.info.0.len(), info::LEN, false),
+        ("options", s.options.0.len(), 56, false),
+        ("base layer", s.keymap.0.len(), keymap::LEN, false),
+        ("Fn layer", s.fn_keymap.0.len(), keymap::LEN, true),
+        ("factory Fn layer", s.default_fn.0.len(), keymap::LEN, true),
+        ("effect", s.effect.0.len(), effect::LEN, true),
+        ("per-key table", s.per_key.0.len(), perkey::LEN, true),
+        ("macro table", s.macro_table.0.len(), macros::TABLE_LEN, true),
     ];
-    for (section, got, want) in lengths {
-        if got != want {
+    for (section, got, want, may_lack) in lengths {
+        if got != want && !(may_lack && got == 0) {
             why.push(Reason::Length { section, got, want });
         }
     }
@@ -436,8 +476,9 @@ pub fn check_reasons(s: &AaSnapshot, usb: UsbIdentity) -> Vec<Reason> {
     if DeviceRecord::from(i) != s.device {
         why.push(Reason::DeviceRecord);
     }
-    if i.vid != crate::detect::SONIX_VID {
-        why.push(Reason::VendorId { got: i.vid });
+    // Many keyboards of the family carry their brand's own vendor id.
+    if !usb.names_vendor(i.vid) {
+        why.push(Reason::VendorId { got: i.vid, usb: usb.vid });
     }
     if i.pid != usb.pid {
         why.push(Reason::ProductId { got: i.pid, usb: usb.pid });
@@ -451,6 +492,9 @@ pub fn check_reasons(s: &AaSnapshot, usb: UsbIdentity) -> Vec<Reason> {
     }
 
     for (layer, table) in [("base layer", &s.keymap), ("Fn layer", &s.fn_keymap), ("factory Fn layer", &s.default_fn)] {
+        if table.0.is_empty() {
+            continue;
+        }
         for slot in 0..keymap::SLOTS as u8 {
             let page = keymap::entry(&table.0, slot)[0];
             if !keymap::is_known_page(page) {
@@ -459,25 +503,8 @@ pub fn check_reasons(s: &AaSnapshot, usb: UsbIdentity) -> Vec<Reason> {
         }
     }
 
-    let e = AaEffect::decode(&s.effect.0).expect("length checked");
-    if !effect::is_valid_mode(e.mode) {
-        why.push(Reason::EffectMode { mode: e.mode });
-    }
-    // Levels other tools leave on this family (0–5 in the web hub and
-    // AK980-Manager, 6 on some siblings) are plausible to read; writes
-    // only ever send 1–5. Off (mode 0) may hold anything.
-    let plausible = 0..=READ_LEVEL_MAX;
-    if e.mode != 0 && (!plausible.contains(&e.brightness) || !plausible.contains(&e.speed)) {
-        why.push(Reason::EffectLevels { brightness: e.brightness, speed: e.speed });
-    }
-    if e.direction > effect::MAX_DIRECTION || e.color_mode > 1 {
-        why.push(Reason::EffectDirection { direction: e.direction, color_mode: e.color_mode });
-    }
-    if let Some(c) = s.effect_color.filter(|c| c.color_mode > 1) {
-        why.push(Reason::RememberedColorMode { color_mode: c.color_mode });
-    }
-    if let Some(m) = s.effect_mode.filter(|&m| !effect::READS_AS_OFF.contains(&m) || e.mode != 0) {
-        why.push(Reason::RememberedMode { mode: m, read: e.mode });
+    if let Ok(e) = AaEffect::decode(&s.effect.0) {
+        check_effect(s, &e, &mut why);
     }
 
     // The per-key table is not checked: all 00 and all FF are normal, and
@@ -506,4 +533,27 @@ pub fn check_reasons(s: &AaSnapshot, usb: UsbIdentity) -> Vec<Reason> {
         }
     }
     why
+}
+
+/// The gate's look at the effect.
+fn check_effect(s: &AaSnapshot, e: &AaEffect, why: &mut Vec<Reason>) {
+    if !effect::is_known_mode(e.mode) {
+        why.push(Reason::EffectMode { mode: e.mode });
+    }
+    // Levels other tools leave on this family (0–5 in the web hub and
+    // AK980-Manager, 6 on some siblings) are plausible to read; writes
+    // only ever send 1–5. Off (mode 0) may hold anything.
+    let plausible = 0..=READ_LEVEL_MAX;
+    if e.mode != 0 && (!plausible.contains(&e.brightness) || !plausible.contains(&e.speed)) {
+        why.push(Reason::EffectLevels { brightness: e.brightness, speed: e.speed });
+    }
+    if e.direction > effect::MAX_DIRECTION || e.color_mode > 1 {
+        why.push(Reason::EffectDirection { direction: e.direction, color_mode: e.color_mode });
+    }
+    if let Some(c) = s.effect_color.filter(|c| c.color_mode > 1) {
+        why.push(Reason::RememberedColorMode { color_mode: c.color_mode });
+    }
+    if let Some(m) = s.effect_mode.filter(|&m| !effect::READS_AS_OFF.contains(&m) || e.mode != 0) {
+        why.push(Reason::RememberedMode { mode: m, read: e.mode });
+    }
 }

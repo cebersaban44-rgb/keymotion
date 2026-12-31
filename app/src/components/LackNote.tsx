@@ -32,6 +32,17 @@ export function MagneticNote({ kb }: { kb: KeyboardInfo }) {
   );
 }
 
+/** On the Fn layer of a keyboard that doesn't report which of its Fn
+ *  shortcuts are its own (`AaStatus.fnLayerClosed`). */
+export function FnLayerNote() {
+  const t = useT();
+  return (
+    <InfoBar icon={<Keyboard size={20} strokeWidth={1.6} />} title={t("km.fnClosed.title")} data="fn-layer-closed">
+      {t("km.fnClosed.body")}
+    </InfoBar>
+  );
+}
+
 export function WaitingNote({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const waiting = useUnsupported().list.find((u) => u.waiting)?.waiting;

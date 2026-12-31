@@ -217,6 +217,7 @@ function mockBackups(): KeyboardBackupInfo[] {
         firmware: other.firmware,
         matches: false,
         colorKnown: true,
+        holdsFn: true,
       },
       {
         file: mockAaBackupFile(own),
@@ -226,6 +227,7 @@ function mockBackups(): KeyboardBackupInfo[] {
         firmware: own.firmware,
         matches: true,
         colorKnown: !flags.has("nocolor"),
+        holdsFn: true,
       },
     ];
   }
@@ -254,6 +256,7 @@ async function mockRestore(file: string, color?: { color: string; rainbow: boole
       firmware: own.firmware,
       matches: true,
       colorKnown: false,
+      holdsFn: true,
     },
   ];
   mockSaved("restore");

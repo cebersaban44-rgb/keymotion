@@ -335,7 +335,7 @@ Only these commands pass the guard (`kb_protocol::aa::guard`):
 | `11` read | 56 bytes | The keyboard's system options, kept in the backup. Never written. |
 | `12` read, `22` write | 512 bytes | Base keymap layer |
 | `16` read, `26` write | 512 bytes | Fn keymap layer |
-| `1C` read | 512 bytes | The factory Fn layer |
+| `1C` read | 512 bytes | The factory Fn layer. Some keyboards never answer it (below). |
 | `13` read, `23` write | 16 bytes | Lighting effect |
 | `14` read, `24` write | 512 bytes | Per-key color table |
 | `15` read, `25` write | 400 bytes and the macros | Macros |
@@ -346,6 +346,16 @@ Only these commands pass the guard (`kb_protocol::aa::guard`):
 
 Every other command is refused, on both channels: among them the option write, the factory reset, the firmware update and raw flash commands, LED animations, calibration and profile switching. `FF67` takes nothing but `50`, and `50` goes nowhere else.
 
+### Sections a keyboard may not have
+
+Not every keyboard of the family answers every read. On an Epomaker HE80 (`0C45:8092`, firmware 1.16) `1C` stayed unanswered in all three attempts, 500 ms each, while `10`, `11`, `12`, `16`, `13`, `14` and `15` answered in full (measured by its owner, nqble, on 2026-12-31, [#374](https://github.com/cebersaban44-rgb/keymotion/issues/374)). The maker's web driver treats a failed `1C` as "may not be supported" and goes on, and for some keyboards it never asks for the Fn layer (`16`, `1C`), the lights (`13`, `14`) or the macros (`15`) at all.
+
+So on a keyboard known only from its maker's list, the Fn layer counts as missing when its first request stays unanswered, the device information still answers right after, and asking once more changes nothing. The lights and the macros count as missing in the same way, but only where the list says that the keyboard has none. Nothing is ever written to a missing section. Without `1C` the Fn layer isn't changed either: nothing would tell which of its keys hold firmware functions, the factory reset among them. On a model with its own file every section has to answer, as before.
+
+The gate also accepts the USB device's own vendor id in bytes 4–5, since many brands don't use SONiX's `0C45`, and the effect modes 22–33 and 254, which the web driver offers on some keyboards. Keymotion doesn't offer those effects, but puts one back from a backup.
+
+The battery level is shown only for a keyboard known to be wireless, either from its own model file or from its codes: the maker's web driver names each 2.4 GHz receiver after the maker and model codes of its keyboard, and `kb-devices/receivers.json` lists those pairs.
+
 The device information, as Keymotion reads it:
 
 | Bytes | Field |
@@ -353,9 +363,10 @@ The device information, as Keymotion reads it:
 | 2–3 | Macro memory in bytes (3072 on 769) |
 | 4–7 | VID and PID, little-endian |
 | 8–9 | Firmware version as in `bcdDevice` (`01 03`, version 3.01, on 769) |
+| 12–13 | Maker code (1 on 769) |
 | 14–15 | Model code (`0x0033` on 769) |
 | 16 | 0 on the cable, 2 through the receiver |
-| 17 | Battery level in percent, on the cable too |
+| 17 | Battery level in percent, on the cable too. A keyboard without a battery fills it as well: an Epomaker HE80 reports 16. |
 | 18 | Charge state, 0 to 2 |
 | 22–23 | Most screen frames the firmware takes (146 on 769; 0: not reported) |
 | 28 | Screen orientation; 255 means no screen |
@@ -450,7 +461,7 @@ These hold in the code, whatever the caller asks for:
 5. **Firmware functions** are never written to a new slot, and the dangerous ones are refused by name ([Keymap layers](#keymap-layers)).
 6. **Read, change, write.** Keymap tables are built from a fresh read and change only where asked; the Fn key, the knob and slots 126 and 127 stay as read. The per-key table is written whole, every entry tagged with its own index.
 7. **A full read before the first write.** The driver writes nothing until it has read everything the keyboard lets the host read: the device information, the options, both layers and the factory Fn layer, the effect, the per-key table and the macros. That read is the backup the app keeps before its first write to the keyboard. The driver can write a backup back: both layers, the effect, the per-key table and the macros, never the options, with the Fn key, the knob and keymap slots 126 and 127 kept as the keyboard has them now (unless a cut-short write left them erased), and only to a keyboard with the same IDs and model code as the one the backup came from. The screen can't be read back, so no backup holds its image. Since the keyboard reads 0 for off and for the per-key modes, a backup keeps the effect mode the app knows: one it wrote, or the mode of its own lighting record. When a backup doesn't know its mode, a restore leaves a keyboard that reads the same alone, and otherwise picks the per-key mode if the backup's per-key table lights a key, off if it doesn't.
-8. **Sanity gate.** Writes open only when that full read looks like the keyboard the driver knows: every block has its length; the device information's VID is `0C45`, and its PID and firmware version are the ones USB reports; every keymap entry is on a known page; the effect has a known mode, levels of 1–5 (unless it is off) and a direction of 0–3; every macro address lies inside the macro memory and its block reads, except a pointer to erased flash or into the table, which reads as an empty slot. The per-key table is not a condition: all `00`, as after a firmware flash, or all `FF`, as on a board never programmed, is normal. Erased keymap slots aren't a reason either. Otherwise the keyboard stays read-only, and the reasons are kept for the report the user is asked to send. A reset notice, a full read that didn't finish, a table write that stopped part-way, or a read-back that doesn't match what was written closes the gate again; while it stays closed for one of these, the app reads the keyboard again, at most every 30 seconds.
+8. **Sanity gate.** Writes open only when that full read looks like the keyboard the driver knows: every block has its length, or [isn't on this keyboard](#sections-a-keyboard-may-not-have); the device information's VID is the USB device's or `0C45`, and its PID and firmware version are the ones USB reports; every keymap entry is on a known page; the effect has a known mode, levels of 1–5 (unless it is off) and a direction of 0–3; every macro address lies inside the macro memory and its block reads, except a pointer to erased flash or into the table, which reads as an empty slot. The per-key table is not a condition: all `00`, as after a firmware flash, or all `FF`, as on a board never programmed, is normal. Erased keymap slots aren't a reason either. Otherwise the keyboard stays read-only, and the reasons are kept for the report the user is asked to send. A reset notice, a full read that didn't finish, a table write that stopped part-way, or a read-back that doesn't match what was written closes the gate again; while it stays closed for one of these, the app reads the keyboard again, at most every 30 seconds.
 9. **Dropped writes.** The keyboard echoes the writes it drops during its power-on animation and its reset blink, so the driver lets the settle time pass after it opens the channel, after a reset notice and after a write that didn't read back, and reads back every table it writes. No firmware status is read, because the firmware has none. Keymotion never updates firmware.
 10. **No command channel traffic during an upload** ([Screen uploads](#screen-uploads)).
 11. **The app's write gate still applies:** one keyboard on the cable, no conflicting program, and a tested firmware version or the user's yes for this session.

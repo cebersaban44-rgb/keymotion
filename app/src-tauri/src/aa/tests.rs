@@ -701,26 +701,29 @@ fn the_device_information_reports_what_is_known() {
     let mut raw = [0u8; kb_protocol::aa::info::LEN];
     raw[..kb_protocol::aa::info::FIRMWARE_769_CABLE.len()].copy_from_slice(&kb_protocol::aa::info::FIRMWARE_769_CABLE);
     let i = DeviceInfo::parse(&raw).unwrap();
-    let r = device_report(&i);
+    let r = device_report(&i, true);
     // No frame limit in the shared part of 769's reply: the app's 140.
     assert_eq!((r.battery, r.charge, r.screen_max_frames), (Some(100), None, Some(140)));
     let charging = DeviceInfo { charge_status: 1, battery_level: 40, tft_max_frames: 120, ..i };
-    let r = device_report(&charging);
+    let r = device_report(&charging, true);
     assert_eq!((r.battery, r.charge, r.screen_max_frames), (Some(40), Some(ChargeState::Charging), Some(120)));
     // An untried firmware that reports no limit: a still picture only; one
     // that does: its own.
     let v2 = DeviceInfo { pid: 0x8802, version: 0x0129, ..i };
-    assert_eq!(device_report(&v2).screen_max_frames, Some(1));
-    assert_eq!(device_report(&DeviceInfo { tft_max_frames: 146, ..v2 }).screen_max_frames, Some(140));
-    assert_eq!(device_report(&DeviceInfo { tft_max_frames: 30, ..v2 }).screen_max_frames, Some(30));
-    assert_eq!(device_report(&DeviceInfo { battery_level: 0xFF, ..i }).battery, None);
+    assert_eq!(device_report(&v2, true).screen_max_frames, Some(1));
+    assert_eq!(device_report(&DeviceInfo { tft_max_frames: 146, ..v2 }, true).screen_max_frames, Some(140));
+    assert_eq!(device_report(&DeviceInfo { tft_max_frames: 30, ..v2 }, true).screen_max_frames, Some(30));
+    assert_eq!(device_report(&DeviceInfo { battery_level: 0xFF, ..i }, true).battery, None);
     // Macro memory for the editor: firmware 769 one page (624), a keyboard
     // that does not vouch for its size 512.
-    assert_eq!(device_report(&DeviceInfo { macro_space_size: 0x0C00, ..i }).macro_bytes, Some(624));
-    assert_eq!(device_report(&v2).macro_bytes, Some(512));
+    assert_eq!(device_report(&DeviceInfo { macro_space_size: 0x0C00, ..i }, true).macro_bytes, Some(624));
+    assert_eq!(device_report(&v2, true).macro_bytes, Some(512));
     // No "waiting for an update" field on firmware 769: the byte changes
     // nothing.
-    assert_eq!(device_report(&DeviceInfo { firmware_status: 1, ..i }), device_report(&i));
+    assert_eq!(device_report(&DeviceInfo { firmware_status: 1, ..i }, true), device_report(&i, true));
+    // Wired: whatever the byte says, there is no battery (issue #374).
+    let wired = device_report(&DeviceInfo { battery_level: 16, charge_status: 1, ..i }, false);
+    assert_eq!((wired.battery, wired.charge), (None, None));
 }
 
 #[test]
@@ -742,7 +745,7 @@ fn backups_keep_the_first_and_the_newest() {
     assert_eq!(names[0], first, "the one from before the first write stays");
     assert_eq!(names[1..], saved[saved.len() - (backups::KEPT - 1)..], "then the newest");
     // Another keyboard's backups are its own.
-    let other = AaTarget { usb: UsbIdentity { pid: 0x8009, release: 0x0301 }, ..t };
+    let other = AaTarget { usb: UsbIdentity { pid: 0x8009, ..Sim::usb() }, ..t };
     let b = backups::KeyboardBackup::new(&other, backups::Reason::FirstConnect, snap);
     backups::save(&backups::dir(&dir.0), &b).unwrap();
     backups::prune(&backups::dir(&dir.0), other.usb, &[]);
@@ -1288,4 +1291,125 @@ fn a_keymap_save_with_nothing_to_write_counts_as_read_back() {
     let r = d.status().read_back;
     assert!(r.keymap.is_some_and(|t| t >= before), "{r:?}");
     assert_eq!(AaReadBack { keymap: None, ..r }, AaReadBack::default());
+}
+
+// ------------------------------------------------ a keyboard without a Fn layer to report
+
+/// The driver on a simulated Epomaker HE80 (issue #374), connected.
+fn he80(dir: &TempDir) -> (Sim, AaDriver) {
+    let sim = Sim::he80();
+    let model = Sim::listed_model("board-epomaker-he80-aa");
+    let t = AaTarget { record_id: model.id.clone(), usb: Sim::he80_usb(), data_dir: Some(dir.0.clone()) };
+    let mut d = AaDriver::new(AaPort::new(sim.command()), model, t).unwrap();
+    d.connect(None);
+    (sim, d)
+}
+
+#[test]
+fn a_keyboard_without_the_factory_fn_layer_is_open_but_for_that_layer() {
+    let dir = TempDir::new("he80");
+    let (sim, mut d) = he80(&dir);
+    let s = d.status();
+    assert_eq!(s.read_only, None);
+    assert!(s.fn_layer_closed && s.backup.is_some());
+    // The records hold the base layer, and nothing of the Fn layer.
+    let c = d.contents().unwrap();
+    assert_eq!(c.fn_layer, LayerContents::default());
+    let source = d.keys_source();
+    // A save of the base layer goes through, from the page or not.
+    let key = 56u8;
+    let map = LayerMap::from([(key, KeyAction::key(0x05))]);
+    assert_eq!(d.apply_keymap_from(Layer::Base, &map, source.as_deref()).unwrap(), 0);
+    assert_eq!(d.contents().unwrap().base.actions, map);
+    // The Fn layer keeps every key it is asked to change (a profile's).
+    assert_eq!(d.apply_keymap_from(Layer::Fn, &map, None).unwrap(), 1);
+    assert_eq!(d.apply_keymap_from(Layer::Fn, &LayerMap::new(), None).unwrap(), 0);
+    assert!(sim.state().sent(kb_protocol::aa::cmd::SET_FN_KEYMAP).is_empty());
+    d.reread_contents().unwrap();
+    // No battery, whatever its byte 17 says.
+    assert_eq!(d.device_info().unwrap().battery, None);
+    // Its report says which section stayed silent, and that writes go.
+    let report = d.diagnostics();
+    for want in ["factory Fn layer (0x1C, no answer)", "writes: allowed", "never written: Fn layer"] {
+        assert!(report.iter().any(|l| l.contains(want)), "{want}: {report:#?}");
+    }
+    // Its backup goes back.
+    let file = d.status().backup.unwrap();
+    let backup = backups::load(&backups::dir(&dir.0), &file).unwrap();
+    assert!(backup.is_of(Sim::he80_usb()));
+    let r = d.restore(&backup.snapshot, None, None, Some(&file)).unwrap();
+    assert_eq!((r.written.as_slice(), r.lacking.as_slice()), (&["base layer"][..], &[Section::FnLayer][..]));
+}
+
+#[test]
+fn a_factory_fn_layer_missed_once_costs_nothing_later() {
+    let dir = TempDir::new("missed");
+    let sim = Sim::he80();
+    // The user's own keys on the Fn layer.
+    let model = Sim::listed_model("board-epomaker-he80-aa");
+    let t = AaTarget { record_id: model.id.clone(), usb: Sim::he80_usb(), data_dir: Some(dir.0.clone()) };
+    let connect = || {
+        let mut d = AaDriver::new(AaPort::new(sim.command()), model, t.clone()).unwrap();
+        d.connect(None);
+        d
+    };
+    sim.state().faults.unanswered.clear();
+    let mine = LayerMap::from([(56, KeyAction::key(0x05)), (57, KeyAction::key(0x06))]);
+    connect().apply_keymap(Layer::Fn, &mine).unwrap();
+    sim.state().faults.unanswered = vec![(cmd::DEFAULT_FN, 0)];
+    let closed = connect();
+    let missed = closed.contents().unwrap();
+    assert!(closed.status().fn_layer_closed && missed.fn_layer.actions.is_empty());
+    drop(closed);
+    // It answers again: another read to the records, which take the keys
+    // back, and a save made against the closed one is refused.
+    sim.state().faults.unanswered.clear();
+    let mut d = connect();
+    let now = d.contents().unwrap();
+    assert_ne!(now.fingerprint, missed.fingerprint);
+    assert_eq!(now.fn_layer.actions, mine);
+    let one = LayerMap::from([(58, KeyAction::key(0x07))]);
+    assert!(d.apply_keymap_from(Layer::Fn, &one, Some(&missed.keys_source)).is_err());
+    assert_eq!(d.contents().unwrap().fn_layer.actions, mine);
+}
+
+#[test]
+fn the_page_s_own_save_of_a_closed_fn_layer_is_refused() {
+    let dir = TempDir::new("closed-save");
+    let (sim, mut d) = he80(&dir);
+    let source = d.keys_source();
+    let map = LayerMap::from([(56, KeyAction::key(0x05))]);
+    assert!(d.apply_keymap_from(Layer::Fn, &map, source.as_deref()).is_err());
+    // Nothing to save is nothing refused.
+    assert_eq!(d.apply_keymap_from(Layer::Fn, &LayerMap::new(), source.as_deref()).unwrap(), 0);
+    assert!(sim.state().sent(cmd::SET_FN_KEYMAP).is_empty());
+    assert_eq!(d.read_only(), None, "a refusal closes nothing");
+}
+
+#[test]
+fn a_backup_that_names_no_vendor_goes_by_the_rest() {
+    let dir = TempDir::new("vid");
+    let (_, d) = he80(&dir);
+    let file = d.status().backup.unwrap();
+    let text = std::fs::read_to_string(backups::dir(&dir.0).join(&file)).unwrap();
+    let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["vid"], 0x0C45);
+    let new: backups::KeyboardBackup = serde_json::from_value(v.clone()).unwrap();
+    v.as_object_mut().unwrap().remove("vid");
+    let old: backups::KeyboardBackup = serde_json::from_value(v).unwrap();
+    let usb = Sim::he80_usb();
+    let brand = UsbIdentity { vid: 0x38A6, ..usb };
+    // From 1.4.2, on a keyboard with its brand's own id.
+    assert!(old.is_of(usb) && old.is_of(brand));
+    assert!(new.is_of(usb) && !new.is_of(brand));
+    assert!(!old.is_of(UsbIdentity { release: 0x0117, ..usb }));
+    // What was seen on it then is still known.
+    let seen = TempDir::new("seen-old");
+    backups::note_seen(&seen.0, usb, "then").unwrap();
+    assert_eq!(backups::seen(&seen.0, brand).as_deref(), Some("then"));
+    backups::note_seen(&seen.0, brand, "now").unwrap();
+    assert_eq!(
+        (backups::seen(&seen.0, brand).as_deref(), backups::seen(&seen.0, usb).as_deref()),
+        (Some("now"), Some("then"))
+    );
 }

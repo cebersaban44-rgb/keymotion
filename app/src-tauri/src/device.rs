@@ -1083,8 +1083,9 @@ pub fn list_keyboard_backups(dir: &std::path::Path, usb: Option<kb_core::aa::Usb
             },
             record_id: b.record_id.clone(),
             firmware: kb_devices::firmware_text(b.release),
-            matches: usb == Some(b.usb()),
+            matches: usb.is_some_and(|u| b.is_of(u)),
             color_known: b.snapshot.effect_color.is_some(),
+            holds_fn: !b.snapshot.fn_keymap.0.is_empty(),
         })
         .collect()
 }
@@ -2208,7 +2209,7 @@ impl Actor {
     fn aa_usb(&self) -> Option<kb_core::aa::UsbIdentity> {
         self.aa_driver().map(crate::aa::AaDriver::usb).or_else(|| {
             let k = self.usb.as_ref().filter(|k| k.protocol() == Protocol::AjazzAa)?;
-            Some(kb_core::aa::UsbIdentity { pid: k.mode.pid, release: self.usb_firmware? })
+            Some(kb_core::aa::UsbIdentity { vid: k.mode.vid, pid: k.mode.pid, release: self.usb_firmware? })
         })
     }
 
@@ -2288,7 +2289,7 @@ impl Actor {
             self.with_open(|_| Ok(())).map_err(|e| format!("{ERR_KEYBOARD_NOT_READ}: {e}"))?;
         }
         let usb = self.aa_driver().map(crate::aa::AaDriver::usb);
-        if usb != Some(backup.usb()) {
+        if !usb.is_some_and(|u| backup.is_of(u)) {
             return Err(ERR_BACKUP_OTHER_KEYBOARD.into());
         }
         self.may_write()?;
@@ -2311,10 +2312,11 @@ impl Actor {
     }
 
     /// An effect the keyboard holds, as the Lighting page's record keeps
-    /// one (monitor colour), when its mode and colour are known and it is
-    /// not a per-key mode.
+    /// one (monitor colour), when its mode and colour are known, the page
+    /// offers that mode and it is not a per-key one.
     fn effect_request(&self, read: &kb_core::aa::EffectRead) -> Option<crate::dto::EffectRequest> {
-        if !read.mode_known || read.effect.shows_per_key() || !read.color_known {
+        let offered = kb_protocol::aa::effect::is_valid_mode(read.effect.mode);
+        if !read.mode_known || !offered || read.effect.shows_per_key() || !read.color_known {
             return None;
         }
         let s = read.settings();

@@ -454,6 +454,8 @@ export const zhCN: Partial<Messages> = {
   "km.record.never": "尚未通过此应用保存过此层。",
   "km.record.at": "上次保存：{ago}。",
   "km.readNote": "键盘无法读出当前的按键分配，因此这里显示的是你上次保存的内容。",
+  "km.fnClosed.title": "无法更改此键盘的 Fn 层",
+  "km.fnClosed.body": "键盘不会说明哪些 Fn 组合键是内置的，例如恢复出厂设置。为避免丢失其中任何一个，Keymotion 不会改动 Fn 层。单独按下的按键可以更改。",
   "km.fnNote": "在 Fn 层上更改的按键会失去内置组合键；将该按键恢复默认即可找回。",
   "km.test.title": "按键测试",
   "km.test.hint": "单击此框并按下按键，查看 Windows 收到的输入。",

@@ -539,6 +539,11 @@ test("a keyboard has the steps of what it offers", () => {
     "no screen",
   );
   assert.deepEqual(
+    stepsFor("board-x", without("macros"), "ajazz-aa"),
+    GUIDE_STEPS.filter((s) => s !== "macros"),
+    "no macros (KD2): the keys still go back from a backup, as trial.rs says",
+  );
+  assert.deepEqual(
     stepsFor("board-x", without("keymap", "macros"), "ajazz-aa"),
     ["prepare", "effect", "live", "perKey", "screen", "clock"],
     "no keys, and no backup put back, which would write them",

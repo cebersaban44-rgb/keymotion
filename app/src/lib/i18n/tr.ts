@@ -454,6 +454,8 @@ export const tr: Messages = {
   "km.record.never": "Bu katman bu uygulamayla henüz kaydedilmedi.",
   "km.record.at": "Son kayıt {ago}.",
   "km.readNote": "Tuş ataması klavyeden okunamadığı için burada son kaydettiğiniz gösterilir.",
+  "km.fnClosed.title": "Bu klavyede Fn katmanı değiştirilemiyor",
+  "km.fnClosed.body": "Klavye, fabrika ayarlarına dönmek gibi hazır Fn kısayollarının hangi tuşlarda olduğunu bildirmiyor. Hiçbiri kaybolmasın diye Keymotion Fn katmanına dokunmuyor. Tek başına bastığınız tuşları değiştirebilirsiniz.",
   "km.fnNote": "Fn katmanında değiştirdiğiniz tuşun hazır kısayolu çalışmaz; varsayılana döndürünce geri gelir.",
   "km.test.title": "Tuş testi",
   "km.test.hint": "Kutuya tıklayıp tuşlara basarak Windows'a ne ulaştığını görün.",

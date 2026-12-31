@@ -69,6 +69,9 @@ struct Board {
     /// page for them.
     #[serde(default)]
     unlit: Vec<(u16, u16)>,
+    /// The maker's driver has no macro page for it.
+    #[serde(default)]
+    no_macros: bool,
     /// Its name, or its name and ids, are not enough to know it by
     /// ([`crate::choices`]).
     #[serde(default)]
@@ -184,6 +187,9 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
         Family::Aa => (Protocol::AjazzAa, 0xFF68, 0xFF67),
     };
     let mut capabilities = vec![Capability::Lighting, Capability::PerKeyRgb, Capability::Keymap, Capability::Macros];
+    if b.no_macros {
+        capabilities.retain(|c| *c != Capability::Macros);
+    }
     if b.screen.is_some() {
         capabilities.extend([Capability::Clock, Capability::Screen]);
     } else if b.clock {
@@ -279,6 +285,19 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The maker's web driver has no macro page for these (2026-12-31).
+    #[test]
+    fn a_keyboard_without_macros_is_offered_none() {
+        let all = models().unwrap();
+        let macros = |id: &str| {
+            let m = all.iter().find(|m| m.id == id).unwrap();
+            m.modes.iter().all(|q| q.capabilities.contains(&Capability::Macros))
+        };
+        assert!(!macros("board-kd2-aa") && !macros("board-k980-aa-8800"));
+        assert!(macros("board-k980-aa") && macros("board-epomaker-he80-aa"));
+        assert_eq!(all.iter().filter(|m| !macros(&m.id)).count(), 4);
     }
 
     /// The AK820 MAX is sold without lights too, under a name of its own and

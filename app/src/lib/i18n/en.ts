@@ -462,6 +462,8 @@ export const en = {
   "km.record.never": "This layer hasn't been saved from this app yet.",
   "km.record.at": "Last saved {ago}.",
   "km.readNote": "The keyboard can't report its key mapping, so this shows what you last saved.",
+  "km.fnClosed.title": "This keyboard's Fn layer can't be changed",
+  "km.fnClosed.body": "The keyboard doesn't say which of its Fn shortcuts are built in, such as the factory reset. Keymotion leaves the Fn layer as it is, so that none of them gets lost. You can change the keys you press on their own.",
   "km.fnNote": "A key you change on the Fn layer loses its built-in shortcut; resetting the key brings it back.",
   "km.test.title": "Key test",
   "km.test.hint": "Click the box and press keys to see what Windows receives.",

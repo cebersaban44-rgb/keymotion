@@ -14,6 +14,17 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Keyboards Keymotion recognized but only read:** if a keyboard didn't say
+  which of its Fn shortcuts are built in, Keymotion changed nothing on it. Now
+  only its Fn layer stays closed, and the rest works, as on the Epomaker HE80.
+  Found and measured by nqble.
+- The same could happen on keyboards that carry their brand's own USB id, such
+  as many AULA models, on keyboards without lights or macros, and while one of
+  the keyboard's own extra light effects was running.
+- A keyboard without a battery no longer shows a battery level.
+
 ## [1.4.2] - 2026-12-31
 
 ### Added

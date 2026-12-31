@@ -18,6 +18,7 @@ mod boards;
 pub mod choices;
 pub mod family;
 pub mod proofs;
+pub mod receivers;
 pub mod recognition;
 
 /// Embedded model files. Keep sorted by id.

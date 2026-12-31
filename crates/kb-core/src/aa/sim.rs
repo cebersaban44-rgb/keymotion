@@ -64,6 +64,11 @@ pub struct Faults {
     pub stray_before: Option<usize>,
     /// `10` is never answered.
     pub silent_info: bool,
+    /// Read commands never answered from this address on (0: at all), as on
+    /// a keyboard without the section, or one whose section breaks off.
+    pub unanswered: Vec<(u8, u16)>,
+    /// So many first requests of this read command go unanswered.
+    pub slow_start: Option<(u8, usize)>,
     /// Replies to this read command come back with their first data byte
     /// inverted.
     pub corrupt: Option<u8>,
@@ -114,6 +119,9 @@ pub struct SimState {
     /// The effect colour is the custom one (any effect write makes it so):
     /// it reads back as `FF FF FF`, and the per-key table shows.
     pub custom_color: bool,
+    /// The board has the maker's extra effects (22 and up); one without them
+    /// ignores such a mode.
+    pub extra_effects: bool,
     /// The palette colour shown and read back while it is not custom.
     pub palette_color: [u8; 3],
     pub per_key: Vec<u8>,
@@ -255,6 +263,7 @@ impl SimState {
             fn_keymap: fn_layer,
             effect: FACTORY_EFFECT,
             custom_color: false,
+            extra_effects: false,
             palette_color: [FACTORY_EFFECT[1], FACTORY_EFFECT[2], FACTORY_EFFECT[3]],
             per_key: vec![0u8; perkey::LEN],
             macros: vec![0u8; macros::AREA_LEN],
@@ -321,7 +330,7 @@ impl SimState {
     }
 
     fn store_effect(&mut self, data: &[u8]) {
-        if !effect::is_valid_mode(data[0]) {
+        if !effect::is_valid_mode(data[0]) && !(self.extra_effects && effect::is_known_mode(data[0])) {
             // An unknown mode is ignored: the old effect keeps running.
             return;
         }
@@ -468,6 +477,13 @@ impl SimState {
     /// with a read's data filled in.
     fn handle(&mut self, req: &[u8], n: usize) -> Option<Vec<u8>> {
         let (c, len, addr) = (req[1], usize::from(req[2]), usize::from(u16::from_le_bytes([req[3], req[4]])));
+        let asked = self.packets.iter().filter(|p| p[2] == c).count();
+        if self.faults.slow_start.is_some_and(|(slow, n)| slow == c && asked <= n) {
+            return None;
+        }
+        if self.faults.unanswered.iter().any(|&(silent, from)| silent == c && addr >= usize::from(from)) {
+            return None;
+        }
         let data = req[frame::HEADER_LEN..frame::HEADER_LEN + len].to_vec();
         let mut reply = req.to_vec();
         reply[0] = frame::REPLY;
@@ -646,7 +662,7 @@ impl Sim {
 
     /// The USB ids firmware 769 reports.
     pub fn usb() -> UsbIdentity {
-        UsbIdentity { pid: 0x8039, release: 0x0301 }
+        UsbIdentity { vid: crate::detect::SONIX_VID, pid: 0x8039, release: 0x0301 }
     }
 
     pub fn with_faults(self, faults: Faults) -> Self {
@@ -735,6 +751,55 @@ impl Sim {
 
     /// The USB ids issue #221's keyboard reports.
     pub fn v2_pro_usb() -> UsbIdentity {
-        UsbIdentity { pid: 0x8802, release: 0x0129 }
+        UsbIdentity { vid: crate::detect::SONIX_VID, pid: 0x8802, release: 0x0129 }
+    }
+}
+
+// ------------------------------------------------- keyboards of the makers' list
+
+impl Sim {
+    /// The model with this id in the catalogue.
+    pub fn listed_model(id: &str) -> &'static Model {
+        kb_devices::catalogue().expect("catalogue").iter().find(|m| m.id == id).expect("a listed model")
+    }
+
+    /// A keyboard known from its maker's list only, on the 769 board's
+    /// behaviour: its own keys and USB ids, no screen unless listed.
+    pub fn listed(id: &str, usb: UsbIdentity) -> Self {
+        let model = Self::listed_model(id);
+        let sim = Self::new(model);
+        {
+            let mut s = sim.state();
+            s.info[1] = 0;
+            s.info[4..6].copy_from_slice(&usb.vid.to_le_bytes());
+            s.info[6..8].copy_from_slice(&usb.pid.to_le_bytes());
+            s.info[8..10].copy_from_slice(&usb.release.to_le_bytes());
+            if model.screen.is_none() {
+                s.info[28] = info::NO_SCREEN;
+            }
+        }
+        sim
+    }
+
+    /// An Epomaker HE80 (USB 0C45:8092, firmware 0x0116) as its owner
+    /// measured it on 2026-12-31 (issue #374): every section but the factory
+    /// Fn layer (`1C`) answers in full, and byte 17 of the device
+    /// information, the battery elsewhere, is 0x10 although it has none. Its
+    /// model code is not known; the one here is on no receiver's list.
+    pub fn he80() -> Self {
+        let sim = Self::listed("board-epomaker-he80-aa", Self::he80_usb());
+        {
+            let mut s = sim.state();
+            s.info[12..14].copy_from_slice(&8u16.to_le_bytes());
+            s.info[14..16].copy_from_slice(&0xFFFFu16.to_le_bytes());
+            s.battery = 0x10;
+            s.faults.unanswered = vec![(cmd::DEFAULT_FN, 0)];
+        }
+        sim
+    }
+
+    /// The USB ids issue #374's keyboard reports.
+    pub fn he80_usb() -> UsbIdentity {
+        UsbIdentity { vid: crate::detect::SONIX_VID, pid: 0x8092, release: 0x0116 }
     }
 }

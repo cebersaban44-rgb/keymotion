@@ -240,7 +240,7 @@ pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -
         }
         // A backup puts the key tables back: never on a keyboard whose keys
         // are not written (trial.rs `offered`).
-        if id == FeatureId::BackupRestore && !(offered(Feature::Keymap) && offered(Feature::Macros)) {
+        if id == FeatureId::BackupRestore && !offered(Feature::Keymap) {
             return Some(Reason::Unsupported);
         }
         // Live lights and the mirror work key by key: without the key layout

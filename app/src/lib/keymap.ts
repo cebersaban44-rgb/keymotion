@@ -61,6 +61,8 @@ export interface KeymapStore {
   save: (opts?: SaveOptions) => Promise<void>;
   /** Drop the draft: back to what the keyboard has. */
   discard: () => void;
+  /** Drop one layer's draft: a layer that can't be saved keeps none. */
+  dropLayer: (layer: KeymapLayer) => void;
 }
 
 const KEY = "ks.keymap.v1";
@@ -194,6 +196,10 @@ export const useKeymap = create<KeymapStore>((set, get) => {
     discard: () => {
       const saved = get().saved;
       if (saved) update({ draft: clone(saved) });
+    },
+    dropLayer: (layer) => {
+      const { draft, saved } = get();
+      if (saved && dirtyLayers(get()).includes(layer)) update({ draft: { ...draft, [layer]: clone(saved)[layer] } });
     },
   };
 });

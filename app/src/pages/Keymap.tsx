@@ -7,13 +7,13 @@ import type { KeyGeo } from "../bindings/KeyGeo";
 import type { KeymapCatalog } from "../bindings/KeymapCatalog";
 import type { KeyUsageGroup } from "../bindings/KeyUsageGroup";
 import type { KeymapLayer } from "../bindings/KeymapLayer";
-import { MagneticNote } from "../components/LackNote";
+import { FnLayerNote, MagneticNote } from "../components/LackNote";
 import { ConnectionNote } from "../components/ConnectionNote";
 import { ActionBar } from "../components/ActionBar";
 import { InfoBar, Segmented, Tabs } from "../components/controls";
 import { KeyboardView, type Legend } from "../components/KeyboardView";
 import { KeyboardNotices } from "../components/KeyboardNotices";
-import { useWriteBlock } from "../lib/aa";
+import { aaStatusOf, useWriteBlock } from "../lib/aa";
 import { getKeymapCatalog } from "../lib/ipc";
 import { useAgo, useT, type MessageKey } from "../lib/i18n";
 import { FN_USAGE, normalize, sameAction, usageAction, useKeymap, type LayerMap } from "../lib/keymap";
@@ -58,6 +58,17 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const selectedKey = keys.find((k) => k.led === selected) ?? null;
   const changed = useKeymap((s) => countChanges(s.draft, s.saved));
   const blocked = useWriteBlock(kb, "keymap");
+  // The keyboard doesn't say which of its Fn shortcuts are built in: that
+  // layer stays as it is.
+  const fnClosed = aaStatusOf(kb)?.fnLayerClosed ?? false;
+  const closed = layer === "fn" && fnClosed;
+  // Edits made on it before that was known (an earlier version, a backup
+  // file) could never be saved.
+  const fnDraft = useKeymap((s) => s.draft.fn);
+  const dropLayer = useKeymap((s) => s.dropLayer);
+  useEffect(() => {
+    if (loaded && fnClosed) dropLayer("fn");
+  }, [loaded, fnClosed, fnDraft, dropLayer]);
 
   return (
     <div className="@container flex flex-col gap-5">
@@ -77,6 +88,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
       </header>
 
       <MagneticNote kb={kb} />
+      {closed && <FnLayerNote />}
 
       {!usb && (
         <ConnectionNote kb={kb} feature="keymap" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("km.needsUsb")} data="usb" />} />
@@ -85,23 +97,26 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
 
       <Plate kb={kb} layer={layer} catalog={catalog} onSelect={select} selected={selected} />
 
-      <div className="grid grid-cols-1 items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_340px]">
-        <Picker
-          layer={layer}
-          catalog={catalog}
-          keyGeo={selectedKey}
-          disabled={!loaded}
-          support={kb.limits.keyActions}
-          // Measured on the AK980 PRO (Oturum B, Aşama 0b, 2026-12-12): the
-          // cable's keyboard report stops at 0x65, so F13–F24 reach Windows
-          // only over 2.4 GHz and Bluetooth.
-          wiredF13={kb.protocol === "sonix-ff13"}
-        />
-        <div className="flex flex-col gap-5 @4xl:sticky @4xl:top-4">
-          <SelectedCard layer={layer} catalog={catalog} keyGeo={selectedKey} />
-          <LayerCard layer={layer} />
+      {!closed && (
+        <div className="grid grid-cols-1 items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_340px]">
+          <Picker
+            layer={layer}
+            catalog={catalog}
+            keyGeo={selectedKey}
+            disabled={!loaded}
+            support={kb.limits.keyActions}
+            // Measured on the AK980 PRO (Oturum B, Aşama 0b, 2026-12-12): the
+            // cable's keyboard report stops at 0x65, so F13–F24 reach Windows
+            // only over 2.4 GHz and Bluetooth.
+            wiredF13={kb.protocol === "sonix-ff13"}
+            macros={kb.features.includes("macros")}
+          />
+          <div className="flex flex-col gap-5 @4xl:sticky @4xl:top-4">
+            <SelectedCard layer={layer} catalog={catalog} keyGeo={selectedKey} />
+            <LayerCard layer={layer} />
+          </div>
         </div>
-      </div>
+      )}
 
       <KeyTester />
 
@@ -226,6 +241,7 @@ function Picker({
   disabled,
   support,
   wiredF13,
+  macros,
 }: {
   layer: KeymapLayer;
   catalog: KeymapCatalog | null;
@@ -235,6 +251,8 @@ function Picker({
   support: KeyActionSupport;
   /** F13–F24 do not reach Windows over this keyboard's cable. */
   wiredF13: boolean;
+  /** The keyboard holds macros a key can play. */
+  macros: boolean;
 }) {
   const t = useT();
   const [category, setCategory] = useState<Category>("keys");
@@ -275,7 +293,7 @@ function Picker({
             { value: "keys", label: t("km.cat.keys") },
             { value: "media", label: t("km.cat.media") },
             { value: "mouse", label: t("km.cat.mouse") },
-            { value: "macro", label: t("km.cat.macro") },
+            ...(macros ? [{ value: "macro" as const, label: t("km.cat.macro") }] : []),
             { value: "special", label: t("km.cat.special") },
           ]}
         />
