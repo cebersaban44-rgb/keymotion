@@ -11,7 +11,7 @@ const RAINBOW = "conic-gradient(#ff3b30, #ffcc00, #34c759, #2ee6d6, #3a5bff, #e0
 export function Swatch({ color, rainbow, label }: { color?: string; rainbow?: boolean; label?: string }) {
   return (
     <span
-      className="h-4 w-4 shrink-0 rounded-full border border-line-strong"
+      className="block h-4 w-4 shrink-0 rounded-full border border-line-strong"
       style={{ background: rainbow ? RAINBOW : color }}
       title={label}
       aria-hidden

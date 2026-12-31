@@ -25,6 +25,8 @@
 //!   ([`foreground`]), without opening any program.
 //! * Program icons for the lists and a card's colour, read from the
 //!   program's file ([`icon`]), without opening any program.
+//! * Whether a notification can be seen now, or something fills the screen
+//!   or it is locked (`SHQueryUserNotificationState`).
 //! * Shutdown: while the app writes the keyboard's flash, Windows is told
 //!   why shutting down now is a bad idea (`ShutdownBlockReasonCreate`).
 //! * Web pages: opened in the default browser (`ShellExecuteW`, [`shell`]).
@@ -120,6 +122,23 @@ pub fn memory_load() -> Option<f32> {
 /// For the reminders' "nobody is at the computer".
 pub fn idle_ms() -> Option<u64> {
     sys::idle_ms()
+}
+
+/// Whether a notification can be seen now (`SHQueryUserNotificationState`):
+/// not while a program or a game fills the screen, during a presentation,
+/// with the screen locked or a screen saver on it. `true` when Windows
+/// doesn't say.
+pub fn notices_welcome() -> bool {
+    sys::notification_state().is_none_or(welcome)
+}
+
+/// The `QUNS_…` states a notification waits for the end of: 1 nobody
+/// present (locked, a screen saver, another user), 2 full screen or a
+/// presentation, 3 a full-screen game, 4 presentation settings, 6 the first
+/// hour after setting Windows up. Not 5 (notifications are fine) and 7 (a
+/// Store app runs, on Windows 8).
+fn welcome(state: i32) -> bool {
+    !matches!(state, 1..=4 | 6)
 }
 
 /// A running program.
@@ -240,6 +259,7 @@ mod sys {
     use windows::Win32::System::SystemInformation::{GetTickCount, GlobalMemoryStatusEx, MEMORYSTATUSEX};
     use windows::Win32::System::Threading::GetSystemTimes;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    use windows::Win32::UI::Shell::SHQueryUserNotificationState;
 
     /// Paths come without opening any program: some run under anti-cheat
     /// software (`foreground`).
@@ -282,6 +302,11 @@ mod sys {
         // counter, so the difference is right across its wrap.
         let now = unsafe { GetTickCount() };
         Some(u64::from(now.wrapping_sub(info.dwTime)))
+    }
+
+    pub fn notification_state() -> Option<i32> {
+        // SAFETY: no arguments; the wrapper gives the API a valid out pointer.
+        unsafe { SHQueryUserNotificationState() }.ok().map(|s| s.0)
     }
 
     fn ticks(t: FILETIME) -> u64 {
@@ -503,6 +528,10 @@ mod sys {
         None
     }
 
+    pub fn notification_state() -> Option<i32> {
+        None
+    }
+
     pub fn block_shutdown(_hwnd: isize, _reason: &str) -> bool {
         false
     }
@@ -541,6 +570,14 @@ mod sys {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notification_waits_for_a_full_screen_or_a_locked_one() {
+        let welcome: Vec<i32> = (0..=8).filter(|s| welcome(*s)).collect();
+        assert_eq!(welcome, [0, 5, 7, 8]);
+        // Whatever Windows says here, asking works.
+        let _ = notices_welcome();
+    }
 
     #[test]
     fn processor_share_from_two_samples() {

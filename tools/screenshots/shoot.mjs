@@ -11,6 +11,9 @@
 //   node tools/screenshots/shoot.mjs --only lighting-effects,macros --lang tr --theme dark
 //   node tools/screenshots/shoot.mjs --clips   # only the animations
 //   node tools/screenshots/shoot.mjs --only update-strip --out <folder>   # write elsewhere
+//   node tools/screenshots/shoot.mjs --only screen-studio --board aula-f75-max --out <folder>
+//                       # any shot on another keyboard (an id of crates/kb-devices);
+//                       # never over the site's own pictures, so with --out
 //   node tools/screenshots/hero.mjs            # then the README picture
 //
 // Writes:
@@ -50,8 +53,10 @@ const { values: opt } = parseArgs({
     clips: { type: "boolean", default: false },
     "no-clips": { type: "boolean", default: false },
     out: { type: "string" },
+    board: { type: "string" },
   },
 });
+if (opt.board && !opt.out) throw new Error("--board goes with --out <folder>: the site's pictures show the keyboard their page is about");
 const only = opt.only ? new Set(opt.only.split(",")) : null;
 // English only by default (owner's decision, 2026-11-12): Turkish pages show the
 // English shots. `--lang tr` still takes Turkish ones.
@@ -85,7 +90,8 @@ async function open(item, lang, theme) {
   }, [lang, theme]);
   const page = await context.newPage();
   page.on("pageerror", (e) => console.warn(`    ${item.name}: page error: ${e.message}`));
-  const query = new URLSearchParams({ mock: item.mock ?? "usb", ...(item.query ?? {}) });
+  const board = opt.board ? { mock: "listed", board: opt.board } : {};
+  const query = new URLSearchParams({ mock: item.mock ?? "usb", ...(item.query ?? {}), ...board });
   await page.goto(`${BASE}?${query}`.replace(/=(&|$)/g, "$1"));
   await page.waitForFunction(() => window.__keymotionStore?.getState().loaded === true, null, { timeout: 20_000 });
   // The window's opening animation is skipped with reduced motion; let it fade.
@@ -166,7 +172,7 @@ async function screencast(page, rect, clip) {
 const area = async (item, page) => (typeof item.clip === "function" ? await item.clip(page) : item.clip);
 
 const runShots = !opt.clips;
-const runClips = opt.clips || !opt["no-clips"];
+const runClips = !opt.board && (opt.clips || !opt["no-clips"]);
 const failed = [];
 
 for (const lang of langs) {
@@ -187,7 +193,7 @@ for (const lang of langs) {
           failed.push(`${lang}/${theme}/${shot.name}`);
         }
       }
-      if (!only || only.has("hero")) {
+      if (!opt.board && (!only || only.has("hero"))) {
         const page = await open(HERO, lang, theme);
         const png = await page.screenshot();
         const suffix = lang === "tr" ? "-tr" : "";

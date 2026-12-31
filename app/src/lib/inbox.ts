@@ -12,8 +12,8 @@ import type { InboxSettings } from "../bindings/InboxSettings";
 import type { InboxState } from "../bindings/InboxState";
 import { openGuide } from "./aaGuide";
 import { guideOffered } from "./aaGuideRules";
-import { inboxAnswer, inboxMark, inboxNoteAction, inboxRemove, inboxSettings, inboxState, inboxWrite, onInboxChanged, openLink, openWindowsPage } from "./ipc";
-import { inboxAction } from "./inboxRules";
+import { inboxAnswer, inboxCard, inboxMark, inboxNoteAction, inboxRemove, inboxSettings, inboxState, inboxWrite, onInboxChanged, onOpenPage, openLink, openWindowsPage } from "./ipc";
+import { cardAfter, inboxAction } from "./inboxRules";
 import { focusRank, PAGE_IDS, useApp, type PageId } from "./store";
 import { useUpdates } from "./updates";
 import { useUsage } from "./usage";
@@ -36,6 +36,11 @@ interface InboxStore {
   focusDetail: boolean;
   /** The new message the corner card offers, until shown or closed. */
   card: InboxNewest | null;
+  /** The card closed last (its message). */
+  closed: string | null;
+  /** How often a message was opened from outside the page (the card, a
+   *  Windows notification): the page then lists every kind. */
+  opened: number;
   load: () => Promise<void>;
   /** Show `id` (null: none), marked read (the backend counts the opening
    *  for usage data there). */
@@ -59,13 +64,21 @@ export const useInbox = create<InboxStore>((set, get) => ({
   selected: null,
   focusDetail: false,
   card: null,
+  closed: null,
+  opened: 0,
   load: async () => {
+    let state: InboxState;
     try {
-      set({ state: await inboxState(lang()), failed: false });
+      state = await inboxState(lang());
     } catch (e) {
       set({ failed: true });
       throw e;
     }
+    set((s) => ({ state, failed: false, card: cardAfter(s.card, state.card, s.closed, useApp.getState().page === "inbox") }));
+    // A Windows notification or the tray menu asked, perhaps before this
+    // page was there to hear it.
+    if (state.open?.id) get().openItem(state.open.id);
+    else if (state.open) useApp.getState().setPage("inbox");
   },
   select: (selected, focus = false) => {
     set({ selected, focusDetail: focus && !!selected });
@@ -98,11 +111,17 @@ export const useInbox = create<InboxStore>((set, get) => ({
     await get().load();
   },
   openItem: (id) => {
-    set({ card: null });
+    set((s) => ({ card: null, opened: s.opened + 1 }));
     useApp.getState().setPage("inbox");
     get().select(id, true);
   },
-  closeCard: () => set({ card: null }),
+  closeCard: () => {
+    const id = get().card?.id;
+    if (!id) return;
+    set({ card: null, closed: id });
+    // Another message may still wait for its card.
+    inboxCard(id, true).then(get().load).catch((e) => console.error("inbox card", e));
+  },
 }));
 
 /** Load the inbox and follow the backend's changes and the UI language
@@ -115,10 +134,14 @@ export function startInbox(): () => void {
     if (stopped) return;
     useInbox.setState((s) => ({
       state: s.state ? { ...s.state, unread: change.unread } : s.state,
-      // Not over the inbox itself: the list shows it.
-      card: change.newest && useApp.getState().page !== "inbox" ? change.newest : s.card,
+      card: cardAfter(s.card, change.newest, s.closed, useApp.getState().page === "inbox"),
     }));
     load().catch((e) => console.error("inbox state", e));
+  });
+  // The tray menu or a Windows notification opens the inbox: which message
+  // is in the answer.
+  const unlistenOpen = onOpenPage((page) => {
+    if (!stopped && page === "inbox") load().catch((e) => console.error("inbox state", e));
   });
   const offLocale = useApp.subscribe((s, prev) => {
     if (s.locale !== prev.locale) load().catch((e) => console.error("inbox state", e));
@@ -127,6 +150,7 @@ export function startInbox(): () => void {
     stopped = true;
     offLocale();
     void unlisten.then((off) => off());
+    void unlistenOpen.then((off) => off());
   };
 }
 
