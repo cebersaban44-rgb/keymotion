@@ -327,7 +327,7 @@ pub mod tests {
         let (a, b) = (t.0.join("a.json"), t.0.join("b.json"));
         // Num + sends Win+L, Caps Lock is off.
         fs::write(&a, record(r#""123":"02080f00","55":"05030000""#)).unwrap();
-        let (base, from) = owners_base(&[a.clone()], MODEL).unwrap();
+        let (base, from) = owners_base(std::slice::from_ref(&a), MODEL).unwrap();
         assert_eq!(from, Some(a.clone()));
         assert_eq!(base[&123], KeyAction::Key { mods: 8, code: 0x0F });
         assert_eq!(base[&55], KeyAction::Disabled);
