@@ -1427,32 +1427,35 @@ impl Retry {
     }
 }
 
-/// Fetch the message list once. Whether it failed in a way worth trying
-/// again soon: offline, or the Worker failed (5xx). A reply too large, a
-/// list refused or none at all waits for the usual time.
-fn fetch(inbox: &Inbox) -> bool {
+/// The message list from the Worker, its signature not checked yet. `None`:
+/// none at all, or a reply that can't be one; the usual time is soon enough
+/// for the next. An error is worth trying again soon: offline, or the Worker
+/// failed (5xx).
+pub(crate) fn download() -> Result<Option<SignedText>, String> {
     match crate::usage::client::get_up_to("/v1/messages", MAX_LIST_REPLY) {
         Ok(r) if r.status == 200 => {
-            match serde_json::from_str::<SignedText>(&r.body) {
-                Ok(s) => {
-                    if let Err(e) = inbox.accept(&s.body, &s.sig) {
-                        tracing::warn!("inbox: message list refused: {e}");
-                    }
-                }
-                Err(e) => tracing::warn!("inbox: message list unreadable: {e}"),
+            Ok(serde_json::from_str(&r.body).map_err(|e| tracing::warn!("inbox: message list unreadable: {e}")).ok())
+        }
+        Ok(r) if r.status >= 500 => Err(format!("the Worker failed: {}", r.status)),
+        Ok(r) => {
+            tracing::debug!(status = r.status, "inbox: no message list");
+            Ok(None)
+        }
+        // Logged as a warning where it was refused.
+        Err(e) if e == crate::usage::client::TOO_LARGE => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Fetch the message list once. Whether it is worth trying again soon.
+fn fetch(inbox: &Inbox) -> bool {
+    match download() {
+        Ok(list) => {
+            if let Some(Err(e)) = list.map(|s| inbox.accept(&s.body, &s.sig)) {
+                tracing::warn!("inbox: message list refused: {e}");
             }
             false
         }
-        Ok(r) if r.status >= 500 => {
-            tracing::debug!(status = r.status, "inbox: message list not fetched, the Worker failed");
-            true
-        }
-        Ok(r) => {
-            tracing::debug!(status = r.status, "inbox: no message list");
-            false
-        }
-        // Logged as a warning where it was refused.
-        Err(e) if e == crate::usage::client::TOO_LARGE => false,
         Err(e) => {
             tracing::debug!("inbox: message list not fetched ({e})");
             true
