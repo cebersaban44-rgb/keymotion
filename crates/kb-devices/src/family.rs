@@ -138,6 +138,8 @@ fn make(board: Board<'_>) -> Option<Model> {
             display_usage_page: None,
             ble_name_prefix: None,
             capabilities,
+            one_color: false,
+            level_max: None,
             verified: false,
             verified_firmware: Vec::new(),
             verified_features: Vec::new(),
@@ -227,6 +229,15 @@ mod tests {
         let s75 = id(0x0C45, 0x800A, "AULA-S75Pro").unwrap();
         assert_eq!(s75, model(board("AULA-S75Pro")).unwrap().id);
         assert!(became(&s75, "board-aula-s75pro"));
+        // Driven that way until 1.4.2, from their owners' reports.
+        for (old, now) in [
+            ("family-0c45-800a-aula-s98pro", "board-aula-s98pro"),
+            ("family-0c45-8009-kg991w-usb-keyboard", "board-kg991w-usb-keyboard"),
+            ("family-0c45-800a-aula-nova75", "board-aula-nova75"),
+        ] {
+            assert!(became(old, now), "{old}");
+        }
+        assert!(!became("family-0c45-800a-aula-nova75", "board-aula-nova75-274f"));
         // Not the one of the other family, nor another name or other ids.
         assert!(!became(&s75, "board-aula-s75pro-aa") && !became(&s75, "aula-f75-max"));
         assert!(!became(&id(0x0C45, 0x8009, "AULA-S75Pro").unwrap(), "board-aula-s75pro"));

@@ -2332,7 +2332,7 @@ impl Actor {
             .map(|(c, rainbow)| EffectColor { color: self.calibration.apply(c), color_mode: u8::from(rainbow) })
             .or_else(|| {
                 let saved = backup.snapshot.effect()?;
-                self.app_effect().filter(|a| a.matches_readback(&saved)).map(|a| a.color_part())
+                self.aa_driver()?.recognised(self.app_effect()?, &saved).map(|a| a.color_part())
             });
         let app_effect = self.app_effect();
         let report = self.with_command(|d| d.restore(&backup.snapshot, color, app_effect, Some(file)))?;
@@ -3532,12 +3532,15 @@ impl Actor {
     /// guide showing that step now (trial.rs).
     fn step_locked(&self, step: UnlockStep) -> bool {
         let Some(usb) = &self.usb else { return false };
+        // What the keyboard doesn't have stays shut however well known it
+        // is: a profile may still hold it (a design key by key, for lights
+        // of one colour).
+        if !crate::trial::offered(usb.mode, step) {
+            return true;
+        }
         let tried = self.tried(usb);
         if tried.standing() != crate::trial::Standing::Untested {
             return false;
-        }
-        if !crate::trial::offered(usb.mode, step) {
-            return true;
         }
         let key = crate::trial::key(&usb.model.id, self.usb_firmware);
         if self.trying.as_ref().is_some_and(|(k, s)| *k == key && *s == step) {

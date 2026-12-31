@@ -53,6 +53,7 @@ export const OFFLINE_KEYBOARD: KeyboardInfo = {
   batteryOverUsb: false,
   byChoice: false,
   magnetic: false,
+  oneColor: false,
   modelName: SUPPORTED_MODEL,
   vendor: "AJAZZ",
   layout: "98",

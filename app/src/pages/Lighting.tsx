@@ -28,7 +28,7 @@ import { EffectThumb } from "../components/EffectThumb";
 import { KeyboardView, type KeyAction } from "../components/KeyboardView";
 import { KeyboardNotices, LiveLightsNotice } from "../components/KeyboardNotices";
 import { useWriteBlock } from "../lib/aa";
-import { featureAvailable } from "../lib/features";
+import { featureAvailable, lacks } from "../lib/features";
 import { getLightingCatalog, setLiveFrame } from "../lib/ipc";
 import { useT, type MessageKey } from "../lib/i18n";
 import {
@@ -58,12 +58,21 @@ const DIRECTION_LABELS: Record<EffectMotion, [MessageKey, MessageKey]> = {
   diagonal: ["light.dir.upRight", "light.dir.downLeft"],
 };
 
+/** The effect pictures of a keyboard whose lights have one colour: which
+ *  one, its maker's driver doesn't say. */
+const ONE_COLOR = "#ffffff";
+
 /** Direction code → 0 or 1 (2 behaves like 1, 3 like 0). */
 const directionGroup = (d: number) => (d === 1 || d === 2 ? 1 : 0);
 
 export function Lighting({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
-  const { tab, setTab } = useLighting();
+  const { tab: kept, setTab } = useLighting();
+  // Lights without colours key by key: the effects are all there is, and
+  // the other tab is not shown. (A keyboard without a model file keeps it:
+  // it says there what is missing.)
+  const perKeyLacks = lacks(kb, "lighting.per-key") && !isFamily(kb.modelId);
+  const tab = perKeyLacks ? "effects" : kept;
   const usb = kb.connection === "usb" && kb.hasCommandChannel;
   // Over the 2.4 GHz receiver: the built-in effects only, saved with Save,
   // once the registry offers them there; nothing live, no colour read-back.
@@ -84,16 +93,18 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
       <header>
         <h1 className="page-title">{t("nav.lighting")}</h1>
         <p className="page-desc">{t("light.desc")}</p>
-        <Tabs
-          className="mt-3.5"
-          label={t("nav.lighting")}
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: "effects", label: t("light.tab.effects"), icon: Sparkles },
-            { value: "per-key", label: t("light.tab.perKey"), icon: Keyboard },
-          ]}
-        />
+        {!perKeyLacks && (
+          <Tabs
+            className="mt-3.5"
+            label={t("nav.lighting")}
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: "effects", label: t("light.tab.effects"), icon: Sparkles },
+              { value: "per-key", label: t("light.tab.perKey"), icon: Keyboard },
+            ]}
+          />
+        )}
       </header>
 
       {radio && tab === "effects" ? (
@@ -231,7 +242,11 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
         className="gallery-item group flex flex-col gap-2 p-2 pb-2.5 text-left"
         data-effect={fx.id}
       >
-        <EffectThumb id={fx.id} color={effect.color} rainbow={selected && fx.color && fx.rainbow && effect.rainbow} />
+        <EffectThumb
+          id={fx.id}
+          color={kb.oneColor ? ONE_COLOR : effect.color}
+          rainbow={!kb.oneColor && selected && fx.color && fx.rainbow && effect.rainbow}
+        />
         <span className="flex min-w-0 flex-col px-0.5">
           <span className="flex items-center gap-1.5">
             <span className="truncate text-[13px] leading-[17px]">{t(`fx.${fx.id}` as MessageKey)}</span>
@@ -247,7 +262,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
       </button>
     );
   };
-  const rainbowOn = !!current?.color && !!current.rainbow && effect.rainbow;
+  const rainbowOn = !kb.oneColor && !!current?.color && !!current.rainbow && effect.rainbow;
 
   return (
     <>
@@ -282,7 +297,8 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
           </h2>
           <div className="rows">
             {current && current.id === 0 && <InfoBar tone="warn" title={t("light.offWarning")} />}
-            {current?.color && (
+            {kb.oneColor && <Row title={t("light.oneColor")} data="one-color" />}
+            {current?.color && !kb.oneColor && (
               <div className="row row-tall">
                 <span className="row-title">{t("light.color")}</span>
                 {current.rainbow && <span className="row-desc">{t("light.color.rainbowNote")}</span>}
@@ -296,7 +312,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
                 </div>
               </div>
             )}
-            {current?.rainbow && current.color && (
+            {current?.rainbow && current.color && !kb.oneColor && (
               <Row title={t("light.rainbow")} desc={t("light.rainbow.desc")}>
                 <Toggle state label={t("light.rainbow")} checked={effect.rainbow} onChange={(rainbow) => setEffect({ rainbow })} />
               </Row>
@@ -352,7 +368,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
                 </select>
               </Row>
             )}
-            {current && current.id !== 0 && !current.brightness && !current.speed && !current.color && (
+            {current && current.id !== 0 && !current.brightness && !current.speed && !current.color && !kb.oneColor && (
               <Row title={t("light.noSettings")} />
             )}
           </div>
