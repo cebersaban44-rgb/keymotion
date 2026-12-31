@@ -400,7 +400,7 @@ impl Notices {
     fn note(&self, kind: Kind, now_ms: f64) {
         let Ok(mut past) = self.past.lock() else { return };
         if past.note(kind, now_ms) {
-            if let Some(Err(e)) = self.dir.as_deref().map(|d| settings::save(d, FILE, VERSION, &*past)) {
+            if let Some(Err(e)) = self.dir.as_deref().map(|d| settings::save(d, FILE, VERSION, *past)) {
                 tracing::warn!("{FILE} not saved: {e}");
             }
         }
