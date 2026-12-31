@@ -2,12 +2,12 @@
 // own colours (phase B1).
 
 import { AlignCenter, AlignLeft, AlignRight, Type } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Field, Segmented, Slider, Toggle } from "../../components/controls";
 import { ErrorText } from "../../components/ErrorText";
 import { useT, type MessageKey } from "../../lib/i18n";
 import { useScreenLimits } from "../../lib/screen";
-import { H, W, toRgba, type Prepared } from "../../lib/screenImport";
+import { H, W, pictureBox, toRgba, type Prepared } from "../../lib/screenImport";
 import {
   EMOJI_PICKS,
   PALETTES,
@@ -81,11 +81,13 @@ function useLocaleT(): T {
 function CardCanvas({
   spec,
   className,
+  style,
   animate = true,
   onLayout,
 }: {
   spec: CardSpec;
   className: string;
+  style?: CSSProperties;
   animate?: boolean;
   onLayout?: (l: CardLayout) => void;
 }) {
@@ -124,7 +126,7 @@ function CardCanvas({
     };
   }, [spec, locale, animate, maxFrames]);
 
-  return <canvas ref={ref} width={W} height={H} className={`pixelated bg-black ${className}`} />;
+  return <canvas ref={ref} width={W} height={H} className={`pixelated bg-black ${className}`} style={style} />;
 }
 
 // ------------------------------------------------------------ step 1 tile
@@ -259,7 +261,7 @@ export function TextFlow({
 
         <div className="grid grid-cols-1 gap-6 @min-[860px]:grid-cols-[480px_minmax(280px,1fr)]">
           <div className="flex flex-col gap-2">
-            <CardCanvas spec={spec} className="h-[270px] w-[480px] rounded-lg object-contain" onLayout={setLayout} />
+            <CardCanvas spec={spec} className="rounded-lg" style={pictureBox(480, 270)} onLayout={setLayout} />
             <p className="text-[12px] text-ink-3">{t("sc.tx.liveNote")}</p>
             <div className="mt-3">
               <Colors spec={spec} set={set} />
@@ -392,7 +394,7 @@ function TemplateThumb({
         selected ? "bg-signal/10 shadow-[inset_0_0_0_1.5px_var(--signal)]" : "hover:bg-surface-2"
       }`}
     >
-      <CardCanvas spec={spec} animate={false} className="h-[68px] w-[120px] rounded-md" />
+      <CardCanvas spec={spec} animate={false} className="rounded-md" style={pictureBox(120, 68)} />
       <span className={`text-[12px] ${selected ? "font-semibold text-ink" : "text-ink-2"}`}>{label}</span>
     </button>
   );

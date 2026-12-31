@@ -40,7 +40,7 @@ import { profileName, useProfiles } from "../lib/profiles";
 import { useApp } from "../lib/store";
 import { LolLights, hasSpecialLights } from "./GamesLol";
 import { Row, Switch } from "./gamesRows";
-import { FramePlayer } from "./screen/common";
+import { CardSample, FramePlayer } from "./screen/common";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
 import { CoveredNote } from "../components/nowkeys/PageNotes";
 
@@ -210,7 +210,9 @@ export function Games({ kb }: { kb: KeyboardInfo }) {
               on={s.settings.summaryCard}
               onChange={(summaryCard) => set({ summaryCard })}
             />
-            <CardStrip temperature={s.temperature} />
+            <CardSample>
+              <CardStrip temperature={s.temperature} />
+            </CardSample>
             {drawError && <p className="text-[12px] text-danger">{t("games.drawError")}</p>}
           </Row>
 

@@ -182,6 +182,7 @@ function Plate({
           geometry={kb.geometry}
           battery={kb.battery?.percent ?? null}
           connection={kb.connection}
+          modelId={kb.modelId}
           colors={colors}
           onKeyAction={onKeyAction}
           selected={selected}

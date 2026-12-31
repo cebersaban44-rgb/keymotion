@@ -290,10 +290,6 @@ export async function cancelUpload(id: string): Promise<boolean> {
   return invoke<boolean>("screen_upload_cancel", { id });
 }
 
-/** Whether the screen page's facts about pages, Fn+Home and the factory
- *  animation hold: they were measured on the AK980. */
-export const isAk980 = (modelId: string) => modelId.startsWith("ajazz-ak980");
-
 /** The "04 xx" family's screen limits, while no keyboard says otherwise. */
 const FF13_SCREEN: ScreenFrameLimits = { maxFrames: MAX_FRAMES, provenFrames: PROVEN_FRAMES, pageMs: PAGE_MS };
 
