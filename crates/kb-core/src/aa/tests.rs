@@ -253,13 +253,14 @@ fn nothing_is_written_before_a_sane_read() {
 
 #[test]
 fn a_corrupted_read_closes_the_gate() {
-    // The effect mode reads 0xFE, which no effect is.
+    // Mode 2 reads 0xFD, which no effect is (0xFE is one of the maker's own).
     let sim = Sim::ak980().with_faults(Faults { corrupt: Some(cmd::EFFECT), ..Faults::default() });
+    sim.state().effect[0] = 2;
     let mut k = keyboard(&sim);
     let snap = k.read_all().unwrap();
     assert!(!k.is_sane());
-    assert!(k.sanity_reasons().iter().any(|r| r.contains("effect mode 254")), "{:?}", k.sanity_reasons());
-    assert_eq!(snap.effect.0[0], 0xFE, "the snapshot is returned anyway");
+    assert!(k.sanity_reasons().iter().any(|r| r.contains("effect mode 253")), "{:?}", k.sanity_reasons());
+    assert_eq!(snap.effect.0[0], 0xFD, "the snapshot is returned anyway");
     let before = sim.state().packets.len();
     assert!(matches!(k.apply_effect(&EffectSettings::factory()), Err(AaError::NotSane(_))));
     assert_eq!(sim.state().packets.len(), before);
