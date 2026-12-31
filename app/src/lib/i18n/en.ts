@@ -1754,7 +1754,7 @@ export const en = {
   "unsupported.unnamed": "A keyboard without a readable name",
   "unsupported.sub": "Not supported yet",
   "unsupported.tray": "Keyboard not supported yet",
-  // A device that looks like a 2.4 GHz receiver (lib/newFirmware.ts looksLikeReceiver).
+  // A device that looks like a 2.4 GHz receiver (kb_core detect.rs `looks_like_receiver`).
   "unsupported.receiver": "This looks like a 2.4 GHz receiver. Keymotion works over the USB cable: connect the keyboard with its cable and, if it has a connection switch, set it to USB.",
   "unsupported.receiver.sub": "Connect the keyboard with its USB cable",
   "newfw.title": "Your keyboard has a new AJAZZ firmware",
