@@ -87,6 +87,11 @@ const FIRST_LOOK_AFTER: Duration = Duration::from_secs(5);
 /// then after twice as long each time, up to [`RETRY_AT_MOST`].
 const RETRY_FIRST: Duration = Duration::from_secs(120);
 const RETRY_AT_MOST: Duration = Duration::from_secs(4 * 3600);
+/// A notification Windows didn't take is tried again after this long.
+const TELL_AGAIN: Duration = Duration::from_secs(3600);
+/// A download that failed stays on screen this long; then the version is
+/// offered again.
+const FAILED_SHOWS: Duration = Duration::from_secs(300);
 /// A version told about and still not installed is told about once more.
 const REMIND_AFTER_MS: f64 = 3.0 * DAY_MS;
 /// While the app runs, whether to look or to install is checked this often.
@@ -176,11 +181,21 @@ impl Stored {
         !self.reminded && self.notified_ms.is_some_and(|t| now_ms - t >= REMIND_AFTER_MS)
     }
 
-    /// The user was told about `version` just now.
-    fn told(&mut self, version: &str, now_ms: f64) {
-        self.reminded = self.notified.as_deref() == Some(version);
+    /// The user knows of `version` as of now (they looked, or said "Later"):
+    /// the notification waits [`REMIND_AFTER_MS`].
+    fn knows(&mut self, version: &str, now_ms: f64) {
+        if self.notified.as_deref() != Some(version) {
+            self.reminded = false;
+        }
         self.notified = Some(version.to_string());
         self.notified_ms = Some(now_ms);
+    }
+
+    /// The notification for `version` was shown: the first, or the reminder.
+    fn told(&mut self, version: &str, now_ms: f64) {
+        let again = self.notified.as_deref() == Some(version);
+        self.knows(version, now_ms);
+        self.reminded = again;
     }
 }
 
@@ -371,6 +386,11 @@ fn is_busy(status: &UpdateStatus) -> bool {
     matches!(status, UpdateStatus::Checking | UpdateStatus::Downloading { .. } | UpdateStatus::Installing { .. })
 }
 
+/// An install under way that can still be cancelled.
+fn is_downloading(status: &UpdateStatus) -> bool {
+    matches!(status, UpdateStatus::Downloading { .. })
+}
+
 /// The status for an update found: ready once it is downloaded.
 fn found_status(update: &Update, ready: bool) -> UpdateStatus {
     let (version, notes) = (update.version.clone(), update.body.clone());
@@ -405,6 +425,8 @@ pub struct Updates {
     asked: AtomicBool,
     /// The "ready" notification is on its way.
     telling: AtomicBool,
+    /// Windows didn't take it: not before then.
+    tell_after: Mutex<Option<Instant>>,
 }
 
 impl Updates {
@@ -439,6 +461,7 @@ impl Updates {
             asked: AtomicBool::new(asked(&args, &status)),
             status: Mutex::new(status),
             telling: AtomicBool::new(false),
+            tell_after: Mutex::new(None),
         });
         if changed {
             me.change(|_| {});
@@ -475,18 +498,25 @@ impl Updates {
         let worker = me.clone();
         let spawned = std::thread::Builder::new().name("updates".into()).spawn(move || {
             std::thread::sleep(FIRST_LOOK_AFTER);
-            // A version from an earlier run is asked about again, whatever
-            // the day's look said.
-            let mut ask_again = worker.stored().waiting.is_some();
             let mut failed: Option<(u32, Instant)> = None;
+            let mut broken: Option<Instant> = None;
             loop {
                 let since = failed.map(|(n, at)| (n, at.elapsed()));
-                if wants_look(&worker.stored(), now_ms(), ask_again, since) {
+                let stored = worker.stored();
+                // A version from an earlier run is asked about again,
+                // whatever the day's look said.
+                let ask_again = stored.waiting.is_some() && worker.found().is_none();
+                if wants_look(&stored, now_ms(), ask_again, since) {
                     if tauri::async_runtime::block_on(worker.look(false)) {
-                        (ask_again, failed) = (false, None);
+                        failed = None;
                     } else {
                         failed = Some((failed.map_or(1, |(n, _)| n.saturating_add(1)), Instant::now()));
                     }
+                }
+                let is_failed = |s: &UpdateStatus| matches!(s, UpdateStatus::Failed { .. });
+                broken = is_failed(&worker.status()).then(|| broken.unwrap_or_else(Instant::now));
+                if let (Some(known), true) = (worker.known(), broken.is_some_and(|at| at.elapsed() >= FAILED_SHOWS)) {
+                    worker.set_if(is_failed, known);
                 }
                 worker.tell_available();
                 worker.keep_prefetching();
@@ -563,18 +593,23 @@ impl Updates {
         is_busy(&self.status())
     }
 
-    /// Take `next` on, unless something is already under way: two clicks
-    /// start one install.
-    fn begin(&self, next: UpdateStatus) -> bool {
+    /// Set the status, if `from` still holds for the one there now.
+    fn set_if(&self, from: impl Fn(&UpdateStatus) -> bool, next: UpdateStatus) -> bool {
         {
             let Ok(mut s) = self.status.lock() else { return false };
-            if is_busy(&s) {
+            if !from(&s) {
                 return false;
             }
             *s = next;
         }
         self.tell_page();
         true
+    }
+
+    /// Take `next` on, unless something is already under way: two clicks
+    /// start one install.
+    fn begin(&self, next: UpdateStatus) -> bool {
+        self.set_if(|s| !is_busy(s), next)
     }
 
     /// What is known of a newer version now: this run's answer, else an
@@ -616,7 +651,7 @@ impl Updates {
     /// notification waits like after one it showed.
     pub fn later(&self) {
         if let UpdateStatus::Available { version, .. } | UpdateStatus::Ready { version, .. } = self.status() {
-            self.change(|s| s.told(&version, now_ms()));
+            self.change(|s| s.knows(&version, now_ms()));
         }
     }
 
@@ -674,7 +709,7 @@ impl Updates {
             s.last_check_ms = Some(now_ms());
             s.waiting = update.map(|u| u.version.clone());
             if let (true, Some(u)) = (by_hand, update) {
-                s.told(&u.version, now_ms());
+                s.knows(&u.version, now_ms());
             }
         });
     }
@@ -692,13 +727,14 @@ impl Updates {
             return true;
         }
         // What is known already stays on screen while it is asked about again.
-        if by_hand || !matches!(before, UpdateStatus::Available { .. }) {
-            self.set(UpdateStatus::Checking);
+        let shows = by_hand || !matches!(before, UpdateStatus::Available { .. });
+        if shows && !self.set_if(|s| *s == before, UpdateStatus::Checking) {
+            return true;
         }
         let result = self.ask().await;
         // The user may have started installing meanwhile: that goes on.
-        let now = self.status();
-        if now != before && now != UpdateStatus::Checking {
+        let undisturbed = |s: &UpdateStatus| *s == before || *s == UpdateStatus::Checking;
+        if !undisturbed(&self.status()) {
             return result.is_ok();
         }
         let answered = result.is_ok();
@@ -707,22 +743,21 @@ impl Updates {
                 let version = update.version.clone();
                 tracing::info!(%version, "update available");
                 self.note_answer(Some(&update), by_hand);
-                self.set(found_status(&update, false));
-                if self.stored().mode() == UpdateMode::Auto {
+                if self.set_if(undisturbed, found_status(&update, false)) && self.stored().mode() == UpdateMode::Auto {
                     self.start_prefetch(update);
                 }
             }
             Ok(None) => {
                 tracing::info!("no newer version");
                 self.note_answer(None, by_hand);
-                self.set(UpdateStatus::UpToDate);
+                self.set_if(undisturbed, UpdateStatus::UpToDate);
             }
             Err(e) => {
                 tracing::warn!("update look failed: {e}");
                 // A daily look that fails keeps what an earlier one found;
                 // the button says what went wrong.
                 let failed = UpdateStatus::Failed { reason: failure(&e) };
-                self.set(if by_hand { failed } else { self.known().unwrap_or(failed) });
+                self.set_if(undisturbed, if by_hand { failed } else { self.known().unwrap_or(failed) });
             }
         }
         answered
@@ -759,7 +794,8 @@ impl Updates {
     /// While the window is in front the strip says it there, and a game is
     /// left alone; the notification waits, and counts only once shown.
     fn tell_ready(self: &Arc<Self>, version: &str) {
-        if !self.stored().tells(version, now_ms()) || crate::playing(&self.app) {
+        let waits = self.tell_after.lock().is_ok_and(|t| t.is_some_and(|t| Instant::now() < t));
+        if waits || !self.stored().tells(version, now_ms()) || crate::playing(&self.app) {
             return;
         }
         let in_front = self
@@ -787,6 +823,8 @@ impl Updates {
             );
             if shown.is_ok() {
                 me.change(|s| s.told(&version, now_ms()));
+            } else if let Ok(mut t) = me.tell_after.lock() {
+                *t = Some(Instant::now() + TELL_AGAIN);
             }
             me.telling.store(false, Ordering::Release);
             shown
@@ -847,7 +885,8 @@ impl Updates {
             if let Ok(mut r) = me.ready.lock() {
                 *r = Some((version, bytes));
             }
-            me.set(found_status(&update, true));
+            let installing = |s: &UpdateStatus| matches!(s, UpdateStatus::Installing { .. }) || is_downloading(s);
+            me.set_if(|s| !installing(s), found_status(&update, true));
         });
         *slot = Some((task, Instant::now()));
     }
@@ -879,7 +918,7 @@ impl Updates {
             return;
         }
         let (Some(update), UpdateStatus::Ready { version, .. }) = (self.found(), self.status()) else { return };
-        if update.version != version || !self.begin(UpdateStatus::Installing { version: version.clone() }) {
+        if update.version != version || !self.begin(self.downloaded(&version)) {
             return;
         }
         let ready = self.ready.lock().ok().and_then(|mut r| r.take()).filter(|(v, _)| *v == version);
@@ -891,21 +930,28 @@ impl Updates {
         tauri::async_runtime::block_on(self.install_bytes(update, bytes, true));
     }
 
+    /// The status an install of `version` begins with: how much of it is
+    /// here already. Not "installing" yet: a write to the keyboard may still
+    /// have to end, and until then the user can cancel.
+    fn downloaded(&self, version: &str) -> UpdateStatus {
+        let ready = self.ready.lock().ok().and_then(|r| r.as_ref().filter(|(v, _)| v == version).map(|(_, b)| b.len()));
+        let bytes = ready.map(|n| n as f64);
+        UpdateStatus::Downloading { version: version.to_string(), done: bytes.unwrap_or(0.0), total: bytes }
+    }
+
     /// Install the update found (the app closes): at once when it is
     /// downloaded already, otherwise after downloading it.
     pub fn install(self: &Arc<Self>) -> Result<UpdateState, String> {
         if crate::channel::store() {
             return Ok(self.state());
         }
-        let downloading =
-            |version: &str| UpdateStatus::Downloading { version: version.to_string(), done: 0.0, total: None };
         let Some(update) = self.found() else {
             // Found by an earlier run and not asked about yet in this one:
             // ask first, as part of the download (it can be cancelled).
             let UpdateStatus::Available { version, .. } = self.status() else {
                 return if self.busy() { Ok(self.state()) } else { Err("no update to install".into()) };
             };
-            if !self.begin(downloading(&version)) {
+            if !self.begin(self.downloaded(&version)) {
                 return Ok(self.state());
             }
             let me = self.clone();
@@ -918,11 +964,11 @@ impl Updates {
                     Ok(Some(update)) => me.download_and_install(update).await,
                     Ok(None) => {
                         tracing::info!("the version found earlier is no longer offered");
-                        me.set(UpdateStatus::UpToDate);
+                        me.set_if(is_downloading, UpdateStatus::UpToDate);
                     }
                     Err(e) => {
                         tracing::warn!("update look failed: {e}");
-                        me.set(UpdateStatus::Failed { reason: failure(&e) });
+                        me.set_if(is_downloading, UpdateStatus::Failed { reason: failure(&e) });
                     }
                 }
             });
@@ -932,8 +978,7 @@ impl Updates {
             return Ok(self.state());
         };
         let version = update.version.clone();
-        let have = self.ready.lock().is_ok_and(|r| r.as_ref().is_some_and(|(v, _)| *v == version));
-        if !self.begin(if have { UpdateStatus::Installing { version } } else { downloading(&version) }) {
+        if !self.begin(self.downloaded(&version)) {
             return Ok(self.state());
         }
         let ready = self.ready.lock().ok().and_then(|mut r| r.take()).filter(|(v, _)| *v == update.version);
@@ -998,7 +1043,11 @@ impl Updates {
     async fn download_and_install(&self, update: Update) {
         let version = update.version.clone();
         tracing::info!(%version, "update download starting");
-        self.set(UpdateStatus::Downloading { version: version.clone(), done: 0.0, total: None });
+        // Every way here has begun it; cancelled meanwhile, it ends.
+        if !self.set_if(is_downloading, UpdateStatus::Downloading { version: version.clone(), done: 0.0, total: None })
+        {
+            return;
+        }
         let mut done = 0usize;
         let mut sent = Instant::now();
         let bytes = update
@@ -1007,11 +1056,11 @@ impl Updates {
                     done += chunk;
                     if sent.elapsed() >= PROGRESS_EVERY {
                         sent = Instant::now();
-                        self.set(UpdateStatus::Downloading {
-                            version: version.clone(),
-                            done: done as f64,
-                            total: total.map(|t| t as f64),
-                        });
+                        let (done, total) = (done as f64, total.map(|t| t as f64));
+                        self.set_if(
+                            is_downloading,
+                            UpdateStatus::Downloading { version: version.clone(), done, total },
+                        );
                     }
                 },
                 || {},
@@ -1021,7 +1070,7 @@ impl Updates {
             Ok(bytes) => self.install_bytes(update, bytes, false).await,
             Err(e) => {
                 tracing::warn!(%version, "update download failed: {e}");
-                self.set(UpdateStatus::Failed { reason: failure(&e) });
+                self.set_if(is_downloading, UpdateStatus::Failed { reason: failure(&e) });
             }
         }
     }
@@ -1046,14 +1095,17 @@ impl Updates {
         .unwrap_or(false);
         if !free {
             tracing::warn!(%version, "a write to the keyboard did not finish; update not installed");
-            self.set(UpdateStatus::Failed { reason: UpdateFailure::KeyboardBusy });
+            self.set_if(is_downloading, UpdateStatus::Failed { reason: UpdateFailure::KeyboardBusy });
+            return;
+        }
+        if !self.set_if(is_downloading, UpdateStatus::Installing { version: version.clone() }) {
+            tracing::info!(%version, "cancelled; update not installed");
             return;
         }
         let hidden = !self.app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false));
         let note = RestartNote { version: version.clone(), hidden, by_itself, at_ms: now_ms() };
         self.change(|s| s.restart = Some(note));
         tracing::info!(%version, bytes = bytes.len(), hidden, by_itself, "installing the update");
-        self.set(UpdateStatus::Installing { version: version.clone() });
         if let Err(e) = update.install(bytes) {
             tracing::warn!(%version, "update not installed: {e}");
             self.change(|s| s.restart = None);
@@ -1068,7 +1120,7 @@ impl Updates {
                 task.abort();
             }
             tracing::info!("update download cancelled");
-            self.set(self.known().unwrap_or(UpdateStatus::Idle));
+            self.set_if(is_downloading, self.known().unwrap_or(UpdateStatus::Idle));
         }
         self.state()
     }
@@ -1172,6 +1224,16 @@ mod tests {
         assert!(s.tells("1.4.4", t + 30.0 * DAY_MS));
         s.told("1.4.4", t + 30.0 * DAY_MS);
         assert!(!s.reminded && !s.tells("1.4.4", t + 31.0 * DAY_MS));
+        // "Later", or a look by hand, moves the reminder and doesn't use it.
+        s.knows("1.4.4", t + 32.0 * DAY_MS);
+        assert!(!s.tells("1.4.4", t + 34.0 * DAY_MS));
+        assert!(s.tells("1.4.4", t + 35.0 * DAY_MS));
+        // Never notified, only said "Later": the reminder is the one there is.
+        let mut later = Stored::default();
+        later.knows("1.4.4", t);
+        assert!(later.tells("1.4.4", t + 3.0 * DAY_MS));
+        later.told("1.4.4", t + 3.0 * DAY_MS);
+        assert!(!later.tells("1.4.4", t + 9.0 * DAY_MS));
         // Told by a version that didn't note when: no reminder out of the blue.
         let old = Stored { notified: Some("1.4.3".into()), ..Stored::default() };
         assert!(!old.tells("1.4.3", t));

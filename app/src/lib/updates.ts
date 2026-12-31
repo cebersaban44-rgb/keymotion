@@ -169,14 +169,17 @@ export function startUpdates(): () => void {
   const onState = (s: UpdateState) => {
     if (!stopped) useUpdates.setState((u) => ({ state: s, dialog: dialogStays(u.dialog, s.status) }));
   };
-  const first = () =>
-    getState().then(
+  const first = async () => {
+    // A run stopped meanwhile leaves the question to the next.
+    if (stopped) return;
+    await getState().then(
       (s) => {
         onState(s);
         if (!stopped && s.asked) useUpdates.setState({ dialog: dialogStays(true, s.status) });
       },
       (e) => console.error("update state", e),
     );
+  };
   if (devMock) {
     void first();
     mock.emit = onState;
