@@ -20,6 +20,7 @@ import { nameOf, useHiddenBy } from "../components/nowkeys/useNow";
 import { OWN_COLORS, heatRgb, rgbCss, useGauges, watchGauges } from "../lib/gauges";
 import { percent, useT, type MessageKey } from "../lib/i18n";
 import { hasFRow, singleKey } from "../lib/keyRows";
+import { RowsNote } from "../components/RowsNote";
 import { fromHex, toHex } from "../lib/pomodoroLights";
 import { useApp } from "../lib/store";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
@@ -119,6 +120,7 @@ export function Gauges({ kb }: { kb: KeyboardInfo }) {
                     : undefined
                 }
               />
+              <RowsNote geometry={geometry} />
             </div>
           )}
           <div className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-x-6 gap-y-4" data-gauges-readings>
