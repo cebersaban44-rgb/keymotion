@@ -44,18 +44,23 @@
 //! * Whether a file `keymotion-cli` is asked to read stays on this computer
 //!   ([`local`]): what a drive letter stands for, what kind of link a
 //!   folder is, without following it or reaching the network.
+//! * Presses of the keys that stand for something the app does
+//!   ([`action_keys`]): the raw reports of the media keys only, never of
+//!   the keys that type; and opening what such a key is for ([`launch`]).
 //!
 //! Types holding COM or PDH handles are not `Send`: make them on the thread
 //! that uses them.
 
 #![allow(unsafe_code)]
 
+pub mod action_keys;
 pub mod appid;
 pub mod copies;
 pub mod foreground;
 pub mod games;
 pub mod held;
 pub mod icon;
+pub mod launch;
 pub mod layout;
 pub mod local;
 pub mod loopback;
@@ -133,6 +138,12 @@ pub fn idle_ms() -> Option<u64> {
 /// doesn't say.
 pub fn notices_welcome() -> bool {
     sys::notification_state().is_none_or(welcome)
+}
+
+/// Nobody can be at the desktop: it is locked, a screen saver is on it, or
+/// another user is signed in in front. `false` when Windows doesn't say.
+pub fn nobody_there() -> bool {
+    sys::notification_state() == Some(1)
 }
 
 /// The `QUNS_…` states a notification waits for the end of: 1 nobody

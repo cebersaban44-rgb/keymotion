@@ -261,7 +261,9 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
       const saved = await importProfile(await file.arrayBuffer());
       // The profile's picture went into the library.
       useScreen.getState().load(kb.recordId).catch(console.error);
-      return { ok: true, text: t("prof.import.done", { name: saved.name }) };
+      // What its keys started stayed on the computer it is from.
+      const actions = saved.actionKeys > 0 ? ` ${t("act.import.profile", { count: saved.actionKeys })}` : "";
+      return { ok: true, text: t("prof.import.done", { name: saved.name }) + actions };
     });
   };
 

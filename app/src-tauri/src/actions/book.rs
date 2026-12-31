@@ -1,0 +1,673 @@
+//! What each action key does, as kept in `actions.json`:
+//!
+//! ```text
+//! {
+//!   "version": 1,
+//!   "last": 1,                      // the slot given last
+//!   "actions": [
+//!     { "slot": 0, "name": "Spotify", "on": true, "way": "code",
+//!       "do": { "kind": "app", "id": "Spotify…" } },
+//!     { "slot": 1, "name": "youtube.com", "on": true, "way": "code",
+//!       "do": { "kind": "web", "url": "https://youtube.com" } }
+//!   ]
+//! }
+//! ```
+//!
+//! The keyboard only knows the slot: a key with action 0 sends media code
+//! 0x1D0 (`kb_winsys::action_keys`), an ordinary media key to `keymap.json`,
+//! profiles, backups and every earlier version. So the file belongs to this
+//! computer, not to a keyboard: one action can be on several keys and
+//! keyboards.
+//!
+//! Kinds: `app` (a Start menu program), `path` (a file or folder), `web`,
+//! `focus` (the focus timer). An entry this version can't read (a kind or a
+//! way a later one added) is kept as it is and never run; its slot stays
+//! taken.
+
+use crate::settings;
+use kb_winsys::action_keys::{code_of, slot_of, SLOTS};
+use kb_winsys::launch;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::path::Path;
+use ts_rs::TS;
+
+pub const FILE: &str = "actions.json";
+const VERSION: u32 = 1;
+/// Longest name, in characters.
+pub const NAME_MAX: usize = 60;
+/// Longest address and path.
+const URL_MAX: usize = 2_000;
+const PATH_MAX: usize = 1_000;
+
+/// Errors the UI words itself.
+pub const ERR_UNKNOWN: &str = "no such action";
+pub const ERR_FULL: &str = "no room for another action";
+pub const ERR_NAME: &str = "action name";
+pub const ERR_WEB: &str = "action address";
+pub const ERR_PATH: &str = "action path";
+/// Followed by the ending (`action file type: .bat`).
+pub const ERR_TYPE: &str = "action file type:";
+
+/// How a press of the key reaches the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Way {
+    /// The key sends the slot's media code.
+    Code,
+    /// The key sends a rarely used shortcut the app registers with Windows,
+    /// for a keyboard whose codes don't arrive. Not built yet.
+    Shortcut,
+}
+
+/// The way a new action gets: the one switch between the two until the
+/// measurement on a real keyboard has decided (`kb measure`;
+/// keymotion-notes: surum-1-4-3/03-tus-eylemleri.md §8).
+pub const WAY: Way = Way::Code;
+
+/// What a key does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+#[ts(export)]
+pub enum ActionJob {
+    /// Open a program of the Start menu, by Windows' id of it.
+    App { id: String },
+    /// Open a file, or a folder (`folder`; the backend looks which it is).
+    Path {
+        path: String,
+        #[serde(default)]
+        folder: bool,
+    },
+    /// Open a web page.
+    Web { url: String },
+    /// Start the focus timer, or pause it.
+    Focus,
+    // Typing the user's text comes here as `Text`, sealed for this Windows
+    // user like the calendar addresses (`kb_winsys::secret`).
+}
+
+impl ActionJob {
+    /// For the log, which never holds what is opened.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::App { .. } => "app",
+            Self::Path { .. } => "path",
+            Self::Web { .. } => "web",
+            Self::Focus => "focus",
+        }
+    }
+
+    /// In the form it is kept in, or what is wrong with it. Looks at the
+    /// words only, never at the disk: they may name another computer
+    /// (`\\server\…`) and come from someone else's file.
+    pub fn checked(self) -> Result<Self, String> {
+        match self {
+            Self::App { id } if id.trim().is_empty() || id.chars().count() > 512 => Err(ERR_UNKNOWN.into()),
+            Self::Web { url } => Ok(Self::Web { url: web_address(&url).ok_or(ERR_WEB)? }),
+            Self::Path { path, folder } => {
+                if path.chars().count() > PATH_MAX || !launch::plain_path(Path::new(&path)) {
+                    return Err(ERR_PATH.into());
+                }
+                // A folder may be named anything (`next.js`). What it says
+                // to be is looked at again when it is opened.
+                match launch::blocked_type(Path::new(&path)).filter(|_| !folder) {
+                    Some(ending) => Err(format!("{ERR_TYPE} {ending}").trim_end().into()),
+                    None => Ok(Self::Path { path, folder }),
+                }
+            }
+            job => Ok(job),
+        }
+    }
+
+    /// What the user just chose, with a look at whether it is a folder.
+    fn chosen(self) -> Result<Self, String> {
+        match self {
+            Self::Path { path, .. } if launch::plain_path(Path::new(&path)) => {
+                let folder = Path::new(&path).is_dir();
+                Self::Path { path, folder }.checked()
+            }
+            job => job.checked(),
+        }
+    }
+}
+
+/// `text` as a web address: `youtube.com` gets its `https://`. Only
+/// `http(s)`, with a host that has a dot, no name or password in it.
+pub fn web_address(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.chars().count() > URL_MAX || text.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"') {
+        return None;
+    }
+    let (scheme, rest) = match text.split_once("://") {
+        None => ("https", text),
+        Some((s, rest)) if s.eq_ignore_ascii_case("https") => ("https", rest),
+        Some((s, rest)) if s.eq_ignore_ascii_case("http") => ("http", rest),
+        Some(_) => return None,
+    };
+    let host = rest.split(['/', '?', '#']).next()?;
+    let name = host.split(':').next()?;
+    let whole = name.contains('.') && name.split('.').all(|part| !part.is_empty());
+    (whole && !host.contains(['@', '\\'])).then(|| format!("{scheme}://{rest}"))
+}
+
+/// One action.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Action {
+    pub slot: u8,
+    /// What the UI calls it: the program's, file's or site's name.
+    pub name: String,
+    pub on: bool,
+    pub way: Way,
+    #[serde(rename = "do")]
+    pub job: ActionJob,
+}
+
+impl Action {
+    /// As it may be kept; `None` for what no version writes.
+    fn checked(self) -> Option<Self> {
+        let name = clean_name(&self.name)?;
+        (self.slot < SLOTS).then_some(())?;
+        Some(Self { name, job: self.job.checked().ok()?, ..self })
+    }
+}
+
+pub fn clean_name(name: &str) -> Option<String> {
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let name: String = name.trim().chars().take(NAME_MAX).collect();
+    (!name.is_empty()).then_some(name)
+}
+
+/// An entry of the file.
+#[derive(Debug, Clone, PartialEq)]
+enum Entry {
+    Known(Action),
+    /// From a later version (or damaged): kept, never run.
+    Other(Value),
+}
+
+impl Entry {
+    fn read(v: Value) -> Self {
+        serde_json::from_value::<Action>(v.clone()).ok().and_then(Action::checked).map_or(Self::Other(v), Self::Known)
+    }
+
+    fn slot(&self) -> Option<u8> {
+        match self {
+            Self::Known(a) => Some(a.slot),
+            Self::Other(v) => v.get("slot")?.as_u64().and_then(|n| u8::try_from(n).ok()).filter(|n| *n < SLOTS),
+        }
+    }
+
+    fn value(&self) -> Value {
+        match self {
+            Self::Known(a) => serde_json::to_value(a).unwrap_or_default(),
+            Self::Other(v) => v.clone(),
+        }
+    }
+}
+
+/// The actions in a backup file, as they are kept here.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ActionsBackup {
+    pub actions: Vec<Value>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Stored {
+    last: Option<u8>,
+    actions: Vec<Value>,
+}
+
+/// Every action of this computer, by slot.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Book {
+    entries: Vec<Entry>,
+    last: Option<u8>,
+}
+
+/// Where the actions of a backup went: its slot → this computer's, `None`
+/// for one that is not here.
+pub type SlotMap = BTreeMap<u8, Option<u8>>;
+
+/// What came of a backup's actions.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Merged {
+    pub slots: SlotMap,
+    /// New here, and turned off.
+    pub added: u32,
+}
+
+impl ActionsBackup {
+    /// How many this version can take over.
+    pub fn known(&self) -> usize {
+        Book::from_values(self.actions.clone(), None).actions().count()
+    }
+}
+
+impl Book {
+    pub fn load(dir: &Path) -> Self {
+        let stored: Stored = settings::load(dir, FILE, VERSION).unwrap_or_default();
+        Self::from_values(stored.actions, stored.last)
+    }
+
+    pub fn save(&self, dir: &Path) -> io::Result<()> {
+        settings::save(dir, FILE, VERSION, Stored { last: self.last, actions: self.values() })
+    }
+
+    /// One entry per slot; a second one for a slot is left out.
+    fn from_values(values: Vec<Value>, last: Option<u8>) -> Self {
+        let mut taken = BTreeSet::new();
+        let mut entries: Vec<Entry> = values.into_iter().map(Entry::read).collect();
+        entries.retain(|e| e.slot().is_none_or(|s| taken.insert(s)));
+        entries.sort_by_key(|e| e.slot().unwrap_or(u8::MAX));
+        Self { entries, last: last.filter(|s| *s < SLOTS) }
+    }
+
+    /// The entries as the file and a backup have them.
+    pub fn values(&self) -> Vec<Value> {
+        self.entries.iter().map(Entry::value).collect()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn actions(&self) -> impl Iterator<Item = &Action> {
+        self.entries.iter().filter_map(|e| match e {
+            Entry::Known(a) => Some(a),
+            Entry::Other(_) => None,
+        })
+    }
+
+    /// Slots of entries this version can't read, with the name in them.
+    pub fn others(&self) -> impl Iterator<Item = (u8, String)> + '_ {
+        self.entries.iter().filter_map(|e| match e {
+            Entry::Known(_) => None,
+            Entry::Other(v) => {
+                Some((e.slot()?, v.get("name").and_then(Value::as_str).and_then(clean_name).unwrap_or_default()))
+            }
+        })
+    }
+
+    pub fn get(&self, slot: u8) -> Option<&Action> {
+        self.actions().find(|a| a.slot == slot)
+    }
+
+    /// Some key can start something: the only time anything is listened to.
+    pub fn any_on(&self) -> bool {
+        self.actions().any(|a| a.on)
+    }
+
+    /// A slot for a new action. `on_keys`: slots that keys still send
+    /// (the keymap records of every keyboard, the profiles), so a new action
+    /// never lands on a key that was set to a deleted one. Slots are given
+    /// in turn, the one freed last comes back last. With every other slot on
+    /// some key, one of those is given all the same.
+    fn free_slot(&self, on_keys: &BTreeSet<u8>) -> Option<u8> {
+        let taken: BTreeSet<u8> = self.entries.iter().filter_map(Entry::slot).collect();
+        let from = self.last.map_or(0, |l| l + 1);
+        let mut free = (0..SLOTS).map(|n| (from + n) % SLOTS).filter(|s| !taken.contains(s));
+        free.clone().find(|s| !on_keys.contains(s)).or_else(|| free.next())
+    }
+
+    /// Add an action, or change the one in `slot`. The slot it has.
+    pub fn put(&mut self, slot: Option<u8>, name: &str, job: ActionJob, on_keys: &BTreeSet<u8>) -> Result<u8, String> {
+        let name = clean_name(name).ok_or(ERR_NAME)?;
+        let job = job.chosen()?;
+        if let Some(slot) = slot {
+            let known = self.entries.iter_mut().find_map(|e| match e {
+                Entry::Known(a) if a.slot == slot => Some(a),
+                _ => None,
+            });
+            let action = known.ok_or(ERR_UNKNOWN)?;
+            action.name = name;
+            action.job = job;
+            return Ok(slot);
+        }
+        let slot = self.free_slot(on_keys).ok_or(ERR_FULL)?;
+        self.add(Action { slot, name, on: true, way: WAY, job });
+        self.last = Some(slot);
+        Ok(slot)
+    }
+
+    fn add(&mut self, a: Action) {
+        self.entries.push(Entry::Known(a));
+        self.entries.sort_by_key(|e| e.slot().unwrap_or(u8::MAX));
+    }
+
+    pub fn set_on(&mut self, slot: u8, on: bool) -> Result<(), String> {
+        for e in &mut self.entries {
+            if let Entry::Known(a) = e {
+                if a.slot == slot {
+                    a.on = on;
+                    return Ok(());
+                }
+            }
+        }
+        Err(ERR_UNKNOWN.into())
+    }
+
+    pub fn remove(&mut self, slot: u8) -> Result<(), String> {
+        let before = self.entries.len();
+        self.entries.retain(|e| e.slot() != Some(slot));
+        if self.entries.len() == before {
+            return Err(ERR_UNKNOWN.into());
+        }
+        Ok(())
+    }
+
+    /// Which of a backup's actions this computer has already, without
+    /// taking any over: for a backup whose keys are restored but not its
+    /// actions.
+    pub fn same_as(&self, backup: &ActionsBackup) -> Merged {
+        let theirs = Self::from_values(backup.actions.clone(), None);
+        Merged { slots: theirs.entries.iter().filter_map(|e| Some((e.slot()?, self.same(e)))).collect(), added: 0 }
+    }
+
+    /// The slot of the entry here that does what `e` does.
+    fn same(&self, e: &Entry) -> Option<u8> {
+        let same = |own: &Entry| match (own, e) {
+            (Entry::Known(a), Entry::Known(b)) => a.job == b.job && a.way == b.way,
+            (Entry::Other(a), Entry::Other(b)) => a == b,
+            _ => false,
+        };
+        // The same slot first: two keys may do the same thing.
+        let mut all: Vec<&Entry> = self.entries.iter().filter(|own| same(own)).collect();
+        all.sort_by_key(|own| own.slot() != e.slot());
+        all.first().and_then(|own| own.slot())
+    }
+
+    /// Take over a backup's actions. One this computer has already stays as
+    /// it is here. Every other comes turned off: the file may be someone
+    /// else's, and each one opens something. Its slot is kept when it is
+    /// free, else it gets another. What did not come: `None` in the map.
+    pub fn merge(&mut self, backup: &ActionsBackup, on_keys: &BTreeSet<u8>) -> Merged {
+        let mut out = Merged::default();
+        for e in Self::from_values(backup.actions.clone(), None).entries {
+            let Some(theirs) = e.slot() else { continue };
+            if let Some(own) = self.same(&e) {
+                out.slots.insert(theirs, Some(own));
+                continue;
+            }
+            // A kind this version doesn't know can't be shown or turned
+            // off, so it can't be taken from a file either.
+            let Entry::Known(a) = e else {
+                out.slots.insert(theirs, None);
+                continue;
+            };
+            let taken = self.entries.iter().any(|own| own.slot() == Some(theirs));
+            let slot = if taken { self.free_slot(on_keys) } else { Some(theirs) };
+            if let Some(slot) = slot {
+                self.add(Action { slot, on: false, ..a });
+                self.last = Some(slot);
+                out.added += 1;
+            }
+            out.slots.insert(theirs, slot);
+        }
+        out
+    }
+}
+
+// ------------------------------------------------------------------ keys in a keymap
+
+/// The slot a keymap entry (8 hex digits, `03d00100`) stands for.
+pub fn slot_in(entry: &str) -> Option<u8> {
+    let v = u32::from_str_radix(entry, 16).ok().filter(|_| entry.len() == 8)?;
+    match v.to_be_bytes() {
+        [0x03, lo, hi, 0] => slot_of(u16::from_le_bytes([lo, hi])),
+        _ => None,
+    }
+}
+
+fn entry_of(slot: u8) -> Option<String> {
+    let [lo, hi] = code_of(slot)?.to_le_bytes();
+    Some(format!("03{lo:02x}{hi:02x}00"))
+}
+
+/// Give the keys of one layer (LED → entry) the slots of this computer:
+/// `to(slot)` is where an action went, `None` for one that is not here,
+/// whose keys go back to their default. How many did.
+pub fn move_slots(layer: &mut BTreeMap<String, String>, to: impl Fn(u8) -> Option<u8>) -> u32 {
+    let mut dropped = 0;
+    layer.retain(|_, entry| {
+        let Some(slot) = slot_in(entry) else { return true };
+        match to(slot).and_then(entry_of) {
+            Some(new) => {
+                *entry = new;
+                true
+            }
+            None => {
+                dropped += 1;
+                false
+            }
+        }
+    });
+    dropped
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn web(url: &str) -> ActionJob {
+        ActionJob::Web { url: url.into() }
+    }
+
+    fn none() -> BTreeSet<u8> {
+        BTreeSet::new()
+    }
+
+    struct Temp(std::path::PathBuf);
+
+    impl Temp {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("keymotion-actions-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn addresses_are_completed_and_checked() {
+        for (typed, kept) in [
+            ("youtube.com", "https://youtube.com"),
+            (" https://a.b/c?d=e#f ", "https://a.b/c?d=e#f"),
+            ("HTTP://Example.com:8080/x", "http://Example.com:8080/x"),
+            ("çiçek.com.tr", "https://çiçek.com.tr"),
+            ("a.b/x@y", "https://a.b/x@y"),
+        ] {
+            assert_eq!(web_address(typed).as_deref(), Some(kept), "{typed}");
+        }
+        for bad in [
+            "",
+            "youtube",
+            "you tube.com",
+            "file:///C:/x.exe",
+            "javascript:alert(1)",
+            "steam://run/1",
+            "ms-settings:x",
+            "https://",
+            "https://.com",
+            "https://a..b",
+            "https://bank.com@evil.com/",
+            "https://a.b\\c",
+            "a.b/\"x",
+            r"C:\Windows\x.exe",
+            "https://a.b/x\ny",
+        ] {
+            assert_eq!(web_address(bad), None, "{bad:?}");
+        }
+        assert!(web_address(&format!("a.b/{}", "x".repeat(2_000))).is_none());
+    }
+
+    #[test]
+    fn an_action_keeps_its_slot_and_slots_go_round() {
+        let mut book = Book::default();
+        assert_eq!(book.put(None, "  Site  ", web("a.b"), &none()), Ok(0));
+        assert_eq!(book.put(None, "Timer", ActionJob::Focus, &none()), Ok(1));
+        assert_eq!(book.get(0).unwrap().name, "Site");
+        assert_eq!(book.put(Some(0), "Other", web("c.d"), &none()), Ok(0));
+        assert_eq!(book.get(0).unwrap().job, web("https://c.d"));
+        assert_eq!(book.put(Some(9), "x", ActionJob::Focus, &none()), Err(ERR_UNKNOWN.into()));
+        assert_eq!(book.put(None, " \n", ActionJob::Focus, &none()), Err(ERR_NAME.into()));
+        assert_eq!(book.put(None, "x", web("nope"), &none()), Err(ERR_WEB.into()));
+        // The slot of a deleted action is not the next one's: a key of a
+        // keyboard that isn't connected may still send it.
+        book.remove(1).unwrap();
+        assert_eq!(book.put(None, "New", ActionJob::Focus, &none()), Ok(2));
+        assert_eq!(book.put(None, "New", ActionJob::Focus, &BTreeSet::from([3, 4])), Ok(5));
+        for _ in 0..29 {
+            let _ = book.put(None, "More", ActionJob::Focus, &BTreeSet::from([1]));
+        }
+        assert_eq!(book.actions().count(), 32, "in the end every slot is given");
+        assert_eq!(book.put(None, "x", ActionJob::Focus, &none()), Err(ERR_FULL.into()));
+    }
+
+    #[test]
+    fn it_reads_back_and_keeps_what_it_cannot_read() {
+        let t = Temp::new("file");
+        assert!(Book::load(&t.0).is_empty());
+        let mut book = Book::default();
+        book.put(None, "Spotify", ActionJob::App { id: "Spotify.App!Spotify".into() }, &none()).unwrap();
+        book.set_on(0, false).unwrap();
+        book.save(&t.0).unwrap();
+        assert_eq!(Book::load(&t.0), book);
+
+        // A later version's kind and way, and something broken.
+        let text = json!({ "version": 1, "last": 7, "actions": [
+            { "slot": 3, "name": "Sign", "on": true, "way": "code", "do": { "kind": "text", "sealed": "AAAA" } },
+            { "slot": 4, "name": "Way", "on": true, "way": "radio", "do": { "kind": "focus" } },
+            { "slot": 5, "name": "Script", "on": true, "way": "code", "do": { "kind": "path", "path": "C:\\x.bat" } },
+            { "slot": 5, "name": "Second", "on": true, "way": "code", "do": { "kind": "focus" } },
+            { "slot": 6, "name": "Timer", "on": true, "way": "code", "do": { "kind": "focus" }, "later": 1 },
+            "?"
+        ] });
+        std::fs::write(t.0.join(FILE), text.to_string()).unwrap();
+        let mut book = Book::load(&t.0);
+        assert_eq!(book.actions().map(|a| a.slot).collect::<Vec<_>>(), [6]);
+        assert_eq!(
+            book.others().map(|(s, n)| (s, n)).collect::<Vec<_>>(),
+            [(3, "Sign".to_string()), (4, "Way".into()), (5, "Script".into())]
+        );
+        assert!(book.get(3).is_none(), "never run");
+        // A new one takes no slot of theirs, and a save keeps them whole.
+        assert_eq!(book.put(None, "New", ActionJob::Focus, &none()), Ok(8));
+        book.save(&t.0).unwrap();
+        let kept: Value = serde_json::from_str(&std::fs::read_to_string(t.0.join(FILE)).unwrap()).unwrap();
+        for i in 0..3 {
+            assert_eq!(kept["actions"][i], text["actions"][i]);
+        }
+        assert!(kept["actions"].as_array().unwrap().contains(&json!("?")));
+        // Theirs can be deleted.
+        book.remove(3).unwrap();
+        assert_eq!(book.others().count(), 2);
+    }
+
+    /// What a file says is checked like what the user types: it may have
+    /// been edited or come from someone else.
+    #[test]
+    fn a_file_cannot_smuggle_anything_in() {
+        for job in [
+            json!({ "kind": "path", "path": "C:\\a.ps1" }),
+            json!({ "kind": "path", "path": "C:\\tool" }),
+            json!({ "kind": "path", "path": "a.exe" }),
+            json!({ "kind": "path", "path": "\\\\?\\C:\\a.exe" }),
+            json!({ "kind": "web", "url": "file:///C:/a.exe" }),
+            json!({ "kind": "web", "url": "steam://run/1" }),
+            json!({ "kind": "app", "id": "" }),
+            json!({ "kind": "run", "command": "x" }),
+        ] {
+            let v = json!({ "slot": 0, "name": "x", "on": true, "way": "code", "do": job });
+            assert_eq!(Book::from_values(vec![v.clone()], None).actions().count(), 0, "{v}");
+        }
+        let far = json!({ "slot": 32, "name": "x", "on": true, "way": "code", "do": { "kind": "focus" } });
+        assert_eq!(Book::from_values(vec![far], None).actions().count(), 0);
+    }
+
+    #[test]
+    fn a_folder_may_have_any_name() {
+        let t = Temp::new("folder");
+        let folder = t.0.join("next.js");
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.to_string_lossy().into_owned();
+        let mut book = Book::default();
+        // The UI's word for it is not taken: it is looked at.
+        book.put(None, "next.js", ActionJob::Path { path: path.clone(), folder: false }, &none()).unwrap();
+        assert_eq!(book.get(0).unwrap().job, ActionJob::Path { path, folder: true });
+        let script = t.0.join("a.js");
+        std::fs::write(&script, "").unwrap();
+        let path = script.to_string_lossy().into_owned();
+        let e = book.put(None, "a", ActionJob::Path { path, folder: true }, &none());
+        assert_eq!(e, Err("action file type: .js".into()));
+    }
+
+    #[test]
+    fn a_backups_actions_come_turned_off() {
+        let mut own = Book::default();
+        own.put(None, "Site", web("a.b"), &none()).unwrap();
+        own.put(None, "Timer", ActionJob::Focus, &none()).unwrap();
+        // The other computer: the timer in slot 0, a page of its own in 1
+        // (taken here), one in 9, and a kind of a later version.
+        let mut theirs = Book::default();
+        theirs.put(None, "Focus", ActionJob::Focus, &none()).unwrap();
+        theirs.put(None, "Theirs", web("evil.example"), &none()).unwrap();
+        theirs.add(Action { slot: 9, name: "Far".into(), on: true, way: Way::Code, job: web("https://far.example") });
+        let mut backup = ActionsBackup { actions: theirs.values() };
+        backup.actions.push(json!({ "slot": 12, "name": "T", "on": true, "way": "code", "do": { "kind": "text" } }));
+
+        let only_known = own.same_as(&backup);
+        assert_eq!(only_known.slots, SlotMap::from([(0, Some(1)), (1, None), (9, None), (12, None)]));
+        assert_eq!(backup.known(), 3);
+
+        let came = own.merge(&backup, &none());
+        assert_eq!(came.slots, SlotMap::from([(0, Some(1)), (1, Some(2)), (9, Some(9)), (12, None)]));
+        assert_eq!(came.added, 2);
+        assert_eq!(
+            own.actions().map(|a| (a.slot, a.on)).collect::<Vec<_>>(),
+            [(0, true), (1, true), (2, false), (9, false)]
+        );
+        assert_eq!(own.get(2).unwrap().job, web("https://evil.example"));
+        // The same file again brings nothing new, and turns nothing on.
+        let again = own.clone();
+        assert_eq!(own.merge(&backup, &none()).added, 0);
+        assert_eq!(own, again);
+    }
+
+    #[test]
+    fn ones_own_backup_leaves_everything_as_it_is() {
+        let mut own = Book::default();
+        own.put(None, "Site", web("a.b"), &none()).unwrap();
+        own.put(None, "Same site", web("a.b"), &none()).unwrap();
+        let before = own.clone();
+        let came = own.merge(&ActionsBackup { actions: before.values() }, &none());
+        assert_eq!(own, before);
+        assert_eq!(came, Merged { slots: SlotMap::from([(0, Some(0)), (1, Some(1))]), added: 0 }, "each to itself");
+    }
+
+    #[test]
+    fn keys_follow_their_action() {
+        assert_eq!((slot_in("03d00100"), slot_in("03ef0100")), (Some(0), Some(31)));
+        for other in ["03e90000", "03f00100", "02000400", "03d001", "", "zzzzzzzz"] {
+            assert_eq!(slot_in(other), None, "{other}");
+        }
+        let layer = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        };
+        let mut l = layer(&[("1", "03d00100"), ("2", "03d10100"), ("3", "03e90000"), ("4", "02080f00")]);
+        let dropped = move_slots(&mut l, |slot| (slot == 0).then_some(5));
+        assert_eq!(dropped, 1);
+        assert_eq!(l, layer(&[("1", "03d50100"), ("3", "03e90000"), ("4", "02080f00")]));
+    }
+}

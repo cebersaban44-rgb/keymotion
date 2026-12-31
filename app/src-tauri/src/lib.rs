@@ -10,6 +10,7 @@
 compile_error!("the keyboard simulator (feature `sim`) is for debug builds only");
 
 mod aa;
+mod actions;
 mod agent;
 mod autoprofile;
 mod backup;
@@ -59,6 +60,9 @@ mod updates;
 mod usage;
 mod zones;
 
+use actions::book::ActionJob;
+use actions::rules::ActionOutcome;
+use actions::{ActionsHandle, ActionsState, InstalledApp};
 use agent::AgentHandle;
 use backup::{BackupExported, BackupImported, BackupSection, BackupSummary, PendingImport};
 use calendar::CalendarHandle;
@@ -82,7 +86,7 @@ use live::LiveHandle;
 use music::MusicHandle;
 use now_playing::NowPlaying;
 use pomodoro::{PomodoroAction, PomodoroHandle};
-use profiles::{PartLoaded, ProfilePart, ProfileParts, ProfileSaved, ProfileStore, ProfilesState};
+use profiles::{PartLoaded, ProfileImported, ProfilePart, ProfileParts, ProfileSaved, ProfileStore, ProfilesState};
 use reminders::RemindersHandle;
 use screen_lib::ScreenLibrary;
 use std::path::{Path, PathBuf};
@@ -1679,6 +1683,62 @@ fn sim_radio(device: Device<'_>, cable: bool, bluetooth: Option<bool>) -> Result
     Err("only in the keyboard simulator".into())
 }
 
+type Actions<'a> = State<'a, Arc<ActionsHandle>>;
+
+/// Run `f` with the key actions, off the UI thread: it may write the file,
+/// look at the disk or open something.
+async fn with_actions<T: Send + 'static>(
+    actions: Actions<'_>,
+    f: impl FnOnce(&ActionsHandle) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let handle = actions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || f(&handle)).await.map_err(|e| e.to_string())?
+}
+
+/// What keys do on this computer (`actions-changed` events report updates).
+#[tauri::command]
+async fn actions_state(actions: Actions<'_>) -> Result<ActionsState, String> {
+    with_actions(actions, ActionsHandle::state).await
+}
+
+/// Add an action (`slot` null) or change one. Its slot; the key gets the
+/// media code the state has for it.
+#[tauri::command]
+async fn actions_save(actions: Actions<'_>, slot: Option<u8>, name: String, job: ActionJob) -> Result<u8, String> {
+    with_actions(actions, move |a| a.save(slot, &name, job)).await
+}
+
+#[tauri::command]
+async fn actions_set_on(actions: Actions<'_>, slot: u8, on: bool) -> Result<(), String> {
+    with_actions(actions, move |a| a.set_on(slot, on)).await
+}
+
+#[tauri::command]
+async fn actions_remove(actions: Actions<'_>, slot: u8) -> Result<(), String> {
+    with_actions(actions, move |a| a.remove(slot)).await
+}
+
+/// Do it now, as a press of its key would.
+#[tauri::command]
+async fn actions_try(actions: Actions<'_>, slot: u8) -> Result<ActionOutcome, String> {
+    with_actions(actions, move |a| a.run_now(slot)).await
+}
+
+/// The programs of the Start menu, to choose from.
+#[tauri::command]
+async fn actions_apps(actions: Actions<'_>) -> Result<Vec<InstalledApp>, String> {
+    with_actions(actions, ActionsHandle::installed).await
+}
+
+/// The keyboard simulator only: a key with this action's code is pressed.
+#[tauri::command]
+async fn sim_action_press(actions: Actions<'_>, slot: u8) -> Result<ActionOutcome, String> {
+    if !simulated() {
+        return Err("only in the keyboard simulator".into());
+    }
+    with_actions(actions, move |a| a.pressed(slot).ok_or_else(|| actions::book::ERR_UNKNOWN.to_string())).await
+}
+
 /// Keyboard clock sync state (`clock-changed` events report updates).
 #[tauri::command]
 fn clock_status(device: Device<'_>) -> ClockStatus {
@@ -2332,7 +2392,7 @@ async fn profiles_export(
 /// Add the profile in a file (the body is its bytes). It is checked whole
 /// first; its screen picture goes into the library.
 #[tauri::command]
-async fn profiles_import(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<ProfileSaved, String> {
+async fn profiles_import(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<ProfileImported, String> {
     let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
         return Err("expected binary data".into());
     };
@@ -2342,6 +2402,7 @@ async fn profiles_import(app: AppHandle, request: tauri::ipc::Request<'_>) -> Re
     let data = data.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let imported = profiles::check_import(profiles::parse(&data)?)?;
+        let action_keys = imported.action_keys;
         drop(data);
         let mut profile = imported.profile;
         if let Some((name, kind, anim)) = imported.picture {
@@ -2352,9 +2413,9 @@ async fn profiles_import(app: AppHandle, request: tauri::ipc::Request<'_>) -> Re
         }
         let store = app.state::<Arc<Mutex<ProfileStore>>>();
         let p = lock_profiles(&store)?.add(profile, now_ms())?;
-        tracing::info!(parts = ?p.parts(), "profile imported");
+        tracing::info!(parts = ?p.parts(), action_keys, "profile imported");
         tray::refresh(&app);
-        Ok(ProfileSaved { id: p.id, name: p.name })
+        Ok(ProfileImported { id: p.id, name: p.name, action_keys })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2713,6 +2774,7 @@ pub fn run() {
             let calibration = config_dir.as_deref().map(settings::load_calibration).unwrap_or_default();
             let library = Arc::new(Mutex::new(ScreenLibrary::open(config_dir.as_deref())));
             app.manage(Arc::new(Mutex::new(ProfileStore::open(config_dir.as_deref()))));
+            let actions_dir = config_dir.clone();
             app.manage(Background::open(config_dir.clone()));
             // Before anything that has something to tell.
             app.manage(notices::Notices::spawn(app.handle().clone(), config_dir.clone()));
@@ -2810,6 +2872,8 @@ pub fn run() {
             app.manage(library);
             app.manage(device);
             app.manage(live);
+            // After what an action may need: the timer, the keymap records.
+            app.manage(ActionsHandle::spawn(app.handle().clone(), actions_dir));
             tray::start(app.handle())?;
             if std::env::args().any(|a| a == handoff::ARG_TAKE_STARTUP) {
                 take_startup(app.handle());
@@ -2842,6 +2906,13 @@ pub fn run() {
             keyboard_settings_state,
             write_keyboard_settings,
             sim_radio,
+            sim_action_press,
+            actions_state,
+            actions_save,
+            actions_set_on,
+            actions_remove,
+            actions_try,
+            actions_apps,
             usage_status,
             usage_set_choice,
             usage_card_shown,

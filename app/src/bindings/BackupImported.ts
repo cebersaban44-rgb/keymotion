@@ -16,4 +16,13 @@ failed: Array<BackupSection>,
  * Reminders, calendars, pictures or profiles left out (invalid, over a
  * limit, or a one-time reminder whose time has passed).
  */
-skipped: number, };
+skipped: number, 
+/**
+ * Actions of keys that came, turned off.
+ */
+actionsOff: number, 
+/**
+ * Keys (in the keymaps and profiles brought in) whose action is not on
+ * this computer: they are back to their default.
+ */
+actionKeys: number, };

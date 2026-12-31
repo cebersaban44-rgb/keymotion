@@ -348,6 +348,28 @@ export const SCENARIOS = [
       h.check(/Win \+ L/.test(drawn.label ?? "") && drawn.icon, `the drawing names it and shows its icon (${drawn.label})`);
       await tap('[role="radiogroup"] [data-value="keys"]');
       await tap('button[title="A"]');
+
+      // Keys that do something on this computer. The simulator opens nothing
+      // and listens to no real keyboard; a press comes from here.
+      const actions = () => h.invoke("actions_state");
+      const press = (slot) => h.invoke("sim_action_press", { slot });
+      h.check((await actions()).listening === "off", "with no action nothing listens");
+      const site = await h.invoke("actions_save", { slot: null, name: "Example", job: { kind: "web", url: "example.com" } });
+      let state = await actions();
+      h.check(state.actions[0]?.usage === 0x1d0 && state.actions[0].job.url === "https://example.com" && state.listening === "on", `a key can open a site (${JSON.stringify(state.actions[0])})`);
+      h.check((await press(site)) === "ran" && (await press(site)) === "too-soon", "a press runs it, a second one right after does not");
+      h.check((await press(31)) === "unknown", "a code without an action does nothing");
+      const refused2 = await h.invoke("actions_save", { slot: null, name: "x", job: { kind: "path", path: "C:\\x.bat", folder: false } }).then(() => "", String);
+      h.check(/action file type: \.bat/.test(refused2), `a script is refused (${refused2})`);
+      const timer = await h.invoke("actions_save", { slot: null, name: "Timer", job: { kind: "focus" } });
+      h.check((await press(timer)) === "ran" && (await h.invoke("pomodoro_state")).status === "running", "a key starts the focus timer");
+      await h.invoke("pomodoro_control", { action: "stop" });
+      await h.invoke("actions_set_on", { slot: site, on: false });
+      h.check((await press(site)) === "off", "one that is off does nothing");
+      await h.invoke("actions_remove", { slot: site });
+      await h.invoke("actions_remove", { slot: timer });
+      state = await actions();
+      h.check(state.actions.length === 0 && state.listening === "off", "and with the last one gone nothing listens again");
     },
   },
   {
