@@ -1612,7 +1612,7 @@ export const ru: Partial<Messages> = {
   "inbox.set.important": "Только важные",
   "inbox.set.off": "Выключено",
   "inbox.set.notice": "Уведомление Windows",
-  "inbox.set.notice.hint": "Для ответов и важных уведомлений.",
+  "inbox.set.notice.hint": "Для ответов, новостей о вашей клавиатуре и важных уведомлений.",
   "inbox.set.always": "Ответы на ваши отчёты, новости о поддерживаемых клавиатурах и важные уведомления приходят всегда.",
   "settings.reports": "Ваши отчёты",
   "settings.reports.hint": "Отчёты, отправленные с этого компьютера, и наши ответы.",
