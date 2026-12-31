@@ -625,6 +625,7 @@ export const zhCN: Partial<Messages> = {
   "light.factory": "默认",
   "light.settings": "设置",
   "light.color": "颜色",
+  "light.oneColor": "这把键盘的灯光只有一种颜色",
   "light.rainbow": "彩虹",
   "light.rainbow.desc": "颜色逐键变化",
   "light.color.rainbowNote": "开启彩虹时，效果使用自身的颜色。",

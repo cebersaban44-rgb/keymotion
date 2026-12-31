@@ -628,6 +628,7 @@ export const ru: Partial<Messages> = {
   "light.factory": "По умолчанию",
   "light.settings": "Настройки",
   "light.color": "Цвет",
+  "light.oneColor": "Подсветка этой клавиатуры одноцветная",
   "light.rainbow": "Радуга",
   "light.rainbow.desc": "Цвета меняются от клавиши к клавише",
   "light.color.rainbowNote": "Пока включена радуга, эффект использует собственные цвета.",

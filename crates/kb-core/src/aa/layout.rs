@@ -7,6 +7,7 @@
 
 use super::snapshot::Section;
 use kb_devices::{Capability, Model};
+use kb_protocol::aa::effect::{MAX_LEVEL, MIN_LEVEL};
 use kb_protocol::aa::keymap;
 use kb_protocol::sonix::keymap::FN_USAGE;
 
@@ -50,6 +51,8 @@ pub struct AaLayout {
     factory_base: Vec<u8>,
     /// Sections the keyboard may leave unanswered ([`Self::may_lack`]).
     may_lack: Vec<Section>,
+    /// USB ids whose levels stop below the family's ([`Self::level_max`]).
+    levels: Vec<(u16, u16, u8)>,
 }
 
 impl AaLayout {
@@ -99,7 +102,25 @@ impl AaLayout {
                 })
                 .collect(),
         };
-        Ok(Self { model: model.id.clone(), keys, led_to_aa, aa_to_led, fn_slot, indicators, factory_base, may_lack })
+        let levels = model.modes.iter().filter_map(|m| Some((m.vid, m.pid, m.level_max?))).collect();
+        Ok(Self {
+            model: model.id.clone(),
+            keys,
+            led_to_aa,
+            aa_to_led,
+            fn_slot,
+            indicators,
+            factory_base,
+            may_lack,
+            levels,
+        })
+    }
+
+    /// The highest brightness and speed to write on the model's keyboard
+    /// with these USB ids: its maker's own limit, else the family's.
+    pub fn level_max(&self, vid: u16, pid: u16) -> u8 {
+        let own = self.levels.iter().find(|l| (l.0, l.1) == (vid, pid)).map(|l| l.2);
+        own.unwrap_or(MAX_LEVEL).clamp(MIN_LEVEL, MAX_LEVEL)
     }
 
     /// Whether a keyboard of this model may leave `section` unanswered and

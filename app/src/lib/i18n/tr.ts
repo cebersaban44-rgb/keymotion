@@ -637,6 +637,7 @@ export const tr: Messages = {
   "light.factory": "Varsayılan",
   "light.settings": "Ayarlar",
   "light.color": "Renk",
+  "light.oneColor": "Bu klavyenin ışığı tek renk",
   "light.rainbow": "Gökkuşağı",
   "light.rainbow.desc": "Renkler tuştan tuşa değişir",
   "light.color.rainbowNote": "Gökkuşağı açıkken efekt kendi renklerini kullanır.",

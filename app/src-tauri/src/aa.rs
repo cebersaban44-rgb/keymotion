@@ -324,6 +324,11 @@ impl AaDriver {
         &self.target.record_id
     }
 
+    /// An effect as it goes to this keyboard ([`AaKeyboard::as_written`]).
+    pub fn as_written(&self, e: AaEffect) -> AaEffect {
+        self.kb.as_written(e)
+    }
+
     /// The effect the keyboard holds, from the last read or write.
     pub fn effect_now(&self) -> Option<EffectRead> {
         self.kb.current_effect()
@@ -518,7 +523,7 @@ impl AaDriver {
             self.note_seen_as(&dir, &now);
             return;
         };
-        let snapshot = with_app_effect(snap, app_effect);
+        let snapshot = with_app_effect(snap, app_effect.map(|e| self.kb.as_written(e)));
         let backup = backups::KeyboardBackup::new(&self.target, reason, snapshot);
         let saved = backups::save(&dir, &backup);
         match &saved {
@@ -1031,7 +1036,7 @@ impl AaDriver {
         let before = backups::KeyboardBackup::new(
             &self.target,
             backups::Reason::BeforeRestore,
-            with_app_effect(&now, app_effect),
+            with_app_effect(&now, app_effect.map(|e| self.kb.as_written(e))),
         );
         let file = backups::save(&dir, &before).map_err(|e| {
             Error::Refused(format!(

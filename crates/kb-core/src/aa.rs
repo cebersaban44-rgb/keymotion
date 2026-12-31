@@ -1264,6 +1264,7 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// up to [`effect::READS_AS_OFF`] (mode 128 reads back as 0); the
     /// colour does not read back.
     fn put_effect(&mut self, e: &AaEffect) -> Result<()> {
+        let e = &self.as_written(*e);
         let data = e.encode()?;
         self.write_block(cmd::SET_EFFECT, &data)?;
         self.written = Some(*e);
@@ -1289,6 +1290,13 @@ impl<P: OutputPort> AaKeyboard<P> {
             s.effect_color = read.color().map(Into::into);
         });
         Ok(())
+    }
+
+    /// `e` as it goes to this keyboard: brightness and speed no higher than
+    /// its maker's driver writes ([`AaLayout::level_max`]).
+    pub fn as_written(&self, e: AaEffect) -> AaEffect {
+        let most = self.layout.level_max(self.usb.vid, self.usb.pid);
+        AaEffect { brightness: e.brightness.min(most), speed: e.speed.min(most), ..e }
     }
 
     /// Store an effect given in the keyboard's own values. **Writes flash.**

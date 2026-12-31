@@ -645,6 +645,7 @@ export const en = {
   "light.factory": "Default",
   "light.settings": "Settings",
   "light.color": "Color",
+  "light.oneColor": "This keyboard's lights have one color",
   "light.rainbow": "Rainbow",
   "light.rainbow.desc": "The colors change from key to key",
   "light.color.rainbowNote": "While Rainbow is on, the effect uses its own colors.",

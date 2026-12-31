@@ -1423,7 +1423,7 @@ impl Core {
                     let stale = k.connection != Connection::Bluetooth || age_ms > 10.0 * 60_000.0;
                     json!({ "percent": b.percent, "read_at_ms": b.read_at_ms, "stale": stale })
                 });
-                let lights = k.connection == Connection::Usb && k.features.contains(&Feature::PerKeyRgb);
+                let lights = k.connection == Connection::Usb && k.live_lights();
                 json!({
                     "model": k.model_id,
                     "name": k.model_name,
@@ -1827,9 +1827,8 @@ impl Host for AppHost {
 
     fn cable(&self) -> Cable {
         let Ok(snap) = self.device.snapshot.lock() else { return Cable::None };
-        let usb = snap.keyboards.iter().find(|k| {
-            k.connection == Connection::Usb && k.has_command_channel && k.features.contains(&Feature::PerKeyRgb)
-        });
+        let usb =
+            snap.keyboards.iter().find(|k| k.connection == Connection::Usb && k.has_command_channel && k.live_lights());
         match usb {
             Some(k) => Cable::Usb(k.model_id.clone()),
             // A paired Bluetooth keyboard that is away is no keyboard here.

@@ -2779,6 +2779,32 @@ fn a_keyboard_sold_without_lights_still_takes_keys() {
 }
 
 #[test]
+fn levels_stop_where_the_keyboards_maker_stops() {
+    // An X87Pro (0C45:80A1): its maker's driver writes 1 to 4. The same name
+    // on 0C45:8802 takes 5.
+    let id = "board-x87pro-aa";
+    for (pid, most) in [(0x80A1, 4), (0x8802, 5)] {
+        let usb = UsbIdentity { pid, release: 0x0100, ..Sim::usb() };
+        let sim = Sim::listed(id, usb);
+        let mut k = listed(&sim, id, usb);
+        k.read_all().unwrap();
+        assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+        let full = EffectSettings { brightness: 5, speed: 5, ..red_breath() };
+        k.apply_effect(&full).unwrap();
+        let held = k.current_effect().unwrap();
+        assert_eq!((held.effect.brightness, held.effect.speed), (most, most), "{pid:04X}");
+        assert!(held.color_known, "read back as written");
+        k.apply_effect(&EffectSettings { brightness: 3, speed: 2, ..full }).unwrap();
+        assert_eq!((sim.state().effect[9], sim.state().effect[10]), (3, 2));
+        k.apply_per_key([(ENTER, [1, 2, 3])], 5).unwrap();
+        assert_eq!(sim.state().effect[9], most);
+        // What the app remembers as 5 is what this keyboard holds as 4.
+        let app = AaEffect::from_settings(&full).unwrap();
+        assert_eq!(k.as_written(app).brightness, most);
+    }
+}
+
+#[test]
 fn a_brand_s_own_vendor_id_is_the_keyboard_s() {
     // An AIM MAG68 (38A6:2760): the device information may name the USB
     // device's vendor or SONiX, nothing else.
