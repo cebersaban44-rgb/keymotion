@@ -53,7 +53,7 @@ use crate::dto::{
 };
 use kb_agent::protocol::{ClearArgs, HookArgs, LightArgs, ProgressArgs, SettingsSetArgs, SignalArgs};
 use kb_agent::values::duration_ms;
-use kb_agent::{AgentError, Command, ErrorCode, HookEvent, KeyGroup, KeySpec, SignalId, SignalName, SourceName};
+use kb_agent::{AgentError, Command, ErrorCode, HookEvent, KeySpec, SignalId, SignalName, SourceName};
 use kb_protocol::sonix::Rgb;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -611,7 +611,7 @@ impl Engine {
         let top_row = p.keys.is_none() && self.settings.progress.keys == AgentProgressKeys::FRow;
         let keys = p.keys.clone().unwrap_or_else(|| match self.settings.progress.keys {
             AgentProgressKeys::FRow => index.top_row(),
-            AgentProgressKeys::Numbers => KeySpec::parse(KeyGroup::Numbers.as_str()).unwrap_or_default(),
+            AgentProgressKeys::Numbers => index.number_row(),
         });
         let leds = index.resolve(&keys)?;
         let color = p.color.map(rgb).unwrap_or(self.settings.progress.color);
@@ -2301,7 +2301,10 @@ mod tests {
     fn a_keyboard_with_an_f_row_shows_progress_and_the_wave_there() {
         let mut seen = 0;
         for model in kb_devices::catalogue().unwrap() {
-            let Some(index) = KeyIndex::of(model).filter(|i| i.keys().iter().any(|k| k.id == "f1")) else { continue };
+            let whole = crate::rows::whole(model);
+            let Some(index) = KeyIndex::of(model).filter(|i| whole && i.keys().iter().any(|k| k.id == "f1")) else {
+                continue;
+            };
             seen += 1;
             let mut e = on();
             let mut s = *e.settings();
