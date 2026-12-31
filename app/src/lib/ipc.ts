@@ -18,6 +18,7 @@ import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { ReceiverLink } from "../bindings/ReceiverLink";
 import type { ThemePreference } from "../bindings/ThemePreference";
 import type { UiEnvironment } from "../bindings/UiEnvironment";
+import type { WindowsShortcut } from "../bindings/WindowsShortcut";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { EffectInfo } from "../bindings/EffectInfo";
 import type { EffectRequest } from "../bindings/EffectRequest";
@@ -72,6 +73,7 @@ import ak980Geometry from "../bindings/geometry-ajazz-ak980-pro.json";
 import f75Geometry from "../bindings/geometry-aula-f75-max.json";
 import v2ProGeometry from "../bindings/geometry-ajazz-ak980-v2-pro.json";
 import mockKeymapCatalog from "../bindings/keymap-catalog.json";
+import mockWindowsShortcuts from "../bindings/windows-shortcuts.json";
 import mockCatalog from "../bindings/lighting-catalog.json";
 import type { MockBoard } from "./mockBoard";
 import { FF13_LIMITS } from "./offline";
@@ -541,6 +543,12 @@ export async function onClockChanged(cb: (status: ClockStatus) => void): Promise
 export async function getKeymapCatalog(): Promise<KeymapCatalog> {
   if (import.meta.env.DEV && !inTauri) return mockKeymapCatalog as KeymapCatalog;
   return invoke<KeymapCatalog>("keymap_catalog");
+}
+
+/** Windows' own shortcuts, ready for a key, on the layout in use now. */
+export async function getWindowsShortcuts(): Promise<WindowsShortcut[]> {
+  if (import.meta.env.DEV && !inTauri) return mockWindowsShortcuts;
+  return invoke<WindowsShortcut[]>("windows_shortcuts");
 }
 
 // Browser-only stand-in for the app's keymap record.

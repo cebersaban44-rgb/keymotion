@@ -335,6 +335,19 @@ export const SCENARIOS = [
       // Its own function again: no draft is left behind.
       await tap('button[title="A"]');
       await settles(h, `!!document.querySelector("[data-key-f13]")`, false, "and stops when it is A again");
+
+      // Windows' own shortcuts: the keyboard sends them itself, so they are
+      // ordinary key combinations, shown by what they do.
+      const shortcuts = await h.invoke("windows_shortcuts");
+      h.check(shortcuts.length === 11 && shortcuts.some((s) => s.id === "lock" && s.modifiers === 8 && s.code === 0x0f), `the ready shortcuts, Win + L among them (${shortcuts.length})`);
+      await tap('[role="radiogroup"] [data-value="actions"]');
+      await h.until(`document.querySelectorAll("[data-shortcut]").length === 11`, "the ready-made shortcuts");
+      await tap('[data-shortcut="lock"]');
+      await settles(h, `document.querySelector('[data-shortcut="lock"]').getAttribute("aria-pressed")`, "true", "the key locks the computer");
+      const drawn = await h.page(`const k = document.querySelector('[data-key="${key}"]'); return { label: k.getAttribute("aria-label"), icon: !!k.querySelector("svg") };`);
+      h.check(/Win \+ L/.test(drawn.label ?? "") && drawn.icon, `the drawing names it and shows its icon (${drawn.label})`);
+      await tap('[role="radiogroup"] [data-value="keys"]');
+      await tap('button[title="A"]');
     },
   },
   {
