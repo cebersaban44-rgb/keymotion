@@ -536,6 +536,8 @@ test("check-release: skeletons fail until the text is written", (t) => {
     `site/src/content/docs/tr/about/release-notes.mdx: the 1.2.0 section is still the skeleton (${SKELETON_MARKER})`,
     `store/whats-new/1.2.0.en.txt is still the skeleton (remove the ${SKELETON_MARKER} line)`,
     `store/whats-new/1.2.0.tr.txt is still the skeleton (remove the ${SKELETON_MARKER} line)`,
+    `store/whats-new/1.2.0.ru.txt is still the skeleton (remove the ${SKELETON_MARKER} line)`,
+    `store/whats-new/1.2.0.zh.txt is still the skeleton (remove the ${SKELETON_MARKER} line)`,
   ]);
 
   // A section with only a comment left is empty; What's new has a length limit.
@@ -545,6 +547,8 @@ test("check-release: skeletons fail until the text is written", (t) => {
   }
   writeFileSync(join(dir, "store/whats-new/1.2.0.en.txt"), "x".repeat(1501));
   writeFileSync(join(dir, "store/whats-new/1.2.0.tr.txt"), "\n  \n");
+  writeFileSync(join(dir, "store/whats-new/1.2.0.ru.txt"), "Режим музыки: клавиши движутся вместе со звуком.\n");
+  writeFileSync(join(dir, "store/whats-new/1.2.0.zh.txt"), "音乐模式：按键随声音变化。\n");
   assert.deepEqual(releaseProblems(dir, "1.2.0").problems, [
     "site/src/content/docs/about/release-notes.mdx: the 1.2.0 section is empty",
     "site/src/content/docs/tr/about/release-notes.mdx: the 1.2.0 section is empty",
@@ -560,7 +564,7 @@ test("check-release: skeletons fail until the text is written", (t) => {
   writeFileSync(join(dir, "store/whats-new/1.2.0.tr.txt"), "Müzik modu: tuşlar sesle hareket eder.\n");
   const ready = releaseProblems(dir, "1.2.0");
   assert.deepEqual(ready.problems, []);
-  assert.deepEqual(ready.checked.slice(-2), ["What's new (en)", "What's new (tr)"]);
+  assert.deepEqual(ready.checked.slice(-4), ["What's new (en)", "What's new (tr)", "What's new (ru)", "What's new (zh)"]);
   assert.equal(releaseNotesSection(read(dir, "site/src/content/docs/about/release-notes.mdx"), "1.2.0"), "Music mode and more.\n\n- **Music mode.** Lights.");
 });
 

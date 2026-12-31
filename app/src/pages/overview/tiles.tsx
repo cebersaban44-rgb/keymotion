@@ -9,6 +9,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { EffectInfo } from "../../bindings/EffectInfo";
 import type { GeometryInfo } from "../../bindings/GeometryInfo";
 import { Row, Toggle } from "../../components/controls";
+import { useNow } from "../../components/nowkeys/useNow";
 import { calendarColor, hhmm, useCalendar } from "../../lib/calendar";
 import { useGauges, watchGauges } from "../../lib/gauges";
 import { listOf, percent, useT, type MessageKey } from "../../lib/i18n";
@@ -78,7 +79,7 @@ export function LightRow() {
   const setPage = useApp((s) => s.setPage);
   const applied = useLighting((s) => s.appliedEffect);
   const saved = useLighting((s) => s.savedPerKey);
-  const gauges = useGauges((s) => !!s.state?.settings.enabled);
+  const now = useNow();
   const info = useEffectInfo(saved ? null : (applied?.mode ?? null));
   const name = saved ? t("light.tab.perKey") : applied ? t(`fx.${applied.mode}` as MessageKey) : null;
   const level = saved ? saved.brightness : applied && applied.mode !== 0 ? applied.brightness : null;
@@ -120,7 +121,7 @@ export function LightRow() {
           ) : (
             t("overview.light.unknown")
           )}
-          {gauges && <span className="block">{t("overview.light.gauges")}</span>}
+          {now?.main && <span className="block">{t("overview.light.over", { name: now.said.name })}</span>}
         </>
       }
       onOpen={() => setPage("lighting")}

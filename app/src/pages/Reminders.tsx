@@ -66,6 +66,7 @@ import type { Prepared } from "../lib/screenImport";
 import { useApp } from "../lib/store";
 import { FramePlayer, Hint } from "./screen/common";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
+import { CoveredNote } from "../components/nowkeys/PageNotes";
 
 export const ICON_OF: Record<ReminderIcon, LucideIcon> = {
   bell: Bell,
@@ -116,6 +117,7 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
         <p className="page-desc">{t("reminder.body")}</p>
       </header>
       <LiveLightsNotice />
+      <CoveredNote page="reminders" />
 
       <section className="card flex flex-col gap-6 p-5">
         <div className="flex flex-col gap-4 rounded-lg border border-line bg-bg-raise/50 p-5">

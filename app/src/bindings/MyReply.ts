@@ -8,4 +8,8 @@ at: string,
 /**
  * The version with the fix, for "solved".
  */
-solvedIn?: string, };
+solvedIn?: string, 
+/**
+ * It asks something: an answer is awaited.
+ */
+asks: boolean, };

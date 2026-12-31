@@ -284,6 +284,16 @@ export const SHOTS = [
   },
   // The battery at the top and the "Unlock every feature" card at the bottom.
   { name: "overview-bluetooth", mock: "bluetooth", page: "overview", steps: (page) => fitHeight(page) },
+  {
+    // The answer: an agent's light a moment ago, the music now, the gauges next.
+    name: "on-the-keyboard-now",
+    query: { keys: "music" },
+    page: "overview",
+    steps: async (page) => {
+      await page.locator("[data-now-chip]").click();
+      await page.waitForTimeout(600);
+    },
+  },
   { name: "connection", page: "connection" },
   { name: "connection-bluetooth", mock: "bluetooth", page: "connection" },
   { name: "settings", page: "settings" },

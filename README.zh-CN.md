@@ -79,7 +79,7 @@ Keymotion 专为黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及其他采�
 插上键盘，Keymotion 会告诉你它能做什么：
 
 1. 从 Microsoft Store 或 GitHub [安装 Keymotion](https://cebersaban44-rgb.github.io/keymotion/zh-cn/guide/install/)，用 USB 数据线连接键盘。如果键盘有连接方式开关，请拨到 USB。
-2. Keymotion 会识别键盘，并开启已为它准备好的功能。如果这款键盘对 Keymotion 来说是新的，简短的测试向导会先备份，再逐一开启功能。
+2. Keymotion 会识别键盘，并开启已为它准备好的功能。如果你的键盘上还有功能没有得到确认，简短的测试向导会一步一步开启它们。
 3. 如果 Keymotion 还不认识你的键盘，它会在应用内提供**发送信息**，不需要 GitHub 账号。我们会添加支持；如果你勾选**我的键盘获得支持时通知我**，键盘获得支持时我们会通知你。
 
 每款新键盘都是凭借其主人发送的信息添加的。在确认某项功能能在你的键盘上正常工作之前，Keymotion 不会向键盘写入任何内容，所以尝试不会给键盘带来任何风险。详见[你的键盘](https://cebersaban44-rgb.github.io/keymotion/zh-cn/help/keyboards/)页面。

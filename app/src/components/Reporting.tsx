@@ -6,6 +6,7 @@ import { useT } from "../lib/i18n";
 import { crashPending, crashSeen } from "../lib/ipc";
 import { crashTitle, problemTitle, useReport } from "../lib/report";
 import { InboxCard } from "./InboxCard";
+import { RatingCard } from "./RatingCard";
 import { ReportDialog } from "./ReportDialog";
 import { UpdateRequired } from "./UpdateRequired";
 import { UsageCard } from "./UsageConsent";
@@ -33,6 +34,7 @@ export function Reporting() {
         <UpdateRequired />
         <InboxCard />
         <UsageCard />
+        <RatingCard />
       </div>
       <AnimatePresence>{request && <ReportDialog request={request} onClose={closeReport} />}</AnimatePresence>
     </>

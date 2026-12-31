@@ -29,13 +29,14 @@
 
 import { ArrowRight, Check, FlaskConical, Lock, MessageSquareWarning, Send, TriangleAlert, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FeatureId } from "../bindings/FeatureId";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import {
   answerStep,
   beginSteps,
   checkFacts,
+  markPressed,
   closeGuide,
   goThere,
   inviteLater,
@@ -57,6 +58,8 @@ import {
   FAILED_HOW,
   GUIDE_CHECK,
   GUIDE_GO,
+  keyCame,
+  keysToTry,
   GUIDE_STEPS,
   INTRO,
   NOTE_MAX,
@@ -87,7 +90,9 @@ import {
 } from "../lib/aaGuideRules";
 import { featureReason, unlockStepOf, writingFeaturesOf } from "../lib/features";
 import { modelTitle, useT, type MessageKey, type Translate } from "../lib/i18n";
+import { codeFromHid, hidFromCode } from "../lib/hidCodes";
 import { getDiagnostics } from "../lib/ipc";
+import { useKeymap } from "../lib/keymap";
 import { useReport } from "../lib/report";
 import { noteFeatureOff } from "../lib/usage";
 import { useActiveKeyboard, useApp } from "../lib/store";
@@ -209,6 +214,8 @@ export function TrialCard({ kb }: { kb: KeyboardInfo }) {
   }
   if (!shown) return null;
   const c = untested(kb);
+  // Owners of keyboards like it opened some of it.
+  const some = !!kb.trial?.proven.length;
   const family = isFamily(kb.modelId);
   const choices = family && !!details?.choices.length;
   const model = modelTitle(t, kb.modelId, kb.modelName);
@@ -219,10 +226,10 @@ export function TrialCard({ kb }: { kb: KeyboardInfo }) {
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <h2 id="trial-card-title" className="text-[14px] font-semibold">
-          {family ? t("family.card.title") : c ? t("trial.c.title") : t("trial.b.title", { firmware: kb.firmware ?? "?" })}
+          {family ? t("family.card.title") : c ? t(some ? "trial.c.title.some" : "trial.c.title") : t("trial.b.title", { firmware: kb.firmware ?? "?" })}
         </h2>
         <p className="max-w-[80ch] text-[13px] text-ink-2" data-trial-card-body>
-          {family ? t("family.card.body", { model }) : c ? t("trial.c.body", { model }) : t("trial.b.body", { model, firmware: kb.firmware ?? "?" })}
+          {family ? t("family.card.body", { model }) : c ? t(some ? "trial.c.body.some" : "trial.c.body", { model }) : t("trial.b.body", { model, firmware: kb.firmware ?? "?" })}
         </p>
         {choices && <p className="max-w-[80ch] text-[13px]">{chooseLine(t, details.choices.length)}</p>}
         <div className="mt-2 flex flex-wrap gap-2">
@@ -492,10 +499,9 @@ function Footer({ at, onNext, last }: { at: number; onNext: () => void; last?: b
   );
 }
 
-/** The guide changes nothing of its keys: a keyboard without a model file, or
- *  one with magnetic switches (trial.rs `offered`). No backup is put back on
- *  it either. */
-const keepsKeys = (kb: KeyboardInfo | null) => !!kb && (isFamily(kb.modelId) || (kb.connection === "usb" && !kb.features.includes("keymap")));
+/** The guide changes nothing of its keys: a keyboard without a model file.
+ *  No backup is put back on it either. */
+const keepsKeys = (kb: KeyboardInfo | null) => !!kb && isFamily(kb.modelId);
 
 /** What will happen, before the backup (Konu 4.3, 1). */
 function IntroView() {
@@ -519,6 +525,54 @@ function IntroView() {
       </div>
       <Footer at={INTRO} onNext={() => showStep(0)} />
     </>
+  );
+}
+
+/** Under the key step: once an assignment is saved, which key to press, and
+ *  what arrived when it was. The page can't show that a key works; a user
+ *  who presses it and sees nothing happen can't tell either. */
+function KeyTry() {
+  const t = useT();
+  const kb = useActiveKeyboard();
+  const saved = useKeymap((s) => s.saved);
+  const seen = useGuide((s) => s.progress.pressed === true);
+  // What the keyboard had when the step came up.
+  const [before] = useState(saved);
+  const [came, setCame] = useState<ReturnType<typeof keyCame>>(null);
+  const keys = kb?.geometry?.keys;
+  const tries = useMemo(() => keysToTry(before, saved, keys ?? []), [before, saved, keys]);
+  useEffect(() => {
+    if (!tries.length) return;
+    const onKey = (e: KeyboardEvent) => {
+      const hid = hidFromCode(e.code);
+      if (hid === undefined || e.repeat) return;
+      const c = keyCame(tries, hid);
+      if (!c) return;
+      setCame(c);
+      if (c.kind === "new") markPressed();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [tries]);
+  const name = (hid: number) => keys?.find((k) => k.hid === hid)?.label || codeFromHid(hid) || "?";
+  if (seen) {
+    return (
+      <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" role="status" data-guide-key="seen">
+        <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />
+        <span>{came?.kind === "new" ? t("guide.try.came", { key: name(came.key.gets) }) : t("guide.try.seen")}</span>
+      </p>
+    );
+  }
+  const ask = tries[tries.length - 1];
+  if (!ask) return null;
+  const fn = ask.layer === "fn";
+  return (
+    <div className="mt-2.5 rounded-lg bg-signal/10 p-3 text-[13px]" role="status" data-guide-key={came ? "own" : "ask"}>
+      <p>{t(fn ? "guide.try.pressFn" : "guide.try.press", { key: name(ask.own) })}</p>
+      {came?.kind === "own" && (
+        <p className="mt-1 text-ink-2">{t(came.key.layer === "fn" ? "guide.try.ownFn" : "guide.try.own", { key: name(came.key.own) })}</p>
+      )}
+    </div>
   );
 }
 
@@ -588,13 +642,14 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
             {untested(kb) ? t("guide.hint.c", { what: t(UNLOCK_NAME[step]) }) : t("guide.hint.b")}
           </p>
         )}
-        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && lightsOnly ? "guide.s.prepare.body.lights" : prepare && !aa ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : BODY[step])}</p>
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && !aa ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : BODY[step])}</p>
         {ticked && checkKey && (
           <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" data-guide-check={step}>
             <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />
             <span>{prepare ? t(checkKey) : t("guide.checked", { what: t(checkKey) })}</span>
           </p>
         )}
+        {step === "keymap" && <KeyTry />}
         {prepare && !aa && !family && !ticked && (
           <div className="mt-3 flex flex-col gap-1.5">
             <button type="button" className="btn-secondary btn-sm self-start" disabled={saving === "busy"} onClick={backUp} data-guide-backup>

@@ -119,6 +119,7 @@ fn make(board: Board<'_>) -> Option<Model> {
         geometry: None,
         indicators: Vec::new(),
         by_choice: false,
+        magnetic: false,
     })
 }
 

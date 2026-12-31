@@ -10,11 +10,13 @@ import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
 import { isFamily } from "../lib/aaGuideRules";
 import { dismissCard, useCatch } from "../lib/catchCards";
+import { lacks } from "../lib/features";
 import { modelTitle, useT, type MessageKey } from "../lib/i18n";
 import { useUnsupported } from "../lib/report";
 import { useApp, type PageId } from "../lib/store";
 import { sendUnknownDetails } from "./CatchCards";
 import { ChooseButton } from "./ChooseKeyboard";
+import { LackNote } from "./LackNote";
 
 /** What "Send details" sends for `kb`: its entry among the keyboards whose
  *  details are wanted. */
@@ -94,9 +96,17 @@ const PAGE: Partial<Record<PageId, Missing>> = {
   screen: "screen",
 };
 
-/** Above such a page, for a keyboard without a model file. */
+/** Above such a page, for a keyboard without a model file, or one sold
+ *  without key lights. */
 export function PageFamilyNote({ page, kb }: { page: PageId; kb: KeyboardInfo | null }) {
   const missing = PAGE[page];
+  if (kb && missing === "live" && !isFamily(kb.modelId) && lacks(kb, "gauges")) {
+    return (
+      <div className="mb-5">
+        <LackNote kb={kb} missing="lights" />
+      </div>
+    );
+  }
   if (!kb || !missing || !isFamily(kb.modelId)) return null;
   return (
     <div className="mb-5">

@@ -49,6 +49,33 @@ fn aa(id: &str) -> u8 {
     Sim::model().geometry.as_ref().unwrap().keys.iter().find(|k| k.id == id).unwrap().aa.unwrap()
 }
 
+/// Report 88 (AK820 Pro, "AA" 1.62): the keyboard said it was reset during
+/// the first read, twice, and stayed read-only for the session. Read again
+/// it is fine.
+#[test]
+fn a_reset_notice_during_the_first_read_is_read_past() {
+    let dir = TempDir::new("reset-on-connect");
+    let sim = Sim::ak980();
+    sim.state().faults.reset_before = Some(3);
+    let mut d = driver(&sim, Some(&dir.0));
+    assert!(d.read_only().is_some(), "nothing is written before a clean read");
+    assert!(d.next_due().is_some_and(|t| t <= Instant::now()), "read again as soon as it settled");
+    d.run_due(&|| None).unwrap();
+    assert!(d.read_only().is_none(), "{:?}", d.read_only());
+    assert_eq!(writes(&sim), 0);
+    assert_eq!(backups_in(&dir.0).len(), 1);
+
+    // One that says so every time stays read-only, and is left alone.
+    let sim = Sim::ak980();
+    let mut d = AaDriver::new(AaPort::new(sim.command()), Sim::model(), target(None)).unwrap();
+    for _ in 0..RESET_READS {
+        sim.state().notice_reset();
+        d.connect(None);
+    }
+    assert!(d.read_only().is_some());
+    assert_eq!(d.next_due(), None, "no more reads by itself");
+}
+
 /// Commands that change the keyboard (flash or RAM).
 const WRITES: [u8; 7] = [
     cmd::SET_KEYMAP,

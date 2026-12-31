@@ -46,6 +46,13 @@ const RULES: Rule[] = [
   [/^survey other account\b/i, "err.survey.otherAccount"],
   [/^survey too many\b/i, "err.survey.tooMany"],
   [/^survey (unknown|options|refused)\b/i, "err.survey.failed"],
+  // Writing back to a reply (messages/mod.rs `write_back`): the same words
+  // as an answer's, but for a report no longer kept.
+  [/^answer offline\b/i, "err.survey.offline"],
+  [/^answer busy\b/i, "err.survey.busy"],
+  [/^answer too many\b/i, "err.survey.tooMany"],
+  [/^answer gone\b/i, "err.answer.gone"],
+  [/^answer (empty|refused)\b/i, "err.survey.failed"],
   // "04 xx": a modifier key looked held before a keymap or macro write
   // (device.rs `STUCK_KEYS`); nothing was written.
   [/a key looks held, so nothing was written/i, "err.stuckKey", (raw) => ({ keys: stuckKeys(raw) ?? "Ctrl" })],
@@ -203,6 +210,7 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.survey.closed",
   "err.survey.otherAccount",
   "err.survey.tooMany",
+  "err.answer.gone",
 ]);
 
 /** The message for a backend error text, and its numbers. */

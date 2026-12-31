@@ -1,0 +1,93 @@
+# What owners saw work on their own keyboards.
+#
+# Each entry is one person and one keyboard: the ways of writing whose result
+# they confirmed in the test guide. What is open on which keyboard follows
+# from these by the rules in src/proofs.rs; nothing else opens one.
+#
+# Before a release: add what came in since the last one, one entry per
+# person (the same person twice is one entry), and only what they said
+# "Worked" to. Leave out an answer nothing was saved for. No names, device
+# numbers or countries: `owner` only tells two people apart.
+
+# The project's own AK980 PRO, tried feature by feature.
+[[proof]]
+model = "ajazz-ak980-pro"
+family = "sonix-ff13"
+usb = [0x0C45, 0x8009]
+firmware = 0x0106
+owner = "project"
+works = ["effect", "live", "per-key", "keymap", "macros", "screen", "clock"]
+
+# Test guide results, 2026-12-17.
+[[proof]]
+model = "ajazz-ak980-pro"
+family = "ajazz-aa"
+usb = [0x0C45, 0x8039]
+firmware = 0x0307
+owner = "a"
+works = ["effect", "live", "per-key", "keymap", "macros", "screen", "clock", "restore"]
+
+# 2026-12-26. Keys and macros skipped.
+[[proof]]
+model = "ajazz-ak980-pro"
+family = "ajazz-aa"
+usb = [0x0C45, 0x8039]
+firmware = 0x0307
+owner = "b"
+works = ["effect", "live", "per-key", "screen", "clock", "restore"]
+
+# 2026-12-27. The key assignment read back, but had been saved in the Fn
+# layer and was pressed without Fn: it says nothing either way. "Worked" was
+# answered for macros with no macro saved.
+[[proof]]
+model = "ajazz-ak980-pro"
+family = "ajazz-aa"
+usb = [0x0C45, 0x8039]
+firmware = 0x0301
+owner = "c"
+works = ["effect", "live", "per-key", "screen", "clock", "restore"]
+
+# 2026-12-27. Keys and macros skipped.
+[[proof]]
+model = "ajazz-ak980-v2-pro"
+family = "ajazz-aa"
+usb = [0x0C45, 0x8802]
+firmware = 0x0133
+owner = "d"
+works = ["effect", "live", "per-key", "screen", "clock", "restore"]
+
+# 2026-12-28.
+[[proof]]
+model = "ajazz-ak820-pro"
+family = "sonix-ff13"
+usb = [0x0C45, 0x8009]
+firmware = 0x0111
+owner = "e"
+works = ["effect", "live", "per-key", "keymap", "macros", "screen"]
+
+# 2026-12-29 and 2026-12-30: two more owners, who finished the guide and
+# keep usage data on.
+[[proof]]
+model = "ajazz-ak820-pro"
+family = "sonix-ff13"
+usb = [0x0C45, 0x8009]
+firmware = 0x0114
+owner = "f"
+works = ["effect", "live", "per-key", "keymap", "macros", "screen", "clock"]
+
+[[proof]]
+model = "ajazz-ak820-pro"
+family = "sonix-ff13"
+usb = [0x0C45, 0x8009]
+firmware = 0x0114
+owner = "g"
+works = ["effect", "live", "per-key", "screen", "clock"]
+
+# 2026-12-29: the AK820 Pro of the "AA" family.
+[[proof]]
+model = "board-ajazz-keyboard-aa-8019"
+family = "ajazz-aa"
+usb = [0x0C45, 0x8019]
+firmware = 0x0162
+owner = "h"
+works = ["effect", "live", "per-key", "keymap", "macros", "screen", "clock", "restore"]

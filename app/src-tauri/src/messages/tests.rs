@@ -297,6 +297,7 @@ fn reports() -> Vec<MyReport> {
         text: text.into(),
         at: at.into(),
         solved_in: solved.map(Into::into),
+        asks: false,
     };
     vec![
         MyReport {
@@ -354,6 +355,48 @@ fn replies_become_items_of_their_own() {
     j.remove(&second);
     j.take_replies(&reports(), None);
     assert_eq!(j.ids(), vec![first]);
+}
+
+#[test]
+fn what_is_written_back_goes_with_its_report_and_is_kept() {
+    let i = inbox("write");
+    let mut list = reports();
+    list[0].replies[0].asks = true;
+    i.take_replies(&list, None);
+    let id = format!("reply:3:{}", doc::time_ms("2026-12-13T01:00:00Z").unwrap() as i64);
+    let item = i.item(&id);
+    assert!(item.asks && item.written.is_empty());
+    assert_eq!(item.title, "Raporunuzla ilgili bir soru");
+    let sent = RefCell::new(Vec::<Value>::new());
+    let status = std::cell::Cell::new(200);
+    let write = |id: &str, text: &str| {
+        i.write_back(id, text, NOW, "KM-TEST-0001", "k".repeat(43).as_str(), |b: &str| {
+            sent.borrow_mut().push(serde_json::from_str(b).unwrap());
+            Ok(HttpReply { status: status.get(), body: "{}".into() })
+        })
+    };
+    assert_eq!(write(&id, "  \n "), Err("answer empty".into()));
+    assert_eq!(write("reply:9:1", "x"), Err("answer gone".into()));
+    assert!(sent.borrow().is_empty(), "nothing went");
+    for (s, code) in [(404, "answer gone"), (429, "answer too many"), (503, "answer busy")] {
+        status.set(s);
+        assert_eq!(write(&id, "x"), Err(code.into()));
+    }
+    let offline = i.write_back(&id, "x", NOW, "KM", "k", |_: &str| Err("no route".into()));
+    assert_eq!(offline, Err("answer offline: no route".into()));
+    assert!(i.item(&id).written.is_empty(), "only a 200 keeps it");
+    status.set(200);
+    assert_eq!(write(&id, &format!(" {} ", "ş".repeat(MAX_WRITTEN + 5))), Ok(()));
+    assert_eq!(write(&id, "And Esc"), Ok(()));
+    let body = sent.borrow()[3].clone();
+    assert_eq!((body["report"].as_u64(), body["device"].as_str()), (Some(3), Some("KM-TEST-0001")));
+    assert_eq!(body["text"].as_str().unwrap().chars().count(), MAX_WRITTEN);
+    let item = i.item(&id);
+    assert_eq!(item.written.len(), 2);
+    assert_eq!(item.written[1], InboxWritten { text: "And Esc".into(), sent_ms: NOW });
+    assert!(item.read);
+    i.forget();
+    assert!(i.lock().stored.local.is_empty(), "gone with Delete my data");
 }
 
 #[test]
@@ -647,6 +690,8 @@ fn the_ts_types_are_the_contracts() {
         }),
         answer: Some(InboxAnswer { options: vec!["1".into()], comment: None, sent_ms: 2.0 }),
         report_id: None,
+        asks: true,
+        written: vec![InboxWritten { text: "W".into(), sent_ms: 3.0 }],
     };
     let v = serde_json::to_value(&item).unwrap();
     assert_eq!(
@@ -658,7 +703,7 @@ fn the_ts_types_are_the_contracts() {
             "survey": { "question": "Q", "kind": "scale", "options": [ { "id": "1", "label": "1" } ],
                         "comment": false, "closesMs": null, "closed": false },
             "answer": { "options": ["1"], "comment": null, "sentMs": 2.0 },
-            "reportId": null
+            "reportId": null, "asks": true, "written": [ { "text": "W", "sentMs": 3.0 } ]
         })
     );
     let settings: InboxSettings =

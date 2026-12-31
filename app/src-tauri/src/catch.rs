@@ -38,7 +38,7 @@ fn bus_name(bus: Bus) -> &'static str {
 /// `descriptors`: one per collection, in order (`None`: not readable).
 pub fn fingerprint(k: &UnknownKeyboard, descriptors: &[Option<Vec<u8>>]) -> String {
     let mut text = format!(
-        "v1|{:04X}|{:04X}|{:04X}|{}|{}|{}|",
+        "v2|{:04X}|{:04X}|{:04X}|{}|{}|{}|",
         k.vid,
         k.pid,
         k.release,
@@ -46,16 +46,24 @@ pub fn fingerprint(k: &UnknownKeyboard, descriptors: &[Option<Vec<u8>>]) -> Stri
         k.manufacturer.as_deref().unwrap_or("").trim(),
         bus_name(k.bus),
     );
-    for (i, &(page, usage, interface)) in k.collections.iter().enumerate() {
-        text.push_str(&format!("{page:04X},{usage:04X},{interface}"));
-        if page >= 0xFF00 {
-            if let Some(Some(d)) = descriptors.get(i) {
-                text.push(',');
-                text.push_str(&hex(&Sha256::digest(d)));
+    // Windows lists the collections in an order of its own on each computer.
+    let mut parts: Vec<String> = k
+        .collections
+        .iter()
+        .enumerate()
+        .map(|(i, &(page, usage, interface))| {
+            let mut part = format!("{page:04X},{usage:04X},{interface}");
+            if page >= 0xFF00 {
+                if let Some(Some(d)) = descriptors.get(i) {
+                    part.push(',');
+                    part.push_str(&hex(&Sha256::digest(d)));
+                }
             }
-        }
-        text.push(';');
-    }
+            part
+        })
+        .collect();
+    parts.sort_unstable();
+    text.push_str(&parts.join(";"));
     hex(&Sha256::digest(text.as_bytes()))
 }
 
@@ -180,15 +188,16 @@ pub fn trial_info(
     trials: &trial::Trials,
     trying: Option<kb_features::UnlockStep>,
 ) -> Option<TrialInfo> {
-    let standing = trial::standing(model, mode, firmware);
+    let key = trial::key(&model.id, firmware);
+    let kept = trials.keyboards.get(&key);
+    let standing = trial::standing(model, mode, firmware, kept);
     if standing == Standing::Verified {
         return None;
     }
-    let key = trial::key(&model.id, firmware);
-    let kept = trials.keyboards.get(&key);
     Some(TrialInfo {
         standing,
-        open: trial::open_steps(standing, mode, kept).into_iter().collect(),
+        open: trial::open_steps(standing, model, mode, firmware, kept).into_iter().collect(),
+        proven: trial::free(model, mode, firmware, kept).into_iter().collect(),
         failed: kept.map(|k| k.failed.keys().copied().collect()).unwrap_or_default(),
         trying: if standing == Standing::Untested { trying } else { None },
         fingerprint: known_fingerprint(&model.id, firmware, model.protocol_of(mode).as_str()),
@@ -336,6 +345,9 @@ mod tests {
         // Another computer: other paths, same fingerprint.
         let other = UnknownKeyboard { paths: vec!["x".into(), "y".into(), "z".into()], ..unknown() };
         assert_eq!(fingerprint(&other, &d), a);
+        // Listed in another order, as Windows does on another computer.
+        let turned = UnknownKeyboard { collections: k.collections.iter().rev().copied().collect(), ..unknown() };
+        assert_eq!(fingerprint(&turned, &d.iter().rev().cloned().collect::<Vec<_>>()), a);
         // Another firmware: another fingerprint.
         assert_ne!(fingerprint(&UnknownKeyboard { release: 0x0120, ..unknown() }, &d), a);
         // The vendor collection's layout counts.

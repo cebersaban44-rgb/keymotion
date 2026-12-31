@@ -366,7 +366,7 @@ test("findMsix: the version's package, by itself or in its folder", (t) => {
 });
 
 test("What's new: one file per listing language, written, within the Store's limit", (t) => {
-  assert.deepEqual(STORE_LANGUAGES, ["en", "tr"]);
+  assert.deepEqual(STORE_LANGUAGES, ["en", "tr", "ru", "zh"]);
   assert.match(whatsNewSkeleton("1.2.0", "tr"), /^TODO\(release\): What's new in Keymotion 1\.2\.0 .*in Turkish\./);
   assert.match(whatsNewProblem(whatsNewSkeleton("1.2.0", "en")), /still the skeleton/);
   assert.equal(whatsNewProblem(" \r\n"), "is empty");

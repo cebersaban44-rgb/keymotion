@@ -1,0 +1,8 @@
+• On the keyboard now: many features light the keys. Keymotion now says on every page who is on the keys, who is waiting and why, and what lit up a moment ago. Switch them on and off and put them in your own order in the same place.
+• Keyboards open by what their owners saw work: the AJAZZ AK820 Pro opens without the test guide, and hundreds of keyboards with the AK980 V2 PRO's commands get lights, the clock and, on tried screen sizes, the screen from the start.
+• Keyboards with magnetic switches: key mapping and macros, through the test guide. How far you press a key stays as it is.
+• AULA S75 Pro in its other version (0C45:800A), through the test guide.
+• Inbox: write back to our replies. When we need something from you, the message says so.
+• The test guide tells you when the key you assigned arrives.
+• Fixes: a keyboard that stayed read-only until it was plugged in again, a mouse receiver shown as a keyboard, and lights offered on keyboards that have none.
+• Thank you to everyone who tried a feature and told us how it went.

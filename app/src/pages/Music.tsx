@@ -1,8 +1,7 @@
 // "Müzik modu" page (Araçlar): the key lights move with the sound the PC
 // plays, in one of four modes. The backend listens and lights the keys
 // (app/src-tauri/src/music.rs); this page sets it up and shows what the keys
-// show. The focus timer and a game's own lights go over the music; the
-// music goes over the system gauges (owner's decision, 2026-11-22). The pill
+// show. What covers it is the order of "On the keyboard now". The pill
 // pickers sit in a <div> so they keep their own width in the column.
 
 import { AudioLines, Gamepad2, Palette, ShieldCheck, Speaker, Sparkles, Usb, Volume2, type LucideIcon } from "lucide-react";
@@ -17,12 +16,13 @@ import type { MusicSilence } from "../bindings/MusicSilence";
 import { ConnectionNote } from "../components/ConnectionNote";
 import { ColorPicker, InfoBar, Segmented, Slider, Toggle } from "../components/controls";
 import { KeyboardView } from "../components/KeyboardView";
+import { nameOf, useHiddenBy } from "../components/nowkeys/useNow";
 import { percent, useT, type MessageKey } from "../lib/i18n";
 import { getMusicOutputs, SENSITIVITY_MAX, SENSITIVITY_MIN, useMusic, watchMusic } from "../lib/music";
-import { usePomodoro } from "../lib/pomodoro";
 import { fromHex, toHex } from "../lib/pomodoroLights";
 import { useApp } from "../lib/store";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
+import { CoveredNote } from "../components/nowkeys/PageNotes";
 
 const MODE_HINT: Record<MusicMode, MessageKey> = {
   bars: "music.mode.bars.hint",
@@ -36,7 +36,8 @@ export function Music({ kb }: { kb: KeyboardInfo }) {
   const usb = kb.connection === "usb" && kb.hasCommandChannel;
   const s = useMusic((x) => x.state);
   const configure = useMusic((x) => x.configure);
-  const timer = usePomodoro((x) => x.state);
+  // On, but another light covers the keyboard (the order is the user's).
+  const hiddenBy = useHiddenBy("music");
   // Colour drags and the slider fire many changes: show them at once, save
   // the latest shortly after.
   const [draft, setDraft] = useState<Partial<MusicSettings>>({});
@@ -74,15 +75,12 @@ export function Music({ kb }: { kb: KeyboardInfo }) {
 
   const shown = { ...s.settings, ...draft };
   const set = (patch: Partial<MusicSettings>) => configure(patch).catch(console.error);
-  const timerFront = !!timer && (timer.trying || (timer.status !== "idle" && timer.settings.lights));
   const status: MessageKey = !shown.enabled
     ? "music.status.off"
     : !usb
       ? "music.status.noUsb"
-      : timerFront && s.status === "playing"
-        ? "music.status.timer"
-        : (`music.status.${s.status}` as MessageKey);
-  const lit = shown.enabled && usb && s.status === "playing" && !timerFront;
+      : (`music.status.${s.status}` as MessageKey);
+  const lit = shown.enabled && usb && s.status === "playing" && !hiddenBy;
   const twoColors = shown.palette === "two";
 
   return (
@@ -95,6 +93,7 @@ export function Music({ kb }: { kb: KeyboardInfo }) {
         <ConnectionNote kb={kb} feature="music" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("music.noUsb")} data="usb" />} liveBody={t("music.noUsb")} />
       )}
       <LiveLightsNotice />
+      <CoveredNote page="music" />
 
       <section className="card flex flex-col">
         {/* On or off, and what the keys show. */}
@@ -108,7 +107,7 @@ export function Music({ kb }: { kb: KeyboardInfo }) {
           </div>
           <div className="flex items-center gap-2 text-[12px]" data-music-status={status}>
             <span className={`h-2 w-2 shrink-0 rounded-full ${lit ? "bg-ok" : "bg-ink-3"}`} aria-hidden />
-            <span className={shown.enabled ? "text-ink-2" : "text-ink-3"}>{t(status)}</span>
+            <span className={shown.enabled ? "text-ink-2" : "text-ink-3"}>{shown.enabled && usb && hiddenBy ? t("now.behind", { names: nameOf(hiddenBy, t) }) : t(status)}</span>
           </div>
           {geometry && colors && (
             <div className="flex flex-col gap-2">

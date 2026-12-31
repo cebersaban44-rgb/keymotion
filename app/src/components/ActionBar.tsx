@@ -9,8 +9,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { explainError, type InlineError, type SaveOptions } from "../lib/errors";
 import { reportText } from "../lib/errorRules";
 import { useT } from "../lib/i18n";
+import { ratingSaved } from "../lib/rating";
+import type { UnlockStep } from "../bindings/UnlockStep";
 import { InfoBar } from "./controls";
 import { ErrorText } from "./ErrorText";
+import { WorkedAsk } from "./WorkedAsk";
 
 /** An error is said here only (M4, 2026-12-12: the bar and the corner card
  *  both said it, neither why); an unexpected one keeps a link to report it. */
@@ -30,6 +33,7 @@ export function ActionBar({
   canSave,
   onSave,
   onRevert,
+  step,
 }: {
   /** Optional control on the left, such as "Klavyede önizle". */
   left?: ReactNode;
@@ -42,6 +46,9 @@ export function ActionBar({
   onSave: (opts?: SaveOptions) => Promise<void>;
   /** Drop the pending changes; omitted when there is nothing to go back to. */
   onRevert?: () => void;
+  /** The way of writing a save here is: the first one on a keyboard like
+   *  the owners' asks whether it went right. */
+  step?: UnlockStep;
 }) {
   const t = useT();
   const [status, setStatus] = useState<Status>({ kind: "idle" });
@@ -59,6 +66,7 @@ export function ActionBar({
     try {
       await onSave(opts);
       setStatus({ kind: "ok" });
+      ratingSaved();
     } catch (e) {
       const { message, raw, key } = explainError(e, t);
       setStatus(key === "err.stuckKey" ? { kind: "held", message } : { kind: "error", message, report: reportText(raw) });
@@ -92,6 +100,7 @@ export function ActionBar({
   } else if (status.kind === "ok") {
     tone = "ok";
     title = t("bar.saved");
+    line = step && <WorkedAsk step={step} />;
   } else {
     icon = <Info size={20} strokeWidth={1.6} className="text-ink-3" />;
   }

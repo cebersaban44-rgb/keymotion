@@ -115,7 +115,7 @@ export default defineConfig({
         {
           label: "App",
           translations: { tr: "Uygulama", ru: "Приложение", "zh-CN": "应用" },
-          items: ["guide/overview", "guide/connection", "guide/settings", "guide/inbox"],
+          items: ["guide/overview", "guide/on-the-keyboard-now", "guide/connection", "guide/settings", "guide/inbox"],
         },
         {
           label: "Help",

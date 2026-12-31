@@ -93,6 +93,8 @@ import { notePage } from "./lib/usage";
 import { usePageHeld } from "./lib/focus";
 import { Welcome } from "./pages/Welcome";
 import { finishIntro } from "./lib/intro";
+import { followOnKeys } from "./lib/onKeys";
+import { PlaceRow } from "./components/nowkeys/PageNotes";
 
 function useBootstrap() {
   const setKeyboards = useApp((s) => s.setKeyboards);
@@ -110,6 +112,8 @@ function useBootstrap() {
       window.removeEventListener("focus", refreshLayout);
     };
   }, [setKeyboards, setEnv]);
+  // Who lights the keys now: every page says it.
+  useEffect(() => followOnKeys(), []);
   // List boxes as wide as their longest choice, whatever is chosen.
   useEffect(() => followSelectWidths(), []);
 }
@@ -374,7 +378,7 @@ function DeviceLocked({ page, kb }: { page: PageId; kb?: KeyboardInfo }) {
         isFamily(kb.modelId) ? (
           <FamilyNote kb={kb} missing="keys" />
         ) : (
-          <LackNote kb={kb} missing="keys" />
+          <LackNote kb={kb} missing={page === "lighting" ? "lights" : "keys"} />
         )
       ) : (
         <div className="rows">
@@ -448,6 +452,7 @@ export default function App() {
     }
     if (!kb) return page === "overview" || page === "connection" ? <Welcome /> : <DeviceLocked page={page} />;
     if ((page === "keymap" || page === "macros") && lacks(kb, page)) return <DeviceLocked page={page} kb={kb} />;
+    if (page === "lighting" && lacks(kb, "lighting.effect")) return <DeviceLocked page={page} kb={kb} />;
     switch (page) {
       case "overview":
         return <Overview kb={kb} />;
@@ -485,7 +490,10 @@ export default function App() {
               <PageTrialNote page={page} kb={kb} />
               <PageFamilyNote page={page} kb={kb} />
               {/* A page that fails to draw leaves the sidebar usable. */}
-              <ErrorBoundary>{content()}</ErrorBoundary>
+              <ErrorBoundary>
+                {content()}
+                <PlaceRow page={page} />
+              </ErrorBoundary>
             </motion.div>
           </AnimatePresence>
         </main>

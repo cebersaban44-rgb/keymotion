@@ -837,13 +837,9 @@ impl CalendarHandle {
         // Reminder light.
         let keys = self.usb_keys(inner, device);
         let led = keys.as_ref().and_then(|k| k.get(&s.reminder_key).copied());
-        let blink_from = if now < inner.try_until {
-            Some(inner.try_until - TRY_MS)
-        } else if s.reminder {
-            reminder_due(&events, now).map(|e| e.start_ms - REMIND_MS)
-        } else {
-            None
-        };
+        let due = if s.reminder { reminder_due(&events, now) } else { None };
+        let blink_from =
+            if now < inner.try_until { Some(inner.try_until - TRY_MS) } else { due.map(|e| e.start_ms - REMIND_MS) };
         let frame = match (blink_from, led) {
             (Some(from), Some(led)) => {
                 let on = ((now - from) / BLINK_MS).floor() as i64 % 2 == 0;
@@ -854,6 +850,10 @@ impl CalendarHandle {
         if frame != inner.reminder_sent {
             if frame.is_some() != inner.reminder_sent.is_some() {
                 tracing::debug!(on = frame.is_some(), "calendar reminder light");
+            }
+            // Before the light, never as it goes: that would end its entry.
+            if frame.is_some() && inner.reminder_sent.is_none() {
+                let _ = device.send(Request::LightAbout(LightLayer::Reminders, due.map(|e| e.title.clone())));
             }
             let _ = device.send(Request::SetLayer(
                 LightLayer::Reminders,

@@ -21,6 +21,7 @@ import type { AgentConnectPlan } from "../bindings/AgentConnectPlan";
 import type { AgentConnections } from "../bindings/AgentConnections";
 import type { AgentDisconnectOutcome } from "../bindings/AgentDisconnectOutcome";
 import type { AgentFileAction } from "../bindings/AgentFileAction";
+import type { Translate } from "./i18n";
 import { inTauri, invoke, listen } from "./ipc";
 
 // ------------------------------------------------------------------ calls
@@ -113,6 +114,15 @@ export const useAgents = create<AgentsStore>((set, get) => ({
   set: (state) => set({ state }),
   setConnections: (connections) => set({ connections }),
 }));
+
+/** "claude-code:3f9a" → "Claude Code". */
+export function agentName(source: string, t: Translate): string {
+  const base = source.split(":")[0] ?? source;
+  if (base === "claude-code") return "Claude Code";
+  if (base === "codex") return "Codex";
+  if (base === "cli") return t("ag.src.cli");
+  return base;
+}
 
 /** Follow the backend: the agents change lights and settings by themselves. */
 export function followAgents(): () => void {

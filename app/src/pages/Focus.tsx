@@ -11,6 +11,7 @@ import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { useT } from "../lib/i18n";
 import { PomodoroPanel } from "./screen/PomodoroPanel";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
+import { CoveredNote } from "../components/nowkeys/PageNotes";
 
 export function Focus({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
@@ -25,6 +26,7 @@ export function Focus({ kb }: { kb: KeyboardInfo }) {
         <ConnectionNote kb={kb} feature="focus" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("pomo.noUsb")} data="usb" />} liveBody={t("pomo.noUsb")} />
       )}
       <LiveLightsNotice />
+      <CoveredNote page="focus" />
       <PomodoroPanel kb={kb} usb={usb} />
     </div>
   );

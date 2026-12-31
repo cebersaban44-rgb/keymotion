@@ -12,6 +12,53 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ## [Yayımlanmamış]
 
+## [1.4.2] - 2026-12-31
+
+### Eklendi
+
+- **Şu an klavyede:** tuşları birçok özellik yakıyor ve hangisinin yaktığı
+  belli olmuyordu. Keymotion artık bunu her sayfada söylüyor: tuşlarda kim
+  var, hangisi açık ama bekliyor ve neden, az önce ne yandı. Aynı yerden
+  özellikleri açıp kapatabilir, sıralarını kendinize göre değiştirebilirsiniz.
+- **Cevaba cevap yazma:** raporunuza gelen cevabın altında yazabileceğiniz bir
+  kutu var. Sizden bir şey öğrenmemiz gerekiyorsa mesajda **Cevabınız
+  bekleniyor** yazar.
+- **Manyetik tuşlu klavyelerde tuş atama ve makrolar**, deneme rehberiyle.
+  Keymotion bir tuşun ne kadar basınca algılandığını hiç değiştirmez;
+  üreticinin yazılımında iki iş verdiğiniz tuşlar da olduğu gibi kalır.
+- **AULA S75 Pro**'nun öteki türü (USB kimliği 0C45:800A): tuşları, ışıkları,
+  makroları ve saati deneme rehberiyle açılır.
+- Store kopyası, iki hafta ve birkaç kayıttan sonra Keymotion'a puan verip
+  vermeyeceğinizi bir kez sorar. **Ayarlar › Hakkında**'da bunun için bir
+  satır, GitHub'dan indirilen kopyada da yıldız verme satırı var.
+
+### Değişti
+
+- **Klavyeler, sahiplerinin çalıştığını gördüğü özelliklerle açılıyor:**
+  sahipler bir özelliğin çalıştığını bildirince o özellik onlarınki gibi
+  klavyelerde baştan açık oluyor. Böylece AJAZZ AK820 Pro deneme rehberi
+  olmadan açılıyor; AJAZZ AK980 V2 PRO ile aynı komutları kullanan yüzlerce
+  klavyede de ışıklar, saat ve denenmiş ekran boyutlarında ekran açık
+  geliyor. Böyle bir özelliği ilk kaydettiğinizde Keymotion doğru olup
+  olmadığını bir kez sorar.
+- **Deneme rehberi tuşu kendisi görüyor:** tuş atama adımında, atadığınız tuş
+  gelince Keymotion bunu söyler; atama Fn katmanına kaydedildiyse onu da
+  söyler.
+- Tuş ışığı olmadan satılan klavyelere artık ışık sunulmuyor.
+
+### Düzeltildi
+
+- **Yeniden takılana kadar yalnız okunur kalan klavye:** Keymotion klavyeyi
+  okurken klavye yeniden başladığını bildirirse Keymotion orada duruyordu.
+  Artık yeniden okuyor.
+- Oyuncu faresinin alıcısı artık tanınmayan klavye olarak görünmüyor.
+- Tanınmayan bir klavye birkaç ayrı klavye gibi sayılabiliyordu. Artık her
+  seferinde aynı klavye; böylece desteklendiği haberi sahibine ulaşıyor.
+
+## [1.4.1] - 2026-12-28
+
+Keymotion artık AJAZZ, AULA, EPOMAKER, Womier ve daha birçok markanın yüzlerce klavyesini adıyla tanıyor, görselleri her klavyenin kendi ekran boyutuna göre hazırlıyor, adını söylemeyen klavyeyi de çizimlerden seçtiriyor.
+
 ### Eklendi
 
 - **Klavyenizi siz seçin:** bazı klavyeler kendini yalnız "Gaming Keyboard"
@@ -19,8 +66,8 @@ ilgilendiren bir değişiklik bunu belirtir.
   olabileceğini biliyorsa çizimlerini gösterir: sizinkini seçin, istediği
   tuşlara basın; seçiminiz bu bilgisayarda hatırlanır.
 - **Yüzlerce klavye adıyla tanınıyor:** üreticilerin kendi yazılımları,
-  çalıştıkları klavyeleri tanımlar. Keymotion bu tanımlardan 870 kadar yeni
-  klavyeyi adıyla ve kendi tuşlarının, ekranının ve topuzunun çizimiyle tanıyor. Bunları Keymotion'la
+  çalıştıkları klavyeleri tanımlar. Keymotion bu tanımlardan 750'den fazla yeni
+  adı tanıyor, her birini kendi tuşlarının, ekranının ve topuzunun çizimiyle gösteriyor. Bunları Keymotion'la
   henüz kimse denemedi; bu yüzden her şey kilitli başlar ve deneme rehberi
   adım adım açar. Manyetik tuşlu klavyelerde tuş atama ve makro şimdilik yok.
 - **Her ekran boyutuna görsel:** görsel, video, yazı ve slaytlar artık yalnız
@@ -850,7 +897,9 @@ Store 0 ile başlayan sürüm numarası kabul etmediği için bu sürüm 1.0.0.
   yapılacağı, desteklenen ve sırada olabilecek klavyeler, geliştiriciler için
   sayfalar. Ayarlar › Hakkında'dan açılır.
 
-[Yayımlanmamış]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.4.0...develop
+[Yayımlanmamış]: https://github.com/cebersaban44-rgb/keymotion/compare/v1.4.2...develop
+[1.4.2]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.4.2
+[1.4.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.4.1
 [1.4.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.4.0
 [1.3.1]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.1
 [1.3.0]: https://github.com/cebersaban44-rgb/keymotion/releases/tag/v1.3.0

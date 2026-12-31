@@ -7,8 +7,10 @@
 //! at a time ([`UnlockStep`]): while the guide shows a step, that way of
 //! writing is open for the session; when the user answers "Worked" it stays
 //! open on this computer, otherwise it locks again. Reading is always free.
-//! A model whose mode lists a feature in `verified_features` has that
-//! feature's way of writing open for everyone (Konu 4.7).
+//! A way of writing owners saw work on such keyboards is open for everyone
+//! (kb-devices `proofs`), and so is one whose feature the model's mode lists
+//! in `verified_features` (Konu 4.7). When nothing is left to try, the
+//! keyboard is like one this project tried.
 //!
 //! The unlocks belong to the keyboard and firmware they were tried on
 //! (`<model>@<firmware>`): another firmware starts locked again (Konu 4.6).
@@ -20,7 +22,8 @@
 //! no lock: the "untested firmware" question of each session stays, and
 //! the same guide only collects results.
 
-use kb_devices::{Capability, ConnectionKind, ModeSpec, Model};
+use kb_devices::proofs::{Ring, Way};
+use kb_devices::{Capability, ConnectionKind, ModeSpec, Model, Protocol};
 use kb_features::{FeatureId, UnlockStep, REGISTRY};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,10 +46,73 @@ pub enum Standing {
     Untested,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests about the locks themselves look at a keyboard nobody has said
+    /// anything about, whatever owners say by then.
+    pub static NO_PROOFS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The ways of writing owners' results open on this keyboard for everyone,
+/// and how near their keyboards are to it (kb-devices `proofs`).
+pub fn proven(model: &Model, mode: &ModeSpec, firmware: Option<u16>) -> BTreeMap<UnlockStep, Ring> {
+    #[cfg(test)]
+    if NO_PROOFS.get() {
+        return BTreeMap::new();
+    }
+    let step = |way| match way {
+        Way::Effect => UnlockStep::Effect,
+        Way::Live => UnlockStep::Live,
+        Way::PerKey => UnlockStep::PerKey,
+        Way::Keymap => UnlockStep::Keymap,
+        Way::Macros => UnlockStep::Macros,
+        Way::Screen => UnlockStep::Screen,
+        Way::Clock => UnlockStep::Clock,
+        Way::Restore => UnlockStep::Restore,
+    };
+    kb_devices::proofs::proven(model, mode, firmware).into_iter().map(|(way, ring)| (step(way), ring)).collect()
+}
+
+/// [`proven`], without what this user said doesn't work on theirs. The very
+/// same keyboard stays open: their answer is then one of several.
+pub fn free(
+    model: &Model,
+    mode: &ModeSpec,
+    firmware: Option<u16>,
+    kept: Option<&KeyboardTrial>,
+) -> BTreeSet<UnlockStep> {
+    let failed = |s: &UnlockStep| kept.is_some_and(|t| t.failed.contains_key(s));
+    proven(model, mode, firmware)
+        .into_iter()
+        .filter(|(s, ring)| *ring == Ring::Same || !failed(s))
+        .map(|(s, _)| s)
+        .collect()
+}
+
+/// The steps opened by keyboards like this one, not the very same, that the
+/// user has not answered here: after the first save, the page asks once
+/// whether it went right (the answer is the guide's, `Trials::answer`).
+pub fn to_ask(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Option<&KeyboardTrial>) -> Vec<UnlockStep> {
+    let answered = |s: &UnlockStep| kept.is_some_and(|t| t.unlocked.contains(s) || t.failed.contains_key(s));
+    proven(model, mode, firmware)
+        .into_iter()
+        .filter(|(s, ring)| *ring != Ring::Same && !answered(s))
+        .map(|(s, _)| s)
+        .collect()
+}
+
 /// Where a keyboard on `connection` stands. Only the cable is judged: the
 /// receiver and Bluetooth have their own pages and cards.
-pub fn standing(model: &Model, mode: &ModeSpec, firmware: Option<u16>) -> Standing {
+pub fn standing(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Option<&KeyboardTrial>) -> Standing {
     if mode.kind != ConnectionKind::Usb {
+        return Standing::Verified;
+    }
+    // Keyboard backups are the "AA" family's: elsewhere there is none to
+    // put back, and nothing to try.
+    let aa = model.protocol_of(mode) == Protocol::AjazzAa;
+    let free = free(model, mode, firmware, kept);
+    let mut steps = UnlockStep::ALL.iter().filter(|&&s| offered(mode, s) && (aa || s != UnlockStep::Restore));
+    if !free.is_empty() && steps.all(|s| free.contains(s)) {
         return Standing::Verified;
     }
     if !model.tested() {
@@ -216,12 +282,20 @@ pub fn verified_steps(mode: &ModeSpec) -> BTreeSet<UnlockStep> {
 }
 
 /// The ways of writing open on a keyboard of `standing`: all of them unless
-/// it is untested; then the model file's and the user's unlocks.
-pub fn open_steps(standing: Standing, mode: &ModeSpec, kept: Option<&KeyboardTrial>) -> BTreeSet<UnlockStep> {
+/// it is untested; then what owners saw work, the model file's and the
+/// user's unlocks.
+pub fn open_steps(
+    standing: Standing,
+    model: &Model,
+    mode: &ModeSpec,
+    firmware: Option<u16>,
+    kept: Option<&KeyboardTrial>,
+) -> BTreeSet<UnlockStep> {
     if standing != Standing::Untested {
         return UnlockStep::ALL.iter().copied().collect();
     }
-    let mut open = verified_steps(mode);
+    let mut open = free(model, mode, firmware, kept);
+    open.extend(verified_steps(mode));
     if let Some(t) = kept {
         open.extend(t.unlocked.iter().copied());
     }
@@ -229,10 +303,9 @@ pub fn open_steps(standing: Standing, mode: &ModeSpec, kept: Option<&KeyboardTri
     open
 }
 
-/// Whether a keyboard nobody tried has something `step` writes. On magnetic
-/// switches the key tables hold more than assignments, so neither they nor a
-/// backup, which puts every table back, is ever written; whatever was
-/// answered or brought in from a backup file.
+/// Whether a keyboard nobody tried has something `step` writes: a step for
+/// what it doesn't have never opens, whatever was answered or brought in
+/// from a backup file.
 pub fn offered(mode: &ModeSpec, step: UnlockStep) -> bool {
     let has = |c: &Capability| mode.capabilities.contains(c);
     match step {
@@ -255,6 +328,8 @@ mod tests {
 
     #[test]
     fn where_each_keyboard_stands() {
+        NO_PROOFS.set(true);
+        let standing = |m, q, f| standing(m, q, f, None);
         let ak980 = model("ajazz-ak980-pro");
         let v2 = model("ajazz-ak980-v2-pro");
         let ff13 = ak980.modes.iter().find(|m| m.pid == 0x8009 && m.verified).unwrap();
@@ -295,25 +370,24 @@ mod tests {
     }
 
     #[test]
-    fn keys_of_magnetic_switches_never_open() {
-        let magnetic = |m: &&Model| {
-            m.id.starts_with("board-") && !m.modes.iter().any(|q| q.capabilities.contains(&Capability::Keymap))
-        };
-        let m = models().iter().find(magnetic).expect("a magnetic keyboard on the list");
+    fn what_a_keyboard_does_not_have_never_opens() {
+        // Magnetic, without lights and without a screen: its keys only.
+        let m = model("board-ak820-max-lightles-aa");
+        assert!(m.magnetic);
         let all = KeyboardTrial { unlocked: UnlockStep::ALL.iter().copied().collect(), ..KeyboardTrial::default() };
-        let open = open_steps(Standing::Untested, &m.modes[0], Some(&all));
-        for step in [UnlockStep::Keymap, UnlockStep::Macros, UnlockStep::Restore] {
-            assert!(!open.contains(&step) && !offered(&m.modes[0], step), "{step:?}");
-        }
-        assert!(open.contains(&UnlockStep::Effect) && open.contains(&UnlockStep::PerKey));
+        let open = open_steps(Standing::Untested, m, &m.modes[0], None, Some(&all));
+        assert_eq!(open.into_iter().collect::<Vec<_>>(), [UnlockStep::Keymap, UnlockStep::Macros, UnlockStep::Restore]);
         let v2 = &model("ajazz-ak980-v2-pro").modes[0];
         assert!(UnlockStep::ALL.iter().all(|&step| offered(v2, step)));
     }
 
     #[test]
     fn a_step_opens_only_when_it_worked() {
+        NO_PROOFS.set(true);
         let v2 = model("ajazz-ak980-v2-pro");
         let mode = &v2.modes[0];
+        let open_steps =
+            |standing, mode, kept: Option<&KeyboardTrial>| super::open_steps(standing, v2, mode, Some(0x0129), kept);
         let k = key(&v2.id, Some(0x0129));
         let mut t = Trials::default();
         assert!(open_steps(Standing::Untested, mode, t.keyboards.get(&k)).is_empty(), "nothing open yet");
@@ -333,6 +407,56 @@ mod tests {
         assert!(open_steps(Standing::Untested, mode, t.keyboards.get(&key(&v2.id, Some(0x0130)))).is_empty());
         // A tested model is open everywhere.
         assert_eq!(open_steps(Standing::NewFirmware, mode, None).len(), UnlockStep::ALL.len());
+    }
+
+    fn usb(m: &'static Model, pid: u16) -> &'static ModeSpec {
+        m.modes.iter().find(|q| q.kind == ConnectionKind::Usb && q.pid == pid).unwrap()
+    }
+
+    #[test]
+    fn what_owners_saw_work_is_open_without_the_guide() {
+        let ak820 = model("ajazz-ak820-pro");
+        for (pid, firmware) in [(0x8009, 0x0114), (0x800A, 0x0110)] {
+            let at = standing(ak820, usb(ak820, pid), Some(firmware), None);
+            assert_eq!(at, Standing::Verified, "nothing left to try on {pid:04X}");
+        }
+        // The V2 PRO: only its keys, and the backup that holds them, wait.
+        let v2 = model("ajazz-ak980-v2-pro");
+        let (mode, firmware) = (usb(v2, 0x8802), Some(0x0129));
+        let at = standing(v2, mode, firmware, None);
+        assert_eq!(at, Standing::Untested);
+        let shut: Vec<_> = {
+            let open = open_steps(at, v2, mode, firmware, None);
+            UnlockStep::ALL.iter().copied().filter(|s| !open.contains(s)).collect()
+        };
+        assert_eq!(shut, [UnlockStep::Keymap, UnlockStep::Macros, UnlockStep::Restore]);
+        // Nobody has answered on a keyboard with magnetic switches.
+        let magnetic = models().iter().find(|m| m.listed() && m.magnetic).unwrap();
+        assert!(open_steps(Standing::Untested, magnetic, &magnetic.modes[0], None, None).is_empty());
+    }
+
+    #[test]
+    fn a_no_on_a_keyboard_like_the_owners_closes_it_here() {
+        let mk87 = model("board-ajazz-keyboard-aa-8047");
+        let (mode, firmware) = (&mk87.modes[0], Some(0x0119));
+        let k = key(&mk87.id, firmware);
+        let mut t = Trials::default();
+        let open = |t: &Trials| {
+            let kept = t.keyboards.get(&k);
+            open_steps(standing(mk87, mode, firmware, kept), mk87, mode, firmware, kept)
+        };
+        let ask = |t: &Trials| to_ask(mk87, mode, firmware, t.keyboards.get(&k));
+        assert!(open(&t).contains(&UnlockStep::Effect) && ask(&t).contains(&UnlockStep::Effect));
+        t.answer(&k, UnlockStep::Effect, StepAnswer::Failed(FailedHow::Nothing), 1);
+        assert!(!open(&t).contains(&UnlockStep::Effect) && !ask(&t).contains(&UnlockStep::Effect));
+        t.answer(&k, UnlockStep::Effect, StepAnswer::Worked, 2);
+        assert!(open(&t).contains(&UnlockStep::Effect) && !ask(&t).contains(&UnlockStep::Effect));
+        // The very same keyboard as an owner's: open, and nothing is asked.
+        let ak980 = model("ajazz-ak980-pro");
+        let aa = usb(ak980, 0x8039);
+        assert!(to_ask(ak980, aa, Some(0x0307), None).is_empty());
+        let no = KeyboardTrial { failed: [(UnlockStep::Effect, "nothing".into())].into(), ..KeyboardTrial::default() };
+        assert_eq!(standing(ak980, aa, Some(0x0307), Some(&no)), Standing::Verified);
     }
 
     #[test]

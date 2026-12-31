@@ -3,6 +3,7 @@ import type { InboxAction } from "./InboxAction";
 import type { InboxAnswer } from "./InboxAnswer";
 import type { InboxKind } from "./InboxKind";
 import type { InboxSurvey } from "./InboxSurvey";
+import type { InboxWritten } from "./InboxWritten";
 
 /**
  * One item of the inbox, its texts in the UI language.
@@ -19,4 +20,12 @@ body: string, publishedMs: number, expiresMs: number | null, read: boolean, acti
 /**
  * A reply's report.
  */
-reportId: string | null, };
+reportId: string | null, 
+/**
+ * A reply that asks something: an answer is awaited.
+ */
+asks: boolean, 
+/**
+ * What was written back to a reply, oldest first.
+ */
+written: Array<InboxWritten>, };

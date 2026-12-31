@@ -6,6 +6,7 @@ import { BackupCard, Row, secondaryButton } from "../components/BackupCard";
 import { UpdateRows } from "../components/Updates";
 import { CalibrationCard } from "../components/CalibrationCard";
 import { InboxSettings } from "../components/InboxSettings";
+import { RatingRow } from "../components/RatingCard";
 import { UsageRows } from "../components/UsageConsent";
 import { Segmented } from "../components/controls";
 import { copyDiagnostics } from "../lib/diagnostics";
@@ -118,6 +119,7 @@ export function Settings() {
             </button>
           </div>
         </Row>
+        <RatingRow />
         <Row
           label={t("data.diag")}
           hint={copied === "yes" ? t("data.diag.copied") : copied === "failed" ? t("data.diag.failed") : t("data.diag.hint")}

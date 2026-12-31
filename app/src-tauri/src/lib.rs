@@ -37,6 +37,7 @@ mod music;
 mod notify;
 mod now_playing;
 mod official_driver;
+mod on_keys;
 mod pomodoro;
 mod profiles;
 mod receiver;
@@ -81,7 +82,7 @@ use pomodoro::{PomodoroAction, PomodoroHandle};
 use profiles::{PartLoaded, ProfilePart, ProfileParts, ProfileSaved, ProfileStore, ProfilesState};
 use reminders::RemindersHandle;
 use screen_lib::ScreenLibrary;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -1040,6 +1041,31 @@ async fn inbox_answer(
     .map_err(|e| e.to_string())?
 }
 
+/// Write back to a reply (only on Send) and keep it (messages/mod.rs
+/// `write_back`, with the codes of its errors).
+#[tauri::command]
+async fn inbox_write(
+    app: AppHandle,
+    inbox: State<'_, Arc<messages::Inbox>>,
+    usage: State<'_, Arc<usage::Usage>>,
+    id: String,
+    text: String,
+    lang: String,
+) -> Result<messages::InboxState, String> {
+    let (inbox, usage) = (inbox.inner().clone(), usage.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        inbox.set_lang(&lang);
+        let identity = usage.identity();
+        inbox.write_back(&id, &text, now_ms(), &identity.number, &identity.inbox_key, |body| {
+            usage::client::post_json("/v1/answer", body)
+        })?;
+        messages::count("inbox.answer", &id);
+        Ok(told_inbox_state(&app, &inbox))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Settings › Inbox.
 #[tauri::command]
 fn inbox_settings(
@@ -1599,6 +1625,26 @@ async fn sync_clock(device: Device<'_>) -> Result<ClockStatus, String> {
         .map(ClockStatus::from)
 }
 
+/// Who is on the keys now, and in what order the lights cover each other
+/// (on_keys.rs; `on-keys` events follow).
+#[tauri::command]
+fn on_keys_state(device: Device<'_>) -> Result<on_keys::OnKeys, String> {
+    device.snapshot.lock().map(|s| s.on_keys.clone()).map_err(|_| "device state unavailable".into())
+}
+
+/// Put the lights in this order, the top one first (`null`: as they come).
+#[tauri::command]
+async fn on_keys_order(device: Device<'_>, order: Option<Vec<device::LightLayer>>) -> Result<on_keys::OnKeys, String> {
+    // It may wait behind a screen upload: not on the window's thread, and not
+    // called failed while it waits.
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        handle.call_waiting(device::RESTORE_WAIT, |reply| Request::SetLightOrder(order, reply))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Turn automatic clock sync (on USB connect, at most once a day) on or off.
 #[tauri::command]
 fn set_clock_auto(device: Device<'_>, enabled: bool) -> Result<ClockStatus, String> {
@@ -1608,9 +1654,10 @@ fn set_clock_auto(device: Device<'_>, enabled: bool) -> Result<ClockStatus, Stri
 
 /// Mirror the colours shown on the keyboard into the UI (`lighting-mirror`
 /// events). `hint` says what the app last saved to the keyboard; it
-/// resolves the read-back's ambiguous red channel.
+/// resolves the read-back's ambiguous red channel. `glance`: only the menu's
+/// small keyboard shows them.
 #[tauri::command]
-fn set_mirror(device: Device<'_>, enabled: bool, hint: Option<MirrorHint>) -> Result<(), String> {
+fn set_mirror(device: Device<'_>, enabled: bool, hint: Option<MirrorHint>, glance: Option<bool>) -> Result<(), String> {
     tracing::debug!(enabled, ?hint, "ipc: set_mirror");
     if !enabled {
         return device.send(Request::SetMirror(None));
@@ -1628,6 +1675,7 @@ fn set_mirror(device: Device<'_>, enabled: bool, hint: Option<MirrorHint>) -> Re
             MirrorExpect { level: h.brightness, colors }
         }
     };
+    device.send(Request::MirrorGlance(glance.unwrap_or(false)))?;
     device.send(Request::SetMirror(Some(expect)))
 }
 
@@ -1712,14 +1760,21 @@ async fn background_configure(
     tauri::async_runtime::spawn_blocking(move || background.configure(settings)).await.map_err(|e| e.to_string())?
 }
 
-/// Open Windows' startup settings or the Store's updates page (the Store
-/// build; fixed addresses only).
+/// When `dir` was made (ms since 1970).
+fn created_ms(dir: &Path) -> Option<f64> {
+    let made = std::fs::metadata(dir).ok()?.created().ok()?;
+    Some(made.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as f64)
+}
+
+/// Open Windows' startup settings, or the Store's updates page or rating
+/// window (the Store build; fixed addresses only).
 #[tauri::command]
 fn open_windows_page(page: WindowsPage) -> Result<(), String> {
     kb_winsys::shell::open_windows_page(match page {
         WindowsPage::StartupApps => kb_winsys::shell::WindowsPage::StartupApps,
         WindowsPage::StoreUpdates => kb_winsys::shell::WindowsPage::StoreUpdates,
         WindowsPage::InstalledApps => kb_winsys::shell::WindowsPage::InstalledApps,
+        WindowsPage::StoreReview => kb_winsys::shell::WindowsPage::StoreReview,
     })
 }
 
@@ -2565,8 +2620,13 @@ pub fn run() {
             let build = os_build();
             tracing::info!(%version, os_build = build, "app started");
             let mica = apply_backdrop(&window, build);
-            app.manage(UiEnvironment { app_version: app.package_info().version.to_string(), mica, os_build: build });
             let config_dir = app.path().app_config_dir().map_err(|e| tracing::warn!("no config directory: {e}")).ok();
+            app.manage(UiEnvironment {
+                app_version: app.package_info().version.to_string(),
+                mica,
+                os_build: build,
+                data_since_ms: config_dir.as_deref().and_then(created_ms),
+            });
             let calibration = config_dir.as_deref().map(settings::load_calibration).unwrap_or_default();
             let library = Arc::new(Mutex::new(ScreenLibrary::open(config_dir.as_deref())));
             app.manage(Arc::new(Mutex::new(ProfileStore::open(config_dir.as_deref()))));
@@ -2686,6 +2746,7 @@ pub fn run() {
             inbox_mark,
             inbox_remove,
             inbox_answer,
+            inbox_write,
             inbox_settings,
             inbox_action,
             keyboards,
@@ -2731,6 +2792,8 @@ pub fn run() {
             set_window_theme,
             clock_status,
             sync_clock,
+            on_keys_state,
+            on_keys_order,
             set_clock_auto,
             keymap_catalog,
             keymap_state,

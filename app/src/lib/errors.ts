@@ -16,6 +16,7 @@ import { errorRule, EXPECTED, reportText } from "./errorRules";
 import type { MessageKey, MessageVars } from "./i18n";
 import { logUiError } from "./ipc";
 import { offerProblem } from "./report";
+import { ratingTrouble } from "./rating";
 import { noteError } from "./usage";
 
 type Translate = (key: MessageKey, vars?: MessageVars) => string;
@@ -53,6 +54,7 @@ export function explainError(e: unknown, t: Translate): ExplainedError {
   const expected = EXPECTED.has(key);
   (expected ? console.warn : console.error)(raw);
   noteError(key);
+  ratingTrouble();
   void logUiError(`${expected ? "action refused" : "action failed"}: ${raw}`);
   return { message: vars ? t(key, vars) : t(key), raw, key, unexpected: !expected };
 }

@@ -4,4 +4,9 @@ export type UiEnvironment = { appVersion: string,
 /**
  * Windows 11 Mica backdrop is active behind the webview.
  */
-mica: boolean, osBuild: number, };
+mica: boolean, osBuild: number, 
+/**
+ * Since when Keymotion's data is on this computer (ms), if Windows
+ * says: the Store build asks for a rating only after a while.
+ */
+dataSinceMs: number | null, };

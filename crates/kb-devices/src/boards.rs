@@ -56,11 +56,19 @@ struct Board {
     /// Width, height and most frames (0: not said).
     #[serde(default)]
     screen: Option<(u32, u32, u16)>,
-    /// Magnetic switches: its keymap also holds how far a key travels.
+    /// Magnetic switches ([`Model::magnetic`]).
     #[serde(default)]
     magnetic: bool,
     #[serde(default)]
     knob: bool,
+    /// It has a screen whose size nobody told us: its clock can be set,
+    /// nothing is drawn on it.
+    #[serde(default)]
+    clock: bool,
+    /// Those of its `ids` sold without lights: the maker's driver has no
+    /// page for them.
+    #[serde(default)]
+    unlit: Vec<(u16, u16)>,
     /// Its name, or its name and ids, are not enough to know it by
     /// ([`crate::choices`]).
     #[serde(default)]
@@ -175,14 +183,11 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
         Family::Ff13 => (Protocol::SonixFf13, 0xFF13, 0xFF68),
         Family::Aa => (Protocol::AjazzAa, 0xFF68, 0xFF67),
     };
-    let mut capabilities = vec![Capability::Lighting, Capability::PerKeyRgb];
-    // On magnetic switches the same tables may hold more than assignments:
-    // not written until one was looked at.
-    if !b.magnetic {
-        capabilities.extend([Capability::Keymap, Capability::Macros]);
-    }
+    let mut capabilities = vec![Capability::Lighting, Capability::PerKeyRgb, Capability::Keymap, Capability::Macros];
     if b.screen.is_some() {
         capabilities.extend([Capability::Clock, Capability::Screen]);
+    } else if b.clock {
+        capabilities.push(Capability::Clock);
     }
     let modes = b
         .ids
@@ -197,7 +202,13 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
             command_usage_page: Some(command),
             display_usage_page: Some(display),
             ble_name_prefix: None,
-            capabilities: capabilities.clone(),
+            capabilities: capabilities
+                .iter()
+                .copied()
+                .filter(|c| {
+                    !matches!(c, Capability::Lighting | Capability::PerKeyRgb) || !b.unlit.contains(&(vid, pid))
+                })
+                .collect(),
             verified: false,
             verified_firmware: Vec::new(),
             verified_features: Vec::new(),
@@ -223,6 +234,7 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
         geometry: Some(geometry),
         indicators: Vec::new(),
         by_choice: b.choice,
+        magnetic: b.magnetic,
     }
 }
 
@@ -269,6 +281,22 @@ mod tests {
         }
     }
 
+    /// The AK820 MAX is sold without lights too, under a name of its own and
+    /// under the same one (report 71; the maker's web driver, 2026-12-31).
+    #[test]
+    fn a_keyboard_without_lights_is_offered_none() {
+        let all = models().unwrap();
+        let lit = |id: &str, pid: u16| {
+            let m = all.iter().find(|m| m.id == id).unwrap();
+            let caps = &m.modes.iter().find(|q| q.pid == pid).unwrap().capabilities;
+            assert!(caps.contains(&Capability::Keymap), "{id}: its keys can still be set");
+            caps.contains(&Capability::Lighting) || caps.contains(&Capability::PerKeyRgb)
+        };
+        assert!(!lit("board-ak820-max-lightles-aa", 0x80B9));
+        assert!(!lit("board-ak820max-aa", 0x809B));
+        assert!(lit("board-ak820max-aa", 0x8033) && lit("board-ak820max-aa", 0x80B1));
+    }
+
     /// SONiX's 2.4 GHz receivers sit on `0C45:FExx`: the list is for the
     /// cable, where such an id would be a keyboard that isn't there.
     #[test]
@@ -279,10 +307,10 @@ mod tests {
     }
 
     /// One name on one id for a keyboard with magnetic switches and one
-    /// without: whichever the user picks, its key tables are left alone.
+    /// without: whichever the user picks counts as magnetic.
     #[test]
     fn a_choice_that_may_be_magnetic_is_treated_as_magnetic() {
-        let keys = |m: &Model| m.modes[0].capabilities.contains(&Capability::Keymap);
+        let keys = |m: &Model| m.magnetic;
         let mut told: HashMap<(Protocol, u16, u16, String), bool> = HashMap::new();
         for m in models().unwrap().iter().filter(|m| m.by_choice) {
             for q in &m.modes {

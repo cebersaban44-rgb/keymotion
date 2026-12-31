@@ -117,7 +117,7 @@ export async function refreshKeyboards(): Promise<void> {
 }
 
 export async function getUiEnvironment(): Promise<UiEnvironment> {
-  if (import.meta.env.DEV && !inTauri) return { appVersion: __APP_VERSION__, mica: false, osBuild: 0 };
+  if (import.meta.env.DEV && !inTauri) return { appVersion: __APP_VERSION__, mica: false, osBuild: 0, dataSinceMs: null };
   return invoke<UiEnvironment>("ui_environment");
 }
 
@@ -136,7 +136,8 @@ export const mockStore = () => new URLSearchParams(location.search).get("channel
 /** …with the GitHub copy installed beside it: `?channel=store&githubCopy=1`. */
 export const mockGithubCopy = () => mockStore() && new URLSearchParams(location.search).get("githubCopy") === "1";
 
-/** Windows' startup settings or the Store's updates page (the Store build). */
+/** Windows' startup settings, or the Store's updates page or rating window
+ *  (the Store build). */
 export async function openWindowsPage(page: WindowsPage): Promise<void> {
   if (import.meta.env.DEV && !inTauri) {
     console.info("would open", page);
@@ -414,12 +415,12 @@ export function setLiveFrame(feature: FeatureId, colors: LedColor[] | null, brig
  * Ask the backend to mirror the colours shown on the keyboard. `hint` is
  * what the app last saved there; it resolves the read-back's red channel.
  */
-export function setMirror(enabled: boolean, hint: MirrorHint | null = null): Promise<void> {
+export function setMirror(enabled: boolean, hint: MirrorHint | null = null, glance = false): Promise<void> {
   if (import.meta.env.DEV && !inTauri) {
     if (enabled && hint) mockMirrorListener?.(mockMirrorColors(hint));
     return Promise.resolve();
   }
-  return serial(() => invoke<void>("set_mirror", { enabled, hint }));
+  return serial(() => invoke<void>("set_mirror", { enabled, hint, glance }));
 }
 
 export async function onMirror(cb: (colors: LedColor[]) => void): Promise<UnlistenFn> {
@@ -1182,6 +1183,23 @@ export async function inboxAnswer(id: string, options: string[], comment: string
   return invoke<InboxState>("inbox_answer", { id, options, comment, lang });
 }
 
+/** Write back to a reply: the text goes with the reply's report. Only the
+ *  Send button calls this. */
+export async function inboxWrite(id: string, text: string, lang: string): Promise<InboxState> {
+  if (import.meta.env.DEV && !inTauri) {
+    await mockDelay(500);
+    const item = mockInboxItem(id);
+    const fail = new URLSearchParams(location.search).get("inboxFail");
+    if (fail === "gone" || item.kind !== "reply") throw "answer gone";
+    if (fail !== null) throw (MOCK_SURVEY_FAILS[fail] ?? "survey offline: test").replace(/^survey/, "answer");
+    if (!text.trim()) throw "answer empty";
+    item.written = [...item.written, { text: text.trim(), sentMs: Date.now() }];
+    item.read = true;
+    return mockInboxState();
+  }
+  return invoke<InboxState>("inbox_write", { id, text, lang });
+}
+
 /** Settings › Inbox: announcements and surveys, the Windows notification. */
 export async function inboxSettings(settings: InboxSettings): Promise<InboxSettings> {
   if (import.meta.env.DEV && !inTauri) {
@@ -1223,7 +1241,7 @@ const mockInboxListeners = new Set<(change: InboxChanged) => void>();
 let mockInbox: { items: InboxItem[]; settings: InboxSettings } | null = null;
 
 function mockInboxMessage(m: Partial<InboxItem> & Pick<InboxItem, "id" | "kind" | "title" | "body" | "publishedMs">): InboxItem {
-  return { important: false, expiresMs: null, read: false, actions: [], survey: null, answer: null, reportId: null, ...m };
+  return { important: false, expiresMs: null, read: false, actions: [], survey: null, answer: null, reportId: null, asks: false, written: [], ...m };
 }
 
 function mockInboxData() {
@@ -1299,6 +1317,21 @@ function mockInboxData() {
     }),
   ];
   if (later !== "reply") items.unshift(reply);
+  // `?inbox=asks`: a reply that asks something.
+  if (q.get("inbox") === "asks") {
+    items.unshift(
+      mockInboxMessage({
+        id: "reply:4:3",
+        kind: "reply",
+        title: "A question about your report",
+        body: "Thanks for the details. Does your keyboard have a screen, and which keys light up when you save?",
+        publishedMs: now - hour,
+        actions: [{ label: "Open report", do: "report:4" }],
+        reportId: "4",
+        asks: true,
+      }),
+    );
+  }
   mockInbox = { items: q.get("inbox") === "empty" ? [] : items, settings: { announcements: "on", windowsNotice: true } };
   if (later) {
     window.setTimeout(() => {
@@ -1822,6 +1855,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
         key: `${kb.modelId}@${kb.firmware ?? "-"}`,
         fingerprint: "0".repeat(64),
         open: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.open.has(s)) : ALL_STEPS,
+        proven: [],
         failed: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.failed.has(s)) : [],
         trying: standing === "untested" ? mockTrial.trying : null,
       }
@@ -1873,6 +1907,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         limits: FF13_LIMITS,
         batteryOverUsb: false,
         byChoice: false,
+        magnetic: false,
         modelName: "AULA-S75Pro",
         vendor: "",
         layout: "",
@@ -1898,11 +1933,11 @@ function mockKeyboardsBare(): KeyboardInfo[] {
   }
   // `?mock=listed`: a keyboard with another screen (AULA F75 Max, 128×128;
   // `&panel=160x96` for another size; `&noscreen`: one without a screen;
-  // `&magnetic`: one whose keys are left alone).
+  // `&magnetic`: magnetic switches; `&unlit`: no lights).
   if (mode === "listed") {
     const [width, height] = (new URLSearchParams(location.search).get("panel") ?? "128x128").split("x").map(Number) as [number, number];
     const query = new URLSearchParams(location.search);
-    const without: string[] = [...(query.has("noscreen") ? ["screen", "clock"] : []), ...(query.has("magnetic") ? ["keymap", "macros"] : [])];
+    const without: string[] = [...(query.has("noscreen") ? ["screen", "clock"] : []), ...(query.has("unlit") ? ["lighting", "per-key-rgb"] : [])];
     const every: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
     const features = every.filter((f) => !without.includes(f));
     return [
@@ -1914,6 +1949,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         limits: { ...FF13_LIMITS, screen: { ...FF13_LIMITS.screen, maxFrames: 255, provenFrames: 0 } },
         batteryOverUsb: false,
         byChoice: false,
+        magnetic: query.has("magnetic"),
         modelName: "AULA F75 Max",
         vendor: "AULA",
         layout: "75",
@@ -1962,6 +1998,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
           : FF13_LIMITS,
       batteryOverUsb: false,
       byChoice: false,
+      magnetic: false,
       modelName: "AJAZZ AK980 PRO",
       vendor: "AJAZZ",
       layout: "98",
@@ -2063,6 +2100,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
       readBack: { ...mockReadBack },
     },
     byChoice: false,
+    magnetic: false,
     modelName: aa.name,
     vendor: "AJAZZ",
     layout: "98",

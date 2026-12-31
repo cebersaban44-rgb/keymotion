@@ -10,10 +10,13 @@
 //    change) is left out.
 // 3. takeReplies: the owner's `/cevap #id …` reaches that one report;
 //    `/cevap-hepsi …` every report on the issue; `/cevap …` only when the
-//    issue has a single report. `/cozuldu` works the same way.
+//    issue has a single report. `/soru` (a reply that asks something) and
+//    `/cozuldu` work the same way. What the user writes back becomes a
+//    comment ("### Answer to report #id") on the same issue (postAnswers).
 // 4. purge: reports and their replies are kept 180 days, or 30 days once
-//    solved, whether or not they ask to be told when the keyboard is
-//    supported (the app remembers that itself); an e-mail address 90 days
+//    solved, with what the user wrote back to them, whether or not they ask
+//    to be told when the keyboard is supported (the app remembers that
+//    itself); an e-mail address 90 days
 //    after the last message; survey answers 365 days after they were first
 //    given; counters two days after theirs.
 // Only comments by the repository's owner count as replies. The e-mail
@@ -30,6 +33,8 @@ export const MAX_ATTEMPTS = 3;
 export const TEXT_MAX = 60_000;
 /** Survey answers are kept this long after they were first given. */
 export const SURVEY_ANSWER_DAYS = 365;
+/** Usage data: three months, as in Analytics Engine. */
+export const USAGE_DAYS = 90;
 const DAY_MS = 86_400_000;
 
 export interface Comment {
@@ -137,6 +142,7 @@ export const ISSUE_BODY = [
   "",
   "- `/cevap #<report> <text>`: reply to that report.",
   "- `/cevap-hepsi <text>`: reply to every report here.",
+  "- `/soru #<report> <text>`: a reply that asks something; the app says an answer is awaited.",
   "- `/cozuldu #<report> <version> <text>` or `/cozuldu-hepsi <version> <text>`: solved in that version.",
 ].join("\n");
 
@@ -167,11 +173,13 @@ export interface Reply {
   target: number | "all" | "only";
   text: string;
   solvedIn: string | null;
+  /** `/soru`: an answer is awaited. */
+  asks: boolean;
 }
 
-/** `/cevap [#id] text`, `/cevap-hepsi text`, `/cozuldu [#id] version text`, `/cozuldu-hepsi version text`. */
+/** `/cevap [#id] text`, `/soru [#id] text`, `/cevap-hepsi text`, `/cozuldu [#id] version text`, `/cozuldu-hepsi version text`. */
 export function parseReply(body: string): Reply | null {
-  const m = body.trim().match(/^\/(cevap|cozuldu)(-hepsi)?(?![\w-])[ \t]*(#\d+)?[ \t]*([\s\S]*)$/i);
+  const m = body.trim().match(/^\/(cevap|cozuldu|soru)(-hepsi)?(?![\w-])[ \t]*(#\d+)?[ \t]*([\s\S]*)$/i);
   if (!m) return null;
   if (m[2] && m[3]) return null;
   const target: Reply["target"] = m[2] ? "all" : m[3] ? Number(m[3].slice(1)) : "only";
@@ -183,7 +191,7 @@ export function parseReply(body: string): Reply | null {
     rest = v ? rest.slice(v[0].length).trim() : rest;
   }
   if (!rest && solvedIn === null) return null;
-  return { target, text: rest.slice(0, 8000), solvedIn };
+  return { target, text: rest.slice(0, 8000), solvedIn, asks: m[1].toLowerCase() === "soru" };
 }
 
 const day = (now: Date) => now.toISOString().slice(0, 10);
@@ -282,6 +290,37 @@ async function unpost(db: D1Database, gh: GitHub, device: string, issue: number,
   }
 }
 
+/** How the comment with a user's answer starts: clearForgotten finds it by this. */
+const answerHeading = (report: number) => `### Answer to report #${report}`;
+
+/** Step 2b: what users wrote back, onto their report's issue. One GitHub
+ *  refuses MAX_ATTEMPTS times is left out; it stays in D1. */
+export async function postAnswers(db: D1Database, gh: GitHub, now = new Date()): Promise<number> {
+  const { results } = await db
+    .prepare(
+      `SELECT a.id, a.body, a.created_at, r.id AS report, r.device, r.issue_number, r.locale FROM answers a JOIN reports r ON r.id = a.report_id
+       WHERE a.comment_id IS NULL AND a.attempts < ?1 AND r.issue_number > 0 ORDER BY a.id LIMIT ?2`,
+    )
+    .bind(MAX_ATTEMPTS, REPORTS_PER_RUN)
+    .all<{ id: number; body: string; created_at: string; report: number; device: string; issue_number: number; locale: string }>();
+  let posted = 0;
+  for (const a of results) {
+    try {
+      const text = `${answerHeading(a.report)}\n\n${a.device} · ${a.locale} · ${a.created_at}\n\n${fenced(a.body)}`;
+      const commentId = await gh.comment(a.issue_number, text);
+      const saved = await db.prepare("UPDATE answers SET comment_id = ?1 WHERE id = ?2").bind(commentId, a.id).run();
+      // "Delete my data" came in between: its comment goes straight away.
+      if (saved.meta.changes) posted++;
+      else await unpost(db, gh, a.device, a.issue_number, a.report, commentId, now);
+    } catch (e) {
+      await noteFailure(db, "answers", e, now);
+      if (!passing(e)) await db.prepare("UPDATE answers SET attempts = attempts + 1 WHERE id = ?1").bind(a.id).run();
+      if (blocked(e)) break;
+    }
+  }
+  return posted;
+}
+
 /** Step 3: our replies on the issues, into D1 for the reports they name. */
 export async function takeReplies(db: D1Database, gh: GitHub, now = new Date()): Promise<number> {
   const cursor = await db.prepare("SELECT value FROM meta WHERE name = 'comments_since'").first<{ value: string }>();
@@ -307,8 +346,8 @@ export async function takeReplies(db: D1Database, gh: GitHub, now = new Date()):
             : [];
     for (const id of ids) {
       const inserted = await db
-        .prepare("INSERT OR IGNORE INTO replies (report_id, created_at, comment_id, body, solved_in) VALUES (?1, ?2, ?3, ?4, ?5)")
-        .bind(id, c.createdAt, c.id, reply.text, reply.solvedIn)
+        .prepare("INSERT OR IGNORE INTO replies (report_id, created_at, comment_id, body, solved_in, asks) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+        .bind(id, c.createdAt, c.id, reply.text, reply.solvedIn, reply.asks ? 1 : 0)
         .run();
       if (inserted.meta.changes) taken++;
       await db.prepare("UPDATE reports SET status = ?1 WHERE id = ?2").bind(reply.solvedIn === null ? "answered" : "solved", id).run();
@@ -372,7 +411,7 @@ export async function clearForgotten(db: D1Database, gh: GitHub, now = new Date(
         deleted++;
       }
       if (q.report_id) {
-        const naming = new RegExp(`^/(cevap|cozuldu)\\s+#${q.report_id}(?!\\d)`, "i");
+        const naming = new RegExp(`^(?:/(cevap|cozuldu|soru)\\s+#|### Answer to report #)${q.report_id}(?!\\d)`, "i");
         for (const c of await gh.issueComments(q.issue_number)) {
           if (c.id !== q.comment_id && (naming.test(c.body.trim()) || c.body.includes(`| Report | #${q.report_id} ·`))) {
             await gh.deleteComment(c.id);
@@ -409,6 +448,7 @@ export async function purge(db: D1Database, now = new Date()): Promise<void> {
   // with those gone it would stay for the full 180 days.
   await db.prepare(`DELETE FROM reports WHERE ${expired("?1", "?2")}`).bind(old, solvedLong).run();
   await db.prepare("DELETE FROM replies WHERE report_id NOT IN (SELECT id FROM reports)").run();
+  await db.prepare("DELETE FROM answers WHERE report_id NOT IN (SELECT id FROM reports)").run();
   const mailGone = new Date(now.getTime() - 90 * DAY_MS).toISOString();
   await db
     .prepare(
@@ -418,6 +458,8 @@ export async function purge(db: D1Database, now = new Date()): Promise<void> {
     .run();
   const answersGone = new Date(now.getTime() - SURVEY_ANSWER_DAYS * DAY_MS).toISOString();
   await db.prepare("DELETE FROM survey_answers WHERE created_at < ?1").bind(answersGone).run();
+  const usageGone = new Date(now.getTime() - USAGE_DAYS * DAY_MS).toISOString();
+  await db.prepare("DELETE FROM usage_batches WHERE created_at < ?1").bind(usageGone).run();
   const counters = new Date(now.getTime() - 2 * DAY_MS).toISOString().slice(0, 10);
   await db.prepare("DELETE FROM counters WHERE day < ?1").bind(counters).run();
 }

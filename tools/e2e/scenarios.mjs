@@ -118,6 +118,17 @@ const typeInto = (h, selector, text) =>
     el.dispatchEvent(new Event("input", { bubbles: true }));
     return true;`);
 
+/** Try to save one key assignment; what the app answered. */
+async function keysRefused(h, kb) {
+  const led = kb.geometry.keys.find((k) => k.hid === 0x04).led;
+  try {
+    await h.invoke("apply_keymap", { layer: "base", assignments: [{ led, action: { kind: "key", modifiers: 0, code: 5 } }], base: null, skipKeyCheck: true });
+  } catch (e) {
+    return String(e);
+  }
+  return "";
+}
+
 export const SCENARIOS = [
   {
     // A known keyboard on a firmware nobody has tried (the simulator is 3.01).
@@ -129,8 +140,10 @@ export const SCENARIOS = [
       h.check(kb.connection === "usb", `AK980 PRO on the cable (firmware ${kb.firmware})`);
       await h.until(`!!document.querySelector('[data-overview-keyboard]')`, "the Overview");
       h.check(true, "Overview shows the keyboard");
-      await h.until(`!!document.querySelector('[data-trial-card="new-firmware"]')`, "the new-firmware card");
-      h.check(true, "the new-firmware card asks for help testing");
+      // An owner saw its lights, screen and clock work on 3.01; the keys are
+      // still asked about before the first save.
+      h.check(kb.trial?.standing === "new-firmware" && !kb.trial.proven.includes("keymap"), "its keys are still to be tried on 3.01");
+      h.check(await h.page(`return !document.querySelector("[data-trial-card]");`), "no card asks for a test on the Overview");
       const st = await h.invoke("usage_status");
       h.check(st.prompt === "ask" || st.prompt === "card", `usage data asks first or shows its card (prompt ${st.prompt}, region ${st.region})`);
       h.check(st.allowed === false, "nothing is counted before the user answers");
@@ -141,27 +154,81 @@ export const SCENARIOS = [
     },
   },
   {
-    // A known model nobody has tried: everything that writes is locked.
+    // "On the keyboard now": who lights the keys, in the real device part,
+    // and a new order that the page and the keyboard follow at once.
+    name: "on-keys",
+    sim: "aa769",
+    short: true,
+    async run(h) {
+      const tap = tapper(h);
+      const NOW = `(await window.__TAURI_INTERNALS__.invoke("on_keys_state"))`;
+      const SHOWN_NOW = `${NOW}.lights.find((l) => !l.hidden)?.light ?? null`;
+      const CHIP = `document.querySelector("[data-now-chip]")?.dataset.nowChip ?? null`;
+      const PLACES = `[...document.querySelectorAll("[data-now-row]")].map((r) => r.dataset.nowRow)`;
+      await h.until(`${KEYBOARDS}.find((k) => k.modelId === "ajazz-ak980-pro") ?? null`, "the simulated AK980 PRO", 40000);
+      await settles(h, CHIP, "own", "the menu says the keyboard shows its own light");
+      const gauges = await h.invoke("gauges_state");
+      await h.invoke("gauges_configure", { settings: { ...gauges.settings, enabled: true } });
+      await settles(h, SHOWN_NOW, "gauges", "the gauges light the keys");
+      await settles(h, CHIP, "gauges", "the menu names them");
+      h.check(true, "the gauges are on the keys, and the menu says so");
+
+      // The timer covers them; the panel says who waits.
+      await tap("[data-now-chip]");
+      await tap("[data-now-order]");
+      await tap("[data-now-timer]");
+      await settles(h, SHOWN_NOW, "timer", "the timer covers the gauges");
+      await tap("[data-now-back]");
+      await settles(h, `document.querySelector("[data-now-said]")?.dataset.nowSaid ?? null`, "timer", "the panel names the timer");
+      await h.until(`!!document.querySelector('[data-now-front="gauges"]')`, "the gauges wait, with Bring forward");
+      await tap('[data-now-front="gauges"]');
+      await settles(h, SHOWN_NOW, "gauges", "the gauges are in front");
+      await settles(h, CHIP, "gauges", "the menu follows");
+      h.check((await h.page(`return ${NOW}.defaultOrder;`)) === false, "Bring forward put the gauges over the running timer");
+
+      // Undo, and the gauges' own page says that the timer covers them.
+      await tap("[data-now-undo]");
+      await settles(h, SHOWN_NOW, "timer", "Undo gives the timer its place back");
+      h.check((await h.page(`return ${NOW}.defaultOrder;`)) === true, "Undo brought the default order back");
+      await tap("[data-now-close]");
+      await tap('[data-nav="gauges"]');
+      await h.until(`!!document.querySelector("[data-covered-front]")`, "the note that another light covers them");
+      await tap("[data-covered-front]");
+      await settles(h, SHOWN_NOW, "gauges", "the page's Bring forward");
+      h.check(true, "the gauges' page says they are covered and brings them forward");
+
+      // The default order again, from the order itself.
+      await tap("[data-now-chip]");
+      await tap("[data-now-order]");
+      await settles(h, `${PLACES}.indexOf("gauges") < ${PLACES}.indexOf("timer")`, true, "the list shows the new order");
+      await tap("[data-now-reset]");
+      await settles(h, `${NOW}.defaultOrder`, true, "the default order");
+      await settles(h, `${PLACES}.indexOf("gauges") > ${PLACES}.indexOf("timer")`, true, "the list follows");
+      await tap("[data-now-timer]");
+      await settles(h, SHOWN_NOW, "gauges", "the timer ended");
+      await h.invoke("gauges_configure", { settings: { ...gauges.settings, enabled: false } });
+      await settles(h, CHIP, "own", "the keyboard's own light again");
+      h.check(true, "with everything off, the keyboard's own light is named");
+    },
+  },
+  {
+    // A model owners saw work, except its keys: those wait for the guide.
     name: "v2pro",
     sim: "aa8802",
     short: true,
     async run(h) {
       const kb = await h.until(`${KEYBOARDS}.find((k) => k.modelId === "ajazz-ak980-v2-pro") ?? null`, "the simulated AK980 V2 PRO", 40000);
-      h.check(!!kb.trial, "the keyboard is marked as not tried yet");
-      await h.until(`!!document.querySelector('[data-trial-card="untested"]')`, "the untried-model card");
-      h.check(true, "the untried-model card offers the test guide");
-      let refused = "";
-      try {
-        await h.invoke("sync_clock");
-      } catch (e) {
-        refused = String(e);
-      }
-      h.check(/not tried on this keyboard yet/.test(refused), `a write is refused until the guide opens it (${refused.slice(0, 80)})`);
+      h.check(kb.trial?.standing === "untested" && kb.trial.open.includes("effect") && !kb.trial.open.includes("keymap"), "its lights are open, its keys wait");
+      await h.invoke("sync_clock");
+      h.check(true, "the clock is set without the guide");
+      const refused = await keysRefused(h, kb);
+      h.check(/not tried on this keyboard yet/.test(refused), `keys are refused until the guide opens them (${refused.slice(0, 80)})`);
     },
   },
   {
     // A keyboard known from its maker's own driver only: named, drawn with
-    // its own keys, and nothing written before the guide opens it.
+    // its own keys. Three models of its family were seen to work, so what is
+    // seen at once is open; its keys wait for the guide.
     name: "listed",
     sim: "aa-mk87",
     short: true,
@@ -169,13 +236,10 @@ export const SCENARIOS = [
       const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb") ?? null`, "the keyboard on the cable", 40000);
       h.check(kb.modelName === "AJAZZ MK87" && kb.modelId.startsWith("board-"), `it is known by its maker's name (${kb.modelName})`);
       h.check(kb.geometry?.keys.length === 87, `its own 87 keys are drawn (${kb.geometry?.keys.length ?? "none"})`);
-      let refused = "";
-      try {
-        await h.invoke("sync_clock");
-      } catch (e) {
-        refused = String(e);
-      }
-      h.check(/not tried on this keyboard yet/.test(refused), `a write is refused until the guide opens it (${refused.slice(0, 80)})`);
+      await h.invoke("sync_clock");
+      h.check(kb.ask?.steps.includes("effect") === true, "its clock is set without the guide; the first light save will ask whether it went right");
+      const refused = await keysRefused(h, kb);
+      h.check(/not tried on this keyboard yet/.test(refused), `keys are refused until the guide opens them (${refused.slice(0, 80)})`);
     },
   },
   {

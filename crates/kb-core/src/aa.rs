@@ -674,6 +674,12 @@ impl<P: OutputPort> AaKeyboard<P> {
         }
     }
 
+    /// The last full read is whole and only a reset the keyboard reported
+    /// while it went on closes the gate: reading again may open it.
+    pub fn reset_while_reading(&self) -> bool {
+        matches!(&self.sanity, Some(Err(why)) if why.len() == 1 && why[0] == RESET_REASON)
+    }
+
     /// How long the keyboard may still drop writes (just opened, or a reset
     /// or a write that did not land), if at all.
     pub fn settling(&self) -> Option<Duration> {

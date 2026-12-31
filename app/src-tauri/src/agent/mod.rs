@@ -380,6 +380,8 @@ struct ServerSlot {
 #[derive(Default)]
 pub struct Worker {
     sent: Option<LiveFrame>,
+    /// What the light sent is about, as the device last heard it.
+    about: Option<String>,
     guard: FlashGuard,
     in_quiet: Option<bool>,
     emit_pending: bool,
@@ -1753,6 +1755,11 @@ impl Core {
             if out.is_some() != w.sent.is_some() {
                 tracing::debug!(on = out.is_some(), "agent lights");
             }
+            let about = out.as_ref().and_then(|_| lock(&self.engine).about(now));
+            if about.is_some() && about != w.about {
+                self.host.send(Request::LightAbout(LightLayer::Agent, about.clone()));
+                w.about = about;
+            }
             self.host.send(Request::SetLayer(LightLayer::Agent, out.clone()));
             w.sent = out;
         }
@@ -2466,6 +2473,7 @@ mod tests {
             match request {
                 Request::SetLayer(LightLayer::Agent, frame) => lock(&self.frames).push(frame),
                 Request::SetAgentInQuiet(on) => lock(&self.in_quiet).push(on),
+                Request::LightAbout(LightLayer::Agent, _) => {}
                 _ => panic!("the agents sent something else to the device"),
             }
         }
@@ -2661,7 +2669,11 @@ mod tests {
         let on_keys = |fake: &Fake| {
             let layers = crate::device::Layers { agent: fake.last_frame(), ..Default::default() };
             let in_quiet = lock(&fake.in_quiet).last().copied().unwrap_or(false);
-            crate::device::compose(None, &crate::device::quiet_layers(&layers, Quiet::All, false, in_quiet))
+            crate::device::compose(
+                None,
+                &crate::device::quiet_layers(&layers, Quiet::All, false, in_quiet),
+                &crate::on_keys::LightOrder::default(),
+            )
         };
         let mut w = Worker::default();
         for _ in 0..5 {

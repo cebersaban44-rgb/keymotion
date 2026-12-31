@@ -17,6 +17,7 @@ use std::sync::{Arc, OnceLock};
 mod boards;
 pub mod choices;
 pub mod family;
+pub mod proofs;
 pub mod recognition;
 
 /// Embedded model files. Keep sorted by id.
@@ -261,6 +262,12 @@ pub struct Model {
     /// itself ([`choices`]).
     #[serde(skip)]
     pub by_choice: bool,
+    /// Magnetic switches, as its maker's driver says. How far a key travels
+    /// and what it does on the way (DKS, MT...) are not Keymotion's to
+    /// change: the first has tables of its own, the second stays in the key
+    /// table as it was read (kb-protocol `keymap::ADVANCED`).
+    #[serde(skip)]
+    pub magnetic: bool,
 }
 
 /// A firmware status light on one LED.

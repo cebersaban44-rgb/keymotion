@@ -79,6 +79,8 @@ const MAX_REQUESTED: usize = 20;
 const MAX_REPLIES: usize = 200;
 /// A survey comment, at most (the Worker takes no more).
 pub const MAX_COMMENT: usize = 500;
+/// What is written back to a reply, at most (the Worker takes no more).
+pub const MAX_WRITTEN: usize = 1000;
 const REPLY_PREFIX: &str = "reply:";
 /// Notifications about new messages replace each other.
 const NOTICE_TAG: &str = "inbox";
@@ -173,6 +175,15 @@ pub struct InboxAnswer {
     pub sent_ms: f64,
 }
 
+/// Something written back to a reply from this PC.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InboxWritten {
+    pub text: String,
+    pub sent_ms: f64,
+}
+
 /// One item of the inbox, its texts in the UI language.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -193,6 +204,10 @@ pub struct InboxItem {
     pub answer: Option<InboxAnswer>,
     /// A reply's report.
     pub report_id: Option<String>,
+    /// A reply that asks something: an answer is awaited.
+    pub asks: bool,
+    /// What was written back to a reply, oldest first.
+    pub written: Vec<InboxWritten>,
 }
 
 /// "Announcements and surveys".
@@ -267,6 +282,8 @@ struct Local {
     first_seen_ms: Option<f64>,
     /// The Worker said the survey is closed (410).
     closed: bool,
+    /// What was written back to a reply.
+    written: Vec<InboxWritten>,
 }
 
 /// A reply to one of this PC's reports, kept here.
@@ -282,6 +299,8 @@ struct ReplyRecord {
     at: String,
     #[serde(default)]
     solved_in: Option<String>,
+    #[serde(default)]
+    asks: bool,
 }
 
 impl ReplyRecord {
@@ -416,6 +435,8 @@ fn item_of(m: &Message, local: &Local, lang: &str, now_ms: f64) -> InboxItem {
         }),
         answer: local.answer.clone(),
         report_id: None,
+        asks: false,
+        written: Vec::new(),
     }
 }
 
@@ -429,7 +450,7 @@ fn reply_item(r: &ReplyRecord, local: &Local, lang: &str) -> InboxItem {
         id: r.id(),
         kind: InboxKind::Reply,
         important: false,
-        title: texts::text(lang, Text::ReplyTitle).to_string(),
+        title: texts::text(lang, if r.asks { Text::AskTitle } else { Text::ReplyTitle }).to_string(),
         body,
         published_ms: doc::time_ms(&r.at).unwrap_or(0.0),
         expires_ms: None,
@@ -441,6 +462,8 @@ fn reply_item(r: &ReplyRecord, local: &Local, lang: &str) -> InboxItem {
         survey: None,
         answer: None,
         report_id: Some(r.report.to_string()),
+        asks: r.asks,
+        written: local.written.clone(),
     }
 }
 
@@ -614,7 +637,10 @@ impl Inbox {
         };
         let lang = inner.lang();
         let notice = noticed.map(|i| match i.kind {
-            InboxKind::Reply => (texts::text(lang, Text::NoticeReply).to_string(), snippet(&i.body, NOTICE_BODY)),
+            InboxKind::Reply => {
+                let title = if i.asks { Text::NoticeAsk } else { Text::NoticeReply };
+                (texts::text(lang, title).to_string(), snippet(&i.body, NOTICE_BODY))
+            }
             _ => (texts::text(lang, Text::NoticeNew).to_string(), snippet(&i.title, NOTICE_BODY)),
         });
         let tell = inner.told_unread != Some(unread) || newest.is_some();
@@ -764,6 +790,48 @@ impl Inbox {
         }
     }
 
+    /// Write `text` back to reply `id` and keep it. Errors the UI words, as
+    /// for a survey's answer: `answer offline: …` and `answer busy` (try
+    /// again later), `answer too many`, `answer gone` (404: the Worker no
+    /// longer has the report), `answer empty`, `answer refused: …`. Sent
+    /// again after a lost reply, the Worker keeps it once.
+    pub fn write_back(
+        &self,
+        id: &str,
+        text: &str,
+        now_ms: f64,
+        device: &str,
+        key: &str,
+        post: impl Fn(&str) -> Result<HttpReply, String>,
+    ) -> Result<(), String> {
+        let report = {
+            let inner = self.lock();
+            inner.stored.replies.iter().find(|r| r.id() == id).map(|r| r.report)
+        };
+        let Some(report) = report else { return Err("answer gone".into()) };
+        let text = doc::cut(text.trim(), MAX_WRITTEN).trim_end().to_string();
+        if text.is_empty() {
+            return Err("answer empty".into());
+        }
+        let body = serde_json::json!({ "device": device, "key": key, "report": report, "text": text });
+        let reply = post(&body.to_string()).map_err(|e| format!("answer offline: {e}"))?;
+        match reply.status {
+            200 => {
+                let mut inner = self.lock();
+                let l = inner.stored.local.entry(id.to_string()).or_default();
+                l.written.push(InboxWritten { text, sent_ms: now_ms });
+                l.read = true;
+                self.save(&inner);
+                tracing::info!(report, "inbox: written back to a reply");
+                Ok(())
+            }
+            404 => Err("answer gone".into()),
+            429 => Err("answer too many".into()),
+            500..=599 => Err("answer busy".into()),
+            s => Err(format!("answer refused: {s} {}", reply.body.chars().take(200).collect::<String>())),
+        }
+    }
+
     /// Replies to this PC's reports, read from the Worker: each new one
     /// becomes an item. One already seen in "Your reports" (up to
     /// `seen_at`) comes in read. Whether any was new.
@@ -778,6 +846,7 @@ impl Inbox {
                     text: p.text.clone(),
                     at: p.at.clone(),
                     solved_in: p.solved_in.clone(),
+                    asks: p.asks,
                 };
                 let id = record.id();
                 if inner.stored.replies.iter().any(|k| k.id() == id) {

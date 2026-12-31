@@ -1,0 +1,56 @@
+---
+title: Şu an klavyede
+description: Tuşlarınızı şu an hangi özellik yakıyor, neden, sırada ne var ve sıra nasıl değiştirilir.
+---
+
+import Screenshot from "~/components/Screenshot.astro";
+import { Aside } from "@astrojs/starlight/components";
+
+Keymotion'ın birçok özelliği tuşları yakar: hatırlatıcılar, müzik modu, sistem göstergeleri, odak zamanlayıcısı ve başkaları. **Şu an klavyede**, o an hangisinin yandığını söyler. Menüde klavyenizin adının altındadır ve her sayfada görünür. Tuş ışığı olmayan klavyelerde bu satır yoktur.
+
+<Screenshot name="on-the-keyboard-now" alt="Menünün yanında Şu an klavyede penceresi: az önce bir yapay zekâ ajanının ışığı, şu an ses çaldığı için müzik modu, sırada Öne al düğmesiyle sistem göstergeleri, en sonda klavyenin kendi ışığı" />
+
+## Tuşları kim yakıyor
+
+Menüdeki satıra tıklayın. Yanında bir pencere açılır, sayfa yerinde kalır.
+
+- **Az önce:** son birkaç dakikada gelen bir hatırlatıcı ya da yapay zekâ ajanı ışığı, saatiyle. Üstünde başka bir ışık olduğu için görünmediyse pencere bunu söyler.
+- **Şu an:** tuşlardaki özellik ve nedeni, örneğin *Tuşları Müzik modu yakıyor, çünkü ses çalıyor.* Buradan kapatabilir ya da sayfasını açabilirsiniz.
+- **Sırada:** açık olup bekleyen özellikler ve sıralarının ne zaman geleceği. **Öne al**, özelliği hemen öne geçirir.
+- **Bugün yanıp sönenler:** bugünün son hatırlatıcı, toplantı ve yapay zekâ ajanı ışıkları. Bu liste bir dosyaya kaydedilmez, Keymotion'dan çıkınca silinir.
+
+USB kablosu takılı değilken pencere, klavyenin kendi ışığıyla yandığını söyler; çünkü Keymotion bu ışıkları yalnız kabloyla gönderebilir.
+
+## Sırayı değiştirin
+
+**Sırayı değiştir, aç ya da kapat** satırına basın. Aynı anda yanmak isteyenlerden üstteki görünür. Her özelliğin yanında neyi yaktığını gösteren küçük bir resim vardır: tuşlardayken dolu, açık olup beklerken soluk, kapalıyken gridir.
+
+- **Bir özelliği taşımak için** solundaki tutamağı sürükleyin. Klavyeyle, tutamağın üstündeyken yukarı ve aşağı oklarını kullanın. Ya da özelliğin adına basıp **Yukarı**, **Aşağı** ve **En üste** düğmelerini kullanın.
+- **Bir özelliği açıp kapatmak için** anahtarını kullanın. Özelliğin kendi sayfasındaki anahtarla aynıdır.
+- Taşıma bir şeyi görünmez yapıyorsa pencere bunu söyler, örneğin *Ses çalarken şunlar görünmez: Hatırlatıcılar, Takvim.* **Geri al** son değişikliği geri alır, **Varsayılan sıra** Keymotion'ın ilk sırasını geri getirir.
+
+Keymotion'ın ilk sırası yukarıdan aşağı şöyledir:
+
+1. **Hatırlatıcılar**, birkaç saniye.
+2. **Takvim**, toplantıdan önce tek bir tuş.
+3. Sistem göstergelerinin **ses düzeyi ve mikrofonu**, yalnız kendi tuşlarında.
+4. **Yapay zekâ ajanları**.
+5. **Odak zamanlayıcısı**, çalışırken.
+6. **Oyun oturumu**, oyun öndeyken, ışık seçtiyseniz.
+7. **Müzik modu**, ses çalarken.
+8. **Sistem göstergeleri**, açık oldukları sürece.
+9. **Uygulamaya göre profil**, seçtiğiniz uygulama öndeyken.
+
+İki şey her zaman önde kalır: [Işıklar](/keymotion/tr/guide/lighting/) sayfasında düzenleme yaparken önizleme ve [oyun oturumunun](/keymotion/tr/guide/game-session/) **Oyun sürerken klavyeye hiçbir şey gönderilmesin** ayarı. Klavyede kayıtlı ışık her zaman en sondadır ve ötekilerin hiçbiri yanmazken görünür.
+
+<Aside type="tip" title="Uygulamaya göre profil ve sistem göstergeleri">
+Sistem göstergeleri açık oldukları sürece tuşları yakar; bu yüzden altlarındaki profil ışığı hiç görünmez. İkisini birlikte kullanıyorsanız **Uygulamaya göre profil** satırını **Sistem göstergeleri** satırının üstüne taşıyın.
+</Aside>
+
+## Bir özellik açık ama görünmüyorsa
+
+Özelliğin sayfasında **Açık, ama şu an görünmüyor** yazar ve üstündeki ışık söylenir. **Öne al** düğmesine basın ya da **Sırayı gör** ile yerini kendiniz seçin. Bu sayfaların sonunda özelliğin sıradaki yeri de yazar.
+
+## Menüde küçük canlı klavye
+
+Klavyenizin ışığını her sayfada görmek için pencerenin altındaki **Menüde küçük canlı klavye** anahtarını açın. Başta kapalıdır ve pencere genişken görünür.

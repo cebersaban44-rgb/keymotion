@@ -38,6 +38,7 @@ use crate::dto::{
     Battery, DeviceReport, FlashWrite, IdentityInfo, KeyboardBackupInfo, KeyboardBackupReason, KeyboardChoice,
     KeyboardInfo, KeyboardRestoreResult, KeyboardSettings, LedColor, StoredKeyboardSettings, UnsupportedKeyboard,
 };
+use crate::on_keys::{self, Board, LightOrder, OnKeys, EVENT_ON_KEYS};
 use crate::settings::{
     self, ClockSettings, FixedMacro, KeyboardSettingsRecord, Keymaps, MacroRecord, StoredKeymap, StoredLayer,
     StoredMacro, StoredMacros, StoredStep,
@@ -397,8 +398,17 @@ pub enum Request {
     /// The agents' layer still shows while a game wants the keyboard left
     /// alone (the user turned "hide while playing" off).
     SetAgentInQuiet(bool),
+    /// What the light a feature is about to show is about (a reminder's
+    /// title), for "just now" (on_keys.rs).
+    LightAbout(LightLayer, Option<String>),
+    /// The order the lights cover each other in, the top one first (`None`:
+    /// back to the one Keymotion comes with).
+    SetLightOrder(Option<Vec<LightLayer>>, Reply<OnKeys>),
     /// Start (`Some`, with what the keys should show) or stop the mirror.
     SetMirror(Option<MirrorExpect>),
+    /// The mirror only feeds the small keyboard in the menu, which is there on
+    /// every page: nothing more is asked of the keyboard for it.
+    MirrorGlance(bool),
     /// New colour calibration; re-sends the live frame at once so sliders
     /// give immediate feedback on the keys.
     SetCalibration(LedCalibration),
@@ -565,7 +575,10 @@ impl Request {
             | Self::SetQuiet(_)
             | Self::SetGameTried(_)
             | Self::SetAgentInQuiet(_)
+            | Self::LightAbout(..)
+            | Self::SetLightOrder(..)
             | Self::SetMirror(_)
+            | Self::MirrorGlance(_)
             | Self::SetCalibration(_)
             | Self::ConfirmFirmware(_)
             | Self::SetClockAuto(..)
@@ -638,10 +651,13 @@ pub struct LiveFrame {
     pub level: f32,
 }
 
-/// Background light layers, from the bottom up (owner's decision,
-/// 2026-11-10; the game and profile layers 2026-11-16; music and the
-/// agents 2026-11-22). A live frame covers the whole keyboard, so the
-/// keyboard's own saved light only shows when no layer is set.
+/// Background light layers, from the bottom up as they come (owner's
+/// decision, 2026-11-10; the game and profile layers 2026-11-16; music and
+/// the agents 2026-11-22). The user can put them in another order
+/// (on_keys.rs [`LightOrder`], 1.4.2); what is said below about what waits
+/// for what is the order they come in. A live frame covers the whole
+/// keyboard, so the keyboard's own saved light only shows when no layer is
+/// set.
 ///
 /// * `Profile`: the per-key design of the profile linked to the program in
 ///   front (per-app profiles), shown without writing the flash.
@@ -668,7 +684,9 @@ pub struct LiveFrame {
 ///   for a few seconds), on top of everything else.
 ///
 /// A preview the user edits on the Lighting page (`SetLive`) goes over all.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum LightLayer {
     Profile,
     Gauges,
@@ -743,6 +761,13 @@ fn live_due(now: Instant, last_sent: Option<Instant>) -> Instant {
     last_sent.map_or(now, |t| now.max(t + LIVE_EVERY))
 }
 
+/// A key's colour as the window shows it: what the LED looks like, in monitor
+/// colours.
+fn as_shown(cal: LedCalibration, led: u8, c: Rgb) -> LedColor {
+    let [r, g, b] = cal.inverse(c);
+    LedColor { led, r, g, b }
+}
+
 /// When the run loop wakes next: the next look for keyboards, the next
 /// frame or mirror read (`frames`), or the clock sync. A sync waits while a
 /// game wants the keyboard left alone (`SetQuiet` wakes the loop when that
@@ -771,7 +796,7 @@ pub struct Layers {
 
 impl Layers {
     /// The layers that have a frame now.
-    fn present(&self) -> impl Iterator<Item = LightLayer> + '_ {
+    pub(crate) fn present(&self) -> impl Iterator<Item = LightLayer> + '_ {
         [
             (LightLayer::Profile, &self.profile),
             (LightLayer::Gauges, &self.gauges),
@@ -788,7 +813,22 @@ impl Layers {
         .map(|(layer, _)| layer)
     }
 
-    fn slot(&mut self, layer: LightLayer) -> &mut Option<LiveFrame> {
+    pub(crate) fn get(&self, layer: LightLayer) -> Option<&LiveFrame> {
+        match layer {
+            LightLayer::Profile => &self.profile,
+            LightLayer::Gauges => &self.gauges,
+            LightLayer::Music => &self.music,
+            LightLayer::Game => &self.game,
+            LightLayer::Timer => &self.timer,
+            LightLayer::Agent => &self.agent,
+            LightLayer::Alerts => &self.alerts,
+            LightLayer::Reminders => &self.reminders,
+            LightLayer::Nudges => &self.nudges,
+        }
+        .as_ref()
+    }
+
+    pub(crate) fn slot(&mut self, layer: LightLayer) -> &mut Option<LiveFrame> {
         match layer {
             LightLayer::Profile => &mut self.profile,
             LightLayer::Gauges => &mut self.gauges,
@@ -815,19 +855,28 @@ impl Layers {
     }
 }
 
-/// What the keys show: the preview alone, or the timer (else the game,
-/// else the music, else the gauges, else the profile) with the agents',
-/// the alerts', the reminders' and then the nudges' keys on top. `None`
-/// when nothing is set.
-pub fn compose(live: Option<&LiveFrame>, l: &Layers) -> Option<Vec<LitKey>> {
+/// What the keys show: the preview alone, or, by `order`, the topmost layer
+/// that lights the whole keyboard with the keys of those above it on top.
+/// As the order comes: the timer (else the game, else the music, else the
+/// gauges, else the profile) with the agents', the alerts', the reminders'
+/// and then the nudges' keys. `None` when nothing is set.
+pub fn compose(live: Option<&LiveFrame>, l: &Layers, order: &LightOrder) -> Option<Vec<LitKey>> {
     let keys = |f: &LiveFrame| f.colors.iter().map(|&(l, c)| (l, c, f.level)).collect::<Vec<_>>();
     if let Some(live) = live {
         return Some(keys(live));
     }
-    let base = [&l.timer, &l.game, &l.music, &l.gauges, &l.profile];
-    let mut out = base.into_iter().find_map(Option::as_ref).map(keys);
-    let over = [l.agent.as_ref(), l.alerts.as_ref(), l.reminders.as_ref(), l.nudges.as_ref()];
-    for over in over.into_iter().flatten() {
+    let mut shown: Vec<&LiveFrame> = Vec::new();
+    for &layer in order.top_down() {
+        if let Some(f) = l.get(layer) {
+            shown.push(f);
+            if layer.whole() {
+                break;
+            }
+        }
+    }
+    let mut from_below = shown.into_iter().rev();
+    let mut out = from_below.next().map(keys);
+    for over in from_below {
         let base = out.get_or_insert_with(Vec::new);
         for (led, c, level) in keys(over) {
             match base.iter_mut().find(|k| k.0 == led) {
@@ -878,6 +927,8 @@ pub struct Snapshot {
     pub clock_waits_for: Option<String>,
     /// Whether a game wants the keyboard left alone now.
     pub quiet: Quiet,
+    /// Who is on the keys, as the UI last heard it.
+    pub on_keys: OnKeys,
     /// The diagnostics report's section about the last "AA" keyboard on
     /// the cable (aa.rs `AaDriver::diagnostics`); empty when none was.
     pub aa_diagnostics: Vec<String>,
@@ -961,7 +1012,7 @@ fn day_notes(
     let mut seen = Vec::new();
     for k in detected.iter().filter(|k| !family(&k.model.id)) {
         let kind = match k.connection {
-            ConnectionKind::Usb => match crate::trial::standing(k.model, k.mode, k.firmware) {
+            ConnectionKind::Usb => match crate::trial::standing(k.model, k.mode, k.firmware, None) {
                 crate::trial::Standing::Verified => "known",
                 crate::trial::Standing::NewFirmware => "new-firmware",
                 crate::trial::Standing::Untested => "untested",
@@ -1393,6 +1444,7 @@ pub fn spawn(
     let keymaps = config_dir.as_deref().map(settings::load_keymaps).unwrap_or_default();
     let macros = config_dir.as_deref().map(settings::load_macros).unwrap_or_default();
     let keyboard_settings = config_dir.as_deref().map(settings::load_keyboard_settings).unwrap_or_default();
+    let board = Board::new(config_dir.as_deref().map(LightOrder::load).unwrap_or_default());
     let snapshot = Arc::new(Mutex::new(Snapshot {
         keyboards: Vec::new(),
         unsupported: Vec::new(),
@@ -1403,6 +1455,7 @@ pub fn spawn(
         keyboard_settings: keyboard_settings.clone(),
         clock_waits_for: None,
         quiet: Quiet::Off,
+        on_keys: board.told().clone(),
         aa_diagnostics: Vec::new(),
         aa_usb: None,
         day_notes: DayNotes::default(),
@@ -1422,6 +1475,7 @@ pub fn spawn(
             let mut actor = Actor::new(Ui::app(app), shared, calibration, clock, keymaps, macros, actor_dir);
             actor.ports = ports();
             actor.keyboard_settings = keyboard_settings;
+            actor.board = board;
             if actor.ports.simulated() {
                 tracing::warn!("simulator mode: no HID device is listed or opened, no radio is scanned");
                 actor.peers = actor.ports.sim_peers();
@@ -1527,6 +1581,8 @@ struct Actor {
     live: Option<LiveFrame>,
     /// Background layers, shown while `live` is not set.
     layers: Layers,
+    /// Their order, and what the UI hears about them.
+    board: Board,
     /// Live frames that failed in a row.
     live_failures: u32,
     /// When the last live frame went ("04 xx" macro saves wait after it:
@@ -1537,6 +1593,8 @@ struct Actor {
     aa_synced: Option<(String, String)>,
     /// `Some` while the UI shows the mirror.
     mirror: Option<MirrorExpect>,
+    /// Only the menu's small keyboard shows it.
+    mirror_glance: bool,
     /// Firmware status lights of the USB keyboard: (LED, colour when lit).
     indicators: Vec<(u8, Rgb)>,
     /// UI colours are monitor sRGB; LEDs are linear. Applied to every
@@ -1580,6 +1638,11 @@ struct Actor {
     write_step: Option<UnlockStep>,
     /// Every keyboard's guided test answers and unlocks (trial.rs).
     trials: crate::trial::Trials,
+    /// The unsupported keyboards of the last look: id and fingerprint.
+    last_look: Vec<(String, String)>,
+    /// What usage data counts about the keyboards waits for a look that
+    /// agrees with the last one.
+    notes_due: bool,
     /// The models the user picked for keyboards whose name does not say
     /// which they are.
     choices: crate::choice::Choices,
@@ -1617,6 +1680,8 @@ impl Actor {
             write_by: None,
             write_step: None,
             trials: config_dir.as_deref().map(crate::trial::Trials::load).unwrap_or_default(),
+            last_look: Vec::new(),
+            notes_due: false,
             choices: config_dir.as_deref().map(crate::choice::Choices::load).unwrap_or_default(),
             trying: None,
             live_locked: false,
@@ -1654,10 +1719,12 @@ impl Actor {
             command: None,
             live: None,
             layers: Layers::default(),
+            board: Board::new(LightOrder::default()),
             live_failures: 0,
             last_live_frame: None,
             aa_synced: None,
             mirror: None,
+            mirror_glance: false,
             indicators: Vec::new(),
             calibration,
             clock,
@@ -1684,6 +1751,8 @@ impl Actor {
             let now = Instant::now();
             if now >= self.next_enumerate {
                 self.enumerate();
+                // What is said of an agent's light changes with time too.
+                self.tell_on_keys();
                 self.next_enumerate = Instant::now() + ENUMERATE_EVERY;
             }
             self.run_receiver_due(Instant::now());
@@ -1749,6 +1818,24 @@ impl Actor {
         for req in batch {
             self.handle(req);
         }
+        self.tell_on_keys();
+    }
+
+    /// Tell the UI who is on the keys, when that changed.
+    fn tell_on_keys(&mut self) {
+        let now = on_keys::Now {
+            layers: &self.layers,
+            preview: self.live.as_ref().map(|_| self.live_by),
+            quiet: self.quiet,
+            game_tried: self.game_tried,
+            agent_in_quiet: self.agent_in_quiet,
+            ms: crate::live::now_ms(),
+        };
+        let Some(state) = self.board.update(now) else { return };
+        if let Ok(mut s) = self.shared.lock() {
+            s.on_keys = state.clone();
+        }
+        let _ = self.app.emit(EVENT_ON_KEYS, state);
     }
 
     fn handle(&mut self, req: Request) {
@@ -1862,6 +1949,22 @@ impl Actor {
                     self.next_live = Instant::now();
                 }
             }
+            Request::LightAbout(layer, about) => self.board.set_about(layer, about),
+            Request::SetLightOrder(order, reply) => {
+                let order = order.map_or_else(LightOrder::default, |o| LightOrder::of(&o));
+                let saved = match &self.config_dir {
+                    Some(dir) => order.save(dir).map_err(|e| format!("light order not saved: {e}")),
+                    None => Ok(()),
+                };
+                if saved.is_ok() {
+                    tracing::info!(order = ?order.top_down(), "light order changed");
+                    self.board.set_order(order);
+                    self.next_live = Instant::now();
+                    self.tell_on_keys();
+                }
+                let _ = reply.send(saved.map(|()| self.board.told().clone()));
+            }
+            Request::MirrorGlance(glance) => self.mirror_glance = glance,
             Request::SetMirror(expect) => {
                 self.mirror = expect;
                 let now = Instant::now();
@@ -2554,11 +2657,14 @@ impl Actor {
 
     /// [`Self::firmware_check`] for a write of `step`: a firmware can be
     /// tried in some ways of writing and not in others (the mode's
-    /// `verified_features`).
+    /// `verified_features`); a way owners saw work asks nothing.
     fn firmware_check_of(&self, step: Option<UnlockStep>) -> Option<FirmwareCheck> {
         let mut check = self.firmware_check()?;
         if let (Some(usb), Some(step)) = (&self.usb, step) {
             check.verified &= crate::trial::verified_steps(usb.mode).contains(&step);
+            let key = crate::trial::key(&usb.model.id, self.usb_firmware);
+            let kept = self.trials.keyboards.get(&key);
+            check.verified |= crate::trial::free(usb.model, usb.mode, self.usb_firmware, kept).contains(&step);
         }
         Some(check)
     }
@@ -2815,11 +2921,15 @@ impl Actor {
             heard = quiet_layers(&self.layers, self.quiet, self.game_tried, self.agent_in_quiet);
             &heard
         };
-        let Some(keys) = compose(self.live.as_ref(), layers) else {
+        let Some(keys) = compose(self.live.as_ref(), layers, self.board.order()) else {
             return;
         };
         let cal = self.calibration;
         let frame: Vec<(u8, Rgb)> = keys.into_iter().map(|(l, c, level)| (l, cal.apply_dimmed(c, level))).collect();
+        // The window shows the keyboard as it is lit now (the read-back rests
+        // while frames go out).
+        let shown: Option<Vec<LedColor>> = (self.mirror.is_some() && Instant::now() >= self.next_mirror)
+            .then(|| frame.iter().map(|&(led, c)| as_shown(cal, led, c)).collect());
         let before = self.aa_driver().map(crate::aa::AaDriver::status);
         // The first frame on this handle starts the stream in the family's
         // driver (nothing to switch in either family).
@@ -2839,6 +2949,10 @@ impl Actor {
             Ok(()) => {
                 self.live_failures = 0;
                 self.last_live_frame = Some(Instant::now());
+                if let Some(payload) = shown {
+                    self.next_mirror = Instant::now() + MIRROR_EVERY;
+                    let _ = self.app.emit(EVENT_MIRROR, payload);
+                }
             }
             // Refused on purpose during the quiet time after a cut upload.
             Err(e) if self.aa_driver().is_some_and(crate::aa::AaDriver::in_quiet_time) => {
@@ -2899,13 +3013,7 @@ impl Actor {
         match self.with_command_background(|d| d.mirror_colors(&expect, cal, &indicators)) {
             Ok(colors) => {
                 // Show what the keys look like, in monitor colours.
-                let payload: Vec<LedColor> = colors
-                    .into_iter()
-                    .map(|(led, c)| {
-                        let [r, g, b] = cal.inverse(c);
-                        LedColor { led, r, g, b }
-                    })
-                    .collect();
+                let payload: Vec<LedColor> = colors.into_iter().map(|(led, c)| as_shown(cal, led, c)).collect();
                 let _ = self.app.emit(EVENT_MIRROR, payload);
             }
             Err(e) => tracing::debug!("mirror read skipped: {e}"),
@@ -2928,7 +3036,8 @@ impl Actor {
         if !driver::family::reports_device(protocol) {
             return None;
         }
-        let due = self.device_read.is_none_or(|at| self.mirror.is_some() && at.elapsed() >= AA_DEVICE_REFRESH);
+        let looked_at = self.mirror.is_some() && !self.mirror_glance;
+        let due = self.device_read.is_none_or(|at| looked_at && at.elapsed() >= AA_DEVICE_REFRESH);
         if due {
             self.device_read = Some(Instant::now());
             match self.with_command_background(|d| d.device_info()) {
@@ -2959,12 +3068,8 @@ impl Actor {
         // per collection and firmware version (from Windows; nothing is sent
         // to the keyboard). A failed read is tried again next time.
         self.layouts.retain(|(path, _), _| interfaces.iter().any(|i| &i.path == path));
+        let radio = self.receiver_first();
         let (ports, layouts) = (&self.ports, &mut self.layouts);
-        // A tried keyboard that answers over its receiver keeps its place
-        // when one nobody has tried is plugged in; one already in use on the
-        // cable keeps its own.
-        let in_use = self.usb.as_ref().is_some_and(|k| !k.model.tested());
-        let radio = !in_use && self.receiver.as_ref().is_some_and(crate::receiver::Link::answering);
         let found = kb_core::classify_chosen(&interfaces, &self.peers, &self.choices.picks(), radio, |iface| {
             let key = (iface.path.clone(), iface.release);
             if let Some(desc) = layouts.get(&key) {
@@ -3071,6 +3176,10 @@ impl Actor {
                     self.aa_driver().filter(|d| d.record_id() == k.record_id()).map(crate::aa::AaDriver::status);
                 let trying = self.trying.as_ref().map(|(_, s)| *s);
                 info.trial = crate::catch::trial_info(k.model, k.mode, k.firmware, &self.trials, trying);
+                let key = crate::trial::key(&k.model.id, k.firmware);
+                let steps = crate::trial::to_ask(k.model, k.mode, k.firmware, self.trials.keyboards.get(&key));
+                info.ask =
+                    (!steps.is_empty()).then_some(crate::dto::TrialAsk { key, steps, closes: !k.model.tested() });
             }
             if k.connection == ConnectionKind::Dongle {
                 // Only what the keyboard behind it said: no older reading
@@ -3114,7 +3223,15 @@ impl Actor {
             }
             (changed, unsupported_changed)
         };
-        if changed || unsupported_changed {
+        // A keyboard that is just being plugged in is there one collection at
+        // a time, each look with another fingerprint: counted once two looks
+        // in a row agree.
+        let look: Vec<(String, String)> = unsupported.iter().map(|u| (u.id.clone(), u.fingerprint.clone())).collect();
+        let settled = look.iter().all(|u| self.last_look.contains(u));
+        self.last_look = look;
+        self.notes_due |= changed || unsupported_changed;
+        if self.notes_due && settled {
+            self.notes_due = false;
             let notes = day_notes(&infos, &unsupported, &detected);
             if let Ok(mut snap) = self.shared.lock() {
                 snap.day_notes = notes.clone();
@@ -3336,18 +3453,19 @@ impl Actor {
     /// guide showing that step now (trial.rs).
     fn step_locked(&self, step: UnlockStep) -> bool {
         let Some(usb) = &self.usb else { return false };
-        let standing = crate::trial::standing(usb.model, usb.mode, self.usb_firmware);
+        let key = crate::trial::key(&usb.model.id, self.usb_firmware);
+        let kept = self.trials.keyboards.get(&key);
+        let standing = crate::trial::standing(usb.model, usb.mode, self.usb_firmware, kept);
         if standing != crate::trial::Standing::Untested {
             return false;
         }
         if !crate::trial::offered(usb.mode, step) {
             return true;
         }
-        let key = crate::trial::key(&usb.model.id, self.usb_firmware);
         if self.trying.as_ref().is_some_and(|(k, s)| *k == key && *s == step) {
             return false;
         }
-        !crate::trial::open_steps(standing, usb.mode, self.trials.keyboards.get(&key)).contains(&step)
+        !crate::trial::open_steps(standing, usb.model, usb.mode, self.usb_firmware, kept).contains(&step)
     }
 
     /// Whether every way of writing to the keyboard on the cable is locked.
@@ -3406,6 +3524,28 @@ impl Actor {
     /// a receiver the app asks.
     fn over_receiver(&self) -> bool {
         self.command_path.is_none() && self.receiver.is_some()
+    }
+
+    /// The keyboard behind the receiver comes before one on the cable that
+    /// nobody has tried: it answers, it is the model we take it for (other
+    /// brands' receivers have the same ids), and the user hasn't started
+    /// the test of the one on the cable.
+    fn receiver_first(&self) -> bool {
+        let answers = self
+            .radio
+            .zip(self.receiver.as_ref())
+            .is_some_and(|((model, mode), link)| link.answering() && link.identity_is(cable_ids(model, mode)));
+        answers && !self.testing()
+    }
+
+    /// The test of the untried keyboard on the cable is under way: a step is
+    /// open, or one worked before.
+    fn testing(&self) -> bool {
+        let Some(key) = self.trial_key().filter(|_| self.usb.as_ref().is_some_and(|k| !k.model.tested())) else {
+            return false;
+        };
+        self.trying.as_ref().is_some_and(|(k, _)| *k == key)
+            || self.trials.keyboards.get(&key).is_some_and(|t| !t.unlocked.is_empty())
     }
 
     /// The firmware the keyboard behind the receiver reported, while it
@@ -3703,6 +3843,31 @@ mod tests {
     }
 
     use super::*;
+
+    /// In the order the lights come in.
+    fn compose(live: Option<&LiveFrame>, l: &Layers) -> Option<Vec<LitKey>> {
+        super::compose(live, l, &LightOrder::default())
+    }
+
+    /// The user's order (1.4.2): what is below a light of the whole keyboard
+    /// waits, whatever it is.
+    #[test]
+    fn the_order_the_user_chose_is_the_one_drawn() {
+        use LightLayer::{Music, Nudges};
+        let l = Layers {
+            music: Some(frame(&[(1, 10), (2, 10)], 1.0)),
+            gauges: Some(frame(&[(1, 20), (2, 20)], 1.0)),
+            nudges: Some(frame(&[(2, 99)], 1.0)),
+            ..Layers::default()
+        };
+        assert_eq!(compose(None, &l), Some(vec![(1, [10; 3], 1.0), (2, [99; 3], 1.0)]));
+        let music_first = LightOrder::of(&[Music, Nudges]);
+        assert_eq!(super::compose(None, &l, &music_first), Some(vec![(1, [10; 3], 1.0), (2, [10; 3], 1.0)]));
+        let mut gauges_first = LightLayer::DEFAULT_ORDER.to_vec();
+        gauges_first.swap(6, 7);
+        let gauges_first = LightOrder::of(&gauges_first);
+        assert_eq!(super::compose(None, &l, &gauges_first), Some(vec![(1, [20; 3], 1.0), (2, [99; 3], 1.0)]));
+    }
 
     fn frame(keys: &[(u8, u8)], level: f32) -> LiveFrame {
         LiveFrame { colors: keys.iter().map(|&(l, v)| (l, [v, v, v])).collect(), level }
@@ -4317,6 +4482,7 @@ mod tests {
 
         /// [`actor_with`] on the simulated keyboard `name` (sim.rs).
         fn actor_on(name: &str, dir: &Path, faults: &str, prepare: impl FnOnce(&Sim)) -> (Actor, Sim) {
+            crate::trial::NO_PROOFS.set(true);
             let board = SimBoard::new(name, faults).unwrap();
             let sim = board.sim().clone();
             prepare(&sim);
@@ -4332,6 +4498,8 @@ mod tests {
             );
             a.ports = Ports::Sim(board);
             a.programs = || None;
+            // Twice: an unknown keyboard is counted once two looks agree.
+            a.enumerate();
             a.enumerate();
             (a, sim)
         }
@@ -4415,6 +4583,33 @@ mod tests {
             assert_eq!(sent(&rx), vec![0x02, 0x20], "who it is, then its battery");
             // The reading is kept for the cable.
             assert_eq!(a.last_battery.get("ajazz-ak980-pro").map(|b| b.percent), Some(100));
+        }
+
+        /// Which comes first when an untried keyboard is on the cable too.
+        #[test]
+        fn the_keyboard_behind_the_receiver_keeps_its_place_unless_a_test_is_under_way() {
+            let dir = TempDir::new("actor-receiver-first");
+            let (mut a, _rx) = receiver_actor(&dir.0, "");
+            assert!(!a.receiver_first(), "it hasn't answered yet");
+            a.run_receiver_due(Instant::now());
+            assert!(a.receiver_first());
+            // Another brand's keyboard behind a receiver with the same ids.
+            let link = a.receiver.as_mut().unwrap();
+            let ours = link.identity.expect("it said who it is");
+            link.identity = Some(kb_core::receiver::Identity { pid: 0x800A, ..ours });
+            assert!(!a.receiver_first());
+
+            let dir = TempDir::new("actor-testing");
+            let (mut a, _sim) = actor_on("aa8802", &dir.0, "", |_| {});
+            assert!(!a.testing(), "nothing tried yet");
+            let key = info(&a).trial.unwrap().key;
+            let step = |s| Request::TrialTry { key: key.clone(), step: s, reply: mpsc::channel().0 };
+            a.handle(step(Some(UnlockStep::Effect)));
+            assert!(a.testing());
+            a.handle(step(None));
+            assert!(!a.testing());
+            a.trial_answer(&key, UnlockStep::Effect, crate::trial::StepAnswer::Worked).unwrap();
+            assert!(a.testing(), "what worked stays in use");
         }
 
         #[test]
@@ -4686,6 +4881,50 @@ mod tests {
             call(&mut a, |reply| Request::TrialTry { key, step: Some(UnlockStep::Live), reply }).unwrap();
             a.send_live();
             assert!(sim.state().packets.len() > before, "the guide's live step lets it through");
+        }
+
+        /// What owners saw work goes without the guide and without the
+        /// firmware question; the keys of the V2 PRO, which nobody has yet
+        /// seen work twice, still wait.
+        #[test]
+        fn what_owners_saw_work_is_written_without_being_asked() {
+            use crate::trial::{FailedHow, StepAnswer};
+            let dir = TempDir::new("actor-proven");
+            let (mut a, sim) = actor_on("aa8802", &dir.0, "", |_| {});
+            crate::trial::NO_PROOFS.set(false);
+            a.enumerate();
+            let k = info(&a);
+            let trial = k.trial.expect("its keys are still to be tried");
+            assert!(trial.open.contains(&UnlockStep::Effect) && !trial.open.contains(&UnlockStep::Keymap));
+            assert_eq!(trial.open, trial.proven);
+            let ask = k.ask.expect("asked once, after the first save");
+            assert_eq!((ask.key.as_str(), ask.steps.contains(&UnlockStep::Effect)), (trial.key.as_str(), true));
+            assert!(ask.closes);
+            call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap();
+            assert_eq!(sim.state().effect[0], 2);
+            call(&mut a, Request::SyncClock).unwrap();
+            let key_a = Sim::model().geometry.as_ref().unwrap().keys.iter().find(|k| k.id == "a").unwrap().led;
+            let e = call(&mut a, |reply| Request::ApplyKeymap {
+                layer: Layer::Base,
+                entries: vec![(key_a, KeyAction::key(0x05))],
+                base: None,
+                check_keys: true,
+                by: FeatureId::Keymap,
+                reply,
+            })
+            .unwrap_err();
+            assert_eq!(e, "not tried on this keyboard yet: keymap");
+            // "No" closes it on this computer.
+            let answer = StepAnswer::Failed(FailedHow::Other);
+            call(&mut a, |reply| Request::TrialAnswer { key: ask.key, step: UnlockStep::Effect, answer, reply })
+                .unwrap();
+            a.enumerate();
+            assert!(!info(&a).ask.unwrap().steps.contains(&UnlockStep::Effect));
+            let e = call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap_err();
+            assert_eq!(e, "not tried on this keyboard yet: effect");
+            // The guide has that step again: it is the way back.
+            let trial = info(&a).trial.unwrap();
+            assert!(!trial.proven.contains(&UnlockStep::Effect) && trial.failed.contains(&UnlockStep::Effect));
         }
 
         #[test]

@@ -7,7 +7,7 @@ requests and survey answers from the app. Plan and decisions: 1.4.0 tracking ske
 | Route | What |
 |---|---|
 | `GET /v1/health` | `{ ok, stage }` |
-| `POST /v1/events` | Usage events. Only the names, features and fields in `src/validate.ts`; anything else is refused. Stored in Analytics Engine (kept 3 months) with the country Cloudflare sees at the edge. The IP is never read or stored. |
+| `POST /v1/events` | Usage events. Only the names, features and fields in `src/validate.ts`; anything else is refused. Stored in full in D1 (`usage_batches`, deleted after 90 days) and in Analytics Engine (kept 3 months, but only a sample of what one device sends at once) with the country Cloudflare sees at the edge. The IP is never read or stored. |
 | `POST /v1/reports` | A report the user chose to send. Stored in D1 (EU jurisdiction), kept 180 days, or 30 days once solved. The same text from the same device within 24 hours counts once. See [Limits on reports](#limits-on-reports). |
 | `GET /v1/inbox` | The signed document everyone downloads: announcements, kill switches, minimum version. |
 | `GET /v1/update/latest.json` | The updater's manifest, GitHub's latest one passed on. See [Staged updates](#staged-updates). |
@@ -92,7 +92,7 @@ pnpm dev         # local Worker (wrangler dev)
 
 Staging first, then production. Both need `wrangler login` on the account.
 `migrations apply` applies every migration the database doesn't have yet
-(for the inbox: `0005_survey_answers.sql`), so run it before the deploy
+(for the usage data in full: `0006_usage_batches.sql`), so run it before the deploy
 whose code needs it:
 
 ```sh

@@ -312,6 +312,8 @@ struct Inner {
     /// The rule whose lighting shows (RAM) or was written.
     active: Option<Target>,
     sent: Option<LiveFrame>,
+    /// The program the light sent is there for, as the device last heard it.
+    told: Option<String>,
     /// The game whose session ran at the last pass.
     session: Option<String>,
     last_error: Option<String>,
@@ -396,6 +398,7 @@ impl AutoProfiles {
             target: None,
             active: None,
             sent: None,
+            told: None,
             session: None,
             last_error: None,
             recent: Vec::new(),
@@ -710,6 +713,12 @@ impl AutoProfiles {
     }
 
     fn send(&self, inner: &mut Inner, device: &DeviceHandle, frame: Option<LiveFrame>) {
+        // Two programs may share a profile: the light stays, its reason doesn't.
+        let program = inner.active.as_ref().and_then(|a| a.because.clone());
+        if frame.is_some() && (inner.sent.is_none() || program != inner.told) {
+            let _ = device.send(Request::LightAbout(LightLayer::Profile, program.clone()));
+            inner.told = program;
+        }
         if frame != inner.sent {
             let _ = device.send(Request::SetLayer(LightLayer::Profile, frame.clone()));
             inner.sent = frame;

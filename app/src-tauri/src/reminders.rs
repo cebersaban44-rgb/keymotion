@@ -301,6 +301,8 @@ struct Inner {
     anchors: HashMap<String, f64>,
     /// The wave: its colour and when it started.
     wave: Option<(Rgb, f64)>,
+    /// The wave was tried on the page: it is about no reminder.
+    tried: bool,
     wave_sent: Option<Vec<(u8, Rgb)>>,
     /// The reminder whose card holds the screen, and until when.
     showing: Option<(String, f64)>,
@@ -346,6 +348,7 @@ impl RemindersHandle {
             stored,
             anchors,
             wave: None,
+            tried: false,
             wave_sent: None,
             showing: None,
             card_skip: None,
@@ -486,6 +489,7 @@ impl RemindersHandle {
     pub fn try_light(&self, color: [u8; 3], sound: bool) {
         if let Ok(mut inner) = self.inner.lock() {
             inner.wave = Some((color, now_ms()));
+            inner.tried = true;
         }
         if sound {
             play_sound();
@@ -583,10 +587,14 @@ impl RemindersHandle {
         // The keys light up only on the USB cable; otherwise a notification
         // says it instead.
         let map = self.key_map(inner, device);
+        if std::mem::take(&mut inner.tried) {
+            let _ = device.send(Request::LightAbout(LightLayer::Nudges, None));
+        }
         let notify = s.notify || map.is_none();
         for (r, t) in &fired {
             tracing::info!(id = %r.id, card = r.card, sound = r.sound, notify, late_s = ((now - t) / 1000.0).round(), "reminder went off");
             inner.wave = Some((r.color, now));
+            let _ = device.send(Request::LightAbout(LightLayer::Nudges, Some(r.title.clone())));
             if r.sound {
                 play_sound();
             }

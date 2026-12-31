@@ -95,7 +95,7 @@ pub struct Tally {
 }
 
 /// The inbox's events.
-pub const INBOX_EVENTS: [&str; 3] = ["inbox.open", "inbox.action", "survey.answer"];
+pub const INBOX_EVENTS: [&str; 4] = ["inbox.open", "inbox.action", "survey.answer", "inbox.answer"];
 
 /// Values the Worker takes: letters, digits and `. _ : - /`, 1–80 long.
 pub fn short_value(s: &str) -> Option<String> {

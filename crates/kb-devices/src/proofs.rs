@@ -1,0 +1,256 @@
+//! Which ways of writing are open on a keyboard because owners saw them work
+//! (`proofs.toml`).
+//!
+//! A name on the box is not enough to carry one owner's result to another's
+//! keyboard: one name is sold with different insides. What counts is the
+//! command family (its channel's layout is checked before anything is sent,
+//! kb-core `shape`), the model, the USB id and the firmware. Three rings:
+//!
+//! 1. [`Ring::Same`]: model, USB id and firmware are the same. One owner.
+//! 2. [`Ring::Model`]: the same model on another firmware or id. One owner
+//!    for what is seen at once ([`Way::seen_at_once`]); two for keys, where a
+//!    mistake makes the keyboard type something else.
+//! 3. [`Ring::Family`]: another model of the family whose keys the makers'
+//!    own drivers describe. Three different models; five for keys.
+//!
+//! Left to the test guide, whatever others said: magnetic switches (no owner
+//! of one has answered yet), keyboards the user picked from drawings, and
+//! keyboards known by their command family alone. A picture goes only to a
+//! screen of a size an owner in the family saw work.
+
+use crate::{Capability, ConnectionKind, ModeSpec, Model, ModelError, Protocol};
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
+
+const SOURCE: &str = include_str!("../proofs.toml");
+
+/// A way of writing to a keyboard (kb-features `UnlockStep`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Way {
+    Effect,
+    Live,
+    PerKey,
+    Keymap,
+    Macros,
+    Screen,
+    Clock,
+    Restore,
+}
+
+impl Way {
+    pub const ALL: [Way; 8] =
+        [Way::Effect, Way::Live, Way::PerKey, Way::Keymap, Way::Macros, Way::Screen, Way::Clock, Way::Restore];
+
+    /// Whether the user sees at once that it went wrong, and nothing on the
+    /// keyboard stays changed by it. Putting a backup back writes the keys.
+    pub fn seen_at_once(self) -> bool {
+        !matches!(self, Way::Keymap | Way::Macros | Way::Restore)
+    }
+}
+
+/// How close the owners' keyboards are to this one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Ring {
+    Same,
+    Model,
+    Family,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    proof: Vec<Proof>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Proof {
+    model: String,
+    family: Protocol,
+    usb: (u16, u16),
+    firmware: u16,
+    owner: String,
+    works: BTreeSet<Way>,
+}
+
+fn parse() -> Result<Vec<Proof>, ModelError> {
+    toml::from_str::<File>(SOURCE).map(|f| f.proof).map_err(|source| ModelError::Parse { file: "proofs.toml", source })
+}
+
+fn proofs() -> &'static [Proof] {
+    static PROOFS: OnceLock<Vec<Proof>> = OnceLock::new();
+    // A file that doesn't parse opens nothing (a test keeps it whole).
+    PROOFS.get_or_init(|| parse().unwrap_or_default())
+}
+
+/// Whether any owner saw something work on `model`.
+pub fn any(model: &Model) -> bool {
+    proofs().iter().any(|p| p.model == model.id)
+}
+
+/// The ways of writing owners' results open on this keyboard, and how near
+/// those keyboards are. Only what the keyboard offers.
+pub fn proven(model: &Model, mode: &ModeSpec, firmware: Option<u16>) -> BTreeMap<Way, Ring> {
+    if mode.kind != ConnectionKind::Usb || model.by_choice {
+        return BTreeMap::new();
+    }
+    let family = model.protocol_of(mode);
+    Way::ALL
+        .into_iter()
+        .filter(|&way| offered(mode, way))
+        .filter_map(|way| Some((way, ring(model, mode, firmware, family, way)?)))
+        .collect()
+}
+
+fn offered(mode: &ModeSpec, way: Way) -> bool {
+    let has = |c| mode.capabilities.contains(&c);
+    match way {
+        Way::Effect | Way::Live => has(Capability::Lighting),
+        Way::PerKey => has(Capability::PerKeyRgb),
+        Way::Keymap => has(Capability::Keymap),
+        Way::Macros => has(Capability::Macros),
+        Way::Screen => has(Capability::Screen),
+        Way::Clock => has(Capability::Clock),
+        Way::Restore => has(Capability::Keymap) && has(Capability::Macros),
+    }
+}
+
+fn ring(model: &Model, mode: &ModeSpec, firmware: Option<u16>, family: Protocol, way: Way) -> Option<Ring> {
+    let worked = || proofs().iter().filter(move |p| p.family == family && p.works.contains(&way));
+    let own = || worked().filter(|p| p.model == model.id);
+    if own().any(|p| p.usb == (mode.vid, mode.pid) && Some(p.firmware) == firmware) {
+        return Some(Ring::Same);
+    }
+    let owners = own().map(|p| p.owner.as_str()).collect::<BTreeSet<_>>().len();
+    if owners >= if way.seen_at_once() { 1 } else { 2 } {
+        return Some(Ring::Model);
+    }
+    // A keyboard without a drawing has no keys a maker described.
+    if model.magnetic || model.geometry.is_none() {
+        return None;
+    }
+    if way == Way::Screen && !worked().any(|p| screen_of(&p.model) == size(model) && size(model).is_some()) {
+        return None;
+    }
+    let models = worked().map(|p| p.model.as_str()).collect::<BTreeSet<_>>().len();
+    (models >= if way.seen_at_once() { 3 } else { 5 }).then_some(Ring::Family)
+}
+
+fn size(model: &Model) -> Option<(u32, u32)> {
+    model.screen.as_ref().map(|s| (s.width, s.height))
+}
+
+fn screen_of(id: &str) -> Option<(u32, u32)> {
+    crate::catalogue().ok()?.iter().find(|m| m.id == id).and_then(size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalogue;
+
+    fn model(id: &str) -> &'static Model {
+        catalogue().unwrap().iter().find(|m| m.id == id).unwrap_or_else(|| panic!("{id}"))
+    }
+
+    fn usb(m: &'static Model, pid: u16, family: Protocol) -> &'static ModeSpec {
+        m.modes
+            .iter()
+            .find(|q| q.kind == ConnectionKind::Usb && q.pid == pid && m.protocol_of(q) == family)
+            .unwrap_or_else(|| panic!("{} {pid:04X}", m.id))
+    }
+
+    fn open(m: &'static Model, pid: u16, family: Protocol, firmware: u16) -> BTreeMap<Way, Ring> {
+        proven(m, usb(m, pid, family), Some(firmware))
+    }
+
+    const SEEN: [Way; 5] = [Way::Effect, Way::Live, Way::PerKey, Way::Screen, Way::Clock];
+    const KEYS: [Way; 2] = [Way::Keymap, Way::Macros];
+
+    #[test]
+    fn every_entry_is_about_a_keyboard_we_know_and_what_it_has() {
+        let all = parse().unwrap();
+        let mut once = BTreeSet::new();
+        for p in &all {
+            let m = model(&p.model);
+            let mode = usb(m, p.usb.1, p.family);
+            assert_eq!(mode.vid, p.usb.0, "{}", p.model);
+            assert!(!p.works.is_empty() && p.works.iter().all(|&w| offered(mode, w)), "{}: {:?}", p.model, p.works);
+            assert!(once.insert((&p.model, p.usb, p.firmware, &p.owner)), "{} twice", p.model);
+        }
+        // One person is one person, whichever keyboard: no owner is on two
+        // models, or a ring would count them twice.
+        for p in &all {
+            assert!(all.iter().all(|q| q.owner != p.owner || q.model == p.model), "owner {}", p.owner);
+        }
+    }
+
+    #[test]
+    fn the_same_keyboard_needs_one_owner() {
+        let m = model("ajazz-ak980-pro");
+        let on_307 = open(m, 0x8039, Protocol::AjazzAa, 0x0307);
+        assert!(Way::ALL.iter().all(|w| on_307.get(w) == Some(&Ring::Same)), "{on_307:?}");
+        // Keys on 3.01: one owner of the model on another firmware is not two.
+        let on_301 = open(m, 0x8039, Protocol::AjazzAa, 0x0301);
+        assert!(SEEN.iter().all(|w| on_301.get(w) == Some(&Ring::Same)));
+        assert!(KEYS.iter().all(|w| !on_301.contains_key(w)), "{on_301:?}");
+    }
+
+    #[test]
+    fn the_ak820_pro_is_open_on_every_firmware_and_both_ids() {
+        let m = model("ajazz-ak820-pro");
+        for (pid, firmware) in [(0x8009, 0x0111), (0x8009, 0x0114), (0x8009, 0x0120), (0x800A, 0x0110)] {
+            let o = open(m, pid, Protocol::SonixFf13, firmware);
+            assert!(SEEN.iter().chain(&KEYS).all(|w| o.contains_key(w)), "{pid:04X} {firmware:04X}: {o:?}");
+        }
+        let other = open(m, 0x800A, Protocol::SonixFf13, 0x0110);
+        assert_eq!(other[&Way::Keymap], Ring::Model);
+    }
+
+    #[test]
+    fn the_v2_pro_has_what_is_seen_at_once_and_waits_with_its_keys() {
+        let m = model("ajazz-ak980-v2-pro");
+        for firmware in [0x0129, 0x0133] {
+            let o = open(m, 0x8802, Protocol::AjazzAa, firmware);
+            assert!(SEEN.iter().all(|w| o.contains_key(w)), "{o:?}");
+            assert!(KEYS.iter().all(|w| !o.contains_key(w)), "{o:?}");
+        }
+    }
+
+    #[test]
+    fn three_models_open_the_family_but_not_its_keys() {
+        let aa: Vec<_> = catalogue()
+            .unwrap()
+            .iter()
+            .filter(|m| m.listed() && m.protocol == Protocol::AjazzAa && !any(m))
+            .map(|m| (m, proven(m, &m.modes[0], Some(0x0100))))
+            .collect();
+        let sizes = [Some((240, 135)), Some((128, 128))];
+        let mut opened = 0;
+        for (m, o) in &aa {
+            let magnetic = m.magnetic;
+            let unlit = !m.modes[0].capabilities.contains(&Capability::Lighting);
+            assert_eq!(o.is_empty(), magnetic || unlit && m.screen.is_none(), "{}: {o:?}", m.id);
+            assert!(o.values().all(|r| *r == Ring::Family), "{}", m.id);
+            assert!(o.keys().all(|w| w.seen_at_once()), "{}: {o:?}", m.id);
+            assert_eq!(o.contains_key(&Way::Screen), !magnetic && sizes.contains(&size(m)), "{}", m.id);
+            opened += usize::from(!o.is_empty());
+        }
+        assert!(opened > 500, "{opened}");
+        // Two models of the other family so far.
+        for m in catalogue().unwrap().iter().filter(|m| m.protocol == Protocol::SonixFf13 && !any(m)) {
+            assert!(m.modes.iter().all(|q| proven(m, q, Some(0x0100)).is_empty()), "{}", m.id);
+        }
+    }
+
+    #[test]
+    fn a_keyboard_picked_from_drawings_or_not_on_the_cable_opens_nothing() {
+        for m in catalogue().unwrap() {
+            for q in m.modes.iter().filter(|q| m.by_choice || q.kind != ConnectionKind::Usb) {
+                assert!(proven(m, q, None).is_empty(), "{}", m.id);
+            }
+        }
+    }
+}

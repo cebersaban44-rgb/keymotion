@@ -13,10 +13,11 @@ import { join } from "node:path";
 
 /**
  * The languages of Keymotion's Store listing. A file for each is required, and
- * submit.mjs maps each to the listing whose language it is ("en" → "en-us").
+ * submit.mjs maps each to the listing whose language it is ("en" → "en-us",
+ * "zh" → "zh-cn" or "zh-hans").
  * Add a language here when the listing gets one in Partner Center.
  */
-export const STORE_LANGUAGES = ["en", "tr"];
+export const STORE_LANGUAGES = ["en", "tr", "ru", "zh"];
 
 /** The Store's limit for "What's new", in characters. */
 export const WHATS_NEW_MAX = 1500;
@@ -24,7 +25,7 @@ export const WHATS_NEW_MAX = 1500;
 /** What a skeleton line starts with, in every file prepare.mjs writes. */
 export const SKELETON_MARKER = "TODO(release)";
 
-const LANGUAGE_NAME = { en: "English", tr: "Turkish" };
+const LANGUAGE_NAME = { en: "English", tr: "Turkish", ru: "Russian", zh: "Simplified Chinese" };
 
 /** store/whats-new/<version>.<lang>.txt under `root`. */
 export const whatsNewPath = (root, version, lang) => join(root, "store", "whats-new", `${version}.${lang}.txt`);

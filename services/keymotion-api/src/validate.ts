@@ -28,6 +28,7 @@ export const EVENT_NAMES = [
   "inbox.open", // an inbox message opened: its id (or "reply")
   "inbox.action", // a message's button pressed: its id (or "reply")
   "survey.answer", // a survey answered: the message id
+  "inbox.answer", // written back to a reply: always "reply"
 ] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
 /** Events about one feature: they must name it. */
@@ -206,6 +207,29 @@ export function checkSurvey(raw: unknown): Checked<SurveyAnswer> {
       app: raw.app,
     },
   };
+}
+
+/** The longest answer to one of our replies. */
+export const MAX_ANSWER = 1000;
+export const MAX_ANSWER_BYTES = 8 * 1024;
+
+/** What a user writes back to a reply (POST /v1/answer). */
+export interface Answer {
+  device: string;
+  key: string;
+  report: number;
+  text: string;
+}
+
+export function checkAnswer(raw: unknown): Checked<Answer> {
+  const r = raw as Record<string, unknown> | null;
+  if (typeof r !== "object" || r === null || Array.isArray(r)) return { ok: false, error: "body" };
+  if (typeof r.device !== "string" || !DEVICE.test(r.device)) return { ok: false, error: "device" };
+  if (typeof r.key !== "string" || r.key.length < 32 || r.key.length > 200) return { ok: false, error: "key" };
+  if (!Number.isSafeInteger(r.report) || (r.report as number) <= 0) return { ok: false, error: "report" };
+  const text = typeof r.text === "string" ? r.text.trim() : "";
+  if (!text || [...text].length > MAX_ANSWER) return { ok: false, error: "text" };
+  return { ok: true, value: { device: r.device, key: r.key, report: r.report as number, text } };
 }
 
 /** SHA-256 of a text, hex. */

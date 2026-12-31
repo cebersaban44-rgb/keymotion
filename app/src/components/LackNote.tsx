@@ -1,21 +1,33 @@
 // What a keyboard on the cable does not have, said on the page that is about
-// it: a keyboard with magnetic switches keeps its keys as they are, and one
-// without a screen Keymotion can use has nothing to show pictures on. Also the
+// it: one without lights has none to choose, and one without a screen
+// Keymotion can use has nothing to show pictures on. Also what stays as it is
+// on magnetic switches, and the
 // keyboard that waits beside one Keymotion was tried on: writes go to one
 // keyboard at a time (kb-core detect.rs `waiting`).
 
-import { Keyboard, Magnet, MonitorOff } from "lucide-react";
+import { Keyboard, LightbulbOff, Magnet, MonitorOff } from "lucide-react";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { modelTitle, useT } from "../lib/i18n";
 import { useUnsupported } from "../lib/report";
 import { InfoBar } from "./controls";
 
-export function LackNote({ kb, missing }: { kb: KeyboardInfo; missing: "keys" | "screen" }) {
+export function LackNote({ kb, missing }: { kb: KeyboardInfo; missing: "keys" | "lights" | "screen" }) {
   const t = useT();
-  const Icon = missing === "keys" ? Magnet : MonitorOff;
+  const Icon = missing === "screen" ? MonitorOff : missing === "lights" ? LightbulbOff : Keyboard;
   return (
     <InfoBar icon={<Icon size={20} strokeWidth={1.6} />} title={t(`lack.${missing}.title`)} data={`lacks-${missing}`}>
       {t(`lack.${missing}.body`, { model: modelTitle(t, kb.modelId, kb.modelName) })}
+    </InfoBar>
+  );
+}
+
+/** On the key mapping page of a keyboard with magnetic switches. */
+export function MagneticNote({ kb }: { kb: KeyboardInfo }) {
+  const t = useT();
+  if (!kb.magnetic) return null;
+  return (
+    <InfoBar icon={<Magnet size={20} strokeWidth={1.6} />} title={t("km.magnetic.title")} data="magnetic">
+      {t("km.magnetic.body")}
     </InfoBar>
   );
 }

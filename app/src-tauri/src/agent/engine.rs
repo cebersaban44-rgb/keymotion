@@ -1852,6 +1852,14 @@ impl Engine {
         out
     }
 
+    /// The light that ranks highest: the agent (without its session) and
+    /// the kind, `claude-code:done`, for "just now" (on_keys.rs).
+    pub fn about(&self, now: u64) -> Option<String> {
+        let top = self.ranked(now).into_iter().next()?;
+        let source = if top.source == TRY_SOURCE { "" } else { super::cards::agent_of(&top.source) };
+        Some(format!("{source}:{}", top.kind.as_str()))
+    }
+
     /// Every light for the page and `status`, highest rank first. Without
     /// a keyboard on the cable none shows.
     pub fn infos(&self, now: u64, keyboard: bool) -> Vec<AgentSignalInfo> {

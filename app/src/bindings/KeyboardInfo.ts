@@ -11,6 +11,7 @@ import type { KeyboardProtocol } from "./KeyboardProtocol";
 import type { ModeInfo } from "./ModeInfo";
 import type { ReceiverLink } from "./ReceiverLink";
 import type { ScreenInfo } from "./ScreenInfo";
+import type { TrialAsk } from "./TrialAsk";
 import type { TrialInfo } from "./TrialInfo";
 
 export type KeyboardInfo = { 
@@ -46,7 +47,11 @@ aaStatus?: AaStatus, modelName: string,
 /**
  * The user picked this model for it (choice.rs); it can be taken back.
  */
-byChoice: boolean, vendor: string, layout: string, keyCount: number, hasKnob: boolean, hasSideLight: boolean, screen: ScreenInfo | null, connection: Connection, product: string | null, 
+byChoice: boolean, 
+/**
+ * Its switches are magnetic: how far they travel is not changed here.
+ */
+magnetic: boolean, vendor: string, layout: string, keyCount: number, hasKnob: boolean, hasSideLight: boolean, screen: ScreenInfo | null, connection: Connection, product: string | null, 
 /**
  * Firmware version over the cable, as people read it ("1.06").
  */
@@ -72,6 +77,11 @@ link?: ReceiverLink, battery: Battery | null, geometry: GeometryInfo | null,
  * where it stands and what is open (catch.rs `trial_info`).
  */
 trial?: TrialInfo, 
+/**
+ * Ways of writing open because owners of keyboards like this one saw
+ * them work: asked about once, after the first save (trial.rs `to_ask`).
+ */
+ask?: TrialAsk, 
 /**
  * Every feature of the registry: usable, or why not (catch.rs
  * `feature_states`; the "reason" code).

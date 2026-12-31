@@ -7,8 +7,10 @@ import {
   REPORTS_PER_DEVICE_PER_DAY,
   REPORTS_PER_HOUR,
   update,
+  USAGE_BATCHES_PER_DEVICE_PER_DAY,
   type Env,
 } from "../src/index";
+import { purge } from "../src/inbox";
 import { cardNotEnough, checkEvents, checkReport, sha256Hex } from "../src/validate";
 import { compareVersions, parseVersion } from "../src/version";
 import { fakeD1, fakeEvents } from "./fakes";
@@ -25,6 +27,64 @@ const post = (path: string, body: unknown, headers: Record<string, string> = UA)
   new Request(`https://api.test${path}`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) });
 
 describe("events", () => {
+  type Row = { device: string; day: string; country: string; events: string };
+  const rows = async (db: D1Database) => (await db.prepare("SELECT device, day, country, events FROM usage_batches ORDER BY id").all<Row>()).results;
+  const batch = (events: unknown[], device: string = app.device) => post("/v1/events", { v: 1, ...app, device, consent: "yes", events });
+  const DAY1 = new Date("2026-12-28T09:00:00Z");
+  const DAY2 = new Date("2026-12-29T09:00:00Z");
+
+  it("keeps every event of a batch, as it came", async () => {
+    const { env: e, events } = env();
+    const full = Array.from({ length: 50 }, (_, i) => ({ name: "guide-step", feature: "macros", value: `ajazz-ak820-pro/1.14:macros:n${i}` }));
+    expect((await handle(batch(full), e, DAY1)).status).toBe(200);
+    const [row] = await rows(e.DB);
+    expect(JSON.parse(row.events)).toEqual(full);
+    expect(row).toMatchObject({ device: app.device, day: "2026-12-28", country: "" });
+    expect(events.points).toHaveLength(50);
+  });
+
+  it("keeps a batch sent again once a day, and the same one on another day", async () => {
+    const { env: e } = env();
+    const same = [{ name: "active", value: "none" }];
+    for (const at of [DAY1, DAY1, DAY2]) expect((await handle(batch(same), e, at)).status).toBe(200);
+    expect((await rows(e.DB)).map((r) => r.day)).toEqual(["2026-12-28", "2026-12-29"]);
+  });
+
+  it("keeps only what the checks let through, and nothing for an empty batch", async () => {
+    const { env: e } = env();
+    await handle(batch([{ name: "keystrokes" }, { name: "active", value: "known" }]), e, DAY1);
+    await handle(batch([{ name: "keystrokes" }]), e, DAY1);
+    expect((await rows(e.DB)).map((r) => r.events)).toEqual(['[{"name":"active","value":"known"}]']);
+  });
+
+  it("stops keeping a device's batches past its share, and still takes them", async () => {
+    const { env: e, events } = env();
+    for (let i = 0; i < USAGE_BATCHES_PER_DEVICE_PER_DAY + 3; i++) {
+      expect((await handle(batch([{ name: "error", value: `e${i}` }]), e, DAY1)).status).toBe(200);
+    }
+    await handle(batch([{ name: "active" }], "KM-0000-0000"), e, DAY1);
+    const kept = await rows(e.DB);
+    expect(kept.filter((r) => r.device === app.device)).toHaveLength(USAGE_BATCHES_PER_DEVICE_PER_DAY);
+    expect(kept.some((r) => r.device === "KM-0000-0000")).toBe(true);
+    expect(events.points).toHaveLength(USAGE_BATCHES_PER_DEVICE_PER_DAY + 4);
+  });
+
+  it("asks the app to send again when the batch can't be kept, and counts nothing", async () => {
+    const { env: e, events } = env();
+    await e.DB.prepare("DROP TABLE usage_batches").run();
+    expect((await handle(batch([{ name: "active" }]), e, DAY1)).status).toBe(503);
+    expect(events.points).toHaveLength(0);
+  });
+
+  it("deletes a batch after 90 days", async () => {
+    const { env: e } = env();
+    await handle(batch([{ name: "active" }]), e, DAY1);
+    await purge(e.DB, new Date(DAY1.getTime() + 89 * 86_400_000));
+    expect(await rows(e.DB)).toHaveLength(1);
+    await purge(e.DB, new Date(DAY1.getTime() + 91 * 86_400_000));
+    expect(await rows(e.DB)).toHaveLength(0);
+  });
+
   it("accepts known events and writes one point each, without the IP", async () => {
     const { env: e, events } = env();
     const req = post("/v1/events", { v: 1, ...app, consent: "yes", events: [{ name: "active", value: "known" }, { name: "feature", feature: "lighting.effect", bucket: "5m-30m" }] });
@@ -54,7 +114,7 @@ describe("events", () => {
     expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "connection", value: "bluetooth" }] }).ok).toBe(true);
     expect(checkEvents({ v: 1, ...app, consent: "yes", events: [{ name: "connection", value: "AK980 PRO-1" }] }).ok).toBe(false);
     // The inbox's counts (the app's tally::INBOX_EVENTS), with a message id.
-    for (const name of ["inbox.open", "inbox.action", "survey.answer"]) {
+    for (const name of ["inbox.open", "inbox.action", "survey.answer", "inbox.answer"]) {
       const r = checkEvents({ v: 1, ...app, consent: "yes", events: [{ name, value: "2026-12-15-tip-profiles" }] });
       expect(r.ok).toBe(true);
       if (r.ok) expect(r.value.events.length).toBe(1);

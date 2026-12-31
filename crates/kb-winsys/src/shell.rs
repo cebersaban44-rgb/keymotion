@@ -26,6 +26,9 @@ pub enum WindowsPage {
     /// Settings › Apps › Installed apps: where the user removes a program
     /// (the GitHub copy, beside the Store copy).
     InstalledApps,
+    /// Microsoft Store › Keymotion's page with its rating window open (the
+    /// Store build).
+    StoreReview,
 }
 
 impl WindowsPage {
@@ -34,6 +37,7 @@ impl WindowsPage {
             Self::StartupApps => "ms-settings:startupapps",
             Self::StoreUpdates => "ms-windows-store://downloadsandupdates",
             Self::InstalledApps => "ms-settings:appsfeatures",
+            Self::StoreReview => "ms-windows-store://review/?ProductId=9NL03GDZZ0ZS",
         }
     }
 }

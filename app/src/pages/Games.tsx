@@ -42,6 +42,7 @@ import { LolLights, hasSpecialLights } from "./GamesLol";
 import { Row, Switch } from "./gamesRows";
 import { FramePlayer } from "./screen/common";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
+import { CoveredNote } from "../components/nowkeys/PageNotes";
 
 const SOURCE_KEY: Record<GameSource, MessageKey> = {
   steam: "games.source.steam",
@@ -105,6 +106,7 @@ export function Games({ kb }: { kb: KeyboardInfo }) {
         <p className="page-desc">{t("games.body")}</p>
       </header>
       <LiveLightsNotice />
+      <CoveredNote page="games" />
 
       <section className="card flex flex-col">
         <div className="flex flex-col gap-5 p-5">

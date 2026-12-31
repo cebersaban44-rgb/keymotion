@@ -17,7 +17,11 @@ import { KeyboardNotices } from "../components/KeyboardNotices";
 import { TrialCard } from "../components/TestGuide";
 import { FamilyNote } from "../components/FamilyNote";
 import { WaitingNote } from "../components/LackNote";
+import { useNow } from "../components/nowkeys/useNow";
+import { useNowPanel } from "../lib/nowPanel";
 import { useGuideInvite } from "../lib/aaGuide";
+import { isFamily } from "../lib/aaGuideRules";
+import { lacks } from "../lib/features";
 import { hidFromCode } from "../lib/hidCodes";
 import { connectionKey, listOf, modelTitle, percent, useAgo, useT } from "../lib/i18n";
 import { useMirror } from "../lib/mirror";
@@ -80,9 +84,9 @@ const CHARGE_STEADY = 8;
 /** Charging or fully charged over USB. A keyboard of the "04 xx" family
  *  shows it on its Fn light ([`useFnLightCharge`]); one that reports it
  *  (`KeyboardInfo.device`, the "AA" family) says so itself. */
-function useChargeState(kb: KeyboardInfo, mirror: Record<number, string> | null): "charging" | "full" | null {
+function useChargeState(kb: KeyboardInfo, mirror: Record<number, string> | null, covered: boolean): "charging" | "full" | null {
   const ff13 = kb.protocol === "sonix-ff13";
-  const fromLight = useFnLightCharge(kb, ff13 ? mirror : null);
+  const fromLight = useFnLightCharge(kb, ff13 ? mirror : null, covered);
   return ff13 ? fromLight : (kb.device?.charge ?? null);
 }
 
@@ -91,8 +95,9 @@ function useChargeState(kb: KeyboardInfo, mirror: Record<number, string> | null)
  *  whatever the effect (AK980 PRO: red while charging on 2026-11-10; off with
  *  a full battery on the keyboard's own screen, owner, 2026-11-11). There is
  *  no battery level over USB, but this tells the two apart. A red effect
- *  would light the keys next to Fn too, so those must not be red. */
-function useFnLightCharge(kb: KeyboardInfo, mirror: Record<number, string> | null): "charging" | "full" | null {
+ *  would light the keys next to Fn too, so those must not be red.
+ *  `covered`: a feature or a preview lights the keys now. */
+function useFnLightCharge(kb: KeyboardInfo, mirror: Record<number, string> | null, covered: boolean): "charging" | "full" | null {
   const [state, setState] = useState<"charging" | "full" | null>(null);
   const run = useRef<{ red: boolean; n: number }>({ red: false, n: 0 });
   const led = (id: string) => kb.geometry?.keys.find((k) => k.id === id)?.led;
@@ -103,11 +108,17 @@ function useFnLightCharge(kb: KeyboardInfo, mirror: Record<number, string> | nul
       setState(null);
       return;
     }
+    // While Keymotion lights the keys, the colours are its own: what the Fn
+    // light said before stays.
+    if (covered) {
+      run.current = { red: false, n: 0 };
+      return;
+    }
     const neighboursRed = [space, rctrl].every((l) => l != null && isRed(mirror[l]));
     const red = isRed(mirror[fn]) && !neighboursRed;
     run.current = run.current.red === red ? { red, n: run.current.n + 1 } : { red, n: 1 };
     if (run.current.n >= CHARGE_STEADY) setState(red ? "charging" : "full");
-  }, [mirror, fn, space, rctrl]);
+  }, [mirror, fn, space, rctrl, covered]);
   return state;
 }
 
@@ -153,6 +164,8 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   // Without the key layout there is no drawing to show the light on.
   const live = usb && kb.hasCommandChannel && kb.features.includes("lighting") && !!kb.geometry;
   const mirror = useMirror(live, kb.protocol);
+  const now = useNow();
+  const showNow = useNowPanel((s) => s.show);
   const pressed = usePressedKeys(kb.geometry ?? null);
   const pressedClass = useMemo(() => Object.fromEntries([...pressed].map((l) => [l, "is-pressed"])), [pressed]);
   // Off when nothing but the indicator keys (Num Lock, Caps Lock, Fn) is lit,
@@ -161,7 +174,8 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   const lit = mirror ? Object.values(mirror).filter((c) => c !== "#000000").length : 0;
   const onPress = useLightOnPress();
   const lightsOff = !onPress && !!mirror && Object.keys(mirror).length > 0 && lit <= 3;
-  const charge = useChargeState(kb, live ? mirror : null);
+  const covered = !!now && (now.stop === "preview" || now.state.lights.some((l) => !l.hidden));
+  const charge = useChargeState(kb, live ? mirror : null, covered);
   const specs = useSpecs(kb);
   const invited = useGuideInvite();
   // On the cable, a keyboard that reports its battery ("AA") gives its own
@@ -249,7 +263,12 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
           <div className="dev-live">
             <span className="flex items-center gap-2" data-overview-live={live ? (onPress ? "on-press" : lightsOff ? "off" : "on") : "unavailable"}>
               <span className={`h-[7px] w-[7px] rounded-full ${live && mirror ? "bg-ok" : "bg-ink-3"}`} aria-hidden />
-              {!live ? t("overview.kb.usbOnly") : onPress ? t("overview.kb.onPress") : lightsOff ? t("overview.kb.off") : t("overview.kb.live")}
+              {lacks(kb, "gauges") && !isFamily(kb.modelId) ? t("lack.lights.title") : !live ? t("overview.kb.usbOnly") : now && (now.main || now.over.length > 0) ? t("now.live", { name: now.said.name }) : onPress ? t("overview.kb.onPress") : lightsOff ? t("overview.kb.off") : t("overview.kb.live")}
+              {live && now && (
+                <button type="button" className="link" onClick={showNow} data-now-open data-overview-why>
+                  {t("now.why")}
+                </button>
+              )}
             </span>
             <span>{t("overview.kb.press")}</span>
           </div>

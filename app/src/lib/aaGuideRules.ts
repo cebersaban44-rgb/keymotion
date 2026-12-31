@@ -47,11 +47,11 @@ export const FAMILY_ID = "family-";
 export const isFamily = (modelId: string) => modelId.startsWith(FAMILY_ID);
 
 /** The steps for a keyboard: those of what it offers (`features`). No
- *  screen, no picture and no clock; magnetic switches, no keys and macros,
+ *  screen, no picture and no clock; no lights, no effects; no keys, no macros
  *  and no backup put back, which would write them (trial.rs `offered`); no
  *  model file, no lights key by key. Keymotion keeps backups of "AA"
- *  keyboards only. */
-export function stepsFor(modelId: string, features: readonly string[], protocol: string): readonly GuideStep[] {
+ *  keyboards only. Nor what owners already saw work (`proven`). */
+export function stepsFor(modelId: string, features: readonly string[], protocol: string, proven: readonly string[] = []): readonly GuideStep[] {
   const has = (f: string) => features.includes(f);
   const drawn = !isFamily(modelId);
   const keys = has("keymap") && has("macros");
@@ -66,7 +66,7 @@ export function stepsFor(modelId: string, features: readonly string[], protocol:
     clock: has("clock"),
     restore: protocol === "ajazz-aa" && keys,
   };
-  const steps = GUIDE_STEPS.filter((s) => offered[s]);
+  const steps = GUIDE_STEPS.filter((s) => offered[s] && !proven.includes(s));
   return steps.length === GUIDE_STEPS.length ? GUIDE_STEPS : steps;
 }
 
@@ -158,6 +158,9 @@ export interface GuideProgress {
   how: Partial<Record<GuideStep, FailedHow>>;
   /** The save checks Keymotion saw hold while the guide was open. */
   checked: Partial<Record<GuideStep, true>>;
+  /** A key assigned in the guide was pressed and sent what it was given:
+   *  Keymotion saw it arrive (`keyCame`). Absent: not seen. */
+  pressed?: true;
   /** The step the guide opens at; `INTRO`: what will happen; `SUMMARY`:
    *  the summary. */
   at: number;
@@ -222,6 +225,7 @@ export function parseProgress(raw: unknown): GuideProgress {
     if (isStep(k) && v === true && GUIDE_CHECK[k]) p.checked[k] = true;
   }
   if (typeof r.at === "number" && Number.isInteger(r.at)) p.at = Math.min(Math.max(r.at, INTRO), SUMMARY);
+  if (r.pressed === true) p.pressed = true;
   p.opened = r.opened === true;
   if (typeof r.later === "number" && Number.isInteger(r.later)) p.later = Math.min(Math.max(r.later, 0), LATER_MAX);
   p.never = r.never === true;
@@ -318,7 +322,16 @@ export interface GuideKeyboardInfo {
   connection: string;
   /** Set for a keyboard on the cable nobody tried yet, or on a firmware
    *  nobody tried (`TrialInfo`). */
-  trial?: { standing: string } | null;
+  trial?: { standing: string; proven?: readonly string[] } | null;
+}
+
+/** Steps that write keys: their pages say themselves that they wait. */
+const KEY_STEPS: readonly GuideStep[] = ["keymap", "macros", "restore"];
+
+/** Only keys are left to try: lights, screen and clock work as on any
+ *  keyboard, so nothing on the Overview asks for a test. */
+export function onlyKeysLeft(p: GuideProgress, kb: GuideKeyboardInfo | null | undefined): boolean {
+  return !!kb?.trial?.proven?.length && stepsOf(p).every((s) => s === "prepare" || KEY_STEPS.includes(s));
 }
 
 /** The keyboards the guide is for: on the cable, a model nobody tried
@@ -497,6 +510,48 @@ export function checkShown(p: GuideProgress, step: GuideStep, f: CheckFacts | nu
   return p.checked[step] === true;
 }
 
+// --------------------------------------------------- a key, tried for real
+
+/** A saved assignment the guide can see for itself: an ordinary key,
+ *  without modifiers, on a key that sends another one of its own. */
+export interface TriedKey {
+  layer: "base" | "fn";
+  led: number;
+  /** HID usage the key sends by itself. */
+  own: number;
+  /** HID usage it was given. */
+  gets: number;
+}
+
+type SavedLayer = Record<number, { kind: string; code?: number; modifiers?: number }>;
+type SavedLayers = Record<"base" | "fn", SavedLayer>;
+
+/** The assignments of `now` that `before` (what the keyboard had when the
+ *  step came up) didn't have, and that a key press can show. */
+export function keysToTry(before: SavedLayers | null, now: SavedLayers | null, keys: readonly { led: number; hid: number }[]): TriedKey[] {
+  if (!now) return [];
+  const own = new Map(keys.map((k) => [k.led, k.hid]));
+  return (["base", "fn"] as const).flatMap((layer) =>
+    Object.entries(now[layer]).flatMap(([id, a]) => {
+      const led = Number(id);
+      const was = before?.[layer][led];
+      const hid = own.get(led);
+      if (a.kind !== "key" || !a.code || a.modifiers || hid === undefined || hid === a.code) return [];
+      if (was?.kind === "key" && was.code === a.code && !was.modifiers) return [];
+      return [{ layer, led, own: hid, gets: a.code }];
+    }),
+  );
+}
+
+/** What a key press says about `tries`: the new key arrived, or the key
+ *  still sends its own. A key in the Fn layer sends its own without Fn. */
+export function keyCame(tries: readonly TriedKey[], hid: number): { kind: "new" | "own"; key: TriedKey } | null {
+  const given = tries.find((k) => k.gets === hid);
+  if (given) return { kind: "new", key: given };
+  const same = tries.find((k) => k.own === hid);
+  return same ? { kind: "own", key: same } : null;
+}
+
 // ------------------------------------------------------------- shared text
 
 const STEP_NAME: Record<GuideStep, string> = {
@@ -627,6 +682,7 @@ export function sharedText(i: ShareInput): string {
     let line = `${n + 1}. ${family && step === "prepare" ? "Other programs closed" : STEP_NAME[step]}: ${result ? RESULT_TEXT[result] : "not answered"}${how ? ` (${HOW_TEXT[how]})` : ""}.`;
     const check = GUIDE_CHECK[step];
     if (check && i.checks[step] && !(family && check === "backup")) line += ` Checked by Keymotion: ${CHECK_TEXT[check]}.`;
+    if (step === "keymap" && i.progress.pressed) line += " Seen by Keymotion: the key sent what was saved on it.";
     const note = oneLine(i.progress.notes[step] ?? "");
     if (note) line += ` Note: ${note}`;
     out.push(line);

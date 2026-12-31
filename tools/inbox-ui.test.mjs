@@ -46,6 +46,16 @@ test("any other address is refused", () => {
   }
 });
 
+test("writing back: the errors read like an answer's, and a report no longer kept says so", () => {
+  const key = (raw) => errorRule(raw).key;
+  assert.equal(key("answer offline: dns error"), "err.survey.offline");
+  assert.equal(key("answer busy"), "err.survey.busy");
+  assert.equal(key("answer too many"), "err.survey.tooMany");
+  assert.equal(key("answer gone"), "err.answer.gone");
+  assert.equal(key("answer refused: 400 text"), "err.survey.failed");
+  assert.ok(EXPECTED.has("err.answer.gone"));
+});
+
 test("a known action shows, an unknown or disallowed one is hidden", () => {
   assert.deepEqual(inboxAction("page:profiles", PAGES), { kind: "page", page: "profiles", section: null });
   // As sign.mjs allows: a section of a page (Settings › About).

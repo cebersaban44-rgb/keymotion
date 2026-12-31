@@ -75,7 +75,7 @@ Bu ailede AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS
 Klavyenizi takın, Keymotion onunla neler yapabildiğini göstersin:
 
 1. Microsoft Store'dan ya da GitHub'dan [Keymotion'ı kurun](https://cebersaban44-rgb.github.io/keymotion/tr/guide/install/) ve klavyeyi USB kablosuyla bağlayın. Bağlantı anahtarı varsa USB konumuna getirin.
-2. Keymotion klavyeyi tanır ve onun için hazır olan özellikleri açar. Klavye Keymotion için yeniyse kısa deneme rehberi önce yedek alır, sonra özellikleri tek tek açar.
+2. Keymotion klavyeyi tanır ve onun için hazır olan özellikleri açar. Klavyenizde henüz doğrulanmamış bir şey varsa kısa deneme rehberi onu adım adım açar.
 3. Keymotion klavyenizi henüz tanımıyorsa uygulamanın içinde **Bilgileri gönder** düğmesini sunar; GitHub hesabı gerekmez. Desteği biz ekleriz; **Klavyem desteklenince haber ver** kutusunu işaretlerseniz klavyeniz desteklenince size haber veririz.
 
 Her yeni klavye, sahibinin gönderdiği bilgilerle eklenir. Keymotion, bir özelliğin klavyenizde çalıştığını doğrulamadan klavyeye hiçbir şey yazmaz; denemek klavyenizi riske sokmaz. Ayrıntılar [Klavyeniz](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/) sayfasında.

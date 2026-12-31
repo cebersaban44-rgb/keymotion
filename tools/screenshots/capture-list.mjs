@@ -179,6 +179,14 @@ export const CAPTURES = [
     },
   },
   {
+    name: "on-the-keyboard-now",
+    pages: ["guide/on-the-keyboard-now"],
+    state: "The panel On the keyboard now: an agent's light a moment ago, music mode now, the gauges next.",
+    source: "mock",
+    query: { keys: "music" },
+    page: "overview",
+  },
+  {
     name: "overview-bluetooth",
     pages: ["guide/overview"],
     state: "Overview over Bluetooth: the battery at the top and the card about the features that need the cable.",

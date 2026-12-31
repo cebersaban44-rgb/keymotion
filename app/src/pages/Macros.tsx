@@ -127,6 +127,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
         canSave={usb && loaded}
         onSave={save}
         onRevert={discard}
+        step="macros"
       />
     </div>
   );

@@ -75,7 +75,7 @@ This family includes AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I 
 Plug your keyboard in and Keymotion shows what it can do with it:
 
 1. [Install Keymotion](https://cebersaban44-rgb.github.io/keymotion/guide/install/), from the Microsoft Store or GitHub, and connect the keyboard with its USB cable. If it has a connection switch, set it to USB.
-2. Keymotion recognizes the keyboard and turns on the features that are ready for it. If the keyboard is new to Keymotion, a short test guide saves a backup first, then turns the features on one by one.
+2. Keymotion recognizes the keyboard and turns on the features that are ready for it. If something hasn't been confirmed on your keyboard yet, a short test guide turns it on, one step at a time.
 3. If Keymotion doesn't recognize your keyboard yet, it offers **Send details** right in the app, with no GitHub account needed. We add the support, and if you tick **Tell me when my keyboard is supported**, we let you know when it is.
 
 Every new keyboard is added with the details its owner sends. Keymotion writes nothing to your keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. More on the [Your keyboard](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) page.

@@ -52,6 +52,10 @@ pub const LIVE_SETTLING: &str = "the keyboard was just switched on or reset and 
 /// A full read that did not finish (no answer, a reset) is tried again in
 /// the background after this long; a write tries it at once.
 const REREAD_EVERY: Duration = Duration::from_secs(30);
+/// Full reads in a row that a reset notice may spoil before the keyboard
+/// stays read-only. Some keyboards say they were reset as the cable goes in
+/// or as they are first asked, and nothing is wrong with them.
+const RESET_READS: u8 = 3;
 /// Unexpected replies within [`CONFLICT_WINDOW`] that make the conflict
 /// hint show.
 pub const CONFLICT_THRESHOLD: u64 = 10;
@@ -250,6 +254,8 @@ pub struct AaDriver {
     target: AaTarget,
     read: Read,
     read_at: Option<Instant>,
+    /// Full reads in a row that a reset notice spoilt ([`RESET_READS`]).
+    reset_reads: u8,
     /// The backup taken before the first write: its file, or why it failed.
     backup: Option<Result<String, String>>,
     live: Live,
@@ -289,6 +295,7 @@ impl AaDriver {
             target,
             read: Read::NotYet,
             read_at: None,
+            reset_reads: 0,
             backup: None,
             live: Live::Idle,
             quiet_until: None,
@@ -327,7 +334,22 @@ impl AaDriver {
         let result = self.kb.read_all();
         self.after_io();
         match result {
+            // Read again once the keyboard is past its reset; until then it
+            // is as before the read, with nothing written.
+            Ok(_) if self.kb.reset_while_reading() && self.reset_reads + 1 < RESET_READS => {
+                self.reset_reads += 1;
+                let wait = self.kb.settling().unwrap_or_default();
+                tracing::info!(
+                    reads = self.reset_reads,
+                    wait_ms = wait.as_millis() as u64,
+                    "the keyboard reported a reset while it was read; reading it again"
+                );
+                self.read = Read::NotYet;
+                self.read_at = None;
+                self.quiet_until = Some(Instant::now() + wait);
+            }
             Ok(snap) => {
+                self.reset_reads = 0;
                 let sane = self.kb.is_sane();
                 self.read = Read::Done { sane };
                 if sane {

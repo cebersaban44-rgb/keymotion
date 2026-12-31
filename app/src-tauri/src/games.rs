@@ -1298,6 +1298,10 @@ impl GamesHandle {
             let _ = device.send(Request::SetGameTried(tried));
         }
         if frame != inner.sent {
+            if frame.is_some() && inner.sent.is_none() {
+                let game = inner.tracker.session.as_ref().map(|r| r.game.name.clone());
+                let _ = device.send(Request::LightAbout(LightLayer::Game, game));
+            }
             let _ = device.send(Request::SetLayer(
                 LightLayer::Game,
                 frame.clone().map(|(colors, b)| LiveFrame { colors, level: level_factor(b) }),

@@ -33,6 +33,7 @@ import {
   guideOffered,
   inviteShown,
   newlyChecked,
+  onlyKeysLeft,
   openAt,
   parseBook,
   unlocks,
@@ -52,6 +53,7 @@ import {
   type GuideStep,
 } from "./aaGuideRules";
 import { confirmFirmware, exportBackup as backupExport, trialAnswer, trialBringIn, trialTry } from "./ipc";
+import { useKeymap } from "./keymap";
 import { useLighting } from "./lighting";
 import { focusRank, useActiveKeyboard, useApp } from "./store";
 import { focusWhenFree } from "./focus";
@@ -216,6 +218,11 @@ export function cardBack() {
   useApp.getState().setPage("overview");
 }
 
+/** An assigned key was pressed and sent what it was given. */
+export function markPressed() {
+  if (!useGuide.getState().progress.pressed) update((p) => ({ ...p, pressed: true }));
+}
+
 export function noteStep(step: GuideStep, note: string) {
   update((p) => withNote(p, step, note));
 }
@@ -252,6 +259,10 @@ export function goThere(go: GuideGo) {
   } else if (go.page === "screen") {
     app.openScreen(go.tab);
   } else {
+    // The page opens on the layer it was left on. The guide's steps are
+    // about keys pressed on their own: an owner whose page was still on the
+    // Fn layer saved there, pressed the key without Fn and saw nothing.
+    if (go.page === "keymap") useKeymap.getState().setLayer("base");
     app.setPage(go.page);
   }
   if (go.page === "connection" && go.backups) scrollWhenShown("[data-keyboard-backups]");
@@ -300,7 +311,7 @@ export function useGuideInvite(): boolean {
   const progress = useGuide((s) => s.progress);
   const laterNow = useGuide((s) => s.laterNow);
   const guideOpen = useGuide((s) => s.open);
-  return inviteShown(progress, { ...writableAa(kb), laterNow, guideOpen });
+  return !onlyKeysLeft(progress, kb) && inviteShown(progress, { ...writableAa(kb), laterNow, guideOpen });
 }
 
 /** The panel's width (components/TestGuide.tsx), and where a notice in the
@@ -353,15 +364,16 @@ export function useGuideFollow() {
   const model = on?.modelName ?? null;
   const firmware = on?.firmware?.trim() ?? "";
   const features = on?.features.join() ?? "";
+  const proven = on?.trial?.proven.join() ?? "";
   const protocol = on?.protocol ?? "";
   useEffect(() => {
     if (!modelId || !model || !firmware) return;
     const now = useGuide.getState().book;
-    const own = stepsFor(modelId, features.split(","), protocol);
+    const own = stepsFor(modelId, features.split(","), protocol, proven.split(","));
     const steps = own === GUIDE_STEPS ? {} : { steps: own };
     const next = bookFor(now, { modelId, model, firmware, ...steps });
     if (next !== now) setBook(next);
-  }, [modelId, model, firmware, features, protocol]);
+  }, [modelId, model, firmware, features, protocol, proven]);
   const open = useGuide((s) => s.open);
   const since = useGuide((s) => s.openedAtMs);
   const trialKeyNow = on?.trial?.key ?? null;

@@ -2,7 +2,8 @@
 // messages on the left (kind, title, date and a line of the text; unread
 // ones in bold) under the filters All / Unread / Surveys / Replies, and the
 // chosen message on the right: its kind and date, title, text, buttons, a
-// survey's choices, and Mark as unread / Remove from inbox. It works
+// survey's choices, a box to write back under a reply, and Mark as unread /
+// Remove from inbox. It works
 // without a keyboard.
 
 import { ArrowUpRight, Inbox as InboxIcon } from "lucide-react";
@@ -15,7 +16,7 @@ import { clockTime, intlTag, listOf, shortDate, useT, type Locale, type MessageK
 import type { InboxAnswer } from "../bindings/InboxAnswer";
 import type { InboxItem } from "../bindings/InboxItem";
 import type { InboxSurvey } from "../bindings/InboxSurvey";
-import { actionOf, COMMENT_MAX, runAction, useInbox, type ActionOutcome } from "../lib/inbox";
+import { actionOf, COMMENT_MAX, runAction, useInbox, WRITE_MAX, type ActionOutcome } from "../lib/inbox";
 import { filterItems, knownKind, paragraphs, previewLine, type InboxFilter } from "../lib/inboxRules";
 import { useApp } from "../lib/store";
 
@@ -185,6 +186,7 @@ function MessageList({ items, empty }: { items: InboxItem[]; empty: string }) {
                   <span className="min-w-0 flex-1 truncate text-[12.5px] leading-[18px] text-ink-2 [overflow-wrap:anywhere]">{previewLine(item.body)}</span>
                   {!item.read && <span className="h-2 w-2 shrink-0 rounded-full bg-signal" aria-hidden />}
                 </span>
+                {item.asks && item.written.length === 0 && <span className="text-[12px] leading-[18px] font-medium text-signal">{t("inbox.reply.awaited")}</span>}
               </span>
             </button>
           </li>
@@ -232,6 +234,11 @@ function MessageView({ item, onSay, onRemoved }: { item: InboxItem; onSay: (text
         {item.important && kind !== "alert" && (
           <span className="rounded-sm border border-warn/50 px-1.5 text-[11.5px] leading-[18px] text-warn">{t("inbox.important")}</span>
         )}
+        {item.asks && item.written.length === 0 && (
+          <span className="rounded-sm border border-signal/60 px-1.5 text-[11.5px] leading-[18px] text-ink" data-inbox-awaited>
+            {t("inbox.reply.awaited")}
+          </span>
+        )}
         <span aria-hidden>·</span>
         <time dateTime={new Date(item.publishedMs).toISOString()}>{fullDate(item.publishedMs, locale)}</time>
       </div>
@@ -263,6 +270,7 @@ function MessageView({ item, onSay, onRemoved }: { item: InboxItem; onSay: (text
         {outcomeText}
       </p>
       {item.survey && !plain && <Survey item={item} survey={item.survey} />}
+      {kind === "reply" && <WriteBack item={item} />}
       <div className="flex flex-wrap gap-x-5 gap-y-2 border-t border-line pt-3 text-[13px]">
         <button type="button" className="text-signal hover:underline" data-inbox-mark onClick={() => mark(item.id, !item.read).then(() => onSay(t(item.read ? "inbox.marked.unread" : "inbox.marked.read"))).catch((e) => unplacedError(e, t))}>
           {t(item.read ? "inbox.markUnread" : "inbox.markRead")}
@@ -275,6 +283,100 @@ function MessageView({ item, onSay, onRemoved }: { item: InboxItem; onSay: (text
         </span>
       </div>
     </article>
+  );
+}
+
+/** What is typed but not sent, by message: opening another one keeps it. */
+const unsent = new Map<string, string>();
+
+/** Under a reply: what was written back to it, and a box to write more. It
+ *  goes with the reply's report. */
+function WriteBack({ item }: { item: InboxItem }) {
+  const t = useT();
+  const locale = useApp((s) => s.locale);
+  const write = useInbox((s) => s.write);
+  const [text, setText] = useState(unsent.get(item.id) ?? "");
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<InlineError | null>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const id = useId();
+
+  const type = (value: string) => {
+    setText(value);
+    setSent(false);
+    if (value) unsent.set(item.id, value);
+    else unsent.delete(item.id);
+  };
+  const submit = () => {
+    setSending(true);
+    setSent(false);
+    setError(null);
+    write(item.id, text.trim()).then(
+      () => {
+        setSending(false);
+        type("");
+        setSent(true);
+        focusWhenFree(box.current);
+      },
+      (e) => {
+        setSending(false);
+        setError(inlineError(e, t));
+      },
+    );
+  };
+
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border border-line bg-bg-raise p-4" aria-labelledby={`${id}-label`} data-inbox-write>
+      {item.written.length > 0 && (
+        <ul className="flex flex-col gap-3" data-inbox-written>
+          {item.written.map((w, i) => (
+            <li key={i} className="border-l-2 border-signal/50 pl-3 text-[13px]">
+              <p className="text-[12px] text-ink-3">
+                {t("inbox.reply.you")} · {fullDate(w.sentMs, locale)}
+              </p>
+              <p className="mt-0.5 whitespace-pre-line [overflow-wrap:anywhere]">{w.text}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <label className="flex flex-col gap-1.5 text-[13px]">
+        <span className="flex items-baseline justify-between gap-3">
+          <span id={`${id}-label`} className="font-semibold">
+            {t("inbox.reply.label")}
+          </span>
+          <span className="num text-[12px] text-ink-3" aria-hidden>
+            {text.length}/{WRITE_MAX}
+          </span>
+        </span>
+        <textarea
+          ref={box}
+          className="min-h-[84px] w-full resize-y rounded-lg border border-line bg-surface px-3 py-2 text-[13px]"
+          value={text}
+          maxLength={WRITE_MAX}
+          readOnly={sending}
+          aria-describedby={`${id}-sends`}
+          onChange={(e) => type(e.target.value)}
+          data-inbox-write-text
+        />
+      </label>
+      {error && (
+        <p role="alert" className="text-[13px] text-danger">
+          <ErrorText error={error} />
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="btn-primary" onClick={submit} disabled={sending || !text.trim()} data-inbox-write-send>
+          {t(sending ? "inbox.survey.sending" : "inbox.survey.send")}
+        </button>
+        <p role="status" className="text-[13px] text-ink-2" data-inbox-write-sent={sent ? "" : undefined}>
+          {sent ? t("inbox.reply.sent") : ""}
+        </p>
+      </div>
+      <p id={`${id}-sends`} className="text-[12px] text-ink-3">
+        {t("inbox.reply.sends")}
+      </p>
+    </section>
   );
 }
 

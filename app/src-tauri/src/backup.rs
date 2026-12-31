@@ -21,6 +21,7 @@
 //!   "reminders": { "settings": { … }, "reminders": [ … ] },
 //!   "calendar": { "settings": { … }, "sources": [ { "name", "url", "color", "enabled" } ] },
 //!   "lighting": { … },                                      // lighting.json's state
+//!   "lightOrder": ["nudges", …],                            // which feature's light covers which, top first
 //!   "screen": { "items": [ { "name", "kind", "createdMs", "data": "<base64>" } ] },
 //!   "profiles": { "profiles": [ { "id", "name", "modelId", … } ] }  // profiles.json
 //!   "trials": { "keyboards": { "<model>@<firmware>": { "unlocked": [..], … } } }  // trials.json
@@ -54,6 +55,7 @@ use crate::dto::{
 };
 use crate::gauges::GaugesHandle;
 use crate::music::MusicHandle;
+use crate::on_keys::LightOrder;
 use crate::pomodoro::PomodoroHandle;
 use crate::profiles::{Profile, ProfileStore};
 use crate::reminders::RemindersHandle;
@@ -123,6 +125,10 @@ pub struct Backup {
     pub calendar: Option<CalendarBackup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lighting: Option<Map<String, Value>>,
+    /// The order the features' lights cover each other in (on_keys.rs);
+    /// restored with the lighting part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_order: Option<Vec<Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen: Option<ScreenBackup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -378,7 +384,7 @@ pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(P
 
     let mut sections = Vec::new();
     let mut add = |section, count: usize| sections.push(BackupSectionInfo { section, count: count as u32 });
-    if backup.lighting.is_some() {
+    if backup.lighting.is_some() || backup.light_order.is_some() {
         add(BackupSection::Lighting, 0);
     }
     if let Some(k) = &backup.keymaps {
@@ -467,6 +473,7 @@ pub fn collect(app: &AppHandle, with_addresses: bool) -> Result<Backup, String> 
     b.calendar = Some(app.state::<Arc<CalendarHandle>>().export(with_addresses)?);
     if let Ok(dir) = app.path().app_config_dir() {
         b.lighting = crate::lighting::load(&dir);
+        b.light_order = Some(LightOrder::load(&dir).values());
     }
     let library = app.state::<Arc<Mutex<ScreenLibrary>>>();
     let lib = library.lock().map_err(|_| "screen library unavailable")?;
@@ -556,11 +563,17 @@ pub fn apply(app: &AppHandle, pending: Pending, sections: &[BackupSection]) -> B
     let config_dir = app.path().app_config_dir().ok();
     let device = app.state::<Arc<DeviceHandle>>();
 
-    if let Some(state) = b.lighting {
+    if b.lighting.is_some() || b.light_order.is_some() {
         run(BackupSection::Lighting, &mut out, &mut || {
-            let dir = config_dir.as_deref().ok_or("no config directory")?;
-            let merged = crate::lighting::merge_import(crate::lighting::load(dir), state.clone());
-            crate::lighting::save(dir, merged).map_err(|e| format!("lighting not saved: {e}"))?;
+            if let Some(state) = &b.lighting {
+                let dir = config_dir.as_deref().ok_or("no config directory")?;
+                let merged = crate::lighting::merge_import(crate::lighting::load(dir), state.clone());
+                crate::lighting::save(dir, merged).map_err(|e| format!("lighting not saved: {e}"))?;
+            }
+            if let Some(order) = &b.light_order {
+                let order = LightOrder::from_values(order.clone()).top_down().to_vec();
+                device.call(|reply| Request::SetLightOrder(Some(order), reply))?;
+            }
             Ok(0)
         });
     }

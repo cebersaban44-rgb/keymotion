@@ -8,6 +8,7 @@ import { isFamily } from "../lib/aaGuideRules";
 import { featureReason, lacks } from "../lib/features";
 import { builtIn, isAk980, otherSizes, useScreen, useScreenLimits } from "../lib/screen";
 import { H, W, openSource, uploadSeconds, type Source } from "../lib/screenImport";
+import { WorkedAsk } from "../components/WorkedAsk";
 import { ConnectionNote } from "../components/ConnectionNote";
 import { InfoBar, Tabs } from "../components/controls";
 import { ErrorText } from "../components/ErrorText";
@@ -669,6 +670,11 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
               }
             >
               {done.kind === "uploaded" ? t("sc.done.uploadedHint") : t("sc.done.savedHint")}
+              {done.kind === "uploaded" && (
+                <span className="mt-1 block">
+                  <WorkedAsk step="screen" />
+                </span>
+              )}
             </InfoBar>
           </motion.div>
         )}

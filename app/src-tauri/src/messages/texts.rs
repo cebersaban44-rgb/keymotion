@@ -12,6 +12,8 @@ pub enum Text {
     OpenReport,
     /// A reply item's title.
     ReplyTitle,
+    /// The title of a reply that asks something.
+    AskTitle,
     /// Added under a reply that says which version fixed it. `{version}`.
     FixedIn,
     /// The tray menu's line (the count follows in brackets).
@@ -20,6 +22,8 @@ pub enum Text {
     NoticeNew,
     /// The notification's title for a new reply (as the UI's reply card).
     NoticeReply,
+    /// The notification's title for a reply that asks something.
+    NoticeAsk,
 }
 
 /// `text` in `lang` ("en", "tr", "ru", "zh-CN"); English for any other.
@@ -28,24 +32,32 @@ pub fn text(lang: &str, text: Text) -> &'static str {
     match (lang, text) {
         ("tr", OpenReport) => "Raporu aç",
         ("tr", ReplyTitle) => "Raporunuza cevap",
+        ("tr", AskTitle) => "Raporunuzla ilgili bir soru",
+        ("tr", NoticeAsk) => "Keymotion size bir şey soruyor",
         ("tr", FixedIn) => "{version} sürümünde düzeltildi",
         ("tr", Tray) => "Gelen kutusu",
         ("tr", NoticeNew) => "Keymotion'dan yeni mesaj",
         ("tr", NoticeReply) => "Keymotion'dan cevap var",
         ("ru", OpenReport) => "Открыть отчёт",
         ("ru", ReplyTitle) => "Ответ на ваш отчёт",
+        ("ru", AskTitle) => "Вопрос о вашем отчёте",
+        ("ru", NoticeAsk) => "Вопрос от Keymotion",
         ("ru", FixedIn) => "Исправлено в версии {version}",
         ("ru", Tray) => "Входящие",
         ("ru", NoticeNew) => "Новое сообщение от Keymotion",
         ("ru", NoticeReply) => "Ответ от Keymotion",
         ("zh-CN", OpenReport) => "打开报告",
         ("zh-CN", ReplyTitle) => "对你的报告的回复",
+        ("zh-CN", AskTitle) => "关于你的报告的问题",
+        ("zh-CN", NoticeAsk) => "Keymotion 想问你一个问题",
         ("zh-CN", FixedIn) => "已在 {version} 版本中修复",
         ("zh-CN", Tray) => "收件箱",
         ("zh-CN", NoticeNew) => "Keymotion 发来新消息",
         ("zh-CN", NoticeReply) => "Keymotion 回复了你",
         (_, OpenReport) => "Open the report",
         (_, ReplyTitle) => "Reply to your report",
+        (_, AskTitle) => "A question about your report",
+        (_, NoticeAsk) => "Keymotion has a question for you",
         (_, FixedIn) => "Fixed in version {version}",
         (_, Tray) => "Inbox",
         (_, NoticeNew) => "New message from Keymotion",
@@ -70,7 +82,16 @@ mod tests {
 
     #[test]
     fn every_language_has_every_text_and_others_read_english() {
-        let all = [Text::OpenReport, Text::ReplyTitle, Text::FixedIn, Text::Tray, Text::NoticeNew, Text::NoticeReply];
+        let all = [
+            Text::OpenReport,
+            Text::ReplyTitle,
+            Text::AskTitle,
+            Text::FixedIn,
+            Text::Tray,
+            Text::NoticeNew,
+            Text::NoticeReply,
+            Text::NoticeAsk,
+        ];
         for t in all {
             let en = text("en", t);
             for lang in ["tr", "ru", "zh-CN"] {

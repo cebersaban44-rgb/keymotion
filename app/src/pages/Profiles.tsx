@@ -14,6 +14,7 @@ import type { ProfilesState } from "../bindings/ProfilesState";
 import { KeyboardNotices, LiveLightsNotice } from "../components/KeyboardNotices";
 import { writeBlock } from "../lib/aa";
 import { ErrorText } from "../components/ErrorText";
+import { CoveredNote } from "../components/nowkeys/PageNotes";
 import { inlineError, unplacedError, type InlineError } from "../lib/errors";
 import { percent, useT, type Locale, type Translate } from "../lib/i18n";
 import {
@@ -449,6 +450,7 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
 
       <KeyboardNotices kb={kb} />
       <LiveLightsNotice />
+      <CoveredNote page="profiles" />
 
       {notice && (
         <div

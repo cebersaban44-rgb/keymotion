@@ -1,0 +1,9 @@
+• Hundreds of keyboards known by name: AJAZZ, AULA, EPOMAKER, Womier and many other brands on the same platform, each with a drawing of its own keys, screen and knob. A keyboard new to Keymotion opens step by step through the test guide.
+• Choose your keyboard: if yours only calls itself "Gaming Keyboard", Keymotion shows the ones it may be. Pick the drawing and press the keys it asks for.
+• Pictures for every screen size: pictures, videos, text and slide shows are made for the screen your keyboard has.
+• Light effects on more keyboards that work the same way inside, through a short test guide.
+• An untried keyboard on the cable no longer stops you from saving to one that was tried.
+• An AI agent's Done light no longer hides the music: it is a short wave, then the music is back.
+• Fixes: an AK980 PRO that was sometimes not recognized, per-key colors on the AK980 V2 PRO, other keyboards over Bluetooth, and uploads that now say why they stopped.
+• AK980 PRO on firmware 3.07: fewer questions before saving.
+• Thank you to everyone who sent their keyboard's details.

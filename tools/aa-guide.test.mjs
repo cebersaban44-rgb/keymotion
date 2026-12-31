@@ -38,6 +38,9 @@ import {
   guideIssue,
   guideOffered,
   guideState,
+  keyCame,
+  keysToTry,
+  onlyKeysLeft,
   inviteShown,
   newlyChecked,
   nextAt,
@@ -244,6 +247,33 @@ const REPORT = [
   "2026-11-25T10:00:02Z  INFO lighting saved mode=wave",
   "",
 ].join("\n");
+
+test("an assigned key, tried for real: which key to press, and what its press says", () => {
+  const keys = [{ led: 13, hid: 0x45 }, { led: 12, hid: 0x44 }];
+  const key = (code, modifiers = 0) => ({ kind: "key", code, modifiers });
+  const none = { base: {}, fn: {} };
+  const base = keysToTry(none, { base: { 13: key(0x68) }, fn: {} }, keys);
+  assert.deepEqual(base, [{ layer: "base", led: 13, own: 0x45, gets: 0x68 }]);
+  assert.equal(keyCame(base, 0x68).kind, "new", "F13 arrived");
+  assert.equal(keyCame(base, 0x45).kind, "own", "F12 still sends F12");
+  assert.equal(keyCame(base, 0x04), null, "another key says nothing");
+  // Report 65: saved in the Fn layer, pressed without Fn.
+  const fn = keysToTry(none, { base: {}, fn: { 13: key(0x68) } }, keys);
+  assert.deepEqual(keyCame(fn, 0x45), { kind: "own", key: fn[0] });
+  assert.equal(fn[0].layer, "fn");
+  // What was there before the step is not asked about; nor what a press can't show.
+  const had = { base: { 12: key(0x68) }, fn: {} };
+  assert.deepEqual(keysToTry(had, had, keys), []);
+  const others = { 13: key(0x68, 1), 12: { kind: "macro", slot: 0 }, 99: key(0x68) };
+  assert.deepEqual(keysToTry(none, { base: others, fn: {} }, keys), []);
+  assert.deepEqual(keysToTry(none, { base: { 13: key(0x45) }, fn: {} }, keys), [], "its own key");
+  assert.deepEqual(keysToTry(null, null, keys), []);
+  assert.equal(parseProgress({ pressed: true }).pressed, true);
+  assert.ok(!("pressed" in parseProgress({ pressed: "yes" })));
+  const share = { model: "K", firmware: "1.00", checks: {}, report: "" };
+  assert.match(sharedText({ ...share, progress: { ...emptyProgress(), pressed: true } }), /Key mapping: not answered\. Seen by Keymotion: the key sent/);
+  assert.doesNotMatch(sharedText({ ...share, progress: emptyProgress() }), /Seen by Keymotion/);
+});
 
 test("the report's parts the shared text takes: versions and the AA section only", () => {
   const parts = reportParts(REPORT);
@@ -511,8 +541,30 @@ test("a keyboard has the steps of what it offers", () => {
   assert.deepEqual(
     stepsFor("board-x", without("keymap", "macros"), "ajazz-aa"),
     ["prepare", "effect", "live", "perKey", "screen", "clock"],
-    "magnetic switches: no keys, and no backup put back",
+    "no keys, and no backup put back, which would write them",
   );
+});
+
+test("a step the user said didn't work is the guide's again", () => {
+  // catch.rs leaves it out of `proven` then.
+  const all = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
+  const steps = stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa", ["live", "perKey", "screen", "clock"]);
+  assert.ok(steps.includes("effect"));
+});
+
+test("what owners already saw work is not a step; with only keys left, no card asks", () => {
+  const all = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
+  const proven = ["effect", "live", "perKey", "screen", "clock"];
+  const steps = stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa", proven);
+  assert.deepEqual(steps, ["prepare", "keymap", "macros", "restore"]);
+  const kb = { modelId: "ajazz-ak980-v2-pro", model: "V2 PRO", firmware: "1.29" };
+  const p = { ...emptyProgress(), keyboard: { ...kb, steps } };
+  const trial = (proven) => ({ connection: "usb", trial: { standing: "untested", proven } });
+  assert.equal(onlyKeysLeft(p, trial(proven)), true);
+  assert.equal(onlyKeysLeft({ ...p, keyboard: kb }, trial([])), false, "nothing seen by anyone: the card asks");
+  const lights = stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa", ["effect"]);
+  assert.equal(onlyKeysLeft({ ...p, keyboard: { ...kb, steps: lights } }, trial(["effect"])), false);
+  assert.equal(onlyKeysLeft(p, null), false);
 });
 
 test("a keyboard without a model file has only the steps it offers", () => {

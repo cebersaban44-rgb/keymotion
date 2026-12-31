@@ -11,6 +11,7 @@ import {
   MAX_ATTEMPTS,
   openIssues,
   parseReply,
+  postAnswers,
   purge,
   restGitHub,
   takeReplies,
@@ -265,14 +266,100 @@ describe("replies", () => {
   });
 
   it("parses the commands", () => {
-    expect(parseReply("/cevap #12  Hello\nsecond line")).toEqual({ target: 12, text: "Hello\nsecond line", solvedIn: null });
-    expect(parseReply("/cevap-hepsi Hi")).toEqual({ target: "all", text: "Hi", solvedIn: null });
-    expect(parseReply("/cevap Hi")).toEqual({ target: "only", text: "Hi", solvedIn: null });
-    expect(parseReply("/cozuldu #3 1.4.1")).toEqual({ target: 3, text: "", solvedIn: "1.4.1" });
+    expect(parseReply("/cevap #12  Hello\nsecond line")).toEqual({ target: 12, text: "Hello\nsecond line", solvedIn: null, asks: false });
+    expect(parseReply("/cevap-hepsi Hi")).toEqual({ target: "all", text: "Hi", solvedIn: null, asks: false });
+    expect(parseReply("/cevap Hi")).toEqual({ target: "only", text: "Hi", solvedIn: null, asks: false });
+    expect(parseReply("/cozuldu #3 1.4.1")).toEqual({ target: 3, text: "", solvedIn: "1.4.1", asks: false });
     expect(parseReply("/cevap-hepsi #3 both")).toBeNull();
     expect(parseReply("/cevapx Hi")).toBeNull();
     expect(parseReply("/cevap")).toBeNull();
     expect(parseReply("thanks /cevap")).toBeNull();
+    expect(parseReply("/soru #12 Which keys?")).toEqual({ target: 12, text: "Which keys?", solvedIn: null, asks: true });
+    expect(parseReply("/soru")).toBeNull();
+  });
+});
+
+describe("writing back to a reply", () => {
+  const answer = async (env: Env, device: string, report: number, text: string, key = KEY) =>
+    handle(new Request("https://api.test/v1/answer", { method: "POST", headers: UA, body: JSON.stringify({ device, key, report, text }) }), env);
+  const say = (id: number, body: string, createdAt: string): Comment => ({ id, issue: 1, body, owner: true, createdAt });
+
+  it("goes onto the report's issue once, as a comment that mentions no one", async () => {
+    const { env, send, mine } = await setup();
+    const { gh, comments, reply } = fakeGitHub();
+    const id = await send("KM-AAAA-0001", "My keyboard", { kind: "unsupported", fingerprint: "3fa9c1d2e4" });
+    await openIssues(env.DB, gh);
+    // Nothing to answer yet, another key, another device: the same 404.
+    expect((await answer(env, "KM-AAAA-0001", id, "hello")).status).toBe(404);
+    reply([say(1, `/soru #${id} Which keys light up?`, new Date(Date.now() - 1000).toISOString())]);
+    expect(await takeReplies(env.DB, gh)).toBe(1);
+    expect((await mine("KM-AAAA-0001"))[0]).toMatchObject({ reply: "Which keys light up?", asks: 1, solvedIn: null });
+    expect((await answer(env, "KM-AAAA-0001", id, "hello", "x".repeat(43))).status).toBe(404);
+    expect((await answer(env, "KM-AAAA-0002", id, "hello")).status).toBe(404);
+    // Sent twice (a lost answer from us, tried again): kept once.
+    expect((await answer(env, "KM-AAAA-0001", id, "All but Esc\n```\n@octocat")).status).toBe(200);
+    expect(await (await answer(env, "KM-AAAA-0001", id, "All but Esc\n```\n@octocat")).json()).toMatchObject({ ok: true, duplicate: true });
+    expect(await postAnswers(env.DB, gh)).toBe(1);
+    expect(await postAnswers(env.DB, gh)).toBe(0);
+    expect(comments).toHaveLength(2);
+    // The same word to another question, later: said again, so it goes too.
+    const later = new Request("https://api.test/v1/answer", { method: "POST", headers: UA, body: JSON.stringify({ device: "KM-AAAA-0001", key: KEY, report: id, text: "All but Esc\n```\n@octocat" }) });
+    expect(await (await handle(later, env, new Date(Date.now() + 6 * 60_000))).json()).toEqual({ ok: true });
+    expect(await postAnswers(env.DB, gh)).toBe(1);
+    expect(comments[1].issue).toBe(1);
+    expect(comments[1].body).toContain(`### Answer to report #${id}\n`);
+    expect(comments[1].body).toContain("````text\nAll but Esc\n```\n@octocat\n````");
+  });
+
+  it("refuses what isn't an answer, and too many of them", async () => {
+    const { env, send } = await setup();
+    const { gh, reply } = fakeGitHub();
+    const id = await send("KM-AAAA-0001", "My keyboard");
+    await openIssues(env.DB, gh);
+    reply([say(1, `/cevap #${id} Thanks`, new Date(Date.now() - 1000).toISOString())]);
+    await takeReplies(env.DB, gh);
+    expect((await answer(env, "KM-AAAA-0001", id, "   ")).status).toBe(400);
+    expect((await answer(env, "KM-AAAA-0001", id, "x".repeat(1001))).status).toBe(400);
+    expect((await answer(env, "KM-AAAA-0001", -1, "x")).status).toBe(400);
+    expect((await answer(env, "KM-AAAA-0001", id, "ş".repeat(1000))).status).toBe(200);
+    for (let i = 1; i < 10; i++) expect((await answer(env, "KM-AAAA-0001", id, `n${i}`)).status).toBe(200);
+    expect((await answer(env, "KM-AAAA-0001", id, "one more")).status).toBe(429);
+  });
+
+  it("goes with its report: here and on GitHub", async () => {
+    const { env, send } = await setup();
+    const { gh, comments, reply } = fakeGitHub();
+    const id = await send("KM-AAAA-0001", "My keyboard");
+    await openIssues(env.DB, gh);
+    reply([say(1, `/cevap #${id} Thanks`, new Date(Date.now() - 1000).toISOString())]);
+    await takeReplies(env.DB, gh);
+    await answer(env, "KM-AAAA-0001", id, "posted");
+    await postAnswers(env.DB, gh);
+    await answer(env, "KM-AAAA-0001", id, "still waiting");
+    expect((await forgetMe(env, "KM-AAAA-0001")).status).toBe(200);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM answers").first<{ n: number }>())?.n).toBe(0);
+    await clearForgotten(env.DB, gh);
+    expect(comments).toHaveLength(0);
+    expect(await postAnswers(env.DB, gh)).toBe(0);
+  });
+
+  it("waits out GitHub being unwell, and leaves out what GitHub refuses", async () => {
+    const { env, send } = await setup();
+    const { gh, reply, fail } = fakeGitHub();
+    const id = await send("KM-AAAA-0001", "My keyboard");
+    await openIssues(env.DB, gh);
+    reply([say(1, `/cevap #${id} Thanks`, new Date(Date.now() - 1000).toISOString())]);
+    await takeReplies(env.DB, gh);
+    await answer(env, "KM-AAAA-0001", id, "hello");
+    fail("comment", 503, 401);
+    expect(await postAnswers(env.DB, gh)).toBe(0);
+    expect(await postAnswers(env.DB, gh)).toBe(0);
+    expect(await meta(env, "failure:answers")).toMatchObject({ status: 401 });
+    expect(await postAnswers(env.DB, gh)).toBe(1);
+    await answer(env, "KM-AAAA-0001", id, "refused");
+    fail("comment", ...Array<number>(MAX_ATTEMPTS).fill(422));
+    for (let i = 0; i < MAX_ATTEMPTS; i++) expect(await postAnswers(env.DB, gh)).toBe(0);
+    expect(await postAnswers(env.DB, gh)).toBe(0);
   });
 });
 

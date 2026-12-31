@@ -92,8 +92,8 @@ const MOCK_REPORTS: MyReports = {
       sent: "2026-12-12T21:14:00Z",
       status: "solved",
       replies: [
-        { text: "Thanks, we could repeat it.", at: "2026-12-12T22:00:00Z" },
-        { text: "Fixed: the lights now come back after saving.", at: "2026-12-13T09:30:00Z", solvedIn: "1.4.1" },
+        { text: "Thanks, we could repeat it.", at: "2026-12-12T22:00:00Z", asks: false },
+        { text: "Fixed: the lights now come back after saving.", at: "2026-12-13T09:30:00Z", solvedIn: "1.4.1", asks: false },
       ],
     },
     { id: 5, kind: "unsupported", sent: "2026-12-13T08:00:00Z", status: "received", replies: [] },

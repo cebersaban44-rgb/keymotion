@@ -42,6 +42,9 @@ export function MyReportsDialog() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [isOpen, open]);
+  // A reply is answered in the inbox, where it is a message of its own.
+  const inbox = useInbox((s) => s.state?.items);
+  const itemOf = (report: number, at: string | undefined) => (at ? inbox?.find((i) => i.id === `reply:${report}:${Date.parse(at)}`) : undefined);
   const when = (iso: string) => new Date(iso).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
 
   return (
@@ -89,6 +92,24 @@ export function MyReportsDialog() {
                         </p>
                       </div>
                     ))}
+                    {(() => {
+                      const item = itemOf(r.id, r.replies.at(-1)?.at);
+                      return (
+                        item && (
+                          <button
+                            type="button"
+                            className="mt-2.5 text-[13px] text-signal hover:underline"
+                            onClick={() => {
+                              open(false);
+                              useInbox.getState().openItem(item.id);
+                            }}
+                            data-report-write={r.id}
+                          >
+                            {t("reports.write")}
+                          </button>
+                        )
+                      );
+                    })()}
                   </section>
                 ))}
             </div>

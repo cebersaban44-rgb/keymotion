@@ -116,6 +116,9 @@ pub struct MyReply {
     /// The version with the fix, for "solved".
     #[ts(optional)]
     pub solved_in: Option<String>,
+    /// It asks something: an answer is awaited.
+    #[serde(default)]
+    pub asks: bool,
 }
 
 #[derive(Default)]
@@ -431,6 +434,9 @@ impl Usage {
             reply: Option<String>,
             answered: Option<String>,
             solved_in: Option<String>,
+            /// 0 or 1.
+            #[serde(default)]
+            asks: Option<u8>,
         }
         #[derive(Deserialize)]
         struct Answer {
@@ -444,7 +450,8 @@ impl Usage {
             }
             if let (Some(text), Some(at)) = (r.reply, r.answered) {
                 let solved_in = r.solved_in.filter(|v| !v.is_empty());
-                out.last_mut().expect("pushed").replies.push(MyReply { text, at, solved_in });
+                let asks = r.asks.unwrap_or(0) != 0;
+                out.last_mut().expect("pushed").replies.push(MyReply { text, at, solved_in, asks });
             }
         }
         let seen = self.lock().state.replies_seen_at.clone().unwrap_or_default();
@@ -956,7 +963,7 @@ mod tests {
         u.note_report(3, false);
         assert!(u.asks_replies(now + 1000.0));
         let body = r#"{"ok":true,"items":[
-            {"report":3,"kind":"problem","sent":"2026-12-13T00:00:00Z","status":"solved","reply":"Looking","answered":"2026-12-13T01:00:00Z","solvedIn":null},
+            {"report":3,"kind":"problem","sent":"2026-12-13T00:00:00Z","status":"solved","reply":"Looking","answered":"2026-12-13T01:00:00Z","solvedIn":null,"asks":1},
             {"report":3,"kind":"problem","sent":"2026-12-13T00:00:00Z","status":"solved","reply":"Fixed","answered":"2026-12-13T02:00:00Z","solvedIn":"1.4.1"},
             {"report":4,"kind":"unsupported","sent":"2026-12-13T03:00:00Z","status":"received","reply":null,"answered":null,"solvedIn":null}]}"#;
         let mine = |_: &str| Ok(Reply { status: 200, body: body.into() });
@@ -964,6 +971,7 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].replies.len(), 2);
         assert_eq!(list[0].replies[1].solved_in.as_deref(), Some("1.4.1"));
+        assert!(list[0].replies[0].asks && !list[0].replies[1].asks);
         assert!(list[1].replies.is_empty());
         assert_eq!(unseen, 2);
         u.replies_seen("2026-12-13T02:00:00Z");

@@ -1,7 +1,7 @@
 // The navigation pane (Windows Settings' pane): at the top the connected
 // keyboard, like the account block in Windows Settings (the app's logo, "Connected
-// keyboard", its name and how it is connected); a search box that narrows
-// the list; the pages in groups; the inbox with its unread count and
+// keyboard", its name and how it is connected), who lights its keys now; a
+// search box that narrows the list; the pages in groups; the inbox with its unread count and
 // Settings at the bottom. Below 1200 px the pane shrinks to its icons.
 
 import {
@@ -29,7 +29,7 @@ import {
 import { useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
 import type { FeatureId } from "../bindings/FeatureId";
 import { cardBack, useGuide } from "../lib/aaGuide";
-import { guideOffered, isFamily, markShown } from "../lib/aaGuideRules";
+import { guideOffered, isFamily, markShown, onlyKeysLeft } from "../lib/aaGuideRules";
 import { cardsBack, useCatch } from "../lib/catchCards";
 import { featureInfo, featureState, featureUntested, lacks, storesOnKeyboard, writingFeaturesOf } from "../lib/features";
 import { connectionKey, modelTitle, percent, useT, type MessageKey } from "../lib/i18n";
@@ -41,6 +41,8 @@ import { useUnsupported } from "../lib/report";
 import { useActiveKeyboard, useApp, useNarrowWindow, type PageId } from "../lib/store";
 import { useUnsaved } from "../lib/unsaved";
 import { useUpdates } from "../lib/updates";
+import { NowChip } from "./nowkeys/NowChip";
+import { NowPanel } from "./nowkeys/NowPanel";
 import { UpdateCard } from "./Updates";
 
 /** The Profiles page's entry (it works without the keyboard; loading needs the cable). */
@@ -120,7 +122,7 @@ export function Sidebar() {
   // Overview brings it back.
   const guideProgress = useGuide((s) => s.progress);
   const dismissed = useCatch((s) => s.dismissed);
-  const trialMark = markShown(guideProgress, guideOffered(kb));
+  const trialMark = markShown(guideProgress, guideOffered(kb)) && !onlyKeysLeft(guideProgress, kb);
   const unknownAway = kb ? [] : unsupported.list.filter((u) => dismissed.includes(u.fingerprint)).map((u) => u.fingerprint);
   const cardMark = trialMark || unknownAway.length > 0;
   const [query, setQuery] = useState("");
@@ -296,7 +298,7 @@ export function Sidebar() {
     >
       {/* The connected keyboard, like the account block in Windows Settings. */}
       <div
-        className={`flex items-center ${collapsed ? "justify-center pb-3" : "mx-1 mt-1 mb-3.5 gap-3.5 py-1"}`}
+        className={`flex items-center ${collapsed ? "justify-center pb-3" : "mx-1 mt-1 mb-2 gap-3.5 py-1"}`}
         role={collapsed ? "img" : "group"}
         aria-label={`${kb ? `${t(away ? "nav.keyboard.paired" : "nav.keyboard")}: ` : ""}${deviceTitle}, ${deviceSub}`}
         tabIndex={collapsed ? 0 : undefined}
@@ -331,6 +333,8 @@ export function Sidebar() {
           </div>
         )}
       </div>
+
+      <NowChip collapsed={collapsed} showTip={showTip} hideTip={hideTip} />
 
       {!collapsed && (
         <label className="relative mx-1 mb-1.5 flex h-8 items-center">
@@ -370,7 +374,7 @@ export function Sidebar() {
       >
         {groups.map((g, i) => (
           <div key={g.title} className={collapsed && i > 0 ? "mt-1 border-t border-line pt-1" : ""}>
-            {!collapsed && <div className="nav-group px-4 pt-3 pb-1">{t(g.title)}</div>}
+            {!collapsed && <div className="nav-group px-4 pt-2 pb-1">{t(g.title)}</div>}
             <ul className="mx-1 flex flex-col gap-0.5" aria-label={collapsed ? t(g.title) : undefined}>
               {g.items.map(item)}
             </ul>
@@ -388,6 +392,8 @@ export function Sidebar() {
         <PomodoroChip collapsed={collapsed} showTip={showTip} hideTip={hideTip} />
         <ul className={`flex flex-col gap-0.5 ${collapsed ? "" : "mx-0"}`}>{bottom.map(item)}</ul>
       </div>
+
+      <NowPanel collapsed={collapsed} />
 
       {collapsed && tip && (
         <div

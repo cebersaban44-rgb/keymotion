@@ -12,7 +12,7 @@ import type { InboxSettings } from "../bindings/InboxSettings";
 import type { InboxState } from "../bindings/InboxState";
 import { openGuide } from "./aaGuide";
 import { guideOffered } from "./aaGuideRules";
-import { inboxAnswer, inboxMark, inboxNoteAction, inboxRemove, inboxSettings, inboxState, onInboxChanged, openLink, openWindowsPage } from "./ipc";
+import { inboxAnswer, inboxMark, inboxNoteAction, inboxRemove, inboxSettings, inboxState, inboxWrite, onInboxChanged, openLink, openWindowsPage } from "./ipc";
 import { inboxAction } from "./inboxRules";
 import { focusRank, PAGE_IDS, useApp, type PageId } from "./store";
 import { useUpdates } from "./updates";
@@ -20,6 +20,8 @@ import { useUsage } from "./usage";
 
 /** A survey answer is at most this long. */
 export const COMMENT_MAX = 500;
+/** What is written back to a reply is at most this long. */
+export const WRITE_MAX = 1000;
 
 // ------------------------------------------------------------------ store
 
@@ -41,6 +43,8 @@ interface InboxStore {
   mark: (id: string, read: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
   answer: (id: string, options: string[], comment: string | null) => Promise<void>;
+  /** Write back to a reply. */
+  write: (id: string, text: string) => Promise<void>;
   setSettings: (settings: InboxSettings) => Promise<void>;
   /** The inbox page with `id` open (the card's Show). */
   openItem: (id: string) => void;
@@ -83,6 +87,9 @@ export const useInbox = create<InboxStore>((set, get) => ({
       await get().load().catch(console.error);
       throw e;
     }
+  },
+  write: async (id, text) => {
+    set({ state: await inboxWrite(id, text, lang()) });
   },
   setSettings: async (settings) => {
     const saved = await inboxSettings(settings);

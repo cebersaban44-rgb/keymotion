@@ -628,6 +628,11 @@ select option {
   width: 14px;
   height: 14px;
 }
+@media (forced-colors: active) {
+  .tog {
+    forced-color-adjust: none;
+  }
+}
 .tog:disabled {
   cursor: not-allowed;
   opacity: 0.4;
@@ -1553,5 +1558,418 @@ select option {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+}
+
+/* ------------------------------------------------------------------
+   "On the keyboard now" (components/nowkeys): one sign, the key cap. Lit:
+   it lights the keys now. Dark: it is on and waits.
+   ------------------------------------------------------------------ */
+.now-cap {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  padding-bottom: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--kb-cap);
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.32);
+  color: #d6d2ca;
+  transition: background-color 220ms ease-out, color 220ms ease-out, box-shadow 220ms ease-out;
+}
+.now-cap[data-look="lit"],
+.now-cap[data-look="own"] {
+  border-color: rgb(0 0 0 / 0.25);
+  background: var(--face);
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.2), 0 0 10px color-mix(in srgb, var(--glow) 38%, transparent);
+  color: #16171a;
+}
+.now-cap[data-look="past"] {
+  box-shadow: inset 0 -4px 0 var(--face);
+}
+.now-cap[data-look="off"] {
+  opacity: 0.5;
+}
+.now-cap[data-size="chip"] {
+  width: 36px;
+  height: 36px;
+}
+.now-cap[data-size="lg"] {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+}
+.now-cap[data-size="sm"] {
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+}
+.now-second {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--bg);
+  border-radius: 3px;
+}
+
+/* The menu's summary: two lines, its height never changes. */
+.now-chip {
+  margin: 0 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  transition: background-color 83ms linear;
+}
+.now-chip:hover,
+.now-chip[data-open] {
+  background: var(--surface-2);
+}
+.now-chip > button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 3px;
+}
+.now-chip.is-narrow {
+  margin: 0 0 8px;
+}
+.now-chip.is-narrow > button {
+  justify-content: center;
+  padding: 6px 0;
+}
+.now-mini {
+  margin: 7px 10px 1px;
+  padding: 6px;
+  border-radius: 4px;
+  background: var(--plate);
+}
+
+/* The panel beside the menu; the page stays in its place. */
+.now-panel {
+  position: fixed;
+  z-index: 45;
+  display: flex;
+  width: 416px;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 16px 32px rgb(0 0 0 / 0.28), var(--shadow-flyout);
+  animation: now-in 167ms cubic-bezier(0, 0, 0, 1);
+}
+@keyframes now-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+.now-body {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.now-icon-btn {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border-radius: 4px;
+  transition: background-color 83ms linear;
+}
+.now-icon-btn:hover {
+  background: var(--subtle-hover);
+}
+.now-msg {
+  display: flex;
+  min-height: 48px;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 13px;
+  line-height: 18px;
+}
+.now-msg[data-empty] {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+.now-msg[data-tone="hint"] {
+  color: var(--ink-2);
+}
+.now-msg[data-tone="error"] {
+  color: var(--danger);
+}
+
+/* Just now, now, next. */
+.now-rail {
+  padding: 4px 16px 12px;
+}
+.now-rail li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  column-gap: 14px;
+  padding-bottom: 16px;
+}
+.now-rail li.is-now {
+  padding-bottom: 20px;
+}
+.now-rail li:last-child {
+  padding-bottom: 4px;
+}
+.now-rail li::before {
+  content: "";
+  position: absolute;
+  top: 34px;
+  bottom: -2px;
+  left: 21px;
+  width: 2px;
+  background: var(--line-strong);
+}
+.now-rail li.is-now::before {
+  top: 50px;
+}
+.now-rail li:last-child::before {
+  display: none;
+}
+/* The sentence and its buttons use the whole width. */
+.now-rail li.is-now > div {
+  grid-column: 2 / -1;
+}
+.now-rail [data-now-start]:focus-visible {
+  outline: none;
+}
+.now-rail .k {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  padding-top: 1px;
+}
+.now-rail .when,
+.now-rail .why {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-2);
+}
+.now-rail .what {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 20px;
+}
+.now-rail .said {
+  margin-top: 1px;
+  overflow-wrap: anywhere;
+  font-family: var(--ui-display);
+  font-size: 20px;
+  line-height: 27px;
+  text-wrap: pretty;
+}
+.now-more {
+  display: flex;
+  width: 100%;
+  min-height: 40px;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  text-align: left;
+  transition: background-color 83ms linear;
+}
+button.now-more:hover {
+  background: var(--subtle-hover);
+}
+button.now-more:active {
+  background: var(--subtle-sel);
+}
+
+/* Two lines are kept for what a drag says: the list doesn't move under it. */
+.now-panel[data-now-panel="order"] .now-msg {
+  min-height: 54px;
+}
+
+/* The order. */
+.now-order {
+  position: relative;
+  padding: 0 4px;
+}
+.now-item {
+  position: relative;
+  border-radius: 4px;
+}
+.now-row,
+.now-fixed {
+  display: grid;
+  min-height: 48px;
+  grid-template-columns: 24px 72px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  padding: 4px 8px 4px 4px;
+}
+.now-fixed {
+  position: relative;
+  margin: 0 4px;
+}
+.now-fixed > span:last-child {
+  padding: 4px 6px;
+}
+.now-fixed.is-top {
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.now-fixed.is-bottom {
+  margin-top: 4px;
+  margin-bottom: 8px;
+  border-top: 1px solid var(--line);
+}
+.now-item[data-state="lit"] > .now-row,
+.now-fixed[data-lit] {
+  border-radius: 4px;
+  background: var(--subtle-sel);
+}
+.now-item[data-state="lit"] > .now-row::before,
+.now-fixed[data-lit]::before {
+  content: "";
+  position: absolute;
+  top: 14px;
+  left: 0;
+  width: 3px;
+  height: 20px;
+  border-radius: 2px;
+  background: var(--signal);
+}
+.now-item[data-state="lit"] .nm {
+  font-weight: 600;
+}
+.now-item[data-state="off"] .nm,
+.now-item[data-state="off"] .st {
+  color: var(--ink-3);
+}
+.now-item[data-held] {
+  z-index: 3 !important;
+}
+.now-item[data-held] > .now-row {
+  border-radius: 4px;
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--line-strong), 0 8px 16px rgb(0 0 0 / 0.3);
+}
+.now-grip {
+  display: grid;
+  width: 24px;
+  height: 36px;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--ink-3);
+  cursor: grab;
+  touch-action: none;
+}
+.now-grip:hover {
+  background: var(--subtle-hover);
+  color: var(--ink);
+}
+.now-item[data-held] .now-grip {
+  cursor: grabbing;
+  color: var(--ink);
+}
+.now-name {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-self: stretch;
+  justify-content: center;
+  padding: 4px 6px;
+  border-radius: 4px;
+  text-align: left;
+}
+.now-name:hover {
+  background: var(--subtle-hover);
+}
+.now-name .nm {
+  font-size: 14px;
+  line-height: 20px;
+}
+.now-name .st {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-2);
+}
+.now-det {
+  padding: 2px 12px 10px 122px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+.now-panel [aria-disabled="true"] {
+  background: none;
+  color: var(--ink-3);
+  cursor: default;
+}
+.now-cut {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px 4px 36px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-2);
+}
+.now-cut::after {
+  content: "";
+  height: 1px;
+  min-width: 16px;
+  flex: 1;
+  background: var(--line-strong);
+}
+.now-thumb {
+  display: grid;
+  width: 72px;
+  height: 27px;
+  padding: 2.5px 3px;
+  border-radius: 5px;
+  background: #101114;
+}
+.now-thumb svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.now-thumb rect {
+  fill: rgb(255 255 255 / 0.07);
+}
+.now-thumb[data-state="lit"] rect.on {
+  fill: var(--k);
+}
+.now-thumb[data-state="wait"] rect.on {
+  fill: color-mix(in srgb, var(--k) 36%, #101114);
+  stroke: color-mix(in srgb, var(--k) 88%, transparent);
+  stroke-width: 0.09;
+}
+.now-thumb[data-state="off"] {
+  opacity: 0.5;
+}
+.now-thumb[data-state="off"] rect.on {
+  fill: rgb(255 255 255 / 0.13);
+}
+@media (prefers-reduced-motion: reduce) {
+  .now-panel {
+    animation: none;
+  }
+  .now-cap {
+    transition: none;
   }
 }
