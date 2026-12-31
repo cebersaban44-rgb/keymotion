@@ -12,5 +12,10 @@
     "globals": "^17.15.1",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.77.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "minimatch@11": "^11.0.25"
+    }
   }
 }
