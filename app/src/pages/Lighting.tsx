@@ -176,7 +176,7 @@ function Plate({
         onPointerDown={(e) => {
           if (!(e.target as HTMLElement).closest(".kb-key")) onBackgroundPress?.();
         }}
-        className="dev-plate relative overflow-hidden"
+        className="dev-plate"
       >
         <KeyboardView
           geometry={kb.geometry}

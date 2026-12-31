@@ -279,6 +279,8 @@ export const tr: Messages = {
   "err.firmware": "Bu klavyenin yazılımı tanınmadı, bu yüzden ona komut gönderilmedi.",
 
 
+  "kb.drawn.screenMissing": "Bu klavyenin {size} ekranı var; yerini bilmediğimiz için çizimde göstermiyoruz.",
+  "kb.drawn.knobMissing": "Bu klavyenin döner düğmesi var; yerini bilmediğimiz için çizimde göstermiyoruz.",
   "overview.spec.layout": "{layout} düzen",
   "overview.kb.live": "Klavyenizin ışığı canlı gösteriliyor",
   "overview.kb.off": "Klavyenin ışığı kapalı",

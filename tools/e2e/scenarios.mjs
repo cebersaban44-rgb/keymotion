@@ -137,7 +137,18 @@ async function keysRefused(h, kb) {
 }
 
 /** The colour a key of the drawing in `box` is lit with. */
-const LIT = (box, key) => `getComputedStyle(document.querySelector('${box} [data-key="${key}"]')).getPropertyValue("--c").replaceAll(",", "").trim()`;
+const LIT = (box, key) => `document.querySelector('${box} [data-key="${key}"]').dataset.lit`;
+
+/** What the drawing in `box` shows: a key's width, and the colour painted on
+ *  the cap of `key` (its middle, on the canvas behind the legends). */
+const CAP = (box, key) => `(() => {
+  const k = document.querySelector('${box} [data-key="${key}"]').getBoundingClientRect();
+  const c = document.querySelector('${box} .kb-keys');
+  const r = c.getBoundingClientRect();
+  const s = c.width / r.width;
+  const [red, green, blue] = c.getContext("2d").getImageData(Math.round((k.x + k.width / 2 - r.x) * s), Math.round((k.y + k.height / 2 - r.y) * s), 1, 1).data;
+  return { width: Math.round(k.width), color: [red, green, blue] };
+})()`;
 
 export const SCENARIOS = [
   {
@@ -205,6 +216,39 @@ export const SCENARIOS = [
       const box = "[data-lol-preview]";
       await settles(h, `[${["1", "q", "w", "e", "a"].map((k) => LIT(box, k)).join(", ")}]`, ["rgb(52 199 89)", MANA, "rgb(255 138 61)", MANA, "rgb(255 138 61)"], "health on 1–0, mana on the letters around the chosen keys");
       h.check(true, "mana leaves the chosen keys lit");
+    },
+  },
+  {
+    // The keyboard drawing: caps painted in the light's colour, keys no
+    // larger on a small keyboard than on a full one, and a screen whose place
+    // nobody knows is said rather than left out.
+    name: "drawing",
+    browser: "?mock=listed&board=board-61key-cz-gaming-keyboard-aa",
+    short: true,
+    async run(h) {
+      const lights = "[data-overview-keyboard]";
+      await h.until(`!!document.querySelector('${lights} .kb-keys')`, "the Overview's drawing", 90000);
+      const red = await h.until(`(() => { const c = ${CAP(lights, "esc")}; return c.color[0] > 200 ? c : null; })()`, "a lit Esc");
+      h.check(red.color[1] < 90 && red.color[2] < 90, `Esc is painted red (${red.color.join(", ")})`);
+      h.check(red.width > 40 && red.width <= 48, `its key is no wider than 48 px (${red.width})`);
+
+      // Per-key colour: a key takes the colour chosen, the others stay unlit.
+      await h.click('[data-nav="lighting"]');
+      await h.until(`document.querySelectorAll('main [role="tab"]').length > 1`, "the Lighting page");
+      await h.page(`document.querySelectorAll('main [role="tab"]')[1].click(); return true;`);
+      await h.until(`!!document.querySelector('main button[data-key="g"]')`, "keys to click");
+      const before = await h.page(`return ${CAP("main", "g")};`);
+      h.check(Math.max(...before.color) < 110, `an unlit cap is grey (${before.color.join(", ")})`);
+      await h.page(`document.querySelector('main [data-key="g"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true })); return true;`);
+      await h.until(`Math.max(...${CAP("main", "g")}.color) > 200`, "the clicked key lights up");
+      const other = await h.page(`return ${CAP("main", "p")};`);
+      h.check(Math.max(...other.color) < 110, "a key away from it stays as it was");
+      h.check(await h.page(`return document.querySelector('main [data-key="g"]').getAttribute("aria-label") !== document.querySelector('main [data-key="p"]').getAttribute("aria-label").replace("P", "G");`), "and says its colour");
+
+      // AJAZZ NS87: a 240×240 screen, no place for it in the list.
+      await h.page(`window.__before = true; location.replace("/?mock=listed&board=board-ajazz-ns87-aa"); return true;`);
+      await h.until(`!window.__before && !!document.querySelector('${lights} .kb-keys')`, "another keyboard", 90000);
+      h.check((await h.page(`return document.querySelector("[data-overview-not-drawn]")?.dataset.overviewNotDrawn;`)) === "screen", "it says that its screen is not in the drawing");
     },
   },
   {

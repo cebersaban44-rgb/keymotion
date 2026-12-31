@@ -62,7 +62,7 @@ interface BoardList {
 const UNIT = 20;
 
 /** How sellers call a keyboard with this many keys (`size_of`). */
-const SIZES: [most: number, name: string][] = [[64, "60"], [71, "65"], [84, "75"], [93, "80"], [102, "98"], [Infinity, "100"]];
+const SIZES: [most: number, name: string][] = [[57, ""], [64, "60"], [71, "65"], [84, "75"], [93, "80"], [102, "98"], [Infinity, "100"]];
 
 /** The most frames of this screen an upload holds (kb-protocol
  *  sonix/screen.rs `Panel::max_frames`), and never more than its maker says. */

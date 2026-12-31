@@ -1,8 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { Connection } from "../bindings/Connection";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
+import type { KeyGeo } from "../bindings/KeyGeo";
 import { useT } from "../lib/i18n";
-import { colorNameKey, keyTone, parseColor } from "../lib/keyColor";
+import { capOf, colorNameKey, keyLegend, keyRole, parseColor } from "../lib/keyColor";
+import { KeyPainter, lookOf, rainbow, REACH } from "../lib/keyDrawing";
+import { CASE, keySize, legendSize, MAX_KEY, type LegendSize } from "../lib/keyScale";
 import { isAk980 } from "../lib/panel";
 import { useApp } from "../lib/store";
 import { GifPicture, useGifPage } from "../pages/screen/common";
@@ -12,9 +15,10 @@ interface Props {
   battery?: number | null;
   connection: Connection;
   /**
-   * The keyboard's model. What its screen shows is drawn for the AK980
-   * only; another keyboard's isn't known, so it stays dark, as it does
-   * without this.
+   * The keyboard's model: with it the drawing shows the keyboard's screen,
+   * the picture the app put there. The AK980's own clock page is known too;
+   * another keyboard's isn't, so without a picture its screen stays dark, as
+   * every screen does without this.
    */
   modelId?: string;
   /**
@@ -29,8 +33,12 @@ interface Props {
    * unlit and no colour in the key names (keymap).
    */
   look?: "lights" | "plain";
-  /** Small preview (focus timer, gauges): plain screen, own plate. */
+  /** Small preview (focus timer, gauges): a dark screen, and the light
+   *  follows its frames at once. */
   compact?: boolean;
+  /** How many keys wide the drawing next to this one is: both then have
+   *  keys of the same size. */
+  beside?: number;
   /** Accessible name of the drawing when its keys are not buttons. */
   label?: string;
   /**
@@ -61,13 +69,6 @@ export interface Legend {
 
 export type KeyAction = "press" | "drag";
 
-/** Legend size as a share of one key unit; hidden when it would be under 9 px. */
-const LEGEND = 0.3;
-const SUB = 0.22;
-const MIN_PX = 9;
-
-type LegendSize = "full" | "main" | "none";
-
 /** Ticks once a second; kept local so only the mini screen re-renders. */
 function useNow() {
   const [now, setNow] = useState(() => new Date());
@@ -78,30 +79,96 @@ function useNow() {
   return now;
 }
 
-/** Which legends fit, from the drawing's width. Changes only at the thresholds. */
-function useLegendSize(ref: React.RefObject<HTMLDivElement | null>, units: number): LegendSize {
-  const [size, setSize] = useState<LegendSize>("full");
+type Vars = CSSProperties & Record<`--${string}`, string | number>;
+
+const STILL = "(prefers-reduced-motion: reduce)";
+
+/**
+ * The keys' canvas: painted when the light, the size or the screen's scale
+ * changes. Resolves the legends' size too, which only changes at thresholds.
+ */
+function usePainter(g: GeometryInfo, units: number, colors: Props["colors"], keyClass: Props["keyClass"], { plain, compact }: { plain: boolean; compact: boolean }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const painter = useRef<KeyPainter | null>(null);
+  const [legends, setLegends] = useState<LegendSize>("full");
+  const windowShown = useApp((s) => s.windowShown);
+  const inView = useRef(true);
+  const [still, setStill] = useState(() => matchMedia(STILL).matches);
+
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => {
-      const u = el.clientWidth / units;
-      setSize(u * SUB >= MIN_PX ? "full" : u * LEGEND >= MIN_PX ? "main" : "none");
+    painter.current = new KeyPainter(canvas.current!);
+    return () => {
+      painter.current?.dispose();
+      painter.current = null;
     };
-    measure();
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = stage.current!;
+    let scale: MediaQueryList | null = null;
+    const measure = () => {
+      // Its own width, whatever an opening window scales it to.
+      const u = keySize(parseFloat(getComputedStyle(el).width), units);
+      setLegends(legendSize(u));
+      painter.current?.size(g, u, Math.min(2, window.devicePixelRatio));
+    };
+    const scaled = () => {
+      scale?.removeEventListener("change", scaled);
+      scale = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      scale.addEventListener("change", scaled);
+      measure();
+    };
+    scaled();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
-  }, [ref, units]);
-  return size;
-}
+    return () => {
+      ro.disconnect();
+      scale?.removeEventListener("change", scaled);
+    };
+  }, [g, units]);
 
-type Vars = CSSProperties & Record<`--${string}`, string | number>;
+  // Nothing moves while nobody can see it, nor with Windows' animations off.
+  useEffect(() => {
+    const seen = () => painter.current?.visible(inView.current && windowShown && !document.hidden);
+    const io = new IntersectionObserver(([e]) => {
+      inView.current = e!.isIntersecting;
+      seen();
+    });
+    io.observe(stage.current!);
+    document.addEventListener("visibilitychange", seen);
+    const media = matchMedia(STILL);
+    const motion = () => setStill(media.matches);
+    media.addEventListener("change", motion);
+    seen();
+    return () => {
+      io.disconnect();
+      document.removeEventListener("visibilitychange", seen);
+      media.removeEventListener("change", motion);
+    };
+  }, [windowShown]);
+
+  const idle = !plain && colors == null;
+  const look = useMemo(() => {
+    const down = new Set(g.keys.filter((k) => keyClass?.[k.led]?.includes("is-pressed")).map((k) => k.led));
+    return idle ? null : lookOf(g.keys, (k) => (plain ? null : parseColor(colors?.[k.led])), down);
+  }, [g, colors, keyClass, plain, idle]);
+  useLayoutEffect(() => {
+    if (look) painter.current?.show(look, !compact && !still);
+    else if (still) painter.current?.show(rainbow(g.keys, 0), false);
+    else painter.current?.move((ms) => rainbow(g.keys, ms));
+  }, [look, g, compact, still]);
+
+  return { stage, canvas, legends, idle };
+}
 
 /**
  * Top-down drawing of the keyboard from the model's measured geometry, the
- * one used everywhere in the app. A lit key's cap takes its light colour
- * (legend dark or light by luminance); an unlit key is a dark cap.
+ * one used everywhere in the app: a case, the keys in it at their places and
+ * the keyboard's screen and knob. Keys are drawn at one size on every
+ * keyboard as far as there is room, so a small keyboard looks small. The case
+ * and the caps are plain greys in both themes, because nobody told us their
+ * colour; a lit cap takes its light's.
  */
 export function KeyboardView({
   geometry: g,
@@ -111,6 +178,7 @@ export function KeyboardView({
   colors,
   look = "lights",
   compact = false,
+  beside = 0,
   label,
   onKeyAction,
   selected,
@@ -120,16 +188,25 @@ export function KeyboardView({
 }: Props) {
   const t = useT();
   const locale = useApp((s) => s.locale);
-  const stageRef = useRef<HTMLDivElement>(null);
-  const legendSize = useLegendSize(stageRef, g.width);
   const plain = look === "plain";
-  const idle = !plain && colors == null;
-  const stage: Vars = { "--u": `calc(100cqw / ${g.width})`, "--rows": g.height };
+  const units = Math.max(g.width, beside);
+  const { stage, canvas, legends: shown, idle } = usePainter(g, units, colors, keyClass, { plain, compact });
+  const vars: Vars = {
+    "--u": `min(${MAX_KEY}px, 100cqw / ${units + 2 * CASE})`,
+    "--case": CASE,
+    "--reach": REACH,
+    "--cols": g.width,
+    "--rows": g.height,
+  };
   const paintable = !!onKeyAction;
-  const additive = (e: { ctrlKey: boolean; shiftKey: boolean; metaKey: boolean }) => e.ctrlKey || e.shiftKey || e.metaKey;
+  // Always the page's latest: the keys themselves stay as they are.
+  const act = useRef(onKeyAction);
+  useLayoutEffect(() => {
+    act.current = onKeyAction;
+  });
   const at = (x: number, y: number, w: number, h: number): CSSProperties => ({
-    left: `calc(${x} * var(--u))`,
-    top: `calc(${y} * var(--u))`,
+    left: `calc(${x + CASE} * var(--u))`,
+    top: `calc(${y + CASE} * var(--u))`,
     width: `calc(${w} * var(--u))`,
     height: `calc(${h} * var(--u))`,
   });
@@ -137,107 +214,125 @@ export function KeyboardView({
   const keys = g.keys.map((k) => {
     const name = k.label || k.id;
     const rgb = plain || idle ? null : parseColor(colors?.[k.led]);
-    const tone = idle ? "idle" : keyTone(rgb);
-    const style: Vars = { "--x": k.x, "--y": k.y, "--w": k.w, "--h": k.h };
-    // Even a very dim light tints the cap (a draining timer's faint track).
-    if (rgb) style["--c"] = `rgb(${rgb[0]} ${rgb[1]} ${rgb[2]})`;
     const legend = legends?.[k.led];
-    let aria = name;
-    if (legend) aria = t("kb.key.action", { key: name, action: legend.text });
+    let aria: string | undefined;
+    if (!paintable) aria = undefined;
+    else if (legend) aria = t("kb.key.action", { key: name, action: legend.text });
     else if (!plain && !idle) {
       const color = colorNameKey(rgb);
       aria = color ? t("kb.key.color", { key: name, color: t(color).toLocaleLowerCase(locale) }) : t("kb.key.off", { key: name });
-    }
-    const long = k.label.length >= 4 && k.w <= 1;
+    } else aria = name;
     const cls = [
       "kb-key",
-      `tone-${tone}`,
-      long ? "kb-long" : "",
+      `ink-${idle ? "dark" : capOf(rgb, keyRole(k.hid)).ink}`,
+      k.label.length >= 4 && k.w <= 1 ? "kb-long" : "",
       selected?.has(k.led) ? "is-selected" : "",
       keyClass?.[k.led] ?? "",
     ]
       .filter(Boolean)
       .join(" ");
-    return { k, aria, style, cls, legend };
+    return (
+      <Key
+        key={k.id}
+        k={k}
+        cls={cls}
+        lit={rgb ? `rgb(${rgb.join(" ")})` : undefined}
+        aria={aria}
+        chosen={paintable && tool === "select" ? (selected?.has(k.led) ?? false) : undefined}
+        act={paintable ? act : null}
+        legend={legend}
+      />
+    );
   });
 
-  const drawing = (
+  return (
     <div
-      className={[
-        "kb",
-        idle ? "kb-idle" : "",
-        paintable ? "kb-paint" : "",
-        tool === "select" ? "kb-select" : "",
-        compact ? "kb-compact" : "",
-        legendSize === "none" ? "kb-nolegend" : legendSize === "main" ? "kb-nosub" : "",
-      ]
-        .filter(Boolean)
-        .join(" ")}
-      style={stage}
+      ref={stage}
+      className="kb-stage"
+      role={!paintable && label ? "img" : undefined}
+      aria-label={!paintable ? label : undefined}
+      aria-hidden={!paintable && !label ? true : undefined}
     >
-      {keys.map(({ k, aria, style, cls, legend }) =>
-        paintable ? (
-          <button
-            key={k.id}
-            type="button"
-            className={cls}
-            style={style}
-            data-key={k.id}
-            aria-label={aria}
-            aria-pressed={tool === "select" ? (selected?.has(k.led) ?? false) : undefined}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              onKeyAction(k.led, "press", additive(e));
-            }}
-            onPointerEnter={(e) => {
-              if (e.buttons & 1) onKeyAction(k.led, "drag", true);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onKeyAction(k.led, "press", additive(e));
-              }
-            }}
-          >
-            <KeyLegend label={k.label} legend={legend} />
-          </button>
-        ) : (
-          <div key={k.id} className={cls} style={style} data-key={k.id}>
-            <KeyLegend label={k.label} legend={legend} />
+      <div
+        className={[
+          "kb",
+          paintable ? "kb-paint" : "",
+          tool === "select" ? "kb-select" : "",
+          shown === "none" ? "kb-nolegend" : shown === "main" ? "kb-nosub" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        style={vars}
+      >
+        <canvas ref={canvas} className="kb-keys" aria-hidden />
+        {keys}
+        {g.screen && (
+          <div className="kb-screen" style={at(g.screen.x, g.screen.y, g.screen.w, g.screen.h)}>
+            {!compact && modelId && (isAk980(modelId) ? <MiniScreen battery={battery ?? null} connection={connection} /> : <Picture />)}
           </div>
-        ),
-      )}
-      {g.screen && (
-        <div className="kb-screen" style={at(g.screen.x + 0.06, g.screen.y + 0.06, g.screen.w - 0.12, g.screen.h - 0.12)}>
-          {!compact && modelId && isAk980(modelId) && <MiniScreen battery={battery ?? null} connection={connection} />}
-        </div>
-      )}
-      {g.knob && (
-        <div className="kb-knob" style={at(g.knob.x + 0.08, g.knob.y + 0.08, g.knob.d - 0.16, g.knob.d - 0.16)} />
-      )}
+        )}
+        {g.knob && <div className="kb-knob" style={at(g.knob.x, g.knob.y, g.knob.d, g.knob.d)} />}
+      </div>
     </div>
-  );
-
-  const a11y = {
-    role: !paintable && label ? "img" : undefined,
-    "aria-label": !paintable ? label : undefined,
-    "aria-hidden": !paintable && !label ? true : undefined,
-  };
-  const stageEl = (
-    <div ref={stageRef} className="kb-stage" {...(compact ? {} : a11y)}>
-      {drawing}
-    </div>
-  );
-  // A compact preview brings its own plate; the full drawing sits on the
-  // page's plate.
-  return compact ? (
-    <div className="kb-plate-compact" {...a11y}>
-      {stageEl}
-    </div>
-  ) : (
-    stageEl
   );
 }
+
+/** One key: its legend, and what a click on it does. The cap itself is on
+ *  the canvas behind. */
+const Key = memo(function Key({
+  k,
+  cls,
+  lit,
+  aria,
+  chosen,
+  act,
+  legend,
+}: {
+  k: KeyGeo;
+  cls: string;
+  /** The light on it, for the tests. */
+  lit?: string;
+  aria?: string;
+  chosen?: boolean;
+  act: { current: Props["onKeyAction"] } | null;
+  legend?: Legend;
+}) {
+  const style: Vars = { "--x": k.x, "--y": k.y, "--w": k.w, "--h": k.h };
+  const text = <KeyLegend label={keyLegend(k)} legend={legend} />;
+  if (!act)
+    return (
+      <div className={cls} style={style} data-key={k.id} data-lit={lit}>
+        {text}
+      </div>
+    );
+  const additive = (e: KeyboardEvent | PointerEvent) => e.ctrlKey || e.shiftKey || e.metaKey;
+  return (
+    <button
+      type="button"
+      className={cls}
+      style={style}
+      data-key={k.id}
+      data-lit={lit}
+      aria-label={aria}
+      aria-pressed={chosen}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        act.current?.(k.led, "press", additive(e));
+      }}
+      onPointerEnter={(e) => {
+        if (e.buttons & 1) act.current?.(k.led, "drag", true);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          act.current?.(k.led, "press", additive(e));
+        }
+      }}
+    >
+      {text}
+    </button>
+  );
+});
 
 function KeyLegend({ label, legend }: { label: string; legend?: Legend }) {
   if (!legend) return <span className="kb-cap">{label}</span>;
@@ -246,6 +341,17 @@ function KeyLegend({ label, legend }: { label: string; legend?: Legend }) {
       <span className="kb-legend">{legend.main}</span>
       {legend.sub !== undefined && <span className="sub">{legend.sub}</span>}
     </>
+  );
+}
+
+/** Another keyboard's screen: the picture the app put there, else dark. */
+function Picture() {
+  const gif = useGifPage();
+  if (!gif.shown && !gif.showsLive) return null;
+  return (
+    <div className="h-full bg-black" data-kb-picture>
+      <GifPicture gif={gif} />
+    </div>
   );
 }
 
