@@ -53,7 +53,6 @@ interface BoardList {
     screen?: [number, number, number];
     magnetic?: boolean;
     knob?: boolean;
-    clock?: boolean;
     unlit?: UsbId[];
     no_macros?: boolean;
     one_color?: UsbId[];
@@ -148,8 +147,7 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     ...(dark(usb) || oneColor || b.no_per_key ? [] : (["per-key-rgb"] as const)),
     "keymap",
     ...(b.no_macros ? [] : (["macros"] as const)),
-    ...(screen ? (["screen"] as const) : []),
-    ...(screen || b.clock ? (["clock"] as const) : []),
+    ...(screen ? (["screen", "clock"] as const) : []),
   ];
   return {
     id,
