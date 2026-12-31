@@ -51,6 +51,8 @@
 
 mod channel;
 mod layout;
+#[cfg(test)]
+mod screen_tests;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
 mod snapshot;
