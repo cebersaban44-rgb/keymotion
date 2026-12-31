@@ -41,6 +41,7 @@ use crate::music::{MusicHandle, EVENT_MUSIC};
 use crate::pomodoro::{PomodoroAction, PomodoroHandle, EVENT_POMODORO};
 use crate::reminders::{RemindersHandle, EVENT_REMINDERS};
 use crate::updates::{Updates, EVENT_UPDATE};
+use crate::usage::tally::RunNote;
 use crate::{notify, settings};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
@@ -319,6 +320,7 @@ pub fn show_main(app: &AppHandle) {
     let _ = window.show();
     let _ = window.set_focus();
     let _ = app.emit(EVENT_WINDOW_SHOWN, true);
+    crate::usage::record(|t| t.note_run(RunNote::Window));
 }
 
 /// The window was resized or gained or lost the focus: when it was just
@@ -351,6 +353,7 @@ pub fn hide_on_close(window: &tauri::Window) -> bool {
     }
     let _ = app.emit(EVENT_WINDOW_SHOWN, false);
     tracing::info!("window hidden; running in the tray");
+    crate::usage::record(|t| t.note_run(RunNote::Tray));
     if bg.take_notice() {
         let texts = bg.texts();
         let app_id = notify::app_id(&app.config().identifier);

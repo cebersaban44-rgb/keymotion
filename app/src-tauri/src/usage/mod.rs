@@ -643,13 +643,14 @@ const SEND_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 const HOUR: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// Count the day and send the finished ones: a minute after start, then
-/// every hour. `keyboard` notes what is connected now (the keyboards seen
-/// and their feature map, so a new day hears them too). `on_replies` gets
+/// every hour. `now` looks at what is connected and how the app runs, and
+/// gives what notes it (so a new day hears it too): in two steps, as the
+/// second runs with the counts locked. `on_replies` gets
 /// this PC's reports and replies, and how many replies weren't seen yet,
 /// each time they are read ([`REPLIES_AFTER`] the start, then every hour).
-pub fn spawn_sender(
+pub fn spawn_sender<N: FnOnce(&mut Tally) + 'static>(
     usage: std::sync::Arc<Usage>,
-    keyboard: impl Fn(&mut Tally) + Send + 'static,
+    now: impl Fn() -> N + Send + 'static,
     on_replies: impl Fn(&[MyReport], u32) + Send + 'static,
 ) {
     use std::time::Instant;
@@ -683,7 +684,7 @@ pub fn spawn_sender(
             }
             if Instant::now() >= send_at {
                 let day = today();
-                usage.note(&day, &keyboard);
+                usage.note(&day, now());
                 let app = AppInfo {
                     device: usage.identity().number.clone(),
                     version: env!("CARGO_PKG_VERSION").to_string(),

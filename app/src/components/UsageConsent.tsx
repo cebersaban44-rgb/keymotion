@@ -10,7 +10,7 @@ import { createPortal } from "react-dom";
 import type { UsageSent } from "../bindings/UsageSent";
 import { unplacedError } from "../lib/errors";
 import { focusFallback, useFocusOnMount, useHoldPage, useReturnFocus } from "../lib/focus";
-import { useT } from "../lib/i18n";
+import { useT, type MessageKey } from "../lib/i18n";
 import { openLink } from "../lib/ipc";
 import { docsPage } from "../lib/offline";
 import { useApp } from "../lib/store";
@@ -217,6 +217,14 @@ export function UsageRows() {
   );
 }
 
+/** What an item is about in the UI language, for those whose names say
+ *  little on their own. */
+const ABOUT: Record<string, MessageKey> = {
+  update: "usage.sent.update",
+  notice: "usage.sent.notice",
+  run: "usage.sent.run",
+};
+
 /** The last events sent, exactly as they left the computer. */
 function SentDialog({ items, onClose }: { items: UsageSent[]; onClose: () => void }) {
   const t = useT();
@@ -248,12 +256,18 @@ function SentDialog({ items, onClose }: { items: UsageSent[]; onClose: () => voi
             <p className="text-ink-2">{t("usage.sent.empty")}</p>
           ) : (
             <ul className="min-h-0 overflow-auto rounded-md border border-line bg-bg-raise p-3 font-mono text-[12px] leading-relaxed" data-usage-sent>
-              {items.map((s, i) => (
-                <li key={i} className="flex gap-3">
-                  <span className="shrink-0 text-ink-3">{s.day}</span>
-                  <span className="break-all">{JSON.stringify(s.event)}</span>
-                </li>
-              ))}
+              {items.map((s, i) => {
+                const about = ABOUT[s.event.name];
+                return (
+                  <li key={i} className="flex gap-3">
+                    <span className="shrink-0 text-ink-3">{s.day}</span>
+                    <span className="min-w-0">
+                      <span className="break-all">{JSON.stringify(s.event)}</span>
+                      {about && <span className="block font-sans text-ink-2">{t(about)}</span>}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

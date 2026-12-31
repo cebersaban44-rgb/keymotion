@@ -90,6 +90,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tray::Background;
+use usage::tally::RunNote;
 
 /// Event asking the UI to confirm closing while changes are unsaved.
 const EVENT_CLOSE_REQUESTED: &str = "close-requested";
@@ -108,6 +109,40 @@ struct CloseGuard {
 /// A flash write runs (closing asks first, as with unsaved changes).
 pub(crate) fn flash_busy(app: &AppHandle) -> bool {
     app.try_state::<Arc<DeviceHandle>>().is_some_and(|d| d.flash.current().is_some())
+}
+
+/// How the app runs now, for the day's usage counts: a day that begins with
+/// the app already running hears it too.
+struct HowItRuns {
+    window: bool,
+    update_mode: Option<UpdateMode>,
+    notices_off: bool,
+    notices_blocked: bool,
+}
+
+impl HowItRuns {
+    fn of(app: &AppHandle) -> Self {
+        Self {
+            window: app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false)),
+            update_mode: app.try_state::<Arc<updates::Updates>>().and_then(|u| u.mode()),
+            notices_off: app.try_state::<Arc<messages::Inbox>>().is_some_and(|i| !i.notices().0),
+            notices_blocked: notify::blocked(&notify::app_id(&app.config().identifier)),
+        }
+    }
+
+    fn apply(&self, t: &mut usage::tally::Tally) {
+        use usage::tally::{NoticeNote, UpdateNote};
+        t.note_run(if self.window { RunNote::Window } else { RunNote::Tray });
+        if let Some(mode) = self.update_mode {
+            t.note_update(UpdateNote::Mode(mode));
+        }
+        if self.notices_off {
+            t.note_notice(NoticeNote::OffApp);
+        }
+        if self.notices_blocked {
+            t.note_notice(NoticeNote::OffWindows);
+        }
+    }
 }
 
 /// The UI holds changes that are not on the keyboard yet.
@@ -2458,6 +2493,7 @@ fn screen_journal(library: &Arc<Mutex<ScreenLibrary>>) -> device::ScreenWriteHoo
 /// (updates.rs), or keymotion-cli's `keymotion://background`. Every address
 /// but a valid "Update now" and that one opens the window.
 fn open_app_link(app: &AppHandle, link: updates::Link) {
+    notices::clicked(app, &link);
     if link == updates::Link::Background {
         // keymotion-cli asked for the app, which already runs (perhaps
         // still starting).
@@ -2676,12 +2712,16 @@ pub fn run() {
                 let replies_usage = usage.clone();
                 usage::spawn_sender(
                     usage.clone(),
-                    move |t: &mut usage::tally::Tally| {
-                        if let Some(notes) = app
+                    move || {
+                        let keyboards = app
                             .try_state::<Arc<DeviceHandle>>()
-                            .and_then(|d| d.snapshot.lock().ok().map(|s| s.day_notes.clone()))
-                        {
-                            notes.apply(t);
+                            .and_then(|d| d.snapshot.lock().ok().map(|s| s.day_notes.clone()));
+                        let runs = HowItRuns::of(&app);
+                        move |t: &mut usage::tally::Tally| {
+                            if let Some(notes) = keyboards {
+                                notes.apply(t);
+                            }
+                            runs.apply(t);
                         }
                     },
                     move |reports, unseen| {
@@ -2712,13 +2752,18 @@ pub fn run() {
             app.manage(CalendarHandle::spawn(app.handle().clone(), live.clone(), device.clone(), config_dir.clone()));
             let updates = updates::Updates::spawn(app.handle().clone(), config_dir.clone());
             let after_update = updates.start_hidden();
+            // The Store starts the new version hidden, as at sign-in.
+            let just_updated = updates.just_updated();
             app.manage(updates);
             // Windows started the app for a click on a message's
             // notification: the page opens it. Not after an update, which
             // starts the new version with the old one's arguments.
             let args: Vec<String> = std::env::args().collect();
-            if let (None, Some(updates::Link::Inbox { id })) = (after_update, updates::link(&args)) {
-                app.state::<Arc<messages::Inbox>>().ask_open(id.as_deref(), now_ms());
+            if let (None, Some(link)) = (after_update, updates::link(&args)) {
+                notices::clicked(app.handle(), &link);
+                if let updates::Link::Inbox { id } = link {
+                    app.state::<Arc<messages::Inbox>>().ask_open(id.as_deref(), now_ms());
+                }
             }
             app.manage(RemindersHandle::spawn(app.handle().clone(), live.clone(), device.clone(), config_dir.clone()));
             let front = front::FrontHub::new();
@@ -2755,6 +2800,13 @@ pub fn run() {
                 || (channel::store() && kb_winsys::package::started_at_sign_in());
             // keymotion-cli started it for an agent: the tray icon only, and
             // not a start with Windows.
+            let hidden = tray::background_start(&args) || after_update.unwrap_or(at_sign_in);
+            usage::record(|t| {
+                t.note_run(if hidden { RunNote::Tray } else { RunNote::Window });
+                if at_sign_in && !just_updated {
+                    t.note_run(RunNote::SignIn);
+                }
+            });
             if tray::background_start(&args) {
                 tracing::info!("started in the background for an agent, in the tray");
             // Just updated: the window as the last version left it.

@@ -28,7 +28,8 @@ use crate::messages::texts::{text, Text};
 use crate::messages::{self, Inbox, Telling};
 use crate::notify::{self, Notice};
 use crate::settings;
-use crate::updates::Updates;
+use crate::updates::{Link, Updates};
+use crate::usage::tally::NoticeNote;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -76,7 +77,27 @@ pub enum Kind {
     Updated,
 }
 
+/// What a notification that tells several messages is about, for usage data.
+pub const SEVERAL: &str = "several";
+
 impl Kind {
+    #[cfg(test)]
+    pub const ALL: [Kind; 7] =
+        [Kind::Required, Kind::Alert, Kind::Reply, Kind::Question, Kind::Support, Kind::Update, Kind::Updated];
+
+    /// Its name in usage data (the Worker's `NOTICE_KINDS`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Required => "required",
+            Kind::Alert => "alert",
+            Kind::Reply => "reply",
+            Kind::Question => "question",
+            Kind::Support => "support",
+            Kind::Update => "update",
+            Kind::Updated => "updated",
+        }
+    }
+
     /// Not meant for this person alone: at most one a day, all of them
     /// together (announcements would be here too).
     fn daily(self) -> bool {
@@ -233,6 +254,24 @@ pub fn nudge(app: &AppHandle) {
     }
 }
 
+/// Windows opened `link`: count the click, if a notification of ours told
+/// what it opens (while usage data is on).
+pub fn clicked(app: &AppHandle, link: &Link) {
+    let about = match link {
+        Link::Inbox { id } => app.try_state::<Arc<Inbox>>().and_then(|i| i.told_as(id.as_deref(), crate::now_ms())),
+        Link::Update | Link::Install { .. } if crate::remote::update_needed(env!("CARGO_PKG_VERSION")).is_some() => {
+            Some(Kind::Required.name())
+        }
+        Link::Update | Link::Install { .. } => {
+            app.try_state::<Arc<Updates>>().filter(|u| u.install_address().is_some()).map(|_| Kind::Update.name())
+        }
+        Link::Open | Link::Background => None,
+    };
+    if let Some(about) = about {
+        crate::usage::record(|t| t.note_notice(NoticeNote::Clicked(about)));
+    }
+}
+
 impl Notices {
     pub fn spawn(app: AppHandle, dir: Option<PathBuf>) -> Arc<Self> {
         let past = dir.as_deref().and_then(|d| settings::load(d, FILE, VERSION)).unwrap_or_default();
@@ -367,6 +406,12 @@ impl Notices {
                 None => {}
                 Some(Ok(())) => {
                     tracing::info!(?kind, quiet, "notification shown");
+                    let about = match &w {
+                        Waiting::Messages(m) if m.len() > 1 => SEVERAL,
+                        _ => kind.name(),
+                    };
+                    let note = if quiet { NoticeNote::Quiet(about) } else { NoticeNote::Shown(about) };
+                    crate::usage::record(|t| t.note_notice(note));
                     self.note(kind, now);
                 }
                 Some(Err(e)) => {
@@ -503,8 +548,6 @@ mod tests {
     const IN_FRONT: Scene = Scene { in_front: true, away: false };
     const NOW: f64 = 100.0 * DAY_MS;
     const HOUR_MS: f64 = 3_600_000.0;
-    const ALL: [Kind; 7] =
-        [Kind::Required, Kind::Alert, Kind::Reply, Kind::Question, Kind::Support, Kind::Update, Kind::Updated];
 
     /// [`decide`] for news that waits for `hours`.
     fn after(kind: Kind, hours: f64, scene: Scene) -> Decision {
@@ -514,7 +557,7 @@ mod tests {
 
     #[test]
     fn someone_there_is_told_and_nobody_is_told_in_vain() {
-        for kind in ALL {
+        for kind in Kind::ALL {
             assert_eq!(after(kind, 1.0, THERE), Decision::Show, "{kind:?}");
             assert_eq!(after(kind, 1.0, AWAY), Decision::Wait, "{kind:?}");
             assert_eq!(after(kind, 23.9, AWAY), Decision::Wait, "{kind:?}");
@@ -527,7 +570,7 @@ mod tests {
 
     #[test]
     fn the_window_in_front_says_it_itself() {
-        for kind in ALL.into_iter().filter(|k| *k != Kind::Updated) {
+        for kind in Kind::ALL.into_iter().filter(|k| *k != Kind::Updated) {
             assert_eq!(after(kind, 1.0, IN_FRONT), Decision::Wait, "{kind:?}");
             // Not spent, however long: the window is there.
             assert_eq!(after(kind, 100.0, Scene { in_front: true, away: true }), Decision::Wait, "{kind:?}");
@@ -559,7 +602,7 @@ mod tests {
     #[test]
     fn news_for_everyone_is_at_most_one_notification_a_day() {
         let mut past = Past::default();
-        assert!(ALL.into_iter().all(|k| past.allows(k, NOW)));
+        assert!(Kind::ALL.into_iter().all(|k| past.allows(k, NOW)));
         assert!(past.note(Kind::Update, NOW));
         assert!(!past.allows(Kind::Update, NOW + 23.9 * HOUR_MS));
         assert!(past.allows(Kind::Update, NOW + DAY_MS));
