@@ -29,7 +29,7 @@ use crate::driver::Error;
 use crate::dto::{AaReadBack, AaStatus, ChargeState, DeviceReport, LiveLightsOff, ReadOnlyReason};
 use kb_core::aa::{
     AaEffect, AaError, AaKeyboard, AaLayout, AaMacroEntry, AaSnapshot, Binding, DeviceInfo, EffectColor, EffectRead,
-    Hex, OutputPort, RestoreReport, UsbIdentity,
+    Hex, OutputPort, RestoreReport, Section, UsbIdentity,
 };
 use kb_core::keymap::LayerMap;
 use kb_devices::Model;
@@ -277,6 +277,9 @@ pub struct AaDriver {
     /// What was last noted as seen on this keyboard ([`backups::seen`]), so
     /// an unchanged keyboard is not noted again.
     seen: Option<String>,
+    /// The model is known to be wireless, whatever its model code says
+    /// ([`Self::has_battery`]).
+    wireless: bool,
 }
 
 impl AaDriver {
@@ -305,6 +308,7 @@ impl AaDriver {
             kept_read: None,
             read_back: AaReadBack::default(),
             seen: None,
+            wireless: model.modes.iter().any(|m| m.kind != kb_devices::ConnectionKind::Usb),
         })
     }
 
@@ -668,9 +672,16 @@ impl AaDriver {
     /// against (the Key mapping page's); when the fresh read differs (the
     /// keys changed in another program meanwhile), nothing is written and
     /// the snapshot, now as read, tells the records. **Writes flash.**
+    ///
+    /// A keyboard that doesn't report its Fn layer keeps it: every key asked
+    /// for there counts as kept, and nothing is sent.
     pub fn apply_keymap_from(&mut self, layer: Layer, map: &LayerMap, base: Option<&str>) -> Result<usize, Error> {
         self.writable()?;
-        if base.is_some() {
+        let fn_closed = self.kb.lacks(Section::FnLayer);
+        if layer == Layer::Fn && fn_closed {
+            return Ok(map.len());
+        }
+        if base.is_some() && !fn_closed {
             // The source covers both layers: the other one is read fresh too,
             // so a change made elsewhere on it refuses this save before
             // anything is written (a save of both layers starts with this
@@ -835,18 +846,25 @@ impl AaDriver {
         Ok(())
     }
 
+    fn read_contents(&mut self) -> kb_core::aa::Result<()> {
+        self.kb.read_keymap(Layer::Base)?;
+        if !self.kb.lacks(Section::FnLayer) {
+            self.kb.read_keymap(Layer::Fn)?;
+        }
+        if !self.kb.lacks(Section::Macros) {
+            self.kb.read_macros()?;
+        }
+        Ok(())
+    }
+
     /// Read both keymap layers and the macros again, so what the records
     /// show is what the keyboard holds now, also after a change made in
     /// another program meanwhile (the per-app profiles keep a copy to go
     /// back to: plan D4). Reads only.
     pub fn reread_contents(&mut self) -> Result<(), Error> {
-        let r = self
-            .kb
-            .read_keymap(Layer::Base)
-            .and_then(|_| self.kb.read_keymap(Layer::Fn))
-            .and_then(|_| self.kb.read_macros());
+        let r = self.read_contents();
         self.after_io();
-        self.check(r).map(|_| ())
+        self.check(r)
     }
 
     /// [`AaContents::keys_source`] of the last read (writes and fresh reads
@@ -874,8 +892,7 @@ impl AaDriver {
         }
         let s = self.kb.snapshot()?;
         let layout = self.kb.layout();
-        let full = |t: &Hex| t.0.len() == aa_keymap::LEN;
-        if !(full(&s.keymap) && full(&s.fn_keymap) && full(&s.default_fn)) {
+        if s.keymap.0.len() != aa_keymap::LEN {
             return None;
         }
         let layer = |table: &[u8], factory: &[u8]| {
@@ -916,7 +933,12 @@ impl AaDriver {
         let (keys_source, macros_source) = (self.keys_source()?, self.macros_source()?);
         Some(AaContents {
             base: layer(&s.keymap.0, layout.factory_base()),
-            fn_layer: layer(&s.fn_keymap.0, &s.default_fn.0),
+            // Without its factory state nothing tells a key's own function
+            // from one set by the user: the records hold nothing of it.
+            fn_layer: match s.lacks(Section::FnLayer) {
+                true => LayerContents::default(),
+                false => layer(&s.fn_keymap.0, &s.default_fn.0),
+            },
             macros,
             fingerprint: format!("{keys_source}:{macros_source}"),
             keys_source,
@@ -1060,7 +1082,15 @@ impl AaDriver {
     pub fn device_info(&mut self) -> Result<DeviceReport, Error> {
         let r = self.kb.device_info();
         self.after_io();
-        self.check(r).map(|i| device_report(&i))
+        self.check(r).map(|i| device_report(&i, self.has_battery(&i)))
+    }
+
+    /// Whether the battery level in the device information is one: a
+    /// keyboard without a battery fills that byte too (an Epomaker HE80
+    /// says 16, issue #374). The model file or the maker's list of
+    /// receivers has to say that it is wireless.
+    fn has_battery(&self, i: &DeviceInfo) -> bool {
+        self.wireless || kb_devices::receivers::known(i.manufacturer, i.product)
     }
 
     // ------------------------------------------------------------ state
@@ -1128,6 +1158,7 @@ impl AaDriver {
                 shown
             }),
             live_lights_off,
+            fn_layer_closed: self.kb.is_sane() && self.kb.lacks(Section::FnLayer),
             other_program_suspected: self.conflict.suspected,
             backup: self.backup.as_ref().and_then(|b| b.as_ref().ok().cloned()),
             effect_color_known: self.kb.current_effect().is_some_and(|e| e.color_known),
@@ -1189,6 +1220,18 @@ impl AaDriver {
             Some(ReadOnly::NotSane(_)) => "writes: refused, the keyboard does not look as expected (above)".into(),
             Some(r) => format!("writes: refused ({})", cut(&r.to_string(), LINE)),
         });
+        let missing: Vec<&str> = Section::ALL
+            .into_iter()
+            .filter(|&s| self.kb.lacks(s))
+            .map(|s| match s {
+                Section::FnLayer => "Fn layer",
+                Section::Lights => "lights",
+                Section::Macros => "macros",
+            })
+            .collect();
+        if !missing.is_empty() {
+            out.push(format!("not on this keyboard, never written: {}", missing.join(", ")));
+        }
         out.push(format!("saves read back as written since connected: {}", read_back_kinds(&self.read_back)));
         out.push(format!(
             "effect colour known: {}",
@@ -1399,17 +1442,18 @@ fn app_mode(s: &AaSnapshot, app: Option<AaEffect>) -> Option<u8> {
     app.filter(|a| read.mode == 0 && a.matches_readback(&read)).map(|a| a.mode)
 }
 
-/// The device information as the app shows it. Only `1` is taken as
+/// The device information as the app shows it; `has_battery`: its battery
+/// level is one ([`AaDriver::has_battery`]). Only `1` is taken as
 /// "charging": what the other charge values mean is not known. Firmware
 /// 769 has no "waiting for an update" field (protocol notes §F.7); on
 /// other firmware that byte closes the sanity gate, not shown here. The
 /// screen's frames are what an upload may hold, as the driver keeps to
 /// them ([`kb_protocol::aa::screen::frame_limit`]): an untried firmware
 /// that reports none gets a still picture only.
-pub fn device_report(i: &DeviceInfo) -> DeviceReport {
+pub fn device_report(i: &DeviceInfo, has_battery: bool) -> DeviceReport {
     DeviceReport {
-        battery: (i.battery_level <= 100).then_some(i.battery_level),
-        charge: (i.charge_status == 1).then_some(ChargeState::Charging),
+        battery: (has_battery && i.battery_level <= 100).then_some(i.battery_level),
+        charge: (has_battery && i.charge_status == 1).then_some(ChargeState::Charging),
         screen_max_frames: Some(kb_protocol::aa::screen::frame_limit(i) as u32),
         macro_bytes: Some(kb_protocol::aa::macros::edit_capacity(i) as u32),
     }
@@ -1425,6 +1469,7 @@ pub fn device_report(i: &DeviceInfo) -> DeviceReport {
 pub mod backups {
     use super::{AaTarget, Deserialize, Path, PathBuf, Serialize};
     use kb_core::aa::{AaSnapshot, UsbIdentity};
+    use kb_core::detect::SONIX_VID;
     use std::io;
 
     pub const DIR: &str = "keyboard-backups";
@@ -1458,10 +1503,17 @@ pub mod backups {
         pub saved_at_ms: u64,
         pub reason: Reason,
         pub record_id: String,
+        /// SONiX's in backups from before 1.4.3, which had no other.
+        #[serde(default = "sonix")]
+        pub vid: u16,
         pub pid: u16,
         /// Firmware version (USB `bcdDevice`).
         pub release: u16,
         pub snapshot: AaSnapshot,
+    }
+
+    fn sonix() -> u16 {
+        SONIX_VID
     }
 
     impl KeyboardBackup {
@@ -1470,6 +1522,7 @@ pub mod backups {
                 saved_at_ms: super::now_ms(),
                 reason,
                 record_id: target.record_id.clone(),
+                vid: target.usb.vid,
                 pid: target.usb.pid,
                 release: target.usb.release,
                 snapshot,
@@ -1477,7 +1530,7 @@ pub mod backups {
         }
 
         pub fn usb(&self) -> UsbIdentity {
-            UsbIdentity { pid: self.pid, release: self.release }
+            UsbIdentity { vid: self.vid, pid: self.pid, release: self.release }
         }
     }
 
@@ -1567,7 +1620,11 @@ pub mod backups {
     }
 
     fn seen_key(usb: UsbIdentity) -> String {
-        format!("{:04x}-{:04x}", usb.pid, usb.release)
+        // SONiX's own ids as before 1.4.3.
+        match usb.vid {
+            SONIX_VID => format!("{:04x}-{:04x}", usb.pid, usb.release),
+            vid => format!("{vid:04x}-{:04x}-{:04x}", usb.pid, usb.release),
+        }
     }
 
     /// The fingerprint Keymotion last noted for the keyboard with these ids.

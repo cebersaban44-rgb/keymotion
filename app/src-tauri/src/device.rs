@@ -2208,7 +2208,7 @@ impl Actor {
     fn aa_usb(&self) -> Option<kb_core::aa::UsbIdentity> {
         self.aa_driver().map(crate::aa::AaDriver::usb).or_else(|| {
             let k = self.usb.as_ref().filter(|k| k.protocol() == Protocol::AjazzAa)?;
-            Some(kb_core::aa::UsbIdentity { pid: k.mode.pid, release: self.usb_firmware? })
+            Some(kb_core::aa::UsbIdentity { vid: k.mode.vid, pid: k.mode.pid, release: self.usb_firmware? })
         })
     }
 

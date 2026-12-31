@@ -18,7 +18,10 @@
 //!   Keymotion doesn't know and its "Read its identity" (plan Konu 3.4).
 //!   Only that read reaches it;
 //! * `aa-nameless`: a board that only says "Gaming Keyboard" (USB
-//!   0C45:8810), for the user to pick from the keyboards it may be.
+//!   0C45:8810), for the user to pick from the keyboards it may be;
+//! * `aa-he80`: an Epomaker HE80 (USB 0C45:8092, firmware 1.16) as its
+//!   owner measured it (issue #374): it never answers for its factory Fn
+//!   layer, and has no battery and no screen.
 //!
 //! The device actor then lists this keyboard and nothing else: no HID
 //! device is enumerated or opened and Bluetooth is not scanned, so a real
@@ -99,6 +102,9 @@ const RX_JOINS_AFTER: std::time::Duration = std::time::Duration::from_secs(15);
 const MK87_COMMAND: &str = "sim:mk87:ff68";
 const MK87_DISPLAY: &str = "sim:mk87:ff67";
 const MK87_KEYBOARD: &str = "sim:mk87:keyboard";
+const HE80_COMMAND: &str = "sim:he80:ff68";
+const HE80_DISPLAY: &str = "sim:he80:ff67";
+const HE80_KEYBOARD: &str = "sim:he80:keyboard";
 
 // Firmware 769's collections, from its "Request support" report (#154).
 const FF68: &str = "06 68 FF 09 61 A1 01 09 62 15 00 26 FF 00 75 08 95 40 81 02 09 63 15 00 26 FF 00 75 08 95 40 91 \
@@ -109,6 +115,9 @@ const FF67: &str = "06 67 FF 09 61 A1 01 09 64 15 00 26 FF 00 75 08 95 40 81 02 
 // (#221): 769's with the input and output usages swapped. Its FF68 is 769's.
 const V2_PRO_FF67: &str = "06 67 FF 09 61 A1 01 09 63 15 00 26 FF 00 75 08 95 40 81 02 09 64 15 00 26 FF 00 75 08 96 \
                            08 10 91 02 09 62 15 00 26 FF 00 75 08 95 40 B1 02 C0";
+// The HE80's: no input reports, 4096-byte output (issue #374).
+const HE80_FF67: &str = "06 67 FF 09 61 A1 01 09 63 15 00 26 FF 00 75 08 96 00 10 91 02 09 62 15 00 26 FF 00 75 08 95 \
+                         40 B1 02 C0";
 
 fn hex(s: &str) -> Vec<u8> {
     s.split_whitespace().filter_map(|b| u8::from_str_radix(b, 16).ok()).collect()
@@ -129,6 +138,8 @@ enum Board {
     Unknown,
     /// `aa-nameless`: a board that only says "Gaming Keyboard".
     Nameless,
+    /// `aa-he80`: an Epomaker HE80, which has no factory Fn layer to report.
+    He80,
 }
 
 impl Board {
@@ -140,6 +151,7 @@ impl Board {
             "aa-mk87" => Some(Self::Mk87),
             "aa-unknown" => Some(Self::Unknown),
             "aa-nameless" => Some(Self::Nameless),
+            "aa-he80" => Some(Self::He80),
             _ => None,
         }
     }
@@ -149,6 +161,7 @@ impl Board {
             // Never listed or opened: the receiver board has no "AA" channel.
             Self::Ak980 | Self::Receiver => Sim::ak980(),
             Self::V2Pro => Sim::ak980_v2_pro(),
+            Self::He80 => Sim::he80(),
             Self::Mk87 | Self::Unknown | Self::Nameless => {
                 let sim = Sim::ak980();
                 {
@@ -168,8 +181,9 @@ impl Board {
         match self {
             Self::Ak980 | Self::Receiver => Sim::usb(),
             Self::V2Pro => Sim::v2_pro_usb(),
-            Self::Mk87 | Self::Unknown => UsbIdentity { pid: 0x8047, release: 0x0119 },
-            Self::Nameless => UsbIdentity { pid: 0x8810, release: 0x0119 },
+            Self::Mk87 | Self::Unknown => UsbIdentity { vid: 0x0C45, pid: 0x8047, release: 0x0119 },
+            Self::Nameless => UsbIdentity { vid: 0x0C45, pid: 0x8810, release: 0x0119 },
+            Self::He80 => Sim::he80_usb(),
         }
     }
 
@@ -183,6 +197,7 @@ impl Board {
             Self::Mk87 => ("AJAZZ KEYBOARD", "SONiX"),
             Self::Unknown => ("AJAZZ TEST BOARD", "SONiX"),
             Self::Nameless => ("Gaming Keyboard", "SONiX"),
+            Self::He80 => ("Epomaker HE80", "KEYBOARD"),
         }
     }
 
@@ -193,6 +208,7 @@ impl Board {
             Self::Receiver => [RX_KEYBOARD, RX_COMMAND, RX_NOTICES],
             Self::V2Pro => [V2_PRO_KEYBOARD, V2_PRO_COMMAND, V2_PRO_DISPLAY],
             Self::Mk87 | Self::Unknown | Self::Nameless => [MK87_KEYBOARD, MK87_COMMAND, MK87_DISPLAY],
+            Self::He80 => [HE80_KEYBOARD, HE80_COMMAND, HE80_DISPLAY],
         }
     }
 
@@ -200,6 +216,7 @@ impl Board {
         match self {
             Self::Ak980 | Self::Receiver | Self::Mk87 | Self::Unknown | Self::Nameless => FF67,
             Self::V2Pro => V2_PRO_FF67,
+            Self::He80 => HE80_FF67,
         }
     }
 }
@@ -236,7 +253,7 @@ impl SimBoard {
     pub fn new(name: &str, faults: &str) -> Result<Self, String> {
         let Some(board) = Board::named(name) else {
             return Err(format!(
-                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-unknown`, `aa-nameless` and `rx980`"
+                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-unknown`, `aa-nameless`, `aa-he80` and `rx980`"
             ));
         };
         let sim = board.sim();
@@ -533,7 +550,7 @@ mod tests {
         assert_eq!(k.record_id(), "ajazz-ak980-v2-pro.aa");
         assert_eq!(k.command.as_ref().map(|c| c.path.as_str()), Some(V2_PRO_COMMAND));
         assert_eq!(k.display.as_ref().map(|c| c.path.as_str()), Some(V2_PRO_DISPLAY));
-        assert_eq!(board.usb(), UsbIdentity { pid: 0x8802, release: 0x0129 });
+        assert_eq!(board.usb(), Sim::v2_pro_usb());
         // Its screen collection is #221's, not 769's; both have the "AA" layout.
         let ff67 = board.report_descriptor_at(V2_PRO_DISPLAY).unwrap();
         assert_ne!(ff67, hex(FF67));
@@ -581,6 +598,19 @@ mod tests {
         let m = found.keyboards[0].model;
         assert!(m.id.starts_with("board-"), "{}", m.id);
         assert_eq!((m.name.as_str(), m.key_count, m.tested()), ("AJAZZ MK87", 87, false));
+    }
+
+    #[test]
+    fn aa_he80_is_the_keyboard_of_issue_374() {
+        let board = SimBoard::new("aa-he80", "").unwrap();
+        let found = kb_core::classify(&board.interfaces(), &[], |i| board.report_descriptor_at(&i.path).ok());
+        assert_eq!((found.keyboards.len(), found.unknown.len()), (1, 0));
+        let k = &found.keyboards[0];
+        assert_eq!((k.model.id.as_str(), k.model.magnetic), ("board-epomaker-he80-aa", true));
+        assert_eq!((k.mode.pid, k.firmware), (0x8092, Some(0x0116)));
+        assert_eq!(k.command.as_ref().map(|c| c.path.as_str()), Some(HE80_COMMAND));
+        // Its FF67 has another shape than the family's screens: not used.
+        assert!(!kb_core::shape::is_aa_display_shape(&board.report_descriptor_at(HE80_DISPLAY).unwrap()));
     }
 
     #[test]

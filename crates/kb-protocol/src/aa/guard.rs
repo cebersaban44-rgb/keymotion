@@ -227,7 +227,7 @@ fn command_packet(r: &[u8]) -> Result<(), Blocked> {
             if len != effect::LEN || addr != 0 || last != 1 {
                 return Err(Blocked::Effect("one 16-byte chunk at address 0"));
             }
-            if !effect::is_valid_mode(data[0]) {
+            if !effect::is_known_mode(data[0]) {
                 return Err(Blocked::Effect("unknown mode"));
             }
             if data[4] != effect::DRIVER_SETTING || data[8] > 1 {
@@ -650,12 +650,15 @@ mod tests {
     #[test]
     fn effects_outside_the_aa_ranges_are_blocked() {
         let ok = effect_data();
-        for (i, v) in [(0usize, 22u8), (0, 127), (4, 0), (8, 2), (9, 0), (9, 6), (10, 0), (10, 6), (11, 4)] {
+        for (i, v) in [(0usize, 34u8), (0, 127), (4, 0), (8, 2), (9, 0), (9, 6), (10, 0), (10, 6), (11, 4)] {
             let mut d = ok;
             d[i] = v;
             assert!(matches!(guard(Channel::Command, &packet(cmd::SET_EFFECT, 16, &d)), Err(Blocked::Effect(_))));
         }
         let mut d = ok;
+        // An effect only the keyboard offers (put back from its own backup).
+        d[0] = 24;
+        assert_eq!(guard(Channel::Command, &packet(cmd::SET_EFFECT, 16, &d)), Ok(()));
         d[0] = 128;
         assert_eq!(guard(Channel::Command, &packet(cmd::SET_EFFECT, 16, &d)), Ok(()));
         // The effect is one chunk of 16 bytes.

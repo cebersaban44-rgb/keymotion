@@ -92,14 +92,15 @@ pub fn failed_tables(reasons: &[String]) -> Vec<Table> {
 /// `(0x14, 512 bytes, full, all 00)`: command, length, whole or not, and
 /// how many bytes are not zero.
 fn head(command: u8, bytes: &[u8], want: usize) -> String {
+    if bytes.is_empty() {
+        return format!("(0x{command:02X}, no answer)");
+    }
     let len = match bytes.len() {
         n if n == want => format!("{want} bytes, full"),
         n if n < want => format!("{n} of {want} bytes"),
         n => format!("{n} bytes, expected {want}"),
     };
-    let content = if bytes.is_empty() {
-        "empty".to_string()
-    } else if bytes.iter().all(|&b| b == 0) {
+    let content = if bytes.iter().all(|&b| b == 0) {
         "all 00".to_string()
     } else if bytes.iter().all(|&b| b == 0xFF) {
         "all FF".to_string()
@@ -425,7 +426,7 @@ mod tests {
     use kb_core::aa::{check_sanity, DeviceRecord, Hex, MacroBlock, UsbIdentity};
     use kb_protocol::aa::info::DeviceInfo;
 
-    const USB: UsbIdentity = UsbIdentity { pid: 0x8039, release: 0x0302 };
+    const USB: UsbIdentity = UsbIdentity { vid: 0x0C45, pid: 0x8039, release: 0x0302 };
 
     /// The device information j0p3s's keyboard gave (1.3.0-beta.1 report).
     fn tester_info() -> Vec<u8> {
@@ -556,7 +557,7 @@ mod tests {
     fn a_short_table_says_so() {
         assert_eq!(head(cmd::PER_KEY, &[1, 0, 0], 512), "(0x14, 3 of 512 bytes, 1 non-zero)");
         assert_eq!(head(cmd::PER_KEY, &[0xFF; 4], 2), "(0x14, 4 bytes, expected 2, all FF)");
-        assert_eq!(head(cmd::PER_KEY, &[], 512), "(0x14, 0 of 512 bytes, empty)");
+        assert_eq!(head(cmd::PER_KEY, &[], 512), "(0x14, no answer)");
         let mut good = vec![0u8; perkey::LEN];
         for i in 0..128 {
             good[i * 4] = i as u8;

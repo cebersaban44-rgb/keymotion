@@ -17,6 +17,11 @@ readOnly: ReadOnlyReason | null,
  */
 liveLightsOff: LiveLightsOff | null, 
 /**
+ * The keyboard doesn't report its Fn layer, or that layer's factory
+ * functions: the layer can't be changed, everything else can.
+ */
+fnLayerClosed: boolean, 
+/**
  * Replies nobody asked for keep coming: another program (AJAZZ's web
  * page?) seems to talk to the keyboard. Nothing is blocked.
  */

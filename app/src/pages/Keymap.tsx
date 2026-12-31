@@ -7,13 +7,13 @@ import type { KeyGeo } from "../bindings/KeyGeo";
 import type { KeymapCatalog } from "../bindings/KeymapCatalog";
 import type { KeyUsageGroup } from "../bindings/KeyUsageGroup";
 import type { KeymapLayer } from "../bindings/KeymapLayer";
-import { MagneticNote } from "../components/LackNote";
+import { FnLayerNote, MagneticNote } from "../components/LackNote";
 import { ConnectionNote } from "../components/ConnectionNote";
 import { ActionBar } from "../components/ActionBar";
 import { InfoBar, Segmented, Tabs } from "../components/controls";
 import { KeyboardView, type Legend } from "../components/KeyboardView";
 import { KeyboardNotices } from "../components/KeyboardNotices";
-import { useWriteBlock } from "../lib/aa";
+import { aaStatusOf, useWriteBlock } from "../lib/aa";
 import { getKeymapCatalog } from "../lib/ipc";
 import { useAgo, useT, type MessageKey } from "../lib/i18n";
 import { FN_USAGE, normalize, sameAction, usageAction, useKeymap, type LayerMap } from "../lib/keymap";
@@ -58,6 +58,9 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const selectedKey = keys.find((k) => k.led === selected) ?? null;
   const changed = useKeymap((s) => countChanges(s.draft, s.saved));
   const blocked = useWriteBlock(kb, "keymap");
+  // The keyboard doesn't say which of its Fn shortcuts are built in: that
+  // layer stays as it is.
+  const closed = layer === "fn" && (aaStatusOf(kb)?.fnLayerClosed ?? false);
 
   return (
     <div className="@container flex flex-col gap-5">
@@ -77,6 +80,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
       </header>
 
       <MagneticNote kb={kb} />
+      {closed && <FnLayerNote />}
 
       {!usb && (
         <ConnectionNote kb={kb} feature="keymap" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("km.needsUsb")} data="usb" />} />
@@ -90,7 +94,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
           layer={layer}
           catalog={catalog}
           keyGeo={selectedKey}
-          disabled={!loaded}
+          disabled={!loaded || closed}
           support={kb.limits.keyActions}
           // Measured on the AK980 PRO (Oturum B, Aşama 0b, 2026-12-12): the
           // cable's keyboard report stops at 0x65, so F13–F24 reach Windows
@@ -98,8 +102,8 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
           wiredF13={kb.protocol === "sonix-ff13"}
         />
         <div className="flex flex-col gap-5 @4xl:sticky @4xl:top-4">
-          <SelectedCard layer={layer} catalog={catalog} keyGeo={selectedKey} />
-          <LayerCard layer={layer} />
+          {!closed && <SelectedCard layer={layer} catalog={catalog} keyGeo={selectedKey} />}
+          {!closed && <LayerCard layer={layer} />}
         </div>
       </div>
 

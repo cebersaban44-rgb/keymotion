@@ -42,9 +42,19 @@ pub const MAX_DIRECTION: u8 = 3;
 /// keyboard is not measured yet.
 pub const LEVELS: [u8; 6] = [1, 1, 2, 3, 4, 5];
 
-/// Whether the keyboard has effect mode `m`.
+/// Whether `m` is one of the effects the app offers.
 pub fn is_valid_mode(m: u8) -> bool {
     m <= 21 || m == MODE_PER_KEY
+}
+
+/// Whether a keyboard of the family can report effect mode `m`: the app's,
+/// and those the maker's web driver adds on some of its keyboards (22-25,
+/// 26-33 and 254, `lightingConfig.customEffect`; about one listed keyboard
+/// in five has some). The app offers none of them, but a keyboard running
+/// one is the keyboard this driver knows, and a backup taken then puts the
+/// same mode back.
+pub fn is_known_mode(m: u8) -> bool {
+    is_valid_mode(m) || (22..=33).contains(&m) || m == 254
 }
 
 /// Whether a read that reports mode `read` can follow a write of mode
@@ -142,9 +152,11 @@ impl AaEffect {
         }
     }
 
-    /// Check every field is in the keyboard's range.
+    /// Check every field is in the keyboard's range. The mode may be one
+    /// only the keyboard offers ([`is_known_mode`]): the app's own effects
+    /// are held to [`is_valid_mode`] in [`Self::from_settings`].
     pub fn validate(&self) -> Result<(), CodecError> {
-        if !is_valid_mode(self.mode) {
+        if !is_known_mode(self.mode) {
             return Err(CodecError::Mode(self.mode));
         }
         range("colour mode", u32::from(self.color_mode), 0, 1)?;
@@ -273,6 +285,13 @@ mod tests {
     fn modes() {
         for m in (0..=21).chain([128]) {
             assert!(is_valid_mode(m), "{m}");
+        }
+        // The maker's extra effects: known, never offered.
+        for m in (22u8..=33).chain([254]) {
+            assert!(is_known_mode(m) && !is_valid_mode(m), "{m}");
+        }
+        for m in [34u8, 99, 127, 129, 253, 255] {
+            assert!(!is_known_mode(m), "{m}");
         }
         for m in [22u8, 100, 127, 129, 255] {
             assert!(!is_valid_mode(m), "{m}");

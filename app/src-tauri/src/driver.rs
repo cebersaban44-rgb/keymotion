@@ -575,7 +575,7 @@ fn connect_aa(port: AaPort, usb: UsbIdentity, target: &OpenTarget<'_>) -> std::r
 /// ids it reports.
 fn open_aa(hid: &Hid, path: &str, role: InterfaceRole) -> std::result::Result<(HidChannel, UsbIdentity), String> {
     let iface = hid.interfaces().into_iter().find(|i| i.path == path).ok_or("keyboard disconnected")?;
-    let usb = UsbIdentity { pid: iface.pid, release: iface.release };
+    let usb = UsbIdentity { vid: iface.vid, pid: iface.pid, release: iface.release };
     match kb_core::aa::open_channel(hid, &iface, role) {
         Ok(channel) => Ok((channel, usb)),
         Err(AaError::Channel(why)) => {

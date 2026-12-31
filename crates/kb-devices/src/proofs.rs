@@ -113,7 +113,7 @@ fn offered(mode: &ModeSpec, way: Way) -> bool {
         Way::Macros => has(Capability::Macros),
         Way::Screen => has(Capability::Screen),
         Way::Clock => has(Capability::Clock),
-        Way::Restore => has(Capability::Keymap) && has(Capability::Macros),
+        Way::Restore => has(Capability::Keymap),
     }
 }
 

@@ -5,7 +5,8 @@
 //! (`KeySpec::aa`), which is not the LED number shifted. The driver
 //! translates every request through an [`AaLayout`].
 
-use kb_devices::Model;
+use super::snapshot::Section;
+use kb_devices::{Capability, Model};
 use kb_protocol::aa::keymap;
 use kb_protocol::sonix::keymap::FN_USAGE;
 
@@ -47,6 +48,8 @@ pub struct AaLayout {
     fn_slot: Option<u8>,
     indicators: Vec<LayoutKey>,
     factory_base: Vec<u8>,
+    /// Sections the keyboard may leave unanswered ([`Self::may_lack`]).
+    may_lack: Vec<Section>,
 }
 
 impl AaLayout {
@@ -79,7 +82,30 @@ impl AaLayout {
             .iter()
             .filter_map(|i| Some(LayoutKey { led: i.led, aa: i.aa.or(led_to_aa[usize::from(i.led)])? }))
             .collect();
-        Ok(Self { model: model.id.clone(), keys, led_to_aa, aa_to_led, fn_slot, indicators, factory_base })
+        // A model with its own file was read on a real keyboard, section by
+        // section: one it leaves unanswered is a failed read. The makers'
+        // list says nothing about the Fn layer's commands (an Epomaker HE80
+        // is described with one and never answers `1C`), and it does say
+        // which keyboards have no lights or macros.
+        let offers = |c: Capability| model.modes.iter().all(|m| m.capabilities.contains(&c));
+        let may_lack = match model.listed() || model.by_choice {
+            false => Vec::new(),
+            true => Section::ALL
+                .into_iter()
+                .filter(|s| match s {
+                    Section::FnLayer => true,
+                    Section::Lights => !offers(Capability::Lighting),
+                    Section::Macros => !offers(Capability::Macros),
+                })
+                .collect(),
+        };
+        Ok(Self { model: model.id.clone(), keys, led_to_aa, aa_to_led, fn_slot, indicators, factory_base, may_lack })
+    }
+
+    /// Whether a keyboard of this model may leave `section` unanswered and
+    /// still be the keyboard the driver knows.
+    pub fn may_lack(&self, section: Section) -> bool {
+        self.may_lack.contains(&section)
     }
 
     /// The model file's id.

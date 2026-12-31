@@ -105,7 +105,7 @@ fn the_firmware_status_byte_is_only_noted() {
 fn an_untried_firmware_waiting_for_an_update_is_not_written() {
     // On any firmware but 769, byte 32 is AJAZZ's "firmware status": 1
     // makes AJAZZ's driver stop and offer an update. The gate closes.
-    let usb = UsbIdentity { pid: 0x8802, release: 0x0129 };
+    let usb = Sim::v2_pro_usb();
     let sim = Sim::ak980();
     {
         let mut s = sim.state();
@@ -312,7 +312,7 @@ fn the_sanity_gate() {
     fails(&|s| s.info.0[17] = 99, usb, "does not match");
     fails(&|s| s.keymap.0[4 * 20] = 0x04, usb, "unknown entry page 0x04");
     fails(&|s| s.default_fn.0[4 * 7] = 0x11, usb, "factory Fn layer slot 7: unknown entry page 0x11");
-    fails(&|s| s.effect.0[0] = 30, usb, "effect mode");
+    fails(&|s| s.effect.0[0] = 99, usb, "effect mode");
     fails(&|s| s.effect.0[9] = 7, usb, "brightness 7");
     fails(&|s| s.effect.0[10] = 7, usb, "speed 7");
     fails(&|s| s.effect.0[11] = 4, usb, "direction 4");
@@ -1338,7 +1338,7 @@ fn other_board(pid: u16, version: u16, flag: u8) -> (Sim, AaKeyboard<SimPort>) {
         s.info[6..8].copy_from_slice(&pid.to_le_bytes());
         s.info[8..10].copy_from_slice(&version.to_le_bytes());
     }
-    let mut k = AaKeyboard::new(sim.command(), layout(), UsbIdentity { pid, release: version });
+    let mut k = AaKeyboard::new(sim.command(), layout(), UsbIdentity { pid, release: version, ..Sim::usb() });
     k.set_settle(Duration::ZERO);
     k.read_all().unwrap();
     assert!(k.is_sane(), "{:?}", k.sanity_reasons());
@@ -1553,7 +1553,7 @@ fn live_frames_need_no_sanity_gate_but_this_keyboard() {
     }
     assert!(sim.state().packets.is_empty(), "nothing sent");
     let other = Sim::ak980();
-    let mut k = AaKeyboard::new(other.command(), layout(), UsbIdentity { pid: 0x8039, release: 0x0302 });
+    let mut k = AaKeyboard::new(other.command(), layout(), UsbIdentity { release: 0x0302, ..Sim::usb() });
     k.set_settle(Duration::ZERO);
     k.device_info().unwrap();
     assert!(matches!(k.realtime_frame([]), Err(AaError::NotSane(why)) if why[0].contains("not this USB device")));
@@ -2588,4 +2588,185 @@ fn a_keyboard_that_does_not_answer_gives_no_identity() {
     let sim = Sim::ak980().with_faults(Faults { silent_info: true, ..Faults::default() });
     let mut port = sim.command();
     assert!(matches!(read_identity(&mut port), Err(AaError::Timeout { .. })));
+}
+
+// ------------------------------------------ keyboards without some of the sections
+
+/// A driver on a keyboard known from its maker's list only.
+fn listed(sim: &Sim, id: &str, usb: UsbIdentity) -> AaKeyboard<SimPort> {
+    let mut k = AaKeyboard::new(sim.command(), AaLayout::from_model(Sim::listed_model(id)).unwrap(), usb);
+    k.set_settle(Duration::ZERO);
+    k
+}
+
+fn he80(sim: &Sim) -> AaKeyboard<SimPort> {
+    listed(sim, "board-epomaker-he80-aa", Sim::he80_usb())
+}
+
+#[test]
+fn a_keyboard_without_the_factory_fn_layer_is_driven_all_but_its_fn_layer() {
+    // An Epomaker HE80 (issue #374): `1C` never answers, everything else does.
+    let sim = Sim::he80();
+    let mut k = he80(&sim);
+    let snap = k.read_all().unwrap();
+    assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+    assert_eq!((snap.keymap.0.len(), snap.fn_keymap.0.len(), snap.default_fn.0.len()), (512, 512, 0));
+    assert!(k.lacks(Section::FnLayer) && !k.lacks(Section::Lights) && !k.lacks(Section::Macros));
+    // Asked as often as anything unanswered, then left alone; the device
+    // information was asked again right after.
+    let asked: Vec<u8> = sim.state().packets.iter().map(|p| p[2]).collect();
+    assert_eq!(asked.iter().filter(|&&c| c == cmd::DEFAULT_FN).count(), ATTEMPTS);
+    let last = asked.iter().rposition(|&c| c == cmd::DEFAULT_FN).unwrap();
+    assert_eq!((asked[last + 1], asked[last + 2]), (cmd::DEVICE_INFO, cmd::EFFECT));
+
+    // Lights, the base layer and macros are written and read back.
+    k.apply_effect(&red_breath()).unwrap();
+    k.apply_per_key([(ENTER, [1, 2, 3])], 5).unwrap();
+    k.apply_keymap(Layer::Base, [(A, KeyAction::key(0x05))]).unwrap();
+    k.apply_keymap(Layer::Base, [(A, KeyAction::Default)]).unwrap();
+    k.write_macros(&[vec![MacroStep::new(StepKind::KeyDown, 4, 10), MacroStep::new(StepKind::KeyUp, 4, 10)]]).unwrap();
+    assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+    // The Fn layer is not: nothing says which of its keys reset the keyboard.
+    let n = writes(&sim);
+    let refused = k.apply_keymap(Layer::Fn, [(A, KeyAction::key(0x05))]);
+    assert!(matches!(refused, Err(AaError::Unsupported(_))), "{refused:?}");
+    assert_eq!(writes(&sim), n);
+    assert!(sim.state().sent(cmd::SET_FN_KEYMAP).is_empty());
+}
+
+#[test]
+fn a_backup_without_the_fn_layer_puts_the_rest_back() {
+    let sim = Sim::he80();
+    let mut k = he80(&sim);
+    let backup = k.read_all().unwrap();
+    // The same through the file: an empty section stays empty.
+    let backup: AaSnapshot = serde_json::from_str(&serde_json::to_string(&backup).unwrap()).unwrap();
+    assert_eq!(check_sanity(&backup, Sim::he80_usb()), Ok(()));
+    k.apply_effect(&red_breath()).unwrap();
+    k.apply_keymap(Layer::Base, [(A, KeyAction::key(0x05))]).unwrap();
+    let color = EffectColor { color: [9, 9, 9], color_mode: 0 };
+    let r = k.restore(&backup, Some(color)).unwrap();
+    assert_eq!(r.lacking, [Section::FnLayer]);
+    assert!(r.written.contains(&"base layer") && r.written.contains(&"effect"), "{:?}", r.written);
+    assert!(!r.written.contains(&"Fn layer"));
+    assert!(sim.state().sent(cmd::SET_FN_KEYMAP).is_empty());
+    assert_eq!(sim.state().keymap, backup.keymap.0);
+}
+
+#[test]
+fn a_keyboard_that_goes_silent_is_not_one_without_a_section() {
+    // Silent from its first `1C` on: the read fails, as before.
+    let sim = Sim::he80();
+    let mut k = he80(&sim);
+    k.read_all().unwrap();
+    let before = sim.state().packets.iter().position(|p| p[2] == cmd::DEFAULT_FN).unwrap();
+    let sim = Sim::he80();
+    sim.state().faults.mute_from = Some(before + 1);
+    let mut k = he80(&sim);
+    assert!(matches!(k.read_all(), Err(AaError::Timeout { cmd: cmd::DEFAULT_FN })));
+    assert!(!k.is_sane());
+    // A section that breaks off part-way is no missing one either.
+    let sim = Sim::he80();
+    sim.state().faults.unanswered = vec![(cmd::DEFAULT_FN, 56)];
+    let mut k = he80(&sim);
+    assert!(matches!(k.read_all(), Err(AaError::Timeout { cmd: cmd::DEFAULT_FN })));
+    assert!(!k.is_sane());
+}
+
+#[test]
+fn a_keyboard_known_to_have_every_section_must_answer_for_each() {
+    for c in [cmd::FN_KEYMAP, cmd::DEFAULT_FN, cmd::EFFECT, cmd::PER_KEY, cmd::MACROS] {
+        let sim = Sim::ak980();
+        sim.state().faults.unanswered = vec![(c, 0)];
+        let mut k = keyboard(&sim);
+        assert!(matches!(k.read_all(), Err(AaError::Timeout { cmd }) if cmd == c), "{c:02X}");
+        assert!(!k.is_sane());
+    }
+    // The makers' list says the HE80 has lights and macros: it must answer.
+    for c in [cmd::EFFECT, cmd::PER_KEY, cmd::MACROS, cmd::KEYMAP, cmd::OPTIONS] {
+        let sim = Sim::he80();
+        sim.state().faults.unanswered.push((c, 0));
+        let mut k = he80(&sim);
+        assert!(k.read_all().is_err(), "{c:02X}");
+        assert!(!k.is_sane());
+    }
+}
+
+#[test]
+fn without_a_fn_layer_its_factory_state_is_not_asked_for() {
+    let sim = Sim::he80();
+    sim.state().faults.unanswered = vec![(cmd::FN_KEYMAP, 0)];
+    let mut k = he80(&sim);
+    k.read_all().unwrap();
+    assert!(k.is_sane() && k.lacks(Section::FnLayer));
+    assert!(sim.state().sent(cmd::DEFAULT_FN).is_empty());
+}
+
+#[test]
+fn a_keyboard_sold_without_lights_still_takes_keys() {
+    // The AK820 MAX without lights (0C45:80B9): its maker's driver never
+    // asks for the effect or the per-key table.
+    let usb = UsbIdentity { pid: 0x80B9, release: 0x0111, ..Sim::usb() };
+    let id = "board-ak820-max-lightles-aa";
+    let sim = Sim::listed(id, usb);
+    sim.state().faults.unanswered = vec![(cmd::EFFECT, 0), (cmd::PER_KEY, 0), (cmd::DEFAULT_FN, 0)];
+    let mut k = listed(&sim, id, usb);
+    let backup = k.read_all().unwrap();
+    assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+    assert!(k.lacks(Section::Lights) && !k.lacks(Section::Macros));
+    k.apply_keymap(Layer::Base, [(A, KeyAction::key(0x05))]).unwrap();
+    let n = writes(&sim);
+    assert!(matches!(k.apply_effect(&red_breath()), Err(AaError::Unsupported(_))));
+    assert!(matches!(k.write_per_key([(ENTER, [1, 2, 3])]), Err(AaError::Unsupported(_))));
+    assert!(matches!(k.apply_per_key([(ENTER, [1, 2, 3])], 5), Err(AaError::Unsupported(_))));
+    assert_eq!(writes(&sim), n);
+    // A restore needs no effect colour: there is no effect.
+    let r = k.restore(&backup, None).unwrap();
+    assert_eq!(
+        (r.written.as_slice(), r.lacking.as_slice()),
+        (&["base layer"][..], &[Section::FnLayer, Section::Lights][..])
+    );
+}
+
+#[test]
+fn a_brand_s_own_vendor_id_is_the_keyboard_s() {
+    // An AIM MAG68 (38A6:2760): the device information may name the USB
+    // device's vendor or SONiX, nothing else.
+    let usb = UsbIdentity { vid: 0x38A6, pid: 0x2760, release: 0x0100 };
+    let id = "board-aim-mag68-aa";
+    for (named, sane) in [(0x38A6u16, true), (0x0C45, true), (0x05AC, false)] {
+        let sim = Sim::listed(id, usb);
+        sim.state().info[4..6].copy_from_slice(&named.to_le_bytes());
+        let mut k = listed(&sim, id, usb);
+        k.read_all().unwrap();
+        assert_eq!(k.is_sane(), sane, "{named:04X}: {:?}", k.sanity_reasons());
+        assert_eq!(k.realtime_frame([(ENTER, [1, 2, 3])]).is_ok(), sane, "{named:04X}");
+        if !sane {
+            assert_eq!(k.sanity_reasons(), ["vendor id 05AC, but the USB device is 38A6"]);
+        }
+    }
+    // SONiX's own ids name SONiX only.
+    assert!(!Sim::usb().names_vendor(0x38A6));
+}
+
+#[test]
+fn an_effect_only_the_keyboard_offers_does_not_close_it_and_comes_back() {
+    let sim = Sim::he80();
+    {
+        let mut s = sim.state();
+        s.extra_effects = true;
+        s.effect[0] = 24;
+        s.palette_color = [1, 2, 3];
+        s.effect[8] = 0;
+    }
+    let mut k = he80(&sim);
+    let backup = k.read_all().unwrap();
+    assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+    assert_eq!(backup.effect().unwrap().mode, 24);
+    k.apply_effect(&red_breath()).unwrap();
+    let r = k.restore(&backup, None).unwrap();
+    assert!(r.written.contains(&"effect"), "{:?}", r.written);
+    assert_eq!(sim.state().effect[0], 24);
+    // The app itself never asks for one.
+    assert!(matches!(k.apply_effect(&EffectSettings { mode: 24, ..red_breath() }), Err(AaError::Invalid(_))));
 }

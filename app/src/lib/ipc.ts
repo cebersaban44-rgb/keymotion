@@ -2056,7 +2056,8 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
  * its colour: lib/aa.ts); `cut` (the quiet time after a stopped upload:
  * lib/screen.ts); `elsewhere` (a key and a macro set in AJAZZ's tool, the
  * factory reset on Fn+Space); `stale` (saves see keys and macros changed
- * in another program).
+ * in another program); `nofn` (its Fn layer can't be changed and it has no
+ * battery, as on an Epomaker HE80).
  */
 function mockAaKeyboard(aa: MockAa): KeyboardInfo {
   const flags = new Set((new URLSearchParams(location.search).get("aa") ?? "").split(",").filter(Boolean));
@@ -2085,7 +2086,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     limits: AA_LIMITS,
     batteryOverUsb: true,
     device: {
-      battery: 100,
+      battery: flags.has("nofn") ? null : 100,
       charge: flags.has("charging") ? "charging" : null,
       screenMaxFrames: 146,
       // Firmware 769: 2672 bytes, the editor one page (aa/macros.rs).
@@ -2094,6 +2095,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     aaStatus: {
       readOnly,
       liveLightsOff,
+      fnLayerClosed: flags.has("nofn"),
       otherProgramSuspected: flags.has("other"),
       backup: readOnly?.kind === "no-backup" ? null : mockAaBackupFile(aa),
       effectColorKnown: true,
@@ -2118,7 +2120,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     bleName: null,
     bleAddress: null,
     bleConnected: false,
-    battery: { percent: 100, readAtMs: Date.now() - 20_000 },
+    battery: flags.has("nofn") ? null : { percent: 100, readAtMs: Date.now() - 20_000 },
     featureStates: [],
     geometry: (aa.ak980Body ? ak980Geometry : v2ProGeometry) as GeometryInfo,
   };

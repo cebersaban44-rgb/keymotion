@@ -309,7 +309,8 @@ pub fn open_steps(
 pub fn offered(mode: &ModeSpec, step: UnlockStep) -> bool {
     let has = |c: &Capability| mode.capabilities.contains(c);
     match step {
-        UnlockStep::Restore => has(&Capability::Keymap) && has(&Capability::Macros),
+        // Macros are put back where the keyboard has them.
+        UnlockStep::Restore => has(&Capability::Keymap),
         _ => REGISTRY.iter().any(|s| s.guide_step == Some(step) && s.needs.as_ref().is_none_or(has)),
     }
 }

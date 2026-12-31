@@ -630,6 +630,9 @@ pub struct AaStatus {
     pub read_only: Option<ReadOnlyReason>,
     /// Set: live lights do not show on it, and why.
     pub live_lights_off: Option<LiveLightsOff>,
+    /// The keyboard doesn't report its Fn layer, or that layer's factory
+    /// functions: the layer can't be changed, everything else can.
+    pub fn_layer_closed: bool,
     /// Replies nobody asked for keep coming: another program (AJAZZ's web
     /// page?) seems to talk to the keyboard. Nothing is blocked.
     pub other_program_suspected: bool,

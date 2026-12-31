@@ -20,6 +20,11 @@
 //!   [`SETTLE`] has passed since the channel was opened or the last reset
 //!   notice, and every table write is read back. One that did not land
 //!   closes the gate and the keyboard is read again at once.
+//! * Some keyboards of the family have no Fn layer to report, no lights or
+//!   no macros, and leave the command that reads them unanswered
+//!   ([`Section`]). On a keyboard known only from its maker's list
+//!   ([`AaLayout::may_lack`]) such a section is closed and the rest works;
+//!   the keyboard must have answered before and after it.
 //! * Settings live in flash pages that a write erases only when a chunk
 //!   starts on the page: tables are read fresh, changed only where asked
 //!   and written whole, once, from address 0 upwards; unchanged tables are
@@ -60,7 +65,7 @@ pub use kb_protocol::aa::macros::AaMacroEntry;
 pub use layout::{AaLayout, LayoutError, LayoutKey, KNOB_SLOTS};
 pub use snapshot::{
     broken_macros, check as check_sanity, check_reasons, AaSnapshot, ColorRecord, DeviceRecord, Hex, MacroBlock,
-    Reason as SanityReason, READ_LEVEL_MAX,
+    Reason as SanityReason, Section, READ_LEVEL_MAX,
 };
 
 use kb_protocol::aa::guard::{self, Blocked, Channel};
@@ -116,9 +121,19 @@ pub const SETTLE: Duration = Duration::from_secs(5);
 /// The USB device the channels belong to, as the OS reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UsbIdentity {
+    /// SONiX's (`0C45`) on most of the family; many brands use their own.
+    pub vid: u16,
     pub pid: u16,
     /// `bcdDevice`: the firmware version.
     pub release: u16,
+}
+
+impl UsbIdentity {
+    /// Whether device information naming `vid` can be this keyboard's: the
+    /// USB device's own vendor id, or SONiX's (the firmware's template).
+    pub fn names_vendor(&self, vid: u16) -> bool {
+        vid == self.vid || vid == crate::detect::SONIX_VID
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -479,6 +494,9 @@ pub struct RestoreReport {
     /// was chosen from the backup's per-key table: 128 when it lights a
     /// key, off otherwise.
     pub effect_mode_guessed: bool,
+    /// Sections left alone because the keyboard or the backup does not have
+    /// them ([`Section`]).
+    pub lacking: Vec<Section>,
 }
 
 const RESET_REASON: &str = "the keyboard reported a reset (55 FC 05); read it again before writing";
@@ -739,6 +757,26 @@ impl<P: OutputPort> AaKeyboard<P> {
         self.check_writable()
     }
 
+    /// Whether the last full read found the keyboard without `section`.
+    pub fn lacks(&self, section: Section) -> bool {
+        self.snapshot.as_ref().is_some_and(|s| s.lacks(section))
+    }
+
+    /// A section the keyboard does not have is never written: nothing could
+    /// read it back, and nobody knows what the command does there.
+    fn ensure_has(&self, section: Section) -> Result<()> {
+        if !self.lacks(section) {
+            return Ok(());
+        }
+        Err(AaError::Unsupported(match section {
+            Section::FnLayer => {
+                "the keyboard does not report its Fn layer's factory functions, so the layer is not changed"
+            }
+            Section::Lights => "the keyboard does not report its lights, so they are not changed",
+            Section::Macros => "the keyboard does not report its macros, so none are stored",
+        }))
+    }
+
     /// Frames write nothing, so the sanity gate does not hold them back:
     /// they need only a device information that was answered and names the
     /// USB device the layout is for. Nothing is asked here: a keyboard that
@@ -746,7 +784,7 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// read brings it back.
     fn ensure_identified(&self) -> Result<()> {
         let i = self.info.ok_or_else(|| AaError::NotSane(vec![INFO_UNANSWERED.into()]))?;
-        if (i.vid, i.pid, i.version) != (crate::detect::SONIX_VID, self.usb.pid, self.usb.release) {
+        if !self.usb.names_vendor(i.vid) || (i.pid, i.version) != (self.usb.pid, self.usb.release) {
             return Err(AaError::NotSane(vec![format!(
                 "the device information names {:04X}:{:04X} version {:04X}, not this USB device",
                 i.vid, i.pid, i.version
@@ -802,6 +840,36 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// data each chunk carries (only `33` sends any).
     fn read_block(&mut self, c: u8, len: usize, base: u16, request: Option<&[u8]>) -> Result<Vec<u8>> {
         self.ensure_idle()?;
+        let (out, result) = self.read_chunks(c, len, base, request);
+        result.map(|()| out)
+    }
+
+    /// Read section `c`, or find that the keyboard does not have it: empty
+    /// when `may_lack` and its very first request stayed unanswered (every
+    /// attempt), while the device information still answers right after. A
+    /// keyboard that went silent altogether fails the read, as does a
+    /// section that breaks off part-way.
+    fn read_section(&mut self, c: u8, len: usize, may_lack: bool) -> Result<Vec<u8>> {
+        self.ensure_idle()?;
+        let (out, result) = self.read_chunks(c, len, 0, None);
+        match result {
+            Ok(()) => Ok(out),
+            Err(e @ AaError::Timeout { .. }) if may_lack && out.is_empty() => {
+                if self.read_block(cmd::DEVICE_INFO, info::LEN, 0, None).is_err() {
+                    return Err(e);
+                }
+                tracing::info!(
+                    cmd = format_args!("{c:02X}"),
+                    "the keyboard does not have this section; the rest is read"
+                );
+                Ok(Vec::new())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The chunks of a read that were answered, and how it ended.
+    fn read_chunks(&mut self, c: u8, len: usize, base: u16, request: Option<&[u8]>) -> (Vec<u8>, Result<()>) {
         let mut out = Vec::with_capacity(len);
         let timeout = self.timeout(c);
         let result = (|| -> Result<()> {
@@ -818,7 +886,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             Ok(())
         })();
         self.after_io();
-        result.map(|()| out)
+        (out, result)
     }
 
     /// The packets of block `c` from address 0 upwards, one chunk on every
@@ -985,11 +1053,17 @@ impl<P: OutputPort> AaKeyboard<P> {
         self.info = Some(i);
         let options = self.read_block(cmd::OPTIONS, 56, 0, None)?;
         let keymap = self.read_block(cmd::KEYMAP, keymap::LEN, 0, None)?;
-        let fn_keymap = self.read_block(cmd::FN_KEYMAP, keymap::LEN, 0, None)?;
-        let default_fn = self.read_block(cmd::DEFAULT_FN, keymap::LEN, 0, None)?;
-        let effect = self.read_block(cmd::EFFECT, effect::LEN, 0, None)?;
-        let per_key = self.read_block(cmd::PER_KEY, perkey::LEN, 0, None)?;
-        let macro_table = self.read_block(cmd::MACROS, macros::TABLE_LEN, 0, None)?;
+        let lacks_fn = self.layout.may_lack(Section::FnLayer);
+        let fn_keymap = self.read_section(cmd::FN_KEYMAP, keymap::LEN, lacks_fn)?;
+        // Of no use without the layer: not asked for then.
+        let default_fn = match fn_keymap.is_empty() {
+            true => Vec::new(),
+            false => self.read_section(cmd::DEFAULT_FN, keymap::LEN, lacks_fn)?,
+        };
+        let lacks_lights = self.layout.may_lack(Section::Lights);
+        let effect = self.read_section(cmd::EFFECT, effect::LEN, lacks_lights)?;
+        let per_key = self.read_section(cmd::PER_KEY, perkey::LEN, lacks_lights)?;
+        let macro_table = self.read_section(cmd::MACROS, macros::TABLE_LEN, self.layout.may_lack(Section::Macros))?;
         let macro_blocks = self.read_macro_blocks(&macro_table, &i)?;
         let read = AaEffect::decode(&effect).ok().map(|e| self.remember(e));
         let snap = AaSnapshot {
@@ -1219,6 +1293,7 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// Store an effect given in the keyboard's own values. **Writes flash.**
     pub fn write_effect(&mut self, e: &AaEffect) -> Result<()> {
         self.ensure_writable()?;
+        self.ensure_has(Section::Lights)?;
         self.put_effect(e)
     }
 
@@ -1251,6 +1326,7 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// ([`Self::apply_per_key`] does both).
     pub fn write_per_key(&mut self, colors: impl IntoIterator<Item = (u8, Rgb)>) -> Result<()> {
         self.ensure_writable()?;
+        self.ensure_has(Section::Lights)?;
         let mut want = [None; perkey::SLOTS];
         for (led, rgb) in colors {
             let aa = self.layout.aa(led).ok_or(AaError::UnknownLed(led))?;
@@ -1296,6 +1372,7 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// reads as 0). **Writes flash.**
     pub fn apply_per_key(&mut self, colors: impl IntoIterator<Item = (u8, Rgb)>, brightness: u8) -> Result<()> {
         self.ensure_writable()?;
+        self.ensure_has(Section::Lights)?;
         let colors: Vec<(u8, Rgb)> = colors.into_iter().collect();
         if let Some(&(led, _)) = colors.iter().find(|(led, _)| self.layout.aa(*led).is_none()) {
             return Err(AaError::UnknownLed(led));
@@ -1333,6 +1410,9 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// could bring back. **Writes flash.**
     pub fn apply_keymap(&mut self, layer: Layer, changes: impl IntoIterator<Item = (u8, KeyAction)>) -> Result<()> {
         self.ensure_writable()?;
+        if layer == Layer::Fn {
+            self.ensure_has(Section::FnLayer)?;
+        }
         let mut wanted = Vec::new();
         for (led, action) in changes {
             let aa = self.layout.aa(led).ok_or(AaError::UnknownLed(led))?;
@@ -1431,6 +1511,7 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// byte for byte. **Writes flash.**
     pub fn write_macro_entries(&mut self, slots: &[Vec<AaMacroEntry>]) -> Result<()> {
         self.ensure_writable()?;
+        self.ensure_has(Section::Macros)?;
         let img = macros::encode(slots, self.macro_capacity())?;
         self.put_macros(&img)
     }
@@ -1621,7 +1702,8 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// that cannot tell its mode (it read 0) is handled as
     /// [`RestoreReport::effect_mode_guessed`] says.
     ///
-    /// Unchanged sections are not written. A write that fails returns
+    /// Unchanged sections are not written, nor one the keyboard or the
+    /// backup does not have ([`RestoreReport::lacking`]). A write that fails returns
     /// [`AaError::RestoreIncomplete`] with the sections written before it.
     /// **Writes flash.**
     pub fn restore(&mut self, backup: &AaSnapshot, effect_color: Option<EffectColor>) -> Result<RestoreReport> {
@@ -1634,35 +1716,54 @@ impl<P: OutputPort> AaKeyboard<P> {
             return Err(AaError::NotSane(vec!["the backup is from another keyboard".into()]));
         }
 
-        // 1. Fresh reads.
+        // 1. Fresh reads, of what both the keyboard and the backup have.
+        let lacking: Vec<Section> = Section::ALL.into_iter().filter(|&s| self.lacks(s) || backup.lacks(s)).collect();
+        let has = |s: Section| !lacking.contains(&s);
         let fresh_base = self.read_block(cmd::KEYMAP, keymap::LEN, 0, None)?;
-        let fresh_fn = self.read_block(cmd::FN_KEYMAP, keymap::LEN, 0, None)?;
-        let factory_fn = self.read_block(cmd::DEFAULT_FN, keymap::LEN, 0, None)?;
-        let fresh_effect = self.read_effect()?;
-        let fresh_per_key = self.read_block(cmd::PER_KEY, perkey::LEN, 0, None)?;
-        let fresh_macros = self.read_macro_slots()?;
+        let fresh_fn = match has(Section::FnLayer) {
+            true => Some((
+                self.read_block(cmd::FN_KEYMAP, keymap::LEN, 0, None)?,
+                self.read_block(cmd::DEFAULT_FN, keymap::LEN, 0, None)?,
+            )),
+            false => None,
+        };
+        let fresh_lights = match has(Section::Lights) {
+            true => Some((self.read_effect()?, self.read_block(cmd::PER_KEY, perkey::LEN, 0, None)?)),
+            false => None,
+        };
+        let fresh_macros = if has(Section::Macros) { Some(self.read_macro_slots()?) } else { None };
         self.check_writable()?;
 
         // 2. Plan and check everything.
-        let mut report = RestoreReport::default();
+        let mut report = RestoreReport { lacking: lacking.clone(), ..Default::default() };
         let factory_base = self.layout.factory_base().to_vec();
         let base = self.plan_layer(Layer::Base, &fresh_base, &backup.keymap.0, &factory_base, &mut report.kept);
-        let fn_layer = self.plan_layer(Layer::Fn, &fresh_fn, &backup.fn_keymap.0, &factory_fn, &mut report.kept);
         guard::guard_keymap(&fresh_base, &base, Some(&factory_base))?;
-        guard::guard_keymap(&fresh_fn, &fn_layer, Some(&factory_fn))?;
+        let fn_layer = match fresh_fn {
+            Some((fresh, factory)) => {
+                let table = self.plan_layer(Layer::Fn, &fresh, &backup.fn_keymap.0, &factory, &mut report.kept);
+                guard::guard_keymap(&fresh, &table, Some(&factory))?;
+                Some((fresh, factory, table))
+            }
+            None => None,
+        };
 
         let mut guessed = false;
-        let effect = self.plan_effect(backup, fresh_effect, effect_color, &mut guessed)?;
-
-        let mut per_key = perkey::well_formed(&backup.per_key.0);
-        self.keep_other_per_key_slots(&mut per_key, &fresh_per_key);
-        guard::guard_per_key(&per_key)?;
+        let lights = match fresh_lights {
+            Some((fresh_effect, fresh_per_key)) => {
+                let effect = self.plan_effect(backup, fresh_effect, effect_color, &mut guessed)?;
+                let mut per_key = perkey::well_formed(&backup.per_key.0);
+                self.keep_other_per_key_slots(&mut per_key, &fresh_per_key);
+                guard::guard_per_key(&per_key)?;
+                Some((effect, fresh_per_key, per_key))
+            }
+            None => None,
+        };
 
         let saved_macros = backup.macros();
-        let macro_image = if saved_macros == fresh_macros {
-            None
-        } else {
-            Some(macros::encode(&saved_macros, self.macro_capacity())?)
+        let macro_image = match fresh_macros {
+            Some(fresh) if fresh != saved_macros => Some(macros::encode(&saved_macros, self.macro_capacity())?),
+            _ => None,
         };
 
         // 3. Write; a failure says what was written before it. The per-key
@@ -1672,22 +1773,26 @@ impl<P: OutputPort> AaKeyboard<P> {
             let r = self.put_keymap(Layer::Base, &fresh_base, &base, &factory_base);
             record(&mut report, "base layer", r)?;
         }
-        if fn_layer != fresh_fn {
-            let r = self.put_keymap(Layer::Fn, &fresh_fn, &fn_layer, &factory_fn);
-            record(&mut report, "Fn layer", r)?;
+        if let Some((fresh, factory, table)) = fn_layer {
+            if table != fresh {
+                let r = self.put_keymap(Layer::Fn, &fresh, &table, &factory);
+                record(&mut report, "Fn layer", r)?;
+            }
         }
-        // Unless the keyboard shows the same already (a dark entry and a
-        // black one look alike).
-        let mut shown_now = perkey::well_formed(&fresh_per_key);
-        self.keep_other_per_key_slots(&mut shown_now, &fresh_per_key);
-        if per_key != shown_now {
-            let r = self.put_per_key(&fresh_per_key, &per_key);
-            record(&mut report, "per-key table", r)?;
-        }
-        if let Some(e) = effect {
-            report.effect_mode_guessed = guessed;
-            let r = self.put_effect(&e);
-            record(&mut report, "effect", r)?;
+        if let Some((effect, fresh_per_key, per_key)) = lights {
+            // Unless the keyboard shows the same already (a dark entry and a
+            // black one look alike).
+            let mut shown_now = perkey::well_formed(&fresh_per_key);
+            self.keep_other_per_key_slots(&mut shown_now, &fresh_per_key);
+            if per_key != shown_now {
+                let r = self.put_per_key(&fresh_per_key, &per_key);
+                record(&mut report, "per-key table", r)?;
+            }
+            if let Some(e) = effect {
+                report.effect_mode_guessed = guessed;
+                let r = self.put_effect(&e);
+                record(&mut report, "effect", r)?;
+            }
         }
         if let Some(img) = macro_image {
             let r = self.put_macros(&img);
