@@ -6,12 +6,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import type { HiddenBy } from "../bindings/HiddenBy";
+import type { LedColor } from "../bindings/LedColor";
 import type { LightLayer } from "../bindings/LightLayer";
 import type { LightNow } from "../bindings/LightNow";
 import type { OnKeys } from "../bindings/OnKeys";
 import { follow } from "./follow";
-import { inTauri } from "./ipc";
-import { DEFAULT_ORDER, isWhole } from "./onKeysRules";
+import { getKeyboards, inTauri, mockLightsFrom } from "./ipc";
+import { DEFAULT_ORDER, isWhole, showing } from "./onKeysRules";
 
 const EVENT = "on-keys";
 const mockOn = import.meta.env.DEV && !inTauri;
@@ -93,7 +94,12 @@ function mockStart() {
 
 /** The lights follow the features' switches; `start`: both features begin on. */
 async function mockSwitches(start: boolean) {
-  const [{ useMusic }, { useGauges }, { usePomodoro }] = await Promise.all([import("./music"), import("./gauges"), import("./pomodoro")]);
+  const [{ useMusic, watchMusic }, { useGauges, watchGauges }, { usePomodoro }, timer] = await Promise.all([
+    import("./music"),
+    import("./gauges"),
+    import("./pomodoro"),
+    import("./pomodoroLights"),
+  ]);
   const follow = (light: LightLayer, on: boolean | undefined) => {
     if (on === undefined || mock.on.has(light) === on) return;
     if (on) mock.on.add(light);
@@ -110,6 +116,45 @@ async function mockSwitches(start: boolean) {
   }
   useMusic.subscribe((s) => follow("music", s.state?.settings.enabled));
   useGauges.subscribe((s) => follow("gauges", s.state?.settings.enabled));
+
+  // The keys show what the menu says is on them (ipc.ts, the mirror).
+  const g = (await getKeyboards())[0]?.geometry;
+  if (!g) return;
+  // The gauges and the music draw for the keyboard their page last had: this
+  // one, and of the made-up song a moment just after a beat.
+  watchGauges(g)();
+  const stop = watchMusic(g);
+  const step = (window as unknown as { __ksMockMusicStep?: (frames: number, fromStart?: boolean) => void }).__ksMockMusicStep;
+  step?.(31, true);
+  step?.(-1);
+  stop();
+  const all = (r: number, gr: number, b: number) => () => g.keys.map((k) => ({ led: k.led, r, g: gr, b }));
+  const paint: Partial<Record<LightLayer, () => LedColor[]>> = {
+    music: () => useMusic.getState().state?.frame ?? [],
+    gauges: () => useGauges.getState().state?.frame ?? [],
+    timer: () => {
+      const s = usePomodoro.getState().state;
+      if (!s) return [];
+      const now = Date.now();
+      const view = timer.viewOf(s, now) ?? { status: "running", phase: "focus", phaseMs: 25 * 60_000, elapsedMs: 7 * 60_000 };
+      return Object.entries(timer.lightColors(timer.keyPositions(g), s.settings, view, now)).map(([led, css]) => {
+        const [r = 0, gr = 0, b = 0] = (css.match(/\d+/g) ?? []).map(Number);
+        return { led: Number(led), r, g: gr, b };
+      });
+    },
+    // Their first colours (agents.ts "attention", reminders.ts "water"), and
+    // the calendar's own key.
+    agent: all(255, 138, 61),
+    nudges: all(59, 164, 245),
+    reminders: () => g.keys.filter((k) => k.id === "esc").map(({ led }) => ({ led, r: 66, g: 133, b: 244 })),
+  };
+  mockLightsFrom(() => {
+    const { main, over, stop } = showing(mockState());
+    if (stop) return null;
+    // The one on top last.
+    const colors = [...over, ...(main ? [main] : [])].reverse().flatMap((l) => paint[l]?.() ?? []);
+    return colors.length ? colors : null;
+  });
 }
 
 function mockState(): OnKeys {

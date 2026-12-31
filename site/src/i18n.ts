@@ -65,6 +65,8 @@ interface Strings {
   languages: string;
   /** Header: the link to the install page, on every page. */
   download: string;
+  /** Under a screenshot on a phone, which shows a part of it (shots.ts). */
+  wholePicture: string;
 }
 
 export const UI: Record<SiteLocale, Strings> = {
@@ -86,6 +88,7 @@ export const UI: Record<SiteLocale, Strings> = {
     },
     languages: "Language",
     download: "Download",
+    wholePicture: "Open the whole picture",
   },
   tr: {
     downloadFromGitHub: "GitHub'dan indir",
@@ -105,6 +108,7 @@ export const UI: Record<SiteLocale, Strings> = {
     },
     languages: "Dil",
     download: "İndir",
+    wholePicture: "Resmin tamamını aç",
   },
   ru: {
     downloadFromGitHub: "Скачать с GitHub",
@@ -124,6 +128,7 @@ export const UI: Record<SiteLocale, Strings> = {
     },
     languages: "Язык",
     download: "Скачать",
+    wholePicture: "Открыть изображение целиком",
     aiNote: {
       // A no-break space keeps "ИИ." off a line of its own.
       text: "Русская версия сайта переведена с помощью ИИ.",
@@ -149,6 +154,7 @@ export const UI: Record<SiteLocale, Strings> = {
     },
     languages: "语言",
     download: "下载",
+    wholePicture: "查看完整图片",
     aiNote: {
       text: "本站中文版由 AI 辅助翻译。",
       reviewedBy: "译文审校：{name}。",

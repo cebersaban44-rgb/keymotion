@@ -156,13 +156,19 @@ export async function musicOn(page) {
  *  start): 1.55 s, just after a snare. */
 const MUSIC_FRAME = 31;
 
-/** The Overview of a keyboard in use: a reminder, a calendar, the gauges
- *  and a saved effect. */
-async function busyOverview(page, { lang }) {
+/** The Overview of a keyboard in use: a reminder, a calendar and a saved
+ *  effect on the keys. */
+async function litOverview(page, { lang }) {
   await addReminder(page, "reminder.tpl.stand", L(lang, "Stretch your legs", "Bacaklarını esnet"));
   await addCalendar(page);
-  await gaugesOn(page);
   await saveEffect(page, "fx.8");
+  await go(page, "overview", 1500);
+}
+
+/** The same with the gauges on, which are then what the keys show. */
+async function busyOverview(page, km) {
+  await litOverview(page, km);
+  await gaugesOn(page);
   await go(page, "overview", 1500);
 }
 
@@ -282,6 +288,15 @@ export const SHOTS = [
       await fitHeight(page);
     },
   },
+  // The Overview on one keyboard of each brand (`&board=`, app/src/lib/ipc.ts:
+  // any id of crates/kb-devices, or shoot.mjs --board for any shot here):
+  // drawn from what its maker's driver says, its owner done with the test
+  // guide. The AK980 PRO's is "overview" above. The HE80 has no battery.
+  ...[
+    ["overview-aula-f75-max", { board: "aula-f75-max" }],
+    ["overview-ajazz-ak820-pro", { board: "ajazz-ak820-pro" }],
+    ["overview-epomaker-he80", { board: "board-epomaker-he80-aa", aa: "nofn" }],
+  ].map(([name, query]) => ({ name, mock: "listed", query, page: "overview", steps: litOverview })),
   // The battery at the top and the "Unlock every feature" card at the bottom.
   { name: "overview-bluetooth", mock: "bluetooth", page: "overview", steps: (page) => fitHeight(page) },
   {
@@ -841,7 +856,7 @@ async function byApp(page, { lang }) {
 }
 
 /** The README's main picture: the Overview page of a keyboard in use. */
-export const HERO = { name: "hero", page: "overview", steps: busyOverview };
+export const HERO = { name: "hero", page: "overview", steps: litOverview };
 
 // ------------------------------------------------------------------ clips
 
@@ -880,8 +895,8 @@ const tours = new WeakMap();
 export const CLIPS = [
   {
     // The keyboard picture on the Effects tab shows only what the keyboard
-    // reports, which the browser stand-in doesn't, so this shows the effect
-    // list with its moving previews while the choice steps through five.
+    // reports, and the browser stand-in's stands still, so this shows the
+    // effect list with its moving previews while the choice steps through five.
     name: "lighting",
     page: "lighting",
     motion: true,

@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EXPECTED, errorRule, reportText } from "../app/src/lib/errorRules.ts";
-import { allowedLink, filterItems, inboxAction, knownKind, paragraphs, previewLine, settingsShow } from "../app/src/lib/inboxRules.ts";
+import { allowedLink, cardAfter, filterItems, inboxAction, knownKind, paragraphs, previewLine, settingsShow } from "../app/src/lib/inboxRules.ts";
 
 const PAGES = ["overview", "profiles", "connection", "settings"];
 
@@ -84,6 +84,24 @@ test("plain text: a blank line between paragraphs, line breaks kept inside one",
 });
 
 const item = (id, kind, publishedMs, more = {}) => ({ id, kind, publishedMs, read: false, important: false, ...more });
+
+test("the card a message still owes comes once, and not over the inbox", () => {
+  const a = { id: "a", kind: "news" };
+  const b = { id: "b", kind: "reply" };
+  assert.equal(cardAfter(null, a, null, false), a, "it came while the window was closed");
+  assert.equal(cardAfter(a, null, null, false), a, "on screen, it isn't owed any more and stays");
+  assert.equal(cardAfter(a, b, null, false), b, "the newest one");
+  assert.equal(cardAfter(null, a, "a", false), null, "an answer on its way when it was closed");
+  assert.equal(cardAfter(null, b, "a", false), b);
+  assert.equal(cardAfter(null, a, null, true), null, "the list shows it");
+  assert.equal(cardAfter(null, null, null, false), null);
+  // An important notice stays until it is closed; the others come after it.
+  const alert = { id: "c", kind: "alert" };
+  assert.equal(cardAfter(alert, b, null, false), alert);
+  assert.equal(cardAfter(b, alert, null, false), alert);
+  const newer = { id: "d", kind: "alert" };
+  assert.equal(cardAfter(alert, newer, null, false), newer);
+});
 
 test("the filters, newest first; under Unread the open message stays", () => {
   const items = [item("a", "news", 1, { read: true }), item("b", "survey", 3), item("c", "reply", 2), item("d", "reply", 4, { read: true })];
