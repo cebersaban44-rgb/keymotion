@@ -57,6 +57,7 @@ use serde::{Deserialize, Serialize};
 use std::hash::{BuildHasher, Hasher};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -250,7 +251,8 @@ fn asked<S: AsRef<str>>(args: &[S], status: &UpdateStatus) -> bool {
 }
 
 /// Whether the worker asks now. `ask_again`: a version of an earlier run
-/// hasn't been asked about in this one. `failed`: looks failed in a row,
+/// hasn't been asked about in this one, or a message in the inbox says there
+/// is a new one ([`Updates::look_soon`]). `failed`: looks failed in a row,
 /// and how long ago the last one was.
 fn wants_look(stored: &Stored, now_ms: f64, ask_again: bool, failed: Option<(u32, Duration)>) -> bool {
     let wanted = due(stored, now_ms) || (ask_again && stored.mode() != UpdateMode::Off);
@@ -464,6 +466,92 @@ fn found_status(update: &Update, ready: bool) -> UpdateStatus {
     }
 }
 
+/// This program's version.
+const CURRENT: &str = env!("CARGO_PKG_VERSION");
+
+/// The version a manifest of the Worker's offers (`/v1/update/latest.json`:
+/// 204 when there is none for this PC), if it is newer than this one. An
+/// error is no answer: worth asking again.
+pub fn offered_in(reply: &crate::usage::client::Reply) -> Result<Option<String>, String> {
+    #[derive(Deserialize)]
+    struct Manifest {
+        version: String,
+    }
+    match reply.status {
+        200 => {
+            let m: Manifest = serde_json::from_str(&reply.body).map_err(|e| format!("update manifest: {e}"))?;
+            Ok(Some(m.version).filter(|v| newer(v, CURRENT) && !is_test(v)))
+        }
+        204 => Ok(None),
+        s => Err(format!("update look: http {s}")),
+    }
+}
+
+/// Updates as the look at sign-in needs them (look.rs): the kept settings,
+/// without the app, its updater and its worker. It only asks and tells; a
+/// version is installed by the app, which checks its signature.
+pub struct AtSignIn {
+    dir: Option<PathBuf>,
+    stored: Stored,
+    /// The version to tell ([`Self::answered`]).
+    tells: Option<String>,
+}
+
+impl AtSignIn {
+    pub fn open(dir: Option<PathBuf>) -> Self {
+        let stored = dir.as_deref().and_then(|d| settings::load::<Stored>(d, FILE, VERSION)).unwrap_or_default();
+        Self { dir, stored, tells: None }
+    }
+
+    /// The app has just installed this version and starts again, as it was.
+    pub fn just_installed(&self) -> bool {
+        fresh_note(self.stored.restart.clone(), CURRENT, now_ms()).is_some()
+    }
+
+    /// The app looks for new versions by itself, or not
+    /// ([`crate::messages::Inbox::set_looks_for_updates`]).
+    pub fn looks(&self) -> bool {
+        !crate::channel::store() && self.stored.mode() != UpdateMode::Off
+    }
+
+    /// Where to ask for a new version; `None` when the app wouldn't ask now,
+    /// or wouldn't tell ("by itself" installs while the app runs).
+    pub fn question(&self) -> Option<String> {
+        let looks = !crate::simulated() && !crate::channel::store() && !is_test(CURRENT);
+        (looks && self.asks(now_ms()))
+            .then(|| format!("/v1/update/latest.json?bucket={}&version={CURRENT}", self.stored.bucket.unwrap_or(0)))
+    }
+
+    fn asks(&self, now_ms: f64) -> bool {
+        let known = self.stored.waiting(CURRENT).is_some();
+        self.stored.mode() == UpdateMode::Notify && wants_look(&self.stored, now_ms, known, None)
+    }
+
+    /// The answer, kept for the app; the version to tell now, if any.
+    pub fn answered(&mut self, version: Option<String>) -> Option<String> {
+        let now = now_ms();
+        self.stored.last_check_ms = Some(now);
+        self.stored.waiting = version.clone();
+        self.save();
+        self.tells = version.filter(|v| self.stored.tells(v, now));
+        self.tells.clone()
+    }
+
+    /// Its notification was shown.
+    pub fn told(&mut self) {
+        if let Some(version) = self.tells.take() {
+            self.stored.told(&version, now_ms());
+            self.save();
+        }
+    }
+
+    fn save(&self) {
+        if let Some(Err(e)) = self.dir.as_deref().map(|d| settings::save(d, FILE, VERSION, &self.stored)) {
+            tracing::warn!("update settings not saved: {e}");
+        }
+    }
+}
+
 /// Updates (managed Tauri state).
 pub struct Updates {
     app: AppHandle,
@@ -487,6 +575,10 @@ pub struct Updates {
     start_hidden: Option<bool>,
     /// The page opens the update dialog when it first asks ([`asked`]).
     asked: AtomicBool,
+    /// A look is wanted before the day's ([`Updates::look_soon`]).
+    soon: AtomicBool,
+    /// Wakes the worker.
+    wake: Sender<()>,
     /// This run's first look for a version is over, or none was due.
     looked: AtomicBool,
 }
@@ -518,6 +610,7 @@ impl Updates {
         let looks = !crate::simulated() && !crate::channel::store();
         let status = start_status(&stored, &current, looks);
         let args: Vec<String> = std::env::args().collect();
+        let (wake, woken) = std::sync::mpsc::channel();
         let me = Arc::new(Self {
             app,
             dir,
@@ -530,12 +623,15 @@ impl Updates {
             updated,
             start_hidden: note.as_ref().map(|n| n.hidden),
             asked: AtomicBool::new(asked(&args, &status)),
+            soon: AtomicBool::new(false),
+            wake,
             looked: AtomicBool::new(!looks),
             status: Mutex::new(Shown { status, since: Instant::now() }),
         });
         if changed {
             me.change(|_| {});
         }
+        me.tell_inbox();
         if updated {
             count(UpdateNote::Done);
             tracing::info!(version = %current, by_itself = note.as_ref().is_some_and(|n| n.by_itself), "updated");
@@ -577,11 +673,16 @@ impl Updates {
                 let stored = worker.stored();
                 // A version from an earlier run is asked about again,
                 // whatever the day's look said.
-                let ask_again = stored.waiting.is_some() && worker.found().is_none();
+                let soon = worker.soon.load(Ordering::SeqCst);
+                let ask_again = soon || (stored.waiting.is_some() && worker.found().is_none());
                 if wants_look(&stored, now_ms(), ask_again, since) {
+                    worker.soon.store(false, Ordering::SeqCst);
                     if tauri::async_runtime::block_on(worker.look(false)) {
                         failed = None;
                     } else {
+                        // Tried again as any failed look, also when the
+                        // day's look was done before.
+                        worker.soon.fetch_or(soon, Ordering::SeqCst);
                         failed = Some((failed.map_or(1, |(n, _)| n.saturating_add(1)), Instant::now()));
                     }
                 }
@@ -594,13 +695,31 @@ impl Updates {
                 }
                 worker.keep_prefetching();
                 worker.install_when_quiet();
-                std::thread::sleep(TICK);
+                // Never disconnected: `worker` holds the sender.
+                let _ = woken.recv_timeout(TICK);
+                while woken.try_recv().is_ok() {}
             }
         });
         if let Err(e) = spawned {
             tracing::warn!("no daily update look: {e}");
         }
         me
+    }
+
+    /// Whether the app looks by itself decides who tells a new version: the
+    /// app, or the message about it (messages/).
+    fn tell_inbox(&self) {
+        if let Some(inbox) = self.app.try_state::<Arc<crate::messages::Inbox>>() {
+            let looks = !crate::channel::store() && self.stored().mode() != UpdateMode::Off;
+            inbox.set_looks_for_updates(looks);
+        }
+    }
+
+    /// A message in the inbox says there is a new version: ask now, unless
+    /// "Off" (the app never looks by itself then).
+    pub fn look_soon(&self) {
+        self.soon.store(true, Ordering::SeqCst);
+        let _ = self.wake.send(());
     }
 
     /// This run hasn't heard yet whether there is a new version. Never so in
@@ -740,6 +859,7 @@ impl Updates {
                 s.auto_check = mode != UpdateMode::Off;
             });
             tracing::info!(?mode, "update setting");
+            self.tell_inbox();
         }
         // A version already found starts downloading now.
         if mode == UpdateMode::Auto && matches!(self.status(), UpdateStatus::Available { .. }) {
@@ -1297,7 +1417,7 @@ mod tests {
         let now = 100.0 * DAY_MS;
         let today = with(Some(UpdateMode::Notify), true, Some(now - 60_000.0));
         assert!(!wants_look(&today, now, false, None));
-        assert!(wants_look(&today, now, true, None), "a version of an earlier run");
+        assert!(wants_look(&today, now, true, None), "a version of an earlier run, or one a message told of");
         let secs = Duration::from_secs;
         assert!(!wants_look(&today, now, true, Some((1, secs(60)))));
         assert!(wants_look(&today, now, true, Some((1, secs(120)))));
@@ -1332,6 +1452,45 @@ mod tests {
         // Told by a version that didn't note when: no reminder out of the blue.
         let old = Stored { notified: Some("1.4.3".into()), ..Stored::default() };
         assert!(!old.tells("1.4.3", t));
+    }
+
+    #[test]
+    fn at_sign_in_a_version_is_asked_about_and_told_as_by_the_app() {
+        let reply = |status, body: &str| crate::usage::client::Reply { status, body: body.into() };
+        assert_eq!(offered_in(&reply(200, r#"{"version":"99.0.0","notes":"x"}"#)), Ok(Some("99.0.0".into())));
+        assert_eq!(offered_in(&reply(200, &format!(r#"{{"version":"{CURRENT}"}}"#))), Ok(None), "the same");
+        assert_eq!(offered_in(&reply(200, r#"{"version":"99.0.0-beta.1"}"#)), Ok(None), "a test version");
+        assert_eq!(offered_in(&reply(204, "")), Ok(None));
+        assert!(offered_in(&reply(502, "")).is_err() && offered_in(&reply(200, "<html>")).is_err());
+
+        let dir = std::env::temp_dir().join(format!("km-updates-sign-in-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let open = || AtSignIn::open(Some(dir.clone()));
+        let mut u = open();
+        assert!(u.asks(now_ms()) && !u.just_installed(), "never asked");
+        assert_eq!(u.answered(Some("99.0.0".into())).as_deref(), Some("99.0.0"));
+        // Not shown (a full-screen program): told at the next look.
+        let mut u = open();
+        assert!(u.asks(now_ms()), "a version is known: asked again, whatever the day");
+        assert_eq!(u.stored.waiting.as_deref(), Some("99.0.0"), "the app finds it at its start");
+        assert!(u.answered(Some("99.0.0".into())).is_some());
+        u.told();
+        let mut u = open();
+        assert_eq!(u.answered(Some("99.0.0".into())), None, "told once, again after three days");
+        // Withdrawn: forgotten, and not asked about again today.
+        assert_eq!(u.answered(None), None);
+        assert!(!open().asks(now_ms()));
+        // Only with "Let me know".
+        for mode in [UpdateMode::Off, UpdateMode::Auto] {
+            let u = AtSignIn { dir: None, stored: with(Some(mode), true, None), tells: None };
+            assert!(!u.asks(now_ms()), "{mode:?}");
+        }
+        // Just installed: the app comes back as it was.
+        let restart = RestartNote { version: CURRENT.into(), hidden: true, by_itself: true, at_ms: now_ms() };
+        let stored = Stored { restart: Some(restart), ..Stored::default() };
+        assert!(AtSignIn { dir: None, stored, tells: None }.just_installed());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

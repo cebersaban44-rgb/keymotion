@@ -1222,7 +1222,8 @@ pub struct BackgroundSettings {
     /// Windows starts the app (hidden) when the user signs in.
     pub start_with_windows: bool,
     /// The startup entry is there but Task Manager or Settings turned it
-    /// off (read only: setting `start_with_windows` turns it on again).
+    /// off. Sent back `false` with `start_with_windows`, it is turned on
+    /// again.
     #[serde(default)]
     pub start_turned_off: bool,
     /// Only Windows' startup settings can change it now (read only; the
@@ -1230,6 +1231,11 @@ pub struct BackgroundSettings {
     /// policy set).
     #[serde(default)]
     pub start_locked: bool,
+    /// Windows starts the app when the user signs in only to look for new
+    /// messages (look.rs): no window, some 10 seconds, and it ends. Off
+    /// while `start_with_windows` is on, which makes it unnecessary.
+    #[serde(default)]
+    pub look_at_sign_in: bool,
 }
 
 /// Windows' own pages the app opens.
@@ -1424,7 +1430,7 @@ impl Default for TrayTexts {
             game_minutes: s("{min} min"),
             game_less: s("under 1 min"),
             auto_profile: s("Switch by app"),
-            notice_ready_title: s("Keymotion {version} is ready"),
+            notice_ready_title: s("A new version of Keymotion is out: {version}"),
             notice_ready_body: s("Installing it closes the app and opens it again in a few seconds."),
             notice_install: s("Update now"),
             notice_later: s("Later"),

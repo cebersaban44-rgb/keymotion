@@ -31,6 +31,7 @@ mod lighting;
 mod live;
 mod logging;
 mod lol;
+mod look;
 mod messages;
 pub mod migrate;
 mod music;
@@ -1141,6 +1142,8 @@ fn inbox_settings(
 ) -> messages::InboxSettings {
     let settings = inbox.set_settings(settings, now_ms());
     messages::announce(&app, inbox.state(now_ms()).1);
+    // The icon's dot follows the settings also where no count changes.
+    tray::refresh(&app);
     settings
 }
 
@@ -2611,8 +2614,9 @@ pub fn run() {
         tracing::warn!(identifier = %context.config().identifier, "keyboard simulator: no real keyboard is reached");
     }
     // The GitHub copy steps aside for an installed Store copy; a second
-    // start with Windows ends here. Not with the simulator.
-    if !simulated && (handoff::before_start() || handoff::news_off_while_closed()) {
+    // start with Windows ends here, and so does a look for new messages at
+    // sign-in. Not with the simulator.
+    if !simulated && (handoff::before_start() || handoff::news_off_while_closed() || look::run()) {
         return;
     }
 

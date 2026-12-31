@@ -412,6 +412,9 @@ struct Inner {
     open: Option<InboxOpen>,
     /// Tags of notifications about messages gone meanwhile.
     gone_tags: Vec<String>,
+    /// The app looks for new versions by itself, and tells them itself
+    /// (updates.rs). Not the Store's copy, nor with Updates on Off.
+    looks_for_updates: bool,
 }
 
 impl Inner {
@@ -436,6 +439,9 @@ impl Inner {
             InboxKind::Support if asked_for() => Some(Kind::Support),
             InboxKind::Survey if asked_for() => Some(Kind::Question),
             InboxKind::Survey => Some(Kind::Survey),
+            // "A new version is out": the app looks for it at once and tells
+            // it itself, with its button; not twice.
+            InboxKind::News if self.looks_for_updates && offers_update(item) => None,
             InboxKind::News => Some(Kind::News),
             InboxKind::Invite => Some(Kind::Invite),
             InboxKind::Support | InboxKind::Other => None,
@@ -461,6 +467,9 @@ pub struct Change {
     pub payload: InboxChanged,
     /// The count or the newest item changed: the UI and the tray hear it.
     pub tell: bool,
+    /// A message that just arrived says there is a new version: this copy
+    /// looks for it now rather than at the day's look.
+    pub update: bool,
 }
 
 /// A message to tell as a Windows notification (notices.rs decides when).
@@ -580,6 +589,21 @@ fn reply_item(r: &ReplyRecord, local: &Local, lang: &str) -> InboxItem {
     }
 }
 
+/// Sent to everyone (an announcement, a survey, an invitation), not to who
+/// asked about a keyboard: what [`InboxSettings::news_notice`] is about.
+fn for_everyone(m: &Message) -> bool {
+    match m.kind {
+        InboxKind::News | InboxKind::Invite => true,
+        InboxKind::Survey => m.target.as_ref().is_none_or(|t| t.requested.is_empty()),
+        _ => false,
+    }
+}
+
+/// A message with an "Update" button.
+fn offers_update(item: &InboxItem) -> bool {
+    item.actions.iter().any(|a| a.action == "update")
+}
+
 /// The one of `items` the corner card shows first: an important notice, else
 /// the newest.
 fn card_of<'a>(items: impl Iterator<Item = &'a InboxItem>) -> Option<&'a InboxItem> {
@@ -672,6 +696,7 @@ impl Inbox {
                 arriving: true,
                 open: None,
                 gone_tags: Vec::new(),
+                looks_for_updates: channel != "store",
             }),
         }
     }
@@ -790,11 +815,12 @@ impl Inbox {
         }
         let unread = items.iter().filter(|i| !i.read).count() as u32;
         let fresh = first.iter().map(|(i, _)| *i).filter(|i| arrivals && !i.read);
+        let update = inner.looks_for_updates && fresh.clone().any(offers_update);
         let newest = card_of(fresh);
         let tell = inner.told_unread != Some(unread) || newest.is_some();
         inner.told_unread = Some(unread);
         let payload = InboxChanged { unread, newest: newest.map(InboxNewest::of) };
-        (items, Change { payload, tell })
+        (items, Change { payload, tell, update })
     }
 
     /// Check what arrived (the list, replies, a keyboard seen): the change
@@ -900,13 +926,22 @@ impl Inbox {
         }
     }
 
-    /// The tags of notifications whose messages are all read or gone, each
+    /// The app looks for new versions by itself, or not (updates.rs).
+    pub fn set_looks_for_updates(&self, looks: bool) {
+        self.lock().looks_for_updates = looks;
+    }
+
+    /// The tags of notifications whose messages are all read, gone or not
+    /// shown any more (expired, or for another version of the app), each
     /// told once.
-    pub fn notices_done(&self) -> Vec<String> {
+    pub fn notices_done(&self, now_ms: f64) -> Vec<String> {
         let mut inner = self.lock();
         let mut done = std::mem::take(&mut inner.gone_tags);
-        let open: Vec<String> =
-            inner.stored.local.values().filter(|l| !l.read).filter_map(|l| l.notice_tag.clone()).collect();
+        if inner.stored.local.values().all(|l| l.notice_tag.is_none()) {
+            return done;
+        }
+        let unread: Vec<String> = self.items(&inner, now_ms).into_iter().filter(|i| !i.read).map(|i| i.id).collect();
+        let open: Vec<String> = unread.iter().filter_map(|id| inner.stored.local.get(id)?.notice_tag.clone()).collect();
         let mut changed = false;
         for l in inner.stored.local.values_mut() {
             if let Some(tag) = l.notice_tag.take_if(|t| !open.contains(t)) {
@@ -1008,11 +1043,10 @@ impl Inbox {
     pub fn quiet_news(&self, id: &str, tag: &str, now_ms: f64) -> bool {
         let mut inner = self.lock();
         let told = inner.stored.local.get(id).is_some_and(|l| l.notice_tag.as_deref() == Some(tag));
-        let news = told
-            && self
-                .items(&inner, now_ms)
-                .iter()
-                .any(|i| i.id == id && inner.notice_kind(i).is_some_and(Kind::announcement));
+        // In the list, not among what is shown: "a new version is out" isn't
+        // any more once the Store has updated this copy, but its
+        // notification may still be there.
+        let news = told && inner.doc.iter().flat_map(|d| &d.messages).any(|m| m.id == id && for_everyone(m));
         let settings = inner.stored.settings;
         if !news || settings.news_notice != Some(true) {
             return false;
@@ -1322,14 +1356,19 @@ pub fn open_inbox(app: &AppHandle, id: Option<&str>) {
     let _ = app.emit(EVENT_OPEN_PAGE, PAGE);
 }
 
-/// Tell the UI and the tray what changed, and the notifications that
-/// something may have come or been read.
+/// Tell the UI and the tray what changed, the updates that there is a new
+/// version, and the notifications that something may have come or been read.
 pub fn announce(app: &AppHandle, change: Change) {
     if change.tell {
         if let Err(e) = app.emit(EVENT_CHANGED, &change.payload) {
             tracing::warn!("inbox change not delivered: {e}");
         }
         crate::tray::refresh(app);
+    }
+    if change.update {
+        if let Some(updates) = app.try_state::<Arc<crate::updates::Updates>>() {
+            updates.look_soon();
+        }
     }
     crate::notices::nudge(app);
 }
@@ -1388,32 +1427,35 @@ impl Retry {
     }
 }
 
-/// Fetch the message list once. Whether it failed in a way worth trying
-/// again soon: offline, or the Worker failed (5xx). A reply too large, a
-/// list refused or none at all waits for the usual time.
-fn fetch(inbox: &Inbox) -> bool {
+/// The message list from the Worker, its signature not checked yet. `None`:
+/// none at all, or a reply that can't be one; the usual time is soon enough
+/// for the next. An error is worth trying again soon: offline, or the Worker
+/// failed (5xx).
+pub(crate) fn download() -> Result<Option<SignedText>, String> {
     match crate::usage::client::get_up_to("/v1/messages", MAX_LIST_REPLY) {
         Ok(r) if r.status == 200 => {
-            match serde_json::from_str::<SignedText>(&r.body) {
-                Ok(s) => {
-                    if let Err(e) = inbox.accept(&s.body, &s.sig) {
-                        tracing::warn!("inbox: message list refused: {e}");
-                    }
-                }
-                Err(e) => tracing::warn!("inbox: message list unreadable: {e}"),
+            Ok(serde_json::from_str(&r.body).map_err(|e| tracing::warn!("inbox: message list unreadable: {e}")).ok())
+        }
+        Ok(r) if r.status >= 500 => Err(format!("the Worker failed: {}", r.status)),
+        Ok(r) => {
+            tracing::debug!(status = r.status, "inbox: no message list");
+            Ok(None)
+        }
+        // Logged as a warning where it was refused.
+        Err(e) if e == crate::usage::client::TOO_LARGE => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Fetch the message list once. Whether it is worth trying again soon.
+fn fetch(inbox: &Inbox) -> bool {
+    match download() {
+        Ok(list) => {
+            if let Some(Err(e)) = list.map(|s| inbox.accept(&s.body, &s.sig)) {
+                tracing::warn!("inbox: message list refused: {e}");
             }
             false
         }
-        Ok(r) if r.status >= 500 => {
-            tracing::debug!(status = r.status, "inbox: message list not fetched, the Worker failed");
-            true
-        }
-        Ok(r) => {
-            tracing::debug!(status = r.status, "inbox: no message list");
-            false
-        }
-        // Logged as a warning where it was refused.
-        Err(e) if e == crate::usage::client::TOO_LARGE => false,
         Err(e) => {
             tracing::debug!("inbox: message list not fetched ({e})");
             true
