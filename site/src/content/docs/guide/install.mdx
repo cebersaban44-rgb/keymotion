@@ -52,6 +52,14 @@ The Store copy is signed by Microsoft, so no warning appears. The Store also upd
 
 The release notes on that page also give the file's SHA-256 checksum, if you want to check your download.
 
+If you use winget, Windows' package manager, this command in Terminal downloads the same installer from GitHub, checks it and installs it:
+
+```powershell wrap
+winget install Keymotion.Keymotion
+```
+
+A new version can come to winget a little later than to GitHub. Keymotion's own updates work the same either way.
+
 ## If Windows says it protected your PC
 
 The GitHub installer is not code-signed yet, so Windows can't tell who published it. When you open it, Windows may show a blue window titled **Windows protected your PC**.
