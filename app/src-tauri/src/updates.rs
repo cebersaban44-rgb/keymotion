@@ -883,11 +883,18 @@ impl Updates {
         self.change(|s| s.told(version, now_ms()));
     }
 
+    /// The new version there is to install, if any.
+    pub fn offered(&self) -> Option<String> {
+        match self.status() {
+            UpdateStatus::Available { version, .. } | UpdateStatus::Ready { version, .. } => Some(version),
+            _ => None,
+        }
+    }
+
     /// The address of "Update now" on a notification, while there is an
     /// update to install.
     pub fn install_address(&self) -> Option<String> {
-        matches!(self.status(), UpdateStatus::Available { .. } | UpdateStatus::Ready { .. })
-            .then(|| format!("{ADDRESS_UPDATE}/install?t={}", self.token))
+        self.offered().map(|_| format!("{ADDRESS_UPDATE}/install?t={}", self.token))
     }
 
     // ------------------------------------------------------------- install

@@ -862,6 +862,12 @@ fn usage_card_shown(usage: State<'_, Arc<usage::Usage>>) {
     usage.card_shown();
 }
 
+/// "No" to the question asked again: what was agreed before stays.
+#[tauri::command]
+fn usage_keep(usage: State<'_, Arc<usage::Usage>>) {
+    usage.keep_as_it_was();
+}
+
 /// The last events sent, newest first ("Show what was sent").
 #[tauri::command]
 fn usage_sent(usage: State<'_, Arc<usage::Usage>>) -> Vec<usage::Sent> {
@@ -2830,6 +2836,7 @@ pub fn run() {
             usage_status,
             usage_set_choice,
             usage_card_shown,
+            usage_keep,
             usage_sent,
             usage_note,
             report_send,

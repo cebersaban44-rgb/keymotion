@@ -291,6 +291,15 @@ impl Tally {
         }
     }
 
+    /// Drop what the first wording of the question and the card didn't name
+    /// (consent.rs [`WORDING`](super::consent::WORDING)): until the user has
+    /// agreed to the new one, it isn't counted.
+    pub fn keep_to_the_first_wording(&mut self) {
+        self.updates.clear();
+        self.notices.clear();
+        self.runs.clear();
+    }
+
     pub fn note_update(&mut self, note: UpdateNote) {
         self.updates.insert(note.value().into());
     }

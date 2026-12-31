@@ -43,10 +43,11 @@ function useReady(): boolean {
   return ready;
 }
 
-/** The question (the EU and its neighbours), once. */
+/** The question (the EU and its neighbours), once; and once more when more is
+ *  counted than it said, where "No" keeps what was agreed before. */
 export function UsageConsent() {
   const t = useT();
-  const { status, load, setChoice } = useUsage();
+  const { status, load, setChoice, keep } = useUsage();
   const ready = useReady();
   useEffect(() => {
     load().catch(console.error);
@@ -54,21 +55,23 @@ export function UsageConsent() {
   const prompt = ready ? status?.prompt : "none";
   // The page goes out of reach only once the question shows, and focus
   // starts on the question itself: neither answer is pre-selected.
-  useHoldPage(prompt === "ask");
-  useReturnFocus(prompt === "ask");
+  const again = prompt === "askAgain";
+  const asks = prompt === "ask" || again;
+  useHoldPage(asks);
+  useReturnFocus(asks);
   const focusBox = useFocusOnMount<HTMLDivElement>();
 
   return (
     <>
       <AnimatePresence>
-        {prompt === "ask" && (
+        {asks && (
           <motion.div
             className="dlg-smoke fixed inset-0 z-50 flex items-center justify-center p-6"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
-            data-usage-ask
+            data-usage-ask={again ? "again" : "first"}
           >
             <motion.div
               role="dialog"
@@ -91,7 +94,7 @@ export function UsageConsent() {
                   {t("usage.ask.body1")}
                 </p>
                 <p id="usage-body2" className="text-ink-2">
-                  {t("usage.ask.body2")}
+                  {t(again ? "usage.again.body" : "usage.ask.body2")}
                 </p>
                 <div>
                   <WhatIsSent />
@@ -102,8 +105,8 @@ export function UsageConsent() {
                 <button type="button" className="btn-secondary flex-1 justify-center" onClick={() => setChoice("on").catch((e) => unplacedError(e, t))}>
                   {t("usage.ask.yes")}
                 </button>
-                <button type="button" className="btn-secondary flex-1 justify-center" onClick={() => setChoice("off").catch((e) => unplacedError(e, t))}>
-                  {t("usage.ask.no")}
+                <button type="button" className="btn-secondary flex-1 justify-center" onClick={() => (again ? keep() : setChoice("off")).catch((e) => unplacedError(e, t))}>
+                  {t(again ? "usage.again.no" : "usage.ask.no")}
                 </button>
               </div>
             </motion.div>
@@ -196,7 +199,8 @@ export function UsageRows() {
           {copied ? t("settings.device.copied") : t("settings.device.copy")}
         </button>
       </Row>
-      <Row label={t("settings.usage")} hint={[t("settings.usage.hint"), last].filter(Boolean).join(" ")}>
+      {/* On by an earlier wording: the line says what that one covered. */}
+      <Row label={t("settings.usage")} hint={[t(status.allowed && !status.countsAll ? "settings.usage.hint.before" : "settings.usage.hint"), last].filter(Boolean).join(" ")}>
         <Toggle
           state
           label={t("settings.usage")}

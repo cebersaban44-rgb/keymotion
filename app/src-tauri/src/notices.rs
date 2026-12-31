@@ -217,6 +217,17 @@ struct Past {
     /// An update installed and not told yet: the app may have been closed
     /// first.
     installed: Option<Installed>,
+    /// The last notification about a version that wasn't clicked yet.
+    told: Option<ToldVersion>,
+}
+
+/// A notification offered this version, or said it is needed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ToldVersion {
+    version: String,
+    /// "No longer supported": `version` is the lowest that is.
+    required: bool,
 }
 
 impl Past {
@@ -262,6 +273,15 @@ impl Past {
         if let Some(slot) = self.waits_of(kind) {
             *slot = None;
         }
+    }
+
+    /// What a click on a version's address was about: only what the last
+    /// notification told, while it holds (`needed`, the lowest version
+    /// supported; `offered`, the new one). An address can come from anywhere.
+    fn clicked(&mut self, needed: Option<&str>, offered: Option<&str>) -> Option<Kind> {
+        let told = self.told.take()?;
+        let (kind, now) = if told.required { (Kind::Required, needed) } else { (Kind::Update, offered) };
+        (now == Some(told.version.as_str())).then_some(kind)
     }
 
     /// The update to tell about, while `current` is what was installed and it
@@ -401,11 +421,14 @@ pub fn nudge(app: &AppHandle) {
 pub fn clicked(app: &AppHandle, link: &Link) {
     let about = match link {
         Link::Inbox { id } => app.try_state::<Arc<Inbox>>().and_then(|i| i.told_as(id.as_deref(), crate::now_ms())),
-        Link::Update | Link::Install { .. } if crate::remote::update_needed(env!("CARGO_PKG_VERSION")).is_some() => {
-            Some(Kind::Required.name())
-        }
         Link::Update | Link::Install { .. } => {
-            app.try_state::<Arc<Updates>>().filter(|u| u.install_address().is_some()).map(|_| Kind::Update.name())
+            let needed = crate::remote::update_needed(env!("CARGO_PKG_VERSION"));
+            let offered = app.try_state::<Arc<Updates>>().and_then(|u| u.offered());
+            let mut kind = None;
+            if let Some(n) = app.try_state::<Arc<Notices>>() {
+                n.change(|p| kind = p.clicked(needed.as_deref(), offered.as_deref()));
+            }
+            kind.map(Kind::name)
         }
         Link::Open | Link::Background => None,
     };
@@ -544,7 +567,17 @@ impl Notices {
                     };
                     let note = if quiet { NoticeNote::Quiet(about) } else { NoticeNote::Shown(about) };
                     crate::usage::record(|t| t.note_notice(note));
-                    self.change(|p| p.note(kind, now));
+                    let told = match &w {
+                        Waiting::Required(v) => Some(ToldVersion { version: v.clone(), required: true }),
+                        Waiting::Update(v) => Some(ToldVersion { version: v.clone(), required: false }),
+                        _ => None,
+                    };
+                    self.change(|p| {
+                        p.note(kind, now);
+                        if told.is_some() {
+                            p.told = told;
+                        }
+                    });
                 }
                 Some(Err(e)) => {
                     tracing::warn!(?kind, "notification not shown: {e}");
@@ -830,6 +863,22 @@ mod tests {
         assert_eq!(past.installed("1.4.4", NOW + 8.0 * DAY_MS), None, "no news any more");
         past.note(Kind::Updated, NOW + DAY_MS);
         assert_eq!(past.installed("1.4.4", NOW + DAY_MS), None, "told once");
+    }
+
+    #[test]
+    fn a_click_counts_only_for_a_version_that_was_told() {
+        let told = |version: &str, required| Past {
+            told: Some(ToldVersion { version: version.into(), required }),
+            ..Past::default()
+        };
+        assert_eq!(Past::default().clicked(Some("1.5.0"), Some("1.4.4")), None, "nothing was told");
+        let mut past = told("1.4.4", false);
+        assert_eq!(past.clicked(None, Some("1.4.4")), Some(Kind::Update));
+        assert_eq!(past.clicked(None, Some("1.4.4")), None, "once for each notification");
+        assert_eq!(told("1.4.4", false).clicked(None, Some("1.4.5")), None, "another version now");
+        assert_eq!(told("1.4.4", false).clicked(None, None), None, "withdrawn or installed");
+        assert_eq!(told("1.5.0", true).clicked(Some("1.5.0"), Some("1.5.1")), Some(Kind::Required));
+        assert_eq!(told("1.4.4", false).clicked(Some("1.5.0"), Some("1.4.4")), Some(Kind::Update));
     }
 
     #[test]
