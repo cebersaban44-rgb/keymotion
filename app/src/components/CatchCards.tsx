@@ -1,9 +1,10 @@
-// Card A (plan Konu 3.1): a keyboard Keymotion doesn't know yet, on the
-// Welcome page. Nothing is written to it. It says what Keymotion can tell
-// without asking the keyboard anything: its name, the name AJAZZ's own list
-// gives it (the recognition table, Konu 3.5), that it may be another
-// brand's, that a receiver needs the cable instead. A keyboard built like
-// AJAZZ's newer ones can have its identity read, only when the user asks
+// Card A (plan Konu 3.1): a keyboard on the cable that Keymotion doesn't
+// know yet, on the Welcome page (one over Bluetooth and a 2.4 GHz receiver
+// need the cable first: ConnectGuide.tsx). Nothing is written to it. It says
+// what Keymotion can tell without asking the keyboard anything: its name,
+// the name AJAZZ's own list gives it (the recognition table, Konu 3.5), that
+// it may be another brand's. A keyboard built like AJAZZ's newer ones can
+// have its identity read, only when the user asks
 // ("Read its identity": one read, nothing changes on it, Konu 3.4); what it
 // said goes with the details, in plain words here and in full in the
 // report. "Send details" opens the report window; "Not now" puts the card
@@ -19,14 +20,17 @@ import { useReport } from "../lib/report";
 import { useFocusOnMount } from "../lib/focus";
 import { ChooseButton, chooseLine } from "./ChooseKeyboard";
 
-/** The report window for a keyboard Keymotion doesn't know. */
+/** The report window for a keyboard Keymotion doesn't know. A receiver's
+ *  name says nothing about its keyboard: the window asks for the model. */
 export function sendUnknownDetails(k: UnsupportedKeyboard, reportKind: "unsupported" | "firmware" = "unsupported", firmware?: string | null) {
+  const askModel = k.receiver || !k.name;
   useReport.getState().openReport({
     kind: "keyboard",
     reportKind,
     title: `[Keyboard] ${k.name ?? k.id}${firmware ? ` (firmware ${firmware})` : ""}`,
     keyboardId: k.id,
-    model: k.name ?? undefined,
+    model: askModel ? undefined : k.name!,
+    askModel,
     fingerprint: k.fingerprint,
   });
 }
@@ -63,8 +67,6 @@ function Identity({ k }: { k: UnsupportedKeyboard }) {
 export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
   const t = useT();
   const away = useCatch((s) => s.dismissed.includes(k.fingerprint));
-  // Over Bluetooth even one Keymotion knows says only its name.
-  const bluetooth = k.id.endsWith(":bluetooth");
   // "Not now" was answered, until the page is left. The line takes focus
   // from the button that went away.
   const [after, setAfter] = useState(false);
@@ -84,22 +86,15 @@ export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
           <Keyboard size={19} aria-hidden />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-[12px] text-ink-3">{t(bluetooth ? "catch.bt.title" : "catch.a.title")}</span>
+          <span className="text-[12px] text-ink-3">{t("catch.a.title")}</span>
           <span className="text-[15px] font-semibold">{k.name ?? t("unsupported.unnamed")}</span>
-          {/* A receiver: Keymotion works with the keyboard on its cable. */}
-          {k.receiver && (
-            <p className="text-[13px] text-ink-2" data-unsupported-receiver>
-              {t("unsupported.receiver")}
-            </p>
-          )}
-          {/* A receiver's details don't tell which keyboard it belongs to. */}
-          {!k.receiver && <p className="text-[13px] text-ink-2">{t(bluetooth ? "catch.bt.body" : "catch.a.body")}</p>}
+          <p className="text-[13px] text-ink-2">{t("catch.a.body")}</p>
           {k.ajazzName && (
             <p className="text-[13px]" data-ajazz-name>
               {t("catch.a.ajazz", { name: k.ajazzName })}
             </p>
           )}
-          {!k.ajazz && !k.receiver && !bluetooth && (
+          {!k.ajazz && (
             <p className="text-[13px] text-ink-2" data-other-brand>
               {t("catch.a.other")}
             </p>
@@ -113,7 +108,7 @@ export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
         <button
           type="button"
           onClick={() => sendUnknownDetails(k)}
-          className={k.receiver || bluetooth ? "btn-subtle" : k.choices.length > 0 ? "btn-secondary" : "btn-primary"}
+          className={k.choices.length > 0 ? "btn-secondary" : "btn-primary"}
           data-catch-send
         >
           {t("catch.send")}

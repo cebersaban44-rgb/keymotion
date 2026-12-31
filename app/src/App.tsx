@@ -29,10 +29,12 @@ import {
 } from "./lib/ipc";
 import { follow } from "./lib/follow";
 import { useGuideFollow } from "./lib/aaGuide";
+import { cardsBack } from "./lib/catchCards";
+import { unknownOnCable } from "./lib/connectRules";
 import { isFamily } from "./lib/aaGuideRules";
 import { lacks } from "./lib/features";
 import { LackNote } from "./components/LackNote";
-import { useUnsupported } from "./lib/report";
+import { useUnsupported, useUnsupportedFollow } from "./lib/report";
 import { useUnsaved } from "./lib/unsaved";
 import { connectionKey, modelNames, tNow, useT, type MessageKey } from "./lib/i18n";
 import { useKeymap } from "./lib/keymap";
@@ -225,11 +227,12 @@ function useTray() {
   const setPage = useApp((s) => s.setPage);
   // A keyboard Keymotion can't drive yet (an AK980 PRO on an AJAZZ firmware
   // it doesn't know, or another model): the menu says why no keyboard shows.
-  // Only 2.4 GHz receivers: to connect the keyboard's cable.
+  // Only 2.4 GHz receivers, or a keyboard over Bluetooth: to connect the
+  // keyboard's cable.
   const unsupported = useUnsupported();
   const newFirmware = unsupported.newFirmware.length > 0;
   const otherKeyboard = unsupported.list.length > 0;
-  const receiverOnly = otherKeyboard && unsupported.list.every((k) => k.receiver);
+  const needsCable = otherKeyboard && !unsupported.list.some(unknownOnCable);
   useEffect(() => {
     // Templates go as they are: the backend fills in {min}, {n}, ….
     setTrayTexts({
@@ -238,7 +241,7 @@ function useTray() {
       noKeyboard: tNow(
         newFirmware
           ? "newfw.tray"
-          : receiverOnly
+          : needsCable
             ? "unsupported.receiver.sub"
             : otherKeyboard
               ? "unsupported.tray"
@@ -298,7 +301,7 @@ function useTray() {
       // "Inbox"; the backend adds the unread count in brackets.
       inbox: tNow("nav.inbox"),
     }).catch(console.error);
-  }, [locale, newFirmware, otherKeyboard, receiverOnly]);
+  }, [locale, newFirmware, otherKeyboard, needsCable]);
   useEffect(() => {
     let alive = true;
     const offs: (() => void)[] = [];
@@ -365,6 +368,7 @@ const LOCKED_PAGE: Partial<Record<PageId, { title: MessageKey; desc: MessageKey 
 function DeviceLocked({ page, kb }: { page: PageId; kb?: KeyboardInfo }) {
   const t = useT();
   const setPage = useApp((s) => s.setPage);
+  const unsupported = useUnsupported();
   const info = LOCKED_PAGE[page];
   return (
     <div className="flex flex-col gap-6" data-locked={page}>
@@ -383,7 +387,15 @@ function DeviceLocked({ page, kb }: { page: PageId; kb?: KeyboardInfo }) {
       ) : (
         <div className="rows">
           <Row icon={Lock} title={t("locked.title")} desc={t("locked.body")}>
-            <button type="button" onClick={() => setPage("overview")} className="btn-secondary">
+            <button
+              type="button"
+              onClick={() => {
+                // The steps are on a card that may have been put away.
+                cardsBack(unsupported.list.map((k) => k.fingerprint));
+                setPage("overview");
+              }}
+              className="btn-secondary"
+            >
               {t("locked.steps")}
             </button>
           </Row>
@@ -398,6 +410,7 @@ export default function App() {
   useThemeSync();
   useKeyboardRecords();
   useLiveScreen();
+  useUnsupportedFollow();
   useTray();
   useGuideFollow();
   const guard = useCloseGuard();
