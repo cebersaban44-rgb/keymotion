@@ -1,4 +1,5 @@
-//! Report lengths from a HID report descriptor.
+//! Report lengths from a HID report descriptor, and the last key code its
+//! reports carry ([`array_top`]).
 //!
 //! A channel takes output reports no longer than its collection declares:
 //! [`crate::hid::Hid::open`] sets each channel's output limit from its
@@ -14,6 +15,35 @@ pub struct ReportShape {
     pub has_report_ids: bool,
 }
 
+/// One short item: its type (0 main, 1 global, 2 local), tag and data.
+struct ShortItem {
+    kind: u8,
+    tag: u8,
+    value: u32,
+}
+
+/// The short items of a report descriptor, in order. Long items are
+/// skipped; a truncated item ends the list.
+fn short_items(desc: &[u8]) -> impl Iterator<Item = ShortItem> + '_ {
+    let mut i = 0;
+    std::iter::from_fn(move || loop {
+        let prefix = *desc.get(i)?;
+        if prefix == 0xFE {
+            // Long item: size byte, tag byte, data.
+            i += 3 + desc.get(i + 1).copied().unwrap_or(0) as usize;
+            continue;
+        }
+        let len = match prefix & 0x03 {
+            3 => 4,
+            n => n as usize,
+        };
+        let data = desc.get(i + 1..i + 1 + len)?;
+        let value = data.iter().rev().fold(0u32, |v, b| (v << 8) | u32::from(*b));
+        i += 1 + len;
+        break Some(ShortItem { kind: (prefix >> 2) & 0x03, tag: prefix >> 4, value });
+    })
+}
+
 /// Read the report lengths from a HID report descriptor. Unknown or long
 /// items are skipped; a truncated descriptor yields what was read so far.
 /// With report IDs the lengths are the sums over all reports.
@@ -26,25 +56,11 @@ pub fn report_shape(desc: &[u8]) -> ReportShape {
     let (mut g, mut stack) = (Globals::default(), Vec::new());
     let mut bits = [0u64; 3]; // input, output, feature
     let mut has_report_ids = false;
-    let mut i = 0;
-    while i < desc.len() {
-        let prefix = desc[i];
-        if prefix == 0xFE {
-            // Long item: size byte, tag byte, data.
-            let len = desc.get(i + 1).copied().unwrap_or(0) as usize;
-            i += 3 + len;
-            continue;
-        }
-        let len = match prefix & 0x03 {
-            3 => 4,
-            n => n as usize,
-        };
-        let Some(data) = desc.get(i + 1..i + 1 + len) else { break };
-        let value = data.iter().rev().fold(0u32, |v, b| (v << 8) | u32::from(*b));
-        match (prefix >> 2) & 0x03 {
+    for ShortItem { kind, tag, value } in short_items(desc) {
+        match kind {
             // Main items.
             0 => {
-                let slot = match prefix >> 4 {
+                let slot = match tag {
                     0x8 => Some(0),
                     0x9 => Some(1),
                     0xB => Some(2),
@@ -55,7 +71,7 @@ pub fn report_shape(desc: &[u8]) -> ReportShape {
                 }
             }
             // Global items.
-            1 => match prefix >> 4 {
+            1 => match tag {
                 0x7 => g.size = value,
                 0x8 => has_report_ids = true,
                 0x9 => g.count = value,
@@ -65,10 +81,41 @@ pub fn report_shape(desc: &[u8]) -> ReportShape {
             },
             _ => {}
         }
-        i += 1 + len;
     }
     let bytes = |b: u64| b.div_ceil(8) as usize;
     ReportShape { input: bytes(bits[0]), output: bytes(bits[1]), feature: bytes(bits[2]), has_report_ids }
+}
+
+/// The last usage of `page` that an input array of this collection carries:
+/// Windows drops a code past it. `None` when it has no such array.
+///
+/// Only arrays count (reports that name the pressed keys), not bitmaps (one
+/// bit per key). SONiX's keyboards declare both: ordinary keys travel in the
+/// array, and the bitmap, up to 0x77 on all of them, says nothing. On the
+/// AK980 PRO (firmware 1.06) F13 (0x68) is in the bitmap's range but past
+/// its array's end, 0x65, and was measured not to arrive.
+pub fn array_top(desc: &[u8], page: u16) -> Option<u16> {
+    let (mut current, mut stack) = (0, Vec::new());
+    let (mut top, mut usage): (Option<u16>, Option<u16>) = (None, None);
+    for ShortItem { kind, tag, value } in short_items(desc) {
+        match (kind, tag) {
+            (0, _) => {
+                // An input that carries data (bit 0) as an array (bit 1).
+                if tag == 0x8 && value & 0x03 == 0 && current == u32::from(page) {
+                    top = top.max(usage);
+                }
+                // Usages belong to the next main item only.
+                usage = None;
+            }
+            (1, 0x0) => current = value,
+            (1, 0xA) => stack.push(current),
+            (1, 0xB) => current = stack.pop().unwrap_or_default(),
+            // One usage, or the end of a range of them.
+            (2, 0x0 | 0x2) => usage = usage.max(u16::try_from(value).ok()),
+            _ => {}
+        }
+    }
+    top
 }
 
 /// The longest output report a channel with this descriptor sends, report
@@ -97,6 +144,58 @@ mod tests {
         let pushed = hex("75 08 95 40 a4 75 01 95 08 81 02 b4 b1 02");
         let s = report_shape(&pushed);
         assert_eq!((s.input, s.feature), (1, 64));
+    }
+
+    // From owners' "Request support" reports, as Windows rebuilds them.
+    /// The key array of the AK980 PRO on firmware 3.01 (issue #154): it ends
+    /// at 0x65, as measured on firmware 1.06.
+    const KEYS_65: &str = "05 01 09 06 A1 01 05 07 19 E0 29 E7 15 00 25 01 75 01 95 08 81 02 75 08 95 01 81 03 19 00 \
+                           29 65 15 00 26 FF 00 75 08 95 06 81 00 05 08 19 01 29 05 15 00 25 01 75 01 95 05 91 02 75 \
+                           03 95 01 91 03 C0";
+    /// The AULA F75 Max's: it ends at 0xFF.
+    const KEYS_FF: &str = "05 01 09 06 A1 01 05 07 19 E0 29 E7 15 00 25 01 75 01 95 08 81 02 75 08 95 01 81 03 19 00 \
+                           29 FF 15 00 26 FF 00 75 08 95 06 81 00 05 08 19 01 29 05 15 00 25 01 75 01 95 05 91 02 75 \
+                           03 95 01 91 03 C0";
+    /// The EPOMAKER TH99's: five keys and a byte of the maker's own.
+    const KEYS_TH99: &str = "05 01 09 06 A1 01 05 07 19 E0 29 E7 15 00 25 01 75 01 95 08 81 02 75 08 95 01 81 03 19 \
+                             00 29 FF 15 00 26 FF 00 75 08 95 05 81 00 05 FF 09 03 15 00 26 FF 00 75 08 95 01 81 02 \
+                             05 08 19 01 29 05 15 00 25 01 75 01 95 05 91 02 75 03 95 01 91 03 C0";
+    /// An AK820 MAX receiver's (firmware 1.13), with a report ID.
+    const KEYS_WITH_ID: &str = "05 01 09 06 A1 01 85 01 05 07 19 E0 29 E7 15 00 25 01 75 01 95 08 81 02 75 08 95 01 \
+                                81 03 19 00 29 65 15 00 25 65 75 08 95 06 81 00 05 08 19 01 29 05 15 00 25 01 75 01 \
+                                95 05 91 02 75 03 95 01 91 03 C0";
+    /// The bitmap all of them have too.
+    const BITMAP: &str = "05 01 09 06 A1 01 85 01 05 07 19 00 29 77 15 00 25 01 75 01 95 78 81 02 C0";
+    /// Their media keys.
+    const MEDIA: &str = "05 0C 09 01 A1 01 85 03 19 00 2A 3C 03 15 00 26 3C 03 75 10 95 01 81 00 C0";
+
+    #[test]
+    fn the_last_key_code_is_the_arrays_not_the_bitmaps() {
+        let keys = |d: &str| array_top(&hex(d), 0x07);
+        assert_eq!(keys(KEYS_65), Some(0x65));
+        assert_eq!(keys(KEYS_FF), Some(0xFF));
+        assert_eq!(keys(KEYS_TH99), Some(0xFF));
+        assert_eq!(keys(KEYS_WITH_ID), Some(0x65));
+        assert_eq!(keys(BITMAP), None, "F13 is in its range, but does not travel in it");
+        assert_eq!(array_top(&hex(MEDIA), 0x0C), Some(0x33C));
+        // Another page's codes are not this one's.
+        assert_eq!(keys(MEDIA), None);
+        assert_eq!(array_top(&hex(KEYS_65), 0x0C), None);
+        assert_eq!(array_top(&hex(KEYS_65), 0x08), None, "its lights are outputs");
+    }
+
+    #[test]
+    fn the_last_code_of_odd_descriptors() {
+        let keys = |d: &str| array_top(&hex(d), 0x07);
+        assert_eq!(keys(""), None);
+        assert_eq!(keys("05 07 19 00 29"), None, "cut short");
+        assert_eq!(keys("05 07 19 00 29 65 75 08 95 06"), None, "no input item");
+        // Usages named one by one; those of an earlier item do not count.
+        assert_eq!(keys("05 07 09 A4 81 02 09 04 09 65 09 1D 81 00"), Some(0x65));
+        // The page comes back with Pop.
+        assert_eq!(keys("05 07 a4 05 0c b4 19 00 29 73 81 00"), Some(0x73));
+        // The longest of two arrays; a constant one is padding.
+        assert_eq!(keys("05 07 19 00 29 65 81 00 19 00 29 73 81 00 19 00 29 ff 81 01"), Some(0x73));
     }
 
     #[test]

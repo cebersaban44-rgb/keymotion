@@ -16,6 +16,7 @@ import { KeyboardNotices } from "../components/KeyboardNotices";
 import { aaStatusOf, useWriteBlock } from "../lib/aa";
 import { getKeymapCatalog } from "../lib/ipc";
 import { useAgo, useT, type MessageKey } from "../lib/i18n";
+import { F13, farKey, reachNote, type ReachNote } from "../lib/keyReach";
 import { FN_USAGE, normalize, sameAction, usageAction, useKeymap, type LayerMap } from "../lib/keymap";
 import { actionShort, actionText, MEDIA_ICONS, MOD_TOGGLES, usageShort, type MacroNames } from "../lib/keymapLabels";
 import { dirtySlots, useMacros } from "../lib/macros";
@@ -105,14 +106,11 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
             keyGeo={selectedKey}
             disabled={!loaded}
             support={kb.limits.keyActions}
-            // Measured on the AK980 PRO (Oturum B, Aşama 0b, 2026-12-12): the
-            // cable's keyboard report stops at 0x65, so F13–F24 reach Windows
-            // only over 2.4 GHz and Bluetooth.
-            wiredF13={kb.protocol === "sonix-ff13"}
+            f13={reachNote(kb, F13)}
             macros={kb.features.includes("macros")}
           />
           <div className="flex flex-col gap-5 @4xl:sticky @4xl:top-4">
-            <SelectedCard layer={layer} catalog={catalog} keyGeo={selectedKey} />
+            <SelectedCard kb={kb} layer={layer} catalog={catalog} keyGeo={selectedKey} />
             <LayerCard layer={layer} />
           </div>
         </div>
@@ -240,7 +238,7 @@ function Picker({
   keyGeo,
   disabled,
   support,
-  wiredF13,
+  f13,
   macros,
 }: {
   layer: KeymapLayer;
@@ -249,8 +247,8 @@ function Picker({
   disabled: boolean;
   /** The actions this keyboard takes besides the common ones. */
   support: KeyActionSupport;
-  /** F13–F24 do not reach Windows over this keyboard's cable. */
-  wiredF13: boolean;
+  /** Where F13–F24 don't reach Windows from this keyboard. */
+  f13: ReachNote | null;
   /** The keyboard holds macros a key can play. */
   macros: boolean;
 }) {
@@ -331,10 +329,10 @@ function Picker({
                 <div className="text-[12px] font-semibold text-ink-3">
                   {t(`km.group.${g}` as MessageKey)}
                 </div>
-                {g === "function" && wiredF13 && (
-                  <p className="flex items-center gap-1.5 text-[12px] text-ink-3" data-keymap-f13>
+                {g === "function" && f13 && (
+                  <p className="flex items-center gap-1.5 text-[12px] text-ink-3" data-keymap-f13={f13}>
                     <Info size={13} className="shrink-0" />
-                    {t("km.f13Wired")}
+                    {t(f13 === "only-wireless" ? "km.f13Wired" : "km.f13NotWired")}
                   </p>
                 )}
                 <div className="flex flex-wrap gap-1.5">
@@ -588,10 +586,12 @@ function MacroPicker({
 }
 
 function SelectedCard({
+  kb,
   layer,
   catalog,
   keyGeo,
 }: {
+  kb: KeyboardInfo;
   layer: KeymapLayer;
   catalog: KeymapCatalog | null;
   keyGeo: KeyGeo | null;
@@ -608,6 +608,8 @@ function SelectedCard({
   if (!keyGeo) return null;
   const locked = keyGeo.hid === FN_USAGE;
   const own = layer === "base" ? t("km.ownFunction") : t("km.fnDefault");
+  const far = farKey(action);
+  const note = far === null ? null : reachNote(kb, far);
   if (setElsewhere) {
     return (
       <section className="card flex flex-col gap-3 p-5" data-key-fixed>
@@ -638,6 +640,12 @@ function SelectedCard({
           {locked ? "Fn" : action ? actionText(action, catalog, t, names, layout) : own}
         </span>
       </div>
+      {far !== null && note && (
+        <p className="flex gap-2 rounded-lg border border-warn/30 bg-warn/10 p-3 text-[12.5px]" data-key-f13={note}>
+          <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />
+          {t(note === "only-wireless" ? "km.f13Key.wireless" : "km.f13Key", { key: `F${far - F13 + 13}` })}
+        </p>
+      )}
       {locked ? (
         <p className="flex gap-2 text-[12px] text-ink-2">
           <Lock size={14} className="mt-0.5 shrink-0" />
