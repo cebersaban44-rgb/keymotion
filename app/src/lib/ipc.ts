@@ -2022,8 +2022,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
   // `?mock=listed`: a keyboard with another screen (AULA F75 Max, 128×128;
   // `&panel=160x96` for another size; `&noscreen`: one without a screen;
   // `&magnetic`: magnetic switches; `&unlit`: no lights; `&unread`: Windows
-  // doesn't say how far its key codes go). `&board=<id>`: another one
-  // ([`withBoard`]).
+  // doesn't say how far its key codes go).
   if (mode === "listed") {
     const [width, height] = (new URLSearchParams(location.search).get("panel") ?? "128x128").split("x").map(Number) as [number, number];
     const query = new URLSearchParams(location.search);
