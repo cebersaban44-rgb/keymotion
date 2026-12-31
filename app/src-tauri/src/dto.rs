@@ -3204,7 +3204,7 @@ pub struct UpdateState {
     /// A newer version an earlier look found, not installed yet.
     pub waiting: Option<String>,
     /// A click on the update notification started the app: the page opens
-    /// the update dialog.
+    /// the update dialog. Told once, to the page's first question.
     pub asked: bool,
 }
 

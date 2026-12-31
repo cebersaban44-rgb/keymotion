@@ -49,6 +49,7 @@ use crate::settings;
 use serde::{Deserialize, Serialize};
 use std::hash::{BuildHasher, Hasher};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -159,9 +160,11 @@ impl Stored {
         self.mode.unwrap_or(if self.auto_check { UpdateMode::Notify } else { UpdateMode::Off })
     }
 
-    /// The version an earlier look found, while it is newer than `current`.
+    /// The version an earlier look found, while it is newer than `current`
+    /// (a test version only for another one: a normal version never sees
+    /// them).
     fn waiting(&self, current: &str) -> Option<&str> {
-        self.waiting.as_deref().filter(|v| newer(v, current))
+        self.waiting.as_deref().filter(|v| newer(v, current) && (!is_test(v) || is_test(current)))
     }
 
     /// Whether to tell the user about `version` now: not told yet, or told
@@ -179,6 +182,42 @@ impl Stored {
         self.notified = Some(version.to_string());
         self.notified_ms = Some(now_ms);
     }
+}
+
+/// A version with a pre-release part ("1.5.0-rc.2").
+fn is_test(version: &str) -> bool {
+    semver::Version::parse(version).is_ok_and(|v| !v.pre.is_empty())
+}
+
+/// What is shown before this run has asked: the version an earlier run
+/// found, unless the app doesn't look by itself (`looks`: this copy updates
+/// itself at all).
+fn start_status(stored: &Stored, current: &str, looks: bool) -> UpdateStatus {
+    match stored.waiting(current) {
+        Some(v) if looks && stored.mode() != UpdateMode::Off => available(v),
+        _ => UpdateStatus::Idle,
+    }
+}
+
+/// A version known by its number alone (its notes come with this run's look).
+fn available(version: &str) -> UpdateStatus {
+    UpdateStatus::Available { version: version.to_string(), notes: None, date_ms: None }
+}
+
+/// The page opens the update dialog at start: Windows started the app for a
+/// click on the notification, and there is an update to show. The updater
+/// starts the new version with the old one's arguments, so the address
+/// alone says nothing.
+fn asked<S: AsRef<str>>(args: &[S], status: &UpdateStatus) -> bool {
+    matches!(link(args), Some(Link::Update | Link::Install { .. })) && matches!(status, UpdateStatus::Available { .. })
+}
+
+/// Whether the worker asks now. `ask_again`: a version of an earlier run
+/// hasn't been asked about in this one. `failed`: looks failed in a row,
+/// and how long ago the last one was.
+fn wants_look(stored: &Stored, now_ms: f64, ask_again: bool, failed: Option<(u32, Duration)>) -> bool {
+    let wanted = due(stored, now_ms) || (ask_again && stored.mode() != UpdateMode::Off);
+    wanted && failed.is_none_or(|(n, ago)| ago >= retry_after(n))
 }
 
 /// How long to wait after `failures` looks in a row failed.
@@ -327,6 +366,11 @@ fn newest_manifest(releases_json: &str) -> Option<String> {
         .map(|(_, url)| url)
 }
 
+/// Something is under way that another look or install must not cross.
+fn is_busy(status: &UpdateStatus) -> bool {
+    matches!(status, UpdateStatus::Checking | UpdateStatus::Downloading { .. } | UpdateStatus::Installing { .. })
+}
+
 /// The status for an update found: ready once it is downloaded.
 fn found_status(update: &Update, ready: bool) -> UpdateStatus {
     let (version, notes) = (update.version.clone(), update.body.clone());
@@ -357,8 +401,10 @@ pub struct Updates {
     /// From the last run's note: start with the window hidden (`Some(true)`)
     /// or shown, whatever the command line says.
     start_hidden: Option<bool>,
-    /// Windows started the app for a click on the update notification.
-    asked: bool,
+    /// The page opens the update dialog when it first asks ([`asked`]).
+    asked: AtomicBool,
+    /// The "ready" notification is on its way.
+    telling: AtomicBool,
 }
 
 impl Updates {
@@ -378,29 +424,24 @@ impl Updates {
             stored.waiting = None;
         }
         let looks = !crate::simulated() && !crate::channel::store();
-        // Shown at once, before this run has asked: see `look`.
-        let status = match &stored.waiting {
-            Some(v) if looks && stored.mode() != UpdateMode::Off => {
-                UpdateStatus::Available { version: v.clone(), notes: None, date_ms: None }
-            }
-            _ => UpdateStatus::Idle,
-        };
+        let status = start_status(&stored, &current, looks);
         let args: Vec<String> = std::env::args().collect();
         let me = Arc::new(Self {
             app,
             dir,
-            stored: Mutex::new(stored.clone()),
-            status: Mutex::new(status),
+            stored: Mutex::new(stored),
             found: Mutex::new(None),
             ready: Mutex::new(None),
             task: Mutex::new(None),
             prefetch: Mutex::new(None),
             token,
             start_hidden: note.as_ref().map(|n| n.hidden),
-            asked: matches!(link(&args), Some(Link::Update | Link::Install { .. })),
+            asked: AtomicBool::new(asked(&args, &status)),
+            status: Mutex::new(status),
+            telling: AtomicBool::new(false),
         });
         if changed {
-            me.save(stored);
+            me.change(|_| {});
         }
         if updated {
             tracing::info!(version = %current, by_itself = note.as_ref().is_some_and(|n| n.by_itself), "updated");
@@ -439,9 +480,8 @@ impl Updates {
             let mut ask_again = worker.stored().waiting.is_some();
             let mut failed: Option<(u32, Instant)> = None;
             loop {
-                let stored = worker.stored();
-                let wanted = due(&stored, now_ms()) || ask_again && stored.mode() != UpdateMode::Off;
-                if wanted && failed.is_none_or(|(n, at)| at.elapsed() >= retry_after(n)) {
+                let since = failed.map(|(n, at)| (n, at.elapsed()));
+                if wants_look(&worker.stored(), now_ms(), ask_again, since) {
                     if tauri::async_runtime::block_on(worker.look(false)) {
                         (ask_again, failed) = (false, None);
                     } else {
@@ -470,14 +510,15 @@ impl Updates {
         self.stored.lock().map(|s| s.clone()).unwrap_or_default()
     }
 
-    fn save(&self, next: Stored) {
+    /// Change what is stored, and write it. In one step: the worker, the
+    /// page's commands and an install change it side by side.
+    fn change(&self, f: impl FnOnce(&mut Stored)) {
+        let Ok(mut stored) = self.stored.lock() else { return };
+        f(&mut stored);
         if let Some(dir) = &self.dir {
-            if let Err(e) = settings::save(dir, FILE, VERSION, &next) {
+            if let Err(e) = settings::save(dir, FILE, VERSION, &*stored) {
                 tracing::warn!("update settings not saved: {e}");
             }
-        }
-        if let Ok(mut s) = self.stored.lock() {
-            *s = next;
         }
     }
 
@@ -491,8 +532,14 @@ impl Updates {
             store: crate::channel::store(),
             github_copy: crate::handoff::github_copy_beside(),
             waiting: stored.waiting,
-            asked: self.asked,
+            asked: false,
         }
+    }
+
+    /// [`Self::state`] for the page's first question: whether to open the
+    /// dialog is told once, so a page that loads again doesn't.
+    pub fn state_for_page(&self) -> UpdateState {
+        UpdateState { asked: self.asked.swap(false, Ordering::AcqRel), ..self.state() }
     }
 
     pub fn status(&self) -> UpdateStatus {
@@ -503,16 +550,41 @@ impl Updates {
         if let Ok(mut s) = self.status.lock() {
             *s = status;
         }
+        self.tell_page();
+    }
+
+    fn tell_page(&self) {
         if let Err(e) = self.app.emit(EVENT_UPDATE, self.state()) {
             tracing::warn!("update state not sent: {e}");
         }
     }
 
     fn busy(&self) -> bool {
-        matches!(
-            self.status(),
-            UpdateStatus::Checking | UpdateStatus::Downloading { .. } | UpdateStatus::Installing { .. }
-        )
+        is_busy(&self.status())
+    }
+
+    /// Take `next` on, unless something is already under way: two clicks
+    /// start one install.
+    fn begin(&self, next: UpdateStatus) -> bool {
+        {
+            let Ok(mut s) = self.status.lock() else { return false };
+            if is_busy(&s) {
+                return false;
+            }
+            *s = next;
+        }
+        self.tell_page();
+        true
+    }
+
+    /// What is known of a newer version now: this run's answer, else an
+    /// earlier run's.
+    fn known(&self) -> Option<UpdateStatus> {
+        if let Some(u) = self.found() {
+            return Some(found_status(&u, false));
+        }
+        let status = start_status(&self.stored(), &self.app.package_info().version.to_string(), true);
+        (status != UpdateStatus::Idle).then_some(status)
     }
 
     fn found(&self) -> Option<Update> {
@@ -523,11 +595,12 @@ impl Updates {
         if crate::channel::store() {
             return self.state();
         }
-        let mut next = self.stored();
-        if next.mode() != mode || next.mode.is_none() {
-            next.mode = Some(mode);
-            next.auto_check = mode != UpdateMode::Off;
-            self.save(next);
+        let now = self.stored();
+        if now.mode() != mode || now.mode.is_none() {
+            self.change(|s| {
+                s.mode = Some(mode);
+                s.auto_check = mode != UpdateMode::Off;
+            });
             tracing::info!(?mode, "update setting");
         }
         // A version already found starts downloading now.
@@ -537,6 +610,14 @@ impl Updates {
             }
         }
         self.state()
+    }
+
+    /// "Later" on the strip: the user knows of the version, so the
+    /// notification waits like after one it showed.
+    pub fn later(&self) {
+        if let UpdateStatus::Available { version, .. } | UpdateStatus::Ready { version, .. } = self.status() {
+            self.change(|s| s.told(&version, now_ms()));
+        }
     }
 
     /// Look now (the "check for updates" button).
@@ -579,6 +660,25 @@ impl Updates {
         builder.build()
     }
 
+    /// The one question: is there a newer version?
+    async fn ask(&self) -> tauri_plugin_updater::Result<Option<Update>> {
+        self.updater().await?.check().await
+    }
+
+    /// Note an answer: when it came, and the version found, if any.
+    fn note_answer(&self, update: Option<&Update>, by_hand: bool) {
+        if let Ok(mut f) = self.found.lock() {
+            *f = update.cloned();
+        }
+        self.change(|s| {
+            s.last_check_ms = Some(now_ms());
+            s.waiting = update.map(|u| u.version.clone());
+            if let (true, Some(u)) = (by_hand, update) {
+                s.told(&u.version, now_ms());
+            }
+        });
+    }
+
     /// Ask GitHub. `by_hand`: the user pressed the button, so the window is
     /// in front and needs no notification. `false`: no answer, try again
     /// later (only an answer counts as the day's look).
@@ -595,48 +695,34 @@ impl Updates {
         if by_hand || !matches!(before, UpdateStatus::Available { .. }) {
             self.set(UpdateStatus::Checking);
         }
-        let result = match self.updater().await {
-            Ok(updater) => updater.check().await,
-            Err(e) => Err(e),
-        };
-        let answered = result.is_ok();
-        let mut stored = self.stored();
-        if let Ok(found) = &result {
-            stored.last_check_ms = Some(now_ms());
-            stored.waiting = found.as_ref().map(|u| u.version.clone());
-            if let (true, Some(u)) = (by_hand, found) {
-                stored.told(&u.version, now_ms());
-            }
-            self.save(stored.clone());
+        let result = self.ask().await;
+        // The user may have started installing meanwhile: that goes on.
+        let now = self.status();
+        if now != before && now != UpdateStatus::Checking {
+            return result.is_ok();
         }
+        let answered = result.is_ok();
         match result {
             Ok(Some(update)) => {
                 let version = update.version.clone();
                 tracing::info!(%version, "update available");
-                let status = found_status(&update, false);
-                if let Ok(mut f) = self.found.lock() {
-                    *f = Some(update.clone());
-                }
-                self.set(status);
-                if stored.mode() == UpdateMode::Auto {
+                self.note_answer(Some(&update), by_hand);
+                self.set(found_status(&update, false));
+                if self.stored().mode() == UpdateMode::Auto {
                     self.start_prefetch(update);
                 }
             }
             Ok(None) => {
                 tracing::info!("no newer version");
-                if let Ok(mut f) = self.found.lock() {
-                    *f = None;
-                }
+                self.note_answer(None, by_hand);
                 self.set(UpdateStatus::UpToDate);
             }
             Err(e) => {
                 tracing::warn!("update look failed: {e}");
                 // A daily look that fails keeps what an earlier one found;
                 // the button says what went wrong.
-                self.set(match before {
-                    UpdateStatus::Available { .. } if !by_hand => before,
-                    _ => UpdateStatus::Failed { reason: failure(&e) },
-                });
+                let failed = UpdateStatus::Failed { reason: failure(&e) };
+                self.set(if by_hand { failed } else { self.known().unwrap_or(failed) });
             }
         }
         answered
@@ -659,38 +745,37 @@ impl Updates {
     }
 
     /// "Let me know": tell about the version found, when it is time to.
-    fn tell_available(&self) {
-        if self.stored().mode() != UpdateMode::Notify {
+    /// Only one this run has asked about: it may have been withdrawn.
+    fn tell_available(self: &Arc<Self>) {
+        if self.stored().mode() != UpdateMode::Notify || !matches!(self.status(), UpdateStatus::Available { .. }) {
             return;
         }
-        if let UpdateStatus::Available { version, .. } = self.status() {
-            self.tell_ready(&version);
+        if let Some(update) = self.found() {
+            self.tell_ready(&update.version);
         }
     }
 
     /// A new version is ready: say so once, and once more after some days.
-    /// While the window is in front the strip says it there; the
-    /// notification waits until it is not, and counts only once shown.
-    fn tell_ready(&self, version: &str) {
-        let mut stored = self.stored();
-        if !stored.tells(version, now_ms()) {
+    /// While the window is in front the strip says it there, and a game is
+    /// left alone; the notification waits, and counts only once shown.
+    fn tell_ready(self: &Arc<Self>, version: &str) {
+        if !self.stored().tells(version, now_ms()) || crate::playing(&self.app) {
             return;
         }
         let in_front = self
             .app
             .get_webview_window("main")
             .is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
-        if in_front {
+        if in_front || self.telling.swap(true, Ordering::AcqRel) {
             return;
         }
-        stored.told(version, now_ms());
-        self.save(stored);
         let version = version.to_string();
         let install = format!("{ADDRESS_UPDATE}/install?t={}", self.token);
         tracing::info!(%version, "telling about the update");
+        let me = self.clone();
         self.notify("update", move |t, app_id| {
             let title = fill(&t.notice_ready_title, &version);
-            crate::notify::show_notice(
+            let shown = crate::notify::show_notice(
                 app_id,
                 &crate::notify::Notice {
                     title: &title,
@@ -699,7 +784,12 @@ impl Updates {
                     buttons: vec![(&t.notice_install, Some(&install)), (&t.notice_later, None)],
                     tag: Some(NOTICE_TAG),
                 },
-            )
+            );
+            if shown.is_ok() {
+                me.change(|s| s.told(&version, now_ms()));
+            }
+            me.telling.store(false, Ordering::Release);
+            shown
         });
     }
 
@@ -788,13 +878,15 @@ impl Updates {
         if !quiet_enough(kb_winsys::idle_ms(), crate::busy_for_update(&self.app)) {
             return;
         }
-        let (Some(update), Some((version, bytes))) = (self.found(), self.ready.lock().ok().and_then(|mut r| r.take()))
-        else {
-            return;
-        };
-        if update.version != version {
+        let (Some(update), UpdateStatus::Ready { version, .. }) = (self.found(), self.status()) else { return };
+        if update.version != version || !self.begin(UpdateStatus::Installing { version: version.clone() }) {
             return;
         }
+        let ready = self.ready.lock().ok().and_then(|mut r| r.take()).filter(|(v, _)| *v == version);
+        let Some((_, bytes)) = ready else {
+            self.set(found_status(&update, false));
+            return;
+        };
         tracing::info!(%version, "the computer is not in use; installing the update");
         tauri::async_runtime::block_on(self.install_bytes(update, bytes, true));
     }
@@ -802,21 +894,36 @@ impl Updates {
     /// Install the update found (the app closes): at once when it is
     /// downloaded already, otherwise after downloading it.
     pub fn install(self: &Arc<Self>) -> Result<UpdateState, String> {
-        if self.busy() || crate::channel::store() {
+        if crate::channel::store() {
             return Ok(self.state());
         }
+        let downloading =
+            |version: &str| UpdateStatus::Downloading { version: version.to_string(), done: 0.0, total: None };
         let Some(update) = self.found() else {
-            // Found by an earlier run and not asked about yet in this one.
-            if !matches!(self.status(), UpdateStatus::Available { .. }) {
-                return Err("no update to install".into());
+            // Found by an earlier run and not asked about yet in this one:
+            // ask first, as part of the download (it can be cancelled).
+            let UpdateStatus::Available { version, .. } = self.status() else {
+                return if self.busy() { Ok(self.state()) } else { Err("no update to install".into()) };
+            };
+            if !self.begin(downloading(&version)) {
+                return Ok(self.state());
             }
             let me = self.clone();
             let task = tauri::async_runtime::spawn(async move {
-                let answered = me.look(false).await;
-                match me.found() {
-                    Some(update) => me.download_and_install(update).await,
-                    None if !answered => me.set(UpdateStatus::Failed { reason: UpdateFailure::Offline }),
-                    None => {}
+                let answer = me.ask().await;
+                if let Ok(found) = &answer {
+                    me.note_answer(found.as_ref(), true);
+                }
+                match answer {
+                    Ok(Some(update)) => me.download_and_install(update).await,
+                    Ok(None) => {
+                        tracing::info!("the version found earlier is no longer offered");
+                        me.set(UpdateStatus::UpToDate);
+                    }
+                    Err(e) => {
+                        tracing::warn!("update look failed: {e}");
+                        me.set(UpdateStatus::Failed { reason: failure(&e) });
+                    }
                 }
             });
             if let Ok(mut t) = self.task.lock() {
@@ -824,6 +931,11 @@ impl Updates {
             }
             return Ok(self.state());
         };
+        let version = update.version.clone();
+        let have = self.ready.lock().is_ok_and(|r| r.as_ref().is_some_and(|(v, _)| *v == version));
+        if !self.begin(if have { UpdateStatus::Installing { version } } else { downloading(&version) }) {
+            return Ok(self.state());
+        }
         let ready = self.ready.lock().ok().and_then(|mut r| r.take()).filter(|(v, _)| *v == update.version);
         if let Some((task, _)) = self.prefetch.lock().ok().and_then(|mut p| p.take()) {
             task.abort();
@@ -865,6 +977,11 @@ impl Updates {
                 UpdateStatus::Downloading { .. } | UpdateStatus::Installing { .. } => {}
                 UpdateStatus::Failed { .. } => {
                     me.open_dialog();
+                    break;
+                }
+                // No longer offered: the window says the app is up to date.
+                UpdateStatus::UpToDate => {
+                    crate::tray::show_main(&me.app);
                     break;
                 }
                 _ => break,
@@ -933,16 +1050,13 @@ impl Updates {
             return;
         }
         let hidden = !self.app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false));
-        let mut stored = self.stored();
-        stored.restart = Some(RestartNote { version: version.clone(), hidden, by_itself, at_ms: now_ms() });
-        self.save(stored);
+        let note = RestartNote { version: version.clone(), hidden, by_itself, at_ms: now_ms() };
+        self.change(|s| s.restart = Some(note));
         tracing::info!(%version, bytes = bytes.len(), hidden, by_itself, "installing the update");
         self.set(UpdateStatus::Installing { version: version.clone() });
         if let Err(e) = update.install(bytes) {
             tracing::warn!(%version, "update not installed: {e}");
-            let mut stored = self.stored();
-            stored.restart = None;
-            self.save(stored);
+            self.change(|s| s.restart = None);
             self.set(UpdateStatus::Failed { reason: failure(&e) });
         }
     }
@@ -954,10 +1068,7 @@ impl Updates {
                 task.abort();
             }
             tracing::info!("update download cancelled");
-            self.set(match self.found() {
-                Some(u) => found_status(&u, false),
-                None => UpdateStatus::Idle,
-            });
+            self.set(self.known().unwrap_or(UpdateStatus::Idle));
         }
         self.state()
     }
@@ -1004,6 +1115,47 @@ mod tests {
         assert_eq!(read, s);
         let old: Stored = serde_json::from_str(r#"{"mode":"notify","notified":"1.4.2"}"#).unwrap();
         assert_eq!((old.waiting, old.notified_ms, old.reminded), (None, None, false));
+    }
+
+    #[test]
+    fn a_normal_version_never_waits_for_a_test_version() {
+        let s = Stored { waiting: Some("1.5.0-rc.2".into()), ..Stored::default() };
+        assert_eq!(s.waiting("1.4.3"), None);
+        assert_eq!(s.waiting("1.5.0-rc.1"), Some("1.5.0-rc.2"));
+    }
+
+    #[test]
+    fn what_shows_before_this_run_has_asked() {
+        let found = Stored { waiting: Some("1.4.3".into()), ..Stored::default() };
+        assert_eq!(start_status(&found, "1.4.2", true), available("1.4.3"));
+        assert_eq!(start_status(&found, "1.4.3", true), UpdateStatus::Idle, "just updated");
+        assert_eq!(start_status(&found, "1.4.2", false), UpdateStatus::Idle, "the Store copy, the simulator");
+        let off = Stored { mode: Some(UpdateMode::Off), ..found };
+        assert_eq!(start_status(&off, "1.4.2", true), UpdateStatus::Idle);
+        assert_eq!(start_status(&Stored::default(), "1.4.2", true), UpdateStatus::Idle);
+    }
+
+    #[test]
+    fn the_dialog_opens_at_start_only_with_an_update_to_show() {
+        let there = available("1.4.3");
+        assert!(asked(&["x.exe", "keymotion://update"], &there));
+        assert!(asked(&["x.exe", "keymotion://update/install?t=0"], &there));
+        assert!(!asked(&["x.exe"], &there) && !asked(&["x.exe", "keymotion://inbox"], &there));
+        // The new version starts with the old one's arguments.
+        assert!(!asked(&["x.exe", "keymotion://update"], &UpdateStatus::Idle));
+    }
+
+    #[test]
+    fn when_the_worker_asks() {
+        let now = 100.0 * DAY_MS;
+        let today = with(Some(UpdateMode::Notify), true, Some(now - 60_000.0));
+        assert!(!wants_look(&today, now, false, None));
+        assert!(wants_look(&today, now, true, None), "a version of an earlier run");
+        let secs = Duration::from_secs;
+        assert!(!wants_look(&today, now, true, Some((1, secs(60)))));
+        assert!(wants_look(&today, now, true, Some((1, secs(120)))));
+        let off = with(Some(UpdateMode::Off), false, None);
+        assert!(!wants_look(&off, now, true, None));
     }
 
     #[test]
