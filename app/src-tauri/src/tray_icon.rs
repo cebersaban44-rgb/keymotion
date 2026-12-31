@@ -88,6 +88,10 @@ fn add_dot(rgba: &mut [u8], size: u32, top: bool, color: [u8; 3]) {
             let away = (f64::from(x) + 0.5 - cx).hypot(f64::from(y) + 0.5 - cy);
             // How much of the pixel a circle of radius `r` covers.
             let within = |r: f64| (r + 0.5 - away).clamp(0.0, 1.0);
+            // Past the gap the icon stays as it is.
+            if within(radius + gap) == 0.0 {
+                continue;
+            }
             let at = ((y * size + x) * 4) as usize;
             let Some(p) = rgba.get_mut(at..at + 4) else { continue };
             let icon = f64::from(p[3]) / 255.0 * (1.0 - within(radius + gap));
