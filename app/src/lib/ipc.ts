@@ -1209,12 +1209,12 @@ export async function inboxSettings(settings: InboxSettings): Promise<InboxSetti
   return invoke<InboxSettings>("inbox_settings", { settings });
 }
 
-/** The new-message card was on screen. `known`: the user closed it or has
- *  the inbox itself in front, so no Windows notification needs to say it
- *  any more (nothing waits for it). */
-export function inboxCard(known: boolean): void {
+/** Message `id`'s card was on screen; without an id, the inbox itself is in
+ *  front. `known`: the user closed the card or has the inbox in front, so no
+ *  Windows notification needs to say it any more. */
+export async function inboxCard(id: string | null, known: boolean): Promise<void> {
   if (import.meta.env.DEV && !inTauri) return;
-  invoke("inbox_card", { known }).catch(console.error);
+  await invoke("inbox_card", { id, known });
 }
 
 /** A message's button was pressed (counted for usage data while it is on;

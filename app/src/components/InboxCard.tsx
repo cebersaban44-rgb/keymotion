@@ -2,9 +2,9 @@
 // came. It was the "There's a reply from Keymotion" card; a reply keeps
 // those words, any other message says "New message from Keymotion" with its
 // title. Show opens the message in the inbox; Close (or Escape) puts the
-// card away, and a newer message brings it back. One that came while the
-// window was closed waits for it, even until the next start. Also the
-// kinds' icons and names, which the inbox page uses too.
+// card away, and the next message that waits for its card brings it back: a
+// newer one, one that came with it, or one that came while the window was
+// closed. Also the kinds' icons and names, which the inbox page uses too.
 
 import {
   CircleCheck,
@@ -63,7 +63,7 @@ export function InboxCard() {
   // On screen, not just drawn in a window kept in the tray: it isn't owed
   // any more.
   useEffect(() => {
-    if (seen) inboxCard(false);
+    if (seen) inboxCard(seen, false).catch(console.error);
   }, [seen]);
 
   useEffect(() => {

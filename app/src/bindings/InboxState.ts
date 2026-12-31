@@ -13,9 +13,10 @@ export type InboxState = { items: Array<InboxItem>,
  */
 unread: number, settings: InboxSettings, 
 /**
- * The newest unread item whose corner card the user hasn't had on
- * screen yet: it came while the window was closed, perhaps in an
- * earlier run.
+ * The unread item whose corner card is next: one the user hasn't had
+ * on screen yet, as it came while the window was closed (perhaps in an
+ * earlier run) or together with others. An important notice first,
+ * else the newest.
  */
 card: InboxNewest | null, 
 /**

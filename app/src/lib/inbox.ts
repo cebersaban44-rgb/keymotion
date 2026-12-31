@@ -116,8 +116,11 @@ export const useInbox = create<InboxStore>((set, get) => ({
     get().select(id, true);
   },
   closeCard: () => {
-    set((s) => ({ card: null, closed: s.card?.id ?? s.closed }));
-    inboxCard(true);
+    const id = get().card?.id;
+    if (!id) return;
+    set({ card: null, closed: id });
+    // Another message may still wait for its card.
+    inboxCard(id, true).then(get().load).catch((e) => console.error("inbox card", e));
   },
 }));
 
@@ -131,8 +134,7 @@ export function startInbox(): () => void {
     if (stopped) return;
     useInbox.setState((s) => ({
       state: s.state ? { ...s.state, unread: change.unread } : s.state,
-      // Not over the inbox itself: the list shows it.
-      card: change.newest && useApp.getState().page !== "inbox" ? change.newest : s.card,
+      card: cardAfter(s.card, change.newest, s.closed, useApp.getState().page === "inbox"),
     }));
     load().catch((e) => console.error("inbox state", e));
   });

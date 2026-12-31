@@ -251,9 +251,10 @@ pub struct InboxState {
     /// Items shown and not read.
     pub unread: u32,
     pub settings: InboxSettings,
-    /// The newest unread item whose corner card the user hasn't had on
-    /// screen yet: it came while the window was closed, perhaps in an
-    /// earlier run.
+    /// The unread item whose corner card is next: one the user hasn't had
+    /// on screen yet, as it came while the window was closed (perhaps in an
+    /// earlier run) or together with others. An important notice first,
+    /// else the newest.
     pub card: Option<InboxNewest>,
     /// The page opens the inbox (a notification or the tray menu asked):
     /// told once, to the page's own question (`inbox_state`).
@@ -272,8 +273,8 @@ pub struct InboxOpen {
 #[ts(export)]
 pub struct InboxChanged {
     pub unread: u32,
-    /// An item that just arrived, for the card; `null` when only the count
-    /// changed.
+    /// An item that just arrived, for the card (an important notice first,
+    /// else the newest); `null` when only the count changed.
     pub newest: Option<InboxNewest>,
 }
 
@@ -545,9 +546,11 @@ fn reply_item(r: &ReplyRecord, local: &Local, lang: &str) -> InboxItem {
     }
 }
 
-/// The newest of `items`.
-fn newest_of<'a>(items: impl Iterator<Item = &'a InboxItem>) -> Option<&'a InboxItem> {
-    items.max_by(|a, b| a.published_ms.total_cmp(&b.published_ms))
+/// The one of `items` the corner card shows first: an important notice, else
+/// the newest.
+fn card_of<'a>(items: impl Iterator<Item = &'a InboxItem>) -> Option<&'a InboxItem> {
+    let alert = |i: &InboxItem| i.kind == InboxKind::Alert;
+    items.max_by(|a, b| alert(a).cmp(&alert(b)).then(a.published_ms.total_cmp(&b.published_ms)))
 }
 
 /// The start of `text`: its first paragraph, cut to `max` characters.
@@ -715,8 +718,8 @@ impl Inbox {
     /// Bring the kept state up to date with what is shown now: items shown
     /// for the first time are noted, and the state of messages gone from the
     /// list or expired is dropped. With `arrivals`, or after something came
-    /// ([`Inner::arriving`]), the new ones arrived: the newest is the
-    /// card's, and those a notification tells wait for it.
+    /// ([`Inner::arriving`]), the new ones arrived: each is owed its card,
+    /// and those a notification tells wait for it.
     fn refresh(&self, inner: &mut Inner, now_ms: f64, arrivals: bool) -> (Vec<InboxItem>, Change) {
         let items = self.items(inner, now_ms);
         let arrivals = std::mem::take(&mut inner.arriving) || arrivals;
@@ -738,7 +741,7 @@ impl Inbox {
         }
         let unread = items.iter().filter(|i| !i.read).count() as u32;
         let fresh = first.iter().map(|(i, _)| *i).filter(|i| arrivals && !i.read);
-        let newest = newest_of(fresh);
+        let newest = card_of(fresh);
         let tell = inner.told_unread != Some(unread) || newest.is_some();
         inner.told_unread = Some(unread);
         let payload = InboxChanged { unread, newest: newest.map(InboxNewest::of) };
@@ -759,7 +762,7 @@ impl Inbox {
         let (items, change) = self.refresh(&mut inner, now_ms, false);
         let settings = inner.stored.settings;
         let owed = |i: &&InboxItem| !i.read && inner.stored.local.get(&i.id).is_some_and(|l| l.card_owed);
-        let card = newest_of(items.iter().filter(owed)).map(InboxNewest::of);
+        let card = card_of(items.iter().filter(owed)).map(InboxNewest::of);
         (InboxState { unread: change.payload.unread, items, settings, card, open: None }, change)
     }
 
@@ -781,13 +784,14 @@ impl Inbox {
         inner.open = Some(InboxOpen { id });
     }
 
-    /// The corner card was on screen: it isn't owed any more. `known`: the
-    /// user closed it or has the inbox itself in front, so nothing waits to
-    /// be told as a notification either.
-    pub fn card_seen(&self, known: bool) {
+    /// The corner card of `id` was on screen: it isn't owed any more.
+    /// `known`: the user closed it, so no notification needs to tell that
+    /// message either. Without an id, the inbox itself is in front, whose
+    /// list shows them all. The other messages' cards still come.
+    pub fn card_seen(&self, id: Option<&str>, known: bool) {
         let mut inner = self.lock();
         let mut changed = false;
-        for l in inner.stored.local.values_mut() {
+        for (_, l) in inner.stored.local.iter_mut().filter(|(k, _)| id.is_none_or(|id| *k == id)) {
             changed |= std::mem::take(&mut l.card_owed);
             changed |= known && l.notice_waits_ms.take().is_some();
         }
