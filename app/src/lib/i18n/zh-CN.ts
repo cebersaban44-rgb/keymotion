@@ -283,6 +283,8 @@ export const zhCN: Partial<Messages> = {
   "conn.note.modes": "只有在 USB 有线连接下才能更改设置。如需更改，连接 USB 数据线；如果键盘有连接方式开关，请拨到 USB。",
   "conn.note.modes.radio": "灯光效果和时钟也可以通过 2.4G 接收器更改。其他设置请连接 USB 数据线；如果键盘有连接方式开关，请拨到 USB。",
   "err.firmware": "无法识别此键盘的固件，因此没有向它发送任何命令。",
+  "kb.drawn.screenMissing": "这款键盘有一块 {size} 屏幕，但我们不知道它的位置，所以图中没有画出。",
+  "kb.drawn.knobMissing": "这款键盘有旋钮，但我们不知道它的位置，所以图中没有画出。",
   "overview.spec.layout": "{layout} 配列",
   "overview.kb.live": "正在实时显示键盘灯光",
   "overview.kb.off": "键盘灯光已关闭",

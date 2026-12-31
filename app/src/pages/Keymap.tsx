@@ -199,26 +199,27 @@ function Plate({
       onPointerDown={(e) => {
         if (!(e.target as HTMLElement).closest(".kb-key")) onSelect(null);
       }}
-      className="relative overflow-hidden rounded-lg border border-line p-4"
-      style={{ background: "var(--plate)" }}
+      className="dev"
     >
       {kb.geometry && (
-        <KeyboardView
-          geometry={kb.geometry}
-          battery={kb.battery?.percent ?? null}
-          connection={kb.connection}
-          modelId={kb.modelId}
-          look="plain"
-          legends={legends}
-          keyClass={classes}
-          selected={selectedSet}
-          tool="select"
-          onKeyAction={(led, action) => {
-            if (action === "press") onSelect(led === selected ? null : led);
-          }}
-        />
+        <div className="dev-plate">
+          <KeyboardView
+            geometry={kb.geometry}
+            battery={kb.battery?.percent ?? null}
+            connection={kb.connection}
+            modelId={kb.modelId}
+            look="plain"
+            legends={legends}
+            keyClass={classes}
+            selected={selectedSet}
+            tool="select"
+            onKeyAction={(led, action) => {
+              if (action === "press") onSelect(led === selected ? null : led);
+            }}
+          />
+        </div>
       )}
-      <div className="mt-3 flex items-center gap-4 text-[12px] text-[#a9a59e]">
+      <div className="dev-live">
         <span className="flex items-center gap-2">
           <Keyboard size={13} />
           {t(layer === "base" ? "km.layer.base.caption" : "km.layer.fn.caption")}

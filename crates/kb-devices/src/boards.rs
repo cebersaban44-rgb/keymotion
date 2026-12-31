@@ -244,10 +244,12 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
     }
 }
 
-/// How sellers call a keyboard with this many keys.
+/// How sellers call a keyboard with this many keys. Number pads and one-hand
+/// keyboards have no such name.
 fn size_of(keys: usize) -> &'static str {
     match keys {
-        0..=64 => "60",
+        0..=57 => "",
+        58..=64 => "60",
         65..=71 => "65",
         72..=84 => "75",
         85..=93 => "80",
@@ -285,6 +287,12 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_number_pad_is_not_called_60() {
+        assert_eq!([17, 29, 57].map(size_of), ["", "", ""]);
+        assert_eq!([58, 61, 64, 65, 81, 104].map(size_of), ["60", "60", "60", "65", "75", "100"]);
     }
 
     /// EPOMAKER sells the TH99 with an ISO-DE layout under the same product

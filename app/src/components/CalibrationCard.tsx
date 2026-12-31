@@ -230,10 +230,7 @@ export function CalibrationCard() {
             show on the keys (or when the keyboard's lighting comes back). */}
         {live && <LiveLightsNotice />}
         {live && geometry && kb && (
-          <div
-            className="flex flex-col gap-3 rounded-lg border border-line p-5 pb-3.5"
-            style={{ background: "linear-gradient(180deg, var(--plate), color-mix(in oklch, var(--plate) 80%, black))" }}
-          >
+          <div className="flex flex-col gap-3">
             <div className="flex gap-1.5" aria-hidden>
               {patternBands(pattern).map((c, i) => (
                 <div
@@ -250,7 +247,7 @@ export function CalibrationCard() {
               ))}
             </div>
             <KeyboardView geometry={geometry} connection={kb.connection} modelId={kb.modelId} colors={colors} />
-            <div className="flex items-center gap-2 text-[12px] text-[#8b8d92]">
+            <div className="mt-2 flex items-center gap-2 text-[12px] text-ink-2">
               <span className="h-1.5 w-1.5 rounded-full bg-ok" />
               <span className="num">{t("cal.target")}</span>
             </div>

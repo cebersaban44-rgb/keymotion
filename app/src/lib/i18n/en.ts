@@ -287,6 +287,8 @@ export const en = {
   "err.firmware": "This keyboard's firmware wasn't recognized, so no commands were sent to it.",
 
 
+  "kb.drawn.screenMissing": "This keyboard has a {size} screen; we don't know where it sits, so the drawing leaves it out.",
+  "kb.drawn.knobMissing": "This keyboard has a knob; we don't know where it sits, so the drawing leaves it out.",
   "overview.spec.layout": "{layout} layout",
   "overview.kb.live": "Showing your keyboard's lighting live",
   "overview.kb.off": "Keyboard lighting is off",

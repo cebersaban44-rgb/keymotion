@@ -128,14 +128,15 @@ function firmwareOf(kb: KeyboardInfo): string | null {
   return kb.firmware?.trim() || null;
 }
 
-/** "%98 düzen ve 97 tuş" in the UI language; the screen and the knob are
- *  drawn on the glass strip. */
+/** "%98 düzen ve 97 tuş" in the UI language; a number pad's size has no
+ *  name of its own. The screen and the knob are in the drawing. */
 function useSpecs(kb: KeyboardInfo): string {
   const t = useT();
   const locale = useApp((s) => s.locale);
   if (!kb.keyCount) return "";
   const layout = /^\d+$/.test(kb.layout) ? percent(Number(kb.layout)) : kb.layout;
-  return listOf([t("overview.spec.layout", { layout }), t("overview.spec.keys", { count: kb.keyCount })], locale);
+  const keys = t("overview.spec.keys", { count: kb.keyCount });
+  return listOf(layout ? [t("overview.spec.layout", { layout }), keys] : [keys], locale);
 }
 
 /** Whether the light the app last saved is an effect that lights keys only
@@ -145,6 +146,21 @@ function useLightOnPress(): boolean {
   const applied = useLighting((s) => s.appliedEffect);
   const saved = useLighting((s) => s.savedPerKey);
   return !saved && !!applied && DARK_UNTIL_PRESSED.has(applied.mode) && applied.brightness > 0;
+}
+
+/** The keyboard has a screen or a knob, but nothing says where: said, so its
+ *  owner doesn't take them for unknown. */
+function NotDrawn({ kb, geometry }: { kb: KeyboardInfo; geometry: GeometryInfo }) {
+  const t = useT();
+  const screen = kb.screen && !geometry.screen ? `${kb.screen.width}×${kb.screen.height}` : null;
+  const knob = kb.hasKnob && !geometry.knob;
+  if (!screen && !knob) return null;
+  return (
+    <p className="dev-live !flex-col" data-overview-not-drawn={[screen && "screen", knob && "knob"].filter(Boolean).join(" ")}>
+      {screen && <span className="num">{t("kb.drawn.screenMissing", { size: screen })}</span>}
+      {knob && <span>{t("kb.drawn.knobMissing")}</span>}
+    </p>
+  );
 }
 
 export function Overview({ kb }: { kb: KeyboardInfo }) {
@@ -271,6 +287,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
             <span>{t("overview.kb.press")}</span>
           </div>
         )}
+        {kb.geometry && <NotDrawn kb={kb} geometry={kb.geometry} />}
       </section>
 
       {(kb.aaStatus || kb.trial) && (
