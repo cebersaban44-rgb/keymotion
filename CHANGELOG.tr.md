@@ -22,6 +22,9 @@ ilgilendiren bir değişiklik bunu belirtir.
   klavyelerde ve klavyenin kendi ek ışık efektlerinden biri açıkken de
   oluyordu.
 - Pili olmayan klavyede artık pil düzeyi görünmüyor.
+- **Test rehberinin tuş atama adımı** F13'ü istiyordu, ama birçok klavye bu
+  tuşu kablodan gönderemiyor; bu yüzden çalışan tuş çalışmıyor gibi
+  görünüyordu. Adım artık her klavyenin gönderebildiği Pause tuşunu kullanıyor.
 
 ## [1.4.2] - 2026-12-31
 

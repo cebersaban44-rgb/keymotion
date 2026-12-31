@@ -24,6 +24,9 @@ are only on GitHub. A change that concerns only one of them says so.
   many AULA models, and while one of the keyboard's own extra light effects
   was running.
 - A keyboard without a battery no longer shows a battery level.
+- **The test guide's key mapping step** asked for F13, which many keyboards
+  can't send over the cable, so a key that worked looked as if it didn't. The
+  step now uses Pause, which every keyboard can send.
 
 ## [1.4.2] - 2026-12-31
 
