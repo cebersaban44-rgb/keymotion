@@ -29,7 +29,7 @@
 //! no lock: the "untested firmware" question of each session stays, and
 //! the same guide only collects results.
 
-use crate::dto::KeyboardSettings;
+use crate::dto::{HeldSettings, KeyboardSettings};
 use kb_devices::proofs::{Ring, Way};
 use kb_devices::{Capability, ConnectionKind, ModeSpec, Model, Protocol};
 use kb_features::{FeatureId, UnlockStep, REGISTRY};
@@ -278,8 +278,11 @@ pub struct KeyboardTrial {
 #[serde(rename_all = "camelCase", default)]
 pub struct SettingsBefore {
     /// What was last saved from this computer. `None`: nothing was, and the
-    /// keyboard can't say what it held.
+    /// keyboard can't say what it held; or it can ([`Self::held`]).
     pub saved: Option<KeyboardSettings>,
+    /// What the keyboard said it held.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held: Option<HeldSettings>,
     /// The user has said how it went (over the radio, maybe): nothing holds
     /// the way back up any more.
     pub answered: bool,
@@ -729,7 +732,7 @@ mod tests {
             unlocked: BTreeSet<String>,
             failed: BTreeMap<String, String>,
         }
-        let before = SettingsBefore { saved: Some(KeyboardSettings::driver_default()), answered: true };
+        let before = SettingsBefore { saved: Some(KeyboardSettings::driver_default()), answered: true, held: None };
         let t = KeyboardTrial {
             unlocked: [UnlockStep::Effect, UnlockStep::Settings].into(),
             failed: [(UnlockStep::Macros, "stuck".into())].into(),

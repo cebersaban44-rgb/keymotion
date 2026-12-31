@@ -334,17 +334,83 @@ impl KeyboardSettingsState {
 pub struct SettingsOffer {
     /// Minutes without a key press before it sleeps, one for each value of
     /// [`SleepTime`] in its order; the first, 0, is never. Empty: no sleep
-    /// time is offered.
+    /// time is offered. On a keyboard that says what it holds, minutes and
+    /// nothing else: what it holds is among them.
     pub sleep: Vec<u8>,
+    /// What the keyboard itself says it holds; absent where it can't say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub held: Option<HeldSettings>,
+    /// What the guide sets to try them, on a keyboard that says what it
+    /// holds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub guide: Option<HeldSettings>,
 }
 
 impl SettingsOffer {
-    /// Of `mode`, when it has the settings page; off the cable, of the
-    /// model's own cable mode.
+    /// Of `mode`, when it has the settings page ("04 xx"); off the cable, of
+    /// the model's own cable mode. What an "AA" keyboard offers is known
+    /// once it was read ([`Self::read`]).
     fn of(model: &Model, mode: &kb_devices::ModeSpec) -> Option<Self> {
+        let page =
+            |m: &kb_devices::ModeSpec| m.settings.filter(|_| model.protocol_of(m) == kb_devices::Protocol::SonixFf13);
         let cable = mode.kind == ConnectionKind::Usb;
-        let spec = if cable { mode.settings } else { model.modes.iter().find_map(|m| m.settings) }?;
-        Some(Self { sleep: spec.sleep.map(|[a, b, c]| vec![0, a, b, c]).unwrap_or_default() })
+        let spec = if cable { page(mode) } else { model.modes.iter().find_map(page) }?;
+        let sleep = spec.sleep.map(|[a, b, c]| vec![0, a, b, c]).unwrap_or_default();
+        Some(Self { sleep, held: None, guide: None })
+    }
+
+    /// Of a keyboard that says it holds `held`; `wireless`: it has a battery
+    /// to save, so a sleep time.
+    pub fn read(held: HeldSettings, wireless: bool) -> Self {
+        let mut sleep = if wireless { HeldSettings::SLEEP.to_vec() } else { Vec::new() };
+        if wireless && !sleep.contains(&held.sleep) {
+            sleep.push(held.sleep);
+            sleep.sort_unstable();
+        }
+        Self { sleep, held: Some(held), guide: Some(held.guides(wireless)) }
+    }
+}
+
+/// A keyboard's own settings as it says them itself (the "AA" family).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HeldSettings {
+    /// Minutes without a key press before it sleeps; 0: never.
+    pub sleep: u8,
+    /// 1–5; 1 is the quickest.
+    pub response_level: u8,
+}
+
+impl HeldSettings {
+    /// The sleep times offered. The maker's driver has a slider from 1 to 30
+    /// with a mark at 1, 10, 20 and 30, and a switch for never; 5 is what
+    /// its keyboards come with.
+    pub const SLEEP: [u8; 6] = [0, 1, 5, 10, 20, 30];
+
+    /// What the guide sets on a keyboard that holds this, for its user to
+    /// tell: the shortest sleep time or, without one, the slowest key
+    /// response; the next to it where the keyboard holds that already.
+    pub fn guides(self, wireless: bool) -> Self {
+        let other = |now: u8, first: u8, second: u8| if now == first { second } else { first };
+        match wireless {
+            true => Self { sleep: other(self.sleep, 1, 2), ..self },
+            false => Self { response_level: other(self.response_level, 5, 4), ..self },
+        }
+    }
+}
+
+impl From<kb_core::aa::Options> for HeldSettings {
+    fn from(o: kb_core::aa::Options) -> Self {
+        Self { sleep: o.sleep, response_level: o.response }
+    }
+}
+
+impl From<HeldSettings> for kb_core::aa::Options {
+    fn from(s: HeldSettings) -> Self {
+        Self { sleep: s.sleep, response: s.response_level }
     }
 }
 
@@ -355,7 +421,8 @@ impl SettingsOffer {
 pub enum SettingsTry {
     /// The guide's value is on the keyboard.
     Set,
-    /// What was last saved from this computer is back on it.
+    /// What it held is back on it: as the keyboard said, or as last saved
+    /// from this computer.
     Back,
     /// Nothing had been saved from this computer: its maker's default is on
     /// it now.
@@ -739,6 +806,9 @@ pub struct AaReadBack {
     /// A backup put back whole.
     #[ts(type = "number | null")]
     pub restore: Option<u64>,
+    /// Its own settings (sleep time, key response).
+    #[ts(type = "number | null")]
+    pub settings: Option<u64>,
 }
 
 /// Why a keyboard backup was taken.

@@ -35,9 +35,9 @@
 use crate::aa::{backups, ReadOnly};
 use crate::driver::{self, Driver, OpenTarget, Ports};
 use crate::dto::{
-    Battery, DeviceReport, FlashWrite, IdentityInfo, KeyboardBackupInfo, KeyboardBackupReason, KeyboardChoice,
-    KeyboardInfo, KeyboardRestoreResult, KeyboardSettings, LedColor, ReportedScreen, StoredKeyboardSettings,
-    UnsupportedKeyboard,
+    Battery, DeviceReport, FlashWrite, HeldSettings, IdentityInfo, KeyboardBackupInfo, KeyboardBackupReason,
+    KeyboardChoice, KeyboardInfo, KeyboardRestoreResult, KeyboardSettings, LedColor, ReportedScreen, SettingsOffer,
+    StoredKeyboardSettings, UnsupportedKeyboard,
 };
 use crate::on_keys::{self, Board, LightOrder, OnKeys, EVENT_ON_KEYS};
 use crate::settings::{
@@ -511,6 +511,11 @@ pub enum Request {
         by: FeatureId,
         reply: Reply<StoredKeyboardSettings>,
     },
+    /// The same two settings on a keyboard that says what it holds ("AA").
+    WriteHeldSettings {
+        settings: HeldSettings,
+        reply: Reply<()>,
+    },
     /// Records imported from a backup file replace this computer's; they
     /// were not written from here (`written_ms: None`).
     ImportKeyboardSettings(KeyboardSettingsRecord, Reply<()>),
@@ -601,6 +606,7 @@ impl Request {
             | Self::UploadScreen { .. }
             | Self::RestoreKeyboard { .. }
             | Self::WriteKeyboardSettings { .. }
+            | Self::WriteHeldSettings { .. }
             | Self::TrySettings { .. }
             | Self::ReadIdentity { .. } => true,
             Self::Refresh
@@ -2102,6 +2108,12 @@ impl Actor {
                 let _write = self.flash.begin(FlashWrite::Settings);
                 let _ = reply.send(self.write_keyboard_settings(settings));
             }
+            Request::WriteHeldSettings { settings, reply } => {
+                self.write_by = Some(FeatureId::KeyboardSettings);
+                self.write_step = Some(UnlockStep::Settings);
+                let _write = self.flash.begin(FlashWrite::Settings);
+                let _ = reply.send(self.write_held_settings(settings));
+            }
             Request::TrySettings { reply } => {
                 self.write_by = Some(FeatureId::KeyboardSettings);
                 self.write_step = Some(UnlockStep::Settings);
@@ -3285,6 +3297,12 @@ impl Actor {
             if k.connection == ConnectionKind::Usb {
                 info.aa_status =
                     self.aa_driver().filter(|d| d.record_id() == k.record_id()).map(crate::aa::AaDriver::status);
+                if k.protocol() == Protocol::AjazzAa {
+                    let own = self.aa_driver().filter(|d| d.record_id() == k.record_id());
+                    info.settings = own
+                        .and_then(crate::aa::AaDriver::settings)
+                        .map(|(held, wireless)| SettingsOffer::read(held.into(), wireless));
+                }
                 let trying = self.trying.as_ref().map(|(_, s)| *s);
                 let screen = match device {
                     Some((d, _)) => d.screen_bytes,
@@ -3404,12 +3422,12 @@ impl Actor {
         read_battery(address)
     }
 
-    /// The keyboard on the cable, when its settings page is known, and what
-    /// its maker's program offers on it.
+    /// The keyboard on the cable, when its settings page ("04 xx") is known,
+    /// and what its maker's program offers on it.
     fn settings_page(&self) -> Result<(UsbKeyboard, SettingsSpec), String> {
         let usb = self.usb.clone().ok_or_else(|| NO_USB.to_string())?;
-        let offered =
-            kb_core::detect::mode_capabilities(usb.model, usb.mode).contains(&kb_devices::Capability::Options);
+        let offered = usb.protocol() == Protocol::SonixFf13
+            && kb_core::detect::mode_capabilities(usb.model, usb.mode).contains(&kb_devices::Capability::Options);
         let spec = usb.mode.settings.filter(|_| offered).ok_or("this keyboard has no known settings page")?;
         Ok((usb, spec))
     }
@@ -3425,25 +3443,72 @@ impl Actor {
         }
         self.may_write()?;
         let stored = self.write_settings_page(&usb, s)?;
+        self.settings_chosen()?;
+        Ok(stored)
+    }
+
+    /// The user chose: what the guide had put aside goes back no more.
+    fn settings_chosen(&mut self) -> Result<(), String> {
         let key = self.trial_key().unwrap_or_default();
         if self.trials.keyboards.get_mut(&key).is_some_and(|t| t.settings_before.take().is_some()) {
             self.settings_tried = None;
             self.store_trials()?;
         }
-        Ok(stored)
+        Ok(())
     }
 
-    /// The guide tries the keyboard's own settings: what was last saved from
-    /// here is put aside (on disk before anything is sent), and a value the
-    /// user can tell is written. That is the shortest sleep time; without
-    /// one, the slowest key response. [`Self::run_settings_back`] ends it.
+    /// The settings of a keyboard that says what it holds ("AA"), read now,
+    /// and whether it has a sleep time.
+    fn read_held_settings(&mut self) -> Result<(HeldSettings, bool), String> {
+        let (held, wireless) = self.with_command(|d| match d.aa_mut() {
+            Some(aa) => aa.read_settings(),
+            None => Err(driver::Error::Refused("this keyboard can't say what it is set to".into())),
+        })?;
+        Ok((held.into(), wireless))
+    }
+
+    /// Set them. The driver reads the keyboard right before, changes these
+    /// two and no other, and reads it back; anything unexpected is an error.
+    fn put_held_settings(&mut self, s: HeldSettings) -> Result<(), String> {
+        self.next_enumerate = Instant::now();
+        self.with_command(|d| match d.aa_mut() {
+            Some(aa) => aa.write_settings(s.into()),
+            None => Err(driver::Error::Refused("this keyboard can't say what it is set to".into())),
+        })?;
+        tracing::info!(?s, "the keyboard's own settings written and read back");
+        Ok(())
+    }
+
+    /// Write the settings the user chose on a keyboard that says what it
+    /// holds: of the sleep times only those offered.
+    fn write_held_settings(&mut self, mut s: HeldSettings) -> Result<(), String> {
+        self.may_write()?;
+        let (held, wireless) = self.read_held_settings()?;
+        if !wireless {
+            s.sleep = held.sleep;
+        }
+        if s.sleep != held.sleep && !HeldSettings::SLEEP.contains(&s.sleep) {
+            return Err(format!("a sleep time of {} minutes is not offered", s.sleep));
+        }
+        self.put_held_settings(s)?;
+        self.settings_chosen()
+    }
+
+    /// The guide tries the keyboard's own settings: what it says it holds,
+    /// or else what was last saved from here, is put aside (on disk before
+    /// anything is sent), and a value the user can tell is written. That is
+    /// the shortest sleep time; without one, the slowest key response.
+    /// [`Self::run_settings_back`] ends it.
     fn try_settings(&mut self) -> Result<(), String> {
+        if self.usb.as_ref().is_some_and(|u| u.protocol() == Protocol::AjazzAa) {
+            return self.try_held_settings();
+        }
         let (usb, spec) = self.settings_page()?;
         self.may_write()?;
         let key = self.trial_key().ok_or_else(|| NO_USB.to_string())?;
         let saved = self.keyboard_settings.models.get(&usb.record_id).map(|s| s.settings);
         let t = self.trials.keyboards.entry(key).or_default();
-        let before = t.settings_before.get_or_insert(crate::trial::SettingsBefore { saved, answered: false });
+        let before = t.settings_before.get_or_insert(crate::trial::SettingsBefore { saved, ..Default::default() });
         before.answered = false;
         let before = *before;
         self.store_trials()?;
@@ -3456,6 +3521,22 @@ impl Actor {
         self.settings_back = None;
         self.next_enumerate = Instant::now();
         self.write_settings_page(&usb, s).map(|_| ())
+    }
+
+    /// [`Self::try_settings`] on a keyboard that says what it holds.
+    fn try_held_settings(&mut self) -> Result<(), String> {
+        self.may_write()?;
+        let key = self.trial_key().ok_or_else(|| NO_USB.to_string())?;
+        let (held, wireless) = self.read_held_settings()?;
+        let t = self.trials.keyboards.entry(key).or_default();
+        let before = t.settings_before.get_or_insert_default();
+        // A second try: what it held before the first is kept.
+        let held = *before.held.get_or_insert(held);
+        before.answered = false;
+        self.store_trials()?;
+        self.settings_tried = None;
+        self.settings_back = None;
+        self.put_held_settings(held.guides(wireless))
     }
 
     /// What the guide put aside on the keyboard on the cable.
@@ -3480,11 +3561,16 @@ impl Actor {
         if now < due || self.quiet != Quiet::Off {
             return;
         }
+        // Not while an "AA" keyboard takes no write yet ([`Self::run_clock_due`]).
+        if let Some(left) = self.aa_driver().and_then(crate::aa::AaDriver::settling) {
+            self.settings_back = Some((Instant::now() + left, attempts));
+            return;
+        }
         self.settings_back = None;
         let Some(key) = self.trial_key() else { return };
         let at_it = self.trying.as_ref().is_some_and(|(k, s)| *k == key && *s == UnlockStep::Settings);
         let Some(before) = self.settings_aside().filter(|b| b.answered || !at_it) else { return };
-        let done = self.settings_page().and_then(|(usb, spec)| {
+        let done = self.usb.clone().ok_or_else(|| NO_USB.to_string()).and_then(|usb| {
             let step = Some(UnlockStep::Settings);
             let firmware = self.usb_firmware.map(kb_devices::firmware_text).unwrap_or_default();
             let paused = |f: &FeatureId| crate::remote::paused(*f, &usb.model.id, &firmware);
@@ -3495,15 +3581,17 @@ impl Actor {
                 return Err(b.to_string());
             }
             let _write = self.flash.begin(FlashWrite::Settings);
+            if let Some(held) = before.held {
+                return self.put_held_settings(held);
+            }
+            let (usb, spec) = self.settings_page()?;
             let s = before.saved.unwrap_or_else(|| KeyboardSettings::default_of(&spec));
-            self.write_settings_page(&usb, s)
+            self.write_settings_page(&usb, s).map(|_| ())
         });
         match done {
-            Ok(_) => {
-                let how = match before.saved {
-                    Some(_) => crate::dto::SettingsTry::Back,
-                    None => crate::dto::SettingsTry::Default,
-                };
+            Ok(()) => {
+                let known = before.held.is_some() || before.saved.is_some();
+                let how = if known { crate::dto::SettingsTry::Back } else { crate::dto::SettingsTry::Default };
                 tracing::info!(keyboard = %key, ?how, "guide: the keyboard's own settings put back");
                 if let Some(t) = self.trials.keyboards.get_mut(&key) {
                     t.settings_before = None;
@@ -4895,6 +4983,97 @@ mod tests {
             let (a, _) = ff13_actor(&dir.0);
             assert!(info(&a).trial.unwrap().open.contains(&SETTINGS));
             assert_eq!(saved.settings.sleep, SleepTime::FiveMinutes);
+        }
+
+        fn put_held(a: &mut Actor, sleep: u8, response_level: u8) -> Result<(), String> {
+            let settings = HeldSettings { sleep, response_level };
+            call(a, |reply| Request::WriteHeldSettings { settings, reply })
+        }
+
+        /// The "AA" options block with these three bytes (sleep time, key
+        /// response, report rate) and nothing else in it.
+        fn block(three: [u8; 3]) -> [u8; 56] {
+            let mut b = [0u8; 56];
+            b[3..6].copy_from_slice(&three);
+            b
+        }
+
+        /// The same guide on a keyboard that says what it holds: that goes
+        /// back, whatever this computer had saved, and nothing else on the
+        /// keyboard changes meanwhile.
+        #[test]
+        fn an_aa_keyboards_own_settings_go_back_as_it_said_them() {
+            use crate::dto::SettingsTry;
+            let dir = TempDir::new("actor-held-settings");
+            let (mut a, sim) = actor_with(&dir.0, "", |sim| sim.state().options = block([20, 4, 6]));
+            let offer = info(&a).settings.expect("read when it was opened");
+            assert_eq!(offer.sleep, [0, 1, 5, 10, 20, 30]);
+            assert_eq!(offer.held, Some(HeldSettings { sleep: 20, response_level: 4 }));
+            assert_eq!(offer.guide, Some(HeldSettings { sleep: 1, response_level: 4 }));
+            let t = info(&a).trial.expect("a firmware nobody tried");
+            assert!(!t.open.contains(&SETTINGS) && t.settings.is_none());
+            let locked = Err("not tried on this keyboard yet: settings".into());
+            assert_eq!(put_held(&mut a, 5, 2), locked);
+            assert_eq!(call(&mut a, |reply| Request::TrySettings { reply }), locked);
+            assert!(sim.state().sent(cmd::SET_OPTIONS).is_empty());
+
+            a.handle(Request::ConfirmFirmware("3.01".into()));
+            a.trial_try(t.key.clone(), Some(SETTINGS)).unwrap();
+            call(&mut a, |reply| Request::TrySettings { reply }).unwrap();
+            assert_eq!(sim.state().options, block([1, 4, 6]));
+            a.enumerate();
+            assert_eq!(info(&a).trial.unwrap().settings, Some(SettingsTry::Set));
+            assert_eq!(info(&a).settings.unwrap().held, Some(HeldSettings { sleep: 1, response_level: 4 }));
+            // Asked for again: what it held at first is not forgotten.
+            call(&mut a, |reply| Request::TrySettings { reply }).unwrap();
+            assert_eq!(sim.state().sent(cmd::SET_OPTIONS).len(), 1, "it holds that already");
+            a.trial_answer(&t.key, SETTINGS, crate::trial::StepAnswer::Worked).unwrap();
+            a.run_settings_back(Instant::now());
+            assert_eq!(sim.state().options, block([20, 4, 6]));
+            a.enumerate();
+            let k = info(&a);
+            let now = k.trial.unwrap();
+            assert!(now.settings == Some(SettingsTry::Back) && now.open.contains(&SETTINGS));
+            assert!(k.aa_status.unwrap().read_back.settings.is_some());
+            a.trial_try(t.key.clone(), None).unwrap();
+
+            // The card: what its maker's driver offers, and nothing else.
+            put_held(&mut a, 10, 2).unwrap();
+            assert_eq!(sim.state().options, block([10, 2, 6]));
+            assert_eq!(put_held(&mut a, 7, 2), Err("a sleep time of 7 minutes is not offered".into()));
+            assert!(put_held(&mut a, 10, 6).is_err() && put_held(&mut a, 10, 0).is_err());
+            assert_eq!(sim.state().options, block([10, 2, 6]));
+
+            // Keymotion closed with the guide's value on it: back when it
+            // starts again.
+            a.trial_try(t.key.clone(), Some(SETTINGS)).unwrap();
+            call(&mut a, |reply| Request::TrySettings { reply }).unwrap();
+            assert_eq!(sim.state().options, block([1, 2, 6]));
+            drop(a);
+            let (mut a, sim) = actor_with(&dir.0, "", |sim| sim.state().options = block([1, 2, 6]));
+            a.run_settings_back(Instant::now() + CLOCK_SETTLE);
+            assert_eq!(sim.state().options, block([10, 2, 6]));
+            assert!(a.settings_aside().is_none());
+        }
+
+        /// A block that holds anything this project does not know, and an id
+        /// its maker's driver offers no settings on: neither card nor write.
+        #[test]
+        fn settings_nobody_knows_are_not_offered_nor_written() {
+            let mut odd = block([5, 2, 0]);
+            odd[8] = 0x1E;
+            for (name, firmware, options) in [("aa769", "3.01", odd), ("aa8802", "1.29", block([5, 3, 6]))] {
+                let dir = TempDir::new(&format!("actor-odd-settings-{name}"));
+                let (mut a, sim) = actor_on(name, &dir.0, "", |sim| sim.state().options = options);
+                let k = info(&a);
+                assert!(k.settings.is_none(), "{name}");
+                a.handle(Request::ConfirmFirmware(firmware.into()));
+                let _ = a.trial_try(k.trial.unwrap().key, Some(SETTINGS));
+                assert!(call(&mut a, |reply| Request::TrySettings { reply }).is_err(), "{name}");
+                assert!(put_held(&mut a, 1, 2).is_err(), "{name}");
+                assert!(sim.state().sent(cmd::SET_OPTIONS).is_empty(), "{name}");
+                assert_eq!(sim.state().options, options, "{name}");
+            }
         }
 
         /// The sleep time shows only over the radio: the cable is out while

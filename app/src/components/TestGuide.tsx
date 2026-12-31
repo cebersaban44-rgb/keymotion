@@ -59,7 +59,7 @@ import { sendUnknownDetails } from "./CatchCards";
 import { ChooseButton, chooseLine } from "./ChooseKeyboard";
 import { ErrorText } from "./ErrorText";
 import { useFamilyDetails } from "./FamilyNote";
-import { sleepLabel } from "./KeyboardSettingsCard";
+import { sleepText } from "./KeyboardSettingsCard";
 import {
   FAILED_HOW,
   GUIDE_CHECK,
@@ -139,6 +139,7 @@ const CHECKED: Partial<Record<GuideStep, MessageKey>> = {
   keymap: "guide.s.keymap.check",
   macros: "guide.s.macros.check",
   restore: "guide.s.restore.check",
+  settings: "guide.s.settings.check",
 };
 
 /** A way of writing in a sentence ("… opens only the lighting effects"). */
@@ -599,7 +600,10 @@ function SettingsStep({ answered }: { answered: boolean }) {
   const [error, setError] = useState<InlineError | null>(null);
   const [record, setRecord] = useState<KeyboardSettingsState | null>(null);
   const onCable = kb?.connection === "usb" && !!kb.settings;
-  const recordId = onCable ? kb.recordId : null;
+  // What an "AA" keyboard says it holds, and what the guide sets there.
+  const held = (onCable && kb.settings?.held) || null;
+  const guide = (onCable && kb.settings?.guide) || null;
+  const recordId = onCable && !held ? kb.recordId : null;
   const state = onCable ? (kb.trial?.settings ?? null) : null;
   useEffect(() => {
     if (!recordId) return;
@@ -618,14 +622,14 @@ function SettingsStep({ answered }: { answered: boolean }) {
     if (over) useGuide.setState({ settingsTry: null });
   }, [over]);
   const sleep = (onCable && kb.settings?.sleep) || [];
-  const minutes = sleep[1] ?? null;
-  const level = 5;
-  const value = minutes === null ? String(level) : t(sleepLabel(minutes));
+  const minutes = sleep.length ? (guide?.sleep ?? sleep[1] ?? null) : null;
+  const level = guide?.responseLevel ?? 5;
+  const value = minutes === null ? String(level) : sleepText(t, minutes);
   const start = async () => {
     setBusy(true);
     setError(null);
     try {
-      await trySettings(minutes);
+      await trySettings({ minutes, level, read: held !== null });
     } catch (e) {
       setError(inlineError(e, t));
     } finally {
@@ -635,11 +639,12 @@ function SettingsStep({ answered }: { answered: boolean }) {
   const p = "mt-1.5 text-[13.5px] leading-relaxed text-ink-2";
   // Written, and nothing put back yet: what to look for.
   if (tried && (!onCable || state === "set")) {
-    const asked = tried.minutes === null ? "guide.s.response.confirmed" : tried.minutes === 2 ? "guide.s.sleep.body.2" : "guide.s.sleep.body";
+    const response = tried.read ? "guide.s.response.body" : "guide.s.response.confirmed";
+    const asked = tried.minutes === null ? response : tried.minutes === 2 ? "guide.s.sleep.body.2" : "guide.s.sleep.body";
     return (
       <>
         <p className={p} data-guide-settings="set">
-          {t(asked, { level })}
+          {t(asked, { level: tried.level })}
         </p>
         {answered && !onCable && (
           <p className="mt-2.5 text-[13px] text-ink-2" role="status" data-guide-settings-cable>
@@ -649,13 +654,21 @@ function SettingsStep({ answered }: { answered: boolean }) {
       </>
     );
   }
+  // An "AA" keyboard that was read, and holds something not known here.
+  if (kb?.connection === "usb" && kb.protocol === "ajazz-aa" && kb.aaStatus && !kb.settings) {
+    return (
+      <p className={p} data-guide-settings="unread">
+        {t("guide.s.settings.unread")}
+      </p>
+    );
+  }
   const now = record?.settings;
   const index = now ? (["never", "1min", "5min", "30min"] as const).indexOf(now.sleep) : -1;
-  const usual = { min: t(sleepLabel(sleep[index] ?? 0)), level: now?.responseLevel ?? 2 };
-  const unknown = record?.source === "default";
+  const usual = { min: sleepText(t, sleep[index] ?? 0), level: now?.responseLevel ?? 2 };
+  const unknown = !held && record?.source === "default";
   return (
     <>
-      {over && answered && now && (
+      {over && answered && (now || held) && (
         <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" role="status" data-guide-settings={state}>
           <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />
           <span>
@@ -671,9 +684,11 @@ function SettingsStep({ answered }: { answered: boolean }) {
             {t(minutes === null ? "guide.s.settings.before.response" : "guide.s.settings.before.sleep", { min: value, level })}
             {unknown && ` ${t(sleep.length ? "guide.s.settings.unknown" : "guide.s.settings.unknown.response", usual)}`}
           </p>
-          <p className={p} data-guide-settings-together>
-            {t(sleep.length ? "kbset.together" : "kbset.together.response")}
-          </p>
+          {!held && (
+            <p className={p} data-guide-settings-together>
+              {t(sleep.length ? "kbset.together" : "kbset.together.response")}
+            </p>
+          )}
         </>
       )}
       {onCable && (

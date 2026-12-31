@@ -25,12 +25,14 @@
 //! * `32` frames show in any effect mode, by the slot in each entry's
 //!   first byte, and the effect shows again [`SimState::frame_hold`] (5 s)
 //!   after the last one.
+//! * The options (`21`) have a page of their own; everything after a write
+//!   that starts it is erased.
 //! * `10` is a fixed flash block with the work mode, battery, charge state
 //!   and the frame limit 146 filled in.
 //! * FF67 answers everything with `55 41 00 01`.
 //!
 //! [`Faults`] make it misbehave further. It also checks the driver: a
-//! packet the guard refuses, a keymap write the table guard refuses, a
+//! packet the guard refuses, a keymap or options write its guard refuses, a
 //! table write that does not run from address 0 upwards, a screen packet
 //! written before the previous answer was read, or command traffic while
 //! an upload is open (until [`SimState::upload_quiet`] has passed since its
@@ -78,6 +80,9 @@ pub struct Faults {
     pub garble_echo: bool,
     /// Writes of this command are echoed but not done.
     pub ignore_writes: Option<u8>,
+    /// An options write this soon after a keymap write is echoed but not
+    /// done (as another project saw on 769).
+    pub options_after_keys: Option<Duration>,
     /// Every write from the n-th FF68 request on is echoed but not done, as
     /// in a power-on animation that started meanwhile.
     pub drop_writes_from: Option<usize>,
@@ -167,6 +172,8 @@ pub struct SimState {
     /// A keymap write in progress: the table before it and the table asked
     /// for (checked with the table guard when its last byte comes).
     pending_keymap: Option<(Vec<u8>, Vec<u8>)>,
+    /// When the last keymap chunk came ([`Faults::options_after_keys`]).
+    keys_at: Option<Instant>,
     upload_open: bool,
     last_screen: Option<Instant>,
 }
@@ -288,6 +295,7 @@ impl SimState {
             writing: None,
             since_read: Vec::new(),
             pending_keymap: None,
+            keys_at: None,
             upload_open: false,
             last_screen: None,
         }
@@ -529,7 +537,11 @@ impl SimState {
             self.clock = Some(data.clone());
         } else {
             let resend = self.check_sequence(c, addr, len);
-            if self.drops_writes(n) || self.faults.ignore_writes == Some(c) {
+            if matches!(c, cmd::SET_KEYMAP | cmd::SET_FN_KEYMAP) {
+                self.keys_at = Some(Instant::now());
+            }
+            let soon = self.keys_at.zip(self.faults.options_after_keys).is_some_and(|(at, t)| at.elapsed() < t);
+            if self.drops_writes(n) || self.faults.ignore_writes == Some(c) || (soon && c == cmd::SET_OPTIONS) {
                 self.dropped.push(c);
             } else {
                 self.store(c, addr, words, resend);
@@ -569,6 +581,12 @@ impl SimState {
     fn store(&mut self, c: u8, addr: usize, words: &[u8], resend: bool) {
         match c {
             cmd::SET_EFFECT => self.store_effect(words),
+            cmd::SET_OPTIONS => {
+                if let Err(b) = guard::guard_options(&self.options, words) {
+                    panic!("the keyboard received options the guard refuses: {b}");
+                }
+                program(&mut self.options, addr, words);
+            }
             cmd::SET_PER_KEY => program(&mut self.per_key, addr, words),
             cmd::SET_MACROS => program(&mut self.macros, addr, words),
             cmd::SET_KEYMAP | cmd::SET_FN_KEYMAP => {

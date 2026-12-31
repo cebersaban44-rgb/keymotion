@@ -60,8 +60,9 @@ interface BoardList {
     no_macros?: boolean;
     one_color?: UsbId[];
     no_per_key?: boolean;
-    /** Minutes of its sleep values 1 to 3. */
+    /** Minutes of its sleep values 1 to 3 ("04 xx"). */
     settings?: { sleep?: [number, number, number] };
+    no_settings?: UsbId[];
     choice?: boolean;
   }[];
 }
@@ -147,12 +148,13 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
   const dark = (x: UsbId) => among(b.unlit, x);
   const usb = b.ids.find((x) => !dark(x)) ?? b.ids[0]!;
   const oneColor = among(b.one_color, usb);
+  const own = b.magnetic || among(b.no_settings, usb) ? undefined : b.settings;
   const features: Feature[] = [
     ...(dark(usb) ? [] : (["lighting"] as const)),
     ...(dark(usb) || oneColor || b.no_per_key ? [] : (["per-key-rgb"] as const)),
     "keymap",
     ...(b.no_macros ? [] : (["macros"] as const)),
-    ...(b.settings ? (["options"] as const) : []),
+    ...(own ? (["options"] as const) : []),
     ...(screen ? (["screen", "clock"] as const) : []),
   ];
   return {
@@ -171,7 +173,11 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     screen,
     maxFrames: b.screen ? frames(...b.screen) : 0,
     features,
-    settings: b.settings && { sleep: b.settings.sleep ? [0, ...b.settings.sleep] : [] },
+    settings: own && {
+      sleep: own.sleep ? [0, ...own.sleep] : [],
+      // An "AA" keyboard says what it holds, here what they come with.
+      ...(b.family === "aa" && { held: { sleep: 5, responseLevel: 2 }, guide: { sleep: 5, responseLevel: 5 } }),
+    },
     geometry,
   };
 }

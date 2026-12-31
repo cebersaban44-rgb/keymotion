@@ -336,7 +336,7 @@ Only these commands pass the guard (`kb_protocol::aa::guard`):
 | Command | Size | Use |
 |---|---|---|
 | `10` read | 48 bytes | Device information. Always the first request. |
-| `11` read | 56 bytes | The keyboard's system options, kept in the backup. Never written. |
+| `11` read, `21` write | 56 bytes | The keyboard's own options, kept in the backup. Of them only two bytes ever change ([below](#the-keyboards-own-options)) |
 | `12` read, `22` write | 512 bytes | Base keymap layer |
 | `16` read, `26` write | 512 bytes | Fn keymap layer |
 | `1C` read | 512 bytes | The factory Fn layer. Some keyboards never answer it (below). |
@@ -348,7 +348,7 @@ Only these commands pass the guard (`kb_protocol::aa::guard`):
 | `34` write | 24 bytes | Clock |
 | `50` write, on `FF67` | 4104-byte packets | Screen upload |
 
-Every other command is refused, on both channels: among them the option write, the factory reset, the firmware update and raw flash commands, LED animations, calibration and profile switching. `FF67` takes nothing but `50`, and `50` goes nowhere else.
+Every other command is refused, on both channels: among them the factory reset, the firmware update and raw flash commands, LED animations, calibration and profile switching. `FF67` takes nothing but `50`, and `50` goes nowhere else.
 
 ### Sections a keyboard may not have
 
@@ -452,6 +452,21 @@ A layer is 512 bytes, 128 slots of 4 bytes `PAGE P1 P2 P3`; slot `i` is the key 
 - **The clock page.** On 769, an upload reportedly takes the place of the factory screen with the date and time, and only a full reset brings that screen back (Fn+Space on the keyboard). One source reports this, and it is not confirmed. That source also reports that the reset erases keys, macros and lighting; in the firmware's code, the reset from the keyboard restores the key mapping of both layers and leaves the lighting and the macros alone, while the factory reset command `0F`, which Keymotion never sends, also clears the per-key table and the macros. Before the first upload to an "AA" keyboard, the app says that the clock page may go and waits for the user's yes.
 - Whether an upload is kept in flash or in RAM differs between related keyboards and is not known for 769. The app treats it as a flash write and counts it against the daily upload limit.
 
+### The keyboard's own options
+
+`21` writes the 56 bytes `11` reads. AJAZZ's web driver (K1) reads the block on every connection and writes it back whole: [1] key locks, [2] how Fn works, **[3] sleep time in minutes, 0–30, 0 for never**, **[4] key response time, 1–5**, [5] report rate, and from [6] on layers, dead zones, calibration and radio settings that belong to other keyboards. Four owners' keyboards (firmware 3.01, 3.07, 1.33 and 1.62; K3) answered 5 in [3], 2, 3 or 5 in [4], 0 or 6 in [5], and 0 in every other byte.
+
+Keymotion changes [3] and [4] and nothing else (`kb_protocol::aa::options`, `guard_options`):
+
+- The block is read right before. If any byte but [3], [4] and [5] isn't 0, or one of these is outside its range, nothing is written. An erased or a short block falls under this too.
+- The new block differs from that read in [3] and [4] only. A test runs through every other byte with every value.
+- It goes in one packet, `AA 21 38 00 00 00 01 00` and the 56 bytes, because a write at address 0 erases the page the block is on. AJAZZ's older web page writes eight bytes there.
+- The whole block is read back. Anything but what was sent is an error, and the driver reads the keyboard again before another write.
+- Two seconds pass after a keymap write: another project saw firmware 769 ignore an option write that came right after one (K0).
+- Never on a keyboard with magnetic switches, never through a receiver, and only on USB IDs AJAZZ's web driver offers the setting for (`settings` in `boards.json`). The sleep time is offered when the keyboard is known to be wireless (`battery` in its model file, or its model code in `receivers.json`).
+
+No keyboard has been written this way yet, so the settings open only in the test guide, with the keyboard's owner, and the guide puts back the two values it read.
+
 ### Battery on the cable
 
 The device information reports the battery level and a charge state on the cable too, which firmware 1.06 doesn't. The app shows the battery while the cable is plugged in.
@@ -461,12 +476,12 @@ The device information reports the battery level and a charge state on the cable
 These hold in the code, whatever the caller asks for:
 
 1. **No feature reports and no SET_REPORT** on an "AA" keyboard. Requests and screen packets are output reports only. On a related keyboard, the check that switches to the bootloader sits where control transfers are handled, which is where those would arrive.
-2. **One way out.** Every packet on both channels goes through one function that runs the guard first: the exact length of its channel, report ID 0, the `AA` marker, a command on that channel's list, clean header bytes, no data in a read, a LEN of at most 56, a write that stays inside its table with a LEN that is a multiple of 4, effect values inside this family's ranges, the clock's marker, and a screen header whose packet number is below the count, with at most 2,215 packets and 1–140 frames.
+2. **One way out.** Every packet on both channels goes through one function that runs the guard first: the exact length of its channel, report ID 0, the `AA` marker, a command on that channel's list, clean header bytes, no data in a read, a LEN of at most 56, a write that stays inside its table with a LEN that is a multiple of 4, effect values inside this family's ranges, an option block with nothing unknown in it, the clock's marker, and a screen header whose packet number is below the count, with at most 2,215 packets and 1–140 frames.
 3. **Bootloader sequences.** Two byte sequences that switch a SONiX controller into its bootloader, the one AJAZZ's 769 updater uses and SONiX's generic one, are refused at any position in any packet. The byte sequences are not given here on purpose.
 4. **Signs of the bootloader.** A keyboard in its bootloader can keep its USB IDs and report an empty product name. A USB mode never matches a keyboard without a name, and no "AA" channel of one is opened.
 5. **Firmware functions** are never written to a new slot, and the dangerous ones are refused by name ([Keymap layers](#keymap-layers)).
 6. **Read, change, write.** Keymap tables are built from a fresh read and change only where asked; the Fn key, the knob and slots 126 and 127 stay as read. The per-key table is written whole, every entry tagged with its own index.
-7. **A full read before the first write.** The driver writes nothing until it has read everything the keyboard lets the host read: the device information, the options, both layers and the factory Fn layer, the effect, the per-key table and the macros. That read is the backup the app keeps before its first write to the keyboard. The driver can write a backup back: both layers, the effect, the per-key table and the macros, never the options, with the Fn key, the knob and keymap slots 126 and 127 kept as the keyboard has them now (unless a cut-short write left them erased), and only to a keyboard with the same IDs and model code as the one the backup came from. The screen can't be read back, so no backup holds its image. Since the keyboard reads 0 for off and for the per-key modes, a backup keeps the effect mode the app knows: one it wrote, or the mode of its own lighting record. When a backup doesn't know its mode, a restore leaves a keyboard that reads the same alone, and otherwise picks the per-key mode if the backup's per-key table lights a key, off if it doesn't.
+7. **A full read before the first write.** The driver writes nothing until it has read everything the keyboard lets the host read: the device information, the options, both layers and the factory Fn layer, the effect, the per-key table and the macros. That read is the backup the app keeps before its first write to the keyboard. The driver can write a backup back: both layers, the effect, the per-key table and the macros, not the options, with the Fn key, the knob and keymap slots 126 and 127 kept as the keyboard has them now (unless a cut-short write left them erased), and only to a keyboard with the same IDs and model code as the one the backup came from. The screen can't be read back, so no backup holds its image. Since the keyboard reads 0 for off and for the per-key modes, a backup keeps the effect mode the app knows: one it wrote, or the mode of its own lighting record. When a backup doesn't know its mode, a restore leaves a keyboard that reads the same alone, and otherwise picks the per-key mode if the backup's per-key table lights a key, off if it doesn't.
 8. **Sanity gate.** Writes open only when that full read looks like the keyboard the driver knows: every block has its length, or [isn't on this keyboard](#sections-a-keyboard-may-not-have); the device information's VID is the USB device's or `0C45`, and its PID and firmware version are the ones USB reports; every keymap entry is on a known page; the effect has a known mode, levels of 1–5 (unless it is off) and a direction of 0–3; every macro address lies inside the macro memory and its block reads, except a pointer to erased flash or into the table, which reads as an empty slot. The per-key table is not a condition: all `00`, as after a firmware flash, or all `FF`, as on a board never programmed, is normal. Erased keymap slots aren't a reason either. Otherwise the keyboard stays read-only, and the reasons are kept for the report the user is asked to send. A reset notice, a full read that didn't finish, a table write that stopped part-way, or a read-back that doesn't match what was written closes the gate again; while it stays closed for one of these, the app reads the keyboard again, at most every 30 seconds.
 9. **Dropped writes.** The keyboard echoes the writes it drops during its power-on animation and its reset blink, so the driver lets the settle time pass after it opens the channel, after a reset notice and after a write that didn't read back, and reads back every table it writes. No firmware status is read, because the firmware has none. Keymotion never updates firmware.
 10. **No command channel traffic during an upload** ([Screen uploads](#screen-uploads)).

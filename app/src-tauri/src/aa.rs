@@ -29,7 +29,7 @@ use crate::driver::Error;
 use crate::dto::{AaReadBack, AaStatus, ChargeState, DeviceReport, LiveLightsOff, ReadOnlyReason, ReportedScreen};
 use kb_core::aa::{
     AaEffect, AaError, AaKeyboard, AaLayout, AaMacroEntry, AaSnapshot, Binding, DeviceInfo, EffectColor, EffectRead,
-    OutputPort, RestoreReport, Section, UsbIdentity,
+    Options, OutputPort, RestoreReport, Section, UsbIdentity,
 };
 use kb_core::keymap::LayerMap;
 use kb_devices::Model;
@@ -981,6 +981,38 @@ impl AaDriver {
         self.check(r)
     }
 
+    /// Its own settings, the sleep time and the key response time, as it
+    /// held them at the last read, and whether it has a sleep time to speak
+    /// of (it is wireless). `None` where its maker's driver offers none, and
+    /// where what it holds is not known to this project.
+    pub fn settings(&self) -> Option<(Options, bool)> {
+        let usb = self.target.usb;
+        if !self.kb.layout().options(usb.vid, usb.pid) {
+            return None;
+        }
+        let held = Options::decode(&self.kb.snapshot()?.options.0).ok()?;
+        Some((held, self.kb.info().is_some_and(|i| self.has_battery(i))))
+    }
+
+    /// [`Self::settings`], read now.
+    pub fn read_settings(&mut self) -> Result<(Options, bool), Error> {
+        let r = self.kb.read_options();
+        self.after_io();
+        self.check(r)?;
+        self.settings().ok_or_else(|| Error::Refused("this keyboard has no settings to change".into()))
+    }
+
+    /// Set them ([`AaKeyboard::write_options`]). **Writes flash** (nothing
+    /// when nothing differs).
+    pub fn write_settings(&mut self, o: Options) -> Result<(), Error> {
+        self.writable()?;
+        let r = self.kb.write_options(o);
+        self.after_io();
+        self.check(r)?;
+        self.read_back.settings = Some(now_ms());
+        Ok(())
+    }
+
     /// Upload to the screen over `display` (FF67), `cancel` stopping it
     /// before the next part. **Writes flash**, and may replace the
     /// keyboard's clock page (the caller asked the user; plan K-13).
@@ -1313,6 +1345,7 @@ fn read_back_kinds(r: &AaReadBack) -> String {
         (r.keymap, "keymap"),
         (r.macros, "macros"),
         (r.restore, "restore"),
+        (r.settings, "its own settings"),
     ]
     .into_iter()
     .filter_map(|(at, kind)| at.map(|_| kind))

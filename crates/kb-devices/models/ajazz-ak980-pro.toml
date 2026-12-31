@@ -70,7 +70,10 @@ pid = 0x8039
 product_contains = "AK980 PRO"
 command_usage_page = 0xFF68
 display_usage_page = 0xFF67
-capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"]
+capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery", "options"]
+# The key response time, as AJAZZ's web driver offers it on this id; the
+# sleep time too, since the keyboard has a battery. Its owner's to open.
+settings = {}
 verified = false
 verified_firmware = [0x0307]
 verified_features = [

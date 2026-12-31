@@ -455,6 +455,51 @@ export const SCENARIOS = [
     },
   },
   {
+    // The same on a keyboard of the "AA" family: it says what it holds, so
+    // the card shows that, and the guide gives back exactly that.
+    name: "held-settings",
+    sim: "aa769",
+    short: true,
+    async run(h) {
+      const find = `${KEYBOARDS}.find((k) => k.recordId === "ajazz-ak980-pro.aa" && k.settings?.held) ?? null`;
+      const kb = await h.until(find, "the simulated AK980 PRO, read", 40000);
+      h.check(kb.settings.sleep.join() === "0,1,5,10,20,30" && kb.settings.held.sleep === 5 && kb.settings.held.responseLevel === 2, "what it holds, and what can be chosen");
+      const refused = await h.invoke("write_held_settings", { settings: { sleep: 30, responseLevel: 2 } }).then(() => "written", String);
+      h.check(/not tried on this keyboard yet: settings/.test(refused), `nothing is written before the guide (${refused.slice(0, 80)})`);
+
+      const tap = tapper(h);
+      await tap('[data-nav="connection"]');
+      await h.until(`!!document.querySelector("[data-kbset-try]")`, "its settings card, locked");
+      h.check(await h.page(`return document.querySelectorAll('[data-row="kbset-sleep"] [data-value]:disabled').length === 6 && !document.querySelector("[data-kbset-together]");`), "nothing can be chosen yet; nothing else would be written");
+      await tap("[data-kbset-try]");
+      const panel = `document.querySelector("[data-guide-panel]")?.dataset.guidePanel ?? null`;
+      await settles(h, panel, "intro", "the guide opens");
+      await tap("[data-guide-next]");
+      await settles(h, panel, "prepare", "the backup first");
+      await h.until(`!!document.querySelector('[data-guide-check="prepare"]')`, "its backup is there");
+      await tap("[data-guide-next]");
+      for (let i = 0; i < 9 && (await h.page(`return ${panel};`)) !== "settings"; i++) {
+        const at = await h.page(`return ${panel};`);
+        await tap('[data-guide-result="skipped"]');
+        await tap("[data-guide-next]");
+        await h.until(`(${panel}) !== ${JSON.stringify(at)}`, `the step after ${at}`);
+      }
+      await tap("[data-guide-settings-start]");
+      const stands = `document.querySelector("[data-guide-settings]")?.dataset.guideSettings ?? null`;
+      await settles(h, stands, "set", "one minute is on the keyboard", 30000);
+      await h.until(`${KEYBOARDS}[0]?.settings?.held.sleep === 1`, "and it says so itself");
+      await tap('[data-guide-result="worked"]');
+      await settles(h, stands, "back", "put back", 30000);
+      const after = await h.until(`${KEYBOARDS}.find((k) => k.settings?.held.sleep === 5) ?? null`, "five minutes again");
+      h.check(after.settings.held.responseLevel === 2 && after.trial.open.includes("settings"), "as it was, and open now");
+
+      await tap("[data-guide-cancel]");
+      await tap('[data-row="kbset-response"] [data-value="4"]');
+      await settles(h, `document.querySelector("[data-kbset-status]")?.dataset.kbsetStatus ?? null`, "ok", "a choice on the card is written");
+      await h.until(`${KEYBOARDS}.find((k) => k.settings?.held.responseLevel === 4 && k.settings.held.sleep === 5) ?? null`, "and read back from it");
+    },
+  },
+  {
     // An Epomaker HE80 (issue #374): it never answers for its factory Fn
     // layer. Everything but that layer works, and it has no battery.
     name: "partial",

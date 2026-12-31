@@ -10,18 +10,24 @@
 // Which sleep times there are, if any, is the keyboard's own (its maker's
 // program: `KeyboardInfo.settings`). On a keyboard whose owner hasn't tried
 // them the card is locked and leads to the test guide's step.
+//
+// An "AA" keyboard says what it holds (`settings.held`): there the card
+// shows that, in minutes of its own, and a change writes these two settings
+// and nothing else.
 
 import { FlaskConical, Keyboard, Lock, Moon, Timer } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { HeldSettings } from "../bindings/HeldSettings";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardSettings } from "../bindings/KeyboardSettings";
 import type { KeyboardSettingsState } from "../bindings/KeyboardSettingsState";
 import type { SleepTime } from "../bindings/SleepTime";
+import { aaStatusOf } from "../lib/aa";
 import { openGuide, useGuide } from "../lib/aaGuide";
 import { inlineError, type InlineError } from "../lib/errors";
 import { featureReason, featureState } from "../lib/features";
 import { useAgo, useT, type MessageKey } from "../lib/i18n";
-import { getKeyboardSettings, writeKeyboardSettings } from "../lib/ipc";
+import { getKeyboardSettings, writeHeldSettings, writeKeyboardSettings } from "../lib/ipc";
 import { isAk980 } from "../lib/panel";
 import { noteFeatureOff } from "../lib/usage";
 import { InfoBar, Row, Segmented, Toggle } from "./controls";
@@ -30,15 +36,9 @@ import { ErrorText } from "./ErrorText";
 /** The page's sleep values; what each means is the keyboard's own. */
 const SLEEP: readonly SleepTime[] = ["never", "1min", "5min", "30min"];
 
-/** Minutes of sleep in words, those the makers' programs offer. */
-const MINUTES: Record<number, MessageKey> = {
-  0: "kbset.sleep.never",
-  1: "kbset.sleep.1",
-  2: "kbset.sleep.2",
-  5: "kbset.sleep.5",
-  30: "kbset.sleep.30",
-};
-export const sleepLabel = (minutes: number): MessageKey => MINUTES[minutes] ?? "kbset.sleep.never";
+/** Minutes of sleep in words. */
+export const sleepText = (t: ReturnType<typeof useT>, minutes: number): string =>
+  minutes === 0 ? t("kbset.sleep.never") : t("kbset.sleep.min", { n: minutes });
 
 const LEVELS = ["1", "2", "3", "4", "5"] as const;
 
@@ -68,8 +68,14 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
   const guideOpen = useGuide((g) => g.open);
   // The guide wrote to the page, or put it back: another record.
   const tried = kb.trial?.settings ?? null;
+  // What the keyboard says it holds, and a choice on its way there.
+  const held = kb.settings?.held ?? null;
+  const [wish, setWish] = useState<HeldSettings | null>(null);
+  useEffect(() => setWish(null), [held?.sleep, held?.responseLevel]);
+  const reports = held !== null;
 
   useEffect(() => {
+    if (reports) return;
     let live = true;
     getKeyboardSettings(kb.recordId).then(
       (r) => live && setRecord(r),
@@ -78,17 +84,20 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
     return () => {
       live = false;
     };
-  }, [kb.recordId, tried]);
+  }, [kb.recordId, tried, reports]);
 
   const locked = featureReason(kb, "keyboard.settings") === "untested";
   useEffect(() => {
     if (locked) noteFeatureOff("keyboard.settings", "untested");
   }, [locked]);
 
-  if (!state.ok && state.reason === "capability") return null;
-  const editable = state.ok && kb.hasCommandChannel && !locked;
-  const sleep = kb.settings?.sleep ?? [];
+  // Nothing to set: its maker's program has none of it, or (a keyboard that
+  // says what it holds) it wasn't read, or holds something not known here.
+  if ((!state.ok && state.reason === "capability") || !kb.settings) return null;
+  const editable = state.ok && kb.hasCommandChannel && !locked && !aaStatusOf(kb)?.readOnly;
+  const { sleep } = kb.settings;
   const s = record?.settings;
+  const now = wish ?? held;
 
   const change = async (next: KeyboardSettings) => {
     const before = record;
@@ -105,18 +114,32 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
     }
   };
 
+  const changeHeld = async (next: HeldSettings) => {
+    setWish(next);
+    setSave({ kind: "busy" });
+    try {
+      await writeHeldSettings(next);
+      setSave({ kind: "ok" });
+    } catch (e) {
+      setWish(null);
+      setSave({ kind: "error", error: inlineError(e, t) });
+    }
+  };
+
   const status =
     save.kind === "busy"
       ? t("kbset.saving")
       : save.kind === "ok"
         ? t("kbset.saved")
-        : record?.source === "written" && record.writtenMs !== null
+        : held
+          ? t("kbset.source.read")
+          : record?.source === "written" && record.writtenMs !== null
           ? t("kbset.source.written", { ago: ago(record.writtenMs) })
           : record?.source === "backup"
             ? t("kbset.source.backup")
             : t(isAk980(kb.modelId) ? "kbset.source.default" : "kbset.source.unknown");
 
-  const disabled = !editable || !s || save.kind === "busy";
+  const disabled = !editable || !(held ?? s) || save.kind === "busy";
 
   return (
     <section className="flex flex-col" data-keyboard-settings={editable ? "edit" : "saved"}>
@@ -150,23 +173,34 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
         </section>
       )}
       <div className="rows">
-        {sleep.length === SLEEP.length && (
+        {now && sleep.length > 0 && (
+          <Row icon={Moon} title={t("kbset.sleep")} desc={t("kbset.sleep.hint")} data="kbset-sleep">
+            <Segmented<string>
+              label={t("kbset.sleep")}
+              value={String(now.sleep)}
+              disabled={disabled}
+              onChange={(v) => void changeHeld({ ...now, sleep: Number(v) })}
+              options={sleep.map((minutes) => ({ value: String(minutes), label: sleepText(t, minutes) }))}
+            />
+          </Row>
+        )}
+        {!now && sleep.length === SLEEP.length && (
           <Row icon={Moon} title={t("kbset.sleep")} desc={t("kbset.sleep.hint")} data="kbset-sleep">
             <Segmented<SleepTime>
               label={t("kbset.sleep")}
               value={s?.sleep ?? "5min"}
               disabled={disabled}
               onChange={(v) => s && void change({ ...s, sleep: v })}
-              options={SLEEP.map((value, i) => ({ value, label: t(sleepLabel(sleep[i] ?? 0)) }))}
+              options={SLEEP.map((value, i) => ({ value, label: sleepText(t, sleep[i] ?? 0) }))}
             />
           </Row>
         )}
         <Row icon={Timer} title={t("kbset.response")} desc={t("kbset.response.hint")} data="kbset-response">
           <Segmented<(typeof LEVELS)[number]>
             label={t("kbset.response")}
-            value={String(s?.responseLevel ?? 2) as (typeof LEVELS)[number]}
+            value={String(now?.responseLevel ?? s?.responseLevel ?? 2) as (typeof LEVELS)[number]}
             disabled={disabled}
-            onChange={(v) => s && void change({ ...s, responseLevel: Number(v) })}
+            onChange={(v) => (now ? void changeHeld({ ...now, responseLevel: Number(v) }) : s && void change({ ...s, responseLevel: Number(v) }))}
             options={LEVELS.map((v) => ({ value: v, label: v }))}
           />
         </Row>
@@ -182,9 +216,11 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
           </Row>
           ))}
       </div>
-      <p className="mt-2 text-[12px] text-ink-2" data-kbset-together>
-        {t(sleep.length ? "kbset.together" : "kbset.together.response")}
-      </p>
+      {!held && (
+        <p className="mt-2 text-[12px] text-ink-2" data-kbset-together>
+          {t(sleep.length ? "kbset.together" : "kbset.together.response")}
+        </p>
+      )}
       <p className="mt-1 text-[12px] text-ink-3" aria-live="polite" data-kbset-status={save.kind}>
         {save.kind === "error" ? <ErrorText className="text-danger" error={save.error} /> : status}
       </p>

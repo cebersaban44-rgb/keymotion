@@ -217,7 +217,8 @@ impl<C: FeaturePort> Driver<C> {
 
     /// Store the keyboard settings page (sleep, key response, key locks):
     /// "04 xx" only, where it was measured (`04 17`); the keyboard echoes
-    /// the page's byte sum, which is checked. **Writes memory.**
+    /// the page's byte sum, which is checked. An "AA" keyboard's are
+    /// [`crate::aa::AaDriver::write_settings`]. **Writes memory.**
     pub fn write_settings(&mut self, settings: &kb_protocol::sonix::settings::KeyboardSettings) -> Result<()> {
         match self {
             Self::Ff13(d) => Ok(d.write_settings(settings)?),

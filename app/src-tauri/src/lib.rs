@@ -70,11 +70,11 @@ use dto::{
     AgentApp, AgentAppPlan, AgentConnectOutcome, AgentConnectPlan, AgentConnections, AgentDisconnectOutcome, AgentLook,
     AgentSettings, AgentsState, AutoProfileSettings, AutoProfileState, BackgroundSettings, CalendarSettings,
     CalendarState, Calibration, CalibrationInfo, ClockStatus, CrashNote, EffectInfo, EffectRequest, FlashWrite,
-    GamesSettings, GamesState, GaugesSettings, GaugesState, IssueKind, KeyAssignment, KeyboardInfo, KeyboardSettings,
-    KeyboardSettingsState, KeymapCatalog, KeymapLayer, KeymapState, LedColor, LivePlan, LiveState, MacroInfo,
-    MacrosState, MirrorHint, MusicSettings, MusicState, PomodoroSettings, PomodoroState, Reminder, ReminderSettings,
-    ReminderState, ScreenItem, ScreenItemKind, ScreenState, SettingsReset, SongStop, ThemePreference, TrayTexts,
-    UiEnvironment, UnsupportedKeyboard, UpdateMode, UpdateState, WindowsPage,
+    GamesSettings, GamesState, GaugesSettings, GaugesState, HeldSettings, IssueKind, KeyAssignment, KeyboardInfo,
+    KeyboardSettings, KeyboardSettingsState, KeymapCatalog, KeymapLayer, KeymapState, LedColor, LivePlan, LiveState,
+    MacroInfo, MacrosState, MirrorHint, MusicSettings, MusicState, PomodoroSettings, PomodoroState, Reminder,
+    ReminderSettings, ReminderState, ScreenItem, ScreenItemKind, ScreenState, SettingsReset, SongStop, ThemePreference,
+    TrayTexts, UiEnvironment, UnsupportedKeyboard, UpdateMode, UpdateState, WindowsPage,
 };
 use games::GamesHandle;
 use gauges::GaugesHandle;
@@ -1661,8 +1661,20 @@ async fn write_keyboard_settings(
     .map(|s| KeyboardSettingsState::of(Some(&s)))
 }
 
+/// Set the sleep time and key response time of a USB keyboard that says what
+/// it holds (flash write, read back): what it holds then comes with the next
+/// `keyboards-changed`.
+#[tauri::command]
+async fn write_held_settings(device: Device<'_>, settings: HeldSettings) -> Result<(), String> {
+    tracing::debug!(?settings, "ipc: write_held_settings");
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::WriteHeldSettings { settings, reply }))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// The guide tries the keyboard's own settings (flash write): it puts aside
-/// what was last saved from here and writes a value the user can tell. The
+/// what the keyboard holds, or what was last saved from here, and writes a value the user can tell. The
 /// device actor puts back what was there once the guide is done with them.
 #[tauri::command]
 async fn try_keyboard_settings(device: Device<'_>) -> Result<(), String> {
@@ -2868,6 +2880,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             keyboard_settings_state,
             write_keyboard_settings,
+            write_held_settings,
             try_keyboard_settings,
             sim_radio,
             usage_status,

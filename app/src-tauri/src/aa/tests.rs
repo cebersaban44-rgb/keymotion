@@ -1272,14 +1272,19 @@ fn only_saves_that_read_back_are_timed() {
     d.apply_effect(&effect(2, [255, 0, 0])).unwrap();
     d.apply_keymap(Layer::Base, &LayerMap::from([(led("a"), KeyAction::key(0x05))])).unwrap();
     d.write_macros(&[vec![MacroStep::new(StepKind::KeyDown, 4, 20), MacroStep::new(StepKind::KeyUp, 4, 20)]]).unwrap();
+    d.write_settings(Options { sleep: 1, response: 2 }).unwrap();
     let saved = d.status().read_back;
-    for (kind, at) in
-        [("effect", saved.effect), ("per-key", saved.per_key), ("keymap", saved.keymap), ("macros", saved.macros)]
-    {
+    for (kind, at) in [
+        ("effect", saved.effect),
+        ("per-key", saved.per_key),
+        ("keymap", saved.keymap),
+        ("macros", saved.macros),
+        ("settings", saved.settings),
+    ] {
         assert!(at.is_some_and(|t| t >= before), "{kind}: {saved:?}");
     }
     assert_eq!(saved.restore, None);
-    let line = "saves read back as written since connected: effect, per-key colours, keymap, macros";
+    let line = "saves read back as written since connected: effect, per-key colours, keymap, macros, its own settings";
     assert!(d.diagnostics().iter().any(|l| l == line), "{:?}", d.diagnostics());
 
     // A restore on a fresh connection (nothing saved since): only the

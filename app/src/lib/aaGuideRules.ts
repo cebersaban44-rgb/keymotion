@@ -101,7 +101,7 @@ export const GUIDE_GO: Record<GuideStep, GuideGo | null> = {
 };
 
 /** A save the keyboard read back as written (`AaStatus.readBack`). */
-export type SaveKind = "effect" | "perKey" | "keymap" | "macros" | "restore";
+export type SaveKind = "effect" | "perKey" | "keymap" | "macros" | "restore" | "settings";
 
 /** What Keymotion checks itself on a step: a state of the keyboard (the
  *  backup, which can't be skipped), or a save of a kind that read back
@@ -119,7 +119,7 @@ export const GUIDE_CHECK: Record<GuideStep, GuideCheck | null> = {
   screen: null,
   clock: null,
   restore: "restore",
-  settings: null,
+  settings: "settings",
 };
 
 /** The longest note kept for a step. */
@@ -620,6 +620,7 @@ const CHECK_TEXT: Record<GuideCheck, string> = {
   keymap: "a key mapping save read back as written",
   macros: "a macro save read back as written",
   restore: "a restore read back as written",
+  settings: "the keyboard's own settings read back as written",
 };
 
 const RESULT_TEXT: Record<GuideResult, string> = { worked: "worked", failed: "didn't work", skipped: "skipped" };
