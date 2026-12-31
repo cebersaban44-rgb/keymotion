@@ -10,6 +10,7 @@ import type { Feature } from "../bindings/Feature";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardProtocol } from "../bindings/KeyboardProtocol";
 import type { RectGeo } from "../bindings/RectGeo";
+import type { SettingsOffer } from "../bindings/SettingsOffer";
 
 /** What the stand-in takes from the list, or from a model file. */
 export interface MockBoard {
@@ -30,6 +31,8 @@ export interface MockBoard {
   /** The most frames its screen takes; 0 without one. */
   maxFrames: number;
   features: Feature[];
+  /** Its own settings, as the backend offers them (dto.rs `SettingsOffer`). */
+  settings?: SettingsOffer;
   geometry: GeometryInfo;
 }
 
@@ -54,6 +57,8 @@ interface BoardList {
     clock?: boolean;
     unlit?: UsbId[];
     no_macros?: boolean;
+    /** Minutes of its sleep values 1 to 3. */
+    settings?: { sleep?: [number, number, number] };
     choice?: boolean;
   }[];
 }
@@ -141,6 +146,7 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     ...(dark(usb) ? [] : (["lighting", "per-key-rgb"] as const)),
     "keymap",
     ...(b.no_macros ? [] : (["macros"] as const)),
+    ...(b.settings ? (["options"] as const) : []),
     ...(screen ? (["screen"] as const) : []),
     ...(screen || b.clock ? (["clock"] as const) : []),
   ];
@@ -159,6 +165,7 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     screen,
     maxFrames: b.screen ? frames(...b.screen) : 0,
     features,
+    settings: b.settings && { sleep: b.settings.sleep ? [0, ...b.settings.sleep] : [] },
     geometry,
   };
 }
@@ -188,7 +195,8 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       magnetic: false,
       byChoice: false,
       screen: { width, height },
-      features: ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"],
+      features: ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"],
+      settings: { sleep: [0, 1, 5, 30] },
     },
   ]),
 );

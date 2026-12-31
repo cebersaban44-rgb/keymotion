@@ -17,15 +17,16 @@
 //
 // No imports: tools/aa-guide.test.mjs runs this file in Node.
 
-/** The steps, in order. */
-export const GUIDE_STEPS = ["prepare", "effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore"] as const;
+/** The steps, in order. New ones go at the end: the progress kept on this
+ *  computer counts them (`GuideProgress.at`). */
+export const GUIDE_STEPS = ["prepare", "effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings"] as const;
 export type GuideStep = (typeof GUIDE_STEPS)[number];
 
 /** The summary after the last step (`GuideProgress.at`). */
 export const SUMMARY = GUIDE_STEPS.length;
 /** "What will happen", before the first step (`GuideProgress.at`). */
 export const INTRO = -1;
-/** Screens the guide counts ("Step n of 10"): what will happen and every
+/** Screens the guide counts ("Step n of 11"): what will happen and every
  *  step; the summary isn't one. */
 export const SCREENS = GUIDE_STEPS.length + 1;
 /** The number a screen shows (1 for what will happen), among the
@@ -37,7 +38,7 @@ export function screenNumber(at: number, steps: readonly GuideStep[] = GUIDE_STE
 
 /** The steps that open one way of writing on a model nobody tried
  *  (`UnlockStep` in the bindings; kb-features). */
-export const UNLOCK_STEPS = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore"] as const;
+export const UNLOCK_STEPS = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings"] as const;
 export type UnlockingStep = (typeof UNLOCK_STEPS)[number];
 export const unlocks = (s: GuideStep): s is UnlockingStep => (UNLOCK_STEPS as readonly string[]).includes(s);
 
@@ -64,6 +65,7 @@ export function stepsFor(modelId: string, features: readonly string[], protocol:
     screen: has("screen"),
     clock: has("clock"),
     restore: protocol === "ajazz-aa" && has("keymap"),
+    settings: has("options"),
   };
   const steps = GUIDE_STEPS.filter((s) => offered[s] && !proven.includes(s));
   return steps.length === GUIDE_STEPS.length ? GUIDE_STEPS : steps;
@@ -94,6 +96,8 @@ export const GUIDE_GO: Record<GuideStep, GuideGo | null> = {
   screen: { page: "screen", tab: "visuals" },
   clock: { page: "connection", clock: true },
   restore: { page: "connection", backups: true },
+  // Tried in the panel itself (components/TestGuide.tsx `SettingsStep`).
+  settings: null,
 };
 
 /** A save the keyboard read back as written (`AaStatus.readBack`). */
@@ -115,6 +119,7 @@ export const GUIDE_CHECK: Record<GuideStep, GuideCheck | null> = {
   screen: null,
   clock: null,
   restore: "restore",
+  settings: null,
 };
 
 /** The longest note kept for a step. */
@@ -270,8 +275,10 @@ export function withCurrent(b: GuideBook, p: GuideProgress): GuideBook {
  *  (`TrialInfo`): not those open because owners saw them work, and none on
  *  a keyboard where nothing was ever locked. */
 export function openedHere(t: { standing: string; open: readonly string[]; proven: readonly string[] } | null | undefined): UnlockingStep[] {
-  if (t?.standing !== "untested") return [];
-  return UNLOCK_STEPS.filter((s) => t.open.includes(s) && !t.proven.includes(s));
+  if (!t) return [];
+  // The keyboard's own settings are locked wherever it stands.
+  const locked = (s: UnlockingStep) => t.standing === "untested" || s === "settings";
+  return UNLOCK_STEPS.filter((s) => locked(s) && t.open.includes(s) && !t.proven.includes(s));
 }
 
 /** `p` with "worked" on each of `opened` it has no answer for: steps opened
@@ -345,8 +352,9 @@ export interface GuideKeyboardInfo {
   trial?: { standing: string; proven?: readonly string[] } | null;
 }
 
-/** Steps that write keys: their pages say themselves that they wait. */
-const KEY_STEPS: readonly GuideStep[] = ["keymap", "macros", "restore"];
+/** Steps that write keys, and the keyboard's own settings: their pages say
+ *  themselves that they wait. */
+const KEY_STEPS: readonly GuideStep[] = ["keymap", "macros", "restore", "settings"];
 
 /** Only keys are left to try: lights, screen and clock work as on any
  *  keyboard, so nothing on the Overview asks for a test. */
@@ -361,6 +369,13 @@ export function onlyKeysLeft(p: GuideProgress, kb: GuideKeyboardInfo | null | un
 export function guideOffered(kb: GuideKeyboardInfo | null | undefined): boolean {
   if (!kb || kb.connection !== "usb") return false;
   return kb.trial?.standing === "untested" || kb.trial?.standing === "new-firmware";
+}
+
+/** The guide has something for the keyboard: one it is for, or a known one
+ *  whose own settings (sleep, key response) are still its owner's to try.
+ *  That one is asked nothing; its settings card opens the guide. */
+export function guideFollows(kb: GuideKeyboardInfo | null | undefined): boolean {
+  return kb?.connection === "usb" && !!kb.trial;
 }
 
 /** Card C: a model nobody tried, whose writes stay locked until tried. */
@@ -386,13 +401,17 @@ export interface InviteFacts {
  *  open. */
 export function inviteShown(p: GuideProgress, f: InviteFacts): boolean {
   if (!f.aaOnCable || !f.writable || f.laterNow || f.guideOpen) return false;
-  return !p.shared && !p.never && p.later < LATER_MAX && answered(p) < stepsOf(p).length;
+  return !p.shared && !p.never && p.later < LATER_MAX && unanswered(p);
 }
+
+/** Steps worth asking about on their own are left. The keyboard's own
+ *  settings are not: their card on the Connection page offers the step. */
+const unanswered = (p: GuideProgress) => stepsOf(p).some((s) => s !== "settings" && !p.results[s]);
 
 /** The mark in the pane on the left: the card was put away with "Not now"
  *  and the guide isn't done; clicking it brings the card back. */
 export function markShown(p: GuideProgress, offered: boolean): boolean {
-  return offered && !p.shared && (p.later >= LATER_MAX || p.never) && answered(p) < stepsOf(p).length;
+  return offered && !p.shared && (p.later >= LATER_MAX || p.never) && unanswered(p);
 }
 
 /** The card again, as the mark asks. */
@@ -584,6 +603,7 @@ const STEP_NAME: Record<GuideStep, string> = {
   screen: "Screen (optional)",
   clock: "Clock",
   restore: "Restore",
+  settings: "Keyboard settings (sleep, key response)",
 };
 
 const HOW_TEXT: Record<FailedHow, string> = {
@@ -692,7 +712,9 @@ export function sharedText(i: ShareInput): string {
       ? "a keyboard without a model file, known by its command family"
       : i.trial.standing === "untested"
         ? "a model nobody had tried"
-        : "a firmware nobody had tried";
+        : i.trial.standing === "verified"
+          ? "a known keyboard, its own settings still to be tried"
+          : "a firmware nobody had tried";
     out.push(`Standing: ${standing}. Open on this computer: ${i.trial.open.length ? i.trial.open.join(", ") : "nothing yet"}.`);
   }
   out.push("");
