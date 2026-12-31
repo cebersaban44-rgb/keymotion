@@ -14,5 +14,5 @@ pub mod sonix;
 
 pub use detect::{
     app_capabilities, classify, classify_chosen, detect, mode_capabilities, unknown_keyboards, wired_count,
-    DetectedKeyboard, Found, UnknownKeyboard,
+    DetectedKeyboard, Found, Reach, UnknownKeyboard,
 };
