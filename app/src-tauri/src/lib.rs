@@ -54,6 +54,7 @@ mod shortcuts;
 mod sim;
 mod spectrum;
 mod tray;
+mod tray_icon;
 mod trial;
 mod updates;
 mod usage;
@@ -1138,9 +1139,17 @@ fn inbox_settings(
     inbox: State<'_, Arc<messages::Inbox>>,
     settings: messages::InboxSettings,
 ) -> messages::InboxSettings {
-    let settings = inbox.set_settings(settings);
+    let settings = inbox.set_settings(settings, now_ms());
     messages::announce(&app, inbox.state(now_ms()).1);
     settings
+}
+
+/// Whether Windows shows no notifications from Keymotion: turned off for it
+/// or for every app (Settings says so).
+#[tauri::command]
+async fn notices_blocked(app: AppHandle) -> Result<bool, String> {
+    let app_id = notify::app_id(&app.config().identifier);
+    tauri::async_runtime::spawn_blocking(move || notify::blocked(&app_id)).await.map_err(|e| e.to_string())
 }
 
 /// A button was pressed on an item (for usage data, when it is on).
@@ -1821,8 +1830,8 @@ fn created_ms(dir: &Path) -> Option<f64> {
     Some(made.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as f64)
 }
 
-/// Open Windows' startup settings, or the Store's updates page or rating
-/// window (the Store build; fixed addresses only).
+/// Open one of Windows' own pages: its startup or notification settings, or
+/// the Store's updates page or rating window (fixed addresses only).
 #[tauri::command]
 fn open_windows_page(page: WindowsPage) -> Result<(), String> {
     kb_winsys::shell::open_windows_page(match page {
@@ -1830,6 +1839,7 @@ fn open_windows_page(page: WindowsPage) -> Result<(), String> {
         WindowsPage::StoreUpdates => kb_winsys::shell::WindowsPage::StoreUpdates,
         WindowsPage::InstalledApps => kb_winsys::shell::WindowsPage::InstalledApps,
         WindowsPage::StoreReview => kb_winsys::shell::WindowsPage::StoreReview,
+        WindowsPage::Notifications => kb_winsys::shell::WindowsPage::Notifications,
     })
 }
 
@@ -2504,7 +2514,8 @@ fn screen_journal(library: &Arc<Mutex<ScreenLibrary>>) -> device::ScreenWriteHoo
 /// UI thread: turning the startup task on waits for Windows.
 /// A `keymotion:` address from a notification's button or its click
 /// (updates.rs), or keymotion-cli's `keymotion://background`. Every address
-/// but a valid "Update now" and that one opens the window.
+/// but a valid "Update now", "Turn off these notifications" and that one opens the
+/// window.
 fn open_app_link(app: &AppHandle, link: updates::Link) {
     notices::clicked(app, &link);
     if link == updates::Link::Background {
@@ -2517,6 +2528,10 @@ fn open_app_link(app: &AppHandle, link: updates::Link) {
         messages::open_inbox(app, id.as_deref());
         return;
     }
+    if let updates::Link::NewsOff { id, tag } = &link {
+        messages::quiet_news(app, id, tag);
+        return;
+    }
     let Some(updates) = app.try_state::<Arc<updates::Updates>>() else {
         tray::show_main(app);
         return;
@@ -2525,7 +2540,7 @@ fn open_app_link(app: &AppHandle, link: updates::Link) {
         updates::Link::Open => tray::show_main(app),
         updates::Link::Update => updates.open_dialog(),
         updates::Link::Install { token } => updates.install_from_notice(&token),
-        updates::Link::Background | updates::Link::Inbox { .. } => {}
+        updates::Link::Background | updates::Link::Inbox { .. } | updates::Link::NewsOff { .. } => {}
     }
 }
 
@@ -2597,7 +2612,7 @@ pub fn run() {
     }
     // The GitHub copy steps aside for an installed Store copy; a second
     // start with Windows ends here. Not with the simulator.
-    if !simulated && handoff::before_start() {
+    if !simulated && (handoff::before_start() || handoff::news_off_while_closed()) {
         return;
     }
 
@@ -2634,6 +2649,11 @@ pub fn run() {
             match event {
                 tauri::WindowEvent::Destroyed => {
                     agents_drawer_gone(window.app_handle());
+                    return;
+                }
+                // The icon beside the clock is drawn for the screen's scale.
+                tauri::WindowEvent::ScaleFactorChanged { .. } => {
+                    tray::refresh(window.app_handle());
                     return;
                 }
                 tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_) => {
@@ -2847,6 +2867,7 @@ pub fn run() {
             usage_forget,
             inbox_state,
             inbox_card,
+            notices_blocked,
             inbox_mark,
             inbox_remove,
             inbox_answer,

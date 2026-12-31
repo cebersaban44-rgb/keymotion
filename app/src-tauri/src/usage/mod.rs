@@ -786,7 +786,7 @@ mod tests {
                 assert_eq!((names(&u), u.status().prompt), (first.map(String::from).to_vec(), Prompt::None));
                 u.set_choice(Choice::On, 2.0);
             } else {
-                assert_eq!(u.status().prompt, Prompt::Card);
+                assert_eq!(u.status().prompt, Prompt::CardAgain);
                 u.card_shown();
             }
             u.note("2026-12-13", all);

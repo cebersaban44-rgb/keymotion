@@ -117,7 +117,8 @@ export function UsageConsent() {
   );
 }
 
-/** The one-time card elsewhere: on, with "Turn off sending" (in the corner stack). */
+/** The one-time card elsewhere: on, with "Turn off sending" (in the corner
+ *  stack); once more, with what is new, when more is counted than it said. */
 export function UsageCard() {
   const t = useT();
   const { status, setChoice, cardShown } = useUsage();
@@ -125,14 +126,14 @@ export function UsageCard() {
   const prompt = ready ? status?.prompt : "none";
   return (
       <AnimatePresence>
-        {prompt === "card" && (
+        {(prompt === "card" || prompt === "cardAgain") && (
           <motion.div
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             className="card pointer-events-auto flex flex-col gap-2.5 p-4 shadow-xl"
             role="status"
-            data-usage-card
+            data-usage-card={prompt === "cardAgain" ? "again" : "first"}
           >
             <div className="flex items-start gap-2.5">
               <BarChart3 size={17} className="mt-0.5 shrink-0 text-signal" aria-hidden />
@@ -142,6 +143,7 @@ export function UsageCard() {
               </button>
             </div>
             <p className="text-[13px] text-ink-2">{t("usage.card.body")}</p>
+            {prompt === "cardAgain" && <p className="text-[13px] text-ink-2">{t("usage.card.again")}</p>}
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" className="btn-primary" onClick={() => cardShown().then(focusFallback).catch((e) => unplacedError(e, t))}>
                 {t("usage.card.ok")}

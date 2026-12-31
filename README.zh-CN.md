@@ -65,7 +65,7 @@
 | **价格、许可证** | 免费，无需账号 · MIT 或 Apache-2.0 |
 | **获取** | [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS)（由 Microsoft 签名）· [GitHub 安装程序](https://github.com/cebersaban44-rgb/keymotion/releases/latest) |
 | **连接** | 通过 USB 数据线更改设置；保存的内容通过 2.4G 和蓝牙也有效 |
-| **隐私** | 从不发送你按下的按键、输入的文字、文件或窗口名称 · 使用数据：在欧盟、欧洲经济区、瑞士和英国先征求你的同意，在其他地区告知一次后开启，一个开关即可关闭 · [隐私政策](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/privacy/) |
+| **隐私** | 从不发送你按下的按键、输入的文字、文件或窗口名称 · 使用统计：在欧盟、欧洲经济区、瑞士和英国先征求你的同意，在其他地区告知一次后开启，一个开关即可关闭 · [隐私政策](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/privacy/) |
 | **官方？** | 不是。独立项目，与黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 或其他任何品牌均无关联 |
 | **帮助** | 在应用中：**设置 › 关于 › 报告问题**；回复和消息会进入应用的**收件箱** · [问答](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) · [使用指南](https://cebersaban44-rgb.github.io/keymotion/zh-cn/) · [供 AI 助手使用：llms.txt](https://cebersaban44-rgb.github.io/keymotion/llms.txt)（英文） |
 
@@ -140,7 +140,7 @@ Keymotion 有两种获取方式。两者是同一个应用，版本相同，发�
 
 - Keymotion 是一个独立项目，与黑爵（AJAZZ）、狼蛛（AULA）和 EPOMAKER 均无关联，并非由它们开发、认可或提供支持。
 - 两种版本都由 GitHub Actions 根据本仓库中的代码构建：安装程序（版本页面列有它的 SHA-256 校验值），以及由 Microsoft 检查并签名的 Microsoft Store 软件包。
-- 使用数据：在欧盟、欧洲经济区、瑞士和英国，Keymotion 会先征求你的同意；在其他地区，它告知你一次后开启，一个开关即可关闭。它从不发送你按下的按键或输入的文字，也从不更新键盘的固件。
+- 使用统计：在欧盟、欧洲经济区、瑞士和英国，Keymotion 会先征求你的同意；在其他地区，它告知你一次后开启，一个开关即可关闭。它从不发送你按下的按键或输入的文字，也从不更新键盘的固件。
 
 更新：Microsoft Store 版由 Microsoft Store 负责更新。GitHub 版每天检查一次有没有新版本，安装前会先询问你；可以在“设置”中关闭这项检查。它会先询问 Keymotion 自己的更新服务，该服务可能让新版本先送达一部分电脑，几天后再送达其余电脑；如果无法连接该服务，则直接向 GitHub 检查。
 
@@ -150,7 +150,7 @@ Keymotion 只发送已知在与你的键盘构造相同的键盘上有效的指�
 
 ## 隐私
 
-Keymotion 会在这些情况下联网：获取你添加的日历；每天检查一次更新（通过 Keymotion 自己的更新服务，无法连接时改用 GitHub；可以关闭）；发送使用数据：每天一次，内容是用了哪些功能、出现了哪些错误，并附带一个不知道你姓名的设备编号。在欧盟、欧洲经济区、瑞士和英国，它会先征求你的同意；在其他地区，它会告知你一次。你可以随时关闭，并查看它发送过的每一条内容。此外，你发送报告时它会联网，之后一段时间内会查看我们有没有回复；它还会每天几次读取两份由 Keymotion 签名的小型列表：一份是通知，我们发现某项功能有问题时，它可以暂停该功能；另一份是发到你收件箱的消息。你在那里回答问卷时，回答也会发送。它从不发送你按下的按键、输入的文字、文件或窗口名称。阅读[隐私政策](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/privacy/)。
+Keymotion 会在这些情况下联网：获取你添加的日历；每天检查一次更新（通过 Keymotion 自己的更新服务，无法连接时改用 GitHub；可以关闭）；发送使用统计：每天一次，内容是用了哪些功能、出现了哪些错误，并附带一个不知道你姓名的设备编号。在欧盟、欧洲经济区、瑞士和英国，它会先征求你的同意；在其他地区，它会告知你一次。你可以随时关闭，并查看它发送过的每一条内容。此外，你发送报告时它会联网，之后一段时间内会查看我们有没有回复；它还会每天几次读取两份由 Keymotion 签名的小型列表：一份是通知，我们发现某项功能有问题时，它可以暂停该功能；另一份是发到你收件箱的消息。你在那里回答问卷时，回答也会发送。它从不发送你按下的按键、输入的文字、文件或窗口名称。阅读[隐私政策](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/privacy/)。
 
 ## Keymotion 是如何开发的
 

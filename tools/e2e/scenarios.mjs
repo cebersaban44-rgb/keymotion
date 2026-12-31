@@ -689,6 +689,27 @@ export const SCENARIOS = [
       await h.until(`!!document.querySelector('[data-nav="profiles"][aria-current="page"]')`, "the Profiles page");
       h.check(true, "the support message's Open Profiles opens Profiles");
 
+      // The question under an announcement: may such messages come as
+      // Windows notifications too? Only there, once; Settings has the answer.
+      await tap('[data-nav="inbox"]');
+      await tap('[data-inbox-item="e2e-alert"]');
+      await h.until(`!!document.querySelector('[data-inbox-detail="e2e-alert"]')`, "the alert open");
+      h.check(!(await h.page(`return !!document.querySelector("[data-notice-question]");`)), "an important notice doesn't bring the question");
+      if (!opened.has("e2e-news")) await open("e2e-news");
+      else await tap('[data-inbox-item="e2e-news"]');
+      state = await h.page(`return ${STATE};`);
+      h.check(state.settings.newsNotice === null, "announcements are no notifications before the answer");
+      await tap('[data-inbox-detail="e2e-news"] [data-notice-yes]');
+      await h.until(`!!document.querySelector('[data-inbox-detail="e2e-news"] [data-notice-question="yes"] [data-notice-said]')`, "the answer said");
+      state = await h.page(`return ${STATE};`);
+      h.check(state.settings.newsNotice === true && !state.items.some((i) => i.asksNotice), "Yes is kept, and no message asks again");
+      const NEWS_NOTICE = `document.querySelectorAll('[data-inbox-settings] [role="switch"]')[0]`;
+      await tap('[data-nav="settings"]');
+      await settles(h, `${NEWS_NOTICE}?.getAttribute("aria-checked") ?? null`, "true", "the announcements' notifications on in Settings");
+      await h.page(`${NEWS_NOTICE}.click(); return true;`);
+      await settles(h, `${STATE}.settings.newsNotice`, false, "turned off in Settings");
+      h.check(true, "the answer is in Settings › Inbox, where it can be changed");
+
       // 5. The survey: Send needs a choice; sent, changed, kept.
       await tap('[data-nav="inbox"]');
       await h.until(`!!document.querySelector("[data-inbox-page]")`, "the inbox page");

@@ -29,6 +29,9 @@ pub enum WindowsPage {
     /// Microsoft Store › Keymotion's page with its rating window open (the
     /// Store build).
     StoreReview,
+    /// Settings › System › Notifications: where a program's notifications
+    /// are turned on again.
+    Notifications,
 }
 
 impl WindowsPage {
@@ -38,6 +41,7 @@ impl WindowsPage {
             Self::StoreUpdates => "ms-windows-store://downloadsandupdates",
             Self::InstalledApps => "ms-settings:appsfeatures",
             Self::StoreReview => "ms-windows-store://review/?ProductId=9NL03GDZZ0ZS",
+            Self::Notifications => "ms-settings:notifications",
         }
     }
 }
