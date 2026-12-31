@@ -64,7 +64,7 @@ import {
 } from "../lib/reminders";
 import type { Prepared } from "../lib/screenImport";
 import { useApp } from "../lib/store";
-import { FramePlayer, Hint } from "./screen/common";
+import { CardSample, FramePlayer, Hint } from "./screen/common";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
 import { CoveredNote } from "../components/nowkeys/PageNotes";
 
@@ -892,7 +892,11 @@ function HowForm({ r, patch }: { r: Reminder; patch: (p: Partial<Reminder>) => v
       <SettingRow title={t("reminder.sound")} body={t("reminder.sound.body")}>
         <Toggle checked={r.sound} onChange={(sound) => patch({ sound })} label={t("reminder.sound")} />
       </SettingRow>
-      {r.card && <CardPreview r={r} />}
+      {r.card && (
+        <CardSample>
+          <CardPreview r={r} />
+        </CardSample>
+      )}
     </div>
   );
 }

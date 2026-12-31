@@ -3,12 +3,20 @@ import type { Connection } from "../bindings/Connection";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import { useT } from "../lib/i18n";
 import { colorNameKey, keyTone, parseColor } from "../lib/keyColor";
+import { isAk980 } from "../lib/panel";
 import { useApp } from "../lib/store";
+import { GifPicture, useGifPage } from "../pages/screen/common";
 
 interface Props {
   geometry: GeometryInfo;
   battery?: number | null;
   connection: Connection;
+  /**
+   * The keyboard's model. What its screen shows is drawn for the AK980
+   * only; another keyboard's isn't known, so it stays dark, as it does
+   * without this.
+   */
+  modelId?: string;
   /**
    * led → CSS colour ("#rrggbb" or "rgb(r,g,b)") the key is lit with. Lit
    * keys take the colour on the whole cap; keys missing from the map (or
@@ -99,6 +107,7 @@ export function KeyboardView({
   geometry: g,
   battery,
   connection,
+  modelId,
   colors,
   look = "lights",
   compact = false,
@@ -200,9 +209,7 @@ export function KeyboardView({
       )}
       {g.screen && (
         <div className="kb-screen" style={at(g.screen.x + 0.06, g.screen.y + 0.06, g.screen.w - 0.12, g.screen.h - 0.12)}>
-          {/* The AK980's wide window only: what another keyboard's screen
-              shows is not known, so it stays dark. */}
-          {!compact && g.screen.w >= 2.5 * g.screen.h && <MiniScreen battery={battery ?? null} connection={connection} />}
+          {!compact && modelId && isAk980(modelId) && <MiniScreen battery={battery ?? null} connection={connection} />}
         </div>
       )}
       {g.knob && (
@@ -245,12 +252,29 @@ function KeyLegend({ label, legend }: { label: string; legend?: Legend }) {
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /**
- * Imitation of the stock home page, matched to a photo of the real panel
- * (2026-11-10): blue status card on the left with date, charge state,
- * clock with seconds and the status chips (WIN, USB, 2.4G, BT1, Win lock,
- * Caps, Num); line-art mountains on black to the right.
+ * The AK980's window. On the left what its screen shows, the same as on the
+ * Overview's glass strip: the picture the app put there, else an imitation
+ * of the stock home page, matched to a photo of the real panel (2026-11-10):
+ * blue status card with date, charge state, clock with seconds and the
+ * status chips (WIN, USB, 2.4G, BT1, Win lock, Caps, Num). On the right the
+ * line-art mountains printed on black.
  */
 function MiniScreen({ battery, connection }: { battery: number | null; connection: Connection }) {
+  const gif = useGifPage();
+  const picture = !!gif.shown || gif.showsLive;
+  return (
+    <>
+      <HomePage battery={battery} connection={connection} />
+      {picture && (
+        <div className="absolute inset-y-0 left-0 aspect-[240/135] bg-black" data-kb-picture>
+          <GifPicture gif={gif} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function HomePage({ battery, connection }: { battery: number | null; connection: Connection }) {
   const now = useNow();
   const date = `${now.getFullYear()}/${pad(now.getMonth() + 1)}/${pad(now.getDate())}`;
   const time = `${pad(now.getHours())}: ${pad(now.getMinutes())}: ${pad(now.getSeconds())}`;

@@ -18,7 +18,7 @@ import { POMODORO_SOURCE, usePomodoro } from "../../lib/pomodoro";
 import { REMINDER_SOURCE, useReminders } from "../../lib/reminders";
 import { useApp } from "../../lib/store";
 import { useScreenLimits } from "../../lib/screen";
-import { uploadSeconds } from "../../lib/screenImport";
+import { pictureBox, uploadSeconds } from "../../lib/screenImport";
 import { useWriteBlock } from "../../lib/aa";
 import { calendarStatus } from "./CalendarPanel";
 import { useClockAsk } from "./Safety";
@@ -33,8 +33,9 @@ const PLANS: { id: LivePlan; label: MessageKey; years: MessageKey }[] = [
 
 /** `quitClock`: this keyboard's screen goes back to its clock when
  *  Keymotion closes with a card on it ("04 xx": lib.rs
- *  `clock_page_on_quit`). */
-export function LivePanel({ usb, quitClock }: { usb: boolean; quitClock: boolean }) {
+ *  `clock_page_on_quit`). `known`: how to turn to the page with the cards
+ *  is known (lib/panel.ts `isAk980`). */
+export function LivePanel({ usb, quitClock, known }: { usb: boolean; quitClock: boolean; known: boolean }) {
   const t = useT();
   const name = useItemName();
   const s = useLive((x) => x.state);
@@ -132,7 +133,7 @@ export function LivePanel({ usb, quitClock }: { usb: boolean; quitClock: boolean
       {drawError && <Hint tone="error">{t("err.draw")}</Hint>}
       {s.enabled && (
         <div className="flex flex-col gap-1">
-          <Hint tone="note">{t("sc.live.seeGif")}</Hint>
+          {known && <Hint tone="note">{t("sc.live.seeGif")}</Hint>}
           <Hint tone="note">{t(quitClock ? "sc.live.appOpen.clock" : "sc.live.appOpen")}</Hint>
         </div>
       )}
@@ -432,8 +433,8 @@ function OwnThumb({ own }: { own: LiveRestore }) {
       live = false;
     };
   }, [own.id, own.frames]);
-  const box = "h-[68px] w-[120px] shrink-0 rounded-md bg-black";
-  return frame ? <FramePlayer frames={[frame]} delaysMs={[100]} className={box} /> : <div className={box} />;
+  const box = "shrink-0 rounded-md bg-black";
+  return frame ? <FramePlayer frames={[frame]} delaysMs={[100]} className={box} style={pictureBox(120, 68)} /> : <div className={box} style={pictureBox(120, 68)} />;
 }
 
 /** Live mode off while a live card is on the screen: put the previous
@@ -495,9 +496,9 @@ function TurnOff({
         <p className="text-[13px] text-ink-2">{t("sc.live.offBody")}</p>
         <div className="flex items-center gap-4 rounded-lg border border-line p-3">
           {thumb ? (
-            <FramePlayer frames={[thumb]} delaysMs={[100]} className="h-[68px] w-[120px] shrink-0 rounded-md bg-black" />
+            <FramePlayer frames={[thumb]} delaysMs={[100]} className="shrink-0 rounded-md bg-black" style={pictureBox(120, 68)} />
           ) : (
-            <div className="h-[68px] w-[120px] shrink-0 rounded-md bg-black" />
+            <div className="shrink-0 rounded-md bg-black" style={pictureBox(120, 68)} />
           )}
           <div className="flex min-w-0 flex-col gap-0.5">
             <span className="truncate text-[13px] font-semibold">{name(restore)}</span>

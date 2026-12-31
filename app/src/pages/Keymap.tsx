@@ -204,6 +204,7 @@ function Plate({
           geometry={kb.geometry}
           battery={kb.battery?.percent ?? null}
           connection={kb.connection}
+          modelId={kb.modelId}
           look="plain"
           legends={legends}
           keyClass={classes}

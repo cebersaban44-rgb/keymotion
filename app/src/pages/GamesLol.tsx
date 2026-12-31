@@ -23,7 +23,7 @@ import { gameSummaryCard, gameWords } from "../lib/liveCards";
 import { fromHex, toHex } from "../lib/pomodoroLights";
 import { useApp } from "../lib/store";
 import { Switch } from "./gamesRows";
-import { FramePlayer } from "./screen/common";
+import { CardSample, FramePlayer } from "./screen/common";
 
 /** The events in the order a match brings them, in three groups. */
 const GROUPS: { title: MessageKey; events: LolEvent[] }[] = [
@@ -223,7 +223,9 @@ export function LolLights({
               ))}
             </div>
           )}
-          <LolCard />
+          <CardSample>
+            <LolCard />
+          </CardSample>
           <p className="text-[12px] text-ink-3">{t("games.lol.never")}</p>
         </>
       )}

@@ -249,7 +249,7 @@ export function CalibrationCard() {
                 </div>
               ))}
             </div>
-            <KeyboardView geometry={geometry} connection={kb.connection} colors={colors} />
+            <KeyboardView geometry={geometry} connection={kb.connection} modelId={kb.modelId} colors={colors} />
             <div className="flex items-center gap-2 text-[12px] text-[#8b8d92]">
               <span className="h-1.5 w-1.5 rounded-full bg-ok" />
               <span className="num">{t("cal.target")}</span>

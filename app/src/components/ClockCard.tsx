@@ -20,12 +20,14 @@ type SyncState = { kind: "idle" | "busy" | "ok" } | { kind: "error"; error: Inli
 export function ClockCard({
   usb,
   blocked = null,
-  aa = false,
+  turns,
   radio = false,
 }: {
   usb: boolean;
   blocked?: string | null;
-  aa?: boolean;
+  /** Setting the clock turns the screen to its clock page: known of the
+   *  AK980 PRO on a "04 xx" firmware only. */
+  turns: boolean;
   /** The clock is set over the 2.4 GHz receiver too (the registry). */
   radio?: boolean;
 }) {
@@ -83,9 +85,7 @@ export function ClockCard({
           {status ? lastText : "…"}
         </div>
         <p className="mt-1 text-[12px] leading-relaxed text-ink-3">
-          {/* On an "AA" keyboard, setting the clock isn't known to switch
-              the screen to its clock page. */}
-          {!usb ? t("clock.needsUsb") : (blocked ?? t(aa ? "clock.note.aa" : "clock.note"))}
+          {!usb ? t("clock.needsUsb") : (blocked ?? t(turns ? "clock.note" : "clock.note.aa"))}
         </p>
         <div aria-live="polite" className="text-[12px]">
           {sync.kind === "ok" && <span className="text-ok">{t("clock.synced")}</span>}
