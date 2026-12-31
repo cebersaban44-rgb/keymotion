@@ -1429,8 +1429,8 @@
 {"id":"board-m36-mag-aa","name":"M36-MAG","family":"aa","ids":[[3141,32954],[3141,32955]],"layout":394,"title":"Attack Shark M36-MAG","magnetic":true},
 {"id":"board-m36he-aa","name":"M36HE","family":"aa","ids":[[3141,32955],[3141,32958]],"layout":394,"title":"Attack Shark M36HE","magnetic":true},
 {"id":"board-dsm-135-aa","name":"DSM-135","family":"aa","ids":[[3141,32816]],"layout":395,"magnetic":true},
-{"id":"board-hk30-aa","name":"HK30","family":"aa","ids":[[3141,32947]],"layout":396},
-{"id":"board-nut21-aa","name":"NUT21","family":"aa","ids":[[3141,32782]],"layout":397,"title":"WEIKAV NUT21","knob":true},
-{"id":"board-th20-aa","name":"TH20","family":"aa","ids":[[3141,32774]],"layout":398}
+{"id":"board-hk30-aa","name":"HK30","family":"aa","ids":[[3141,32947]],"layout":396,"settings":{}},
+{"id":"board-nut21-aa","name":"NUT21","family":"aa","ids":[[3141,32782]],"layout":397,"title":"WEIKAV NUT21","knob":true,"settings":{}},
+{"id":"board-th20-aa","name":"TH20","family":"aa","ids":[[3141,32774]],"layout":398,"settings":{}}
 ]
 }
