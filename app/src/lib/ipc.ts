@@ -1663,6 +1663,7 @@ const PARTS: ProfilePart[] = ["lighting", "keymap", "macros", "screen"];
 function mockAbsent(p: MockProfile, part: ProfilePart): boolean {
   const kb = mockKeyboards().find((k) => k.connection === "usb");
   if (!kb || p[part] === null || part === "screen") return false;
+  if (part === "lighting" && p.lighting?.kind === "effect" && !kb.effects.includes(p.lighting.mode)) return true;
   return !kb.features.includes(part !== "lighting" ? part : p.lighting?.kind === "per-key" ? "per-key-rgb" : "lighting");
 }
 

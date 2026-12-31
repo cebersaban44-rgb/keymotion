@@ -1932,6 +1932,7 @@ export const en = {
   "settings.desc": "How the app looks, its language, what happens when you close the window, keyboard color tuning, and backups.",
   "settings.build": "Windows build {build}",
   "light.desc": "Set built-in effects and per-key color, then save them to the keyboard.",
+  "light.desc.effects": "Set a built-in effect, then save it to the keyboard.",
   "sc.desc": "Upload a picture, text, or slides to the keyboard screen, or let live screen bring cards by itself.",
   "sc.uploads.counts": "{count} uploads today, {total} in total",
   "sc.uploads.counts.one": "{count} upload today, {total} in total",

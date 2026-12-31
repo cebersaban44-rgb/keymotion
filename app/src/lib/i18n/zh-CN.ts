@@ -1883,6 +1883,7 @@ export const zhCN: Partial<Messages> = {
   "settings.desc": "应用的外观和语言、关闭窗口后的操作、键盘颜色校准以及备份。",
   "settings.build": "Windows 内部版本 {build}",
   "light.desc": "设置内置灯效和逐键颜色，然后保存到键盘。",
+  "light.desc.effects": "设置内置灯效，然后保存到键盘。",
   "sc.desc": "将图片、文字或幻灯片上传到键盘屏幕，或让实时屏幕自动显示卡片。",
   "sc.uploads.counts": "今天上传 {count} 次，累计 {total} 次",
   "sc.page.gif.empty": "上传图片后会显示在这里。",

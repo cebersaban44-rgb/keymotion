@@ -1922,6 +1922,7 @@ export const tr: Messages = {
   "settings.desc": "Uygulamanın görünümü ve dili, pencere kapanınca ne olacağı, klavye renklerinin ayarı ve yedekleme.",
   "settings.build": "Windows yapı numarası {build}",
   "light.desc": "Hazır efektleri ve tuş başına rengi ayarlayıp klavyeye kaydedin.",
+  "light.desc.effects": "Bir hazır efekti ayarlayıp klavyeye kaydedin.",
   "sc.desc": "Klavyenin ekranına görsel, yazı ya da slayt yükleyin; canlı ekranla kartlar kendiliğinden gelsin.",
   "sc.uploads.counts": "Bugün {count}, toplamda {total} yükleme",
   "sc.uploads.counts.one": "Bugün {count}, toplamda {total} yükleme",

@@ -96,7 +96,7 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
     <div className="@container flex flex-col gap-5">
       <header>
         <h1 className="page-title">{t("nav.lighting")}</h1>
-        <p className="page-desc">{t("light.desc")}</p>
+        <p className="page-desc">{t(perKeyLacks ? "light.desc.effects" : "light.desc")}</p>
         {!perKeyLacks && (
           <Tabs
             className="mt-3.5"
