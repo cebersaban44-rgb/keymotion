@@ -62,6 +62,7 @@ import { followMusic, useMusic } from "./lib/music";
 import { startCalendar, useCalendar } from "./lib/calendar";
 import { startReminders } from "./lib/reminders";
 import { startUpdates, useUpdates } from "./lib/updates";
+import { dialogShows } from "./lib/updateRules";
 import { UpdateDialog, UpdateStrip } from "./components/Updates";
 import { useMacros } from "./lib/macros";
 import { followAutoWrites, followKeyboardRecords } from "./lib/profiles";
@@ -402,7 +403,7 @@ export default function App() {
   useGuideFollow();
   const guard = useCloseGuard();
   const safetyOpen = useSafetyDialogOpen();
-  const updateOpen = useUpdates((s) => s.dialog);
+  const updateOpen = useUpdates((s) => dialogShows(s.dialog, s.state?.status));
   // The report window, "Your reports", the usage question, What was sent and
   // Delete my data keep the page behind out of reach while they are open
   // (lib/focus.ts).

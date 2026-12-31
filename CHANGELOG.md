@@ -32,6 +32,11 @@ are only on GitHub. A change that concerns only one of them says so.
 - **The test guide's key mapping step** asked for F13, which many keyboards
   can't send over the cable, so a key that worked looked as if it didn't. The
   step now uses Pause, which every keyboard can send.
+- **News of a new version no longer gets lost** (the copy from GitHub): the
+  notification was used up while the window was in front, and a version found
+  was forgotten when Keymotion closed. It is now shown as soon as Keymotion
+  opens, the notification comes once the window isn't in front, and a click on
+  it works when Keymotion was closed.
 
 ## [1.4.2] - 2026-12-31
 

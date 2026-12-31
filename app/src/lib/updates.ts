@@ -9,6 +9,7 @@ import type { UpdateState } from "../bindings/UpdateState";
 import type { UpdateStatus } from "../bindings/UpdateStatus";
 import { intlTag, type Locale } from "./i18n";
 import { inTauri, invoke, listen, mockGithubCopy, mockStore } from "./ipc";
+import { dialogStays } from "./updateRules";
 
 const EVENT_UPDATE = "update-state";
 /** A notification or the tray menu asks for the install dialog. */
@@ -35,6 +36,8 @@ const mock = {
     status: { kind: "idle" },
     store: mockStore(),
     githubCopy: mockGithubCopy(),
+    waiting: null,
+    asked: false,
   } as UpdateState,
   timer: 0,
   emit: null as ((s: UpdateState) => void) | null,
@@ -153,7 +156,9 @@ export const useUpdates = create<UpdatesStore>((set, get) => ({
   },
   later: () => {
     const s = get().state?.status;
-    if (s?.kind === "available" || s?.kind === "ready") set({ laterFor: s.version });
+    if (s?.kind !== "available" && s?.kind !== "ready") return;
+    set({ laterFor: s.version });
+    if (!devMock) void invoke("update_later").catch((e) => console.error("update later", e));
   },
   openDialog: (open) => set({ dialog: open }),
 }));
@@ -162,10 +167,21 @@ export const useUpdates = create<UpdatesStore>((set, get) => ({
 export function startUpdates(): () => void {
   let stopped = false;
   const onState = (s: UpdateState) => {
-    if (!stopped) useUpdates.setState({ state: s });
+    if (!stopped) useUpdates.setState((u) => ({ state: s, dialog: dialogStays(u.dialog, s.status) }));
   };
-  void getState().then(onState, (e) => console.error("update state", e));
+  const first = async () => {
+    // A run stopped meanwhile leaves the question to the next.
+    if (stopped) return;
+    await getState().then(
+      (s) => {
+        onState(s);
+        if (!stopped && s.asked) useUpdates.setState({ dialog: dialogStays(true, s.status) });
+      },
+      (e) => console.error("update state", e),
+    );
+  };
   if (devMock) {
+    void first();
     mock.emit = onState;
     // The daily look a moment after starting, as the app does.
     const t = window.setTimeout(() => {
@@ -179,8 +195,10 @@ export function startUpdates(): () => void {
   }
   const unlisten = listen<UpdateState>(EVENT_UPDATE, (e) => onState(e.payload));
   const unlistenOpen = listen(EVENT_UPDATE_OPEN, () => {
-    if (!stopped) useUpdates.setState({ dialog: true, laterFor: null });
+    if (!stopped) useUpdates.setState((u) => ({ dialog: !!u.state && dialogStays(true, u.state.status), laterFor: null }));
   });
+  // Asked once both are heard, so no change in between is missed.
+  void Promise.allSettled([unlisten, unlistenOpen]).then(first);
   return () => {
     stopped = true;
     void unlisten.then((f) => f());

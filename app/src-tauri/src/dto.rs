@@ -3201,6 +3201,11 @@ pub struct UpdateState {
     /// The Store build, with the GitHub copy installed beside it: it no
     /// longer opens (it starts this one instead) and can be removed.
     pub github_copy: bool,
+    /// A newer version an earlier look found, not installed yet.
+    pub waiting: Option<String>,
+    /// A click on the update notification started the app: the page opens
+    /// the update dialog. Told once, to the page's first question.
+    pub asked: bool,
 }
 
 /// What the app does about new versions by itself (Settings › About).
