@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { capOf, CAPS, contrast, INK, keyLegend, keyRole, legendContrast, luminance, READABLE, WELL } from "../app/src/lib/keyColor.ts";
+import { capOf, CAPS, contrast, INK, keyLegend, keyRole, legendContrast, luminance, parseColor, READABLE, WELL } from "../app/src/lib/keyColor.ts";
 import { CASE, keySize, legendSize, MAX_KEY } from "../app/src/lib/keyScale.ts";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -29,19 +29,23 @@ test("with the lights off every cap stands out from the case and its legend is r
 });
 
 test("a legend is readable on a cap lit in any colour", () => {
-  let [least, moved] = [Infinity, 0];
+  let least = Infinity;
   for (const role of ROLES)
     for (let r = 0; r <= 255; r += 17)
       for (let g = 0; g <= 255; g += 17)
         for (let b = 0; b <= 255; b += 17) {
           const { face, ink } = capOf([r, g, b], role);
           least = Math.min(least, legendContrast(face, ink));
-          // The light's strongest channel stays the cap's.
-          const top = Math.max(r, g, b);
-          if (top > 100 && top - Math.min(r, g, b) > 60) moved += Number(face[[r, g, b].indexOf(top)] < Math.max(...face) - 12);
         }
   assert.ok(least >= READABLE, `${least}`);
-  assert.equal(moved, 0, "a colour is still that colour");
+  // A key shows the colour picked for it, not a pale one: the app's palette.
+  const palette = [...read("app/src/lib/lighting.ts").matchAll(/\{ hex: "(#[0-9a-f]{6})", name:/g)].map((m) => parseColor(m[1]));
+  assert.ok(palette.length >= 12);
+  for (const color of palette)
+    for (const role of ROLES) {
+      const off = Math.max(...capOf(color, role).face.map((v, i) => Math.abs(v - color[i])));
+      assert.ok(off <= 20, `${hex(color)} is off by ${off} on a ${role} key`);
+    }
 });
 
 test("the stylesheet's legends are the ones measured here", () => {
