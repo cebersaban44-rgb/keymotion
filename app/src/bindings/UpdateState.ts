@@ -27,4 +27,13 @@ store: boolean,
  * The Store build, with the GitHub copy installed beside it: it no
  * longer opens (it starts this one instead) and can be removed.
  */
-githubCopy: boolean, };
+githubCopy: boolean, 
+/**
+ * A newer version an earlier look found, not installed yet.
+ */
+waiting: string | null, 
+/**
+ * A click on the update notification started the app: the page opens
+ * the update dialog.
+ */
+asked: boolean, };

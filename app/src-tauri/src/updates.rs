@@ -7,8 +7,11 @@
 //!
 //! * **Notify** (the default): it looks once a day (the first look a little
 //!   after it starts, then whether a day has passed, as it may run in the
-//!   tray for days). A new version shows as a Windows notification with
-//!   "Update now" and "Later" (once per version), the first line of the
+//!   tray for days). A look that fails is tried again soon, and a version
+//!   found stays known when the app closes: the next start shows it at once
+//!   and asks again whether it is still there. A new version shows as a
+//!   Windows notification with "Update now" and "Later" (when the window is
+//!   not in front, and once more after three days), the first line of the
 //!   tray menu with a dot on the icon, a card at the bottom of the sidebar
 //!   and the strip above the page. The user installs it.
 //! * **Auto**: it looks the same way, downloads the new version in the
@@ -76,8 +79,15 @@ fn new_bucket() -> u8 {
 const FILE: &str = "updates.json";
 const VERSION: u32 = 1;
 const DAY_MS: f64 = 24.0 * 3_600_000.0;
-/// The first look waits until the app has settled after starting.
-const FIRST_LOOK_AFTER: Duration = Duration::from_secs(30);
+/// The first look waits until the app has settled after starting. Short:
+/// someone who opens the app for a moment should hear of a new version too.
+const FIRST_LOOK_AFTER: Duration = Duration::from_secs(5);
+/// A look that failed (no network yet, say) is tried again after this long,
+/// then after twice as long each time, up to [`RETRY_AT_MOST`].
+const RETRY_FIRST: Duration = Duration::from_secs(120);
+const RETRY_AT_MOST: Duration = Duration::from_secs(4 * 3600);
+/// A version told about and still not installed is told about once more.
+const REMIND_AFTER_MS: f64 = 3.0 * DAY_MS;
 /// While the app runs, whether to look or to install is checked this often.
 const TICK: Duration = Duration::from_secs(60);
 /// "Update by itself" installs after this long without mouse or keyboard
@@ -110,8 +120,13 @@ struct Stored {
     /// the same choice.
     auto_check: bool,
     last_check_ms: Option<f64>,
-    /// The version the "ready" notification was shown for: once per version.
+    /// A newer version found and not installed yet: the next start knows it.
+    waiting: Option<String>,
+    /// The version the user was told about (the notification was shown, or
+    /// they looked themselves), when, and whether they were reminded.
     notified: Option<String>,
+    notified_ms: Option<f64>,
+    reminded: bool,
     /// The version that ran last: a newer one says it was installed.
     last_run: Option<String>,
     /// Left just before installing, for the new version.
@@ -128,7 +143,10 @@ impl Default for Stored {
             mode: None,
             auto_check: true,
             last_check_ms: None,
+            waiting: None,
             notified: None,
+            notified_ms: None,
+            reminded: false,
             last_run: None,
             restart: None,
             bucket: None,
@@ -140,6 +158,32 @@ impl Stored {
     fn mode(&self) -> UpdateMode {
         self.mode.unwrap_or(if self.auto_check { UpdateMode::Notify } else { UpdateMode::Off })
     }
+
+    /// The version an earlier look found, while it is newer than `current`.
+    fn waiting(&self, current: &str) -> Option<&str> {
+        self.waiting.as_deref().filter(|v| newer(v, current))
+    }
+
+    /// Whether to tell the user about `version` now: not told yet, or told
+    /// [`REMIND_AFTER_MS`] ago and not reminded.
+    fn tells(&self, version: &str, now_ms: f64) -> bool {
+        if self.notified.as_deref() != Some(version) {
+            return true;
+        }
+        !self.reminded && self.notified_ms.is_some_and(|t| now_ms - t >= REMIND_AFTER_MS)
+    }
+
+    /// The user was told about `version` just now.
+    fn told(&mut self, version: &str, now_ms: f64) {
+        self.reminded = self.notified.as_deref() == Some(version);
+        self.notified = Some(version.to_string());
+        self.notified_ms = Some(now_ms);
+    }
+}
+
+/// How long to wait after `failures` looks in a row failed.
+fn retry_after(failures: u32) -> Duration {
+    RETRY_FIRST.saturating_mul(1 << failures.saturating_sub(1).min(16)).min(RETRY_AT_MOST)
 }
 
 /// How the app was when it closed to install a new version.
@@ -313,6 +357,8 @@ pub struct Updates {
     /// From the last run's note: start with the window hidden (`Some(true)`)
     /// or shown, whatever the command line says.
     start_hidden: Option<bool>,
+    /// Windows started the app for a click on the update notification.
+    asked: bool,
 }
 
 impl Updates {
@@ -328,17 +374,30 @@ impl Updates {
         let changed = changed || stored.bucket.is_none();
         stored.bucket.get_or_insert_with(new_bucket);
         let token = format!("{:016x}", std::collections::hash_map::RandomState::new().build_hasher().finish());
+        if stored.waiting(&current).is_none() {
+            stored.waiting = None;
+        }
+        let looks = !crate::simulated() && !crate::channel::store();
+        // Shown at once, before this run has asked: see `look`.
+        let status = match &stored.waiting {
+            Some(v) if looks && stored.mode() != UpdateMode::Off => {
+                UpdateStatus::Available { version: v.clone(), notes: None, date_ms: None }
+            }
+            _ => UpdateStatus::Idle,
+        };
+        let args: Vec<String> = std::env::args().collect();
         let me = Arc::new(Self {
             app,
             dir,
             stored: Mutex::new(stored.clone()),
-            status: Mutex::new(UpdateStatus::Idle),
+            status: Mutex::new(status),
             found: Mutex::new(None),
             ready: Mutex::new(None),
             task: Mutex::new(None),
             prefetch: Mutex::new(None),
             token,
             start_hidden: note.as_ref().map(|n| n.hidden),
+            asked: matches!(link(&args), Some(Link::Update | Link::Install { .. })),
         });
         if changed {
             me.save(stored);
@@ -375,10 +434,21 @@ impl Updates {
         let worker = me.clone();
         let spawned = std::thread::Builder::new().name("updates".into()).spawn(move || {
             std::thread::sleep(FIRST_LOOK_AFTER);
+            // A version from an earlier run is asked about again, whatever
+            // the day's look said.
+            let mut ask_again = worker.stored().waiting.is_some();
+            let mut failed: Option<(u32, Instant)> = None;
             loop {
-                if due(&worker.stored(), now_ms()) {
-                    tauri::async_runtime::block_on(worker.look(false));
+                let stored = worker.stored();
+                let wanted = due(&stored, now_ms()) || ask_again && stored.mode() != UpdateMode::Off;
+                if wanted && failed.is_none_or(|(n, at)| at.elapsed() >= retry_after(n)) {
+                    if tauri::async_runtime::block_on(worker.look(false)) {
+                        (ask_again, failed) = (false, None);
+                    } else {
+                        failed = Some((failed.map_or(1, |(n, _)| n.saturating_add(1)), Instant::now()));
+                    }
                 }
+                worker.tell_available();
                 worker.keep_prefetching();
                 worker.install_when_quiet();
                 std::thread::sleep(TICK);
@@ -420,6 +490,8 @@ impl Updates {
             status: self.status(),
             store: crate::channel::store(),
             github_copy: crate::handoff::github_copy_beside(),
+            waiting: stored.waiting,
+            asked: self.asked,
         }
     }
 
@@ -508,23 +580,35 @@ impl Updates {
     }
 
     /// Ask GitHub. `by_hand`: the user pressed the button, so the window is
-    /// in front and needs no notification.
-    async fn look(self: &Arc<Self>, by_hand: bool) {
+    /// in front and needs no notification. `false`: no answer, try again
+    /// later (only an answer counts as the day's look).
+    async fn look(self: &Arc<Self>, by_hand: bool) -> bool {
         if crate::simulated() {
-            return;
+            return true;
         }
+        let before = self.status();
         // A downloaded update waits to be installed: nothing to ask.
-        if self.busy() || crate::channel::store() || matches!(self.status(), UpdateStatus::Ready { .. }) {
-            return;
+        if self.busy() || crate::channel::store() || matches!(before, UpdateStatus::Ready { .. }) {
+            return true;
         }
-        self.set(UpdateStatus::Checking);
+        // What is known already stays on screen while it is asked about again.
+        if by_hand || !matches!(before, UpdateStatus::Available { .. }) {
+            self.set(UpdateStatus::Checking);
+        }
         let result = match self.updater().await {
             Ok(updater) => updater.check().await,
             Err(e) => Err(e),
         };
+        let answered = result.is_ok();
         let mut stored = self.stored();
-        stored.last_check_ms = Some(now_ms());
-        self.save(stored.clone());
+        if let Ok(found) = &result {
+            stored.last_check_ms = Some(now_ms());
+            stored.waiting = found.as_ref().map(|u| u.version.clone());
+            if let (true, Some(u)) = (by_hand, found) {
+                stored.told(&u.version, now_ms());
+            }
+            self.save(stored.clone());
+        }
         match result {
             Ok(Some(update)) => {
                 let version = update.version.clone();
@@ -534,10 +618,8 @@ impl Updates {
                     *f = Some(update.clone());
                 }
                 self.set(status);
-                match stored.mode() {
-                    UpdateMode::Auto => self.start_prefetch(update),
-                    UpdateMode::Notify if !by_hand => self.tell_ready(&version),
-                    _ => {}
+                if stored.mode() == UpdateMode::Auto {
+                    self.start_prefetch(update);
                 }
             }
             Ok(None) => {
@@ -551,12 +633,13 @@ impl Updates {
                 tracing::warn!("update look failed: {e}");
                 // A daily look that fails keeps what an earlier one found;
                 // the button says what went wrong.
-                self.set(match self.found().filter(|_| !by_hand) {
-                    Some(u) => found_status(&u, false),
-                    None => UpdateStatus::Failed { reason: failure(&e) },
+                self.set(match before {
+                    UpdateStatus::Available { .. } if !by_hand => before,
+                    _ => UpdateStatus::Failed { reason: failure(&e) },
                 });
             }
         }
+        answered
     }
 
     // ------------------------------------------------------- notifications
@@ -575,15 +658,24 @@ impl Updates {
         });
     }
 
-    /// A new version is ready: say so once, unless the window is in front
-    /// (the strip says it there).
-    fn tell_ready(&self, version: &str) {
-        let mut stored = self.stored();
-        if stored.notified.as_deref() == Some(version) {
+    /// "Let me know": tell about the version found, when it is time to.
+    fn tell_available(&self) {
+        if self.stored().mode() != UpdateMode::Notify {
             return;
         }
-        stored.notified = Some(version.to_string());
-        self.save(stored);
+        if let UpdateStatus::Available { version, .. } = self.status() {
+            self.tell_ready(&version);
+        }
+    }
+
+    /// A new version is ready: say so once, and once more after some days.
+    /// While the window is in front the strip says it there; the
+    /// notification waits until it is not, and counts only once shown.
+    fn tell_ready(&self, version: &str) {
+        let mut stored = self.stored();
+        if !stored.tells(version, now_ms()) {
+            return;
+        }
         let in_front = self
             .app
             .get_webview_window("main")
@@ -591,6 +683,8 @@ impl Updates {
         if in_front {
             return;
         }
+        stored.told(version, now_ms());
+        self.save(stored);
         let version = version.to_string();
         let install = format!("{ADDRESS_UPDATE}/install?t={}", self.token);
         tracing::info!(%version, "telling about the update");
@@ -711,7 +805,25 @@ impl Updates {
         if self.busy() || crate::channel::store() {
             return Ok(self.state());
         }
-        let update = self.found().ok_or("no update to install")?;
+        let Some(update) = self.found() else {
+            // Found by an earlier run and not asked about yet in this one.
+            if !matches!(self.status(), UpdateStatus::Available { .. }) {
+                return Err("no update to install".into());
+            }
+            let me = self.clone();
+            let task = tauri::async_runtime::spawn(async move {
+                let answered = me.look(false).await;
+                match me.found() {
+                    Some(update) => me.download_and_install(update).await,
+                    None if !answered => me.set(UpdateStatus::Failed { reason: UpdateFailure::Offline }),
+                    None => {}
+                }
+            });
+            if let Ok(mut t) = self.task.lock() {
+                *t = Some(task);
+            }
+            return Ok(self.state());
+        };
         let ready = self.ready.lock().ok().and_then(|mut r| r.take()).filter(|(v, _)| *v == update.version);
         if let Some((task, _)) = self.prefetch.lock().ok().and_then(|mut p| p.take()) {
             task.abort();
@@ -879,6 +991,45 @@ mod tests {
         assert!(due(&today, 9.0 * day));
         assert!(due(&with(Some(UpdateMode::Auto), true, None), 0.0));
         assert!(!due(&with(Some(UpdateMode::Off), false, None), 0.0));
+    }
+
+    #[test]
+    fn a_version_found_stays_known_until_it_runs() {
+        let s = Stored { waiting: Some("1.4.3".into()), ..Stored::default() };
+        assert_eq!(s.waiting("1.4.2"), Some("1.4.3"));
+        assert_eq!(s.waiting("1.4.3"), None, "installed");
+        assert_eq!(s.waiting("1.5.0"), None);
+        // Through the file, and from a file of before.
+        let read: Stored = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(read, s);
+        let old: Stored = serde_json::from_str(r#"{"mode":"notify","notified":"1.4.2"}"#).unwrap();
+        assert_eq!((old.waiting, old.notified_ms, old.reminded), (None, None, false));
+    }
+
+    #[test]
+    fn told_once_and_once_more_after_three_days() {
+        let mut s = Stored::default();
+        let t = 100.0 * DAY_MS;
+        assert!(s.tells("1.4.3", t));
+        s.told("1.4.3", t);
+        assert!(!s.tells("1.4.3", t + 2.9 * DAY_MS));
+        assert!(s.tells("1.4.3", t + 3.0 * DAY_MS));
+        s.told("1.4.3", t + 3.0 * DAY_MS);
+        assert!(!s.tells("1.4.3", t + 30.0 * DAY_MS), "reminded once only");
+        // The next version starts over.
+        assert!(s.tells("1.4.4", t + 30.0 * DAY_MS));
+        s.told("1.4.4", t + 30.0 * DAY_MS);
+        assert!(!s.reminded && !s.tells("1.4.4", t + 31.0 * DAY_MS));
+        // Told by a version that didn't note when: no reminder out of the blue.
+        let old = Stored { notified: Some("1.4.3".into()), ..Stored::default() };
+        assert!(!old.tells("1.4.3", t));
+    }
+
+    #[test]
+    fn a_failed_look_is_tried_again_ever_more_rarely() {
+        let minutes: Vec<u64> = (1..=9).map(|n| retry_after(n).as_secs() / 60).collect();
+        assert_eq!(minutes, [2, 4, 8, 16, 32, 64, 128, 240, 240]);
+        assert_eq!(retry_after(u32::MAX), RETRY_AT_MOST);
     }
 
     #[test]

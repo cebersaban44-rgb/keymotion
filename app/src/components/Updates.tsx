@@ -45,6 +45,8 @@ function statusLine(s: UpdateState, t: Translate, since: (ms: number) => string,
   const ago = (ms: number) => (Date.now() - ms < 60_000 ? t("update.justNow") : since(ms));
   switch (st.kind) {
     case "idle":
+      // Known from an earlier look (updates are off: none this time).
+      if (s.waiting) return t("update.state.available", { current, version: s.waiting });
       return s.lastCheckMs ? t("update.state.upToDate", { current, ago: ago(s.lastCheckMs) }) : t("update.state.idle", { current });
     case "checking":
       return t("update.state.checking", { current });

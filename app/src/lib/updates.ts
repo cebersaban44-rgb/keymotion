@@ -35,6 +35,8 @@ const mock = {
     status: { kind: "idle" },
     store: mockStore(),
     githubCopy: mockGithubCopy(),
+    waiting: null,
+    asked: false,
   } as UpdateState,
   timer: 0,
   emit: null as ((s: UpdateState) => void) | null,
@@ -164,7 +166,13 @@ export function startUpdates(): () => void {
   const onState = (s: UpdateState) => {
     if (!stopped) useUpdates.setState({ state: s });
   };
-  void getState().then(onState, (e) => console.error("update state", e));
+  void getState().then(
+    (s) => {
+      onState(s);
+      if (!stopped && s.asked) useUpdates.setState({ dialog: true });
+    },
+    (e) => console.error("update state", e),
+  );
   if (devMock) {
     mock.emit = onState;
     // The daily look a moment after starting, as the app does.
