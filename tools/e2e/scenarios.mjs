@@ -370,6 +370,30 @@ export const SCENARIOS = [
     },
   },
   {
+    // A screen that stands the other way round and takes the high byte of a
+    // pixel first, as its keyboard says: pictures are made for it upright,
+    // and wait for the guide, since nobody has seen one work like that. The
+    // same keyboard without them has its screen open (its family's owners).
+    name: "screen-turned",
+    sim: "aa-mk87",
+    env: { KEYMOTION_SIM_FAULTS: "turned,high-first" },
+    short: true,
+    async run(h) {
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb" && k.device) ?? null`, "the keyboard read once", 40000);
+      h.check(kb.device.screen === "turned" && kb.screen.width === 135 && kb.screen.height === 240, `its 240×135 screen is 135×240 (${kb.screen.width}×${kb.screen.height})`);
+      const reason = (id) => kb.featureStates.find((s) => s.id === id).reason;
+      h.check(kb.trial.open.includes("effect") && !kb.trial.open.includes("screen"), `its lights are open, its screen waits (${kb.trial.open.join(", ")})`);
+      h.check(reason("screen.picture") === "untested" && reason("clock") !== "untested", "pictures wait for the guide, its clock doesn't");
+      const tap = tapper(h);
+      await tap('[data-nav="screen"]');
+      await settles(h, `document.querySelector("[data-screen-pages] figure [style*='aspect-ratio']")?.style.aspectRatio ?? null`, "135 / 240", "the page draws it upright");
+      await h.until(`!!document.querySelector('[data-trial-lock="screen.picture"]')`, "the Screen page says that pictures wait for the guide");
+      h.check(await h.page(`return [...document.querySelectorAll("[data-library-upload]")].every((b) => b.disabled);`), "nothing can be uploaded before");
+      await tap('[data-screen-tab="live"]');
+      await h.until(`!!document.querySelector('[data-infobar="live-other-panel"]')`, "the live cards say they are drawn for another size");
+    },
+  },
+  {
     // A keyboard Keymotion doesn't know.
     name: "unknown",
     sim: "aa-unknown",
