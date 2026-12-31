@@ -14,6 +14,11 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ## [Unreleased]
 
+### Added
+
+- **EPOMAKER TH99 with the German layout** (USB id 05AC:0250): its keys,
+  lights and macros open through the test guide.
+
 ### Fixed
 
 - **Keyboards Keymotion recognized but only read:** if a keyboard left one

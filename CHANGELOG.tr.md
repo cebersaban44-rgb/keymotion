@@ -12,6 +12,11 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ## [Yayımlanmamış]
 
+### Eklendi
+
+- **Alman düzenli EPOMAKER TH99** (USB kimliği 05AC:0250): tuşları, ışıkları
+  ve makroları test rehberiyle açılır.
+
 ### Düzeltildi
 
 - **Keymotion'ın tanıyıp yalnızca okuduğu klavyeler:** klavye tek bir soruyu
