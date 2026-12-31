@@ -76,8 +76,9 @@ pub fn load(dir: &Path) {
 }
 
 /// Ask the Worker for a newer copy (remote.rs runs this with the notice
-/// list). A 404 is no copy yet.
-pub fn fetch(dir: Option<&Path>) {
+/// list). A 404 is no copy yet. Whether it failed in a way worth trying
+/// again soon: offline, or the Worker failed (5xx).
+pub fn fetch(dir: Option<&Path>) -> bool {
     match crate::usage::client::get("/v1/recognition") {
         Ok(r) if r.status == 200 => match serde_json::from_str::<crate::remote::SignedText>(&r.body) {
             Ok(s) => {
@@ -87,9 +88,16 @@ pub fn fetch(dir: Option<&Path>) {
             }
             Err(e) => tracing::warn!("recognition table unreadable: {e}"),
         },
-        Ok(r) => tracing::debug!(status = r.status, "recognition: no newer table"),
-        Err(e) => tracing::debug!("recognition: not fetched ({e})"),
+        Ok(r) => {
+            tracing::debug!(status = r.status, "recognition: no newer table");
+            return r.status >= 500;
+        }
+        Err(e) => {
+            tracing::debug!("recognition: not fetched ({e})");
+            return true;
+        }
     }
+    false
 }
 
 /// The table to use now: the built-in one, with the newer copy over it.

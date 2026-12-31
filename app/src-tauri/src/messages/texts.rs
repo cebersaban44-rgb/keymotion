@@ -22,8 +22,15 @@ pub enum Text {
     NoticeNew,
     /// The notification's title for a new reply (as the UI's reply card).
     NoticeReply,
-    /// The notification's title for a reply that asks something.
+    /// The notification's title for a reply that asks something, or a
+    /// question to this person.
     NoticeAsk,
+    /// The notification's title for "your keyboard is supported now".
+    NoticeSupport,
+    /// The notification's title for several replies in one. `{n}`, 2 or more.
+    NoticeReplies,
+    /// The same for several messages of any kind.
+    NoticeMessages,
 }
 
 /// `text` in `lang` ("en", "tr", "ru", "zh-CN"); English for any other.
@@ -38,6 +45,9 @@ pub fn text(lang: &str, text: Text) -> &'static str {
         ("tr", Tray) => "Gelen kutusu",
         ("tr", NoticeNew) => "Keymotion'dan yeni mesaj",
         ("tr", NoticeReply) => "Keymotion'dan cevap var",
+        ("tr", NoticeSupport) => "Klavyenizle ilgili haber var",
+        ("tr", NoticeReplies) => "Keymotion'dan {n} yeni cevap",
+        ("tr", NoticeMessages) => "Keymotion'dan {n} yeni mesaj",
         ("ru", OpenReport) => "Открыть отчёт",
         ("ru", ReplyTitle) => "Ответ на ваш отчёт",
         ("ru", AskTitle) => "Вопрос о вашем отчёте",
@@ -46,6 +56,9 @@ pub fn text(lang: &str, text: Text) -> &'static str {
         ("ru", Tray) => "Входящие",
         ("ru", NoticeNew) => "Новое сообщение от Keymotion",
         ("ru", NoticeReply) => "Ответ от Keymotion",
+        ("ru", NoticeSupport) => "Новость о вашей клавиатуре",
+        ("ru", NoticeReplies) => "Новых ответов от Keymotion: {n}",
+        ("ru", NoticeMessages) => "Новых сообщений от Keymotion: {n}",
         ("zh-CN", OpenReport) => "打开报告",
         ("zh-CN", ReplyTitle) => "对你的报告的回复",
         ("zh-CN", AskTitle) => "关于你的报告的问题",
@@ -54,6 +67,9 @@ pub fn text(lang: &str, text: Text) -> &'static str {
         ("zh-CN", Tray) => "收件箱",
         ("zh-CN", NoticeNew) => "Keymotion 发来新消息",
         ("zh-CN", NoticeReply) => "Keymotion 回复了你",
+        ("zh-CN", NoticeSupport) => "关于你的键盘有新消息",
+        ("zh-CN", NoticeReplies) => "Keymotion 有 {n} 条新回复",
+        ("zh-CN", NoticeMessages) => "Keymotion 有 {n} 条新消息",
         (_, OpenReport) => "Open the report",
         (_, ReplyTitle) => "Reply to your report",
         (_, AskTitle) => "A question about your report",
@@ -62,6 +78,9 @@ pub fn text(lang: &str, text: Text) -> &'static str {
         (_, Tray) => "Inbox",
         (_, NoticeNew) => "New message from Keymotion",
         (_, NoticeReply) => "There's a reply from Keymotion",
+        (_, NoticeSupport) => "News about your keyboard",
+        (_, NoticeReplies) => "{n} new replies from Keymotion",
+        (_, NoticeMessages) => "{n} new messages from Keymotion",
     }
 }
 
@@ -91,6 +110,9 @@ mod tests {
             Text::NoticeNew,
             Text::NoticeReply,
             Text::NoticeAsk,
+            Text::NoticeSupport,
+            Text::NoticeReplies,
+            Text::NoticeMessages,
         ];
         for t in all {
             let en = text("en", t);
@@ -103,6 +125,8 @@ mod tests {
         assert_eq!(text("tr", Text::OpenReport), "Raporu aç");
         for lang in ["en", "tr", "ru", "zh-CN"] {
             assert!(text(lang, Text::FixedIn).contains("{version}"), "{lang}");
+            assert!(text(lang, Text::NoticeReplies).contains("{n}"), "{lang}");
+            assert!(text(lang, Text::NoticeMessages).contains("{n}"), "{lang}");
         }
     }
 

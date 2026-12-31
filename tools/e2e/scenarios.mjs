@@ -437,9 +437,7 @@ export const SCENARIOS = [
       await h.until(`!!document.querySelector("[data-report-model]")`, "the question which keyboard it is");
       const next = `document.querySelector("[data-report-next]").disabled`;
       h.check((await h.page(`return document.querySelector("[data-report-model]").value;`)) === "" && (await h.page(`return ${next};`)), "nothing goes without the model's name");
-      await h.page(`const el = document.querySelector("[data-report-model]");
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "MK87");
-        el.dispatchEvent(new Event("input", { bubbles: true })); return true;`);
+      await typeInto(h, "[data-report-model]", "MK87");
       await h.until(`!${next}`, "Next, once the model is written");
       await tap("[data-report-next]");
       await h.until(`/Keyboard name \\(from the user\\): MK87/.test(document.querySelector("[data-report-text]")?.textContent ?? "")`, "the model in what would be sent");

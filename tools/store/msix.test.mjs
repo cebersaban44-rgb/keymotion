@@ -84,6 +84,20 @@ test("the manifest keeps what the app relies on", () => {
   assert.match(manifest, /Executable="keymotion\.exe"/);
 });
 
+test("the package declares the app's own address scheme", () => {
+  const updates = readFileSync(join(root, "app", "src-tauri", "src", "updates.rs"), "utf8");
+  const scheme = /pub const SCHEME: &str = "([^"]+)"/.exec(updates)?.[1];
+  assert.ok(scheme);
+  const declared = [...manifest.matchAll(/<uap3:Extension Category="windows\.protocol">\s*<uap3:Protocol ([^>]*)\/>\s*<\/uap3:Extension>/g)];
+  assert.equal(declared.length, 1);
+  assert.match(declared[0][1], new RegExp(`Name="${scheme}"`));
+  // The address comes on the command line, quoted, as from the registry
+  // entry the GitHub copy writes: `updates::link` finds it in both.
+  assert.match(declared[0][1], /Parameters="&quot;%1&quot;"/);
+  assert.match(manifest, /xmlns:uap3="http:\/\/schemas\.microsoft\.com\/appx\/manifest\/uap\/windows10\/3"/);
+  assert.match(manifest, /IgnorableNamespaces="[^"]*\buap3\b/);
+});
+
 test("keymotion-cli is a console alias of the one application, the app keeps its id", () => {
   const apps = [...manifest.matchAll(/<Application Id="(\w+)" Executable="([^"]+)"([^>]*)>/g)];
   // One application: a second one without a Start menu entry is a

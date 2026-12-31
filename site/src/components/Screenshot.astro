@@ -10,9 +10,13 @@
 // English shot, and one shot serves both site themes. When a page has both a
 // light and a dark shot, each theme shows its own. While a shot is missing, a
 // labelled placeholder keeps the page building.
-import { Image } from "astro:assets";
+//
+// On a phone it shows the part of the window its page is about
+// (src/shots.ts), with a link to the whole picture.
+import { Image, getImage } from "astro:assets";
 import type { ImageMetadata } from "astro";
-import { siteLocale } from "../i18n";
+import { LANG, UI, siteLocale } from "../i18n";
+import { PHONE_PART } from "../shots";
 
 interface Props {
   name: string;
@@ -28,10 +32,22 @@ const pick = (theme: "light" | "dark") =>
 const light = pick("light");
 const dark = pick("dark");
 const only = light && dark ? null : (dark ?? light);
-const sizes = "(max-width: 900px) 100vw, 760px";
+const wide = "(max-width: 900px) 100vw, 760px";
+
+const shot = dark ?? light;
+const part = shot && PHONE_PART[name];
+/** The window's size in the app's own pixels (shots are taken at 1.5×). */
+const [width, height] = shot ? [shot.width / 1.5, shot.height / 1.5] : [0, 0];
+if (part && (part[0] + part[2] > width || part[1] + part[3] > height)) {
+  throw new Error(`src/shots.ts: the phone's part of "${name}" is outside the picture (${width} × ${height})`);
+}
+const style = part && `--x:${part[0]};--y:${part[1]};--w:${part[2]};--h:${part[3]};--whole:${width}`;
+const sizes = part ? `(max-width: 40rem) ${Math.round((width / part[2]) * 100)}vw, ${wide}` : wide;
+const whole = part && (await getImage({ src: shot, width: shot.width }));
 ---
 
-<figure class="km-shot not-content">
+<figure class:list={["km-shot not-content", { "km-shot-part": part }]} style={style}>
+  <div class="km-shot-view">
   {
     light && dark ? (
       <>
@@ -46,5 +62,7 @@ const sizes = "(max-width: 900px) 100vw, 760px";
       </div>
     )
   }
+  </div>
+  {whole && <a class="km-shot-whole" href={whole.src} lang={LANG[lang]}>{UI[lang].wholePicture}</a>}
   {caption && <figcaption>{caption}</figcaption>}
 </figure>

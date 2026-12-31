@@ -77,6 +77,11 @@ noticeInstalledTitle: string,
  */
 noticeInstalledAuto: string, noticeWhatsNew: string, 
 /**
+ * The notification that this version is no longer supported (the
+ * window's card says the same). `{version}`: the lowest that is.
+ */
+noticeRequiredTitle: string, noticeRequiredBody: string, 
+/**
  * The keyboard's battery is low (15 % or less): the notification's
  * title and line (`{model}`, `{n}`).
  */

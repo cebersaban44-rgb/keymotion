@@ -1,0 +1,223 @@
+// Browser mock (development only): any keyboard Keymotion knows, by its id,
+// for `?mock=listed&board=<id>` (lib/ipc.ts). The list is the backend's own
+// (crates/kb-devices/boards.json); what is made of it here is a small copy
+// of the backend's rules (crates/kb-devices/src/boards.rs `furnish`,
+// `model`): keep the two in step. `tools/mock-board.test.mjs` runs it over
+// every keyboard; `tools/check-stand-in.mjs` checks that none of it is in the
+// built app.
+
+import type { Feature } from "../bindings/Feature";
+import type { GeometryInfo } from "../bindings/GeometryInfo";
+import type { KeyboardProtocol } from "../bindings/KeyboardProtocol";
+import type { RectGeo } from "../bindings/RectGeo";
+
+/** What the stand-in takes from the list, or from a model file. */
+export interface MockBoard {
+  id: string;
+  name: string;
+  /** Its USB product string and product id. */
+  product: string;
+  pid: string;
+  /** One its owners reported; null: none known, so none is shown. */
+  firmware: string | null;
+  vendor: string;
+  protocol: KeyboardProtocol;
+  layout: string;
+  hasKnob: boolean;
+  magnetic: boolean;
+  byChoice: boolean;
+  screen: { width: number; height: number } | null;
+  /** The most frames its screen takes; 0 without one. */
+  maxFrames: number;
+  features: Feature[];
+  geometry: GeometryInfo;
+}
+
+type UsbId = [vid: number, pid: number];
+
+/** boards.json, as far as it is used here. */
+interface BoardList {
+  /** HID usage, light, "AA" index, id, label. */
+  keys: [number, number, number, string, string][];
+  /** For each layout its keys: HID usage, x, y, width, height. */
+  layouts: [number, number, number, number, number][][];
+  boards: {
+    id: string;
+    name: string;
+    title?: string;
+    family: "ff13" | "aa";
+    ids: UsbId[];
+    layout: number;
+    screen?: [number, number, number];
+    magnetic?: boolean;
+    knob?: boolean;
+    clock?: boolean;
+    unlit?: UsbId[];
+    no_macros?: boolean;
+    choice?: boolean;
+  }[];
+}
+
+/** Places in the list are in twentieths of a key. */
+const UNIT = 20;
+
+/** How sellers call a keyboard with this many keys (`size_of`). */
+const SIZES: [most: number, name: string][] = [[64, "60"], [71, "65"], [84, "75"], [93, "80"], [102, "98"], [Infinity, "100"]];
+
+/** The most frames of this screen an upload holds (kb-protocol
+ *  sonix/screen.rs `Panel::max_frames`), and never more than its maker says. */
+const frames = (width: number, height: number, said: number) =>
+  Math.min(said || Infinity, 255, Math.floor((2215 * 4096 - 256) / (width * height * 2)));
+
+const hex = (n: number) => n.toString(16).toUpperCase().padStart(4, "0");
+
+function drawing(list: BoardList, layout: number): GeometryInfo {
+  const known = new Map(list.keys.map((k) => [k[0], k]));
+  const keys = (list.layouts[layout] ?? []).map(([hid, x, y, w, h]) => {
+    const key = known.get(hid);
+    if (!key) throw new Error(`no key for usage 0x${hid.toString(16)}`);
+    return { id: key[3], label: key[4], led: key[1], hid, x: x / UNIT, y: y / UNIT, w: w / UNIT, h: h / UNIT };
+  });
+  return {
+    width: Math.max(...keys.map((k) => k.x + k.w)),
+    height: Math.max(...keys.map((k) => k.y + k.h)),
+    source: "maker's driver, key list",
+    screen: null,
+    knob: null,
+    keys,
+  };
+}
+
+/** The drawing with the keyboard's screen and knob where there is free room
+ *  for them: the knob in the top right corner, the screen beside it in the
+ *  top row or, on a compact keyboard, in the right column's gap. */
+export function furnish(plain: GeometryInfo, screen: { width: number; height: number } | null, hasKnob: boolean): GeometryInfo {
+  const free = (r: RectGeo) => {
+    const clear = (a: number, b: number, c: number, d: number) => a + b <= c + 0.05 || c + d <= a + 0.05;
+    return r.x >= 0 && r.y >= 0 && plain.keys.every((k) => clear(r.x, r.w, k.x, k.w) || clear(r.y, r.h, k.y, k.h));
+  };
+  const corner = { x: plain.width - 1, y: 0, w: 1, h: 1 };
+  const knob = hasKnob && free(corner) ? { x: corner.x, y: corner.y, d: 1 } : null;
+  return { ...plain, knob, screen: screen && screenPlace(plain, screen.width / screen.height, knob?.x ?? plain.width, free) };
+}
+
+/** Where a screen of this shape is drawn; `end`: where the top row's room
+ *  ends. */
+function screenPlace(plain: GeometryInfo, shape: number, end: number, free: (r: RectGeo) => boolean): RectGeo | null {
+  const rowEnd = Math.max(0, ...plain.keys.filter((k) => k.y < 0.9).map((k) => k.x + k.w));
+  const room = end - rowEnd;
+  if (room >= 0.99) {
+    const w = Math.min(shape, room - 0.1, 3);
+    const h = Math.min(w / shape, 1);
+    const r = { x: rowEnd + (room - w) / 2, y: (1 - h) / 2, w, h };
+    return free(r) ? r : null;
+  }
+  // Only on the compact boards: elsewhere nobody told us.
+  if (plain.keys.length > 84) return null;
+  const column = plain.keys.filter((k) => k.x + k.w > plain.width - 0.9).sort((a, b) => a.y - b.y);
+  let gap = { top: 0, bottom: 0 };
+  column.slice(1).forEach((k, i) => {
+    const above = column[i]!;
+    // Of two gaps as wide, the lower one, as in the backend.
+    if (k.y - (above.y + above.h) >= gap.bottom - gap.top) gap = { top: above.y + above.h, bottom: k.y };
+  });
+  if (gap.bottom - gap.top < 0.9) return null;
+  const h = Math.min(1 / shape, gap.bottom - gap.top - 0.1);
+  const w = Math.min(h * shape, 1);
+  const r = { x: plain.width - (1 + w) / 2, y: (gap.top + gap.bottom - h) / 2, w, h };
+  return free(r) ? r : null;
+}
+
+/** The keyboard `id` of the list; null when it isn't there. */
+export function listedBoard(list: BoardList, id: string): MockBoard | null {
+  const b = list.boards.find((x) => x.id === id);
+  if (!b) return null;
+  const screen = b.screen ? { width: b.screen[0], height: b.screen[1] } : null;
+  const geometry = furnish(drawing(list, b.layout), screen, !!b.knob);
+  // Of its USB ids, one sold with lights, if there is one.
+  const dark = ([vid, pid]: UsbId) => !!b.unlit?.some((u) => u[0] === vid && u[1] === pid);
+  const usb = b.ids.find((x) => !dark(x)) ?? b.ids[0]!;
+  const features: Feature[] = [
+    ...(dark(usb) ? [] : (["lighting", "per-key-rgb"] as const)),
+    "keymap",
+    ...(b.no_macros ? [] : (["macros"] as const)),
+    ...(screen ? (["screen"] as const) : []),
+    ...(screen || b.clock ? (["clock"] as const) : []),
+  ];
+  return {
+    id,
+    name: b.title ?? b.name,
+    product: b.name,
+    pid: hex(usb[1]),
+    firmware: null,
+    vendor: "",
+    protocol: b.family === "aa" ? "ajazz-aa" : "sonix-ff13",
+    layout: SIZES.find(([most]) => geometry.keys.length <= most)![1],
+    hasKnob: !!b.knob,
+    magnetic: !!b.magnetic,
+    byChoice: !!b.choice,
+    screen,
+    maxFrames: b.screen ? frames(...b.screen) : 0,
+    features,
+    geometry,
+  };
+}
+
+/** The keyboards with a model file (crates/kb-devices/models) that have no
+ *  stand-in of their own: what the file says of them. */
+export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = Object.fromEntries(
+  (
+    [
+      ["ajazz-ak820-pro", "AJAZZ AK820 Pro", "AK820", "8009", "1.14", "AJAZZ", "75", 128, 128, 140],
+      ["aula-ea75-max", "AULA EA75 Max", "AULA EA75MAX", "800A", null, "AULA", "75", 135, 240, 141],
+      ["aula-f108-pro", "AULA F108 Pro", "AULA F108Pro", "800A", null, "AULA", "100", 240, 135, 141],
+      ["aula-f75-max", "AULA F75 Max", "AULA F75Max", "800A", "1.10", "AULA", "75", 128, 128, 255],
+    ] as const
+  ).map(([id, name, product, pid, firmware, vendor, layout, width, height, said]) => [
+    id,
+    {
+      name,
+      product,
+      pid,
+      firmware,
+      vendor,
+      layout,
+      maxFrames: frames(width, height, said),
+      protocol: "sonix-ff13",
+      hasKnob: true,
+      magnetic: false,
+      byChoice: false,
+      screen: { width, height },
+      features: ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"],
+    },
+  ]),
+);
+
+/** The measured drawing of a keyboard with a model file. */
+async function fileDrawing(id: string): Promise<GeometryInfo | null> {
+  switch (id) {
+    case "ajazz-ak820-pro":
+      return (await import("../bindings/geometry-ajazz-ak820-pro.json")).default;
+    case "aula-ea75-max":
+      return (await import("../bindings/geometry-aula-ea75-max.json")).default;
+    case "aula-f108-pro":
+      return (await import("../bindings/geometry-aula-f108-pro.json")).default;
+    case "aula-f75-max":
+      return (await import("../bindings/geometry-aula-f75-max.json")).default;
+    default:
+      return null;
+  }
+}
+
+/** The keyboard the address asks for. An id nobody knows is an error: a
+ *  picture of another keyboard would be taken for it. */
+export async function loadBoard(id: string): Promise<MockBoard> {
+  const file = MODEL_FILES[id];
+  const drawn = await fileDrawing(id);
+  if (file && drawn) return { id, ...file, geometry: drawn };
+  // As text: its thousands of numbers are not for the type checker to read.
+  const { default: text } = await import("../../../crates/kb-devices/boards.json?raw");
+  const board = listedBoard(JSON.parse(text) as BoardList, id);
+  if (!board) throw new Error(`?board=${id}: no such keyboard in crates/kb-devices (boards.json, models)`);
+  return board;
+}
