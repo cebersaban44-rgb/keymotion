@@ -225,7 +225,7 @@ export function KeyboardView({
     const cls = [
       "kb-key",
       `ink-${idle ? "dark" : capOf(rgb, keyRole(k.hid)).ink}`,
-      k.label.length >= 4 && k.w <= 1 ? "kb-long" : "",
+      keyLegend(k).length >= 4 && k.w <= 1 ? "kb-long" : "",
       selected?.has(k.led) ? "is-selected" : "",
       keyClass?.[k.led] ?? "",
     ]

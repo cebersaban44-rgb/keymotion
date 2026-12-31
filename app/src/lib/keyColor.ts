@@ -53,6 +53,7 @@ export type KeyRole = "letter" | "modifier" | "accent";
 
 const ENTER = 0x28;
 const ESC = 0x29;
+const BACKSPACE = 0x2a;
 const SPACE = 0x2c;
 const KP_ENTER = 0x58;
 const between = (hid: number, from: number, to: number) => hid >= from && hid <= to;
@@ -69,8 +70,10 @@ export function keyRole(hid: number): KeyRole {
   return types ? "letter" : "modifier";
 }
 
-/** The legend drawn on a key; the space bar has none on it. */
-export const keyLegend = (k: { hid: number; label: string }) => (k.hid === SPACE ? "" : k.label);
+/** The legend drawn on a key: none on the space bar, and a short one on a
+ *  Backspace no wider than a letter key. */
+export const keyLegend = (k: { hid: number; label: string; w: number }) =>
+  k.hid === SPACE ? "" : k.hid === BACKSPACE && k.w < 1.5 ? "Bksp" : k.label;
 
 /** The caps with their light off, the same in both themes. Nobody told us the
  *  colour of any keyboard's caps: these are greys, not a claim about it. */
