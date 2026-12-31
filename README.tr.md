@@ -40,15 +40,11 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/keymotion-loop.webp" width="800" alt="Keymotion'ın logosu klavyenin ekranındaki aynı animasyona dönüşüyor, yazan bir elin altında tuşlar yanıyor ve ekranda çalan şarkı kartı görünüyor">
-  <br>
-  <sub>Klavye sahneleri yapay zekâyla üretildi; uygulamanın sayfaları ve klavyenin ekranında görünenler gerçektir.</sub>
+  <img src="docs/images/hero-dark.webp" width="900" alt="AJAZZ AK980 PRO klavye ve yanında Keymotion'ın Genel bakış sayfası">
   <br>
   <b>49 saniyelik sesli video: <a href="https://youtu.be/po3xojWn5xg">YouTube'da</a></b>
-</p>
-
-<p align="center">
-  <img src="docs/images/hero-dark.webp" width="900" alt="AJAZZ AK980 PRO klavye ve yanında Keymotion'ın Genel bakış sayfası">
+  <br>
+  <sub>Videodaki klavye sahneleri yapay zekâyla üretildi; uygulamanın sayfaları ve klavyenin ekranında görünenler gerçek.</sub>
 </p>
 
 ## Bir bakışta

@@ -40,15 +40,11 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/keymotion-loop.webp" width="800" alt="Keymotion's logo turns into the same animation on the keyboard's screen, the keys light up under a typing hand, and the screen shows a Now playing card">
-  <br>
-  <sub>Keyboard scenes rendered with AI; the app's pages and what the keyboard's screen shows are real.</sub>
+  <img src="docs/images/hero-dark.webp" width="900" alt="The AJAZZ AK980 PRO keyboard next to Keymotion's Overview page">
   <br>
   <b>The 49-second video with sound: <a href="https://youtu.be/7IcBu2ERSzA">on YouTube</a></b>
-</p>
-
-<p align="center">
-  <img src="docs/images/hero-dark.webp" width="900" alt="The AJAZZ AK980 PRO keyboard next to Keymotion's Overview page">
+  <br>
+  <sub>The keyboard scenes in the video are rendered with AI; the app's pages and what the keyboard's screen shows are real.</sub>
 </p>
 
 ## At a glance

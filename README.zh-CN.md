@@ -44,15 +44,11 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/keymotion-loop.webp" width="800" alt="Keymotion 的徽标变成键盘屏幕上的同一段动画，按键在打字的手下亮起，屏幕上显示“正在播放”卡片">
-  <br>
-  <sub>键盘场景由 AI 生成；应用的页面和键盘屏幕上显示的内容都是真实的。</sub>
+  <img src="docs/images/hero-dark.webp" width="900" alt="黑爵 AK980 V2（带屏版）键盘和 Keymotion 的“概览”页面">
   <br>
   <b>49 秒有声视频（英文）：<a href="https://youtu.be/7IcBu2ERSzA">在 YouTube 上观看</a></b>
-</p>
-
-<p align="center">
-  <img src="docs/images/hero-dark.webp" width="900" alt="黑爵 AK980 V2（带屏版）键盘和 Keymotion 的“概览”页面">
+  <br>
+  <sub>视频中的键盘场景由 AI 生成；应用页面和键盘屏幕上显示的内容是真实的。</sub>
 </p>
 
 ## 一览
