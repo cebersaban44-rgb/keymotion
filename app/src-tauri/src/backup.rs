@@ -24,6 +24,7 @@
 //!   "lightOrder": ["nudges", …],                            // which feature's light covers which, top first
 //!   "screen": { "items": [ { "name", "kind", "createdMs", "data": "<base64>" } ] },
 //!   "profiles": { "profiles": [ { "id", "name", "modelId", … } ] }  // profiles.json
+//!   "actions": { "actions": [ { "slot", "name", "do": { … } } ] }  // actions.json
 //!   "trials": { "keyboards": { "<model>@<firmware>": { "unlocked": [..], … } } }  // trials.json
 //! }
 //! ```
@@ -47,7 +48,16 @@
 //! to the library (the same picture is stored once). Profiles are added to
 //! this computer's, and one with the same id replaces it. A profile's
 //! screen picture is a library item, by id: it comes with the screen part.
+//!
+//! What action keys do (`actions/`) comes turned off, whoever made the file;
+//! one this computer has already stays as it is here. A key only holds a
+//! number, so the keymaps and profiles of the file get this computer's
+//! numbers, and a key whose action is not here goes back to its default. A
+//! file without the section (made by 1.4.2 or earlier) keeps its codes as
+//! they are.
 
+use crate::actions::book::{move_slots, ActionsBackup, SlotMap};
+use crate::actions::ActionsHandle;
 use crate::calendar::{CalendarBackup, CalendarHandle};
 use crate::device::{DeviceHandle, Request};
 use crate::dto::{
@@ -137,6 +147,9 @@ pub struct Backup {
     /// restoring brings the unlocks back, never takes one away.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trials: Option<crate::trial::Trials>,
+    /// What the keys with an action do (actions.json).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actions: Option<ActionsBackup>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -249,6 +262,7 @@ pub enum BackupSection {
     Profiles,
     Trials,
     KeyboardSettings,
+    Actions,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -304,6 +318,11 @@ pub struct BackupImported {
     /// Reminders, calendars, pictures or profiles left out (invalid, over a
     /// limit, or a one-time reminder whose time has passed).
     pub skipped: u32,
+    /// Actions of keys that came, turned off.
+    pub actions_off: u32,
+    /// Keys (in the keymaps and profiles brought in) whose action is not on
+    /// this computer: they are back to their default.
+    pub action_keys: u32,
 }
 
 /// Where an exported file went (`backup_export`).
@@ -435,6 +454,9 @@ pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(P
     if let Some(k) = backup.keyboard_settings.as_ref().filter(|k| !k.models.is_empty()) {
         add(BackupSection::KeyboardSettings, k.models.len());
     }
+    if let Some(known) = backup.actions.as_ref().map(ActionsBackup::known).filter(|n| *n > 0) {
+        add(BackupSection::Actions, known);
+    }
     let summary = BackupSummary {
         created_ms: backup.created_ms,
         app_version: backup.app_version.chars().take(32).collect(),
@@ -493,6 +515,7 @@ pub fn collect(app: &AppHandle, with_addresses: bool) -> Result<Backup, String> 
     let profiles = app.state::<Arc<Mutex<ProfileStore>>>();
     let profiles = profiles.lock().map_err(|_| "profiles unavailable")?.profiles().to_vec();
     b.profiles = Some(ProfilesBackup { profiles });
+    b.actions = app.state::<Arc<ActionsHandle>>().backup();
     b.trials =
         app.path().app_config_dir().ok().map(|d| crate::trial::Trials::load(&d)).filter(|t| !t.keyboards.is_empty());
     Ok(b)
@@ -542,12 +565,43 @@ pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
 
 // ------------------------------------------------------------------ import
 
+/// Give the keys of the file's keymaps (`keys`) and profiles (`profiles`)
+/// this computer's action numbers. How many keys lost their action.
+fn follow_actions(b: &mut Backup, slots: &SlotMap, keys: bool, profiles: bool) -> u32 {
+    let to = |slot: u8| slots.get(&slot).copied().flatten();
+    let mut dropped = 0;
+    if let Some(k) = b.keymaps.as_mut().filter(|_| keys) {
+        for m in k.models.values_mut() {
+            dropped += move_slots(&mut m.base.entries, to) + move_slots(&mut m.fn_layer.entries, to);
+        }
+    }
+    if let Some(p) = b.profiles.as_mut().filter(|_| profiles) {
+        for k in p.profiles.iter_mut().filter_map(|p| p.keymap.as_mut()) {
+            dropped += move_slots(&mut k.base, to) + move_slots(&mut k.fn_layer, to);
+        }
+    }
+    dropped
+}
+
 /// Restore the chosen parts of a checked backup. A part that fails is
 /// reported and the others still go ahead.
 pub fn apply(app: &AppHandle, pending: Pending, sections: &[BackupSection]) -> BackupImported {
-    let Pending { backup: b, items } = pending;
+    let Pending { backup: mut b, items } = pending;
     let mut out = BackupImported::default();
     let want = |s: BackupSection| sections.contains(&s);
+    // First: the keys in the other parts follow where the actions went.
+    if let Some(theirs) = b.actions.take() {
+        let handle = app.state::<Arc<ActionsHandle>>();
+        let merged = handle.restore(&theirs, want(BackupSection::Actions)).or_else(|e| {
+            tracing::warn!("key actions not restored: {e}");
+            out.failed.push(BackupSection::Actions);
+            handle.restore(&theirs, false)
+        });
+        let merged = merged.unwrap_or_default();
+        out.actions_off = merged.added;
+        out.action_keys =
+            follow_actions(&mut b, &merged.slots, want(BackupSection::Keymap), want(BackupSection::Profiles));
+    }
     let run = |section: BackupSection, out: &mut BackupImported, f: &mut dyn FnMut() -> Result<u32, String>| {
         if !want(section) {
             return;
@@ -884,6 +938,99 @@ mod tests {
         let parsed = parse(&b.encode().unwrap()).unwrap();
         let (_, summary) = check(parsed, &|_| false).unwrap();
         assert_eq!(summary.sections.iter().find(|i| i.section == BackupSection::Calendar).map(|i| i.count), Some(1));
+    }
+
+    /// Num + with action 0 and Num - with action 1 on the keyboard and in a
+    /// profile; the file has both actions.
+    fn with_actions() -> Backup {
+        let mut b = sample();
+        let layer = StoredLayer::new(
+            &LayerMap::from([
+                (123, KeyAction::Consumer(0x1D0)),
+                (122, KeyAction::Consumer(0x1D1)),
+                (33, KeyAction::Consumer(0xE9)),
+            ]),
+            1,
+        );
+        let k = b.keymaps.as_mut().unwrap().models.get_mut(MODEL).unwrap();
+        k.base = layer.clone();
+        let keymap = crate::profiles::ProfileKeymap { base: layer.entries, ..Default::default() };
+        b.profiles.as_mut().unwrap().profiles[0].keymap = Some(keymap);
+        let action = |slot: u8, url: &str| serde_json::json!({ "slot": slot, "name": url, "on": true, "way": "code", "do": { "kind": "web", "url": url } });
+        b.actions = Some(ActionsBackup { actions: vec![action(0, "https://a.b"), action(1, "https://c.d")] });
+        b
+    }
+
+    #[test]
+    fn keys_follow_their_action_to_this_computer() {
+        let b = with_actions();
+        assert_eq!(parse(&b.encode().unwrap()).unwrap(), b);
+        let (pending, summary) = check(b, &|_| false).unwrap();
+        let count = summary.sections.iter().find(|i| i.section == BackupSection::Actions).map(|i| i.count);
+        assert_eq!(count, Some(2));
+        // Action 0 is number 5 here; the other did not come.
+        let mut b = pending.backup;
+        let dropped = follow_actions(&mut b, &SlotMap::from([(0, Some(5)), (1, None)]), true, true);
+        assert_eq!(dropped, 2, "one key on the keyboard, one in the profile");
+        for keys in [
+            &b.keymaps.as_ref().unwrap().models[MODEL].base.entries,
+            &b.profiles.as_ref().unwrap().profiles[0].keymap.as_ref().unwrap().base,
+        ] {
+            assert_eq!(keys.get("123").map(String::as_str), Some("03d50100"));
+            assert_eq!(keys.get("122"), None, "back to its default");
+            assert_eq!(keys.get("33").map(String::as_str), Some("03e90000"), "volume is volume");
+        }
+        // A part that is not brought in is neither changed nor counted.
+        let mut b = with_actions();
+        assert_eq!(follow_actions(&mut b, &SlotMap::new(), false, false), 0);
+        assert_eq!(b, with_actions());
+    }
+
+    /// Made by this version on a computer with no action, for a keyboard
+    /// another one had set up: the section is there and empty, so the codes
+    /// mean nothing and go. (1.4.2's file has no section, and keeps them.)
+    #[test]
+    fn codes_without_an_action_go_when_the_file_can_say_so() {
+        let mut b = with_actions();
+        b.actions = Some(crate::actions::book::Book::default().backup());
+        let bytes = b.encode().unwrap();
+        assert!(std::str::from_utf8(&bytes).unwrap().contains(r#""actions""#));
+        let (pending, summary) = check(parse(&bytes).unwrap(), &|_| false).unwrap();
+        assert!(!summary.sections.iter().any(|i| i.section == BackupSection::Actions), "nothing to choose");
+        let mut b = pending.backup;
+        let theirs = b.actions.take().expect("the section is kept for the keys");
+        let slots = crate::actions::book::Book::default().same_as(&theirs).slots;
+        assert_eq!(follow_actions(&mut b, &slots, true, true), 4, "two keys in the keymap, two in the profile");
+        let keys = &b.keymaps.unwrap().models[MODEL].base.entries;
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys["33"], "03e90000");
+    }
+
+    /// The backup of 1.4.3 in 1.4.2 and the other way round.
+    #[test]
+    fn earlier_versions_open_it_and_theirs_open_here() {
+        // What 1.4.2 knows of the file: its types had these fields and no
+        // word against others.
+        #[derive(Deserialize)]
+        struct Earlier {
+            kind: String,
+            version: u32,
+            keymaps: Option<Keymaps>,
+            profiles: Option<ProfilesBackup>,
+        }
+        let b = with_actions();
+        let old: Earlier = serde_json::from_slice(&b.encode().unwrap()).unwrap();
+        assert_eq!((old.kind.as_str(), old.version), (KIND, 1));
+        let keys = old.keymaps.unwrap().models[MODEL].base.actions();
+        assert_eq!(keys[&123], KeyAction::Consumer(0x1D0), "the key is kept as a media key");
+        assert_eq!(old.profiles.unwrap().profiles.len(), 2);
+        // Its own file has the codes and no actions: they stay as they are.
+        let mut theirs = with_actions();
+        theirs.actions = None;
+        let (pending, summary) = check(theirs, &|_| false).unwrap();
+        assert!(!summary.sections.iter().any(|i| i.section == BackupSection::Actions));
+        assert!(pending.backup.actions.is_none());
+        assert_eq!(pending.backup.keymaps.unwrap().models[MODEL].base.entries["123"], "03d00100");
     }
 
     #[test]
