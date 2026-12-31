@@ -57,6 +57,9 @@ pub const PAGE: &str = "inbox";
 /// The app's own address that opens the inbox (a notification's click);
 /// `keymotion://inbox/<id>` opens that message ([`address`]).
 const ADDRESS: &str = "keymotion://inbox";
+/// Ends the address of an announcement's "Turn off these notifications" (ids hold no
+/// slash).
+const QUIET: &str = "/quiet";
 /// An id in an address, at most.
 const MAX_ADDRESS_ID: usize = 120;
 
@@ -210,6 +213,10 @@ pub struct InboxItem {
     pub asks: bool,
     /// What was written back to a reply, oldest first.
     pub written: Vec<InboxWritten>,
+    /// An announcement, while it isn't answered yet whether such messages
+    /// come as Windows notifications too: the question goes with it, on its
+    /// card and under it.
+    pub asks_notice: bool,
 }
 
 /// "Announcements and surveys".
@@ -232,13 +239,28 @@ pub struct InboxSettings {
     /// Announcements, surveys and invitations (replies, support and
     /// important alerts come whatever it says).
     pub announcements: InboxAnnouncements,
-    /// A Windows notification for a new reply or important alert.
+    /// A Windows notification for what is meant for this person: a reply, a
+    /// question, support for a keyboard they asked about, an important alert.
     pub windows_notice: bool,
+    /// Announcements, surveys and invitations as Windows notifications too,
+    /// at most one a week. `None`: not answered yet, so none come.
+    pub news_notice: Option<bool>,
 }
 
 impl Default for InboxSettings {
     fn default() -> Self {
-        InboxSettings { announcements: InboxAnnouncements::On, windows_notice: true }
+        InboxSettings { announcements: InboxAnnouncements::On, windows_notice: true, news_notice: None }
+    }
+}
+
+impl InboxSettings {
+    /// Whether a message of `kind` comes as a Windows notification.
+    fn notifies(&self, kind: Kind) -> bool {
+        if kind.announcement() {
+            self.news_notice == Some(true)
+        } else {
+            self.windows_notice
+        }
     }
 }
 
@@ -395,13 +417,12 @@ impl Inner {
         self.stored.lang.as_deref().unwrap_or("en")
     }
 
-    /// What a Windows notification about `item` is, or `None` when it gets
-    /// none. Only what is meant for this person: a reply, an important
-    /// notice, and what is aimed at a keyboard they asked to hear about
-    /// (its support, a question on it). Announcements, surveys and
-    /// invitations to everyone show in the window only; should they ever be
-    /// told as notifications too, for those who chose that, this is the
-    /// place (with [`Kind::daily`]).
+    /// What a Windows notification about `item` is, or `None` when it never
+    /// gets one. Meant for this person: a reply, an important notice, and
+    /// what is aimed at a keyboard they asked to hear about (its support, a
+    /// question on it). For everyone ([`Kind::announcement`]):
+    /// announcements, surveys and invitations. Which of the two come is the
+    /// user's choice ([`InboxSettings::notifies`]).
     fn notice_kind(&self, item: &InboxItem) -> Option<Kind> {
         let asked_for = || {
             let m = self.doc.iter().flat_map(|d| &d.messages).find(|m| m.id == item.id);
@@ -412,8 +433,17 @@ impl Inner {
             InboxKind::Alert => Some(Kind::Alert),
             InboxKind::Support if asked_for() => Some(Kind::Support),
             InboxKind::Survey if asked_for() => Some(Kind::Question),
-            _ => None,
+            InboxKind::Survey => Some(Kind::Survey),
+            InboxKind::News => Some(Kind::News),
+            InboxKind::Invite => Some(Kind::Invite),
+            InboxKind::Support | InboxKind::Other => None,
         }
+    }
+
+    /// Whether `item` is told as a Windows notification, with the settings
+    /// as they are.
+    fn notifies(&self, item: &InboxItem) -> bool {
+        self.notice_kind(item).is_some_and(|k| self.stored.settings.notifies(k))
     }
 
     /// Whether `id` is a message of the list kept or a reply kept.
@@ -516,6 +546,7 @@ fn item_of(m: &Message, local: &Local, lang: &str, now_ms: f64) -> InboxItem {
         report_id: None,
         asks: false,
         written: Vec::new(),
+        asks_notice: false,
     }
 }
 
@@ -543,6 +574,7 @@ fn reply_item(r: &ReplyRecord, local: &Local, lang: &str) -> InboxItem {
         report_id: Some(r.report.to_string()),
         asks: r.asks,
         written: local.written.clone(),
+        asks_notice: false,
     }
 }
 
@@ -570,6 +602,18 @@ pub fn address(id: Option<&str>) -> String {
         Some(id) => format!("{ADDRESS}/{id}"),
         None => ADDRESS.to_string(),
     }
+}
+
+/// The address of "Turn off these notifications" on the notification that told
+/// announcement `id`.
+pub fn quiet_address(id: &str) -> String {
+    format!("{ADDRESS}/{id}{QUIET}")
+}
+
+/// The announcement whose notification asked for no more of them, from the
+/// part of an address after `inbox/`.
+pub fn quiet_id(text: &str) -> Option<String> {
+    text.strip_suffix(QUIET).and_then(address_id)
 }
 
 /// A message's id from an address (anyone can open one): the characters
@@ -702,7 +746,10 @@ impl Inbox {
                 && settings_allow(settings, m.kind, m.important)
                 && !local(&m.id).removed;
             if shown {
-                out.push(item_of(m, local(&m.id), lang, now_ms));
+                let mut item = item_of(m, local(&m.id), lang, now_ms);
+                item.asks_notice =
+                    settings.news_notice.is_none() && inner.notice_kind(&item).is_some_and(Kind::announcement);
+                out.push(item);
             }
         }
         for r in &inner.stored.replies {
@@ -724,15 +771,14 @@ impl Inbox {
         let items = self.items(inner, now_ms);
         let arrivals = std::mem::take(&mut inner.arriving) || arrivals;
         let seen = |inner: &Inner, id: &str| inner.stored.local.get(id).is_some_and(|l| l.first_seen_ms.is_some());
-        let first: Vec<(&InboxItem, Option<Kind>)> =
-            items.iter().filter(|i| !seen(inner, &i.id)).map(|i| (i, inner.notice_kind(i))).collect();
-        let notices = inner.stored.settings.windows_notice;
-        for (item, kind) in &first {
+        let first: Vec<(&InboxItem, bool)> =
+            items.iter().filter(|i| !seen(inner, &i.id)).map(|i| (i, inner.notifies(i))).collect();
+        for (item, notifies) in &first {
             let l = inner.stored.local.entry(item.id.clone()).or_default();
             l.first_seen_ms = Some(now_ms);
             if arrivals && !item.read {
                 l.card_owed = true;
-                l.notice_waits_ms = kind.filter(|_| notices).map(|_| now_ms);
+                l.notice_waits_ms = notifies.then_some(now_ms);
             }
         }
         let changed = prune(inner, now_ms) || !first.is_empty();
@@ -806,13 +852,13 @@ impl Inbox {
     /// first.
     pub fn to_tell(&self, now_ms: f64) -> Vec<Telling> {
         let inner = self.lock();
-        if !inner.stored.settings.windows_notice || inner.stored.local.values().all(|l| l.notice_waits_ms.is_none()) {
+        if inner.stored.local.values().all(|l| l.notice_waits_ms.is_none()) {
             return Vec::new();
         }
         let lang = inner.lang();
         let telling = |i: InboxItem| {
             let since_ms = inner.stored.local.get(&i.id)?.notice_waits_ms?;
-            let kind = inner.notice_kind(&i)?;
+            let kind = inner.notice_kind(&i).filter(|k| inner.stored.settings.notifies(*k))?;
             let title = match kind {
                 Kind::Reply if !i.asks => Text::NoticeReply,
                 Kind::Reply | Kind::Question => Text::NoticeAsk,
@@ -873,8 +919,8 @@ impl Inbox {
         done
     }
 
-    /// The user wants Windows notifications for what is meant for them, and
-    /// the language they read.
+    /// The user wants Windows notifications for what is meant for them (not
+    /// announcements), and the language they read.
     pub fn notices(&self) -> (bool, String) {
         let inner = self.lock();
         (inner.stored.settings.windows_notice, inner.lang().to_string())
@@ -916,16 +962,39 @@ impl Inbox {
         self.save(&inner);
     }
 
-    pub fn set_settings(&self, settings: InboxSettings) -> InboxSettings {
+    pub fn set_settings(&self, settings: InboxSettings, now_ms: f64) -> InboxSettings {
         let mut inner = self.lock();
-        inner.stored.settings = settings;
-        if !settings.windows_notice {
-            // Turned on again later, it tells what comes then.
-            inner.stored.local.values_mut().for_each(|l| l.notice_waits_ms = None);
-        }
-        self.save(&inner);
-        tracing::info!(?settings, "inbox settings");
+        self.change_settings(&mut inner, settings, now_ms);
         settings
+    }
+
+    fn change_settings(&self, inner: &mut Inner, settings: InboxSettings, now_ms: f64) {
+        inner.stored.settings = settings;
+        // What isn't told any more doesn't wait either: turned on again
+        // later, only what comes then is told.
+        let told: Vec<String> =
+            self.items(inner, now_ms).into_iter().filter(|i| inner.notifies(i)).map(|i| i.id).collect();
+        for (id, l) in &mut inner.stored.local {
+            if !told.contains(id) {
+                l.notice_waits_ms = None;
+            }
+        }
+        self.save(inner);
+        tracing::info!(?settings, "inbox settings");
+    }
+
+    /// "Turn off these notifications" on an announcement's notification: no more of
+    /// them. Only from a notification that told message `id`, as anyone can
+    /// open an address. Whether it changed the setting.
+    pub fn quiet_news(&self, id: &str, now_ms: f64) -> bool {
+        let mut inner = self.lock();
+        let told = inner.stored.local.get(id).is_some_and(|l| l.notice_tag.is_some());
+        let settings = inner.stored.settings;
+        if !told || settings.news_notice != Some(true) {
+            return false;
+        }
+        self.change_settings(&mut inner, InboxSettings { news_notice: Some(false), ..settings }, now_ms);
+        true
     }
 
     /// Send the answer to survey `id` and keep it. Errors the UI words
@@ -1239,6 +1308,16 @@ pub fn announce(app: &AppHandle, change: Change) {
         crate::tray::refresh(app);
     }
     crate::notices::nudge(app);
+}
+
+/// "Turn off these notifications" on an announcement's notification: the setting goes
+/// off, and Settings shows it. No window opens.
+pub fn quiet_news(app: &AppHandle, id: &str) {
+    let Some(inbox) = app.try_state::<Arc<Inbox>>() else { return };
+    if inbox.quiet_news(id, now_ms()) {
+        let change = inbox.state(now_ms()).1;
+        announce(app, Change { tell: true, ..change });
+    }
 }
 
 /// The keyboards connected now, noted for targeting.

@@ -136,14 +136,28 @@ export function settingsShow(item: Pick<InboxItem, "kind" | "important">, settin
   return true;
 }
 
+/** The answer just given to "as Windows notifications too?", and on which
+ *  message. */
+export interface NoticeAnswer {
+  id: string;
+  on: boolean;
+}
+
+/** The answer is said where it was given only while the setting is still
+ *  that (Settings, or a notification's own button, may change it). */
+export function answerStands(answer: NoticeAnswer | null, settings: InboxSettings): NoticeAnswer | null {
+  return answer && settings.newsNotice === answer.on ? answer : null;
+}
+
 /**
  * The corner card after the backend's answer: the message whose card is next
  * (`next`) takes the place of the card shown (`now`), but an important notice
  * stays until it is closed, unless another one comes. Not on the inbox page,
  * whose list shows them, and not `closed`, the card closed last: an answer
- * already on its way then must not bring it back.
+ * already on its way then must not bring it back. Nor does another card
+ * take the place of the one that says what was just `answered` on it.
  */
-export function cardAfter(now: InboxNewest | null, next: InboxNewest | null, closed: string | null, onInbox: boolean): InboxNewest | null {
-  if (!next || onInbox || next.id === closed) return now;
+export function cardAfter(now: InboxNewest | null, next: InboxNewest | null, closed: string | null, onInbox: boolean, answered: string | null = null): InboxNewest | null {
+  if (!next || onInbox || next.id === closed || (now && now.id === answered)) return now;
   return now?.kind === "alert" && next.kind !== "alert" ? now : next;
 }

@@ -4,7 +4,10 @@
 // title. Show opens the message in the inbox; Close (or Escape) puts the
 // card away, and the next message that waits for its card brings it back: a
 // newer one, one that came with it, or one that came while the window was
-// closed. Also the kinds' icons and names, which the inbox page uses too.
+// closed. The first announcement's card also asks whether such messages come
+// as Windows notifications too (NoticeQuestion); closed without an answer,
+// that is a no. Also the kinds' icons and names, which the inbox page uses
+// too.
 
 import {
   CircleCheck,
@@ -25,6 +28,7 @@ import { useInbox } from "../lib/inbox";
 import { knownKind } from "../lib/inboxRules";
 import { inboxCard } from "../lib/ipc";
 import { useApp } from "../lib/store";
+import { NoticeQuestion } from "./NoticeQuestion";
 
 /** Each kind's icon, name and colour (an important notice is yellow). */
 const KINDS: Record<InboxKind, { icon: LucideIcon; name: MessageKey; tone: string }> = {
@@ -119,6 +123,7 @@ export function InboxCard() {
               {t("inbox.card.close")}
             </button>
           </div>
+          <NoticeQuestion item={item} className="-mx-4 mt-1 -mb-4 rounded-b-[7px] border-t border-line p-4 pt-3.5" />
         </motion.div>
       )}
     </AnimatePresence>

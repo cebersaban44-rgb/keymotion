@@ -13,7 +13,7 @@ import type { InboxState } from "../bindings/InboxState";
 import { openGuide } from "./aaGuide";
 import { guideOffered } from "./aaGuideRules";
 import { inboxAnswer, inboxCard, inboxMark, inboxNoteAction, inboxRemove, inboxSettings, inboxState, inboxWrite, onInboxChanged, onOpenPage, openLink, openWindowsPage } from "./ipc";
-import { cardAfter, inboxAction } from "./inboxRules";
+import { answerStands, cardAfter, inboxAction, type NoticeAnswer } from "./inboxRules";
 import { focusRank, PAGE_IDS, useApp, type PageId } from "./store";
 import { useUpdates } from "./updates";
 import { useUsage } from "./usage";
@@ -38,6 +38,9 @@ interface InboxStore {
   card: InboxNewest | null;
   /** The card closed last (its message). */
   closed: string | null;
+  /** What was just answered to "as Windows notifications too?", said on that
+   *  message in place of the question. */
+  noticeAnswer: NoticeAnswer | null;
   /** How often a message was opened from outside the page (the card, a
    *  Windows notification): the page then lists every kind. */
   opened: number;
@@ -51,6 +54,8 @@ interface InboxStore {
   /** Write back to a reply. */
   write: (id: string, text: string) => Promise<void>;
   setSettings: (settings: InboxSettings) => Promise<void>;
+  /** Answer the question that goes with announcement `id`. */
+  answerNotice: (id: string, on: boolean) => Promise<void>;
   /** The inbox page with `id` open (the card's Show). */
   openItem: (id: string) => void;
   closeCard: () => void;
@@ -65,6 +70,7 @@ export const useInbox = create<InboxStore>((set, get) => ({
   focusDetail: false,
   card: null,
   closed: null,
+  noticeAnswer: null,
   opened: 0,
   load: async () => {
     let state: InboxState;
@@ -74,14 +80,17 @@ export const useInbox = create<InboxStore>((set, get) => ({
       set({ failed: true });
       throw e;
     }
-    set((s) => ({ state, failed: false, card: cardAfter(s.card, state.card, s.closed, useApp.getState().page === "inbox") }));
+    set((s) => {
+      const noticeAnswer = answerStands(s.noticeAnswer, state.settings);
+      return { state, failed: false, noticeAnswer, card: cardAfter(s.card, state.card, s.closed, useApp.getState().page === "inbox", noticeAnswer?.id) };
+    });
     // A Windows notification or the tray menu asked, perhaps before this
     // page was there to hear it.
     if (state.open?.id) get().openItem(state.open.id);
     else if (state.open) useApp.getState().setPage("inbox");
   },
   select: (selected, focus = false) => {
-    set({ selected, focusDetail: focus && !!selected });
+    set((s) => ({ selected, focusDetail: focus && !!selected, noticeAnswer: s.noticeAnswer?.id === selected ? s.noticeAnswer : null }));
     const item = get().state?.items.find((i) => i.id === selected);
     if (item) get().mark(item.id, true).catch(console.error);
   },
@@ -110,17 +119,31 @@ export const useInbox = create<InboxStore>((set, get) => ({
     // What shows may change with them (announcements off, say).
     await get().load();
   },
+  answerNotice: async (id, on) => {
+    const settings = get().state?.settings;
+    if (!settings) return;
+    const saved = await inboxSettings({ ...settings, newsNotice: on });
+    set((s) => ({ noticeAnswer: { id, on }, ...(s.state ? { state: { ...s.state, settings: saved } } : {}) }));
+    await get().load();
+  },
   openItem: (id) => {
     set((s) => ({ card: null, opened: s.opened + 1 }));
     useApp.getState().setPage("inbox");
     get().select(id, true);
   },
   closeCard: () => {
-    const id = get().card?.id;
-    if (!id) return;
-    set({ card: null, closed: id });
+    const { card, state } = get();
+    if (!card) return;
+    const { id } = card;
+    set({ card: null, closed: id, noticeAnswer: null });
+    // Closed without an answer to its question: no, and not asked again.
+    const unanswered = state?.items.some((i) => i.id === id && i.asksNotice);
+    const answered = state && unanswered ? inboxSettings({ ...state.settings, newsNotice: false }) : Promise.resolve();
     // Another message may still wait for its card.
-    inboxCard(id, true).then(get().load).catch((e) => console.error("inbox card", e));
+    answered
+      .then(() => inboxCard(id, true))
+      .then(get().load)
+      .catch((e) => console.error("inbox card", e));
   },
 }));
 
@@ -134,7 +157,7 @@ export function startInbox(): () => void {
     if (stopped) return;
     useInbox.setState((s) => ({
       state: s.state ? { ...s.state, unread: change.unread } : s.state,
-      card: cardAfter(s.card, change.newest, s.closed, useApp.getState().page === "inbox"),
+      card: cardAfter(s.card, change.newest, s.closed, useApp.getState().page === "inbox", s.noticeAnswer?.id),
     }));
     load().catch((e) => console.error("inbox state", e));
   });

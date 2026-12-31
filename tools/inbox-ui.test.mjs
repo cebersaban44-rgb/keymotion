@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EXPECTED, errorRule, reportText } from "../app/src/lib/errorRules.ts";
-import { allowedLink, cardAfter, filterItems, inboxAction, knownKind, paragraphs, previewLine, settingsShow } from "../app/src/lib/inboxRules.ts";
+import { allowedLink, answerStands, cardAfter, filterItems, inboxAction, knownKind, paragraphs, previewLine, settingsShow } from "../app/src/lib/inboxRules.ts";
 
 const PAGES = ["overview", "profiles", "connection", "settings"];
 
@@ -101,6 +101,19 @@ test("the card a message still owes comes once, and not over the inbox", () => {
   assert.equal(cardAfter(b, alert, null, false), alert);
   const newer = { id: "d", kind: "alert" };
   assert.equal(cardAfter(alert, newer, null, false), newer);
+  // Its question was just answered: the card stays to say so.
+  assert.equal(cardAfter(a, b, null, false, "a"), a);
+  assert.equal(cardAfter(a, b, null, false, "c"), b);
+  assert.equal(cardAfter(null, b, null, false, "a"), b);
+});
+
+test("the answer about Windows notifications is said while the setting is still that", () => {
+  const settings = (newsNotice) => ({ announcements: "on", windowsNotice: true, newsNotice });
+  const yes = { id: "a", on: true };
+  assert.equal(answerStands(yes, settings(true)), yes);
+  assert.equal(answerStands(yes, settings(false)), null, "turned off in Settings or on a notification");
+  assert.equal(answerStands(yes, settings(null)), null);
+  assert.equal(answerStands(null, settings(true)), null);
 });
 
 test("the filters, newest first; under Unread the open message stays", () => {

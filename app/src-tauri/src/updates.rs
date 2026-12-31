@@ -34,9 +34,11 @@
 //! start an install; `keymotion://background` (keymotion-cli starting the
 //! app for an agent) opens nothing; `keymotion://inbox` and
 //! `keymotion://inbox/<id>` (new messages' notifications) open the window on
-//! the inbox, on that message if the inbox holds it; any other address only
-//! opens the window. Anyone can open these addresses, so none does more than
-//! that. The Store's package declares the scheme (store/AppxManifest.xml).
+//! the inbox, on that message if the inbox holds it; `…/<id>/quiet` ("Turn
+//! off these notifications" on an announcement's notification) ends those
+//! notifications, if one told that message; any other address only opens the
+//! window. Anyone can open these addresses, so none does more than that. The
+//! Store's package declares the scheme (store/AppxManifest.xml).
 //!
 //! A test version ("0.1.0-rc.1") also looks at GitHub's pre-releases, so
 //! an update from one test version to the next can be tried for real; a
@@ -349,6 +351,9 @@ pub enum Link {
     /// about new messages), on one message (`keymotion://inbox/<id>`) if
     /// there is one by that id.
     Inbox { id: Option<String> },
+    /// No more notifications about announcements ("Turn off these notifications" on the
+    /// one that told announcement `id`). No window opens.
+    NewsOff { id: String },
 }
 
 impl Link {
@@ -360,6 +365,7 @@ impl Link {
             Link::Open | Link::Background => None,
             Link::Update | Link::Install { .. } => Some(ADDRESS_UPDATE.to_string()),
             Link::Inbox { id } => Some(crate::messages::address(id.as_deref())),
+            Link::NewsOff { id } => Some(crate::messages::quiet_address(id)),
         }
     }
 }
@@ -378,6 +384,9 @@ fn parse_link(arg: &str) -> Option<Link> {
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     let path = path.trim_end_matches('/');
     if let Some((_, id)) = path.split_once('/').filter(|(page, _)| page.eq_ignore_ascii_case("inbox")) {
+        if let Some(id) = crate::messages::quiet_id(id) {
+            return Some(Link::NewsOff { id });
+        }
         return Some(Link::Inbox { id: crate::messages::address_id(id) });
     }
     Some(match path.to_ascii_lowercase().as_str() {
@@ -1394,6 +1403,11 @@ mod tests {
         assert_eq!(id("KEYMOTION://Inbox/reply:3:1797210000000/").as_deref(), Some("reply:3:1797210000000"));
         assert_eq!(id("keymotion://inbox/reply%3A3%3a20261214T020000Z").as_deref(), Some("reply:3:20261214T020000Z"));
         assert_eq!(id("keymotion://inbox/a?do=update").as_deref(), Some("a"), "a query is not looked at");
+        // "Turn off these notifications" on an announcement's notification.
+        let quiet = link(&["x.exe", "keymotion://inbox/2026-12-15-tip/quiet/"]);
+        assert_eq!(quiet, Some(Link::NewsOff { id: "2026-12-15-tip".into() }));
+        assert_eq!(quiet.and_then(|l| l.address()).as_deref(), Some("keymotion://inbox/2026-12-15-tip/quiet"));
+        assert_eq!(link(&["x.exe", "keymotion://inbox/quiet"]), Some(Link::Inbox { id: Some("quiet".into()) }));
         // Anything else is the inbox itself.
         for odd in [
             "/",

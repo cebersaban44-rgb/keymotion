@@ -8,7 +8,7 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 
 **设置**中包含应用的外观和语言、关闭窗口后的行为、收件箱会收到哪些消息、键盘颜色的调整、备份、更新以及获取帮助的方式。在侧边栏底部打开它。
 
-<Screenshot name="settings" alt="设置页面顶部：“外观”、带两个开关的“关闭和启动”，以及含“公告和问卷”和“Windows 通知”的“收件箱”部分" />
+<Screenshot name="settings" alt="设置页面顶部：“外观”、带两个开关的“关闭和启动”，以及含“公告和问卷”和 Windows 通知选项的“收件箱”部分" />
 
 ## 外观
 
@@ -35,9 +35,12 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 这些选项决定哪些内容会进入[收件箱](/keymotion/zh-cn/guide/inbox/)：
 
 - **公告和问卷**：**开启**（Keymotion 默认如此）、**仅重要**或**关闭**。选择**仅重要**时，只显示标为重要的消息；**关闭**会隐藏公告、问卷和邀请。
-- **Windows 通知**：新的回复、你的键盘的消息或重要通知也会以 [Windows 通知](/keymotion/zh-cn/guide/inbox/#windows-通知)的形式显示。默认开启。
+- **公告和问卷的 Windows 通知**：公告、问卷和邀请也会以 [Windows 通知](/keymotion/zh-cn/guide/inbox/#windows-通知)的形式出现，每周最多一条。默认关闭；第一条公告会询问你一次。
+- **回复和重要消息的 Windows 通知**：新的回复、重要通知或你要求通知的键盘的消息也会以 Windows 通知的形式显示。默认开启。
 
-报告的回复、键盘支持消息和重要通知总会送达。
+如果 Windows 没有显示 Keymotion 的通知，这里会有一行提示，点击**打开 Windows 设置**会打开 Windows 中可以开启通知的页面。
+
+报告的回复、键盘支持消息和重要消息总会送达。
 
 ## 颜色校准
 

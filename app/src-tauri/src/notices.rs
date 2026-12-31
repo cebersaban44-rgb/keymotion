@@ -19,13 +19,14 @@
 //! * Notifications are turned off in Windows: it waits until they are on.
 //!   Windows takes them without showing them, so nothing would be told.
 //! * What arrives together is one notification ("2 new replies").
-//! * News that isn't meant for this person (a new version) is at most one
-//!   notification a day; "no longer supported" once a day while it holds,
-//!   and it takes the new version's place that day.
+//! * News that isn't meant for this person (a new version, an announcement)
+//!   is at most one notification a day, all of it together; "no longer
+//!   supported" once a day while it holds, and it takes the new version's
+//!   place that day.
+//! * Announcements, surveys and invitations are told only to who asked for
+//!   it (messages/mod.rs `InboxSettings`), at most once a week, and their
+//!   notification has a button that ends them.
 //! * What was read in Keymotion leaves the notification centre too.
-//!
-//! Announcements, surveys and invitations sent to everyone are not told as
-//! notifications (messages/mod.rs `notice_kind`).
 
 use crate::dto::TrayTexts;
 use crate::messages::texts::{text, Text};
@@ -47,6 +48,7 @@ use tauri::{AppHandle, Manager};
 const FILE: &str = "notices.json";
 const VERSION: u32 = 1;
 const DAY_MS: f64 = 24.0 * 3_600_000.0;
+const WEEK_MS: f64 = 7.0 * DAY_MS;
 /// What arrives within this long of each other is told together.
 const SETTLE_MS: f64 = 10_000.0;
 /// News waits this long at most for someone to be there.
@@ -86,6 +88,12 @@ pub enum Kind {
     Question,
     /// A keyboard they asked about is supported now.
     Support,
+    /// An announcement to everyone.
+    News,
+    /// A survey for everyone.
+    Survey,
+    /// An invitation to try something.
+    Invite,
     /// A new version is ready.
     Update,
     /// The new version runs.
@@ -97,8 +105,18 @@ pub const SEVERAL: &str = "several";
 
 impl Kind {
     #[cfg(test)]
-    pub const ALL: [Kind; 7] =
-        [Kind::Required, Kind::Alert, Kind::Reply, Kind::Question, Kind::Support, Kind::Update, Kind::Updated];
+    pub const ALL: [Kind; 10] = [
+        Kind::Required,
+        Kind::Alert,
+        Kind::Reply,
+        Kind::Question,
+        Kind::Support,
+        Kind::News,
+        Kind::Survey,
+        Kind::Invite,
+        Kind::Update,
+        Kind::Updated,
+    ];
 
     /// Its name in usage data (the Worker's `NOTICE_KINDS`).
     pub fn name(self) -> &'static str {
@@ -108,15 +126,24 @@ impl Kind {
             Kind::Reply => "reply",
             Kind::Question => "question",
             Kind::Support => "support",
+            Kind::News => "news",
+            Kind::Survey => "survey",
+            Kind::Invite => "invite",
             Kind::Update => "update",
             Kind::Updated => "updated",
         }
     }
 
+    /// Sent to everyone from the message list, not to this person: told only
+    /// to who asked for it.
+    pub fn announcement(self) -> bool {
+        matches!(self, Kind::News | Kind::Survey | Kind::Invite)
+    }
+
     /// Not meant for this person alone: at most one a day, all of them
-    /// together (announcements would be here too).
+    /// together.
     fn daily(self) -> bool {
-        self == Kind::Update
+        self == Kind::Update || self.announcement()
     }
 }
 
@@ -210,6 +237,8 @@ struct Past {
     /// When the once-a-day ones were shown last.
     news_ms: Option<f64>,
     required_ms: Option<f64>,
+    /// When an announcement was shown last: at most one a week.
+    announcement_ms: Option<f64>,
     /// Since when the version news waits. Kept, as a computer turned off
     /// every evening would never reach a day.
     update_waits: Option<Since>,
@@ -231,15 +260,27 @@ struct ToldVersion {
 }
 
 impl Past {
-    /// Whether today's share leaves room for `kind`.
+    /// Whether today's share, and the week's, leave room for `kind`.
     fn allows(&self, kind: Kind, now_ms: f64) -> bool {
         // A time ahead of the clock (it was set back) doesn't count.
-        let today = |t: Option<f64>| t.is_some_and(|t| (0.0..DAY_MS).contains(&(now_ms - t)));
+        let within = |t: Option<f64>, ms: f64| t.is_some_and(|t| (0.0..ms).contains(&(now_ms - t)));
+        let today = |t: Option<f64>| within(t, DAY_MS);
         match kind {
             Kind::Required => !today(self.required_ms),
-            k if k.daily() => !today(self.news_ms) && !today(self.required_ms),
+            k if k.daily() => {
+                let week = k.announcement() && within(self.announcement_ms, WEEK_MS);
+                !week && !today(self.news_ms) && !today(self.required_ms)
+            }
             _ => true,
         }
+    }
+
+    /// Since when an announcement that came at `since_ms` could be told: not
+    /// before the last one's week was over. Its day of waiting for a good
+    /// moment ([`HOLD_AT_MOST_MS`]) begins there.
+    fn free_since(&self, since_ms: f64, now_ms: f64) -> f64 {
+        let free = self.announcement_ms.map_or(since_ms, |t| since_ms.max(t + WEEK_MS));
+        free.min(now_ms)
     }
 
     fn waits_of(&mut self, kind: Kind) -> Option<&mut Option<Since>> {
@@ -267,7 +308,12 @@ impl Past {
         match kind {
             Kind::Required => self.required_ms = Some(now_ms),
             Kind::Updated => self.installed = None,
-            k if k.daily() => self.news_ms = Some(now_ms),
+            k if k.daily() => {
+                self.news_ms = Some(now_ms);
+                if k.announcement() {
+                    self.announcement_ms = Some(now_ms);
+                }
+            }
             _ => {}
         }
         if let Some(slot) = self.waits_of(kind) {
@@ -304,6 +350,11 @@ fn words(lang: &str, messages: &[Telling]) -> (String, String) {
     (title.replace("{n}", &messages.len().to_string()), first.map(|m| m.line.clone()).unwrap_or_default())
 }
 
+/// Since when the first of `messages` waits, and when the last of them came.
+fn waits(messages: &[Telling]) -> (f64, f64) {
+    messages.iter().fold((f64::MAX, f64::MIN), |(a, b), t| (a.min(t.since_ms), b.max(t.since_ms)))
+}
+
 /// The address a notification for `messages` opens: the message, or the
 /// inbox for several.
 fn address(messages: &[Telling]) -> String {
@@ -330,7 +381,10 @@ struct Installed {
 
 /// One thing that waits.
 enum Waiting {
+    /// Messages meant for this person.
     Messages(Vec<Telling>),
+    /// Announcements, for who asked for them.
+    News(Vec<Telling>),
     Updated(Installed),
     /// The lowest version still supported.
     Required(String),
@@ -373,6 +427,7 @@ impl Waiting {
     fn kind(&self) -> Kind {
         match self {
             Waiting::Messages(m) => m.first().map_or(Kind::Alert, |m| m.kind),
+            Waiting::News(m) => m.first().map_or(Kind::News, |m| m.kind),
             Waiting::Updated(_) => Kind::Updated,
             Waiting::Required(_) => Kind::Required,
             Waiting::Update(_) => Kind::Update,
@@ -382,18 +437,17 @@ impl Waiting {
     /// What it is held back by when Windows refuses it ([`Run::refused`]).
     fn keys(&self) -> Vec<String> {
         match self {
-            Waiting::Messages(m) => m.iter().map(|m| m.id.clone()).collect(),
+            Waiting::Messages(m) | Waiting::News(m) => m.iter().map(|m| m.id.clone()).collect(),
             _ => vec![format!("{:?}", self.kind())],
         }
     }
 
     /// Without what `run` holds back; `None` when that is all of it.
     fn without_refused(self, run: &Run) -> Option<Self> {
+        let rest = |m: Vec<Telling>| -> Vec<Telling> { m.into_iter().filter(|m| !run.holds_back(&m.id)).collect() };
         match self {
-            Waiting::Messages(m) => {
-                let rest: Vec<Telling> = m.into_iter().filter(|m| !run.holds_back(&m.id)).collect();
-                (!rest.is_empty()).then_some(Waiting::Messages(rest))
-            }
+            Waiting::Messages(m) => Some(rest(m)).filter(|m| !m.is_empty()).map(Waiting::Messages),
+            Waiting::News(m) => Some(rest(m)).filter(|m| !m.is_empty()).map(Waiting::News),
             other => (!other.keys().iter().any(|k| run.holds_back(k))).then_some(other),
         }
     }
@@ -430,7 +484,7 @@ pub fn clicked(app: &AppHandle, link: &Link) {
             }
             kind.map(Kind::name)
         }
-        Link::Open | Link::Background => None,
+        Link::Open | Link::Background | Link::NewsOff { .. } => None,
     };
     if let Some(about) = about {
         crate::usage::record(|t| t.note_notice(NoticeNote::Clicked(about)));
@@ -504,11 +558,10 @@ impl Notices {
     fn waiting(&self, now_ms: f64) -> Vec<Waiting> {
         let mut out = Vec::new();
         let inbox = self.app.try_state::<Arc<Inbox>>();
-        if let Some(inbox) = &inbox {
-            let messages = inbox.to_tell(now_ms);
-            if !messages.is_empty() {
-                out.push(Waiting::Messages(messages));
-            }
+        let messages = inbox.as_ref().map(|i| i.to_tell(now_ms)).unwrap_or_default();
+        let (news, messages): (Vec<_>, Vec<_>) = messages.into_iter().partition(|m| m.kind.announcement());
+        if !messages.is_empty() {
+            out.push(Waiting::Messages(messages));
         }
         let current = self.app.package_info().version.to_string();
         out.extend(self.past().installed(&current, now_ms).cloned().map(Waiting::Updated));
@@ -518,6 +571,10 @@ impl Notices {
             out.extend(crate::remote::update_needed(env!("CARGO_PKG_VERSION")).map(Waiting::Required));
         }
         out.extend(self.app.try_state::<Arc<Updates>>().and_then(|u| u.to_tell()).map(Waiting::Update));
+        // After the new version, whose notification has the day's share.
+        if !news.is_empty() {
+            out.push(Waiting::News(news));
+        }
         out
     }
 
@@ -542,8 +599,10 @@ impl Notices {
             }
             waits = true;
             let (since, newest) = match &w {
-                Waiting::Messages(m) => {
-                    m.iter().fold((f64::MAX, f64::MIN), |(a, b), t| (a.min(t.since_ms), b.max(t.since_ms)))
+                Waiting::Messages(m) => waits(m),
+                Waiting::News(m) => {
+                    let (since, newest) = waits(m);
+                    (self.past().free_since(since, now), newest)
                 }
                 Waiting::Updated(i) => (i.at_ms, i.at_ms),
                 Waiting::Required(version) | Waiting::Update(version) => {
@@ -562,7 +621,7 @@ impl Notices {
                 Some(Ok(())) => {
                     tracing::info!(?kind, quiet, "notification shown");
                     let about = match &w {
-                        Waiting::Messages(m) if m.len() > 1 => SEVERAL,
+                        Waiting::Messages(m) | Waiting::News(m) if m.len() > 1 => SEVERAL,
                         _ => kind.name(),
                     };
                     let note = if quiet { NoticeNote::Quiet(about) } else { NoticeNote::Shown(about) };
@@ -638,12 +697,21 @@ impl Notices {
     fn show(&self, w: &Waiting, quiet: bool, now_ms: f64, started: Instant) -> Option<Result<(), String>> {
         let app_id = self.app_id();
         let updates = self.app.try_state::<Arc<Updates>>();
-        if let Waiting::Messages(m) = w {
+        if let Waiting::Messages(m) | Waiting::News(m) = w {
             let inbox = self.app.try_state::<Arc<Inbox>>()?;
-            let (title, body) = words(&inbox.notices().1, m);
+            let lang = inbox.notices().1;
+            let (title, body) = words(&lang, m);
             let (open, tag) = (address(m), format!("inbox-{now_ms}"));
-            let notice =
-                Notice { title: &title, body: &body, open: own(&open), tag: Some(&tag), quiet, ..Notice::default() };
+            let off = m.first().filter(|m| m.kind.announcement()).map(|m| messages::quiet_address(&m.id));
+            let buttons = off.as_deref().and_then(own).map(|a| (text(&lang, Text::NoticeNewsOff), Some(a)));
+            let notice = Notice {
+                title: &title,
+                body: &body,
+                open: own(&open),
+                buttons: buttons.into_iter().collect(),
+                tag: Some(&tag),
+                quiet,
+            };
             let shown = notify::show_notice(&app_id, &notice);
             if shown.is_ok() {
                 let ids: Vec<String> = m.iter().map(|t| t.id.clone()).collect();
@@ -657,7 +725,7 @@ impl Notices {
         let install = updates.as_ref().and_then(|u| u.install_address());
         let button = install.as_deref().and_then(own).map(|a| (t.notice_install.as_str(), Some(a)));
         let shown = match w {
-            Waiting::Messages(_) => return None,
+            Waiting::Messages(_) | Waiting::News(_) => return None,
             Waiting::Updated(i) => {
                 let notes = crate::i18n::docs_page(&t.locale, crate::updates::NOTES_PAGE);
                 notify::show_notice(
@@ -816,8 +884,9 @@ mod tests {
         past.note(Kind::Update, NOW);
         assert!(!past.allows(Kind::Update, NOW + 23.9 * HOUR_MS));
         assert!(past.allows(Kind::Update, NOW + DAY_MS));
-        for personal in [Kind::Required, Kind::Alert, Kind::Reply, Kind::Question, Kind::Support, Kind::Updated] {
-            assert!(past.allows(personal, NOW), "{personal:?}");
+        for kind in Kind::ALL {
+            let everyones = matches!(kind, Kind::Update | Kind::News | Kind::Survey | Kind::Invite);
+            assert_eq!(past.allows(kind, NOW), !everyones, "{kind:?}");
         }
         // Personal ones are not counted.
         past.note(Kind::Reply, NOW + DAY_MS);
@@ -830,6 +899,43 @@ mod tests {
         assert!(past.allows(Kind::Update, NOW - DAY_MS) && past.allows(Kind::Required, NOW - DAY_MS));
         // An empty file says nothing was shown.
         assert_eq!(serde_json::from_str::<Past>("{}").unwrap(), Past::default());
+    }
+
+    #[test]
+    fn announcements_are_at_most_one_notification_a_week() {
+        let mut past = Past::default();
+        past.note(Kind::News, NOW);
+        // The day's share is one for everything sent to everyone.
+        assert!(!past.allows(Kind::Update, NOW + 23.0 * HOUR_MS) && past.allows(Kind::Update, NOW + DAY_MS));
+        for kind in [Kind::News, Kind::Survey, Kind::Invite] {
+            assert!(!past.allows(kind, NOW + 6.9 * DAY_MS), "{kind:?}");
+            assert!(past.allows(kind, NOW + WEEK_MS), "{kind:?}");
+        }
+        // A new version that day comes first, and the announcement the day after.
+        past.note(Kind::Update, NOW + WEEK_MS);
+        assert!(!past.allows(Kind::News, NOW + WEEK_MS) && past.allows(Kind::News, NOW + 8.0 * DAY_MS));
+        // The week is kept over a restart; set back, the clock ends it.
+        let past = next_day(&past);
+        assert!(!past.allows(Kind::Survey, NOW + 6.0 * DAY_MS) && past.allows(Kind::Survey, NOW - DAY_MS));
+    }
+
+    #[test]
+    fn an_announcement_held_by_the_week_then_waits_a_day_for_someone() {
+        let mut past = Past::default();
+        assert_eq!(past.free_since(NOW, NOW + DAY_MS), NOW, "none was shown before");
+        past.note(Kind::News, NOW);
+        // Came two days later: free once the week is over, and not put away
+        // quietly at that moment.
+        let (came, free) = (NOW + 2.0 * DAY_MS, NOW + WEEK_MS);
+        let since = past.free_since(came, free);
+        assert_eq!(since, free);
+        let t = Times { since, newest: came, awake: NOW, now: free };
+        assert_eq!(decide(Kind::News, t, AWAY), Decision::Wait);
+        assert_eq!(decide(Kind::News, t, THERE), Decision::Show);
+        // Came after the week: from then on.
+        assert_eq!(past.free_since(NOW + 9.0 * DAY_MS, NOW + 10.0 * DAY_MS), NOW + 9.0 * DAY_MS);
+        // The clock was set back: never ahead of it.
+        assert_eq!(past.free_since(came, NOW - DAY_MS), NOW - DAY_MS);
     }
 
     /// Through the file, as a computer turned off every evening.
@@ -888,6 +994,8 @@ mod tests {
         let messages = |ids: &[&str]| Waiting::Messages(ids.iter().map(|id| telling(id, Kind::Reply, "x")).collect());
         let left = messages(&["bad", "good"]).without_refused(&run).map(|w| w.keys());
         assert_eq!(left, Some(vec!["good".to_string()]));
+        let news = Waiting::News(vec![telling("bad", Kind::News, "x"), telling("fine", Kind::Survey, "x")]);
+        assert!(matches!(news.without_refused(&run), Some(Waiting::News(m)) if m.len() == 1 && m[0].id == "fine"));
         assert!(messages(&["bad"]).without_refused(&run).is_none());
         assert!(Waiting::Update("1.4.4".into()).without_refused(&run).is_some());
         run.refused.extend(Waiting::Update("1.4.4".into()).keys().into_iter().map(|k| (k, Instant::now())));
