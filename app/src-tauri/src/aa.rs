@@ -1473,7 +1473,8 @@ pub fn device_report(i: &DeviceInfo, has_battery: bool) -> DeviceReport {
         charge: (has_battery && i.charge_status == 1).then_some(ChargeState::Charging),
         screen_max_frames: Some(kb_protocol::aa::screen::frame_limit(i) as u32),
         macro_bytes: Some(kb_protocol::aa::macros::edit_capacity(i) as u32),
-        screen: ReportedScreen::of(i),
+        screen: ReportedScreen::of(i.screen_bytes()),
+        screen_bytes: i.screen_bytes(),
     }
 }
 

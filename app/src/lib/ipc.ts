@@ -2079,14 +2079,12 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
  * factory reset on Fn+Space); `stale` (saves see keys and macros changed
  * in another program); `nofn` (its Fn layer can't be changed and it has no
  * battery, as on an Epomaker HE80); `turned` (its screen stands the other
- * way round) or `oddscreen` (how it takes pictures is not known).
+ * way round).
  */
 function mockAaKeyboard(aa: MockAa): KeyboardInfo {
   const flags = new Set((new URLSearchParams(location.search).get("aa") ?? "").split(",").filter(Boolean));
-  const odd = flags.has("oddscreen");
   const turned = flags.has("turned");
-  const every: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"];
-  const features = every.filter((f) => f !== "screen" || !odd);
+  const features: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"];
   const readOnly: AaStatus["readOnly"] = flags.has("insane")
     ? { kind: "not-sane", reasons: ["keymap page 0x0E at slot 12 is not one this app knows"], readFailed: false }
     : flags.has("notread")
@@ -2116,7 +2114,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
       screenMaxFrames: 146,
       // Firmware 769: 2672 bytes, the editor one page (aa/macros.rs).
       macroBytes: 624,
-      screen: odd ? "unknown" : turned ? "turned" : "as-listed",
+      screen: turned ? "turned" : "as-listed",
     },
     aaStatus: {
       readOnly,

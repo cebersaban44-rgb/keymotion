@@ -39,8 +39,9 @@
 //! 3 s after the app starts: writes meanwhile are dropped). Three make its
 //! screen one of another kind, as its device information would say:
 //! `turned` (it stands the other way round), `high-first` (the high byte of
-//! every pixel first), `odd-screen` (a direction nobody knows the meaning
-//! of: it gets no picture). The receiver
+//! every pixel first), `odd-screen` (a direction the makers' tools don't
+//! know either). With any of them pictures wait for the test guide. The
+//! receiver
 //! has its own: `away` (the keyboard is off the radio), `joins-later` (it
 //! joins 15 s after the app starts, with the receiver's notice), `lossy`
 //! (the first request is lost and has to be sent again). The cable has

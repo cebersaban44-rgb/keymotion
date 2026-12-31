@@ -760,9 +760,8 @@ impl From<kb_core::aa::RestoreReport> for KeyboardRestoreResult {
     }
 }
 
-/// How the keyboard's screen takes pictures, as the keyboard itself says
-/// (the "AA" device information; kb-protocol `aa::screen::PictureFormat`).
-/// The colour order it may ask for is the driver's own business.
+/// How the keyboard's screen stands, as the keyboard itself says (the "AA"
+/// device information; kb-protocol `aa::screen::PictureFormat`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "kebab-case")]
 #[ts(export)]
@@ -774,34 +773,29 @@ pub enum ReportedScreen {
     Turned,
     /// The keyboard says it has no screen.
     Missing,
-    /// It reports values whose meaning nobody knows: no picture is sent.
-    Unknown,
 }
 
 impl ReportedScreen {
-    pub fn of(i: &kb_core::aa::DeviceInfo) -> Self {
-        use kb_protocol::aa::screen::PictureFormat;
-        match PictureFormat::of(i) {
-            _ if !i.has_screen() => Self::Missing,
-            Err(_) => Self::Unknown,
-            Ok(f) if f.turned => Self::Turned,
-            Ok(_) => Self::AsListed,
+    /// What the screen's two bytes say (`DeviceInfo::screen_bytes`).
+    pub fn of(bytes: [u8; 2]) -> Self {
+        use kb_protocol::aa::{info::NO_SCREEN, screen::PictureFormat};
+        match bytes {
+            [NO_SCREEN, _] => Self::Missing,
+            _ if PictureFormat::of(bytes).turned => Self::Turned,
+            _ => Self::AsListed,
         }
-    }
-
-    /// Whether Keymotion can send it pictures.
-    pub fn takes_pictures(self) -> bool {
-        matches!(self, Self::AsListed | Self::Turned)
     }
 
     /// `spec` as the screen stands: what the app makes and shows pictures
-    /// for, and the size an upload must have.
-    pub fn stands(self, spec: &kb_devices::ScreenSpec) -> kb_devices::ScreenSpec {
+    /// for, and the size an upload must have. `None` without a screen.
+    pub fn stands(self, spec: &kb_devices::ScreenSpec) -> Option<kb_devices::ScreenSpec> {
         let mut s = spec.clone();
-        if self == Self::Turned {
-            std::mem::swap(&mut s.width, &mut s.height);
+        match self {
+            Self::AsListed => {}
+            Self::Turned => std::mem::swap(&mut s.width, &mut s.height),
+            Self::Missing => return None,
         }
-        s
+        Some(s)
     }
 }
 
@@ -824,6 +818,11 @@ pub struct DeviceReport {
     /// (`kb_protocol::aa::macros::edit_capacity`).
     pub macro_bytes: Option<u32>,
     pub screen: ReportedScreen,
+    /// The bytes it comes from, for the driver's side: whether a picture may
+    /// go without the test guide (trial.rs `screen_waits`).
+    #[serde(skip)]
+    #[ts(skip)]
+    pub screen_bytes: [u8; 2],
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -915,6 +914,17 @@ pub struct KeyboardInfo {
 impl KeyboardInfo {
     /// `device`: what the keyboard reported about itself, if anything.
     pub fn from_detected(k: &DetectedKeyboard, battery: Option<Battery>, device: Option<DeviceReport>) -> Self {
+        Self::from_detected_as(k, battery, device, ReportedScreen::default())
+    }
+
+    /// [`Self::from_detected`], its screen standing as it last said
+    /// (`remembered`) where it says nothing now.
+    pub fn from_detected_as(
+        k: &DetectedKeyboard,
+        battery: Option<Battery>,
+        device: Option<DeviceReport>,
+        remembered: ReportedScreen,
+    ) -> Self {
         let m: &Model = k.model;
         let protocol = k.protocol();
         // One entry per connection mode: the detected mode for this
@@ -925,13 +935,13 @@ impl KeyboardInfo {
                 kinds.push(mode.kind);
             }
         }
-        // The screen as this keyboard says it stands; the list only knows the
-        // model. One that takes no picture Keymotion can make is none here,
-        // so no page offers it (its clock may still show there).
-        let reported = device.as_ref().map(|d| d.screen).unwrap_or_default();
-        let screen = m.screen.as_ref().filter(|_| reported != ReportedScreen::Missing).map(|s| reported.stands(s));
+        // The screen as this keyboard says it stands, now or when it was last
+        // on the cable; the list only knows the model. Without one, no page
+        // offers pictures.
+        let reported = device.as_ref().map_or(remembered, |d| d.screen);
+        let screen = m.screen.as_ref().and_then(|s| reported.stands(s));
         let usable = |kind: ConnectionKind, f: &Feature| {
-            *f != Feature::Screen || kind != k.connection || reported.takes_pictures()
+            *f != Feature::Screen || kind != k.connection || reported != ReportedScreen::Missing
         };
         let modes = kinds
             .into_iter()

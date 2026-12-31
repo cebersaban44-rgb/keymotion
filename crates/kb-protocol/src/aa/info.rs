@@ -122,6 +122,12 @@ impl DeviceInfo {
         })
     }
 
+    /// How the screen takes its pictures: the direction and the colour
+    /// order ([`super::screen::PictureFormat`]).
+    pub fn screen_bytes(&self) -> [u8; 2] {
+        [self.tft_direction, self.tft_color_byte_order]
+    }
+
     pub fn has_screen(&self) -> bool {
         self.tft_direction != NO_SCREEN
     }

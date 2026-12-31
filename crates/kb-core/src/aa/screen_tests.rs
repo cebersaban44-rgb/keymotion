@@ -130,24 +130,15 @@ fn every_known_format_on_every_size() {
     }
 }
 
-/// Bytes nobody can tell the meaning of: nothing leaves the computer, on the
-/// screen's channel or the other one, and the keyboard is as usable as before.
+/// A value the makers' tools don't look for is sent as they send it: as 0.
 #[test]
-fn an_unknown_format_gets_no_picture() {
+fn any_other_value_is_sent_as_zero() {
     let (panel, model) = one_of_each_size().into_iter().find(|(p, _)| *p == Panel::AK980).unwrap();
-    for (direction, order) in [(2, 0), (0, 2), (1, 0xFF), (254, 1), (90, 0), (3, 3)] {
+    for (direction, order, turned) in [(2, 0, false), (0, 2, false), (254, 0xFF, false), (90, 3, false), (1, 2, true)] {
         let (sim, mut k) = board(model, direction, order);
-        let before = sim.state().packets.len();
-        for anim in [picture(panel), picture(panel.turned())] {
-            let e = send(&sim, &mut k, &anim).unwrap_err();
-            assert!(matches!(e, AaError::UnknownFormat(f) if (f.direction, f.order) == (direction, order)), "{e}");
-            assert!(!e.needs_reopen());
-        }
-        let s = sim.state();
-        assert!(s.screen.is_empty());
-        assert_eq!(s.packets.len(), before);
-        drop(s);
-        k.read_effect().unwrap();
+        let anim = picture(if turned { panel.turned() } else { panel });
+        send(&sim, &mut k, &anim).unwrap();
+        assert!(sim.state().screen == packets_of(&anim, false), "{direction}, {order}");
     }
 }
 

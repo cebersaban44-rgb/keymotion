@@ -76,21 +76,19 @@ impl ByteOrder {
 }
 
 /// How the keyboard's screen takes its pictures, as its device information
-/// says (bytes 28 and 35).
-///
-/// Both meanings are read from the makers' web tools, where all that know a
-/// byte agree on it; no keyboard that reports a 1 has been seen, and the
-/// four firmwares whose reply is known report 0 for both.
+/// says (bytes 28 and 35). Read from the makers' web tools, where all that
+/// know a byte do the same with it:
 ///
 /// * Byte 28, direction (109 program files): at 1 the tools swap the width
 ///   and height of the model's screen, and draw, show and send every
 ///   picture upright in that size. Nothing is rotated: the screen stands the
-///   other way round.
+///   other way round. 255 means no screen.
 /// * Byte 35, colour order (the 38 newest of them): at 1 the high byte of
-///   every pixel goes first, at 0 the low one.
+///   every pixel goes first.
 ///
-/// What any other value means nobody has said, so it is no format
-/// ([`UnknownFormat`]) and the keyboard gets no picture.
+/// They test for 1 and nothing else, so any other value is sent as for 0,
+/// here too. Only 0 for both was seen on a real keyboard, on seven
+/// firmwares: the rest goes through the test guide first ([`Self::seen`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PictureFormat {
     /// As wide as the model's screen is said to be high.
@@ -98,33 +96,16 @@ pub struct PictureFormat {
     pub order: ByteOrder,
 }
 
-/// The keyboard reports a direction or a colour order whose meaning nobody
-/// knows; a picture would show in wrong colours or torn into stripes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "the screen takes pictures in a way not known yet (direction {direction}, colour order {order}), so none was sent"
-)]
-pub struct UnknownFormat {
-    pub direction: u8,
-    pub order: u8,
-}
-
 impl PictureFormat {
-    /// The format `info` reports. A keyboard that reports no screen
-    /// ([`DeviceInfo::has_screen`]) has none either.
-    pub fn of(info: &DeviceInfo) -> Result<Self, UnknownFormat> {
-        let (direction, order) = (info.tft_direction, info.tft_color_byte_order);
-        let turned = match direction {
-            0 => false,
-            1 => true,
-            _ => return Err(UnknownFormat { direction, order }),
-        };
-        let order = match order {
-            0 => ByteOrder::LowFirst,
-            1 => ByteOrder::HighFirst,
-            _ => return Err(UnknownFormat { direction, order }),
-        };
-        Ok(Self { turned, order })
+    /// The format of the two bytes ([`DeviceInfo::screen_bytes`]).
+    pub const fn of([direction, order]: [u8; 2]) -> Self {
+        Self { turned: direction == 1, order: if order == 1 { ByteOrder::HighFirst } else { ByteOrder::LowFirst } }
+    }
+
+    /// Whether a picture was seen to come out right on a keyboard that
+    /// reports these bytes.
+    pub const fn seen(bytes: [u8; 2]) -> bool {
+        matches!(bytes, [0, 0])
     }
 
     /// The size a picture must have on a screen its model lists as `listed`.
@@ -219,33 +200,23 @@ mod tests {
         assert_eq!(&p[HEADER_LEN..HEADER_LEN + 2], &[0x00, 0xF8]);
     }
 
-    /// A keyboard that reports `direction` and `order` in its device
-    /// information.
-    fn reporting(direction: u8, order: u8) -> DeviceInfo {
-        let mut d = [0u8; crate::aa::info::LEN];
-        (d[28], d[35]) = (direction, order);
-        DeviceInfo::parse(&d).unwrap()
-    }
-
+    /// As the makers' tools have it: 1 means something, any other value what
+    /// 0 means; and only what a real keyboard reported counts as seen.
     #[test]
-    fn a_format_is_known_by_its_two_bytes_and_nothing_else_is_guessed() {
+    fn a_format_is_told_by_its_two_bytes() {
         use ByteOrder::{HighFirst, LowFirst};
-        for (direction, turned) in [(0, false), (1, true)] {
-            for (order, want) in [(0, LowFirst), (1, HighFirst)] {
-                let known = PictureFormat::of(&reporting(direction, order)).unwrap();
-                assert_eq!(known, PictureFormat { turned, order: want });
+        for direction in 0..=u8::MAX {
+            for order in 0..=u8::MAX {
+                let mut d = [0u8; crate::aa::info::LEN];
+                (d[28], d[35]) = (direction, order);
+                let bytes = DeviceInfo::parse(&d).unwrap().screen_bytes();
+                assert_eq!(bytes, [direction, order]);
+                let want =
+                    PictureFormat { turned: direction == 1, order: if order == 1 { HighFirst } else { LowFirst } };
+                assert_eq!(PictureFormat::of(bytes), want, "{bytes:?}");
+                assert_eq!(PictureFormat::seen(bytes), direction == 0 && order == 0, "{bytes:?}");
             }
         }
-        for unknown in 2..=u8::MAX {
-            for known in [0, 1] {
-                for (direction, order) in [(unknown, known), (known, unknown), (unknown, unknown)] {
-                    let e = PictureFormat::of(&reporting(direction, order)).unwrap_err();
-                    assert_eq!(e, UnknownFormat { direction, order });
-                }
-            }
-        }
-        let e = PictureFormat::of(&reporting(3, 1)).unwrap_err().to_string();
-        assert!(e.contains("direction 3, colour order 1"), "{e}");
     }
 
     #[test]
