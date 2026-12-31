@@ -1991,7 +1991,7 @@ Used by:
 ========================================================================
 Apache License 2.0 (Apache-2.0)
 Used by:
-  icalendar 0.17.18
+  icalendar 0.17.19
   json-patch 5.0.0
 ------------------------------------------------------------------------
 
@@ -10262,7 +10262,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ========================================================================
-lucide-react 1.94.0
+lucide-react 1.96.0
 Licence: ISC
 Source: https://github.com/lucide-icons/lucide
 ------------------------------------------------------------------------
@@ -10480,7 +10480,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ========================================================================
-zustand 5.1.0
+zustand 5.1.1
 Licence: MIT
 Source: https://github.com/pmndrs/zustand
 ------------------------------------------------------------------------
@@ -10518,7 +10518,7 @@ the cards it draws for the keyboard's screen. Each is licensed under the SIL
 Open Font License, Version 1.1; the full licence text follows each font.
 
 ========================================================================
-@fontsource-variable/bricolage-grotesque 5.3.2
+@fontsource-variable/bricolage-grotesque 6.0.1
 Licence: OFL-1.1
 Source: https://github.com/fontsource/font-files
 ------------------------------------------------------------------------
@@ -10527,7 +10527,7 @@ Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateli
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
-http://scripts.sil.org/OFL
+https://scripts.sil.org/OFL
 
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
@@ -10617,16 +10617,16 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ========================================================================
-@fontsource-variable/instrument-sans 5.3.1
+@fontsource-variable/instrument-sans 6.0.0
 Licence: OFL-1.1
 Source: https://github.com/fontsource/font-files
 ------------------------------------------------------------------------
 
-Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans) InstrumentSans-Italic[wdth,wght].ttf: Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)
+Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
-http://scripts.sil.org/OFL
+https://scripts.sil.org/OFL
 
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
@@ -10716,16 +10716,16 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ========================================================================
-@fontsource-variable/jetbrains-mono 5.3.1
+@fontsource-variable/jetbrains-mono 6.0.1
 Licence: OFL-1.1
 Source: https://github.com/fontsource/font-files
 ------------------------------------------------------------------------
 
-Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
-This license is copied below, and is also available with a FAQ at:
-http://scripts.sil.org/OFL
+
+This license is copied below, and is also available with a FAQ at: https://scripts.sil.org/OFL
 
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
