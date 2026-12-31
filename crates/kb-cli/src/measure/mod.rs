@@ -289,9 +289,9 @@ struct Session {
 
 impl Session {
     fn open() -> Result<Self> {
-        let time = jiff::Zoned::now();
-        let now = time.strftime("%Y-%m-%d %H:%M").to_string();
-        let stamp = time.strftime("%Y%m%d-%H%M%S").to_string();
+        let t = kb_core::clock::now();
+        let now = format!("{:04}-{:02}-{:02} {:02}:{:02}", t.year, t.month, t.day, t.hour, t.minute);
+        let stamp = format!("{:04}{:02}{:02}-{:02}{:02}{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second);
         let home = store::home()?;
         let lock = Lock::take(&home, &now, running)?;
         Ok(Self { store: Store::new(&home), _lock: lock, now, stamp })
