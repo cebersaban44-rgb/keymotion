@@ -56,6 +56,7 @@ use serde::{Deserialize, Serialize};
 use std::hash::{BuildHasher, Hasher};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -249,7 +250,8 @@ fn asked<S: AsRef<str>>(args: &[S], status: &UpdateStatus) -> bool {
 }
 
 /// Whether the worker asks now. `ask_again`: a version of an earlier run
-/// hasn't been asked about in this one. `failed`: looks failed in a row,
+/// hasn't been asked about in this one, or a message in the inbox says there
+/// is a new one ([`Updates::look_soon`]). `failed`: looks failed in a row,
 /// and how long ago the last one was.
 fn wants_look(stored: &Stored, now_ms: f64, ask_again: bool, failed: Option<(u32, Duration)>) -> bool {
     let wanted = due(stored, now_ms) || (ask_again && stored.mode() != UpdateMode::Off);
@@ -485,6 +487,10 @@ pub struct Updates {
     start_hidden: Option<bool>,
     /// The page opens the update dialog when it first asks ([`asked`]).
     asked: AtomicBool,
+    /// A look is wanted before the day's ([`Updates::look_soon`]).
+    soon: AtomicBool,
+    /// Wakes the worker.
+    wake: Sender<()>,
 }
 
 impl Updates {
@@ -514,6 +520,7 @@ impl Updates {
         let looks = !crate::simulated() && !crate::channel::store();
         let status = start_status(&stored, &current, looks);
         let args: Vec<String> = std::env::args().collect();
+        let (wake, woken) = std::sync::mpsc::channel();
         let me = Arc::new(Self {
             app,
             dir,
@@ -526,6 +533,8 @@ impl Updates {
             updated,
             start_hidden: note.as_ref().map(|n| n.hidden),
             asked: AtomicBool::new(asked(&args, &status)),
+            soon: AtomicBool::new(false),
+            wake,
             status: Mutex::new(Shown { status, since: Instant::now() }),
         });
         if changed {
@@ -572,11 +581,16 @@ impl Updates {
                 let stored = worker.stored();
                 // A version from an earlier run is asked about again,
                 // whatever the day's look said.
-                let ask_again = stored.waiting.is_some() && worker.found().is_none();
+                let soon = worker.soon.load(Ordering::SeqCst);
+                let ask_again = soon || (stored.waiting.is_some() && worker.found().is_none());
                 if wants_look(&stored, now_ms(), ask_again, since) {
+                    worker.soon.store(false, Ordering::SeqCst);
                     if tauri::async_runtime::block_on(worker.look(false)) {
                         failed = None;
                     } else {
+                        // Tried again as any failed look, also when the
+                        // day's look was done before.
+                        worker.soon.fetch_or(soon, Ordering::SeqCst);
                         failed = Some((failed.map_or(1, |(n, _)| n.saturating_add(1)), Instant::now()));
                     }
                 }
@@ -586,13 +600,22 @@ impl Updates {
                 }
                 worker.keep_prefetching();
                 worker.install_when_quiet();
-                std::thread::sleep(TICK);
+                // Never disconnected: `worker` holds the sender.
+                let _ = woken.recv_timeout(TICK);
+                while woken.try_recv().is_ok() {}
             }
         });
         if let Err(e) = spawned {
             tracing::warn!("no daily update look: {e}");
         }
         me
+    }
+
+    /// A message in the inbox says there is a new version: ask now, unless
+    /// "Off" (the app never looks by itself then).
+    pub fn look_soon(&self) {
+        self.soon.store(true, Ordering::SeqCst);
+        let _ = self.wake.send(());
     }
 
     /// This is the first run of a new version, whoever installed it.
@@ -1283,7 +1306,7 @@ mod tests {
         let now = 100.0 * DAY_MS;
         let today = with(Some(UpdateMode::Notify), true, Some(now - 60_000.0));
         assert!(!wants_look(&today, now, false, None));
-        assert!(wants_look(&today, now, true, None), "a version of an earlier run");
+        assert!(wants_look(&today, now, true, None), "a version of an earlier run, or one a message told of");
         let secs = Duration::from_secs;
         assert!(!wants_look(&today, now, true, Some((1, secs(60)))));
         assert!(wants_look(&today, now, true, Some((1, secs(120)))));

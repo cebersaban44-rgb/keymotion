@@ -412,6 +412,9 @@ struct Inner {
     open: Option<InboxOpen>,
     /// Tags of notifications about messages gone meanwhile.
     gone_tags: Vec<String>,
+    /// This copy finds and installs its own updates, and tells them itself
+    /// (updates.rs); the Store's copy doesn't.
+    updates_itself: bool,
 }
 
 impl Inner {
@@ -436,6 +439,9 @@ impl Inner {
             InboxKind::Support if asked_for() => Some(Kind::Support),
             InboxKind::Survey if asked_for() => Some(Kind::Question),
             InboxKind::Survey => Some(Kind::Survey),
+            // "A new version is out": the app looks for it at once and tells
+            // it itself, with its button; not twice.
+            InboxKind::News if self.updates_itself && offers_update(item) => None,
             InboxKind::News => Some(Kind::News),
             InboxKind::Invite => Some(Kind::Invite),
             InboxKind::Support | InboxKind::Other => None,
@@ -461,6 +467,9 @@ pub struct Change {
     pub payload: InboxChanged,
     /// The count or the newest item changed: the UI and the tray hear it.
     pub tell: bool,
+    /// A message that just arrived says there is a new version: this copy
+    /// looks for it now rather than at the day's look.
+    pub update: bool,
 }
 
 /// A message to tell as a Windows notification (notices.rs decides when).
@@ -580,6 +589,11 @@ fn reply_item(r: &ReplyRecord, local: &Local, lang: &str) -> InboxItem {
     }
 }
 
+/// A message with an "Update" button.
+fn offers_update(item: &InboxItem) -> bool {
+    item.actions.iter().any(|a| a.action == "update")
+}
+
 /// The one of `items` the corner card shows first: an important notice, else
 /// the newest.
 fn card_of<'a>(items: impl Iterator<Item = &'a InboxItem>) -> Option<&'a InboxItem> {
@@ -671,6 +685,7 @@ impl Inbox {
                 arriving: true,
                 open: None,
                 gone_tags: Vec::new(),
+                updates_itself: channel != "store",
             }),
         }
     }
@@ -789,11 +804,12 @@ impl Inbox {
         }
         let unread = items.iter().filter(|i| !i.read).count() as u32;
         let fresh = first.iter().map(|(i, _)| *i).filter(|i| arrivals && !i.read);
+        let update = inner.updates_itself && fresh.clone().any(offers_update);
         let newest = card_of(fresh);
         let tell = inner.told_unread != Some(unread) || newest.is_some();
         inner.told_unread = Some(unread);
         let payload = InboxChanged { unread, newest: newest.map(InboxNewest::of) };
-        (items, Change { payload, tell })
+        (items, Change { payload, tell, update })
     }
 
     /// Check what arrived (the list, replies, a keyboard seen): the change
@@ -1315,14 +1331,19 @@ pub fn open_inbox(app: &AppHandle, id: Option<&str>) {
     let _ = app.emit(EVENT_OPEN_PAGE, PAGE);
 }
 
-/// Tell the UI and the tray what changed, and the notifications that
-/// something may have come or been read.
+/// Tell the UI and the tray what changed, the updates that there is a new
+/// version, and the notifications that something may have come or been read.
 pub fn announce(app: &AppHandle, change: Change) {
     if change.tell {
         if let Err(e) = app.emit(EVENT_CHANGED, &change.payload) {
             tracing::warn!("inbox change not delivered: {e}");
         }
         crate::tray::refresh(app);
+    }
+    if change.update {
+        if let Some(updates) = app.try_state::<Arc<crate::updates::Updates>>() {
+            updates.look_soon();
+        }
     }
     crate::notices::nudge(app);
 }

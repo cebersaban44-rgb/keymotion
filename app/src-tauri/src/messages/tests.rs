@@ -767,6 +767,41 @@ fn announcements_are_notifications_only_for_who_said_yes() {
 }
 
 #[test]
+fn a_message_about_a_new_version_makes_the_app_look_and_is_not_told_twice() {
+    let update = |id: &str, kind: &str| {
+        with(
+            message(id, kind, "2026-12-16T10:00:00Z"),
+            "actions",
+            json!([{ "label": { "en": "Update", "tr": "Güncelle" }, "do": "update" }]),
+        )
+    };
+    let list = json!([update("update-1-4-4", "news"), message("news", "news", "2026-12-16T10:00:00Z")]);
+    // GitHub's copy looks at once, and its own notification tells it.
+    let i = inbox("update-github");
+    i.set_settings(news_notice(true), NOW);
+    i.take_unsigned(list.clone());
+    let change = i.arrived(NOW);
+    assert!(change.update && change.tell);
+    assert_eq!(i.waiting(), ["news"]);
+    assert_eq!(i.unread(NOW), 2, "in the inbox, with its card");
+    assert!(!i.arrived(NOW).update && !i.state(NOW).1.update, "once");
+    i.set_settings(InboxSettings::default(), NOW);
+    let asks: Vec<bool> = i.state(NOW).0.items.iter().map(|x| x.asks_notice).collect();
+    assert_eq!(asks, [true, false], "the question isn't about it");
+    // The Store's copy can't look: the message is what tells it.
+    let store = Inbox::open_with(Some(folder("update-store")), TEST_KEY, "1.4.0", "store");
+    store.set_settings(news_notice(true), NOW);
+    store.take_unsigned(list);
+    assert!(!store.arrived(NOW).update);
+    assert_eq!(store.waiting().len(), 2);
+    // An important notice stays one, and is looked at too.
+    let i = inbox("update-alert");
+    i.take_unsigned(json!([update("fix", "alert")]));
+    assert!(i.arrived(NOW).update);
+    assert_eq!(i.waiting(), ["fix"]);
+}
+
+#[test]
 fn the_icons_dot_is_for_personal_messages_and_for_news_only_if_wanted() {
     let i = inbox("dot");
     let day = 86_400_000.0;
