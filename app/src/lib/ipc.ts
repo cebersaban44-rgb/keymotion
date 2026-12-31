@@ -74,7 +74,6 @@ import v2ProGeometry from "../bindings/geometry-ajazz-ak980-v2-pro.json";
 import mockKeymapCatalog from "../bindings/keymap-catalog.json";
 import mockCatalog from "../bindings/lighting-catalog.json";
 import type { MockBoard } from "./mockBoard";
-import { looksLikeReceiver } from "./newFirmware";
 import { FF13_LIMITS } from "./offline";
 
 export const inTauri = isTauri();
@@ -881,6 +880,7 @@ export function mockUnsupported(id: string, name: string | null, more: Partial<U
     name,
     firmware: "1.09",
     receiver: false,
+    receiverOf: null,
     family: false,
     ajazzName: null,
     ajazz: true,
@@ -1042,7 +1042,7 @@ export async function unsupportedReport(id: string): Promise<string> {
     if (receiver) {
       // As the backend notes it (diagnostics.rs `keyboard_details`).
       const [vid, pid] = id.split(":");
-      const note = looksLikeReceiver(receiver) ? " (looks like a 2.4 GHz receiver)" : "";
+      const note = receiver.receiver ? " (looks like a 2.4 GHz receiver)" : "";
       return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\nWindows: Windows 11 Home 25H2 (build 26200.7171)\n\nKeyboard: ${receiver.name}${note}\nMaker: SONiX\nUSB ids: VID ${vid}, PID ${pid}, release 0x0100\nConnection: USB\n\nCollections (2):\n  1. usage page 0x0001, usage 0x0006 (keyboard), interface 0\n     descriptor, 4 bytes:\n     05 01 09 06\n  2. usage page 0x000C, usage 0x0001, interface 1\n     descriptor, 4 bytes:\n     05 0C 09 01\n`;
     }
     return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\n\nKeyboard: SONiX AK820 PRO\nUSB ids: ${id}\n\nCollections (1):\n  1. usage page 0x0001, usage 0x0006 (keyboard)\n     descriptor, 4 bytes:\n     05 01 09 06\n`;

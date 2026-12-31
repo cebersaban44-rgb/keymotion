@@ -53,6 +53,12 @@
 //! command changes the cable and Bluetooth while the app runs, through the
 //! same path as Windows' Bluetooth events.
 //!
+//! `KEYMOTION_SIM_RECEIVER` plugs in another keyboard's 2.4 GHz receiver
+//! beside it, under the name given ("2.4G Dongle"), with Apple's ids as AULA
+//! and EPOMAKER sell it (`05AC:024F`). Nothing answers behind it. With the
+//! fault `unplugged` it is all there is, until `sim_radio` connects the
+//! cable: what happens to somebody who only plugged the receiver in.
+//!
 //! Release builds never contain this module: it needs the `sim` feature,
 //! which does not build without debug assertions (lib.rs).
 
@@ -67,6 +73,8 @@ pub const ENV: &str = "KEYMOTION_SIM";
 pub const ENV_FAULTS: &str = "KEYMOTION_SIM_FAULTS";
 /// A keyboard paired over Bluetooth: `connected` or `away`.
 pub const ENV_BT: &str = "KEYMOTION_SIM_BT";
+/// Another keyboard's receiver: the name it gives.
+pub const ENV_RECEIVER: &str = "KEYMOTION_SIM_RECEIVER";
 /// The simulated Bluetooth keyboard's paired name (channel 1) and battery.
 const BT_NAME: &str = "AK980 PRO-1";
 const BT_BATTERY: u8 = 87;
@@ -102,6 +110,9 @@ const RX_KEYBOARD: &str = "sim:rx980:keyboard";
 const RX_NOTICES: &str = "sim:rx980:ffff";
 const RX_COMMAND: &str = "sim:rx980:ff60";
 const RX_FF59: &str = "sim:rx980:ff59";
+/// Another keyboard's receiver (`KEYMOTION_SIM_RECEIVER`).
+const OTHER_RX_COMMAND: &str = "sim:receiver:ff60";
+const OTHER_RX_FF59: &str = "sim:receiver:ff59";
 /// How long after the start the keyboard joins with `joins-later`.
 const RX_JOINS_AFTER: std::time::Duration = std::time::Duration::from_secs(15);
 const MK87_COMMAND: &str = "sim:mk87:ff68";
@@ -147,6 +158,8 @@ const MEDIA_KEYS: &str = "05 0C 09 01 A1 01 85 03 19 00 2A 3C 03 15 00 26 3C 03 
 const RX_KEYS: &str = "05 01 09 06 A1 01 05 07 19 E0 29 E7 15 00 25 01 75 01 95 08 81 02 75 08 95 01 81 03 19 00 29 \
                        FF 15 00 26 FF 00 75 08 95 05 81 00 05 FF 09 03 15 00 26 FF 00 75 08 95 01 81 02 05 08 19 01 \
                        29 03 15 00 25 01 75 01 95 03 91 02 75 05 95 01 91 03 C0";
+const FF59: &str = "06 59 FF 09 61 A1 01 09 62 15 00 26 FF 00 75 08 95 40 81 02 09 63 15 00 26 FF 00 75 08 95 40 91 \
+                    02 C0";
 const RX_KEY_BITS: &str = "05 01 09 06 A1 01 85 03 05 07 19 00 29 77 15 00 25 01 75 01 95 78 81 02 C0";
 const RX_MEDIA_KEYS: &str = "05 0C 09 01 A1 01 85 01 19 00 2A 3C 03 15 00 26 3C 03 75 10 95 01 81 00 C0";
 
@@ -277,6 +290,8 @@ pub struct SimBoard {
     radio: SimRadio,
     /// The keyboard behind the receiver (`rx980` only).
     rx: Option<kb_core::receiver::sim::Sim>,
+    /// Another keyboard's receiver, by the name it gives.
+    other_receiver: Option<String>,
     /// Tests: every command channel opened from now on fails its writes,
     /// as a keyboard whose USB handle died while it stays listed.
     #[cfg(test)]
@@ -338,6 +353,7 @@ impl SimBoard {
             sim,
             rx,
             radio,
+            other_receiver: None,
             #[cfg(test)]
             dead: Default::default(),
             #[cfg(test)]
@@ -350,6 +366,7 @@ impl SimBoard {
         let board = Self::from_vars(std::env::var(ENV).ok(), std::env::var(ENV_FAULTS).ok())?;
         Some(board.and_then(|mut b| {
             b.radio.bluetooth = bluetooth_of(std::env::var(ENV_BT).ok().as_deref())?;
+            b.other_receiver = std::env::var(ENV_RECEIVER).ok().filter(|v| !v.trim().is_empty());
             Ok(b)
         }))
     }
@@ -450,7 +467,37 @@ impl SimBoard {
                 path: path.into(),
             })
             .chain(bluetooth)
+            .chain(self.other_receiver())
             .collect()
+    }
+
+    /// Another keyboard's receiver, with the collections of the ones in
+    /// owners' reports.
+    fn other_receiver(&self) -> impl Iterator<Item = HidInterface> + '_ {
+        [
+            (0x0001, 0x0006, "sim:receiver:keyboard", 0),
+            (0x0001, 0x0002, "sim:receiver:mouse", 1),
+            (0x000C, 0x0001, "sim:receiver:consumer", 2),
+            (0x0001, 0x0006, "sim:receiver:keyboard-bitmap", 2),
+            (0xFF60, 0x0061, OTHER_RX_COMMAND, 3),
+            (0xFF59, 0x0061, OTHER_RX_FF59, 4),
+        ]
+        .into_iter()
+        .filter(move |_| self.other_receiver.is_some())
+        .map(move |(usage_page, usage, path, interface_number)| HidInterface {
+            vid: 0x05AC,
+            pid: 0x024F,
+            release: 0x0138,
+            usage_page,
+            usage,
+            interface_number,
+            bus: Bus::Usb,
+            manufacturer: None,
+            product: self.other_receiver.clone(),
+            product_stored: false,
+            serial: None,
+            path: path.into(),
+        })
     }
 
     /// The receiver's collections, as Windows lists them (2026-12-12): the
@@ -523,6 +570,8 @@ impl SimBoard {
             BITMAP => Ok(hex(KEY_BITS)),
             p if p == command => Ok(hex(FF68)),
             p if p == display => Ok(hex(self.board.display_descriptor())),
+            OTHER_RX_COMMAND => Ok(kb_core::receiver::sim::FF60.to_vec()),
+            OTHER_RX_FF59 => Ok(hex(FF59)),
             _ => Err("no descriptor".into()),
         }
     }
@@ -744,6 +793,25 @@ mod tests {
         assert_eq!(bluetooth_of(Some("away")), Ok(Some(false)));
         assert_eq!(bluetooth_of(None), Ok(None));
         assert!(bluetooth_of(Some("on")).is_err());
+    }
+
+    /// Another keyboard's receiver alone, and the keyboard on the cable
+    /// after it.
+    #[test]
+    fn a_receiver_and_then_the_cable() {
+        let mut b = SimBoard::new("aa-mk87", "unplugged").unwrap();
+        b.other_receiver = Some("2.4G Dongle".into());
+        let see = |b: &SimBoard| kb_core::classify(&b.interfaces(), &[], |i| b.report_descriptor_at(&i.path).ok());
+        let found = see(&b);
+        assert!(found.keyboards.is_empty(), "nothing is driven over it");
+        assert_eq!(found.unknown.len(), 1);
+        assert!(found.unknown[0].receiver);
+        assert_eq!((found.unknown[0].key().as_str(), found.unknown[0].name()), ("05AC:024F:usb", Some("2.4G Dongle")));
+        assert!(b.command_port(OTHER_RX_COMMAND).is_err() && b.receiver_port(OTHER_RX_COMMAND).is_err());
+        b.set_radio(SimRadio { cable: true, bluetooth: None });
+        let found = see(&b);
+        assert_eq!(found.keyboards.iter().map(|k| k.model.name.as_str()).collect::<Vec<_>>(), ["AJAZZ MK87"]);
+        assert_eq!(found.unknown.iter().map(|k| k.receiver).collect::<Vec<_>>(), [true], "it can stay plugged in");
     }
 
     #[test]

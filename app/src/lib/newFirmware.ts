@@ -17,9 +17,11 @@
 //
 // A 2.4 GHz receiver Keymotion doesn't take (another maker's, or an AJAZZ
 // one that doesn't name the keyboard) is never one of them: its card asks
-// for the keyboard on the cable instead (`looksLikeReceiver`).
+// for the keyboard on the cable instead (`UnsupportedKeyboard.receiver`).
 //
-// No imports: tools/new-firmware.test.mjs runs this file in Node.
+// Only types are imported: tools/new-firmware.test.mjs runs this file in Node.
+
+import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
 
 /** What a keyboard's support details say (lib/ipc.ts `unsupportedReport`). */
 export interface KeyboardDetails {
@@ -42,39 +44,19 @@ export function parseDetails(text: string): KeyboardDetails {
 
 const ids = (id: string) => id.toUpperCase().split(":");
 
-/** The 2.4 GHz receivers' product ids under SONiX's vendor id (AJAZZ's own
- *  and other makers'), 0xFEF9 to 0xFEFE. */
-export const RECEIVER_PIDS = { first: 0xfef9, last: 0xfefe } as const;
-
-/** Words in a receiver's name, matched in lower case without spaces
- *  ("2.4 GHz" too). */
-const RECEIVER_WORDS = ["dongle", "2.4g", "receiver"];
-
-/** An unknown device that looks like a 2.4 GHz receiver, not a keyboard:
- *  one of SONiX's receiver ids, or "Dongle", "2.4G" or "Receiver" in its
- *  name. Keymotion works with the keyboard on its cable. The support
- *  request notes it too (app/src-tauri/src/diagnostics.rs
- *  `looks_like_receiver`, the same rule). A device on Bluetooth (the id's
- *  bus, "0C45:FEFC:bluetooth") never is: receivers sit on USB. */
-export function looksLikeReceiver(k: { id: string; name: string | null }): boolean {
-  const [vid, pid, bus] = ids(k.id);
-  if (bus === "BLUETOOTH") return false;
-  const n = parseInt(pid ?? "", 16);
-  if (vid === "0C45" && n >= RECEIVER_PIDS.first && n <= RECEIVER_PIDS.last) return true;
-  const name = (k.name ?? "").toLowerCase().replace(/\s+/g, "");
-  return RECEIVER_WORDS.some((w) => name.includes(w));
-}
+/** An unknown device, as far as these rules look at it. */
+export type Unknown = Pick<UnsupportedKeyboard, "id" | "name" | "receiver">;
 
 /** A SONiX-made keyboard that calls itself AK980 PRO: its details tell
  *  whether it runs the new firmware. A receiver never is. */
-export function isAk980Candidate(k: { id: string; name: string | null }): boolean {
-  return ids(k.id)[0] === "0C45" && /AK980\s*PRO/i.test(k.name ?? "") && !looksLikeReceiver(k);
+export function isAk980Candidate(k: Unknown): boolean {
+  return ids(k.id)[0] === "0C45" && /AK980\s*PRO/i.test(k.name ?? "") && !k.receiver;
 }
 
 /** An unknown keyboard is an AK980 PRO on one of AJAZZ's new firmwares:
  *  0C45:8039 always (one the backend didn't take), any other id when its
  *  collections include usage page 0xFF67. */
-export function isNewAk980Firmware(k: { id: string; name: string | null }, details?: KeyboardDetails | null): boolean {
+export function isNewAk980Firmware(k: Unknown, details?: KeyboardDetails | null): boolean {
   if (!isAk980Candidate(k)) return false;
   if (ids(k.id)[1] === "8039") return true;
   return !!details?.pages.includes(NEW_FIRMWARE_PAGE);

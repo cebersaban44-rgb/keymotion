@@ -74,11 +74,6 @@ pub fn known_fingerprint(model_id: &str, firmware: Option<u16>, family: &str) ->
     hex(&Sha256::digest(format!("v1|{}|{family}", trial::key(model_id, firmware)).as_bytes()))
 }
 
-/// A device that looks like a 2.4 GHz receiver (diagnostics.rs has the rule).
-pub fn looks_like_receiver(k: &UnknownKeyboard) -> bool {
-    crate::diagnostics::looks_like_receiver(k)
-}
-
 /// Whether an unknown keyboard's command collection has the "AA" layout:
 /// the only kind whose identity may be read, on the user's request.
 pub fn aa_shaped(k: &UnknownKeyboard, descriptors: &[Option<Vec<u8>>]) -> bool {
@@ -337,6 +332,7 @@ mod tests {
             product: Some("AJAZZ KEYBOARD".into()),
             collections: vec![(0x0001, 0x0006, -1), (0xFF68, 0x0061, -1), (0xFF67, 0x0061, -1)],
             paths: vec!["a".into(), "b".into(), "c".into()],
+            receiver: false,
             family: false,
             waiting: None,
         }

@@ -23,9 +23,15 @@ name: string | null,
  */
 firmware: string, 
 /**
- * It looks like a 2.4 GHz receiver.
+ * It is a 2.4 GHz receiver: the keyboard it came with has to be on the
+ * cable.
  */
 receiver: boolean, 
+/**
+ * The keyboard it came with, when the receiver's name says one
+ * Keymotion knows.
+ */
+receiverOf: string | null, 
 /**
  * AJAZZ's own name for it, when AJAZZ's list knows its ids and name
  * (the recognition table, Konu 3.5).
