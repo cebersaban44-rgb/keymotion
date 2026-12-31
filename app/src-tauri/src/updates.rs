@@ -625,6 +625,7 @@ impl Updates {
         if changed {
             me.change(|_| {});
         }
+        me.tell_inbox();
         if updated {
             count(UpdateNote::Done);
             tracing::info!(version = %current, by_itself = note.as_ref().is_some_and(|n| n.by_itself), "updated");
@@ -697,6 +698,15 @@ impl Updates {
             tracing::warn!("no daily update look: {e}");
         }
         me
+    }
+
+    /// Whether the app looks by itself decides who tells a new version: the
+    /// app, or the message about it (messages/).
+    fn tell_inbox(&self) {
+        if let Some(inbox) = self.app.try_state::<Arc<crate::messages::Inbox>>() {
+            let looks = !crate::channel::store() && self.stored().mode() != UpdateMode::Off;
+            inbox.set_looks_for_updates(looks);
+        }
     }
 
     /// A message in the inbox says there is a new version: ask now, unless
@@ -843,6 +853,7 @@ impl Updates {
                 s.auto_check = mode != UpdateMode::Off;
             });
             tracing::info!(?mode, "update setting");
+            self.tell_inbox();
         }
         // A version already found starts downloading now.
         if mode == UpdateMode::Auto && matches!(self.status(), UpdateStatus::Available { .. }) {

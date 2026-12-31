@@ -686,7 +686,7 @@ impl Notices {
     fn take_back(&self) {
         let mut tags = self.done.lock().map(|mut d| std::mem::take(&mut *d)).unwrap_or_default();
         if let Some(inbox) = self.app.try_state::<Arc<Inbox>>() {
-            tags.extend(inbox.notices_done());
+            tags.extend(inbox.notices_done(crate::now_ms()));
         }
         for tag in tags {
             if let Err(e) = notify::remove(&self.app_id(), &tag) {
