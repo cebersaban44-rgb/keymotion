@@ -3031,7 +3031,9 @@ fn lights_of_one_color_get_no_color_of_the_app_s() {
         let sim = Sim::listed(id, usb);
         let mut k = listed(&sim, id, usb);
         k.read_all().unwrap();
-        let blue = EffectSettings { color: [0, 0, 0xFF], rainbow: false, brightness: 4, speed: 2, ..red_breath() };
+        // An effect all three have; Breathing is not on the X87.
+        let blue =
+            EffectSettings { mode: 9, color: [0, 0, 0xFF], rainbow: false, brightness: 4, speed: 2, ..red_breath() };
         k.apply_effect(&blue).unwrap();
         let sent = sim.state().effect;
         assert_eq!((sent[0], sent[9], sent[10]), (blue.mode, 4, 2), "{id} {pid:04X}");
