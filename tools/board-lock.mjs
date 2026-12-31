@@ -8,13 +8,21 @@
 //
 //   node tools/board-lock.mjs                  add the new keyboards
 //   node tools/board-lock.mjs --check          fail if anything differs
-//   node tools/board-lock.mjs --accept ID ...  take over a change to these
-//                                              keyboards that is meant
+//   node tools/board-lock.mjs --accept ID ...  take over other keys or
+//                                              features of these keyboards
+//   node tools/board-lock.mjs --against REF    fail if a keyboard in the
+//                                              file at git REF has another
+//                                              id here, or none (CI: the
+//                                              branch a pull request goes to)
 //
-// Without --accept nothing already in the file changes. One line for each
-// keyboard and USB id: record id, command family, USB id, number of keys and
-// a checksum of their places and indices, what it has, USB product name.
+// Without --accept nothing already in the file changes, and an id never
+// does: a keyboard that has to get another one needs code that carries its
+// owner's things over first (family.rs `became`), and a change here with it.
+// One line for each keyboard and USB id: record id, command family, USB id,
+// number of keys and a checksum of their places and indices, what it has,
+// USB product name.
 
+import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -73,47 +81,96 @@ const whoOf = (line) => {
   return [family, usb, name.toLowerCase(), / ?choice$/.test(has) ? idOf(line) : ""].join("\t");
 };
 
-/** What became of the locked lines: `added`, `changed` (`from`, `to`; `to`
- *  is null for a keyboard that is gone), without those in `accepted`. */
-export function compare(locked, now, accepted = []) {
+/** What became of the locked lines, against those of now: `added`; `moved`
+ *  (another id, or `to` null: gone); `changed` (other keys or features under
+ *  the same id). Each of the last two as `{ from, to }`. */
+export function compare(locked, now) {
   const at = new Map(now.map((l) => [whoOf(l), l]));
   const was = new Set(locked.map(whoOf));
-  const changed = locked
-    .map((from) => ({ from, to: at.get(whoOf(from)) ?? null }))
-    .filter(({ from, to }) => from !== to && !accepted.includes(idOf(from)));
-  return { added: now.filter((l) => !was.has(whoOf(l))), changed };
+  const differ = locked.map((from) => ({ from, to: at.get(whoOf(from)) ?? null })).filter(({ from, to }) => from !== to);
+  const kept = ({ from, to }) => to !== null && idOf(from) === idOf(to);
+  return {
+    added: now.filter((l) => !was.has(whoOf(l))),
+    moved: differ.filter((d) => !kept(d)),
+    changed: differ.filter(kept),
+  };
+}
+
+const FILE = "crates/kb-devices/boards.lock";
+const show = (l) => (l === null ? "(gone)" : l.replaceAll("\t", " | "));
+const both = ({ from, to }) => `- ${show(from)}\n+ ${show(to)}\n`;
+const MOVED =
+  "have another id, or none. Their owners' records, profiles and opened test-guide steps are kept under it: put it back. No option takes this over.";
+
+/** What to write, and what to say: `lines` is null when nothing may be
+ *  written. `locked` is null without a file. */
+export function update(locked, now, accepted = []) {
+  if (!locked?.length) return { lines: null, said: [`${FILE} is missing or empty: take it back from git.`] };
+  const { added, moved, changed } = compare(locked, now);
+  const open = changed.filter(({ from }) => !accepted.includes(idOf(from)));
+  const unknown = accepted.filter((id) => !changed.some(({ from }) => idOf(from) === id));
+  const said = [];
+  if (moved.length) said.push(...moved.map(both), `${moved.length} lines ${MOVED}`);
+  if (open.length) {
+    said.push(...open.map(both), `${open.length} lines have other keys or features. If that is meant: node tools/board-lock.mjs --accept ID`);
+  }
+  if (unknown.length) said.push(`Nothing to accept for ${unknown.join(", ")}.`);
+  if (said.length) return { lines: null, said };
+  return { lines: now, said: [...changed.map((d) => `accepted\n${both(d)}`), `${now.length} lines, ${added.length} added, ${changed.length} accepted.`] };
+}
+
+/** The file at git `ref`, or null when there is none in it. */
+function lockAt(root, ref) {
+  const git = (...args) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 1 << 26 });
+  if (!git("ls-tree", "--name-only", `${ref}^{commit}`, "--", FILE).trim()) return null;
+  return parse(git("show", `${ref}:${FILE}`).replaceAll("\r\n", "\n"));
 }
 
 function main(args) {
   const root = fileURLToPath(new URL("..", import.meta.url));
-  const file = join(root, "crates/kb-devices/boards.lock");
+  const file = join(root, FILE);
   const read = (p) => readFileSync(p, "utf8").replaceAll("\r\n", "\n");
-  const now = linesOf(JSON.parse(read(join(root, "crates/kb-devices/boards.json"))));
-  let locked = [];
+  let locked = null;
   try {
     locked = parse(read(file));
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
   }
-  const check = args.includes("--check");
+  const against = args.indexOf("--against");
+  if (against >= 0) {
+    const ref = args[against + 1];
+    if (!ref) throw new Error("--against needs a git ref");
+    const before = lockAt(root, ref);
+    if (!before) {
+      console.log(`board-lock: ${ref} has no ${FILE}.`);
+      return 0;
+    }
+    const { added, moved, changed } = compare(before, locked ?? []);
+    if (changed.length) console.log(`Other keys or features than at ${ref}:\n\n${changed.map(both).join("\n")}`);
+    if (moved.length) {
+      console.error(`${moved.map(both).join("\n")}\nboard-lock: ${moved.length} lines of ${ref} ${MOVED}`);
+      return 1;
+    }
+    console.log(`board-lock: every id at ${ref} is kept; ${added.length} lines added, ${changed.length} changed.`);
+    return 0;
+  }
+  const now = linesOf(JSON.parse(read(join(root, "crates/kb-devices/boards.json"))));
   const accept = args.indexOf("--accept");
-  const accepted = accept < 0 ? [] : args.slice(accept + 1);
-  const { added, changed } = compare(locked, now, accepted);
-  const show = (l) => (l === null ? "(gone)" : l.replaceAll("\t", " | "));
-  for (const { from, to } of changed) console.error(`- ${show(from)}\n+ ${show(to)}\n`);
-  if (changed.length) {
-    console.error(
-      `board-lock: ${changed.length} keyboards are not what boards.lock says. An id that changes or moves loses ` +
-        "its owner's settings; put it back. If what the keyboard has was wrong: node tools/board-lock.mjs --accept ID",
-    );
+  const { lines, said } = update(locked, now, accept < 0 ? [] : args.slice(accept + 1));
+  if (!lines) {
+    console.error(`${said.join("\n")}\nboard-lock: nothing written.`);
     return 1;
   }
-  if (check && (added.length || accepted.length)) {
-    console.error(`board-lock: ${added.length} keyboards are not in boards.lock. Run: node tools/board-lock.mjs`);
-    return 1;
+  if (args.includes("--check")) {
+    if (lines.length !== locked.length) {
+      console.error(`board-lock: ${lines.length - locked.length} new lines. Run: node tools/board-lock.mjs`);
+      return 1;
+    }
+    console.log(`board-lock: ${lines.length} lines, up to date.`);
+    return 0;
   }
-  if (!check) writeFileSync(file, `${HEAD}${now.join("\n")}\n`);
-  console.log(`board-lock: ${now.length} lines, ${check ? "up to date" : `${added.length} added`}.`);
+  writeFileSync(file, `${HEAD}${lines.join("\n")}\n`);
+  console.log(`board-lock: ${said.join("\n")}`);
   return 0;
 }
 

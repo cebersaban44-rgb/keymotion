@@ -71,8 +71,13 @@ fn keyboard_matches(t: &Target, seen: &[SeenKeyboard]) -> bool {
     if t.models.is_empty() && t.brands.is_empty() && t.firmware.is_empty() {
         return true;
     }
+    // A keyboard named by its command family alone is also what it became
+    // when a list described it.
+    let became = |k: &SeenKeyboard| {
+        t.models.iter().any(|m| kb_devices::family::became(&m.trim().to_ascii_lowercase(), &k.model))
+    };
     seen.iter().any(|k| {
-        any_of(&t.models, &k.model)
+        (any_of(&t.models, &k.model) || became(k))
             && any_of(&t.brands, &k.brand)
             && (t.firmware.is_empty() || k.firmware.as_deref().is_some_and(|f| any_of(&t.firmware, f)))
     })
@@ -250,6 +255,19 @@ mod tests {
         assert!(for_pc(Target::default()));
         let nobody = Pc { keyboards: vec![], requested: vec![] };
         assert!(matches(&Target::default(), &nobody.here()));
+    }
+
+    #[test]
+    fn a_keyboard_named_by_its_family_is_also_what_it_became() {
+        let pc = Pc { keyboards: vec![keyboard("board-aula-s75pro", "", Some("1.09"))], requested: vec![] };
+        let target = |model: &str, firmware: &str| Target {
+            models: s(&["another", model]),
+            firmware: s(&[firmware]),
+            ..Target::default()
+        };
+        assert!(matches(&target(" family-0C45-800A-aula-s75pro", "1.09"), &pc.here()));
+        assert!(!matches(&target("family-0c45-800a-aula-s75pro", "1.10"), &pc.here()), "together with the firmware");
+        assert!(!matches(&target("family-0c45-800a-aula-f75max", "1.09"), &pc.here()));
     }
 
     #[test]

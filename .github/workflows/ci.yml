@@ -79,6 +79,16 @@ jobs:
       - name: Versions agree
         run: node tools/check-version.mjs
 
+      # What owners of a listed keyboard set is kept under its id: none may
+      # change or go. (That the app agrees with the file is a Rust test.)
+      - name: Listed keyboards keep their ids (pull requests)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --quiet --no-tags --depth=1 origin "$BASE"
+          node tools/board-lock.mjs --against "$BASE"
+
       # A beta is never merged into main (pages.yml publishes the site from
       # main, and a pre-release must not reach it): a pull request into main
       # whose version is a pre-release, or that comes from a beta/* branch,

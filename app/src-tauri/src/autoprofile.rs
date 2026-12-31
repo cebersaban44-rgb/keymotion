@@ -186,6 +186,9 @@ fn check_copy(stored: Option<Back>, keyboard: &Profile) -> Kept {
     match stored {
         None => Kept::Nothing,
         Some(b) if !crate::profiles::same_model(&b.before.model_id, &keyboard.model_id) => Kept::OtherKeyboard,
+        // From before the list described this keyboard, its light unknown
+        // then: there is nothing in it to go back to.
+        Some(b) if !b.before.clone().without_unknown_parts().fits(&keyboard.model_id) => Kept::Nothing,
         Some(b) if b.after.as_ref().is_none_or(|a| same_keyboard(keyboard, a)) => Kept::Valid(Box::new(b)),
         Some(_) => Kept::ChangedByHand,
     }
@@ -890,6 +893,8 @@ mod tests {
         assert_eq!(on_cable(1), Kept::Valid(Box::new(copy.clone())));
         assert_eq!(on_cable(2), Kept::ChangedByHand);
         assert_eq!(check_copy(Some(copy.clone()), &named("aula-f75-max", 1)), Kept::OtherKeyboard);
+        let dark = Back { before: Profile { lighting: None, ..named(old, 0) }, after: None };
+        assert_eq!(check_copy(Some(dark), &named("board-aula-s75pro", 1)), Kept::Nothing, "it would clear the keys");
         // Copies saved by the earlier version read the same; one without
         // `after` reads too.
         let saved = serde_json::to_value(back(0, Some(1))).unwrap();

@@ -187,8 +187,11 @@ pub fn load(dir: &Path) {
 }
 
 fn matches(p: &Pause, feature: FeatureId, model: &str, firmware: &str, now: jiff::Timestamp) -> bool {
+    // A pause for a keyboard known by its command family alone holds for
+    // what the keyboard became when a list described it.
+    let names = |m: &String| m == model || kb_devices::family::became(m, model);
     p.feature == feature.as_str()
-        && (p.models.is_empty() || p.models.iter().any(|m| m == model))
+        && (p.models.is_empty() || p.models.iter().any(names))
         && (p.firmware.is_empty() || p.firmware.iter().any(|f| f == firmware))
         && p.until.as_deref().is_none_or(|u| parse_time(u).is_some_and(|u| now < u))
 }
@@ -382,5 +385,29 @@ mod tests {
         assert!(!matches(p, FeatureId::ScreenPicture, "ajazz-ak980-pro", "1.06", later), "over");
         let every = Pause { feature: "keymap".into(), models: vec![], firmware: vec![], until: None };
         assert!(matches(&every, FeatureId::Keymap, "any", "9.99", now));
+    }
+
+    #[test]
+    fn a_pause_holds_when_the_keyboard_gets_a_name_of_its_own() {
+        let now = jiff::Timestamp::now();
+        let on = |id: &str| Pause {
+            feature: "lighting.effect".into(),
+            models: vec![id.into()],
+            firmware: vec!["1.09".into()],
+            until: None,
+        };
+        let held = |p: &Pause, model: &str, firmware: &str| matches(p, FeatureId::LightingEffect, model, firmware, now);
+        // The AULA S75 Pro, by its command family alone until 1.4.1.
+        let old = on("family-0c45-800a-aula-s75pro");
+        assert!(held(&old, "family-0c45-800a-aula-s75pro", "1.09"));
+        assert!(held(&old, "board-aula-s75pro", "1.09"));
+        assert!(!held(&old, "board-aula-s75pro", "1.10"), "another firmware");
+        assert!(!held(&old, "board-aula-s75pro-aa", "1.09") && !held(&old, "aula-f75-max", "1.09"));
+        // One name for several: each of them is held.
+        let several = on("family-05ac-024f-gaming-keyboard");
+        let picks = kb_devices::choices::of(0x05AC, 0x024F, Some("Gaming Keyboard"), |page| page == 0xFF13);
+        assert!(picks.len() > 1 && picks.iter().all(|m| held(&several, &m.id, "1.09")));
+        // The new name says nothing about a keyboard still on the old one.
+        assert!(!held(&on("board-aula-s75pro"), "family-0c45-800a-aula-s75pro", "1.09"));
     }
 }
