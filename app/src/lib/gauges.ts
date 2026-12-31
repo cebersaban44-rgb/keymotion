@@ -11,6 +11,7 @@ import type { GaugesState } from "../bindings/GaugesState";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { LedColor } from "../bindings/LedColor";
 import { inTauri, invoke, listen } from "./ipc";
+import { NUMBERS, Q_TO_P, singleKey, topRow } from "./keyRows";
 
 export const DEFAULT_GAUGES: GaugesSettings = {
   enabled: false,
@@ -27,12 +28,11 @@ export const DEFAULT_GAUGES: GaugesSettings = {
   brightness: 4,
 };
 
-/** Key rows of the gauges (key ids of the model geometry), left to right. */
-export const GAUGE_ROWS = {
-  cpu: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
-  gpu: ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+/** Key rows of the load bars (key ids of the model geometry), left to right. */
+const LOAD_ROWS = {
+  cpu: NUMBERS,
+  gpu: Q_TO_P,
   ram: ["a", "s", "d", "f", "g", "h", "j", "k", "l", "semicolon"],
-  volume: ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"],
 } as const;
 
 type Rgb = [number, number, number];
@@ -79,10 +79,10 @@ function mockFrame(g: GeometryInfo, s: GaugesSettings, r: GaugeReadings, volumeS
   const track = s.track ? TRACK : 0;
   const alerts = new Map<number, Rgb>();
   if (s.volume && volumeShowing) {
-    if (r.muted) row(GAUGE_ROWS.volume).forEach((l) => alerts.set(l, MUTED_COLOR));
-    else if (r.volume != null) bar(row(GAUGE_ROWS.volume), r.volume, track, () => VOLUME_COLOR).forEach(([l, c]) => alerts.set(l, c));
+    if (r.muted) row(topRow(g)).forEach((l) => alerts.set(l, MUTED_COLOR));
+    else if (r.volume != null) bar(row(topRow(g)), r.volume, track, () => VOLUME_COLOR).forEach(([l, c]) => alerts.set(l, c));
   }
-  const micLed = byId.get(s.micKey);
+  const micLed = singleKey(g, s.micKey)?.led;
   if (s.mic && r.micMuted && micLed !== undefined) alerts.set(micLed, MIC_COLOR);
   if (!(s.cpu || s.gpu || s.ram) && !alerts.size) return [];
   const out = new Map<number, Rgb>();
@@ -91,7 +91,7 @@ function mockFrame(g: GeometryInfo, s: GaugesSettings, r: GaugeReadings, volumeS
   for (const key of ["cpu", "gpu", "ram"] as const) {
     if (!s[key]) continue;
     const color = (share: number) => (s.style === "heat" ? heat(share) : OWN_COLORS[key]);
-    bar(row(GAUGE_ROWS[key]), r[key] ?? 0, track, color).forEach(([l, c]) => out.set(l, c));
+    bar(row(LOAD_ROWS[key]), r[key] ?? 0, track, color).forEach(([l, c]) => out.set(l, c));
   }
   alerts.forEach((c, l) => out.set(l, c));
   return [...out].map(([led, [r0, g0, b0]]) => ({ led, r: r0, g: g0, b: b0 }));
