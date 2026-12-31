@@ -463,6 +463,7 @@ export const SCENARIOS = [
     name: "receiver-unknown",
     sim: "aa-unknown",
     env: { KEYMOTION_SIM_FAULTS: "unplugged", KEYMOTION_SIM_RECEIVER: "2.4G Dongle" },
+    short: true,
     async run(h) {
       await h.until(`!!document.querySelector('[data-catch-card="receiver"]')`, "the receiver's card", 40000);
       await h.invoke("sim_radio", { cable: true, bluetooth: null });
