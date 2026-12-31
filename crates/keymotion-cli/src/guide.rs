@@ -37,7 +37,7 @@ Your own lights (ideas, not rules)
       your own timeline; s.json: [{"keys":"q","color":"red","for":"400ms"},
       {"keys":"w","color":"blue","effect":"pulse"}]. Later: pattern play qw
   keymotion-cli progress 40 --label build
-      a bar on the F row, 0 to 100; send it again as work goes on
+      a bar on a row of keys, 0 to 100; send it again as work goes on
   keymotion-cli clear --id ask      that light off; plain clear: all of yours
 
 When the user allowed it (77 otherwise: tell the user, do not retry)

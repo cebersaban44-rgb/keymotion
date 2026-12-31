@@ -12,6 +12,7 @@ import { agentName } from "../../lib/agents";
 import { hhmm, useCalendar } from "../../lib/calendar";
 import { featureReason, lacks } from "../../lib/features";
 import { intlTag, listOf, useT, type Locale, type MessageKey, type Translate } from "../../lib/i18n";
+import { singleKey } from "../../lib/keyRows";
 import { useOnKeys } from "../../lib/onKeys";
 import { aboutNow, agentAbout, change, fresh, FRESH_MS, isWhole, movedAbove, seconds, showing, signalsOf } from "../../lib/onKeysRules";
 import { useNowPanel } from "../../lib/nowPanel";
@@ -180,8 +181,7 @@ export function useNow(ticking = false): Now | null {
   // The key a meeting blinks on, as it is named on this keyboard.
   const blinking = useCalendar((s) => s.state?.settings.reminderKey);
   const label = useApp((s) => {
-    const key = s.keyboards.find((k) => k.connection === "usb")?.geometry?.keys.find((k) => k.id === blinking);
-    return key?.label || null;
+    return singleKey(s.keyboards.find((k) => k.connection === "usb")?.geometry, blinking)?.label || null;
   });
   const sound = useMusic((s) => s.state === null || s.state.status === "playing");
   const keepsKeys = useMusicKeepsKeys();

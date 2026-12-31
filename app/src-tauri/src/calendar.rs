@@ -836,7 +836,9 @@ impl CalendarHandle {
 
         // Reminder light.
         let keys = self.usb_keys(inner, device);
-        let led = keys.as_ref().and_then(|k| k.get(&s.reminder_key).copied());
+        let led = keys.as_ref().and_then(|k| {
+            crate::rows::single(|id| k.contains_key(id), &s.reminder_key).and_then(|id| k.get(id).copied())
+        });
         let due = if s.reminder { reminder_due(&events, now) } else { None };
         let blink_from =
             if now < inner.try_until { Some(inner.try_until - TRY_MS) } else { due.map(|e| e.start_ms - REMIND_MS) };
