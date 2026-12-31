@@ -304,7 +304,8 @@ fn restore_now(world: &mut Real, backup: &Backup) -> Result<bool> {
                 let kept = world.store.not_used(&world.stamp)?;
                 show(&format!(
                     "Klavyeye hiçbir şey yazılmadı. Yedek kenara kondu: {}\n\
-                     Sayı bölümündeki tuşlar hâlâ işini yapmıyorsa Keymotion'da tuş atamalarınızı yeniden kaydedin.",
+                     Sayı bölümündeki tuşlar hâlâ işini yapmıyorsa Keymotion'da bir tuşu değiştirip kaydedin, sonra\n\
+                     geri alıp yeniden kaydedin.",
                     kept.display()
                 ));
                 return Ok(true);
@@ -412,10 +413,8 @@ pub fn measure(keymap: Option<&Path>) -> Result<()> {
              görünebilir ve yanlış tuşlar geri yüklenebilir. Ctrl + C ile çıkıp olcum.cmd dosyasını Dosya Gezgini'nden açın."
         ));
     }
-    let go = world.yes_no(
-        "\nAJAZZ'ın programıyla tuş atadıysanız bu atamalar silinir. Devam? (e/h)\n\
-         (e ya da h yazıp Enter'a basın.)",
-    );
+    show("\nAJAZZ'ın programıyla tuş atadıysanız bu atamalar silinir.");
+    let go = world.yes_no("\nBaşlayalım mı? (e: başla, h: çık; yazıp Enter'a basın)");
     if go != Some(true) {
         show("Vazgeçildi, klavyeye hiçbir şey yazılmadı.");
         return Ok(());

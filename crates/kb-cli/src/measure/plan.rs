@@ -355,6 +355,9 @@ const DRAIN: Duration = Duration::from_millis(300);
 /// The registered shortcut and the raw report of one press come this close
 /// together, in either order.
 const SAME_PRESS_MS: u64 = 600;
+/// A window that comes to the front later than this may have been clicked:
+/// it does not count as having come by itself. The result has the time.
+const BY_ITSELF_MS: u64 = 1_500;
 /// Failed writes on the way back before the owner is asked to look.
 const TRIES: u32 = 5;
 /// The things the owner is asked to do, the way back included.
@@ -676,7 +679,8 @@ impl<'a, W: World> Run<'a, W> {
                 step,
                 &format!(
                     "► İnternet tarayıcınızı açın ve sayfanın içine tıklayın. Sonra {} tuşuna bir kez basın.\n  \
-                     {name} açılacak. Açılan pencereyi kapatın, sonra buraya dönüp Enter'a basın. (Atlamak için g)",
+                     {name} açılacak. 5 saniye hiçbir yere tıklamayın, sonra açılan pencereyi kapatın,\n  \
+                     buraya dönüp Enter'a basın. (Atlamak için g)",
                     key.cap
                 ),
             )?;
@@ -690,7 +694,12 @@ impl<'a, W: World> Run<'a, W> {
                         .to_owned()
                 }
                 _ if again => "    Tuş gelmedi, program açılmadı. Bir daha deneyelim.".to_owned(),
-                Some(What::Opened { in_front: true, after_ms, .. }) => format!("    ✓ Öne geldi ({after_ms} ms)."),
+                Some(What::Opened { in_front: true, after_ms, .. }) if *after_ms <= BY_ITSELF_MS => {
+                    format!("    ✓ Öne geldi ({after_ms} ms).")
+                }
+                Some(What::Opened { in_front: true, after_ms, .. }) => {
+                    format!("    ✗ Geç öne geldi ({after_ms} ms); arkada kaldı sayıldı.")
+                }
                 Some(What::Opened { front, .. }) => format!("    ✗ Açıldı ama arkada kaldı (önde: {front})."),
                 Some(What::Failed { error }) => format!("    ✗ {error}"),
                 _ => "    ✗ Açılmadı.".to_owned(),
@@ -1135,9 +1144,13 @@ pub fn verdict(out: &Outcome) -> Vec<String> {
         })
         .collect();
     for step in out.steps.iter().filter(|s| s.measure == "M5") {
-        if let Some(What::Opened { way, program, in_front, .. }) = &step.opened {
-            let result = if *in_front { "öne geldi" } else { "arkada kaldı" };
-            lines.push(format!("Program açma, {} yolu, {program}: {result}", way.id()));
+        if let Some(What::Opened { way, program, in_front, after_ms, .. }) = &step.opened {
+            let result = match in_front {
+                true if *after_ms <= BY_ITSELF_MS => "öne geldi",
+                true => "arkada kaldı sayıldı, geç öne geldi",
+                false => "arkada kaldı",
+            };
+            lines.push(format!("Program açma, {} yolu, {program}: {result} ({after_ms} ms)", way.id()));
         }
     }
     for (name, what) in [("Tuş tuş renkler", LOOKS[0].0), ("Yüklenen ekran resmi", LOOKS[1].0)] {
@@ -1154,18 +1167,28 @@ pub fn verdict(out: &Outcome) -> Vec<String> {
     }
     let code = Link::ALL.map(|l| on(CODE, l));
     let shortcut = Link::ALL.map(|l| on(SHORTCUT, l));
+    // A way is only as good as the connections it was seen on: the ones
+    // left out are named, whichever way it is.
+    let missing = |way: [Came; 3]| {
+        let left: Vec<&str> =
+            Link::ALL.into_iter().zip(way).filter(|(_, c)| *c == Came::NotMeasured).map(|(l, _)| l.name()).collect();
+        match left[..] {
+            [] => String::new(),
+            _ => format!(" Eksik: {} ölçülmedi, bu adım yeniden yapılmalı.", left.join(" ve ")),
+        }
+    };
     let decision = if code[0] == Came::NotMeasured {
-        "ölçüm yarım, bir şey söylemez."
+        "ölçüm yarım, bir şey söylemez.".to_owned()
     } else if code.contains(&Came::Never) && shortcut.contains(&Came::Never) {
-        "iki yol da her bağlantıda gelmedi, yeniden konuşulur."
+        "iki yol da her bağlantıda gelmedi, yeniden konuşulur.".to_owned()
     } else if code.contains(&Came::Never) {
-        "ikinci yol (Ctrl+Alt+Shift+F8 gibi kısayollar)."
+        format!("ikinci yol (Ctrl+Alt+Shift+F8 gibi kısayollar).{}", missing(shortcut))
     } else if code.iter().any(|c| matches!(c, Came::Some(..))) {
-        "belirsiz: boş medya kodu geldi, ama her basışta değil. O bağlantıda yeniden ölçün."
+        "belirsiz: boş medya kodu geldi, ama her basışta değil. O bağlantıda yeniden ölçün.".to_owned()
     } else if code.contains(&Came::NotMeasured) {
-        "birinci yol (boş medya kodu), ölçülen bağlantılarda geldi."
+        format!("henüz kesin değil; şimdilik birinci yol (boş medya kodu).{}", missing(code))
     } else {
-        "birinci yol (boş medya kodu), üç bağlantıda da geldi."
+        "birinci yol (boş medya kodu), üç bağlantıda da geldi.".to_owned()
     };
     lines.push(format!("Karar: {decision}"));
     lines

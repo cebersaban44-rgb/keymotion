@@ -38,6 +38,8 @@ struct Fake {
     /// the cable once the receiver is being measured.
     still_on_cable: u32,
     asked: Option<&'static TestKey>,
+    /// How long a program takes to come to the front.
+    opens_after: u64,
     /// What comes right after `end_at`.
     then: Option<Heard>,
 }
@@ -61,6 +63,7 @@ impl Fake {
             no_to: None,
             still_on_cable: 0,
             asked: None,
+            opens_after: 300,
             then: None,
         }
     }
@@ -89,7 +92,7 @@ impl Fake {
     fn opened(&mut self, way: Way, program: String) {
         self.open = None;
         let in_front = way != Way::Code;
-        self.see(What::Opened { way, program, in_front, front: "x.exe".into(), after_ms: 300 });
+        self.see(What::Opened { way, program, in_front, front: "x.exe".into(), after_ms: self.opens_after });
     }
 
     /// Press one of the five keys, as the keyboard now has it.
@@ -480,7 +483,37 @@ fn presses_over_the_cable_say_nothing_about_the_receiver() {
     }
     let said = out.verdict.join("\n");
     assert!(!said.contains("GELMEDİ") && said.contains("2.4 GHz ölçülmedi"), "{said}");
-    assert!(said.contains("ölçülen bağlantılarda geldi"), "{said}");
+    assert!(said.contains("Eksik: 2.4 GHz ölçülmedi, bu adım yeniden yapılmalı"), "{said}");
+    assert!(said.contains("henüz kesin değil"), "{said}");
+}
+
+/// What a click brought to the front did not come by itself.
+#[test]
+fn a_window_that_comes_late_did_not_come_forward() {
+    let (_, out) = go(Fake { opens_after: 1_501, ..Fake::new() });
+    let said = out.verdict.join("\n");
+    assert!(said.contains("shortcut yolu, notepad: arkada kaldı sayıldı, geç öne geldi (1501 ms)"), "{said}");
+    assert!(!said.contains(": öne geldi"), "{said}");
+    let (_, out) = go(Fake { opens_after: 1_500, ..Fake::new() });
+    assert!(out.verdict.iter().any(|l| l.contains("shortcut yolu, notepad: öne geldi (1500 ms)")), "{:?}", out.verdict);
+}
+
+/// The second way names what was not measured of it as well.
+#[test]
+fn a_way_is_not_chosen_without_naming_what_is_missing() {
+    let step = |key: &'static TestKey, link, presses, skipped| {
+        let mut t = Tally::new(key, 3);
+        t.presses = presses;
+        StepRecord { measure: "M1", link: Some(link), keys: vec![t], skipped, ..Default::default() }
+    };
+    let mut out = outcome();
+    out.steps = vec![step(CODE, Link::Cable, 0, false), step(SHORTCUT, Link::Cable, 3, false)];
+    let last = verdict(&out).pop().unwrap();
+    assert!(last.contains("ikinci yol") && last.contains("2.4 GHz ve Bluetooth ölçülmedi"), "{last}");
+    out.steps = vec![step(CODE, Link::Cable, 3, false), step(CODE, Link::Receiver, 3, false)];
+    out.steps.push(step(CODE, Link::Bluetooth, 0, true));
+    let last = verdict(&out).pop().unwrap();
+    assert!(last.contains("henüz kesin değil") && last.contains("Eksik: Bluetooth ölçülmedi"), "{last}");
 }
 
 #[test]
