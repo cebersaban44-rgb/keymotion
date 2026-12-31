@@ -1,0 +1,57 @@
+[
+  {
+    "id": "desktop",
+    "modifiers": 8,
+    "code": 7
+  },
+  {
+    "id": "lock",
+    "modifiers": 8,
+    "code": 15
+  },
+  {
+    "id": "shot",
+    "modifiers": 10,
+    "code": 22
+  },
+  {
+    "id": "emoji",
+    "modifiers": 8,
+    "code": 55
+  },
+  {
+    "id": "clipboard",
+    "modifiers": 8,
+    "code": 25
+  },
+  {
+    "id": "explorer",
+    "modifiers": 8,
+    "code": 8
+  },
+  {
+    "id": "windows",
+    "modifiers": 8,
+    "code": 43
+  },
+  {
+    "id": "close",
+    "modifiers": 4,
+    "code": 61
+  },
+  {
+    "id": "copy",
+    "modifiers": 1,
+    "code": 6
+  },
+  {
+    "id": "paste",
+    "modifiers": 1,
+    "code": 25
+  },
+  {
+    "id": "cut",
+    "modifiers": 1,
+    "code": 27
+  }
+]

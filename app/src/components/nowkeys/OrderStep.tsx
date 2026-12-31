@@ -92,7 +92,7 @@ export function OrderStep({ now, switches, doing }: { now: Now; switches: LightS
   const status = useStatus(now, switches, settled);
   const { main, over } = shownIn(now, settled);
   // A light on a few keys leaves the others dark: the saved light isn't seen.
-  const ownShows = !main && !over.length && now.stop !== "preview" && now.away !== "none";
+  const ownShows = !main && !over.length && now.stop !== "preview" && now.away !== "none" && now.away !== "unknown";
 
   const save = async (light: LightLayer, after: LightLayer[], before: LightLayer[], step = false) => {
     const from = step && run.current?.light === light && run.current.to === before.join() ? run.current.from : before;

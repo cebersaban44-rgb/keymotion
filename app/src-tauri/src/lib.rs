@@ -50,6 +50,7 @@ mod remote;
 mod rows;
 mod screen_lib;
 mod settings;
+mod shortcuts;
 #[cfg(any(test, feature = "sim"))]
 mod sim;
 mod spectrum;
@@ -1567,6 +1568,13 @@ fn keymap_catalog() -> KeymapCatalog {
     KeymapCatalog::build()
 }
 
+/// Windows' own shortcuts as a key would be given them, on the keyboard
+/// layout in use now.
+#[tauri::command]
+fn windows_shortcuts() -> Vec<shortcuts::WindowsShortcut> {
+    shortcuts::list(kb_winsys::layout::usage_of)
+}
+
 /// What the app last wrote to the keymap of the keyboards with this record
 /// id (`KeyboardInfo.recordId`). The keyboard cannot report its keymap;
 /// layers never written are the factory default.
@@ -2924,6 +2932,7 @@ pub fn run() {
             on_keys_order,
             set_clock_auto,
             keymap_catalog,
+            windows_shortcuts,
             keymap_state,
             apply_keymap,
             macros_state,

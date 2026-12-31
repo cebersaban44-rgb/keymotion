@@ -1,30 +1,30 @@
-// First run, or no keyboard connected: which keyboards the app supports, how
-// to connect it, and what works without it. Shown in place of Genel bakış
-// and Bağlantı until a keyboard is found (the app looks every 2 seconds).
-// A SONiX or AJAZZ keyboard the app doesn't support yet gets a card on top
-// (card A, components/CatchCards.tsx) with "Send details"; one that looks
-// like a 2.4 GHz receiver also says to connect the keyboard with its cable. An AK980 PRO
-// on an AJAZZ firmware Keymotion doesn't know yet gets its own card: what it
-// is, calmly. (Firmware 769, 3.01, and the AK980 V2 PRO open the app as
+// First run, or no keyboard connected: how to connect it, and what works
+// without it. Shown in place of Genel bakış and Bağlantı until a keyboard is
+// found (the app looks every 2 seconds). The steps to the cable
+// (components/ConnectGuide.tsx) are for a 2.4 GHz receiver on its own, a
+// keyboard over Bluetooth, or nothing seen yet; once a keyboard Keymotion
+// doesn't know is on the cable they make room for its card with "Send
+// details" (card A, components/CatchCards.tsx), and a receiver beside it is
+// one line. An AK980 PRO on an AJAZZ firmware Keymotion doesn't know yet
+// gets its own card: what it is, calmly. (Firmware 769, 3.01, and the AK980 V2 PRO open the app as
 // usual; the test guide turns their features on.)
 
-import { ArrowUpRight, BellRing, Images, Keyboard, Timer, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, BellRing, Images, Keyboard, Timer, Usb, type LucideIcon } from "lucide-react";
 import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
 import { useState } from "react";
 import { sendUnknownDetails, UnknownKeyboardCard } from "../components/CatchCards";
-import { ModeSwitch } from "../components/ModeSwitch";
+import { CableCard, FirstKeyboardCard } from "../components/ConnectGuide";
 import { modelTitle, useT, type MessageKey } from "../lib/i18n";
 import { openLink } from "../lib/ipc";
 import { SUPPORTED_MODEL, SUPPORTED_MODEL_ID, docsPage } from "../lib/offline";
 import { dismissCard, useCatch } from "../lib/catchCards";
+import { connectView } from "../lib/connectRules";
 import { useUnsupported } from "../lib/report";
 import { useApp } from "../lib/store";
 import { useFocusOnMount } from "../lib/focus";
 
-const STEPS: MessageKey[] = ["welcome.step1", "welcome.step2", "welcome.step3"];
-
 /** An AK980 PRO on an AJAZZ firmware Keymotion doesn't know yet: what it
- *  is, without alarm, and that nothing is sent to it. "Send details"
+ *  is, without alarm, and that nothing is sent to it. "Send keyboard details"
  *  sends its details, which help add it. */
 function NewFirmwareCard({ k, version }: { k: UnsupportedKeyboard; version: string | null }) {
   const t = useT();
@@ -78,6 +78,9 @@ export function Welcome() {
   const locale = useApp((s) => s.locale);
   const openScreen = useApp((s) => s.openScreen);
   const unsupported = useUnsupported();
+  const view = connectView(unsupported.others, unsupported.list.length > unsupported.others.length);
+  // First run: which brands it is for.
+  const first = view.steps === null;
 
   const tools: { icon: LucideIcon; title: MessageKey; body: MessageKey; open: () => void }[] = [
     { icon: Timer, title: "nav.focus", body: "welcome.focus", open: () => setPage("focus") },
@@ -88,62 +91,24 @@ export function Welcome() {
   return (
     <div className="mx-auto flex max-w-[680px] flex-col gap-7 pt-4" data-welcome>
       <header className="flex flex-col gap-2">
-        <img src="/app-icon.svg" alt="" className="h-14 w-14" />
-        <h1 className="page-title mt-2">{t("welcome.title")}</h1>
-        <p className="page-desc">{t("welcome.desc")}</p>
+        <h1 className="page-title">{t("welcome.title")}</h1>
+        <p className="page-desc !mt-0">{t("welcome.desc")}</p>
       </header>
 
       {unsupported.newFirmware.map(({ keyboard: k, version }) => (
         <NewFirmwareCard key={k.id} k={k} version={version} />
       ))}
-      {unsupported.others.map((k) => (
+      {view.keyboards.map((k) => (
         <UnknownKeyboardCard key={k.id} k={k} />
       ))}
-
-      <section className="card flex flex-wrap gap-x-8 gap-y-5 p-6" aria-labelledby="welcome-connect">
-        <div className="flex min-w-[260px] flex-1 flex-col gap-3.5">
-          <h2 id="welcome-connect" className="eyebrow">
-            {t("welcome.connect")}
-          </h2>
-          <ol className="flex list-decimal flex-col gap-2 pl-5 text-[14px] text-ink-2">
-            {STEPS.map((k) => (
-              <li key={k}>{t(k)}</li>
-            ))}
-          </ol>
-          <p className="mt-1 flex items-center gap-2.5 text-[13px] text-ink-3" role="status" data-welcome-searching>
-            <span className="h-2 w-2 rounded-full bg-signal motion-safe:animate-pulse" aria-hidden />
-            {/* A keyboard is plugged in, but not one Keymotion supports: say so,
-                and keep looking for one that is. */}
-            {t(unsupported.list.length ? "welcome.searching.other" : "welcome.searching")}
-          </p>
-        </div>
-        <figure className="flex w-[190px] flex-col items-center justify-center gap-2">
-          <figcaption className="text-[12px] text-ink-3">{t("welcome.back")}</figcaption>
-          <div className="w-[180px]">
-            <ModeSwitch value="usb" target />
-          </div>
-        </figure>
-      </section>
-
-      <section className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[12px] text-ink-3">{t("welcome.supported")}</span>
-          {/* The brands of the platform, not a list of models: plug a
-              keyboard in and Keymotion says what it does with it. */}
-          <span className="text-[15px] font-semibold" data-welcome-brands>
-            {t("welcome.brands")}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => openLink(docsPage("help/keyboards/", locale)).catch(console.error)}
-          className="flex items-center gap-1 rounded-md text-[13px] text-signal hover:underline"
-          data-welcome-other
-        >
-          {t("welcome.other")}
-          <ArrowUpRight size={14} aria-hidden />
-        </button>
-      </section>
+      {view.steps && <CableCard key={view.steps.device.id} kind={view.steps.kind} device={view.steps.device} />}
+      {first && <FirstKeyboardCard />}
+      {view.receiverToo && (
+        <p className="-mt-4 flex items-center gap-2.5 px-1 text-[13px] text-ink-2" data-receiver-too>
+          <Usb size={16} strokeWidth={1.6} className="shrink-0" aria-hidden />
+          {t("connect.receiver.too")}
+        </p>
+      )}
 
       <section className="flex flex-col gap-3" aria-labelledby="welcome-without">
         <h2 id="welcome-without" className="eyebrow">
@@ -166,6 +131,28 @@ export function Welcome() {
           ))}
         </div>
       </section>
+
+      {first && (
+        <section className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[12px] text-ink-3">{t("welcome.supported")}</span>
+            {/* The brands of the platform, not a list of models: plug a
+                keyboard in and Keymotion says what it does with it. */}
+            <span className="text-[15px] font-semibold" data-welcome-brands>
+              {t("welcome.brands")}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => openLink(docsPage("help/keyboards/", locale)).catch(console.error)}
+            className="flex items-center gap-1 rounded-md text-[13px] text-signal hover:underline"
+            data-welcome-other
+          >
+            {t("welcome.other")}
+            <ArrowUpRight size={14} aria-hidden />
+          </button>
+        </section>
+      )}
 
       <p className="text-[12px] leading-relaxed text-ink-3">{t("welcome.independent", { name: t("app.name") })}</p>
     </div>
