@@ -141,6 +141,11 @@ jobs:
       - name: Typecheck and build the UI
         run: pnpm --dir app build
 
+      # The browser stand-in (made-up keyboards and data for development and
+      # the screenshots) is never in the app.
+      - name: No stand-in code in the built UI
+        run: node tools/check-stand-in.mjs
+
       # Any finding fails the build, warnings included: the `lint` script
       # passes --max-warnings 0 (rules: tools/eslint/eslint.config.mjs).
       - name: ESLint
