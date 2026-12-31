@@ -492,6 +492,20 @@ No keyboard on firmware 769 has been measured in this project. An owner ran the 
 - what charge state 2 means;
 - the 2.4 GHz receiver of a 769 keyboard: its report layout (the app sends nothing to a receiver without the measured 32-byte layout), and, if it has that layout, whether the keyboard answers the two reads and with which IDs; no "AA" command or write is sent through it.
 
+## Keyboards that describe themselves (USB vendor `1CA6`)
+
+A third family, known as SparkLink after its chip maker's platform. Two AJAZZ keyboards of it have been reported: the AK820 V2 (`1CA6:090E`) and the AK980 MAX (`1CA6:5405`). **The app doesn't connect to them yet.** The code can only ask questions; it is in `kb_protocol::spark` and `kb_core::spark`, with a simulated keyboard. What follows is read from the vendor's own program (K1). K0 marks what one other project measured on one keyboard of another brand. No reply of an AJAZZ keyboard has been seen.
+
+- **Channel.** Usage page `FFB0`, usage 1, 64-byte input and output reports without a report ID. The AK820 V2 has a second collection of the same shape, `FFF0`, whose purpose is unknown; nothing is sent to it. Since `01 02`, a harmless question here, restarted another maker's keyboard (K0), nothing is sent to a USB vendor that isn't known to use the platform.
+- **Requests.** `GROUP COMMAND ARGUMENTS…`, then zeros: no checksum, no length. The reply repeats the request and puts its data behind it. `FF` in the second or third byte means "I don't know that" (K0). Replies go to every program that has the keyboard open, and the keyboard reports a change of profile (`02 03 01`) or effect (`05 01 area 00`) by itself, so a report counts as the reply only if it repeats the whole request.
+- **Introduction.** `01 01` (protocol version), `01 02` (kind of device, firmware, and `FF` in byte 16 in the bootloader), `01 03` (switches, connections, knob, screen). A mouse or a bootloader is asked nothing after `01 02`. Bytes 17–28 of that reply are the keyboard's serial number: Keymotion blanks them where the report comes in, before anything keeps, shows or sends it.
+- **Keys.** A grid of 6 rows and 21 columns, 4 layers, a set for Windows and one for Mac. `03 05 row` tells where each key is and how wide (5 bits of row and 7 of column, both in quarter keys, and 4 bits of shape), so the drawing comes from the keyboard. `03 01 layer row` reads the codes as they are, `03 06 system<<4|layer row` as the factory set them (from protocol 1.0.6.0).
+- **Lights.** `05 01 area 00` reads on/off, effect, brightness and speed (0–100), direction and colour; `01` the eight colours (`B G R H`); `02` the strength of red, green and blue. `05 03 area part` reads 15 lamps, `B G R mark`: the colour is what the lamp shows at that moment (K0), and the mark `FF` means that the user painted it. Effects have numbers and no names.
+- **Macros.** 16 slots. `07 01 slot` reads the length, the repeat count and how the macro plays; `07 03 slot part` 15 steps of 32 bits each (down or up, pause in ms, code).
+- **Magnetic settings** (`04 01`, `06 01`) are only read, to compare them before and after a write. They stay in AJAZZ's own tool.
+
+The commands are one digit apart: `01 02` asks who the keyboard is, and `02 01` with zeros behind it erases everything. In group `02` a zero can mean "read" (`02 03 00`) or "do it" (`02 06 00` starts a calibration). So the guard compares the whole packet with the list of questions, and a test tries all 65,536 pairs of the first two bytes. Never sent, whatever follows: `02 01` (factory reset), `02 02`, `02 05`–`02 07`, `02 09`, `02 0C`, `02 0F`–`02 12`, `03 02`, `03 03` (asked in a row, a keyboard fell off USB, K0), `04 02`, `04 03`, `05 05` (live colours: the last ones stay, K0), `05 06`, `06 02`, all of `08` (firmware) and every group from `09` up.
+
 ## Credits
 
 Keymotion's protocol code is its own. These community projects documented these keyboard families first and showed where to look. The "04 xx" facts on this page were then measured on our keyboard, except where a reason comes from a related keyboard; the "AA" facts come from these projects, from AJAZZ's own tools, from what owners of 769 keyboards shared and from reading the code of AJAZZ's official firmware 769 image, and wait for the beta's tests. Thank you.
@@ -521,3 +535,5 @@ Keymotion's protocol code is its own. These community projects documented these 
 - [OpenRGB with AULA F108 Pro support](https://github.com/hcode10/OpenRGB-With-AulaF108Pro-support): live lighting on the F108 Pro
 - [aks075-linux](https://github.com/aar-rafi/aks075-linux): AKS075 on Linux
 - [sonix-flasher](https://github.com/SonixQMK/sonix-flasher): SONiX flashing, which showed which sequences to block
+- [device-hub](https://github.com/pity-zxcv/device-hub): an SU66 Max of the `1CA6` family measured, including what not to send
+- [HallJoy](https://github.com/PashOK7/HallJoy): why a question of that family must not reach another maker's keyboard
