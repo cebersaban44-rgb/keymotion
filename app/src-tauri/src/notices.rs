@@ -209,6 +209,9 @@ enum Waiting {
 /// What the worker remembers between looks.
 struct Run {
     started: Instant,
+    /// The same as ms: what waits from an earlier run counts as come now. The
+    /// window may be opening, and then it says it.
+    started_ms: f64,
     /// Windows refused a notification then.
     refused: Option<Instant>,
     /// Since when the version news waits (ms).
@@ -272,7 +275,8 @@ impl Notices {
     }
 
     fn run(&self, woken: &Receiver<()>) {
-        let mut run = Run { started: Instant::now(), refused: None, since: HashMap::new() };
+        let mut run =
+            Run { started: Instant::now(), started_ms: crate::now_ms(), refused: None, since: HashMap::new() };
         loop {
             self.take_back();
             let pause = if self.look(&mut run) { LOOK_AGAIN } else { LOOK_IDLE };
@@ -358,7 +362,7 @@ impl Notices {
                     (since, since)
                 }
             };
-            let quiet = match decide(kind, since, newest, scene, now) {
+            let quiet = match decide(kind, since, newest.max(run.started_ms), scene, now) {
                 Decision::Wait => continue,
                 Decision::Show => false,
                 Decision::Quiet => true,
