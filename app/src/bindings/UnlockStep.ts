@@ -7,4 +7,4 @@
  * form is the guide's step id (`GUIDE_STEPS` in `aaGuideRules.ts`); it never
  * changes, the unlocks kept on this computer refer to it.
  */
-export type UnlockStep = "effect" | "live" | "perKey" | "keymap" | "macros" | "screen" | "clock" | "restore";
+export type UnlockStep = "effect" | "live" | "perKey" | "keymap" | "macros" | "screen" | "clock" | "restore" | "settings";
