@@ -1060,8 +1060,8 @@ impl KeyboardInfo {
 #[cfg(test)]
 mod tests {
     use super::{
-        Connection, EffectInfo, GeometryInfo, KeyActionSupport, KeyboardInfo, KeyboardProtocol, KeymapCatalog,
-        LevelRange, MacroBudgetRule, ScreenFrameLimits,
+        Connection, EffectInfo, GeometryInfo, KeyActionSupport, KeyboardInfo, KeyboardLimits, KeyboardProtocol,
+        KeymapCatalog, LevelRange, MacroBudgetRule, ScreenFrameLimits,
     };
     use kb_core::detect::BlePeer;
     use kb_transport::hid::{Bus, HidInterface};
@@ -1121,6 +1121,77 @@ mod tests {
         // The cable comes first, whatever else is there.
         let cable = HidInterface { product: Some("AK980 PRO".into()), ..collection(0x8009, 0xFF13, Bus::Usb) };
         assert_eq!(shown(&[receiver, cable], &[peer(true)]), Connection::Usb);
+    }
+
+    fn hex(s: &str) -> Vec<u8> {
+        s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+    }
+
+    /// `m` on the cable by its `mode`, as the pages are told about it.
+    fn on_the_cable(m: &'static kb_devices::Model, mode: &'static kb_devices::ModeSpec) -> KeyboardInfo {
+        // The channels of the two families (`kb_core::shape`).
+        let channels: [(u16, u16, &str); 2] = match m.protocol_of(mode).as_str() {
+            "sonix-ff13" => [
+                (0xFF13, 0x01, "06 13 ff 09 01 a1 01 75 08 95 40 09 02 81 02 09 03 91 02 09 04 b1 02 c0"),
+                (0xFF68, 0x61, "06 68 ff 09 61 a1 01 75 08 95 40 09 62 81 02 96 00 10 09 63 91 02 c0"),
+            ],
+            "ajazz-aa" => [
+                (0xFF68, 0x61, "06 68 ff 09 61 a1 01 75 08 95 40 09 62 81 02 09 63 91 02 c0"),
+                (0xFF67, 0x61, "06 67 ff 09 61 a1 01 75 08 95 40 09 64 81 02 96 08 10 09 63 91 02 c0"),
+            ],
+            other => panic!("say here which channels a keyboard of the {other} family has"),
+        };
+        let product = mode.product_is.first().or(mode.product_contains.as_ref()).cloned();
+        let interfaces: Vec<HidInterface> = [(1, 6)]
+            .into_iter()
+            .chain(channels.map(|(page, usage, _)| (page, usage)))
+            .map(|(usage_page, usage)| HidInterface {
+                vid: mode.vid,
+                usage,
+                product: product.clone().filter(|p| !p.is_empty()),
+                ..collection(mode.pid, usage_page, Bus::Usb)
+            })
+            .collect();
+        let pick = kb_devices::choices::Pick { model: m, vid: mode.vid, pid: mode.pid };
+        let picked = if m.by_choice { vec![pick] } else { Vec::new() };
+        let found = kb_core::classify_chosen(&interfaces, &[], &picked, false, |i| {
+            channels.iter().find(|c| c.0 == i.usage_page).map(|c| hex(c.2))
+        });
+        assert_eq!(found.keyboards.len(), 1, "{}", m.id);
+        KeyboardInfo::from_detected(&found.keyboards[0], None, None)
+    }
+
+    /// What the pages are told about a keyboard because of its command family,
+    /// for every keyboard there is.
+    #[test]
+    fn the_pages_are_told_about_every_keyboard_what_its_family_is_known_for() {
+        let keys =
+            |yes| KeyActionSupport { disabled: yes, hold_macro: yes, hold_macro_broken: false, double_click: yes };
+        for m in kb_devices::catalogue().unwrap() {
+            for mode in m.modes_of(kb_devices::ConnectionKind::Usb) {
+                let info = on_the_cable(m, mode);
+                let json = serde_json::to_value(&info).unwrap();
+                let family = json["protocol"].as_str().unwrap();
+                assert_eq!(family, m.protocol_of(mode).as_str());
+                let (suffix, battery, budget, proven_frames, actions) = match family {
+                    "sonix-ff13" => ("", false, "ff13", 135, keys(true)),
+                    "ajazz-aa" => (".aa", true, "aa", 0, keys(false)),
+                    other => panic!("say here what a keyboard of the {other} family is known for"),
+                };
+                assert_eq!(json["recordId"], format!("{}{suffix}", m.id));
+                assert_eq!(json["batteryOverUsb"], battery, "{}", m.id);
+                let limits = KeyboardLimits {
+                    brightness: LevelRange { min: 0, max: 5 },
+                    speed: LevelRange { min: 0, max: 5 },
+                    macro_budget: info.limits.macro_budget,
+                    screen: ScreenFrameLimits { max_frames: 140, proven_frames, page_ms: 145 },
+                    key_actions: actions,
+                };
+                assert_eq!(info.limits, limits.on_screen(m.screen.as_ref()), "{}", m.id);
+                assert_eq!(json["limits"]["macroBudget"], budget);
+                assert_eq!(json.get("device").or(json.get("aaStatus")), None, "nothing it said yet");
+            }
+        }
     }
 
     #[test]

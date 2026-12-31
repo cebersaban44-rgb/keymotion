@@ -569,6 +569,43 @@ mod tests {
         assert!(open_steps(Standing::Untested, magnetic, &magnetic.modes[0], None, None).is_empty());
     }
 
+    /// Putting a backup back is a step only where Keymotion keeps backups of
+    /// the keyboard: elsewhere nothing waits for it. For every keyboard on
+    /// every firmware an owner answered on, and one nobody did.
+    #[test]
+    fn only_keyboards_with_backups_have_a_backup_to_try() {
+        let mut waits_for_it = 0;
+        for m in models() {
+            for mode in m.modes_of(ConnectionKind::Usb) {
+                let backups = match m.protocol_of(mode).as_str() {
+                    "sonix-ff13" => false,
+                    "ajazz-aa" => true,
+                    other => panic!("say here whether Keymotion keeps backups of {other} keyboards"),
+                };
+                for release in [0x0106, 0x0110, 0x0114, 0x0119, 0x0129, 0x0301, 0x0307, 0x0999] {
+                    let firmware = Some(release);
+                    let open = free(m, mode, firmware, None);
+                    let missing: Vec<_> =
+                        UnlockStep::ALL.iter().filter(|s| offered(mode, **s) && !open.contains(s)).collect();
+                    let nothing_left = match missing[..] {
+                        [] => true,
+                        [UnlockStep::Restore] => {
+                            waits_for_it += usize::from(!open.is_empty());
+                            !backups
+                        }
+                        _ => false,
+                    };
+                    if !open.is_empty() {
+                        let verified = standing(m, mode, firmware, None) == Standing::Verified;
+                        let known = m.tested() && mode.firmware_verified(release);
+                        assert_eq!(verified, nothing_left || known, "{} {release:04X}", m.id);
+                    }
+                }
+            }
+        }
+        assert!(waits_for_it > 0, "no keyboard shows the difference");
+    }
+
     #[test]
     fn a_no_on_a_keyboard_like_the_owners_closes_it_here() {
         let mk87 = model("board-ajazz-keyboard-aa-8047");
