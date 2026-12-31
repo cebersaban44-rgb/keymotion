@@ -32,6 +32,7 @@ import { featureAvailable, lacks } from "../lib/features";
 import { getLightingCatalog, setLiveFrame } from "../lib/ipc";
 import { useT, type MessageKey } from "../lib/i18n";
 import {
+  inRange,
   REACTIVE_EFFECTS,
   sameColors,
   sameEffect,
@@ -61,6 +62,9 @@ const DIRECTION_LABELS: Record<EffectMotion, [MessageKey, MessageKey]> = {
 /** The effect pictures of a keyboard whose lights have one colour: which
  *  one, its maker's driver doesn't say. */
 const ONE_COLOR = "#ffffff";
+
+/** The AK980 PRO's light as it comes: Rolling, in rainbow. */
+const FACTORY = { mode: 11, rainbow: true, brightness: 5, speed: 3, direction: 0 };
 
 /** Direction code → 0 or 1 (2 behaves like 1, 3 like 0). */
 const directionGroup = (d: number) => (d === 1 || d === 2 ? 1 : 0);
@@ -216,13 +220,17 @@ function Plate({
 function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: boolean; mirror: ColorMap | null }) {
   const t = useT();
   const { effect, setEffect, applyEffectDraft, appliedEffect, revertEffect } = useLighting();
-  const [catalog, setCatalog] = useState<EffectInfo[]>([]);
+  const [every, setEvery] = useState<EffectInfo[]>([]);
 
   useEffect(() => {
-    getLightingCatalog().then(setCatalog).catch(console.error);
+    getLightingCatalog().then(setEvery).catch(console.error);
   }, []);
 
+  // The effects this keyboard's maker shows for it.
+  const catalog = every.filter((e) => kb.effects.includes(e.id));
+  // None when the effect chosen last is another keyboard's.
   const current = catalog.find((e) => e.id === effect.mode);
+  const { brightness, speed } = kb.limits;
   const effects = catalog.filter((e) => e.id !== 0);
   const blocked = useWriteBlock(kb, "lighting.effect");
   const off = catalog.find((e) => e.id === 0);
@@ -296,6 +304,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
             <span className="text-[13px] font-normal text-ink-2">{current && t(`fx.${current.id}` as MessageKey)}</span>
           </h2>
           <div className="rows">
+            {!current && every.length > 0 && <Row title={t("light.pickEffect")} data="pick-effect" />}
             {current && current.id === 0 && <InfoBar tone="warn" title={t("light.offWarning")} />}
             {kb.oneColor && <Row title={t("light.oneColor")} data="one-color" />}
             {current?.color && !kb.oneColor && (
@@ -322,15 +331,15 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
                 <span className="flex items-baseline justify-between gap-3">
                   <span className="row-title">{t("light.brightness")}</span>
                   <span className="num text-[13px] text-ink-2">
-                    {effect.brightness} / {kb.limits.brightness.max}
+                    {inRange(effect.brightness, brightness)} / {brightness.max}
                   </span>
                 </span>
                 <Steps
                   label={t("light.brightness")}
-                  value={effect.brightness}
-                  onChange={(brightness) => setEffect({ brightness })}
-                  min={kb.limits.brightness.min}
-                  max={kb.limits.brightness.max}
+                  value={inRange(effect.brightness, brightness)}
+                  onChange={(v) => setEffect({ brightness: v })}
+                  min={brightness.min}
+                  max={brightness.max}
                 />
               </div>
             )}
@@ -339,15 +348,15 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
                 <span className="flex items-baseline justify-between gap-3">
                   <span className="row-title">{t("light.speed")}</span>
                   <span className="num text-[13px] text-ink-2">
-                    {effect.speed} / {kb.limits.speed.max}
+                    {inRange(effect.speed, speed)} / {speed.max}
                   </span>
                 </span>
                 <Steps
                   label={t("light.speed")}
-                  value={effect.speed}
-                  onChange={(speed) => setEffect({ speed })}
-                  min={kb.limits.speed.min}
-                  max={kb.limits.speed.max}
+                  value={inRange(effect.speed, speed)}
+                  onChange={(v) => setEffect({ speed: v })}
+                  min={speed.min}
+                  max={speed.max}
                 />
               </div>
             )}
@@ -372,14 +381,12 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
               <Row title={t("light.noSettings")} />
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => setEffect({ mode: 11, rainbow: true, brightness: 5, speed: 3, direction: 0 })}
-            className="btn-subtle btn-sm mt-2 text-ink-2"
-          >
-            <RotateCcw size={13} aria-hidden />
-            {t("light.factoryReset")}
-          </button>
+          {kb.effects.includes(FACTORY.mode) && (
+            <button type="button" onClick={() => setEffect(FACTORY)} className="btn-subtle btn-sm mt-2 text-ink-2">
+              <RotateCcw size={13} aria-hidden />
+              {t("light.factoryReset")}
+            </button>
+          )}
         </section>
       </div>
 
@@ -596,14 +603,14 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
           title={t("light.brightness")}
           desc={
             <span className="num">
-              {perKeyBrightness} / {kb.limits.brightness.max}
+              {inRange(perKeyBrightness, kb.limits.brightness)} / {kb.limits.brightness.max}
             </span>
           }
         >
           <div className="w-[264px] max-w-full">
             <Steps
               label={t("light.brightness")}
-              value={perKeyBrightness}
+              value={inRange(perKeyBrightness, kb.limits.brightness)}
               onChange={setPerKeyBrightness}
               min={kb.limits.brightness.min}
               max={kb.limits.brightness.max}

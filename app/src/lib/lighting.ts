@@ -1,8 +1,10 @@
 import { create } from "zustand";
 import type { EffectRequest } from "../bindings/EffectRequest";
 import type { LedColor } from "../bindings/LedColor";
+import type { LevelRange } from "../bindings/LevelRange";
 import type { MessageKey } from "./i18n";
 import { applyEffect, applyPerKey, lightingLoad, lightingSave } from "./ipc";
+import type { Savable } from "./store";
 
 export type LightingTab = "effects" | "per-key";
 /** Per-key tools: paint what you touch, or select keys and then colour them. */
@@ -311,16 +313,17 @@ export function sameEffect(a: EffectRequest, b: EffectRequest): boolean {
 
 /**
  * Which lighting edits are not on the keyboard yet, or `null`. Edits that
- * end up equal to what is stored do not count. `designs`: the keyboard
- * keeps colours key by key; without them a design (another keyboard's, or
- * from a version that offered them) is nothing to save here.
+ * end up equal to what is stored do not count, nor does what this keyboard
+ * doesn't have (`on`): a design or an effect of another keyboard, or from a
+ * version that offered it, is nothing to save here.
  */
 export function lightingUnsaved(
   s: Pick<LightingState, "draft" | "effect" | "appliedEffect" | "perKey" | "perKeyBrightness" | "savedPerKey">,
-  designs: boolean,
+  on: Savable,
 ): LightingDraft {
+  if (s.draft === "effect" && on.effects && !on.effects.includes(s.effect.mode)) return null;
   if (s.draft === "effect") return s.appliedEffect && sameEffect(s.effect, s.appliedEffect) ? null : "effect";
-  if (s.draft === "per-key" && designs) {
+  if (s.draft === "per-key" && on.designs) {
     const saved = s.savedPerKey;
     const same = saved
       ? saved.brightness === s.perKeyBrightness && sameColors(saved.colors, s.perKey)
@@ -328,6 +331,12 @@ export function lightingUnsaved(
     return same ? null : "per-key";
   }
   return null;
+}
+
+/** `level` as a keyboard with these levels shows it: the record is one for
+ *  every keyboard, and one starts at 1 or stops at 4 where another has 0–5. */
+export function inRange(level: number, range: LevelRange): number {
+  return Math.min(Math.max(level, range.min), range.max);
 }
 
 /** Same colours on the same keys (case-insensitive hex). */

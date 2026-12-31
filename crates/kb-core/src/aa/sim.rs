@@ -36,8 +36,8 @@
 //! an upload is open (until [`SimState::upload_quiet`] has passed since its
 //! last packet) makes it panic, failing the test.
 
-use super::{AaError, OutputPort, Result, UsbIdentity};
-use kb_devices::Model;
+use super::{AaError, AaLayout, Lights, OutputPort, Result, UsbIdentity};
+use kb_devices::{ConnectionKind, Model, Protocol};
 use kb_protocol::aa::guard::{self, Channel};
 use kb_protocol::aa::{cmd, effect, frame, info, keymap, macros, perkey, screen};
 use kb_transport::TransportError;
@@ -119,6 +119,9 @@ pub struct SimState {
     /// The effect colour is the custom one (any effect write makes it so):
     /// it reads back as `FF FF FF`, and the per-key table shows.
     pub custom_color: bool,
+    /// What its lights have: an effect write past that is the driver's
+    /// mistake.
+    pub lights: Lights,
     /// The board has the maker's extra effects (22 and up); one without them
     /// ignores such a mode.
     pub extra_effects: bool,
@@ -219,6 +222,11 @@ impl SimState {
         options[3] = 5;
         options[4] = 2;
 
+        let on_cable =
+            model.modes.iter().find(|m| m.kind == ConnectionKind::Usb && model.protocol_of(m) == Protocol::AjazzAa);
+        let layout = AaLayout::from_model(model).ok();
+        let lights = layout.zip(on_cable).map(|(l, m)| l.lights(m.vid, m.pid)).unwrap_or_default();
+
         let keys = model.geometry.as_ref().map(|g| g.keys.as_slice()).unwrap_or_default();
         let mut base = vec![0u8; keymap::LEN];
         for k in keys {
@@ -263,6 +271,7 @@ impl SimState {
             fn_keymap: fn_layer,
             effect: FACTORY_EFFECT,
             custom_color: false,
+            lights,
             extra_effects: false,
             palette_color: [FACTORY_EFFECT[1], FACTORY_EFFECT[2], FACTORY_EFFECT[3]],
             per_key: vec![0u8; perkey::LEN],
@@ -529,6 +538,11 @@ impl SimState {
             self.clock = Some(data.clone());
         } else {
             let resend = self.check_sequence(c, addr, len);
+            if c == cmd::SET_EFFECT {
+                let (l, e) = (&self.lights, &data[..]);
+                assert!(l.has(e[0]), "effect {} sent to a keyboard that doesn't have it", e[0]);
+                assert!(e[9] <= l.top && e[10] <= l.top, "levels {} and {}, its highest is {}", e[9], e[10], l.top);
+            }
             if self.drops_writes(n) || self.faults.ignore_writes == Some(c) {
                 self.dropped.push(c);
             } else {
@@ -777,6 +791,7 @@ impl Sim {
             if model.screen.is_none() {
                 s.info[28] = info::NO_SCREEN;
             }
+            s.lights = AaLayout::from_model(model).expect("a layout").lights(usb.vid, usb.pid);
         }
         sim
     }

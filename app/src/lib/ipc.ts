@@ -2013,6 +2013,8 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
   const features = kb.features.filter((f) => (f === "battery" || b.features.includes(f)) && !without.includes(f));
   const screen = kb.screen && b.screen && !q.has("noscreen") ? { ...(q.has("panel") ? kb.screen : b.screen), verified: false } : null;
   const recordId = b.protocol === "ajazz-aa" ? `${b.id}.aa` : b.id;
+  // As driver.rs `family::limits` and dto.rs `on_lights`.
+  const levels = { min: b.protocol === "ajazz-aa" ? 1 : 0, max: Math.min(b.topLevel, 5) };
   return {
     ...kb,
     key: `${recordId}:Usb`,
@@ -2029,8 +2031,9 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     byChoice: b.byChoice,
     magnetic: b.magnetic || kb.magnetic,
     oneColor: b.oneColor || kb.oneColor,
+    effects: kb.effects.filter((e) => !b.noEffects.includes(e)),
     screen,
-    limits: { ...kb.limits, screen: { ...kb.limits.screen, maxFrames: screen ? Math.min(b.maxFrames, kb.limits.screen.maxFrames) : kb.limits.screen.maxFrames, provenFrames: 0 } },
+    limits: { ...kb.limits, brightness: levels, speed: levels, screen: { ...kb.limits.screen, maxFrames: screen ? Math.min(b.maxFrames, kb.limits.screen.maxFrames) : kb.limits.screen.maxFrames, provenFrames: 0 } },
     features,
     modes: [{ connection: "usb", features, verified: false }],
     // Not in the list: nothing is said about its last key.
@@ -2067,6 +2070,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         byChoice: false,
         magnetic: false,
         oneColor: false,
+        effects: MOCK_EFFECTS,
         modelName: "AULA-S75Pro",
         vendor: "",
         layout: "",
@@ -2114,6 +2118,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         byChoice: false,
         magnetic: query.has("magnetic"),
         oneColor: query.has("onecolor"),
+        effects: MOCK_EFFECTS,
         modelName: "AULA F75 Max",
         vendor: "AULA",
         layout: "75",
@@ -2166,6 +2171,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
       byChoice: false,
       magnetic: false,
       oneColor: false,
+      effects: MOCK_EFFECTS,
       modelName: "AJAZZ AK980 PRO",
       vendor: "AJAZZ",
       layout: "98",
@@ -2205,12 +2211,15 @@ function mockKeyboardsBare(): KeyboardInfo[] {
   ];
 }
 
+/** Every effect of the catalogue: most keyboards have them all. */
+const MOCK_EFFECTS = (mockCatalog as EffectInfo[]).map((e) => e.id);
+
 /** The limits of a keyboard of AJAZZ's "AA" family (driver.rs
  *  `family::limits`): 140 frames (its own report says 146; never above the
  *  app's), none proven, no "Disabled", "While held" or double click. */
 const AA_LIMITS: KeyboardInfo["limits"] = {
-  brightness: { min: 0, max: 5 },
-  speed: { min: 0, max: 5 },
+  brightness: { min: 1, max: 5 },
+  speed: { min: 1, max: 5 },
   macroBudget: "aa",
   screen: { maxFrames: 140, provenFrames: 0, pageMs: 145 },
   keyActions: { disabled: false, holdMacro: false, holdMacroBroken: false, doubleClick: false },
@@ -2278,6 +2287,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     byChoice: false,
     magnetic: false,
     oneColor: false,
+    effects: MOCK_EFFECTS,
     modelName: aa.name,
     vendor: "AJAZZ",
     layout: "98",

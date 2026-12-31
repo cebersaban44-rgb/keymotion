@@ -4,8 +4,10 @@
 //! Mode numbers are the "04 xx" family's (0 off, 1 static … 19 shuttle,
 //! 128 per-key), plus 20 and 21 (which also show the per-key table).
 //! Brightness and speed are 1–5 here (0–5 in the "04 xx" family): the app's
-//! levels go through one table, [`LEVELS`], and nothing outside 1–5 is ever
-//! written.
+//! levels go through one table, [`LEVELS`]. The makers' drivers write up to
+//! 6 on about a third of the keyboards and up to 4 on one; there the app's
+//! 5, its highest, is the keyboard's highest ([`AaEffect::with_top`]).
+//! Nothing below 1 or above the keyboard's own highest is ever written.
 //!
 //! A read does not give back what was written (protocol notes §F.6): it
 //! reports the effect the keyboard runs, through a map that turns modes 0,
@@ -32,9 +34,12 @@ pub const READS_AS_OFF: [u8; 4] = [0, 20, 21, MODE_PER_KEY];
 pub const DRIVER_SETTING: u8 = 0xFF;
 /// Bytes 14–15, as AJAZZ's WebHID driver writes them for this keyboard.
 pub const TAIL: [u8; 2] = [0xAA, 0x55];
-/// Lowest and highest brightness and speed level the keyboard takes.
+/// Lowest and highest brightness and speed level a keyboard takes, unless
+/// its maker's driver says otherwise.
 pub const MIN_LEVEL: u8 = 1;
 pub const MAX_LEVEL: u8 = 5;
+/// The highest level of any keyboard of the family.
+pub const TOP_LEVEL: u8 = 6;
 /// Highest direction code.
 pub const MAX_DIRECTION: u8 = 3;
 /// The app's level (0–5, the "04 xx" range) → the keyboard's (1–5). Level
@@ -113,9 +118,9 @@ pub struct AaEffect {
     pub color: Rgb,
     /// 1 = rainbow, 0 = one colour (always 0 in per-key mode).
     pub color_mode: u8,
-    /// 1–5.
+    /// 1–5, on some keyboards up to 4 or 6.
     pub brightness: u8,
-    /// 1–5.
+    /// As `brightness`.
     pub speed: u8,
     /// 0–3, written as given.
     pub direction: u8,
@@ -152,22 +157,40 @@ impl AaEffect {
         }
     }
 
-    /// Check every field is in the keyboard's range. The mode may be one
-    /// only the keyboard offers ([`is_known_mode`]): the app's own effects
-    /// are held to [`is_valid_mode`] in [`Self::from_settings`].
+    /// This effect, on the app's scale ([`Self::from_settings`]), for a
+    /// keyboard whose highest level is `top`: the app's highest is the
+    /// keyboard's, every other level stays as it is.
+    pub fn with_top(self, top: u8) -> Self {
+        let on = |level: u8| if level >= MAX_LEVEL { top } else { level.min(top) };
+        Self { brightness: on(self.brightness), speed: on(self.speed), ..self }
+    }
+
+    /// Check every field is in the range of most keyboards. The mode may be
+    /// one only the keyboard offers ([`is_known_mode`]): the app's own
+    /// effects are held to [`is_valid_mode`] in [`Self::from_settings`].
     pub fn validate(&self) -> Result<(), CodecError> {
+        self.validate_to(MAX_LEVEL)
+    }
+
+    /// [`Self::validate`] for a keyboard whose highest level is `top`.
+    fn validate_to(&self, top: u8) -> Result<(), CodecError> {
         if !is_known_mode(self.mode) {
             return Err(CodecError::Mode(self.mode));
         }
         range("colour mode", u32::from(self.color_mode), 0, 1)?;
-        range("brightness", u32::from(self.brightness), u32::from(MIN_LEVEL), u32::from(MAX_LEVEL))?;
-        range("speed", u32::from(self.speed), u32::from(MIN_LEVEL), u32::from(MAX_LEVEL))?;
+        range("brightness", u32::from(self.brightness), u32::from(MIN_LEVEL), u32::from(top))?;
+        range("speed", u32::from(self.speed), u32::from(MIN_LEVEL), u32::from(top))?;
         range("direction", u32::from(self.direction), 0, u32::from(MAX_DIRECTION))
     }
 
     /// The block to write. Per-key mode always goes with colour mode 0.
     pub fn encode(&self) -> Result<[u8; LEN], CodecError> {
-        self.validate()?;
+        self.encode_to(MAX_LEVEL)
+    }
+
+    /// [`Self::encode`] for a keyboard whose highest level is `top`.
+    pub fn encode_to(&self, top: u8) -> Result<[u8; LEN], CodecError> {
+        self.validate_to(top.min(TOP_LEVEL))?;
         let [r, g, b] = self.color;
         let color_mode = if self.mode == MODE_PER_KEY { 0 } else { self.color_mode };
         Ok([
@@ -255,10 +278,36 @@ mod tests {
         let e = AaEffect::decode(&golden).unwrap();
         assert_eq!((e.mode, e.color, e.color_mode, e.brightness, e.speed), (9, [0xFF, 0xB0, 0xB0], 0, 6, 3));
         assert!(e.encode().is_err());
+        // ... the encoder of a keyboard with six levels gives the capture
+        // back ...
+        assert_eq!(e.encode_to(6), Ok(golden));
+        assert!(AaEffect { speed: 7, ..e }.encode_to(7).is_err(), "no keyboard has a seventh");
         // ... and at 5 the bytes are the capture's but for that one.
         let mut want = golden;
         want[9] = 5;
         assert_eq!(AaEffect { brightness: 5, ..e }.encode(), Ok(want));
+    }
+
+    #[test]
+    fn the_apps_highest_level_is_the_keyboards() {
+        let on = |app: u8, top: u8| {
+            let s = EffectSettings { brightness: app, speed: app, ..EffectSettings::factory() };
+            let e = AaEffect::from_settings(&s).unwrap().with_top(top);
+            assert_eq!(e.brightness, e.speed);
+            assert!(e.encode_to(top).is_ok());
+            e
+        };
+        let levels = |top| (0..=5).map(|app| on(app, top).brightness).collect::<Vec<_>>();
+        assert_eq!(levels(4), [1, 1, 2, 3, 4, 4]);
+        assert_eq!(levels(5), LEVELS);
+        assert_eq!(levels(6), [1, 1, 2, 3, 4, 6], "only the app's 5 changes");
+        // Read back, each is the app's level again; a 5 on a keyboard with
+        // six levels, saved by 1.4.2 or by the maker's program, is a 5 too.
+        for app in 1..=5 {
+            assert_eq!(on(app, 5).to_settings().brightness, app);
+            assert_eq!(on(app, 6).to_settings().brightness, app);
+        }
+        assert_eq!(AaEffect { brightness: 5, ..on(5, 6) }.to_settings().brightness, 5);
     }
 
     #[test]

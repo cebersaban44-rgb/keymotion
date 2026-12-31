@@ -54,6 +54,7 @@ export const OFFLINE_KEYBOARD: KeyboardInfo = {
   byChoice: false,
   magnetic: false,
   oneColor: false,
+  effects: [],
   modelName: SUPPORTED_MODEL,
   vendor: "AJAZZ",
   layout: "98",

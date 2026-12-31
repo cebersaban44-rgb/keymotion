@@ -55,7 +55,12 @@ magnetic: boolean,
 /**
  * Its key lights have one colour: there is none to choose.
  */
-oneColor: boolean, vendor: string, layout: string, keyCount: number, hasKnob: boolean, hasSideLight: boolean, screen: ScreenInfo | null, connection: Connection, product: string | null, 
+oneColor: boolean, 
+/**
+ * The built-in effects its lights have ([`EffectInfo::id`]), as its
+ * maker's program shows them.
+ */
+effects: Array<number>, vendor: string, layout: string, keyCount: number, hasKnob: boolean, hasSideLight: boolean, screen: ScreenInfo | null, connection: Connection, product: string | null, 
 /**
  * Firmware version over the cable, as people read it ("1.06").
  */

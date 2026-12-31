@@ -155,9 +155,12 @@ pub struct ModeSpec {
     #[serde(default)]
     pub one_color: bool,
     /// The highest brightness and speed its maker's driver writes, where
-    /// that is less than the family takes.
+    /// that isn't the family's 5.
     #[serde(default)]
     pub level_max: Option<u8>,
+    /// Effects of the family its maker's driver doesn't show for it.
+    #[serde(default)]
+    pub no_effects: Vec<u8>,
     pub verified: bool,
     /// Firmware versions (USB `bcdDevice`, e.g. `0x0106`) this project has
     /// tested writes on. Writing to the keyboard's memory on any other

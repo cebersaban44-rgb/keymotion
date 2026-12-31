@@ -2830,8 +2830,7 @@ fn a_keyboard_without_rules_of_its_own_gets_the_bytes_of_1_4_2() {
 
     let mut plain = 0;
     for (m, q) in lit_keyboards() {
-        let own_rules = q.one_color || q.level_max.is_some();
-        if own_rules {
+        if q.one_color || q.level_max.is_some() || !q.no_effects.is_empty() {
             continue;
         }
         plain += 1;
@@ -2853,7 +2852,144 @@ fn a_keyboard_without_rules_of_its_own_gets_the_bytes_of_1_4_2() {
             }
         }
     }
-    assert!(plain > 1100, "{plain}");
+    // 789 of the 1,138 USB ids; the other 349 are the next test's.
+    assert!(plain > 780, "{plain}");
+}
+
+/// The rest: the same bytes, but for what the maker's driver says.
+#[test]
+fn a_keyboard_with_rules_of_its_own_gets_those_bytes_and_no_others() {
+    let mut seen = (0, 0);
+    for (m, q) in lit_keyboards() {
+        let lights = AaLayout::from_model(m).unwrap().lights(q.vid, q.pid);
+        if !q.one_color && q.level_max.is_none() && q.no_effects.is_empty() {
+            assert_eq!(lights.top, 5);
+            continue;
+        }
+        seen.0 += 1;
+        let at = format!("{} {:04X}:{:04X}", m.id, q.vid, q.pid);
+        let usb = UsbIdentity { vid: q.vid, pid: q.pid, release: 0x0100 };
+        let sim = Sim::listed(&m.id, usb);
+        let mut k = listed(&sim, &m.id, usb);
+        k.read_all().unwrap();
+        assert!(k.is_sane(), "{at}: {:?}", k.sanity_reasons());
+        for s in effects_of_the_app() {
+            let held = sim.state().effect;
+            let n = writes(&sim);
+            if q.no_effects.contains(&s.mode) {
+                assert!(matches!(k.apply_effect(&s), Err(AaError::Unsupported(_))), "{at}: {s:?}");
+                assert_eq!(writes(&sim), n, "{at}: nothing sent");
+                assert_eq!(sim.state().effect, held, "{at}");
+                seen.1 += 1;
+                continue;
+            }
+            let mut want = effect_of_1_4_2(&s);
+            for byte in [9, 10] {
+                want[byte] = if want[byte] == 5 { lights.top } else { want[byte] };
+            }
+            if q.one_color {
+                want[1..4].copy_from_slice(&[0xFF; 3]);
+                want[8] = 1;
+            }
+            k.apply_effect(&s).unwrap_or_else(|e| panic!("{at}: {s:?}: {e}"));
+            assert_eq!(sim.state().effect, want, "{at}: {s:?}");
+            // And read back, it is what the app saved.
+            let back = k.current_effect().unwrap().settings();
+            assert_eq!((back.mode, back.direction), (s.mode, s.direction), "{at}");
+            if lights.top >= 5 {
+                assert_eq!((back.brightness, back.speed), (s.brightness.max(1), s.speed.max(1)), "{at}");
+            }
+        }
+        let first = m.geometry.as_ref().unwrap().keys[0].led;
+        let r = k.apply_per_key([(first, [1, 2, 3])], 5);
+        if q.capabilities.contains(&Capability::PerKeyRgb) {
+            r.unwrap();
+            let e = sim.state().effect;
+            assert_eq!((e[0], e[9]), (128, lights.top), "{at}");
+        } else {
+            assert!(matches!(r, Err(AaError::Unsupported(_))), "{at}: {r:?}");
+        }
+    }
+    assert!(seen.0 >= 348 && seen.1 > 40, "{seen:?}");
+}
+
+/// 1.4.2 and back, on an MK87 (0C45:8047, six levels) and on a keyboard with
+/// five: what is there is recognised and shown, nothing is rewritten by
+/// itself, and a restore puts back the byte the backup holds.
+#[test]
+fn a_level_saved_by_another_version_is_shown_and_comes_back() {
+    let app = |level: u8| EffectSettings { brightness: level, speed: level, ..red_breath() };
+    for (id, pid, top) in [("board-ajazz-keyboard-aa-8047", 0x8047, 6), ("board-epomaker-he80-aa", 0x8092, 5)] {
+        let usb = UsbIdentity { pid, release: 0x0100, ..Sim::usb() };
+        let sim = Sim::listed(id, usb);
+        // As 1.4.2 left it, its 5 a 5.
+        sim.state().set_effect_by_another_tool(effect_of_1_4_2(&app(5)));
+        let mut k = listed(&sim, id, usb);
+        k.read_all().unwrap();
+        let (n, read) = (writes(&sim), k.current_effect().unwrap());
+        assert_eq!((read.settings().brightness, read.settings().speed), (5, 5), "{id}: shown as the 5 it was");
+        let known = k.recognised(AaEffect::from_settings(&app(5)).unwrap(), &read.effect).expect("the app's own");
+        assert_eq!((known.brightness, known.color), (5, red_breath().color), "{id}");
+        assert_eq!(writes(&sim), n, "{id}: looking writes nothing");
+        let mut old = k.snapshot().unwrap().clone();
+        old.effect_color = Some(PINK.into());
+
+        // The next save is the keyboard's highest, and reads as 5 again.
+        k.apply_effect(&app(5)).unwrap();
+        assert_eq!(sim.state().effect[9..=10], [top, top], "{id}");
+        assert_eq!(k.current_effect().unwrap().settings().brightness, 5, "{id}");
+        let new = k.snapshot().unwrap().clone();
+
+        // The old backup gives the old byte back, the new one the new.
+        let r = k.restore(&old, None).unwrap();
+        assert_eq!(sim.state().effect[9..=10], [5, 5], "{id}: {:?}", r.written);
+        k.restore(&new, None).unwrap();
+        assert_eq!(sim.state().effect[9..=10], [top, top], "{id}");
+
+        // A 6 another program left on a keyboard with five levels is shown
+        // as 5, and never sent.
+        let mut six = effect_of_1_4_2(&app(5));
+        (six[9], six[10]) = (6, 6);
+        sim.state().set_effect_by_another_tool(six);
+        let mut k = listed(&sim, id, usb);
+        let mut backup = k.read_all().unwrap();
+        assert!(k.is_sane(), "{id}: {:?}", k.sanity_reasons());
+        assert_eq!(k.current_effect().unwrap().settings().brightness, 5, "{id}");
+        backup.effect_color = Some(PINK.into());
+        k.apply_effect(&app(2)).unwrap();
+        k.restore(&backup, None).unwrap();
+        assert_eq!(sim.state().effect[9..=10], [top, top], "{id}");
+    }
+}
+
+/// A backup from 1.4.2 may hold an effect the keyboard doesn't have.
+#[test]
+fn a_restore_leaves_out_an_effect_the_keyboard_does_not_have() {
+    // An EWEADN X87 of the one-colour kind: no Breath (7), no colours key by
+    // key (128).
+    let id = "board-eweadn-x87-aa";
+    let usb = UsbIdentity { pid: 0x8001, release: 0x0100, ..Sim::usb() };
+    let sim = Sim::listed(id, usb);
+    let mut k = listed(&sim, id, usb);
+    k.read_all().unwrap();
+    k.apply_effect(&EffectSettings { mode: 1, ..red_breath() }).unwrap();
+    let held = sim.state().effect;
+    let now = k.snapshot().unwrap().clone();
+    // Named by the backup, or only told by its lit per-key table.
+    for (raw, known, lit) in [(7, None, false), (0, Some(effect::MODE_PER_KEY), true), (0, None, true)] {
+        let mut backup = now.clone();
+        backup.effect.0[0] = raw;
+        backup.effect_mode = known;
+        if lit {
+            perkey::set(&mut backup.per_key.0, ENTER_AA, [1, 2, 3]);
+        }
+        let n = writes(&sim);
+        let r = k.restore(&backup, None).unwrap();
+        let left = if raw == 7 { 7 } else { effect::MODE_PER_KEY };
+        assert_eq!((r.effect_left, r.written.len()), (Some(left), 0), "{raw} {known:?}");
+        assert_eq!(writes(&sim), n, "{raw} {known:?}: nothing sent");
+        assert_eq!(sim.state().effect, held);
+    }
 }
 
 #[test]
