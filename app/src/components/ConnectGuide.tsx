@@ -9,6 +9,7 @@
 import { Bluetooth, Cable, Usb } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { Connection } from "../bindings/Connection";
 import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
 import { dismissCard, useCatch } from "../lib/catchCards";
 import { useAsking } from "../lib/connect";
@@ -18,6 +19,9 @@ import { useReport } from "../lib/report";
 import { useApp } from "../lib/store";
 import { sendUnknownDetails } from "./CatchCards";
 import { CablePicture, SwitchPicture, TRY_PICTURES } from "./ConnectPictures";
+
+type Wireless = Exclude<Connection, "usb">;
+const AFTER: Record<Wireless, MessageKey> = { dongle: "connect.after", bluetooth: "connect.after.bluetooth" };
 
 const TRIES: MessageKey[] = ["connect.try.switch", "connect.try.cable", "connect.try.port"];
 
@@ -31,7 +35,7 @@ function Num({ n }: { n: number }) {
 
 /** The two steps. The pictures play a few rounds while the window is on
  *  screen and rest on the finished picture. */
-function Steps({ receiver }: { receiver: boolean }) {
+function Steps({ from }: { from: Wireless | null }) {
   const t = useT();
   const still = useReducedMotion();
   const shown = useApp((s) => s.windowShown);
@@ -44,26 +48,31 @@ function Steps({ receiver }: { receiver: boolean }) {
   }, [playing, at]);
   const now = beat(still ? REST : at);
   return (
-    <ol className="cn-steps" data-frame={now.frame}>
-      <li data-now={now.step === 1 || undefined}>
-        <div className="cn-pic">
-          <CablePicture receiver={receiver} />
-        </div>
-        <div className="cn-text">
-          <Num n={1} />
-          <span>{t("connect.step.cable")}</span>
-        </div>
-      </li>
-      <li data-now={now.step === 2 || undefined}>
-        <div className="cn-pic">
-          <SwitchPicture />
-        </div>
-        <div className="cn-text">
-          <Num n={2} />
-          <span>{t("connect.step.switch")}</span>
-        </div>
-      </li>
-    </ol>
+    <>
+      <ol className="cn-steps" data-frame={now.frame}>
+        <li data-now={now.step === 1 || undefined}>
+          <div className="cn-pic">
+            <CablePicture receiver={from === "dongle"} />
+          </div>
+          <div className="cn-text">
+            <Num n={1} />
+            <span>{t("connect.step.cable")}</span>
+          </div>
+        </li>
+        <li data-now={now.step === 2 || undefined}>
+          <div className="cn-pic">
+            <SwitchPicture />
+          </div>
+          <div className="cn-text">
+            <Num n={2} />
+            <span>{t("connect.step.switch")}</span>
+          </div>
+        </li>
+      </ol>
+      {/* The cable isn't for good: a switch left on USB keeps the keyboard
+          from working wirelessly. */}
+      {from && <p className="mt-4 text-[12px] leading-4 text-pretty text-ink-2">{t(AFTER[from])}</p>}
+    </>
   );
 }
 
@@ -91,7 +100,8 @@ function Tries() {
 
 /**
  * `title` and `why` stand over the steps; without a title (inside another
- * box that has one) only the steps show. `onSend`: "Still nothing, send
+ * box that has one) only the steps show. `from`: how the keyboard was used
+ * until now, and will be again once the cable is out. `onSend`: "Still nothing, send
  * details". `onLater`: "Not now", where the card can be put away.
  */
 export function ConnectGuide({
@@ -99,7 +109,7 @@ export function ConnectGuide({
   over,
   title,
   why,
-  receiver = false,
+  from = null,
   onSend,
   onLater,
   data,
@@ -108,7 +118,7 @@ export function ConnectGuide({
   over?: string | null;
   title?: string;
   why?: string;
-  receiver?: boolean;
+  from?: Wireless | null;
   onSend: () => void;
   onLater?: () => void;
   data: string;
@@ -146,7 +156,7 @@ export function ConnectGuide({
           </div>
         </div>
       )}
-      {stuck ? <Tries /> : <Steps receiver={receiver} />}
+      {stuck ? <Tries /> : <Steps from={from} />}
       <div className="cn-foot">
         <p className="flex items-center gap-[11px] text-[13.5px] text-ink-2" role="status" data-connect-waiting>
           <span className="cn-dot" aria-hidden />
@@ -208,6 +218,7 @@ export function CableCard({ kind, device: k }: { kind: "receiver" | "bluetooth";
       {kind === "bluetooth" ? (
         <ConnectGuide
           data={kind}
+          from="bluetooth"
           icon={<Bluetooth size={20} strokeWidth={1.7} />}
           over={k.name}
           title={t("catch.bt.title")}
@@ -218,10 +229,10 @@ export function CableCard({ kind, device: k }: { kind: "receiver" | "bluetooth";
       ) : (
         <ConnectGuide
           data={kind}
-          receiver
+          from="dongle"
           icon={<Usb size={20} strokeWidth={1.7} />}
           title={k.receiverOf ? t("connect.receiver.titleOf", { model: k.receiverOf }) : t("connect.receiver.title")}
-          why={t(k.receiverOf ? "connect.receiver.whyOf" : "connect.receiver.why")}
+          why={t("connect.receiver.why")}
           onSend={() => sendUnknownDetails(k)}
           onLater={later}
         />

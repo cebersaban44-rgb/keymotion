@@ -54,7 +54,7 @@ export function KnownKeyboardSteps({ kb }: { kb: KeyboardInfo }) {
     });
   return (
     <div id={STEPS_ID} className="card mt-2 max-w-[680px]">
-      <ConnectGuide data="known" receiver={kb.connection === "dongle"} onSend={send} />
+      <ConnectGuide data="known" from={kb.connection === "usb" ? null : kb.connection} onSend={send} />
     </div>
   );
 }

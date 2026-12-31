@@ -171,7 +171,7 @@ Böyle bulunan mod, sonrasındaki her şeye karar verir: klavye yazılımı dene
 - Kendini yalnızca "USB KEYBOARD" diye tanıtan bir klavye adından tanınamaz; bu yüzden hiç kendiliğinden tanınmaz. Önyükleyicisinde olabilecek, adını bildirmeyen bir klavye de tanınmaz.
 - Kabloda aynı modelden iki klavye varsa uygulama kalıcı belleğe yazmayı reddeder; çünkü kullanıcının hangisini kastettiğini bilemez.
 
-SONiX'in üretici kimliğini taşıyan, adında "AJAZZ" geçen ya da hangi üretici kimliğiyle olursa olsun komut koleksiyonu iki komut ailesinden birinin düzeninde olan (`kb_core::shape::command_family`), standart bir klavye koleksiyonu bulunan ve hiçbir modelle eşleşmeyen klavye desteklenmeyenler arasında listelenir; **Klavye bilgilerini gönder** düğmesi buradan gelir (`kb_core::classify`). AJAZZ fareleri bunun dışındadır. Adıyla bir modele uyup şekliyle uymayan klavye de oraya düşer.
+SONiX'in üretici kimliğini taşıyan, adında "AJAZZ" geçen ya da hangi üretici kimliğiyle olursa olsun komut koleksiyonu iki komut ailesinden birinin düzeninde olan (`kb_core::shape::command_family`), standart bir klavye koleksiyonu bulunan ve hiçbir modelle eşleşmeyen klavye desteklenmeyenler arasında listelenir; **Klavye bilgilerini gönder** düğmesi buradan gelir (`kb_core::classify`). AJAZZ fareleri bunun dışındadır. 2.4 GHz alıcı da hangi üretici kimliğiyle olursa olsun burada listelenir ve kartı klavyenin kablosunu ister: onu önce birlikte bulunan iki üretici kanalı ele verir (`FF60/0061` ile `FF59/0061` ya da `FF70/0071` ile `FF80/0001`), sonra SONiX'in alıcı kimlikleri ve adı. İkisinden biri tek başına yetmez: QMK ve VIA klavyeler komutlarını `FF60/0061`'den alır. Adıyla bir modele uyup şekliyle uymayan klavye de oraya düşer.
 
 ### Model dosyası olmayan bir klavye
 
