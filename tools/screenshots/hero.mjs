@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The README's main picture: the app's Overview in a window with rounded
-// corners and a soft shadow, and the keyboard photo in front of its bottom
+// corners and a soft shadow, and our drawing of the keyboard in front of its bottom
 // left, on a transparent background. One per theme and language.
 //
 //   node tools/screenshots/shoot.mjs --only hero --no-clips   # the Overview captures
@@ -83,7 +83,7 @@ async function build(theme, lang) {
     .toBuffer();
   const windowShadow = await shadowOf(window, { blur: 22, opacity: theme === "dark" ? 0.55 : 0.28 });
 
-  // The keyboard photo, 55% of the width, over the window's bottom left.
+  // The keyboard (our own drawing, no maker's photo), 55% of the width, over the window's bottom left.
   const keyboard = await sharp(KEYBOARD).resize({ width: KEYBOARD_W, kernel: "lanczos3" }).png().toBuffer();
   const { height: keyboardH } = await sharp(keyboard).metadata();
   const keyboardShadow = await shadowOf(keyboard, { blur: 16, opacity: theme === "dark" ? 0.6 : 0.35 });
