@@ -301,10 +301,11 @@ export function TrialLockNote({ feature, kb }: { feature: FeatureId; kb: Keyboar
 }
 
 /** Above a page whose writing features wait for the guide (the first
- *  that does; the registry's pages). Counted once a day as a feature
+ *  that does; the registry's pages; the keyboard's own settings say it on
+ *  their card). Counted once a day as a feature
  *  reached but not usable, while usage data is on. */
 export function PageTrialNote({ page, kb }: { page: string; kb: KeyboardInfo | null }) {
-  const first = writingFeaturesOf(page).find((f) => featureReason(kb, f) === "untested") ?? null;
+  const first = writingFeaturesOf(page).find((f) => f !== "keyboard.settings" && featureReason(kb, f) === "untested") ?? null;
   // With the guide open beside the page, the guide says what is locked
   // and what its step opens; a second note on the page would only repeat it.
   const guideOpen = useGuide((s) => s.open);

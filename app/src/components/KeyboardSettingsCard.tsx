@@ -23,6 +23,7 @@ import { featureReason, featureState } from "../lib/features";
 import { useAgo, useT, type MessageKey } from "../lib/i18n";
 import { getKeyboardSettings, writeKeyboardSettings } from "../lib/ipc";
 import { isAk980 } from "../lib/panel";
+import { noteFeatureOff } from "../lib/usage";
 import { InfoBar, Row, Segmented, Toggle } from "./controls";
 import { ErrorText } from "./ErrorText";
 
@@ -79,8 +80,12 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
     };
   }, [kb.recordId, tried]);
 
-  if (!state.ok && state.reason === "capability") return null;
   const locked = featureReason(kb, "keyboard.settings") === "untested";
+  useEffect(() => {
+    if (locked) noteFeatureOff("keyboard.settings", "untested");
+  }, [locked]);
+
+  if (!state.ok && state.reason === "capability") return null;
   const editable = state.ok && kb.hasCommandChannel && !locked;
   const sleep = kb.settings?.sleep ?? [];
   const s = record?.settings;

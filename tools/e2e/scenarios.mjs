@@ -395,6 +395,63 @@ export const SCENARIOS = [
     },
   },
   {
+    // A keyboard of the "04 xx" family nobody tried, its own settings: the
+    // guide sets the shortest sleep time, the user looks for it with the
+    // cable out, and what was there goes back when the cable does.
+    name: "own-settings",
+    sim: "ff13-aks075",
+    short: true,
+    async run(h) {
+      const find = `${KEYBOARDS}.find((k) => k.modelId === "board-aks075") ?? null`;
+      const kb = await h.until(find, "the simulated AKS075", 40000);
+      h.check(kb.protocol === "sonix-ff13" && kb.settings?.sleep.join() === "0,1,5,30", `its maker's sleep times are offered (${kb.settings?.sleep.join(", ")})`);
+      const wish = { sleep: "30min", responseLevel: 3, lockWindowsKey: false, lockAltF4: false, lockAltTab: false };
+      const refused = await h.invoke("write_keyboard_settings", { settings: wish }).then(() => "written", String);
+      h.check(/not tried on this keyboard yet: settings/.test(refused), `nothing is written before the guide (${refused.slice(0, 80)})`);
+
+      const tap = tapper(h);
+      await tap('[data-nav="connection"]');
+      await h.until(`!!document.querySelector("[data-kbset-try]")`, "its settings card, locked, with a way to try it");
+      h.check(await h.page(`return document.querySelectorAll('[data-row="kbset-sleep"] [data-value]:disabled').length === 4;`), "nothing can be chosen on it");
+      await tap("[data-kbset-try]");
+      const panel = `document.querySelector("[data-guide-panel]")?.dataset.guidePanel ?? null`;
+      await settles(h, panel, "intro", "the guide opens");
+      await tap("[data-guide-next]");
+      await settles(h, panel, "prepare", "the backup first");
+      await tap("[data-guide-backup]");
+      await h.until(`!!document.querySelector("[data-guide-backup-file]")`, "the backup file saved");
+      await tap("[data-guide-next]");
+      // To its last step, past the others.
+      for (let i = 0; i < 9 && (await h.page(`return ${panel};`)) !== "settings"; i++) {
+        const at = await h.page(`return ${panel};`);
+        await tap('[data-guide-result="skipped"]');
+        await tap("[data-guide-next]");
+        await h.until(`(${panel}) !== ${JSON.stringify(at)}`, `the step after ${at}`);
+      }
+      h.check(await h.page(`return document.querySelector('[data-guide-result="worked"]').disabled && !!document.querySelector("[data-guide-settings-together]");`), "it says what else is written, and can't have worked before it was tried");
+      await tap("[data-guide-settings-start]");
+      await settles(h, `document.querySelector("[data-guide-settings]")?.dataset.guideSettings ?? null`, "set", "one minute is on the keyboard");
+      const stored = () => h.invoke("keyboard_settings_state", { recordId: "board-aks075" });
+      h.check((await stored()).settings.sleep === "1min", "the card's record says so too");
+
+      // Over the radio, as far as this computer sees: gone from the cable.
+      await h.invoke("sim_radio", { cable: false, bluetooth: null });
+      await h.until(`${KEYBOARDS}.length === 0 ? true : null`, "the cable out");
+      await tap('[data-guide-result="worked"]');
+      await h.until(`!!document.querySelector("[data-guide-settings-cable]")`, "asked for the cable again");
+      await h.invoke("sim_radio", { cable: true, bluetooth: null });
+      await settles(h, `document.querySelector("[data-guide-settings]")?.dataset.guideSettings ?? null`, "default", "put back, to its maker's setting: nothing had been saved from here");
+      h.check((await stored()).settings.sleep === "5min", "five minutes again");
+      const now = await h.until(find, "the keyboard on the cable again");
+      h.check(now.trial.open.includes("settings") && !now.trial.open.includes("effect"), `its settings are open, and only they (${now.trial.open.join(", ")})`);
+
+      await tap("[data-guide-cancel]");
+      await tap('[data-row="kbset-sleep"] [data-value="30min"]');
+      await settles(h, `document.querySelector("[data-kbset-status]")?.dataset.kbsetStatus ?? null`, "ok", "a choice on the card is written");
+      h.check((await stored()).settings.sleep === "30min", "and kept");
+    },
+  },
+  {
     // An Epomaker HE80 (issue #374): it never answers for its factory Fn
     // layer. Everything but that layer works, and it has no battery.
     name: "partial",
