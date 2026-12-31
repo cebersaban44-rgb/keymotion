@@ -558,7 +558,7 @@ mod tests {
         let mut book = Book::load(&t.0);
         assert_eq!(book.actions().map(|a| a.slot).collect::<Vec<_>>(), [6]);
         assert_eq!(
-            book.others().map(|(s, n)| (s, n)).collect::<Vec<_>>(),
+            book.others().collect::<Vec<_>>(),
             [(3, "Sign".to_string()), (4, "Way".into()), (5, "Script".into())]
         );
         assert!(book.get(3).is_none(), "never run");
