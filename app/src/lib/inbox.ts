@@ -58,7 +58,9 @@ interface InboxStore {
   answerNotice: (id: string, on: boolean) => Promise<void>;
   /** The inbox page with `id` open (the card's Show). */
   openItem: (id: string) => void;
-  closeCard: () => void;
+  /** Put the card away. Closed on purpose, a question on it that wasn't
+   *  answered is a no; `aside` leaves it unanswered. */
+  closeCard: (aside?: boolean) => void;
 }
 
 const lang = () => useApp.getState().locale;
@@ -122,8 +124,17 @@ export const useInbox = create<InboxStore>((set, get) => ({
   answerNotice: async (id, on) => {
     const settings = get().state?.settings;
     if (!settings) return;
-    const saved = await inboxSettings({ ...settings, newsNotice: on });
-    set((s) => ({ noticeAnswer: { id, on }, ...(s.state ? { state: { ...s.state, settings: saved } } : {}) }));
+    // Before the save: the backend tells of it at once, and what it says
+    // must find the answer here, or another card takes this one's place.
+    const before = get().noticeAnswer;
+    set({ noticeAnswer: { id, on } });
+    try {
+      const saved = await inboxSettings({ ...settings, newsNotice: on });
+      set((s) => (s.state ? { state: { ...s.state, settings: saved } } : {}));
+    } catch (e) {
+      set({ noticeAnswer: before });
+      throw e;
+    }
     await get().load();
   },
   openItem: (id) => {
@@ -131,13 +142,13 @@ export const useInbox = create<InboxStore>((set, get) => ({
     useApp.getState().setPage("inbox");
     get().select(id, true);
   },
-  closeCard: () => {
+  closeCard: (aside = false) => {
     const { card, state } = get();
     if (!card) return;
     const { id } = card;
     set({ card: null, closed: id, noticeAnswer: null });
     // Closed without an answer to its question: no, and not asked again.
-    const unanswered = state?.items.some((i) => i.id === id && i.asksNotice);
+    const unanswered = !aside && state?.items.some((i) => i.id === id && i.asksNotice);
     const answered = state && unanswered ? inboxSettings({ ...state.settings, newsNotice: false }) : Promise.resolve();
     // Another message may still wait for its card.
     answered

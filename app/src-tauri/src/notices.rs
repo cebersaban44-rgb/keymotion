@@ -71,6 +71,9 @@ const LOOK_SLOWLY: Duration = Duration::from_secs(60);
 const LOOK_IDLE: Duration = Duration::from_secs(600);
 /// A notification Windows didn't take is tried again after this long.
 const TRY_AGAIN: Duration = Duration::from_secs(3600);
+/// An announcement waits this long at most for the run's first look for a
+/// new version.
+const VERSION_WAIT: Duration = Duration::from_secs(60);
 /// The words that come from the UI are waited for this long at most.
 const TEXTS_WAIT: Duration = Duration::from_secs(90);
 /// The notifications about versions replace each other.
@@ -213,6 +216,32 @@ fn decide(kind: Kind, t: Times, scene: Scene) -> Decision {
     }
 }
 
+/// One look at what is due, in its order: `show` (which, and whether quietly)
+/// says whether it was shown. An announcement gives way to a version: they
+/// share the day's one notification, so it isn't shown while a version waits
+/// for its moment or its words, nor while the app is still `asking` whether
+/// there is one. `allows` is asked again for each, as each one shown counts.
+fn turn(
+    due: &[(Kind, Times)],
+    scene: Scene,
+    asking: bool,
+    allows: impl Fn(Kind) -> bool,
+    mut show: impl FnMut(usize, bool) -> bool,
+) {
+    let mut version_first = asking;
+    for (i, (kind, times)) in due.iter().enumerate() {
+        if !allows(*kind) || (kind.announcement() && version_first) {
+            continue;
+        }
+        let shown = match decide(*kind, *times, scene) {
+            Decision::Wait => false,
+            Decision::Show => show(i, false),
+            Decision::Quiet => show(i, true),
+        };
+        version_first |= !shown && matches!(kind, Kind::Required | Kind::Update);
+    }
+}
+
 /// How soon to look again.
 fn pause(waits: bool, held_back: bool, scene: Scene) -> Duration {
     match (waits, held_back) {
@@ -276,10 +305,12 @@ impl Past {
     }
 
     /// Since when an announcement that came at `since_ms` could be told: not
-    /// before the last one's week was over. Its day of waiting for a good
-    /// moment ([`HOLD_AT_MOST_MS`]) begins there.
+    /// before the last one's week was over, nor the day of what was shown to
+    /// everyone. Its day of waiting for a good moment ([`HOLD_AT_MOST_MS`])
+    /// begins there.
     fn free_since(&self, since_ms: f64, now_ms: f64) -> f64 {
-        let free = self.announcement_ms.map_or(since_ms, |t| since_ms.max(t + WEEK_MS));
+        let taken = [(self.announcement_ms, WEEK_MS), (self.news_ms, DAY_MS), (self.required_ms, DAY_MS)];
+        let free = taken.iter().filter_map(|(shown, held)| shown.map(|t| t + held)).fold(since_ms, f64::max);
         free.min(now_ms)
     }
 
@@ -362,6 +393,14 @@ fn address(messages: &[Telling]) -> String {
         [only] => messages::address(Some(&only.id)),
         _ => messages::address(None),
     }
+}
+
+/// The tag of a notification for `messages` shown at `now_ms`. One with the
+/// same tag takes another's place, so what is meant for this person and
+/// announcements, both shown in one look, have their own.
+fn tag_of(messages: &[Telling], now_ms: f64) -> String {
+    let news = messages.first().is_some_and(|m| m.kind.announcement());
+    format!("{}-{now_ms}", if news { "news" } else { "inbox" })
 }
 
 /// `address`, but not with the keyboard simulator: `keymotion:` belongs to
@@ -591,42 +630,46 @@ impl Notices {
             return pause(false, held_back, Scene::default());
         }
         let scene = self.scene();
-        let mut waits = false;
-        for w in waiting {
+        let due: Vec<(Waiting, Times)> = waiting
+            .into_iter()
+            .filter(|w| self.past().allows(w.kind(), now))
+            .map(|w| {
+                let (since, newest) = match &w {
+                    Waiting::Messages(m) => waiting_since(m),
+                    Waiting::News(m) => {
+                        let (since, newest) = waiting_since(m);
+                        (self.past().free_since(since, now), newest)
+                    }
+                    Waiting::Updated(i) => (i.at_ms, i.at_ms),
+                    Waiting::Required(version) | Waiting::Update(version) => {
+                        let since = self.since(w.kind(), version, now);
+                        (since, since)
+                    }
+                };
+                (w, Times { since, newest: newest.max(run.started_ms), awake: run.awake_ms, now })
+            })
+            .collect();
+        // Not known yet whether there is a new version: this run hasn't
+        // asked. An announcement would take the day's share from it.
+        let asking = run.started.elapsed() < VERSION_WAIT
+            && self.app.try_state::<Arc<Updates>>().is_none_or(|u| u.first_look_runs());
+        let kinds: Vec<(Kind, Times)> = due.iter().map(|(w, times)| (w.kind(), *times)).collect();
+        let waits = !kinds.is_empty();
+        let allows = |kind| self.past().allows(kind, now);
+        turn(&kinds, scene, asking, allows, |i, quiet| {
+            let Some((w, _)) = due.get(i) else { return false };
             let kind = w.kind();
-            if !self.past().allows(kind, now) {
-                continue;
-            }
-            waits = true;
-            let (since, newest) = match &w {
-                Waiting::Messages(m) => waiting_since(m),
-                Waiting::News(m) => {
-                    let (since, newest) = waiting_since(m);
-                    (self.past().free_since(since, now), newest)
-                }
-                Waiting::Updated(i) => (i.at_ms, i.at_ms),
-                Waiting::Required(version) | Waiting::Update(version) => {
-                    let since = self.since(kind, version, now);
-                    (since, since)
-                }
-            };
-            let times = Times { since, newest: newest.max(run.started_ms), awake: run.awake_ms, now };
-            let quiet = match decide(kind, times, scene) {
-                Decision::Wait => continue,
-                Decision::Show => false,
-                Decision::Quiet => true,
-            };
-            match self.show(&w, quiet, now, run.started) {
-                None => {}
+            match self.show(w, quiet, now, run.started) {
+                None => false,
                 Some(Ok(())) => {
                     tracing::info!(?kind, quiet, "notification shown");
-                    let about = match &w {
+                    let about = match w {
                         Waiting::Messages(m) | Waiting::News(m) if m.len() > 1 => SEVERAL,
                         _ => kind.name(),
                     };
                     let note = if quiet { NoticeNote::Quiet(about) } else { NoticeNote::Shown(about) };
                     crate::usage::record(|t| t.note_notice(note));
-                    let told = match &w {
+                    let told = match w {
                         Waiting::Required(v) => Some(ToldVersion { version: v.clone(), required: true }),
                         Waiting::Update(v) => Some(ToldVersion { version: v.clone(), required: false }),
                         _ => None,
@@ -637,14 +680,16 @@ impl Notices {
                             p.told = told;
                         }
                     });
+                    true
                 }
                 Some(Err(e)) => {
                     tracing::warn!(?kind, "notification not shown: {e}");
                     run.refused.extend(w.keys().into_iter().map(|k| (k, Instant::now())));
                     held_back = true;
+                    false
                 }
             }
-        }
+        });
         pause(waits, held_back, scene)
     }
 
@@ -701,8 +746,8 @@ impl Notices {
             let inbox = self.app.try_state::<Arc<Inbox>>()?;
             let lang = inbox.notices().1;
             let (title, body) = words(&lang, m);
-            let (open, tag) = (address(m), format!("inbox-{now_ms}"));
-            let off = m.first().filter(|m| m.kind.announcement()).map(|m| messages::quiet_address(&m.id));
+            let (open, tag) = (address(m), tag_of(m, now_ms));
+            let off = m.first().filter(|m| m.kind.announcement()).map(|m| messages::quiet_address(&m.id, &tag));
             let buttons = off.as_deref().and_then(own).map(|a| (text(&lang, Text::NoticeNewsOff), Some(a)));
             let notice = Notice {
                 title: &title,
@@ -936,6 +981,75 @@ mod tests {
         assert_eq!(past.free_since(NOW + 9.0 * DAY_MS, NOW + 10.0 * DAY_MS), NOW + 9.0 * DAY_MS);
         // The clock was set back: never ahead of it.
         assert_eq!(past.free_since(came, NOW - DAY_MS), NOW - DAY_MS);
+    }
+
+    #[test]
+    fn after_a_versions_day_an_announcement_has_its_own_day_of_waiting() {
+        for (kind, came) in [(Kind::Update, NOW - 5.0 * HOUR_MS), (Kind::Required, NOW + HOUR_MS)] {
+            let mut past = Past::default();
+            past.note(kind, NOW);
+            let free = NOW + DAY_MS;
+            assert!(!past.allows(Kind::News, free - 1.0) && past.allows(Kind::News, free));
+            assert_eq!(past.free_since(came, free + HOUR_MS), free, "{kind:?}");
+            // Nobody there at that moment: it waits rather than going quietly.
+            let t = Times { since: free, newest: came, awake: NOW, now: free + HOUR_MS };
+            assert_eq!(decide(Kind::News, t, AWAY), Decision::Wait, "{kind:?}");
+        }
+    }
+
+    /// The kinds shown in one look at `due`, through what [`Past`] allows.
+    /// `refused`: Windows doesn't take it, or its words aren't there yet.
+    fn look(past: &Mutex<Past>, due: &[(Kind, Times)], scene: Scene, asking: bool, refused: &[Kind]) -> Vec<Kind> {
+        let mut shown = Vec::new();
+        let allows = |kind| past.lock().unwrap().allows(kind, NOW);
+        turn(due, scene, asking, allows, |i, _| {
+            let kind = due[i].0;
+            if refused.contains(&kind) {
+                return false;
+            }
+            past.lock().unwrap().note(kind, NOW);
+            shown.push(kind);
+            true
+        });
+        shown
+    }
+
+    #[test]
+    fn an_announcement_gives_way_to_a_version() {
+        let settling = Times { newest: NOW - 1.0, since: NOW - 1.0, ..waited(1.0) };
+        let fresh = || Mutex::new(Past::default());
+        for version in [Kind::Update, Kind::Required] {
+            let due = [(Kind::Reply, waited(1.0)), (version, waited(1.0)), (Kind::News, waited(1.0))];
+            // Both due: the version takes the day's share.
+            assert_eq!(look(&fresh(), &due, THERE, false, &[]), [Kind::Reply, version]);
+            // It came a moment ago, or its words aren't there: not told in
+            // its place.
+            let came = [due[0], (version, settling), due[2]];
+            assert_eq!(look(&fresh(), &came, THERE, false, &[]), [Kind::Reply]);
+            assert_eq!(look(&fresh(), &due, THERE, false, &[version]), [Kind::Reply]);
+        }
+        // A version told this morning, or none: the announcement's turn.
+        let news = [(Kind::News, waited(1.0))];
+        assert_eq!(look(&fresh(), &news, THERE, false, &[]), [Kind::News]);
+        let told = fresh();
+        told.lock().unwrap().note(Kind::Update, NOW - DAY_MS);
+        assert_eq!(look(&told, &news, THERE, false, &[]), [Kind::News]);
+        // Just started, the app hasn't asked yet whether there is one. What
+        // is meant for this person doesn't wait for that.
+        let due = [(Kind::Reply, waited(1.0)), (Kind::Survey, waited(1.0))];
+        assert_eq!(look(&fresh(), &due, THERE, true, &[]), [Kind::Reply]);
+    }
+
+    #[test]
+    fn two_notifications_of_one_look_dont_take_each_others_place() {
+        let (reply, news) = ([telling("reply:3:1", Kind::Reply, "x")], [telling("tip", Kind::News, "x")]);
+        assert_ne!(tag_of(&reply, NOW), tag_of(&news, NOW));
+        assert_eq!(tag_of(&news, 1_797_724_800_000.0), "news-1797724800000");
+        // Nor the version's.
+        assert!([tag_of(&reply, NOW), tag_of(&news, NOW)].iter().all(|t| t != TAG_UPDATE));
+        // The news one's button carries the tag its address is checked by.
+        let quiet = messages::quiet_address("tip", &tag_of(&news, NOW));
+        assert!(quiet.ends_with(&tag_of(&news, NOW)));
     }
 
     /// Through the file, as a computer turned off every evening.

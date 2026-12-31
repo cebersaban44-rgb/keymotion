@@ -6,7 +6,7 @@
 // newer one, one that came with it, or one that came while the window was
 // closed. The first announcement's card also asks whether such messages come
 // as Windows notifications too (NoticeQuestion); closed without an answer,
-// that is a no. Also the kinds' icons and names, which the inbox page uses
+// that is a no, but not by an Escape pressed elsewhere. Also the kinds' icons and names, which the inbox page uses
 // too.
 
 import {
@@ -78,7 +78,9 @@ export function InboxCard() {
       const inCard = !!el && !!box.current?.contains(el);
       if (!inCard && el instanceof Element && el.closest(ESCAPE_ELSEWHERE)) return;
       e.preventDefault();
-      closeCard();
+      // Pressed elsewhere it may be meant for something else: a question on
+      // the card isn't answered by it.
+      closeCard(!inCard);
       if (inCard) focusFallback();
     };
     window.addEventListener("keydown", onKey);
