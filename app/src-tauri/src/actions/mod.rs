@@ -35,7 +35,7 @@ use rules::{ActionOutcome, Hands, Rules, Tell};
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -43,6 +43,8 @@ use ts_rs::TS;
 
 const EVENT_ACTIONS: &str = "actions-changed";
 const EVENT_PRESSED: &str = "action-pressed";
+/// Presses that wait their turn at most, those of a stuck key among them.
+const WAITING: usize = 32;
 /// How long a held Ctrl, Shift, Alt or Win is waited for.
 const MODIFIERS_UP_WITHIN: Duration = Duration::from_secs(1);
 
@@ -132,7 +134,7 @@ pub struct ActionsHandle {
     /// The Start menu's programs as last read: an id opens only when it is
     /// among them, and reading them takes a moment.
     apps: Mutex<Vec<launch::App>>,
-    presses: Sender<Press>,
+    presses: SyncSender<Press>,
 }
 
 /// A keyboard whose key may stand for an action: SONiX's own ids, and every
@@ -173,7 +175,7 @@ fn key_name(k: &Keymaps, slot: u8) -> Option<String> {
 
 impl ActionsHandle {
     pub fn spawn(app: AppHandle, dir: Option<PathBuf>) -> Arc<Self> {
-        let (presses, rx) = channel::<Press>();
+        let (presses, rx) = sync_channel::<Press>(WAITING);
         let book = dir.as_deref().map(Book::load).unwrap_or_default();
         let handle = Arc::new(Self {
             app,
@@ -187,7 +189,7 @@ impl ActionsHandle {
         let started = std::thread::Builder::new().name("actions".into()).spawn(move || {
             for press in rx {
                 if press.down {
-                    runner.pressed(press.slot);
+                    runner.pressed(press.slot, press.at);
                 }
             }
         });
@@ -229,11 +231,14 @@ impl ActionsHandle {
         }
     }
 
-    /// A key with an action code went down.
-    pub fn pressed(&self, slot: u8) -> Option<ActionOutcome> {
+    /// A key with an action code went down at `at`. A code no keymap record
+    /// or profile here has was put on the keyboard by another computer: it
+    /// stands for something there, not here.
+    pub fn pressed(&self, slot: u8, at: Instant) -> Option<ActionOutcome> {
         let usage = code_of(slot)?;
         let action = self.inner.lock().ok()?.book.get(slot).cloned();
-        let outcome = self.rules.lock().ok()?.press(slot, action.as_ref(), self);
+        let action = action.filter(|_| self.on_keys().contains(&slot));
+        let outcome = rules::press(&self.rules, slot, at, action.as_ref(), self);
         tracing::info!(kind = action.as_ref().map_or("none", |a| a.job.kind()), ?outcome, "action key");
         let _ = self.app.emit(EVENT_PRESSED, ActionPressed { slot, usage, outcome });
         Some(outcome)
@@ -243,7 +248,7 @@ impl ActionsHandle {
     pub fn run_now(&self, slot: u8) -> Result<ActionOutcome, String> {
         let action = self.inner.lock().map_err(|_| "actions unavailable")?.book.get(slot).cloned();
         let action = action.ok_or(book::ERR_UNKNOWN)?;
-        let outcome = Rules::default().run(&action, self);
+        let outcome = rules::run(&action, self);
         tracing::info!(kind = action.job.kind(), ?outcome, "action tried");
         Ok(outcome)
     }
@@ -336,10 +341,9 @@ impl ActionsHandle {
 
     // -------------------------------------------------------------- backups
 
-    /// For a backup file; `None` when there are none.
+    /// For a backup file, always ([`Book::backup`]).
     pub fn backup(&self) -> Option<ActionsBackup> {
-        let inner = self.inner.lock().ok()?;
-        (!inner.book.is_empty()).then(|| ActionsBackup { actions: inner.book.values() })
+        Some(self.inner.lock().ok()?.book.backup())
     }
 
     /// Take over a backup's actions, turned off ([`Book::merge`]), or only
@@ -371,18 +375,22 @@ fn state_of(book: &Book, listening: ActionsListening) -> ActionsState {
     ActionsState { full: actions.len() + newer.len() >= usize::from(SLOTS), actions, newer, listening }
 }
 
-/// The file or folder is not there. Never asks another computer: that could
-/// take long, and tells it who asks.
+/// The file or folder is not there. Never asks another computer, by its
+/// name or through a drive letter: that could take long, and tells it who
+/// asks.
 fn gone(job: &ActionJob) -> bool {
     match job {
-        ActionJob::Path { path, .. } => !path.starts_with(r"\\") && !Path::new(path).exists(),
+        ActionJob::Path { path, .. } => {
+            let path = Path::new(path);
+            !launch::on_another_computer(path) && std::fs::symlink_metadata(path).is_err()
+        }
         _ => false,
     }
 }
 
 impl Hands for ActionsHandle {
-    fn now_ms(&self) -> f64 {
-        crate::now_ms()
+    fn now(&self) -> Instant {
+        Instant::now()
     }
 
     fn away(&self) -> bool {
@@ -412,7 +420,7 @@ impl Hands for ActionsHandle {
                 launch::open_app(id, &apps)
             }
             ActionJob::Path { path, .. } => launch::open_path(Path::new(path)),
-            ActionJob::Web { url } => kb_winsys::shell::open_url(url).map_err(OpenError::Failed),
+            ActionJob::Web { url } => launch::open_web(url),
             ActionJob::Focus => {
                 let timer = self.app.try_state::<Arc<PomodoroHandle>>().ok_or(OpenError::Missing)?;
                 let running = timer.state().map_err(OpenError::Failed)?.status == PomodoroStatus::Running;
@@ -490,6 +498,17 @@ mod tests {
         assert_eq!(StoredLayer::new(&actions, 1).entries, k.models["ajazz-ak980-pro"].base.entries);
     }
 
+    /// Every code, as either family of keyboards keeps it.
+    #[test]
+    fn both_families_keep_every_code() {
+        for slot in 0..SLOTS {
+            let action = KeyAction::Consumer(code_of(slot).unwrap());
+            assert_eq!(KeyAction::decode(action.encode().unwrap()), Some(action));
+            let entry = kb_protocol::aa::keymap::encode(action).unwrap();
+            assert_eq!(kb_protocol::aa::keymap::decode(entry), kb_protocol::aa::keymap::Binding::Action(action));
+        }
+    }
+
     #[test]
     fn a_key_is_named_by_its_cap() {
         let mut k = keymaps();
@@ -539,6 +558,7 @@ mod tests {
     fn another_computers_files_are_not_looked_for() {
         let path = |p: &str| ActionJob::Path { path: p.into(), folder: false };
         assert!(!gone(&path(r"\\server\share\x.pdf")));
+        assert!(!gone(&path("//server/share/x.pdf")));
         assert!(gone(&path(r"C:\no such folder here\x.pdf")));
         assert!(!gone(&ActionJob::Focus));
     }

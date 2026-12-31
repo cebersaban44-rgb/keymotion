@@ -986,6 +986,26 @@ mod tests {
         assert_eq!(b, with_actions());
     }
 
+    /// Made by this version on a computer with no action, for a keyboard
+    /// another one had set up: the section is there and empty, so the codes
+    /// mean nothing and go. (1.4.2's file has no section, and keeps them.)
+    #[test]
+    fn codes_without_an_action_go_when_the_file_can_say_so() {
+        let mut b = with_actions();
+        b.actions = Some(crate::actions::book::Book::default().backup());
+        let bytes = b.encode().unwrap();
+        assert!(std::str::from_utf8(&bytes).unwrap().contains(r#""actions""#));
+        let (pending, summary) = check(parse(&bytes).unwrap(), &|_| false).unwrap();
+        assert!(!summary.sections.iter().any(|i| i.section == BackupSection::Actions), "nothing to choose");
+        let mut b = pending.backup;
+        let theirs = b.actions.take().expect("the section is kept for the keys");
+        let slots = crate::actions::book::Book::default().same_as(&theirs).slots;
+        assert_eq!(follow_actions(&mut b, &slots, true, true), 4, "two keys in the keymap, two in the profile");
+        let keys = &b.keymaps.unwrap().models[MODEL].base.entries;
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys["33"], "03e90000");
+    }
+
     /// The backup of 1.4.3 in 1.4.2 and the other way round.
     #[test]
     fn earlier_versions_open_it_and_theirs_open_here() {

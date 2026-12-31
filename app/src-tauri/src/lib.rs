@@ -1736,7 +1736,19 @@ async fn sim_action_press(actions: Actions<'_>, slot: u8) -> Result<ActionOutcom
     if !simulated() {
         return Err("only in the keyboard simulator".into());
     }
-    with_actions(actions, move |a| a.pressed(slot).ok_or_else(|| actions::book::ERR_UNKNOWN.to_string())).await
+    let at = std::time::Instant::now();
+    with_actions(actions, move |a| a.pressed(slot, at).ok_or_else(|| actions::book::ERR_UNKNOWN.to_string())).await
+}
+
+/// The keyboard simulator only: the kinds of raw reports Windows gives this
+/// process (HID usage page and usage). The end-to-end run looks that the
+/// keys that type are not among them.
+#[tauri::command]
+fn sim_raw_reports() -> Result<Vec<(u16, u16)>, String> {
+    if !simulated() {
+        return Err("only in the keyboard simulator".into());
+    }
+    Ok(kb_winsys::action_keys::registered())
 }
 
 /// Keyboard clock sync state (`clock-changed` events report updates).
@@ -2671,6 +2683,10 @@ pub fn run() {
     }
 
     tauri::Builder::default()
+        // The window library would ask Windows for the raw reports of mice
+        // and keyboards while the window is in front. Nothing here uses
+        // them, and the app promises not to see what is typed.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         // One app at a time: two would send commands to the keyboard at
         // once. A second launch brings the open window forward instead,
         // unless Windows started it (it stays in the tray) or keymotion-cli
@@ -2907,6 +2923,7 @@ pub fn run() {
             write_keyboard_settings,
             sim_radio,
             sim_action_press,
+            sim_raw_reports,
             actions_state,
             actions_save,
             actions_set_on,

@@ -14,6 +14,12 @@
 //! `tests/typing_is_not_read.rs` keeps the whole source to that; a change
 //! that needs more changes the promise first.
 //!
+//! The window library underneath (tao) asks for the raw reports of mice and
+//! keyboards by itself, while its window is in front; the app switches that
+//! off when it starts (`DeviceEventFilter::Always` in the app's `lib.rs`).
+//! [`registered`] says what the process is given at run time, and the tests
+//! look at it.
+//!
 //! Of what does come, only the codes above leave this module: every other
 //! media key, and every keyboard that is not one of ours, is dropped where
 //! it is read. Nothing is stored or logged. The listener exists only while
@@ -23,7 +29,8 @@
 
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::SyncSender;
+use std::time::Instant;
 
 /// The one collection asked for: HID usage page and usage of the media keys
 /// ("consumer control").
@@ -52,6 +59,17 @@ pub fn slot_of(code: u16) -> Option<u8> {
 pub struct Press {
     pub slot: u8,
     pub down: bool,
+    /// When Windows gave it, not when someone gets to it.
+    pub at: Instant,
+}
+
+/// A slot, and whether its key went down or up.
+type Change = (u8, bool);
+
+/// The kinds of raw reports this process is given now: HID usage page and
+/// usage, `(0x01, 0x06)` being the keys that type.
+pub fn registered() -> Vec<(u16, u16)> {
+    sys::registered()
 }
 
 /// Which slots are held down on each device, from the codes of its reports:
@@ -61,23 +79,20 @@ pub struct Press {
 struct Held(HashMap<usize, u32>);
 
 impl Held {
-    fn report(&mut self, device: usize, codes: &[u16]) -> Vec<Press> {
+    fn report(&mut self, device: usize, codes: &[u16]) -> Vec<Change> {
         let now = codes.iter().filter_map(|&c| slot_of(c)).fold(0u32, |bits, slot| bits | 1 << slot);
         let before = self.0.insert(device, now).unwrap_or(0);
         changes(before, now)
     }
 
     /// The device is gone: what it held is let go.
-    fn gone(&mut self, device: usize) -> Vec<Press> {
+    fn gone(&mut self, device: usize) -> Vec<Change> {
         changes(self.0.remove(&device).unwrap_or(0), 0)
     }
 }
 
-fn changes(before: u32, now: u32) -> Vec<Press> {
-    (0..SLOTS)
-        .filter(|slot| (before ^ now) & (1 << slot) != 0)
-        .map(|slot| Press { slot, down: now & (1 << slot) != 0 })
-        .collect()
+fn changes(before: u32, now: u32) -> Vec<Change> {
+    (0..SLOTS).filter(|slot| (before ^ now) & (1 << slot) != 0).map(|slot| (slot, now & (1 << slot) != 0)).collect()
 }
 
 /// The vendor and product id in a device's path, over USB (`VID_0C45&PID_…`)
@@ -100,8 +115,9 @@ pub struct Listener {
 
 impl Listener {
     /// Send the presses of keyboards `ours` says are ours (vendor and
-    /// product id) to `tx`.
-    pub fn start(ours: fn(u16, u16) -> bool, tx: Sender<Press>) -> Result<Self, String> {
+    /// product id) to `tx`. With `tx` full they are dropped: nobody waits
+    /// for what a stuck key says next.
+    pub fn start(ours: fn(u16, u16) -> bool, tx: SyncSender<Press>) -> Result<Self, String> {
         let (window, thread) = sys::start(ours, tx)?;
         Ok(Self { window, thread: Some(thread) })
     }
@@ -122,17 +138,18 @@ mod sys {
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::ffi::c_void;
-    use std::sync::mpsc::{self, Sender};
+    use std::sync::mpsc::{self, SyncSender};
     use std::thread::JoinHandle;
+    use std::time::Instant;
     use windows::core::w;
     use windows::Win32::Devices::HumanInterfaceDevice::{
         HidP_GetUsages, HidP_Input, HIDP_STATUS_SUCCESS, PHIDP_PREPARSED_DATA,
     };
     use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::Input::{
-        GetRawInputData, GetRawInputDeviceInfoW, RegisterRawInputDevices, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE,
-        RAWINPUTDEVICE_FLAGS, RAWINPUTHEADER, RIDEV_DEVNOTIFY, RIDEV_INPUTSINK, RIDEV_REMOVE, RIDI_DEVICENAME,
-        RIDI_PREPARSEDDATA, RID_INPUT, RIM_TYPEHID,
+        GetRawInputData, GetRawInputDeviceInfoW, GetRegisteredRawInputDevices, RegisterRawInputDevices, HRAWINPUT,
+        RAWINPUT, RAWINPUTDEVICE, RAWINPUTDEVICE_FLAGS, RAWINPUTHEADER, RIDEV_DEVNOTIFY, RIDEV_INPUTSINK, RIDEV_REMOVE,
+        RIDI_DEVICENAME, RIDI_PREPARSEDDATA, RID_INPUT, RIM_TYPEHID,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, PostMessageW, PostQuitMessage, RegisterClassW,
@@ -142,11 +159,33 @@ mod sys {
 
     struct State {
         ours: fn(u16, u16) -> bool,
-        tx: Sender<Press>,
+        tx: SyncSender<Press>,
         /// Windows' reading of each keyboard's report layout, by handle;
         /// `None`: not one of ours.
         devices: HashMap<usize, Option<Vec<u64>>>,
         held: Held,
+    }
+
+    fn send(tx: &SyncSender<Press>, changes: Vec<super::Change>) {
+        let at = Instant::now();
+        for (slot, down) in changes {
+            let _ = tx.try_send(Press { slot, down, at });
+        }
+    }
+
+    pub fn registered() -> Vec<(u16, u16)> {
+        let one = size_of::<RAWINPUTDEVICE>() as u32;
+        let mut count = 0u32;
+        // SAFETY: a count query (no buffer).
+        unsafe { GetRegisteredRawInputDevices(None, &mut count, one) };
+        let mut list = vec![RAWINPUTDEVICE::default(); count as usize];
+        if list.is_empty() {
+            return Vec::new();
+        }
+        // SAFETY: `list` holds `count` entries of the size given.
+        let got = unsafe { GetRegisteredRawInputDevices(Some(list.as_mut_ptr()), &mut count, one) };
+        let got = if got == u32::MAX { 0 } else { got as usize };
+        list.iter().take(got).map(|d| (d.usUsagePage, d.usUsage)).collect()
     }
 
     thread_local! {
@@ -155,7 +194,7 @@ mod sys {
 
     /// Ask for (`RIDEV_INPUTSINK`: also while another program is in front)
     /// or give back the media keys' reports. The only registration in the
-    /// app, and the only collection in it.
+    /// app's own code, and the only collection in it.
     fn register(flags: RAWINPUTDEVICE_FLAGS, target: HWND) -> windows::core::Result<()> {
         let (page, usage) = MEDIA_KEYS;
         let media = RAWINPUTDEVICE { usUsagePage: page, usUsage: usage, dwFlags: flags, hwndTarget: target };
@@ -163,7 +202,7 @@ mod sys {
         unsafe { RegisterRawInputDevices(&[media], size_of::<RAWINPUTDEVICE>() as u32) }
     }
 
-    pub fn start(ours: fn(u16, u16) -> bool, tx: Sender<Press>) -> Result<(isize, JoinHandle<()>), String> {
+    pub fn start(ours: fn(u16, u16) -> bool, tx: SyncSender<Press>) -> Result<(isize, JoinHandle<()>), String> {
         let (ready_tx, ready) = mpsc::channel::<Result<isize, String>>();
         let thread = std::thread::Builder::new()
             .name("action-keys".into())
@@ -246,9 +285,7 @@ mod sys {
                     if let Some(s) = s {
                         // Windows may give the handle to another device.
                         s.devices.remove(&device);
-                        for press in s.held.gone(device) {
-                            let _ = s.tx.send(press);
-                        }
+                        send(&s.tx, s.held.gone(device));
                     }
                 });
             }
@@ -354,9 +391,7 @@ mod sys {
                 // A report Windows does not read as media keys (another
                 // report of the same collection) says nothing about them.
                 let Some(codes) = codes(layout, report) else { continue };
-                for press in s.held.report(device, &codes) {
-                    let _ = s.tx.send(press);
-                }
+                send(&s.tx, s.held.report(device, &codes));
             }
         });
     }
@@ -365,10 +400,14 @@ mod sys {
 #[cfg(not(windows))]
 mod sys {
     use super::Press;
-    use std::sync::mpsc::Sender;
+    use std::sync::mpsc::SyncSender;
     use std::thread::JoinHandle;
 
-    pub fn start(_ours: fn(u16, u16) -> bool, _tx: Sender<Press>) -> Result<(isize, JoinHandle<()>), String> {
+    pub fn registered() -> Vec<(u16, u16)> {
+        Vec::new()
+    }
+
+    pub fn start(_ours: fn(u16, u16) -> bool, _tx: SyncSender<Press>) -> Result<(isize, JoinHandle<()>), String> {
         Err("only available on Windows".into())
     }
 
@@ -379,12 +418,12 @@ mod sys {
 mod tests {
     use super::*;
 
-    fn down(slot: u8) -> Press {
-        Press { slot, down: true }
+    fn down(slot: u8) -> Change {
+        (slot, true)
     }
 
-    fn up(slot: u8) -> Press {
-        Press { slot, down: false }
+    fn up(slot: u8) -> Change {
+        (slot, false)
     }
 
     #[test]
@@ -444,14 +483,18 @@ mod tests {
     }
 
     /// The real thing on the test computer: it starts, stops, and starts
-    /// again. No key is pressed.
+    /// again, and what Windows gives the process meanwhile is the media
+    /// keys' reports alone. No key is pressed.
     #[cfg(windows)]
     #[test]
-    fn it_starts_and_stops() {
+    fn it_starts_and_stops_and_hears_nothing_else() {
+        assert_eq!(registered(), []);
         for _ in 0..2 {
-            let (tx, rx) = std::sync::mpsc::channel();
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
             let listener = Listener::start(|_, _| true, tx).unwrap();
+            assert_eq!(registered(), [MEDIA_KEYS]);
             drop(listener);
+            assert_eq!(registered(), [], "given back");
             assert!(rx.recv().is_err(), "the thread is gone, and its sender with it");
         }
     }

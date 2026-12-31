@@ -83,7 +83,7 @@ pub fn neutral_dir() -> std::path::PathBuf {
     root.map_or_else(|| std::path::PathBuf::from(r"C:\Windows"), std::path::PathBuf::from)
 }
 
-fn web_address(url: &str) -> bool {
+pub(crate) fn web_address(url: &str) -> bool {
     (url.starts_with("https://") || url.starts_with("http://")) && !url.chars().any(char::is_whitespace)
 }
 

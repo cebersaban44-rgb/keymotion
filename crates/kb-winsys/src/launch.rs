@@ -7,14 +7,19 @@
 //!   ([`blocked_type`]), whatever the file chooser or an imported backup
 //!   says; looked at again each time, right before opening.
 //! * Always the plain "open" verb: never as administrator. A program that
-//!   needs it asks by itself, in Windows' own window. Should Keymotion
-//!   itself run as administrator, Explorer opens it instead, so the program
-//!   does not inherit that.
+//!   needs it asks by itself, in Windows' own window.
+//! * What is opened is Explorer's child, not Keymotion's, where that makes a
+//!   difference (`for_explorer`): Keymotion run as administrator would hand
+//!   that on, and what the Store copy starts may be kept inside its package,
+//!   files and all. Microsoft's documents say that such a child runs outside
+//!   (UpdateProcThreadAttribute, "desktop app policy"), but a packaged app's
+//!   children were seen inside (`crate::package::identity`): this way it
+//!   does not matter who is right.
 //! * Start menu programs are kept by the id Windows gives them, not by a
 //!   path: a path with a version in it (`app-1.0.9165`) is gone after the
 //!   program's next update. Only an id on today's list is opened.
 
-use std::path::{Component, Path, Prefix};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 /// A program in the Start menu's list of all apps.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,15 +46,24 @@ pub enum OpenError {
 /// Windows' settings, or point at another file: all Windows runs or follows
 /// on a double click, `.exe` alone left out (a program is what a key is
 /// for). Shortcuts are here too: the file chooser gives the file they name.
+/// What this computer runs besides (`PATHEXT`) and what Windows itself
+/// calls dangerous (`AssocIsDangerous`) are blocked as well.
 #[rustfmt::skip]
-const BLOCKED: [&str; 67] = [
-    "appinstaller", "application", "appref-ms", "appx", "appxbundle", "bat", "chm", "cmd", "com", "cpl", "diagcab",
-    "diagcfg", "dll", "gadget", "hlp", "hta", "img", "inf", "ins", "iso", "isp", "jar", "jnlp", "js", "jse",
-    "library-ms", "lnk", "mht", "mhtml", "mmc", "msc", "msh", "msh1", "msh2", "msi", "msix", "msixbundle", "msp",
-    "mst", "msu", "ocx", "pif", "ps1", "ps1xml", "ps2", "psc1", "psd1", "psm1", "py", "pyw", "reg", "scf", "scr",
-    "sct", "search-ms", "settingcontent-ms", "shb", "shs", "url", "vbe", "vbs", "vhd", "vhdx", "wsc", "wsf", "wsh",
-    "xbap",
+const BLOCKED: [&str; 83] = [
+    "ahk", "appinstaller", "application", "appref-ms", "appx", "appxbundle", "bat", "chm", "cmd", "com", "cpl",
+    "deskthemepack", "diagcab", "diagcfg", "diagpkg", "dll", "gadget", "hlp", "hta", "img", "inf", "ins", "iso",
+    "isp", "jar", "jnlp", "js", "jse", "library-ms", "lnk", "mht", "mhtml", "mmc", "msc", "msh", "msh1", "msh2",
+    "msi", "msix", "msixbundle", "msp", "mst", "msu", "ocx", "pif", "ppkg", "ps1", "ps1xml", "ps2", "psc1", "psd1",
+    "psm1", "py", "pyc", "pyw", "pyz", "pyzw", "rdp", "reg", "scf", "scr", "sct", "search-ms", "searchconnector-ms",
+    "settingcontent-ms", "sh", "shb", "shs", "theme", "themepack", "url", "vbe", "vbs", "vhd", "vhdx", "vsto",
+    "website", "wsb", "wsc", "wsf", "wsh", "xbap", "xll",
 ];
+
+/// This computer runs files with this ending by their name alone.
+fn runs_by_name(ending: &str) -> bool {
+    std::env::var("PATHEXT")
+        .is_ok_and(|all| all.split(';').any(|e| e.trim().trim_start_matches('.').eq_ignore_ascii_case(ending)))
+}
 
 /// The ending of a file a key may not open (`.bat`), as Windows would read
 /// the name: dots and spaces at the end do not count, and what follows a
@@ -65,30 +79,56 @@ pub fn blocked_type(path: &Path) -> Option<String> {
         return Some(String::new());
     };
     let ending = ending.to_lowercase();
-    BLOCKED.contains(&ending.as_str()).then(|| format!(".{ending}"))
+    let blocked = BLOCKED.contains(&ending.as_str()) || runs_by_name(&ending) || sys::dangerous(&ending);
+    (ending != "exe" && blocked).then(|| format!(".{ending}"))
 }
 
-/// A whole path as a person's file chooser gives it: on a drive
-/// (`C:\…`) or a shared folder (`\\server\share\…`), without `..` and
-/// without Windows' special forms (`\\?\`, `\\.\`).
-pub fn plain_path(path: &Path) -> bool {
-    let text = path.to_string_lossy();
+/// `path` as a person's file chooser gives it, `None` for anything else: a
+/// whole path on a drive (`C:\…`) or a shared folder (`\\server\share\…`),
+/// without `..` and without Windows' special forms (`\\?\`, `\\.\`).
+/// Windows takes `/` for `\`, so `//?/C:/x` is such a form as well.
+pub fn plain_path(path: &Path) -> Option<PathBuf> {
+    let text = path.to_str()?.replace('/', r"\");
     if text.chars().any(|c| c.is_control() || c == '"') {
-        return false;
+        return None;
     }
+    let path = PathBuf::from(text);
     let mut parts = path.components();
     let on_a_drive = match parts.next() {
-        Some(Component::Prefix(p)) => matches!(p.kind(), Prefix::Disk(_) | Prefix::UNC(..)),
+        Some(Component::Prefix(p)) => match p.kind() {
+            Prefix::Disk(_) => true,
+            Prefix::UNC(server, share) => !share.is_empty() && !["?", "."].iter().any(|s| server == *s),
+            _ => false,
+        },
         _ => false,
     };
-    on_a_drive && path.is_absolute() && !parts.any(|c| c == Component::ParentDir)
+    (on_a_drive && path.is_absolute() && !parts.any(|c| c == Component::ParentDir)).then_some(path)
+}
+
+/// `path` leads to another computer: a shared folder, or a drive letter
+/// that stands for one. Found out without asking it, which could take half
+/// a minute and tells it who asks.
+pub fn on_another_computer(path: &Path) -> bool {
+    use crate::local::{drive, Drive};
+    let Some(Component::Prefix(p)) = path.components().next() else { return false };
+    match p.kind() {
+        Prefix::Disk(letter) => match drive(letter as char) {
+            Drive::Remote => true,
+            // `subst`: the letter of the folder's own drive says it.
+            Drive::Folder(folder) => {
+                !folder.as_bytes()[0].eq_ignore_ascii_case(&letter) && on_another_computer(Path::new(&folder))
+            }
+            Drive::Local | Drive::Missing => false,
+        },
+        _ => true,
+    }
 }
 
 /// Open the file or folder at `path` with the program Windows has for it.
 pub fn open_path(path: &Path) -> Result<(), OpenError> {
-    if !plain_path(path) {
+    let Some(path) = &plain_path(path) else {
         return Err(OpenError::Failed("not a whole path".into()));
-    }
+    };
     let meta = std::fs::metadata(path).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => OpenError::Missing,
         _ => OpenError::Failed(e.to_string()),
@@ -102,6 +142,15 @@ pub fn open_path(path: &Path) -> Result<(), OpenError> {
         Some(ending) => Err(OpenError::Blocked(ending)),
         None => sys::open(path, path.parent()),
     }
+}
+
+/// Open a web page in the user's browser ([`crate::shell::open_url`]'s
+/// rules for the address).
+pub fn open_web(url: &str) -> Result<(), OpenError> {
+    if !crate::shell::web_address(url) {
+        return Err(OpenError::Failed("only web pages are opened".into()));
+    }
+    sys::open(Path::new(url), None)
 }
 
 /// Every program in the Start menu's list, by name. Asks the shell: takes
@@ -136,20 +185,32 @@ pub fn open_app(id: &str, among: &[App]) -> Result<(), OpenError> {
 mod sys {
     use super::{App, OpenError};
     use std::path::Path;
-    use windows::core::{w, HSTRING, PCWSTR, PWSTR};
+    use windows::core::{w, Interface, BSTR, HSTRING, PCWSTR, PWSTR};
     use windows::Win32::Foundation::{
         CloseHandle, ERROR_CANCELLED, ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HANDLE,
     };
     use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
     use windows::Win32::System::Com::{
-        CoInitializeEx, CoTaskMemFree, CoUninitialize, IBindCtx, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IBindCtx, IDispatch, IServiceProvider,
+        CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
     };
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Shell::{
-        BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName, ShellExecuteExW, SEE_MASK_FLAG_NO_UI,
-        SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+        AssocIsDangerous, BHID_EnumItems, IEnumShellItems, IShellBrowser, IShellDispatch2, IShellFolderViewDual,
+        IShellItem, IShellWindows, SHCreateItemFromParsingName, SID_STopLevelBrowser, ShellExecuteExW, ShellWindows,
+        SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SIGDN, SIGDN_NORMALDISPLAY,
+        SIGDN_PARENTRELATIVEPARSING, SVGIO_BACKGROUND, SWC_DESKTOP, SWFO_NEEDDISPATCH,
     };
-    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY, SW_SHOWNORMAL};
+
+    /// Windows calls files with this ending dangerous: it asks before it
+    /// opens one from the internet.
+    pub fn dangerous(ending: &str) -> bool {
+        let ending = HSTRING::from(format!(".{ending}"));
+        // SAFETY: a NUL-terminated string that outlives the call.
+        unsafe { AssocIsDangerous(&ending) }.as_bool()
+    }
 
     /// COM for the calling thread, given back when dropped.
     struct Com(bool);
@@ -193,15 +254,46 @@ mod sys {
         }
     }
 
-    pub fn open(what: &Path, folder: Option<&Path>) -> Result<(), OpenError> {
-        if elevated() {
-            let explorer = crate::shell::neutral_dir().join("explorer.exe");
-            // A separator before the closing quote would swallow it.
-            let what = what.to_string_lossy();
-            let what = what.trim_end_matches('\\');
-            return crate::shell::run_alone(&explorer, what, std::time::Duration::ZERO).map_err(OpenError::Failed);
+    /// Have Explorer open it, as if the user had clicked it on the desktop:
+    /// with the user's own rights, outside every package. Explorer says
+    /// nothing about what became of it.
+    fn for_explorer(what: &str, folder: Option<&str>) -> windows::core::Result<()> {
+        // SAFETY: COM objects of Explorer, used on this thread only (COM
+        // runs on it) and released when dropped; every VARIANT outlives its
+        // call, and an empty one stands for "none", the arguments too.
+        unsafe {
+            let shells: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER)?;
+            let (desktop, none) = (VARIANT::from(0i32), VARIANT::default());
+            let mut hwnd = 0i32;
+            let desktop = shells.FindWindowSW(&desktop, &none, SWC_DESKTOP, &mut hwnd, SWFO_NEEDDISPATCH)?;
+            let browser: IShellBrowser = desktop.cast::<IServiceProvider>()?.QueryService(&SID_STopLevelBrowser)?;
+            let background: IDispatch = browser.QueryActiveShellView()?.GetItemObject(SVGIO_BACKGROUND)?;
+            let shell: IShellDispatch2 = background.cast::<IShellFolderViewDual>()?.Application()?.cast()?;
+            // The new window may come to the front, if this process may.
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+            let folder = folder.map(VARIANT::from).unwrap_or_default();
+            shell.ShellExecute(
+                &BSTR::from(what),
+                &none,
+                &folder,
+                &VARIANT::from("open"),
+                &VARIANT::from(SW_SHOWNORMAL.0),
+            )
         }
+    }
+
+    pub fn open(what: &Path, folder: Option<&Path>) -> Result<(), OpenError> {
         let _com = Com::new();
+        let elevated = elevated();
+        if elevated || crate::package::current().is_some() {
+            let folder = folder.map(|f| f.to_string_lossy());
+            match for_explorer(&what.to_string_lossy(), folder.as_deref()) {
+                Ok(()) => return Ok(()),
+                // Never with administrator rights instead.
+                Err(e) if elevated => return Err(OpenError::Failed(format!("Explorer: {}", e.message()))),
+                Err(e) => tracing::warn!("opened without Explorer: {}", e.message()),
+            }
+        }
         let file = HSTRING::from(what.as_os_str());
         let folder = folder.map(|f| HSTRING::from(f.as_os_str()));
         let mut info = SHELLEXECUTEINFOW {
@@ -274,6 +366,10 @@ mod sys {
         Err(OpenError::Failed("only available on Windows".into()))
     }
 
+    pub fn dangerous(_ending: &str) -> bool {
+        false
+    }
+
     pub fn apps() -> Result<Vec<App>, String> {
         Err("only available on Windows".into())
     }
@@ -308,6 +404,22 @@ mod tests {
             "a.jar",
             "a.lnk",
             "a.url",
+            "a.pyz",
+            "a.pyzw",
+            "a.pyc",
+            "a.xll",
+            "a.vsto",
+            "a.diagpkg",
+            "a.ppkg",
+            "a.theme",
+            "a.themepack",
+            "a.deskthemepack",
+            "a.website",
+            "a.searchconnector-ms",
+            "a.rdp",
+            "a.sh",
+            "a.ahk",
+            "a.wsb",
             "photo.jpg.bat",
         ] {
             let ending = blocked_type(&Path::new(r"C:\x").join(name)).expect(name);
@@ -326,6 +438,20 @@ mod tests {
         }
     }
 
+    /// Not on the list above, but this computer or Windows says so.
+    #[test]
+    fn what_windows_runs_or_calls_dangerous_is_blocked() {
+        let all = std::env::var("PATHEXT").unwrap();
+        for ending in all.split(';').filter(|e| !e.is_empty() && !e.eq_ignore_ascii_case(".exe")) {
+            assert!(blocked_type(Path::new(&format!(r"C:\x\a{ending}"))).is_some(), "{ending}");
+        }
+        assert!(sys::dangerous("exe") && sys::dangerous("vbs") && !sys::dangerous("txt"));
+        // Windows' own list has it, ours does not.
+        assert!(!BLOCKED.contains(&"crt"));
+        assert_eq!(blocked_type(Path::new(r"C:\x\a.crt")).as_deref(), Some(".crt"));
+        assert_eq!(blocked_type(Path::new(r"C:\x\a.exe")), None, "a program is what a key is for");
+    }
+
     #[test]
     fn the_list_of_blocked_types_is_in_order() {
         assert!(BLOCKED.windows(2).all(|w| w[0] < w[1]), "sorted, nothing twice");
@@ -336,8 +462,13 @@ mod tests {
     fn only_whole_plain_paths_are_opened() {
         for good in [r"C:\Program Files\A B\x.exe", r"D:\", r"\\nas\share\a.pdf", r"C:\ğüşİ\Привет 你好.txt"]
         {
-            assert!(plain_path(Path::new(good)), "{good}");
+            assert_eq!(plain_path(Path::new(good)).as_deref(), Some(Path::new(good)), "{good}");
         }
+        for (written, plain) in [("C:/a/b.pdf", r"C:\a\b.pdf"), ("//server/share", r"\\server\share")] {
+            assert_eq!(plain_path(Path::new(written)).unwrap().to_str(), Some(plain));
+        }
+        assert!(on_another_computer(&plain_path(Path::new("//server/share/x.pdf")).unwrap()));
+        assert!(!on_another_computer(&std::env::temp_dir()));
         for bad in [
             "",
             "x.exe",
@@ -347,12 +478,18 @@ mod tests {
             r"C:\a\..\b.exe",
             r"\\?\C:\x.exe",
             r"\\.\PhysicalDrive0",
+            "//?/C:/x",
+            "//?/C:/x.exe",
+            "//./PhysicalDrive0",
+            r"\\?/C:\x.exe",
+            r"\??\C:\x.exe",
+            "//server",
             "C:\\a\" b.exe",
             "C:\\a\nb.exe",
             "https://x.y/",
             "shell:AppsFolder",
         ] {
-            assert!(!plain_path(Path::new(bad)), "{bad:?}");
+            assert_eq!(plain_path(Path::new(bad)), None, "{bad:?}");
         }
         assert!(matches!(open_path(Path::new("calc.exe")), Err(OpenError::Failed(_))));
     }

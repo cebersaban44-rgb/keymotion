@@ -62,8 +62,10 @@ fn no_look_at_the_keys_that_type() {
     assert_eq!(kb_winsys::held::Modifier::ALL.len(), 8);
 }
 
-/// Raw reports: one registration, in one file, of one collection, the media
-/// keys'.
+/// Raw reports: one registration in our own code, in one file, of one
+/// collection, the media keys'. The window library's own one, of mice and
+/// keyboards while the window is in front, is switched off when the app
+/// starts (the end-to-end run asks Windows what the app is given).
 #[test]
 fn only_the_media_keys_reports_are_asked_for() {
     let all = sources();
@@ -77,6 +79,9 @@ fn only_the_media_keys_reports_are_asked_for() {
     assert_eq!(text.matches("RegisterRawInputDevices(").count(), 1, "and asked for in one place");
     assert!(text.contains("let (page, usage) = MEDIA_KEYS;"), "from the constant this test looks at");
     assert!(!text.contains("RIM_TYPEKEYBOARD"), "a keyboard's report is never opened");
+    let (_, app) = all.iter().find(|(name, _)| name == "app/src-tauri/src/lib.rs").unwrap();
+    assert_eq!(app.matches(".device_event_filter(tauri::DeviceEventFilter::Always)").count(), 1);
+    assert_eq!(files_with(&all, "device_event_filter("), ["app/src-tauri/src/lib.rs"]);
 }
 
 /// What a key opens never runs as administrator, and never through a

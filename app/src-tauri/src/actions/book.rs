@@ -104,12 +104,14 @@ impl ActionJob {
     /// (`\\server\…`) and come from someone else's file.
     pub fn checked(self) -> Result<Self, String> {
         match self {
-            Self::App { id } if id.trim().is_empty() || id.chars().count() > 512 => Err(ERR_UNKNOWN.into()),
+            Self::App { id } if id.trim().is_empty() || id.chars().count() > 512 || hides_something(&id) => {
+                Err(ERR_UNKNOWN.into())
+            }
             Self::Web { url } => Ok(Self::Web { url: web_address(&url).ok_or(ERR_WEB)? }),
             Self::Path { path, folder } => {
-                if path.chars().count() > PATH_MAX || !launch::plain_path(Path::new(&path)) {
-                    return Err(ERR_PATH.into());
-                }
+                let plain = Some(path).filter(|p| p.chars().count() <= PATH_MAX && !hides_something(p));
+                let plain = plain.and_then(|p| launch::plain_path(Path::new(&p))?.into_os_string().into_string().ok());
+                let path = plain.ok_or(ERR_PATH)?;
                 // A folder may be named anything (`next.js`). What it says
                 // to be is looked at again when it is opened.
                 match launch::blocked_type(Path::new(&path)).filter(|_| !folder) {
@@ -124,8 +126,8 @@ impl ActionJob {
     /// What the user just chose, with a look at whether it is a folder.
     fn chosen(self) -> Result<Self, String> {
         match self {
-            Self::Path { path, .. } if launch::plain_path(Path::new(&path)) => {
-                let folder = Path::new(&path).is_dir();
+            Self::Path { path, .. } => {
+                let folder = launch::plain_path(Path::new(&path)).is_some_and(|p| p.is_dir());
                 Self::Path { path, folder }.checked()
             }
             job => job.checked(),
@@ -133,11 +135,27 @@ impl ActionJob {
     }
 }
 
+/// `text` has characters that do not show or turn the reading direction
+/// round: `gpj.exe` can be made to look like `exe.jpg`. Nothing a user
+/// chooses needs them, and someone else's file must not have them.
+fn hides_something(text: &str) -> bool {
+    text.chars().any(is_hidden)
+}
+
+fn is_hidden(c: char) -> bool {
+    matches!(c,
+        '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
+        | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+        | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FEFF}' | '\u{FFA0}' | '\u{FFF0}'..='\u{FFFB}'
+        | '\u{E0000}'..='\u{E0FFF}')
+}
+
 /// `text` as a web address: `youtube.com` gets its `https://`. Only
 /// `http(s)`, with a host that has a dot, no name or password in it.
 pub fn web_address(text: &str) -> Option<String> {
     let text = text.trim();
-    if text.chars().count() > URL_MAX || text.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"') {
+    let odd = |c: char| c.is_whitespace() || c.is_control() || c == '"' || is_hidden(c);
+    if text.chars().count() > URL_MAX || text.chars().any(odd) {
         return None;
     }
     let (scheme, rest) = match text.split_once("://") {
@@ -168,14 +186,14 @@ pub struct Action {
 impl Action {
     /// As it may be kept; `None` for what no version writes.
     fn checked(self) -> Option<Self> {
-        let name = clean_name(&self.name)?;
+        let name = clean_name(&self.name).filter(|_| !hides_something(&self.name))?;
         (self.slot < SLOTS).then_some(())?;
         Some(Self { name, job: self.job.checked().ok()?, ..self })
     }
 }
 
 pub fn clean_name(name: &str) -> Option<String> {
-    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let name: String = name.chars().filter(|c| !c.is_control() && !is_hidden(*c)).collect();
     let name: String = name.trim().chars().take(NAME_MAX).collect();
     (!name.is_empty()).then_some(name)
 }
@@ -206,6 +224,13 @@ impl Entry {
             Self::Other(v) => v.clone(),
         }
     }
+}
+
+/// One of the slots, by chance.
+fn any_slot() -> u8 {
+    use std::hash::{BuildHasher, Hasher};
+    let n = std::collections::hash_map::RandomState::new().build_hasher().finish();
+    (n % u64::from(SLOTS)) as u8
 }
 
 /// The actions in a backup file, as they are kept here.
@@ -249,9 +274,12 @@ impl ActionsBackup {
 }
 
 impl Book {
+    /// Without a file of its own yet a computer starts at a slot of its
+    /// own: on a keyboard that goes between two of them, the key one has set
+    /// up should not mean something else on the other.
     pub fn load(dir: &Path) -> Self {
         let stored: Stored = settings::load(dir, FILE, VERSION).unwrap_or_default();
-        Self::from_values(stored.actions, stored.last)
+        Self::from_values(stored.actions, stored.last.or_else(|| Some(any_slot())))
     }
 
     pub fn save(&self, dir: &Path) -> io::Result<()> {
@@ -270,10 +298,6 @@ impl Book {
     /// The entries as the file and a backup have them.
     pub fn values(&self) -> Vec<Value> {
         self.entries.iter().map(Entry::value).collect()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
     }
 
     pub fn actions(&self) -> impl Iterator<Item = &Action> {
@@ -381,32 +405,52 @@ impl Book {
         all.first().and_then(|own| own.slot())
     }
 
+    /// For a backup file. With no action in it too: it says that a code in
+    /// the file's keymaps means nothing, while a file of 1.4.2 can't tell.
+    pub fn backup(&self) -> ActionsBackup {
+        ActionsBackup { actions: self.values() }
+    }
+
     /// Take over a backup's actions. One this computer has already stays as
     /// it is here. Every other comes turned off: the file may be someone
     /// else's, and each one opens something. Its slot is kept when it is
-    /// free, else it gets another. What did not come: `None` in the map.
+    /// free, else it gets another that none of them needs. A path to another
+    /// computer does not come: opening it signs in there with the user's
+    /// name. What did not come: `None` in the map.
     pub fn merge(&mut self, backup: &ActionsBackup, on_keys: &BTreeSet<u8>) -> Merged {
         let mut out = Merged::default();
+        let mut moving = Vec::new();
         for e in Self::from_values(backup.actions.clone(), None).entries {
             let Some(theirs) = e.slot() else { continue };
             if let Some(own) = self.same(&e) {
                 out.slots.insert(theirs, Some(own));
                 continue;
             }
-            // A kind this version doesn't know can't be shown or turned
-            // off, so it can't be taken from a file either.
-            let Entry::Known(a) = e else {
-                out.slots.insert(theirs, None);
+            // Until it has a place. A kind this version doesn't know can't
+            // be shown or turned off, so it can't be taken from a file.
+            out.slots.insert(theirs, None);
+            let Entry::Known(a) = e else { continue };
+            let away = matches!(&a.job, ActionJob::Path { path, .. } if launch::on_another_computer(Path::new(path)));
+            if away {
                 continue;
-            };
-            let taken = self.entries.iter().any(|own| own.slot() == Some(theirs));
-            let slot = if taken { self.free_slot(on_keys) } else { Some(theirs) };
-            if let Some(slot) = slot {
-                self.add(Action { slot, on: false, ..a });
-                self.last = Some(slot);
+            }
+            if self.entries.iter().any(|own| own.slot() == Some(theirs)) {
+                moving.push(a);
+            } else {
+                self.add(Action { on: false, ..a });
+                out.slots.insert(theirs, Some(theirs));
                 out.added += 1;
             }
-            out.slots.insert(theirs, slot);
+        }
+        // The others only now: they take no slot one of theirs has.
+        for a in moving {
+            let theirs = a.slot;
+            if let Some(slot) = self.free_slot(on_keys) {
+                self.add(Action { slot, on: false, ..a });
+                self.last = Some(slot);
+                out.slots.insert(theirs, Some(slot));
+                out.added += 1;
+            }
         }
         out
     }
@@ -538,7 +582,7 @@ mod tests {
     #[test]
     fn it_reads_back_and_keeps_what_it_cannot_read() {
         let t = Temp::new("file");
-        assert!(Book::load(&t.0).is_empty());
+        assert_eq!(Book::load(&t.0).values().len(), 0);
         let mut book = Book::default();
         book.put(None, "Spotify", ActionJob::App { id: "Spotify.App!Spotify".into() }, &none()).unwrap();
         book.set_on(0, false).unwrap();
@@ -584,6 +628,7 @@ mod tests {
             json!({ "kind": "path", "path": "C:\\tool" }),
             json!({ "kind": "path", "path": "a.exe" }),
             json!({ "kind": "path", "path": "\\\\?\\C:\\a.exe" }),
+            json!({ "kind": "path", "path": "//?/C:/a.exe" }),
             json!({ "kind": "web", "url": "file:///C:/a.exe" }),
             json!({ "kind": "web", "url": "steam://run/1" }),
             json!({ "kind": "app", "id": "" }),
@@ -643,6 +688,60 @@ mod tests {
         let again = own.clone();
         assert_eq!(own.merge(&backup, &none()).added, 0);
         assert_eq!(own, again);
+    }
+
+    /// Their 0 and 1 are taken here, their 2 is free: it keeps it, and the
+    /// two go elsewhere.
+    #[test]
+    fn a_backups_actions_keep_the_slots_they_can() {
+        let mut own = Book::default();
+        own.put(None, "A", web("a.example"), &none()).unwrap();
+        own.put(None, "B", web("b.example"), &none()).unwrap();
+        let mut theirs = Book::default();
+        for site in ["c.example", "d.example", "e.example"] {
+            theirs.put(None, site, web(site), &none()).unwrap();
+        }
+        let came = own.merge(&theirs.backup(), &none());
+        assert_eq!(came.slots, SlotMap::from([(0, Some(3)), (1, Some(4)), (2, Some(2))]));
+        assert_eq!(came.added, 3);
+        assert_eq!(own.get(2).unwrap().name, "e.example");
+    }
+
+    #[test]
+    fn a_backup_brings_nothing_of_another_computer_and_nothing_hidden() {
+        let entry = |slot: u8, name: &str, job: Value| json!({ "slot": slot, "name": name, "on": true, "way": "code", "do": job });
+        let backup = ActionsBackup {
+            actions: vec![
+                entry(0, "Share", json!({ "kind": "path", "path": "\\\\server\\share\\a.pdf" })),
+                entry(1, "Share", json!({ "kind": "path", "path": "//server/share", "folder": true })),
+                entry(2, "Photo\u{202E}gpj", json!({ "kind": "focus" })),
+                entry(3, "Photo", json!({ "kind": "path", "path": "C:\\a\u{202E}gpj.exe" })),
+                entry(4, "Spotify\u{200B}", json!({ "kind": "web", "url": "https://a.b" })),
+                entry(5, "Site", json!({ "kind": "web", "url": "https://a.b/\u{2066}x" })),
+                entry(6, "Fine", json!({ "kind": "web", "url": "https://a.b" })),
+            ],
+        };
+        let mut own = Book::default();
+        let came = own.merge(&backup, &none());
+        assert_eq!(came.added, 1);
+        assert_eq!(own.actions().map(|a| a.slot).collect::<Vec<_>>(), [6]);
+        assert!(came.slots.iter().all(|(slot, to)| to.is_some() == (*slot == 6)), "{:?}", came.slots);
+        // The user's own choice: the name loses what does not show, and a
+        // file named like that is not opened.
+        own.put(None, "Whats\u{200E}App", web("w.example"), &none()).unwrap();
+        assert!(own.actions().any(|a| a.name == "WhatsApp"));
+        let hidden = ActionJob::Path { path: "C:\\a\u{202E}gpj.exe".into(), folder: false };
+        assert_eq!(own.put(None, "x", hidden, &none()), Err(ERR_PATH.into()));
+    }
+
+    /// Two computers and one keyboard: the same first slot on both only by
+    /// chance.
+    #[test]
+    fn computers_start_at_different_slots() {
+        let t = Temp::new("start");
+        let first = || Book::load(&t.0).put(None, "Timer", ActionJob::Focus, &none()).unwrap();
+        let starts: BTreeSet<u8> = (0..64).map(|_| first()).collect();
+        assert!(starts.len() > 8 && starts.iter().all(|s| *s < SLOTS), "{starts:?}");
     }
 
     #[test]
