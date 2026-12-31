@@ -291,14 +291,15 @@ export class KeyPainter {
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.c = canvas.getContext("2d")!;
-    // The graphics driver restarted: what was painted is gone.
-    canvas.addEventListener("contextrestored", this.repaint);
+    // The graphics driver restarted: everything painted so far is gone.
+    canvas.addEventListener("contextrestored", this.again);
   }
 
   /** `u`: a key's width in CSS pixels. */
   size(g: GeometryInfo, u: number, scale: number) {
     const wide = u * scale;
-    if (u <= 0 || (g === this.g && wide === this.u)) return;
+    // Not laid out (or hidden): there is no width yet.
+    if (!(u > 0) || (g === this.g && wide === this.u)) return;
     this.g = g;
     this.u = wide;
     this.p = plan(g, wide);
@@ -352,8 +353,13 @@ export class KeyPainter {
 
   dispose() {
     this.stop();
-    this.canvas.removeEventListener("contextrestored", this.repaint);
+    this.canvas.removeEventListener("contextrestored", this.again);
   }
+
+  private readonly again = () => {
+    if (this.g) this.p = plan(this.g, this.u);
+    this.repaint();
+  };
 
   private readonly repaint = () => {
     if (this.g && this.p && this.now) paint(this.c, this.g, this.p, this.u, this.now.faces, this.now.light, this.now.down);
