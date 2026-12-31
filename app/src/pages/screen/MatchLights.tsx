@@ -10,6 +10,7 @@ import type { KeyboardInfo } from "../../bindings/KeyboardInfo";
 import { KeyboardView } from "../../components/KeyboardView";
 import { useT, type MessageKey } from "../../lib/i18n";
 import { useLighting } from "../../lib/lighting";
+import { pictureBox } from "../../lib/screenImport";
 import { extractPalette, lightDesign, type LightMatch } from "../../lib/screenPalette";
 import { useApp } from "../../lib/store";
 import { FramePlayer, loadFrames, pickThumb, useItemName } from "./common";
@@ -107,7 +108,7 @@ export function MatchLightsDialog({
         ) : (
           <>
             <div className="flex items-center gap-4">
-              {thumb && <FramePlayer frames={[thumb]} delaysMs={[100]} className="h-[68px] w-[120px] shrink-0 rounded-md bg-black" />}
+              {thumb && <FramePlayer frames={[thumb]} delaysMs={[100]} className="shrink-0 rounded-md bg-black" style={pictureBox(120, 68)} />}
               <div className="flex min-w-0 flex-col gap-1.5">
                 <span className="truncate text-[13px] font-semibold">{itemName(item)}</span>
                 <div className="flex gap-1.5" aria-label={t("sc.lm.palette")}>
@@ -148,7 +149,7 @@ export function MatchLightsDialog({
                 className="overflow-hidden rounded-lg border border-line p-4"
                 style={{ background: "linear-gradient(180deg, var(--plate), color-mix(in oklch, var(--plate) 80%, black))" }}
               >
-                <KeyboardView geometry={geometry} connection={kb.connection} colors={design} />
+                <KeyboardView geometry={geometry} connection={kb.connection} modelId={kb.modelId} colors={design} />
               </div>
             )}
 

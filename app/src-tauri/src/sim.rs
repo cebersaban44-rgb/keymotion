@@ -105,6 +105,11 @@ const MK87_KEYBOARD: &str = "sim:mk87:keyboard";
 const HE80_COMMAND: &str = "sim:he80:ff68";
 const HE80_DISPLAY: &str = "sim:he80:ff67";
 const HE80_KEYBOARD: &str = "sim:he80:keyboard";
+/// Every board's media keys and second keyboard collection.
+const MEDIA: &str = "sim:consumer";
+const BITMAP: &str = "sim:keyboard-bitmap";
+const RX_MEDIA: &str = "sim:rx980:consumer";
+const RX_BITMAP: &str = "sim:rx980:keyboard-bitmap";
 
 // Firmware 769's collections, from its "Request support" report (#154).
 const FF68: &str = "06 68 FF 09 61 A1 01 09 62 15 00 26 FF 00 75 08 95 40 81 02 09 63 15 00 26 FF 00 75 08 95 40 91 \
@@ -118,6 +123,27 @@ const V2_PRO_FF67: &str = "06 67 FF 09 61 A1 01 09 63 15 00 26 FF 00 75 08 95 40
 // The HE80's: no input reports, 4096-byte output (issue #374).
 const HE80_FF67: &str = "06 67 FF 09 61 A1 01 09 63 15 00 26 FF 00 75 08 96 00 10 91 02 09 62 15 00 26 FF 00 75 08 95 \
                          40 B1 02 C0";
+
+// The keyboard collections, from the same reports: an array of the keys held
+// down, whose codes end at 0x65 (firmware 769, #154; the MK87's report says
+// the same) or at 0xFF (the V2 PRO, #221; the HE80, #374).
+const KEYS_65: &str = "05 01 09 06 A1 01 05 07 19 E0 29 E7 15 00 25 01 75 01 95 08 81 02 75 08 95 01 81 03 19 00 29 \
+                       65 15 00 26 FF 00 75 08 95 06 81 00 05 08 19 01 29 05 15 00 25 01 75 01 95 05 91 02 75 03 95 \
+                       01 91 03 C0";
+const KEYS_FF: &str = "05 01 09 06 A1 01 05 07 19 E0 29 E7 15 00 25 01 75 01 95 08 81 02 75 08 95 01 81 03 19 00 29 \
+                       FF 15 00 26 FF 00 75 08 95 06 81 00 05 08 19 01 29 05 15 00 25 01 75 01 95 05 91 02 75 03 95 \
+                       01 91 03 C0";
+// Beside it, a bitmap (one bit per key) and the media keys, alike on every
+// board.
+const KEY_BITS: &str = "05 01 09 06 A1 01 85 01 05 07 19 00 29 77 15 00 25 01 75 01 95 78 81 02 C0";
+const MEDIA_KEYS: &str = "05 0C 09 01 A1 01 85 03 19 00 2A 3C 03 15 00 26 3C 03 75 10 95 01 81 00 C0";
+// A receiver's on `0C45:FEFE`, from an owner's report. The AK980 PRO's own
+// was measured to have the same ranges (2026-12-12).
+const RX_KEYS: &str = "05 01 09 06 A1 01 05 07 19 E0 29 E7 15 00 25 01 75 01 95 08 81 02 75 08 95 01 81 03 19 00 29 \
+                       FF 15 00 26 FF 00 75 08 95 05 81 00 05 FF 09 03 15 00 26 FF 00 75 08 95 01 81 02 05 08 19 01 \
+                       29 03 15 00 25 01 75 01 95 03 91 02 75 05 95 01 91 03 C0";
+const RX_KEY_BITS: &str = "05 01 09 06 A1 01 85 03 05 07 19 00 29 77 15 00 25 01 75 01 95 78 81 02 C0";
+const RX_MEDIA_KEYS: &str = "05 0C 09 01 A1 01 85 01 19 00 2A 3C 03 15 00 26 3C 03 75 10 95 01 81 00 C0";
 
 fn hex(s: &str) -> Vec<u8> {
     s.split_whitespace().filter_map(|b| u8::from_str_radix(b, 16).ok()).collect()
@@ -217,6 +243,14 @@ impl Board {
             Self::Ak980 | Self::Receiver | Self::Mk87 | Self::Unknown | Self::Nameless => FF67,
             Self::V2Pro => V2_PRO_FF67,
             Self::He80 => HE80_FF67,
+        }
+    }
+
+    fn keyboard_descriptor(self) -> &'static str {
+        match self {
+            Self::Ak980 | Self::Mk87 | Self::Unknown | Self::Nameless => KEYS_65,
+            Self::V2Pro | Self::He80 => KEYS_FF,
+            Self::Receiver => RX_KEYS,
         }
     }
 }
@@ -350,9 +384,10 @@ impl SimBoard {
         self.board.usb()
     }
 
-    /// Its collections, as the OS would list them: the keyboard, FF68 and
-    /// FF67, with the keyboard's name and USB ids ("AK980 PRO", `0C45:8039`
-    /// at release 0x0301; "AJAZZ AK980 V2 PRO", `0C45:8802` at 0x0129).
+    /// Its collections, as the OS would list them: the keyboard's two, its
+    /// media keys, FF68 and FF67, with the keyboard's name and USB ids
+    /// ("AK980 PRO", `0C45:8039` at release 0x0301; "AJAZZ AK980 V2 PRO",
+    /// `0C45:8802` at 0x0129).
     pub fn interfaces(&self) -> Vec<HidInterface> {
         if self.board == Board::Receiver {
             return self.receiver_interfaces();
@@ -380,7 +415,13 @@ impl SimBoard {
                 path: path.into(),
             });
         let cable = if self.radio.cable {
-            vec![(0x0001, 0x0006, keyboard), (0xFF68, 0x0061, command), (0xFF67, 0x0061, display)]
+            vec![
+                (0x0001, 0x0006, keyboard),
+                (0x000C, 0x0001, MEDIA),
+                (0x0001, 0x0006, BITMAP),
+                (0xFF68, 0x0061, command),
+                (0xFF67, 0x0061, display),
+            ]
         } else {
             Vec::new()
         };
@@ -405,11 +446,14 @@ impl SimBoard {
     }
 
     /// The receiver's collections, as Windows lists them (2026-12-12): the
-    /// keyboard, the `FFFF` collection, `FF60` (commands) and `FF59`.
+    /// keyboard's two, its media keys, the `FFFF` collection, `FF60`
+    /// (commands) and `FF59`.
     fn receiver_interfaces(&self) -> Vec<HidInterface> {
         let (product, _) = self.board.names();
         [
             (0x0001, 0x0006, RX_KEYBOARD, 0),
+            (0x000C, 0x0001, RX_MEDIA, 2),
+            (0x0001, 0x0006, RX_BITMAP, 2),
             (0xFFFF, 0x0001, RX_NOTICES, 2),
             (0xFF60, 0x0061, RX_COMMAND, 3),
             (0xFF59, 0x0061, RX_FF59, 4),
@@ -456,11 +500,19 @@ impl SimBoard {
         if self.board == Board::Receiver {
             return match path {
                 RX_COMMAND => Ok(kb_core::receiver::sim::FF60.to_vec()),
+                RX_KEYBOARD => Ok(hex(self.board.keyboard_descriptor())),
+                RX_BITMAP => Ok(hex(RX_KEY_BITS)),
+                RX_MEDIA => Ok(hex(RX_MEDIA_KEYS)),
                 _ => Err("no descriptor".into()),
             };
         }
-        let [_, command, display] = self.board.paths();
+        // The Bluetooth keyboard's have none: only their ranges were
+        // measured, never their bytes.
+        let [keyboard, command, display] = self.board.paths();
         match path {
+            p if p == keyboard => Ok(hex(self.board.keyboard_descriptor())),
+            MEDIA => Ok(hex(MEDIA_KEYS)),
+            BITMAP => Ok(hex(KEY_BITS)),
             p if p == command => Ok(hex(FF68)),
             p if p == display => Ok(hex(self.board.display_descriptor())),
             _ => Err("no descriptor".into()),
@@ -626,6 +678,20 @@ mod tests {
         let i = kb_core::aa::read_identity(&mut port).unwrap();
         assert_eq!((i.pid, i.version, i.manufacturer, i.product), (0x8047, 0x0119, 1, 18));
         assert_eq!(board.sim().state().packets.len(), 1, "nothing else was sent");
+    }
+
+    /// How far each board's key and media key codes go, as its owner's
+    /// report says.
+    #[test]
+    fn the_boards_say_how_far_their_codes_go() {
+        for (name, key) in [("aa769", 0x65), ("aa-mk87", 0x65), ("aa8802", 0xFF), ("aa-he80", 0xFF), ("rx980", 0xFF)] {
+            let board = SimBoard::new(name, "").unwrap();
+            let read = |i: &HidInterface| board.report_descriptor_at(&i.path).ok();
+            let found = kb_core::classify(&board.interfaces(), &[], read);
+            assert_eq!(found.keyboards.len(), 1, "{name}");
+            let reach = found.keyboards[0].reach(read);
+            assert_eq!(reach, kb_core::Reach { key: Some(key), media: Some(0x33C) }, "{name}");
+        }
     }
 
     #[test]

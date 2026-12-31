@@ -118,6 +118,12 @@ const typeInto = (h, selector, text) =>
     el.dispatchEvent(new Event("input", { bubbles: true }));
     return true;`);
 
+/** The Key mapping page, once its list of keys is there. */
+async function keyMapping(h, tap) {
+  await tap('[data-nav="keymap"]');
+  await h.until(`!!document.querySelector('button[title="F13"]')`, "the Key mapping page's list of keys");
+}
+
 /** Try to save one key assignment; what the app answered. */
 async function keysRefused(h, kb) {
   const led = kb.geometry.keys.find((k) => k.hid === 0x04).led;
@@ -223,6 +229,9 @@ export const SCENARIOS = [
       h.check(true, "the clock is set without the guide");
       const refused = await keysRefused(h, kb);
       h.check(/not tried on this keyboard yet/.test(refused), `keys are refused until the guide opens them (${refused.slice(0, 80)})`);
+      h.check(kb.topKey === 0xff && kb.topMedia === 0x33c, `its key codes go to 0xFF, its media keys to 0x33C (${kb.topKey}, ${kb.topMedia})`);
+      await keyMapping(h, tapper(h));
+      h.check(await h.page(`return !document.querySelector("[data-keymap-f13]");`), "Key mapping says nothing against F13");
     },
   },
   {
@@ -240,6 +249,21 @@ export const SCENARIOS = [
       h.check(kb.ask?.steps.includes("effect") === true, "its clock is set without the guide; the first light save will ask whether it went right");
       const refused = await keysRefused(h, kb);
       h.check(/not tried on this keyboard yet/.test(refused), `keys are refused until the guide opens them (${refused.slice(0, 80)})`);
+
+      // Its key codes end before F13: said above the list, and at the key.
+      const tap = tapper(h);
+      h.check(kb.topKey === 0x65, `its key codes end at 0x65 (${kb.topKey})`);
+      await keyMapping(h, tap);
+      await settles(h, `document.querySelector("[data-keymap-f13]")?.dataset.keymapF13 ?? null`, "not-wired", "F13–F24 don't work over the cable");
+      const key = kb.geometry.keys.find((k) => k.hid === 0x04).id;
+      await h.page(`document.querySelector('[data-key="${key}"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true })); return true;`);
+      await h.until(`document.querySelector('button[title="F13"]')?.disabled === false`, "the key selected");
+      h.check(await h.page(`return !document.querySelector("[data-key-f13]");`), "nothing is said at a key that sends itself");
+      await tap('button[title="F13"]');
+      await settles(h, `document.querySelector("[data-key-f13]")?.dataset.keyF13 ?? null`, "not-wired", "the key set to F13 says it won't work");
+      // Its own function again: no draft is left behind.
+      await tap('button[title="A"]');
+      await settles(h, `!!document.querySelector("[data-key-f13]")`, false, "and stops when it is A again");
     },
   },
   {

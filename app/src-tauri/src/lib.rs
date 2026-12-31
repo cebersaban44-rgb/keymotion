@@ -1010,15 +1010,16 @@ fn inbox_state(app: AppHandle, inbox: State<'_, Arc<messages::Inbox>>, lang: Str
     state
 }
 
-/// The new-message card was on screen. `known`: the user closed it, or has
-/// the inbox itself in front, so no notification needs to say it any more.
+/// The new-message card of message `id` was on screen; without an id, the
+/// inbox itself is in front. `known`: the user closed the card or has the
+/// inbox in front, so no notification needs to say it any more.
 /// Not believed of a window kept in the tray: right after a start with
 /// Windows the page draws the card before it hears that nobody sees it (it
 /// says so again once the window opens).
 #[tauri::command]
-fn inbox_card(window: WebviewWindow, inbox: State<'_, Arc<messages::Inbox>>, known: bool) {
+fn inbox_card(window: WebviewWindow, inbox: State<'_, Arc<messages::Inbox>>, id: Option<String>, known: bool) {
     if window_shown(window.clone()) {
-        inbox.card_seen(known);
+        inbox.card_seen(id.as_deref(), known);
         notices::nudge(window.app_handle());
     }
 }

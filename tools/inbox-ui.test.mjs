@@ -95,6 +95,12 @@ test("the card a message still owes comes once, and not over the inbox", () => {
   assert.equal(cardAfter(null, b, "a", false), b);
   assert.equal(cardAfter(null, a, null, true), null, "the list shows it");
   assert.equal(cardAfter(null, null, null, false), null);
+  // An important notice stays until it is closed; the others come after it.
+  const alert = { id: "c", kind: "alert" };
+  assert.equal(cardAfter(alert, b, null, false), alert);
+  assert.equal(cardAfter(b, alert, null, false), alert);
+  const newer = { id: "d", kind: "alert" };
+  assert.equal(cardAfter(alert, newer, null, false), newer);
 });
 
 test("the filters, newest first; under Unread the open message stays", () => {

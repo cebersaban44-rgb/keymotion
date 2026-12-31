@@ -622,14 +622,15 @@ fn new_arrivals_make_the_card_and_replies_or_alerts_the_notification() {
     );
     assert!(i.telling().is_empty());
     assert!(!i.arrived(NOW).tell, "arrived once");
-    // An alert and a news item: the newest is the card's, the alert the notification's.
+    // An alert and a news item: the alert is the card's before a newer
+    // announcement, and the notification's.
     i.take_unsigned(json!([
         message("news", "news", "2026-12-16T10:00:00Z"),
         message("alert", "alert", "2026-12-17T10:00:00Z"),
         message("later-news", "news", "2026-12-18T10:00:00Z"),
     ]));
     let c = i.arrived(NOW);
-    assert_eq!(c.payload.newest.as_ref().map(|n| n.id.as_str()), Some("later-news"));
+    assert_eq!(c.payload.newest.as_ref().map(|n| n.id.as_str()), Some("alert"));
     assert_eq!(i.telling(), ["alert | Keymotion'dan yeni mesaj | alert başlık"]);
     i.told(&i.waiting(), "tag-1");
     assert!(i.telling().is_empty(), "told once");
@@ -747,13 +748,13 @@ fn the_card_comes_back_until_it_was_on_screen() {
     assert_eq!(again.waiting(), ["2026-12-16-alert"]);
     // On screen once: not again; the notification waits on, as the window
     // may have been behind others.
-    again.card_seen(false);
+    again.card_seen(Some("2026-12-16-alert"), false);
     assert_eq!(again.card(), None);
     assert_eq!(again.waiting(), ["2026-12-16-alert"]);
     let again = again.again("1.4.3");
     assert_eq!((again.card(), again.waiting().len()), (None, 1));
     // Closed by the user: they know.
-    again.card_seen(true);
+    again.card_seen(Some("2026-12-16-alert"), true);
     assert!(again.waiting().is_empty() && again.again("1.4.3").waiting().is_empty());
     assert_eq!(again.state(NOW).0.unread, 1, "still unread");
     // Read elsewhere: no card for it either.
@@ -763,6 +764,37 @@ fn the_card_comes_back_until_it_was_on_screen() {
     j.mark("2026-12-16-alert", true);
     j.mark("2026-12-16-alert", false);
     assert_eq!(j.card(), None);
+}
+
+#[test]
+fn closing_one_card_leaves_the_others_their_turn() {
+    let i = inbox("cards");
+    i.take_unsigned(json!([
+        message("alert", "alert", "2026-12-15T10:00:00Z"),
+        message("news", "news", "2026-12-17T10:00:00Z"),
+        message("older-news", "news", "2026-12-16T10:00:00Z"),
+    ]));
+    let mut reports = reports();
+    reports[0].replies.truncate(1);
+    i.take_replies(&reports, None);
+    i.arrived(NOW);
+    let reply = reply_id(3, "2026-12-13T01:00:00Z");
+    assert_eq!(i.waiting(), ["alert", reply.as_str()]);
+    // The important notice first, though it is not the newest.
+    assert_eq!(i.card().as_deref(), Some("alert"));
+    i.card_seen(Some("alert"), false);
+    i.card_seen(Some("alert"), true);
+    assert_eq!(i.waiting(), [reply.as_str()], "the reply is still told");
+    // Then the others, newest first, also over a restart.
+    assert_eq!(i.card().as_deref(), Some("news"));
+    i.card_seen(Some("news"), true);
+    let i = i.again("1.4.3");
+    assert_eq!(i.card().as_deref(), Some(reply.as_str()), "a restart doesn't keep the unsigned list");
+    i.card_seen(Some("not-an-item"), true);
+    assert_eq!(i.waiting(), [reply.as_str()]);
+    // The inbox itself in front shows them all.
+    i.card_seen(None, true);
+    assert!(i.card().is_none() && i.waiting().is_empty());
 }
 
 #[test]

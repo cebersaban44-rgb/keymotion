@@ -6,7 +6,7 @@ import type { InboxNewest } from "./InboxNewest";
  */
 export type InboxChanged = { unread: number, 
 /**
- * An item that just arrived, for the card; `null` when only the count
- * changed.
+ * An item that just arrived, for the card (an important notice first,
+ * else the newest); `null` when only the count changed.
  */
 newest: InboxNewest | null, };

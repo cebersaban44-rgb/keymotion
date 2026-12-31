@@ -71,7 +71,7 @@ export function Inbox() {
   // what is in it.
   useEffect(() => {
     const seen = () => {
-      if (document.hasFocus()) inboxCard(true);
+      if (document.hasFocus()) inboxCard(null, true).catch(console.error);
     };
     seen();
     window.addEventListener("focus", seen);

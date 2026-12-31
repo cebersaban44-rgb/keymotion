@@ -137,12 +137,13 @@ export function settingsShow(item: Pick<InboxItem, "kind" | "important">, settin
 }
 
 /**
- * The corner card after the backend's answer: the message it still owes a
- * card (`owed`, one that came while the window was closed) takes the place
- * of the card shown (`now`). Not on the inbox page, whose list shows it,
- * and not `closed`, the card closed last: an answer already on its way then
- * must not bring it back.
+ * The corner card after the backend's answer: the message whose card is next
+ * (`next`) takes the place of the card shown (`now`), but an important notice
+ * stays until it is closed, unless another one comes. Not on the inbox page,
+ * whose list shows them, and not `closed`, the card closed last: an answer
+ * already on its way then must not bring it back.
  */
-export function cardAfter(now: InboxNewest | null, owed: InboxNewest | null, closed: string | null, onInbox: boolean): InboxNewest | null {
-  return owed && !onInbox && owed.id !== closed ? owed : now;
+export function cardAfter(now: InboxNewest | null, next: InboxNewest | null, closed: string | null, onInbox: boolean): InboxNewest | null {
+  if (!next || onInbox || next.id === closed) return now;
+  return now?.kind === "alert" && next.kind !== "alert" ? now : next;
 }

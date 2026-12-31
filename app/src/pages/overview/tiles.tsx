@@ -301,13 +301,14 @@ export function GaugesRow({ geometry, usb }: { geometry: GeometryInfo | null; us
 
 // ----------------------------------------------------------------- screen
 
-/** What the keyboard's screen shows (the picture itself is on the glass
- *  strip above), the live screen's state and a card that waits to go. */
-export function ScreenRow() {
+/** What the keyboard's screen shows (the AK980's picture itself is on the
+ *  glass strip above), the live screen's state and a card that waits to go;
+ *  neither on a screen the cards don't fit (`cards`). */
+export function ScreenRow({ cards }: { cards: boolean }) {
   const t = useT();
   const openScreen = useApp((s) => s.openScreen);
   const gif = useGifPage();
-  const liveOn = useLive((s) => (s.state ? s.state.enabled : null));
+  const liveOn = useLive((s) => (cards && s.state ? s.state.enabled : null));
   // Whole uploads the live screen may use now.
   const left = useLive((s) => (s.state ? Math.max(0, Math.floor(s.state.tokens + 1e-6)) : 0));
   return (
@@ -326,7 +327,7 @@ export function ScreenRow() {
               </span>
             ),
           ])}
-          {gif.waiting && (
+          {cards && gif.waiting && (
             <span className="block text-warn" data-overview-waiting>
               {t("overview.screen.waiting", { name: gif.waiting.name })}
             </span>

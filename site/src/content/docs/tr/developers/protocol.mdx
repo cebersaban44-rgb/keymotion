@@ -57,6 +57,8 @@ Rapor tanımlayıcılarından (`kb descriptors`) okundu ve `crates/kb-core/src/s
 
 Windows başa `00` değerinde bir rapor kimliği baytı ekler; bu yüzden bir komut 65 bayt, bir ekran sayfası 4.097 bayt olarak gider. `FF13` ve `FFFF` koleksiyonları 20 saniye boyunca yalnızca dinlendiğinde klavye kendiliğinden hiç giriş raporu göndermedi.
 
+Hangi tuş kodlarının ulaşabileceğini de klavye koleksiyonları söyler. Açılış klavyesinin raporu basılı tuşları sıralar; AK980 PRO'nun kablosunda kodlar `0x65`'te biter. Windows bundan sonrasını atar, bu yüzden F13 (`0x68`) hiç ulaşmaz. Yanındaki NKRO bit haritası `0x77`'ye kadar gider, ama F13'ün oradan gelmediği ölçüldü. Başka klavyelerde ilki `0xFF`'te biter. Tuş ve medya tuşu kodlarının nerede bittiğini `DetectedKeyboard::reach` okur; Tuş atama sayfası buna uyar.
+
 Uygulama kabloda bir klavye bulduğunda ve bir kanalı kullanmadan önce bu şekilleri denetler (`kb_core::shape`). Bazıları AK980 PRO'yla aynı USB kimliğini ve adı taşıyan "AA" ailesinin klavyeleri 64 baytlık komutları `FF68`'e koyar ve bir de `FF67` koleksiyonu ekler. Bu denetimden geçemezler; model dosyası onlar için bir "AA" modu listeliyorsa o ailede sürülürler ([Aileler nasıl ayırt edilir](#aileler-nasıl-ayırt-edilir)). Kanalları iki aileye de uymayan bir klavyeye hiçbir şey gönderilmez ve desteklenmeyenler arasında listelenir.
 
 ## Komut kanalı

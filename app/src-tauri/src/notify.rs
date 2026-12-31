@@ -62,8 +62,11 @@ pub fn app_id(identifier: &str) -> String {
     }
 }
 
-/// Text for the notification XML.
+/// Text for the notification XML. Characters XML has no place for are left
+/// out: with one of them Windows would refuse the notification every time.
 fn escape(s: &str) -> String {
+    let allowed = |c: &char| matches!(c, '\t' | '\n') || !(c.is_control() || matches!(c, '\u{FFFE}' | '\u{FFFF}'));
+    let s: String = s.chars().filter(allowed).collect();
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
 
@@ -301,6 +304,10 @@ mod tests {
         let xml = toast_xml("Su <iç> & \"dinlen\"", "");
         assert!(xml.contains("<text>Su &lt;iç&gt; &amp; &quot;dinlen&quot;</text></binding>"));
         assert!(toast_xml("Ara", "Annemi").contains("<text>Ara</text><text>Annemi</text>"));
+        // What XML can't hold would make Windows refuse it.
+        assert!(
+            toast_xml("A\u{0}b\u{1b}[31m\u{7}c\u{FFFF}\r", "d\ne").contains("<text>Ab[31mc</text><text>d\ne</text>")
+        );
         // A plain notification has no click of its own and no buttons.
         assert!(toast_xml("Ara", "").starts_with("<toast><visual>"));
         assert!(!toast_xml("Ara", "").contains("<actions>"));

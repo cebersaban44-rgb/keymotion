@@ -7,7 +7,7 @@ import type { ScreenItem } from "../../bindings/ScreenItem";
 import { Field, Segmented, Toggle } from "../../components/controls";
 import { useT } from "../../lib/i18n";
 import { useScreen, useScreenLimits } from "../../lib/screen";
-import { openSource, type Prepared, type Source } from "../../lib/screenImport";
+import { openSource, pictureBox, type Prepared, type Source } from "../../lib/screenImport";
 import {
   MAX_SLIDES,
   SLIDE_DEFAULT_S,
@@ -272,7 +272,7 @@ export function SlideFlow({
       >
         <div className="grid grid-cols-1 gap-6 @min-[860px]:grid-cols-[480px_minmax(280px,1fr)]">
           <div className="flex flex-col gap-2">
-            <div className="relative h-[270px] w-[480px] overflow-hidden rounded-lg bg-black">
+            <div className="relative overflow-hidden rounded-lg bg-black" style={pictureBox(480, 270)}>
               {show ? (
                 <FramePlayer frames={show.frames} delaysMs={show.delaysMs} className="h-full w-full" />
               ) : (
@@ -451,7 +451,7 @@ function SlideRow({
   const icon = "flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-surface hover:text-ink disabled:opacity-30";
   return (
     <li data-slide={index} className="flex gap-3 rounded-lg border border-line p-2">
-      <div className="relative h-[54px] w-[96px] shrink-0 overflow-hidden rounded-md bg-black">
+      <div className="relative shrink-0 overflow-hidden rounded-md bg-black" style={pictureBox(96, 54)}>
         {still && <FramePlayer frames={[still]} delaysMs={[100]} className="h-full w-full" />}
         <span className="num absolute top-1 left-1 rounded bg-black/70 px-1 text-[11px] text-white">{index + 1}</span>
       </div>

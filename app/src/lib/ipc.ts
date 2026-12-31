@@ -1209,12 +1209,12 @@ export async function inboxSettings(settings: InboxSettings): Promise<InboxSetti
   return invoke<InboxSettings>("inbox_settings", { settings });
 }
 
-/** The new-message card was on screen. `known`: the user closed it or has
- *  the inbox itself in front, so no Windows notification needs to say it
- *  any more (nothing waits for it). */
-export function inboxCard(known: boolean): void {
+/** Message `id`'s card was on screen; without an id, the inbox itself is in
+ *  front. `known`: the user closed the card or has the inbox in front, so no
+ *  Windows notification needs to say it any more. */
+export async function inboxCard(id: string | null, known: boolean): Promise<void> {
   if (import.meta.env.DEV && !inTauri) return;
-  invoke("inbox_card", { known }).catch(console.error);
+  await invoke("inbox_card", { id, known });
 }
 
 /** A message's button was pressed (counted for usage data while it is on;
@@ -1761,6 +1761,8 @@ export interface MockAa {
   /** The AK980 PRO's measured body: a knob, a side light, a screen tried
    *  on a keyboard. The V2 PRO's model file claims none of them. */
   ak980Body: boolean;
+  /** Where its report's key codes end (its owner's report). */
+  topKey: number;
 }
 
 /** `?mock=aa769`: an AK980 PRO on AJAZZ's firmware 3.01 ("769");
@@ -1777,6 +1779,7 @@ export const MOCK_AA = {
     productCode: 0x33,
     wireless: true,
     ak980Body: true,
+    topKey: 0x65,
   },
   aa8802: {
     modelId: "ajazz-ak980-v2-pro",
@@ -1788,6 +1791,7 @@ export const MOCK_AA = {
     productCode: 14,
     wireless: false,
     ak980Body: false,
+    topKey: 0xff,
   },
 } satisfies Record<string, MockAa>;
 
@@ -1933,6 +1937,8 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         bleName: null,
         bleAddress: null,
         bleConnected: false,
+        topKey: 0x65,
+        topMedia: 0x33c,
         battery: null,
         geometry: null,
         featureStates: [],
@@ -1941,7 +1947,8 @@ function mockKeyboardsBare(): KeyboardInfo[] {
   }
   // `?mock=listed`: a keyboard with another screen (AULA F75 Max, 128×128;
   // `&panel=160x96` for another size; `&noscreen`: one without a screen;
-  // `&magnetic`: magnetic switches; `&unlit`: no lights).
+  // `&magnetic`: magnetic switches; `&unlit`: no lights; `&unread`: Windows
+  // doesn't say how far its key codes go).
   if (mode === "listed") {
     const [width, height] = (new URLSearchParams(location.search).get("panel") ?? "128x128").split("x").map(Number) as [number, number];
     const query = new URLSearchParams(location.search);
@@ -1975,6 +1982,8 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         bleName: null,
         bleAddress: null,
         bleConnected: false,
+        topKey: query.has("unread") ? undefined : 0xff,
+        topMedia: query.has("unread") ? undefined : 0x33c,
         battery: null,
         geometry: f75Geometry as GeometryInfo,
         featureStates: [],
@@ -2030,6 +2039,10 @@ function mockKeyboardsBare(): KeyboardInfo[] {
       bleAddress: usb || dongle ? null : "AA:BB:CC:DD:EE:FF",
       bleConnected: !usb && !dongle && !away,
       link: dongle ? link : undefined,
+      // As measured: the cable's report ends before F13, the wireless ones
+      // don't; how far the media keys go over Bluetooth was not read.
+      topKey: usb ? 0x65 : away ? undefined : 0xff,
+      topMedia: usb || dongle ? 0x33c : undefined,
       // `?battery=12`: a low battery over Bluetooth or the receiver (the amber level).
       battery: answering
         ? { percent: mockBattery(), readAtMs: Date.now() - 50_000 }
@@ -2128,6 +2141,8 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     bleName: null,
     bleAddress: null,
     bleConnected: false,
+    topKey: aa.topKey,
+    topMedia: 0x33c,
     battery: flags.has("nofn") ? null : { percent: 100, readAtMs: Date.now() - 20_000 },
     featureStates: [],
     geometry: (aa.ak980Body ? ak980Geometry : v2ProGeometry) as GeometryInfo,

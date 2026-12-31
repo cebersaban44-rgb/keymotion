@@ -783,8 +783,9 @@ impl Updates {
 
     /// Note an answer: when it came, and the version found, if any.
     fn note_answer(&self, update: Option<&Update>, by_hand: bool) {
-        if update.is_none() && self.stored().waiting.is_some() {
-            // Withdrawn: a notification must not offer it any more.
+        if by_hand || (update.is_none() && self.stored().waiting.is_some()) {
+            // The user sees the answer, or it was withdrawn: a notification
+            // must not offer it any more.
             self.notice_done();
         }
         if let Ok(mut f) = self.found.lock() {
