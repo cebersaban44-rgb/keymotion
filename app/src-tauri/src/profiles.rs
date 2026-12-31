@@ -513,7 +513,19 @@ impl Profile {
 
     /// It can go to a keyboard of this model.
     pub fn fits(&self, model_id: &str) -> bool {
-        self.model_id.is_empty() || self.model_id == model_id
+        self.model_id.is_empty() || same_model(&self.model_id, model_id)
+    }
+
+    /// Without the key mapping and macros of a keyboard known by its command
+    /// family alone: it had none here, so an empty one says nothing about
+    /// it, and must not clear what its owner sets once its keys are known.
+    /// One that holds nothing else stays as it is.
+    pub fn without_unknown_parts(mut self) -> Self {
+        if self.lighting.is_some() && kb_devices::family::protocol_of(&self.model_id).is_some() {
+            self.keymap = self.keymap.filter(|k| k.changes() > 0);
+            self.macros = self.macros.filter(|m| m.iter().any(Option::is_some));
+        }
+        self
     }
 
     /// `part` equals what the keyboard has (a part not in the profile does).
@@ -545,13 +557,20 @@ impl Profile {
     /// Checked whole (a profile from a file or a backup): a known model,
     /// parts the keyboard takes, at least one part, a name.
     pub fn checked(mut self) -> Result<Self, String> {
-        let model = model(&self.model_id).ok_or(ERR_OTHER_MODEL)?;
+        self = self.without_unknown_parts();
+        // One of a keyboard known by its command family alone holds its
+        // light: there are no keys to check anything else against.
+        let model = match model(&self.model_id) {
+            Some(m) => Some(m),
+            None if family_light(&self) => None,
+            None => return Err(ERR_OTHER_MODEL.into()),
+        };
         self.name = clean_name(&self.name).ok_or(ERR_DAMAGED)?;
         if let Some(l) = self.lighting.take() {
             self.lighting = Some(l.checked().ok_or(ERR_DAMAGED)?);
         }
         if let Some(k) = self.keymap.take() {
-            self.keymap = Some(k.checked(model).ok_or(ERR_DAMAGED)?);
+            self.keymap = Some(model.and_then(|m| k.checked(m)).ok_or(ERR_DAMAGED)?);
         }
         if let Some(m) = self.macros.take() {
             self.macros = Some(macros_checked(m).ok_or(ERR_DAMAGED)?);
@@ -568,6 +587,21 @@ impl Profile {
         }
         Ok(self)
     }
+}
+
+/// A profile of a keyboard known by its command family alone, with what such
+/// a keyboard has: its light (and a library picture).
+fn family_light(p: &Profile) -> bool {
+    kb_devices::family::protocol_of(&p.model_id).is_some()
+        && p.lighting.is_some()
+        && p.keymap.is_none()
+        && p.macros.is_none()
+}
+
+/// Whether `id` names the model `now` too: the same one, or the id it had
+/// while only its command family was known.
+pub fn same_model(id: &str, now: &str) -> bool {
+    id == now || kb_devices::family::became(id, now)
 }
 
 fn model(id: &str) -> Option<&'static Model> {
@@ -768,6 +802,7 @@ impl ProfileStore {
     pub fn open(dir: Option<&Path>) -> Self {
         let profiles =
             dir.and_then(|d| settings::load::<Stored>(d, FILE, VERSION)).map(|s| s.profiles).unwrap_or_default();
+        let profiles = profiles.into_iter().map(Profile::without_unknown_parts).collect();
         Self { dir: dir.map(Path::to_path_buf), profiles }
     }
 
@@ -820,7 +855,8 @@ impl ProfileStore {
             keymap: parts.keymap.then(|| current.keymap.clone()),
             macros: parts.macros.then(|| current.macros.clone()),
             screen: if parts.screen { current.screen.clone() } else { None },
-        };
+        }
+        .without_unknown_parts();
         if profile.parts().is_empty() {
             return Err(ERR_NOTHING.into());
         }
@@ -1174,7 +1210,8 @@ pub fn check_import(file: ProfileFile) -> Result<Imported, String> {
 pub fn check_backup(profiles: Vec<Profile>) -> Result<Vec<Profile>, String> {
     profiles
         .into_iter()
-        .filter(|p| model(&p.model_id).is_some())
+        .map(Profile::without_unknown_parts)
+        .filter(|p| model(&p.model_id).is_some() || family_light(p))
         .map(|p| p.checked().map_err(|_| crate::backup::ERR_DAMAGED.to_string()))
         .collect()
 }
@@ -1298,6 +1335,56 @@ mod tests {
         assert_eq!(ProfileStore::open(Some(&dir)).profiles().len(), 2);
         let text = fs::read_to_string(dir.join(FILE)).unwrap();
         assert!(text.contains(r#""version": 1"#) && text.contains(r#""kind": "per-key""#), "{text}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// `profiles.json` as 1.4.2 writes it for a keyboard driven by its
+    /// command family alone: the light, and "nothing" for keys and macros.
+    #[test]
+    fn a_profile_from_before_the_keyboard_was_on_the_list_still_fits() {
+        const OLD: &str = "family-0c45-800a-aula-s75pro";
+        const NOW: &str = "board-aula-s75pro";
+        let dir = temp_dir("family");
+        fs::create_dir_all(&dir).unwrap();
+        let light = serde_json::json!({
+            "kind": "effect", "mode": 11, "color": "#ff8a3d", "rainbow": true, "brightness": 4, "speed": 3, "direction": 0
+        });
+        let made = |id: &str, name: &str, model: &str| {
+            serde_json::json!({
+                "id": id, "name": name, "createdMs": 1.0, "updatedMs": 1.0, "modelId": model,
+                "lighting": light, "keymap": { "base": {}, "fn": {} }, "macros": []
+            })
+        };
+        let file =
+            serde_json::json!({ "version": 1, "profiles": [made("p1", "Work", OLD), made("p2", "Play", MODEL)] });
+        fs::write(dir.join(FILE), file.to_string()).unwrap();
+        let mut store = ProfileStore::open(Some(&dir));
+        let (work, play) = (store.get("p1").unwrap(), store.get("p2").unwrap());
+        assert_eq!(play.parts().len(), 3, "another keyboard's is as it was");
+
+        // On the list now, with a key its owner has set since.
+        let now = Current { model_id: NOW.into(), lighting: None, macros: Vec::new(), ..current() };
+        assert!(work.fits(OLD) && work.fits(NOW) && !work.fits("board-aula-s75pro-aa") && !work.fits(MODEL));
+        let state = store.state(&now, &|_| None);
+        assert_eq!((state.profiles[0].other_model, state.profiles[1].other_model), (false, true));
+        assert_eq!(state.profiles[0].to_write, [ProfilePart::Lighting], "it never clears the keys");
+        // Taking the settings of now makes it the keyboard's own.
+        let lit = Current { lighting: Some(effect(1, "#ffffff", false, 2)), ..now.clone() };
+        store.update("p1", &lit, 2.0).unwrap();
+        assert_eq!(ProfileStore::open(Some(&dir)).get("p1").unwrap().model_id, NOW);
+
+        // A new one on a keyboard still known by its family alone holds its
+        // light; a file and a backup bring it back.
+        let family = Current { model_id: OLD.into(), keymap: ProfileKeymap::default(), ..lit };
+        let new = store.create("New", all_parts(), &Current { screen: None, ..family }, 3.0).unwrap();
+        assert_eq!(new.parts(), [ProfilePart::Lighting]);
+        let bytes = export(&new, None, "1.4.3", 3.0).unwrap();
+        assert_eq!(check_import(parse(&bytes).unwrap()).unwrap().profile.model_id, OLD);
+        let keys = Profile { keymap: Some(keymap_with_a_on_fn()), ..work.clone() };
+        let nothing = Profile { lighting: None, keymap: Some(ProfileKeymap::default()), ..work.clone() };
+        let old: Vec<Profile> = serde_json::from_value(file["profiles"].clone()).unwrap();
+        let back = check_backup([old, vec![keys, nothing]].concat()).unwrap();
+        assert_eq!(back, [work, play], "keys of a keyboard nobody described are made up");
         let _ = fs::remove_dir_all(&dir);
     }
 

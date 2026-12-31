@@ -524,6 +524,25 @@ const F75 = {
   steps: stepsFor("family-0c45-800a-aula-f75max", ["lighting", "clock"], "sonix-ff13"),
 };
 
+test("answers from before the keyboard was on the list are in its guide", () => {
+  const features = ["lighting", "per-key-rgb", "keymap", "macros", "clock"];
+  const now = { modelId: "board-x", model: "X", firmware: "1.09", steps: stepsFor("board-x", features, "sonix-ff13") };
+  const trial = { standing: "untested", open: ["effect", "live"], proven: ["live"], failed: ["clock"] };
+  const before = bookFor(emptyBook(), F75);
+  const book = bookFor(before, now, trial);
+  assert.deepEqual(currentProgress(book).results, { effect: "worked", clock: "failed" }, "what owners saw is nobody's answer here");
+  assert.equal(book.byModel[F75.modelId], before.byModel[F75.modelId], "the old one stays");
+  // Only on the first meeting: later answers are the guide's own.
+  const skipped = withCurrent(book, withResult(currentProgress(book), "effect", "skipped"));
+  assert.deepEqual(currentProgress(bookFor(skipped, now, trial)).results, { effect: "skipped", clock: "failed" });
+  assert.deepEqual(currentProgress(bookFor(book, { ...now, firmware: "1.10" }, trial)).results, {});
+  // Nothing is locked on a new firmware of a known keyboard: "open" says
+  // nothing about what was tried.
+  const open = { ...trial, standing: "new-firmware", failed: [] };
+  assert.deepEqual(currentProgress(bookFor(emptyBook(), now, open)).results, {});
+  assert.deepEqual(currentProgress(bookFor(emptyBook(), now, null)).results, {});
+});
+
 test("a keyboard has the steps of what it offers", () => {
   const all = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"];
   assert.equal(stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa"), GUIDE_STEPS, "everything: every step, as before");

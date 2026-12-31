@@ -266,13 +266,36 @@ export function withCurrent(b: GuideBook, p: GuideProgress): GuideBook {
   return { ...b, byModel: { ...b.byModel, [b.current ?? NO_MODEL]: p } };
 }
 
+/** What the backend keeps of a keyboard's answers (`TrialInfo`). */
+export interface KeptAnswers {
+  standing: string;
+  open: readonly string[];
+  proven: readonly string[];
+  failed: readonly string[];
+}
+
+/** The answers the backend has for a keyboard this book meets for the first
+ *  time: one driven by its command family alone until the list described it
+ *  (trial.rs `Trials::follow`). Without them the guide would ask again, and
+ *  "Skip" would lock what works. Not where nothing was ever locked. */
+function answersKept(t: KeptAnswers | null | undefined): GuideProgress["results"] {
+  const results: GuideProgress["results"] = {};
+  if (t?.standing !== "untested") return results;
+  for (const s of UNLOCK_STEPS) {
+    if (t.failed.includes(s)) results[s] = "failed";
+    else if (t.open.includes(s) && !t.proven.includes(s)) results[s] = "worked";
+  }
+  return results;
+}
+
 /** `b` for the "AA" keyboard on the cable now (`kb`): its model's own
  *  progress (`progressFor`: another firmware starts afresh), the other
  *  models' left as they are. A model met for the first time takes the
  *  progress from before any keyboard was met, or starts afresh with
- *  "Don't show again" kept if the user answered it for another keyboard.
+ *  "Don't show again" kept if the user answered it for another keyboard,
+ *  and with the answers the backend has for it (`trial`).
  *  The same `b` when nothing changed. */
-export function bookFor(b: GuideBook, kb: GuideKeyboard): GuideBook {
+export function bookFor(b: GuideBook, kb: GuideKeyboard, trial?: KeptAnswers | null): GuideBook {
   const own = kept(b, kb.modelId);
   const loose = kept(b, NO_MODEL);
   const byModel = { ...b.byModel };
@@ -283,7 +306,7 @@ export function bookFor(b: GuideBook, kb: GuideKeyboard): GuideBook {
     p = progressFor(loose, kb);
     delete byModel[NO_MODEL];
   } else {
-    p = { ...emptyProgress(), never: Object.values(b.byModel).some((x) => x.never), keyboard: kb };
+    p = { ...emptyProgress(), never: Object.values(b.byModel).some((x) => x.never), keyboard: kb, results: answersKept(trial) };
   }
   if (p === own && b.current === kb.modelId) return b;
   byModel[kb.modelId] = p;

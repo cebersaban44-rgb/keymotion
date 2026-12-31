@@ -371,8 +371,10 @@ export function useGuideFollow() {
     const now = useGuide.getState().book;
     const own = stepsFor(modelId, features.split(","), protocol, proven.split(","));
     const steps = own === GUIDE_STEPS ? {} : { steps: own };
-    const next = bookFor(now, { modelId, model, firmware, ...steps });
+    const next = bookFor(now, { modelId, model, firmware, ...steps }, on?.trial);
     if (next !== now) setBook(next);
+    // `trial` counts only when a keyboard is met for the first time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modelId, model, firmware, features, protocol, proven]);
   const open = useGuide((s) => s.open);
   const since = useGuide((s) => s.openedAtMs);

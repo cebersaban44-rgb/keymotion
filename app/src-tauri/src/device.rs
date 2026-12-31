@@ -3123,6 +3123,12 @@ impl Actor {
         }
         self.usb = usb_keyboard;
         self.usb_firmware = usb.and_then(|k| k.firmware);
+        if usb.is_some_and(|k| self.trials.follow(k)) {
+            tracing::info!(record = ?self.usb.as_ref().map(|k| &k.record_id), "answers from before it was on the list kept");
+            if let Err(e) = self.store_trials() {
+                tracing::warn!("{e}");
+            }
+        }
         if self.trying.as_ref().is_some_and(|(k, _)| Some(k) != self.trial_key().as_ref()) {
             tracing::info!("guide: the keyboard changed; no step open");
             self.trying = None;

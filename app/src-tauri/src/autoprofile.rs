@@ -185,7 +185,7 @@ enum Kept {
 fn check_copy(stored: Option<Back>, keyboard: &Profile) -> Kept {
     match stored {
         None => Kept::Nothing,
-        Some(b) if b.before.model_id != keyboard.model_id => Kept::OtherKeyboard,
+        Some(b) if !crate::profiles::same_model(&b.before.model_id, &keyboard.model_id) => Kept::OtherKeyboard,
         Some(b) if b.after.as_ref().is_none_or(|a| same_keyboard(keyboard, a)) => Kept::Valid(Box::new(b)),
         Some(_) => Kept::ChangedByHand,
     }
@@ -270,9 +270,10 @@ fn next_target(
     }
 }
 
-/// Two records of a keyboard hold the same lighting, key mapping and macros.
+/// Two records of a keyboard hold the same lighting, key mapping and
+/// macros: `a` now, `b` earlier, maybe before the list described it.
 fn same_keyboard(a: &Profile, b: &Profile) -> bool {
-    a.model_id == b.model_id
+    crate::profiles::same_model(&b.model_id, &a.model_id)
         && a.keymap == b.keymap
         && a.macros == b.macros
         && match (&a.lighting, &b.lighting) {
@@ -664,7 +665,7 @@ impl AutoProfiles {
         let profile = match &what {
             Write::Profile(id) => host.profile(id),
             Write::Back => match (&copy, mode) {
-                (Some(b), AutoBack::Previous) => Some(b.before.clone()),
+                (Some(b), AutoBack::Previous) => Some(b.before.clone().without_unknown_parts()),
                 (Some(_), AutoBack::Profile) => base.as_deref().and_then(|id| host.profile(id)),
                 _ => None,
             },
@@ -881,6 +882,14 @@ mod tests {
         // Another model on the cable is not a change by hand: the copy waits.
         let other = Profile { model_id: "other".into(), ..kb(1) };
         assert_eq!(check_copy(Some(back(0, Some(1))), &other), Kept::OtherKeyboard);
+        // The same keyboard, on the list by now: its copy is its own still.
+        let named = |id: &str, n| Profile { model_id: id.into(), ..kb(n) };
+        let old = "family-0c45-800a-aula-s75pro";
+        let copy = Back { before: named(old, 0), after: Some(named(old, 1)) };
+        let on_cable = |n| check_copy(Some(copy.clone()), &named("board-aula-s75pro", n));
+        assert_eq!(on_cable(1), Kept::Valid(Box::new(copy.clone())));
+        assert_eq!(on_cable(2), Kept::ChangedByHand);
+        assert_eq!(check_copy(Some(copy.clone()), &named("aula-f75-max", 1)), Kept::OtherKeyboard);
         // Copies saved by the earlier version read the same; one without
         // `after` reads too.
         let saved = serde_json::to_value(back(0, Some(1))).unwrap();
