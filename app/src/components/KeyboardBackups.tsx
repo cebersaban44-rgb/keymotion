@@ -44,9 +44,10 @@ const PART: Record<RestoredPart, MessageKey> = {
 };
 const ALL_PARTS: RestoredPart[] = ["base", "fn", "effect", "perKey", "macros"];
 
-/** Whether a restore writes this part on `kb`: not what the keyboard doesn't have. */
-function comesBack(kb: KeyboardInfo, part: RestoredPart): boolean {
-  if (part === "fn") return !aaStatusOf(kb)?.fnLayerClosed;
+/** Whether a restore of `backup` writes this part on `kb`: not what either
+ *  of them doesn't have. */
+function comesBack(kb: KeyboardInfo, backup: KeyboardBackupInfo, part: RestoredPart): boolean {
+  if (part === "fn") return backup.holdsFn && !aaStatusOf(kb)?.fnLayerClosed;
   if (part === "effect" || part === "perKey") return kb.features.includes("lighting");
   return part !== "macros" || kb.features.includes("macros");
 }
@@ -309,7 +310,7 @@ function RestoreFlowView({
       <>
         <p className="text-ink-2">{t("aa.rs.what")}</p>
         <ul className="flex flex-col gap-1.5">
-          {ALL_PARTS.filter((p) => comesBack(kb, p)).map((p) => (
+          {ALL_PARTS.filter((p) => comesBack(kb, flow.backup, p)).map((p) => (
             <li key={p} className="flex items-start gap-2">
               <Check size={15} className="mt-0.5 shrink-0 text-ok" aria-hidden />
               {t(PART[p])}

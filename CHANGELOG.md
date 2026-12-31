@@ -21,13 +21,13 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Fixed
 
-- **Keyboards Keymotion recognized but only read:** if a keyboard left one
-  question unanswered, Keymotion changed nothing on it. It now closes only the
-  part the keyboard doesn't have, and the rest works. On the Epomaker HE80,
-  for example, that is the Fn layer. Found and measured by nqble.
-- The same happened on keyboards that carry their brand's own USB id, such as
-  many AULA models, and while one of the keyboard's own extra light effects
-  was running.
+- **Keyboards Keymotion recognized but only read:** if a keyboard didn't say
+  which of its Fn shortcuts are built in, Keymotion changed nothing on it. Now
+  only its Fn layer stays closed, and the rest works, as on the Epomaker HE80.
+  Found and measured by nqble.
+- The same could happen on keyboards that carry their brand's own USB id, such
+  as many AULA models, on keyboards without lights or macros, and while one of
+  the keyboard's own extra light effects was running.
 - A keyboard without a battery no longer shows a battery level.
 - **The test guide's key mapping step** asked for F13, which many keyboards
   can't send over the cable, so a key that worked looked as if it didn't. The

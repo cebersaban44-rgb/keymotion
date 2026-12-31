@@ -350,11 +350,11 @@ Every other command is refused, on both channels: among them the option write, t
 
 Not every keyboard of the family answers every read. On an Epomaker HE80 (`0C45:8092`, firmware 1.16) `1C` stayed unanswered in all three attempts, 500 ms each, while `10`, `11`, `12`, `16`, `13`, `14` and `15` answered in full (measured by its owner, nqble, on 2026-12-31, [#374](https://github.com/cebersaban44-rgb/keymotion/issues/374)). The maker's web driver treats a failed `1C` as "may not be supported" and goes on, and for some keyboards it never asks for the Fn layer (`16`, `1C`), the lights (`13`, `14`) or the macros (`15`) at all.
 
-So on a keyboard known only from its maker's list, a section whose first request stays unanswered counts as missing if the device information still answers right after. Nothing is ever written to a missing section. Without `1C` the Fn layer isn't changed either: nothing would tell which of its keys hold firmware functions, the factory reset among them. On a model with its own file every section has to answer, as before.
+So on a keyboard known only from its maker's list, the Fn layer counts as missing when its first request stays unanswered, the device information still answers right after, and asking once more changes nothing. The lights and the macros count as missing in the same way, but only where the list says that the keyboard has none. Nothing is ever written to a missing section. Without `1C` the Fn layer isn't changed either: nothing would tell which of its keys hold firmware functions, the factory reset among them. On a model with its own file every section has to answer, as before.
 
 The gate also accepts the USB device's own vendor id in bytes 4–5, since many brands don't use SONiX's `0C45`, and the effect modes 22–33 and 254, which the web driver offers on some keyboards. Keymotion doesn't offer those effects, but puts one back from a backup.
 
-The battery level is shown only for a keyboard known to be wireless: the maker's web driver names each 2.4 GHz receiver after the maker and model codes of its keyboard, and `kb-devices/receivers.json` lists those pairs.
+The battery level is shown only for a keyboard known to be wireless, either from its own model file or from its codes: the maker's web driver names each 2.4 GHz receiver after the maker and model codes of its keyboard, and `kb-devices/receivers.json` lists those pairs.
 
 The device information, as Keymotion reads it:
 

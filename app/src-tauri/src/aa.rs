@@ -308,7 +308,9 @@ impl AaDriver {
             kept_read: None,
             read_back: AaReadBack::default(),
             seen: None,
-            wireless: model.modes.iter().any(|m| m.kind != kb_devices::ConnectionKind::Usb),
+            wireless: model.modes.iter().any(|m| {
+                m.kind != kb_devices::ConnectionKind::Usb || m.capabilities.contains(&kb_devices::Capability::Battery)
+            }),
         })
     }
 
@@ -673,12 +675,17 @@ impl AaDriver {
     /// keys changed in another program meanwhile), nothing is written and
     /// the snapshot, now as read, tells the records. **Writes flash.**
     ///
-    /// A keyboard that doesn't report its Fn layer keeps it: every key asked
-    /// for there counts as kept, and nothing is sent.
+    /// A keyboard that doesn't report its Fn layer keeps it: nothing is
+    /// sent. Every key asked for there counts as kept; the page's own save
+    /// (`base` given) is refused, since it would say "saved".
     pub fn apply_keymap_from(&mut self, layer: Layer, map: &LayerMap, base: Option<&str>) -> Result<usize, Error> {
         self.writable()?;
         let fn_closed = self.kb.lacks(Section::FnLayer);
         if layer == Layer::Fn && fn_closed {
+            if base.is_some() && !map.is_empty() {
+                let has = self.kb.ensure_has(Section::FnLayer);
+                self.check(has)?;
+            }
             return Ok(map.len());
         }
         if base.is_some() && !fn_closed {
@@ -874,7 +881,12 @@ impl AaDriver {
     /// [`AaContents::keys_source`] of the last read (writes and fresh reads
     /// update it).
     pub fn keys_source(&self) -> Option<String> {
-        self.kb.snapshot().map(|s| source(&[&s.keymap.0, &s.fn_keymap.0]))
+        // Nothing of a closed Fn layer is in the records, so a read that has
+        // it is another source, whatever the layer holds.
+        self.kb.snapshot().map(|s| match s.lacks(Section::FnLayer) {
+            true => source(&[&s.keymap.0]),
+            false => source(&[&s.keymap.0, &s.fn_keymap.0]),
+        })
     }
 
     /// [`AaContents::macros_source`] of the last read.
@@ -1507,17 +1519,13 @@ pub mod backups {
         pub saved_at_ms: u64,
         pub reason: Reason,
         pub record_id: String,
-        /// SONiX's in backups from before 1.4.3, which had no other.
-        #[serde(default = "sonix")]
-        pub vid: u16,
+        /// USB vendor id; not noted before 1.4.3.
+        #[serde(default)]
+        pub vid: Option<u16>,
         pub pid: u16,
         /// Firmware version (USB `bcdDevice`).
         pub release: u16,
         pub snapshot: AaSnapshot,
-    }
-
-    fn sonix() -> u16 {
-        SONIX_VID
     }
 
     impl KeyboardBackup {
@@ -1526,15 +1534,17 @@ pub mod backups {
                 saved_at_ms: super::now_ms(),
                 reason,
                 record_id: target.record_id.clone(),
-                vid: target.usb.vid,
+                vid: Some(target.usb.vid),
                 pid: target.usb.pid,
                 release: target.usb.release,
                 snapshot,
             }
         }
 
-        pub fn usb(&self) -> UsbIdentity {
-            UsbIdentity { vid: self.vid, pid: self.pid, release: self.release }
+        /// Taken from a keyboard with these ids. One that names no vendor
+        /// goes by the rest; a restore compares the device information too.
+        pub fn is_of(&self, usb: UsbIdentity) -> bool {
+            self.vid.is_none_or(|v| v == usb.vid) && (self.pid, self.release) == (usb.pid, usb.release)
         }
     }
 
@@ -1595,13 +1605,13 @@ pub mod backups {
     /// The first backup of the keyboard with these ids (the oldest taken
     /// before Keymotion first wrote to it, whatever the clock said), if any.
     pub fn first_of(dir: &Path, usb: UsbIdentity) -> Option<String> {
-        list(dir).into_iter().find(|(_, b)| b.usb() == usb && b.reason == Reason::FirstConnect).map(|(name, _)| name)
+        list(dir).into_iter().find(|(_, b)| b.is_of(usb) && b.reason == Reason::FirstConnect).map(|(name, _)| name)
     }
 
     /// The newest readable backup of the keyboard with these ids, whatever
     /// it was taken for.
     pub fn newest_of(dir: &Path, usb: UsbIdentity) -> Option<KeyboardBackup> {
-        list(dir).into_iter().rev().find(|(_, b)| b.usb() == usb).map(|(_, b)| b)
+        list(dir).into_iter().rev().find(|(_, b)| b.is_of(usb)).map(|(_, b)| b)
     }
 
     /// What Keymotion last saw on each model's keyboard, by USB ids: a
@@ -1624,17 +1634,22 @@ pub mod backups {
     }
 
     fn seen_key(usb: UsbIdentity) -> String {
-        // SONiX's own ids as before 1.4.3.
         match usb.vid {
-            SONIX_VID => format!("{:04x}-{:04x}", usb.pid, usb.release),
-            vid => format!("{vid:04x}-{:04x}-{:04x}", usb.pid, usb.release),
+            SONIX_VID => old_key(usb),
+            vid => format!("{vid:04x}-{}", old_key(usb)),
         }
+    }
+
+    /// Before 1.4.3 no vendor was noted; SONiX's still goes without.
+    fn old_key(usb: UsbIdentity) -> String {
+        format!("{:04x}-{:04x}", usb.pid, usb.release)
     }
 
     /// The fingerprint Keymotion last noted for the keyboard with these ids.
     pub fn seen(dir: &Path, usb: UsbIdentity) -> Option<String> {
         let all: Seen = crate::settings::load(dir, SEEN, SEEN_VERSION)?;
-        all.keyboards.get(&seen_key(usb)).map(|e| e.fingerprint.clone())
+        let entry = all.keyboards.get(&seen_key(usb)).or_else(|| all.keyboards.get(&old_key(usb)));
+        entry.map(|e| e.fingerprint.clone())
     }
 
     /// Note what the keyboard with these ids holds now.
@@ -1684,7 +1699,7 @@ pub mod backups {
     /// [`KEPT`]; the first ([`first_of`]) and `protect` always stay.
     pub fn prune(dir: &Path, usb: UsbIdentity, protect: &[&str]) {
         let first = first_of(dir, usb);
-        let mine: Vec<String> = list(dir).into_iter().filter(|(_, b)| b.usb() == usb).map(|(n, _)| n).collect();
+        let mine: Vec<String> = list(dir).into_iter().filter(|(_, b)| b.is_of(usb)).map(|(n, _)| n).collect();
         let mut left = mine.len();
         // Oldest first.
         for name in &mine {
