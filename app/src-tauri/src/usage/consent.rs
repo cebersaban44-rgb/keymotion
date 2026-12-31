@@ -212,7 +212,8 @@ mod tests {
         assert_eq!(fresh.prompt(Some("PL")), Prompt::Ask);
         assert!(!fresh.allowed(Some("TR")), "outside the EU only after the card");
         assert_eq!(fresh.prompt(Some("TR")), Prompt::Card);
-        let shown = Consent { card_shown: true, ..fresh.clone() };
+        let mut shown = fresh.clone();
+        shown.saw_card();
         assert!(shown.allowed(Some("TR")));
         assert_eq!(shown.prompt(Some("TR")), Prompt::None);
         assert!(!shown.allowed(Some("PL")), "the card does not count as a yes in the EU");
