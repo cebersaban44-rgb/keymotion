@@ -28,7 +28,7 @@ import { submitLive, useLive } from "../../lib/live";
 import type { Prepared } from "../../lib/screenImport";
 import { useApp } from "../../lib/store";
 import { tNow, useT, type MessageKey } from "../../lib/i18n";
-import { FramePlayer, Hint } from "./common";
+import { CardSample, FramePlayer, Hint } from "./common";
 import { errorMessage } from "../../lib/errors";
 
 const PROVIDERS: { id: CalendarProvider; label: MessageKey; steps: MessageKey[]; note?: MessageKey }[] = [
@@ -85,7 +85,11 @@ export function CalendarBody() {
   return (
     <div className="flex flex-col gap-4" data-calendar>
       {!empty && <Upcoming c={c} />}
-      {!empty && <CardPreview c={c} />}
+      {!empty && (
+        <CardSample>
+          <CardPreview c={c} />
+        </CardSample>
+      )}
 
       <div className="flex flex-col gap-2">
         <span className="text-[13px] font-medium">{t("calendar.sources")}</span>
