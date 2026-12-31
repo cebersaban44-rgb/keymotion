@@ -61,10 +61,6 @@ struct Board {
     magnetic: bool,
     #[serde(default)]
     knob: bool,
-    /// It has a screen whose size nobody told us: its clock can be set,
-    /// nothing is drawn on it.
-    #[serde(default)]
-    clock: bool,
     /// Those of its `ids` sold without lights: the maker's driver has no
     /// page for them.
     #[serde(default)]
@@ -207,8 +203,6 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
     }
     if b.screen.is_some() {
         capabilities.extend([Capability::Clock, Capability::Screen]);
-    } else if b.clock {
-        capabilities.push(Capability::Clock);
     }
     let modes = b
         .ids
@@ -332,6 +326,19 @@ mod tests {
         assert_eq!(de.len(), 99);
         assert!(de.contains(&0x64) && de.contains(&0x32), "the key by the left Shift, and # by Enter");
         assert!(!hids("board-epomaker-th99-keyboard").contains(&0x64));
+    }
+
+    /// One name, two keyboards that differ in how many frames their screen
+    /// takes: more than its own may spoil the menu for good.
+    #[test]
+    fn each_nova75_has_its_own_frame_limit() {
+        let all = models().unwrap();
+        let most = |id: &str| {
+            let m = all.iter().find(|m| m.id == id).unwrap();
+            assert_eq!(m.modes[0].product_is, ["AULA-NOVA75"], "{id}");
+            m.screen.as_ref().and_then(|s| s.max_frames)
+        };
+        assert_eq!((most("board-aula-nova75"), most("board-aula-nova75-274f")), (Some(107), Some(125)));
     }
 
     /// The maker's web driver has no macro page for these (2026-12-31).

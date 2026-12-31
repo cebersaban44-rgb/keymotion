@@ -308,7 +308,7 @@ mod tests {
     }
 
     /// A bar on the number row grows from 1 to 0 on every known keyboard,
-    /// also where the layout has the keys out of order.
+    /// by the keys' names; and no layout draws them in another order.
     #[test]
     fn the_number_row_goes_by_name() {
         let mut out_of_order = 0;
@@ -322,7 +322,7 @@ mod tests {
             let x = |id: &str| k.keys().iter().find(|key| key.id == id).unwrap().x;
             out_of_order += usize::from(rows::NUMBERS.windows(2).any(|w| x(w[0]) >= x(w[1])));
         }
-        assert!(out_of_order <= 2, "{out_of_order}: is the layout data right?");
+        assert_eq!(out_of_order, 0, "is the layout data right?");
     }
 
     #[test]

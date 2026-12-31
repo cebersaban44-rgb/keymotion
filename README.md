@@ -69,7 +69,7 @@
 
 Keymotion is made for keyboards from AJAZZ, AULA, EPOMAKER and other brands that use the same SONiX platform.
 <!-- keyboards:family -->
-This family includes AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 and AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro and F98 Pro; EPOMAKER TH108 PRO, TH99 PRO, TH85 MAX, TH80 V2 PRO, G84 Pro, EA75, x AULA F75 Max, x AULA F108 Pro and AK820 Pro; Womier SK80 PRO, WK75, M87 Pro and M90; and LangTu LT-104. Keyboards from Attack Shark, LEOBOG, YUNZII, EWEADN, Fantech, WEIKAV, Redragon, Lenovo, ABKO, QSENN, CIDOO, XuanYuan, VOICSKY and Valkyrie and many other brands are built on it too: [every name Keymotion knows](https://cebersaban44-rgb.github.io/keymotion/keyboards/all/).
+This family includes AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 and AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro and F98 Pro; EPOMAKER TH108 PRO, TH99 PRO, TH85 MAX, TH80 V2 PRO, G84 Pro, EA75, x AULA F75 Max, x AULA F108 Pro and AK820 Pro; Womier SK80 PRO, WK75, M87 Pro and M90; and LangTu LT-104. Keyboards from Attack Shark, LEOBOG, YUNZII, EWEADN, Fantech, WEIKAV, Redragon, Lenovo, ABKO, QSENN, CIDOO, XuanYuan, VOICSKY, Valkyrie and Marvo and many other brands are built on it too: [every name Keymotion knows](https://cebersaban44-rgb.github.io/keymotion/keyboards/all/).
 <!-- /keyboards:family -->
 
 Plug your keyboard in and Keymotion shows what it can do with it:

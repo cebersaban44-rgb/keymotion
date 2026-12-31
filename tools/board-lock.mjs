@@ -56,7 +56,7 @@ export function linesOf(list) {
         lit && !b.no_per_key && !mine(b.one_color) && "per-key-rgb",
         "keymap",
         !b.no_macros && "macros",
-        (b.screen || b.clock) && "clock",
+        b.screen && "clock",
         b.screen && `screen ${w}x${h}x${frames}`,
         mine(b.one_color) && "one-color",
         mine(b.level_max) && `level-max-${mine(b.level_max)[2]}`,

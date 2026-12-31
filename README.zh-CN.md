@@ -73,7 +73,7 @@
 
 Keymotion 专为黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及其他采用同一 SONiX 平台的品牌键盘打造。
 <!-- keyboards:family -->
-这个家族包括黑爵 AK980 V2（带屏版）、AK980 V2 PRO、AK820 Pro、AK820 MAX、AK35I V3 MAX、AKS075、AK650 和 AK980；狼蛛 F75 Max、F108 Pro、NOVA75、EA75 Max、S75 Pro 和 F98 Pro；EPOMAKER TH108 PRO、TH99 PRO、TH85 MAX、TH80 V2 PRO、G84 Pro、EA75、x AULA F75 Max、x AULA F108 Pro 和 AK820 Pro；Womier SK80 PRO、WK75、M87 Pro 和 M90，以及狼途 LT-104。Attack Shark、LEOBOG、YUNZII、EWEADN、Fantech、WEIKAV、Redragon、Lenovo、ABKO、QSENN、CIDOO、XuanYuan、VOICSKY 和 Valkyrie 等众多品牌的键盘也采用同一平台：[Keymotion 认识的所有名称](https://cebersaban44-rgb.github.io/keymotion/zh-cn/keyboards/all/)。
+这个家族包括黑爵 AK980 V2（带屏版）、AK980 V2 PRO、AK820 Pro、AK820 MAX、AK35I V3 MAX、AKS075、AK650 和 AK980；狼蛛 F75 Max、F108 Pro、NOVA75、EA75 Max、S75 Pro 和 F98 Pro；EPOMAKER TH108 PRO、TH99 PRO、TH85 MAX、TH80 V2 PRO、G84 Pro、EA75、x AULA F75 Max、x AULA F108 Pro 和 AK820 Pro；Womier SK80 PRO、WK75、M87 Pro 和 M90，以及狼途 LT-104。Attack Shark、LEOBOG、YUNZII、EWEADN、Fantech、WEIKAV、Redragon、Lenovo、ABKO、QSENN、CIDOO、XuanYuan、VOICSKY、Valkyrie 和 Marvo 等众多品牌的键盘也采用同一平台：[Keymotion 认识的所有名称](https://cebersaban44-rgb.github.io/keymotion/zh-cn/keyboards/all/)。
 <!-- /keyboards:family -->
 
 插上键盘，Keymotion 会告诉你它能做什么：

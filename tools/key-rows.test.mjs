@@ -36,6 +36,17 @@ test("every listed keyboard has the rows it is given", () => {
   assert.ok(without > 200, `${without}`);
 });
 
+test("the rows are drawn left to right", () => {
+  // The makers' own web drivers put the 4 of two keyboards after the 6.
+  for (const b of list.boards) {
+    const x = new Map(list.layouts[b.layout].map(([hid, left]) => [idOf.get(hid), left]));
+    for (const row of [NUMBERS, Q_TO_P, F_ROW]) {
+      const drawn = row.filter((id) => x.has(id));
+      assert.deepEqual(drawn.toSorted((m, n) => x.get(m) - x.get(n)), drawn, b.id);
+    }
+  }
+});
+
 test("a bar on the letters leaves out the keys the user gave a colour", () => {
   const small = { keys: [...NUMBERS, ...Q_TO_P].map((id) => ({ id })) };
   assert.deepEqual(besideNumbers(small, ["q", "w", "e", "r", "d", "f", "b"]), ["t", "y", "u", "i", "o", "p"]);
