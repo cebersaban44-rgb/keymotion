@@ -319,6 +319,29 @@ fn macros_from_keyboard(slots: &[crate::aa::MacroContents], old: &StoredMacros, 
     out
 }
 
+/// Report descriptors read so far, by path and firmware version.
+type Layouts = HashMap<(String, u16), Vec<u8>>;
+
+/// The report descriptor of the collection at `path`, read once per
+/// firmware version (from Windows; nothing is sent to the keyboard). A
+/// failed read is tried again next time.
+fn read_layout(ports: &Ports, layouts: &mut Layouts, path: &str, release: u16, page: u16) -> Option<Vec<u8>> {
+    let key = (path.to_string(), release);
+    if let Some(desc) = layouts.get(&key) {
+        return Some(desc.clone());
+    }
+    match ports.report_descriptor_at(path) {
+        Ok(desc) => {
+            layouts.insert(key, desc.clone());
+            Some(desc)
+        }
+        Err(e) => {
+            tracing::debug!(usage_page = format_args!("{page:04X}"), "report layout not read: {e}");
+            None
+        }
+    }
+}
+
 fn app_effect_in(dir: &std::path::Path, calibration: LedCalibration) -> Option<AaEffect> {
     let state = crate::lighting::load(dir)?;
     let request: crate::dto::EffectRequest = serde_json::from_value(state.get("appliedEffect")?.clone()).ok()?;
@@ -1545,9 +1568,11 @@ struct Actor {
     /// Keyboards seen that no model matches, or whose vendor channels don't
     /// have the model's report layout (for support requests).
     unknown: Vec<kb_core::UnknownKeyboard>,
-    /// Report descriptors of the vendor channels on the cable, by path and
-    /// firmware version (kb_core::classify checks their layout).
-    layouts: HashMap<(String, u16), Vec<u8>>,
+    /// Report descriptors by path and firmware version ([`read_layout`]): of
+    /// the vendor channels on the cable (kb_core::classify checks their
+    /// layout), and of the collections a keyboard's keys and media keys come
+    /// from (kb_core `DetectedKeyboard::reach`).
+    layouts: Layouts,
     last_ble_scan: Option<Instant>,
     batteries: HashMap<u64, (Battery, Instant)>,
     /// Last battery reading per model, kept on disk: shown over USB, where
@@ -3066,30 +3091,11 @@ impl Actor {
         }
 
         let interfaces = self.ports.interfaces();
-        // The report layouts of the vendor channels on the cable, read once
-        // per collection and firmware version (from Windows; nothing is sent
-        // to the keyboard). A failed read is tried again next time.
         self.layouts.retain(|(path, _), _| interfaces.iter().any(|i| &i.path == path));
         let radio = self.receiver_first();
         let (ports, layouts) = (&self.ports, &mut self.layouts);
         let found = kb_core::classify_chosen(&interfaces, &self.peers, &self.choices.picks(), radio, |iface| {
-            let key = (iface.path.clone(), iface.release);
-            if let Some(desc) = layouts.get(&key) {
-                return Some(desc.clone());
-            }
-            match ports.report_descriptor_at(&iface.path) {
-                Ok(desc) => {
-                    layouts.insert(key, desc.clone());
-                    Some(desc)
-                }
-                Err(e) => {
-                    tracing::debug!(
-                        usage_page = format_args!("{:04X}", iface.usage_page),
-                        "report layout not read: {e}"
-                    );
-                    None
-                }
-            }
+            read_layout(ports, layouts, &iface.path, iface.release, iface.usage_page)
         });
         let detected = found.keyboards;
         self.unknown = found.unknown;
@@ -3179,6 +3185,9 @@ impl Actor {
                 .filter(|_| self.usb.as_ref().is_some_and(|u| u.record_id == k.record_id()));
             let battery = device.and_then(|(d, at)| Some(Battery { percent: d.battery?, read_at_ms: *at })).or(battery);
             let mut info = KeyboardInfo::from_detected(k, battery, device.map(|(d, _)| d.clone()));
+            let (ports, layouts) = (&self.ports, &mut self.layouts);
+            let reach = k.reach(|i| read_layout(ports, layouts, &i.path, i.release, i.usage_page));
+            (info.top_key, info.top_media) = (reach.key, reach.media);
             if k.connection == ConnectionKind::Usb {
                 info.aa_status =
                     self.aa_driver().filter(|d| d.record_id() == k.record_id()).map(crate::aa::AaDriver::status);
@@ -3368,13 +3377,7 @@ impl Actor {
                 if page < 0xFF00 {
                     return None;
                 }
-                let key = (path.clone(), k.release);
-                if let Some(d) = self.layouts.get(&key) {
-                    return Some(d.clone());
-                }
-                let d = self.ports.report_descriptor_at(path).ok()?;
-                self.layouts.insert(key, d.clone());
-                Some(d)
+                read_layout(&self.ports, &mut self.layouts, path, k.release, page)
             })
             .collect()
     }
@@ -4564,6 +4567,29 @@ mod tests {
             a.programs = || None;
             a.enumerate();
             (a, rx)
+        }
+
+        /// How far the key codes go comes with the keyboard, for the
+        /// connection it is on; where Windows doesn't say, nothing is said.
+        #[test]
+        fn the_keyboard_says_how_far_its_key_codes_go() {
+            for (board, key) in [("aa769", 0x65), ("aa8802", 0xFF)] {
+                let dir = TempDir::new("actor-reach");
+                let (a, _) = actor_on(board, &dir.0, "", |_| {});
+                let k = info(&a);
+                assert_eq!((k.top_key, k.top_media), (Some(key), Some(0x33C)), "{board}");
+            }
+            let dir = TempDir::new("actor-reach");
+            let k = info(&receiver_actor(&dir.0, "").0);
+            assert_eq!((k.top_key, k.top_media), (Some(0xFF), Some(0x33C)), "the receiver's own report");
+            // Over Bluetooth the simulator has no descriptor to give.
+            let (mut a, _) = actor(&dir.0, "unplugged");
+            let radio = crate::sim::SimRadio { cable: false, bluetooth: Some(true) };
+            call(&mut a, |r| Request::SimRadio(radio, r)).unwrap();
+            a.enumerate();
+            let k = info(&a);
+            assert_eq!(k.connection, crate::dto::Connection::Bluetooth);
+            assert_eq!((k.top_key, k.top_media), (None, None));
         }
 
         /// The commands the simulated receiver got, in order.

@@ -14,7 +14,9 @@ export const EVENT_NAMES = [
   "pages", // once a day: pages opened
   "error", // an errorRules key
   "crash", // where in the code
-  "update", // the update's outcome
+  "update", // a new version: found, installed or why not, and the "Updates" setting, each once a day
+  "notice", // a Windows notification: shown, put away quietly or clicked, by what it was about; or turned off
+  "run", // how the app ran: its window open, in the notification area, started with Windows; each once a day
   "unsupported", // an unknown keyboard's VID:PID
   "write", // a write's outcome: screen upload done / cut / recovered, refused, budget
   "conflict", // the kind of conflicting program, from a fixed list
@@ -37,6 +39,40 @@ const NAMES_WITH_FEATURE = ["feature", "feature-map", "feature-off", "guide-step
 export const DURATION_BUCKETS = ["lt5m", "5m-30m", "30m-2h", "gt2h"] as const;
 /** The `connection` event's values (the app's `tally::Connection`). */
 export const CONNECTIONS = ["usb", "dongle", "bluetooth"] as const;
+/** The `update` event's values. The Store's copy only sends `done`: the
+ *  Store updates it. */
+export const UPDATES = [
+  "found", // a newer version is known
+  "done", // a newer version runs
+  "failed-offline", "failed-no-release", "failed-signature", "failed-keyboard-busy", "failed-other",
+  "mode-notify", "mode-auto", "mode-off", // Settings › Updates
+] as const;
+/** What a Windows notification was about, by kind and never by its text
+ *  (`notices.rs` in the app). `several`: more than one message in one. */
+export const NOTICE_KINDS = [
+  "required", "alert", "reply", "question", "support", // to this person
+  "update", "updated", "news", "survey", "invite", // to everyone
+  "several",
+] as const;
+/** The `notice` event's values: `shown-reply`, `quiet-reply` (straight to
+ *  the notification centre), `clicked-reply`, …; `off-app` and
+ *  `off-windows` when notifications are turned off in Keymotion or in
+ *  Windows. */
+export const NOTICES: readonly string[] = [
+  ...["shown", "quiet", "clicked"].flatMap((what) => NOTICE_KINDS.map((kind) => `${what}-${kind}`)),
+  "off-app",
+  "off-windows",
+];
+/** The `run` event's values: the window was open, the app ran in the
+ *  notification area, Windows started it at sign-in. */
+export const RUNS = ["window", "tray", "sign-in"] as const;
+/** Events whose value comes only from a fixed list. */
+const VALUES: ReadonlyMap<string, readonly string[]> = new Map([
+  ["connection", CONNECTIONS],
+  ["update", UPDATES],
+  ["notice", NOTICES],
+  ["run", RUNS],
+]);
 export const CHANNELS = ["github", "store", "dev"] as const;
 export const REPORT_KINDS = ["problem", "unsupported", "firmware", "crash", "guide"] as const;
 
@@ -124,8 +160,9 @@ export function checkEvents(raw: unknown): Checked<EventBatch> & { skipped?: num
     if (e.bucket !== undefined && !DURATION_BUCKETS.includes(e.bucket as never)) return fail("bucket");
     if (e.value !== undefined && (typeof e.value !== "string" || !SHORT.test(e.value))) return fail("value");
     if (!EVENT_NAMES.includes(e.name as never) || (e.feature !== undefined && !FEATURE_IDS.has(e.feature as string))) continue;
-    // A connection only from the fixed list (a newer one is left out too).
-    if (e.name === "connection" && !CONNECTIONS.includes(e.value as never)) continue;
+    // A value only from its fixed list, where the event has one (a newer
+    // one is left out too).
+    if (VALUES.get(e.name)?.includes(e.value as string) === false) continue;
     kept.push(e as unknown as UsageEvent);
   }
   return { ok: true, value: { ...(raw as unknown as EventBatch), events: kept }, skipped: raw.events.length - kept.length };
