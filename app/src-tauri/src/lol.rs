@@ -775,6 +775,36 @@ mod tests {
         assert_eq!(at(21), scale(mana, 0.06));
     }
 
+    /// Every known keyboard with an F row shows mana there, over what it
+    /// shows without mana, to the byte as in 1.4.2.
+    #[test]
+    fn a_keyboard_with_an_f_row_keeps_its_frames() {
+        let f_row = ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"];
+        let mut seen = 0;
+        for m in kb_devices::catalogue().unwrap() {
+            let ids = KeyIds::of(m);
+            if !ids.by_id.contains_key("f1") {
+                continue;
+            }
+            seen += 1;
+            for layout in [LolLayout::Row, LolLayout::Keyboard] {
+                for lights in [crate::dto::GameLights::Own, crate::dto::GameLights::Keys] {
+                    let mut s = GamesSettings { lights, ..GamesSettings::default() };
+                    s.lol.layout = layout;
+                    // Eighths, so that 0–1 and back is exact.
+                    let scene = LolScene::Bars { health: 0.625, mana: 0.4375 };
+                    let got = scene_frame(&ids, &s, scene, 0.0).unwrap();
+                    s.lol.mana = false;
+                    let mut want = scene_frame(&ids, &s, scene, 0.0).unwrap();
+                    assert_ne!(got, want, "{}", m.id);
+                    bar(&mut want, &row(&ids, &f_row), 0.4375, s.lol.mana_color);
+                    assert_eq!(got, want, "{}", m.id);
+                }
+            }
+        }
+        assert!(seen > 700, "{seen}");
+    }
+
     #[test]
     fn health_on_the_whole_keyboard_recedes_the_chosen_way() {
         let mut live = Live { connected: true, last_event: -1, ..Live::default() };

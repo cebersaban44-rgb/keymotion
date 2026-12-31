@@ -587,6 +587,43 @@ mod tests {
         assert!(VOLUME_KEYS.iter().all(|id| color(&f, led(&k, id)) == Some(MUTED_COLOR)));
     }
 
+    /// Every known keyboard with an F row shows the volume there and the
+    /// muted microphone on its key, to the byte as in 1.4.2.
+    #[test]
+    fn a_keyboard_with_an_f_row_keeps_its_frames() {
+        let f_row = ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"];
+        let mut seen = 0;
+        for m in kb_devices::catalogue().unwrap() {
+            let k = Keys::of(m);
+            if !k.by_id.contains_key("f1") {
+                continue;
+            }
+            seen += 1;
+            let row: Vec<u8> = f_row.iter().map(|id| led(&k, id)).collect();
+            for (track, muted, mic_muted) in [(true, false, false), (false, false, true), (true, true, true)] {
+                let s = GaugesSettings { ram: true, track, ..GaugesSettings::default() };
+                let r = GaugeReadings {
+                    cpu: Some(62.0),
+                    gpu: Some(35.0),
+                    ram: Some(81.0),
+                    volume: Some(55.0),
+                    muted: Some(muted),
+                    mic_muted: Some(mic_muted),
+                };
+                let mut want: Keyed = if muted {
+                    row.iter().map(|&l| (l, MUTED_COLOR)).collect()
+                } else {
+                    bar(&row, 55.0, if track { TRACK } else { 0.0 }, |_| VOLUME_COLOR)
+                };
+                if let (true, Some(&led)) = (mic_muted, k.by_id.get("delete")) {
+                    overlay(&mut want, vec![(led, MIC_COLOR)]);
+                }
+                assert_eq!(layers(&k, &s, &r, true), (Some(gauges_frame(&k, &s, &r)), Some(want)), "{}", m.id);
+            }
+        }
+        assert!(seen > 700, "{seen}");
+    }
+
     #[test]
     fn layers_only_when_something_shows() {
         let k = keys();

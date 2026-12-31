@@ -2287,6 +2287,31 @@ mod tests {
         assert_eq!(key_at(&e, "1", 10), Some(e.settings().progress.color));
     }
 
+    /// Every known keyboard with an F row shows an agent's progress and a
+    /// helper's wave there, on the same LEDs as in 1.4.2.
+    #[test]
+    fn a_keyboard_with_an_f_row_shows_progress_and_the_wave_there() {
+        let mut seen = 0;
+        for model in kb_devices::catalogue().unwrap() {
+            let Some(index) = KeyIndex::of(model).filter(|i| i.keys().iter().any(|k| k.id == "f1")) else { continue };
+            seen += 1;
+            let mut e = on();
+            let mut s = *e.settings();
+            s.helper.on = true;
+            e.set_settings(s);
+            let bar = Command::Progress(ProgressArgs { percent: Some(50.0), ..Default::default() });
+            e.command(&src("a"), bar, Ok(&index), at(0)).0.unwrap();
+            e.command(&src(A), hook("helper", &[]), Ok(&index), at(1_000)).0.unwrap();
+            let f_row = index.resolve(&KeySpec::parse("f-row").unwrap()).unwrap();
+            assert_eq!(f_row.len(), 12, "{}", model.id);
+            for name in ["a", A] {
+                let lamp = &e.sources[name].lamps[0];
+                assert_eq!((lamp.keys.to_string().as_str(), &lamp.leds), ("f-row", &f_row), "{}: {name}", model.id);
+            }
+        }
+        assert!(seen > 700, "{seen}");
+    }
+
     #[test]
     fn leds_are_worked_out_once_and_again_for_another_keyboard() {
         let mut e = on();
