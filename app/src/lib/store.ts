@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
+import type { Feature } from "../bindings/Feature";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { ThemePreference } from "../bindings/ThemePreference";
 import type { UiEnvironment } from "../bindings/UiEnvironment";
@@ -184,6 +185,14 @@ export function focusRank(k: KeyboardInfo): number {
 /** The keyboard the UI is focused on (focusRank). */
 export function useActiveKeyboard(): KeyboardInfo | null {
   return useApp((s) => [...s.keyboards].sort((a, b) => focusRank(a) - focusRank(b))[0] ?? null);
+}
+
+/** Whether `kb` has `feature` on the cable, where it is saved to it. Over
+ *  Bluetooth or its receiver a keyboard offers less; which of them its model
+ *  has is asked then. Nothing is known against no keyboard. */
+export function hasOnCable(kb: KeyboardInfo | null, feature: Feature): boolean {
+  if (!kb) return true;
+  return kb.connection === "usb" ? kb.features.includes(feature) : kb.modes.some((m) => m.connection === "usb" && m.features.includes(feature));
 }
 
 /**

@@ -83,6 +83,14 @@ export function profileSummary(p: ProfileInfo, t: Translate, locale: Locale): st
   return capitalize(t("prof.sum", { list: listOf(out, locale) }), locale);
 }
 
+/** One sentence: `parts` of `p` aren't loaded, as this keyboard doesn't have
+ *  them (an earlier version offered them). `null` for none. */
+export function absentNote(p: ProfileInfo, parts: readonly ProfilePart[], t: Translate, locale: Locale): string | null {
+  if (!parts.length) return null;
+  const noun = (part: ProfilePart) => t(part === "lighting" && p.lighting?.kind === "per-key" ? "prof.noun.perKey" : PART_NOUN[part]);
+  return t("prof.load.absent", { list: listOf(parts.map(noun), locale) });
+}
+
 /** The profile on the keyboard: the one with the most parts when several match. */
 export function profileOnKeyboard(s: ProfilesState): ProfileInfo | null {
   const size = (p: ProfileInfo) => partsOf(p).length;
@@ -157,7 +165,7 @@ export async function loadProfile(
   stop: () => boolean,
   /** How a part went ("kept": keys set in another program were left as
    *  they are; "skipped": not written, it would replace macros made in
-   *  another program). */
+   *  another program; "absent": the keyboard doesn't have it). */
   onLoaded?: (part: ProfilePart, loaded: PartLoaded) => void,
 ): Promise<"done" | "stopped"> {
   const tried = new Set<ProfilePart>();

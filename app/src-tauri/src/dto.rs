@@ -861,6 +861,8 @@ pub struct KeyboardInfo {
     pub by_choice: bool,
     /// Its switches are magnetic: how far they travel is not changed here.
     pub magnetic: bool,
+    /// Its key lights have one colour: there is none to choose.
+    pub one_color: bool,
     pub vendor: String,
     pub layout: String,
     pub key_count: u16,
@@ -974,6 +976,7 @@ impl KeyboardInfo {
             model_name: m.name.clone(),
             by_choice: m.by_choice,
             magnetic: m.magnetic,
+            one_color: k.mode.one_color,
             vendor: m.vendor.clone(),
             layout: m.layout.clone(),
             key_count: m.key_count,
@@ -1017,6 +1020,13 @@ impl KeyboardInfo {
             Connection::Dongle => self.link == Some(ReceiverLink::Answering),
             Connection::Bluetooth => self.ble_connected,
         }
+    }
+
+    /// Lights can be drawn on its keys for a while (music, gauges, an
+    /// agent's signal): it has lights, and their places are known. Whether
+    /// it keeps colours key by key is another matter.
+    pub fn live_lights(&self) -> bool {
+        self.features.contains(&Feature::Lighting) && self.geometry.is_some()
     }
 
     /// Its connection as usage data counts it (Konu 5b.5), while present.

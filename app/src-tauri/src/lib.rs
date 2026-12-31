@@ -1256,26 +1256,9 @@ impl autoprofile::Host for AutoHost {
             config_dir: self.app.path().app_config_dir().ok(),
             by: FeatureId::ProfilesByApp,
         };
-        let mut written = 0;
-        let mut skipped = false;
-        // Never the screen: that is a library upload, on the live budget.
-        for part in [ProfilePart::Lighting, ProfilePart::Keymap, ProfilePart::Macros] {
-            if !profile.has(part) {
-                continue;
-            }
-            let current = profile_current(&self.app, &model)?;
-            match profiles::load_part(profile, part, &current, &mut writer)? {
-                PartLoaded::Written | PartLoaded::Kept => written += 1,
-                PartLoaded::Same => {}
-                PartLoaded::Skipped => skipped = true,
-            }
-        }
+        let written = profiles::load_for_program(profile, || profile_current(&self.app, &model), &mut writer);
         tray::refresh(&self.app);
-        // Said once (then held for this keyboard: autoprofile.rs).
-        if skipped {
-            return Err(profiles::ERR_MACROS_KEPT.into());
-        }
-        Ok(written)
+        written
     }
 
     fn on_cable(&self) -> Option<String> {
@@ -2148,7 +2131,7 @@ fn record_of(keyboards: &[KeyboardInfo], model_id: &str) -> String {
 /// ([`record_of`]). Editors' unsaved drafts are not in it. A profile still
 /// fits by model id, so it goes to either family's keyboards.
 pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profiles::Current, String> {
-    let (keymap, macros, kept, record) = {
+    let (keymap, macros, kept, lacks, record) = {
         let device = app.state::<Arc<DeviceHandle>>();
         let snap = device.snapshot.lock().map_err(|_| "device state unavailable")?;
         let record = record_of(&snap.keyboards, model_id);
@@ -2174,6 +2157,13 @@ pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profile
             profiles::ProfileKeymap::from_record(stored),
             snap.macros.models.get(&record).map(|m| m.slots.clone()).unwrap_or_default(),
             kept,
+            // Over Bluetooth or its receiver a keyboard has less to offer
+            // than on the cable, where profiles are loaded.
+            snap.keyboards
+                .iter()
+                .find(|k| k.model_id == model_id && k.connection == dto::Connection::Usb)
+                .map(|k| profiles::Lacks::of(&k.features))
+                .unwrap_or_default(),
             record,
         )
     };
@@ -2200,7 +2190,9 @@ pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profile
         macros: profiles::trimmed(macros),
         screen,
         kept,
-    })
+        lacks,
+    }
+    .without_lacking())
 }
 
 fn profiles_of(app: &AppHandle, model_id: &str) -> Result<ProfilesState, String> {

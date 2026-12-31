@@ -61,7 +61,7 @@
 //! whole before anything is stored.
 
 use crate::backup::ScreenItemBackup;
-use crate::dto::{ScreenItem, ScreenItemKind, MACRO_NAME_MAX};
+use crate::dto::{Feature, ScreenItem, ScreenItemKind, MACRO_NAME_MAX};
 use crate::settings::{self, StoredKeymap, StoredLayer, StoredMacro, StoredMacros};
 use kb_devices::Model;
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
@@ -406,6 +406,52 @@ pub struct Current {
     pub screen: Option<ProfileScreen>,
     /// What the keyboard keeps whatever a profile says ("AA" family).
     pub kept: KeptOnKeyboard,
+    /// What the keyboard on the cable has no place for.
+    pub lacks: Lacks,
+}
+
+/// What of a profile the keyboard on the cable doesn't have. An earlier
+/// version offered some keyboards more than they have, so a profile may hold
+/// a design key by key for lights of one colour, or macros for a keyboard
+/// without any.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lacks {
+    pub effects: bool,
+    pub per_key: bool,
+    pub keymap: bool,
+    pub macros: bool,
+}
+
+impl Lacks {
+    /// By what the keyboard has ([`crate::dto::KeyboardInfo::features`]).
+    pub fn of(features: &[Feature]) -> Self {
+        let no = |f: Feature| !features.contains(&f);
+        Self {
+            effects: no(Feature::Lighting),
+            per_key: no(Feature::PerKeyRgb),
+            keymap: no(Feature::Keymap),
+            macros: no(Feature::Macros),
+        }
+    }
+
+    fn light(&self, l: &ProfileLighting) -> bool {
+        match l {
+            ProfileLighting::Effect { .. } => self.effects,
+            ProfileLighting::PerKey { .. } => self.per_key,
+        }
+    }
+}
+
+impl Current {
+    /// Without what an earlier version recorded of a keyboard that doesn't
+    /// have it: a new profile doesn't take it, and nothing goes back to it.
+    pub fn without_lacking(mut self) -> Self {
+        self.lighting = self.lighting.filter(|l| !self.lacks.light(l));
+        if self.lacks.macros {
+            self.macros.clear();
+        }
+        self
+    }
 }
 
 /// Keys and macros of an "AA" keyboard that no write changes: set in
@@ -531,6 +577,18 @@ impl Profile {
         self
     }
 
+    /// The keyboard has no place for `part` as the profile holds it
+    /// ([`Lacks`]).
+    fn absent(&self, part: ProfilePart, current: &Current) -> bool {
+        let lacks = &current.lacks;
+        match part {
+            ProfilePart::Lighting => self.lighting.as_ref().is_some_and(|l| lacks.light(l)),
+            ProfilePart::Keymap => self.keymap.is_some() && lacks.keymap,
+            ProfilePart::Macros => self.macros.is_some() && lacks.macros,
+            ProfilePart::Screen => false,
+        }
+    }
+
     /// `part` equals what the keyboard has (a part not in the profile does).
     pub fn part_matches(&self, part: ProfilePart, current: &Current) -> bool {
         match part {
@@ -550,11 +608,13 @@ impl Profile {
         }
     }
 
-    /// Every part it holds is on the keyboard ("Klavyede").
+    /// Every part it holds that the keyboard has a place for is on it
+    /// ("Klavyede").
     pub fn on_keyboard(&self, current: &Current) -> bool {
+        let parts = self.parts();
         self.fits(&current.model_id)
-            && !self.parts().is_empty()
-            && ProfilePart::ALL.into_iter().all(|p| self.part_matches(p, current))
+            && parts.iter().any(|&p| self.part_matches(p, current))
+            && parts.iter().all(|&p| self.part_matches(p, current) || self.absent(p, current))
     }
 
     /// Checked whole (a profile from a file or a backup): a known model,
@@ -669,11 +729,14 @@ pub struct ProfileInfo {
     /// Macros; `null`: not in the profile.
     pub macros: Option<u32>,
     pub screen: Option<ProfileScreenInfo>,
-    /// Every part it holds is on the keyboard.
+    /// Every part it holds is on the keyboard (but for `absent`).
     pub on_keyboard: bool,
     /// Parts loading would write (they differ from the keyboard's record),
     /// in order. A screen picture no longer in the library is not among them.
     pub to_write: Vec<ProfilePart>,
+    /// Parts the keyboard has no place for, left out by loading (an earlier
+    /// version offered them).
+    pub absent: Vec<ProfilePart>,
     /// Made for another keyboard model: it cannot be loaded here.
     pub other_model: bool,
 }
@@ -726,6 +789,8 @@ pub enum PartLoaded {
     /// Not written: it would replace a macro made in another program
     /// ("AA" family).
     Skipped,
+    /// Not written: the keyboard doesn't have it. The other parts go on.
+    Absent,
 }
 
 /// A library item, as far as a profile needs it: its name and upload pages.
@@ -752,7 +817,7 @@ pub fn info(
         }
     });
     let gone = screen.as_ref().is_some_and(|s| !s.in_library);
-    let to_write = if other_model {
+    let differ: Vec<ProfilePart> = if other_model {
         Vec::new()
     } else {
         p.parts()
@@ -760,6 +825,7 @@ pub fn info(
             .filter(|&part| !p.part_matches(part, current) && !(part == ProfilePart::Screen && gone))
             .collect()
     };
+    let (absent, to_write) = differ.into_iter().partition(|&part| p.absent(part, current));
     ProfileInfo {
         id: p.id.clone(),
         name: if built_in { String::new() } else { p.name.clone() },
@@ -782,6 +848,7 @@ pub fn info(
         screen,
         on_keyboard: p.on_keyboard(current),
         to_write,
+        absent,
         other_model,
     }
 }
@@ -1046,6 +1113,10 @@ pub fn load_part(
     if profile.part_matches(part, current) {
         return Ok(PartLoaded::Same);
     }
+    if profile.absent(part, current) {
+        tracing::info!(%part, "profile part left out: the keyboard doesn't have it");
+        return Ok(PartLoaded::Absent);
+    }
     match part {
         ProfilePart::Lighting => {
             let Some(l) = &profile.lighting else { return Ok(PartLoaded::Same) };
@@ -1091,6 +1162,35 @@ pub fn load_part(
         ProfilePart::Screen => return Err(ERR_SCREEN_PART.into()),
     }
     Ok(PartLoaded::Written)
+}
+
+/// Put what a per-app switch writes on the keyboard: lighting, key mapping
+/// and macros, never the screen (that is a library upload, on the live
+/// budget). Returns how many parts were written. What the keyboard doesn't
+/// have is no failure: the rest goes, and a later switch would find the same.
+/// `current` is read again for each part.
+pub fn load_for_program(
+    profile: &Profile,
+    mut current: impl FnMut() -> Result<Current, String>,
+    w: &mut dyn Writer,
+) -> Result<u32, String> {
+    let mut written = 0;
+    let mut skipped = false;
+    for part in [ProfilePart::Lighting, ProfilePart::Keymap, ProfilePart::Macros] {
+        if !profile.has(part) {
+            continue;
+        }
+        match load_part(profile, part, &current()?, w)? {
+            PartLoaded::Written | PartLoaded::Kept => written += 1,
+            PartLoaded::Same | PartLoaded::Absent => {}
+            PartLoaded::Skipped => skipped = true,
+        }
+    }
+    // Said once (then held for this keyboard: autoprofile.rs).
+    if skipped {
+        return Err(ERR_MACROS_KEPT.into());
+    }
+    Ok(written)
 }
 
 // ------------------------------------------------------------------ files
@@ -1266,6 +1366,7 @@ mod tests {
             macros: vec![Some(a_macro("imza")), None, Some(a_macro("ok"))],
             screen: Some(ProfileScreen { id: "00112233aabbccdd".into(), name: "Kedi".into() }),
             kept: KeptOnKeyboard::default(),
+            lacks: Lacks::default(),
         }
     }
 
@@ -1645,6 +1746,84 @@ mod tests {
             self.lighting = Some(l.clone());
             Ok(())
         }
+    }
+
+    /// Profiles made on 1.4.2, which offered colours key by key on lights of
+    /// one colour and macros on keyboards without any: the rest of them
+    /// still loads, by hand and by a per-app rule, and a rule doesn't fail
+    /// (and try again) on every switch.
+    #[test]
+    fn what_the_keyboard_does_not_have_is_left_out_and_the_rest_loads() {
+        let lacks = |id: &str, pid: u16| {
+            let m = kb_devices::catalogue().unwrap().iter().find(|m| m.id == id).unwrap();
+            let mode = m.modes.iter().find(|q| q.pid == pid).unwrap();
+            let has: Vec<Feature> = kb_core::mode_capabilities(m, mode).into_iter().map(Feature::from).collect();
+            Lacks::of(&has)
+        };
+        let nothing = Lacks::default();
+        assert_eq!(lacks("board-nk87-bl-aa", 0x8016), Lacks { per_key: true, ..nothing.clone() }, "one colour");
+        assert_eq!(lacks("board-ajazz-sk98-aa", 0x800D), Lacks { per_key: true, ..nothing.clone() });
+        assert_eq!(lacks("board-ak980-aa-8800", 0x8800), Lacks { macros: true, ..nothing.clone() });
+        assert_eq!(lacks("board-x87pro-aa", 0x80A1), nothing);
+
+        use PartLoaded::{Absent, Same, Written};
+        for (id, pid, how, writes) in [
+            ("board-nk87-bl-aa", 0x8016, [Absent, Written, Written], &["keymap Fn 1", "macros 3"][..]),
+            ("board-ajazz-sk98-aa", 0x800D, [Absent, Written, Written], &["keymap Fn 1", "macros 3"][..]),
+            ("board-ak980-aa-8800", 0x8800, [Written, Written, Absent], &["per-key 1 5", "keymap Fn 1"][..]),
+        ] {
+            let made = Current { model_id: id.into(), screen: None, ..current() };
+            let mut store = ProfileStore::open(None);
+            let parts = ProfileParts { screen: false, ..all_parts() };
+            let profile = store.create("Work", parts, &made, 1.0).unwrap();
+            let effect_now = Some(effect(1, "#ffffff", true, 3));
+            let bare = Current {
+                model_id: id.into(),
+                lighting: effect_now.clone(),
+                lacks: lacks(id, pid),
+                ..Current::default()
+            };
+            let left: Vec<ProfilePart> =
+                profile.parts().into_iter().zip(how).filter(|(_, h)| *h == Absent).map(|(p, _)| p).collect();
+            let info = store.state(&bare, &|_| None).profiles.remove(0);
+            assert_eq!((info.absent.as_slice(), info.to_write.len(), info.on_keyboard), (&left[..], 2, false), "{id}");
+
+            // By hand, part by part.
+            let mut kb = FakeKeyboard::default();
+            let done = profile.parts().into_iter().map(|p| load_part(&profile, p, &bare, &mut kb).unwrap());
+            assert_eq!(done.collect::<Vec<_>>(), how, "{id}");
+            assert_eq!(kb.writes, writes, "{id}");
+
+            // By a rule: the same writes, no failure, and nothing left for
+            // the next switch.
+            let mut kb = FakeKeyboard::default();
+            assert_eq!(load_for_program(&profile, || Ok(bare.clone()), &mut kb), Ok(2), "{id}");
+            assert_eq!(kb.writes, writes, "{id}");
+            let after = Current {
+                lighting: if bare.lacks.per_key { effect_now } else { made.lighting.clone() },
+                keymap: made.keymap.clone(),
+                macros: if bare.lacks.macros { Vec::new() } else { made.macros.clone() },
+                ..bare.clone()
+            };
+            let mut kb = FakeKeyboard::default();
+            assert_eq!(load_for_program(&profile, || Ok(after.clone()), &mut kb), Ok(0), "{id}");
+            assert!(kb.writes.is_empty(), "{id}: {:?}", kb.writes);
+            let info = store.state(&after, &|_| None).profiles.remove(0);
+            assert!(info.on_keyboard && info.to_write.is_empty() && info.absent == left, "{id}");
+            // A design alone has nothing to load.
+            if bare.lacks.per_key {
+                let design = Profile { keymap: None, macros: None, ..profile.clone() };
+                assert!(!design.on_keyboard(&after), "{id}");
+                assert_eq!(load_part(&design, ProfilePart::Keymap, &after, &mut kb), Ok(Same));
+            }
+        }
+        // The records may hold as much: a new profile doesn't take it, and
+        // the built-in one has nothing to clear.
+        let old = Current { lacks: lacks("board-nk87-bl-aa", 0x8016), ..current() }.without_lacking();
+        assert_eq!((old.lighting.is_none(), old.macros.len()), (true, 3));
+        let old = Current { lacks: lacks("board-ak980-aa-8800", 0x8800), ..current() }.without_lacking();
+        assert_eq!((old.lighting.is_some(), old.macros.len()), (true, 0));
+        assert_eq!(load_part(&default_profile(), ProfilePart::Macros, &old, &mut FakeKeyboard::default()), Ok(Same));
     }
 
     #[test]
