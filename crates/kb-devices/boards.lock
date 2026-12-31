@@ -1214,6 +1214,7 @@ board-ajazz-ak038-aa.aa	aa	0C45:80D5	38/ec6ae389	lighting per-key-rgb keymap mac
 board-ajazz-ak039-aa.aa	aa	0C45:80D5	38/ec6ae389	lighting per-key-rgb keymap macros magnetic	"AJAZZ AK039"
 board-ajazz-ak039-aa.aa	aa	0C45:80D6	38/ec6ae389	lighting per-key-rgb keymap macros magnetic	"AJAZZ AK039"
 board-m36-mag-aa.aa	aa	0C45:80BA	36/ae8cdd0c	lighting per-key-rgb keymap macros magnetic	"M36-MAG"
+board-m36-mag-aa.aa	aa	0C45:80BB	36/ae8cdd0c	lighting per-key-rgb keymap macros magnetic	"M36-MAG"
 board-m36he-aa.aa	aa	0C45:80BB	36/ae8cdd0c	lighting per-key-rgb keymap macros magnetic	"M36HE"
 board-m36he-aa.aa	aa	0C45:80BE	36/ae8cdd0c	lighting per-key-rgb keymap macros magnetic	"M36HE"
 board-dsm-135-aa.aa	aa	0C45:8030	35/2836517a	lighting per-key-rgb keymap macros magnetic	"DSM-135"

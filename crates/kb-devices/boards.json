@@ -1426,7 +1426,7 @@
 {"id":"board-ajazz-ak029-aa","name":"AJAZZ AK029","family":"aa","ids":[[3141,32836],[3141,32837],[3141,32838]],"layout":392,"magnetic":true},
 {"id":"board-ajazz-ak038-aa","name":"AJAZZ AK038","family":"aa","ids":[[3141,32981]],"layout":393,"magnetic":true},
 {"id":"board-ajazz-ak039-aa","name":"AJAZZ AK039","family":"aa","ids":[[3141,32981],[3141,32982]],"layout":393,"magnetic":true},
-{"id":"board-m36-mag-aa","name":"M36-MAG","family":"aa","ids":[[3141,32954]],"layout":394,"title":"Attack Shark M36-MAG","magnetic":true},
+{"id":"board-m36-mag-aa","name":"M36-MAG","family":"aa","ids":[[3141,32954],[3141,32955]],"layout":394,"title":"Attack Shark M36-MAG","magnetic":true},
 {"id":"board-m36he-aa","name":"M36HE","family":"aa","ids":[[3141,32955],[3141,32958]],"layout":394,"title":"Attack Shark M36HE","magnetic":true},
 {"id":"board-dsm-135-aa","name":"DSM-135","family":"aa","ids":[[3141,32816]],"layout":395,"magnetic":true},
 {"id":"board-hk30-aa","name":"HK30","family":"aa","ids":[[3141,32947]],"layout":396},
