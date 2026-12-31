@@ -2330,7 +2330,7 @@ fn the_simulator_reads_like_firmware_769() {
 fn the_simulator_catches_a_screen_packet_sent_too_early() {
     let sim = Sim::ak980();
     let mut port = sim.display();
-    let blob = kb_protocol::aa::screen::blob(&ScreenAnimation::still(test_pattern()));
+    let blob = kb_protocol::aa::screen::blob(&ScreenAnimation::still(test_pattern()), screen::ByteOrder::LowFirst);
     for i in 0..2 {
         let mut w = vec![0u8; screen::WIRE_LEN];
         w[1..].copy_from_slice(&screen::packet(&blob, i, 16));
@@ -2776,6 +2776,80 @@ fn a_keyboard_sold_without_lights_still_takes_keys() {
         (r.written.as_slice(), r.lacking.as_slice()),
         (&["base layer"][..], &[Section::FnLayer, Section::Lights][..])
     );
+}
+
+#[test]
+fn levels_stop_where_the_keyboards_maker_stops() {
+    // An X87Pro (0C45:80A1): its maker's driver writes 1 to 4. The same name
+    // on 0C45:8802 takes 5.
+    let id = "board-x87pro-aa";
+    for (pid, most) in [(0x80A1, 4), (0x8802, 5)] {
+        let usb = UsbIdentity { pid, release: 0x0100, ..Sim::usb() };
+        let sim = Sim::listed(id, usb);
+        let mut k = listed(&sim, id, usb);
+        k.read_all().unwrap();
+        assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+        let full = EffectSettings { brightness: 5, speed: 5, ..red_breath() };
+        k.apply_effect(&full).unwrap();
+        let held = k.current_effect().unwrap();
+        assert_eq!((held.effect.brightness, held.effect.speed), (most, most), "{pid:04X}");
+        assert!(held.color_known, "read back as written");
+        k.apply_effect(&EffectSettings { brightness: 3, speed: 2, ..full }).unwrap();
+        assert_eq!(sim.state().effect[9..=10], [3, 2]);
+        k.apply_per_key([(ENTER, [1, 2, 3])], 5).unwrap();
+        assert_eq!(sim.state().effect[9], most);
+        // What the app remembers as 5 is what this keyboard holds as 4.
+        let app = AaEffect::from_settings(&full).unwrap();
+        assert_eq!(k.as_written(app).brightness, most);
+    }
+}
+
+#[test]
+fn lights_of_one_color_get_no_color_of_the_app_s() {
+    // An NK87-BL (0C45:8016): its maker's driver offers no colour and sends
+    // back the white it read. An EWEADN X87 is sold in both kinds.
+    for (id, pid, one) in [
+        ("board-nk87-bl-aa", 0x8016, true),
+        ("board-eweadn-x87-aa", 0x8001, true),
+        ("board-eweadn-x87-aa", 0x80B2, false),
+    ] {
+        let usb = UsbIdentity { pid, release: 0x0100, ..Sim::usb() };
+        let sim = Sim::listed(id, usb);
+        let mut k = listed(&sim, id, usb);
+        k.read_all().unwrap();
+        let blue = EffectSettings { color: [0, 0, 0xFF], rainbow: false, brightness: 4, speed: 2, ..red_breath() };
+        k.apply_effect(&blue).unwrap();
+        let sent = sim.state().effect;
+        assert_eq!((sent[0], sent[9], sent[10]), (blue.mode, 4, 2), "{id} {pid:04X}");
+        let color: &[u8] = if one { &[0xFF, 0xFF, 0xFF] } else { &[0, 0, 0xFF] };
+        assert_eq!((&sent[1..4], sent[8]), (color, u8::from(one)), "{id} {pid:04X}");
+
+        // A backup that doesn't know its colour goes back all the same, and
+        // one the keyboard holds already is not written again.
+        let mut backup = k.snapshot().unwrap().clone();
+        backup.effect_color = None;
+        k.apply_effect(&EffectSettings { brightness: 1, ..blue }).unwrap();
+        let back = k.restore(&backup, None);
+        assert_eq!(back.is_ok(), one, "{id} {pid:04X}: {back:?}");
+        if one {
+            assert_eq!(sim.state().effect, sent);
+            assert!(!k.restore(&backup, None).unwrap().written.contains(&"effect"));
+        }
+    }
+}
+
+#[test]
+fn the_app_s_effect_is_recognised_as_saved_and_as_written() {
+    let usb = UsbIdentity { pid: 0x80A1, release: 0x0100, ..Sim::usb() };
+    let k = listed(&Sim::listed("board-x87pro-aa", usb), "board-x87pro-aa", usb);
+    let app = AaEffect::from_settings(&EffectSettings { brightness: 5, speed: 5, ..red_breath() }).unwrap();
+    let read = |level| AaEffect { brightness: level, speed: level, ..app }.with_color(effect::READBACK_QUIRK);
+    // 1.4.2 wrote the 5 as it is; the keyboard, or a backup, still holds it.
+    for level in [5, 4] {
+        let known = k.recognised(app, &read(level)).expect("the app's");
+        assert_eq!((known.brightness, known.color_part()), (level, app.color_part()));
+    }
+    assert_eq!(k.recognised(app, &read(3)), None);
 }
 
 #[test]

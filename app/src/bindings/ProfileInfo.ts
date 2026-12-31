@@ -17,7 +17,7 @@ keymap: number | null,
  */
 macros: number | null, screen: ProfileScreenInfo | null, 
 /**
- * Every part it holds is on the keyboard.
+ * Every part it holds is on the keyboard (but for `absent`).
  */
 onKeyboard: boolean, 
 /**
@@ -25,6 +25,11 @@ onKeyboard: boolean,
  * in order. A screen picture no longer in the library is not among them.
  */
 toWrite: Array<ProfilePart>, 
+/**
+ * Parts the keyboard has no place for, left out by loading (an earlier
+ * version offered them).
+ */
+absent: Array<ProfilePart>, 
 /**
  * Made for another keyboard model: it cannot be loaded here.
  */

@@ -11,7 +11,7 @@ import { changedActions, dirtyLayers, useKeymap } from "./keymap";
 import { dirtySlots, useMacros } from "./macros";
 import { lightingUnsaved, useLighting } from "./lighting";
 import { useScreen } from "./screen";
-import type { PageId } from "./store";
+import { hasOnCable, useActiveKeyboard, type PageId } from "./store";
 import { startWriting, useWriting, writingDone } from "./writing";
 
 export interface UnsavedItem {
@@ -36,7 +36,8 @@ export interface UnsavedItem {
 
 /** Lighting: the most recently edited setup (an effect or a per-key design). */
 function useLightingItem(): UnsavedItem | null {
-  const pending = useLighting(lightingUnsaved);
+  const designs = hasOnCable(useActiveKeyboard(), "per-key-rgb");
+  const pending = useLighting((s) => lightingUnsaved(s, designs));
   if (!pending) return null;
   return {
     id: `lighting:${pending}`,
@@ -71,8 +72,10 @@ function useKeymapItem(): UnsavedItem | null {
 
 /** Macros: edits not written to the keyboard. */
 function useMacrosItem(): UnsavedItem | null {
+  const offered = hasOnCable(useActiveKeyboard(), "macros");
   const dirty = useMacros((s) => dirtySlots(s).length > 0);
-  if (!dirty) return null;
+  // A draft from a version that offered macros on this keyboard.
+  if (!dirty || !offered) return null;
   return {
     id: "macros",
     page: "macros",

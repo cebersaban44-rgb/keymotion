@@ -7,8 +7,10 @@
 
 use super::snapshot::Section;
 use kb_devices::{Capability, Model};
+use kb_protocol::aa::effect::{MAX_LEVEL, MIN_LEVEL};
 use kb_protocol::aa::keymap;
 use kb_protocol::sonix::keymap::FN_USAGE;
+use kb_protocol::sonix::screen::Panel;
 
 /// Keymap slots of the knob (volume up, volume down, mute in the web hub's
 /// key table). Kept as read on every model: AJAZZ's WebHID driver offers no
@@ -50,6 +52,11 @@ pub struct AaLayout {
     factory_base: Vec<u8>,
     /// Sections the keyboard may leave unanswered ([`Self::may_lack`]).
     may_lack: Vec<Section>,
+    /// USB ids whose levels stop below the family's ([`Self::level_max`]).
+    levels: Vec<(u16, u16, u8)>,
+    /// USB ids whose lights have one colour ([`Self::one_color`]).
+    one_color: Vec<(u16, u16)>,
+    screen: Option<Panel>,
 }
 
 impl AaLayout {
@@ -99,7 +106,42 @@ impl AaLayout {
                 })
                 .collect(),
         };
-        Ok(Self { model: model.id.clone(), keys, led_to_aa, aa_to_led, fn_slot, indicators, factory_base, may_lack })
+        let levels = model.modes.iter().filter_map(|m| Some((m.vid, m.pid, m.level_max?))).collect();
+        let one_color = model.modes.iter().filter(|m| m.one_color).map(|m| (m.vid, m.pid)).collect();
+        let screen = model.screen.as_ref().and_then(|s| Panel::new(s.width, s.height));
+        Ok(Self {
+            model: model.id.clone(),
+            keys,
+            led_to_aa,
+            aa_to_led,
+            fn_slot,
+            indicators,
+            factory_base,
+            may_lack,
+            levels,
+            one_color,
+            screen,
+        })
+    }
+
+    /// The size of the model's screen, as its maker describes it. The
+    /// keyboard may say that it stands the other way round
+    /// ([`kb_protocol::aa::screen::PictureFormat`]).
+    pub fn screen(&self) -> Option<Panel> {
+        self.screen
+    }
+
+    /// Whether the lights of the model's keyboard with these USB ids have
+    /// one colour.
+    pub fn one_color(&self, vid: u16, pid: u16) -> bool {
+        self.one_color.contains(&(vid, pid))
+    }
+
+    /// The highest brightness and speed to write on the model's keyboard
+    /// with these USB ids: its maker's own limit, else the family's.
+    pub fn level_max(&self, vid: u16, pid: u16) -> u8 {
+        let own = self.levels.iter().find(|l| (l.0, l.1) == (vid, pid)).map(|l| l.2);
+        own.unwrap_or(MAX_LEVEL).clamp(MIN_LEVEL, MAX_LEVEL)
     }
 
     /// Whether a keyboard of this model may leave `section` unanswered and

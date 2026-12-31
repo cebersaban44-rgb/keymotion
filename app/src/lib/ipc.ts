@@ -4,7 +4,7 @@
 // uses stand-ins for the backend so the UI can be designed and tested
 // (`?mock=usb|bluetooth|bt-away|dongle|none`, `?mock=dongle&link=answering|silent|checking`, `?failSettings`, `?fw=`, `?clock=wait`, `?reset=`, `?failPart=`,
 // `?unsupported`, `?unsupported=receiver|receiver-named|bluetooth`, `?mock=newfw|old-8009`, `?mock=aa769&aa=…` (the AK980 PRO on 3.01),
-// `?mock=aa8802&aa=…` (the AK980 V2 PRO on 1.29), `?mock=listed&board=<id>` (any keyboard Keymotion knows: lib/mockBoard.ts), `?crash`, `mock-close-requested`, `?inbox=new|reply|empty`, `?inboxFail[=busy|closed|other|many|refused]`; lib/screen.ts, live.ts,
+// `?mock=aa8802&aa=…` (the AK980 V2 PRO on 1.29), `?mock=listed&board=<id>` (any keyboard Keymotion knows: lib/mockBoard.ts), `?crash`, `mock-close-requested`, `?inbox=new|reply|empty`, `?inboxFail[=busy|closed|other|many|refused]`, `?noticesOff`; lib/screen.ts, live.ts,
 // pomodoro.ts, calendar.ts, reminders.ts and gauges.ts have their own). Every mock branch is guarded
 // by `import.meta.env.DEV`, written out at the guard itself: Vite replaces
 // it with `false` in a production build, so the mock code and its switches
@@ -150,8 +150,8 @@ export const mockStore = () => new URLSearchParams(location.search).get("channel
 /** …with the GitHub copy installed beside it: `?channel=store&githubCopy=1`. */
 export const mockGithubCopy = () => mockStore() && new URLSearchParams(location.search).get("githubCopy") === "1";
 
-/** Windows' startup settings, or the Store's updates page or rating window
- *  (the Store build). */
+/** Windows' startup or notification settings, or the Store's updates page or
+ *  rating window (the Store build). */
 export async function openWindowsPage(page: WindowsPage): Promise<void> {
   if (import.meta.env.DEV && !inTauri) {
     console.info("would open", page);
@@ -212,6 +212,7 @@ let mockBackground: BackgroundSettings = {
   startWithWindows: false,
   startTurnedOff: false,
   startLocked: new URLSearchParams(location.search).get("startup") === "locked",
+  lookAtSignIn: false,
 };
 
 /** Keep running in the tray when closed; start with Windows. */
@@ -1386,7 +1387,14 @@ export async function inboxWrite(id: string, text: string, lang: string): Promis
   return invoke<InboxState>("inbox_write", { id, text, lang });
 }
 
-/** Settings › Inbox: announcements and surveys, the Windows notification. */
+/** Windows shows no notifications from Keymotion: turned off for it or for
+ *  every app. Browser preview: `?noticesOff`. */
+export async function noticesBlocked(): Promise<boolean> {
+  if (import.meta.env.DEV && !inTauri) return new URLSearchParams(location.search).has("noticesOff");
+  return invoke<boolean>("notices_blocked");
+}
+
+/** Settings › Inbox: announcements and surveys, the Windows notifications. */
 export async function inboxSettings(settings: InboxSettings): Promise<InboxSettings> {
   if (import.meta.env.DEV && !inTauri) {
     mockInboxData().settings = { ...settings };
@@ -1435,7 +1443,7 @@ const mockInboxListeners = new Set<(change: InboxChanged) => void>();
 let mockInbox: { items: InboxItem[]; settings: InboxSettings } | null = null;
 
 function mockInboxMessage(m: Partial<InboxItem> & Pick<InboxItem, "id" | "kind" | "title" | "body" | "publishedMs">): InboxItem {
-  return { important: false, expiresMs: null, read: false, actions: [], survey: null, answer: null, reportId: null, asks: false, written: [], ...m };
+  return { important: false, expiresMs: null, read: false, actions: [], survey: null, answer: null, reportId: null, asks: false, written: [], asksNotice: false, ...m };
 }
 
 function mockInboxData() {
@@ -1526,7 +1534,7 @@ function mockInboxData() {
       }),
     );
   }
-  mockInbox = { items: q.get("inbox") === "empty" ? [] : items, settings: { announcements: "on", windowsNotice: true } };
+  mockInbox = { items: q.get("inbox") === "empty" ? [] : items, settings: { announcements: "on", windowsNotice: true, newsNotice: null } };
   if (later) {
     window.setTimeout(() => {
       const data = mockInboxData();
@@ -1557,7 +1565,8 @@ function mockInboxItem(id: string): InboxItem {
 
 function mockInboxState(): InboxState {
   const data = mockInboxData();
-  const items = data.items.filter((i) => settingsShow(i, data.settings));
+  const asks = (kind: string) => data.settings.newsNotice === null && ["news", "survey", "invite"].includes(kind);
+  const items = data.items.filter((i) => settingsShow(i, data.settings)).map((i) => ({ ...i, asksNotice: asks(i.kind) }));
   return structuredClone({ items, unread: items.filter((i) => !i.read).length, settings: data.settings, card: null, open: null });
 }
 
@@ -1765,9 +1774,18 @@ function mockMatches(p: MockProfile, part: ProfilePart, cur: MockCurrent): boole
 
 const PARTS: ProfilePart[] = ["lighting", "keymap", "macros", "screen"];
 
+/** The stand-in keyboard has no place for this part (profiles.rs `Lacks`). */
+function mockAbsent(p: MockProfile, part: ProfilePart): boolean {
+  const kb = mockKeyboards().find((k) => k.connection === "usb");
+  if (!kb || p[part] === null || part === "screen") return false;
+  return !kb.features.includes(part !== "lighting" ? part : p.lighting?.kind === "per-key" ? "per-key-rgb" : "lighting");
+}
+
 function mockInfo(p: MockProfile, builtIn: boolean, cur: MockCurrent, items: ScreenItem[]): ProfileInfo {
   const has = (part: ProfilePart) => p[part] !== null;
   const item = p.screen ? items.find((i) => i.id === p.screen?.id) : undefined;
+  const on = (part: ProfilePart) => mockMatches(p, part, cur);
+  const differ = PARTS.filter((part) => has(part) && !on(part) && !(part === "screen" && !item));
   return {
     id: p.id,
     name: builtIn ? "" : p.name,
@@ -1782,8 +1800,9 @@ function mockInfo(p: MockProfile, builtIn: boolean, cur: MockCurrent, items: Scr
     keymap: p.keymap ? p.keymap.base.length + p.keymap.fn.length : null,
     macros: p.macros ? p.macros.filter(Boolean).length : null,
     screen: p.screen ? { id: p.screen.id, name: item?.name ?? p.screen.name, inLibrary: !!item, pages: item?.pages ?? 0 } : null,
-    onKeyboard: PARTS.some(has) && PARTS.every((part) => mockMatches(p, part, cur)),
-    toWrite: PARTS.filter((part) => has(part) && !mockMatches(p, part, cur) && !(part === "screen" && !item)),
+    onKeyboard: PARTS.some((part) => has(part) && on(part)) && PARTS.every((part) => on(part) || mockAbsent(p, part)),
+    toWrite: differ.filter((part) => !mockAbsent(p, part)),
+    absent: differ.filter((part) => mockAbsent(p, part)),
     otherModel: false,
   };
 }
@@ -1892,6 +1911,7 @@ async function mockLoadProfilePart(modelId: string, id: string, part: ProfilePar
   if (!p) throw new Error("unknown profile");
   if (part === "screen") throw new Error("the screen part is uploaded from the library");
   if (mockMatches(p, part, await mockCurrent(modelId))) return "same";
+  if (mockAbsent(p, part)) return "absent";
   await mockDelay(part === "lighting" ? 400 : 700);
   if (new URLSearchParams(location.search).get("failPart") === part) {
     throw new Error(`profile part failed (${part}): another program is using the keyboard (signalrgb)`);
@@ -2123,6 +2143,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     hasSideLight: false,
     byChoice: b.byChoice,
     magnetic: b.magnetic || kb.magnetic,
+    oneColor: b.oneColor || kb.oneColor,
     screen,
     limits: { ...kb.limits, screen: { ...kb.limits.screen, maxFrames: screen ? Math.min(b.maxFrames, kb.limits.screen.maxFrames) : kb.limits.screen.maxFrames, provenFrames: 0 } },
     features,
@@ -2160,6 +2181,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         batteryOverUsb: false,
         byChoice: false,
         magnetic: false,
+        oneColor: false,
         modelName: "AULA-S75Pro",
         vendor: "",
         layout: "",
@@ -2187,12 +2209,13 @@ function mockKeyboardsBare(): KeyboardInfo[] {
   }
   // `?mock=listed`: a keyboard with another screen (AULA F75 Max, 128×128;
   // `&panel=160x96` for another size; `&noscreen`: one without a screen;
-  // `&magnetic`: magnetic switches; `&unlit`: no lights; `&unread`: Windows
-  // doesn't say how far its key codes go).
+  // `&magnetic`: magnetic switches; `&unlit`: no lights; `&onecolor`:
+  // lights of one colour, none key by key; `&unread`: Windows doesn't say
+  // how far its key codes go).
   if (mode === "listed") {
     const [width, height] = (new URLSearchParams(location.search).get("panel") ?? "128x128").split("x").map(Number) as [number, number];
     const query = new URLSearchParams(location.search);
-    const without: string[] = [...(query.has("noscreen") ? ["screen", "clock"] : []), ...(query.has("unlit") ? ["lighting", "per-key-rgb"] : [])];
+    const without: string[] = [...(query.has("noscreen") ? ["screen", "clock"] : []), ...(query.has("unlit") ? ["lighting", "per-key-rgb"] : []), ...(query.has("onecolor") ? ["per-key-rgb"] : [])];
     const every: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
     const features = every.filter((f) => !without.includes(f));
     return [
@@ -2205,6 +2228,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         batteryOverUsb: false,
         byChoice: false,
         magnetic: query.has("magnetic"),
+        oneColor: query.has("onecolor"),
         modelName: "AULA F75 Max",
         vendor: "AULA",
         layout: "75",
@@ -2256,6 +2280,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
       batteryOverUsb: false,
       byChoice: false,
       magnetic: false,
+      oneColor: false,
       modelName: "AJAZZ AK980 PRO",
       vendor: "AJAZZ",
       layout: "98",
@@ -2318,10 +2343,12 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
  * lib/screen.ts); `elsewhere` (a key and a macro set in AJAZZ's tool, the
  * factory reset on Fn+Space); `stale` (saves see keys and macros changed
  * in another program); `nofn` (its Fn layer can't be changed and it has no
- * battery, as on an Epomaker HE80).
+ * battery, as on an Epomaker HE80); `turned` (its screen stands the other
+ * way round).
  */
 function mockAaKeyboard(aa: MockAa): KeyboardInfo {
   const flags = new Set((new URLSearchParams(location.search).get("aa") ?? "").split(",").filter(Boolean));
+  const turned = flags.has("turned");
   const features: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"];
   const readOnly: AaStatus["readOnly"] = flags.has("insane")
     ? { kind: "not-sane", reasons: ["keymap page 0x0E at slot 12 is not one this app knows"], readFailed: false }
@@ -2352,6 +2379,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
       screenMaxFrames: 146,
       // Firmware 769: 2672 bytes, the editor one page (aa/macros.rs).
       macroBytes: 624,
+      screen: turned ? "turned" : "as-listed",
     },
     aaStatus: {
       readOnly,
@@ -2364,13 +2392,14 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     },
     byChoice: false,
     magnetic: false,
+    oneColor: false,
     modelName: aa.name,
     vendor: "AJAZZ",
     layout: "98",
     keyCount: 97,
     hasKnob: aa.ak980Body,
     hasSideLight: aa.ak980Body,
-    screen: { width: 240, height: 135, verified: aa.ak980Body },
+    screen: { width: turned ? 135 : 240, height: turned ? 240 : 135, verified: aa.ak980Body },
     connection: "usb",
     product: aa.product,
     firmware: aa.firmware,

@@ -178,6 +178,8 @@ pub enum WriteError {
     Blocked(String),
     /// No keyboard on the USB cable.
     NoUsb,
+    /// The keyboard doesn't have what the profile's lighting is.
+    Lacks,
     /// The write failed: why.
     Failed(String),
 }
@@ -444,6 +446,10 @@ fn write_error(e: WriteError) -> AgentError {
                 .with_hint("The user can sort it out in Keymotion; do not retry until then.")
         }
         WriteError::NoUsb => needs_usb(),
+        WriteError::Lacks => AgentError::new(
+            ErrorCode::Unsupported,
+            "This keyboard doesn't have the kind of lighting this profile holds (colors key by key, say). Nothing was written.",
+        ),
         WriteError::Failed(why) => AgentError::new(ErrorCode::Internal, format!("The keyboard was not written: {why}")),
     }
 }
@@ -1423,7 +1429,7 @@ impl Core {
                     let stale = k.connection != Connection::Bluetooth || age_ms > 10.0 * 60_000.0;
                     json!({ "percent": b.percent, "read_at_ms": b.read_at_ms, "stale": stale })
                 });
-                let lights = k.connection == Connection::Usb && k.features.contains(&Feature::PerKeyRgb);
+                let lights = k.connection == Connection::Usb && k.live_lights();
                 json!({
                     "model": k.model_id,
                     "name": k.model_name,
@@ -1827,9 +1833,8 @@ impl Host for AppHost {
 
     fn cable(&self) -> Cable {
         let Ok(snap) = self.device.snapshot.lock() else { return Cable::None };
-        let usb = snap.keyboards.iter().find(|k| {
-            k.connection == Connection::Usb && k.has_command_channel && k.features.contains(&Feature::PerKeyRgb)
-        });
+        let usb =
+            snap.keyboards.iter().find(|k| k.connection == Connection::Usb && k.has_command_channel && k.live_lights());
         match usb {
             Some(k) => Cable::Usb(k.model_id.clone()),
             // A paired Bluetooth keyboard that is away is no keyboard here.
@@ -2002,6 +2007,9 @@ impl Host for AppHost {
         };
         let loaded = crate::profiles::load_part(profile, crate::profiles::ProfilePart::Lighting, &current, &mut writer)
             .map_err(WriteError::Failed)?;
+        if loaded == crate::profiles::PartLoaded::Absent {
+            return Err(WriteError::Lacks);
+        }
         let written = loaded == crate::profiles::PartLoaded::Written;
         if written {
             tracing::info!(profile = %profile.id, "an agent wrote a profile's lighting");
@@ -2023,8 +2031,19 @@ impl Host for AppHost {
                 ErrorCode::Unsupported,
                 "This keyboard's screen has another size than the cards are drawn for (240x135).",
             ))
-        } else if with_screen.iter().any(|k| k.connection == Connection::Usb && k.has_command_channel) {
-            Ok(())
+        } else if let Some(k) = with_screen.iter().find(|k| k.connection == Connection::Usb && k.has_command_channel) {
+            // A card would only wait: nobody has seen a picture work there.
+            if crate::catch::takes_cards(k) {
+                Ok(())
+            } else {
+                Err(AgentError::new(
+                    ErrorCode::WriteBlocked,
+                    "Pictures have not been tried on this keyboard's screen yet.",
+                )
+                .with_hint(
+                    "The user can try one in Keymotion's test guide (Connection page); do not retry until then.",
+                ))
+            }
         } else if !with_screen.is_empty() {
             Err(AgentError::new(ErrorCode::NeedsUsb, "The keyboard's screen works only over the USB cable.")
                 .with_hint("Connect the keyboard with its USB cable."))
@@ -2382,6 +2401,7 @@ mod tests {
             macros: Vec::new(),
             screen: None,
             kept: Default::default(),
+            lacks: Default::default(),
         }
     }
 
@@ -2903,6 +2923,9 @@ mod tests {
         *lock(&fake.write_fails) = Some(WriteError::Blocked("another program is using the keyboard (x)".into()));
         let e = call(&core, "tests", profile("apply", Some("default"), true)).unwrap_err();
         assert_eq!(e.code, ErrorCode::WriteBlocked);
+        *lock(&fake.write_fails) = Some(WriteError::Lacks);
+        let e = call(&core, "tests", profile("apply", Some("default"), true)).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Unsupported);
         *lock(&fake.write_fails) = Some(WriteError::NoUsb);
         assert_eq!(
             call(&core, "tests", profile("apply", Some("default"), true)).unwrap_err().code,

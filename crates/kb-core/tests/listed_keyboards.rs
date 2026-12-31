@@ -95,6 +95,8 @@ fn line(m: &'static Model, mode: &'static ModeSpec) -> String {
             other => panic!("{}: {other:?} is not in the file's words", m.id),
         });
     }
+    has.extend(k.mode.one_color.then(|| "one-color".to_string()));
+    has.extend(k.mode.level_max.map(|l| format!("level-max-{l}")));
     let flags = [(k.model.has_knob, "knob"), (k.model.magnetic, "magnetic"), (k.model.by_choice, "choice")];
     has.extend(flags.iter().filter(|(on, _)| *on).map(|(_, name)| (*name).to_string()));
     let family = if k.protocol() == Protocol::AjazzAa { "aa" } else { "ff13" };

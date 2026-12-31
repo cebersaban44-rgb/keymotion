@@ -145,10 +145,7 @@ export function MatchLightsDialog({
             </div>
 
             {geometry && design && (
-              <div
-                className="overflow-hidden rounded-lg border border-line p-4"
-                style={{ background: "linear-gradient(180deg, var(--plate), color-mix(in oklch, var(--plate) 80%, black))" }}
-              >
+              <div className="dev-plate">
                 <KeyboardView geometry={geometry} connection={kb.connection} modelId={kb.modelId} colors={design} />
               </div>
             )}

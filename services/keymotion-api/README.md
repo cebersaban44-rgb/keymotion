@@ -233,6 +233,23 @@ pnpm exec wrangler d1 execute keymotion-api --remote --file ../../msgs.sql
 ```
 
 A new list replaces the old one; keep the messages that should stay in it.
+
+"A new version is out" is drafted by a script: one message for the copies
+from GitHub and one for the Store's, with an Update button, for the
+versions below it (it leaves the inbox once installed). It takes its texts
+from the four changelogs, puts the messages into the live list, takes the
+earlier announcement out, and signs nothing:
+
+```sh
+curl -A "Keymotion/1.4.0" https://keymotion-api.keymotion.workers.dev/v1/messages > live.json
+node tools/inbox/update-message.mjs 1.4.4 --list live.json --out msgs.json --channel github
+```
+
+Publish GitHub's once the release is out and `rollout_percent` is 100 (else
+the button finds nothing), the Store's once the Store's page shows the
+version. From 1.4.3 on, the GitHub copy looks for the version as soon as
+the message comes, and tells it once.
+
 Clients may keep the document for up to 5 minutes (`max-age=300`). The
 Worker itself still answers every request (one D1 read): Cloudflare would
 serve it from its cache only with Workers Caching turned on
