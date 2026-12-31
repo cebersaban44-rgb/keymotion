@@ -5,6 +5,7 @@
 //! program names (apart from the fixed list of conflicting programs),
 //! calendar contents, addresses.
 
+use crate::dto::{UpdateFailure, UpdateMode};
 use kb_features::{FeatureId, Reason};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -46,6 +47,75 @@ pub enum Conflict {
     Openrgb,
 }
 
+/// What is counted about updates. The Worker takes no other value
+/// (`validate.ts` `UPDATES`; a test compares them).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateNote {
+    /// A newer version is known.
+    Found,
+    /// A newer version runs.
+    Done,
+    /// One could not be downloaded or installed.
+    Failed(UpdateFailure),
+    /// Settings › Updates, that day.
+    Mode(UpdateMode),
+}
+
+impl UpdateNote {
+    fn value(self) -> &'static str {
+        match self {
+            UpdateNote::Found => "found",
+            UpdateNote::Done => "done",
+            UpdateNote::Failed(UpdateFailure::Offline) => "failed-offline",
+            UpdateNote::Failed(UpdateFailure::NoRelease) => "failed-no-release",
+            UpdateNote::Failed(UpdateFailure::Signature) => "failed-signature",
+            UpdateNote::Failed(UpdateFailure::KeyboardBusy) => "failed-keyboard-busy",
+            UpdateNote::Failed(UpdateFailure::Other) => "failed-other",
+            UpdateNote::Mode(UpdateMode::Auto) => "mode-auto",
+            UpdateNote::Mode(UpdateMode::Notify) => "mode-notify",
+            UpdateNote::Mode(UpdateMode::Off) => "mode-off",
+        }
+    }
+}
+
+/// What is counted about Windows notifications (notices.rs): what happened,
+/// and what it was about by its kind, never by its text or its message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeNote {
+    Shown(&'static str),
+    /// Straight to the notification centre.
+    Quiet(&'static str),
+    Clicked(&'static str),
+    /// "Windows notification" is off in Settings › Inbox.
+    OffApp,
+    /// Windows doesn't show Keymotion's notifications.
+    OffWindows,
+}
+
+impl NoticeNote {
+    fn value(self) -> String {
+        match self {
+            NoticeNote::Shown(about) => format!("shown-{about}"),
+            NoticeNote::Quiet(about) => format!("quiet-{about}"),
+            NoticeNote::Clicked(about) => format!("clicked-{about}"),
+            NoticeNote::OffApp => "off-app".into(),
+            NoticeNote::OffWindows => "off-windows".into(),
+        }
+    }
+}
+
+/// How the app ran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RunNote {
+    /// Its window was open.
+    Window,
+    /// With the window closed, next to the clock.
+    Tray,
+    /// Windows started it at sign-in.
+    SignIn,
+}
+
 /// A day's counts.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -68,8 +138,11 @@ pub struct Tally {
     pub conflicts: BTreeSet<Conflict>,
     /// The "untested firmware" question and its answer (`asked`, `yes`, `no`).
     pub firmware_question: BTreeSet<String>,
-    /// Update outcomes (`done`, `failed`, `declined`).
+    /// [`UpdateNote`]s.
     pub updates: BTreeSet<String>,
+    /// [`NoticeNote`]s.
+    pub notices: BTreeSet<String>,
+    pub runs: BTreeSet<RunNote>,
     /// Where it crashed (code place, no paths).
     pub crashes: BTreeSet<String>,
     /// The app's own CPU and memory bucket, the highest of the day.
@@ -218,6 +291,27 @@ impl Tally {
         }
     }
 
+    /// Drop what the first wording of the question and the card didn't name
+    /// (consent.rs [`WORDING`](super::consent::WORDING)): until the user has
+    /// agreed to the new one, it isn't counted.
+    pub fn keep_to_the_first_wording(&mut self) {
+        self.updates.clear();
+        self.notices.clear();
+        self.runs.clear();
+    }
+
+    pub fn note_update(&mut self, note: UpdateNote) {
+        self.updates.insert(note.value().into());
+    }
+
+    pub fn note_notice(&mut self, note: NoticeNote) {
+        self.notices.insert(note.value());
+    }
+
+    pub fn note_run(&mut self, note: RunNote) {
+        self.runs.insert(note);
+    }
+
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         *self == Tally::new(&self.day)
@@ -256,6 +350,11 @@ impl Tally {
         }));
         out.extend(self.firmware_question.iter().filter_map(|a| Event::value("firmware-question", a)));
         out.extend(self.updates.iter().filter_map(|u| Event::value("update", u)));
+        out.extend(self.notices.iter().filter_map(|n| Event::value("notice", n)));
+        out.extend(self.runs.iter().filter_map(|r| {
+            let v = serde_json::to_value(r).ok()?;
+            Event::value("run", v.as_str()?)
+        }));
         out.extend(self.crashes.iter().filter_map(|c| Event::value("crash", c)));
         out.extend(self.resources.iter().filter_map(|r| Event::value("resources", r)));
         out.extend(self.seen.iter().filter_map(|v| Event::value("seen", v)));
@@ -362,6 +461,72 @@ mod tests {
         assert_eq!(t.inbox.len(), 40);
         let back: Tally = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
         assert_eq!(back, t);
+    }
+
+    #[test]
+    fn updates_notifications_and_runs_are_counted_once_a_day_each() {
+        let mut t = Tally::new("2026-12-31");
+        for _ in 0..3 {
+            t.note_update(UpdateNote::Found);
+            t.note_update(UpdateNote::Failed(UpdateFailure::Offline));
+            t.note_update(UpdateNote::Mode(UpdateMode::Notify));
+            t.note_notice(NoticeNote::Shown("reply"));
+            t.note_notice(NoticeNote::Clicked("reply"));
+            t.note_notice(NoticeNote::OffWindows);
+            t.note_run(RunNote::Tray);
+            t.note_run(RunNote::Window);
+            t.note_run(RunNote::SignIn);
+        }
+        let e = t.events();
+        let got: Vec<String> =
+            e.iter().skip(1).map(|e| format!("{} {}", e.name, e.value.as_deref().unwrap())).collect();
+        assert_eq!(
+            got,
+            [
+                "update failed-offline",
+                "update found",
+                "update mode-notify",
+                "notice clicked-reply",
+                "notice off-windows",
+                "notice shown-reply",
+                "run window",
+                "run tray",
+                "run sign-in",
+            ]
+        );
+        let back: Tally = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+        assert_eq!(back, t);
+        // A day begun by 1.4.2 reads as one without them.
+        let old: Tally = serde_json::from_str(r#"{"day":"2026-12-31","pages":["inbox"],"updates":[]}"#).unwrap();
+        assert!(old.notices.is_empty() && old.runs.is_empty());
+    }
+
+    /// The Worker leaves out a value that isn't on its list, without a word
+    /// to the app: the two must be the same.
+    #[test]
+    fn the_worker_knows_every_value() {
+        let worker = include_str!("../../../../services/keymotion-api/src/validate.ts");
+        let list = |name: &str| -> Vec<String> {
+            let (_, rest) = worker.split_once(&format!("export const {name} = [")).expect(name);
+            let (items, _) = rest.split_once("] as const").expect(name);
+            items.split('"').skip(1).step_by(2).map(str::to_string).collect()
+        };
+        use crate::dto::UpdateFailure as F;
+        let updates = [UpdateNote::Found, UpdateNote::Done]
+            .into_iter()
+            .chain([F::Offline, F::NoRelease, F::Signature, F::KeyboardBusy, F::Other].map(UpdateNote::Failed))
+            .chain([UpdateMode::Notify, UpdateMode::Auto, UpdateMode::Off].map(UpdateNote::Mode));
+        assert_eq!(updates.map(|u| u.value().to_string()).collect::<Vec<_>>(), list("UPDATES"));
+        let runs = [RunNote::Window, RunNote::Tray, RunNote::SignIn];
+        let run = |r: RunNote| serde_json::to_value(r).unwrap().as_str().unwrap().to_string();
+        assert_eq!(runs.map(run).to_vec(), list("RUNS"));
+        let kinds = list("NOTICE_KINDS");
+        for kind in crate::notices::Kind::ALL.map(|k| k.name()).into_iter().chain([crate::notices::SEVERAL]) {
+            assert!(kinds.iter().any(|k| k == kind), "{kind}");
+        }
+        for what in ["\"shown\"", "\"quiet\"", "\"clicked\"", "\"off-app\"", "\"off-windows\""] {
+            assert!(worker.contains(what), "{what}");
+        }
     }
 
     #[test]

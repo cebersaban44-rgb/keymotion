@@ -804,7 +804,10 @@ fn a_notification_leaves_the_notification_centre_once_all_it_told_is_read() {
     i.arrived(NOW);
     let ids = i.waiting();
     assert_eq!(ids.len(), 2);
+    assert_eq!((i.told_as(None, NOW), i.told_as(Some(&ids[0]), NOW)), (None, None));
     i.told(&ids, "inbox-1");
+    assert_eq!((i.told_as(None, NOW), i.told_as(Some(&ids[0]), NOW)), (Some("several"), Some("reply")));
+    assert_eq!(i.told_as(Some("reply:9:9"), NOW), None, "no such message");
     assert!(i.notices_done().is_empty());
     i.mark(&ids[0], true);
     assert!(i.notices_done().is_empty(), "the other is unread");

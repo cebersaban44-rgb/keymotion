@@ -837,6 +837,20 @@ impl Inbox {
         self.save(&inner);
     }
 
+    /// What the notification was about that opens message `id` (`None`: the
+    /// inbox), for usage data; `None` when no notification told it.
+    pub fn told_as(&self, id: Option<&str>, now_ms: f64) -> Option<&'static str> {
+        let inner = self.lock();
+        let told = |id: &str| inner.stored.local.get(id).is_some_and(|l| l.notice_tag.is_some());
+        match id {
+            None => inner.stored.local.keys().any(|id| told(id)).then_some(crate::notices::SEVERAL),
+            Some(id) => {
+                let item = self.items(&inner, now_ms).into_iter().find(|i| i.id == id && told(id))?;
+                inner.notice_kind(&item).map(Kind::name)
+            }
+        }
+    }
+
     /// The tags of notifications whose messages are all read or gone, each
     /// told once.
     pub fn notices_done(&self) -> Vec<String> {

@@ -57,6 +57,9 @@ pub struct Status {
     pub choice: Choice,
     /// Counting and sending are on now.
     pub allowed: bool,
+    /// Everything counted now was agreed to. `false` while only what an
+    /// earlier wording named is counted (consent.rs), or nothing.
+    pub counts_all: bool,
     pub prompt: Prompt,
     /// The Windows region (two letters), if known.
     pub region: Option<String>,
@@ -245,6 +248,7 @@ impl Usage {
             device_number: self.identity.number.clone(),
             choice: inner.consent.choice,
             allowed: self.allowed(&inner),
+            counts_all: inner.consent.covers_all(self.region.as_deref()),
             prompt: inner.consent.prompt(self.region.as_deref()),
             region: self.region.clone(),
             pending_days: inner.state.pending.len() as u32,
@@ -256,8 +260,7 @@ impl Usage {
     /// counted but not sent.
     pub fn set_choice(&self, choice: Choice, now_ms: f64) {
         let mut inner = self.lock();
-        inner.consent.choice = choice;
-        inner.consent.changed_ms = Some(now_ms);
+        inner.consent.choose(choice, now_ms);
         if choice == Choice::Off {
             inner.state.today = None;
             inner.state.pending.clear();
@@ -270,20 +273,34 @@ impl Usage {
     /// The one-time card (outside the asking countries) was shown.
     pub fn card_shown(&self) {
         let mut inner = self.lock();
-        inner.consent.card_shown = true;
+        inner.consent.saw_card();
         self.save(CONSENT_FILE, &inner.consent);
+    }
+
+    /// "No" to the new wording, from someone who said yes to an earlier one:
+    /// it goes on as they agreed.
+    pub fn keep_as_it_was(&self) {
+        let mut inner = self.lock();
+        inner.consent.keep_as_it_was();
+        self.save(CONSENT_FILE, &inner.consent);
+        tracing::info!("usage: the earlier agreement stays");
     }
 
     /// Count something for `day` (local `YYYY-MM-DD`). Does nothing while
     /// usage data is off. A new day moves the last one to the waiting list.
+    /// Only what the user agreed to is kept.
     pub fn note(&self, day: &str, f: impl FnOnce(&mut Tally)) {
         let mut inner = self.lock();
         if !self.allowed(&inner) {
             return;
         }
         self.roll(&mut inner, day);
+        let all = inner.consent.covers_all(self.region.as_deref());
         let today = inner.state.today.get_or_insert_with(|| Tally::new(day));
         f(today);
+        if !all {
+            today.keep_to_the_first_wording();
+        }
         self.save_state(&inner);
     }
 
@@ -643,13 +660,14 @@ const SEND_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 const HOUR: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// Count the day and send the finished ones: a minute after start, then
-/// every hour. `keyboard` notes what is connected now (the keyboards seen
-/// and their feature map, so a new day hears them too). `on_replies` gets
+/// every hour. `now` looks at what is connected and how the app runs, and
+/// gives what notes it (so a new day hears it too): in two steps, as the
+/// second runs with the counts locked. `on_replies` gets
 /// this PC's reports and replies, and how many replies weren't seen yet,
 /// each time they are read ([`REPLIES_AFTER`] the start, then every hour).
-pub fn spawn_sender(
+pub fn spawn_sender<N: FnOnce(&mut Tally) + 'static>(
     usage: std::sync::Arc<Usage>,
-    keyboard: impl Fn(&mut Tally) + Send + 'static,
+    now: impl Fn() -> N + Send + 'static,
     on_replies: impl Fn(&[MyReport], u32) + Send + 'static,
 ) {
     use std::time::Instant;
@@ -683,7 +701,7 @@ pub fn spawn_sender(
             }
             if Instant::now() >= send_at {
                 let day = today();
-                usage.note(&day, &keyboard);
+                usage.note(&day, now());
                 let app = AppInfo {
                     device: usage.identity().number.clone(),
                     version: env!("CARGO_PKG_VERSION").to_string(),
@@ -736,6 +754,45 @@ mod tests {
         u.set_choice(Choice::On, 1.0);
         u.note("2026-12-13", |t| t.note_page("lighting"));
         assert!(u.lock().state.today.is_some());
+    }
+
+    #[test]
+    fn the_newer_counts_wait_until_their_wording_was_agreed_to() {
+        use tally::{NoticeNote, RunNote, UpdateNote};
+        let all = |t: &mut Tally| {
+            t.note_page("lighting");
+            t.note_update(UpdateNote::Found);
+            t.note_notice(NoticeNote::Shown("reply"));
+            t.note_run(RunNote::Tray);
+        };
+        let names = |u: &Usage| -> Vec<String> {
+            let inner = u.lock();
+            let today = inner.state.today.as_ref().expect("a day");
+            today.events().into_iter().map(|e| e.name).collect()
+        };
+        let first = ["active", "pages"];
+        let now = ["active", "pages", "update", "notice", "run"];
+        // Yes to 1.4.0's question.
+        for region in ["PL", "TR"] {
+            let u = usage(region);
+            u.lock().consent.choice = Choice::On;
+            u.note("2026-12-13", all);
+            assert_eq!(names(&u), first, "{region}: what they agreed to goes on");
+            assert!(u.status().allowed && !u.status().counts_all);
+            if region == "PL" {
+                assert_eq!(u.status().prompt, Prompt::AskAgain);
+                u.keep_as_it_was();
+                u.note("2026-12-13", all);
+                assert_eq!((names(&u), u.status().prompt), (first.map(String::from).to_vec(), Prompt::None));
+                u.set_choice(Choice::On, 2.0);
+            } else {
+                assert_eq!(u.status().prompt, Prompt::Card);
+                u.card_shown();
+            }
+            u.note("2026-12-13", all);
+            assert_eq!(names(&u), now, "{region}");
+            assert!(u.status().counts_all && u.status().prompt == Prompt::None);
+        }
     }
 
     #[test]

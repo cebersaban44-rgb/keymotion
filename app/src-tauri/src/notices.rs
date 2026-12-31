@@ -32,7 +32,8 @@ use crate::messages::texts::{text, Text};
 use crate::messages::{self, Inbox, Telling};
 use crate::notify::{self, Notice};
 use crate::settings;
-use crate::updates::Updates;
+use crate::updates::{Link, Updates};
+use crate::usage::tally::NoticeNote;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -91,7 +92,27 @@ pub enum Kind {
     Updated,
 }
 
+/// What a notification that tells several messages is about, for usage data.
+pub const SEVERAL: &str = "several";
+
 impl Kind {
+    #[cfg(test)]
+    pub const ALL: [Kind; 7] =
+        [Kind::Required, Kind::Alert, Kind::Reply, Kind::Question, Kind::Support, Kind::Update, Kind::Updated];
+
+    /// Its name in usage data (the Worker's `NOTICE_KINDS`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Required => "required",
+            Kind::Alert => "alert",
+            Kind::Reply => "reply",
+            Kind::Question => "question",
+            Kind::Support => "support",
+            Kind::Update => "update",
+            Kind::Updated => "updated",
+        }
+    }
+
     /// Not meant for this person alone: at most one a day, all of them
     /// together (announcements would be here too).
     fn daily(self) -> bool {
@@ -196,6 +217,17 @@ struct Past {
     /// An update installed and not told yet: the app may have been closed
     /// first.
     installed: Option<Installed>,
+    /// The last notification about a version that wasn't clicked yet.
+    told: Option<ToldVersion>,
+}
+
+/// A notification offered this version, or said it is needed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ToldVersion {
+    version: String,
+    /// "No longer supported": `version` is the lowest that is.
+    required: bool,
 }
 
 impl Past {
@@ -241,6 +273,15 @@ impl Past {
         if let Some(slot) = self.waits_of(kind) {
             *slot = None;
         }
+    }
+
+    /// What a click on a version's address was about: only what the last
+    /// notification told, while it holds (`needed`, the lowest version
+    /// supported; `offered`, the new one). An address can come from anywhere.
+    fn clicked(&mut self, needed: Option<&str>, offered: Option<&str>) -> Option<Kind> {
+        let told = self.told.take()?;
+        let (kind, now) = if told.required { (Kind::Required, needed) } else { (Kind::Update, offered) };
+        (now == Some(told.version.as_str())).then_some(kind)
     }
 
     /// The update to tell about, while `current` is what was installed and it
@@ -375,6 +416,27 @@ pub fn nudge(app: &AppHandle) {
     }
 }
 
+/// Windows opened `link`: count the click, if a notification of ours told
+/// what it opens (while usage data is on).
+pub fn clicked(app: &AppHandle, link: &Link) {
+    let about = match link {
+        Link::Inbox { id } => app.try_state::<Arc<Inbox>>().and_then(|i| i.told_as(id.as_deref(), crate::now_ms())),
+        Link::Update | Link::Install { .. } => {
+            let needed = crate::remote::update_needed(env!("CARGO_PKG_VERSION"));
+            let offered = app.try_state::<Arc<Updates>>().and_then(|u| u.offered());
+            let mut kind = None;
+            if let Some(n) = app.try_state::<Arc<Notices>>() {
+                n.change(|p| kind = p.clicked(needed.as_deref(), offered.as_deref()));
+            }
+            kind.map(Kind::name)
+        }
+        Link::Open | Link::Background => None,
+    };
+    if let Some(about) = about {
+        crate::usage::record(|t| t.note_notice(NoticeNote::Clicked(about)));
+    }
+}
+
 impl Notices {
     pub fn spawn(app: AppHandle, dir: Option<PathBuf>) -> Arc<Self> {
         let past = dir.as_deref().and_then(|d| settings::load(d, FILE, VERSION)).unwrap_or_default();
@@ -499,7 +561,23 @@ impl Notices {
                 None => {}
                 Some(Ok(())) => {
                     tracing::info!(?kind, quiet, "notification shown");
-                    self.change(|p| p.note(kind, now));
+                    let about = match &w {
+                        Waiting::Messages(m) if m.len() > 1 => SEVERAL,
+                        _ => kind.name(),
+                    };
+                    let note = if quiet { NoticeNote::Quiet(about) } else { NoticeNote::Shown(about) };
+                    crate::usage::record(|t| t.note_notice(note));
+                    let told = match &w {
+                        Waiting::Required(v) => Some(ToldVersion { version: v.clone(), required: true }),
+                        Waiting::Update(v) => Some(ToldVersion { version: v.clone(), required: false }),
+                        _ => None,
+                    };
+                    self.change(|p| {
+                        p.note(kind, now);
+                        if told.is_some() {
+                            p.told = told;
+                        }
+                    });
                 }
                 Some(Err(e)) => {
                     tracing::warn!(?kind, "notification not shown: {e}");
@@ -637,8 +715,6 @@ mod tests {
     const IN_FRONT: Scene = Scene { in_front: true, ..THERE };
     const NOW: f64 = 100.0 * DAY_MS;
     const HOUR_MS: f64 = 3_600_000.0;
-    const ALL: [Kind; 7] =
-        [Kind::Required, Kind::Alert, Kind::Reply, Kind::Question, Kind::Support, Kind::Update, Kind::Updated];
 
     /// News that waits for `hours`, looked at all that time.
     fn waited(hours: f64) -> Times {
@@ -648,7 +724,7 @@ mod tests {
 
     #[test]
     fn someone_there_is_told_and_nobody_is_told_in_vain() {
-        for kind in ALL {
+        for kind in Kind::ALL {
             assert_eq!(decide(kind, waited(1.0), THERE), Decision::Show, "{kind:?}");
             assert_eq!(decide(kind, waited(1.0), AWAY), Decision::Wait, "{kind:?}");
             assert_eq!(decide(kind, waited(23.9), AWAY), Decision::Wait, "{kind:?}");
@@ -661,7 +737,7 @@ mod tests {
 
     #[test]
     fn turned_off_in_windows_nothing_is_told_however_long() {
-        for kind in ALL {
+        for kind in Kind::ALL {
             for scene in [THERE, AWAY, IN_FRONT] {
                 let off = Scene { blocked: true, ..scene };
                 assert_eq!(decide(kind, waited(24.0 * 30.0), off), Decision::Wait, "{kind:?}");
@@ -693,7 +769,7 @@ mod tests {
 
     #[test]
     fn the_window_in_front_says_it_itself() {
-        for kind in ALL.into_iter().filter(|k| *k != Kind::Updated) {
+        for kind in Kind::ALL.into_iter().filter(|k| *k != Kind::Updated) {
             assert_eq!(decide(kind, waited(1.0), IN_FRONT), Decision::Wait, "{kind:?}");
             // Not spent, however long: the window is there.
             assert_eq!(decide(kind, waited(100.0), Scene { away: true, ..IN_FRONT }), Decision::Wait, "{kind:?}");
@@ -736,7 +812,7 @@ mod tests {
     #[test]
     fn news_for_everyone_is_at_most_one_notification_a_day() {
         let mut past = Past::default();
-        assert!(ALL.into_iter().all(|k| past.allows(k, NOW)));
+        assert!(Kind::ALL.into_iter().all(|k| past.allows(k, NOW)));
         past.note(Kind::Update, NOW);
         assert!(!past.allows(Kind::Update, NOW + 23.9 * HOUR_MS));
         assert!(past.allows(Kind::Update, NOW + DAY_MS));
@@ -787,6 +863,22 @@ mod tests {
         assert_eq!(past.installed("1.4.4", NOW + 8.0 * DAY_MS), None, "no news any more");
         past.note(Kind::Updated, NOW + DAY_MS);
         assert_eq!(past.installed("1.4.4", NOW + DAY_MS), None, "told once");
+    }
+
+    #[test]
+    fn a_click_counts_only_for_a_version_that_was_told() {
+        let told = |version: &str, required| Past {
+            told: Some(ToldVersion { version: version.into(), required }),
+            ..Past::default()
+        };
+        assert_eq!(Past::default().clicked(Some("1.5.0"), Some("1.4.4")), None, "nothing was told");
+        let mut past = told("1.4.4", false);
+        assert_eq!(past.clicked(None, Some("1.4.4")), Some(Kind::Update));
+        assert_eq!(past.clicked(None, Some("1.4.4")), None, "once for each notification");
+        assert_eq!(told("1.4.4", false).clicked(None, Some("1.4.5")), None, "another version now");
+        assert_eq!(told("1.4.4", false).clicked(None, None), None, "withdrawn or installed");
+        assert_eq!(told("1.5.0", true).clicked(Some("1.5.0"), Some("1.5.1")), Some(Kind::Required));
+        assert_eq!(told("1.4.4", false).clicked(Some("1.5.0"), Some("1.4.4")), Some(Kind::Update));
     }
 
     #[test]

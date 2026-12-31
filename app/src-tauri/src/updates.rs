@@ -49,6 +49,7 @@
 
 use crate::dto::{UpdateFailure, UpdateMode, UpdateState, UpdateStatus};
 use crate::settings;
+use crate::usage::tally::UpdateNote;
 use serde::{Deserialize, Serialize};
 use std::hash::{BuildHasher, Hasher};
 use std::path::PathBuf;
@@ -325,6 +326,11 @@ fn now_ms() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0)
 }
 
+/// Count it for usage data (nothing while that is off).
+fn count(note: UpdateNote) {
+    crate::usage::record(|t| t.note_update(note));
+}
+
 /// What a `keymotion:` address asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Link {
@@ -463,6 +469,8 @@ pub struct Updates {
     prefetch: Mutex<Option<(tauri::async_runtime::JoinHandle<()>, Instant)>>,
     /// Only this run's "Update now" notification carries it.
     token: String,
+    /// This is the first run of a new version.
+    updated: bool,
     /// From the last run's note: start with the window hidden (`Some(true)`)
     /// or shown, whatever the command line says.
     start_hidden: Option<bool>,
@@ -476,6 +484,9 @@ impl Updates {
     pub fn spawn(app: AppHandle, dir: Option<PathBuf>) -> Arc<Self> {
         let mut stored = dir.as_deref().and_then(|d| settings::load::<Stored>(d, FILE, VERSION)).unwrap_or_default();
         let current = app.package_info().version.to_string();
+        if stored.restart.as_ref().is_some_and(|n| newer(&n.version, &current)) {
+            count(UpdateNote::Failed(UpdateFailure::Other));
+        }
         if let Some(failed) = stored.install_failed(&current) {
             tracing::warn!(version = %failed.version, "the update did not install by itself; not tried again for a day");
             stored.not_installed = Some(failed);
@@ -503,6 +514,7 @@ impl Updates {
             task: Mutex::new(None),
             prefetch: Mutex::new(None),
             token,
+            updated,
             start_hidden: note.as_ref().map(|n| n.hidden),
             asked: AtomicBool::new(asked(&args, &status)),
             status: Mutex::new(Shown { status, since: Instant::now() }),
@@ -511,6 +523,7 @@ impl Updates {
             me.change(|_| {});
         }
         if updated {
+            count(UpdateNote::Done);
             tracing::info!(version = %current, by_itself = note.as_ref().is_some_and(|n| n.by_itself), "updated");
             if let Some(notices) = me.notices() {
                 notices.updated(&current, note.is_some_and(|n| n.by_itself));
@@ -571,6 +584,16 @@ impl Updates {
             tracing::warn!("no daily update look: {e}");
         }
         me
+    }
+
+    /// This is the first run of a new version, whoever installed it.
+    pub fn just_updated(&self) -> bool {
+        self.updated
+    }
+
+    /// Settings › Updates; `None` in the Store's copy, which has none.
+    pub fn mode(&self) -> Option<UpdateMode> {
+        (!crate::channel::store()).then(|| self.stored().mode())
     }
 
     /// The window as the last run left it before an update: `Some(true)`,
@@ -768,6 +791,9 @@ impl Updates {
         if let Ok(mut f) = self.found.lock() {
             *f = update.cloned();
         }
+        if update.is_some() {
+            count(UpdateNote::Found);
+        }
         self.change(|s| {
             s.last_check_ms = Some(now_ms());
             s.waiting = update.map(|u| u.version.clone());
@@ -857,11 +883,18 @@ impl Updates {
         self.change(|s| s.told(version, now_ms()));
     }
 
+    /// The new version there is to install, if any.
+    pub fn offered(&self) -> Option<String> {
+        match self.status() {
+            UpdateStatus::Available { version, .. } | UpdateStatus::Ready { version, .. } => Some(version),
+            _ => None,
+        }
+    }
+
     /// The address of "Update now" on a notification, while there is an
     /// update to install.
     pub fn install_address(&self) -> Option<String> {
-        matches!(self.status(), UpdateStatus::Available { .. } | UpdateStatus::Ready { .. })
-            .then(|| format!("{ADDRESS_UPDATE}/install?t={}", self.token))
+        self.offered().map(|_| format!("{ADDRESS_UPDATE}/install?t={}", self.token))
     }
 
     // ------------------------------------------------------------- install
@@ -883,11 +916,13 @@ impl Updates {
                 Ok(bytes) => bytes,
                 Err(e) => {
                     tracing::warn!(%version, "background download failed: {e}");
+                    count(UpdateNote::Failed(failure(&e)));
                     return;
                 }
             };
             if let Err(e) = update.verify(&bytes) {
                 tracing::warn!(%version, "background download does not match its signature: {e}");
+                count(UpdateNote::Failed(UpdateFailure::Signature));
                 return;
             }
             // Still the update found, and nobody started installing meanwhile.
@@ -986,7 +1021,7 @@ impl Updates {
                     }
                     Err(e) => {
                         tracing::warn!("update look failed: {e}");
-                        me.set_if(is_downloading, UpdateStatus::Failed { reason: failure(&e) });
+                        me.fail(failure(&e));
                     }
                 }
             });
@@ -1058,6 +1093,13 @@ impl Updates {
         let _ = self.app.emit(EVENT_UPDATE_OPEN, ());
     }
 
+    /// The download or install under way failed (unless it was cancelled).
+    fn fail(&self, reason: UpdateFailure) {
+        if self.set_if(is_downloading, UpdateStatus::Failed { reason }) {
+            count(UpdateNote::Failed(reason));
+        }
+    }
+
     async fn download_and_install(&self, update: Update) {
         let version = update.version.clone();
         tracing::info!(%version, "update download starting");
@@ -1088,7 +1130,7 @@ impl Updates {
             Ok(bytes) => self.install_bytes(update, bytes, false).await,
             Err(e) => {
                 tracing::warn!(%version, "update download failed: {e}");
-                self.set_if(is_downloading, UpdateStatus::Failed { reason: failure(&e) });
+                self.fail(failure(&e));
             }
         }
     }
@@ -1114,7 +1156,7 @@ impl Updates {
         if !free {
             tracing::warn!(%version, "a write to the keyboard did not finish; update not installed");
             self.note_not_installed(&version, by_itself);
-            self.set_if(is_downloading, UpdateStatus::Failed { reason: UpdateFailure::KeyboardBusy });
+            self.fail(UpdateFailure::KeyboardBusy);
             return;
         }
         if !self.set_if(is_downloading, UpdateStatus::Installing { version: version.clone() }) {
@@ -1129,6 +1171,7 @@ impl Updates {
             tracing::warn!(%version, "update not installed: {e}");
             self.change(|s| s.restart = None);
             self.note_not_installed(&version, by_itself);
+            count(UpdateNote::Failed(failure(&e)));
             self.set(UpdateStatus::Failed { reason: failure(&e) });
         }
     }

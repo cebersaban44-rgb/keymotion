@@ -13,7 +13,12 @@ deviceNumber: string, choice: UsageChoice,
 /**
  * Counting and sending are on now.
  */
-allowed: boolean, prompt: UsagePrompt, 
+allowed: boolean, 
+/**
+ * Everything counted now was agreed to. `false` while only what an
+ * earlier wording named is counted (consent.rs), or nothing.
+ */
+countsAll: boolean, prompt: UsagePrompt, 
 /**
  * The Windows region (two letters), if known.
  */
