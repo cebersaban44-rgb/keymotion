@@ -60,7 +60,7 @@ When there's no copy of the factory animation, the Screen page also offers it: c
 
 ## Reset key assignments to the factory layout
 
-The keyboard can't report its key mapping, so the **Key mapping** page shows what you last saved from Keymotion. On AJAZZ's firmware 3.01 it can: the page shows the key mapping read from the keyboard itself.
+On a [keyboard that reports its settings](/keymotion/help/keyboards/#keyboards-that-report-their-settings), the **Key mapping** page shows the key mapping read from the keyboard itself. The others can't report it, so the page shows what you last saved from Keymotion.
 
 <Steps>
 
@@ -100,9 +100,9 @@ With the **Off** effect saved, Fn+X on the keyboard may not turn the light back 
 
 If the keys show bars instead of your lighting, system gauges are on. The Lighting page says so. Click **Go to gauges** and turn off **Show on keys**.
 
-## The keyboard's backup on firmware 3.01
+## The keyboard's own backup
 
-On an AK980 PRO with AJAZZ's firmware 3.01, Keymotion saves a backup of the keyboard's settings the first time it connects, before it can write anything: the key mapping on both layers, the lighting effect, the per-key colors and the macros. The screen picture isn't in it. It saves another one before writing anything whenever the keyboard holds other keys, colors or macros than Keymotion last saw on that model: a second keyboard of the same model, or changes made in another program.
+On a [keyboard that reports its settings](/keymotion/help/keyboards/#keyboards-that-report-their-settings), Keymotion saves a backup of the keyboard's settings the first time it connects, before it can write anything: the key mapping on both layers, the lighting effect, the per-key colors and the macros. The screen picture isn't in it. It saves another one before writing anything whenever the keyboard holds other keys, colors or macros than Keymotion last saw on that model: a second keyboard of the same model, or changes made in another program.
 
 To put a backup back:
 
@@ -129,7 +129,7 @@ Keymotion keeps each keyboard's first backup and its four newest, in the `keyboa
 
 ### When Keymotion writes nothing to the keyboard
 
-On firmware 3.01, a notice at the top of the Overview, Connection, Lighting, Key mapping, Macros, Screen and Profiles pages says why Keymotion writes nothing to the keyboard, and the buttons that would write are off:
+On these keyboards, a notice at the top of the Overview, Connection, Lighting, Key mapping, Macros, Screen and Profiles pages says why Keymotion writes nothing to the keyboard, and the buttons that would write are off:
 
 - **Keymotion only reads this keyboard**, for one of two reasons:
   - What the keyboard reports doesn't look as expected. Click **Report a problem** in the notice. It opens the report window with what Keymotion read from the keyboard, so we can find out why. Keymotion also keeps that read in the `keyboard-reads` folder of its data folder, without your macros; we may ask you for the file.
@@ -140,7 +140,7 @@ On firmware 3.01, a notice at the top of the Overview, Connection, Lighting, Key
 
 ### A save was cut short
 
-On firmware 3.01, if the cable comes out while Keymotion saves to the keyboard, the part of the save that hadn't arrived yet is missing. Keymotion reads the keyboard again when it's back and shows what's on it. The next save puts things right:
+On these keyboards, if the cable comes out while Keymotion saves to the keyboard, the part of the save that hadn't arrived yet is missing. Keymotion reads the keyboard again when it's back and shows what's on it. The next save puts things right:
 
 - **Key mapping:** keys the save didn't reach may not work as before. Make any change on that layer of the **Key mapping** page (**Reset layer**, for example) and click **Save to keyboard**, or restore a backup: every such key gets its factory function back, the Fn key and the knob included.
 - **Macros:** macros the save didn't reach show as empty. Save your macros again on the **Macros** page, or restore a backup; that repairs the keyboard's list of macros.
@@ -215,6 +215,7 @@ If it still doesn't appear:
 
 - Try another cable or another USB port.
 - If the keyboard has a connection switch, check it. With the switch on 2.4G or BT, the keyboard works wirelessly, and Keymotion can change only its clock and lighting effects, and only on 2.4G. Over Bluetooth, the **Lighting**, **Key mapping**, **Macros** and **Screen** pages say **Can't be changed over Bluetooth**, and the pages that light the keys live say **Not on this connection**. Over 2.4G, **Key mapping** and **Macros** say "You can edit now. To save, connect the USB cable and set the keyboard's connection switch, if it has one, to USB." See [Connection](/keymotion/guide/connection/).
+- If Keymotion shows **This keyboard needs its cable**, it sees the keyboard over Bluetooth, where it can't tell what the keyboard can do. Connect the USB cable.
 - If Keymotion shows **We don't know this keyboard yet**, it found a keyboard it doesn't know. Nothing is sent to it. See [Your keyboard](/keymotion/help/keyboards/).
 - If Keymotion says "This keyboard's firmware wasn't recognized, so no commands were sent to it", please [report it](#where-to-ask-for-help).
 

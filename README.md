@@ -78,7 +78,7 @@ Plug your keyboard in and Keymotion shows what it can do with it:
 2. Keymotion recognizes the keyboard and turns on the features that are ready for it. If something hasn't been confirmed on your keyboard yet, a short test guide turns it on, one step at a time.
 3. If Keymotion doesn't recognize your keyboard yet, it offers **Send details** right in the app, with no GitHub account needed. We add the support, and if you tick **Tell me when my keyboard is supported**, we let you know when it is.
 
-Every new keyboard is added with the details its owner sends. Keymotion writes nothing to your keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. More on the [Your keyboard](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) page.
+Keyboards are added from their makers' own software and from the details their owners send. Keymotion writes nothing to your keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. More on the [Your keyboard](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) page.
 
 <sub>What we know about these keyboards comes from other open-source projects that measured them, among them OpenKey, sonix-keyboard-studio, ak820pro-modder and OpenRGB. Product names are used only to say which hardware this is about; Keymotion isn't affiliated with any of these brands.</sub>
 
@@ -146,7 +146,7 @@ Keymotion only sends commands that were measured on a real keyboard, and firmwar
 
 ## Privacy
 
-Keymotion goes online for your calendar, if you add one, a daily update check (Keymotion's own update service, or GitHub if that can't be reached), which you can turn off, and usage data: once a day, which features were used and which errors came up, with a device number that doesn't know your name. In the EU, the EEA, Switzerland and the UK it asks first; elsewhere it tells you once, and you can turn it off any time and see every item it sent. It also goes online when you send a report, then for a while to look for our reply, and twice a day for a small notice list signed by Keymotion, which can pause a feature where we found a problem. It never sends your keys, text, files or window names. Read the [privacy policy](PRIVACY.md).
+Keymotion goes online for your calendar, if you add one, a daily update check (Keymotion's own update service, or GitHub if that can't be reached), which you can turn off, and usage data: once a day, which features were used and which errors came up, with a device number that doesn't know your name. In the EU, the EEA, Switzerland and the UK it asks first; elsewhere it tells you once, and you can turn it off any time and see every item it sent. It also goes online when you send a report, then for a while to look for our reply, and a few times a day for two small lists signed by Keymotion: the notices, which can pause a feature where we found a problem, and the messages for your Inbox. An answer you give to a survey there is sent too. It never sends your keys, text, files or window names. Read the [privacy policy](PRIVACY.md).
 
 ## How Keymotion is made
 
