@@ -21,8 +21,13 @@ export const hasFRow = <K extends { id: string }>(g: Keys<K>) => !g || g.keys.so
 export const topRow = <K extends { id: string }>(g: Keys<K>) => (hasFRow(g) ? F_ROW : NUMBERS);
 
 /** The row of a bar that shows beside one on 1–0 (mana beside health): the
- *  F row, else Q–P. */
-export const besideNumbers = <K extends { id: string }>(g: Keys<K>) => (hasFRow(g) ? F_ROW : Q_TO_P);
+ *  F row, else Q–P without the keys that are `taken` (a colour the user
+ *  chose for them), or all of Q–P when none is left. */
+export function besideNumbers<K extends { id: string }>(g: Keys<K>, taken: readonly string[] = []): readonly string[] {
+  if (hasFRow(g)) return F_ROW;
+  const free = Q_TO_P.filter((id) => !taken.includes(id));
+  return free.length ? free : Q_TO_P;
+}
 
 /** The key of a light that has one to itself: the chosen one, or on a
  *  keyboard without that key the one in its place. */

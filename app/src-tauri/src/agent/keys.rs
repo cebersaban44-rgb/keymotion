@@ -167,8 +167,16 @@ impl KeyIndex {
             let (bx, by) = self.keys[b].centre();
             ((ay * 2.0).round()).total_cmp(&(by * 2.0).round()).then(ax.total_cmp(&bx))
         });
+        let centres: Vec<(f32, f32)> = order.iter().map(|&i| self.keys[i].centre()).collect();
+        // The number row runs from 1 to 0 whatever the layout says: two
+        // listed keyboards' has the 4 after the 6. Its keys share out the
+        // same places, by name.
+        let number = |i: usize| rows::NUMBERS.iter().position(|n| *n == self.keys[i].id);
+        if order.iter().all(|&i| number(i).is_some()) {
+            order.sort_by_key(|&i| number(i));
+        }
         let span = |pick: fn((f32, f32)) -> f32| {
-            let values = order.iter().map(|&i| pick(self.keys[i].centre()));
+            let values = centres.iter().map(|&c| pick(c));
             let lo = values.clone().fold(f32::INFINITY, f32::min);
             let hi = values.fold(f32::NEG_INFINITY, f32::max);
             (lo, hi - lo)
@@ -179,9 +187,9 @@ impl KeyIndex {
         let count = order.len();
         order
             .iter()
+            .zip(&centres)
             .enumerate()
-            .map(|(rank, &i)| {
-                let (cx, cy) = self.keys[i].centre();
+            .map(|(rank, (&i, &(cx, cy)))| {
                 (self.keys[i].led, Place { x: share(cx, x0, xs), y: share(cy, y0, ys), rank, count })
             })
             .collect()
@@ -297,6 +305,24 @@ mod tests {
         assert_eq!(row.last().unwrap().1.x, 1.0);
         assert!(row.windows(2).all(|w| w[0].1.x < w[1].1.x && w[0].1.rank + 1 == w[1].1.rank));
         assert!(row.iter().all(|(_, p)| p.count == 12));
+    }
+
+    /// A bar on the number row grows from 1 to 0 on every known keyboard,
+    /// also where the layout has the keys out of order.
+    #[test]
+    fn the_number_row_goes_by_name() {
+        let mut out_of_order = 0;
+        for model in kb_devices::catalogue().unwrap() {
+            let Some(k) = KeyIndex::of(model) else { continue };
+            for (spec, names) in [("numbers", &rows::NUMBERS[..]), ("3-7", &rows::NUMBERS[2..7])] {
+                let row = k.resolve(&KeySpec::parse(spec).unwrap()).unwrap();
+                assert_eq!(ids(&k, spec), names, "{}", model.id);
+                assert!(row.windows(2).all(|w| w[0].1.x < w[1].1.x && w[0].1.rank + 1 == w[1].1.rank), "{}", model.id);
+            }
+            let x = |id: &str| k.keys().iter().find(|key| key.id == id).unwrap().x;
+            out_of_order += usize::from(rows::NUMBERS.windows(2).any(|w| x(w[0]) >= x(w[1])));
+        }
+        assert!(out_of_order <= 2, "{out_of_order}: is the layout data right?");
     }
 
     #[test]

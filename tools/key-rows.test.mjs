@@ -25,7 +25,7 @@ test("every listed keyboard has the rows it is given", () => {
   for (const b of boards) {
     const ids = new Set(b.keys.map((k) => k.id));
     for (const row of [topRow(b), besideNumbers(b), NUMBERS]) assert.ok(row.every((id) => ids.has(id)), b.id);
-    assert.notEqual(besideNumbers(b), NUMBERS, "health and mana never share a row");
+    assert.notDeepEqual(besideNumbers(b), NUMBERS, "health and mana never share a row");
     const f = hasFRow(b);
     if (!f) without += 1;
     assert.deepEqual([topRow(b), besideNumbers(b)], f ? [F_ROW, F_ROW] : [NUMBERS, Q_TO_P], b.id);
@@ -34,6 +34,14 @@ test("every listed keyboard has the rows it is given", () => {
     assert.equal(singleKey(b, "esc").id, ids.has("esc") ? "esc" : "grave", b.id);
   }
   assert.ok(without > 200, `${without}`);
+});
+
+test("a bar on the letters leaves out the keys the user gave a colour", () => {
+  const small = { keys: [...NUMBERS, ...Q_TO_P].map((id) => ({ id })) };
+  assert.deepEqual(besideNumbers(small, ["q", "w", "e", "r", "d", "f", "b"]), ["t", "y", "u", "i", "o", "p"]);
+  assert.deepEqual(besideNumbers(small, Q_TO_P), Q_TO_P, "the whole row when none is left");
+  const full = { keys: [...F_ROW, ...NUMBERS, ...Q_TO_P].map((id) => ({ id })) };
+  assert.deepEqual(besideNumbers(full, ["f1", "q"]), F_ROW, "with an F row nothing changes");
 });
 
 test("a keyboard whose keys aren't known", () => {

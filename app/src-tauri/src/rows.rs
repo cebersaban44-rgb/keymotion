@@ -27,12 +27,18 @@ pub fn top(has: impl Fn(&str) -> bool) -> &'static [&'static str] {
 }
 
 /// The row of a bar that shows beside one on 1–0 (mana beside health): the
-/// F row, else Q–P.
-pub fn beside_numbers(has: impl Fn(&str) -> bool) -> &'static [&'static str] {
+/// F row, else Q–P without the keys that are `taken` (a colour the user
+/// chose for them), or all of Q–P when none is left. On the F row the bar
+/// always has all twelve.
+pub fn beside_numbers(has: impl Fn(&str) -> bool, taken: impl Fn(&str) -> bool) -> Vec<&'static str> {
     if has_f_row(has) {
-        &F_ROW
+        return F_ROW.to_vec();
+    }
+    let free: Vec<&'static str> = Q_TO_P.into_iter().filter(|id| !taken(id)).collect();
+    if free.is_empty() {
+        Q_TO_P.to_vec()
     } else {
-        &Q_TO_P
+        free
     }
 }
 
@@ -55,16 +61,20 @@ mod tests {
     #[test]
     fn every_known_keyboard_has_the_rows_it_is_given() {
         let (mut with, mut without) = (0, 0);
+        let none = |_: &str| false;
         for m in kb_devices::catalogue().unwrap() {
             let Some(g) = &m.geometry else { continue };
             let ids: HashSet<&str> = g.keys.iter().map(|k| k.id.as_str()).collect();
             let has = |id: &str| ids.contains(id);
+            let beside = beside_numbers(has, none);
             if has_f_row(has) {
                 with += 1;
-                assert_eq!((top(has), beside_numbers(has)), (&F_ROW[..], &F_ROW[..]), "{}", m.id);
+                assert_eq!((top(has), &beside[..]), (&F_ROW[..], &F_ROW[..]), "{}", m.id);
+                // Keys with a colour of their own change nothing there.
+                assert_eq!(beside_numbers(has, |id| id == "f1" || id == "q"), F_ROW, "{}", m.id);
             } else {
                 without += 1;
-                assert_eq!((top(has), beside_numbers(has)), (&NUMBERS[..], &Q_TO_P[..]), "{}", m.id);
+                assert_eq!((top(has), &beside[..]), (&NUMBERS[..], &Q_TO_P[..]), "{}", m.id);
             }
             // The lone lights: the microphone's key and the meeting's. The
             // chosen key where there is one.
@@ -79,10 +89,18 @@ mod tests {
                 assert_eq!(single(has, "esc"), Some(corner.id.as_str()), "{}", m.id);
             }
             // Whole rows: a bar never loses its end.
-            assert!(top(has).iter().chain(beside_numbers(has)).chain(&NUMBERS).all(|id| has(id)), "{}", m.id);
-            assert_ne!(beside_numbers(has), &NUMBERS[..], "{}", m.id);
+            assert!(top(has).iter().chain(&beside).chain(&NUMBERS).all(|id| has(id)), "{}", m.id);
+            assert_ne!(beside, NUMBERS, "{}", m.id);
         }
         assert!(with > 700 && without > 200, "{with} {without}");
+    }
+
+    #[test]
+    fn a_bar_on_the_letters_leaves_out_the_keys_that_are_taken() {
+        let small = |id: &str| !F_ROW.contains(&id);
+        let moba = |id: &str| ["q", "w", "e", "r", "d", "f", "b"].contains(&id);
+        assert_eq!(beside_numbers(small, moba), ["t", "y", "u", "i", "o", "p"]);
+        assert_eq!(beside_numbers(small, |_: &str| true), Q_TO_P);
     }
 
     #[test]

@@ -154,6 +154,9 @@ pub struct Lamp {
     pub kind: Kind,
     pub look: Look,
     pub keys: KeySpec,
+    /// Nobody named its keys: they are the keyboard's own first row
+    /// ([`KeyIndex::top_row`]), another one's when the keyboard changes.
+    top_row: bool,
     /// When it came (its look starts over then).
     pub since: u64,
     pub until: u64,
@@ -605,6 +608,7 @@ impl Engine {
         *id_out = Some(id.clone());
         let admit = self.admit(source.as_str(), Some(&id), now.mono)?;
         let index = lights?;
+        let top_row = p.keys.is_none() && self.settings.progress.keys == AgentProgressKeys::FRow;
         let keys = p.keys.clone().unwrap_or_else(|| match self.settings.progress.keys {
             AgentProgressKeys::FRow => index.top_row(),
             AgentProgressKeys::Numbers => KeySpec::parse(KeyGroup::Numbers.as_str()).unwrap_or_default(),
@@ -616,6 +620,7 @@ impl Engine {
         let mut lamp = self.lamp(source.as_str(), &id, Kind::Progress, look, keys, now.mono, for_ms);
         lamp.percent = Some(p.percent);
         lamp.label = p.label;
+        lamp.top_row = top_row;
         lamp.leds = leds;
         lamp.leds_for = Some(index.model_id.clone());
         let mut answer = self.put(lamp, admit, now.mono);
@@ -1009,6 +1014,7 @@ impl Engine {
         let for_ms = effect.run_time().map_or(2_000, duration_ms);
         let look = Look::plain(self.settings.helper.color, Motion::of(&effect));
         let mut lamp = self.lamp(source.as_str(), &id, Kind::Helper, look, keys, now.mono, for_ms);
+        lamp.top_row = true;
         lamp.leds = leds;
         lamp.leds_for = Some(index.model_id.clone());
         let mut answer = self.put(lamp, admit, now.mono);
@@ -1138,6 +1144,7 @@ impl Engine {
             kind,
             look,
             keys,
+            top_row: false,
             since: now,
             until: now.saturating_add(for_ms.max(1)),
             order: 0,
@@ -1747,6 +1754,9 @@ impl Engine {
                     }
                     lamp.leds = script.leds();
                 } else {
+                    if lamp.top_row {
+                        lamp.keys = index.top_row();
+                    }
                     lamp.leds = index.resolve_lenient(&lamp.keys);
                 }
                 lamp.leds_for = Some(index.model_id.clone());
@@ -2338,6 +2348,20 @@ mod tests {
         }
         let named = e.command(&src("a"), bar(Some("f-row")), Ok(&index), at(2_000)).0.unwrap_err();
         assert_eq!(named.code, ErrorCode::UnknownKey);
+
+        // Another keyboard while they run: its own row, both ways. A row
+        // that was named stays that one.
+        e.command(&src("b"), bar(Some("numbers")), Ok(&index), at(2_000)).0.unwrap();
+        let full = self::index();
+        for (index, row) in [(&full, "f-row"), (&index, "numbers"), (&full, "f-row")] {
+            e.refresh_keys(index);
+            let row = KeySpec::parse(row).unwrap();
+            for name in ["a", A] {
+                let lamp = &e.sources[name].lamps[0];
+                assert_eq!((&lamp.keys, &lamp.leds), (&row, &index.resolve(&row).unwrap()), "{name}");
+            }
+            assert_eq!(e.sources["b"].lamps[0].keys.to_string(), "numbers");
+        }
     }
 
     #[test]

@@ -164,7 +164,7 @@ function mockLolPreview(modelId: string, s: GamesSettings, scene: LolScene): Lol
   } else {
     bar(NUMBERS, health, hp);
   }
-  if (l.mana) bar(besideNumbers(g), clamp(scene.mana), l.manaColor);
+  if (l.mana) bar(besideNumbers(g, l.layout === "row" && s.lights === "keys" ? s.keys : []), clamp(scene.mana), l.manaColor);
   return [g.keys.map((k) => [k.led, frame.get(k.id)!] as [number, Rgb])];
 }
 

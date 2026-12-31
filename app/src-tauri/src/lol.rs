@@ -402,8 +402,11 @@ pub fn frame(live: &Live, ids: &KeyIds, s: &GamesSettings, now: f64) -> Vec<(u8,
                 "MANA" => l.mana_color,
                 _ => FURY,
             };
-            // Never on 1–0, where health may be.
-            bar(&mut out, &row(ids, rows::beside_numbers(|id| ids.by_id.contains_key(id))), v / max, color);
+            // Never on 1–0, where health may be; nor on the keys the user
+            // gave a colour, which health on the whole keyboard covers.
+            let own = !whole && s.lights == crate::dto::GameLights::Keys;
+            let taken = |id: &str| own && s.keys.iter().any(|k| k == id);
+            bar(&mut out, &row(ids, &rows::beside_numbers(|id| ids.by_id.contains_key(id), taken)), v / max, color);
         }
     }
     if l.events {
@@ -826,6 +829,40 @@ mod tests {
             assert_eq!((at(&f, "1"), at(&f, "q")), (HP_GREEN, scale(s.lol.mana_color, 0.06)), "{}", m.id);
         }
         assert!(seen > 200, "{seen}");
+    }
+
+    /// Health on the number row beside keys of the user's choice: those that
+    /// mana's row would have covered keep their colour.
+    #[test]
+    fn mana_on_the_letters_leaves_the_chosen_keys_lit() {
+        let small = |m: &&kb_devices::Model| {
+            m.geometry.as_ref().is_some_and(|g| !g.keys.is_empty() && g.keys.iter().all(|k| k.id != "f1"))
+        };
+        let ids = KeyIds::of(kb_devices::catalogue().unwrap().iter().find(small).unwrap());
+        let mut s = on_the_row();
+        s.lights = crate::dto::GameLights::Keys;
+        let frame_of =
+            |s: &GamesSettings| scene_frame(&ids, s, LolScene::Bars { health: 1.0, mana: 0.5 }, 0.0).unwrap();
+        let at = |f: &[(u8, Rgb)], id: &str| f.iter().find(|k| k.0 == ids.by_id[id]).unwrap().1;
+        // The MOBA set, half of mana on the six letters left: T, Y, U.
+        s.keys = ["q", "w", "e", "r", "d", "f", "b"].map(str::to_string).to_vec();
+        let f = frame_of(&s);
+        assert!(s.keys.iter().all(|k| at(&f, k) == s.color));
+        assert!(["t", "y", "u"].iter().all(|k| at(&f, k) == s.lol.mana_color));
+        assert!(["i", "o", "p"].iter().all(|k| at(&f, k) == scale(s.lol.mana_color, 0.06)));
+        // Only mana's own keys differ from the frame without it.
+        s.lol.mana = false;
+        let without = frame_of(&s);
+        s.lol.mana = true;
+        let changed = f.iter().zip(&without).filter(|(a, b)| a != b).count();
+        assert_eq!(changed, 6);
+        // The whole row chosen: mana takes it all.
+        s.keys = rows::Q_TO_P.map(str::to_string).to_vec();
+        assert_eq!(at(&frame_of(&s), "q"), s.lol.mana_color);
+        // Health on the whole keyboard covers the chosen keys anyway.
+        s.lol.layout = LolLayout::Keyboard;
+        s.keys = vec!["q".into()];
+        assert_eq!(at(&frame_of(&s), "q"), s.lol.mana_color);
     }
 
     #[test]
