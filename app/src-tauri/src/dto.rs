@@ -1424,7 +1424,7 @@ impl Default for TrayTexts {
             game_minutes: s("{min} min"),
             game_less: s("under 1 min"),
             auto_profile: s("Switch by app"),
-            notice_ready_title: s("Keymotion {version} is ready"),
+            notice_ready_title: s("A new version of Keymotion is out: {version}"),
             notice_ready_body: s("Installing it closes the app and opens it again in a few seconds."),
             notice_install: s("Update now"),
             notice_later: s("Later"),

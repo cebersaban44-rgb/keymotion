@@ -767,6 +767,99 @@ fn announcements_are_notifications_only_for_who_said_yes() {
 }
 
 #[test]
+fn a_message_about_a_new_version_makes_the_app_look_and_is_not_told_twice() {
+    let update = |id: &str, kind: &str| {
+        with(
+            message(id, kind, "2026-12-16T10:00:00Z"),
+            "actions",
+            json!([{ "label": { "en": "Update", "tr": "Güncelle" }, "do": "update" }]),
+        )
+    };
+    let list = json!([update("update-1-4-4", "news"), message("news", "news", "2026-12-16T10:00:00Z")]);
+    // GitHub's copy looks at once, and its own notification tells it.
+    let i = inbox("update-github");
+    i.set_settings(news_notice(true), NOW);
+    i.take_unsigned(list.clone());
+    let change = i.arrived(NOW);
+    assert!(change.update && change.tell);
+    assert_eq!(i.waiting(), ["news"]);
+    assert_eq!(i.unread(NOW), 2, "in the inbox, with its card");
+    assert!(!i.arrived(NOW).update && !i.state(NOW).1.update, "once");
+    i.set_settings(InboxSettings::default(), NOW);
+    let asks: Vec<bool> = i.state(NOW).0.items.iter().map(|x| x.asks_notice).collect();
+    assert_eq!(asks, [true, false], "the question isn't about it");
+    // The Store's copy can't look: the message is what tells it.
+    let store = Inbox::open_with(Some(folder("update-store")), TEST_KEY, "1.4.0", "store");
+    store.set_settings(news_notice(true), NOW);
+    store.take_unsigned(list);
+    assert!(!store.arrived(NOW).update);
+    assert_eq!(store.waiting().len(), 2);
+    // With Updates on Off the app never looks: the message tells it there
+    // too, to who wants announcements, and the question goes with it.
+    let off = inbox("update-off");
+    off.set_looks_for_updates(false);
+    off.take_unsigned(json!([update("update-1-4-4", "news")]));
+    assert!(!off.arrived(NOW).update && off.state(NOW).0.items[0].asks_notice);
+    let off = inbox("update-off-yes");
+    off.set_looks_for_updates(false);
+    off.set_settings(news_notice(true), NOW);
+    off.take_unsigned(json!([update("update-1-4-4", "news")]));
+    off.arrived(NOW);
+    assert_eq!(off.waiting(), ["update-1-4-4"]);
+    off.set_looks_for_updates(true);
+    assert!(off.waiting().is_empty(), "chosen again: the app tells it itself");
+    // An important notice stays one, and is looked at too.
+    let i = inbox("update-alert");
+    i.take_unsigned(json!([update("fix", "alert")]));
+    assert!(i.arrived(NOW).update);
+    assert_eq!(i.waiting(), ["fix"]);
+}
+
+#[test]
+fn a_notification_about_a_version_goes_once_the_store_has_installed_it() {
+    let update = with(
+        with(
+            message("update-1-4-4-store", "news", "2026-12-16T10:00:00Z"),
+            "actions",
+            json!([{ "label": { "en": "Update", "tr": "Güncelle" }, "do": "update" }]),
+        ),
+        "target",
+        json!({ "channel": "store", "app": "<1.4.4" }),
+    );
+    let store = |dir: Option<PathBuf>, version: &str| {
+        let i = Inbox::open_with(dir, TEST_KEY, version, "store");
+        i.take_unsigned(json!([update, message("tip", "news", "2026-12-16T10:00:00Z")]));
+        i
+    };
+    let old = store(Some(folder("store-updated")), "1.4.3");
+    old.set_settings(news_notice(true), NOW);
+    old.arrived(NOW);
+    old.told(&["update-1-4-4-store".to_string()], "news-1");
+    old.told(&["tip".to_string()], "news-2");
+    assert!(old.notices_done(NOW).is_empty(), "both are there and unread");
+    // The new version runs: the message is not for it. The button on its
+    // notification still does what it says, and then the notification goes.
+    let new = store(old.dir.clone(), "1.4.4");
+    assert!(!new.ids().contains(&"update-1-4-4-store".to_string()));
+    assert!(new.quiet_news("update-1-4-4-store", "news-1", NOW));
+    assert_eq!(new.state(NOW).0.settings, news_notice(false));
+    assert_eq!(new.notices_done(NOW), ["news-1"]);
+    assert!(new.notices_done(NOW).is_empty(), "the other one is still news");
+    // One that expired goes too.
+    let i = inbox("expired-notice");
+    i.set_settings(news_notice(true), NOW);
+    i.take_unsigned(json!([with(
+        message("soon", "news", "2026-12-16T10:00:00Z"),
+        "expires",
+        json!("2026-12-21T00:00:00Z")
+    )]));
+    i.arrived(NOW);
+    i.told(&["soon".to_string()], "news-3");
+    assert!(i.notices_done(NOW).is_empty());
+    assert_eq!(i.notices_done(NOW + 2.0 * 86_400_000.0), ["news-3"]);
+}
+
+#[test]
 fn the_icons_dot_is_for_personal_messages_and_for_news_only_if_wanted() {
     let i = inbox("dot");
     let day = 86_400_000.0;
@@ -927,14 +1020,14 @@ fn a_notification_leaves_the_notification_centre_once_all_it_told_is_read() {
     i.told(&ids, "inbox-1");
     assert_eq!((i.told_as(None, NOW), i.told_as(Some(&ids[0]), NOW)), (Some("several"), Some("reply")));
     assert_eq!(i.told_as(Some("reply:9:9"), NOW), None, "no such message");
-    assert!(i.notices_done().is_empty());
+    assert!(i.notices_done(NOW).is_empty());
     i.mark(&ids[0], true);
-    assert!(i.notices_done().is_empty(), "the other is unread");
+    assert!(i.notices_done(NOW).is_empty(), "the other is unread");
     // Across a restart too.
     let i = i.again("1.4.3");
     i.mark(&ids[1], true);
-    assert_eq!(i.notices_done(), ["inbox-1"]);
-    assert!(i.notices_done().is_empty(), "once");
+    assert_eq!(i.notices_done(NOW), ["inbox-1"]);
+    assert!(i.notices_done(NOW).is_empty(), "once");
     // A message gone from the list, and "Delete my data".
     let j = inbox("gone-away");
     j.accept(SECOND_BODY, SECOND_SIG).unwrap();
@@ -944,9 +1037,9 @@ fn a_notification_leaves_the_notification_centre_once_all_it_told_is_read() {
     j.told(&[reply_id(3, "2026-12-13T01:00:00Z")], "reply-tag");
     j.take_unsigned(json!([]));
     j.arrived(NOW);
-    assert_eq!(j.notices_done(), ["alert-tag"]);
+    assert_eq!(j.notices_done(NOW), ["alert-tag"]);
     j.forget();
-    assert_eq!(j.notices_done(), ["reply-tag"]);
+    assert_eq!(j.notices_done(NOW), ["reply-tag"]);
 }
 
 #[test]
@@ -1100,7 +1193,7 @@ fn the_file_reads_in_1_4_2_and_back() {
     let (state, _) = back.state(NOW);
     assert_eq!((state.items.len(), state.unread, state.card), (6, 5, None));
     assert_eq!(state.settings.news_notice, None);
-    assert!(back.waiting().is_empty() && back.notices_done().is_empty());
+    assert!(back.waiting().is_empty() && back.notices_done(NOW).is_empty());
 }
 
 #[test]
