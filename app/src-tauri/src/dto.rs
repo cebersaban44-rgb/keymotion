@@ -1257,6 +1257,10 @@ pub struct TrayTexts {
     /// Added to the icon's tooltip while the battery is low. `{n}`.
     #[serde(default = "default_battery_low_tooltip")]
     pub battery_low_tooltip: String,
+    /// Added to it while a message waits to be read. `{count}`: the unread
+    /// messages (a plural form).
+    #[serde(default = "default_unread_tooltip")]
+    pub unread_tooltip: String,
     /// Keyboard models' names in the UI language, by model id, for the
     /// models sold under another name there (Chinese: 黑爵 AK980 V2（带屏版）).
     /// A model not listed keeps its model file's name.
@@ -1284,6 +1288,9 @@ fn default_battery_empty_body() -> String {
 }
 fn default_battery_low_tooltip() -> String {
     "keyboard battery {n}%".into()
+}
+fn default_unread_tooltip() -> String {
+    "{count, plural, one {# unread message} other {# unread messages}}".into()
 }
 
 /// Until the UI has sent its words (a start with Windows, before the page
@@ -1349,6 +1356,7 @@ impl Default for TrayTexts {
             battery_empty_title: default_battery_empty_title(),
             battery_empty_body: default_battery_empty_body(),
             battery_low_tooltip: default_battery_low_tooltip(),
+            unread_tooltip: default_unread_tooltip(),
             model_names: Default::default(),
             inbox: None,
         }

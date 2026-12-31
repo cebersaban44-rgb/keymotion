@@ -559,6 +559,7 @@ export const ru: Partial<Messages> = {
   "tray.battery.emptyTitle": "Батарея клавиатуры почти разряжена",
   "tray.battery.emptyBody": "{model}: {n}\u00a0%. Подключите кабель.",
   "tray.battery.lowTooltip": "батарея клавиатуры {n}\u00a0%",
+  "tray.unread.tooltip": "{count, plural, one {# непрочитанное сообщение} few {# непрочитанных сообщения} many {# непрочитанных сообщений} other {# непрочитанного сообщения}}",
   "tray.focus": "Таймер фокусировки",
   "tray.focus.start": "Начать",
   "tray.focus.pause": "Пауза",

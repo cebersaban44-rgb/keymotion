@@ -556,6 +556,7 @@ export const zhCN: Partial<Messages> = {
   "tray.battery.emptyTitle": "键盘电量即将耗尽",
   "tray.battery.emptyBody": "{model}：{n}%。请连接数据线。",
   "tray.battery.lowTooltip": "键盘电量 {n}%",
+  "tray.unread.tooltip": "{count} 条未读消息",
   "tray.focus": "专注计时器",
   "tray.focus.start": "开始",
   "tray.focus.pause": "暂停",

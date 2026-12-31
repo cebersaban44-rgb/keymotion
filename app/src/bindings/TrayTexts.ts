@@ -95,6 +95,11 @@ batteryEmptyTitle: string, batteryEmptyBody: string,
  */
 batteryLowTooltip: string, 
 /**
+ * Added to it while a message waits to be read. `{count}`: the unread
+ * messages (a plural form).
+ */
+unreadTooltip: string, 
+/**
  * Keyboard models' names in the UI language, by model id, for the
  * models sold under another name there (Chinese: 黑爵 AK980 V2（带屏版）).
  * A model not listed keeps its model file's name.

@@ -297,6 +297,7 @@ function useTray() {
       batteryEmptyTitle: tNow("tray.battery.emptyTitle"),
       batteryEmptyBody: tNow("tray.battery.emptyBody"),
       batteryLowTooltip: tNow("tray.battery.lowTooltip"),
+      unreadTooltip: tNow("tray.unread.tooltip"),
       modelNames: modelNames(),
       // "Inbox"; the backend adds the unread count in brackets.
       inbox: tNow("nav.inbox"),

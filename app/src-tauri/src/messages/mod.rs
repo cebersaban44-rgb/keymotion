@@ -89,6 +89,8 @@ pub const MAX_COMMENT: usize = 500;
 /// What is written back to a reply, at most (the Worker takes no more).
 pub const MAX_WRITTEN: usize = 1000;
 const REPLY_PREFIX: &str = "reply:";
+/// An unread announcement keeps the icon's dot this long.
+const NEWS_DOT_MS: f64 = 7.0 * 24.0 * 3_600_000.0;
 /// A notification's line: the start of the message.
 const NOTICE_BODY: usize = 150;
 
@@ -924,6 +926,21 @@ impl Inbox {
     pub fn notices(&self) -> (bool, String) {
         let inner = self.lock();
         (inner.stored.settings.windows_notice, inner.lang().to_string())
+    }
+
+    /// Whether something unread is worth the icon's dot: a message meant for
+    /// this person, whatever the notifications are set to; an announcement
+    /// only for who wants those told, in its first days.
+    pub fn calls(&self, now_ms: f64) -> bool {
+        let inner = self.lock();
+        let calls = |i: &InboxItem| match inner.notice_kind(i) {
+            Some(k) if k.announcement() => {
+                let first = inner.stored.local.get(&i.id).and_then(|l| l.first_seen_ms);
+                inner.stored.settings.notifies(k) && first.is_none_or(|f| now_ms - f < NEWS_DOT_MS)
+            }
+            kind => kind.is_some(),
+        };
+        self.items(&inner, now_ms).iter().any(|i| !i.read && calls(i))
     }
 
     /// Items shown and not read (the tray's count).
