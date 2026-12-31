@@ -40,7 +40,7 @@ The table lists what Keymotion can do over the USB cable, the 2.4 GHz receiver a
 
 - A check mark means **Available**, a dash means **Not available**.
 - **What's saved works** means Keymotion can't change it over that connection, but what you saved on the keyboard over the cable was seen to stay in force there: key mapping and macros, over 2.4 GHz and Bluetooth. The lighting effect you saved was seen to stay in force over both too.
-- **Last reading** in the battery row means that, over the cable, Keymotion shows the last battery level it read over Bluetooth or through the 2.4 GHz receiver.
+- **Last reading** in the battery row is for a keyboard that doesn't report its battery over the cable: there Keymotion shows the last battery level it read over Bluetooth or through the 2.4 GHz receiver.
 - **Effects only** in the lighting row means that, through the 2.4 GHz receiver, Keymotion can save the built-in lighting effects, but not per-key colors.
 
 Under the table, notes say that live lighting and cards cover the focus timer, system gauges, reminders, the calendar and now playing, and what **What's saved works** means. The last note says where settings can be changed: **Lighting effects and the clock can be changed over the 2.4 GHz receiver too. For everything else, connect the USB cable and set the keyboard's connection switch, if it has one, to USB.**
@@ -49,8 +49,8 @@ Under the table, notes say that live lighting and cards cover the focus timer, s
 
 Bluetooth carries no settings to the keyboard: nothing can be written or read over it but the battery level. The **Lighting**, **Key mapping**, **Macros** and **Screen** pages open without a lock and say **Can't be changed over Bluetooth** and **To change it, connect the USB cable and set the keyboard's connection switch, if it has one, to USB.** On the **Effects** tab of **Lighting**, it says **To change it, connect the cable or switch to 2.4 GHz.** instead. **Key mapping**, **Macros** and the **Effects** tab of **Lighting** also say that the key assignments, macros or lighting effect saved on the keyboard work over Bluetooth too. Pages that light the keys live (focus timer, system gauges, music mode, reminders) say **Not on this connection** and ask you to switch to the cable; their settings stay ready.
 
-<Aside type="note" title="On firmware 3.01">
-With AJAZZ's firmware 3.01, **Firmware** shows 3.01. Under it, **Test guide** says how far you got with the [test guide](/keymotion/help/keyboards/#the-test-guide), and **Open the guide** opens it. The keyboard reports its battery over the cable, so the details also show **Battery** and the battery level is available over the cable too. Under **Keyboard backups**, the page lists the backups Keymotion saved of the keyboard: see [The keyboard's backup on firmware 3.01](/keymotion/help/recovery/#the-keyboards-backup-on-firmware-301). The **Keyboard clock** card doesn't say that syncing switches the screen to its clock page: on this firmware, that isn't known. The AK980 V2 PRO shows the same, with its firmware 1.29. On a keyboard new to Keymotion, **Test guide** also lists what is unlocked on it, and until the guide unlocks them, **Sync now** and restoring a backup say **Not tried on this keyboard yet**: see [A keyboard new to Keymotion](/keymotion/help/keyboards/#a-keyboard-new-to-keymotion).
+<Aside type="note" title="On keyboards that report their settings">
+On a [keyboard that reports its settings](/keymotion/help/keyboards/#keyboards-that-report-their-settings), the page shows more. While something on it still waits for a try, **Test guide** says how far you got with the [test guide](/keymotion/help/keyboards/#the-test-guide), and **Open the guide** opens it. If the keyboard is wireless, it reports its battery over the cable too, and the details show **Battery**. Under **Keyboard backups**, the page lists the backups Keymotion saved of the keyboard: see [The keyboard's own backup](/keymotion/help/recovery/#the-keyboards-own-backup). The **Keyboard clock** card doesn't say that syncing switches the screen to its clock page: on these keyboards, that isn't known. On a keyboard new to Keymotion, **Test guide** also lists what is unlocked on it, and until the guide unlocks them, **Sync now** and restoring a backup say **Not tried on this keyboard yet**: see [A keyboard new to Keymotion](/keymotion/help/keyboards/#a-keyboard-new-to-keymotion).
 </Aside>
 
 ## Keyboard clock
@@ -66,7 +66,7 @@ Over the 2.4 GHz receiver, the card works as over the cable while the keyboard a
 
 ## Keyboard settings
 
-The **Keyboard settings** card holds settings the keyboard keeps itself. They are saved on the keyboard, so they work with Keymotion closed too. Only the AK980 PRO on firmware 1.06 has this card; on firmware 3.01 and on the AK980 V2 PRO, Keymotion doesn't change these settings.
+The **Keyboard settings** card holds settings the keyboard keeps itself. They are saved on the keyboard, so they work with Keymotion closed too. Only the AK980 PRO on firmware 1.06 has this card; on other keyboards, Keymotion doesn't change these settings.
 
 - **Sleep**: **Never**, **1 min**, **5 min** or **30 min**. With no key pressed for this long, the keyboard sleeps and its screen goes dark.
 - **Key response time**: **1** to **5**. 1 is the quickest; AJAZZ's default is 2.

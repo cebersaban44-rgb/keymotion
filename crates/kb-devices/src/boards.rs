@@ -287,6 +287,26 @@ mod tests {
         }
     }
 
+    /// EPOMAKER sells the TH99 with an ISO-DE layout under the same product
+    /// string as the ANSI one, with a USB id of its own: the two differ by
+    /// the ISO keys.
+    #[test]
+    fn the_german_th99_has_its_own_keys() {
+        let all = models().unwrap();
+        let hids = |id: &str| -> HashSet<u8> {
+            let m = all.iter().find(|m| m.id == id).unwrap();
+            assert_eq!(
+                (m.protocol, m.modes[0].product_is[0].as_str()),
+                (Protocol::SonixFf13, "EPOMAKER TH99 Keyboard")
+            );
+            m.geometry.as_ref().unwrap().keys.iter().map(|k| k.hid).collect()
+        };
+        let de = hids("board-epomaker-th99-keyboard-0250");
+        assert_eq!(de.len(), 99);
+        assert!(de.contains(&0x64) && de.contains(&0x32), "the key by the left Shift, and # by Enter");
+        assert!(!hids("board-epomaker-th99-keyboard").contains(&0x64));
+    }
+
     /// The maker's web driver has no macro page for these (2026-12-31).
     #[test]
     fn a_keyboard_without_macros_is_offered_none() {

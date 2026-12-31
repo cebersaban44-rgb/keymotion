@@ -12,6 +12,11 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ## [Yayımlanmamış]
 
+### Eklendi
+
+- **Alman düzenli EPOMAKER TH99** (USB kimliği 05AC:0250): tuşları, ışıkları
+  ve makroları deneme rehberiyle açılır.
+
 ### Düzeltildi
 
 - **Keymotion'ın tanıyıp yalnızca okuduğu klavyeler:** klavye hazır Fn
@@ -22,6 +27,9 @@ ilgilendiren bir değişiklik bunu belirtir.
   klavyelerde, ışığı ya da makrosu olmayan klavyelerde ve klavyenin kendi ek
   ışık efektlerinden biri açıkken de olabiliyordu.
 - Pili olmayan klavyede artık pil düzeyi görünmüyor.
+- **Deneme rehberinin tuş atama adımı** F13'ü istiyordu, ama birçok klavye bu
+  tuşu kablodan gönderemiyor; bu yüzden çalışan tuş çalışmıyor gibi
+  görünüyordu. Adım artık her klavyenin gönderebildiği Pause tuşunu kullanıyor.
 
 ## [1.4.2] - 2026-12-31
 
