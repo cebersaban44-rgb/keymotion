@@ -142,7 +142,7 @@ Updates: the Microsoft Store updates its copy. The copy from GitHub looks for a 
 
 ## Safety
 
-Keymotion only sends commands that were measured on a real keyboard, and firmware and bootloader updates are blocked in the code. Lighting, key assignments, macros and screen pictures are saved in the keyboard's memory, and you can always go back: [If something goes wrong](https://cebersaban44-rgb.github.io/keymotion/help/recovery/) shows how.
+Keymotion only sends commands known to work on keyboards built like yours, and firmware and bootloader updates are blocked in the code. Lighting, key assignments, macros and screen pictures are saved in the keyboard's memory, and you can always go back: [If something goes wrong](https://cebersaban44-rgb.github.io/keymotion/help/recovery/) shows how.
 
 ## Privacy
 

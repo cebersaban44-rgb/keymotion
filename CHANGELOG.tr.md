@@ -15,7 +15,7 @@ ilgilendiren bir değişiklik bunu belirtir.
 ### Eklendi
 
 - **Alman düzenli EPOMAKER TH99** (USB kimliği 05AC:0250): tuşları, ışıkları
-  ve makroları test rehberiyle açılır.
+  ve makroları deneme rehberiyle açılır.
 
 ### Düzeltildi
 
@@ -27,7 +27,7 @@ ilgilendiren bir değişiklik bunu belirtir.
   klavyelerde ve klavyenin kendi ek ışık efektlerinden biri açıkken de
   oluyordu.
 - Pili olmayan klavyede artık pil düzeyi görünmüyor.
-- **Test rehberinin tuş atama adımı** F13'ü istiyordu, ama birçok klavye bu
+- **Deneme rehberinin tuş atama adımı** F13'ü istiyordu, ama birçok klavye bu
   tuşu kablodan gönderemiyor; bu yüzden çalışan tuş çalışmıyor gibi
   görünüyordu. Adım artık her klavyenin gönderebildiği Pause tuşunu kullanıyor.
 

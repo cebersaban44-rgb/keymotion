@@ -60,7 +60,7 @@ Fabrika animasyonunun kopyası yoksa Ekran sayfası da bunu önerir: **Kütüpha
 
 ## Tuş atamalarını fabrika düzenine döndürme
 
-Klavye tuş atamasını geri okutmadığı için **Tuş atama** sayfasında Keymotion'dan son kaydettiğiniz düzen görünür. AJAZZ'ın 3.01 klavye yazılımında ise okutur: sayfa klavyenin kendisinden okunan tuş atamasını gösterir.
+[Ayarlarını bildiren bir klavyede](/keymotion/tr/help/keyboards/#ayarlarını-bildiren-klavyeler) **Tuş atama** sayfası, klavyenin kendisinden okunan tuş atamasını gösterir. Ötekiler bunu bildiremez; bu yüzden sayfada Keymotion'dan en son kaydettiğiniz düzen görünür.
 
 <Steps>
 
@@ -100,9 +100,9 @@ Bir efekti kaydetmek, klavyedeki tuş başına renk tasarımının yerini alır.
 
 Tuşlarda ışık tasarımınız yerine çubuklar görünüyorsa sistem göstergeleri açıktır. Işıklar sayfası da bunu söyler. **Göstergelere git**'e tıklayıp **Tuşlarda göster**'i kapatın.
 
-## 3.01 klavye yazılımında klavyenin yedeği
+## Klavyenin kendi yedeği
 
-AJAZZ'ın 3.01 klavye yazılımındaki bir AK980 PRO'ya ilk bağlandığında Keymotion, bir şey yazabilmeden önce klavyenin ayarlarının yedeğini alır: iki katmandaki tuş atamaları, ışık efekti, tuş başına renkler ve makrolar. Ekrandaki görsel yedekte yoktur. Klavye, Keymotion'ın o modelde son gördüğünden farklı tuşlar, renkler ya da makrolar taşıyorsa (aynı modelden ikinci bir klavye ya da başka bir programda yapılan değişiklik) bir şey yazmadan önce bir yedek daha alır.
+[Ayarlarını bildiren bir klavyeye](/keymotion/tr/help/keyboards/#ayarlarını-bildiren-klavyeler) ilk bağlandığında Keymotion, bir şey yazabilmeden önce klavyenin ayarlarının yedeğini alır: iki katmandaki tuş atamaları, ışık efekti, tuş başına renkler ve makrolar. Ekrandaki görsel yedekte yoktur. Klavye, Keymotion'ın o modelde son gördüğünden farklı tuşlar, renkler ya da makrolar taşıyorsa (aynı modelden ikinci bir klavye ya da başka bir programda yapılan değişiklik) bir şey yazmadan önce bir yedek daha alır.
 
 Bir yedeği geri yüklemek için:
 
@@ -129,7 +129,7 @@ Keymotion her klavyenin ilk yedeğini ve en yeni dört yedeğini, veri klasörü
 
 ### Keymotion klavyeye hiçbir şey yazmadığında
 
-3.01 klavye yazılımında **Genel bakış**, **Bağlantı**, **Işıklar**, **Tuş atama**, **Makrolar**, **Ekran** ve **Profiller** sayfalarının üstündeki bir uyarı, Keymotion'ın klavyeye neden hiçbir şey yazmadığını söyler; yazacak düğmeler de kapalıdır:
+Bu klavyelerde **Genel bakış**, **Bağlantı**, **Işıklar**, **Tuş atama**, **Makrolar**, **Ekran** ve **Profiller** sayfalarının üstündeki bir uyarı, Keymotion'ın klavyeye neden hiçbir şey yazmadığını söyler; yazacak düğmeler de kapalıdır:
 
 - **Keymotion bu klavyeyi yalnızca okuyor**, iki nedenden biriyle:
   - Klavyenin bildirdikleri beklendiği gibi görünmüyor. Uyarıdaki **Sorun bildir**'e tıklayın. Bildirim penceresi Keymotion'ın klavyeden okuduklarıyla açılır; böylece nedenini bulabiliriz. Keymotion bu okumayı veri klasöründeki `keyboard-reads` klasöründe de makrolarınız olmadan tutar; dosyayı sizden isteyebiliriz.
@@ -140,7 +140,7 @@ Keymotion her klavyenin ilk yedeğini ve en yeni dört yedeğini, veri klasörü
 
 ### Kaydetme yarıda kaldıysa
 
-3.01 klavye yazılımında Keymotion klavyeye kaydederken kablo çıkarsa kaydedilenin henüz ulaşmamış kısmı eksik kalır. Keymotion klavye geri gelince onu yeniden okur ve üzerinde olanı gösterir. Bir sonraki kaydetme her şeyi düzeltir:
+Bu klavyelerde, Keymotion klavyeye kaydederken kablo çıkarsa kaydedilenin henüz ulaşmamış kısmı eksik kalır. Keymotion klavye geri gelince onu yeniden okur ve üzerinde olanı gösterir. Bir sonraki kaydetme her şeyi düzeltir:
 
 - **Tuş atama:** kaydetmenin ulaşmadığı tuşlar eskisi gibi çalışmayabilir. **Tuş atama** sayfasında o katmanda herhangi bir değişiklik yapıp (örneğin **Katmanı sıfırla** ile) **Klavyeye kaydet**'e tıklayın ya da bir yedeği geri yükleyin: böyle her tuş, Fn tuşu ve topuz da dahil, fabrika işlevine döner.
 - **Makrolar:** kaydetmenin ulaşmadığı makrolar boş görünür. Makrolarınızı **Makrolar** sayfasında yeniden kaydedin ya da bir yedeği geri yükleyin; bu, klavyenin makro listesini onarır.
@@ -214,7 +214,8 @@ Klavye yokken Keymotion **Klavyenizi bağlayın** başlığını ve "Klavye aran
 Klavye yine görünmüyorsa:
 
 - Başka bir kablo ya da başka bir USB girişi deneyin.
-- Klavyede bağlantı anahtarı varsa ona bakın. Anahtar 2.4G ya da BT konumundayken klavye kablosuz çalışır; Keymotion o zaman yalnızca saatini ve ışık efektini değiştirebilir, o da yalnızca 2.4G'de. Bluetooth'ta **Işıklar**, **Tuş atama**, **Makrolar** ve **Ekran** sayfalarında **Bluetooth'tayken değiştirilemez**, tuşları canlı yakan sayfalarda **Bu bağlantıda yok** yazar. 2.4G'de **Tuş atama** ve **Makrolar** "Şimdi düzenleyebilirsiniz. Kaydetmek için USB kablosunu takın; klavyede bağlantı anahtarı varsa USB'ye alın." der. Ayrıntılar [Bağlantı](/keymotion/tr/guide/connection/) sayfasında.
+- Klavyede bağlantı anahtarı varsa ona bakın. Anahtar 2.4G ya da BT konumundayken klavye kablosuz çalışır. Keymotion o zaman yalnızca saati ve ışık efektini değiştirebilir, o da yalnızca AK980 PRO'da ve anahtar 2.4G konumundayken. Bluetooth'ta **Işıklar**, **Tuş atama**, **Makrolar** ve **Ekran** sayfalarında **Bluetooth'tayken değiştirilemez**, tuşları canlı yakan sayfalarda **Bu bağlantıda yok** yazar. 2.4G'de **Tuş atama** ve **Makrolar** "Şimdi düzenleyebilirsiniz. Kaydetmek için USB kablosunu takın; klavyede bağlantı anahtarı varsa USB'ye alın." der. Ayrıntılar [Bağlantı](/keymotion/tr/guide/connection/) sayfasında.
+- Keymotion **Bu klavyenin kablosu gerekiyor** diyorsa klavyeyi Bluetooth'tan görüyordur; orada klavyenin neler yapabildiğini göremez. USB kablosunu takın.
 - Keymotion **Bu klavyeyi henüz tanımıyoruz** diyorsa tanımadığı bir klavye bulmuştur ve ona hiçbir şey göndermez. [Klavyeniz](/keymotion/tr/help/keyboards/) sayfasına bakın.
 - Keymotion "Bu klavyenin yazılımı tanınmadı, bu yüzden ona komut gönderilmedi." diyorsa lütfen [bize bildirin](#nereye-danışabilirsiniz).
 

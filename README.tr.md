@@ -78,7 +78,7 @@ Klavyenizi takın, Keymotion onunla neler yapabildiğini göstersin:
 2. Keymotion klavyeyi tanır ve onun için hazır olan özellikleri açar. Klavyenizde henüz doğrulanmamış bir şey varsa kısa deneme rehberi onu adım adım açar.
 3. Keymotion klavyenizi henüz tanımıyorsa uygulamanın içinde **Bilgileri gönder** düğmesini sunar; GitHub hesabı gerekmez. Desteği biz ekleriz; **Klavyem desteklenince haber ver** kutusunu işaretlerseniz klavyeniz desteklenince size haber veririz.
 
-Her yeni klavye, sahibinin gönderdiği bilgilerle eklenir. Keymotion, bir özelliğin klavyenizde çalıştığını doğrulamadan klavyeye hiçbir şey yazmaz; denemek klavyenizi riske sokmaz. Ayrıntılar [Klavyeniz](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/) sayfasında.
+Klavyeler, üreticilerinin kendi yazılımlarındaki ve sahiplerinin gönderdiği bilgilerle eklenir. Keymotion, bir özelliğin klavyenizde çalıştığını doğrulamadan klavyeye hiçbir şey yazmaz; denemek klavyenizi riske sokmaz. Ayrıntılar [Klavyeniz](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/) sayfasında.
 
 <sub>Bu klavyeler hakkında bildiklerimiz, onları ölçen başka açık kaynak projelerden geliyor; aralarında OpenKey, sonix-keyboard-studio, ak820pro-modder ve OpenRGB var. Ürün adları yalnızca hangi donanımdan söz edildiğini belirtmek için kullanılır; Keymotion bu markaların hiçbiriyle bağlantılı değildir.</sub>
 
@@ -144,11 +144,11 @@ Güncellemeler: Store'dan kurulan kopyayı Microsoft Store günceller. GitHub'da
 
 ## Güvenlik
 
-Keymotion yalnızca gerçek bir klavyede ölçülmüş komutları gönderir; klavye yazılımı ve önyükleyici güncellemeleri kodda engellidir. Işıklar, tuş atamaları, makrolar ve ekran görselleri klavyenin belleğine kaydedilir ve her zaman geri dönebilirsiniz: nasıl yapılacağı [Bir şey ters giderse](https://cebersaban44-rgb.github.io/keymotion/tr/help/recovery/) sayfasında.
+Keymotion yalnızca sizinki gibi yapılmış klavyelerde çalıştığı bilinen komutları gönderir; klavye yazılımı ve önyükleyici güncellemeleri kodda engellidir. Işıklar, tuş atamaları, makrolar ve ekran görselleri klavyenin belleğine kaydedilir ve her zaman geri dönebilirsiniz: nasıl yapılacağı [Bir şey ters giderse](https://cebersaban44-rgb.github.io/keymotion/tr/help/recovery/) sayfasında.
 
 ## Gizlilik
 
-Keymotion şunlar için internete çıkar: eklerseniz takviminiz, günde bir kez güncelleme denetimi (Keymotion'ın kendi güncelleme hizmeti, ona ulaşılamazsa GitHub; kapatılabilir) ve kullanım verisi: günde bir kez hangi özelliklerin kullanıldığı ve hangi hataların çıktığı, adınızı bilmeyen bir cihaz numarasıyla. AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta önce sorar; diğer ülkelerde bir kez haber verir. İstediğiniz zaman kapatabilir ve gönderdiği her kaydı görebilirsiniz. Ayrıca bir rapor gönderdiğinizde internete çıkar ve sonra bir süre cevabımıza bakar; günde iki kez de Keymotion'ın imzaladığı küçük bir duyuru listesini okur. Bu liste, sorun bulduğumuz bir özelliği durdurabilir. Tuşlarınızı, yazdıklarınızı, dosya ve pencere adlarını asla göndermez. [Gizlilik politikasını](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/) okuyun.
+Keymotion şunlar için internete çıkar: eklerseniz takviminiz, günde bir kez güncelleme denetimi (Keymotion'ın kendi güncelleme hizmeti, ona ulaşılamazsa GitHub; kapatılabilir) ve kullanım verisi: günde bir kez hangi özelliklerin kullanıldığı ve hangi hataların çıktığı, adınızı bilmeyen bir cihaz numarasıyla. AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta önce sorar; diğer ülkelerde bir kez haber verir. İstediğiniz zaman kapatabilir ve gönderdiği her kaydı görebilirsiniz. Ayrıca bir rapor gönderdiğinizde internete çıkar ve sonra bir süre cevabımıza bakar; günde birkaç kez de Keymotion'ın imzaladığı iki küçük listeyi okur: sorun bulduğumuz bir özelliği durdurabilen duyurular ve gelen kutunuzun mesajları. Oradaki bir ankete verdiğiniz cevap da gönderilir. Tuşlarınızı, yazdıklarınızı, dosya ve pencere adlarını asla göndermez. [Gizlilik politikasını](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/) okuyun.
 
 ## Keymotion nasıl yapılıyor
 
