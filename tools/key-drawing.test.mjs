@@ -59,7 +59,16 @@ test("each key's tone comes from what it is for", () => {
   assert.deepEqual(roles.accent.sort(), ["down", "enter", "esc", "kp-enter", "left", "right", "up"]);
   for (const id of ["a", "0", "space", "f12", "kp7", "iso-hash", "iso-backslash"]) assert.ok(roles.letter.includes(id), id);
   for (const id of ["tab", "caps", "lshift", "fn", "delete", "numlock", "kp-plus", "menu"]) assert.ok(roles.modifier.includes(id), id);
-  assert.equal(keyLegend({ hid: 0x2c, label: "SPACE" }), "", "nothing is printed on a space bar");
+  assert.equal(keyLegend({ hid: 0x2c, label: "SPACE", w: 6.25 }), "", "nothing is printed on a space bar");
+  assert.equal(keyLegend({ hid: 0x2a, label: "Backspace", w: 2 }), "Backspace");
+  // On every keyboard a legend fits its cap: about five letters for each key
+  // of width, at the size they are drawn.
+  const label = new Map(list.keys.map(([hid, , , , l]) => [hid, l]));
+  for (const layout of list.layouts)
+    for (const [hid, , , w] of layout) {
+      const legend = keyLegend({ hid, label: label.get(hid), w: w / 20 });
+      assert.ok(legend.length <= (w / 20) * 5.2, `${legend} on ${w / 20} keys`);
+    }
 });
 
 test("the drawing fits its room, and a small keyboard is not blown up", () => {
