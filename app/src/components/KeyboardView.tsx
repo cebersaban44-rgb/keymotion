@@ -3,6 +3,7 @@ import type { Connection } from "../bindings/Connection";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyGeo } from "../bindings/KeyGeo";
 import { useT } from "../lib/i18n";
+import { onStill, whileSeen } from "../lib/attention";
 import { capOf, colorNameKey, keyLegend, keyRole, parseColor } from "../lib/keyColor";
 import { KeyPainter, lookOf, rainbow, REACH } from "../lib/keyDrawing";
 import { CASE, keySize, legendSize, MAX_KEY, type LegendSize } from "../lib/keyScale";
@@ -81,8 +82,6 @@ function useNow() {
 
 type Vars = CSSProperties & Record<`--${string}`, string | number>;
 
-const STILL = "(prefers-reduced-motion: reduce)";
-
 /**
  * The keys' canvas: painted when the light, the size or the screen's scale
  * changes. Resolves the legends' size too, which only changes at thresholds.
@@ -92,9 +91,7 @@ function usePainter(g: GeometryInfo, units: number, colors: Props["colors"], key
   const canvas = useRef<HTMLCanvasElement>(null);
   const painter = useRef<KeyPainter | null>(null);
   const [legends, setLegends] = useState<LegendSize>("full");
-  const windowShown = useApp((s) => s.windowShown);
-  const inView = useRef(true);
-  const [still, setStill] = useState(() => matchMedia(STILL).matches);
+  const [still, setStill] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
 
   useLayoutEffect(() => {
     painter.current = new KeyPainter(canvas.current!);
@@ -129,24 +126,8 @@ function usePainter(g: GeometryInfo, units: number, colors: Props["colors"], key
   }, [g, units]);
 
   // Nothing moves while nobody can see it, nor with Windows' animations off.
-  useEffect(() => {
-    const seen = () => painter.current?.visible(inView.current && windowShown && !document.hidden);
-    const io = new IntersectionObserver(([e]) => {
-      inView.current = e!.isIntersecting;
-      seen();
-    });
-    io.observe(stage.current!);
-    document.addEventListener("visibilitychange", seen);
-    const media = matchMedia(STILL);
-    const motion = () => setStill(media.matches);
-    media.addEventListener("change", motion);
-    seen();
-    return () => {
-      io.disconnect();
-      document.removeEventListener("visibilitychange", seen);
-      media.removeEventListener("change", motion);
-    };
-  }, [windowShown]);
+  useEffect(() => whileSeen(stage.current!, (seen) => painter.current?.visible(seen)), []);
+  useEffect(() => onStill(setStill), []);
 
   const idle = !plain && colors == null;
   const look = useMemo(() => {

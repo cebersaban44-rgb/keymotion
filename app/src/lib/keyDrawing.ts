@@ -192,8 +192,9 @@ export function plan(g: GeometryInfo, u: number): Plan {
   };
 }
 
-/** The light that comes out between the keys, kept to the wells. */
-function paintLight(c: Ctx, g: GeometryInfo, p: Plan, light: ArrayLike<number>, u: number) {
+/** The light that comes out between the keys, kept to the wells; `part`: the
+ *  only part of the drawing to paint. */
+function paintLight(c: Ctx, g: GeometryInfo, p: Plan, light: ArrayLike<number>, u: number, [x, y, w, h]: Box) {
   const s = p.light;
   s.setTransform(1, 0, 0, 1, 0, 0);
   s.globalAlpha = 1;
@@ -219,12 +220,17 @@ function paintLight(c: Ctx, g: GeometryInfo, p: Plan, light: ArrayLike<number>, 
   });
   if (!any) return;
   const t = p.lit;
+  t.save();
+  t.beginPath();
+  t.rect(x / 2, y / 2, w / 2, h / 2);
+  t.clip();
   t.globalCompositeOperation = "copy";
   t.drawImage(p.mask, 0, 0);
   t.globalCompositeOperation = "source-in";
   const k = u / 2 / GLOW;
   t.imageSmoothingQuality = "high";
   t.drawImage(s.canvas, (REACH - GLOW_EDGE) * (u / 2), (REACH - GLOW_EDGE) * (u / 2), s.canvas.width * k, s.canvas.height * k);
+  t.restore();
   c.globalCompositeOperation = "lighter";
   c.globalAlpha = 0.62;
   c.drawImage(t.canvas, 0, 0, p.width, p.height);
@@ -236,16 +242,22 @@ function paintLight(c: Ctx, g: GeometryInfo, p: Plan, light: ArrayLike<number>, 
 const SIDE = 0.56;
 
 /**
- * Paints the keys. `faces` and `light` hold three bytes for each key: the
- * colour of its cap's top (keyColor.ts `capOf`) and of the light under it;
- * `down`: the keys held down.
+ * Paints the keys as `look` says: its faces are the colours of the caps'
+ * tops (keyColor.ts `capOf`), its light what is under them. `part`: only
+ * this part of the drawing changed.
  */
-export function paint(c: Ctx, g: GeometryInfo, p: Plan, u: number, faces: ArrayLike<number>, light: ArrayLike<number>, down?: ReadonlySet<number>) {
-  c.clearRect(0, 0, p.width, p.height);
+function paint(c: Ctx, g: GeometryInfo, p: Plan, u: number, { faces, light, down }: Look, part: Box) {
+  const [left, top, wide, high] = part;
+  c.save();
+  c.beginPath();
+  c.rect(left, top, wide, high);
+  c.clip();
+  c.clearRect(left, top, wide, high);
   c.drawImage(p.wells, 0, 0);
-  paintLight(c, g, p, light, u);
+  paintLight(c, g, p, light, u, part);
   const side = [0, 0, 0];
   p.caps.forEach((cap, i) => {
+    if (cap[0] > left + wide || cap[0] + cap[2] < left || cap[1] > top + high || cap[1] + cap[3] < top) return;
     for (let j = 0; j < 3; j++) side[j] = faces[i * 3 + j]! * SIDE;
     c.fillStyle = css(side);
     fillRound(c, cap, p.round);
@@ -254,6 +266,29 @@ export function paint(c: Ctx, g: GeometryInfo, p: Plan, u: number, faces: ArrayL
     fillRound(c, [x, down?.has(g.keys[i]!.led) ? y + p.sink : y, w, h], p.round * 0.85);
   });
   c.drawImage(p.shade, 0, 0);
+  c.restore();
+}
+
+/** The part of the drawing where `b` differs from `a`, with the light around
+ *  the keys that changed; `null`: nothing does. */
+function changed(p: Plan, keys: readonly KeyGeo[], u: number, a: Look, b: Look): Box | null {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  p.caps.forEach(([x, y, w, h], i) => {
+    const led = keys[i]!.led;
+    let same = (a.down?.has(led) ?? false) === (b.down?.has(led) ?? false);
+    for (let j = i * 3; same && j < i * 3 + 3; j++) same = a.faces[j] === b.faces[j] && a.light[j] === b.light[j];
+    if (same) return;
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x + w);
+    y1 = Math.max(y1, y + h);
+  });
+  if (x1 < 0) return null;
+  // As far as a key's light reaches, on whole pixels.
+  const edge = 0.7 * u;
+  x0 = Math.max(0, Math.floor(x0 - edge));
+  y0 = Math.max(0, Math.floor(y0 - edge));
+  return [x0, y0, Math.min(p.width, Math.ceil(x1 + edge)) - x0, Math.min(p.height, Math.ceil(y1 + edge)) - y0];
 }
 
 /** How much white each tone gets on the small drawing: the tones stay apart. */
@@ -331,11 +366,13 @@ export class KeyPainter {
   private p: Plan | null = null;
   private u = 0;
   private now: Look | null = null;
+  /** What is on the canvas; `null`: nothing, or not this. */
+  private on: Look | null = null;
   private from: Look | null = null;
   private goal: Look | null = null;
   private started = 0;
-  private painted = 0;
   private raf = 0;
+  private timer = 0;
   private seen = true;
   private drift: ((ms: number) => Look) | null = null;
 
@@ -357,6 +394,7 @@ export class KeyPainter {
     this.canvas.height = this.p.height;
     this.canvas.style.width = `${this.p.width / scale}px`;
     this.canvas.style.height = `${this.p.height / scale}px`;
+    this.on = null;
     this.repaint();
   }
 
@@ -408,47 +446,56 @@ export class KeyPainter {
 
   private readonly again = () => {
     if (this.g) this.p = plan(this.g, this.u);
+    this.on = null;
     this.repaint();
   };
 
   private readonly repaint = () => {
-    if (this.g && this.p && this.now) paint(this.c, this.g, this.p, this.u, this.now.faces, this.now.light, this.now.down);
+    const { g, p, now, on } = this;
+    // Between two keyboards: what is to show comes with the next call.
+    if (!g || !p || !now || now.faces.length !== g.keys.length * 3) return;
+    const part: Box | null = on ? changed(p, g.keys, this.u, on, now) : [0, 0, p.width, p.height];
+    if (!part) return;
+    paint(this.c, g, p, this.u, now, part);
+    this.on = { faces: now.faces.slice(), light: now.light.slice(), down: now.down };
   };
 
   private stop() {
     cancelAnimationFrame(this.raf);
-    this.raf = 0;
+    window.clearTimeout(this.timer);
+    this.raf = this.timer = 0;
   }
 
-  private run() {
-    if (!this.raf && this.seen) this.raf = requestAnimationFrame(this.frame);
+  /** Paints again `wait` ms from now: a timer, because asking for every
+   *  frame of the screen costs even when nothing is painted in it. */
+  private run(wait = 0) {
+    if (this.raf || this.timer || !this.seen) return;
+    const next = () => {
+      this.timer = 0;
+      this.raf = requestAnimationFrame(this.frame);
+    };
+    // The next frame comes up to 16 ms after the timer.
+    if (wait) this.timer = window.setTimeout(next, wait - 8);
+    else next();
   }
 
   private readonly frame = (t: number) => {
     this.raf = 0;
     if (this.drift) {
-      if (t - this.painted >= DRIFT_STEP_MS) {
-        this.painted = t;
-        this.now = this.drift(t);
-        this.repaint();
-      }
-      this.run();
+      this.now = this.drift(t);
+      this.repaint();
+      this.run(DRIFT_STEP_MS);
       return;
     }
     const { from, now, goal } = this;
     if (!from || !now || !goal) return;
     const k = Math.min(1, Math.max(0, (t - this.started) / EASE_MS));
-    if (k < 1 && t - this.painted < STEP_MS) {
-      this.run();
-      return;
-    }
-    this.painted = t;
     const e = 1 - (1 - k) ** 3;
     for (const part of ["faces", "light"] as const)
       for (let i = 0; i < now[part].length; i++) now[part][i] = from[part][i]! + (goal[part][i]! - from[part][i]!) * e;
     if (k === 1) this.now = goal;
     this.repaint();
-    if (k < 1) this.run();
+    if (k < 1) this.run(STEP_MS);
   };
 }
 
