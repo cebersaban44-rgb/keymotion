@@ -254,6 +254,35 @@ export const SCENARIOS = [
       await h.invoke("actions_tidy", { slots: [site, timer] });
       state = await actions();
       h.check(state.actions.length === 0 && state.listening === "off", "and with the last one gone nothing listens again");
+
+      // The same on the page: what it should do, the key, save, one press.
+      const tap = tapper(h);
+      const stage = `document.querySelector("[data-action-stage]")?.dataset.actionStage ?? null`;
+      await keyMapping(h, tap);
+      await tap('[role="radiogroup"] [data-value="actions"]');
+      await tap('[data-action-kind="web"]');
+      await typeInto(h, "[data-action-url]", "example.org");
+      await h.until(`!!document.querySelector("[data-action-pick]")`, "the page to ask for a key");
+      await tap(`[data-key="${kb.geometry.keys.find((k) => k.hid === 0x04).id}"]`);
+      h.check(await h.page(`return !!document.querySelector("[data-key-everyday]");`), "it says that the key won't type A any more");
+      await tap('[data-infobar="action"] .btn-primary');
+      await settles(h, stage, "wait", "saved, the page asks for a press");
+      const made = (await actions()).actions;
+      h.check(made.length === 1 && made[0].job.url === "https://example.org" && !made[0].tried, `one action was saved for it (${JSON.stringify(made)})`);
+      await press(made[0].slot);
+      await settles(h, stage, "ok", "the press came, and the page says so");
+      await tap("[data-next]");
+      await settles(h, `document.querySelector("[data-action-row]")?.innerText.includes("example.org") ?? false`, true, "the key is in the list");
+      h.check((await actions()).actions[0].tried === true, "it is remembered as tried");
+      await tap("[data-action-remove]");
+      await tap('[data-infobar="action"] .btn-primary');
+      await h.until(`!document.querySelector("[data-action-row]")`, "the row to go once that is saved");
+      let left = (await actions()).actions.length;
+      for (let i = 0; i < 20 && left > 0; i++) {
+        await h.sleep(250);
+        left = (await actions()).actions.length;
+      }
+      h.check(left === 0, "and its action goes with it");
       const st = await h.invoke("usage_status");
       h.check(st.prompt === "ask" || st.prompt === "card", `usage data asks first or shows its card (prompt ${st.prompt}, region ${st.region})`);
       h.check(st.allowed === false, "nothing is counted before the user answers");
