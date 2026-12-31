@@ -105,6 +105,7 @@ test("the card a message still owes comes once, and not over the inbox", () => {
   assert.equal(cardAfter(a, b, null, false, "a"), a);
   assert.equal(cardAfter(a, b, null, false, "c"), b);
   assert.equal(cardAfter(null, b, null, false, "a"), b);
+  assert.equal(cardAfter(a, alert, null, false, "a"), alert, "an important notice doesn't wait");
 });
 
 test("the answer about Windows notifications is said while the setting is still that", () => {
@@ -112,7 +113,7 @@ test("the answer about Windows notifications is said while the setting is still 
   const yes = { id: "a", on: true };
   assert.equal(answerStands(yes, settings(true)), yes);
   assert.equal(answerStands(yes, settings(false)), null, "turned off in Settings or on a notification");
-  assert.equal(answerStands(yes, settings(null)), null);
+  assert.equal(answerStands(yes, settings(null)), yes, "a state from before it was saved");
   assert.equal(answerStands(null, settings(true)), null);
 });
 

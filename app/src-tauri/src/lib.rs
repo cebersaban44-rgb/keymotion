@@ -2528,8 +2528,8 @@ fn open_app_link(app: &AppHandle, link: updates::Link) {
         messages::open_inbox(app, id.as_deref());
         return;
     }
-    if let updates::Link::NewsOff { id } = &link {
-        messages::quiet_news(app, id);
+    if let updates::Link::NewsOff { id, tag } = &link {
+        messages::quiet_news(app, id, tag);
         return;
     }
     let Some(updates) = app.try_state::<Arc<updates::Updates>>() else {
