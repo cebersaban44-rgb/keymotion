@@ -2,6 +2,7 @@
 
 use super::sim::{Faults, Sim, SimPort, SimState, FACTORY_EFFECT};
 use super::*;
+use kb_devices::{Capability, ConnectionKind, ModeSpec, Model, Protocol};
 use kb_protocol::aa::keymap::{func_ids, page};
 use kb_protocol::sonix::keymap::{mods, MacroPlay, MouseButton};
 use kb_protocol::sonix::macros::StepKind;
@@ -2776,6 +2777,83 @@ fn a_keyboard_sold_without_lights_still_takes_keys() {
         (r.written.as_slice(), r.lacking.as_slice()),
         (&["base layer"][..], &[Section::FnLayer, Section::Lights][..])
     );
+}
+
+/// The effect block Keymotion 1.4.2 sent, to every "AA" keyboard alike. Not
+/// to be changed with the driver: it is what the driver is held to.
+fn effect_of_1_4_2(s: &EffectSettings) -> [u8; effect::LEN] {
+    const LEVELS: [u8; 6] = [1, 1, 2, 3, 4, 5];
+    let level = |app: u8| LEVELS[usize::from(app)];
+    let [r, g, b] = s.color;
+    let (brightness, speed) = (level(s.brightness), level(s.speed));
+    [s.mode, r, g, b, 0xFF, 0, 0, 0, u8::from(s.rainbow), brightness, speed, s.direction, 0, 0, 0xAA, 0x55]
+}
+
+/// Every effect the app offers, every level, both directions, with and
+/// without a colour of its own.
+fn effects_of_the_app() -> Vec<EffectSettings> {
+    let of = |mode: u8, brightness: u8, speed: u8| EffectSettings {
+        mode,
+        color: [0x12, 0x34, 0x56],
+        rainbow: mode % 2 == 0,
+        brightness,
+        speed,
+        direction: u8::from(mode % 3 == 0),
+    };
+    let modes = (0..=19).map(|m| of(m, m % 6, 5 - m % 6));
+    let levels = (0..=5).flat_map(|b| [of(1, b, 3), of(11, 4, b)]);
+    modes.chain(levels).collect()
+}
+
+/// Every USB id of the "AA" keyboards with lights.
+fn lit_keyboards() -> Vec<(&'static Model, &'static ModeSpec)> {
+    kb_devices::catalogue()
+        .unwrap()
+        .iter()
+        .flat_map(|m| m.modes.iter().map(move |q| (m, q)))
+        .filter(|(m, q)| q.kind == ConnectionKind::Usb && m.protocol_of(q) == Protocol::AjazzAa)
+        .filter(|(_, q)| q.capabilities.contains(&Capability::Lighting))
+        .collect()
+}
+
+/// What makes a change to one keyboard's lights safe for the others: the
+/// bytes every keyboard gets, against those of 1.4.2.
+#[test]
+fn a_keyboard_without_rules_of_its_own_gets_the_bytes_of_1_4_2() {
+    // The checksum of what 1.4.2 sent, so that the function above can't
+    // follow a change either (FNV-1a).
+    let mut sum = 0x811C_9DC5_u32;
+    for byte in effects_of_the_app().iter().flat_map(effect_of_1_4_2) {
+        sum = (sum ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+    }
+    assert_eq!(sum, 0x136C_C803);
+
+    let mut plain = 0;
+    for (m, q) in lit_keyboards() {
+        let own_rules = q.one_color || q.level_max.is_some();
+        if own_rules {
+            continue;
+        }
+        plain += 1;
+        let at = format!("{} {:04X}:{:04X}", m.id, q.vid, q.pid);
+        let usb = UsbIdentity { vid: q.vid, pid: q.pid, release: 0x0100 };
+        let sim = Sim::listed(&m.id, usb);
+        let mut k = listed(&sim, &m.id, usb);
+        k.read_all().unwrap();
+        assert!(k.is_sane(), "{at}: {:?}", k.sanity_reasons());
+        for s in effects_of_the_app() {
+            k.apply_effect(&s).unwrap_or_else(|e| panic!("{at}: {s:?}: {e}"));
+            assert_eq!(sim.state().effect, effect_of_1_4_2(&s), "{at}: {s:?}");
+        }
+        if q.capabilities.contains(&Capability::PerKeyRgb) {
+            for brightness in 0..=5 {
+                k.apply_per_key([(m.geometry.as_ref().unwrap().keys[0].led, [1, 2, 3])], brightness).unwrap();
+                let e = sim.state().effect;
+                assert_eq!((e[0], e[9]), (128, [1, 1, 2, 3, 4, 5][usize::from(brightness)]), "{at}");
+            }
+        }
+    }
+    assert!(plain > 1100, "{plain}");
 }
 
 #[test]
