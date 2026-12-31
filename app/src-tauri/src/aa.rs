@@ -813,6 +813,10 @@ impl AaDriver {
     /// the fresh read differs, nothing is written. **Writes flash.**
     pub fn write_macros_from(&mut self, slots: &[Vec<MacroStep>], base: Option<&str>) -> Result<(), Error> {
         self.writable()?;
+        // Not even asked: a question it leaves unanswered would close the
+        // whole keyboard.
+        let has = self.kb.ensure_has(Section::Macros);
+        self.check(has)?;
         let fresh = self.kb.read_macros();
         self.after_io();
         let fresh = self.check(fresh)?;

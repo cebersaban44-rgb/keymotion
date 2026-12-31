@@ -764,7 +764,7 @@ impl<P: OutputPort> AaKeyboard<P> {
 
     /// A section the keyboard does not have is never written: nothing could
     /// read it back, and nobody knows what the command does there.
-    fn ensure_has(&self, section: Section) -> Result<()> {
+    pub fn ensure_has(&self, section: Section) -> Result<()> {
         if !self.lacks(section) {
             return Ok(());
         }

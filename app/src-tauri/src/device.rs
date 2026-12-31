@@ -2311,10 +2311,11 @@ impl Actor {
     }
 
     /// An effect the keyboard holds, as the Lighting page's record keeps
-    /// one (monitor colour), when its mode and colour are known and it is
-    /// not a per-key mode.
+    /// one (monitor colour), when its mode and colour are known, the page
+    /// offers that mode and it is not a per-key one.
     fn effect_request(&self, read: &kb_core::aa::EffectRead) -> Option<crate::dto::EffectRequest> {
-        if !read.mode_known || read.effect.shows_per_key() || !read.color_known {
+        let offered = kb_protocol::aa::effect::is_valid_mode(read.effect.mode);
+        if !read.mode_known || !offered || read.effect.shows_per_key() || !read.color_known {
             return None;
         }
         let s = read.settings();
