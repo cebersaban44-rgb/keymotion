@@ -196,10 +196,14 @@ fn alerts_frame(keys: &Keys, s: &GaugesSettings, r: &GaugeReadings, volume_showi
 }
 
 /// The two layers to hand to the device. The gauges layer also comes with
-/// an alert alone, so the other keys show the base the user chose.
+/// an alert alone, so the other keys show the base the user chose. Without
+/// an alert it needs a chosen bar with a key to be on: a number pad has
+/// none, and keeps its own light.
 fn layers(keys: &Keys, s: &GaugesSettings, r: &GaugeReadings, volume_showing: bool) -> (Option<Keyed>, Option<Keyed>) {
     let alerts = Some(alerts_frame(keys, s, r, volume_showing)).filter(|f| !f.is_empty());
-    let bars = s.cpu || s.gpu || s.ram;
+    let bars = [(s.cpu, &CPU_KEYS), (s.gpu, &GPU_KEYS), (s.ram, &RAM_KEYS)]
+        .into_iter()
+        .any(|(on, ids)| on && !keys.row(ids).is_empty());
     let gauges = (bars || alerts.is_some()).then(|| gauges_frame(keys, s, r)).filter(|f| !f.is_empty());
     (gauges, alerts)
 }
@@ -605,7 +609,7 @@ mod tests {
         let (mut seen, mut without_delete) = (0, 0);
         for m in kb_devices::catalogue().unwrap() {
             let k = Keys::of(m);
-            if !k.by_id.contains_key("f1") {
+            if !k.by_id.contains_key("f1") || !rows::whole(m) {
                 continue;
             }
             seen += 1;
@@ -643,7 +647,7 @@ mod tests {
         let mut seen = 0;
         for m in kb_devices::catalogue().unwrap() {
             let k = Keys::of(m);
-            if k.all.is_empty() || k.by_id.contains_key("f1") {
+            if k.all.is_empty() || k.by_id.contains_key("f1") || !rows::whole(m) {
                 continue;
             }
             seen += 1;
@@ -666,6 +670,64 @@ mod tests {
             assert!(f.len() == 10 && f.iter().all(|k| k.1 == MUTED_COLOR), "{}", m.id);
         }
         assert!(seen > 200, "{seen}");
+    }
+
+    /// A one-hand keyboard shows each bar on the keys it has of the row, full
+    /// at 100; a number pad shows none, and both show the muted microphone.
+    #[test]
+    fn a_small_keyboard_shows_its_bars_on_the_keys_it_has() {
+        let mut seen = 0;
+        for m in kb_devices::catalogue().unwrap().iter().filter(|m| m.geometry.is_some() && !rows::whole(m)) {
+            let k = Keys::of(m);
+            seen += 1;
+            let s = GaugesSettings { ram: false, ..GaugesSettings::default() };
+            let r = GaugeReadings {
+                cpu: Some(100.0),
+                gpu: Some(0.0),
+                volume: Some(100.0),
+                mic_muted: Some(true),
+                ..GaugeReadings::default()
+            };
+            let f = gauges_frame(&k, &s, &r);
+            assert_eq!(f.len(), k.all.len(), "{}", m.id);
+            let lit = f.iter().filter(|k| k.1 != [0, 0, 0]).count();
+            let track = if s.track { k.row(&GPU_KEYS).len() } else { 0 };
+            assert_eq!(lit, k.row(&CPU_KEYS).len() + track, "{}", m.id);
+            let row = k.row(rows::top(|id| k.by_id.contains_key(id)));
+            let alerts = alerts_frame(&k, &s, &r, true);
+            assert_eq!(alerts.len(), row.len() + 1, "{}", m.id);
+            assert!(row.iter().all(|&l| color(&alerts, l) == Some(VOLUME_COLOR)), "{}", m.id);
+        }
+        assert!(seen >= 9, "{seen}");
+    }
+
+    /// No bar has a key on a number pad: the gauges leave it its own light,
+    /// but for the time the muted microphone shows.
+    #[test]
+    fn a_number_pad_does_not_go_dark() {
+        let models = kb_devices::catalogue().unwrap();
+        for id in ["board-nut21-aa", "board-th20-aa"] {
+            let k = Keys::of(models.iter().find(|m| m.id == id).unwrap());
+            let s = GaugesSettings { ram: true, ..GaugesSettings::default() };
+            let quiet = GaugeReadings {
+                cpu: Some(90.0),
+                gpu: Some(40.0),
+                ram: Some(70.0),
+                volume: Some(50.0),
+                mic_muted: Some(false),
+                ..GaugeReadings::default()
+            };
+            assert_eq!(layers(&k, &s, &quiet, false), (None, None), "{id}");
+            // Neither has the volume a key there.
+            assert_eq!(layers(&k, &s, &quiet, true), (None, None), "{id}");
+            let muted = GaugeReadings { mic_muted: Some(true), ..quiet };
+            let (gauges, alerts) = layers(&k, &s, &muted, false);
+            assert_eq!(gauges.map(|f| f.len()), Some(k.all.len()), "{id}");
+            assert_eq!(alerts, Some(vec![(led(&k, "backspace"), MIC_COLOR)]), "{id}");
+        }
+        // A one-hand keyboard has some of the bars' keys: they show.
+        let k = Keys::of(models.iter().find(|m| m.id == "board-ajazz-ak029-aa").unwrap());
+        assert!(layers(&k, &GaugesSettings::default(), &GaugeReadings::default(), false).0.is_some());
     }
 
     #[test]

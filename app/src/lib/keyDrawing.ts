@@ -63,11 +63,13 @@ function wellPath(g: GeometryInfo): Path2D {
 type Box = [x: number, y: number, w: number, h: number];
 type Ctx = CanvasRenderingContext2D;
 
-function canvas(w: number, h: number): Ctx {
+/** `small`: not worth the graphics card's while (a few thousand pixels
+ *  painted over and over, each blended with what is there). */
+function canvas(w: number, h: number, small = false): Ctx {
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.ceil(w));
   c.height = Math.max(1, Math.ceil(h));
-  return c.getContext("2d")!;
+  return c.getContext("2d", { willReadFrequently: small })!;
 }
 
 const fillRound = (c: Ctx, [x, y, w, h]: Box, r: number) => {
@@ -187,7 +189,7 @@ export function plan(g: GeometryInfo, u: number): Plan {
     wells: base.canvas,
     shade: shade.canvas,
     mask: half.canvas,
-    light: canvas((g.width + 2 * GLOW_EDGE) * GLOW, (g.height + 2 * GLOW_EDGE) * GLOW),
+    light: canvas((g.width + 2 * GLOW_EDGE) * GLOW, (g.height + 2 * GLOW_EDGE) * GLOW, true),
     lit: canvas(width / 2, height / 2),
   };
 }

@@ -73,6 +73,7 @@ import {
   guideOffered,
   guideState,
   isFamily,
+  guideKey,
   nextAt,
   restoreAfter,
   screenNumber,
@@ -600,8 +601,16 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   const last = after(progress, at) === SUMMARY;
   const prepare = step === "prepare";
   const backups = !!kb?.facts.backups;
-  // No F12 to try an assignment on.
-  const small = !!kb?.geometry && !kb.geometry.keys.some((k) => k.hid === 0x45);
+  // Small keyboards have no Esc or F12 to try things on.
+  const key = guideKey(step, kb?.geometry?.keys);
+  const body = () => {
+    if (prepare && family) return t("guide.s.prepare.body.family");
+    if (prepare && !backups) return t("guide.s.prepare.body.file");
+    if (step === "effect" && kb?.oneColor) return t("guide.s.effect.body.oneColor");
+    if (key === "caps") return t("guide.s.keymap.body.small");
+    if (key) return t(step === "perKey" ? "guide.s.perKey.body.key" : "guide.s.keymap.body.key", { key });
+    return t(BODY[step]);
+  };
   const lightsOnly = keepsKeys(kb);
   const next = () => {
     if (prepare) {
@@ -642,7 +651,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
             {untested(kb) ? t("guide.hint.c", { what: t(UNLOCK_NAME[step]) }) : t("guide.hint.b")}
           </p>
         )}
-        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && !backups ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : step === "effect" && kb?.oneColor ? "guide.s.effect.body.oneColor" : BODY[step])}</p>
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{body()}</p>
         {ticked && checkKey && (
           <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" data-guide-check={step}>
             <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />

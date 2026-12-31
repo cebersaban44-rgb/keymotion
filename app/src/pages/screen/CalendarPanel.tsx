@@ -79,9 +79,9 @@ export function CalendarBody() {
   const refresh = useCalendar((x) => x.refresh);
   const [adding, setAdding] = useState(false);
   const [done, setDone] = useState<string | null>(null);
-  // A few keyboards have no Esc: there the key in its place blinks.
+  // A few keyboards have no Esc: there the top left key blinks (` or Tab).
   const blinking = singleKey(useActiveKeyboard()?.geometry, c?.settings.reminderKey)?.id;
-  const blink = blinking === "grave" ? "calendar.corner" : "calendar.reminder";
+  const blink = blinking && blinking !== "esc" ? "calendar.corner" : "calendar.reminder";
   if (!c) return null;
   const set = (patch: Parameters<typeof configure>[0]) => configure(patch).catch(console.error);
   const empty = c.sources.length === 0;
