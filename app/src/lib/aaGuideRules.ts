@@ -735,3 +735,15 @@ export function sharedText(i: ShareInput): string {
   const text = out.join("\n") + "\n";
   return text.length > SHARED_MAX ? `${text.slice(0, SHARED_MAX - 40)}\n[… ${text.length - SHARED_MAX + 40} characters left out]\n` : text;
 }
+
+/** The key the per-key colour and the key mapping steps try things on, by its
+ *  label, where it isn't the usual one: Esc, and F12 (or Caps Lock, "caps",
+ *  which has a sentence of its own). Small keyboards lack them. `null`: the
+ *  usual one, as for a keyboard whose keys aren't known. */
+export function guideKey(step: GuideStep, keys: readonly { id: string; label: string }[] | undefined): string | null {
+  if (!keys?.length || (step !== "perKey" && step !== "keymap")) return null;
+  const has = (id: string) => keys.find((k) => k.id === id);
+  if (step === "perKey") return has("esc") ? null : keys[0]!.label;
+  if (has("f12")) return null;
+  return has("caps") ? "caps" : (has("backspace") ?? keys.at(-1)!).label;
+}

@@ -84,7 +84,9 @@ function mockFrame(g: GeometryInfo, s: GaugesSettings, r: GaugeReadings, volumeS
   }
   const micLed = singleKey(g, s.micKey)?.led;
   if (s.mic && r.micMuted && micLed !== undefined) alerts.set(micLed, MIC_COLOR);
-  if (!(s.cpu || s.gpu || s.ram) && !alerts.size) return [];
+  // A number pad has none of the bars' keys: it keeps its own light.
+  const bars = (["cpu", "gpu", "ram"] as const).some((key) => s[key] && row(LOAD_ROWS[key]).length > 0);
+  if (!bars && !alerts.size) return [];
   const out = new Map<number, Rgb>();
   const base: Rgb = s.base === "tint" ? scale(s.tint as Rgb, TINT) : [0, 0, 0];
   g.keys.forEach((k) => out.set(k.led, base));

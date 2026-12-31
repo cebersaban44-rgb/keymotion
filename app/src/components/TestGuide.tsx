@@ -79,6 +79,7 @@ import {
   guideOffered,
   guideState,
   isFamily,
+  guideKey,
   nextAt,
   restoreAfter,
   screenNumber,
@@ -713,8 +714,16 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   // Nothing can have worked before it was tried.
   const tried = useGuide((s) => s.settingsTry) !== null || result !== null;
   const aa = kb?.protocol === "ajazz-aa";
-  // No F12 to try an assignment on.
-  const small = !!kb?.geometry && !kb.geometry.keys.some((k) => k.hid === 0x45);
+  // Small keyboards have no Esc or F12 to try things on.
+  const key = guideKey(step, kb?.geometry?.keys);
+  const body = () => {
+    if (prepare && family) return t("guide.s.prepare.body.family");
+    if (prepare && !aa) return t("guide.s.prepare.body.file");
+    if (step === "effect" && kb?.oneColor) return t("guide.s.effect.body.oneColor");
+    if (key === "caps") return t("guide.s.keymap.body.small");
+    if (key) return t(step === "perKey" ? "guide.s.perKey.body.key" : "guide.s.keymap.body.key", { key });
+    return t(BODY[step]);
+  };
   const lightsOnly = keepsKeys(kb);
   const next = () => {
     if (prepare) {
@@ -758,7 +767,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
         {step === "settings" ? (
           <SettingsStep answered={result !== null} />
         ) : (
-          <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && !aa ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : step === "effect" && kb?.oneColor ? "guide.s.effect.body.oneColor" : BODY[step])}</p>
+          <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{body()}</p>
         )}
         {ticked && checkKey && (
           <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" data-guide-check={step}>
