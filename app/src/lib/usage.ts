@@ -15,14 +15,16 @@ import { inTauri } from "./ipc";
 
 const mock = import.meta.env.DEV && !inTauri;
 
-/** The browser preview: `?usage=ask` (the EU question) or `?usage=card`. */
+/** The browser preview: `?usage=ask` (the EU question), `?usage=again` (the
+ *  same to someone who agreed to an earlier wording) or `?usage=card`. */
 function mockStatus(): UsageStatus {
   const p = new URLSearchParams(location.search).get("usage");
   return {
     deviceNumber: "KM-7Q4F-K2XM",
     choice: p === "ask" || p === "card" ? "unasked" : "on",
     allowed: !(p === "ask" || p === "card"),
-    prompt: p === "ask" ? "ask" : p === "card" ? "card" : "none",
+    countsAll: p !== "ask" && p !== "card" && p !== "again",
+    prompt: p === "ask" ? "ask" : p === "again" ? "askAgain" : p === "card" ? "card" : "none",
     region: p === "card" ? "TR" : "PL",
     pendingDays: 0,
     lastSentMs: Date.now() - 3_600_000,
@@ -36,6 +38,8 @@ interface UsageStore {
   load: () => Promise<void>;
   setChoice: (choice: UsageChoice) => Promise<void>;
   cardShown: () => Promise<void>;
+  /** "No" to the question asked again: what was agreed before stays. */
+  keep: () => Promise<void>;
 }
 
 export const useUsage = create<UsageStore>((set, get) => ({
@@ -49,7 +53,7 @@ export const useUsage = create<UsageStore>((set, get) => ({
   setChoice: async (choice) => {
     if (mock) {
       const s = get().status;
-      if (s) set({ status: { ...s, choice, allowed: choice === "on", prompt: "none" } });
+      if (s) set({ status: { ...s, choice, allowed: choice === "on", countsAll: choice === "on", prompt: "none" } });
       return;
     }
     await invoke("usage_set_choice", { choice });
@@ -58,7 +62,12 @@ export const useUsage = create<UsageStore>((set, get) => ({
   cardShown: async () => {
     if (!mock) await invoke("usage_card_shown");
     const s = get().status;
-    if (s) set({ status: { ...s, prompt: "none", allowed: s.choice !== "off" } });
+    if (s) set({ status: { ...s, prompt: "none", allowed: s.choice !== "off", countsAll: s.choice !== "off" } });
+  },
+  keep: async () => {
+    if (!mock) await invoke("usage_keep");
+    const s = get().status;
+    if (s) set({ status: { ...s, prompt: "none" } });
   },
 }));
 

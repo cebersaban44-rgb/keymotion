@@ -5,7 +5,7 @@
 // - TrialCard: once on the Overview, a strip that keeps the page usable
 //   (never a dialog). Card C, a model nobody tried: its writes are locked
 //   until tried, "Start the test" / "Not now". Card B, a known model on a
-//   firmware nobody tried: "Help test it", "Send details", "Not now".
+//   firmware nobody tried: "Help test it", "Send keyboard details", "Not now".
 //   "Not now" puts it away; a dot beside the Overview in the pane on the
 //   left brings it back (Sidebar).
 // - GuideEntry: always on the Connection page: how far the guide got, the
@@ -180,7 +180,7 @@ function goLabel(t: Translate, go: GuideGo): string {
   }
 }
 
-/** The report window for card B's "Send details": a known keyboard on a
+/** The report window for card B's "Send keyboard details": a known keyboard on a
  *  firmware nobody tried. */
 function sendFirmwareDetails(kb: KeyboardInfo) {
   useReport.getState().openReport({
@@ -642,7 +642,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
             {untested(kb) ? t("guide.hint.c", { what: t(UNLOCK_NAME[step]) }) : t("guide.hint.b")}
           </p>
         )}
-        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && !aa ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : BODY[step])}</p>
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && !aa ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : step === "effect" && kb?.oneColor ? "guide.s.effect.body.oneColor" : BODY[step])}</p>
         {ticked && checkKey && (
           <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" data-guide-check={step}>
             <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />

@@ -34,6 +34,7 @@ mod lol;
 mod messages;
 pub mod migrate;
 mod music;
+mod notices;
 mod notify;
 mod now_playing;
 mod official_driver;
@@ -48,6 +49,7 @@ mod remote;
 mod rows;
 mod screen_lib;
 mod settings;
+mod shortcuts;
 #[cfg(any(test, feature = "sim"))]
 mod sim;
 mod spectrum;
@@ -90,6 +92,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tray::Background;
+use usage::tally::RunNote;
 
 /// Event asking the UI to confirm closing while changes are unsaved.
 const EVENT_CLOSE_REQUESTED: &str = "close-requested";
@@ -108,6 +111,40 @@ struct CloseGuard {
 /// A flash write runs (closing asks first, as with unsaved changes).
 pub(crate) fn flash_busy(app: &AppHandle) -> bool {
     app.try_state::<Arc<DeviceHandle>>().is_some_and(|d| d.flash.current().is_some())
+}
+
+/// How the app runs now, for the day's usage counts: a day that begins with
+/// the app already running hears it too.
+struct HowItRuns {
+    window: bool,
+    update_mode: Option<UpdateMode>,
+    notices_off: bool,
+    notices_blocked: bool,
+}
+
+impl HowItRuns {
+    fn of(app: &AppHandle) -> Self {
+        Self {
+            window: app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false)),
+            update_mode: app.try_state::<Arc<updates::Updates>>().and_then(|u| u.mode()),
+            notices_off: app.try_state::<Arc<messages::Inbox>>().is_some_and(|i| !i.notices().0),
+            notices_blocked: notify::blocked(&notify::app_id(&app.config().identifier)),
+        }
+    }
+
+    fn apply(&self, t: &mut usage::tally::Tally) {
+        use usage::tally::{NoticeNote, UpdateNote};
+        t.note_run(if self.window { RunNote::Window } else { RunNote::Tray });
+        if let Some(mode) = self.update_mode {
+            t.note_update(UpdateNote::Mode(mode));
+        }
+        if self.notices_off {
+            t.note_notice(NoticeNote::OffApp);
+        }
+        if self.notices_blocked {
+            t.note_notice(NoticeNote::OffWindows);
+        }
+    }
 }
 
 /// The UI holds changes that are not on the keyboard yet.
@@ -827,6 +864,12 @@ fn usage_card_shown(usage: State<'_, Arc<usage::Usage>>) {
     usage.card_shown();
 }
 
+/// "No" to the question asked again: what was agreed before stays.
+#[tauri::command]
+fn usage_keep(usage: State<'_, Arc<usage::Usage>>) {
+    usage.keep_as_it_was();
+}
+
 /// The last events sent, newest first ("Show what was sent").
 #[tauri::command]
 fn usage_sent(usage: State<'_, Arc<usage::Usage>>) -> Vec<usage::Sent> {
@@ -970,7 +1013,23 @@ async fn usage_forget(
 #[tauri::command]
 fn inbox_state(app: AppHandle, inbox: State<'_, Arc<messages::Inbox>>, lang: String) -> messages::InboxState {
     inbox.set_lang(&lang);
-    told_inbox_state(&app, &inbox)
+    let (state, change) = inbox.state_for_page(now_ms());
+    messages::announce(&app, change);
+    state
+}
+
+/// The new-message card of message `id` was on screen; without an id, the
+/// inbox itself is in front. `known`: the user closed the card or has the
+/// inbox in front, so no notification needs to say it any more.
+/// Not believed of a window kept in the tray: right after a start with
+/// Windows the page draws the card before it hears that nobody sees it (it
+/// says so again once the window opens).
+#[tauri::command]
+fn inbox_card(window: WebviewWindow, inbox: State<'_, Arc<messages::Inbox>>, id: Option<String>, known: bool) {
+    if window_shown(window.clone()) {
+        inbox.card_seen(id.as_deref(), known);
+        notices::nudge(window.app_handle());
+    }
 }
 
 /// The inbox's state after a change, told to the UI and the tray.
@@ -1188,26 +1247,9 @@ impl autoprofile::Host for AutoHost {
             config_dir: self.app.path().app_config_dir().ok(),
             by: FeatureId::ProfilesByApp,
         };
-        let mut written = 0;
-        let mut skipped = false;
-        // Never the screen: that is a library upload, on the live budget.
-        for part in [ProfilePart::Lighting, ProfilePart::Keymap, ProfilePart::Macros] {
-            if !profile.has(part) {
-                continue;
-            }
-            let current = profile_current(&self.app, &model)?;
-            match profiles::load_part(profile, part, &current, &mut writer)? {
-                PartLoaded::Written | PartLoaded::Kept => written += 1,
-                PartLoaded::Same => {}
-                PartLoaded::Skipped => skipped = true,
-            }
-        }
+        let written = profiles::load_for_program(profile, || profile_current(&self.app, &model), &mut writer);
         tray::refresh(&self.app);
-        // Said once (then held for this keyboard: autoprofile.rs).
-        if skipped {
-            return Err(profiles::ERR_MACROS_KEPT.into());
-        }
-        Ok(written)
+        written
     }
 
     fn on_cable(&self) -> Option<String> {
@@ -1497,6 +1539,13 @@ fn set_live_frame(
 #[tauri::command]
 fn keymap_catalog() -> KeymapCatalog {
     KeymapCatalog::build()
+}
+
+/// Windows' own shortcuts as a key would be given them, on the keyboard
+/// layout in use now.
+#[tauri::command]
+fn windows_shortcuts() -> Vec<shortcuts::WindowsShortcut> {
+    shortcuts::list(kb_winsys::layout::usage_of)
 }
 
 /// What the app last wrote to the keymap of the keyboards with this record
@@ -2072,7 +2121,7 @@ fn record_of(keyboards: &[KeyboardInfo], model_id: &str) -> String {
 /// ([`record_of`]). Editors' unsaved drafts are not in it. A profile still
 /// fits by model id, so it goes to either family's keyboards.
 pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profiles::Current, String> {
-    let (keymap, macros, kept, record) = {
+    let (keymap, macros, kept, lacks, record) = {
         let device = app.state::<Arc<DeviceHandle>>();
         let snap = device.snapshot.lock().map_err(|_| "device state unavailable")?;
         let record = record_of(&snap.keyboards, model_id);
@@ -2098,6 +2147,13 @@ pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profile
             profiles::ProfileKeymap::from_record(stored),
             snap.macros.models.get(&record).map(|m| m.slots.clone()).unwrap_or_default(),
             kept,
+            // Over Bluetooth or its receiver a keyboard has less to offer
+            // than on the cable, where profiles are loaded.
+            snap.keyboards
+                .iter()
+                .find(|k| k.model_id == model_id && k.connection == dto::Connection::Usb)
+                .map(|k| profiles::Lacks::of(&k.features))
+                .unwrap_or_default(),
             record,
         )
     };
@@ -2124,7 +2180,9 @@ pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profile
         macros: profiles::trimmed(macros),
         screen,
         kept,
-    })
+        lacks,
+    }
+    .without_lacking())
 }
 
 fn profiles_of(app: &AppHandle, model_id: &str) -> Result<ProfilesState, String> {
@@ -2448,14 +2506,15 @@ fn screen_journal(library: &Arc<Mutex<ScreenLibrary>>) -> device::ScreenWriteHoo
 /// (updates.rs), or keymotion-cli's `keymotion://background`. Every address
 /// but a valid "Update now" and that one opens the window.
 fn open_app_link(app: &AppHandle, link: updates::Link) {
+    notices::clicked(app, &link);
     if link == updates::Link::Background {
         // keymotion-cli asked for the app, which already runs (perhaps
         // still starting).
         tracing::debug!("asked to run in the background: already running");
         return;
     }
-    if link == updates::Link::Inbox {
-        messages::open_inbox(app);
+    if let updates::Link::Inbox { id } = &link {
+        messages::open_inbox(app, id.as_deref());
         return;
     }
     let Some(updates) = app.try_state::<Arc<updates::Updates>>() else {
@@ -2466,7 +2525,7 @@ fn open_app_link(app: &AppHandle, link: updates::Link) {
         updates::Link::Open => tray::show_main(app),
         updates::Link::Update => updates.open_dialog(),
         updates::Link::Install { token } => updates.install_from_notice(&token),
-        updates::Link::Background | updates::Link::Inbox => {}
+        updates::Link::Background | updates::Link::Inbox { .. } => {}
     }
 }
 
@@ -2647,7 +2706,12 @@ pub fn run() {
             let library = Arc::new(Mutex::new(ScreenLibrary::open(config_dir.as_deref())));
             app.manage(Arc::new(Mutex::new(ProfileStore::open(config_dir.as_deref()))));
             app.manage(Background::open(config_dir.clone()));
-            remote::spawn_fetch(config_dir.clone());
+            // Before anything that has something to tell.
+            app.manage(notices::Notices::spawn(app.handle().clone(), config_dir.clone()));
+            {
+                let app = app.handle().clone();
+                remote::spawn_fetch(config_dir.clone(), move || notices::nudge(&app));
+            }
             // The inbox: the message list beside the notice list, and the
             // replies to this PC's reports (messages/).
             let inbox = Arc::new(messages::Inbox::open(config_dir.clone()));
@@ -2661,12 +2725,16 @@ pub fn run() {
                 let replies_usage = usage.clone();
                 usage::spawn_sender(
                     usage.clone(),
-                    move |t: &mut usage::tally::Tally| {
-                        if let Some(notes) = app
+                    move || {
+                        let keyboards = app
                             .try_state::<Arc<DeviceHandle>>()
-                            .and_then(|d| d.snapshot.lock().ok().map(|s| s.day_notes.clone()))
-                        {
-                            notes.apply(t);
+                            .and_then(|d| d.snapshot.lock().ok().map(|s| s.day_notes.clone()));
+                        let runs = HowItRuns::of(&app);
+                        move |t: &mut usage::tally::Tally| {
+                            if let Some(notes) = keyboards {
+                                notes.apply(t);
+                            }
+                            runs.apply(t);
                         }
                     },
                     move |reports, unseen| {
@@ -2697,7 +2765,19 @@ pub fn run() {
             app.manage(CalendarHandle::spawn(app.handle().clone(), live.clone(), device.clone(), config_dir.clone()));
             let updates = updates::Updates::spawn(app.handle().clone(), config_dir.clone());
             let after_update = updates.start_hidden();
+            // The Store starts the new version hidden, as at sign-in.
+            let just_updated = updates.just_updated();
             app.manage(updates);
+            // Windows started the app for a click on a message's
+            // notification: the page opens it. Not after an update, which
+            // starts the new version with the old one's arguments.
+            let args: Vec<String> = std::env::args().collect();
+            if let (None, Some(link)) = (after_update, updates::link(&args)) {
+                notices::clicked(app.handle(), &link);
+                if let updates::Link::Inbox { id } = link {
+                    app.state::<Arc<messages::Inbox>>().ask_open(id.as_deref(), now_ms());
+                }
+            }
             app.manage(RemindersHandle::spawn(app.handle().clone(), live.clone(), device.clone(), config_dir.clone()));
             let front = front::FrontHub::new();
             let games = GamesHandle::spawn(
@@ -2733,7 +2813,13 @@ pub fn run() {
                 || (channel::store() && kb_winsys::package::started_at_sign_in());
             // keymotion-cli started it for an agent: the tray icon only, and
             // not a start with Windows.
-            let args: Vec<String> = std::env::args().collect();
+            let hidden = tray::background_start(&args) || after_update.unwrap_or(at_sign_in);
+            usage::record(|t| {
+                t.note_run(if hidden { RunNote::Tray } else { RunNote::Window });
+                if at_sign_in && !just_updated {
+                    t.note_run(RunNote::SignIn);
+                }
+            });
             if tray::background_start(&args) {
                 tracing::info!("started in the background for an agent, in the tray");
             // Just updated: the window as the last version left it.
@@ -2751,6 +2837,7 @@ pub fn run() {
             usage_status,
             usage_set_choice,
             usage_card_shown,
+            usage_keep,
             usage_sent,
             usage_note,
             report_send,
@@ -2759,6 +2846,7 @@ pub fn run() {
             replies_seen,
             usage_forget,
             inbox_state,
+            inbox_card,
             inbox_mark,
             inbox_remove,
             inbox_answer,
@@ -2813,6 +2901,7 @@ pub fn run() {
             on_keys_order,
             set_clock_auto,
             keymap_catalog,
+            windows_shortcuts,
             keymap_state,
             apply_keymap,
             macros_state,

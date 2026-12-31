@@ -56,7 +56,7 @@
 | | |
 |---|---|
 | **Ne** | Markanın kendi yazılımı yerine AJAZZ, AULA, EPOMAKER ve aynı SONiX altyapısındaki başka klavyeler için ayar uygulaması: tuş tuş renkli ışık ve efektler, temel ve Fn katmanında tuş atama, makrolar, klavyenin ekranına resim, GIF ve video |
-| **Klavyeler** | [Hangi klavyelerle çalışır?](#hangi-klavyelerle-çalışır) · Klavyeniz henüz tanınmıyor mu? Keymotion ona hiçbir şey göndermez ve uygulamada **Bilgileri gönder** düğmesini sunar |
+| **Klavyeler** | [Hangi klavyelerle çalışır?](#hangi-klavyelerle-çalışır) · Klavyeniz henüz tanınmıyor mu? Keymotion ona hiçbir şey göndermez ve uygulamada **Klavye bilgilerini gönder** düğmesini sunar |
 | **Windows** | 10 ve 11, 64 bit · yönetici hakları gerekmez |
 | **Fiyat, lisans** | Ücretsiz, hesap gerekmez · MIT ya da Apache-2.0 |
 | **Nereden** | [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS) (Microsoft imzalı) · [GitHub'daki kurulum dosyası](https://github.com/cebersaban44-rgb/keymotion/releases/latest) |
@@ -76,7 +76,7 @@ Klavyenizi takın, Keymotion onunla neler yapabildiğini göstersin:
 
 1. Microsoft Store'dan ya da GitHub'dan [Keymotion'ı kurun](https://cebersaban44-rgb.github.io/keymotion/tr/guide/install/) ve klavyeyi USB kablosuyla bağlayın. Bağlantı anahtarı varsa USB konumuna getirin.
 2. Keymotion klavyeyi tanır ve onun için hazır olan özellikleri açar. Klavyenizde henüz doğrulanmamış bir şey varsa kısa deneme rehberi onu adım adım açar.
-3. Keymotion klavyenizi henüz tanımıyorsa uygulamanın içinde **Bilgileri gönder** düğmesini sunar; GitHub hesabı gerekmez. Desteği biz ekleriz; **Klavyem desteklenince haber ver** kutusunu işaretlerseniz klavyeniz desteklenince size haber veririz.
+3. Keymotion klavyenizi henüz tanımıyorsa uygulamanın içinde **Klavye bilgilerini gönder** düğmesini sunar; GitHub hesabı gerekmez. Desteği biz ekleriz; **Klavyem desteklenince haber ver** kutusunu işaretlerseniz klavyeniz desteklenince size haber veririz.
 
 Klavyeler, üreticilerinin kendi yazılımlarındaki ve sahiplerinin gönderdiği bilgilerle eklenir. Keymotion, bir özelliğin klavyenizde çalıştığını doğrulamadan klavyeye hiçbir şey yazmaz; denemek klavyenizi riske sokmaz. Ayrıntılar [Klavyeniz](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/) sayfasında.
 
@@ -170,7 +170,7 @@ Politikanın tamamı: [Kod imzalama politikası](https://cebersaban44-rgb.github
 Hata bildirimleri, klavye istekleri ve fikirler memnuniyetle karşılanır. Türkçe yazabilirsiniz:
 
 - [Hata bildirin](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=bug.yml)
-- Başka bir klavye mi? En kolayı: uygulamada **Bilgileri gönder**, GitHub hesabı gerekmez; ya da [klavye formunu](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) kullanın
+- Başka bir klavye mi? En kolayı: uygulamada **Klavye bilgilerini gönder**, GitHub hesabı gerekmez; ya da [klavye formunu](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml) kullanın
 - [Sorular ve fikirler](https://github.com/cebersaban44-rgb/keymotion/discussions)
 - [Güvenlik sorununu gizlice bildirin](SECURITY.md)
 

@@ -6,6 +6,7 @@
 //! | Updates | the app's updater (updates.rs) | the Store; the updater stays off |
 //! | Start with Windows | a `Run` value | the package's startup task |
 //! | Notification name and logo | registered at start (notify.rs) | the package's |
+//! | The `keymotion:` address | registered at start (updates.rs) | declared by the package |
 //! | "Open data folder" | the real folder | the package's copy (kb_winsys::package) |
 //!
 //! The Store build is told apart by its package identity, never by a build
@@ -35,6 +36,11 @@ fn package() -> Option<&'static Package> {
 /// Installed from the Microsoft Store.
 pub fn store() -> bool {
     package().is_some()
+}
+
+/// The Store package's family name; `None` for the GitHub build.
+pub fn family() -> Option<&'static str> {
+    package().map(|p| p.family_name.as_str())
 }
 
 /// Where this copy came from, for diagnostics and support requests: the
