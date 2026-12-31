@@ -30,6 +30,10 @@ ilgilendiren bir değişiklik bunu belirtir.
 - **Deneme rehberinin tuş atama adımı** F13'ü istiyordu, ama birçok klavye bu
   tuşu kablodan gönderemiyor; bu yüzden çalışan tuş çalışmıyor gibi
   görünüyordu. Adım artık her klavyenin gönderebildiği Pause tuşunu kullanıyor.
+- **Yeni sürüm haberi artık kaybolmuyor** (GitHub kopyası): pencere öndeyken
+  bildirim gösterilmeden harcanıyordu, bulunan sürüm de Keymotion kapanınca
+  unutuluyordu. Artık Keymotion açılır açılmaz görünüyor, bildirim pencere önde
+  değilken geliyor ve Keymotion kapalıyken tıklanan bildirim de çalışıyor.
 
 ## [1.4.2] - 2026-12-31
 

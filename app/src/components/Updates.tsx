@@ -15,6 +15,7 @@ import { openLink, openWindowsPage } from "../lib/ipc";
 import { useApp } from "../lib/store";
 import { useUnsaved } from "../lib/unsaved";
 import { megabytes, notesFor, releasePage, useUpdates } from "../lib/updates";
+import { dialogShows } from "../lib/updateRules";
 import { Row, secondaryButton } from "./BackupCard";
 
 const primaryButton =
@@ -45,6 +46,8 @@ function statusLine(s: UpdateState, t: Translate, since: (ms: number) => string,
   const ago = (ms: number) => (Date.now() - ms < 60_000 ? t("update.justNow") : since(ms));
   switch (st.kind) {
     case "idle":
+      // Known from an earlier look (updates are off: none this time).
+      if (s.waiting) return t("update.state.available", { current, version: s.waiting });
       return s.lastCheckMs ? t("update.state.upToDate", { current, ago: ago(s.lastCheckMs) }) : t("update.state.idle", { current });
     case "checking":
       return t("update.state.checking", { current });
@@ -305,7 +308,7 @@ export function UpdateDialog() {
   const unsaved = useUnsaved();
   const primary = useRef<HTMLButtonElement>(null);
   const st = state?.status;
-  const open = dialog && !!st && st.kind !== "idle" && st.kind !== "upToDate" && st.kind !== "checking";
+  const open = dialogShows(dialog, st) && !!st;
   const version = st && "version" in st ? st.version : null;
   // The notes come with the version found; keep them while it downloads.
   const found = useRef<{ version: string; notes: string | null; dateMs: number | null } | null>(null);

@@ -21,6 +21,7 @@ import { ModeSwitch } from "../components/ModeSwitch";
 import { GuideEntry } from "../components/TestGuide";
 import { writeBlock } from "../lib/aa";
 import { guideOffered, isFamily } from "../lib/aaGuideRules";
+import { isAk980 } from "../lib/panel";
 import { CONNECTIONS, connectionRows, type RowCell } from "../lib/features";
 import { connectionKey, modelTitle, percent, useAgo, useT, type MessageKey } from "../lib/i18n";
 import { unchooseKeyboard } from "../lib/ipc";
@@ -115,7 +116,7 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
   // Typing works everywhere; the other rows come from the feature registry,
   // so a new feature or driver shows up here by itself.
   const rows: { label: MessageKey; cell: (c: Conn) => Cell }[] = [
-    { label: "conn.row.typing", cell: () => "yes" },
+    { label: kb.hasKnob ? "conn.row.typing" : "conn.row.typing.noKnob", cell: () => "yes" },
     ...connectionRows(kb.modes).map((r) => ({
       label: ROW_LABEL[r.row],
       // A keyboard that reports its battery on the cable ("AA") offers it there.
@@ -257,7 +258,7 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
               ? t("clock.radio.silent")
               : writeBlock(kb, t, "clock")
           }
-          aa={kb.protocol === "ajazz-aa"}
+          turns={kb.protocol === "sonix-ff13" && isAk980(kb.modelId)}
           radio={featuresOf("dongle").includes("clock")}
         />
       )}

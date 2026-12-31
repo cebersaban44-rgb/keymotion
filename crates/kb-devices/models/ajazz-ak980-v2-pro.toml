@@ -15,8 +15,8 @@ layout = "98"
 key_count = 97
 # Not seen. AJAZZ's driver gives this name knob keys (slots 13–15) on
 # 0x8803 and none on 0x8802, and nobody has said whether the board has a
-# knob. Nothing in the app drives one: the flag only draws it, with the
-# brightness ring, on the Overview, so none is drawn. "AA" keymap writes
+# knob. Nothing in the app drives one: the flag only draws it on the
+# Overview, so none is drawn. "AA" keymap writes
 # keep slots 13–15 as read whatever it says (kb_core::aa::KNOB_SLOTS).
 has_knob = false
 # Not seen either, and nothing in the app drives it. AJAZZ's driver lists a

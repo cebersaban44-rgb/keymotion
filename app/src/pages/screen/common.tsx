@@ -12,7 +12,7 @@
 
 import { AlertTriangle, Check, Download, ImageOff, Info, Library, Loader2, Pencil, Play, Square, Upload, Usb, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ScreenItem } from "../../bindings/ScreenItem";
 import { Field } from "../../components/controls";
@@ -20,7 +20,8 @@ import { ErrorText } from "../../components/ErrorText";
 import { decimal, percent, tNow, useT, type MessageKey } from "../../lib/i18n";
 import { useLive } from "../../lib/live";
 import { useAaKeyboard, useAaOnCable, useWriteBlock } from "../../lib/aa";
-import { cancelUpload, isAk980, itemData, useScreen, useScreenLimits } from "../../lib/screen";
+import { isAk980 } from "../../lib/panel";
+import { cancelUpload, itemData, useScreen, useScreenLimits } from "../../lib/screen";
 import { useActiveKeyboard } from "../../lib/store";
 import {
   H,
@@ -28,6 +29,8 @@ import {
   brightestFrame,
   W,
   fromBlob,
+  isCardPanel,
+  pictureBox,
   toRgba,
   uploadSeconds,
   type Prepared,
@@ -170,16 +173,19 @@ export function errorKey(e: unknown): MessageKey {
 export type Done = { kind: "uploaded" | "saved"; name: string; seconds?: number; /** library item */ id?: string };
 
 /** Plays RGB565 frames on a canvas of the panel's size, scaled with sharp
- *  pixels and never out of proportion. */
+ *  pixels and never out of proportion. `style`: usually [`pictureBox`], so
+ *  the canvas ends where the screen does. */
 export function FramePlayer({
   frames,
   delaysMs,
   className = "",
+  style,
   playing = true,
 }: {
   frames: Uint16Array[];
   delaysMs: number[];
   className?: string;
+  style?: CSSProperties;
   playing?: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -204,10 +210,23 @@ export function FramePlayer({
     draw();
     return () => window.clearTimeout(timer);
   }, [frames, delaysMs, playing]);
-  return <canvas ref={ref} width={W} height={H} className={`pixelated object-contain ${className}`} />;
+  return <canvas ref={ref} width={W} height={H} className={`pixelated object-contain ${className}`} style={style} />;
 }
 
-/** A library item's representative frame, 120×68. */
+/** A live card as an example. The cards are drawn for the AK980 PRO's
+ *  screen size: made for another they would be cut off, and none goes
+ *  there, so it says that instead (as on the Screen page). */
+export function CardSample({ children }: { children: ReactNode }) {
+  const t = useT();
+  if (isCardPanel()) return children;
+  return (
+    <p className="text-[12px] text-ink-2" data-cards-dont-fit>
+      {t("sc.live.otherPanel")}
+    </p>
+  );
+}
+
+/** A library item's representative frame, 120×68 on a 240×135 screen. */
 export function Thumb({ item }: { item: ScreenItem }) {
   const [f, setF] = useState<Uint16Array | null>(null);
   useEffect(() => {
@@ -217,10 +236,11 @@ export function Thumb({ item }: { item: ScreenItem }) {
       live = false;
     };
   }, [item.id, item.frames]);
+  const box = "shrink-0 rounded-md bg-black";
   return f ? (
-    <FramePlayer frames={[f]} delaysMs={[100]} className="h-[68px] w-[120px] shrink-0 rounded-md bg-black" />
+    <FramePlayer frames={[f]} delaysMs={[100]} className={box} style={pictureBox(120, 68)} />
   ) : (
-    <div className="h-[68px] w-[120px] shrink-0 rounded-md bg-black" />
+    <div className={box} style={pictureBox(120, 68)} />
   );
 }
 
@@ -234,7 +254,10 @@ export function useGifPage() {
   const name = useItemName();
   const state = useScreen((s) => s.state);
   const shownId = state?.shown ?? null;
-  const factory = state?.items.find((i) => i.kind === "factory") ?? null;
+  // AJAZZ's animation is a guess on the AK980 only: another keyboard came
+  // with its own maker's.
+  const kb = useActiveKeyboard();
+  const factory = (!kb || isAk980(kb.modelId) ? state?.items.find((i) => i.kind === "factory") : null) ?? null;
   const liveLast = useLive((s) => s.state?.last ?? null);
   // A card waiting for the budget or the cable is not on the keyboard yet:
   // said apart from what the page shows (K8).
@@ -568,7 +591,7 @@ export function PreviewPanel({
       <div className="grid grid-cols-1 gap-6 @min-[860px]:grid-cols-[480px_minmax(280px,1fr)]">
         <div className="flex flex-col gap-2">
           <div className="relative">
-            <FramePlayer frames={prepared.frames} delaysMs={prepared.delaysMs} className="h-[270px] w-[480px] rounded-lg bg-black" />
+            <FramePlayer frames={prepared.frames} delaysMs={prepared.delaysMs} className="rounded-lg bg-black" style={pictureBox(480, 270)} />
             <span className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[11px] text-white">
               <Play size={10} /> {t("sc.preview.result")}
             </span>
@@ -812,7 +835,7 @@ export function ConfirmUpload({
       <motion.div initial={{ scale: 0.97, y: 8 }} animate={{ scale: 1, y: 0 }} className="dlg flex w-[480px] max-w-full flex-col gap-4 p-6">
         <h2 className="subtitle">{t("sc.confirm.title")}</h2>
         <div className="flex gap-4">
-          <FramePlayer frames={[preview]} delaysMs={[100]} className="h-[68px] w-[120px] shrink-0 rounded-md bg-black" />
+          <FramePlayer frames={[preview]} delaysMs={[100]} className="shrink-0 rounded-md bg-black" style={pictureBox(120, 68)} />
           <div className="num flex flex-col gap-0.5 text-[13px] text-ink-2">
             <span>{t("sc.frames", { count: frames })}</span>
             {frames > 1 && <span>{t("sc.loopOf", { time: fmtSeconds(loopMs / 1000) })}</span>}
@@ -830,7 +853,7 @@ export function ConfirmUpload({
             </li>
           )}
           <li className="flex gap-2">
-            <Usb size={14} className="mt-0.5 shrink-0 text-signal" /> {t("sc.confirm.cable")}
+            <Usb size={14} className="mt-0.5 shrink-0 text-signal" /> {t(ak980 ? "sc.confirm.cable" : "aa.rs.cable")}
           </li>
           <li className="flex gap-2">
             {factory ? (

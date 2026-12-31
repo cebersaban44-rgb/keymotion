@@ -132,6 +132,11 @@ pub(crate) fn busy_for_update(app: &AppHandle) -> bool {
         || app.try_state::<Arc<GamesHandle>>().is_some_and(|g| g.in_session())
 }
 
+/// A game runs: news that can wait does.
+pub(crate) fn playing(app: &AppHandle) -> bool {
+    app.try_state::<Arc<GamesHandle>>().is_some_and(|g| g.in_session())
+}
+
 /// The official driver's copy of the factory animation: searched once per
 /// run, on first ask (`None` until then).
 #[derive(Default)]
@@ -1782,7 +1787,13 @@ fn open_windows_page(page: WindowsPage) -> Result<(), String> {
 /// Updates: what the app knows about a newer version (updates.rs).
 #[tauri::command]
 fn update_state(updates: State<'_, Arc<updates::Updates>>) -> UpdateState {
-    updates.state()
+    updates.state_for_page()
+}
+
+/// "Later" on the strip: no notification for this version for some days.
+#[tauri::command]
+fn update_later(updates: State<'_, Arc<updates::Updates>>) {
+    updates.later();
 }
 
 /// Look on GitHub now.
@@ -2780,6 +2791,7 @@ pub fn run() {
             update_mode,
             update_install,
             update_cancel,
+            update_later,
             open_windows_page,
             ui_environment,
             open_link,

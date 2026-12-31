@@ -47,6 +47,7 @@ import {
   useProfiles,
   type StepState,
 } from "../lib/profiles";
+import { isAk980 } from "../lib/panel";
 import { useScreen, useScreenLimits } from "../lib/screen";
 import { useApp } from "../lib/store";
 import { AutoProfiles } from "./ProfilesAuto";
@@ -228,7 +229,7 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
       ].join("");
       if (result === "stopped") n = { ok: true, text: `${t("prof.load.stopped")}${kept}` };
       else {
-        const fnHome = done.includes("screen") ? ` ${t("sc.done.fnHome")}` : "";
+        const fnHome = done.includes("screen") && isAk980(kb.modelId) ? ` ${t("sc.done.fnHome")}` : "";
         n = { ok: true, text: `${t("prof.load.done", { name: profileName(p, t) })}${kept}${fnHome}` };
       }
     } catch (e) {

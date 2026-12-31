@@ -8,6 +8,8 @@
 // Only the frames that will be sent are rendered, so a long video never
 // sits in memory as a whole.
 
+import { fitScreen } from "./panel";
+
 /** The size pictures are made for: the screen of the keyboard the UI shows
  *  ([`setPanel`]). Everything that draws, stores or reads a picture uses
  *  these, so nothing keeps a value of them past one drawing. */
@@ -34,6 +36,11 @@ export function previewSize() {
   const scale = Math.max(1, Math.floor(Math.min(480 / W, 270 / H) * 2) / 2);
   return { width: W * scale, height: H * scale };
 }
+
+/** CSS size of a picture drawn in a `width`×`height` place, in the screen's
+ *  own shape (lib/panel.ts). */
+export const pictureBox = (width: number, height: number) => fitScreen({ width: W, height: H }, width, height);
+
 export const MAX_FRAMES = 140;
 export const PROVEN_FRAMES = 135;
 export const MIN_DELAY_MS = 2;
