@@ -7,10 +7,15 @@
 //! on FF67 (docs site: developers/protocol). Sending one family's commands
 //! to the other can erase the screen slot, so the shape is checked when a
 //! channel is opened, on top of the model file's IDs and product name.
-//! The shapes of the two families never overlap.
+//!
+//! The sizes of these two never overlap, but other makers' keyboards take
+//! 64-byte requests and answer them just as "AA" does, with other meanings:
+//! Shinetek's on FF02, SparkLink's on FFB0. So a layout is a family's only
+//! under the family's own usage page, which the descriptor names itself.
 
 use kb_devices::{InterfaceRole, Protocol};
 
+use kb_transport::descriptor::{report_ids, top_usage};
 pub use kb_transport::descriptor::{report_shape, ReportShape};
 
 /// The FF13 command collection: 64-byte feature reports, no report IDs.
@@ -41,29 +46,63 @@ pub fn is_aa_display_shape(desc: &[u8]) -> bool {
     s.output == 4104 && s.input == 64 && !s.has_report_ids
 }
 
+/// 64-byte output requests and 64-byte input replies and nothing else: what
+/// "AA", Shinetek's FF02 and SparkLink's FFB0 collections all look like.
+fn is_plain_64(desc: &[u8]) -> bool {
+    is_aa_command_shape(desc)
+}
+
+/// Shinetek's FF01 command collection: 63-byte output and feature reports
+/// under report ID 07. Its newer boards have an FF01 collection too, a
+/// 3-byte input under report ID 06, which is no command channel.
+fn is_shinetek_ff01_shape(desc: &[u8]) -> bool {
+    let s = report_shape(desc);
+    (s.input, s.output, s.feature) == (0, 63, 63) && report_ids(desc) == [0x07]
+}
+
 /// Whether a collection with this report descriptor can be `role` for a
-/// keyboard of `protocol`. A standard collection (keyboard, consumer...)
-/// never fits: nothing is sent on one.
+/// keyboard of `protocol`: the family's usage page and its layout. A
+/// standard collection (keyboard, consumer...) never fits: nothing is sent
+/// on one.
 pub fn fits(protocol: Protocol, role: InterfaceRole, desc: &[u8]) -> bool {
+    use InterfaceRole::{Command, Display};
+    let top = top_usage(desc);
+    let on = |page: u16| top.is_some_and(|(p, _)| p == page);
     match (protocol, role) {
-        (Protocol::SonixFf13, InterfaceRole::Command) => is_command_shape(desc),
-        (Protocol::SonixFf13, InterfaceRole::Display) => is_display_shape(desc),
-        (Protocol::AjazzAa, InterfaceRole::Command) => is_aa_command_shape(desc),
-        (Protocol::AjazzAa, InterfaceRole::Display) => is_aa_display_shape(desc),
-        (_, InterfaceRole::Standard) => false,
+        (Protocol::SonixFf13, Command) => on(0xFF13) && is_command_shape(desc),
+        (Protocol::SonixFf13, Display) => on(0xFF68) && is_display_shape(desc),
+        (Protocol::AjazzAa, Command) => on(0xFF68) && is_aa_command_shape(desc),
+        (Protocol::AjazzAa, Display) => on(0xFF67) && is_aa_display_shape(desc),
+        (Protocol::ShinetekFf02, Command) => top == Some((0xFF02, 0x0002)) && is_plain_64(desc),
+        (Protocol::ShinetekFf01, Command) => top == Some((0xFF01, 0x0001)) && is_shinetek_ff01_shape(desc),
+        (Protocol::SparkLink, Command) => top == Some((0xFFB0, 0x0001)) && is_plain_64(desc),
+        (Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink, Display)
+        | (_, InterfaceRole::Standard) => false,
     }
 }
 
+/// The usages the families take their commands on.
+const COMMAND_USAGES: [((u16, u16), Protocol); 5] = [
+    ((0xFF13, 0x0001), Protocol::SonixFf13),
+    ((0xFF68, 0x0061), Protocol::AjazzAa),
+    ((0xFF02, 0x0002), Protocol::ShinetekFf02),
+    ((0xFF01, 0x0001), Protocol::ShinetekFf01),
+    ((0xFFB0, 0x0001), Protocol::SparkLink),
+];
+
+/// The family that takes its commands on this usage, if its layout is the
+/// family's too ([`command_family`]).
+pub fn command_usage(usage_page: u16, usage: u16) -> Option<Protocol> {
+    COMMAND_USAGES.iter().find(|(u, _)| *u == (usage_page, usage)).map(|&(_, protocol)| protocol)
+}
+
 /// The command family a collection is the command channel of, by its usage
-/// and report layout alone: whose keyboard it is, and under which USB ids,
-/// does not matter. Many brands sell boards of these two families, some
-/// under Apple's ids or their own.
+/// and report layout alone. Whose keyboard it is does not matter for "04 xx"
+/// and "AA": many brands sell boards of these two, some under Apple's ids or
+/// their own. The others' commands go to the keyboards of
+/// `Protocol::facts().usb_ids` only.
 pub fn command_family(usage_page: u16, usage: u16, desc: &[u8]) -> Option<Protocol> {
-    match (usage_page, usage) {
-        (0xFF13, 0x0001) if is_command_shape(desc) => Some(Protocol::SonixFf13),
-        (0xFF68, 0x0061) if is_aa_command_shape(desc) => Some(Protocol::AjazzAa),
-        _ => None,
-    }
+    command_usage(usage_page, usage).filter(|&p| fits(p, InterfaceRole::Command, desc))
 }
 
 #[cfg(test)]
@@ -139,7 +178,7 @@ mod tests {
             (AA_KEYBOARD, None),
         ];
         for (desc, only) in cases {
-            for protocol in [SonixFf13, AjazzAa] {
+            for protocol in Protocol::ALL {
                 for role in [Command, Display, Standard] {
                     assert_eq!(
                         fits(protocol, role, &hex(desc)),
@@ -199,7 +238,7 @@ mod tests {
         let mut cases = vec![(V2PRO_FF68, Some((AjazzAa, Command))), (V2PRO_FF67, Some((AjazzAa, Display)))];
         cases.extend(V2PRO_STANDARD.map(|d| (d, None)));
         for (desc, only) in cases {
-            for protocol in [SonixFf13, AjazzAa] {
+            for protocol in Protocol::ALL {
                 for role in [Command, Display, Standard] {
                     assert_eq!(
                         fits(protocol, role, &hex(desc)),
@@ -214,6 +253,70 @@ mod tests {
         assert!(!is_aa_command_shape(&hex(AK980_FF13)) && !is_aa_display_shape(&hex(AK980_FF68)));
         assert!(!is_command_shape(&hex(V2PRO_FF68)) && !is_display_shape(&hex(V2PRO_FF68)));
         assert!(!is_command_shape(&hex(V2PRO_FF67)) && !is_display_shape(&hex(V2PRO_FF67)));
+    }
+
+    // Their owners' "Send keyboard details" reports, as Windows lists them.
+    // The AK820 MAX (USB 1A2C:A036, release 0x0037; the AK108 V2, 1A2C:A143,
+    // declares the same).
+    const SHINETEK_FF02: &str = "06 02 FF 09 02 A1 01 09 03 15 00 26 FF 00 75 08 95 40 81 00 09 04 15 00 26 FF 00 75 \
+                                 08 95 40 91 00 C0";
+    const SHINETEK_FF01_SMALL: &str = "06 01 FF 0A 01 FF A1 01 85 06 09 2F 15 00 26 FF 00 75 08 95 03 81 00 C0";
+    // The AK820 on Shinetek's older board (USB 1A2C:6E81, release 0x0008).
+    const SHINETEK_FF01: &str = "06 01 FF 09 01 A1 01 85 07 09 04 15 00 26 FF 00 75 08 95 3F 91 02 09 03 15 00 26 FF \
+                                 00 75 08 95 3F B1 02 C0";
+    const SHINETEK_FF00: &str = "06 00 FF 09 01 A1 01 85 03 19 F1 29 F8 15 00 25 01 75 01 95 08 81 02 C0";
+    // The AK980 MAX (USB 1CA6:5405) and the AK820 V2 (USB 1CA6:090E); the
+    // second has an FFF0 collection of the same layout, whose use is not
+    // known.
+    const SPARK_FFB0: &str = "06 B0 FF 09 01 A1 01 09 02 15 00 26 FF 00 75 08 95 40 81 02 09 03 15 00 26 FF 00 75 08 \
+                              95 40 91 02 C0";
+    const SPARK_FFF0: &str = "06 F0 FF 09 01 A1 01 09 02 15 00 26 FF 00 75 08 95 40 81 02 09 03 15 00 26 FF 00 75 08 \
+                              95 40 91 02 C0";
+
+    /// Three families have the same report sizes: only the usage page tells
+    /// them apart, and nobody's layout passes for another's.
+    #[test]
+    fn each_family_is_refused_on_anothers_page() {
+        use InterfaceRole::{Command, Display, Standard};
+        let channels = [
+            (AK980_FF13, Some((Protocol::SonixFf13, Command))),
+            (AK980_FF68, Some((Protocol::SonixFf13, Display))),
+            (AA_FF68, Some((Protocol::AjazzAa, Command))),
+            (AA_FF67, Some((Protocol::AjazzAa, Display))),
+            (SHINETEK_FF02, Some((Protocol::ShinetekFf02, Command))),
+            (SHINETEK_FF01, Some((Protocol::ShinetekFf01, Command))),
+            (SPARK_FFB0, Some((Protocol::SparkLink, Command))),
+            (SHINETEK_FF01_SMALL, None),
+            (SHINETEK_FF00, None),
+            (SPARK_FFF0, None),
+        ];
+        for (desc, whose) in channels {
+            let desc = hex(desc);
+            let (page, usage) = top_usage(&desc).unwrap();
+            for protocol in Protocol::ALL {
+                for role in [Command, Display, Standard] {
+                    assert_eq!(
+                        fits(protocol, role, &desc),
+                        whose == Some((protocol, role)),
+                        "{protocol} on {page:04X}"
+                    );
+                }
+            }
+            let commands = whose.filter(|w| w.1 == Command).map(|w| w.0);
+            assert_eq!(command_family(page, usage, &desc), commands, "{page:04X}");
+            // Its layout under another family's page is not its own.
+            for ((to, _), _) in COMMAND_USAGES.iter().filter(|(u, _)| u.0 != page) {
+                let mut moved = desc.clone();
+                moved[1..3].copy_from_slice(&to.to_le_bytes());
+                assert!(whose.is_none_or(|(p, role)| !fits(p, role, &moved)), "{page:04X} as {to:04X}");
+            }
+        }
+        assert!(is_plain_64(&hex(SPARK_FFB0)) && is_plain_64(&hex(SHINETEK_FF02)) && is_plain_64(&hex(AA_FF68)));
+        // Another report ID, or the feature report missing: not the older
+        // Shinetek board.
+        for other in [SHINETEK_FF01.replace("85 07", "85 06"), SHINETEK_FF01.replace("B1 02", "C0")] {
+            assert_eq!(command_family(0xFF01, 0x0001, &hex(&other)), None, "{other}");
+        }
     }
 
     #[test]

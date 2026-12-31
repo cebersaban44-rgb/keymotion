@@ -11,6 +11,29 @@
 use crate::Protocol;
 use std::time::Duration;
 
+/// Which keyboards a family's commands may go to, besides that the channel
+/// has the family's layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsbIds {
+    /// Any: many brands sell its boards, under ids of their own.
+    Any,
+    /// These alone: others of the same maker take the same channel for
+    /// commands of their own.
+    Only(&'static [(u16, u16)]),
+    /// Every keyboard of this USB vendor, and these.
+    Vendor(u16, &'static [(u16, u16)]),
+}
+
+impl UsbIds {
+    pub fn has(self, vid: u16, pid: u16) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Only(ids) => ids.contains(&(vid, pid)),
+            Self::Vendor(vendor, ids) => vid == vendor || ids.contains(&(vid, pid)),
+        }
+    }
+}
+
 /// One family's record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Facts {
@@ -21,6 +44,11 @@ pub struct Facts {
     /// own, as key actions and the screen's history are not the same thing
     /// in two of them.
     pub record_suffix: &'static str,
+    /// The keyboards its commands may go to.
+    pub usb_ids: UsbIds,
+    /// Keymotion can write to its keyboards. Not until the family's own way
+    /// of writing is in: nothing goes to them, not even a live frame.
+    pub writable: bool,
     /// Keymotion can change the keyboard's own settings (sleep, key
     /// response): the "04 xx" settings page `04 17`.
     pub own_settings: bool,
@@ -31,9 +59,13 @@ pub struct Facts {
     /// It answers what it is and how it stands (firmware, charging, its
     /// screen). Nothing is asked of a keyboard that has nothing to say.
     pub reports_itself: bool,
-    /// Opening it reads all it holds, so one whose channel failed is not
-    /// opened again at every turn of the app's own work.
+    /// Opening it reads all it holds, and that tells whether it may be
+    /// written to. One whose channel failed is not opened again at every
+    /// turn of the app's own work.
     pub read_when_opened: bool,
+    /// The keyboard is the record of its keys and macros: what it holds is
+    /// read after each save. Else the record is what the app sent.
+    pub keys_read_back: bool,
     /// Keymotion keeps backups of what the keyboard holds and can put one
     /// back.
     pub backups: bool,
@@ -69,6 +101,11 @@ pub struct Facts {
     pub upload_replaces_clock: bool,
     /// An upload to the screen can be stopped halfway.
     pub upload_stops: bool,
+    /// What one owner saw work opens it for others with a like keyboard
+    /// ([`crate::proofs`]). Not where nobody of the project has a keyboard of
+    /// the family and what a save replaces can't always be read first: there
+    /// it counts for the very same keyboard and firmware only.
+    pub results_carry: bool,
     /// AJAZZ's old driver for the AK980 PRO knows its firmware: it can put
     /// the factory animation back, and a copy of that is in it.
     pub known_to_old_driver: bool,
@@ -77,10 +114,13 @@ pub struct Facts {
 const SONIX_FF13: Facts = Facts {
     name: "sonix-ff13",
     record_suffix: "",
+    usb_ids: UsbIds::Any,
+    writable: true,
     own_settings: true,
     battery_on_cable: false,
     reports_itself: false,
     read_when_opened: false,
+    keys_read_back: false,
     backups: false,
     asks_about_held_keys: true,
     rest_after_live: Some(Duration::from_secs(6)),
@@ -89,6 +129,7 @@ const SONIX_FF13: Facts = Facts {
     clock_turns_the_screen: true,
     upload_replaces_clock: false,
     upload_stops: false,
+    results_carry: true,
     known_to_old_driver: true,
 };
 
@@ -97,10 +138,13 @@ const SONIX_FF13: Facts = Facts {
 const AJAZZ_AA: Facts = Facts {
     name: "ajazz-aa",
     record_suffix: ".aa",
+    usb_ids: UsbIds::Any,
+    writable: true,
     own_settings: false,
     battery_on_cable: true,
     reports_itself: true,
     read_when_opened: true,
+    keys_read_back: true,
     backups: true,
     asks_about_held_keys: false,
     rest_after_live: None,
@@ -109,18 +153,78 @@ const AJAZZ_AA: Facts = Facts {
     clock_turns_the_screen: false,
     upload_replaces_clock: true,
     upload_stops: true,
+    results_carry: true,
     known_to_old_driver: false,
 };
 
+/// Shinetek's (SEMICO's) `FF02` boards, by the exact product: the same
+/// channel is there on others of the maker, one of which has a reset of its
+/// own under another header. No owner's keyboard has answered yet, so what
+/// is not known is at the careful answer.
+const SHINETEK_FF02: Facts = Facts {
+    name: "shinetek-ff02",
+    record_suffix: ".st",
+    usb_ids: UsbIds::Only(&[AK820_MAX, AK108_V2]),
+    writable: false,
+    own_settings: false,
+    battery_on_cable: true,
+    reports_itself: true,
+    read_when_opened: false,
+    keys_read_back: false,
+    backups: false,
+    asks_about_held_keys: true,
+    rest_after_live: None,
+    says_light_lingers: false,
+    red_read_back_is_open: false,
+    clock_turns_the_screen: false,
+    upload_replaces_clock: false,
+    upload_stops: false,
+    results_carry: false,
+    known_to_old_driver: false,
+};
+
+/// Its older board: nothing can be read from it but its USB strings.
+const SHINETEK_FF01: Facts = Facts {
+    name: "shinetek-ff01",
+    record_suffix: ".st1",
+    usb_ids: UsbIds::Only(&[AK820_FF01]),
+    battery_on_cable: false,
+    reports_itself: false,
+    ..SHINETEK_FF02
+};
+
+/// SparkLink's boards: one USB vendor id for many brands, and the keyboard
+/// says itself what it is. What it holds can be read back.
+const SPARK_LINK: Facts = Facts {
+    name: "sparklink",
+    record_suffix: ".spark",
+    usb_ids: UsbIds::Vendor(0x1CA6, &[(0x1CA4, 0x0601)]),
+    battery_on_cable: false,
+    read_when_opened: true,
+    keys_read_back: true,
+    backups: true,
+    ..SHINETEK_FF02
+};
+
+/// The Shinetek keyboards, by AJAZZ's names (its web pages for each).
+pub const AK820_MAX: (u16, u16) = (0x1A2C, 0xA036);
+pub const AK108_V2: (u16, u16) = (0x1A2C, 0xA143);
+pub const AK820_FF01: (u16, u16) = (0x1A2C, 0x6E81);
+
 impl Protocol {
-    /// Every family Keymotion speaks.
-    pub const ALL: [Protocol; 2] = [Self::SonixFf13, Self::AjazzAa];
+    /// Every family Keymotion speaks or knows. By hand: a test holds it
+    /// against the names a model file may use.
+    pub const ALL: [Protocol; 5] =
+        [Self::SonixFf13, Self::AjazzAa, Self::ShinetekFf02, Self::ShinetekFf01, Self::SparkLink];
 
     /// What is known about it.
     pub const fn facts(self) -> &'static Facts {
         match self {
             Self::SonixFf13 => &SONIX_FF13,
             Self::AjazzAa => &AJAZZ_AA,
+            Self::ShinetekFf02 => &SHINETEK_FF02,
+            Self::ShinetekFf01 => &SHINETEK_FF01,
+            Self::SparkLink => &SPARK_LINK,
         }
     }
 
@@ -155,6 +259,11 @@ mod tests {
             let said: Protocol = serde_json::from_value(serde_json::json!(p.as_str())).unwrap();
             assert_eq!(said, p);
         }
+        // None is left out of the list, or the tests that go through it
+        // would skip it: what a model file may say names them all.
+        let unknown = serde_json::from_value::<Protocol>(serde_json::json!("none of them")).unwrap_err().to_string();
+        let known: BTreeSet<&str> = unknown.split('`').skip(3).step_by(2).collect();
+        assert_eq!(known, names, "{unknown}");
         // No model's id ends like another family's record.
         for m in crate::catalogue().unwrap() {
             assert!(!m.id.contains('.'), "{}", m.id);

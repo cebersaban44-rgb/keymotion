@@ -10,7 +10,7 @@
 //! interfaces they found and get back which model and connection mode they
 //! belong to.
 
-pub use facts::Facts;
+pub use facts::{Facts, UsbIds};
 
 use serde::Deserialize;
 use std::fmt;
@@ -84,6 +84,18 @@ pub enum Protocol {
     /// reports on FF67 for the screen. No feature reports.
     #[serde(rename = "ajazz-aa")]
     AjazzAa,
+    /// Shinetek (SEMICO), the AK820 MAX and the AK108 V2: 64-byte output and
+    /// input reports on FF02.
+    #[serde(rename = "shinetek-ff02")]
+    ShinetekFf02,
+    /// Shinetek's older board, an AK820: 63-byte output reports under
+    /// report ID 07 on FF01.
+    #[serde(rename = "shinetek-ff01")]
+    ShinetekFf01,
+    /// SparkLink, the AK820 V2, the AK980 MAX and other brands' magnetic
+    /// keyboards: 64-byte output and input reports on FFB0.
+    #[serde(rename = "sparklink")]
+    SparkLink,
 }
 
 impl fmt::Display for Protocol {
