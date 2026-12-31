@@ -31,6 +31,8 @@ pub enum Text {
     NoticeReplies,
     /// The same for several messages of any kind.
     NoticeMessages,
+    /// The button of an announcement's notification that ends them.
+    NoticeNewsOff,
 }
 
 /// `text` in `lang` ("en", "tr", "ru", "zh-CN"); English for any other.
@@ -48,6 +50,7 @@ pub fn text(lang: &str, text: Text) -> &'static str {
         ("tr", NoticeSupport) => "Klavyenizle ilgili haber var",
         ("tr", NoticeReplies) => "Keymotion'dan {n} yeni cevap",
         ("tr", NoticeMessages) => "Keymotion'dan {n} yeni mesaj",
+        ("tr", NoticeNewsOff) => "Bu bildirimleri kapat",
         ("ru", OpenReport) => "Открыть отчёт",
         ("ru", ReplyTitle) => "Ответ на ваш отчёт",
         ("ru", AskTitle) => "Вопрос о вашем отчёте",
@@ -59,6 +62,7 @@ pub fn text(lang: &str, text: Text) -> &'static str {
         ("ru", NoticeSupport) => "Новость о вашей клавиатуре",
         ("ru", NoticeReplies) => "Новых ответов от Keymotion: {n}",
         ("ru", NoticeMessages) => "Новых сообщений от Keymotion: {n}",
+        ("ru", NoticeNewsOff) => "Отключить такие уведомления",
         ("zh-CN", OpenReport) => "打开报告",
         ("zh-CN", ReplyTitle) => "对你的报告的回复",
         ("zh-CN", AskTitle) => "关于你的报告的问题",
@@ -70,6 +74,7 @@ pub fn text(lang: &str, text: Text) -> &'static str {
         ("zh-CN", NoticeSupport) => "关于你的键盘有新消息",
         ("zh-CN", NoticeReplies) => "Keymotion 有 {n} 条新回复",
         ("zh-CN", NoticeMessages) => "Keymotion 有 {n} 条新消息",
+        ("zh-CN", NoticeNewsOff) => "关闭此类通知",
         (_, OpenReport) => "Open the report",
         (_, ReplyTitle) => "Reply to your report",
         (_, AskTitle) => "A question about your report",
@@ -81,6 +86,7 @@ pub fn text(lang: &str, text: Text) -> &'static str {
         (_, NoticeSupport) => "News about your keyboard",
         (_, NoticeReplies) => "{n} new replies from Keymotion",
         (_, NoticeMessages) => "{n} new messages from Keymotion",
+        (_, NoticeNewsOff) => "Turn off these notifications",
     }
 }
 
@@ -113,6 +119,7 @@ mod tests {
             Text::NoticeSupport,
             Text::NoticeReplies,
             Text::NoticeMessages,
+            Text::NoticeNewsOff,
         ];
         for t in all {
             let en = text("en", t);

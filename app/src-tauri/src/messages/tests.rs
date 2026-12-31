@@ -77,6 +77,16 @@ fn survey(id: &str, kind: &str, closes: Option<&str>) -> Value {
     )
 }
 
+/// The settings before announcements could be told as notifications too.
+fn settings(announcements: InboxAnnouncements, windows_notice: bool) -> InboxSettings {
+    InboxSettings { announcements, windows_notice, news_notice: None }
+}
+
+/// Announcements told as notifications too, or not (answered).
+fn news_notice(on: bool) -> InboxSettings {
+    InboxSettings { news_notice: Some(on), ..InboxSettings::default() }
+}
+
 fn ok() -> Result<HttpReply, String> {
     Ok(HttpReply { status: 200, body: r#"{"ok":true}"#.into() })
 }
@@ -130,7 +140,7 @@ fn the_list_and_what_was_done_survive_a_restart_and_are_checked_again() {
     let i = inbox("restart");
     i.accept(SECOND_BODY, SECOND_SIG).unwrap();
     i.mark("2026-12-16-alert", true);
-    i.set_settings(InboxSettings { announcements: InboxAnnouncements::Off, windows_notice: false });
+    i.set_settings(settings(InboxAnnouncements::Off, false), NOW);
     let dir = i.dir.clone();
     drop(i);
     let again = Inbox::open_with(dir.clone(), TEST_KEY, "1.4.0", "github");
@@ -222,7 +232,7 @@ fn the_settings_filter_announcements_but_never_replies_support_or_alerts() {
         ids
     };
     assert_eq!(sorted(&i).len(), 10, "on: everything");
-    i.set_settings(InboxSettings { announcements: InboxAnnouncements::Important, windows_notice: true });
+    i.set_settings(settings(InboxAnnouncements::Important, true), NOW);
     assert_eq!(
         sorted(&i),
         ["alert", "invite-important", "later-important", "news-important", "reply", "support"],
@@ -230,7 +240,7 @@ fn the_settings_filter_announcements_but_never_replies_support_or_alerts() {
     );
     assert!(i.item("news-important").important);
     assert_eq!(i.item("later-important").kind, InboxKind::Other);
-    i.set_settings(InboxSettings { announcements: InboxAnnouncements::Off, windows_notice: true });
+    i.set_settings(settings(InboxAnnouncements::Off, true), NOW);
     assert_eq!(sorted(&i), ["alert", "reply", "support"], "off hides a type of tomorrow too");
     assert!(i.item("alert").kind == InboxKind::Alert && !i.item("alert").important);
     assert_eq!(i.state(NOW).0.unread, 3, "only items shown count");
@@ -573,7 +583,7 @@ fn unread_counts_items_shown_and_not_read() {
     i.mark("not-an-item", true);
     i.remove("reply:9:9");
     assert!(!i.lock().stored.local.contains_key("not-an-item") && !i.lock().stored.local.contains_key("reply:9:9"));
-    i.set_settings(InboxSettings { announcements: InboxAnnouncements::Off, windows_notice: true });
+    i.set_settings(settings(InboxAnnouncements::Off, true), NOW);
     assert_eq!(i.state(NOW).0.unread, 3, "hidden by the settings");
     // Newest first, whatever the source: the alert of 15 December, then
     // the replies of 14 and 13 December.
@@ -647,19 +657,19 @@ fn new_arrivals_make_the_card_and_replies_or_alerts_the_notification() {
     i.mark(&id, false);
     assert!(i.telling().is_empty());
     // Off: no notification, the card still; on again, only what comes then.
-    i.set_settings(InboxSettings { announcements: InboxAnnouncements::On, windows_notice: false });
+    i.set_settings(settings(InboxAnnouncements::On, false), NOW);
     i.take_unsigned(json!([message("alert-2", "alert", "2026-12-19T10:00:00Z")]));
     let c = i.arrived(NOW);
     assert!(c.payload.newest.is_some() && i.telling().is_empty());
     // Shown because of a setting or the page: no arrival.
-    i.set_settings(InboxSettings { announcements: InboxAnnouncements::Off, windows_notice: true });
+    i.set_settings(settings(InboxAnnouncements::Off, true), NOW);
     assert!(i.telling().is_empty());
     i.take_unsigned(json!([
         message("alert-2", "alert", "2026-12-19T10:00:00Z"),
         message("hidden", "news", "2026-12-19T11:00:00Z")
     ]));
     assert_eq!(i.arrived(NOW).payload.newest, None);
-    i.set_settings(InboxSettings { announcements: InboxAnnouncements::On, windows_notice: true });
+    i.set_settings(settings(InboxAnnouncements::On, true), NOW);
     let (state, change) = i.state(NOW);
     assert!(state.items.iter().any(|x| x.id == "hidden"));
     assert_eq!(change.payload.newest, None, "a setting, not an arrival");
@@ -669,8 +679,8 @@ fn new_arrivals_make_the_card_and_replies_or_alerts_the_notification() {
     i.take_unsigned(json!([message("alert-3", "alert", "2026-12-19T12:00:00Z")]));
     i.arrived(NOW);
     assert_eq!(i.waiting(), ["alert-3"]);
-    i.set_settings(InboxSettings { announcements: InboxAnnouncements::On, windows_notice: false });
-    i.set_settings(InboxSettings { announcements: InboxAnnouncements::On, windows_notice: true });
+    i.set_settings(settings(InboxAnnouncements::On, false), NOW);
+    i.set_settings(settings(InboxAnnouncements::On, true), NOW);
     assert!(i.waiting().is_empty());
 }
 
@@ -705,6 +715,88 @@ fn what_someone_asked_for_is_a_notification_and_what_everyone_gets_is_not() {
         ]
     );
     assert_eq!(telling[0].since_ms, NOW);
+}
+
+#[test]
+fn announcements_are_notifications_only_for_who_said_yes() {
+    let i = inbox("news-notice");
+    let news = |id: &str| message(id, "news", "2026-12-16T10:00:00Z");
+    let asked = |i: &Inbox| -> Vec<String> {
+        i.state(NOW).0.items.into_iter().filter(|x| x.asks_notice).map(|x| x.id).collect()
+    };
+    i.take_unsigned(json!([
+        news("news"),
+        survey("survey", "single", None),
+        message("invite", "invite", "2026-12-16T10:00:00Z"),
+        message("alert", "alert", "2026-12-16T10:00:00Z"),
+        message("support", "support", "2026-12-16T10:00:00Z"),
+        message("tomorrow", "a-type-of-tomorrow", "2026-12-16T10:00:00Z"),
+    ]));
+    i.arrived(NOW);
+    assert_eq!(asked(&i), ["invite", "news", "survey"], "the question goes with announcements only");
+    assert_eq!(i.waiting(), ["alert"], "not answered: none of them is told");
+    i.told(&i.waiting(), "alert-tag");
+    // Yes: the ones already here aren't told, the ones that come are.
+    i.set_settings(news_notice(true), NOW);
+    assert!(asked(&i).is_empty() && i.waiting().is_empty());
+    i.take_unsigned(json!([news("news"), news("next"), survey("next-survey", "single", None)]));
+    i.arrived(NOW);
+    let mut telling = i.to_tell(NOW);
+    telling.sort_by(|a, b| a.id.cmp(&b.id));
+    let got: Vec<_> = telling.iter().map(|t| (t.id.as_str(), t.kind, t.title, t.line.as_str())).collect();
+    assert_eq!(
+        got,
+        [
+            ("next", Kind::News, "Keymotion'dan yeni mesaj", "next başlık"),
+            ("next-survey", Kind::Survey, "Keymotion'dan yeni mesaj", "next-survey başlık"),
+        ]
+    );
+    // The other notifications don't depend on it, nor it on them.
+    i.set_settings(InboxSettings { windows_notice: false, ..news_notice(true) }, NOW);
+    assert_eq!(i.waiting().len(), 2);
+    i.set_settings(news_notice(false), NOW);
+    // No, or no announcements at all: what waited is let go for good.
+    for off in [news_notice(false), InboxSettings { announcements: InboxAnnouncements::Off, ..news_notice(true) }] {
+        i.set_settings(news_notice(true), NOW);
+        i.lock().stored.local.get_mut("next").unwrap().notice_waits_ms = Some(NOW);
+        assert_eq!(i.waiting(), ["next"]);
+        i.set_settings(off, NOW);
+        i.set_settings(news_notice(true), NOW);
+        assert!(i.waiting().is_empty(), "{off:?}");
+    }
+}
+
+#[test]
+fn dont_show_these_works_only_from_a_notification_that_was_shown() {
+    let i = inbox("quiet");
+    i.set_settings(news_notice(true), NOW);
+    i.take_unsigned(json!([
+        message("news", "news", "2026-12-16T10:00:00Z"),
+        message("other", "news", "2026-12-16T10:00:00Z"),
+        message("alert", "alert", "2026-12-16T10:00:00Z"),
+    ]));
+    i.take_replies(&reports(), None);
+    i.arrived(NOW);
+    // Anyone can open the address.
+    assert!(!i.quiet_news("news", "tag", NOW) && !i.quiet_news("no-such", "tag", NOW));
+    i.told(&["news".to_string()], "tag");
+    assert!(!i.quiet_news("other", "tag", NOW) && !i.quiet_news("news", "inbox-1", NOW), "another's tag");
+    // Nor from the notification of an important notice or a reply.
+    let reply = reply_id(3, "2026-12-13T01:00:00Z");
+    i.told(&["alert".to_string(), reply.clone()], "personal");
+    assert!(!i.quiet_news("alert", "personal", NOW) && !i.quiet_news(&reply, "personal", NOW));
+    assert_eq!(i.state(NOW).0.settings, news_notice(true));
+    assert!(i.quiet_news("news", "tag", NOW));
+    let state = i.state(NOW).0;
+    assert_eq!(state.settings, news_notice(false), "only this one, and it isn't asked again");
+    assert!(state.items.iter().all(|x| !x.asks_notice && !x.read));
+    assert!(!i.quiet_news("news", "tag", NOW), "off already");
+    // Its address, and nothing else that looks like it.
+    assert_eq!(quiet_address("2026-12-15-tip", "news-7"), "keymotion://inbox/2026-12-15-tip/quiet/news-7");
+    assert_eq!(quiet_of("2026-12-15-tip/quiet/news-7"), Some(("2026-12-15-tip".into(), "news-7".into())));
+    for odd in ["quiet", "/quiet/t", "a/b/quiet/t", "a/quiet", "a/quiet/", "a/quiett", "a b/quiet/t", "a/quiet/t/u"] {
+        assert_eq!(quiet_of(odd), None, "{odd}");
+    }
 }
 
 #[test]
@@ -885,7 +977,7 @@ fn file_of_1_4_2() -> Value {
 
 /// What 1.4.2 reads of the file (its `Stored`, `Local` and the rest).
 mod v1_4_2 {
-    use super::super::{InboxAnswer, InboxSettings, InboxWritten, Requested, SeenKeyboard, SignedText};
+    use super::super::{InboxAnnouncements, InboxAnswer, InboxWritten, Requested, SeenKeyboard, SignedText};
     use serde::{Deserialize, Serialize};
     use std::collections::BTreeMap;
 
@@ -898,6 +990,13 @@ mod v1_4_2 {
         pub(super) first_seen_ms: Option<f64>,
         pub(super) closed: bool,
         pub(super) written: Vec<InboxWritten>,
+    }
+
+    #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase", default)]
+    pub(super) struct InboxSettings {
+        pub(super) announcements: InboxAnnouncements,
+        pub(super) windows_notice: bool,
     }
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -960,17 +1059,20 @@ fn the_file_reads_in_1_4_2_and_back() {
     let ids = i.waiting();
     assert_eq!(ids.len(), 2);
     i.told(&ids[..1], "inbox-1");
+    i.set_settings(news_notice(true), NOW);
     // 1.4.2 opens it: everything it knows is there.
     let old: v1_4_2::Stored = crate::settings::load(&dir, FILE, VERSION).expect("the same version of the file");
     assert_eq!((old.replies.len(), old.local.len(), old.lang.as_deref()), (5, 6, Some("tr")));
     assert!(old.local[&reply_id(1, "2026-12-01T10:00:00Z")].read);
     assert_eq!(old.keyboards.len() + old.requested.len(), 2);
+    assert_eq!((old.settings.announcements, old.settings.windows_notice), (InboxAnnouncements::On, true));
     // It writes it back without the newer fields: no notification or card
-    // for what waited, and nothing is lost.
+    // for what waited, the question is asked again, and nothing is lost.
     crate::settings::save(&dir, FILE, VERSION, &old).unwrap();
     let back = Inbox::open_with(Some(dir), TEST_KEY, "1.4.3", "github");
     let (state, _) = back.state(NOW);
     assert_eq!((state.items.len(), state.unread, state.card), (6, 5, None));
+    assert_eq!(state.settings.news_notice, None);
     assert!(back.waiting().is_empty() && back.notices_done().is_empty());
 }
 
@@ -1066,6 +1168,7 @@ fn the_ts_types_are_the_contracts() {
         report_id: None,
         asks: true,
         written: vec![InboxWritten { text: "W".into(), sent_ms: 3.0 }],
+        asks_notice: true,
     };
     let v = serde_json::to_value(&item).unwrap();
     assert_eq!(
@@ -1077,12 +1180,17 @@ fn the_ts_types_are_the_contracts() {
             "survey": { "question": "Q", "kind": "scale", "options": [ { "id": "1", "label": "1" } ],
                         "comment": false, "closesMs": null, "closed": false },
             "answer": { "options": ["1"], "comment": null, "sentMs": 2.0 },
-            "reportId": null, "asks": true, "written": [ { "text": "W", "sentMs": 3.0 } ]
+            "reportId": null, "asks": true, "written": [ { "text": "W", "sentMs": 3.0 } ],
+            "asksNotice": true
         })
     );
-    let settings: InboxSettings =
-        serde_json::from_str(r#"{"announcements":"important","windowsNotice":false}"#).unwrap();
-    assert_eq!(settings, InboxSettings { announcements: InboxAnnouncements::Important, windows_notice: false });
+    // As 1.4.2 wrote them: not asked yet.
+    let kept: InboxSettings = serde_json::from_str(r#"{"announcements":"important","windowsNotice":false}"#).unwrap();
+    assert_eq!(kept, settings(InboxAnnouncements::Important, false));
+    assert_eq!(
+        serde_json::to_value(news_notice(true)).unwrap(),
+        json!({ "announcements": "on", "windowsNotice": true, "newsNotice": true })
+    );
     assert_eq!(
         serde_json::to_value(InboxChanged {
             unread: 2,

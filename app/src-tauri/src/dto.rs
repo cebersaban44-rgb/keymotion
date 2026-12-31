@@ -1222,7 +1222,7 @@ pub struct BackgroundSettings {
     pub start_locked: bool,
 }
 
-/// Windows' own pages the app opens (the Store build).
+/// Windows' own pages the app opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "kebab-case")]
 #[ts(export)]
@@ -1235,6 +1235,8 @@ pub enum WindowsPage {
     InstalledApps,
     /// Microsoft Store: the window to rate Keymotion.
     StoreReview,
+    /// Settings › System › Notifications.
+    Notifications,
 }
 
 /// The tray menu's words and the background notice, in the UI language.

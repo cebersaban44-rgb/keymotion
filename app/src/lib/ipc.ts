@@ -4,7 +4,7 @@
 // uses stand-ins for the backend so the UI can be designed and tested
 // (`?mock=usb|bluetooth|bt-away|dongle|none`, `?mock=dongle&link=answering|silent|checking`, `?failSettings`, `?fw=`, `?clock=wait`, `?reset=`, `?failPart=`,
 // `?unsupported`, `?unsupported=receiver|receiver-named|bluetooth`, `?mock=newfw|old-8009`, `?mock=aa769&aa=…` (the AK980 PRO on 3.01),
-// `?mock=aa8802&aa=…` (the AK980 V2 PRO on 1.29), `?mock=listed&board=<id>` (any keyboard Keymotion knows: lib/mockBoard.ts), `?crash`, `mock-close-requested`, `?inbox=new|reply|empty`, `?inboxFail[=busy|closed|other|many|refused]`; lib/screen.ts, live.ts,
+// `?mock=aa8802&aa=…` (the AK980 V2 PRO on 1.29), `?mock=listed&board=<id>` (any keyboard Keymotion knows: lib/mockBoard.ts), `?crash`, `mock-close-requested`, `?inbox=new|reply|empty`, `?inboxFail[=busy|closed|other|many|refused]`, `?noticesOff`; lib/screen.ts, live.ts,
 // pomodoro.ts, calendar.ts, reminders.ts and gauges.ts have their own). Every mock branch is guarded
 // by `import.meta.env.DEV`, written out at the guard itself: Vite replaces
 // it with `false` in a production build, so the mock code and its switches
@@ -143,8 +143,8 @@ export const mockStore = () => new URLSearchParams(location.search).get("channel
 /** …with the GitHub copy installed beside it: `?channel=store&githubCopy=1`. */
 export const mockGithubCopy = () => mockStore() && new URLSearchParams(location.search).get("githubCopy") === "1";
 
-/** Windows' startup settings, or the Store's updates page or rating window
- *  (the Store build). */
+/** Windows' startup or notification settings, or the Store's updates page or
+ *  rating window (the Store build). */
 export async function openWindowsPage(page: WindowsPage): Promise<void> {
   if (import.meta.env.DEV && !inTauri) {
     console.info("would open", page);
@@ -1271,7 +1271,14 @@ export async function inboxWrite(id: string, text: string, lang: string): Promis
   return invoke<InboxState>("inbox_write", { id, text, lang });
 }
 
-/** Settings › Inbox: announcements and surveys, the Windows notification. */
+/** Windows shows no notifications from Keymotion: turned off for it or for
+ *  every app. Browser preview: `?noticesOff`. */
+export async function noticesBlocked(): Promise<boolean> {
+  if (import.meta.env.DEV && !inTauri) return new URLSearchParams(location.search).has("noticesOff");
+  return invoke<boolean>("notices_blocked");
+}
+
+/** Settings › Inbox: announcements and surveys, the Windows notifications. */
 export async function inboxSettings(settings: InboxSettings): Promise<InboxSettings> {
   if (import.meta.env.DEV && !inTauri) {
     mockInboxData().settings = { ...settings };
@@ -1320,7 +1327,7 @@ const mockInboxListeners = new Set<(change: InboxChanged) => void>();
 let mockInbox: { items: InboxItem[]; settings: InboxSettings } | null = null;
 
 function mockInboxMessage(m: Partial<InboxItem> & Pick<InboxItem, "id" | "kind" | "title" | "body" | "publishedMs">): InboxItem {
-  return { important: false, expiresMs: null, read: false, actions: [], survey: null, answer: null, reportId: null, asks: false, written: [], ...m };
+  return { important: false, expiresMs: null, read: false, actions: [], survey: null, answer: null, reportId: null, asks: false, written: [], asksNotice: false, ...m };
 }
 
 function mockInboxData() {
@@ -1411,7 +1418,7 @@ function mockInboxData() {
       }),
     );
   }
-  mockInbox = { items: q.get("inbox") === "empty" ? [] : items, settings: { announcements: "on", windowsNotice: true } };
+  mockInbox = { items: q.get("inbox") === "empty" ? [] : items, settings: { announcements: "on", windowsNotice: true, newsNotice: null } };
   if (later) {
     window.setTimeout(() => {
       const data = mockInboxData();
@@ -1442,7 +1449,8 @@ function mockInboxItem(id: string): InboxItem {
 
 function mockInboxState(): InboxState {
   const data = mockInboxData();
-  const items = data.items.filter((i) => settingsShow(i, data.settings));
+  const asks = (kind: string) => data.settings.newsNotice === null && ["news", "survey", "invite"].includes(kind);
+  const items = data.items.filter((i) => settingsShow(i, data.settings)).map((i) => ({ ...i, asksNotice: asks(i.kind) }));
   return structuredClone({ items, unread: items.filter((i) => !i.read).length, settings: data.settings, card: null, open: null });
 }
 

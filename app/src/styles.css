@@ -309,6 +309,21 @@ textarea:focus-visible {
   gap: 4px;
   padding: 14px 16px;
 }
+/* A setting that belongs to the row above: set in, with a line to it. */
+.row.row-sub {
+  margin-left: 26px;
+}
+.row.row-sub::before {
+  position: absolute;
+  top: -5px;
+  left: -15px;
+  width: 13px;
+  height: 37px;
+  border: solid var(--line-strong);
+  border-width: 0 0 1.5px 1.5px;
+  border-radius: 0 0 0 6px;
+  content: "";
+}
 .row-icon {
   display: flex;
   width: 20px;

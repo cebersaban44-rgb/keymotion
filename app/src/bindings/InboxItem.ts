@@ -28,4 +28,10 @@ asks: boolean,
 /**
  * What was written back to a reply, oldest first.
  */
-written: Array<InboxWritten>, };
+written: Array<InboxWritten>, 
+/**
+ * An announcement, while it isn't answered yet whether such messages
+ * come as Windows notifications too: the question goes with it, on its
+ * card and under it.
+ */
+asksNotice: boolean, };
