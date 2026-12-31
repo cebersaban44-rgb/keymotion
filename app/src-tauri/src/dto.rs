@@ -912,13 +912,15 @@ pub struct KeyboardInfo {
 }
 
 impl KeyboardInfo {
-    /// `device`: what the keyboard reported about itself, if anything.
+    /// [`Self::from_detected_as`] with nothing remembered.
+    #[cfg(test)]
     pub fn from_detected(k: &DetectedKeyboard, battery: Option<Battery>, device: Option<DeviceReport>) -> Self {
         Self::from_detected_as(k, battery, device, ReportedScreen::default())
     }
 
-    /// [`Self::from_detected`], its screen standing as it last said
-    /// (`remembered`) where it says nothing now.
+    /// `device`: what the keyboard reported about itself, if anything;
+    /// `remembered`: how it last said its screen stands, for when it says
+    /// nothing now.
     pub fn from_detected_as(
         k: &DetectedKeyboard,
         battery: Option<Battery>,

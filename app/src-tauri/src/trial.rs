@@ -204,7 +204,7 @@ impl Tried<'_> {
     }
 
     /// [`to_ask`]; about pictures nobody saw, the guide asks instead.
-    pub fn to_ask(&self) -> Vec<UnlockStep> {
+    pub fn to_ask(self) -> Vec<UnlockStep> {
         let mut ask = to_ask(self.model, self.mode, self.firmware, self.kept);
         ask.retain(|&step| step != UnlockStep::Screen || self.screen_seen());
         ask
