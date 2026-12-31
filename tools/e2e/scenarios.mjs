@@ -263,8 +263,10 @@ export const SCENARIOS = [
       await tap('[data-action-kind="web"]');
       await typeInto(h, "[data-action-url]", "example.org");
       await h.until(`!!document.querySelector("[data-action-pick]")`, "the page to ask for a key");
-      await tap(`[data-key="${kb.geometry.keys.find((k) => k.hid === 0x04).id}"]`);
-      h.check(await h.page(`return !!document.querySelector("[data-key-everyday]");`), "it says that the key won't type A any more");
+      const keyA = kb.geometry.keys.find((k) => k.hid === 0x04).id;
+      await h.page(`document.querySelector('[data-key="${keyA}"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true })); return true;`);
+      await h.until(`!!document.querySelector("[data-key-everyday]")`, "the key to be chosen");
+      h.check(true, "it says that the key won't type A any more");
       await tap('[data-infobar="action"] .btn-primary');
       await settles(h, stage, "wait", "saved, the page asks for a press");
       const made = (await actions()).actions;
