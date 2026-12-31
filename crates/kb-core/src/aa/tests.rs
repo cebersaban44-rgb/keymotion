@@ -2805,6 +2805,54 @@ fn levels_stop_where_the_keyboards_maker_stops() {
 }
 
 #[test]
+fn lights_of_one_color_get_no_color_of_the_app_s() {
+    // An NK87-BL (0C45:8016): its maker's driver offers no colour and sends
+    // back the white it read. An EWEADN X87 is sold in both kinds.
+    for (id, pid, one) in [
+        ("board-nk87-bl-aa", 0x8016, true),
+        ("board-eweadn-x87-aa", 0x8001, true),
+        ("board-eweadn-x87-aa", 0x80B2, false),
+    ] {
+        let usb = UsbIdentity { pid, release: 0x0100, ..Sim::usb() };
+        let sim = Sim::listed(id, usb);
+        let mut k = listed(&sim, id, usb);
+        k.read_all().unwrap();
+        let blue = EffectSettings { color: [0, 0, 0xFF], rainbow: false, brightness: 4, speed: 2, ..red_breath() };
+        k.apply_effect(&blue).unwrap();
+        let sent = sim.state().effect;
+        assert_eq!((sent[0], sent[9], sent[10]), (blue.mode, 4, 2), "{id} {pid:04X}");
+        let color: &[u8] = if one { &[0xFF, 0xFF, 0xFF] } else { &[0, 0, 0xFF] };
+        assert_eq!((&sent[1..4], sent[8]), (color, u8::from(one)), "{id} {pid:04X}");
+
+        // A backup that doesn't know its colour goes back all the same, and
+        // one the keyboard holds already is not written again.
+        let mut backup = k.snapshot().unwrap().clone();
+        backup.effect_color = None;
+        k.apply_effect(&EffectSettings { brightness: 1, ..blue }).unwrap();
+        let back = k.restore(&backup, None);
+        assert_eq!(back.is_ok(), one, "{id} {pid:04X}: {back:?}");
+        if one {
+            assert_eq!(sim.state().effect, sent);
+            assert!(!k.restore(&backup, None).unwrap().written.contains(&"effect"));
+        }
+    }
+}
+
+#[test]
+fn the_app_s_effect_is_recognised_as_saved_and_as_written() {
+    let usb = UsbIdentity { pid: 0x80A1, release: 0x0100, ..Sim::usb() };
+    let k = listed(&Sim::listed("board-x87pro-aa", usb), "board-x87pro-aa", usb);
+    let app = AaEffect::from_settings(&EffectSettings { brightness: 5, speed: 5, ..red_breath() }).unwrap();
+    let read = |level| AaEffect { brightness: level, speed: level, ..app }.with_color(effect::READBACK_QUIRK);
+    // 1.4.2 wrote the 5 as it is; the keyboard, or a backup, still holds it.
+    for level in [5, 4] {
+        let known = k.recognised(app, &read(level)).expect("the app's");
+        assert_eq!((known.brightness, known.color_part()), (level, app.color_part()));
+    }
+    assert_eq!(k.recognised(app, &read(3)), None);
+}
+
+#[test]
 fn a_brand_s_own_vendor_id_is_the_keyboard_s() {
     // An AIM MAG68 (38A6:2760): the device information may name the USB
     // device's vendor or SONiX, nothing else.

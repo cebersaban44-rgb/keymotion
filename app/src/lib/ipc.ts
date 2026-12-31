@@ -1616,9 +1616,18 @@ function mockMatches(p: MockProfile, part: ProfilePart, cur: MockCurrent): boole
 
 const PARTS: ProfilePart[] = ["lighting", "keymap", "macros", "screen"];
 
+/** The stand-in keyboard has no place for this part (profiles.rs `Lacks`). */
+function mockAbsent(p: MockProfile, part: ProfilePart): boolean {
+  const kb = mockKeyboards().find((k) => k.connection === "usb");
+  if (!kb || p[part] === null || part === "screen") return false;
+  return !kb.features.includes(part !== "lighting" ? part : p.lighting?.kind === "per-key" ? "per-key-rgb" : "lighting");
+}
+
 function mockInfo(p: MockProfile, builtIn: boolean, cur: MockCurrent, items: ScreenItem[]): ProfileInfo {
   const has = (part: ProfilePart) => p[part] !== null;
   const item = p.screen ? items.find((i) => i.id === p.screen?.id) : undefined;
+  const on = (part: ProfilePart) => mockMatches(p, part, cur);
+  const differ = PARTS.filter((part) => has(part) && !on(part) && !(part === "screen" && !item));
   return {
     id: p.id,
     name: builtIn ? "" : p.name,
@@ -1633,8 +1642,9 @@ function mockInfo(p: MockProfile, builtIn: boolean, cur: MockCurrent, items: Scr
     keymap: p.keymap ? p.keymap.base.length + p.keymap.fn.length : null,
     macros: p.macros ? p.macros.filter(Boolean).length : null,
     screen: p.screen ? { id: p.screen.id, name: item?.name ?? p.screen.name, inLibrary: !!item, pages: item?.pages ?? 0 } : null,
-    onKeyboard: PARTS.some(has) && PARTS.every((part) => mockMatches(p, part, cur)),
-    toWrite: PARTS.filter((part) => has(part) && !mockMatches(p, part, cur) && !(part === "screen" && !item)),
+    onKeyboard: PARTS.some((part) => has(part) && on(part)) && PARTS.every((part) => on(part) || mockAbsent(p, part)),
+    toWrite: differ.filter((part) => !mockAbsent(p, part)),
+    absent: differ.filter((part) => mockAbsent(p, part)),
     otherModel: false,
   };
 }
@@ -1743,6 +1753,7 @@ async function mockLoadProfilePart(modelId: string, id: string, part: ProfilePar
   if (!p) throw new Error("unknown profile");
   if (part === "screen") throw new Error("the screen part is uploaded from the library");
   if (mockMatches(p, part, await mockCurrent(modelId))) return "same";
+  if (mockAbsent(p, part)) return "absent";
   await mockDelay(part === "lighting" ? 400 : 700);
   if (new URLSearchParams(location.search).get("failPart") === part) {
     throw new Error(`profile part failed (${part}): another program is using the keyboard (signalrgb)`);
@@ -1974,6 +1985,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     hasSideLight: false,
     byChoice: b.byChoice,
     magnetic: b.magnetic || kb.magnetic,
+    oneColor: b.oneColor || kb.oneColor,
     screen,
     limits: { ...kb.limits, screen: { ...kb.limits.screen, maxFrames: screen ? Math.min(b.maxFrames, kb.limits.screen.maxFrames) : kb.limits.screen.maxFrames, provenFrames: 0 } },
     features,

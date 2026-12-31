@@ -18,7 +18,7 @@ import { useLive } from "../../lib/live";
 import { PALETTE, useLighting, type ColorMap } from "../../lib/lighting";
 import { profileName, profileOnKeyboard, useProfiles } from "../../lib/profiles";
 import { rgbCss, useReminders } from "../../lib/reminders";
-import { useApp } from "../../lib/store";
+import { useActiveKeyboard, useApp } from "../../lib/store";
 import { ICON_OF, when } from "../Reminders";
 import { useGifPage } from "../screen/common";
 import { Swatch, useClock, useInText } from "./Tile";
@@ -80,6 +80,8 @@ export function LightRow() {
   const applied = useLighting((s) => s.appliedEffect);
   const saved = useLighting((s) => s.savedPerKey);
   const now = useNow();
+  // Which one its lights have isn't known, and the app's colour isn't it.
+  const oneColor = !!useActiveKeyboard()?.oneColor;
   const info = useEffectInfo(saved ? null : (applied?.mode ?? null));
   const name = saved ? t("light.tab.perKey") : applied ? t(`fx.${applied.mode}` as MessageKey) : null;
   const level = saved ? saved.brightness : applied && applied.mode !== 0 ? applied.brightness : null;
@@ -91,7 +93,9 @@ export function LightRow() {
 
   let colorText: string | null = null;
   let swatches: ReactNode = null;
-  if (saved && design.length) {
+  if (oneColor) {
+    // The name and the level say it all.
+  } else if (saved && design.length) {
     swatches = (
       <span className="flex flex-wrap items-center gap-1.5" data-light-colors={design.length}>
         {design.slice(0, MAX_SWATCHES).map((hex) => (

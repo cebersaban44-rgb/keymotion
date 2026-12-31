@@ -2322,8 +2322,7 @@ impl Actor {
             .map(|(c, rainbow)| EffectColor { color: self.calibration.apply(c), color_mode: u8::from(rainbow) })
             .or_else(|| {
                 let saved = backup.snapshot.effect()?;
-                let app = self.app_effect().map(|e| self.aa_driver().map_or(e, |d| d.as_written(e)));
-                app.filter(|a| a.matches_readback(&saved)).map(|a| a.color_part())
+                self.aa_driver()?.recognised(self.app_effect()?, &saved).map(|a| a.color_part())
             });
         let app_effect = self.app_effect();
         let report = self.with_command(|d| d.restore(&backup.snapshot, color, app_effect, Some(file)))?;

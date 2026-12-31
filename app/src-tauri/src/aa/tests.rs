@@ -158,6 +158,30 @@ fn a_backup_takes_the_colour_the_app_knows() {
 }
 
 #[test]
+fn a_backup_knows_the_colour_of_a_level_the_keyboard_gets_no_more() {
+    // An X87Pro with the 5 that 1.4.2 wrote: its maker's driver, and
+    // Keymotion now, stop at 4.
+    let model = Sim::listed_model("board-x87pro-aa");
+    let usb = UsbIdentity { pid: 0x80A1, release: 0x0100, ..Sim::usb() };
+    let mut held = FACTORY_EFFECT;
+    (held[9], held[10]) = (5, 5);
+    let app = AaEffect::decode(&held).unwrap();
+    for level in [5, 4] {
+        let dir = TempDir::new("backup-level");
+        let sim = Sim::listed(&model.id, usb);
+        (held[9], held[10]) = (level, level);
+        sim.state().set_effect_by_another_tool(held);
+        let t = AaTarget { record_id: model.id.clone(), usb, data_dir: Some(dir.0.clone()) };
+        let mut d = AaDriver::new(AaPort::new(sim.command()), model, t).unwrap();
+        d.connect(Some(app));
+        let (_, b) = &backups_in(&dir.0)[0];
+        assert_eq!(b.snapshot.effect_color, Some(app.color_part().into()), "level {level}");
+        let read = b.snapshot.effect().unwrap();
+        assert_eq!(d.recognised(app, &read).map(|e| e.color_part()), Some(app.color_part()));
+    }
+}
+
+#[test]
 fn every_write_goes_through_the_arm() {
     let dir = TempDir::new("writes");
     let sim = Sim::ak980();

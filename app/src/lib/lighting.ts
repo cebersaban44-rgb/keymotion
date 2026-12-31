@@ -311,13 +311,16 @@ export function sameEffect(a: EffectRequest, b: EffectRequest): boolean {
 
 /**
  * Which lighting edits are not on the keyboard yet, or `null`. Edits that
- * end up equal to what is stored do not count.
+ * end up equal to what is stored do not count. `designs`: the keyboard
+ * keeps colours key by key; without them a design (another keyboard's, or
+ * from a version that offered them) is nothing to save here.
  */
 export function lightingUnsaved(
   s: Pick<LightingState, "draft" | "effect" | "appliedEffect" | "perKey" | "perKeyBrightness" | "savedPerKey">,
+  designs: boolean,
 ): LightingDraft {
   if (s.draft === "effect") return s.appliedEffect && sameEffect(s.effect, s.appliedEffect) ? null : "effect";
-  if (s.draft === "per-key") {
+  if (s.draft === "per-key" && designs) {
     const saved = s.savedPerKey;
     const same = saved
       ? saved.brightness === s.perKeyBrightness && sameColors(saved.colors, s.perKey)

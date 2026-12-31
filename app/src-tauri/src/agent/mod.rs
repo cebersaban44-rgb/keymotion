@@ -178,6 +178,8 @@ pub enum WriteError {
     Blocked(String),
     /// No keyboard on the USB cable.
     NoUsb,
+    /// The keyboard doesn't have what the profile's lighting is.
+    Lacks,
     /// The write failed: why.
     Failed(String),
 }
@@ -444,6 +446,10 @@ fn write_error(e: WriteError) -> AgentError {
                 .with_hint("The user can sort it out in Keymotion; do not retry until then.")
         }
         WriteError::NoUsb => needs_usb(),
+        WriteError::Lacks => AgentError::new(
+            ErrorCode::Unsupported,
+            "This keyboard doesn't have the kind of lighting this profile holds (colors key by key, say). Nothing was written.",
+        ),
         WriteError::Failed(why) => AgentError::new(ErrorCode::Internal, format!("The keyboard was not written: {why}")),
     }
 }
@@ -2001,6 +2007,9 @@ impl Host for AppHost {
         };
         let loaded = crate::profiles::load_part(profile, crate::profiles::ProfilePart::Lighting, &current, &mut writer)
             .map_err(WriteError::Failed)?;
+        if loaded == crate::profiles::PartLoaded::Absent {
+            return Err(WriteError::Lacks);
+        }
         let written = loaded == crate::profiles::PartLoaded::Written;
         if written {
             tracing::info!(profile = %profile.id, "an agent wrote a profile's lighting");
@@ -2381,6 +2390,7 @@ mod tests {
             macros: Vec::new(),
             screen: None,
             kept: Default::default(),
+            lacks: Default::default(),
         }
     }
 
@@ -2902,6 +2912,9 @@ mod tests {
         *lock(&fake.write_fails) = Some(WriteError::Blocked("another program is using the keyboard (x)".into()));
         let e = call(&core, "tests", profile("apply", Some("default"), true)).unwrap_err();
         assert_eq!(e.code, ErrorCode::WriteBlocked);
+        *lock(&fake.write_fails) = Some(WriteError::Lacks);
+        let e = call(&core, "tests", profile("apply", Some("default"), true)).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Unsupported);
         *lock(&fake.write_fails) = Some(WriteError::NoUsb);
         assert_eq!(
             call(&core, "tests", profile("apply", Some("default"), true)).unwrap_err().code,

@@ -53,6 +53,8 @@ pub struct AaLayout {
     may_lack: Vec<Section>,
     /// USB ids whose levels stop below the family's ([`Self::level_max`]).
     levels: Vec<(u16, u16, u8)>,
+    /// USB ids whose lights have one colour ([`Self::one_color`]).
+    one_color: Vec<(u16, u16)>,
 }
 
 impl AaLayout {
@@ -103,6 +105,7 @@ impl AaLayout {
                 .collect(),
         };
         let levels = model.modes.iter().filter_map(|m| Some((m.vid, m.pid, m.level_max?))).collect();
+        let one_color = model.modes.iter().filter(|m| m.one_color).map(|m| (m.vid, m.pid)).collect();
         Ok(Self {
             model: model.id.clone(),
             keys,
@@ -113,7 +116,14 @@ impl AaLayout {
             factory_base,
             may_lack,
             levels,
+            one_color,
         })
+    }
+
+    /// Whether the lights of the model's keyboard with these USB ids have
+    /// one colour.
+    pub fn one_color(&self, vid: u16, pid: u16) -> bool {
+        self.one_color.contains(&(vid, pid))
     }
 
     /// The highest brightness and speed to write on the model's keyboard

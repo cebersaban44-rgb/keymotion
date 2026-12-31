@@ -1293,10 +1293,30 @@ impl<P: OutputPort> AaKeyboard<P> {
     }
 
     /// `e` as it goes to this keyboard: brightness and speed no higher than
-    /// its maker's driver writes ([`AaLayout::level_max`]).
+    /// its maker's driver writes ([`AaLayout::level_max`]), and to lights of
+    /// one colour no colour of the app's. The maker's driver offers none
+    /// there and sends back what it read, which after any effect write is
+    /// [`effect::READBACK_QUIRK`].
     pub fn as_written(&self, e: AaEffect) -> AaEffect {
         let most = self.layout.level_max(self.usb.vid, self.usb.pid);
-        AaEffect { brightness: e.brightness.min(most), speed: e.speed.min(most), ..e }
+        let e = AaEffect { brightness: e.brightness.min(most), speed: e.speed.min(most), ..e };
+        if self.one_color() && !e.shows_per_key() {
+            return e.with_color(effect::READBACK_QUIRK);
+        }
+        e
+    }
+
+    fn one_color(&self) -> bool {
+        self.layout.one_color(self.usb.vid, self.usb.pid)
+    }
+
+    /// The effect the app has on record, `app`, as this keyboard holds it,
+    /// when `read` (what the keyboard, or a backup of it, reads) can be it:
+    /// as it is, or as it goes to this keyboard. An earlier version, or
+    /// another program, wrote the levels as they are.
+    pub fn recognised(&self, app: AaEffect, read: &AaEffect) -> Option<AaEffect> {
+        let written = self.as_written(app);
+        [app, written].into_iter().find(|e| e.matches_readback(read)).map(|e| e.with_color(written.color_part()))
     }
 
     /// Store an effect given in the keyboard's own values. **Writes flash.**
@@ -1674,8 +1694,14 @@ impl<P: OutputPort> AaKeyboard<P> {
             e.encode()?;
             return Ok(Some(e));
         }
-        let same = fresh.mode_known && fresh.effect.same_settings(&saved);
+        // The keyboard may hold it as it goes there now (levels it doesn't
+        // take, saved by an earlier version).
+        let holds = |e: &AaEffect| fresh.mode_known && fresh.effect.same_settings(e);
+        let same = holds(&saved) || holds(&self.as_written(saved));
         let e = match color {
+            // One colour: there is none to ask for, or to tell apart.
+            _ if self.one_color() && same => return Ok(None),
+            _ if self.one_color() => self.as_written(saved),
             Some(c) if same && (fresh.color() == Some(c) || !effect::shows_color(saved.mode)) => return Ok(None),
             Some(c) => saved.with_color(c),
             None if same => return Ok(None),
