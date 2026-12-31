@@ -234,7 +234,7 @@ mod tests {
         assert_eq!((v2.len(), differ), (aa.len(), vec![(8, 0x63, 0x64), (21, 0x64, 0x63)]));
 
         use InterfaceRole::{Command, Display, Standard};
-        use Protocol::{AjazzAa, SonixFf13};
+        use Protocol::AjazzAa;
         let mut cases = vec![(V2PRO_FF68, Some((AjazzAa, Command))), (V2PRO_FF67, Some((AjazzAa, Display)))];
         cases.extend(V2PRO_STANDARD.map(|d| (d, None)));
         for (desc, only) in cases {
