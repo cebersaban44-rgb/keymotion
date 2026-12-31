@@ -67,6 +67,8 @@ export default defineConfig({
         MarkdownContent: "./src/components/MarkdownContent.astro",
         SocialIcons: "./src/components/SocialIcons.astro",
       },
+      // The menu on the home page, for phones (src/routeData.ts).
+      routeMiddleware: "./src/routeData.ts",
       editLink: { baseUrl: `${REPO}/edit/develop/site/` },
       customCss: [
         "@fontsource-variable/bricolage-grotesque",
@@ -168,8 +170,9 @@ export default defineConfig({
           promote: ["index*", "help/keyboards", "keyboards/**", "help/faq", "guide/install", "about/privacy"],
           demote: ["developers/**", "about/code-signing", "about/terms"],
           exclude: ["developers/**"],
-          // The "Section titled …" anchor links add only noise.
-          customSelectors: { all: [".sl-anchor-link"] },
+          // The "Section titled …" anchor links and the phone's link under a
+          // picture add only noise.
+          customSelectors: { all: [".sl-anchor-link", ".km-shot-whole"] },
           customSets: [
             {
               label: "Keyboards and getting started",

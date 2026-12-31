@@ -68,6 +68,8 @@ With the 2.4 GHz receiver or Bluetooth, this page is locked.
 
 `<Screenshot name="…" alt="…" />` shows `src/assets/screens/<lang>/light/<name>.webp` in the light theme and `…/dark/<name>.webp` in the dark theme. The shots are taken by `tools/screenshots`: most from the real app (`capture.mjs`, which refuses every write to the keyboard's memory while it runs), the rest from the app's development build with a stand-in keyboard and sample data (`shoot.mjs`), so they can be retaken whenever the app changes. `capture-list.mjs` lists every shot and how it is taken. Shots are taken in English and in the dark theme only: pages in the other languages and the light theme show the same picture, unless a shot in that language or a light one exists. Until a shot exists, the page shows a labelled placeholder.
 
+On a phone a whole window would leave its words under 4 px, so the page shows one part of the shot and a link to the whole picture. The parts are in `src/shots.ts`; when a shot is taken again and its page changed, check its part too.
+
 ## Search engines and AI assistants
 
 - **Titles and descriptions.** Every page has a `description` in its front matter: one or two sentences that say what the page answers, with the keyboard's name where it fits. Search results and AI assistants show it.
