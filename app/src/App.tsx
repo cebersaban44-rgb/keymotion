@@ -32,7 +32,6 @@ import { useGuideFollow } from "./lib/aaGuide";
 import { isFamily } from "./lib/aaGuideRules";
 import { lacks } from "./lib/features";
 import { LackNote } from "./components/LackNote";
-import { looksLikeReceiver } from "./lib/newFirmware";
 import { useUnsupported } from "./lib/report";
 import { useUnsaved } from "./lib/unsaved";
 import { connectionKey, modelNames, tNow, useT, type MessageKey } from "./lib/i18n";
@@ -230,7 +229,7 @@ function useTray() {
   const unsupported = useUnsupported();
   const newFirmware = unsupported.newFirmware.length > 0;
   const otherKeyboard = unsupported.list.length > 0;
-  const receiverOnly = otherKeyboard && unsupported.list.every(looksLikeReceiver);
+  const receiverOnly = otherKeyboard && unsupported.list.every((k) => k.receiver);
   useEffect(() => {
     // Templates go as they are: the backend fills in {min}, {n}, ….
     setTrayTexts({
