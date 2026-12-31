@@ -89,23 +89,25 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
 
       <Plate kb={kb} layer={layer} catalog={catalog} onSelect={select} selected={selected} />
 
-      <div className="grid grid-cols-1 items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_340px]">
-        <Picker
-          layer={layer}
-          catalog={catalog}
-          keyGeo={selectedKey}
-          disabled={!loaded || closed}
-          support={kb.limits.keyActions}
-          // Measured on the AK980 PRO (Oturum B, Aşama 0b, 2026-12-12): the
-          // cable's keyboard report stops at 0x65, so F13–F24 reach Windows
-          // only over 2.4 GHz and Bluetooth.
-          wiredF13={kb.protocol === "sonix-ff13"}
-        />
-        <div className="flex flex-col gap-5 @4xl:sticky @4xl:top-4">
-          {!closed && <SelectedCard layer={layer} catalog={catalog} keyGeo={selectedKey} />}
-          {!closed && <LayerCard layer={layer} />}
+      {!closed && (
+        <div className="grid grid-cols-1 items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_340px]">
+          <Picker
+            layer={layer}
+            catalog={catalog}
+            keyGeo={selectedKey}
+            disabled={!loaded}
+            support={kb.limits.keyActions}
+            // Measured on the AK980 PRO (Oturum B, Aşama 0b, 2026-12-12): the
+            // cable's keyboard report stops at 0x65, so F13–F24 reach Windows
+            // only over 2.4 GHz and Bluetooth.
+            wiredF13={kb.protocol === "sonix-ff13"}
+          />
+          <div className="flex flex-col gap-5 @4xl:sticky @4xl:top-4">
+            <SelectedCard layer={layer} catalog={catalog} keyGeo={selectedKey} />
+            <LayerCard layer={layer} />
+          </div>
         </div>
-      </div>
+      )}
 
       <KeyTester />
 

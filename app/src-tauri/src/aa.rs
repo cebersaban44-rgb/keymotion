@@ -29,7 +29,7 @@ use crate::driver::Error;
 use crate::dto::{AaReadBack, AaStatus, ChargeState, DeviceReport, LiveLightsOff, ReadOnlyReason};
 use kb_core::aa::{
     AaEffect, AaError, AaKeyboard, AaLayout, AaMacroEntry, AaSnapshot, Binding, DeviceInfo, EffectColor, EffectRead,
-    Hex, OutputPort, RestoreReport, Section, UsbIdentity,
+    OutputPort, RestoreReport, Section, UsbIdentity,
 };
 use kb_core::keymap::LayerMap;
 use kb_devices::Model;
