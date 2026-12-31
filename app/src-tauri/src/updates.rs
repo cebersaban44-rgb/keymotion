@@ -508,6 +508,12 @@ impl AtSignIn {
         fresh_note(self.stored.restart.clone(), CURRENT, now_ms()).is_some()
     }
 
+    /// The app looks for new versions by itself, or not
+    /// ([`crate::messages::Inbox::set_looks_for_updates`]).
+    pub fn looks(&self) -> bool {
+        !crate::channel::store() && self.stored.mode() != UpdateMode::Off
+    }
+
     /// Where to ask for a new version; `None` when the app wouldn't ask now,
     /// or wouldn't tell ("by itself" installs while the app runs).
     pub fn question(&self) -> Option<String> {

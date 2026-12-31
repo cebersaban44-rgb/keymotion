@@ -156,7 +156,8 @@ pub fn before_start() -> bool {
             // A click on this copy's notification, or on one of the Store
             // copy's that Windows brought here: the Store copy opens it.
             let address = crate::updates::link(&args).and_then(|l| l.address());
-            let args: Vec<&str> = pass.into_iter().chain(address.as_deref()).collect();
+            let look = has(tray::ARG_LOOK).then_some(tray::ARG_LOOK);
+            let args: Vec<&str> = pass.into_iter().chain(look).chain(address.as_deref()).collect();
             let aumid = format!("{STORE_FAMILY}!{STORE_APP}");
             match kb_winsys::package::activate(&aumid, &args.join(" ")) {
                 Ok(pid) => {

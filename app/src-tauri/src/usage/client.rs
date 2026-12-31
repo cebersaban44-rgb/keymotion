@@ -2,6 +2,9 @@
 //! HTTP client: the system's proxy and certificates, nothing cached, and a
 //! `Keymotion/<version>` user agent (the Worker answers nothing else).
 
+use std::sync::OnceLock;
+use std::time::Duration;
+
 const STAGING: &str = "https://keymotion-api-staging.keymotion.workers.dev";
 const PRODUCTION: &str = "https://keymotion-api.keymotion.workers.dev";
 
@@ -57,7 +60,19 @@ pub fn get_up_to(path: &str, max: usize) -> Result<Reply, String> {
 }
 
 /// How long one request may take before it is given up.
-const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+const TIMEOUT: Duration = Duration::from_secs(20);
+/// Set once by a process that can't wait that long ([`give_up_after`]).
+static SHORTER: OnceLock<Duration> = OnceLock::new();
+
+/// Give up every request of this process after `limit`: the look at sign-in
+/// has a few seconds, and asks again instead (look.rs).
+pub fn give_up_after(limit: Duration) {
+    let _ = SHORTER.set(limit);
+}
+
+fn timeout() -> Duration {
+    SHORTER.get().copied().unwrap_or(TIMEOUT)
+}
 
 /// The most a reply may be, unless the caller says more ([`get_up_to`]: the
 /// inbox's message list).
@@ -110,12 +125,12 @@ mod sys {
             None => client.GetAsync(&uri).map_err(short)?,
         };
         // Windows waits a long time on a network that drops packets: the
-        // request is cancelled after TIMEOUT, so no window waits on it.
+        // request is cancelled after a time, so no window waits on it.
         let (done, ended) = std::sync::mpsc::channel::<()>();
         let fired = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (timer, flag) = (op.clone(), fired.clone());
         std::thread::spawn(move || {
-            if ended.recv_timeout(super::TIMEOUT) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            if ended.recv_timeout(super::timeout()) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
                 flag.store(true, std::sync::atomic::Ordering::SeqCst);
                 let _ = timer.Cancel();
             }

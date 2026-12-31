@@ -64,6 +64,10 @@ const TRAY_ID: &str = "main";
 /// Windows starts the app with this when it starts with Windows: the
 /// window stays hidden, only the tray icon shows.
 pub const ARG_HIDDEN: &str = "--hidden";
+/// Beside [`ARG_HIDDEN`]: Windows starts the app only to look for new
+/// messages (look.rs). The settings say so too; either is enough, so a
+/// settings file that was lost doesn't leave the app running.
+pub const ARG_LOOK: &str = "--look";
 /// keymotion-cli started the app for an agent (or `keymotion://background`
 /// did): the window stays hidden as with [`ARG_HIDDEN`], but this is not a
 /// start with Windows. A running app that gets it shows nothing.
@@ -143,13 +147,19 @@ fn plan(stored: Stored, entry: Entry, wanted: BackgroundSettings) -> (Stored, Op
     let look_changed = wanted.look_at_sign_in != now.look_at_sign_in;
     if look_changed {
         next.look = wanted.look_at_sign_in;
+    } else if !entry.there {
+        // Removed outside the app (uninstalled and installed again, a
+        // cleaning tool): both show off, and stay off.
+        next.look = false;
     }
     let made = wanted.start_with_windows || next.look;
     next.look_only = made && !wanted.start_with_windows;
     // Turned off in Task Manager, only the switch itself turns it on again,
     // not another setting changed beside it.
     let pressed = (wanted.start_with_windows && !wanted.start_turned_off) || (look_changed && next.look);
-    let change = if made && (!entry.there || (entry.off && pressed)) {
+    // What it is for changed: the entry says that too.
+    let other = !entry.off && next.look_only != stored.look_only;
+    let change = if made && (!entry.there || (entry.off && pressed) || other) {
         Some(true)
     } else if !made && entry.there {
         Some(false)
@@ -181,6 +191,35 @@ pub struct Background {
 /// The keyboard simulator does not touch starting with Windows.
 pub const ERR_START_SIMULATED: &str =
     "not with the keyboard simulator: starting with Windows belongs to the installed copy";
+
+/// Do what [`plan`] says, so that a step that fails leaves settings and
+/// Windows agreeing: an entry goes before the settings forget what it is
+/// for, and one that can't be made leaves the settings as they were.
+fn carry_out(
+    stored: Stored,
+    next: Stored,
+    change: Option<bool>,
+    save: impl Fn(Stored) -> Result<(), String>,
+    set_entry: impl Fn(bool) -> Result<(), String>,
+) -> Result<(), String> {
+    if change == Some(false) {
+        set_entry(false)?;
+    }
+    if next != stored {
+        save(next)?;
+    }
+    if change == Some(true) {
+        if let Err(e) = set_entry(true) {
+            if next != stored {
+                if let Err(e) = save(stored) {
+                    tracing::warn!("background settings not put back: {e}");
+                }
+            }
+            return Err(e);
+        }
+    }
+    Ok(())
+}
 
 impl Background {
     pub fn open(dir: Option<PathBuf>) -> Arc<Self> {
@@ -246,8 +285,9 @@ impl Background {
         self.stored().look_only
     }
 
-    /// Make Windows start this exe, hidden, when the user signs in, or not.
-    fn set_entry(&self, wanted: bool) -> Result<(), String> {
+    /// Make Windows start this exe, hidden, when the user signs in, or not;
+    /// `look_only`: only to look for new messages.
+    fn set_entry(&self, wanted: bool, look_only: bool) -> Result<(), String> {
         if crate::channel::store() {
             if wanted {
                 let state = kb_winsys::startup::task_enable(crate::channel::STARTUP_TASK)?;
@@ -260,7 +300,8 @@ impl Background {
         }
         if wanted {
             let exe = std::env::current_exe().map_err(|e| format!("program path unknown: {e}"))?;
-            kb_winsys::startup::set(RUN_NAME, &kb_winsys::startup::command_line(&exe, &[ARG_HIDDEN]))
+            let args: &[&str] = if look_only { &[ARG_HIDDEN, ARG_LOOK] } else { &[ARG_HIDDEN] };
+            kb_winsys::startup::set(RUN_NAME, &kb_winsys::startup::command_line(&exe, args))
         } else {
             kb_winsys::startup::remove(RUN_NAME)
         }
@@ -275,7 +316,7 @@ impl Background {
         if !crate::channel::store() || entry.there || entry.locked {
             return;
         }
-        match self.set_entry(true) {
+        match self.set_entry(true, self.only_looks()) {
             Ok(()) => {
                 tracing::info!(entry = ?self.entry(), "start with Windows taken over from the GitHub copy");
             }
@@ -293,13 +334,9 @@ impl Background {
             return Err(ERR_START_SIMULATED.into());
         }
         let (next, change) = plan(stored, entry, wanted);
-        if next != stored {
-            self.save(next)?;
-            tracing::info!(?next, "background settings");
-        }
-        if let Some(on) = change {
-            self.set_entry(on)?;
-            tracing::info!(on, look_only = next.look_only, "started by Windows at sign-in");
+        carry_out(stored, next, change, |s| self.save(s), |on| self.set_entry(on, next.look_only))?;
+        if next != stored || change.is_some() {
+            tracing::info!(?next, ?change, "background settings");
         }
         Ok(self.settings())
     }
@@ -1592,10 +1629,10 @@ mod tests {
         assert!(looks.look_only);
         // Start with Windows on: the same entry, and the look isn't needed.
         let (starts, change) = plan(looks, there, start(true, shown(looks, there)));
-        assert_eq!((page(starts, there), change, starts.look_only), ((true, false, false), None, false));
+        assert_eq!((page(starts, there), change, starts.look_only), ((true, false, false), Some(true), false));
         // Off again: the look is back, as the user left it.
         let (back, change) = plan(starts, there, start(false, shown(starts, there)));
-        assert_eq!((back, change), (looks, None));
+        assert_eq!((back, change), (looks, Some(true)), "the entry is told what it is for each time");
         let (gone, change) = plan(back, there, look(false, shown(back, there)));
         assert_eq!((gone, change), (first, Some(false)));
         // Never asked for: start with Windows off takes the entry away.
@@ -1612,6 +1649,18 @@ mod tests {
         }
         assert_eq!(plan(looks, off, look(true, shown(looks, off))), (looks, Some(true)));
         assert_eq!(plan(first, off, start(true, shown(first, off))), (first, Some(true)));
+        // The entry was removed outside the app: both show off, and changing
+        // something else, or turning the start on and off, brings no look back.
+        for stored in [looks, starts] {
+            let s = shown(stored, none);
+            assert_eq!(page(stored, none), (false, false, false));
+            let (next, change) = plan(stored, none, BackgroundSettings { close_to_tray: false, ..s });
+            assert_eq!((next, change), (Stored { close_to_tray: false, ..first }, None));
+            let (on, change) = plan(stored, none, start(true, s));
+            assert_eq!((on, change), (first, Some(true)));
+            assert_eq!(plan(on, there, start(false, shown(on, there))), (first, Some(false)));
+            assert_eq!(plan(stored, none, look(true, s)), (looks, Some(true)), "asked for again");
+        }
         // Only Windows' settings can change it (the Store's copy).
         for entry in [Entry { locked: true, ..none }, Entry { locked: true, ..there }] {
             let wanted = BackgroundSettings { close_to_tray: false, ..look(true, start(false, shown(first, entry))) };
@@ -1620,6 +1669,39 @@ mod tests {
         // 1.4.2's file, and what 1.4.2 reads of ours.
         assert_eq!(serde_json::from_str::<Stored>(r#"{"closeToTray":true}"#).unwrap(), first);
         assert_eq!(serde_json::to_value(looks).unwrap()["closeToTray"], serde_json::json!(true));
+    }
+
+    #[test]
+    fn a_step_that_fails_leaves_settings_and_windows_agreeing() {
+        let first = Stored::default();
+        let looks = Stored { look: true, look_only: true, ..first };
+        let run = |stored: Stored, next: Stored, change, save_fails: bool, entry_fails: bool| {
+            let done = Mutex::new(Vec::new());
+            let failed = |fails: bool| if fails { Err("no".to_string()) } else { Ok(()) };
+            let result = carry_out(
+                stored,
+                next,
+                change,
+                |s| {
+                    done.lock().unwrap().push(if s == next { "saved" } else { "put back" });
+                    failed(save_fails)
+                },
+                |on| {
+                    done.lock().unwrap().push(if on { "made" } else { "removed" });
+                    failed(entry_fails)
+                },
+            );
+            (result.is_ok(), done.into_inner().unwrap())
+        };
+        assert_eq!(run(first, looks, Some(true), false, false), (true, vec!["saved", "made"]));
+        assert_eq!(run(looks, first, Some(false), false, false), (true, vec!["removed", "saved"]));
+        // It can't be removed: the settings still say it only looks, so
+        // Windows doesn't start the app for good.
+        assert_eq!(run(looks, first, Some(false), false, true), (false, vec!["removed"]));
+        assert_eq!(run(first, looks, Some(true), false, true), (false, vec!["saved", "made", "put back"]));
+        assert_eq!(run(first, looks, Some(true), true, false), (false, vec!["saved"]));
+        // Turning the start on again after Task Manager: nothing to save.
+        assert_eq!(run(first, first, Some(true), false, true), (false, vec!["made"]));
     }
 
     #[test]

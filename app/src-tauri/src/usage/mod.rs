@@ -191,6 +191,12 @@ impl Usage {
         Self::with(dir, identity, consent::windows_region())
     }
 
+    /// As kept, nothing made; `None` without a kept identity ([`identity::kept`]).
+    pub fn open_kept(dir: &Path) -> Option<Self> {
+        let identity = identity::kept(dir)?;
+        Some(Self::with(Some(dir.to_path_buf()), identity, consent::windows_region()))
+    }
+
     fn with(dir: Option<PathBuf>, identity: Identity, region: Option<String>) -> Self {
         let consent = dir.as_deref().and_then(|d: &Path| crate::settings::load(d, CONSENT_FILE, VERSION));
         let state: Option<State> = dir.as_deref().and_then(|d: &Path| crate::settings::load(d, STATE_FILE, VERSION));
