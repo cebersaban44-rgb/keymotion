@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  guideKey,
   stepsOf,
   stepsFor,
   before,
@@ -671,4 +672,24 @@ test("its shared text speaks of no backup and no other step", () => {
   assert.match(text, /without a model file/);
   assert.match(text, /1\. Other programs closed: worked\.\n2\. Lighting effect: worked\.\n3\. Clock: not answered\./);
   assert.doesNotMatch(text, /[Bb]ackup|Macros|Key mapping/);
+});
+
+test("the guide asks for a key that every listed keyboard has", () => {
+  const list = JSON.parse(readFileSync(new URL("../crates/kb-devices/boards.json", import.meta.url), "utf8"));
+  const key = new Map(list.keys.map(([hid, , , id, label]) => [hid, { id, label }]));
+  const asked = { perKey: new Set(), keymap: new Set() };
+  for (const b of list.boards) {
+    const keys = list.layouts[b.layout].map(([hid]) => key.get(hid));
+    for (const step of ["perKey", "keymap"]) {
+      const said = guideKey(step, keys);
+      asked[step].add(said);
+      const usual = step === "perKey" ? "esc" : "f12";
+      if (said === null) assert.ok(keys.some((k) => k.id === usual), `${b.id}: ${step}`);
+      else assert.ok(keys.some((k) => k.id === said || k.label === said), `${b.id}: ${step} asks for ${said}`);
+    }
+  }
+  assert.deepEqual([...asked.keymap].sort(), ["Backspace", "caps", null].sort());
+  assert.ok(asked.perKey.size >= 2);
+  assert.equal(guideKey("effect", []), null);
+  assert.equal(guideKey("perKey", undefined), null);
 });
