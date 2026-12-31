@@ -6279,8 +6279,8 @@ Used by:
   tauri-runtime 2.13.1
   tauri-utils 2.11.1
   tauri 2.13.1
-  thiserror-impl 2.0.24
-  thiserror 2.0.24
+  thiserror-impl 2.0.27
+  thiserror 2.0.27
   time-core 0.1.9
   time-macros 0.2.32
   time 0.3.55
