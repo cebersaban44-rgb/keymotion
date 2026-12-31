@@ -56,7 +56,8 @@ export const followOnKeys = (): (() => void) =>
 // (a reminder's wave comes now and then), `=agent` (an agent's light on every
 // key), `=few` (a meeting's key over the music), `=timer`, `=missed`,
 // `=preview`, `=game` (a game wants quiet), `=none`. The music's and the
-// gauges' switches change it.
+// gauges' switches change it; without `keys` they and the focus timer are all
+// there is.
 const MOCK_ORDER: LightLayer[] = [...DEFAULT_ORDER];
 const MOCK_START = Date.now();
 
@@ -71,10 +72,14 @@ function mockStart() {
   if (mock.started) return;
   mock.started = true;
   const p = new URLSearchParams(location.search).get("keys");
-  if (p === "none" || p === null) return;
+  if (p === "none") return;
+  if (p === null) {
+    void mockSwitches(false);
+    return;
+  }
   const extra: Record<string, LightLayer> = { agent: "agent", few: "reminders", timer: "timer" };
   mock.on = new Set<LightLayer>([...(extra[p] ? [extra[p]] : []), "music", "gauges"]);
-  void mockSwitches();
+  void mockSwitches(true);
   if (p !== "nudge") return;
   window.setInterval(() => {
     mock.on.add("nudges");
@@ -86,9 +91,9 @@ function mockStart() {
   }, 9000);
 }
 
-/** Both features start on, and their lights follow their switches. */
-async function mockSwitches() {
-  const [{ useMusic }, { useGauges }] = await Promise.all([import("./music"), import("./gauges")]);
+/** The lights follow the features' switches; `start`: both features begin on. */
+async function mockSwitches(start: boolean) {
+  const [{ useMusic }, { useGauges }, { usePomodoro }] = await Promise.all([import("./music"), import("./gauges"), import("./pomodoro")]);
   const follow = (light: LightLayer, on: boolean | undefined) => {
     if (on === undefined || mock.on.has(light) === on) return;
     if (on) mock.on.add(light);
@@ -97,8 +102,12 @@ async function mockSwitches() {
   };
   await useMusic.getState().load();
   await useGauges.getState().load();
-  await useMusic.getState().configure({ enabled: true });
-  await useGauges.getState().configure({ enabled: true });
+  if (start) {
+    await useMusic.getState().configure({ enabled: true });
+    await useGauges.getState().configure({ enabled: true });
+  } else {
+    usePomodoro.subscribe((s) => follow("timer", s.state ? s.state.status !== "idle" && s.state.settings.lights : undefined));
+  }
   useMusic.subscribe((s) => follow("music", s.state?.settings.enabled));
   useGauges.subscribe((s) => follow("gauges", s.state?.settings.enabled));
 }
