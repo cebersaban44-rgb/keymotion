@@ -178,6 +178,14 @@ export const CAPTURES = [
       await fitHeight(page);
     },
   },
+  ...["aula-f75-max", "ajazz-ak820-pro", "epomaker-he80"].map((id) => ({
+    name: `overview-${id}`,
+    pages: [],
+    state: "Overview of a keyboard of each brand in use, drawn from its maker's driver: a reminder, a calendar and a saved effect.",
+    source: "mock",
+    mock: "listed",
+    page: "overview",
+  })),
   {
     name: "on-the-keyboard-now",
     pages: ["guide/on-the-keyboard-now"],
