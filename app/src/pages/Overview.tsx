@@ -27,6 +27,7 @@ import { connectionKey, listOf, modelTitle, percent, useAgo, useT } from "../lib
 import { useMirror } from "../lib/mirror";
 import { InfoBar, Rows } from "../components/controls";
 import { DARK_UNTIL_PRESSED, useLighting } from "../lib/lighting";
+import { CASE, MAX_KEY } from "../lib/keyScale";
 import { isAk980 } from "../lib/panel";
 import { useApp } from "../lib/store";
 import { connectionSummary } from "./Connection";
@@ -147,6 +148,10 @@ function useLightOnPress(): boolean {
   return !saved && !!applied && DARK_UNTIL_PRESSED.has(applied.mode) && applied.brightness > 0;
 }
 
+/** How wide the keyboard's part of the page is: its drawing at its largest,
+ *  and never too narrow for the lines around it. */
+const across = (g: GeometryInfo | null) => (g ? Math.max(640, Math.round((g.width + 2 * CASE) * MAX_KEY)) : undefined);
+
 /** The keyboard has a screen or a knob, but nothing says where: said, so its
  *  owner doesn't take them for unknown. */
 function NotDrawn({ kb, geometry }: { kb: KeyboardInfo; geometry: GeometryInfo }) {
@@ -212,9 +217,10 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
       <h1 className="page-title mb-5">{t("nav.overview")}</h1>
 
       {/* The glass strip, then the keyboard as it is lit right now: the
-          whole width, so the keys' letters and numbers stay readable. The
-          strip's screen and the drawing start at the same left edge. */}
-      <section className="dev" data-overview-keyboard>
+          whole width as far as the keys grow, so their letters and numbers
+          stay readable. The strip and the lines around the drawing are as
+          wide as the drawing. */}
+      <section className="dev mx-auto w-full" style={{ maxWidth: across(kb.geometry) }} data-overview-keyboard>
         {kb.screen && isAk980(kb.modelId) && <GlassStrip knob={kb.hasKnob} />}
         <div className="dev-caption">
           <span className="text-[14px] font-semibold text-ink">{modelTitle(t, kb.modelId, kb.modelName)}</span>

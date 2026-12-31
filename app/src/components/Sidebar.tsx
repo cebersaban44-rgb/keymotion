@@ -1,5 +1,5 @@
 // The navigation pane (Windows Settings' pane): at the top the connected
-// keyboard, like the account block in Windows Settings (the app's logo, "Connected
+// keyboard, like the account block in Windows Settings (its drawing, "Connected
 // keyboard", its name and how it is connected), who lights its keys now; a
 // search box that narrows the list; the pages in groups; the inbox with its unread count and
 // Settings at the bottom. Below 1200 px the pane shrinks to its icons.
@@ -41,6 +41,7 @@ import { useUnsupported } from "../lib/report";
 import { useActiveKeyboard, useApp, useNarrowWindow, type PageId } from "../lib/store";
 import { useUnsaved } from "../lib/unsaved";
 import { useUpdates } from "../lib/updates";
+import { KeyboardThumb } from "./KeyboardThumb";
 import { NowChip } from "./nowkeys/NowChip";
 import { NowPanel } from "./nowkeys/NowPanel";
 import { UpdateCard } from "./Updates";
@@ -308,13 +309,20 @@ export function Sidebar() {
         onBlur={hideTip}
         data-device-status={kb ? kb.connection : newFirmware ? "new-firmware" : other ? "unsupported" : "none"}
       >
-        <img
-          src="/app-icon.svg"
-          alt=""
-          className={`shrink-0 rounded-[10px] shadow-[0_0_0_1px_var(--line-strong)] ${collapsed ? "h-9 w-9" : "h-11 w-11"} ${
-            kb ? "" : "opacity-50 grayscale"
-          }`}
-        />
+        {kb?.geometry ? (
+          <span className={`kb-tile ${collapsed ? "h-8 w-12" : "h-11 w-[68px]"}`} data-device-picture="keyboard">
+            <KeyboardThumb geometry={kb.geometry} width={collapsed ? 44 : 64} height={collapsed ? 28 : 40} />
+          </span>
+        ) : (
+          <img
+            src="/app-icon.svg"
+            alt=""
+            data-device-picture="logo"
+            className={`shrink-0 rounded-[10px] shadow-[0_0_0_1px_var(--line-strong)] ${collapsed ? "h-9 w-9" : "h-11 w-11"} ${
+              kb ? "" : "opacity-50 grayscale"
+            }`}
+          />
+        )}
         {!collapsed && (
           <div className="flex min-w-0 flex-col" aria-hidden>
             {kb && (

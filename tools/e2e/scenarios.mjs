@@ -232,6 +232,9 @@ export const SCENARIOS = [
       h.check(red.color[1] < 90 && red.color[2] < 90, `Esc is painted red (${red.color.join(", ")})`);
       h.check(red.width > 40 && red.width <= 48, `its key is no wider than 48 px (${red.width})`);
 
+      // The menu shows the keyboard where the logo is without one.
+      h.check(await h.page(`return document.querySelector("aside [data-device-picture]").dataset.devicePicture === "keyboard" && document.querySelector("aside [data-device-picture] canvas").getContext("2d").getImageData(9, 9, 1, 1).data[3] === 255;`), "the menu shows the keyboard, small");
+
       // Per-key colour: a key takes the colour chosen, the others stay unlit.
       await h.click('[data-nav="lighting"]');
       await h.until(`document.querySelectorAll('main [role="tab"]').length > 1`, "the Lighting page");

@@ -56,6 +56,8 @@
   --kb-ring: #f4f1ea;
   --kb-focus: #ff9a55;
   --kb-blocked: #ff99a4;
+  /* What the small one in the menu stands on. */
+  --kb-tile: radial-gradient(120% 130% at 50% 0, #3c3f45, #26272b 75%);
   --shadow: none;
   --shadow-flyout: 0 8px 16px rgb(0 0 0 / 0.26);
   --shadow-dialog: 0 32px 64px rgb(0 0 0 / 0.37), 0 2px 21px rgb(0 0 0 / 0.22);
@@ -91,6 +93,7 @@
   --focus: rgb(0 0 0 / 0.9);
   --plate: #1d1e21;
   --kb-cap: #2a2d32;
+  --kb-tile: radial-gradient(120% 130% at 50% 0, #fff, #e6e7ea 75%);
   --shadow: none;
   --shadow-flyout: 0 8px 16px rgb(0 0 0 / 0.14);
   --shadow-dialog: 0 32px 64px rgb(0 0 0 / 0.19), 0 2px 21px rgb(0 0 0 / 0.15);
@@ -1367,6 +1370,16 @@ select option {
   inset: 19%;
   border-radius: 50%;
   background: conic-gradient(from -63deg, #eceef1, #a9aeb6 16%, #eef0f2 31%, #9ea4ac 49%, #e4e6ea 66%, #aeb3ba 83%, #eceef1);
+}
+
+/* The whole keyboard at a few pixels a key (KeyboardThumb), in the menu. */
+.kb-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--kb-tile);
+  box-shadow: 0 0 0 1px var(--line-strong);
 }
 
 /* ------------------------------------------------------------------

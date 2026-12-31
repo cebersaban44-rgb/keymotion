@@ -8,7 +8,8 @@
 
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyGeo } from "../bindings/KeyGeo";
-import { capOf, keyRole, SHADE, WELL, type Rgb } from "./keyColor";
+import { capOf, CAPS, keyRole, over, SHADE, WELL, type Rgb } from "./keyColor";
+import { CASE } from "./keyScale";
 
 /** How far the canvas reaches past the keys, in keys. */
 export const REACH = 0.3;
@@ -250,6 +251,49 @@ export function paint(c: Ctx, g: GeometryInfo, p: Plan, u: number, faces: ArrayL
     fillRound(c, [x, down?.has(g.keys[i]!.led) ? y + p.sink : y, w, h], p.round * 0.85);
   });
   c.drawImage(p.shade, 0, 0);
+}
+
+/**
+ * The whole keyboard at a few pixels a key, for the menu: its case, its keys
+ * in their three tones, its screen and knob, with the lights off. `u`: a
+ * key's width in device pixels.
+ */
+export function paintSmall(c: Ctx, g: GeometryInfo, u: number) {
+  const [w, h] = [(g.width + 2 * CASE) * u, (g.height + 2 * CASE) * u];
+  const line = Math.max(1, u * 0.12);
+  const body = c.createLinearGradient(0, 0, 0, h);
+  body.addColorStop(0, "#4a4e55");
+  body.addColorStop(0.2, "#33363b");
+  body.addColorStop(1, "#26282c");
+  c.fillStyle = body;
+  fillRound(c, [0, 0, w, h], u * 0.6);
+  c.strokeStyle = "rgb(255 255 255 / 0.16)";
+  c.lineWidth = line;
+  c.beginPath();
+  c.roundRect(line / 2, line / 2, w - line, h - line, u * 0.55);
+  c.stroke();
+  c.save();
+  c.translate(CASE * u, CASE * u);
+  c.scale(u, u);
+  c.fillStyle = css(WELL);
+  c.fill(wellPath(g));
+  for (const k of g.keys) {
+    // Lighter than on the large drawing: this small, a gap takes half of
+    // each cap's light away.
+    c.fillStyle = css(over(CAPS[keyRole(k.hid)], 0.36));
+    fillRound(c, [k.x + 0.08, k.y + 0.09, k.w - 0.16, k.h - 0.18], 0.14);
+  }
+  if (g.screen) {
+    c.fillStyle = "#050607";
+    fillRound(c, [g.screen.x, g.screen.y, g.screen.w, g.screen.h], 0.13);
+  }
+  if (g.knob) {
+    c.fillStyle = "#c9cdd3";
+    c.beginPath();
+    c.arc(g.knob.x + g.knob.d / 2, g.knob.y + g.knob.d / 2, g.knob.d * 0.38, 0, 2 * Math.PI);
+    c.fill();
+  }
+  c.restore();
 }
 
 /** What the keys show: three bytes a key, in the order of the drawing. */
