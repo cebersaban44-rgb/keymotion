@@ -268,6 +268,40 @@ export const SCENARIOS = [
       // still asked about before the first save.
       h.check(kb.trial?.standing === "new-firmware" && !kb.trial.proven.includes("keymap"), "its keys are still to be tried on 3.01");
       h.check(await h.page(`return !document.querySelector("[data-trial-card]");`), "no card asks for a test on the Overview");
+
+      // Keys that do something on this computer. The simulator opens nothing
+      // and listens to no real keyboard; a press comes from here.
+      const actions = () => h.invoke("actions_state");
+      const press = (slot) => h.invoke("sim_action_press", { slot });
+      const raw = () => h.invoke("sim_raw_reports");
+      h.check((await raw()).length === 0, `Windows gives the app no raw reports, the keyboard's least of all (${JSON.stringify(await raw())})`);
+      h.check((await actions()).listening === "off", "with no action nothing listens");
+      const site = await h.invoke("actions_save", { slot: null, name: "Example", job: { kind: "web", url: "example.com" } });
+      let state = await actions();
+      h.check(state.actions[0]?.usage === 0x1d0 + site && state.actions[0].job.url === "https://example.com" && state.listening === "on", `a key can open a site (${JSON.stringify(state.actions[0])})`);
+      h.check((await press(site)) === "unknown", "a code no key was given here is another computer's");
+      const timer = await h.invoke("actions_save", { slot: null, name: "Timer", job: { kind: "focus" } });
+      const ledOf = (hid) => kb.geometry.keys.find((k) => k.hid === hid).led;
+      const before = await h.invoke("keymap_state", { recordId: kb.recordId });
+      const codes = [[0x04, site], [0x05, timer]].map(([hid, slot]) => ({ led: ledOf(hid), action: { kind: "media", usage: 0x1d0 + slot } }));
+      const keep = before.base.assignments.filter((a) => !codes.some((c) => c.led === a.led));
+      const set = (assignments, base) => h.invoke("apply_keymap", { layer: "base", assignments, base, skipKeyCheck: true });
+      // The question the app asks before the first write to this firmware.
+      await h.invoke("confirm_firmware", { firmware: kb.firmware });
+      const written = await set([...keep, ...codes], before.source);
+      h.check((await press(site)) === "ran" && (await press(site)) === "too-soon", "a press runs it, a second one right after does not");
+      h.check((await press((site + 5) % 32)) === "unknown", "a code without an action does nothing");
+      const script = await h.invoke("actions_save", { slot: null, name: "x", job: { kind: "path", path: "C:\\x.bat", folder: false } }).then(() => "", String);
+      h.check(/action file type: \.bat/.test(script), `a script is refused (${script})`);
+      h.check((await press(timer)) === "ran" && (await h.invoke("pomodoro_state")).status === "running", "a key starts the focus timer");
+      await h.invoke("pomodoro_control", { action: "stop" });
+      await h.invoke("actions_set_on", { slot: site, on: false });
+      h.check((await press(site)) === "off", "one that is off does nothing");
+      await set(before.base.assignments, written.source);
+      await h.invoke("actions_remove", { slot: site });
+      await h.invoke("actions_remove", { slot: timer });
+      state = await actions();
+      h.check(state.actions.length === 0 && state.listening === "off", "and with the last one gone nothing listens again");
       const st = await h.invoke("usage_status");
       h.check(st.prompt === "ask" || st.prompt === "card", `usage data asks first or shows its card (prompt ${st.prompt}, region ${st.region})`);
       h.check(st.allowed === false, "nothing is counted before the user answers");
@@ -395,6 +429,7 @@ export const SCENARIOS = [
       h.check(/Win \+ L/.test(drawn.label ?? "") && drawn.icon, `the drawing names it and shows its icon (${drawn.label})`);
       await tap('[role="radiogroup"] [data-value="keys"]');
       await tap('button[title="A"]');
+
     },
   },
   {

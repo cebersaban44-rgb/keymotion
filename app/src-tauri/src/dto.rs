@@ -1494,6 +1494,30 @@ pub struct TrayTexts {
     #[serde(default)]
     #[ts(optional)]
     pub inbox: Option<String>,
+    /// A key's action could not open what it is for: the notification's
+    /// title (`{name}`), and its line when it is not there any more.
+    #[serde(default = "default_action_missing_title")]
+    pub action_missing_title: String,
+    #[serde(default = "default_action_missing_body")]
+    pub action_missing_body: String,
+    /// A key with an action was pressed too often and rests. `{key}`.
+    #[serde(default = "default_action_fast_title")]
+    pub action_fast_title: String,
+    #[serde(default = "default_action_fast_body")]
+    pub action_fast_body: String,
+}
+
+fn default_action_missing_title() -> String {
+    "Couldn't open {name}".into()
+}
+fn default_action_missing_body() -> String {
+    "It may have been moved or deleted. Choose it again on the Key mapping page.".into()
+}
+fn default_action_fast_title() -> String {
+    "{key} is paused for 10 seconds".into()
+}
+fn default_action_fast_body() -> String {
+    "It was pressed too often; the key may be stuck.".into()
 }
 
 fn default_battery_low_title() -> String {
@@ -1581,6 +1605,10 @@ impl Default for TrayTexts {
             unread_tooltip: default_unread_tooltip(),
             model_names: Default::default(),
             inbox: None,
+            action_missing_title: default_action_missing_title(),
+            action_missing_body: default_action_missing_body(),
+            action_fast_title: default_action_fast_title(),
+            action_fast_body: default_action_fast_body(),
         }
     }
 }
