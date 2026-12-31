@@ -50,7 +50,8 @@ import { inlineError, type InlineError } from "../lib/errors";
 import { ErrorText } from "../components/ErrorText";
 import { clockTime, intlTag, useT, type MessageKey, type Translate } from "../lib/i18n";
 import { colorNameKey } from "../lib/keyColor";
-import { useApp } from "../lib/store";
+import { hasFRow } from "../lib/keyRows";
+import { useActiveKeyboard, useApp } from "../lib/store";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
 import { CoveredNote } from "../components/nowkeys/PageNotes";
 
@@ -887,6 +888,7 @@ function Extras({
   onError: (error: InlineError) => void;
 }) {
   const t = useT();
+  const fRow = hasFRow(useActiveKeyboard()?.geometry);
   const [open, setOpen] = useState<string | null>(null);
   const toggle = (id: string) => () => setOpen((o) => (o === id ? null : id));
   const extra = (id: string, title: MessageKey, on: boolean | null, setOn: ((v: boolean) => void) | null, body: ReactNode) => (
@@ -903,7 +905,7 @@ function Extras({
           </span>
           <span className="row-text">
             <span className="row-title">{t(title)}</span>
-            <span className="row-desc">{t(`${title}.desc` as MessageKey)}</span>
+            <span className="row-desc">{t(title === "ag.x.helper" && !fRow ? "ag.x.helper.desc.noF" : (`${title}.desc` as MessageKey))}</span>
           </span>
           {on !== null && setOn && (
             <span className="row-end">
@@ -968,12 +970,13 @@ function Extras({
         <>
           <Field label={t("ag.x.progress.keys")}>
             <select
-              value={s.progress.keys}
+              value={fRow ? s.progress.keys : "numbers"}
+              disabled={!fRow}
               aria-label={t("ag.x.progress.keys")}
               onChange={(e) => set({ progress: { ...s.progress, keys: e.target.value as AgentSettings["progress"]["keys"] } })}
               className="h-8 w-[160px] rounded-md border border-line bg-bg-raise px-2.5 text-[13px]"
             >
-              <option value="fRow">{t("ag.x.progress.fRow")}</option>
+              {fRow && <option value="fRow">{t("ag.x.progress.fRow")}</option>}
               <option value="numbers">{t("ag.x.progress.numbers")}</option>
             </select>
           </Field>

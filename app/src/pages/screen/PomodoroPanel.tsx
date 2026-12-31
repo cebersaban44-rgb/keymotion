@@ -61,7 +61,7 @@ import {
 import { TRY_MS, fromHex, keyPositions, lightColors, tryColors, viewOf } from "../../lib/pomodoroLights";
 import { useScreenLimits } from "../../lib/screen";
 import { uploadSeconds } from "../../lib/screenImport";
-import { FramePlayer, Hint, fmtSeconds, loadFrames, pickThumb, useItemName } from "./common";
+import { CardSample, FramePlayer, Hint, fmtSeconds, loadFrames, pickThumb, useItemName } from "./common";
 import { DontSend, SendNow } from "./LivePanel";
 
 const MOTIONS: { id: PomodoroMotion; label: MessageKey; icon: LucideIcon }[] = [
@@ -473,7 +473,9 @@ function ScreenSettings({ s, set }: { s: PomodoroState; set: (patch: Partial<Pom
   if (!live) return null;
   return (
     <>
-      <CardStrip settings={s.settings} own={live.own} />
+      <CardSample>
+        <CardStrip settings={s.settings} own={live.own} />
+      </CardSample>
       {live.enabled ? (
         <CostLine s={s} />
       ) : (
