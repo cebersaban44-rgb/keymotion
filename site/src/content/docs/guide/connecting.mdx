@@ -25,7 +25,7 @@ USB is the middle position. Keymotion can't move the switch for you: the switch 
 <Steps>
 
 1. Plug the USB-C cable into the keyboard and into your computer.
-2. Set the keyboard's connection switch to USB. On the AK980 PRO, that is the middle position of the switch on the back.
+2. Set the keyboard's connection switch to USB. On the AK980 PRO, that is the middle position of the switch on the back; on other keyboards the order can be different. A keyboard without a switch changes to the cable with Fn and another key: its manual says which.
 3. Wait a moment. Keymotion looks for the keyboard every two seconds and finds it by itself. The top of the sidebar then shows your keyboard's name, such as **AJAZZ AK980 PRO**, and **USB cable**.
 
 </Steps>
@@ -33,8 +33,24 @@ USB is the middle position. Keymotion can't move the switch for you: the switch 
 Keymotion notices when you plug the keyboard in, unplug it or move the switch, so you don't need to restart the app.
 
 <Aside type="tip" title="The cable alone isn't enough">
-Settings need both: the cable plugged in, and the switch in the middle. If the settings pages stay locked while the cable is in, check the switch first.
+Settings need both: the cable plugged in, and the switch on USB. If the settings pages stay locked while the cable is in, check the switch first.
 </Aside>
+
+### The cable is in, but the keyboard doesn't show up
+
+Until the keyboard shows up, Keymotion keeps the two steps on screen: connect the cable, then set the switch to USB. If nothing changes, click **I connected it, nothing changed**. Keymotion can't see what the reason is, so it shows the three likely ones:
+
+- **The switch isn't on USB.** On 2.4G or BT the cable only charges the keyboard, and Windows doesn't see it.
+- **The cable only charges.** Some cables carry no data. The one from the keyboard's box is the safest.
+- **The USB port.** Plug the cable straight into another port on the computer, not into a hub.
+
+If the keyboard still doesn't show up, **Still nothing, send details** opens the report window. It asks for your keyboard's model, which is on the box or under the keyboard: without it, the details don't tell which keyboard you have.
+
+### Only the receiver is plugged in
+
+A 2.4 GHz receiver is a device of its own, and many brands use the same one, so it hardly ever says which keyboard it belongs to. With only the receiver plugged in, Keymotion says **The receiver is plugged in. Now connect the keyboard's cable** and shows the same steps. When the keyboard shows up, its page opens by itself and says **Keyboard found** with its name. The receiver can stay plugged in.
+
+The AK980 PRO's own receiver is different: Keymotion knows it, and some things work over it.
 
 ## Connect with the 2.4 GHz receiver
 
