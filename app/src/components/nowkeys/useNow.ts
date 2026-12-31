@@ -19,6 +19,7 @@ import { useNowPanel } from "../../lib/nowPanel";
 import { useMusic } from "../../lib/music";
 import { fmtClock, remainingNow, usePomodoro } from "../../lib/pomodoro";
 import { useReminders } from "../../lib/reminders";
+import { useUnknownOnCable } from "../../lib/report";
 import { useActiveKeyboard, useApp, type PageId } from "../../lib/store";
 import { LIGHTS, useLightSwitches } from "./lights";
 
@@ -26,11 +27,13 @@ import { LIGHTS, useLightSwitches } from "./lights";
 export const useMusicKeepsKeys = () => useMusic((s) => !!s.state && s.state.settings.silence !== "saved");
 
 /** Why no light of a feature can show on this keyboard now. */
-export type Away = "none" | "cable" | "lacks" | "locked" | null;
+export type Away = "none" | "unknown" | "cable" | "lacks" | "locked" | null;
 
 export function useAway(): Away {
   const kb = useActiveKeyboard();
-  if (!kb) return "none";
+  // One Keymotion can't drive yet is plugged in all the same.
+  const unknown = useUnknownOnCable();
+  if (!kb) return unknown ? "unknown" : "none";
   if (kb.connection !== "usb") return "cable";
   if (!kb.hasCommandChannel) return "locked";
   if (lacks(kb, "gauges") && !isFamily(kb.modelId)) return "lacks";
@@ -235,6 +238,8 @@ export function useNow(ticking = false): Now | null {
     const page = (id: PageId, name: MessageKey) => ({ id, name: t(name) });
     if (away === "none")
       said = { name: t("now.none.name"), sub: t("now.none.sub"), say: t("now.none.say"), more: t("now.none.more"), icon: KeyboardOff, color: null, look: "dark", off: null, page: page("connection", "nav.connection") };
+    else if (away === "unknown")
+      said = { name: t("now.none.name"), sub: t("unsupported.tray"), say: t("now.unknown.say"), more: t("now.unknown.more"), icon: KeyboardOff, color: null, look: "dark", off: null, page: page("overview", "nav.overview") };
     else if (away === "cable")
       said = { name: own, sub: t("now.cable.sub"), say: t("now.cable.say"), more: t("now.cable.more"), icon: Keyboard, color: null, look: "own", off: null, page: page("connection", "nav.connection") };
     else if (away)
@@ -357,7 +362,7 @@ export function useNow(ticking = false): Now | null {
         putSoon();
       }
     }
-    if (said.look !== "own" && away !== "none")
+    if (said.look !== "own" && away !== "none" && away !== "unknown")
       next.push({ key: "own", light: null, when: t("now.last"), what: own, why: t("now.last.why"), warn: false, front: null });
 
     return { state, away, main, over, stop, said, past: just.map(past), log: log.map(past), next };

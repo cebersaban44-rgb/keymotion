@@ -1,12 +1,13 @@
 // The report window (plan Konu 2.2): four steps, each with Cancel.
 //   1 What happened (the user's words; a keyboard request: its name, what
-//     they'd use, "tell me when it's supported")
+//     they'd use, "tell me when it's supported"). Where only the user can
+//     say which keyboard it is, Next waits for the model
 //   2 Everything that will be sent, in full; "Add the app's recent records"
 //   3 Where the reply goes: in Keymotion, and by e-mail if they want
 //   4 Sent (or why not, with Try again / Copy / Open on GitHub)
 // What the device reads is filled in by itself and can't be edited; our
 // guesses come filled in and can be changed; only the user's own words are
-// asked, and none of them is required.
+// asked, and none of them is required but that model.
 
 import { ArrowUpRight, Check, CircleCheck, Copy, Loader2, MessageSquareWarning, X } from "lucide-react";
 import { motion } from "motion/react";
@@ -54,6 +55,9 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
   const locale = useApp((s) => s.locale);
   const currentPage = useApp((s) => s.page);
   const keyboard = request.kind === "keyboard";
+  // The details are the keyboard's own; otherwise the app's, with its
+  // recent records.
+  const about = keyboard && !!request.keyboardId;
   // The test guide's results and a new firmware's details already say what
   // they are: step 1 only asks for anything to add.
   const simple = !keyboard && (request.reportKind === "guide" || request.reportKind === "firmware");
@@ -63,6 +67,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
   const [page, setPage] = useState<PageId | "other">(currentPage);
   const [often, setOften] = useState<(typeof OFTEN)[number] | null>(null);
   const [model, setModel] = useState(request.model ?? "");
+  const noModel = !!request.askModel && !model.trim();
   // The connected keyboard, so a report from Settings still says which one
   // (the issue's title and grouping use it).
   const active = useActiveKeyboard();
@@ -89,7 +94,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
 
   useEffect(() => {
     let gone = false;
-    const load = keyboard ? unsupportedReport(request.keyboardId ?? "") : getDiagnostics(locale, request.context);
+    const load = keyboard && request.keyboardId ? unsupportedReport(request.keyboardId) : getDiagnostics(locale, request.context);
     load.then(
       (v) => !gone && setDiag(v),
       (e) => {
@@ -129,7 +134,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
   }, [keyboard, simple, model, wants, notify, page, often, what]);
   // Without the details (they couldn't be read) the user's own answers still go.
   const details = diagFailed ? "(Keymotion couldn't read its details for this report.)" : diag;
-  const body = details === null ? null : `${head}\n\n${keyboard || logs || diagFailed ? details : withoutLogs(details)}`.trim();
+  const body = details === null ? null : `${head}\n\n${about || logs || diagFailed ? details : withoutLogs(details)}`.trim();
 
   // Next keeps focus from step to step (the step's name is said, below);
   // on step 4 Next is gone and the result takes it.
@@ -176,7 +181,8 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
     if (body === null) return;
     try {
       await copyText(body);
-      if (how === "opened") await openIssue(request.kind, request.title, request.model);
+      const named = model.trim();
+      if (how === "opened") await openIssue(request.kind, request.askModel ? `[Keyboard] ${named}` : request.title, request.askModel ? named : request.model);
       setCopied(how);
     } catch (e) {
       console.error(e);
@@ -262,9 +268,23 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
           {step === 1 && keyboard && (
             <div className="flex flex-col gap-3.5" data-report-step="1">
               <label className="flex flex-col gap-1.5 text-[13px]">
-                {t("report.kb.name")}
-                <input className={`${FIELD} h-9`} value={model} onChange={(e) => setModel(e.target.value)} maxLength={100} autoFocus />
-                <span className="text-[12px] text-ink-3">{t("report.kb.name.hint")}</span>
+                {t(request.askModel ? "report.kb.model" : "report.kb.name")}
+                <input
+                  className={`${FIELD} h-9`}
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  maxLength={100}
+                  autoFocus
+                  autoComplete="off"
+                  aria-required={request.askModel}
+                  aria-describedby="report-model-hint"
+                  data-report-model
+                />
+                <span id="report-model-hint" className="text-[12px] text-ink-3">
+                  {t(request.askModel ? "report.kb.model.hint" : "report.kb.name.hint")}
+                  {/* Why Next is off. */}
+                  {noModel && <span className="block text-ink-2">{t("report.kb.model.missing")}</span>}
+                </span>
               </label>
               <div className="flex flex-col gap-1.5 text-[13px]">
                 {t("report.kb.wants")}
@@ -373,7 +393,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
                   )}
                 </div>
               )}
-              {!keyboard && (
+              {!about && (
                 <label className="flex cursor-pointer items-center gap-2 text-[13px]">
                   <input type="checkbox" checked={logs} onChange={(e) => setLogs(e.target.checked)} />
                   {t("report.logs")}
@@ -485,7 +505,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
                 type="button"
                 className="btn-primary justify-center"
                 onClick={forward}
-                disabled={step === 2 && body === null}
+                disabled={(step === 1 && noModel) || (step === 2 && body === null)}
                 data-report-next
               >
                 {step === 3 ? t("report.send.worker") : t("report.next")}

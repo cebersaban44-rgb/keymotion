@@ -3,7 +3,7 @@
 // Browser mock (development only): outside Tauri, `pnpm dev` in a browser
 // uses stand-ins for the backend so the UI can be designed and tested
 // (`?mock=usb|bluetooth|bt-away|dongle|none`, `?mock=dongle&link=answering|silent|checking`, `?failSettings`, `?fw=`, `?clock=wait`, `?reset=`, `?failPart=`,
-// `?unsupported`, `?unsupported=receiver`, `?mock=newfw|old-8009`, `?mock=aa769&aa=…` (the AK980 PRO on 3.01),
+// `?unsupported`, `?unsupported=receiver|receiver-named|bluetooth`, `?mock=newfw|old-8009`, `?mock=aa769&aa=…` (the AK980 PRO on 3.01),
 // `?mock=aa8802&aa=…` (the AK980 V2 PRO on 1.29), `?mock=listed&board=<id>` (any keyboard Keymotion knows: lib/mockBoard.ts), `?crash`, `mock-close-requested`, `?inbox=new|reply|empty`, `?inboxFail[=busy|closed|other|many|refused]`; lib/screen.ts, live.ts,
 // pomodoro.ts, calendar.ts, reminders.ts and gauges.ts have their own). Every mock branch is guarded
 // by `import.meta.env.DEV`, written out at the guard itself: Vite replaces
@@ -903,9 +903,27 @@ const MOCK_AA_UNSUPPORTED: UnsupportedKeyboard[] = [
   mockUnsupported("0C45:8047:usb", "AJAZZ KEYBOARD", { firmware: "1.19", ajazzName: "MK87", aaShaped: true }),
 ];
 const MOCK_OTHER_BRAND: UnsupportedKeyboard[] = [mockUnsupported("0C45:4002:usb", "USB Keyboard", { ajazz: false })];
-/** `?unsupported=receiver`: a 2.4 GHz receiver Keymotion doesn't take
- *  (another maker's, or AJAZZ's with a name that doesn't say AK980 PRO). */
-const MOCK_RECEIVER: UnsupportedKeyboard[] = [mockUnsupported("0C45:FEFC:usb", "HS USB Dongle", { receiver: true, firmware: "1.36" })];
+/** `?unsupported=receiver`: a 2.4 GHz receiver that doesn't say which
+ *  keyboard it belongs to, as AULA and EPOMAKER sell it; `receiver-named`:
+ *  one that does (an owner's report); `bluetooth`: a keyboard Keymotion only
+ *  sees over Bluetooth. `__ksMockPlug` connects a cable meanwhile: "usb" (or
+ *  another `?mock=`), or "unknown", a keyboard Keymotion doesn't know. */
+const MOCK_RECEIVER: UnsupportedKeyboard[] = [mockUnsupported("05AC:024F:usb", "2.4G Dongle", { receiver: true, ajazz: false, firmware: "1.38" })];
+const MOCK_NAMED_RECEIVER: UnsupportedKeyboard[] = [
+  mockUnsupported("05AC:024F:usb", "AJAZZ AK820 MAX 2.4G", { receiver: true, receiverOf: "AJAZZ AK820 MAX", firmware: "1.38" }),
+];
+const MOCK_BLUETOOTH: UnsupportedKeyboard[] = [mockUnsupported("0C45:FEFE:bluetooth", "AK820-1", { firmware: "1.38" })];
+const MOCK_PLUGGED: UnsupportedKeyboard = mockUnsupported("1A2C:6E81:usb", "Gaming Keyboard", { ajazz: false, fingerprint: "9".repeat(64) });
+let mockPlugged: string | null = null;
+const mockUnsupportedListeners = new Set<(list: UnsupportedKeyboard[]) => void>();
+if (import.meta.env.DEV && !inTauri) {
+  (window as unknown as { __ksMockPlug: (what: string | null) => void }).__ksMockPlug = (what) => {
+    mockPlugged = what;
+    const list = mockKeyboards();
+    mockKeyboardListeners.forEach((cb) => cb(list));
+    void getUnsupportedKeyboards().then((unknown) => mockUnsupportedListeners.forEach((cb) => cb(unknown)));
+  };
+}
 /** An AK980 PRO the backend doesn't take, and no supported keyboard:
  *  `?mock=newfw` on an AJAZZ firmware Keymotion doesn't know yet, as
  *  0C45:8029 with the new firmware's screen channel (usage page 0xFF67);
@@ -955,7 +973,10 @@ export async function getUnsupportedKeyboards(): Promise<UnsupportedKeyboard[]> 
     if (q.get("unsupported") === "choose") {
       return [mockUnsupported("05AC:024F:usb", "Gaming Keyboard", { ajazz: false, fingerprint: "c".repeat(64), choices: mockChoices() })];
     }
-    if (q.get("unsupported") === "receiver") return MOCK_RECEIVER;
+    const plugged = mockPlugged === "unknown" ? [MOCK_PLUGGED] : [];
+    if (q.get("unsupported") === "receiver") return [...MOCK_RECEIVER, ...plugged];
+    if (q.get("unsupported") === "receiver-named") return [...MOCK_NAMED_RECEIVER, ...plugged];
+    if (q.get("unsupported") === "bluetooth") return [...MOCK_BLUETOOTH, ...plugged];
     if (q.get("unsupported") === "aa") return MOCK_AA_UNSUPPORTED;
     if (q.get("unsupported") === "other") return MOCK_OTHER_BRAND;
     return q.has("unsupported") ? MOCK_UNSUPPORTED : [];
@@ -964,7 +985,12 @@ export async function getUnsupportedKeyboards(): Promise<UnsupportedKeyboard[]> 
 }
 
 export async function onUnsupportedChanged(cb: (list: UnsupportedKeyboard[]) => void): Promise<UnlistenFn> {
-  if (import.meta.env.DEV && !inTauri) return () => {};
+  if (import.meta.env.DEV && !inTauri) {
+    mockUnsupportedListeners.add(cb);
+    return () => {
+      mockUnsupportedListeners.delete(cb);
+    };
+  }
   return listen<UnsupportedKeyboard[]>("unsupported-keyboards-changed", (e) => cb(e.payload));
 }
 
@@ -1038,7 +1064,7 @@ export async function unsupportedReport(id: string): Promise<string> {
       const pages = ak980.pages.map((p, i) => `  ${i + 1}. usage page 0x${p}, usage 0x0001, interface ${i}`);
       return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\n\nKeyboard: AK980 PRO\nMaker: SONiX\nUSB ids: VID ${vid}, PID ${pid}, release 0x${ak980.release}\nConnection: USB\n\nCollections (${pages.length}):\n${pages.join("\n")}\n`;
     }
-    const receiver = MOCK_RECEIVER.find((k) => k.id === id);
+    const receiver = id === MOCK_PLUGGED.id ? undefined : (await getUnsupportedKeyboards()).find((k) => k.receiver && k.id === id);
     if (receiver) {
       // As the backend notes it (diagnostics.rs `keyboard_details`).
       const [vid, pid] = id.split(":");
@@ -1994,7 +2020,8 @@ function withoutTopRow(g: GeometryInfo): GeometryInfo {
 }
 
 function mockKeyboardsBare(): KeyboardInfo[] {
-  const mode = new URLSearchParams(location.search).get("mock") ?? "bluetooth";
+  const query = new URLSearchParams(location.search).get("mock") ?? "bluetooth";
+  const mode = mockPlugged && mockPlugged !== "unknown" ? mockPlugged : query;
   if (mode === "none" || mode in MOCK_AK980) return [];
   const aa = mockAa();
   if (aa) return [mockAaKeyboard(aa)];

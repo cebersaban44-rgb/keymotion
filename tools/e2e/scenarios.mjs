@@ -365,7 +365,7 @@ export const SCENARIOS = [
       const list = await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards")).length ? true : null`, "the unknown keyboard", 40000);
       h.check(list === true, "the unknown keyboard is caught");
       await h.until(`!!document.querySelector('[data-catch-card="unknown"]')`, "the We don't know this keyboard yet card");
-      h.check(true, "the card offers Send details");
+      h.check(true, "the card offers Send keyboard details");
       const known = await h.invoke("keyboards");
       h.check(known.length === 0, "nothing is offered as a supported keyboard");
     },
@@ -414,6 +414,64 @@ export const SCENARIOS = [
       await h.invoke("keyboard_unchoose", { model: pick.modelId });
       await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards")).length === 1 || null`, "the question again", 20000);
       h.check(true, "taken back, it is asked about again");
+    },
+  },
+  {
+    // Another keyboard's 2.4 GHz receiver and no cable, on the ids and the
+    // name AULA and EPOMAKER give it: the card with the steps, the three
+    // things to try, a report that asks for the model, and "Keyboard found"
+    // once the cable is in.
+    name: "receiver-cable",
+    sim: "aa-mk87",
+    env: { KEYMOTION_SIM_FAULTS: "unplugged", KEYMOTION_SIM_RECEIVER: "2.4G Dongle" },
+    short: true,
+    async run(h) {
+      const tap = tapper(h);
+      const list = await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards"))[0] ?? null`, "the receiver", 40000);
+      h.check(list.receiver && list.id === "05AC:024F:usb" && list.receiverOf === null, "the receiver is known by its channels");
+      await h.until(`!!document.querySelector('[data-catch-card="receiver"] [data-connect-part="steps"]')`, "the receiver's card");
+      h.check(await h.page(`return !document.querySelector("[data-catch-send]");`), "it asks for the cable, not for details");
+      await tap("[data-connect-stuck]");
+      await h.until(`document.querySelectorAll('[data-connect-part="stuck"] ol > li').length === 3`, "the three things to try");
+      await tap("[data-catch-send]");
+      await h.until(`!!document.querySelector("[data-report-model]")`, "the question which keyboard it is");
+      const next = `document.querySelector("[data-report-next]").disabled`;
+      h.check((await h.page(`return document.querySelector("[data-report-model]").value;`)) === "" && (await h.page(`return ${next};`)), "nothing goes without the model's name");
+      await typeInto(h, "[data-report-model]", "MK87");
+      await h.until(`!${next}`, "Next, once the model is written");
+      await tap("[data-report-next]");
+      await h.until(`/Keyboard name \\(from the user\\): MK87/.test(document.querySelector("[data-report-text]")?.textContent ?? "")`, "the model in what would be sent");
+      h.check(await h.page(`return /looks like a 2.4 GHz receiver/.test(document.querySelector("[data-report-text]").textContent);`), "with the receiver's details");
+      await h.page(`document.querySelector("[data-report-dialog] .dlg-foot button").click(); return true;`);
+      await h.until(`!document.querySelector("[data-report-dialog]")`, "the report window closed");
+      await tap("[data-connect-back]");
+      await h.until(`!!document.querySelector('[data-connect-part="steps"]')`, "the steps again");
+
+      await h.invoke("sim_radio", { cable: true, bluetooth: null });
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb") ?? null`, "the keyboard on its cable", 20000);
+      await h.until(`!!document.querySelector("[data-overview-keyboard]")`, "its Overview, by itself");
+      const found = await h.until(`document.querySelector('[data-infobar="keyboard-found"]')?.innerText ?? null`, "the line that it was found");
+      h.check(found.includes(kb.modelName), `the page says so (${found})`);
+      await tap("[data-found-close]");
+      await h.until(`!document.querySelector('[data-infobar="keyboard-found"]')`, "the line closed");
+      h.check((await h.invoke("unsupported_keyboards")).length === 1, "the receiver stays plugged in, and nobody mentions it");
+    },
+  },
+  {
+    // The same, but the keyboard that comes is one Keymotion doesn't know:
+    // its own card, and the receiver is one line.
+    name: "receiver-unknown",
+    sim: "aa-unknown",
+    env: { KEYMOTION_SIM_FAULTS: "unplugged", KEYMOTION_SIM_RECEIVER: "2.4G Dongle" },
+    short: true,
+    async run(h) {
+      await h.until(`!!document.querySelector('[data-catch-card="receiver"]')`, "the receiver's card", 40000);
+      await h.invoke("sim_radio", { cable: true, bluetooth: null });
+      await h.until(`!!document.querySelector('[data-catch-card="unknown"]')`, "the keyboard's own card", 20000);
+      h.check(await h.page(`return !!document.querySelector("[data-receiver-too]") && !document.querySelector("[data-connect]");`), "the receiver is one line, and no cable is asked for");
+      // Its label: a narrow window shows only the icon.
+      const pane = await h.page(`return document.querySelector("[data-device-status] [aria-label], [data-device-status][aria-label]").getAttribute("aria-label");`);
+      h.check(pane.includes("AJAZZ TEST BOARD"), `the pane on the left names the keyboard, not the receiver (${pane})`);
     },
   },
   {
