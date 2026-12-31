@@ -227,9 +227,10 @@ impl Tried<'_> {
     /// else.
     pub fn settled(&self) -> BTreeSet<UnlockStep> {
         let stands = self.model_stands();
-        if stands == Standing::Verified || (self.screen_waits() && stands != Standing::Untested) {
+        let (screen, settings) = (self.screen_waits(), self.settings_by_guide());
+        if (settings && stands == Standing::Verified) || (screen && stands != Standing::Untested) {
             let mut settled = self.open();
-            if self.settings_by_guide() {
+            if settings {
                 settled.remove(&UnlockStep::Settings);
             }
             settled
@@ -678,7 +679,7 @@ mod tests {
             let open = open_steps(at, v2, mode, firmware, None);
             UnlockStep::ALL.iter().copied().filter(|s| !open.contains(s)).collect()
         };
-        assert_eq!(shut, [UnlockStep::Keymap, UnlockStep::Macros, UnlockStep::Restore]);
+        assert_eq!(shut, [UnlockStep::Keymap, UnlockStep::Macros, UnlockStep::Restore, UnlockStep::Settings]);
         // Nobody has answered on a keyboard with magnetic switches.
         let magnetic = models().iter().find(|m| m.listed() && m.magnetic).unwrap();
         assert!(open_steps(Standing::Untested, magnetic, &magnetic.modes[0], None, None).is_empty());
@@ -777,7 +778,8 @@ mod tests {
     }
 
     /// Every keyboard whose screen says nothing special stands exactly as its
-    /// model, firmware and answers have it; any other bytes shut the
+    /// model, firmware and answers have it, its own settings aside (they
+    /// have a test of their own, above); any other bytes shut the
     /// pictures, on a keyboard whose model's owners saw them too, and
     /// nothing else.
     #[test]
@@ -790,11 +792,16 @@ mod tests {
                 for firmware in firmwares.iter().copied().map(Some) {
                     let tried = |screen| Tried { model: m, mode, firmware, kept: None, screen };
                     let model = standing(m, mode, firmware, None);
-                    let open = open_steps(model, m, mode, firmware, None);
                     let plain = tried([0, 0]);
+                    let mut open = open_steps(model, m, mode, firmware, None);
+                    if plain.settings_wait() || !offered(mode, UnlockStep::Settings) {
+                        open.remove(&UnlockStep::Settings);
+                    }
                     assert_eq!((plain.standing(), plain.open()), (model, open.clone()), "{}", m.id);
                     let own = free(m, mode, firmware, None);
-                    assert_eq!((plain.free(), plain.settled()), (own.clone(), own), "{}", m.id);
+                    let alone = plain.settings_by_guide() && model == Standing::Verified;
+                    let settled = if alone { open.clone() } else { own.clone() };
+                    assert_eq!((plain.free(), plain.settled()), (own, settled), "{}", m.id);
                     assert_eq!(plain.to_ask(), to_ask(m, mode, firmware, None), "{}", m.id);
                     if !offered(mode, UnlockStep::Screen) {
                         continue;
