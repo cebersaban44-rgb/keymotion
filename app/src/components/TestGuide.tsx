@@ -732,6 +732,8 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   // Small keyboards have no Esc or F12 to try things on.
   const key = guideKey(step, kb?.geometry?.keys);
   const body = () => {
+    // `SettingsStep` has words of its own.
+    if (step === "settings") return null;
     if (prepare && family) return t("guide.s.prepare.body.family");
     if (prepare && !aa) return t("guide.s.prepare.body.file");
     if (step === "effect" && kb?.oneColor) return t("guide.s.effect.body.oneColor");
