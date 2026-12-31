@@ -256,10 +256,10 @@ mod win {
             };
             let props = session.TryGetMediaPropertiesAsync()?.join()?;
             let track = Track {
-                aumid: session.SourceAppUserModelId()?.to_string(),
-                title: props.Title()?.to_string(),
-                artist: props.Artist()?.to_string(),
-                album: props.AlbumTitle().map(|a| a.to_string()).unwrap_or_default(),
+                aumid: session.SourceAppUserModelId()?.to_string_lossy(),
+                title: props.Title()?.to_string_lossy(),
+                artist: props.Artist()?.to_string_lossy(),
+                album: props.AlbumTitle().map(|a| a.to_string_lossy()).unwrap_or_default(),
                 playing,
             };
             self.session = Some(session);

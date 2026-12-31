@@ -74,7 +74,7 @@ mod sys {
         }
         let end = info.TimeZoneKeyName.iter().position(|&c| c == 0).unwrap_or(info.TimeZoneKeyName.len());
         let key = String::from_utf16(&info.TimeZoneKeyName[..end]).ok()?;
-        let dst_off = info.DynamicDaylightTimeDisabled;
+        let dst_off = info.DynamicDaylightTimeDisabled != 0;
         // Bias is minutes west of UTC; the standard or summer bias adds on.
         let extra = match rc {
             _ if dst_off => info.StandardBias,
