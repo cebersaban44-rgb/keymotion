@@ -22,6 +22,9 @@
     "onlyBuiltDependencies": [
       "esbuild",
       "workerd"
-    ]
+    ],
+    "overrides": {
+      "ws": "^8.23.4"
+    }
   }
 }
