@@ -26,7 +26,7 @@
 //! out. Tests drive it against `kb_core::aa::sim`.
 
 use crate::driver::Error;
-use crate::dto::{AaReadBack, AaStatus, ChargeState, DeviceReport, LiveLightsOff, ReadOnlyReason};
+use crate::dto::{AaReadBack, AaStatus, ChargeState, DeviceReport, LiveLightsOff, ReadOnlyReason, ReportedScreen};
 use kb_core::aa::{
     AaEffect, AaError, AaKeyboard, AaLayout, AaMacroEntry, AaSnapshot, Binding, DeviceInfo, EffectColor, EffectRead,
     OutputPort, RestoreReport, Section, UsbIdentity,
@@ -1465,13 +1465,16 @@ fn app_mode(s: &AaSnapshot, app: Option<AaEffect>) -> Option<u8> {
 /// other firmware that byte closes the sanity gate, not shown here. The
 /// screen's frames are what an upload may hold, as the driver keeps to
 /// them ([`kb_protocol::aa::screen::frame_limit`]): an untried firmware
-/// that reports none gets a still picture only.
+/// that reports none gets a still picture only. How it takes them:
+/// [`ReportedScreen`].
 pub fn device_report(i: &DeviceInfo, has_battery: bool) -> DeviceReport {
     DeviceReport {
         battery: (has_battery && i.battery_level <= 100).then_some(i.battery_level),
         charge: (has_battery && i.charge_status == 1).then_some(ChargeState::Charging),
         screen_max_frames: Some(kb_protocol::aa::screen::frame_limit(i) as u32),
         macro_bytes: Some(kb_protocol::aa::macros::edit_capacity(i) as u32),
+        screen: ReportedScreen::of(i.screen_bytes()),
+        screen_bytes: i.screen_bytes(),
     }
 }
 

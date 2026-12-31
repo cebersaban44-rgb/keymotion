@@ -60,7 +60,7 @@
 | | |
 |---|---|
 | **是什么** | 黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及同一 SONiX 平台上其他品牌键盘的设置应用，可代替品牌自己的软件：逐键 RGB 灯光和灯效、基础层和 Fn 层的自定义按键、宏，以及键盘屏幕上的图片、GIF 和视频 |
-| **键盘** | [支持哪些键盘？](#支持哪些键盘) · 还不认识你的键盘？Keymotion 不会向它发送任何内容，并在应用内提供**发送信息** |
+| **键盘** | [支持哪些键盘？](#支持哪些键盘) · 还不认识你的键盘？Keymotion 不会向它发送任何内容，并在应用内提供**发送键盘信息** |
 | **Windows** | 10 和 11，64 位 · 无需管理员权限 |
 | **价格、许可证** | 免费，无需账号 · MIT 或 Apache-2.0 |
 | **获取** | [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS)（由 Microsoft 签名）· [GitHub 安装程序](https://github.com/cebersaban44-rgb/keymotion/releases/latest) |
@@ -80,7 +80,7 @@ Keymotion 专为黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及其他采�
 
 1. 从 Microsoft Store 或 GitHub [安装 Keymotion](https://cebersaban44-rgb.github.io/keymotion/zh-cn/guide/install/)，用 USB 数据线连接键盘。如果键盘有连接方式开关，请拨到 USB。
 2. Keymotion 会识别键盘，并开启已为它准备好的功能。如果你的键盘上还有功能没有得到确认，简短的测试向导会一步一步开启它们。
-3. 如果 Keymotion 还不认识你的键盘，它会在应用内提供**发送信息**，不需要 GitHub 账号。我们会添加支持；如果你勾选**我的键盘获得支持时通知我**，键盘获得支持时我们会通知你。
+3. 如果 Keymotion 还不认识你的键盘，它会在应用内提供**发送键盘信息**，不需要 GitHub 账号。我们会添加支持；如果你勾选**我的键盘获得支持时通知我**，键盘获得支持时我们会通知你。
 
 我们根据厂商自己的软件，以及键盘主人发送的信息来添加键盘。在确认某项功能能在你的键盘上正常工作之前，Keymotion 不会向键盘写入任何内容，所以尝试不会给键盘带来任何风险。详见[你的键盘](https://cebersaban44-rgb.github.io/keymotion/zh-cn/help/keyboards/)页面。
 
@@ -172,7 +172,7 @@ GitHub 上的安装程序尚未签名。为开源项目免费提供签名的 Sig
 欢迎提交问题报告、键盘适配申请和想法：
 
 - [报告问题](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=bug.yml)
-- 其他键盘？最简单的方式：在应用中点**发送信息**，不需要 GitHub 账号；也可以使用[键盘表单](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)
+- 其他键盘？最简单的方式：在应用中点**发送键盘信息**，不需要 GitHub 账号；也可以使用[键盘表单](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)
 - [提问和建议](https://github.com/cebersaban44-rgb/keymotion/discussions)
 - [私下报告安全问题](SECURITY.md)
 

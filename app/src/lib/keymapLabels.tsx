@@ -31,6 +31,7 @@ import type { KeyUsageInfo } from "../bindings/KeyUsageInfo";
 import type { MouseButtonName } from "../bindings/MouseButtonName";
 import type { MessageKey } from "./i18n";
 import { useApp } from "./store";
+import { readyShortcut, type ReadyShortcut } from "./windowsShortcuts";
 
 type T = (key: MessageKey) => string;
 
@@ -130,13 +131,25 @@ const PLAY_SUFFIX: Record<string, MessageKey> = {
   hold: "km.play.hold",
 };
 
-/** Full description, e.g. "Ctrl + Shift + A" or "Volume up". */
+/** A key with what is held: "Ctrl + Shift + A". */
+export function comboText(
+  a: { modifiers: number; code: number },
+  catalog: KeymapCatalog | null,
+  layout?: LayoutLabel,
+): string {
+  const key = a.code ? (layout?.(a.code) ?? usageOf(catalog, a.code)?.label ?? `0x${a.code.toString(16)}`) : null;
+  return [...modNames(a.modifiers), ...(key ? [key] : [])].join(" + ");
+}
+
+/** Full description, e.g. "Ctrl + Shift + A" or "Volume up"; one of
+ *  Windows' own shortcuts (`ready`) by what it does: "Copy (Ctrl + C)". */
 export function actionText(
   a: KeyActionInfo,
   catalog: KeymapCatalog | null,
   t: T,
   names?: MacroNames,
   layout?: LayoutLabel,
+  ready: readonly ReadyShortcut[] = [],
 ): string {
   switch (a.kind) {
     case "default":
@@ -144,8 +157,9 @@ export function actionText(
     case "disabled":
       return t("km.disabled");
     case "key": {
-      const key = a.code ? (layout?.(a.code) ?? usageOf(catalog, a.code)?.label ?? `0x${a.code.toString(16)}`) : null;
-      return [...modNames(a.modifiers), ...(key ? [key] : [])].join(" + ");
+      const combo = comboText(a, catalog, layout);
+      const known = readyShortcut(ready, a);
+      return known ? `${t(known.name)} (${combo})` : combo;
     }
     case "media": {
       const id = mediaId(catalog, a.usage);
@@ -165,13 +179,20 @@ export function actionText(
 }
 
 /** Keycap legend: symbols and icons that fit a 1u key. */
-export function actionShort(a: KeyActionInfo, catalog: KeymapCatalog | null, layout?: LayoutLabel): ReactNode {
+export function actionShort(
+  a: KeyActionInfo,
+  catalog: KeymapCatalog | null,
+  layout?: LayoutLabel,
+  ready: readonly ReadyShortcut[] = [],
+): ReactNode {
   switch (a.kind) {
     case "default":
       return null;
     case "disabled":
       return <Ban aria-hidden />;
     case "key": {
+      const Known = readyShortcut(ready, a)?.icon;
+      if (Known) return <Known aria-hidden />;
       const u = a.code ? usageOf(catalog, a.code) : undefined;
       if (!a.code) {
         // A modifier on its own: name it like its key.

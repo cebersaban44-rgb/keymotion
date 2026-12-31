@@ -82,7 +82,7 @@ export const UI: Record<SiteLocale, Strings> = {
       steps: [
         "Plug the keyboard in with its USB cable.",
         "Keymotion turns on what's ready for it. On a keyboard new to it, it saves a backup first.",
-        "Not recognized yet? Click **Send details**, no account needed. We add it, and with **Tell me when my keyboard is supported** we let you know.",
+        "Not recognized yet? Click **Send keyboard details**, no account needed. We add it, and with **Tell me when my keyboard is supported** we let you know.",
       ],
       note: "New keyboards are added from the details their owners send from the app.",
     },
@@ -102,7 +102,7 @@ export const UI: Record<SiteLocale, Strings> = {
       steps: [
         "Klavyeyi USB kablosuyla takın.",
         "Keymotion onun için hazır olanları açar. Keymotion için yeni bir klavyede önce yedek alır.",
-        "Henüz tanımıyor mu? **Bilgileri gönder**'e tıklayın, hesap gerekmez. Desteği ekleriz; **Klavyem desteklenince haber ver** derseniz size haber veririz.",
+        "Henüz tanımıyor mu? **Klavye bilgilerini gönder**'e tıklayın, hesap gerekmez. Desteği ekleriz; **Klavyem desteklenince haber ver** derseniz size haber veririz.",
       ],
       note: "Yeni klavyeler, sahiplerinin uygulamadan gönderdiği bilgilerle eklenir.",
     },
@@ -122,7 +122,7 @@ export const UI: Record<SiteLocale, Strings> = {
       steps: [
         "Подключите клавиатуру USB-кабелем.",
         "Keymotion включит то, что для неё готово. На новой для него клавиатуре он сначала делает резервную копию.",
-        "Ещё не узнаёт? Нажмите **Отправить данные**, учётная запись не нужна. Мы добавим поддержку, а с **Сообщить, когда моя клавиатура будет поддерживаться** сообщим вам.",
+        "Ещё не узнаёт? Нажмите **Отправить данные клавиатуры**, учётная запись не нужна. Мы добавим поддержку, а с **Сообщить, когда моя клавиатура будет поддерживаться** сообщим вам.",
       ],
       note: "Новые клавиатуры добавляются по данным, которые их владельцы отправляют из приложения.",
     },
@@ -148,7 +148,7 @@ export const UI: Record<SiteLocale, Strings> = {
       steps: [
         "用 USB 数据线连接键盘。",
         "Keymotion 会开启已为它准备好的功能。对 Keymotion 来说是新键盘时，会先备份。",
-        "还不认识？点击**发送信息**，无需账号。我们会添加支持；勾选**我的键盘获得支持时通知我**，我们会通知你。",
+        "还不认识？点击**发送键盘信息**，无需账号。我们会添加支持；勾选**我的键盘获得支持时通知我**，我们会通知你。",
       ],
       note: "新键盘都是凭借主人从应用里发送的信息添加的。",
     },
