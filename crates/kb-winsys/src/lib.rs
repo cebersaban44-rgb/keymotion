@@ -144,6 +144,13 @@ fn welcome(state: i32) -> bool {
     !matches!(state, 1..=4 | 6)
 }
 
+/// How many pixels wide Windows shows an icon beside the clock: 16 at 100 %,
+/// 20 at 125 %, 24 at 150 %, 32 at 200 %, by the scale of the screen the
+/// taskbar is on. Asked again each time, as the scale can change.
+pub fn tray_icon_size() -> u32 {
+    sys::tray_icon_size().filter(|s| (16..=128).contains(s)).unwrap_or(16)
+}
+
 /// A running program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningProgram {
@@ -263,6 +270,7 @@ mod sys {
     use windows::Win32::System::Threading::GetSystemTimes;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     use windows::Win32::UI::Shell::SHQueryUserNotificationState;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SM_CXSMICON};
 
     /// Paths come without opening any program: some run under anti-cheat
     /// software (`foreground`).
@@ -276,8 +284,12 @@ mod sys {
     // Declared here rather than through the `windows` crate: its
     // `Win32_System_Shutdown` feature would rebuild the whole crate for two
     // functions. Both live in user32, which every window links anyway.
+    // The same for the scale (`Win32_UI_HiDpi`).
     #[link(name = "user32")]
     extern "system" {
+        fn GetDpiForSystem() -> u32;
+        fn GetDpiForWindow(hwnd: *mut core::ffi::c_void) -> u32;
+        fn GetSystemMetricsForDpi(index: i32, dpi: u32) -> i32;
         fn ShutdownBlockReasonCreate(hwnd: *mut core::ffi::c_void, reason: *const u16) -> i32;
         fn ShutdownBlockReasonDestroy(hwnd: *mut core::ffi::c_void) -> i32;
     }
@@ -310,6 +322,17 @@ mod sys {
     pub fn notification_state() -> Option<i32> {
         // SAFETY: no arguments; the wrapper gives the API a valid out pointer.
         unsafe { SHQueryUserNotificationState() }.ok().map(|s| s.0)
+    }
+
+    pub fn tray_icon_size() -> Option<u32> {
+        // SAFETY: plain calls with values only; a window that is gone gives
+        // no scale (0), and then the system's is taken.
+        let pixels = unsafe {
+            let taskbar = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok();
+            let dpi = taskbar.map(|w| GetDpiForWindow(w.0)).filter(|dpi| *dpi > 0).unwrap_or_else(|| GetDpiForSystem());
+            GetSystemMetricsForDpi(SM_CXSMICON.0, dpi)
+        };
+        u32::try_from(pixels).ok()
     }
 
     fn ticks(t: FILETIME) -> u64 {
@@ -532,6 +555,10 @@ mod sys {
     }
 
     pub fn notification_state() -> Option<i32> {
+        None
+    }
+
+    pub fn tray_icon_size() -> Option<u32> {
         None
     }
 

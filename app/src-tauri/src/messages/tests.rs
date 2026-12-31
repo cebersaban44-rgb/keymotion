@@ -767,6 +767,33 @@ fn announcements_are_notifications_only_for_who_said_yes() {
 }
 
 #[test]
+fn the_icons_dot_is_for_personal_messages_and_for_news_only_if_wanted() {
+    let i = inbox("dot");
+    let day = 86_400_000.0;
+    assert!(!i.calls(NOW));
+    let list = json!([
+        message("news", "news", "2026-12-16T10:00:00Z"),
+        message("support", "support", "2026-12-16T10:00:00Z"),
+        message("tomorrow", "a-type-of-tomorrow", "2026-12-16T10:00:00Z"),
+    ]);
+    i.take_unsigned(list.clone());
+    i.arrived(NOW);
+    assert_eq!((i.unread(NOW), i.calls(NOW)), (3, false), "announcements count in the menu only");
+    i.set_settings(news_notice(true), NOW);
+    assert!(i.calls(NOW + 6.9 * day));
+    assert!(!i.calls(NOW + 7.0 * day), "not for ever");
+    i.set_settings(news_notice(false), NOW);
+    assert!(!i.calls(NOW));
+    // A reply does, until it is read, with Windows notifications off too.
+    i.take_replies(&reports(), None);
+    i.arrived(NOW);
+    i.set_settings(settings(InboxAnnouncements::Off, false), NOW);
+    assert!(i.calls(NOW + 90.0 * day));
+    i.replies_seen("2027-01-01T00:00:00Z");
+    assert!(!i.calls(NOW));
+}
+
+#[test]
 fn dont_show_these_works_only_from_a_notification_that_was_shown() {
     let i = inbox("quiet");
     i.set_settings(news_notice(true), NOW);

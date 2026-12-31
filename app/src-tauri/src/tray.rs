@@ -7,7 +7,7 @@
 //!
 //! * while a new version waits, "Update available: Keymotion 1.1.0" (or,
 //!   downloaded by "update by itself", "Install now: …"), which opens the
-//!   update dialog; the icon then carries a dot (updates.rs);
+//!   update dialog;
 //! * the keyboard and its connection (and battery, without the cable unless
 //!   the keyboard reports it there);
 //! * Open Keymotion;
@@ -19,6 +19,10 @@
 //! * Music mode (on / off; RAM only, no flash write);
 //! * Profiles ▸ each profile, the keyboard's own ticked;
 //! * Quit.
+//!
+//! The icon carries a green dot while Keymotion has something to tell (a new
+//! version, an unread message), or an amber one while the keyboard's battery
+//! is low (tray_icon.rs); the tooltip names all of it.
 //!
 //! "Quit" ends the app the way closing the window did before: it asks
 //! about unsaved changes and waits for a flash write. A profile chosen in
@@ -40,6 +44,7 @@ use crate::gauges::{GaugesHandle, EVENT_GAUGES};
 use crate::music::{MusicHandle, EVENT_MUSIC};
 use crate::pomodoro::{PomodoroAction, PomodoroHandle, EVENT_POMODORO};
 use crate::reminders::{RemindersHandle, EVENT_REMINDERS};
+use crate::tray_icon::{self, Dot};
 use crate::updates::{Updates, EVENT_UPDATE};
 use crate::usage::tally::RunNote;
 use crate::{notify, settings};
@@ -51,7 +56,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Listener, Manager, Wry};
@@ -433,6 +437,8 @@ struct Facts {
     auto: bool,
     /// Unread items in the inbox.
     inbox_unread: u32,
+    /// One of them is worth the icon's dot (`Inbox::calls`).
+    inbox_calls: bool,
 }
 
 /// Everything the menu shows, as text: what changed is set on its item.
@@ -467,8 +473,7 @@ struct View {
     auto_on: bool,
     quit: String,
     tooltip: String,
-    /// The keyboard's battery is low (the icon's amber dot).
-    battery_low: bool,
+    dot: Dot,
 }
 
 /// The keyboard's battery is low at this level or under (Konu 7.1a: a
@@ -639,13 +644,24 @@ fn view_of(t: &TrayTexts, f: &Facts, now_ms: f64, tz: &TimeZone) -> View {
     if let Some(g) = &game {
         tooltip = format!("{tooltip} · {g}");
     }
-    if f.update.is_some() {
-        tooltip = format!("{tooltip} · {}", t.update_tooltip);
-    }
+    // What the dot means, the battery first; the tooltip says all of it.
     let low = wireless_battery(f.keyboard.as_ref()).filter(|n| *n <= BATTERY_LOW);
     if let Some(n) = low {
         tooltip = format!("{tooltip} · {}", fill(t, &t.battery_low_tooltip, &[("n", &n.to_string())]));
     }
+    if f.update.is_some() {
+        tooltip = format!("{tooltip} · {}", t.update_tooltip);
+    }
+    if f.inbox_calls {
+        tooltip = format!("{tooltip} · {}", fill(t, &t.unread_tooltip, &[("count", &f.inbox_unread.to_string())]));
+    }
+    let dot = if low.is_some() {
+        Dot::Battery
+    } else if f.update.is_some() || f.inbox_calls {
+        Dot::News
+    } else {
+        Dot::None
+    };
     View {
         update,
         keyboard,
@@ -682,7 +698,7 @@ fn view_of(t: &TrayTexts, f: &Facts, now_ms: f64, tz: &TimeZone) -> View {
         auto_on: f.auto,
         quit: t.quit.clone(),
         tooltip,
-        battery_low: low.is_some(),
+        dot,
     }
 }
 
@@ -758,11 +774,13 @@ fn update_line(app: &AppHandle) -> Option<(String, bool)> {
 }
 
 fn facts(app: &AppHandle) -> Facts {
+    let inbox = app.try_state::<Arc<crate::messages::Inbox>>();
     Facts {
         update: update_line(app),
         game: app.try_state::<Arc<GamesHandle>>().and_then(|g| g.session()),
         auto: app.try_state::<Arc<crate::autoprofile::AutoProfiles>>().and_then(|a| a.running()).unwrap_or(false),
-        inbox_unread: app.try_state::<Arc<crate::messages::Inbox>>().map(|i| i.unread(crate::now_ms())).unwrap_or(0),
+        inbox_unread: inbox.as_ref().map_or(0, |i| i.unread(crate::now_ms())),
+        inbox_calls: inbox.is_some_and(|i| i.calls(crate::now_ms())),
         keyboard: keyboard_line(app),
         pomodoro: app.try_state::<Arc<PomodoroHandle>>().and_then(|p| p.state().ok()),
         reminders: app
@@ -1082,86 +1100,11 @@ fn on_menu(app: &AppHandle, id: &str) {
 
 /// Keep the menu and the tooltip true: on each nudge, and every few
 /// seconds while the focus timer runs.
-/// The tray icon, with a green dot (bottom right) while a new version
-/// waits and an amber one (top right) while the keyboard's battery is low.
-struct Icons {
-    plain: Option<Image<'static>>,
-    update: Option<Image<'static>>,
-    low: Option<Image<'static>>,
-    both: Option<Image<'static>>,
-}
-
-impl Icons {
-    fn of(&self, update: bool, low: bool) -> Option<Image<'static>> {
-        let dotted = match (update, low) {
-            (false, false) => None,
-            (true, false) => self.update.clone(),
-            (false, true) => self.low.clone(),
-            (true, true) => self.both.clone(),
-        };
-        dotted.or_else(|| self.plain.clone())
-    }
-}
-
-/// The dot's colour (the app's green, as in the approved preview) and the
-/// ring that sets it off from the icon (the icon's own dark background).
-const DOT: [u8; 3] = [0x5f, 0xd3, 0x9a];
-const DOT_RING: [u8; 3] = [0x16, 0x18, 0x1c];
-/// The low battery dot: the app's warning amber (`--warn`).
-const LOW_DOT: [u8; 3] = [0xfc, 0xb3, 0x4d];
-
-/// `rgba` (width × height) with a dot in its bottom-right corner, two
-/// fifths of the icon across, in a ring of the icon's background colour.
-fn with_dot(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
-    with_dot_at(rgba, width, height, false, DOT)
-}
-
-/// The same, in the top-right corner when `top`, in `dot`'s colour.
-fn with_dot_at(rgba: &[u8], width: u32, height: u32, top: bool, dot: [u8; 3]) -> Vec<u8> {
-    let mut out = rgba.to_vec();
-    let size = width.min(height) as f32;
-    let radius = size * 0.2;
-    let ring = radius + (size * 0.07).max(1.0);
-    let (cx, cy) = (width as f32 - ring, if top { ring } else { height as f32 - ring });
-    for y in 0..height {
-        for x in 0..width {
-            let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
-            let color = if d <= radius {
-                dot
-            } else if d <= ring {
-                DOT_RING
-            } else {
-                continue;
-            };
-            let i = ((y * width + x) * 4) as usize;
-            if let Some(px) = out.get_mut(i..i + 4) {
-                px.copy_from_slice(&[color[0], color[1], color[2], 0xff]);
-            }
-        }
-    }
-    out
-}
-
-fn icons(app: &AppHandle) -> Icons {
-    let Some(icon) = app.default_window_icon() else {
-        return Icons { plain: None, update: None, low: None, both: None };
-    };
-    let (w, h) = (icon.width(), icon.height());
-    let update = with_dot(icon.rgba(), w, h);
-    let image = |rgba: Vec<u8>| Some(Image::new_owned(rgba, w, h));
-    Icons {
-        plain: image(icon.rgba().to_vec()),
-        low: image(with_dot_at(icon.rgba(), w, h, true, LOW_DOT)),
-        both: image(with_dot_at(&update, w, h, true, LOW_DOT)),
-        update: image(update),
-    }
-}
-
 fn keep_up(
     app: AppHandle,
     bg: Arc<Background>,
     tray: TrayIcon<Wry>,
-    icons: Icons,
+    mut icon: (u32, Dot),
     mut items: Items,
     mut shown: View,
     rx: mpsc::Receiver<()>,
@@ -1194,10 +1137,13 @@ fn keep_up(
         if view.tooltip != shown.tooltip {
             let _ = tray.set_tooltip(Some(&view.tooltip));
         }
-        if view.update.is_some() != shown.update.is_some() || view.battery_low != shown.battery_low {
-            if let Err(e) = tray.set_icon(icons.of(view.update.is_some(), view.battery_low)) {
+        // The size too: the screen's scale was changed, or the taskbar moved.
+        let wanted = (kb_winsys::tray_icon_size(), view.dot);
+        if wanted != icon {
+            if let Err(e) = tray.set_icon(Some(tray_icon::draw(wanted.0, wanted.1))) {
                 tracing::warn!("tray icon not changed: {e}");
             }
+            icon = wanted;
         }
         shown = view;
     }
@@ -1208,7 +1154,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
     let bg = app.state::<Arc<Background>>().inner().clone();
     let first = view_of(&bg.texts(), &facts(app), crate::now_ms(), &crate::zones::pc_zone());
     let (menu, items) = build(app, &first)?;
-    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+    let builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip(&first.tooltip)
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -1218,11 +1164,8 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
                 show_main(tray.app_handle());
             }
         });
-    let icons = icons(app);
-    if let Some(icon) = icons.of(first.update.is_some(), first.battery_low) {
-        builder = builder.icon(icon);
-    }
-    let tray = builder.build(app)?;
+    let icon = (kb_winsys::tray_icon_size(), first.dot);
+    let tray = builder.icon(tray_icon::draw(icon.0, icon.1)).build(app)?;
 
     let (tx, rx) = mpsc::channel::<()>();
     if let Ok(mut r) = bg.refresh.lock() {
@@ -1243,7 +1186,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
     let app = app.clone();
     std::thread::Builder::new()
         .name("tray".into())
-        .spawn(move || keep_up(app, bg, tray, icons, items, first, rx))
+        .spawn(move || keep_up(app, bg, tray, icon, items, first, rx))
         .map_err(|e| tauri::Error::Anyhow(e.into()))?;
     Ok(())
 }
@@ -1278,16 +1221,19 @@ mod tests {
         assert_eq!((a.next(None), a.next(Some(5))), (None, None));
     }
 
-    #[test]
-    fn the_battery_counts_only_away_from_the_cable() {
-        let line = |connection, battery| KeyboardLine {
+    fn line(connection: Connection, battery: Option<u8>) -> KeyboardLine {
+        KeyboardLine {
             model_id: "ajazz-ak980-pro".into(),
             name: "AJAZZ AK980 PRO".into(),
             connection,
             connected: true,
             battery,
             battery_over_usb: true,
-        };
+        }
+    }
+
+    #[test]
+    fn the_battery_counts_only_away_from_the_cable() {
         assert_eq!(wireless_battery(Some(&line(Connection::Bluetooth, Some(12)))), Some(12));
         assert_eq!(wireless_battery(Some(&line(Connection::Dongle, Some(9)))), Some(9));
         // On the cable it charges, even where the keyboard reports there.
@@ -1300,19 +1246,10 @@ mod tests {
         let t = TrayTexts::default();
         let f = Facts { keyboard: Some(line(Connection::Bluetooth, Some(12))), ..Facts::default() };
         let v = view_of(&t, &f, 0.0, &TimeZone::UTC);
-        assert!(v.battery_low);
+        assert_eq!(v.dot, Dot::Battery);
         assert_eq!(v.tooltip, "Keymotion · keyboard battery 12%");
         let f = Facts { keyboard: Some(line(Connection::Bluetooth, Some(40))), ..Facts::default() };
-        assert!(!view_of(&t, &f, 0.0, &TimeZone::UTC).battery_low);
-    }
-
-    #[test]
-    fn the_low_battery_dot_sits_in_the_top_right_corner() {
-        let rgba = vec![0u8; 10 * 10 * 4];
-        let out = with_dot_at(&rgba, 10, 10, true, LOW_DOT);
-        let px = |x: usize, y: usize| out[(y * 10 + x) * 4..(y * 10 + x) * 4 + 3].to_vec();
-        assert_eq!(px(7, 2), LOW_DOT.to_vec());
-        assert_eq!(px(7, 7), vec![0, 0, 0], "the bottom right stays for the update dot");
+        assert_eq!(view_of(&t, &f, 0.0, &TimeZone::UTC).dot, Dot::None);
     }
 
     #[test]
@@ -1417,6 +1354,7 @@ mod tests {
             game: None,
             auto: false,
             inbox_unread: 0,
+            inbox_calls: false,
         };
         let v = view_of(&t, &f, now, &tz);
         assert_eq!(v.keyboard, "AJAZZ AK980 PRO · Bluetooth · battery 80%");
@@ -1502,6 +1440,47 @@ mod tests {
     }
 
     #[test]
+    fn one_dot_at_a_time_and_the_tooltip_names_all_of_it() {
+        let t = TrayTexts::default();
+        let seen = |f: &Facts| {
+            let v = view_of(&t, f, 0.0, &TimeZone::UTC);
+            (v.dot, v.tooltip)
+        };
+        let mut f = Facts::default();
+        assert_eq!(seen(&f), (Dot::None, "Keymotion".into()));
+        // Unread announcements alone: the menu counts them, the icon is quiet.
+        f.inbox_unread = 2;
+        assert_eq!(seen(&f), (Dot::None, "Keymotion".into()));
+        f.inbox_calls = true;
+        assert_eq!(seen(&f), (Dot::News, "Keymotion · 2 unread messages".into()));
+        f.update = Some(("1.4.4".into(), false));
+        assert_eq!(seen(&f), (Dot::News, "Keymotion · update available · 2 unread messages".into()));
+        // The battery first; the news waits its turn.
+        f.keyboard = Some(line(Connection::Bluetooth, Some(12)));
+        f.inbox_unread = 1;
+        assert_eq!(
+            seen(&f),
+            (Dot::Battery, "Keymotion · keyboard battery 12% · update available · 1 unread message".into())
+        );
+        f.keyboard = Some(line(Connection::Bluetooth, Some(80)));
+        f.inbox_calls = false;
+        assert_eq!(seen(&f), (Dot::News, "Keymotion · update available".into()));
+        // Every state fits Windows' tooltip (127 characters), in Russian too.
+        let ru = TrayTexts {
+            locale: "ru".into(),
+            update_tooltip: "доступно обновление".into(),
+            battery_low_tooltip: "заряд клавиатуры {n}%".into(),
+            unread_tooltip: "{count, plural, one {# непрочитанное сообщение} few {# непрочитанных сообщения} many {# непрочитанных сообщений} other {# непрочитанного сообщения}}".into(),
+            ..TrayTexts::default()
+        };
+        f.keyboard = Some(line(Connection::Bluetooth, Some(12)));
+        (f.inbox_unread, f.inbox_calls) = (25, true);
+        let tooltip = view_of(&ru, &f, 0.0, &TimeZone::UTC).tooltip;
+        assert!(tooltip.ends_with("25 непрочитанных сообщений"), "{tooltip}");
+        assert!(tooltip.chars().count() <= 127, "{tooltip}");
+    }
+
+    #[test]
     fn dates_and_counts_in_each_language() {
         let tz = TimeZone::fixed(jiff::tz::offset(UTC3));
         let ms = |d: i8, h: i8| {
@@ -1527,18 +1506,6 @@ mod tests {
         idle.settings.blocks.truncate(1);
         assert_eq!(focus_status(&ru, &idle, 0.0), "Готово: 1 блок, 25 мин");
         assert_eq!(focus_status(&texts("en"), &idle, 0.0), "Ready: 1 block, 25 min");
-    }
-
-    #[test]
-    fn the_update_dot_sits_in_the_bottom_right_corner() {
-        // A 10 × 10 transparent icon.
-        let rgba = vec![0u8; 10 * 10 * 4];
-        let out = with_dot(&rgba, 10, 10);
-        let px = |x: usize, y: usize| &out[(y * 10 + x) * 4..(y * 10 + x) * 4 + 4];
-        assert_eq!(px(7, 7), &[DOT[0], DOT[1], DOT[2], 0xff]);
-        assert_eq!(px(0, 0), &[0, 0, 0, 0]);
-        assert_eq!(px(9, 0), &[0, 0, 0, 0]);
-        assert_eq!(out.len(), rgba.len());
     }
 
     #[test]

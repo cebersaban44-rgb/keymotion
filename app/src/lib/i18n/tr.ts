@@ -577,6 +577,7 @@ export const tr: Messages = {
   "tray.battery.emptyTitle": "Klavyenin pili bitmek üzere",
   "tray.battery.emptyBody": "{model}: %{n}. Kabloyu takın.",
   "tray.battery.lowTooltip": "klavye pili %{n}",
+  "tray.unread.tooltip": "{count} okunmamış mesaj",
   "tray.focus": "Odak zamanlayıcısı",
   "tray.focus.start": "Başlat",
   "tray.focus.pause": "Duraklat",

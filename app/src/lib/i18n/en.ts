@@ -585,6 +585,7 @@ export const en = {
   "tray.battery.emptyTitle": "Keyboard battery almost empty",
   "tray.battery.emptyBody": "{model}: {n}%. Plug in the cable.",
   "tray.battery.lowTooltip": "keyboard battery {n}%",
+  "tray.unread.tooltip": "{count, plural, one {# unread message} other {# unread messages}}",
   "tray.focus": "Focus timer",
   "tray.focus.start": "Start",
   "tray.focus.pause": "Pause",

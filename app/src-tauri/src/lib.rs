@@ -54,6 +54,7 @@ mod shortcuts;
 mod sim;
 mod spectrum;
 mod tray;
+mod tray_icon;
 mod trial;
 mod updates;
 mod usage;
@@ -2656,6 +2657,11 @@ pub fn run() {
             match event {
                 tauri::WindowEvent::Destroyed => {
                     agents_drawer_gone(window.app_handle());
+                    return;
+                }
+                // The icon beside the clock is drawn for the screen's scale.
+                tauri::WindowEvent::ScaleFactorChanged { .. } => {
+                    tray::refresh(window.app_handle());
                     return;
                 }
                 tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_) => {
