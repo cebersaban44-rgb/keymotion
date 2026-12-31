@@ -2064,6 +2064,8 @@ dependencies = [
  "kb-protocol",
  "kb-transport",
  "kb-winsys",
+ "serde",
+ "serde_json",
  "tracing-subscriber",
 ]
 
@@ -2140,6 +2142,7 @@ dependencies = [
 name = "kb-winsys"
 version = "1.4.2"
 dependencies = [
+ "serde",
  "serde_json",
  "tracing",
  "windows",

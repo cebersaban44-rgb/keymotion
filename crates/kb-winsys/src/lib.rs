@@ -42,6 +42,8 @@
 //! * Whether a file `keymotion-cli` is asked to read stays on this computer
 //!   ([`local`]): what a drive letter stands for, what kind of link a
 //!   folder is, without following it or reaching the network.
+//! * Ctrl+C and the closing of a console program's window ([`console`]), for
+//!   the measuring tool.
 //!
 //! Types holding COM or PDH handles are not `Send`: make them on the thread
 //! that uses them.
@@ -49,6 +51,7 @@
 #![allow(unsafe_code)]
 
 pub mod appid;
+pub mod console;
 pub mod copies;
 pub mod foreground;
 pub mod games;

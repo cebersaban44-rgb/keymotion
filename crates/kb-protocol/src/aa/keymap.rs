@@ -344,6 +344,21 @@ mod tests {
         }
     }
 
+    /// As in the "04 xx" family (sonix/keymap.rs).
+    #[test]
+    fn codes_without_a_meaning_are_ordinary_media_keys() {
+        let fresh = [0u8; LEN];
+        for code in 0x1D0..=0x1FF {
+            let a = KeyAction::Consumer(code);
+            let e = encode(a).unwrap();
+            assert_eq!(e, [0x03, code as u8, 0x01, 0x00]);
+            assert_eq!(decode(e), Binding::Action(a));
+            let mut new = fresh;
+            set_entry(&mut new, 76, e);
+            assert!(super::super::guard::guard_keymap(&fresh, &new, None).is_ok(), "{code:#x}");
+        }
+    }
+
     #[test]
     fn function_ids_and_pages() {
         assert_eq!(func_ids([0x0D, 0, 0, 1]), [1]);

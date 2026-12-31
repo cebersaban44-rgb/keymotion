@@ -29,6 +29,7 @@ windows = { workspace = true, features = [
     "Win32_Storage_Packaging_Appx",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_IO",
     "Win32_System_Performance",
@@ -45,15 +46,28 @@ windows = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-# Only the measurement examples (examples/input_probe.rs) use these.
+[dev-dependencies]
+serde.workspace = true
+
+# Only the measurement example (examples/input_probe) uses these.
 [target.'cfg(windows)'.dev-dependencies]
 windows = { workspace = true, features = [
+    "Win32_Devices_HumanInterfaceDevice",
     "Win32_Foundation",
+    "Win32_System_Com",
     "Win32_System_LibraryLoader",
+    "Win32_System_RemoteDesktop",
     "Win32_UI_Input",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[[example]]
+name = "input_probe"
+path = "examples/input_probe/main.rs"
+# Its tests run with `cargo test`, as an example's own do not by default.
+test = true
 
 [lints]
 workspace = true

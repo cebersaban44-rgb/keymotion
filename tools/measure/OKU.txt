@@ -1,0 +1,19 @@
+TUŞ ÖLÇÜMÜ (yaklaşık 10-15 dakika)
+
+1. Keymotion'dan çıkın (saatin yanındaki simge › Çık).
+2. Klavyeyi kabloyla bağlayın, arkasındaki anahtar ortada (USB) olsun.
+3. olcum.cmd dosyasına çift tıklayın ve ekranda yazanları yapın.
+   Bir adımı atlamak için g yazıp Enter'a basın.
+4. Sonunda tuşlarınız kendiliğinden eski hâline döner ve program bunu
+   klavyeye sorarak denetler. Ctrl + C ile her an çıkabilirsiniz; tuşlar
+   yine geri yüklenir.
+
+Elektrik kesilir ya da bilgisayar kapanırsa: kabloyu takıp geri-yukle.cmd
+dosyasına çift tıklayın.
+
+Sonuç: C:\Users\<adınız>\.keymotion\measure klasöründe, result- ile
+başlayan dosya. Yalnız bu bilgisayarda kalır; içinde yazdığınız harfler
+yoktur.
+
+Yalnız dinlemek için (klavyeye bir şey yazmaz):
+  input_probe.exe --seconds 60

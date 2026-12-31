@@ -423,6 +423,25 @@ mod tests {
         }
     }
 
+    /// The media codes no one has given a meaning (0x1CC–0x1FF in the HID
+    /// usage tables): what a key gets that stands for something the app
+    /// does. Any packet of the table takes them, and an app that does not
+    /// know them (1.4.2) reads them as what they are.
+    #[test]
+    fn codes_without_a_meaning_are_ordinary_media_keys() {
+        for code in 0x1D0..=0x1FF {
+            let a = KeyAction::Consumer(code);
+            let e = a.encode().unwrap();
+            assert_eq!(e, [0x03, code as u8, 0x01, 0x00]);
+            assert_eq!(KeyAction::decode(e), Some(a));
+            assert!(!CONSUMER.iter().any(|c| c.code == code), "{code:#x} is offered as a media key");
+            let t = keymap_table((1..=8).map(|p| (p * 16, a))).unwrap();
+            for chunk in t.chunks_exact(PAYLOAD) {
+                assert!(guard(chunk, PacketKind::Data).is_ok(), "{code:#x}");
+            }
+        }
+    }
+
     #[test]
     fn catalogue_is_consistent() {
         let mut ids = std::collections::HashSet::new();

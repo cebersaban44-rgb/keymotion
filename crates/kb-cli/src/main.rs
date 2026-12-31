@@ -2,6 +2,8 @@
 //!
 //! `effect`, `per-key`, `keymap`, `macros`, `screen-test`, `screen-gif` and
 //! `direction-probe` write the keyboard's flash, and all need `--yes`. `live` and `live-probe` stream RAM-only real-time LED frames;
+//! `measure` writes test assignments to five keys and puts the owner's back
+//! (`measure-restore` does only that), and needs `--yes` too;
 //! `clock` sets the keyboard clock; `dongle-battery` and `dongle-info` send
 //! the 2.4 GHz receiver one read-only request each (`20 01`, `02 00`);
 //! `dongle-clock` and `dongle-effect` write through it (`0C 10`, `05 10`)
@@ -16,6 +18,7 @@
 //! model file has not listed: measuring a new firmware is what it is for,
 //! and `--yes` is the confirmation for flash writes.
 
+mod measure;
 mod motion;
 mod png;
 
@@ -213,7 +216,7 @@ enum Cmd {
     /// --yes. The app does not see this write: it keeps its own copy.
     ///
     /// ACTION: default | off | keys joined with + (a, f13, ctrl+shift+a,
-    /// lctrl) | media:ID | mouse:left|right|middle|back|forward|double |
+    /// lctrl) | media:ID (or a code: media:0x1d0) | mouse:left|right|middle|back|forward|double |
     /// wheel:up|down | macro:SLOT[:times:N|:toggle|:hold]. `kb keymap-targets`
     /// lists the ids.
     Keymap {
@@ -227,6 +230,22 @@ enum Cmd {
     },
     /// List what a key can be assigned (key, media and mouse ids).
     KeymapTargets,
+    /// Measure how presses reach Windows (key actions, M1–M8): puts test
+    /// assignments on five number pad keys, asks for presses on the cable,
+    /// the receiver and Bluetooth, and puts the keys back as Keymotion last
+    /// wrote them, also after Ctrl+C. Needs input_probe.exe beside kb.exe.
+    /// WRITES FLASH (twice); needs --yes. Results: ~/.keymotion/measure.
+    Measure {
+        /// The keymap.json to put back, when the app's own is not found or
+        /// two copies of the app differ.
+        #[arg(long)]
+        keymap: Option<std::path::PathBuf>,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Put the keys back from the backup of a measurement that did not get
+    /// to its end. WRITES FLASH only when there is one.
+    MeasureRestore,
     /// Store every macro: the Nth SPEC goes to slot N-1, `-` leaves a slot
     /// empty, no SPEC clears all macros. WRITES FLASH; needs --yes. Bind a
     /// macro to a key with `kb keymap KEY=macro:SLOT`. The app does not see
@@ -429,6 +448,11 @@ fn main() -> Result<()> {
             keymap_targets();
             Ok(())
         }
+        Cmd::Measure { keymap, yes } => {
+            anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");
+            measure::measure(keymap.as_deref())
+        }
+        Cmd::MeasureRestore => measure::restore(),
         Cmd::Macros { specs, delay, yes } => {
             anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");
             macros(&specs, delay)
@@ -630,8 +654,14 @@ fn parse_key_action(s: &str) -> Result<kb_protocol::sonix::keymap::KeyAction> {
         return Ok(KeyAction::Disabled);
     }
     if let Some(id) = s.strip_prefix("media:") {
-        let c = consumer_by_id(id).with_context(|| format!("bilinmeyen medya işlevi `{id}`"))?;
-        return Ok(KeyAction::Consumer(c.code));
+        // A code, for the ones Windows gives no key (0x1D0 and the like).
+        let code = match id.strip_prefix("0x") {
+            Some(hex) => u16::from_str_radix(hex, 16).with_context(|| format!("medya kodu değil: `{id}`"))?,
+            None => consumer_by_id(id).with_context(|| format!("bilinmeyen medya işlevi `{id}`"))?.code,
+        };
+        let action = KeyAction::Consumer(code);
+        action.encode()?;
+        return Ok(action);
     }
     if let Some(id) = s.strip_prefix("mouse:") {
         let b = match id {
@@ -700,7 +730,7 @@ fn keymap_targets() {
     for u in USAGES {
         println!("  {:<14} {:<12} 0x{:02X}", u.id, u.label, u.code);
     }
-    println!("Medya (media:ID):");
+    println!("Medya (media:ID ya da kod, media:0x1d0):");
     for c in CONSUMER {
         println!("  {:<18} 0x{:04X}", c.id, c.code);
     }
@@ -1589,6 +1619,11 @@ mod tests {
         assert!(parse_key_action("a+b").is_err(), "two normal keys");
         assert!(parse_key_action("fn").is_err());
         assert!(parse_key_action("media:nope").is_err());
+        assert_eq!(parse_key_action("media:0x1d0").unwrap(), KeyAction::Consumer(0x1D0));
+        assert_eq!(parse_key_action("media:0x2E0").unwrap().encode().unwrap(), [0x03, 0xE0, 0x02, 0x00]);
+        for bad in ["media:0x", "media:0x0", "media:0x400", "media:0x1d0000", "media:464", "media:0xzz"] {
+            assert!(parse_key_action(bad).is_err(), "{bad}");
+        }
         assert_eq!(parse_key_action("macro:0").unwrap(), KeyAction::Macro { slot: 0, play: MacroPlay::Once });
         assert_eq!(
             parse_key_action("macro:3:times:5").unwrap(),
