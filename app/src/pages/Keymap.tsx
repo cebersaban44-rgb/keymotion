@@ -377,7 +377,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
         </div>
       )}
 
-      <KeyTester />
+      {!stage && <KeyTester />}
 
       {!stage && (
         <ActionBar
@@ -392,6 +392,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
             setWaiting(null);
           }}
           step="keymap"
+          quiet={shown === "actions"}
         />
       )}
     </div>
@@ -970,7 +971,7 @@ function SelectedCard({
       <div className="eyebrow">{t("km.selected")}</div>
       <div className="flex items-center gap-3">
         <span className="num flex h-11 min-w-11 items-center justify-center rounded-lg border border-line-strong bg-surface-2 px-2.5 text-[14px] font-semibold">
-          {keyGeo.label || "␣"}
+          {nameOf(keyGeo.led)}
         </span>
         <span className="text-ink-3">→</span>
         <span className="font-display text-[17px] font-semibold">

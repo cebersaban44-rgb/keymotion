@@ -35,6 +35,7 @@ export function ActionBar({
   onRevert,
   step,
   local = false,
+  quiet = false,
 }: {
   /** Optional control on the left, such as "Klavyede önizle". */
   left?: ReactNode;
@@ -53,6 +54,8 @@ export function ActionBar({
   /** The changes are this computer's only: nothing is written to the
    *  keyboard. */
   local?: boolean;
+  /** Not there at all while there is nothing to save or to say. */
+  quiet?: boolean;
 }) {
   const t = useT();
   const [status, setStatus] = useState<Status>({ kind: "idle" });
@@ -112,6 +115,7 @@ export function ActionBar({
     icon = <Info size={20} strokeWidth={1.6} className="text-ink-3" />;
   }
 
+  if (quiet && !pending && status.kind === "idle") return null;
   return (
     <InfoBar
       floating
