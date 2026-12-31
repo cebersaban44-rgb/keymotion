@@ -13,14 +13,20 @@
 // (%APPDATA%\dev.keymotion.sim, %LOCALAPPDATA%\dev.keymotion.sim) before each
 // scenario, for a clean CI runner; never the installed app's. A scenario
 // with `fresh: true` (the inbox's first start) gets that without the flag.
+// A scenario with `browser` (its value: the page's query) runs without the
+// app: the interface from its own dev server, in a headless Edge, with one of
+// the browser preview's stand-in keyboards (app/src/lib/ipc.ts `?mock=`). It
+// needs `pnpm --dir app install`, no build.
 // The reports scenario sends one report to the staging Worker and deletes
 // it again with Delete my data in the same run; the inbox scenario does the
 // same with a survey answer.
 
 import { spawn, execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { SCENARIOS, STAGING } from "./scenarios.mjs";
 
 const args = process.argv.slice(2);
@@ -41,10 +47,6 @@ const logs = resolve(opt("--logs", join(tmpdir(), "keymotion-e2e-logs")));
 const BASE_PORT = Number(opt("--port", "9333"));
 let PORT = BASE_PORT;
 
-if (!existsSync(exe)) {
-  console.error(`e2e: ${exe} not found. Build it with: pnpm --dir app tauri build --debug --no-bundle --features sim`);
-  process.exit(2);
-}
 mkdirSync(logs, { recursive: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -167,6 +169,31 @@ if (!chosen.length) {
   process.exit(2);
 }
 
+if (chosen.some((s) => !s.browser) && !existsSync(exe)) {
+  console.error(`e2e: ${exe} not found. Build it with: pnpm --dir app tauri build --debug --no-bundle --features sim`);
+  process.exit(2);
+}
+
+/** The interface on its dev server. The cache is the scenario's own, so
+ *  another dev server's stays as it is. */
+async function serve(cacheDir) {
+  const root = fileURLToPath(new URL("../../app/", import.meta.url));
+  const { createServer } = await import(pathToFileURL(createRequire(join(root, "package.json")).resolve("vite")).href);
+  const port = PORT + 500;
+  const server = await createServer({ root, configFile: join(root, "vite.config.ts"), cacheDir, logLevel: "error", server: { port } });
+  await server.listen();
+  return { url: `http://127.0.0.1:${port}/`, close: () => server.close() };
+}
+
+function edge() {
+  const found = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles, process.env.LOCALAPPDATA]
+    .filter(Boolean)
+    .map((dir) => join(dir, "Microsoft", "Edge", "Application", "msedge.exe"))
+    .find((p) => existsSync(p));
+  if (!found) throw new Error("Microsoft Edge not found");
+  return found;
+}
+
 /** Whether anything still answers on `port`. */
 async function answers(port) {
   try {
@@ -182,7 +209,7 @@ for (const [index, s] of chosen.entries()) {
   PORT = BASE_PORT + index;
   if (await answers(PORT)) throw new Error(`port ${PORT} is already in use; pass --port with a free base`);
   // A scenario that checks a first start (the inbox) always starts clean.
-  if (fresh || s.fresh) clearSimData();
+  if ((fresh || s.fresh) && !s.browser) clearSimData();
   const home = mkdtempSync(join(tmpdir(), `keymotion-e2e-${s.name}-`));
   const env = {
     ...process.env,
@@ -197,10 +224,13 @@ for (const [index, s] of chosen.entries()) {
     ...(s.env ?? {}),
   };
   // Never both missing: the app only runs simulated with both (sim isolation).
-  if (!env.KEYMOTION_SIM || !env.KEYMOTION_CLI_TEST_HOME) throw new Error("simulator isolation missing");
+  if (!s.browser && (!env.KEYMOTION_SIM || !env.KEYMOTION_CLI_TEST_HOME)) throw new Error("simulator isolation missing");
   const log = join(logs, `${s.name}.log`);
   const out = [];
-  const child = spawn(exe, [], { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: false });
+  const server = s.browser ? await serve(join(home, "vite")) : null;
+  const child = server
+    ? spawn(edge(), ["--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${join(home, "edge")}`, "--no-first-run", "--window-size=1280,1400", server.url + s.browser], { stdio: ["ignore", "pipe", "pipe"] })
+    : spawn(exe, [], { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: false });
   child.stdout.on("data", (d) => out.push(d));
   child.stderr.on("data", (d) => out.push(d));
   const started = Date.now();
@@ -227,11 +257,13 @@ for (const [index, s] of chosen.entries()) {
   } finally {
     cdp?.close();
     kill(child);
+    await server?.close();
     // The app is single-instance: the next one must not start while this
     // one is still closing.
     for (let i = 0; i < 40 && (child.exitCode === null || (await answers(PORT))); i++) await sleep(250);
     writeFileSync(log, Buffer.concat(out));
-    rmSync(home, { recursive: true, force: true });
+    // Edge lets go of its profile a moment after it closed.
+    rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
   const secs = ((Date.now() - started) / 1000).toFixed(1);
   results.push({ name: s.name, failed, steps, secs });

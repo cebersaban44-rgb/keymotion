@@ -164,7 +164,7 @@ pub enum Cmd {
     Signal(SignalCmd),
     /// A light of your own: keys, color, effect and time
     Light(LightCmd),
-    /// A progress bar on a row of keys (the F row unless the user chose otherwise)
+    /// A progress bar on a row of keys (the F row, or the number row)
     Progress(ProgressCmd),
     /// Take your lights away: all of this source's, or one by --id
     Clear(ClearCmd),

@@ -3,6 +3,7 @@
 # throwaway home, and driven over WebView2's debugging port
 # (tools/e2e/run.mjs, tools/e2e/scenarios.mjs). No real keyboard exists on
 # the runner, and the app refuses to start the simulator in a release build.
+# One scenario looks at the interface alone, in the runner's Edge.
 #
 # Pull requests run the short set. Every merge into develop and the nightly
 # run take every scenario, including a report and a survey answer sent to the

@@ -112,6 +112,7 @@ Arayüz üzerinde uygulama ya da klavye olmadan çalışmak için `pnpm --dir ap
 | Anahtar | Ne yapar |
 |---|---|
 | `?mock=usb`, `bluetooth`, `dongle`, `none` | Taklit edilecek bağlantı. Varsayılan: `bluetooth`. |
+| `?mock=listed&board=<kimlik>` | Keymotion'ın tanıdığı herhangi bir klavye, kabloda; kendi tuşları, ekranı ve döner düğmesiyle. Kimlik, `crates/kb-devices/boards.json`'dan ya da bir model dosyasından alınır. Sahibi deneme rehberini bitirmiş sayılır; `&untried` öncesini gösterir. `node tools/screenshots/shoot.mjs --board <kimlik> --out <klasör>` sitenin resimlerini o klavyeyle çeker. |
 | `?fw=1.07` | Kimsenin denemediği bir klavye yazılımı sürümü; yazmadan önceki onayı görmek için. |
 | `?unsupported` | Uygulamanın henüz desteklemediği bir klavye ve **Bilgileri gönder** düğmesi; `?unsupported=aa` AJAZZ'ın yeni klavyeleri gibi yapılmış biri, **Kimliğini oku** ile. |
 | `?reset=keymap,macros` | Varsayılana dönen ayar dosyaları hakkındaki bildirim. |

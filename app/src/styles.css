@@ -1023,7 +1023,7 @@ select option {
 /* ------------------------------------------------------------------
    The keyboard's glass strip (Overview, design E): the screen on the
    left, the mountain picture printed on the glass, the knob with its
-   brightness ring. Dark glass in both themes, as on the keyboard. Its
+   ring. Dark glass in both themes, as on the keyboard. Its
    inner space is the plate's, so the screen lines up with the drawing's
    left edge and the knob with its right edge.
    ------------------------------------------------------------------ */
@@ -1134,8 +1134,6 @@ select option {
   border-radius: 2px;
   background: #ff8a3d;
   box-shadow: 0 0 5px rgb(255 138 61 / 0.85);
-  transform-origin: 50% 37.5px;
-  transform: rotate(var(--turn, 135deg));
 }
 /* Narrow page: the picture on the glass gives way first. */
 @container (max-width: 640px) {

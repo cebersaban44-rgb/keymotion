@@ -6,8 +6,9 @@ import type { ScreenItem } from "../bindings/ScreenItem";
 import { percent, useT, type MessageKey } from "../lib/i18n";
 import { isFamily } from "../lib/aaGuideRules";
 import { featureReason, lacks } from "../lib/features";
-import { builtIn, isAk980, otherSizes, useScreen, useScreenLimits } from "../lib/screen";
-import { H, W, openSource, uploadSeconds, type Source } from "../lib/screenImport";
+import { isAk980 } from "../lib/panel";
+import { builtIn, otherSizes, useScreen, useScreenLimits } from "../lib/screen";
+import { CARD_PANEL, H, W, openSource, pictureBox, uploadSeconds, type Source } from "../lib/screenImport";
 import { WorkedAsk } from "../components/WorkedAsk";
 import { ConnectionNote } from "../components/ConnectionNote";
 import { InfoBar, Tabs } from "../components/controls";
@@ -108,7 +109,7 @@ export function Screen({ kb }: { kb: KeyboardInfo }) {
             {t("sc.live.otherPanel.body", { size: `${kb.screen.width}×${kb.screen.height}` })}
           </InfoBar>
         ) : (
-          <LivePanel usb={usb} quitClock={kb.protocol === "sonix-ff13"} />
+          <LivePanel usb={usb} quitClock={kb.protocol === "sonix-ff13"} known={isAk980(kb.modelId)} />
         ))}
     </div>
   );
@@ -189,7 +190,9 @@ export function ClockPage() {
   );
 }
 
-/** A picture in the keyboard's black frame, with its name and a note under it. */
+/** A picture in the keyboard's black frame, with its name and a note under
+ *  it. The frame has the screen's own shape; one taller than the AK980's
+ *  stays as low as that one's. */
 function Panel({
   label,
   sub,
@@ -203,12 +206,15 @@ function Panel({
   className?: string;
   children: ReactNode;
 }) {
+  const tall = W * CARD_PANEL.height < H * CARD_PANEL.width;
   return (
     <figure className={`flex min-w-0 flex-col ${className}`}>
-      <div className={`rounded-lg p-2 ${empty ? "border border-dashed border-line-strong" : "bg-[#040507] shadow-[0_0_0_1px_rgb(0_0_0/0.6),inset_0_1px_0_rgb(255_255_255/0.08)]"}`}>
-        <div className={`relative aspect-[240/135] w-full overflow-hidden rounded-[2px] ${empty ? "" : "bg-black"}`}>{children}</div>
+      <div style={tall ? { width: `min(100%, ${pictureBox(480, 270).width + 16}px)` } : undefined} className={`rounded-lg p-2 ${empty ? "border border-dashed border-line-strong" : "bg-[#040507] shadow-[0_0_0_1px_rgb(0_0_0/0.6),inset_0_1px_0_rgb(255_255_255/0.08)]"}`}>
+        <div className={`relative w-full overflow-hidden rounded-[2px] ${empty ? "" : "bg-black"}`} style={{ aspectRatio: `${W} / ${H}` }}>
+          {children}
+        </div>
       </div>
-      <figcaption className="mt-2.5 flex items-baseline justify-between gap-3">
+      <figcaption className={`mt-2.5 flex items-baseline gap-3 ${tall ? "" : "justify-between"}`}>
         <span className="text-[13px] font-semibold">{label}</span>
         <span className="truncate text-[12px] text-ink-2" title={sub}>
           {sub}
@@ -229,7 +235,7 @@ function KeyboardScreens({ usb, aa, known }: { usb: boolean; aa: boolean; known:
 
   return (
     <section className="card grid grid-cols-1 gap-6 p-5 @3xl:grid-cols-[minmax(0,496px)_minmax(0,1fr)]" data-screen-pages>
-      <Panel label={t("sc.page.gif")} empty={!gif.item && !gif.showsLive} sub={gif.caption}>
+      <Panel label={t(known ? "sc.page.gif" : "sc.page.picture")} empty={!gif.item && !gif.showsLive} sub={gif.caption}>
         <GifPicture gif={gif} />
       </Panel>
       <div className="flex min-w-0 flex-col gap-4">
@@ -375,7 +381,8 @@ const LIBRARY_FILTERS: { id: LibraryFilter; label: MessageKey }[] = [
   { id: "animation", label: "sc.lib.filter.animation" },
 ];
 
-/** A library item's representative frame, as large as its tile. */
+/** A library item's representative frame, as large as fits its tile in the
+ *  screen's own shape. */
 function LibraryThumb({ item }: { item: ScreenItem }) {
   const [f, setF] = useState<Uint16Array | null>(null);
   useEffect(() => {
@@ -385,7 +392,9 @@ function LibraryThumb({ item }: { item: ScreenItem }) {
       live = false;
     };
   }, [item.id, item.frames]);
-  return f ? <FramePlayer frames={[f]} delaysMs={[100]} className="h-full w-full bg-black" /> : <div className="h-full w-full bg-black" />;
+  const box = "max-h-full max-w-full bg-black";
+  const style = { aspectRatio: `${W} / ${H}`, [W * CARD_PANEL.height < H * CARD_PANEL.width ? "height" : "width"]: "100%" };
+  return f ? <FramePlayer frames={[f]} delaysMs={[100]} className={box} style={style} /> : <div className={box} style={style} />;
 }
 
 /**
@@ -403,6 +412,8 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
   const state = useScreen((s) => s.state);
   const upload = useScreen((s) => s.upload);
   const blocked = useWriteBlock(kb, "screen.picture");
+  // On another keyboard the way to the page with the picture isn't known.
+  const known = isAk980(kb.modelId);
   const [flow, setFlow] = useState<Flow | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [matching, setMatching] = useState<ScreenItem | null>(null);
@@ -470,7 +481,7 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
     setNotice(null);
     try {
       await useScreen.getState().uploadToKeyboard(it, "library");
-      setNotice({ ok: true, text: `${t("sc.done.uploaded", { name: name(it) })}. ${t("sc.done.fnHome")}` });
+      setNotice({ ok: true, text: `${t("sc.done.uploaded", { name: name(it) })}.${known ? ` ${t("sc.done.fnHome")}` : ""}` });
     } catch (e) {
       // Stopped by the user, or the short wait after that: not a failure.
       const stopped = /screen upload cancelled|upload stopped part-way/i.test(e instanceof Error ? e.message : String(e));
@@ -669,7 +680,7 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
                 </>
               }
             >
-              {done.kind === "uploaded" ? t("sc.done.uploadedHint") : t("sc.done.savedHint")}
+              {done.kind === "uploaded" ? known && t("sc.done.uploadedHint") : t("sc.done.savedHint")}
               {done.kind === "uploaded" && (
                 <span className="mt-1 block">
                   <WorkedAsk step="screen" />
@@ -703,7 +714,7 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
                 aria-pressed={chosen}
                 aria-label={name(it)}
                 onClick={() => setSelectedId(chosen ? null : it.id)}
-                className={`relative aspect-[240/135] overflow-hidden rounded-md transition-shadow ${
+                className={`relative flex aspect-[240/135] items-center justify-center overflow-hidden rounded-md bg-surface-2 transition-shadow ${
                   chosen ? "shadow-[0_0_0_2px_var(--signal)]" : "shadow-[0_0_0_1px_var(--line)] hover:shadow-[0_0_0_1px_var(--line-strong)]"
                 }`}
               >

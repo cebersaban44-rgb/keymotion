@@ -41,7 +41,7 @@ use crate::event::Agent;
 use crate::json::Json;
 
 /// The skill's version: [`refresh`] rewrites an older copy.
-pub const SKILL_VERSION: u32 = 3;
+pub const SKILL_VERSION: u32 = 4;
 /// The marker in our skill file, with its version after it.
 pub const SKILL_MARKER: &str = "keymotion-skill:";
 /// The Codex rule's version, and its marker.
@@ -775,7 +775,7 @@ and end by themselves.
   \"waiting for you\" and errors by itself, from the coding app's own events;
   the ready signals (`keymotion-cli signal done`) are optional shortcuts. You
   may as well choose keys, colors, effects and timing yourself: a word on its
-  letter keys, a count on the number keys, a progress bar on the F row, a
+  letter keys, a count on the number keys, a progress bar on a row, a
   timed scene of your own.
 - You can write on the keyboard: `keymotion-cli spell \"DONE\"` lights the
   letters one after another.

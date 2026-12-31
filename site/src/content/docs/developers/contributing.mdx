@@ -145,6 +145,7 @@ CI (`.github/workflows/ci.yml`) runs on every pull request to `develop` or `main
 | Tests of the release scripts | `node --test "tools/release/*.test.mjs"` |
 | A pull request into `main` with a version that has no tag yet has its release text written: changelogs, release notes, the Store's "What's new" (on a `beta/*` branch: the beta's changelog sections) | `node tools/release/check-release.mjs` |
 | TypeScript type check and the interface build | `pnpm --dir app build` |
+| Nothing of the browser mock is in the built interface | `node tools/check-stand-in.mjs` (after the build) |
 | ESLint, where a single warning fails | `pnpm --dir app lint` |
 | rustfmt | `cargo fmt --all -- --check` |
 | Clippy, warnings as errors | `cargo clippy --workspace --all-targets -- -D warnings` |
@@ -168,6 +169,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 pnpm --dir app build
+node tools/check-stand-in.mjs
 pnpm --dir app lint
 node tools/check-text.mjs
 node tools/check-vendor-files.mjs

@@ -33,7 +33,7 @@ agent ──runs──▶ keymotion-cli ──named pipe──▶ Keymotion (age
 | `keys` | 键盘的按键 ID 和标签、以按键单位表示的位置，以及按键组。 | 是 |
 | `signal <name>` | 一个预设信号：`done`、`attention`、`error`、`busy` 或 `info`。每个信号的外观由用户在应用中选择；`--color`、`--effect`、`--direction`、`--speed`、`--times`、`--for` 和 `--keys` 可以在本次调用中覆盖它。`busy` 默认不显示任何灯光，并会清除该来源之前的信号。 | 是 |
 | `light` | 智能体自己的灯光：`--color`（必填）、`--keys`（默认：整个键盘）、`--effect solid\|pulse\|blink\|flash\|wave`、`--direction left\|right\|up\|down`（波浪）、`--speed 1-5`，以及 `--times N` 或 `--for <duration>`（默认 60 秒）。 | 是 |
-| `progress <percent>` | 在一行按键上显示从 0 到 100 的进度条：用户选择的 F 键行或数字行，或者 `--keys`。`--label`、`--color`、`--for`（默认为最后一次更新后 10 分钟）。进度变化时，用新的百分比再次发送。 | 是 |
+| `progress <percent>` | 在一行按键上显示从 0 到 100 的进度条：用户选择的 F 键行或数字行（没有 F 键行的键盘始终为数字行），或者 `--keys`。`--label`、`--color`、`--for`（默认为最后一次更新后 10 分钟）。进度变化时，用新的百分比再次发送。 | 是 |
 | `clear` | 移除一个灯光（`--id`）或此来源的所有灯光。永远不会移除其他来源的灯光。 | 是 |
 | `log` | 应用最近接受或拒绝的智能体请求（`--limit`，默认 20，最多 200）：来源、命令、结果、ID，以及请求更改了哪些设置。 | 是 |
 | `settings get [key]` | 外观和行为设置（信号外观、进度条按键、夜间安静等），以及哪些设置键只能由用户更改。 | 是 |

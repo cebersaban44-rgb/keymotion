@@ -21,13 +21,13 @@ import { useNow } from "../components/nowkeys/useNow";
 import { useNowPanel } from "../lib/nowPanel";
 import { useGuideInvite } from "../lib/aaGuide";
 import { isFamily } from "../lib/aaGuideRules";
-import { lacks } from "../lib/features";
+import { featureReason, lacks } from "../lib/features";
 import { hidFromCode } from "../lib/hidCodes";
 import { connectionKey, listOf, modelTitle, percent, useAgo, useT } from "../lib/i18n";
 import { useMirror } from "../lib/mirror";
 import { InfoBar, Rows } from "../components/controls";
 import { DARK_UNTIL_PRESSED, useLighting } from "../lib/lighting";
-import { isAk980 } from "../lib/screen";
+import { isAk980 } from "../lib/panel";
 import { useApp } from "../lib/store";
 import { connectionSummary } from "./Connection";
 import { FocusRow } from "./overview/FocusRow";
@@ -146,14 +146,6 @@ function useLightOnPress(): boolean {
   return !saved && !!applied && DARK_UNTIL_PRESSED.has(applied.mode) && applied.brightness > 0;
 }
 
-/** The brightness the knob is at, as far as the app knows: the level it
- *  last stored with the light. */
-function useKnobLevel(): number | null {
-  const applied = useLighting((s) => s.appliedEffect);
-  const saved = useLighting((s) => s.savedPerKey);
-  return saved ? saved.brightness : applied ? applied.brightness : null;
-}
-
 export function Overview({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const ago = useAgo();
@@ -163,6 +155,9 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   const answering = receiver && kb.link === "answering";
   // Without the key layout there is no drawing to show the light on.
   const live = usb && kb.hasCommandChannel && kb.features.includes("lighting") && !!kb.geometry;
+  // Sold without lights: the line under the drawing says so, and the rows
+  // about its light have nothing to offer.
+  const unlit = lacks(kb, "gauges") && !isFamily(kb.modelId);
   const mirror = useMirror(live, kb.protocol);
   const now = useNow();
   const showNow = useNowPanel((s) => s.show);
@@ -186,7 +181,6 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
       ? t("overview.bat.own", { ago: ago(kb.battery.readAtMs) })
       : t("overview.bat.read", { level: percent(kb.battery.percent), ago: ago(kb.battery.readAtMs) })
     : undefined;
-  const level = useKnobLevel();
   const firmware = firmwareOf(kb);
   // Away from the cable at 15 % or less: amber, as the tray icon's dot
   // (tray.rs `BATTERY_LOW`). On the cable it charges.
@@ -205,7 +199,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
           whole width, so the keys' letters and numbers stay readable. The
           strip's screen and the drawing start at the same left edge. */}
       <section className="dev" data-overview-keyboard>
-        {kb.screen && isAk980(kb.modelId) && <GlassStrip level={level} knob={kb.hasKnob} />}
+        {kb.screen && isAk980(kb.modelId) && <GlassStrip knob={kb.hasKnob} />}
         <div className="dev-caption">
           <span className="text-[14px] font-semibold text-ink">{modelTitle(t, kb.modelId, kb.modelName)}</span>
           <span className="flex items-center gap-[7px] text-[13px] text-ink" data-pill="connection">
@@ -245,7 +239,6 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
                 </span>
               </span>
             )}
-            {kb.hasKnob && level != null && <span className="num">{t("overview.knob", { level })}</span>}
           </span>
         </div>
         {kb.geometry && (
@@ -254,6 +247,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
               geometry={kb.geometry}
               battery={kb.battery?.percent ?? null}
               connection={kb.connection}
+              modelId={kb.modelId}
               colors={live ? (mirror ?? {}) : {}}
               keyClass={pressedClass}
             />
@@ -263,7 +257,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
           <div className="dev-live">
             <span className="flex items-center gap-2" data-overview-live={live ? (onPress ? "on-press" : lightsOff ? "off" : "on") : "unavailable"}>
               <span className={`h-[7px] w-[7px] rounded-full ${live && mirror ? "bg-ok" : "bg-ink-3"}`} aria-hidden />
-              {lacks(kb, "gauges") && !isFamily(kb.modelId) ? t("lack.lights.title") : !live ? t("overview.kb.usbOnly") : now && (now.main || now.over.length > 0) ? t("now.live", { name: now.said.name }) : onPress ? t("overview.kb.onPress") : lightsOff ? t("overview.kb.off") : t("overview.kb.live")}
+              {unlit ? t("lack.lights.title") : !live ? t("overview.kb.usbOnly") : now && (now.main || now.over.length > 0) ? t("now.live", { name: now.said.name }) : onPress ? t("overview.kb.onPress") : lightsOff ? t("overview.kb.off") : t("overview.kb.live")}
               {live && now && (
                 <button type="button" className="link" onClick={showNow} data-now-open data-overview-why>
                   {t("now.why")}
@@ -300,12 +294,12 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
       {/* One row for each thing the app does. */}
       <div className="mt-6">
         <Rows title={t("overview.status")} data="overview">
-          <LightRow />
+          {!unlit && <LightRow />}
           <FocusRow />
           <CalendarRow />
           <RemindersRow />
-          <GaugesRow geometry={kb.geometry ?? null} usb={usb && kb.hasCommandChannel} />
-          {kb.screen && <ScreenRow />}
+          {!unlit && <GaugesRow geometry={kb.geometry ?? null} usb={usb && kb.hasCommandChannel} />}
+          {kb.screen && <ScreenRow cards={featureReason(kb, "screen.live") !== "unsupported"} />}
           <ProfileRow modelId={kb.modelId} />
         </Rows>
       </div>

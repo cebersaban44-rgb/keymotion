@@ -13,8 +13,10 @@ import type { GamesState } from "../bindings/GamesState";
 import type { LolScene } from "../bindings/LolScene";
 import type { LolSettings } from "../bindings/LolSettings";
 import { inTauri, invoke, listen } from "./ipc";
+import { besideNumbers, NUMBERS } from "./keyRows";
 import { submitLive, useLive } from "./live";
 import type { Prepared } from "./screenImport";
+import { useApp } from "./store";
 
 /** Live screen source id (games.rs `SOURCE`). */
 export const GAME_SOURCE = "game";
@@ -134,19 +136,19 @@ const mock = {
 
 const mockCopy = (): GamesState => structuredClone(mock.state);
 
-/** Browser preview: health and mana drawn as lol.rs `frame` draws them on
- *  the AK980 PRO (the still scene only; death and events play nothing). */
-function mockLolPreview(s: GamesSettings, scene: LolScene): LolFrame[] {
+/** Browser preview: health and mana drawn as lol.rs `frame` draws them (the
+ *  still scene only; death and events play nothing). */
+function mockLolPreview(modelId: string, s: GamesSettings, scene: LolScene): LolFrame[] {
   if (scene.kind !== "bars") return [];
   type Rgb = [number, number, number];
-  const g = ak980Geometry as GeometryInfo;
+  const g = useApp.getState().keyboards.find((k) => k.modelId === modelId)?.geometry ?? (ak980Geometry as GeometryInfo);
   const l = s.lol;
   const clamp = (v: number) => Math.min(1, Math.max(0, v));
   const scale = (c: Rgb, k: number) => c.map((v) => Math.round(v * clamp(k))) as Rgb;
   const mix = (a: Rgb, b: Rgb, k: number) => a.map((v, i) => Math.round(v * (1 - clamp(k)) + b[i]! * clamp(k))) as Rgb;
   const rest: Rgb = s.rest === "dark" ? [0, 0, 0] : scale(s.color, 0.12);
   const frame = new Map(g.keys.map((k) => [k.id, s.lights === "keys" && s.keys.includes(k.id) ? s.color : rest]));
-  const bar = (ids: string[], share: number, c: Rgb) =>
+  const bar = (ids: readonly string[], share: number, c: Rgb) =>
     ids.forEach((id, i) => frame.set(id, scale(c, Math.max(clamp(share * ids.length - i), 0.06))));
   const health = clamp(scene.health);
   const hp: Rgb = l.healthColor ?? (health > 0.6 ? [52, 199, 89] : health > 0.3 ? [255, 176, 32] : [255, 59, 48]);
@@ -160,9 +162,9 @@ function mockLolPreview(s: GamesSettings, scene: LolScene): LolFrame[] {
       frame.set(k.id, mix(scale(hp, 0.06), hp, lit));
     }
   } else {
-    bar(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"], health, hp);
+    bar(NUMBERS, health, hp);
   }
-  if (l.mana) bar(["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"], clamp(scene.mana), l.manaColor);
+  if (l.mana) bar(besideNumbers(g, l.layout === "row" && s.lights === "keys" ? s.keys : []), clamp(scene.mana), l.manaColor);
   return [g.keys.map((k) => [k.led, frame.get(k.id)!] as [number, Rgb])];
 }
 
@@ -242,7 +244,7 @@ export const LOL_STEP_MS = 40;
 /** Every frame of a League of Legends scene, drawn by the backend's own
  *  light code, for the keyboard model `modelId`. */
 export function lolPreview(modelId: string, settings: GamesSettings, scene: LolScene): Promise<LolFrame[]> {
-  if (import.meta.env.DEV && !inTauri) return Promise.resolve(mockLolPreview(settings, scene));
+  if (import.meta.env.DEV && !inTauri) return Promise.resolve(mockLolPreview(modelId, settings, scene));
   return invoke<LolFrame[]>("games_lol_preview", { modelId, settings, scene });
 }
 

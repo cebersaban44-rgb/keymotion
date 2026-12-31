@@ -52,6 +52,14 @@ Microsoft Store 版由 Microsoft 签名，因此不会出现警告。它也由 M
 
 该页面的发行说明中还列出了文件的 SHA-256 校验和，如果你想核对下载的文件，可以使用它。
 
+如果你使用 Windows 的程序包管理器 winget，在终端中运行下面的命令，就会从 GitHub 下载同一个安装程序，核对后安装：
+
+```powershell wrap
+winget install Keymotion.Keymotion
+```
+
+新版本出现在 winget 中的时间可能比 GitHub 稍晚。无论用哪种方式安装，Keymotion 自带的更新功能都一样。
+
 ## 如果 Windows 提示已保护你的电脑
 
 GitHub 版安装程序还没有代码签名，因此 Windows 无法判断它的发布者。打开它时，Windows 可能会显示一个标题为 **Windows 已保护你的电脑**的蓝色窗口。
