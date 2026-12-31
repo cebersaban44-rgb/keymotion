@@ -412,9 +412,9 @@ struct Inner {
     open: Option<InboxOpen>,
     /// Tags of notifications about messages gone meanwhile.
     gone_tags: Vec<String>,
-    /// This copy finds and installs its own updates, and tells them itself
-    /// (updates.rs); the Store's copy doesn't.
-    updates_itself: bool,
+    /// The app looks for new versions by itself, and tells them itself
+    /// (updates.rs). Not the Store's copy, nor with Updates on Off.
+    looks_for_updates: bool,
 }
 
 impl Inner {
@@ -441,7 +441,7 @@ impl Inner {
             InboxKind::Survey => Some(Kind::Survey),
             // "A new version is out": the app looks for it at once and tells
             // it itself, with its button; not twice.
-            InboxKind::News if self.updates_itself && offers_update(item) => None,
+            InboxKind::News if self.looks_for_updates && offers_update(item) => None,
             InboxKind::News => Some(Kind::News),
             InboxKind::Invite => Some(Kind::Invite),
             InboxKind::Support | InboxKind::Other => None,
@@ -589,6 +589,16 @@ fn reply_item(r: &ReplyRecord, local: &Local, lang: &str) -> InboxItem {
     }
 }
 
+/// Sent to everyone (an announcement, a survey, an invitation), not to who
+/// asked about a keyboard: what [`InboxSettings::news_notice`] is about.
+fn for_everyone(m: &Message) -> bool {
+    match m.kind {
+        InboxKind::News | InboxKind::Invite => true,
+        InboxKind::Survey => m.target.as_ref().is_none_or(|t| t.requested.is_empty()),
+        _ => false,
+    }
+}
+
 /// A message with an "Update" button.
 fn offers_update(item: &InboxItem) -> bool {
     item.actions.iter().any(|a| a.action == "update")
@@ -686,7 +696,7 @@ impl Inbox {
                 arriving: true,
                 open: None,
                 gone_tags: Vec::new(),
-                updates_itself: channel != "store",
+                looks_for_updates: channel != "store",
             }),
         }
     }
@@ -805,7 +815,7 @@ impl Inbox {
         }
         let unread = items.iter().filter(|i| !i.read).count() as u32;
         let fresh = first.iter().map(|(i, _)| *i).filter(|i| arrivals && !i.read);
-        let update = inner.updates_itself && fresh.clone().any(offers_update);
+        let update = inner.looks_for_updates && fresh.clone().any(offers_update);
         let newest = card_of(fresh);
         let tell = inner.told_unread != Some(unread) || newest.is_some();
         inner.told_unread = Some(unread);
@@ -916,13 +926,22 @@ impl Inbox {
         }
     }
 
-    /// The tags of notifications whose messages are all read or gone, each
+    /// The app looks for new versions by itself, or not (updates.rs).
+    pub fn set_looks_for_updates(&self, looks: bool) {
+        self.lock().looks_for_updates = looks;
+    }
+
+    /// The tags of notifications whose messages are all read, gone or not
+    /// shown any more (expired, or for another version of the app), each
     /// told once.
-    pub fn notices_done(&self) -> Vec<String> {
+    pub fn notices_done(&self, now_ms: f64) -> Vec<String> {
         let mut inner = self.lock();
         let mut done = std::mem::take(&mut inner.gone_tags);
-        let open: Vec<String> =
-            inner.stored.local.values().filter(|l| !l.read).filter_map(|l| l.notice_tag.clone()).collect();
+        if inner.stored.local.values().all(|l| l.notice_tag.is_none()) {
+            return done;
+        }
+        let unread: Vec<String> = self.items(&inner, now_ms).into_iter().filter(|i| !i.read).map(|i| i.id).collect();
+        let open: Vec<String> = unread.iter().filter_map(|id| inner.stored.local.get(id)?.notice_tag.clone()).collect();
         let mut changed = false;
         for l in inner.stored.local.values_mut() {
             if let Some(tag) = l.notice_tag.take_if(|t| !open.contains(t)) {
@@ -1024,11 +1043,10 @@ impl Inbox {
     pub fn quiet_news(&self, id: &str, tag: &str, now_ms: f64) -> bool {
         let mut inner = self.lock();
         let told = inner.stored.local.get(id).is_some_and(|l| l.notice_tag.as_deref() == Some(tag));
-        let news = told
-            && self
-                .items(&inner, now_ms)
-                .iter()
-                .any(|i| i.id == id && inner.notice_kind(i).is_some_and(Kind::announcement));
+        // In the list, not among what is shown: "a new version is out" isn't
+        // any more once the Store has updated this copy, but its
+        // notification may still be there.
+        let news = told && inner.doc.iter().flat_map(|d| &d.messages).any(|m| m.id == id && for_everyone(m));
         let settings = inner.stored.settings;
         if !news || settings.news_notice != Some(true) {
             return false;

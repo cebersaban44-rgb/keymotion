@@ -1141,6 +1141,8 @@ fn inbox_settings(
 ) -> messages::InboxSettings {
     let settings = inbox.set_settings(settings, now_ms());
     messages::announce(&app, inbox.state(now_ms()).1);
+    // The icon's dot follows the settings also where no count changes.
+    tray::refresh(&app);
     settings
 }
 

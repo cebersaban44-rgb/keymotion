@@ -1140,10 +1140,11 @@ fn keep_up(
         // The size too: the screen's scale was changed, or the taskbar moved.
         let wanted = (kb_winsys::tray_icon_size(), view.dot);
         if wanted != icon {
-            if let Err(e) = tray.set_icon(Some(tray_icon::draw(wanted.0, wanted.1))) {
-                tracing::warn!("tray icon not changed: {e}");
+            match tray.set_icon(Some(tray_icon::draw(wanted.0, wanted.1))) {
+                Ok(()) => icon = wanted,
+                // Tried again at the next change, or look.
+                Err(e) => tracing::warn!("tray icon not changed: {e}"),
             }
-            icon = wanted;
         }
         shown = view;
     }
