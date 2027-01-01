@@ -3333,6 +3333,7 @@ fn off_is_saved_on_a_keyboard_that_reports_it_with_another_number() {
             k.apply_effect(&red_breath()).unwrap();
             let r = k.restore(backup, None).unwrap();
             assert_eq!((r.written.as_slice(), r.effect_left), (&["effect"][..], None), "{id}");
+            assert!(r.effect_off, "{id}: and it says so");
             assert_eq!(sim.state().effect[0], 0, "{id}");
         }
         assert!(sim.state().sent(cmd::SET_EFFECT).iter().all(|p| p[9] != 25), "{id}: never sent");
@@ -3368,23 +3369,37 @@ fn a_backup_of_a_light_that_was_off_brings_no_painted_keys_back() {
         sim.state().effect[0] = 0;
         let backup = k.read_all().unwrap();
         assert_eq!((backup.effect.0[0], backup.effect_mode), (0, Some(0)), "{id}");
-        // As 1.4.2 kept it: it couldn't tell.
+        // As 1.4.2 kept it: it couldn't tell, or took its own record's word.
         let older = AaSnapshot { effect_mode: None, ..backup.clone() };
-        for backup in [&backup, &older] {
+        let noted = AaSnapshot { effect_mode: Some(128), ..backup.clone() };
+        for backup in [&backup, &older, &noted] {
             k.apply_effect(&red_breath()).unwrap();
             let r = k.restore(backup, None).unwrap();
             assert!(!r.effect_mode_guessed && r.written.contains(&"effect"), "{id}: {r:?}");
             assert_eq!(sim.state().effect[0], 0, "{id}: off, not its painted keys");
         }
     }
-    // Firmware 769 reports them as 0 too: there the table decides, as before.
-    let sim = Sim::ak980();
-    let mut k = on(&sim, Sim::model(), Sim::usb());
-    k.apply_per_key([(ENTER, [1, 2, 3])], 4).unwrap();
-    let backup = AaSnapshot { effect_mode: None, ..k.read_all().unwrap() };
-    k.apply_effect(&red_breath()).unwrap();
-    assert!(k.restore(&backup, None).unwrap().effect_mode_guessed);
-    assert_eq!(sim.state().effect[0], 128);
+    // Firmware 769 reports them as 0 too, and nobody saw what the V2 PRO's
+    // 1.29 does: there the table decides, as before. So it does where 1.33
+    // gave a 0 for them after all.
+    let other_way = Sim::ak980_v2_pro_133();
+    other_way.state().per_key_reads = 0;
+    for (sim, model, usb) in [
+        (Sim::ak980(), Sim::model(), Sim::usb()),
+        (Sim::ak980_v2_pro(), Sim::v2_pro_model(), Sim::v2_pro_usb()),
+        (other_way, Sim::v2_pro_model(), Sim::v2_pro_133_usb()),
+    ] {
+        let mut k = on(&sim, model, usb);
+        k.apply_per_key([(ENTER, [1, 2, 3])], 4).unwrap();
+        let now = k.read_all().unwrap();
+        assert_eq!((now.effect.0[0], now.effect_mode), (0, Some(128)), "{}", model.id);
+        for effect_mode in [None, Some(128)] {
+            let backup = AaSnapshot { effect_mode, ..now.clone() };
+            k.apply_effect(&red_breath()).unwrap();
+            assert_eq!(k.restore(&backup, None).unwrap().effect_mode_guessed, effect_mode.is_none());
+            assert_eq!(sim.state().effect[0], 128, "{}", model.id);
+        }
+    }
 }
 
 /// The log tells a strange answer from another, and nobody's keys.

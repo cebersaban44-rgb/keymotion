@@ -3196,7 +3196,11 @@ impl Actor {
             // hears it).
             if let Ok(kept) = &written {
                 tracing::info!(?layer, keys = map.len(), kept, record = %usb.record_id, "keymap layer written");
-                if let Some(l) = self.keymaps.models.get_mut(&usb.record_id) {
+                // Nothing goes to a closed layer, and its time stays: the
+                // backup to go by is one from before the first write.
+                let status = self.open_driver().and_then(Driver::status);
+                let closed = layer == Layer::Fn && status.is_some_and(|s| s.fn_layer_closed);
+                if let Some(l) = self.keymaps.models.get_mut(&usb.record_id).filter(|_| !closed) {
                     l.layer_mut(layer).written_ms = Some(now_ms());
                 }
             }

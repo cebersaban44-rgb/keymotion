@@ -6,7 +6,7 @@
 //! translates every request through an [`AaLayout`].
 
 use super::snapshot::Section;
-use kb_devices::{Capability, ModeSpec, Model};
+use kb_devices::{Capability, ModeSpec, Model, PerKeyReads};
 use kb_protocol::aa::effect::{is_valid_mode, EXTRA_MODES, MAX_LEVEL, MIN_LEVEL, PER_KEY_MODES, TOP_LEVEL};
 use kb_protocol::aa::keymap;
 use kb_protocol::sonix::keymap::FN_USAGE;
@@ -77,7 +77,7 @@ pub struct Lights {
     pub effects_known: bool,
     /// What it reports while it shows colours key by key, where that isn't 0
     /// (`ModeSpec::per_key_reads`).
-    pub per_key_reads: Option<u8>,
+    pub per_key_reads: Option<PerKeyReads>,
 }
 
 impl Default for Lights {
