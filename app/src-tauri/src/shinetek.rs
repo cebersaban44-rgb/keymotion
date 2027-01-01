@@ -317,6 +317,11 @@ impl StDriver {
         self.protocol
     }
 
+    /// Packets that change something on the keyboard, sent so far.
+    pub fn pages_sent(&self) -> u64 {
+        self.kb.writes_sent()
+    }
+
     /// Change the notes, on disk first: an error means don't send what they
     /// are about.
     fn note(&mut self, change: impl FnOnce(&mut Notes)) -> Result<()> {

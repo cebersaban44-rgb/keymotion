@@ -99,6 +99,31 @@ impl GuideAction {
         }
     }
 
+    /// It changes something its owner can see or try out. Not what puts it
+    /// back: that alone says nothing about the step.
+    pub fn shows(&self) -> bool {
+        match self {
+            Self::LightDimmer
+            | Self::LightSteady
+            | Self::LightSame
+            | Self::LightOther
+            | Self::LiveShow
+            | Self::PaintEsc
+            | Self::KeyChange
+            | Self::MacroPut => true,
+            Self::Ask
+            | Self::Listen
+            | Self::OldLight { .. }
+            | Self::LightBack
+            | Self::KeyBack
+            | Self::Backup
+            | Self::Compare
+            | Self::AfterReplug
+            | Self::PaintBack
+            | Self::MacroBack => false,
+        }
+    }
+
     /// It needs a light to go back to.
     pub fn needs_light(&self) -> bool {
         match self {

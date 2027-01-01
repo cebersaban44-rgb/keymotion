@@ -280,6 +280,8 @@ struct Watch {
     /// Of those, the keyboard's own notices (`55 FA`, `55 FB`, `55 FC`).
     notices: u64,
     resets: u64,
+    /// Write packets that have gone out ([`AaKeyboard::writes_sent`]).
+    sent: u64,
 }
 
 impl Watch {
@@ -332,6 +334,7 @@ fn exchange<P: OutputPort>(
         if written != wire.len() {
             return Err(AaError::ShortWrite { written, expected: wire.len() });
         }
+        watch.sent += u64::from(expect.echo.is_some());
         let deadline = Instant::now() + Duration::from_millis(timeout_ms.into());
         loop {
             let left = deadline.saturating_duration_since(Instant::now()).as_millis() as u32;
@@ -1316,6 +1319,12 @@ impl<P: OutputPort> AaKeyboard<P> {
     }
 
     // ---------------------------------------------------------------- writing
+
+    /// Packets of writes that have gone to the keyboard so far, answered or
+    /// not: a save that failed without one changed nothing on it.
+    pub fn writes_sent(&self) -> u64 {
+        self.watch.sent
+    }
 
     /// What is known about this keyboard's sixth level; the app keeps it for
     /// the next connection ([`Self::set_sixth`]).

@@ -167,6 +167,8 @@ pub struct Keyboard {
     /// Its status named another keyboard.
     other: Option<(u16, u16)>,
     broken: bool,
+    /// Packets other than questions that went out ([`Self::writes_sent`]).
+    writes: u64,
     replies: Vec<Vec<u8>>,
 }
 
@@ -205,6 +207,7 @@ impl Keyboard {
             no_colors: false,
             other: None,
             broken: false,
+            writes: 0,
             replies: Vec::new(),
         }
     }
@@ -241,6 +244,12 @@ impl Keyboard {
     /// of them: for a support request.
     pub fn replies(&self) -> &[Vec<u8>] {
         &self.replies
+    }
+
+    /// Packets that change something on the keyboard, sent so far: what
+    /// failed without one left it as it was.
+    pub fn writes_sent(&self) -> u64 {
+        self.writes
     }
 
     /// Ask an `FF02` keyboard for its status. Nothing on it changes.
@@ -500,6 +509,7 @@ impl Keyboard {
             return Err(StError::ShortWrite { written, expected: wire.len() });
         }
         self.broken = false;
+        self.writes += u64::from(!packet.is_read());
         self.quiet_until = self.port.now() + silence.max(MIN_GAP);
         Ok(packet)
     }
