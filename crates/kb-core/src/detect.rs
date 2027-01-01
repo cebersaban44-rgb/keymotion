@@ -349,11 +349,19 @@ impl UnknownKeyboard {
         format!("{:04X}:{:04X}:{bus}", self.vid, self.pid)
     }
 
-    /// The OS path of the command channel it [`Self::speaks`] on.
+    /// The OS paths of the command channels it [`Self::speaks`] on: one for
+    /// each keyboard with these ids and this name that is on the cable. They
+    /// are one entry here, and nothing tells them apart.
+    pub fn command_paths(&self) -> impl Iterator<Item = &str> {
+        self.collections.iter().zip(&self.paths).filter_map(move |(&(page, usage, _), path)| {
+            let speaks = self.speaks?;
+            (crate::shape::command_usage(page, usage) == Some(speaks)).then_some(path.as_str())
+        })
+    }
+
+    /// The first of [`Self::command_paths`].
     pub fn command_path(&self) -> Option<&str> {
-        let speaks = self.speaks?;
-        let at = |&(page, usage, _): &(u16, u16, i32)| crate::shape::command_usage(page, usage) == Some(speaks);
-        self.paths.get(self.collections.iter().position(at)?).map(String::as_str)
+        self.command_paths().next()
     }
 
     /// The name to show: the product string, else the maker's.
@@ -2154,6 +2162,18 @@ mod tests {
                 _ => "ffb0-0001",
             };
             assert!(k.command_path().is_some_and(|p| p.ends_with(channel)), "{name}");
+            // Two of them are one entry, which still counts them.
+            let mut two = on_usb(vid, pid, name, collections);
+            two.extend(
+                on_usb(vid, pid, name, collections)
+                    .into_iter()
+                    .map(|i| HidInterface { path: format!("second-{}", i.path), ..i }),
+            );
+            let found = classify(&two, &[], new_layouts);
+            let [k] = &found.unknown[..] else { panic!("{name}: {:?}", found.unknown) };
+            let paths: Vec<&str> = k.command_paths().collect();
+            assert!(paths.len() == 2 && k.command_path() == Some(paths[0]), "{name}: {paths:?}");
+            assert!(paths[1].starts_with("second-") && paths[1].ends_with(channel), "{name}: {paths:?}");
         }
         // Another brand's keyboard of SparkLink's is known too.
         let (.., collections) = NEW_KINDS[4];

@@ -363,13 +363,35 @@ fn app_effect_in(dir: &std::path::Path, calibration: LedCalibration) -> Option<A
     AaEffect::from_settings(&settings).ok()
 }
 
-/// A known program talking to the keyboard, among those running now.
+/// A known program that talks to keyboards, among those running now.
 fn running_conflict() -> Option<Conflict> {
     let programs = kb_winsys::running_programs();
-    let found = kb_core::conflicts::find_conflict(
+    kb_core::conflicts::find_conflict(
         programs.iter().map(|p| (p.pid, p.name.as_str(), p.path.as_deref())),
         std::process::id(),
-    );
+    )
+}
+
+/// What a support request says of asking an unsupported keyboard what it is.
+/// `there`: keyboards with its ids and name on the cable, of which the first
+/// was asked ([`kb_core::UnknownKeyboard::command_paths`]).
+fn told_line(told: &Result<String, String>, there: usize) -> String {
+    match told {
+        Ok(said) => {
+            let first = if there > 1 {
+                format!("{there} keyboards like this are connected, this is the first of them: ")
+            } else {
+                String::new()
+            };
+            format!("Asked with the user's go-ahead, questions only: {first}{}\n", said.trim_end())
+        }
+        Err(e) => format!("Not asked what it is: {e}\n"),
+    }
+}
+
+/// The one `programs` finds, when it may talk to a keyboard of `family`.
+fn in_the_way(programs: fn() -> Option<Conflict>, family: Option<Protocol>) -> Option<Conflict> {
+    let found = programs().filter(|c| c.concerns(family));
     if let Some(c) = found {
         tracing::warn!(program = c.id(), "write refused: another program uses the keyboard");
     }
@@ -2391,6 +2413,11 @@ impl Actor {
         self.usb.as_ref().map(|u| u.protocol().facts())
     }
 
+    /// A program that may talk to the keyboard on the cable.
+    fn program_at_usb(&self) -> Option<Conflict> {
+        in_the_way(self.programs, self.usb.as_ref().map(UsbKeyboard::protocol))
+    }
+
     /// Why the keyboard on the cable is read-only, as its open driver says.
     fn read_only(&self) -> Option<ReadOnly> {
         self.open_driver().and_then(Driver::read_only)
@@ -2739,7 +2766,7 @@ impl Actor {
             // Another program that opened the keyboard meanwhile is the
             // likely reason: it says so instead.
             Err(e) => {
-                let e = match (self.programs)() {
+                let e = match self.program_at_usb() {
                     Some(c) if !e.contains("cancelled") => {
                         tracing::warn!("screen upload failed with another program on the keyboard: {e}");
                         WriteBlock::Program(c).to_string()
@@ -3032,7 +3059,8 @@ impl Actor {
             (Some(by), _) => WriteBlock::Paused(by),
             (None, Some(step)) => WriteBlock::Untested(step),
             (None, None) => {
-                write_gate_for(kind, self.wired, self.read_only(), self.firmware_check_of(step), self.programs)?
+                let programs = || self.program_at_usb();
+                write_gate_for(kind, self.wired, self.read_only(), self.firmware_check_of(step), programs)?
             }
         })
     }
@@ -3874,7 +3902,7 @@ impl Actor {
         if let Some(by) = self.pause_features(WriteKind::Memory, step).into_iter().find(paused) {
             return Err(WriteBlock::Paused(by).to_string());
         }
-        match write_gate_for(WriteKind::Memory, self.wired, self.read_only(), None, self.programs) {
+        match write_gate_for(WriteKind::Memory, self.wired, self.read_only(), None, || self.program_at_usb()) {
             Some(b) => Err(b.to_string()),
             None => Ok(()),
         }
@@ -4171,16 +4199,12 @@ impl Actor {
     /// each would take the other's answers for its own.
     fn ask_unsupported(&mut self, id: &str) -> Result<(), String> {
         let k = self.unknown.iter().find(|k| k.key() == id).cloned().ok_or("unsupported keyboard not found")?;
-        let told = match (self.programs)() {
+        let told = match in_the_way(self.programs, k.speaks) {
             Some(c) => Err(WriteBlock::Program(c).to_string()),
             None => self.ports.ask_kind(&k),
         };
         tracing::info!(keyboard = id, asked = told.is_ok(), "asked what it is, on its owner's request");
-        let line = match &told {
-            Ok(said) => format!("Asked with the user's go-ahead, questions only: {}\n", said.trim_end()),
-            Err(e) => format!("Not asked what it is: {e}\n"),
-        };
-        self.told.insert(id.to_string(), line);
+        self.told.insert(id.to_string(), told_line(&told, k.command_paths().count()));
         told.map(|_| ())
     }
 
@@ -4491,7 +4515,7 @@ impl Actor {
         let programs = self.programs;
         let Some(link) = self.receiver.as_mut() else { return };
         let was = link.answering();
-        if !link.poll(now, now_ms(), &mut || programs().is_some()) {
+        if !link.poll(now, now_ms(), &mut || in_the_way(programs, None).is_some()) {
             return;
         }
         let (answering, battery) = (link.answering(), link.battery.clone());
@@ -4517,7 +4541,7 @@ impl Actor {
         }
         // Another program on the keyboard blocks the clock here too: the
         // receiver's own reads wait for it as well.
-        if let Some(c) = (self.programs)() {
+        if let Some(c) = in_the_way(self.programs, Some(model.protocol_of(mode))) {
             return Some(WriteBlock::Program(c));
         }
         let check = release.map(|release| FirmwareCheck {
@@ -4803,6 +4827,17 @@ mod tests {
         let block = write_block(1, tested, || Some(Conflict::AjazzDriver));
         assert_eq!(block, Some(WriteBlock::Program(Conflict::AjazzDriver)));
         assert_eq!(block.unwrap().to_string(), "another program is using the keyboard (ajazz-driver)");
+    }
+
+    #[test]
+    fn a_support_request_says_which_of_two_like_keyboards_was_asked() {
+        let said = Ok("status (0E): battery 80 %\n  AA55\n".to_string());
+        let one = "Asked with the user's go-ahead, questions only: status (0E): battery 80 %\n  AA55\n";
+        assert_eq!(told_line(&said, 1), one);
+        assert!(
+            told_line(&said, 2).contains("only: 2 keyboards like this are connected, this is the first of them: st")
+        );
+        assert_eq!(told_line(&Err("keyboard disconnected".into()), 2), "Not asked what it is: keyboard disconnected\n");
     }
 
     #[test]
@@ -6697,6 +6732,11 @@ mod tests {
                 a.programs = || Some(Conflict::AjazzDriver);
                 assert!(call(&mut a, |reply| Request::AskUnsupported { id: id.into(), reply }).is_err());
                 assert!(a.describe_unsupported(id).unwrap().contains("Not asked what it is: another program"));
+                // AJAZZ's music helper talks to its Shinetek keyboards alone.
+                a.programs = || Some(Conflict::AjazzMusic);
+                let _ = call(&mut a, |reply| Request::AskUnsupported { id: id.into(), reply });
+                let text = a.describe_unsupported(id).unwrap();
+                assert_eq!(text.contains("what it is: another program"), name.starts_with("shinetek"), "{text}");
                 a.programs = || None;
                 let asked = call(&mut a, |reply| Request::AskUnsupported { id: id.into(), reply });
                 assert_eq!((asked.is_ok(), received(&a) > 0), (tells, tells), "{name}: {asked:?}");
