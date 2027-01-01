@@ -2,7 +2,7 @@
 //! backup ([`SparkSnapshot`]), and what it must look like before the app
 //! writes anything ([`check`]).
 //!
-//! Some 320 questions. Half a backup is none: an answer that doesn't come,
+//! Some 380 questions. Half a backup is none: an answer that doesn't come,
 //! a profile switched or a setting changed meanwhile, by the user or by
 //! another program, and [`Spark::read_all`] gives an error instead
 //! ([`SparkError::Changed`]).
@@ -11,7 +11,7 @@
 //! ([`magnetic_changes`]). They are never written back, and neither are the
 //! other profiles: reading those would mean switching to them.
 
-use super::{Read, Result, Spark, SparkError};
+use super::{drain, Read, Reading, Result, Spark, SparkError, READ_TIME};
 use crate::aa::Hex;
 use kb_protocol::spark::global::{self, Area, MacroSpace};
 use kb_protocol::spark::info::{DeviceInfo, Features, Version};
@@ -21,6 +21,8 @@ use kb_protocol::spark::light::{self, Effect, Palette, LAMPS_PER_PART};
 use kb_protocol::spark::macros::{MacroHead, MacroStep};
 use kb_protocol::spark::{cell, frame, row_col, System, CELLS, COLS, LAYERS, ROWS};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Bytes of a row of places or codes.
 const ROW_LEN: usize = 2 * COLS as usize;
@@ -44,7 +46,7 @@ pub struct SparkDevice {
 }
 
 impl SparkDevice {
-    fn new(protocol: Version, info: &DeviceInfo, features: Features) -> Self {
+    pub(super) fn new(protocol: Version, info: &DeviceInfo, features: Features) -> Self {
         Self {
             protocol: protocol.0,
             firmware: info.firmware.0,
@@ -56,6 +58,11 @@ impl SparkDevice {
             basics: features.basics,
             extras: features.extras,
         }
+    }
+
+    /// Its switches are magnetic.
+    pub fn magnetic(&self) -> bool {
+        Features { switches: self.switches, links: self.links, basics: self.basics, extras: self.extras }.magnetic()
     }
 }
 
@@ -101,8 +108,23 @@ pub struct KeyRecord {
     /// `04 01`, bytes 4–26; empty on a keyboard that doesn't know the
     /// question.
     pub magnetic: Hex,
-    /// `06 01`, from byte 4; the same.
+    /// `06 01`, from byte 4 to the last that isn't 0, one byte at least; the
+    /// same.
     pub advanced: Hex,
+}
+
+impl KeyRecord {
+    /// The key has a function of its own (two codes by depth, hold or tap…).
+    pub fn has_function(&self) -> bool {
+        self.advanced.0.first().is_some_and(|&kind| kind != 0)
+    }
+
+    /// Whether everything `self` was told is told in `now` too, whatever it
+    /// says there.
+    pub(super) fn told_again(&self, now: &Self) -> bool {
+        (self.magnetic.0.is_empty() || !now.magnetic.0.is_empty())
+            && (self.advanced.0.is_empty() || !now.advanced.0.is_empty())
+    }
 }
 
 /// A full read of the active profile.
@@ -218,6 +240,9 @@ pub enum Reason {
     Effect {
         area: u8,
     },
+    /// It has magnetic switches, and doesn't tell their settings: nothing
+    /// could show that a save left them alone.
+    NoMagnetic,
     /// Its drawing makes no sense: few keys, or one on top of another.
     Drawing(&'static str),
 }
@@ -229,6 +254,7 @@ impl std::fmt::Display for Reason {
             Self::Format(got) => write!(f, "a backup of another format ({got})"),
             Self::NoKeyLights => f.write_str("its lights have no area for the keys"),
             Self::Effect { area } => write!(f, "the effect of light area {area} is not one it has"),
+            Self::NoMagnetic => f.write_str("it does not tell its magnetic settings"),
             Self::Drawing(why) => write!(f, "its drawing makes no sense: {why}"),
         }
     }
@@ -260,7 +286,17 @@ pub fn check(s: &SparkSnapshot) -> Vec<Reason> {
             out.push(Reason::Effect { area: a.index });
         }
     }
+    if !tells_magnetic(s, &s.own) {
+        out.push(Reason::NoMagnetic);
+    }
     out
+}
+
+/// Whether `own` has the magnetic settings of every key of `s`, or `s` is a
+/// keyboard without any.
+pub(super) fn tells_magnetic(s: &SparkSnapshot, own: &[KeyRecord]) -> bool {
+    let told = |cell: u8| own.iter().any(|k| k.cell == cell && !k.magnetic.0.is_empty());
+    !s.device.magnetic() || ((0..CELLS as u8).any(told) && s.keys_there().into_iter().all(told))
 }
 
 /// What speaks against drawing the keyboard from its own places. Its lights
@@ -300,25 +336,24 @@ impl Spark {
         }
     }
 
-    /// How every key of `cells` behaves by itself: two questions a key. A
-    /// keyboard that doesn't know one of them is not asked it again.
+    /// How every key of `cells` behaves by itself: two questions a key. What
+    /// the keyboard says it doesn't know for a cell stays empty there. One of
+    /// them that it knows for none of the cells so far is not asked again.
     pub fn read_own(&mut self, cells: &[u8]) -> Result<Vec<KeyRecord>> {
-        let (mut magnetic, mut advanced) = (true, true);
+        let (mut magnetic, mut advanced) = (None, None);
         let mut out = Vec::with_capacity(cells.len());
         for &at in cells {
             let Some((row, col)) = row_col(at) else { continue };
             let mut record = KeyRecord { cell: at, magnetic: Hex::default(), advanced: Hex::default() };
-            if magnetic {
-                match self.ask_known(Read::Magnetic { row, col })? {
-                    Some(r) => record.magnetic = Hex(r[MAGNETIC].to_vec()),
-                    None => magnetic = false,
-                }
+            if magnetic != Some(false) {
+                let reply = self.ask_known(Read::Magnetic { row, col })?;
+                magnetic = magnetic.or(Some(reply.is_some()));
+                record.magnetic = Hex(reply.map(|r| r[MAGNETIC].to_vec()).unwrap_or_default());
             }
-            if advanced {
-                match self.ask_known(Read::Advanced { row, col })? {
-                    Some(r) => record.advanced = Hex(trimmed(&r[4..])),
-                    None => advanced = false,
-                }
+            if advanced != Some(false) {
+                let reply = self.ask_known(Read::Advanced { row, col })?;
+                advanced = advanced.or(Some(reply.is_some()));
+                record.advanced = Hex(reply.map(|r| trimmed(&r[4..])).unwrap_or_default());
             }
             out.push(record);
         }
@@ -361,13 +396,11 @@ impl Spark {
             if head == MacroHead::default() {
                 continue;
             }
-            // A length no macro can have: the answer is not what we think.
-            let parts = head.parts()?;
-            if head.steps > space.steps {
-                return Err(SparkError::Reply(kb_protocol::spark::CodecError::Malformed("macro length")));
-            }
+            // A length no macro can have, as an erased slot could read: kept
+            // as it came, and there are no steps to ask for.
+            let parts = head.parts().ok().filter(|_| head.steps <= space.steps);
             let mut steps = Vec::new();
-            for part in 0..parts {
+            for part in 0..parts.unwrap_or(0) {
                 let reply = self.ask(Read::MacroSteps { slot, part })?;
                 steps.extend_from_slice(&reply[4..4 + 4 * kb_protocol::spark::macros::STEPS_PER_PART]);
             }
@@ -387,6 +420,21 @@ impl Spark {
 
     /// Read everything into a backup, or nothing ([`SparkSnapshot`]).
     pub fn read_all(&mut self) -> Result<SparkSnapshot> {
+        self.read_all_in(&Arc::default(), READ_TIME)
+    }
+
+    /// [`Self::read_all`], for somebody who waits for it, and no longer than
+    /// `time`.
+    pub fn read_all_in(&mut self, reading: &Arc<Reading>, time: Duration) -> Result<SparkSnapshot> {
+        self.reading = Some((reading.clone(), Instant::now() + time));
+        let result = self.read_it_all();
+        self.reading = None;
+        result
+    }
+
+    fn read_it_all(&mut self) -> Result<SparkSnapshot> {
+        // What is queued happened before.
+        drain(&mut *self.port, &mut self.line)?;
         let before = self.watch();
         let profiles = global::profile_count(&self.ask(Read::ProfileCount)?)?;
         let profile = global::profile(&self.ask(Read::Profile)?)?;
@@ -460,7 +508,9 @@ impl Spark {
             macros,
             own: Vec::new(),
         };
-        snapshot.own = self.read_own(&snapshot.keys_there())?;
+        // Every cell, whatever the drawing says: it is the proof that a save
+        // left them alone.
+        snapshot.own = self.read_own(&(0..CELLS as u8).collect::<Vec<_>>())?;
 
         // Is it all of one piece? The keyboard tells when its own keys
         // change a profile or an effect; asked once more, in case a notice
@@ -478,9 +528,9 @@ impl Spark {
     }
 }
 
-/// Without the zeros at its end.
+/// Without the zeros at its end, and never empty: that is no answer.
 fn trimmed(bytes: &[u8]) -> Vec<u8> {
-    let end = bytes.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+    let end = bytes.iter().rposition(|&b| b != 0).map_or(1, |i| i + 1);
     bytes[..end].to_vec()
 }
 

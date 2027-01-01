@@ -22,6 +22,7 @@ const READ_ONLY: Record<string, { title: MessageKey; body: MessageKey }> = {
   "not-sane": { title: "aa.ro.notSane.title", body: "aa.ro.notSane.body" },
   "no-backup": { title: "aa.ro.backup.title", body: "aa.ro.backup.body" },
   "magnetic-changed": { title: "aa.ro.magnetic.title", body: "aa.ro.magnetic.body" },
+  unproven: { title: "aa.ro.unproven.title", body: "aa.ro.unproven.body" },
 };
 
 /** Nothing is written to the keyboard, and why; another program seems to
@@ -61,7 +62,7 @@ export function KeyboardNotices({ kb }: { kb: KeyboardInfo }) {
                       ro.kind === "magnetic-changed"
                         ? `The magnetic settings of ${ro.keys} keys changed after a save.`
                         : `The keyboard does not look as expected:\n${
-                            ro.reasons.map((r) => `- ${r}`).join("\n") || "(no reason given)"
+                            (ro.kind === "not-sane" && ro.reasons.map((r) => `- ${r}`).join("\n")) || "(no reason given)"
                           }`,
                   })
                 }
@@ -73,7 +74,7 @@ export function KeyboardNotices({ kb }: { kb: KeyboardInfo }) {
             ) : undefined
           }
         >
-          <span className="block max-w-[80ch]">{t(body)}</span>
+          <span className="block max-w-[80ch]">{t(body, ro.kind === "unproven" ? { n: ro.profile + 1 } : undefined)}</span>
         </InfoBar>
       )}
       {status.otherProgramSuspected && (

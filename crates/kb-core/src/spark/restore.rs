@@ -3,8 +3,8 @@
 //! settings and advanced keys are AJAZZ's tool's, and the colour a painted
 //! key was read with is the one it showed, not surely the one it has.
 
+use super::lights::keep;
 use super::{Result, Spark, SparkError, SparkSnapshot};
-use kb_protocol::spark::System;
 
 /// What a restore wrote.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -23,23 +23,40 @@ pub struct Restored {
 impl Spark {
     /// Put back what differs from `backup`. The keyboard must be the one the
     /// backup is of, on the same profile and the same system; that is
-    /// checked before the first packet. **Writes the keyboard's memory.**
+    /// checked before the first packet. After that each part is tried, also
+    /// when another didn't take; the first error is the result. **Writes the
+    /// keyboard's memory.**
     pub fn restore(&mut self, backup: &SparkSnapshot) -> Result<Restored> {
-        let reasons = super::check(backup);
-        if !reasons.is_empty() {
-            return Err(SparkError::NotSane(reasons));
-        }
-        self.belongs(backup)?;
-        self.is_active(System::from_byte(backup.system).ok_or(SparkError::OtherKeyboard)?)?;
-        let mut out = Restored::default();
+        let sent = self.sent();
+        self.restore_parts(backup).map_err(|e| match e {
+            // Another profile or system now, and something went out before.
+            e if e.is_refusal() && self.sent() != sent => SparkError::Changed,
+            e => e,
+        })
+    }
+
+    fn restore_parts(&mut self, backup: &SparkSnapshot) -> Result<Restored> {
+        let tie = self.tied_keys(backup)?;
+        let (mut out, mut first) = (Restored::default(), Ok(()));
         for slot in 0..backup.macro_slots {
-            if self.macro_differs(backup, slot)? {
-                self.restore_macro(backup, slot)?;
+            let put = match self.macro_differs(tie, backup, slot) {
+                Ok(false) => continue,
+                Ok(true) => self.restore_macro(backup, slot),
+                Err(e) => Err(e),
+            };
+            if put.is_ok() {
                 out.macros.push(slot);
             }
+            keep(&mut first, put, true)?;
         }
-        (out.keys, out.kept) = self.restore_keys(backup)?;
-        out.lights = self.restore_lights(backup)?;
-        Ok(out)
+        match self.restore_keys(backup) {
+            Ok((keys, kept)) => (out.keys, out.kept) = (keys, kept),
+            Err(e) => keep(&mut first, Err(e), true)?,
+        }
+        match self.restore_lights(backup) {
+            Ok(lights) => out.lights = lights,
+            Err(e) => keep(&mut first, Err(e), true)?,
+        }
+        first.map(|()| out)
     }
 }

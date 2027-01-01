@@ -787,6 +787,10 @@ pub enum ReadOnlyReason {
     /// they had been. Keymotion never writes those, so it writes nothing to
     /// this keyboard any more, in later runs either.
     MagneticChanged { keys: u32 },
+    /// The cable went, or the profile was switched, before those settings
+    /// could be compared after the last save. It is done as soon as the
+    /// keyboard is on that profile (from 0) again.
+    Unproven { profile: u8 },
 }
 
 /// Why live lights (gauges, music, games, agents, previews) do not show on
