@@ -21,7 +21,7 @@ import { WaitingNote } from "../components/LackNote";
 import { useNow } from "../components/nowkeys/useNow";
 import { useNowPanel } from "../lib/nowPanel";
 import { useGuideInvite } from "../lib/aaGuide";
-import { isFamily } from "../lib/aaGuideRules";
+import { guideOffered, isFamily } from "../lib/aaGuideRules";
 import { featureReason, lacks } from "../lib/features";
 import { hidFromCode } from "../lib/hidCodes";
 import { connectionKey, listOf, modelTitle, percent, useAgo, useT } from "../lib/i18n";
@@ -296,7 +296,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
         {kb.geometry && <NotDrawn kb={kb} geometry={kb.geometry} />}
       </section>
 
-      {(kb.aaStatus || kb.trial) && (
+      {(kb.aaStatus || guideOffered(kb)) && (
         <div className="mt-6 flex flex-col gap-3">
           {kb.aaStatus && <KeyboardNotices kb={kb} />}
           <TrialCard kb={kb} />
