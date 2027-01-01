@@ -748,9 +748,11 @@ export const SCENARIOS = [
       const panel = `document.querySelector("[data-guide-panel]")?.dataset.guidePanel ?? null`;
       const trying = `${KEYBOARDS}.find((k) => k.connection === "usb")?.trial?.trying ?? null`;
       const worked = `(document.querySelector('[data-guide-result="worked"]')?.disabled ?? null)`;
-      await tap('[data-nav="overview"]');
-      await h.until(`!!document.querySelector("[data-guide-start]")`, "its card on the overview");
-      await tap("[data-guide-start]");
+      // Its lights are open from the start, so nothing on the Overview asks
+      // for the guide: the Connection page has it.
+      await tap('[data-nav="connection"]');
+      await h.until(`!!document.querySelector("[data-guide-entry] [data-guide-open]")`, "the guide on the Connection page");
+      await tap("[data-guide-entry] [data-guide-open]");
       await settles(h, panel, "intro", "the guide opens");
       await tap("[data-guide-next]");
       await settles(h, panel, "prepare", "the backup first");
