@@ -875,7 +875,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
           {t("kg.key.all")}
         </Gone>
       )}
-      {way === "perKey" && <PaintedElsewhere there={elsewhere} />}
+      {way === "perKey" && <PaintedElsewhere there={elsewhere} before={pressed === 0} />}
       <ol className="mt-3.5 flex flex-col gap-2">
         {labels.map((label, i) => (
           <li key={label} className="flex items-center gap-2">
@@ -914,7 +914,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
       {way === "effect" && turns.yellow && <Hint data="yellow">{t("kg.effect.yellow")}</Hint>}
       {all && way === "effect" && reads && <Ok data="read-back">{t("kg.effect.readBack")}</Ok>}
       {all && way === "live" && <Ok data="live">{t("kg.live.done")}</Ok>}
-      {all && way === "perKey" && (escStays ? <Hint data="esc-stays">{t("kg.paint.escStays")}</Hint> : <Ok data="paint">{t("kg.paint.done")}</Ok>)}
+      {all && way === "perKey" && (escStays ? <Hint data="esc-stays">{t(elsewhere ? "kg.paint.escStays.here" : "kg.paint.escStays", { button: t("light.painted.remove") })}</Hint> : <Ok data="paint">{t("kg.paint.done")}</Ok>)}
       {/* What the key did was to arrive here; without that there is nothing to
           have worked. */}
       {all && typed && came !== "new" && (
@@ -930,7 +930,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
 /** Keys another program painted are in the way of the step (the backend paints
  *  over none of them): its owner can have them taken off, and is asked twice,
  *  as on the Lighting page. */
-function PaintedElsewhere({ there }: { there: boolean }) {
+function PaintedElsewhere({ there, before }: { there: boolean; before: boolean }) {
   const t = useT();
   const busy = useKindGuide((s) => s.busy !== null);
   const [asked, setAsked] = useState(false);
@@ -938,7 +938,7 @@ function PaintedElsewhere({ there }: { there: boolean }) {
   if (!there) return cleared ? <Ok data="cleared">{t("kg.paint.cleared")}</Ok> : null;
   return (
     <div className="mt-2.5 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" data-kind-painted>
-      <p>{t(asked ? "light.painted.ask" : "kg.paint.elsewhere")}</p>
+      {(asked || before) && <p>{t(asked ? "light.painted.ask" : "kg.paint.elsewhere")}</p>}
       {asked ? (
         <div className="flex gap-2">
           <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => void clearKeyColors().then(setCleared)} data-kind-painted-yes>
@@ -1158,7 +1158,7 @@ function Stopped({ p, stop }: { p: KindProgress; stop: GuideAnswer }) {
         {own && key && (
           <div className="mt-3 flex flex-col gap-2 rounded-lg bg-signal/10 p-3 text-[13px]" data-kind-own>
             <p>{t("kg.own.body")}</p>
-            <button type="button" className="btn-secondary btn-sm self-start" disabled={asking} onClick={() => void ownChange(key)} data-kind-own-change>
+            <button type="button" className="btn-secondary btn-sm !h-auto min-h-7 !py-1 self-start text-left !whitespace-normal" disabled={asking} onClick={() => void ownChange(key)} data-kind-own-change>
               {asking && <Loader2 size={14} className="animate-spin" aria-hidden />}
               {t("kg.own.button")}
             </button>
@@ -1183,7 +1183,7 @@ function Stopped({ p, stop }: { p: KindProgress; stop: GuideAnswer }) {
           <li>{t("kg.stop.light", { keys: light })}</li>
           {keys && !forGood && <li data-kind-stop-key>{t(list ? "kg.stop.keys" : "kg.stop.key")}</li>}
           {list && <li data-kind-stop-page>{t("kg.stop.keys.page")}</li>}
-          {!forGood && <li>{t("kg.stop.again")}</li>}
+          {!forGood && <li data-kind-again={why}>{why === "magnetic-differs" ? t("kg.stop.backup", { step: t("kg.backup.title") }) : t("kg.stop.again")}</li>}
           {!forGood && kb?.trial?.open.includes("restore") && <li data-kind-restore>{t("kg.stop.restore")}</li>}
           <li>{t("kg.stop.send")}</li>
         </ul>

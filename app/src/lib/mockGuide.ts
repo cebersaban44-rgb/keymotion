@@ -57,6 +57,13 @@ const done = (more: Partial<GuideAnswer> = {}): GuideAnswer => ({ state: "done",
 const notNow: GuideAnswer = { state: "not-now" };
 const shows = (effect: EffectRequest, change: LightChange = "same", exact = true): GuideLight => ({ effect, exact, change });
 
+/** Another program painted some keys, or they were cleared: the keyboard's
+ *  next state says so. */
+function elsewhere(painted: boolean) {
+  state.elsewhere = painted;
+  (window as unknown as { __ksMockPlug: (what: null) => void }).__ksMockPlug(null);
+}
+
 /** The cable came out: what was changed is put back by the backend once the
  *  keyboard is there again. */
 export function unplugged() {
@@ -152,13 +159,14 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
     case "light-other":
       return show({ ...old!, mode: old!.mode + 1 });
     case "colors-off":
-      state.elsewhere = false;
-      (window as unknown as { __ksMockPlug: (what: null) => void }).__ksMockPlug(null);
+      elsewhere(false);
       return done();
     case "light-back":
       return back();
     case "paint-back":
-      return q.has("esc") ? { ...back(), escStays: true } : back();
+      if (!q.has("esc")) return back();
+      elsewhere(true);
+      return { ...back(), escStays: true };
     case "paint-esc":
       state.changed.add("light");
       return done();

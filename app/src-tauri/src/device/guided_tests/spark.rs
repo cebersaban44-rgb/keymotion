@@ -60,7 +60,7 @@ fn until_the_guide_nothing_is_asked_at_all() {
         let k = info(&a);
         assert!(k.trial.is_some_and(|t| t.open.is_empty()) && k.own_effects.is_none(), "{name}");
         assert!(k.magnetic && k.geometry.is_none() && !k.facts.live_lights, "{name}");
-        assert!(!a.facts().unwrap().writable);
+        assert!(a.facts().unwrap().writable);
     }
 }
 
@@ -304,80 +304,45 @@ fn a_pause_of_macros_holds_back_the_macro_alone() {
     }
 }
 
-/// A real one takes nothing until `Facts::writable` says so, and isn't even
-/// opened: that would read all of it.
+/// A real one is asked nothing before its owner starts the guide, and isn't
+/// even opened: that would read all of it. Then the guide's steps go.
 #[test]
-fn a_real_one_is_asked_nothing_yet() {
+fn a_real_one_waits_for_its_owner() {
     for name in ["sparklink-ak820v2", "sparklink-ak980max"] {
         let dir = TempDir::new("guided-spark-real");
-        // Something an earlier version left behind changes nothing of that.
-        let (mut first, sim) = actor(name, &dir);
-        for action in [GuideAction::Ask, GuideAction::Backup, GuideAction::LightOther] {
-            assert_eq!(step(&mut first, action).state, GuideState::Done, "{name}");
-        }
-        let Ports::Sim(board) = &first.ports else { unreachable!("simulated") };
-        let mut board = board.again();
+        let mut board = SimBoard::new(name, "").unwrap();
         board.real = true;
-        std::mem::forget(first.command.take());
-        drop(first);
-        let (sent, opened) = (asked(&sim), board.opened.clone());
+        let Some(Kind::Spark(sim, _)) = board.kind() else { panic!("{name} is not one of them") };
+        let (sim, opened) = (sim.clone(), board.opened.clone());
         let mut a = actor_with(board, &dir);
         plug(&mut a, false);
         plug(&mut a, true);
-        assert!(!a.facts().unwrap().writable && !info(&a).facts.writable, "{name}");
+        assert!(a.facts().unwrap().writable && info(&a).facts.writable, "{name}");
         a.handle(Request::Refresh);
         a.mirror = Some(MirrorExpect::default());
         a.handle(lit(LightLayer::Music));
-        let no = WriteBlock::NoWriter.to_string();
-        for action in [
-            GuideAction::Ask,
-            GuideAction::Backup,
-            GuideAction::LightSame,
-            GuideAction::LightDimmer,
-            GuideAction::LightOther,
-            GuideAction::LightBack,
-            GuideAction::Compare,
-            GuideAction::AfterReplug,
-            GuideAction::PaintEsc,
-            GuideAction::KeyChange,
-            GuideAction::MacroPut,
-        ] {
-            show_step(&mut a, action.step());
-            let key = a.trial_key().unwrap();
-            let refused = call(&mut a, |reply| Request::GuideStep { key, action: action.clone(), reply });
-            assert_eq!(refused.unwrap_err(), no, "{name}: {action:?}");
-        }
-        show_step(&mut a, None);
-        for _ in 0..3 {
+        for &way in UnlockStep::ALL {
+            show_step(&mut a, Some(way));
             a.send_live();
             a.send_mirror();
             look(&mut a);
+            pages_are_refused(&mut a, &format!("{name}, {way:?}"));
+            assert!(call(&mut a, Request::RemoveKeyColors).is_err(), "{name}, {way:?}: colours off");
         }
-        // The pages, and a profile, which writes the same ways.
-        assert_eq!(save(&mut a, 65).unwrap_err(), no, "{name}");
-        for by in [FeatureId::LightingPerKey, FeatureId::Profiles] {
-            let r = call(&mut a, |reply| Request::ApplyEffect(effect(65), by, reply));
-            assert_eq!(r.unwrap_err(), no, "{name}: effect, {by:?}");
-            let colors = vec![(0, [0, 200, 0])];
-            let r = call(&mut a, |reply| Request::ApplyPerKey { colors, brightness: 5, by, reply });
-            assert_eq!(r.unwrap_err(), no, "{name}: colours, {by:?}");
-            let (layer, entries) = (Layer::Base, vec![(43, KeyAction::key(0x48))]);
-            let r =
-                call(&mut a, |reply| Request::ApplyKeymap { layer, entries, base: None, check_keys: true, by, reply });
-            // It has told no drawing, so there are no keys to change either.
-            assert!(r.is_err(), "{name}: keys, {by:?}");
-            let slots = Vec::new();
-            let r = call(&mut a, |reply| Request::ApplyMacros { slots, base: None, check_keys: true, by, reply });
-            assert_eq!(r.unwrap_err(), no, "{name}: macros, {by:?}");
-        }
-        assert_eq!(call(&mut a, Request::RemoveKeyColors).unwrap_err(), no, "{name}: colours off");
-        // The backup of the first connection is this keyboard's.
-        let file = list_keyboard_backups(&backups::dir(&dir.0), None)[0].file.clone();
-        let r = call(&mut a, |reply| Request::RestoreKeyboard { file, color: None, reply });
-        assert_eq!(r.unwrap_err(), no, "{name}: restore");
-        let key = a.trial_key().unwrap();
-        call(&mut a, |reply| Request::GuideStop { key, reply }).unwrap();
+        show_step(&mut a, None);
+        pages_are_refused(&mut a, name);
+        assert!(call(&mut a, Request::RemoveKeyColors).is_err(), "{name}: colours off");
         call(&mut a, Request::PutBack).unwrap();
-        assert_eq!((asked(&sim), opened.load(Ordering::SeqCst)), (sent, 0), "{name}");
+        assert_eq!((asked(&sim), opened.load(Ordering::SeqCst)), (0, 0), "{name}");
+
+        let before = held(&sim);
+        for action in [GuideAction::Ask, GuideAction::Backup, GuideAction::LightSame] {
+            assert_eq!(step(&mut a, action.clone()).state, GuideState::Done, "{name}: {action:?}");
+            assert_eq!(held(&sim), before, "{name}: {action:?} changes nothing");
+        }
+        assert_eq!(step(&mut a, GuideAction::LightOther).state, GuideState::Done, "{name}");
+        assert_ne!(held(&sim), before, "{name}");
+        assert_eq!(step(&mut a, GuideAction::LightBack).state, GuideState::Done, "{name}");
+        assert_eq!(held(&sim), before, "{name}");
     }
 }
