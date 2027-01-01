@@ -223,7 +223,8 @@ fn painted_keys_that_were_cut_off_are_painted_again() {
             if begun {
                 d.run_due().unwrap();
                 let now = sim.state().paint;
-                assert_eq!((now[15], now[16], now[17]), ([0; 3], [0, 200, 0], [0, 0, 200]), "packet {packet}");
+                let full = scale_to_level(200, 5);
+                assert_eq!((now[15], now[16], now[17]), ([0; 3], [0, full, 0], [0, 0, full]), "packet {packet}");
                 assert!(shows_painted(&sim, &now));
                 again += 1;
             } else {
