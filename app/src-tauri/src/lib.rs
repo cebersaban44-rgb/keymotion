@@ -10,6 +10,7 @@
 compile_error!("the keyboard simulator (feature `sim`) is for debug builds only");
 
 mod aa;
+mod actions;
 mod agent;
 mod autoprofile;
 mod backup;
@@ -31,6 +32,7 @@ mod lighting;
 mod live;
 mod logging;
 mod lol;
+mod look;
 mod messages;
 pub mod migrate;
 mod music;
@@ -49,15 +51,20 @@ mod remote;
 mod rows;
 mod screen_lib;
 mod settings;
+mod shortcuts;
 #[cfg(any(test, feature = "sim"))]
 mod sim;
 mod spectrum;
 mod tray;
+mod tray_icon;
 mod trial;
 mod updates;
 mod usage;
 mod zones;
 
+use actions::book::ActionJob;
+use actions::rules::ActionOutcome;
+use actions::{ActionsHandle, ActionsState, InstalledApp};
 use agent::AgentHandle;
 use backup::{BackupExported, BackupImported, BackupSection, BackupSummary, PendingImport};
 use calendar::CalendarHandle;
@@ -81,7 +88,7 @@ use live::LiveHandle;
 use music::MusicHandle;
 use now_playing::NowPlaying;
 use pomodoro::{PomodoroAction, PomodoroHandle};
-use profiles::{PartLoaded, ProfilePart, ProfileParts, ProfileSaved, ProfileStore, ProfilesState};
+use profiles::{PartLoaded, ProfileImported, ProfilePart, ProfileParts, ProfileSaved, ProfileStore, ProfilesState};
 use reminders::RemindersHandle;
 use screen_lib::ScreenLibrary;
 use std::path::{Path, PathBuf};
@@ -1137,9 +1144,19 @@ fn inbox_settings(
     inbox: State<'_, Arc<messages::Inbox>>,
     settings: messages::InboxSettings,
 ) -> messages::InboxSettings {
-    let settings = inbox.set_settings(settings);
+    let settings = inbox.set_settings(settings, now_ms());
     messages::announce(&app, inbox.state(now_ms()).1);
+    // The icon's dot follows the settings also where no count changes.
+    tray::refresh(&app);
     settings
+}
+
+/// Whether Windows shows no notifications from Keymotion: turned off for it
+/// or for every app (Settings says so).
+#[tauri::command]
+async fn notices_blocked(app: AppHandle) -> Result<bool, String> {
+    let app_id = notify::app_id(&app.config().identifier);
+    tauri::async_runtime::spawn_blocking(move || notify::blocked(&app_id)).await.map_err(|e| e.to_string())
 }
 
 /// A button was pressed on an item (for usage data, when it is on).
@@ -1167,18 +1184,14 @@ fn clock_page_on_quit(app: &AppHandle) {
     // Only when the user lets Keymotion set the clock, and judged on the
     // keyboard the write goes to (the first on the cable with a command
     // channel, as `usb_record`).
-    let ff13 = device.snapshot.lock().ok().is_some_and(|s| {
+    let turns = device.snapshot.lock().ok().is_some_and(|s| {
         s.clock.auto_sync
-            && s.keyboards.iter().find(|k| k.connection == dto::Connection::Usb && k.has_command_channel).is_some_and(
-                |k| {
-                    driver::family::clock_shows_clock_page(match k.protocol {
-                        dto::KeyboardProtocol::SonixFf13 => kb_devices::Protocol::SonixFf13,
-                        dto::KeyboardProtocol::AjazzAa => kb_devices::Protocol::AjazzAa,
-                    })
-                },
-            )
+            && s.keyboards
+                .iter()
+                .find(|k| k.connection == dto::Connection::Usb && k.has_command_channel)
+                .is_some_and(|k| k.facts.clock_turns_the_screen)
     });
-    if !ff13 {
+    if !turns {
         return;
     }
     match device.call_waiting(QUIT_CLOCK_WAIT, Request::SyncClock) {
@@ -1246,26 +1259,9 @@ impl autoprofile::Host for AutoHost {
             config_dir: self.app.path().app_config_dir().ok(),
             by: FeatureId::ProfilesByApp,
         };
-        let mut written = 0;
-        let mut skipped = false;
-        // Never the screen: that is a library upload, on the live budget.
-        for part in [ProfilePart::Lighting, ProfilePart::Keymap, ProfilePart::Macros] {
-            if !profile.has(part) {
-                continue;
-            }
-            let current = profile_current(&self.app, &model)?;
-            match profiles::load_part(profile, part, &current, &mut writer)? {
-                PartLoaded::Written | PartLoaded::Kept => written += 1,
-                PartLoaded::Same => {}
-                PartLoaded::Skipped => skipped = true,
-            }
-        }
+        let written = profiles::load_for_program(profile, || profile_current(&self.app, &model), &mut writer);
         tray::refresh(&self.app);
-        // Said once (then held for this keyboard: autoprofile.rs).
-        if skipped {
-            return Err(profiles::ERR_MACROS_KEPT.into());
-        }
-        Ok(written)
+        written
     }
 
     fn on_cable(&self) -> Option<String> {
@@ -1557,6 +1553,13 @@ fn keymap_catalog() -> KeymapCatalog {
     KeymapCatalog::build()
 }
 
+/// Windows' own shortcuts as a key would be given them, on the keyboard
+/// layout in use now.
+#[tauri::command]
+fn windows_shortcuts() -> Vec<shortcuts::WindowsShortcut> {
+    shortcuts::list(kb_winsys::layout::usage_of)
+}
+
 /// What the app last wrote to the keymap of the keyboards with this record
 /// id (`KeyboardInfo.recordId`). The keyboard cannot report its keymap;
 /// layers never written are the factory default.
@@ -1669,6 +1672,74 @@ fn sim_radio(device: Device<'_>, cable: bool, bluetooth: Option<bool>) -> Result
     }
     let _ = (device, cable, bluetooth);
     Err("only in the keyboard simulator".into())
+}
+
+type Actions<'a> = State<'a, Arc<ActionsHandle>>;
+
+/// Run `f` with the key actions, off the UI thread: it may write the file,
+/// look at the disk or open something.
+async fn with_actions<T: Send + 'static>(
+    actions: Actions<'_>,
+    f: impl FnOnce(&ActionsHandle) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let handle = actions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || f(&handle)).await.map_err(|e| e.to_string())?
+}
+
+/// What keys do on this computer (`actions-changed` events report updates).
+#[tauri::command]
+async fn actions_state(actions: Actions<'_>) -> Result<ActionsState, String> {
+    with_actions(actions, ActionsHandle::state).await
+}
+
+/// Add an action (`slot` null) or change one. Its slot; the key gets the
+/// media code the state has for it.
+#[tauri::command]
+async fn actions_save(actions: Actions<'_>, slot: Option<u8>, name: String, job: ActionJob) -> Result<u8, String> {
+    with_actions(actions, move |a| a.save(slot, &name, job)).await
+}
+
+#[tauri::command]
+async fn actions_set_on(actions: Actions<'_>, slot: u8, on: bool) -> Result<(), String> {
+    with_actions(actions, move |a| a.set_on(slot, on)).await
+}
+
+#[tauri::command]
+async fn actions_remove(actions: Actions<'_>, slot: u8) -> Result<(), String> {
+    with_actions(actions, move |a| a.remove(slot)).await
+}
+
+/// Do it now, as a press of its key would.
+#[tauri::command]
+async fn actions_try(actions: Actions<'_>, slot: u8) -> Result<ActionOutcome, String> {
+    with_actions(actions, move |a| a.run_now(slot)).await
+}
+
+/// The programs of the Start menu, to choose from.
+#[tauri::command]
+async fn actions_apps(actions: Actions<'_>) -> Result<Vec<InstalledApp>, String> {
+    with_actions(actions, ActionsHandle::installed).await
+}
+
+/// The keyboard simulator only: a key with this action's code is pressed.
+#[tauri::command]
+async fn sim_action_press(actions: Actions<'_>, slot: u8) -> Result<ActionOutcome, String> {
+    if !simulated() {
+        return Err("only in the keyboard simulator".into());
+    }
+    let at = std::time::Instant::now();
+    with_actions(actions, move |a| a.pressed(slot, at).ok_or_else(|| actions::book::ERR_UNKNOWN.to_string())).await
+}
+
+/// The keyboard simulator only: the kinds of raw reports Windows gives this
+/// process (HID usage page and usage). The end-to-end run looks that the
+/// keys that type are not among them.
+#[tauri::command]
+fn sim_raw_reports() -> Result<Vec<(u16, u16)>, String> {
+    if !simulated() {
+        return Err("only in the keyboard simulator".into());
+    }
+    Ok(kb_winsys::action_keys::registered())
 }
 
 /// Keyboard clock sync state (`clock-changed` events report updates).
@@ -1830,8 +1901,8 @@ fn created_ms(dir: &Path) -> Option<f64> {
     Some(made.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as f64)
 }
 
-/// Open Windows' startup settings, or the Store's updates page or rating
-/// window (the Store build; fixed addresses only).
+/// Open one of Windows' own pages: its startup or notification settings, or
+/// the Store's updates page or rating window (fixed addresses only).
 #[tauri::command]
 fn open_windows_page(page: WindowsPage) -> Result<(), String> {
     kb_winsys::shell::open_windows_page(match page {
@@ -1839,6 +1910,7 @@ fn open_windows_page(page: WindowsPage) -> Result<(), String> {
         WindowsPage::StoreUpdates => kb_winsys::shell::WindowsPage::StoreUpdates,
         WindowsPage::InstalledApps => kb_winsys::shell::WindowsPage::InstalledApps,
         WindowsPage::StoreReview => kb_winsys::shell::WindowsPage::StoreReview,
+        WindowsPage::Notifications => kb_winsys::shell::WindowsPage::Notifications,
     })
 }
 
@@ -2115,7 +2187,7 @@ fn record_of(keyboards: &[KeyboardInfo], model_id: &str) -> String {
         kb_devices::catalogue()
             .ok()
             .and_then(|models| models.iter().find(|m| m.id == model_id))
-            .map_or_else(|| model_id.to_string(), |m| driver::family::record_id(model_id, m.protocol))
+            .map_or_else(|| model_id.to_string(), |m| m.protocol.record_id(model_id))
     };
     keyboards
         .iter()
@@ -2130,7 +2202,7 @@ fn record_of(keyboards: &[KeyboardInfo], model_id: &str) -> String {
 /// ([`record_of`]). Editors' unsaved drafts are not in it. A profile still
 /// fits by model id, so it goes to either family's keyboards.
 pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profiles::Current, String> {
-    let (keymap, macros, kept, record) = {
+    let (keymap, macros, kept, lacks, record) = {
         let device = app.state::<Arc<DeviceHandle>>();
         let snap = device.snapshot.lock().map_err(|_| "device state unavailable")?;
         let record = record_of(&snap.keyboards, model_id);
@@ -2156,6 +2228,13 @@ pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profile
             profiles::ProfileKeymap::from_record(stored),
             snap.macros.models.get(&record).map(|m| m.slots.clone()).unwrap_or_default(),
             kept,
+            // Over Bluetooth or its receiver a keyboard has less to offer
+            // than on the cable, where profiles are loaded.
+            snap.keyboards
+                .iter()
+                .find(|k| k.model_id == model_id && k.connection == dto::Connection::Usb)
+                .map(|k| profiles::Lacks::of(&k.features))
+                .unwrap_or_default(),
             record,
         )
     };
@@ -2182,7 +2261,9 @@ pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profile
         macros: profiles::trimmed(macros),
         screen,
         kept,
-    })
+        lacks,
+    }
+    .without_lacking())
 }
 
 fn profiles_of(app: &AppHandle, model_id: &str) -> Result<ProfilesState, String> {
@@ -2324,7 +2405,7 @@ async fn profiles_export(
 /// Add the profile in a file (the body is its bytes). It is checked whole
 /// first; its screen picture goes into the library.
 #[tauri::command]
-async fn profiles_import(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<ProfileSaved, String> {
+async fn profiles_import(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<ProfileImported, String> {
     let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
         return Err("expected binary data".into());
     };
@@ -2334,6 +2415,7 @@ async fn profiles_import(app: AppHandle, request: tauri::ipc::Request<'_>) -> Re
     let data = data.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let imported = profiles::check_import(profiles::parse(&data)?)?;
+        let action_keys = imported.action_keys;
         drop(data);
         let mut profile = imported.profile;
         if let Some((name, kind, anim)) = imported.picture {
@@ -2344,9 +2426,9 @@ async fn profiles_import(app: AppHandle, request: tauri::ipc::Request<'_>) -> Re
         }
         let store = app.state::<Arc<Mutex<ProfileStore>>>();
         let p = lock_profiles(&store)?.add(profile, now_ms())?;
-        tracing::info!(parts = ?p.parts(), "profile imported");
+        tracing::info!(parts = ?p.parts(), action_keys, "profile imported");
         tray::refresh(&app);
-        Ok(ProfileSaved { id: p.id, name: p.name })
+        Ok(ProfileImported { id: p.id, name: p.name, action_keys })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2504,7 +2586,8 @@ fn screen_journal(library: &Arc<Mutex<ScreenLibrary>>) -> device::ScreenWriteHoo
 /// UI thread: turning the startup task on waits for Windows.
 /// A `keymotion:` address from a notification's button or its click
 /// (updates.rs), or keymotion-cli's `keymotion://background`. Every address
-/// but a valid "Update now" and that one opens the window.
+/// but a valid "Update now", "Turn off these notifications" and that one opens the
+/// window.
 fn open_app_link(app: &AppHandle, link: updates::Link) {
     notices::clicked(app, &link);
     if link == updates::Link::Background {
@@ -2517,6 +2600,10 @@ fn open_app_link(app: &AppHandle, link: updates::Link) {
         messages::open_inbox(app, id.as_deref());
         return;
     }
+    if let updates::Link::NewsOff { id, tag } = &link {
+        messages::quiet_news(app, id, tag);
+        return;
+    }
     let Some(updates) = app.try_state::<Arc<updates::Updates>>() else {
         tray::show_main(app);
         return;
@@ -2525,7 +2612,7 @@ fn open_app_link(app: &AppHandle, link: updates::Link) {
         updates::Link::Open => tray::show_main(app),
         updates::Link::Update => updates.open_dialog(),
         updates::Link::Install { token } => updates.install_from_notice(&token),
-        updates::Link::Background | updates::Link::Inbox { .. } => {}
+        updates::Link::Background | updates::Link::Inbox { .. } | updates::Link::NewsOff { .. } => {}
     }
 }
 
@@ -2596,12 +2683,17 @@ pub fn run() {
         tracing::warn!(identifier = %context.config().identifier, "keyboard simulator: no real keyboard is reached");
     }
     // The GitHub copy steps aside for an installed Store copy; a second
-    // start with Windows ends here. Not with the simulator.
-    if !simulated && handoff::before_start() {
+    // start with Windows ends here, and so does a look for new messages at
+    // sign-in. Not with the simulator.
+    if !simulated && (handoff::before_start() || handoff::news_off_while_closed() || look::run()) {
         return;
     }
 
     tauri::Builder::default()
+        // The window library would ask Windows for the raw reports of mice
+        // and keyboards while the window is in front. Nothing here uses
+        // them, and the app promises not to see what is typed.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         // One app at a time: two would send commands to the keyboard at
         // once. A second launch brings the open window forward instead,
         // unless Windows started it (it stays in the tray) or keymotion-cli
@@ -2634,6 +2726,11 @@ pub fn run() {
             match event {
                 tauri::WindowEvent::Destroyed => {
                     agents_drawer_gone(window.app_handle());
+                    return;
+                }
+                // The icon beside the clock is drawn for the screen's scale.
+                tauri::WindowEvent::ScaleFactorChanged { .. } => {
+                    tray::refresh(window.app_handle());
                     return;
                 }
                 tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_) => {
@@ -2705,6 +2802,7 @@ pub fn run() {
             let calibration = config_dir.as_deref().map(settings::load_calibration).unwrap_or_default();
             let library = Arc::new(Mutex::new(ScreenLibrary::open(config_dir.as_deref())));
             app.manage(Arc::new(Mutex::new(ProfileStore::open(config_dir.as_deref()))));
+            let actions_dir = config_dir.clone();
             app.manage(Background::open(config_dir.clone()));
             // Before anything that has something to tell.
             app.manage(notices::Notices::spawn(app.handle().clone(), config_dir.clone()));
@@ -2802,6 +2900,8 @@ pub fn run() {
             app.manage(library);
             app.manage(device);
             app.manage(live);
+            // After what an action may need: the timer, the keymap records.
+            app.manage(ActionsHandle::spawn(app.handle().clone(), actions_dir));
             tray::start(app.handle())?;
             if std::env::args().any(|a| a == handoff::ARG_TAKE_STARTUP) {
                 take_startup(app.handle());
@@ -2834,6 +2934,14 @@ pub fn run() {
             keyboard_settings_state,
             write_keyboard_settings,
             sim_radio,
+            sim_action_press,
+            sim_raw_reports,
+            actions_state,
+            actions_save,
+            actions_set_on,
+            actions_remove,
+            actions_try,
+            actions_apps,
             usage_status,
             usage_set_choice,
             usage_card_shown,
@@ -2847,6 +2955,7 @@ pub fn run() {
             usage_forget,
             inbox_state,
             inbox_card,
+            notices_blocked,
             inbox_mark,
             inbox_remove,
             inbox_answer,
@@ -2901,6 +3010,7 @@ pub fn run() {
             on_keys_order,
             set_clock_auto,
             keymap_catalog,
+            windows_shortcuts,
             keymap_state,
             apply_keymap,
             macros_state,

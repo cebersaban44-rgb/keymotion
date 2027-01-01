@@ -60,12 +60,12 @@
 | | |
 |---|---|
 | **是什么** | 黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及同一 SONiX 平台上其他品牌键盘的设置应用，可代替品牌自己的软件：逐键 RGB 灯光和灯效、基础层和 Fn 层的自定义按键、宏，以及键盘屏幕上的图片、GIF 和视频 |
-| **键盘** | [支持哪些键盘？](#支持哪些键盘) · 还不认识你的键盘？Keymotion 不会向它发送任何内容，并在应用内提供**发送信息** |
+| **键盘** | [支持哪些键盘？](#支持哪些键盘) · 还不认识你的键盘？Keymotion 不会向它发送任何内容，并在应用内提供**发送键盘信息** |
 | **Windows** | 10 和 11，64 位 · 无需管理员权限 |
 | **价格、许可证** | 免费，无需账号 · MIT 或 Apache-2.0 |
 | **获取** | [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS)（由 Microsoft 签名）· [GitHub 安装程序](https://github.com/cebersaban44-rgb/keymotion/releases/latest) |
 | **连接** | 通过 USB 数据线更改设置；保存的内容通过 2.4G 和蓝牙也有效 |
-| **隐私** | 从不发送你按下的按键、输入的文字、文件或窗口名称 · 使用数据：在欧盟、欧洲经济区、瑞士和英国先征求你的同意，在其他地区告知一次后开启，一个开关即可关闭 · [隐私政策](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/privacy/) |
+| **隐私** | 从不发送你按下的按键、输入的文字、文件或窗口名称 · 使用统计：在欧盟、欧洲经济区、瑞士和英国先征求你的同意，在其他地区告知一次后开启，一个开关即可关闭 · [隐私政策](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/privacy/) |
 | **官方？** | 不是。独立项目，与黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 或其他任何品牌均无关联 |
 | **帮助** | 在应用中：**设置 › 关于 › 报告问题**；回复和消息会进入应用的**收件箱** · [问答](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) · [使用指南](https://cebersaban44-rgb.github.io/keymotion/zh-cn/) · [供 AI 助手使用：llms.txt](https://cebersaban44-rgb.github.io/keymotion/llms.txt)（英文） |
 
@@ -73,14 +73,14 @@
 
 Keymotion 专为黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及其他采用同一 SONiX 平台的品牌键盘打造。
 <!-- keyboards:family -->
-这个家族包括黑爵 AK980 V2（带屏版）、AK980 V2 PRO、AK820 Pro、AK820 MAX、AK35I V3 MAX、AKS075、AK650 和 AK980；狼蛛 F75 Max、F108 Pro、NOVA75、EA75 Max、S75 Pro 和 F98 Pro；EPOMAKER TH108 PRO、TH99 PRO、TH85 MAX、TH80 V2 PRO、G84 Pro、EA75、x AULA F75 Max、x AULA F108 Pro 和 AK820 Pro；Womier SK80 PRO、WK75、M87 Pro 和 M90，以及狼途 LT-104。Attack Shark、LEOBOG、YUNZII、EWEADN、Fantech、WEIKAV、Redragon、Lenovo、ABKO、QSENN、CIDOO、XuanYuan、VOICSKY 和 Valkyrie 等众多品牌的键盘也采用同一平台：[Keymotion 认识的所有名称](https://cebersaban44-rgb.github.io/keymotion/zh-cn/keyboards/all/)。
+这个家族包括黑爵 AK980 V2（带屏版）、AK980 V2 PRO、AK820 Pro、AK820 MAX、AK35I V3 MAX、AKS075、AK650 和 AK980；狼蛛 F75 Max、F108 Pro、NOVA75、EA75 Max、S75 Pro 和 F98 Pro；EPOMAKER TH108 PRO、TH99 PRO、TH85 MAX、TH80 V2 PRO、G84 Pro、EA75、x AULA F75 Max、x AULA F108 Pro 和 AK820 Pro；Womier SK80 PRO、WK75、M87 Pro 和 M90，以及狼途 LT-104。Attack Shark、LEOBOG、YUNZII、EWEADN、Fantech、WEIKAV、Redragon、Lenovo、ABKO、QSENN、CIDOO、XuanYuan、VOICSKY、Valkyrie 和 Marvo 等众多品牌的键盘也采用同一平台：[Keymotion 认识的所有名称](https://cebersaban44-rgb.github.io/keymotion/zh-cn/keyboards/all/)。
 <!-- /keyboards:family -->
 
 插上键盘，Keymotion 会告诉你它能做什么：
 
 1. 从 Microsoft Store 或 GitHub [安装 Keymotion](https://cebersaban44-rgb.github.io/keymotion/zh-cn/guide/install/)，用 USB 数据线连接键盘。如果键盘有连接方式开关，请拨到 USB。
 2. Keymotion 会识别键盘，并开启已为它准备好的功能。如果你的键盘上还有功能没有得到确认，简短的测试向导会一步一步开启它们。
-3. 如果 Keymotion 还不认识你的键盘，它会在应用内提供**发送信息**，不需要 GitHub 账号。我们会添加支持；如果你勾选**我的键盘获得支持时通知我**，键盘获得支持时我们会通知你。
+3. 如果 Keymotion 还不认识你的键盘，它会在应用内提供**发送键盘信息**，不需要 GitHub 账号。我们会添加支持；如果你勾选**我的键盘获得支持时通知我**，键盘获得支持时我们会通知你。
 
 我们根据厂商自己的软件，以及键盘主人发送的信息来添加键盘。在确认某项功能能在你的键盘上正常工作之前，Keymotion 不会向键盘写入任何内容，所以尝试不会给键盘带来任何风险。详见[你的键盘](https://cebersaban44-rgb.github.io/keymotion/zh-cn/help/keyboards/)页面。
 
@@ -140,7 +140,7 @@ Keymotion 有两种获取方式。两者是同一个应用，版本相同，发�
 
 - Keymotion 是一个独立项目，与黑爵（AJAZZ）、狼蛛（AULA）和 EPOMAKER 均无关联，并非由它们开发、认可或提供支持。
 - 两种版本都由 GitHub Actions 根据本仓库中的代码构建：安装程序（版本页面列有它的 SHA-256 校验值），以及由 Microsoft 检查并签名的 Microsoft Store 软件包。
-- 使用数据：在欧盟、欧洲经济区、瑞士和英国，Keymotion 会先征求你的同意；在其他地区，它告知你一次后开启，一个开关即可关闭。它从不发送你按下的按键或输入的文字，也从不更新键盘的固件。
+- 使用统计：在欧盟、欧洲经济区、瑞士和英国，Keymotion 会先征求你的同意；在其他地区，它告知你一次后开启，一个开关即可关闭。它从不发送你按下的按键或输入的文字，也从不更新键盘的固件。
 
 更新：Microsoft Store 版由 Microsoft Store 负责更新。GitHub 版每天检查一次有没有新版本，安装前会先询问你；可以在“设置”中关闭这项检查。它会先询问 Keymotion 自己的更新服务，该服务可能让新版本先送达一部分电脑，几天后再送达其余电脑；如果无法连接该服务，则直接向 GitHub 检查。
 
@@ -150,7 +150,7 @@ Keymotion 只发送已知在与你的键盘构造相同的键盘上有效的指�
 
 ## 隐私
 
-Keymotion 会在这些情况下联网：获取你添加的日历；每天检查一次更新（通过 Keymotion 自己的更新服务，无法连接时改用 GitHub；可以关闭）；发送使用数据：每天一次，内容是用了哪些功能、出现了哪些错误，并附带一个不知道你姓名的设备编号。在欧盟、欧洲经济区、瑞士和英国，它会先征求你的同意；在其他地区，它会告知你一次。你可以随时关闭，并查看它发送过的每一条内容。此外，你发送报告时它会联网，之后一段时间内会查看我们有没有回复；它还会每天几次读取两份由 Keymotion 签名的小型列表：一份是通知，我们发现某项功能有问题时，它可以暂停该功能；另一份是发到你收件箱的消息。你在那里回答问卷时，回答也会发送。它从不发送你按下的按键、输入的文字、文件或窗口名称。阅读[隐私政策](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/privacy/)。
+Keymotion 会在这些情况下联网：获取你添加的日历；每天检查一次更新（通过 Keymotion 自己的更新服务，无法连接时改用 GitHub；可以关闭）；发送使用统计：每天一次，内容是用了哪些功能、出现了哪些错误，并附带一个不知道你姓名的设备编号。在欧盟、欧洲经济区、瑞士和英国，它会先征求你的同意；在其他地区，它会告知你一次。你可以随时关闭，并查看它发送过的每一条内容。此外，你发送报告时它会联网，之后一段时间内会查看我们有没有回复；它还会每天几次读取两份由 Keymotion 签名的小型列表：一份是通知，我们发现某项功能有问题时，它可以暂停该功能；另一份是发到你收件箱的消息。你在那里回答问卷时，回答也会发送。它从不发送你按下的按键、输入的文字、文件或窗口名称。阅读[隐私政策](https://cebersaban44-rgb.github.io/keymotion/zh-cn/about/privacy/)。
 
 ## Keymotion 是如何开发的
 
@@ -172,7 +172,7 @@ GitHub 上的安装程序尚未签名。为开源项目免费提供签名的 Sig
 欢迎提交问题报告、键盘适配申请和想法：
 
 - [报告问题](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=bug.yml)
-- 其他键盘？最简单的方式：在应用中点**发送信息**，不需要 GitHub 账号；也可以使用[键盘表单](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)
+- 其他键盘？最简单的方式：在应用中点**发送键盘信息**，不需要 GitHub 账号；也可以使用[键盘表单](https://github.com/cebersaban44-rgb/keymotion/issues/new?template=keyboard.yml)
 - [提问和建议](https://github.com/cebersaban44-rgb/keymotion/discussions)
 - [私下报告安全问题](SECURITY.md)
 

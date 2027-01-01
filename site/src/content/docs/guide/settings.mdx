@@ -8,7 +8,7 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 
 **Settings** holds how the app looks and which language it uses, what happens when you close the window, what comes to the inbox, the keyboard's color tuning, backups, updates and the ways to get help. Open it at the bottom of the sidebar.
 
-<Screenshot name="settings" alt="The top of the Settings page: Appearance, Closing and starting with its two switches, and the Inbox section with Announcements and surveys and Windows notification" />
+<Screenshot name="settings" alt="The top of the Settings page: Appearance, Closing and starting with its two switches, and the Inbox section with Announcements and surveys and the Windows notifications" />
 
 ## Appearance
 
@@ -23,8 +23,10 @@ Lighting, key mapping, macros, the picture on the screen and the keyboard settin
   - To open the window again, click the icon, or open Keymotion again from the Start menu.
   - To quit, right-click the icon and choose **Quit**.
   - If you can't see the icon, click the **^** arrow next to the clock.
+  - The icon shows one dot at a time: amber while the keyboard's battery is low, otherwise green when Keymotion has something to tell you, such as a new version or an unread reply. Point at the icon to read what it is. For announcements and surveys the dot comes only if you turned on their notifications, for a week at most.
   - With this switch off, closing the window quits Keymotion.
 - **Start Keymotion when the computer starts** is off at first. With it on, Keymotion starts when you sign in to Windows, without opening its window; only its icon next to the clock appears. If Keymotion is turned off in Windows' own startup settings, this switch shows off and says so; you can turn it on again here.
+- **Check for new messages from Keymotion when the computer starts** is off at first. It is for when you don't keep Keymotion running: when you sign in to Windows, Keymotion looks once, for about 10 seconds and without opening its window, and closes. If there is a reply, another message for you or, in the copy from GitHub, a new version, you get a Windows notification. It looks only then, so on a computer that is never turned off nothing comes. While Keymotion starts with the computer anyway, this isn't needed and can't be turned on.
 
 The icon's right-click menu also shows the keyboard and its battery, runs the **Focus timer** (start, pause, skip to the next phase, stop), shows the next reminder, turns **Reminders** and **System gauges on the keys** on or off, lists your **Profiles**, and has **Open Keymotion** and **Inbox**, with the number of unread messages. Choosing a profile there opens its load confirmation on the [Profiles](/keymotion/guide/profiles/) page; nothing is saved until you confirm.
 
@@ -35,7 +37,10 @@ If you quit while some changes aren't saved to the keyboard, Keymotion asks firs
 These rows set what comes to the [Inbox](/keymotion/guide/inbox/):
 
 - **Announcements and surveys**: **On** (how Keymotion starts), **Important only** or **Off**. With **Important only**, just the ones marked important come; **Off** hides announcements, surveys and invitations.
-- **Windows notification**: a new reply, news about your keyboard or an important notice also shows as a [Windows notification](/keymotion/guide/inbox/#windows-notifications). It starts on.
+- **Windows notifications for announcements and surveys**: announcements, surveys and invitations also pop up as [Windows notifications](/keymotion/guide/inbox/#windows-notifications), at most one a week. It starts off; the first announcement asks you once.
+- **Windows notifications for replies and important notices**: a new reply, an important notice or news about a keyboard you asked to hear about also shows as a Windows notification. It starts on.
+
+If Windows isn't showing Keymotion's notifications, a line here says so; **Open Windows settings** opens the page in Windows where you turn them on.
 
 Replies to your reports, news about supported keyboards and important notices always come.
 
@@ -68,10 +73,12 @@ Under **Updates** you choose what Keymotion does by itself:
 - **Let me know** (recommended, and how Keymotion starts): Keymotion looks once a day and tells you when a new version is out. If you don't install it, Keymotion reminds you once, after three days. You choose when to install it.
 - **Off:** Keymotion never looks by itself. **Check for updates** still looks when you click it.
 
+When a message in the [Inbox](/keymotion/guide/inbox/) says there is a new version, Keymotion doesn't wait for the day's look (unless **Off** is chosen).
+
 When a new version is out, Keymotion tells you in several places, so you see it even while it runs next to the clock with its window closed:
 
 - A Windows notification with **Update now** and **Later**, and one more three days later if you haven't installed it. **Update now** installs it straight away; if Keymotion was closed meanwhile, it opens Keymotion on the update. The notification doesn't come while Keymotion's window is in front, where the strip says it. While a program fills the screen, during a [game session](/keymotion/guide/game-session/) or while you're away, it waits for you.
-- The first line of the menu of the Keymotion icon next to the clock, **Update available**, and a small dot on the icon.
+- The first line of the menu of the Keymotion icon next to the clock, **Update available**, and a green dot on the icon.
 - A card at the bottom left of the window, and a dot next to **Settings**.
 - A strip above every page. **Later** hides the strip until Keymotion starts again.
 
@@ -99,7 +106,7 @@ The same list can pause a feature on keyboards where we found a problem, until a
 1. In **About**, next to **Feedback**, click **Report a problem**.
 2. **What happened**: say in a few words what went wrong, what you were doing and how often it happens. Every answer is optional.
 3. **What's sent**: the report exactly as it will leave your computer: your words, the app and Windows versions, the keyboard and its connection, and, with **Add the app's recent records** (on unless you turn it off), the latest lines of Keymotion's log. Web addresses and your Windows user name are left out.
-4. **Reply**: our reply arrives in Keymotion's [Inbox](/keymotion/guide/inbox/). If you like, leave an e-mail address too; it's used only to answer you and is deleted 90 days after the last message.
+4. **Reply**: our reply arrives in Keymotion's [Inbox](/keymotion/guide/inbox/). If you like, leave an e-mail address too; it's used only to answer you and is deleted 90 days after the last message. If Keymotion doesn't start with the computer, you can tick **Check for new messages from Keymotion when the computer starts** here, so that a notification tells you of our reply.
 5. **Send**: the report goes to Keymotion's own service; no GitHub account is needed. When it's sent, **Back to start** or **Close**.
 
 </Steps>
@@ -112,12 +119,12 @@ Keymotion also offers this window on its own. An unexpected error is said once, 
 
 ## The rest of About
 
-<Screenshot name="settings-about" alt="The About section of Settings: Version with Check for updates, Updates with its three choices (Let me know chosen), Your device number, Send usage data, What was sent, Your reports and Delete my data" />
+<Screenshot name="settings-about" alt="The About section of Settings: Version with Check for updates, Updates with its three choices (Let me know chosen), Your device number, Send usage statistics, What was sent, Your reports and Delete my data" />
 
 - **Rate Keymotion in the Microsoft Store** opens the Store's own rating window. In the copy from GitHub the row is **Star Keymotion on GitHub** and opens the project's page. The Store copy also asks once, with a card at the top right, after you have used Keymotion for at least two weeks and saved to the keyboard a few times. Nothing is sent to us.
 - **Suggest an idea**, next to **Feedback**, opens the project's idea form on GitHub.
 - **Diagnostics**, then **Copy**, puts the same kind of report on the clipboard, for a message of your own. Calendar addresses and personal details are left out.
 - **Log files** and **Data folder**, each with **Open folder**, open the folder with the last seven days of logs and any crash notes, and the folder that holds your settings and library.
 - **Window look** shows **Translucent (Windows 11)** or **Solid**. Keymotion picks it to suit your version of Windows; there is nothing to set.
-- **Send usage data**: once a day, which features were used, which errors came up and which keyboards were seen; never the keys you press or what you type. **Your device number**, a number made for your computer with no name in it, goes with it, and **What was sent** shows the last 100 items exactly as they left. In the EU, the EEA, Switzerland and the UK Keymotion asks before counting anything; elsewhere a card tells you once that it's on, with **Turn off sending**. [Privacy](/keymotion/about/privacy/) has the details.
+- **Send usage statistics**: once a day, which features were used, which errors came up and which keyboards were seen; never the keys you press or what you type. **Your device number**, a number made for your computer with no name in it, goes with it, and **What was sent** shows the last 100 items exactly as they left. In the EU, the EEA, Switzerland and the UK Keymotion asks before counting anything; elsewhere a card tells you once that it's on, with **Turn off sending**. [Privacy](/keymotion/about/privacy/) has the details.
 - **Your reports** lists the reports sent from this computer and our replies. **Delete my data** deletes them, our replies, what you wrote back, your e-mail address and your survey answers on our side.

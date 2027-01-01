@@ -145,7 +145,7 @@ impl Consent {
             // On, by an earlier wording.
             _ if self.covers_all(region) || self.no_wording >= WORDING => Prompt::None,
             _ if asks => Prompt::AskAgain,
-            _ => Prompt::Card,
+            _ => Prompt::CardAgain,
         }
     }
 }
@@ -161,6 +161,8 @@ pub enum Prompt {
     AskAgain,
     /// Say it is on, with "Turn off".
     Card,
+    /// The same, to someone who saw an earlier wording: it says what is new.
+    CardAgain,
     None,
 }
 
@@ -259,7 +261,7 @@ mod tests {
         for text in [r#"{"choice":"unasked","cardShown":true}"#, r#"{"choice":"on","cardShown":true}"#] {
             let mut c = from_1_4_2(text);
             assert!(c.allowed(Some("TR")) && !c.covers_all(Some("TR")), "{text}");
-            assert_eq!(c.prompt(Some("TR")), Prompt::Card, "{text}");
+            assert_eq!(c.prompt(Some("TR")), Prompt::CardAgain, "{text}");
             c.saw_card();
             assert!(c.covers_all(Some("TR")), "{text}");
             assert_eq!(c.prompt(Some("TR")), Prompt::None, "{text}");

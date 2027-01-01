@@ -42,15 +42,16 @@ const SECTION_LABEL: Record<BackupSection, MessageKey> = {
   trials: "data.section.trials",
   profiles: "nav.profiles",
   "keyboard-settings": "kbset.title",
+  actions: "km.cat.actions",
 };
 
 export const secondaryButton = "btn-secondary shrink-0";
 
-/** A settings row: name and an optional one-line explanation, the control on the right. */
-/** One setting as a Windows Settings row: its name and a line under it, the control on the right. */
-export function Row({ label, hint, children }: { label: string; hint?: string; children?: ReactNode }) {
+/** One setting as a Windows Settings row: its name and a line under it, the
+ *  control on the right. `sub`: it belongs to the row above it. */
+export function Row({ label, hint, sub, children }: { label: string; hint?: string; sub?: boolean; children?: ReactNode }) {
   return (
-    <div className="row">
+    <div className={`row ${sub ? "row-sub" : ""}`}>
       <div className="row-text">
         <span className="row-title">{label}</span>
         {hint && <span className="row-desc">{hint}</span>}
@@ -102,6 +103,9 @@ function sectionHint(info: BackupSectionInfo, screenNew: number, t: Translate) {
       return t("data.section.trials.hint", { count });
     case "keyboard-settings":
       return t("data.section.keyboardSettings");
+    // How they come is said when they have: turned off.
+    case "actions":
+      return "";
     default:
       return t("data.section.replace");
   }
@@ -257,6 +261,10 @@ export function BackupCard({ onImported }: { onImported: () => void }) {
           {done.drafts && <span className="pl-[22px]">{t("data.import.done.drafts")}</span>}
           {done.result.skipped > 0 && (
             <span className="pl-[22px]">{t("data.import.done.skipped", { count: done.result.skipped })}</span>
+          )}
+          {done.result.actionsOff > 0 && <span className="pl-[22px]">{t("act.import.off")}</span>}
+          {done.result.actionKeys > 0 && (
+            <span className="pl-[22px]">{t("act.import.profile", { count: done.result.actionKeys })}</span>
           )}
           {done.result.failed.length > 0 && (
             <span className="pl-[22px] text-danger">

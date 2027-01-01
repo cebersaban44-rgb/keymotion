@@ -1,6 +1,7 @@
 // The end of the launch animation (index.html, #intro). It plays from the
 // window's first frame; once the app is ready and the animation has run
-// (the "K" drawn, the name open), the logo moves onto the sidebar's and the
+// (the "K" drawn, the name open), the logo moves to the picture at the top of
+// the sidebar (the keyboard's drawing, or the logo without one) and the
 // animation fades into the app. It never holds the app back longer than
 // that, a click or a key ends it at once, and when the app started hidden
 // (with Windows, in the tray) nobody saw it, so it just goes.
@@ -10,7 +11,7 @@ import { isWindowShown } from "./ipc";
 /** The animation's own length (index.html: the last letter lands then);
  *  it is waited for at most three times as long. */
 const PLAYS_MS = 950;
-/** The move onto the sidebar's logo and the fade into the app. */
+/** The move to the sidebar's picture and the fade into the app. */
 const LEAVE_MS = 280;
 
 let ending = false;
@@ -52,12 +53,12 @@ export async function finishIntro() {
   const fade = el.animate([{ opacity: 1 }, { opacity: 0 }], timing);
   // The app, unseen under it until now (index.html), comes in as it goes.
   const appear = document.getElementById("root")?.animate([{ opacity: 0 }, { opacity: 1 }], timing);
-  // The logo flies to the sidebar's (when the sidebar shows one).
+  // The logo flies to the sidebar's picture and turns into it.
   const from = el.querySelector("svg")?.getBoundingClientRect();
-  const to = document.querySelector("aside img[src='/app-icon.svg']")?.getBoundingClientRect();
+  const to = document.querySelector("aside [data-device-picture]")?.getBoundingClientRect();
   const stage = el.querySelector<HTMLElement>(".intro-stage");
   if (!reduced && from && to && to.width > 0 && stage) {
-    const k = to.width / from.width;
+    const k = Math.min(to.width / from.width, to.height / from.height);
     const dx = to.left + to.width / 2 - (from.left + from.width / 2);
     const dy = to.top + to.height / 2 - (from.top + from.height / 2);
     // Scaled around the logo's centre, not the stage's.

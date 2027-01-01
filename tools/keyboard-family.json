@@ -60,6 +60,8 @@
         { "name": "AMG65" },
         { "name": "MG75" },
         { "name": "S87 8K" },
+        { "name": "S98 Pro" },
+        { "name": "F98X" },
         { "name": "Hi97 Pro" }
       ]
     },
@@ -78,7 +80,9 @@
       ],
       "more": [
         { "name": "EK65" },
+        { "name": "EK68" },
         { "name": "Glow75" },
+        { "name": "HE75 Tri" },
         { "name": "HE80" },
         { "name": "Neo" },
         { "name": "TH65" },
@@ -118,5 +122,5 @@
       ]
     }
   ],
-  "others": ["Attack Shark", "LEOBOG", "YUNZII", "EWEADN", "Fantech", "WEIKAV", "Redragon", "Lenovo", "ABKO", "QSENN", "CIDOO", "XuanYuan", "VOICSKY", "Valkyrie"]
+  "others": ["Attack Shark", "LEOBOG", "YUNZII", "EWEADN", "Fantech", "WEIKAV", "Redragon", "Lenovo", "ABKO", "QSENN", "CIDOO", "XuanYuan", "VOICSKY", "Valkyrie", "Marvo"]
 }

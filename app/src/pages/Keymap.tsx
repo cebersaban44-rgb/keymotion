@@ -18,13 +18,14 @@ import { getKeymapCatalog } from "../lib/ipc";
 import { useAgo, useT, type MessageKey } from "../lib/i18n";
 import { F13, farKey, reachNote, type ReachNote } from "../lib/keyReach";
 import { FN_USAGE, normalize, sameAction, usageAction, useKeymap, type LayerMap } from "../lib/keymap";
-import { actionShort, actionText, MEDIA_ICONS, MOD_TOGGLES, usageShort, type MacroNames } from "../lib/keymapLabels";
+import { actionShort, actionText, comboText, MEDIA_ICONS, MOD_TOGGLES, usageShort, type MacroNames } from "../lib/keymapLabels";
 import { dirtySlots, useMacros } from "../lib/macros";
+import { useReadyShortcuts, type ReadyShortcut } from "../lib/windowsShortcuts";
 import { layoutLabel, useLayout, useLayoutLabel } from "../lib/layout";
 import { useApp } from "../lib/store";
 import type { MacroPlayMode } from "../bindings/MacroPlayMode";
 
-type Category = "keys" | "media" | "mouse" | "macro" | "special";
+type Category = "keys" | "media" | "mouse" | "macro" | "actions" | "special";
 
 /** Names of the macros being edited, for key legends and the panel. */
 function useMacroNames(): MacroNames {
@@ -53,6 +54,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const usb = kb.connection === "usb" && kb.hasCommandChannel && kb.features.includes("keymap");
   const catalog = useCatalog();
+  const ready = useReadyShortcuts();
   const { layer, setLayer, saved, selected, select, recordId, save, discard } = useKeymap();
   const loaded = saved !== null && recordId === kb.recordId;
   const keys = kb.geometry?.keys ?? [];
@@ -96,13 +98,14 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
       )}
       <KeyboardNotices kb={kb} />
 
-      <Plate kb={kb} layer={layer} catalog={catalog} onSelect={select} selected={selected} />
+      <Plate kb={kb} layer={layer} catalog={catalog} ready={ready} onSelect={select} selected={selected} />
 
       {!closed && (
         <div className="grid grid-cols-1 items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_340px]">
           <Picker
             layer={layer}
             catalog={catalog}
+            ready={ready}
             keyGeo={selectedKey}
             disabled={!loaded}
             support={kb.limits.keyActions}
@@ -110,7 +113,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
             macros={kb.features.includes("macros")}
           />
           <div className="flex flex-col gap-5 @4xl:sticky @4xl:top-4">
-            <SelectedCard kb={kb} layer={layer} catalog={catalog} keyGeo={selectedKey} />
+            <SelectedCard kb={kb} layer={layer} catalog={catalog} ready={ready} keyGeo={selectedKey} />
             <LayerCard layer={layer} />
           </div>
         </div>
@@ -137,12 +140,14 @@ function Plate({
   kb,
   layer,
   catalog,
+  ready,
   selected,
   onSelect,
 }: {
   kb: KeyboardInfo;
   layer: KeymapLayer;
   catalog: KeymapCatalog | null;
+  ready: ReadyShortcut[];
   selected: number | null;
   onSelect: (led: number | null) => void;
 }) {
@@ -174,8 +179,8 @@ function Plate({
       }
       if (a) {
         legends[k.led] = {
-          main: actionShort(a, catalog, layout),
-          text: actionText(a, catalog, t, names, layout),
+          main: actionShort(a, catalog, layout, ready),
+          text: actionText(a, catalog, t, names, layout, ready),
           sub: k.label,
         };
         cls.push(a.kind === "disabled" ? "is-blocked" : "is-mapped");
@@ -185,7 +190,7 @@ function Plate({
       if (cls.length) classes[k.led] = cls.join(" ");
     }
     return { legends, classes };
-  }, [keys, draft, saved, fixed, builtin, catalog, t, names, layoutMap]);
+  }, [keys, draft, saved, fixed, builtin, catalog, ready, t, names, layoutMap]);
 
   const selectedSet = useMemo(() => new Set(selected === null ? [] : [selected]), [selected]);
 
@@ -194,26 +199,27 @@ function Plate({
       onPointerDown={(e) => {
         if (!(e.target as HTMLElement).closest(".kb-key")) onSelect(null);
       }}
-      className="relative overflow-hidden rounded-lg border border-line p-4"
-      style={{ background: "var(--plate)" }}
+      className="dev"
     >
       {kb.geometry && (
-        <KeyboardView
-          geometry={kb.geometry}
-          battery={kb.battery?.percent ?? null}
-          connection={kb.connection}
-          modelId={kb.modelId}
-          look="plain"
-          legends={legends}
-          keyClass={classes}
-          selected={selectedSet}
-          tool="select"
-          onKeyAction={(led, action) => {
-            if (action === "press") onSelect(led === selected ? null : led);
-          }}
-        />
+        <div className="dev-plate">
+          <KeyboardView
+            geometry={kb.geometry}
+            battery={kb.battery?.percent ?? null}
+            connection={kb.connection}
+            modelId={kb.modelId}
+            look="plain"
+            legends={legends}
+            keyClass={classes}
+            selected={selectedSet}
+            tool="select"
+            onKeyAction={(led, action) => {
+              if (action === "press") onSelect(led === selected ? null : led);
+            }}
+          />
+        </div>
       )}
-      <div className="mt-3 flex items-center gap-4 text-[12px] text-[#a9a59e]">
+      <div className="dev-live">
         <span className="flex items-center gap-2">
           <Keyboard size={13} />
           {t(layer === "base" ? "km.layer.base.caption" : "km.layer.fn.caption")}
@@ -236,6 +242,7 @@ function useAssign(layer: KeymapLayer, keyGeo: KeyGeo | null) {
 function Picker({
   layer,
   catalog,
+  ready,
   keyGeo,
   disabled,
   support,
@@ -244,6 +251,8 @@ function Picker({
 }: {
   layer: KeymapLayer;
   catalog: KeymapCatalog | null;
+  /** Windows' own shortcuts, on this computer's layout. */
+  ready: ReadyShortcut[];
   keyGeo: KeyGeo | null;
   disabled: boolean;
   /** The actions this keyboard takes besides the common ones. */
@@ -281,7 +290,8 @@ function Picker({
 
   return (
     <section className={`card flex flex-col gap-4 p-5 ${off ? "opacity-60" : ""}`} aria-disabled={off}>
-      <div className="flex items-center justify-between gap-4">
+      {/* The title above: beside it, the row doesn't fit in English and Russian. */}
+      <div className="flex flex-col items-start gap-2.5">
         <div className="eyebrow">{t("km.target")}</div>
         <Segmented
           label={t("km.target")}
@@ -293,6 +303,7 @@ function Picker({
             { value: "media", label: t("km.cat.media") },
             { value: "mouse", label: t("km.cat.mouse") },
             ...(macros ? [{ value: "macro" as const, label: t("km.cat.macro") }] : []),
+            { value: "actions", label: t("km.cat.actions") },
             { value: "special", label: t("km.cat.special") },
           ]}
         />
@@ -417,6 +428,32 @@ function Picker({
           hold={support.holdMacro}
           holdBroken={support.holdMacroBroken}
         />
+      )}
+
+      {category === "actions" && (
+        <div className="flex flex-col gap-2.5" data-keymap-shortcuts>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+            <div className="text-[12px] font-semibold text-ink-3">{t("act.win.title")}</div>
+            <span className="text-[12px] text-ink-3">{t("act.win.hint")}</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {ready.map(({ id, name, icon: Icon, action }) => (
+              <button
+                key={id}
+                type="button"
+                disabled={off}
+                title={comboText(action, catalog, layout)}
+                aria-pressed={isCurrent(action)}
+                onClick={() => assign(action)}
+                className={chip(isCurrent(action))}
+                data-shortcut={id}
+              >
+                <Icon size={15} className="shrink-0" />
+                {t(name)}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
 
       {category === "special" && (
@@ -590,11 +627,13 @@ function SelectedCard({
   kb,
   layer,
   catalog,
+  ready,
   keyGeo,
 }: {
   kb: KeyboardInfo;
   layer: KeymapLayer;
   catalog: KeymapCatalog | null;
+  ready: ReadyShortcut[];
   keyGeo: KeyGeo | null;
 }) {
   const t = useT();
@@ -638,7 +677,7 @@ function SelectedCard({
         </span>
         <span className="text-ink-3">→</span>
         <span className="font-display text-[17px] font-semibold">
-          {locked ? "Fn" : action ? actionText(action, catalog, t, names, layout) : own}
+          {locked ? "Fn" : action ? actionText(action, catalog, t, names, layout, ready) : own}
         </span>
       </div>
       {far !== null && note && (

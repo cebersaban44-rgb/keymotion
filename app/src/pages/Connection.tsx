@@ -13,6 +13,7 @@ import type { Connection as Conn } from "../bindings/Connection";
 import type { FeatureRow } from "../bindings/FeatureRow";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { ClockCard } from "../components/ClockCard";
+import { KeyboardFound } from "../components/ConnectNotes";
 import { KeyboardBackups } from "../components/KeyboardBackups";
 import { KeyboardNotices } from "../components/KeyboardNotices";
 import { WaitingNote } from "../components/LackNote";
@@ -147,6 +148,7 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
         <p className="page-desc">{t("conn.desc")}</p>
       </header>
 
+      <KeyboardFound kb={kb} />
       <KeyboardNotices kb={kb} />
       <WaitingNote kb={kb} />
 
@@ -175,11 +177,15 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
             </dl>
           )}
         </div>
-        <div className="flex w-[260px] flex-col gap-2">
-          <span className="text-[12px] text-ink-3">{t("conn.switch")}</span>
-          <ModeSwitch value={kb.connection} />
-          <span className="text-[12px] text-ink-3">{t("conn.switch.hint")}</span>
-        </div>
+        {/* Other keyboards' switches go in another order, and some have
+            none. */}
+        {isAk980(kb.modelId) && (
+          <div className="flex w-[260px] flex-col gap-2">
+            <span className="text-[12px] text-ink-3">{t("conn.switch")}</span>
+            <ModeSwitch value={kb.connection} />
+            <span className="text-[12px] text-ink-3">{t("conn.switch.hint")}</span>
+          </div>
+        )}
         {kb.byChoice && <PickedByUser kb={kb} />}
         {guideOffered(kb) && (
           <div className="basis-full border-t border-line pt-4">
@@ -258,14 +264,14 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
               ? t("clock.radio.silent")
               : writeBlock(kb, t, "clock")
           }
-          turns={kb.protocol === "sonix-ff13" && isAk980(kb.modelId)}
+          turns={kb.facts.clockTurnsTheScreen && isAk980(kb.modelId)}
           radio={featuresOf("dongle").includes("clock")}
         />
       )}
 
       <KeyboardSettingsCard kb={kb} />
 
-      {kb.protocol === "ajazz-aa" && kb.connection === "usb" && <KeyboardBackups kb={kb} />}
+      {kb.facts.backups && kb.connection === "usb" && <KeyboardBackups kb={kb} />}
     </div>
   );
 }

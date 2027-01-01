@@ -39,17 +39,23 @@
 //!   ([`user_path`]): read, added to, taken from, nothing else changed.
 //! * The name a USB device gave Windows when it was plugged in
 //!   ([`usb_name`]), for a keyboard that does not answer when asked.
+//! * Where a key sits on the user's keyboard layout ([`layout`]), for the
+//!   ready-made shortcuts of the key mapping.
 //! * Whether a file `keymotion-cli` is asked to read stays on this computer
 //!   ([`local`]): what a drive letter stands for, what kind of link a
 //!   folder is, without following it or reaching the network.
 //! * Ctrl+C and the closing of a console program's window ([`console`]), for
 //!   the measuring tool.
+//! * Presses of the keys that stand for something the app does
+//!   ([`action_keys`]): the raw reports of the media keys only, never of
+//!   the keys that type; and opening what such a key is for ([`launch`]).
 //!
 //! Types holding COM or PDH handles are not `Send`: make them on the thread
 //! that uses them.
 
 #![allow(unsafe_code)]
 
+pub mod action_keys;
 pub mod appid;
 pub mod console;
 pub mod copies;
@@ -57,6 +63,8 @@ pub mod foreground;
 pub mod games;
 pub mod held;
 pub mod icon;
+pub mod launch;
+pub mod layout;
 pub mod local;
 pub mod loopback;
 pub mod os;
@@ -135,6 +143,12 @@ pub fn notices_welcome() -> bool {
     sys::notification_state().is_none_or(welcome)
 }
 
+/// Nobody can be at the desktop: it is locked, a screen saver is on it, or
+/// another user is signed in in front. `false` when Windows doesn't say.
+pub fn nobody_there() -> bool {
+    sys::notification_state() == Some(1)
+}
+
 /// The `QUNS_…` states a notification waits for the end of: 1 nobody
 /// present (locked, a screen saver, another user), 2 full screen or a
 /// presentation, 3 a full-screen game, 4 presentation settings, 6 the first
@@ -142,6 +156,13 @@ pub fn notices_welcome() -> bool {
 /// Store app runs, on Windows 8).
 fn welcome(state: i32) -> bool {
     !matches!(state, 1..=4 | 6)
+}
+
+/// How many pixels wide Windows shows an icon beside the clock: 16 at 100 %,
+/// 20 at 125 %, 24 at 150 %, 32 at 200 %, by the scale of the screen the
+/// taskbar is on. Asked again each time, as the scale can change.
+pub fn tray_icon_size() -> u32 {
+    sys::tray_icon_size().filter(|s| (16..=128).contains(s)).unwrap_or(16)
 }
 
 /// A running program.
@@ -263,6 +284,7 @@ mod sys {
     use windows::Win32::System::Threading::GetSystemTimes;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     use windows::Win32::UI::Shell::SHQueryUserNotificationState;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SM_CXSMICON};
 
     /// Paths come without opening any program: some run under anti-cheat
     /// software (`foreground`).
@@ -276,8 +298,12 @@ mod sys {
     // Declared here rather than through the `windows` crate: its
     // `Win32_System_Shutdown` feature would rebuild the whole crate for two
     // functions. Both live in user32, which every window links anyway.
+    // The same for the scale (`Win32_UI_HiDpi`).
     #[link(name = "user32")]
     extern "system" {
+        fn GetDpiForSystem() -> u32;
+        fn GetDpiForWindow(hwnd: *mut core::ffi::c_void) -> u32;
+        fn GetSystemMetricsForDpi(index: i32, dpi: u32) -> i32;
         fn ShutdownBlockReasonCreate(hwnd: *mut core::ffi::c_void, reason: *const u16) -> i32;
         fn ShutdownBlockReasonDestroy(hwnd: *mut core::ffi::c_void) -> i32;
     }
@@ -310,6 +336,17 @@ mod sys {
     pub fn notification_state() -> Option<i32> {
         // SAFETY: no arguments; the wrapper gives the API a valid out pointer.
         unsafe { SHQueryUserNotificationState() }.ok().map(|s| s.0)
+    }
+
+    pub fn tray_icon_size() -> Option<u32> {
+        // SAFETY: plain calls with values only; a window that is gone gives
+        // no scale (0), and then the system's is taken.
+        let pixels = unsafe {
+            let taskbar = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok();
+            let dpi = taskbar.map(|w| GetDpiForWindow(w.0)).filter(|dpi| *dpi > 0).unwrap_or_else(|| GetDpiForSystem());
+            GetSystemMetricsForDpi(SM_CXSMICON.0, dpi)
+        };
+        u32::try_from(pixels).ok()
     }
 
     fn ticks(t: FILETIME) -> u64 {
@@ -532,6 +569,10 @@ mod sys {
     }
 
     pub fn notification_state() -> Option<i32> {
+        None
+    }
+
+    pub fn tray_icon_size() -> Option<u32> {
         None
     }
 

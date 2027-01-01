@@ -1,24 +1,30 @@
 // The report window (plan Konu 2.2): four steps, each with Cancel.
 //   1 What happened (the user's words; a keyboard request: its name, what
-//     they'd use, "tell me when it's supported")
+//     they'd use, "tell me when it's supported"). Where only the user can
+//     say which keyboard it is, Next waits for the model
 //   2 Everything that will be sent, in full; "Add the app's recent records"
-//   3 Where the reply goes: in Keymotion, and by e-mail if they want
+//   3 Where the reply goes: in Keymotion, which can look for it when the
+//     computer starts, and by e-mail if they want
 //   4 Sent (or why not, with Try again / Copy / Open on GitHub)
 // What the device reads is filled in by itself and can't be edited; our
 // guesses come filled in and can be changed; only the user's own words are
-// asked, and none of them is required.
+// asked, and none of them is required but that model.
 
 import { ArrowUpRight, Check, CircleCheck, Copy, Loader2, MessageSquareWarning, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { BackgroundSettings } from "../bindings/BackgroundSettings";
 import type { ReportDraft } from "../bindings/ReportDraft";
+import { withLook } from "../lib/background";
 import { copyText } from "../lib/diagnostics";
 import { errorRule } from "../lib/errorRules";
+import { inlineError, type InlineError } from "../lib/errors";
 import { useT, type MessageKey } from "../lib/i18n";
-import { getDiagnostics, inTauri, openIssue, unsupportedReport } from "../lib/ipc";
+import { getBackground, getDiagnostics, inTauri, openIssue, setBackground, unsupportedReport } from "../lib/ipc";
 import type { ReportRequest } from "../lib/report";
 import { useActiveKeyboard, useApp, type PageId } from "../lib/store";
 import { invoke } from "@tauri-apps/api/core";
+import { ErrorText } from "./ErrorText";
 
 const PAGES: PageId[] = [
   "overview", "lighting", "keymap", "macros", "screen", "profiles", "connection",
@@ -54,6 +60,9 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
   const locale = useApp((s) => s.locale);
   const currentPage = useApp((s) => s.page);
   const keyboard = request.kind === "keyboard";
+  // The details are the keyboard's own; otherwise the app's, with its
+  // recent records.
+  const about = keyboard && !!request.keyboardId;
   // The test guide's results and a new firmware's details already say what
   // they are: step 1 only asks for anything to add.
   const simple = !keyboard && (request.reportKind === "guide" || request.reportKind === "firmware");
@@ -63,6 +72,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
   const [page, setPage] = useState<PageId | "other">(currentPage);
   const [often, setOften] = useState<(typeof OFTEN)[number] | null>(null);
   const [model, setModel] = useState(request.model ?? "");
+  const noModel = !!request.askModel && !model.trim();
   // The connected keyboard, so a report from Settings still says which one
   // (the issue's title and grouping use it).
   const active = useActiveKeyboard();
@@ -76,6 +86,11 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
   // Step 3.
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState(false);
+  // The look for new messages at sign-in: offered only where it would do
+  // something, and turned on once the report is sent.
+  const [lookOn, setLookOn] = useState<BackgroundSettings | null>(null);
+  const [look, setLook] = useState(false);
+  const [lookError, setLookError] = useState<InlineError | null>(null);
   // Step 4.
   const [sending, setSending] = useState<Sending>({ state: "idle" });
   const next = useRef<HTMLButtonElement>(null);
@@ -88,8 +103,11 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
     (what.trim() !== "" || email.trim() !== "" || wants.size > 0 || (keyboard && model.trim() !== (request.model ?? "").trim()));
 
   useEffect(() => {
+    getBackground().then((s) => setLookOn(withLook(s)), console.error);
+  }, []);
+  useEffect(() => {
     let gone = false;
-    const load = keyboard ? unsupportedReport(request.keyboardId ?? "") : getDiagnostics(locale, request.context);
+    const load = keyboard && request.keyboardId ? unsupportedReport(request.keyboardId) : getDiagnostics(locale, request.context);
     load.then(
       (v) => !gone && setDiag(v),
       (e) => {
@@ -129,7 +147,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
   }, [keyboard, simple, model, wants, notify, page, often, what]);
   // Without the details (they couldn't be read) the user's own answers still go.
   const details = diagFailed ? "(Keymotion couldn't read its details for this report.)" : diag;
-  const body = details === null ? null : `${head}\n\n${keyboard || logs || diagFailed ? details : withoutLogs(details)}`.trim();
+  const body = details === null ? null : `${head}\n\n${about || logs || diagFailed ? details : withoutLogs(details)}`.trim();
 
   // Next keeps focus from step to step (the step's name is said, below);
   // on step 4 Next is gone and the result takes it.
@@ -170,13 +188,20 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
       request.onSent?.();
     } catch (e) {
       setSending({ state: "failed", error: e instanceof Error ? e.message : String(e) });
+      return;
     }
+    if (!look || !lookOn) return;
+    setBackground(lookOn).then(
+      () => setLookOn(null),
+      (e) => setLookError(inlineError(e, t)),
+    );
   };
   const fallback = async (how: "copied" | "opened") => {
     if (body === null) return;
     try {
       await copyText(body);
-      if (how === "opened") await openIssue(request.kind, request.title, request.model);
+      const named = model.trim();
+      if (how === "opened") await openIssue(request.kind, request.askModel ? `[Keyboard] ${named}` : request.title, request.askModel ? named : request.model);
       setCopied(how);
     } catch (e) {
       console.error(e);
@@ -188,6 +213,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
     setWhat("");
     setOften(null);
     setEmail("");
+    setLookError(null);
     setSending({ state: "idle" });
     goTo(1);
   };
@@ -262,9 +288,23 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
           {step === 1 && keyboard && (
             <div className="flex flex-col gap-3.5" data-report-step="1">
               <label className="flex flex-col gap-1.5 text-[13px]">
-                {t("report.kb.name")}
-                <input className={`${FIELD} h-9`} value={model} onChange={(e) => setModel(e.target.value)} maxLength={100} autoFocus />
-                <span className="text-[12px] text-ink-3">{t("report.kb.name.hint")}</span>
+                {t(request.askModel ? "report.kb.model" : "report.kb.name")}
+                <input
+                  className={`${FIELD} h-9`}
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  maxLength={100}
+                  autoFocus
+                  autoComplete="off"
+                  aria-required={request.askModel}
+                  aria-describedby="report-model-hint"
+                  data-report-model
+                />
+                <span id="report-model-hint" className="text-[12px] text-ink-3">
+                  {t(request.askModel ? "report.kb.model.hint" : "report.kb.name.hint")}
+                  {/* Why Next is off. */}
+                  {noModel && <span className="block text-ink-2">{t("report.kb.model.missing")}</span>}
+                </span>
               </label>
               <div className="flex flex-col gap-1.5 text-[13px]">
                 {t("report.kb.wants")}
@@ -373,7 +413,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
                   )}
                 </div>
               )}
-              {!keyboard && (
+              {!about && (
                 <label className="flex cursor-pointer items-center gap-2 text-[13px]">
                   <input type="checkbox" checked={logs} onChange={(e) => setLogs(e.target.checked)} />
                   {t("report.logs")}
@@ -397,6 +437,15 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
           {step === 3 && (
             <div className="flex flex-col gap-2" data-report-step="3">
               <p className="text-[14px]">{t("report.reply.inApp")}</p>
+              {lookOn && (
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line px-3 py-2.5" data-report-look>
+                  <input type="checkbox" className="mt-[3px]" checked={look} onChange={(e) => setLook(e.target.checked)} />
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-[13px] font-semibold">{t("bg.look")}</span>
+                    <span className="text-[12.5px] leading-[18px] text-ink-2">{t("report.reply.look.hint")}</span>
+                  </span>
+                </label>
+              )}
               <p id="report-email-label" className="text-[13px] text-ink-2">
                 {t("report.reply.email")}
               </p>
@@ -438,6 +487,11 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
                     {t("report.sent")}
                   </p>
                   <p className="text-[13px] text-ink-2">{t("report.sent.body")}</p>
+                  {lookError && (
+                    <p className="text-[13px] text-danger" role="alert">
+                      {t("bg.look")}: <ErrorText error={lookError} onReport={onClose} />
+                    </p>
+                  )}
                 </>
               )}
               {sending.state === "failed" && (
@@ -485,7 +539,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
                 type="button"
                 className="btn-primary justify-center"
                 onClick={forward}
-                disabled={step === 2 && body === null}
+                disabled={(step === 1 && noModel) || (step === 2 && body === null)}
                 data-report-next
               >
                 {step === 3 ? t("report.send.worker") : t("report.next")}

@@ -10,13 +10,17 @@
 //! interfaces they found and get back which model and connection mode they
 //! belong to.
 
+pub use facts::Facts;
+
 use serde::Deserialize;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 mod boards;
 pub mod choices;
+mod facts;
 pub mod family;
+pub mod names;
 pub mod proofs;
 pub mod receivers;
 pub mod recognition;
@@ -68,6 +72,7 @@ impl ConnectionKind {
 /// same IDs and name can speak either (another firmware), and sending one
 /// family's commands to the other can erase the screen slot, so the family
 /// is also told apart by the channels' report layout (kb_core `shape`).
+/// What is known about each is in one table ([`Protocol::facts`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, serde::Serialize)]
 pub enum Protocol {
     /// SONiX "04 xx" family: 64-byte feature reports on FF13 for commands,
@@ -79,16 +84,6 @@ pub enum Protocol {
     /// reports on FF67 for the screen. No feature reports.
     #[serde(rename = "ajazz-aa")]
     AjazzAa,
-}
-
-impl Protocol {
-    /// The name model files use.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::SonixFf13 => "sonix-ff13",
-            Self::AjazzAa => "ajazz-aa",
-        }
-    }
 }
 
 impl fmt::Display for Protocol {
@@ -149,6 +144,14 @@ pub struct ModeSpec {
     pub ble_name_prefix: Option<String>,
     #[serde(default)]
     pub capabilities: Vec<Capability>,
+    /// Its key lights have one colour, as its maker's driver tells: effects
+    /// and brightness, no colour to choose.
+    #[serde(default)]
+    pub one_color: bool,
+    /// The highest brightness and speed its maker's driver writes, where
+    /// that is less than the family takes.
+    #[serde(default)]
+    pub level_max: Option<u8>,
     pub verified: bool,
     /// Firmware versions (USB `bcdDevice`, e.g. `0x0106`) this project has
     /// tested writes on. Writing to the keyboard's memory on any other

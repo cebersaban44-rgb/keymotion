@@ -2,7 +2,7 @@
 // speaks a command family Keymotion knows, so its built-in light effects,
 // and the clock of one with a screen, can be tried through the test guide.
 // What needs the place of its keys or the size of its screen is not there
-// yet: its pages say so, and "Send details" is the way to it.
+// yet: its pages say so, and "Send keyboard details" is the way to it.
 
 import { Keyboard } from "lucide-react";
 import { useState } from "react";
@@ -18,7 +18,7 @@ import { sendUnknownDetails } from "./CatchCards";
 import { ChooseButton } from "./ChooseKeyboard";
 import { LackNote } from "./LackNote";
 
-/** What "Send details" sends for `kb`: its entry among the keyboards whose
+/** What "Send keyboard details" sends for `kb`: its entry among the keyboards whose
  *  details are wanted. */
 export function useFamilyDetails(kb: KeyboardInfo): UnsupportedKeyboard | null {
   const { list } = useUnsupported();

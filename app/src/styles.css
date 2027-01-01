@@ -48,12 +48,16 @@
   --warn: #fcb34d;
   --danger: #ff99a4;
   --focus: #ffffff;
-  /* The keyboard drawing: dark plate and unlit caps in both themes. */
+  /* Small pictures of keys (effect previews): dark in both themes. */
   --plate: #121214;
   --kb-cap: #1b1d21;
-  --kb-cap-edge: rgb(255 255 255 / 0.06);
-  --kb-legend-off: #a9a59e;
+  /* On the keyboard drawing, which is the same in both themes: a key held
+     down or selected; the focus and a reassigned key; a key turned off. */
   --kb-ring: #f4f1ea;
+  --kb-focus: #ff9a55;
+  --kb-blocked: #ff99a4;
+  /* What the small one in the menu stands on. */
+  --kb-tile: radial-gradient(120% 130% at 50% 0, #3c3f45, #26272b 75%);
   --shadow: none;
   --shadow-flyout: 0 8px 16px rgb(0 0 0 / 0.26);
   --shadow-dialog: 0 32px 64px rgb(0 0 0 / 0.37), 0 2px 21px rgb(0 0 0 / 0.22);
@@ -89,9 +93,7 @@
   --focus: rgb(0 0 0 / 0.9);
   --plate: #1d1e21;
   --kb-cap: #2a2d32;
-  --kb-cap-edge: rgb(255 255 255 / 0.07);
-  --kb-legend-off: #bdb9b1;
-  --kb-ring: #f4f1ea;
+  --kb-tile: radial-gradient(120% 130% at 50% 0, #fff, #e6e7ea 75%);
   --shadow: none;
   --shadow-flyout: 0 8px 16px rgb(0 0 0 / 0.14);
   --shadow-dialog: 0 32px 64px rgb(0 0 0 / 0.19), 0 2px 21px rgb(0 0 0 / 0.15);
@@ -309,6 +311,21 @@ textarea:focus-visible {
   align-items: stretch;
   gap: 4px;
   padding: 14px 16px;
+}
+/* A setting that belongs to the row above: set in, with a line to it. */
+.row.row-sub {
+  margin-left: 26px;
+}
+.row.row-sub::before {
+  position: absolute;
+  top: -5px;
+  left: -15px;
+  width: 13px;
+  height: 37px;
+  border: solid var(--line-strong);
+  border-width: 0 0 1.5px 1.5px;
+  border-radius: 0 0 0 6px;
+  content: "";
 }
 .row-icon {
   display: flex;
@@ -830,6 +847,228 @@ select option {
 }
 
 /* ------------------------------------------------------------------
+   The way to the cable (ConnectGuide): two steps side by side, or the
+   three things to try under each other. The pictures move by `data-frame`
+   (lib/connectRules.ts `beat`): 0 unplugged, 1 the cable in, 2 the switch
+   on USB.
+   ------------------------------------------------------------------ */
+.cn {
+  /* Where the drawn switch comes from: 2.4G, or BT for a keyboard over
+     Bluetooth. */
+  --from: -38px;
+  container-type: inline-size;
+  padding: 22px 22px 18px;
+}
+.cn[data-from="bluetooth"] {
+  --from: 38px;
+}
+.cn-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--signal) 15%, transparent);
+  color: var(--signal);
+}
+.cn-title {
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 25px;
+  font-weight: 600;
+  text-wrap: balance;
+  outline: none;
+}
+.cn-steps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 18px;
+}
+.cn-steps:first-child,
+.cn-tries:first-child {
+  margin-top: 0;
+}
+.cn-steps > li {
+  min-width: 0;
+}
+.cn-pic {
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--plate);
+  box-shadow: 0 0 0 1px var(--line);
+  transition: box-shadow 0.25s;
+}
+.cn-text {
+  display: flex;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 19px;
+  text-wrap: pretty;
+}
+.cn-steps .cn-text {
+  margin-top: 11px;
+}
+.cn-num {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--subtle-sel);
+  font-size: 12px;
+  font-weight: 600;
+  transition:
+    background-color 0.25s,
+    color 0.25s;
+}
+.cn-steps > li[data-now] .cn-pic {
+  box-shadow: 0 0 0 2px var(--signal);
+}
+.cn-steps > li[data-now] .cn-num {
+  background: var(--signal);
+  color: var(--signal-ink);
+}
+.cn-tries {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 18px;
+}
+.cn-tries > li {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+}
+.cn-tries .cn-text {
+  font-size: 13.5px;
+  line-height: 20px;
+}
+.cn-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 18px;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+}
+@container (max-width: 520px) {
+  .cn-steps {
+    grid-template-columns: 1fr;
+  }
+  .cn-tries > li {
+    grid-template-columns: 104px minmax(0, 1fr);
+    gap: 13px;
+  }
+}
+/* Keymotion is watching for the keyboard. */
+.cn-dot {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--signal);
+}
+.cn-dot::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--signal);
+  content: "";
+  animation: cn-ping 1.8s ease-out infinite;
+}
+@keyframes cn-ping {
+  from {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(3);
+  }
+}
+.cn-plug {
+  transition: transform 0.55s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+.cn-thumb {
+  transition:
+    transform 0.45s cubic-bezier(0.3, 0.9, 0.3, 1),
+    fill 0.3s;
+}
+.cn-usb {
+  transition: fill 0.3s;
+}
+[data-frame="0"] .cn-plug {
+  transform: translateY(-20px);
+}
+[data-frame="0"] .cn-thumb,
+[data-frame="1"] .cn-thumb {
+  transform: translateX(var(--from));
+  fill: #cfccc5;
+}
+[data-frame="0"] .cn-usb,
+[data-frame="1"] .cn-usb {
+  fill: #a9a59e;
+}
+/* What to try: a few rounds, then at rest as it should be. */
+.cn-slide .cn-thumb {
+  animation: cn-slide 3.6s cubic-bezier(0.5, 0, 0.3, 1) 4;
+}
+@keyframes cn-slide {
+  0%,
+  22% {
+    transform: translateX(var(--from));
+    fill: #fcb34d;
+  }
+  42%,
+  100% {
+    transform: none;
+    fill: #ff9a55;
+  }
+}
+.cn-port {
+  transform: translate(0, 30px);
+  animation: cn-port 3.6s cubic-bezier(0.5, 0, 0.3, 1) 4;
+}
+@keyframes cn-port {
+  0%,
+  18% {
+    transform: translate(0, 0);
+  }
+  30% {
+    transform: translate(-14px, 0);
+  }
+  44% {
+    transform: translate(-14px, 30px);
+  }
+  56%,
+  100% {
+    transform: translate(0, 30px);
+  }
+}
+.cn-found {
+  animation: cn-found 0.3s ease-out;
+}
+@keyframes cn-found {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cn-found,
+  .cn *,
+  .cn *::after {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------------------------
    Command bar (Windows' CommandBar): one row of commands with icons, the
    main one in the accent colour, a separator between groups.
    ------------------------------------------------------------------ */
@@ -1154,11 +1393,9 @@ select option {
   line-height: 16px;
   color: var(--ink-2);
 }
+/* The drawing stands on the page itself; room for its shadow. */
 .dev-plate {
-  padding: var(--pad);
-  border-radius: 12px;
-  background: var(--plate);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+  padding-bottom: 10px;
 }
 .dev-live {
   display: flex;
@@ -1174,8 +1411,10 @@ select option {
 /* ------------------------------------------------------------------
    Keyboard drawing (KeyboardView), the one used everywhere. Units are
    keyboard units (1u = one standard key); --u is set from the container
-   width with container query units. A lit key's cap takes its light
-   colour (--c); an unlit key is a dark cap in both themes.
+   width with container query units and stops growing at 48 px. The case is
+   a plain grey in both themes: nobody told us any keyboard's colour. The
+   caps and their light are painted on .kb-keys (lib/keyDrawing.ts); each
+   key above it holds its legend and takes the clicks.
    ------------------------------------------------------------------ */
 @property --hue {
   syntax: "<number>";
@@ -1183,76 +1422,68 @@ select option {
   initial-value: 20;
 }
 
-/* Registered so key colours can transition (mirror updates, painting). */
-@property --c {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-
 .kb-stage {
   container-type: inline-size;
 }
 
-/* Compact previews (focus timer, gauges) carry their own plate. */
-.kb-plate-compact {
-  padding: 10px;
-  border-radius: 8px;
-  background: var(--plate);
-}
-
 .kb {
   position: relative;
-  width: 100%;
-  height: calc(var(--rows) * var(--u));
-  --gap: calc(var(--u) * 0.06);
+  width: calc((var(--cols) + 2 * var(--case)) * var(--u));
+  height: calc((var(--rows) + 2 * var(--case)) * var(--u));
+  margin-inline: auto;
+  border-radius: calc(var(--u) * 0.46);
+  background: linear-gradient(#3a3d43, #303338 12%, #232529);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.3),
+    inset 0 0 0 1px rgb(255 255 255 / 0.07),
+    inset 0 0 0 calc(var(--u) * 0.1) rgb(0 0 0 / 0.1),
+    0 0 0 1px rgb(0 0 0 / 0.35),
+    0 calc(var(--u) * 0.2) calc(var(--u) * 0.5) calc(var(--u) * -0.1) rgb(0 0 0 / 0.55);
+  /* A picture of the keyboard's light: Windows' contrast themes leave it. */
+  forced-color-adjust: none;
+}
+
+.kb-keys {
+  position: absolute;
+  left: calc((var(--case) - var(--reach)) * var(--u));
+  top: calc((var(--case) - var(--reach)) * var(--u));
+  pointer-events: none;
 }
 
 .kb-key {
+  --gap: calc(var(--u) * 0.035);
   position: absolute;
-  left: calc(var(--x) * var(--u) + var(--gap));
-  top: calc(var(--y) * var(--u) + var(--gap));
+  left: calc((var(--x) + var(--case)) * var(--u) + var(--gap));
+  top: calc((var(--y) + var(--case)) * var(--u) + var(--gap));
   width: calc(var(--w) * var(--u) - var(--gap) * 2);
   height: calc(var(--h) * var(--u) - var(--gap) * 2);
   border-radius: calc(var(--u) * 0.12);
-  /* The light adds to the dark cap: black stays an unlit cap. */
-  background-color: var(--kb-cap);
-  background-image: linear-gradient(var(--c), var(--c));
-  background-blend-mode: screen;
-  border: 1px solid var(--kb-cap-edge);
-  box-shadow: inset 0 calc(var(--u) * -0.07) 0 0 rgb(0 0 0 / 0.3);
-  color: var(--kb-legend-off);
   font-family: var(--font-sans);
-  font-size: min(13px, calc(var(--u) * 0.3));
+  font-size: min(15px, calc(var(--u) * 0.3));
+  font-weight: 500;
   line-height: 1.1;
-  padding: calc(var(--u) * 0.08) calc(var(--u) * 0.1);
+  padding: calc(var(--u) * 0.1) calc(var(--u) * 0.15) calc(var(--u) * 0.16);
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   justify-content: flex-start;
   overflow: hidden;
   white-space: nowrap;
-  transition:
-    --c 220ms ease-out,
-    transform 120ms ease-out,
-    filter 120ms ease-out;
 }
-
-/* Lit caps: a dark legend on bright colours, a light one on deep colours. */
-.kb-key.tone-bright,
-.kb-key.tone-idle {
-  color: #16171a;
-  border-color: rgb(0 0 0 / 0.22);
-  box-shadow: inset 0 calc(var(--u) * -0.07) 0 0 rgb(0 0 0 / 0.22);
+/* The legend is dark on a bright cap and white on a dark one (keyColor.ts
+   `capOf` keeps both at 4.5:1 or more). */
+.kb-key.ink-light {
+  color: #fff;
 }
-.kb-key.tone-deep {
-  color: #f6f3ec;
+.kb-key.ink-dark {
+  color: #0c0d0f;
 }
 
 /* Four-letter labels on 1u keys (Home, PgUp) step down, never below 9 px,
    and get most of the cap's width so they don't run into its edge. */
 .kb-key.kb-long {
-  font-size: max(9px, min(12px, calc(var(--u) * 0.25)));
-  padding-inline: calc(var(--u) * 0.05);
+  font-size: max(9px, min(12px, calc(var(--u) * 0.24)));
+  padding-inline: calc(var(--u) * 0.1);
   letter-spacing: -0.02em;
 }
 
@@ -1264,33 +1495,22 @@ select option {
   display: none;
 }
 
-/* Lights unknown: an idle rainbow drifting left to right. */
-.kb-idle .kb-key {
-  --hue: calc(var(--x) * 17);
-  --c: oklch(0.76 0.16 var(--hue));
-  animation: hueflow 14s linear infinite;
-  animation-delay: calc(var(--x) * -0.42s);
-}
-
-/* Fast-changing previews follow their frames without easing. */
-.kb-compact .kb-key {
-  transition: none;
-}
-
 /* A key held down on the keyboard (Overview): it sinks and shows a ring. */
 .kb-key.is-pressed {
   z-index: 1;
-  transform: translateY(calc(var(--u) * 0.035));
-  filter: brightness(1.3);
+  background: rgb(255 255 255 / 0.12);
   outline: 2px solid var(--kb-ring);
-  outline-offset: 1px;
+  outline-offset: 0;
+}
+.kb-key.is-pressed > span {
+  transform: translateY(calc(var(--u) * 0.05));
 }
 
 /* Selected keys: a light ring in the gap around the cap. */
 .kb-key.is-selected {
   z-index: 1;
   outline: 2px solid var(--kb-ring);
-  outline-offset: 2px;
+  outline-offset: 1px;
 }
 
 .kb-paint .kb-key {
@@ -1302,35 +1522,29 @@ select option {
   cursor: pointer;
 }
 .kb-paint .kb-key:hover {
-  border-color: rgb(255 255 255 / 0.28);
-  filter: brightness(1.15);
+  background: rgb(255 255 255 / 0.12);
 }
 .kb-paint .kb-key:focus-visible {
   z-index: 2;
-  outline: 2px solid var(--signal);
+  outline: 2px solid var(--kb-focus);
   outline-offset: 1px;
-  border-radius: calc(var(--u) * 0.12);
 }
 
 /* Keymap: reassigned and turned-off keys, pending edits, the locked Fn key. */
 .kb-key.is-mapped {
-  box-shadow:
-    inset 0 0 0 2px var(--signal),
-    inset 0 calc(var(--u) * -0.07) 0 0 rgb(0 0 0 / 0.3);
+  box-shadow: inset 0 0 0 2px var(--kb-focus);
 }
 .kb-key.is-blocked {
-  box-shadow:
-    inset 0 0 0 2px var(--danger),
-    inset 0 calc(var(--u) * -0.07) 0 0 rgb(0 0 0 / 0.3);
+  box-shadow: inset 0 0 0 2px var(--kb-blocked);
 }
 .kb-key .kb-legend {
   display: flex;
   align-items: center;
   gap: calc(var(--u) * 0.04);
+  max-width: 100%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #f6f3ec;
   font-weight: 600;
 }
 .kb-key .kb-legend svg {
@@ -1340,53 +1554,69 @@ select option {
 }
 .kb-key .sub {
   margin-top: auto;
-  opacity: 0.7;
+  color: #d6d8dc;
   font-size: min(11px, calc(var(--u) * 0.22));
 }
 .kb-key.is-pending::after {
   content: "";
   position: absolute;
-  top: calc(var(--u) * 0.09);
-  right: calc(var(--u) * 0.09);
-  width: calc(var(--u) * 0.12);
-  height: calc(var(--u) * 0.12);
+  top: calc(var(--u) * 0.12);
+  right: calc(var(--u) * 0.14);
+  width: calc(var(--u) * 0.13);
+  height: calc(var(--u) * 0.13);
   border-radius: 50%;
-  background: var(--signal);
+  background: var(--kb-focus);
 }
 .kb-key.is-locked {
   cursor: not-allowed;
-  opacity: 0.55;
-  background-image: repeating-linear-gradient(
+  background: repeating-linear-gradient(
     -45deg,
-    transparent 0 calc(var(--u) * 0.08),
-    rgb(255 255 255 / 0.08) calc(var(--u) * 0.08) calc(var(--u) * 0.16)
+    rgb(0 0 0 / 0.32) 0 calc(var(--u) * 0.08),
+    transparent calc(var(--u) * 0.08) calc(var(--u) * 0.16)
   );
 }
 
 .kb-screen {
   position: absolute;
-  border-radius: calc(var(--u) * 0.12);
+  border-radius: calc(var(--u) * 0.13);
   background: #050607;
-  border: calc(var(--u) * 0.05) solid #1f2125;
+  border: calc(var(--u) * 0.055) solid #050607;
+  box-shadow: 0 max(1px, calc(var(--u) * 0.03)) 0 rgb(255 255 255 / 0.13);
   overflow: hidden;
 }
 
+/* The knob: machined metal in a dark ring, as every keyboard with one we
+   have seen. How far it is turned is not known, so it says nothing. */
 .kb-knob {
   position: absolute;
   border-radius: 50%;
-  background: radial-gradient(circle at 40% 35%, #5a5e66 0%, #2b2e33 55%, #16181b 100%);
-  box-shadow:
-    0 0 0 calc(var(--u) * 0.05) #0e0f11,
-    0 calc(var(--u) * 0.06) calc(var(--u) * 0.14) rgb(0 0 0 / 0.5);
+  background: #0b0c0e;
+  box-shadow: 0 max(1px, calc(var(--u) * 0.03)) 0 rgb(255 255 255 / 0.13);
 }
-
+.kb-knob::before {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(#c9cdd3 0 6deg, #878c94 6deg 12deg);
+  box-shadow: 0 calc(var(--u) * 0.05) calc(var(--u) * 0.1) rgb(0 0 0 / 0.7);
+}
 .kb-knob::after {
   content: "";
   position: absolute;
-  inset: 7%;
+  inset: 19%;
   border-radius: 50%;
-  background: repeating-conic-gradient(rgb(255 255 255 / 0.1) 0 4deg, transparent 4deg 9deg);
-  mask: radial-gradient(circle, transparent 62%, #000 64%);
+  background: conic-gradient(from -63deg, #eceef1, #a9aeb6 16%, #eef0f2 31%, #9ea4ac 49%, #e4e6ea 66%, #aeb3ba 83%, #eceef1);
+}
+
+/* The whole keyboard at a few pixels a key (KeyboardThumb), in the menu. */
+.kb-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--kb-tile);
+  box-shadow: 0 0 0 1px var(--line-strong);
 }
 
 /* ------------------------------------------------------------------
@@ -1643,9 +1873,7 @@ select option {
 }
 .now-mini {
   margin: 7px 10px 1px;
-  padding: 6px;
-  border-radius: 4px;
-  background: var(--plate);
+  padding: 6px 6px 10px;
 }
 
 /* The panel beside the menu; the page stays in its place. */

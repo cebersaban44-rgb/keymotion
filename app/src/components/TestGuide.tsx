@@ -5,7 +5,7 @@
 // - TrialCard: once on the Overview, a strip that keeps the page usable
 //   (never a dialog). Card C, a model nobody tried: its writes are locked
 //   until tried, "Start the test" / "Not now". Card B, a known model on a
-//   firmware nobody tried: "Help test it", "Send details", "Not now".
+//   firmware nobody tried: "Help test it", "Send keyboard details", "Not now".
 //   "Not now" puts it away; a dot beside the Overview in the pane on the
 //   left brings it back (Sidebar).
 // - GuideEntry: always on the Connection page: how far the guide got, the
@@ -73,6 +73,7 @@ import {
   guideOffered,
   guideState,
   isFamily,
+  guideKey,
   nextAt,
   restoreAfter,
   screenNumber,
@@ -180,7 +181,7 @@ function goLabel(t: Translate, go: GuideGo): string {
   }
 }
 
-/** The report window for card B's "Send details": a known keyboard on a
+/** The report window for card B's "Send keyboard details": a known keyboard on a
  *  firmware nobody tried. */
 function sendFirmwareDetails(kb: KeyboardInfo) {
   useReport.getState().openReport({
@@ -599,9 +600,17 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   const ticked = checkKey !== undefined && checkShown(progress, step, facts);
   const last = after(progress, at) === SUMMARY;
   const prepare = step === "prepare";
-  const aa = kb?.protocol === "ajazz-aa";
-  // No F12 to try an assignment on.
-  const small = !!kb?.geometry && !kb.geometry.keys.some((k) => k.hid === 0x45);
+  const backups = !!kb?.facts.backups;
+  // Small keyboards have no Esc or F12 to try things on.
+  const key = guideKey(step, kb?.geometry?.keys);
+  const body = () => {
+    if (prepare && family) return t("guide.s.prepare.body.family");
+    if (prepare && !backups) return t("guide.s.prepare.body.file");
+    if (step === "effect" && kb?.oneColor) return t("guide.s.effect.body.oneColor");
+    if (key === "caps") return t("guide.s.keymap.body.small");
+    if (key) return t(step === "perKey" ? "guide.s.perKey.body.key" : "guide.s.keymap.body.key", { key });
+    return t(BODY[step]);
+  };
   const lightsOnly = keepsKeys(kb);
   const next = () => {
     if (prepare) {
@@ -642,7 +651,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
             {untested(kb) ? t("guide.hint.c", { what: t(UNLOCK_NAME[step]) }) : t("guide.hint.b")}
           </p>
         )}
-        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{t(prepare && family ? "guide.s.prepare.body.family" : prepare && !aa ? "guide.s.prepare.body.file" : step === "keymap" && small ? "guide.s.keymap.body.small" : BODY[step])}</p>
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{body()}</p>
         {ticked && checkKey && (
           <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" data-guide-check={step}>
             <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />
@@ -650,7 +659,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
           </p>
         )}
         {step === "keymap" && <KeyTry />}
-        {prepare && !aa && !family && !ticked && (
+        {prepare && !backups && !family && !ticked && (
           <div className="mt-3 flex flex-col gap-1.5">
             <button type="button" className="btn-secondary btn-sm self-start" disabled={saving === "busy"} onClick={backUp} data-guide-backup>
               {t("guide.backup.save")}
@@ -662,7 +671,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
             )}
           </div>
         )}
-        {prepare && !aa && backupFile && (
+        {prepare && !backups && backupFile && (
           <p className="mt-1 text-[12px] text-ink-3" data-guide-backup-file>
             {t("guide.backup.where", { file: backupFile })}
           </p>
@@ -725,16 +734,16 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                   <div className="mt-3 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" role="status" data-guide-restore-offer>
                     <span className="flex items-start gap-2">
                       <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden />
-                      {t(lightsOnly ? "guide.restore.offer.family" : aa ? "guide.restore.offer" : "guide.restore.offer.file")}
+                      {t(lightsOnly ? "guide.restore.offer.family" : backups ? "guide.restore.offer" : "guide.restore.offer.file")}
                     </span>
                     {!lightsOnly && (
                       <button
                         type="button"
                         className="btn-primary btn-sm self-start"
-                        onClick={() => (aa ? restoreFromGuide() : useApp.getState().setPage("settings"))}
+                        onClick={() => (backups ? restoreFromGuide() : useApp.getState().setPage("settings"))}
                         data-guide-restore
                       >
-                        {t(aa ? "guide.restore.go" : "guide.restore.goSettings")}
+                        {t(backups ? "guide.restore.go" : "guide.restore.goSettings")}
                       </button>
                     )}
                   </div>
@@ -887,7 +896,7 @@ function ClosedNotice() {
   let text = "";
   if (shown) {
     const n = shown.opened;
-    const where = kb?.protocol === "ajazz-aa";
+    const where = !!kb?.facts.backups;
     if (shown.kind === "done") text = untested(kb) && n > 0 ? t("guide.closed.done.c", { count: n }) : t("guide.closed.done");
     else if (kb && isFamily(kb.modelId) && n > 0) text = t("guide.closed.cut.open.family");
     else if (untested(kb) && n > 0) text = t(where ? "guide.closed.cut.open" : "guide.closed.cut.open.file", { count: n });

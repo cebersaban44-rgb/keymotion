@@ -478,22 +478,6 @@ pub fn support_request(app_name: &str, app_version: &str, windows: &str, details
     format!("{app_name} keyboard support request\nApp version: {app_version}\nWindows: {windows}\n\n{details}")
 }
 
-/// A device that looks like a 2.4 GHz receiver rather than a keyboard: one of
-/// SONiX's receiver ids (0xFEF9 to 0xFEFE), or "Dongle", "2.4G" or "Receiver"
-/// in its name, in any case and spacing, and never one on Bluetooth
-/// (receivers sit on USB). The same rule as the UI's card
-/// (app/src/lib/newFirmware.ts `looksLikeReceiver`).
-pub(crate) fn looks_like_receiver(k: &kb_core::UnknownKeyboard) -> bool {
-    if k.bus == kb_transport::hid::Bus::Bluetooth {
-        return false;
-    }
-    if k.vid == kb_core::detect::SONIX_VID && (0xFEF9..=0xFEFE).contains(&k.pid) {
-        return true;
-    }
-    let name: String = k.name().unwrap_or_default().to_lowercase().split_whitespace().collect();
-    ["dongle", "2.4g", "receiver"].iter().any(|w| name.contains(w))
-}
-
 /// A keyboard the app doesn't know yet, for a support request: its ids and
 /// names, and each HID collection with its report descriptor (`descriptors`,
 /// in the order of `k.collections`). The serial number and the device paths
@@ -501,7 +485,7 @@ pub(crate) fn looks_like_receiver(k: &kb_core::UnknownKeyboard) -> bool {
 /// that looks like a 2.4 GHz receiver says so after its name.
 pub fn keyboard_details(k: &kb_core::UnknownKeyboard, descriptors: &[Result<Vec<u8>, String>]) -> String {
     let mut s = String::new();
-    let receiver = if looks_like_receiver(k) { " (looks like a 2.4 GHz receiver)" } else { "" };
+    let receiver = if k.receiver { " (looks like a 2.4 GHz receiver)" } else { "" };
     s.push_str(&format!("Keyboard: {}{receiver}\n", k.product.as_deref().unwrap_or("(no name)")));
     if let Some(m) = &k.manufacturer {
         s.push_str(&format!("Maker: {m}\n"));
@@ -854,6 +838,7 @@ second line"
             product: Some("SONiX AK820 PRO".into()),
             collections: vec![(0x0001, 0x0006, 0), (0xFF13, 0x0001, 3)],
             paths: vec![r"\\?\hid#vid_0c45&pid_8009&mi_00#7&serial".into(), "p2".into()],
+            receiver: false,
             family: false,
             waiting: None,
         };
@@ -879,48 +864,23 @@ second line"
     }
 
     #[test]
-    fn a_receiver_says_so_by_its_ids_or_its_name() {
-        let device = |vid: u16, pid: u16, product: Option<&str>, manufacturer: Option<&str>| kb_core::UnknownKeyboard {
-            vid,
-            pid,
+    fn a_receiver_says_so_after_its_name() {
+        let device = |receiver| kb_core::UnknownKeyboard {
+            vid: 0x0C45,
+            pid: 0xFEFC,
             bus: kb_transport::hid::Bus::Usb,
             release: 0x0100,
-            manufacturer: manufacturer.map(str::to_string),
-            product: product.map(str::to_string),
+            manufacturer: None,
+            product: Some("HS USB Dongle".into()),
             collections: vec![(0x0001, 0x0006, 0)],
             paths: vec!["p".into()],
+            receiver,
             family: false,
             waiting: None,
         };
-        for (k, receiver) in [
-            // SONiX's receiver ids, whatever the name.
-            (device(0x0C45, 0xFEF9, Some("Keyboard"), None), true),
-            (device(0x0C45, 0xFEFE, None, Some("SONiX")), true),
-            // A name that says so, any maker, any case and spacing.
-            (device(0x0C45, 0x8009, Some("HS USB Dongle"), None), true),
-            (device(0x258A, 0x0049, Some("AULA 2.4 GHz Wireless"), None), true),
-            (device(0x0C45, 0x8009, Some("Wireless RECEIVER"), None), true),
-            (device(0x3151, 0x4002, None, Some("2.4G Keyboard")), true),
-            // A keyboard; ids next to the receivers'.
-            (device(0x0C45, 0x8009, Some("SONiX AK820 PRO"), None), false),
-            (device(0x0C45, 0xFEF8, Some("AK980 PRO"), None), false),
-            (device(0x0C45, 0xFEFF, None, None), false),
-            (device(0x258A, 0xFEFE, Some("Gaming Keyboard"), None), false),
-            // Never a device on Bluetooth: receivers sit on USB.
-            (
-                kb_core::UnknownKeyboard {
-                    bus: kb_transport::hid::Bus::Bluetooth,
-                    ..device(0x0C45, 0xFEFC, Some("HS USB Dongle"), None)
-                },
-                false,
-            ),
-        ] {
-            let r = keyboard_details(&k, &[]);
-            let first = r.lines().next().unwrap_or_default();
-            assert_eq!(first.ends_with(" (looks like a 2.4 GHz receiver)"), receiver, "{r}");
-        }
-        let r = keyboard_details(&device(0x0C45, 0xFEFC, Some("HS USB Dongle"), None), &[]);
+        let r = keyboard_details(&device(true), &[]);
         assert!(r.starts_with("Keyboard: HS USB Dongle (looks like a 2.4 GHz receiver)\n"), "{r}");
+        assert!(!keyboard_details(&device(false), &[]).contains("receiver"));
     }
 
     #[test]

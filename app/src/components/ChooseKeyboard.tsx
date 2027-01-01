@@ -121,7 +121,7 @@ function Choose({ k }: { k: UnsupportedKeyboard }) {
 }
 
 /** The keyboard as its maker's driver describes it, with `lit` keys. */
-function Drawing({ choice, lit }: { choice: KeyboardChoice; lit: Set<number> | null }) {
+function Drawing({ choice, lit, beside }: { choice: KeyboardChoice; lit: Set<number> | null; beside?: number }) {
   const t = useT();
   const colors = useMemo(() => {
     if (!lit) return undefined;
@@ -134,6 +134,7 @@ function Drawing({ choice, lit }: { choice: KeyboardChoice; lit: Set<number> | n
       colors={colors}
       look={lit ? "lights" : "plain"}
       compact
+      beside={beside}
       label={t("choose.drawing", { model: choice.name, count: choice.keyCount })}
     />
   );
@@ -153,6 +154,8 @@ function Pick({
   const t = useT();
   const [missing, setMissing] = useState(false);
   const one = k.choices.length === 1;
+  // One key size for all of them: a smaller keyboard looks smaller.
+  const widest = Math.max(...k.choices.map((c) => c.geometry.width));
   return (
     <>
       <p className="text-[13px] leading-relaxed text-ink-2">
@@ -189,7 +192,7 @@ function Pick({
                     <span className="num text-[12px] text-ink-3">{about}</span>
                   </span>
                 </span>
-                <Drawing choice={c} lit={null} />
+                <Drawing choice={c} lit={null} beside={widest} />
               </label>
             );
           })}

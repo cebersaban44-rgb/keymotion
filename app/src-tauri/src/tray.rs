@@ -7,7 +7,7 @@
 //!
 //! * while a new version waits, "Update available: Keymotion 1.1.0" (or,
 //!   downloaded by "update by itself", "Install now: …"), which opens the
-//!   update dialog; the icon then carries a dot (updates.rs);
+//!   update dialog;
 //! * the keyboard and its connection (and battery, without the cable unless
 //!   the keyboard reports it there);
 //! * Open Keymotion;
@@ -19,6 +19,10 @@
 //! * Music mode (on / off; RAM only, no flash write);
 //! * Profiles ▸ each profile, the keyboard's own ticked;
 //! * Quit.
+//!
+//! The icon carries a green dot while Keymotion has something to tell (a new
+//! version, an unread message), or an amber one while the keyboard's battery
+//! is low (tray_icon.rs); the tooltip names all of it.
 //!
 //! "Quit" ends the app the way closing the window did before: it asks
 //! about unsaved changes and waits for a flash write. A profile chosen in
@@ -40,6 +44,7 @@ use crate::gauges::{GaugesHandle, EVENT_GAUGES};
 use crate::music::{MusicHandle, EVENT_MUSIC};
 use crate::pomodoro::{PomodoroAction, PomodoroHandle, EVENT_POMODORO};
 use crate::reminders::{RemindersHandle, EVENT_REMINDERS};
+use crate::tray_icon::{self, Dot};
 use crate::updates::{Updates, EVENT_UPDATE};
 use crate::usage::tally::RunNote;
 use crate::{notify, settings};
@@ -51,7 +56,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Listener, Manager, Wry};
@@ -60,6 +64,10 @@ const TRAY_ID: &str = "main";
 /// Windows starts the app with this when it starts with Windows: the
 /// window stays hidden, only the tray icon shows.
 pub const ARG_HIDDEN: &str = "--hidden";
+/// Beside [`ARG_HIDDEN`]: Windows starts the app only to look for new
+/// messages (look.rs). The settings say so too; either is enough, so a
+/// settings file that was lost doesn't leave the app running.
+pub const ARG_LOOK: &str = "--look";
 /// keymotion-cli started the app for an agent (or `keymotion://background`
 /// did): the window stays hidden as with [`ARG_HIDDEN`], but this is not a
 /// start with Windows. A running app that gets it shows nothing.
@@ -85,18 +93,80 @@ const TICK_IDLE: Duration = Duration::from_secs(600);
 /// shown at once.
 const SETTLE: Duration = Duration::from_millis(250);
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Stored {
     close_to_tray: bool,
+    /// The user wants the look for new messages at sign-in (look.rs). Kept
+    /// while "start with Windows" is on, for when it is turned off again.
+    look: bool,
+    /// What Windows starts at sign-in is that look, not the app.
+    look_only: bool,
     // Older files also hold `noticeShown` (the notice used to come once per
     // computer); it is read and ignored.
 }
 
 impl Default for Stored {
     fn default() -> Self {
-        Self { close_to_tray: true }
+        Self { close_to_tray: true, look: false, look_only: false }
     }
+}
+
+/// What makes Windows start the app at sign-in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Entry {
+    there: bool,
+    /// Turned off in Task Manager or Settings; it can be turned on again
+    /// from here (GitHub's copy).
+    off: bool,
+    /// Only Windows' settings or a policy can change it (the Store's copy).
+    locked: bool,
+}
+
+/// The settings as the page shows them.
+fn shown(stored: Stored, entry: Entry) -> BackgroundSettings {
+    let starts = entry.there && !stored.look_only;
+    BackgroundSettings {
+        close_to_tray: stored.close_to_tray,
+        start_with_windows: starts,
+        start_turned_off: starts && entry.off,
+        start_locked: entry.locked,
+        look_at_sign_in: entry.there && stored.look_only && !entry.off,
+    }
+}
+
+/// What to keep for the settings `wanted`, and whether Windows' entry is to
+/// be made (`true`; anew, if it was turned off) or taken away. An entry only
+/// Windows can change stays, and so does what it is for.
+fn plan(stored: Stored, entry: Entry, wanted: BackgroundSettings) -> (Stored, Option<bool>) {
+    let now = shown(stored, entry);
+    let mut next = Stored { close_to_tray: wanted.close_to_tray, ..stored };
+    if entry.locked {
+        return (next, None);
+    }
+    let look_changed = wanted.look_at_sign_in != now.look_at_sign_in;
+    if look_changed {
+        next.look = wanted.look_at_sign_in;
+    } else if !entry.there {
+        // Removed outside the app (uninstalled and installed again, a
+        // cleaning tool): both show off, and stay off.
+        next.look = false;
+    }
+    let made = wanted.start_with_windows || next.look;
+    next.look_only = made && !wanted.start_with_windows;
+    // Turned off in Task Manager, only the switch itself turns it on again,
+    // not another setting changed beside it.
+    let pressed = (wanted.start_with_windows && !wanted.start_turned_off) || (look_changed && next.look);
+    // What it is for changed: the entry says that too.
+    let other = !entry.off && next.look_only != stored.look_only;
+    let change = if made && (!entry.there || (entry.off && pressed) || other) {
+        Some(true)
+    } else if !made && entry.there {
+        Some(false)
+    } else {
+        None
+    };
+    (next, change)
 }
 
 /// Background settings and the tray's state (managed Tauri state).
@@ -121,6 +191,35 @@ pub struct Background {
 /// The keyboard simulator does not touch starting with Windows.
 pub const ERR_START_SIMULATED: &str =
     "not with the keyboard simulator: starting with Windows belongs to the installed copy";
+
+/// Do what [`plan`] says, so that a step that fails leaves settings and
+/// Windows agreeing: an entry goes before the settings forget what it is
+/// for, and one that can't be made leaves the settings as they were.
+fn carry_out(
+    stored: Stored,
+    next: Stored,
+    change: Option<bool>,
+    save: impl Fn(Stored) -> Result<(), String>,
+    set_entry: impl Fn(bool) -> Result<(), String>,
+) -> Result<(), String> {
+    if change == Some(false) {
+        set_entry(false)?;
+    }
+    if next != stored {
+        save(next)?;
+    }
+    if change == Some(true) {
+        if let Err(e) = set_entry(true) {
+            if next != stored {
+                if let Err(e) = save(stored) {
+                    tracing::warn!("background settings not put back: {e}");
+                }
+            }
+            return Err(e);
+        }
+    }
+    Ok(())
+}
 
 impl Background {
     pub fn open(dir: Option<PathBuf>) -> Arc<Self> {
@@ -156,99 +255,88 @@ impl Background {
         Ok(())
     }
 
-    pub fn settings(&self) -> BackgroundSettings {
-        let close_to_tray = self.stored().close_to_tray;
+    /// What Windows holds: the `Run` value, or in the Store build the
+    /// package's startup task.
+    fn entry(&self) -> Entry {
         if self.simulated {
-            return BackgroundSettings {
-                close_to_tray,
-                start_with_windows: false,
-                start_turned_off: false,
-                start_locked: true,
-            };
+            return Entry { there: false, off: false, locked: true };
         }
         if crate::channel::store() {
             use kb_winsys::startup::TaskState;
             let state = kb_winsys::startup::task_state(crate::channel::STARTUP_TASK)
                 .map_err(|e| tracing::warn!("startup task not read: {e}"))
                 .ok();
-            return BackgroundSettings {
-                close_to_tray,
-                start_with_windows: state.is_some_and(TaskState::starts),
-                start_turned_off: false,
-                start_locked: matches!(
-                    state,
-                    Some(TaskState::OffByUser | TaskState::OffByPolicy | TaskState::OnByPolicy)
-                ),
+            return Entry {
+                there: state.is_some_and(TaskState::starts),
+                off: false,
+                locked: matches!(state, Some(TaskState::OffByUser | TaskState::OffByPolicy | TaskState::OnByPolicy)),
             };
         }
         let entry = kb_winsys::startup::entry(RUN_NAME);
-        BackgroundSettings {
-            close_to_tray,
-            start_with_windows: entry.is_some(),
-            start_turned_off: entry.is_some_and(|e| e.disabled),
-            start_locked: false,
-        }
+        Entry { there: entry.is_some(), off: entry.is_some_and(|e| e.disabled), locked: false }
     }
 
-    /// The Store build's "start with Windows": its package's startup task.
-    fn configure_task(&self, now: BackgroundSettings, wanted: bool) -> Result<(), String> {
-        if wanted == now.start_with_windows || now.start_locked {
+    pub fn settings(&self) -> BackgroundSettings {
+        shown(self.stored(), self.entry())
+    }
+
+    /// Windows starts the app only to look for new messages.
+    pub fn only_looks(&self) -> bool {
+        self.stored().look_only
+    }
+
+    /// Make Windows start this exe, hidden, when the user signs in, or not;
+    /// `look_only`: only to look for new messages.
+    fn set_entry(&self, wanted: bool, look_only: bool) -> Result<(), String> {
+        if crate::channel::store() {
+            if wanted {
+                let state = kb_winsys::startup::task_enable(crate::channel::STARTUP_TASK)?;
+                tracing::info!(?state, "startup task");
+            } else {
+                kb_winsys::startup::task_disable(crate::channel::STARTUP_TASK)?;
+                tracing::info!("startup task turned off");
+            }
             return Ok(());
         }
         if wanted {
-            let state = kb_winsys::startup::task_enable(crate::channel::STARTUP_TASK)?;
-            tracing::info!(?state, "startup task");
+            let exe = std::env::current_exe().map_err(|e| format!("program path unknown: {e}"))?;
+            let args: &[&str] = if look_only { &[ARG_HIDDEN, ARG_LOOK] } else { &[ARG_HIDDEN] };
+            kb_winsys::startup::set(RUN_NAME, &kb_winsys::startup::command_line(&exe, args))
         } else {
-            kb_winsys::startup::task_disable(crate::channel::STARTUP_TASK)?;
-            tracing::info!("startup task turned off");
+            kb_winsys::startup::remove(RUN_NAME)
         }
-        Ok(())
     }
 
     /// The GitHub copy handed its start with Windows to this one (the Store
     /// build; handoff.rs): turn the startup task on, unless the user or a
-    /// policy decides it.
+    /// policy decides it. What it does then, start or only look, is in the
+    /// settings both copies share.
     pub fn take_startup(&self) {
-        if !crate::channel::store() {
+        let entry = self.entry();
+        if !crate::channel::store() || entry.there || entry.locked {
             return;
         }
-        match self.configure_task(self.settings(), true) {
-            Ok(()) => tracing::info!(
-                start_with_windows = self.settings().start_with_windows,
-                "start with Windows taken over from the GitHub copy"
-            ),
+        match self.set_entry(true, self.only_looks()) {
+            Ok(()) => {
+                tracing::info!(entry = ?self.entry(), "start with Windows taken over from the GitHub copy");
+            }
             Err(e) => tracing::warn!("start with Windows not taken over: {e}"),
         }
     }
 
-    /// Store the choices; starting with Windows writes or removes the `Run`
-    /// entry (for this exe, started hidden), or in the Store build turns
-    /// the package's startup task on or off.
+    /// Store the choices. Starting with Windows, and the look for messages,
+    /// share one entry in Windows (the `Run` value for this exe, started
+    /// hidden, or the Store package's startup task); the settings say which
+    /// of the two it is for.
     pub fn configure(&self, wanted: BackgroundSettings) -> Result<BackgroundSettings, String> {
-        let now = self.settings();
-        if wanted.close_to_tray != now.close_to_tray {
-            self.save(Stored { close_to_tray: wanted.close_to_tray })?;
-            tracing::info!(close_to_tray = wanted.close_to_tray, "background setting");
+        let (stored, entry) = (self.stored(), self.entry());
+        if self.simulated && (wanted.start_with_windows || wanted.look_at_sign_in) {
+            return Err(ERR_START_SIMULATED.into());
         }
-        if self.simulated {
-            if wanted.start_with_windows {
-                return Err(ERR_START_SIMULATED.into());
-            }
-            return Ok(self.settings());
-        }
-        if crate::channel::store() {
-            self.configure_task(now, wanted.start_with_windows)?;
-            return Ok(self.settings());
-        }
-        let fix = wanted.start_with_windows && now.start_turned_off;
-        if wanted.start_with_windows != now.start_with_windows || fix {
-            if wanted.start_with_windows {
-                let exe = std::env::current_exe().map_err(|e| format!("program path unknown: {e}"))?;
-                kb_winsys::startup::set(RUN_NAME, &kb_winsys::startup::command_line(&exe, &[ARG_HIDDEN]))?;
-            } else {
-                kb_winsys::startup::remove(RUN_NAME)?;
-            }
-            tracing::info!(start_with_windows = wanted.start_with_windows, "background setting");
+        let (next, change) = plan(stored, entry, wanted);
+        carry_out(stored, next, change, |s| self.save(s), |on| self.set_entry(on, next.look_only))?;
+        if next != stored || change.is_some() {
+            tracing::info!(?next, ?change, "background settings");
         }
         Ok(self.settings())
     }
@@ -433,6 +521,8 @@ struct Facts {
     auto: bool,
     /// Unread items in the inbox.
     inbox_unread: u32,
+    /// One of them is worth the icon's dot (`Inbox::calls`).
+    inbox_calls: bool,
 }
 
 /// Everything the menu shows, as text: what changed is set on its item.
@@ -467,8 +557,7 @@ struct View {
     auto_on: bool,
     quit: String,
     tooltip: String,
-    /// The keyboard's battery is low (the icon's amber dot).
-    battery_low: bool,
+    dot: Dot,
 }
 
 /// The keyboard's battery is low at this level or under (Konu 7.1a: a
@@ -639,13 +728,24 @@ fn view_of(t: &TrayTexts, f: &Facts, now_ms: f64, tz: &TimeZone) -> View {
     if let Some(g) = &game {
         tooltip = format!("{tooltip} · {g}");
     }
-    if f.update.is_some() {
-        tooltip = format!("{tooltip} · {}", t.update_tooltip);
-    }
+    // What the dot means, the battery first; the tooltip says all of it.
     let low = wireless_battery(f.keyboard.as_ref()).filter(|n| *n <= BATTERY_LOW);
     if let Some(n) = low {
         tooltip = format!("{tooltip} · {}", fill(t, &t.battery_low_tooltip, &[("n", &n.to_string())]));
     }
+    if f.update.is_some() {
+        tooltip = format!("{tooltip} · {}", t.update_tooltip);
+    }
+    if f.inbox_calls {
+        tooltip = format!("{tooltip} · {}", fill(t, &t.unread_tooltip, &[("count", &f.inbox_unread.to_string())]));
+    }
+    let dot = if low.is_some() {
+        Dot::Battery
+    } else if f.update.is_some() || f.inbox_calls {
+        Dot::News
+    } else {
+        Dot::None
+    };
     View {
         update,
         keyboard,
@@ -682,7 +782,7 @@ fn view_of(t: &TrayTexts, f: &Facts, now_ms: f64, tz: &TimeZone) -> View {
         auto_on: f.auto,
         quit: t.quit.clone(),
         tooltip,
-        battery_low: low.is_some(),
+        dot,
     }
 }
 
@@ -758,11 +858,13 @@ fn update_line(app: &AppHandle) -> Option<(String, bool)> {
 }
 
 fn facts(app: &AppHandle) -> Facts {
+    let inbox = app.try_state::<Arc<crate::messages::Inbox>>();
     Facts {
         update: update_line(app),
         game: app.try_state::<Arc<GamesHandle>>().and_then(|g| g.session()),
         auto: app.try_state::<Arc<crate::autoprofile::AutoProfiles>>().and_then(|a| a.running()).unwrap_or(false),
-        inbox_unread: app.try_state::<Arc<crate::messages::Inbox>>().map(|i| i.unread(crate::now_ms())).unwrap_or(0),
+        inbox_unread: inbox.as_ref().map_or(0, |i| i.unread(crate::now_ms())),
+        inbox_calls: inbox.is_some_and(|i| i.calls(crate::now_ms())),
         keyboard: keyboard_line(app),
         pomodoro: app.try_state::<Arc<PomodoroHandle>>().and_then(|p| p.state().ok()),
         reminders: app
@@ -1082,86 +1184,11 @@ fn on_menu(app: &AppHandle, id: &str) {
 
 /// Keep the menu and the tooltip true: on each nudge, and every few
 /// seconds while the focus timer runs.
-/// The tray icon, with a green dot (bottom right) while a new version
-/// waits and an amber one (top right) while the keyboard's battery is low.
-struct Icons {
-    plain: Option<Image<'static>>,
-    update: Option<Image<'static>>,
-    low: Option<Image<'static>>,
-    both: Option<Image<'static>>,
-}
-
-impl Icons {
-    fn of(&self, update: bool, low: bool) -> Option<Image<'static>> {
-        let dotted = match (update, low) {
-            (false, false) => None,
-            (true, false) => self.update.clone(),
-            (false, true) => self.low.clone(),
-            (true, true) => self.both.clone(),
-        };
-        dotted.or_else(|| self.plain.clone())
-    }
-}
-
-/// The dot's colour (the app's green, as in the approved preview) and the
-/// ring that sets it off from the icon (the icon's own dark background).
-const DOT: [u8; 3] = [0x5f, 0xd3, 0x9a];
-const DOT_RING: [u8; 3] = [0x16, 0x18, 0x1c];
-/// The low battery dot: the app's warning amber (`--warn`).
-const LOW_DOT: [u8; 3] = [0xfc, 0xb3, 0x4d];
-
-/// `rgba` (width × height) with a dot in its bottom-right corner, two
-/// fifths of the icon across, in a ring of the icon's background colour.
-fn with_dot(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
-    with_dot_at(rgba, width, height, false, DOT)
-}
-
-/// The same, in the top-right corner when `top`, in `dot`'s colour.
-fn with_dot_at(rgba: &[u8], width: u32, height: u32, top: bool, dot: [u8; 3]) -> Vec<u8> {
-    let mut out = rgba.to_vec();
-    let size = width.min(height) as f32;
-    let radius = size * 0.2;
-    let ring = radius + (size * 0.07).max(1.0);
-    let (cx, cy) = (width as f32 - ring, if top { ring } else { height as f32 - ring });
-    for y in 0..height {
-        for x in 0..width {
-            let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
-            let color = if d <= radius {
-                dot
-            } else if d <= ring {
-                DOT_RING
-            } else {
-                continue;
-            };
-            let i = ((y * width + x) * 4) as usize;
-            if let Some(px) = out.get_mut(i..i + 4) {
-                px.copy_from_slice(&[color[0], color[1], color[2], 0xff]);
-            }
-        }
-    }
-    out
-}
-
-fn icons(app: &AppHandle) -> Icons {
-    let Some(icon) = app.default_window_icon() else {
-        return Icons { plain: None, update: None, low: None, both: None };
-    };
-    let (w, h) = (icon.width(), icon.height());
-    let update = with_dot(icon.rgba(), w, h);
-    let image = |rgba: Vec<u8>| Some(Image::new_owned(rgba, w, h));
-    Icons {
-        plain: image(icon.rgba().to_vec()),
-        low: image(with_dot_at(icon.rgba(), w, h, true, LOW_DOT)),
-        both: image(with_dot_at(&update, w, h, true, LOW_DOT)),
-        update: image(update),
-    }
-}
-
 fn keep_up(
     app: AppHandle,
     bg: Arc<Background>,
     tray: TrayIcon<Wry>,
-    icons: Icons,
+    mut icon: (u32, Dot),
     mut items: Items,
     mut shown: View,
     rx: mpsc::Receiver<()>,
@@ -1194,9 +1221,13 @@ fn keep_up(
         if view.tooltip != shown.tooltip {
             let _ = tray.set_tooltip(Some(&view.tooltip));
         }
-        if view.update.is_some() != shown.update.is_some() || view.battery_low != shown.battery_low {
-            if let Err(e) = tray.set_icon(icons.of(view.update.is_some(), view.battery_low)) {
-                tracing::warn!("tray icon not changed: {e}");
+        // The size too: the screen's scale was changed, or the taskbar moved.
+        let wanted = (kb_winsys::tray_icon_size(), view.dot);
+        if wanted != icon {
+            match tray.set_icon(Some(tray_icon::draw(wanted.0, wanted.1))) {
+                Ok(()) => icon = wanted,
+                // Tried again at the next change, or look.
+                Err(e) => tracing::warn!("tray icon not changed: {e}"),
             }
         }
         shown = view;
@@ -1208,7 +1239,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
     let bg = app.state::<Arc<Background>>().inner().clone();
     let first = view_of(&bg.texts(), &facts(app), crate::now_ms(), &crate::zones::pc_zone());
     let (menu, items) = build(app, &first)?;
-    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+    let builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip(&first.tooltip)
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -1218,11 +1249,8 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
                 show_main(tray.app_handle());
             }
         });
-    let icons = icons(app);
-    if let Some(icon) = icons.of(first.update.is_some(), first.battery_low) {
-        builder = builder.icon(icon);
-    }
-    let tray = builder.build(app)?;
+    let icon = (kb_winsys::tray_icon_size(), first.dot);
+    let tray = builder.icon(tray_icon::draw(icon.0, icon.1)).build(app)?;
 
     let (tx, rx) = mpsc::channel::<()>();
     if let Ok(mut r) = bg.refresh.lock() {
@@ -1243,7 +1271,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
     let app = app.clone();
     std::thread::Builder::new()
         .name("tray".into())
-        .spawn(move || keep_up(app, bg, tray, icons, items, first, rx))
+        .spawn(move || keep_up(app, bg, tray, icon, items, first, rx))
         .map_err(|e| tauri::Error::Anyhow(e.into()))?;
     Ok(())
 }
@@ -1278,16 +1306,19 @@ mod tests {
         assert_eq!((a.next(None), a.next(Some(5))), (None, None));
     }
 
-    #[test]
-    fn the_battery_counts_only_away_from_the_cable() {
-        let line = |connection, battery| KeyboardLine {
+    fn line(connection: Connection, battery: Option<u8>) -> KeyboardLine {
+        KeyboardLine {
             model_id: "ajazz-ak980-pro".into(),
             name: "AJAZZ AK980 PRO".into(),
             connection,
             connected: true,
             battery,
             battery_over_usb: true,
-        };
+        }
+    }
+
+    #[test]
+    fn the_battery_counts_only_away_from_the_cable() {
         assert_eq!(wireless_battery(Some(&line(Connection::Bluetooth, Some(12)))), Some(12));
         assert_eq!(wireless_battery(Some(&line(Connection::Dongle, Some(9)))), Some(9));
         // On the cable it charges, even where the keyboard reports there.
@@ -1300,19 +1331,10 @@ mod tests {
         let t = TrayTexts::default();
         let f = Facts { keyboard: Some(line(Connection::Bluetooth, Some(12))), ..Facts::default() };
         let v = view_of(&t, &f, 0.0, &TimeZone::UTC);
-        assert!(v.battery_low);
+        assert_eq!(v.dot, Dot::Battery);
         assert_eq!(v.tooltip, "Keymotion · keyboard battery 12%");
         let f = Facts { keyboard: Some(line(Connection::Bluetooth, Some(40))), ..Facts::default() };
-        assert!(!view_of(&t, &f, 0.0, &TimeZone::UTC).battery_low);
-    }
-
-    #[test]
-    fn the_low_battery_dot_sits_in_the_top_right_corner() {
-        let rgba = vec![0u8; 10 * 10 * 4];
-        let out = with_dot_at(&rgba, 10, 10, true, LOW_DOT);
-        let px = |x: usize, y: usize| out[(y * 10 + x) * 4..(y * 10 + x) * 4 + 3].to_vec();
-        assert_eq!(px(7, 2), LOW_DOT.to_vec());
-        assert_eq!(px(7, 7), vec![0, 0, 0], "the bottom right stays for the update dot");
+        assert_eq!(view_of(&t, &f, 0.0, &TimeZone::UTC).dot, Dot::None);
     }
 
     #[test]
@@ -1323,6 +1345,8 @@ mod tests {
         let s = b.settings();
         assert!(!s.start_with_windows && s.start_locked && !s.start_turned_off, "{s:?}");
         let wanted = BackgroundSettings { start_with_windows: true, ..s };
+        assert_eq!(b.configure(wanted).unwrap_err(), ERR_START_SIMULATED);
+        let wanted = BackgroundSettings { look_at_sign_in: true, ..s };
         assert_eq!(b.configure(wanted).unwrap_err(), ERR_START_SIMULATED);
         // Closing to the tray is the simulator's own setting.
         let wanted = BackgroundSettings { close_to_tray: !s.close_to_tray, ..s };
@@ -1417,6 +1441,7 @@ mod tests {
             game: None,
             auto: false,
             inbox_unread: 0,
+            inbox_calls: false,
         };
         let v = view_of(&t, &f, now, &tz);
         assert_eq!(v.keyboard, "AJAZZ AK980 PRO · Bluetooth · battery 80%");
@@ -1502,6 +1527,47 @@ mod tests {
     }
 
     #[test]
+    fn one_dot_at_a_time_and_the_tooltip_names_all_of_it() {
+        let t = TrayTexts::default();
+        let seen = |f: &Facts| {
+            let v = view_of(&t, f, 0.0, &TimeZone::UTC);
+            (v.dot, v.tooltip)
+        };
+        let mut f = Facts::default();
+        assert_eq!(seen(&f), (Dot::None, "Keymotion".into()));
+        // Unread announcements alone: the menu counts them, the icon is quiet.
+        f.inbox_unread = 2;
+        assert_eq!(seen(&f), (Dot::None, "Keymotion".into()));
+        f.inbox_calls = true;
+        assert_eq!(seen(&f), (Dot::News, "Keymotion · 2 unread messages".into()));
+        f.update = Some(("1.4.4".into(), false));
+        assert_eq!(seen(&f), (Dot::News, "Keymotion · update available · 2 unread messages".into()));
+        // The battery first; the news waits its turn.
+        f.keyboard = Some(line(Connection::Bluetooth, Some(12)));
+        f.inbox_unread = 1;
+        assert_eq!(
+            seen(&f),
+            (Dot::Battery, "Keymotion · keyboard battery 12% · update available · 1 unread message".into())
+        );
+        f.keyboard = Some(line(Connection::Bluetooth, Some(80)));
+        f.inbox_calls = false;
+        assert_eq!(seen(&f), (Dot::News, "Keymotion · update available".into()));
+        // Every state fits Windows' tooltip (127 characters), in Russian too.
+        let ru = TrayTexts {
+            locale: "ru".into(),
+            update_tooltip: "доступно обновление".into(),
+            battery_low_tooltip: "заряд клавиатуры {n}%".into(),
+            unread_tooltip: "{count, plural, one {# непрочитанное сообщение} few {# непрочитанных сообщения} many {# непрочитанных сообщений} other {# непрочитанного сообщения}}".into(),
+            ..TrayTexts::default()
+        };
+        f.keyboard = Some(line(Connection::Bluetooth, Some(12)));
+        (f.inbox_unread, f.inbox_calls) = (25, true);
+        let tooltip = view_of(&ru, &f, 0.0, &TimeZone::UTC).tooltip;
+        assert!(tooltip.ends_with("25 непрочитанных сообщений"), "{tooltip}");
+        assert!(tooltip.chars().count() <= 127, "{tooltip}");
+    }
+
+    #[test]
     fn dates_and_counts_in_each_language() {
         let tz = TimeZone::fixed(jiff::tz::offset(UTC3));
         let ms = |d: i8, h: i8| {
@@ -1530,18 +1596,6 @@ mod tests {
     }
 
     #[test]
-    fn the_update_dot_sits_in_the_bottom_right_corner() {
-        // A 10 × 10 transparent icon.
-        let rgba = vec![0u8; 10 * 10 * 4];
-        let out = with_dot(&rgba, 10, 10);
-        let px = |x: usize, y: usize| &out[(y * 10 + x) * 4..(y * 10 + x) * 4 + 4];
-        assert_eq!(px(7, 7), &[DOT[0], DOT[1], DOT[2], 0xff]);
-        assert_eq!(px(0, 0), &[0, 0, 0, 0]);
-        assert_eq!(px(9, 0), &[0, 0, 0, 0]);
-        assert_eq!(out.len(), rgba.len());
-    }
-
-    #[test]
     fn ampersands_stay_visible_in_the_menu() {
         assert_eq!(menu_text("Rock & Roll"), "Rock && Roll");
     }
@@ -1550,6 +1604,104 @@ mod tests {
     fn stored_defaults_keep_the_app_in_the_tray() {
         let s: Stored = serde_json::from_str("{}").unwrap();
         assert!(s.close_to_tray);
+    }
+
+    #[test]
+    fn one_entry_in_windows_is_the_start_or_the_look() {
+        let none = Entry { there: false, off: false, locked: false };
+        let there = Entry { there: true, ..none };
+        let off = Entry { off: true, ..there };
+        let first = Stored::default();
+        let page = |stored: Stored, entry: Entry| {
+            let s = shown(stored, entry);
+            (s.start_with_windows, s.start_turned_off, s.look_at_sign_in)
+        };
+        assert_eq!(page(first, none), (false, false, false), "both off at first");
+        // The look on: an entry that only looks.
+        let look = |on: bool, s: BackgroundSettings| BackgroundSettings { look_at_sign_in: on, ..s };
+        let start = |on: bool, s: BackgroundSettings| BackgroundSettings {
+            start_with_windows: on,
+            start_turned_off: false,
+            ..s
+        };
+        let (looks, change) = plan(first, none, look(true, shown(first, none)));
+        assert_eq!((page(looks, there), change), ((false, false, true), Some(true)));
+        assert!(looks.look_only);
+        // Start with Windows on: the same entry, and the look isn't needed.
+        let (starts, change) = plan(looks, there, start(true, shown(looks, there)));
+        assert_eq!((page(starts, there), change, starts.look_only), ((true, false, false), Some(true), false));
+        // Off again: the look is back, as the user left it.
+        let (back, change) = plan(starts, there, start(false, shown(starts, there)));
+        assert_eq!((back, change), (looks, Some(true)), "the entry is told what it is for each time");
+        let (gone, change) = plan(back, there, look(false, shown(back, there)));
+        assert_eq!((gone, change), (first, Some(false)));
+        // Never asked for: start with Windows off takes the entry away.
+        let (plain, change) = plan(first, none, start(true, shown(first, none)));
+        assert_eq!((plain, change), (first, Some(true)));
+        assert_eq!(plan(plain, there, start(false, shown(plain, there))), (first, Some(false)));
+        // Turned off in Task Manager: shown off, and another setting leaves
+        // it so; its own switch turns it on.
+        for stored in [first, looks] {
+            let s = shown(stored, off);
+            assert!(!s.look_at_sign_in && s.start_turned_off == s.start_with_windows);
+            let (next, change) = plan(stored, off, BackgroundSettings { close_to_tray: false, ..s });
+            assert_eq!((next, change), (Stored { close_to_tray: false, ..stored }, None));
+        }
+        assert_eq!(plan(looks, off, look(true, shown(looks, off))), (looks, Some(true)));
+        assert_eq!(plan(first, off, start(true, shown(first, off))), (first, Some(true)));
+        // The entry was removed outside the app: both show off, and changing
+        // something else, or turning the start on and off, brings no look back.
+        for stored in [looks, starts] {
+            let s = shown(stored, none);
+            assert_eq!(page(stored, none), (false, false, false));
+            let (next, change) = plan(stored, none, BackgroundSettings { close_to_tray: false, ..s });
+            assert_eq!((next, change), (Stored { close_to_tray: false, ..first }, None));
+            let (on, change) = plan(stored, none, start(true, s));
+            assert_eq!((on, change), (first, Some(true)));
+            assert_eq!(plan(on, there, start(false, shown(on, there))), (first, Some(false)));
+            assert_eq!(plan(stored, none, look(true, s)), (looks, Some(true)), "asked for again");
+        }
+        // Only Windows' settings can change it (the Store's copy).
+        for entry in [Entry { locked: true, ..none }, Entry { locked: true, ..there }] {
+            let wanted = BackgroundSettings { close_to_tray: false, ..look(true, start(false, shown(first, entry))) };
+            assert_eq!(plan(first, entry, wanted), (Stored { close_to_tray: false, ..first }, None));
+        }
+        // 1.4.2's file, and what 1.4.2 reads of ours.
+        assert_eq!(serde_json::from_str::<Stored>(r#"{"closeToTray":true}"#).unwrap(), first);
+        assert_eq!(serde_json::to_value(looks).unwrap()["closeToTray"], serde_json::json!(true));
+    }
+
+    #[test]
+    fn a_step_that_fails_leaves_settings_and_windows_agreeing() {
+        let first = Stored::default();
+        let looks = Stored { look: true, look_only: true, ..first };
+        let run = |stored: Stored, next: Stored, change, save_fails: bool, entry_fails: bool| {
+            let done = Mutex::new(Vec::new());
+            let failed = |fails: bool| if fails { Err("no".to_string()) } else { Ok(()) };
+            let result = carry_out(
+                stored,
+                next,
+                change,
+                |s| {
+                    done.lock().unwrap().push(if s == next { "saved" } else { "put back" });
+                    failed(save_fails)
+                },
+                |on| {
+                    done.lock().unwrap().push(if on { "made" } else { "removed" });
+                    failed(entry_fails)
+                },
+            );
+            (result.is_ok(), done.into_inner().unwrap())
+        };
+        assert_eq!(run(first, looks, Some(true), false, false), (true, vec!["saved", "made"]));
+        assert_eq!(run(looks, first, Some(false), false, false), (true, vec!["removed", "saved"]));
+        // It can't be removed: the settings still say it only looks, so
+        // Windows doesn't start the app for good.
+        assert_eq!(run(looks, first, Some(false), false, true), (false, vec!["removed"]));
+        assert_eq!(run(first, looks, Some(true), false, true), (false, vec!["saved", "made", "put back"]));
+        assert_eq!(run(first, looks, Some(true), true, false), (false, vec!["saved"]));
+        // Turning the start on again after Task Manager: nothing to save.
+        assert_eq!(run(first, first, Some(true), false, true), (false, vec!["made"]));
     }
 
     #[test]

@@ -209,7 +209,7 @@ pub fn section_lines(s: &AaSnapshot) -> Vec<String> {
         format!("device information {}: {}", head(cmd::DEVICE_INFO, &s.info.0, info::LEN), hex(&s.info.0)),
         format!(
             "parsed: vid {:04X} pid {:04X} version {:04X} product {:04X} ({}) work mode {} battery {} charge {} \
-             macro space {} (flag {}, kept to {kept_to}) tft frames {} direction {} frame version {} \
+             macro space {} (flag {}, kept to {kept_to}) tft frames {} direction {} colour order {} frame version {} \
              lighting version {} firmware status {} profile {}/{}",
             d.vid,
             d.pid,
@@ -223,6 +223,7 @@ pub fn section_lines(s: &AaSnapshot) -> Vec<String> {
             d.macro_space_flag,
             d.tft_max_frames,
             d.tft_direction,
+            d.tft_color_byte_order,
             d.frame_version,
             d.lighting_version,
             d.firmware_status,

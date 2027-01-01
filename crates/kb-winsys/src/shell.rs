@@ -29,6 +29,9 @@ pub enum WindowsPage {
     /// Microsoft Store › Keymotion's page with its rating window open (the
     /// Store build).
     StoreReview,
+    /// Settings › System › Notifications: where a program's notifications
+    /// are turned on again.
+    Notifications,
 }
 
 impl WindowsPage {
@@ -38,6 +41,7 @@ impl WindowsPage {
             Self::StoreUpdates => "ms-windows-store://downloadsandupdates",
             Self::InstalledApps => "ms-settings:appsfeatures",
             Self::StoreReview => "ms-windows-store://review/?ProductId=9NL03GDZZ0ZS",
+            Self::Notifications => "ms-settings:notifications",
         }
     }
 }
@@ -83,7 +87,7 @@ pub fn neutral_dir() -> std::path::PathBuf {
     root.map_or_else(|| std::path::PathBuf::from(r"C:\Windows"), std::path::PathBuf::from)
 }
 
-fn web_address(url: &str) -> bool {
+pub(crate) fn web_address(url: &str) -> bool {
     (url.starts_with("https://") || url.starts_with("http://")) && !url.chars().any(char::is_whitespace)
 }
 

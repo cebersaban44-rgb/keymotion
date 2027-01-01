@@ -137,7 +137,18 @@ async function keysRefused(h, kb) {
 }
 
 /** The colour a key of the drawing in `box` is lit with. */
-const LIT = (box, key) => `getComputedStyle(document.querySelector('${box} [data-key="${key}"]')).getPropertyValue("--c").replaceAll(",", "").trim()`;
+const LIT = (box, key) => `document.querySelector('${box} [data-key="${key}"]').dataset.lit`;
+
+/** What the drawing in `box` shows: a key's width, and the colour painted on
+ *  the cap of `key` (its middle, on the canvas behind the legends). */
+const CAP = (box, key) => `(() => {
+  const k = document.querySelector('${box} [data-key="${key}"]').getBoundingClientRect();
+  const c = document.querySelector('${box} .kb-keys');
+  const r = c.getBoundingClientRect();
+  const s = c.width / r.width;
+  const [red, green, blue] = c.getContext("2d").getImageData(Math.round((k.x + k.width / 2 - r.x) * s), Math.round((k.y + k.height / 2 - r.y) * s), 1, 1).data;
+  return { width: Math.round(k.width), color: [red, green, blue] };
+})()`;
 
 export const SCENARIOS = [
   {
@@ -208,6 +219,42 @@ export const SCENARIOS = [
     },
   },
   {
+    // The keyboard drawing: caps painted in the light's colour, keys no
+    // larger on a small keyboard than on a full one, and a screen whose place
+    // nobody knows is said rather than left out.
+    name: "drawing",
+    browser: "?mock=listed&board=board-61key-cz-gaming-keyboard-aa",
+    short: true,
+    async run(h) {
+      const lights = "[data-overview-keyboard]";
+      await h.until(`!!document.querySelector('${lights} .kb-keys')`, "the Overview's drawing", 90000);
+      const red = await h.until(`(() => { const c = ${CAP(lights, "esc")}; return c.color[0] > 200 ? c : null; })()`, "a lit Esc");
+      h.check(red.color[1] < 90 && red.color[2] < 90, `Esc is painted red (${red.color.join(", ")})`);
+      h.check(red.width > 40 && red.width <= 48, `its key is no wider than 48 px (${red.width})`);
+
+      // The menu shows the keyboard where the logo is without one.
+      h.check(await h.page(`return document.querySelector("aside [data-device-picture]").dataset.devicePicture === "keyboard" && document.querySelector("aside [data-device-picture] canvas").getContext("2d").getImageData(9, 9, 1, 1).data[3] === 255;`), "the menu shows the keyboard, small");
+
+      // Per-key colour: a key takes the colour chosen, the others stay unlit.
+      await h.click('[data-nav="lighting"]');
+      await h.until(`document.querySelectorAll('main [role="tab"]').length > 1`, "the Lighting page");
+      await h.page(`document.querySelectorAll('main [role="tab"]')[1].click(); return true;`);
+      await h.until(`!!document.querySelector('main button[data-key="g"]')`, "keys to click");
+      const before = await h.page(`return ${CAP("main", "g")};`);
+      h.check(Math.max(...before.color) < 110, `an unlit cap is grey (${before.color.join(", ")})`);
+      await h.page(`document.querySelector('main [data-key="g"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true })); return true;`);
+      await h.until(`Math.max(...${CAP("main", "g")}.color) > 200`, "the clicked key lights up");
+      const other = await h.page(`return ${CAP("main", "p")};`);
+      h.check(Math.max(...other.color) < 110, "a key away from it stays as it was");
+      h.check(await h.page(`return document.querySelector('main [data-key="g"]').getAttribute("aria-label") !== document.querySelector('main [data-key="p"]').getAttribute("aria-label").replace("P", "G");`), "and says its colour");
+
+      // AJAZZ NS87: a 240×240 screen, no place for it in the list.
+      await h.page(`window.__before = true; location.replace("/?mock=listed&board=board-ajazz-ns87-aa"); return true;`);
+      await h.until(`!window.__before && !!document.querySelector('${lights} .kb-keys')`, "another keyboard", 90000);
+      h.check((await h.page(`return document.querySelector("[data-overview-not-drawn]")?.dataset.overviewNotDrawn;`)) === "screen", "it says that its screen is not in the drawing");
+    },
+  },
+  {
     // A known keyboard on a firmware nobody has tried (the simulator is 3.01).
     name: "ak980",
     sim: "aa769",
@@ -221,6 +268,40 @@ export const SCENARIOS = [
       // still asked about before the first save.
       h.check(kb.trial?.standing === "new-firmware" && !kb.trial.proven.includes("keymap"), "its keys are still to be tried on 3.01");
       h.check(await h.page(`return !document.querySelector("[data-trial-card]");`), "no card asks for a test on the Overview");
+
+      // Keys that do something on this computer. The simulator opens nothing
+      // and listens to no real keyboard; a press comes from here.
+      const actions = () => h.invoke("actions_state");
+      const press = (slot) => h.invoke("sim_action_press", { slot });
+      const raw = () => h.invoke("sim_raw_reports");
+      h.check((await raw()).length === 0, `Windows gives the app no raw reports, the keyboard's least of all (${JSON.stringify(await raw())})`);
+      h.check((await actions()).listening === "off", "with no action nothing listens");
+      const site = await h.invoke("actions_save", { slot: null, name: "Example", job: { kind: "web", url: "example.com" } });
+      let state = await actions();
+      h.check(state.actions[0]?.usage === 0x1d0 + site && state.actions[0].job.url === "https://example.com" && state.listening === "on", `a key can open a site (${JSON.stringify(state.actions[0])})`);
+      h.check((await press(site)) === "unknown", "a code no key was given here is another computer's");
+      const timer = await h.invoke("actions_save", { slot: null, name: "Timer", job: { kind: "focus" } });
+      const ledOf = (hid) => kb.geometry.keys.find((k) => k.hid === hid).led;
+      const before = await h.invoke("keymap_state", { recordId: kb.recordId });
+      const codes = [[0x04, site], [0x05, timer]].map(([hid, slot]) => ({ led: ledOf(hid), action: { kind: "media", usage: 0x1d0 + slot } }));
+      const keep = before.base.assignments.filter((a) => !codes.some((c) => c.led === a.led));
+      const set = (assignments, base) => h.invoke("apply_keymap", { layer: "base", assignments, base, skipKeyCheck: true });
+      // The question the app asks before the first write to this firmware.
+      await h.invoke("confirm_firmware", { firmware: kb.firmware });
+      const written = await set([...keep, ...codes], before.source);
+      h.check((await press(site)) === "ran" && (await press(site)) === "too-soon", "a press runs it, a second one right after does not");
+      h.check((await press((site + 5) % 32)) === "unknown", "a code without an action does nothing");
+      const script = await h.invoke("actions_save", { slot: null, name: "x", job: { kind: "path", path: "C:\\x.bat", folder: false } }).then(() => "", String);
+      h.check(/action file type: \.bat/.test(script), `a script is refused (${script})`);
+      h.check((await press(timer)) === "ran" && (await h.invoke("pomodoro_state")).status === "running", "a key starts the focus timer");
+      await h.invoke("pomodoro_control", { action: "stop" });
+      await h.invoke("actions_set_on", { slot: site, on: false });
+      h.check((await press(site)) === "off", "one that is off does nothing");
+      await set(before.base.assignments, written.source);
+      await h.invoke("actions_remove", { slot: site });
+      await h.invoke("actions_remove", { slot: timer });
+      state = await actions();
+      h.check(state.actions.length === 0 && state.listening === "off", "and with the last one gone nothing listens again");
       const st = await h.invoke("usage_status");
       h.check(st.prompt === "ask" || st.prompt === "card", `usage data asks first or shows its card (prompt ${st.prompt}, region ${st.region})`);
       h.check(st.allowed === false, "nothing is counted before the user answers");
@@ -335,6 +416,20 @@ export const SCENARIOS = [
       // Its own function again: no draft is left behind.
       await tap('button[title="A"]');
       await settles(h, `!!document.querySelector("[data-key-f13]")`, false, "and stops when it is A again");
+
+      // Windows' own shortcuts: the keyboard sends them itself, so they are
+      // ordinary key combinations, shown by what they do.
+      const shortcuts = await h.invoke("windows_shortcuts");
+      h.check(shortcuts.length === 11 && shortcuts.some((s) => s.id === "lock" && s.modifiers === 8 && s.code === 0x0f), `the ready shortcuts, Win + L among them (${shortcuts.length})`);
+      await tap('[role="radiogroup"] [data-value="actions"]');
+      await h.until(`document.querySelectorAll("[data-shortcut]").length === 11`, "the ready-made shortcuts");
+      await tap('[data-shortcut="lock"]');
+      await settles(h, `document.querySelector('[data-shortcut="lock"]').getAttribute("aria-pressed")`, "true", "the key locks the computer");
+      const drawn = await h.page(`const k = document.querySelector('[data-key="${key}"]'); return { label: k.getAttribute("aria-label"), icon: !!k.querySelector("svg") };`);
+      h.check(/Win \+ L/.test(drawn.label ?? "") && drawn.icon, `the drawing names it and shows its icon (${drawn.label})`);
+      await tap('[role="radiogroup"] [data-value="keys"]');
+      await tap('button[title="A"]');
+
     },
   },
   {
@@ -357,6 +452,30 @@ export const SCENARIOS = [
     },
   },
   {
+    // A screen that stands the other way round and takes the high byte of a
+    // pixel first, as its keyboard says: pictures are made for it upright,
+    // and wait for the guide, since nobody has seen one work like that. The
+    // same keyboard without them has its screen open (its family's owners).
+    name: "screen-turned",
+    sim: "aa-mk87",
+    env: { KEYMOTION_SIM_FAULTS: "turned,high-first" },
+    short: true,
+    async run(h) {
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb" && k.device) ?? null`, "the keyboard read once", 40000);
+      h.check(kb.device.screen === "turned" && kb.screen.width === 135 && kb.screen.height === 240, `its 240×135 screen is 135×240 (${kb.screen.width}×${kb.screen.height})`);
+      const reason = (id) => kb.featureStates.find((s) => s.id === id).reason;
+      h.check(kb.trial.open.includes("effect") && !kb.trial.open.includes("screen"), `its lights are open, its screen waits (${kb.trial.open.join(", ")})`);
+      h.check(reason("screen.picture") === "untested" && reason("clock") !== "untested", "pictures wait for the guide, its clock doesn't");
+      const tap = tapper(h);
+      await tap('[data-nav="screen"]');
+      await settles(h, `document.querySelector("[data-screen-pages] figure [style*='aspect-ratio']")?.style.aspectRatio ?? null`, "135 / 240", "the page draws it upright");
+      await h.until(`!!document.querySelector('[data-trial-lock="screen.picture"]')`, "the Screen page says that pictures wait for the guide");
+      h.check(await h.page(`return [...document.querySelectorAll("[data-library-upload]")].every((b) => b.disabled);`), "nothing can be uploaded before");
+      await tap('[data-screen-tab="live"]');
+      await h.until(`!!document.querySelector('[data-infobar="live-other-panel"]')`, "the live cards say they are drawn for another size");
+    },
+  },
+  {
     // A keyboard Keymotion doesn't know.
     name: "unknown",
     sim: "aa-unknown",
@@ -365,7 +484,7 @@ export const SCENARIOS = [
       const list = await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards")).length ? true : null`, "the unknown keyboard", 40000);
       h.check(list === true, "the unknown keyboard is caught");
       await h.until(`!!document.querySelector('[data-catch-card="unknown"]')`, "the We don't know this keyboard yet card");
-      h.check(true, "the card offers Send details");
+      h.check(true, "the card offers Send keyboard details");
       const known = await h.invoke("keyboards");
       h.check(known.length === 0, "nothing is offered as a supported keyboard");
     },
@@ -414,6 +533,64 @@ export const SCENARIOS = [
       await h.invoke("keyboard_unchoose", { model: pick.modelId });
       await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards")).length === 1 || null`, "the question again", 20000);
       h.check(true, "taken back, it is asked about again");
+    },
+  },
+  {
+    // Another keyboard's 2.4 GHz receiver and no cable, on the ids and the
+    // name AULA and EPOMAKER give it: the card with the steps, the three
+    // things to try, a report that asks for the model, and "Keyboard found"
+    // once the cable is in.
+    name: "receiver-cable",
+    sim: "aa-mk87",
+    env: { KEYMOTION_SIM_FAULTS: "unplugged", KEYMOTION_SIM_RECEIVER: "2.4G Dongle" },
+    short: true,
+    async run(h) {
+      const tap = tapper(h);
+      const list = await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards"))[0] ?? null`, "the receiver", 40000);
+      h.check(list.receiver && list.id === "05AC:024F:usb" && list.receiverOf === null, "the receiver is known by its channels");
+      await h.until(`!!document.querySelector('[data-catch-card="receiver"] [data-connect-part="steps"]')`, "the receiver's card");
+      h.check(await h.page(`return !document.querySelector("[data-catch-send]");`), "it asks for the cable, not for details");
+      await tap("[data-connect-stuck]");
+      await h.until(`document.querySelectorAll('[data-connect-part="stuck"] ol > li').length === 3`, "the three things to try");
+      await tap("[data-catch-send]");
+      await h.until(`!!document.querySelector("[data-report-model]")`, "the question which keyboard it is");
+      const next = `document.querySelector("[data-report-next]").disabled`;
+      h.check((await h.page(`return document.querySelector("[data-report-model]").value;`)) === "" && (await h.page(`return ${next};`)), "nothing goes without the model's name");
+      await typeInto(h, "[data-report-model]", "MK87");
+      await h.until(`!${next}`, "Next, once the model is written");
+      await tap("[data-report-next]");
+      await h.until(`/Keyboard name \\(from the user\\): MK87/.test(document.querySelector("[data-report-text]")?.textContent ?? "")`, "the model in what would be sent");
+      h.check(await h.page(`return /looks like a 2.4 GHz receiver/.test(document.querySelector("[data-report-text]").textContent);`), "with the receiver's details");
+      await h.page(`document.querySelector("[data-report-dialog] .dlg-foot button").click(); return true;`);
+      await h.until(`!document.querySelector("[data-report-dialog]")`, "the report window closed");
+      await tap("[data-connect-back]");
+      await h.until(`!!document.querySelector('[data-connect-part="steps"]')`, "the steps again");
+
+      await h.invoke("sim_radio", { cable: true, bluetooth: null });
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb") ?? null`, "the keyboard on its cable", 20000);
+      await h.until(`!!document.querySelector("[data-overview-keyboard]")`, "its Overview, by itself");
+      const found = await h.until(`document.querySelector('[data-infobar="keyboard-found"]')?.innerText ?? null`, "the line that it was found");
+      h.check(found.includes(kb.modelName), `the page says so (${found})`);
+      await tap("[data-found-close]");
+      await h.until(`!document.querySelector('[data-infobar="keyboard-found"]')`, "the line closed");
+      h.check((await h.invoke("unsupported_keyboards")).length === 1, "the receiver stays plugged in, and nobody mentions it");
+    },
+  },
+  {
+    // The same, but the keyboard that comes is one Keymotion doesn't know:
+    // its own card, and the receiver is one line.
+    name: "receiver-unknown",
+    sim: "aa-unknown",
+    env: { KEYMOTION_SIM_FAULTS: "unplugged", KEYMOTION_SIM_RECEIVER: "2.4G Dongle" },
+    short: true,
+    async run(h) {
+      await h.until(`!!document.querySelector('[data-catch-card="receiver"]')`, "the receiver's card", 40000);
+      await h.invoke("sim_radio", { cable: true, bluetooth: null });
+      await h.until(`!!document.querySelector('[data-catch-card="unknown"]')`, "the keyboard's own card", 20000);
+      h.check(await h.page(`return !!document.querySelector("[data-receiver-too]") && !document.querySelector("[data-connect]");`), "the receiver is one line, and no cable is asked for");
+      // Its label: a narrow window shows only the icon.
+      const pane = await h.page(`return document.querySelector("[data-device-status] [aria-label], [data-device-status][aria-label]").getAttribute("aria-label");`);
+      h.check(pane.includes("AJAZZ TEST BOARD"), `the pane on the left names the keyboard, not the receiver (${pane})`);
     },
   },
   {
@@ -546,6 +723,27 @@ export const SCENARIOS = [
       await tap('[data-inbox-detail="e2e-support-ak980"] [data-inbox-action="page:profiles"]');
       await h.until(`!!document.querySelector('[data-nav="profiles"][aria-current="page"]')`, "the Profiles page");
       h.check(true, "the support message's Open Profiles opens Profiles");
+
+      // The question under an announcement: may such messages come as
+      // Windows notifications too? Only there, once; Settings has the answer.
+      await tap('[data-nav="inbox"]');
+      await tap('[data-inbox-item="e2e-alert"]');
+      await h.until(`!!document.querySelector('[data-inbox-detail="e2e-alert"]')`, "the alert open");
+      h.check(!(await h.page(`return !!document.querySelector("[data-notice-question]");`)), "an important notice doesn't bring the question");
+      if (!opened.has("e2e-news")) await open("e2e-news");
+      else await tap('[data-inbox-item="e2e-news"]');
+      state = await h.page(`return ${STATE};`);
+      h.check(state.settings.newsNotice === null, "announcements are no notifications before the answer");
+      await tap('[data-inbox-detail="e2e-news"] [data-notice-yes]');
+      await h.until(`!!document.querySelector('[data-inbox-detail="e2e-news"] [data-notice-question="yes"] [data-notice-said]')`, "the answer said");
+      state = await h.page(`return ${STATE};`);
+      h.check(state.settings.newsNotice === true && !state.items.some((i) => i.asksNotice), "Yes is kept, and no message asks again");
+      const NEWS_NOTICE = `document.querySelectorAll('[data-inbox-settings] [role="switch"]')[0]`;
+      await tap('[data-nav="settings"]');
+      await settles(h, `${NEWS_NOTICE}?.getAttribute("aria-checked") ?? null`, "true", "the announcements' notifications on in Settings");
+      await h.page(`${NEWS_NOTICE}.click(); return true;`);
+      await settles(h, `${STATE}.settings.newsNotice`, false, "turned off in Settings");
+      h.check(true, "the answer is in Settings › Inbox, where it can be changed");
 
       // 5. The survey: Send needs a choice; sent, changed, kept.
       await tap('[data-nav="inbox"]');

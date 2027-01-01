@@ -1,6 +1,7 @@
 //! Turn raw HID collections and paired BLE devices into a list of keyboards.
 
 use kb_devices::choices::Pick;
+use kb_devices::names::{keyboard_of_receiver, keyboard_words};
 use kb_devices::{
     catalogue, match_ble_name, match_interface, match_interfaces, Bus, Capability, ConnectionKind, InterfaceMatch,
     InterfaceProbe, InterfaceRole, ModeSpec, Model, Protocol,
@@ -89,14 +90,14 @@ pub fn app_capabilities(model: &Model, kind: ConnectionKind) -> Vec<Capability> 
 ///   lighting effect once each is verified over the receiver. Nothing else
 ///   the model file lists for the receiver is driven yet.
 pub fn mode_capabilities(model: &Model, mode: &ModeSpec) -> Vec<Capability> {
-    let protocol = model.protocol_of(mode);
+    let family = model.protocol_of(mode).facts();
     mode.capabilities
         .iter()
         .copied()
         .filter(|c| match mode.kind {
             ConnectionKind::Usb => match c {
-                Capability::Options => protocol == Protocol::SonixFf13,
-                Capability::Battery => protocol == Protocol::AjazzAa,
+                Capability::Options => family.own_settings,
+                Capability::Battery => family.battery_on_cable,
                 _ => true,
             },
             ConnectionKind::Bluetooth => *c == Capability::Battery,
@@ -131,10 +132,7 @@ impl DetectedKeyboard {
     /// the "04 xx" family, `"<model id>.aa"` in the "AA" family, whose key
     /// indices, tables and limits differ.
     pub fn record_id(&self) -> String {
-        match self.protocol() {
-            Protocol::SonixFf13 => self.model.id.clone(),
-            Protocol::AjazzAa => format!("{}.aa", self.model.id),
-        }
+        self.protocol().record_id(&self.model.id)
     }
 
     /// Stable identity for UI keys and change detection: the record id and
@@ -321,6 +319,9 @@ pub struct UnknownKeyboard {
     /// The OS paths of those collections, same order (for reading their
     /// descriptors; never shown or sent).
     pub paths: Vec<String>,
+    /// It is a 2.4 GHz receiver ([`looks_like_receiver`]): the keyboard it
+    /// came with has to be on the cable.
+    pub receiver: bool,
     /// It speaks a command family we know and is also among the keyboards
     /// the app drives, by the model made for it ([`kb_devices::family`]):
     /// its light effects can be tried. The rest waits for its details.
@@ -351,6 +352,40 @@ impl UnknownKeyboard {
             .map(str::trim)
             .filter(|n| !n.is_empty())
     }
+
+    /// The keyboard this receiver came with, when its name says one the app
+    /// knows ("AJAZZ AK820 MAX 2.4G"). Most say only "2.4G Dongle".
+    pub fn receiver_of(&self) -> Option<&'static str> {
+        self.product.as_deref().filter(|_| self.receiver).and_then(keyboard_of_receiver)
+    }
+}
+
+/// The two vendor channels a 2.4 GHz receiver has, whatever ids and name it
+/// carries: SONiX's receivers and HFD's, which all eleven receivers in
+/// owners' reports are. Both together: `FF60/0061` alone is also where QMK
+/// and VIA keyboards take their commands (the AJAZZ AK35I of report 79).
+const RECEIVER_CHANNELS: [[(u16, u16); 2]; 2] =
+    [[(0xFF60, 0x0061), (0xFF59, 0x0061)], [(0xFF70, 0x0071), (0xFF80, 0x0001)]];
+
+/// Whether a device with the collections `has` says it has is a receiver by
+/// its channels.
+fn receiver_shaped(has: impl Fn((u16, u16)) -> bool) -> bool {
+    RECEIVER_CHANNELS.iter().any(|pair| pair.iter().all(|&channel| has(channel)))
+}
+
+/// Whether an unknown device is a 2.4 GHz receiver rather than a keyboard:
+/// by its channels, by one of SONiX's receiver ids (`0C45:FEF9` to `FEFE`;
+/// `FE11` and `FE12`, the GK20 Pro's in its maker's web driver), or by
+/// "Dongle", "2.4G" or "Receiver" in its name, in any case and spacing.
+/// Never one on Bluetooth: receivers sit on USB.
+fn looks_like_receiver(k: &UnknownKeyboard) -> bool {
+    if k.bus == hid::Bus::Bluetooth {
+        return false;
+    }
+    let ids = k.vid == SONIX_VID && matches!(k.pid, 0xFEF9..=0xFEFE | 0xFE11 | 0xFE12);
+    let channels = receiver_shaped(|(page, usage)| k.collections.iter().any(|c| (c.0, c.1) == (page, usage)));
+    let name: String = k.name().unwrap_or_default().to_lowercase().split_whitespace().collect();
+    ids || channels || ["dongle", "2.4g", "receiver"].iter().any(|w| name.contains(w))
 }
 
 /// Names AJAZZ gives its keyboards, besides "AJAZZ" itself: some boards
@@ -386,7 +421,9 @@ fn is_mouse(k: &UnknownKeyboard) -> bool {
 }
 
 /// Keyboards that look like SONiX or AJAZZ ones (SONiX's vendor id, or
-/// "AJAZZ" in their names) but match no model. Only devices with a
+/// "AJAZZ" in their names) but match no model, and the 2.4 GHz receivers of
+/// such keyboards, which carry other makers' ids too (AULA's and EPOMAKER's
+/// come on Apple's `05AC:024F` and say "2.4G Dongle"). Only devices with a
 /// standard keyboard collection count, so a SONiX webcam's buttons don't.
 pub fn unknown_keyboards(interfaces: &[HidInterface]) -> Vec<UnknownKeyboard> {
     let Ok(models) = catalogue() else { return Vec::new() };
@@ -418,6 +455,12 @@ enum Status {
 fn unknown_among(interfaces: &[HidInterface], status: &[Status], family: &[(u16, u16)]) -> Vec<UnknownKeyboard> {
     let named = |s: &Option<String>| s.as_deref().is_some_and(names_ajazz);
     let mouse = |s: &Option<String>| s.as_deref().is_some_and(names_ajazz_mouse);
+    let one =
+        |a: &HidInterface, b: &HidInterface| (a.vid, a.pid, a.bus, &a.product) == (b.vid, b.pid, b.bus, &b.product);
+    let receiver = |a: &HidInterface| {
+        let has = |channel| interfaces.iter().any(|b| one(a, b) && (b.usage_page, b.usage) == channel);
+        a.bus == hid::Bus::Usb && receiver_shaped(has)
+    };
     // Each keyboard, and whether it matched a model whose shape it lacks:
     // that one is a keyboard for sure, keyboard collection or not.
     let mut out: Vec<(UnknownKeyboard, bool)> = Vec::new();
@@ -429,10 +472,9 @@ fn unknown_among(interfaces: &[HidInterface], status: &[Status], family: &[(u16,
         };
         if !rejected_model {
             let ours = iface.bus == hid::Bus::Usb && family.contains(&(iface.vid, iface.pid));
-            if !ours
-                && (mouse(&iface.product)
-                    || iface.vid != SONIX_VID && !named(&iface.product) && !named(&iface.manufacturer))
-            {
+            let maker =
+                || iface.vid == SONIX_VID || named(&iface.product) || named(&iface.manufacturer) || receiver(iface);
+            if !ours && (mouse(&iface.product) || !maker()) {
                 continue;
             }
         }
@@ -452,6 +494,7 @@ fn unknown_among(interfaces: &[HidInterface], status: &[Status], family: &[(u16,
                         product: iface.product.clone(),
                         collections: Vec::new(),
                         paths: Vec::new(),
+                        receiver: false,
                         family: false,
                         waiting: None,
                     },
@@ -465,11 +508,13 @@ fn unknown_among(interfaces: &[HidInterface], status: &[Status], family: &[(u16,
         k.paths.push(iface.path.clone());
     }
     // Generic desktop (0x01), keyboard (0x06).
+    let has = |k: &UnknownKeyboard, page: u16, usage: u16| k.collections.iter().any(|c| (c.0, c.1) == (page, usage));
     let mut out: Vec<UnknownKeyboard> = out
         .into_iter()
-        .filter(|(k, known)| *known || k.collections.iter().any(|&(page, usage, _)| page == 0x0001 && usage == 0x0006))
-        .filter(|(k, known)| *known || !is_mouse(k))
-        .map(|(k, _)| k)
+        .filter(|(k, known)| *known || has(k, 0x0001, 0x0006))
+        // Some receivers start with a pointer too: their channels tell.
+        .filter(|(k, known)| *known || !is_mouse(k) || receiver_shaped(|(page, usage)| has(k, page, usage)))
+        .map(|(k, _)| UnknownKeyboard { receiver: looks_like_receiver(&k), ..k })
         .collect();
     out.sort_by_key(UnknownKeyboard::key);
     out
@@ -701,8 +746,8 @@ fn classify_with(
         for i in interfaces.iter().filter(|i| board.has(i)) {
             types |= (i.usage_page, i.usage) == (0x0001, 0x0006);
             // The "04 xx" family's screen channel; the "AA" family's
-            // commands use the same usage.
-            if protocol == Protocol::SonixFf13 && (i.usage_page, i.usage) == (0xFF68, 0x0061) {
+            // commands use the same usage, in another layout.
+            if (i.usage_page, i.usage) == (0xFF68, 0x0061) {
                 screen |= descriptor(i).is_some_and(|d| crate::shape::is_display_shape(&d));
             }
         }
@@ -830,10 +875,13 @@ fn other_bluetooth_keyboard<'a>(ble: &'a [BlePeer], models: &[Model]) -> Option<
     if connected().any(ours) {
         return None;
     }
+    // The name on the cable says so ("KG991W USB keyboard"), the one over
+    // Bluetooth doesn't ("KG991W BT1").
     let listed = |name: &str| {
         let name = name.to_lowercase();
-        let products = models.iter().flat_map(|m| &m.modes).flat_map(|q| &q.product_is);
-        products.map(|p| p.trim().to_lowercase()).any(|p| p.len() >= 4 && name.starts_with(&p))
+        let starts = |p: &str| p.len() >= 4 && name.starts_with(&p.to_lowercase());
+        let mut products = models.iter().flat_map(|m| &m.modes).flat_map(|q| &q.product_is);
+        products.any(|p| starts(p.trim()) || keyboard_words(p).is_some_and(|p| starts(&p)))
     };
     connected().find(|&name| (names_ajazz(name) && !names_ajazz_mouse(name)) || listed(name))
 }
@@ -980,7 +1028,9 @@ mod tests {
             connected,
         };
         let see = |peers: &[BlePeer]| classify(&list, peers, |_| None);
-        for name in ["AK820-1", "AJAZZ AK35I V3", "AULA F75Max-2"] {
+        // The last two say "Womier-L98 USB" and "EPOMAKER TH99 Keyboard" on
+        // the cable, and only their own name here.
+        for name in ["AK820-1", "AJAZZ AK35I V3", "AULA F75Max-2", "Womier-L98 BT1", "EPOMAKER TH99-1"] {
             let found = see(&[peer(name, true), peer("MX Master 3", true)]);
             assert!(found.keyboards.is_empty(), "{name}");
             assert_eq!(found.unknown.iter().map(UnknownKeyboard::name).collect::<Vec<_>>(), [Some(name)]);
@@ -2136,6 +2186,196 @@ mod tests {
             let k = HidInterface { vid: 0x3151, ..collection(0x4011, 0x0001, 0x0006, keyboard) };
             assert_eq!(unknown_keyboards(&[k]).len(), 1, "{keyboard}");
         }
+    }
+
+    /// A device in an owner's report: ids, name, and its collections (page,
+    /// usage, interface).
+    type Reported<'a> = (u16, u16, &'a str, &'a [(u16, u16, i32)]);
+
+    fn reported(&(vid, pid, product, collections): &Reported) -> Vec<HidInterface> {
+        collections
+            .iter()
+            .map(|&(page, usage, n)| HidInterface { vid, interface_number: n, ..collection(pid, page, usage, product) })
+            .collect()
+    }
+
+    // SONiX's receivers. Windows lists the collections in an order of its
+    // own on each computer.
+    const SONIX_RX: &[(u16, u16, i32)] = &[
+        (0x0001, 0x0006, 0),
+        (0x0001, 0x0002, 1),
+        (0x000C, 0x0001, 2),
+        (0x0001, 0x0080, 2),
+        (0x0001, 0x0006, 2),
+        (0x0001, 0x000E, 2),
+        (0xFFFF, 0x0001, 2),
+        (0xFF60, 0x0061, 3),
+        (0xFF59, 0x0061, 4),
+    ];
+    // HFD's: release 0x0115, and 0x0113, whose first interface is a pointer.
+    const HFD_RX: &[(u16, u16, i32)] = &[
+        (0x0001, 0x0006, 0),
+        (0x0001, 0x0002, 1),
+        (0x0001, 0x0006, 2),
+        (0x000C, 0x0001, 2),
+        (0x0001, 0x0080, 2),
+        (0xFF80, 0x0001, 3),
+        (0xFF70, 0x0071, 4),
+    ];
+    const HFD_RX_POINTER: &[(u16, u16, i32)] = &[
+        (0x0001, 0x0002, 0),
+        (0x0001, 0x0006, 1),
+        (0x0001, 0x0006, 1),
+        (0x000C, 0x0001, 1),
+        (0x0001, 0x0080, 1),
+        (0xFF80, 0x0001, 2),
+        (0xFF70, 0x0071, 3),
+    ];
+    const RECEIVERS: [(u16, Reported); 11] = [
+        (32, (0x05AC, 0x024F, "AJAZZ AK820 MAX 2.4G", SONIX_RX)),
+        (51, (0x0C45, 0xFDFD, "2.4G Dongle", SONIX_RX)),
+        (55, (0x0C45, 0xFEFE, "2.4G Dongle", SONIX_RX)),
+        (66, (0x0C45, 0xFEFC, "HS USB Dongle", HFD_RX)),
+        (67, (0x0C45, 0xFDFD, "2.4G Dongle", SONIX_RX)),
+        (76, (0x0C45, 0xFEFE, "2.4G Dongle", SONIX_RX)),
+        (81, (0x0C45, 0xFDFD, "2.4G Dongle", SONIX_RX)),
+        (83, (0x0C45, 0xFDFD, "2.4G Dongle", SONIX_RX)),
+        (84, (0x0C45, 0xFEFE, "2.4G Dongle", SONIX_RX)),
+        (85, (0x0C45, 0xFEFC, "AJAZZ AK820MAX", HFD_RX_POINTER)),
+        (102, (0x0C45, 0xFEFC, "HS USB Dongle", HFD_RX_POINTER)),
+    ];
+
+    /// Every receiver owners reported, by its channels alone: under any ids
+    /// and any name it is one device on the list, and nothing of it is read.
+    #[test]
+    fn a_receiver_is_known_by_its_channels() {
+        for (report, device) in RECEIVERS {
+            let mut list = reported(&device);
+            for _ in 0..2 {
+                let found = classify(&list, &[], |i| panic!("report {report}: read {:04X}", i.usage_page));
+                assert!(found.keyboards.is_empty(), "report {report}");
+                assert_eq!(found.unknown.len(), 1, "report {report}");
+                assert!(found.unknown[0].receiver, "report {report}");
+                list.reverse();
+            }
+            // The same receiver as AULA and EPOMAKER sell it: Apple's ids, no
+            // brand in its name.
+            for name in ["2.4G Dongle", "2.4G Wireless Receiver", "Keyboard", ""] {
+                let found = unknown_keyboards(&reported(&(0x05AC, 0x024F, name, device.3)));
+                assert_eq!(found.len(), 1, "report {report}, {name:?}");
+                assert!(found[0].receiver && found[0].key() == "05AC:024F:usb", "report {report}, {name:?}");
+            }
+        }
+        let of = |report| {
+            let (_, device) = RECEIVERS.iter().find(|r| r.0 == report).unwrap();
+            unknown_keyboards(&reported(device))[0].receiver_of()
+        };
+        assert_eq!((of(32), of(85)), (Some("AJAZZ AK820 MAX"), Some("AJAZZ AK820 MAX")));
+        assert_eq!((of(51), of(66)), (None, None), "a name that says no keyboard");
+    }
+
+    /// One of the two channels alone is no receiver: report 79's AK35I takes
+    /// its commands on `FF60/0061`, as QMK and VIA keyboards do.
+    #[test]
+    fn a_keyboard_with_one_of_a_receivers_channels_is_a_keyboard() {
+        const AK35I: &[(u16, u16, i32)] = &[
+            (0x0001, 0x0006, 0),
+            (0xFF60, 0x0061, 1),
+            (0x0001, 0x0006, 2),
+            (0x0001, 0x0002, 2),
+            (0x0001, 0x0080, 2),
+            (0x000C, 0x0001, 2),
+        ];
+        let found = unknown_keyboards(&reported(&(0x36B0, 0x30AE, "AJAZZ AK35I", AK35I)));
+        assert_eq!(found.len(), 1);
+        assert!(!found[0].receiver && found[0].receiver_of().is_none());
+        // Another maker's, with nothing of AJAZZ in its name: not ours to list.
+        assert!(unknown_keyboards(&reported(&(0x3434, 0x0321, "Keychron V1", AK35I))).is_empty());
+        // Two devices with one of the channels each are two keyboards.
+        let half = |pid, channel| (0x36B0, pid, "AJAZZ AK35I", [(0x0001, 0x0006, 0), (channel, 0x0061, 1)]);
+        let [a, b] = [half(0x30AE, 0xFF60), half(0x30AF, 0xFF59)];
+        let both: Vec<HidInterface> = [reported(&(a.0, a.1, a.2, &a.3[..])), reported(&(b.0, b.1, b.2, &b.3[..]))]
+            .into_iter()
+            .flatten()
+            .collect();
+        let found = unknown_keyboards(&both);
+        assert_eq!(found.iter().map(|k| k.receiver).collect::<Vec<_>>(), [false, false]);
+    }
+
+    /// The gaming mice's receivers of reports 30, 73 and 75 say "2.4G" too.
+    #[test]
+    fn a_mouses_receiver_is_not_listed() {
+        const YJX: &[(u16, u16, i32)] = &[
+            (0x0001, 0x0002, 0),
+            (0x000C, 0x0001, 0),
+            (0x0001, 0x0080, 0),
+            (0xFFA5, 0x0088, 0),
+            (0x0001, 0x0006, 1),
+            (0x000C, 0x0001, 1),
+            (0x0001, 0x0080, 1),
+            (0xFF05, 0x0002, 1),
+            (0xFF06, 0x0002, 1),
+            (0xFF01, 0x0010, 2),
+        ];
+        const OTHER: &[(u16, u16, i32)] = &[
+            (0x0001, 0x0002, 0),
+            (0x000C, 0x0001, 1),
+            (0x0001, 0x0080, 1),
+            (0x0001, 0x0006, 1),
+            (0xFFFF, 0x0001, 1),
+            (0xFFFF, 0x0002, 2),
+        ];
+        let mice: [(u16, Reported); 3] = [
+            (30, (0xA8A5, 0x2255, "AJAZZ 2.4G", YJX)),
+            (73, (0x3151, 0x402D, "AJAZZ 2.4G 8K", OTHER)),
+            (75, (0x3151, 0x504B, "AJAZZ 2.4G", OTHER)),
+        ];
+        for (report, mouse) in mice {
+            assert!(unknown_keyboards(&reported(&mouse)).is_empty(), "report {report}");
+        }
+        // A mouse that gives its own name stays out on any channels.
+        assert!(unknown_keyboards(&reported(&(0x05AC, 0x024F, "AJAZZ AJ139 V2 MC", SONIX_RX))).is_empty());
+    }
+
+    /// Without the channels (older details, another maker's), the ids and
+    /// the name still tell.
+    #[test]
+    fn a_receiver_is_known_by_its_ids_or_its_name_too() {
+        let of = |vid, pid, product: Option<&str>, maker: Option<&str>, bus| {
+            let k = HidInterface {
+                vid,
+                bus,
+                manufacturer: maker.map(Into::into),
+                product: product.map(Into::into),
+                ..collection(pid, 0x0001, 0x0006, "")
+            };
+            let mut found = unknown_keyboards(&[k]);
+            assert_eq!(found.len(), 1, "{vid:04X}:{pid:04X} {product:?}");
+            found.remove(0).receiver
+        };
+        let usb = |vid, pid, product, maker| of(vid, pid, product, maker, hid::Bus::Usb);
+        // SONiX's receiver ids, whatever the name; the GK20 Pro's give no hint.
+        for pid in [0xFEF9, 0xFEFA, 0xFEFB, 0xFEFC, 0xFEFD, 0xFEFE, 0xFE11, 0xFE12] {
+            assert!(usb(SONIX_VID, pid, Some("GK20 Pro 96"), None) && usb(SONIX_VID, pid, None, None), "{pid:04X}");
+        }
+        // A name that says so, any case and spacing.
+        for name in ["HS USB Dongle", "AULA 2.4 GHz Wireless", "Wireless RECEIVER", "AK980 PRO 2.4g"] {
+            assert!(usb(SONIX_VID, 0x7000, Some(name), None), "{name}");
+            assert!(usb(0x258A, 0x0049, Some(name), Some("AJAZZ")), "{name}");
+        }
+        assert!(usb(SONIX_VID, 0x8009, None, Some("2.4G Keyboard")), "the maker's name stands in");
+        // Keyboards, and ids beside the receivers'.
+        for (vid, pid, name) in [
+            (SONIX_VID, 0x8009, Some("SONiX AK820 PRO")),
+            (SONIX_VID, 0xFEF8, Some("AK980 PRO")),
+            (SONIX_VID, 0xFEFF, None),
+            (SONIX_VID, 0xFE10, None),
+            (0x258A, 0xFEFE, Some("AJAZZ Gaming Keyboard")),
+        ] {
+            assert!(!usb(vid, pid, name, None), "{vid:04X}:{pid:04X} {name:?}");
+        }
+        // Never a device on Bluetooth: receivers sit on USB.
+        assert!(!of(SONIX_VID, 0xFEFC, Some("HS USB Dongle"), None, hid::Bus::Bluetooth));
     }
 
     #[test]

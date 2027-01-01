@@ -14,6 +14,11 @@
 use crate::{Capability, ConnectionKind, ModeSpec, Model, Protocol};
 use std::sync::{Mutex, PoisonError};
 
+/// The one family a keyboard is driven in without anyone having described
+/// it. It takes more than the channel's layout to add another: that a
+/// stranger's keyboard gives each command the meaning we know.
+pub const DRIVEN: Protocol = Protocol::SonixFf13;
+
 /// How the ids of these models start.
 pub const ID_PREFIX: &str = "family-";
 
@@ -48,7 +53,7 @@ pub struct Board<'a> {
 /// without a letter or digit, or too many.
 pub fn model(board: Board<'_>) -> Option<&'static Model> {
     static MODELS: Mutex<Vec<&'static Model>> = Mutex::new(Vec::new());
-    if board.protocol != Protocol::SonixFf13 || OTHER_COMMANDS.contains(&(board.vid, board.pid)) {
+    if board.protocol != DRIVEN || OTHER_COMMANDS.contains(&(board.vid, board.pid)) {
         return None;
     }
     let made = make(board)?;
@@ -68,7 +73,7 @@ pub fn model(board: Board<'_>) -> Option<&'static Model> {
 /// The command family whose keyboards `model_id` names, if it is one of
 /// these ids. Records outlive the run that made the model.
 pub fn protocol_of(model_id: &str) -> Option<Protocol> {
-    parse(model_id).map(|_| Protocol::SonixFf13)
+    parse(model_id).map(|_| DRIVEN)
 }
 
 /// The USB ids and the name in one of these ids.
@@ -99,7 +104,7 @@ pub fn became(old: &str, model_id: &str) -> bool {
     let Some(m) = crate::catalogue().ok().and_then(|all| all.iter().find(|m| m.id == model_id)) else { return false };
     m.modes_of(ConnectionKind::Usb).any(|q| {
         (q.vid, q.pid) == (vid, pid)
-            && m.protocol_of(q) == Protocol::SonixFf13
+            && m.protocol_of(q) == DRIVEN
             && (q.product_is.iter().any(|p| slug(p.trim()) == name)
                 || q.product_contains.as_deref().map(slug).is_some_and(|p| !p.is_empty() && name.contains(&p)))
     })
@@ -138,6 +143,8 @@ fn make(board: Board<'_>) -> Option<Model> {
             display_usage_page: None,
             ble_name_prefix: None,
             capabilities,
+            one_color: false,
+            level_max: None,
             verified: false,
             verified_firmware: Vec::new(),
             verified_features: Vec::new(),
@@ -227,6 +234,15 @@ mod tests {
         let s75 = id(0x0C45, 0x800A, "AULA-S75Pro").unwrap();
         assert_eq!(s75, model(board("AULA-S75Pro")).unwrap().id);
         assert!(became(&s75, "board-aula-s75pro"));
+        // Driven that way until 1.4.2, from their owners' reports.
+        for (old, now) in [
+            ("family-0c45-800a-aula-s98pro", "board-aula-s98pro"),
+            ("family-0c45-8009-kg991w-usb-keyboard", "board-kg991w-usb-keyboard"),
+            ("family-0c45-800a-aula-nova75", "board-aula-nova75"),
+        ] {
+            assert!(became(old, now), "{old}");
+        }
+        assert!(!became("family-0c45-800a-aula-nova75", "board-aula-nova75-274f"));
         // Not the one of the other family, nor another name or other ids.
         assert!(!became(&s75, "board-aula-s75pro-aa") && !became(&s75, "aula-f75-max"));
         assert!(!became(&id(0x0C45, 0x8009, "AULA-S75Pro").unwrap(), "board-aula-s75pro"));

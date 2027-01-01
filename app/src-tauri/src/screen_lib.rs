@@ -154,8 +154,8 @@ impl ScreenLibrary {
 
     /// The keyboard of `record_id` probably still has its clock page, and the
     /// next upload may replace it for good (only a full reset brings it
-    /// back): its family's uploads do (driver.rs
-    /// `family::upload_replaces_clock`, plan K-13), the app never wrote its
+    /// back): its family's uploads do
+    /// (`kb_devices::Facts::upload_replaces_clock`), the app never wrote its
     /// screen, and the user has not said yes yet. Never in the "04 xx"
     /// family, whose uploads go to the picture page.
     pub fn clock_page_at_risk(&self, record_id: &str) -> bool {
@@ -164,7 +164,7 @@ impl ScreenLibrary {
 
     /// [`Self::clock_page_at_risk`] for a keyboard of `protocol`.
     fn clock_page_risk(&self, record_id: &str, protocol: Option<kb_devices::Protocol>) -> bool {
-        protocol.is_some_and(crate::driver::family::upload_replaces_clock)
+        protocol.is_some_and(|p| p.facts().upload_replaces_clock)
             && !self.index.shown.contains_key(record_id)
             && self.index.incomplete.as_ref().is_none_or(|w| w.model_id != record_id)
             && !self.index.clock_page_ack.contains(record_id)

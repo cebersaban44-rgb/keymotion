@@ -1,5 +1,5 @@
 // The navigation pane (Windows Settings' pane): at the top the connected
-// keyboard, like the account block in Windows Settings (the app's logo, "Connected
+// keyboard, like the account block in Windows Settings (its drawing, "Connected
 // keyboard", its name and how it is connected), who lights its keys now; a
 // search box that narrows the list; the pages in groups; the inbox with its unread count and
 // Settings at the bottom. Below 1200 px the pane shrinks to its icons.
@@ -35,12 +35,13 @@ import { featureInfo, featureState, featureUntested, lacks, storesOnKeyboard, wr
 import { connectionKey, modelTitle, percent, useT, type MessageKey } from "../lib/i18n";
 import { useInbox } from "../lib/inbox";
 import { fmtClock, phaseColor, remainingNow, usePomodoro } from "../lib/pomodoro";
-import { looksLikeReceiver } from "../lib/newFirmware";
 import { SUPPORTED_MODEL, SUPPORTED_MODEL_ID } from "../lib/offline";
+import { unknownOnCable } from "../lib/connectRules";
 import { useUnsupported } from "../lib/report";
 import { useActiveKeyboard, useApp, useNarrowWindow, type PageId } from "../lib/store";
 import { useUnsaved } from "../lib/unsaved";
 import { useUpdates } from "../lib/updates";
+import { KeyboardThumb } from "./KeyboardThumb";
 import { NowChip } from "./nowkeys/NowChip";
 import { NowPanel } from "./nowkeys/NowPanel";
 import { UpdateCard } from "./Updates";
@@ -260,19 +261,22 @@ export function Sidebar() {
 
   // A keyboard is there that Keymotion can't drive yet (an AK980 PRO on an
   // AJAZZ firmware it doesn't know, or another model): say so rather than
-  // "Waiting for a keyboard". A 2.4 GHz receiver: connect the keyboard's
-  // cable instead.
+  // "Waiting for a keyboard". A 2.4 GHz receiver, or a keyboard over
+  // Bluetooth: connect the keyboard's cable instead.
   const newFirmware = !kb && unsupported.newFirmware.length > 0;
-  // A keyboard Keymotion can't drive says more than a receiver beside it.
+  // A keyboard on the cable says more than one over Bluetooth, and that one
+  // more than a receiver.
   const other = kb || newFirmware
     ? null
-    : (unsupported.others.find((o) => !looksLikeReceiver(o)) ?? unsupported.others[0] ?? null);
+    : (unsupported.others.find(unknownOnCable) ?? unsupported.others.find((o) => !o.receiver) ?? unsupported.others[0] ?? null);
   const deviceTitle = kb
     ? modelTitle(t, kb.modelId, kb.modelName)
     : newFirmware
       ? modelTitle(t, SUPPORTED_MODEL_ID, SUPPORTED_MODEL)
       : other
-        ? (other.name ?? t("unsupported.unnamed"))
+        ? other.receiver
+          ? t(connectionKey("dongle"))
+          : (other.name ?? t("unsupported.unnamed"))
         : t("device.none.title");
   // Paired over Bluetooth, but Windows does not see it connected.
   const away = kb?.connection === "bluetooth" && !kb.bleConnected;
@@ -285,7 +289,7 @@ export function Sidebar() {
     : newFirmware
       ? t("newfw.sub")
       : other
-        ? t(looksLikeReceiver(other) ? "unsupported.receiver.sub" : "unsupported.sub")
+        ? t(unknownOnCable(other) ? "unsupported.sub" : "unsupported.receiver.sub")
         : t("device.none.sub");
   // Not green for the receiver alone (only once the keyboard answers behind
   // it), nor for a paired keyboard Windows doesn't see connected.
@@ -308,13 +312,20 @@ export function Sidebar() {
         onBlur={hideTip}
         data-device-status={kb ? kb.connection : newFirmware ? "new-firmware" : other ? "unsupported" : "none"}
       >
-        <img
-          src="/app-icon.svg"
-          alt=""
-          className={`shrink-0 rounded-[10px] shadow-[0_0_0_1px_var(--line-strong)] ${collapsed ? "h-9 w-9" : "h-11 w-11"} ${
-            kb ? "" : "opacity-50 grayscale"
-          }`}
-        />
+        {kb?.geometry ? (
+          <span className={`kb-tile ${collapsed ? "h-8 w-12" : "h-11 w-[68px]"}`} data-device-picture="keyboard">
+            <KeyboardThumb geometry={kb.geometry} width={collapsed ? 44 : 64} height={collapsed ? 28 : 40} />
+          </span>
+        ) : (
+          <img
+            src="/app-icon.svg"
+            alt=""
+            data-device-picture="logo"
+            className={`shrink-0 rounded-[10px] shadow-[0_0_0_1px_var(--line-strong)] ${collapsed ? "h-9 w-9" : "h-11 w-11"} ${
+              kb ? "" : "opacity-50 grayscale"
+            }`}
+          />
+        )}
         {!collapsed && (
           <div className="flex min-w-0 flex-col" aria-hidden>
             {kb && (

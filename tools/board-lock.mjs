@@ -48,14 +48,18 @@ export function linesOf(list) {
   const sums = list.layouts.map((_, i) => checksum(list, i));
   return list.boards.flatMap((b) =>
     b.ids.map(([vid, pid]) => {
-      const lit = !(b.unlit ?? []).some(([v, p]) => v === vid && p === pid);
+      const mine = (ids) => (ids ?? []).find(([v, p]) => v === vid && p === pid);
+      const lit = !mine(b.unlit);
       const [w, h, frames] = b.screen ?? [];
       const has = [
-        lit && "lighting per-key-rgb",
+        lit && "lighting",
+        lit && !b.no_per_key && !mine(b.one_color) && "per-key-rgb",
         "keymap",
         !b.no_macros && "macros",
-        (b.screen || b.clock) && "clock",
+        b.screen && "clock",
         b.screen && `screen ${w}x${h}x${frames}`,
+        mine(b.one_color) && "one-color",
+        mine(b.level_max) && `level-max-${mine(b.level_max)[2]}`,
         b.knob && "knob",
         b.magnetic && "magnetic",
         b.choice && "choice",

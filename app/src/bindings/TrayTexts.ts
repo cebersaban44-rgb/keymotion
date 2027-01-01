@@ -95,6 +95,11 @@ batteryEmptyTitle: string, batteryEmptyBody: string,
  */
 batteryLowTooltip: string, 
 /**
+ * Added to it while a message waits to be read. `{count}`: the unread
+ * messages (a plural form).
+ */
+unreadTooltip: string, 
+/**
  * Keyboard models' names in the UI language, by model id, for the
  * models sold under another name there (Chinese: 黑爵 AK980 V2（带屏版）).
  * A model not listed keeps its model file's name.
@@ -104,4 +109,13 @@ modelNames: Record<string, string>,
  * The inbox's line ("Inbox"; the unread count follows in brackets).
  * Without it, the backend's own word in `locale` (messages/texts.rs).
  */
-inbox?: string, };
+inbox?: string, 
+/**
+ * A key's action could not open what it is for: the notification's
+ * title (`{name}`), and its line when it is not there any more.
+ */
+actionMissingTitle: string, actionMissingBody: string, 
+/**
+ * A key with an action was pressed too often and rests. `{key}`.
+ */
+actionFastTitle: string, actionFastBody: string, };

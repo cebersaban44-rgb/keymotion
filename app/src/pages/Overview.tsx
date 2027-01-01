@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { KeyboardView } from "../components/KeyboardView";
+import { KeyboardFound, KnownKeyboardSteps, StepsToggle } from "../components/ConnectNotes";
 import { KeyboardNotices } from "../components/KeyboardNotices";
 import { TrialCard } from "../components/TestGuide";
 import { FamilyNote } from "../components/FamilyNote";
@@ -27,6 +28,7 @@ import { connectionKey, listOf, modelTitle, percent, useAgo, useT } from "../lib
 import { useMirror } from "../lib/mirror";
 import { InfoBar, Rows } from "../components/controls";
 import { DARK_UNTIL_PRESSED, useLighting } from "../lib/lighting";
+import { CASE, MAX_KEY } from "../lib/keyScale";
 import { isAk980 } from "../lib/panel";
 import { useApp } from "../lib/store";
 import { connectionSummary } from "./Connection";
@@ -81,13 +83,13 @@ const isRed = (c: string | undefined) => {
  *  is shown, so a passing red in a moving effect does not count. */
 const CHARGE_STEADY = 8;
 
-/** Charging or fully charged over USB. A keyboard of the "04 xx" family
- *  shows it on its Fn light ([`useFnLightCharge`]); one that reports it
- *  (`KeyboardInfo.device`, the "AA" family) says so itself. */
+/** Charging or fully charged over USB. A keyboard that reports itself says
+ *  so (`KeyboardInfo.device`); another shows it on its Fn light
+ *  ([`useFnLightCharge`]). */
 function useChargeState(kb: KeyboardInfo, mirror: Record<number, string> | null, covered: boolean): "charging" | "full" | null {
-  const ff13 = kb.protocol === "sonix-ff13";
-  const fromLight = useFnLightCharge(kb, ff13 ? mirror : null, covered);
-  return ff13 ? fromLight : (kb.device?.charge ?? null);
+  const says = kb.facts.reportsItself;
+  const fromLight = useFnLightCharge(kb, says ? null : mirror, covered);
+  return says ? (kb.device?.charge ?? null) : fromLight;
 }
 
 /** Charging or fully charged, read from the Fn light over USB. The firmware
@@ -127,14 +129,15 @@ function firmwareOf(kb: KeyboardInfo): string | null {
   return kb.firmware?.trim() || null;
 }
 
-/** "%98 düzen ve 97 tuş" in the UI language; the screen and the knob are
- *  drawn on the glass strip. */
+/** "%98 düzen ve 97 tuş" in the UI language; a number pad's size has no
+ *  name of its own. The screen and the knob are in the drawing. */
 function useSpecs(kb: KeyboardInfo): string {
   const t = useT();
   const locale = useApp((s) => s.locale);
   if (!kb.keyCount) return "";
   const layout = /^\d+$/.test(kb.layout) ? percent(Number(kb.layout)) : kb.layout;
-  return listOf([t("overview.spec.layout", { layout }), t("overview.spec.keys", { count: kb.keyCount })], locale);
+  const keys = t("overview.spec.keys", { count: kb.keyCount });
+  return listOf(layout ? [t("overview.spec.layout", { layout }), keys] : [keys], locale);
 }
 
 /** Whether the light the app last saved is an effect that lights keys only
@@ -144,6 +147,25 @@ function useLightOnPress(): boolean {
   const applied = useLighting((s) => s.appliedEffect);
   const saved = useLighting((s) => s.savedPerKey);
   return !saved && !!applied && DARK_UNTIL_PRESSED.has(applied.mode) && applied.brightness > 0;
+}
+
+/** How wide the keyboard's part of the page is: its drawing at its largest,
+ *  and never too narrow for the lines around it. */
+const across = (g: GeometryInfo | null) => (g ? Math.max(640, Math.round((g.width + 2 * CASE) * MAX_KEY)) : undefined);
+
+/** The keyboard has a screen or a knob, but nothing says where: said, so its
+ *  owner doesn't take them for unknown. */
+function NotDrawn({ kb, geometry }: { kb: KeyboardInfo; geometry: GeometryInfo }) {
+  const t = useT();
+  const screen = kb.screen && !geometry.screen ? `${kb.screen.width}×${kb.screen.height}` : null;
+  const knob = kb.hasKnob && !geometry.knob;
+  if (!screen && !knob) return null;
+  return (
+    <p className="dev-live !flex-col" data-overview-not-drawn={[screen && "screen", knob && "knob"].filter(Boolean).join(" ")}>
+      {screen && <span className="num">{t("kb.drawn.screenMissing", { size: screen })}</span>}
+      {knob && <span>{t("kb.drawn.knobMissing")}</span>}
+    </p>
+  );
 }
 
 export function Overview({ kb }: { kb: KeyboardInfo }) {
@@ -158,7 +180,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   // Sold without lights: the line under the drawing says so, and the rows
   // about its light have nothing to offer.
   const unlit = lacks(kb, "gauges") && !isFamily(kb.modelId);
-  const mirror = useMirror(live, kb.protocol);
+  const mirror = useMirror(live, kb.facts.redReadBackIsOpen);
   const now = useNow();
   const showNow = useNowPanel((s) => s.show);
   const pressed = usePressedKeys(kb.geometry ?? null);
@@ -173,6 +195,8 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   const charge = useChargeState(kb, live ? mirror : null, covered);
   const specs = useSpecs(kb);
   const invited = useGuideInvite();
+  // The steps to the cable, for a keyboard on another connection.
+  const [steps, setSteps] = useState(false);
   // On the cable, a keyboard that reports its battery ("AA") gives its own
   // reading; otherwise the level is the last Bluetooth one.
   const ownReading = usb && kb.batteryOverUsb;
@@ -194,11 +218,13 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   return (
     <div className="flex flex-col" data-overview>
       <h1 className="page-title mb-5">{t("nav.overview")}</h1>
+      <KeyboardFound kb={kb} className="mb-5" />
 
       {/* The glass strip, then the keyboard as it is lit right now: the
-          whole width, so the keys' letters and numbers stay readable. The
-          strip's screen and the drawing start at the same left edge. */}
-      <section className="dev" data-overview-keyboard>
+          whole width as far as the keys grow, so their letters and numbers
+          stay readable. The strip and the lines around the drawing are as
+          wide as the drawing. */}
+      <section className="dev mx-auto w-full" style={{ maxWidth: across(kb.geometry) }} data-overview-keyboard>
         {kb.screen && isAk980(kb.modelId) && <GlassStrip knob={kb.hasKnob} />}
         <div className="dev-caption">
           <span className="text-[14px] font-semibold text-ink">{modelTitle(t, kb.modelId, kb.modelName)}</span>
@@ -267,6 +293,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
             <span>{t("overview.kb.press")}</span>
           </div>
         )}
+        {kb.geometry && <NotDrawn kb={kb} geometry={kb.geometry} />}
       </section>
 
       {(kb.aaStatus || kb.trial) && (
@@ -284,12 +311,14 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
           icon={receiver ? <Radio size={20} strokeWidth={1.6} /> : <Usb size={20} strokeWidth={1.6} />}
           title={t(receiver ? "overview.receiver.title" : "overview.unlock.title")}
           data={receiver ? "receiver" : "usb"}
+          actions={<StepsToggle open={steps} onToggle={() => setSteps((s) => !s)} />}
         >
           <span className="block max-w-[80ch]" data-overview-unlock={receiver ? "receiver" : "usb"}>
             {t(receiver ? (kb.link ? connectionSummary(kb) : "overview.receiver.body") : "overview.unlock.body")}
           </span>
         </InfoBar>
       )}
+      {!usb && steps && <KnownKeyboardSteps kb={kb} />}
 
       {/* One row for each thing the app does. */}
       <div className="mt-6">

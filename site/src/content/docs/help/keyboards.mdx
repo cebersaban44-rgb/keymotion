@@ -7,7 +7,7 @@ import Screenshot from "~/components/Screenshot.astro";
 
 Keymotion is made for keyboards from **AJAZZ**, **AULA**, **EPOMAKER** and other brands that use the same SONiX platform: the same kind of chip inside, often the same vendor program, sold under different names.
 {/* keyboards:family */}
-This family includes AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 and AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro and F98 Pro; EPOMAKER TH108 PRO, TH99 PRO, TH85 MAX, TH80 V2 PRO, G84 Pro, EA75, x AULA F75 Max, x AULA F108 Pro and AK820 Pro; Womier SK80 PRO, WK75, M87 Pro and M90; and LangTu LT-104. Keyboards from Attack Shark, LEOBOG, YUNZII, EWEADN, Fantech, WEIKAV, Redragon, Lenovo, ABKO, QSENN, CIDOO, XuanYuan, VOICSKY and Valkyrie and many other brands are built on it too: [every name Keymotion knows](/keymotion/keyboards/all/).
+This family includes AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 and AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro and F98 Pro; EPOMAKER TH108 PRO, TH99 PRO, TH85 MAX, TH80 V2 PRO, G84 Pro, EA75, x AULA F75 Max, x AULA F108 Pro and AK820 Pro; Womier SK80 PRO, WK75, M87 Pro and M90; and LangTu LT-104. Keyboards from Attack Shark, LEOBOG, YUNZII, EWEADN, Fantech, WEIKAV, Redragon, Lenovo, ABKO, QSENN, CIDOO, XuanYuan, VOICSKY, Valkyrie and Marvo and many other brands are built on it too: [every name Keymotion knows](/keymotion/keyboards/all/).
 {/* /keyboards:family */}
 
 Each brand has its own page with its models: [AJAZZ](/keymotion/keyboards/ajazz/), [AULA](/keymotion/keyboards/aula/) and [EPOMAKER](/keymotion/keyboards/epomaker/).
@@ -25,9 +25,9 @@ Keymotion changes settings over the USB cable; on the AK980 PRO, the lighting ef
 
 ## A keyboard Keymotion doesn't recognize yet
 
-If Keymotion doesn't recognize your keyboard yet, it sends nothing to it. A card at the top says **We don't know this keyboard yet**, with **Send details**. If AJAZZ's own list knows the keyboard, the card says what AJAZZ calls it.
+If Keymotion doesn't recognize your keyboard yet, it sends nothing to it. A card at the top says **We don't know this keyboard yet**, with **Send keyboard details**. If AJAZZ's own list knows the keyboard, the card says what AJAZZ calls it.
 
-1. Click **Send details**. The report window shows everything that will be sent: the keyboard's name, how Windows describes it and how it identifies itself over USB. Under **This keyboard's name** you can correct the name, and **What would you use most?** tells us which features matter to you.
+1. Click **Send keyboard details**. The report window shows everything that will be sent: the keyboard's name, how Windows describes it and how it identifies itself over USB. Under **This keyboard's name** you can correct the name, and **What would you use most?** tells us which features matter to you.
 2. Tick **Tell me when my keyboard is supported** if you'd like to hear from us.
 3. Press **Send**. No GitHub account is needed. If it can't be sent, **Copy** and **Open on GitHub** are there.
 
@@ -59,7 +59,7 @@ Each keyboard has its own limits, such as how many frames its screen holds, so K
 
 Many brands sell keyboards that work the same way inside. When Keymotion sees that yours talks to the computer like keyboards it knows, the card on the Overview says **You can try the light effects on this keyboard**. The [test guide](#the-test-guide) is short then, three or four screens: the built-in light effects and, on a keyboard with a screen, the clock. Until you start it, nothing is sent to the keyboard, and your keys and macros are never touched.
 
-Per-key color, key mapping, macros, the screen and the live lights need to know where the keys are and how large the screen is. **Send details** on the same card is the way to them.
+Per-key color, key mapping, macros, the screen and the live lights need to know where the keys are and how large the screen is. **Send keyboard details** on the same card is the way to them.
 
 ### Keyboards with magnetic switches
 
@@ -83,9 +83,9 @@ To see which kind yours is, open **Key mapping** with the cable connected: "This
 
 The test guide makes sure each feature works on your keyboard before Keymotion uses it: at most ten screens, about ten minutes. What other owners already confirmed is left out. It's for a keyboard on the USB cable that is new to Keymotion, and for a known keyboard on a firmware that is new to Keymotion. When everything on your keyboard is ready, you never see it. Your answers belong to the keyboard and firmware they were given on: on another firmware the guide starts afresh, and each keyboard keeps its own.
 
-<Screenshot name="aa-guide-invite" alt="The Overview of a keyboard on firmware 3.01 with a card under the keyboard: Your keyboard has a firmware we haven't tried yet (3.01), and the Help test it, Send details and Not now buttons" />
+<Screenshot name="aa-guide-invite" alt="The Overview of a keyboard on firmware 3.01 with a card under the keyboard: Your keyboard has a firmware we haven't tried yet (3.01), and the Help test it, Send keyboard details and Not now buttons" />
 
-- **The card.** The Overview shows a card. For a keyboard new to Keymotion: **We know this keyboard, but nobody has tried its features yet**, or, where owners of keyboards like yours already saw some features work, **Some features of your keyboard still wait for a try**: those are open, and the guide is for the rest. Both have **Start the test** and **Not now**. For a new firmware: **Your keyboard has a firmware we haven't tried yet**, with **Help test it**, **Send details** (the report window, with the keyboard's details) and **Not now**. **Not now** puts the card away; a dot beside **Overview** in the pane on the left brings it back. It's a strip on the page, not a window: the page works as usual.
+- **The card.** The Overview shows a card. For a keyboard new to Keymotion: **We know this keyboard, but nobody has tried its features yet**, or, where owners of keyboards like yours already saw some features work, **Some features of your keyboard still wait for a try**: those are open, and the guide is for the rest. Both have **Start the test** and **Not now**. For a new firmware: **Your keyboard has a firmware we haven't tried yet**, with **Help test it**, **Send keyboard details** (the report window, with the keyboard's details) and **Not now**. **Not now** puts the card away; a dot beside **Overview** in the pane on the left brings it back. It's a strip on the page, not a window: the page works as usual.
 - **Where it stays.** While something still waits for a try, **Connection** shows **Test guide**, with how far you got, what is unlocked on a keyboard new to Keymotion, and **Open the guide**.
 - **The steps.** First **What will happen**, then **Backup**, which can't be skipped, then one step for each way of writing to the keyboard: Lighting effect, Live lighting, Per-key color, Key mapping, Macros, Screen (optional), Clock and Restore. The guide stays open beside the pages: **Go there** opens the page a step needs. Answer **Worked**, **Didn't work** or **Skip**, and add a short note if you like; **Next step** asks for an answer first. **Didn't work** asks what happened: **Nothing happened**, **Something went wrong**, **The keyboard stopped responding** or **Something else**; after the second and third, the guide suggests putting the keyboard back to its backup, with **Restore the backup**. On a keyboard that [can't report its settings](#keyboards-that-report-their-settings), the backup is a file of what Keymotion itself wrote: keys and macros you set in the maker's own software are not in it, and you put it back from **Settings**, under **Backup**.
 - **Cancel** closes the guide at any step and keeps your progress, also when Keymotion starts again. It says what stays unlocked and where your backup is.
@@ -108,12 +108,12 @@ AJAZZ's newest firmware for the AK980 PRO, version 3.01, makes the keyboard use 
 
 ### AK980 PRO or AK980 V2 PRO?
 
-The AJAZZ AK980 PRO and the AJAZZ AK980 V2 PRO are different keyboards, despite the names. Shops also sell the AK980 PRO under other names: AJAZZ's own store listed one as "AK980MAX … V2", with **AK980 V2** on the box. The name on the box doesn't decide which keyboard you have: connect the cable and look at the **Connection** page for the name the keyboard reports. Keymotion goes by that name and, when it connects, checks that the keyboard is built the way it expects; otherwise it sends nothing and offers **Send details**.
+The AJAZZ AK980 PRO and the AJAZZ AK980 V2 PRO are different keyboards, despite the names. Shops also sell the AK980 PRO under other names: AJAZZ's own store listed one as "AK980MAX … V2", with **AK980 V2** on the box. The name on the box doesn't decide which keyboard you have: connect the cable and look at the **Connection** page for the name the keyboard reports. Keymotion goes by that name and, when it connects, checks that the keyboard is built the way it expects; otherwise it sends nothing and offers **Send keyboard details**.
 
 ### Look alike, different inside
 
 Some models are sold with more than one kind of inside under the same name: on this platform, with another chip, or with commands of their own. So Keymotion doesn't go by the name on the box. It looks at what the keyboard itself reports, its name and USB identifiers, and checks that it is built the way it expects; to any other version it sends nothing.
 
-The names we know this about: AJAZZ AK820, AK820 Pro, AK820 MAX, AK820 Max Plus, AK680 V2, AK680 MAX, AK980 MAX, AK992 and AKS068; AULA F75, F87, F87 Pro, F99, F99 Pro and Nova98. If yours is one of them, plug it in: Keymotion either recognizes it or offers **Send details**.
+The names we know this about: AJAZZ AK820, AK820 Pro, AK820 MAX, AK820 Max Plus, AK680 V2, AK680 MAX, AK980 MAX, AK992 and AKS068; AULA F75, F87, F87 Pro, F99, F99 Pro and Nova98. If yours is one of them, plug it in: Keymotion either recognizes it or offers **Send keyboard details**.
 
 <p class="km-unofficial">What we know about these keyboards comes from other open-source projects that measured them, among them OpenKey, sonix-keyboard-studio, ak820pro-modder and OpenRGB. Thank you. Product names are used only to say which hardware this software works with; Keymotion isn't affiliated with any of these brands.</p>
