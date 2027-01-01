@@ -1293,7 +1293,8 @@ pub struct KeyboardInfo {
     /// like, and they wait for [`kb_features::UnlockStep::MoreEffects`].
     pub more_effects: Vec<u8>,
     /// The same with what each of them takes, on a keyboard whose effects are
-    /// none of the app's list (`KeyboardFacts.ownEffects`): once it is open.
+    /// none of the app's list (`KeyboardFacts.ownEffects`): by its model, or
+    /// once it is open and has told them.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub own_effects: Option<Vec<OwnEffect>>,
@@ -1404,6 +1405,7 @@ impl KeyboardInfo {
     ) -> Self {
         let m: &Model = k.model;
         let protocol = k.protocol();
+        let own = crate::driver::family::own_lights(protocol, (k.mode.vid, k.mode.pid));
         // One entry per connection mode: the detected mode for this
         // connection, the model file's first of each other kind.
         let mut kinds: Vec<ConnectionKind> = Vec::new();
@@ -1449,11 +1451,15 @@ impl KeyboardInfo {
             by_choice: m.by_choice,
             magnetic: m.magnetic,
             one_color: k.mode.one_color,
-            effects: if protocol.facts().own_effects { Vec::new() } else { EffectInfo::on(k.mode) },
-            own_effects: None,
-            own_colors: None,
+            effects: match &own {
+                Some(own) => own.effects.iter().map(|e| e.mode).collect(),
+                None if protocol.facts().own_effects => Vec::new(),
+                None => EffectInfo::on(k.mode),
+            },
+            own_effects: own.as_ref().map(|own| own.effects.clone()),
+            own_colors: own.as_ref().and_then(|own| own.colors.clone()),
             effect_now: None,
-            tells_light: false,
+            tells_light: own.is_some_and(|own| own.tells),
             more_effects: k.mode.more_effects.clone(),
             vendor: m.vendor.clone(),
             layout: m.layout.clone(),

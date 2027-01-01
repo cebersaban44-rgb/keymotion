@@ -438,11 +438,11 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
-    /// The effects of a keyboard whose own they are (`Facts::own_effects`).
+    /// The effects of a keyboard whose own they are (`Facts::own_effects`),
+    /// where it has to say them itself. Else [`family::own_lights`] has them.
     pub fn own_effects(&self) -> Option<Vec<OwnEffect>> {
         match self {
-            Self::Ff13(_) | Self::Aa(_) => None,
-            Self::St(d) => Some(d.own_effects()),
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => None,
             Self::Spark(d) => d.own_effects(),
         }
     }
@@ -450,16 +450,7 @@ impl<C: FeaturePort> Driver<C> {
     /// The colours they are chosen from, where they take no others.
     pub fn own_colors(&self) -> Option<ColorRow> {
         match self {
-            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => None,
-            Self::St(d) => d.own_colors(),
-        }
-    }
-
-    /// It says by itself when another light is chosen on it.
-    pub fn tells_light(&self) -> bool {
-        match self {
-            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
-            Self::St(d) => d.tells_its_light(),
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) | Self::Spark(_) => None,
         }
     }
 
@@ -1142,10 +1133,21 @@ impl ReceiverPort for ReadOnlyChannel {
     }
 }
 
+/// What is known of the lights of a keyboard whose effects are its own.
+#[derive(Debug, Clone)]
+pub struct OwnLights {
+    pub effects: Vec<OwnEffect>,
+    /// The colours they are chosen from, where they take no others.
+    pub colors: Option<ColorRow>,
+    /// It says by itself when another light is chosen with its own keys.
+    pub tells: bool,
+}
+
 /// The limits of each command family's keyboards, as the app's controls use
 /// them, and whose records an id names. What else is known about a family is
 /// in kb-devices' table (`Protocol::facts`).
 pub mod family {
+    use super::OwnLights;
     use crate::dto::{DeviceReport, KeyActionSupport, KeyboardLimits, LevelRange, MacroBudgetRule, ScreenFrameLimits};
     use kb_devices::Protocol;
     use kb_protocol::sonix::{screen, MAX_LEVEL};
@@ -1222,6 +1224,16 @@ pub mod family {
                     ..KeyActionSupport::EVERY
                 },
             },
+        }
+    }
+
+    /// The lights of a keyboard whose effects are its own, as far as its
+    /// model tells them: before it is open, and without asking it.
+    pub fn own_lights(protocol: Protocol, usb: (u16, u16)) -> Option<OwnLights> {
+        match protocol {
+            Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => crate::shinetek::own_lights(usb),
+            // None of its own, or the open keyboard tells them.
+            Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::SparkLink => None,
         }
     }
 

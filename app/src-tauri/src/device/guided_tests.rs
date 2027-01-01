@@ -405,14 +405,15 @@ fn what_worked_is_used_and_brief_lights_open_no_stream() {
     }
 }
 
-/// The Lighting page's list comes with the open channel, and follows a light
-/// chosen on the keyboard.
+/// The Lighting page has the keyboard's list before the channel is open, and
+/// follows a light chosen on the keyboard.
 #[test]
 fn the_page_gets_the_keyboards_own_effects() {
     for (name, effects, tells) in
         [("shinetek-ak820max", 16, true), ("shinetek-ak108v2", 20, false), ("shinetek-ak820", 19, false)]
     {
         let dir = TempDir::new("guided-own-effects");
+        assert!(info(&actor(name, &dir).0).own_effects.is_some(), "{name}");
         let (mut a, sim) = guided(name, &dir);
         let k = info(&a);
         let own = k.own_effects.unwrap();

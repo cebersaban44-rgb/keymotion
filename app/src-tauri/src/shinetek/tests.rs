@@ -134,10 +134,11 @@ fn what_the_pages_offer_is_taken() {
     for sim in boards() {
         let dir = TempDir::new("st-own-effects");
         let (mut d, board) = (connect(&sim, &dir), sim.state().board);
-        let row = d.own_colors();
+        let own = own_lights((0x1A2C, board.pid())).unwrap();
+        let row = own.colors;
         assert_eq!(row.is_some(), board != Board::Ak820);
-        assert_eq!(d.own_effects().len(), board.effects().len());
-        for e in d.own_effects() {
+        assert_eq!(own.effects.len(), board.effects().len());
+        for e in own.effects {
             let colors = match e.colors {
                 OwnColors::Row => row.as_ref().unwrap().colors.len() + 1,
                 OwnColors::Fades => row.as_ref().unwrap().fades.len(),
@@ -186,7 +187,8 @@ fn the_page_knows_the_light_that_is_on_where_it_is_told() {
         sim.state().press_light_keys(theirs);
         d.hear().unwrap();
         assert_eq!(d.effect_now(), Some(settings_of(board, theirs)));
-        d.apply_per_key(vec![(0, [1, 2, 3])], 5).unwrap();
+        let esc = d.led_of(0x29).unwrap();
+        d.apply_per_key(vec![(esc, [1, 2, 3])], 5).unwrap();
         assert_eq!(d.effect_now(), None, "its keys are painted");
     }
 }

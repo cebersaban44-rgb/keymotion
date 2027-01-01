@@ -505,7 +505,10 @@ pub struct Lacks {
 
 /// The numbers of effects that are a keyboard's own
 /// (`crate::dto::OwnEffect::mode`).
-const OWN_EFFECTS: std::ops::RangeInclusive<u8> = 64..=127;
+const fn is_own(mode: u8) -> bool {
+    // SparkLink's (spark/pages.rs) and Shinetek's (shinetek.rs).
+    matches!(mode, 64..=127 | 201..=240)
+}
 
 impl Lacks {
     /// By what the keyboard has ([`crate::dto::KeyboardInfo::features`],
@@ -515,7 +518,7 @@ impl Lacks {
         Self {
             effects: no(Feature::Lighting),
             no_effects: EFFECTS.iter().chain(&MORE_EFFECTS).map(|e| e.id).filter(|id| !effects.contains(id)).collect(),
-            own_effects: effects.iter().copied().filter(|id| OWN_EFFECTS.contains(id)).collect(),
+            own_effects: effects.iter().copied().filter(|&id| is_own(id)).collect(),
             per_key: no(Feature::PerKeyRgb),
             keymap: no(Feature::Keymap),
             macros: no(Feature::Macros),
@@ -525,7 +528,7 @@ impl Lacks {
     fn light(&self, l: &ProfileLighting) -> bool {
         match l {
             ProfileLighting::Effect { mode, .. } => {
-                let others = OWN_EFFECTS.contains(mode) && !self.own_effects.contains(mode);
+                let others = is_own(*mode) && !self.own_effects.contains(mode);
                 self.effects || self.no_effects.contains(mode) || others
             }
             ProfileLighting::PerKey { .. } => self.per_key,
@@ -1899,6 +1902,12 @@ mod tests {
         assert!(
             !spark.light(&light(65)) && spark.light(&light(66)) && spark.light(&light(11)) && !spark.light(&light(0))
         );
+
+        // Shinetek's two boards with colours share their numbers; the one
+        // with lights of one colour has others.
+        let st = Lacks::of(&[Feature::Lighting], &[201, 207]);
+        assert!(!st.light(&light(207)) && st.light(&light(210)) && st.light(&light(221)) && st.light(&light(11)));
+        assert!(sk98.light(&light(207)) && spark.light(&light(207)) && st.light(&light(65)));
 
         use PartLoaded::{Absent, Same, Written};
         for (id, pid, how, writes) in [

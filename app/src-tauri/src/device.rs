@@ -4114,12 +4114,13 @@ impl Actor {
                 let usb = self.usb.as_ref().is_some_and(|u| u.record_id == k.record_id());
                 info.stalled = usb && self.is_stalled();
                 info.aa_status = self.open_driver().filter(|_| usb).and_then(Driver::status);
-                if let Some(own) = self.open_driver().filter(|_| usb).and_then(Driver::own_effects) {
-                    info.effects = own.iter().map(|e| e.mode).collect();
-                    info.own_effects = Some(own);
-                    info.own_colors = self.open_driver().and_then(Driver::own_colors);
-                    info.tells_light = self.open_driver().is_some_and(Driver::tells_light);
-                    info.effect_now = self.open_driver().and_then(Driver::own_effect_now).map(Into::into);
+                if let Some(d) = self.open_driver().filter(|_| usb) {
+                    if let Some(own) = d.own_effects() {
+                        info.effects = own.iter().map(|e| e.mode).collect();
+                        info.own_effects = Some(own);
+                        info.own_colors = d.own_colors();
+                    }
+                    info.effect_now = d.own_effect_now().map(Into::into);
                 }
                 if k.protocol().facts().reports_settings {
                     let own = self.aa_driver().filter(|d| d.record_id() == k.record_id());
