@@ -285,6 +285,7 @@ fn it_is_opened_through_the_ports_and_shows_its_keys() {
         protocol: Protocol::SparkLink,
         model: kb_core::aa::sim::Sim::model(),
         record_id: "ak820-v2.spark".into(),
+        firmware: Some(0x0100),
         data_dir: Some(dir.0.clone()),
         app_effect: None,
     };
@@ -297,7 +298,7 @@ fn it_is_opened_through_the_ports_and_shows_its_keys() {
     assert!(ports.open_command("sim:elsewhere", &target).is_err());
     // Nothing of the app's pages reaches it yet.
     assert!(matches!(d.apply_per_key(Vec::new(), 3), Err(Error::Refused(_))));
-    assert!(matches!(d.live_frame(Vec::new()), Err(Error::Refused(_))));
+    assert!(matches!(d.live_frame(Vec::new()), Err(Error::Waits(_))));
 }
 
 #[test]
@@ -573,6 +574,11 @@ mod guide {
         sim.state().profile().keys[0][usize::from(cell.unwrap())]
     }
 
+    /// Everything on the profile that is on, read by somebody else.
+    fn holds(sim: &Sim) -> SparkSnapshot {
+        sim.open().unwrap().read_all().unwrap()
+    }
+
     fn stopped<T: std::fmt::Debug>(r: Result<T, Error>) -> StopReason {
         r.unwrap_err().stops().expect("the keyboard's own error")
     }
@@ -580,7 +586,7 @@ mod guide {
     #[test]
     fn the_whole_guide_leaves_the_keyboard_as_it_was() {
         let (sim, dir) = (macros_on(Sim::ak820_v2()), TempDir::new("spark-guide"));
-        let before = sim.state().profiles.clone();
+        let before = holds(&sim);
         let mut d = driver(&sim, Some(&dir.0));
         let asked = d.ask().unwrap();
         assert_eq!((asked.state, asked.firmware.as_deref()), (GuideState::Done, Some("1.2.0.1")));
@@ -615,12 +621,19 @@ mod guide {
         assert_eq!(page_down(&sim), 0xF50F);
         assert_eq!(sim.state().profile().macros[15].steps.len(), 18, "nine letters, down and up");
         d.macro_back().unwrap();
+        // One after the other without the way back in between.
+        d.change_key(&Default::default()).unwrap();
+        d.put_macro().unwrap();
+        d.put_macro().unwrap();
+        d.change_key(&Default::default()).unwrap();
+        assert_eq!((page_down(&sim), sim.state().profile().macros[15].steps.len()), (0x48, 0));
+        d.key_back().unwrap();
         // Nothing it could answer with a light of its own.
         assert!(matches!(d.paint_esc(), Err(Error::NotNow)));
         assert!(matches!(d.show(), Err(Error::Waits(_))));
         d.end_show().unwrap();
         d.undo().unwrap();
-        assert_eq!(sim.state().profiles, before);
+        assert_eq!(holds(&sim), before);
         assert!(!left_behind(&dir.0, "ak980-max.spark") && d.next_due().is_none());
     }
 
@@ -636,14 +649,14 @@ mod guide {
         for (i, step) in steps.into_iter().enumerate() {
             for cut in [false, true] {
                 let (sim, dir) = (macros_on(Sim::ak820_v2()), TempDir::new("spark-interrupted"));
-                let before = sim.state().profiles.clone();
+                let before = holds(&sim);
                 let mut d = driver(&sim, Some(&dir.0));
                 d.ask().unwrap();
                 sim.state().faults.gone_after_write = cut;
                 assert_eq!(step(&mut d).is_err(), cut, "step {i}");
                 drop(d);
-                assert_ne!(sim.state().profiles, before, "step {i}");
                 sim.state().faults = Default::default();
+                assert_ne!(holds(&sim), before, "step {i}");
 
                 assert!(left_behind(&dir.0, "ak980-max.spark") && !left_behind(&dir.0, "ak820-v2.spark"));
                 let mut d = driver(&sim, Some(&dir.0));
@@ -652,7 +665,7 @@ mod guide {
                 assert!(matches!(d.backup(), Err(Error::NotNow)), "its owner's settings first");
                 assert!(d.next_due().is_some_and(|t| t <= Instant::now()));
                 d.run_due().unwrap();
-                assert_eq!(sim.state().profiles, before, "step {i}, cut: {cut}");
+                assert_eq!(holds(&sim), before, "step {i}, cut: {cut}");
                 assert!(d.next_due().is_none() && !left_behind(&dir.0, "ak980-max.spark"));
             }
         }

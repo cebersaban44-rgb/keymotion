@@ -223,7 +223,8 @@ fn painted_keys_that_were_cut_off_are_painted_again() {
             if begun {
                 d.run_due().unwrap();
                 let now = sim.state().paint;
-                assert_eq!((now[15], now[16], now[17]), ([0; 3], [0, 200, 0], [0, 0, 200]), "packet {packet}");
+                let full = scale_to_level(200, 5);
+                assert_eq!((now[15], now[16], now[17]), ([0; 3], [0, full, 0], [0, 0, full]), "packet {packet}");
                 assert!(shows_painted(&sim, &now));
                 again += 1;
             } else {
@@ -384,6 +385,37 @@ fn a_light_chosen_on_the_keyboard_is_left_alone() {
     d.live_frame(vec![]).unwrap();
     d.close_live().unwrap();
     assert_eq!(shows(&sim), (false, false, theirs));
+}
+
+/// The same with keys painted over the old light: they don't come back over
+/// the new one, be it the same effect in another colour or one nobody knows.
+#[test]
+fn a_light_chosen_during_a_stream_stays_over_painted_keys() {
+    let same = Light { color: 5, ..old_light(Board::Ak820Max) };
+    for known_light in [true, false] {
+        let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-theirs-painted"));
+        let mut d = known(&sim, &dir);
+        d.apply_per_key(vec![(15, [200, 0, 0])], 5).unwrap();
+        // The second stream begins before they were painted again.
+        for _ in 0..2 {
+            d.close_live().unwrap();
+            d.live_starting();
+            d.live_frame(vec![]).unwrap();
+        }
+        if known_light {
+            sim.state().press_light_keys(same);
+        } else {
+            sim.state().live = false;
+            sim.state().report_light([9, 0, 0, 0, 0]);
+        }
+        let e = std::iter::repeat_with(|| d.live_frame(vec![])).take(100).find_map(Result::err).expect("it is heard");
+        assert!(matches!(e, Error::St(StError::LiveEnded)), "{e}");
+        let sent = sim.state().packets.len();
+        d.close_live().unwrap();
+        assert!(d.next_due().is_none() && !left_behind(&dir.0, RECORD));
+        assert_eq!(sim.state().packets.len(), sent);
+        assert_eq!(d.light().map(|l| l.effect), known_light.then(|| request_of(Board::Ak820Max, same)));
+    }
 }
 
 #[test]
@@ -573,6 +605,32 @@ fn the_guides_steps_go_out_and_come_back() {
         assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&PAUSE));
         d.key_back().unwrap();
         assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
+        // Its owner doesn't see it: the same goes out once more. Not when
+        // the guide is over, and not over keys saved since.
+        type Ends = fn(&mut StDriver);
+        let endings: [(bool, Ends); 4] = [
+            (true, |_| {}),
+            (false, |d| d.undo().unwrap()),
+            (false, |d| d.ask().map(|_| ()).unwrap()),
+            (false, |d| {
+                let key = LayerMap::from([(d.led_of(PAGE_DOWN).unwrap(), KeyAction::key(0x4A))]);
+                d.apply_keymap(Layer::Base, &key, &mut LayerMap::new()).unwrap();
+            }),
+        ];
+        for (again, ends) in endings {
+            d.change_key(&LayerMap::new()).unwrap();
+            d.key_back().unwrap();
+            ends(&mut d);
+            let keys = sim.state().sent(cmd::KEY);
+            assert_eq!(d.key_back().is_ok(), again);
+            assert_eq!(sim.state().sent(cmd::KEY) > keys, again);
+        }
+        assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&0x4A));
+        let effects = sim.state().sent(cmd::EFFECT);
+        d.back().unwrap();
+        d.back().unwrap();
+        assert_eq!(sim.state().sent(cmd::EFFECT) - effects, 2 * usize::from(board.repeats()));
+        assert_eq!(sim.state().light, old);
     }
 }
 

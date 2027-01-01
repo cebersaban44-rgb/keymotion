@@ -716,7 +716,8 @@ fn ensure_alone() -> Result<()> {
     let programs = kb_winsys::running_programs();
     let own = std::process::id();
     let running = programs.iter().map(|p| (p.pid, p.name.as_str(), p.path.as_deref()));
-    if let Some(c) = kb_core::conflicts::find_conflict(running, own) {
+    // kb talks to the "04 xx" and "AA" families only.
+    if let Some(c) = kb_core::conflicts::find_conflict(running, own).filter(|c| c.concerns(None)) {
         anyhow::bail!("Klavyeyi başka bir program kullanıyor ({}). Önce onu kapatın.", c.id());
     }
     if programs.iter().any(|p| p.pid != own && p.name.eq_ignore_ascii_case("keymotion.exe")) {

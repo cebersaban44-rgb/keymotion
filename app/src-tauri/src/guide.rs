@@ -61,7 +61,8 @@ pub enum GuideAction {
     PaintEsc,
     /// Page Down acts as Pause.
     KeyChange,
-    /// Page Down acts as before.
+    /// Page Down acts as before. Can be asked for again while the step is
+    /// open; without a change before it nothing is sent.
     KeyBack,
     /// Everything the keyboard holds, read twice and the same both times.
     /// Questions only.
@@ -95,6 +96,31 @@ impl GuideAction {
             Self::PaintEsc | Self::PaintBack => Some(UnlockStep::PerKey),
             Self::KeyChange | Self::KeyBack => Some(UnlockStep::Keymap),
             Self::MacroPut | Self::MacroBack => Some(UnlockStep::Macros),
+        }
+    }
+
+    /// It changes something its owner can see or try out. Not what puts it
+    /// back: that alone says nothing about the step.
+    pub fn shows(&self) -> bool {
+        match self {
+            Self::LightDimmer
+            | Self::LightSteady
+            | Self::LightSame
+            | Self::LightOther
+            | Self::LiveShow
+            | Self::PaintEsc
+            | Self::KeyChange
+            | Self::MacroPut => true,
+            Self::Ask
+            | Self::Listen
+            | Self::OldLight { .. }
+            | Self::LightBack
+            | Self::KeyBack
+            | Self::Backup
+            | Self::Compare
+            | Self::AfterReplug
+            | Self::PaintBack
+            | Self::MacroBack => false,
         }
     }
 
@@ -200,10 +226,8 @@ pub enum StopReason {
     WriteFailed,
     /// Another profile was chosen on the keyboard, or another program wrote
     /// to it, in the middle of a step.
-    #[allow(dead_code)] // SparkLink's driver says it.
     SettingsChanged,
     /// A key's magnetic settings are not what they were.
-    #[allow(dead_code)] // SparkLink's driver says it.
     MagneticChanged,
 }
 

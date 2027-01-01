@@ -478,15 +478,28 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// Packets that change what the keyboard holds, sent so far: a save that
+    /// failed without one left it as it was.
+    pub fn pages_sent(&self) -> u64 {
+        match self {
+            Self::Ff13(d) => d.pages_sent(),
+            Self::Aa(d) => d.pages_sent(),
+            Self::St(d) => d.pages_sent(),
+        }
+    }
+
     /// One live frame (LED colours, calibrated and dimmed): RAM only, gone
     /// once the stream stops. "AA": held back while the keyboard ignores
     /// writes (just switched on or reset; the UI says so).
-    pub fn live_frame(&mut self, frame: Vec<(u8, Rgb)>) -> Result<()> {
+    pub fn live_frame(&mut self, frame: Vec<(u8, Rgb)>) -> Result<bool> {
         match self {
-            Self::Ff13(d) => Ok(d.realtime_frame(frame)?),
+            Self::Ff13(d) => {
+                d.realtime_frame(frame)?;
+                Ok(true)
+            }
             Self::Aa(d) => d.live_frame(frame),
             Self::Spark(_) => Err(Error::Waits(crate::spark::NO_LIVE)),
-            Self::St(d) => d.live_frame(frame),
+            Self::St(d) => d.live_frame(frame).map(|()| true),
         }
     }
 
@@ -856,7 +869,10 @@ impl Ports {
                     Protocol::ShinetekFf02 => kb_core::shinetek::open(hid, iface, kb_core::shinetek::Journal::none())
                         .map(crate::kinds::ask_shinetek)
                         .map_err(|e| e.to_string()),
-                    Protocol::SparkLink => crate::kinds::ask_spark(kb_core::spark::open(hid, iface, &all)),
+                    Protocol::SparkLink => {
+                        let limit = crate::kinds::SPARK_ASKING;
+                        crate::kinds::ask_spark(kb_core::spark::open_to_ask(hid, iface, &all, limit))
+                    }
                     Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::ShinetekFf01 => Err(NOTHING_TO_ASK.into()),
                 }
             }
@@ -1253,7 +1269,7 @@ mod tests {
         assert_eq!(a, b, "clock");
 
         let frame = vec![(1, [255, 0, 0]), (2, [0, 0, 255])];
-        let (a, b) = both(|d| d.live_frame(frame.clone()), |s| s.realtime_frame(frame.clone()));
+        let (a, b) = both(|d| d.live_frame(frame.clone()).map(|_| ()), |s| s.realtime_frame(frame.clone()));
         assert_eq!(a, b, "live frame");
     }
 

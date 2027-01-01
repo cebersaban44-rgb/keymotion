@@ -310,6 +310,8 @@ pub struct Faults {
     /// It says nothing about the magnetic settings of a cell without a key,
     /// nor of the knob; or that it doesn't know them.
     pub empty_cells: Option<Empty>,
+    /// Every reply takes so long.
+    pub slow: Duration,
     /// Commands it says it doesn't know.
     pub unknown: Vec<(u8, u8)>,
     /// Writing this request fails.
@@ -828,7 +830,12 @@ impl Sim {
 
     /// [`super::open`] for this one.
     pub fn open(&self) -> Result<Spark> {
-        super::introduce(Box::new(SimPort(self.clone())))
+        super::introduce(Box::new(SimPort(self.clone())), None).map_err(|unmet| unmet.why)
+    }
+
+    /// [`super::open_to_ask`] for this one.
+    pub fn open_to_ask(&self, limit: Duration) -> std::result::Result<Spark, super::Unmet> {
+        super::introduce(Box::new(SimPort(self.clone())), Some(limit))
     }
 }
 
@@ -840,7 +847,14 @@ impl SparkPort for SimPort {
         self.0.state().receive(wire)
     }
 
-    fn read(&mut self, _timeout: Duration) -> Result<Option<Vec<u8>>> {
+    fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>> {
+        let slow = self.0.state().faults.slow;
+        if !slow.is_zero() {
+            std::thread::sleep(slow.min(timeout));
+            if timeout < slow {
+                return Ok(None);
+            }
+        }
         let mut s = self.0.state();
         let keep = s.keep_report_id;
         Ok(s.replies.pop_front().map(|mut r| {
