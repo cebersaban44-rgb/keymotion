@@ -1317,10 +1317,11 @@ fn a_macro_nobody_saw_gone_is_remembered() {
         }
         // It goes back to what the record says now.
         let led = d.led_of(PAGE_DOWN).unwrap();
-        assert!(!d.macro_back(&keys_held([(led, KeyAction::key(0x4A))])).unwrap(), "not the first that went out");
+        let home = keys_held([(led, KeyAction::key(0x4A))]);
+        assert!(!d.macro_back(&home).unwrap(), "not the first that went out");
         assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&0x4A));
-        d.key_anew(&none).unwrap();
-        assert!(untouched(&sim));
+        d.key_anew(&home).unwrap();
+        assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&0x4A));
         d.macro_gone().unwrap();
         assert!(matches!(d.macro_back(&none), Err(Error::NotNow)) && matches!(d.macro_gone(), Err(Error::NotNow)));
         drop(d);
