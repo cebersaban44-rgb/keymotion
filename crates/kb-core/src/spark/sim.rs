@@ -287,6 +287,13 @@ pub struct Profile {
     pub advanced: Vec<[u8; 17]>,
 }
 
+/// What it answers about a cell that holds no key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Empty {
+    Silent,
+    Refused,
+}
+
 /// What the simulated keyboard gets wrong, or what happens to it, by the
 /// number of the request (from 1).
 #[derive(Debug, Clone, Default)]
@@ -300,6 +307,9 @@ pub struct Faults {
     /// These reports come before the reply to this request: the keyboard's
     /// own, or replies to another program.
     pub before: Vec<(usize, Vec<u8>)>,
+    /// It says nothing about the magnetic settings of a cell without a key,
+    /// nor of the knob; or that it doesn't know them.
+    pub empty_cells: Option<Empty>,
     /// Commands it says it doesn't know.
     pub unknown: Vec<(u8, u8)>,
     /// Writing this request fails.
@@ -629,6 +639,15 @@ impl SimState {
         }
         if self.faults.unknown.contains(&(group, command)) {
             return report(&[&[group, 0xFF]]);
+        }
+        if let ([4 | 6, 1, row, col], Some(empty)) = (&req[..4], self.faults.empty_cells) {
+            let cell = usize::from(*row) * usize::from(COLS) + usize::from(*col);
+            if !matches!(self.places[cell] & 0x0F, 1..=11) {
+                return match empty {
+                    Empty::Silent => Vec::new(),
+                    Empty::Refused => report(&[&[group, 0xFF]]),
+                };
+            }
         }
         if let ([5, 1, 0, 0], Some((old, left))) = (&req[..4], self.stale) {
             self.stale = (left > 1).then_some((old, left - 1));

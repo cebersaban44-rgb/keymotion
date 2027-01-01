@@ -503,6 +503,9 @@ fn a_colours_fourth_byte_is_the_keyboards() {
     let mut same = old;
     same.palette = old.palette.with(2, old.palette.0[2].rgb).unwrap();
     assert!(!kb.set_light(&s, 0, &same).unwrap());
+    // The brightness alone, with the colours as they were read: these stay.
+    assert!(kb.set_light(&s, 0, &with(old, |b| b.brightness = 10)).unwrap());
+    assert_eq!((writes(&sim).len(), sim.state().profile().areas[0].palette[3]), (1, 7));
     let mut new = old;
     new.palette = old.palette.with(2, [1, 2, 3]).unwrap();
     kb.set_light(&s, 0, &new).unwrap();
@@ -589,6 +592,9 @@ fn what_could_not_go_back_is_not_written_over() {
     let new = with(old, |b| b.brightness = 10);
     assert!(matches!(kb.set_light(&s, 0, &new), Err(SparkError::Blocked(_))));
     assert!(writes(&sim).is_empty());
+    // The backup's light takes its place all the same.
+    assert_eq!(kb.restore_lights(&s).unwrap(), [0]);
+    assert_eq!(kb.read_all().unwrap(), s);
 }
 
 #[test]
@@ -810,15 +816,22 @@ fn a_save_that_was_not_compared_closes_the_keyboard_until_it_is() {
         sim.state().faults = sim::Faults::default();
         let sent = writes(&sim).len();
         let mut kb = opened(&sim);
-        kb.owe(on_disk);
+        // With another firmware it says nothing.
+        let mut other = on_disk.clone();
+        other.device.firmware[3] += 1;
+        assert!(!kb.owe(other));
+        kb.prove().unwrap();
+        assert!(kb.owe(on_disk));
         assert!(matches!(kb.restore_lights(&s), Err(SparkError::Unproven(_))));
         assert_eq!(writes(&sim).len(), sent);
         sim.state().switch_profile(1);
         assert!(matches!(kb.prove(), Err(SparkError::OtherProfile { now: 1, wanted: 0 })));
         sim.state().switch_profile(0);
         if touched {
-            assert!(matches!(kb.prove(), Err(SparkError::MagneticChanged(c)) if c == [44]));
-            assert!(matches!(kb.restore_lights(&s), Err(SparkError::Locked)));
+            // Meanwhile its owner may have set it, or it is another one.
+            assert!(matches!(kb.prove(), Err(SparkError::MagneticUnclear(c)) if c == [44]));
+            kb.prove().unwrap();
+            assert_eq!(kb.restore_lights(&s).unwrap(), [0], "no lock");
         } else {
             kb.prove().unwrap();
             assert_eq!(kb.restore_lights(&s).unwrap(), [0]);
@@ -857,6 +870,47 @@ fn what_another_program_changed_locks_nothing() {
     });
     assert!(matches!(save, Err(SparkError::MagneticByOthers(c)) if c == [30]));
     kb.restore_lights(&s).unwrap();
+    // A factory reset and a calibration are such changes too.
+    for reply in [[2, 1, 0, 0], [2, 6, 0, 0], [6, 2, 1, 9]] {
+        let before = kb.watch().magnetic;
+        sim.state().says(&reply);
+        kb.ask(Read::System).unwrap();
+        assert_eq!(kb.watch().magnetic, before + 1, "{reply:?}");
+    }
+}
+
+#[test]
+fn a_changed_setting_found_late_on_the_same_connection_still_locks() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, old) = read(&sim);
+    let new = with(old, |b| b.brightness = 10);
+    sim.state().faults.touched = Some(44);
+    let save = kb.proving(&s, kept, |kb| {
+        let r = kb.set_light(&s, 0, &new);
+        sim.state().switch_profile(1);
+        r
+    });
+    assert!(matches!(save, Err(SparkError::Unproven(_))));
+    sim.state().switch_profile(0);
+    assert!(matches!(kb.prove(), Err(SparkError::MagneticChanged(c)) if c == [44]));
+    assert!(matches!(kb.restore_lights(&s), Err(SparkError::Locked)));
+}
+
+#[test]
+fn only_keys_have_to_tell_their_magnetic_settings() {
+    for empty in [sim::Empty::Silent, sim::Empty::Refused] {
+        let sim = Sim::ak980_max();
+        sim.state().faults.empty_cells = Some(empty);
+        let (mut kb, s, old) = read(&sim);
+        assert!(check(&s).is_empty(), "{empty:?}: {:?}", check(&s));
+        let told = s.own.iter().filter(|k| !k.magnetic.0.is_empty()).map(|k| k.cell).collect::<Vec<_>>();
+        assert_eq!((told, s.own.len()), (s.real_keys(), 126));
+        let new = with(old, |b| b.brightness = 10);
+        assert!(kb.proving(&s, kept, |kb| kb.set_light(&s, 0, &new)).unwrap());
+        sim.state().faults.touched = Some(44);
+        let save = kb.proving(&s, kept, |kb| kb.set_light(&s, 0, &old));
+        assert!(matches!(save, Err(SparkError::MagneticChanged(c)) if c == [44]));
+    }
 }
 
 #[test]
