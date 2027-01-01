@@ -2392,6 +2392,7 @@ function mockKindKeyboard(): KeyboardInfo {
   const query = new URLSearchParams(location.search);
   const kind = query.get("kind") ?? "max";
   const k = kinds[kind as keyof typeof kinds] ?? kinds.max;
+  const guide = (window as unknown as { __ksMockGuide?: { elsewhere: boolean; macroUnseen: boolean } }).__ksMockGuide;
   const features: Feature[] = [...k.features];
   return {
     key: `${k.id}:Usb`,
@@ -2431,7 +2432,7 @@ function mockKindKeyboard(): KeyboardInfo {
     featureStates: [],
     // `&elsewhere`: another program painted some keys, until the guide has
     // them taken off. `&locked`: nothing is written to it any more.
-    ...((query.has("locked") || query.has("elsewhere")) && {
+    ...((query.has("locked") || query.has("elsewhere") || query.has("esc")) && {
       aaStatus: {
         readOnly: query.has("locked") ? { kind: "magnetic-changed", keys: 3 } : null,
         liveLightsOff: null,
@@ -2440,10 +2441,11 @@ function mockKindKeyboard(): KeyboardInfo {
         backup: "sp-1ca6-090e.json",
         effectColorKnown: true,
         belowTop: false,
-        paintedElsewhere: query.has("elsewhere") && (window as unknown as { __ksMockGuide?: { elsewhere: boolean } }).__ksMockGuide?.elsewhere !== false,
+        paintedElsewhere: guide?.elsewhere ?? query.has("elsewhere"),
         readBack: { effect: null, perKey: null, keymap: null, macros: null, restore: null, settings: null },
       },
     }),
+    ...((guide?.macroUnseen ?? query.has("unseen")) && { macroUnseen: true }),
     // `&waits`: what the guide changed couldn't go back yet; `&waits=profile`:
     // as another profile is on.
     ...(query.has("waits") && { putBackWaits: ["effect", "keymap"] as UnlockStep[], ...(query.get("waits") === "profile" && { putBackProfile: 1 }) }),

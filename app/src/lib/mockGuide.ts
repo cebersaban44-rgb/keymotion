@@ -17,6 +17,7 @@ import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { GuideAction } from "../bindings/GuideAction";
 import type { GuideAnswer } from "../bindings/GuideAnswer";
 import type { GuideLight } from "../bindings/GuideLight";
+import type { KeyActionInfo } from "../bindings/KeyActionInfo";
 import type { LightChange } from "../bindings/LightChange";
 import type { StopReason } from "../bindings/StopReason";
 import type { UnlockStep } from "../bindings/UnlockStep";
@@ -42,6 +43,8 @@ const state = {
   forGood: false,
   /** `&elsewhere`: another program painted some keys. */
   elsewhere: q.has("elsewhere"),
+  /** `&unseen`: the macro was sent off Page Down, and nobody saw it gone. */
+  macroUnseen: q.has("unseen"),
   /** What stays changed while it is locked. */
   stays: undefined as UnlockStep[] | undefined,
   old: (q.has("noted") ? { effect: own, exact: kind === "max", change: "same" } : null) as GuideLight | null,
@@ -56,6 +59,18 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const done = (more: Partial<GuideAnswer> = {}): GuideAnswer => ({ state: "done", ...more });
 const notNow: GuideAnswer = { state: "not-now" };
 const shows = (effect: EffectRequest, change: LightChange = "same", exact = true): GuideLight => ({ effect, exact, change });
+
+const tell = () => (window as unknown as { __ksMockPlug: (what: null) => void }).__ksMockPlug(null);
+/** `&job=home` and `&job=mute`: Page Down has another job in Keymotion. */
+const pageDown: KeyActionInfo | undefined =
+  q.get("job") === "home" ? { kind: "key", modifiers: 0, code: 0x4a } : q.get("job") === "mute" ? { kind: "media", usage: 0xe2 } : undefined;
+
+/** Another program painted some keys, or they were cleared: the keyboard's
+ *  next state says so. */
+function elsewhere(painted: boolean) {
+  state.elsewhere = painted;
+  tell();
+}
 
 /** The cable came out: what was changed is put back by the backend once the
  *  keyboard is there again. */
@@ -152,30 +167,37 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
     case "light-other":
       return show({ ...old!, mode: old!.mode + 1 });
     case "colors-off":
-      state.elsewhere = false;
-      (window as unknown as { __ksMockPlug: (what: null) => void }).__ksMockPlug(null);
+      elsewhere(false);
       return done();
     case "light-back":
       return back();
     case "paint-back":
-      return q.has("esc") ? { ...back(), escStays: true } : back();
+      if (!q.has("esc")) return back();
+      elsewhere(true);
+      return { ...back(), escStays: true };
     case "paint-esc":
       state.changed.add("light");
       return done();
     case "key-change":
       state.changed.add("key");
       return done();
-    case "key-back":
     case "key-anew":
+      return done({ pageDown });
+    case "key-back":
       state.changed.delete("key");
       return done();
     case "macro-put":
       state.changed.add("macro");
-      return done();
+      state.macroUnseen = kind !== "v2";
+      tell();
+      return done({ pageDown });
     case "macro-back":
       state.changed.delete("macro");
-      return done();
+      return done({ pageDown });
     case "macro-gone":
+      state.macroUnseen = false;
+      tell();
+      return done();
     case "light-same":
     case "compare":
     case "after-replug":

@@ -18,6 +18,7 @@ import type { EffectRequest } from "../bindings/EffectRequest";
 import type { GuideAction } from "../bindings/GuideAction";
 import type { GuideAnswer } from "../bindings/GuideAnswer";
 import type { GuideLight } from "../bindings/GuideLight";
+import type { KeyActionInfo } from "../bindings/KeyActionInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { UnlockStep } from "../bindings/UnlockStep";
 import { focusWhenFree } from "./focus";
@@ -42,6 +43,7 @@ import {
   undoOf,
   withKindStop,
   type KindButton,
+  type MacroOff,
   type KindProgress,
   type KindResult,
   type KindScreen,
@@ -89,6 +91,8 @@ interface KindStore {
    *  step: it starts over. `waits`: the same as `window`, and what it had
    *  changed couldn't go back yet. */
   interrupted: "cable" | "window" | "waits" | null;
+  /** What Page Down does by Keymotion's own record; `null`: it is itself. */
+  pageDown: KeyActionInfo | null;
   /** Something unexpected: nothing more is sent (`GuideState` "stopped"). */
   stopped: GuideAnswer | null;
   /** Nothing was sent, and why isn't known here (`GuideState` "not-now"). */
@@ -100,8 +104,9 @@ interface KindStore {
   /** What the guide says for a moment after it closes: finished, cut short
    *  between two steps or in the middle of one (`undone`), or without its
    *  keyboard. `later`: what it changed couldn't go back yet (`error` says
-   *  why), which the backend does by itself. */
-  closed: "done" | "cut" | "undone" | "later" | "away" | null;
+   *  why), which the backend does by itself. `macro`: nobody saw it come off
+   *  Page Down yet. */
+  closed: "done" | "cut" | "undone" | "later" | "away" | "macro" | null;
 }
 
 const NOTHING: KindShown = { pressed: 0, light: null, noted: null, replugged: false };
@@ -125,6 +130,7 @@ export const useKindGuide = create<KindStore>(() => ({
   error: null,
   attention: 0,
   closed: null,
+  pageDown: null,
 }));
 
 const get = useKindGuide.getState;
@@ -225,6 +231,8 @@ function heard(a: GuideAction, answer: GuideAnswer) {
     const { unread } = answer;
     if (unread) updateKind((p) => ({ ...p, unread }));
   }
+  if (a.do === "macro-put" || a.do === "macro-back" || a.do === "key-anew") set({ pageDown: answer.pageDown ?? null });
+  if (a.do === "macro-put") updateKind((p) => ({ ...p, macroOff: undefined }));
   const light = answer.light ?? null;
   if (!light) return;
   // The light to go back to; the others are the guide's own.
@@ -273,6 +281,17 @@ export async function undoKind(step: KindWay): Promise<boolean> {
   const p = currentKind(get());
   const action = p && undoOf(step, p.manner);
   return !!action && (await ask(only([action]))) !== null;
+}
+
+/** The guide's macro was sent off Page Down, and nobody has seen it gone. */
+export const macroUnseen = (key: string | null) => useApp.getState().keyboards.some((k) => k.trial?.key === key && !!k.macroUnseen);
+
+/** How it came off, or didn't, as its owner saw it. Only the first command
+ *  counts, as the app's pages send no other. */
+export async function sawMacro(how: MacroOff): Promise<void> {
+  updateKind((p) => ({ ...p, macroOff: how }));
+  if (how !== "stayed") await ask([{ do: "macro-gone" }]);
+  if (how !== "first") await answerKind("macros", "failed");
 }
 
 /** The macro is still on its key: Page Down's own code once more, or, if that
@@ -394,7 +413,7 @@ export async function showKind(to: KindScreen): Promise<void> {
   if (key && here && changed() && !(await endKind(key))) return;
   turn++;
   const p = currentKind(get());
-  const light = !!p && asksForLight(p, to, get().told === key);
+  const light = !!p && !(to === "macros" && macroUnseen(key)) && asksForLight(p, to, get().told === key);
   set((s) => ({
     shown: { ...NOTHING, light: light ? null : s.shown.light, noted: s.shown.noted },
     answer: null,
@@ -457,8 +476,10 @@ export function openKindGuide(kb: KeyboardInfo, way?: UnlockStep) {
   const { key } = kb.trial;
   const stopped = get().key === key ? get().stopped : null;
   turn++;
-  const at = opensAt(p, way);
-  const light = asksForLight(p, at, get().told === key);
+  // First of all whether its macro is off Page Down again.
+  const unseen = p.accepted && p.steps.includes("macros") && macroUnseen(key);
+  const at = unseen ? "macros" : opensAt(p, way);
+  const light = !unseen && asksForLight(p, at, get().told === key);
   keep(key, { ...p, at: light ? "light" : at });
   set({ open: true, key, here: true, asked: false, shown: NOTHING, answer: null, now: null, nowBy: null, resume: light ? at : null, busy: null, interrupted: null, stopped, notNow: false, error: null, closed: null });
 }
@@ -473,7 +494,7 @@ export async function closeKindGuide(cut: boolean): Promise<void> {
   if (!undone && get().stopped) return;
   turn++;
   // After a stop nothing is sent any more: nothing to say about it.
-  const closed = stopped ? null : !cut ? "done" : !here ? "away" : !undone ? "later" : inStep ? "undone" : "cut";
+  const closed = stopped ? null : undone && here && macroUnseen(key) ? "macro" : !cut ? "done" : !here ? "away" : !undone ? "later" : inStep ? "undone" : "cut";
   set({ open: false, busy: null, closed });
   focusWhenFree(opener);
   opener = null;
@@ -542,7 +563,7 @@ export function useKindGuideFollow() {
     const p = currentKind(before);
     if (!p) return;
     if (p.at !== "cable") {
-      if (asksForLight(p, p.at, before.told === before.key)) void showKind(p.at);
+      if (!(p.at === "macros" && macroUnseen(before.key)) && asksForLight(p, p.at, before.told === before.key)) void showKind(p.at);
       return;
     }
     void ask(only(afterCable(p.manner))).then((a) => {

@@ -26,6 +26,7 @@ import { GUIDE_WIDTH } from "../lib/aaGuide";
 import { errorMessage, inlineError, unplacedError } from "../lib/errors";
 import { effectName } from "../lib/effects";
 import { useFocusOnMount } from "../lib/focus";
+import { codeFromHid } from "../lib/hidCodes";
 import { listOf, modelTitle, useT, type MessageKey } from "../lib/i18n";
 import { getDiagnostics, guideLights, openMakersPage } from "../lib/ipc";
 import {
@@ -42,6 +43,7 @@ import {
   nextKind,
   openKindGuide,
   ownChange,
+  sawMacro,
   pickLight,
   pressKind,
   progressOf,
@@ -118,7 +120,7 @@ const STOP: Partial<Record<string, MessageKey>> = {
 const LACKS: Partial<Record<KindScreen, MessageKey>> = { perKey: "kg.paint.painted", keymap: "kg.notNow.key", macros: "kg.notNow.macro" };
 
 const INTERRUPTED = { cable: "kg.interrupted", window: "kg.interrupted.window", waits: "kg.interrupted.waits" } as const;
-const CLOSED = { done: "kg.closed.done", cut: "kg.closed.cut", undone: "kg.closed.undone", later: "kg.closed.later", away: "kg.closed.away" } as const;
+const CLOSED = { done: "kg.closed.done", cut: "kg.closed.cut", undone: "kg.closed.undone", later: "kg.closed.later", away: "kg.closed.away", macro: "kg.closed.macro" } as const;
 
 // ------------------------------------------------------ outside the guide
 
@@ -255,6 +257,11 @@ export function KindEntry({ kb }: { kb: KeyboardInfo }) {
             {t(k, { n: (kb.putBackProfile ?? 0) + 1 })}
           </span>
         ))}
+        {kb.macroUnseen && !kb.putBackWaits?.includes("macros") && (
+          <span className="max-w-[70ch] text-[13px] text-ink" data-guide-waits="macro-unseen">
+            {t("kg.macro.later", { step: t("guide.s.macros.title") })}
+          </span>
+        )}
       </div>
       <button type="button" className="btn-secondary" onClick={() => openKindGuide(kb)} data-guide-open>
         <FlaskConical size={14} aria-hidden />
@@ -328,6 +335,16 @@ function Title({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
+/** The guide's macro may still be on Page Down. */
+function MacroLater() {
+  const t = useT();
+  return (
+    <Hint warn icon={TriangleAlert} data="macro-later">
+      {t("kg.macro.later", { step: t("guide.s.macros.title") })}
+    </Hint>
+  );
+}
+
 function Ok({ children, data }: { children: ReactNode; data: string }) {
   return (
     <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" role="status" data-kind-ok={data}>
@@ -394,6 +411,8 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
   const others = useApp((s) => s.keyboards.some((k) => k.connection === "usb"));
   const error = useKindGuide((s) => s.error);
   const asked = useKindGuide((s) => s.asked);
+  const key = useKindGuide((s) => s.key);
+  const unseen = useApp((s) => s.keyboards.some((k) => k.trial?.key === key && !!k.macroUnseen));
   const at = p.at;
   const first = at === "read";
   const last = screenAfter(p) === "done";
@@ -408,7 +427,8 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
           <Waiting data="cable">{t(others ? "kg.cable.others" : "kg.cable.out")}</Waiting>
         ) : (
           <>
-            {interrupted && <Hint data={`interrupted-${interrupted}`}>{t(INTERRUPTED[interrupted])}</Hint>}
+            {interrupted && !(unseen && at === "macros") && <Hint data={`interrupted-${interrupted}`}>{t(INTERRUPTED[interrupted])}</Hint>}
+            {unseen && at !== "macros" && <MacroLater />}
             {first ? <Read p={p} /> : isWay(at) ? <Way p={p} way={at} /> : at === "ask" ? <AskStep /> : at === "light" ? <LightStep /> : at === "backup" ? <BackupStep p={p} /> : <CableStep p={p} />}
             {notNow && (
               <Hint warn icon={TriangleAlert} data="not-now">
@@ -795,11 +815,14 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
   // Whether the macro came off again, where the keyboard can't be asked.
   const [off, setOff] = useState<MacroOffState>(null);
   useEffect(() => {
-    if (pressed !== 0) return;
-    setCame(null);
-    setOff(null);
+    if (pressed === 0) setCame(null);
+    if (pressed < 2) setOff(null);
   }, [pressed]);
   const apart = asksApart(way, p);
+  // Left in the middle, or the app closed: first whether it is off again.
+  const unseen = useApp((s) => s.keyboards.some((k) => k.trial?.key === key && !!k.macroUnseen));
+  const resumed = apart && pressed === 0 && (unseen || off !== null);
+  const unseenFirst = resumed && unseen;
   const escStays = useKindGuide((s) => s.answer?.escStays === true);
   const typed = way === "keymap" || way === "macros";
   const reads = p.manner === "reads";
@@ -824,7 +847,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
       : ({ live: "kg.live.body", perKey: reads ? "kg.paint.body.reads" : "kg.paint.body", keymap: "kg.key.body", macros: apart ? "kg.macro.body.key" : "kg.macro.body" } as const)[way];
   return (
     <>
-      <p className={BODY}>{t(body)}</p>
+      {!unseenFirst && <p className={BODY}>{t(body)}</p>}
       {way === "effect" && <PaintedGoes />}
       {/* Before its button is pressed: what the guide can't bring back. */}
       {way === "perKey" && unreadOf(p, "colors") && (
@@ -839,12 +862,12 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
           {t("kg.paint.warn")}
         </Hint>
       )}
-      {(way === "keymap" || apart) && unreadOf(p, "keys") && (
+      {(way === "keymap" || (apart && !unseenFirst)) && unreadOf(p, "keys") && (
         <Hint warn icon={TriangleAlert} data="lost">
           {t(apart ? "kg.macro.lost" : "kg.key.lost")}
         </Hint>
       )}
-      {apart && (
+      {apart && !unseenFirst && (
         <>
           <Hint warn icon={TriangleAlert} data="macro-risk">
             {t("kg.macro.risk")}
@@ -855,28 +878,31 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
           </label>
         </>
       )}
-      {way === "perKey" && <PaintedElsewhere there={elsewhere} />}
-      <ol className="mt-3.5 flex flex-col gap-2">
-        {labels.map((label, i) => (
-          <li key={label} className="flex items-center gap-2">
-            {labels.length > 1 && (
-              <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] ${pressed > i ? "bg-ok/15 text-ok" : "bg-[var(--line)] text-ink-2"}`} aria-hidden>
-                {pressed > i ? <Check size={12} strokeWidth={3} /> : i + 1}
-              </span>
-            )}
-            <button
-              type="button"
-              className={`btn-sm ${pressed === i && !(way === "perKey" && i === 0 && paintedBefore(p)) ? "btn-primary" : "btn-secondary"}`}
-              disabled={busy !== null || pressed !== i || (apart && !p.agreed) || (way === "perKey" && pressed === 0 && elsewhere)}
-              onClick={() => void pressKind()}
-              data-kind-press={i}
-            >
-              {busy !== null && pressed === i && <Loader2 size={13} className="animate-spin" aria-hidden />}
-              {t(label)}
-            </button>
-          </li>
-        ))}
-      </ol>
+      {way === "perKey" && <PaintedElsewhere there={elsewhere} before={pressed === 0} />}
+      {resumed && <MacroOff resumed came={false} off={off} setOff={setOff} />}
+      {!unseenFirst && (
+        <ol className="mt-3.5 flex flex-col gap-2">
+          {labels.map((label, i) => (
+            <li key={label} className="flex items-center gap-2">
+              {labels.length > 1 && (
+                <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] ${pressed > i ? "bg-ok/15 text-ok" : "bg-[var(--line)] text-ink-2"}`} aria-hidden>
+                  {pressed > i ? <Check size={12} strokeWidth={3} /> : i + 1}
+                </span>
+              )}
+              <button
+                type="button"
+                className={`btn-sm ${pressed === i && !(way === "perKey" && i === 0 && paintedBefore(p)) ? "btn-primary" : "btn-secondary"}`}
+                disabled={busy !== null || pressed !== i || (apart && !p.agreed) || (way === "perKey" && pressed === 0 && elsewhere)}
+                onClick={() => void pressKind()}
+                data-kind-press={i}
+              >
+                {busy !== null && pressed === i && <Loader2 size={13} className="animate-spin" aria-hidden />}
+                {t(label)}
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
       {busy === "live-show" && (
         <div className="flex items-center gap-3">
           <Waiting data="show">{t("kg.live.running")}</Waiting>
@@ -894,7 +920,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
       {way === "effect" && turns.yellow && <Hint data="yellow">{t("kg.effect.yellow")}</Hint>}
       {all && way === "effect" && reads && <Ok data="read-back">{t("kg.effect.readBack")}</Ok>}
       {all && way === "live" && <Ok data="live">{t("kg.live.done")}</Ok>}
-      {all && way === "perKey" && (escStays ? <Hint data="esc-stays">{t("kg.paint.escStays")}</Hint> : <Ok data="paint">{t("kg.paint.done")}</Ok>)}
+      {all && way === "perKey" && (escStays ? <Hint data="esc-stays">{t(elsewhere ? "kg.paint.escStays.here" : "kg.paint.escStays", { button: t("light.painted.remove") })}</Hint> : <Ok data="paint">{t("kg.paint.done")}</Ok>)}
       {/* What the key did was to arrive here; without that there is nothing to
           have worked. */}
       {all && typed && came !== "new" && (
@@ -910,7 +936,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
 /** Keys another program painted are in the way of the step (the backend paints
  *  over none of them): its owner can have them taken off, and is asked twice,
  *  as on the Lighting page. */
-function PaintedElsewhere({ there }: { there: boolean }) {
+function PaintedElsewhere({ there, before }: { there: boolean; before: boolean }) {
   const t = useT();
   const busy = useKindGuide((s) => s.busy !== null);
   const [asked, setAsked] = useState(false);
@@ -918,7 +944,7 @@ function PaintedElsewhere({ there }: { there: boolean }) {
   if (!there) return cleared ? <Ok data="cleared">{t("kg.paint.cleared")}</Ok> : null;
   return (
     <div className="mt-2.5 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" data-kind-painted>
-      <p>{t(asked ? "light.painted.ask" : "kg.paint.elsewhere")}</p>
+      {(asked || before) && <p>{t(asked ? "light.painted.ask" : "kg.paint.elsewhere")}</p>}
       {asked ? (
         <div className="flex gap-2">
           <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => void clearKeyColors().then(setCleared)} data-kind-painted-yes>
@@ -1012,69 +1038,96 @@ function MacroCame({ back, came, setCame }: { back: boolean; came: "new" | "old"
   );
 }
 
-type MacroOffState = "gone" | "gone-other" | "still" | "other" | "stuck" | null;
+type MacroOffState = "gone" | "gone-second" | "gone-other" | "still" | "other" | "stuck" | null;
+const MACRO_GONE = { gone: "kg.macro.gone", "gone-second": "kg.macro.gone.second", "gone-other": "kg.macro.gone.closed" } as const;
+/** By what its owner saw: the macro's keys, or something else. */
+const MACRO_LEFT = {
+  still: ["kg.macro.still", "kg.macro.still.odd"],
+  other: ["kg.macro.still.other", "kg.macro.other.odd"],
+  stuck: ["kg.macro.stuck", "kg.macro.stuck.odd"],
+} as const;
 
 /** Page Down pressed once more, after the macro was taken off: it says so
  *  itself, or types the nine keys again. Then its own code goes out once more,
  *  after that another key's and its own; if that doesn't help either, only
- *  AJAZZ's page is left. The app's pages take macros off the first way alone,
- *  so macros stay closed where that wasn't enough. */
-function MacroOff({ came, off, setOff }: { came: boolean; off: MacroOffState; setOff: (o: MacroOffState) => void }) {
+ *  AJAZZ's page is left. The app's pages take macros off with the first command
+ *  alone, so macros stay closed where that wasn't enough. `resumed`: the step
+ *  was left before anybody looked. */
+function MacroOff({ came, off, setOff, resumed }: { came: boolean; off: MacroOffState; setOff: (o: MacroOffState) => void; resumed?: boolean }) {
   const t = useT();
   const busy = useKindGuide((s) => s.busy);
   const key = useKindGuide((s) => s.key);
   const kb = useApp((s) => s.keyboards.find((k) => k.trial?.key === key));
+  // A job given to it in Keymotion: that one comes back. Only a single key
+  // can be told here.
+  const job = useKindGuide((s) => s.pageDown);
+  const own = !job ? "PageDown" : job.kind === "key" && !job.modifiers ? codeFromHid(job.code) : undefined;
   const keys = useRef<string[]>([]);
   const manual = keysInManual(key);
   const tries = useRef(0);
+  const [odd, setOdd] = useState(false);
+  const gone = () => {
+    const n = Math.min(tries.current, 2);
+    setOff((["gone", "gone-second", "gone-other"] as const)[n]!);
+    void sawMacro((["first", "second", "other"] as const)[n]!);
+  };
+  const left = (by: "macro" | "odd") => {
+    const now = (["still", "other", "stuck"] as const)[Math.min(tries.current, 2)]!;
+    setOdd(by === "odd");
+    setOff(now);
+    if (now === "stuck") void sawMacro("stayed");
+  };
   const arrived = (code: string) => {
-    if (code === "PageDown") {
-      const other = tries.current === 2;
-      setOff(other ? "gone-other" : "gone");
-      if (other) void answerKind("macros", "failed");
-      return;
-    }
+    if (code === own) return gone();
     const now = macroKeys(keys.current, code);
     keys.current = now.all ? [] : now.keys;
-    if (!now.all) return;
-    const left = (["still", "other", "stuck"] as const)[Math.min(tries.current, 2)]!;
-    setOff(left);
-    if (left === "stuck") void answerKind("macros", "failed");
+    if (now.all) left("macro");
   };
   const remove = async () => {
     if (!(await takeMacroOff(off === "other"))) return;
     tries.current++;
     setOff(null);
   };
+  const isGone = off === "gone" || off === "gone-second" || off === "gone-other";
   return (
     <>
-      <Ok data="macro">{t(came ? "kg.macro.sent" : "kg.macro.sent.unseen")}</Ok>
+      {(!resumed || !isGone) && <Ok data="macro">{t(resumed ? "kg.macro.resumed" : came ? "kg.macro.sent" : "kg.macro.sent.unseen")}</Ok>}
       {off === "gone" ? (
-        <Ok data="macro-gone">{t("kg.macro.gone")}</Ok>
-      ) : off === "gone-other" ? (
-        <Hint data="macro-gone-other">{t("kg.macro.gone.closed")}</Hint>
+        <Ok data="macro-gone">{t(job ? "kg.macro.gone.job" : "kg.macro.gone")}</Ok>
+      ) : isGone ? (
+        <Hint data={`macro-${off}`}>{t(MACRO_GONE[off])}</Hint>
       ) : (
         <div className="mt-2.5 flex flex-col items-start gap-2 rounded-lg bg-signal/10 p-3 text-[13px]" data-kind-off={off ?? "ask"}>
-          {off && <p>{t(off === "stuck" ? "kg.macro.stuck" : off === "other" ? "kg.macro.still.other" : "kg.macro.still")}</p>}
+          {off && <p>{t(MACRO_LEFT[off][odd ? 1 : 0])}</p>}
           {off === "stuck" && kb && <MakersPage kb={kb} />}
           {off === "stuck" && manual && <p>{t("kg.read.last")}</p>}
           {off && off !== "stuck" && (
             <button type="button" className="btn-secondary btn-sm" disabled={busy !== null} onClick={() => void remove()} data-kind-remove>
-              {t(off === "other" ? "kg.macro.other" : "kg.macro.back")}
+              {t(off === "other" ? "kg.macro.other" : odd ? "kg.macro.resend" : "kg.macro.back")}
             </button>
           )}
           {!off && (
-            <label className="flex flex-col gap-2 self-stretch">
-              {t("kg.macro.check")}
-              <input
-                className="h-9 rounded-md border border-line bg-bg-raise px-2.5 text-[13px]"
-                aria-label={t("kg.macro.box")}
-                autoComplete="off"
-                spellCheck={false}
-                onKeyDown={(e) => !e.repeat && arrived(e.code)}
-                data-kind-box
-              />
-            </label>
+            <>
+              <label className="flex flex-col gap-2 self-stretch">
+                {t(job ? "kg.macro.check.job" : "kg.macro.check")}
+                <input
+                  className="h-9 rounded-md border border-line bg-bg-raise px-2.5 text-[13px]"
+                  aria-label={t("kg.macro.box")}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onKeyDown={(e) => !e.repeat && arrived(e.code)}
+                  data-kind-box
+                />
+              </label>
+              {job && (
+                <button type="button" className="btn-secondary btn-sm" disabled={busy !== null} onClick={gone} data-kind-job>
+                  {t("kg.macro.job")}
+                </button>
+              )}
+              <button type="button" className="btn-subtle btn-sm !h-auto min-h-7 text-left !whitespace-normal" disabled={busy !== null} onClick={() => left("odd")} data-kind-odd>
+                {t("kg.macro.odd")}
+              </button>
+            </>
           )}
         </div>
       )}
@@ -1217,7 +1270,7 @@ function Stopped({ p, stop }: { p: KindProgress; stop: GuideAnswer }) {
         {own && key && (
           <div className="mt-3 flex flex-col gap-2 rounded-lg bg-signal/10 p-3 text-[13px]" data-kind-own>
             <p>{t("kg.own.body")}</p>
-            <button type="button" className="btn-secondary btn-sm self-start" disabled={asking} onClick={() => void ownChange(key)} data-kind-own-change>
+            <button type="button" className="btn-secondary btn-sm !h-auto min-h-7 !py-1 self-start text-left !whitespace-normal" disabled={asking} onClick={() => void ownChange(key)} data-kind-own-change>
               {asking && <Loader2 size={14} className="animate-spin" aria-hidden />}
               {t("kg.own.button")}
             </button>
@@ -1241,7 +1294,7 @@ function Stopped({ p, stop }: { p: KindProgress; stop: GuideAnswer }) {
           )}
           <li>{t("kg.stop.light", { keys: light })}</li>
           {keys && !forGood && <li>{t("kg.stop.key")}</li>}
-          {!forGood && <li>{t("kg.stop.again")}</li>}
+          {!forGood && <li data-kind-again={why}>{why === "magnetic-differs" ? t("kg.stop.backup", { step: t("kg.backup.title") }) : t("kg.stop.again")}</li>}
           {!forGood && kb?.trial?.open.includes("restore") && <li data-kind-restore>{t("kg.stop.restore")}</li>}
           <li>{t("kg.stop.send")}</li>
         </ul>
@@ -1304,6 +1357,7 @@ function Done({ p }: { p: KindProgress }) {
         </div>
         {p.manner === "colors" && opened.includes("live") && <Hint>{t("kg.done.brief")}</Hint>}
         {p.manner === "reads" && <Hint>{t("kg.done.live")}</Hint>}
+        {kb?.macroUnseen && <MacroLater />}
         {kb?.trial?.open.includes("restore") && (
           <Hint icon={LifeBuoy} data="restore">
             {t("kg.done.restore")}
@@ -1333,7 +1387,7 @@ function ClosedNote() {
   const why = closed === "later" ? errorMessage(error, t) : "";
   useEffect(() => {
     if (!closed) return;
-    const id = window.setTimeout(() => useKindGuide.setState({ closed: null }), closed === "later" ? 20_000 : 9000);
+    const id = window.setTimeout(() => useKindGuide.setState({ closed: null }), closed === "later" || closed === "macro" ? 20_000 : 9000);
     return () => window.clearTimeout(id);
   }, [closed]);
   return (

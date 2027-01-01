@@ -230,6 +230,13 @@ test("a macro that goes onto its key is accepted by itself, as the last step", (
   const kept = { ...p, accepted: true, agreed: true };
   assert.equal(parseKinds({ a: kept }).a.agreed, true);
   assert.equal("agreed" in parseKinds({ a: p }).a, false);
+  // The results say how the macro came off, or that nobody looked.
+  const put = { ...kept, pressed: { macros: 1 } };
+  const line = (q) => kindText(q, [], "").split("\n").find((l) => l.startsWith("Macro on Page Down"));
+  assert.equal(line(kept), undefined);
+  assert.equal(line(put), "Macro on Page Down: nobody saw whether it is gone.");
+  assert.equal(line({ ...put, macroOff: "second" }), "Macro on Page Down: gone after the second command only.");
+  assert.equal(parseKinds({ a: { ...put, macroOff: "second" } }).a.macroOff, "second");
   // A version that has the step asks whoever accepted the risks without it.
   const before = { ...freshKind(KINDS.colors), accepted: true, at: "done" };
   assert.equal(followKind(before, board("shinetek-ff02", [...LIT, "macros"])).accepted, false);
