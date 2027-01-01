@@ -16,7 +16,7 @@ family = "sonix-ff13"
 usb = [0x0C45, 0x8009]
 firmware = 0x0106
 owner = "project"
-works = ["effect", "live", "per-key", "keymap", "macros", "screen", "clock"]
+works = ["effect", "live", "per-key", "keymap", "macros", "screen", "clock", "settings"]
 
 # Test guide results, 2026-12-17.
 [[proof]]
