@@ -107,8 +107,8 @@ interface GuideStore {
   backupFile: string | null;
   /** The guide's try of the keyboard's own settings: the sleep time it set,
    *  in minutes, or `null` for the key response. Kept while the keyboard is
-   *  off the cable, where the sleep time shows. */
-  settingsTry: { minutes: number | null } | null;
+   *  off the cable, where the sleep time shows. `key`: whose they are. */
+  settingsTry: { key: string; minutes: number | null } | null;
 }
 
 export const useGuide = create<GuideStore>(() => ({
@@ -186,16 +186,23 @@ function trialKey(): string | null {
 /** The trial key of the keyboard the answers are about, while it is off the
  *  cable for its sleep time to be seen. */
 function keyOffTheCable(): string | null {
-  const p = useGuide.getState().progress.keyboard;
-  return useGuide.getState().settingsTry && p ? `${p.modelId}@${p.firmware}` : null;
+  return settingsTryOf(useGuide.getState()) ? followed(useGuide.getState()) : null;
 }
+
+/** The trial key of the keyboard the guide follows. */
+const followed = ({ progress: { keyboard: p } }: GuideStore) => (p ? `${p.modelId}@${p.firmware}` : null);
+
+/** The try of its own settings, when it is of the keyboard the guide
+ *  follows (and not of one that was on the cable before it). */
+export const settingsTryOf = (s: GuideStore) => (s.settingsTry && s.settingsTry.key === followed(s) ? s.settingsTry : null);
 
 /** Try the keyboard's own settings: the backend puts aside what was last
  *  saved and writes a value the user can tell, `minutes` of sleep or the
  *  slowest key response. It goes back when the step is answered or left. */
 export async function trySettings(minutes: number | null): Promise<void> {
+  const key = trialKey();
   await tryKeyboardSettings();
-  useGuide.setState({ settingsTry: { minutes } });
+  useGuide.setState({ settingsTry: key ? { key, minutes } : null });
 }
 
 /** `step`'s answer. A step that opens a way of writing also tells the

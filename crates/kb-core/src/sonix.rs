@@ -450,11 +450,7 @@ impl<P: FeaturePort> SonixFf13<P> {
     /// an end without a sum is no success: nothing else tells. `going` is
     /// called right before the page goes; until then the keyboard holds what
     /// it held.
-    pub fn write_settings(
-        &mut self,
-        settings: &proto::settings::KeyboardSettings,
-        going: impl FnOnce(),
-    ) -> Result<()> {
+    pub fn write_settings(&mut self, settings: &proto::settings::KeyboardSettings, going: impl FnOnce()) -> Result<()> {
         let data = proto::settings::settings_data(settings)?;
         self.begin()?;
         self.acked(Op::Settings, 1, 1)?;

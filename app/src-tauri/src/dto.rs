@@ -336,6 +336,21 @@ pub struct SettingsOffer {
     /// [`SleepTime`] in its order; the first, 0, is never. Empty: no sleep
     /// time is offered.
     pub sleep: Vec<u8>,
+    /// What its maker's program starts with: what the guide leaves on a
+    /// keyboard nobody saved anything on from here.
+    pub usual: OwnSettings,
+}
+
+/// Sleep time and key response time, in the keyboard's own terms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OwnSettings {
+    /// Minutes without a key press before it sleeps; 0: never, or no sleep
+    /// time to speak of.
+    pub sleep: u8,
+    /// 1–5; 1 is the quickest.
+    pub response_level: u8,
 }
 
 impl SettingsOffer {
@@ -344,7 +359,12 @@ impl SettingsOffer {
     fn of(model: &Model, mode: &kb_devices::ModeSpec) -> Option<Self> {
         let cable = mode.kind == ConnectionKind::Usb;
         let spec = if cable { mode.settings } else { model.modes.iter().find_map(|m| m.settings) }?;
-        Some(Self { sleep: spec.sleep.map(|[a, b, c]| vec![0, a, b, c]).unwrap_or_default() })
+        let sleep = spec.sleep.map(|[a, b, c]| vec![0, a, b, c]).unwrap_or_default();
+        let usual = OwnSettings {
+            sleep: sleep.get(usize::from(spec.sleep_default)).copied().unwrap_or(0),
+            response_level: KeyboardSettings::default_of(&spec).response_level,
+        };
+        Some(Self { sleep, usual })
     }
 }
 

@@ -2171,7 +2171,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         topKey: query.has("unread") ? undefined : 0xff,
         topMedia: query.has("unread") ? undefined : 0x33c,
         // `&nosleep`: one whose maker's program has no sleep time.
-        settings: { sleep: query.has("nosleep") ? [] : [0, 1, 5, 30] },
+        settings: query.has("nosleep") ? { sleep: [], usual: { sleep: 0, responseLevel: 2 } } : { sleep: [0, 1, 5, 30], usual: { sleep: 5, responseLevel: 2 } },
         battery: null,
         geometry: query.has("nofrow") ? withoutTopRow(f75Geometry as GeometryInfo) : (f75Geometry as GeometryInfo),
         featureStates: [],
@@ -2239,7 +2239,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         : usb || dongle
           ? null
           : { percent: mockBattery(), readAtMs: Date.now() - (away ? 12 * 60_000 : 40_000) },
-      settings: { sleep: [0, 1, 5, 30] },
+      settings: { sleep: [0, 1, 5, 30], usual: { sleep: 5, responseLevel: 2 } },
       geometry: ak980Geometry as GeometryInfo,
       featureStates: [],
     },

@@ -49,6 +49,7 @@ import {
   restoreFromGuide,
   saveGuideBackup,
   showStep,
+  settingsTryOf,
   trySettings,
   useGuide,
   useGuideInvite,
@@ -595,7 +596,7 @@ function KeyTry() {
 function SettingsStep({ answered }: { answered: boolean }) {
   const t = useT();
   const kb = useActiveKeyboard();
-  const tried = useGuide((s) => s.settingsTry);
+  const tried = useGuide(settingsTryOf);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<InlineError | null>(null);
   const [record, setRecord] = useState<KeyboardSettingsState | null>(null);
@@ -634,8 +635,13 @@ function SettingsStep({ answered }: { answered: boolean }) {
     }
   };
   const p = "mt-1.5 text-[13.5px] leading-relaxed text-ink-2";
+  const waiting = state === "waiting" && (
+    <p className="mt-2.5 text-[13px] text-warn" role="status" data-guide-settings-waiting>
+      {t("kbset.waiting")}
+    </p>
+  );
   // Written, and nothing put back yet: what to look for.
-  if (tried && (!onCable || state === "set")) {
+  if (tried && (!onCable || state === "set" || state === "waiting")) {
     const asked = tried.minutes === null ? "guide.s.response.confirmed" : tried.minutes === 2 ? "guide.s.sleep.body.2" : "guide.s.sleep.body";
     return (
       <>
@@ -647,16 +653,17 @@ function SettingsStep({ answered }: { answered: boolean }) {
             {t("guide.s.settings.cable")}
           </p>
         )}
+        {waiting}
       </>
     );
   }
-  const now = record?.settings;
-  const index = now ? (["never", "1min", "5min", "30min"] as const).indexOf(now.sleep) : -1;
-  const usual = { min: t(sleepLabel(sleep[index] ?? 0)), level: now?.responseLevel ?? 2 };
-  const unknown = record?.source === "default";
+  const makers = kb?.settings?.usual;
+  const usual = { min: t(sleepLabel(makers?.sleep ?? 0)), level: makers?.responseLevel ?? 2 };
+  // A record from a backup file says nothing about this keyboard.
+  const unknown = record !== null && record.source !== "written";
   return (
     <>
-      {over && answered && now && (
+      {over && answered && (
         <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" role="status" data-guide-settings={state}>
           <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />
           <span>
@@ -670,11 +677,13 @@ function SettingsStep({ answered }: { answered: boolean }) {
         <>
           <p className={p} data-guide-settings-before>
             {t(minutes === null ? "guide.s.settings.before.response" : "guide.s.settings.before.sleep", { min: value, level })}
-            {unknown && ` ${t(sleep.length ? "guide.s.settings.unknown" : "guide.s.settings.unknown.response", usual)}`}
+            {record && ` ${unknown ? t(sleep.length ? "guide.s.settings.unknown" : "guide.s.settings.unknown.response", usual) : t("guide.s.settings.known")}`}
           </p>
           <p className={p} data-guide-settings-together>
             {t(sleep.length ? "kbset.together" : "kbset.together.response")}
           </p>
+          {sleep.length > 0 && <p className={p}>{t("guide.s.settings.same")}</p>}
+          {waiting}
         </>
       )}
       {onCable && (
@@ -712,7 +721,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   const prepare = step === "prepare";
   const own = step === "settings";
   // Nothing can have worked before it was tried.
-  const tried = useGuide((s) => s.settingsTry) !== null || result !== null;
+  const tried = useGuide(settingsTryOf) !== null || result !== null;
   const backups = !!kb?.facts.backups;
   // Small keyboards have no Esc or F12 to try things on.
   const key = guideKey(step, kb?.geometry?.keys);

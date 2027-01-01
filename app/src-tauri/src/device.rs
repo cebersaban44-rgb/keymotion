@@ -4943,6 +4943,38 @@ mod tests {
             assert_eq!(saved.settings.sleep, SleepTime::FiveMinutes);
         }
 
+        /// Nothing is put aside for a page that never went, nor "worked"
+        /// taken for a keyboard nothing was tried on; and a record from a
+        /// backup file, which can be edited, is no word of this keyboard's.
+        #[test]
+        fn settings_that_were_never_sent_leave_nothing_behind() {
+            let dir = TempDir::new("actor-own-settings-busy");
+            let (mut a, sim) = ff13_actor(&dir.0);
+            let key = info(&a).trial.unwrap().key;
+            a.handle(Request::ConfirmFirmware("1.10".into()));
+            a.trial_try(key.clone(), Some(SETTINGS)).unwrap();
+            let worked = crate::trial::StepAnswer::Worked;
+            assert!(a.trial_answer(&key, SETTINGS, worked).is_err());
+            assert!(!a.trials.keyboards.get(&key).is_some_and(|t| t.unlocked.contains(&SETTINGS)));
+            sim.state().busy = true;
+            assert!(call(&mut a, |reply| Request::TrySettings { reply }).is_err());
+            assert!(a.settings_aside().is_none() && page(&sim).is_none());
+            sim.state().busy = false;
+
+            let s =
+                KeyboardSettings { lock_windows_key: true, response_level: 4, ..KeyboardSettings::driver_default() };
+            let mut record = KeyboardSettingsRecord::default();
+            record.models.insert("board-aks075".into(), StoredKeyboardSettings { settings: s, written_ms: Some(5) });
+            call(&mut a, |r| Request::ImportKeyboardSettings(record, r)).unwrap();
+            call(&mut a, |reply| Request::TrySettings { reply }).unwrap();
+            a.trial_answer(&key, SETTINGS, worked).unwrap();
+            a.run_settings_back(Instant::now());
+            assert_eq!(page(&sim), Some((2, 2)), "its maker's own, not the file's");
+            // Written by the user, a lock in it is left out all the same.
+            write_own(&mut a, s).unwrap();
+            assert_eq!(sim.state().settings.map(|p| (p[2], p[3], p[4], p[5], p[8])), Some((0, 0, 0, 0, 4)));
+        }
+
         /// The sleep time shows only over the radio: the cable is out while
         /// the user looks, and may be when they answer or close the app.
         #[test]
@@ -4988,6 +5020,11 @@ mod tests {
             assert_eq!(page(&sim), Some((1, 2)));
             a.enumerate();
             assert_eq!(info(&a).trial.unwrap().settings, Some(crate::dto::SettingsTry::Waiting));
+            // Not forgotten when another keyboard was on the cable for a
+            // while: this one being there is enough.
+            a.settings_back = None;
+            a.enumerate();
+            assert!(a.settings_back.is_some());
             drop(a);
 
             // Keymotion starts again with the keyboard on its cable.
