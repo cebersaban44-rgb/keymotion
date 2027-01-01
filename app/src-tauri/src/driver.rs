@@ -139,6 +139,13 @@ impl Error {
         }
     }
 
+    /// An "04 xx" keyboard echoed a whole save and took nothing of it: the
+    /// byte sum it answers with at the end is 0. So it is for some seconds
+    /// after a live frame (`kb_devices::Facts::rest_after_live`).
+    pub fn took_nothing(&self) -> bool {
+        matches!(self, Self::Ff13(kb_core::sonix::DriverError::Checksum { got: 0, .. }))
+    }
+
     /// Why the test guide stops at it (guide.rs); `None` when nothing went
     /// wrong with the keyboard, the app itself refused.
     pub fn stops(&self) -> Option<StopReason> {

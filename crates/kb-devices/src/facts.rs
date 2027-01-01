@@ -85,15 +85,19 @@ pub struct Facts {
     /// good (M5, 2026-12-12). "AA" stops one on every command.
     pub asks_about_held_keys: bool,
     /// How long after a live stream the keyboard must be left alone before
-    /// it shows its own effect and takes macros again. "04 xx" goes back only
+    /// it shows its own effect and takes keys and macros again. "04 xx" goes back only
     /// after a few seconds without any command, and a colour read (`04 F5`)
     /// counts as one: read four times a second, the last live frame stayed
     /// on the keys. Measured 2026-12-04 on firmware 1.06: back 4.2 to 5.2 s
     /// after the last frame when nothing was sent, still the last frame
-    /// after 23 s of reads. The macro session is the only one that does not
-    /// start with `04 18`, and in that state the keyboard takes no macro
-    /// pages (M4, 2026-12-12: the save failed with a byte sum of 0 while the
-    /// agent light streamed). "AA": not measured, no wait.
+    /// after 23 s of reads. In that state it echoes the pages of a macro save
+    /// and takes none of them: the byte sum at the end is 0 (M4, 2026-12-12;
+    /// measured 2026-12-13: 0 up to 3 s after the last frame, half the pages
+    /// at 4.5 s, all of them at 6 s; a colour read or the clock in between
+    /// doesn't end it). Keys get the same sum in an owner's report (121,
+    /// firmware 1.06, six of six), although their session starts with
+    /// `04 18` and the macros' doesn't. Of the settings page (`04 17`)
+    /// nothing is measured; it waits too. "AA": not measured, no wait.
     pub rest_after_live: Option<Duration>,
     /// It shows live frames at all. Else its light is an effect, and music,
     /// gauges, games and reminders don't show on its keys. SparkLink's would:

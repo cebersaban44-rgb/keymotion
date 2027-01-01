@@ -153,6 +153,8 @@ Tuş başına renk tablosu 9 pakettir (576 bayt): `idx` numaralı girdi `idx × 
 - Başlığı gönderilen bir kare mutlaka tamamlanmalıdır. Veri gelmezse klavye sonraki paketleri karenin verisi sayar; ardından gelen komutlar kaybolur ve bir sonraki geri okuma başarısız olur. Eksiksiz bir kare oturumu toparlar.
 - Yaklaşık her 100 kareden biri `FF` ile reddedilir; bir sonraki kare sorunsuz gider.
 - Canlı kareler kayıtlı ışık kapalıyken de görünür. Parlaklık düzeyi onlara uygulanmaz; bu yüzden uygulama onları yukarıdaki tabloyla ölçekler.
+- **Canlı durum.** Klavye son kareden sonra birkaç saniye daha canlı durumda kalır. Bu sürede gelen bir renk okuması onu orada tutar (2026-12-04'te ölçüldü); bu yüzden uygulama her komutun süreyi baştan başlattığını varsayar. Bu durumda klavye bir makro kaydının sayfalarını yankılar ama hiçbirini almaz: `04 02` toplamı 0'dır (2026-12-13'te 1.06 yazılımında ölçüldü: son kareden sonra 3 saniyeye kadar 0, 4,5 saniyede sayfaların bir bölümü, 6 saniyede tamamı). Bir kullanıcının günlüğünde aynı yazılımda tuş ataması için de aynı toplam görülüyor; bu henüz ölçülmedi, ayar sayfası için ise hiçbir şey bilinmiyor.
+- **Hangileri bekler.** Tuş ataması, makrolar ve ayar sayfası, 6 saniye boyunca hiçbir şey gönderilmemesini bekler. Efektler ve tuş renkleri hemen gider: seçildikleri sayfa onları zaten canlı gösterir ve başarısız bir kayıt bildirilmedi. Saat de hemen gider, çünkü klavye onun veri paketini yankılar; her sayfası yanıtlanan ekran yüklemesi de öyle. Toplamı 0 çıkan bir kayıt, 6 sessiz saniyeden sonra bir kez daha gönderilir (`device.rs`, `settle_live` ve `with_save`).
 
 ## Geri okuma
 

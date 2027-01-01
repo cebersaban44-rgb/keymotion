@@ -153,6 +153,8 @@ The per-key table is 9 packets (576 bytes): entry `idx` at byte `idx × 4` as `i
 - A frame must be completed once its header is sent. If the data doesn't follow, the keyboard takes the next packets as frame data, later commands are lost and the next read-back fails. A complete frame recovers the session.
 - About 1 frame in 100 is refused with `FF`; the next one goes through.
 - Live frames show even when the saved lighting is off. The brightness level is not applied to them, so the app scales them with the table above.
+- **Live state.** After the last frame the keyboard stays in its live state for some seconds. A color read in that time keeps it there (measured on 2026-12-04), so the app counts any command as starting the time anew. In that state the keyboard echoes the pages of a macro save and takes none of them: the `04 02` sum is 0 (measured on 2026-12-13 on firmware 1.06: 0 up to 3 seconds after the last frame, part of the pages at 4.5 seconds, all of them at 6). An owner's log shows the same sum for the key mapping on the same firmware; that isn't measured yet, and nothing is known of the settings page.
+- **Who waits.** Key mapping, macros and the settings page wait until nothing was sent for 6 seconds. Effects and per-key colors go at once: the page they are chosen on shows them live, and no failed save has been reported. The clock goes at once too, because the keyboard echoes its data packet, and so does a screen upload, which is answered page by page. A save that ends with the sum 0 goes once more after 6 quiet seconds (`device.rs`, `settle_live` and `with_save`).
 
 ## Read-back
 
