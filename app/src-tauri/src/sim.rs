@@ -36,7 +36,7 @@
 //!   the same for SparkLink's (kb_core `spark::sim`), which tell everything
 //!   about themselves, their drawing too;
 //! * `shinetek-other` (1A2C:A036 under another name) and `sparklink-other`
-//!   (another brand's, 1CA6:5405): keyboards of the same families that
+//!   (1CA6:5405 under another name): keyboards of the same families that
 //!   Keymotion recognizes and has no model for. They take questions only, and
 //!   only when "Send keyboard details" is pressed.
 //!
@@ -348,7 +348,7 @@ impl Kind {
             "shinetek-ak820" => Some(Self::Shinetek(shinetek::sim::Sim::ak820())),
             "sparklink-ak820v2" => Some(Self::Spark(spark::sim::Sim::ak820_v2(), &spark::sim::AK820_V2)),
             "sparklink-ak980max" => Some(Self::Spark(spark::sim::Sim::ak980_max(), &spark::sim::AK980_MAX)),
-            "sparklink-other" => Some(Self::Spark(spark::sim::Sim::ak980_max(), &spark::sim::OTHER_BRAND)),
+            "sparklink-other" => Some(Self::Spark(spark::sim::Sim::ak980_max(), &spark::sim::OTHER)),
             _ => None,
         }
     }
@@ -972,7 +972,7 @@ mod tests {
         use kb_devices::Protocol;
         for (name, key, speaks, product) in [
             ("shinetek-other", "1A2C:A036:usb", Protocol::ShinetekFf02, "K87 Max"),
-            ("sparklink-other", "1CA6:5405:usb", Protocol::SparkLink, "K98 HE"),
+            ("sparklink-other", "1CA6:5405:usb", Protocol::SparkLink, "AJAZZ TEST BOARD"),
         ] {
             let board = SimBoard::new(name, "").unwrap();
             let found = kb_core::classify(&board.interfaces(), &[], |i| board.report_descriptor_at(&i.path).ok());

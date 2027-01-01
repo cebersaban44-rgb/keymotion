@@ -70,9 +70,9 @@ pub const AK980_MAX: UsbBoard = UsbBoard {
     ],
 };
 
-/// The same board under the name of another brand.
-pub static OTHER_BRAND: UsbBoard =
-    UsbBoard { pid: AK980_MAX.pid, product: "K98 HE", collections: AK980_MAX.collections };
+/// The same board in a keyboard of AJAZZ's that has no model file.
+pub static OTHER: UsbBoard =
+    UsbBoard { pid: AK980_MAX.pid, product: "AJAZZ TEST BOARD", collections: AK980_MAX.collections };
 
 /// Report 97: `1CA6:090E`. Its `FFF0` collection has the command channel's
 /// shape, and no file of the vendor mentions it.
