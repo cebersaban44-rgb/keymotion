@@ -115,3 +115,16 @@ usb = [0x0C45, 0x8092]
 firmware = 0x0116
 owner = "i"
 works = ["effect", "live", "per-key", "keymap", "macros", "restore"]
+
+# 2027-01-01. "Worked" was answered for every step. The log has the saves of
+# the key, the macro, the picture and the clock in their steps, and music on
+# the lights in the live one. `lighting.json` (4.2 KB) holds the key colors
+# twice, as drawn and as saved. That save clears the record of an effect, so
+# nothing shows whether one was saved: it is left out.
+[[proof]]
+model = "aula-f75-max"
+family = "sonix-ff13"
+usb = [0x0C45, 0x800A]
+firmware = 0x0108
+owner = "j"
+works = ["live", "per-key", "keymap", "macros", "screen", "clock"]
