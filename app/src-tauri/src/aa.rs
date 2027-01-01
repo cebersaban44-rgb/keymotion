@@ -132,6 +132,9 @@ pub enum ReadOnly {
     /// After a save, this many keys' magnetic settings were not what they had
     /// been: for good ([`crate::spark`]).
     MagneticChanged(usize),
+    /// Whether they stayed as they were could not be looked at after the last
+    /// save, which went to this profile (from 0).
+    Unproven(u8),
 }
 
 impl fmt::Display for ReadOnly {
@@ -150,6 +153,12 @@ impl fmt::Display for ReadOnly {
             Self::MagneticChanged(keys) => {
                 write!(f, "the magnetic settings of {keys} keys changed after a save, so nothing more is written")
             }
+            Self::Unproven(profile) => write!(
+                f,
+                "the keyboard's magnetic settings could not be compared after a save to profile {}, so nothing more is \
+                 written yet",
+                u32::from(*profile) + 1
+            ),
         }
     }
 }
@@ -162,6 +171,7 @@ impl ReadOnly {
             Self::NotSane(_) => "not as expected",
             Self::NoBackup(_) => "no backup",
             Self::MagneticChanged(_) => "magnetic settings changed",
+            Self::Unproven(_) => "last save not compared",
         }
     }
 }
@@ -174,6 +184,7 @@ impl From<&ReadOnly> for ReadOnlyReason {
             }
             ReadOnly::NoBackup(error) => Self::NoBackup { error: error.clone() },
             ReadOnly::MagneticChanged(keys) => Self::MagneticChanged { keys: *keys as u32 },
+            ReadOnly::Unproven(profile) => Self::Unproven { profile: *profile },
         }
     }
 }

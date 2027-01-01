@@ -146,6 +146,90 @@ fn a_changed_magnetic_setting_locks_the_keyboard_for_good() {
 }
 
 #[test]
+fn a_save_the_cable_cut_off_is_compared_before_anything_else_is_written() {
+    for touched in [None, Some(30)] {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-unproven"));
+        let mut d = driver(&sim, Some(&dir.0));
+        let first = backups_in(&dir)[0].clone();
+        change_key(&sim, 0x05);
+        {
+            let mut st = sim.state();
+            st.faults.gone_after_write = true;
+            st.faults.touched = touched;
+        }
+        let e = d.restore(&first.1.snapshot, None).unwrap_err();
+        assert!(matches!(e, Error::Spark(SparkError::Unproven(_))), "{e}");
+        assert!(d.take_reopen().is_some(), "the channel is broken");
+        drop(d);
+
+        // The app was closed and the owner switched the profile meanwhile.
+        sim.state().faults = Default::default();
+        sim.state().switch_profile(1);
+        let n = writes(&sim);
+        let mut d = driver(&sim, Some(&dir.0));
+        assert_eq!(d.read_only(), Some(ReadOnly::Unproven(0)));
+        assert!(matches!(d.status().read_only, Some(ReadOnlyReason::Unproven { profile: 0 })));
+        assert!(matches!(d.restore(&first.1.snapshot, None), Err(Error::Refused(_))));
+        assert!(d.next_due().is_some_and(|t| t > Instant::now() + Duration::from_secs(20)));
+        assert_eq!(writes(&sim), n);
+
+        // Back on the profile the save went to.
+        sim.state().switch_profile(0);
+        d.read_at = Instant::now().checked_sub(REREAD_EVERY);
+        d.run_due().unwrap();
+        match touched {
+            None => {
+                assert_eq!((d.read_only(), d.next_due()), (None, None));
+                change_key(&sim, 0x06);
+                assert_eq!(d.restore(&first.1.snapshot, None).unwrap().keys, 1);
+                assert_eq!(driver(&sim, Some(&dir.0)).read_only(), None);
+            }
+            Some(_) => {
+                assert_eq!(d.read_only(), Some(ReadOnly::MagneticChanged(1)));
+                let again = driver(&sim, Some(&dir.0));
+                assert_eq!(again.read_only(), Some(ReadOnly::MagneticChanged(1)));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_profile_switched_right_after_a_save_gets_a_backup_of_its_own() {
+    let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-after"));
+    let mut d = driver(&sim, Some(&dir.0));
+    d.save(&[Part::Keys], |_, _| {
+        sim.state().switch_profile(2);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(d.snapshot().unwrap().profile, 2);
+    let kept: Vec<u8> = backups_in(&dir).iter().map(|(_, b)| b.snapshot.profile).collect();
+    assert_eq!(kept, [0, 2]);
+    assert_eq!(d.status().backup, backups_in(&dir).last().map(|(name, _)| name.clone()));
+}
+
+#[test]
+fn each_kind_of_save_proves_itself_once() {
+    let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-kinds"));
+    let mut d = driver(&sim, Some(&dir.0));
+    let proofs = |sim: &Sim| sim.state().requests.iter().filter(|r| r[..4] == [4, 1, 0, 0]).count();
+    let set = |d: &mut SparkDriver, code: u16| {
+        let keys = [(A as u8, kb_protocol::spark::keymap::Code(code))].into();
+        d.save(&[Part::Keys], move |kb, s| kb.set_keys(s, &keys)).unwrap()
+    };
+    let mut asked = proofs(&sim);
+    // Nothing to write, twice: no proof, and no claim of one. Then a save
+    // that is compared, and one that isn't any more; the full read after each
+    // asks once itself.
+    for (code, written, questions) in [(0x04, 0, 2), (0x04, 0, 2), (0x05, 1, 3), (0x06, 1, 1)] {
+        assert_eq!(set(&mut d, code), written);
+        assert_eq!(proofs(&sim) - asked, questions, "{code:02X}");
+        asked = proofs(&sim);
+    }
+    assert!(d.proven.contains(&Part::Keys) && !d.proven.contains(&Part::Lights));
+}
+
+#[test]
 fn what_is_not_read_in_full_is_read_only_and_tried_again() {
     let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-cut"));
     sim.state().faults.mute_from = Some(100);

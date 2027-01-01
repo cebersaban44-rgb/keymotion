@@ -46,6 +46,7 @@ const READ_ONLY_SHORT: Record<ReadOnlyReason["kind"], MessageKey> = {
   "not-sane": "aa.ro.notSane.short",
   "no-backup": "aa.ro.backup.short",
   "magnetic-changed": "aa.ro.magnetic.short",
+  unproven: "aa.ro.unproven.short",
 };
 
 /** Why nothing can be written to `kb` now, in one sentence; `null` when it

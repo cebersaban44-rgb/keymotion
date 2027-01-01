@@ -304,10 +304,19 @@ pub struct Faults {
     pub unknown: Vec<(u8, u8)>,
     /// Writing this request fails.
     pub fail_write: Option<usize>,
+    /// The same from this request on: the cable went.
+    pub gone_from: Option<usize>,
     /// Only so many bytes of this request are written.
     pub short_write: Option<(usize, usize)>,
     /// Writes are answered and not done.
     pub ignore_writes: bool,
+    /// The same for these alone: area, and 0 for the effect or 1 for the
+    /// colours.
+    pub ignored: Vec<[u8; 2]>,
+    /// These are answered as unknown, done or not.
+    pub refused: Vec<[u8; 2]>,
+    /// The cable goes right after a write ([`Self::gone_from`]).
+    pub gone_after_write: bool,
     /// Writes are done and not answered.
     pub silent_writes: bool,
     /// So many reads of the effect after a write still tell the old one.
@@ -326,6 +335,15 @@ pub struct Faults {
     pub switched: Option<(usize, u8)>,
     /// The same, and nothing says so.
     pub switched_silently: Option<(usize, u8)>,
+    /// The user switches to the other system right before this request.
+    pub other_system: Option<usize>,
+}
+
+impl Faults {
+    /// A packet may land where nobody sent it: its profile was switched.
+    fn switches(&self) -> bool {
+        self.switched.is_some() || self.switched_silently.is_some()
+    }
 }
 
 /// Everything the simulated keyboard holds and saw.
@@ -455,6 +473,11 @@ impl SimState {
         self.replies.push_back(report(&[&[2, 3, 1, to]]));
     }
 
+    /// A report that no question of the app's brought.
+    pub fn says(&mut self, bytes: &[u8]) {
+        self.replies.push_back(report(&[bytes]));
+    }
+
     /// The user changes the effect on the keyboard: it says so.
     pub fn switch_effect(&mut self, effect: u8) {
         self.profile_mut().areas[0].base[1] = effect;
@@ -475,7 +498,7 @@ impl SimState {
         assert_eq!((wire.len(), wire[0]), (frame::WIRE_LEN, 0), "a packet of another shape");
         self.requests.push(wire[1..].to_vec());
         let n = self.requests.len();
-        if self.faults.fail_write == Some(n) {
+        if self.faults.fail_write == Some(n) || self.faults.gone_from.is_some_and(|from| n >= from) {
             return Err(SparkError::Transport(TransportError::Refused("simulated write failure")));
         }
         if let Some((_, written)) = self.faults.short_write.filter(|&(at, _)| at == n) {
@@ -489,6 +512,9 @@ impl SimState {
         }
         if let Some((_, to)) = self.faults.switched_silently.filter(|&(at, _)| at == n) {
             self.active = to;
+        }
+        if self.faults.other_system == Some(n) {
+            self.system ^= 1;
         }
         let Some(reply) = self.store(&wire[1..]).or_else(|| Some(self.answer(&wire[1..]))).filter(|r| !r.is_empty())
         else {
@@ -524,15 +550,27 @@ impl SimState {
             _ => panic!("the keyboard received a write it must not: {:02X?}", &req[..10]),
         };
         assert!(req[used..].iter().all(|&b| b == 0), "bytes behind a write");
+        let faults = self.faults.clone();
+        let light = [req[2], req[3]];
+        let done = !faults.ignore_writes && !(req[0] == 5 && faults.ignored.contains(&light));
         match req[0] {
-            5 => self.store_light(&req[..used]),
-            3 => self.store_key(req[3], req[4], u16::from_le_bytes([req[5], req[6]])),
-            _ => self.store_macro(&req[..used]),
+            5 => self.store_light(&req[..used], done),
+            3 => self.store_key(req[3], req[4], u16::from_le_bytes([req[5], req[6]]), done),
+            _ => self.store_macro(&req[..used], done),
         }
-        if let (Some(cell), false) = (self.faults.touched, self.faults.ignore_writes) {
+        if let (Some(cell), true) = (faults.touched, done) {
             self.profile_mut().magnetic[cell][1] ^= 1;
         }
-        Some(if self.faults.silent_writes { Vec::new() } else { req.to_vec() })
+        if faults.gone_after_write {
+            self.faults.gone_from = Some(self.requests.len() + 1);
+        }
+        Some(if faults.silent_writes {
+            Vec::new()
+        } else if req[0] == 5 && faults.refused.contains(&light) {
+            report(&[&[5, 0xFF]])
+        } else {
+            req.to_vec()
+        })
     }
 
     /// Whether an earlier request started with these bytes.
@@ -540,10 +578,10 @@ impl SimState {
         self.requests.iter().any(|r| r.starts_with(head))
     }
 
-    fn store_light(&mut self, req: &[u8]) {
+    fn store_light(&mut self, req: &[u8], done: bool) {
         let (area, what) = (req[2], req[3]);
         assert!(self.read_before(&[5, 1, area, what]), "a light written before it was read: {req:02X?}");
-        if self.faults.ignore_writes {
+        if !done {
             return;
         }
         let (stale, highest) = (self.faults.stale_reads, self.faults.highest_effect.unwrap_or(u8::MAX));
@@ -558,15 +596,15 @@ impl SimState {
         self.stale = (what == 0 && stale > 0).then_some((old, stale));
     }
 
-    fn store_macro(&mut self, req: &[u8]) {
+    fn store_macro(&mut self, req: &[u8], done: bool) {
         let slot = req[2];
         assert!(slot < self.macro_slots, "a macro it doesn't have: {slot}");
         assert!(self.read_before(&[7, 1, slot]), "a macro written before it was read");
-        let (ignore, lost) = (self.faults.ignore_writes, self.faults.lost_part);
+        let lost = self.faults.lost_part;
         let m = &mut self.profile_mut().macros[usize::from(slot)];
         if req[1] == 2 {
             assert!(req[3] <= 1 && req[8] <= 5, "a macro's head: {req:02X?}");
-            if !ignore {
+            if done {
                 m.head.copy_from_slice(&req[3..]);
                 // What the steps were stays until they are written.
                 m.steps.resize(usize::from(u16::from_le_bytes([req[4], req[5]])), [0; 4]);
@@ -574,18 +612,19 @@ impl SimState {
             return;
         }
         let from = 15 * usize::from(req[3]);
-        assert!(from < m.steps.len() || ignore, "steps behind the end of the macro");
         for (i, step) in req[4..].chunks_exact(4).enumerate() {
             let step = [step[0], step[1], step[2], step[3]];
             match m.steps.get_mut(from + i) {
-                Some(to) if !ignore && lost != Some(req[3]) => *to = step,
-                Some(_) => {}
-                None => assert!(ignore || step == [0; 4], "a step behind the end of the macro"),
+                Some(to) if done && lost != Some(req[3]) => *to = step,
+                // Behind the end of the macro there is room for what the
+                // others have: nothing may be there.
+                None if done => assert!(step == [0; 4] || self.faults.switches(), "a step behind the macro's end"),
+                _ => {}
             }
         }
     }
 
-    fn store_key(&mut self, row: u8, col: u8, code: u16) {
+    fn store_key(&mut self, row: u8, col: u8, code: u16, done: bool) {
         assert!(row < ROWS && col < COLS, "no cell of the grid");
         assert!(self.read_before(&[3, 1, 0, row]), "a key written before its row was read");
         let cell = usize::from(row) * usize::from(COLS) + usize::from(col);
@@ -593,11 +632,11 @@ impl SimState {
         // Written out once more, without the driver's words for it.
         let own = |c: u16| c >= 0xF000 && !(0xF500..=0xF50F).contains(&c);
         let system = usize::from(self.system);
-        let (ignore, neighbour) = (self.faults.ignore_writes, self.faults.neighbour);
+        let neighbour = self.faults.neighbour;
         let p = self.profile_mut();
         assert!(!own(code) && !own(p.keys[system][cell]), "one of the keyboard's own functions in cell {cell}");
         assert!(p.advanced[cell][0] == 0, "a key with an advanced function in cell {cell}");
-        if !ignore {
+        if done {
             p.keys[system][cell] = code;
             if let Some(other) = neighbour {
                 p.keys[system][other] = code;
