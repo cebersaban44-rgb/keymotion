@@ -14,26 +14,151 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Eklendi
 
-- **Alman düzenli EPOMAKER TH99** (USB kimliği 05AC:0250): tuşları, ışıkları
-  ve makroları deneme rehberiyle açılır.
+- **Hızlı işlemler:** bir tuş program, dosya, klasör ya da site açabilir,
+  kayıtlı metninizi yazabilir, odak zamanlayıcısını başlatabilir. Bilgisayarı
+  kilitlemek ya da ekran görüntüsü almak gibi on bir hazır Windows kısayolu,
+  Keymotion kapalıyken de çalışır.
+- **Uykuya geçme ve tuş tepki süresi çok daha fazla klavyede:** AJAZZ, AULA,
+  EPOMAKER ve başkaları; **Bağlantı** sayfasında. Deneme rehberi bunu sizinle
+  bir kez dener.
+- **Daha çok ışık efekti:** 180 kadar klavyenin üreticisinin kendi programında
+  ek efektleri var. Birini klavyenizde gördükten sonra deneme rehberi hepsini
+  açar.
+- **Adıyla ve kendi tuş yerleşimiyle tanınan yeni klavyeler:** AULA S98 Pro,
+  NOVA75, F98 Pro ve F98X, EPOMAKER EK68, HE75 Tri, TH108 PRO JIS, TH108 V2
+  PRO JIS ve Alman düzenli TH99, Marvo KG991W, INFI75, RECCAZR KW75, Mechlands
+  Vibe75, CD108 HBm ve ORA Fortrek.
+- **Küçük klavyeler ve sayısal tuş takımları da:** AJAZZ AK029, AK038 ve
+  AK039, Attack Shark M36-MAG ve M36HE, DSM-135, HK30, WEIKAV NUT21 ve TH20.
+- **Klavye yazılımı 1.16 olan Epomaker HE80 baştan açık:** bir sahibi
+  ışıkların, tuş atamanın ve makroların çalıştığını gördü.
+- **Klavye yazılımı 1.08 olan AULA F75 Max:** tuş renkleri, canlı ışıklar, tuş
+  atama, makrolar, ekran ve saat baştan açık; bir sahibi çalıştıklarını gördü.
+  Aynı şekilde çalışan klavyelerde de tuş renkleri, canlı ışıklar, saat ve
+  bazılarında ekran açık.
+- AULA S75 Pro'nun ekranına, deneme rehberindeki adımından sonra resim
+  gönderilebilir.
+- **AJAZZ'ın AK820 MAX ve AK108 V2 klavyeleri ile aynı üreticinin yongasını
+  taşıyan AK820** için ayrı bir deneme rehberi var. Işığı, renkleri, tuşları
+  ve bir makroyu küçük adımlarla dener (AK820'de yalnız ışığı ve tuşları), her
+  adımdan önce neyin geri gelmeyeceğini söyler ve klavyenizde çalışanı açar.
+  AK820'de en çok on iki tuş başka bir tuş olabilir; AJAZZ'ın programında
+  ayarlanan tuşlar ve makrolar silinir. Işıklar sayfası bu klavyelerin kendi
+  efektlerini ve renklerini, Tuş atama sayfası da yalnız kabul ettiklerini
+  gösterir.
+- **AK820 MAX ve AK108 V2'de uyarı ışıkları:** hatırlatıcı, takvim ve ajan
+  ışıkları, riski okuyup açarsanız kendiliğinden yanabilir. Günlük sınırı
+  vardır; dolunca uyarılar bildirim olarak gelir. Deneme rehberindeki isteğe
+  bağlı iki deneme bu sınırı yükseltebilir ya da kaldırabilir.
+- **AJAZZ'ın SparkLink platformundaki AK820 V2 ve AK980 MAX klavyeleri** için
+  de deneme rehberi var. Önce klavyeyi yedekler, sonra ışığı, tuşları ve bir
+  makroyu küçük adımlarla dener ve klavyenizde çalışanı açar. Klavyenin kendi
+  renk sırası da sonra Işıklar sayfasında değiştirilebilir. Başka markaların
+  bu platformdaki klavyeleri de tanınıyor. Keymotion onlarda henüz değişiklik
+  yapamıyor; gönderdiğiniz bilgiler buna yardım ediyor.
+- **Kabloyu takmaya yardım:** yalnız 2.4 GHz alıcı ya da Bluetooth bağlıyken
+  Keymotion adımları tek tek gösterir, klavyeyi bulunca söyler. AULA, EPOMAKER
+  ve başka markaların alıcılarını da artık fark eder.
+- **Bir yere götüren Windows bildirimleri:** tıklayınca mesaj açılır,
+  Keymotion kapalıyken de. Bir oyun ekranı kaplarken ya da siz başında
+  değilken beklerler. Duyurular yalnız siz evet derseniz böyle gelir, haftada
+  en çok bir kez.
+- **Bilgisayar açılınca kısa bir bakış:** Keymotion'ı sürekli açık
+  tutmuyorsanız birkaç saniye cevaplarımıza bakıp haber verebilir. Siz açana
+  kadar kapalıdır.
+- Rusça ve Çincede, **Ayarlar**'daki bir satırdan çevirideki bir hatayı bize
+  yazabilirsiniz.
+
+### Değişti
+
+- **Parlaklık 5 artık gerçekten en parlak düzey:** 300'den fazla klavye bir
+  düzey daha parlak yanabiliyordu. Sizinki onlardan biriyse bir sonraki
+  kaydınızda ya da bir profil veya program kuralı onu ayarladığında daha
+  parlak olur. Hız 5 için de aynısı geçerli.
+- **Canlı ışıklar daha akıcı:** saniyede 12 yerine yaklaşık 19 adım; AK980 PRO
+  ve AULA F75 Max'te ölçüldü. Müzik, odak zamanlayıcısı ve League of Legends
+  ışıkları da aynı hızda. Nedenini YaxOFF buldu ve düzeltti.
+- **Klavyenizin çizimi yenilendi:** kendi oranlarında, ışıklar kapalıyken de
+  seçilen tuşlarla ve her renkte okunan harflerle. Çizimdeki ekran
+  yüklediğiniz resmi gösterir; küçük bir çizim de menüde durur.
+- **Deneme rehberi gerçekten denediğinize bakıyor:** **Çalıştı**, o adımda bir
+  şey kaydedildikten sonra seçilebilir; o zamana kadar bir satır ne
+  yapacağınızı söyler. Işıklar sayfası da bir efektin klavyede ancak
+  kaydedince göründüğünü söylüyor.
+- **Rusça ve Çince daha doğal:** ikisi de baştan sona okunup düzeltildi.
+  Rusçada sorularımızı, ana dili Rusça olan DrPerryCoke yanıtladı. Çincede
+  ışık efektleri, klavyenin kendi programındaki adlarını taşıyor.
+- Keymotion ışıklarınızı, efekt önizlemelerini ve canlı kartları gösterirken
+  işlemciyi çok daha az yoruyor.
+- Daha çok kablosuz klavye, pil düzeyini kabloyla bağlıyken de gösteriyor;
+  örneğin AULA F108 V2, AULA F99 MAX ve VK99.
+- Saatin yanındaki simge, okunmamış bir mesaj varken yeşil nokta gösteriyor.
+- Tuş atama sayfası, F13–F24 tuşlarının kablodan gitmediğini yalnız gerçekten
+  gitmeyen klavyelerde söylüyor.
+- Kullanım verisi, açıksa, güncellemelerin ve bildirimlerin ne olduğunu,
+  Keymotion'ın yalnız okuduğu bir klavyede de hangi bölümün beklenmedik
+  olduğunu sayıyor; hangi mesaj olduğunu ya da klavyede ne olduğunu asla.
+  Önceden evet dediyseniz Keymotion önce bir kez daha soruyor.
+- Sorun raporlarında bilgisayarın işlemcisinin x64 mü ARM64 mü olduğu da
+  yazıyor.
+- Tuşları manyetik olan bir klavyenin yedeğinde artık bu tuşların ayarları da
+  tutuluyor. Keymotion bu ayarları değiştirmiyor ve şimdilik geri yüklemiyor.
 
 ### Düzeltildi
 
 - **Keymotion'ın tanıyıp yalnızca okuduğu klavyeler:** klavye hazır Fn
   kısayollarının hangi tuşlarda olduğunu bildirmezse Keymotion o klavyede
   hiçbir şeyi değiştirmiyordu. Artık yalnız Fn katmanı kapalı kalıyor, gerisi
-  çalışıyor; Epomaker HE80 böyle bir klavye. Hatayı nqble buldu ve ölçtü.
-- Aynısı, birçok AULA modeli gibi markasının kendi USB kimliğini taşıyan
-  klavyelerde, ışığı ya da makrosu olmayan klavyelerde ve klavyenin kendi ek
-  ışık efektlerinden biri açıkken de olabiliyordu.
-- Pili olmayan klavyede artık pil düzeyi görünmüyor.
+  çalışıyor; Epomaker HE80 böyle bir klavye. Aynısı birçok AULA modeli ile
+  ışığı ya da makrosu olmayan klavyeler için de geçerli. Hatayı nqble buldu ve
+  ölçtü.
+- **Bağlı olup yanıt vermeyen klavye artık öyle gösteriliyor,** işe yarayan
+  adımla birlikte: kabloyu çıkarın, 10 saniye bekleyin, yeniden takın. Şimdiye
+  kadar kaydederken yalnız işlemin tamamlanamadığı yazıyordu.
+- **Canlı ışık açıkken tuş kaydetme:** klavye yazılımı 1.06 olan AK980 PRO'da
+  müzik modu, ajan ışıkları ya da başka bir canlı ışık açıkken tuş ataması
+  kaydedilemeyebiliyordu. Keymotion artık önce canlı ışıkları birkaç saniye
+  durduruyor.
+- Epomaker HE80: Kapalı kaydedilince artık kaydedilmediği yazmıyor. Hatayı
+  nqble buldu ve ölçtü.
+- AK980 V2 PRO: klavyenin kendi Fn kısayolları artık sizin atamanız gibi
+  görünmüyor; Fn katmanını sıfırlamak da onlara dokunmuyor.
+- Işık kapalıyken alınan bir yedeği geri yüklemek, ikisini ayırt eden
+  klavyelerde artık tuş renklerini açmıyor.
+- Işıkla ilgili beklenmedik bir cevap artık bütün klavyeyi salt okunur
+  bırakmıyor; tanınmayan bir makro da yalnız makroları kapatıyor.
+- Klavye, seçilen efektte olmayan bir ayarı ya da kıl payı farklı bir rengi
+  bildirince kaydetme artık başarısız sayılmıyor. Başka bir beklenmedik cevap
+  gelirse Keymotion ışığın istediğiniz gibi olup olmadığını soruyor.
+- Klavye ışığı farklı bildirdiğinde programa göre profilin ışığı her program
+  değişiminde yeniden yazılmıyor; tuşları ve makroları yine yükleniyor.
+- Deneme rehberinde hızlı ilerleyince adım artık kaybolmuyor.
+- **Klavyelere artık sahip olmadıkları bir özellik sunulmuyor:** ışıksız
+  satılan modelde ışık, klavyede olmayan makro, renk ya da efekt görünmüyor.
+  K68, K980, SZ75 ve Womier M98'de Home ve End tuşları da atanabiliyor.
+- Resimler ekrana klavyenin kendisinin istediği boyutta ve renk sırasıyla
+  gidiyor, sayfada da ekranınızın biçiminde görünüyor.
+- Pili olmayan klavyede artık pil düzeyi görünmüyor; kablodan pil düzeyini
+  bildirmeyen klavyede de %0 yazmıyor.
+- F sırası ya da Delete tuşu olmayan klavyelerde ses düzeyi, League of Legends
+  manası, ajanların ilerlemesi ve sessize alınmış mikrofon artık başka
+  tuşlarda görünüyor.
 - **Deneme rehberinin tuş atama adımı** F13'ü istiyordu, ama birçok klavye bu
   tuşu kablodan gönderemiyor; bu yüzden çalışan tuş çalışmıyor gibi
-  görünüyordu. Adım artık her klavyenin gönderebildiği Pause tuşunu kullanıyor.
-- **Yeni sürüm haberi artık kaybolmuyor** (GitHub kopyası): pencere öndeyken
-  bildirim gösterilmeden harcanıyordu, bulunan sürüm de Keymotion kapanınca
-  unutuluyordu. Artık Keymotion açılır açılmaz görünüyor, bildirim pencere önde
-  değilken geliyor ve Keymotion kapalıyken tıklanan bildirim de çalışıyor.
+  görünüyordu. Adım artık Pause tuşunu kullanıyor.
+- **Yeni sürüm haberi artık kaybolmuyor** (GitHub kopyası): Keymotion açılır
+  açılmaz görünüyor, bildirim pencere önde değilken geliyor. Gelen kutusu yeni
+  bir sürüm çıktığını söyleyince Keymotion hemen bakıyor.
+- Bluetooth fare artık klavye olarak listelenmiyor.
+- Kendiliğinden kurulamayan bir sürüm her saat değil, bir gün sonra yeniden
+  deneniyor.
+- Keymotion, bir bölümünü bildiği bir klavyenin tuşlarını öğrenince
+  profilleriniz ve deneme rehberinde açtıklarınız yerinde kalıyor.
+- Keymotion'ın bilgisayarla birlikte açılmasını Görev Yöneticisi'nden
+  kapattıysanız, başka bir ayarı değiştirmek onu yeniden açmıyor.
+- Genel bakış kayıtlı ışığınızın rengini gösteriyor ve ses düğmesine artık
+  "parlaklık" demiyor. Yalnız AK980'de geçerli ipuçları başka klavyelerde
+  görünmüyor.
 
 ## [1.4.2] - 2026-12-31
 
