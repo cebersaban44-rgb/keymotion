@@ -192,7 +192,14 @@ struct Line {
     last: Option<Read>,
     /// The active profile, as last told.
     profile: Option<u8>,
+    /// When asking has to be over ([`open_to_ask`]).
+    until: Option<Instant>,
+    /// [`Spark::strays`].
+    strays: Vec<Vec<u8>>,
 }
+
+/// So many of [`Spark::strays`] are kept.
+const STRAYS: usize = 8;
 
 impl Line {
     fn note(&mut self, report: &[u8]) {
@@ -216,7 +223,11 @@ impl Line {
             None => self.watch.foreign += 1,
         }
         // The head names the command; what follows could be a person's text.
-        tracing::debug!(head = ?report.get(..4), "a report that is not the awaited reply");
+        let head = &report[..report.len().min(4)];
+        tracing::debug!(?head, "a report that is not the awaited reply");
+        if self.strays.len() < STRAYS {
+            self.strays.push(head.to_vec());
+        }
     }
 
     /// The keyboard or another program said which profile is on.
@@ -273,11 +284,18 @@ fn ask(port: &mut dyn SparkPort, known: Known, read: Read, line: &mut Line) -> R
     drain(port, line)?;
     line.last = Some(read);
     for attempt in 0..ATTEMPTS {
+        let mut wait = port.wait();
+        if let Some(until) = line.until {
+            wait = wait.min(until.saturating_duration_since(Instant::now()));
+            if wait.is_zero() {
+                return Err(SparkError::TooSlow);
+            }
+        }
         let written = port.write(&wire)?;
         if written != wire.len() {
             return Err(SparkError::ShortWrite { written, expected: wire.len() });
         }
-        let until = Instant::now() + port.wait();
+        let until = Instant::now() + wait;
         loop {
             let Some(r) = receive(port, until.saturating_duration_since(Instant::now()))? else { break };
             if frame::echoes(&request, &r) {
@@ -374,22 +392,46 @@ impl std::fmt::Debug for Spark {
 /// another maker's keyboard (K0). A mouse or a keyboard in its bootloader is
 /// asked nothing after `01 02` ([`SparkError::Stopped`]).
 pub fn open(hid: &Hid, iface: &HidInterface, all: &[HidInterface]) -> Result<Spark> {
-    introduce(Box::new(channel::open_channel(hid, iface, all)?))
+    introduce(Box::new(channel::open_channel(hid, iface, all)?), None).map_err(|unmet| unmet.why)
+}
+
+/// [`open`] for somebody who only wants to hear what the device is: all
+/// questions of this connection together take no longer than `limit`
+/// ([`SparkError::TooSlow`]), and one that is not taken still hands over what
+/// it said.
+pub fn open_to_ask(
+    hid: &Hid,
+    iface: &HidInterface,
+    all: &[HidInterface],
+    limit: Duration,
+) -> std::result::Result<Spark, Unmet> {
+    introduce(Box::new(channel::open_channel(hid, iface, all)?), Some(limit))
+}
+
+/// A device that was not taken as a keyboard, and what it had said by then.
+#[derive(Debug)]
+pub struct Unmet {
+    pub why: SparkError,
+    /// As [`Spark::replies`]: whole, without the serial number.
+    pub replies: Vec<Vec<u8>>,
+    /// As [`Spark::strays`].
+    pub strays: Vec<Vec<u8>>,
+}
+
+impl From<SparkError> for Unmet {
+    fn from(why: SparkError) -> Self {
+        Self { why, replies: Vec::new(), strays: Vec::new() }
+    }
 }
 
 /// Ask the device who it is, and take it only as a keyboard that runs.
-fn introduce(mut port: Box<dyn SparkPort + Send>) -> Result<Spark> {
-    let mut line = Line::default();
+fn introduce(mut port: Box<dyn SparkPort + Send>, limit: Option<Duration>) -> std::result::Result<Spark, Unmet> {
+    let mut line = Line { until: limit.map(|l| Instant::now() + l), ..Line::default() };
     let mut replies = Vec::with_capacity(3);
-    let mut first = |read: Read| -> Result<Vec<u8>> {
-        let reply = ask(&mut *port, Known::NOTHING, read, &mut line)?;
-        replies.push(reply.clone());
-        Ok(reply)
+    let (known, protocol, info, features) = match meet(&mut *port, &mut line, &mut replies) {
+        Ok(met) => met,
+        Err(why) => return Err(Unmet { why, replies, strays: line.strays }),
     };
-    let protocol = Version::parse(&first(Read::Protocol)?)?;
-    let info = DeviceInfo::parse(&first(Read::Info)?)?;
-    let known = Known::keyboard(protocol, &info)?;
-    let features = Features::parse(&first(Read::Features)?)?;
     Ok(Spark {
         port,
         known,
@@ -403,6 +445,24 @@ fn introduce(mut port: Box<dyn SparkPort + Send>) -> Result<Spark> {
         sent: 0,
         reading: None,
     })
+}
+
+/// The first three questions; `replies` gets each answer as it comes.
+fn meet(
+    port: &mut dyn SparkPort,
+    line: &mut Line,
+    replies: &mut Vec<Vec<u8>>,
+) -> Result<(Known, Version, DeviceInfo, Features)> {
+    let mut first = |read: Read| -> Result<Vec<u8>> {
+        let reply = ask(port, Known::NOTHING, read, line)?;
+        replies.push(reply.clone());
+        Ok(reply)
+    };
+    let protocol = Version::parse(&first(Read::Protocol)?)?;
+    let info = DeviceInfo::parse(&first(Read::Info)?)?;
+    let known = Known::keyboard(protocol, &info)?;
+    let features = Features::parse(&first(Read::Features)?)?;
+    Ok((known, protocol, info, features))
 }
 
 /// What a keyboard says about itself, for the drawing and for a report: up
@@ -453,6 +513,13 @@ impl Spark {
     /// What came in between, since the keyboard was opened.
     pub fn watch(&self) -> Watch {
         self.line.watch
+    }
+
+    /// The first bytes of the first reports that were not the awaited reply
+    /// ([`Self::watch`] counts them all): what they are about, and nothing a
+    /// person wrote.
+    pub fn strays(&self) -> &[Vec<u8>] {
+        &self.line.strays
     }
 
     /// Whether this keyboard can be asked `read`: its protocol knows it, and

@@ -19,8 +19,9 @@
 //! settings on another model than the owners'. A picture goes only to a
 //! screen of a size an owner in the family saw work.
 //!
-//! In a family whose results don't carry (`Facts::results_carry`) only the
-//! first ring counts, and keys need two owners there too.
+//! In a family whose results don't carry (`Facts::results_carry`) none of the
+//! rings counts: everybody tries their own keyboard with the guide, after
+//! reading what may go wrong.
 
 use crate::{Capability, ConnectionKind, ModeSpec, Model, ModelError, Protocol};
 use serde::Deserialize;
@@ -143,15 +144,14 @@ fn ring(
     family: Protocol,
     way: Way,
 ) -> Option<Ring> {
+    if !family.facts().results_carry {
+        return None;
+    }
     // The extra effects are not the same ones on every keyboard.
     let alike = move |p: &&Proof| way != Way::MoreEffects || more_effects_of(p) == Some(&mode.more_effects);
     let worked = || proofs.iter().filter(move |p| p.family == family && p.works.contains(&way)).filter(alike);
     let own = || worked().filter(|p| p.model == model.id);
     let same = || own().filter(|p| p.usb == (mode.vid, mode.pid) && Some(p.firmware) == firmware);
-    if !family.facts().results_carry {
-        let owners = same().map(|p| p.owner.as_str()).collect::<BTreeSet<_>>().len();
-        return (owners >= if way.seen_at_once() { 1 } else { 2 }).then_some(Ring::Same);
-    }
     if same().next().is_some() {
         return Some(Ring::Same);
     }
@@ -300,9 +300,9 @@ mod tests {
     }
 
     /// However many owners and models: in a family nobody of the project has
-    /// a keyboard of, a result is about the very same keyboard and firmware.
+    /// a keyboard of, everybody tries their own.
     #[test]
-    fn a_new_familys_results_open_no_other_keyboard() {
+    fn a_new_familys_results_open_nothing_for_others() {
         let known = model("ajazz-ak980-pro");
         let mode = usb(known, 0x8009, Protocol::SonixFf13);
         let proof = |model: &str, family, firmware, owner: usize| Proof {
@@ -327,15 +327,11 @@ mod tests {
             let carries = family.facts().results_carry;
             assert_eq!(on(&proofs, 0x0200).iter().all(|(_, ring)| ring.is_some()), carries, "{family}");
             assert_eq!(on(&proofs, 0x0200).iter().any(|(_, ring)| ring.is_some()), carries, "{family}");
-            // One owner of the very same: what is seen at once. Two: keys.
-            proofs.push(proof(&known.id, family, 0x0200, 9));
+            // Nor three owners of the very same, on the same firmware.
+            proofs.extend((9..12).map(|n| proof(&known.id, family, 0x0200, n)));
             for (way, ring) in on(&proofs, 0x0200) {
-                assert_eq!(ring == Some(Ring::Same), carries || way.seen_at_once(), "{family} {way:?}");
+                assert_eq!(ring, carries.then_some(Ring::Same), "{family} {way:?}");
             }
-            proofs.push(proof(&known.id, family, 0x0200, 9));
-            assert_eq!(on(&proofs, 0x0200).iter().all(|(_, ring)| ring.is_some()), carries, "one owner twice is one");
-            proofs.push(proof(&known.id, family, 0x0200, 10));
-            assert!(on(&proofs, 0x0200).iter().all(|(_, ring)| *ring == Some(Ring::Same)), "{family}");
         }
         let carry: Vec<_> = Protocol::ALL.into_iter().filter(|p| p.facts().results_carry).collect();
         assert_eq!(carry, [Protocol::SonixFf13, Protocol::AjazzAa]);

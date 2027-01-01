@@ -53,7 +53,7 @@ function NewFirmwareCard({ k, version }: { k: UnsupportedKeyboard; version: stri
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 pl-15">
-        <button type="button" onClick={() => sendUnknownDetails(k, "firmware", version)} className="btn-primary" data-catch-send>
+        <button type="button" onClick={() => void sendUnknownDetails(k, "firmware", version)} className="btn-primary" data-catch-send>
           {t("catch.send")}
         </button>
         <button

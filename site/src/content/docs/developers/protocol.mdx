@@ -513,7 +513,7 @@ No keyboard on firmware 769 has been measured in this project. An owner ran the 
 
 ## Keyboards that describe themselves (USB vendor `1CA6`)
 
-A third family, known as SparkLink after its chip maker's platform. Two AJAZZ keyboards of it have been reported: the AK820 V2 (`1CA6:090E`) and the AK980 MAX (`1CA6:5405`). **The app doesn't connect to them yet.** The code is in `kb_protocol::spark` and `kb_core::spark`, with a simulated keyboard. It can read everything, change the built-in effect and give a key another job. What follows is read from the vendor's own program (K1). K0 marks what one other project measured on one keyboard of another brand. No reply of an AJAZZ keyboard has been seen.
+A third family, known as SparkLink after its chip maker's platform. Two AJAZZ keyboards of it have been reported: the AK820 V2 (`1CA6:090E`) and the AK980 MAX (`1CA6:5405`). **The app only asks them what they are, when their owner sends the keyboard's details.** The code is in `kb_protocol::spark` and `kb_core::spark`, with a simulated keyboard. It can read everything, change the built-in effect and give a key another job. What follows is read from the vendor's own program (K1). K0 marks what one other project measured on one keyboard of another brand. No reply of an AJAZZ keyboard has been seen.
 
 - **Channel.** Usage page `FFB0`, usage 1, 64-byte input and output reports without a report ID. The AK820 V2 has a second collection of the same shape, `FFF0`, whose purpose is unknown; nothing is sent to it. Since `01 02`, a harmless question here, restarted another maker's keyboard (K0), nothing is sent to a USB vendor that isn't known to use the platform.
 - **Requests.** `GROUP COMMAND ARGUMENTS…`, then zeros: no checksum, no length. The reply repeats the request and puts its data behind it. `FF` in the second or third byte means "I don't know that" (K0). Replies go to every program that has the keyboard open, and the keyboard reports a change of profile (`02 03 01`) or effect (`05 01 area 00`) by itself, so a report counts as the reply only if it repeats the whole request.
@@ -541,7 +541,7 @@ Some AJAZZ keyboards carry a chip from another maker, Shinetek (SEMICO), and spe
 | Built-in effects | 16 | 20 | 19, one color of light |
 
 <Aside type="caution" title="Written from the maker's own tools">
-Nobody on this project has one of these keyboards. What follows comes from AJAZZ's web pages for each of them, its Windows program 1.0.4.6 (AK820 MAX) and the reports of their owners. The code is `kb_protocol::shinetek` and `kb_core::shinetek`; the app doesn't use it yet.
+Nobody on this project has one of these keyboards. What follows comes from AJAZZ's web pages for each of them, its Windows program 1.0.4.6 (AK820 MAX) and the reports of their owners. The code is `kb_protocol::shinetek` and `kb_core::shinetek`; the app uses it only to ask the two `FF02` keyboards what they are (`0E`, `12`), when their owner sends the keyboard's details.
 </Aside>
 
 An `FF02` packet is `AA 55 CC 33`, a command, its data, and zeros up to 64 bytes. There is no checksum and no session, and only two commands are answered:

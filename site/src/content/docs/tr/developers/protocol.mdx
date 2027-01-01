@@ -513,7 +513,7 @@ Bu projede 769 yazılımlı hiçbir klavye ölçülmedi. Bir sahip 1.3.0 betalar
 
 ## Kendini anlatan klavyeler (USB üreticisi `1CA6`)
 
-Üçüncü bir aile; yongasını yapanın platformuna göre SparkLink diye bilinir. Bu aileden iki AJAZZ klavyesi bildirildi: AK820 V2 (`1CA6:090E`) ve AK980 MAX (`1CA6:5405`). **Uygulama onlara henüz bağlanmıyor.** Kod, benzetici bir klavyeyle birlikte `kb_protocol::spark` ve `kb_core::spark` içinde. Her şeyi okuyabiliyor, hazır efekti değiştirebiliyor ve bir tuşa başka bir görev verebiliyor. Aşağıdakiler üreticinin kendi programından okundu (K1). K0, başka bir projenin başka markadan tek bir klavyede ölçtüğünü gösterir. Hiçbir AJAZZ klavyesinin cevabı görülmedi.
+Üçüncü bir aile; yongasını yapanın platformuna göre SparkLink diye bilinir. Bu aileden iki AJAZZ klavyesi bildirildi: AK820 V2 (`1CA6:090E`) ve AK980 MAX (`1CA6:5405`). **Uygulama onlara yalnızca ne olduklarını soruyor, o da sahibi klavye bilgilerini gönderdiğinde.** Kod, benzetici bir klavyeyle birlikte `kb_protocol::spark` ve `kb_core::spark` içinde. Her şeyi okuyabiliyor, hazır efekti değiştirebiliyor ve bir tuşa başka bir görev verebiliyor. Aşağıdakiler üreticinin kendi programından okundu (K1). K0, başka bir projenin başka markadan tek bir klavyede ölçtüğünü gösterir. Hiçbir AJAZZ klavyesinin cevabı görülmedi.
 
 - **Kanal.** Kullanım sayfası `FFB0`, kullanım 1; rapor kimliği olmayan 64 baytlık giriş ve çıkış raporları. AK820 V2'de aynı biçimde ikinci bir kanal var, `FFF0`; ne işe yaradığı bilinmiyor, ona hiçbir şey gönderilmez. Burada zararsız bir soru olan `01 02`, başka bir üreticinin klavyesini yeniden başlattığı için (K0) platformu kullandığı bilinmeyen bir USB üreticisine hiçbir şey gönderilmez.
 - **İstekler.** `GRUP KOMUT DEĞERLER…`, sonra sıfırlar: sağlama toplamı da uzunluk da yok. Cevap isteği tekrarlar, verisini arkasına koyar. İkinci ya da üçüncü bayttaki `FF` "bunu bilmiyorum" demektir (K0). Cevaplar klavyeyi açmış bütün programlara gider; klavye profil (`02 03 01`) ya da efekt (`05 01 bölge 00`) değişince kendiliğinden de haber verir. Bu yüzden bir rapor ancak isteğin tamamını tekrarlıyorsa cevap sayılır.
@@ -541,7 +541,7 @@ Bazı AJAZZ klavyelerinde başka bir üreticinin, Shinetek'in (SEMICO) yongası 
 | Hazır efekt | 16 | 20 | 19, tek renk ışık |
 
 <Aside type="caution" title="Üreticinin kendi araçlarından yazıldı">
-Bu projede kimsede bu klavyelerden biri yok. Aşağıdakiler AJAZZ'ın her biri için yayımladığı web sayfalarından, Windows programı 1.0.4.6'dan (AK820 MAX) ve sahiplerinin raporlarından geliyor. Kod `kb_protocol::shinetek` ve `kb_core::shinetek` içinde; uygulama henüz kullanmıyor.
+Bu projede kimsede bu klavyelerden biri yok. Aşağıdakiler AJAZZ'ın her biri için yayımladığı web sayfalarından, Windows programı 1.0.4.6'dan (AK820 MAX) ve sahiplerinin raporlarından geliyor. Kod `kb_protocol::shinetek` ve `kb_core::shinetek` içinde; uygulama onu yalnızca iki `FF02` klavyesine ne olduklarını sormak için kullanıyor (`0E`, `12`), sahibi klavye bilgilerini gönderdiğinde.
 </Aside>
 
 Bir `FF02` paketi `AA 55 CC 33`, bir komut, verisi ve 64 bayta kadar sıfırdan oluşur. Sağlama toplamı ve oturum yok; yalnız iki komut cevaplanıyor:

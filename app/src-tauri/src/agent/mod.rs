@@ -1904,6 +1904,8 @@ impl Host for AppHost {
             programs.iter().map(|p| (p.pid, p.name.as_str(), p.path.as_deref())),
             std::process::id(),
         )
+        // One that is in the way of some keyboards alone is told by the write.
+        .filter(|c| c.concerns(None))
         .map(|c| c.id());
         *kept = Some((Instant::now(), found));
         found
