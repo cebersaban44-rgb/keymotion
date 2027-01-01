@@ -2375,7 +2375,8 @@ function mockKindKeyboard(): KeyboardInfo {
   } as const;
   const kind = new URLSearchParams(location.search).get("kind") ?? "max";
   const k = kinds[kind as keyof typeof kinds] ?? kinds.max;
-  const features: Feature[] = [...k.features];
+  // `&macros`: once its macros can be saved from the app.
+  const features: Feature[] = [...k.features, ...(new URLSearchParams(location.search).has("macros") ? (["macros"] as const) : [])];
   return {
     key: `${k.id}:Usb`,
     modelId: k.id,

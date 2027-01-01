@@ -25,6 +25,7 @@ import { guideStep, guideStop, trialAnswer, trialTry } from "./ipc";
 import {
   afterCable,
   allPressed,
+  asksApart,
   asksForLight,
   buttonsOf,
   followKind,
@@ -255,6 +256,7 @@ export async function pressKind(): Promise<void> {
   const p = currentKind(get());
   if (!p || p.at === "read" || p.at === "done") return;
   const { at } = p;
+  if (asksApart(at, p) && !p.agreed) return;
   const button = buttonsOf(at, p)[get().shown.pressed];
   if (!button || !(await ask(only(button)))) return;
   const pressed = get().shown.pressed + 1;
@@ -267,6 +269,12 @@ export async function undoKind(step: KindWay): Promise<boolean> {
   const p = currentKind(get());
   const action = p && undoOf(step, p.manner);
   return !!action && (await ask(only([action]))) !== null;
+}
+
+/** The macro is still on its key: Page Down's own code once more, or, if that
+ *  was done (`another`), another job and then its own again. */
+export async function takeMacroOff(another: boolean): Promise<boolean> {
+  return (await ask(only(another ? ["key-change", "key-back"] : ["macro-back"]))) !== null;
 }
 
 /** The light its owner says it has. */

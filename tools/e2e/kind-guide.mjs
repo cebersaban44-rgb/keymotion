@@ -179,7 +179,7 @@ async function toTheEnd(h, kind, k, g, results = {}, before = async () => {}) {
         // The macro types into the box; it goes again by itself.
         // On a Russian layout: the same keys, other letters.
         await h.page(`const el = document.querySelector("[data-kind-box]"); const letters = "лунмщешщт";
-          [..."KEYMOTION"].forEach((c, i) => el.dispatchEvent(new KeyboardEvent("keydown", { code: "Key" + c, key: letters[i], bubbles: true }))); return true;`);
+          [..."KEYMOTION"].forEach((c, i) => ["keydown", "keyup"].forEach((on) => el.dispatchEvent(new KeyboardEvent(on, { code: "Key" + c, key: letters[i], bubbles: true })))); return true;`);
         await g.see('[data-kind-ok="macro"]', "the macro's text seen, and the macro gone");
         continue;
       }
@@ -393,6 +393,65 @@ export const KIND_GUIDE_CARE = [
         await guide(h, kind).press("[data-guide-start]");
         await g.see('[data-kind-hint="no-reset-keys"]', `no reset keys on the ${kind}`);
       }
+    },
+  },
+  {
+    // A macro that goes onto Page Down itself: accepted apart, and Page Down
+    // pressed again afterwards, as the keyboard can't be asked.
+    name: "kind-guide-macro",
+    browser: "?mock=kind&kind=max&macros",
+    short: true,
+    async run(h) {
+      const g = guide(h, "max", true);
+      const k = standIn(h);
+      const disabled = (sel) => h.page(`return document.querySelector(${JSON.stringify(sel)}).disabled;`);
+      const type = (code, up = true) =>
+        h.page(`const el = document.querySelector("[data-kind-box]"); for (const on of ${up ? '["keydown", "keyup"]' : '["keydown"]'}) el.dispatchEvent(new KeyboardEvent(on, { code: ${JSON.stringify(code)}, bubbles: true })); return true;`);
+      const types = async (lastUp = true) => {
+        const word = [..."KEYMOTION"].map((c) => `Key${c}`);
+        for (const [i, code] of word.entries()) await type(code, lastUp || i < word.length - 1);
+      };
+      const macro = async () => (await k.sent()).filter((a) => /^(macro|key)-/.test(a));
+      const open = async () => {
+        await load(h, "max", "macros", "&macros&noted&quiet");
+        await reopen(h, g);
+        await g.shows("light");
+        await g.press("[data-kind-confirm]");
+        await g.next();
+        await g.shows("macros");
+      };
+
+      await open();
+      await g.see('[data-kind-hint="macro-risk"]', "what may stay on the key");
+      h.check(await disabled('[data-kind-press="0"]'), "nothing is sent before it is accepted");
+      await g.press("[data-kind-agree]");
+      await g.button(0);
+      await types(false);
+      h.check(same(await macro(), ["macro-put"]), "the macro stays while its last key is down");
+      await type("KeyN");
+      await g.see('[data-kind-off="ask"]', "asked to press Page Down once more");
+      h.check(await disabled('[data-guide-result="worked"]'), "it can't have worked before that");
+      await type("PageDown");
+      await g.see('[data-kind-ok="macro-gone"]', "Page Down again");
+      await g.answer("worked");
+
+      // It doesn't come off, whatever is tried.
+      await open();
+      await g.press("[data-kind-agree]");
+      await g.button(0);
+      await types();
+      for (const left of ["still", "other"]) {
+        await g.see('[data-kind-off="ask"]', "asked to press Page Down once more");
+        await types();
+        await g.see(`[data-kind-off="${left}"]`, "the macro is still there");
+        await g.press("[data-kind-remove]");
+      }
+      await g.see('[data-kind-off="ask"]', "asked the last time");
+      await types();
+      await g.see('[data-kind-off="stuck"] [data-makers-page]', "AJAZZ's own page for it");
+      await g.see("[data-guide-next]:not([disabled])", "the step answered by itself");
+      h.check((await h.page(`return document.querySelector('[data-guide-result="failed"]').getAttribute("aria-checked");`)) === "true" && (await disabled('[data-guide-result="worked"]')), "it didn't work, and macros stay locked");
+      h.check(same(await macro(), ["macro-put", "macro-back", "macro-back", "key-change", "key-back"]), `each way once (${(await macro()).join(", ")})`);
     },
   },
 ];

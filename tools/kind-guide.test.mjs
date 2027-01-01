@@ -10,6 +10,7 @@ import {
   STOPS_MAX,
   afterCable,
   allPressed,
+  asksApart,
   asksForLight,
   buttonsOf,
   canGoOn,
@@ -120,9 +121,9 @@ test("what a step changes, its last button puts back", () => {
         if (backs[a]) left.delete(backs[a]);
       }
       assert.equal(left.size, 0, `${p.manner} ${step}`);
-      // The live lights end by themselves (guide.rs); macros go with their key.
+      // The live lights end by themselves (guide.rs).
       const undo = undoOf(step, p.manner);
-      assert.ok(undo === null ? step === "macros" && p.manner !== "reads" : backs[undo], step);
+      assert.ok(backs[undo], step);
       // Halfway: between the first button and the last.
       const at = { ...p, accepted: true, at: step };
       for (let n = 0; n <= buttons.length; n++) {
@@ -220,6 +221,18 @@ test("the macro is known by its keys, whatever letters they type", () => {
   assert.equal(type(["PageDown", "KeyK", ...word, "Enter"]), true);
   assert.equal(type(word.slice(1)), false);
   assert.equal(type([...word.slice(0, 4), "KeyX", ...word.slice(4)]), false);
+});
+
+test("a macro that goes onto its key is accepted by itself, as the last step", () => {
+  const p = freshKind(board("shinetek-ff02", [...LIT, "macros"]));
+  assert.equal(p.steps.at(-1), "macros");
+  assert.deepEqual([asksApart("macros", p), asksApart("keymap", p), asksApart("macros", freshKind(KINDS.reads))], [true, false, false]);
+  const kept = { ...p, accepted: true, agreed: true };
+  assert.equal(parseKinds({ a: kept }).a.agreed, true);
+  assert.equal("agreed" in parseKinds({ a: p }).a, false);
+  // A version that has the step asks whoever accepted the risks without it.
+  const before = { ...freshKind(KINDS.colors), accepted: true, at: "done" };
+  assert.equal(followKind(before, board("shinetek-ff02", [...LIT, "macros"])).accepted, false);
 });
 
 test("what still has to go back is said, as the keyboard takes it", () => {

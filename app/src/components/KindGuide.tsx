@@ -42,6 +42,7 @@ import {
   putKindAway,
   showKind,
   stopShow,
+  takeMacroOff,
   undoKind,
   updateKind,
   useKindGuide,
@@ -49,6 +50,7 @@ import {
 } from "../lib/kindGuide";
 import {
   allPressed,
+  asksApart,
   canGoOn,
   keysInManual,
   macroKeys,
@@ -58,7 +60,6 @@ import {
   kindText,
   paintedBefore,
   pickedLight,
-  undoOf,
   unreadOf,
   waitingText,
   questionsOf,
@@ -442,6 +443,7 @@ function Read({ p }: { p: KindProgress }) {
     reads ? "kg.read.light.backup" : "kg.read.light",
     ...(p.manner === "colors" ? (["kg.read.lost"] as const) : []),
     ...(reads ? (["kg.read.magnetic"] as const) : []),
+    ...(p.steps.includes("macros") && asksApart("macros", p) ? (["kg.read.macro"] as const) : []),
     radio ? "kg.read.reset.radio" : "kg.read.reset",
   ];
   const questions = questionsOf(p.steps);
@@ -773,9 +775,14 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
   const turns = useLightTurns();
   // Of the key and the macro: what arrived from the keyboard.
   const [came, setCame] = useState<"new" | "old" | null>(null);
+  // Whether the macro came off again, where the keyboard can't be asked.
+  const [off, setOff] = useState<MacroOffState>(null);
   useEffect(() => {
-    if (pressed === 0) setCame(null);
+    if (pressed !== 0) return;
+    setCame(null);
+    setOff(null);
   }, [pressed]);
+  const apart = asksApart(way, p);
   const typed = way === "keymap" || way === "macros";
   const reads = p.manner === "reads";
   const all = allPressed(p, way, pressed);
@@ -796,7 +803,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
       ? reads
         ? "kg.effect.body.reads"
         : "kg.effect.body"
-      : ({ live: "kg.live.body", perKey: "kg.paint.body", keymap: "kg.key.body", macros: "kg.macro.body" } as const)[way];
+      : ({ live: "kg.live.body", perKey: "kg.paint.body", keymap: "kg.key.body", macros: apart ? "kg.macro.body.key" : "kg.macro.body" } as const)[way];
   return (
     <>
       <p className={BODY}>{t(body)}</p>
@@ -812,10 +819,21 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
           {t("kg.paint.warn")}
         </Hint>
       )}
-      {way === "keymap" && unreadOf(p, "keys") && (
+      {(way === "keymap" || apart) && unreadOf(p, "keys") && (
         <Hint warn icon={TriangleAlert} data="lost">
-          {t("kg.key.lost")}
+          {t(apart ? "kg.macro.lost" : "kg.key.lost")}
         </Hint>
+      )}
+      {apart && (
+        <>
+          <Hint warn icon={TriangleAlert} data="macro-risk">
+            {t("kg.macro.risk")}
+          </Hint>
+          <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-md border border-line px-3 py-2.5 text-[13px]">
+            <input type="checkbox" className="mt-0.5" checked={!!p.agreed} disabled={pressed > 0} onChange={(e) => updateKind((now) => ({ ...now, agreed: e.target.checked }))} data-kind-agree />
+            <span>{t("kg.macro.accept")}</span>
+          </label>
+        </>
       )}
       <ol className="mt-3.5 flex flex-col gap-2">
         {labels.map((label, i) => (
@@ -828,7 +846,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
             <button
               type="button"
               className={`btn-sm ${pressed === i && !(way === "perKey" && i === 0 && paintedBefore(p)) ? "btn-primary" : "btn-secondary"}`}
-              disabled={busy !== null || pressed !== i}
+              disabled={busy !== null || pressed !== i || (apart && !p.agreed)}
               onClick={() => void pressKind()}
               data-kind-press={i}
             >
@@ -847,7 +865,8 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
         </div>
       )}
       {way === "keymap" && pressed > 0 && <KeyCame back={all} came={came} setCame={setCame} />}
-      {way === "macros" && pressed > 0 && <MacroCame back={all} came={came} setCame={setCame} />}
+      {way === "macros" && pressed > 0 && !(apart && all) && <MacroCame back={all} came={came} setCame={setCame} />}
+      {apart && all && <MacroOff came={came === "new"} off={off} setOff={setOff} />}
       {/* By name: on one color, which effect comes depends on the owner's. */}
       {way === "effect" && pickedLight(p) && now && pressed > 0 && !all && <Hint data="now">{t("kg.effect.now", { effect: effectName(t, now.effect) })}</Hint>}
       {way === "effect" && turns.brighter && <Hint data="brighter">{t("kg.effect.brighter")}</Hint>}
@@ -862,7 +881,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
           {t("kg.again")}
         </button>
       )}
-      <Result p={p} way={way} ready={all} seen={!typed || came === "new"} result={result} question={question} />
+      <Result p={p} way={way} ready={all} seen={!typed || (came === "new" && (!apart || off === "gone"))} result={result} question={question} />
     </>
   );
 }
@@ -892,12 +911,25 @@ function KeyCame({ back, came, setCame }: { back: boolean; came: "new" | "old" |
   return <Hint data={came ? "key-old" : "key-press"}>{t(came ? "kg.key.old" : "kg.key.press")}</Hint>;
 }
 
+/** The longest the guide waits for a key to come up again. */
+const LAST_KEY_MS = 500;
+
 /** The macro on Page Down types into the box; once all its keys have come, the
  *  macro goes again. */
 function MacroCame({ back, came, setCame }: { back: boolean; came: "new" | "old" | null; setCame: (c: "new" | "old") => void }) {
   const t = useT();
   const [text, setText] = useState("");
   const keys = useRef<string[]>([]);
+  // The macro goes only once it has let go of its last key: taken off under
+  // it, that one could stay pressed.
+  const ending = useRef(0);
+  const ended = () => {
+    if (!ending.current) return;
+    window.clearTimeout(ending.current);
+    ending.current = 0;
+    void pressKind();
+  };
+  useEffect(() => () => window.clearTimeout(ending.current), []);
   if (back) return <Ok data="macro">{t(came === "new" ? "kg.macro.done" : "kg.macro.done.unseen")}</Ok>;
   return (
     <div className="mt-2.5 flex flex-col gap-2 rounded-lg bg-signal/10 p-3 text-[13px]">
@@ -917,14 +949,77 @@ function MacroCame({ back, came, setCame }: { back: boolean; came: "new" | "old"
             keys.current = now.keys;
             if (now.all && came !== "new") {
               setCame("new");
-              void pressKind();
+              ending.current = window.setTimeout(ended, LAST_KEY_MS);
             }
           }}
+          onKeyUp={(e) => e.code === keys.current.at(-1) && ended()}
           data-kind-box
         />
       </label>
       <p className="text-[12.5px] text-ink-2">{t("kg.macro.layout")}</p>
     </div>
+  );
+}
+
+type MacroOffState = "gone" | "still" | "other" | "stuck" | null;
+
+/** Page Down pressed once more, after the macro was taken off: it says so
+ *  itself, or types the nine keys again. Then its own code goes out once more,
+ *  after that another job and its own again; if that doesn't help either, only
+ *  AJAZZ's page is left. */
+function MacroOff({ came, off, setOff }: { came: boolean; off: MacroOffState; setOff: (o: MacroOffState) => void }) {
+  const t = useT();
+  const busy = useKindGuide((s) => s.busy);
+  const key = useKindGuide((s) => s.key);
+  const kb = useApp((s) => s.keyboards.find((k) => k.trial?.key === key));
+  const keys = useRef<string[]>([]);
+  const manual = keysInManual(key);
+  const tries = useRef(0);
+  const arrived = (code: string) => {
+    if (code === "PageDown") return setOff("gone");
+    const now = macroKeys(keys.current, code);
+    keys.current = now.all ? [] : now.keys;
+    if (!now.all) return;
+    const left = (["still", "other", "stuck"] as const)[Math.min(tries.current, 2)]!;
+    setOff(left);
+    if (left === "stuck") void answerKind("macros", "failed");
+  };
+  const remove = async () => {
+    if (!(await takeMacroOff(off === "other"))) return;
+    tries.current++;
+    setOff(null);
+  };
+  return (
+    <>
+      <Ok data="macro">{t(came ? "kg.macro.sent" : "kg.macro.sent.unseen")}</Ok>
+      {off === "gone" ? (
+        <Ok data="macro-gone">{t("kg.macro.gone")}</Ok>
+      ) : (
+        <div className="mt-2.5 flex flex-col items-start gap-2 rounded-lg bg-signal/10 p-3 text-[13px]" data-kind-off={off ?? "ask"}>
+          {off && <p>{t(off === "stuck" ? "kg.macro.stuck" : off === "other" ? "kg.macro.still.other" : "kg.macro.still")}</p>}
+          {off === "stuck" && kb && <MakersPage kb={kb} />}
+          {off === "stuck" && manual && <p>{t("kg.read.last")}</p>}
+          {off && off !== "stuck" && (
+            <button type="button" className="btn-secondary btn-sm" disabled={busy !== null} onClick={() => void remove()} data-kind-remove>
+              {t(off === "other" ? "kg.macro.other" : "kg.macro.back")}
+            </button>
+          )}
+          {!off && (
+            <label className="flex flex-col gap-2 self-stretch">
+              {t("kg.macro.check")}
+              <input
+                className="h-9 rounded-md border border-line bg-bg-raise px-2.5 text-[13px]"
+                aria-label={t("kg.macro.box")}
+                autoComplete="off"
+                spellCheck={false}
+                onKeyDown={(e) => !e.repeat && arrived(e.code)}
+                data-kind-box
+              />
+            </label>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -943,7 +1038,7 @@ function Result({ p, way, ready, seen, result, question }: { p: KindProgress; wa
       </button>
     );
   }
-  const undo: MessageKey | null = !undoOf(way, p.manner) ? null : way === "macros" ? "kg.macro.back" : way === "keymap" ? "kg.failed.keyButton" : "kg.paint.back";
+  const undo: MessageKey = way === "macros" ? "kg.macro.back" : way === "keymap" ? "kg.failed.keyButton" : "kg.paint.back";
   return (
     <>
       <Ask id="kind-result">{t(question)}</Ask>
@@ -968,7 +1063,7 @@ function Result({ p, way, ready, seen, result, question }: { p: KindProgress; wa
       {result === "failed" && (
         <div className="mt-3 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" data-kind-failed>
           <p>{t(way === "macros" ? "kg.failed.macro" : way === "keymap" ? "kg.failed.key" : "kg.failed.light", { keys })}</p>
-          {undo && !(p.manner === "reads" && way === "perKey" && !ready) && (
+          {!(p.manner === "reads" && way === "perKey" && !ready) && (
             <button type="button" className="btn-secondary btn-sm self-start" disabled={busy !== null} onClick={() => void undoKind(way).then(setSent)} data-kind-undo>
               {t(undo)}
             </button>

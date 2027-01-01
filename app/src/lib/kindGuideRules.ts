@@ -122,12 +122,18 @@ export function buttonsOf(step: KindStep, p: Pick<KindProgress, "manner" | "ligh
 }
 
 /** What brings a step's change back once more, after "Didn't work". */
-export function undoOf(step: KindWay, manner: KindManner): KindDo | null {
-  // Only the guide's own macro is taken out, however often it is asked for.
-  if (step === "macros") return manner === "reads" ? "macro-back" : null;
+export function undoOf(step: KindWay, manner: KindManner): KindDo {
+  // Only the guide's own macro is taken off, however often it is asked for.
+  if (step === "macros") return "macro-back";
   if (step === "keymap") return "key-back";
   return step === "perKey" && manner === "reads" ? "paint-back" : "light-back";
 }
+
+/** The macro goes onto Page Down itself, in the place of what was there, and
+ *  nobody has seen it come off on a keyboard: the step asks its owner once
+ *  more, and has Page Down pressed again afterwards. SparkLink's has places
+ *  for macros, and reads back that it is gone. */
+export const asksApart = (step: KindScreen, p: Pick<KindProgress, "manner">) => step === "macros" && p.manner !== "reads";
 
 /** What the page does by itself once the cable is back in. */
 export const afterCable = (manner: KindManner): KindButton => (manner === "reads" ? ["ask", "after-replug"] : ["ask"]);
@@ -162,6 +168,8 @@ export interface KindProgress {
   /** What may go wrong was read and accepted. */
   accepted: boolean;
   at: KindScreen;
+  /** The macro step was accepted by itself ([`asksApart`]). */
+  agreed?: boolean;
   /** The light the guide goes back to, for the page and the text: its number
    *  and level, and whether they are the keyboard's own words (`exact`) or
    *  what its owner picked from a list. */
@@ -270,6 +278,7 @@ export function parseKinds(raw: unknown): Record<string, KindProgress> {
       shared: r.shared === true,
     };
     if (Array.isArray(r.unread)) p.unread = UNREAD.filter((u) => (r.unread as unknown[]).includes(u));
+    if (r.agreed === true) p.agreed = true;
     const l = record(r.light);
     const how = oneOf(["heard", "picked", "confirmed"] as const, l.how);
     if (how && typeof l.mode === "number" && typeof l.brightness === "number") p.light = { mode: l.mode, brightness: l.brightness, exact: l.exact === true, how };
