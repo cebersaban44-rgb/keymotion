@@ -4,7 +4,7 @@ use kb_devices::choices::Pick;
 use kb_devices::names::{keyboard_of_receiver, keyboard_words};
 use kb_devices::{
     catalogue, match_ble_name, match_interface, match_interfaces, Bus, Capability, ConnectionKind, InterfaceMatch,
-    InterfaceProbe, InterfaceRole, ModeSpec, Model, Protocol,
+    InterfaceProbe, InterfaceRole, ModeSpec, Model, Protocol, UsbIds,
 };
 use kb_transport::descriptor::array_top;
 use kb_transport::hid::{self, HidInterface};
@@ -347,6 +347,13 @@ impl UnknownKeyboard {
             hid::Bus::Other => "other",
         };
         format!("{:04X}:{:04X}:{bus}", self.vid, self.pid)
+    }
+
+    /// The OS path of the command channel it [`Self::speaks`] on.
+    pub fn command_path(&self) -> Option<&str> {
+        let speaks = self.speaks?;
+        let at = |&(page, usage, _): &(u16, u16, i32)| crate::shape::command_usage(page, usage) == Some(speaks);
+        self.paths.get(self.collections.iter().position(at)?).map(String::as_str)
     }
 
     /// The name to show: the product string, else the maker's.
@@ -720,7 +727,18 @@ fn classify_with(
     // Boards of our families the ids and names say nothing about, with the
     // model made for the ones that can be driven without a model file.
     let mut family_boards: Vec<FamilyBoard> = Vec::new();
-    for (iface, c) in interfaces.iter().zip(&candidates) {
+    // A board is of the first family found on it, in whatever order Windows
+    // lists its channels: the one its ids are known for, then the two that
+    // come under any ids, then one that comes under other ids.
+    let turn = |i: &HidInterface| {
+        crate::shape::command_usage(i.usage_page, i.usage).map(|p| match p.facts().usb_ids {
+            UsbIds::Any => 1,
+            ids => 2 * u8::from(!ids.has(i.vid, i.pid)),
+        })
+    };
+    let mut in_turn: Vec<_> = interfaces.iter().zip(&candidates).collect();
+    in_turn.sort_by_key(|(i, _)| turn(i));
+    for (iface, c) in in_turn {
         let ids = (iface.vid, iface.pid);
         let name = iface.product.as_deref().filter(|p| is_meaningful_product(p));
         // A SONiX board without a name may be in its bootloader: it is
@@ -752,12 +770,17 @@ fn classify_with(
         let known = |m: &InterfaceMatch<'static>| {
             !m.model.listed() || m.protocol == protocol || verdicts[at(&verdicts, m)].1.unproven
         };
-        // A channel of a family that is not for these ids, next to the
-        // listed keyboard's own channel, says nothing. Without that one, this
-        // is not the listed keyboard (AULA is said to sell an F104ProV2 on
-        // SparkLink's chip under the ids of the "AA" one).
-        let own = |m: &InterfaceMatch<'static>| !ours(protocol) && verdicts[at(&verdicts, m)].1.fitting > 0;
-        if c.iter().any(|m| known(m) || own(m)) {
+        // A channel of a family that is not for these ids says nothing on a
+        // listed keyboard that has one of its own, whatever that one's layout
+        // is. Without any, this is not the listed keyboard (AULA is said to
+        // sell an F104ProV2 on SparkLink's chip under the ids of the "AA"
+        // one).
+        let own = || {
+            interfaces.iter().filter(|i| i.bus == hid::Bus::Usb && (i.vid, i.pid) == ids).any(|i| {
+                crate::shape::command_usage(i.usage_page, i.usage).is_some_and(|p| p.facts().usb_ids == UsbIds::Any)
+            })
+        };
+        if c.iter().any(known) || (!c.is_empty() && !ours(protocol) && own()) {
             continue;
         }
         let speaks = ours(protocol).then_some(protocol);
@@ -2124,6 +2147,12 @@ mod tests {
             let [k] = &found.unknown[..] else { panic!("{name}: {:?}", found.unknown) };
             assert_eq!((k.vid, k.pid, k.name(), k.speaks), (vid, pid, Some(name), Some(speaks)));
             assert!(!k.family && !k.receiver && k.waiting.is_none());
+            let channel = match speaks {
+                Protocol::ShinetekFf02 => "ff02-0002",
+                Protocol::ShinetekFf01 => "ff01-0001",
+                _ => "ffb0-0001",
+            };
+            assert!(k.command_path().is_some_and(|p| p.ends_with(channel)), "{name}");
         }
         // Another brand's keyboard of SparkLink's is known too.
         let (.., collections) = NEW_KINDS[4];
@@ -2135,6 +2164,32 @@ mod tests {
         let found = classify(&both, &[], |i| if i.vid == 0x1CA6 { new_layouts(i) } else { descriptors(FF13, FF68)(i) });
         assert_eq!((found.keyboards.len(), found.unknown.len()), (1, 1));
         assert_eq!(found.keyboards[0].record_id(), "ajazz-ak980-pro");
+    }
+
+    /// The families' own modules and the table of the families name the same
+    /// keyboards.
+    #[test]
+    fn the_new_families_modules_and_the_table_agree() {
+        use kb_protocol::shinetek::{Board, Dialect, VID};
+        for b in Board::ALL {
+            let speaks = match b.dialect() {
+                Dialect::Ff02 => Protocol::ShinetekFf02,
+                Dialect::Ff01 => Protocol::ShinetekFf01,
+            };
+            for p in [Protocol::ShinetekFf02, Protocol::ShinetekFf01] {
+                assert_eq!(p.facts().usb_ids.has(VID, b.pid()), p == speaks, "{b:?}");
+            }
+            let (page, usage) = b.dialect().usage();
+            assert_eq!(crate::shape::command_usage(page, usage), Some(speaks));
+        }
+        assert!((0..=u16::MAX).all(|pid| {
+            let known = Board::from_usb(VID, pid).is_some();
+            [Protocol::ShinetekFf02, Protocol::ShinetekFf01].iter().any(|p| p.facts().usb_ids.has(VID, pid)) == known
+        }));
+        let spark = Protocol::SparkLink.facts().usb_ids;
+        assert!(spark.has(crate::spark::VID, 0x5405) && crate::spark::OTHER_IDS.iter().all(|&(v, p)| spark.has(v, p)));
+        let usage = crate::shape::command_usage(crate::spark::COMMAND_USAGE_PAGE, crate::spark::COMMAND_USAGE);
+        assert_eq!(usage, Some(Protocol::SparkLink));
     }
 
     /// The same channel on a keyboard these commands are not for: its layout
@@ -2210,6 +2265,34 @@ mod tests {
         });
         assert_eq!(found.keyboards.first().map(|k| k.model.id.as_str()), Some(m.id.as_str()));
         assert!(found.unknown.is_empty());
+
+        // A channel of its own whose layout is another one's, or can't be
+        // read: as if SparkLink's were not there. So is one of the "04 xx"
+        // family, which wins in whatever order the two are listed.
+        let listed_as = |f: &Found| {
+            let keyboards: Vec<String> = f.keyboards.iter().map(|k| k.model.id.clone()).collect();
+            let unknown: Vec<_> = f.unknown.iter().map(|k| (k.key(), k.speaks, k.family)).collect();
+            (keyboards, unknown)
+        };
+        for (page, usage, layout) in
+            [(0xFF68, 0x0061, None), (0xFF68, 0x0061, Some(FF68)), (0xFF13, 0x0001, None), (0xFF13, 0x0001, Some(FF13))]
+        {
+            let found = |collections: &[(u16, u16, i32)]| {
+                let on_usb = on_usb(mode.vid, mode.pid, "AULA F104ProV2", collections);
+                let found = classify(&on_usb, &[], |i| match i.usage_page {
+                    p if p == page => layout.map(hex),
+                    _ => new_layouts(i),
+                });
+                listed_as(&found)
+            };
+            let (keys, own, other) = ((0x0001, 0x0006, 0), (page, usage, 1), (0xFFB0, 0x0001, 2));
+            let without = found(&[keys, own]);
+            assert!(without.0.len() + without.1.len() > 0, "{page:04X}");
+            assert_eq!(found(&[keys, own, other]), without, "{page:04X}");
+            assert_eq!(found(&[keys, other, own]), without, "{page:04X}, listed after SparkLink's");
+            let ff13 = (page, layout.is_some()) == (0xFF13, true);
+            assert_eq!(without.0.first().is_some_and(|id| id.starts_with("family-")), ff13, "{page:04X}");
+        }
     }
 
     #[test]

@@ -47,6 +47,10 @@ pub const UNEXPECTED_LAYOUT: &str = "unsupported keyboard firmware: unexpected r
 /// The keyboard's family is known, and nothing drives it yet.
 const NO_DRIVER: &str = "unsupported keyboard: its command family has no driver";
 
+/// An unsupported keyboard that is not one of a family that can be asked
+/// what it is ([`Ports::ask_kind`]).
+const NOTHING_TO_ASK: &str = "this keyboard has nothing to tell about itself";
+
 /// What a family's driver reports when an operation fails. Its text is the
 /// family driver's own, unchanged: lib/errors.ts maps the "04 xx" texts
 /// ("keyboard refused 0x13 …", "no valid echo …") and the "AA" ones to
@@ -577,6 +581,30 @@ impl Ports {
         }
     }
 
+    /// Ask an unsupported keyboard whose family is known what it is
+    /// (kinds.rs). `Ok`: the answers, or that none came; `Err`: its channel
+    /// was not opened, and nothing was sent.
+    pub fn ask_kind(&self, k: &kb_core::UnknownKeyboard) -> std::result::Result<String, String> {
+        let (family, path) = k.speaks.zip(k.command_path()).ok_or(NOTHING_TO_ASK)?;
+        match self {
+            Self::Hid(Some(hid)) => {
+                let all = hid.interfaces();
+                let iface = all.iter().find(|i| i.path == path).ok_or("keyboard disconnected")?;
+                match family {
+                    // Nothing that has to be noted down happens here.
+                    Protocol::ShinetekFf02 => kb_core::shinetek::open(hid, iface, kb_core::shinetek::Journal::none())
+                        .map(crate::kinds::ask_shinetek)
+                        .map_err(|e| e.to_string()),
+                    Protocol::SparkLink => crate::kinds::ask_spark(kb_core::spark::open(hid, iface, &all)),
+                    Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::ShinetekFf01 => Err(NOTHING_TO_ASK.into()),
+                }
+            }
+            Self::Hid(None) => Err("HID unavailable".into()),
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(s) => s.ask_kind(path).ok_or_else(|| NOTHING_TO_ASK.into()),
+        }
+    }
+
     /// Open the screen channel at `path` for a keyboard of `protocol`.
     pub fn open_display(&self, path: &str, protocol: Protocol) -> std::result::Result<Display, String> {
         match (self, protocol) {
@@ -1063,6 +1091,15 @@ mod tests {
         let facts = Protocol::SonixFf13.facts();
         assert!(facts.writable && facts.asks_about_held_keys && !facts.keys_read_back);
         assert!(!facts.battery_on_cable && !facts.reports_itself && !facts.upload_replaces_clock);
+    }
+
+    /// The record is brought up to date after a save for the "AA" driver only
+    /// (device.rs `sync_aa_records`): another family that said the same would
+    /// have its saves recorded nowhere.
+    #[test]
+    fn keys_are_read_back_into_the_record_in_one_family() {
+        let read: Vec<Protocol> = Protocol::ALL.into_iter().filter(|p| p.facts().keys_read_back).collect();
+        assert_eq!(read, [Protocol::AjazzAa]);
     }
 
     #[test]

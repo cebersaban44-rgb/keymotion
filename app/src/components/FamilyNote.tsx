@@ -57,7 +57,7 @@ export function FamilyNote({ kb, missing }: { kb: KeyboardInfo; missing: Missing
         <div className="mt-2 flex flex-wrap gap-2">
           <ChooseButton k={details} primary />
           {details && (
-            <button type="button" className="btn-secondary" onClick={() => sendUnknownDetails(details)} data-family-send>
+            <button type="button" className="btn-secondary" onClick={() => void sendUnknownDetails(details)} data-family-send>
               {t("catch.send")}
             </button>
           )}

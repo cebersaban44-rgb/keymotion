@@ -547,6 +547,47 @@ export const SCENARIOS = [
     },
   },
   {
+    // A keyboard of a family Keymotion recognizes and doesn't drive: asked what
+    // it is only when its owner sends its details, and the answers are shown.
+    name: "known-kind",
+    sim: "shinetek-ak820max",
+    short: true,
+    async run(h) {
+      const tap = tapper(h);
+      const k = await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards"))[0] ?? null`, "the keyboard of a recognized kind", 40000);
+      h.check(k.knownKind && k.tellsItself, `it is recognized (${k.name}, ${k.ajazzName})`);
+      h.check((await h.invoke("keyboards")).length === 0, "nothing is offered as a supported keyboard");
+      await h.until(`!!document.querySelector("[data-catch-tells]")`, "the card saying what the keyboard is asked, and when");
+      h.check(!!k.makersPage && (await h.page(`return !!document.querySelector("[data-makers-page]");`)), `the card leads to AJAZZ's own page (${k.makersPage})`);
+      await tap("[data-catch-send]");
+      await h.until(`!!document.querySelector("[data-report-next]:not([disabled])")`, "the report window, after the keyboard was asked", 20000);
+      await tap("[data-report-next]");
+      const text = await h.until(`document.querySelector("[data-report-text]")?.textContent || null`, "the text shown before sending", 20000);
+      h.check(text.includes("questions only: ") && text.includes("firmware 0.37"), "the keyboard's answers are in it");
+      h.check(!text.includes("SERIALNUMBER") && !text.includes("53455249414C"), "no serial number is");
+    },
+  },
+  {
+    // The same on the other family, which also tells where its keys are.
+    name: "known-kind-sparklink",
+    sim: "sparklink-ak820v2",
+    short: true,
+    async run(h) {
+      const tap = tapper(h);
+      const k = await h.until(`(await window.__TAURI_INTERNALS__.invoke("unsupported_keyboards"))[0] ?? null`, "the keyboard of a recognized kind", 40000);
+      h.check(k.knownKind && k.tellsItself, `it is recognized (${k.name}, ${k.ajazzName})`);
+      h.check((await h.invoke("keyboards")).length === 0, "nothing is offered as a supported keyboard");
+      await h.until(`!!document.querySelector("[data-catch-tells]")`, "the card saying what the keyboard is asked, and when");
+      h.check(!!k.makersPage && (await h.page(`return !!document.querySelector("[data-makers-page]");`)), `the card leads to AJAZZ's own page (${k.makersPage})`);
+      await tap("[data-catch-send]");
+      await h.until(`!!document.querySelector("[data-report-next]:not([disabled])")`, "the report window, after the keyboard was asked", 20000);
+      await tap("[data-report-next]");
+      const text = await h.until(`document.querySelector("[data-report-text]")?.textContent || null`, "the text shown before sending", 20000);
+      h.check(text.includes("questions only: ") && text.includes("magnetic true"), "the keyboard's answers are in it");
+      h.check(!text.includes("SERIALNUMBER") && !text.includes("53455249414C"), "no serial number is");
+    },
+  },
+  {
     // A keyboard that only says "Gaming Keyboard": picked from the drawings,
     // checked with its keys, driven (still locked), and given back.
     name: "choose",

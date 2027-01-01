@@ -909,6 +909,9 @@ export function mockUnsupported(id: string, name: string | null, more: Partial<U
     receiver: false,
     receiverOf: null,
     family: false,
+    knownKind: false,
+    tellsItself: false,
+    makersPage: null,
     ajazzName: null,
     ajazz: true,
     aaShaped: false,
@@ -929,6 +932,9 @@ const MOCK_UNSUPPORTED: UnsupportedKeyboard[] = [mockUnsupported("0C45:8009:usb"
 const MOCK_AA_UNSUPPORTED: UnsupportedKeyboard[] = [
   mockUnsupported("0C45:8047:usb", "AJAZZ KEYBOARD", { firmware: "1.19", ajazzName: "MK87", aaShaped: true }),
 ];
+/** `?unsupported=kind`: a keyboard of a family Keymotion recognizes and
+ *  doesn't drive yet. */
+const MOCK_KIND: UnsupportedKeyboard[] = [mockUnsupported("1A2C:A036:usb", "AK820MAX", { firmware: "0.37", knownKind: true, tellsItself: true, makersPage: "https://ajazz.shinetek-ic.net/" })];
 const MOCK_OTHER_BRAND: UnsupportedKeyboard[] = [mockUnsupported("0C45:4002:usb", "USB Keyboard", { ajazz: false })];
 /** `?unsupported=receiver`: a 2.4 GHz receiver that doesn't say which
  *  keyboard it belongs to, as AULA and EPOMAKER sell it; `receiver-named`:
@@ -1006,6 +1012,7 @@ export async function getUnsupportedKeyboards(): Promise<UnsupportedKeyboard[]> 
     if (q.get("unsupported") === "bluetooth") return [...MOCK_BLUETOOTH, ...plugged];
     if (q.get("unsupported") === "aa") return MOCK_AA_UNSUPPORTED;
     if (q.get("unsupported") === "other") return MOCK_OTHER_BRAND;
+    if (q.get("unsupported") === "kind") return MOCK_KIND;
     return q.has("unsupported") ? MOCK_UNSUPPORTED : [];
   }
   return invoke<UnsupportedKeyboard[]>("unsupported_keyboards");
@@ -1030,6 +1037,23 @@ export async function readIdentity(id: string): Promise<IdentityInfo> {
     return { modelCode: 18, makerCode: 1, vid: 0x0c45, pid: 0x8047, firmware: "1.19", screen: true, frameLimit: 146, firmwareStatus: 0, ajazzName: "MK87", maker: "AJAZZ" };
   }
   return invoke<IdentityInfo>("unsupported_read_identity", { id });
+}
+
+/** Ask an unsupported keyboard of a kind Keymotion recognizes what it is,
+ *  because its owner is sending its details: questions only. The answers are
+ *  in the text they read before sending it. */
+export async function askUnsupported(id: string): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) return mockDelay(600);
+  await invoke("unsupported_ask", { id });
+}
+
+/** Open AJAZZ's own page for the unsupported keyboard `k` in the browser. */
+export async function openMakersPage(k: UnsupportedKeyboard): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) {
+    window.open(k.makersPage ?? undefined, "_blank", "noopener");
+    return;
+  }
+  await invoke("open_makers_page", { id: k.id });
 }
 
 /** The user picked `model`, one of the choices of the unsupported keyboard

@@ -207,7 +207,7 @@ function Pick({
           className="btn-secondary"
           onClick={() => {
             closeChoose();
-            sendUnknownDetails(k);
+            void sendUnknownDetails(k);
           }}
           data-choose-none
         >
