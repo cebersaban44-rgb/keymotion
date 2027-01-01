@@ -7061,6 +7061,24 @@ mod tests {
             assert!(sim.state().packets.len() > sent);
         }
 
+        /// An owner's AK980 PRO (report 117): on the cable, and its command
+        /// channel takes nothing. What is said of it is what helps, and it
+        /// works once the cable was out.
+        #[test]
+        fn a_keyboard_that_takes_nothing_works_after_a_replug() {
+            let dir = TempDir::new("actor-stalled");
+            let (mut a, sim) = actor(&dir.0, "stalled");
+            a.handle(Request::ConfirmFirmware("3.01".into()));
+            let save = |a: &mut Actor| call(a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r));
+            let e = save(&mut a).unwrap_err();
+            assert!(e.contains("took no report"), "{e}");
+            assert!(sim.state().packets.is_empty(), "nothing reached it");
+            cable(&mut a, false);
+            cable(&mut a, true);
+            save(&mut a).unwrap();
+            assert!(!sim.state().sent(cmd::SET_EFFECT).is_empty());
+        }
+
         #[test]
         fn a_failing_aa_channel_is_not_opened_again_with_every_frame() {
             let dir = TempDir::new("actor-reopen");

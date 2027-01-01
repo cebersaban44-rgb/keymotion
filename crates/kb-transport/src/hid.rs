@@ -242,6 +242,15 @@ impl HidChannel {
     }
 }
 
+/// What a write gives on a keyboard that takes nothing, in the words of an
+/// owner's log (report 117, 2027-01-01): hidapi waited its second, and
+/// Windows still holds the write ([`HidChannel::write_output`]). For the
+/// simulated keyboards.
+pub fn stalled_write() -> TransportError {
+    let message = "hid_write/WaitForSingleObject: (0x000003E5) Overlapped I/O operation is in progress.".to_string();
+    hidapi::HidError::HidApiError { message }.into()
+}
+
 fn check_len(len: usize, max: usize) -> Result<()> {
     if len > max {
         return Err(TransportError::ReportTooLong { len, max });

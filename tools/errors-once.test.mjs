@@ -46,6 +46,16 @@ test("an unexpected error's line offers its own text for reporting", () => {
   }
 });
 
+// Report 117 (2027-01-01): every save said "Something went wrong, restart
+// the app", which helps nothing; pulling the cable out did, for another owner.
+test("a keyboard that takes nothing is the user's to cure, not a problem to report", () => {
+  const raw = "the keyboard took no report for 1000 ms";
+  assert.equal(errorRule(raw).key, "err.stalled");
+  assert.equal(reportText(raw), null);
+  // A restore that broke off still says so first.
+  assert.equal(errorRule(`the restore stopped while writing the macros (already written: base layer): ${raw}`).key, "err.aa.restoreStopped");
+});
+
 test("an expected error (a held key, a busy or paused keyboard, a cancel) offers nothing to report", () => {
   for (const raw of [
     "a key looks held, so nothing was written: a macro may be playing on the keyboard (Ctrl)",
