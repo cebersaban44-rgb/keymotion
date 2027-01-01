@@ -307,11 +307,11 @@ pub struct Faults {
     /// These reports come before the reply to this request: the keyboard's
     /// own, or replies to another program.
     pub before: Vec<(usize, Vec<u8>)>,
+    /// Every reply takes so long.
+    pub slow: Duration,
     /// It says nothing about the magnetic settings of a cell without a key,
     /// nor of the knob; or that it doesn't know them.
     pub empty_cells: Option<Empty>,
-    /// Every reply takes so long.
-    pub slow: Duration,
     /// Commands it says it doesn't know.
     pub unknown: Vec<(u8, u8)>,
     /// Writing this request fails.
