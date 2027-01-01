@@ -10,6 +10,7 @@ import type { Feature } from "../bindings/Feature";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardProtocol } from "../bindings/KeyboardProtocol";
 import type { RectGeo } from "../bindings/RectGeo";
+import type { SettingsOffer } from "../bindings/SettingsOffer";
 
 /** What the stand-in takes from the list, or from a model file. */
 export interface MockBoard {
@@ -32,6 +33,8 @@ export interface MockBoard {
   /** The most frames its screen takes; 0 without one. */
   maxFrames: number;
   features: Feature[];
+  /** Its own settings, as the backend offers them (dto.rs `SettingsOffer`). */
+  settings?: SettingsOffer;
   geometry: GeometryInfo;
 }
 
@@ -57,6 +60,8 @@ interface BoardList {
     no_macros?: boolean;
     one_color?: UsbId[];
     no_per_key?: boolean;
+    /** Minutes of its sleep values 1 to 3. */
+    settings?: { sleep?: [number, number, number]; sleep_default?: number };
     choice?: boolean;
   }[];
 }
@@ -147,6 +152,7 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     ...(dark(usb) || oneColor || b.no_per_key ? [] : (["per-key-rgb"] as const)),
     "keymap",
     ...(b.no_macros ? [] : (["macros"] as const)),
+    ...(b.settings ? (["options"] as const) : []),
     ...(screen ? (["screen", "clock"] as const) : []),
   ];
   return {
@@ -165,6 +171,7 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     screen,
     maxFrames: b.screen ? frames(...b.screen) : 0,
     features,
+    settings: b.settings && { sleep: b.settings.sleep ? [0, ...b.settings.sleep] : [], usual: { sleep: b.settings.sleep?.[(b.settings.sleep_default ?? 2) - 1] ?? 0, responseLevel: 2 } },
     geometry,
   };
 }
@@ -195,7 +202,8 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       byChoice: false,
       oneColor: false,
       screen: { width, height },
-      features: ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"],
+      features: ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"],
+      settings: { sleep: [0, 1, 5, 30], usual: { sleep: id === "aula-ea75-max" ? 1 : 5, responseLevel: 2 } },
     },
   ]),
 );
