@@ -1385,6 +1385,12 @@ fn what_has_no_light_left_is_said() {
     }
     let about = Some("claude-code:done".to_string());
     assert_eq!(*said.lock().unwrap(), [(LightLayer::Agent, about, true)], "not one for each signal");
+    let waits = Some("claude-code:attention".to_string());
+    a.handle(Request::LightAbout(LightLayer::Agent, waits.clone()));
+    for _ in 0..2 {
+        assert!(!alert(&mut a, &sim, LightLayer::Agent));
+    }
+    assert_eq!(said.lock().unwrap()[1..], [(LightLayer::Agent, waits, false)], "that one is told, once");
     assert!(!call(&mut a, Request::AlertsFull).unwrap(), "only the agents' part is");
     for _ in 0..10 {
         assert!(alert(&mut a, &sim, LightLayer::Nudges));
