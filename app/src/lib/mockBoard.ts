@@ -58,7 +58,7 @@ export interface MockBoard {
 /** What SparkLink's tell: "off" and twenty numbers. */
 const SPARK_EFFECTS: OwnEffect[] = [
   { mode: 0, name: null, speed: false, direction: false, colors: "none" },
-  ...Array.from({ length: 20 }, (_, n): OwnEffect => ({ mode: 64 + n, name: null, speed: true, direction: true, colors: "any" })),
+  ...Array.from({ length: 20 }, (_, n): OwnEffect => ({ mode: 64 + n, name: null, speed: true, direction: true, colors: "row" })),
 ];
 
 /** Shinetek's effects (kb-protocol `shinetek::light`): the numbers, and which
@@ -81,6 +81,8 @@ const SHINETEK_COLORS: ColorRow = {
   ],
   change: false,
 };
+/** SparkLink's, where two can be the same. */
+const SPARK_COLORS: ColorRow = { colors: [...SHINETEK_COLORS.colors.slice(0, 6), "#ff0000"], fades: [], change: true };
 /** The media keys its makers' pages offer (shinetek.rs `MEDIA`). */
 const SHINETEK_MEDIA = [0x183, 0xea, 0xe9, 0xe2, 0xb7, 0xb6, 0xcd, 0xb5, 0x18a, 0x223, 0x192, 0x224, 0x225, 0x226, 0x227, 0x221, 0x22a, 0x194];
 function fnLight(own: OwnEffect[]): KeyboardInfo["effectNow"] {
@@ -402,6 +404,7 @@ function told(b: MockBoard, kb: KeyboardInfo, readBack: AaReadBack): Partial<Key
     // As once it is written to.
     facts: { ...familyFacts[b.protocol], writable: true },
     ownEffects,
+    ownColors: SPARK_COLORS,
     effects: ownEffects.map((e) => e.mode),
     limits: { ...limits, brightness: level, speed: level, macroBudget: "steps", keyActions },
     batteryOverUsb: false,

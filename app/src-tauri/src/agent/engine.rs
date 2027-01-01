@@ -1974,6 +1974,18 @@ mod tests {
         e.infos(ms, true).into_iter().map(|i| i.id).collect()
     }
 
+    /// What the engine says of a light is what the notification that comes
+    /// instead can read.
+    #[test]
+    fn what_a_light_is_about_can_be_said_in_words() {
+        let mut e = on();
+        run(&mut e, "claude-code:3f9a", signal("attention"), 0).unwrap();
+        let about = e.about(10);
+        assert_eq!(about.as_deref(), Some("claude-code:attention"));
+        let says = crate::alert_lights::agent_says(&crate::dto::AgentWords::default(), "en", about.as_deref());
+        assert_eq!(says, "Claude Code: it is waiting for your approval");
+    }
+
     #[test]
     fn access_off_refuses_every_change_and_says_how_to_allow_it() {
         let mut e = Engine::new(AgentSettings::default());

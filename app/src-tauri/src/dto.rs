@@ -1921,6 +1921,39 @@ pub enum WindowsPage {
     Notifications,
 }
 
+/// How the window says what an agent's light is about ("On the keyboard
+/// now"), for the notification that comes instead (alert_lights.rs). `line` has
+/// the places `{agent}` and `{what}`; `some` is an agent without a name.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AgentWords {
+    pub line: String,
+    pub some: String,
+    pub cli: String,
+    pub done: String,
+    pub attention: String,
+    pub error: String,
+    pub busy: String,
+    pub info: String,
+}
+
+impl Default for AgentWords {
+    fn default() -> Self {
+        let s = str::to_string;
+        Self {
+            line: s("{agent}: {what}"),
+            some: s("AI agent"),
+            cli: s("Command line"),
+            done: s("it finished its work"),
+            attention: s("it is waiting for your approval"),
+            error: s("it stopped with an error"),
+            busy: s("it is working"),
+            info: s("it has something to tell you"),
+        }
+    }
+}
+
 /// The tray menu's words and the background notice, in the UI language.
 /// Templates keep their `{name}` places and plural forms
 /// (`{n, plural, one {…} other {…}}`); the backend fills them in (i18n.rs).
@@ -1980,11 +2013,11 @@ pub struct TrayTexts {
     pub alerts_full: String,
     #[serde(default)]
     pub alerts_full_agents: String,
-    /// Such a notification's title, when what it is about has no name.
+    /// Such a notification's title, for a meeting without a name.
     #[serde(default)]
     pub alert_meeting: String,
     #[serde(default)]
-    pub alert_agent: String,
+    pub agent_words: AgentWords,
     /// The menu's first line while a new version waits. `{version}`.
     pub update_available: String,
     /// The same once it is downloaded, to install it now. `{version}`.
@@ -2163,7 +2196,7 @@ impl Default for TrayTexts {
             alerts_full: s("Today's alert lights are used up. Until midnight, alerts come as notifications."),
             alerts_full_agents: s("Today's agent lights are used up. Until midnight, agents' news comes as notifications."),
             alert_meeting: s("A meeting is about to start"),
-            alert_agent: s("News from an agent"),
+            agent_words: AgentWords::default(),
             update_available: s("Update available: Keymotion {version}"),
             update_ready: s("Install now: Keymotion {version}"),
             update_tooltip: s("update available"),
@@ -2302,8 +2335,6 @@ pub struct AlertLightsInfo {
 #[serde(rename_all = "kebab-case")]
 #[ts(export)]
 pub enum OwnColors {
-    /// Any, or many at once.
-    Any,
     /// One of the keyboard's row ([`ColorRow::colors`]), or many at once.
     Row,
     /// A fade between two ([`ColorRow::fades`]).
@@ -2422,6 +2453,16 @@ pub struct EffectRequest {
     pub brightness: u8,
     pub speed: u8,
     pub direction: u8,
+    /// Which of the keyboard's colours it is ([`ColorRow::colors`], from 1).
+    /// Asked for with another colour than that one's, where
+    /// [`ColorRow::change`] is set: that one becomes `color`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub swatch: Option<u8>,
+}
+
+pub fn hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
 }
 
 pub fn parse_hex(s: &str) -> Result<[u8; 3], String> {
@@ -2449,14 +2490,14 @@ impl EffectRequest {
 /// The colour as it is, with no calibration in between.
 impl From<kb_protocol::sonix::EffectSettings> for EffectRequest {
     fn from(s: kb_protocol::sonix::EffectSettings) -> Self {
-        let [r, g, b] = s.color;
         Self {
             mode: s.mode,
-            color: format!("#{r:02x}{g:02x}{b:02x}"),
+            color: hex(s.color),
             rainbow: s.rainbow,
             brightness: s.brightness,
             speed: s.speed,
             direction: s.direction,
+            swatch: None,
         }
     }
 }

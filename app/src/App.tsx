@@ -71,6 +71,7 @@ import { startUpdates, useUpdates } from "./lib/updates";
 import { dialogShows } from "./lib/updateRules";
 import { UpdateDialog, UpdateStrip } from "./components/Updates";
 import { useMacros } from "./lib/macros";
+import { useLighting } from "./lib/lighting";
 import { followAutoWrites, followKeyboardRecords } from "./lib/profiles";
 import { useScreen } from "./lib/screen";
 import { followSelectWidths } from "./lib/selectWidth";
@@ -173,6 +174,12 @@ function useKeyboardRecords() {
   }, [recordId, screen]);
   // A profile written by the per-app profiles: those records are read again.
   useEffect(() => (modelId ? followAutoWrites(modelId) : undefined), [modelId]);
+  // The colors a keyboard keeps for its effects, as it has them now.
+  const colors = JSON.stringify([kb?.ownColors, kb?.effectNow]);
+  useEffect(() => {
+    if (kb) useLighting.getState().followColors(kb);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [colors]);
   // An "AA" keyboard's keys and macros, as the keyboard holds them.
   useEffect(() => (modelId ? followKeyboardRecords(modelId) : undefined), [modelId]);
 }
@@ -293,7 +300,17 @@ function useTray() {
       alertsFull: tNow("tray.alerts.full"),
       alertsFullAgents: tNow("tray.alerts.full.agents"),
       alertMeeting: tNow("tray.alert.meeting"),
-      alertAgent: tNow("tray.alert.agent"),
+      // As "On the keyboard now" says it (useNow.ts `agentSays`).
+      agentWords: {
+        line: tNow("now.log.agent"),
+        some: tNow("now.one.agent"),
+        cli: tNow("ag.src.cli"),
+        done: tNow("now.agent.done"),
+        attention: tNow("now.agent.attention"),
+        error: tNow("now.agent.error"),
+        busy: tNow("now.agent.busy"),
+        info: tNow("now.agent.info"),
+      },
       updateAvailable: tNow("tray.update.available"),
       updateReady: tNow("tray.update.ready"),
       updateTooltip: tNow("tray.update.tooltip"),

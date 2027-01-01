@@ -11,7 +11,8 @@
 //! yes is for the keyboard it was said for. Two keyboards of one model can't
 //! be told apart and share one count.
 
-use crate::settings;
+use crate::dto::AgentWords;
+use crate::{i18n, settings};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -27,9 +28,12 @@ pub const PACKETS_A_DAY: u32 = 40;
 const AGENTS_A_DAY: u32 = PACKETS_A_DAY / 2;
 /// Alerts that follow each other this closely share one stream.
 pub const HOLD: Duration = Duration::from_secs(10);
+/// Instead of agents' lights that can't come any more, one notification in
+/// this time at most: they signal far more often than anybody reminds.
+const AGENTS_TOLD_EVERY: Duration = Duration::from_secs(5 * 60);
 /// The days that are kept: a clock that was wrong for a while must not give
 /// today's count back.
-const DAYS_KEPT: usize = 8;
+const DAYS_KEPT: usize = 30;
 
 /// The light packets one alert costs: to open the stream and to end it,
 /// without those its owner saw leave nothing behind, in the guide.
@@ -52,6 +56,9 @@ struct Day {
     /// That the limit is reached was said, and that the agents' is.
     told: bool,
     told_agents: bool,
+    /// Grows with every change of any day: the date of one that was counted
+    /// under a wrong clock says nothing of its age.
+    nth: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -76,12 +83,13 @@ pub struct AlertLights {
     pub session: Option<Session>,
     /// Nothing but alerts has shown in the stream that is open.
     pub alone: bool,
+    agents_told: Option<Instant>,
 }
 
 impl AlertLights {
     pub fn open(dir: Option<PathBuf>) -> Self {
         let kept = dir.as_deref().and_then(|d| settings::load(d, FILE, VERSION)).unwrap_or_default();
-        Self { dir, kept, session: None, alone: false }
+        Self { dir, kept, session: None, alone: false, agents_told: None }
     }
 
     fn save(&self) -> Result<(), String> {
@@ -121,6 +129,16 @@ impl AlertLights {
         })
     }
 
+    /// Whether a notification may come now for an agent's light that can't; then
+    /// the next has to wait ([`AGENTS_TOLD_EVERY`]).
+    pub fn may_tell_agents(&mut self, now: Instant) -> bool {
+        let may = self.agents_told.is_none_or(|at| now.duration_since(at) >= AGENTS_TOLD_EVERY);
+        if may {
+            self.agents_told = Some(now);
+        }
+        may
+    }
+
     /// Whether it is still to be said today that the limit, or the agents'
     /// part of it, is reached; then it is.
     pub fn tell(&mut self, record: &str, today: &str, agents: bool) -> bool {
@@ -138,10 +156,12 @@ impl AlertLights {
     fn change(&mut self, record: &str, today: &str, f: impl FnOnce(&mut Day)) -> Result<(), String> {
         let before = self.kept.clone();
         let days = &mut self.kept.entry(record.to_string()).or_default().days;
-        f(days.entry(today.to_string()).or_default());
+        let nth = days.values().map(|d| d.nth).max().unwrap_or_default() + 1;
+        let day = days.entry(today.to_string()).or_default();
+        f(day);
+        day.nth = nth;
         while days.len() > DAYS_KEPT {
-            // The oldest, but never the one just counted.
-            let Some(oldest) = days.keys().find(|d| *d != today).cloned() else { break };
+            let Some(oldest) = days.iter().min_by_key(|(_, d)| d.nth).map(|(date, _)| date.clone()) else { break };
             days.remove(&oldest);
         }
         self.save().inspect_err(|_| self.kept = before)
@@ -153,6 +173,27 @@ impl AlertLights {
         let used = cost.alerts(used).unwrap_or_default();
         (used, cost.alerts(PACKETS_A_DAY), cost.alerts(AGENTS_A_DAY))
     }
+}
+
+/// What an agent's light is about, as its engine says it (`claude-code:done`,
+/// `Engine::about`), in the window's words.
+pub fn agent_says(words: &AgentWords, locale: &str, about: Option<&str>) -> String {
+    let (agent, kind) = about.and_then(|a| a.rsplit_once(':')).unwrap_or_default();
+    let agent: &str = match agent {
+        "" => &words.some,
+        "claude-code" => "Claude Code",
+        "codex" => "Codex",
+        "cli" => &words.cli,
+        other => other,
+    };
+    let what: &str = match kind {
+        "done" => &words.done,
+        "attention" => &words.attention,
+        "error" => &words.error,
+        "busy" => &words.busy,
+        _ => &words.info,
+    };
+    i18n::fill(locale, &words.line, &[("agent", agent), ("what", what)])
 }
 
 /// The date on this computer.
@@ -220,12 +261,44 @@ mod tests {
             assert!(!a.has_room(A, "2027-01-02", MAX, false), "after {wrong}");
         }
         assert!(!a.tell(A, "2027-01-02", false));
-        for day in 3..=28 {
+        // Through three weeks of other dates and back.
+        for day in 3..=24 {
             a.count(A, &format!("2027-01-{day:02}"), MAX, false).unwrap();
         }
-        assert!(a.kept[A].days.len() <= DAYS_KEPT);
+        assert!(!a.has_room(A, "2027-01-02", MAX, false));
+        // Days that never were don't push out the one that is.
+        for day in 1..=31 {
+            a.count(A, &format!("2029-05-{day:02}"), MAX, false).unwrap();
+        }
+        lit(&mut a, "2027-02-01", MAX, false);
+        a.count(A, "2027-02-02", MAX, false).unwrap();
+        assert!(!a.has_room(A, "2027-02-01", MAX, false));
+        assert_eq!(a.kept[A].days.len(), DAYS_KEPT);
         a.turn(A, false).unwrap();
         assert!(!AlertLights::open(Some(dir.0.clone())).is_on(A));
+    }
+
+    #[test]
+    fn agents_are_told_of_in_words() {
+        let w = AgentWords::default();
+        for (about, says) in [
+            (Some("claude-code:done"), "Claude Code: it finished its work"),
+            (Some("codex:attention"), "Codex: it is waiting for your approval"),
+            (Some("cli:usage_limit"), "Command line: it has something to tell you"),
+            (Some("my-script:error"), "my-script: it stopped with an error"),
+            (Some(":try"), "AI agent: it has something to tell you"),
+            (None, "AI agent: it has something to tell you"),
+        ] {
+            assert_eq!(agent_says(&w, "en", about), says);
+        }
+    }
+
+    #[test]
+    fn one_notification_for_agents_in_five_minutes() {
+        let (mut a, t) = (AlertLights::open(None), Instant::now());
+        let told = |a: &mut AlertLights, s| a.may_tell_agents(t + Duration::from_secs(s));
+        assert!(told(&mut a, 0) && !told(&mut a, 1) && !told(&mut a, 299));
+        assert!(told(&mut a, 300) && !told(&mut a, 301));
     }
 
     /// What can't be written down doesn't go out.
