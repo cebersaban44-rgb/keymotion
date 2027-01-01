@@ -1831,6 +1831,7 @@ export const tr: Messages = {
   "bar.macrosChanged": "{count} makro değişti",
   "bar.macrosChanged.one": "{count} makro değişti",
   "bar.effectChanged": "Efekt ayarları değişti",
+  "bar.oneMoreLevel": "Bu klavyede 5 artık bir basamak daha yüksek. Kullanmak için yeniden kaydedin.",
   "bar.brightnessChanged": "Parlaklık değişti",
   "bar.notSaved": "Henüz klavyeye kaydedilmedi",
   "kb.key.off": "{key}, sönük",

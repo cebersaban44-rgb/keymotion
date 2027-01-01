@@ -33,6 +33,7 @@ import { getLightingCatalog, setLiveFrame } from "../lib/ipc";
 import { useT, type MessageKey } from "../lib/i18n";
 import {
   inRange,
+  oneMoreLevel,
   REACTIVE_EFFECTS,
   sameColors,
   sameEffect,
@@ -223,7 +224,7 @@ function Plate({
 
 function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: boolean; mirror: ColorMap | null }) {
   const t = useT();
-  const { effect, setEffect, applyEffectDraft, appliedEffect, revertEffect } = useLighting();
+  const { effect, setEffect, applyEffectDraft, appliedEffect, savedPerKey, revertEffect } = useLighting();
   const [every, setEvery] = useState<EffectInfo[]>([]);
 
   useEffect(() => {
@@ -416,6 +417,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
 
       <ActionBar
         changes={changes}
+        offer={oneMoreLevel({ appliedEffect, savedPerKey }, kb) === "effect" ? t("bar.oneMoreLevel") : null}
         blocked={blocked}
         canSave={canWrite && !!current}
         onSave={applyEffectDraft}
@@ -668,6 +670,7 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
           </label>
         }
         changes={changes}
+        offer={oneMoreLevel({ appliedEffect: null, savedPerKey }, kb) ? t("bar.oneMoreLevel") : null}
         blocked={blocked}
         canSave={usb}
         onSave={savePerKeyDraft}

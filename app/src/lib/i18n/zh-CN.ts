@@ -1796,6 +1796,7 @@ export const zhCN: Partial<Messages> = {
   "bar.keysChanged": "{count} 个按键已更改",
   "bar.macrosChanged": "{count} 个宏已更改",
   "bar.effectChanged": "灯效设置已更改",
+  "bar.oneMoreLevel": "这款键盘的 5 级现在比以前高一档。再保存一次即可生效。",
   "bar.brightnessChanged": "亮度已更改",
   "bar.notSaved": "尚未保存到键盘",
   "kb.key.off": "{key}，熄灭",

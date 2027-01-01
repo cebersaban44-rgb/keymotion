@@ -1799,6 +1799,7 @@ export const ru: Partial<Messages> = {
   "bar.keysChanged": "{count, plural, one {Изменена # клавиша} few {Изменены # клавиши} many {Изменено # клавиш} other {Изменено # клавиши}}",
   "bar.macrosChanged": "{count, plural, one {Изменён # макрос} few {Изменены # макроса} many {Изменено # макросов} other {Изменено # макроса}}",
   "bar.effectChanged": "Настройки эффекта изменены",
+  "bar.oneMoreLevel": "Уровень 5 у этой клавиатуры теперь на ступень выше. Сохраните ещё раз, чтобы он заработал.",
   "bar.brightnessChanged": "Яркость изменена",
   "bar.notSaved": "Ещё не сохранено в клавиатуре",
   "kb.key.off": "{key}, не горит",

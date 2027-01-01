@@ -24,6 +24,10 @@ pub struct Facts {
     /// Keymotion can change the keyboard's own settings (sleep, key
     /// response): the "04 xx" settings page `04 17`.
     pub own_settings: bool,
+    /// The lowest brightness and speed of its lights, on the app's scale
+    /// (0 to 5). "AA": 1 in every maker's record of a keyboard; the app's 0
+    /// always went out as 1.
+    pub lowest_level: u8,
     /// The battery level is read on the cable too ("AA": device information
     /// `10`), else only over Bluetooth. On the cable such a keyboard's
     /// battery is its own report only, never an older Bluetooth reading.
@@ -78,6 +82,7 @@ const SONIX_FF13: Facts = Facts {
     name: "sonix-ff13",
     record_suffix: "",
     own_settings: true,
+    lowest_level: 0,
     battery_on_cable: false,
     reports_itself: false,
     read_when_opened: false,
@@ -98,6 +103,7 @@ const AJAZZ_AA: Facts = Facts {
     name: "ajazz-aa",
     record_suffix: ".aa",
     own_settings: false,
+    lowest_level: 1,
     battery_on_cable: true,
     reports_itself: true,
     read_when_opened: true,

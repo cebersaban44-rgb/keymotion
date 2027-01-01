@@ -1840,6 +1840,7 @@ export const en = {
   "bar.macrosChanged": "{count} macros changed",
   "bar.macrosChanged.one": "{count} macro changed",
   "bar.effectChanged": "Effect settings changed",
+  "bar.oneMoreLevel": "Level 5 is one step higher on this keyboard now. Save again to use it.",
   "bar.brightnessChanged": "Brightness changed",
   "bar.notSaved": "Not saved to the keyboard yet",
   "kb.key.off": "{key}, off",

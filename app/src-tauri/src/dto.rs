@@ -788,6 +788,9 @@ pub struct AaStatus {
     /// The colour of its effect is known (the keyboard reports white after
     /// any write, so only one Keymotion wrote is).
     pub effect_color_known: bool,
+    /// Its light is at the 5 of earlier versions, and the keyboard goes one
+    /// level higher: saving the same light again takes it there.
+    pub below_top: bool,
     /// When a save of each kind last read back from the keyboard as
     /// written, since the app connected to it: the test guide's own
     /// checks show only what happened.
@@ -1357,9 +1360,12 @@ mod tests {
                     "knownToOldDriver": !aa,
                 });
                 assert_eq!(json["facts"], facts);
+                // "AA" keyboards have no level 0, and one ends at 4.
+                let x87 = m.id == "board-x87pro-aa" && mode.pid == 0x80A1;
+                let levels = LevelRange { min: u8::from(aa), max: if x87 { 4 } else { 5 } };
                 let limits = KeyboardLimits {
-                    brightness: LevelRange { min: 0, max: 5 },
-                    speed: LevelRange { min: 0, max: 5 },
+                    brightness: levels,
+                    speed: levels,
                     macro_budget: info.limits.macro_budget,
                     screen: ScreenFrameLimits { max_frames: 140, proven_frames, page_ms: 145 },
                     key_actions: actions,

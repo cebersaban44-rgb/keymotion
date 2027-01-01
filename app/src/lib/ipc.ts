@@ -2054,7 +2054,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
   const screen = kb.screen && b.screen && !q.has("noscreen") ? { ...(q.has("panel") ? kb.screen : b.screen), verified: false } : null;
   const recordId = b.protocol === "ajazz-aa" ? `${b.id}.aa` : b.id;
   // As driver.rs `family::limits` and dto.rs `on_lights`.
-  const levels = { min: b.protocol === "ajazz-aa" ? 1 : 0, max: Math.min(b.topLevel, 5) };
+  const levels = { ...kb.limits.brightness, max: Math.min(b.topLevel, 5) };
   return {
     ...kb,
     key: `${recordId}:Usb`,
@@ -2073,6 +2073,8 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     oneColor: b.oneColor || kb.oneColor,
     effects: [...kb.effects.filter((e) => !b.noEffects.includes(e)), ...b.moreEffects],
     moreEffects: b.moreEffects,
+    // Its light as 1.4.2 left it, until something is saved.
+    aaStatus: kb.aaStatus && { ...kb.aaStatus, belowTop: b.topLevel > 5 && mockReadBack.effect === null && mockReadBack.perKey === null },
     screen,
     limits: { ...kb.limits, brightness: levels, speed: levels, screen: { ...kb.limits.screen, maxFrames: screen ? Math.min(b.maxFrames, kb.limits.screen.maxFrames) : kb.limits.screen.maxFrames, provenFrames: 0 } },
     features,
@@ -2346,6 +2348,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
       otherProgramSuspected: flags.has("other"),
       backup: readOnly?.kind === "no-backup" ? null : mockAaBackupFile(aa),
       effectColorKnown: true,
+      belowTop: false,
       readBack: { ...mockReadBack },
     },
     byChoice: false,
