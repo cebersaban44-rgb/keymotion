@@ -1,0 +1,269 @@
+// The test guide for the kinds of keyboard nobody of the project has
+// (app/src/components/KindGuide.tsx), for scenarios.mjs: to the end, given up
+// halfway at every step, the cable out at every step, an unexpected answer at
+// every button, and "Didn't work" in the middle. `browser` scenarios have the
+// stand-in's backend (app/src/lib/mockGuide.ts), which tells what it was asked
+// for and what is still changed on the keyboard.
+
+/** Each kind's steps, and what its buttons ask for. */
+const BUTTONS = {
+  max: {
+    ask: ["ask"],
+    light: [],
+    effect: ["light-dimmer", "light-steady", "light-back"],
+    cable: [],
+    live: ["live-show"],
+    perKey: ["paint-esc", "light-back"],
+    keymap: ["key-change", "key-back"],
+  },
+  v2: {
+    ask: ["ask"],
+    backup: ["backup"],
+    effect: ["light-same light-dimmer", "light-other", "light-back compare"],
+    cable: [],
+    keymap: ["key-change", "key-back"],
+    macros: ["macro-put", "macro-back"],
+    perKey: ["paint-esc", "paint-back"],
+  },
+  old: { light: [], effect: ["light-steady", "light-dimmer", "light-back"], cable: [] },
+};
+const WAYS = ["effect", "live", "perKey", "keymap", "macros"];
+/** `TrialInfo.key` of the stand-ins. */
+const KEYS = { max: "ajazz-ak820-max-st@0.37", v2: "ajazz-ak820-v2-spark@1.00", old: "ajazz-ak820-st1@0.08" };
+const MANNER = { max: "colors", v2: "reads", old: "oneColor" };
+const QUESTIONS = { max: ["painted", "keys", "broken"], v2: ["painted", "keys", "broken"], old: ["broken"] };
+
+/** What a scenario does with the guide, by what its owner sees. */
+function guide(h, kind) {
+  const at = (sel) => JSON.stringify(sel);
+  const see = (sel, what = sel, ms) => h.until(`!!document.querySelector(${at(sel)})`, `${kind}: ${what}`, ms);
+  const gone = (sel, what = sel) => h.until(`!document.querySelector(${at(sel)})`, `${kind}: ${what} to go`);
+  const press = async (sel) => {
+    await see(`${sel}:not([disabled])`);
+    await h.click(`${sel}:not([disabled])`);
+  };
+  const g = {
+    see,
+    gone,
+    press,
+    shows: (screen) => see(`[data-guide-panel="${screen}"]`, `the guide at "${screen}"`),
+    next: () => press("[data-guide-next]"),
+    button: async (i = 0) => {
+      await press(Object.keys(BUTTONS[kind]).length && (await h.page(`return !!document.querySelector('[data-kind-press="0"]');`)) ? `[data-kind-press="${i}"]` : "[data-kind-press]");
+      // Until it is done: the next one is free, or the answer is asked for.
+      await h.until(`!document.querySelector('[data-kind-press] .animate-spin')`, `${kind}: button ${i + 1} to finish`);
+    },
+    key: (code) => h.page(`window.dispatchEvent(new KeyboardEvent("keydown", { code: ${at(code)}, bubbles: true })); return true;`),
+    answer: async (r) => {
+      await press(`[data-guide-result="${r}"]`);
+      await see("[data-guide-next]:not([disabled])", `an answer of "${r}"`);
+    },
+    read: async () => {
+      await press("[data-guide-start]");
+      await g.shows("read");
+      h.check(await h.page(`return document.querySelector("[data-guide-next]").disabled;`), `${kind}: the guide doesn't begin before the risk is accepted`);
+      for (const q of QUESTIONS[kind]) await press(`[data-kind-question="${q}"] [data-value="no"]`);
+      h.check(await h.page(`return document.querySelector("[data-guide-next]").disabled;`), `${kind}: nor with the questions alone`);
+      await press("[data-kind-accept]");
+      await g.next();
+    },
+    /** What the owner does on a step before its buttons. */
+    light: async () => {
+      if (kind === "max") await see('[data-kind-ok="heard"]', "the light heard from the keyboard");
+      else {
+        await see("[data-kind-pick] option:nth-child(3)", "the list of lights");
+        await h.page(`const s = document.querySelector("[data-kind-pick]"); const v = s.options[2].value;
+          Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, v); s.dispatchEvent(new Event("change", { bubbles: true })); return true;`);
+        await see('[data-kind-ok="picked"]', "the light picked from the list");
+      }
+    },
+  };
+  return g;
+}
+
+/** The stand-in's side. */
+function standIn(h) {
+  const plug = (what) => h.page(`window.__ksMockPlug(${JSON.stringify(what)}); return true;`);
+  return {
+    sent: () => h.page(`return [...(window.__ksMockGuide?.sent ?? [])];`),
+    changed: () => h.page(`return [...(window.__ksMockGuide?.changed ?? [])];`),
+    fault: (f) => h.page(`window.__ksMockGuide.fault = ${JSON.stringify(f)}; return true;`),
+    out: () => plug("none"),
+    in: () => plug(null),
+  };
+}
+
+/** Open the page with the guide left at `at`, everything before it answered;
+ *  without `at`, as on the first day. */
+async function load(h, kind, at, query = "") {
+  const steps = Object.keys(BUTTONS[kind]);
+  const before = at ? steps.slice(0, steps.indexOf(at)) : [];
+  const book = at && {
+    [KEYS[kind]]: {
+      model: "AK820",
+      firmware: null,
+      steps,
+      manner: MANNER[kind],
+      questions: Object.fromEntries(QUESTIONS[kind].map((q) => [q, "no"])),
+      accepted: true,
+      at,
+      results: Object.fromEntries(before.filter((s) => WAYS.includes(s)).map((s) => [s, "worked"])),
+      cable: before.includes("cable") ? "same" : undefined,
+      drawing: before.includes("backup") ? "yes" : undefined,
+      stops: [],
+      later: false,
+      shared: false,
+    },
+  };
+  await h.page(`localStorage.removeItem("ks.kindGuide.v1"); ${book ? `localStorage.setItem("ks.kindGuide.v1", ${JSON.stringify(JSON.stringify(book))});` : ""}
+    window.__before = true; location.replace(${JSON.stringify(`/?mock=kind&kind=${kind}${query}`)}); return true;`);
+  await h.until(`!window.__before && !!document.querySelector('[data-nav="connection"]')`, `the page for ${kind}`, 90000);
+}
+
+/** Open the guide from the Connection page. */
+async function reopen(h, g) {
+  await h.click('[data-nav="connection"]');
+  await g.press("[data-guide-open]");
+  await g.see("[data-kind-guide]", "the guide");
+}
+
+/** From the first step to the last. `results`: what each way is answered
+ *  with ("worked" where nothing else is said). */
+async function toTheEnd(h, kind, k, g, results = {}) {
+  await g.read();
+  for (const step of Object.keys(BUTTONS[kind])) {
+    await g.shows(step);
+    if (step === "light") await g.light();
+    if (step === "cable") {
+      await k.out();
+      await g.see('[data-kind-wait="in"]', "the guide waiting for the cable");
+      await k.in();
+      await g.press('[data-kind-cable="same"]');
+    }
+    const buttons = BUTTONS[kind][step];
+    for (let i = 0; i < buttons.length; i++) {
+      if (step === "macros" && i === 1) {
+        // The macro types into the box; it goes again by itself.
+        await h.page(`const el = document.querySelector("[data-kind-box]"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "keymotion"); el.dispatchEvent(new Event("input", { bubbles: true })); return true;`);
+        await g.see('[data-kind-ok="macro"]', "the macro's text seen, and the macro gone");
+        continue;
+      }
+      await g.button(i);
+      if (step === "keymap" && i === 0) {
+        await g.key("PageDown");
+        await g.see('[data-kind-hint="key-old"]', "the old key told from the new one");
+        await g.key("Pause");
+        await g.see('[data-kind-ok="key"]', "Pause seen");
+      }
+    }
+    if (step === "backup") await g.press('[data-value="yes"]');
+    if (WAYS.includes(step)) await g.answer(results[step] ?? "worked");
+    await g.next();
+  }
+  await g.shows("done");
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+export const KIND_GUIDE = Object.keys(BUTTONS).flatMap((kind) => [
+  {
+    // All the way through, and what the keyboard was asked for, in order.
+    name: `kind-guide-${kind}`,
+    browser: `?mock=kind&kind=${kind}`,
+    short: true,
+    async run(h) {
+      const g = guide(h, kind);
+      const k = standIn(h);
+      await load(h, kind);
+      await g.see('[data-trial-card="kind"]', "the card on the Overview");
+      h.check((await k.sent()).length === 0, `${kind}: nothing is asked for before the guide`);
+      await toTheEnd(h, kind, k, g);
+      const sent = (await k.sent()).filter((a) => a !== "stop");
+      const expected = Object.entries(BUTTONS[kind]).flatMap(([step, buttons]) => {
+        if (step === "light") return kind === "max" ? [] : ["ask", "old-light"];
+        if (step === "cable") return kind === "v2" ? ["ask", "after-replug"] : ["ask"];
+        return buttons.flatMap((b) => b.split(" "));
+      });
+      h.check(same(sent, expected), `${kind}: each button asked for its own, in order (${sent.join(", ")})`);
+      h.check((await k.changed()).length === 0, `${kind}: nothing is left changed`);
+      const ways = Object.keys(BUTTONS[kind]).filter((s) => WAYS.includes(s));
+      const opened = await h.page(`return document.querySelector("[data-guide-summary-locks]").dataset.opened;`);
+      h.check(opened === ways.join(), `${kind}: what worked is open (${opened})`);
+      await g.press("[data-guide-close]");
+      await g.see('[data-guide-closed="done"]', "the note after it");
+      await g.gone("[data-kind-guide]");
+
+      // Once more, with "Didn't work" in the middle and a step skipped.
+      if (ways.length < 2) return;
+      await load(h, kind);
+      await toTheEnd(h, kind, k, g, { [ways[1]]: "failed", [ways[2]]: "skipped" });
+      const open = await h.page(`return document.querySelector("[data-guide-summary-locks]").dataset.opened;`);
+      h.check(open === ways.filter((_, i) => i !== 1 && i !== 2).join(), `${kind}: a step that didn't work stays locked, and the guide goes on (${open})`);
+      h.check((await k.changed()).length === 0, `${kind}: nothing is left changed after it either`);
+    },
+  },
+  {
+    // At every step: given up, the cable out, an unexpected answer.
+    name: `kind-guide-breaks-${kind}`,
+    browser: `?mock=kind&kind=${kind}`,
+    short: true,
+    async run(h) {
+      const g = guide(h, kind);
+      const k = standIn(h);
+      for (const [step, buttons] of Object.entries(BUTTONS[kind])) {
+        await load(h, kind, step);
+        await reopen(h, g);
+        await g.shows(step);
+        // Nothing but the light is known from the seeded start: what every
+        // later step needs is heard, or picked, on a step of its own.
+        const known = async () => {
+          if (kind === "v2" || step === "ask" || step === "light") return;
+          await h.page(`const m = await import("/src/lib/mockGuide.ts"); const s = window.__ksMockGuide; if (!s.old) { s.old = { effect: (await m.lights())[1], exact: true, change: "same" }; } return true;`);
+        };
+        await known();
+
+        // Given up after each button that leaves something changed.
+        for (let i = 0; i < Math.max(1, buttons.length); i++) {
+          for (let n = 0; n < Math.min(i, buttons.length); n++) await g.button(n);
+          await g.press("[data-guide-cancel]");
+          await g.gone("[data-kind-guide]", "the panel");
+          h.check((await k.changed()).length === 0, `${kind}, ${step}: given up after ${i} buttons, nothing is left changed`);
+          await reopen(h, g);
+          await g.shows(step);
+        }
+
+        // The cable out after the first button, and in again.
+        if (step !== "cable") {
+          if (buttons.length > 1) await g.button(0);
+          await k.out();
+          await g.see('[data-kind-wait="cable"]', "the guide waiting for the cable");
+          h.check(await h.page(`return document.querySelector("[data-guide-next]").disabled && !document.querySelector("[data-kind-press]");`), `${kind}, ${step}: no button without the keyboard`);
+          await k.in();
+          await g.gone('[data-kind-wait="cable"]');
+          if (buttons.length > 1) await g.see('[data-kind-hint="interrupted"]', "the step starting over");
+          h.check((await k.changed()).length === 0, `${kind}, ${step}: nothing is left changed by the cable`);
+        }
+
+        // An unexpected answer to each thing the step asks for.
+        const asked = buttons.flatMap((b, i) => b.split(" ").map((a) => [a, i]));
+        for (const [action, i] of asked) {
+          await g.shows(step);
+          for (let n = 0; n < i; n++) await g.button(n);
+          await k.fault(`${action}:wrong-answer`);
+          await h.click(buttons.length > 1 ? `[data-kind-press="${i}"]` : "[data-kind-press]");
+          await g.shows("stopped");
+          const sent = (await k.sent()).length;
+          h.check(await h.page(`return !document.querySelector("[data-guide-next]") && !document.querySelector("[data-kind-press]") && !!document.querySelector("[data-guide-send]");`), `${kind}, ${step}: ${action} stops the guide, and no button leads on`);
+          await g.press("[data-guide-close]");
+          await g.gone("[data-kind-guide]", "the panel");
+          await reopen(h, g);
+          await g.shows("stopped");
+          h.check((await k.sent()).length === sent, `${kind}, ${step}: nothing is sent after ${action} stopped it`);
+          await k.out();
+          await k.in();
+          await g.shows(step);
+        }
+      }
+    },
+  },
+]);

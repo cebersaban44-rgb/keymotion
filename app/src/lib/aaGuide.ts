@@ -59,6 +59,7 @@ import { useKeymap } from "./keymap";
 import { useLighting } from "./lighting";
 import { focusRank, useActiveKeyboard, useApp } from "./store";
 import { focusWhenFree } from "./focus";
+import { actingKeyboard, openKindGuide, useKindGuide } from "./kindGuide";
 
 /** Every keyboard's progress (`GuideBook`). */
 const KEY = "ks.aaGuide.v2";
@@ -142,6 +143,9 @@ function update(change: (p: GuideProgress) => GuideProgress) {
 let opener: HTMLElement | null = null;
 
 export function openGuide(step?: UnlockStep) {
+  // A kind of keyboard nobody of the project has: its own guide.
+  const acting = actingKeyboard();
+  if (acting) return openKindGuide(acting, step);
   if (useGuide.getState().open) {
     useGuide.setState((s) => ({ attention: s.attention + 1 }));
     return;
@@ -340,7 +344,7 @@ export function useGuideInvite(): boolean {
   const progress = useGuide((s) => s.progress);
   const laterNow = useGuide((s) => s.laterNow);
   const guideOpen = useGuide((s) => s.open);
-  return !onlyKeysLeft(progress, kb) && inviteShown(progress, { ...writableAa(kb), laterNow, guideOpen });
+  return !kb?.facts.guideActs && !onlyKeysLeft(progress, kb) && inviteShown(progress, { ...writableAa(kb), laterNow, guideOpen });
 }
 
 /** The panel's width (components/TestGuide.tsx), and where a notice in the
@@ -349,7 +353,13 @@ export function useGuideInvite(): boolean {
 export const GUIDE_WIDTH = "w-[340px]";
 
 export function useCornerRight(): string {
-  return useGuide((s) => s.open) ? "right-[364px]" : "right-6";
+  return useGuideOpen() ? "right-[364px]" : "right-6";
+}
+
+/** Whether either guide is open beside the page. */
+export function useGuideOpen(): boolean {
+  const kinds = useKindGuide((s) => s.open);
+  return useGuide((s) => s.open) || kinds;
 }
 
 /** The 1.4.0 beta's guide answers "Worked" on a model nobody had tried:
@@ -384,7 +394,7 @@ function bringInBeta(kb: KeyboardInfo) {
  *  on a model nobody tried the step it shows is open for the session. */
 export function useGuideFollow() {
   const kb = useActiveKeyboard();
-  const on = guideFollows(kb) ? kb : null;
+  const on = guideFollows(kb) && !kb?.facts.guideActs ? kb : null;
   const onCable = on !== null;
   useEffect(() => {
     if (!onCable && useGuide.getState().laterNow) useGuide.setState({ laterNow: false });

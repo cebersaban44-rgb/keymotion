@@ -23,6 +23,9 @@
 //   summary lists what opened and what stays locked, and "Send results"
 //   opens the report window with the text filled in.
 //
+// A kind of keyboard nobody of the project has (`KeyboardFacts.guideActs`) has
+// a guide of its own in the same places: KindGuide.tsx.
+//
 // The words name the keyboard and the firmware the progress is about (each
 // model keeps its own), never a fixed model. Nothing here writes to the
 // keyboard but the last step, on the user's click: the user saves on the
@@ -53,12 +56,14 @@ import {
   trySettings,
   useGuide,
   useGuideInvite,
+  useGuideOpen,
   GUIDE_WIDTH,
 } from "../lib/aaGuide";
 import { aaStatusOf } from "../lib/aa";
 import { sendUnknownDetails } from "./CatchCards";
 import { ChooseButton, chooseLine } from "./ChooseKeyboard";
 import { ErrorText } from "./ErrorText";
+import { KindCard, KindEntry, KindGuidePanel } from "./KindGuide";
 import { useFamilyDetails } from "./FamilyNote";
 import { sleepLabel } from "./KeyboardSettingsCard";
 import {
@@ -210,6 +215,10 @@ function sendFirmwareDetails(kb: KeyboardInfo) {
 /** Once on the Overview (cards B and C, lib/aaGuideRules.ts `inviteShown`),
  *  by the keyboard's name and firmware. */
 export function TrialCard({ kb }: { kb: KeyboardInfo }) {
+  return kb.facts.guideActs ? <KindCard kb={kb} /> : <PageTrialCard kb={kb} />;
+}
+
+function PageTrialCard({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const shown = useGuideInvite();
   const details = useFamilyDetails(kb);
@@ -310,7 +319,7 @@ export function PageTrialNote({ page, kb }: { page: string; kb: KeyboardInfo | n
   const first = writingFeaturesOf(page).find((f) => f !== "keyboard.settings" && featureReason(kb, f) === "untested") ?? null;
   // With the guide open beside the page, the guide says what is locked
   // and what its step opens; a second note on the page would only repeat it.
-  const guideOpen = useGuide((s) => s.open);
+  const guideOpen = useGuideOpen();
   useEffect(() => {
     if (first) noteFeatureOff(first, "untested");
   }, [first]);
@@ -329,6 +338,7 @@ export function PageTrialNote({ page, kb }: { page: string; kb: KeyboardInfo | n
 export function GuideEntry({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const progress = useGuide((s) => s.progress);
+  if (kb.facts.guideActs) return <KindEntry kb={kb} />;
   if (!guideOffered(kb)) return null;
   const state = guideState(progress);
   const done = answered(progress);
@@ -368,6 +378,7 @@ export function GuidePanel() {
     <>
       <AnimatePresence>{open && <Panel key="guide" />}</AnimatePresence>
       <ClosedNotice />
+      <KindGuidePanel />
     </>
   );
 }

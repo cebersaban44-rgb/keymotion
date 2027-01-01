@@ -58,6 +58,8 @@ import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
 import type { IdentityInfo } from "../bindings/IdentityInfo";
 import type { StepAnswer } from "../bindings/StepAnswer";
 import type { UnlockStep } from "../bindings/UnlockStep";
+import type { GuideAction } from "../bindings/GuideAction";
+import type { GuideAnswer } from "../bindings/GuideAnswer";
 import type { TrialInfo } from "../bindings/TrialInfo";
 import type { Feature } from "../bindings/Feature";
 import type { FeatureState } from "../bindings/FeatureState";
@@ -952,6 +954,7 @@ const mockUnsupportedListeners = new Set<(list: UnsupportedKeyboard[]) => void>(
 if (import.meta.env.DEV && !inTauri) {
   (window as unknown as { __ksMockPlug: (what: string | null) => void }).__ksMockPlug = (what) => {
     mockPlugged = what;
+    if (what === "none") void import("./mockGuide").then((m) => m.unplugged());
     const list = mockKeyboards();
     mockKeyboardListeners.forEach((cb) => cb(list));
     void getUnsupportedKeyboards().then((unknown) => mockUnsupportedListeners.forEach((cb) => cb(unknown)));
@@ -1047,13 +1050,14 @@ export async function askUnsupported(id: string): Promise<void> {
   await invoke("unsupported_ask", { id });
 }
 
-/** Open AJAZZ's own page for the unsupported keyboard `k` in the browser. */
-export async function openMakersPage(k: UnsupportedKeyboard): Promise<void> {
+/** Open `page`, AJAZZ's own for a keyboard, in the browser. The backend goes
+ *  by the keyboard: an unsupported one's id, a listed one's key. */
+export async function openMakersPage(id: string, page: string): Promise<void> {
   if (import.meta.env.DEV && !inTauri) {
-    window.open(k.makersPage ?? undefined, "_blank", "noopener");
+    window.open(page, "_blank", "noopener");
     return;
   }
-  await invoke("open_makers_page", { id: k.id });
+  await invoke("open_makers_page", { id });
 }
 
 /** The user picked `model`, one of the choices of the unsupported keyboard
@@ -1079,6 +1083,25 @@ export async function trialTry(key: string, step: UnlockStep | null): Promise<vo
     return;
   }
   return invoke("trial_try", { key, step });
+}
+
+/** One thing the test guide has the keyboard `key` do (guide.rs). Answers
+ *  when it is finished. */
+export async function guideStep(key: string, action: GuideAction): Promise<GuideAnswer> {
+  if (import.meta.env.DEV && !inTauri) return (await import("./mockGuide")).step(action);
+  return invoke<GuideAnswer>("guide_step", { key, action });
+}
+
+/** End what runs of the guide, and put back what it changed. */
+export async function guideStop(key: string): Promise<GuideAnswer> {
+  if (import.meta.env.DEV && !inTauri) return (await import("./mockGuide")).stop();
+  return invoke<GuideAnswer>("guide_stop", { key });
+}
+
+/** The lights the owner of the keyboard `key` may have, to pick from. */
+export async function guideLights(key: string): Promise<EffectRequest[]> {
+  if (import.meta.env.DEV && !inTauri) return (await import("./mockGuide")).lights();
+  return invoke<EffectRequest[]>("guide_lights", { key });
 }
 
 /** The answer to a guide step on the keyboard `key` ("Worked" keeps the
@@ -2006,7 +2029,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
   const standing: TrialInfo["standing"] | null =
     kb.connection !== "usb" || (mockBoard && !new URLSearchParams(location.search).has("untried"))
       ? null
-      : mockBoard || kb.modelId === "ajazz-ak980-v2-pro" || !kb.geometry
+      : mockBoard || kb.modelId === "ajazz-ak980-v2-pro" || kb.facts.guideActs || !kb.geometry
         ? "untested"
         : kb.protocol === "ajazz-aa" || (kb.firmware !== null && kb.firmware !== "1.06")
           ? "new-firmware"
@@ -2106,6 +2129,53 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
   };
 }
 
+/** `?mock=kind&kind=max|v2|old`: a keyboard of a kind nobody of the project
+ *  has, before its guide: an AK820 MAX (Shinetek), an AK820 V2 (SparkLink) or
+ *  the older AK820 with one light colour. `lib/mockGuide.ts` answers for it. */
+function mockKindKeyboard(): KeyboardInfo {
+  const kinds = {
+    max: { id: "ajazz-ak820-max-st", name: "AK820 MAX", protocol: "shinetek-ff02", firmware: "0.37", features: ["lighting", "per-key-rgb", "keymap", "battery"] },
+    v2: { id: "ajazz-ak820-v2-spark", name: "AK820 V2", protocol: "sparklink", firmware: "1.00", features: ["lighting", "per-key-rgb", "keymap", "macros"] },
+    old: { id: "ajazz-ak820-st1", name: "AK820", protocol: "shinetek-ff01", firmware: "0.08", features: ["lighting"] },
+  } as const;
+  const kind = new URLSearchParams(location.search).get("kind") ?? "max";
+  const k = kinds[kind as keyof typeof kinds] ?? kinds.max;
+  const features: Feature[] = [...k.features];
+  return {
+    key: `${k.id}:Usb`,
+    modelId: k.id,
+    protocol: k.protocol,
+    facts: Object.assign({ liveLights: k !== kinds.v2 }, familyFacts[k.protocol], { writable: true }),
+    recordId: k.id,
+    limits: FF13_LIMITS,
+    batteryOverUsb: false,
+    byChoice: false,
+    magnetic: k === kinds.v2,
+    oneColor: k === kinds.old,
+    effects: MOCK_EFFECTS,
+    modelName: k.name,
+    vendor: "AJAZZ",
+    layout: "75",
+    keyCount: 80,
+    hasKnob: true,
+    hasSideLight: false,
+    screen: null,
+    connection: "usb",
+    product: k.name,
+    firmware: k.firmware,
+    features,
+    modes: [{ connection: "usb", features, verified: false }],
+    hasCommandChannel: true,
+    hasDisplayChannel: false,
+    bleName: null,
+    bleAddress: null,
+    bleConnected: false,
+    battery: null,
+    geometry: f75Geometry as GeometryInfo,
+    featureStates: [],
+  };
+}
+
 /** `?mock=listed&nofrow`: a small keyboard's layout, what is left under the
  *  top row (so there is no Esc either). */
 function withoutTopRow(g: GeometryInfo): GeometryInfo {
@@ -2120,6 +2190,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
   if (mode === "none" || mode in MOCK_AK980) return [];
   const aa = mockAa();
   if (aa) return [mockAaKeyboard(aa)];
+  if (mode === "kind") return [mockKindKeyboard()];
   if (mode === "family") {
     const features: KeyboardInfo["features"] = new URLSearchParams(location.search).has("noclock") ? ["lighting"] : ["lighting", "clock"];
     return [

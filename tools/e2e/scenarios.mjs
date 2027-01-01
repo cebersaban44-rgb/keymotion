@@ -5,6 +5,8 @@
 // night. Texts are checked through data attributes, not words, so the
 // runner's Windows language doesn't matter.
 
+import { KIND_GUIDE } from "./kind-guide.mjs";
+
 const KEYBOARDS = `(await window.__TAURI_INTERNALS__.invoke("keyboards"))`;
 
 /** `KeyboardEvent.code` of the keys the choice window may ask for
@@ -971,4 +973,5 @@ export const SCENARIOS = [
       h.check(!state.items.some((i) => i.id === "e2e-hidden-aula"), "the AULA-only message never showed on the AK980 PRO");
     },
   },
+  ...KIND_GUIDE,
 ];

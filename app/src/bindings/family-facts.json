@@ -9,7 +9,9 @@
     "clockTurnsTheScreen": false,
     "uploadReplacesClock": true,
     "uploadStops": true,
-    "knownToOldDriver": false
+    "knownToOldDriver": false,
+    "guideActs": false,
+    "makersPage": null
   },
   "shinetek-ff01": {
     "writable": false,
@@ -21,7 +23,9 @@
     "clockTurnsTheScreen": false,
     "uploadReplacesClock": false,
     "uploadStops": false,
-    "knownToOldDriver": false
+    "knownToOldDriver": false,
+    "guideActs": true,
+    "makersPage": "https://ajazz.shinetek-ic.net/"
   },
   "shinetek-ff02": {
     "writable": false,
@@ -33,7 +37,9 @@
     "clockTurnsTheScreen": false,
     "uploadReplacesClock": false,
     "uploadStops": false,
-    "knownToOldDriver": false
+    "knownToOldDriver": false,
+    "guideActs": true,
+    "makersPage": "https://ajazz.shinetek-ic.net/"
   },
   "sonix-ff13": {
     "writable": true,
@@ -45,7 +51,9 @@
     "clockTurnsTheScreen": true,
     "uploadReplacesClock": false,
     "uploadStops": false,
-    "knownToOldDriver": true
+    "knownToOldDriver": true,
+    "guideActs": false,
+    "makersPage": null
   },
   "sparklink": {
     "writable": false,
@@ -57,6 +65,8 @@
     "clockTurnsTheScreen": false,
     "uploadReplacesClock": false,
     "uploadStops": false,
-    "knownToOldDriver": false
+    "knownToOldDriver": false,
+    "guideActs": true,
+    "makersPage": "https://hj.sparklinkplayjoy.com/v2/device"
   }
 }
