@@ -57,6 +57,8 @@ pub struct SparkDriver {
     read_back: AaReadBack,
     /// What the test guide changed, and its backup, as they are on disk.
     notes: Notes,
+    /// What the guide changed on this connection, back by now or not.
+    tried: Vec<steps::Part>,
     /// The keyboard was found on another profile (the one wanted, from 0) or
     /// switched to the other system (`Some(None)`), where nothing of the
     /// guide's can go back.
@@ -132,6 +134,7 @@ impl SparkDriver {
             errors: VecDeque::new(),
             read_back: AaReadBack::default(),
             notes,
+            tried: Vec::new(),
             elsewhere: None,
             put_back_at: None,
             halfway,
@@ -581,6 +584,13 @@ impl SparkDriver {
         if let Some(r) = self.read_only() {
             out.push(format!("read-only: {}", r.kind()));
         }
+        let lifted = self.target.data_dir.as_deref().map(|dir| kept::lifted_of(dir, self.target.usb, info.board));
+        out.extend(lifted.into_iter().flatten().map(|l| {
+            let (keys, at, lifted) = (l.keys, l.at_ms, l.lifted_ms);
+            format!(
+                "locked at {at}: {keys} keys' magnetic settings changed after a save; lifted by its owner at {lifted}"
+            )
+        }));
         out.extend(self.paint_read.iter().map(|read| format!("key colors: {read}")));
         if self.painted_elsewhere() {
             out.push("key colors: some are not Keymotion's as far as it knows".into());
@@ -661,6 +671,18 @@ mod kept {
     struct Locks {
         #[serde(default)]
         keyboards: BTreeMap<String, Lock>,
+        /// Locks an owner ended: that one of our saves was followed by such a
+        /// change is not forgotten.
+        #[serde(default)]
+        lifted: BTreeMap<String, Vec<Lifted>>,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct Lifted {
+        pub at_ms: u64,
+        pub keys: usize,
+        pub lifted_ms: u64,
     }
 
     /// When, and how many keys had changed.
@@ -798,10 +820,16 @@ mod kept {
     /// Its owner says what had locked it was their own doing.
     pub fn remove_lock(dir: &Path, usb: UsbIdentity, board: u32) -> io::Result<()> {
         let mut all: Locks = read(dir, LOCKS)?;
-        match all.keyboards.remove(&key(usb, board)) {
-            Some(_) => crate::settings::save(dir, LOCKS, VERSION, all),
-            None => Ok(()),
-        }
+        let key = key(usb, board);
+        let Some(Lock { at_ms, keys }) = all.keyboards.remove(&key) else { return Ok(()) };
+        all.lifted.entry(key).or_default().push(Lifted { at_ms, keys, lifted_ms: super::now_ms() });
+        crate::settings::save(dir, LOCKS, VERSION, all)
+    }
+
+    /// The locks its owner ended.
+    pub fn lifted_of(dir: &Path, usb: UsbIdentity, board: u32) -> Vec<Lifted> {
+        let all: Option<Locks> = read(dir, LOCKS).ok();
+        all.and_then(|mut all| all.lifted.remove(&key(usb, board))).unwrap_or_default()
     }
 
     pub fn put_proof(dir: &Path, usb: UsbIdentity, board: u32, proof: &Proof) -> io::Result<()> {

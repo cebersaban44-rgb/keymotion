@@ -84,7 +84,16 @@ fn the_guide_goes_through_its_steps_and_the_pages_open() {
     let k = info(&a);
     assert_eq!((k.key_count, k.geometry.unwrap().keys.len(), k.own_effects.unwrap().len()), (82, 82, 21));
 
+    let restores = |a: &mut Actor| {
+        look(a);
+        info(a).trial.unwrap().open.contains(&UnlockStep::Restore)
+    };
+    assert!(!restores(&mut a), "nothing was ever saved on it");
+    for action in [GuideAction::KeyBack, GuideAction::MacroBack, GuideAction::PaintBack] {
+        assert_eq!(step(&mut a, action).state, GuideState::NotNow, "nothing to put back");
+    }
     assert_eq!(step(&mut a, GuideAction::LightSame).light.unwrap(), old);
+    assert!(restores(&mut a), "a backup, and a save that read back");
     assert_eq!(step(&mut a, GuideAction::LightDimmer).light.unwrap().change, LightChange::Dimmer);
     assert_eq!(step(&mut a, GuideAction::LightOther).light.unwrap().effect.mode, 68);
     assert_eq!(step(&mut a, GuideAction::LightBack).light.unwrap(), old);
@@ -108,6 +117,7 @@ fn the_guide_goes_through_its_steps_and_the_pages_open() {
         let name = action.name();
         assert_eq!(step(&mut a, action).state, GuideState::Done, "{name}");
     }
+    assert_eq!(step(&mut a, GuideAction::KeyBack).state, GuideState::Done, "once more, if it didn't come back");
     for action in [GuideAction::LiveShow, GuideAction::LightSteady] {
         let sent = writes(&sim);
         show_step(&mut a, action.step());
@@ -135,7 +145,6 @@ fn the_guide_goes_through_its_steps_and_the_pages_open() {
     worked(&mut a, &[UnlockStep::Effect, UnlockStep::Keymap, UnlockStep::PerKey]);
     let open = |a: &Actor| info(a).trial.unwrap().open;
     look(&mut a);
-    assert!(open(&a).contains(&UnlockStep::Restore), "since the guide took a backup");
     worked(&mut a, &[UnlockStep::Macros]);
     // Nothing goes on its own now either, but the question what the keys
     // show, while a page shows it.
@@ -220,6 +229,8 @@ fn a_changed_magnetic_setting_closes_it_for_good() {
     look(&mut a);
     assert_eq!(sim.state().profile().areas[0].base, [1, 3, 80, 50, 0, 0], "what the guide left goes back");
     assert!(info(&a).aa_status.unwrap().read_only.is_none());
+    assert_eq!(step(&mut a, GuideAction::LightSame).state, GuideState::Done);
+    look(&mut a);
     assert!(info(&a).trial.unwrap().open.contains(&UnlockStep::Restore));
     assert_eq!(step(&mut a, GuideAction::LightOther).state, GuideState::Done);
 }

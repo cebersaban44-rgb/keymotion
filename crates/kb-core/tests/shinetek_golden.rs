@@ -18,6 +18,8 @@
 //! * **Silences** may be longer than the maker's, never shorter.
 //! * **Macros** wait as AJAZZ's pages have them wait; the Windows program
 //!   cuts where they round. One with more than 60 steps is refused, not cut.
+//! * **The AK820's key table** becomes neither `66` (Power; the page takes it
+//!   for a key of letters) nor a media key, and carries no macros.
 //! * **Light off, the Fn layer, a macro without steps, with the mouse or with a
 //!   key left down** and
 //!   the Windows program's own way into live light are refused.
@@ -25,11 +27,11 @@
 use kb_core::shinetek::{Board, Light};
 use kb_protocol::shinetek::guard::{check, Blocked, Packet, Talk};
 use kb_protocol::shinetek::macros::{self, MacroKey};
-use kb_protocol::shinetek::{cmd, keys, light, live, paint, status, CodecError, Dialect, Step, LEDS, MAX_LEVEL};
+use kb_protocol::shinetek::{cmd, keys, light, live, paint, status, table, CodecError, Dialect, Step, LEDS, MAX_LEVEL};
 use kb_protocol::sonix::Rgb;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 fn load(text: &str) -> Value {
     serde_json::from_str(text).expect("a golden file")
@@ -575,5 +577,82 @@ fn packets_seen_on_real_keyboards_pass() {
         let known = check(board, &wire(board, hex));
         // `10` swaps the F row and the media keys: not sent here.
         assert_eq!(known.is_ok(), text(row, "what") == "status" || text(row, "what").contains("picture"), "{row}");
+    }
+}
+
+/// A key's code as the file of the AK820's key table writes it.
+fn code(row: &Value, name: &str) -> u8 {
+    u8::from_str_radix(text(row, name), 16).expect("a code")
+}
+
+fn changed(row: &Value) -> BTreeMap<u8, u8> {
+    rows(row, "in").iter().map(|k| (code(k, "key"), code(k, "becomes"))).collect()
+}
+
+/// Keys, each with what it becomes.
+type Changes = Vec<(u8, u8)>;
+
+/// That file was made before this code, from AJAZZ's page, in two ways (by
+/// hand, and with every number lifted from the page's text), but by the same
+/// hand that wrote this code.
+#[test]
+fn the_ak820s_key_table_goes_out_as_its_page_sends_it() {
+    let board = Board::Ak820;
+    let file = load(include_str!("golden/shinetek-6e81-keys.json"));
+    let codes = |list: &str| rows(&file, list).iter().map(|k| code(k, "code")).collect::<Vec<_>>();
+    let (sources, targets) = (codes("keys"), codes("targets"));
+    assert_eq!(table::SOURCES.to_vec(), sources);
+    assert_eq!((0..=255).filter(|&c| table::is_target(c)).collect::<HashSet<u8>>(), targets.iter().copied().collect());
+    assert!(codes("on_the_page_but_not_for_us").into_iter().all(|c| !table::is_target(c)));
+    assert_eq!(file["most"].as_u64(), Some(table::MOST as u64));
+
+    // The empty table, packet by packet, with its silences.
+    let empty = table::write(board, &BTreeMap::new()).unwrap();
+    let golden: Vec<(Vec<u8>, u64)> = rows(&file["empty"], "packets")
+        .iter()
+        .map(|p| (wire(board, text(p, "hex")), p["wait_ms"].as_u64().unwrap()))
+        .collect();
+    same_steps("the empty table", &empty, &golden);
+
+    let sha = |steps: &[Step]| {
+        let mut all = Sha256::new();
+        steps.iter().for_each(|s| all.update(&s.wire[1..]));
+        hex(&all.finalize())
+    };
+    for row in rows(&file, "cases") {
+        let steps = table::write(board, &changed(row)).unwrap();
+        assert_eq!(hex(&steps[19].wire[1..]), text(row, "packet_20"), "{}", row["case"]);
+        assert_eq!(sha(&steps), text(row, "all_21_sha256"), "{}", row["case"]);
+    }
+    for row in rows(&file, "refuse") {
+        assert!(table::write(board, &changed(row)).is_err(), "{row}");
+    }
+
+    // Every key with everything it can become, and eighty full tables.
+    let one = sources.iter().flat_map(|&k| targets.iter().filter(move |&&t| t != k).map(move |&t| vec![(k, t)]));
+    let twelve = (0..80).map(|k| (0..12).map(|i| (sources[(k + i) % 80], targets[(12 * k + 7 * i) % 104])).collect());
+    let sets: [(&str, Vec<Changes>); 2] = [("one key", one.collect()), ("twelve keys", twelve.collect())];
+    for ((name, tables), set) in sets.into_iter().zip(rows(&file, "sets")) {
+        assert_eq!((name, Some(tables.len() as u64)), (text(set, "set"), set["count"].as_u64()));
+        let keys: Vec<Step> = tables
+            .into_iter()
+            .map(|t| {
+                let steps = table::write(board, &t.into_iter().collect()).unwrap();
+                assert!(steps.iter().enumerate().all(|(n, s)| n == 19 || *s == empty[n]), "only packet 20 differs");
+                assert!(matches!(check(board, &steps[19].wire), Ok(Packet::Table(table::Part::Keys(1..=12)))));
+                steps[19].clone()
+            })
+            .collect();
+        assert_eq!(sha(&keys), text(set, "sha256"), "{name}");
+    }
+
+    for row in rows(&file, "must_not_pass") {
+        assert!(check(board, &wire(board, text(row, "hex"))).is_err(), "{row}");
+    }
+    let close = table::close(board).unwrap();
+    assert_eq!(close.wire, wire(board, text(&file["when_it_stalls"], "first")));
+    // The packets are the AK820's alone.
+    for other in [Board::Ak820Max, Board::Ak108V2] {
+        assert!(empty.iter().all(|s| check(other, &s.wire).is_err()));
     }
 }

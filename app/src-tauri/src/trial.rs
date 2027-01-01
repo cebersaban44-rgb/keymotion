@@ -63,6 +63,9 @@ thread_local! {
     /// Tests about the locks themselves look at a keyboard nobody has said
     /// anything about, whatever owners say by then.
     pub static NO_PROOFS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The macro step of Shinetek's keyboards, before their model files have
+    /// it. To go when they do.
+    pub static MACROS_TOO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The ways of writing owners' results open on this keyboard for everyone,
@@ -301,8 +304,9 @@ pub struct KeyboardTrial {
     /// The guide wrote its own settings to try them; what the keyboard held
     /// before is put back once that is over, after a restart too.
     pub settings_before: Option<SettingsBefore>,
-    /// The guide took a backup of it on this computer: a restore is the way
-    /// back from whatever a step did, and doesn't wait for the steps.
+    /// The guide took a backup of it on this computer, and then wrote its light
+    /// as it was and read it back: a restore is the way back from whatever a
+    /// step did, and doesn't wait for the other steps.
     pub backed_up: bool,
 }
 
@@ -619,7 +623,8 @@ impl Trials {
         }
     }
 
-    /// The guide took a backup of the keyboard `key`. Whether that is new.
+    /// The guide took a backup of the keyboard `key` and saved something on it
+    /// that read back. Whether that is new.
     pub fn backed_up(&mut self, key: &str) -> bool {
         !std::mem::replace(&mut self.keyboards.entry(key.to_string()).or_default().backed_up, true)
     }
@@ -691,8 +696,9 @@ fn open_steps(
     }
     open.retain(|&step| offered(model, mode, step));
     // Where the guide does each step itself it has none for a backup. It goes
-    // back once the guide took one, as the way out of whatever a step did, or
-    // where every other way worked: a restore writes what those write.
+    // back once the guide took one and its first save read back, as the way
+    // out of whatever a step did, or where every other way worked: a restore
+    // writes what those write.
     let facts = model.protocol_of(mode).facts();
     if facts.backups && !facts.results_carry {
         let asked = |s: &&UnlockStep| **s != UnlockStep::Restore && !OWN.contains(*s) && offered(model, mode, **s);
@@ -718,6 +724,10 @@ pub fn offered(model: &Model, mode: &ModeSpec, step: UnlockStep) -> bool {
         return false;
     }
     let has = |c: &Capability| mode.capabilities.contains(c);
+    #[cfg(test)]
+    if MACROS_TOO.get() && step == UnlockStep::Macros {
+        return has(&Capability::Keymap);
+    }
     match step {
         // Macros are put back where the keyboard has them.
         UnlockStep::Restore => has(&Capability::Keymap),

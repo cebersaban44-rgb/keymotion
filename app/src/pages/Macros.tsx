@@ -14,7 +14,7 @@ import { hidFromCode } from "../lib/hidCodes";
 import { getKeymapCatalog } from "../lib/ipc";
 import { decimal, percent, useAgo, useT, type MessageKey } from "../lib/i18n";
 import { useKeymap } from "../lib/keymap";
-import { budgetOf, budgetUsed, dirtySlots, duration, longestPause, slotsOf, useMacros } from "../lib/macros";
+import { budgetOf, budgetUsed, dirtySlots, duration, longestPause, slotsOf, STEPS_EACH, useMacros } from "../lib/macros";
 import { useLayoutLabel } from "../lib/layout";
 import { useApp } from "../lib/store";
 
@@ -84,7 +84,8 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
           <h1 className="page-title">{t("nav.macros")}</h1>
           <p className="page-desc">{t(kb.limits.keyActions.mouseInMacros ? "mc.eyebrow" : "mc.eyebrow.keys")}</p>
         </div>
-        <Memory used={used} budget={budget} />
+        {/* "each": every macro has its own room. */}
+        {rule !== "each" && <Memory used={used} budget={budget} />}
       </header>
 
       {!usb && (
@@ -123,7 +124,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
 
       <ActionBar
         changes={changed > 0 ? t("bar.macrosChanged", { count: changed }) : null}
-        blocked={readOnly ?? (used > budget ? t("mc.overBudget") : null)}
+        blocked={readOnly ?? (used <= budget ? null : rule === "each" ? t("err.st.macroSteps", { n: STEPS_EACH }) : t("mc.overBudget"))}
         canSave={usb && loaded}
         onSave={save}
         onRevert={discard}

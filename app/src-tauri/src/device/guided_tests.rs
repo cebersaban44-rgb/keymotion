@@ -263,7 +263,8 @@ fn worked_needs_something_to_look_at() {
     for (shown, back, action) in [
         (Effect, Some(GuideAction::LightBack), GuideAction::LightDimmer),
         (Live, None, GuideAction::LiveShow),
-        (PerKey, None, GuideAction::PaintEsc),
+        // The light from before takes the painted key with it.
+        (PerKey, Some(GuideAction::LightBack), GuideAction::PaintEsc),
         (Keymap, Some(GuideAction::KeyBack), GuideAction::KeyChange),
     ] {
         show_step(&mut a, Some(shown));
@@ -613,7 +614,14 @@ fn a_step_has_the_keyboard_to_itself() {
 #[test]
 fn a_cable_pulled_in_a_step_is_made_good_when_it_is_back() {
     for name in ["shinetek-ak820max", "shinetek-ak108v2"] {
-        for action in [GuideAction::LightSteady, GuideAction::LiveShow, GuideAction::PaintEsc, GuideAction::KeyChange] {
+        crate::trial::MACROS_TOO.set(true);
+        for action in [
+            GuideAction::LightSteady,
+            GuideAction::LiveShow,
+            GuideAction::PaintEsc,
+            GuideAction::KeyChange,
+            GuideAction::MacroPut,
+        ] {
             let mut cuts = 0;
             for packet in 1.. {
                 let dir = TempDir::new("guided-cut");
@@ -627,7 +635,8 @@ fn a_cable_pulled_in_a_step_is_made_good_when_it_is_back() {
                 plug(&mut a, true);
                 let s = sim.state().clone();
                 let at = format!("{name}, {action:?}, packet {packet}");
-                assert!(s.light == Light::FACTORY && !s.live && !s.painted && s.keys.is_empty(), "{at}");
+                assert!(s.light == Light::FACTORY && !s.live && !s.painted, "{at}");
+                assert!(s.keys.is_empty() && s.macros.is_empty(), "{at}");
                 look(&mut a);
                 assert_eq!(sim.state().packets.len(), s.packets.len(), "{at}: once");
                 if !cut {
@@ -891,4 +900,131 @@ fn a_live_step_nobody_saw_does_not_count() {
     assert!(a.trial_answer(&key, UnlockStep::Live, StepAnswer::Worked).is_err());
     step(&mut a, GuideAction::LiveShow);
     a.trial_answer(&key, UnlockStep::Live, StepAnswer::Worked).unwrap();
+}
+
+/// A macro of one key, pressed and let go, in the first slot.
+fn types_a() -> Vec<Option<StoredMacro>> {
+    let step = |kind| settings::StoredStep(kb_protocol::sonix::macros::MacroStep { kind, code: 0x04, delay_ms: 20 });
+    use kb_protocol::sonix::macros::StepKind::{KeyDown, KeyUp};
+    vec![Some(StoredMacro { name: "a".into(), steps: vec![step(KeyDown), step(KeyUp)] })]
+}
+
+fn save_macros(a: &mut Actor, slots: Vec<Option<StoredMacro>>) -> Result<StoredMacros, String> {
+    let by = FeatureId::Macros;
+    call(a, |reply| Request::ApplyMacros { slots, base: None, check_keys: false, by, reply })
+}
+
+/// Esc plays the first macro, or is itself.
+fn save_esc(a: &mut Actor, plays: bool) -> Result<StoredKeymap, String> {
+    let play = kb_protocol::sonix::keymap::MacroPlay::Once;
+    let entries = plays.then_some((15, KeyAction::Macro { slot: 0, play })).into_iter().collect();
+    let (layer, by) = (Layer::Base, FeatureId::Keymap);
+    call(a, |reply| Request::ApplyKeymap { layer, entries, base: None, check_keys: false, by, reply })
+}
+
+/// The macro step counts once the macro is off its key again, and not where
+/// that took the second way. Then the pages save macros, onto the keys that
+/// play them; nothing of a macro is written before.
+#[test]
+fn the_macro_step_opens_the_apps_macros() {
+    crate::trial::MACROS_TOO.set(true);
+    for name in ["shinetek-ak820max", "shinetek-ak108v2"] {
+        let dir = TempDir::new("guided-macros");
+        let (mut a, sim) = guided(name, &dir);
+        worked(&mut a, &[UnlockStep::Keymap]);
+        let sent = sim.state().packets.len();
+        let locked = |r: Result<(), String>| assert!(r.unwrap_err().starts_with("not tried on this keyboard yet"));
+        locked(save_macros(&mut a, types_a()).map(drop));
+        locked(save_esc(&mut a, true).map(drop));
+        assert_eq!(sim.state().packets.len(), sent, "{name}");
+
+        let key = a.trial_key().unwrap();
+        let answer = |a: &mut Actor| a.trial_answer(&key, UnlockStep::Macros, StepAnswer::Worked);
+        for (anew, counts) in [(true, false), (false, true)] {
+            assert_eq!(step(&mut a, GuideAction::MacroPut).state, GuideState::Done);
+            assert!(sim.state().macros.contains_key(&0x4E), "{name}");
+            assert!(answer(&mut a).is_err(), "{name}: still on its key");
+            assert_eq!(step(&mut a, GuideAction::KeyAnew).state, GuideState::NotNow);
+            assert_eq!(step(&mut a, GuideAction::MacroBack).state, GuideState::Done);
+            if anew {
+                assert_eq!(step(&mut a, GuideAction::KeyAnew).state, GuideState::Done);
+            }
+            assert!(sim.state().macros.is_empty());
+            assert_eq!(answer(&mut a).is_ok(), counts, "{name}");
+        }
+        show_step(&mut a, None);
+
+        save_macros(&mut a, types_a()).unwrap();
+        assert!(sim.state().macros.is_empty(), "no key plays it yet");
+        save_esc(&mut a, true).unwrap();
+        assert_eq!(sim.state().macros.keys().copied().collect::<Vec<_>>(), [0x29], "{name}");
+        save_macros(&mut a, Vec::new()).unwrap();
+        assert!(sim.state().macros.is_empty(), "{name}: it is gone, and Esc is Esc");
+        save_esc(&mut a, false).unwrap();
+        assert!(sim.state().keys.is_empty() && a.driver_due().is_none());
+    }
+}
+
+/// Until their model files say that they have macros, nothing of a macro goes
+/// to them, whatever else its owner opened: not from the guide, not from the
+/// Macros page, and not with the keys.
+#[test]
+fn no_macro_goes_out_before_the_model_files_have_them() {
+    for name in ["shinetek-ak820max", "shinetek-ak108v2"] {
+        let dir = TempDir::new("guided-no-macros");
+        let (mut a, sim) = guided(name, &dir);
+        worked(&mut a, &[UnlockStep::Effect, UnlockStep::PerKey, UnlockStep::Live, UnlockStep::Keymap]);
+        assert!(!info(&a).features.contains(&crate::dto::Feature::Macros), "{name}");
+        let sent = sim.state().packets.len();
+        show_step(&mut a, Some(UnlockStep::Macros));
+        let key = a.trial_key().unwrap();
+        let put = call(&mut a, |reply| Request::GuideStep { key, action: GuideAction::MacroPut, reply });
+        assert!(put.map_or(true, |answer| answer.state == GuideState::NotNow), "{name}");
+        show_step(&mut a, None);
+        assert!(save_macros(&mut a, types_a()).is_err(), "{name}");
+        assert!(save_esc(&mut a, true).is_err(), "{name}");
+        assert_eq!(sim.state().packets.len(), sent, "{name}");
+    }
+}
+
+/// Nothing is changed whose way back is paused; what takes a macro off its
+/// key is the keys' way of writing, so a pause of macros doesn't stop it.
+#[test]
+fn a_macro_waits_for_its_way_back() {
+    crate::trial::MACROS_TOO.set(true);
+    let dir = TempDir::new("guided-macro-paused");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    let refused = |a: &mut Actor, action: GuideAction, by| {
+        show_step(a, action.step());
+        let key = a.trial_key().unwrap();
+        let r = call(a, |reply| Request::GuideStep { key, action, reply });
+        assert_eq!(r.unwrap_err(), WriteBlock::Paused(by).to_string());
+    };
+    let sent = sim.state().packets.len();
+    crate::remote::PAUSED.set(Some(FeatureId::Keymap));
+    refused(&mut a, GuideAction::MacroPut, FeatureId::Keymap);
+    crate::remote::PAUSED.set(Some(FeatureId::LightingEffect));
+    refused(&mut a, GuideAction::PaintEsc, FeatureId::LightingEffect);
+    refused(&mut a, GuideAction::LiveShow, FeatureId::LightingEffect);
+    assert_eq!(sim.state().packets.len(), sent);
+    crate::remote::PAUSED.set(None);
+    step(&mut a, GuideAction::MacroPut);
+    crate::remote::PAUSED.set(Some(FeatureId::Macros));
+    assert_eq!(step(&mut a, GuideAction::MacroBack).state, GuideState::Done);
+    assert!(sim.state().macros.is_empty());
+    crate::remote::PAUSED.set(None);
+
+    // The guide is left with the macro on its key, and another program runs:
+    // the pages can say what Page Down does until then.
+    step(&mut a, GuideAction::MacroPut);
+    a.programs = || Some(Conflict::AjazzDriver);
+    show_step(&mut a, None);
+    later(&mut a);
+    a.enumerate();
+    assert_eq!(info(&a).put_back_waits, Some(vec![UnlockStep::Macros]));
+    assert!(!sim.state().macros.is_empty());
+    a.programs = || None;
+    later(&mut a);
+    assert!(sim.state().macros.is_empty());
+    assert_eq!(info(&a).put_back_waits, None);
 }

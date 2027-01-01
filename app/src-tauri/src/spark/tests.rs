@@ -1066,7 +1066,10 @@ mod guide {
         // What the guide had changed goes back by itself now.
         d.run_due().unwrap();
         assert_eq!((light(&sim), &holds(&sim).keys), ([1, 3, 80, 50, 0, 0], &before.keys));
-        assert_eq!(driver(&sim, Some(&dir.0)).read_only(), None, "not in the file any more");
+        let d = driver(&sim, Some(&dir.0));
+        assert_eq!(d.read_only(), None);
+        let said = |l: &String| l.contains("1 keys' magnetic settings changed after a save; lifted by its owner at ");
+        assert!(d.diagnostics().iter().any(said), "and it isn't forgotten");
 
         // Notes nobody can read are another matter.
         std::fs::write(dir.0.join("spark-locked.json"), "{").unwrap();
