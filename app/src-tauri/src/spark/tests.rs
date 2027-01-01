@@ -626,10 +626,8 @@ mod saves {
         let (sim, mut d, at) = begun(&dir);
         d.write_macros_from(&wanted, None).unwrap();
         let after = d.contents().unwrap().macros;
-        let writes: Vec<usize> = (at..sim.state().requests.len())
-            .filter(|&i| matches!(sim.state().requests[i][..2], [7, 2 | 4]))
-            .map(|i| i - at)
-            .collect();
+        let asked = sim.state().requests[at..].to_vec();
+        let writes: Vec<usize> = (0..asked.len()).filter(|&i| matches!(asked[i][..2], [7, 2 | 4])).collect();
         assert!(writes.len() > 8, "{writes:?}");
         for write in writes {
             for cut in [write + 1, write + 2] {
