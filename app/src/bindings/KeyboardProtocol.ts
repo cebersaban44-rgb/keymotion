@@ -4,4 +4,4 @@
  * The command family a keyboard speaks in the detected mode
  * (`kb_devices::Protocol`).
  */
-export type KeyboardProtocol = "sonix-ff13" | "ajazz-aa";
+export type KeyboardProtocol = "sonix-ff13" | "ajazz-aa" | "shinetek-ff02" | "shinetek-ff01" | "sparklink";

@@ -839,6 +839,7 @@ second line"
             collections: vec![(0x0001, 0x0006, 0), (0xFF13, 0x0001, 3)],
             paths: vec![r"\\?\hid#vid_0c45&pid_8009&mi_00#7&serial".into(), "p2".into()],
             receiver: false,
+            speaks: None,
             family: false,
             waiting: None,
         };
@@ -875,6 +876,7 @@ second line"
             collections: vec![(0x0001, 0x0006, 0)],
             paths: vec!["p".into()],
             receiver,
+            speaks: None,
             family: false,
             waiting: None,
         };
