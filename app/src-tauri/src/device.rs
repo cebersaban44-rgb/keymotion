@@ -3724,10 +3724,12 @@ impl Actor {
     /// waits, with nothing sent, until the keyboard has left its live state.
     /// The stream comes back with the next frame after the save.
     ///
-    /// Not before an effect or the colors of the keys: the page they are
-    /// chosen on previews them live, so every save would take seconds longer,
-    /// and no owner has reported one that failed. [`Self::with_save`] has the
-    /// wait for one that does.
+    /// Not before an effect: one saved 0, 700, 3000, 4500 and 6000 ms after
+    /// the last live frame was taken every time (measured 2027-01-01, firmware
+    /// 1.06). Nor before the colors of the keys, which are not measured: their
+    /// page shows them live, so every save would take seconds longer, and no
+    /// owner has reported one that failed. [`Self::with_save`] has the wait for
+    /// one that does.
     fn settle_live(&mut self) {
         let Some(until) = self.live_state_until.take() else { return };
         self.end_live();
