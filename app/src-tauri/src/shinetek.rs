@@ -306,6 +306,9 @@ pub struct StDriver {
     /// The light its owner chose on the keyboard, until this side has it show
     /// another.
     picked: Option<Light>,
+    /// One was chosen there and the guide hasn't been told: it may be what
+    /// [`Steps::listen`] waits for.
+    untold: bool,
     /// The light was changed on the keyboard during this stream: nothing
     /// goes over it until the next one.
     yields: bool,
@@ -340,6 +343,7 @@ impl StDriver {
             file,
             notes,
             picked: None,
+            untold: false,
             yields: false,
             no_live_before: None,
             no_tidy_before: None,
@@ -404,6 +408,10 @@ impl StDriver {
         for light in self.kb.take_heard() {
             self.hears(light);
         }
+        if matches!(r, Err(StError::LiveEnded)) {
+            // Whatever heard it: a frame, or a question in between.
+            self.yields = true;
+        }
         Ok(r?)
     }
 
@@ -423,6 +431,7 @@ impl StDriver {
             }
         }
         self.picked = Some(light);
+        self.untold = true;
         self.chosen(light);
     }
 
@@ -532,8 +541,16 @@ impl StDriver {
         self.kb.is_live()
     }
 
-    /// What has to be put back waits: hear what its owner chooses on the
-    /// keyboard meanwhile. Nothing is sent.
+    /// Worth hearing now and then ([`Self::hear`]). Every frame of a live
+    /// light does that anyway.
+    pub fn speaks(&self) -> bool {
+        self.tells_its_light() && !self.kb.is_live()
+    }
+
+    /// Hear what its owner chose on the keyboard meanwhile. Nothing is sent.
+    /// Often enough, so that a light is known for a choice that was sent from
+    /// here long ago: what was sent is forgotten only when all that waited has
+    /// been read (`kb_core::shinetek::ECHO`).
     pub fn hear(&mut self) -> Result<()> {
         let r = self.kb.hear();
         self.check(r)
@@ -882,6 +899,8 @@ impl Steps for StDriver {
                 (Some(self.check(r)?), None)
             }
         };
+        // The answer has the light.
+        self.untold = false;
         let firmware = firmware.map(kb_devices::firmware_text);
         let tells_light = self.tells_its_light().then_some(true);
         Ok(GuideAnswer {
@@ -911,11 +930,11 @@ impl Steps for StDriver {
             // It would say the guide's light, or one made of it.
             return Err(Error::NotNow);
         }
-        let r = self.kb.listen(time);
-        Ok(match self.check(r)? {
-            Some(Shown::Effect(_)) => self.light(),
-            Some(Shown::Painted | Shown::Live | Shown::Unknown(_)) | None => None,
-        })
+        if !self.untold {
+            let r = self.kb.listen(time);
+            self.check(r)?;
+        }
+        Ok(if std::mem::take(&mut self.untold) { self.light() } else { None })
     }
 
     fn lights(&self) -> Vec<EffectRequest> {

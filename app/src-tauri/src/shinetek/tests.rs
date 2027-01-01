@@ -388,6 +388,27 @@ fn a_light_chosen_on_the_keyboard_is_left_alone() {
     assert_eq!(shows(&sim), (false, false, theirs));
 }
 
+/// The same when something else than a frame hears of it: the battery is asked
+/// for now and then.
+#[test]
+fn a_light_heard_by_a_question_ends_the_stream_too() {
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-theirs-asked"));
+    let mut d = known(&sim, &dir);
+    d.live_starting();
+    d.live_frame(vec![(15, [200, 0, 0])]).unwrap();
+    let theirs = Light { effect: 9, ..Light::FACTORY };
+    sim.state().press_light_keys(theirs);
+    assert!(matches!(d.device_info(), Err(Error::St(StError::LiveEnded))));
+    for _ in 0..20 {
+        assert!(matches!(d.live_frame(vec![]), Err(Error::Waits(_))));
+    }
+    assert_eq!(shows(&sim), (false, false, theirs));
+    d.live_starting();
+    d.live_frame(vec![]).unwrap();
+    d.close_live().unwrap();
+    assert_eq!(shows(&sim), (false, false, theirs));
+}
+
 /// The same with keys painted over the old light: they don't come back over
 /// the new one, be it the same effect in another colour. One nobody knows
 /// replaces nothing.
