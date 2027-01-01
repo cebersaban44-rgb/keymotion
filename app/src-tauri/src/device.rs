@@ -4400,7 +4400,7 @@ impl Actor {
         // What the keyboard doesn't have stays shut however well known it
         // is: a profile may still hold it (a design key by key, for lights
         // of one colour).
-        if !crate::trial::offered(usb.mode, step) {
+        if !crate::trial::offered(usb.model, usb.mode, step) {
             return true;
         }
         let tried = self.tried(usb);
@@ -5054,6 +5054,9 @@ fn read_battery(_address: u64) -> Option<Battery> {
     let _ = (SystemTime::now(), UNIX_EPOCH);
     None
 }
+
+#[cfg(test)]
+mod guided_tests;
 
 #[cfg(test)]
 mod tests {
@@ -6979,11 +6982,9 @@ mod tests {
         /// details; then questions only, and the answers in the text.
         #[test]
         fn a_keyboard_of_a_known_family_is_asked_only_with_its_details() {
-            for (name, id, tells) in [
-                ("shinetek-ak820max", "1A2C:A036:usb", true),
-                ("sparklink-ak820v2", "1CA6:090E:usb", true),
-                ("shinetek-ak820", "1A2C:6E81:usb", false),
-            ] {
+            for (name, id, tells) in
+                [("shinetek-other", "1A2C:A036:usb", true), ("sparklink-ak820v2", "1CA6:090E:usb", true)]
+            {
                 let dir = TempDir::new("actor-kind");
                 let (mut a, _) = actor_on(name, &dir.0, "", |_| {});
                 let received = |a: &Actor| match &a.ports {
@@ -7015,7 +7016,7 @@ mod tests {
                 assert_eq!((asked.is_ok(), received(&a) > 0), (tells, tells), "{name}: {asked:?}");
                 let text = a.describe_unsupported(id).unwrap();
                 assert_eq!(text.contains("questions only: "), tells, "{text}");
-                assert_eq!(text.contains("firmware 0.37"), name == "shinetek-ak820max", "{text}");
+                assert_eq!(text.contains("firmware 0.37"), name == "shinetek-other", "{text}");
                 assert!(!text.contains("SERIALNUMBER"), "{text}");
                 let sent = received(&a);
                 a.enumerate();

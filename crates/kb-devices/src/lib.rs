@@ -28,6 +28,9 @@ pub mod recognition;
 
 /// Embedded model files. Keep sorted by id.
 const MODEL_SOURCES: &[(&str, &str)] = &[
+    ("ajazz-ak108-v2", include_str!("../models/ajazz-ak108-v2.toml")),
+    ("ajazz-ak820", include_str!("../models/ajazz-ak820.toml")),
+    ("ajazz-ak820-max", include_str!("../models/ajazz-ak820-max.toml")),
     ("ajazz-ak820-pro", include_str!("../models/ajazz-ak820-pro.toml")),
     ("ajazz-ak980-pro", include_str!("../models/ajazz-ak980-pro.toml")),
     ("ajazz-ak980-v2-pro", include_str!("../models/ajazz-ak980-v2-pro.toml")),

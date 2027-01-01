@@ -249,6 +249,7 @@ const SHINETEK_FF01: Facts = Facts {
     name: "shinetek-ff01",
     record_suffix: ".st1",
     usb_ids: UsbIds::Only(&[AK820_FF01]),
+    live_lights: false,
     battery_on_cable: false,
     reports_itself: false,
     ..SHINETEK_FF02

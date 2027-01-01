@@ -508,6 +508,14 @@ impl Session {
         }
     }
 
+    /// Its time is over now (the tests don't wait for it).
+    #[cfg(test)]
+    pub fn hurry(&mut self) {
+        if let Some(r) = self.running.as_mut() {
+            r.until = Instant::now();
+        }
+    }
+
     pub fn was_asked(&mut self, key: &str) {
         self.asked = Some(key.to_string());
     }

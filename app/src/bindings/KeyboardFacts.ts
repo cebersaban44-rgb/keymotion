@@ -27,14 +27,15 @@ backups: boolean,
  */
 reportsItself: boolean, 
 /**
+ * It shows live frames: a preview, music, gauges, reminders. Else its
+ * light is one of its effects and nothing more.
+ */
+liveLights: boolean, 
+/**
  * The keyboard says what its own settings are (sleep time, key
  * response); else the app's record is all there is of them.
  */
 reportsSettings: boolean, 
-/**
- * Live lights (music, games, gauges, previews) can show on it.
- */
-liveLights: boolean, 
 /**
  * Its effects have numbers of their own (`KeyboardInfo.ownEffects`).
  */
