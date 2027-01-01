@@ -135,7 +135,8 @@ pub fn run(plan: Plan) -> Result<()> {
         println!("Hiçbir şey gönderilmedi. Klavyedeki tuşlar bunlarsa aynı komutu --yes ile çalıştırın.");
         return Ok(());
     }
-    let now = jiff::Zoned::now().strftime("%Y%m%d-%H%M%S").to_string();
+    let t = kb_core::clock::now();
+    let now = format!("{}{:02}{:02}-{:02}{:02}{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second);
     if let Some(text) = &text {
         let copy = format!("keymap-yedek-{now}.json");
         std::fs::write(&copy, text).context("yedek yazılamadı; hiçbir şey gönderilmedi")?;
