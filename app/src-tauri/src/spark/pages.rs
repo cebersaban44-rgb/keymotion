@@ -373,8 +373,9 @@ impl SparkDriver {
                     kb.clear_macro(backup, held)?;
                 }
                 for (slot, held, new) in &write {
-                    // Their owner gave keys this macro's place: an empty one
-                    // is filled here whoever plays it.
+                    // Keys may play an empty one: a profile has its keys saved
+                    // before its macros. So may a key of an Fn layer or of the
+                    // other system, which no page shows.
                     let over = held.as_ref().map_or(Over::Played, Over::Macro);
                     kb.set_macro(backup, *slot, over, new)?;
                 }

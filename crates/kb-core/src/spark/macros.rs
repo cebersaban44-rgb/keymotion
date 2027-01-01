@@ -63,8 +63,8 @@ impl NewMacro {
 pub enum Over<'a> {
     /// Nothing: the slot has to be empty, and no key may play it.
     Nothing,
-    /// The same, and keys may play it: their owner gave it to them, in the
-    /// app that writes the macro now.
+    /// The same, and keys may play it: where the keys are saved before the
+    /// macros, it is theirs.
     Played,
     /// This macro, as it was read, which the caller answers for. Keys may
     /// play it: pressed in this moment, one plays a part of it.
