@@ -241,6 +241,26 @@ pub enum Display<D: DisplayPort = HidChannel> {
     Aa(AaPort),
 }
 
+/// What the app's record says a keyboard holds. Shinetek's can't be read, and
+/// a macro of theirs is on its keys.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Held {
+    /// One layer.
+    pub keys: LayerMap,
+    /// Macro `i` in slot `i`; empty: unused.
+    pub macros: Vec<Vec<MacroStep>>,
+}
+
+/// [`Driver::page_down_goes_by`] where macros have a place of their own, and a
+/// key plays one of them.
+pub fn page_down_goes_by(plays: bool) -> Vec<UnlockStep> {
+    if plays {
+        vec![UnlockStep::Macros, UnlockStep::Keymap]
+    } else {
+        vec![UnlockStep::Keymap]
+    }
+}
+
 impl<C: FeaturePort> Driver<C> {
     /// The command family this driver speaks.
     pub fn protocol(&self) -> Protocol {
@@ -362,7 +382,7 @@ impl<C: FeaturePort> Driver<C> {
     /// differ from a fresh read; Shinetek's only those that differ from
     /// `held`, what the app's record says the layer holds, and `held` then
     /// says what went out, also after an error. **Writes memory.**
-    pub fn apply_keymap(&mut self, layer: Layer, map: &LayerMap, held: &mut LayerMap) -> Result<()> {
+    pub fn apply_keymap(&mut self, layer: Layer, map: &LayerMap, held: &mut Held) -> Result<()> {
         match self {
             Self::Ff13(d) => Ok(d.apply_keymap(layer, map.iter().map(|(&l, &a)| (l, a)))?),
             Self::Aa(d) => d.apply_keymap(layer, map),
@@ -372,12 +392,13 @@ impl<C: FeaturePort> Driver<C> {
     }
 
     /// Store every macro (slot `i` is macro `i`; empty: unused). Replaces
-    /// all macros. **Writes memory.**
-    pub fn write_macros(&mut self, slots: &[Vec<MacroStep>]) -> Result<()> {
+    /// all macros. Shinetek's has them on its keys: those of `held` that play
+    /// one that changed are written. **Writes memory.**
+    pub fn write_macros(&mut self, slots: &[Vec<MacroStep>], held: &Held) -> Result<()> {
         match self {
             Self::Ff13(d) => Ok(d.write_macros(slots)?),
             Self::Aa(d) => d.write_macros(slots),
-            Self::St(_) => Err(Error::Refused("this keyboard's macros are not changed yet".into())),
+            Self::St(d) => d.write_macros(slots, held),
             Self::Spark(d) => d.write_macros_from(slots, None),
         }
     }
@@ -410,7 +431,7 @@ impl<C: FeaturePort> Driver<C> {
         layer: Layer,
         map: &LayerMap,
         base: Option<&str>,
-        held: &mut LayerMap,
+        held: &mut Held,
     ) -> Result<usize> {
         match self {
             Self::Aa(d) => d.apply_keymap_from(layer, map, base),
@@ -420,11 +441,11 @@ impl<C: FeaturePort> Driver<C> {
     }
 
     /// [`Self::write_macros`], the same way ([`AaContents::macros_source`]).
-    pub fn write_macros_from(&mut self, slots: &[Vec<MacroStep>], base: Option<&str>) -> Result<()> {
+    pub fn write_macros_from(&mut self, slots: &[Vec<MacroStep>], base: Option<&str>, held: &Held) -> Result<()> {
         match self {
             Self::Aa(d) => d.write_macros_from(slots, base),
             Self::Spark(d) => d.write_macros_from(slots, base),
-            Self::Ff13(_) | Self::St(_) => self.write_macros(slots),
+            Self::Ff13(_) | Self::St(_) => self.write_macros(slots, held),
         }
     }
 
@@ -553,6 +574,31 @@ impl<C: FeaturePort> Driver<C> {
             Self::Ff13(_) | Self::Aa(_) => Vec::new(),
             Self::Spark(d) => d.left(),
             Self::St(d) => d.left(),
+        }
+    }
+
+    /// [`Self::left`] as the pages name it: by what was changed.
+    pub fn changed(&self) -> Vec<UnlockStep> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => self.left(),
+            Self::St(d) => d.changed(),
+        }
+    }
+
+    /// Painted keys come back with a light that is put back.
+    pub fn paints_again(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
+            Self::St(d) => d.paints_again(),
+        }
+    }
+
+    /// The ways of writing that give Page Down back after the guide's key
+    /// step, or its macro step (`plays`).
+    pub fn page_down_goes_by(&self, plays: bool, held: &Held) -> Vec<UnlockStep> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => page_down_goes_by(plays),
+            Self::St(d) => vec![d.page_down_goes_by(held)],
         }
     }
 
@@ -1139,7 +1185,8 @@ pub mod family {
                 Protocol::SonixFf13 => MacroBudgetRule::Ff13,
                 Protocol::AjazzAa => MacroBudgetRule::Aa,
                 Protocol::SparkLink => MacroBudgetRule::Steps,
-                Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => MacroBudgetRule::Unknown,
+                Protocol::ShinetekFf02 => MacroBudgetRule::Each,
+                Protocol::ShinetekFf01 => MacroBudgetRule::Unknown,
             },
             screen: screen_limits(protocol, device),
             key_actions: match protocol {
@@ -1159,10 +1206,22 @@ pub mod family {
                     media: Some(&kb_protocol::spark::keymap::MEDIA),
                     ..KeyActionSupport::EVERY
                 },
+                // Another key, one of the maker's media keys, or a macro of
+                // keys that plays once or so many times.
+                Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => KeyActionSupport {
+                    disabled: false,
+                    hold_macro: false,
+                    hold_macro_broken: false,
+                    double_click: false,
+                    toggle_macro: false,
+                    mouse_in_macros: false,
+                    high_f_keys: false,
+                    media: Some(&crate::shinetek::MEDIA_KEYS),
+                },
                 // "Disabled" is only inferred (`02 00 00 00`), "while held"
                 // is not among the AA macro modes, and a double click is
                 // not documented: hidden until the beta shows otherwise.
-                Protocol::AjazzAa | Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => KeyActionSupport {
+                Protocol::AjazzAa => KeyActionSupport {
                     disabled: false,
                     hold_macro: false,
                     double_click: false,
@@ -1358,11 +1417,11 @@ mod tests {
 
         let map = LayerMap::from([(33, KeyAction::key(0x04)), (34, KeyAction::Consumer(0xE9))]);
         let (a, b) =
-            both(|d| d.apply_keymap(Layer::Fn, &map, &mut LayerMap::new()), |s| s.apply_keymap(Layer::Fn, map.clone()));
+            both(|d| d.apply_keymap(Layer::Fn, &map, &mut Held::default()), |s| s.apply_keymap(Layer::Fn, map.clone()));
         assert_eq!(a, b, "keymap");
 
         let slots = vec![vec![MacroStep::new(StepKind::KeyDown, 4, 20), MacroStep::new(StepKind::KeyUp, 4, 20)]];
-        let (a, b) = both(|d| d.write_macros(&slots), |s| s.write_macros(&slots));
+        let (a, b) = both(|d| d.write_macros(&slots, &Held::default()), |s| s.write_macros(&slots));
         assert_eq!(a, b, "macros");
 
         let t = ClockTime { year: 2026, month: 11, day: 23, hour: 21, minute: 5, second: 0, weekday: 1 };

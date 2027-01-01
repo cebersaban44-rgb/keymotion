@@ -7,10 +7,10 @@
 //! closed or the cable pulled.
 
 use super::*;
+use crate::driver::Held;
 use crate::dto::{EffectRequest, GeometryInfo};
 use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps, StopReason};
 use kb_core::aa::Hex;
-use kb_core::keymap::LayerMap;
 use kb_core::spark::macros::free_slot;
 use kb_core::spark::snapshot::find_key;
 use kb_core::spark::{paint, Light, NewMacro, Over};
@@ -508,7 +508,7 @@ impl Steps for SparkDriver {
     }
 
     /// The app's record isn't asked: the keyboard tells what the key does.
-    fn change_key(&mut self, _held: &LayerMap) -> Result<(), Error> {
+    fn change_key(&mut self, _held: &Held) -> Result<(), Error> {
         self.writable()?;
         let before = self.before()?;
         let cell = find_key(&before, PAGE_DOWN).ok_or(Error::NotNow)?;
@@ -604,7 +604,7 @@ impl Steps for SparkDriver {
         self.check(result)
     }
 
-    fn put_macro(&mut self, _held: &LayerMap) -> Result<(), Error> {
+    fn put_macro(&mut self, _held: &Held) -> Result<(), Error> {
         self.writable()?;
         let before = self.before()?;
         let cell = find_key(&before, PAGE_DOWN).ok_or(Error::NotNow)?;

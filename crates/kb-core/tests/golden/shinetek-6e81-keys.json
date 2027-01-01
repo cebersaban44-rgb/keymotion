@@ -1,0 +1,1438 @@
+{
+ "schema": 1,
+ "what": "the key table of 1A2C:6E81 (wired AK820, page FF01): which keys are changed, always written whole",
+ "frame": {
+  "length": 63,
+  "report_id": 7,
+  "note": "hex is all the data after the report number. On Windows 07 goes before it, 64 bytes in all. The 07 inside packets 2–17 and 20 (positions 7, 15, 23 … 55) is data."
+ },
+ "sources": {
+  "6e81-page": "ajazz.shinetek-ic.net/xy-AK820-681E, chunk page-f3ae4a16649b159c.js, sha256 9d634010951ce1ec…, 1 Jan 2027",
+  "6e81-keys": "same page, chunk 256 (the board's own keys, productType 101), sha256 6c0d41c158e46cd1…",
+  "6e81-media": "same page, chunk 149 (the lists beside the picture), sha256 b05169b53f4f37d2…"
+ },
+ "rule": "21 packets, always all of them: 1 start 01 23 45 67 · 2–17 the 12 macro and shortcut slots (768 bytes, six behind each 07 88; empty here) · 18 AB CD EF · 19 76 54 32 10 · 20 the key table (48 bytes, six behind each 07 99): bytes 0–11 the keys, 12–23 what they become, the rest 0 · 21 FE DC BA. No checksum, no number, no answer.",
+ "table_order": "the keys stand in the order of `keys` below (the page's rows, Esc first), whatever order they were changed in; a key that is itself is left out; what is not in the table is back to its own function",
+ "most": 12,
+ "src": {
+  "packets": "6e81-page@12289",
+  "table": "6e81-page@10997",
+  "reset_all_keys": "6e81-page@81602: every key gets its own code, so the table is empty",
+  "most_12": "6e81-page@34062",
+  "locked": "6e81-page@79474",
+  "second_method": "page text, lifted mechanically"
+ },
+ "how_checked": {
+  "tables_compared": 9280,
+  "different": 0,
+  "changed_on_purpose": 12,
+  "noticed": 12,
+  "read_only": "the page's text was read, none of it was run; nobody has sent these packets to a keyboard"
+ },
+ "keys": [
+  {
+   "code": "29",
+   "name": "Esc",
+   "light": 15
+  },
+  {
+   "code": "3A",
+   "name": "F1",
+   "light": 14
+  },
+  {
+   "code": "3B",
+   "name": "F2",
+   "light": 13
+  },
+  {
+   "code": "3C",
+   "name": "F3",
+   "light": 12
+  },
+  {
+   "code": "3D",
+   "name": "F4",
+   "light": 11
+  },
+  {
+   "code": "3E",
+   "name": "F5",
+   "light": 10
+  },
+  {
+   "code": "3F",
+   "name": "F6",
+   "light": 9
+  },
+  {
+   "code": "40",
+   "name": "F7",
+   "light": 8
+  },
+  {
+   "code": "41",
+   "name": "F8",
+   "light": 7
+  },
+  {
+   "code": "42",
+   "name": "F9",
+   "light": 6
+  },
+  {
+   "code": "43",
+   "name": "F10",
+   "light": 5
+  },
+  {
+   "code": "44",
+   "name": "F11",
+   "light": 4
+  },
+  {
+   "code": "45",
+   "name": "F12",
+   "light": 3
+  },
+  {
+   "code": "35",
+   "name": "~",
+   "light": 16
+  },
+  {
+   "code": "1E",
+   "name": "1",
+   "light": 17
+  },
+  {
+   "code": "1F",
+   "name": "2",
+   "light": 18
+  },
+  {
+   "code": "20",
+   "name": "3",
+   "light": 19
+  },
+  {
+   "code": "21",
+   "name": "4",
+   "light": 20
+  },
+  {
+   "code": "22",
+   "name": "5",
+   "light": 21
+  },
+  {
+   "code": "23",
+   "name": "6",
+   "light": 22
+  },
+  {
+   "code": "24",
+   "name": "7",
+   "light": 23
+  },
+  {
+   "code": "25",
+   "name": "8",
+   "light": 24
+  },
+  {
+   "code": "26",
+   "name": "9",
+   "light": 25
+  },
+  {
+   "code": "27",
+   "name": "0",
+   "light": 26
+  },
+  {
+   "code": "2D",
+   "name": "-",
+   "light": 27
+  },
+  {
+   "code": "2E",
+   "name": "+",
+   "light": 28
+  },
+  {
+   "code": "2A",
+   "name": "Backspace",
+   "light": 29
+  },
+  {
+   "code": "4A",
+   "name": "Home",
+   "light": 31
+  },
+  {
+   "code": "2B",
+   "name": "Tab",
+   "light": 57
+  },
+  {
+   "code": "14",
+   "name": "Q",
+   "light": 56
+  },
+  {
+   "code": "1A",
+   "name": "W",
+   "light": 55
+  },
+  {
+   "code": "08",
+   "name": "E",
+   "light": 54
+  },
+  {
+   "code": "15",
+   "name": "R",
+   "light": 53
+  },
+  {
+   "code": "17",
+   "name": "T",
+   "light": 52
+  },
+  {
+   "code": "1C",
+   "name": "Y",
+   "light": 51
+  },
+  {
+   "code": "18",
+   "name": "U",
+   "light": 50
+  },
+  {
+   "code": "0C",
+   "name": "I",
+   "light": 49
+  },
+  {
+   "code": "12",
+   "name": "O",
+   "light": 48
+  },
+  {
+   "code": "13",
+   "name": "P",
+   "light": 47
+  },
+  {
+   "code": "2F",
+   "name": "[",
+   "light": 46
+  },
+  {
+   "code": "30",
+   "name": "]",
+   "light": 45
+  },
+  {
+   "code": "31",
+   "name": "\\",
+   "light": 44
+  },
+  {
+   "code": "4B",
+   "name": "PgUp",
+   "light": 32
+  },
+  {
+   "code": "39",
+   "name": "Caps",
+   "light": 58
+  },
+  {
+   "code": "04",
+   "name": "A",
+   "light": 59
+  },
+  {
+   "code": "16",
+   "name": "S",
+   "light": 60
+  },
+  {
+   "code": "07",
+   "name": "D",
+   "light": 61
+  },
+  {
+   "code": "09",
+   "name": "F",
+   "light": 62
+  },
+  {
+   "code": "0A",
+   "name": "G",
+   "light": 63
+  },
+  {
+   "code": "0B",
+   "name": "H",
+   "light": 64
+  },
+  {
+   "code": "0D",
+   "name": "J",
+   "light": 65
+  },
+  {
+   "code": "0E",
+   "name": "K",
+   "light": 66
+  },
+  {
+   "code": "0F",
+   "name": "L",
+   "light": 67
+  },
+  {
+   "code": "33",
+   "name": ";",
+   "light": 68
+  },
+  {
+   "code": "34",
+   "name": "'",
+   "light": 69
+  },
+  {
+   "code": "28",
+   "name": "Enter",
+   "light": 70
+  },
+  {
+   "code": "4E",
+   "name": "PgDn",
+   "light": 41
+  },
+  {
+   "code": "E1",
+   "name": "LeftShift",
+   "light": 90
+  },
+  {
+   "code": "1D",
+   "name": "Z",
+   "light": 89
+  },
+  {
+   "code": "1B",
+   "name": "X",
+   "light": 88
+  },
+  {
+   "code": "06",
+   "name": "C",
+   "light": 87
+  },
+  {
+   "code": "19",
+   "name": "V",
+   "light": 86
+  },
+  {
+   "code": "05",
+   "name": "B",
+   "light": 85
+  },
+  {
+   "code": "11",
+   "name": "N",
+   "light": 84
+  },
+  {
+   "code": "10",
+   "name": "M",
+   "light": 83
+  },
+  {
+   "code": "36",
+   "name": "<",
+   "light": 82
+  },
+  {
+   "code": "37",
+   "name": ">",
+   "light": 81
+  },
+  {
+   "code": "38",
+   "name": "?",
+   "light": 80
+  },
+  {
+   "code": "E5",
+   "name": "RightShift",
+   "light": 79
+  },
+  {
+   "code": "52",
+   "name": "↑",
+   "light": 78
+  },
+  {
+   "code": "4D",
+   "name": "End",
+   "light": 42
+  },
+  {
+   "code": "E0",
+   "name": "LeftCtrl",
+   "light": 91
+  },
+  {
+   "code": "E3",
+   "name": "LeftWin",
+   "light": 92
+  },
+  {
+   "code": "E2",
+   "name": "LeftAlt",
+   "light": 93
+  },
+  {
+   "code": "2C",
+   "name": "Space",
+   "light": 94
+  },
+  {
+   "code": "E6",
+   "name": "RightAlt",
+   "light": 95
+  },
+  {
+   "code": "E4",
+   "name": "RightCtrl",
+   "light": 98
+  },
+  {
+   "code": "50",
+   "name": "←",
+   "light": 99
+  },
+  {
+   "code": "51",
+   "name": "↓",
+   "light": 100
+  },
+  {
+   "code": "4F",
+   "name": "→",
+   "light": 101
+  }
+ ],
+ "locked": [
+  {
+   "code": "DF",
+   "name": "Fn"
+  }
+ ],
+ "targets": [
+  {
+   "code": "29",
+   "name": "ESC"
+  },
+  {
+   "code": "3A",
+   "name": "F1"
+  },
+  {
+   "code": "3B",
+   "name": "F2"
+  },
+  {
+   "code": "3C",
+   "name": "F3"
+  },
+  {
+   "code": "3D",
+   "name": "F4"
+  },
+  {
+   "code": "3E",
+   "name": "F5"
+  },
+  {
+   "code": "3F",
+   "name": "F6"
+  },
+  {
+   "code": "40",
+   "name": "F7"
+  },
+  {
+   "code": "41",
+   "name": "F8"
+  },
+  {
+   "code": "42",
+   "name": "F9"
+  },
+  {
+   "code": "43",
+   "name": "F10"
+  },
+  {
+   "code": "44",
+   "name": "F11"
+  },
+  {
+   "code": "45",
+   "name": "F12"
+  },
+  {
+   "code": "46",
+   "name": "Prtsc"
+  },
+  {
+   "code": "48",
+   "name": "Pause"
+  },
+  {
+   "code": "47",
+   "name": "Scrll"
+  },
+  {
+   "code": "35",
+   "name": "~"
+  },
+  {
+   "code": "1E",
+   "name": "1"
+  },
+  {
+   "code": "1F",
+   "name": "2"
+  },
+  {
+   "code": "20",
+   "name": "3"
+  },
+  {
+   "code": "21",
+   "name": "4"
+  },
+  {
+   "code": "22",
+   "name": "5"
+  },
+  {
+   "code": "23",
+   "name": "6"
+  },
+  {
+   "code": "24",
+   "name": "7"
+  },
+  {
+   "code": "25",
+   "name": "8"
+  },
+  {
+   "code": "26",
+   "name": "9"
+  },
+  {
+   "code": "27",
+   "name": "0"
+  },
+  {
+   "code": "2D",
+   "name": "-"
+  },
+  {
+   "code": "2E",
+   "name": "+"
+  },
+  {
+   "code": "2A",
+   "name": "Backspace"
+  },
+  {
+   "code": "49",
+   "name": "Ins"
+  },
+  {
+   "code": "4A",
+   "name": "Home"
+  },
+  {
+   "code": "4B",
+   "name": "PgUp"
+  },
+  {
+   "code": "53",
+   "name": "Num"
+  },
+  {
+   "code": "54",
+   "name": "/"
+  },
+  {
+   "code": "55",
+   "name": "*"
+  },
+  {
+   "code": "56",
+   "name": "-"
+  },
+  {
+   "code": "2B",
+   "name": "Tab"
+  },
+  {
+   "code": "14",
+   "name": "Q"
+  },
+  {
+   "code": "1A",
+   "name": "W"
+  },
+  {
+   "code": "08",
+   "name": "E"
+  },
+  {
+   "code": "15",
+   "name": "R"
+  },
+  {
+   "code": "17",
+   "name": "T"
+  },
+  {
+   "code": "1C",
+   "name": "Y"
+  },
+  {
+   "code": "18",
+   "name": "U"
+  },
+  {
+   "code": "0C",
+   "name": "I"
+  },
+  {
+   "code": "12",
+   "name": "O"
+  },
+  {
+   "code": "13",
+   "name": "P"
+  },
+  {
+   "code": "2F",
+   "name": "["
+  },
+  {
+   "code": "30",
+   "name": "]"
+  },
+  {
+   "code": "31",
+   "name": "\\"
+  },
+  {
+   "code": "4C",
+   "name": "Del"
+  },
+  {
+   "code": "4D",
+   "name": "End"
+  },
+  {
+   "code": "4E",
+   "name": "PgDn"
+  },
+  {
+   "code": "5F",
+   "name": "7"
+  },
+  {
+   "code": "60",
+   "name": "8"
+  },
+  {
+   "code": "61",
+   "name": "9"
+  },
+  {
+   "code": "57",
+   "name": "+"
+  },
+  {
+   "code": "39",
+   "name": "Caps"
+  },
+  {
+   "code": "04",
+   "name": "A"
+  },
+  {
+   "code": "16",
+   "name": "S"
+  },
+  {
+   "code": "07",
+   "name": "D"
+  },
+  {
+   "code": "09",
+   "name": "F"
+  },
+  {
+   "code": "0A",
+   "name": "G"
+  },
+  {
+   "code": "0B",
+   "name": "H"
+  },
+  {
+   "code": "0D",
+   "name": "J"
+  },
+  {
+   "code": "0E",
+   "name": "K"
+  },
+  {
+   "code": "0F",
+   "name": "L"
+  },
+  {
+   "code": "33",
+   "name": ";"
+  },
+  {
+   "code": "34",
+   "name": "'"
+  },
+  {
+   "code": "28",
+   "name": "Enter"
+  },
+  {
+   "code": "5C",
+   "name": "4"
+  },
+  {
+   "code": "5D",
+   "name": "5"
+  },
+  {
+   "code": "5E",
+   "name": "6"
+  },
+  {
+   "code": "E1",
+   "name": "LeftShift"
+  },
+  {
+   "code": "64",
+   "name": "<>"
+  },
+  {
+   "code": "1D",
+   "name": "Z"
+  },
+  {
+   "code": "1B",
+   "name": "X"
+  },
+  {
+   "code": "06",
+   "name": "C"
+  },
+  {
+   "code": "19",
+   "name": "V"
+  },
+  {
+   "code": "05",
+   "name": "B"
+  },
+  {
+   "code": "11",
+   "name": "N"
+  },
+  {
+   "code": "10",
+   "name": "M"
+  },
+  {
+   "code": "36",
+   "name": "<"
+  },
+  {
+   "code": "37",
+   "name": ">"
+  },
+  {
+   "code": "38",
+   "name": "?"
+  },
+  {
+   "code": "E5",
+   "name": "RightShift"
+  },
+  {
+   "code": "52",
+   "name": "↑"
+  },
+  {
+   "code": "59",
+   "name": "1"
+  },
+  {
+   "code": "5A",
+   "name": "2"
+  },
+  {
+   "code": "5B",
+   "name": "3"
+  },
+  {
+   "code": "58",
+   "name": "Enter"
+  },
+  {
+   "code": "E0",
+   "name": "LeftCtrl"
+  },
+  {
+   "code": "E3",
+   "name": "LeftWin"
+  },
+  {
+   "code": "E2",
+   "name": "LeftAlt"
+  },
+  {
+   "code": "2C",
+   "name": "Space"
+  },
+  {
+   "code": "E6",
+   "name": "RightAlt"
+  },
+  {
+   "code": "65",
+   "name": "App"
+  },
+  {
+   "code": "E4",
+   "name": "RightCtrl"
+  },
+  {
+   "code": "50",
+   "name": "←"
+  },
+  {
+   "code": "51",
+   "name": "↓"
+  },
+  {
+   "code": "4F",
+   "name": "→"
+  },
+  {
+   "code": "62",
+   "name": "0"
+  },
+  {
+   "code": "63",
+   "name": "."
+  }
+ ],
+ "on_the_page_but_not_for_us": [
+  {
+   "code": "66",
+   "name": "\\",
+   "why": "the page's picture calls it \\ between / and right Shift; as a USB key code 66 is Power. The AK820 MAX's page has 87 there"
+  },
+  {
+   "code": "EA",
+   "name": "Volume +",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "E9",
+   "name": "Volume -",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "EB",
+   "name": "Mute",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "EE",
+   "name": "Play/Pause",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "EC",
+   "name": "Stop",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "ED",
+   "name": "Prev Track",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "EF",
+   "name": "Next Track",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "E8",
+   "name": "Multimedia",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "F0",
+   "name": "Mail",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "F1",
+   "name": "Web Home",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "F3",
+   "name": "Web Back",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "F4",
+   "name": "Web Forward",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "F5",
+   "name": "Web Stop",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "F6",
+   "name": "Web Refresh",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "F7",
+   "name": "Web Search",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "F8",
+   "name": "Favorites",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "F2",
+   "name": "Calculator",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "F9",
+   "name": "My Computer",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "FA",
+   "name": "Screen Brightness+",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  },
+  {
+   "code": "FC",
+   "name": "Screen Brightness-",
+   "why": "media key, by the maker's own number; nobody has seen it work on this board"
+  }
+ ],
+ "empty": {
+  "what": "every key its own again: the page's reset of all keys",
+  "packets": [
+   {
+    "n": 1,
+    "hex": "012345670000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "wait_ms": 50
+   },
+   {
+    "n": 2,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 3,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 4,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 5,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 6,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 7,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 8,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 9,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 10,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 11,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 12,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 13,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 14,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 15,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 16,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 17,
+    "hex": "880000000000000788000000000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000",
+    "wait_ms": 60
+   },
+   {
+    "n": 18,
+    "hex": "abcdef000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "wait_ms": 130
+   },
+   {
+    "n": 19,
+    "hex": "765432100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "wait_ms": 60
+   },
+   {
+    "n": 20,
+    "hex": "990000000000000799000000000000079900000000000007990000000000000799000000000000079900000000000007990000000000000799000000000000",
+    "wait_ms": 30
+   },
+   {
+    "n": 21,
+    "hex": "fedcba000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "wait_ms": 0
+   }
+  ]
+ },
+ "wait_note": "wait_ms is the silence after the packet, added up from the page. After the last one the page itself waits 200 ms when it goes on to something else (profile change)",
+ "cases": [
+  {
+   "case": "PgDn becomes Pause",
+   "in": [
+    {
+     "key": "4E",
+     "becomes": "48"
+    }
+   ],
+   "packet_20": "994e00000000000799000000000000079948000000000007990000000000000799000000000000079900000000000007990000000000000799000000000000",
+   "all_21_sha256": "be4b16d87874d0dce0b39e37fb71bece3521f99bbffe7a06ec6f69e4c544b88e"
+  },
+  {
+   "case": "A and B changed places",
+   "in": [
+    {
+     "key": "04",
+     "becomes": "05"
+    },
+    {
+     "key": "05",
+     "becomes": "04"
+    }
+   ],
+   "packet_20": "990405000000000799000000000000079905040000000007990000000000000799000000000000079900000000000007990000000000000799000000000000",
+   "all_21_sha256": "4b2e4fd6d31a92be21038bd70d2de6daaca3316117286e6db5d339f7b2f3d9c0"
+  },
+  {
+   "case": "a left and a right modifier",
+   "in": [
+    {
+     "key": "E0",
+     "becomes": "39"
+    },
+    {
+     "key": "E6",
+     "becomes": "65"
+    }
+   ],
+   "packet_20": "99e0e6000000000799000000000000079939650000000007990000000000000799000000000000079900000000000007990000000000000799000000000000",
+   "all_21_sha256": "41ed9f6cdb45e7449a8bac744f4830582425a2aa6663c1aac50cd40b6f25ab2b"
+  },
+  {
+   "case": "twelve keys",
+   "in": [
+    {
+     "key": "3E",
+     "becomes": "16"
+    },
+    {
+     "key": "3F",
+     "becomes": "0F"
+    },
+    {
+     "key": "40",
+     "becomes": "E1"
+    },
+    {
+     "key": "41",
+     "becomes": "11"
+    },
+    {
+     "key": "42",
+     "becomes": "59"
+    },
+    {
+     "key": "43",
+     "becomes": "2C"
+    },
+    {
+     "key": "44",
+     "becomes": "62"
+    },
+    {
+     "key": "45",
+     "becomes": "3E"
+    },
+    {
+     "key": "35",
+     "becomes": "45"
+    },
+    {
+     "key": "1E",
+     "becomes": "20"
+    },
+    {
+     "key": "1F",
+     "becomes": "27"
+    },
+    {
+     "key": "20",
+     "becomes": "53"
+    }
+   ],
+   "packet_20": "993e3f4041424307994445351e1f200799160fe111592c0799623e452027530799000000000000079900000000000007990000000000000799000000000000",
+   "all_21_sha256": "39cab49814718eb0f9d4402c4a5b97be16624f9ef3a5e8785ffe46e92fa32ed1"
+  },
+  {
+   "case": "the same twelve, changed in the opposite order",
+   "in": [
+    {
+     "key": "20",
+     "becomes": "53"
+    },
+    {
+     "key": "1F",
+     "becomes": "27"
+    },
+    {
+     "key": "1E",
+     "becomes": "20"
+    },
+    {
+     "key": "35",
+     "becomes": "45"
+    },
+    {
+     "key": "45",
+     "becomes": "3E"
+    },
+    {
+     "key": "44",
+     "becomes": "62"
+    },
+    {
+     "key": "43",
+     "becomes": "2C"
+    },
+    {
+     "key": "42",
+     "becomes": "59"
+    },
+    {
+     "key": "41",
+     "becomes": "11"
+    },
+    {
+     "key": "40",
+     "becomes": "E1"
+    },
+    {
+     "key": "3F",
+     "becomes": "0F"
+    },
+    {
+     "key": "3E",
+     "becomes": "16"
+    }
+   ],
+   "packet_20": "993e3f4041424307994445351e1f200799160fe111592c0799623e452027530799000000000000079900000000000007990000000000000799000000000000",
+   "all_21_sha256": "39cab49814718eb0f9d4402c4a5b97be16624f9ef3a5e8785ffe46e92fa32ed1"
+  },
+  {
+   "case": "a key set to itself is left out",
+   "in": [
+    {
+     "key": "4E",
+     "becomes": "48"
+    },
+    {
+     "key": "04",
+     "becomes": "04"
+    }
+   ],
+   "packet_20": "994e00000000000799000000000000079948000000000007990000000000000799000000000000079900000000000007990000000000000799000000000000",
+   "all_21_sha256": "be4b16d87874d0dce0b39e37fb71bece3521f99bbffe7a06ec6f69e4c544b88e"
+  }
+ ],
+ "sets": [
+  {
+   "set": "one key",
+   "what": "packet 20 for every key of `keys` with every one of `targets` but itself, both in the order listed",
+   "count": 8240,
+   "sha256": "430484a6dbc7570030dd9cdcc02895fc8ce24247436353a5df5f69da7c7478fb"
+  },
+  {
+   "set": "twelve keys",
+   "what": "packet 20 for k = 0…79: key (k+i) mod 80 becomes target (12k+7i) mod 104, i = 0…11; a key that would become itself is left out",
+   "count": 80,
+   "sha256": "daf3f9f57a42a2ce53f485812a9ad16c90185f4c7d18ab9b45539c62bdc88b20"
+  }
+ ],
+ "refuse": [
+  {
+   "case": "a 13th key",
+   "in": [
+    {
+     "key": "29",
+     "becomes": "49"
+    },
+    {
+     "key": "3A",
+     "becomes": "4A"
+    },
+    {
+     "key": "3B",
+     "becomes": "4B"
+    },
+    {
+     "key": "3C",
+     "becomes": "53"
+    },
+    {
+     "key": "3D",
+     "becomes": "54"
+    },
+    {
+     "key": "3E",
+     "becomes": "55"
+    },
+    {
+     "key": "3F",
+     "becomes": "56"
+    },
+    {
+     "key": "40",
+     "becomes": "2B"
+    },
+    {
+     "key": "41",
+     "becomes": "14"
+    },
+    {
+     "key": "42",
+     "becomes": "1A"
+    },
+    {
+     "key": "43",
+     "becomes": "08"
+    },
+    {
+     "key": "44",
+     "becomes": "15"
+    },
+    {
+     "key": "45",
+     "becomes": "17"
+    }
+   ]
+  },
+  {
+   "case": "Fn",
+   "in": [
+    {
+     "key": "DF",
+     "becomes": "48"
+    }
+   ]
+  },
+  {
+   "case": "a key the board doesn't have (Delete)",
+   "in": [
+    {
+     "key": "4C",
+     "becomes": "48"
+    }
+   ]
+  },
+  {
+   "case": "becomes 66",
+   "in": [
+    {
+     "key": "4E",
+     "becomes": "66"
+    }
+   ]
+  },
+  {
+   "case": "becomes a media key",
+   "in": [
+    {
+     "key": "4E",
+     "becomes": "EA"
+    }
+   ]
+  },
+  {
+   "case": "becomes a mouse button",
+   "in": [
+    {
+     "key": "4E",
+     "becomes": "D0"
+    }
+   ]
+  }
+ ],
+ "must_not_pass": [
+  {
+   "why": "factory reset",
+   "hex": "f0aa00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "why": "key slots read in other keyboards' programs; this page never asks",
+   "hex": "fb0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "why": "a macro in a slot (key 04, once): macros are not written yet",
+   "hex": "880000040104010788048100000000078800000000000007880000000000000788000000000000078800000000000007880000000000000788000000000000"
+  },
+  {
+   "why": "start with a wrong byte",
+   "hex": "012345680000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "why": "start with something behind it",
+   "hex": "012345670100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "why": "table: becomes 66",
+   "hex": "994e00000000000799000000000000079966000000000007990000000000000799000000000000079900000000000007990000000000000799000000000000"
+  },
+  {
+   "why": "table: becomes a media key",
+   "hex": "994e000000000007990000000000000799ea000000000007990000000000000799000000000000079900000000000007990000000000000799000000000000"
+  },
+  {
+   "why": "table: Fn",
+   "hex": "99df00000000000799000000000000079948000000000007990000000000000799000000000000079900000000000007990000000000000799000000000000"
+  },
+  {
+   "why": "table: a key that isn't there (Delete)",
+   "hex": "994c00000000000799000000000000079948000000000007990000000000000799000000000000079900000000000007990000000000000799000000000000"
+  },
+  {
+   "why": "table: a key that becomes itself",
+   "hex": "994e0000000000079900000000000007994e000000000007990000000000000799000000000000079900000000000007990000000000000799000000000000"
+  },
+  {
+   "why": "table: a key without a new one",
+   "hex": "994e00000000000799000000000000079900000000000007990000000000000799000000000000079900000000000007990000000000000799000000000000"
+  },
+  {
+   "why": "table: a new key without its key",
+   "hex": "990000000000000799000000000000079948000000000007990000000000000799000000000000079900000000000007990000000000000799000000000000"
+  },
+  {
+   "why": "table: a hole before the key",
+   "hex": "99004e000000000799000000000000079900480000000007990000000000000799000000000000079900000000000007990000000000000799000000000000"
+  },
+  {
+   "why": "table: the same key twice",
+   "hex": "994e4e000000000799000000000000079948490000000007990000000000000799000000000000079900000000000007990000000000000799000000000000"
+  },
+  {
+   "why": "table: keys not in the page's order",
+   "hex": "994e29000000000799000000000000079948490000000007990000000000000799000000000000079900000000000007990000000000000799000000000000"
+  },
+  {
+   "why": "table: something behind the 24 bytes",
+   "hex": "994e00000000000799000000000000079948000000000007990000000000000799010000000000079900000000000007990000000000000799000000000000"
+  },
+  {
+   "why": "table: a mark inside is wrong",
+   "hex": "994e00000000000788000000000000079948000000000007990000000000000799000000000000079900000000000007990000000000000799000000000000"
+  }
+ ],
+ "order_rule": "only 1, 2–17 (sixteen times), 18, 19, 20, 21, in this order; nothing else between them, and nothing of them alone",
+ "when_it_stalls": {
+  "src": "6e81-page@9728",
+  "what": "if one of packets 2–17 takes over 2000 ms, the page sends packet 18, waits 2000 ms and sends 18 again until that takes under 500 ms (30 s at most), then starts over at packet 1; four tries in all. For packets 18–21 it has no second try",
+  "first": "abcdef000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+ }
+}

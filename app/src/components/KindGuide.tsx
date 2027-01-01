@@ -22,8 +22,9 @@ import type { EffectRequest } from "../bindings/EffectRequest";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { GUIDE_WIDTH } from "../lib/aaGuide";
 import { errorMessage, inlineError, unplacedError } from "../lib/errors";
+import { effectName } from "../lib/effects";
 import { useFocusOnMount } from "../lib/focus";
-import { listOf, modelTitle, useT, type MessageKey, type Translate } from "../lib/i18n";
+import { listOf, modelTitle, useT, type MessageKey } from "../lib/i18n";
 import { getDiagnostics, guideLights, openMakersPage } from "../lib/ipc";
 import {
   actsFor,
@@ -542,8 +543,6 @@ function AskStep() {
   );
 }
 
-const effectName = (t: Translate, e: EffectRequest) => t(`fx.${e.mode}` as MessageKey);
-
 /** The light to go back to: heard from the keyboard where it says so, else
  *  picked from the list. */
 function LightStep() {
@@ -582,15 +581,15 @@ function LightStep() {
   const known = light && (
     <Ok data={heard ? "heard" : "picked"}>
       {heard
-        ? t("kg.light.heard", { effect: effectName(t, light.effect), level: light.effect.brightness })
-        : t("kg.light.picked", { effect: effectName(t, light.effect) })}
+        ? t("kg.light.heard", { effect: effectName(light.effect.mode, t), level: light.effect.brightness })
+        : t("kg.light.picked", { effect: effectName(light.effect.mode, t) })}
     </Ok>
   );
   // Noted down before, perhaps in another run of the app: only its owner
   // knows whether it is still on.
   const before = noted && !light && (
     <div className="mt-2.5 flex flex-col items-start gap-2 rounded-lg bg-signal/10 p-3 text-[13px]" data-kind-noted>
-      <p>{t("kg.light.noted", { effect: effectName(t, noted.effect), level: noted.effect.brightness })}</p>
+      <p>{t("kg.light.noted", { effect: effectName(noted.effect.mode, t), level: noted.effect.brightness })}</p>
       <button type="button" className="btn-secondary btn-sm" disabled={busy !== null} onClick={confirmLight} data-kind-confirm>
         {t("kg.light.confirm")}
       </button>
@@ -633,7 +632,7 @@ function LightStep() {
           </option>
           {list.map((l) => (
             <option key={l.mode} value={l.mode}>
-              {effectName(t, l)}
+              {effectName(l.mode, t)}
             </option>
           ))}
         </select>
@@ -748,7 +747,8 @@ function labelsOf(way: KindWay, p: KindProgress): MessageKey[] {
     case "live":
       return ["kg.live.button"];
     case "perKey":
-      return ["kg.paint.button", "kg.paint.back"];
+      // SparkLink: a painted key shows over the effect, so the others stay lit.
+      return ["kg.paint.button", p.manner === "reads" ? "kg.paint.back.reads" : "kg.paint.back"];
     case "keymap":
       return ["kg.key.button", "kg.key.back"];
     case "macros":
@@ -786,6 +786,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
   useEffect(() => {
     if (pressed === 0) setCame(null);
   }, [pressed]);
+  const escStays = useKindGuide((s) => s.answer?.escStays === true);
   const typed = way === "keymap" || way === "macros";
   const reads = p.manner === "reads";
   const all = allPressed(p, way, pressed);
@@ -800,13 +801,13 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
           : turns.brighter || turns.yellow
             ? "kg.effect.ask.changed"
             : "kg.effect.ask"
-      : ({ live: "kg.live.ask", perKey: "kg.paint.ask", keymap: came === "new" ? "kg.key.ask" : "kg.key.ask.unseen", macros: "kg.macro.ask" } as const)[way];
+      : ({ live: "kg.live.ask", perKey: reads ? "kg.paint.ask.reads" : "kg.paint.ask", keymap: came === "new" ? "kg.key.ask" : "kg.key.ask.unseen", macros: "kg.macro.ask" } as const)[way];
   const body: MessageKey =
     way === "effect"
       ? reads
         ? "kg.effect.body.reads"
         : "kg.effect.body"
-      : ({ live: "kg.live.body", perKey: "kg.paint.body", keymap: "kg.key.body", macros: "kg.macro.body" } as const)[way];
+      : ({ live: "kg.live.body", perKey: reads ? "kg.paint.body.reads" : "kg.paint.body", keymap: "kg.key.body", macros: "kg.macro.body" } as const)[way];
   return (
     <>
       <p className={BODY}>{t(body)}</p>
@@ -859,12 +860,12 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
       {way === "keymap" && pressed > 0 && <KeyCame back={all} came={came} setCame={setCame} />}
       {way === "macros" && pressed > 0 && <MacroCame back={all} came={came} setCame={setCame} />}
       {/* By name: on one color, which effect comes depends on the owner's. */}
-      {way === "effect" && pickedLight(p) && now && pressed > 0 && !all && <Hint data="now">{t("kg.effect.now", { effect: effectName(t, now.effect) })}</Hint>}
+      {way === "effect" && pickedLight(p) && now && pressed > 0 && !all && <Hint data="now">{t("kg.effect.now", { effect: effectName(now.effect.mode, t) })}</Hint>}
       {way === "effect" && turns.brighter && <Hint data="brighter">{t("kg.effect.brighter")}</Hint>}
       {way === "effect" && turns.yellow && <Hint data="yellow">{t("kg.effect.yellow")}</Hint>}
       {all && way === "effect" && reads && <Ok data="read-back">{t("kg.effect.readBack")}</Ok>}
       {all && way === "live" && <Ok data="live">{t("kg.live.done")}</Ok>}
-      {all && way === "perKey" && <Ok data="paint">{t("kg.paint.done")}</Ok>}
+      {all && way === "perKey" && (escStays ? <Hint data="esc-stays">{t("kg.paint.escStays")}</Hint> : <Ok data="paint">{t("kg.paint.done")}</Ok>)}
       {/* What the key did was to arrive here; without that there is nothing to
           have worked. */}
       {all && typed && came !== "new" && (
@@ -953,7 +954,9 @@ function Result({ p, way, ready, seen, result, question }: { p: KindProgress; wa
       </button>
     );
   }
-  const undo: MessageKey | null = !undoOf(way, p.manner) ? null : way === "macros" ? "kg.macro.back" : way === "keymap" ? "kg.failed.keyButton" : "kg.paint.back";
+  // Painted on a keyboard that reads: one key, like the key step.
+  const esc = way === "perKey" && p.manner === "reads";
+  const undo: MessageKey | null = !undoOf(way, p.manner) ? null : way === "macros" ? "kg.macro.back" : way === "keymap" ? "kg.failed.keyButton" : esc ? "kg.paint.back.reads" : "kg.paint.back";
   return (
     <>
       <Ask id="kind-result">{t(question)}</Ask>
@@ -977,7 +980,7 @@ function Result({ p, way, ready, seen, result, question }: { p: KindProgress; wa
       </div>
       {result === "failed" && (
         <div className="mt-3 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" data-kind-failed>
-          <p>{t(way === "macros" ? "kg.failed.macro" : way === "keymap" ? "kg.failed.key" : "kg.failed.light", { keys })}</p>
+          <p>{t(way === "macros" ? "kg.failed.macro" : way === "keymap" || esc ? "kg.failed.key" : "kg.failed.light", { keys })}</p>
           {undo && !(p.manner === "reads" && way === "perKey" && !ready) && (
             <button type="button" className="btn-secondary btn-sm self-start" disabled={busy !== null} onClick={() => void undoKind(way).then(setSent)} data-kind-undo>
               {t(undo)}
