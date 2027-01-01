@@ -731,17 +731,28 @@ export const SCENARIOS = [
       h.check(kb.aaStatus.fnLayerClosed === true, "its Fn layer is said to be closed");
       h.check(!kb.battery && !kb.device?.battery, "no battery level is made up for it");
       const refused = await keysRefused(h, kb);
-      h.check(/not tried on this keyboard yet/.test(refused), `its keys wait for the guide, as on any untried keyboard (${refused.slice(0, 80)})`);
-
-      // Its key step goes wrong, the backup is restored, and the step can be
-      // tried again at once.
+      h.check(refused === "", `a key is saved without the guide: the owner of one saw that work (${refused.slice(0, 80)})`);
+    },
+  },
+  {
+    // A step of the guide goes wrong, the backup is restored, and the step
+    // can be tried again at once.
+    name: "step-again",
+    sim: "aa-mk87",
+    short: true,
+    async run(h) {
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb" && k.aaStatus?.backup) ?? null`, "the keyboard read once", 40000);
+      const refused = await keysRefused(h, kb);
+      h.check(/not tried on this keyboard yet/.test(refused), `its keys wait for the guide (${refused.slice(0, 80)})`);
       const tap = tapper(h);
       const panel = `document.querySelector("[data-guide-panel]")?.dataset.guidePanel ?? null`;
       const trying = `${KEYBOARDS}.find((k) => k.connection === "usb")?.trial?.trying ?? null`;
       const worked = `(document.querySelector('[data-guide-result="worked"]')?.disabled ?? null)`;
-      await tap('[data-nav="overview"]');
-      await h.until(`!!document.querySelector("[data-guide-start]")`, "its card on the overview");
-      await tap("[data-guide-start]");
+      // Its lights are open from the start, so nothing on the Overview asks
+      // for the guide: the Connection page has it.
+      await tap('[data-nav="connection"]');
+      await h.until(`!!document.querySelector("[data-guide-entry] [data-guide-open]")`, "the guide on the Connection page");
+      await tap("[data-guide-entry] [data-guide-open]");
       await settles(h, panel, "intro", "the guide opens");
       await tap("[data-guide-next]");
       await settles(h, panel, "prepare", "the backup first");

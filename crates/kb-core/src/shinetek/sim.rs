@@ -23,7 +23,8 @@
 use super::{Journal, Keyboard, Port, Result, StError};
 use kb_protocol::shinetek::guard::{check, Packet};
 use kb_protocol::shinetek::light::Light;
-use kb_protocol::shinetek::{cmd, Board, Dialect, LEDS, MAGIC, PART_LEDS, REPORT_LEN, VID};
+use kb_protocol::shinetek::macros::{self, MacroKey};
+use kb_protocol::shinetek::{cmd, Board, Dialect, LEDS, MACRO_PART_LEN, MAGIC, PART_LEDS, REPORT_LEN, VID};
 use kb_protocol::sonix::Rgb;
 use kb_transport::hid::{Bus, HidInterface};
 use kb_transport::TransportError;
@@ -181,6 +182,9 @@ pub struct SimState {
     pub table: Option<u8>,
     /// Keys that act as others.
     pub keys: BTreeMap<u8, u8>,
+    /// Keys that play a macro: how often, and its steps. A key's own code
+    /// takes it off again, as AJAZZ's pages have it.
+    pub macros: BTreeMap<u8, (u8, Vec<MacroKey>)>,
     /// Packets received, as written.
     pub packets: Vec<Vec<u8>>,
     pub faults: Faults,
@@ -189,6 +193,8 @@ pub struct SimState {
     /// Reports for [`Faults::echo_after`], the packet each waits for, and the
     /// time it doesn't wait longer than.
     echoes: VecDeque<(usize, Duration, Vec<u8>)>,
+    /// A macro on its way.
+    incoming_macro: Vec<u8>,
     replies: VecDeque<Vec<u8>>,
     started: Instant,
     clock: Duration,
@@ -214,10 +220,12 @@ impl SimState {
             paint: [[0; 3]; LEDS],
             table: None,
             keys: BTreeMap::new(),
+            macros: BTreeMap::new(),
             packets: Vec::new(),
             faults: Faults::default(),
             incoming: [[0; 3]; LEDS],
             echoes: VecDeque::new(),
+            incoming_macro: Vec::new(),
             replies: VecDeque::new(),
             started: Instant::now(),
             clock: Duration::ZERO,
@@ -246,6 +254,7 @@ impl SimState {
         self.painted = false;
         self.live = false;
         self.keys.clear();
+        self.macros.clear();
         let report = self.status_report(0xAA);
         self.replies.push_back(report);
     }
@@ -365,8 +374,24 @@ impl SimState {
                 self.paint = self.incoming;
                 self.painted = true;
             }
+            Packet::MacroStart { .. } => {
+                quiet = (20, "a macro's first part");
+                self.incoming_macro = wire[6..6 + MACRO_PART_LEN].to_vec();
+            }
+            Packet::MacroPart(part) => {
+                quiet = (20, "a macro's second part");
+                self.incoming_macro.extend(&wire[6..6 + MACRO_PART_LEN]);
+                if part == 2 {
+                    quiet = (200, "a macro");
+                    let block = std::mem::take(&mut self.incoming_macro);
+                    assert_eq!(block.len(), 3 * MACRO_PART_LEN, "a macro without its first parts");
+                    self.keys.remove(&block[1]);
+                    self.macros.insert(block[1], macros::parse(&block).expect("a whole block"));
+                }
+            }
             Packet::Key { key, code } => {
                 quiet = (200, "a key's assignment");
+                self.macros.remove(&key);
                 if key == code {
                     self.keys.remove(&key);
                 } else {
