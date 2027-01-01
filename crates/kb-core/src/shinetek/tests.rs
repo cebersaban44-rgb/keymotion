@@ -415,6 +415,9 @@ fn a_light_said_back_is_not_taken_for_a_choice() {
     for faults in marks {
         let (sim, notes) = (Sim::ak820_max().with_faults(faults), Notes::new());
         let mut kb = notes.open(&sim);
+        // The light it had before: that one is news.
+        kb.status().unwrap();
+        assert!(kb.take_heard().iter().all(|l| *l == Light::FACTORY));
         kb.set_light(blue()).unwrap();
         kb.set_light_unless_chosen(Light::FACTORY).unwrap();
         kb.set_light_unless_chosen(blue()).unwrap();

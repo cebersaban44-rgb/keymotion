@@ -10,6 +10,7 @@ use kb_core::color::LedCalibration;
 use kb_protocol::aa::{cmd, effect as aa_effect, perkey};
 use kb_protocol::sonix::macros::StepKind;
 use kb_protocol::sonix::screen;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 /// A data folder of its own, removed at the end.
