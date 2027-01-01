@@ -208,6 +208,10 @@ pub struct ModeSpec {
     /// from it is none of its effects.
     #[serde(default)]
     pub effects_known: bool,
+    /// The number an owner's keyboard reported while it showed colours key by
+    /// key, where that isn't 0: a 0 read from it says that it is off.
+    #[serde(default)]
+    pub per_key_reads: Option<u8>,
     pub verified: bool,
     /// Firmware versions (USB `bcdDevice`, e.g. `0x0106`) this project has
     /// tested writes on. Writing to the keyboard's memory on any other

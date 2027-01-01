@@ -270,7 +270,7 @@ fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlo
         WriteBlock::Untested(_) => Some(Reason::Untested),
         WriteBlock::Paused(_) => Some(Reason::Paused),
         WriteBlock::Program(_) => Some(Reason::Conflict),
-        WriteBlock::NotSane(_) | WriteBlock::NoBackup(_) | WriteBlock::Magnetic(_) => Some(Reason::NoResponse),
+        WriteBlock::NotSane(_) | WriteBlock::NoBackup(_) | WriteBlock::Magnetic(_) => Some(Reason::Error),
         WriteBlock::SeveralKeyboards
         | WriteBlock::UnverifiedFirmware(_)
         | WriteBlock::NoWriter
@@ -7890,7 +7890,14 @@ mod tests {
             a.enumerate();
             let k = info(&a);
             assert_eq!(k.battery, None, "no report: no battery, not the old reading");
+            let why =
+                |k: &KeyboardInfo| k.feature_states.iter().find(|s| s.id == FeatureId::LightingEffect).unwrap().reason;
+            assert_eq!(why(&k), Some(Reason::NoResponse));
             assert!(matches!(k.aa_status.unwrap().read_only, Some(crate::dto::ReadOnlyReason::NotSane { .. })));
+            // One that answered, and not as expected, is no silent keyboard.
+            let dir = TempDir::new("actor-insane");
+            let (a, _) = actor(&dir.0, "insane");
+            assert_eq!(why(&info(&a)), Some(Reason::Error));
         }
 
         #[test]

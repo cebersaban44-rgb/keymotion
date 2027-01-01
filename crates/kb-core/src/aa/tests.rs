@@ -3349,6 +3349,85 @@ fn off_is_saved_on_a_keyboard_that_reports_it_with_another_number() {
     }
 }
 
+/// An AK980 V2 PRO reports colours key by key as 20 (reports 43 and 44), so a
+/// backup that says 0 is of a light that was off, whatever its table holds.
+/// Any other keyboard that gave such a number says so itself.
+#[test]
+fn a_backup_of_a_light_that_was_off_brings_no_painted_keys_back() {
+    let v2 = (Sim::ak980_v2_pro_133(), Sim::v2_pro_model(), Sim::v2_pro_133_usb());
+    let enter = |m: &Model| m.geometry.as_ref().is_some_and(|g| g.keys.iter().any(|k| k.led == ENTER));
+    let (other, model, usb) = first_listed(|m| m.listed() && m.modes[0].more_effects.is_empty() && enter(m));
+    other.state().per_key_reads = 20;
+    for (sim, model, usb) in [v2, (other, model, usb)] {
+        let id = &model.id;
+        let mut k = on(&sim, model, usb);
+        k.apply_per_key([(ENTER, [1, 2, 3])], 4).unwrap();
+        assert_eq!(sim.state().effect_read()[0], 20, "{id}");
+        assert!(k.current_effect().unwrap().effect.shows_per_key());
+        // Switched off with its own keys.
+        sim.state().effect[0] = 0;
+        let backup = k.read_all().unwrap();
+        assert_eq!((backup.effect.0[0], backup.effect_mode), (0, Some(0)), "{id}");
+        // As 1.4.2 kept it: it couldn't tell.
+        let older = AaSnapshot { effect_mode: None, ..backup.clone() };
+        for backup in [&backup, &older] {
+            k.apply_effect(&red_breath()).unwrap();
+            let r = k.restore(backup, None).unwrap();
+            assert!(!r.effect_mode_guessed && r.written.contains(&"effect"), "{id}: {r:?}");
+            assert_eq!(sim.state().effect[0], 0, "{id}: off, not its painted keys");
+        }
+    }
+    // Firmware 769 reports them as 0 too: there the table decides, as before.
+    let sim = Sim::ak980();
+    let mut k = on(&sim, Sim::model(), Sim::usb());
+    k.apply_per_key([(ENTER, [1, 2, 3])], 4).unwrap();
+    let backup = AaSnapshot { effect_mode: None, ..k.read_all().unwrap() };
+    k.apply_effect(&red_breath()).unwrap();
+    assert!(k.restore(&backup, None).unwrap().effect_mode_guessed);
+    assert_eq!(sim.state().effect[0], 128);
+}
+
+/// The log tells a strange answer from another, and nobody's keys.
+#[test]
+fn a_log_line_says_what_read_back_otherwise() {
+    let off = [0, 1, 2, 3, 0xFF, 0, 0, 0, 0, 5, 3, 0, 0, 0, 0xAA, 0x55];
+    let read = [25, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 1, 5, 3, 0, 0, 0, 0, 0];
+    assert_eq!(
+        difference("effect", &off, &read),
+        "wrote 00 01 02 03 FF 00 00 00 00 05 03 00 00 00 AA 55 / \
+         read 19 FF FF FF 00 00 00 00 01 05 03 00 00 00 00 00"
+    );
+    let zeros = vec![0u8; keymap::LEN];
+    let mut keys = zeros.clone();
+    keymap::set_entry(&mut keys, 7, [2, 0, 0x29, 0]);
+    assert_eq!(difference("keymap", &keys, &zeros), "1 slots differ (wrote / read): 7: page 02 / zeros");
+    let (dark, mut lit) = (perkey::blank(), perkey::blank());
+    for slot in 0..20 {
+        perkey::set(&mut lit, slot, [255, 1, 2]);
+    }
+    let said = difference("per-key table", &lit, &dark);
+    assert!(said.starts_with("20 slots differ (wrote / read): 0: 00 FF 01 02 / 00 00 00 00, 1: "), "{said}");
+    assert!(said.contains(", 7: ") && !said.contains(", 8: "), "eight at most: {said}");
+    let said = difference("macros", &[1, 2, 0x29, 4], &[1, 2, 0, 0]);
+    assert_eq!(said, "4 bytes written, 4 read, 2 differ, the first at Some(2)");
+}
+
+/// 254 is on four keyboards' lists and not in ours: a backup that holds it
+/// leaves the light as it is, and says so.
+#[test]
+fn a_number_nobody_vouches_for_is_not_written_back() {
+    let sim = Sim::he80();
+    let mut k = on(&sim, Sim::listed_model("board-epomaker-he80-aa"), Sim::he80_usb());
+    sim.state().faults.effect_reads = Some(254);
+    let backup = k.read_all().unwrap();
+    assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+    sim.state().faults.effect_reads = None;
+    k.apply_effect(&red_breath()).unwrap();
+    let n = writes(&sim);
+    let r = k.restore(&backup, None).unwrap();
+    assert_eq!((r.effect_left, writes(&sim)), (Some(254), n));
+}
+
 /// Where its maker lists 25, it is an effect, and nothing says off but 0.
 #[test]
 fn a_number_a_maker_lists_is_an_effect_and_not_off() {

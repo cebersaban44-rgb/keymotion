@@ -2313,7 +2313,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
       }
       if (f.writes.length === 0) return null;
       if (kb.connection === "dongle" && kb.link !== "answering") return "no-response";
-      if (readOnly) return "no-response";
+      if (readOnly) return readOnly.kind === "not-sane" && readOnly.readFailed ? "no-response" : "error";
       const steps = f.guideStep ? [f.guideStep] : f.via.map((v) => FEATURES.find((x) => x.id === v)?.guideStep).filter((x): x is UnlockStep => !!x);
       const locked = f.guideStep ? !open(f.guideStep) : !steps.some(open);
       return locked ? "untested" : null;

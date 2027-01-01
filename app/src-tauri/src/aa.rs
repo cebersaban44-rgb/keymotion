@@ -402,6 +402,12 @@ impl AaDriver {
             }
             Ok(snap) => {
                 self.reset_reads = 0;
+                if self.kb.fn_factory_blank() {
+                    let before = self.fn_before(&snap);
+                    self.kb.set_fn_before(before);
+                    let closed = self.kb.lacks(Section::FnLayer);
+                    tracing::info!(closed, "the keyboard says nothing of its Fn layer's factory functions");
+                }
                 let sane = self.kb.is_sane();
                 self.read = Read::Done { sane };
                 self.forget_landed_options(&snap);
@@ -535,6 +541,23 @@ impl AaDriver {
     /// colours or macros than Keymotion last saw on that model
     /// ([`backups::seen`]), it is backed up again (`Reason::Changed`) before
     /// anything is written over it.
+    /// The Fn layer from before Keymotion first wrote to this keyboard: its
+    /// first backup's, or what it holds now (`snap`) when there is none yet.
+    /// `None` when that backup can't be read.
+    fn fn_before(&self, snap: &AaSnapshot) -> Option<Vec<u8>> {
+        let dir = self.target.data_dir.as_deref().map(backups::dir);
+        let Some((dir, first)) = dir.and_then(|d| backups::first_of(&d, self.target.usb).map(|f| (d, f))) else {
+            return Some(snap.fn_keymap.0.clone());
+        };
+        match backups::load(&dir, &first) {
+            Ok(b) => Some(b.snapshot.fn_keymap.0),
+            Err(e) => {
+                tracing::warn!(file = %first, "the first backup's Fn layer not read: {e}");
+                None
+            }
+        }
+    }
+
     fn ensure_backup(&mut self, snap: &AaSnapshot, app_effect: Option<AaEffect>) {
         let Some(dir) = self.target.data_dir.as_deref().map(backups::dir) else {
             self.backup = Some(Err("the app has no data folder".into()));
@@ -816,19 +839,7 @@ impl AaDriver {
                 layout.keys().iter().map(|k| (k.led, aa_keymap::entry(layout.factory_base(), k.aa))).collect()
             }
             Layer::Fn => {
-                let table = match self.kb.snapshot().map(|s| s.default_fn.0.clone()) {
-                    Some(t) if t.len() == aa_keymap::LEN => t,
-                    _ => {
-                        let read = self.kb.read_default_fn()?;
-                        let mut t = vec![0u8; aa_keymap::LEN];
-                        for (led, b) in read {
-                            if let (Some(aa), Ok(e)) = (layout.aa(led), b.bytes()) {
-                                aa_keymap::set_entry(&mut t, aa, e);
-                            }
-                        }
-                        t
-                    }
-                };
+                let table = self.kb.factory_table(Layer::Fn)?;
                 layout.keys().iter().map(|k| (k.led, aa_keymap::entry(&table, k.aa))).collect()
             }
         };
@@ -947,7 +958,7 @@ impl AaDriver {
     pub fn keys_source(&self) -> Option<String> {
         // Nothing of a closed Fn layer is in the records, so a read that has
         // it is another source, whatever the layer holds.
-        self.kb.snapshot().map(|s| match s.lacks(Section::FnLayer) {
+        self.kb.snapshot().map(|s| match self.kb.lacks(Section::FnLayer) {
             true => source(&[&s.keymap.0]),
             false => source(&[&s.keymap.0, &s.fn_keymap.0]),
         })
@@ -1015,9 +1026,9 @@ impl AaDriver {
             base: layer(&s.keymap.0, layout.factory_base()),
             // Without its factory state nothing tells a key's own function
             // from one set by the user: the records hold nothing of it.
-            fn_layer: match s.lacks(Section::FnLayer) {
-                true => LayerContents::default(),
-                false => layer(&s.fn_keymap.0, &s.default_fn.0),
+            fn_layer: match self.kb.factory_fn().filter(|_| !self.kb.lacks(Section::FnLayer)) {
+                Some(factory) => layer(&s.fn_keymap.0, factory),
+                None => LayerContents::default(),
             },
             macros,
             fingerprint: format!("{keys_source}:{macros_source}"),

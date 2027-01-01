@@ -94,6 +94,13 @@ pub fn is_known_page(p: u8) -> bool {
 pub const DANGEROUS_FUNC: [u32; 23] =
     [1, 182, 4096, 113, 205, 38, 59, 60, 101, 108, 174, 221, 153, 103, 292, 49, 68, 82, 276, 187, 255, 256, 45];
 
+/// Whether a table says nothing: one value, `00` or `FF`, all through. A
+/// keyboard that answers the factory Fn layer so (an AK980 V2 PRO, firmware
+/// 1.33) doesn't say what its keys do there from the factory.
+pub fn is_blank(table: &[u8]) -> bool {
+    [0x00, 0xFF].into_iter().any(|b| table.iter().all(|&x| x == b))
+}
+
 /// Whether an entry is a firmware function (FUNC or FUNC_V2).
 pub fn is_func(e: [u8; 4]) -> bool {
     e[0] == page::FUNC || e[0] >= page::FUNC_V2

@@ -537,6 +537,8 @@ const INFO_UNANSWERED: &str = "the device information (10) went unanswered; read
 /// it is what a later switch to a one-colour mode starts from, so it is a
 /// visible one rather than black.
 pub const NEUTRAL_COLOR: EffectColor = EffectColor { color: [0xFF, 0xFF, 0xFF], color_mode: 0 };
+const NO_FACTORY_FN: &str =
+    "the keyboard does not report its Fn layer's factory functions, so the layer is not changed";
 /// An effect its maker's driver doesn't show for the keyboard.
 const NO_SUCH_EFFECT: &str = "the keyboard doesn't have this effect";
 const UNFINISHED_READ: &str = "the last full read of the keyboard did not finish";
@@ -548,6 +550,43 @@ const UNFINISHED_WRITE: &str = "a write to the keyboard did not finish; read it 
 pub fn levels_in_range(e: AaEffect, top: u8) -> AaEffect {
     let fit = |v: u8| v.clamp(effect::MIN_LEVEL, top);
     AaEffect { brightness: fit(e.brightness), speed: fit(e.speed), ..e }
+}
+
+/// What a log line says of a write that read back otherwise. The effect and
+/// the settings whole, colours slot by slot. Of the keys the slots and the
+/// kind of entry alone, and of the macros only where: what somebody put on
+/// their keys is not for a log.
+fn difference(what: &str, wrote: &[u8], read: &[u8]) -> String {
+    const SHOWN: usize = 8;
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02X}")).collect::<Vec<_>>().join(" ");
+    if what == "macros" || wrote.len() != read.len() {
+        let differ = wrote.iter().zip(read).filter(|(w, r)| w != r).count();
+        let first = wrote.iter().zip(read).position(|(w, r)| w != r);
+        return format!("{} bytes written, {} read, {differ} differ, the first at {first:?}", wrote.len(), read.len());
+    }
+    if wrote.len() != keymap::LEN {
+        return format!("wrote {} / read {}", hex(wrote), hex(read));
+    }
+    let kind = |e: &[u8]| match e {
+        [0, 0, 0, 0] => "zeros".to_string(),
+        e => format!("page {:02X}", e[0]),
+    };
+    let slots: Vec<String> = wrote
+        .chunks(4)
+        .zip(read.chunks(4))
+        .enumerate()
+        .filter(|(_, (w, r))| w != r)
+        .map(|(i, (w, r))| match what {
+            "keymap" => format!("{i}: {} / {}", kind(w), kind(r)),
+            _ => format!("{i}: {} / {}", hex(w), hex(r)),
+        })
+        .collect();
+    format!("{} slots differ (wrote / read): {}", slots.len(), slots[..slots.len().min(SHOWN)].join(", "))
+}
+
+/// Whether a keymap entry is an action the app writes, and not zeros.
+fn is_plain(entry: [u8; 4]) -> bool {
+    matches!(keymap::decode(entry), Binding::Action(a) if a != KeyAction::Default)
 }
 
 /// Whether `read`, which is not what `e` reads back as, differs from it in
@@ -657,6 +696,11 @@ pub struct AaKeyboard<P: OutputPort> {
     settle: Duration,
     /// When a keymap was last written ([`OPTIONS_AFTER_KEYS`]).
     keys_written: Option<Instant>,
+    /// Its Fn layer before Keymotion first wrote to it ([`Self::set_fn_before`]).
+    fn_before: Option<Vec<u8>>,
+    /// A read gave one of the per-key modes' own numbers: this keyboard tells
+    /// them from off, and a 0 is off.
+    per_key_told: bool,
 }
 
 impl<P: OutputPort> AaKeyboard<P> {
@@ -676,6 +720,8 @@ impl<P: OutputPort> AaKeyboard<P> {
             written: None,
             sixth: Sixth::default(),
             sixth_failed: false,
+            fn_before: None,
+            per_key_told: false,
             upload_interrupted: None,
             upload_cooldown: UPLOAD_COOLDOWN,
             settle_until: Some(Instant::now() + SETTLE),
@@ -817,9 +863,38 @@ impl<P: OutputPort> AaKeyboard<P> {
         self.check_writable()
     }
 
-    /// Whether the last full read found the keyboard without `section`.
+    /// Whether the last full read found the keyboard without `section`, or
+    /// with nothing that tells its own Fn functions from the user's
+    /// ([`Self::factory_fn`]).
     pub fn lacks(&self, section: Section) -> bool {
-        self.snapshot.as_ref().is_some_and(|s| s.lacks(section))
+        let blank = section == Section::FnLayer && self.fn_factory_blank() && self.factory_fn().is_none();
+        blank || self.snapshot.as_ref().is_some_and(|s| s.lacks(section))
+    }
+
+    /// The keyboard answered the factory Fn layer (`1C`) with a table that
+    /// says nothing ([`keymap::is_blank`]).
+    pub fn fn_factory_blank(&self) -> bool {
+        self.snapshot.as_ref().is_some_and(|s| !s.default_fn.0.is_empty() && keymap::is_blank(&s.default_fn.0))
+    }
+
+    /// The Fn layer as a backup from before Keymotion's first write holds it:
+    /// it stands in for a factory layer that says nothing. Keys the maker's
+    /// program had changed by then count as the keyboard's own: they stay as
+    /// they are when a layer is reset.
+    pub fn set_fn_before(&mut self, table: Option<Vec<u8>>) {
+        self.fn_before = table.filter(|t| t.len() == keymap::LEN && !keymap::is_blank(t));
+    }
+
+    /// What the Fn layer's keys do from the factory: what the keyboard
+    /// reports, or what stands in for it ([`Self::set_fn_before`]). `None`:
+    /// nothing tells.
+    pub fn factory_fn(&self) -> Option<&[u8]> {
+        let own = self.snapshot.as_ref().map(|s| s.default_fn.0.as_slice()).filter(|t| t.len() == keymap::LEN)?;
+        if keymap::is_blank(own) {
+            self.fn_before.as_deref()
+        } else {
+            Some(own)
+        }
     }
 
     /// A section the keyboard does not have is never written: nothing could
@@ -829,9 +904,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             return Ok(());
         }
         Err(AaError::Unsupported(match section {
-            Section::FnLayer => {
-                "the keyboard does not report its Fn layer's factory functions, so the layer is not changed"
-            }
+            Section::FnLayer => NO_FACTORY_FN,
             Section::Lights => "the keyboard does not report its lights, so they are not changed",
             Section::Macros => "the keyboard does not report its macros, so none are stored",
         }))
@@ -1037,8 +1110,9 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// (its write-drop window) or holds something between old and new. The
     /// gate closes, the next write waits [`SETTLE`] again, and everything
     /// is read again now: the gate opens again only if that read passes.
-    fn readback_failed(&mut self, what: &'static str) -> AaError {
-        tracing::warn!(what, "a write did not read back as written; the keyboard is read again");
+    fn readback_failed(&mut self, what: &'static str, wrote: &[u8], read: &[u8]) -> AaError {
+        let differs = difference(what, wrote, read);
+        tracing::warn!(what, %differs, "a write did not read back as written; the keyboard is read again");
         self.unverified(true);
         AaError::Readback { what }
     }
@@ -1237,7 +1311,13 @@ impl<P: OutputPort> AaKeyboard<P> {
             return EffectRead { effect: e, color_known: true, mode_known: true };
         }
         let effect = self.without_off_number(read);
-        EffectRead { effect, color_known: !quirk, mode_known: read.mode != 0 }
+        EffectRead { effect, color_known: !quirk, mode_known: read.mode != 0 || self.zero_is_off() }
+    }
+
+    /// Whether a 0 read from this keyboard says that it is off, and not that
+    /// it may show colours key by key: it reports those with another number.
+    fn zero_is_off(&self) -> bool {
+        self.per_key_told || self.lights().per_key_reads.is_some()
     }
 
     /// `e` as read, with mode 0 where its number means off on this keyboard.
@@ -1268,6 +1348,7 @@ impl<P: OutputPort> AaKeyboard<P> {
     }
 
     fn remember(&mut self, read: AaEffect) -> EffectRead {
+        self.per_key_told |= read.shows_per_key();
         let e = self.interpret(read);
         self.effect = Some(e);
         e
@@ -1418,7 +1499,7 @@ impl<P: OutputPort> AaKeyboard<P> {
         if !self.reads_back(&e, &back) {
             self.written = None;
             self.effect = Some(self.interpret(back));
-            return Err(self.readback_failed("effect"));
+            return Err(self.readback_failed("effect", &e.encode_to(effect::TOP_LEVEL)?, &raw));
         }
         if e.above_family() {
             self.sixth.written = Some(e);
@@ -1574,9 +1655,9 @@ impl<P: OutputPort> AaKeyboard<P> {
         self.write_block(cmd::SET_PER_KEY, table)?;
         let back = self.read_back(cmd::PER_KEY, perkey::LEN, "per-key table")?;
         let ok = back == table;
-        self.patch_snapshot(|s| s.per_key = Hex(back));
+        self.patch_snapshot(|s| s.per_key = Hex(back.clone()));
         if !ok {
-            return Err(self.readback_failed("per-key table"));
+            return Err(self.readback_failed("per-key table", table, &back));
         }
         Ok(())
     }
@@ -1605,14 +1686,23 @@ impl<P: OutputPort> AaKeyboard<P> {
 
     /// The factory table of a layer: `1C` for the Fn layer, the model's
     /// own usages for the base layer.
-    fn factory_table(&mut self, layer: Layer) -> Result<Vec<u8>> {
-        Ok(match layer {
-            Layer::Base => self.layout.factory_base().to_vec(),
-            Layer::Fn => match self.snapshot.as_ref().map(|s| s.default_fn.0.clone()) {
-                Some(t) if t.len() == keymap::LEN => t,
-                _ => self.read_block(cmd::DEFAULT_FN, keymap::LEN, 0, None)?,
-            },
-        })
+    pub fn factory_table(&mut self, layer: Layer) -> Result<Vec<u8>> {
+        if layer == Layer::Base {
+            return Ok(self.layout.factory_base().to_vec());
+        }
+        if let Some(t) = self.factory_fn() {
+            return Ok(t.to_vec());
+        }
+        let own = self.read_block(cmd::DEFAULT_FN, keymap::LEN, 0, None)?;
+        self.or_before(own)
+    }
+
+    /// The factory Fn layer just read, or what stands in for a blank one.
+    fn or_before(&self, own: Vec<u8>) -> Result<Vec<u8>> {
+        if !keymap::is_blank(&own) {
+            return Ok(own);
+        }
+        self.fn_before.clone().ok_or(AaError::Unsupported(NO_FACTORY_FN))
     }
 
     /// Change keys of one layer, by LED: only the slots asked for change,
@@ -1641,9 +1731,16 @@ impl<P: OutputPort> AaKeyboard<P> {
         let fresh = self.read_block(layer_commands(layer).0, keymap::LEN, 0, None)?;
         self.keep_keymap(layer, &fresh);
         let factory = self.factory_table(layer)?;
+        let stands_in = layer == Layer::Fn && self.fn_factory_blank();
         let mut table = fresh.clone();
         for (aa, e) in wanted {
             let now = keymap::entry(&fresh, aa);
+            // Nobody knows what such a keyboard makes of zeros: a key gets
+            // its first function back by name.
+            let e = match keymap::entry(&factory, aa) {
+                f if stands_in && e == [0; 4] && is_plain(f) => f,
+                _ => e,
+            };
             let repair = now == keymap::ERASED && e == [0; 4];
             if e == [0; 4] && now == keymap::entry(&factory, aa) {
                 // Already its factory function: nothing to write.
@@ -1681,17 +1778,22 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// that keeps the zeros would leave the key dead. The model's own usage
     /// ([`AaLayout::factory_base`]) is that entry; a slot it gives no
     /// ordinary key (the Fn key, the knob, slots no key reaches) keeps the
-    /// zeros. The Fn layer keeps them too: its factory entries are the
-    /// keyboard's own (`1C`), firmware functions among them.
+    /// zeros. The Fn layer keeps them too, where the keyboard says what its
+    /// factory entries are (`1C`), firmware functions among them; where it
+    /// answers with nothing, what stands in for them goes back by name.
     fn explicit_factory(&self, layer: Layer, fresh: &[u8], table: &mut [u8]) {
-        if layer != Layer::Base || self.is_firmware_769() {
-            return;
-        }
-        let factory = self.layout.factory_base();
+        let factory = match layer {
+            Layer::Base if self.is_firmware_769() => return,
+            Layer::Base => self.layout.factory_base(),
+            Layer::Fn => match self.fn_before.as_deref().filter(|_| self.fn_factory_blank()) {
+                Some(before) => before,
+                None => return,
+            },
+        };
         for slot in 0..keymap::SLOTS as u8 {
             let f = keymap::entry(factory, slot);
             let zeroed = keymap::entry(table, slot) == [0; 4] && keymap::entry(fresh, slot) != [0; 4];
-            if zeroed && matches!(keymap::decode(f), Binding::Action(a) if a != KeyAction::Default) {
+            if zeroed && is_plain(f) {
                 keymap::set_entry(table, slot, f);
             }
         }
@@ -1711,11 +1813,11 @@ impl<P: OutputPort> AaKeyboard<P> {
         let back = self.read_back(read, keymap::LEN, "keymap")?;
         let ok = keymap_matches(fresh, table, &back, factory);
         self.patch_snapshot(|s| match layer {
-            Layer::Base => s.keymap = Hex(back),
-            Layer::Fn => s.fn_keymap = Hex(back),
+            Layer::Base => s.keymap = Hex(back.clone()),
+            Layer::Fn => s.fn_keymap = Hex(back.clone()),
         });
         if !ok {
-            return Err(self.readback_failed("keymap"));
+            return Err(self.readback_failed("keymap", table, &back));
         }
         Ok(())
     }
@@ -1794,9 +1896,9 @@ impl<P: OutputPort> AaKeyboard<P> {
         self.write_block(cmd::SET_OPTIONS, block)?;
         let back = self.read_back(cmd::OPTIONS, options::LEN, "keyboard settings")?;
         let landed = back == block;
-        self.patch_snapshot(|s| s.options = Hex(back));
+        self.patch_snapshot(|s| s.options = Hex(back.clone()));
         if !landed {
-            return Err(self.readback_failed("keyboard settings"));
+            return Err(self.readback_failed("keyboard settings", block, &back));
         }
         if self.watch.resets != resets {
             return Err(AaError::NotSane(vec![RESET_REASON.into()]));
@@ -1870,7 +1972,7 @@ impl<P: OutputPort> AaKeyboard<P> {
         self.write_block(cmd::SET_MACROS, &image)?;
         let back = self.read_back(cmd::MACROS, image.len(), "macros")?;
         if back != image {
-            return Err(self.readback_failed("macros"));
+            return Err(self.readback_failed("macros", &image, &back));
         }
         let stored: Vec<MacroBlock> = macros::pointers(&img.table)
             .into_iter()
@@ -1976,7 +2078,7 @@ impl<P: OutputPort> AaKeyboard<P> {
         let saved = self.without_off_number(saved);
         let lights = self.lights();
         let color = backup.effect_color.map(EffectColor::from).or(effect_color);
-        if !backup.effect_mode_known() {
+        if !backup.effect_mode_known() && !self.zero_is_off() {
             // The backup read 0: off or one of the per-key modes, it cannot
             // tell. A keyboard that reads the same now is left alone;
             // otherwise the backup's per-key table decides: one that lights
@@ -2070,10 +2172,10 @@ impl<P: OutputPort> AaKeyboard<P> {
         let has = |s: Section| !lacking.contains(&s);
         let fresh_base = self.read_block(cmd::KEYMAP, keymap::LEN, 0, None)?;
         let fresh_fn = match has(Section::FnLayer) {
-            true => Some((
-                self.read_block(cmd::FN_KEYMAP, keymap::LEN, 0, None)?,
-                self.read_block(cmd::DEFAULT_FN, keymap::LEN, 0, None)?,
-            )),
+            true => Some((self.read_block(cmd::FN_KEYMAP, keymap::LEN, 0, None)?, {
+                let own = self.read_block(cmd::DEFAULT_FN, keymap::LEN, 0, None)?;
+                self.or_before(own)?
+            })),
             false => None,
         };
         let fresh_lights = match has(Section::Lights) {
