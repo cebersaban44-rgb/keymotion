@@ -301,6 +301,21 @@ export function rgbToHex(r: number, g: number, b: number): string {
   return `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/** Whether a save on the page of the guide's light step `step` has something
+ *  to save: an effect of the kind the step is about (`more`: the makers'
+ *  extra ones) or a design that isn't the keyboard's. */
+export function lightToSave(
+  s: Pick<Persisted, "effect" | "appliedEffect" | "perKey" | "perKeyBrightness" | "savedPerKey">,
+  step: "effect" | "perKey" | "moreEffects",
+  more: readonly number[],
+): boolean {
+  if (step === "perKey") {
+    return !s.savedPerKey || s.savedPerKey.brightness !== s.perKeyBrightness || !sameColors(s.savedPerKey.colors, s.perKey);
+  }
+  if (more.includes(s.effect.mode) !== (step === "moreEffects")) return false;
+  return !s.appliedEffect || !sameEffect(s.effect, s.appliedEffect);
+}
+
 export function sameEffect(a: EffectRequest, b: EffectRequest): boolean {
   return (
     a.mode === b.mode &&
