@@ -52,9 +52,9 @@ ilgilendiren bir değişiklik bunu belirtir.
 ### Değişti
 
 - **Parlaklık 5 artık gerçekten en parlak düzey:** 300'den fazla klavye bir
-  düzey daha parlak yanabiliyordu. Sizinki bir sonraki kaydınızda ya da bir
-  profil veya program kuralı onu ayarladığında parlar. Hız 5 için de aynısı
-  geçerli.
+  düzey daha parlak yanabiliyordu. Sizinki onlardan biriyse bir sonraki
+  kaydınızda ya da bir profil veya program kuralı onu ayarladığında daha
+  parlak olur. Hız 5 için de aynısı geçerli.
 - **Klavyenizin çizimi yenilendi:** kendi oranlarında, ışıklar kapalıyken de
   seçilen tuşlarla ve her renkte okunan harflerle. Çizimdeki ekran
   yüklediğiniz resmi gösterir; küçük bir çizim de menüde durur.

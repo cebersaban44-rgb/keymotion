@@ -55,8 +55,9 @@ are only on GitHub. A change that concerns only one of them says so.
 ### Changed
 
 - **Brightness 5 is now really the brightest:** more than 300 keyboards could
-  go one level brighter. Yours does the next time you save, or when a profile
-  or a rule for a program sets it. The same goes for speed 5.
+  go one level brighter. If yours is one of them, it does so the next time you
+  save, or when a profile or a rule for a program sets it. The same goes for
+  speed 5.
 - **A new drawing of your keyboard:** in its own proportions, with keys you
   can tell apart when the lights are off and letters you can read on every
   color. Its screen shows the picture you uploaded, and a small one stands in
