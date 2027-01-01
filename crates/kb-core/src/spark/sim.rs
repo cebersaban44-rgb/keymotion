@@ -308,6 +308,13 @@ pub struct Faults {
     pub short_write: Option<(usize, usize)>,
     /// Writes are answered and not done.
     pub ignore_writes: bool,
+    /// The same for these alone: area, and 0 for the effect or 1 for the
+    /// colours.
+    pub ignored: Vec<[u8; 2]>,
+    /// These are answered as unknown, done or not.
+    pub refused: Vec<[u8; 2]>,
+    /// No reply from this write on: the cable went.
+    pub gone_after_write: bool,
     /// Writes are done and not answered.
     pub silent_writes: bool,
     /// So many reads of the effect after a write still tell the old one.
@@ -451,6 +458,11 @@ impl SimState {
         self.replies.push_back(report(&[&[2, 3, 1, to]]));
     }
 
+    /// A report that no question of the app's brought.
+    pub fn says(&mut self, bytes: &[u8]) {
+        self.replies.push_back(report(&[bytes]));
+    }
+
     /// The user changes the effect on the keyboard: it says so.
     pub fn switch_effect(&mut self, effect: u8) {
         self.profile_mut().areas[0].base[1] = effect;
@@ -522,7 +534,7 @@ impl SimState {
             _ => panic!("the keyboard received a write it must not: {:02X?}", &req[..10]),
         };
         assert!(req[4 + len..].iter().all(|&b| b == 0), "bytes behind a write");
-        if !faults.ignore_writes {
+        if !faults.ignore_writes && !faults.ignored.contains(&[area, what]) {
             match what {
                 0 => {
                     a.base.copy_from_slice(&req[4..10]);
@@ -535,7 +547,16 @@ impl SimState {
             }
             self.stale = (what == 0 && faults.stale_reads > 0).then_some((old, faults.stale_reads));
         }
-        Some(if faults.silent_writes { Vec::new() } else { req.to_vec() })
+        if faults.gone_after_write {
+            self.faults.fail_write = Some(self.requests.len() + 1);
+        }
+        Some(if faults.silent_writes {
+            Vec::new()
+        } else if faults.refused.contains(&[area, what]) {
+            report(&[&[5, 0xFF]])
+        } else {
+            req.to_vec()
+        })
     }
 
     /// Whether an earlier request was these two bytes.

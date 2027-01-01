@@ -35,7 +35,7 @@ pub use channel::{could_be, is_command_shape, COMMAND_USAGE, COMMAND_USAGE_PAGE,
 pub use kb_protocol::spark::guard::{Known, Stop};
 pub use kb_protocol::spark::info::{DeviceInfo, Features, Kind, Version};
 pub use kb_protocol::spark::Read;
-pub use lights::Light;
+pub use lights::{Light, Proof};
 pub use snapshot::{check, check_drawing, magnetic_changes, KeyRecord, Reason, SparkSnapshot};
 
 use kb_protocol::spark::global::{self, Area};
@@ -46,6 +46,8 @@ use kb_protocol::spark::light::{self, Effect, Palette};
 use kb_protocol::spark::{frame, CodecError, System, ROWS};
 use kb_transport::hid::{Hid, HidInterface};
 use kb_transport::TransportError;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Tries per question before giving up (as AJAZZ's program does).
@@ -95,6 +97,24 @@ pub enum SparkError {
     /// ever written to this keyboard again.
     #[error("the magnetic settings of {} keys changed after a write; nothing more is written", .0.len())]
     MagneticChanged(Vec<u8>),
+    /// The same, and another program had written such a setting meanwhile.
+    #[error("another program changed the magnetic settings of {} keys during the save", .0.len())]
+    MagneticByOthers(Vec<u8>),
+    /// A save went out, and whether the magnetic settings stayed as they were
+    /// could not be looked at. Nothing more is written before that
+    /// ([`Spark::prove`]).
+    #[error("the keyboard's magnetic settings could not be compared after a save, so nothing more is written yet")]
+    Unproven(Box<Proof>),
+    /// The [`Proof`] was not stored: nothing was written.
+    #[error("the settings from before the save were not stored, so nothing was written: {0}")]
+    NotKept(String),
+    /// [`Self::MagneticChanged`] came before.
+    #[error("nothing is written to this keyboard any more")]
+    Locked,
+    #[error("reading the keyboard took too long")]
+    TooSlow,
+    #[error("reading the keyboard was cancelled")]
+    Cancelled,
 }
 
 impl SparkError {
@@ -102,6 +122,11 @@ impl SparkError {
     /// write failed or stalled; hidapi keeps it pending).
     pub fn needs_reopen(&self) -> bool {
         matches!(self, Self::Transport(_) | Self::ShortWrite { .. })
+    }
+
+    /// After this nothing more of a save goes out, not even its other parts.
+    fn ends_a_save(&self) -> bool {
+        self.needs_reopen() || matches!(self, Self::Changed | Self::Locked | Self::Unproven(_))
     }
 }
 
@@ -130,14 +155,16 @@ trait SparkPort {
 /// Reports that were not the awaited reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Watch {
-    /// Another profile became active: what was read before belongs to the
-    /// old one.
+    /// Another profile became active, by the keyboard's own keys or another
+    /// program: what was read before belongs to the old one.
     pub profile_changes: u32,
     /// The keyboard told of a change of the lights or of a mode by itself.
     pub notices: u32,
     /// Answers to another program's writes: something on the keyboard is not
     /// what it was.
     pub changes: u32,
+    /// Of those, the ones to a magnetic setting or an advanced key.
+    pub magnetic: u32,
     /// Answers to questions this app didn't ask: another program is talking
     /// to the keyboard.
     pub foreign: u32,
@@ -148,23 +175,38 @@ pub struct Watch {
 struct Line {
     watch: Watch,
     last: Option<Read>,
+    /// The active profile, as last told.
+    profile: Option<u8>,
 }
 
 impl Line {
     fn note(&mut self, report: &[u8]) {
         match frame::notice(report) {
-            // Counted even where it could be a late second reply to our own
-            // question: reading once more is cheap, two profiles in one
-            // backup are not.
-            Some(frame::Notice::Profile(_)) => self.watch.profile_changes += 1,
+            // A second reply to our own question tells the same once more.
+            Some(frame::Notice::Profile(p)) => self.profile_is(p),
+            // Another program switched it.
+            _ if report.starts_with(&[0x02, 0x03, 0x02]) => {
+                self.watch.changes += 1;
+                self.profile_is(report.get(3).copied().unwrap_or(u8::MAX));
+            }
             // A question asked again gets a second reply sometimes.
             _ if self.last.is_some_and(|l| frame::echoes(&l.bytes(), report)) => {}
             Some(_) => self.watch.notices += 1,
-            None if changes_something(report) => self.watch.changes += 1,
+            None if changes_something(report) => {
+                self.watch.changes += 1;
+                self.watch.magnetic += u32::from(matches!(report, [0x04 | 0x06, ..]));
+            }
             None => self.watch.foreign += 1,
         }
         // The head names the command; what follows could be a person's text.
         tracing::debug!(head = ?report.get(..4), "a report that is not the awaited reply");
+    }
+
+    /// The keyboard or another program said which profile is on.
+    fn profile_is(&mut self, profile: u8) {
+        if self.profile.replace(profile) != Some(profile) {
+            self.watch.profile_changes += 1;
+        }
     }
 }
 
@@ -222,6 +264,9 @@ fn ask(port: &mut dyn SparkPort, known: Known, read: Read, line: &mut Line) -> R
         loop {
             let Some(r) = receive(port, until.saturating_duration_since(Instant::now()))? else { break };
             if frame::echoes(&request, &r) {
+                if read == Read::Profile {
+                    line.profile = r.get(3).copied();
+                }
                 return Ok(r);
             }
             if frame::refuses(&request, &r) {
@@ -248,7 +293,42 @@ pub struct Spark {
     /// [`Spark::replies`]; the first three are those to `01 01`, `01 02` and
     /// `01 03`.
     replies: Vec<Vec<u8>>,
+    /// Nothing is written to this keyboard any more.
+    locked: bool,
+    /// What has to be compared before anything else is written.
+    owed: Option<Proof>,
+    /// Packets that changed something, or may have.
+    sent: u32,
+    /// While everything is being read: somebody may wait for it, and until
+    /// when it may take.
+    reading: Option<(Arc<Reading>, Instant)>,
 }
+
+/// A full read somebody waits for: how far it is, and a way to stop it.
+#[derive(Debug, Default)]
+pub struct Reading {
+    asked: AtomicU32,
+    stop: AtomicBool,
+}
+
+impl Reading {
+    /// Questions asked so far, of about [`QUESTIONS`].
+    pub fn asked(&self) -> u32 {
+        self.asked.load(Ordering::Relaxed)
+    }
+
+    /// Ask nothing more ([`SparkError::Cancelled`]).
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// About how many questions a full read is, for showing how far it is; more
+/// with long macros.
+pub const QUESTIONS: u32 = 380;
+/// The longest a full read may take. A keyboard that answers at all is done
+/// in a few seconds.
+pub const READ_TIME: Duration = Duration::from_secs(60);
 
 impl std::fmt::Debug for Spark {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -279,7 +359,19 @@ fn introduce(mut port: Box<dyn SparkPort + Send>) -> Result<Spark> {
     let info = DeviceInfo::parse(&first(Read::Info)?)?;
     let known = Known::keyboard(protocol, &info)?;
     let features = Features::parse(&first(Read::Features)?)?;
-    Ok(Spark { port, known, protocol, info, features, line, replies })
+    Ok(Spark {
+        port,
+        known,
+        protocol,
+        info,
+        features,
+        line,
+        replies,
+        locked: false,
+        owed: None,
+        sent: 0,
+        reading: None,
+    })
 }
 
 /// What a keyboard says about itself, for the drawing and for a report: up
@@ -347,6 +439,15 @@ impl Spark {
 
     /// Ask one question; the whole reply.
     pub fn ask(&mut self, read: Read) -> Result<Vec<u8>> {
+        if let Some((reading, until)) = &self.reading {
+            if reading.stop.load(Ordering::Relaxed) {
+                return Err(SparkError::Cancelled);
+            }
+            if Instant::now() >= *until {
+                return Err(SparkError::TooSlow);
+            }
+            reading.asked.fetch_add(1, Ordering::Relaxed);
+        }
         let reply = ask(&mut *self.port, self.known, read, &mut self.line)?;
         self.known.hears(read, &reply)?;
         Ok(reply)

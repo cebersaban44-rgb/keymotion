@@ -20,7 +20,7 @@
 
 use super::global::{self, Area, MacroSpace};
 use super::info::{DeviceInfo, Kind, Version};
-use super::light::Effect;
+use super::light::{Effect, Palette};
 use super::request::AREAS;
 use super::{frame, CodecError, Read, Write};
 
@@ -203,14 +203,22 @@ pub fn guard(known: Known, wire: &[u8]) -> Result<Read, Blocked> {
     Ok(read)
 }
 
+/// What this keyboard itself reported before the app changed it. It goes
+/// back byte for byte, whatever its values are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    Effect(Effect),
+    Palette(Palette),
+}
+
 /// Check one packet that changes something, exactly as it will be written,
 /// and say what it is: the effect (`05 02 area 00`) or its colours (`05 02
 /// area 01`), in an area the keyboard has.
 ///
-/// The effect must be one it has, with values that can be chosen; or it is
-/// `told`, byte for byte: what this keyboard itself reported before the app
-/// changed it goes back whatever its values are.
-pub fn guard_write(known: Known, wire: &[u8], told: Option<Effect>) -> Result<Write, Blocked> {
+/// The effect must be one it has, with values that can be chosen, and the
+/// colours without their fourth byte, as AJAZZ's page writes them; or it is
+/// among what the keyboard `told`.
+pub fn guard_write(known: Known, wire: &[u8], told: &[Told]) -> Result<Write, Blocked> {
     let write = listed_write(wire)?;
     if known.protocol().is_none() {
         return Err(Blocked::TooEarly);
@@ -222,7 +230,7 @@ pub fn guard_write(known: Known, wire: &[u8], told: Option<Effect>) -> Result<Wr
             if base.effect >= the(*area)?.effects {
                 return Err(Blocked::NotNamed("effect"));
             }
-            if told != Some(*effect) {
+            if !told.contains(&Told::Effect(*effect)) {
                 Effect::chosen(base).map_err(|_| Blocked::NotListed { group: wire[1], command: wire[2] })?;
                 // Only the keys have two lamps, and only then is "on" more
                 // than 1.
@@ -231,8 +239,11 @@ pub fn guard_write(known: Known, wire: &[u8], told: Option<Effect>) -> Result<Wr
                 }
             }
         }
-        Write::Palette { area, .. } => {
+        Write::Palette { area, palette } => {
             the(*area)?;
+            if !told.contains(&Told::Palette(*palette)) && palette.0.iter().any(|s| s.h != 0) {
+                return Err(Blocked::NotListed { group: wire[1], command: wire[2] });
+            }
         }
         _ => return Err(Blocked::NotListed { group: wire[1], command: wire[2] }),
     }
@@ -500,7 +511,7 @@ mod tests {
                         (w[3], w[4]) = (third, fourth);
                         if listed_write(&w).is_ok() {
                             passed.insert((group, command, third, fourth));
-                            assert_eq!(guard_write(KEYS_AND_STRIP, &w, None).is_ok(), third < 2);
+                            assert_eq!(guard_write(KEYS_AND_STRIP, &w, &[]).is_ok(), third < 2);
                         }
                     }
                 }
@@ -538,7 +549,7 @@ mod tests {
 
     #[test]
     fn an_effect_is_one_this_keyboard_has() {
-        let try_it = |known, area, base| guard_write(known, &effect(area, base), None);
+        let try_it = |known, area, base| guard_write(known, &effect(area, base), &[]);
         for (area, effect, ok) in
             [(0, 0, true), (0, 19, true), (0, 20, false), (1, 4, true), (1, 5, false), (2, 0, false)]
         {
@@ -557,11 +568,11 @@ mod tests {
         for (at, value) in [(5, 4), (7, 101), (8, 101), (9, 2), (10, 8), (11, 1), (64, 1)] {
             let mut w = effect(0, BASE);
             w[at] = value;
-            assert!(guard_write(two, &w, None).is_err(), "byte {at}");
+            assert!(guard_write(two, &w, &[]).is_err(), "byte {at}");
         }
         assert_eq!(try_it(Known::NOTHING, 0, BASE), Err(Blocked::TooEarly));
         assert_eq!(try_it(of([1, 3, 0, 0]), 0, BASE), Err(Blocked::NotNamed("light area")));
-        assert_eq!(guard_write(two, &effect(0, BASE)[1..], None), Err(Blocked::Length(64)));
+        assert_eq!(guard_write(two, &effect(0, BASE)[1..], &[]), Err(Blocked::Length(64)));
     }
 
     #[test]
@@ -570,16 +581,24 @@ mod tests {
         let told = Base { on: 7, effect: 19, brightness: 255, speed: 200, direction: 5, colour: 8 };
         let w = effect(0, told);
         let told = Effect::as_read(&w[1..]).unwrap();
-        assert!(guard_write(KEYS_AND_STRIP, &w, None).is_err());
-        assert!(guard_write(KEYS_AND_STRIP, &w, Some(told)).is_ok());
+        assert!(guard_write(KEYS_AND_STRIP, &w, &[]).is_err());
+        assert!(guard_write(KEYS_AND_STRIP, &w, &[Told::Effect(told)]).is_ok());
         for at in 5..=10 {
             let mut other = w;
             other[at] ^= 1;
-            assert!(guard_write(KEYS_AND_STRIP, &other, Some(told)).is_err(), "byte {at}");
+            assert!(guard_write(KEYS_AND_STRIP, &other, &[Told::Effect(told)]).is_err(), "byte {at}");
         }
+        // Colours with a fourth byte: only the ones it reported.
+        let mut palette = Palette::default();
+        palette.0[2].h = 7;
+        let w = Write::Palette { area: 0, palette }.wire().unwrap();
+        assert!(guard_write(KEYS_AND_STRIP, &w, &[]).is_err());
+        assert!(guard_write(KEYS_AND_STRIP, &w, &[Told::Effect(told), Told::Palette(palette)]).is_ok());
+        palette.0[2].h = 8;
+        assert!(guard_write(KEYS_AND_STRIP, &w, &[Told::Palette(palette)]).is_err());
         // An effect it says it doesn't have, never.
         let none = effect(1, told.base());
-        assert_eq!(guard_write(KEYS_AND_STRIP, &none, Some(told)), Err(Blocked::NotNamed("effect")));
+        assert_eq!(guard_write(KEYS_AND_STRIP, &none, &[Told::Effect(told)]), Err(Blocked::NotNamed("effect")));
     }
 
     #[test]
@@ -601,7 +620,7 @@ mod tests {
             assert!(listed(&packet).is_err(), "nor past the channel");
             // Of the writes, the lights' alone have a door.
             let lights = matches!(w, Write::Effect { .. } | Write::Palette { .. });
-            assert_eq!(guard_write(KEYS_AND_STRIP, &packet, None).is_ok(), lights, "{w:?}");
+            assert_eq!(guard_write(KEYS_AND_STRIP, &packet, &[]).is_ok(), lights, "{w:?}");
             assert_eq!(listed_write(&packet).is_ok(), lights, "{w:?}");
         }
     }
