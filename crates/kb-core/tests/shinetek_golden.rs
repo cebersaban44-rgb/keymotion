@@ -589,6 +589,9 @@ fn changed(row: &Value) -> BTreeMap<u8, u8> {
     rows(row, "in").iter().map(|k| (code(k, "key"), code(k, "becomes"))).collect()
 }
 
+/// Keys, each with what it becomes.
+type Changes = Vec<(u8, u8)>;
+
 /// That file was made before this code, from AJAZZ's page, in two ways (by
 /// hand, and with every number lifted from the page's text), but by the same
 /// hand that wrote this code.
@@ -628,7 +631,7 @@ fn the_ak820s_key_table_goes_out_as_its_page_sends_it() {
     // Every key with everything it can become, and eighty full tables.
     let one = sources.iter().flat_map(|&k| targets.iter().filter(move |&&t| t != k).map(move |&t| vec![(k, t)]));
     let twelve = (0..80).map(|k| (0..12).map(|i| (sources[(k + i) % 80], targets[(12 * k + 7 * i) % 104])).collect());
-    let sets: [(&str, Vec<Vec<(u8, u8)>>); 2] = [("one key", one.collect()), ("twelve keys", twelve.collect())];
+    let sets: [(&str, Vec<Changes>); 2] = [("one key", one.collect()), ("twelve keys", twelve.collect())];
     for ((name, tables), set) in sets.into_iter().zip(rows(&file, "sets")) {
         assert_eq!((name, Some(tables.len() as u64)), (text(set, "set"), set["count"].as_u64()));
         let keys: Vec<Step> = tables
