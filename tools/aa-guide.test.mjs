@@ -523,12 +523,12 @@ const F75 = {
   modelId: "family-0c45-800a-aula-f75max",
   model: "AULA F75Max",
   firmware: "1.09",
-  steps: stepsFor("family-0c45-800a-aula-f75max", ["lighting", "clock"], "sonix-ff13"),
+  steps: stepsFor("family-0c45-800a-aula-f75max", ["lighting", "clock"], false),
 };
 
 test("steps opened before the keyboard was on the list count as answered in its guide", () => {
   const features = ["lighting", "per-key-rgb", "keymap", "macros", "clock"];
-  const now = { modelId: "board-x", model: "X", firmware: "1.09", steps: stepsFor("board-x", features, "sonix-ff13") };
+  const now = { modelId: "board-x", model: "X", firmware: "1.09", steps: stepsFor("board-x", features, false) };
   const trial = { standing: "untested", open: ["effect", "live", "clock"], proven: ["live"] };
   assert.deepEqual(openedHere(trial), ["effect", "clock"], "what owners saw is nobody's answer here");
   // Nothing is locked on a new firmware of a known keyboard: "open" says
@@ -558,25 +558,25 @@ test("steps opened before the keyboard was on the list count as answered in its 
 
 test("a keyboard has the steps of what it offers", () => {
   const all = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"];
-  assert.equal(stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa"), GUIDE_STEPS, "everything: every step, as before");
+  assert.equal(stepsFor("ajazz-ak980-v2-pro", all, true), GUIDE_STEPS, "everything: every step, as before");
   const without = (...f) => all.filter((x) => !f.includes(x));
   assert.deepEqual(
-    stepsFor("aula-f75-max", all, "sonix-ff13"),
+    stepsFor("aula-f75-max", all, false),
     GUIDE_STEPS.filter((s) => s !== "restore"),
     "no keyboard backups in the 04 xx family",
   );
   assert.deepEqual(
-    stepsFor("board-x", without("screen", "clock"), "ajazz-aa"),
+    stepsFor("board-x", without("screen", "clock"), true),
     ["prepare", "effect", "live", "perKey", "keymap", "macros", "restore"],
     "no screen",
   );
   assert.deepEqual(
-    stepsFor("board-x", without("macros"), "ajazz-aa"),
+    stepsFor("board-x", without("macros"), true),
     GUIDE_STEPS.filter((s) => s !== "macros"),
     "no macros (KD2): the keys still go back from a backup, as trial.rs says",
   );
   assert.deepEqual(
-    stepsFor("board-x", without("keymap", "macros"), "ajazz-aa"),
+    stepsFor("board-x", without("keymap", "macros"), true),
     ["prepare", "effect", "live", "perKey", "screen", "clock"],
     "no keys, and no backup put back, which would write them",
   );
@@ -585,28 +585,28 @@ test("a keyboard has the steps of what it offers", () => {
 test("a step the user said didn't work is the guide's again", () => {
   // catch.rs leaves it out of `proven` then.
   const all = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
-  const steps = stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa", ["live", "perKey", "screen", "clock"]);
+  const steps = stepsFor("ajazz-ak980-v2-pro", all, true, ["live", "perKey", "screen", "clock"]);
   assert.ok(steps.includes("effect"));
 });
 
 test("what owners already saw work is not a step; with only keys left, no card asks", () => {
   const all = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
   const proven = ["effect", "live", "perKey", "screen", "clock"];
-  const steps = stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa", proven);
+  const steps = stepsFor("ajazz-ak980-v2-pro", all, true, proven);
   assert.deepEqual(steps, ["prepare", "keymap", "macros", "restore"]);
   const kb = { modelId: "ajazz-ak980-v2-pro", model: "V2 PRO", firmware: "1.29" };
   const p = { ...emptyProgress(), keyboard: { ...kb, steps } };
   const trial = (proven) => ({ connection: "usb", trial: { standing: "untested", proven } });
   assert.equal(onlyKeysLeft(p, trial(proven)), true);
   assert.equal(onlyKeysLeft({ ...p, keyboard: kb }, trial([])), false, "nothing seen by anyone: the card asks");
-  const lights = stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa", ["effect"]);
+  const lights = stepsFor("ajazz-ak980-v2-pro", all, true, ["effect"]);
   assert.equal(onlyKeysLeft({ ...p, keyboard: { ...kb, steps: lights } }, trial(["effect"])), false);
   assert.equal(onlyKeysLeft(p, null), false);
 });
 
 test("a keyboard without a model file has only the steps it offers", () => {
   assert.deepEqual(F75.steps, ["prepare", "effect", "clock"]);
-  assert.deepEqual(stepsFor(F75.modelId, ["lighting"], "sonix-ff13"), ["prepare", "effect"]);
+  assert.deepEqual(stepsFor(F75.modelId, ["lighting"], false), ["prepare", "effect"]);
   assert.equal(stepsOf(emptyProgress()), GUIDE_STEPS);
 
   let p = progressFor(emptyProgress(), F75);

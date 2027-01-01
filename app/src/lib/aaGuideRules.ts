@@ -49,9 +49,9 @@ export const isFamily = (modelId: string) => modelId.startsWith(FAMILY_ID);
 /** The steps for a keyboard: those of what it offers (`features`). No
  *  screen, no picture and no clock; no lights, no effects; no keys, no macros
  *  and no backup put back, which would write them (trial.rs `offered`); no
- *  model file, no lights key by key. Keymotion keeps backups of "AA"
- *  keyboards only. Nor what owners already saw work (`proven`). */
-export function stepsFor(modelId: string, features: readonly string[], protocol: string, proven: readonly string[] = []): readonly GuideStep[] {
+ *  model file, no lights key by key. `backups`: whether Keymotion
+ *  keeps any of this keyboard (`KeyboardFacts`). Nor what owners already saw work (`proven`). */
+export function stepsFor(modelId: string, features: readonly string[], backups: boolean, proven: readonly string[] = []): readonly GuideStep[] {
   const has = (f: string) => features.includes(f);
   const drawn = !isFamily(modelId);
   const offered: Record<GuideStep, boolean> = {
@@ -63,7 +63,7 @@ export function stepsFor(modelId: string, features: readonly string[], protocol:
     macros: has("macros"),
     screen: has("screen"),
     clock: has("clock"),
-    restore: protocol === "ajazz-aa" && has("keymap"),
+    restore: backups && has("keymap"),
   };
   const steps = GUIDE_STEPS.filter((s) => offered[s] && !proven.includes(s));
   return steps.length === GUIDE_STEPS.length ? GUIDE_STEPS : steps;

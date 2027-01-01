@@ -15,7 +15,7 @@ import { InfoBar, Tabs } from "../components/controls";
 import { ErrorText } from "../components/ErrorText";
 import { KeyboardNotices } from "../components/KeyboardNotices";
 import { LackNote } from "../components/LackNote";
-import { useAaKeyboard, useWriteBlock } from "../lib/aa";
+import { useFacts, useWriteBlock } from "../lib/aa";
 import { useCornerRight } from "../lib/aaGuide";
 import { useApp, type ScreenTab } from "../lib/store";
 import {
@@ -90,7 +90,7 @@ export function Screen({ kb }: { kb: KeyboardInfo }) {
       {lacks(kb, "screen.picture") && !isFamily(kb.modelId) ? (
         <LackNote kb={kb} missing="screen" />
       ) : (
-        <KeyboardScreens usb={usb} aa={usb && kb.protocol === "ajazz-aa"} known={isAk980(kb.modelId)} />
+        <KeyboardScreens usb={usb} clockMayGo={usb && kb.facts.uploadReplacesClock} known={isAk980(kb.modelId)} />
       )}
 
       {/* Kept mounted on other tabs, so a visual being made is not lost. */}
@@ -109,7 +109,7 @@ export function Screen({ kb }: { kb: KeyboardInfo }) {
             {t("sc.live.otherPanel.body", { size: `${kb.screen.width}×${kb.screen.height}` })}
           </InfoBar>
         ) : (
-          <LivePanel usb={usb} quitClock={kb.protocol === "sonix-ff13"} known={isAk980(kb.modelId)} />
+          <LivePanel usb={usb} quitClock={kb.facts.clockTurnsTheScreen} known={isAk980(kb.modelId)} />
         ))}
     </div>
   );
@@ -224,10 +224,9 @@ function Panel({
   );
 }
 
-/** The keyboard's two pages. On a keyboard of AJAZZ's "AA" family an
- *  upload may replace the clock page too (plan K-13): its lines say so
- *  instead of "the clock page always stays". */
-function KeyboardScreens({ usb, aa, known }: { usb: boolean; aa: boolean; known: boolean }) {
+/** The keyboard's two pages. `clockMayGo`: an upload may replace the clock
+ *  page too, and the lines say so instead of "the clock page always stays". */
+function KeyboardScreens({ usb, clockMayGo, known }: { usb: boolean; clockMayGo: boolean; known: boolean }) {
   const t = useT();
   const state = useScreen((s) => s.state);
   const gif = useGifPage();
@@ -240,7 +239,7 @@ function KeyboardScreens({ usb, aa, known }: { usb: boolean; aa: boolean; known:
       </Panel>
       <div className="flex min-w-0 flex-col gap-4">
         {known && (
-          <Panel label={t("sc.page.home")} sub={t(aa ? "sc.page.home.sub.aa" : "sc.page.home.sub")} className="max-w-[256px]">
+          <Panel label={t("sc.page.home")} sub={t(clockMayGo ? "sc.page.home.sub.aa" : "sc.page.home.sub")} className="max-w-[256px]">
             <ClockPage />
           </Panel>
         )}
@@ -259,9 +258,9 @@ function KeyboardScreens({ usb, aa, known }: { usb: boolean; aa: boolean; known:
           )}
           <p className="flex gap-2">
             <Info size={14} className="mt-0.5 shrink-0 text-signal" />
-            <span>{t(!known ? "sc.pages.new" : aa ? "sc.pages.note.aa" : "sc.pages.note")}</span>
+            <span>{t(!known ? "sc.pages.new" : clockMayGo ? "sc.pages.note.aa" : "sc.pages.note")}</span>
           </p>
-          {aa ? (
+          {clockMayGo ? (
             <p className="flex gap-2" data-clock-page-note>
               <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />
               <span>{t("sc.pages.aa")}</span>
@@ -315,8 +314,7 @@ function FactoryLine() {
   const t = useT();
   const hasFactory = useHasFactory();
   const driver = useScreen((s) => s.driver);
-  // AJAZZ's old official driver doesn't know an "AA" keyboard's firmware.
-  const aa = useAaKeyboard();
+  const { knownToOldDriver } = useFacts();
   const keymotion = useScreen((s) => s.state?.items.find((i) => i.kind === "keymotion") ?? null);
   /** Bring Keymotion's animation into view in the library, its upload
    *  button focused (uploading still asks first). */
@@ -328,8 +326,8 @@ function FactoryLine() {
   };
   const [backedUp, setBackedUp] = useState(false);
   useEffect(() => {
-    if (!hasFactory && !aa) useScreen.getState().findDriver();
-  }, [hasFactory, aa]);
+    if (!hasFactory && knownToOldDriver) useScreen.getState().findDriver();
+  }, [hasFactory, knownToOldDriver]);
   if (hasFactory) {
     return backedUp ? (
       <p className="flex gap-2" role="status">
@@ -344,10 +342,10 @@ function FactoryLine() {
         <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />
         <span>
           {t("sc.factory.missing")}
-          {!aa && <> {t(driver === "found" ? "sc.factory.driverFound" : "sc.factory.driverRestores")}</>}
+          {knownToOldDriver && <> {t(driver === "found" ? "sc.factory.driverFound" : "sc.factory.driverRestores")}</>}
         </span>
       </p>
-      {!aa && (
+      {knownToOldDriver && (
         <div className="pl-[22px]">
           <DriverBackup onDone={() => setBackedUp(true)} />
         </div>

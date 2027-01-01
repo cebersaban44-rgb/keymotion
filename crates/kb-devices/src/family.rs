@@ -14,6 +14,11 @@
 use crate::{Capability, ConnectionKind, ModeSpec, Model, Protocol};
 use std::sync::{Mutex, PoisonError};
 
+/// The one family a keyboard is driven in without anyone having described
+/// it. It takes more than the channel's layout to add another: that a
+/// stranger's keyboard gives each command the meaning we know.
+pub const DRIVEN: Protocol = Protocol::SonixFf13;
+
 /// How the ids of these models start.
 pub const ID_PREFIX: &str = "family-";
 
@@ -48,7 +53,7 @@ pub struct Board<'a> {
 /// without a letter or digit, or too many.
 pub fn model(board: Board<'_>) -> Option<&'static Model> {
     static MODELS: Mutex<Vec<&'static Model>> = Mutex::new(Vec::new());
-    if board.protocol != Protocol::SonixFf13 || OTHER_COMMANDS.contains(&(board.vid, board.pid)) {
+    if board.protocol != DRIVEN || OTHER_COMMANDS.contains(&(board.vid, board.pid)) {
         return None;
     }
     let made = make(board)?;
@@ -68,7 +73,7 @@ pub fn model(board: Board<'_>) -> Option<&'static Model> {
 /// The command family whose keyboards `model_id` names, if it is one of
 /// these ids. Records outlive the run that made the model.
 pub fn protocol_of(model_id: &str) -> Option<Protocol> {
-    parse(model_id).map(|_| Protocol::SonixFf13)
+    parse(model_id).map(|_| DRIVEN)
 }
 
 /// The USB ids and the name in one of these ids.
@@ -99,7 +104,7 @@ pub fn became(old: &str, model_id: &str) -> bool {
     let Some(m) = crate::catalogue().ok().and_then(|all| all.iter().find(|m| m.id == model_id)) else { return false };
     m.modes_of(ConnectionKind::Usb).any(|q| {
         (q.vid, q.pid) == (vid, pid)
-            && m.protocol_of(q) == Protocol::SonixFf13
+            && m.protocol_of(q) == DRIVEN
             && (q.product_is.iter().any(|p| slug(p.trim()) == name)
                 || q.product_contains.as_deref().map(slug).is_some_and(|p| !p.is_empty() && name.contains(&p)))
     })
