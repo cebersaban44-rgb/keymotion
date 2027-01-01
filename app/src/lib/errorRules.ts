@@ -50,6 +50,7 @@ const RULES: Rule[] = [
   [/^no shortcut left for another action$/i, "act.err.noShortcut"],
   [/^action address$/i, "act.web.bad"],
   [/^action path$/i, "act.err.path"],
+  [/^action text$/i, "act.err.text"],
   [/^(action name$|no such action$|actions unavailable$|actions not saved)/i, "act.err.save"],
   // A survey answer (messages/mod.rs `answer`): stable codes, first, since
   // "survey offline: …" carries the network's own words ("timed out").

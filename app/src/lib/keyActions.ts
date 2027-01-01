@@ -68,8 +68,10 @@ export interface KeyActionView {
   /** Another program has its shortcut. */
   refused: boolean;
   shortcut: boolean;
-  /** Set in a later version of the app. */
+  /** Set in a later version of the app, or `locked`. */
   newer: boolean;
+  /** A text of another Windows account or computer: not to be opened here. */
+  locked?: boolean;
 }
 
 /** A key of the keyboard whose keys are shown, and what it is known to
@@ -118,7 +120,7 @@ export function viewOf(
     };
   }
   const newer = own ? undefined : state.newer.find((x) => x.slot === slot);
-  if (newer) return { ...none, slot, name: newer.name, newer: true };
+  if (newer) return { ...none, slot, name: newer.name, newer: true, locked: newer.locked };
   // A code means nothing else; a shortcut without an action is the user's.
   return a?.kind === "media" ? { ...none, slot } : null;
 }
@@ -143,10 +145,19 @@ type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
 /** "Opens Spotify", for the selected key, the list and the drawing. */
 export function actionSays(v: KeyActionView, t: T): string {
+  if (v.locked) return t("act.sel.text");
   if (v.newer) return v.name || t("act.list.newer");
   if (!v.job) return t("act.list.elsewhere");
+  if (v.job.kind === "text") return t("act.sel.text");
   return v.job.kind === "focus" ? t("act.focus") : t("act.sel.opens", { name: v.name });
 }
+
+/** Longest text a key types (actions/book.rs). */
+export const TEXT_MAX = 500;
+
+/** A text as it is kept: on one line, as a line end would press Enter
+ *  (kb-winsys `type_text::one_line`). */
+export const oneLine = (text: string): string => text.replace(/[\s\u0085]*[\r\n\t\v\f\u0085\u2028\u2029][\s\u0085]*/g, " ");
 
 /** `youtube.com` for `https://youtube.com/`. */
 export const siteName = (url: string): string =>

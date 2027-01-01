@@ -4,6 +4,8 @@
 
 import { ChevronUp, Music, Volume2, Wifi } from "lucide-react";
 import type { ActionJob } from "../../bindings/ActionJob";
+import type { Locale } from "../../lib/i18n/locales";
+import { useApp } from "../../lib/store";
 
 const FONT = "Segoe UI, system-ui, sans-serif";
 
@@ -11,8 +13,12 @@ function Window() {
   return <rect x="13" y="6" width="62" height="44" rx="5" fill="#26282d" stroke="#fff" strokeOpacity=".16" />;
 }
 
+/** "Hello" in the interface's language, short enough for the drawing. */
+const HELLO: Record<Locale, string> = { en: "Hello", tr: "Merhaba", ru: "Привет", "zh-CN": "你好" };
+
 /** 88×56. */
 export function Scene({ kind }: { kind: ActionJob["kind"] }) {
+  const sample = HELLO[useApp((s) => s.locale)];
   return (
     <svg viewBox="0 0 88 56" aria-hidden className="km-scene">
       {kind === "app" && (
@@ -46,6 +52,15 @@ export function Scene({ kind }: { kind: ActionJob["kind"] }) {
           <rect x="18" y="26" width="30" height="18" rx="2.5" fill="#74bcff" />
           <path d="M29.5 31.5v7l6-3.5z" fill="#16171a" />
           <path d="M53 28h16M53 33h12M53 38h14" stroke="#fff" strokeOpacity=".28" strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      )}
+      {kind === "text" && (
+        <>
+          <rect x="13" y="12" width="62" height="32" rx="5" fill="#26282d" stroke="#fff" strokeOpacity=".16" />
+          <text x="21" y="32.5" fontSize="12.5" fontWeight="600" fill="#cbb8ff" fontFamily={FONT}>
+            {sample}
+          </text>
+          <path d="M70.5 21v14" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" />
         </>
       )}
       {kind === "focus" && (

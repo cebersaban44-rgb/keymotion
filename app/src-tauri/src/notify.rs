@@ -14,6 +14,7 @@
 //! later (`Failed`) goes to the log.
 
 use crate::dto::IssueKind;
+use crate::updates::{ADDRESS_OPEN, SCHEME};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -26,7 +27,7 @@ const ICON_FILE: &str = "notification-icon.png";
 
 /// The app's own id is registered with its name and logo.
 static REGISTERED: AtomicBool = AtomicBool::new(false);
-/// Registering it was tried, and did not work.
+/// Registering it was tried, and Windows does not know it all the same.
 static REFUSED: AtomicBool = AtomicBool::new(false);
 
 /// Register `identifier` as "Keymotion" with its logo (written into
@@ -39,20 +40,28 @@ pub fn register(identifier: &str, dir: &Path) {
         return;
     }
     let icon = dir.join(ICON_FILE);
-    let result = (|| {
-        if std::fs::read(&icon).ok().as_deref() != Some(ICON) {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-            std::fs::write(&icon, ICON).map_err(|e| format!("notification logo not written: {e}"))?;
-        }
-        kb_winsys::appid::register(identifier, "Keymotion", &icon)
-    })();
-    match result {
-        Ok(()) => REGISTERED.store(true, Ordering::SeqCst),
-        Err(e) => {
-            REFUSED.store(true, Ordering::SeqCst);
-            tracing::warn!("notifications keep a borrowed name: {e}");
-        }
+    // The name is what counts: without the logo Windows shows a plain one.
+    if let Err(e) = write_logo(dir, &icon) {
+        tracing::warn!("notification logo not written: {e}");
     }
+    if let Err(e) = kb_winsys::appid::register(identifier, "Keymotion", &icon) {
+        tracing::warn!("notifications not fully registered: {e}");
+    }
+    // By now, or from an earlier start.
+    let known = kb_winsys::appid::registered(identifier);
+    REGISTERED.store(known, Ordering::SeqCst);
+    REFUSED.store(!known, Ordering::SeqCst);
+    if !known {
+        tracing::warn!("Windows does not know Keymotion's app id: notifications have a borrowed name");
+    }
+}
+
+fn write_logo(dir: &Path, icon: &Path) -> std::io::Result<()> {
+    if std::fs::read(icon).ok().as_deref() == Some(ICON) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(icon, ICON)
 }
 
 /// Pages the app may open: only the project's own GitHub pages and its
@@ -92,7 +101,7 @@ fn escape(s: &str) -> String {
 
 /// A notification: a title, an optional line under it, and what clicking
 /// it or its buttons does.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Notice<'a> {
     pub title: &'a str,
     pub body: &'a str,
@@ -164,7 +173,25 @@ pub fn show_notice(app_id: &str, n: &Notice) -> Result<(), String> {
     if !known(app_id) {
         return Err(format!("Windows does not know the app id {app_id} and would show nothing"));
     }
+    let borrowed = app_id == DEV_APP_ID && !crate::simulated();
+    let ours = || std::env::current_exe().is_ok_and(|exe| kb_winsys::protocol::opens(SCHEME, &exe));
+    let open = opened_by(n.open, borrowed, ours)?;
+    let n = &Notice { open, ..n.clone() };
     sys::show(app_id, &notice_xml(n, crate::channel::family()), n.tag, n.quiet)
+}
+
+/// What a click on a notification opens: `open`, and where the id is
+/// PowerShell's always something, as Windows would start PowerShell for it.
+/// Without the app's address (`ours`: it reaches this program) better no
+/// notification than one that opens another program.
+fn opened_by(open: Option<&str>, borrowed: bool, ours: impl FnOnce() -> bool) -> Result<Option<&str>, String> {
+    if !borrowed {
+        return Ok(open);
+    }
+    if !ours() {
+        return Err("neither Keymotion's app id nor its address is registered: a click would open PowerShell".into());
+    }
+    Ok(open.or(Some(ADDRESS_OPEN)))
 }
 
 /// Take a notification back from the notification centre by its tag (one
@@ -354,6 +381,34 @@ mod tests {
         assert!(borrows(true, false, false), "a development build that has not registered");
         assert!(!borrows(false, false, false), "the look at sign-in: the app has registered");
         assert!(!borrows(true, true, false) && !borrows(false, true, false));
+    }
+
+    /// Under PowerShell's id a click starts PowerShell, unless it is told
+    /// what to open.
+    #[test]
+    fn a_click_never_opens_another_program() {
+        let page = Some("keymotion://inbox");
+        assert_eq!(opened_by(None, false, || unreachable!()), Ok(None), "under its own id as before");
+        assert_eq!(opened_by(None, true, || true), Ok(Some(ADDRESS_OPEN)));
+        assert_eq!(opened_by(page, true, || true), Ok(page));
+        assert!(opened_by(page, true, || false).is_err() && opened_by(None, true, || false).is_err());
+    }
+
+    /// A logo that can't be written (a full disk, a folder in the way) costs
+    /// the logo, not the name.
+    #[cfg(windows)]
+    #[test]
+    fn without_its_logo_the_name_is_registered_all_the_same() {
+        let id = format!("dev.keymotion.test-logo-{}", std::process::id());
+        let in_the_way = std::env::temp_dir().join(&id);
+        std::fs::write(&in_the_way, "a file, no folder").unwrap();
+        register(&id, &in_the_way.join("data"));
+        let (known, used) = (kb_winsys::appid::registered(&id), app_id(&id));
+        kb_winsys::appid::unregister(&id);
+        let _ = std::fs::remove_file(&in_the_way);
+        assert!(known);
+        assert_eq!(used, id);
+        assert!(!kb_winsys::appid::registered(&id), "nothing is left behind");
     }
 
     /// Windows drops a notification of an id it does not know, without a

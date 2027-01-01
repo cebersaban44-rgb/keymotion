@@ -79,9 +79,9 @@ use dto::{
     CalendarState, Calibration, CalibrationInfo, ClockStatus, CrashNote, EffectInfo, EffectRequest, FlashWrite,
     GamesSettings, GamesState, GaugesSettings, GaugesState, IssueKind, KeyAssignment, KeyboardInfo, KeyboardSettings,
     KeyboardSettingsState, KeymapCatalog, KeymapLayer, KeymapState, LedColor, LivePlan, LiveState, MacroInfo,
-    MacrosState, MirrorHint, MusicSettings, MusicState, PomodoroSettings, PomodoroState, Reminder, ReminderSettings,
-    ReminderState, ScreenItem, ScreenItemKind, ScreenState, SettingsReset, SongStop, ThemePreference, TrayTexts,
-    UiEnvironment, UnsupportedKeyboard, UpdateMode, UpdateState, WindowsPage,
+    MacrosState, MirrorHint, MusicSettings, MusicState, OwnChoice, PomodoroSettings, PomodoroState, Reminder,
+    ReminderSettings, ReminderState, ScreenItem, ScreenItemKind, ScreenState, SettingsReset, SongStop, ThemePreference,
+    TrayTexts, UiEnvironment, UnsupportedKeyboard, UpdateMode, UpdateState, WindowsPage,
 };
 use games::GamesHandle;
 use gauges::GaugesHandle;
@@ -1685,8 +1685,31 @@ async fn write_keyboard_settings(
     .map(|s| KeyboardSettingsState::of(Some(&s)))
 }
 
+/// Set the sleep time or key response time of a USB keyboard that says what
+/// it holds (flash write, read back); the other stays as it is there. What it
+/// holds then comes with the next `keyboards-changed`.
+#[tauri::command]
+async fn write_held_settings(device: Device<'_>, choice: OwnChoice) -> Result<(), String> {
+    tracing::debug!(?choice, "ipc: write_held_settings");
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::WriteHeldSettings { choice, reply }))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// A change of the keyboard's own settings was cut off: put back what it
+/// held before the one made `at_ms` (flash write, read back).
+#[tauri::command]
+async fn put_settings_back(device: Device<'_>, at_ms: u64) -> Result<(), String> {
+    tracing::debug!(at_ms, "ipc: put_settings_back");
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::PutSettingsBack { at_ms, reply }))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// The guide tries the keyboard's own settings (flash write): it puts aside
-/// what was last saved from here and writes a value the user can tell. The
+/// what the keyboard holds, or what was last saved from here, and writes a value the user can tell. The
 /// device actor puts back what was there once the guide is done with them.
 #[tauri::command]
 async fn try_keyboard_settings(device: Device<'_>) -> Result<(), String> {
@@ -3006,7 +3029,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             keyboard_settings_state,
             write_keyboard_settings,
+            write_held_settings,
             try_keyboard_settings,
+            put_settings_back,
             sim_radio,
             sim_action_press,
             sim_raw_reports,

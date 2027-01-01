@@ -12,6 +12,7 @@ import type { KeyboardProtocol } from "./KeyboardProtocol";
 import type { ModeInfo } from "./ModeInfo";
 import type { ReceiverLink } from "./ReceiverLink";
 import type { ScreenInfo } from "./ScreenInfo";
+import type { SettingsCut } from "./SettingsCut";
 import type { SettingsOffer } from "./SettingsOffer";
 import type { TrialAsk } from "./TrialAsk";
 import type { TrialInfo } from "./TrialInfo";
@@ -114,6 +115,11 @@ ask?: TrialAsk,
  * Its own settings (sleep time, key response), when it has them.
  */
 settings?: SettingsOffer, 
+/**
+ * It is without them: a change was cut off, and what it held before is
+ * kept here.
+ */
+settingsCut?: SettingsCut, 
 /**
  * Every feature of the registry: usable, or why not (catch.rs
  * `feature_states`; the "reason" code).

@@ -2,8 +2,11 @@
 //! locked screen.
 
 /// Somebody can be at the desktop. `false` while Windows is locked, a screen
-/// saver is on, another user is signed in in front, and when Windows does
-/// not say: keys do arrive while it is locked (measured, 2027-01-01).
+/// saver is on or another user is signed in in front: keys do arrive while
+/// it is locked (measured, 2027-01-01). Two questions are asked: the session
+/// itself, whether it is locked, and the older one for notifications. Where
+/// the session does not say, the older answer decides; `false` when neither
+/// says anything.
 pub fn somebody_there() -> bool {
     there(sys::locked(), crate::sys::notification_state())
 }
