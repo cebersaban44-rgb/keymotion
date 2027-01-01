@@ -310,6 +310,8 @@ pub struct Faults {
     /// It says nothing about the magnetic settings of a cell without a key,
     /// nor of the knob; or that it doesn't know them.
     pub empty_cells: Option<Empty>,
+    /// Every reply takes so long.
+    pub slow: Duration,
     /// Commands it says it doesn't know.
     pub unknown: Vec<(u8, u8)>,
     /// Writing this request fails.
@@ -340,6 +342,10 @@ pub struct Faults {
     pub neighbour: Option<usize>,
     /// This part of a macro's steps is answered and not stored.
     pub lost_part: Option<u8>,
+    /// A macro's head is answered and not stored.
+    pub lost_head: bool,
+    /// A macro's steps also change the first step of this slot.
+    pub shared_steps: Option<usize>,
     /// The user switches to this profile right before this request, and the
     /// keyboard says so.
     pub switched: Option<(usize, u8)>,
@@ -347,6 +353,9 @@ pub struct Faults {
     pub switched_silently: Option<(usize, u8)>,
     /// The user switches to the other system right before this request.
     pub other_system: Option<usize>,
+    /// Another program gives a key (by cell) this code right before this
+    /// request.
+    pub key_given: Option<(usize, usize, u16)>,
 }
 
 impl Faults {
@@ -526,6 +535,9 @@ impl SimState {
         if self.faults.other_system == Some(n) {
             self.system ^= 1;
         }
+        if let Some((_, cell, code)) = self.faults.key_given.filter(|&(at, ..)| at == n) {
+            self.profile_mut().keys[0][cell] = code;
+        }
         let Some(reply) = self.store(&wire[1..]).or_else(|| Some(self.answer(&wire[1..]))).filter(|r| !r.is_empty())
         else {
             return Ok(wire.len());
@@ -578,6 +590,8 @@ impl SimState {
             Vec::new()
         } else if req[0] == 5 && faults.refused.contains(&light) {
             report(&[&[5, 0xFF]])
+        } else if req[0] == 7 && faults.refused.contains(&[7, req[1]]) {
+            report(&[&[7, 0xFF]])
         } else {
             req.to_vec()
         })
@@ -611,13 +625,15 @@ impl SimState {
         assert!(slot < self.macro_slots, "a macro it doesn't have: {slot}");
         assert!(self.read_before(&[7, 1, slot]), "a macro written before it was read");
         let (lost, switches) = (self.faults.lost_part, self.faults.switches());
+        let (no_head, shared) = (self.faults.lost_head, self.faults.shared_steps);
         let m = &mut self.profile_mut().macros[usize::from(slot)];
         if req[1] == 2 {
             assert!(req[3] <= 1 && req[8] <= 5, "a macro's head: {req:02X?}");
-            if done {
+            if done && !no_head {
                 m.head.copy_from_slice(&req[3..]);
-                // What the steps were stays until they are written.
-                m.steps.resize(usize::from(u16::from_le_bytes([req[4], req[5]])), [0; 4]);
+                // What the steps were stays until they are written, and
+                // where there were none the memory is erased.
+                m.steps.resize(usize::from(u16::from_le_bytes([req[4], req[5]])), [0xFF; 4]);
             }
             return;
         }
@@ -631,6 +647,9 @@ impl SimState {
                 None if done => assert!(step == [0; 4] || switches, "a step behind the macro's end"),
                 _ => {}
             }
+        }
+        if let Some(other) = shared {
+            self.profile_mut().macros[other].steps[0][2] ^= 1;
         }
     }
 
@@ -811,7 +830,12 @@ impl Sim {
 
     /// [`super::open`] for this one.
     pub fn open(&self) -> Result<Spark> {
-        super::introduce(Box::new(SimPort(self.clone())))
+        super::introduce(Box::new(SimPort(self.clone())), None).map_err(|unmet| unmet.why)
+    }
+
+    /// [`super::open_to_ask`] for this one.
+    pub fn open_to_ask(&self, limit: Duration) -> std::result::Result<Spark, super::Unmet> {
+        super::introduce(Box::new(SimPort(self.clone())), Some(limit))
     }
 }
 
@@ -823,7 +847,14 @@ impl SparkPort for SimPort {
         self.0.state().receive(wire)
     }
 
-    fn read(&mut self, _timeout: Duration) -> Result<Option<Vec<u8>>> {
+    fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>> {
+        let slow = self.0.state().faults.slow;
+        if !slow.is_zero() {
+            std::thread::sleep(slow.min(timeout));
+            if timeout < slow {
+                return Ok(None);
+            }
+        }
         let mut s = self.0.state();
         let keep = s.keep_report_id;
         Ok(s.replies.pop_front().map(|mut r| {

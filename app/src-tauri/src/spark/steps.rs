@@ -12,7 +12,7 @@ use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps, StopReason};
 use kb_core::keymap::LayerMap;
 use kb_core::spark::macros::free_slot;
 use kb_core::spark::snapshot::find_key;
-use kb_core::spark::{Light, NewMacro};
+use kb_core::spark::{Light, NewMacro, Over};
 use kb_protocol::sonix::macros::{MacroStep, StepKind};
 use kb_protocol::spark::keymap::Code;
 use kb_protocol::spark::light::{Base, Effect, MAX_LEVEL as FULL, SWATCHES};
@@ -82,6 +82,8 @@ pub fn stops(e: &SparkError) -> Option<StopReason> {
         SparkError::Changed
         | SparkError::OtherProfile { .. }
         | SparkError::OtherSystem
+        | SparkError::MacroTaken(_)
+        | SparkError::MacroPlayed { .. }
         | SparkError::MagneticByOthers(_)
         | SparkError::MagneticUnclear(_) => StopReason::SettingsChanged,
         SparkError::MagneticChanged(_) | SparkError::Locked => StopReason::MagneticChanged,
@@ -101,6 +103,12 @@ fn word() -> Vec<MacroStep> {
         [StepKind::KeyDown, StepKind::KeyUp].map(|kind| MacroStep::new(kind, code, STEP_MS))
     };
     WORD.bytes().flat_map(press).collect()
+}
+
+/// The macro of the guide's.
+fn typed() -> Result<NewMacro, SparkError> {
+    let steps = word().iter().map(OwnStep::from_step).collect::<Result<_, _>>()?;
+    Ok(NewMacro { steps, play: Play::Times(0), times: 1 })
 }
 
 /// The light of the keys in `s`.
@@ -181,16 +189,31 @@ impl SparkDriver {
     }
 
     fn put_back(&mut self, part: Part, before: SparkSnapshot) -> Result<(), Error> {
+        // The one key the guide changes, and nothing else of its owner's.
+        let key = find_key(&before, PAGE_DOWN).map(|cell| BTreeMap::from([(cell, PAGE_DOWN)])).unwrap_or_default();
         self.save(move |kb, _| match part {
-            Part::Light => kb.restore_lights(&before).map(drop),
-            Part::Key => kb.restore_keys(&before).map(drop),
-            // The key first, so that none plays a macro half gone.
+            Part::Light => kb.restore_light(&before, 0).map(drop),
+            Part::Key => kb.set_keys(&before, &key).map(drop),
+            // The key first, so that none plays a macro half gone. Another
+            // macro in that slot by now is somebody else's, and stays.
             Part::Macro => {
-                kb.restore_keys(&before)?;
-                free_slot(&before).map_or(Ok(()), |slot| kb.restore_macro(&before, slot))
+                kb.set_keys(&before, &key)?;
+                let Some(slot) = free_slot(&before) else { return Ok(()) };
+                kb.take_back_macro(&before, slot, &typed()?).map(drop)
             }
         })?;
         self.closes(part)
+    }
+
+    /// Page Down is one step's at a time: what another left on it goes back
+    /// first.
+    fn frees_page_down(&mut self, before: &SparkSnapshot) -> Result<(), Error> {
+        for part in [Part::Key, Part::Macro] {
+            if self.notes.undo.as_ref().is_some_and(|u| u.parts.contains(&part)) {
+                self.put_back(part, before.clone())?;
+            }
+        }
+        Ok(())
     }
 
     /// A light next to the one from before the guide.
@@ -300,6 +323,7 @@ impl Steps for SparkDriver {
         let before = self.before()?;
         let cell = find_key(&before, PAGE_DOWN).ok_or(Error::NotNow)?;
         let keys = BTreeMap::from([(cell, PAUSE)]);
+        self.frees_page_down(&before)?;
         self.opens(Part::Key)?;
         self.save(move |kb, _| kb.set_keys(&before, &keys)).map(drop)
     }
@@ -369,13 +393,13 @@ impl Steps for SparkDriver {
         let before = self.before()?;
         let cell = find_key(&before, PAGE_DOWN).ok_or(Error::NotNow)?;
         let slot = free_slot(&before).ok_or(Error::NotNow)?;
-        let steps: Result<Vec<_>, _> = word().iter().map(OwnStep::from_step).collect();
-        let steps = self.check(steps.map_err(SparkError::from))?;
+        let new = self.check(typed())?;
         let plays = self.check(Code::play_macro(slot).map_err(SparkError::from))?;
         let keys = BTreeMap::from([(cell, plays)]);
+        self.frees_page_down(&before)?;
         self.opens(Part::Macro)?;
         self.save(move |kb, _| {
-            kb.set_macro(&before, slot, &NewMacro { steps, play: Play::Times(0), times: 1 })?;
+            kb.set_macro(&before, slot, Over::Nothing, &new)?;
             kb.set_keys(&before, &keys)
         })
         .map(drop)

@@ -86,6 +86,7 @@ const RULES: Rule[] = [
   [/magnetic settings could not be compared after a save/i, "aa.ro.unproven.short"],
   [/from before the save were not stored/i, "err.spark.notKept"],
   [/a macro plays in one way on this keyboard/i, "err.spark.oneWay"],
+  [/a macro that ends with a key held down/i, "err.spark.held"],
   [/keyboard is on profile \d+, and this belongs to profile/i, "err.spark.profile", (raw) => otherProfile(raw) ?? undefined],
   [/keyboard is switched to the other system/i, "err.spark.system"],
   [/settings changed while they were being read/i, "err.spark.changed"],
@@ -102,7 +103,7 @@ const RULES: Rule[] = [
   // (aa.rs `ERR_KEYS_CHANGED`, `ERR_MACROS_CHANGED`), one that would replace
   // a macro made there, and a per-app profile whose macros would.
   [/keys changed in another program since keymotion read them/i, "err.aa.keysChanged"],
-  [/macros changed in another program since keymotion read them/i, "err.aa.macrosChanged"],
+  [/macros changed in another program since keymotion read them|macro slot \d+ holds another macro/i, "err.aa.macrosChanged"],
   [
     /macro \d+ on the keyboard was made in another program and is not replaced/i,
     "err.aa.macroElsewhere",
@@ -198,6 +199,7 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.spark.others",
   "err.spark.notKept",
   "err.spark.oneWay",
+  "err.spark.held",
   "aa.ro.unproven.short",
   "err.aa.color",
   "err.aa.cancelled",

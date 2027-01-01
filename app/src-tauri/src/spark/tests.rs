@@ -285,6 +285,7 @@ fn it_is_opened_through_the_ports_and_shows_its_keys() {
         protocol: Protocol::SparkLink,
         model: kb_core::aa::sim::Sim::model(),
         record_id: "ak820-v2.spark".into(),
+        firmware: Some(0x0100),
         data_dir: Some(dir.0.clone()),
         app_effect: None,
     };
@@ -297,7 +298,37 @@ fn it_is_opened_through_the_ports_and_shows_its_keys() {
     assert!(ports.open_command("sim:elsewhere", &target).is_err());
     // Nothing of the app's pages reaches it yet.
     assert!(matches!(d.apply_per_key(Vec::new(), 3), Err(Error::Refused(_))));
-    assert!(matches!(d.live_frame(Vec::new()), Err(Error::Refused(_))));
+    assert!(matches!(d.live_frame(Vec::new()), Err(Error::Waits(_))));
+}
+
+#[test]
+fn a_damaged_backup_is_none() {
+    let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-damaged"));
+    driver(&sim, Some(&dir.0));
+    let at = backups::dir(&dir.0);
+    let (file, backup) = backups_in(&dir).remove(0);
+    let text = std::fs::read_to_string(at.join(&file)).unwrap();
+    let steps = text.find("\"keys\"").unwrap();
+    let digit = steps + text[steps..].find("14").unwrap();
+    let mut other = text.clone();
+    other.replace_range(digit..digit + 2, "15");
+    let unchecked = text.replace("\"check\"", "\"note\"");
+    for damaged in [other, unchecked] {
+        assert_ne!(damaged, text);
+        std::fs::write(at.join(&file), damaged).unwrap();
+        let e = load::<SparkSnapshot>(&at, &file).unwrap_err();
+        assert!(e.contains("not what was saved"), "{e}");
+        assert!(backups_in(&dir).is_empty());
+    }
+    std::fs::write(at.join(&file), text).unwrap();
+    assert_eq!(load::<SparkSnapshot>(&at, &file).unwrap(), backup);
+}
+
+/// The hash doesn't go by the order a file, or a library, puts things in.
+#[test]
+fn a_backups_hash_stays_the_same() {
+    let snapshot = serde_json::json!({ "b": 1, "a": { "d": [1, 2], "c": "x" } });
+    assert_eq!(backups::check_of(&snapshot), "b8f50fee386dc590ac2097dc5baeecd6");
 }
 
 #[test]
@@ -476,9 +507,35 @@ mod saves {
         assert!(refusal(d.write_macros_from(&far, None)).contains("16 macros"));
         let click = vec![vec![MacroStep::new(StepKind::MouseDown, 1, 20), MacroStep::new(StepKind::MouseUp, 1, 20)]];
         refusal(d.write_macros_from(&click, None));
+        // Every key that goes down comes up again.
+        let down = vec![press(9, 30), vec![MacroStep::new(StepKind::KeyDown, 4, 20)]];
+        assert!(d.write_macros_from(&down, None).unwrap_err().to_string().contains("ends with a key held down"));
         // The same again: nothing to write.
         d.write_macros_from(&slots, None).unwrap();
         assert_eq!(writes(&sim), n);
+
+        // Taken out while a key plays it, and another one in its place.
+        d.apply_keymap_from(
+            Layer::Base,
+            &LayerMap::from([(Q, KeyAction::Macro { slot: 0, play: MacroPlay::Once })]),
+            None,
+        )
+        .unwrap();
+        d.write_macros_from(&[], None).unwrap();
+        assert_eq!(d.contents().unwrap().macros[0], MacroContents::Empty);
+        d.write_macros_from(&[press(5, 30)], None).unwrap();
+        assert_eq!(d.contents().unwrap().macros[0], MacroContents::Steps(press(5, 30)));
+    }
+
+    #[test]
+    fn slots_nothing_was_ever_written_to_are_empty() {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-erased"));
+        sim.state().profile_mut().macros.iter_mut().for_each(|m| m.head = [0xFF; 6]);
+        let mut d = driver(&sim, Some(&dir.0));
+        assert!(d.contents().unwrap().macros.iter().all(|m| *m == MacroContents::Empty));
+        let steps = [StepKind::KeyDown, StepKind::KeyUp].map(|k| MacroStep::new(k, 4, 20)).to_vec();
+        d.write_macros_from(&[steps.clone()], None).unwrap();
+        assert_eq!(d.contents().unwrap().macros[0], MacroContents::Steps(steps));
     }
 
     #[test]
@@ -517,6 +574,11 @@ mod guide {
         sim.state().profile().keys[0][usize::from(cell.unwrap())]
     }
 
+    /// Everything on the profile that is on, read by somebody else.
+    fn holds(sim: &Sim) -> SparkSnapshot {
+        sim.open().unwrap().read_all().unwrap()
+    }
+
     fn stopped<T: std::fmt::Debug>(r: Result<T, Error>) -> StopReason {
         r.unwrap_err().stops().expect("the keyboard's own error")
     }
@@ -524,7 +586,7 @@ mod guide {
     #[test]
     fn the_whole_guide_leaves_the_keyboard_as_it_was() {
         let (sim, dir) = (macros_on(Sim::ak820_v2()), TempDir::new("spark-guide"));
-        let before = sim.state().profiles.clone();
+        let before = holds(&sim);
         let mut d = driver(&sim, Some(&dir.0));
         let asked = d.ask().unwrap();
         assert_eq!((asked.state, asked.firmware.as_deref()), (GuideState::Done, Some("1.2.0.1")));
@@ -559,12 +621,19 @@ mod guide {
         assert_eq!(page_down(&sim), 0xF50F);
         assert_eq!(sim.state().profile().macros[15].steps.len(), 18, "nine letters, down and up");
         d.macro_back().unwrap();
+        // One after the other without the way back in between.
+        d.change_key(&Default::default()).unwrap();
+        d.put_macro().unwrap();
+        d.put_macro().unwrap();
+        d.change_key(&Default::default()).unwrap();
+        assert_eq!((page_down(&sim), sim.state().profile().macros[15].steps.len()), (0x48, 0));
+        d.key_back().unwrap();
         // Nothing it could answer with a light of its own.
         assert!(matches!(d.paint_esc(), Err(Error::NotNow)));
         assert!(matches!(d.show(), Err(Error::Waits(_))));
         d.end_show().unwrap();
         d.undo().unwrap();
-        assert_eq!(sim.state().profiles, before);
+        assert_eq!(holds(&sim), before);
         assert!(!left_behind(&dir.0, "ak980-max.spark") && d.next_due().is_none());
     }
 
@@ -580,14 +649,14 @@ mod guide {
         for (i, step) in steps.into_iter().enumerate() {
             for cut in [false, true] {
                 let (sim, dir) = (macros_on(Sim::ak820_v2()), TempDir::new("spark-interrupted"));
-                let before = sim.state().profiles.clone();
+                let before = holds(&sim);
                 let mut d = driver(&sim, Some(&dir.0));
                 d.ask().unwrap();
                 sim.state().faults.gone_after_write = cut;
                 assert_eq!(step(&mut d).is_err(), cut, "step {i}");
                 drop(d);
-                assert_ne!(sim.state().profiles, before, "step {i}");
                 sim.state().faults = Default::default();
+                assert_ne!(holds(&sim), before, "step {i}");
 
                 assert!(left_behind(&dir.0, "ak980-max.spark") && !left_behind(&dir.0, "ak820-v2.spark"));
                 let mut d = driver(&sim, Some(&dir.0));
@@ -596,7 +665,7 @@ mod guide {
                 assert!(matches!(d.backup(), Err(Error::NotNow)), "its owner's settings first");
                 assert!(d.next_due().is_some_and(|t| t <= Instant::now()));
                 d.run_due().unwrap();
-                assert_eq!(sim.state().profiles, before, "step {i}, cut: {cut}");
+                assert_eq!(holds(&sim), before, "step {i}, cut: {cut}");
                 assert!(d.next_due().is_none() && !left_behind(&dir.0, "ak980-max.spark"));
             }
         }

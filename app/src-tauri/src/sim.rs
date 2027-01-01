@@ -755,7 +755,8 @@ impl SimBoard {
             }
             Kind::Spark(sim, usb) => {
                 let fits = kb_core::spark::could_be(&iface, &usb.interfaces());
-                fits.then(|| crate::kinds::ask_spark(sim.open()).ok()).flatten()
+                let limit = crate::kinds::SPARK_ASKING;
+                fits.then(|| crate::kinds::ask_spark(sim.open_to_ask(limit)).ok()).flatten()
             }
         }
     }

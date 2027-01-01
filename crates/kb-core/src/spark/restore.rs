@@ -38,16 +38,19 @@ impl Spark {
     fn restore_parts(&mut self, backup: &SparkSnapshot) -> Result<Restored> {
         let tie = self.tied_keys(backup)?;
         let (mut out, mut first) = (Restored::default(), Ok(()));
-        for slot in 0..backup.macro_slots {
-            let put = match self.macro_differs(tie, backup, slot) {
-                Ok(false) => continue,
-                Ok(true) => self.restore_macro(backup, slot),
-                Err(e) => Err(e),
-            };
+        let slots = match self.macros_that_differ(tie, backup) {
+            Ok(slots) => slots,
+            Err(e) => {
+                keep(&mut first, Err(e), true)?;
+                Vec::new()
+            }
+        };
+        for slot in slots {
+            let put = self.restore_macro(backup, slot);
             if put.is_ok() {
                 out.macros.push(slot);
             }
-            keep(&mut first, put, true)?;
+            keep(&mut first, put.map(drop), true)?;
         }
         match self.restore_keys(backup) {
             Ok((keys, kept)) => (out.keys, out.kept) = (keys, kept),

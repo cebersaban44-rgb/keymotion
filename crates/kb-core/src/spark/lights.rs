@@ -98,6 +98,7 @@ impl Spark {
         // the guard lets nothing go to what it didn't name.
         self.ask(Read::Areas)?;
         self.ask_known(Read::DoubleLamps)?;
+        self.ask_known(Read::MacroSpace)?;
         let now = self.profile_now()?;
         if now != backup.profile {
             return Err(SparkError::OtherProfile { now, wanted: backup.profile });
@@ -310,6 +311,15 @@ impl Spark {
         first.map(|()| true)
     }
 
+    /// Put the light of one area back, whatever its values. Returns whether
+    /// anything had to be written. **Writes the keyboard's memory.**
+    pub fn restore_light(&mut self, backup: &SparkSnapshot, area: u8) -> Result<bool> {
+        let tie = self.tied(backup)?;
+        let was = backup.areas.iter().find(|a| a.index == area).and_then(|a| Some((a.effect()?, a.palette()?)));
+        let Some((effect, palette)) = was else { return Ok(false) };
+        self.change_light(tie, area, &Light { effect, palette }, true)
+    }
+
     /// Put the lights of a backup back, in every area. Painted keys are left
     /// as they are. Returns the areas written; each one is tried, and the
     /// first error is the result. **Writes the keyboard's memory.**
@@ -376,7 +386,7 @@ impl Spark {
             Err(e) => {
                 let save = result.err().map(|e| e.to_string());
                 tracing::warn!(?save, "the magnetic settings were not compared after a save: {e}");
-                self.owed = Some(Owed { proof: proof.clone(), earlier: false });
+                self.owed = Some(Owed { proof: proof.clone(), earlier: false, others });
                 Err(SparkError::Unproven(Box::new(proof)))
             }
         }
@@ -394,7 +404,8 @@ impl Spark {
     pub fn owe(&mut self, proof: Proof) -> bool {
         let of_this = proof.device == SparkDevice::new(self.protocol(), self.info(), self.features());
         if of_this {
-            self.owed = Some(Owed { proof, earlier: true });
+            // On this connection another program counts from its opening on.
+            self.owed = Some(Owed { proof, earlier: true, others: 0 });
         }
         of_this
     }
@@ -415,13 +426,12 @@ impl Spark {
     /// [`SparkError::MagneticUnclear`] or [`SparkError::MagneticChanged`]) the
     /// proof has done its work.
     pub fn prove(&mut self) -> Result<()> {
-        let Some(Owed { proof, earlier }) = &self.owed else { return Ok(()) };
-        let (proof, earlier) = (proof.clone(), *earlier);
+        let Some(Owed { proof, earlier, others }) = &self.owed else { return Ok(()) };
+        let (proof, earlier, others) = (proof.clone(), *earlier, *others);
         let now = self.profile_now()?;
         if now != proof.profile {
             return Err(SparkError::OtherProfile { now, wanted: proof.profile });
         }
-        let others = self.watch().magnetic;
         let differ = match self.differs(&proof, others) {
             Err(SparkError::MagneticByOthers(cells)) => {
                 self.owed = None;
