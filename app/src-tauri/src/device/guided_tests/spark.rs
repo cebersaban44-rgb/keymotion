@@ -292,6 +292,7 @@ fn a_real_one_is_asked_nothing_yet() {
             look(&mut a);
         }
         assert_eq!(save(&mut a, 65).unwrap_err(), no, "{name}");
+        pages_are_refused(&mut a, name);
         assert_eq!((asked(&sim), opened.load(Ordering::SeqCst)), (sent, 0), "{name}");
     }
 }

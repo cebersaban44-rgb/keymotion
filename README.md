@@ -78,7 +78,7 @@ Plug your keyboard in and Keymotion shows what it can do with it:
 2. Keymotion recognizes the keyboard and turns on the features that are ready for it. If something hasn't been confirmed on your keyboard yet, a short test guide turns it on, one step at a time.
 3. If Keymotion doesn't recognize your keyboard yet, it offers **Send keyboard details** right in the app, with no GitHub account needed. We add the support, and if you tick **Tell me when my keyboard is supported**, we let you know when it is.
 
-Keyboards are added from their makers' own software and from the details their owners send. Keymotion writes nothing to your keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. More on the [Your keyboard](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) page.
+Keyboards are added from their makers' own software and from the details their owners send. Keymotion writes nothing to your keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. The exception is a few AJAZZ keyboards that nobody on the project has, such as the AK820 MAX: you try those yourself in a guide that first says what may not come back. More on the [Your keyboard](https://cebersaban44-rgb.github.io/keymotion/help/keyboards/) page.
 
 <sub>What we know about these keyboards comes from other open-source projects that measured them, among them OpenKey, sonix-keyboard-studio, ak820pro-modder and OpenRGB. Product names are used only to say which hardware this is about; Keymotion isn't affiliated with any of these brands.</sub>
 
