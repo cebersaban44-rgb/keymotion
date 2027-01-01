@@ -423,8 +423,10 @@ impl SparkDriver {
     }
 
     /// What a save left half done: [`Self::run_due`] writes to put it right.
+    /// Nothing on a keyboard that is locked: no write goes there any more.
     pub fn left(&self) -> Vec<UnlockStep> {
-        self.broke_off().map(|_| UnlockStep::Macros).into_iter().collect()
+        let broke_off = self.broke_off().filter(|_| self.locked.is_none());
+        broke_off.map(|_| UnlockStep::Macros).into_iter().collect()
     }
 
     /// When [`Self::run_due`] has something to do: a read that did not finish
