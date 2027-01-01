@@ -2867,6 +2867,7 @@ export const en = {
   "kg.alone.yes": "It did",
   "kg.alone.no": "It didn't",
   "kg.alone.unsure": "Not sure",
+  "kg.alone.again": "You chose another light on the keyboard meanwhile, so there is nothing to see. You can start again.",
   "kg.alone.done.yes": "Your keyboard goes back to its light by itself. From now on we don't send it again after an alert.",
   "kg.alone.done.no": "That's all right; we have just sent your light back.",
   "kg.kept.time": "about 2 minutes",

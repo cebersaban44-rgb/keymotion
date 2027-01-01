@@ -2808,6 +2808,7 @@ export const zhCN: Partial<Messages> = {
   "kg.alone.yes": "恢复了",
   "kg.alone.no": "没有恢复",
   "kg.alone.unsure": "不确定",
+  "kg.alone.again": "期间你在键盘上选择了别的灯光，所以没有结果。可以重新开始。",
   "kg.alone.done.yes": "你的键盘会自己恢复灯光。今后提示结束时，我们不再重新发送。",
   "kg.alone.done.no": "没关系，我们刚刚已把你的灯光发回。",
   "kg.kept.time": "约 2 分钟",

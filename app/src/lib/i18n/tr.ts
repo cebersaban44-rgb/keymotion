@@ -2857,6 +2857,7 @@ export const tr: Messages = {
   "kg.alone.yes": "Geldi",
   "kg.alone.no": "Gelmedi",
   "kg.alone.unsure": "Emin değilim",
+  "kg.alone.again": "Bu arada klavyeden başka bir ışık seçtiniz, bu yüzden bir sonuç yok. Yeniden başlatabilirsiniz.",
   "kg.alone.done.yes": "Klavyeniz ışığına kendi dönüyor. Bundan sonra uyarıların sonunda ışığınızı yeniden göndermeyiz.",
   "kg.alone.done.no": "Sorun değil, ışığınızı şimdi geri gönderdik.",
   "kg.kept.time": "yaklaşık 2 dakika",
