@@ -25,21 +25,23 @@
 //! * `32` frames show in any effect mode, by the slot in each entry's
 //!   first byte, and the effect shows again [`SimState::frame_hold`] (5 s)
 //!   after the last one.
+//! * The options (`21`) have a page of their own; everything after a write
+//!   that starts it is erased.
 //! * `10` is a fixed flash block with the work mode, battery, charge state
 //!   and the frame limit 146 filled in.
 //! * FF67 answers everything with `55 41 00 01`.
 //!
 //! [`Faults`] make it misbehave further. It also checks the driver: a
-//! packet the guard refuses, a keymap write the table guard refuses, a
+//! packet the guard refuses, a keymap or options write its guard refuses, a
 //! table write that does not run from address 0 upwards, a screen packet
 //! written before the previous answer was read, or command traffic while
 //! an upload is open (until [`SimState::upload_quiet`] has passed since its
 //! last packet) makes it panic, failing the test.
 
-use super::{AaError, OutputPort, Result, UsbIdentity};
-use kb_devices::Model;
+use super::{AaError, AaLayout, Lights, OutputPort, Result, UsbIdentity};
+use kb_devices::{ConnectionKind, Model};
 use kb_protocol::aa::guard::{self, Channel};
-use kb_protocol::aa::{cmd, effect, frame, info, keymap, macros, perkey, screen};
+use kb_protocol::aa::{cmd, effect, frame, info, keymap, macros, options, perkey, screen};
 use kb_transport::TransportError;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -78,6 +80,17 @@ pub struct Faults {
     pub garble_echo: bool,
     /// Writes of this command are echoed but not done.
     pub ignore_writes: Option<u8>,
+    /// An options write this soon after a keymap write is echoed but not
+    /// done (as another project saw on 769).
+    pub options_after_keys: Option<Duration>,
+    /// The cable comes out (power and all) during the next options write,
+    /// with this many bytes of the block programmed: 0 right after the
+    /// erase, 56 before its answer. Every operation fails from then on
+    /// ([`SimState::gone`]).
+    pub cut_options: Option<usize>,
+    /// What becomes of an effect with a sixth level, where the maker's
+    /// driver writes one.
+    pub sixth: Option<SixthLevel>,
     /// Every write from the n-th FF68 request on is echoed but not done, as
     /// in a power-on animation that started meanwhile.
     pub drop_writes_from: Option<usize>,
@@ -92,6 +105,15 @@ pub struct Faults {
     pub drop_ack: Option<usize>,
     /// No FF67 packet is answered from the n-th on.
     pub mute_display_from: Option<usize>,
+}
+
+/// A keyboard that has no sixth level whatever its maker's driver says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SixthLevel {
+    /// The effect is ignored whole: the old one keeps running.
+    Ignored,
+    /// The level is kept as this byte (an MK87 once read back 255).
+    Kept(u8),
 }
 
 /// Everything the simulated keyboard holds and saw.
@@ -119,6 +141,9 @@ pub struct SimState {
     /// The effect colour is the custom one (any effect write makes it so):
     /// it reads back as `FF FF FF`, and the per-key table shows.
     pub custom_color: bool,
+    /// What its lights have: an effect write past that is the driver's
+    /// mistake.
+    pub lights: Lights,
     /// The board has the maker's extra effects (22 and up); one without them
     /// ignores such a mode.
     pub extra_effects: bool,
@@ -152,6 +177,11 @@ pub struct SimState {
     /// abandoned (command traffic before that is a violation).
     pub upload_quiet: Duration,
     pub faults: Faults,
+    /// The cable is out: every operation on an open channel fails.
+    pub gone: bool,
+    /// The options write that was cut off, if one was: what it replaced may
+    /// go back.
+    pub cut: Option<options::Change>,
     requests: usize,
     writes: usize,
     screen_writes: usize,
@@ -167,6 +197,8 @@ pub struct SimState {
     /// A keymap write in progress: the table before it and the table asked
     /// for (checked with the table guard when its last byte comes).
     pending_keymap: Option<(Vec<u8>, Vec<u8>)>,
+    /// When the last keymap chunk came ([`Faults::options_after_keys`]).
+    keys_at: Option<Instant>,
     upload_open: bool,
     last_screen: Option<Instant>,
 }
@@ -219,6 +251,11 @@ impl SimState {
         options[3] = 5;
         options[4] = 2;
 
+        let commands = Some(super::channel::COMMAND_USAGE_PAGE);
+        let on_cable = model.modes.iter().find(|m| m.kind == ConnectionKind::Usb && m.command_usage_page == commands);
+        let layout = AaLayout::from_model(model).ok();
+        let lights = layout.zip(on_cable).map(|(l, m)| l.lights(m.vid, m.pid)).unwrap_or_default();
+
         let keys = model.geometry.as_ref().map(|g| g.keys.as_slice()).unwrap_or_default();
         let mut base = vec![0u8; keymap::LEN];
         for k in keys {
@@ -263,6 +300,7 @@ impl SimState {
             fn_keymap: fn_layer,
             effect: FACTORY_EFFECT,
             custom_color: false,
+            lights,
             extra_effects: false,
             palette_color: [FACTORY_EFFECT[1], FACTORY_EFFECT[2], FACTORY_EFFECT[3]],
             per_key: vec![0u8; perkey::LEN],
@@ -279,6 +317,8 @@ impl SimState {
             packets: Vec::new(),
             upload_quiet: Duration::from_secs(1),
             faults: Faults::default(),
+            gone: false,
+            cut: None,
             requests: 0,
             writes: 0,
             screen_writes: 0,
@@ -288,6 +328,7 @@ impl SimState {
             writing: None,
             since_read: Vec::new(),
             pending_keymap: None,
+            keys_at: None,
             upload_open: false,
             last_screen: None,
         }
@@ -334,7 +375,15 @@ impl SimState {
             // An unknown mode is ignored: the old effect keeps running.
             return;
         }
-        program(&mut self.effect, 0, data);
+        let mut data = data.to_vec();
+        for level in data[9..=10].iter_mut().filter(|l| **l > effect::MAX_LEVEL) {
+            match self.faults.sixth {
+                Some(SixthLevel::Ignored) => return,
+                Some(SixthLevel::Kept(byte)) => *level = byte,
+                None => {}
+            }
+        }
+        program(&mut self.effect, 0, &data);
         self.custom_color = true;
     }
 
@@ -389,6 +438,9 @@ impl SimState {
     }
 
     fn receive(&mut self, channel: Channel, wire: &[u8]) -> Result<usize> {
+        if self.gone {
+            return Err(unplugged());
+        }
         if let Err(b) = guard::guard(channel, wire) {
             panic!("the keyboard received a packet the guard refuses ({b}): {:02X?}", &wire[..wire.len().min(12)]);
         }
@@ -418,6 +470,9 @@ impl SimState {
                     self.command_replies.push_back(stray);
                 }
                 let reply = self.handle(req, n);
+                if self.gone {
+                    return Err(unplugged());
+                }
                 let muted = self.faults.mute_from.is_some_and(|m| n >= m);
                 if self.faults.drop_reply != Some(n) && !muted {
                     self.command_replies.extend(reply);
@@ -529,7 +584,16 @@ impl SimState {
             self.clock = Some(data.clone());
         } else {
             let resend = self.check_sequence(c, addr, len);
-            if self.drops_writes(n) || self.faults.ignore_writes == Some(c) {
+            if c == cmd::SET_EFFECT {
+                let (l, e) = (&self.lights, &data[..]);
+                assert!(l.has(e[0]), "effect {} sent to a keyboard that doesn't have it", e[0]);
+                assert!(e[9] <= l.top && e[10] <= l.top, "levels {} and {}, its highest is {}", e[9], e[10], l.top);
+            }
+            if matches!(c, cmd::SET_KEYMAP | cmd::SET_FN_KEYMAP) {
+                self.keys_at = Some(Instant::now());
+            }
+            let soon = self.keys_at.zip(self.faults.options_after_keys).is_some_and(|(at, t)| at.elapsed() < t);
+            if self.drops_writes(n) || self.faults.ignore_writes == Some(c) || (soon && c == cmd::SET_OPTIONS) {
                 self.dropped.push(c);
             } else {
                 self.store(c, addr, words, resend);
@@ -569,6 +633,20 @@ impl SimState {
     fn store(&mut self, c: u8, addr: usize, words: &[u8], resend: bool) {
         match c {
             cmd::SET_EFFECT => self.store_effect(words),
+            cmd::SET_OPTIONS => {
+                let back = self.cut.filter(|cut| cut.old[..] == *words && cut.cut_off(&self.options));
+                if let (Err(b), None) = (guard::guard_options(&self.options, words), back) {
+                    panic!("the keyboard received options the guard refuses: {b}");
+                }
+                // Cut off while the old block goes back: still the old one.
+                let old = back.map_or(self.options, |cut| cut.old);
+                program(&mut self.options, addr, words);
+                if let Some(through) = self.faults.cut_options.take() {
+                    self.cut = options::Change::kept(&old, words);
+                    self.options[through..].fill(0xFF);
+                    self.gone = true;
+                }
+            }
             cmd::SET_PER_KEY => program(&mut self.per_key, addr, words),
             cmd::SET_MACROS => program(&mut self.macros, addr, words),
             cmd::SET_KEYMAP | cmd::SET_FN_KEYMAP => {
@@ -692,6 +770,10 @@ pub struct SimPort {
     channel: Channel,
 }
 
+fn unplugged() -> AaError {
+    AaError::Transport(TransportError::Refused("the simulated cable is out"))
+}
+
 impl OutputPort for SimPort {
     fn write(&mut self, report: &[u8]) -> Result<usize> {
         self.sim.state().receive(self.channel, report)
@@ -699,6 +781,9 @@ impl OutputPort for SimPort {
 
     fn read(&mut self, _timeout_ms: u32) -> Result<Option<Vec<u8>>> {
         let mut s = self.sim.state();
+        if s.gone {
+            return Err(unplugged());
+        }
         Ok(match self.channel {
             Channel::Command => s.command_replies.pop_front(),
             Channel::Display => s.display_replies.pop_front(),
@@ -777,22 +862,33 @@ impl Sim {
             if model.screen.is_none() {
                 s.info[28] = info::NO_SCREEN;
             }
+            s.lights = Self::listed_lights(id, usb);
         }
         sim
     }
 
+    /// What the lights of the listed keyboard with these USB ids have.
+    pub fn listed_lights(id: &str, usb: UsbIdentity) -> Lights {
+        AaLayout::from_model(Self::listed_model(id)).expect("a layout").lights(usb.vid, usb.pid)
+    }
+
     /// An Epomaker HE80 (USB 0C45:8092, firmware 0x0116) as its owner
     /// measured it on 2026-12-31 (issue #374): every section but the factory
-    /// Fn layer (`1C`) answers in full, and byte 17 of the device
-    /// information, the battery elsewhere, is 0x10 although it has none. Its
-    /// model code is not known; the one here is on no receiver's list.
+    /// Fn layer (`1C`) answers in full. Its device information is the one it
+    /// gave: maker 358 and model 4100, numbers a LANGTU receiver goes by, a
+    /// work mode of 15, and 0x10 in byte 17, the battery elsewhere, although
+    /// it has none.
     pub fn he80() -> Self {
         let sim = Self::listed("board-epomaker-he80-aa", Self::he80_usb());
         {
             let mut s = sim.state();
-            s.info[12..14].copy_from_slice(&8u16.to_le_bytes());
-            s.info[14..16].copy_from_slice(&0xFFFFu16.to_le_bytes());
+            s.info.fill(0);
+            s.info[..16]
+                .copy_from_slice(&[0, 0, 0, 0x92, 0x45, 0x0C, 0x92, 0x80, 0x16, 0x01, 0, 0, 0x66, 0x01, 0x04, 0x10]);
+            s.work_mode = 0x0F;
             s.battery = 0x10;
+            s.charge = 0;
+            s.tft_frames = 0;
             s.faults.unanswered = vec![(cmd::DEFAULT_FN, 0)];
         }
         sim

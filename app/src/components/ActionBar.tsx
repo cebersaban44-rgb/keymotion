@@ -29,16 +29,21 @@ type Status =
 export function ActionBar({
   left,
   changes,
+  offer,
   blocked,
   canSave,
   onSave,
   onRevert,
   step,
+  local = false,
+  quiet = false,
 }: {
   /** Optional control on the left, such as "Klavyede önizle". */
   left?: ReactNode;
   /** What is not on the keyboard yet, as a sentence; `null` when nothing. */
   changes: string | null;
+  /** Nothing is pending, but saving the same again is worth it, and why. */
+  offer?: string | null;
   /** Why saving is not possible right now (shown instead of `changes`). */
   blocked?: string | null;
   /** The keyboard can be written (connected over USB, records loaded). */
@@ -49,12 +54,20 @@ export function ActionBar({
   /** The way of writing a save here is: the first one on a keyboard like
    *  the owners' asks whether it went right. */
   step?: UnlockStep;
+  /** The changes are this computer's only: nothing is written to the
+   *  keyboard. */
+  local?: boolean;
+  /** Not there at all while there is nothing to save or to say. */
+  quiet?: boolean;
 }) {
   const t = useT();
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const busy = status.kind === "busy";
   const pending = changes !== null;
-  const notSaved = t("bar.notSaved");
+  const again = !pending && !!offer && !blocked;
+  const notSaved = t(local ? "act.bar.local" : "bar.notSaved");
+  // What the last save was: afterwards nothing is pending any more.
+  const [savedLocal, setSavedLocal] = useState(false);
 
   // A new edit replaces the last result ("saved" or the error).
   useEffect(() => {
@@ -63,6 +76,7 @@ export function ActionBar({
 
   const save = async (opts?: SaveOptions) => {
     setStatus({ kind: "busy" });
+    setSavedLocal(local);
     try {
       await onSave(opts);
       setStatus({ kind: "ok" });
@@ -99,12 +113,16 @@ export function ActionBar({
     line = detail && <span className="num">{detail}</span>;
   } else if (status.kind === "ok") {
     tone = "ok";
-    title = t("bar.saved");
-    line = step && <WorkedAsk step={step} />;
+    title = t(savedLocal ? "bar.savedLocal" : "bar.saved");
+    line = step && !savedLocal && <WorkedAsk step={step} />;
+  } else if (again) {
+    title = offer;
+    icon = <Info size={20} strokeWidth={1.6} className="text-ink-3" />;
   } else {
     icon = <Info size={20} strokeWidth={1.6} className="text-ink-3" />;
   }
 
+  if (quiet && !pending && status.kind === "idle") return null;
   return (
     <InfoBar
       floating
@@ -142,7 +160,7 @@ export function ActionBar({
           <button
             type="button"
             className="btn-primary"
-            disabled={!canSave || !pending || !!blocked || busy}
+            disabled={!canSave || !(pending || again) || !!blocked || busy}
             // Why it stays off, on hover too: a locked feature or a keyboard
             // that takes no writes says so even before anything changed.
             title={blocked ?? undefined}
@@ -150,7 +168,7 @@ export function ActionBar({
             onClick={() => void save()}
           >
             {busy && <Loader2 size={15} className="animate-spin" aria-hidden />}
-            {t("bar.save")}
+            {t(local || (savedLocal && status.kind === "ok") ? "bar.saveLocal" : "bar.save")}
           </button>
         </>
       }

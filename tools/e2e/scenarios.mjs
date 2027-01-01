@@ -219,6 +219,77 @@ export const SCENARIOS = [
     },
   },
   {
+    // "Found a mistake in the translation?": only in Russian and Chinese,
+    // under the language in Settings and in the report window; what goes is
+    // the text and the page, and nothing about the keyboard.
+    name: "translation",
+    browser: "?mock=usb",
+    short: true,
+    async run(h) {
+      const row = `document.querySelector("[data-translation-open]")`;
+      const dialog = `(document.querySelector("[data-translation-dialog]")?.dataset.translationDialog ?? null)`;
+      const open = async (locale, query = this.browser) => {
+        await h.page(`localStorage.setItem("ks.locale", ${JSON.stringify(locale)}); window.__before = true; location.replace(${JSON.stringify("/" + query)}); return true;`);
+        await h.until(`!window.__before && !!document.querySelector('[data-nav="settings"]')`, `the page in ${locale}`, 90000);
+      };
+      const settings = async (from) => {
+        await h.click(`[data-nav="${from}"]`);
+        await h.click('[data-nav="settings"]');
+        await h.until(`!!document.querySelector("[data-report-open]")`, "the Settings page");
+      };
+      await h.until(`!!document.querySelector('[data-nav="settings"]')`, "the interface", 90000);
+
+      for (const locale of ["en", "tr"]) {
+        await open(locale);
+        await settings("overview");
+        await h.click("[data-report-open]");
+        await h.until(`!!document.querySelector("[data-report-dialog]")`, "the report window");
+        h.check(await h.page(`return !${row} && !document.querySelector("[data-translation-instead]");`), `${locale}: nobody is asked about the translation`);
+      }
+
+      for (const [locale, words] of [["ru", "«А» → «Б»"], ["zh-CN", "“甲” → “乙”"]]) {
+        await open(locale);
+        await settings("lighting");
+        h.check(await h.page(`const r = ${row}.closest(".row"); return r.classList.contains("row-sub") && !!r.previousElementSibling.querySelector('[lang="ru"]');`), `${locale}: the line is under the language`);
+        await h.click("[data-translation-open]");
+        await h.until(`${dialog} === "writing"`, "the small window");
+        h.check(await h.page(`return document.querySelector("[data-translation-send]").disabled && document.querySelector("[data-translation-page]").value === "lighting";`), `${locale}: nothing goes empty, and the page is the one seen before Settings`);
+        await typeInto(h, "[data-translation-text]", words);
+        const stays = await h.page(`
+          document.querySelector("[data-translation-send]").click();
+          await new Promise((r) => setTimeout(r, 100));
+          const buttons = [...document.querySelectorAll("[data-translation-dialog] button")];
+          return document.querySelector("[data-translation-dialog]").dataset.translationDialog === "busy" && buttons.length === 3 && buttons.every((b) => b.disabled);`);
+        h.check(stays, `${locale}: nothing closes the window while the text is on its way`);
+        await h.until(`${dialog} === "sent"`, "the thank-you");
+        const draft = await h.page(`return window.__ksMockReport;`);
+        const want = { kind: "translation", body: `Page: lighting\n\nIn their words:\n${words}`, notifySupported: false };
+        h.check(JSON.stringify(draft) === JSON.stringify(want), `${locale}: the words and the page go, nothing about the keyboard (${JSON.stringify(draft)})`);
+        await h.click("[data-translation-close]");
+        await h.until(`${dialog} === null`, "the window closed");
+      }
+
+      // From the report window, with what was written there already.
+      await h.click("[data-report-open]");
+      await h.until(`!!document.querySelector("[data-translation-instead]")`, "the line in the report window");
+      await typeInto(h, "[data-report-dialog] textarea", "屏幕");
+      await h.click("[data-translation-instead]");
+      await h.until(`${dialog} === "writing" && !document.querySelector("[data-report-dialog]")`, "the small window instead");
+      h.check((await h.page(`return document.querySelector("[data-translation-text]").value;`)) === "屏幕", "what was written came along");
+      h.check((await h.page(`return document.querySelector("[data-translation-page]").value;`)) === "lighting", "with the page seen before Settings");
+
+      // Without the internet the text stays, to send again or to copy.
+      await open("ru", "?mock=usb&reportFail");
+      await settings("screen");
+      await h.click("[data-translation-open]");
+      await h.until(`${dialog} === "writing"`, "the small window");
+      await typeInto(h, "[data-translation-text]", "«А»");
+      await h.click("[data-translation-send]");
+      await h.until(`!!document.querySelector("[data-translation-failed]")`, "why it didn't go");
+      h.check(await h.page(`return document.querySelector("[data-translation-text]").value === "«А»" && !document.querySelector("[data-translation-send]").disabled;`), "offline the text stays and can be sent again");
+    },
+  },
+  {
     // The keyboard drawing: caps painted in the light's colour, keys no
     // larger on a small keyboard than on a full one, and a screen whose place
     // nobody knows is said rather than left out.
@@ -247,6 +318,49 @@ export const SCENARIOS = [
       const other = await h.page(`return ${CAP("main", "p")};`);
       h.check(Math.max(...other.color) < 110, "a key away from it stays as it was");
       h.check(await h.page(`return document.querySelector('main [data-key="g"]').getAttribute("aria-label") !== document.querySelector('main [data-key="p"]').getAttribute("aria-label").replace("P", "G");`), "and says its colour");
+      // Only the part that changed is painted: it looks as if all of it was.
+      const off = await h.page(`
+        const c = document.querySelector("main .kb-keys");
+        const shown = () => c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        await wait(500);
+        const part = shown();
+        c.dispatchEvent(new Event("contextrestored"));
+        await wait(100);
+        const whole = shown();
+        return part.reduce((n, v, i) => n + (Math.abs(v - whole[i]) > 24 ? 1 : 0), 0);`);
+      h.check(off === 0, `the drawing is the same painted in parts and whole (${off} values differ)`);
+
+      // A change under way when the window goes is done at once, not left half-way.
+      const cut = await h.page(`
+        document.querySelector('main [data-key="h"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+        await new Promise((r) => setTimeout(r, 60));
+        Object.defineProperty(document, "hidden", { value: true, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+        await new Promise((r) => setTimeout(r, 400));
+        const colors = [${CAP("main", "h")}.color.join(), ${CAP("main", "g")}.color.join()];
+        delete document.hidden;
+        document.dispatchEvent(new Event("visibilitychange"));
+        return colors;`);
+      h.check(cut[0] === cut[1], `a key whose colour was changing as the window went has the whole colour (${cut.join(" and ")})`);
+
+      // The effect list's previews move while they can be seen, and only then.
+      await h.page(`document.querySelectorAll('main [role="tab"]')[0].click(); return true;`);
+      await h.until(`!!document.querySelector('[data-effect="8"] canvas')`, "the effect list");
+      await h.page(`document.querySelector('[data-effect="8"]').scrollIntoView({ block: "center" }); return true;`);
+      const moves = (effect) => h.page(`
+        const c = document.querySelector('[data-effect="${effect}"] canvas');
+        const shown = () => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.join();
+        const first = shown();
+        await new Promise((r) => setTimeout(r, 900));
+        return shown() !== first;`);
+      const still = await h.page(`return matchMedia("(prefers-reduced-motion: reduce)").matches;`);
+      h.check((await moves(8)) === !still, still ? "with animations off the previews are still" : "the previews move");
+      const hide = (on) => h.page(`${on ? `Object.defineProperty(document, "hidden", { value: true, configurable: true });` : "delete document.hidden;"} document.dispatchEvent(new Event("visibilitychange")); return true;`);
+      await hide(true);
+      h.check(!(await moves(8)), "they wait while the window is hidden");
+      await hide(false);
+      h.check((await moves(8)) === !still, "and go on when it is back");
 
       // AJAZZ NS87: a 240×240 screen, no place for it in the list.
       await h.page(`window.__before = true; location.replace("/?mock=listed&board=board-ajazz-ns87-aa"); return true;`);
@@ -276,11 +390,11 @@ export const SCENARIOS = [
       const raw = () => h.invoke("sim_raw_reports");
       h.check((await raw()).length === 0, `Windows gives the app no raw reports, the keyboard's least of all (${JSON.stringify(await raw())})`);
       h.check((await actions()).listening === "off", "with no action nothing listens");
-      const site = await h.invoke("actions_save", { slot: null, name: "Example", job: { kind: "web", url: "example.com" } });
+      const site = await h.invoke("actions_save", { slot: null, shortcut: false, name: "Example", job: { kind: "web", url: "example.com" } });
       let state = await actions();
-      h.check(state.actions[0]?.usage === 0x1d0 + site && state.actions[0].job.url === "https://example.com" && state.listening === "on", `a key can open a site (${JSON.stringify(state.actions[0])})`);
+      h.check(state.actions[0]?.key.usage === 0x1d0 + site && state.actions[0].job.url === "https://example.com" && state.listening === "on", `a key can open a site (${JSON.stringify(state.actions[0])})`);
       h.check((await press(site)) === "unknown", "a code no key was given here is another computer's");
-      const timer = await h.invoke("actions_save", { slot: null, name: "Timer", job: { kind: "focus" } });
+      const timer = await h.invoke("actions_save", { slot: null, shortcut: false, name: "Timer", job: { kind: "focus" } });
       const ledOf = (hid) => kb.geometry.keys.find((k) => k.hid === hid).led;
       const before = await h.invoke("keymap_state", { recordId: kb.recordId });
       const codes = [[0x04, site], [0x05, timer]].map(([hid, slot]) => ({ led: ledOf(hid), action: { kind: "media", usage: 0x1d0 + slot } }));
@@ -291,17 +405,47 @@ export const SCENARIOS = [
       const written = await set([...keep, ...codes], before.source);
       h.check((await press(site)) === "ran" && (await press(site)) === "too-soon", "a press runs it, a second one right after does not");
       h.check((await press((site + 5) % 32)) === "unknown", "a code without an action does nothing");
-      const script = await h.invoke("actions_save", { slot: null, name: "x", job: { kind: "path", path: "C:\\x.bat", folder: false } }).then(() => "", String);
+      const script = await h.invoke("actions_save", { slot: null, shortcut: false, name: "x", job: { kind: "path", path: "C:\\x.bat", folder: false } }).then(() => "", String);
       h.check(/action file type: \.bat/.test(script), `a script is refused (${script})`);
       h.check((await press(timer)) === "ran" && (await h.invoke("pomodoro_state")).status === "running", "a key starts the focus timer");
       await h.invoke("pomodoro_control", { action: "stop" });
       await h.invoke("actions_set_on", { slot: site, on: false });
       h.check((await press(site)) === "off", "one that is off does nothing");
       await set(before.base.assignments, written.source);
-      await h.invoke("actions_remove", { slot: site });
-      await h.invoke("actions_remove", { slot: timer });
+      await h.invoke("actions_tidy", { slots: [site, timer] });
       state = await actions();
       h.check(state.actions.length === 0 && state.listening === "off", "and with the last one gone nothing listens again");
+
+      // The same on the page: what it should do, the key, save, one press.
+      const tap = tapper(h);
+      const stage = `document.querySelector("[data-action-stage]")?.dataset.actionStage ?? null`;
+      await keyMapping(h, tap);
+      await tap('[role="radiogroup"] [data-value="actions"]');
+      await tap('[data-action-kind="web"]');
+      await typeInto(h, "[data-action-url]", "example.org");
+      await h.until(`!!document.querySelector("[data-action-pick]")`, "the page to ask for a key");
+      const keyA = kb.geometry.keys.find((k) => k.hid === 0x04).id;
+      await h.page(`document.querySelector('[data-key="${keyA}"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true })); return true;`);
+      await h.until(`!!document.querySelector("[data-key-everyday]")`, "the key to be chosen");
+      h.check(true, "it says that the key won't type A any more");
+      await tap('[data-infobar="action"] .btn-primary');
+      await settles(h, stage, "wait", "saved, the page asks for a press");
+      const made = (await actions()).actions;
+      h.check(made.length === 1 && made[0].job.url === "https://example.org" && !made[0].tried, `one action was saved for it (${JSON.stringify(made)})`);
+      await press(made[0].slot);
+      await settles(h, stage, "ok", "the press came, and the page says so");
+      await tap("[data-next]");
+      await settles(h, `document.querySelector("[data-action-row]")?.innerText.includes("example.org") ?? false`, true, "the key is in the list");
+      h.check((await actions()).actions[0].tried === true, "it is remembered as tried");
+      await tap("[data-action-remove]");
+      await tap('[data-infobar="action"] .btn-primary');
+      await h.until(`!document.querySelector("[data-action-row]")`, "the row to go once that is saved");
+      let left = (await actions()).actions.length;
+      for (let i = 0; i < 20 && left > 0; i++) {
+        await h.sleep(250);
+        left = (await actions()).actions.length;
+      }
+      h.check(left === 0, "and its action goes with it");
       const st = await h.invoke("usage_status");
       h.check(st.prompt === "ask" || st.prompt === "card", `usage data asks first or shows its card (prompt ${st.prompt}, region ${st.region})`);
       h.check(st.allowed === false, "nothing is counted before the user answers");
@@ -470,7 +614,7 @@ export const SCENARIOS = [
       await tap("[data-guide-settings-start]");
       await settles(h, `document.querySelector("[data-guide-settings]")?.dataset.guideSettings ?? null`, "set", "one minute is on the keyboard");
       const stored = () => h.invoke("keyboard_settings_state", { recordId: "board-aks075" });
-      h.check((await stored()).settings.sleep === "1min", "the card's record says so too");
+      h.check((await stored()).source === "default", "which nobody chose: the card has no record of it");
 
       // Over the radio, as far as this computer sees: gone from the cable.
       await h.invoke("sim_radio", { cable: false, bluetooth: null });
@@ -479,7 +623,8 @@ export const SCENARIOS = [
       await h.until(`!!document.querySelector("[data-guide-settings-cable]")`, "asked for the cable again");
       await h.invoke("sim_radio", { cable: true, bluetooth: null });
       await settles(h, `document.querySelector("[data-guide-settings]")?.dataset.guideSettings ?? null`, "default", "put back, to its maker's setting: nothing had been saved from here");
-      h.check((await stored()).settings.sleep === "5min", "five minutes again");
+      const back = await stored();
+      h.check(back.settings.sleep === "5min" && back.source === "written", "five minutes again");
       const now = await h.until(find, "the keyboard on the cable again");
       h.check(now.trial.open.includes("settings") && !now.trial.open.includes("effect"), `its settings are open, and only they (${now.trial.open.join(", ")})`);
 
@@ -487,6 +632,51 @@ export const SCENARIOS = [
       await tap('[data-row="kbset-sleep"] [data-value="30min"]');
       await settles(h, `document.querySelector("[data-kbset-status]")?.dataset.kbsetStatus ?? null`, "ok", "a choice on the card is written");
       h.check((await stored()).settings.sleep === "30min", "and kept");
+    },
+  },
+  {
+    // The same on a keyboard of the "AA" family: it says what it holds, so
+    // the card shows that, and the guide gives back exactly that.
+    name: "held-settings",
+    sim: "aa769",
+    short: true,
+    async run(h) {
+      const find = `${KEYBOARDS}.find((k) => k.recordId === "ajazz-ak980-pro.aa" && k.settings?.held) ?? null`;
+      const kb = await h.until(find, "the simulated AK980 PRO, read", 40000);
+      h.check(kb.settings.sleep.join() === "0,1,5,10,20,30" && kb.settings.held.sleep === 5 && kb.settings.held.responseLevel === 2, "what it holds, and what can be chosen");
+      const refused = await h.invoke("write_held_settings", { choice: { sleep: 30 } }).then(() => "written", String);
+      h.check(/not tried on this keyboard yet: settings/.test(refused), `nothing is written before the guide (${refused.slice(0, 80)})`);
+
+      const tap = tapper(h);
+      await tap('[data-nav="connection"]');
+      await h.until(`!!document.querySelector("[data-kbset-try]")`, "its settings card, locked");
+      h.check(await h.page(`return document.querySelectorAll('[data-row="kbset-sleep"] [data-value]:disabled').length === 6 && !document.querySelector("[data-kbset-together]");`), "nothing can be chosen yet; nothing else would be written");
+      await tap("[data-kbset-try]");
+      const panel = `document.querySelector("[data-guide-panel]")?.dataset.guidePanel ?? null`;
+      await settles(h, panel, "intro", "the guide opens");
+      await tap("[data-guide-next]");
+      await settles(h, panel, "prepare", "the backup first");
+      await h.until(`!!document.querySelector('[data-guide-check="prepare"]')`, "its backup is there");
+      await tap("[data-guide-next]");
+      for (let i = 0; i < 9 && (await h.page(`return ${panel};`)) !== "settings"; i++) {
+        const at = await h.page(`return ${panel};`);
+        await tap('[data-guide-result="skipped"]');
+        await tap("[data-guide-next]");
+        await h.until(`(${panel}) !== ${JSON.stringify(at)}`, `the step after ${at}`);
+      }
+      await tap("[data-guide-settings-start]");
+      const stands = `document.querySelector("[data-guide-settings]")?.dataset.guideSettings ?? null`;
+      await settles(h, stands, "set", "one minute is on the keyboard", 30000);
+      await h.until(`${KEYBOARDS}[0]?.settings?.held.sleep === 1`, "and it says so itself");
+      await tap('[data-guide-result="worked"]');
+      await settles(h, stands, "back", "put back", 30000);
+      const after = await h.until(`${KEYBOARDS}.find((k) => k.settings?.held.sleep === 5) ?? null`, "five minutes again");
+      h.check(after.settings.held.responseLevel === 2 && after.trial.open.includes("settings"), "as it was, and open now");
+
+      await tap("[data-guide-cancel]");
+      await tap('[data-row="kbset-response"] [data-value="4"]');
+      await settles(h, `document.querySelector("[data-kbset-status]")?.dataset.kbsetStatus ?? null`, "ok", "a choice on the card is written");
+      await h.until(`${KEYBOARDS}.find((k) => k.settings?.held.responseLevel === 4 && k.settings.held.sleep === 5) ?? null`, "and read back from it");
     },
   },
   {

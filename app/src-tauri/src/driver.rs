@@ -302,7 +302,8 @@ impl<C: FeaturePort> Driver<C> {
     /// Store the keyboard settings page (sleep, key response, key locks):
     /// "04 xx" only, where it was measured (`04 17`); the keyboard echoes
     /// the page's byte sum, which is checked. `going` is called right before
-    /// the page goes. **Writes memory.**
+    /// the page goes. An "AA" keyboard's are
+    /// [`crate::aa::AaDriver::write_settings`]. **Writes memory.**
     pub fn write_settings(
         &mut self,
         settings: &kb_protocol::sonix::settings::KeyboardSettings,
@@ -832,16 +833,17 @@ pub mod family {
     pub const FF13_PAGE_MS: u32 = 145;
 
     /// The keyboard's limits as the app's controls use them. Brightness and
-    /// speed are the app's own 0–5 scale in every family (a driver maps it
-    /// to its keyboard's); the rest is the family's. `device` refines what
-    /// the keyboard reports about itself.
+    /// speed are on the app's own scale in every family, 5 the keyboard's
+    /// highest (a driver maps it); the "AA" family has no 0: its makers'
+    /// drivers start at 1, and the app's 0 always went out as 1. The rest is
+    /// the family's. `device` refines what the keyboard reports about itself.
     pub fn limits(protocol: Protocol, firmware: Option<u16>, device: Option<&DeviceReport>) -> KeyboardLimits {
         // "While held" is written as AJAZZ's driver writes it, but firmware
         // 1.06 plays it until the key is pressed again (Oturum B K4, M5 K2,
         // 2026-12-12): not offered there. Other "04 xx" firmware is untried
         // either way and keeps it.
         let hold_broken = firmware == Some(FF13_HOLD_BROKEN);
-        let levels = LevelRange { min: 0, max: MAX_LEVEL };
+        let levels = LevelRange { min: protocol.facts().lowest_level, max: MAX_LEVEL };
         KeyboardLimits {
             brightness: levels,
             speed: levels,
@@ -1239,7 +1241,14 @@ mod tests {
         assert_eq!(max(Some(&report(Some(120)))), 120);
         assert_eq!(max(Some(&report(Some(142)))), 140, "never above the app's limit");
         assert_eq!(max(Some(&report(Some(1)))), 1, "an untried firmware without a limit: a still picture");
-        assert_eq!(family::limits(Protocol::AjazzAa, Some(0x0301), None).macro_budget, crate::dto::MacroBudgetRule::Aa);
+        let l = family::limits(Protocol::AjazzAa, Some(0x0301), None);
+        assert_eq!(l.macro_budget, crate::dto::MacroBudgetRule::Aa);
+        // 1 to 5; to 4 where the maker's driver stops there. A sixth level is
+        // the app's 5, not one more step.
+        for (own, max) in [(None, 5), (Some(4), 4), (Some(6), 5)] {
+            let l = l.on_lights(own);
+            assert_eq!((l.brightness.min, l.brightness.max, l.speed.min, l.speed.max), (1, max, 1, max));
+        }
     }
 
     #[test]

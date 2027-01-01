@@ -40,6 +40,9 @@ pub struct SimState {
     pub busy: bool,
     /// From now on its `04 02` echo carries no sum (status 00).
     pub sumless: bool,
+    /// So many reads of the next `04 02` echoes say status 00, without the
+    /// sum, before it is there.
+    pub late_sum: usize,
     /// The cable is out: every operation on an open channel fails.
     pub gone: bool,
     /// The session's data so far, its opcode and how many packets are due.
@@ -136,7 +139,12 @@ impl FeaturePort for SimPort {
         if let Some(r) = s.queue.pop_front() {
             return Ok(r);
         }
-        Ok(if s.last.is_empty() { vec![0; REPORT_LEN] } else { s.last.clone() })
+        let mut last = if s.last.is_empty() { vec![0; REPORT_LEN] } else { s.last.clone() };
+        if s.late_sum > 0 && last[1..3] == [0x04, Op::Commit as u8] {
+            s.late_sum -= 1;
+            last[4..7].fill(0);
+        }
+        Ok(last)
     }
 }
 
@@ -182,6 +190,16 @@ mod tests {
         let (mut went, page) = (false, KeyboardSettings::driver_default());
         let e = d.write_settings(&page, || went = true).unwrap_err();
         assert!(matches!(e, DriverError::NoEcho(0x02)) && went, "{e:?}");
+        // One that says it a moment later is.
+        sim.state().sumless = false;
+        sim.state().late_sum = 5;
+        d.write_settings(&page, || ()).unwrap();
+        assert_eq!(sim.state().late_sum, 0);
+        sim.state().late_sum = 3;
+        sim.state().garbles = true;
+        let e = d.write_settings(&page, || ()).unwrap_err();
+        assert!(matches!(e, DriverError::Checksum { .. }), "a wrong sum that comes late is wrong: {e:?}");
+        sim.state().garbles = false;
         // No session: the page never goes.
         sim.state().sumless = false;
         sim.state().busy = true;

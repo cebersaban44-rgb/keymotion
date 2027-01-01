@@ -67,7 +67,7 @@ mod zones;
 
 use actions::book::ActionJob;
 use actions::rules::ActionOutcome;
-use actions::{ActionsHandle, ActionsState, InstalledApp};
+use actions::{ActionsHandle, ActionsState, ChosenPath, InstalledApp};
 use agent::AgentHandle;
 use backup::{BackupExported, BackupImported, BackupSection, BackupSummary, PendingImport};
 use calendar::CalendarHandle;
@@ -79,9 +79,9 @@ use dto::{
     CalendarState, Calibration, CalibrationInfo, ClockStatus, CrashNote, EffectInfo, EffectRequest, FlashWrite,
     GamesSettings, GamesState, GaugesSettings, GaugesState, IssueKind, KeyAssignment, KeyboardInfo, KeyboardSettings,
     KeyboardSettingsState, KeymapCatalog, KeymapLayer, KeymapState, LedColor, LivePlan, LiveState, MacroInfo,
-    MacrosState, MirrorHint, MusicSettings, MusicState, PomodoroSettings, PomodoroState, Reminder, ReminderSettings,
-    ReminderState, ScreenItem, ScreenItemKind, ScreenState, SettingsReset, SongStop, ThemePreference, TrayTexts,
-    UiEnvironment, UnsupportedKeyboard, UpdateMode, UpdateState, WindowsPage,
+    MacrosState, MirrorHint, MusicSettings, MusicState, OwnChoice, PomodoroSettings, PomodoroState, Reminder,
+    ReminderSettings, ReminderState, ScreenItem, ScreenItemKind, ScreenState, SettingsReset, SongStop, ThemePreference,
+    TrayTexts, UiEnvironment, UnsupportedKeyboard, UpdateMode, UpdateState, WindowsPage,
 };
 use games::GamesHandle;
 use gauges::GaugesHandle;
@@ -1727,8 +1727,31 @@ async fn write_keyboard_settings(
     .map(|s| KeyboardSettingsState::of(Some(&s)))
 }
 
+/// Set the sleep time or key response time of a USB keyboard that says what
+/// it holds (flash write, read back); the other stays as it is there. What it
+/// holds then comes with the next `keyboards-changed`.
+#[tauri::command]
+async fn write_held_settings(device: Device<'_>, choice: OwnChoice) -> Result<(), String> {
+    tracing::debug!(?choice, "ipc: write_held_settings");
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::WriteHeldSettings { choice, reply }))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// A change of the keyboard's own settings was cut off: put back what it
+/// held before the one made `at_ms` (flash write, read back).
+#[tauri::command]
+async fn put_settings_back(device: Device<'_>, at_ms: u64) -> Result<(), String> {
+    tracing::debug!(at_ms, "ipc: put_settings_back");
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::PutSettingsBack { at_ms, reply }))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// The guide tries the keyboard's own settings (flash write): it puts aside
-/// what was last saved from here and writes a value the user can tell. The
+/// what the keyboard holds, or what was last saved from here, and writes a value the user can tell. The
 /// device actor puts back what was there once the guide is done with them.
 #[tauri::command]
 async fn try_keyboard_settings(device: Device<'_>) -> Result<(), String> {
@@ -1769,11 +1792,29 @@ async fn actions_state(actions: Actions<'_>) -> Result<ActionsState, String> {
     with_actions(actions, ActionsHandle::state).await
 }
 
-/// Add an action (`slot` null) or change one. Its slot; the key gets the
-/// media code the state has for it.
+/// Add an action (`slot` null) or change one. Its slot; the key gets what
+/// the state has for it. `shortcut`: a new one whose code did not arrive.
 #[tauri::command]
-async fn actions_save(actions: Actions<'_>, slot: Option<u8>, name: String, job: ActionJob) -> Result<u8, String> {
-    with_actions(actions, move |a| a.save(slot, &name, job)).await
+async fn actions_save(
+    actions: Actions<'_>,
+    slot: Option<u8>,
+    name: String,
+    job: ActionJob,
+    shortcut: bool,
+) -> Result<u8, String> {
+    with_actions(actions, move |a| a.save(slot, &name, job, shortcut)).await
+}
+
+/// Take out those of `slots` that no key sends any more.
+#[tauri::command]
+async fn actions_tidy(actions: Actions<'_>, slots: Vec<u8>) -> Result<(), String> {
+    with_actions(actions, move |a| a.tidy(&slots)).await
+}
+
+/// Ask Windows again for the presses it did not give.
+#[tauri::command]
+async fn actions_listen_again(actions: Actions<'_>) -> Result<(), String> {
+    with_actions(actions, |a| a.listen_again()).await
 }
 
 #[tauri::command]
@@ -1781,21 +1822,40 @@ async fn actions_set_on(actions: Actions<'_>, slot: u8, on: bool) -> Result<(), 
     with_actions(actions, move |a| a.set_on(slot, on)).await
 }
 
-#[tauri::command]
-async fn actions_remove(actions: Actions<'_>, slot: u8) -> Result<(), String> {
-    with_actions(actions, move |a| a.remove(slot)).await
-}
-
-/// Do it now, as a press of its key would.
-#[tauri::command]
-async fn actions_try(actions: Actions<'_>, slot: u8) -> Result<ActionOutcome, String> {
-    with_actions(actions, move |a| a.run_now(slot)).await
-}
-
 /// The programs of the Start menu, to choose from.
 #[tauri::command]
 async fn actions_apps(actions: Actions<'_>) -> Result<Vec<InstalledApp>, String> {
     with_actions(actions, ActionsHandle::installed).await
+}
+
+/// The icon of one of them, `size`×`size` RGBA.
+#[tauri::command]
+async fn actions_app_icon(id: String, size: u32) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || kb_winsys::launch::app_icon(&id, size))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(tauri::ipc::Response::new)
+        .ok_or_else(|| "no icon".to_string())
+}
+
+/// Downloads, Documents, Pictures and the desktop, to choose from.
+#[tauri::command]
+async fn actions_folders(app: AppHandle) -> Result<Vec<ChosenPath>, String> {
+    tauri::async_runtime::spawn_blocking(move || actions::usual_folders(&app)).await.map_err(|e| e.to_string())
+}
+
+/// Windows' window to choose a file or a folder; `null` when the user
+/// leaves it. A type a key may not open is refused here already.
+#[tauri::command]
+async fn actions_choose(window: tauri::WebviewWindow, folder: bool) -> Result<Option<ChosenPath>, String> {
+    let owner = window.hwnd().map_or(0, |h| h.0 as isize);
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(c) = kb_winsys::chooser::choose(owner, folder)? else { return Ok(None) };
+        ActionJob::Path { path: c.path.clone(), folder }.checked()?;
+        Ok(Some(ChosenPath { path: c.path, name: c.name }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The keyboard simulator only: a key with this action's code is pressed.
@@ -1805,7 +1865,8 @@ async fn sim_action_press(actions: Actions<'_>, slot: u8) -> Result<ActionOutcom
         return Err("only in the keyboard simulator".into());
     }
     let at = std::time::Instant::now();
-    with_actions(actions, move |a| a.pressed(slot, at).ok_or_else(|| actions::book::ERR_UNKNOWN.to_string())).await
+    with_actions(actions, move |a| a.pressed(slot, at, None).ok_or_else(|| actions::book::ERR_UNKNOWN.to_string()))
+        .await
 }
 
 /// The keyboard simulator only: the kinds of raw reports Windows gives this
@@ -2310,7 +2371,7 @@ pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profile
             snap.keyboards
                 .iter()
                 .find(|k| k.model_id == model_id && k.connection == dto::Connection::Usb)
-                .map(|k| profiles::Lacks::of(&k.features))
+                .map(|k| profiles::Lacks::of(&k.features, &k.effects))
                 .unwrap_or_default(),
             record,
         )
@@ -3010,15 +3071,20 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             keyboard_settings_state,
             write_keyboard_settings,
+            write_held_settings,
             try_keyboard_settings,
+            put_settings_back,
             sim_radio,
             sim_action_press,
             sim_raw_reports,
             actions_state,
             actions_save,
+            actions_tidy,
+            actions_app_icon,
+            actions_folders,
+            actions_choose,
             actions_set_on,
-            actions_remove,
-            actions_try,
+            actions_listen_again,
             actions_apps,
             usage_status,
             usage_set_choice,

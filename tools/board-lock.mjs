@@ -59,9 +59,10 @@ export function linesOf(list) {
         b.screen && "clock",
         b.screen && `screen ${w}x${h}x${frames}`,
         // The minutes of its sleep times, when its maker's program has them.
-        b.settings && ["settings", b.settings.sleep?.join("/")].filter(Boolean).join(" "),
+        !mine(b.no_settings) && b.settings && ["settings", b.settings.sleep?.join("/")].filter(Boolean).join(" "),
         mine(b.one_color) && "one-color",
         mine(b.level_max) && `level-max-${mine(b.level_max)[2]}`,
+        mine(b.no_effects) && `no-effects-${mine(b.no_effects)[2].join(",")}`,
         b.knob && "knob",
         b.magnetic && "magnetic",
         b.choice && "choice",

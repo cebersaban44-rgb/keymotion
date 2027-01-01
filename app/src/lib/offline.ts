@@ -61,6 +61,8 @@ export const OFFLINE_KEYBOARD: KeyboardInfo = {
   byChoice: false,
   magnetic: false,
   oneColor: false,
+  // All of the family's: a draft isn't forgotten while nothing is connected.
+  effects: Array.from({ length: 20 }, (_, id) => id),
   modelName: SUPPORTED_MODEL,
   vendor: "AJAZZ",
   layout: "98",
