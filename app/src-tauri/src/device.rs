@@ -123,6 +123,9 @@ pub enum WriteBlock {
     /// A model nobody tried yet: this way of writing opens only through
     /// the guided test (trial.rs).
     Untested(UnlockStep),
+    /// Keymotion has no way of writing to this family's keyboards
+    /// (`kb_devices::Facts::writable`).
+    NoWriter,
 }
 
 impl std::fmt::Display for WriteBlock {
@@ -136,6 +139,7 @@ impl std::fmt::Display for WriteBlock {
             Self::NoBackup(e) => ReadOnly::NoBackup(e.clone()).fmt(f),
             Self::Paused(by) => write!(f, "paused remotely for now: {}", by.as_str()),
             Self::Untested(step) => write!(f, "not tried on this keyboard yet: {}", step.as_str()),
+            Self::NoWriter => f.write_str("nothing is written to this kind of keyboard yet"),
         }
     }
 }
@@ -250,7 +254,7 @@ fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlo
         WriteBlock::Paused(_) => Some(Reason::Paused),
         WriteBlock::Program(_) => Some(Reason::Conflict),
         WriteBlock::NotSane(_) | WriteBlock::NoBackup(_) => Some(Reason::NoResponse),
-        WriteBlock::SeveralKeyboards | WriteBlock::UnverifiedFirmware(_) => None,
+        WriteBlock::SeveralKeyboards | WriteBlock::UnverifiedFirmware(_) | WriteBlock::NoWriter => None,
     };
     crate::usage::record(|t| {
         t.note_write("refused");
@@ -280,6 +284,7 @@ fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlo
         WriteBlock::Untested(step) => {
             tracing::info!(?kind, feature, step = step.as_str(), "write refused: not tried on this keyboard yet")
         }
+        WriteBlock::NoWriter => tracing::info!(?kind, feature, "write refused: {block}"),
         WriteBlock::NoBackup(_) => {
             tracing::info!(?kind, feature, "write refused: {}", crate::diagnostics::cut(&block.to_string(), 300));
         }
@@ -2236,15 +2241,26 @@ impl Actor {
     /// open: a handle left from another keyboard (another path, another
     /// family) is not this keyboard's, and its state says nothing about it.
     fn aa_driver(&self) -> Option<&crate::aa::AaDriver> {
+        self.open_driver().and_then(Driver::aa)
+    }
+
+    /// The driver of the keyboard on the cable while its channel is open
+    /// (not one left from another keyboard).
+    fn open_driver(&self) -> Option<&Driver> {
         let c = self.command.as_ref()?;
         let current = Some(&c.path) == self.command_path.as_ref()
             && self.usb.as_ref().is_some_and(|u| u.protocol() == c.driver.protocol() && u.record_id == c.record_id);
-        current.then(|| c.driver.aa()).flatten()
+        current.then_some(&c.driver)
     }
 
-    /// Why the keyboard on the cable is read-only, if it is ("AA").
+    /// What is known about the family of the keyboard on the cable.
+    fn facts(&self) -> Option<&'static kb_devices::Facts> {
+        self.usb.as_ref().map(|u| u.protocol().facts())
+    }
+
+    /// Why the keyboard on the cable is read-only, as its open driver says.
     fn read_only(&self) -> Option<ReadOnly> {
-        self.aa_driver().and_then(crate::aa::AaDriver::read_only)
+        self.open_driver().and_then(Driver::read_only)
     }
 
     /// The effect the app last stored (the Lighting page's record),
@@ -2372,7 +2388,7 @@ impl Actor {
         if self.command_path.is_none() {
             return Err(NO_USB.into());
         }
-        if self.aa_driver().is_none() {
+        if self.open_driver().is_none() {
             // Opens (and reads) the keyboard on the cable; one that cannot
             // be read says so, not that the backup is another keyboard's.
             self.with_open(|_| Ok(())).map_err(|e| format!("{ERR_KEYBOARD_NOT_READ}: {e}"))?;
@@ -2601,7 +2617,7 @@ impl Actor {
             Some(aa) => aa.write_macros_from(&image, base.as_deref()),
             None => d.write_macros(&image),
         });
-        if self.aa_driver().is_some() {
+        if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now, with the
             // names the user just gave. A refused save still brings the
             // record up to the fresh read (and the UI hears it).
@@ -2665,7 +2681,7 @@ impl Actor {
             Some(aa) => aa.apply_keymap_from(layer, &map, base.as_deref()),
             None => d.apply_keymap(layer, &map).map(|()| 0),
         });
-        if self.aa_driver().is_some() {
+        if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now. A refused
             // save still brings the record up to the fresh read (and the UI
             // hears it).
@@ -2826,6 +2842,9 @@ impl Actor {
     fn gate_reason(&self, kind: WriteKind) -> Option<WriteBlock> {
         // Without a keyboard on the cable the write fails on its own.
         self.command_path.as_ref()?;
+        if self.facts().is_some_and(|f| !f.writable) {
+            return Some(WriteBlock::NoWriter);
+        }
         let step = self.write_step.or(match kind {
             WriteKind::Clock => Some(UnlockStep::Clock),
             WriteKind::Live => Some(UnlockStep::Live),
@@ -2965,7 +2984,7 @@ impl Actor {
     /// Whether a save on the keyboard on the cable asks about held keys
     /// first ([`Self::check_no_stuck_keys`]): its family's, open or not.
     fn asks_about_held_keys(&self) -> bool {
-        self.usb.as_ref().is_some_and(|u| u.protocol().facts().asks_about_held_keys)
+        self.facts().is_some_and(|f| f.asks_about_held_keys)
     }
 
     /// Before an "04 xx" keymap or macro write: a modifier key Windows sees
@@ -3001,7 +3020,7 @@ impl Actor {
     /// the save waits until the keyboard has left its real-time state. The
     /// stream comes back with the next frame after the save.
     fn settle_live_before_macros(&mut self) {
-        let Some(settle) = self.usb.as_ref().and_then(|u| u.protocol().facts().rest_after_live) else { return };
+        let Some(settle) = self.facts().and_then(|f| f.rest_after_live) else { return };
         let Some(last) = self.last_live_frame else { return };
         self.end_live();
         let wait = (last + settle).saturating_duration_since(Instant::now());

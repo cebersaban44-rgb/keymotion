@@ -20,7 +20,7 @@
 //! builds a simulated "AA" keyboard (`KEYMOTION_SIM`, sim.rs), in which
 //! case no HID device is enumerated or opened at all.
 
-use crate::aa::{AaDriver, AaPort, AaTarget};
+use crate::aa::{AaDriver, AaPort, AaTarget, ReadOnly};
 use crate::device::{Expected, MirrorExpect};
 use crate::dto::DeviceReport;
 use kb_core::aa::{AaEffect, AaError, EffectColor, RestoreReport, UsbIdentity};
@@ -43,6 +43,9 @@ use std::time::Instant;
 /// Why a channel was not opened: its report layout is not the family's.
 /// lib/errors.ts maps it to "this firmware is not supported".
 pub const UNEXPECTED_LAYOUT: &str = "unsupported keyboard firmware: unexpected report layout";
+
+/// The keyboard's family is known, and nothing drives it yet.
+const NO_DRIVER: &str = "unsupported keyboard: its command family has no driver";
 
 /// What a family's driver reports when an operation fails. Its text is the
 /// family driver's own, unchanged: lib/errors.ts maps the "04 xx" texts
@@ -250,6 +253,15 @@ impl<C: FeaturePort> Driver<C> {
                 d.live_starting();
                 Ok(())
             }
+        }
+    }
+
+    /// Why nothing may be written to the keyboard now, if so. Each family
+    /// answers for itself: "04 xx" has no such state.
+    pub fn read_only(&self) -> Option<ReadOnly> {
+        match self {
+            Self::Ff13(_) => None,
+            Self::Aa(d) => d.read_only(),
         }
     }
 
@@ -505,6 +517,7 @@ impl Ports {
                 let (channel, usb) = open_aa(hid, path, InterfaceRole::Command)?;
                 connect_aa(AaPort::new(channel), usb, target)
             }
+            (_, Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink) => Err(NO_DRIVER.into()),
             (Self::Hid(None), _) => Err("HID unavailable".into()),
             #[cfg(any(test, feature = "sim"))]
             (Self::Sim(s), Protocol::AjazzAa) => {
@@ -574,6 +587,7 @@ impl Ports {
             (Self::Hid(Some(hid)), Protocol::AjazzAa) => {
                 open_aa(hid, path, InterfaceRole::Display).map(|(channel, _)| Display::Aa(AaPort::new(channel)))
             }
+            (_, Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink) => Err(NO_DRIVER.into()),
             (Self::Hid(None), _) => Err("HID unavailable".into()),
             #[cfg(any(test, feature = "sim"))]
             (Self::Sim(s), Protocol::AjazzAa) => s.display_port(path).map(Display::Aa),
@@ -681,6 +695,7 @@ pub mod family {
             macro_budget: match protocol {
                 Protocol::SonixFf13 => MacroBudgetRule::Ff13,
                 Protocol::AjazzAa => MacroBudgetRule::Aa,
+                Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink => MacroBudgetRule::Unknown,
             },
             screen: screen_limits(protocol, device),
             key_actions: match protocol {
@@ -693,12 +708,14 @@ pub mod family {
                 // "Disabled" is only inferred (`02 00 00 00`), "while held"
                 // is not among the AA macro modes, and a double click is
                 // not documented: hidden until the beta shows otherwise.
-                Protocol::AjazzAa => KeyActionSupport {
-                    disabled: false,
-                    hold_macro: false,
-                    hold_macro_broken: false,
-                    double_click: false,
-                },
+                Protocol::AjazzAa | Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink => {
+                    KeyActionSupport {
+                        disabled: false,
+                        hold_macro: false,
+                        hold_macro_broken: false,
+                        double_click: false,
+                    }
+                }
             },
         }
     }
@@ -716,11 +733,13 @@ pub mod family {
             // The keyboard's own limit (`tftMaxFrames`), never above the
             // app's; nothing proven on an "AA" board yet; the time per part
             // is not measured, the "04 xx" one stands in.
-            Protocol::AjazzAa => ScreenFrameLimits {
-                max_frames: device.and_then(|d| d.screen_max_frames).map_or(max, |n| n.min(max)),
-                proven_frames: 0,
-                page_ms: FF13_PAGE_MS,
-            },
+            Protocol::AjazzAa | Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink => {
+                ScreenFrameLimits {
+                    max_frames: device.and_then(|d| d.screen_max_frames).map_or(max, |n| n.min(max)),
+                    proven_frames: 0,
+                    page_ms: FF13_PAGE_MS,
+                }
+            }
         }
     }
 
@@ -1043,6 +1062,7 @@ mod tests {
         let s = crate::dto::ScreenLimits::new();
         assert_eq!((s.max_frames, s.proven_frames, s.page_ms), (140, 135, 145));
         let facts = Protocol::SonixFf13.facts();
+        assert!(facts.writable && facts.asks_about_held_keys && !facts.keys_read_back);
         assert!(!facts.battery_on_cable && !facts.reports_itself && !facts.upload_replaces_clock);
     }
 
@@ -1050,6 +1070,8 @@ mod tests {
     fn aa_limits_follow_the_keyboards_report() {
         let report = |frames| DeviceReport { screen_max_frames: frames, ..DeviceReport::default() };
         let max = |d: Option<&DeviceReport>| family::screen_limits(Protocol::AjazzAa, d).max_frames;
+        let facts = Protocol::AjazzAa.facts();
+        assert!(facts.writable && !facts.asks_about_held_keys && facts.keys_read_back);
         assert_eq!(max(None), 140);
         assert_eq!(max(Some(&report(Some(120)))), 120);
         assert_eq!(max(Some(&report(Some(142)))), 140, "never above the app's limit");

@@ -7,6 +7,16 @@
  */
 export type KeyboardFacts = { 
 /**
+ * Keymotion can write to it at all.
+ */
+writable: boolean, 
+/**
+ * Keymotion reads it whole when it opens it, and says then whether it
+ * may be written to and which saves read back
+ * (`KeyboardInfo.aaStatus`).
+ */
+readWhenOpened: boolean, 
+/**
  * Keymotion keeps backups of what the keyboard holds and can put one
  * back; else its settings are in the app's own backup file only.
  */

@@ -6,6 +6,7 @@
 // every keyboard; `tools/check-stand-in.mjs` checks that none of it is in the
 // built app.
 
+import familyFacts from "../bindings/family-facts.json" with { type: "json" };
 import type { Feature } from "../bindings/Feature";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardProtocol } from "../bindings/KeyboardProtocol";
@@ -149,6 +150,7 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
   const usb = b.ids.find((x) => !dark(x)) ?? b.ids[0]!;
   const oneColor = among(b.one_color, usb);
   const own = b.magnetic || among(b.no_settings, usb) ? undefined : b.settings;
+  const protocol = b.family === "aa" ? "ajazz-aa" : "sonix-ff13";
   const features: Feature[] = [
     ...(dark(usb) ? [] : (["lighting"] as const)),
     ...(dark(usb) || oneColor || b.no_per_key ? [] : (["per-key-rgb"] as const)),
@@ -164,7 +166,7 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     pid: hex(usb[1]),
     firmware: null,
     vendor: "",
-    protocol: b.family === "aa" ? "ajazz-aa" : "sonix-ff13",
+    protocol,
     layout: SIZES.find(([most]) => geometry.keys.length <= most)![1],
     hasKnob: !!b.knob,
     magnetic: !!b.magnetic,
@@ -176,8 +178,8 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     settings: own && {
       sleep: own.sleep ? [0, ...own.sleep] : [],
       usual: { sleep: own.sleep?.[(own.sleep_default ?? 2) - 1] ?? 0, responseLevel: 2 },
-      // An "AA" keyboard says what it holds, here what they come with.
-      ...(b.family === "aa" && { held: { sleep: 5, responseLevel: 2 }, guide: { sleep: 5, responseLevel: 5 } }),
+      // One that says what it holds: here what they come with.
+      ...(familyFacts[protocol].reportsSettings && { held: { sleep: 5, responseLevel: 2 }, guide: { sleep: 5, responseLevel: 5 } }),
     },
     geometry,
   };
