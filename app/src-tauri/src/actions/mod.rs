@@ -169,13 +169,15 @@ pub struct ActionsHandle {
     presses: SyncSender<Press>,
 }
 
+/// A receiver sold with some of these keyboards; others have the same ids on
+/// their cable.
+const RECEIVER: Ids = (0x05AC, 0x024F);
+
 /// A keyboard whose key may stand for an action: SONiX's own ids, and every
 /// id of a keyboard on the app's list (receivers of other makers' ids among
 /// them). The codes mean nothing on any keyboard, so this only keeps the
 /// others' reports from being read at all.
 fn ours(vid: u16, pid: u16) -> bool {
-    /// A receiver sold with some of these keyboards.
-    const RECEIVER: (u16, u16) = (0x05AC, 0x024F);
     vid == kb_core::detect::SONIX_VID
         || (vid, pid) == RECEIVER
         || kb_devices::catalogue()
@@ -210,16 +212,20 @@ fn places(k: &Keymaps) -> Vec<(u8, KeyPlace)> {
 }
 
 /// A keyboard with the ids `from` may be the one whose record is `keyboard`.
-/// Not when they are the cable's of another one; a receiver and Bluetooth
-/// have ids many share, and some are not on the app's list.
+/// Not when they are the cable's of another one, and of no receiver: a
+/// receiver and Bluetooth have ids many share, and some are not on the
+/// app's list.
 fn may_be(keyboard: &str, from: Ids) -> bool {
     let Ok(all) = kb_devices::catalogue() else { return true };
     let id = kb_devices::model_of_record(keyboard);
     let has = |m: &kb_devices::Model| m.modes.iter().any(|mode| (mode.vid, mode.pid) == from);
-    let cable = |m: &kb_devices::Model| m.modes.iter().any(|x| x.kind == ConnectionKind::Usb && (x.vid, x.pid) == from);
+    let any = |kind: ConnectionKind| {
+        all.iter().flat_map(|m| &m.modes).any(|mode| mode.kind == kind && (mode.vid, mode.pid) == from)
+    };
+    let another_cable = any(ConnectionKind::Usb) && !any(ConnectionKind::Dongle) && from != RECEIVER;
     // A keyboard known by its family alone has its ids in its name.
     let named = || keyboard.contains(&format!("{:04x}-{:04x}", from.0, from.1));
-    all.iter().find(|m| m.id == id).map_or_else(named, has) || !all.iter().any(cable)
+    all.iter().find(|m| m.id == id).map_or_else(named, has) || !another_cable
 }
 
 /// A key this computer gave `action` has it still, by the keymap records,
@@ -336,10 +342,15 @@ impl ActionsHandle {
     /// it stands for something there, not here.
     pub fn pressed(&self, slot: u8, at: Instant, from: Option<Ids>) -> Option<ActionOutcome> {
         (slot < SLOTS).then_some(())?;
+        let waited = at.elapsed();
         let action = self.inner.lock().ok()?.book.get(slot).cloned();
         let action = action.filter(|a| self.with_keymaps(|k| on_its_key(k, a, from)).unwrap_or_default());
         let outcome = rules::press(&self.rules, slot, at, action.as_ref(), self);
-        tracing::info!(kind = action.as_ref().map_or("none", |a| a.job.kind()), ?outcome, "action key");
+        // How long the press waited for others, and what it then took: a
+        // slow program holds up every key after it.
+        let (waited_ms, took_ms) = (waited.as_millis() as u64, at.elapsed().saturating_sub(waited).as_millis() as u64);
+        let kind = action.as_ref().map_or("none", |a| a.job.kind());
+        tracing::info!(kind, ?outcome, waited_ms, took_ms, "action key");
         let _ = self.app.emit(EVENT_PRESSED, ActionPressed { slot, outcome });
         if outcome == ActionOutcome::Ran {
             // That it was used, never what it opened.
@@ -657,8 +668,9 @@ impl Hands for ActionsHandle {
             .and_then(|d| d.snapshot.lock().ok().and_then(|s| key_name(&s.keymaps, action.slot)));
         let (title, body) = words(&texts, action, key.as_deref(), what);
         let app_id = crate::notify::app_id(&self.app.config().identifier);
-        if let Err(e) = crate::notify::show(&app_id, &title, &body) {
-            tracing::warn!("action notification not shown: {e}");
+        match crate::notify::show(&app_id, &title, &body) {
+            Ok(()) => tracing::info!(?what, "action notification given to Windows"),
+            Err(e) => tracing::warn!(?what, "action notification not shown: {e}"),
         }
     }
 }
@@ -783,7 +795,10 @@ mod tests {
         let all = kb_devices::catalogue().unwrap();
         let own = &all.iter().find(|m| m.id == "ajazz-ak980-pro").unwrap().modes;
         let cables = all.iter().flat_map(|m| &m.modes).filter(|m| m.kind == ConnectionKind::Usb);
-        cables.map(|m| (m.vid, m.pid)).find(|ids| !own.iter().any(|m| (m.vid, m.pid) == *ids)).unwrap()
+        cables
+            .map(|m| (m.vid, m.pid))
+            .find(|ids| *ids != RECEIVER && !own.iter().any(|m| (m.vid, m.pid) == *ids))
+            .unwrap()
     }
 
     #[test]

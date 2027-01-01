@@ -170,14 +170,19 @@ impl Rules {
     /// `runs`: how many it may make before it was quiet once.
     fn judge(&mut self, slot: u8, at: Instant, now: Instant, runs: usize) -> Judged {
         let since = |earlier: Instant| at.saturating_duration_since(earlier);
+        let ended = self.ended;
         let t = self.keys.entry(slot).or_insert_with(|| Track::new(at));
         t.silent_until(at);
-        t.silent_since = t.silent_since.max(at).max(self.ended.unwrap_or(at));
+        t.silent_since = t.silent_since.max(at).max(ended.unwrap_or(at));
         if t.resting {
             return Judged::Not(ActionOutcome::Resting);
         }
         t.presses.retain(|&p| since(p) < BURST_WITHIN);
-        t.presses.push_back(at);
+        // Pressing on while something opens is impatience: no window is
+        // there yet. A stuck key shows itself soon enough after it.
+        if ended.is_none_or(|ended| at >= ended) {
+            t.presses.push_back(at);
+        }
         let late = now.saturating_duration_since(at) > STALE;
         let too_soon = late || t.ended.is_some_and(|ended| at < ended + APART);
         if t.presses.len() > BURST || (!too_soon && t.runs >= runs) {
@@ -542,6 +547,26 @@ mod tests {
         assert_eq!(hands.took(), ["Resting"]);
         hands.wait(QUIET);
         assert_eq!(hands.press(0, a), ActionOutcome::Ran);
+    }
+
+    /// As in the owner's log of 1 January 2027: Notepad took two and a half
+    /// seconds to open, and meanwhile the key was pressed on, twice each
+    /// time. That is impatience, no stuck key.
+    #[test]
+    fn pressing_on_while_it_opens_is_no_stuck_key() {
+        let (hands, a) = (Fake::new(), site());
+        hands.takes.set(ms(2_600));
+        let start = hands.now();
+        assert_eq!(hands.press(0, &a), ActionOutcome::Ran);
+        for at in [200, 1_400, 1_600] {
+            assert_eq!(hands.press_of(0, &a, start + ms(at)), ActionOutcome::TooSoon);
+        }
+        for at in [2_650, 2_940] {
+            hands.now.set(start + ms(at));
+            assert_eq!(hands.press(0, &a), ActionOutcome::TooSoon);
+        }
+        hands.now.set(start + ms(3_800));
+        assert_eq!(hands.press(0, &a), ActionOutcome::Ran, "once more, now that it is open");
     }
 
     /// Two keys used one right after the other, day by day: the hours

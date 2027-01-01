@@ -5,9 +5,13 @@
 //! logo. The app registers its bundle identifier at start
 //! (`kb_winsys::appid`: the name "Keymotion" and the logo as a PNG in the
 //! local data folder), so notifications say Keymotion, with or without a
-//! Start menu shortcut. Should that fail, a development build borrows
-//! PowerShell's id, which every Windows knows, so the notification still
-//! shows (under PowerShell's name).
+//! Start menu shortcut. Should that fail, the app borrows PowerShell's id,
+//! which every Windows knows, so the notification still shows (under
+//! PowerShell's name); a development build does so until it has registered.
+//!
+//! Windows drops what it gets under an id it does not know, and says
+//! nothing. So that is an error here ([`show`]), and what Windows says
+//! later (`Failed`) goes to the log.
 
 use crate::dto::IssueKind;
 use std::path::Path;
@@ -22,6 +26,8 @@ const ICON_FILE: &str = "notification-icon.png";
 
 /// The app's own id is registered with its name and logo.
 static REGISTERED: AtomicBool = AtomicBool::new(false);
+/// Registering it was tried, and did not work.
+static REFUSED: AtomicBool = AtomicBool::new(false);
 
 /// Register `identifier` as "Keymotion" with its logo (written into
 /// `dir`). Call once at start, before anything is shown. The Store build
@@ -42,7 +48,10 @@ pub fn register(identifier: &str, dir: &Path) {
     })();
     match result {
         Ok(()) => REGISTERED.store(true, Ordering::SeqCst),
-        Err(e) => tracing::warn!("notifications keep a borrowed name: {e}"),
+        Err(e) => {
+            REFUSED.store(true, Ordering::SeqCst);
+            tracing::warn!("notifications keep a borrowed name: {e}");
+        }
     }
 }
 
@@ -55,11 +64,22 @@ const PROJECT_ROOT: &str = "https://github.com/cebersaban44-rgb/keymotion";
 
 /// The app id notifications are shown under.
 pub fn app_id(identifier: &str) -> String {
-    if tauri::is_dev() && !REGISTERED.load(Ordering::SeqCst) {
-        DEV_APP_ID.to_string()
-    } else {
-        identifier.to_string()
-    }
+    let (registered, refused) = (REGISTERED.load(Ordering::SeqCst), REFUSED.load(Ordering::SeqCst));
+    let id = if borrows(tauri::is_dev(), registered, refused) { DEV_APP_ID } else { identifier };
+    id.to_string()
+}
+
+/// The app's own id is not to be used. Not asked yet says nothing in a
+/// release: a program without a window (`look.rs`) never registers, the app
+/// did before it.
+fn borrows(dev: bool, registered: bool, refused: bool) -> bool {
+    !registered && (dev || refused)
+}
+
+/// Windows shows what it gets under `app_id`. The simulator's id is known
+/// nowhere on purpose: its notifications are for the log alone.
+fn known(app_id: &str) -> bool {
+    app_id == DEV_APP_ID || crate::channel::store() || crate::simulated() || kb_winsys::appid::registered(app_id)
 }
 
 /// Text for the notification XML. Characters XML has no place for are left
@@ -141,6 +161,9 @@ pub fn show(app_id: &str, title: &str, body: &str) -> Result<(), String> {
 
 /// Show a notification with buttons now.
 pub fn show_notice(app_id: &str, n: &Notice) -> Result<(), String> {
+    if !known(app_id) {
+        return Err(format!("Windows does not know the app id {app_id} and would show nothing"));
+    }
     sys::show(app_id, &notice_xml(n, crate::channel::family()), n.tag, n.quiet)
 }
 
@@ -160,7 +183,10 @@ pub fn blocked(app_id: &str) -> bool {
 mod sys {
     use windows::core::HSTRING;
     use windows::Data::Xml::Dom::XmlDocument;
-    use windows::UI::Notifications::{NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier};
+    use windows::Foundation::TypedEventHandler;
+    use windows::UI::Notifications::{
+        NotificationSetting, ToastFailedEventArgs, ToastNotification, ToastNotificationManager, ToastNotifier,
+    };
 
     /// The Store build shows under its package's own app id.
     fn notifier(app_id: &str) -> windows::core::Result<ToastNotifier> {
@@ -182,6 +208,12 @@ mod sys {
             if quiet {
                 toast.SetSuppressPopup(true)?;
             }
+            // Said later, if at all: Windows could not show it after all.
+            toast.Failed(&TypedEventHandler::<ToastNotification, ToastFailedEventArgs>::new(|_, args| {
+                let code = args.as_ref().and_then(|a| a.ErrorCode().ok()).map_or(0, |c| c.0);
+                tracing::warn!("Windows did not show a notification (0x{code:08X})");
+                Ok(())
+            }))?;
             notifier(app_id)?.Show(&toast)
         };
         show().map_err(|e| e.to_string())
@@ -297,6 +329,26 @@ mod tests {
 
     fn toast_xml(title: &str, body: &str) -> String {
         notice_xml(&Notice { title, body, ..Notice::default() }, None)
+    }
+
+    /// A build whose id Windows refused borrows one it knows; before, only a
+    /// development build did, and the others showed nothing.
+    #[test]
+    fn an_id_windows_refused_is_not_used() {
+        assert!(borrows(false, false, true), "a release");
+        assert!(borrows(true, false, false), "a development build that has not registered");
+        assert!(!borrows(false, false, false), "the look at sign-in: the app has registered");
+        assert!(!borrows(true, true, false) && !borrows(false, true, false));
+    }
+
+    /// Windows drops a notification of an id it does not know, without a
+    /// word: on the owner's computer not one of a build appeared whose id
+    /// was not registered, and the log said they had been shown.
+    #[cfg(windows)]
+    #[test]
+    fn an_id_windows_does_not_know_is_an_error() {
+        let id = format!("dev.keymotion.test-{}", std::process::id());
+        assert!(show(&id, "A test of Keymotion", "").is_err());
     }
 
     #[test]
