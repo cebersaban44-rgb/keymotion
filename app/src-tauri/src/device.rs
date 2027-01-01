@@ -7175,6 +7175,79 @@ mod tests {
             assert!(began.elapsed() < Duration::from_secs(4) && a.live_state_until.is_none());
         }
 
+        /// The saves of a per-app profile, as they reach the actor.
+        struct ByApp<'a>(&'a mut Actor);
+
+        impl crate::profiles::Writer for ByApp<'_> {
+            fn effect(&mut self, e: EffectSettings) -> Result<(), String> {
+                call(self.0, |r| Request::ApplyEffect(e, None, FeatureId::ProfilesByApp, r))
+            }
+            fn per_key(&mut self, colors: Vec<(u8, [u8; 3])>, brightness: u8) -> Result<(), String> {
+                call(self.0, |reply| Request::ApplyPerKey { colors, brightness, by: FeatureId::ProfilesByApp, reply })
+            }
+            fn keymap(&mut self, layer: Layer, entries: Vec<(u8, KeyAction)>) -> Result<(), String> {
+                let by = FeatureId::ProfilesByApp;
+                call(self.0, |reply| Request::ApplyKeymap { layer, entries, base: None, check_keys: false, by, reply })
+                    .map(drop)
+            }
+            fn macros(&mut self, slots: Vec<Option<StoredMacro>>) -> Result<(), String> {
+                let by = FeatureId::ProfilesByApp;
+                call(self.0, |reply| Request::ApplyMacros { slots, base: None, check_keys: false, by, reply }).map(drop)
+            }
+            fn lighting_stored(&mut self, _: &crate::profiles::ProfileLighting) -> Result<(), String> {
+                Ok(())
+            }
+        }
+
+        /// A per-app profile through the real driver: a light that reads back
+        /// otherwise lets the keys and the macro go; keys the keyboard dropped
+        /// keep the macro away.
+        #[test]
+        fn a_programs_profile_goes_on_after_its_light_and_after_nothing_else() {
+            let steps = [StepKind::KeyDown, StepKind::KeyUp].map(|k| StoredStep(MacroStep::new(k, 0x04, 20)));
+            for (name, light_odd, went) in [("light", true, [1, 1]), ("keys", false, [1, 0])] {
+                let dir = TempDir::new(&format!("actor-by-app-{name}"));
+                let (mut a, sim) = actor(&dir.0, "");
+                a.handle(Request::ConfirmFirmware("3.01".into()));
+                // Opened and read.
+                call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap();
+                let usb = a.usb.as_ref().unwrap();
+                let model_id = usb.model.id.clone();
+                let led = usb.model.geometry.as_ref().unwrap().keys.iter().find(|k| k.id == "a").unwrap().led;
+                let key = crate::settings::StoredLayer::new(&[(led, KeyAction::key(0x05))].into(), 1).entries;
+                let profile = crate::profiles::Profile {
+                    id: "work".into(),
+                    name: "Work".into(),
+                    created_ms: 1.0,
+                    updated_ms: 1.0,
+                    model_id: model_id.clone(),
+                    lighting: Some(crate::profiles::ProfileLighting::Effect {
+                        mode: 7,
+                        color: "#ff0000".into(),
+                        rainbow: false,
+                        brightness: 3,
+                        speed: 3,
+                        direction: 0,
+                    }),
+                    keymap: Some(crate::profiles::ProfileKeymap { base: key, ..Default::default() }),
+                    macros: Some(vec![Some(StoredMacro { name: "a".into(), steps: steps.to_vec() })]),
+                    screen: None,
+                };
+                let bare = crate::profiles::Current { model_id, ..Default::default() };
+                {
+                    let mut s = sim.state();
+                    s.packets.clear();
+                    s.faults.effect_reads = light_odd.then_some(254);
+                    s.faults.ignore_writes = (!light_odd).then_some(cmd::SET_KEYMAP);
+                }
+                let e = crate::profiles::load_for_program(&profile, || Ok(bare.clone()), &mut ByApp(&mut a))
+                    .expect_err(name);
+                assert_eq!(crate::profiles::light_read_otherwise(&e), light_odd, "{name}: {e}");
+                let sent = |c: u8| usize::from(!sim.state().sent(c).is_empty());
+                assert_eq!([sent(cmd::SET_KEYMAP), sent(cmd::SET_MACROS)], went, "{name}: keys, macros");
+            }
+        }
+
         #[test]
         fn a_save_the_keyboard_took_nothing_of_goes_once_more() {
             type Save = fn(&mut Actor) -> Result<(), String>;

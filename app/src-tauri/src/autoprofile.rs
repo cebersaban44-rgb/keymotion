@@ -31,7 +31,7 @@ use crate::dto::{AutoBack, AutoProfileSettings, AutoProfileState, AutoProgram, A
 use crate::front::FrontHub;
 use crate::games::covered;
 use crate::live::now_ms;
-use crate::profiles::{LitKey, Profile};
+use crate::profiles::{LitKey, Profile, ProfileLighting};
 use crate::settings;
 use kb_protocol::sonix::level_factor;
 use kb_winsys::foreground::Front;
@@ -344,10 +344,21 @@ struct Held {
     /// The keyboard the list is about ([`Host::on_cable`]).
     on: Option<String>,
     ids: Vec<String>,
-    /// Profiles that read back otherwise once. It can be a keyboard that was
-    /// just waking up and dropped the write, so they get one more try; from
-    /// then on each switch would only write the same to its memory again.
-    odd: Vec<String>,
+    /// Lights of profiles that read back otherwise.
+    lights: Vec<OddLight>,
+}
+
+/// A light the keyboard reports otherwise than it was sent. The first time it
+/// can be a keyboard that was just waking up and dropped the write, so it gets
+/// one more try; from then on each switch would only write the same to its
+/// memory again. The rest of the profile goes all the same, and another light
+/// in the profile is tried anew.
+#[derive(Debug)]
+struct OddLight {
+    profile: String,
+    light: ProfileLighting,
+    error: String,
+    held: bool,
 }
 
 impl Held {
@@ -356,7 +367,7 @@ impl Held {
         if self.on != on_cable {
             self.on = on_cable;
             self.ids.clear();
-            self.odd.clear();
+            self.lights.clear();
         }
     }
 
@@ -370,14 +381,27 @@ impl Held {
         }
     }
 
-    /// The write of profile `id` failed with `error`.
-    fn failed(&mut self, id: &str, error: &str) {
-        let again = self.odd.iter().any(|o| o == id);
-        if holds(error) || again && crate::profiles::read_otherwise(error) {
+    /// The write of profile `id` with this `light` failed with `error`.
+    fn failed(&mut self, id: &str, light: Option<&ProfileLighting>, error: &str) {
+        if holds(error) {
             self.refused(id);
-        } else if crate::profiles::read_otherwise(error) {
-            self.odd.push(id.to_string());
         }
+        let Some(light) = light.filter(|_| crate::profiles::light_read_otherwise(error)) else { return };
+        let again = self.lights.iter().any(|l| l.profile == id && l.light == *light);
+        self.lights.retain(|l| l.profile != id);
+        let (profile, light, error) = (id.to_string(), light.clone(), error.to_string());
+        self.lights.push(OddLight { profile, light, error, held: again });
+    }
+
+    /// `profile` as it goes to the keyboard: without a light that is held, and
+    /// then what was wrong with that.
+    fn to_send(&self, id: &str, mut profile: Profile) -> (Profile, Option<String>) {
+        let held =
+            self.lights.iter().find(|l| l.held && l.profile == id && profile.lighting.as_ref() == Some(&l.light));
+        if held.is_some() {
+            profile.lighting = None;
+        }
+        (profile, held.map(|l| l.error.clone()))
     }
 }
 
@@ -694,6 +718,13 @@ impl AutoProfiles {
             tracing::info!("per-app profiles: the profile is for another keyboard model");
         }
         let profile = profile.filter(|p| p.fits(&keyboard.model_id));
+        let (profile, held) = match (&what, profile, self.inner.lock()) {
+            (Write::Profile(id), Some(p), Ok(inner)) => {
+                let (p, held) = inner.held.to_send(id, p);
+                (Some(p), held)
+            }
+            (_, p, _) => (p, None),
+        };
         let result = profile.as_ref().map(|p| host.write(p));
         let after = if result.is_some() { host.keyboard() } else { None };
         if result.is_some() {
@@ -706,13 +737,14 @@ impl AutoProfiles {
         match &result {
             Some(Ok(parts)) => {
                 tracing::info!(parts, back = (what == Write::Back), "per-app profile written");
-                inner.last_error = None;
+                // The page still says why its light isn't there.
+                inner.last_error = held;
             }
             Some(Err(e)) => {
                 tracing::warn!("per-app profile not written: {e}");
                 inner.last_error = Some(e.clone());
                 if let Write::Profile(id) = &what {
-                    inner.held.failed(id, e);
+                    inner.held.failed(id, profile.as_ref().and_then(|p| p.lighting.as_ref()), e);
                 }
             }
             None => {}
@@ -810,31 +842,51 @@ mod tests {
         assert!(!held.blocks("work"));
     }
 
-    /// Ten program switches on a keyboard that reports a light otherwise:
-    /// two writes, and not one more until it was unplugged.
+    /// Ten program switches on a keyboard that reports a light otherwise: two
+    /// writes of the light, ten of the rest, and the light not once more until
+    /// the keyboard was unplugged or the profile got another.
     #[test]
-    fn a_profile_that_reads_back_otherwise_gets_one_more_try() {
-        let mut held = Held::default();
+    fn a_light_that_reads_back_otherwise_gets_one_more_try_and_holds_nothing_else() {
+        let light = |mode| {
+            let color = "#ff0000".to_string();
+            ProfileLighting::Effect { mode, color, rainbow: false, brightness: 3, speed: 3, direction: 0 }
+        };
+        let profile = |mode| Profile { model_id: "epomaker-he80".into(), lighting: Some(light(mode)), ..kb(1) };
         let odd = "profile part failed (lighting): the effect read back differs from what was written";
-        let switches = |held: &mut Held| {
+        // (with the light, all)
+        let switches = |held: &mut Held, mode: u8| {
             held.see(Some("epomaker-he80".into()));
-            let mut writes = 0;
+            let (mut lights, mut all) = (0, 0);
             for _ in 0..10 {
-                if !held.blocks("work") {
-                    writes += 1;
-                    held.failed("work", odd);
+                if held.blocks("work") {
+                    continue;
+                }
+                let (sent, why) = held.to_send("work", profile(mode));
+                all += 1;
+                assert_eq!(why.is_some(), sent.lighting.is_none(), "what is left out is said");
+                if sent.lighting.is_some() {
+                    lights += 1;
+                    held.failed("work", sent.lighting.as_ref(), odd);
                 }
             }
-            writes
+            (lights, all)
         };
-        assert_eq!(switches(&mut held), 2);
-        held.see(None);
-        assert_eq!(switches(&mut held), 2);
-        // What passes is no odd answer.
         let mut held = Held::default();
-        held.failed("work", odd);
-        held.failed("work", "keyboard did not answer in time");
-        assert!(!held.blocks("work"));
+        assert_eq!(switches(&mut held, 7), (2, 10));
+        assert_eq!(switches(&mut held, 7), (0, 10));
+        assert_eq!(switches(&mut held, 5), (2, 10), "another light in the profile");
+        held.see(None);
+        assert_eq!(switches(&mut held, 5), (2, 10));
+        // What passes is no odd answer, and keys that read back otherwise hold
+        // no light.
+        let mut held = Held::default();
+        let l = light(7);
+        let keys = odd.replace("lighting", "keymap");
+        for e in ["keyboard did not answer in time", keys.as_str()] {
+            held.failed("work", Some(&l), e);
+            held.failed("work", Some(&l), e);
+            assert!(!held.blocks("work") && held.to_send("work", profile(7)).1.is_none(), "{e}");
+        }
     }
 
     #[test]

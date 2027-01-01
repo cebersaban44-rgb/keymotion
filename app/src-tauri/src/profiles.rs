@@ -1279,11 +1279,16 @@ pub fn read_otherwise(error: &str) -> bool {
     error.contains("read back differs from what was written")
 }
 
+/// [`read_otherwise`], of a profile's light.
+pub fn light_read_otherwise(error: &str) -> bool {
+    read_otherwise(error) && error.starts_with(&part_failed(ProfilePart::Lighting, String::new()))
+}
+
 /// Put what a per-app switch writes on the keyboard: lighting, key mapping
 /// and macros, never the screen (that is a library upload, on the live
 /// budget). Returns how many parts were written. What the keyboard doesn't
 /// have is no failure: the rest goes, and a later switch would find the same.
-/// A part that read back otherwise doesn't keep the rest from going either;
+/// A light that read back otherwise doesn't keep the rest from going either;
 /// it is the failure all the same, and isn't counted. `current` is read again
 /// for each part.
 pub fn load_for_program(
@@ -1299,8 +1304,10 @@ pub fn load_for_program(
             continue;
         }
         let loaded = match load_part(profile, part, &current()?, w) {
-            Err(e) if read_otherwise(&e) => {
-                otherwise.get_or_insert(e);
+            // Only after the light: macros without the keys that play them, or
+            // the other way round, are half a profile.
+            Err(e) if light_read_otherwise(&e) => {
+                otherwise = Some(e);
                 continue;
             }
             loaded => loaded?,
@@ -1904,6 +1911,12 @@ mod tests {
         let mut kb = FakeKeyboard { fail: Some("per-key"), ..FakeKeyboard::default() };
         let e = load_for_program(&profile, || Ok(bare.clone()), &mut kb).unwrap_err();
         assert!(!read_otherwise(&e) && kb.writes.is_empty(), "{e}");
+        // Keys that read back otherwise were dropped, it may be: the macros
+        // don't go without them.
+        let mut kb = FakeKeyboard { fail: Some("keymap"), otherwise: true, ..FakeKeyboard::default() };
+        let e = load_for_program(&profile, || Ok(bare.clone()), &mut kb).unwrap_err();
+        assert!(read_otherwise(&e) && !light_read_otherwise(&e), "{e}");
+        assert_eq!(kb.writes, ["per-key 1 5", "keymap Fn 1"]);
     }
 
     /// Profiles made on 1.4.2, which offered colours key by key on lights of

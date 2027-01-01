@@ -669,6 +669,23 @@ fn a_factory_fn_layer_that_says_nothing_is_not_the_users_doing() {
     d.apply_keymap(Layer::Base, &LayerMap::from([(led("a"), KeyAction::key(0x05))])).unwrap();
 }
 
+/// The app's record says off, and the keys were painted in another program
+/// since: a backup doesn't take the record's word for it.
+#[test]
+fn a_backup_of_keys_painted_elsewhere_is_not_noted_as_off() {
+    let sim = Sim::ak980();
+    let d = driver(&sim, None);
+    let off = AaEffect::from_settings(&effect(0, [255, 0, 0])).unwrap();
+    let mut snap = d.kb.snapshot().unwrap().clone();
+    snap.effect_mode = None;
+    snap.effect.0[0] = 0;
+    for (levels, known) in [(off.levels(), Some(0)), ((5, 1, 0), None)] {
+        let same = levels == off.levels();
+        (snap.effect.0[9], snap.effect.0[10], snap.effect.0[11]) = levels;
+        assert_eq!(d.for_backup(&snap, Some(off)).effect_mode, known, "levels as in the record: {same}");
+    }
+}
+
 /// Keymotion's own record says when it wrote the Fn layer (device.rs).
 fn fn_layer_written(dir: &TempDir) {
     let mut all = crate::settings::load_keymaps(&dir.0);

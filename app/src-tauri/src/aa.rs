@@ -1723,7 +1723,7 @@ fn lossless_steps(entries: &[AaMacroEntry]) -> Option<Vec<MacroStep>> {
 }
 
 fn matching_color(effect: AaEffect, app: Option<AaEffect>) -> Option<EffectColor> {
-    app.filter(|a| a.matches_readback(&effect)).map(|a| a.color_part())
+    app.filter(|a| a.reads_exactly(&effect)).map(|a| a.color_part())
 }
 
 /// The colour a backup's effect had, from the app's record.
@@ -1747,7 +1747,7 @@ fn with_app_effect(snap: &AaSnapshot, app_effect: Option<AaEffect>) -> AaSnapsho
 /// the app's record when its effect reads back as the backup's.
 fn app_mode(s: &AaSnapshot, app: Option<AaEffect>) -> Option<u8> {
     let read = s.effect()?;
-    app.filter(|a| read.mode == 0 && a.matches_readback(&read)).map(|a| a.mode)
+    app.filter(|a| read.mode == 0 && a.reads_exactly(&read)).map(|a| a.mode)
 }
 
 /// The device information as the app shows it; `has_battery`: its battery

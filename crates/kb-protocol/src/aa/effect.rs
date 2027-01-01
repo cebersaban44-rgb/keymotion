@@ -274,12 +274,24 @@ impl AaEffect {
             == (other.mode, other.brightness, other.speed, other.direction)
     }
 
-    /// Whether `read`, an effect as the keyboard reports it, is what this
-    /// effect (written, or known otherwise) reads back as: the mode equal up
-    /// to [`READS_AS_OFF`], and those of its levels and its direction that
-    /// the effect has. What one without a speed says of its speed is nobody's
-    /// business, and a light that is off has none of them. The colour is not
-    /// compared (it does not read back).
+    /// Brightness, speed and direction.
+    pub fn levels(&self) -> (u8, u8, u8) {
+        (self.brightness, self.speed, self.direction)
+    }
+
+    /// Whether `read` can be this very effect: the mode equal up to
+    /// [`READS_AS_OFF`] and every level as here, also those the effect
+    /// doesn't have. Whose light a keyboard shows goes by this: off and keys
+    /// painted in another program differ in nothing else.
+    pub fn reads_exactly(&self, read: &Self) -> bool {
+        mode_reads_as(self.mode, read.mode) && self.levels() == read.levels()
+    }
+
+    /// Whether `read`, read right after this effect was written, says that it
+    /// was taken: the mode equal up to [`READS_AS_OFF`], and those of its
+    /// levels and its direction that the effect has. What one without a speed
+    /// says of its speed is nobody's business, and a light that is off has
+    /// none of them. The colour is not compared (it does not read back).
     pub fn matches_readback(&self, read: &Self) -> bool {
         // Key by key: its brightness alone.
         let caps = if self.shows_per_key() { caps::BRIGHTNESS } else { info(self.mode).map_or(u8::MAX, |fx| fx.caps) };

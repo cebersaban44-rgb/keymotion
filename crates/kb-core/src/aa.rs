@@ -607,10 +607,7 @@ fn is_plain(entry: [u8; 4]) -> bool {
 fn only_sixth_differs(e: &AaEffect, read: &AaEffect) -> bool {
     let level = |sent: u8, read: u8| if sent > effect::MAX_LEVEL { sent } else { read };
     let (brightness, speed) = (level(e.brightness, read.brightness), level(e.speed, read.speed));
-    // All of it, also what the effect doesn't have: another direction there is
-    // somebody else's write, which says nothing about the level.
-    let as_sent = (brightness, speed, read.direction) == (e.brightness, e.speed, e.direction);
-    as_sent && effect::mode_reads_as(e.mode, read.mode)
+    e.matches_readback(&AaEffect { brightness, speed, ..*read })
 }
 
 fn layer_commands(layer: Layer) -> (u8, u8) {
@@ -626,18 +623,15 @@ fn layer_commands(layer: Layer) -> (u8, u8) {
 /// flash only has to be erased no more: the factory entry the firmware puts
 /// there may be one the app does not know (the knob's, on the base layer).
 ///
-///
-/// What was not changed, and what is no key of the keyboard (`is_key`), may
-/// read otherwise, only not erased: that is a write that stopped part-way.
-/// Another program may have set such a key meanwhile, and an NUT87 puts a
-/// mark of its own into the last slot. The page shows what was read.
+/// A slot that is no key of the keyboard (`is_key`) may read otherwise, only
+/// not erased, which is a write that stopped part-way: an NUT87 puts a mark of
+/// its own into the last one.
 fn keymap_matches(fresh: &[u8], table: &[u8], back: &[u8], factory: &[u8], is_key: impl Fn(u8) -> bool) -> bool {
     back.len() == table.len()
         && (0..keymap::SLOTS as u8).all(|s| {
             let (f, t, b) = (keymap::entry(fresh, s), keymap::entry(table, s), keymap::entry(back, s));
-            let ours = is_key(s) && t != f;
             t == b
-                || (!ours && b != keymap::ERASED)
+                || (!is_key(s) && b != keymap::ERASED)
                 || (t == [0; 4] && b == keymap::entry(factory, s))
                 || (t == [0; 4] && f == keymap::ERASED && b != keymap::ERASED)
         })
@@ -745,6 +739,8 @@ pub struct AaKeyboard<P: OutputPort> {
     /// One of those modes, just written, read back as 0: then a 0 tells
     /// nothing after all.
     zero_told: bool,
+    /// What the keyboard said right after it took `written`.
+    answered: Option<AaEffect>,
 }
 
 impl<P: OutputPort> AaKeyboard<P> {
@@ -767,6 +763,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             fn_before: None,
             per_key_told: false,
             zero_told: false,
+            answered: None,
             upload_interrupted: None,
             upload_cooldown: UPLOAD_COOLDOWN,
             settle_until: Some(Instant::now() + SETTLE),
@@ -1372,10 +1369,13 @@ impl<P: OutputPort> AaKeyboard<P> {
     }
 
     /// Whether the keyboard, which now says `read`, can still hold `written`:
-    /// as it reads back, and not off where a 0 says so for certain.
+    /// it says what it said right after that save, or every level as written.
+    /// Not where a 0 says for certain that it is off.
     fn still_holds(&self, written: &AaEffect, read: &AaEffect) -> bool {
         let off = read.mode == 0 && written.mode != 0 && self.zero_is_off();
-        !off && self.reads_back(written, read)
+        let said = self.answered.filter(|_| self.written.as_ref() == Some(written));
+        let same = said.is_some_and(|a| (a.mode, a.levels()) == (read.mode, read.levels()));
+        !off && (same || written.reads_exactly(&self.read_after(written, read)))
     }
 
     /// `e` as read, with mode 0 where its number means off on this keyboard.
@@ -1400,7 +1400,8 @@ impl<P: OutputPort> AaKeyboard<P> {
         }
     }
 
-    /// Whether `read` is what `written` reads back as on this keyboard.
+    /// Whether `read`, right after a save of `written`, says that it was
+    /// taken.
     fn reads_back(&self, written: &AaEffect, read: &AaEffect) -> bool {
         written.matches_readback(&self.read_after(written, read))
     }
@@ -1533,6 +1534,7 @@ impl<P: OutputPort> AaKeyboard<P> {
         let mut e = self.as_written(*e);
         let resets = self.watch.resets;
         let before = self.snapshot.as_ref().map(|s| s.effect.0.clone());
+        let was_off = self.effect.is_some_and(|r| r.mode_known && r.effect.mode == 0);
         let (mut raw, mut back) = match self.send_effect(&e, lights.top) {
             Err(err) if e.above_family() && self.reads_on(&err, resets) => {
                 tracing::info!("a sixth level ended in an error ({err}); the fifth goes");
@@ -1554,8 +1556,13 @@ impl<P: OutputPort> AaKeyboard<P> {
             self.sixth.refused |= level && self.reads_back(&e, &back) && self.watch.resets == resets;
         }
         self.zero_told |= e.shows_per_key() && back.mode == 0;
+        // Most keyboards say 0 for off and for painted keys alike. The old
+        // answer to the byte, when other levels went with the off: dropped.
+        let same_as_before = before.as_ref() == Some(&raw) && e.levels() != back.levels();
+        let taken = self.reads_back(&e, &back) && !(e.mode == 0 && !was_off && same_as_before);
+        self.answered = taken.then_some(back);
         let read = self.remember(back);
-        if !self.reads_back(&e, &back) {
+        if !taken {
             self.written = None;
             self.effect = Some(self.interpret(back));
             return Err(self.readback_failed("effect", &e.encode_to(effect::TOP_LEVEL)?, &raw));
