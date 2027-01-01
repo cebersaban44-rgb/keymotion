@@ -31,7 +31,10 @@ pid = 0x8009
 product_is = ["AK820"]
 command_usage_page = 0xFF13
 display_usage_page = 0xFF68
-capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"]
+capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"]
+# Minutes its maker's program calls the sleep values 1 to 3; the page itself (`04 17`)
+# is built by the same code in that program as in the AK980 PRO's (read 2026-12-31).
+settings = { sleep = [1, 5, 30] }
 verified = false
 
 [[modes]]
@@ -41,7 +44,10 @@ pid = 0x800A
 product_is = ["AK820"]
 command_usage_page = 0xFF13
 display_usage_page = 0xFF68
-capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"]
+capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"]
+# Minutes its maker's program calls the sleep values 1 to 3; the page itself (`04 17`)
+# is built by the same code in that program as in the AK980 PRO's (read 2026-12-31).
+settings = { sleep = [1, 5, 30] }
 verified = false
 
 # Key units, from the places in the driver's own drawing. `led` is the light and
