@@ -421,12 +421,37 @@ pub struct SimBoard {
     /// Tests: command channels opened so far.
     #[cfg(test)]
     pub opened: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    /// Tests: the looks at the held modifier keys.
+    #[cfg(test)]
+    pub held: std::sync::Arc<std::sync::Mutex<HeldKeys>>,
     /// Tests: whether it may be written to is its family's to say, as on a
     /// real one (`kb_devices::Facts::writable`).
     pub real: bool,
 }
 
+/// When the held modifier keys were looked at, and after how many looks Ctrl
+/// is held.
+#[cfg(test)]
+#[derive(Debug, Default)]
+pub struct HeldKeys {
+    pub asked: Vec<std::time::Instant>,
+    pub from: Option<usize>,
+}
+
 impl SimBoard {
+    /// The modifier keys Windows sees held: none, or as a test says.
+    pub fn held_modifiers(&self) -> Vec<kb_winsys::held::Modifier> {
+        #[cfg(test)]
+        {
+            let mut held = self.held.lock().unwrap();
+            held.asked.push(std::time::Instant::now());
+            if held.from.is_some_and(|n| held.asked.len() > n) {
+                return vec![kb_winsys::held::Modifier::LeftCtrl];
+            }
+        }
+        Vec::new()
+    }
+
     /// Whether it is taken for a real one ([`Self::real`]).
     pub fn as_if_real(&self) -> bool {
         self.real
@@ -512,6 +537,8 @@ impl SimBoard {
             dead: Default::default(),
             #[cfg(test)]
             opened: Default::default(),
+            #[cfg(test)]
+            held: Default::default(),
             real: false,
         })
     }

@@ -1179,7 +1179,7 @@ const GUIDE_STEP_WAIT: Duration = Duration::from_secs(45);
 
 /// How long a save may take: every key of a full-size keyboard that takes them
 /// one by one, or all its macros, each packet read back, and the keyboard read
-/// whole before and after.
+/// whole before and after; or one that waits twice for live lights to end.
 const SAVE_WAIT: Duration = Duration::from_secs(90);
 
 /// Keymotion is closing with one of its live cards on the screen of an
@@ -1741,7 +1741,11 @@ async fn write_keyboard_settings(
     tracing::debug!(?settings, "ipc: write_keyboard_settings");
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::WriteKeyboardSettings { settings, by: FeatureId::KeyboardSettings, reply })
+        handle.call_waiting(SAVE_WAIT, |reply| Request::WriteKeyboardSettings {
+            settings,
+            by: FeatureId::KeyboardSettings,
+            reply,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1777,7 +1781,7 @@ async fn put_settings_back(device: Device<'_>, at_ms: u64) -> Result<(), String>
 #[tauri::command]
 async fn try_keyboard_settings(device: Device<'_>) -> Result<(), String> {
     let handle = device.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::TrySettings { reply }))
+    tauri::async_runtime::spawn_blocking(move || handle.call_waiting(SAVE_WAIT, |reply| Request::TrySettings { reply }))
         .await
         .map_err(|e| e.to_string())?
 }

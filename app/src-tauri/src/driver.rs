@@ -139,11 +139,14 @@ impl Error {
         }
     }
 
-    /// An "04 xx" keyboard echoed a whole save and took nothing of it: the
-    /// byte sum it answers with at the end is 0. So it is for some seconds
-    /// after a live frame (`kb_devices::Facts::rest_after_live`).
-    pub fn took_nothing(&self) -> bool {
-        matches!(self, Self::Ff13(kb_core::sonix::DriverError::Checksum { got: 0, .. }))
+    /// The byte sum an "04 xx" keyboard answered a save with, when it isn't
+    /// that of what was sent. 0: it echoed everything and took nothing, as for
+    /// some seconds after a live frame (`kb_devices::Facts::rest_after_live`).
+    pub fn wrong_sum(&self) -> Option<u16> {
+        match self {
+            Self::Ff13(kb_core::sonix::DriverError::Checksum { got, .. }) => Some(*got),
+            _ => None,
+        }
     }
 
     /// Why the test guide stops at it (guide.rs); `None` when nothing went
@@ -791,12 +794,12 @@ impl Ports {
     }
 
     /// The modifier keys Windows sees held now (the stuck-key check before
-    /// an "04 xx" write). The simulator holds none.
+    /// an "04 xx" write).
     pub fn held_modifiers(&self) -> Vec<kb_winsys::held::Modifier> {
         match self {
             Self::Hid(_) => kb_winsys::held::held_modifiers(),
             #[cfg(any(test, feature = "sim"))]
-            Self::Sim(_) => Vec::new(),
+            Self::Sim(s) => s.held_modifiers(),
         }
     }
 

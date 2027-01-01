@@ -11,6 +11,8 @@ use kb_transport::hid::{self, HidInterface};
 use serde::Serialize;
 use std::borrow::Cow;
 use std::cmp::Reverse;
+use std::collections::BTreeSet;
+use std::sync::Mutex;
 
 /// Usage page and usage of a keyboard's collections: its keys, and its
 /// media keys (consumer control).
@@ -203,7 +205,7 @@ pub fn detect(interfaces: &[HidInterface], ble: &[BlePeer]) -> Vec<DetectedKeybo
 }
 
 fn detect_among(interfaces: &[HidInterface], ble: &[BlePeer], models: &'static [Model]) -> Vec<DetectedKeyboard> {
-    let interfaces = &*without_bluetooth_mice(interfaces, ble);
+    let interfaces = &*without_bluetooth_mice(interfaces, ble, models);
     // Without the layouts, a name Windows stored proves nothing (`classify`
     // checks such a keyboard further).
     let chosen: Vec<_> =
@@ -443,10 +445,21 @@ fn names_ajazz_mouse(s: &str) -> bool {
     })
 }
 
-/// Whether a name says that the device is a mouse.
-fn says_mouse(name: &str) -> bool {
+/// Whether a name says that the device is a mouse. Not when it names a
+/// keyboard as well, whatever else it says: "AK" and a number, or the name of
+/// one of `models`.
+fn says_mouse(name: &str, models: &[Model]) -> bool {
     let lower = name.to_lowercase();
-    (lower.contains("mouse") && !lower.contains("keyboard")) || names_ajazz_mouse(name)
+    if !(lower.contains("mouse") || names_ajazz_mouse(name)) || lower.contains("keyboard") {
+        return false;
+    }
+    let ak = |w: &str| w.strip_prefix("ak").is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()));
+    let named = |known: &str| known.len() >= 4 && lower.contains(&known.to_lowercase());
+    let known = |m: &Model| {
+        let over_bluetooth = m.modes.iter().filter_map(|q| q.ble_name_prefix.as_deref()).any(named);
+        over_bluetooth || keyboard_words(&m.name).is_some_and(|n| named(&n))
+    };
+    !lower.split(|c: char| !c.is_ascii_alphanumeric()).any(ak) && !models.iter().any(known)
 }
 
 /// The address in the path of a Bluetooth LE device's HID collection, as
@@ -460,19 +473,33 @@ fn bluetooth_address(path: &str) -> Option<u64> {
 /// `interfaces` without the mice on Bluetooth. SONiX's radio is in mice too,
 /// with the keyboards' ids ("BT5.0MOUSE2" on `0C45:FEFE`, report 121). Their
 /// collections give no name there; the paired device they belong to does.
-fn without_bluetooth_mice<'a>(interfaces: &'a [HidInterface], ble: &[BlePeer]) -> Cow<'a, [HidInterface]> {
+fn without_bluetooth_mice<'a>(
+    interfaces: &'a [HidInterface],
+    ble: &[BlePeer],
+    models: &[Model],
+) -> Cow<'a, [HidInterface]> {
     let mouse = |i: &HidInterface| {
-        let paired = || {
-            let address = bluetooth_address(&i.path)?;
-            ble.iter().find(|p| p.address == address).map(|p| p.name.as_str())
-        };
-        i.bus == hid::Bus::Bluetooth
-            && (i.product.as_deref().is_some_and(says_mouse) || paired().is_some_and(says_mouse))
+        if i.bus != hid::Bus::Bluetooth {
+            return None;
+        }
+        let paired = bluetooth_address(&i.path).and_then(|a| ble.iter().find(|p| p.address == a));
+        let names = [i.product.clone(), paired.map(|p| p.name.clone())];
+        names.into_iter().flatten().find(|n| says_mouse(n, models))
     };
-    if !interfaces.iter().any(mouse) {
+    let mice: Vec<Option<String>> = interfaces.iter().map(mouse).collect();
+    if mice.iter().all(Option::is_none) {
         return Cow::Borrowed(interfaces);
     }
-    interfaces.iter().filter(|i| !mouse(i)).cloned().collect()
+    mice.iter().flatten().for_each(|name| tell_once(name));
+    interfaces.iter().zip(&mice).filter(|(_, mouse)| mouse.is_none()).map(|(i, _)| i.clone()).collect()
+}
+
+/// Say in the log that `name` is left out: once, every look finds it again.
+fn tell_once(name: &str) {
+    static TOLD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    if TOLD.lock().is_ok_and(|mut told| told.insert(name.to_owned())) {
+        tracing::info!(%name, "a mouse on Bluetooth, left out of the keyboards");
+    }
 }
 
 /// Whether a device is a mouse, or a mouse's receiver, by its first
@@ -674,7 +701,7 @@ fn classify_with(
     radio: bool,
     mut descriptor: impl FnMut(&HidInterface) -> Option<Vec<u8>>,
 ) -> Found {
-    let interfaces = &*without_bluetooth_mice(interfaces, ble);
+    let interfaces = &*without_bluetooth_mice(interfaces, ble, models);
     /// What the cable's vendor channels say about one family.
     #[derive(Default)]
     struct Verdict {
@@ -1184,9 +1211,21 @@ mod tests {
                 assert_eq!(see(&both, &peers), [(ConnectionKind::Bluetooth, 1)], "{name}, {own}");
             }
         }
-        // By its own name too, and a keyboard sold with a mouse is none.
+        // By its own name too.
         assert!(see(&[iface(0xFEFE, 1, hid::Bus::Bluetooth, "BT5.0MOUSE2")], &[]).is_empty());
-        assert!(!says_mouse("Keyboard and mouse set") && !says_mouse("AK980 PRO-1"));
+        // A name with a keyboard in it stays one, whatever else it says.
+        let mouse = |name| says_mouse(name, catalogue().unwrap());
+        assert!(mouse("BT5.0MOUSE2") && mouse("Mouse 870") && mouse("Teak 2 mouse"));
+        for name in [
+            "AK980 PRO-1",
+            "AK980 PRO mouse keys",
+            "my ak820-mouse",
+            "AK999MOUSE",
+            "AULA F75 Max mouse layer",
+            "Keyboard and mouse set",
+        ] {
+            assert!(!mouse(name), "{name}");
+        }
     }
 
     /// Konu 5b.1: the receiver and Bluetooth come with the same ids
