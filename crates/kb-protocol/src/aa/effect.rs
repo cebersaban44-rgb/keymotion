@@ -43,8 +43,8 @@ pub const TOP_LEVEL: u8 = 6;
 /// Highest direction code.
 pub const MAX_DIRECTION: u8 = 3;
 /// The app's level (0–5, the "04 xx" range) → the keyboard's (1–5). Level
-/// 0 has no counterpart and becomes 1; whether 1 is dim or off on this
-/// keyboard is not measured yet.
+/// 0 has no counterpart and becomes 1. What 1 looks like is the keyboard's
+/// own: on an Epomaker HE80 it is no light at all (its owner, firmware 1.16).
 pub const LEVELS: [u8; 6] = [1, 1, 2, 3, 4, 5];
 
 /// Whether `m` is one of the effects the app offers.
