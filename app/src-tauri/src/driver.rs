@@ -321,12 +321,24 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// Packets that change what the keyboard holds, sent so far: a save that
+    /// failed without one left it as it was.
+    pub fn pages_sent(&self) -> u64 {
+        match self {
+            Self::Ff13(d) => d.pages_sent(),
+            Self::Aa(d) => d.pages_sent(),
+        }
+    }
+
     /// One live frame (LED colours, calibrated and dimmed): RAM only, gone
     /// once the stream stops. "AA": held back while the keyboard ignores
     /// writes (just switched on or reset; the UI says so).
-    pub fn live_frame(&mut self, frame: Vec<(u8, Rgb)>) -> Result<()> {
+    pub fn live_frame(&mut self, frame: Vec<(u8, Rgb)>) -> Result<bool> {
         match self {
-            Self::Ff13(d) => Ok(d.realtime_frame(frame)?),
+            Self::Ff13(d) => {
+                d.realtime_frame(frame)?;
+                Ok(true)
+            }
             Self::Aa(d) => d.live_frame(frame),
             Self::Spark(_) => Err(not_yet("live lights")),
         }
@@ -1038,7 +1050,7 @@ mod tests {
         assert_eq!(a, b, "clock");
 
         let frame = vec![(1, [255, 0, 0]), (2, [0, 0, 255])];
-        let (a, b) = both(|d| d.live_frame(frame.clone()), |s| s.realtime_frame(frame.clone()));
+        let (a, b) = both(|d| d.live_frame(frame.clone()).map(|_| ()), |s| s.realtime_frame(frame.clone()));
         assert_eq!(a, b, "live frame");
     }
 
