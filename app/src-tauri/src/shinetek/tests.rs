@@ -939,9 +939,28 @@ fn the_guides_macro_goes_onto_page_down_and_off_again() {
         let word: String = steps.iter().filter(|s| s.down).map(|s| char::from(b'a' + s.key - 4)).collect();
         assert_eq!((times, word.as_str(), steps.len()), (1, "keymotion", 18));
         assert_eq!(d.left(), [UnlockStep::Keymap], "its way back is a key's");
+        assert_eq!(d.changed(), [UnlockStep::Macros], "and the page names the macro");
+        assert!(matches!(d.key_anew(), Err(Error::NotNow)), "the plain way first");
         d.macro_back().unwrap();
         d.macro_back().unwrap();
         assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
+        // It still plays: another key, and then its own. The next save writes
+        // that key again, though nothing of the page's changed it.
+        let keys = sim.state().sent(cmd::KEY);
+        d.key_anew().unwrap();
+        let sent: Vec<u8> = sim.state().packets.iter().filter(|p| p[5] == cmd::KEY).skip(keys).map(|p| p[8]).collect();
+        assert_eq!(sent, [PAUSE, PAGE_DOWN]);
+        assert!(untouched(&sim) && d.left().is_empty());
+        let keys = sim.state().sent(cmd::KEY);
+        d.apply_keymap(Layer::Base, &LayerMap::new(), &mut LayerMap::new()).unwrap();
+        assert_eq!(sim.state().sent(cmd::KEY), keys + 1);
+        d.apply_keymap(Layer::Base, &LayerMap::new(), &mut LayerMap::new()).unwrap();
+        assert_eq!(sim.state().sent(cmd::KEY), keys + 1);
+        // A key of the key step is no macro.
+        d.change_key(&LayerMap::new()).unwrap();
+        assert!(matches!(d.macro_back(), Err(Error::NotNow)));
+        d.key_back().unwrap();
+        assert!(matches!(d.macro_back(), Err(Error::NotNow)) && matches!(d.key_anew(), Err(Error::NotNow)));
 
         // The app went down with it on the key.
         let led = d.led_of(PAGE_DOWN).unwrap();
@@ -986,7 +1005,7 @@ fn a_light_changed_on_the_keyboard_is_heard() {
 /// One of the guide's steps, by name.
 type Step = (&'static str, fn(&mut StDriver) -> Result<()>);
 
-const STEPS: [Step; 9] = [
+const STEPS: [Step; 10] = [
     ("dimmer", |d| d.dimmer().map(|_| ())),
     ("steady", |d| d.steady().map(|_| ())),
     ("back", |d| {
@@ -1012,6 +1031,11 @@ const STEPS: [Step; 9] = [
     ("macro back", |d| {
         d.put_macro(&LayerMap::new())?;
         d.macro_back()
+    }),
+    ("key anew", |d| {
+        d.put_macro(&LayerMap::new())?;
+        d.macro_back()?;
+        d.key_anew()
     }),
 ];
 

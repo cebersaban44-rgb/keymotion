@@ -415,6 +415,31 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// [`Self::left`] as the pages name it: by what was changed.
+    pub fn changed(&self) -> Vec<UnlockStep> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) => self.left(),
+            Self::St(d) => d.changed(),
+        }
+    }
+
+    /// Painted keys come back with a light that is put back.
+    pub fn paints_again(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) => false,
+            Self::St(d) => d.paints_again(),
+        }
+    }
+
+    /// The ways of writing that take the guide's macro off its key.
+    pub fn macro_goes_by(&self) -> &'static [UnlockStep] {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) => &[UnlockStep::Macros, UnlockStep::Keymap],
+            // The key's own code is all.
+            Self::St(_) => &[UnlockStep::Keymap],
+        }
+    }
+
     /// Hear what its owner chose on the keyboard while something waits to be
     /// put back. Nothing is sent.
     pub fn hear(&mut self) -> Result<()> {

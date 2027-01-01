@@ -1225,6 +1225,8 @@ pub struct KeyboardInfo {
     /// itself; what is chosen on the keyboard until then is replaced. Only
     /// the AK820 MAX tells of a light chosen on it: that one stays, if
     /// Keymotion is running and the cable is in at that moment.
+    /// `macros`: the guide's macro is on Page Down until then, which types
+    /// its nine letters.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub put_back_waits: Option<Vec<kb_features::UnlockStep>>,

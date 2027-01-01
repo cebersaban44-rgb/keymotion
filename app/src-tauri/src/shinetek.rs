@@ -136,6 +136,9 @@ struct TriedKey {
     key: u8,
     /// What it goes back to: its own code, or what the app had it do.
     back: u8,
+    /// It plays the guide's macro until then.
+    #[serde(default)]
+    plays: bool,
 }
 
 /// What the guide has put back, for an owner who doesn't see it: the same can
@@ -511,6 +514,19 @@ impl StDriver {
         left
     }
 
+    /// [`Self::left`] by what was changed, not by what the way back is written
+    /// with: the guide's macro goes again as a key does.
+    pub fn changed(&self) -> Vec<UnlockStep> {
+        let plays = self.notes.tried_key.is_some_and(|t| t.plays);
+        let was = |step| if step == UnlockStep::Keymap && plays { UnlockStep::Macros } else { step };
+        self.left().into_iter().map(was).collect()
+    }
+
+    /// Painted keys come back with the light.
+    pub fn paints_again(&self) -> bool {
+        self.notes.painted.is_some()
+    }
+
     /// The live mode is open on the keyboard now.
     pub fn live_open(&self) -> bool {
         self.kb.is_live()
@@ -837,10 +853,10 @@ impl StDriver {
 
     /// Note down that Page Down is about to do something else, and what it
     /// goes back to.
-    fn tries_page_down(&mut self, held: &LayerMap) -> Result<()> {
+    fn tries_page_down(&mut self, held: &LayerMap, plays: bool) -> Result<()> {
         let led = self.led_of(PAGE_DOWN)?;
         let back = code_of(PAGE_DOWN, held.get(&led).copied().unwrap_or(KeyAction::Default))?;
-        self.note(|n| n.tried_key = Some(TriedKey { key: PAGE_DOWN, back }))
+        self.note(|n| n.tried_key = Some(TriedKey { key: PAGE_DOWN, back, plays }))
     }
 
     fn led_of(&self, key: u8) -> Result<u8> {
@@ -1007,7 +1023,7 @@ impl Steps for StDriver {
     fn change_key(&mut self, held: &LayerMap) -> Result<()> {
         self.has("changing a single key")?;
         self.look()?;
-        self.tries_page_down(held)?;
+        self.tries_page_down(held, false)?;
         let r = self.kb.assign_key(PAGE_DOWN, PAUSE);
         self.check(r)
     }
@@ -1026,13 +1042,29 @@ impl Steps for StDriver {
     fn put_macro(&mut self, held: &LayerMap) -> Result<()> {
         self.has("macros")?;
         self.look()?;
-        self.tries_page_down(held)?;
+        self.tries_page_down(held, true)?;
         let r = self.kb.assign_macro(PAGE_DOWN, 1, &typed(WORD));
         self.check(r)
     }
 
     /// The key's own code takes the macro off it, as on AJAZZ's pages.
     fn macro_back(&mut self) -> Result<()> {
+        // A key of the step before is no macro.
+        self.notes.tried_key.or(self.again.key).filter(|t| t.plays).ok_or(Error::NotNow)?;
+        self.key_back()
+    }
+
+    fn key_anew(&mut self) -> Result<()> {
+        // Only after the plain way back.
+        let tried = self.again.key.filter(|t| t.plays && self.notes.tried_key.is_none()).ok_or(Error::NotNow)?;
+        // Nobody can say what is on it now: the next save of keys writes it
+        // again, whatever the app's record says.
+        self.note(|n| {
+            n.unsure_keys.insert(tried.key);
+            n.tried_key = Some(tried);
+        })?;
+        let r = self.kb.assign_key(tried.key, PAUSE);
+        self.check(r)?;
         self.key_back()
     }
 
