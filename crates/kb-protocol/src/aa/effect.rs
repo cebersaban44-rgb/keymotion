@@ -244,6 +244,11 @@ impl AaEffect {
             && (self.brightness, self.speed, self.direction) == (read.brightness, read.speed, read.direction)
     }
 
+    /// Whether it has a level most keyboards of the family don't: the sixth.
+    pub fn above_family(&self) -> bool {
+        self.brightness.max(self.speed) > MAX_LEVEL
+    }
+
     /// Whether this mode shows the per-key table (20, 21, 128).
     pub fn shows_per_key(&self) -> bool {
         PER_KEY_MODES.contains(&self.mode)

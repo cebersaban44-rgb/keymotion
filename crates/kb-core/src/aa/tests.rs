@@ -1,6 +1,6 @@
 //! The driver against the simulated keyboard.
 
-use super::sim::{Faults, Sim, SimPort, SimState, FACTORY_EFFECT};
+use super::sim::{Faults, Sim, SimPort, SimState, SixthLevel, FACTORY_EFFECT};
 use super::*;
 use kb_devices::{Capability, ConnectionKind, ModeSpec, Model, Protocol};
 use kb_protocol::aa::keymap::{func_ids, page};
@@ -2852,7 +2852,7 @@ fn a_keyboard_without_rules_of_its_own_gets_the_bytes_of_1_4_2() {
             }
         }
     }
-    // 789 of the 1,138 USB ids; the other 349 are the next test's.
+    // 803 of the 1,152 USB ids; the other 349 are the next test's.
     assert!(plain > 780, "{plain}");
 }
 
@@ -2960,6 +2960,124 @@ fn a_level_saved_by_another_version_is_shown_and_comes_back() {
         k.restore(&backup, None).unwrap();
         assert_eq!(sim.state().effect[9..=10], [top, top], "{id}");
     }
+}
+
+fn effect_writes(sim: &Sim) -> usize {
+    sim.state().packets.iter().filter(|p| p[2] == cmd::SET_EFFECT).count()
+}
+
+/// What a maker's driver writes, one of its keyboards may still not keep.
+#[test]
+fn a_keyboard_without_the_sixth_level_gets_the_fifth_from_then_on() {
+    let id = "board-ajazz-keyboard-aa-8047";
+    let usb = UsbIdentity { pid: 0x8047, release: 0x0100, ..Sim::usb() };
+    let full = EffectSettings { brightness: 5, speed: 5, ..red_breath() };
+    for fault in [SixthLevel::Ignored, SixthLevel::Kept(0xFF), SixthLevel::Kept(5), SixthLevel::Kept(0)] {
+        let sim = Sim::listed(id, usb);
+        sim.state().faults.sixth = Some(fault);
+        let mut k = listed(&sim, id, usb);
+        k.read_all().unwrap();
+        k.apply_effect(&full).unwrap_or_else(|e| panic!("{fault:?}: {e}"));
+        assert_eq!(sim.state().effect[9..=10], [5, 5], "{fault:?}");
+        assert_eq!(effect_writes(&sim), 2, "{fault:?}");
+        assert!(k.is_sane() && k.sixth().refused && !k.below_top(), "{fault:?}");
+        let held = k.current_effect().unwrap();
+        assert_eq!((held.settings(), held.color_known), (full, true), "{fault:?}");
+        // Once: an effect, a design and the next connection know it.
+        k.apply_effect(&EffectSettings { brightness: 2, ..full }).unwrap();
+        k.apply_per_key([(ENTER, [1, 2, 3])], 5).unwrap();
+        assert_eq!((effect_writes(&sim), sim.state().effect[9]), (4, 5), "{fault:?}");
+        let known = k.sixth();
+        let mut k = listed(&sim, id, usb);
+        k.set_sixth(known);
+        k.read_all().unwrap();
+        assert!(!k.below_top(), "{fault:?}");
+        k.apply_effect(&full).unwrap();
+        assert_eq!(effect_writes(&sim), 5, "{fault:?}");
+        // A backup from a keyboard that kept one goes back as far as it can.
+        let mut six = k.snapshot().unwrap().clone();
+        (six.effect.0[9], six.effect.0[10]) = (6, 6);
+        six.effect_color = Some(PINK.into());
+        k.restore(&six, None).unwrap();
+        assert_eq!(sim.state().effect[9..=10], [5, 5], "{fault:?}");
+    }
+    // A keyboard that takes no write at all is an error as before, and says
+    // nothing about the level.
+    let sim = Sim::listed(id, usb);
+    sim.state().faults.ignore_writes = Some(cmd::SET_EFFECT);
+    let mut k = listed(&sim, id, usb);
+    k.read_all().unwrap();
+    assert!(matches!(k.apply_effect(&full), Err(AaError::Readback { what: "effect" })));
+    assert!(!k.sixth().refused);
+    // One that keeps it is told once.
+    let sim = Sim::listed(id, usb);
+    let mut k = listed(&sim, id, usb);
+    k.read_all().unwrap();
+    k.apply_effect(&full).unwrap();
+    assert_eq!((effect_writes(&sim), k.sixth().refused), (1, false));
+}
+
+/// Somebody whose light is at the 5 of 1.4.2 can save it again: nothing else
+/// about it has changed.
+#[test]
+fn a_light_below_the_keyboards_highest_says_so() {
+    let id = "board-ajazz-keyboard-aa-8047";
+    let usb = UsbIdentity { pid: 0x8047, release: 0x0100, ..Sim::usb() };
+    let at = |mode: u8, brightness: u8, speed: u8| EffectSettings { mode, brightness, speed, ..red_breath() };
+    for (id, pid, held, below) in [
+        (id, 0x8047, at(7, 5, 3), true),
+        (id, 0x8047, at(7, 2, 5), true),
+        (id, 0x8047, at(7, 4, 4), false),
+        // Static has no speed to see, off has neither.
+        (id, 0x8047, at(1, 3, 5), false),
+        (id, 0x8047, at(128, 5, 3), true),
+        (id, 0x8047, at(128, 3, 5), false),
+        ("board-epomaker-he80-aa", 0x8092, at(7, 5, 5), false),
+    ] {
+        let usb = UsbIdentity { pid, ..usb };
+        let sim = Sim::listed(id, usb);
+        sim.state().set_effect_by_another_tool(effect_of_1_4_2(&held));
+        let mut k = listed(&sim, id, usb);
+        k.read_all().unwrap();
+        assert_eq!(k.below_top(), below, "{id} {held:?}");
+        if below && held.mode == 7 {
+            k.apply_effect(&held).unwrap();
+            assert!(!k.below_top(), "{held:?}");
+        }
+    }
+}
+
+/// The makers' programs write a sixth level in colours the keyboard doesn't
+/// tell: it is the app's only when the app wrote it.
+#[test]
+fn a_sixth_level_from_another_program_is_not_taken_for_the_apps() {
+    let id = "board-ajazz-keyboard-aa-8047";
+    let usb = UsbIdentity { pid: 0x8047, release: 0x0100, ..Sim::usb() };
+    let sim = Sim::listed(id, usb);
+    let saved = EffectSettings { brightness: 5, speed: 5, ..red_breath() };
+    let app = AaEffect::from_settings(&saved).unwrap();
+    // The app saved red at 5 on 1.4.2; then the maker's program blue at 6.
+    let mut blue = effect_of_1_4_2(&EffectSettings { color: [0, 0, 0xFF], ..saved });
+    (blue[9], blue[10]) = (6, 6);
+    sim.state().set_effect_by_another_tool(blue);
+    let mut k = listed(&sim, id, usb);
+    let backup = k.read_all().unwrap();
+    let read = k.current_effect().unwrap();
+    assert!(!read.color_known);
+    assert_eq!(k.recognised(app, &read.effect), None);
+    k.apply_effect(&EffectSettings { mode: 2, brightness: 3, ..saved }).unwrap();
+    assert!(matches!(k.restore(&backup, None), Err(AaError::ColorUnknown)), "the user is asked");
+
+    // Saved from here, it is the app's again, on the next connection too.
+    k.apply_effect(&saved).unwrap();
+    let known = k.sixth();
+    let mut k = listed(&sim, id, usb);
+    k.set_sixth(known);
+    k.read_all().unwrap();
+    let read = k.current_effect().unwrap().effect;
+    assert_eq!(k.recognised(app, &read).map(|e| (e.brightness, e.color)), Some((6, saved.color)));
+    let other = AaEffect { color: [0, 0xFF, 0], ..app };
+    assert_eq!(k.recognised(other, &read), None, "the record is about another light by now");
 }
 
 /// A backup from 1.4.2 may hold an effect the keyboard doesn't have.

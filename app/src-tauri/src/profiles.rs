@@ -57,7 +57,9 @@
 //! ```
 //!
 //! Every part is optional. The screen picture travels with the file (the
-//! factory animation never does, as in a backup). An import is checked
+//! factory animation never does, as in a backup). What an action key does
+//! never does either (`actions/`): the key goes back to its default on
+//! import, and how many did is said. An import is checked
 //! whole before anything is stored.
 
 use crate::backup::ScreenItemBackup;
@@ -779,6 +781,18 @@ pub struct ProfileSaved {
     pub name: String,
 }
 
+/// A profile brought in from a file.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProfileImported {
+    pub id: String,
+    pub name: String,
+    /// Keys that started something on the computer the file is from: back
+    /// to their default, as that does not come with the file.
+    pub action_keys: u32,
+}
+
 /// How a part of a load went.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "kebab-case")]
@@ -1285,10 +1299,17 @@ pub fn parse(bytes: &[u8]) -> Result<ProfileFile, String> {
 pub struct Imported {
     pub profile: Profile,
     pub picture: Option<(String, ScreenItemKind, ScreenAnimation)>,
+    /// See [`ProfileImported::action_keys`].
+    pub action_keys: u32,
 }
 
 pub fn check_import(file: ProfileFile) -> Result<Imported, String> {
-    let p = file.profile;
+    let mut p = file.profile;
+    // The numbers on its keys mean something on the other computer only.
+    let action_keys = p.keymap.as_mut().map_or(0, |k| {
+        let gone = |_: u8| None;
+        crate::actions::book::move_slots(&mut k.base, gone) + crate::actions::book::move_slots(&mut k.fn_layer, gone)
+    });
     let picture = match p.screen {
         Some(item) if item.kind != ScreenItemKind::Factory => {
             let anim = item.animation().ok_or(ERR_DAMAGED)?;
@@ -1310,7 +1331,7 @@ pub fn check_import(file: ProfileFile) -> Result<Imported, String> {
         screen,
     }
     .checked()?;
-    Ok(Imported { profile, picture })
+    Ok(Imported { profile, picture, action_keys })
 }
 
 /// Profiles from a backup, checked: unknown models are left out (as the
@@ -1985,6 +2006,35 @@ mod tests {
         let bytes = export(&p, Some((&item("AJAZZ", ScreenItemKind::Factory), &blob)), "0.1.0", 9.0).unwrap();
         let imported = check_import(parse(&bytes).unwrap()).unwrap();
         assert!(imported.picture.is_none() && imported.profile.screen.is_none());
+    }
+
+    #[test]
+    fn a_profile_file_brings_no_actions() {
+        let keys = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let profile = Profile {
+            id: "p1".into(),
+            name: "Oyun".into(),
+            created_ms: 1.0,
+            updated_ms: 1.0,
+            model_id: MODEL.into(),
+            lighting: None,
+            keymap: Some(ProfileKeymap {
+                base: keys(&[("123", "03d00100"), ("33", "03e90000")]),
+                fn_layer: keys(&[("122", "03ef0100")]),
+            }),
+            macros: None,
+            screen: None,
+        };
+        let bytes = export(&profile, None, "1.4.3", 1.0).unwrap();
+        let imported = check_import(parse(&bytes).unwrap()).unwrap();
+        assert_eq!(imported.action_keys, 2);
+        let k = imported.profile.keymap.unwrap();
+        assert_eq!(k.base, keys(&[("33", "03e90000")]), "the volume key stays");
+        assert!(k.fn_layer.is_empty());
+        // One without any says nothing.
+        let plain = Profile { keymap: Some(ProfileKeymap::default()), ..profile };
+        let bytes = export(&plain, None, "1.4.3", 1.0).unwrap();
+        assert_eq!(check_import(parse(&bytes).unwrap()).unwrap().action_keys, 0);
     }
 
     #[test]

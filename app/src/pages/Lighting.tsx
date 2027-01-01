@@ -33,6 +33,7 @@ import { getLightingCatalog, setLiveFrame } from "../lib/ipc";
 import { useT, type MessageKey } from "../lib/i18n";
 import {
   inRange,
+  oneMoreLevel,
   REACTIVE_EFFECTS,
   sameColors,
   sameEffect,
@@ -84,7 +85,7 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
   const answering = kb.link === "answering";
   // Without the key layout nothing is drawn, and no live light runs.
   const drawn = !!kb.geometry;
-  const mirror = useMirror(usb && drawn && tab === "effects", kb.protocol);
+  const mirror = useMirror(usb && drawn && tab === "effects", kb.facts.redReadBackIsOpen);
   const perKey = useLighting((s) => s.perKey);
   // The gauges draw the keys while on: the saved lighting does not show.
   const gaugesOn = useGauges((s) => !!s.state?.settings.enabled);
@@ -219,7 +220,7 @@ function Plate({
 
 function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: boolean; mirror: ColorMap | null }) {
   const t = useT();
-  const { effect, setEffect, applyEffectDraft, appliedEffect, revertEffect } = useLighting();
+  const { effect, setEffect, applyEffectDraft, appliedEffect, savedPerKey, revertEffect } = useLighting();
   const [every, setEvery] = useState<EffectInfo[]>([]);
 
   useEffect(() => {
@@ -392,6 +393,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
 
       <ActionBar
         changes={changes}
+        offer={oneMoreLevel({ appliedEffect, savedPerKey }, kb) === "effect" ? t("bar.oneMoreLevel") : null}
         blocked={blocked}
         canSave={canWrite && !!current}
         onSave={applyEffectDraft}
@@ -638,12 +640,13 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
 
       <ActionBar
         left={
-          <label className="flex items-center gap-2.5 text-[14px]" title={t(kb.protocol === "ajazz-aa" ? "light.livePreviewHint.aa" : "light.livePreviewHint")}>
+          <label className="flex items-center gap-2.5 text-[14px]" title={t(kb.facts.saysLightLingers ? "light.livePreviewHint.aa" : "light.livePreviewHint")}>
             <span className={usb ? "text-ink" : "text-ink-3"}>{t("light.livePreview")}</span>
             <Toggle label={t("light.livePreview")} checked={livePreview} onChange={setLivePreview} disabled={!usb} />
           </label>
         }
         changes={changes}
+        offer={oneMoreLevel({ appliedEffect: null, savedPerKey }, kb) ? t("bar.oneMoreLevel") : null}
         blocked={blocked}
         canSave={usb}
         onSave={savePerKeyDraft}

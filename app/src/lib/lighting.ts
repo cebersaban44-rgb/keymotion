@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { EffectRequest } from "../bindings/EffectRequest";
 import type { LedColor } from "../bindings/LedColor";
+import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { LevelRange } from "../bindings/LevelRange";
 import type { MessageKey } from "./i18n";
 import { applyEffect, applyPerKey, lightingLoad, lightingSave } from "./ipc";
@@ -331,6 +332,15 @@ export function lightingUnsaved(
     return same ? null : "per-key";
   }
   return null;
+}
+
+/** Whether the light kept in `s` is at the 5 of earlier versions on a
+ *  keyboard that goes one level higher (`AaStatus.belowTop`): saving it
+ *  again, unchanged, takes it there. */
+export function oneMoreLevel(s: Pick<LightingState, "appliedEffect" | "savedPerKey">, kb: Pick<KeyboardInfo, "aaStatus">): LightingDraft {
+  if (!kb.aaStatus?.belowTop) return null;
+  if (s.savedPerKey) return s.savedPerKey.brightness === 5 ? "per-key" : null;
+  return s.appliedEffect && Math.max(s.appliedEffect.brightness, s.appliedEffect.speed) === 5 ? "effect" : null;
 }
 
 /** `level` as a keyboard with these levels shows it: the record is one for

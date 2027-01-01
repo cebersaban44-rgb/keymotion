@@ -75,7 +75,7 @@ use kb_protocol::aa::{clock, cmd, effect, frame, info, keymap, macros, notify, p
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
 use kb_protocol::sonix::macros::MacroStep;
 use kb_protocol::sonix::screen::ScreenAnimation;
-use kb_protocol::sonix::{ClockTime, EffectSettings, Rgb};
+use kb_protocol::sonix::{self, caps, ClockTime, EffectSettings, Rgb};
 use kb_transport::hid::HidChannel;
 use kb_transport::TransportError;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -588,8 +588,19 @@ fn reads_as(e: &AaEffect) -> AaEffect {
     AaEffect { mode, ..*e }
 }
 
+/// What a keyboard did with the sixth brightness and speed level its maker's
+/// driver writes ([`Lights::top`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Sixth {
+    /// It didn't keep it, and took the fifth right after: none is sent again.
+    pub refused: bool,
+    /// The last effect with a sixth level written from here, as it went out.
+    pub written: Option<AaEffect>,
+}
+
 /// An "AA" keyboard on its FF68 command channel.
 pub struct AaKeyboard<P: OutputPort> {
+    sixth: Sixth,
     port: P,
     layout: AaLayout,
     usb: UsbIdentity,
@@ -627,6 +638,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             sanity: None,
             effect: None,
             written: None,
+            sixth: Sixth::default(),
             upload_interrupted: None,
             upload_cooldown: UPLOAD_COOLDOWN,
             settle_until: Some(Instant::now() + SETTLE),
@@ -1270,33 +1282,58 @@ impl<P: OutputPort> AaKeyboard<P> {
 
     // ---------------------------------------------------------------- writing
 
-    /// Write an effect and read it back: levels and direction, and the mode
-    /// up to [`effect::READS_AS_OFF`] (mode 128 reads back as 0); the
-    /// colour does not read back.
+    /// What is known about this keyboard's sixth level; the app keeps it for
+    /// the next connection ([`Self::set_sixth`]).
+    pub fn sixth(&self) -> Sixth {
+        self.sixth
+    }
+
+    pub fn set_sixth(&mut self, known: Sixth) {
+        self.sixth = known;
+    }
+
+    /// The light is at the family's highest level (Keymotion 1.4.2's 5, or
+    /// the maker's program's) on a keyboard with one more: the same light
+    /// saved again goes there. Counts only what the effect shows.
+    pub fn below_top(&self) -> bool {
+        let Some(read) = self.effect else { return false };
+        let e = read.effect;
+        // A 0 nobody here wrote is off or a design: it cannot tell.
+        let design = e.shows_per_key() || (e.mode == 0 && !read.mode_known);
+        let has = |cap| sonix::effect(e.mode).is_some_and(|fx| fx.has(cap));
+        let bright = e.brightness == effect::MAX_LEVEL && (design || has(caps::BRIGHTNESS));
+        let fast = e.speed == effect::MAX_LEVEL && !design && has(caps::SPEED);
+        self.lights().top > effect::MAX_LEVEL && (bright || fast)
+    }
+
+    /// Write an effect and read it back ([`Self::send_effect`]). A keyboard
+    /// that doesn't keep the sixth level its maker's driver writes gets the
+    /// fifth, which every keyboard of the family took, and no sixth again
+    /// ([`Sixth::refused`]).
     fn put_effect(&mut self, e: &AaEffect) -> Result<()> {
         let lights = self.lights();
         if !lights.has(e.mode) {
             return Err(AaError::Unsupported(NO_SUCH_EFFECT));
         }
-        let e = &self.as_written(*e);
-        let data = e.encode_to(lights.top)?;
-        self.write_block(cmd::SET_EFFECT, &data)?;
-        self.written = Some(*e);
-        let raw = match self.read_back(cmd::EFFECT, effect::LEN, "effect") {
-            Ok(raw) => raw,
-            Err(err) => {
-                // Not confirmed: the driver does not vouch for it.
-                self.written = None;
-                self.effect = None;
-                return Err(err);
-            }
-        };
-        let back = AaEffect::decode(&raw)?;
+        let mut e = self.as_written(*e);
+        let resets = self.watch.resets;
+        let (mut raw, mut back) = self.send_effect(&e, lights.top)?;
+        if e.above_family() && !e.matches_readback(&back) {
+            tracing::info!(brightness = back.brightness, speed = back.speed, "no sixth level kept; the fifth goes");
+            e = levels_in_range(e, effect::MAX_LEVEL);
+            (raw, back) = self.send_effect(&e, effect::MAX_LEVEL)?;
+            // After a reset in between nothing it was told was kept: that
+            // says nothing about the level.
+            self.sixth.refused |= e.matches_readback(&back) && self.watch.resets == resets;
+        }
         let read = self.remember(back);
         if !e.matches_readback(&back) {
             self.written = None;
             self.effect = Some(self.interpret(back));
             return Err(self.readback_failed("effect"));
+        }
+        if e.above_family() {
+            self.sixth.written = Some(e);
         }
         self.patch_snapshot(|s| {
             s.effect_mode = known_mode(&raw, read);
@@ -1304,6 +1341,27 @@ impl<P: OutputPort> AaKeyboard<P> {
             s.effect_color = read.color().map(Into::into);
         });
         Ok(())
+    }
+
+    /// Write an effect and read it again: levels and direction come back,
+    /// and the mode up to [`effect::READS_AS_OFF`] (mode 128 reads back as
+    /// 0); the colour does not.
+    fn send_effect(&mut self, e: &AaEffect, top: u8) -> Result<(Vec<u8>, AaEffect)> {
+        let data = e.encode_to(top)?;
+        self.write_block(cmd::SET_EFFECT, &data)?;
+        self.written = Some(*e);
+        match self.read_back(cmd::EFFECT, effect::LEN, "effect") {
+            Ok(raw) => {
+                let back = AaEffect::decode(&raw)?;
+                Ok((raw, back))
+            }
+            Err(err) => {
+                // Not confirmed: the driver does not vouch for it.
+                self.written = None;
+                self.effect = None;
+                Err(err)
+            }
+        }
     }
 
     /// `e`, in the keyboard's own levels, as it goes to this keyboard:
@@ -1321,16 +1379,24 @@ impl<P: OutputPort> AaKeyboard<P> {
     }
 
     fn lights(&self) -> Lights {
-        self.layout.lights(self.usb.vid, self.usb.pid)
+        let mut lights = self.layout.lights(self.usb.vid, self.usb.pid);
+        if self.sixth.refused {
+            lights.top = lights.top.min(effect::MAX_LEVEL);
+        }
+        lights
     }
 
     /// The effect the app has on record, `app` (on the app's scale), as this
     /// keyboard holds it, when `read` (what the keyboard, or a backup of it,
     /// reads) can be it: as 1.4.2 sent it, level for level, or as it goes to
-    /// this keyboard now.
+    /// this keyboard now. At a sixth level it is the app's only when that
+    /// very effect was written from here: 1.4.2 sent none, and the makers'
+    /// programs do, in colours the keyboard doesn't tell.
     pub fn recognised(&self, app: AaEffect, read: &AaEffect) -> Option<AaEffect> {
         let written = self.as_written(app.with_top(self.lights().top));
-        [app, written].into_iter().find(|e| e.matches_readback(read)).map(|e| e.with_color(written.color_part()))
+        let e = [app, written].into_iter().find(|e| e.matches_readback(read))?;
+        let others = e.above_family() && effect::shows_color(e.mode) && self.sixth.written != Some(written);
+        (!others).then(|| e.with_color(written.color_part()))
     }
 
     /// Store an effect given in the keyboard's own values. **Writes flash.**

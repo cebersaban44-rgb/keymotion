@@ -47,6 +47,7 @@ import type { BackgroundSettings } from "../bindings/BackgroundSettings";
 import type { WindowsPage } from "../bindings/WindowsPage";
 import type { ProfilePart } from "../bindings/ProfilePart";
 import type { ProfileParts } from "../bindings/ProfileParts";
+import type { ProfileImported } from "../bindings/ProfileImported";
 import type { ProfileSaved } from "../bindings/ProfileSaved";
 import type { ProfilesState } from "../bindings/ProfilesState";
 import type { ScreenItem } from "../bindings/ScreenItem";
@@ -76,7 +77,7 @@ import mockKeymapCatalog from "../bindings/keymap-catalog.json";
 import mockWindowsShortcuts from "../bindings/windows-shortcuts.json";
 import mockCatalog from "../bindings/lighting-catalog.json";
 import type { MockBoard } from "./mockBoard";
-import { FF13_LIMITS } from "./offline";
+import { FF13_FACTS, FF13_LIMITS } from "./offline";
 
 export const inTauri = isTauri();
 
@@ -1139,7 +1140,7 @@ export async function importBackup(sections: BackupSection[]): Promise<BackupImp
       });
     }
     mockPending = null;
-    return { keymaps: [], macros: [], failed: [], skipped: 0 };
+    return { keymaps: [], macros: [], failed: [], skipped: 0, actionsOff: 0, actionKeys: 0 };
   }
   return invoke<BackupImported>("backup_import", { sections });
 }
@@ -1519,9 +1520,9 @@ export async function exportProfile(id: string, fileName: string): Promise<Backu
 }
 
 /** Add the profile in a file; it is checked whole first. */
-export async function importProfile(bytes: ArrayBuffer): Promise<ProfileSaved> {
+export async function importProfile(bytes: ArrayBuffer): Promise<ProfileImported> {
   if (import.meta.env.DEV && !inTauri) return mockImportProfile(bytes);
-  return invoke<ProfileSaved>("profiles_import", bytes);
+  return invoke<ProfileImported>("profiles_import", bytes);
 }
 
 /**
@@ -1764,7 +1765,7 @@ async function mockUpdateProfile(modelId: string, id: string): Promise<void> {
   });
 }
 
-async function mockImportProfile(bytes: ArrayBuffer): Promise<ProfileSaved> {
+async function mockImportProfile(bytes: ArrayBuffer): Promise<ProfileImported> {
   await mockDelay(200);
   let f: Record<string, unknown>;
   try {
@@ -1789,7 +1790,7 @@ async function mockImportProfile(bytes: ArrayBuffer): Promise<ProfileSaved> {
     screen: p.screen ?? null,
   };
   if (!PARTS.some((part) => profile[part] !== null)) throw new Error("profile file damaged");
-  return mockAdd(profile);
+  return { ...mockAdd(profile), actionKeys: 0 };
 }
 
 async function mockLoadProfilePart(modelId: string, id: string, part: ProfilePart): Promise<PartLoaded> {
@@ -2015,7 +2016,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
   const screen = kb.screen && b.screen && !q.has("noscreen") ? { ...(q.has("panel") ? kb.screen : b.screen), verified: false } : null;
   const recordId = b.protocol === "ajazz-aa" ? `${b.id}.aa` : b.id;
   // As driver.rs `family::limits` and dto.rs `on_lights`.
-  const levels = { min: b.protocol === "ajazz-aa" ? 1 : 0, max: Math.min(b.topLevel, 5) };
+  const levels = { ...kb.limits.brightness, max: Math.min(b.topLevel, 5) };
   return {
     ...kb,
     key: `${recordId}:Usb`,
@@ -2033,6 +2034,8 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     magnetic: b.magnetic || kb.magnetic,
     oneColor: b.oneColor || kb.oneColor,
     effects: kb.effects.filter((e) => !b.noEffects.includes(e)),
+    // Its light as 1.4.2 left it, until something is saved.
+    aaStatus: kb.aaStatus && { ...kb.aaStatus, belowTop: b.topLevel > 5 && mockReadBack.effect === null && mockReadBack.perKey === null },
     screen,
     limits: { ...kb.limits, brightness: levels, speed: levels, screen: { ...kb.limits.screen, maxFrames: screen ? Math.min(b.maxFrames, kb.limits.screen.maxFrames) : kb.limits.screen.maxFrames, provenFrames: 0 } },
     features,
@@ -2065,6 +2068,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         key: "family-0c45-800a-aula-s75pro:Usb",
         modelId: "family-0c45-800a-aula-s75pro",
         protocol: "sonix-ff13",
+        facts: FF13_FACTS,
         recordId: "family-0c45-800a-aula-s75pro",
         limits: FF13_LIMITS,
         batteryOverUsb: false,
@@ -2113,6 +2117,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         key: "aula-f75-max:Usb",
         modelId: "aula-f75-max",
         protocol: "sonix-ff13",
+        facts: FF13_FACTS,
         recordId: "aula-f75-max",
         limits: { ...FF13_LIMITS, screen: { ...FF13_LIMITS.screen, maxFrames: 255, provenFrames: 0 } },
         batteryOverUsb: false,
@@ -2162,6 +2167,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
       key: `ajazz-ak980-pro:${usb ? "Usb" : dongle ? "Dongle" : "Bluetooth"}`,
       modelId: "ajazz-ak980-pro",
       protocol: "sonix-ff13",
+      facts: FF13_FACTS,
       recordId: "ajazz-ak980-pro",
       // Firmware 1.06 plays "while held" until pressed again (driver.rs).
       limits:
@@ -2226,6 +2232,18 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
   keyActions: { disabled: false, holdMacro: false, holdMacroBroken: false, doubleClick: false },
 };
 
+/** What is known about the "AA" family, as [`FF13_FACTS`]. */
+const AA_FACTS: KeyboardInfo["facts"] = {
+  backups: true,
+  reportsItself: true,
+  saysLightLingers: true,
+  redReadBackIsOpen: false,
+  clockTurnsTheScreen: false,
+  uploadReplacesClock: true,
+  uploadStops: true,
+  knownToOldDriver: false,
+};
+
 /**
  * `?mock=aa769`: an AK980 PRO on AJAZZ's firmware 3.01 ("769") on the cable,
  * the "AA" family, as the simulator reports it; `?mock=aa8802`: an AK980 V2
@@ -2265,6 +2283,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     key: `${aa.modelId}.aa:Usb`,
     modelId: aa.modelId,
     protocol: "ajazz-aa",
+    facts: AA_FACTS,
     recordId: `${aa.modelId}.aa`,
     limits: AA_LIMITS,
     batteryOverUsb: true,
@@ -2283,6 +2302,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
       otherProgramSuspected: flags.has("other"),
       backup: readOnly?.kind === "no-backup" ? null : mockAaBackupFile(aa),
       effectColorKnown: true,
+      belowTop: false,
       readBack: { ...mockReadBack },
     },
     byChoice: false,

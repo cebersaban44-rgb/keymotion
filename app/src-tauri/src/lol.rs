@@ -785,7 +785,7 @@ mod tests {
         let mut seen = 0;
         for m in kb_devices::catalogue().unwrap() {
             let ids = KeyIds::of(m);
-            if !ids.by_id.contains_key("f1") {
+            if !ids.by_id.contains_key("f1") || !rows::whole(m) {
                 continue;
             }
             seen += 1;
@@ -813,7 +813,7 @@ mod tests {
         let mut seen = 0;
         for m in kb_devices::catalogue().unwrap() {
             let ids = KeyIds::of(m);
-            if ids.all.is_empty() || ids.by_id.contains_key("f1") {
+            if ids.all.is_empty() || ids.by_id.contains_key("f1") || !rows::whole(m) {
                 continue;
             }
             seen += 1;

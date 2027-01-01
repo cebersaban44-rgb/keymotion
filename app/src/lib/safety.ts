@@ -109,6 +109,7 @@ const RECORDS: Record<string, MessageKey> = {
   "calendar.json": "safety.record.calendar",
   "reminders.json": "safety.record.reminders",
   "profiles.json": "safety.record.profiles",
+  "actions.json": "km.cat.actions",
 };
 
 /** The record a settings file holds; `null` for files not worth a notice (the battery cache). */

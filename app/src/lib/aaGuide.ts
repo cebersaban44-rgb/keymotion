@@ -283,14 +283,14 @@ function scrollWhenShown(selector: string) {
   window.setTimeout(look, 250);
 }
 
-/** What the guide's checks look at, from the keyboard the UI shows. An
- *  "AA" keyboard keeps its own backup and reports each save read back; a
- *  keyboard of the "04 xx" family has the app's backup file saved from the
- *  guide, and no read-back; without a model file, nothing of it needs one
+/** What the guide's checks look at, from the keyboard the UI shows. One
+ *  Keymotion keeps backups of has its own and reports each save read back;
+ *  another has the app's backup file saved from the guide, and no read-back;
+ *  without a model file, nothing of it needs one
  *  (`stepsFor`). */
 export function checkFacts(kb: KeyboardInfo | null | undefined): CheckFacts | null {
   if (!kb || kb.connection !== "usb") return null;
-  if (kb.protocol !== "ajazz-aa") {
+  if (!kb.facts.backups) {
     const backup = isFamily(kb.modelId) || useGuide.getState().backupFile !== null;
     return { backup, writable: true, readBack: {} };
   }
@@ -302,7 +302,7 @@ export function checkFacts(kb: KeyboardInfo | null | undefined): CheckFacts | nu
 /** A keyboard the guide is for, and whether Keymotion can write to it. */
 function writableAa(kb: KeyboardInfo | null): { aaOnCable: boolean; writable: boolean } {
   const aaOnCable = guideOffered(kb);
-  const writable = kb?.protocol === "ajazz-aa" ? !!kb.aaStatus && kb.aaStatus.readOnly === null : true;
+  const writable = kb?.facts.backups ? !!kb.aaStatus && kb.aaStatus.readOnly === null : true;
   return { aaOnCable, writable: aaOnCable && writable };
 }
 
@@ -367,15 +367,15 @@ export function useGuideFollow() {
   const features = on?.features.join() ?? "";
   const proven = on?.trial?.proven.join() ?? "";
   const opened = openedHere(on?.trial).join();
-  const protocol = on?.protocol ?? "";
+  const backups = !!on?.facts.backups;
   useEffect(() => {
     if (!modelId || !model || !firmware) return;
     const now = useGuide.getState().book;
-    const own = stepsFor(modelId, features.split(","), protocol, proven.split(","));
+    const own = stepsFor(modelId, features.split(","), backups, proven.split(","));
     const steps = own === GUIDE_STEPS ? {} : { steps: own };
     const next = bookFor(now, { modelId, model, firmware, ...steps }, opened.split(","));
     if (next !== now) setBook(next);
-  }, [modelId, model, firmware, features, protocol, proven, opened]);
+  }, [modelId, model, firmware, features, backups, proven, opened]);
   const open = useGuide((s) => s.open);
   const since = useGuide((s) => s.openedAtMs);
   const trialKeyNow = on?.trial?.key ?? null;

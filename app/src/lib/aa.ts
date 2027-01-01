@@ -18,6 +18,7 @@ import { create } from "zustand";
 import type { AaStatus } from "../bindings/AaStatus";
 import type { FeatureId } from "../bindings/FeatureId";
 import type { KeyboardBackupInfo } from "../bindings/KeyboardBackupInfo";
+import type { KeyboardFacts } from "../bindings/KeyboardFacts";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardRestoreResult } from "../bindings/KeyboardRestoreResult";
 import type { ReadOnlyReason } from "../bindings/ReadOnlyReason";
@@ -29,6 +30,7 @@ import { adoptKeymapRecord } from "./keymap";
 import { useLighting } from "./lighting";
 import { useLive } from "./live";
 import { adoptMacrosRecord } from "./macros";
+import { FF13_FACTS } from "./offline";
 import { useScreen } from "./screen";
 import { useActiveKeyboard } from "./store";
 
@@ -63,17 +65,10 @@ export function useWriteBlock(kb?: KeyboardInfo | null, feature?: FeatureId): st
   return writeBlock(kb === undefined ? active : kb, t, feature);
 }
 
-/** The keyboard the UI shows is of the "AA" family and on the cable. */
-export function useAaOnCable(): boolean {
-  const kb = useActiveKeyboard();
-  return kb?.protocol === "ajazz-aa" && kb.connection === "usb";
-}
-
-/** The keyboard the UI shows is of the "AA" family (on any connection):
- *  AJAZZ's old official driver doesn't know its firmware, so the screen
- *  pages don't point to it. */
-export function useAaKeyboard(): boolean {
-  return useActiveKeyboard()?.protocol === "ajazz-aa";
+/** What is known about the family of the keyboard the UI shows; without
+ *  one, the stand-in's (lib/offline.ts). */
+export function useFacts(): KeyboardFacts {
+  return useActiveKeyboard()?.facts ?? FF13_FACTS;
 }
 
 /** A screen upload runs (library, editor, profile or live screen): a

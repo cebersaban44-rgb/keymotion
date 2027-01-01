@@ -21,6 +21,7 @@ import { LOL_STEP_MS, lolPreview, tryLol, useGames, type LolFrame } from "../lib
 import { useT, type MessageKey } from "../lib/i18n";
 import { gameSummaryCard, gameWords } from "../lib/liveCards";
 import { hasFRow } from "../lib/keyRows";
+import { RowsNote } from "../components/RowsNote";
 import { fromHex, toHex } from "../lib/pomodoroLights";
 import { useApp } from "../lib/store";
 import { Switch } from "./gamesRows";
@@ -343,6 +344,7 @@ function Preview({ kb, usb, settings }: { kb: KeyboardInfo; usb: boolean; settin
           <KeyboardView geometry={g} connection={kb.connection} colors={colors} compact label={t("games.lol.preview")} />
         </div>
       )}
+      <RowsNote geometry={g ?? null} />
       <div className="flex flex-wrap items-center gap-3 text-[12px] text-ink-2">
         <label className="flex items-center gap-2">
           {t("games.lol.preview.health")}
