@@ -18,8 +18,8 @@
 //! * Shinetek's two ([`Protocol::ShinetekFf02`], [`Protocol::ShinetekFf01`],
 //!   `kb_core::shinetek`): their arm is [`crate::shinetek::StDriver`], which
 //!   remembers what the keyboard doesn't tell, the light to go back to
-//!   first. Nothing of it reaches a real keyboard while the family's
-//!   `Facts::writable` is false.
+//!   first. Nothing of it reaches a keyboard before its owner has the guide
+//!   do it.
 //!
 //! [`Ports`] is where channels come from: the HID subsystem, or in debug
 //! builds a simulated "AA" keyboard (`KEYMOTION_SIM`, sim.rs), in which

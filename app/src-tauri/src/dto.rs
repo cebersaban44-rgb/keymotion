@@ -1554,7 +1554,7 @@ mod tests {
                 assert_eq!(json["recordId"], format!("{}{suffix}", m.id));
                 assert_eq!(json["batteryOverUsb"], battery, "{}", m.id);
                 let facts = serde_json::json!({
-                    "writable": ff13 || aa,
+                    "writable": family != "sparklink",
                     "readWhenOpened": aa,
                     "backups": aa,
                     "reportsItself": aa || family == "shinetek-ff02",

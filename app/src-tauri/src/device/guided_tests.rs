@@ -166,8 +166,8 @@ fn until_the_guide_nothing_is_sent_at_all() {
         assert!(sim.state().packets.is_empty(), "{name}");
         let k = info(&a);
         assert!(k.trial.is_some_and(|t| t.open.is_empty()) && k.battery.is_none(), "{name}");
-        // On a real one nothing would go even then.
-        assert!(!a.facts().unwrap().writable);
+        // Nothing else would keep a real one from being written to.
+        assert!(a.facts().unwrap().writable);
     }
 }
 
@@ -628,72 +628,43 @@ fn a_cable_pulled_in_a_step_is_made_good_when_it_is_back() {
     }
 }
 
-/// A real keyboard of these families takes nothing until `Facts::writable`
-/// says so: not the guide, no page, nothing by itself, not even a question.
+/// A real keyboard is as well kept as the simulated one: it is sent nothing
+/// before its owner starts the guide, and then only what they start.
 #[test]
-fn a_real_keyboard_is_sent_nothing_yet() {
+fn a_real_keyboard_waits_for_its_owner() {
     for name in ALL {
         let dir = TempDir::new("guided-real");
-        // Something an earlier version left behind changes nothing of that.
-        let (mut first, sim) = guided(name, &dir);
-        step(&mut first, GuideAction::LightSteady);
-        let Ports::Sim(board) = &first.ports else { unreachable!("simulated") };
-        let mut board = board.again();
+        let mut board = SimBoard::new(name, "").unwrap();
         board.real = true;
-        std::mem::forget(first.command.take());
-        drop(first);
-        let light = sim.state().light;
-        let sent = sim.state().packets.len();
+        let Some(Kind::Shinetek(sim)) = board.kind() else { panic!("{name} is not one of them") };
+        let sim = sim.clone();
         let mut a = actor_with(board, &dir);
         plug(&mut a, false);
         plug(&mut a, true);
-        assert!(!a.facts().unwrap().writable && !info(&a).facts.writable, "{name}");
+        assert!(a.facts().unwrap().writable && info(&a).facts.writable, "{name}");
         a.handle(Request::Refresh);
         a.mirror = Some(MirrorExpect::default());
         a.handle(lit(LightLayer::Music));
-        let key = a.trial_key().unwrap();
         for &way in UnlockStep::ALL {
             show_step(&mut a, Some(way));
-            a.step_done(way);
-            let _ = a.trial_answer(&key, way, StepAnswer::Worked);
-        }
-        let old = crate::dto::EffectRequest {
-            mode: 201,
-            color: "#0000ff".into(),
-            rainbow: false,
-            brightness: 3,
-            speed: 3,
-            direction: 0,
-        };
-        for action in [
-            GuideAction::Ask,
-            GuideAction::Listen,
-            GuideAction::OldLight { light: old },
-            GuideAction::LightDimmer,
-            GuideAction::LightSteady,
-            GuideAction::LightBack,
-            GuideAction::LiveShow,
-            GuideAction::PaintEsc,
-            GuideAction::KeyChange,
-            GuideAction::KeyBack,
-        ] {
-            show_step(&mut a, action.step());
-            let key = a.trial_key().unwrap();
-            let refused = call(&mut a, |reply| Request::GuideStep { key, action: action.clone(), reply });
-            assert_eq!(refused.unwrap_err(), WriteBlock::NoWriter.to_string(), "{name}: {action:?}");
-        }
-        show_step(&mut a, None);
-        for _ in 0..3 {
             a.send_live();
             a.send_mirror();
             look(&mut a);
+            assert!(save(&mut a, 201).is_err(), "{name}: {way:?}");
         }
-        assert_eq!(save(&mut a, 201).unwrap_err(), WriteBlock::NoWriter.to_string(), "{name}");
+        show_step(&mut a, None);
+        assert!(sim.state().packets.is_empty(), "{name}");
+
+        let old = sim.state().light;
+        assert_eq!(step(&mut a, GuideAction::Ask).state, GuideState::Done, "{name}");
         let key = a.trial_key().unwrap();
-        call(&mut a, |reply| Request::GuideStop { key, reply }).unwrap();
-        call(&mut a, Request::PutBack).unwrap();
-        assert_eq!(sim.state().packets.len(), sent, "{name}");
-        assert_eq!(sim.state().light, light, "{name}");
+        let lights = call(&mut a, |reply| Request::GuideLights { key, reply }).unwrap();
+        let light = lights.into_iter().next().unwrap();
+        assert_eq!(sim.state().light, old, "{name}: asked, and nothing changed");
+        assert_eq!(step(&mut a, GuideAction::OldLight { light }).state, GuideState::Done, "{name}");
+        assert_eq!(step(&mut a, GuideAction::LightSteady).state, GuideState::Done, "{name}");
+        assert_ne!(sim.state().light, old, "{name}");
+        assert_eq!(step(&mut a, GuideAction::LightBack).state, GuideState::Done, "{name}");
     }
 }
 
