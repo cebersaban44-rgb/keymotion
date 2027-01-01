@@ -446,8 +446,12 @@ impl SparkDriver {
     }
 
     /// What the guide left changed and what a save left half done:
-    /// [`Self::run_due`] writes to put it right.
+    /// [`Self::run_due`] writes to put it right. Nothing on a keyboard that is
+    /// locked: no write goes there any more.
     pub fn left(&self) -> Vec<UnlockStep> {
+        if self.locked.is_some() {
+            return Vec::new();
+        }
         let mut left = self.parts_left();
         if self.broke_off().is_some() && !left.contains(&UnlockStep::Macros) {
             left.push(UnlockStep::Macros);
