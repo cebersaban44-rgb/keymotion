@@ -10,7 +10,7 @@
 //! interfaces they found and get back which model and connection mode they
 //! belong to.
 
-pub use facts::{Facts, UsbIds};
+pub use facts::{model_of_record, Facts, UsbIds};
 
 use serde::Deserialize;
 use std::fmt;

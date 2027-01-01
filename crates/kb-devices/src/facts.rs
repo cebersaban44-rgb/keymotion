@@ -240,6 +240,13 @@ impl Protocol {
     }
 }
 
+/// The model a record id is about, whatever the family
+/// ([`Protocol::record_id`] backwards).
+pub fn model_of_record(record: &str) -> &str {
+    let suffixes = Protocol::ALL.iter().map(|p| p.facts().record_suffix).filter(|s| !s.is_empty());
+    suffixes.filter_map(|s| record.strip_suffix(s)).next().unwrap_or(record)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,6 +265,7 @@ mod tests {
             // As model files, the catalogue and the app's files write it.
             let said: Protocol = serde_json::from_value(serde_json::json!(p.as_str())).unwrap();
             assert_eq!(said, p);
+            assert_eq!(model_of_record(&p.record_id("ajazz-ak980-pro")), "ajazz-ak980-pro");
         }
         // None is left out of the list, or the tests that go through it
         // would skip it: what a model file may say names them all.
