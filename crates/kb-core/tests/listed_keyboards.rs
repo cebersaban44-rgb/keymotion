@@ -174,7 +174,9 @@ fn the_model_files_keep_their_record_ids() {
             "ajazz-ak108-v2.st",
             "ajazz-ak820-max.st",
             "ajazz-ak820-pro",
+            "ajazz-ak820-v2.spark",
             "ajazz-ak820.st1",
+            "ajazz-ak980-max.spark",
             "ajazz-ak980-pro",
             "ajazz-ak980-pro.aa",
             "ajazz-ak980-v2-pro.aa",
@@ -199,6 +201,7 @@ fn every_keyboard_answers_as_its_family_does() {
                 "ajazz-aa" => (".aa", true, true),
                 "shinetek-ff02" => (".st", false, true),
                 "shinetek-ff01" => (".st1", false, false),
+                "sparklink" => (".spark", false, false),
                 other => panic!("say here what a keyboard of the {other} family answers"),
             };
             let driven = |c: &Capability| match c {
@@ -214,5 +217,6 @@ fn every_keyboard_answers_as_its_family_does() {
         }
     }
     assert_eq!((seen.remove("shinetek-ff02"), seen.remove("shinetek-ff01")), (Some(2), Some(1)));
+    assert_eq!(seen.remove("sparklink"), Some(2));
     assert!(seen.len() == 2 && seen.values().all(|&n| n > 50), "{seen:?}");
 }

@@ -31,12 +31,15 @@
 //!   `shinetek-ak820` (1A2C:6E81): Shinetek's boards, with the collections of
 //!   their owners' reports (kb_core `shinetek::sim`), tried through the
 //!   guide that has them do one thing at a time;
-//! * `shinetek-other` (1A2C:A036 under another name) and `sparklink-ak820v2`
-//!   (1CA6:090E, kb_core `spark::sim`): keyboards of the same families that
+//! * `sparklink-ak820v2` (1CA6:090E) and `sparklink-ak980max` (1CA6:5405):
+//!   the same for SparkLink's (kb_core `spark::sim`), which tell everything
+//!   about themselves, their drawing too;
+//! * `shinetek-other` (1A2C:A036 under another name) and `sparklink-other`
+//!   (1CA6:5405 under another name): keyboards of the same families that
 //!   Keymotion recognizes and has no model for. They take questions only, and
 //!   only when "Send keyboard details" is pressed.
 //!
-//!   Of the faults these five know `silent` and `unplugged`.
+//!   Of the faults these seven know `silent` and `unplugged`.
 //!
 //! The device actor then lists this keyboard and nothing else: no HID
 //! device is enumerated or opened and Bluetooth is not scanned, so a real
@@ -344,6 +347,8 @@ impl Kind {
             "shinetek-other" => Some(Self::Shinetek(shinetek::sim::Sim::ak820_max().named("K87 Max"))),
             "shinetek-ak820" => Some(Self::Shinetek(shinetek::sim::Sim::ak820())),
             "sparklink-ak820v2" => Some(Self::Spark(spark::sim::Sim::ak820_v2(), &spark::sim::AK820_V2)),
+            "sparklink-ak980max" => Some(Self::Spark(spark::sim::Sim::ak980_max(), &spark::sim::AK980_MAX)),
+            "sparklink-other" => Some(Self::Spark(spark::sim::Sim::ak980_max(), &spark::sim::OTHER)),
             _ => None,
         }
     }
@@ -422,9 +427,10 @@ impl SimBoard {
         let kind = Kind::named(name);
         let Some(board) = Board::named(name).or(kind.as_ref().map(|_| Board::Ak980)) else {
             return Err(format!(
-                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-sk98`, `aa-unknown`, `aa-nameless`, \
-                 `aa-he80`, `ff13-aks075`, `rx980`, `shinetek-ak820max`, `shinetek-ak108v2`, `shinetek-ak820`, `shinetek-other` and \
-                 `sparklink-ak820v2`"
+                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-sk98`, `aa-unknown`, \
+                 `aa-nameless`, `aa-he80`, `ff13-aks075`, `rx980`, `shinetek-ak820max`, `shinetek-ak108v2`, \
+                 `shinetek-ak820`, `shinetek-other`, `sparklink-ak820v2`, `sparklink-ak980max` and \
+                 `sparklink-other`"
             ));
         };
         let sim = board.sim();
@@ -983,7 +989,7 @@ mod tests {
         use kb_devices::Protocol;
         for (name, key, speaks, product) in [
             ("shinetek-other", "1A2C:A036:usb", Protocol::ShinetekFf02, "K87 Max"),
-            ("sparklink-ak820v2", "1CA6:090E:usb", Protocol::SparkLink, "AJAZZ AK820 V2"),
+            ("sparklink-other", "1CA6:5405:usb", Protocol::SparkLink, "AJAZZ TEST BOARD"),
         ] {
             let board = SimBoard::new(name, "").unwrap();
             let found = kb_core::classify(&board.interfaces(), &[], |i| board.report_descriptor_at(&i.path).ok());

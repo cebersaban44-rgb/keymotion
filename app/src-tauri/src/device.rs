@@ -327,7 +327,8 @@ fn macros_from_keyboard(slots: &[crate::aa::MacroContents], old: &StoredMacros, 
                 let before = old.slots.get(i).and_then(Option::as_ref);
                 let same = before.is_some_and(|b| {
                     let steps_before: Vec<_> = b.steps.iter().map(|s| s.0).collect();
-                    from_steps(&steps_before).ok() == from_steps(steps).ok()
+                    let stored = (from_steps(&steps_before), from_steps(steps));
+                    steps_before == *steps || matches!(stored, (Ok(before), Ok(now)) if before == now)
                 });
                 Some(StoredMacro {
                     name: if same { before.map(|b| b.name.clone()).unwrap_or_default() } else { String::new() },
@@ -1906,6 +1907,9 @@ struct Actor {
     /// When the last live frame went ("04 xx" macro saves wait after it:
     /// `kb_devices::Facts::rest_after_live`).
     last_live_frame: Option<Instant>,
+    /// Keyboards that told where their keys are, by record id: their model
+    /// with that drawing (`kb_devices::drawn`).
+    drawings: HashMap<String, &'static Model>,
     /// The "AA" keyboard contents the records were last taken from (record
     /// id and [`crate::aa::AaContents::fingerprint`]).
     aa_synced: Option<(String, String)>,
@@ -2074,6 +2078,7 @@ impl Actor {
             board: Board::new(LightOrder::default()),
             live_failures: 0,
             last_live_frame: None,
+            drawings: HashMap::new(),
             aa_synced: None,
             mirror: None,
             mirror_glance: false,
@@ -2215,9 +2220,7 @@ impl Actor {
                 let more = self.usb.as_ref().is_some_and(|u| u.mode.more_effects.contains(&settings.mode));
                 self.write_step = Some(if more { UnlockStep::MoreEffects } else { UnlockStep::Effect });
                 let _write = self.flash.begin(FlashWrite::Settings);
-                if !self.facts().is_some_and(|f| f.colors_by_number) {
-                    settings.color = self.calibration.apply(settings.color);
-                }
+                settings.color = self.calibration_here().apply(settings.color);
                 let r = if self.over_receiver() {
                     self.receiver_write(by, WriteKind::Memory, RxRequest::Effect(settings))
                 } else {
@@ -2232,7 +2235,8 @@ impl Actor {
                 self.write_by = Some(by);
                 self.write_step = Some(UnlockStep::PerKey);
                 let _write = self.flash.begin(FlashWrite::Settings);
-                let cal = self.calibration;
+                let corrects = self.facts().is_some_and(|f| f.corrects_colors);
+                let cal = if corrects { LedCalibration::RAW } else { self.calibration };
                 let colors: Vec<(u8, Rgb)> = colors.into_iter().map(|(l, c)| (l, cal.apply(c))).collect();
                 let keys = colors.len();
                 let r = self.may_write().and_then(|()| self.with_command(|d| d.apply_per_key(colors, brightness)));
@@ -2592,6 +2596,16 @@ impl Actor {
         current.then_some(&c.driver)
     }
 
+    /// The calibration for an effect of the keyboard on the cable: none where a
+    /// screen's colour goes out as it is (`kb_devices::Facts::colors_by_number`).
+    fn calibration_here(&self) -> LedCalibration {
+        if self.facts().is_some_and(|f| f.colors_by_number) {
+            LedCalibration::RAW
+        } else {
+            self.calibration
+        }
+    }
+
     /// What is known about the family of the keyboard on the cable.
     fn facts(&self) -> Option<&'static kb_devices::Facts> {
         self.usb.as_ref().map(|u| u.protocol().facts())
@@ -2716,10 +2730,7 @@ impl Actor {
     /// save, a restore), so the records go to disk even when only their
     /// names or write times changed.
     fn sync_aa_records(&mut self, wrote: bool) {
-        let Some((record, contents)) = self.aa_driver().and_then(|d| Some((d.record_id().to_string(), d.contents()?)))
-        else {
-            return;
-        };
+        let Some((record, contents)) = self.open_driver().and_then(Driver::contents) else { return };
         let key = (record.clone(), contents.fingerprint.clone());
         if self.aa_synced.as_ref() == Some(&key) {
             return;
@@ -2823,7 +2834,10 @@ impl Actor {
         let back = self.with_command(|d| d.restore_spark(&backup.snapshot, Some(file)))?;
         tracing::info!(keys = back.keys, macros = back.macros.len(), kept = back.kept.len(), %file, "keyboard backup restored");
         self.next_enumerate = Instant::now();
-        Ok(back.into())
+        self.sync_aa_records(true);
+        let mut result = KeyboardRestoreResult::from(back);
+        result.effect = self.open_driver().and_then(Driver::own_effect_now).map(Into::into);
+        Ok(result)
     }
 
     /// An effect the keyboard holds, as the Lighting page's record keeps
@@ -3025,10 +3039,7 @@ impl Actor {
             self.check_no_stuck_keys()?;
         }
         self.settle_live_before_macros();
-        let written = self.with_command(|d| match d.aa_mut() {
-            Some(aa) => aa.write_macros_from(&image, base.as_deref()),
-            None => d.write_macros(&image),
-        });
+        let written = self.with_command(|d| d.write_macros_from(&image, base.as_deref()));
         if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now, with the
             // names the user just gave. A refused save still brings the
@@ -3061,13 +3072,10 @@ impl Actor {
 
     /// [`Request::RereadKeyboard`].
     fn reread_aa_contents(&mut self) -> Result<(), String> {
-        if self.aa_driver().is_none() {
+        if !self.open_driver().is_some_and(|d| d.protocol().facts().keys_read_back) {
             return Ok(());
         }
-        let read = self.with_command(|d| match d.aa_mut() {
-            Some(aa) => aa.reread_contents(),
-            None => Ok(()),
-        });
+        let read = self.with_command(Driver::reread_contents);
         self.aa_synced = None;
         self.sync_aa_records(false);
         read
@@ -3107,10 +3115,7 @@ impl Actor {
         }
         let before = self.recorded_layer(layer);
         let mut held = before.clone();
-        let written = self.with_command(|d| match d.aa_mut() {
-            Some(aa) => aa.apply_keymap_from(layer, &map, base.as_deref()),
-            None => d.apply_keymap(layer, &map, &mut held).map(|()| 0),
-        });
+        let written = self.with_command(|d| d.apply_keymap_from(layer, &map, base.as_deref(), &mut held));
         if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now. A refused
             // save still brings the record up to the fresh read (and the UI
@@ -3319,7 +3324,14 @@ impl Actor {
         // Nothing of the pages, a profile or an agent goes between two steps
         // of the guide's, whatever worked before.
         if self.facts().is_some_and(|f| !f.results_carry) && self.guide_holds() {
-            return Some(if self.guide_stopped() { WriteBlock::GuideStopped } else { WriteBlock::Guide });
+            // One locked for good isn't helped by pulling the cable.
+            let for_good =
+                self.read_only().filter(|r| matches!(r, ReadOnly::MagneticChanged(_) | ReadOnly::NotesDamaged));
+            return Some(match for_good {
+                Some(r) => r.into(),
+                None if self.guide_stopped() => WriteBlock::GuideStopped,
+                None => WriteBlock::Guide,
+            });
         }
         let step = self.write_step.or(match kind {
             WriteKind::Clock => Some(UnlockStep::Clock),
@@ -3658,7 +3670,7 @@ impl Actor {
     /// A live frame is being streamed (preview or background layer).
     fn streaming(&self) -> bool {
         let wanted = self.live.is_some() || (self.has_layer() && self.opens_a_stream());
-        wanted && !self.guide_holds()
+        wanted && self.facts().is_none_or(|f| f.live_lights) && !self.guide_holds()
     }
 
     /// Whether one of the layers that show now may open a live stream on the
@@ -3838,7 +3850,7 @@ impl Actor {
         if self.aa_driver().is_some_and(|d| !d.mirror_ready()) {
             return;
         }
-        let cal = self.calibration;
+        let cal = self.calibration_here();
         let expect = self.mirror.clone().unwrap_or_default();
         let indicators = self.indicators.clone();
         match self.with_command_background(|d| d.mirror_colors(&expect, cal, &indicators)) {
@@ -3888,6 +3900,35 @@ impl Actor {
         self.device_report.clone()
     }
 
+    /// A keyboard that tells where its keys are has its drawing from there
+    /// (`kb_devices::drawn`): kept by record id, as long as the app runs.
+    fn redraw(&mut self, detected: &mut [kb_core::DetectedKeyboard]) {
+        let told = self.open_driver().and_then(Driver::told);
+        if let (Some(told), Some(usb)) = (told, &self.usb) {
+            match told.and_then(|told| kb_devices::drawn::model(usb.model, &told)) {
+                Some(m) if !std::ptr::eq(m, usb.model) => {
+                    tracing::info!(record = %usb.record_id, keys = m.key_count, "drawn as the keyboard tells it");
+                    self.drawings.insert(usb.record_id.clone(), m);
+                }
+                Some(_) => {}
+                // What it told before is not what it tells now: no drawing
+                // rather than a wrong one.
+                None => {
+                    if self.drawings.remove(&usb.record_id).is_some() {
+                        tracing::warn!(record = %usb.record_id, "the keyboard no longer tells where its keys are");
+                    }
+                }
+            }
+        }
+        for k in detected {
+            let Some(model) = self.drawings.get(&k.record_id()).copied() else { continue };
+            k.redraw(model);
+            if let Some(usb) = self.usb.as_mut().filter(|u| u.record_id == k.record_id()) {
+                (usb.model, usb.mode) = (k.model, k.mode);
+            }
+        }
+    }
+
     fn enumerate(&mut self) {
         let last = std::mem::replace(&mut self.enumerated_ms, now_ms());
         if last != 0 && self.enumerated_ms.saturating_sub(last) > SLEPT_MS {
@@ -3914,7 +3955,8 @@ impl Actor {
         let found = kb_core::classify_chosen(&interfaces, &self.peers, &self.choices.picks(), radio, |iface| {
             read_layout(ports, layouts, &iface.path, iface.release, iface.usage_page)
         });
-        let detected = found.keyboards;
+        let mut detected = found.keyboards;
+        self.redraw(&mut detected);
         self.unknown = found.unknown;
         self.identities.retain(|id, _| self.unknown.iter().any(|k| k.key() == *id));
         self.told.retain(|id, _| self.unknown.iter().any(|k| k.key() == *id));
@@ -3999,6 +4041,8 @@ impl Actor {
         self.ask_stalled_again();
         self.open_to_put_back();
         let device = self.refresh_device_report();
+        // Opened just now, it may have told of its looks.
+        self.redraw(&mut detected);
         self.keep_receiver(&detected, &interfaces);
 
         let mut infos = Vec::with_capacity(detected.len());
@@ -4042,6 +4086,10 @@ impl Actor {
                 let usb = self.usb.as_ref().is_some_and(|u| u.record_id == k.record_id());
                 info.stalled = usb && self.is_stalled();
                 info.aa_status = self.open_driver().filter(|_| usb).and_then(Driver::status);
+                if let Some(own) = self.open_driver().filter(|_| usb).and_then(Driver::own_effects) {
+                    info.effects = own.iter().map(|e| e.mode).collect();
+                    info.own_effects = Some(own);
+                }
                 if k.protocol().facts().reports_settings {
                     let own = self.aa_driver().filter(|d| d.record_id() == k.record_id());
                     info.settings = own
@@ -6271,6 +6319,24 @@ mod tests {
             (a, sim)
         }
 
+        #[test]
+        fn a_drawing_the_keyboard_told_takes_the_models_place() {
+            use kb_devices::drawn::{model, Told, ToldKey};
+            let dir = TempDir::new("drawn");
+            let (mut a, _) = actor(&dir.0, "");
+            let (listed, record) = a.usb.as_ref().map(|u| (u.model, u.record_id.clone())).unwrap();
+            let key =
+                |led, hid| ToldKey { led, hid, place: kb_devices::Rect { x: led.into(), y: 0.0, w: 1.0, h: 1.0 } };
+            let told = Told { keys: vec![key(0, 0x29), key(1, 0x3A), key(2, 0x3B)], ..Told::default() };
+            let drawn = model(listed, &told).unwrap();
+            a.drawings.insert(record.clone(), drawn);
+            a.enumerate();
+            let usb = a.usb.as_ref().unwrap();
+            assert!(std::ptr::eq(usb.model, drawn) && drawn.modes.iter().any(|m| std::ptr::eq(m, usb.mode)));
+            let shown = a.shared.lock().unwrap().keyboards[0].clone();
+            assert_eq!((shown.geometry.unwrap().keys.len(), &shown.model_id, shown.record_id), (3, &listed.id, record));
+        }
+
         fn call<T>(a: &mut Actor, make: impl FnOnce(Reply<T>) -> Request) -> Result<T, String> {
             let (tx, rx) = mpsc::channel();
             a.handle(make(tx));
@@ -7662,7 +7728,7 @@ mod tests {
         #[test]
         fn a_keyboard_of_a_known_family_is_asked_only_with_its_details() {
             for (name, id, tells) in
-                [("shinetek-other", "1A2C:A036:usb", true), ("sparklink-ak820v2", "1CA6:090E:usb", true)]
+                [("shinetek-other", "1A2C:A036:usb", true), ("sparklink-other", "1CA6:5405:usb", true)]
             {
                 let dir = TempDir::new("actor-kind");
                 let (mut a, _) = actor_on(name, &dir.0, "", |_| {});

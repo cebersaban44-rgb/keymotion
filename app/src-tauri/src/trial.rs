@@ -677,6 +677,17 @@ fn open_steps(
         open.extend(still_used(t));
     }
     open.retain(|&step| offered(model, mode, step));
+    // Where the guide does each step itself it has none for a backup: what a
+    // restore writes is what those steps wrote, each put back from the backup.
+    let facts = model.protocol_of(mode).facts();
+    if facts.backups && !facts.results_carry {
+        let asked = |s: &&UnlockStep| **s != UnlockStep::Restore && !OWN.contains(*s) && offered(model, mode, **s);
+        if UnlockStep::ALL.iter().filter(asked).all(|s| open.contains(s)) {
+            open.insert(UnlockStep::Restore);
+        } else {
+            open.remove(&UnlockStep::Restore);
+        }
+    }
     open
 }
 
@@ -785,6 +796,14 @@ mod tests {
         let ak820 = model("ajazz-ak820");
         let open = open_steps(Standing::Untested, ak820, &ak820.modes[0], None, Some(&all));
         assert_eq!(open.into_iter().collect::<Vec<_>>(), [UnlockStep::Effect]);
+        // A backup goes back where every other way worked.
+        let v2 = model("ajazz-ak820-v2");
+        let ways = [UnlockStep::Effect, UnlockStep::PerKey, UnlockStep::Keymap, UnlockStep::Macros];
+        for n in 0..=4 {
+            let kept = KeyboardTrial { unlocked: ways[..n].iter().copied().collect(), ..KeyboardTrial::default() };
+            let open = open_steps(Standing::Untested, v2, &v2.modes[0], None, Some(&kept));
+            assert_eq!((open.len(), open.contains(&UnlockStep::Restore)), (if n == 4 { 5 } else { n }, n == 4));
+        }
     }
 
     #[test]
@@ -962,7 +981,7 @@ mod tests {
             for mode in m.modes_of(ConnectionKind::Usb) {
                 let backups = match m.protocol_of(mode).as_str() {
                     "sonix-ff13" | "shinetek-ff02" | "shinetek-ff01" => false,
-                    "ajazz-aa" => true,
+                    "ajazz-aa" | "sparklink" => true,
                     other => panic!("say here whether Keymotion keeps backups of {other} keyboards"),
                 };
                 for release in [0x0106, 0x0110, 0x0114, 0x0119, 0x0129, 0x0301, 0x0307, 0x0999] {

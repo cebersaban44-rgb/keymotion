@@ -46,8 +46,7 @@ const board = (family, features, more = {}) => ({
   firmware: "1.00",
   oneColor: false,
   features,
-  // A SparkLink keyboard shows no live lights.
-  facts: { ...facts[family], ...(family === "sparklink" && { liveLights: false }) },
+  facts: facts[family],
   ...more,
 });
 const LIT = ["lighting", "per-key-rgb", "keymap"];
