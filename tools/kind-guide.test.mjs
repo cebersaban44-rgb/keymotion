@@ -34,6 +34,7 @@ import {
   screensOf,
   undoOf,
   unreadOf,
+  waitingText,
   withKindStop,
 } from "../app/src/lib/kindGuideRules.ts";
 
@@ -209,6 +210,14 @@ test("a light noted before is asked about once the app was started again", () =>
   for (const at of ["effect", "cable", "live", "perKey", "keymap"]) assert.deepEqual([asksForLight(p, at, false), asksForLight(p, at, true)], [true, false], at);
   for (const at of ["read", "ask", "light", "done"]) assert.equal(asksForLight(p, at, false), false, at);
   assert.equal(asksForLight({ ...freshKind(KINDS.reads), accepted: true }, "keymap", false), false, "it says so itself");
+});
+
+test("what still has to go back is said, as the keyboard takes it", () => {
+  const max = { ...freshKind(KINDS.colors), unread: ["colors", "keys"] };
+  assert.deepEqual(waitingText(max, undefined), []);
+  assert.deepEqual(waitingText(max, ["perKey"]), ["kg.waits.light.tells"]);
+  assert.deepEqual(waitingText(freshKind(KINDS.oneColor), ["effect"]), ["kg.waits.light"]);
+  assert.deepEqual(waitingText(max, ["live", "keymap"]), ["kg.waits.light.tells", "kg.waits.key"]);
 });
 
 test("only the keys a manual names are told as the keyboard's", () => {

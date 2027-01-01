@@ -392,6 +392,15 @@ export const asksForLight = (p: KindProgress, at: KindScreen, told: boolean) => 
  *  MAX. By `TrialInfo.key`. Of the others nobody here knows. */
 export const keysInManual = (key: string | null) => key?.split("@")[0] === "ajazz-ak820-max";
 
+/** What of its owner's is still to go back on the keyboard
+ *  (`KeyboardInfo.putBackWaits`): said where the guide is, as it can take
+ *  days. A keyboard that tells its light keeps one chosen meanwhile. */
+export function waitingText(p: KindProgress, steps: readonly string[] | undefined): ("kg.waits.light" | "kg.waits.light.tells" | "kg.waits.key")[] {
+  const light = steps?.some((s) => s === "effect" || s === "live" || s === "perKey");
+  const key = steps?.some((s) => s === "keymap" || s === "macros");
+  return [...(light ? [unreadOf(p, "light") ? ("kg.waits.light" as const) : ("kg.waits.light.tells" as const)] : []), ...(key ? ["kg.waits.key" as const] : [])];
+}
+
 // ---------------------------------------------------------------- the text
 
 const WAY_TEXT: Record<KindWay, string> = {

@@ -379,6 +379,12 @@ export const KIND_GUIDE_CARE = [
       await g.button(1);
       await g.answer("worked");
 
+      // What couldn't go back yet is said on the Connection page.
+      await load(h, "max", "effect", "&waits");
+      await h.click('[data-nav="connection"]');
+      await g.see('[data-guide-entry] [data-guide-waits="kg.waits.light.tells"]', "the light that is still to go back");
+      await g.see('[data-guide-entry] [data-guide-waits="kg.waits.key"]', "and the key");
+
       // Of the other keyboards no such keys are known.
       for (const kind of ["v108", "old"]) {
         await load(h, kind);

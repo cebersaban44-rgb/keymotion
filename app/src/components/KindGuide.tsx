@@ -59,6 +59,7 @@ import {
   pickedLight,
   undoOf,
   unreadOf,
+  waitingText,
   questionsOf,
   screenAfter,
   KIND_ANSWERS,
@@ -230,7 +231,8 @@ export function KindEntry({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const book = useKindGuide((s) => s.book);
   if (!actsFor(kb)) return null;
-  const state = kindState(progressOf(book, kb));
+  const p = progressOf(book, kb);
+  const state = kindState(p);
   const open = kb.trial.open;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-guide-entry={state}>
@@ -240,6 +242,11 @@ export function KindEntry({ kb }: { kb: KeyboardInfo }) {
         <span className="text-[13px] text-ink-2" data-guide-open-steps={open.length}>
           {open.length ? t("trial.entry.open", { list: open.map((s) => t(`guide.u.${s}` as MessageKey)).join(", ") }) : t("trial.entry.none")}
         </span>
+        {waitingText(p, kb.putBackWaits).map((k) => (
+          <span key={k} className="max-w-[70ch] text-[13px] text-ink" data-guide-waits={k}>
+            {t(k)}
+          </span>
+        ))}
       </div>
       <button type="button" className="btn-secondary" onClick={() => openKindGuide(kb)} data-guide-open>
         <FlaskConical size={14} aria-hidden />

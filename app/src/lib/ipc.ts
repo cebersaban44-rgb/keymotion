@@ -2393,6 +2393,8 @@ function mockKindKeyboard(): KeyboardInfo {
     battery: null,
     geometry: f75Geometry as GeometryInfo,
     featureStates: [],
+    // `&waits`: what the guide changed couldn't go back yet.
+    ...(new URLSearchParams(location.search).has("waits") && { putBackWaits: ["effect", "keymap"] as UnlockStep[] }),
   };
 }
 
