@@ -410,7 +410,7 @@ fn in_the_way(programs: fn() -> Option<Conflict>, family: Option<Protocol>) -> O
 const ENUMERATE_EVERY: Duration = Duration::from_secs(2);
 /// What has to be put back and may not go now is looked at again after this.
 /// The keyboard is heard as often: Windows keeps only its last reports.
-const PUT_BACK_RETRY: Duration = if cfg!(test) { Duration::from_millis(40) } else { Duration::from_secs(15) };
+const PUT_BACK_RETRY: Duration = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(15) };
 /// That a live stream may start is asked again after this: the question lists
 /// every program.
 const STREAM_ASKED: Duration = Duration::from_secs(1);
