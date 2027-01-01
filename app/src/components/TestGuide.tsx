@@ -647,7 +647,7 @@ function SettingsStep({ answered }: { answered: boolean }) {
     </p>
   );
   // A change was cut off: that comes first.
-  if (kb?.connection === "usb" && kb.settingsCut) {
+  if (kb?.connection === "usb" && kb.settingsCut?.fits) {
     return (
       <div className="mt-2.5" data-guide-settings="cut">
         <SettingsCutOff cut={kb.settingsCut} />

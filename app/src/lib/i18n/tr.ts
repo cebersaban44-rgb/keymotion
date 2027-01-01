@@ -2668,6 +2668,8 @@ export const tr: Messages = {
   "kbset.cut.back": "Eskisini geri yaz",
   "kbset.cut.other": "Bu, aynı modelden başka bir klavye olabilir: tuşları, renkleri ya da makroları o zamankinden farklı. Yalnızca kablosu çıkan klavye buysa devam edin.",
   "kbset.cut.back.other": "Klavye bu, eskisini geri yaz",
+  "kbset.cut.unread.title": "Keymotion bu ayarları okuyamıyor",
+  "kbset.cut.unread": "Tanıdığı biçimde olmadıkları için onlara dokunmaz. Ayarlar değiştirilirken kablo çıkmış olabilir.",
   "conn.row.macros": "Makrolar",
   "data.section.keyboardSettings": "Bu bilgisayardaki kaydın yerini alır; klavyeye bir şey yazılmaz.",
   // --- On the keyboard now (components/nowkeys)

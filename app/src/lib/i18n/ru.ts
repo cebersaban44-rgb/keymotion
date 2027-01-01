@@ -2613,6 +2613,8 @@ export const ru: Partial<Messages> = {
   "kbset.cut.back": "Вернуть прежние",
   "kbset.cut.other": "Это может быть другая клавиатура той же модели: её клавиши, цвета или макросы отличаются от тогдашних. Продолжайте, только если кабель отсоединился именно от неё.",
   "kbset.cut.back.other": "Это она, вернуть прежние",
+  "kbset.cut.unread.title": "Keymotion не может прочитать эти настройки",
+  "kbset.cut.unread": "Keymotion не узнаёт их, поэтому не меняет. Возможно, кабель отсоединился, пока они записывались.",
   "conn.row.macros": "Макросы",
   "data.section.keyboardSettings": "Заменит запись на этом компьютере; в клавиатуру ничего не записывается.",
   // --- On the keyboard now (components/nowkeys)

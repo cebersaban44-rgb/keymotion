@@ -128,14 +128,22 @@ impl Change {
 
 /// What writing `sent` leaves when it is cut off: its words from the start,
 /// one that may be half programmed (bits are only ever cleared), and erased
-/// flash after that. All of it erased is the same, cut off sooner.
+/// flash after that. All of it erased is the same, cut off sooner. The
+/// erased words are what tells: without one a block may be odd for another
+/// reason, so a last word that is half programmed is not taken for a cut.
 fn left_by(sent: &[u8; LEN], block: &[u8]) -> bool {
     if block.len() != LEN {
         return false;
     }
+    let erased = |now: &[u8]| now.iter().all(|&b| b == 0xFF);
     let mut words = block.chunks(WORD).zip(sent.chunks(WORD)).skip_while(|(now, sent)| now == sent);
-    let half = |(now, sent): (&[u8], &[u8])| now.iter().zip(sent).all(|(now, sent)| now & sent == *sent);
-    words.next().is_some_and(half) && words.all(|(now, _)| now.iter().all(|&b| b == 0xFF))
+    let Some((now, sent)) = words.next() else { return false };
+    let half = now.iter().zip(sent).all(|(now, sent)| now & sent == *sent);
+    let mut rest = words.map(|(now, _)| now).peekable();
+    match rest.peek() {
+        Some(_) => half && rest.all(erased),
+        None => erased(now),
+    }
 }
 
 /// A block as the maker's driver writes it on a keyboard like its owners':
@@ -188,7 +196,9 @@ mod tests {
             for through in 0..LEN {
                 let mut cut = [0xFF; LEN];
                 cut[..through].copy_from_slice(&sent[..through]);
-                assert!(change.cut_off(&cut), "after {through} bytes");
+                // Past the start of the last word no erased one is left to
+                // tell.
+                assert_eq!(change.cut_off(&cut), through <= LEN - WORD, "after {through} bytes");
                 assert!(Options::decode(&cut).is_err(), "after {through} bytes: not taken for a whole one");
             }
         }
@@ -205,6 +215,9 @@ mod tests {
         // Something after the erased part, or another length.
         let mut odd = [0xFF; LEN];
         odd[55] = 0;
+        let mut last = change.new;
+        last[53] = 1;
+        assert!(!change.cut_off(&last), "the new block but for one byte at its end");
         assert!(!change.cut_off(&odd) && !change.cut_off(&[0xFF; 8]) && !change.cut_off(&[]));
         assert_eq!(Change::kept(&change.old, &change.new), Some(change));
         assert_eq!(Change::kept(&change.old, &change.new[..8]), None);

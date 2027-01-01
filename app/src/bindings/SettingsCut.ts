@@ -2,8 +2,8 @@
 import type { OwnSettings } from "./OwnSettings";
 
 /**
- * A change of the keyboard's own settings that was cut off (the cable came
- * out at that moment) and left it without whole ones.
+ * A change of the keyboard's own settings that isn't known to have gone
+ * through (the cable came out at that moment), on one without whole ones.
  */
 export type SettingsCut = { 
 /**
@@ -11,7 +11,13 @@ export type SettingsCut = {
  */
 atMs: number, 
 /**
- * What the keyboard held before it.
+ * What is there now is what that leaves: what was there before can go
+ * back. Else nothing is written over it.
+ */
+fits: boolean, 
+/**
+ * What the keyboard held before it; the user's own setting, where the
+ * guide's was on its way back.
  */
 held: OwnSettings, 
 /**

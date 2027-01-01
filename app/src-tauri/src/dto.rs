@@ -421,8 +421,8 @@ impl From<kb_core::aa::Options> for OwnSettings {
     }
 }
 
-/// A change of the keyboard's own settings that was cut off (the cable came
-/// out at that moment) and left it without whole ones.
+/// A change of the keyboard's own settings that isn't known to have gone
+/// through (the cable came out at that moment), on one without whole ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -430,7 +430,11 @@ pub struct SettingsCut {
     /// When the change was made (Unix ms): which one to put back.
     #[ts(type = "number")]
     pub at_ms: u64,
-    /// What the keyboard held before it.
+    /// What is there now is what that leaves: what was there before can go
+    /// back. Else nothing is written over it.
+    pub fits: bool,
+    /// What the keyboard held before it; the user's own setting, where the
+    /// guide's was on its way back.
     pub held: OwnSettings,
     /// It has a sleep time to speak of.
     pub wireless: bool,

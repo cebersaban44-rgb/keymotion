@@ -3240,7 +3240,9 @@ const SLOW: OptionsPick = OptionsPick { sleep: Some(1), response: Some(5) };
 /// was to write.
 fn set(k: &mut AaKeyboard<SimPort>, pick: OptionsPick) -> Result<Option<Options>> {
     let Some(change) = k.plan_options(pick)? else { return Ok(None) };
-    k.write_options(&change)?;
+    let mut went = false;
+    k.write_options(&change, || went = true)?;
+    assert!(went);
     Ok(Some(Options::decode(&change.old)?))
 }
 
@@ -3400,7 +3402,8 @@ fn options_changed_while_the_keyboard_settles_are_not_undone() {
         std::thread::sleep(Duration::from_millis(20));
         other.state().options[4] = 4;
     });
-    assert!(matches!(k.write_options(&change), Err(AaError::Unsupported(_))));
+    let r = k.write_options(&change, || panic!("nothing goes"));
+    assert!(matches!(r, Err(AaError::Unsupported(_))));
     page.join().unwrap();
     assert_eq!(writes(&sim), 0);
     assert!(k.is_sane());
@@ -3418,7 +3421,7 @@ fn a_reset_during_an_options_write_is_an_error_and_nothing_goes_again() {
         let write = sim.state().packets.len() + 2;
         sim.state().faults.reset_before = Some(write);
         sim.state().faults.drop_reply = lost.then_some(write);
-        assert!(matches!(k.write_options(&change), Err(AaError::NotSane(_))), "{lost}");
+        assert!(matches!(k.write_options(&change, || ()), Err(AaError::NotSane(_))), "{lost}");
         assert_eq!(sim.state().sent(0x21).len(), 1, "{lost}");
         assert!(!k.is_sane());
     }
@@ -3459,7 +3462,7 @@ fn an_options_write_cut_off_leaves_nothing_to_build_on() {
 
 #[test]
 fn what_a_cut_off_options_write_replaced_goes_back() {
-    for through in [0, 3, 28, 55, 56] {
+    for through in [0, 3, 28, 52, 55, 56] {
         let sim = Sim::ak980();
         let before = sim.state().options;
         let mut k = ready(&sim);
@@ -3467,11 +3470,12 @@ fn what_a_cut_off_options_write_replaced_goes_back() {
         // Before anything went there is nothing to put back.
         assert!(matches!(k.put_options_back(&change), Err(AaError::Blocked(_))), "{through}");
         sim.state().faults.cut_options = Some(through);
-        k.write_options(&change).unwrap_err();
+        k.write_options(&change, || ()).unwrap_err();
         sim.state().gone = false;
         let mut k = ready(&sim);
-        if through == 56 {
-            assert!(matches!(k.put_options_back(&change), Err(AaError::Blocked(_))), "it is through");
+        if through > 52 {
+            // Through, or nothing erased left to tell by.
+            assert!(matches!(k.put_options_back(&change), Err(AaError::Blocked(_))), "{through}");
             assert_eq!(sim.state().sent(0x21).len(), 1);
             continue;
         }

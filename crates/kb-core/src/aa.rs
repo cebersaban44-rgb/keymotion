@@ -1674,8 +1674,9 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// planned on. Only the two bytes change, it goes in one packet, and it
     /// is read back whole: any other answer, or a reset meanwhile, is an
     /// error and closes the gate, like a table that did not land. A block
-    /// this project does not know is never written. **Writes flash.**
-    pub fn write_options(&mut self, change: &OptionsChange) -> Result<()> {
+    /// this project does not know is never written. `going` is called right
+    /// before the packet goes. **Writes flash.**
+    pub fn write_options(&mut self, change: &OptionsChange, going: impl FnOnce()) -> Result<()> {
         self.ensure_writable()?;
         self.ensure_options()?;
         self.ready_for_options()?;
@@ -1685,6 +1686,7 @@ impl<P: OutputPort> AaKeyboard<P> {
         if fresh != change.old {
             return Err(AaError::Unsupported("its own settings were changed meanwhile, so nothing was written"));
         }
+        going();
         self.put_options(&change.new, resets)
     }
 

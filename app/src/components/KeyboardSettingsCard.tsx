@@ -61,7 +61,8 @@ type Save = { kind: "idle" | "busy" | "ok" } | { kind: "error"; error: InlineErr
 
 /** A change of the keyboard's own settings was cut off: one step puts back
  *  what it held before. Where it may be another keyboard of the model, the
- *  button says what it takes for granted. */
+ *  button says what it takes for granted. Where what is there now isn't what
+ *  such a change leaves, it is only said. */
 export function SettingsCutOff({ cut }: { cut: SettingsCut }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
@@ -77,6 +78,13 @@ export function SettingsCutOff({ cut }: { cut: SettingsCut }) {
       setBusy(false);
     }
   };
+  if (!cut.fits) {
+    return (
+      <InfoBar tone="warn" title={t("kbset.cut.unread.title")} data="kbset-unread">
+        {t("kbset.cut.unread")}
+      </InfoBar>
+    );
+  }
   const held = { min: sleepText(t, cut.held.sleep), level: cut.held.responseLevel };
   return (
     <InfoBar tone="warn" title={t("kbset.cut.title")} data="kbset-cut">

@@ -2610,6 +2610,8 @@ export const zhCN: Partial<Messages> = {
   "kbset.cut.back": "恢复原来的设置",
   "kbset.cut.other": "这可能是另一把同款键盘：它的按键、颜色或宏与当时不同。只有当时断开数据线的就是这把键盘，才继续。",
   "kbset.cut.back.other": "就是这把，恢复原来的设置",
+  "kbset.cut.unread.title": "Keymotion 无法读取这些设置",
+  "kbset.cut.unread": "Keymotion 不认识它们的格式，因此不会更改它们。可能是更改设置时数据线断开了。",
   "conn.row.macros": "宏",
   "data.section.keyboardSettings": "替换这台电脑上的记录；不会写入键盘。",
   // --- On the keyboard now (components/nowkeys)

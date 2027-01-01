@@ -640,7 +640,8 @@ let mockKeyboardSettings: KeyboardSettingsState = {
 let mockHeld: OwnSettings = { sleep: 5, responseLevel: 2 };
 let mockHeldBefore: OwnSettings | null = null;
 /** Browser preview only: `?cut`, a change of them was cut off; `?cut=other`:
- *  maybe on another keyboard of the model. */
+ *  maybe on another keyboard of the model; `?cut=odd`: what is there isn't
+ *  what that leaves. */
 let mockCut: string | null = new URLSearchParams(location.search).get("cut");
 
 /** As the backend offers them (dto.rs `SettingsOffer::read`). `?stays`: what
@@ -2421,7 +2422,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     settings: own && mockCut === null ? mockOffer() : undefined,
     settingsCut:
       own && mockCut !== null
-        ? { atMs: Date.now() - 60_000, held: mockHeld, wireless: !new URLSearchParams(location.search).has("nosleep"), same: mockCut !== "other" }
+        ? { atMs: Date.now() - 60_000, fits: mockCut !== "odd", held: mockHeld, wireless: !new URLSearchParams(location.search).has("nosleep"), same: mockCut !== "other" }
         : undefined,
     featureStates: [],
     geometry: (aa.ak980Body ? ak980Geometry : v2ProGeometry) as GeometryInfo,

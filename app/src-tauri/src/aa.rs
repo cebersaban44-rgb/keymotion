@@ -248,13 +248,18 @@ pub struct AaTarget {
     pub data_dir: Option<PathBuf>,
 }
 
-/// A change of its own settings that was cut off ([`AaDriver::settings_cut`]).
+/// A change of its own settings that is not known to have gone through, on a
+/// keyboard without whole ones ([`AaDriver::settings_cut`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CutSettings {
     /// Which one ([`backups::KeptOptions::at_ms`]).
     pub at_ms: u64,
-    /// What the keyboard held before it.
+    /// What the keyboard held before it, and what it was to hold.
     pub held: Options,
+    pub new: Options,
+    /// What is there now is what this change leaves when it is cut off: what
+    /// was there before can go back. Else nothing is written over it.
+    pub fits: bool,
     /// Its keys, colours and macros are those of the keyboard it was made on.
     pub same: bool,
     change: OptionsChange,
@@ -384,6 +389,7 @@ impl AaDriver {
                 self.reset_reads = 0;
                 let sane = self.kb.is_sane();
                 self.read = Read::Done { sane };
+                self.forget_landed_options(&snap);
                 if sane {
                     tracing::info!(record = %self.target.record_id, "\"AA\" keyboard read; writes allowed");
                     self.ensure_backup(&snap, app_effect);
@@ -1018,7 +1024,7 @@ impl AaDriver {
             return None;
         }
         let held = Options::decode(&self.kb.snapshot()?.options.0).ok()?;
-        Some((held, self.wireless()))
+        Some((held, self.sleeps()))
     }
 
     /// [`Self::settings`], read now.
@@ -1053,14 +1059,18 @@ impl AaDriver {
         let kept = kept.map_err(|e| {
             Error::Refused(format!("the keyboard's settings could not be saved first, so nothing was changed: {e}"))
         })?;
-        going();
-        let r = self.kb.write_options(&change);
+        let mut went = false;
+        let r = self.kb.write_options(&change, || {
+            went = true;
+            going();
+        });
         self.after_io();
-        // Through; or not, and the keyboard says all the same that it holds
-        // a whole block. One whose channel failed can't say.
+        // Nothing went, or it is through; or not, and the keyboard says all
+        // the same that it holds a whole block. One whose channel failed
+        // can't say.
         let whole = match &r {
             Ok(()) => true,
-            Err(e) => !e.needs_reopen() && self.kb.read_options().is_ok(),
+            Err(e) => !went || (!e.needs_reopen() && self.kb.read_options().is_ok()),
         };
         if let Some(dir) = dir.filter(|_| whole) {
             if let Err(e) = backups::forget_options(&dir, kept) {
@@ -1072,9 +1082,28 @@ impl AaDriver {
         Ok(())
     }
 
+    /// A write of its own settings whose answer the cable cut off, and that is
+    /// on the keyboard all the same: its record has done its work. Only on
+    /// one with the same keys, colours and macros: any other keyboard may
+    /// hold that block without it.
+    fn forget_landed_options(&self, snap: &AaSnapshot) {
+        let Some(dir) = self.target.data_dir.as_deref().map(backups::dir) else { return };
+        let kept = backups::kept_options(&dir, self.target.usb);
+        if kept.is_empty() {
+            return;
+        }
+        let holds = backups::fingerprint(snap);
+        for w in kept.iter().filter(|w| w.new == snap.options && w.holds == holds) {
+            if let Err(e) = backups::forget_options(&dir, w.at_ms) {
+                tracing::warn!("the record of a settings write that is through was not removed: {e}");
+            }
+        }
+    }
+
     /// A change of its own settings that was cut off and left the keyboard
-    /// without a whole block, as kept on disk; of several, one made on a
-    /// keyboard with the same keys, colours and macros, else the newest.
+    /// without a whole block, as kept on disk. Of several, one that leaves
+    /// what is there, then one made on a keyboard with the same keys, colours
+    /// and macros, then the newest.
     pub fn settings_cut(&self) -> Option<CutSettings> {
         let usb = self.target.usb;
         let snap = self.kb.snapshot().filter(|_| self.kb.layout().options(usb.vid, usb.pid))?;
@@ -1084,30 +1113,31 @@ impl AaDriver {
         let holds = backups::fingerprint(snap);
         let kept = backups::kept_options(&backups::dir(self.target.data_dir.as_deref()?), usb);
         let cut = kept.iter().filter_map(|w| {
-            let change = OptionsChange::kept(&w.old.0, &w.new.0).filter(|c| c.cut_off(&snap.options.0))?;
-            let held = Options::decode(&change.old).ok()?;
-            Some(CutSettings { at_ms: w.at_ms, held, same: w.holds == holds, change })
+            let change = OptionsChange::kept(&w.old.0, &w.new.0)?;
+            let (held, new) = (Options::decode(&change.old).ok()?, Options::decode(&change.new).ok()?);
+            let fits = change.cut_off(&snap.options.0);
+            Some(CutSettings { at_ms: w.at_ms, held, new, fits, same: w.holds == holds, change })
         });
-        let cut: Vec<CutSettings> = cut.collect();
-        cut.iter().find(|c| c.same).or(cut.first()).copied()
+        // The first of the best, and they come newest first.
+        cut.min_by_key(|c| (!c.fits, !c.same))
     }
 
     /// Whether it has a sleep time to speak of.
-    pub fn wireless(&self) -> bool {
+    pub fn sleeps(&self) -> bool {
         self.kb.info().is_some_and(|i| self.has_battery(i))
     }
 
     /// Write back what the keyboard held before the change made `at_ms`
     /// ([`Self::settings_cut`]): over what that change left and nothing else
-    /// ([`AaKeyboard::put_options_back`]). What it holds then. **Writes
-    /// flash.**
-    pub fn put_settings_back(&mut self, at_ms: u64) -> Result<Options, Error> {
+    /// ([`AaKeyboard::put_options_back`]). The change that is undone.
+    /// **Writes flash.**
+    pub fn put_settings_back(&mut self, at_ms: u64) -> Result<CutSettings, Error> {
         self.writable()?;
         let r = self.kb.read_options();
         self.after_io();
         let cut = match r {
             Ok(_) => None,
-            Err(AaError::Blocked(_)) => self.settings_cut().filter(|c| c.at_ms == at_ms),
+            Err(AaError::Blocked(_)) => self.settings_cut().filter(|c| c.fits && c.at_ms == at_ms),
             Err(e) => return self.check(Err(e)),
         };
         let cut = cut.ok_or_else(|| Error::Refused("the keyboard's settings are not cut off any more".into()))?;
@@ -1120,7 +1150,7 @@ impl AaDriver {
             }
         }
         self.read_back.settings = Some(now_ms());
-        Ok(cut.held)
+        Ok(cut)
     }
 
     /// Upload to the screen over `display` (FF67), `cancel` stopping it

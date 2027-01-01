@@ -2678,6 +2678,8 @@ export const en = {
   "kbset.cut.back": "Put the old ones back",
   "kbset.cut.other": "This may be another keyboard of the same model: its keys, colors or macros are different from then. Go on only if it is the one the cable came out of.",
   "kbset.cut.back.other": "This is the one, put the old ones back",
+  "kbset.cut.unread.title": "Keymotion can't read these settings",
+  "kbset.cut.unread": "They aren't in a form Keymotion knows, so it leaves them alone. The cable may have come out while they were being changed.",
   "conn.row.macros": "Macros",
   "data.section.keyboardSettings": "Replaces this computer's record; nothing is written to the keyboard.",
   // --- On the keyboard now (components/nowkeys)

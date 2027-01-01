@@ -1381,6 +1381,15 @@ fn what_a_settings_write_replaces_is_kept_until_it_is_through() {
     assert_eq!(kept().len(), 3);
     let report = driver(&other, Some(&dir.0)).diagnostics();
     assert_eq!(report.iter().filter(|l| l.contains("not known to be through")).count(), 3);
+    // Another keyboard that holds what one of them was to hold, with other
+    // keys, settles nothing; the one it happened on does.
+    other.state().options = kept()[0].new.0.clone().try_into().unwrap();
+    other.state().per_key[5] ^= 1;
+    driver(&other, Some(&dir.0));
+    assert_eq!(kept().len(), 3);
+    other.state().per_key[5] ^= 1;
+    driver(&other, Some(&dir.0));
+    assert!(kept().is_empty(), "through after all: the cable went before the answer");
 
     // Nowhere to keep it: nothing goes.
     let file = dir.0.join("no-folder");
