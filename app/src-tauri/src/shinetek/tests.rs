@@ -328,7 +328,7 @@ fn what_the_keyboard_says_of_a_tried_light_changes_nothing() {
     sim.state().press_light_keys(theirs);
     d.ask().unwrap();
     assert!(d.next_due().is_none());
-    d.back().unwrap();
+    assert!(matches!(d.back(), Err(Error::NotNow)));
     assert_eq!(sim.state().light, theirs);
     // And painted keys it says are shown are the ones painted here.
     d.apply_per_key(vec![(15, [200, 0, 0])], 5).unwrap();
@@ -416,6 +416,74 @@ fn a_light_chosen_during_a_stream_stays_over_painted_keys() {
         assert_eq!(sim.state().packets.len(), sent);
         assert_eq!(d.light().map(|l| l.effect), known_light.then(|| request_of(Board::Ak820Max, same)));
     }
+}
+
+/// The old light waits to go back (another program runs, a pause), for days
+/// if need be. What its owner chooses on the keyboard until then stays, where
+/// the keyboard tells: also the effect that was only tried, in another colour.
+#[test]
+fn a_light_chosen_while_the_old_one_waits_is_the_one_that_stays() {
+    type Change = fn(&mut StDriver);
+    let changes: [Change; 3] = [
+        |d| {
+            d.steady().unwrap();
+        },
+        |d| d.paint_esc().unwrap(),
+        // The app went down in the live mode.
+        |d| {
+            d.show().unwrap();
+        },
+    ];
+    let tried = Light { effect: 7, color: 5, ..old_light(Board::Ak820Max) }.fitted(Board::Ak820Max).unwrap();
+    for (i, change) in changes.into_iter().enumerate() {
+        for theirs in [Light { effect: 9, ..Light::FACTORY }, tried] {
+            let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-waits"));
+            let mut d = known(&sim, &dir);
+            change(&mut d);
+            if i == 0 {
+                // Said back right away, and heard late: no choice of anybody's.
+                sim.state().report_light([6, BLUE, 1, 2, 0]);
+                let sent = sim.state().packets.len();
+                d.hear().unwrap();
+                d.hear().unwrap();
+                assert_eq!(sim.state().packets.len(), sent, "hearing sends nothing");
+                assert!(d.left().contains(&UnlockStep::Effect));
+            } else {
+                std::mem::forget(d);
+                d = connect(&sim, &dir);
+            }
+            sim.state().press_light_keys(theirs);
+            // Heard while it waits, or only when it would go back.
+            if theirs == tried {
+                d.hear().unwrap();
+            }
+            if d.next_due().is_some() {
+                d.run_due().unwrap();
+            }
+            assert_eq!(shows(&sim), (false, false, theirs), "{i}");
+            assert!(d.left().is_empty() && !left_behind(&dir.0, RECORD), "{i}");
+            assert_eq!(d.light().unwrap().effect, request_of(Board::Ak820Max, theirs));
+        }
+    }
+}
+
+/// The guide's live keys: a light chosen on the keyboard while they are lit
+/// stays too, with keys painted in Keymotion as well.
+#[test]
+fn a_light_chosen_while_the_guide_shows_its_keys_stays() {
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-guide-theirs"));
+    let mut d = known(&sim, &dir);
+    d.apply_per_key(vec![(15, [200, 0, 0])], 5).unwrap();
+    d.steady().unwrap();
+    assert!(d.show().unwrap());
+    let theirs = Light { effect: 9, ..Light::FACTORY };
+    sim.state().press_light_keys(theirs);
+    let ended = std::iter::repeat_with(|| d.show().unwrap()).take(100).any(|lit| !lit);
+    assert!(ended);
+    d.end_show().unwrap();
+    d.undo().unwrap();
+    assert_eq!(shows(&sim), (false, false, theirs));
+    assert!(d.left().is_empty());
 }
 
 #[test]
@@ -626,11 +694,27 @@ fn the_guides_steps_go_out_and_come_back() {
             assert_eq!(sim.state().sent(cmd::KEY) > keys, again);
         }
         assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&0x4A));
-        let effects = sim.state().sent(cmd::EFFECT);
-        d.back().unwrap();
-        d.back().unwrap();
-        assert_eq!(sim.state().sent(cmd::EFFECT) - effects, 2 * usize::from(board.repeats()));
+        // The same for the light, with the same limits. Without a change of
+        // the guide's nothing goes over the owner's.
+        let back_goes = |d: &mut StDriver| {
+            let effects = sim.state().sent(cmd::EFFECT);
+            let done = d.back();
+            assert!(done.is_ok() || matches!(done, Err(Error::NotNow)), "{done:?}");
+            assert_eq!(sim.state().sent(cmd::EFFECT) > effects, done.is_ok());
+            done.is_ok()
+        };
+        assert!(!back_goes(&mut d));
+        d.dimmer().unwrap();
+        assert!(back_goes(&mut d) && back_goes(&mut d));
+        d.paint_esc().unwrap();
+        assert!(back_goes(&mut d) && back_goes(&mut d));
         assert_eq!(sim.state().light, old);
+        d.undo().unwrap();
+        assert!(!back_goes(&mut d));
+        d.dimmer().unwrap();
+        assert!(back_goes(&mut d));
+        d.apply_effect(&settings(&request_of(board, old))).unwrap();
+        assert!(!back_goes(&mut d));
     }
 }
 

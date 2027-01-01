@@ -417,7 +417,11 @@ fn in_the_way(programs: fn() -> Option<Conflict>, family: Option<Protocol>) -> O
 
 const ENUMERATE_EVERY: Duration = Duration::from_secs(2);
 /// What has to be put back and may not go now is looked at again after this.
-const PUT_BACK_RETRY: Duration = Duration::from_secs(15);
+/// The keyboard is heard as often: Windows keeps only its last reports.
+const PUT_BACK_RETRY: Duration = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(15) };
+/// That a live stream may start is asked again after this: the question lists
+/// every program.
+const STREAM_ASKED: Duration = Duration::from_secs(1);
 const BLE_RESCAN: Duration = Duration::from_secs(10);
 const BATTERY_REFRESH: Duration = Duration::from_secs(60);
 /// How long live lights have been on the keys before "Worked" can be about
@@ -1779,9 +1783,11 @@ struct Actor {
     /// The driver's own work ([`Driver::next_due`]) is not looked at again
     /// before this (it had nothing it could do).
     driver_rest_until: Option<Instant>,
-    /// A stream that may not start ([`Actor::stream_may_start`]) is not
-    /// looked at again before this.
-    stream_rest_until: Option<Instant>,
+    /// Whether a live stream may start, and until when that holds
+    /// ([`Actor::stream_may_start`]).
+    stream_asked: Option<(Instant, bool)>,
+    /// What can't be put back yet ([`KeyboardInfo::put_back_waits`]).
+    put_back_waits: Vec<UnlockStep>,
     /// Looks for a program that talks to the keyboard ([`running_conflict`];
     /// the tests' own).
     programs: fn() -> Option<Conflict>,
@@ -1982,7 +1988,8 @@ impl Actor {
             uploads: Arc::new(UploadCancels::default()),
             aa_reopen_after: None,
             driver_rest_until: None,
-            stream_rest_until: None,
+            stream_asked: None,
+            put_back_waits: Vec::new(),
             programs: running_conflict,
             peers: Vec::new(),
             ble_watch: None,
@@ -2559,10 +2566,16 @@ impl Actor {
     fn run_driver_due(&mut self) {
         // Where what is due is a write, it waits for what every write waits
         // for.
-        if self.facts().is_some_and(|f| !f.results_carry) {
+        if self.something_left() {
             if let Err(e) = self.may_put_back() {
                 tracing::debug!("not put back yet: {e}");
                 self.driver_rest_until = Some(Instant::now() + PUT_BACK_RETRY);
+                // It can take days: a light chosen on the keyboard until then
+                // is the one that stays, where the keyboard tells.
+                if let Err(e) = self.with_command_background(Driver::hear) {
+                    tracing::debug!("not heard: {e}");
+                }
+                self.say_what_waits(true);
                 return;
             }
         }
@@ -2574,7 +2587,17 @@ impl Actor {
         // Nothing it could do now: look again in a second at the soonest.
         let still = self.command.as_ref().and_then(|c| c.driver.next_due()).is_some_and(|d| d <= Instant::now());
         self.driver_rest_until = still.then(|| Instant::now() + Duration::from_secs(1));
+        self.say_what_waits(false);
         if self.open_driver().and_then(Driver::status) != before {
+            self.next_enumerate = Instant::now();
+        }
+    }
+
+    /// Tell the UI what has to go back on the keyboard and can't yet.
+    fn say_what_waits(&mut self, waits: bool) {
+        let left = if waits { self.left() } else { Vec::new() };
+        if left != self.put_back_waits {
+            self.put_back_waits = left;
             self.next_enumerate = Instant::now();
         }
     }
@@ -3236,7 +3259,7 @@ impl Actor {
     /// no real keyboard is reached from there, and a family is made ready on
     /// it before it opens.
     fn may_be_written(&self) -> bool {
-        self.facts().is_none_or(|f| f.writable) || self.ports.simulated()
+        self.facts().is_none_or(|f| f.writable) || self.ports.always_written()
     }
 
     /// The features a write of `kind` touches, for the remote pause: the
@@ -3539,15 +3562,20 @@ impl Actor {
     /// concerned: where that costs a write (`kb_devices::Facts::brief_lights`)
     /// it waits for what a write waits for. One that runs goes on.
     fn stream_may_start(&mut self) -> bool {
-        let runs = self.command.as_ref().is_some_and(|c| c.live);
+        // The driver's word: a stream can end by itself, and one whose first
+        // frame failed never was open.
+        let runs = self.command.as_ref().is_some_and(|c| c.driver.live_open());
         if runs || self.facts().is_none_or(|f| f.brief_lights) {
             return true;
         }
-        if self.stream_rest_until.is_some_and(|until| Instant::now() < until) {
-            return false;
+        let now = Instant::now();
+        if let Some((_, may)) = self.stream_asked.filter(|(until, _)| now < *until) {
+            return may;
         }
-        let may = self.may_put_back();
-        self.stream_rest_until = may.is_err().then(|| Instant::now() + PUT_BACK_RETRY);
+        // It ends with the light from before.
+        let may = self.may_undo_steps(&[UnlockStep::Effect]);
+        let holds = if may.is_ok() { STREAM_ASKED } else { PUT_BACK_RETRY };
+        self.stream_asked = Some((now + holds, may.is_ok()));
         if let Err(e) = &may {
             tracing::info!("no live lights for now: {e}");
         }
@@ -3730,6 +3758,7 @@ impl Actor {
         self.usb = usb_keyboard;
         self.usb_firmware = usb.and_then(|k| k.firmware);
         if self.usb.is_none() {
+            self.put_back_waits.clear();
             self.guide.unplugged();
         }
         if usb.is_some_and(|k| self.trials.follow(k)) {
@@ -3805,7 +3834,7 @@ impl Actor {
             let battery = device.and_then(|(d, at)| Some(Battery { percent: d.battery?, read_at_ms: *at })).or(battery);
             let mut info =
                 KeyboardInfo::from_detected_as(k, battery, device.map(|(d, _)| d.clone()), self.screen_last(k));
-            info.facts.writable |= self.ports.simulated();
+            info.facts.writable |= self.ports.always_written();
             let (ports, layouts) = (&self.ports, &mut self.layouts);
             let reach = k.reach(|i| read_layout(ports, layouts, &i.path, i.release, i.usage_page));
             (info.top_key, info.top_media) = (reach.key, reach.media);
@@ -3857,6 +3886,9 @@ impl Actor {
                     let held = info.settings.as_ref().and_then(|s| s.held);
                     t.settings = aside.map(|b| b.state(held, failed)).or(told);
                 }
+                let left = self.left();
+                let waits: Vec<_> = self.put_back_waits.iter().filter(|s| left.contains(s)).copied().collect();
+                info.put_back_waits = (!waits.is_empty()).then_some(waits);
                 if let Some(t) = &mut info.trial {
                     let at = self.guide_at.as_ref().filter(|g| g.key == t.key);
                     t.done = at.filter(|g| g.saved == Some(Saved::Well)).map(|g| g.step);
@@ -4579,16 +4611,25 @@ impl Actor {
 
     /// Whether what the guide or a live stream left changed on a keyboard
     /// that can't be asked may be put back now: not while Keymotion pauses
-    /// one of these ways of writing, next to a second keyboard on the cable
-    /// or while another program talks to it ([`Self::may_undo`]).
+    /// the way of writing one of them needs, next to a second keyboard on the
+    /// cable or while another program talks to it ([`Self::may_undo`]).
     fn may_put_back(&self) -> Result<(), String> {
-        let usb = self.usb.as_ref().ok_or_else(|| NO_USB.to_string())?;
-        self.may_undo(usb, &[UnlockStep::Effect, UnlockStep::PerKey, UnlockStep::Keymap, UnlockStep::Macros])
+        self.may_undo_steps(&self.left())
     }
 
-    /// The open driver has something to put back on the keyboard.
+    /// [`Self::may_undo`] on the keyboard on the cable.
+    fn may_undo_steps(&self, steps: &[UnlockStep]) -> Result<(), String> {
+        let usb = self.usb.as_ref().ok_or_else(|| NO_USB.to_string())?;
+        self.may_undo(usb, steps)
+    }
+
+    /// What the open driver has to put back on the keyboard.
+    fn left(&self) -> Vec<UnlockStep> {
+        self.command.as_ref().map(|c| c.driver.left()).unwrap_or_default()
+    }
+
     fn something_left(&self) -> bool {
-        self.command.as_ref().is_some_and(|c| c.driver.next_due().is_some())
+        !self.left().is_empty()
     }
 
     /// Open the keyboard on the cable if an earlier connection left
@@ -4630,9 +4671,9 @@ impl Actor {
     /// [`Self::driver_due`] sees to it later. The light the keyboard then
     /// has.
     fn guide_undo(&mut self) -> Result<Option<GuideLight>, Box<Result<GuideAnswer, String>>> {
+        self.guide_do(|s| s.end_show())?;
         let may = self.may_put_back();
         let light = self.guide_do(|s| {
-            s.end_show()?;
             if may.is_ok() {
                 s.undo()?;
             }
@@ -4673,7 +4714,9 @@ impl Actor {
         }
         let open = |step| self.trying.as_ref().is_some_and(|(k, s)| k == key && *s == step) || !self.step_locked(step);
         let asked = *action == GuideAction::Ask || self.guide.asked(key);
-        let may = asked && self.guide.next_due().is_none() && step.is_none_or(open);
+        let on_steps = action.on_steps();
+        let shows = on_steps.is_empty() || on_steps.into_iter().any(open);
+        let may = asked && self.guide.next_due().is_none() && shows;
         Ok((!may).then(GuideAnswer::not_now))
     }
 
@@ -4798,7 +4841,10 @@ impl Actor {
                 // `false`: a light was chosen on the keyboard meanwhile.
                 let shown = self.guide_do(|s| Ok(!over && s.show()?));
                 let piece = match shown {
-                    Ok(true) => Ok(None),
+                    Ok(true) => {
+                        self.guide.saw();
+                        Ok(None)
+                    }
                     Ok(false) => self.guide_undo().map(Some),
                     Err(end) => Err(end),
                 };
@@ -4808,7 +4854,7 @@ impl Actor {
         match piece {
             Ok(None) => self.guide.goes_on(every),
             Ok(Some(light)) => {
-                if run == Run::Show {
+                if run == Run::Show && self.guide.seen() {
                     self.guide_did(&GuideAction::LiveShow);
                 }
                 self.guide.finish(Ok(GuideAnswer::with_light(light)));

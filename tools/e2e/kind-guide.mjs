@@ -7,6 +7,8 @@
 // the app itself and its simulated keyboard (device/guided_tests.rs looks at
 // what reached that one).
 
+import { KIND_RISKS } from "../../app/src/lib/kindGuideRules.ts";
+
 /** Each kind's steps, and what its buttons ask for. */
 const BUTTONS = {
   max: {
@@ -21,7 +23,7 @@ const BUTTONS = {
   v108: {
     ask: ["ask"],
     light: [],
-    effect: ["light-dimmer", "light-steady", "light-back"],
+    effect: ["light-steady", "light-dimmer", "light-back"],
     cable: [],
     live: ["live-show"],
     perKey: ["paint-esc", "light-back"],
@@ -42,6 +44,7 @@ const WAYS = ["effect", "live", "perKey", "keymap", "macros"];
 /** `TrialInfo.key` of the stand-ins. */
 const KEYS = { max: "ajazz-ak820-max@0.37", v108: "ajazz-ak108-v2@0.29", v2: "ajazz-ak820-v2@1.00", old: "ajazz-ak820@0.08" };
 const MANNER = { max: "colors", v108: "colors", v2: "reads", old: "oneColor" };
+const UNREAD = { max: ["colors", "keys"], v108: ["light", "colors", "keys"], v2: [], old: ["light"] };
 /** What its owner is told before a button of the step is pressed. */
 const LOST = { max: ["perKey", "keymap"], v108: ["light", "perKey", "keymap"], v2: [], old: ["light"] };
 const QUESTIONS = { max: ["painted", "keys", "broken"], v108: ["painted", "keys", "broken"], v2: ["painted", "keys", "broken"], old: ["broken"] };
@@ -92,6 +95,15 @@ function guide(h, kind, quiet = false) {
         await see('[data-kind-ok="picked"]', "the light picked from the list");
       }
     },
+    /** The guide opened again at `step`. The first time since the page was
+     *  loaded, its owner says first which light is on. */
+    arrives: async (step) => {
+      await h.until(`["light", ${at(step)}].includes(document.querySelector("[data-guide-panel]")?.dataset.guidePanel)`, `${kind}: the guide at "${step}", or asking for the light first`);
+      if (step === "light" || (await h.page(`return document.querySelector("[data-guide-panel]").dataset.guidePanel;`)) === step) return;
+      await g.light();
+      await g.next();
+      await g.shows(step);
+    },
   };
   return g;
 }
@@ -121,6 +133,8 @@ async function load(h, kind, at, query = "") {
       manner: MANNER[kind],
       questions: Object.fromEntries(QUESTIONS[kind].map((q) => [q, "no"])),
       accepted: true,
+      risks: KIND_RISKS,
+      unread: UNREAD[kind],
       at,
       results: Object.fromEntries(before.filter((s) => WAYS.includes(s)).map((s) => [s, "worked"])),
       cable: before.includes("cable") ? "same" : undefined,
@@ -163,7 +177,9 @@ async function toTheEnd(h, kind, k, g, results = {}, before = async () => {}) {
     for (let i = 0; i < buttons.length; i++) {
       if (step === "macros" && i === 1) {
         // The macro types into the box; it goes again by itself.
-        await h.page(`const el = document.querySelector("[data-kind-box]"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "keymotion"); el.dispatchEvent(new Event("input", { bubbles: true })); return true;`);
+        // On a Russian layout: the same keys, other letters.
+        await h.page(`const el = document.querySelector("[data-kind-box]"); const letters = "лунмщешщт";
+          [..."KEYMOTION"].forEach((c, i) => el.dispatchEvent(new KeyboardEvent("keydown", { code: "Key" + c, key: letters[i], bubbles: true }))); return true;`);
         await g.see('[data-kind-ok="macro"]', "the macro's text seen, and the macro gone");
         continue;
       }
@@ -232,14 +248,7 @@ export const KIND_GUIDE = Object.keys(BUTTONS).flatMap((kind) => [
       for (const [step, buttons] of Object.entries(BUTTONS[kind])) {
         await load(h, kind, step);
         await reopen(h, g);
-        await g.shows(step);
-        // Nothing but the light is known from the seeded start: what every
-        // later step needs is heard, or picked, on a step of its own.
-        const known = async () => {
-          if (kind === "v2" || step === "ask" || step === "light") return;
-          await h.page(`const m = await import("/src/lib/mockGuide.ts"); const s = window.__ksMockGuide; if (!s.old) { s.old = { effect: (await m.lights())[1], exact: true, change: "same" }; } return true;`);
-        };
-        await known();
+        await g.arrives(step);
 
         // Given up after each button that leaves something changed.
         for (let i = 0; i < Math.max(1, buttons.length); i++) {
@@ -296,6 +305,97 @@ export const KIND_GUIDE = Object.keys(BUTTONS).flatMap((kind) => [
     },
   },
 ]);
+
+/** The window goes to the tray, or comes back. */
+const hide = (h, away) =>
+  h.page(`Object.defineProperty(document, "visibilityState", { value: ${JSON.stringify(away ? "hidden" : "visible")}, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange")); return true;`);
+
+export const KIND_GUIDE_CARE = [
+  {
+    // What the guide must not get wrong: what it says before a button, what it
+    // takes for the owner's light, and when something can't have worked.
+    name: "kind-guide-care",
+    browser: "?mock=kind&kind=max",
+    short: true,
+    async run(h) {
+      const has = (sel) => h.page(`return !!document.querySelector(${JSON.stringify(sel)});`);
+      const g = guide(h, "max", true);
+      const k = standIn(h);
+
+      // Nothing can be written to the kind yet: no start button anywhere.
+      await load(h, "max", undefined, "&nowriter");
+      await g.see('[data-trial-card="known-kind"] [data-trial-send]', "the card that only asks for its details");
+      h.check(!(await has("[data-guide-start]")), "no guide is offered on it");
+      await h.click('[data-nav="lighting"]');
+      await g.see("[data-trial-lock]", "why its light can't be saved");
+      h.check(!(await has("[data-trial-lock-start]")), "nor there");
+      h.check((await k.sent()).length === 0, "and nothing is sent");
+
+      // A light noted in another run of the app is asked about, not taken;
+      // painted colors are spoken of before the first effect.
+      await load(h, "max", undefined, "&noted&quiet");
+      await g.press("[data-guide-start]");
+      await g.see('[data-kind-hint="reset-keys"]', "the keys its manual names");
+      await g.press('[data-kind-question="painted"] [data-value="unknown"]');
+      for (const q of ["keys", "broken"]) await g.press(`[data-kind-question="${q}"] [data-value="no"]`);
+      await g.press("[data-kind-accept]");
+      await g.next();
+      await g.button(0);
+      await g.next();
+      await g.shows("light");
+      await g.see("[data-kind-noted]", "the light noted before");
+      h.check((await has('[data-kind-hint="painted-goes"]')) && !(await has("[data-kind-ok]")), "nothing is taken for heard, and painted colors are spoken of");
+      h.check(await h.page(`return document.querySelector("[data-guide-next]").disabled;`), "the guide waits for an answer");
+      await g.press("[data-kind-confirm]");
+      await g.next();
+      await g.shows("effect");
+      h.check(await has('[data-kind-hint="painted-goes"]'), "again before the first effect");
+
+      // The window goes to the tray in the middle of the step.
+      await g.button(0);
+      h.check((await k.changed()).includes("light"), "the light is changed");
+      await hide(h, true);
+      await h.until(`window.__ksMockGuide.changed.size === 0`, "the light sent back behind the hidden window");
+      await hide(h, false);
+      await g.see('[data-kind-hint="interrupted"]', "the step starting over");
+      await g.see('[data-kind-press="0"]:not([disabled])', "its first button");
+
+      // Opened again after a restart, behind the light step.
+      await load(h, "max", "keymap", "&noted&quiet");
+      await reopen(h, g);
+      await g.shows("light");
+      await g.press("[data-kind-confirm]");
+      await g.next();
+      await g.shows("keymap");
+
+      // Pause never arrived: "Worked" can't be chosen.
+      await g.button(0);
+      await g.button(1);
+      await g.see("[data-guide-result]", "the question");
+      h.check(await h.page(`return document.querySelector('[data-guide-result="worked"]').disabled && !document.querySelector('[data-guide-result="failed"]').disabled;`), "without Pause it can't have worked");
+      await g.press("[data-kind-again]");
+      await g.button(0);
+      await g.key("Pause");
+      await g.see('[data-kind-ok="key"]', "Pause seen");
+      await g.button(1);
+      await g.answer("worked");
+
+      // What couldn't go back yet is said on the Connection page.
+      await load(h, "max", "effect", "&waits");
+      await h.click('[data-nav="connection"]');
+      await g.see('[data-guide-entry] [data-guide-waits="kg.waits.light.tells"]', "the light that is still to go back");
+      await g.see('[data-guide-entry] [data-guide-waits="kg.waits.key"]', "and the key");
+
+      // Of the other keyboards no such keys are known.
+      for (const kind of ["v108", "old"]) {
+        await load(h, kind);
+        await guide(h, kind).press("[data-guide-start]");
+        await g.see('[data-kind-hint="no-reset-keys"]', `no reset keys on the ${kind}`);
+      }
+    },
+  },
+];
 
 /** Kinds with a model file, and their simulated keyboards. */
 const SIMS = { max: "shinetek-ak820max", v108: "shinetek-ak108v2", old: "shinetek-ak820", v2: "sparklink-ak820v2" };

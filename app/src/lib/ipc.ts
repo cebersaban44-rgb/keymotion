@@ -2364,7 +2364,8 @@ function mockKindKeyboard(): KeyboardInfo {
     key: `${k.id}:Usb`,
     modelId: k.id,
     protocol: k.protocol,
-    facts: { ...familyFacts[k.protocol], writable: true },
+    // `&nowriter`: before the family's way of writing is in.
+    facts: { ...familyFacts[k.protocol], writable: !new URLSearchParams(location.search).has("nowriter") },
     recordId: k.id,
     limits: FF13_LIMITS,
     batteryOverUsb: false,
@@ -2393,6 +2394,8 @@ function mockKindKeyboard(): KeyboardInfo {
     battery: null,
     geometry: f75Geometry as GeometryInfo,
     featureStates: [],
+    // `&waits`: what the guide changed couldn't go back yet.
+    ...(new URLSearchParams(location.search).has("waits") && { putBackWaits: ["effect", "keymap"] as UnlockStep[] }),
   };
 }
 

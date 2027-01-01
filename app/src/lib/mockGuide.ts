@@ -8,7 +8,7 @@
 // "not-now", or fail with the backend's words ("error"); `stop:error`: what
 // was changed can't go back yet. `&quiet`: the keyboard
 // never says that its light was changed. `&darkest`: its light is at its lowest
-// level; `&blue`: a steady blue one. `window.__ksMockGuide` tells the
+// level; `&blue`: a steady blue one; `&noted`: Keymotion noted it down before. `window.__ksMockGuide` tells the
 // end-to-end checks what was asked for and what is still changed.
 
 import f75Geometry from "../bindings/geometry-aula-f75-max.json";
@@ -39,7 +39,7 @@ const state = {
   asked: false,
   stopped: false,
   forGood: false,
-  old: null as GuideLight | null,
+  old: (q.has("noted") ? { effect: own, exact: kind === "max", change: "same" } : null) as GuideLight | null,
   now: null as EffectRequest | null,
   /** Ends what runs. */
   end: null as ((a: GuideAnswer) => void) | null,
@@ -101,7 +101,7 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
     return done({ light: state.old ?? undefined });
   };
   if (a.do === "listen") {
-    if (q.has("quiet") || state.old) return running(20_000, () => done());
+    if (q.has("quiet") || (state.old && !q.has("noted"))) return running(20_000, () => done());
     return running(1200, () => done({ light: (state.old = shows(own)) }));
   }
   if (a.do === "live-show") return running(5000, back);

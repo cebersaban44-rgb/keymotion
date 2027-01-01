@@ -410,9 +410,17 @@ pub struct SimBoard {
     /// Tests: command channels opened so far.
     #[cfg(test)]
     pub opened: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    /// Tests: whether it may be written to is its family's to say, as on a
+    /// real one (`kb_devices::Facts::writable`).
+    pub real: bool,
 }
 
 impl SimBoard {
+    /// Whether it is taken for a real one ([`Self::real`]).
+    pub fn as_if_real(&self) -> bool {
+        self.real
+    }
+
     /// The keyboard `name` asks for (`aa769`, `aa8802`), misbehaving as
     /// `faults` says.
     pub fn new(name: &str, faults: &str) -> Result<Self, String> {
@@ -492,6 +500,7 @@ impl SimBoard {
             dead: Default::default(),
             #[cfg(test)]
             opened: Default::default(),
+            real: false,
         })
     }
 

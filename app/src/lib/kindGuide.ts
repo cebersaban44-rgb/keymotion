@@ -24,6 +24,8 @@ import { focusWhenFree } from "./focus";
 import { guideStep, guideStop, trialAnswer, trialTry } from "./ipc";
 import {
   afterCable,
+  allPressed,
+  asksForLight,
   buttonsOf,
   followKind,
   freshKind,
@@ -70,12 +72,19 @@ interface KindStore {
   shown: KindShown;
   /** The last answer on this screen, for what the page says of it. */
   answer: GuideAnswer | null;
-  /** The light as the steps of this screen left it. */
+  /** The light as the steps of this screen left it, and what did. */
   now: GuideLight | null;
+  nowBy: GuideAction["do"] | null;
+  /** The keyboard whose owner told its light since the app started. */
+  told: string | null;
+  /** Where the guide goes on after the light step, when it opened there only
+   *  to have the light told ([`asksForLight`]). */
+  resume: KindScreen | null;
   /** What is being asked for. */
   busy: GuideAction["do"] | null;
-  /** The cable came out in the middle of this step: it starts over. */
-  interrupted: boolean;
+  /** The cable came out, or the window went away, in the middle of this
+   *  step: it starts over. */
+  interrupted: "cable" | "window" | null;
   /** Something unexpected: nothing more is sent (`GuideState` "stopped"). */
   stopped: GuideAnswer | null;
   /** Nothing was sent, and why isn't known here (`GuideState` "not-now"). */
@@ -91,7 +100,7 @@ interface KindStore {
   closed: "done" | "cut" | "undone" | "later" | "away" | null;
 }
 
-const NOTHING: KindShown = { pressed: 0, light: null, replugged: false };
+const NOTHING: KindShown = { pressed: 0, light: null, noted: null, replugged: false };
 
 export const useKindGuide = create<KindStore>(() => ({
   book: load(),
@@ -102,8 +111,11 @@ export const useKindGuide = create<KindStore>(() => ({
   shown: NOTHING,
   answer: null,
   now: null,
+  nowBy: null,
+  told: null,
+  resume: null,
   busy: null,
-  interrupted: false,
+  interrupted: null,
   stopped: null,
   notNow: false,
   error: null,
@@ -175,7 +187,7 @@ async function ask(actions: readonly GuideAction[]): Promise<GuideAnswer | null>
   if (!key || busy || !here || !actions.length) return null;
   const mine = ++turn;
   const all: readonly GuideAction[] = asked || actions[0]!.do === "ask" ? actions : [{ do: "ask" }, ...actions];
-  set({ busy: all[0]!.do, error: null, notNow: false, interrupted: false });
+  set({ busy: all[0]!.do, error: null, notNow: false, interrupted: null });
   try {
     await opening;
     let last: GuideAnswer | null = null;
@@ -210,12 +222,30 @@ function heard(a: GuideAction, answer: GuideAnswer) {
   }
   const light = answer.light ?? null;
   if (!light) return;
-  // What Keymotion set there last may not be the light any more: where the
-  // light is asked for, its owner says it.
-  if (a.do === "ask" && !light.exact && currentKind(get())?.at === "light") return;
   // The light to go back to; the others are the guide's own.
-  if (a.do === "ask" || a.do === "listen" || a.do === "old-light") set((s) => ({ shown: { ...s.shown, light } }));
-  else set({ now: light });
+  if (a.do === "listen") tellLight(light, "heard");
+  else if (a.do === "old-light") tellLight(light, "picked");
+  // What was noted before may not be the light any more: until its owner has
+  // said so, it is only that.
+  else if (a.do === "ask") {
+    set((s) => {
+      const sure = s.told === s.key || !currentKind(s)?.steps.includes("light");
+      return { shown: sure ? { ...s.shown, light } : { ...s.shown, noted: light } };
+    });
+  }
+  else set({ now: light, nowBy: a.do });
+}
+
+/** The light to go back to is known now, and how. */
+function tellLight(light: GuideLight, how: NonNullable<KindProgress["light"]>["how"]) {
+  set((s) => ({ told: s.key, shown: { ...s.shown, light } }));
+  updateKind((p) => ({ ...p, light: { mode: light.effect.mode, brightness: light.effect.brightness, exact: light.exact, how } }));
+}
+
+/** "Yes, that's my light": the one noted before is still on. */
+export function confirmLight() {
+  const { noted } = get().shown;
+  if (noted) tellLight(noted, "confirmed");
 }
 
 const only = (b: KindButton): GuideAction[] => b.map((name) => ({ do: name }));
@@ -224,8 +254,12 @@ const only = (b: KindButton): GuideAction[] => b.map((name) => ({ do: name }));
 export async function pressKind(): Promise<void> {
   const p = currentKind(get());
   if (!p || p.at === "read" || p.at === "done") return;
-  const button = buttonsOf(p.at, p.manner)[get().shown.pressed];
-  if (button && (await ask(only(button)))) set((s) => ({ shown: { ...s.shown, pressed: s.shown.pressed + 1 } }));
+  const { at } = p;
+  const button = buttonsOf(at, p)[get().shown.pressed];
+  if (!button || !(await ask(only(button)))) return;
+  const pressed = get().shown.pressed + 1;
+  set((s) => ({ shown: { ...s.shown, pressed } }));
+  updateKind((now) => ({ ...now, pressed: { ...now.pressed, [at]: Math.max(pressed, now.pressed[at] ?? 0) } }));
 }
 
 /** "Didn't work": bring the light or the key back once more. */
@@ -250,6 +284,11 @@ export function listenForLight(): () => void {
   const loop = async () => {
     while (on && key) {
       try {
+        // The question may be on its way already, from a button before.
+        if (!get().asked && get().busy) {
+          await pause(200);
+          continue;
+        }
         if (!get().asked && !(await ask([{ do: "ask" }]))) return;
         if (!on) return;
         const answer = await guideStep(key, { do: "listen" });
@@ -309,13 +348,13 @@ export async function showKind(at: KindScreen): Promise<void> {
   const { key, here } = get();
   if (key && here && changed() && !(await endKind(key))) return;
   turn++;
-  set((s) => ({ shown: { ...NOTHING, light: s.shown.light }, answer: null, now: null, busy: null, error: null, notNow: false, interrupted: false }));
+  set((s) => ({ shown: { ...NOTHING, light: s.shown.light, noted: s.shown.noted }, answer: null, now: null, nowBy: null, resume: null, busy: null, error: null, notNow: false, interrupted: null }));
   updateKind((p) => ({ ...p, at }));
 }
 
 export const nextKind = () => {
   const p = currentKind(get());
-  if (p) void showKind(screenAfter(p));
+  if (p) void showKind((p.at === "light" && get().resume) || screenAfter(p));
 };
 export const backKind = () => {
   const p = currentKind(get());
@@ -358,10 +397,13 @@ export function openKindGuide(kb: KeyboardInfo, way?: UnlockStep) {
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const p = progressOf(get().book, kb);
   // A stop holds until the cable was out, also for a guide opened again.
-  const stopped = get().key === kb.trial.key ? get().stopped : null;
+  const { key } = kb.trial;
+  const stopped = get().key === key ? get().stopped : null;
   turn++;
-  keep(kb.trial.key, { ...p, at: opensAt(p, way) });
-  set({ open: true, key: kb.trial.key, here: true, asked: false, shown: NOTHING, answer: null, now: null, busy: null, interrupted: false, stopped, notNow: false, error: null, closed: null });
+  const at = opensAt(p, way);
+  const light = asksForLight(p, at, get().told === key);
+  keep(key, { ...p, at: light ? "light" : at });
+  set({ open: true, key, here: true, asked: false, shown: NOTHING, answer: null, now: null, nowBy: null, resume: light ? at : null, busy: null, interrupted: null, stopped, notNow: false, error: null, closed: null });
 }
 
 /** Close the panel. `cut`: before the end, so what the guide changed goes
@@ -410,6 +452,8 @@ export function useKindGuideFollow() {
   const key = useKindGuide((s) => s.key);
   const there = useApp((s) => s.keyboards.some((k) => k.connection === "usb" && k.trial?.key === key));
   const here = open && there;
+  // Closed, the window is only hidden: nobody sees the guide any more.
+  const seen = useApp((s) => s.windowShown);
   useEffect(() => {
     // Out: a stop lasts until now (one for good is in the progress).
     if (!there && get().stopped) set({ stopped: null });
@@ -428,7 +472,7 @@ export function useKindGuideFollow() {
         busy: null,
         error: null,
         notNow: false,
-        interrupted: cut || s.interrupted,
+        interrupted: cut ? "cable" : s.interrupted,
         shown: { ...s.shown, pressed: 0, replugged: false },
       }));
       return;
@@ -441,8 +485,24 @@ export function useKindGuideFollow() {
     });
   }, [here]);
 
+  useEffect(() => {
+    const { key, shown } = get();
+    if (seen || !key || !changed()) return;
+    // What the step changed goes back now, and the step starts over.
+    turn++;
+    set({ busy: null, error: null, notNow: false, interrupted: "window", shown: { ...shown, pressed: 0 } });
+    void endKind(key);
+  }, [seen]);
+
   const at = useKindGuide((s) => currentKind(s)?.at);
-  const step = here && at && isWay(at) ? at : null;
+  // Behind a hidden window the step is closed, so that the rest of the app can
+  // use the keyboard: unless all of it was done and only its answer is
+  // missing, which counts for what was done while it was open.
+  const asking = useKindGuide((s) => {
+    const p = currentKind(s);
+    return !!p && isWay(p.at) && allPressed(p, p.at, s.shown.pressed) && !p.results[p.at];
+  });
+  const step = here && (seen || asking) && at && isWay(at) ? at : null;
   useEffect(() => {
     if (!key || !there) return;
     opening = trialTry(key, step).catch((e) => console.error("guide step not opened", e));
