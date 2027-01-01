@@ -1756,7 +1756,11 @@ async fn write_keyboard_settings(
     tracing::debug!(?settings, "ipc: write_keyboard_settings");
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::WriteKeyboardSettings { settings, by: FeatureId::KeyboardSettings, reply })
+        handle.call_saving(SAVE_WAIT, |reply| Request::WriteKeyboardSettings {
+            settings,
+            by: FeatureId::KeyboardSettings,
+            reply,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1792,7 +1796,7 @@ async fn put_settings_back(device: Device<'_>, at_ms: u64) -> Result<(), String>
 #[tauri::command]
 async fn try_keyboard_settings(device: Device<'_>) -> Result<(), String> {
     let handle = device.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::TrySettings { reply }))
+    tauri::async_runtime::spawn_blocking(move || handle.call_saving(SAVE_WAIT, |reply| Request::TrySettings { reply }))
         .await
         .map_err(|e| e.to_string())?
 }
