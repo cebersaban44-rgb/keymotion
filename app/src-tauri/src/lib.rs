@@ -2266,7 +2266,7 @@ pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profile
             snap.keyboards
                 .iter()
                 .find(|k| k.model_id == model_id && k.connection == dto::Connection::Usb)
-                .map(|k| profiles::Lacks::of(&k.features))
+                .map(|k| profiles::Lacks::of(&k.features, &k.effects))
                 .unwrap_or_default(),
             record,
         )

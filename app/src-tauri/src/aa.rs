@@ -29,7 +29,7 @@ use crate::driver::Error;
 use crate::dto::{AaReadBack, AaStatus, ChargeState, DeviceReport, LiveLightsOff, ReadOnlyReason, ReportedScreen};
 use kb_core::aa::{
     AaEffect, AaError, AaKeyboard, AaLayout, AaMacroEntry, AaSnapshot, Binding, DeviceInfo, EffectColor, EffectRead,
-    OutputPort, RestoreReport, Section, UsbIdentity,
+    OutputPort, RestoreReport, Section, Sixth, UsbIdentity,
 };
 use kb_core::keymap::LayerMap;
 use kb_devices::Model;
@@ -277,6 +277,8 @@ pub struct AaDriver {
     /// What was last noted as seen on this keyboard ([`backups::seen`]), so
     /// an unchanged keyboard is not noted again.
     seen: Option<String>,
+    /// What is on disk about its sixth level ([`backups::sixth`]).
+    sixth: Sixth,
     /// The model is known to be wireless, whatever its model code says
     /// ([`Self::has_battery`]).
     wireless: bool,
@@ -288,11 +290,13 @@ impl AaDriver {
         let layout = AaLayout::from_model(model).map_err(|e| e.to_string())?;
         let mut conflict = ConflictWatch::default();
         conflict.note(Instant::now(), 0);
-        #[cfg_attr(not(test), allow(unused_mut))]
         let mut kb = AaKeyboard::new(port, layout, target.usb);
         // The app's tests do not wait for the simulated keyboard to settle.
         #[cfg(test)]
         kb.set_settle(Duration::ZERO);
+        let dir = target.data_dir.as_deref().map(backups::dir);
+        let sixth = dir.map(|dir| backups::sixth(&dir, target.usb)).unwrap_or_default();
+        kb.set_sixth(sixth);
         Ok(Self {
             kb,
             target,
@@ -308,6 +312,7 @@ impl AaDriver {
             kept_read: None,
             read_back: AaReadBack::default(),
             seen: None,
+            sixth,
             wireless: model.modes.iter().any(|m| {
                 m.kind != kb_devices::ConnectionKind::Usb || m.capabilities.contains(&kb_devices::Capability::Battery)
             }),
@@ -551,6 +556,16 @@ impl AaDriver {
         });
     }
 
+    /// Keep what the last write told about the keyboard's sixth level.
+    fn note_sixth(&mut self) {
+        let now = self.kb.sixth();
+        let Some(dir) = self.target.data_dir.as_deref().map(backups::dir).filter(|_| now != self.sixth) else { return };
+        match backups::note_sixth(&dir, self.target.usb, now) {
+            Ok(()) => self.sixth = now,
+            Err(e) => tracing::warn!("the keyboard's highest level not noted: {e}"),
+        }
+    }
+
     /// Remember what the keyboard holds now as what Keymotion last saw on
     /// this model ([`backups::seen`]); after every write of keys, colours or
     /// macros, so the next connection compares with that.
@@ -654,6 +669,7 @@ impl AaDriver {
     pub fn apply_effect(&mut self, s: &EffectSettings) -> Result<(), Error> {
         self.writable()?;
         let r = self.kb.apply_effect(s);
+        self.note_sixth();
         self.after_io();
         self.check(r)?;
         self.read_back.effect = Some(now_ms());
@@ -664,6 +680,7 @@ impl AaDriver {
     pub fn apply_per_key(&mut self, colors: Vec<(u8, Rgb)>, brightness: u8) -> Result<(), Error> {
         self.writable()?;
         let r = self.kb.apply_per_key(colors, brightness);
+        self.note_sixth();
         self.after_io();
         self.check(r)?;
         self.read_back.per_key = Some(now_ms());
@@ -1051,6 +1068,7 @@ impl AaDriver {
         })?;
         tracing::info!(%file, "keyboard backed up before a restore");
         let r = self.kb.restore(backup, color);
+        self.note_sixth();
         self.after_io();
         let protect: Vec<&str> = source.into_iter().chain([file.as_str()]).collect();
         let report = match r {
@@ -1189,6 +1207,7 @@ impl AaDriver {
             other_program_suspected: self.conflict.suspected,
             backup: self.backup.as_ref().and_then(|b| b.as_ref().ok().cloned()),
             effect_color_known: self.kb.current_effect().is_some_and(|e| e.color_known),
+            below_top: self.kb.is_sane() && self.kb.below_top(),
             read_back: self.read_back,
         }
     }
@@ -1498,8 +1517,9 @@ pub fn device_report(i: &DeviceInfo, has_battery: bool) -> DeviceReport {
 /// newest.
 pub mod backups {
     use super::{AaTarget, Deserialize, Path, PathBuf, Serialize};
-    use kb_core::aa::{AaSnapshot, UsbIdentity};
+    use kb_core::aa::{AaEffect, AaSnapshot, Sixth, UsbIdentity};
     use kb_core::detect::SONIX_VID;
+    use kb_protocol::aa::effect;
     use std::io;
 
     pub const DIR: &str = "keyboard-backups";
@@ -1672,6 +1692,41 @@ pub mod backups {
         let entry = SeenEntry { fingerprint: fingerprint.to_string(), at_ms: super::now_ms() };
         all.keyboards.insert(seen_key(usb), entry);
         crate::settings::save(dir, SEEN, SEEN_VERSION, all)
+    }
+
+    /// What each model's keyboard did with a sixth level ([`Sixth`]), by USB
+    /// ids, beside what was seen on it.
+    const LEVELS: &str = "aa-levels.json";
+    const LEVELS_VERSION: u32 = 1;
+
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    struct Levels {
+        #[serde(default)]
+        keyboards: std::collections::BTreeMap<String, LevelsEntry>,
+    }
+
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    #[serde(default)]
+    struct LevelsEntry {
+        refused: bool,
+        /// The effect as it went to the keyboard.
+        written: Option<[u8; effect::LEN]>,
+    }
+
+    /// What was noted for the keyboard with these ids; nothing when nothing
+    /// was.
+    pub fn sixth(dir: &Path, usb: UsbIdentity) -> Sixth {
+        let all: Levels = crate::settings::load(dir, LEVELS, LEVELS_VERSION).unwrap_or_default();
+        let entry = all.keyboards.get(&seen_key(usb)).cloned().unwrap_or_default();
+        let written = entry.written.and_then(|raw| AaEffect::decode(&raw).ok());
+        Sixth { refused: entry.refused, written }
+    }
+
+    pub fn note_sixth(dir: &Path, usb: UsbIdentity, now: Sixth) -> io::Result<()> {
+        let mut all: Levels = crate::settings::load(dir, LEVELS, LEVELS_VERSION).unwrap_or_default();
+        let written = now.written.and_then(|e| e.encode_to(effect::TOP_LEVEL).ok());
+        all.keyboards.insert(seen_key(usb), LevelsEntry { refused: now.refused, written });
+        crate::settings::save(dir, LEVELS, LEVELS_VERSION, all)
     }
 
     /// What a write can change, in one short text: the keymaps, the per-key
