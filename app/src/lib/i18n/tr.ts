@@ -771,6 +771,7 @@ export const tr: Messages = {
   "light.tab.perKey": "Tuş başına renk",
   "light.painted.title": "Bazı tuşlarda Keymotion'ın bilmediği renkler var",
   "light.painted.body": "Bu renkler başka bir programdan ya da başka bir bilgisayardan geliyor. Işık efektleri bu tuşlarda görünmez, üstlerine yeni tuş renkleri de kaydedilemez.",
+  "light.painted.body.untried": "Bu renkler başka bir programdan ya da başka bir bilgisayardan geliyor. Işık efektleri bu tuşlarda görünmez. Efektleri bütün tuşlarda görmek için renkleri AJAZZ'ın kendi programında kaldırın.",
   "light.painted.remove": "Bu renkleri kaldır",
   "light.painted.ask": "Bu renkler kaldırılsın mı? Geri getirilemezler.",
   "light.painted.yes": "Kaldır",

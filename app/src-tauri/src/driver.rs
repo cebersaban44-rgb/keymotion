@@ -139,6 +139,16 @@ impl Error {
         }
     }
 
+    /// The byte sum an "04 xx" keyboard answered a save with, when it isn't
+    /// that of what was sent. 0: it echoed everything and took nothing, as for
+    /// some seconds after a live frame (`kb_devices::Facts::rest_after_live`).
+    pub fn wrong_sum(&self) -> Option<u16> {
+        match self {
+            Self::Ff13(kb_core::sonix::DriverError::Checksum { got, .. }) => Some(*got),
+            _ => None,
+        }
+    }
+
     /// Why the test guide stops at it (guide.rs); `None` when nothing went
     /// wrong with the keyboard, the app itself refused.
     pub fn stops(&self) -> Option<StopReason> {
@@ -621,6 +631,23 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// What is [`Self::left`] waits for another profile of the keyboard's own,
+    /// and for which (from 0), or for its other system (`Some(None)`).
+    pub fn waits_elsewhere(&self) -> Option<Option<u8>> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => None,
+            Self::Spark(d) => d.waits_elsewhere(),
+        }
+    }
+
+    /// The guide took a backup of what the keyboard holds.
+    pub fn backed_up(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => false,
+            Self::Spark(d) => d.backed_up(),
+        }
+    }
+
     /// Hear what its owner chose on the keyboard since the last time. Nothing
     /// is sent.
     pub fn hear(&mut self) -> Result<()> {
@@ -851,12 +878,12 @@ impl Ports {
     }
 
     /// The modifier keys Windows sees held now (the stuck-key check before
-    /// an "04 xx" write). The simulator holds none.
+    /// an "04 xx" write).
     pub fn held_modifiers(&self) -> Vec<kb_winsys::held::Modifier> {
         match self {
             Self::Hid(_) => kb_winsys::held::held_modifiers(),
             #[cfg(any(test, feature = "sim"))]
-            Self::Sim(_) => Vec::new(),
+            Self::Sim(s) => s.held_modifiers(),
         }
     }
 
