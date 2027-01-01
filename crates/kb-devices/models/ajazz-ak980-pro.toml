@@ -35,6 +35,8 @@ product_contains = "AK980 PRO"
 command_usage_page = 0xFF13
 display_usage_page = 0xFF68
 capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"]
+# Minutes of the sleep values 1 to 3 (M5, 2026-12-12: 1 seen on the keyboard).
+settings = { sleep = [1, 5, 30] }
 verified = true
 # Firmware versions (bcdDevice) every write was tested on. Others ask the
 # user once per session before the first write.
