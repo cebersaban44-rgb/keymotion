@@ -323,7 +323,10 @@ const W: u8 = 44;
 /// The simulated AK980 MAX with a macro of two keys in slot 2, and one with a
 /// mouse button in slot 5.
 fn with_macros() -> Sim {
-    let sim = Sim::ak980_max();
+    macros_on(Sim::ak980_max())
+}
+
+fn macros_on(sim: Sim) -> Sim {
     {
         let mut st = sim.state();
         let macros = &mut st.profile_mut().macros;
@@ -503,6 +506,7 @@ mod guide {
     use kb_core::spark::snapshot::find_key;
     use kb_protocol::spark::keymap::Code;
 
+    // The AK820 V2, whose made-up drawing has a Page Down.
     fn light(sim: &Sim) -> [u8; 6] {
         sim.state().profile().areas[0].base
     }
@@ -519,7 +523,7 @@ mod guide {
 
     #[test]
     fn the_whole_guide_leaves_the_keyboard_as_it_was() {
-        let (sim, dir) = (with_macros(), TempDir::new("spark-guide"));
+        let (sim, dir) = (macros_on(Sim::ak820_v2()), TempDir::new("spark-guide"));
         let before = sim.state().profiles.clone();
         let mut d = driver(&sim, Some(&dir.0));
         let asked = d.ask().unwrap();
@@ -529,7 +533,7 @@ mod guide {
         assert_eq!((old.effect.mode, old.exact, old.change), (67, true, LightChange::Same));
 
         let (_, drawing) = d.backup().unwrap();
-        assert_eq!((drawing.keys.len(), drawing.knob.is_some()), (95, true));
+        assert_eq!((drawing.keys.len(), drawing.knob.is_some()), (82, true));
         assert_eq!(writes(&sim), 0, "questions only");
 
         assert_eq!(d.same_light().unwrap(), old);
@@ -575,7 +579,7 @@ mod guide {
         ];
         for (i, step) in steps.into_iter().enumerate() {
             for cut in [false, true] {
-                let (sim, dir) = (with_macros(), TempDir::new("spark-interrupted"));
+                let (sim, dir) = (macros_on(Sim::ak820_v2()), TempDir::new("spark-interrupted"));
                 let before = sim.state().profiles.clone();
                 let mut d = driver(&sim, Some(&dir.0));
                 d.ask().unwrap();
@@ -600,7 +604,7 @@ mod guide {
 
     #[test]
     fn what_cannot_go_back_now_is_tried_again_later() {
-        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-later"));
+        let (sim, dir) = (Sim::ak820_v2(), TempDir::new("spark-later"));
         let mut d = driver(&sim, Some(&dir.0));
         d.other_light().unwrap();
         // Its owner switches the profile: the other one's light is theirs.
@@ -619,7 +623,7 @@ mod guide {
     #[test]
     fn anything_unexpected_stops_the_guide() {
         let with = |name: &str, change: &dyn Fn(&mut kb_core::spark::sim::SimState)| {
-            let (sim, dir) = (Sim::ak980_max(), TempDir::new(name));
+            let (sim, dir) = (Sim::ak820_v2(), TempDir::new(name));
             let mut d = driver(&sim, Some(&dir.0));
             d.ask().unwrap();
             d.backup().unwrap();
@@ -645,7 +649,7 @@ mod guide {
 
     #[test]
     fn the_comparison_is_with_the_guides_backup() {
-        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-compare"));
+        let (sim, dir) = (Sim::ak820_v2(), TempDir::new("spark-compare"));
         let mut d = driver(&sim, Some(&dir.0));
         assert!(matches!(d.compare(), Err(Error::NotNow)), "no backup yet");
         d.backup().unwrap();
@@ -655,7 +659,7 @@ mod guide {
         assert_eq!(stopped(d.compare()), StopReason::MagneticChanged);
 
         // On a later one nobody can tell who it was: no lock.
-        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-compare-later"));
+        let (sim, dir) = (Sim::ak820_v2(), TempDir::new("spark-compare-later"));
         driver(&sim, Some(&dir.0)).backup().unwrap();
         sim.state().profile_mut().magnetic[30][1] ^= 1;
         let mut d = driver(&sim, Some(&dir.0));
@@ -665,7 +669,7 @@ mod guide {
 
     #[test]
     fn without_a_page_down_or_a_free_slot_the_step_is_not_now() {
-        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-none"));
+        let (sim, dir) = (Sim::ak820_v2(), TempDir::new("spark-none"));
         let mut d = driver(&sim, Some(&dir.0));
         let cell = find_key(d.snapshot().unwrap(), Code(0x4E)).unwrap();
         sim.state().profile_mut().keys[0][usize::from(cell)] = 0x05;
