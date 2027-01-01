@@ -264,14 +264,14 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
               ? t("clock.radio.silent")
               : writeBlock(kb, t, "clock")
           }
-          turns={kb.protocol === "sonix-ff13" && isAk980(kb.modelId)}
+          turns={kb.facts.clockTurnsTheScreen && isAk980(kb.modelId)}
           radio={featuresOf("dongle").includes("clock")}
         />
       )}
 
       <KeyboardSettingsCard kb={kb} />
 
-      {kb.protocol === "ajazz-aa" && kb.connection === "usb" && <KeyboardBackups kb={kb} />}
+      {kb.facts.backups && kb.connection === "usb" && <KeyboardBackups kb={kb} />}
     </div>
   );
 }
