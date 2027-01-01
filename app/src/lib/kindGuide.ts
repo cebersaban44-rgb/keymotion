@@ -22,7 +22,7 @@ import type { KeyActionInfo } from "../bindings/KeyActionInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { UnlockStep } from "../bindings/UnlockStep";
 import { focusWhenFree } from "./focus";
-import { guideStep, guideStop, trialAnswer, trialTry } from "./ipc";
+import { getKeymapState, guideStep, guideStop, trialAnswer, trialTry } from "./ipc";
 import {
   STOPS_MAX,
   afterCable,
@@ -176,6 +176,8 @@ export function updateKind(change: (p: KindProgress) => KindProgress) {
 /** Counts the screens shown and the connections: an answer to something
  *  asked for before is dropped. */
 let turn = 0;
+/** Its HID usage. */
+const PAGE_DOWN = 0x4e;
 /** The step's way of writing is being opened (`trialTry`): what a button
  *  asks for waits for it. */
 let opening: Promise<unknown> = Promise.resolve();
@@ -287,11 +289,26 @@ export async function undoKind(step: KindWay): Promise<boolean> {
 export const macroUnseen = (key: string | null) => useApp.getState().keyboards.some((k) => k.trial?.key === key && !!k.macroUnseen);
 
 /** How it came off, or didn't, as its owner saw it. Only the first command
- *  counts, as the app's pages send no other. */
-export async function sawMacro(how: MacroOff): Promise<void> {
-  updateKind((p) => ({ ...p, macroOff: how }));
+ *  counts, as the app's pages send no other. `open`: the step is still to be
+ *  tried, as it was left before anybody looked. */
+export async function sawMacro(how: MacroOff, open = false): Promise<void> {
+  // What was seen before the step was left says more than that it is gone now.
+  updateKind((p) => ({ ...p, macroOff: how === "later" && p.macroOff && p.macroOff !== "stayed" ? p.macroOff : how }));
   if (how !== "stayed") await ask([{ do: "macro-gone" }]);
-  if (how !== "first") await answerKind("macros", "failed");
+  if (how !== "first" && !open) await answerKind("macros", "failed");
+}
+
+/** What Page Down does by Keymotion's record, where no answer of the guide's
+ *  has said it: the app was started again since. */
+export async function readPageDown(kb: KeyboardInfo): Promise<void> {
+  const led = kb.geometry?.keys.find((k) => k.hid === PAGE_DOWN)?.led;
+  try {
+    const { base } = await getKeymapState(kb.recordId);
+    const job = base.assignments.find((a) => a.led === led)?.action;
+    set({ pageDown: job && job.kind !== "default" ? job : null });
+  } catch (e) {
+    console.error("Page Down's job not read", e);
+  }
 }
 
 /** The macro is still on its key: Page Down's own code once more, or, if that

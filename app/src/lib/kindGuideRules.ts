@@ -129,13 +129,14 @@ export function undoOf(step: KindWay, manner: KindManner): KindDo {
   return step === "perKey" && manner === "reads" ? "paint-back" : "light-back";
 }
 
-export const MACRO_OFF = ["first", "second", "other", "stayed"] as const;
+export const MACRO_OFF = ["first", "second", "other", "stayed", "later"] as const;
 export type MacroOff = (typeof MACRO_OFF)[number];
 const MACRO_TEXT: Record<MacroOff, string> = {
   first: "gone after the first command",
   second: "gone after the second command only",
   other: "gone the other way only (another key's code, then its own)",
   stayed: "not gone, whatever was sent",
+  later: "gone, nobody saw after which command",
 };
 
 /** The macro goes onto Page Down itself, in the place of what was there, and
@@ -180,7 +181,8 @@ export interface KindProgress {
   /** The macro step was accepted by itself ([`asksApart`]). */
   agreed?: boolean;
   /** How the macro came off Page Down: after the first command, the second,
-   *  the other way, or not. Missing: nobody saw it. */
+   *  the other way, or not; `later`: it was seen gone, and not after which.
+   *  Missing: nobody saw it. */
   macroOff?: MacroOff;
   /** The light the guide goes back to, for the page and the text: its number
    *  and level, and whether they are the keyboard's own words (`exact`) or

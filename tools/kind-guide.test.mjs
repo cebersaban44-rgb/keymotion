@@ -236,6 +236,7 @@ test("a macro that goes onto its key is accepted by itself, as the last step", (
   assert.equal(line(kept), undefined);
   assert.equal(line(put), "Macro on Page Down: nobody saw whether it is gone.");
   assert.equal(line({ ...put, macroOff: "second" }), "Macro on Page Down: gone after the second command only.");
+  assert.equal(line({ ...put, macroOff: "later" }), "Macro on Page Down: gone, nobody saw after which command.");
   assert.equal(parseKinds({ a: { ...put, macroOff: "second" } }).a.macroOff, "second");
   // A version that has the step asks whoever accepted the risks without it.
   const before = { ...freshKind(KINDS.colors), accepted: true, at: "done" };

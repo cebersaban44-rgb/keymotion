@@ -753,6 +753,11 @@ export function getKeymapState(recordId: string): Promise<KeymapState> {
   if (import.meta.env.DEV && !inTauri) {
     const b = mockKeyboards()[0]?.geometry?.keys.find((k) => k.id === "b")?.led;
     const space = mockKeyboards()[0]?.geometry?.keys.find((k) => k.id === "space")?.led;
+    // `?mock=kind&job=home`: Page Down has another job (mockGuide.ts).
+    if (new URLSearchParams(location.search).has("job")) {
+      const down = mockKeyboards()[0]?.geometry?.keys.find((k) => k.hid === 0x4e)?.led ?? 0;
+      return import("./mockGuide").then(({ pageDown }) => ({ ...mockKeymap, base: { ...mockKeymap.base, assignments: pageDown ? [{ led: down, action: pageDown }] : [] } }));
+    }
     return Promise.resolve(
       mockAaRecords(mockKeymap, (s) => ({
         ...s,

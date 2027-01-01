@@ -557,6 +557,15 @@ export const KIND_GUIDE_CARE = [
       await g.see('[data-kind-ok="macro-gone"]', "a job the page can't see, said by its owner");
       await g.answer("worked");
 
+      // Its owner gave it a job in AJAZZ's program meanwhile: that one stays.
+      await open();
+      await g.button(0);
+      await types();
+      await g.press("[data-kind-mine]");
+      await g.see('[data-kind-hint="macro-gone-mine"]', "left as it is");
+      await g.see("[data-guide-next]:not([disabled])", "the step answered by itself");
+      h.check((await macro()).at(-1) === "macro-gone" && (await disabled('[data-guide-result="worked"]')), "nothing more is sent to it, and macros stay locked");
+
       // Left before anybody looked: said, and the step opens with that.
       await open();
       await g.button(0);
@@ -582,6 +591,13 @@ export const KIND_GUIDE_CARE = [
       await g.see('[data-kind-off="ask"]', "Page Down first");
       await type("PageDown");
       await g.see('[data-kind-ok="macro-gone"]', "Page Down again");
+      await g.see('[data-kind-press="0"]', "the step from its beginning");
+      // Its job in Keymotion is known then too.
+      await load(h, "max", "macros", "&noted&quiet&unseen&job=mute");
+      await reopen(h, g);
+      await g.shows("macros");
+      await g.press("[data-kind-job]");
+      await g.see('[data-kind-ok="macro-gone"]', "its job seen");
       await g.see('[data-kind-press="0"]', "the step from its beginning");
     },
   },
