@@ -57,7 +57,8 @@
 //! the effect, so its colour reads back white), `erased` (a per-key table
 //! never programmed: all FF), `booting` (its power-on animation runs for
 //! 3 s after the app starts: writes meanwhile are dropped), `stalled` (it is
-//! on the cable and takes nothing, until the cable was out). Three make its
+//! on the cable and takes nothing, until the cable was out), `odd-light` (it
+//! takes every light and reports one nobody knows). Three make its
 //! screen one of another kind, as its device information would say:
 //! `turned` (it stands the other way round), `high-first` (the high byte of
 //! every pixel first), `odd-screen` (a direction the makers' tools don't
@@ -514,6 +515,7 @@ impl SimBoard {
                     "booting" => s.power_on(std::time::Duration::from_secs(3)),
                     "stalled" => s.faults.stalls = usize::MAX,
                     "unplugged" => radio.cable = false,
+                    "odd-light" => s.faults.effect_reads = Some(254),
                     "turned" => s.info[28] = 1,
                     "high-first" => s.info[35] = 1,
                     "odd-screen" => s.info[28] = 2,

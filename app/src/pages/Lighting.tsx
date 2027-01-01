@@ -226,7 +226,7 @@ function Plate({
 
 function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: boolean; mirror: ColorMap | null }) {
   const t = useT();
-  const { effect, setEffect, applyEffectDraft, appliedEffect, savedPerKey, revertEffect } = useLighting();
+  const { effect, setEffect, applyEffectDraft, answerLight, appliedEffect, savedPerKey, revertEffect } = useLighting();
   const [every, setEvery] = useState<EffectInfo[]>([]);
 
   useEffect(() => {
@@ -500,6 +500,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
         blocked={blocked}
         canSave={canWrite && !!current}
         onSave={applyEffectDraft}
+        onAnswer={answerLight}
         onRevert={appliedEffect ? revertEffect : undefined}
         step={current && kb.moreEffects.includes(current.id) ? "moreEffects" : "effect"}
         toSee
@@ -524,6 +525,7 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
     setLivePreview,
     savedPerKey,
     savePerKeyDraft,
+    answerLight,
     revertPerKey,
     tool,
     setTool,
@@ -761,6 +763,7 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
         blocked={blocked}
         canSave={usb}
         onSave={savePerKeyDraft}
+        onAnswer={answerLight}
         onRevert={savedPerKey ? revertPerKey : undefined}
         step="perKey"
         toSee={!livePreview}

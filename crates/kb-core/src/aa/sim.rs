@@ -172,6 +172,9 @@ pub struct SimState {
     /// A level of 0, which another program left, reads as this byte (an
     /// MK87: 255).
     pub zero_level_reads: u8,
+    /// A brightness that reads as another (written, read). On no keyboard so
+    /// far.
+    pub brightness_reads: Option<(u8, u8)>,
     /// The last two bytes of an effect read, where they aren't what was
     /// written (an AK980 V2 PRO and an Epomaker HE80: `00 00`).
     pub effect_tail: Option<[u8; 2]>,
@@ -343,6 +346,7 @@ impl SimState {
             blank_factory_fn: false,
             keeps_zeros: false,
             zero_level_reads: 0,
+            brightness_reads: None,
             effect_tail: None,
             color_top: 255,
             marks_tables: false,
@@ -418,6 +422,9 @@ impl SimState {
         };
         for level in e[9..=10].iter_mut().filter(|l| **l == 0) {
             *level = self.zero_level_reads;
+        }
+        if let Some((_, read)) = self.brightness_reads.filter(|(written, _)| *written == e[9]) {
+            e[9] = read;
         }
         if let Some(tail) = self.effect_tail {
             e[effect::LEN - 2..].copy_from_slice(&tail);

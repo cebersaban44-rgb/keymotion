@@ -5,7 +5,7 @@ import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { LevelRange } from "../bindings/LevelRange";
 import { followed, sameEffect } from "./effects";
 import type { MessageKey } from "./i18n";
-import { applyEffect, applyPerKey, lightingLoad, lightingSave } from "./ipc";
+import { applyEffect, applyPerKey, lightAnswer, lightingLoad, lightingSave } from "./ipc";
 import type { Savable } from "./store";
 
 export type LightingTab = "effects" | "per-key";
@@ -62,6 +62,9 @@ export interface LightingState {
   setLivePreview: (on: boolean) => void;
   /** Store the effect being edited on the keyboard (flash write). */
   applyEffectDraft: () => Promise<void>;
+  /** What the user says of the light just sent, which the keyboard answered
+   *  otherwise to: as wanted, it is the one saved. */
+  answerLight: (right: boolean) => Promise<void>;
   /** Store the per-key design on the keyboard (flash write). */
   savePerKeyDraft: () => Promise<void>;
   /** Drop unsaved edits: back to what the keyboard stores, where known. */
@@ -235,6 +238,8 @@ export const useLighting = create<LightingState>((set, get) => {
     set(patch);
     save();
   };
+  /** Notes the light last sent as the one saved. */
+  let sent = () => {};
   return {
     ...defaults,
     setTab: (tab) => update({ tab }),
@@ -282,14 +287,20 @@ export const useLighting = create<LightingState>((set, get) => {
     setLivePreview: (livePreview) => update({ livePreview }),
     applyEffectDraft: async () => {
       const effect = { ...get().effect };
+      sent = () => get().markApplied(effect);
       await applyEffect(effect);
-      get().markApplied(effect);
+      sent();
+    },
+    answerLight: async (right) => {
+      await lightAnswer(right);
+      if (right) sent();
     },
     savePerKeyDraft: async () => {
       const { perKey, perKeyBrightness } = get();
       const colors = { ...perKey };
+      sent = () => get().markPerKeySaved(colors, perKeyBrightness);
       await applyPerKey(toLedColors(colors), perKeyBrightness);
-      get().markPerKeySaved(colors, perKeyBrightness);
+      sent();
     },
     discardDraft: () => {
       const { draft, appliedEffect, savedPerKey } = get();

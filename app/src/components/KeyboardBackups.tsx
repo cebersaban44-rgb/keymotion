@@ -379,7 +379,7 @@ function RestoreFlowView({
         {flow.result.effectLeft !== null && (
           <li className="flex items-start gap-2 text-ink-2" data-restore-effect-left={flow.result.effectLeft}>
             <CircleAlert size={16} className="mt-0.5 shrink-0 text-ink-3" aria-hidden />
-            {flow.result.effectLeft > 33 && flow.result.effectLeft !== 128
+            {flow.result.effectUnsure || (flow.result.effectLeft > 21 && flow.result.effectLeft !== 128)
               ? t("aa.rs.done.unknownEffect")
               : t("aa.rs.done.noEffect", { list: effectNoun(flow.result.effectLeft, t) })}
           </li>

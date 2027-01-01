@@ -307,16 +307,30 @@ export function applyEffect(request: EffectRequest): Promise<void> {
     import.meta.env.DEV && !inTauri
       ? mockDelay(300)
           .then(mockReceiverWrite)
+          .then(mockOddLight)
           .then(() => mockSaved("effect"))
       : serial(() => invoke<void>("apply_effect", { request })),
   );
+}
+
+/** The light just saved is as wanted, or isn't: the keyboard had taken it and
+ *  answered otherwise. Nothing is sent to the keyboard. */
+export function lightAnswer(right: boolean): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) {
+    mockLightRight = right;
+    if (right) mockSaved("effect");
+    return mockDelay(150);
+  }
+  return serial(() => invoke<void>("light_answer", { right }));
 }
 
 /** Store per-key colours on the keyboard (flash write). */
 export function applyPerKey(colors: LedColor[], brightness: number): Promise<void> {
   return flashWrite(() =>
     import.meta.env.DEV && !inTauri
-      ? mockDelay(900).then(() => mockSaved("perKey"))
+      ? mockDelay(900)
+          .then(mockOddLight)
+          .then(() => mockSaved("perKey"))
       : serial(() => invoke<void>("apply_per_key", { colors, brightness })),
   );
 }
@@ -2249,6 +2263,20 @@ function mockLink(): ReceiverLink {
   return link === "silent" || link === "checking" ? link : "answering";
 }
 
+/** `&aa=oddlight`: the keyboard takes a light and answers otherwise, until
+ *  its owner says that it is right (device.rs `ERR_ODD_LIGHT`). */
+let mockLightRight = false;
+function mockOddLight(): Promise<void> {
+  const flags = (new URLSearchParams(location.search).get("aa") ?? "").split(",");
+  return flags.includes("oddlight") && !mockLightRight
+    ? Promise.reject(
+        new Error(
+          "the keyboard took the light and answered otherwise: is it as wanted? (the effect read back differs from what was written)",
+        ),
+      )
+    : Promise.resolve();
+}
+
 /** A write over the receiver while the keyboard does not answer fails as
  *  the backend's does (receiver.rs `ERR_SILENT`). */
 function mockReceiverWrite(): Promise<void> {
@@ -2695,7 +2723,7 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
  * in another program); `nofn` (its Fn layer can't be changed and it has no
  * battery, as on an Epomaker HE80); `turned` (its screen stands the other
  * way round); `stalled` (it is connected and doesn't answer: every save
- * fails).
+ * fails); `oddlight` (it takes a light and answers otherwise).
  */
 function mockAaKeyboard(aa: MockAa): KeyboardInfo {
   const kb = mockAaAnswering(aa);

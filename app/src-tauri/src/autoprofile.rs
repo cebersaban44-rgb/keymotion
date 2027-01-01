@@ -393,6 +393,11 @@ impl Held {
         self.lights.push(OddLight { profile, light, error, held: again });
     }
 
+    /// The write of profile `id`, its light with it, went well.
+    fn went(&mut self, id: &str) {
+        self.lights.retain(|l| l.profile != id);
+    }
+
     /// `profile` as it goes to the keyboard: without a light that is held, and
     /// then what was wrong with that.
     fn to_send(&self, id: &str, mut profile: Profile) -> (Profile, Option<String>) {
@@ -737,6 +742,9 @@ impl AutoProfiles {
         match &result {
             Some(Ok(parts)) => {
                 tracing::info!(parts, back = (what == Write::Back), "per-app profile written");
+                if let (Write::Profile(id), None) = (&what, &held) {
+                    inner.held.went(id);
+                }
                 // The page still says why its light isn't there.
                 inner.last_error = held;
             }
@@ -877,6 +885,14 @@ mod tests {
         assert_eq!(switches(&mut held, 5), (2, 10), "another light in the profile");
         held.see(None);
         assert_eq!(switches(&mut held, 5), (2, 10));
+        // One that went well in between was a keyboard that had just woken up:
+        // the next odd answer is the first again.
+        let mut held = Held::default();
+        for _ in 0..3 {
+            held.failed("work", Some(&light(7)), odd);
+            assert!(held.to_send("work", profile(7)).1.is_none());
+            held.went("work");
+        }
         // What passes is no odd answer, and keys that read back otherwise hold
         // no light.
         let mut held = Held::default();
