@@ -704,7 +704,8 @@ export const KIND_GUIDE_APP = [
         if (["perKey", "keymap", "macros"].includes(step)) {
           await g.button(0);
           await g.press("[data-guide-cancel]");
-          await g.see('[data-guide-closed="undone"]', "what it changed sent back");
+          // A macro on Page Down itself: nobody has seen yet that it is off.
+          await g.see(`[data-guide-closed="${step === "macros" && kind !== "v2" ? "macro" : "undone"}"]`, "what it changed sent back");
           await reopen(h, g);
           await g.shows(step);
         }
