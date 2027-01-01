@@ -1387,6 +1387,7 @@ mod tests {
                 let facts = serde_json::json!({
                     "backups": aa,
                     "reportsItself": aa,
+                    "reportsSettings": aa,
                     "saysLightLingers": aa,
                     "redReadBackIsOpen": !aa,
                     "clockTurnsTheScreen": !aa,
