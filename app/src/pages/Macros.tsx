@@ -425,7 +425,7 @@ function Editor({
           </label>
         )}
         <span className="ml-auto flex items-center gap-1.5">
-          {MOUSE.map((m) => (
+          {kb.limits.keyActions.mouseInMacros && MOUSE.map((m) => (
             <button
               key={m.mask}
               type="button"
