@@ -591,6 +591,159 @@ fn the_keyboards_own_fn_functions_are_kept() {
     assert!(sim.state().sent(cmd::SET_FN_KEYMAP).is_empty());
 }
 
+/// The driver on a simulated AK980 V2 PRO as it answers on firmware 1.33.
+fn v2_pro_133(sim: &Sim, dir: &TempDir) -> AaDriver {
+    v2_pro_on(sim, dir, Sim::v2_pro_133_usb().release)
+}
+
+/// The same keyboard on firmware `release`, which answers the same.
+fn v2_pro_on(sim: &Sim, dir: &TempDir, release: u16) -> AaDriver {
+    sim.state().info[8..10].copy_from_slice(&release.to_le_bytes());
+    let model = Sim::v2_pro_model();
+    let usb = UsbIdentity { release, ..Sim::v2_pro_133_usb() };
+    let t = AaTarget { record_id: model.id.clone(), usb, data_dir: Some(dir.0.clone()) };
+    let mut d = AaDriver::new(AaPort::new(sim.command()), model, t).unwrap();
+    d.connect(None);
+    assert!(d.status().read_only.is_none(), "{:?}", d.status().read_only);
+    d
+}
+
+/// An AK980 V2 PRO answers the factory Fn layer with zeros (report 43): its
+/// own functions are nobody's choice, and no zeros go where they are.
+#[test]
+fn a_factory_fn_layer_that_says_nothing_is_not_the_users_doing() {
+    let dir = TempDir::new("blank-fn");
+    let sim = Sim::ak980_v2_pro_133();
+    let own = sim.state().fn_keymap.clone();
+    let mut d = v2_pro_133(&sim, &dir);
+    let fn_keys = |d: &AaDriver| d.contents().unwrap().fn_layer;
+    let c = fn_keys(&d);
+    assert!(c.actions.is_empty() && c.fixed.is_empty() && c.pinned.is_empty(), "nobody set any: {:?}", c.actions);
+    assert!(c.builtin.contains(&led("space")), "and the reset is the keyboard's own");
+    assert!(!d.status().fn_layer_closed);
+    // "Reset this layer", and a profile that names no key of it.
+    let source = d.keys_source();
+    d.apply_keymap_from(Layer::Fn, &LayerMap::new(), source.as_deref()).unwrap();
+    d.apply_keymap(Layer::Fn, &LayerMap::new()).unwrap();
+    assert!(sim.state().sent(cmd::SET_FN_KEYMAP).is_empty());
+
+    // One with an action of its own takes another, and gets its first one
+    // back by name, also after a restart; one with a firmware function
+    // stays as it is.
+    let layout = d.kb.layout().clone();
+    let is = |led: u8, f: &dyn Fn([u8; 4]) -> bool| f(aa_keymap::entry(&own, layout.aa(led).unwrap()));
+    let plain = |e: [u8; 4]| matches!(aa_keymap::decode(e), Binding::Action(a) if a != KeyAction::Default);
+    let keys: Vec<u8> = layout.keys().iter().map(|k| k.led).filter(|&l| Some(l) != Some(led("fn"))).collect();
+    let (shown, func) =
+        (*keys.iter().find(|&&l| is(l, &plain)).unwrap(), *keys.iter().find(|&&l| is(l, &aa_keymap::is_func)).unwrap());
+    let mine = LayerMap::from([(shown, KeyAction::key(0x05)), (func, KeyAction::key(0x06))]);
+    assert_eq!(d.apply_keymap_from(Layer::Fn, &mine, None).unwrap(), 1, "the firmware function is kept");
+    assert_eq!(fn_keys(&d).actions, LayerMap::from([(shown, KeyAction::key(0x05))]));
+    drop(d);
+    let mut d = v2_pro_133(&sim, &dir);
+    assert_eq!(fn_keys(&d).actions, LayerMap::from([(shown, KeyAction::key(0x05))]));
+    let changed = d.for_backup(d.kb.snapshot().unwrap(), None);
+    d.apply_keymap(Layer::Fn, &LayerMap::new()).unwrap();
+    assert_eq!(sim.state().fn_keymap, own);
+
+    // A backup goes back, and the first one too.
+    d.restore(&changed, None, None, None).unwrap();
+    assert_ne!(sim.state().fn_keymap, own);
+    let (_, first) = backups_in(&dir.0).remove(0);
+    d.restore(&first.snapshot, None, None, None).unwrap();
+    assert_eq!(sim.state().fn_keymap, own);
+    let zeros = |p: &Vec<u8>| p[9..9 + usize::from(p[3])].chunks(4).filter(|e| **e == [0; 4]).count();
+    let had = own.chunks(4).filter(|e| **e == [0; 4]).count();
+    let wrote: usize = sim.state().sent(cmd::SET_FN_KEYMAP).iter().map(|p| zeros(p)).sum();
+    let tables = sim.state().sent(cmd::SET_FN_KEYMAP).iter().filter(|p| p[4..6] == [0, 0]).count();
+    assert_eq!(wrote, had * tables, "no zero but where the keyboard had one");
+
+    // Nothing tells: the layer is left alone, the rest works.
+    let dir = TempDir::new("blank-fn-none");
+    let mut d = v2_pro_133(&sim, &dir);
+    d.kb.set_fn_before(None);
+    assert!(d.status().fn_layer_closed && fn_keys(&d) == LayerContents::default());
+    let n = sim.state().sent(cmd::SET_FN_KEYMAP).len();
+    assert_eq!(d.apply_keymap_from(Layer::Fn, &mine, None).unwrap(), 2, "kept");
+    assert_eq!(sim.state().sent(cmd::SET_FN_KEYMAP).len(), n);
+    d.apply_keymap(Layer::Base, &LayerMap::from([(led("a"), KeyAction::key(0x05))])).unwrap();
+}
+
+/// Keymotion's own record says when it wrote the Fn layer (device.rs).
+fn fn_layer_written(dir: &TempDir) {
+    let mut all = crate::settings::load_keymaps(&dir.0);
+    all.models.entry(Sim::v2_pro_model().id.clone()).or_default().fn_layer.written_ms = Some(now_ms());
+    crate::settings::save_keymaps(&dir.0, &all).unwrap();
+}
+
+/// A key of `d`'s Fn layer with an ordinary action of its own from the factory.
+fn own_fn_key(d: &AaDriver, own: &[u8]) -> u8 {
+    let layout = d.kb.layout();
+    let plain =
+        |e: [u8; 4]| matches!(aa_keymap::decode(e), Binding::Action(a) if a != KeyAction::Default && e != [0; 4]);
+    let mut keys = layout.keys().iter().filter(|k| !layout.is_protected(k.aa));
+    keys.find(|k| plain(aa_keymap::entry(own, k.aa))).unwrap().led
+}
+
+/// The first backup is made for each firmware, so after an update the one of
+/// that firmware holds the keys the user set: what was there before them is in
+/// the first one of all, or nowhere.
+#[test]
+fn an_update_does_not_make_the_users_fn_keys_the_keyboards_own() {
+    let dir = TempDir::new("blank-fn-update");
+    let sim = Sim::ak980_v2_pro_133();
+    let own = sim.state().fn_keymap.clone();
+    let mut d = v2_pro_133(&sim, &dir);
+    let key = own_fn_key(&d, &own);
+    let mine = LayerMap::from([(key, KeyAction::key(0x05))]);
+    d.apply_keymap(Layer::Fn, &mine).unwrap();
+    fn_layer_written(&dir);
+    drop(d);
+    for _ in 0..2 {
+        // The second time there is a first backup of the new firmware too.
+        let d = v2_pro_on(&sim, &dir, 0x0134);
+        assert_eq!(d.contents().unwrap().fn_layer.actions, mine);
+    }
+    let mut d = v2_pro_on(&sim, &dir, 0x0134);
+    d.apply_keymap(Layer::Fn, &LayerMap::new()).unwrap();
+    assert_eq!(sim.state().fn_keymap, own);
+
+    // The backups are gone, the record isn't: nothing tells, and the layer is
+    // left alone, also once there is a backup again, with the user's keys.
+    d.apply_keymap(Layer::Fn, &mine).unwrap();
+    drop(d);
+    std::fs::remove_dir_all(backups::dir(&dir.0)).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    for release in [0x0134, 0x0134, 0x0135] {
+        assert!(v2_pro_on(&sim, &dir, release).status().fn_layer_closed);
+    }
+    assert!(!backups_in(&dir.0).is_empty());
+}
+
+/// 1.4.2 reset a layer with zeros, and nobody knows what such a keyboard makes
+/// of them: they are no factory function, and a reset puts that back by name.
+#[test]
+fn a_layer_reset_to_zeros_gets_its_functions_back_by_name() {
+    let dir = TempDir::new("blank-fn-zeros");
+    let sim = Sim::ak980_v2_pro_133();
+    let own = sim.state().fn_keymap.clone();
+    let d = v2_pro_133(&sim, &dir);
+    let key = own_fn_key(&d, &own);
+    let slot = d.kb.layout().aa(key).unwrap();
+    drop(d);
+    fn_layer_written(&dir);
+    aa_keymap::set_entry(&mut sim.state().fn_keymap, slot, [0; 4]);
+    let mut d = v2_pro_133(&sim, &dir);
+    let off = LayerMap::from([(key, KeyAction::Disabled)]);
+    assert_eq!(d.contents().unwrap().fn_layer.actions, off, "the page shows that it does nothing");
+    // Saved as the page shows it, nothing goes.
+    let n = sim.state().sent(cmd::SET_FN_KEYMAP).len();
+    d.apply_keymap(Layer::Fn, &off).unwrap();
+    assert_eq!(sim.state().sent(cmd::SET_FN_KEYMAP).len(), n);
+    d.apply_keymap(Layer::Fn, &LayerMap::new()).unwrap();
+    assert_eq!(sim.state().fn_keymap, own);
+}
+
 #[test]
 fn nothing_is_taken_from_a_keyboard_that_does_not_look_right() {
     for (name, sim) in misbehaving() {

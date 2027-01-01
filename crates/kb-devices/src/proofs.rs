@@ -318,10 +318,32 @@ mod tests {
             opened += usize::from(!o.is_empty());
         }
         assert!(opened > 500, "{opened}");
-        // Two models of the other family so far.
+        // Three models of the other family too, with built-in effects seen on
+        // two of them only: those wait, and so do the keys.
+        let mut opened = 0;
         for m in catalogue().unwrap().iter().filter(|m| m.protocol == Protocol::SonixFf13 && !any(m)) {
-            assert!(m.modes.iter().all(|q| proven(m, q, Some(0x0100)).is_empty()), "{}", m.id);
+            for q in &m.modes {
+                let o = proven(m, q, Some(0x0100));
+                let may = [Way::Live, Way::PerKey, Way::Screen, Way::Clock];
+                assert!(o.iter().all(|(w, r)| may.contains(w) && *r == Ring::Family), "{}: {o:?}", m.id);
+                assert!(!o.contains_key(&Way::Screen) || sizes.contains(&size(m)), "{}", m.id);
+                opened += usize::from(!o.is_empty());
+            }
         }
+        assert!(opened > 30, "{opened}");
+    }
+
+    /// Its first owner saw all of it work but the built-in effects, which
+    /// left no trace of a save: on that firmware all but those are open.
+    #[test]
+    fn the_f75_max_is_open_as_far_as_its_owner_saw() {
+        let m = model("aula-f75-max");
+        let on_108 = open(m, 0x800A, Protocol::SonixFf13, 0x0108);
+        let seen = [Way::Live, Way::PerKey, Way::Keymap, Way::Macros, Way::Screen, Way::Clock];
+        assert_eq!(on_108, seen.map(|w| (w, Ring::Same)).into());
+        // Another firmware waits for a second owner with its keys.
+        let other = open(m, 0x800A, Protocol::SonixFf13, 0x0110);
+        assert!(KEYS.iter().all(|w| !other.contains_key(w)) && other.len() == 4, "{other:?}");
     }
 
     /// The settings page is written where it was tried, and nowhere else

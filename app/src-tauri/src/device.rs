@@ -275,7 +275,7 @@ fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlo
         WriteBlock::Untested(_) => Some(Reason::Untested),
         WriteBlock::Paused(_) => Some(Reason::Paused),
         WriteBlock::Program(_) => Some(Reason::Conflict),
-        WriteBlock::NotSane(_) | WriteBlock::NoBackup(_) | WriteBlock::Magnetic(_) => Some(Reason::NoResponse),
+        WriteBlock::NotSane(_) | WriteBlock::NoBackup(_) | WriteBlock::Magnetic(_) => Some(Reason::Error),
         WriteBlock::SeveralKeyboards
         | WriteBlock::UnverifiedFirmware(_)
         | WriteBlock::NoWriter
@@ -1183,6 +1183,8 @@ pub struct DayNotes {
     /// The connections a known keyboard is on (Konu 5b.5), Bluetooth only
     /// while Windows sees it connected.
     pub connections: Vec<crate::usage::tally::Connection>,
+    /// Which parts of the "AA" keyboard's answers keep it read-only.
+    pub read_only: Vec<&'static str>,
 }
 
 impl DayNotes {
@@ -1201,6 +1203,9 @@ impl DayNotes {
         }
         for &c in &self.connections {
             t.note_connection(c);
+        }
+        for part in &self.read_only {
+            t.note_read_only(part);
         }
     }
 }
@@ -1298,6 +1303,7 @@ fn day_notes(
         seen,
         feature_map: shown.map(crate::catch::feature_map).unwrap_or_default(),
         connections: infos.iter().filter_map(KeyboardInfo::usage_connection).collect(),
+        read_only: Vec::new(),
     }
 }
 
@@ -3283,7 +3289,11 @@ impl Actor {
             // hears it).
             if let Ok(kept) = &written {
                 tracing::info!(?layer, keys = map.len(), kept, record = %usb.record_id, "keymap layer written");
-                if let Some(l) = self.keymaps.models.get_mut(&usb.record_id) {
+                // Nothing goes to a closed layer, and its time stays: the
+                // backup to go by is one from before the first write.
+                let status = self.open_driver().and_then(Driver::status);
+                let closed = layer == Layer::Fn && status.is_some_and(|s| s.fn_layer_closed);
+                if let Some(l) = self.keymaps.models.get_mut(&usb.record_id).filter(|_| !closed) {
                     l.layer_mut(layer).written_ms = Some(now_ms());
                 }
             }
@@ -4622,7 +4632,8 @@ impl Actor {
         self.notes_due |= changed || unsupported_changed;
         if self.notes_due && settled {
             self.notes_due = false;
-            let notes = day_notes(&infos, &unsupported, &detected);
+            let read_only = self.aa_driver().map(|d| d.odd_parts().into_iter().collect()).unwrap_or_default();
+            let notes = DayNotes { read_only, ..day_notes(&infos, &unsupported, &detected) };
             if let Ok(mut snap) = self.shared.lock() {
                 snap.day_notes = notes.clone();
             }
@@ -8288,7 +8299,19 @@ mod tests {
             a.enumerate();
             let k = info(&a);
             assert_eq!(k.battery, None, "no report: no battery, not the old reading");
+            let why =
+                |k: &KeyboardInfo| k.feature_states.iter().find(|s| s.id == FeatureId::LightingEffect).unwrap().reason;
+            assert_eq!(why(&k), Some(Reason::NoResponse));
             assert!(matches!(k.aa_status.unwrap().read_only, Some(crate::dto::ReadOnlyReason::NotSane { .. })));
+            // One that answered, and not as expected, is no silent keyboard.
+            let dir = TempDir::new("actor-insane");
+            let (a, _) = actor(&dir.0, "insane");
+            assert_eq!(why(&info(&a)), Some(Reason::Error));
+            let parts = |a: &Actor| a.shared.lock().unwrap().day_notes.read_only.clone();
+            assert!(!parts(&a).is_empty(), "and the day's counts have the part");
+            let dir = TempDir::new("actor-sane");
+            let (a, _) = actor(&dir.0, "");
+            assert!(parts(&a).is_empty());
         }
 
         #[test]
