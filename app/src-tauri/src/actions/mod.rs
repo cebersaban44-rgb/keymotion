@@ -229,7 +229,7 @@ fn key_name(k: &Keymaps, slot: u8) -> Option<String> {
         let led = [&m.base, &m.fn_layer].into_iter().find_map(|l| {
             l.entries.iter().find(|(_, e)| book::slot_in(e) == Some(slot)).and_then(|(led, _)| led.parse::<u8>().ok())
         })?;
-        let id = record.strip_suffix(".aa").unwrap_or(record);
+        let id = kb_devices::model_of_record(record);
         let model = kb_devices::catalogue().ok()?.iter().find(|m| m.id == id)?;
         let key = model.geometry.as_ref()?.keys.iter().find(|key| key.led == led)?;
         Some(kb_protocol::sonix::keymap::usage(key.hid).map_or_else(|| key.label.clone(), |u| u.label.to_owned()))

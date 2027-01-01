@@ -8,6 +8,7 @@ import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardLimits } from "../bindings/KeyboardLimits";
 import type { Locale } from "./i18n/locales";
 // Generated from Rust by `cargo test` (dto.rs export_mock_geometry).
+import familyFacts from "../bindings/family-facts.json";
 import ak980Geometry from "../bindings/geometry-ajazz-ak980-pro.json";
 
 /** The keyboard the app supports today (site: help/keyboards), the one the
@@ -39,18 +40,9 @@ export const FF13_LIMITS: KeyboardLimits = {
   keyActions: { disabled: true, holdMacro: true, holdMacroBroken: false, doubleClick: true },
 };
 
-/** What is known about the "04 xx" family (crates/kb-devices/src/facts.rs);
- *  in step with it by the backend's test of `KeyboardInfo.facts`. */
-export const FF13_FACTS: KeyboardFacts = {
-  backups: false,
-  reportsItself: false,
-  saysLightLingers: false,
-  redReadBackIsOpen: true,
-  clockTurnsTheScreen: true,
-  uploadReplacesClock: false,
-  uploadStops: false,
-  knownToOldDriver: true,
-};
+/** What is known about the "04 xx" family, as the backend writes it out
+ *  (crates/kb-devices/src/facts.rs). */
+export const FF13_FACTS: KeyboardFacts = familyFacts["sonix-ff13"];
 
 /**
  * Stand-in for the supported model while nothing is connected. No channel
