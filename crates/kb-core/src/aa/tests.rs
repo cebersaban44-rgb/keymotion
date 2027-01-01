@@ -2613,7 +2613,7 @@ fn a_keyboard_without_the_factory_fn_layer_is_driven_all_but_its_fn_layer() {
     assert!(k.is_sane(), "{:?}", k.sanity_reasons());
     assert_eq!((snap.keymap.0.len(), snap.fn_keymap.0.len(), snap.default_fn.0.len()), (512, 512, 0));
     // What it says of itself, as its owner read it.
-    let i = k.device_info().unwrap();
+    let i = snap.device_info().unwrap();
     assert_eq!((i.manufacturer, i.product, i.work_mode, i.battery_level), (358, 4100, 15, 16));
     assert!(k.lacks(Section::FnLayer) && !k.lacks(Section::Lights) && !k.lacks(Section::Macros));
     // Asked as often as anything unanswered, once more after the device

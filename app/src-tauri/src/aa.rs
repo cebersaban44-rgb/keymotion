@@ -277,9 +277,9 @@ pub struct AaDriver {
     /// What was last noted as seen on this keyboard ([`backups::seen`]), so
     /// an unchanged keyboard is not noted again.
     seen: Option<String>,
-    /// The model is known to be wireless, whatever its model code says
-    /// ([`Self::has_battery`]).
-    wireless: bool,
+    /// Whether the keyboard is wireless, where that is on record of its model
+    /// ([`Model::wireless`]).
+    wireless: Option<bool>,
 }
 
 impl AaDriver {
@@ -308,9 +308,7 @@ impl AaDriver {
             kept_read: None,
             read_back: AaReadBack::default(),
             seen: None,
-            wireless: model.modes.iter().any(|m| {
-                m.kind != kb_devices::ConnectionKind::Usb || m.capabilities.contains(&kb_devices::Capability::Battery)
-            }),
+            wireless: model.wireless(),
         })
     }
 
@@ -1114,10 +1112,14 @@ impl AaDriver {
 
     /// Whether the battery level in the device information is one: a
     /// keyboard without a battery fills that byte too (an Epomaker HE80
-    /// says 16, issue #374). The model file or the maker's list of
-    /// receivers has to say that it is wireless.
+    /// says 16, issue #374). What is on record of the keyboard itself comes
+    /// first; only where that is nothing do the numbers it gives decide, as
+    /// a keyboard with just a cable can give a wireless one's. And the work
+    /// mode has to be the cable's: every wireless keyboard read on its cable
+    /// says 0 there (USB ids 8039, 8802 and 8019, and the MK87), the HE80
+    /// says 15, which is no connection.
     fn has_battery(&self, i: &DeviceInfo) -> bool {
-        self.wireless || kb_devices::receivers::known(i.manufacturer, i.product)
+        i.work_mode == 0 && self.wireless.unwrap_or_else(|| kb_devices::receivers::known(i.manufacturer, i.product))
     }
 
     // ------------------------------------------------------------ state

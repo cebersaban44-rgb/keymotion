@@ -1373,6 +1373,51 @@ fn a_keyboard_without_the_factory_fn_layer_is_open_but_for_that_layer() {
     assert_eq!((r.written.as_slice(), r.lacking.as_slice()), (&["base layer"][..], &[Section::FnLayer][..]));
 }
 
+/// Every keyboard of the family, listed or with a model file, against every
+/// pair of numbers that a wireless keyboard's receiver goes by.
+#[test]
+fn a_keyboard_known_only_on_a_cable_never_shows_a_battery() {
+    let sim = Sim::ak980();
+    let i = DeviceInfo::parse(&sim.state().info_read()).unwrap();
+    // Every receiver's, and some that are nobody's.
+    let mut numbers: Vec<(u16, u16)> = (0..=400)
+        .flat_map(|m| (0..=400).chain([4100, 5380]).map(move |p| (m, p)))
+        .filter(|(m, p)| kb_devices::receivers::known(*m, *p))
+        .collect();
+    let known = numbers.len();
+    assert!(known > 500, "{known}");
+    numbers.extend([(0, 0), (8, 0xFFFF), (0xFFFF, 51)]);
+    let (mut never, mut by_numbers) = (0, 0);
+    let of_the_family = |m: &&kb_devices::Model| {
+        m.modes.iter().any(|q| q.protocol.unwrap_or(m.protocol) == kb_devices::Protocol::AjazzAa)
+    };
+    for model in kb_devices::catalogue().unwrap().iter().filter(of_the_family) {
+        let t = AaTarget { record_id: model.id.clone(), usb: Sim::usb(), data_dir: None };
+        let d = AaDriver::new(AaPort::new(sim.command()), model, t).unwrap();
+        let shown = |work_mode: u8| {
+            let on = |&&(manufacturer, product): &&(u16, u16)| {
+                d.has_battery(&DeviceInfo { manufacturer, product, work_mode, ..i })
+            };
+            numbers.iter().filter(on).count()
+        };
+        // The HE80's work mode: no battery, whoever gives it.
+        assert_eq!(shown(15), 0, "{}", model.id);
+        let want = match model.wireless() {
+            Some(true) => numbers.len(),
+            Some(false) => {
+                never += 1;
+                0
+            }
+            None => {
+                by_numbers += 1;
+                known
+            }
+        };
+        assert_eq!(shown(0), want, "{}", model.id);
+    }
+    assert!(never > 180 && by_numbers > 700, "{never} {by_numbers}");
+}
+
 #[test]
 fn a_factory_fn_layer_missed_once_costs_nothing_later() {
     let dir = TempDir::new("missed");
