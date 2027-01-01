@@ -530,7 +530,7 @@ mod saves {
         let mut d = driver(&sim, Some(&dir.0));
         assert!(d.contents().unwrap().macros.iter().all(|m| *m == MacroContents::Empty));
         let steps = [StepKind::KeyDown, StepKind::KeyUp].map(|k| MacroStep::new(k, 4, 20)).to_vec();
-        d.write_macros_from(&[steps.clone()], None).unwrap();
+        d.write_macros_from(std::slice::from_ref(&steps), None).unwrap();
         assert_eq!(d.contents().unwrap().macros[0], MacroContents::Steps(steps));
     }
 
