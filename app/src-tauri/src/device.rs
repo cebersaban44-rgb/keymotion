@@ -451,9 +451,10 @@ const AA_DEVICE_REFRESH: Duration = Duration::from_secs(5 * 60);
 /// Live frames are re-sent continuously; the keyboard reverts to its saved
 /// effect when the stream stops (verified 2026-11-10).
 const LIVE_EVERY: Duration = Duration::from_millis(50);
-/// The least rest after a live frame, for a keyboard that takes longer than
-/// [`LIVE_EVERY`] to receive one.
-const LIVE_REST: Duration = Duration::from_millis(5);
+/// The least rest after a live frame: a keyboard that takes nearly
+/// [`LIVE_EVERY`] or longer to receive one would otherwise get no pause for
+/// its keys. One of 26 ms keeps its 20 frames a second.
+const LIVE_REST: Duration = Duration::from_millis(20);
 /// Warn when this many live frames in a row failed (one second's worth).
 const LIVE_FAILURES_WARN: u32 = 20;
 /// `04 F5` polling rate for the on-screen mirror.
@@ -998,7 +999,7 @@ fn shows_a_layer(l: &Layers, quiet: Quiet, game_tried: bool, agent_in_quiet: boo
 /// at `start`. Counted from when it was due: Windows wakes a waiting thread
 /// up to 16 ms late, and counted from the start each delay would add up.
 /// Work that woke early keeps its turn; a missed turn is not made up for.
-pub(crate) fn next_turn(due: Instant, start: Instant, every: Duration) -> Instant {
+fn next_turn(due: Instant, start: Instant, every: Duration) -> Instant {
     if start < due {
         due
     } else if start < due + every {
@@ -1040,9 +1041,14 @@ impl Beat {
 }
 
 /// When the turn of a live frame that was `due` and went out from `start` to
-/// `end` is up. Its time on the cable is part of the turn.
-fn live_turn(due: Instant, start: Instant, end: Instant) -> Instant {
-    next_turn(due, start, LIVE_EVERY).max(end + LIVE_REST)
+/// `end` is up. Its time on the cable is part of the turn. Not while frames
+/// fail (`failing`): then the keyboard has the whole turn to recover.
+fn live_turn(due: Instant, start: Instant, end: Instant, failing: bool) -> Instant {
+    if failing {
+        end + LIVE_EVERY
+    } else {
+        next_turn(due, start, LIVE_EVERY).max(end + LIVE_REST)
+    }
 }
 
 /// When a frame set now should go out: at once, unless the last one's turn
@@ -2302,7 +2308,7 @@ impl Actor {
             if self.streaming() && now >= self.next_live {
                 let start = Instant::now();
                 self.send_live();
-                self.next_live = live_turn(self.next_live, start, Instant::now());
+                self.next_live = live_turn(self.next_live, start, Instant::now(), self.live_failures > 0);
                 self.last_turn = Some(self.next_live);
             } else if !self.streaming() {
                 self.end_live();
@@ -5814,7 +5820,11 @@ impl Actor {
                 let now = Instant::now();
                 // A light keeps the pace it has outside the guide: what its
                 // owner says of it is about that one.
-                self.guide.goes_on(if run == Run::Listen { now + LISTEN_EVERY } else { live_turn(due, start, now) });
+                self.guide.goes_on(if run == Run::Listen {
+                    now + LISTEN_EVERY
+                } else {
+                    live_turn(due, start, now, false)
+                });
             }
             Ok(Some(light)) => {
                 if run == Run::Show && self.guide.seen() {
@@ -6619,7 +6629,7 @@ mod tests {
         // The resend went out 10 ms ago: the new frame takes the next turn,
         // not a second slot in the same 50 ms.
         let sent = now - Duration::from_millis(10);
-        assert_eq!(live_due(now, Some(live_turn(sent, sent, sent))), sent + LIVE_EVERY);
+        assert_eq!(live_due(now, Some(live_turn(sent, sent, sent, false))), sent + LIVE_EVERY);
     }
 
     #[test]
@@ -6627,9 +6637,13 @@ mod tests {
         let start = Instant::now();
         let ms = Duration::from_millis;
         // 26 ms on the cable: the next one still goes 50 ms after this began.
-        assert_eq!(live_turn(start, start, start + ms(26)), start + LIVE_EVERY);
+        assert_eq!(live_turn(start, start, start + ms(26), false), start + LIVE_EVERY);
         // Slower than a turn: the keyboard gets a short rest.
-        assert_eq!(live_turn(start, start, start + ms(80)), start + ms(80) + LIVE_REST);
+        assert_eq!(live_turn(start, start, start + ms(80), false), start + ms(80) + LIVE_REST);
+        // Close to a turn: no less rest than that either.
+        assert_eq!(live_turn(start, start, start + ms(45), false), start + ms(45) + LIVE_REST);
+        // Refused: a whole turn without a packet.
+        assert_eq!(live_turn(start, start, start + ms(26), true), start + ms(26) + LIVE_EVERY);
     }
 
     #[test]
