@@ -34,6 +34,10 @@ are only on GitHub. A change that concerns only one of them says so.
   Attack Shark M36-MAG and M36HE, DSM-135, HK30, WEIKAV NUT21 and TH20.
 - **The Epomaker HE80 with firmware 1.16 is open from the start:** an owner
   saw its lights, key mapping and macros work.
+- **The AULA F75 Max with firmware 1.08:** key colors, live lights, key
+  mapping, macros, screen and clock are open from the start, as an owner saw
+  them work. On keyboards that work the same way, key colors, live lights, the
+  clock and, on some, the screen are open too.
 - Pictures can go to the screen of the AULA S75 Pro, after its step in the
   test guide.
 - **AJAZZ's AK820 MAX and AK108 V2, and the AK820 on the same maker's chip,**
@@ -42,6 +46,10 @@ are only on GitHub. A change that concerns only one of them says so.
   back, and opens what worked on your keyboard. The Lighting page shows these
   keyboards' own effects and colors, and the Key mapping page only what they
   take.
+- **Alert lights on the AK820 MAX and AK108 V2:** reminder, calendar and agent
+  lights can come on by themselves, if you turn that on after reading the
+  risk. There is a daily limit, after which alerts come as notifications. Two
+  optional trials in the test guide can raise the limit or remove it.
 - **AJAZZ's AK820 V2 and AK980 MAX, on the SparkLink platform,** have a test
   guide too. It backs the keyboard up first, then tries light, keys and a
   macro in small steps, and opens what worked on your keyboard. The keyboard's

@@ -32,6 +32,10 @@ ilgilendiren bir değişiklik bunu belirtir.
   AK039, Attack Shark M36-MAG ve M36HE, DSM-135, HK30, WEIKAV NUT21 ve TH20.
 - **Klavye yazılımı 1.16 olan Epomaker HE80 baştan açık:** bir sahibi
   ışıkların, tuş atamanın ve makroların çalıştığını gördü.
+- **Klavye yazılımı 1.08 olan AULA F75 Max:** tuş renkleri, canlı ışıklar, tuş
+  atama, makrolar, ekran ve saat baştan açık; bir sahibi çalıştıklarını gördü.
+  Aynı şekilde çalışan klavyelerde de tuş renkleri, canlı ışıklar, saat ve
+  bazılarında ekran açık.
 - AULA S75 Pro'nun ekranına, deneme rehberindeki adımından sonra resim
   gönderilebilir.
 - **AJAZZ'ın AK820 MAX ve AK108 V2 klavyeleri ile aynı üreticinin yongasını
@@ -40,6 +44,10 @@ ilgilendiren bir değişiklik bunu belirtir.
   önce neyin geri gelmeyeceğini söyler ve klavyenizde çalışanı açar. Işıklar
   sayfası bu klavyelerin kendi efektlerini ve renklerini, Tuş atama sayfası da
   yalnız kabul ettiklerini gösterir.
+- **AK820 MAX ve AK108 V2'de uyarı ışıkları:** hatırlatıcı, takvim ve ajan
+  ışıkları, riski okuyup açarsanız kendiliğinden yanabilir. Günlük sınırı
+  vardır; dolunca uyarılar bildirim olarak gelir. Deneme rehberindeki isteğe
+  bağlı iki deneme bu sınırı yükseltebilir ya da kaldırabilir.
 - **AJAZZ'ın SparkLink platformundaki AK820 V2 ve AK980 MAX klavyeleri** için
   de deneme rehberi var. Önce klavyeyi yedekler, sonra ışığı, tuşları ve bir
   makroyu küçük adımlarla dener ve klavyenizde çalışanı açar. Klavyenin kendi
