@@ -607,7 +607,10 @@ fn is_plain(entry: [u8; 4]) -> bool {
 fn only_sixth_differs(e: &AaEffect, read: &AaEffect) -> bool {
     let level = |sent: u8, read: u8| if sent > effect::MAX_LEVEL { sent } else { read };
     let (brightness, speed) = (level(e.brightness, read.brightness), level(e.speed, read.speed));
-    e.matches_readback(&AaEffect { brightness, speed, ..*read })
+    // All of it, also what the effect doesn't have: another direction there is
+    // somebody else's write, which says nothing about the level.
+    let as_sent = (brightness, speed, read.direction) == (e.brightness, e.speed, e.direction);
+    as_sent && effect::mode_reads_as(e.mode, read.mode)
 }
 
 fn layer_commands(layer: Layer) -> (u8, u8) {

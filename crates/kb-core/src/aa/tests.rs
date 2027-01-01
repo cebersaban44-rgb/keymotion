@@ -263,7 +263,11 @@ fn no_odd_light_closes_the_keyboard() {
     unlisted.modes.iter_mut().for_each(|m| m.effects_known = false);
     for model in [model, &unlisted] {
         let sim = Sim::he80();
-        sim.state().extra_effects = !model.modes[0].effects_known;
+        if !model.modes[0].effects_known {
+            // There 25 may be an effect, so it has to say 0 for off.
+            sim.state().extra_effects = true;
+            sim.state().off_reads = 0;
+        }
         let mut k = on(&sim, model, Sim::he80_usb());
         let levels = [0u8, 1, 3, 5, 6, 7, 100, 254, 255];
         let numbers = (0..=255).map(|v| (0, v));
@@ -372,7 +376,7 @@ fn the_sanity_gate() {
     );
     fails(&|s| s.keymap.0.truncate(504), usb, "base layer read is 504 bytes");
     // A stored block that does not hold what its header says (a backup).
-    fails(
+    notes(
         &|s| {
             s.macro_table.0[8..12].copy_from_slice(&400u32.to_le_bytes());
             s.macro_blocks = vec![MacroBlock { slot: 2, addr: 400, bytes: Hex(vec![4, 0, 0, 0, 1, 2, 3, 4]) }];
@@ -394,10 +398,10 @@ fn the_sanity_gate() {
     assert_eq!(check_sanity(&s, usb), Ok(()));
     assert_eq!(broken_macros(&s), [(2, 400)]);
     assert!(s.macros()[2].is_empty());
-    // A pointer past the macro memory no write of the driver leaves: a
-    // reason, or the first save would wipe macros that may be real.
-    fails(&|s| s.macro_table.0[8..12].copy_from_slice(&5000u32.to_le_bytes()), usb, "macro slot 2 at address 5000");
-    fails(&|s| s.macro_table.0[8..12].copy_from_slice(&0x0BFEu32.to_le_bytes()), usb, "macro slot 2 at address 3070");
+    // A pointer past the macro memory no write of the driver leaves: the
+    // macros are closed, or the first save would wipe some that may be real.
+    notes(&|s| s.macro_table.0[8..12].copy_from_slice(&5000u32.to_le_bytes()), usb, "macro slot 2 at address 5000");
+    notes(&|s| s.macro_table.0[8..12].copy_from_slice(&0x0BFEu32.to_le_bytes()), usb, "macro slot 2 at address 3070");
     let mut s = good.clone();
     s.macro_table.0[8..12].copy_from_slice(&5000u32.to_le_bytes());
     assert!(broken_macros(&s).is_empty());
@@ -489,12 +493,13 @@ fn erased_or_impossible_macro_pointers_do_not_overflow() {
     let addrs: Vec<u16> = sim.state().sent(cmd::MACROS).iter().map(|p| u16::from_le_bytes([p[4], p[5]])).collect();
     assert!(addrs.iter().all(|&a| a < 400), "only the table was read: {addrs:?}");
     // A pointer near the top of the address range is outside the memory,
-    // without wrapping around to a small address: not read, and a reason
-    // (no write of the driver leaves one).
+    // without wrapping around to a small address: not read, and the macros
+    // are closed (no write of the driver leaves one).
     sim.state().macros[..4].copy_from_slice(&0xFFFF_FFF0u32.to_le_bytes());
     let snap = k.read_all().unwrap();
-    assert!(!k.is_sane());
-    assert!(k.sanity_reasons().iter().any(|r| r.contains("macro slot 0 at")), "{:?}", k.sanity_reasons());
+    assert!(k.is_sane() && k.lacks(Section::Macros));
+    let odd = check_reasons(&snap, k.usb);
+    assert!(odd.iter().any(|r| r.to_string().contains("macro slot 0 at")), "{odd:?}");
     assert!(broken_macros(&snap).is_empty());
     assert!(snap.macro_blocks.is_empty(), "not read");
 }
@@ -1412,16 +1417,17 @@ fn another_board_gets_more_than_912_bytes_of_macros_only_when_it_vouches_for_the
     k.write_macros(&[vec![step; 127]]).unwrap();
     assert_eq!(macro_write_ends(&sim).iter().max(), Some(&912));
     // A block past 912 (left by a tool that took the 3072 bytes at their
-    // word) is past this keyboard's macro memory: not read, and a reason
-    // not to write, or the first macro save would wipe it.
+    // word) is past this keyboard's macro memory: not read, and no macro is
+    // written, or the first save would wipe it.
     {
         let mut s = sim.state();
         s.macros[4..8].copy_from_slice(&1000u32.to_le_bytes());
         s.macros[1000..1008].copy_from_slice(&[2, 0, 0, 0, 10, 0, 4, 0xB0]);
     }
     let snap = k.read_all().unwrap();
-    assert!(!k.is_sane());
-    assert!(k.sanity_reasons().iter().any(|r| r.contains("macro slot 1 at address 1000")), "{:?}", k.sanity_reasons());
+    assert!(k.is_sane() && k.lacks(Section::Macros));
+    let odd = check_reasons(&snap, k.usb);
+    assert!(odd.iter().any(|r| r.to_string().contains("macro slot 1 at address 1000")), "{odd:?}");
     assert!(snap.macro_blocks.iter().all(|b| b.slot != 1), "not read");
     let reads: Vec<u16> = sim.state().sent(cmd::MACROS).iter().map(|p| u16::from_le_bytes([p[4], p[5]])).collect();
     assert!(reads.iter().all(|&a| a < 912), "{reads:?}");
@@ -2535,20 +2541,20 @@ fn the_v2_pro_keeps_to_912_bytes_of_macros_unless_it_vouches_for_more() {
     assert_eq!(v2_pro_macro_ends(&sim).iter().max(), Some(&912));
     assert_eq!(k.read_macros().unwrap()[0].len(), 127);
     // A block past 912, left by a tool that took the 3072 bytes at their
-    // word: past this keyboard's macro memory, so a reason not to write.
+    // word: past this keyboard's macro memory, so no macro is written.
     {
         let mut s = sim.state();
         s.macros[4..8].copy_from_slice(&1000u32.to_le_bytes());
         s.macros[1000..1008].copy_from_slice(&[2, 0, 0, 0, 10, 0, 4, 0xB0]);
     }
-    k.read_all().unwrap();
-    assert!(!k.is_sane());
-    let why = k.sanity_reasons();
-    assert!(why.iter().any(|r| r.contains("macro slot 1 at address 1000")), "{why:?}");
+    let snap = k.read_all().unwrap();
+    assert!(k.is_sane() && k.lacks(Section::Macros));
+    let odd = check_reasons(&snap, k.usb);
+    assert!(odd.iter().any(|r| r.to_string().contains("macro slot 1 at address 1000")), "{odd:?}");
     let n = writes(&sim);
-    assert!(matches!(k.apply_effect(&red_breath()), Err(AaError::NotSane(_))));
-    assert!(matches!(k.write_macros(&[a_macro()]), Err(AaError::NotSane(_))));
+    assert!(matches!(k.write_macros(&[a_macro()]), Err(AaError::Unsupported(_))));
     assert_eq!(writes(&sim), n, "nothing written");
+    k.apply_effect(&red_breath()).unwrap();
 
     // Byte 1 = 1: the board vouches for its 3072 bytes, as AJAZZ's driver
     // has it, and the blocks may reach the third page.
@@ -3511,7 +3517,8 @@ fn every_quirk_goes_with_every_save_a_restart_and_a_backup() {
             k.apply_effect(&EffectSettings { mode: 5, brightness: 3, ..red_breath() }).unwrap();
             k.apply_keymap(Layer::Base, [(A, KeyAction::key(0x1D))]).unwrap();
             let r = k.restore(&saved, Some(PINK)).unwrap_or_else(|e| panic!("{at}: {e}"));
-            assert!(r.effect_left.is_none() && r.kept.is_empty(), "{at}: {r:?}");
+            // Of the tables only what is no key stays (an NUT87's mark).
+            assert!(r.effect_left.is_none() && r.kept.iter().all(|k| k.led.is_none()), "{at}: {r:?}");
             let now = sim.state().effect;
             let painted = |m: u8| effect::PER_KEY_MODES.contains(&m);
             // A 0 says "off or painted" on some: there the table decides.

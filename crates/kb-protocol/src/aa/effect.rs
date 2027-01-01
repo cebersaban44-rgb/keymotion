@@ -450,9 +450,27 @@ mod tests {
         let static_one = AaEffect { mode: 1, ..base };
         assert!(static_one.matches_readback(&AaEffect { mode: 1, color: [0xFF; 3], ..base }));
         assert!(!static_one.matches_readback(&AaEffect { mode: 0, ..base }));
-        // Levels and direction still count.
-        let pk = AaEffect { mode: 128, ..base };
-        assert!(!pk.matches_readback(&AaEffect { mode: 0, brightness: 1, ..base }));
-        assert!(!pk.matches_readback(&AaEffect { mode: 0, direction: 2, ..base }));
+    }
+
+    /// Of its levels and its direction only those an effect has count.
+    #[test]
+    fn what_an_effect_does_not_have_is_not_compared() {
+        let base = AaEffect::from_settings(&EffectSettings::factory()).unwrap();
+        for m in (0..=33).chain([MODE_PER_KEY]) {
+            let has = |cap: u8| match m {
+                20 | 21 | MODE_PER_KEY => cap == caps::BRIGHTNESS,
+                m => info(m).is_none_or(|fx| fx.caps & cap != 0),
+            };
+            let written = AaEffect { mode: m, brightness: 5, speed: 4, direction: 0, ..base };
+            assert!(written.matches_readback(&written), "{m}");
+            let fast = AaEffect { speed: 1, ..written };
+            let dim = AaEffect { brightness: 1, ..written };
+            let back = AaEffect { direction: 1, ..written };
+            assert_eq!(written.matches_readback(&dim), !has(caps::BRIGHTNESS), "{m}");
+            assert_eq!(written.matches_readback(&fast), !has(caps::SPEED), "{m}");
+            assert_eq!(written.matches_readback(&back), !has(caps::DIRECTION2 | caps::DIRECTION4), "{m}");
+        }
+        let off = AaEffect { mode: 0, ..base };
+        assert!(off.matches_readback(&AaEffect { mode: 0, brightness: 1, speed: 1, direction: 3, ..base }));
     }
 }
