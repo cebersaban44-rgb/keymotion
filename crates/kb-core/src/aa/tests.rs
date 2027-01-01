@@ -2613,6 +2613,9 @@ fn a_keyboard_without_the_factory_fn_layer_is_driven_all_but_its_fn_layer() {
     let snap = k.read_all().unwrap();
     assert!(k.is_sane(), "{:?}", k.sanity_reasons());
     assert_eq!((snap.keymap.0.len(), snap.fn_keymap.0.len(), snap.default_fn.0.len()), (512, 512, 0));
+    // What it says of itself, as its owner read it.
+    let i = snap.device_info().unwrap();
+    assert_eq!((i.manufacturer, i.product, i.work_mode, i.battery_level), (358, 4100, 15, 16));
     assert!(k.lacks(Section::FnLayer) && !k.lacks(Section::Lights) && !k.lacks(Section::Macros));
     // Asked as often as anything unanswered, once more after the device
     // information answered, then left alone.
@@ -2974,9 +2977,6 @@ fn a_keyboard_without_the_sixth_level_gets_the_fifth_from_then_on() {
     let full = EffectSettings { brightness: 5, speed: 5, ..red_breath() };
     for fault in [SixthLevel::Ignored, SixthLevel::Kept(0xFF), SixthLevel::Kept(5), SixthLevel::Kept(0)] {
         let sim = Sim::listed(id, usb);
-        // The same light two levels lower: one that ignores the sixth goes
-        // on with it.
-        sim.state().set_effect_by_another_tool(effect_of_1_4_2(&EffectSettings { brightness: 3, speed: 3, ..full }));
         sim.state().faults.sixth = Some(fault);
         let mut k = listed(&sim, id, usb);
         k.read_all().unwrap();

@@ -434,7 +434,11 @@ mod tests {
         assert_eq!(sk98, [0, 2, 9, 13, 14, 19]);
         assert_eq!(mode("board-ajazz-sk98-aa", 0x800D).more_effects, (26..=33).collect::<Vec<u8>>());
         let more = all.iter().filter(|m| m.modes.iter().any(|q| q.more_effects == [23, 24, 25])).count();
-        assert!(more >= 180, "{more}");
+        assert!(more >= 179, "{more}");
+        // Another maker's record of the same name and id lists none.
+        assert!(mode("board-epomaker-th65-aa", 0x8011).more_effects.is_empty());
+        assert_eq!(mode("board-epomaker-th65-aa", 0x8012).more_effects, [23, 24, 25]);
+        assert!(mode("board-x87-aa", 0x80B2).more_effects.is_empty());
         let six = all.iter().filter(|m| m.modes.iter().any(|q| q.level_max == Some(6))).count();
         assert!(six >= 308, "{six}");
         for m in &all {
