@@ -100,10 +100,21 @@ pub struct Facts {
     /// pages (M4, 2026-12-12: the save failed with a byte sum of 0 while the
     /// agent light streamed). "AA": not measured, no wait.
     pub rest_after_live: Option<Duration>,
-    /// Its effects take a colour by its number out of a few fixed ones, or the
-    /// keyboard corrects colours itself: a screen's colour is not turned into
-    /// the LEDs' for them.
+    /// A light of a few seconds (an alert, a reminder, an agent's signal)
+    /// may open a live stream of its own. Not where a stream ends with a
+    /// write the keyboard may keep in its memory: there only lights that stay
+    /// open one (a preview, music, the gauges, a game, the focus timer), and
+    /// the brief ones show on top while one runs. So does a per-app
+    /// profile's, which comes and goes with the window in front.
+    pub brief_lights: bool,
+    /// The colours its keys show now can be read from it.
+    pub colors_read_back: bool,
+    /// Its effects take a colour by its number out of a few fixed ones, or out
+    /// of a palette: a screen's colour is not turned into the LEDs' for them.
     pub colors_by_number: bool,
+    /// The keyboard corrects every colour for its LEDs itself, those of single
+    /// keys too: a screen's colour goes as it is.
+    pub corrects_colors: bool,
     /// Its effects have numbers of their own, which the keyboard tells once it
     /// is open (`KeyboardInfo.ownEffects`): none of the app's list is its.
     pub own_effects: bool,
@@ -154,7 +165,10 @@ const SONIX_FF13: Facts = Facts {
     asks_about_held_keys: true,
     live_lights: true,
     rest_after_live: Some(Duration::from_secs(6)),
+    brief_lights: true,
+    colors_read_back: true,
     colors_by_number: false,
+    corrects_colors: false,
     own_effects: false,
     says_light_lingers: false,
     red_read_back_is_open: true,
@@ -184,7 +198,10 @@ const AJAZZ_AA: Facts = Facts {
     asks_about_held_keys: false,
     live_lights: true,
     rest_after_live: None,
+    brief_lights: true,
+    colors_read_back: true,
     colors_by_number: false,
+    corrects_colors: false,
     own_effects: false,
     says_light_lingers: true,
     red_read_back_is_open: false,
@@ -217,7 +234,10 @@ const SHINETEK_FF02: Facts = Facts {
     asks_about_held_keys: true,
     live_lights: true,
     rest_after_live: None,
-    colors_by_number: false,
+    brief_lights: false,
+    colors_read_back: false,
+    colors_by_number: true,
+    corrects_colors: false,
     own_effects: false,
     says_light_lingers: false,
     red_read_back_is_open: false,
@@ -252,7 +272,9 @@ const SPARK_LINK: Facts = Facts {
     backups: true,
     makers_page: Some("https://hj.sparklinkplayjoy.com/v2/device"),
     live_lights: false,
+    colors_read_back: true,
     colors_by_number: true,
+    corrects_colors: true,
     own_effects: true,
     keys_read_back: true,
     ..SHINETEK_FF02
