@@ -53,13 +53,49 @@ pub enum ActionOutcome {
     Blocked,
     /// The user said no to Windows' question.
     Declined,
+    /// A text is not typed into a game.
+    Game,
+    /// The program in front runs as administrator: Windows lets nothing
+    /// type into it.
+    Admin,
+    /// The cursor is in no field for text: a button or a menu has the keys.
+    NoField,
     Failed,
+}
+
+/// Why an action was not done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trouble {
+    Open(OpenError),
+    /// Ctrl, Shift, Alt or Win is still down: with one of them a text would
+    /// be shortcuts.
+    Held,
+    NotTyped(WhyNot),
+    Failed(String),
+}
+
+/// Why a text was not typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhyNot {
+    /// A game is in front, or may be.
+    Game,
+    /// A program run as administrator is.
+    Admin,
+    /// A button or a menu has the keys.
+    NoField,
+}
+
+impl From<OpenError> for Trouble {
+    fn from(e: OpenError) -> Self {
+        Self::Open(e)
+    }
 }
 
 /// Something the user is told in a Windows notification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tell {
     NotOpened { missing: bool },
+    NotTyped(WhyNot),
     Resting,
 }
 
@@ -72,7 +108,7 @@ pub trait Hands {
     /// program started with one held starts in another mode.
     fn wait_for_modifiers(&self);
     /// May take long: Windows asks the user something, a drive wakes up.
-    fn perform(&self, job: &ActionJob) -> Result<(), OpenError>;
+    fn perform(&self, job: &ActionJob) -> Result<(), Trouble>;
     fn tell(&self, action: &Action, what: Tell);
 }
 
@@ -188,7 +224,7 @@ impl Rules {
 
 fn runs_of(job: &ActionJob) -> usize {
     match job {
-        ActionJob::Focus => RUNS_WITHOUT_WINDOW,
+        ActionJob::Text { .. } | ActionJob::Focus => RUNS_WITHOUT_WINDOW,
         _ => RUNS,
     }
 }
@@ -225,22 +261,32 @@ pub fn press(rules: &Mutex<Rules>, slot: u8, at: Instant, action: Option<&Action
 /// Do it now: a press that passed.
 fn run(action: &Action, hands: &dyn Hands) -> ActionOutcome {
     hands.wait_for_modifiers();
+    let failed = |e: &str| {
+        tracing::warn!(kind = action.job.kind(), "action not run: {e}");
+        hands.tell(action, Tell::NotOpened { missing: false });
+        ActionOutcome::Failed
+    };
     match hands.perform(&action.job) {
         Ok(()) => ActionOutcome::Ran,
-        Err(OpenError::Declined) => ActionOutcome::Declined,
-        Err(OpenError::Missing) => {
+        Err(Trouble::Open(OpenError::Declined)) => ActionOutcome::Declined,
+        Err(Trouble::Open(OpenError::Missing)) => {
             hands.tell(action, Tell::NotOpened { missing: true });
             ActionOutcome::Missing
         }
-        Err(OpenError::Blocked(ending)) => {
+        Err(Trouble::Open(OpenError::Blocked(ending))) => {
             tracing::warn!(%ending, "action not run: a type of file a key may not open");
             hands.tell(action, Tell::NotOpened { missing: false });
             ActionOutcome::Blocked
         }
-        Err(OpenError::Failed(e)) => {
-            tracing::warn!(kind = action.job.kind(), "action not run: {e}");
-            hands.tell(action, Tell::NotOpened { missing: false });
-            ActionOutcome::Failed
+        Err(Trouble::Open(OpenError::Failed(e)) | Trouble::Failed(e)) => failed(&e),
+        Err(Trouble::Held) => ActionOutcome::TooSoon,
+        Err(Trouble::NotTyped(why)) => {
+            hands.tell(action, Tell::NotTyped(why));
+            match why {
+                WhyNot::Game => ActionOutcome::Game,
+                WhyNot::Admin => ActionOutcome::Admin,
+                WhyNot::NoField => ActionOutcome::NoField,
+            }
         }
     }
 }
@@ -256,7 +302,7 @@ mod tests {
         away: Cell<bool>,
         /// How long opening takes.
         takes: Cell<Duration>,
-        answer: RefCell<Result<(), OpenError>>,
+        answer: RefCell<Result<(), Trouble>>,
         rules: Mutex<Rules>,
         /// What happened, in order.
         log: RefCell<Vec<String>>,
@@ -306,7 +352,7 @@ mod tests {
         fn wait_for_modifiers(&self) {
             self.log.borrow_mut().push("modifiers up".into());
         }
-        fn perform(&self, job: &ActionJob) -> Result<(), OpenError> {
+        fn perform(&self, job: &ActionJob) -> Result<(), Trouble> {
             assert!(self.rules.try_lock().is_ok(), "nothing waits for what opens");
             self.log.borrow_mut().push(job.kind().into());
             self.wait(self.takes.get());
@@ -326,6 +372,7 @@ mod tests {
             tried: false,
             keys: Vec::new(),
             job: ActionJob::Focus,
+            sealed: None,
         }
     }
 
@@ -483,7 +530,8 @@ mod tests {
     /// next one rests, and is told why.
     #[test]
     fn a_person_may_use_it_several_times_in_a_row() {
-        for (a, runs) in [(site(), 5), (timer(true), 10)] {
+        let text = Action { job: ActionJob::Text { text: "Dear".into() }, ..timer(true) };
+        for (a, runs) in [(site(), 5), (timer(true), 10), (text, 10)] {
             several_in_a_row(&a, runs);
         }
     }
@@ -538,15 +586,21 @@ mod tests {
     #[test]
     fn what_went_wrong_is_told() {
         let hands = Fake::new();
+        let opened = |missing| Some(Tell::NotOpened { missing });
         for (answer, outcome, told) in [
-            (OpenError::Missing, ActionOutcome::Missing, Some(true)),
-            (OpenError::Blocked(".bat".into()), ActionOutcome::Blocked, Some(false)),
-            (OpenError::Failed("x".into()), ActionOutcome::Failed, Some(false)),
-            (OpenError::Declined, ActionOutcome::Declined, None),
+            (OpenError::Missing.into(), ActionOutcome::Missing, opened(true)),
+            (OpenError::Blocked(".bat".into()).into(), ActionOutcome::Blocked, opened(false)),
+            (OpenError::Failed("x".into()).into(), ActionOutcome::Failed, opened(false)),
+            (OpenError::Declined.into(), ActionOutcome::Declined, None),
+            (Trouble::Held, ActionOutcome::TooSoon, None),
+            (Trouble::NotTyped(WhyNot::Game), ActionOutcome::Game, Some(Tell::NotTyped(WhyNot::Game))),
+            (Trouble::NotTyped(WhyNot::Admin), ActionOutcome::Admin, Some(Tell::NotTyped(WhyNot::Admin))),
+            (Trouble::NotTyped(WhyNot::NoField), ActionOutcome::NoField, Some(Tell::NotTyped(WhyNot::NoField))),
+            (Trouble::Failed("x".into()), ActionOutcome::Failed, opened(false)),
         ] {
             *hands.answer.borrow_mut() = Err(answer);
             assert_eq!(run(&timer(true), &hands), outcome);
-            let want = told.map(|missing| format!("{:?}", Tell::NotOpened { missing }));
+            let want = told.map(|t| format!("{t:?}"));
             assert_eq!(hands.took().get(2), want.as_ref());
         }
     }

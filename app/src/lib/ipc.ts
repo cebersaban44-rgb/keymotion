@@ -604,6 +604,8 @@ export async function onActionPressed(cb: (press: ActionPressed) => void): Promi
   if (import.meta.env.DEV && !inTauri) {
     const on = (e: Event) => {
       const slot = (e as CustomEvent<number>).detail;
+      const job = mockActions.actions.find((a) => a.slot === slot)?.job;
+      if (job?.kind === "text") document.execCommand("insertText", false, job.text);
       cb({ slot, outcome: "ran" });
       mockSetActions(mockActions.actions.map((a) => (a.slot === slot ? { ...a, tried: true } : a)));
     };

@@ -97,8 +97,11 @@ function loadPersisted(): Partial<Persisted> {
 }
 
 function persist(p: Persisted) {
+  // A text for a key is only kept sealed, by the backend: until it is saved
+  // it lasts as long as the window.
+  const chosen = Object.fromEntries(Object.entries(p.chosen ?? {}).filter(([, c]) => c.job.kind !== "text"));
   try {
-    localStorage.setItem(KEY, JSON.stringify(p));
+    localStorage.setItem(KEY, JSON.stringify({ ...p, chosen }));
   } catch {
     /* per-machine convenience only */
   }

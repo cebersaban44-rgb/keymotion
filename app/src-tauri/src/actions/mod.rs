@@ -1,5 +1,6 @@
 //! Keys that do something on this computer: open a program, a file, a
-//! folder or a web page, or start the focus timer ("Quick actions").
+//! folder or a web page, type a text the user saved, or start the focus
+//! timer ("Quick actions").
 //!
 //! The keyboard sends a code no one uses and knows nothing more
 //! (`kb_winsys::action_keys`); what the code stands for is in `actions.json`
@@ -26,6 +27,7 @@ pub mod rules;
 
 use crate::device::DeviceHandle;
 use crate::dto::{KeyActionInfo, PomodoroStatus, TrayTexts};
+use crate::games::GamesHandle;
 use crate::pomodoro::{PomodoroAction, PomodoroHandle};
 use crate::profiles::ProfileStore;
 use crate::settings::Keymaps;
@@ -35,8 +37,10 @@ use kb_features::FeatureId;
 use kb_winsys::action_keys::{
     code_of, shortcut_free, shortcut_of, Ids, Listener, Press, Wanted, CODE_SLOTS, SHORTCUT_MODS, SLOTS,
 };
+use kb_winsys::foreground::{front_window, Front};
 use kb_winsys::launch::{self, OpenError};
-use rules::{ActionOutcome, Hands, Rules, Tell};
+use kb_winsys::type_text::{type_text, TypeError};
+use rules::{ActionOutcome, Hands, Rules, Tell, Trouble, WhyNot};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -89,6 +93,9 @@ pub struct NewerAction {
     pub key: KeyActionInfo,
     /// Empty when it has none this version can read.
     pub name: String,
+    /// A text saved with another Windows account or on another computer:
+    /// not of a later version, but it can't be opened here.
+    pub locked: bool,
 }
 
 /// Whether presses are heard.
@@ -405,6 +412,20 @@ impl ActionsHandle {
         Ok(out)
     }
 
+    /// A game may be in front: one Keymotion knows (its session runs, the
+    /// user marked it, a launcher lists it), or anything that fills the
+    /// screen. With the game session off no launcher's list is read, so a
+    /// full screen is all there is to tell a game by; one in a window that
+    /// nobody named can't be told from another program.
+    fn is_game(&self, front: &Front) -> bool {
+        kb_winsys::full_screen_game()
+            || fills_the_screen(front)
+            || self
+                .app
+                .try_state::<Arc<GamesHandle>>()
+                .is_some_and(|g| g.playing_in_front() || g.game_of(front).is_some())
+    }
+
     fn with_keymaps<T>(&self, f: impl FnOnce(&Keymaps) -> T) -> Option<T> {
         let device = self.app.try_state::<Arc<DeviceHandle>>()?;
         let snap = device.snapshot.lock().ok()?;
@@ -555,8 +576,10 @@ fn state_of(book: &Book, listening: ActionsListening, refused: &[u8]) -> Actions
             job: a.job.clone(),
         })
         .collect();
-    let newer: Vec<NewerAction> =
-        book.others().map(|(slot, name)| NewerAction { slot, key: key_of(slot), name }).collect();
+    let newer: Vec<NewerAction> = book
+        .others()
+        .map(|(slot, name)| NewerAction { slot, key: key_of(slot), name, locked: book.is_locked_text(slot) })
+        .collect();
     ActionsState { full: book.is_full(WAY), actions, newer, listening }
 }
 
@@ -589,7 +612,7 @@ impl Hands for ActionsHandle {
         }
     }
 
-    fn perform(&self, job: &ActionJob) -> Result<(), OpenError> {
+    fn perform(&self, job: &ActionJob) -> Result<(), Trouble> {
         if crate::simulated() && *job != ActionJob::Focus {
             return Ok(());
         }
@@ -602,15 +625,37 @@ impl Hands for ActionsHandle {
                     self.installed().map_err(OpenError::Failed)?;
                     apps = self.apps.lock().map(|a| a.clone()).unwrap_or_default();
                 }
-                launch::open_app(id, &apps)
+                Ok(launch::open_app(id, &apps)?)
             }
-            ActionJob::Path { path, .. } => launch::open_path(Path::new(path)),
-            ActionJob::Web { url } => launch::open_web(url),
+            ActionJob::Path { path, .. } => Ok(launch::open_path(Path::new(path))?),
+            ActionJob::Web { url } => Ok(launch::open_web(url)?),
+            ActionJob::Text { text } => {
+                if !kb_winsys::held::held_modifiers().is_empty() {
+                    return Err(Trouble::Held);
+                }
+                let Some((window, front)) = front_window() else {
+                    return Err(Trouble::NotTyped(WhyNot::NoField));
+                };
+                // First: the program in front is looked at before typing,
+                // and a game must not be, for its anti-cheat's sake.
+                if self.is_game(&front) {
+                    return Err(Trouble::NotTyped(WhyNot::Game));
+                }
+                // Into the window just looked at, and no other.
+                match type_text(text, window) {
+                    // The user went on in the middle of it: that is no fault.
+                    Ok(()) | Err(TypeError::Left { typed: true }) => Ok(()),
+                    Err(TypeError::Left { typed: false }) => Err(Trouble::Held),
+                    Err(TypeError::Elevated) => Err(Trouble::NotTyped(WhyNot::Admin)),
+                    Err(TypeError::NoField) => Err(Trouble::NotTyped(WhyNot::NoField)),
+                    Err(TypeError::Failed(e)) => Err(Trouble::Failed(e)),
+                }
+            }
             ActionJob::Focus => {
                 let timer = self.app.try_state::<Arc<PomodoroHandle>>().ok_or(OpenError::Missing)?;
-                let running = timer.state().map_err(OpenError::Failed)?.status == PomodoroStatus::Running;
+                let running = timer.state().map_err(Trouble::Failed)?.status == PomodoroStatus::Running;
                 let next = if running { PomodoroAction::Pause } else { PomodoroAction::Start };
-                timer.control(next).map(|_| ()).map_err(OpenError::Failed)
+                timer.control(next).map(|_| ()).map_err(Trouble::Failed)
             }
         }
     }
@@ -633,6 +678,17 @@ impl Hands for ActionsHandle {
 /// A notification's title and line.
 fn words(t: &TrayTexts, action: &Action, key: Option<&str>, what: Tell) -> (String, String) {
     match what {
+        Tell::NotOpened { .. } if matches!(action.job, ActionJob::Text { .. }) => {
+            (t.action_text_title.clone(), String::new())
+        }
+        Tell::NotTyped(why) => {
+            let body = match why {
+                WhyNot::Admin => &t.action_admin_body,
+                WhyNot::Game => &t.action_game_body,
+                WhyNot::NoField => &t.action_field_body,
+            };
+            (t.action_text_title.clone(), body.clone())
+        }
         Tell::NotOpened { missing } => (
             t.action_missing_title.replace("{name}", &action.name),
             if missing { t.action_missing_body.clone() } else { String::new() },
@@ -641,6 +697,13 @@ fn words(t: &TrayTexts, action: &Action, key: Option<&str>, what: Tell) -> (Stri
             (t.action_fast_title.replace("{key}", key.unwrap_or(&action.name)), t.action_fast_body.clone())
         }
     }
+}
+
+/// A full-screen or borderless program: a game, or as good as one. The
+/// desktop fills the screen too and is none; a program Windows gives no name
+/// for counts as one.
+fn fills_the_screen(front: &Front) -> bool {
+    front.covers_monitor && (front.name.is_empty() || !front.is_shell())
 }
 
 #[cfg(test)]
@@ -663,6 +726,23 @@ mod tests {
         let stored = StoredKeymap { base: layer("kp-plus", 0x1D3), fn_layer: layer("a", 0x1D4), ..Default::default() };
         k.models.insert("ajazz-ak980-pro".into(), stored);
         k
+    }
+
+    /// A text goes to no full-screen program, known as a game or not.
+    #[test]
+    fn a_borderless_game_nobody_named_is_one() {
+        let front = |name: &str, class: &str, covers_monitor| Front {
+            pid: 1,
+            name: name.into(),
+            path: None,
+            class: class.into(),
+            covers_monitor,
+            minimized: false,
+        };
+        assert!(fills_the_screen(&front("new-game.exe", "UnityWndClass", true)));
+        assert!(fills_the_screen(&front("", "UnityWndClass", true)), "no name: rather not");
+        assert!(!fills_the_screen(&front("notepad.exe", "Notepad", false)));
+        assert!(!fills_the_screen(&front("explorer.exe", "Progman", true)), "the desktop");
     }
 
     #[test]
@@ -697,6 +777,7 @@ mod tests {
             tried: false,
             keys,
             job: ActionJob::Focus,
+            sealed: None,
         };
         let here = |keys: Vec<KeyPlace>| on_its_key(&keymaps(), &action(keys), None);
         assert!(here(vec![at("ajazz-ak980-pro", false, "kp-plus")]));
@@ -781,6 +862,7 @@ mod tests {
             tried: false,
             keys: Vec::new(),
             job: ActionJob::App { id: "x".into() },
+            sealed: None,
         };
         assert_eq!(
             words(&t, &a, None, Tell::NotOpened { missing: true }),
@@ -790,6 +872,12 @@ mod tests {
             )
         );
         assert_eq!(words(&t, &a, None, Tell::NotOpened { missing: false }).1, "");
+        // A text's name is never shown, not even that there is one.
+        let text = Action { job: ActionJob::Text { text: "Dear".into() }, ..a.clone() };
+        assert_eq!(words(&t, &text, None, Tell::NotOpened { missing: false }).0, "The text couldn't be typed");
+        assert!(words(&t, &text, None, Tell::NotTyped(WhyNot::Admin)).1.contains("administrator"));
+        assert!(words(&t, &text, None, Tell::NotTyped(WhyNot::Game)).1.contains("game"));
+        assert!(words(&t, &text, None, Tell::NotTyped(WhyNot::NoField)).1.contains("text box"));
         assert_eq!(words(&t, &a, Some("Num +"), Tell::Resting).0, "Num + is paused for 10 seconds");
         assert_eq!(words(&t, &a, None, Tell::Resting).0, "Spotify is paused for 10 seconds");
     }

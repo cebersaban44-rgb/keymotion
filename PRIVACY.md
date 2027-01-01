@@ -66,6 +66,7 @@ These readings are used only to show things on the keyboard and in the app. They
 | League of Legends' match data (your health, mana, level, score, the match's events, and which players are on your team, by the names the scoreboard shows), from the service the game runs on your computer | During a League of Legends match, while its lights are on | The lights and the summary card |
 | Presses of the keys you gave a quick action | While a key has one that is on | Running that action. Keymotion listens only to the channel that volume and music keys use; letters and numbers never travel there. For a key set as a shortcut, Windows tells it about that one combination only. No press is stored or sent |
 | The programs in your Start menu, and which have a window open. Never a window's title | When you choose a program for a key | The list to choose from, open programs first |
+| Whether the program in front runs as administrator | When you press a key that types your saved text, never while a full-screen program or a game Keymotion knows is in front | Windows lets nothing be typed into such a program; Keymotion tells you instead |
 | Your Windows keyboard layout | When the app opens or comes to the front | Key labels in your language |
 | Connected keyboards (USB devices, Bluetooth battery level) | While the app runs | Finding and controlling the keyboard |
 | How Windows describes a keyboard (its device descriptions) | When a keyboard Keymotion doesn't support yet is connected, and when you click **Send keyboard details** on its card (**We don't know this keyboard yet**) | Its card and fingerprint (see [Usage statistics](#usage-statistics)), and the details you send |
@@ -93,7 +94,7 @@ Everything is in your Windows user folder. In **Settings**, under **About**, **D
   - `calibration.json`, `clock.json`, `lighting.json`, `pomodoro.json`, `gauges.json`, `music.json`, `reminders.json`, `battery.json`, `profiles.json`, `background.json`, `updates.json`, `notices.json`, `games.json`, `agents.json`, `light-order.json`;
   - `auto-profiles.json`: your profiles **By app** and, after a profile was saved to the keyboard for a program, a copy of the keyboard's lighting, key mapping and macros from before, to go back to;
   - `game-history.json`: your game sessions (game, start and end, the readings, a League of Legends result). **Delete history** on the **Game session** page empties it;
-  - `actions.json`: what the keys with a quick action do: the program's name and Windows' name for it, the path of a file or folder, or the web address;
+  - `actions.json`: what the keys with a quick action do: the program's name and Windows' name for it, the path of a file or folder, or the web address. The texts your keys type are encrypted for your Windows user account (Windows Data Protection), in a backup too;
   - `keymap.json` and `macros.json`: Keymotion's only record of what it wrote to the keyboard, if the keyboard can't report them; otherwise what Keymotion last read from it;
   - `keyboard-settings.json`: the keyboard settings (sleep and key response time) this computer last saved on the keyboard, because the keyboard can't report them;
   - `screens.json`: by model, how a keyboard's screen takes its pictures, when the keyboard reports something other than usual;

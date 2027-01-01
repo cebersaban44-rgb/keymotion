@@ -97,6 +97,20 @@ fn shortcuts_are_asked_for_one_by_one() {
     assert_eq!(kb_winsys::action_keys::SHORTCUTS, 0x3A..=0x44, "F1 to F11");
 }
 
+/// The app types in one place, and characters only: never a key, so no
+/// Enter and no Tab.
+#[test]
+fn only_characters_are_typed() {
+    const TYPING: &str = "crates/kb-winsys/src/type_text.rs";
+    let all = sources();
+    for word in ["SendInput(", "keybd_event", "INPUT_KEYBOARD"] {
+        assert!(files_with(&all, word).iter().all(|f| f == TYPING), "{word}: {:?}", files_with(&all, word));
+    }
+    let (_, text) = all.iter().find(|(name, _)| name == TYPING).unwrap();
+    assert_eq!(text.matches("KEYBDINPUT {").count(), 1);
+    assert!(text.contains("wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: KEYEVENTF_UNICODE | up"));
+}
+
 /// What a key opens never runs as administrator, and never through a
 /// command line (launch.rs).
 #[test]

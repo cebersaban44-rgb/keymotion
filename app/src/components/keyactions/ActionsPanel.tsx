@@ -10,7 +10,16 @@ import type { InstalledApp } from "../../bindings/InstalledApp";
 import { inlineError, type InlineError } from "../../lib/errors";
 import { useT, type MessageKey } from "../../lib/i18n";
 import { choosePath, getApps, getUsualFolders } from "../../lib/ipc";
-import { pathName, sameJob, siteName, webAddressOk, type KeyActionView, type NewAction } from "../../lib/keyActions";
+import {
+  oneLine,
+  pathName,
+  sameJob,
+  siteName,
+  TEXT_MAX,
+  webAddressOk,
+  type KeyActionView,
+  type NewAction,
+} from "../../lib/keyActions";
 import { useApp } from "../../lib/store";
 import { ErrorText } from "../ErrorText";
 import { ActionIcon } from "./ActionIcon";
@@ -22,6 +31,7 @@ const KINDS: { kind: ActionKind; label: MessageKey }[] = [
   { kind: "app", label: "act.app" },
   { kind: "path", label: "act.path" },
   { kind: "web", label: "act.web" },
+  { kind: "text", label: "act.text" },
   { kind: "focus", label: "act.focus" },
 ];
 
@@ -149,6 +159,7 @@ export function ActionsPanel({
           {kind === "app" && <Apps job={job} onChoose={choose} onBrowse={() => browse(false)} />}
           {kind === "path" && <Paths view={view} onChoose={choose} onBrowse={browse} />}
           {kind === "web" && <Site job={job} onChoose={choose} onUndo={onUndo} />}
+          {kind === "text" && <SavedText job={job} onChoose={choose} onUndo={onUndo} />}
           {kind === "focus" && (
             <div className="flex items-center gap-4 rounded-lg border border-line bg-bg-raise px-3.5 py-3">
               <span className="km-cap" aria-hidden>
@@ -354,6 +365,46 @@ function Site({
         {ok && <Check size={17} className="shrink-0 text-signal" aria-hidden />}
       </Box>
       <p className={`mt-2 text-[13px] ${bad ? "text-warn" : "text-ink-2"}`}>{t(bad ? "act.web.bad" : "act.web.help")}</p>
+    </>
+  );
+}
+
+function SavedText({
+  job,
+  onChoose,
+  onUndo,
+}: {
+  job: ActionJob | null;
+  onChoose: (action: NewAction) => void;
+  onUndo: () => void;
+}) {
+  const t = useT();
+  const [text, setText] = useState(job?.kind === "text" ? job.text : "");
+  return (
+    <>
+      <textarea
+        className="block min-h-[92px] w-full"
+        value={text}
+        maxLength={TEXT_MAX}
+        onChange={(e) => {
+          const next = oneLine(e.target.value).slice(0, TEXT_MAX);
+          setText(next);
+          const kept = next.trim();
+          if (kept) onChoose({ name: t("act.list.text"), job: { kind: "text", text: kept } });
+          else if (text.trim()) onUndo();
+        }}
+        placeholder={t("act.text.placeholder")}
+        aria-label={t("act.text")}
+        autoFocus
+        data-action-text
+      />
+      <div className="mt-2 flex justify-between gap-3 text-[13px] text-ink-2">
+        <p>{t("act.text.help")}</p>
+        <span className="num whitespace-nowrap">{t("act.text.count", { n: text.length, max: TEXT_MAX })}</span>
+      </div>
+      <p className="mt-1.5 text-[13px] text-ink-2" data-action-text-game>
+        {t("act.text.game")}
+      </p>
     </>
   );
 }

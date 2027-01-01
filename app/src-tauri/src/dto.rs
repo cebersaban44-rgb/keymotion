@@ -1652,6 +1652,17 @@ pub struct TrayTexts {
     pub action_fast_title: String,
     #[serde(default = "default_action_fast_body")]
     pub action_fast_body: String,
+    /// A key's text was not typed: a program run as administrator, or a
+    /// game or full-screen program, is in front.
+    #[serde(default = "default_action_text_title")]
+    pub action_text_title: String,
+    #[serde(default = "default_action_admin_body")]
+    pub action_admin_body: String,
+    #[serde(default = "default_action_game_body")]
+    pub action_game_body: String,
+    /// The same, as a button or a menu had the keys.
+    #[serde(default = "default_action_field_body")]
+    pub action_field_body: String,
 }
 
 fn default_action_missing_title() -> String {
@@ -1665,6 +1676,19 @@ fn default_action_fast_title() -> String {
 }
 fn default_action_fast_body() -> String {
     "It was pressed many times in a row; the key may be stuck. It works again after 10 seconds without a press.".into()
+}
+
+fn default_action_text_title() -> String {
+    "The text couldn't be typed".into()
+}
+fn default_action_admin_body() -> String {
+    "The program in front runs as administrator, and Windows doesn't let other programs type into it.".into()
+}
+fn default_action_field_body() -> String {
+    "The cursor isn't in a text box. Click where the text should go, then press the key again.".into()
+}
+fn default_action_game_body() -> String {
+    "Your saved text isn't typed while a game or a full-screen program is in front.".into()
 }
 
 fn default_battery_low_title() -> String {
@@ -1756,6 +1780,10 @@ impl Default for TrayTexts {
             action_missing_body: default_action_missing_body(),
             action_fast_title: default_action_fast_title(),
             action_fast_body: default_action_fast_body(),
+            action_text_title: default_action_text_title(),
+            action_admin_body: default_action_admin_body(),
+            action_game_body: default_action_game_body(),
+            action_field_body: default_action_field_body(),
         }
     }
 }
