@@ -323,7 +323,7 @@ fn only_the_keys_that_differ_are_written() {
 /// Each way a keyboard does not look as expected, made in the simulator.
 fn misbehaving() -> Vec<(&'static str, Sim)> {
     let insane = Sim::ak980();
-    insane.state().effect[0] = 99;
+    insane.state().strange_keys();
     let silent = Sim::ak980();
     silent.state().faults.silent_info = true;
     vec![("insane", insane), ("silent", silent)]
@@ -1001,7 +1001,7 @@ fn a_failed_read_is_kept_and_named_in_the_report() {
     let name = kept.rsplit(['\\', '/']).next().unwrap();
     assert!(dir.0.join("keyboard-reads").join(name).is_file(), "{kept}");
     assert!(backups_in(&dir.0).is_empty(), "not a backup");
-    for part in ["did not pass the sanity check (", "\n  unknown effect mode 99", "effect (0x13, 16 bytes, full"] {
+    for part in ["did not pass the sanity check (", "unknown entry page 0x04", "effect (0x13, 16 bytes, full"] {
         assert!(text.contains(part), "{part}:\n{text}");
     }
     assert!(text.contains("writes: refused, the keyboard does not look as expected (above)"), "{text}");

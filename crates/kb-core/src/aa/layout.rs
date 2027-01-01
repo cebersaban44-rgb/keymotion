@@ -7,7 +7,7 @@
 
 use super::snapshot::Section;
 use kb_devices::{Capability, ModeSpec, Model};
-use kb_protocol::aa::effect::{is_valid_mode, EXTRA_MODES, MAX_LEVEL, MIN_LEVEL, PER_KEY_MODES, TOP_LEVEL};
+use kb_protocol::aa::effect::{is_valid_mode, MAX_LEVEL, MIN_LEVEL, PER_KEY_MODES, TOP_LEVEL};
 use kb_protocol::aa::keymap;
 use kb_protocol::sonix::keymap::FN_USAGE;
 use kb_protocol::sonix::screen::Panel;
@@ -121,11 +121,11 @@ impl Lights {
     }
 
     /// Whether `mode`, read from the keyboard or a backup of it, says that
-    /// the light is off although it isn't 0: a number its maker lists for
-    /// other keyboards only. 254 is left out: four have it, and the list
-    /// doesn't say which.
+    /// the light is off although it isn't 0: a number its maker doesn't list
+    /// for it. Two are left out: 254, which four keyboards have and the list
+    /// doesn't say which, and 255, a picture of the makers' web driver.
     pub fn is_off(&self, mode: u8) -> bool {
-        self.effects_known && EXTRA_MODES.contains(&mode) && !self.more_effects.contains(&mode)
+        self.effects_known && !is_valid_mode(mode) && mode < 254 && !self.more_effects.contains(&mode)
     }
 }
 

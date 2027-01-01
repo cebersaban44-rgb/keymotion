@@ -71,8 +71,8 @@ pub use kb_protocol::aa::macros::AaMacroEntry;
 pub use kb_protocol::aa::options::{Change as OptionsChange, Options, Pick as OptionsPick};
 pub use layout::{AaLayout, LayoutError, LayoutKey, Lights, KNOB_SLOTS};
 pub use snapshot::{
-    broken_macros, check as check_sanity, check_reasons, AaSnapshot, ColorRecord, DeviceRecord, Hex, MacroBlock,
-    Reason as SanityReason, Section, PARTS, READ_LEVEL_MAX,
+    broken_macros, check as check_sanity, check_reasons, closing_reasons, AaSnapshot, ColorRecord, DeviceRecord, Hex,
+    MacroBlock, Reason as SanityReason, Section, PARTS, READ_LEVEL_MAX,
 };
 
 use kb_protocol::aa::guard::{self, Blocked, Channel};
@@ -547,9 +547,19 @@ const UNFINISHED_WRITE: &str = "a write to the keyboard did not finish; read it 
 /// Levels in range for a write to a keyboard whose highest is `top`. Reads
 /// may show others (0, or 6 where the maker's driver stops at 5: other
 /// tools, sibling boards).
+///
+/// A level no keyboard has is how an MK87 reads back a 0 (255, another
+/// project's measurement): the lowest. A direction or colour mode nobody
+/// knows becomes the first.
 pub fn levels_in_range(e: AaEffect, top: u8) -> AaEffect {
-    let fit = |v: u8| v.clamp(effect::MIN_LEVEL, top);
-    AaEffect { brightness: fit(e.brightness), speed: fit(e.speed), ..e }
+    let fit = |v: u8| if v > READ_LEVEL_MAX { effect::MIN_LEVEL } else { v.clamp(effect::MIN_LEVEL, top) };
+    AaEffect {
+        brightness: fit(e.brightness),
+        speed: fit(e.speed),
+        direction: if e.direction > effect::MAX_DIRECTION { 0 } else { e.direction },
+        color_mode: e.color_mode.min(1),
+        ..e
+    }
 }
 
 /// What a log line says of a write that read back otherwise. The effect and
@@ -609,14 +619,28 @@ fn layer_commands(layer: Layer) -> (u8, u8) {
 /// firmware fills it in; measured on the MK87). A slot repaired from erased
 /// flash only has to be erased no more: the factory entry the firmware puts
 /// there may be one the app does not know (the knob's, on the base layer).
-fn keymap_matches(fresh: &[u8], table: &[u8], back: &[u8], factory: &[u8]) -> bool {
+///
+/// A slot that is no key of the keyboard (`is_key`) and was not changed may
+/// hold what it likes: an NUT87 puts a mark of its own into the last ones.
+fn keymap_matches(fresh: &[u8], table: &[u8], back: &[u8], factory: &[u8], is_key: impl Fn(u8) -> bool) -> bool {
     back.len() == table.len()
         && (0..keymap::SLOTS as u8).all(|s| {
             let (t, b) = (keymap::entry(table, s), keymap::entry(back, s));
             t == b
+                || (!is_key(s) && t == keymap::entry(fresh, s))
                 || (t == [0; 4] && b == keymap::entry(factory, s))
                 || (t == [0; 4] && keymap::entry(fresh, s) == keymap::ERASED && b != keymap::ERASED)
         })
+}
+
+/// Whether a per-key table read back as `table` was written: every key's
+/// entry with its own index and its colour, which may have moved by a step
+/// or two (an MK87 makes 253 of 255). Slots that are no key don't count.
+fn colors_match(table: &[u8], back: &[u8], is_key: impl Fn(u8) -> bool) -> bool {
+    const STEPS: u8 = 2;
+    let near = |t: &[u8], b: &[u8]| t[0] == b[0] && t[1..].iter().zip(&b[1..]).all(|(t, b)| t.abs_diff(*b) <= STEPS);
+    back.len() == table.len()
+        && table.chunks_exact(4).zip(back.chunks_exact(4)).enumerate().all(|(s, (t, b))| !is_key(s as u8) || near(t, b))
 }
 
 /// Note a restore section as written, or turn its failure into
@@ -1231,6 +1255,11 @@ impl<P: OutputPort> AaKeyboard<P> {
                  read as empty until the next macro save"
             );
         }
+        let odd = check_reasons(&snap, self.usb);
+        if !odd.is_empty() {
+            let kinds: std::collections::BTreeSet<&str> = odd.iter().map(SanityReason::kind).collect();
+            tracing::info!(reasons = odd.len(), ?kinds, first = %odd[0], "odd answers in the full read");
+        }
         let mut verdict = check_sanity(&snap, self.usb);
         if self.watch.resets != resets {
             let mut why = verdict.err().unwrap_or_default();
@@ -1654,7 +1683,7 @@ impl<P: OutputPort> AaKeyboard<P> {
         }
         self.write_block(cmd::SET_PER_KEY, table)?;
         let back = self.read_back(cmd::PER_KEY, perkey::LEN, "per-key table")?;
-        let ok = back == table;
+        let ok = colors_match(table, &back, |s| self.layout.led(s).is_some());
         self.patch_snapshot(|s| s.per_key = Hex(back.clone()));
         if !ok {
             return Err(self.readback_failed("per-key table", table, &back));
@@ -1811,7 +1840,7 @@ impl<P: OutputPort> AaKeyboard<P> {
         self.keys_written = Some(Instant::now());
         written?;
         let back = self.read_back(read, keymap::LEN, "keymap")?;
-        let ok = keymap_matches(fresh, table, &back, factory);
+        let ok = keymap_matches(fresh, table, &back, factory, |s| self.layout.led(s).is_some());
         self.patch_snapshot(|s| match layer {
             Layer::Base => s.keymap = Hex(back.clone()),
             Layer::Fn => s.fn_keymap = Hex(back.clone()),

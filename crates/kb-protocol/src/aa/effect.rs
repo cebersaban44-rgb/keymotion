@@ -26,7 +26,7 @@
 //! (kb-core `Lights::is_off`).
 
 use super::{range, CodecError};
-use crate::sonix::{self, Effect, EffectSettings, Rgb};
+use crate::sonix::{self, caps, Effect, EffectSettings, Rgb};
 
 /// Bytes in the effect block.
 pub const LEN: usize = 16;
@@ -275,12 +275,19 @@ impl AaEffect {
     }
 
     /// Whether `read`, an effect as the keyboard reports it, is what this
-    /// effect (written, or known otherwise) reads back as: levels and
-    /// direction equal, and the mode equal up to [`READS_AS_OFF`]. The
-    /// colour is not compared (it does not read back).
+    /// effect (written, or known otherwise) reads back as: the mode equal up
+    /// to [`READS_AS_OFF`], and those of its levels and its direction that
+    /// the effect has. What one without a speed says of its speed is nobody's
+    /// business, and a light that is off has none of them. The colour is not
+    /// compared (it does not read back).
     pub fn matches_readback(&self, read: &Self) -> bool {
+        // Key by key: its brightness alone.
+        let caps = if self.shows_per_key() { caps::BRIGHTNESS } else { info(self.mode).map_or(u8::MAX, |fx| fx.caps) };
+        let same = |cap: u8, mine: u8, theirs: u8| caps & cap == 0 || mine == theirs;
         mode_reads_as(self.mode, read.mode)
-            && (self.brightness, self.speed, self.direction) == (read.brightness, read.speed, read.direction)
+            && same(caps::BRIGHTNESS, self.brightness, read.brightness)
+            && same(caps::SPEED, self.speed, read.speed)
+            && same(caps::DIRECTION2 | caps::DIRECTION4, self.direction, read.direction)
     }
 
     /// Whether it has a level most keyboards of the family don't: the sixth.

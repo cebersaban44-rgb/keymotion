@@ -353,6 +353,8 @@ export const tr: Messages = {
   "mc.list": "Makrolar",
   "mc.new": "Ekle",
   "mc.newName": "Makro",
+  "mc.closed.title": "Bu klavyede makrolar değiştirilemiyor",
+  "mc.closed.body": "Klavyede Keymotion'ın tanımadığı biçimde bir makro var. Hiçbiri kaybolmasın diye Keymotion makrolara dokunmuyor. Işıklar ve tuşlar her zamanki gibi çalışır.",
   "mc.none": "Henüz makro yok. Bir makro ekleyip tuşlara basarak kaydını alın.",
   "mc.emptyEditor": "Soldan bir makro seçin ya da yeni bir makro ekleyin. Kaydettikten sonra Tuş atama sayfasında bir tuşa atayabilirsiniz.",
   "mc.memory": "Klavye belleği",

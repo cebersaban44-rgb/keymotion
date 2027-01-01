@@ -206,13 +206,33 @@ impl Section {
 impl AaSnapshot {
     pub const FORMAT: u32 = 1;
 
-    /// Whether the keyboard left `section` unanswered: it is empty here,
-    /// and nothing of it is written.
+    /// Whether the keyboard left `section` unanswered (it is empty here) or
+    /// answered with something that is not what this driver knows
+    /// ([`Self::strange`]): nothing of it is written.
     pub fn lacks(&self, section: Section) -> bool {
-        match section {
+        let empty = match section {
             Section::FnLayer => self.fn_keymap.0.is_empty() || self.default_fn.0.is_empty(),
             Section::Lights => self.effect.0.is_empty() || self.per_key.0.is_empty(),
             Section::Macros => self.macro_table.0.is_empty(),
+        };
+        empty || self.strange(section)
+    }
+
+    /// Whether the answer for `section` is not the table this driver knows:
+    /// a layer of entries nobody knows ([`STRANGE_SLOTS`]), or a macro that
+    /// isn't where macros are. Read as none, the next save of macros would
+    /// wipe one that may be real.
+    pub fn strange(&self, section: Section) -> bool {
+        match section {
+            Section::FnLayer => is_strange(&self.fn_keymap.0) || is_strange(&self.default_fn.0),
+            Section::Lights => false,
+            Section::Macros => self.device_info().is_some_and(|i| {
+                let mut why = Vec::new();
+                if !self.macro_table.0.is_empty() {
+                    macro_reasons(self, &i, &mut why);
+                }
+                !why.is_empty()
+            }),
         }
     }
 
@@ -457,9 +477,9 @@ impl std::fmt::Display for Reason {
 
 /// The sanity gate: does this read look like the keyboard the driver
 /// knows, on the cable with these USB ids? `Err` lists every reason not to
-/// write to it ([`check_reasons`], as text).
+/// write to it ([`closing_reasons`], as text).
 pub fn check(s: &AaSnapshot, usb: UsbIdentity) -> Result<(), Vec<String>> {
-    let why = check_reasons(s, usb);
+    let why = closing_reasons(s, usb);
     if why.is_empty() {
         Ok(())
     } else {
@@ -467,8 +487,34 @@ pub fn check(s: &AaSnapshot, usb: UsbIdentity) -> Result<(), Vec<String>> {
     }
 }
 
-/// Every reason the sanity gate finds not to write to the keyboard this
-/// read came from; none: writes are allowed.
+/// From so many entries of a page nobody knows on, a layer is not the table
+/// this driver knows. Fewer are somebody else's entries: kept as they are,
+/// like any the app can't show.
+pub const STRANGE_SLOTS: usize = 8;
+
+fn is_strange(layer: &[u8]) -> bool {
+    layer.chunks_exact(4).filter(|e| !keymap::is_known_page(e[0])).count() >= STRANGE_SLOTS
+}
+
+/// The reasons not to write anything to the keyboard: it is another one, a
+/// part of the read is missing, or its base layer is not the table this
+/// driver knows. Whatever else looks odd costs its own part alone
+/// ([`AaSnapshot::lacks`]), and the light costs nothing: what it reads as is
+/// the firmware's own affair (the makers' programs go by it in no write).
+pub fn closing_reasons(s: &AaSnapshot, usb: UsbIdentity) -> Vec<Reason> {
+    let mut why = check_reasons(s, usb);
+    let strange = is_strange(&s.keymap.0);
+    why.retain(|r| match r {
+        Reason::UnknownPage { layer, .. } => strange && *layer == BASE_LAYER,
+        r => matches!(r.part(), "identity" | "length"),
+    });
+    why
+}
+
+const BASE_LAYER: &str = "base layer";
+
+/// Everything in this read that looks odd, whether it closes something
+/// ([`closing_reasons`]) or not: for the log and the report.
 pub fn check_reasons(s: &AaSnapshot, usb: UsbIdentity) -> Vec<Reason> {
     let mut why = Vec::new();
     // Empty: the keyboard does not have it ([`AaSnapshot::lacks`]). A
@@ -477,7 +523,7 @@ pub fn check_reasons(s: &AaSnapshot, usb: UsbIdentity) -> Vec<Reason> {
     let lengths = [
         ("device information", s.info.0.len(), info::LEN, false),
         ("options", s.options.0.len(), 56, false),
-        ("base layer", s.keymap.0.len(), keymap::LEN, false),
+        (BASE_LAYER, s.keymap.0.len(), keymap::LEN, false),
         ("Fn layer", s.fn_keymap.0.len(), keymap::LEN, true),
         ("factory Fn layer", s.default_fn.0.len(), keymap::LEN, true),
         ("effect", s.effect.0.len(), effect::LEN, true),
@@ -515,7 +561,7 @@ pub fn check_reasons(s: &AaSnapshot, usb: UsbIdentity) -> Vec<Reason> {
         why.push(Reason::FirmwareStatus { status: i.firmware_status });
     }
 
-    for (layer, table) in [("base layer", &s.keymap), ("Fn layer", &s.fn_keymap), ("factory Fn layer", &s.default_fn)] {
+    for (layer, table) in [(BASE_LAYER, &s.keymap), ("Fn layer", &s.fn_keymap), ("factory Fn layer", &s.default_fn)] {
         if table.0.is_empty() {
             continue;
         }
@@ -534,7 +580,14 @@ pub fn check_reasons(s: &AaSnapshot, usb: UsbIdentity) -> Vec<Reason> {
     // The per-key table is not checked: all 00 and all FF are normal, and
     // an entry without its own index only leaves its LED dark.
 
-    let limit = macro_limit(&i);
+    macro_reasons(s, &i, &mut why);
+    why
+}
+
+/// What is odd about the macros: a pointer out of their memory, a block that
+/// is not where the table says.
+fn macro_reasons(s: &AaSnapshot, i: &DeviceInfo, why: &mut Vec<Reason>) {
+    let limit = macro_limit(i);
     let broken = broken_macros(s);
     for (slot, &p) in macros::pointers(&s.macro_table.0).iter().enumerate() {
         if macros::is_none(p) || broken.contains(&(slot as u8, p)) {
@@ -556,7 +609,6 @@ pub fn check_reasons(s: &AaSnapshot, usb: UsbIdentity) -> Vec<Reason> {
             why.push(Reason::StrayBlock { slot: b.slot });
         }
     }
-    why
 }
 
 /// The gate's look at the effect.
@@ -565,8 +617,9 @@ fn check_effect(s: &AaSnapshot, e: &AaEffect, why: &mut Vec<Reason>) {
         why.push(Reason::EffectMode { mode: e.mode });
     }
     // Levels other tools leave on this family (0–5 in the web hub and
-    // AK980-Manager, 6 on some siblings) are plausible to read; writes
-    // stop at the keyboard's own highest. Off (mode 0) may hold anything.
+    // AK980-Manager, 6 on some siblings) are plausible to read; an MK87 gave
+    // 255 for 0. Writes stop at the keyboard's own highest. Off (mode 0) may
+    // hold anything.
     let plausible = 0..=READ_LEVEL_MAX;
     if e.mode != 0 && (!plausible.contains(&e.brightness) || !plausible.contains(&e.speed)) {
         why.push(Reason::EffectLevels { brightness: e.brightness, speed: e.speed });

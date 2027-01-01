@@ -528,7 +528,7 @@ impl AaDriver {
     /// None when the read didn't finish: then it didn't answer.
     pub fn odd_parts(&self) -> BTreeSet<&'static str> {
         let odd = self.kb.snapshot().filter(|_| matches!(self.read, Read::Done { sane: false }));
-        odd.map(|s| kb_core::aa::check_reasons(s, self.target.usb))
+        odd.map(|s| kb_core::aa::closing_reasons(s, self.target.usb))
             .unwrap_or_default()
             .iter()
             .map(|r| r.part())
@@ -1405,6 +1405,7 @@ impl AaDriver {
             }),
             live_lights_off,
             fn_layer_closed: self.kb.is_sane() && self.kb.lacks(Section::FnLayer),
+            macros_closed: self.kb.is_sane() && self.kb.snapshot().is_some_and(|s| s.strange(Section::Macros)),
             other_program_suspected: self.conflict.suspected,
             backup: self.backup.as_ref().and_then(|b| b.as_ref().ok().cloned()),
             effect_color_known: self.kb.current_effect().is_some_and(|e| e.color_known),
@@ -1484,7 +1485,13 @@ impl AaDriver {
             })
             .collect();
         if !missing.is_empty() {
-            out.push(format!("not on this keyboard, never written: {}", missing.join(", ")));
+            out.push(format!("not on this keyboard, or not as expected; never written: {}", missing.join(", ")));
+        }
+        // What looked odd and closed nothing, or only its own part.
+        if let Some(s) = self.kb.snapshot().filter(|_| self.kb.is_sane()) {
+            let odd = kb_core::aa::check_reasons(s, self.target.usb);
+            let odd: Vec<String> = odd.iter().map(ToString::to_string).collect();
+            out.extend(summarize_reasons(&odd).into_iter().map(|l| format!("odd, and only noted: {l}")));
         }
         out.push(format!("saves read back as written since connected: {}", read_back_kinds(&self.read_back)));
         out.push(format!(

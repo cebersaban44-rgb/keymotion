@@ -9,7 +9,8 @@ import { ConnectionNote } from "../components/ConnectionNote";
 import { ActionBar } from "../components/ActionBar";
 import { InfoBar, Segmented } from "../components/controls";
 import { KeyboardNotices } from "../components/KeyboardNotices";
-import { useWriteBlock } from "../lib/aa";
+import { MacrosNote } from "../components/LackNote";
+import { aaStatusOf, useWriteBlock } from "../lib/aa";
 import { hidFromCode } from "../lib/hidCodes";
 import { getKeymapCatalog } from "../lib/ipc";
 import { decimal, percent, useAgo, useT, type MessageKey } from "../lib/i18n";
@@ -75,7 +76,8 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
   const budget = budgetOf(rule, limits.budget, kb.device?.macroBytes);
   const full = draft.filter(Boolean).length + fixed.length >= slotsOf(rule, limits.maxSlots);
   const changed = useMacros((s) => dirtySlots(s).length);
-  const readOnly = useWriteBlock(kb, "macros");
+  const closed = aaStatusOf(kb)?.macrosClosed ?? false;
+  const readOnly = useWriteBlock(kb, "macros") ?? (closed ? t("mc.closed.title") : null);
 
   return (
     <div className="@container flex flex-col gap-6">
@@ -92,6 +94,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
         <ConnectionNote kb={kb} feature="macros" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("mc.needsUsb")} data="usb" />} />
       )}
       <KeyboardNotices kb={kb} />
+      {closed && <MacrosNote />}
 
       <div className="grid grid-cols-[240px_minmax(0,1fr)] items-start gap-5 @3xl:grid-cols-[280px_minmax(0,1fr)]">
         <div className="sticky top-4 flex flex-col gap-5">

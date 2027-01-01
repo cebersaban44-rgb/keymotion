@@ -361,6 +361,8 @@ export const en = {
   "mc.list": "Macros",
   "mc.new": "Add",
   "mc.newName": "Macro",
+  "mc.closed.title": "Macros can't be changed on this keyboard",
+  "mc.closed.body": "It holds a macro in a form Keymotion doesn't know. Keymotion leaves all macros as they are, so that none gets lost. Lights and keys work as usual.",
   "mc.none": "No macros yet. Add one, then record it by pressing keys.",
   "mc.emptyEditor": "Select a macro on the left or add a new one. Once it is saved, you can assign it to a key in Key mapping.",
   "mc.memory": "Keyboard memory",

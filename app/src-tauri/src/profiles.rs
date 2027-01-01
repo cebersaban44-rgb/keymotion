@@ -1274,11 +1274,18 @@ pub fn load_part(
     Ok(PartLoaded::Written)
 }
 
+/// A write the keyboard took and reports otherwise (`AaError::Readback`).
+pub fn read_otherwise(error: &str) -> bool {
+    error.contains("read back differs from what was written")
+}
+
 /// Put what a per-app switch writes on the keyboard: lighting, key mapping
 /// and macros, never the screen (that is a library upload, on the live
 /// budget). Returns how many parts were written. What the keyboard doesn't
 /// have is no failure: the rest goes, and a later switch would find the same.
-/// `current` is read again for each part.
+/// A part that read back otherwise doesn't keep the rest from going either;
+/// it is the failure all the same, and isn't counted. `current` is read again
+/// for each part.
 pub fn load_for_program(
     profile: &Profile,
     mut current: impl FnMut() -> Result<Current, String>,
@@ -1286,17 +1293,28 @@ pub fn load_for_program(
 ) -> Result<u32, String> {
     let mut written = 0;
     let mut skipped = false;
+    let mut otherwise = None;
     for part in [ProfilePart::Lighting, ProfilePart::Keymap, ProfilePart::Macros] {
         if !profile.has(part) {
             continue;
         }
-        match load_part(profile, part, &current()?, w)? {
+        let loaded = match load_part(profile, part, &current()?, w) {
+            Err(e) if read_otherwise(&e) => {
+                otherwise.get_or_insert(e);
+                continue;
+            }
+            loaded => loaded?,
+        };
+        match loaded {
             PartLoaded::Written | PartLoaded::Kept => written += 1,
             PartLoaded::Same | PartLoaded::Absent => {}
             PartLoaded::Skipped => skipped = true,
         }
     }
     // Said once (then held for this keyboard: autoprofile.rs).
+    if let Some(e) = otherwise {
+        return Err(e);
+    }
     if skipped {
         return Err(ERR_MACROS_KEPT.into());
     }
@@ -1833,12 +1851,18 @@ mod tests {
     struct FakeKeyboard {
         writes: Vec<String>,
         fail: Option<&'static str>,
+        /// What `fail` names is taken, and reported otherwise.
+        otherwise: bool,
         lighting: Option<ProfileLighting>,
     }
 
     impl FakeKeyboard {
         fn write(&mut self, what: String) -> Result<(), String> {
             if self.fail.is_some_and(|f| what.starts_with(f)) {
+                if self.otherwise {
+                    self.writes.push(what);
+                    return Err("the effect read back differs from what was written".into());
+                }
                 return Err("untested keyboard firmware 1.07".into());
             }
             self.writes.push(what);
@@ -1863,6 +1887,23 @@ mod tests {
             self.lighting = Some(l.clone());
             Ok(())
         }
+    }
+
+    /// A light the keyboard reports otherwise doesn't keep the keys and macros
+    /// of a program's profile away; a busy keyboard does, as before.
+    #[test]
+    fn a_light_that_reads_back_otherwise_leaves_the_rest_to_load() {
+        let mut store = ProfileStore::open(None);
+        let parts = ProfileParts { screen: false, ..all_parts() };
+        let profile = store.create("Work", parts, &current(), 1.0).unwrap();
+        let bare = Current { model_id: current().model_id, ..Current::default() };
+        let mut kb = FakeKeyboard { fail: Some("per-key"), otherwise: true, ..FakeKeyboard::default() };
+        let e = load_for_program(&profile, || Ok(bare.clone()), &mut kb).unwrap_err();
+        assert!(read_otherwise(&e) && e.starts_with("profile part failed (lighting)"), "{e}");
+        assert_eq!(kb.writes, ["per-key 1 5", "keymap Fn 1", "macros 3"]);
+        let mut kb = FakeKeyboard { fail: Some("per-key"), ..FakeKeyboard::default() };
+        let e = load_for_program(&profile, || Ok(bare.clone()), &mut kb).unwrap_err();
+        assert!(!read_otherwise(&e) && kb.writes.is_empty(), "{e}");
     }
 
     /// Profiles made on 1.4.2, which offered colours key by key on lights of

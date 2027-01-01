@@ -384,6 +384,7 @@ function told(b: MockBoard, kb: KeyboardInfo, readBack: AaReadBack): Partial<Key
       readOnly: null,
       liveLightsOff: null,
       fnLayerClosed: true,
+      macrosClosed: false,
       otherProgramSuspected: false,
       backup: "spark-090e-0100-1798799400000.json",
       effectColorKnown: true,

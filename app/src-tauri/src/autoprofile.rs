@@ -327,12 +327,13 @@ struct Inner {
     held: Held,
 }
 
-/// A failed write that no retry on this keyboard changes (the profile's
-/// macros would replace macros made in another program): held. Any other
-/// failure (another program open, the firmware question, a busy keyboard,
-/// two keyboards on the cable) is tried again on the next switch.
+/// A failed write that no retry on this keyboard changes: the profile's
+/// macros would replace macros made in another program, or the keyboard holds
+/// one where none belongs. Held. Any other failure (another program open, the
+/// firmware question, a busy keyboard, two keyboards on the cable) is tried
+/// again on the next switch.
 fn holds(error: &str) -> bool {
-    error == crate::profiles::ERR_MACROS_KEPT
+    error == crate::profiles::ERR_MACROS_KEPT || error.contains("does not report its macros")
 }
 
 /// Profiles whose write was refused for good while one keyboard is on the
@@ -343,6 +344,10 @@ struct Held {
     /// The keyboard the list is about ([`Host::on_cable`]).
     on: Option<String>,
     ids: Vec<String>,
+    /// Profiles that read back otherwise once. It can be a keyboard that was
+    /// just waking up and dropped the write, so they get one more try; from
+    /// then on each switch would only write the same to its memory again.
+    odd: Vec<String>,
 }
 
 impl Held {
@@ -351,6 +356,7 @@ impl Held {
         if self.on != on_cable {
             self.on = on_cable;
             self.ids.clear();
+            self.odd.clear();
         }
     }
 
@@ -361,6 +367,16 @@ impl Held {
     fn refused(&mut self, id: &str) {
         if !self.blocks(id) {
             self.ids.push(id.to_string());
+        }
+    }
+
+    /// The write of profile `id` failed with `error`.
+    fn failed(&mut self, id: &str, error: &str) {
+        let again = self.odd.iter().any(|o| o == id);
+        if holds(error) || again && crate::profiles::read_otherwise(error) {
+            self.refused(id);
+        } else if crate::profiles::read_otherwise(error) {
+            self.odd.push(id.to_string());
         }
     }
 }
@@ -696,9 +712,7 @@ impl AutoProfiles {
                 tracing::warn!("per-app profile not written: {e}");
                 inner.last_error = Some(e.clone());
                 if let Write::Profile(id) = &what {
-                    if holds(e) {
-                        inner.held.refused(id);
-                    }
+                    inner.held.failed(id, e);
                 }
             }
             None => {}
@@ -764,6 +778,7 @@ mod tests {
     #[test]
     fn only_a_refusal_for_good_holds_a_profile() {
         assert!(holds(crate::profiles::ERR_MACROS_KEPT));
+        assert!(holds("profile part failed (macros): the keyboard does not report its macros, so none are stored"));
         // Conditions the user clears: tried again on the next switch
         // ("04 xx" keyboards too).
         for passing in [
@@ -792,6 +807,33 @@ mod tests {
         // Unplugged (and plugged in again): another try.
         held.see(None);
         held.see(Some("ajazz-ak980-pro".into()));
+        assert!(!held.blocks("work"));
+    }
+
+    /// Ten program switches on a keyboard that reports a light otherwise:
+    /// two writes, and not one more until it was unplugged.
+    #[test]
+    fn a_profile_that_reads_back_otherwise_gets_one_more_try() {
+        let mut held = Held::default();
+        let odd = "profile part failed (lighting): the effect read back differs from what was written";
+        let switches = |held: &mut Held| {
+            held.see(Some("epomaker-he80".into()));
+            let mut writes = 0;
+            for _ in 0..10 {
+                if !held.blocks("work") {
+                    writes += 1;
+                    held.failed("work", odd);
+                }
+            }
+            writes
+        };
+        assert_eq!(switches(&mut held), 2);
+        held.see(None);
+        assert_eq!(switches(&mut held), 2);
+        // What passes is no odd answer.
+        let mut held = Held::default();
+        held.failed("work", odd);
+        held.failed("work", "keyboard did not answer in time");
         assert!(!held.blocks("work"));
     }
 
