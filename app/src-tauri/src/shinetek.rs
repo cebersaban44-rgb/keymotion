@@ -16,6 +16,8 @@
 //!   Nothing of that goes out by itself: [`StDriver::next_due`] says that
 //!   there is something, and the actor decides when (device.rs
 //!   `may_put_back`).
+//! * **A macro** belongs to the key it is on. The guide's is put on Page
+//!   Down, and its own code takes it off.
 //! * **Keys** are written one by one, only those that change. None can be
 //!   read: one whose write may not have arrived is written again next time.
 //!
@@ -33,7 +35,9 @@ use crate::dto::{parse_hex, DeviceReport, EffectRequest, ReportedScreen};
 use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps, Unread};
 use crate::settings;
 use kb_core::keymap::LayerMap;
-use kb_core::shinetek::{Board, CodecError, Dialect, Journal, Keyboard, LeftOpen, Light, Link, Shown, StError};
+use kb_core::shinetek::{
+    Board, CodecError, Dialect, Journal, Keyboard, LeftOpen, Light, Link, MacroKey, Shown, StError,
+};
 use kb_devices::Protocol;
 use kb_features::UnlockStep;
 use kb_protocol::shinetek::light::{MAX_STEP, PALETTE, RAINBOW};
@@ -81,6 +85,8 @@ const QWE: [u8; 3] = [0x14, 0x1A, 0x08];
 const ESC: u8 = 0x29;
 const PAGE_DOWN: u8 = 0x4E;
 const PAUSE: u8 = 0x48;
+/// What the guide's macro types (`KindGuide.tsx` waits for it).
+const WORD: &str = "keymotion";
 
 /// The guide's steady light after the effect `old`: 7 on the boards with
 /// colours, which then tell the two apart, and 1 on the AK820. It has none,
@@ -124,7 +130,7 @@ impl NotedLight {
     }
 }
 
-/// A key that acts as another for the guide's sake.
+/// A key that acts as another, or plays a macro, for the guide's sake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct TriedKey {
     key: u8,
@@ -254,6 +260,12 @@ const MEDIA: [(u16, u8); 18] = [
     (0x022A, 0xF8),
     (0x0194, 0xF9),
 ];
+
+/// `word` (small letters) as the keys of an English keyboard type it.
+fn typed(word: &str) -> Vec<MacroKey> {
+    let press = |c: u8| [true, false].map(|down| MacroKey { key: 0x04 + (c - b'a'), down, wait_ms: 20 });
+    word.bytes().flat_map(press).collect()
+}
 
 /// The code that makes the key `own` do `action`.
 fn code_of(own: u8, action: KeyAction) -> Result<u8> {
@@ -786,6 +798,14 @@ impl StDriver {
         unread
     }
 
+    /// Note down that Page Down is about to do something else, and what it
+    /// goes back to.
+    fn tries_page_down(&mut self, held: &LayerMap) -> Result<()> {
+        let led = self.led_of(PAGE_DOWN)?;
+        let back = code_of(PAGE_DOWN, held.get(&led).copied().unwrap_or(KeyAction::Default))?;
+        self.note(|n| n.tried_key = Some(TriedKey { key: PAGE_DOWN, back }))
+    }
+
     fn led_of(&self, key: u8) -> Result<u8> {
         let led = self.kb.board().leds().find(|&(_, k)| k == key).map(|(led, _)| led);
         led.ok_or_else(|| StError::Invalid(CodecError::Key(key)).into())
@@ -940,9 +960,7 @@ impl Steps for StDriver {
     fn change_key(&mut self, held: &LayerMap) -> Result<()> {
         self.has("changing a single key")?;
         self.look()?;
-        let led = self.led_of(PAGE_DOWN)?;
-        let back = code_of(PAGE_DOWN, held.get(&led).copied().unwrap_or(KeyAction::Default))?;
-        self.note(|n| n.tried_key = Some(TriedKey { key: PAGE_DOWN, back }))?;
+        self.tries_page_down(held)?;
         let r = self.kb.assign_key(PAGE_DOWN, PAUSE);
         self.check(r)
     }
@@ -956,6 +974,19 @@ impl Steps for StDriver {
         self.note_done(|n| n.tried_key = None);
         self.again.key = Some(tried);
         Ok(())
+    }
+
+    fn put_macro(&mut self, held: &LayerMap) -> Result<()> {
+        self.has("macros")?;
+        self.look()?;
+        self.tries_page_down(held)?;
+        let r = self.kb.assign_macro(PAGE_DOWN, 1, &typed(WORD));
+        self.check(r)
+    }
+
+    /// The key's own code takes the macro off it, as on AJAZZ's pages.
+    fn macro_back(&mut self) -> Result<()> {
+        self.key_back()
     }
 
     fn undo(&mut self) -> Result<()> {

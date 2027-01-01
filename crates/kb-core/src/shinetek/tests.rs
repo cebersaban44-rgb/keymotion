@@ -540,7 +540,8 @@ fn a_macro_cut_off_leaves_a_key_that_can_be_given_back() {
         sim.state().faults = Faults::default();
         let mut kb = connect(&sim);
         kb.reset_key(0x4E).unwrap();
-        assert!(sim.state().keys.is_empty() && sim.state().macros.is_empty());
+        let s = sim.state();
+        assert!(s.keys.is_empty() && s.macros.is_empty());
     }
 }
 
