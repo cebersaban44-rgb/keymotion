@@ -98,11 +98,9 @@ fn stop(a: &mut Actor) -> GuideAnswer {
     call(a, |reply| Request::GuideStop { key, reply }).unwrap()
 }
 
-/// The answers, and the yes to the firmware nobody tried that the first save
-/// of a session asks for.
+/// The answers. They are about this firmware too: saving asks nothing more.
 fn worked(a: &mut Actor, steps: &[UnlockStep]) {
     let key = a.trial_key().unwrap();
-    a.handle(Request::ConfirmFirmware(kb_devices::firmware_text(a.usb_firmware.unwrap())));
     for &step in steps {
         show_step(a, Some(step));
         a.step_done(step);

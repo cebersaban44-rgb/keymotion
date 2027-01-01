@@ -3259,8 +3259,9 @@ impl Actor {
         if let (Some(usb), Some(step)) = (&self.usb, step) {
             check.verified &= crate::trial::verified_steps(usb.mode).contains(&step);
             check.verified |= self.tried(usb).free().contains(&step);
-            // Nor one this computer saves with already.
-            check.verified |= self.tried(usb).used().contains(&step);
+            // Nor one this computer saves with already, or its owner saw work
+            // in the guide.
+            check.verified |= self.tried(usb).used().contains(&step) || self.tried(usb).worked_here(step);
         }
         Some(check)
     }

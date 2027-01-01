@@ -220,6 +220,11 @@ impl Tried<'_> {
         open
     }
 
+    /// Its owner saw `step` work in the guide, on this firmware.
+    pub fn worked_here(&self, step: UnlockStep) -> bool {
+        self.kept.is_some_and(|t| t.unlocked.contains(&step)) && self.open().contains(&step)
+    }
+
     /// Those open because this computer saved with them before, and for no
     /// other reason ([`Trials::used`]).
     pub fn used(&self) -> BTreeSet<UnlockStep> {
