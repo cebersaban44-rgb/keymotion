@@ -297,6 +297,21 @@ pub fn open_project_page(url: &str) -> Result<(), String> {
     open(url)
 }
 
+/// Whether `url` is one of AJAZZ's own pages for its keyboards, to the
+/// letter.
+pub(crate) fn makers_page(url: &str) -> bool {
+    kb_devices::Protocol::ALL.iter().any(|p| p.facts().makers_page == Some(url))
+}
+
+/// Open AJAZZ's own page for a keyboard (`UnsupportedKeyboard::makers_page`)
+/// in the default browser.
+pub fn open_makers_page(url: &str) -> Result<(), String> {
+    if !makers_page(url) {
+        return Err("not a page of the keyboard's maker".into());
+    }
+    open(url)
+}
+
 /// Longest issue title passed on (GitHub keeps 256 characters).
 const TITLE_MAX: usize = 120;
 /// Longest keyboard name passed on.
@@ -477,6 +492,19 @@ mod tests {
         // Long titles are cut; nothing can leave the project's address.
         let long = issue_form_url(IssueKind::Bug, &"a".repeat(500), Some("&template=x"));
         assert!(long.len() < 400 && long.ends_with("&model=%26template%3Dx"), "{long}");
+    }
+
+    #[test]
+    fn ajazzs_pages_are_opened_to_the_letter() {
+        let pages: Vec<&str> = kb_devices::Protocol::ALL.iter().filter_map(|p| p.facts().makers_page).collect();
+        assert!(!pages.is_empty());
+        for page in pages {
+            assert!(makers_page(page) && page.starts_with("https://") && !project_page(page), "{page}");
+            for other in [format!("{page}?x=1"), format!("{page}x"), page.replace("https", "http")] {
+                assert!(!makers_page(&other), "{other}");
+            }
+        }
+        assert!(!makers_page("") && !makers_page("https://github.com/cebersaban44-rgb/keymotion"));
     }
 
     #[test]

@@ -3010,8 +3010,9 @@ fn a_keyboard_without_the_sixth_level_gets_the_fifth_from_then_on() {
     sim.state().faults.ignore_writes = Some(cmd::SET_EFFECT);
     let mut k = listed(&sim, id, usb);
     k.read_all().unwrap();
+    assert_eq!(k.writes_sent(), 0, "reading sends nothing that changes it");
     assert!(matches!(k.apply_effect(&full), Err(AaError::Readback { what: "effect" })));
-    assert!(!k.sixth().refused);
+    assert!(!k.sixth().refused && k.writes_sent() > 0);
     // One that keeps it is told once.
     let sim = Sim::listed(id, usb);
     let mut k = listed(&sim, id, usb);

@@ -580,6 +580,14 @@ pub struct UnsupportedKeyboard {
     /// It speaks a command family Keymotion knows, so it is among the
     /// keyboards too, for its light effects; its details help add the rest.
     pub family: bool,
+    /// It is of a family Keymotion recognizes and doesn't drive yet.
+    pub known_kind: bool,
+    /// ... and can be asked what it is, which Keymotion does when its owner
+    /// sends its details (kinds.rs).
+    pub tells_itself: bool,
+    /// AJAZZ's own page for it, when it is one of AJAZZ's: its light and keys
+    /// can be set there meanwhile (`open_makers_page`).
+    pub makers_page: Option<String>,
     /// SHA-256 of what Windows reports about it (catch.rs `fingerprint`):
     /// the same model on the same firmware gives the same value.
     pub fingerprint: String,
@@ -648,6 +656,13 @@ pub struct TrialInfo {
     pub failed: Vec<kb_features::UnlockStep>,
     /// The step the guide shows now, open for the session.
     pub trying: Option<kb_features::UnlockStep>,
+    /// The step the guide shows, once something was saved on it (live
+    /// lights: shown) since it was opened: "Worked" can be about it.
+    pub done: Option<kb_features::UnlockStep>,
+    /// The step the guide shows, when every save on it since it was opened
+    /// went out and ended in an error. "Worked" can be about it too; the
+    /// results say what it followed.
+    pub errored: Option<kb_features::UnlockStep>,
     /// The guide has tried its own settings, or is at it.
     pub settings: Option<SettingsTry>,
 }

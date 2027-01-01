@@ -7,22 +7,27 @@
 // have its identity read, only when the user asks
 // ("Read its identity": one read, nothing changes on it, Konu 3.4); what it
 // said goes with the details, in plain words here and in full in the
-// report. "Send keyboard details" opens the report window; "Not now" puts the card
+// report. One of a kind Keymotion recognizes and can't change yet is asked
+// what it is when its details are sent, and its owner is shown AJAZZ's own
+// page meanwhile. "Send keyboard details" opens the report window; "Not now" puts the card
 // away for this model and firmware, and a dot beside the Overview brings it
 // back (Sidebar).
 
-import { Keyboard, Loader2 } from "lucide-react";
+import { ArrowUpRight, Keyboard, Loader2 } from "lucide-react";
 import { useState } from "react";
 import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
-import { askIdentity, dismissCard, useCatch } from "../lib/catchCards";
+import { askIdentity, askWhatItIs, dismissCard, useCatch } from "../lib/catchCards";
+import { unplacedError } from "../lib/errors";
 import { useT } from "../lib/i18n";
+import { openMakersPage } from "../lib/ipc";
 import { useReport } from "../lib/report";
 import { useFocusOnMount } from "../lib/focus";
 import { ChooseButton, chooseLine } from "./ChooseKeyboard";
 
 /** The report window for a keyboard Keymotion doesn't know. A receiver's
  *  name says nothing about its keyboard: the window asks for the model. */
-export function sendUnknownDetails(k: UnsupportedKeyboard, reportKind: "unsupported" | "firmware" = "unsupported", firmware?: string | null) {
+export async function sendUnknownDetails(k: UnsupportedKeyboard, reportKind: "unsupported" | "firmware" = "unsupported", firmware?: string | null) {
+  if (k.tellsItself) await askWhatItIs(k.id);
   const askModel = k.receiver || !k.name;
   useReport.getState().openReport({
     kind: "keyboard",
@@ -67,6 +72,7 @@ function Identity({ k }: { k: UnsupportedKeyboard }) {
 export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
   const t = useT();
   const away = useCatch((s) => s.dismissed.includes(k.fingerprint));
+  const asking = useCatch((s) => s.reading[k.id] ?? false) && k.tellsItself;
   // "Not now" was answered, until the page is left. The line takes focus
   // from the button that went away.
   const [after, setAfter] = useState(false);
@@ -86,9 +92,29 @@ export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
           <Keyboard size={19} aria-hidden />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-[12px] text-ink-3">{t("catch.a.title")}</span>
+          <span className="text-[12px] text-ink-3">{t(k.knownKind ? "catch.k.title" : "catch.a.title")}</span>
           <span className="text-[15px] font-semibold">{k.name ?? t("unsupported.unnamed")}</span>
-          <p className="text-[13px] text-ink-2">{t("catch.a.body")}</p>
+          <p className="text-[13px] text-ink-2">{t(k.knownKind ? "catch.k.body" : "catch.a.body")}</p>
+          {k.tellsItself && (
+            <p className="text-[13px] text-ink-2" data-catch-tells>
+              {t("catch.k.ask")}
+            </p>
+          )}
+          {k.makersPage && (
+            <div className="flex flex-col items-start gap-1">
+              <p className="text-[13px] text-ink-2">{t("catch.k.own")}</p>
+              <button
+                type="button"
+                title={k.makersPage}
+                onClick={() => openMakersPage(k).catch((e) => unplacedError(e, t))}
+                className="flex items-center gap-1 rounded-md text-[13px] text-signal hover:underline"
+                data-makers-page
+              >
+                {t("catch.k.page")}
+                <ArrowUpRight size={14} aria-hidden />
+              </button>
+            </div>
+          )}
           {k.ajazzName && (
             <p className="text-[13px]" data-ajazz-name>
               {t("catch.a.ajazz", { name: k.ajazzName })}
@@ -107,11 +133,13 @@ export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
         <ChooseButton k={k} primary />
         <button
           type="button"
-          onClick={() => sendUnknownDetails(k)}
+          disabled={asking}
+          onClick={() => void sendUnknownDetails(k)}
           className={k.choices.length > 0 ? "btn-secondary" : "btn-primary"}
           data-catch-send
         >
-          {t("catch.send")}
+          {asking && <Loader2 size={14} className="animate-spin" aria-hidden />}
+          {t(asking ? "catch.k.asking" : "catch.send")}
         </button>
         <button
           type="button"

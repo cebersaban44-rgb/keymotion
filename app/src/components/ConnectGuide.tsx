@@ -223,7 +223,7 @@ export function CableCard({ kind, device: k }: { kind: "receiver" | "bluetooth";
           over={k.name}
           title={t("catch.bt.title")}
           why={t("catch.bt.body")}
-          onSend={() => sendUnknownDetails(k)}
+          onSend={() => void sendUnknownDetails(k)}
           onLater={later}
         />
       ) : (
@@ -233,7 +233,7 @@ export function CableCard({ kind, device: k }: { kind: "receiver" | "bluetooth";
           icon={<Usb size={20} strokeWidth={1.7} />}
           title={k.receiverOf ? t("connect.receiver.titleOf", { model: k.receiverOf }) : t("connect.receiver.title")}
           why={t("connect.receiver.why")}
-          onSend={() => sendUnknownDetails(k)}
+          onSend={() => void sendUnknownDetails(k)}
           onLater={later}
         />
       )}

@@ -1113,6 +1113,9 @@ export function mockUnsupported(id: string, name: string | null, more: Partial<U
     receiver: false,
     receiverOf: null,
     family: false,
+    knownKind: false,
+    tellsItself: false,
+    makersPage: null,
     ajazzName: null,
     ajazz: true,
     aaShaped: false,
@@ -1133,6 +1136,9 @@ const MOCK_UNSUPPORTED: UnsupportedKeyboard[] = [mockUnsupported("0C45:8009:usb"
 const MOCK_AA_UNSUPPORTED: UnsupportedKeyboard[] = [
   mockUnsupported("0C45:8047:usb", "AJAZZ KEYBOARD", { firmware: "1.19", ajazzName: "MK87", aaShaped: true }),
 ];
+/** `?unsupported=kind`: a keyboard of a family Keymotion recognizes and
+ *  doesn't drive yet. */
+const MOCK_KIND: UnsupportedKeyboard[] = [mockUnsupported("1A2C:A036:usb", "AK820MAX", { firmware: "0.37", knownKind: true, tellsItself: true, makersPage: "https://ajazz.shinetek-ic.net/" })];
 const MOCK_OTHER_BRAND: UnsupportedKeyboard[] = [mockUnsupported("0C45:4002:usb", "USB Keyboard", { ajazz: false })];
 /** `?unsupported=receiver`: a 2.4 GHz receiver that doesn't say which
  *  keyboard it belongs to, as AULA and EPOMAKER sell it; `receiver-named`:
@@ -1210,6 +1216,7 @@ export async function getUnsupportedKeyboards(): Promise<UnsupportedKeyboard[]> 
     if (q.get("unsupported") === "bluetooth") return [...MOCK_BLUETOOTH, ...plugged];
     if (q.get("unsupported") === "aa") return MOCK_AA_UNSUPPORTED;
     if (q.get("unsupported") === "other") return MOCK_OTHER_BRAND;
+    if (q.get("unsupported") === "kind") return MOCK_KIND;
     return q.has("unsupported") ? MOCK_UNSUPPORTED : [];
   }
   return invoke<UnsupportedKeyboard[]>("unsupported_keyboards");
@@ -1236,6 +1243,23 @@ export async function readIdentity(id: string): Promise<IdentityInfo> {
   return invoke<IdentityInfo>("unsupported_read_identity", { id });
 }
 
+/** Ask an unsupported keyboard of a kind Keymotion recognizes what it is,
+ *  because its owner is sending its details: questions only. The answers are
+ *  in the text they read before sending it. */
+export async function askUnsupported(id: string): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) return mockDelay(600);
+  await invoke("unsupported_ask", { id });
+}
+
+/** Open AJAZZ's own page for the unsupported keyboard `k` in the browser. */
+export async function openMakersPage(k: UnsupportedKeyboard): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) {
+    window.open(k.makersPage ?? undefined, "_blank", "noopener");
+    return;
+  }
+  await invoke("open_makers_page", { id: k.id });
+}
+
 /** The user picked `model`, one of the choices of the unsupported keyboard
  *  `id`. Nothing is sent to the keyboard. */
 export async function chooseKeyboard(id: string, model: string): Promise<void> {
@@ -1253,6 +1277,7 @@ export async function unchooseKeyboard(model: string): Promise<void> {
  *  nobody tried, that way of writing is open while it does. */
 export async function trialTry(key: string, step: UnlockStep | null): Promise<void> {
   if (import.meta.env.DEV && !inTauri) {
+    if (mockTrial.trying !== step) mockTrial.done = null;
     mockTrial.trying = step;
     if (step !== "settings") mockSettingsBack();
     mockEmitKeyboards();
@@ -1271,7 +1296,6 @@ export async function trialAnswer(key: string, step: UnlockStep, answer: StepAns
     } else {
       mockTrial.open.delete(step);
       if (answer.result === "failed") mockTrial.failed.add(step);
-      if (mockTrial.trying === step) mockTrial.trying = null;
     }
     if (step === "settings") mockSettingsBack();
     mockEmitKeyboards();
@@ -2139,6 +2163,7 @@ const mockKeyboardListeners = new Set<(k: KeyboardInfo[]) => void>();
 export function mockSaved(kind: keyof AaReadBack) {
   if (!import.meta.env.DEV || inTauri) return;
   mockReadBack[kind] = Date.now();
+  if (mockTrial.trying === kind || (kind === "effect" && mockTrial.trying === "moreEffects")) mockTrial.done = mockTrial.trying;
   const list = mockKeyboards();
   mockKeyboardListeners.forEach((cb) => cb(list));
 }
@@ -2167,6 +2192,8 @@ const mockTrial = {
   failed: new Set<UnlockStep>(),
   trying: null as UnlockStep | null,
   settings: null as TrialInfo["settings"],
+  /** The step shown, once something was saved on it. */
+  done: null as UnlockStep | null,
 };
 const ALL_STEPS: UnlockStep[] = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings", "moreEffects"];
 
@@ -2211,6 +2238,8 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
         proven: standing ? [] : ALL_STEPS.filter((s) => !own.includes(s)),
         failed: ALL_STEPS.filter((s) => mockTrial.failed.has(s) && (standing === "untested" || own.includes(s))),
         trying: standing === "untested" || own.some((s) => s === mockTrial.trying) ? mockTrial.trying : null,
+        done: mockTrial.done,
+        errored: null,
         settings: mockTrial.settings,
       }
     : undefined;
