@@ -616,11 +616,30 @@ export const SCENARIOS = [
       h.check(await h.page(`return ${worked} && !!document.querySelector('[data-guide-first="effect"]') && !document.querySelector('[data-guide-result="failed"]').disabled;`), "nothing saved: \"Worked\" is off, and the step says what to do first");
       const early = await h.invoke("trial_answer", { key: kb.trial.key, step: "effect", answer: { result: "worked" } }).then(() => "taken", String);
       h.check(/nothing was saved on this step yet: effect/.test(early), `the backend says the same (${early.slice(0, 80)})`);
+      // An effect that was only chosen changes nothing: that is no answer.
+      await tap('[data-guide-result="failed"]');
+      await h.until(`!!document.querySelector("[data-guide-unsaved]")`, "nothing was saved yet, it says");
+      await tap('[data-guide-how="nothing"]');
+      await tap("[data-guide-next]");
+      h.check(await h.page(`return ${panel} === "effect" && !!document.querySelector("[data-guide-unsaved]");`), "\"Nothing happened\" without a save doesn't count as an answer");
       await h.invoke("apply_effect", { request: { mode: 1, color: "#ff0000", rainbow: false, brightness: 3, speed: 3, direction: 0 } });
       await settles(h, worked, false, "a save: \"Worked\" can be chosen");
+      h.check(await h.page(`return !document.querySelector("[data-guide-unsaved]");`), "and the line is gone");
       // To its last step, past the others.
       for (let i = 0; i < 9 && (await h.page(`return ${panel};`)) !== "settings"; i++) {
         const at = await h.page(`return ${panel};`);
+        if (at === "macros") {
+          // This step asks to unplug: the answer comes with the cable out.
+          await h.until(`${find.replace(/ \?\? null$/, "")}?.trial?.trying === "macros" || null`, "the macro step is open");
+          await h.invoke("apply_macros", { slots: [{ name: "a", steps: [{ kind: "key-down", code: 4, delayMs: 20 }, { kind: "key-up", code: 4, delayMs: 20 }] }], base: null, skipKeyCheck: true });
+          await settles(h, worked, false, "macros saved");
+          await h.invoke("sim_radio", { cable: false, bluetooth: null });
+          await h.until(`${KEYBOARDS}.length === 0 ? true : null`, "the cable out on the macro step");
+          await tap('[data-guide-result="worked"]');
+          await h.invoke("sim_radio", { cable: true, bluetooth: null });
+          const back = await h.until(`((k) => (k?.trial?.open.includes("macros") ? k : null))(${find})`, "\"Worked\" said with the cable out opened them");
+          h.check(back.trial.open.includes("macros") && (await h.page(`return document.querySelector('[data-guide-result="worked"]').getAttribute("aria-checked");`)) === "true", "and the answer stands");
+        }
         await tap('[data-guide-result="skipped"]');
         await tap("[data-guide-next]");
         await h.until(`(${panel}) !== ${JSON.stringify(at)}`, `the step after ${at}`);
