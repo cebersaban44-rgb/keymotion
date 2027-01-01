@@ -18,8 +18,8 @@
 //! * SparkLink ([`Protocol::SparkLink`], `kb_core::spark`): its arm is
 //!   [`crate::spark::SparkDriver`], which reads the keyboard when the channel
 //!   opens, backs it up, saves one profile at a time and can put a backup
-//!   back. Nothing of it reaches a real keyboard while the family's
-//!   `Facts::writable` is false.
+//!   back. Nothing of it reaches a keyboard before its owner has the guide do
+//!   it.
 //! * Shinetek's two ([`Protocol::ShinetekFf02`], [`Protocol::ShinetekFf01`],
 //!   `kb_core::shinetek`): their arm is [`crate::shinetek::StDriver`], which
 //!   remembers what the keyboard doesn't tell, the light to go back to

@@ -2191,7 +2191,8 @@ mod tests {
             assert_eq!((k.model.id.as_str(), k.protocol(), k.record_id()), (id, speaks, format!("{id}.spark")));
             assert_eq!(k.command.as_ref().map(|i| (i.usage_page, i.usage)), Some((0xFFB0, 0x0001)), "{name}");
             assert!(k.display.is_none() && found.unknown.is_empty());
-            assert!(k.model.magnetic && k.model.geometry.is_none() && !speaks.facts().writable);
+            assert!(k.model.magnetic && k.model.geometry.is_none());
+            assert!(speaks.facts().writable && !speaks.facts().results_carry, "only its owner opens it");
         }
     }
 

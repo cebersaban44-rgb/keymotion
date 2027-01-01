@@ -68,7 +68,7 @@
     "makersPage": null
   },
   "sparklink": {
-    "writable": false,
+    "writable": true,
     "readWhenOpened": true,
     "backups": true,
     "reportsItself": true,
