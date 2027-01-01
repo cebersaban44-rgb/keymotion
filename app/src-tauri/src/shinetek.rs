@@ -234,6 +234,16 @@ fn light_of(board: Board, s: &EffectSettings) -> Result<Light> {
     Ok(Light { color: color as u8, ..light })
 }
 
+/// The app's numbers of these boards' effects.
+pub const fn is_own_effect(mode: u8) -> bool {
+    matches!(mode, 201..=240)
+}
+
+/// `s` as one of the boards takes it, a knob the effect lacks left out.
+pub fn as_taken(s: &EffectSettings) -> Option<EffectSettings> {
+    Board::ALL.into_iter().find_map(|board| Some(settings_of(board, light_of(board, s).ok()?)))
+}
+
 /// What the pages offer for the lights of the board with these USB ids: its
 /// maker's effects and the knobs each of them has. The eighth colour and the
 /// eighth fade are [`RAINBOW`]; the board with lights of one colour has none.

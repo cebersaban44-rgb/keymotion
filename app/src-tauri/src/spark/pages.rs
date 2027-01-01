@@ -35,6 +35,18 @@ const EFFECTS: u8 = 64;
 /// The app's "Off", in every family.
 const OFF: u8 = 0;
 
+/// The app's numbers of these keyboards' effects.
+pub const fn is_own_effect(mode: u8) -> bool {
+    mode >= EFFECTS_FROM && mode < EFFECTS_FROM + EFFECTS
+}
+
+/// `s` as these keyboards take it, a colour the rainbow hides left out. How
+/// many effects one has it says itself.
+pub fn as_taken(s: &EffectSettings) -> Option<EffectSettings> {
+    let taken = s.brightness <= MAX_LEVEL && s.speed <= MAX_LEVEL && s.direction <= 1;
+    taken.then(|| EffectSettings { color: if s.rainbow { [0xFF; 3] } else { s.color }, ..*s })
+}
+
 /// The keyboard told no drawing that makes sense.
 pub const ERR_NO_DRAWING: &str = "this keyboard doesn't tell where its keys are; nothing was written";
 

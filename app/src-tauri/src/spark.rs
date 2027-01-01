@@ -595,7 +595,7 @@ impl SparkDriver {
     }
 }
 
-mod pages;
+pub(crate) mod pages;
 mod steps;
 
 pub use steps::stops;

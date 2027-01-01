@@ -75,3 +75,12 @@ export function choosing(kb: Pick<KeyboardInfo, "ownEffects" | "ownColors">, mod
  *  run, and a colour of its own. */
 export const standsStill = (kb: Pick<KeyboardInfo, "ownEffects">, mode: number) =>
   !!kb.ownEffects?.some((e) => e.mode === mode && mode !== 0 && !e.speed && !e.direction);
+
+/** The same light on `kb`, which has effects of its own: what the effect
+ *  doesn't use doesn't count, nor the colour behind many at once. */
+export function sameOwnLight(kb: Pick<KeyboardInfo, "ownEffects">, a: EffectRequest, b: EffectRequest): boolean {
+  const e = kb.ownEffects?.find((x) => x.mode === a.mode);
+  if (!e || a.mode !== b.mode || a.brightness !== b.brightness) return false;
+  const color = (x: EffectRequest) => (x.rainbow ? "many" : x.color.toLowerCase());
+  return (!e.speed || a.speed === b.speed) && (!e.direction || a.direction === b.direction) && (e.colors === "none" || color(a) === color(b));
+}

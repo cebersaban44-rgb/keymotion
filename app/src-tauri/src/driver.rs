@@ -1115,7 +1115,7 @@ pub mod family {
     use super::OwnLights;
     use crate::dto::{DeviceReport, KeyActionSupport, KeyboardLimits, LevelRange, MacroBudgetRule, ScreenFrameLimits};
     use kb_devices::Protocol;
-    use kb_protocol::sonix::{screen, MAX_LEVEL};
+    use kb_protocol::sonix::{screen, EffectSettings, MAX_LEVEL};
 
     /// "04 xx": the firmware whose "while held" macros play until the key is
     /// pressed again (the AK980 PRO's 1.06).
@@ -1173,6 +1173,22 @@ pub mod family {
                     ..KeyActionSupport::EVERY
                 },
             },
+        }
+    }
+
+    /// The numbers of effects that are a keyboard's own
+    /// (`crate::dto::OwnEffect::mode`): SparkLink's and Shinetek's.
+    pub const fn is_own_effect(mode: u8) -> bool {
+        crate::spark::pages::is_own_effect(mode) || crate::shinetek::is_own_effect(mode)
+    }
+
+    /// `s`, one of those, as its keyboards have it: what the effect doesn't
+    /// use is set to one value. `None` when none of them takes it.
+    pub fn own_effect(s: &EffectSettings) -> Option<EffectSettings> {
+        if crate::spark::pages::is_own_effect(s.mode) {
+            crate::spark::pages::as_taken(s)
+        } else {
+            crate::shinetek::as_taken(s)
         }
     }
 

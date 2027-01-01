@@ -2243,6 +2243,10 @@ impl Actor {
                 };
                 if r.is_ok() {
                     tracing::info!(effect = settings.mode, by = by.as_str(), "lighting effect written");
+                    if self.facts().is_some_and(|f| f.own_effects) {
+                        // `KeyboardInfo.effectNow`
+                        self.next_enumerate = Instant::now();
+                    }
                 }
                 self.reply_write(reply, r);
             }
