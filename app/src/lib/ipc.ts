@@ -2374,15 +2374,14 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
  *  the older AK820 with one light colour. `lib/mockGuide.ts` answers for it. */
 function mockKindKeyboard(): KeyboardInfo {
   const kinds = {
-    max: { id: "ajazz-ak820-max", name: "AJAZZ AK820 MAX", protocol: "shinetek-ff02", firmware: "0.37", features: ["lighting", "per-key-rgb", "keymap", "battery"] },
-    v108: { id: "ajazz-ak108-v2", name: "AJAZZ AK108 V2", protocol: "shinetek-ff02", firmware: "0.29", features: ["lighting", "per-key-rgb", "keymap", "battery"] },
+    max: { id: "ajazz-ak820-max", name: "AJAZZ AK820 MAX", protocol: "shinetek-ff02", firmware: "0.37", features: ["lighting", "per-key-rgb", "keymap", "macros", "battery"] },
+    v108: { id: "ajazz-ak108-v2", name: "AJAZZ AK108 V2", protocol: "shinetek-ff02", firmware: "0.29", features: ["lighting", "per-key-rgb", "keymap", "macros", "battery"] },
     v2: { id: "ajazz-ak820-v2-spark", name: "AJAZZ AK820 V2", protocol: "sparklink", firmware: "1.00", features: ["lighting", "per-key-rgb", "keymap", "macros"] },
     old: { id: "ajazz-ak820", name: "AJAZZ AK820", protocol: "shinetek-ff01", firmware: "0.08", features: ["lighting"] },
   } as const;
   const kind = new URLSearchParams(location.search).get("kind") ?? "max";
   const k = kinds[kind as keyof typeof kinds] ?? kinds.max;
-  // `&macros`: once its macros can be saved from the app.
-  const features: Feature[] = [...k.features, ...(new URLSearchParams(location.search).has("macros") ? (["macros"] as const) : [])];
+  const features: Feature[] = [...k.features];
   return {
     key: `${k.id}:Usb`,
     modelId: k.id,

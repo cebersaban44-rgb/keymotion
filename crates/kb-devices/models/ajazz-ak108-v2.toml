@@ -25,7 +25,7 @@ vid = 0x1A2C
 pid = 0xA143
 product_is = ["AJAZZ Keyboard"]
 command_usage_page = 0xFF02
-capabilities = ["lighting", "per-key-rgb", "keymap", "battery"]
+capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "battery"]
 verified = false
 
 # Key units, from AJAZZ's own drawing. `led` is the number of the key's light in the

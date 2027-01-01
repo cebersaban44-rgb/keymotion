@@ -19,6 +19,7 @@ const BUTTONS = {
     live: ["live-show"],
     perKey: ["paint-esc", "light-back"],
     keymap: ["key-change", "key-back"],
+    macros: ["macro-put", "macro-back"],
   },
   v108: {
     ask: ["ask"],
@@ -28,6 +29,7 @@ const BUTTONS = {
     live: ["live-show"],
     perKey: ["paint-esc", "light-back"],
     keymap: ["key-change", "key-back"],
+    macros: ["macro-put", "macro-back"],
   },
   v2: {
     ask: ["ask"],
@@ -46,7 +48,7 @@ const KEYS = { max: "ajazz-ak820-max@0.37", v108: "ajazz-ak108-v2@0.29", v2: "aj
 const MANNER = { max: "colors", v108: "colors", v2: "reads", old: "oneColor" };
 const UNREAD = { max: ["colors", "keys"], v108: ["light", "colors", "keys"], v2: [], old: ["light"] };
 /** What its owner is told before a button of the step is pressed. */
-const LOST = { max: ["perKey", "keymap"], v108: ["light", "perKey", "keymap"], v2: [], old: ["light"] };
+const LOST = { max: ["perKey", "keymap", "macros"], v108: ["light", "perKey", "keymap", "macros"], v2: [], old: ["light"] };
 const QUESTIONS = { max: ["painted", "keys", "broken"], v108: ["painted", "keys", "broken"], v2: ["painted", "keys", "broken"], old: ["broken"] };
 
 /** What a scenario does with the guide, by what its owner sees. `quiet`:
@@ -66,6 +68,8 @@ function guide(h, kind, quiet = false) {
     shows: (screen) => see(`[data-guide-panel="${screen}"]`, `the guide at "${screen}"`),
     next: () => press("[data-guide-next]"),
     button: async (i = 0) => {
+      // The macro on Page Down itself is accepted apart.
+      if (await h.page(`return document.querySelector("[data-kind-agree]")?.checked === false;`)) await press("[data-kind-agree]");
       await press(Object.keys(BUTTONS[kind]).length && (await h.page(`return !!document.querySelector('[data-kind-press="0"]');`)) ? `[data-kind-press="${i}"]` : "[data-kind-press]");
       // Until it is done: the next one is free, or the answer is asked for.
       await h.until(`!document.querySelector('[data-kind-press] .animate-spin')`, `${kind}: button ${i + 1} to finish`);
@@ -129,7 +133,7 @@ function standIn(h) {
 /** Open the page with the guide left at `at`, everything before it answered;
  *  without `at`, as on the first day. */
 async function load(h, kind, at, query = "") {
-  const steps = [...Object.keys(BUTTONS[kind]), ...(query.includes("&macros") ? ["macros"] : [])];
+  const steps = Object.keys(BUTTONS[kind]);
   const before = at === "done" ? steps : at ? steps.slice(0, steps.indexOf(at)) : [];
   const book = at && {
     [KEYS[kind]]: {
@@ -187,6 +191,10 @@ async function toTheEnd(h, kind, k, g, results = {}, before = async () => {}) {
         await h.page(`const el = document.querySelector("[data-kind-box]"); const letters = "лунмщешщт";
           [..."KEYMOTION"].forEach((c, i) => ["keydown", "keyup"].forEach((on) => el.dispatchEvent(new KeyboardEvent(on, { code: "Key" + c, key: letters[i], bubbles: true })))); return true;`);
         await g.see('[data-kind-ok="macro"]', "the macro's text seen, and the macro gone");
+        if (kind !== "v2") {
+          await h.page(`document.querySelector("[data-kind-box]").dispatchEvent(new KeyboardEvent("keydown", { code: "PageDown", bubbles: true })); return true;`);
+          await g.see('[data-kind-ok="macro-gone"]', "Page Down seen again");
+        }
         continue;
       }
       await g.button(i);
@@ -428,7 +436,7 @@ export const KIND_GUIDE_CARE = [
     // A macro that goes onto Page Down itself: accepted apart, and Page Down
     // pressed again afterwards, as the keyboard can't be asked.
     name: "kind-guide-macro",
-    browser: "?mock=kind&kind=max&macros",
+    browser: "?mock=kind&kind=max",
     short: true,
     async run(h) {
       const g = guide(h, "max", true);
@@ -442,7 +450,7 @@ export const KIND_GUIDE_CARE = [
       };
       const macro = async () => (await k.sent()).filter((a) => /^(macro|key)-/.test(a));
       const open = async () => {
-        await load(h, "max", "macros", "&macros&noted&quiet");
+        await load(h, "max", "macros", "&noted&quiet");
         await reopen(h, g);
         await g.shows("light");
         await g.press("[data-kind-confirm]");

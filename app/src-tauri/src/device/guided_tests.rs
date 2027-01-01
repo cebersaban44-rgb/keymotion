@@ -613,7 +613,6 @@ fn a_step_has_the_keyboard_to_itself() {
 #[test]
 fn a_cable_pulled_in_a_step_is_made_good_when_it_is_back() {
     for name in ["shinetek-ak820max", "shinetek-ak108v2"] {
-        crate::trial::MACROS_TOO.set(true);
         for action in [
             GuideAction::LightSteady,
             GuideAction::LiveShow,
@@ -926,7 +925,6 @@ fn save_esc(a: &mut Actor, plays: bool) -> Result<StoredKeymap, String> {
 /// play them; nothing of a macro is written before.
 #[test]
 fn the_macro_step_opens_the_apps_macros() {
-    crate::trial::MACROS_TOO.set(true);
     for name in ["shinetek-ak820max", "shinetek-ak108v2"] {
         let dir = TempDir::new("guided-macros");
         let (mut a, sim) = guided(name, &dir);
@@ -964,33 +962,30 @@ fn the_macro_step_opens_the_apps_macros() {
     }
 }
 
-/// Until their model files say that they have macros, nothing of a macro goes
-/// to them, whatever else its owner opened: not from the guide, not from the
-/// Macros page, and not with the keys.
+/// The older AK820's model file has no macros: nothing of one goes to it,
+/// whatever else its owner opened, not from the guide, not from the Macros
+/// page, and not with the keys.
 #[test]
-fn no_macro_goes_out_before_the_model_files_have_them() {
-    for name in ["shinetek-ak820max", "shinetek-ak108v2"] {
-        let dir = TempDir::new("guided-no-macros");
-        let (mut a, sim) = guided(name, &dir);
-        worked(&mut a, &[UnlockStep::Effect, UnlockStep::PerKey, UnlockStep::Live, UnlockStep::Keymap]);
-        assert!(!info(&a).features.contains(&kb_features::Feature::Macros), "{name}");
-        let sent = sim.state().packets.len();
-        show_step(&mut a, Some(UnlockStep::Macros));
-        let key = a.trial_key().unwrap();
-        let put = call(&mut a, |reply| Request::GuideStep { key, action: GuideAction::MacroPut, reply });
-        assert!(put.map_or(true, |answer| answer.state == GuideState::NotNow), "{name}");
-        show_step(&mut a, None);
-        assert!(save_macros(&mut a, types_a()).is_err(), "{name}");
-        assert!(save_esc(&mut a, true).is_err(), "{name}");
-        assert_eq!(sim.state().packets.len(), sent, "{name}");
-    }
+fn no_macro_goes_to_a_keyboard_without_them() {
+    let dir = TempDir::new("guided-no-macros");
+    let (mut a, sim) = guided("shinetek-ak820", &dir);
+    worked(&mut a, &[UnlockStep::Effect]);
+    assert!(!info(&a).features.contains(&kb_features::Feature::Macros));
+    let sent = sim.state().packets.len();
+    show_step(&mut a, Some(UnlockStep::Macros));
+    let key = a.trial_key().unwrap();
+    let put = call(&mut a, |reply| Request::GuideStep { key, action: GuideAction::MacroPut, reply });
+    assert!(put.map_or(true, |answer| answer.state == GuideState::NotNow));
+    show_step(&mut a, None);
+    assert!(save_macros(&mut a, types_a()).is_err());
+    assert!(save_esc(&mut a, true).is_err());
+    assert_eq!(sim.state().packets.len(), sent);
 }
 
 /// Nothing is changed whose way back is paused; what takes a macro off its
 /// key is the keys' way of writing, so a pause of macros doesn't stop it.
 #[test]
 fn a_macro_waits_for_its_way_back() {
-    crate::trial::MACROS_TOO.set(true);
     let dir = TempDir::new("guided-macro-paused");
     let (mut a, sim) = guided("shinetek-ak820max", &dir);
     let refused = |a: &mut Actor, action: GuideAction, by| {

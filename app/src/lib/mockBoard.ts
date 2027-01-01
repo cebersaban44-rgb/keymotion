@@ -261,7 +261,7 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       byChoice: false,
       oneColor: id === "ajazz-ak820",
       screen: null,
-      features: id === "ajazz-ak820" ? ["lighting"] : ["lighting", "per-key-rgb", "keymap", "battery"],
+      features: id === "ajazz-ak820" ? ["lighting"] : ["lighting", "per-key-rgb", "keymap", "macros", "battery"],
     },
   ]),
   // SparkLink's (USB vendor 1CA6): magnetic, no screen, and they tell their
