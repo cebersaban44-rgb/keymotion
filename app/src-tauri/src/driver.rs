@@ -327,6 +327,7 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(d) => d.pages_sent(),
             Self::Aa(d) => d.pages_sent(),
+            Self::Spark(d) => d.packets_sent(),
         }
     }
 
