@@ -77,10 +77,6 @@ pub fn remove_beta1_live_note(dir: &Path) {
     }
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
 /// An "AA" collection: the HID channel, or the simulator's in debug builds.
 pub struct AaPort(Box<dyn OutputPort + Send>);
 
@@ -238,15 +234,7 @@ impl ConflictWatch {
     }
 }
 
-/// Where the app keeps an "AA" keyboard's files, and which one it is.
-#[derive(Debug, Clone)]
-pub struct AaTarget {
-    pub record_id: String,
-    pub usb: UsbIdentity,
-    /// The app's data folder (backups); `None`: nothing can
-    /// be kept, so nothing is written.
-    pub data_dir: Option<PathBuf>,
-}
+pub use crate::keyboard_backups::Target as AaTarget;
 
 /// One "AA" keyboard on its FF68 command channel, as the app drives it.
 pub struct AaDriver {
@@ -1489,248 +1477,49 @@ pub fn device_report(i: &DeviceInfo, has_battery: bool) -> DeviceReport {
     }
 }
 
-/// Backups of "AA" keyboards in the app's data folder
-/// (`keyboard-backups/`): one before Keymotion first writes to a keyboard
-/// (per USB product id and firmware version), one before every restore,
-/// and one whenever a keyboard holds what Keymotion had not seen on it
-/// ([`seen`]: a second keyboard of the model, or changes made elsewhere).
-/// At most [`KEPT`] per keyboard: the first is always kept, then the
-/// newest.
+/// Backups of "AA" keyboards ([`crate::keyboard_backups`]).
 pub mod backups {
-    use super::{AaTarget, Deserialize, Path, PathBuf, Serialize};
+    use crate::keyboard_backups as all;
     use kb_core::aa::{AaSnapshot, UsbIdentity};
-    use kb_core::detect::SONIX_VID;
     use std::io;
+    use std::path::Path;
 
-    pub const DIR: &str = "keyboard-backups";
-    const VERSION: u32 = 1;
-    /// Backups kept per keyboard.
-    pub const KEPT: usize = 5;
+    pub use all::{dir, save, Reason};
+    #[cfg(test)]
+    pub use all::{DIR, KEPT};
 
-    pub fn dir(data_dir: &Path) -> PathBuf {
-        data_dir.join(DIR)
-    }
+    pub type KeyboardBackup = all::KeyboardBackup<AaSnapshot>;
 
-    /// Why a backup was taken.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-    #[serde(rename_all = "kebab-case")]
-    pub enum Reason {
-        /// Before Keymotion first wrote to the keyboard.
-        FirstConnect,
-        /// Before a restore overwrote what the keyboard held.
-        BeforeRestore,
-        /// The keyboard held other keys, colours or macros than Keymotion
-        /// last saw on its model ([`seen`]): another keyboard of the same
-        /// model, or changes made in another program. Taken before
-        /// anything was written over it.
-        Changed,
-    }
-
-    /// One backup file.
-    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct KeyboardBackup {
-        pub saved_at_ms: u64,
-        pub reason: Reason,
-        pub record_id: String,
-        /// USB vendor id; not noted before 1.4.3.
-        #[serde(default)]
-        pub vid: Option<u16>,
-        pub pid: u16,
-        /// Firmware version (USB `bcdDevice`).
-        pub release: u16,
-        pub snapshot: AaSnapshot,
-    }
-
-    impl KeyboardBackup {
-        pub fn new(target: &AaTarget, reason: Reason, snapshot: AaSnapshot) -> Self {
-            Self {
-                saved_at_ms: super::now_ms(),
-                reason,
-                record_id: target.record_id.clone(),
-                vid: Some(target.usb.vid),
-                pid: target.usb.pid,
-                release: target.usb.release,
-                snapshot,
-            }
-        }
-
-        /// Taken from a keyboard with these ids. One that names no vendor
-        /// goes by the rest; a restore compares the device information too.
-        pub fn is_of(&self, usb: UsbIdentity) -> bool {
-            self.vid.is_none_or(|v| v == usb.vid) && (self.pid, self.release) == (usb.pid, usb.release)
-        }
-    }
-
-    #[derive(Deserialize)]
-    struct Stored {
-        version: u32,
-        #[serde(flatten)]
-        value: KeyboardBackup,
-    }
-
-    /// A backup file's name: `aa-<pid>-<release>-<ms>.json`. Anything else
-    /// is not opened (path safety).
-    fn valid_name(name: &str) -> bool {
-        let Some(stem) = name.strip_prefix("aa-").and_then(|n| n.strip_suffix(".json")) else { return false };
-        let parts: Vec<&str> = stem.split('-').collect();
-        matches!(parts.as_slice(), [pid, release, at]
-            if pid.len() == 4 && release.len() == 4
-                && pid.bytes().chain(release.bytes()).all(|b| b.is_ascii_hexdigit())
-                && !at.is_empty() && at.bytes().all(|b| b.is_ascii_digit()))
-    }
-
-    /// Read one backup by file name.
-    pub fn load(dir: &Path, name: &str) -> Result<KeyboardBackup, String> {
-        if !valid_name(name) {
-            return Err("not a keyboard backup".into());
-        }
-        let text = std::fs::read_to_string(dir.join(name)).map_err(|e| format!("backup not read: {e}"))?;
-        match serde_json::from_str::<Stored>(&text) {
-            Ok(s) if s.version == VERSION => Ok(s.value),
-            Ok(s) => Err(format!("backup format {} is not known", s.version)),
-            Err(e) => Err(format!("backup damaged: {e}")),
-        }
-    }
-
-    /// Every readable backup, oldest first.
-    pub fn list(dir: &Path) -> Vec<(String, KeyboardBackup)> {
-        let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-        let mut out: Vec<(String, KeyboardBackup)> = entries
-            .filter_map(|e| e.ok())
-            .filter_map(|e| {
-                let name = e.file_name().to_string_lossy().into_owned();
-                if !valid_name(&name) {
-                    return None;
-                }
-                match load(dir, &name) {
-                    Ok(b) => Some((name, b)),
-                    Err(e) => {
-                        tracing::warn!(file = %name, "{e}");
-                        None
-                    }
-                }
-            })
-            .collect();
-        out.sort_by_key(|(name, b)| (b.saved_at_ms, name.clone()));
-        out
-    }
-
-    /// The first backup of the keyboard with these ids (the oldest taken
-    /// before Keymotion first wrote to it, whatever the clock said), if any.
-    pub fn first_of(dir: &Path, usb: UsbIdentity) -> Option<String> {
-        list(dir).into_iter().find(|(_, b)| b.is_of(usb) && b.reason == Reason::FirstConnect).map(|(name, _)| name)
-    }
-
-    /// The newest readable backup of the keyboard with these ids, whatever
-    /// it was taken for.
-    pub fn newest_of(dir: &Path, usb: UsbIdentity) -> Option<KeyboardBackup> {
-        list(dir).into_iter().rev().find(|(_, b)| b.is_of(usb)).map(|(_, b)| b)
-    }
-
-    /// What Keymotion last saw on each model's keyboard, by USB ids: a
-    /// [`fingerprint`] of the tables a write changes. Kept next to the
-    /// backups (not a backup itself: [`valid_name`] skips it).
-    const SEEN: &str = "aa-seen.json";
-    const SEEN_VERSION: u32 = 1;
-
-    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-    struct Seen {
-        #[serde(default)]
-        keyboards: std::collections::BTreeMap<String, SeenEntry>,
-    }
-
-    #[derive(Debug, Clone, Serialize, Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct SeenEntry {
-        fingerprint: String,
-        at_ms: u64,
-    }
-
-    fn seen_key(usb: UsbIdentity) -> String {
-        match usb.vid {
-            SONIX_VID => old_key(usb),
-            vid => format!("{vid:04x}-{}", old_key(usb)),
-        }
-    }
-
-    /// Before 1.4.3 no vendor was noted; SONiX's still goes without.
-    fn old_key(usb: UsbIdentity) -> String {
-        format!("{:04x}-{:04x}", usb.pid, usb.release)
-    }
-
-    /// The fingerprint Keymotion last noted for the keyboard with these ids.
-    pub fn seen(dir: &Path, usb: UsbIdentity) -> Option<String> {
-        let all: Seen = crate::settings::load(dir, SEEN, SEEN_VERSION)?;
-        let entry = all.keyboards.get(&seen_key(usb)).or_else(|| all.keyboards.get(&old_key(usb)));
-        entry.map(|e| e.fingerprint.clone())
-    }
-
-    /// Note what the keyboard with these ids holds now.
-    pub fn note_seen(dir: &Path, usb: UsbIdentity, fingerprint: &str) -> io::Result<()> {
-        let mut all: Seen = crate::settings::load(dir, SEEN, SEEN_VERSION).unwrap_or_default();
-        let entry = SeenEntry { fingerprint: fingerprint.to_string(), at_ms: super::now_ms() };
-        all.keyboards.insert(seen_key(usb), entry);
-        crate::settings::save(dir, SEEN, SEEN_VERSION, all)
-    }
-
-    /// What a write can change, in one short text: the keymaps, the per-key
-    /// colours and the macros (table and blocks). The effect is left out:
-    /// the keyboard's own Fn keys change it, and its read-back is not
-    /// reliable.
     pub fn fingerprint(s: &AaSnapshot) -> String {
-        use sha2::{Digest, Sha256};
-        let mut h = Sha256::new();
-        for part in [&s.keymap.0, &s.fn_keymap.0, &s.per_key.0, &s.macro_table.0] {
-            h.update((part.len() as u32).to_le_bytes());
-            h.update(part);
-        }
-        for b in &s.macro_blocks {
-            h.update([b.slot]);
-            h.update(b.addr.to_le_bytes());
-            h.update((b.bytes.0.len() as u32).to_le_bytes());
-            h.update(&b.bytes.0);
-        }
-        h.finalize().iter().take(16).map(|b| format!("{b:02x}")).collect()
+        all::Held::fingerprint(s)
     }
 
-    /// Save a backup; returns its file name. Nothing is pruned here
-    /// ([`prune`]).
-    pub fn save(dir: &Path, backup: &KeyboardBackup) -> io::Result<String> {
-        let mut at = backup.saved_at_ms;
-        let name = loop {
-            let name = format!("aa-{:04x}-{:04x}-{at}.json", backup.pid, backup.release);
-            if !dir.join(&name).exists() {
-                break name;
-            }
-            at += 1;
-        };
-        crate::settings::save(dir, &name, VERSION, backup)?;
-        Ok(name)
+    pub fn load(dir: &Path, name: &str) -> Result<KeyboardBackup, String> {
+        all::load(dir, name)
     }
 
-    /// Remove the oldest backups of the keyboard with these ids beyond
-    /// [`KEPT`]; the first ([`first_of`]) and `protect` always stay.
+    pub fn list(dir: &Path) -> Vec<(String, KeyboardBackup)> {
+        all::list(dir)
+    }
+
+    pub fn first_of(dir: &Path, usb: UsbIdentity) -> Option<String> {
+        all::first_of::<AaSnapshot>(dir, usb, "")
+    }
+
+    pub fn newest_of(dir: &Path, usb: UsbIdentity) -> Option<KeyboardBackup> {
+        all::newest_of(dir, usb, "")
+    }
+
+    pub fn seen(dir: &Path, usb: UsbIdentity) -> Option<String> {
+        all::seen::<AaSnapshot>(dir, usb, "")
+    }
+
+    pub fn note_seen(dir: &Path, usb: UsbIdentity, fingerprint: &str) -> io::Result<()> {
+        all::note_seen::<AaSnapshot>(dir, usb, "", fingerprint)
+    }
+
     pub fn prune(dir: &Path, usb: UsbIdentity, protect: &[&str]) {
-        let first = first_of(dir, usb);
-        let mine: Vec<String> = list(dir).into_iter().filter(|(_, b)| b.is_of(usb)).map(|(n, _)| n).collect();
-        let mut left = mine.len();
-        // Oldest first.
-        for name in &mine {
-            if left <= KEPT {
-                break;
-            }
-            if first.as_deref() == Some(name.as_str()) || protect.contains(&name.as_str()) {
-                continue;
-            }
-            match std::fs::remove_file(dir.join(name)) {
-                Ok(()) => {
-                    tracing::info!(file = %name, "old keyboard backup removed");
-                    left -= 1;
-                }
-                Err(e) => tracing::warn!(file = %name, "old keyboard backup not removed: {e}"),
-            }
-        }
+        all::prune::<AaSnapshot>(dir, usb, "", protect);
     }
 }
 

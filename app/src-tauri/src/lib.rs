@@ -28,6 +28,7 @@ mod gauges;
 mod handoff;
 mod i18n;
 mod ics;
+mod keyboard_backups;
 mod lighting;
 mod live;
 mod logging;
