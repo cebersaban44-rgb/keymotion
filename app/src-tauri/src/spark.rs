@@ -445,9 +445,14 @@ impl SparkDriver {
         self.check(shown)
     }
 
-    /// What a save left half done: [`Self::run_due`] writes to put it right.
+    /// What the guide left changed and what a save left half done:
+    /// [`Self::run_due`] writes to put it right.
     pub fn left(&self) -> Vec<UnlockStep> {
-        self.broke_off().map(|_| UnlockStep::Macros).into_iter().collect()
+        let mut left = self.parts_left();
+        if self.broke_off().is_some() && !left.contains(&UnlockStep::Macros) {
+            left.push(UnlockStep::Macros);
+        }
+        left
     }
 
     /// When [`Self::run_due`] has something to do: a read that did not finish
