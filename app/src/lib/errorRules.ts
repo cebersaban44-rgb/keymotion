@@ -129,6 +129,8 @@ const RULES: Rule[] = [
   // (trial.rs). Its step is the backend's `UnlockStep`.
   [/not tried on this keyboard yet/i, "err.notTried"],
   [/nothing is written to this kind of keyboard yet/i, "err.noWriter"],
+  [/the test guide is at work on this keyboard/i, "err.guide"],
+  [/the test guide stopped on this keyboard/i, "err.guideStopped"],
   [/another program is using the keyboard \(ajazz-driver\)/i, "err.conflict.ajazz"],
   [/another program is using the keyboard \(signalrgb\)/i, "err.conflict.signalrgb"],
   [/another program is using the keyboard \(openrgb\)/i, "err.conflict.openrgb"],
@@ -182,6 +184,8 @@ const RULES: Rule[] = [
  *  refused"), so real errors stand out in the diagnostics. */
 export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.notTried",
+  "err.guide",
+  "err.guideStopped",
   "err.stuckKey",
   "err.paused",
   "err.aa.reopenLater",
