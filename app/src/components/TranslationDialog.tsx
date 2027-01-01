@@ -24,9 +24,11 @@ export function TranslationDialog({ request, onClose }: { request: TranslationRe
   const [copied, setCopied] = useState<"no" | "copied" | "opened" | "failed">("no");
   // Close once it is sent, Try again when it couldn't be.
   const main = useRef<HTMLButtonElement>(null);
+  const failure = useRef<HTMLDivElement>(null);
   const sent = sending.state === "sent";
   const busy = sending.state === "busy";
   // Something written: Escape doesn't throw it away (Cancel and the x do).
+  // While it is being sent nothing closes the window: it would go all the same.
   const dirty = !sent && text.trim() !== "";
 
   useEffect(() => {
@@ -41,6 +43,8 @@ export function TranslationDialog({ request, onClose }: { request: TranslationRe
   }, [onClose, dirty]);
   useEffect(() => {
     if (sending.state === "sent" || sending.state === "failed") main.current?.focus();
+    // In a low window it would start below the edge.
+    failure.current?.scrollIntoView({ block: "end" });
   }, [sending.state]);
 
   // English around the user's words, like every report (we read it).
@@ -95,8 +99,9 @@ export function TranslationDialog({ request, onClose }: { request: TranslationRe
             <button
               type="button"
               onClick={onClose}
+              disabled={busy}
               aria-label={t("report.close")}
-              className="flex h-8 w-8 items-center justify-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-ink"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-ink-3 enabled:hover:bg-surface-2 enabled:hover:text-ink disabled:opacity-40"
             >
               <X size={15} aria-hidden />
             </button>
@@ -138,7 +143,7 @@ export function TranslationDialog({ request, onClose }: { request: TranslationRe
               </label>
               <p className="text-[12px] text-ink-3">{t("report.translation.sends")}</p>
               {sending.state === "failed" && (
-                <div className="flex flex-col gap-2" role="alert" data-translation-failed>
+                <div ref={failure} className="flex flex-col gap-2" role="alert" data-translation-failed>
                   <p className="text-[13px] font-semibold">{t("report.fail.title")}</p>
                   <p className="text-[13px] text-ink-2">{t(reportFailure(sending.error))}</p>
                   <div className="flex flex-wrap gap-2">
@@ -166,7 +171,7 @@ export function TranslationDialog({ request, onClose }: { request: TranslationRe
             </button>
           ) : (
             <>
-              <button type="button" className="btn-secondary justify-center" onClick={onClose}>
+              <button type="button" className="btn-secondary justify-center" onClick={onClose} disabled={busy} data-translation-cancel>
                 {t("report.cancel")}
               </button>
               <button

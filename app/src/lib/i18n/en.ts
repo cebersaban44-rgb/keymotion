@@ -1881,7 +1881,7 @@ export const en = {
   "report.again": "Back to start",
   "report.translation.ask": "Which text is wrong, and what should it say?",
   "report.translation.page": "Page",
-  "report.translation.sends": "What is sent: what you write, the page, the app's language and version, and your device number.",
+  "report.translation.sends": "What is sent: what you write, the page, the app's language and version and where it came from (GitHub or Microsoft Store), your device number, and a code that lets only you read our reply. The country is kept with it, as with every report.",
   "report.loading": "Getting it ready",
   "report.loadFailed": "Couldn't put the details together. Close this and try again.",
   "report.account": "You'll need a GitHub account to send it.",

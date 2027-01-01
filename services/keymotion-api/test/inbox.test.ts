@@ -15,6 +15,7 @@ import {
   purge,
   restGitHub,
   takeReplies,
+  TRANSLATION_BODY,
   type Comment,
   type GitHub,
 } from "../src/inbox";
@@ -227,7 +228,7 @@ describe("reports to issues", () => {
     expect(await openIssues(env.DB, gh)).toEqual({ issues: 1, comments: 0, failed: 0 });
   });
 
-  it("puts mistakes in the translation on one issue for each language, and answers and deletes them like any report", async () => {
+  it("puts mistakes in the translation on one issue for each language and quarter, and answers and deletes them like any report", async () => {
     const { env, send, mine } = await setup();
     const { gh, issues, comments, reply } = fakeGitHub();
     const wrong = (device: string, locale: string, body: string, key = KEY) => send(device, body, { kind: "translation", locale, notifySupported: false }, key);
@@ -237,7 +238,13 @@ describe("reports to issues", () => {
     // A problem from the same language stays on its own.
     await send("KM-AAAA-0004", "Lights off", { locale: "ru" });
     expect(await openIssues(env.DB, gh)).toEqual({ issues: 3, comments: 1, failed: 0 });
-    expect(issues.map((i) => i.title)).toEqual(["translation · ru", "translation · zh-CN", "problem · no keyboard"]);
+    const at = (await env.DB.prepare("SELECT created_at FROM reports WHERE id = ?1").bind(first).first<{ created_at: string }>())?.created_at ?? "";
+    const now = `${at.slice(0, 4)}-Q${Math.floor((Number(at.slice(5, 7)) + 2) / 3)}`;
+    expect(issues.map((i) => i.title)).toEqual([`translation · ru · ${now}`, `translation · zh-CN · ${now}`, "problem · no keyboard"]);
+    // Nothing is offered to all of them at once: each is about another text.
+    expect(issues[0].body).toBe(TRANSLATION_BODY);
+    expect(TRANSLATION_BODY).not.toContain("-hepsi");
+    expect(issues[2].body).toBe(ISSUE_BODY);
     expect(issues[0].labels).toEqual(["kind:translation", "lang:ru", "from:github", "v1.4.0"]);
     expect(comments.map((c) => c.issue)).toEqual([1, 1, 2, 3]);
     expect(comments[0].body).toContain("«…» → «…»");
@@ -260,6 +267,25 @@ describe("reports to issues", () => {
     await clearForgotten(env.DB, gh);
     expect(comments.some((c) => c.body.includes(`### Report #${first}\n`))).toBe(false);
     expect(comments.some((c) => c.body.includes(`### Report #${second}\n`))).toBe(true);
+  });
+
+  it("starts a new issue for translation mistakes each quarter, and one for all languages the app doesn't have", async () => {
+    const { env, send } = await setup();
+    const { gh, issues, comments } = fakeGitHub();
+    const wrong = async (device: string, locale: string, at: string) => {
+      const id = await send(device, `Page: lighting\n\nIn their words:\n${device}`, { kind: "translation", locale });
+      await env.DB.prepare("UPDATE reports SET created_at = ?1 WHERE id = ?2").bind(at, id).run();
+    };
+    await wrong("KM-AAAA-0001", "ru", "2027-03-31T23:59:59.000Z");
+    await wrong("KM-AAAA-0002", "ru", "2027-04-01T00:00:00.000Z");
+    await wrong("KM-AAAA-0003", "ru", "2027-06-30T10:00:00.000Z");
+    for (const [i, locale] of ["de", "xx", "fr-FR"].entries()) await wrong(`KM-AAAA-001${i}`, locale, "2027-04-02T00:00:00.000Z");
+    expect(await openIssues(env.DB, gh)).toEqual({ issues: 3, comments: 3, failed: 0 });
+    expect(issues.map((i) => i.title)).toEqual(["translation · ru · 2027-Q1", "translation · ru · 2027-Q2", "translation · other · 2027-Q2"]);
+    expect(issues[2].labels).toContain("lang:other");
+    expect(comments.map((c) => c.issue)).toEqual([1, 2, 2, 3, 3, 3]);
+    // The report itself still says which language it named.
+    expect(comments[5].body).toContain("· fr-FR |");
   });
 
   it("stops opening issues at the daily limit but still comments, and goes on the next day", async () => {
@@ -597,7 +623,7 @@ describe("safety of what goes to GitHub", () => {
     expect(groupKey({ kind: "problem", error_key: "err.save", model: "AK980 PRO" })).toBe("problem:AK980 PRO:err.save");
     expect(groupKey({ kind: "unsupported", fingerprint: "3fa9c1d2e4", model: "AF82" })).toBe("keyboard:3fa9c1d2e4");
     expect(groupKey({ kind: "guide", fingerprint: null, model: "AF82" })).toBeNull();
-    expect(groupKey({ kind: "translation", locale: "ru" })).toBe("translation:ru");
+    expect(groupKey({ kind: "translation", locale: "ru", created_at: "2027-12-31T10:00:00.000Z" })).toBe("translation:ru:2027-Q4");
   });
 
   it("calls GitHub with the token and the API version, and reads pages", async () => {

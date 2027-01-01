@@ -78,6 +78,8 @@ export const REPORT_KINDS = ["problem", "unsupported", "firmware", "crash", "gui
 /** A mistake in the app's translation is about a text alone: whatever says
  *  more about the sender or their keyboard is refused with it. */
 const NOT_WITH_TRANSLATION = ["model", "firmware", "fingerprint", "errorKey", "email"] as const;
+/** The app's languages (app/src/lib/i18n/locales.ts). */
+export const APP_LANGUAGES: readonly string[] = ["en", "tr", "ru", "zh-CN"];
 
 /** `KM-XXXX-XXXX`, Crockford base32 (no I, L, O, U). */
 const DEVICE = /^KM-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
@@ -90,6 +92,8 @@ const HEX64 = /^[0-9a-f]{64}$/;
 export const MAX_EVENTS = 50;
 export const MAX_EVENTS_BYTES = 16 * 1024;
 export const MAX_REPORT_BYTES = 60 * 1024;
+/** A mistake in the translation has no diagnostics with it. */
+export const MAX_TRANSLATION_BYTES = 16 * 1024;
 
 export interface AppInfo {
   device: string;
@@ -192,7 +196,7 @@ export function checkReport(raw: unknown): Checked<Report> {
     if (raw[k] !== undefined && (typeof raw[k] !== "string" || (raw[k] as string).length > 120)) return fail(k);
   }
   if (typeof raw.body !== "string" || raw.body.trim() === "") return fail("body");
-  if (new TextEncoder().encode(raw.body).length > MAX_REPORT_BYTES) return fail("body too large");
+  if (new TextEncoder().encode(raw.body).length > (raw.kind === "translation" ? MAX_TRANSLATION_BYTES : MAX_REPORT_BYTES)) return fail("body too large");
   if (raw.email !== undefined && (typeof raw.email !== "string" || raw.email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.email))) {
     return fail("email");
   }

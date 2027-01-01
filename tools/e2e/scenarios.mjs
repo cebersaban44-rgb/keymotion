@@ -255,7 +255,12 @@ export const SCENARIOS = [
         await h.until(`${dialog} === "writing"`, "the small window");
         h.check(await h.page(`return document.querySelector("[data-translation-send]").disabled && document.querySelector("[data-translation-page]").value === "lighting";`), `${locale}: nothing goes empty, and the page is the one seen before Settings`);
         await typeInto(h, "[data-translation-text]", words);
-        await h.click("[data-translation-send]");
+        const stays = await h.page(`
+          document.querySelector("[data-translation-send]").click();
+          await new Promise((r) => setTimeout(r, 100));
+          const buttons = [...document.querySelectorAll("[data-translation-dialog] button")];
+          return document.querySelector("[data-translation-dialog]").dataset.translationDialog === "busy" && buttons.length === 3 && buttons.every((b) => b.disabled);`);
+        h.check(stays, `${locale}: nothing closes the window while the text is on its way`);
         await h.until(`${dialog} === "sent"`, "the thank-you");
         const draft = await h.page(`return window.__ksMockReport;`);
         const want = { kind: "translation", body: `Page: lighting\n\nIn their words:\n${words}`, notifySupported: false };

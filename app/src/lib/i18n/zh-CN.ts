@@ -1843,7 +1843,7 @@ export const zhCN: Partial<Messages> = {
   "report.again": "回到开头",
   "report.translation.ask": "哪里不通顺？应该怎么说？",
   "report.translation.page": "页面",
-  "report.translation.sends": "发送的内容：你写的文字、页面、应用的语言和版本，以及设备编号。",
+  "report.translation.sends": "发送的内容：你写的文字、页面、应用的语言、版本和安装来源（GitHub 或 Microsoft Store）、设备编号，以及一个确保只有你能读取我们回复的代码。与其他报告一样，还会保存你所在的国家或地区。",
   "report.loading": "正在准备",
   "report.loadFailed": "无法整理详细信息。请关闭此窗口后重试。",
   "report.account": "需要 GitHub 账号才能发送。",

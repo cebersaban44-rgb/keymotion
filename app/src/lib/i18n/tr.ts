@@ -1873,7 +1873,7 @@ export const tr: Messages = {
   "report.again": "Başa dön",
   "report.translation.ask": "Hangi yazı yanlış, nasıl olmalı?",
   "report.translation.page": "Sayfa",
-  "report.translation.sends": "Gönderilen: yazdığınız metin, sayfa, uygulamanın dili ve sürümü, cihaz numaranız.",
+  "report.translation.sends": "Gönderilen: yazdığınız metin, sayfa, uygulamanın dili, sürümü ve nereden kurulduğu (GitHub ya da Microsoft Store), cihaz numaranız ve cevabımızı yalnız sizin okuyabilmenizi sağlayan bir kod. Her raporda olduğu gibi ülke de onunla birlikte saklanır.",
   "report.loading": "Hazırlanıyor",
   "report.loadFailed": "Bilgiler hazırlanamadı. Pencereyi kapatıp tekrar deneyin.",
   "report.account": "Göndermek için bir GitHub hesabı gerekir.",
