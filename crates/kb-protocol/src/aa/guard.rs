@@ -14,7 +14,9 @@
 //! entry's own index ([`guard_per_key`]). The options go whole and only on
 //! a keyboard whose block is one this project knows ([`options::check`]);
 //! of its 56 bytes a write changes the sleep time and the key response time
-//! and never another ([`guard_options`]).
+//! and never another ([`guard_options`]). Only over what such a write
+//! leaves when it is cut off goes the block the keyboard held before it
+//! ([`guard_options_back`]).
 //!
 //! Allow-list (protocol notes Ek B, tightened): FF68 reads `10 11 12 13 14
 //! 15 16 1C 33`, FF68 writes `21 22 23 24 25 26 34 32`, FF67 only `50`.
@@ -150,6 +152,8 @@ pub enum Blocked {
     OptionsByte { at: usize, value: u8 },
     #[error("options byte {0} must stay as read")]
     OptionsKept(usize),
+    #[error("the options are not what a write that was cut off leaves")]
+    OptionsWhole,
     #[error("table is {0} bytes; expected 512")]
     TableLength(usize),
 }
@@ -350,6 +354,17 @@ pub fn guard_options(fresh: &[u8], new: &[u8]) -> Result<(), Blocked> {
     }
 }
 
+/// What an options write replaced, `change.old`, goes back only over `now`
+/// being what that very write leaves when it is cut off. Both of its blocks
+/// are ones this project knows and differ where an options write may.
+pub fn guard_options_back(now: &[u8], change: &options::Change) -> Result<(), Blocked> {
+    guard_options(&change.old, &change.new)?;
+    match change.cut_off(now) {
+        true => Ok(()),
+        false => Err(Blocked::OptionsWhole),
+    }
+}
+
 /// A per-key table is written whole, every one of its 128 entries starting
 /// with its own index (the slots without a key black): whatever the
 /// keyboard held before, all `00` and all `FF` included.
@@ -415,6 +430,37 @@ mod tests {
                     assert_eq!(guard_options(&new, &back).is_ok(), known, "byte {at} read as {value:02X}");
                 }
             }
+        }
+    }
+
+    /// Over a whole block, whatever it holds, nothing is put back; and
+    /// nothing is that an options write could not have replaced.
+    #[test]
+    fn only_a_block_cut_off_gets_the_old_one_back() {
+        let block = |three: [u8; 3]| {
+            let mut b = [0u8; options::LEN];
+            b[3..6].copy_from_slice(&three);
+            b
+        };
+        let erased = [0xFF; options::LEN];
+        let change = options::Change { old: block([5, 2, 6]), new: block([1, 2, 6]) };
+        assert_eq!(guard_options_back(&erased, &change), Ok(()));
+        for sleep in 0..=30 {
+            for response in 1..=5 {
+                let now = block([sleep, response, 6]);
+                assert_eq!(guard_options_back(&now, &change), Err(Blocked::OptionsWhole), "{sleep} {response}");
+            }
+        }
+        // A file somebody edited.
+        for (old, new) in [([5, 2, 6], [1, 2, 0]), ([31, 2, 6], [1, 2, 6]), ([5, 0, 6], [5, 2, 6])] {
+            let edited = options::Change { old: block(old), new: block(new) };
+            assert!(guard_options_back(&erased, &edited).is_err(), "{old:?} {new:?}");
+        }
+        for at in (0..options::LEN).filter(|at| !(3..6).contains(at)) {
+            let mut edited = change;
+            edited.old[at] = 1;
+            edited.new[at] = 1;
+            assert!(guard_options_back(&erased, &edited).is_err(), "byte {at}");
         }
     }
 

@@ -2657,6 +2657,12 @@ export const tr: Messages = {
   "kbset.waiting": "Klavyede hâlâ deneme rehberinin ayarı var. Keymotion, kabloda yalnız bu klavye varken ve üreticinin programı kapalıyken bunu kendiliğinden geri alır. Geri alınmazsa kabloyu çıkarıp yeniden takın.",
   "kbset.stays.sleep": "Klavyenin yazılımı değişmeden önce deneme rehberi uykuya geçme süresini {min} yapmıştı ve geri alamadı. Hâlâ öyleyse istediğiniz süreyi seçin.",
   "kbset.stays.response": "Klavyenin yazılımı değişmeden önce deneme rehberi tuş tepki süresini {level} yapmıştı ve geri alamadı. Hâlâ öyleyse istediğiniz değeri seçin.",
+  "kbset.cut.title": "Ayarlar yarım kaldı",
+  "kbset.cut.body": "Keymotion klavyenin ayarlarını değiştirirken kablo çıktı; klavyede şimdi tam bir ayar yok. Keymotion önceki ayarı sakladı: uyku {min}, tuş tepkisi {level}.",
+  "kbset.cut.body.response": "Keymotion klavyenin ayarlarını değiştirirken kablo çıktı; klavyede şimdi tam bir ayar yok. Keymotion önceki ayarı sakladı: tuş tepkisi {level}.",
+  "kbset.cut.back": "Eskisini geri yaz",
+  "kbset.cut.other": "Bu, aynı modelden başka bir klavye olabilir: tuşları, renkleri ya da makroları o zamankinden farklı. Yalnızca kablosu çıkan klavye buysa devam edin.",
+  "kbset.cut.back.other": "Klavye bu, eskisini geri yaz",
   "conn.row.macros": "Makrolar",
   "data.section.keyboardSettings": "Bu bilgisayardaki kaydın yerini alır; klavyeye bir şey yazılmaz.",
   // --- On the keyboard now (components/nowkeys)

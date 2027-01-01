@@ -41,7 +41,7 @@
 use super::{AaError, OutputPort, Result, UsbIdentity};
 use kb_devices::Model;
 use kb_protocol::aa::guard::{self, Channel};
-use kb_protocol::aa::{cmd, effect, frame, info, keymap, macros, perkey, screen};
+use kb_protocol::aa::{cmd, effect, frame, info, keymap, macros, options, perkey, screen};
 use kb_transport::TransportError;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -164,6 +164,9 @@ pub struct SimState {
     pub faults: Faults,
     /// The cable is out: every operation on an open channel fails.
     pub gone: bool,
+    /// The options write that was cut off, if one was: what it replaced may
+    /// go back.
+    pub cut: Option<options::Change>,
     requests: usize,
     writes: usize,
     screen_writes: usize,
@@ -294,6 +297,7 @@ impl SimState {
             upload_quiet: Duration::from_secs(1),
             faults: Faults::default(),
             gone: false,
+            cut: None,
             requests: 0,
             writes: 0,
             screen_writes: 0,
@@ -596,11 +600,15 @@ impl SimState {
         match c {
             cmd::SET_EFFECT => self.store_effect(words),
             cmd::SET_OPTIONS => {
-                if let Err(b) = guard::guard_options(&self.options, words) {
+                let back = self.cut.filter(|cut| cut.old[..] == *words && cut.cut_off(&self.options));
+                if let (Err(b), None) = (guard::guard_options(&self.options, words), back) {
                     panic!("the keyboard received options the guard refuses: {b}");
                 }
+                // Cut off while the old block goes back: still the old one.
+                let old = back.map_or(self.options, |cut| cut.old);
                 program(&mut self.options, addr, words);
                 if let Some(through) = self.faults.cut_options.take() {
+                    self.cut = options::Change::kept(&old, words);
                     self.options[through..].fill(0xFF);
                     self.gone = true;
                 }

@@ -29,7 +29,7 @@ use crate::driver::Error;
 use crate::dto::{AaReadBack, AaStatus, ChargeState, DeviceReport, LiveLightsOff, ReadOnlyReason, ReportedScreen};
 use kb_core::aa::{
     AaEffect, AaError, AaKeyboard, AaLayout, AaMacroEntry, AaSnapshot, Binding, DeviceInfo, EffectColor, EffectRead,
-    Options, OptionsPick, OutputPort, RestoreReport, Section, UsbIdentity,
+    Options, OptionsChange, OptionsPick, OutputPort, RestoreReport, Section, UsbIdentity,
 };
 use kb_core::keymap::LayerMap;
 use kb_devices::Model;
@@ -246,6 +246,18 @@ pub struct AaTarget {
     /// The app's data folder (backups); `None`: nothing can
     /// be kept, so nothing is written.
     pub data_dir: Option<PathBuf>,
+}
+
+/// A change of its own settings that was cut off ([`AaDriver::settings_cut`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CutSettings {
+    /// Which one ([`backups::KeptOptions::at_ms`]).
+    pub at_ms: u64,
+    /// What the keyboard held before it.
+    pub held: Options,
+    /// Its keys, colours and macros are those of the keyboard it was made on.
+    pub same: bool,
+    change: OptionsChange,
 }
 
 /// One "AA" keyboard on its FF68 command channel, as the app drives it.
@@ -991,7 +1003,7 @@ impl AaDriver {
             return None;
         }
         let held = Options::decode(&self.kb.snapshot()?.options.0).ok()?;
-        Some((held, self.kb.info().is_some_and(|i| self.has_battery(i))))
+        Some((held, self.wireless()))
     }
 
     /// [`Self::settings`], read now.
@@ -1043,6 +1055,57 @@ impl AaDriver {
         self.check(r)?;
         self.read_back.settings = Some(now_ms());
         Ok(())
+    }
+
+    /// A change of its own settings that was cut off and left the keyboard
+    /// without a whole block, as kept on disk; of several, one made on a
+    /// keyboard with the same keys, colours and macros, else the newest.
+    pub fn settings_cut(&self) -> Option<CutSettings> {
+        let usb = self.target.usb;
+        let snap = self.kb.snapshot().filter(|_| self.kb.layout().options(usb.vid, usb.pid))?;
+        if Options::decode(&snap.options.0).is_ok() {
+            return None;
+        }
+        let holds = backups::fingerprint(snap);
+        let kept = backups::kept_options(&backups::dir(self.target.data_dir.as_deref()?), usb);
+        let cut = kept.iter().filter_map(|w| {
+            let change = OptionsChange::kept(&w.old.0, &w.new.0).filter(|c| c.cut_off(&snap.options.0))?;
+            let held = Options::decode(&change.old).ok()?;
+            Some(CutSettings { at_ms: w.at_ms, held, same: w.holds == holds, change })
+        });
+        let cut: Vec<CutSettings> = cut.collect();
+        cut.iter().find(|c| c.same).or(cut.first()).copied()
+    }
+
+    /// Whether it has a sleep time to speak of.
+    pub fn wireless(&self) -> bool {
+        self.kb.info().is_some_and(|i| self.has_battery(i))
+    }
+
+    /// Write back what the keyboard held before the change made `at_ms`
+    /// ([`Self::settings_cut`]): over what that change left and nothing else
+    /// ([`AaKeyboard::put_options_back`]). What it holds then. **Writes
+    /// flash.**
+    pub fn put_settings_back(&mut self, at_ms: u64) -> Result<Options, Error> {
+        self.writable()?;
+        let r = self.kb.read_options();
+        self.after_io();
+        let cut = match r {
+            Ok(_) => None,
+            Err(AaError::Blocked(_)) => self.settings_cut().filter(|c| c.at_ms == at_ms),
+            Err(e) => return self.check(Err(e)),
+        };
+        let cut = cut.ok_or_else(|| Error::Refused("the keyboard's settings are not cut off any more".into()))?;
+        let r = self.kb.put_options_back(&cut.change);
+        self.after_io();
+        self.check(r)?;
+        if let Some(dir) = self.target.data_dir.as_deref().map(backups::dir) {
+            if let Err(e) = backups::forget_options(&dir, at_ms) {
+                tracing::warn!("the record of a settings write that was put back was not removed: {e}");
+            }
+        }
+        self.read_back.settings = Some(now_ms());
+        Ok(cut.held)
     }
 
     /// Upload to the screen over `display` (FF67), `cancel` stopping it

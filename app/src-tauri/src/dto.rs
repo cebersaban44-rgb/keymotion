@@ -421,6 +421,24 @@ impl From<kb_core::aa::Options> for OwnSettings {
     }
 }
 
+/// A change of the keyboard's own settings that was cut off (the cable came
+/// out at that moment) and left it without whole ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SettingsCut {
+    /// When the change was made (Unix ms): which one to put back.
+    #[ts(type = "number")]
+    pub at_ms: u64,
+    /// What the keyboard held before it.
+    pub held: OwnSettings,
+    /// It has a sleep time to speak of.
+    pub wireless: bool,
+    /// Its keys, colours and macros are still those of the keyboard the
+    /// change was made on. Else it may be another one of its model.
+    pub same: bool,
+}
+
 /// What the user chose of them; the other stays as it is on the keyboard.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -1179,6 +1197,11 @@ pub struct KeyboardInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub settings: Option<SettingsOffer>,
+    /// It is without them: a change was cut off, and what it held before is
+    /// kept here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub settings_cut: Option<SettingsCut>,
     /// Every feature of the registry: usable, or why not (catch.rs
     /// `feature_states`; the "reason" code).
     pub feature_states: Vec<FeatureState>,
@@ -1274,6 +1297,7 @@ impl KeyboardInfo {
             trial: None,
             ask: None,
             settings: SettingsOffer::of(m, k.mode),
+            settings_cut: None,
             feature_states: Vec::new(),
         }
     }

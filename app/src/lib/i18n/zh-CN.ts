@@ -2599,6 +2599,12 @@ export const zhCN: Partial<Messages> = {
   "kbset.waiting": "键盘上还保留着测试向导的设置。当只有这把键盘连接着数据线，并且厂商软件已关闭时，Keymotion 会自动把它改回去。如果没有改回，请拔下数据线再重新连接。",
   "kbset.stays.sleep": "在键盘固件更新之前，测试向导把自动休眠设为{min}，并且没能改回去。如果现在仍是这样，请选择你想要的时间。",
   "kbset.stays.response": "在键盘固件更新之前，测试向导把按键响应时间设为 {level}，并且没能改回去。如果现在仍是这样，请选择你想要的数值。",
+  "kbset.cut.title": "设置只写入了一半",
+  "kbset.cut.body": "Keymotion 更改键盘设置时数据线断开了，所以键盘上现在没有完整的设置。Keymotion 保留了原来的设置：{min}后休眠，按键响应 {level}。",
+  "kbset.cut.body.response": "Keymotion 更改键盘设置时数据线断开了，所以键盘上现在没有完整的设置。Keymotion 保留了原来的设置：按键响应 {level}。",
+  "kbset.cut.back": "恢复原来的设置",
+  "kbset.cut.other": "这可能是另一把同款键盘：它的按键、颜色或宏与当时不同。只有当时断开数据线的就是这把键盘，才继续。",
+  "kbset.cut.back.other": "就是这把，恢复原来的设置",
   "conn.row.macros": "宏",
   "data.section.keyboardSettings": "替换这台电脑上的记录；不会写入键盘。",
   // --- On the keyboard now (components/nowkeys)

@@ -639,6 +639,9 @@ let mockKeyboardSettings: KeyboardSettingsState = {
  *  it held before the guide's try. */
 let mockHeld: OwnSettings = { sleep: 5, responseLevel: 2 };
 let mockHeldBefore: OwnSettings | null = null;
+/** Browser preview only: `?cut`, a change of them was cut off; `?cut=other`:
+ *  maybe on another keyboard of the model. */
+let mockCut: string | null = new URLSearchParams(location.search).get("cut");
 
 /** As the backend offers them (dto.rs `SettingsOffer::read`). `?stays`: what
  *  it holds is what the guide left before a firmware update. */
@@ -676,6 +679,21 @@ export function tryKeyboardSettings(): Promise<void> {
       return;
     }
     return serial(() => invoke("try_keyboard_settings"));
+  });
+}
+
+/** A change of its own settings was cut off: put back what the keyboard held
+ *  before the one made `atMs` (flash write, read back). */
+export function putSettingsBack(atMs: number): Promise<void> {
+  return flashWrite(async () => {
+    if (import.meta.env.DEV && !inTauri) {
+      await mockDelay(500);
+      if (new URLSearchParams(location.search).has("failSettings")) throw new Error("the keyboard settings read back differs from what was written");
+      mockCut = null;
+      mockEmitKeyboards();
+      return;
+    }
+    return serial(() => invoke("put_settings_back", { atMs }));
   });
 }
 
@@ -2386,7 +2404,11 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     topKey: aa.topKey,
     topMedia: 0x33c,
     battery: flags.has("nofn") ? null : { percent: 100, readAtMs: Date.now() - 20_000 },
-    settings: own ? mockOffer() : undefined,
+    settings: own && mockCut === null ? mockOffer() : undefined,
+    settingsCut:
+      own && mockCut !== null
+        ? { atMs: Date.now() - 60_000, held: mockHeld, wireless: !new URLSearchParams(location.search).has("nosleep"), same: mockCut !== "other" }
+        : undefined,
     featureStates: [],
     geometry: (aa.ak980Body ? ak980Geometry : v2ProGeometry) as GeometryInfo,
   };

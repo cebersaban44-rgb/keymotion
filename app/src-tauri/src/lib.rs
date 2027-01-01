@@ -1673,6 +1673,17 @@ async fn write_held_settings(device: Device<'_>, choice: OwnChoice) -> Result<()
         .map_err(|e| e.to_string())?
 }
 
+/// A change of the keyboard's own settings was cut off: put back what it
+/// held before the one made `at_ms` (flash write, read back).
+#[tauri::command]
+async fn put_settings_back(device: Device<'_>, at_ms: u64) -> Result<(), String> {
+    tracing::debug!(at_ms, "ipc: put_settings_back");
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::PutSettingsBack { at_ms, reply }))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// The guide tries the keyboard's own settings (flash write): it puts aside
 /// what the keyboard holds, or what was last saved from here, and writes a value the user can tell. The
 /// device actor puts back what was there once the guide is done with them.
@@ -2958,6 +2969,7 @@ pub fn run() {
             write_keyboard_settings,
             write_held_settings,
             try_keyboard_settings,
+            put_settings_back,
             sim_radio,
             sim_action_press,
             sim_raw_reports,

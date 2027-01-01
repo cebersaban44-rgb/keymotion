@@ -3111,11 +3111,42 @@ fn an_options_write_cut_off_leaves_nothing_to_build_on() {
         assert!(k.read_options().is_err(), "{through}");
         assert_eq!(sim.state().sent(0x21).len(), 1, "{through}");
     }
-    // Cut off before its answer: it is through.
+    // Cut off before its answer: it is through, and nothing goes back.
     let sim = Sim::ak980();
     let mut k = ready(&sim);
     sim.state().faults.cut_options = Some(56);
     assert!(set(&mut k, SLOW).unwrap_err().needs_reopen());
     sim.state().gone = false;
     assert_eq!(ready(&sim).read_options().unwrap(), Options { sleep: 1, response: 5 });
+}
+
+#[test]
+fn what_a_cut_off_options_write_replaced_goes_back() {
+    for through in [0, 3, 28, 55, 56] {
+        let sim = Sim::ak980();
+        let before = sim.state().options;
+        let mut k = ready(&sim);
+        let change = k.plan_options(SLOW).unwrap().unwrap();
+        // Before anything went there is nothing to put back.
+        assert!(matches!(k.put_options_back(&change), Err(AaError::Blocked(_))), "{through}");
+        sim.state().faults.cut_options = Some(through);
+        k.write_options(&change).unwrap_err();
+        sim.state().gone = false;
+        let mut k = ready(&sim);
+        if through == 56 {
+            assert!(matches!(k.put_options_back(&change), Err(AaError::Blocked(_))), "it is through");
+            assert_eq!(sim.state().sent(0x21).len(), 1);
+            continue;
+        }
+        // The cable out once more, in the middle of that.
+        sim.state().faults.cut_options = Some(8);
+        assert!(k.put_options_back(&change).unwrap_err().needs_reopen(), "{through}");
+        sim.state().gone = false;
+        let mut k = ready(&sim);
+        k.put_options_back(&change).unwrap();
+        assert_eq!(sim.state().options, before, "{through}: to the byte");
+        assert!(k.is_sane());
+        assert!(k.put_options_back(&change).is_err(), "once");
+        set(&mut k, SLOW).unwrap();
+    }
 }

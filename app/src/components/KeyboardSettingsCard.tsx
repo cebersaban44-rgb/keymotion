@@ -22,13 +22,14 @@ import type { OwnSettings } from "../bindings/OwnSettings";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardSettings } from "../bindings/KeyboardSettings";
 import type { KeyboardSettingsState } from "../bindings/KeyboardSettingsState";
+import type { SettingsCut } from "../bindings/SettingsCut";
 import type { SleepTime } from "../bindings/SleepTime";
 import { aaStatusOf } from "../lib/aa";
 import { openGuide, useGuide } from "../lib/aaGuide";
 import { inlineError, type InlineError } from "../lib/errors";
 import { featureReason, featureState } from "../lib/features";
 import { useAgo, useT, type MessageKey } from "../lib/i18n";
-import { getKeyboardSettings, writeHeldSettings, writeKeyboardSettings } from "../lib/ipc";
+import { getKeyboardSettings, putSettingsBack, writeHeldSettings, writeKeyboardSettings } from "../lib/ipc";
 import { isAk980 } from "../lib/panel";
 import { noteFeatureOff } from "../lib/usage";
 import { InfoBar, Row, Segmented, Toggle } from "./controls";
@@ -57,6 +58,43 @@ const LOCKS: { key: "lockWindowsKey" | "lockAltF4" | "lockAltTab"; title: Messag
 ];
 
 type Save = { kind: "idle" | "busy" | "ok" } | { kind: "error"; error: InlineError };
+
+/** A change of the keyboard's own settings was cut off: one step puts back
+ *  what it held before. Where it may be another keyboard of the model, the
+ *  button says what it takes for granted. */
+export function SettingsCutOff({ cut }: { cut: SettingsCut }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<InlineError | null>(null);
+  const back = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await putSettingsBack(cut.atMs);
+    } catch (e) {
+      setError(inlineError(e, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const held = { min: sleepText(t, cut.held.sleep), level: cut.held.responseLevel };
+  return (
+    <InfoBar
+      tone="warn"
+      title={t("kbset.cut.title")}
+      data="kbset-cut"
+      actions={
+        <button type="button" className="btn-secondary" disabled={busy} onClick={() => void back()} data-kbset-cut-back={cut.same ? "same" : "other"}>
+          {t(busy ? "kbset.saving" : cut.same ? "kbset.cut.back" : "kbset.cut.back.other")}
+        </button>
+      }
+    >
+      {t(cut.wireless ? "kbset.cut.body" : "kbset.cut.body.response", held)}
+      {!cut.same && ` ${t("kbset.cut.other")}`}
+      {error && <ErrorText className="mt-1 text-danger" error={error} />}
+    </InfoBar>
+  );
+}
 
 /** The card, on a keyboard whose settings page Keymotion knows. Off the
  *  cable it shows what was saved, and how to change it. */
@@ -92,6 +130,19 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
     if (locked) noteFeatureOff("keyboard.settings", "untested");
   }, [locked]);
 
+  if (kb.settingsCut) {
+    return (
+      <section className="flex flex-col" data-keyboard-settings="cut">
+        <h2 className="section-title">
+          <span className="flex items-center gap-2">
+            <Keyboard size={16} strokeWidth={1.6} aria-hidden />
+            {t("kbset.title")}
+          </span>
+        </h2>
+        <SettingsCutOff cut={kb.settingsCut} />
+      </section>
+    );
+  }
   // Nothing to set: its maker's program has none of it, or (a keyboard that
   // says what it holds) it wasn't read, or holds something not known here.
   if ((!state.ok && state.reason === "capability") || !kb.settings) return null;

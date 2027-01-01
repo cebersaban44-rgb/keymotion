@@ -25,6 +25,11 @@
 //! §F.1). [`super::guard`] checks both sides: the packet
 //! ([`super::guard::guard`]) and what changes
 //! ([`super::guard::guard_options`]).
+//!
+//! A keyboard that loses power in the middle of a write is left with the
+//! page erased, or with only the first words of the block on it
+//! ([`Change::cut_off`]). What it held before can go back over that, and
+//! over nothing else ([`super::guard::guard_options_back`]).
 
 use super::guard::Blocked;
 
@@ -103,6 +108,36 @@ pub struct Change {
     pub new: [u8; LEN],
 }
 
+/// Flash is programmed in words of four bytes.
+const WORD: usize = 4;
+
+impl Change {
+    /// Of two blocks as they were kept; `None` when they are not of the
+    /// block's length.
+    pub fn kept(old: &[u8], new: &[u8]) -> Option<Self> {
+        Some(Self { old: old.try_into().ok()?, new: new.try_into().ok()? })
+    }
+
+    /// Whether `block` is what this write, or putting `old` back after it,
+    /// leaves behind when it is cut off once the page was erased. A whole
+    /// block is not, whatever it holds.
+    pub fn cut_off(&self, block: &[u8]) -> bool {
+        check(block).is_err() && [&self.new, &self.old].into_iter().any(|sent| left_by(sent, block))
+    }
+}
+
+/// What writing `sent` leaves when it is cut off: its words from the start,
+/// one that may be half programmed (bits are only ever cleared), and erased
+/// flash after that. All of it erased is the same, cut off sooner.
+fn left_by(sent: &[u8; LEN], block: &[u8]) -> bool {
+    if block.len() != LEN {
+        return false;
+    }
+    let mut words = block.chunks(WORD).zip(sent.chunks(WORD)).skip_while(|(now, sent)| now == sent);
+    let half = |(now, sent): (&[u8], &[u8])| now.iter().zip(sent).all(|(now, sent)| now & sent == *sent);
+    words.next().is_some_and(half) && words.all(|(now, _)| now.iter().all(|&b| b == 0xFF))
+}
+
 /// A block as the maker's driver writes it on a keyboard like its owners':
 /// the whole of it, the sleep time, key response and report rate in their
 /// ranges, and nothing in any other byte.
@@ -142,6 +177,37 @@ mod tests {
             assert_eq!(Pick { sleep: Some(5), response: None }.change(&block), Ok(None), "nothing to write");
             assert_eq!(Pick::default().change(&block), Ok(None));
         }
+    }
+
+    #[test]
+    fn what_a_write_leaves_when_it_is_cut_off() {
+        let mut old = [0u8; LEN];
+        old[3..6].copy_from_slice(&[5, 2, 6]);
+        let change = Pick { sleep: Some(1), response: None }.change(&old).unwrap().unwrap();
+        for sent in [change.new, change.old] {
+            for through in 0..LEN {
+                let mut cut = [0xFF; LEN];
+                cut[..through].copy_from_slice(&sent[..through]);
+                assert!(change.cut_off(&cut), "after {through} bytes");
+                assert!(Options::decode(&cut).is_err(), "after {through} bytes: not taken for a whole one");
+            }
+        }
+        // A word with only some of its bits cleared yet.
+        let mut cut = [0xFF; LEN];
+        cut[..4].copy_from_slice(&[0, 0, 0x3F, 0x03]);
+        assert!(change.cut_off(&cut));
+        cut[3] = 0x02;
+        assert!(!change.cut_off(&cut), "a bit both blocks have is gone");
+        // Before it began, after it was through, and any other whole block.
+        let mut other = old;
+        other[3] = 30;
+        assert!(!change.cut_off(&change.old) && !change.cut_off(&change.new) && !change.cut_off(&other));
+        // Something after the erased part, or another length.
+        let mut odd = [0xFF; LEN];
+        odd[55] = 0;
+        assert!(!change.cut_off(&odd) && !change.cut_off(&[0xFF; 8]) && !change.cut_off(&[]));
+        assert_eq!(Change::kept(&change.old, &change.new), Some(change));
+        assert_eq!(Change::kept(&change.old, &change.new[..8]), None);
     }
 
     #[test]

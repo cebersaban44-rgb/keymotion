@@ -1605,9 +1605,27 @@ impl<P: OutputPort> AaKeyboard<P> {
         if fresh != change.old {
             return Err(AaError::Unsupported("its own settings were changed meanwhile, so nothing was written"));
         }
-        self.write_block(cmd::SET_OPTIONS, &change.new)?;
+        self.put_options(&change.new, resets)
+    }
+
+    /// Put back what the keyboard held before `change`, a write that was cut
+    /// off: over what such a write leaves and over nothing else. **Writes
+    /// flash.**
+    pub fn put_options_back(&mut self, change: &OptionsChange) -> Result<()> {
+        self.ensure_writable()?;
+        self.ensure_options()?;
+        self.ready_for_options()?;
+        let resets = self.watch.resets;
+        let now = self.fresh_options()?;
+        guard::guard_options_back(&now, change)?;
+        self.put_options(&change.old, resets)
+    }
+
+    /// Write the block and read it back whole.
+    fn put_options(&mut self, block: &[u8; options::LEN], resets: u64) -> Result<()> {
+        self.write_block(cmd::SET_OPTIONS, block)?;
         let back = self.read_back(cmd::OPTIONS, options::LEN, "keyboard settings")?;
-        let landed = back == change.new;
+        let landed = back == block;
         self.patch_snapshot(|s| s.options = Hex(back));
         if !landed {
             return Err(self.readback_failed("keyboard settings"));

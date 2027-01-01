@@ -2667,6 +2667,12 @@ export const en = {
   "kbset.waiting": "Your keyboard still has the test guide's setting. Keymotion takes it back by itself once only this keyboard is on a cable and the maker's program is closed. If it stays, unplug the cable and connect it again.",
   "kbset.stays.sleep": "Before the keyboard's firmware changed, the test guide had set the sleep time to {min} and couldn't change it back. If it is still so, choose the one you want.",
   "kbset.stays.response": "Before the keyboard's firmware changed, the test guide had set the key response time to {level} and couldn't change it back. If it is still so, choose the one you want.",
+  "kbset.cut.title": "The settings were cut off halfway",
+  "kbset.cut.body": "The cable came out while Keymotion was changing the keyboard's settings, so the keyboard doesn't have whole ones now. Keymotion kept the ones it had: sleep after {min}, key response {level}.",
+  "kbset.cut.body.response": "The cable came out while Keymotion was changing the keyboard's settings, so the keyboard doesn't have whole ones now. Keymotion kept the ones it had: key response {level}.",
+  "kbset.cut.back": "Put the old ones back",
+  "kbset.cut.other": "This may be another keyboard of the same model: its keys, colors or macros are different from then. Go on only if it is the one the cable came out of.",
+  "kbset.cut.back.other": "This is the one, put the old ones back",
   "conn.row.macros": "Macros",
   "data.section.keyboardSettings": "Replaces this computer's record; nothing is written to the keyboard.",
   // --- On the keyboard now (components/nowkeys)

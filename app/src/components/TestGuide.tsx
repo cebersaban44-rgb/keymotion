@@ -60,7 +60,7 @@ import { sendUnknownDetails } from "./CatchCards";
 import { ChooseButton, chooseLine } from "./ChooseKeyboard";
 import { ErrorText } from "./ErrorText";
 import { useFamilyDetails } from "./FamilyNote";
-import { sleepText } from "./KeyboardSettingsCard";
+import { SettingsCutOff, sleepText } from "./KeyboardSettingsCard";
 import {
   FAILED_HOW,
   GUIDE_CHECK,
@@ -646,6 +646,14 @@ function SettingsStep({ answered }: { answered: boolean }) {
       {t("kbset.waiting")}
     </p>
   );
+  // A change was cut off: that comes first.
+  if (kb?.connection === "usb" && kb.settingsCut) {
+    return (
+      <div className="mt-2.5" data-guide-settings="cut">
+        <SettingsCutOff cut={kb.settingsCut} />
+      </div>
+    );
+  }
   // Written, and nothing put back yet: what to look for.
   if (tried && (!onCable || state === "set" || state === "waiting")) {
     const response = tried.read ? "guide.s.response.body" : "guide.s.response.confirmed";
