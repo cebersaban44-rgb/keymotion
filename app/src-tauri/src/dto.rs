@@ -1150,8 +1150,11 @@ pub struct KeyboardRestoreResult {
     /// mode), so the record is not either.
     pub effect: Option<EffectRequest>,
     /// The backup's effect, left out because this keyboard doesn't have it
-    /// (an earlier version offered it).
+    /// (an earlier version offered it, or nobody knows it).
     pub effect_left: Option<u8>,
+    /// The light went back as off: the backup says it with a number that is
+    /// no effect of this keyboard.
+    pub effect_off: bool,
 }
 
 impl From<kb_core::spark::Restored> for KeyboardRestoreResult {
@@ -1171,6 +1174,7 @@ impl From<kb_core::spark::Restored> for KeyboardRestoreResult {
                 .collect(),
             effect: None,
             effect_left: None,
+            effect_off: false,
         }
     }
 }
@@ -1194,6 +1198,7 @@ impl From<kb_core::aa::RestoreReport> for KeyboardRestoreResult {
                 .collect(),
             effect: None,
             effect_left: r.effect_left,
+            effect_off: r.effect_off,
         }
     }
 }
@@ -1323,6 +1328,12 @@ pub struct KeyboardInfo {
     pub effect_now: Option<EffectRequest>,
     /// It says by itself when another light is chosen with its own keys.
     pub tells_light: bool,
+    /// Lights that come by themselves, where each of them costs writes
+    /// (alert_lights.rs). Left out where they cost nothing
+    /// (`KeyboardFacts.briefLights`) or can't come.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub alert_lights: Option<AlertLightsInfo>,
     pub vendor: String,
     pub layout: String,
     pub key_count: u16,
@@ -1485,6 +1496,7 @@ impl KeyboardInfo {
             own_colors: own.as_ref().and_then(|own| own.colors.clone()),
             effect_now: None,
             tells_light: own.is_some_and(|own| own.tells),
+            alert_lights: None,
             more_effects: k.mode.more_effects.clone(),
             vendor: m.vendor.clone(),
             layout: m.layout.clone(),
@@ -1914,6 +1926,39 @@ pub enum WindowsPage {
     Notifications,
 }
 
+/// How the window says what an agent's light is about ("On the keyboard
+/// now"), for the notification that comes instead (alert_lights.rs). `line` has
+/// the places `{agent}` and `{what}`; `some` is an agent without a name.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AgentWords {
+    pub line: String,
+    pub some: String,
+    pub cli: String,
+    pub done: String,
+    pub attention: String,
+    pub error: String,
+    pub busy: String,
+    pub info: String,
+}
+
+impl Default for AgentWords {
+    fn default() -> Self {
+        let s = str::to_string;
+        Self {
+            line: s("{agent}: {what}"),
+            some: s("AI agent"),
+            cli: s("Command line"),
+            done: s("it finished its work"),
+            attention: s("it is waiting for your approval"),
+            error: s("it stopped with an error"),
+            busy: s("it is working"),
+            info: s("it has something to tell you"),
+        }
+    }
+}
+
 /// The tray menu's words and the background notice, in the UI language.
 /// Templates keep their `{name}` places and plural forms
 /// (`{n, plural, one {…} other {…}}`); the backend fills them in (i18n.rs).
@@ -1967,6 +2012,17 @@ pub struct TrayTexts {
     pub quit: String,
     pub hidden_title: String,
     pub hidden_body: String,
+    /// Today's lights that come by themselves are used up, and the agents'
+    /// part of them: said with the first notification that comes instead.
+    #[serde(default)]
+    pub alerts_full: String,
+    #[serde(default)]
+    pub alerts_full_agents: String,
+    /// Such a notification's title, for a meeting without a name.
+    #[serde(default)]
+    pub alert_meeting: String,
+    #[serde(default)]
+    pub agent_words: AgentWords,
     /// The menu's first line while a new version waits. `{version}`.
     pub update_available: String,
     /// The same once it is downloaded, to install it now. `{version}`.
@@ -2142,6 +2198,10 @@ impl Default for TrayTexts {
             quit: s("Quit"),
             hidden_title: s("Still running"),
             hidden_body: s("To open it again, click the Keymotion icon next to the clock."),
+            alerts_full: s("Today's alert lights are used up. Until midnight, alerts come as notifications."),
+            alerts_full_agents: s("Today's agent lights are used up. Until midnight, agents' news comes as notifications."),
+            alert_meeting: s("A meeting is about to start"),
+            agent_words: AgentWords::default(),
             update_available: s("Update available: Keymotion {version}"),
             update_ready: s("Install now: Keymotion {version}"),
             update_tooltip: s("update available"),
@@ -2239,6 +2299,40 @@ impl From<kb_protocol::sonix::Motion> for EffectMotion {
             M::Diagonal => Self::Diagonal,
         }
     }
+}
+
+/// How it stands with the lights that come by themselves (a reminder's, a
+/// meeting's, an agent's) on a keyboard where each of them costs writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum AlertLightsState {
+    /// Its owner hasn't seen a live light work in the guide yet.
+    Locked,
+    /// Its keys are painted one by one: each such light would save all their
+    /// colours anew.
+    Painted,
+    /// Keymotion holds them back for this model (remote.rs).
+    Paused,
+    Off,
+    On,
+    /// Today's are used up.
+    Full,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AlertLightsInfo {
+    pub state: AlertLightsState,
+    /// How many came today.
+    pub used: u32,
+    /// How many may come in a day; `null`: as many as there are.
+    pub limit: Option<u32>,
+    /// Of them, how many for agents.
+    pub agents: Option<u32>,
+    /// One that comes now lights the keys.
+    pub shows: bool,
 }
 
 /// What colours one of a keyboard's own effects takes.

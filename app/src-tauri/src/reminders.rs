@@ -21,8 +21,8 @@
 
 use crate::device::{DeviceHandle, LightLayer, LiveFrame, Request};
 use crate::dto::{
-    CardSkip, CardSkipReason, Connection, Reminder, ReminderCard, ReminderInfo, ReminderSettings, ReminderState,
-    ReminderWhen,
+    AlertLightsInfo, AlertLightsState, CardSkip, CardSkipReason, Connection, Reminder, ReminderCard, ReminderInfo,
+    ReminderSettings, ReminderState, ReminderWhen,
 };
 use crate::live::{now_ms, LiveHandle};
 use crate::notify;
@@ -38,7 +38,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 /// Why a reminder's card cannot go on the screen now, `None` if it can.
 /// Away from the USB cable the upload would fail and be dropped when the
@@ -590,7 +590,10 @@ impl RemindersHandle {
         if std::mem::take(&mut inner.tried) {
             let _ = device.send(Request::LightAbout(LightLayer::Nudges, None));
         }
-        let notify = s.notify || map.is_none();
+        // Once today's lights are used up, too: who turned alert lights on was
+        // told so (alert_lights.rs). Anything else leaves the setting alone.
+        let full = no_light_left(device);
+        let notify = s.notify || map.is_none() || full;
         for (r, t) in &fired {
             tracing::info!(id = %r.id, card = r.card, sound = r.sound, notify, late_s = ((now - t) / 1000.0).round(), "reminder went off");
             inner.wave = Some((r.color, now));
@@ -599,7 +602,7 @@ impl RemindersHandle {
                 play_sound();
             }
             if notify {
-                self.notify(r);
+                self.notify(r, full);
             }
         }
         if let Some((r, t)) = fired.iter().rev().find(|(r, _)| r.card) {
@@ -672,10 +675,21 @@ impl RemindersHandle {
     }
 
     /// A Windows notification with the reminder's title and note, off this
-    /// thread (the first one can take a moment).
-    fn notify(&self, r: &Reminder) {
-        let (app_id, title, note, id) = (self.app_id.clone(), r.title.clone(), r.note.clone(), r.id.clone());
+    /// thread (the first one can take a moment). `full`: its light didn't
+    /// come, for today's are used up; the first of the day says so.
+    fn notify(&self, r: &Reminder, full: bool) {
+        let (app_id, title, mut note, id) = (self.app_id.clone(), r.title.clone(), r.note.clone(), r.id.clone());
+        let app = self.app.clone();
         let spawned = std::thread::Builder::new().name("reminder-notification".into()).spawn(move || {
+            if full {
+                let device = app.try_state::<Arc<DeviceHandle>>();
+                let first = device.and_then(|d| d.call(Request::AlertsFull).ok()).unwrap_or(false);
+                let texts = app.try_state::<Arc<crate::tray::Background>>().map(|b| b.texts()).unwrap_or_default();
+                if first {
+                    note =
+                        [note, texts.alerts_full].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
+                }
+            }
             if let Err(e) = notify::show(&app_id, &title, &note) {
                 tracing::warn!(%id, "reminder notification not shown: {e}");
             }
@@ -701,10 +715,38 @@ impl RemindersHandle {
     }
 }
 
+/// On the keyboard on the cable, lights that come by themselves are turned on
+/// and today's are used up.
+fn no_light_left(device: &DeviceHandle) -> bool {
+    let Ok(snap) = device.snapshot.lock() else { return false };
+    let here = snap.keyboards.iter().find(|k| k.connection == Connection::Usb && k.has_command_channel);
+    here.and_then(|k| k.alert_lights.as_ref()).is_some_and(used_up)
+}
+
+fn used_up(a: &AlertLightsInfo) -> bool {
+    // Over a light that is on it shows all the same.
+    a.state == AlertLightsState::Full && !a.shows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use jiff::civil::date;
+
+    /// A notification comes against the setting only once the day's lights are
+    /// used up: not with them off, over painted keys, or where there are none.
+    #[test]
+    fn only_the_days_limit_overrides_the_notification_setting() {
+        use AlertLightsState::{Full, Locked, Off, On, Painted, Paused};
+        let info = |state, shows| AlertLightsInfo { state, used: 20, limit: Some(20), agents: Some(10), shows };
+        for state in [Locked, Painted, Paused, Off, On] {
+            for shows in [false, true] {
+                assert!(!used_up(&info(state, shows)), "{state:?}");
+            }
+        }
+        assert!(used_up(&info(Full, false)));
+        assert!(!used_up(&info(Full, true)), "over a light that is on");
+    }
 
     fn ist() -> TimeZone {
         TimeZone::fixed(jiff::tz::offset(3))

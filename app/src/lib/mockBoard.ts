@@ -7,6 +7,8 @@
 // built app.
 
 import familyFacts from "../bindings/family-facts.json" with { type: "json" };
+import type { AlertLightsInfo } from "../bindings/AlertLightsInfo";
+import type { AlertLightsState } from "../bindings/AlertLightsState";
 import type { AaReadBack } from "../bindings/AaReadBack";
 import type { Feature } from "../bindings/Feature";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
@@ -347,6 +349,23 @@ const RECORD_SUFFIX: Record<KeyboardProtocol, string> = {
   sparklink: ".spark",
 };
 
+/** Lights that come by themselves, where they cost writes (the backend's
+ *  alert_lights.rs). `&alerts=`: how it stands with them, `off` without it;
+ *  `free`: on, without a daily limit. `&alertsUsed=`: how many came today. */
+let alertsNow: { state: AlertLightsState | "free"; used: number } | null = null;
+
+export function setMockAlertLights(on: boolean) {
+  alertsNow = { used: 0, ...alertsNow, state: on ? "on" : "off" };
+}
+
+function alertLights(limit: number): AlertLightsInfo {
+  const q = new URLSearchParams(location.search);
+  alertsNow ??= { state: (q.get("alerts") ?? "off") as AlertLightsState | "free", used: Number(q.get("alertsUsed") ?? 6) };
+  const { state, used } = alertsNow;
+  if (state === "free") return { state: "on", used: 0, limit: null, agents: null, shows: true };
+  return { state, used: state === "full" ? limit : used, limit, agents: limit / 2, shows: state === "on" };
+}
+
 /** What differs for a keyboard whose effects are its own (pages.rs
  *  `own_effects`, driver.rs `family::limits`), once it has told them. */
 function told(b: MockBoard, kb: KeyboardInfo, readBack: AaReadBack): Partial<KeyboardInfo> {
@@ -367,6 +386,7 @@ function told(b: MockBoard, kb: KeyboardInfo, readBack: AaReadBack): Partial<Key
       effects: ownEffects.map((e) => e.mode),
       // `&fn=207`: that one was chosen on the keyboard since.
       tellsLight: b.id === "ajazz-ak820-max",
+      alertLights: b.oneColor ? undefined : alertLights(b.id === "ajazz-ak820-max" ? 20 : 10),
       effectNow: fnLight(ownEffects),
       limits: { ...limits, brightness: level, speed: level, macroBudget: b.oneColor ? "unknown" : "each", keyActions },
       batteryOverUsb: !b.oneColor,

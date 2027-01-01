@@ -32,7 +32,8 @@ const ASK_FIRST: [&str; 45] = [
 
 /// The wording of the question and the card. Below 2: 1.4.0's, "which
 /// features are used and which errors come up". 2 (1.4.3): also updates,
-/// notifications and how the app runs. Raise it with the words in the UI
+/// notifications, whether a keyboard answers as expected and how the app
+/// runs. Raise it with the words in the UI
 /// (`usage.ask.body1`, `usage.card.body`) and say in `tally.rs` what the
 /// earlier ones don't cover.
 pub const WORDING: u32 = 2;

@@ -25,6 +25,8 @@ import type { OwnSettings } from "../bindings/OwnSettings";
 import type { EffectInfo } from "../bindings/EffectInfo";
 import type { EffectRequest } from "../bindings/EffectRequest";
 import type { LedColor } from "../bindings/LedColor";
+import type { LightSeen } from "../bindings/LightSeen";
+import type { LightTrial } from "../bindings/LightTrial";
 import type { MirrorHint } from "../bindings/MirrorHint";
 import type { ClockStatus } from "../bindings/ClockStatus";
 import type { Calibration } from "../bindings/Calibration";
@@ -1333,6 +1335,25 @@ export async function guideStop(key: string): Promise<GuideAnswer> {
   return invoke<GuideAnswer>("guide_stop", { key });
 }
 
+/** What the owner of the keyboard `key` saw in one of the guide's two looks at
+ *  a live light (`live-alone`: `returns`, `live-unplug`: `kept`); the light
+ *  from before goes back. `not-now`: that look wasn't had. */
+export async function guideLightAnswer(key: string, trial: LightTrial, answer: LightSeen): Promise<GuideAnswer> {
+  if (import.meta.env.DEV && !inTauri) return (await import("./mockGuide")).lightAnswer(trial, answer);
+  return invoke<GuideAnswer>("guide_light_answer", { key, trial, answer });
+}
+
+/** Reminder, calendar and agent lights come on by themselves, where they cost
+ *  writes (`KeyboardInfo.alertLights`). */
+export async function setAlertLights(on: boolean): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) {
+    (await import("./mockBoard")).setMockAlertLights(on);
+    for (const cb of mockKeyboardListeners) cb(mockKeyboards());
+    return;
+  }
+  return invoke<void>("set_alert_lights", { on });
+}
+
 /** The lights the owner of the keyboard `key` may have, to pick from. */
 export async function guideLights(key: string): Promise<EffectRequest[]> {
   if (import.meta.env.DEV && !inTauri) return (await import("./mockGuide")).lights();
@@ -2314,7 +2335,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
       }
       if (f.writes.length === 0) return null;
       if (kb.connection === "dongle" && kb.link !== "answering") return "no-response";
-      if (readOnly) return "no-response";
+      if (readOnly) return readOnly.kind === "not-sane" && readOnly.readFailed ? "no-response" : "error";
       const steps = f.guideStep ? [f.guideStep] : f.via.map((v) => FEATURES.find((x) => x.id === v)?.guideStep).filter((x): x is UnlockStep => !!x);
       const locked = f.guideStep ? !open(f.guideStep) : !steps.some(open);
       return locked ? "untested" : null;

@@ -39,7 +39,7 @@ use kb_protocol::sonix::keymap::{KeyAction, Layer};
 use kb_protocol::sonix::macros::MacroStep;
 use kb_protocol::sonix::screen::ScreenAnimation;
 use kb_protocol::sonix::{ClockTime, EffectSettings, Rgb};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::fmt;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -402,6 +402,12 @@ impl AaDriver {
             }
             Ok(snap) => {
                 self.reset_reads = 0;
+                if self.kb.fn_factory_blank() {
+                    let before = self.fn_before(&snap);
+                    self.kb.set_fn_before(before);
+                    let closed = self.kb.lacks(Section::FnLayer);
+                    tracing::info!(closed, "the keyboard says nothing of its Fn layer's factory functions");
+                }
                 let sane = self.kb.is_sane();
                 self.read = Read::Done { sane };
                 self.forget_landed_options(&snap);
@@ -518,12 +524,57 @@ impl AaDriver {
         }
     }
 
+    /// Which parts of its answers ([`kb_core::aa::PARTS`]) keep it read-only.
+    /// None when the read didn't finish: then it didn't answer.
+    pub fn odd_parts(&self) -> BTreeSet<&'static str> {
+        let odd = self.kb.snapshot().filter(|_| matches!(self.read, Read::Done { sane: false }));
+        odd.map(|s| kb_core::aa::check_reasons(s, self.target.usb))
+            .unwrap_or_default()
+            .iter()
+            .map(|r| r.part())
+            .collect()
+    }
+
     fn writable(&mut self) -> Result<(), Error> {
         self.reread_if_stale(false, || None);
         self.reopen_needed()?;
         match self.read_only() {
             Some(r) => Err(Error::Refused(r.to_string())),
             None => Ok(()),
+        }
+    }
+
+    /// What the Fn layer held before Keymotion first wrote to it, for a
+    /// keyboard that says nothing of its factory state. Keymotion never wrote
+    /// to the layer (its record has no time): what the first backup of this
+    /// firmware holds, or the keyboard now. It did: only a backup from before
+    /// its very first connection will do, whatever firmware that was on.
+    /// Since then the layer holds keys the user set, and a first backup is
+    /// made for each firmware. `None` without one: the layer is left alone.
+    ///
+    /// Not seen from here: keys set with Keymotion on another computer.
+    fn fn_before(&self, snap: &AaSnapshot) -> Option<Vec<u8>> {
+        let Some(data) = self.target.data_dir.as_deref() else {
+            // Nothing is written without one ([`Self::ensure_backup`]).
+            return Some(snap.fn_keymap.0.clone());
+        };
+        let dir = backups::dir(data);
+        let records = crate::settings::load_keymaps(data);
+        let written = records.models.get(&self.target.record_id).and_then(|k| k.fn_layer.written_ms);
+        let first = match written {
+            Some(ms) => backups::first_before(&dir, self.target.usb, ms),
+            None => backups::first_of(&dir, self.target.usb),
+        };
+        match first {
+            None if written.is_some() => None,
+            None => Some(snap.fn_keymap.0.clone()),
+            Some(file) => match backups::load(&dir, &file) {
+                Ok(b) => Some(b.snapshot.fn_keymap.0),
+                Err(e) => {
+                    tracing::warn!(%file, "the first backup's Fn layer not read: {e}");
+                    None
+                }
+            },
         }
     }
 
@@ -816,22 +867,11 @@ impl AaDriver {
                 layout.keys().iter().map(|k| (k.led, aa_keymap::entry(layout.factory_base(), k.aa))).collect()
             }
             Layer::Fn => {
-                let table = match self.kb.snapshot().map(|s| s.default_fn.0.clone()) {
-                    Some(t) if t.len() == aa_keymap::LEN => t,
-                    _ => {
-                        let read = self.kb.read_default_fn()?;
-                        let mut t = vec![0u8; aa_keymap::LEN];
-                        for (led, b) in read {
-                            if let (Some(aa), Ok(e)) = (layout.aa(led), b.bytes()) {
-                                aa_keymap::set_entry(&mut t, aa, e);
-                            }
-                        }
-                        t
-                    }
-                };
+                let table = self.kb.factory_table(Layer::Fn)?;
                 layout.keys().iter().map(|k| (k.led, aa_keymap::entry(&table, k.aa))).collect()
             }
         };
+        let stands_in = layer == Layer::Fn && self.kb.fn_factory_blank();
         let fn_led = layout.fn_slot().and_then(|s| layout.led(s));
         let mut changes = Vec::new();
         let mut kept = 0;
@@ -841,9 +881,14 @@ impl AaDriver {
             }
             let (Ok(now), Some(f)) = (now.bytes(), factory.get(&led).copied()) else { continue };
             let want = map.get(&led).copied().unwrap_or(KeyAction::Default);
-            let view = slot_view(now, f);
+            let view = slot_view(now, f, stands_in);
             let same = match (&view, want) {
                 (SlotView::Default, KeyAction::Default) => true,
+                // As the page shows zeros on such a keyboard: left as they are.
+                (SlotView::Action(KeyAction::Disabled), KeyAction::Disabled) => true,
+                // A default is written as zeros, which such a key holds: it
+                // still gets its function back by name.
+                (SlotView::Action(_), KeyAction::Default) => false,
                 (SlotView::Action(_), w) => aa_keymap::encode(w).ok() == Some(now),
                 _ => false,
             };
@@ -947,7 +992,7 @@ impl AaDriver {
     pub fn keys_source(&self) -> Option<String> {
         // Nothing of a closed Fn layer is in the records, so a read that has
         // it is another source, whatever the layer holds.
-        self.kb.snapshot().map(|s| match s.lacks(Section::FnLayer) {
+        self.kb.snapshot().map(|s| match self.kb.lacks(Section::FnLayer) {
             true => source(&[&s.keymap.0]),
             false => source(&[&s.keymap.0, &s.fn_keymap.0]),
         })
@@ -975,14 +1020,14 @@ impl AaDriver {
         if s.keymap.0.len() != aa_keymap::LEN {
             return None;
         }
-        let layer = |table: &[u8], factory: &[u8]| {
+        let layer = |table: &[u8], factory: &[u8], stands_in: bool| {
             let mut out = LayerContents::default();
             for k in layout.keys() {
                 if layout.is_protected(k.aa) {
                     continue;
                 }
                 let (now, f) = (aa_keymap::entry(table, k.aa), aa_keymap::entry(factory, k.aa));
-                match slot_view(now, f) {
+                match slot_view(now, f, stands_in) {
                     // Erased: the next save gives it its factory entry back,
                     // so the records see that.
                     SlotView::Erased if aa_keymap::is_func(f) => out.builtin.push(k.led),
@@ -1012,12 +1057,12 @@ impl AaDriver {
             .collect();
         let (keys_source, macros_source) = (self.keys_source()?, self.macros_source()?);
         Some(AaContents {
-            base: layer(&s.keymap.0, layout.factory_base()),
+            base: layer(&s.keymap.0, layout.factory_base(), false),
             // Without its factory state nothing tells a key's own function
             // from one set by the user: the records hold nothing of it.
-            fn_layer: match s.lacks(Section::FnLayer) {
-                true => LayerContents::default(),
-                false => layer(&s.fn_keymap.0, &s.default_fn.0),
+            fn_layer: match self.kb.factory_fn().filter(|_| !self.kb.lacks(Section::FnLayer)) {
+                Some(factory) => layer(&s.fn_keymap.0, factory, self.kb.fn_factory_blank()),
+                None => LayerContents::default(),
             },
             macros,
             fingerprint: format!("{keys_source}:{macros_source}"),
@@ -1601,9 +1646,21 @@ enum SlotView {
     Erased,
 }
 
-fn slot_view(now: [u8; 4], factory: [u8; 4]) -> SlotView {
+/// `stands_in`: `factory` is what an old backup holds, as the keyboard says
+/// nothing ([`AaKeyboard::set_fn_before`]). Zeros are no factory function
+/// there: 1.4.2 wrote them when a layer was reset, and what such a keyboard
+/// makes of them nobody knows. Shown as a key that does nothing, so that it
+/// can be set back; where a firmware function was, nothing brings it back.
+fn slot_view(now: [u8; 4], factory: [u8; 4], stands_in: bool) -> SlotView {
     if now == aa_keymap::ERASED {
         return SlotView::Erased;
+    }
+    if stands_in && now == [0; 4] && now != factory {
+        return match aa_keymap::decode(factory) {
+            _ if aa_keymap::is_func(factory) => SlotView::Builtin,
+            Binding::Action(_) => SlotView::Action(KeyAction::Disabled),
+            _ => SlotView::Fixed,
+        };
     }
     // A firmware that keeps zeros in a table means the factory function.
     let now = if now == [0; 4] { factory } else { now };
@@ -1831,6 +1888,10 @@ pub mod backups {
 
     pub fn first_of(dir: &Path, usb: UsbIdentity) -> Option<String> {
         all::first_of::<AaSnapshot>(dir, usb, "")
+    }
+
+    pub fn first_before(dir: &Path, usb: UsbIdentity, written_ms: u64) -> Option<String> {
+        all::first_before::<AaSnapshot>(dir, usb, "", written_ms)
     }
 
     pub fn newest_of(dir: &Path, usb: UsbIdentity) -> Option<KeyboardBackup> {

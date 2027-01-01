@@ -267,6 +267,7 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
             no_effects: effects_of(&b.no_effects, vid, pid),
             more_effects: effects_of(&b.more_effects, vid, pid),
             effects_known: true,
+            per_key_reads: None,
             verified: false,
             verified_firmware: Vec::new(),
             verified_features: Vec::new(),

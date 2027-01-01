@@ -66,7 +66,7 @@ import type { Prepared } from "../lib/screenImport";
 import { useActiveKeyboard, useApp } from "../lib/store";
 import { CardSample, FramePlayer, Hint } from "./screen/common";
 import { BriefLightsNote } from "../components/BriefLightsNote";
-import { briefLights } from "../lib/differences";
+import { briefLights, showsNowhere } from "../lib/differences";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
 import { CoveredNote } from "../components/nowkeys/PageNotes";
 
@@ -228,7 +228,10 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
               options={STAY_CHOICES.map((m) => ({ value: String(m), label: `${m} ${t("sc.live.m")}` }))}
             />
           </div>
-          <SettingRow title={t("reminder.notify")} body={t("reminder.notify.body")}>
+          <SettingRow
+            title={t("reminder.notify")}
+            body={kb.alertLights && ["on", "full"].includes(kb.alertLights.state) && kb.alertLights.limit !== null ? `${t("reminder.notify.body")} ${t("reminder.notify.limit")}` : t("reminder.notify.body")}
+          >
             <Toggle checked={s.settings.notify} onChange={(notify) => set({ notify })} label={t("reminder.notify")} />
           </SettingRow>
           <SettingRow title={t("reminder.screen")} body={t("reminder.screen.body")}>
@@ -248,6 +251,27 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
 export function when(ms: number, t: (k: MessageKey) => string, locale: string) {
   const today = new Date(ms).toDateString() === new Date().toDateString();
   return today ? hhmm(ms) : `${dayWord(ms, t, locale).toLocaleLowerCase(locale)} ${hhmm(ms)}`;
+}
+
+/** Nobody would notice this reminder: no light that can come on now, no
+ *  notification, no sound and no card. Said where that is chosen. */
+function NowhereNote({ r }: { r: Reminder }) {
+  const t = useT();
+  const kb = useActiveKeyboard();
+  const settings = useReminders((x) => x.state?.settings);
+  const configure = useReminders((x) => x.configure);
+  const liveOn = useLive((x) => !!x.state?.enabled);
+  if (!settings) return null;
+  const card = r.card && settings.screen && liveOn && !!kb?.features.includes("screen");
+  if (!showsNowhere(kb, { notify: settings.notify, sound: r.sound, card })) return null;
+  return (
+    <p className="text-[12px] text-ink-2" data-reminder-nowhere>
+      {t("reminder.nowhere")}{" "}
+      <button type="button" className="text-signal hover:underline" onClick={() => configure({ notify: true }).catch(console.error)}>
+        {t("reminder.nowhere.on")}
+      </button>
+    </p>
+  );
 }
 
 function SettingRow({ title, body, children }: { title: string; body: ReactNode; children: ReactNode }) {
@@ -456,6 +480,7 @@ function Row({
           <span>{t("reminder.skip", { time: hhmm(skip.atMs), why: t(`reminder.skip.${skip.reason}`) })}</span>
         </p>
       )}
+      {r.enabled && <NowhereNote r={r} />}
       {error && <p className="text-[12px] text-danger">{error}</p>}
     </li>
   );
@@ -896,6 +921,7 @@ function HowForm({ r, patch }: { r: Reminder; patch: (p: Partial<Reminder>) => v
       <SettingRow title={t("reminder.sound")} body={t("reminder.sound.body")}>
         <Toggle checked={r.sound} onChange={(sound) => patch({ sound })} label={t("reminder.sound")} />
       </SettingRow>
+      <NowhereNote r={r} />
       {r.card && (
         <CardSample>
           <CardPreview r={r} />

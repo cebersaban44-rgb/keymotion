@@ -12,6 +12,7 @@ import { useState } from "react";
 import type { Connection as Conn } from "../bindings/Connection";
 import type { FeatureRow } from "../bindings/FeatureRow";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
+import { AlertLightsCard } from "../components/AlertLights";
 import { ClockCard } from "../components/ClockCard";
 import { KeyboardFound } from "../components/ConnectNotes";
 import { KeyboardBackups } from "../components/KeyboardBackups";
@@ -285,6 +286,7 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
         </div>
       </section>
 
+      <AlertLightsCard kb={kb} />
       <Differences kb={kb} />
 
       {(kb.features.includes("clock") || featuresOf("usb").includes("clock")) && (

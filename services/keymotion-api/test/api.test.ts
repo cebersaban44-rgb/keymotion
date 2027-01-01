@@ -126,6 +126,7 @@ describe("events", () => {
       ["update", "found"], ["update", "done"], ["update", "failed-keyboard-busy"], ["update", "mode-auto"],
       ["notice", "shown-reply"], ["notice", "quiet-support"], ["notice", "clicked-several"], ["notice", "off-app"], ["notice", "off-windows"],
       ["run", "window"], ["run", "tray"], ["run", "sign-in"],
+      ["read-only", "identity"], ["read-only", "light"],
     ].map(([name, value]) => ({ name, value }));
     const all = checkEvents({ v: 1, ...app, consent: "yes", events: listed });
     expect(all.ok && all.value.events).toEqual(listed);
@@ -133,6 +134,7 @@ describe("events", () => {
       { name: "update" }, { name: "update", value: "1.4.3" }, { name: "update", value: "failed-" },
       { name: "notice", value: "shown" }, { name: "notice", value: "shown-2026-12-15-tip-profiles" }, { name: "notice", value: "off" },
       { name: "run", value: "Window" }, { name: "run", value: "KM-0000-0000" },
+      { name: "read-only" }, { name: "read-only", value: "effect-mode" }, { name: "read-only", value: "19-FF-FF-FF" },
     ];
     const rest = checkEvents({ v: 1, ...app, consent: "yes", events: [...unlisted, { name: "active", value: "known" }] });
     expect(rest.ok && rest.value.events).toEqual([{ name: "active", value: "known" }]);
