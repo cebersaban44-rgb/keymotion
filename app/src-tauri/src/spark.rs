@@ -9,11 +9,11 @@
 //! * **One profile at a time.** The keyboard shows only its active profile
 //!   and system. When its owner switches, it is read again, with a backup of
 //!   its own, before the next write ([`SparkDriver::writable`]).
-//! * **The magnetic settings are never written**, and the first save of each
-//!   kind on a connection proves that they stayed as they were. What they
-//!   were is stored before it, so that it can still be compared when the
-//!   cable went in the middle: nothing else is written before that. If one
-//!   changed, this keyboard is locked for good ([`kept`]).
+//! * **The magnetic settings are never written**, and every save proves that
+//!   they stayed as they were. What they were is stored before it, so that it
+//!   can still be compared when the cable went in the middle: nothing else is
+//!   written before that. If a save changed one, this keyboard is locked for
+//!   good ([`kept`]).
 //!
 //! Live lights are not part of it: no maker's program shows how a stream ends.
 
@@ -24,7 +24,7 @@ use crate::keyboard_backups::{self as backups, now_ms, Target};
 use kb_core::aa::UsbIdentity;
 use kb_core::spark::{check, Proof, Read, Restored, Spark, SparkError, SparkSnapshot};
 use kb_protocol::sonix::Rgb;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 use std::time::Instant;
 
 /// The last full read.
@@ -34,14 +34,6 @@ enum LastRead {
     /// Finished, with what speaks against writing.
     Done(Box<SparkSnapshot>, Vec<String>),
     Failed(String),
-}
-
-/// What a save writes, each with commands of its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Part {
-    Lights,
-    Keys,
-    Macros,
 }
 
 /// One SparkLink keyboard on its command channel, as the app drives it.
@@ -55,9 +47,6 @@ pub struct SparkDriver {
     backup: Option<Result<String, String>>,
     /// Keys whose magnetic settings changed after a save, once.
     locked: Option<usize>,
-    /// A save of these on this connection proved that the magnetic settings
-    /// stay.
-    proven: BTreeSet<Part>,
     reopen: Option<SparkError>,
     conflict: ConflictWatch,
     errors: VecDeque<(u64, String)>,
@@ -73,8 +62,8 @@ impl SparkDriver {
         if locked.is_some() {
             kb.lock();
         } else if let Some(proof) = dir.and_then(|dir| kept::proof_of(dir, target.usb, board)) {
-            tracing::warn!("the last save to this keyboard was not compared; nothing is written before that");
-            kb.owe(proof);
+            let of_this = kb.owe(proof);
+            tracing::warn!(of_this, "the last save to this keyboard was not compared; nothing is written before that");
         }
         let mut conflict = ConflictWatch::default();
         conflict.note(Instant::now(), 0);
@@ -86,7 +75,6 @@ impl SparkDriver {
             profile_changes: 0,
             backup: None,
             locked,
-            proven: BTreeSet::new(),
             reopen: None,
             conflict,
             errors: VecDeque::new(),
@@ -150,12 +138,15 @@ impl SparkDriver {
             }
             Err(SparkError::MagneticChanged(cells)) => self.lock(cells.len()),
             Err(e @ SparkError::OtherProfile { .. }) => tracing::debug!("the last save is not compared yet: {e}"),
+            // No longer open: nobody can tell who changed what differs.
+            Err(e) if self.kb.owes().is_none() => {
+                tracing::warn!("the last save can't be compared any more: {e}");
+                self.note_error(&e.to_string());
+                self.forget_proof();
+            }
             Err(e) => {
                 tracing::warn!("the last save is not compared yet: {e}");
                 self.note_error(&e.to_string());
-                if self.kb.owes().is_none() {
-                    self.forget_proof();
-                }
                 if e.needs_reopen() {
                     self.reopen = Some(e);
                 }
@@ -234,38 +225,27 @@ impl SparkDriver {
         }
     }
 
-    /// Do a save of `parts`, tied to what was read last. The first of each
-    /// kind on a connection goes with the proof that no key's magnetic
-    /// settings changed; if one did, nothing is written to this keyboard any
-    /// more, now or later. Afterwards the keyboard is read again, so that
-    /// what the app shows and compares with is what it holds.
+    /// Do a save, tied to what was read last, with the proof that no key's
+    /// magnetic settings changed; if one did, nothing is written to this
+    /// keyboard any more, now or later. Afterwards the keyboard is read
+    /// again, so that what the app shows and compares with is what it holds.
     fn save<T>(
         &mut self,
-        parts: &[Part],
         write: impl FnOnce(&mut Spark, &SparkSnapshot) -> kb_core::spark::Result<T>,
     ) -> Result<T, Error> {
         self.writable()?;
         let (Some(now), Some(dir)) = (self.snapshot().cloned(), self.target.data_dir.clone()) else {
             return Err(Error::Refused(ReadOnly::NoBackup("the app has no data folder".into()).to_string()));
         };
-        let (usb, board, sent) = (self.target.usb, self.kb.info().board, self.kb.sent());
-        let proving = !parts.iter().all(|p| self.proven.contains(p));
-        let result = if proving {
-            let keep = |p: &Proof| kept::put_proof(&dir, usb, board, p).map_err(|e| SparkError::NotKept(e.to_string()));
-            let result = self.kb.proving(&now, keep, |kb| write(kb, &now));
-            if self.kb.owes().is_none() {
-                self.forget_proof();
-            }
-            result
-        } else {
-            write(&mut self.kb, &now)
-        };
+        let (usb, board) = (self.target.usb, self.kb.info().board);
+        let keep = |p: &Proof| kept::put_proof(&dir, usb, board, p).map_err(|e| SparkError::NotKept(e.to_string()));
+        let result = self.kb.proving(&now, keep, |kb| write(kb, &now));
         self.after_io();
-        match &result {
-            // One that had nothing to write proves nothing.
-            Ok(_) if proving && self.kb.sent() != sent => self.proven.extend(parts),
-            Err(SparkError::MagneticChanged(cells)) => self.lock(cells.len()),
-            _ => {}
+        if self.kb.owes().is_none() {
+            self.forget_proof();
+        }
+        if let Err(SparkError::MagneticChanged(cells)) = &result {
+            self.lock(cells.len());
         }
         let result = self.check(result);
         // A channel that broke is opened again and read then.
@@ -335,7 +315,7 @@ impl SparkDriver {
                 "the keyboard's settings could not be backed up first, so nothing was restored: {e}"
             ))
         })?;
-        let result = self.save(&[Part::Lights, Part::Keys, Part::Macros], |kb, _| kb.restore(backup));
+        let result = self.save(|kb, _| kb.restore(backup));
         match &result {
             Ok(_) => self.read_back.restore = Some(now_ms()),
             // Refused before anything was written: the state before is the

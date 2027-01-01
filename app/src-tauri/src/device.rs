@@ -119,6 +119,9 @@ pub enum WriteBlock {
     NotSane(Vec<String>),
     /// The backup of an "AA" keyboard could not be saved: read-only.
     NoBackup(String),
+    /// Its magnetic settings changed after a save, or could not be compared
+    /// yet (spark.rs).
+    Magnetic(ReadOnly),
     /// Keymotion's signed document pauses this feature on this keyboard
     /// (remote.rs): it can only turn writes off.
     Paused(FeatureId),
@@ -139,6 +142,7 @@ impl std::fmt::Display for WriteBlock {
             // The same texts the "AA" arm refuses with (aa.rs `ReadOnly`).
             Self::NotSane(why) => ReadOnly::NotSane(why.clone()).fmt(f),
             Self::NoBackup(e) => ReadOnly::NoBackup(e.clone()).fmt(f),
+            Self::Magnetic(r) => r.fmt(f),
             Self::Paused(by) => write!(f, "paused remotely for now: {}", by.as_str()),
             Self::Untested(step) => write!(f, "not tried on this keyboard yet: {}", step.as_str()),
             Self::NoWriter => f.write_str("nothing is written to this kind of keyboard yet"),
@@ -151,6 +155,7 @@ impl From<ReadOnly> for WriteBlock {
         match r {
             ReadOnly::NotSane(why) => Self::NotSane(why),
             ReadOnly::NoBackup(e) => Self::NoBackup(e),
+            r @ (ReadOnly::MagneticChanged(_) | ReadOnly::Unproven(_)) => Self::Magnetic(r),
         }
     }
 }
@@ -255,7 +260,7 @@ fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlo
         WriteBlock::Untested(_) => Some(Reason::Untested),
         WriteBlock::Paused(_) => Some(Reason::Paused),
         WriteBlock::Program(_) => Some(Reason::Conflict),
-        WriteBlock::NotSane(_) | WriteBlock::NoBackup(_) => Some(Reason::NoResponse),
+        WriteBlock::NotSane(_) | WriteBlock::NoBackup(_) | WriteBlock::Magnetic(_) => Some(Reason::NoResponse),
         WriteBlock::SeveralKeyboards | WriteBlock::UnverifiedFirmware(_) | WriteBlock::NoWriter => None,
     };
     crate::usage::record(|t| {
@@ -287,7 +292,7 @@ fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlo
             tracing::info!(?kind, feature, step = step.as_str(), "write refused: not tried on this keyboard yet")
         }
         WriteBlock::NoWriter => tracing::info!(?kind, feature, "write refused: {block}"),
-        WriteBlock::NoBackup(_) => {
+        WriteBlock::NoBackup(_) | WriteBlock::Magnetic(_) => {
             tracing::info!(?kind, feature, "write refused: {}", crate::diagnostics::cut(&block.to_string(), 300));
         }
     }
