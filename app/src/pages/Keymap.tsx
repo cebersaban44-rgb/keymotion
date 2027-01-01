@@ -34,6 +34,18 @@ import type { MacroPlayMode } from "../bindings/MacroPlayMode";
 
 type Category = "keys" | "media" | "mouse" | "macro" | "actions" | "special";
 
+/** The tabs of the picker on a keyboard that takes `support`, and `macros`. */
+function offered(support: KeyActionSupport, macros: boolean): Category[] {
+  const list: Category[] = ["keys", "media"];
+  if (support.mouse) list.push("mouse");
+  if (macros) list.push("macro");
+  if (support.highFKeys || support.shortcuts) list.push("actions");
+  // Without "off" there is only the way back in it, and the card of the
+  // chosen key has that too.
+  if (support.disabled || support.mouse) list.push("special");
+  return list;
+}
+
 /** Names of the macros being edited, for key legends and the panel. */
 function useMacroNames(): MacroNames {
   const draft = useMacros((s) => s.draft);
@@ -116,7 +128,12 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   );
   // Someone who has quick actions finds them open.
   const [category, setCategory] = useState<Category | null>(null);
-  const shown: Category = category ?? (rows.some((r) => r.view) ? "actions" : "keys");
+  const macros = kb.features.includes("macros");
+  const tabs = offered(keyActions, macros);
+  // The one chosen last may not be there: another keyboard is connected, or
+  // the key holds something this one doesn't take.
+  const wanted: Category = category ?? (rows.some((r) => r.view) ? "actions" : "keys");
+  const shown: Category = tabs.includes(wanted) ? wanted : "keys";
   const [kind, setKind] = useState<ActionKind | null>(null);
   const [waiting, setWaiting] = useState<Waiting | null>(null);
   const [stage, setStage] = useState<{ queue: AskedKey[]; at: number } | null>(null);
@@ -301,7 +318,6 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
           select(led);
         };
 
-  const macros = kb.features.includes("macros");
   const what: MessageKey = keyActions.highFKeys
     ? "km.eyebrow"
     : keyActions.shortcuts
@@ -383,7 +399,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
                 disabled={!loaded}
                 support={kb.limits.keyActions}
                 f13={reachNote(kb, F13)}
-                macros={macros}
+                tabs={tabs}
               />
               {shown === "actions" && rows.length > 0 && busy && (
                 <section className="card flex flex-col gap-2 p-5">{list}</section>
@@ -568,7 +584,7 @@ function Picker({
   disabled,
   support,
   f13,
-  macros,
+  tabs,
 }: {
   category: Category;
   onCategory: (c: Category) => void;
@@ -586,8 +602,8 @@ function Picker({
   support: KeyActionSupport;
   /** Where F13–F24 don't reach Windows from this keyboard. */
   f13: ReachNote | null;
-  /** The keyboard holds macros a key can play. */
-  macros: boolean;
+  /** What this keyboard has of it. */
+  tabs: Category[];
 }) {
   const t = useT();
   const layout = useLayoutLabel();
@@ -626,16 +642,11 @@ function Picker({
           value={category}
           onChange={onCategory}
           disabled={!catalog}
-          options={[
-            { value: "keys", label: t("km.cat.keys") },
-            { value: "media", label: t("km.cat.media") },
-            ...(support.mouse ? [{ value: "mouse" as const, label: t("km.cat.mouse") }] : []),
-            ...(macros ? [{ value: "macro" as const, label: t("km.cat.macro") }] : []),
-            ...(support.highFKeys || support.shortcuts ? [{ value: "actions" as const, label: t("km.cat.actions"), title: t("km.cat.actions.hint") }] : []),
-            // Without "off" there is only the way back in it, and the card of
-            // the chosen key has that too.
-            ...(support.disabled || support.mouse ? [{ value: "special" as const, label: t("km.cat.special") }] : []),
-          ]}
+          options={tabs.map((value) => ({
+            value,
+            label: t(`km.cat.${value}`),
+            title: value === "actions" ? t("km.cat.actions.hint") : undefined,
+          }))}
         />
       </div>
 
