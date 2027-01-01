@@ -886,6 +886,9 @@ impl AaDriver {
                 (SlotView::Default, KeyAction::Default) => true,
                 // As the page shows zeros on such a keyboard: left as they are.
                 (SlotView::Action(KeyAction::Disabled), KeyAction::Disabled) => true,
+                // A default is written as zeros, which such a key holds: it
+                // still gets its function back by name.
+                (SlotView::Action(_), KeyAction::Default) => false,
                 (SlotView::Action(_), w) => aa_keymap::encode(w).ok() == Some(now),
                 _ => false,
             };
