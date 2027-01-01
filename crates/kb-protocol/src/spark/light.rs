@@ -25,7 +25,8 @@ pub struct Base {
     pub speed: u8,
     /// 0 forward, 1 backward.
     pub direction: u8,
-    /// Which of the palette's colours; 0 for many colours.
+    /// 0 for many colours, 1–7 for the palette's colour of that number (the
+    /// maker's page shows colour 0 of the eight as "many").
     pub colour: u8,
 }
 
@@ -51,7 +52,8 @@ impl Base {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Swatch {
     pub rgb: Rgb,
-    /// A fourth byte the maker's program calls H and always writes as 0.
+    /// A fourth byte the maker calls H; its page writes 0 for all eight when
+    /// one colour changes.
     pub h: u8,
 }
 
