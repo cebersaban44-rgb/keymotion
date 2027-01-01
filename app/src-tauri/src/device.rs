@@ -2743,7 +2743,7 @@ impl Actor {
 
     /// Tell the UI what has to go back on the keyboard and can't yet.
     fn say_what_waits(&mut self, waits: bool) {
-        let left = if waits { self.left() } else { Vec::new() };
+        let left = if waits { self.changed() } else { Vec::new() };
         if left != self.put_back_waits {
             self.put_back_waits = left;
             self.next_enumerate = Instant::now();
@@ -3089,7 +3089,8 @@ impl Actor {
         let image = stored.image_slots();
         self.settle_live();
         self.check_held_keys(check_keys)?;
-        let written = self.with_save(check_keys, |d| d.write_macros_from(&image, base.as_deref()));
+        let held = self.held(Layer::Base);
+        let written = self.with_save(check_keys, |d| d.write_macros_from(&image, base.as_deref(), &held));
         if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now, with the
             // names the user just gave. A refused save still brings the
@@ -3160,10 +3161,16 @@ impl Actor {
         let usb = self.usb.clone().ok_or_else(|| NO_USB.to_string())?;
         let map = kb_core::keymap::canonical(usb.model, layer, entries).map_err(|e| e.to_string())?;
         self.may_write()?;
+        let mut held = self.held(layer);
+        let before = held.keys.clone();
+        let onto_keys = self.facts().is_some_and(|f| f.macros_on_keys);
+        let plays = |action: &KeyAction| matches!(action, KeyAction::Macro { .. });
+        if onto_keys && map.iter().any(|(led, action)| plays(action) && before.get(led) != Some(action)) {
+            // There a macro is written onto the key that plays it.
+            self.may_write_macros()?;
+        }
         self.settle_live();
         self.check_held_keys(check_keys)?;
-        let before = self.recorded_layer(layer);
-        let mut held = before.clone();
         let written = self.with_save(check_keys, |d| d.apply_keymap_from(layer, &map, base.as_deref(), &mut held));
         if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now. A refused
@@ -3185,13 +3192,29 @@ impl Actor {
         } else if let Err(e) = written {
             // Where keys go one by one, those that went are changed. After a
             // reset in between there is no record any more, and none is made.
-            if held != before && (before.is_empty() || self.keymaps.models.contains_key(&usb.record_id)) {
-                self.keep_keymap(usb.record_id, layer, &held);
+            if held.keys != before && (before.is_empty() || self.keymaps.models.contains_key(&usb.record_id)) {
+                self.keep_keymap(usb.record_id, layer, &held.keys);
             }
             return Err(e);
         }
         tracing::info!(?layer, keys = map.len(), record = %usb.record_id, "keymap layer written");
         Ok(self.keep_keymap(usb.record_id, layer, &map))
+    }
+
+    /// [`Self::may_write`], for a macro in a save of something else.
+    fn may_write_macros(&mut self) -> Result<(), String> {
+        let step = self.write_step.replace(UnlockStep::Macros);
+        let may = self.may_write();
+        self.write_step = step;
+        may
+    }
+
+    /// What the app's record says a layer of the keyboard on the cable holds,
+    /// and its macros.
+    fn held(&self, layer: Layer) -> driver::Held {
+        let record = self.usb.as_ref().and_then(|u| self.macros.models.get(&u.record_id));
+        let macros = record.map(StoredMacros::image_slots).unwrap_or_default();
+        driver::Held { keys: self.recorded_layer(layer), macros }
     }
 
     /// What the app's record says a layer of the keyboard on the cable holds.
@@ -4238,7 +4261,7 @@ impl Actor {
                     let held = info.settings.as_ref().and_then(|s| s.held);
                     t.settings = aside.map(|b| b.state(held, failed)).or(told);
                 }
-                let left = self.left();
+                let left = self.changed();
                 let waits: Vec<_> = self.put_back_waits.iter().filter(|s| left.contains(s)).copied().collect();
                 info.put_back_waits = (!waits.is_empty()).then_some(waits);
                 if let Some(t) = &mut info.trial {
@@ -4992,6 +5015,11 @@ impl Actor {
         self.command.as_ref().map(|c| c.driver.left()).unwrap_or_default()
     }
 
+    /// [`Self::left`] as the pages name it.
+    fn changed(&self) -> Vec<UnlockStep> {
+        self.command.as_ref().map(|c| c.driver.changed()).unwrap_or_default()
+    }
+
     fn something_left(&self) -> bool {
         !self.left().is_empty()
     }
@@ -5066,22 +5094,63 @@ impl Actor {
         }
         let step = action.step();
         let kind = if step == Some(UnlockStep::Live) { WriteKind::Live } else { WriteKind::Memory };
-        if let Some(by) = self.paused(kind, step) {
+        // A macro may go off its key by another way of writing than it came.
+        let takes_off = matches!(action, GuideAction::MacroBack | GuideAction::KeyAnew);
+        if let Some(by) = self.paused(kind, step).filter(|_| !takes_off) {
             return Err(WriteBlock::Paused(by).to_string());
         }
         if let Some(block) = write_block(self.wired, None, || self.program_at_usb()) {
             return Err(block.to_string());
         }
+        // Nothing is changed whose way back is paused.
+        let back = self.way_back(action);
+        if !back.is_empty() {
+            self.may_undo_steps(&back)?;
+        }
         if self.something_left() {
             // The step may begin with that.
             self.may_put_back()?;
         }
-        let open = |step| self.trying.as_ref().is_some_and(|(k, s)| k == key && *s == step) || !self.step_locked(step);
+        // Whatever the page shows: no step for what the model files don't have.
+        let offered = |step| self.usb.as_ref().is_some_and(|u| crate::trial::offered(u.model, u.mode, step));
+        let showing = |step| self.trying.as_ref().is_some_and(|(k, s)| k == key && *s == step);
+        let open = |step| offered(step) && (showing(step) || !self.step_locked(step));
         let asked = *action == GuideAction::Ask || self.guide.asked(key);
         let on_steps = action.on_steps();
         let shows = on_steps.is_empty() || on_steps.into_iter().any(open);
         let may = asked && self.guide.next_due().is_none() && shows;
         Ok((!may).then(GuideAnswer::not_now))
+    }
+
+    /// The ways of writing that `action`, or what undoes it, needs besides its
+    /// step's.
+    fn way_back(&self, action: &GuideAction) -> Vec<UnlockStep> {
+        let driver = self.command.as_ref().map(|c| &c.driver);
+        match action {
+            GuideAction::LightDimmer
+            | GuideAction::LightSteady
+            | GuideAction::LightSame
+            | GuideAction::LightOther
+            | GuideAction::LiveShow
+            | GuideAction::PaintEsc => {
+                let painted = driver.is_some_and(Driver::paints_again).then_some(UnlockStep::PerKey);
+                [UnlockStep::Effect].into_iter().chain(painted).collect()
+            }
+            GuideAction::KeyChange | GuideAction::MacroPut | GuideAction::MacroBack | GuideAction::KeyAnew => {
+                let plays = *action != GuideAction::KeyChange;
+                let held = self.held(Layer::Base);
+                driver.map_or_else(|| driver::page_down_goes_by(plays), |d| d.page_down_goes_by(plays, &held))
+            }
+            GuideAction::Ask
+            | GuideAction::Listen
+            | GuideAction::OldLight { .. }
+            | GuideAction::LightBack
+            | GuideAction::KeyBack
+            | GuideAction::Backup
+            | GuideAction::Compare
+            | GuideAction::AfterReplug
+            | GuideAction::PaintBack => Vec::new(),
+        }
     }
 
     /// [`Request::GuideStep`].
@@ -5097,7 +5166,7 @@ impl Actor {
             return;
         }
         self.end_live();
-        let held = self.recorded_layer(Layer::Base);
+        let held = self.held(Layer::Base);
         // What can't go now is refused before anything is sent.
         let ready = self.guide_do(|s| {
             let hears = *action != GuideAction::Listen || s.tells_its_light();
@@ -5135,6 +5204,7 @@ impl Actor {
                         .map(|back| GuideAnswer { esc_stays: (!back).then_some(true), ..GuideAnswer::done() }),
                     GuideAction::MacroPut => s.put_macro(&held).map(|()| GuideAnswer::done()),
                     GuideAction::MacroBack => s.macro_back().map(|()| GuideAnswer::done()),
+                    GuideAction::KeyAnew => s.key_anew().map(|()| GuideAnswer::done()),
                     // They run, and were started above.
                     GuideAction::Listen | GuideAction::LiveShow => Ok(GuideAnswer::not_now()),
                 });
@@ -5156,6 +5226,10 @@ impl Actor {
     fn guide_did(&mut self, action: &GuideAction) {
         if let Some(step) = action.step().filter(|_| action.shows()) {
             self.step_done(step);
+        }
+        if *action == GuideAction::KeyAnew {
+            // The pages take a macro off the plain way, and that one failed.
+            self.step_undone(UnlockStep::Macros);
         }
     }
 
@@ -5350,6 +5424,17 @@ impl Actor {
             self.next_enumerate = Instant::now();
         }
         self.written_steps.insert((key, step));
+    }
+
+    /// What was done for `step` doesn't count any more: its owner says that it
+    /// didn't come out right.
+    fn step_undone(&mut self, step: UnlockStep) {
+        let Some(key) = self.trial_key() else { return };
+        if let Some(g) = self.guide_at.as_mut().filter(|g| g.key == key && g.step == step) {
+            g.saved = None;
+            self.next_enumerate = Instant::now();
+        }
+        self.written_steps.remove(&(key, step));
     }
 
     /// A save for `step` went out and ended in an error. The keyboard may

@@ -78,6 +78,10 @@ pub struct Facts {
     /// the app reads that family's keys into its record: a save would be
     /// recorded nowhere before.
     pub keys_read_back: bool,
+    /// A macro is stored on the key that plays it, on each of them anew, and
+    /// there is no list of them on the keyboard: a save of keys writes macros
+    /// too, and one of macros writes keys.
+    pub macros_on_keys: bool,
     /// How long a save, or a step of the guide, may take where that is longer
     /// than elsewhere: SparkLink's are read whole before and after, and each
     /// packet is read back; an "04 xx" one may wait twice for live light to
@@ -171,6 +175,7 @@ const SONIX_FF13: Facts = Facts {
     reports_itself: false,
     read_when_opened: false,
     keys_read_back: false,
+    macros_on_keys: false,
     saves_take: Some(Duration::from_secs(45)),
     backups: false,
     asks_about_held_keys: true,
@@ -205,6 +210,7 @@ const AJAZZ_AA: Facts = Facts {
     reports_itself: true,
     read_when_opened: true,
     keys_read_back: true,
+    macros_on_keys: false,
     saves_take: None,
     backups: true,
     asks_about_held_keys: false,
@@ -244,6 +250,7 @@ const SHINETEK_FF02: Facts = Facts {
     reports_itself: true,
     read_when_opened: false,
     keys_read_back: false,
+    macros_on_keys: true,
     saves_take: None,
     backups: false,
     asks_about_held_keys: true,
@@ -296,6 +303,8 @@ const SPARK_LINK: Facts = Facts {
     corrects_colors: true,
     own_effects: true,
     keys_read_back: true,
+    // 16 places of their own, and keys that play one.
+    macros_on_keys: false,
     ..SHINETEK_FF02
 };
 

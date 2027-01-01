@@ -244,7 +244,7 @@ fn every_write_goes_through_the_arm() {
 
     // Macros and the clock.
     let steps = vec![MacroStep::new(StepKind::KeyDown, 4, 20), MacroStep::new(StepKind::KeyUp, 4, 20)];
-    d.write_macros(&[steps]).unwrap();
+    d.write_macros(&[steps], &crate::driver::Held::default()).unwrap();
     assert!(!sim.state().sent(cmd::SET_MACROS).is_empty());
     let t = ClockTime { year: 2026, month: 11, day: 23, hour: 21, minute: 5, second: 0, weekday: 1 };
     d.set_clock(&t).unwrap();
