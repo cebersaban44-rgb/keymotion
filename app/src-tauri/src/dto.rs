@@ -775,6 +775,14 @@ pub struct KeyboardFacts {
     /// AJAZZ's old driver knows its firmware and can put the factory
     /// animation back.
     pub known_to_old_driver: bool,
+    /// The test guide does each step itself (guide.rs), one small thing at a
+    /// time: nobody of the project has such a keyboard, and what one owner saw
+    /// work opens nothing for others. Else it opens the pages and watches what
+    /// is saved there.
+    pub guide_acts: bool,
+    /// AJAZZ's own page for its keyboards of this family, for whoever doesn't
+    /// want to try Keymotion on one (`open_makers_page`).
+    pub makers_page: Option<&'static str>,
 }
 
 impl From<&kb_devices::Facts> for KeyboardFacts {
@@ -792,6 +800,8 @@ impl From<&kb_devices::Facts> for KeyboardFacts {
             upload_replaces_clock: f.upload_replaces_clock,
             upload_stops: f.upload_stops,
             known_to_old_driver: f.known_to_old_driver,
+            guide_acts: !f.results_carry,
+            makers_page: f.makers_page,
         }
     }
 }
@@ -1603,6 +1613,8 @@ mod tests {
                     "uploadReplacesClock": aa,
                     "uploadStops": aa,
                     "knownToOldDriver": ff13,
+                    "guideActs": !ff13 && !aa,
+                    "makersPage": m.protocol_of(mode).facts().makers_page,
                 });
                 assert_eq!(json["facts"], facts);
                 // Only "04 xx" keyboards have a level 0, and one ends at 4.

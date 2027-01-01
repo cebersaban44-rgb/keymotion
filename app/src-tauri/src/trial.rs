@@ -501,7 +501,7 @@ impl Trials {
     pub fn keep_known(&mut self) {
         let mut left = MAX_KEYBOARDS;
         self.keyboards.retain(|key, _| {
-            let keep = left > 0 && known_key(key);
+            let keep = left > 0 && known_key(key) && !tried_by_its_owner(key);
             left -= usize::from(keep);
             keep
         });
@@ -605,10 +605,14 @@ impl Trials {
 
     /// Unlocks brought in from somewhere else (the 1.4.0 beta's guide in
     /// the window's storage, Konu 4.11; an app backup): added, never taken
-    /// away. Whether anything changed. The keyboard's own settings stay its
-    /// owner's to open on this computer: the guide has tried nothing here,
-    /// and would have nothing to put back.
+    /// away, and none for a keyboard whose owner has to read first what may
+    /// go wrong ([`tried_by_its_owner`]). Whether anything changed. The
+    /// keyboard's own settings stay its owner's to open on this computer: the
+    /// guide has tried nothing here, and would have nothing to put back.
     pub fn bring_in(&mut self, key: &str, steps: &[UnlockStep], now_ms: u64) -> bool {
+        if tried_by_its_owner(key) {
+            return false;
+        }
         let t = self.keyboards.entry(key.to_string()).or_default();
         let before = t.unlocked.len();
         let taken = |s: &UnlockStep| *s != UnlockStep::Settings && !t.failed.contains_key(s);
@@ -623,6 +627,15 @@ impl Trials {
         }
         changed
     }
+}
+
+/// Whether the keyboard kept under `key` is of a family nobody of the project
+/// has a keyboard of (`kb_devices::Facts::results_carry`): only the guide on
+/// this computer opens anything there, not a file from another one.
+fn tried_by_its_owner(key: &str) -> bool {
+    let id = key.rsplit_once('@').map_or(key, |(model, _)| model);
+    let model = kb_devices::catalogue().ok().and_then(|all| all.iter().find(|m| m.id == id));
+    model.is_some_and(|m| m.modes.iter().any(|mode| !m.protocol_of(mode).facts().results_carry))
 }
 
 /// The ways of writing open for everyone on this mode: those of the
@@ -732,6 +745,21 @@ mod tests {
         }
         t.keep_known();
         assert_eq!(t.keyboards.len(), MAX_KEYBOARDS);
+    }
+
+    /// A file from another computer opens nothing on a keyboard of a family
+    /// whose owners each read first what may go wrong.
+    #[test]
+    fn nothing_is_brought_in_for_the_new_families() {
+        for m in kb_devices::catalogue().unwrap() {
+            let carries = m.modes.iter().all(|mode| m.protocol_of(mode).facts().results_carry);
+            let key = key(&m.id, Some(0x0100));
+            let mut t = Trials::default();
+            assert_eq!(t.bring_in(&key, &[UnlockStep::Effect], 1), carries, "{}", m.id);
+            t.keyboards.insert(key, KeyboardTrial { unlocked: [UnlockStep::Effect].into(), ..Default::default() });
+            t.keep_known();
+            assert_eq!(t.keyboards.len(), usize::from(carries), "{}", m.id);
+        }
     }
 
     #[test]
