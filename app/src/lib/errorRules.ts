@@ -197,6 +197,9 @@ const RULES: Rule[] = [
   [/factory animation; not acknowledged/i, "err.factoryAck"],
   [/larger than|too large|at most 4096|frames; the keyboard takes|more than \d+ frames/i, "err.tooLarge"],
   [/not a gif|not a readable gif|no frames|expected binary data|unsupported/i, "err.badFile"],
+  // A light saved on the Lighting page that only its owner can judge: the
+  // bar asks (components/ActionBar.tsx); said elsewhere, it sends there.
+  [/answered otherwise: is it as wanted/i, "err.oddLight"],
   // "AA": "the effect read back differs from what was written".
   [/echoed different data|checksum|read back differs from what was written/i, "err.verify"],
   // "AA": "no answer to command 0x13", "only 32 of 64 bytes were written".
@@ -216,6 +219,7 @@ const RULES: Rule[] = [
  *  taken, a wrong file): the log records them as warnings ("action
  *  refused"), so real errors stand out in the diagnostics. */
 export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
+  "err.oddLight",
   "err.notTried",
   "err.notBack",
   "err.guide",

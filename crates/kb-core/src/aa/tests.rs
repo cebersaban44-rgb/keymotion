@@ -3451,6 +3451,63 @@ fn a_backup_of_a_light_that_was_off_brings_no_painted_keys_back() {
     }
 }
 
+/// An HE80 whose maker's list nobody has: off reads as 25, which could be an
+/// effect. Its owner says that the light is right, and from then on that
+/// answer counts, and it alone. No write goes by it.
+#[test]
+fn what_its_owner_saw_counts_and_no_write_goes_by_it() {
+    let mut model = Sim::listed_model("board-epomaker-he80-aa").clone();
+    model.modes.iter_mut().for_each(|m| m.effects_known = false);
+    let sim = Sim::he80();
+    sim.state().lights.effects_known = false;
+    let off = EffectSettings { mode: 0, ..red_breath() };
+    let mut k = on(&sim, &model, Sim::he80_usb());
+    k.apply_effect(&red_breath()).unwrap();
+    assert!(k.odd_light().is_none() && k.light_is_right().is_err());
+
+    // A save that was dropped, one that became another light of the family,
+    // and a keyboard that was reset are no question.
+    sim.state().faults.ignore_writes = Some(cmd::SET_EFFECT);
+    assert!(k.apply_effect(&EffectSettings { brightness: 1, ..red_breath() }).is_err());
+    assert!(k.odd_light().is_none(), "levels as before: dropped");
+    sim.state().faults.ignore_writes = None;
+    k.read_all().unwrap();
+    sim.state().faults.effect_reads = Some(3);
+    assert!(k.apply_effect(&red_breath()).is_err() && k.odd_light().is_none(), "another effect");
+    sim.state().faults.effect_reads = None;
+    k.read_all().unwrap();
+
+    assert!(matches!(k.apply_effect(&off), Err(AaError::Readback { what: "effect" })));
+    let told: Vec<String> = k.odd_light().unwrap().iter().map(ToString::to_string).collect();
+    assert_eq!(told, ["Mode 0 reads as 25"]);
+    // "No": an error as before, and the next save asks again.
+    k.light_is_wrong();
+    assert!(k.light_is_right().is_err() && k.light_answers().is_empty());
+    assert!(k.apply_effect(&off).is_err());
+    let n = writes(&sim);
+    k.light_is_right().unwrap();
+    assert_eq!(writes(&sim), n, "nothing is sent for an answer");
+    assert_eq!(k.current_effect().unwrap().effect.mode, 0, "the light is off, as written");
+    k.apply_effect(&off).unwrap();
+    // 25 after another light is still an error.
+    sim.state().faults.effect_reads = Some(25);
+    assert!(k.apply_effect(&red_breath()).is_err());
+    sim.state().faults.effect_reads = None;
+
+    // Kept for the next connection. A backup that says 25 leaves the light
+    // alone: what it meant there nobody saw.
+    let kept = k.light_answers().to_vec();
+    let mut k = on(&sim, &model, Sim::he80_usb());
+    k.set_light_answers(kept);
+    k.apply_effect(&off).unwrap();
+    let backup = k.read_all().unwrap();
+    assert_eq!(backup.effect.0[0], 25);
+    k.apply_effect(&red_breath()).unwrap();
+    let n = writes(&sim);
+    let r = k.restore(&backup, Some(PINK)).unwrap();
+    assert_eq!((r.effect_left, writes(&sim)), (Some(25), n));
+}
+
 /// Keyboards that answered otherwise than firmware 769, as their owners'
 /// reports or other projects measured them. A new one goes in here first.
 fn quirky() -> Vec<(&'static str, Sim, &'static Model, UsbIdentity)> {

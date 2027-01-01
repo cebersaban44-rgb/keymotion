@@ -306,6 +306,7 @@ export const tr: Messages = {
   "err.noAnswer": "Klavye yanıt vermedi. Birkaç saniye sonra tekrar deneyin.",
   "err.stalled": "Klavye bağlı ama komutları almıyor. Kabloyu çıkarın, 10 saniye bekleyin ve doğrudan bilgisayara, mümkünse başka bir USB girişine takın, sonra tekrar deneyin. Üreticinin programı ya da web sayfası açıksa kapatın.",
   "err.verify": "Klavye değişiklikleri onaylamadı. Klavyede bir makro çalışıyorsa durdurun, sonra tekrar deneyin.",
+  "err.oddLight": "Klavye ışığı aldı, ama beklemediğimiz bir cevap verdi. Işıklar sayfasında yeniden kaydedip klavyenize bakın: doğru olup olmadığını soracağız.",
   "err.stuckKey": "{keys} basılı kalmış görünüyor; klavyede bir makro çalışıyor olabilir. Makronun tuşuna bir kez daha basın, sonra kaydedin. Düzelmezse klavyenin bağlantı anahtarını bir kez 2.4G'ye alıp USB'ye geri getirin.",
   "err.screen.otherSize": "Bu görsel başka boyutta bir ekran için hazırlanmış. Klavyeye hiçbir şey yazılmadı.",
   "err.screen.tooMany": "Bu görselde, bu klavyenin ekranının alabileceğinden fazla kare var. Klavyeye hiçbir şey yazılmadı. Daha kısa bir görsel seçin ya da bu klavye bağlıyken yeniden hazırlayın.",
@@ -2744,6 +2745,13 @@ export const tr: Messages = {
   "ask.thanks": "Teşekkürler.",
   "ask.closed": "Bu klavyede şimdilik kapattık. Ne olduğunu yazarsanız inceleriz.",
   "ask.noted": "Not ettik. Keymotion bunu yeniden kaydetmeden önce size soracak. Ne olduğunu yazarsanız inceleriz.",
+  "ask.light.right": "Klavye kaydı aldı, ama beklemediğimiz bir cevap verdi. Işık istediğiniz gibi mi?",
+  "ask.light.yes": "Evet, böyle",
+  "ask.light.no": "Hayır",
+  "ask.light.kept": "Bu klavyede bunu bir daha sormayacağız.",
+  "ask.light.notSaved": "Klavyeye kaydedilmedi",
+  "ask.light.again": "Yeniden deneyebilir ya da ne olduğunu bize yazabilirsiniz.",
+  "ask.light.retry": "Yeniden dene",
   "trial.card.closed": "Kart kapatıldı. Genel bakış'ın yanındaki noktadan yeniden açabilirsiniz.",
 
   // The test guide for the kinds of keyboard nobody of the project has

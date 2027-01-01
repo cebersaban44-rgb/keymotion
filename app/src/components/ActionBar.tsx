@@ -12,6 +12,8 @@ import { explainError, type InlineError, type SaveOptions } from "../lib/errors"
 import { reportText } from "../lib/errorRules";
 import { useT } from "../lib/i18n";
 import { ratingSaved } from "../lib/rating";
+import { useReport } from "../lib/report";
+import { useActiveKeyboard } from "../lib/store";
 import type { UnlockStep } from "../bindings/UnlockStep";
 import { InfoBar } from "./controls";
 import { ErrorText } from "./ErrorText";
@@ -26,7 +28,13 @@ type Status =
   | ({ kind: "error" } & InlineError)
   // A modifier key looked held (a macro may be playing): nothing was
   // written; "Save anyway" skips the check once.
-  | { kind: "held"; message: string };
+  | { kind: "held"; message: string }
+  // A light the keyboard took and answered otherwise to: only the user sees
+  // whether it is right. Asked once for each answer on a keyboard.
+  | { kind: "asks"; raw: string }
+  | { kind: "answering" }
+  | { kind: "right" }
+  | { kind: "wrong"; raw: string };
 
 export function ActionBar({
   left,
@@ -35,6 +43,7 @@ export function ActionBar({
   blocked,
   canSave,
   onSave,
+  onAnswer,
   onRevert,
   step,
   toSee = false,
@@ -52,6 +61,8 @@ export function ActionBar({
   /** The keyboard can be written (connected over USB, records loaded). */
   canSave: boolean;
   onSave: (opts?: SaveOptions) => Promise<void>;
+  /** What the user says of a light the keyboard answered otherwise to. */
+  onAnswer?: (right: boolean) => Promise<void>;
   /** Drop the pending changes; omitted when there is nothing to go back to. */
   onRevert?: () => void;
   /** The way of writing a save here is: the first one on a keyboard like
@@ -70,6 +81,8 @@ export function ActionBar({
   const t = useT();
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const busy = status.kind === "busy";
+  const kb = useActiveKeyboard();
+  const openReport = useReport((s) => s.openReport);
   // It doesn't answer a save: the bar can say only that it was sent.
   const { confirmsSaves } = useFacts();
   const pending = changes !== null;
@@ -97,7 +110,7 @@ export function ActionBar({
 
   // A new edit replaces the last result ("saved" or the error).
   useEffect(() => {
-    if (changes !== null) setStatus((s) => (s.kind === "busy" ? s : { kind: "idle" }));
+    if (changes !== null) setStatus((s) => (s.kind === "busy" || s.kind === "answering" ? s : { kind: "idle" }));
   }, [changes]);
 
   const save = async (opts?: SaveOptions) => {
@@ -109,12 +122,29 @@ export function ActionBar({
       ratingSaved();
     } catch (e) {
       const { message, raw, key } = explainError(e, t);
+      if (key === "err.oddLight" && onAnswer) {
+        setStatus({ kind: "asks", raw });
+        return;
+      }
       setStatus(key === "err.stuckKey" ? { kind: "held", message } : { kind: "error", message, report: reportText(raw) });
+    }
+  };
+
+  const answer = async (right: boolean, raw: string) => {
+    setStatus({ kind: "answering" });
+    try {
+      await onAnswer?.(right);
+      setStatus(right ? { kind: "right" } : { kind: "wrong", raw });
+      if (right) ratingSaved();
+    } catch (e) {
+      const { message, raw: text } = explainError(e, t);
+      setStatus({ kind: "error", message, report: reportText(text) });
     }
   };
 
   // The line under the title: what changed, unless it only repeats it.
   const detail = changes && changes !== notSaved ? changes : null;
+  const asks = status.kind === "asks" || status.kind === "answering";
   let tone: "info" | "warn" | "error" | "ok" = "info";
   let title: ReactNode = null;
   let line: ReactNode = null;
@@ -130,6 +160,16 @@ export function ActionBar({
     tone = "warn";
     title = notSaved;
     line = <span className="text-warn">{status.message}</span>;
+  } else if (asks) {
+    title = t("ask.light.right");
+  } else if (status.kind === "wrong") {
+    tone = "error";
+    title = t("ask.light.notSaved");
+    line = t("ask.light.again");
+  } else if (status.kind === "right") {
+    tone = "ok";
+    title = t("bar.saved");
+    line = t("ask.light.kept");
   } else if (blocked && pending) {
     tone = "warn";
     title = notSaved;
@@ -158,46 +198,89 @@ export function ActionBar({
       title={title}
       data="action"
       actions={
-        <>
-          {left && <div className="mr-2 flex min-w-0 items-center gap-3">{left}</div>}
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={!pending || !onRevert || busy}
-            onClick={() => {
-              onRevert?.();
-              setStatus({ kind: "idle" });
-            }}
-          >
-            <Undo2 size={15} strokeWidth={1.6} aria-hidden />
-            {t("bar.revert")}
-          </button>
-          {status.kind === "held" && (
+        asks ? (
+          <span className="flex flex-wrap gap-2" data-light-ask>
+            {[true, false].map((right) => (
+              <button
+                key={String(right)}
+                type="button"
+                className="btn-secondary min-w-[84px] justify-center"
+                disabled={status.kind !== "asks"}
+                data-light-right={right}
+                onClick={() => status.kind === "asks" && void answer(right, status.raw)}
+              >
+                {t(right ? "ask.light.yes" : "ask.light.no")}
+              </button>
+            ))}
+          </span>
+        ) : status.kind === "wrong" ? (
+          <>
             <button
               type="button"
               className="btn-secondary"
-              disabled={!canSave || !pending || !!blocked}
-              data-action-save-anyway
-              onClick={() => void save({ skipKeyCheck: true })}
+              onClick={() =>
+                openReport({
+                  kind: "bug",
+                  title: `[Keyboard] ${kb?.modelName ?? "keyboard"} firmware ${kb?.firmware ?? "?"}: a light isn't as wanted`,
+                  context: `The keyboard took the light and answered otherwise, and its owner says that it isn't as wanted.\n${status.raw}`,
+                  model: kb?.modelName,
+                })
+              }
             >
-              {t("bar.saveAnyway")}
+              {t("report.problem.report")}
             </button>
-          )}
-          <button
-            type="button"
-            className={`btn-primary ${pointed ? "outline-2 outline-offset-3 outline-signal" : ""}`}
-            data-action-pointed={pointed ? "" : undefined}
-            disabled={!canSave || !(pending || again) || !!blocked || busy}
-            // Why it stays off, on hover too: a locked feature or a keyboard
-            // that takes no writes says so even before anything changed.
-            title={blocked ?? undefined}
-            data-action-save
-            onClick={() => void save()}
-          >
-            {busy && <Loader2 size={15} className="animate-spin" aria-hidden />}
-            {t(local || (savedLocal && status.kind === "ok") ? "bar.saveLocal" : "bar.save")}
-          </button>
-        </>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!canSave || !pending || !!blocked}
+              data-action-save
+              onClick={() => void save()}
+            >
+              {t("ask.light.retry")}
+            </button>
+          </>
+        ) : (
+            <>
+              {left && <div className="mr-2 flex min-w-0 items-center gap-3">{left}</div>}
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={!pending || !onRevert || busy}
+                onClick={() => {
+                  onRevert?.();
+                  setStatus({ kind: "idle" });
+                }}
+              >
+                <Undo2 size={15} strokeWidth={1.6} aria-hidden />
+                {t("bar.revert")}
+              </button>
+              {status.kind === "held" && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={!canSave || !pending || !!blocked}
+                  data-action-save-anyway
+                  onClick={() => void save({ skipKeyCheck: true })}
+                >
+                  {t("bar.saveAnyway")}
+                </button>
+              )}
+              <button
+                type="button"
+                className={`btn-primary ${pointed ? "outline-2 outline-offset-3 outline-signal" : ""}`}
+                data-action-pointed={pointed ? "" : undefined}
+                disabled={!canSave || !(pending || again) || !!blocked || busy}
+                // Why it stays off, on hover too: a locked feature or a keyboard
+                // that takes no writes says so even before anything changed.
+                title={blocked ?? undefined}
+                data-action-save
+                onClick={() => void save()}
+              >
+                {busy && <Loader2 size={15} className="animate-spin" aria-hidden />}
+                {t(local || (savedLocal && status.kind === "ok") ? "bar.saveLocal" : "bar.save")}
+              </button>
+            </>
+        )
       }
     >
       {line}

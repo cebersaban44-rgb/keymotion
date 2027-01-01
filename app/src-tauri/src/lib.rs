@@ -1653,6 +1653,18 @@ async fn apply_per_key(device: Device<'_>, colors: Vec<LedColor>, brightness: u8
     .map_err(|e| e.to_string())?
 }
 
+/// The light just saved is as wanted, or isn't: the keyboard had answered
+/// otherwise. Nothing is sent to the keyboard.
+#[tauri::command]
+async fn light_answer(device: Device<'_>, right: bool) -> Result<(), String> {
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        handle.call_saving(SAVE_WAIT, |reply| Request::LightAnswer { right, reply })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Take the keys' own colours off the keyboard, whoever gave them: the page
 /// asked first, as they can't be brought back.
 #[tauri::command]
@@ -3212,6 +3224,7 @@ pub fn run() {
             apply_effect,
             apply_per_key,
             remove_key_colors,
+            light_answer,
             set_live_frame,
             set_mirror,
             calibration,

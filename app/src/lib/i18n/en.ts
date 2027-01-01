@@ -314,6 +314,7 @@ export const en = {
   "err.noAnswer": "The keyboard didn't respond. Try again in a few seconds.",
   "err.stalled": "The keyboard is connected but isn't taking commands. Unplug the cable, wait 10 seconds, plug it straight into the computer, into another USB port if you can, and try again. If the maker's program or web page is open, close it.",
   "err.verify": "The keyboard didn't confirm the changes. If a macro is playing on it, stop it, then try again.",
+  "err.oddLight": "The keyboard took the light, but gave an answer we didn't expect. Save it again on the Lighting page and look at your keyboard: we'll ask whether it's right.",
   "err.stuckKey": "{keys} looks held down; a macro may be playing on the keyboard. Press the macro's key once more, then save. If it stays held, move the keyboard's connection switch to 2.4G and back to USB.",
   "err.screen.otherSize": "This picture was made for a screen of another size. Nothing was written to the keyboard.",
   "err.screen.tooMany": "This picture has more frames than this keyboard's screen takes. Nothing was written to the keyboard. Choose a shorter one, or make it again with this keyboard connected.",
@@ -2754,6 +2755,13 @@ export const en = {
   "ask.thanks": "Thank you.",
   "ask.closed": "Closed on this keyboard for now. Tell us what happened and we'll look into it.",
   "ask.noted": "Noted. Keymotion will ask before it saves this again. Tell us what happened and we'll look into it.",
+  "ask.light.right": "The keyboard took the save, but gave an answer we didn't expect. Is the light as you wanted it?",
+  "ask.light.yes": "Yes, it's right",
+  "ask.light.no": "No",
+  "ask.light.kept": "We won't ask about this on this keyboard again.",
+  "ask.light.notSaved": "Not saved to the keyboard",
+  "ask.light.again": "You can try again, or tell us what happened.",
+  "ask.light.retry": "Try again",
   "trial.card.closed": "Card closed. You can open it again from the dot beside Overview.",
 
   // The test guide for the kinds of keyboard nobody of the project has

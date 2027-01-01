@@ -68,6 +68,9 @@ const OTHER_BACKUP: &str = "this keyboard has no backup to restore";
 /// The keyboard's family is known, and nothing drives it yet.
 const NO_DRIVER: &str = "unsupported keyboard: its command family has no driver";
 
+/// An answer about a light that no longer waits for one.
+pub const NO_LIGHT_TO_ANSWER: &str = "the light just saved no longer waits for an answer";
+
 /// An unsupported keyboard that is not one of a family that can be asked
 /// what it is ([`Ports::ask_kind`]).
 const NOTHING_TO_ASK: &str = "this keyboard has nothing to tell about itself";
@@ -374,6 +377,21 @@ impl<C: FeaturePort> Driver<C> {
             Self::Aa(d) => d.apply_per_key(colors, brightness),
             Self::St(d) => d.apply_per_key(colors, brightness),
             Self::Spark(d) => d.apply_per_key(colors, brightness),
+        }
+    }
+
+    /// Whether the last save of a light waits for its owner's word
+    /// ([`AaDriver::odd_light`]).
+    pub fn odd_light(&self) -> bool {
+        matches!(self, Self::Aa(d) if d.odd_light())
+    }
+
+    /// The owner looked at that light ([`AaDriver::light_answer`]). Nothing
+    /// is sent.
+    pub fn light_answer(&mut self, right: bool, per_key: bool) -> Result<()> {
+        match self {
+            Self::Aa(d) => d.light_answer(right, per_key),
+            _ => Err(Error::Refused(NO_LIGHT_TO_ANSWER.into())),
         }
     }
 

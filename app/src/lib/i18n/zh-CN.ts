@@ -309,6 +309,7 @@ export const zhCN: Partial<Messages> = {
   "err.noAnswer": "键盘没有响应。请几秒后重试。",
   "err.stalled": "键盘已连接，但不接受命令。请拔下数据线，等待 10 秒后直接插到电脑上，最好换一个 USB 接口，然后重试。如果打开了厂商的软件或网页，请先关闭。",
   "err.verify": "键盘没有确认这些更改。如果键盘上正在运行宏，请先停止它，然后重试。",
+  "err.oddLight": "键盘接受了灯光，但给出了我们没有预料到的回答。请在“灯光”页面重新保存并查看键盘：我们会询问效果是否正确。",
   "err.stuckKey": "{keys} 似乎一直处于按下状态；键盘上可能正在运行宏。请再按一次该宏的按键，然后保存。如果按键仍显示为按下，请把键盘的连接模式开关拨到 2.4G，再拨回 USB。",
   "err.screen.otherSize": "这张图片是为其他尺寸的屏幕制作的。没有向键盘写入任何内容。",
   "err.screen.tooMany": "这张图片的帧数超过了此键盘屏幕的上限。没有向键盘写入任何内容。请选择较短的图片，或在连接此键盘时重新制作。",
@@ -2695,6 +2696,13 @@ export const zhCN: Partial<Messages> = {
   "ask.thanks": "谢谢。",
   "ask.closed": "已在此键盘上暂时关闭。请告诉我们发生了什么，我们会查看。",
   "ask.noted": "已记录。Keymotion 再次保存这项内容之前会先询问你。请告诉我们发生了什么，我们会查看。",
+  "ask.light.right": "键盘接受了保存，但给出了我们没有预料到的回答。灯光是你想要的样子吗？",
+  "ask.light.yes": "是，就是这样",
+  "ask.light.no": "否",
+  "ask.light.kept": "在这把键盘上不会再询问这一点。",
+  "ask.light.notSaved": "未保存到键盘",
+  "ask.light.again": "你可以重试，或告诉我们发生了什么。",
+  "ask.light.retry": "重试",
   "trial.card.closed": "卡片已关闭。可以通过“概览”旁边的圆点重新打开。",
 
   // The test guide for the kinds of keyboard nobody of the project has

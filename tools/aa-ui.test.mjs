@@ -76,6 +76,10 @@ test("the AA driver's failures say what to do, not 'something went wrong'", () =
     ["keyboard write failed: no answer to command 0x12", "err.noAnswer"],
     ["only 32 of 64 bytes were written", "err.noAnswer"],
     ["the effect read back differs from what was written", "err.verify"],
+    [
+      "the keyboard took the light and answered otherwise: is it as wanted? (the effect read back differs from what was written)",
+      "err.oddLight",
+    ],
     ["the keymap read back differs from what was written", "err.verify"],
     ["channel not usable: the device was removed", "err.noKeyboard"],
     // The restore's own failure stays first: only part of it is back.
