@@ -18,6 +18,7 @@ use std::sync::{Arc, OnceLock};
 
 mod boards;
 pub mod choices;
+pub mod drawn;
 mod facts;
 pub mod family;
 pub mod names;
@@ -249,7 +250,7 @@ pub struct KeySpec {
     pub h: f32,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rect {
     pub x: f32,
@@ -258,7 +259,7 @@ pub struct Rect {
     pub h: f32,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Knob {
     pub x: f32,
