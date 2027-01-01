@@ -83,9 +83,19 @@ impl KeyIndex {
     }
 
     /// The row of a bar or a wave nobody named keys for: the F row, the
-    /// number row on a keyboard without one.
+    /// number row on a keyboard without one, every key on a number pad.
     pub fn top_row(&self) -> KeySpec {
-        let group = if rows::has_f_row(|id| self.by_id.contains_key(id)) { KeyGroup::FRow } else { KeyGroup::Numbers };
+        if rows::has_f_row(|id| self.by_id.contains_key(id)) {
+            KeySpec::parse(KeyGroup::FRow.as_str()).unwrap_or_default()
+        } else {
+            self.number_row()
+        }
+    }
+
+    /// The number row, or every key where there is none.
+    pub fn number_row(&self) -> KeySpec {
+        let group =
+            if rows::NUMBERS.iter().any(|id| self.by_id.contains_key(*id)) { KeyGroup::Numbers } else { KeyGroup::All };
         KeySpec::parse(group.as_str()).unwrap_or_default()
     }
 
@@ -313,7 +323,7 @@ mod tests {
     fn the_number_row_goes_by_name() {
         let mut out_of_order = 0;
         for model in kb_devices::catalogue().unwrap() {
-            let Some(k) = KeyIndex::of(model) else { continue };
+            let Some(k) = KeyIndex::of(model).filter(|_| rows::whole(model)) else { continue };
             for (spec, names) in [("numbers", &rows::NUMBERS[..]), ("3-7", &rows::NUMBERS[2..7])] {
                 let row = k.resolve(&KeySpec::parse(spec).unwrap()).unwrap();
                 assert_eq!(ids(&k, spec), names, "{}", model.id);
@@ -323,6 +333,20 @@ mod tests {
             out_of_order += usize::from(rows::NUMBERS.windows(2).any(|w| x(w[0]) >= x(w[1])));
         }
         assert_eq!(out_of_order, 0, "is the layout data right?");
+    }
+
+    /// Every known keyboard has keys for a bar nobody named keys for.
+    #[test]
+    fn a_bar_without_keys_of_its_own_always_has_some() {
+        let mut small = 0;
+        for model in kb_devices::catalogue().unwrap() {
+            let Some(k) = KeyIndex::of(model) else { continue };
+            for row in [k.top_row(), k.number_row()] {
+                assert!(k.resolve(&row).is_ok_and(|leds| leds.len() >= 5), "{}: {row}", model.id);
+            }
+            small += usize::from(!rows::whole(model));
+        }
+        assert!(small >= 9, "{small}");
     }
 
     #[test]

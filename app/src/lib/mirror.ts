@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import type { EffectInfo } from "../bindings/EffectInfo";
-import type { KeyboardProtocol } from "../bindings/KeyboardProtocol";
 import type { MirrorHint } from "../bindings/MirrorHint";
 import catalog from "../bindings/lighting-catalog.json";
 import { onMirror, setMirror } from "./ipc";
@@ -20,20 +19,19 @@ function tell(): Promise<void> {
 /**
  * Colours currently shown on the keyboard, read back about four times a
  * second while `enabled` and the window is on screen (not while the app
- * runs in the tray). `null` until the first reading. The "04 xx" family's
- * read-back (`04 F5`) needs a hint to tell its red apart ([`mirrorHint`]);
- * a family that reads its colours back exactly (`protocol`) gets none.
+ * runs in the tray). `null` until the first reading. `redIsOpen`: the
+ * keyboard's read-back needs a hint to tell its red apart ([`mirrorHint`],
+ * `KeyboardFacts.redReadBackIsOpen`).
  */
-export function useMirror(wanted: boolean, protocol: KeyboardProtocol = "sonix-ff13", glance = false): ColorMap | null {
+export function useMirror(wanted: boolean, redIsOpen: boolean, glance = false): ColorMap | null {
   const shown = useApp((s) => s.windowShown);
   const enabled = wanted && shown;
   const [colors, setColors] = useState<ColorMap | null>(null);
   const appliedEffect = useLighting((s) => s.appliedEffect);
   const savedPerKey = useLighting((s) => s.savedPerKey);
-  const ff13 = protocol === "sonix-ff13";
   const hint = useMemo(
-    () => (ff13 ? mirrorHint({ appliedEffect, savedPerKey }) : null),
-    [ff13, appliedEffect, savedPerKey],
+    () => (redIsOpen ? mirrorHint({ appliedEffect, savedPerKey }) : null),
+    [redIsOpen, appliedEffect, savedPerKey],
   );
 
   useEffect(() => {

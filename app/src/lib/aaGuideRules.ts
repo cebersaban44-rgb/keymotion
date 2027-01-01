@@ -49,9 +49,9 @@ export const isFamily = (modelId: string) => modelId.startsWith(FAMILY_ID);
 /** The steps for a keyboard: those of what it offers (`features`). No
  *  screen, no picture and no clock; no lights, no effects; no keys, no macros
  *  and no backup put back, which would write them (trial.rs `offered`); no
- *  model file, no lights key by key. Keymotion keeps backups of "AA"
- *  keyboards only. Nor what owners already saw work (`proven`). */
-export function stepsFor(modelId: string, features: readonly string[], protocol: string, proven: readonly string[] = []): readonly GuideStep[] {
+ *  model file, no lights key by key. `backups`: whether Keymotion
+ *  keeps any of this keyboard (`KeyboardFacts`). Nor what owners already saw work (`proven`). */
+export function stepsFor(modelId: string, features: readonly string[], backups: boolean, proven: readonly string[] = []): readonly GuideStep[] {
   const has = (f: string) => features.includes(f);
   const drawn = !isFamily(modelId);
   const offered: Record<GuideStep, boolean> = {
@@ -63,7 +63,7 @@ export function stepsFor(modelId: string, features: readonly string[], protocol:
     macros: has("macros"),
     screen: has("screen"),
     clock: has("clock"),
-    restore: protocol === "ajazz-aa" && has("keymap"),
+    restore: backups && has("keymap"),
   };
   const steps = GUIDE_STEPS.filter((s) => offered[s] && !proven.includes(s));
   return steps.length === GUIDE_STEPS.length ? GUIDE_STEPS : steps;
@@ -712,4 +712,16 @@ export function sharedText(i: ShareInput): string {
   else out.push("Keyboards:", ...(keyboards.length ? keyboards : ["  not connected when this text was made"]));
   const text = out.join("\n") + "\n";
   return text.length > SHARED_MAX ? `${text.slice(0, SHARED_MAX - 40)}\n[… ${text.length - SHARED_MAX + 40} characters left out]\n` : text;
+}
+
+/** The key the per-key colour and the key mapping steps try things on, by its
+ *  label, where it isn't the usual one: Esc, and F12 (or Caps Lock, "caps",
+ *  which has a sentence of its own). Small keyboards lack them. `null`: the
+ *  usual one, as for a keyboard whose keys aren't known. */
+export function guideKey(step: GuideStep, keys: readonly { id: string; label: string }[] | undefined): string | null {
+  if (!keys?.length || (step !== "perKey" && step !== "keymap")) return null;
+  const has = (id: string) => keys.find((k) => k.id === id);
+  if (step === "perKey") return has("esc") ? null : keys[0]!.label;
+  if (has("f12")) return null;
+  return has("caps") ? "caps" : (has("backspace") ?? keys.at(-1)!).label;
 }

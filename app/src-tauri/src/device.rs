@@ -1599,7 +1599,7 @@ struct Actor {
     /// Writes through the receiver today (receiver.rs `WRITES_PER_DAY`).
     receiver_budget: crate::receiver::WriteBudget,
     /// What it last reported about itself, and when (Unix ms; families that
-    /// report, driver.rs `family::reports_device`).
+    /// report themselves, `kb_devices::Facts`).
     device_report: Option<(DeviceReport, u64)>,
     /// How each keyboard said its screen takes pictures when it was last on
     /// the cable, by record id (settings.rs `load_screens`).
@@ -1621,7 +1621,7 @@ struct Actor {
     /// Live frames that failed in a row.
     live_failures: u32,
     /// When the last live frame went ("04 xx" macro saves wait after it:
-    /// [`driver::family::macro_write_after_live`]).
+    /// `kb_devices::Facts::rest_after_live`).
     last_live_frame: Option<Instant>,
     /// The "AA" keyboard contents the records were last taken from (record
     /// id and [`crate::aa::AaContents::fingerprint`]).
@@ -1662,7 +1662,7 @@ struct Actor {
     next_mirror: Instant,
     /// No colour read before this: a live stream just ended and the
     /// keyboard needs quiet to show its own effect again
-    /// ([`driver::family::mirror_rest_after_live`]).
+    /// (`kb_devices::Facts::rest_after_live`).
     mirror_rest_until: Option<Instant>,
     /// The flash write in progress (shared with [`DeviceHandle`]).
     flash: FlashState,
@@ -2385,7 +2385,7 @@ impl Actor {
     /// was last on the cable. Over the radio a keyboard with an "AA" cable
     /// mode may go by its model's own record.
     fn screen_last(&self, k: &kb_core::DetectedKeyboard) -> ReportedScreen {
-        let radio = (k.connection != ConnectionKind::Usb).then(|| format!("{}.aa", k.model.id));
+        let radio = (k.connection != ConnectionKind::Usb).then(|| Protocol::AjazzAa.record_id(&k.model.id));
         let bytes = self.screens.get(&k.record_id()).or_else(|| self.screens.get(&radio?));
         bytes.map(|b| ReportedScreen::of(*b)).unwrap_or_default()
     }
@@ -2539,12 +2539,10 @@ impl Actor {
         }
         let mut stored = StoredMacros { slots, ..Default::default() };
         let image = stored.image_slots();
-        if self.aa_driver().is_none() {
-            if check_keys {
-                self.check_no_stuck_keys()?;
-            }
-            self.settle_live_before_macros();
+        if check_keys && self.asks_about_held_keys() {
+            self.check_no_stuck_keys()?;
         }
+        self.settle_live_before_macros();
         let written = self.with_command(|d| match d.aa_mut() {
             Some(aa) => aa.write_macros_from(&image, base.as_deref()),
             None => d.write_macros(&image),
@@ -2606,7 +2604,7 @@ impl Actor {
         let usb = self.usb.clone().ok_or_else(|| NO_USB.to_string())?;
         let map = kb_core::keymap::canonical(usb.model, layer, entries).map_err(|e| e.to_string())?;
         self.may_write()?;
-        if check_keys && self.aa_driver().is_none() {
+        if check_keys && self.asks_about_held_keys() {
             self.check_no_stuck_keys()?;
         }
         let written = self.with_command(|d| match d.aa_mut() {
@@ -2851,11 +2849,11 @@ impl Actor {
         let path = self.command_path.clone().ok_or_else(|| NO_USB.to_string())?;
         let usb = self.usb.clone().ok_or_else(|| NO_USB.to_string())?;
         let protocol = usb.protocol();
-        let aa = protocol == Protocol::AjazzAa;
+        let read_when_opened = protocol.facts().read_when_opened;
         let fits = |c: &Command| c.path == path && c.driver.protocol() == protocol && c.record_id == usb.record_id;
         if !self.command.as_ref().is_some_and(fits) {
             let waiting = self.aa_reopen_after.as_ref().is_some_and(|(p, until)| *p == path && Instant::now() < *until);
-            if background && aa && waiting {
+            if background && read_when_opened && waiting {
                 return Err(ERR_AA_REOPEN_LATER.into());
             }
             let target = OpenTarget {
@@ -2863,14 +2861,14 @@ impl Actor {
                 model: usb.model,
                 record_id: usb.record_id.clone(),
                 data_dir: self.config_dir.clone(),
-                app_effect: if protocol == Protocol::AjazzAa { self.app_effect() } else { None },
+                app_effect: if read_when_opened { self.app_effect() } else { None },
             };
             // A handle being replaced takes its stream with it.
             self.command = None;
             let driver = match self.ports.open_command(&path, &target) {
                 Ok(driver) => driver,
                 Err(e) => {
-                    if aa {
+                    if read_when_opened {
                         self.aa_reopen_after = Some((path, Instant::now() + AA_REOPEN_BACKOFF));
                     }
                     return Err(e);
@@ -2901,13 +2899,19 @@ impl Actor {
                 }
                 if e.is_transport() {
                     self.command = None;
-                    if aa {
+                    if read_when_opened {
                         self.aa_reopen_after = Some((path, Instant::now() + AA_REOPEN_BACKOFF));
                     }
                 }
                 Err(e.to_string())
             }
         }
+    }
+
+    /// Whether a save on the keyboard on the cable asks about held keys
+    /// first ([`Self::check_no_stuck_keys`]): its family's, open or not.
+    fn asks_about_held_keys(&self) -> bool {
+        self.usb.as_ref().is_some_and(|u| u.protocol().facts().asks_about_held_keys)
     }
 
     /// Before an "04 xx" keymap or macro write: a modifier key Windows sees
@@ -2938,13 +2942,12 @@ impl Actor {
         }
     }
 
-    /// An "04 xx" macro save after a live stream: the stream pauses and the
-    /// save waits until the keyboard has left its real-time state
-    /// ([`driver::family::macro_write_after_live`]). The stream comes back
-    /// with the next frame after the save.
+    /// A macro save after a live stream, where the family needs the wait
+    /// ("04 xx", `kb_devices::Facts::rest_after_live`): the stream pauses and
+    /// the save waits until the keyboard has left its real-time state. The
+    /// stream comes back with the next frame after the save.
     fn settle_live_before_macros(&mut self) {
-        let Some(protocol) = self.usb.as_ref().map(|u| u.protocol()) else { return };
-        let Some(settle) = driver::family::macro_write_after_live(protocol) else { return };
+        let Some(settle) = self.usb.as_ref().and_then(|u| u.protocol().facts().rest_after_live) else { return };
         let Some(last) = self.last_live_frame else { return };
         self.end_live();
         let wait = (last + settle).saturating_duration_since(Instant::now());
@@ -3058,7 +3061,7 @@ impl Actor {
     fn end_live(&mut self) {
         let Some(cmd) = self.command.as_mut().filter(|c| c.live) else { return };
         cmd.live = false;
-        let rest = driver::family::mirror_rest_after_live(cmd.driver.protocol());
+        let rest = cmd.driver.protocol().facts().rest_after_live;
         let ended = cmd.driver.live_stopped();
         if let Some(rest) = rest {
             let until = Instant::now() + rest;
@@ -3104,7 +3107,7 @@ impl Actor {
 
     /// What the keyboard on the cable reports about itself, and when it was
     /// read (Unix ms), in a family that reports
-    /// ([`driver::family::reports_device`]: only "AA"; nothing is sent to an
+    /// (`kb_devices::Facts::reports_itself`: only "AA"; nothing is sent to an
     /// "04 xx" keyboard). Runs on the actor like every other request, never
     /// during a screen upload.
     ///
@@ -3115,7 +3118,7 @@ impl Actor {
     /// then at most every [`AA_DEVICE_REFRESH`]; never while hidden.
     fn refresh_device_report(&mut self) -> Option<(DeviceReport, u64)> {
         let protocol = self.usb.as_ref().map(UsbKeyboard::protocol)?;
-        if !driver::family::reports_device(protocol) {
+        if !protocol.facts().reports_itself {
             return None;
         }
         let looked_at = self.mirror.is_some() && !self.mirror_glance;
@@ -3218,7 +3221,7 @@ impl Actor {
         for k in &detected {
             // A keyboard that reports its battery on the cable shows only
             // that there: an older Bluetooth reading is not a cable reading.
-            let own_report = k.connection == ConnectionKind::Usb && driver::family::battery_over_usb(k.protocol());
+            let own_report = k.connection == ConnectionKind::Usb && k.protocol().facts().battery_on_cable;
             let battery = match (&k.ble, k.connection) {
                 // The standard battery service: read when the keyboard
                 // connects (its reading is dropped then, `set_peers`), and
@@ -3919,10 +3922,9 @@ mod tests {
 
     #[test]
     fn only_ff13_macro_saves_wait_after_a_live_stream() {
-        use crate::driver::family::macro_write_after_live;
         use kb_devices::Protocol;
-        assert!(macro_write_after_live(Protocol::SonixFf13).is_some());
-        assert_eq!(macro_write_after_live(Protocol::AjazzAa), None);
+        assert!(Protocol::SonixFf13.facts().rest_after_live.is_some());
+        assert_eq!(Protocol::AjazzAa.facts().rest_after_live, None);
     }
 
     #[test]
