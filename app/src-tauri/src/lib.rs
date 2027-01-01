@@ -1413,6 +1413,7 @@ async fn unsupported_report(app: AppHandle, id: String) -> Result<String, String
             &app.package_info().name,
             &channel::version_line(&app.package_info().version.to_string()),
             &windows,
+            &kb_winsys::os::processor().describe(),
             &details,
         ))
     })
@@ -1528,6 +1529,14 @@ fn trial_bring_in(device: Device<'_>, key: String, steps: Vec<kb_features::Unloc
 #[tauri::command]
 fn refresh_keyboards(device: Device<'_>) -> Result<(), String> {
     device.send(Request::Refresh)
+}
+
+/// "Try again" on a keyboard that is connected and doesn't answer: ask it
+/// now. Nothing is written to it.
+#[tauri::command]
+async fn ask_keyboard_again(device: Device<'_>) -> Result<(), String> {
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || handle.call(Request::AskAgain)).await.map_err(|e| e.to_string())?
 }
 
 /// The user said to write on this untested firmware version ("1.07") for
@@ -2191,6 +2200,7 @@ async fn diagnostics_report(app: AppHandle, language: String, context: Option<St
             },
             windows: kb_winsys::os::windows_release()
                 .map_or_else(|| format!("unknown (build {})", os_build()), |r| r.describe()),
+            processor: kb_winsys::os::processor().describe(),
             webview: tauri::webview_version().unwrap_or_else(|e| format!("unknown ({e})")),
             ui_language: language.chars().take(8).collect(),
             context,
@@ -3108,6 +3118,7 @@ pub fn run() {
             inbox_action,
             keyboards,
             refresh_keyboards,
+            ask_keyboard_again,
             confirm_firmware,
             firmware_question,
             settings_resets,

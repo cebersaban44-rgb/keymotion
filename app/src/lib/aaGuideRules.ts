@@ -701,9 +701,9 @@ const CHECK_TEXT: Record<GuideCheck, string> = {
 const RESULT_TEXT: Record<GuideResult, string> = { worked: "worked", failed: "didn't work", skipped: "skipped" };
 
 /** The parts of the diagnostics report (app/src-tauri/src/diagnostics.rs)
- *  the shared text takes: the app and Windows versions and the "AA"
- *  keyboard section, nothing else (not the log, not the data files). */
-export function reportParts(report: string): { app: string | null; windows: string | null; aa: string[]; keyboards: string[] } {
+ *  the shared text takes: the app and Windows versions, the kind of
+ *  processor and the "AA" keyboard section, nothing else (not the log, not the data files). */
+export function reportParts(report: string): { app: string | null; windows: string | null; processor: string | null; aa: string[]; keyboards: string[] } {
   const lines = report.split(/\r?\n/);
   const value = (prefix: string) => lines.find((l) => l.startsWith(prefix))?.slice(prefix.length).trim() || null;
   const aa: string[] = [];
@@ -722,7 +722,7 @@ export function reportParts(report: string): { app: string | null; windows: stri
       keyboards.push(line);
     }
   }
-  return { app: value("App version: "), windows: value("Windows: "), aa, keyboards };
+  return { app: value("App version: "), windows: value("Windows: "), processor: value("Processor: "), aa, keyboards };
 }
 
 /** The keyboard form's required question (.github/ISSUE_TEMPLATE/
@@ -778,7 +778,7 @@ export function sharedKeyboard(p: GuideProgress, model: string, firmware: string
  *  simulated keyboard of a development build said at the top. English,
  *  at most `SHARED_MAX` characters. */
 export function sharedText(i: ShareInput): string {
-  const { app, windows, aa, keyboards } = reportParts(i.report);
+  const { app, windows, processor, aa, keyboards } = reportParts(i.report);
   const kb = sharedKeyboard(i.progress, i.model, i.firmware);
   const out = [`Keymotion test guide: ${kb.model}, firmware ${kb.firmware ?? "unknown"}`];
   if (aa.some((l) => l.includes(SIMULATED))) out.push("(simulated keyboard)");
@@ -811,7 +811,7 @@ export function sharedText(i: ShareInput): string {
     if (note) line += ` Note: ${note}`;
     out.push(line);
   });
-  out.push("", `App version: ${app ?? "unknown"}`, `Windows: ${windows ?? "unknown"}`, "");
+  out.push("", `App version: ${app ?? "unknown"}`, `Windows: ${windows ?? "unknown"}`, `Processor: ${processor ?? "unknown"}`, "");
   if (aa.length) out.push('"AA" keyboard:', ...aa);
   else out.push("Keyboards:", ...(keyboards.length ? keyboards : ["  not connected when this text was made"]));
   const text = out.join("\n") + "\n";

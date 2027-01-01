@@ -617,6 +617,7 @@ mod tests {
             app_version: "1.3.0-beta.2 (GitHub)".into(),
             time: "t".into(),
             windows: "Windows 11".into(),
+            processor: "x64".into(),
             webview: "142".into(),
             ui_language: "en".into(),
             context: Some(what),

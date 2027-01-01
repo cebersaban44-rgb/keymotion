@@ -85,7 +85,12 @@ features: Array<Feature>,
 /**
  * What every connection mode of this model offers.
  */
-modes: Array<ModeInfo>, hasCommandChannel: boolean, hasDisplayChannel: boolean, bleName: string | null, bleAddress: string | null, 
+modes: Array<ModeInfo>, hasCommandChannel: boolean, hasDisplayChannel: boolean, 
+/**
+ * On the cable, and its command channel takes nothing: connected, but
+ * not answering (device.rs `ChannelFailed`).
+ */
+stalled: boolean, bleName: string | null, bleAddress: string | null, 
 /**
  * Bluetooth only: the paired keyboard says it is connected right now.
  */
