@@ -206,6 +206,15 @@ impl SparkSnapshot {
     }
 }
 
+impl MacroRecord {
+    /// `None` for a damaged file.
+    pub fn head(&self) -> Option<MacroHead> {
+        let mut reply = [&[0; 3], self.head.0.as_slice()].concat();
+        reply.resize(frame::REPORT_LEN, 0);
+        (self.head.0.len() == 6).then(|| MacroHead::parse(&reply).ok())?
+    }
+}
+
 impl AreaRecord {
     /// The effect as the keyboard reported it, whatever its values.
     pub fn effect(&self) -> Option<Effect> {
@@ -409,12 +418,13 @@ impl Spark {
         })
     }
 
-    fn read_macros(&mut self, space: MacroSpace) -> Result<Vec<MacroRecord>> {
+    /// Every slot that isn't empty.
+    pub(super) fn read_macros(&mut self, space: MacroSpace) -> Result<Vec<MacroRecord>> {
         let mut out = Vec::new();
         for slot in 0..space.slots {
             let reply = self.ask(Read::MacroHead { slot })?;
             let head = MacroHead::parse(&reply)?;
-            if head == MacroHead::default() {
+            if head.is_empty() && head != MacroHead::ERASED {
                 continue;
             }
             // A length no macro can have, as an erased slot could read: kept

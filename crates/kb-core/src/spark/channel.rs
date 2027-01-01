@@ -50,7 +50,7 @@ pub fn could_be(iface: &HidInterface, all: &[HidInterface]) -> bool {
 }
 
 /// The opened command collection of such a keyboard. It writes only whole
-/// packets the guard lists, questions and the three writes, whoever asks it
+/// packets the guard lists, questions and the five writes, whoever asks it
 /// to.
 pub(super) struct Channel(HidChannel);
 
