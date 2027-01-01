@@ -2,7 +2,7 @@
 import type { KeyboardBackupReason } from "./KeyboardBackupReason";
 
 /**
- * A backup of an "AA" keyboard's settings (`keyboard_backups`).
+ * A backup of a keyboard's settings (`keyboard_backups`).
  */
 export type KeyboardBackupInfo = { 
 /**
@@ -24,6 +24,17 @@ matches: boolean,
  */
 colorKnown: boolean, 
 /**
- * The Fn layer is in it (the keyboard reported it then).
+ * The Fn layer is in it (the keyboard reported it then) and goes back
+ * with it.
  */
-holdsFn: boolean, };
+holdsFn: boolean, 
+/**
+ * The keyboard's own profile it is of, from 1, on one that shows only
+ * the active one: it goes back only while that profile is on.
+ */
+profile: number | null, 
+/**
+ * Its file can't be read, or isn't what was saved: it can't go back, and
+ * nothing but its name is known (`reason` and the rest say nothing).
+ */
+damaged: boolean, };

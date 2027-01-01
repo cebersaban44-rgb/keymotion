@@ -151,13 +151,19 @@ impl Spark {
         self.change_macro(tie, held.slot, MacroHead::EMPTY, &[], &[], &now)
     }
 
-    /// Take `mine` out of `slot` again, whole or half written. Anything else
-    /// in there is somebody else's and stays: `false`. **Writes the
-    /// keyboard's memory.**
+    /// Take `mine` out of `slot` again, whole, half written or half erased.
+    /// Anything else in there is somebody else's and stays: `false`. **Writes
+    /// the keyboard's memory.**
     pub fn take_back_macro(&mut self, backup: &SparkSnapshot, slot: u8, mine: &NewMacro) -> Result<bool> {
         let tie = self.tied(backup)?;
         let now = self.macros_now(tie)?;
-        let is_mine = held_in(&now, slot).and_then(MacroRecord::head) == Some(mine.head()?);
+        let head = mine.head()?;
+        // A step that isn't there yet, or any more, reads as memory nothing
+        // was written to, or as zeros.
+        let blank = [MacroStep::default(), MacroStep::from_bytes([0xFF; 4])];
+        let is_mine = held_in(&now, slot).is_some_and(|m| {
+            m.head() == Some(head) && steps_of(m).iter().zip(&mine.steps).all(|(s, w)| s == w || blank.contains(s))
+        });
         if is_mine {
             self.change_macro(tie, slot, MacroHead::EMPTY, &[], &[], &now)?;
         }
@@ -183,6 +189,16 @@ impl Spark {
             }
         }
         Ok(true)
+    }
+
+    /// The slots that hold something else than the backup says, first those
+    /// that only have to be emptied: that makes room for the others.
+    pub(super) fn macros_that_differ(&mut self, tie: Tie, backup: &SparkSnapshot) -> Result<Vec<u8>> {
+        let now = self.macros_now(tie)?;
+        let differs = |&slot: &u8| held_in(&now, slot) != held_in(&backup.macros, slot);
+        let mut slots: Vec<u8> = (0..backup.macro_slots).filter(differs).collect();
+        slots.sort_by_key(|&slot| held_in(&backup.macros, slot).is_some());
+        Ok(slots)
     }
 
     /// What every slot holds, all of `tie`'s profile.
