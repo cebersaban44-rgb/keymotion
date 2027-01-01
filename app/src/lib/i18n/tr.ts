@@ -1782,6 +1782,7 @@ export const tr: Messages = {
   "usage.sent.update": "Yeni sürümler ve Güncellemeler ayarı",
   "usage.sent.notice": "Keymotion'ın Windows bildirimleri",
   "usage.sent.run": "Keymotion penceresinin açık olup olmadığı ve nasıl başladığı",
+  "usage.sent.readOnly": "Klavyenizin hangi cevabı beklenmedik olduğu için Keymotion'ın onu yalnız okuduğu",
   "usage.sent.empty": "Henüz bir şey gönderilmedi.",
   "usage.sent.close": "Kapat",
   "settings.device": "Cihaz numaranız",

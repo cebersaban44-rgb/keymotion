@@ -1759,6 +1759,7 @@ export const ru: Partial<Messages> = {
   "usage.sent.update": "Новые версии и настройка «Обновления»",
   "usage.sent.notice": "Уведомления Windows от Keymotion",
   "usage.sent.run": "Было ли открыто окно и как запустился Keymotion",
+  "usage.sent.readOnly": "Какая часть ответов клавиатуры оказалась неожиданной, из-за чего Keymotion её только читает",
   "usage.sent.empty": "Пока ничего не отправлено.",
   "usage.sent.close": "Закрыть",
   "settings.device": "Номер вашего устройства",

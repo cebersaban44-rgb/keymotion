@@ -1790,6 +1790,7 @@ export const en = {
   "usage.sent.update": "New versions, and what Updates is set to",
   "usage.sent.notice": "Windows notifications from Keymotion",
   "usage.sent.run": "Whether Keymotion's window was open, and how it started",
+  "usage.sent.readOnly": "Which part of your keyboard's answers looked unexpected, so that Keymotion only reads it",
   "usage.sent.empty": "Nothing has been sent yet.",
   "usage.sent.close": "Close",
   "settings.device": "Your device number",

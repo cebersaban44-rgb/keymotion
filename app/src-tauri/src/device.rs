@@ -1147,6 +1147,8 @@ pub struct DayNotes {
     /// The connections a known keyboard is on (Konu 5b.5), Bluetooth only
     /// while Windows sees it connected.
     pub connections: Vec<crate::usage::tally::Connection>,
+    /// Which parts of the "AA" keyboard's answers keep it read-only.
+    pub read_only: Vec<&'static str>,
 }
 
 impl DayNotes {
@@ -1165,6 +1167,9 @@ impl DayNotes {
         }
         for &c in &self.connections {
             t.note_connection(c);
+        }
+        for part in &self.read_only {
+            t.note_read_only(part);
         }
     }
 }
@@ -1262,6 +1267,7 @@ fn day_notes(
         seen,
         feature_map: shown.map(crate::catch::feature_map).unwrap_or_default(),
         connections: infos.iter().filter_map(KeyboardInfo::usage_connection).collect(),
+        read_only: Vec::new(),
     }
 }
 
@@ -4348,7 +4354,8 @@ impl Actor {
         self.notes_due |= changed || unsupported_changed;
         if self.notes_due && settled {
             self.notes_due = false;
-            let notes = day_notes(&infos, &unsupported, &detected);
+            let read_only = self.aa_driver().map(|d| d.odd_parts().into_iter().collect()).unwrap_or_default();
+            let notes = DayNotes { read_only, ..day_notes(&infos, &unsupported, &detected) };
             if let Ok(mut snap) = self.shared.lock() {
                 snap.day_notes = notes.clone();
             }
@@ -7898,6 +7905,11 @@ mod tests {
             let dir = TempDir::new("actor-insane");
             let (a, _) = actor(&dir.0, "insane");
             assert_eq!(why(&info(&a)), Some(Reason::Error));
+            let parts = |a: &Actor| a.shared.lock().unwrap().day_notes.read_only.clone();
+            assert!(!parts(&a).is_empty(), "and the day's counts have the part");
+            let dir = TempDir::new("actor-sane");
+            let (a, _) = actor(&dir.0, "");
+            assert!(parts(&a).is_empty());
         }
 
         #[test]

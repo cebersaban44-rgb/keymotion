@@ -39,7 +39,7 @@ use kb_protocol::sonix::keymap::{KeyAction, Layer};
 use kb_protocol::sonix::macros::MacroStep;
 use kb_protocol::sonix::screen::ScreenAnimation;
 use kb_protocol::sonix::{ClockTime, EffectSettings, Rgb};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::fmt;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -522,6 +522,17 @@ impl AaDriver {
             Some(Err(e)) => Some(ReadOnly::NoBackup(e.clone())),
             None => Some(ReadOnly::NoBackup("not saved yet".into())),
         }
+    }
+
+    /// Which parts of its answers ([`kb_core::aa::PARTS`]) keep it read-only.
+    /// None when the read didn't finish: then it didn't answer.
+    pub fn odd_parts(&self) -> BTreeSet<&'static str> {
+        let odd = self.kb.snapshot().filter(|_| matches!(self.read, Read::Done { sane: false }));
+        odd.map(|s| kb_core::aa::check_reasons(s, self.target.usb))
+            .unwrap_or_default()
+            .iter()
+            .map(|r| r.part())
+            .collect()
     }
 
     fn writable(&mut self) -> Result<(), Error> {

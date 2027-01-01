@@ -72,7 +72,7 @@ pub use kb_protocol::aa::options::{Change as OptionsChange, Options, Pick as Opt
 pub use layout::{AaLayout, LayoutError, LayoutKey, Lights, KNOB_SLOTS};
 pub use snapshot::{
     broken_macros, check as check_sanity, check_reasons, AaSnapshot, ColorRecord, DeviceRecord, Hex, MacroBlock,
-    Reason as SanityReason, Section, READ_LEVEL_MAX,
+    Reason as SanityReason, Section, PARTS, READ_LEVEL_MAX,
 };
 
 use kb_protocol::aa::guard::{self, Blocked, Channel};

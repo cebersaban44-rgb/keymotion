@@ -1756,6 +1756,7 @@ export const zhCN: Partial<Messages> = {
   "usage.sent.update": "新版本以及“更新”的设置",
   "usage.sent.notice": "Keymotion 的 Windows 通知",
   "usage.sent.run": "Keymotion 的窗口是否打开，以及它如何启动",
+  "usage.sent.readOnly": "键盘的哪一部分回答与预期不符，因此 Keymotion 只读取它",
   "usage.sent.empty": "尚未发送任何内容。",
   "usage.sent.close": "关闭",
   "settings.device": "你的设备编号",
