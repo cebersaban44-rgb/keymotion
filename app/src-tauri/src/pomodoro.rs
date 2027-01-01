@@ -1094,7 +1094,7 @@ mod tests {
     }
 
     fn ak980() -> KeyMap {
-        let model = kb_devices::catalogue().unwrap().iter().find(|m| m.id.contains("ak980")).unwrap();
+        let model = kb_devices::catalogue().unwrap().iter().find(|m| m.id == "ajazz-ak980-pro").unwrap();
         KeyMap::of(model)
     }
 

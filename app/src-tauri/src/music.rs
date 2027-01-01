@@ -849,7 +849,7 @@ mod tests {
     use std::f64::consts::TAU;
 
     fn model() -> &'static Model {
-        kb_devices::catalogue().unwrap().iter().find(|m| m.id.contains("ak980")).unwrap()
+        kb_devices::catalogue().unwrap().iter().find(|m| m.id == "ajazz-ak980-pro").unwrap()
     }
 
     fn keys() -> Keys {

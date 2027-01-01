@@ -15,15 +15,15 @@
 //!   keyboard when the channel opens, keeps it read-only when it does not
 //!   look as expected, switches it to per-key mode for live lights and back,
 //!   and keeps its backups.
-//! * Shinetek's two ([`Protocol::ShinetekFf02`], [`Protocol::ShinetekFf01`],
-//!   `kb_core::shinetek`): their arm is [`crate::shinetek::StDriver`], which
-//!   remembers what the keyboard doesn't tell, the light to go back to
-//!   first. Nothing of it reaches a real keyboard while the family's
-//!   `Facts::writable` is false.
 //! * SparkLink ([`Protocol::SparkLink`], `kb_core::spark`): its arm is
 //!   [`crate::spark::SparkDriver`], which reads the keyboard when the channel
 //!   opens, backs it up, saves one profile at a time and can put a backup
 //!   back. Nothing of it reaches a real keyboard while the family's
+//!   `Facts::writable` is false.
+//! * Shinetek's two ([`Protocol::ShinetekFf02`], [`Protocol::ShinetekFf01`],
+//!   `kb_core::shinetek`): their arm is [`crate::shinetek::StDriver`], which
+//!   remembers what the keyboard doesn't tell, the light to go back to
+//!   first. Nothing of it reaches a real keyboard while the family's
 //!   `Facts::writable` is false.
 //!
 //! [`Ports`] is where channels come from: the HID subsystem, or in debug
@@ -157,13 +157,8 @@ impl Error {
                 | StError::Unclear
                 | StError::NoJournal(_) => None,
             },
-            Self::Ff13(_)
-            | Self::Aa(_)
-            | Self::AaScreen(_)
-            | Self::Spark(_)
-            | Self::Waits(_)
-            | Self::NotNow
-            | Self::Refused(_) => None,
+            Self::Spark(e) => crate::spark::stops(e),
+            Self::Ff13(_) | Self::Aa(_) | Self::AaScreen(_) | Self::Waits(_) | Self::NotNow | Self::Refused(_) => None,
         }
     }
 
@@ -314,7 +309,8 @@ impl<C: FeaturePort> Driver<C> {
     pub fn guide(&mut self) -> Option<&mut dyn Steps> {
         match self {
             Self::St(d) => Some(&mut **d),
-            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => None,
+            Self::Spark(d) => Some(&mut **d),
+            Self::Ff13(_) | Self::Aa(_) => None,
         }
     }
 
@@ -476,11 +472,11 @@ impl<C: FeaturePort> Driver<C> {
                 d.live_starting();
                 Ok(())
             }
+            Self::Spark(_) => Err(Error::Waits(crate::spark::NO_LIVE)),
             Self::St(d) => {
                 d.live_starting();
                 Ok(())
             }
-            Self::Spark(_) => Err(not_yet("live lights")),
         }
     }
 
@@ -515,8 +511,8 @@ impl<C: FeaturePort> Driver<C> {
                 Ok(true)
             }
             Self::Aa(d) => d.live_frame(frame),
+            Self::Spark(_) => Err(Error::Waits(crate::spark::NO_LIVE)),
             Self::St(d) => d.live_frame(frame).map(|()| true),
-            Self::Spark(_) => Err(not_yet("live lights")),
         }
     }
 
@@ -716,11 +712,6 @@ pub fn ff13_mirror(
     };
     let peak = scale_to_level(255, if level == 0 { MAX_LEVEL } else { level });
     readback::decode_frame(raw, expected, peak)
-}
-
-/// A family's save that is not in yet.
-fn not_yet(what: &str) -> Error {
-    Error::Refused(format!("Keymotion can't change this keyboard's {what} yet"))
 }
 
 /// What opening a command channel needs to know about the keyboard.
@@ -976,7 +967,8 @@ pub fn left_behind(protocol: Protocol, data_dir: &std::path::Path, record_id: &s
         Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => {
             shinetek::left_behind(data_dir, &shinetek::notes_id(record_id, firmware))
         }
-        Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::SparkLink => false,
+        Protocol::SparkLink => crate::spark::left_behind(data_dir, record_id),
+        Protocol::SonixFf13 | Protocol::AjazzAa => false,
     }
 }
 

@@ -1593,6 +1593,10 @@ mod tests {
                 (0xFF01, 0x01, "06 01 ff 09 01 a1 01 85 07 75 08 95 3f 09 04 91 02 09 03 b1 02 c0"),
                 (0xFF00, 0x01, "06 00 ff 09 01 a1 01 85 03 19 f1 29 f8 15 00 25 01 75 01 95 08 81 02 c0"),
             ],
+            "sparklink" => [
+                (0xFFB0, 0x01, "06 b0 ff 09 01 a1 01 75 08 95 40 09 02 81 02 09 03 91 02 c0"),
+                (0xFFF0, 0x01, "06 f0 ff 09 01 a1 01 75 08 95 40 09 02 81 02 09 03 91 02 c0"),
+            ],
             other => panic!("say here which channels a keyboard of the {other} family has"),
         };
         let product = mode.product_is.first().or(mode.product_contains.as_ref()).cloned();
@@ -1632,19 +1636,34 @@ mod tests {
                     "ajazz-aa" => (".aa", true, "aa", 0, keys(false)),
                     "shinetek-ff02" => (".st", true, "unknown", 0, keys(false)),
                     "shinetek-ff01" => (".st1", false, "unknown", 0, keys(false)),
+                    "sparklink" => (
+                        ".spark",
+                        false,
+                        "steps",
+                        0,
+                        KeyActionSupport {
+                            double_click: false,
+                            toggle_macro: false,
+                            mouse_in_macros: false,
+                            high_f_keys: false,
+                            media: info.limits.key_actions.media,
+                            ..KeyActionSupport::EVERY
+                        },
+                    ),
                     other => panic!("say here what a keyboard of the {other} family is known for"),
                 };
-                let (ff13, aa) = (family == "sonix-ff13", family == "ajazz-aa");
+                let (ff13, aa, spark) = (family == "sonix-ff13", family == "ajazz-aa", family == "sparklink");
+                assert_eq!(info.limits.key_actions.media.map(<[u16]>::len), spark.then_some(14));
                 assert_eq!(json["recordId"], format!("{}{suffix}", m.id));
                 assert_eq!(json["batteryOverUsb"], battery, "{}", m.id);
                 let facts = serde_json::json!({
                     "writable": ff13 || aa,
-                    "readWhenOpened": aa,
-                    "backups": aa,
-                    "reportsItself": aa || family == "shinetek-ff02",
-                    "liveLights": family != "shinetek-ff01",
+                    "readWhenOpened": aa || spark,
+                    "backups": aa || spark,
+                    "reportsItself": aa || spark || family == "shinetek-ff02",
+                    "liveLights": !(spark || family == "shinetek-ff01"),
                     "reportsSettings": aa,
-                    "ownEffects": false,
+                    "ownEffects": spark,
                     "saysLightLingers": aa,
                     "redReadBackIsOpen": ff13,
                     "clockTurnsTheScreen": ff13,
@@ -1655,9 +1674,9 @@ mod tests {
                     "makersPage": m.protocol_of(mode).facts().makers_page,
                 });
                 assert_eq!(json["facts"], facts);
-                // Only "04 xx" keyboards have a level 0, and one ends at 4.
+                // "AA" and Shinetek's have no level 0, and one ends at 4.
                 let x87 = m.id == "board-x87pro-aa" && mode.pid == 0x80A1;
-                let levels = LevelRange { min: u8::from(!ff13), max: if x87 { 4 } else { 5 } };
+                let levels = LevelRange { min: u8::from(!(ff13 || spark)), max: if x87 { 4 } else { 5 } };
                 let limits = KeyboardLimits {
                     brightness: levels,
                     speed: levels,

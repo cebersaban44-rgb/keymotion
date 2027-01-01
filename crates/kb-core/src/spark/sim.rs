@@ -57,7 +57,7 @@ const fn at(usage_page: u16, usage: u16, interface: i32, descriptor: &'static st
 }
 
 /// Report 28: `1CA6:5405`, which its owner calls an AK980 MAX.
-pub static AK980_MAX: UsbBoard = UsbBoard {
+pub const AK980_MAX: UsbBoard = UsbBoard {
     pid: 0x5405,
     product: "AJAZZ Keyboard",
     collections: &[
@@ -69,6 +69,10 @@ pub static AK980_MAX: UsbBoard = UsbBoard {
         at(0xFFB0, 0x0001, 2, FFB0),
     ],
 };
+
+/// The same board in a keyboard of AJAZZ's that has no model file.
+pub static OTHER: UsbBoard =
+    UsbBoard { pid: AK980_MAX.pid, product: "AJAZZ TEST BOARD", collections: AK980_MAX.collections };
 
 /// Report 97: `1CA6:090E`. Its `FFF0` collection has the command channel's
 /// shape, and no file of the vendor mentions it.

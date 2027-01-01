@@ -7,7 +7,7 @@
  *  the V2 PRO's screen is taken to be the same (its model file says why).
  *  Another keyboard's may have the same size and show something else, so
  *  nothing is told from a screen's shape. */
-export const isAk980 = (modelId: string) => modelId.startsWith("ajazz-ak980");
+export const isAk980 = (modelId: string) => modelId === "ajazz-ak980-pro" || modelId === "ajazz-ak980-v2-pro";
 
 /** The largest size within `width`×`height` that has the screen's shape:
  *  all of it for a 240×135 one, a square for a 128×128 one. */
