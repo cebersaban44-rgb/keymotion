@@ -604,12 +604,12 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
-    /// The next frame can open a stream.
-    pub fn may_open_live(&self) -> bool {
+    /// The next frame can open a stream; `anew`: it is a new one's first.
+    pub fn may_open_live(&self, anew: bool) -> bool {
         match self {
             Self::Ff13(_) | Self::Aa(_) => true,
             Self::Spark(_) => false,
-            Self::St(d) => d.may_open_live(),
+            Self::St(d) => d.may_open_live(anew),
         }
     }
 

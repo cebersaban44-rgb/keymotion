@@ -1060,10 +1060,14 @@ impl StDriver {
         self.notes.painted.is_some() || self.notes.painting.is_some()
     }
 
-    /// The next frame can open the live mode: it waits for nothing.
-    pub fn may_open_live(&self) -> bool {
+    /// The next frame can open the live mode: it waits for nothing. `anew`:
+    /// it begins a stream ([`Self::live_starting`]).
+    pub fn may_open_live(&self, anew: bool) -> bool {
         let left = self.from_before && !self.left().is_empty();
-        !left && !self.yields && self.notes.light.is_some() && self.no_live_before.is_none_or(|t| Instant::now() >= t)
+        !left
+            && (anew || !self.yields)
+            && self.notes.light.is_some()
+            && self.no_live_before.is_none_or(|t| Instant::now() >= t)
     }
 
     /// A still picture as near to the light it has as can be: between two

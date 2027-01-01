@@ -4096,7 +4096,7 @@ impl Actor {
         };
         // Where the driver waits for something nothing goes out, and nothing
         // is counted.
-        let opens = self.command.as_ref().is_some_and(|c| c.driver.may_open_live());
+        let opens = self.command.as_ref().is_some_and(|c| c.driver.may_open_live(!c.live));
         match self.alerts_alone().filter(|_| may) {
             Some(_) if !opens => self.open_for_alerts(),
             Some(agents) => self.count_alert(agents),
