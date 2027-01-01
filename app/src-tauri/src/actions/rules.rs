@@ -17,8 +17,12 @@ const APART: Duration = Duration::from_secs(1);
 const BURST: usize = 5;
 const BURST_WITHIN: Duration = Duration::from_secs(3);
 /// The same, however slowly the presses come: after this many runs the key
-/// must have been quiet once. Five in a row is more than a person means.
+/// must have been quiet once. Five windows in a row are more than a person
+/// means.
 const RUNS: usize = 5;
+/// For what opens no window: a person may want that more often in a row, and
+/// a key that is stuck does less harm.
+const RUNS_WITHOUT_WINDOW: usize = 10;
 const QUIET: Duration = Duration::from_secs(10);
 /// A press that waited longer than this for another action to open is no
 /// longer what the user wants.
@@ -157,7 +161,8 @@ impl Rules {
     /// What a press of `slot` at `at` leads to. By the time of the press,
     /// not of its turn: presses made while something was opening are late
     /// when they are looked at, and must not open it again and again.
-    fn judge(&mut self, slot: u8, at: Instant, now: Instant) -> Judged {
+    /// `runs`: how many it may make before it was quiet once.
+    fn judge(&mut self, slot: u8, at: Instant, now: Instant, runs: usize) -> Judged {
         let since = |earlier: Instant| at.saturating_duration_since(earlier);
         let t = self.keys.entry(slot).or_insert_with(|| Track::new(at));
         t.silent_until(at);
@@ -169,7 +174,7 @@ impl Rules {
         t.presses.push_back(at);
         let late = now.saturating_duration_since(at) > STALE;
         let too_soon = late || t.ended.is_some_and(|ended| at < ended + APART);
-        if t.presses.len() > BURST || (!too_soon && t.runs >= RUNS) {
+        if t.presses.len() > BURST || (!too_soon && t.runs >= runs) {
             t.resting = true;
             let tell = t.told.is_none_or(|told| since(told) >= TELL_AGAIN);
             if tell {
@@ -206,6 +211,13 @@ impl Rules {
     }
 }
 
+fn runs_of(job: &ActionJob) -> usize {
+    match job {
+        ActionJob::Text { .. } | ActionJob::Focus => RUNS_WITHOUT_WINDOW,
+        _ => RUNS,
+    }
+}
+
 /// A key went down at `at` (once per press: the listener takes repeats
 /// out). `action`: what this computer has for it. `rules` is free while
 /// something opens.
@@ -218,7 +230,7 @@ pub fn press(rules: &Mutex<Rules>, slot: u8, at: Instant, action: Option<&Action
         return ActionOutcome::Away;
     }
     let lock = || rules.lock().unwrap_or_else(PoisonError::into_inner);
-    let judged = lock().judge(slot, at, hands.now());
+    let judged = lock().judge(slot, at, hands.now(), runs_of(&action.job));
     match judged {
         Judged::Not(outcome) => outcome,
         Judged::Rest { tell } => {
@@ -352,6 +364,11 @@ mod tests {
         }
     }
 
+    /// One that opens a window.
+    fn site() -> Action {
+        Action { job: ActionJob::Web { url: "https://a.b".into() }, ..timer(true) }
+    }
+
     #[test]
     fn a_press_runs_once_the_modifiers_are_up() {
         let hands = Fake::new();
@@ -446,8 +463,8 @@ mod tests {
     /// Keys that are pressed at the same moments, every `every`, for
     /// `lasting`, the way the app takes them: in turn, none while something
     /// opens, and lost when 32 wait. How often something ran.
-    fn storm(hands: &Fake, keys: &[u8], every: Duration, lasting: Duration) -> usize {
-        let (start, a) = (hands.now(), timer(true));
+    fn storm(hands: &Fake, a: &Action, keys: &[u8], every: Duration, lasting: Duration) -> usize {
+        let start = hands.now();
         let (mut next, mut ran, mut queue) = (0u32, 0, VecDeque::new());
         loop {
             while start + every * next <= hands.now() {
@@ -459,23 +476,26 @@ mod tests {
                 next += 1;
             }
             match queue.pop_front() {
-                Some((key, at)) => ran += usize::from(hands.press_of(key, &a, at) == ActionOutcome::Ran),
+                Some((key, at)) => ran += usize::from(hands.press_of(key, a, at) == ActionOutcome::Ran),
                 None if hands.now() - start > lasting => return ran,
                 None => hands.wait(start + every * next - hands.now()),
             }
         }
     }
 
-    /// However slowly it repeats: never six times without a pause.
+    /// However slowly it repeats: never six windows without a pause, nor
+    /// eleven turns of the focus timer.
     #[test]
     fn a_slow_stuck_key_rests_too() {
-        for every in [700, 1_100, 2_000, 4_900, 9_900] {
-            let hands = Fake::new();
-            assert_eq!(storm(&hands, &[0], ms(every), ms(600_000)), RUNS, "every {every} ms");
-            let told = hands.took().iter().filter(|l| *l == "Resting").count();
-            assert_eq!(told, 1, "every {every} ms");
-            hands.wait(QUIET);
-            assert_eq!(hands.press(0, &timer(true)), ActionOutcome::Ran);
+        for (action, runs) in [(site(), 5), (timer(true), 10)] {
+            for every in [700, 1_100, 2_000, 4_900, 9_900] {
+                let hands = Fake::new();
+                assert_eq!(storm(&hands, &action, &[0], ms(every), ms(600_000)), runs, "every {every} ms");
+                let told = hands.took().iter().filter(|l| *l == "Resting").count();
+                assert_eq!(told, 1, "every {every} ms");
+                hands.wait(QUIET);
+                assert_eq!(hands.press(0, &action), ActionOutcome::Ran);
+            }
         }
     }
 
@@ -489,25 +509,32 @@ mod tests {
         for (keys, every) in cases {
             let hands = Fake::new();
             hands.takes.set(ms(12_000));
-            let ran = storm(&hands, keys, ms(every), ms(1_800_000));
+            let ran = storm(&hands, &site(), keys, ms(every), ms(1_800_000));
             assert!((1..=RUNS * keys.len()).contains(&ran), "{keys:?} every {every} ms: {ran}");
         }
     }
 
-    /// Five uses in a row are a person's; the sixth rests, and is told why.
+    /// Five uses in a row are a person's, ten where no window opens; the
+    /// next one rests, and is told why.
     #[test]
-    fn a_person_may_use_it_five_times_in_a_row() {
+    fn a_person_may_use_it_several_times_in_a_row() {
+        let text = Action { job: ActionJob::Text { text: "Dear".into() }, ..timer(true) };
+        for (a, runs) in [(site(), 5), (timer(true), 10), (text, 10)] {
+            several_in_a_row(&a, runs);
+        }
+    }
+
+    fn several_in_a_row(a: &Action, runs: usize) {
         let hands = Fake::new();
-        let a = timer(true);
-        for _ in 0..5 {
-            assert_eq!(hands.press(0, &a), ActionOutcome::Ran);
+        for _ in 0..runs {
+            assert_eq!(hands.press(0, a), ActionOutcome::Ran);
             hands.wait(ms(1_500));
         }
         assert!(!hands.took().contains(&"Resting".to_string()));
-        assert_eq!(hands.press(0, &a), ActionOutcome::Resting);
+        assert_eq!(hands.press(0, a), ActionOutcome::Resting);
         assert_eq!(hands.took(), ["Resting"]);
         hands.wait(QUIET);
-        assert_eq!(hands.press(0, &a), ActionOutcome::Ran);
+        assert_eq!(hands.press(0, a), ActionOutcome::Ran);
     }
 
     /// Two keys used one right after the other, day by day: the hours

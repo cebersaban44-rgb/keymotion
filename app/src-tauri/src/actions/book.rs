@@ -91,9 +91,12 @@ impl Way {
     }
 }
 
-/// The way a new action gets: the one switch between the two until the
-/// measurement on a real keyboard has decided (`kb measure`;
-/// keymotion-notes: surum-1-4-3/03-tus-eylemleri.md §8).
+/// The way a new action gets. Measured with `kb measure` on the reference
+/// keyboard (AK980 PRO, firmware 1.06) on 1 January 2027: 0x1D0 and 0x1EF
+/// came 3 times of 3, each press with its release, over the cable, the
+/// 2.4 GHz receiver and Bluetooth, no program in front minded them, and a
+/// program they opened came to the front. They arrive while Windows is
+/// locked as well, where a shortcut does not (`Hands::away` is for that).
 pub const WAY: Way = Way::Code;
 
 /// What a key does.
