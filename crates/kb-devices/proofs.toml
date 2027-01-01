@@ -6,8 +6,22 @@
 #
 # Before a release: add what came in since the last one, one entry per
 # person (the same person twice is one entry), and only what they said
-# "Worked" to. Leave out an answer nothing was saved for. No names, device
-# numbers or countries: `owner` only tells two people apart.
+# "Worked" to. No names, device numbers or countries: `owner` only tells two
+# people apart.
+#
+# An answer without a save behind it is never entered: it opens the same on
+# other people's keyboards. How to tell:
+# * From 1.4.3 on the results say it on each step: "Saved on this step.", or
+#   "No save seen on this step." (live lights: shown, or not seen).
+# * Before that, the log in the report: "keymap layer written", "macros
+#   written", "screen upload done", "keyboard clock set", "keyboard backup
+#   restored" between the step's opening and its answer; on an "AA" keyboard
+#   also "saves read back as written since connected".
+# * 1.4.2 and before leave no line for an effect or key colors. There
+#   `lighting.json` tells, by its size in the report: about 400 bytes is a
+#   light that was only chosen, 497 and more one that was saved.
+# * Without a report, usage data: the feature has to be among those used that
+#   day. That means a save was asked for, not that it went well.
 
 # The project's own AK980 PRO, tried feature by feature.
 [[proof]]
@@ -91,3 +105,13 @@ usb = [0x0C45, 0x8019]
 firmware = 0x0162
 owner = "h"
 works = ["effect", "live", "per-key", "keymap", "macros", "screen", "clock", "restore"]
+
+# 2026-12-31: an Epomaker HE80, the first keyboard with magnetic switches.
+# Everything saved read back as written, and the key sent what was put on it.
+[[proof]]
+model = "board-epomaker-he80-aa"
+family = "ajazz-aa"
+usb = [0x0C45, 0x8092]
+firmware = 0x0116
+owner = "i"
+works = ["effect", "live", "per-key", "keymap", "macros", "restore"]

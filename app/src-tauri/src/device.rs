@@ -2968,6 +2968,8 @@ impl Actor {
         if let (Some(usb), Some(step)) = (&self.usb, step) {
             check.verified &= crate::trial::verified_steps(usb.mode).contains(&step);
             check.verified |= self.tried(usb).free().contains(&step);
+            // Nor one this computer saves with already.
+            check.verified |= self.tried(usb).used().contains(&step);
         }
         Some(check)
     }
@@ -3429,6 +3431,11 @@ impl Actor {
         self.usb_firmware = usb.and_then(|k| k.firmware);
         if usb.is_some_and(|k| self.trials.follow(k)) {
             tracing::info!(record = ?self.usb.as_ref().map(|k| &k.record_id), "answers from before it was on the list kept");
+            if let Err(e) = self.store_trials() {
+                tracing::warn!("{e}");
+            }
+        }
+        if self.bring_used() {
             if let Err(e) = self.store_trials() {
                 tracing::warn!("{e}");
             }
@@ -4248,6 +4255,9 @@ impl Actor {
     /// looks at the keyboard for what a per-app rule or an agent saves.
     fn count_write(&mut self, well: bool) {
         let Some(step) = self.write_step else { return };
+        if well {
+            self.keep_used(step);
+        }
         if matches!(self.write_by, Some(FeatureId::ProfilesByApp | FeatureId::Agents)) {
             return;
         }
@@ -4256,6 +4266,50 @@ impl Actor {
         } else if self.went_out {
             self.step_failed(step);
         }
+    }
+
+    /// A save of `step` went well, whoever asked for it. Was it open without
+    /// the user's answer, it stays open here ([`Trials::used`]); on the step
+    /// the guide shows, the answer decides.
+    ///
+    /// [`Trials::used`]: crate::trial::Trials::used
+    fn keep_used(&mut self, step: UnlockStep) {
+        let Some(usb) = self.usb.as_ref().filter(|u| !u.model.tested() && !crate::trial::OWN.contains(&step)) else {
+            return;
+        };
+        let key = crate::trial::key(&usb.model.id, self.usb_firmware);
+        if self.trying.as_ref().is_some_and(|(k, s)| *k == key && *s == step) {
+            return;
+        }
+        if self.trials.used(&key, &[step]) {
+            if let Err(e) = self.store_trials() {
+                tracing::warn!("{e}");
+            }
+        }
+    }
+
+    /// The same for what was saved before [`Self::keep_used`] was: the app's
+    /// records of this keyboard's keys and macros say when it last wrote
+    /// them. Whether anything changed.
+    fn bring_used(&mut self) -> bool {
+        let Some(usb) = self.usb.as_ref().filter(|u| !u.model.tested()) else { return false };
+        let first = self.trials.used_since_ms == 0;
+        if first {
+            self.trials.used_since_ms = now_ms();
+        }
+        let since = self.trials.used_since_ms;
+        let before = |at: Option<u64>| at.is_some_and(|ms| ms < since);
+        let keys = self.keymaps.models.get(&usb.record_id);
+        let macros = self.macros.models.get(&usb.record_id);
+        let mut steps = Vec::new();
+        if keys.is_some_and(|k| before(k.base.written_ms) || before(k.fn_layer.written_ms)) {
+            steps.push(UnlockStep::Keymap);
+        }
+        if macros.is_some_and(|m| before(m.written_ms)) {
+            steps.push(UnlockStep::Macros);
+        }
+        let key = crate::trial::key(&usb.model.id, self.usb_firmware);
+        self.trials.used(&key, &steps) || first
     }
 
     /// Something was written, or shown, the way `step` is about.
@@ -6591,6 +6645,77 @@ mod tests {
             // The guide has that step again: it is the way back.
             let trial = info(&a).trial.unwrap();
             assert!(!trial.proven.contains(&UnlockStep::Effect) && trial.failed.contains(&UnlockStep::Effect));
+        }
+
+        /// What owners' results opened and somebody uses stays open for them
+        /// when a later version takes the results back: told by the app's own
+        /// records for saves from before, and from then on by each save.
+        #[test]
+        fn what_was_saved_here_stays_open_when_its_proof_goes() {
+            use crate::trial::{FailedHow, StepAnswer};
+            let dir = TempDir::new("actor-used");
+            // 1.4.2 saved a key here, and never heard whether it was right.
+            let layer = StoredLayer { written_ms: Some(5), ..Default::default() };
+            let mut before = Keymaps::default();
+            let record = "ajazz-ak980-v2-pro.aa";
+            before.models.insert(record.into(), StoredKeymap { base: layer, ..Default::default() });
+            // `actor_on` has no proofs at all: as if they were taken back.
+            let start = || {
+                let (mut a, _) = actor_on("aa8802", &dir.0, "", |_| {});
+                a.keymaps = before.clone();
+                a.enumerate();
+                a
+            };
+            let state = |a: &Actor| {
+                let t = info(a).trial.unwrap();
+                (t.open, t.used, t.proven)
+            };
+            let key_step = vec![UnlockStep::Keymap];
+            let mut a = start();
+            assert_eq!(a.usb.as_ref().unwrap().record_id, record);
+            assert_eq!(state(&a), (key_step.clone(), key_step.clone(), vec![]), "its keys alone");
+            let led =
+                a.usb.as_ref().unwrap().model.geometry.as_ref().unwrap().keys.iter().find(|k| k.hid == 4).unwrap().led;
+            call(&mut a, |reply| Request::ApplyKeymap {
+                layer: Layer::Base,
+                entries: vec![(led, KeyAction::key(0x05))],
+                base: None,
+                check_keys: false,
+                by: FeatureId::Keymap,
+                reply,
+            })
+            .expect("without the guide, and without the question about its firmware");
+
+            // "Skip" in the guide takes nothing away; "Didn't work" does.
+            let key = info(&a).trial.unwrap().key;
+            a.trial_answer(&key, UnlockStep::Keymap, StepAnswer::Skipped).unwrap();
+            a.enumerate();
+            assert_eq!(state(&a).0, key_step);
+            a.trial_answer(&key, UnlockStep::Keymap, StepAnswer::Failed(FailedHow::Wrong)).unwrap();
+            a.enumerate();
+            assert!(state(&a).0.is_empty() && state(&start()).0.is_empty(), "here and after a restart");
+
+            // A save on the step the guide shows is for its answer to judge.
+            a.handle(Request::ConfirmFirmware("1.29".into()));
+            for step in [UnlockStep::Effect, UnlockStep::Live] {
+                a.trial_try(key.clone(), Some(step)).unwrap();
+                let _ = call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r));
+            }
+            a.trial_try(key.clone(), None).unwrap();
+            a.enumerate();
+            assert!(state(&a).0.is_empty());
+
+            // Open because owners saw it work, and saved: kept from then on.
+            crate::trial::NO_PROOFS.set(false);
+            a.enumerate();
+            call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::ProfilesByApp, r)).unwrap();
+            let kept = Trials::load(&dir.0).keyboards[&key].clone();
+            assert!(kept.used.contains(&UnlockStep::Effect) && kept.unlocked.is_empty());
+            a.enumerate();
+            assert!(!state(&a).1.contains(&UnlockStep::Effect), "owners' results open it, as long as they stand");
+            drop(a);
+            let a = start();
+            assert_eq!(state(&a).0, [UnlockStep::Effect]);
         }
 
         #[test]

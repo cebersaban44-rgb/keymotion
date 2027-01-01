@@ -220,6 +220,14 @@ impl Tried<'_> {
         open
     }
 
+    /// Those open because this computer saved with them before, and for no
+    /// other reason ([`Trials::used`]).
+    pub fn used(&self) -> BTreeSet<UnlockStep> {
+        let Some(t) = self.kept else { return BTreeSet::new() };
+        let (open, free) = (self.open(), self.free());
+        still_used(t).filter(|s| open.contains(s) && !free.contains(s) && !t.unlocked.contains(s)).collect()
+    }
+
     /// Those open because owners of such keyboards saw them work ([`free`]).
     pub fn free(&self) -> BTreeSet<UnlockStep> {
         let mut free = free(self.model, self.mode, self.firmware, self.kept);
@@ -270,6 +278,9 @@ pub struct KeyboardTrial {
     pub unlocked: BTreeSet<UnlockStep>,
     /// Steps answered "Didn't work", with what happened.
     pub failed: BTreeMap<UnlockStep, String>,
+    /// Ways of writing this computer saved with while they were open without
+    /// an answer ([`Trials::used`]).
+    pub used: BTreeSet<UnlockStep>,
     /// When it last changed (Unix ms).
     pub changed_ms: u64,
     /// The answers given while only its command family was known are in
@@ -328,6 +339,8 @@ struct KeptTrial {
     unlocked: Vec<String>,
     failed: BTreeMap<String, String>,
     changed_ms: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    used: Vec<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     followed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -370,6 +383,7 @@ impl From<KeptTrial> for KeyboardTrial {
         let mut t = Self {
             unlocked: k.unlocked.iter().filter_map(|s| UnlockStep::parse(s)).collect(),
             failed: k.failed.into_iter().filter_map(|(s, how)| Some((UnlockStep::parse(&s)?, how))).collect(),
+            used: k.used.iter().filter_map(|s| UnlockStep::parse(s)).collect(),
             changed_ms: k.changed_ms,
             followed: k.followed,
             screen: k.screen,
@@ -394,6 +408,7 @@ impl From<KeyboardTrial> for KeptTrial {
         Self {
             unlocked: t.unlocked.iter().map(|s| s.as_str().to_string()).collect(),
             failed: t.failed.into_iter().map(|(s, how)| (s.as_str().to_string(), how)).collect(),
+            used: t.used.iter().map(|s| s.as_str().to_string()).collect(),
             changed_ms: t.changed_ms,
             followed: t.followed,
             screen: t.screen,
@@ -408,6 +423,14 @@ impl From<KeyboardTrial> for KeptTrial {
 #[serde(rename_all = "camelCase", default)]
 pub struct Trials {
     pub keyboards: BTreeMap<String, KeyboardTrial>,
+    /// Since when [`KeyboardTrial::used`] is kept (Unix ms; 0: not yet). For
+    /// saves from before, the app's own records tell.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub used_since_ms: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// What happened on a step that didn't work (Konu 4.4).
@@ -542,6 +565,23 @@ impl Trials {
         true
     }
 
+    /// Saves went well with `steps` on the keyboard `key`, which were open
+    /// there without the user's answer: because owners of others like it saw
+    /// them work. They stay open here, should a later version take that back
+    /// (an answer with no save behind it, `proofs.toml`): nobody finds a
+    /// feature locked that they use. No answer either: the guide still asks,
+    /// and "Didn't work" closes them. Whether anything changed.
+    pub fn used(&mut self, key: &str, steps: &[UnlockStep]) -> bool {
+        let kept = self.keyboards.get(key);
+        let new = |s: &&UnlockStep| !kept.is_some_and(|t| t.used.contains(s) || t.failed.contains_key(s));
+        let steps: Vec<_> = steps.iter().filter(new).copied().collect();
+        if steps.is_empty() {
+            return false;
+        }
+        self.keyboards.entry(key.to_string()).or_default().used.extend(steps);
+        true
+    }
+
     /// What the keyboard `key` said about its screen (`Tried::screen`) when
     /// the user answered the picture's step.
     pub fn screen_was(&mut self, key: &str, screen: [u8; 2]) {
@@ -565,7 +605,7 @@ impl Trials {
         if changed {
             t.changed_ms = now_ms;
         }
-        if t.unlocked.is_empty() && t.failed.is_empty() && t.settings_before.is_none() {
+        if t.unlocked.is_empty() && t.failed.is_empty() && t.used.is_empty() && t.settings_before.is_none() {
             self.keyboards.remove(key);
         }
         changed
@@ -599,9 +639,15 @@ fn open_steps(
     open.extend(verified_steps(mode));
     if let Some(t) = kept {
         open.extend(t.unlocked.iter().copied());
+        open.extend(still_used(t));
     }
     open.retain(|&step| offered(mode, step));
     open
+}
+
+/// [`KeyboardTrial::used`], without what the user said doesn't work.
+fn still_used(t: &KeyboardTrial) -> impl Iterator<Item = UnlockStep> + '_ {
+    t.used.iter().copied().filter(move |s| !t.failed.contains_key(s))
 }
 
 /// Whether a keyboard nobody tried has something `step` writes: a step for

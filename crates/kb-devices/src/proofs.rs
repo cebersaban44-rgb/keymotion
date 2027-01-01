@@ -13,9 +13,9 @@
 //! 3. [`Ring::Family`]: another model of the family whose keys the makers'
 //!    own drivers describe. Three different models; five for keys.
 //!
-//! Left to the test guide, whatever others said: magnetic switches (no owner
-//! of one has answered yet), keyboards the user picked from drawings,
-//! keyboards known by their command family alone, and the keyboard's own
+//! Left to the test guide, whatever owners of other models said: magnetic
+//! switches (only one such model's owner has answered so far), keyboards the
+//! user picked from drawings, keyboards known by their command family alone, and the keyboard's own
 //! settings on another model than the owners'. A picture goes only to a
 //! screen of a size an owner in the family saw work.
 //!
@@ -256,6 +256,24 @@ mod tests {
             let o = open(m, 0x8802, Protocol::AjazzAa, firmware);
             assert!(SEEN.iter().all(|w| o.contains_key(w)), "{o:?}");
             assert!(KEYS.iter().all(|w| !o.contains_key(w)), "{o:?}");
+        }
+    }
+
+    /// The first magnetic keyboard with an owner's results: they open its own
+    /// model, and no other magnetic one.
+    #[test]
+    fn a_magnetic_keyboards_results_stay_with_its_model() {
+        let he80 = model("board-epomaker-he80-aa");
+        assert!(he80.magnetic);
+        let on_116 = open(he80, 0x8092, Protocol::AjazzAa, 0x0116);
+        let all = [Way::Effect, Way::Live, Way::PerKey, Way::Keymap, Way::Macros, Way::Restore];
+        assert_eq!(on_116, all.map(|w| (w, Ring::Same)).into());
+        // Another firmware: what is seen at once, and its keys wait for a
+        // second owner.
+        let on_117 = open(he80, 0x8092, Protocol::AjazzAa, 0x0117);
+        assert_eq!(on_117, [Way::Effect, Way::Live, Way::PerKey].map(|w| (w, Ring::Model)).into());
+        for m in catalogue().unwrap().iter().filter(|m| m.magnetic && m.id != he80.id) {
+            assert!(m.modes.iter().all(|q| proven(m, q, Some(0x0116)).is_empty()), "{}", m.id);
         }
     }
 

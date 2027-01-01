@@ -197,6 +197,7 @@ pub fn trial_info(
         standing,
         open: tried.open().into_iter().collect(),
         proven: tried.settled().into_iter().collect(),
+        used: tried.used().into_iter().collect(),
         failed: kept.map(|k| k.failed.keys().copied().collect()).unwrap_or_default(),
         trying: trying.filter(shown),
         done: None,
