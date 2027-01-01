@@ -458,14 +458,15 @@ Bir katman 512 bayttır: 4 baytlık 128 yuva, `SAYFA P1 P2 P3`; `i` numaralı yu
 
 Keymotion yalnızca [3] ile [4]'ü değiştirir (`kb_protocol::aa::options`, `guard_options`):
 
-- Blok hemen önce okunur. [3], [4] ve [5] dışındaki bir bayt 0 değilse ya da bunlardan biri aralığının dışındaysa hiçbir şey yazılmaz. Silinmiş ve kısa bloklar da buna girer.
+- Blok, bütün beklemeler bittikten sonra, hemen önce okunur ve ardından yazılır. [3], [4] ve [5] dışındaki bir bayt 0 değilse ya da bunlardan biri aralığının dışındaysa hiçbir şey yazılmaz. Silinmiş ve kısa bloklar da buna girer.
 - Yeni blok bu okumadan yalnızca [3] ve [4]'te ayrılır. Bir test öteki bütün baytları bütün değerleriyle dener.
 - Tek pakette gider: `AA 21 38 00 00 00 01 00` ve 56 bayt; çünkü 0 adresine yazmak bloğun sayfasını siler. AJAZZ'ın eski web sayfası oraya sekiz bayt yazar.
-- Blok bütün olarak geri okunur. Gönderilenden başka bir şey hatadır ve sürücü yeni bir yazmadan önce klavyeyi yeniden okur.
+- Paket gitmeden önce eski blok bütün olarak diske yazılır (`keyboard-backups/aa-settings.json`; USB kimlikleri, klavye yazılımının sürümü ve tuşların, renklerin, makroların parmak iziyle birlikte) ve klavyede bütün bir blok olduğu kesinleşene kadar orada kalır. Keymotion onu geri yazmaz: yazma sırasında kablosu çekilen blok bildirilir, onarılmaz.
+- Blok bütün olarak geri okunur. Gönderilenden başka bir şey hatadır ve sürücü yeni bir yazmadan önce klavyeyi yeniden okur. Sıfırlama bildiriminden (`55 FC 05`) sonra hiçbir şey yeniden gönderilmez.
 - Tuş atama yazmasından sonra iki saniye beklenir: başka bir proje, 769 yazılımının hemen arkadan gelen seçenek yazmasını yok saydığını gördü (K0).
 - Manyetik anahtarlı klavyeye ve alıcı üzerinden hiçbir zaman yazılmaz; yalnızca AJAZZ'ın web sürücüsünün bu ayarı sunduğu USB kimliklerine yazılır (`boards.json`'da `settings`). Uyku süresi, klavyenin kablosuz olduğu biliniyorsa sunulur (model dosyasında `battery` ya da `receivers.json`'da model kodu).
 
-Henüz hiçbir klavyeye böyle yazılmadı; bu yüzden ayarlar yalnızca deneme rehberinde, klavyenin sahibiyle açılır ve rehber okuduğu iki değeri geri yazar.
+Henüz hiçbir klavyeye böyle yazılmadı; bu yüzden ayarlar yalnızca deneme rehberinde, klavyenin sahibiyle açılır. Rehber değiştirdiği değeri, yalnızca klavyede hâlâ tam olarak kendi yazdığı duruyorsa geri yazar.
 
 ### Kabloda pil
 

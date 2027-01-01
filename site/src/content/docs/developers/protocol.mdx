@@ -458,14 +458,15 @@ A layer is 512 bytes, 128 slots of 4 bytes `PAGE P1 P2 P3`; slot `i` is the key 
 
 Keymotion changes [3] and [4] and nothing else (`kb_protocol::aa::options`, `guard_options`):
 
-- The block is read right before. If any byte but [3], [4] and [5] isn't 0, or one of these is outside its range, nothing is written. An erased or a short block falls under this too.
+- The block is read right before, after every wait, and written at once. If any byte but [3], [4] and [5] isn't 0, or one of these is outside its range, nothing is written. An erased or a short block falls under this too.
 - The new block differs from that read in [3] and [4] only. A test runs through every other byte with every value.
 - It goes in one packet, `AA 21 38 00 00 00 01 00` and the 56 bytes, because a write at address 0 erases the page the block is on. AJAZZ's older web page writes eight bytes there.
-- The whole block is read back. Anything but what was sent is an error, and the driver reads the keyboard again before another write.
+- Before it goes, the whole old block is on disk (`keyboard-backups/aa-settings.json`, with the USB IDs, the firmware version and a fingerprint of the keys, colors and macros), and stays there until the keyboard is known to hold a whole block. Nothing in Keymotion writes it back: a block the cable was pulled on is reported, not repaired.
+- The whole block is read back. Anything but what was sent is an error, and the driver reads the keyboard again before another write. After a reset notice (`55 FC 05`) nothing is sent again.
 - Two seconds pass after a keymap write: another project saw firmware 769 ignore an option write that came right after one (K0).
 - Never on a keyboard with magnetic switches, never through a receiver, and only on USB IDs AJAZZ's web driver offers the setting for (`settings` in `boards.json`). The sleep time is offered when the keyboard is known to be wireless (`battery` in its model file, or its model code in `receivers.json`).
 
-No keyboard has been written this way yet, so the settings open only in the test guide, with the keyboard's owner, and the guide puts back the two values it read.
+No keyboard has been written this way yet, so the settings open only in the test guide, with the keyboard's owner. The guide puts back the value it changed, and only if the keyboard still holds exactly what the guide set.
 
 ### Battery on the cable
 
