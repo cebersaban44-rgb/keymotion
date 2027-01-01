@@ -75,6 +75,7 @@ use crate::aa::AaPort;
 use crate::driver::Ff13Port;
 use kb_core::aa::sim::{Faults, Sim};
 use kb_core::aa::UsbIdentity;
+use kb_core::shinetek::command_board;
 use kb_core::sonix::sim as ff13;
 use kb_transport::hid::{Bus, HidInterface};
 
@@ -702,6 +703,18 @@ impl SimBoard {
         self.kind.as_ref()
     }
 
+    /// The Shinetek keyboard whose command collection is at `path`.
+    pub fn shinetek(&self, path: &str) -> Result<&kb_core::shinetek::sim::Sim, String> {
+        match self.kind.as_ref().filter(|_| self.radio.cable) {
+            Some(Kind::Shinetek(sim))
+                if sim.interfaces().iter().any(|(i, _)| i.path == path && command_board(i).is_ok()) =>
+            {
+                Ok(sim)
+            }
+            _ => Err("keyboard disconnected".into()),
+        }
+    }
+
     /// What it says about itself (kinds.rs), asked over the collection at
     /// `path`; `None` when that is not its command channel.
     pub fn ask_kind(&self, path: &str) -> Option<String> {
@@ -709,7 +722,7 @@ impl SimBoard {
         let (iface, _) = kind.collections().into_iter().find(|(i, _)| i.path == path)?;
         match kind {
             Kind::Shinetek(sim) => {
-                let board = kb_core::shinetek::command_board(&iface).ok()?;
+                let board = command_board(&iface).ok()?;
                 (board.dialect() == kb_core::shinetek::Dialect::Ff02).then(|| crate::kinds::ask_shinetek(sim.open()))
             }
             Kind::Spark(sim, usb) => {

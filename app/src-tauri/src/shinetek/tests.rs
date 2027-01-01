@@ -1,0 +1,527 @@
+//! The driver on the simulated keyboards of `kb_core::shinetek::sim`, which
+//! fail a test on any packet the guard refuses or that comes too soon, and
+//! never leave their live mode by themselves.
+
+use super::*;
+use crate::aa::tests::TempDir;
+use crate::guide::StopReason;
+use kb_core::shinetek::sim::{Faults, Sim};
+use kb_protocol::shinetek::cmd;
+use kb_protocol::sonix::keymap::CONSUMER;
+
+const RECORD: &str = "test.st";
+
+fn connect(sim: &Sim, dir: &TempDir) -> StDriver {
+    let protocol = match sim.state().board.dialect() {
+        Dialect::Ff02 => Protocol::ShinetekFf02,
+        Dialect::Ff01 => Protocol::ShinetekFf01,
+    };
+    StDriver::new(sim.open_with(journal(Some(&dir.0), RECORD)), protocol, RECORD, Some(&dir.0))
+}
+
+fn boards() -> [Sim; 3] {
+    [Sim::ak820_max(), Sim::ak108_v2(), Sim::ak820()]
+}
+
+fn with_colors() -> [Sim; 2] {
+    [Sim::ak820_max(), Sim::ak108_v2()]
+}
+
+fn settings(r: &EffectRequest) -> EffectSettings {
+    EffectSettings {
+        mode: r.mode,
+        color: parse_hex(&r.color).unwrap(),
+        rainbow: r.rainbow,
+        brightness: r.brightness,
+        speed: r.speed,
+        direction: r.direction,
+    }
+}
+
+/// A light no keyboard leaves the factory with.
+fn old_light(board: Board) -> Light {
+    Light { effect: 4, brightness: 3, speed: 2, reversed: false, color: 1 }.fitted(board).unwrap()
+}
+
+/// A keyboard that has [`old_light`], and a driver that knows it does.
+fn known(sim: &Sim, dir: &TempDir) -> StDriver {
+    let board = sim.state().board;
+    sim.state().light = old_light(board);
+    let mut d = connect(sim, dir);
+    d.ask().unwrap();
+    d.pick(&request_of(board, old_light(board))).unwrap();
+    d
+}
+
+/// Its live mode is open, painted keys show, and the light behind both.
+fn shows(sim: &Sim) -> (bool, bool, Light) {
+    let s = sim.state();
+    (s.live, s.painted, s.light)
+}
+
+fn shows_painted(sim: &Sim, colors: &[Rgb]) -> bool {
+    let s = sim.state();
+    !s.live && s.painted && s.paint == colors
+}
+
+/// The keyboard is as its owner had it.
+fn untouched(sim: &Sim) -> bool {
+    let s = sim.state();
+    s.light == old_light(s.board) && !s.live && !s.painted && s.keys.iter().all(|(key, code)| key == code)
+}
+
+#[test]
+fn every_effect_has_a_number_of_its_own_and_is_what_it_says() {
+    for sim in boards() {
+        let (dir, board) = (TempDir::new("st-effects"), sim.state().board);
+        let mut d = connect(&sim, &dir);
+        let lights = d.lights();
+        assert_eq!(lights.len(), board.effects().len());
+        for (request, spec) in lights.iter().zip(board.effects()) {
+            assert_eq!(request.mode, spec.effect + if board == Board::Ak820 { 220 } else { 200 });
+            for (brightness, speed) in [(0, 0), (1, 1), (3, 4), (5, 5)] {
+                d.apply_effect(&EffectSettings { brightness, speed, ..settings(request) }).unwrap();
+                let l = sim.state().light;
+                assert_eq!((l.effect, l.brightness), (spec.effect, brightness.max(1)), "{board:?} {spec:?}");
+                if spec.speed {
+                    assert_eq!(l.speed, speed.max(1), "{board:?} {spec:?}");
+                }
+            }
+        }
+        // Every other number is another keyboard's: nothing goes out.
+        let sent = sim.state().packets.len();
+        for mode in 0..=u8::MAX {
+            if !lights.iter().any(|l| l.mode == mode) {
+                assert!(d.apply_effect(&EffectSettings { mode, ..settings(&lights[0]) }).is_err(), "{mode}");
+            }
+        }
+        assert_eq!(sim.state().packets.len(), sent);
+    }
+}
+
+#[test]
+fn a_color_is_one_of_the_eight_or_refused() {
+    for sim in with_colors() {
+        let (dir, board) = (TempDir::new("st-colors"), sim.state().board);
+        let mut d = connect(&sim, &dir);
+        for color in 0..=7 {
+            let light = Light { color, ..old_light(board) };
+            d.apply_effect(&settings(&request_of(board, light))).unwrap();
+            assert_eq!(sim.state().light, light);
+        }
+        let sent = sim.state().packets.len();
+        let orange = EffectSettings { color: [255, 138, 61], ..settings(&request_of(board, old_light(board))) };
+        assert_eq!(d.apply_effect(&orange).unwrap_err().to_string(), OTHER_COLOR);
+        let way = EffectSettings { direction: 2, color: [255, 0, 0], ..orange };
+        assert!(d.apply_effect(&way).is_err());
+        assert_eq!(sim.state().packets.len(), sent);
+        // The other way round, where the board has one.
+        d.apply_effect(&EffectSettings { mode: 201, direction: 1, rainbow: true, ..orange }).unwrap();
+        assert_eq!(sim.state().light.reversed, board == Board::Ak820Max);
+    }
+}
+
+#[test]
+fn live_light_goes_back_to_the_light_that_was_chosen() {
+    for sim in with_colors() {
+        let (dir, board) = (TempDir::new("st-live"), sim.state().board);
+        let mut d = connect(&sim, &dir);
+        d.live_starting();
+        let e = d.live_frame(vec![(15, [200, 0, 0])]).unwrap_err();
+        assert_eq!(e.to_string(), NO_LIGHT_YET);
+        assert_eq!(sim.state().sent(cmd::EFFECT), 0);
+        // Once a light is saved it starts at once, not after the rest.
+        d.apply_effect(&settings(&request_of(board, old_light(board)))).unwrap();
+        let effects = sim.state().sent(cmd::EFFECT);
+        for i in 0..50u8 {
+            // An LED the keyboard doesn't have is left out.
+            d.live_frame(vec![(15, [i, 0, 0]), (200, [1; 3])]).unwrap();
+        }
+        assert!(sim.state().live && left_behind(&dir.0, RECORD));
+        assert_eq!(sim.state().frames, 50);
+        d.close_live().unwrap();
+        assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
+        // The live mode and the way back: `07` twice, as often as the board
+        // wants them.
+        let times = usize::from(board.repeats()) * 2;
+        assert_eq!(sim.state().sent(cmd::EFFECT) - effects, times);
+        d.close_live().unwrap();
+        assert_eq!(sim.state().sent(cmd::EFFECT) - effects, times);
+        // A save while a stream runs: the next frames go over the new light,
+        // and it is the one that comes back.
+        let new = Light { effect: 9, ..old_light(board) };
+        d.live_frame(vec![]).unwrap();
+        d.apply_effect(&settings(&request_of(board, new))).unwrap();
+        d.live_frame(vec![]).unwrap();
+        d.close_live().unwrap();
+        assert_eq!(shows(&sim), (false, false, new));
+    }
+}
+
+#[test]
+fn painted_keys_come_back_after_a_stream() {
+    for sim in with_colors() {
+        let (dir, board) = (TempDir::new("st-painted"), sim.state().board);
+        let mut d = connect(&sim, &dir);
+        d.apply_effect(&settings(&request_of(board, old_light(board)))).unwrap();
+        d.apply_per_key(vec![(15, [200, 100, 0]), (16, [255; 3])], 3).unwrap();
+        let level = |v| scale_to_level(v, 3);
+        let painted = sim.state().paint;
+        assert_eq!((painted[15], painted[16]), ([level(200), level(100), 0], [level(255); 3]));
+        d.live_frame(vec![(15, [1; 3])]).unwrap();
+        assert!(sim.state().live);
+        d.close_live().unwrap();
+        assert!(shows_painted(&sim, &painted));
+        // The app went down in between: the next connection paints them.
+        d.live_frame(vec![(15, [1; 3])]).unwrap();
+        std::mem::forget(d);
+        let mut d = connect(&sim, &dir);
+        d.run_due().unwrap();
+        assert!(shows_painted(&sim, &painted));
+        assert!(d.next_due().is_none() && !left_behind(&dir.0, RECORD));
+        // An effect saved later takes their place for good.
+        d.apply_effect(&settings(&request_of(board, old_light(board)))).unwrap();
+        d.live_frame(vec![]).unwrap();
+        d.close_live().unwrap();
+        assert!(untouched(&sim));
+    }
+}
+
+#[test]
+fn a_light_chosen_on_the_keyboard_is_left_alone() {
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-theirs"));
+    let mut d = known(&sim, &dir);
+    d.live_starting();
+    d.live_frame(vec![(15, [200, 0, 0])]).unwrap();
+    let theirs = Light { effect: 9, ..Light::FACTORY };
+    sim.state().press_light_keys(theirs);
+    let e = d.live_frame(vec![(15, [200, 0, 0])]).unwrap_err();
+    assert!(e.is_noise() && !e.is_transport(), "{e}");
+    let sent = sim.state().packets.len();
+    for _ in 0..20 {
+        assert!(matches!(d.live_frame(vec![]), Err(Error::Waits(_))));
+    }
+    d.close_live().unwrap();
+    assert_eq!(sim.state().packets.len(), sent, "nothing went over it");
+    assert_eq!(shows(&sim), (false, false, theirs));
+    // The next stream goes back to theirs.
+    d.live_starting();
+    d.live_frame(vec![]).unwrap();
+    d.close_live().unwrap();
+    assert_eq!(shows(&sim), (false, false, theirs));
+}
+
+#[test]
+fn a_keyboard_that_stops_answering_gets_its_light_and_then_nothing() {
+    for sim in with_colors() {
+        let dir = TempDir::new("st-silent");
+        let mut d = known(&sim, &dir);
+        d.live_frame(vec![]).unwrap();
+        sim.state().faults.silent = true;
+        let e = std::iter::repeat_with(|| d.live_frame(vec![])).take(100).find_map(Result::err).expect("it is noticed");
+        assert!(matches!(e, Error::St(StError::NoAnswer)), "{e}");
+        assert!(untouched(&sim));
+        // Twenty frames a second come on: none of them asks it again.
+        let sent = sim.state().packets.len();
+        for _ in 0..40 {
+            assert!(d.live_frame(vec![]).unwrap_err().is_noise());
+        }
+        d.close_live().unwrap();
+        assert_eq!(sim.state().packets.len(), sent);
+    }
+}
+
+#[test]
+fn only_the_keys_that_change_are_written() {
+    for sim in with_colors() {
+        let (dir, board) = (TempDir::new("st-keys"), sim.state().board);
+        let mut d = known(&sim, &dir);
+        let led = |key| board.leds().find(|&(_, k)| k == key).unwrap().0;
+        let mut held = LayerMap::new();
+        let map = LayerMap::from([
+            (led(0x4E), KeyAction::key(0x48)),
+            (led(0x04), KeyAction::Consumer(0x00E9)),
+            (led(0x39), KeyAction::key(0xE0)),
+        ]);
+        let wanted = std::collections::BTreeMap::from([(0x4E, 0x48), (0x04, 0xEA), (0x39, 0xE0)]);
+        d.apply_keymap(Layer::Base, &map, &mut held).unwrap();
+        assert_eq!((sim.state().sent(cmd::KEY), &held), (3, &map));
+        assert_eq!(sim.state().keys, wanted);
+        // The same again: nothing. One fewer: that key's own code.
+        d.apply_keymap(Layer::Base, &map, &mut held).unwrap();
+        assert_eq!(sim.state().sent(cmd::KEY), 3);
+        let fewer = LayerMap::from([(led(0x4E), KeyAction::key(0x48)), (led(0x39), KeyAction::key(0xE0))]);
+        d.apply_keymap(Layer::Base, &fewer, &mut held).unwrap();
+        assert_eq!((sim.state().sent(cmd::KEY), &held), (4, &fewer));
+        assert!(sim.state().keys.get(&0x04).is_none_or(|&code| code == 0x04));
+        // What the keyboard can't do is refused before anything goes out,
+        // also next to keys that could be changed.
+        let sent = sim.state().packets.len();
+        for action in [
+            KeyAction::Disabled,
+            KeyAction::Key { mods: 1, code: 0x06 },
+            KeyAction::Key { mods: 3, code: 0 },
+            KeyAction::key(0x68),
+            KeyAction::Consumer(0x006F),
+            KeyAction::Wheel { up: true },
+        ] {
+            let map = LayerMap::from([(led(0x05), KeyAction::key(0x06)), (led(0x07), action)]);
+            assert!(d.apply_keymap(Layer::Base, &map, &mut held).is_err(), "{action:?}");
+        }
+        for (layer, led) in [(Layer::Fn, led(0x04)), (Layer::Base, led(FN_KEY)), (Layer::Base, 200)] {
+            let map = LayerMap::from([(led, KeyAction::key(0x06))]);
+            assert!(d.apply_keymap(layer, &map, &mut held).is_err(), "{layer:?} {led}");
+        }
+        assert_eq!((sim.state().packets.len(), &held), (sent, &fewer));
+    }
+}
+
+#[test]
+fn a_key_that_may_not_have_arrived_is_written_again() {
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-unsure"));
+    let mut d = known(&sim, &dir);
+    let led = |key| Board::Ak820Max.leds().find(|&(_, k)| k == key).unwrap().0;
+    let map: LayerMap = [0x04, 0x05, 0x06].map(|key| (led(key), KeyAction::key(0x07))).into();
+    let mut held = LayerMap::new();
+    d.look().unwrap();
+    let next = sim.state().packets.len() + 2;
+    sim.state().faults.fail_write = Some(next);
+    assert!(d.apply_keymap(Layer::Base, &map, &mut held).unwrap_err().is_transport());
+    assert_eq!((held.len(), sim.state().sent(cmd::KEY)), (1, 1), "the record has the one that went");
+    drop(d);
+    sim.state().faults.fail_write = None;
+    // Back to how it was before: the record says two of them never changed,
+    // and they are written all the same.
+    let mut d = connect(&sim, &dir);
+    d.apply_keymap(Layer::Base, &LayerMap::new(), &mut held).unwrap();
+    assert_eq!((held.len(), sim.state().sent(cmd::KEY)), (0, 1 + 3));
+    d.apply_keymap(Layer::Base, &LayerMap::new(), &mut held).unwrap();
+    assert_eq!(sim.state().sent(cmd::KEY), 1 + 3, "and only once");
+}
+
+#[test]
+fn every_media_key_the_app_has_is_one_of_the_makers() {
+    let codes: BTreeSet<u8> = CONSUMER.iter().map(|c| code_of(0x04, KeyAction::Consumer(c.code)).unwrap()).collect();
+    assert_eq!(codes, keys::MEDIA.into_iter().collect());
+    assert_eq!(code_of(0x04, KeyAction::key(0xE7)).unwrap(), 0xE7);
+    assert_eq!(code_of(0x8A, KeyAction::Default).unwrap(), 0x8A, "a key of its own goes back to itself");
+}
+
+#[test]
+fn a_reset_on_the_keyboard_forgets_what_was_known() {
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-reset"));
+    let mut d = known(&sim, &dir);
+    d.change_key(&LayerMap::new()).unwrap();
+    assert!(!d.take_reset() && left_behind(&dir.0, RECORD));
+    sim.state().press_reset_keys();
+    let e = d.key_back().unwrap_err();
+    assert_eq!(e.stops(), Some(StopReason::KeyboardReset));
+    assert!(d.take_reset() && !d.take_reset());
+    assert!(d.light().is_none() && d.next_due().is_none() && !left_behind(&dir.0, RECORD));
+}
+
+#[test]
+fn the_guides_steps_go_out_and_come_back() {
+    for sim in boards() {
+        let (dir, board) = (TempDir::new("st-guide"), sim.state().board);
+        let old = old_light(board);
+        let mut d = known(&sim, &dir);
+        let asked = d.ask().unwrap();
+        assert!(asked.firmware.is_some(), "{board:?}");
+        assert_eq!(asked.battery.is_some(), board != Board::Ak820);
+        assert_eq!(asked.tells_light, (board == Board::Ak820Max).then_some(true));
+        assert!(!asked.light.unwrap().exact, "its owner picked it");
+        // One level down, then a steady one as bright as the old light, and
+        // that one dimmer too.
+        let light = d.dimmer().unwrap();
+        assert_eq!((light.change, sim.state().light), (LightChange::Dimmer, Light { brightness: 2, ..old }));
+        assert!(left_behind(&dir.0, RECORD));
+        let light = d.steady().unwrap();
+        let now = sim.state().light;
+        assert_eq!((light.change, now.effect, now.brightness), (LightChange::Same, steady_effect(board), 3));
+        if board != Board::Ak820 {
+            assert_eq!(now.color, BLUE);
+        }
+        assert_eq!(light.effect, request_of(board, now));
+        d.dimmer().unwrap();
+        assert_eq!(sim.state().light, Light { brightness: 2, ..now });
+        d.back().unwrap();
+        assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
+        assert!(!d.light().unwrap().exact);
+        if board == Board::Ak820 {
+            for r in [d.show().map(|_| ()), d.paint_esc(), d.change_key(&LayerMap::new())] {
+                assert!(r.is_err());
+            }
+            assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
+            continue;
+        }
+        for _ in 0..100 {
+            assert!(d.show().unwrap());
+        }
+        let lit: Vec<_> = (0..108).filter(|&led| sim.state().frame[led] != [0; 3]).collect();
+        let keys: BTreeSet<_> = lit.iter().map(|&led| board.hid(led as u8).unwrap()).collect();
+        assert_eq!(keys, QWE.into_iter().collect());
+        d.end_show().unwrap();
+        assert!(untouched(&sim));
+        d.paint_esc().unwrap();
+        let lit: Vec<_> = (0..108).filter(|&led| sim.state().paint[led] != [0; 3]).collect();
+        assert_eq!(lit.iter().map(|&led| board.hid(led as u8).unwrap()).collect::<Vec<_>>(), [ESC]);
+        d.back().unwrap();
+        d.change_key(&LayerMap::new()).unwrap();
+        assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&PAUSE));
+        d.key_back().unwrap();
+        assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
+    }
+}
+
+#[test]
+fn the_guide_shows_a_light_that_can_be_told_from_the_old_one() {
+    for sim in with_colors() {
+        let (dir, board) = (TempDir::new("st-steady"), sim.state().board);
+        let mut d = connect(&sim, &dir);
+        let blue = Light { effect: 7, brightness: 1, color: BLUE, ..Light::FACTORY }.fitted(board).unwrap();
+        d.pick(&request_of(board, blue)).unwrap();
+        d.steady().unwrap();
+        assert_eq!(sim.state().light.color, YELLOW);
+        d.back().unwrap();
+        // Nothing is dimmer than the lowest level.
+        let light = d.dimmer().unwrap();
+        assert_eq!((light.change, sim.state().light.brightness), (LightChange::Brighter, 2));
+    }
+}
+
+#[test]
+fn page_down_goes_back_to_what_the_app_had_it_do() {
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-page-down"));
+    let mut d = known(&sim, &dir);
+    let led = d.led_of(PAGE_DOWN).unwrap();
+    d.change_key(&LayerMap::from([(led, KeyAction::key(0x4A))])).unwrap();
+    std::mem::forget(d);
+    let mut d = connect(&sim, &dir);
+    assert!(d.next_due().is_some());
+    d.run_due().unwrap();
+    assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&0x4A));
+    assert!(d.next_due().is_none());
+}
+
+/// The light is heard from the keyboard itself, without a single packet.
+#[test]
+fn a_light_changed_on_the_keyboard_is_heard() {
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-listen"));
+    let mut d = connect(&sim, &dir);
+    let slice = Duration::from_millis(100);
+    assert_eq!(d.listen(slice).unwrap(), None);
+    let theirs = Light { effect: 9, color: 4, ..Light::FACTORY };
+    sim.state().press_light_keys(theirs);
+    let light = d.listen(slice).unwrap().expect("heard");
+    assert!(light.exact && light.effect == request_of(Board::Ak820Max, theirs));
+    assert!(sim.state().packets.is_empty());
+    // And one changed between two steps is the one to go back to.
+    let other = Light { effect: 3, ..theirs };
+    sim.state().press_light_keys(other);
+    d.steady().unwrap();
+    d.back().unwrap();
+    assert_eq!(sim.state().light, other);
+    // The AK108 V2 doesn't say.
+    assert!(connect(&Sim::ak108_v2(), &TempDir::new("st-listen-v2")).listen(slice).is_err());
+}
+
+/// One of the guide's steps, by name.
+type Step = (&'static str, fn(&mut StDriver) -> Result<()>);
+
+const STEPS: [Step; 7] = [
+    ("dimmer", |d| d.dimmer().map(|_| ())),
+    ("steady", |d| d.steady().map(|_| ())),
+    ("back", |d| {
+        d.dimmer()?;
+        d.back().map(|_| ())
+    }),
+    ("show", |d| {
+        for _ in 0..3 {
+            d.show()?;
+        }
+        d.end_show()
+    }),
+    ("paint", |d| {
+        d.paint_esc()?;
+        d.back().map(|_| ())
+    }),
+    ("key", |d| d.change_key(&LayerMap::new())),
+    ("key back", |d| {
+        d.change_key(&LayerMap::new())?;
+        d.key_back()
+    }),
+];
+
+/// The cable goes at every single packet of every step: nothing more is sent
+/// then, and the next connection leaves the keyboard as its owner had it.
+#[test]
+fn a_cable_pulled_anywhere_is_made_good_by_the_next_connection() {
+    for make in [Sim::ak820_max, Sim::ak108_v2] {
+        for (name, step) in STEPS {
+            let mut cuts = 0;
+            for packet in 1.. {
+                let (sim, dir) = (make(), TempDir::new("st-cable"));
+                let mut d = known(&sim, &dir);
+                let next = sim.state().packets.len() + packet;
+                sim.state().faults.fail_write = Some(next);
+                let Err(e) = step(&mut d) else { break };
+                cuts += 1;
+                assert!(e.is_transport(), "{name}, packet {packet}: {e}");
+                assert_eq!(e.stops(), Some(StopReason::WriteFailed));
+                let sent = sim.state().packets.len();
+                assert!(d.undo().is_err() || d.next_due().is_none());
+                drop(d);
+                assert_eq!(sim.state().packets.len(), sent, "{name}, packet {packet}: something went out after it");
+                sim.state().faults = Faults::default();
+                let was_untouched = untouched(&sim);
+                let mut d = connect(&sim, &dir);
+                assert!(was_untouched || d.next_due().is_some(), "{name}, packet {packet}: forgotten");
+                if d.next_due().is_some() {
+                    d.run_due().unwrap_or_else(|e| panic!("{name}, packet {packet}: {e}"));
+                }
+                assert!(untouched(&sim) && d.next_due().is_none(), "{name}, packet {packet}");
+                assert!(!left_behind(&dir.0, RECORD));
+            }
+            assert!(cuts > 1, "{name}: {cuts}");
+        }
+    }
+}
+
+/// No answer, one of another keyboard, or a switch that was turned: a step
+/// sends nothing but its question.
+#[test]
+fn a_keyboard_that_does_not_answer_as_it_should_is_not_written_to() {
+    type Trouble = (fn(&Sim), StopReason);
+    let troubles: [Trouble; 3] = [
+        (|s| s.state().faults.silent = true, StopReason::NoAnswer),
+        (|s| s.state().faults.ids = Some((0x1A2C, 0x1234)), StopReason::WrongAnswer),
+        (|s| s.state().link = 1, StopReason::WrongSwitch),
+    ];
+    for make in [Sim::ak820_max, Sim::ak108_v2] {
+        for (name, step) in STEPS {
+            for (happens, why) in troubles {
+                let (sim, dir) = (make(), TempDir::new("st-answers"));
+                let mut d = known(&sim, &dir);
+                // Longer than an answer counts.
+                sim.wait(Duration::from_secs(1));
+                let before = sim.state().packets.len();
+                happens(&sim);
+                let e = step(&mut d).unwrap_err();
+                assert_eq!(e.stops(), Some(why), "{name}: {e}");
+                assert!(!e.is_transport(), "{name}: {e}");
+                assert!(sim.state().packets[before..].iter().all(|p| p[5] == cmd::STATUS), "{name}");
+                assert!(untouched(&sim) && !d.reports().is_empty(), "{name}");
+                assert!(!left_behind(&dir.0, RECORD), "{name}: nothing changed, nothing to put back");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_app_says_what_it_can_ask() {
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-info"));
+    let info = connect(&sim, &dir).device_info().unwrap().unwrap();
+    assert_eq!((info.battery, info.charge), (Some(100), None));
+    assert!(connect(&Sim::ak820(), &dir).device_info().unwrap().is_none(), "it has nothing to say");
+}
