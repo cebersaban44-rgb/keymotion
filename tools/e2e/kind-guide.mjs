@@ -448,6 +448,9 @@ export const KIND_GUIDE_APP = [
       const k = cable(h);
       await g.see('[data-trial-card="kind"]', "the card on the Overview");
       const ways = Object.keys(BUTTONS[kind]).filter((s) => WAYS.includes(s));
+      // A backup can be put back once every way it writes has worked; the
+      // others have none.
+      if (kind === "v2") ways.push("restore");
       await toTheEnd(h, kind, k, g, {}, async (step) => {
         if (step === "effect") {
           await g.button(0);
