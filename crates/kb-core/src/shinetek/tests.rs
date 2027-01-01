@@ -286,8 +286,9 @@ fn a_frame_shows_until_the_live_mode_is_closed() {
 /// where anything can still be sent.
 #[test]
 fn whatever_goes_wrong_the_light_comes_back() {
-    type Trouble = fn(&Sim);
-    let troubles: [(&str, Trouble, fn(&StError) -> bool); 4] = [
+    /// Its name, how it comes about, and the error it ends in.
+    type Trouble = (&'static str, fn(&Sim), fn(&StError) -> bool);
+    let troubles: [Trouble; 4] = [
         // Firmware that answers nothing while the live mode is open.
         ("silent when live", |s| s.state().faults.silent_when_live = true, |e| matches!(e, StError::NoAnswer)),
         ("silent", |s| s.state().faults.silent = true, |e| matches!(e, StError::NoAnswer)),

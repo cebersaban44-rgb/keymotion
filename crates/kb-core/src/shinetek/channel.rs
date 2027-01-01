@@ -41,7 +41,7 @@ pub fn command_board(iface: &HidInterface) -> Result<Board> {
 
 /// Whether a report descriptor is the command collection's of `board`: the
 /// sizes, and the report ID where there is one.
-pub fn fits(board: Board, desc: &[u8]) -> bool {
+pub(super) fn fits(board: Board, desc: &[u8]) -> bool {
     let s = report_shape(desc);
     let sizes = (s.input, s.output, s.feature);
     match board.dialect() {
