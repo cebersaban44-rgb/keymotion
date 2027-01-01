@@ -1473,8 +1473,8 @@ fn app_mode(s: &AaSnapshot, app: Option<AaEffect>) -> Option<u8> {
 
 /// The device information as the app shows it; `has_battery`: its battery
 /// level is one ([`AaDriver::has_battery`]). 0 is none: a keyboard that
-/// answers while its cable feeds it isn't at 0 %, and the AK980 V2 PRO of
-/// two owners says it all the same (over the receiver too, 0 is unknown:
+/// answers while its cable feeds it isn't at 0 %, and an owner's AK980 V2
+/// PRO says it all the same (over the receiver too, 0 is unknown:
 /// [`kb_protocol::receiver::battery_percent`]). Only `1` is taken as
 /// "charging": what the other charge values mean is not known. Firmware
 /// 769 has no "waiting for an update" field (protocol notes §F.7); on

@@ -1379,8 +1379,8 @@ fn a_keyboard_without_the_factory_fn_layer_is_open_but_for_that_layer() {
     assert_eq!((r.written.as_slice(), r.lacking.as_slice()), (&["base layer"][..], &[Section::FnLayer][..]));
 }
 
-/// The AK980 V2 PRO of two owners (firmware 0x0133) has a battery, and says
-/// 0 for its level on the cable.
+/// An owner's AK980 V2 PRO (firmware 0x0133) says 0 for its level on the
+/// cable, although it has a battery.
 #[test]
 fn a_keyboard_that_gives_no_level_on_the_cable_shows_none() {
     let sim = Sim::ak980_v2_pro();
