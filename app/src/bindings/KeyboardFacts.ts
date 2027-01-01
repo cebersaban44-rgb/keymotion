@@ -27,6 +27,10 @@ backups: boolean,
  */
 reportsItself: boolean, 
 /**
+ * Live lights (music, games, gauges, previews) can show on it.
+ */
+liveLights: boolean, 
+/**
  * The saved lighting comes back some seconds after a preview, and the
  * page says so.
  */

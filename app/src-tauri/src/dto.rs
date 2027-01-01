@@ -624,6 +624,8 @@ pub struct KeyboardFacts {
     /// The keyboard says itself how it stands (whether it charges, its
     /// screen); else its lights tell what they can.
     pub reports_itself: bool,
+    /// Live lights (music, games, gauges, previews) can show on it.
+    pub live_lights: bool,
     /// The saved lighting comes back some seconds after a preview, and the
     /// page says so.
     pub says_light_lingers: bool,
@@ -648,6 +650,7 @@ impl From<&kb_devices::Facts> for KeyboardFacts {
             read_when_opened: f.read_when_opened,
             backups: f.backups,
             reports_itself: f.reports_itself,
+            live_lights: f.live_lights,
             says_light_lingers: f.says_light_lingers,
             red_read_back_is_open: f.red_read_back_is_open,
             clock_turns_the_screen: f.clock_turns_the_screen,
