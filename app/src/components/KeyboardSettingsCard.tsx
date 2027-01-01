@@ -132,6 +132,11 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
           {t("kbset.offCable")}
         </InfoBar>
       )}
+      {tried === "waiting" && !guideOpen && (
+        <InfoBar tone="warn" className="mb-2" data="kbset-waiting">
+          {t("kbset.waiting")}
+        </InfoBar>
+      )}
       {state.ok && locked && !guideOpen && (
         <section className="infobar mb-2 !items-start" data-infobar="kbset-locked">
           <span className="flex shrink-0 pt-0.5 text-ink-2" aria-hidden>
@@ -139,7 +144,7 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <h3 className="text-[14px] font-semibold">{t("trial.lock.title", { feature: t("feature.keyboard.settings") })}</h3>
-            <p className="max-w-[80ch] text-[13px] text-ink-2">{t("kbset.locked")}</p>
+            <p className="max-w-[80ch] text-[13px] text-ink-2">{t(record?.source === "written" ? "kbset.locked.known" : "kbset.locked")}</p>
             <div className="mt-2">
               <button type="button" className="btn-secondary" onClick={() => openGuide("settings")} data-kbset-try>
                 <FlaskConical size={14} aria-hidden />

@@ -31,7 +31,7 @@
 
 use crate::dto::KeyboardSettings;
 use kb_devices::proofs::{Ring, Way};
-use kb_devices::{Capability, ConnectionKind, ModeSpec, Model, Protocol};
+use kb_devices::{Capability, ConnectionKind, ModeSpec, Model};
 use kb_features::{FeatureId, UnlockStep, REGISTRY};
 use kb_protocol::aa::{info::NO_SCREEN, screen::PictureFormat};
 use serde::{Deserialize, Serialize};
@@ -113,14 +113,14 @@ fn standing(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Option<
     if mode.kind != ConnectionKind::Usb {
         return Standing::Verified;
     }
-    // Keyboard backups are the "AA" family's: elsewhere there is none to
-    // put back, and nothing to try. Some steps wait on their own, whatever
-    // the rest is ([`Tried::waits`]).
-    let aa = model.protocol_of(mode) == Protocol::AjazzAa;
+    // Without keyboard backups there is none to put back, and nothing to
+    // try. Some steps wait on their own, whatever the rest is
+    // ([`Tried::waits`]).
+    let backups = model.protocol_of(mode).facts().backups;
     let free = free(model, mode, firmware, kept);
     let mut steps = UnlockStep::ALL.iter().filter(|&&s| match s {
         s if OWN.contains(&s) => false,
-        UnlockStep::Restore => aa && offered(mode, s),
+        UnlockStep::Restore => backups && offered(mode, s),
         _ => offered(mode, s),
     });
     if !free.is_empty() && steps.all(|s| free.contains(s)) {
@@ -487,7 +487,7 @@ impl Trials {
     /// answered under the keyboard's own name. The old entry is left as it
     /// is, for an older Keymotion put back. Whether anything changed.
     pub fn follow(&mut self, k: &kb_core::DetectedKeyboard) -> bool {
-        if k.connection != ConnectionKind::Usb || k.protocol() != Protocol::SonixFf13 {
+        if k.connection != ConnectionKind::Usb || k.protocol() != kb_devices::family::DRIVEN {
             return false;
         }
         let old = k.product.as_deref().and_then(|name| kb_devices::family::id(k.mode.vid, k.mode.pid, name));
@@ -811,6 +811,44 @@ mod tests {
         assert_eq!((t.unlocked.len(), t.failed.len(), t.changed_ms), (1, 0, 1));
         let plain = serde_json::to_string(&KeyboardTrial { changed_ms: 1, ..Default::default() }).unwrap();
         assert_eq!(plain, r#"{"unlocked":[],"failed":{},"changedMs":1}"#, "as 1.4.2 writes it");
+    }
+
+    /// Putting a backup back is a step only where Keymotion keeps backups of
+    /// the keyboard: elsewhere nothing waits for it. For every keyboard on
+    /// every firmware an owner answered on, and one nobody did.
+    #[test]
+    fn only_keyboards_with_backups_have_a_backup_to_try() {
+        let mut waits_for_it = 0;
+        for m in models() {
+            for mode in m.modes_of(ConnectionKind::Usb) {
+                let backups = match m.protocol_of(mode).as_str() {
+                    "sonix-ff13" => false,
+                    "ajazz-aa" => true,
+                    other => panic!("say here whether Keymotion keeps backups of {other} keyboards"),
+                };
+                for release in [0x0106, 0x0110, 0x0114, 0x0119, 0x0129, 0x0301, 0x0307, 0x0999] {
+                    let firmware = Some(release);
+                    let open = free(m, mode, firmware, None);
+                    // Its own settings wait on their own.
+                    let asked = |s: &&UnlockStep| !OWN.contains(*s) && offered(mode, **s);
+                    let missing: Vec<_> = UnlockStep::ALL.iter().filter(asked).filter(|s| !open.contains(s)).collect();
+                    let nothing_left = match missing[..] {
+                        [] => true,
+                        [UnlockStep::Restore] => {
+                            waits_for_it += usize::from(!open.is_empty());
+                            !backups
+                        }
+                        _ => false,
+                    };
+                    if !open.is_empty() {
+                        let verified = standing(m, mode, firmware, None) == Standing::Verified;
+                        let known = m.tested() && mode.firmware_verified(release);
+                        assert_eq!(verified, nothing_left || known, "{} {release:04X}", m.id);
+                    }
+                }
+            }
+        }
+        assert!(waits_for_it > 0, "no keyboard shows the difference");
     }
 
     #[test]

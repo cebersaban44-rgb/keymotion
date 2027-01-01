@@ -3,6 +3,7 @@
 // that work without one (tools and the screen library).
 
 import type { GeometryInfo } from "../bindings/GeometryInfo";
+import type { KeyboardFacts } from "../bindings/KeyboardFacts";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardLimits } from "../bindings/KeyboardLimits";
 import type { Locale } from "./i18n/locales";
@@ -38,6 +39,19 @@ export const FF13_LIMITS: KeyboardLimits = {
   keyActions: { disabled: true, holdMacro: true, holdMacroBroken: false, doubleClick: true },
 };
 
+/** What is known about the "04 xx" family (crates/kb-devices/src/facts.rs);
+ *  in step with it by the backend's test of `KeyboardInfo.facts`. */
+export const FF13_FACTS: KeyboardFacts = {
+  backups: false,
+  reportsItself: false,
+  saysLightLingers: false,
+  redReadBackIsOpen: true,
+  clockTurnsTheScreen: true,
+  uploadReplacesClock: false,
+  uploadStops: false,
+  knownToOldDriver: true,
+};
+
 /**
  * Stand-in for the supported model while nothing is connected. No channel
  * is open and no feature is usable, so every page that gets it shows its
@@ -48,6 +62,7 @@ export const OFFLINE_KEYBOARD: KeyboardInfo = {
   key: "offline",
   modelId: SUPPORTED_MODEL_ID,
   protocol: "sonix-ff13",
+  facts: FF13_FACTS,
   recordId: SUPPORTED_MODEL_ID,
   limits: FF13_LIMITS,
   batteryOverUsb: false,

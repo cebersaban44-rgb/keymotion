@@ -109,8 +109,8 @@ interface GuideStore {
   backupFile: string | null;
   /** The guide's try of the keyboard's own settings: the sleep time it set,
    *  in minutes, or `null` for the key response. Kept while the keyboard is
-   *  off the cable, where the sleep time shows. */
-  settingsTry: { minutes: number | null } | null;
+   *  off the cable, where the sleep time shows. `key`: whose they are. */
+  settingsTry: { key: string; minutes: number | null } | null;
   /** The step a page opened the guide for: after the backup it comes first,
    *  before those the user didn't ask about. */
   goal: UnlockStep | null;
@@ -199,16 +199,23 @@ function trialKey(): string | null {
 /** The trial key of the keyboard the answers are about, while it is off the
  *  cable for its sleep time to be seen. */
 function keyOffTheCable(): string | null {
-  const p = useGuide.getState().progress.keyboard;
-  return useGuide.getState().settingsTry && p ? `${p.modelId}@${p.firmware}` : null;
+  return settingsTryOf(useGuide.getState()) ? followed(useGuide.getState()) : null;
 }
+
+/** The trial key of the keyboard the guide follows. */
+const followed = ({ progress: { keyboard: p } }: GuideStore) => (p ? `${p.modelId}@${p.firmware}` : null);
+
+/** The try of its own settings, when it is of the keyboard the guide
+ *  follows (and not of one that was on the cable before it). */
+export const settingsTryOf = (s: GuideStore) => (s.settingsTry && s.settingsTry.key === followed(s) ? s.settingsTry : null);
 
 /** Try the keyboard's own settings: the backend puts aside what was last
  *  saved and writes a value the user can tell, `minutes` of sleep or the
  *  slowest key response. It goes back when the step is answered or left. */
 export async function trySettings(minutes: number | null): Promise<void> {
+  const key = trialKey();
   await tryKeyboardSettings();
-  useGuide.setState({ settingsTry: { minutes } });
+  useGuide.setState({ settingsTry: key ? { key, minutes } : null });
 }
 
 /** `step`'s answer. A step that opens a way of writing also tells the
@@ -317,14 +324,14 @@ function scrollWhenShown(selector: string) {
   window.setTimeout(look, 250);
 }
 
-/** What the guide's checks look at, from the keyboard the UI shows. An
- *  "AA" keyboard keeps its own backup and reports each save read back; a
- *  keyboard of the "04 xx" family has the app's backup file saved from the
- *  guide, and no read-back; without a model file, nothing of it needs one
+/** What the guide's checks look at, from the keyboard the UI shows. One
+ *  Keymotion keeps backups of has its own and reports each save read back;
+ *  another has the app's backup file saved from the guide, and no read-back;
+ *  without a model file, nothing of it needs one
  *  (`stepsFor`). */
 export function checkFacts(kb: KeyboardInfo | null | undefined): CheckFacts | null {
   if (!kb || kb.connection !== "usb") return null;
-  if (kb.protocol !== "ajazz-aa") {
+  if (!kb.facts.backups) {
     const backup = isFamily(kb.modelId) || useGuide.getState().backupFile !== null;
     return { backup, writable: true, readBack: {} };
   }
@@ -336,7 +343,7 @@ export function checkFacts(kb: KeyboardInfo | null | undefined): CheckFacts | nu
 /** A keyboard the guide is for, and whether Keymotion can write to it. */
 function writableAa(kb: KeyboardInfo | null): { aaOnCable: boolean; writable: boolean } {
   const aaOnCable = guideOffered(kb);
-  const writable = kb?.protocol === "ajazz-aa" ? !!kb.aaStatus && kb.aaStatus.readOnly === null : true;
+  const writable = kb?.facts.backups ? !!kb.aaStatus && kb.aaStatus.readOnly === null : true;
   return { aaOnCable, writable: aaOnCable && writable };
 }
 
@@ -401,16 +408,16 @@ export function useGuideFollow() {
   const features = on?.features.join() ?? "";
   const proven = on?.trial?.proven.join() ?? "";
   const opened = openedHere(on?.trial).join();
-  const protocol = on?.protocol ?? "";
+  const backups = !!on?.facts.backups;
   const more = !!on?.moreEffects.length;
   useEffect(() => {
     if (!modelId || !model || !firmware) return;
     const now = useGuide.getState().book;
-    const own = stepsFor(modelId, features.split(","), protocol, proven.split(","), more);
+    const own = stepsFor(modelId, features.split(","), backups, proven.split(","), more);
     const steps = own === GUIDE_STEPS ? {} : { steps: own };
     const next = bookFor(now, { modelId, model, firmware, ...steps }, opened.split(","));
     if (next !== now) setBook(next);
-  }, [modelId, model, firmware, features, protocol, proven, more, opened]);
+  }, [modelId, model, firmware, features, backups, proven, more, opened]);
   const open = useGuide((s) => s.open);
   const since = useGuide((s) => s.openedAtMs);
   const trialKeyNow = on?.trial?.key ?? null;

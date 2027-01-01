@@ -19,7 +19,7 @@ import { Field } from "../../components/controls";
 import { ErrorText } from "../../components/ErrorText";
 import { decimal, percent, tNow, useT, type MessageKey } from "../../lib/i18n";
 import { useLive } from "../../lib/live";
-import { useAaKeyboard, useAaOnCable, useWriteBlock } from "../../lib/aa";
+import { useFacts, useWriteBlock } from "../../lib/aa";
 import { isAk980 } from "../../lib/panel";
 import { cancelUpload, itemData, useScreen, useScreenLimits } from "../../lib/screen";
 import { useActiveKeyboard } from "../../lib/store";
@@ -353,20 +353,20 @@ export function UnprovenHint({ frames }: { frames: number }) {
   return <Hint tone="note">{screen.provenFrames === 0 ? aa : t("sc.warn.unproven")}</Hint>;
 }
 
-/** What an upload does to the keyboard's two pages: only the GIF page on a
- *  "04 xx" keyboard; on an "AA" one the clock page may go too. */
+/** What an upload does to the keyboard's two pages: only the GIF page is
+ *  replaced, or the clock page may go too. */
 export function PagesLine({ size = 13 }: { size?: number }) {
   const t = useT();
-  const aa = useAaOnCable();
   const kb = useActiveKeyboard();
+  const clockMayGo = kb?.connection === "usb" && kb.facts.uploadReplacesClock;
   // Measured on the AK980 only.
-  if (kb && !isAk980(kb.modelId) && !aa)
+  if (kb && !isAk980(kb.modelId) && !clockMayGo)
     return (
       <>
         <Info size={size} className="mt-0.5 shrink-0 text-signal" /> {t("sc.pages.new")}
       </>
     );
-  return aa ? (
+  return clockMayGo ? (
     <>
       <AlertTriangle size={size} className="mt-0.5 shrink-0 text-warn" /> {t("sc.confirm.clock")}
     </>
@@ -377,14 +377,13 @@ export function PagesLine({ size = 13 }: { size?: number }) {
   );
 }
 
-/** Stop the running upload (an "AA" keyboard's; a "04 xx" upload can't be
- *  stopped, so nothing shows for it). */
+/** Stop the running upload, on a keyboard where one can be stopped. */
 export function CancelUpload({ small }: { small?: boolean }) {
   const t = useT();
   const upload = useScreen((s) => s.upload);
-  const aa = useAaOnCable();
+  const kb = useActiveKeyboard();
   const [asked, setAsked] = useState<string | null>(null);
-  if (!aa || !upload) return null;
+  if (kb?.connection !== "usb" || !kb.facts.uploadStops || !upload) return null;
   const stopping = asked === upload.id;
   return (
     <button
@@ -799,8 +798,7 @@ export function ConfirmUpload({
   // hasn't said yes yet, so this question is the one about the clock page
   // too (asked once; `ackClockPage`).
   const clockAtRisk = !!state?.clockPageAtRisk;
-  // AJAZZ's old official driver doesn't know an "AA" keyboard's firmware.
-  const aa = useAaKeyboard();
+  const { knownToOldDriver } = useFacts();
   const ak980 = isAk980(useActiveKeyboard()?.modelId ?? "");
   const [acking, setAcking] = useState(false);
   const [ackError, setAckError] = useState<InlineError | null>(null);
@@ -862,8 +860,8 @@ export function ConfirmUpload({
               <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />
             )}
             <span className="flex flex-col gap-2">
-              {factory ? t("sc.confirm.factoryKept") : t(aa ? "sc.confirm.noFactory.aa" : ak980 ? "sc.confirm.noFactory" : "sc.confirm.noFactory.maker")}
-              {!aa && ak980 && <DriverBackup />}
+              {factory ? t("sc.confirm.factoryKept") : t(!knownToOldDriver ? "sc.confirm.noFactory.aa" : ak980 ? "sc.confirm.noFactory" : "sc.confirm.noFactory.maker")}
+              {knownToOldDriver && ak980 && <DriverBackup />}
             </span>
           </li>
           <li className="flex gap-2">

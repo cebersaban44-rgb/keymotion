@@ -6,10 +6,13 @@
 //! The page's texts and its browser stand-ins ask the same questions
 //! (`app/src/lib/keyRows.ts`): keep the two in step.
 
-/// Left to right. Every known keyboard has all of them.
+/// Left to right. Every known keyboard with 58 keys or more has all of them;
+/// a one-hand keyboard has the first few and a number pad none. A bar takes
+/// the keys there are.
 pub const NUMBERS: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
 pub const Q_TO_P: [&str; 10] = ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"];
-/// Every known keyboard has all twelve or none.
+/// Every known keyboard has all twelve or none, but for two one-hand ones
+/// with the first five or six.
 pub const F_ROW: [&str; 12] = ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"];
 
 pub fn has_f_row(has: impl Fn(&str) -> bool) -> bool {
@@ -31,10 +34,10 @@ pub fn top(has: impl Fn(&str) -> bool) -> &'static [&'static str] {
 /// chose for them), or all of Q–P when none is left. On the F row the bar
 /// always has all twelve.
 pub fn beside_numbers(has: impl Fn(&str) -> bool, taken: impl Fn(&str) -> bool) -> Vec<&'static str> {
-    if has_f_row(has) {
+    if has_f_row(&has) {
         return F_ROW.to_vec();
     }
-    let free: Vec<&'static str> = Q_TO_P.into_iter().filter(|id| !taken(id)).collect();
+    let free: Vec<&'static str> = Q_TO_P.into_iter().filter(|id| has(id) && !taken(id)).collect();
     if free.is_empty() {
         Q_TO_P.to_vec()
     } else {
@@ -44,13 +47,20 @@ pub fn beside_numbers(has: impl Fn(&str) -> bool, taken: impl Fn(&str) -> bool) 
 
 /// The key of a light that has one to itself: `chosen`, or on a keyboard
 /// without that key one in its place, outside the rows of the bars: the top
-/// left corner for Esc, else Backspace.
+/// left corner for Esc, else Backspace, or Caps Lock on a one-hand keyboard
+/// without that one either.
 pub fn single(has: impl Fn(&str) -> bool, chosen: &str) -> Option<&str> {
     if has(chosen) {
         return Some(chosen);
     }
-    let other = if chosen == "esc" { "grave" } else { "backspace" };
-    has(other).then_some(other)
+    let others = if chosen == "esc" { ["grave", "tab"] } else { ["backspace", "caps"] };
+    others.into_iter().find(|id| has(id))
+}
+
+/// A keyboard to type on: the smaller ones have only some of the rows' keys.
+#[cfg(test)]
+pub fn whole(m: &kb_devices::Model) -> bool {
+    m.key_count >= 58
 }
 
 #[cfg(test)]
@@ -63,7 +73,7 @@ mod tests {
         let (mut with, mut without) = (0, 0);
         let none = |_: &str| false;
         for m in kb_devices::catalogue().unwrap() {
-            let Some(g) = &m.geometry else { continue };
+            let Some(g) = m.geometry.as_ref().filter(|_| whole(m)) else { continue };
             let ids: HashSet<&str> = g.keys.iter().map(|k| k.id.as_str()).collect();
             let has = |id: &str| ids.contains(id);
             let beside = beside_numbers(has, none);
@@ -93,6 +103,38 @@ mod tests {
             assert_ne!(beside, NUMBERS, "{}", m.id);
         }
         assert!(with > 700 && without > 200, "{with} {without}");
+    }
+
+    /// One-hand keyboards have the left end of the rows, number pads nothing
+    /// of them; the lone lights have a key on all of them.
+    #[test]
+    fn a_small_keyboard_has_the_start_of_the_rows() {
+        let (mut hands, mut pads) = (0, 0);
+        for m in kb_devices::catalogue().unwrap() {
+            let Some(g) = m.geometry.as_ref().filter(|_| !whole(m)) else { continue };
+            let ids: HashSet<&str> = g.keys.iter().map(|k| k.id.as_str()).collect();
+            let has = |id: &str| ids.contains(id);
+            for row in [&NUMBERS[..], &Q_TO_P[..], &F_ROW[..]] {
+                let n = row.iter().take_while(|id| has(id)).count();
+                assert!(row[n..].iter().all(|id| !has(id)), "{}: a gap in {row:?}", m.id);
+            }
+            if has("1") {
+                hands += 1;
+                assert!(has("6") && has("t"), "{}", m.id);
+            } else {
+                pads += 1;
+                assert!(!has("q") && !has("f1"), "{}", m.id);
+            }
+            for key in ["delete", "esc", "kp-minus"] {
+                let one = single(has, key).unwrap_or_else(|| panic!("{}: nothing for {key}", m.id));
+                assert!(!NUMBERS.contains(&one) && !Q_TO_P.contains(&one) && !F_ROW.contains(&one), "{}: {one}", m.id);
+            }
+            if !has("esc") {
+                let corner = g.keys.iter().min_by(|a, b| (a.x + a.y).total_cmp(&(b.x + b.y))).unwrap();
+                assert_eq!(single(has, "esc"), Some(corner.id.as_str()), "{}", m.id);
+            }
+        }
+        assert!(hands >= 7 && pads >= 2, "{hands} {pads}");
     }
 
     #[test]

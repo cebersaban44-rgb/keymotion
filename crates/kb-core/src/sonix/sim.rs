@@ -36,6 +36,10 @@ pub struct SimState {
     /// From now on it says it got other bytes than were sent, and keeps
     /// nothing.
     pub garbles: bool,
+    /// From now on it opens no session: `04 18` is refused.
+    pub busy: bool,
+    /// From now on its `04 02` echo carries no sum (status 00).
+    pub sumless: bool,
     /// The cable is out: every operation on an open channel fails.
     pub gone: bool,
     /// The session's data so far, its opcode and how many packets are due.
@@ -89,11 +93,14 @@ impl FeaturePort for SimPort {
         let op = packet[1];
         s.ops.push(op);
         let mut echo = report.to_vec();
-        echo[4] = 0x01;
+        echo[4] = if s.busy { 0xFF } else { 0x01 };
         if op == Op::Commit as u8 {
             let sum = s.data.iter().fold(0u16, |sum, &b| sum.wrapping_add(u16::from(b)));
             let sum = if s.garbles { sum ^ 1 } else { sum };
             echo[5..7].copy_from_slice(&sum.to_le_bytes());
+            if s.sumless {
+                echo[4..7].fill(0);
+            }
             let page: Option<[u8; PAYLOAD]> = s.data.as_slice().try_into().ok();
             if let Some(page) = page.filter(|_| s.op == Op::Settings as u8 && !s.garbles) {
                 s.settings = Some(page);
@@ -103,6 +110,10 @@ impl FeaturePort for SimPort {
             s.op = 0;
         } else {
             s.data.clear();
+            if s.busy {
+                s.last = echo;
+                return Ok(());
+            }
             s.op = op;
             let count = usize::from(packet[8]) | usize::from(packet[9]) << 8;
             if op == Op::ReadColors as u8 {
@@ -147,7 +158,7 @@ mod tests {
         let sim = Sim::default();
         let mut d = SonixFf13::new(sim.command());
         let s = KeyboardSettings { sleep: Sleep::OneMinute, response_level: 3, ..KeyboardSettings::driver_default() };
-        d.write_settings(&s).unwrap();
+        d.write_settings(&s, || ()).unwrap();
         assert_eq!(sim.state().settings.map(|p| (p[1], p[5], p[6], p[8])), Some((1, 0, 1, 3)));
         assert_eq!(sim.state().ops, [0x18, 0x17, 0x02]);
         // The clock and the colours of the keys go another way.
@@ -162,10 +173,23 @@ mod tests {
         let sim = Sim::default();
         sim.state().garbles = true;
         let mut d = SonixFf13::new(sim.command());
-        let e = d.write_settings(&KeyboardSettings::driver_default()).unwrap_err();
+        let e = d.write_settings(&KeyboardSettings::driver_default(), || ()).unwrap_err();
         assert!(matches!(e, DriverError::Checksum { .. }), "{e:?}");
         assert_eq!(sim.state().settings, None);
+        // Nor is one it says nothing about a success.
+        sim.state().garbles = false;
+        sim.state().sumless = true;
+        let (mut went, page) = (false, KeyboardSettings::driver_default());
+        let e = d.write_settings(&page, || went = true).unwrap_err();
+        assert!(matches!(e, DriverError::NoEcho(0x02)) && went, "{e:?}");
+        // No session: the page never goes.
+        sim.state().sumless = false;
+        sim.state().busy = true;
+        let (mut went, written) = (false, sim.state().settings_written.len());
+        let e = d.write_settings(&page, || went = true).unwrap_err();
+        assert!(matches!(e, DriverError::Busy) && !went, "{e:?}");
+        assert_eq!(sim.state().settings_written.len(), written);
         sim.state().gone = true;
-        assert!(matches!(d.write_settings(&KeyboardSettings::driver_default()), Err(DriverError::Transport(_))));
+        assert!(matches!(d.write_settings(&KeyboardSettings::driver_default(), || ()), Err(DriverError::Transport(_))));
     }
 }

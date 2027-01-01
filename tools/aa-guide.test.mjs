@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  guideKey,
   stepsOf,
   stepsFor,
   before,
@@ -523,12 +524,12 @@ const F75 = {
   modelId: "family-0c45-800a-aula-f75max",
   model: "AULA F75Max",
   firmware: "1.09",
-  steps: stepsFor("family-0c45-800a-aula-f75max", ["lighting", "clock"], "sonix-ff13"),
+  steps: stepsFor("family-0c45-800a-aula-f75max", ["lighting", "clock"], false),
 };
 
 test("steps opened before the keyboard was on the list count as answered in its guide", () => {
   const features = ["lighting", "per-key-rgb", "keymap", "macros", "clock"];
-  const now = { modelId: "board-x", model: "X", firmware: "1.09", steps: stepsFor("board-x", features, "sonix-ff13") };
+  const now = { modelId: "board-x", model: "X", firmware: "1.09", steps: stepsFor("board-x", features, false) };
   const trial = { standing: "untested", open: ["effect", "live", "clock"], proven: ["live"] };
   assert.deepEqual(openedHere(trial), ["effect", "clock"], "what owners saw is nobody's answer here");
   // Nothing is locked on a new firmware of a known keyboard: "open" says
@@ -558,27 +559,27 @@ test("steps opened before the keyboard was on the list count as answered in its 
 
 test("a keyboard has the steps of what it offers", () => {
   const all = ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock", "battery"];
-  assert.equal(stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa", [], true), GUIDE_STEPS, "everything: every step");
+  assert.equal(stepsFor("ajazz-ak980-v2-pro", all, true, [], true), GUIDE_STEPS, "everything: every step");
   const STEPS = GUIDE_STEPS.filter((s) => s !== "moreEffects");
-  assert.deepEqual(stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa"), STEPS, "its maker lists no extra effects");
+  assert.deepEqual(stepsFor("ajazz-ak980-v2-pro", all, true), STEPS, "its maker lists no extra effects");
   const without = (...f) => all.filter((x) => !f.includes(x));
   assert.deepEqual(
-    stepsFor("aula-f75-max", all, "sonix-ff13"),
+    stepsFor("aula-f75-max", all, false),
     STEPS.filter((s) => s !== "restore"),
     "no keyboard backups in the 04 xx family",
   );
   assert.deepEqual(
-    stepsFor("board-x", without("screen", "clock"), "ajazz-aa"),
+    stepsFor("board-x", without("screen", "clock"), true),
     ["prepare", "effect", "live", "perKey", "keymap", "macros", "restore", "settings"],
     "no screen",
   );
   assert.deepEqual(
-    stepsFor("board-x", without("macros"), "ajazz-aa"),
+    stepsFor("board-x", without("macros"), true),
     STEPS.filter((s) => s !== "macros"),
     "no macros (KD2): the keys still go back from a backup, as trial.rs says",
   );
   assert.deepEqual(
-    stepsFor("board-x", without("keymap", "macros", "options"), "ajazz-aa"),
+    stepsFor("board-x", without("keymap", "macros", "options"), true),
     ["prepare", "effect", "live", "perKey", "screen", "clock"],
     "no keys, and no backup put back, which would write them",
   );
@@ -587,7 +588,7 @@ test("a keyboard has the steps of what it offers", () => {
 test("a keyboard's own settings are asked about on their card only", () => {
   const features = ["lighting", "keymap", "options"];
   const known = { connection: "usb", trial: { standing: "verified", proven: ["effect", "keymap"], open: ["effect", "keymap"] } };
-  const steps = stepsFor("ajazz-ak820-pro", features, "sonix-ff13", ["effect", "live", "keymap"]);
+  const steps = stepsFor("ajazz-ak820-pro", features, false, ["effect", "live", "keymap"]);
   assert.deepEqual(steps, ["prepare", "settings"]);
   assert.equal(guideFollows(known), true, "the guide has a step for it");
   assert.equal(guideOffered(known), false, "and nothing on the Overview or the Connection page asks for one");
@@ -611,7 +612,7 @@ test("a keyboard's own settings are asked about on their card only", () => {
 test("the makers' extra effects are asked about on the Lighting page only", () => {
   const all = ["lighting", "per-key-rgb", "keymap", "macros"];
   const lights = ["effect", "live", "perKey"];
-  const steps = stepsFor("board-ace75-keyboard-aa", all, "ajazz-aa", lights, true);
+  const steps = stepsFor("board-ace75-keyboard-aa", all, true, lights, true);
   assert.deepEqual(steps, ["prepare", "keymap", "macros", "restore", "moreEffects"]);
   const trial = { standing: "untested", proven: lights, open: lights };
   const kb = { modelId: "board-ace75-keyboard-aa", model: "ACE75", firmware: "1.00", steps };
@@ -625,35 +626,35 @@ test("the makers' extra effects are asked about on the Lighting page only", () =
   assert.equal(markShown({ ...done, later: 1 }, true), false);
   assert.equal(openAt(done), GUIDE_STEPS.indexOf("moreEffects"));
   // Once owners saw them, there is nothing to ask.
-  assert.ok(!stepsFor(kb.modelId, all, "ajazz-aa", [...lights, "moreEffects"], true).includes("moreEffects"));
-  assert.ok(!stepsFor(kb.modelId, ["keymap"], "ajazz-aa", [], true).includes("moreEffects"), "no lights");
+  assert.ok(!stepsFor(kb.modelId, all, true, [...lights, "moreEffects"], true).includes("moreEffects"));
+  assert.ok(!stepsFor(kb.modelId, ["keymap"], true, [], true).includes("moreEffects"), "no lights");
 });
 
 test("a step the user said didn't work is the guide's again", () => {
   // catch.rs leaves it out of `proven` then.
   const all = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
-  const steps = stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa", ["live", "perKey", "screen", "clock"]);
+  const steps = stepsFor("ajazz-ak980-v2-pro", all, true, ["live", "perKey", "screen", "clock"]);
   assert.ok(steps.includes("effect"));
 });
 
 test("what owners already saw work is not a step; with only keys left, no card asks", () => {
   const all = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
   const proven = ["effect", "live", "perKey", "screen", "clock"];
-  const steps = stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa", proven);
+  const steps = stepsFor("ajazz-ak980-v2-pro", all, true, proven);
   assert.deepEqual(steps, ["prepare", "keymap", "macros", "restore"]);
   const kb = { modelId: "ajazz-ak980-v2-pro", model: "V2 PRO", firmware: "1.29" };
   const p = { ...emptyProgress(), keyboard: { ...kb, steps } };
   const trial = (proven) => ({ connection: "usb", trial: { standing: "untested", proven } });
   assert.equal(onlyKeysLeft(p, trial(proven)), true);
   assert.equal(onlyKeysLeft({ ...p, keyboard: kb }, trial([])), false, "nothing seen by anyone: the card asks");
-  const lights = stepsFor("ajazz-ak980-v2-pro", all, "ajazz-aa", ["effect"]);
+  const lights = stepsFor("ajazz-ak980-v2-pro", all, true, ["effect"]);
   assert.equal(onlyKeysLeft({ ...p, keyboard: { ...kb, steps: lights } }, trial(["effect"])), false);
   assert.equal(onlyKeysLeft(p, null), false);
 });
 
 test("a keyboard without a model file has only the steps it offers", () => {
   assert.deepEqual(F75.steps, ["prepare", "effect", "clock"]);
-  assert.deepEqual(stepsFor(F75.modelId, ["lighting"], "sonix-ff13"), ["prepare", "effect"]);
+  assert.deepEqual(stepsFor(F75.modelId, ["lighting"], false), ["prepare", "effect"]);
   assert.equal(stepsOf(emptyProgress()), GUIDE_STEPS);
 
   let p = progressFor(emptyProgress(), F75);
@@ -694,4 +695,24 @@ test("its shared text speaks of no backup and no other step", () => {
   assert.match(text, /without a model file/);
   assert.match(text, /1\. Other programs closed: worked\.\n2\. Lighting effect: worked\.\n3\. Clock: not answered\./);
   assert.doesNotMatch(text, /[Bb]ackup|Macros|Key mapping/);
+});
+
+test("the guide asks for a key that every listed keyboard has", () => {
+  const list = JSON.parse(readFileSync(new URL("../crates/kb-devices/boards.json", import.meta.url), "utf8"));
+  const key = new Map(list.keys.map(([hid, , , id, label]) => [hid, { id, label }]));
+  const asked = { perKey: new Set(), keymap: new Set() };
+  for (const b of list.boards) {
+    const keys = list.layouts[b.layout].map(([hid]) => key.get(hid));
+    for (const step of ["perKey", "keymap"]) {
+      const said = guideKey(step, keys);
+      asked[step].add(said);
+      const usual = step === "perKey" ? "esc" : "f12";
+      if (said === null) assert.ok(keys.some((k) => k.id === usual), `${b.id}: ${step}`);
+      else assert.ok(keys.some((k) => k.id === said || k.label === said), `${b.id}: ${step} asks for ${said}`);
+    }
+  }
+  assert.deepEqual([...asked.keymap].sort(), ["Backspace", "caps", null].sort());
+  assert.ok(asked.perKey.size >= 2);
+  assert.equal(guideKey("effect", []), null);
+  assert.equal(guideKey("perKey", undefined), null);
 });

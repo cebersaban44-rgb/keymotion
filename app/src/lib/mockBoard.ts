@@ -70,7 +70,7 @@ interface BoardList {
     no_effects?: [vid: number, pid: number, effects: number[]][];
     more_effects?: [vid: number, pid: number, effects: number[]][];
     /** Minutes of its sleep values 1 to 3. */
-    settings?: { sleep?: [number, number, number] };
+    settings?: { sleep?: [number, number, number]; sleep_default?: number };
     choice?: boolean;
   }[];
 }
@@ -185,7 +185,7 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     screen,
     maxFrames: b.screen ? frames(...b.screen) : 0,
     features,
-    settings: b.settings && { sleep: b.settings.sleep ? [0, ...b.settings.sleep] : [] },
+    settings: b.settings && { sleep: b.settings.sleep ? [0, ...b.settings.sleep] : [], usual: { sleep: b.settings.sleep?.[(b.settings.sleep_default ?? 2) - 1] ?? 0, responseLevel: 2 } },
     geometry,
   };
 }
@@ -220,7 +220,7 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       moreEffects: [],
       screen: { width, height },
       features: ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"],
-      settings: { sleep: [0, 1, 5, 30] },
+      settings: { sleep: [0, 1, 5, 30], usual: { sleep: id === "aula-ea75-max" ? 1 : 5, responseLevel: 2 } },
     },
   ]),
 );

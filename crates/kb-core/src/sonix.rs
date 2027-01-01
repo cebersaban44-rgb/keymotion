@@ -336,6 +336,10 @@ impl<P: FeaturePort> SonixFf13<P> {
     /// received since the header. A mismatch means the keyboard got
     /// different bytes than we sent.
     fn commit_verified(&mut self, sent: &[u8]) -> Result<()> {
+        self.commit(sent).map(|_| ())
+    }
+
+    fn commit(&mut self, sent: &[u8]) -> Result<Ack> {
         let ack = self.command(Op::Commit, 0, 0, CMD_DELAY)?;
         if ack.status == proto::STATUS_REFUSED {
             return Err(DriverError::Refused { op: ack.op, status: ack.status });
@@ -346,7 +350,7 @@ impl<P: FeaturePort> SonixFf13<P> {
                 return Err(DriverError::Checksum { expected, got });
             }
         }
-        Ok(())
+        Ok(ack)
     }
 
     /// `04 18` → `04 13` (1) → data → `04 02` → `04 F0`.
@@ -442,13 +446,20 @@ impl<P: FeaturePort> SonixFf13<P> {
     /// Alt+F4 / Alt+Tab locks): `04 18` → `04 17 01 … 01` → the page →
     /// `04 02` with its byte sum checked, no `04 F0`; the flow AJAZZ's
     /// driver uses (captured 2026-12-12, M5). **Writes flash.** The keyboard
-    /// cannot report these settings, so the caller has to remember them.
-    pub fn write_settings(&mut self, settings: &proto::settings::KeyboardSettings) -> Result<()> {
+    /// cannot report these settings, so the caller has to remember them, and
+    /// an end without a sum is no success: nothing else tells. `going` is
+    /// called right before the page goes; until then the keyboard holds what
+    /// it held.
+    pub fn write_settings(&mut self, settings: &proto::settings::KeyboardSettings, going: impl FnOnce()) -> Result<()> {
         let data = proto::settings::settings_data(settings)?;
         self.begin()?;
         self.acked(Op::Settings, 1, 1)?;
+        going();
         self.data(&data)?;
-        self.commit_verified(&data)
+        match self.commit(&data)?.sum {
+            Some(_) => Ok(()),
+            None => Err(DriverError::NoEcho(Op::Commit as u8)),
+        }
     }
 
     /// Upload an image or animation to the screen's GIF page: `04 18` →
@@ -662,7 +673,7 @@ mod tests {
         use kb_protocol::sonix::settings::{KeyboardSettings, Sleep};
         let mut d = SonixFf13::new(Fake::default());
         let s = KeyboardSettings { sleep: Sleep::OneMinute, response_level: 2, ..KeyboardSettings::driver_default() };
-        d.write_settings(&s).unwrap();
+        d.write_settings(&s, || ()).unwrap();
         let w = d.into_inner().writes;
         let ops: Vec<(u8, u8)> = w.iter().map(|r| (r[1], r[2])).collect();
         assert_eq!(ops.len(), 4, "START, header, page, COMMIT; no APPLY");

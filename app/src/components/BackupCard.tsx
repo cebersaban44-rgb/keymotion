@@ -42,6 +42,7 @@ const SECTION_LABEL: Record<BackupSection, MessageKey> = {
   trials: "data.section.trials",
   profiles: "nav.profiles",
   "keyboard-settings": "kbset.title",
+  actions: "km.cat.actions",
 };
 
 export const secondaryButton = "btn-secondary shrink-0";
@@ -102,6 +103,9 @@ function sectionHint(info: BackupSectionInfo, screenNew: number, t: Translate) {
       return t("data.section.trials.hint", { count });
     case "keyboard-settings":
       return t("data.section.keyboardSettings");
+    // How they come is said when they have: turned off.
+    case "actions":
+      return "";
     default:
       return t("data.section.replace");
   }
@@ -257,6 +261,10 @@ export function BackupCard({ onImported }: { onImported: () => void }) {
           {done.drafts && <span className="pl-[22px]">{t("data.import.done.drafts")}</span>}
           {done.result.skipped > 0 && (
             <span className="pl-[22px]">{t("data.import.done.skipped", { count: done.result.skipped })}</span>
+          )}
+          {done.result.actionsOff > 0 && <span className="pl-[22px]">{t("act.import.off")}</span>}
+          {done.result.actionKeys > 0 && (
+            <span className="pl-[22px]">{t("act.import.profile", { count: done.result.actionKeys })}</span>
           )}
           {done.result.failed.length > 0 && (
             <span className="pl-[22px] text-danger">
