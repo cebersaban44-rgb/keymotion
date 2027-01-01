@@ -152,6 +152,18 @@ fn in_range(b: Base, effects: u8, double_lamps: bool) -> Base {
     }
 }
 
+/// The next effect that shows by itself. On a sibling keyboard somebody filmed
+/// (SU66 Max, `1CA6:3009`) number 16 lights painted keys alone, and 17 to 19
+/// wait for a key: after 15 comes 1, colours that run across the keys.
+fn next_seen(effect: u8, effects: u8) -> u8 {
+    let by_itself = effects.min(16);
+    match effect.saturating_add(1) {
+        next if next < by_itself => next,
+        _ if by_itself > 1 && effect != 1 => 1,
+        _ => 0,
+    }
+}
+
 fn silent() -> Error {
     Error::Spark(SparkError::Timeout(Vec::new()))
 }
@@ -493,7 +505,7 @@ impl Steps for SparkDriver {
     }
 
     fn other_light(&mut self) -> Result<GuideLight, Error> {
-        self.show_other(|b, effects| Base { effect: (b.effect + 1) % effects.max(1), ..b })
+        self.show_other(|b, effects| Base { effect: next_seen(b.effect, effects), ..b })
     }
 
     fn after_replug(&mut self) -> Result<GuideLight, Error> {
@@ -555,5 +567,22 @@ impl Steps for SparkDriver {
     fn reports(&self) -> Vec<Vec<u8>> {
         // The introduction's three, whatever else is kept there.
         self.kb.replies().iter().take(3).cloned().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_seen;
+
+    #[test]
+    fn another_effect_is_one_that_shows_by_itself() {
+        assert_eq!([3, 14, 15, 16, 17, 18, 19].map(|now| next_seen(now, 20)), [4, 15, 1, 1, 1, 1, 1]);
+        assert_eq!((next_seen(1, 2), next_seen(0, 1), next_seen(24, 30)), (0, 0, 1));
+        for effects in 2..=64 {
+            for now in 0..effects {
+                let next = next_seen(now, effects);
+                assert!(next != now && next < effects.min(16), "{now} of {effects}: {next}");
+            }
+        }
     }
 }

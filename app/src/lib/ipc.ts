@@ -2373,7 +2373,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     topMedia: undefined,
     settings: b.settings,
     geometry: b.geometry,
-    ...b.told(kb),
+    ...b.told(kb, mockReadBack),
   };
 }
 
