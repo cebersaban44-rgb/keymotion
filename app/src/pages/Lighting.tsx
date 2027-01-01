@@ -30,6 +30,7 @@ import { KeyboardNotices, LiveLightsNotice } from "../components/KeyboardNotices
 import { useWriteBlock } from "../lib/aa";
 import { featureAvailable, lacks } from "../lib/features";
 import { getLightingCatalog, setLiveFrame } from "../lib/ipc";
+import { effectName, effectsOf } from "../lib/effects";
 import { useT, type MessageKey } from "../lib/i18n";
 import {
   inRange,
@@ -228,7 +229,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
   }, []);
 
   // The effects this keyboard's maker shows for it.
-  const catalog = every.filter((e) => kb.effects.includes(e.id));
+  const catalog = effectsOf(kb, every);
   // None when the effect chosen last is another keyboard's.
   const current = catalog.find((e) => e.id === effect.mode);
   const { brightness, speed } = kb.limits;
@@ -258,7 +259,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
         />
         <span className="flex min-w-0 flex-col px-0.5">
           <span className="flex items-center gap-1.5">
-            <span className="truncate text-[13px] leading-[17px]">{t(`fx.${fx.id}` as MessageKey)}</span>
+            <span className="truncate text-[13px] leading-[17px]">{effectName(fx.id, t)}</span>
             {isApplied && <span className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-ok" aria-hidden />}
           </span>
           {notes.length > 0 && <span className="num truncate text-[11.5px] leading-4 text-ink-2">{notes.join(" · ")}</span>}
@@ -281,7 +282,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
         caption={{
           text: mirror ? t("light.mirror.on") : t("light.mirror.off"),
           live: !!mirror,
-          aside: current ? [t(`fx.${current.id}` as MessageKey), rainbowOn ? t("light.rainbow") : null].filter(Boolean).join(" · ") : undefined,
+          aside: current ? [effectName(current.id, t), rainbowOn ? t("light.rainbow") : null].filter(Boolean).join(" · ") : undefined,
         }}
       />
 
@@ -302,7 +303,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
         <section className="@3xl:sticky @3xl:top-4" data-effect-settings>
           <h2 className="section-title">
             <span>{t("light.settings")}</span>
-            <span className="text-[13px] font-normal text-ink-2">{current && t(`fx.${current.id}` as MessageKey)}</span>
+            <span className="text-[13px] font-normal text-ink-2">{current && effectName(current.id, t)}</span>
           </h2>
           <div className="rows">
             {!current && every.length > 0 && <Row title={t("light.pickEffect")} data="pick-effect" />}

@@ -100,6 +100,13 @@ pub struct Facts {
     /// pages (M4, 2026-12-12: the save failed with a byte sum of 0 while the
     /// agent light streamed). "AA": not measured, no wait.
     pub rest_after_live: Option<Duration>,
+    /// Its effects take a colour by its number out of a few fixed ones, or the
+    /// keyboard corrects colours itself: a screen's colour is not turned into
+    /// the LEDs' for them.
+    pub colors_by_number: bool,
+    /// Its effects have numbers of their own, which the keyboard tells once it
+    /// is open (`KeyboardInfo.ownEffects`): none of the app's list is its.
+    pub own_effects: bool,
     /// The page says that the saved lighting comes back only some seconds
     /// after a preview ("AA": about 5). "04 xx" takes as long
     /// ([`Self::rest_after_live`]); its page doesn't say so.
@@ -147,6 +154,8 @@ const SONIX_FF13: Facts = Facts {
     asks_about_held_keys: true,
     live_lights: true,
     rest_after_live: Some(Duration::from_secs(6)),
+    colors_by_number: false,
+    own_effects: false,
     says_light_lingers: false,
     red_read_back_is_open: true,
     clock_turns_the_screen: true,
@@ -175,6 +184,8 @@ const AJAZZ_AA: Facts = Facts {
     asks_about_held_keys: false,
     live_lights: true,
     rest_after_live: None,
+    colors_by_number: false,
+    own_effects: false,
     says_light_lingers: true,
     red_read_back_is_open: false,
     clock_turns_the_screen: false,
@@ -206,6 +217,8 @@ const SHINETEK_FF02: Facts = Facts {
     asks_about_held_keys: true,
     live_lights: true,
     rest_after_live: None,
+    colors_by_number: false,
+    own_effects: false,
     says_light_lingers: false,
     red_read_back_is_open: false,
     clock_turns_the_screen: false,
@@ -227,8 +240,7 @@ const SHINETEK_FF01: Facts = Facts {
 };
 
 /// SparkLink's boards: one USB vendor id for many brands, and the keyboard
-/// says itself what it is. What it holds can be read back, and isn't read
-/// into the app's record yet (`keys_read_back`).
+/// says itself what it is.
 const SPARK_LINK: Facts = Facts {
     name: "sparklink",
     record_suffix: ".spark",
@@ -240,6 +252,9 @@ const SPARK_LINK: Facts = Facts {
     backups: true,
     makers_page: Some("https://hj.sparklinkplayjoy.com/v2/device"),
     live_lights: false,
+    colors_by_number: true,
+    own_effects: true,
+    keys_read_back: true,
     ..SHINETEK_FF02
 };
 

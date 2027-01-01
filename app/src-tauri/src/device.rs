@@ -311,7 +311,8 @@ fn macros_from_keyboard(slots: &[crate::aa::MacroContents], old: &StoredMacros, 
                 let before = old.slots.get(i).and_then(Option::as_ref);
                 let same = before.is_some_and(|b| {
                     let steps_before: Vec<_> = b.steps.iter().map(|s| s.0).collect();
-                    from_steps(&steps_before).ok() == from_steps(steps).ok()
+                    let stored = (from_steps(&steps_before), from_steps(steps));
+                    steps_before == *steps || matches!(stored, (Ok(before), Ok(now)) if before == now)
                 });
                 Some(StoredMacro {
                     name: if same { before.map(|b| b.name.clone()).unwrap_or_default() } else { String::new() },
@@ -2003,7 +2004,7 @@ impl Actor {
                 self.write_by = Some(by);
                 self.write_step = Some(UnlockStep::Effect);
                 let _write = self.flash.begin(FlashWrite::Settings);
-                settings.color = self.calibration.apply(settings.color);
+                settings.color = self.calibration_here().apply(settings.color);
                 let r = if self.over_receiver() {
                     self.receiver_write(by, WriteKind::Memory, RxRequest::Effect(settings))
                 } else {
@@ -2334,6 +2335,16 @@ impl Actor {
         current.then_some(&c.driver)
     }
 
+    /// The calibration for the keyboard on the cable: none where a screen's
+    /// colour goes out as it is (`kb_devices::Facts::colors_by_number`).
+    fn calibration_here(&self) -> LedCalibration {
+        if self.facts().is_some_and(|f| f.colors_by_number) {
+            LedCalibration::RAW
+        } else {
+            self.calibration
+        }
+    }
+
     /// What is known about the family of the keyboard on the cable.
     fn facts(&self) -> Option<&'static kb_devices::Facts> {
         self.usb.as_ref().map(|u| u.protocol().facts())
@@ -2409,10 +2420,7 @@ impl Actor {
     /// save, a restore), so the records go to disk even when only their
     /// names or write times changed.
     fn sync_aa_records(&mut self, wrote: bool) {
-        let Some((record, contents)) = self.aa_driver().and_then(|d| Some((d.record_id().to_string(), d.contents()?)))
-        else {
-            return;
-        };
+        let Some((record, contents)) = self.open_driver().and_then(Driver::contents) else { return };
         let key = (record.clone(), contents.fingerprint.clone());
         if self.aa_synced.as_ref() == Some(&key) {
             return;
@@ -2516,7 +2524,10 @@ impl Actor {
         let back = self.with_command(|d| d.restore_spark(&backup.snapshot, Some(file)))?;
         tracing::info!(keys = back.keys, macros = back.macros.len(), kept = back.kept.len(), %file, "keyboard backup restored");
         self.next_enumerate = Instant::now();
-        Ok(back.into())
+        self.sync_aa_records(true);
+        let mut result = KeyboardRestoreResult::from(back);
+        result.effect = self.open_driver().and_then(Driver::own_effect_now).map(Into::into);
+        Ok(result)
     }
 
     /// An effect the keyboard holds, as the Lighting page's record keeps
@@ -2716,10 +2727,7 @@ impl Actor {
             self.check_no_stuck_keys()?;
         }
         self.settle_live_before_macros();
-        let written = self.with_command(|d| match d.aa_mut() {
-            Some(aa) => aa.write_macros_from(&image, base.as_deref()),
-            None => d.write_macros(&image),
-        });
+        let written = self.with_command(|d| d.write_macros_from(&image, base.as_deref()));
         if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now, with the
             // names the user just gave. A refused save still brings the
@@ -2752,13 +2760,10 @@ impl Actor {
 
     /// [`Request::RereadKeyboard`].
     fn reread_aa_contents(&mut self) -> Result<(), String> {
-        if self.aa_driver().is_none() {
+        if !self.open_driver().is_some_and(|d| d.protocol().facts().keys_read_back) {
             return Ok(());
         }
-        let read = self.with_command(|d| match d.aa_mut() {
-            Some(aa) => aa.reread_contents(),
-            None => Ok(()),
-        });
+        let read = self.with_command(Driver::reread_contents);
         self.aa_synced = None;
         self.sync_aa_records(false);
         read
@@ -2796,10 +2801,7 @@ impl Actor {
         if check_keys && self.asks_about_held_keys() {
             self.check_no_stuck_keys()?;
         }
-        let written = self.with_command(|d| match d.aa_mut() {
-            Some(aa) => aa.apply_keymap_from(layer, &map, base.as_deref()),
-            None => d.apply_keymap(layer, &map).map(|()| 0),
-        });
+        let written = self.with_command(|d| d.apply_keymap_from(layer, &map, base.as_deref()));
         if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now. A refused
             // save still brings the record up to the fresh read (and the UI
@@ -3284,7 +3286,7 @@ impl Actor {
         if self.aa_driver().is_some_and(|d| !d.mirror_ready()) {
             return;
         }
-        let cal = self.calibration;
+        let cal = self.calibration_here();
         let expect = self.mirror.clone().unwrap_or_default();
         let indicators = self.indicators.clone();
         match self.with_command_background(|d| d.mirror_colors(&expect, cal, &indicators)) {
@@ -3487,6 +3489,10 @@ impl Actor {
                 // The open driver is this keyboard's ([`Self::open_driver`]).
                 let usb = self.usb.as_ref().is_some_and(|u| u.record_id == k.record_id());
                 info.aa_status = self.open_driver().filter(|_| usb).and_then(Driver::status);
+                if let Some(own) = self.open_driver().filter(|_| usb).and_then(Driver::own_effects) {
+                    info.effects = own.iter().map(|e| e.mode).collect();
+                    info.own_effects = Some(own);
+                }
                 if k.protocol().facts().reports_settings {
                     let own = self.aa_driver().filter(|d| d.record_id() == k.record_id());
                     info.settings = own

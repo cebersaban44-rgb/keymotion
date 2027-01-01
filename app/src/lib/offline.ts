@@ -37,7 +37,16 @@ export const FF13_LIMITS: KeyboardLimits = {
   macroBudget: "ff13",
   screen: { maxFrames: 140, provenFrames: 135, pageMs: 145 },
   // Firmware unknown: "while held" is offered (1.06 hides it, ipc.ts mock).
-  keyActions: { disabled: true, holdMacro: true, holdMacroBroken: false, doubleClick: true },
+  keyActions: {
+    disabled: true,
+    holdMacro: true,
+    holdMacroBroken: false,
+    doubleClick: true,
+    toggleMacro: true,
+    mouseInMacros: true,
+    highFKeys: true,
+    media: null,
+  },
 };
 
 /** What is known about the "04 xx" family, as the backend writes it out

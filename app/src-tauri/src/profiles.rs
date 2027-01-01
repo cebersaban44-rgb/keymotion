@@ -422,10 +422,16 @@ pub struct Lacks {
     pub effects: bool,
     /// Built-in effects of others it doesn't have.
     pub no_effects: Vec<u8>,
+    /// Of the effects that are one family's own, the ones it has.
+    pub own_effects: Vec<u8>,
     pub per_key: bool,
     pub keymap: bool,
     pub macros: bool,
 }
+
+/// The numbers of effects that are a keyboard's own
+/// (`crate::dto::OwnEffect::mode`).
+const OWN_EFFECTS: std::ops::RangeInclusive<u8> = 64..=127;
 
 impl Lacks {
     /// By what the keyboard has ([`crate::dto::KeyboardInfo::features`],
@@ -435,6 +441,7 @@ impl Lacks {
         Self {
             effects: no(Feature::Lighting),
             no_effects: EFFECTS.iter().map(|e| e.id).filter(|id| !effects.contains(id)).collect(),
+            own_effects: effects.iter().copied().filter(|id| OWN_EFFECTS.contains(id)).collect(),
             per_key: no(Feature::PerKeyRgb),
             keymap: no(Feature::Keymap),
             macros: no(Feature::Macros),
@@ -443,7 +450,10 @@ impl Lacks {
 
     fn light(&self, l: &ProfileLighting) -> bool {
         match l {
-            ProfileLighting::Effect { mode, .. } => self.effects || self.no_effects.contains(mode),
+            ProfileLighting::Effect { mode, .. } => {
+                let others = OWN_EFFECTS.contains(mode) && !self.own_effects.contains(mode);
+                self.effects || self.no_effects.contains(mode) || others
+            }
             ProfileLighting::PerKey { .. } => self.per_key,
         }
     }
@@ -1791,6 +1801,18 @@ mod tests {
         assert_eq!(lacks("board-nk87-bl-aa", 0x8016), one_color);
         let sk98 = lacks("board-ajazz-sk98-aa", 0x800D);
         assert_eq!((sk98.per_key, sk98.no_effects.len(), sk98.effects, sk98.macros), (true, 14, false, false));
+        // An effect with another family's number, and on a keyboard that has it.
+        let own = |mode| ProfileLighting::Effect {
+            mode,
+            color: "#ff0000".into(),
+            rainbow: false,
+            brightness: 3,
+            speed: 3,
+            direction: 0,
+        };
+        assert!(sk98.light(&own(64)));
+        let spark = Lacks::of(&[Feature::Lighting], &[0, 64, 65]);
+        assert!(!spark.light(&own(65)) && spark.light(&own(66)) && spark.light(&own(11)) && !spark.light(&own(0)));
         assert_eq!(lacks("board-ak980-aa-8800", 0x8800), Lacks { macros: true, ..nothing.clone() });
         assert_eq!(lacks("board-x87pro-aa", 0x80A1), nothing);
 

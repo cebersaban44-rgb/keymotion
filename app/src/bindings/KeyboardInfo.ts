@@ -10,6 +10,7 @@ import type { KeyboardFacts } from "./KeyboardFacts";
 import type { KeyboardLimits } from "./KeyboardLimits";
 import type { KeyboardProtocol } from "./KeyboardProtocol";
 import type { ModeInfo } from "./ModeInfo";
+import type { OwnEffect } from "./OwnEffect";
 import type { ReceiverLink } from "./ReceiverLink";
 import type { ScreenInfo } from "./ScreenInfo";
 import type { SettingsCut } from "./SettingsCut";
@@ -67,7 +68,12 @@ oneColor: boolean,
  * The built-in effects its lights have ([`EffectInfo::id`]), as its
  * maker's program shows them.
  */
-effects: Array<number>, vendor: string, layout: string, keyCount: number, hasKnob: boolean, hasSideLight: boolean, screen: ScreenInfo | null, connection: Connection, product: string | null, 
+effects: Array<number>, 
+/**
+ * The same with what each of them takes, on a keyboard whose effects are
+ * none of the app's list (`KeyboardFacts.ownEffects`): once it is open.
+ */
+ownEffects?: Array<OwnEffect>, vendor: string, layout: string, keyCount: number, hasKnob: boolean, hasSideLight: boolean, screen: ScreenInfo | null, connection: Connection, product: string | null, 
 /**
  * Firmware version over the cable, as people read it ("1.06").
  */

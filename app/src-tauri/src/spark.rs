@@ -452,6 +452,8 @@ impl SparkDriver {
     }
 }
 
+mod pages;
+
 /// What outlives a connection, in the app's data folder, by USB ids and board
 /// number: keyboards nothing is written to any more, and the magnetic settings
 /// from before a save until it is compared.
