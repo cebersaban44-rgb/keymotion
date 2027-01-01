@@ -2183,7 +2183,7 @@ mod tests {
         assert_eq!(err(r#"{"name":"  ","modelId":"ajazz-ak980-pro","macros":[]}"#), Some(ERR_DAMAGED.into()));
         assert_eq!(
             err(
-                r##"{"name":"X","modelId":"ajazz-ak980-pro","lighting":{"kind":"effect","mode":99,"color":"#ffffff","rainbow":false,"brightness":2,"speed":3,"direction":0}}"##
+                r##"{"name":"X","modelId":"ajazz-ak980-pro","lighting":{"kind":"effect","mode":150,"color":"#ffffff","rainbow":false,"brightness":2,"speed":3,"direction":0}}"##
             ),
             Some(ERR_DAMAGED.into()),
             "unknown effect"
