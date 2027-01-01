@@ -536,7 +536,9 @@ fn a_light_is_taken_only_from_a_report_that_says_it_changed() {
     assert_eq!((max("03 02 04 00 00 AA").event, max("03 02 04 00 00 AA").shown), (Event::FactoryReset, None));
     assert_eq!(max("03 02 04 00 00 02").event, Event::Other(2));
     // The painted colours, and bytes no menu has.
-    assert_eq!(max("14 02 04 00 00 01").shown, Some(Shown::Painted));
+    for own in ["13", "14", "17"] {
+        assert_eq!(max(&format!("{own} 04 03 00 07 01")).shown, Some(Shown::Painted), "{own}");
+    }
     assert_eq!(max("09 02 04 00 00 01").shown, Some(Shown::Unknown([9, 2, 4, 0, 0])), "effect 10");
     assert_eq!(max("03 02 05 00 00 01").shown, Some(Shown::Unknown([3, 2, 5, 0, 0])), "brightness 6");
     assert_eq!(max("03 08 04 00 00 01").shown, Some(Shown::Unknown([3, 8, 4, 0, 0])), "colour 8");

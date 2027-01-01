@@ -236,6 +236,7 @@ const REPORT = [
   "Created: 2026-11-25T10:00:00Z",
   "App version: 1.3.0-beta.3",
   "Windows: Windows 11 Home 25H2 (build 26200.7171)",
+  "Processor: ARM64 (Keymotion runs as x64, translated by Windows)",
   "WebView2: 142.0.3595.80",
   "UI language: tr",
   "",
@@ -288,6 +289,7 @@ test("the report's parts the shared text takes: versions and the AA section only
   const parts = reportParts(REPORT);
   assert.equal(parts.app, "1.3.0-beta.3");
   assert.equal(parts.windows, "Windows 11 Home 25H2 (build 26200.7171)");
+  assert.equal(parts.processor, "ARM64 (Keymotion runs as x64, translated by Windows)");
   assert.deepEqual(parts.aa, [
     "  ajazz-ak980-pro.aa on USB 8039, firmware 3.01",
     "  full read: done, passed the sanity check",
@@ -295,7 +297,7 @@ test("the report's parts the shared text takes: versions and the AA section only
     "  saves read back as written since connected: effect, keymap",
   ]);
   assert.deepEqual(parts.keyboards, ['  AJAZZ AK980 PRO (ajazz-ak980-pro), usb, firmware 3.01, product "AK980 PRO"']);
-  assert.deepEqual(reportParts("Keymotion diagnostics\r\nApp version: 1.0.0\r\n"), { app: "1.0.0", windows: null, aa: [], keyboards: [] });
+  assert.deepEqual(reportParts("Keymotion diagnostics\r\nApp version: 1.0.0\r\n"), { app: "1.0.0", windows: null, processor: null, aa: [], keyboards: [] });
 });
 
 test("the shared text: results, notes, checks, versions and the AA section; nothing else", () => {
@@ -319,6 +321,7 @@ test("the shared text: results, notes, checks, versions and the AA section; noth
   assert.ok(lines.includes("8. Clock: worked. No save seen on this step."), text);
   assert.ok(lines.includes("App version: 1.3.0-beta.3"));
   assert.ok(lines.includes("Windows: Windows 11 Home 25H2 (build 26200.7171)"));
+  assert.ok(lines.includes("Processor: ARM64 (Keymotion runs as x64, translated by Windows)"));
   assert.ok(text.includes('"AA" keyboard:\n  ajazz-ak980-pro.aa on USB 8039, firmware 3.01\n'), text);
   // Not the log (where a macro's text could be), the data files, the UI
   // language or the keyboard list (the "AA" section says more).
@@ -537,8 +540,9 @@ const F75 = {
 test("steps opened before the keyboard was on the list count as answered in its guide", () => {
   const features = ["lighting", "per-key-rgb", "keymap", "macros", "clock"];
   const now = { modelId: "board-x", model: "X", firmware: "1.09", steps: stepsFor("board-x", features, false) };
-  const trial = { standing: "untested", open: ["effect", "live", "clock"], proven: ["live"] };
+  const trial = { standing: "untested", open: ["effect", "live", "clock"], proven: ["live"], used: [] };
   assert.deepEqual(openedHere(trial), ["effect", "clock"], "what owners saw is nobody's answer here");
+  assert.deepEqual(openedHere({ ...trial, used: ["clock"] }), ["effect"], "nor is what was only used");
   // Nothing is locked on a new firmware of a known keyboard: "open" says
   // nothing about what was tried.
   assert.deepEqual(openedHere({ ...trial, standing: "new-firmware" }), []);
@@ -594,7 +598,7 @@ test("a keyboard has the steps of what it offers", () => {
 
 test("a keyboard's own settings are asked about on their card only", () => {
   const features = ["lighting", "keymap", "options"];
-  const known = { connection: "usb", trial: { standing: "verified", proven: ["effect", "keymap"], open: ["effect", "keymap"] } };
+  const known = { connection: "usb", trial: { standing: "verified", proven: ["effect", "keymap"], open: ["effect", "keymap"], used: [] } };
   const steps = stepsFor("ajazz-ak820-pro", features, false, ["effect", "live", "keymap"]);
   assert.deepEqual(steps, ["prepare", "settings"]);
   assert.equal(guideFollows(known), true, "the guide has a step for it");
@@ -621,7 +625,7 @@ test("the makers' extra effects are asked about on the Lighting page only", () =
   const lights = ["effect", "live", "perKey"];
   const steps = stepsFor("board-ace75-keyboard-aa", all, true, lights, true);
   assert.deepEqual(steps, ["prepare", "keymap", "macros", "restore", "moreEffects"]);
-  const trial = { standing: "untested", proven: lights, open: lights };
+  const trial = { standing: "untested", proven: lights, open: lights, used: [] };
   const kb = { modelId: "board-ace75-keyboard-aa", model: "ACE75", firmware: "1.00", steps };
   const p = { ...emptyProgress(), keyboard: kb };
   assert.equal(onlyKeysLeft(p, { connection: "usb", trial }), true, "as without them");

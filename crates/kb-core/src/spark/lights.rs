@@ -97,6 +97,7 @@ impl Spark {
         // the guard lets nothing go to what it didn't name.
         self.ask(Read::Areas)?;
         self.ask_known(Read::DoubleLamps)?;
+        self.ask_known(Read::MacroSpace)?;
         let now = self.profile_now()?;
         if now != backup.profile {
             return Err(SparkError::OtherProfile { now, wanted: backup.profile });
@@ -157,7 +158,7 @@ impl Spark {
     /// A profile switched in the very moment the packet is on its way is
     /// noticed after it ([`SparkError::Changed`]): that one packet may have
     /// landed in the other profile.
-    fn write_once(&mut self, write: &Write, told: &[Told], tie: Tie) -> Result<Replied> {
+    pub(super) fn write_once(&mut self, write: &Write, told: &[Told], tie: Tie) -> Result<Replied> {
         self.open_for_writes()?;
         let wire = write.wire()?;
         guard_write(self.known, &wire, told)?;
@@ -365,7 +366,7 @@ impl Spark {
             Err(e) => {
                 let save = result.err().map(|e| e.to_string());
                 tracing::warn!(?save, "the magnetic settings were not compared after a save: {e}");
-                self.owed = Some(Owed { proof: proof.clone(), earlier: false });
+                self.owed = Some(Owed { proof: proof.clone(), earlier: false, others });
                 Err(SparkError::Unproven(Box::new(proof)))
             }
         }
@@ -383,7 +384,8 @@ impl Spark {
     pub fn owe(&mut self, proof: Proof) -> bool {
         let of_this = proof.device == SparkDevice::new(self.protocol(), self.info(), self.features());
         if of_this {
-            self.owed = Some(Owed { proof, earlier: true });
+            // On this connection another program counts from its opening on.
+            self.owed = Some(Owed { proof, earlier: true, others: 0 });
         }
         of_this
     }
@@ -394,13 +396,12 @@ impl Spark {
     /// [`SparkError::MagneticUnclear`] or [`SparkError::MagneticChanged`]) the
     /// proof has done its work.
     pub fn prove(&mut self) -> Result<()> {
-        let Some(Owed { proof, earlier }) = &self.owed else { return Ok(()) };
-        let (proof, earlier) = (proof.clone(), *earlier);
+        let Some(Owed { proof, earlier, others }) = &self.owed else { return Ok(()) };
+        let (proof, earlier, others) = (proof.clone(), *earlier, *others);
         let now = self.profile_now()?;
         if now != proof.profile {
             return Err(SparkError::OtherProfile { now, wanted: proof.profile });
         }
-        let others = self.watch().magnetic;
         let differ = match self.differs(&proof, others) {
             Err(SparkError::MagneticByOthers(cells)) => {
                 self.owed = None;

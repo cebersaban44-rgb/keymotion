@@ -25,6 +25,7 @@ mod dto;
 mod front;
 mod games;
 mod gauges;
+mod guide;
 mod handoff;
 mod i18n;
 mod ics;
@@ -52,6 +53,7 @@ mod remote;
 mod rows;
 mod screen_lib;
 mod settings;
+mod shinetek;
 mod shortcuts;
 #[cfg(any(test, feature = "sim"))]
 mod sim;
@@ -1169,6 +1171,14 @@ fn inbox_action(id: String) {
 /// How long quitting waits for the clock to be set (it takes about 0.3 s).
 const QUIT_CLOCK_WAIT: Duration = Duration::from_secs(2);
 
+/// How long the guide waits for one of its steps: listening takes 20
+/// seconds, and what went before it its own time.
+const GUIDE_STEP_WAIT: Duration = Duration::from_secs(45);
+
+/// How long a save of the keys may take: every key of a full-size keyboard
+/// that takes them one by one.
+const KEYS_WAIT: Duration = Duration::from_secs(45);
+
 /// Keymotion is closing with one of its live cards on the screen of an
 /// "04 xx" keyboard on the cable (a meeting, a reminder, the focus timer…):
 /// the clock is set, which turns the screen to its clock page, so a card
@@ -1403,6 +1413,7 @@ async fn unsupported_report(app: AppHandle, id: String) -> Result<String, String
             &app.package_info().name,
             &channel::version_line(&app.package_info().version.to_string()),
             &windows,
+            &kb_winsys::os::processor().describe(),
             &details,
         ))
     })
@@ -1475,6 +1486,39 @@ fn trial_answer(
     device.call(|reply| Request::TrialAnswer { key, step, answer, reply })
 }
 
+/// One thing the guide itself has the keyboard `key` do, on the families
+/// that are tried that way (guide.rs). Listening for a light chosen on the
+/// keyboard takes up to 20 seconds.
+#[tauri::command]
+async fn guide_step(device: Device<'_>, key: String, action: guide::GuideAction) -> Result<guide::GuideAnswer, String> {
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        handle.call_waiting(GUIDE_STEP_WAIT, |reply| Request::GuideStep { key, action, reply })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The guide is left on the keyboard `key`: what it changed and hasn't put
+/// back is put back.
+#[tauri::command]
+async fn guide_stop(device: Device<'_>, key: String) -> Result<guide::GuideAnswer, String> {
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::GuideStop { key, reply }))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The lights the keyboard `key` can have, each ready to be given back as
+/// the one it has now (`GuideAction::OldLight`). Nothing is sent.
+#[tauri::command]
+async fn guide_lights(device: Device<'_>, key: String) -> Result<Vec<dto::EffectRequest>, String> {
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::GuideLights { key, reply }))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Unlocks from the 1.4.0 beta's guide ("Worked" answers kept in the
 /// window's storage), brought in once (plan Konu 4.11).
 #[tauri::command]
@@ -1485,6 +1529,14 @@ fn trial_bring_in(device: Device<'_>, key: String, steps: Vec<kb_features::Unloc
 #[tauri::command]
 fn refresh_keyboards(device: Device<'_>) -> Result<(), String> {
     device.send(Request::Refresh)
+}
+
+/// "Try again" on a keyboard that is connected and doesn't answer: ask it
+/// now. Nothing is written to it.
+#[tauri::command]
+async fn ask_keyboard_again(device: Device<'_>) -> Result<(), String> {
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || handle.call(Request::AskAgain)).await.map_err(|e| e.to_string())?
 }
 
 /// The user said to write on this untested firmware version ("1.07") for
@@ -1606,7 +1658,8 @@ async fn apply_keymap(
     let entries = assignments.into_iter().map(|a| (a.led, a.action.into())).collect();
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyKeymap {
+        // Key by key on some keyboards, five a second.
+        handle.call_waiting(KEYS_WAIT, |reply| Request::ApplyKeymap {
             layer: layer.into(),
             entries,
             base,
@@ -2147,6 +2200,7 @@ async fn diagnostics_report(app: AppHandle, language: String, context: Option<St
             },
             windows: kb_winsys::os::windows_release()
                 .map_or_else(|| format!("unknown (build {})", os_build()), |r| r.describe()),
+            processor: kb_winsys::os::processor().describe(),
             webview: tauri::webview_version().unwrap_or_else(|e| format!("unknown ({e})")),
             ui_language: language.chars().take(8).collect(),
             context,
@@ -3064,6 +3118,7 @@ pub fn run() {
             inbox_action,
             keyboards,
             refresh_keyboards,
+            ask_keyboard_again,
             confirm_firmware,
             firmware_question,
             settings_resets,
@@ -3104,6 +3159,9 @@ pub fn run() {
             keyboard_unchoose,
             trial_try,
             trial_answer,
+            guide_step,
+            guide_stop,
+            guide_lights,
             trial_bring_in,
             set_window_theme,
             clock_status,
@@ -3212,6 +3270,7 @@ pub fn run() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 clock_page_on_quit(app);
+                app.state::<Arc<DeviceHandle>>().put_back(QUIT_CLOCK_WAIT);
             }
         });
 }

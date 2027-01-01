@@ -8,6 +8,7 @@
 
 use super::{Light, Result, StError};
 use serde::{Deserialize, Serialize};
+use std::io::Write;
 use std::path::PathBuf;
 
 /// What was left open.
@@ -103,10 +104,15 @@ impl Journal {
             std::fs::create_dir_all(dir).map_err(failed)?;
         }
         let text = serde_json::to_string(&Note::from(open)).map_err(|e| StError::NoJournal(e.to_string()))?;
-        // Whole or not at all: a half-written note would lose the light.
+        // Whole or not at all, and on the disk before the first packet: a
+        // half-written note would lose the light, and one Windows still
+        // held back would be gone with the power.
         let new = path.with_extension("new");
-        std::fs::write(&new, text).map_err(failed)?;
-        std::fs::rename(&new, path).map_err(failed)
+        let written = std::fs::File::create(&new).and_then(|mut f| {
+            f.write_all(text.as_bytes())?;
+            f.sync_all()
+        });
+        written.and_then(|()| std::fs::rename(&new, path)).map_err(failed)
     }
 
     /// An effect has closed it.

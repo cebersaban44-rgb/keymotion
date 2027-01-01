@@ -47,7 +47,8 @@
 //! answer to the device information), `color-unknown` (another tool wrote
 //! the effect, so its colour reads back white), `erased` (a per-key table
 //! never programmed: all FF), `booting` (its power-on animation runs for
-//! 3 s after the app starts: writes meanwhile are dropped). Three make its
+//! 3 s after the app starts: writes meanwhile are dropped), `stalled` (it is
+//! on the cable and takes nothing, until the cable was out). Three make its
 //! screen one of another kind, as its device information would say:
 //! `turned` (it stands the other way round), `high-first` (the high byte of
 //! every pixel first), `odd-screen` (a direction the makers' tools don't
@@ -77,6 +78,7 @@ use crate::aa::AaPort;
 use crate::driver::Ff13Port;
 use kb_core::aa::sim::{Faults, Sim};
 use kb_core::aa::UsbIdentity;
+use kb_core::shinetek::command_board;
 use kb_core::sonix::sim as ff13;
 use kb_transport::hid::{Bus, HidInterface};
 
@@ -398,9 +400,17 @@ pub struct SimBoard {
     /// Tests: command channels opened so far.
     #[cfg(test)]
     pub opened: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    /// Tests: whether it may be written to is its family's to say, as on a
+    /// real one (`kb_devices::Facts::writable`).
+    pub real: bool,
 }
 
 impl SimBoard {
+    /// Whether it is taken for a real one ([`Self::real`]).
+    pub fn as_if_real(&self) -> bool {
+        self.real
+    }
+
     /// The keyboard `name` asks for (`aa769`, `aa8802`), misbehaving as
     /// `faults` says.
     pub fn new(name: &str, faults: &str) -> Result<Self, String> {
@@ -455,6 +465,7 @@ impl SimBoard {
                     "silent" => s.faults = Faults { silent_info: true, ..s.faults.clone() },
                     "erased" => s.erased_per_key(),
                     "booting" => s.power_on(std::time::Duration::from_secs(3)),
+                    "stalled" => s.faults.stalls = usize::MAX,
                     "unplugged" => radio.cable = false,
                     "turned" => s.info[28] = 1,
                     "high-first" => s.info[35] = 1,
@@ -479,6 +490,7 @@ impl SimBoard {
             dead: Default::default(),
             #[cfg(test)]
             opened: Default::default(),
+            real: false,
         })
     }
 
@@ -495,6 +507,9 @@ impl SimBoard {
     pub fn set_radio(&mut self, radio: SimRadio) {
         if let Some(ff13) = &self.ff13 {
             ff13.state().gone = !radio.cable;
+        }
+        if !radio.cable {
+            self.sim.state().faults.stalls = 0;
         }
         self.radio = radio;
     }
@@ -715,6 +730,18 @@ impl SimBoard {
         self.kind.as_ref()
     }
 
+    /// The Shinetek keyboard whose command collection is at `path`.
+    pub fn shinetek(&self, path: &str) -> Result<&kb_core::shinetek::sim::Sim, String> {
+        match self.kind.as_ref().filter(|_| self.radio.cable) {
+            Some(Kind::Shinetek(sim))
+                if sim.interfaces().iter().any(|(i, _)| i.path == path && command_board(i).is_ok()) =>
+            {
+                Ok(sim)
+            }
+            _ => Err("keyboard disconnected".into()),
+        }
+    }
+
     /// What it says about itself (kinds.rs), asked over the collection at
     /// `path`; `None` when that is not its command channel.
     pub fn ask_kind(&self, path: &str) -> Option<String> {
@@ -722,7 +749,7 @@ impl SimBoard {
         let (iface, _) = kind.collections().into_iter().find(|(i, _)| i.path == path)?;
         match kind {
             Kind::Shinetek(sim) => {
-                let board = kb_core::shinetek::command_board(&iface).ok()?;
+                let board = command_board(&iface).ok()?;
                 (board.dialect() == kb_core::shinetek::Dialect::Ff02).then(|| crate::kinds::ask_shinetek(sim.open()))
             }
             Kind::Spark(sim, usb) => {

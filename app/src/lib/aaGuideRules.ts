@@ -294,12 +294,15 @@ export function withCurrent(b: GuideBook, p: GuideProgress): GuideBook {
 }
 
 /** The steps the user opened on this keyboard, as the backend has them
- *  (`TrialInfo`): not those open because owners saw them work, and none on
- *  a keyboard where nothing was ever locked. */
-export function openedHere(t: { standing: string; open: readonly string[]; proven: readonly string[] } | null | undefined): UnlockingStep[] {
+ *  (`TrialInfo`): not those open because owners saw them work, or because
+ *  something was saved that way before, and none on a keyboard where nothing
+ *  was ever locked. */
+export function openedHere(
+  t: { standing: string; open: readonly string[]; proven: readonly string[]; used: readonly string[] } | null | undefined,
+): UnlockingStep[] {
   if (!t) return [];
   const locked = (s: UnlockingStep) => t.standing === "untested" || OWN_STEPS.includes(s);
-  return UNLOCK_STEPS.filter((s) => locked(s) && t.open.includes(s) && !t.proven.includes(s));
+  return UNLOCK_STEPS.filter((s) => locked(s) && t.open.includes(s) && !t.proven.includes(s) && !t.used.includes(s));
 }
 
 /** `p` with "worked" on each of `opened` it has no answer for: steps opened
@@ -701,9 +704,9 @@ const CHECK_TEXT: Record<GuideCheck, string> = {
 const RESULT_TEXT: Record<GuideResult, string> = { worked: "worked", failed: "didn't work", skipped: "skipped" };
 
 /** The parts of the diagnostics report (app/src-tauri/src/diagnostics.rs)
- *  the shared text takes: the app and Windows versions and the "AA"
- *  keyboard section, nothing else (not the log, not the data files). */
-export function reportParts(report: string): { app: string | null; windows: string | null; aa: string[]; keyboards: string[] } {
+ *  the shared text takes: the app and Windows versions, the kind of
+ *  processor and the "AA" keyboard section, nothing else (not the log, not the data files). */
+export function reportParts(report: string): { app: string | null; windows: string | null; processor: string | null; aa: string[]; keyboards: string[] } {
   const lines = report.split(/\r?\n/);
   const value = (prefix: string) => lines.find((l) => l.startsWith(prefix))?.slice(prefix.length).trim() || null;
   const aa: string[] = [];
@@ -722,7 +725,7 @@ export function reportParts(report: string): { app: string | null; windows: stri
       keyboards.push(line);
     }
   }
-  return { app: value("App version: "), windows: value("Windows: "), aa, keyboards };
+  return { app: value("App version: "), windows: value("Windows: "), processor: value("Processor: "), aa, keyboards };
 }
 
 /** The keyboard form's required question (.github/ISSUE_TEMPLATE/
@@ -778,7 +781,7 @@ export function sharedKeyboard(p: GuideProgress, model: string, firmware: string
  *  simulated keyboard of a development build said at the top. English,
  *  at most `SHARED_MAX` characters. */
 export function sharedText(i: ShareInput): string {
-  const { app, windows, aa, keyboards } = reportParts(i.report);
+  const { app, windows, processor, aa, keyboards } = reportParts(i.report);
   const kb = sharedKeyboard(i.progress, i.model, i.firmware);
   const out = [`Keymotion test guide: ${kb.model}, firmware ${kb.firmware ?? "unknown"}`];
   if (aa.some((l) => l.includes(SIMULATED))) out.push("(simulated keyboard)");
@@ -811,7 +814,7 @@ export function sharedText(i: ShareInput): string {
     if (note) line += ` Note: ${note}`;
     out.push(line);
   });
-  out.push("", `App version: ${app ?? "unknown"}`, `Windows: ${windows ?? "unknown"}`, "");
+  out.push("", `App version: ${app ?? "unknown"}`, `Windows: ${windows ?? "unknown"}`, `Processor: ${processor ?? "unknown"}`, "");
   if (aa.length) out.push('"AA" keyboard:', ...aa);
   else out.push("Keyboards:", ...(keyboards.length ? keyboards : ["  not connected when this text was made"]));
   const text = out.join("\n") + "\n";

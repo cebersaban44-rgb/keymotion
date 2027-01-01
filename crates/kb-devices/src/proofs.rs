@@ -13,11 +13,14 @@
 //! 3. [`Ring::Family`]: another model of the family whose keys the makers'
 //!    own drivers describe. Three different models; five for keys.
 //!
-//! Left to the test guide, whatever others said: magnetic switches (no owner
-//! of one has answered yet), keyboards the user picked from drawings,
-//! keyboards known by their command family alone, and the keyboard's own
-//! settings on another model than the owners'. A picture goes only to a
-//! screen of a size an owner in the family saw work.
+//! Keyboards with magnetic switches have the first ring alone, and their
+//! owners' results count for no other model: only one such model's owner has
+//! answered so far.
+//!
+//! Left to the test guide, whatever owners of other models said: keyboards
+//! the user picked from drawings, keyboards known by their command family
+//! alone, and the keyboard's own settings on another model than the owners'.
+//! A picture goes only to a screen of a size an owner in the family saw work.
 //!
 //! In a family whose results don't carry (`Facts::results_carry`) none of the
 //! rings counts: everybody tries their own keyboard with the guide, after
@@ -155,6 +158,9 @@ fn ring(
     if same().next().is_some() {
         return Some(Ring::Same);
     }
+    if model.magnetic {
+        return None;
+    }
     let owners = own().map(|p| p.owner.as_str()).collect::<BTreeSet<_>>().len();
     if owners >= if way.seen_at_once() { 1 } else { 2 } {
         return Some(Ring::Model);
@@ -162,27 +168,28 @@ fn ring(
     // A keyboard without a drawing has no keys a maker described. Settings
     // stay on the keyboard, and most can't say what they hold: each model's
     // first owner tries them.
-    if model.magnetic || model.geometry.is_none() || way == Way::Settings {
+    if model.geometry.is_none() || way == Way::Settings {
         return None;
     }
-    if way == Way::Screen && !worked().any(|p| screen_of(&p.model) == size(model) && size(model).is_some()) {
+    let others = || worked().filter(|p| !known(&p.model).is_some_and(|m| m.magnetic));
+    let screen_of = |p: &Proof| known(&p.model).and_then(size);
+    if way == Way::Screen && !others().any(|p| screen_of(p) == size(model) && size(model).is_some()) {
         return None;
     }
-    let models = worked().map(|p| p.model.as_str()).collect::<BTreeSet<_>>().len();
+    let models = others().map(|p| p.model.as_str()).collect::<BTreeSet<_>>().len();
     (models >= if way.seen_at_once() { 3 } else { 5 }).then_some(Ring::Family)
 }
 
 fn more_effects_of(p: &Proof) -> Option<&'static Vec<u8>> {
-    let model = crate::catalogue().ok()?.iter().find(|m| m.id == p.model)?;
-    model.modes.iter().find(|q| (q.vid, q.pid) == p.usb).map(|q| &q.more_effects)
+    known(&p.model)?.modes.iter().find(|q| (q.vid, q.pid) == p.usb).map(|q| &q.more_effects)
 }
 
 fn size(model: &Model) -> Option<(u32, u32)> {
     model.screen.as_ref().map(|s| (s.width, s.height))
 }
 
-fn screen_of(id: &str) -> Option<(u32, u32)> {
-    crate::catalogue().ok()?.iter().find(|m| m.id == id).and_then(size)
+fn known(id: &str) -> Option<&'static Model> {
+    crate::catalogue().ok()?.iter().find(|m| m.id == id)
 }
 
 #[cfg(test)]
@@ -257,6 +264,38 @@ mod tests {
             assert!(SEEN.iter().all(|w| o.contains_key(w)), "{o:?}");
             assert!(KEYS.iter().all(|w| !o.contains_key(w)), "{o:?}");
         }
+    }
+
+    /// The first magnetic keyboard with an owner's results: they open the
+    /// same model on the same firmware, and nothing else.
+    #[test]
+    fn a_magnetic_keyboards_results_stay_with_its_model_and_firmware() {
+        let he80 = model("board-epomaker-he80-aa");
+        assert!(he80.magnetic);
+        let on_116 = open(he80, 0x8092, Protocol::AjazzAa, 0x0116);
+        let all = [Way::Effect, Way::Live, Way::PerKey, Way::Keymap, Way::Macros, Way::Restore];
+        assert_eq!(on_116, all.map(|w| (w, Ring::Same)).into());
+        assert!(open(he80, 0x8092, Protocol::AjazzAa, 0x0117).is_empty());
+        assert!(proven(he80, usb(he80, 0x8092, Protocol::AjazzAa), None).is_empty());
+        for m in catalogue().unwrap().iter().filter(|m| m.magnetic && m.id != he80.id) {
+            assert!(m.modes.iter().all(|q| proven(m, q, Some(0x0116)).is_empty()), "{}", m.id);
+        }
+        // Nor is it one of the models that open their family.
+        let proof = |model: &str| Proof {
+            model: model.into(),
+            family: Protocol::AjazzAa,
+            usb: (0x0C45, 0x8092),
+            firmware: 0x0116,
+            owner: model.into(),
+            works: Way::ALL.into(),
+        };
+        let v2 = model("ajazz-ak980-v2-pro");
+        let mode = usb(v2, 0x8802, Protocol::AjazzAa);
+        let keys = |proofs: &[Proof]| ring(proofs, v2, mode, Some(0x0129), Protocol::AjazzAa, Way::Keymap);
+        let mut five = ["one", "two", "three", "four", he80.id.as_str()].map(proof);
+        assert_eq!(keys(&five), None);
+        five[4] = proof("five");
+        assert_eq!(keys(&five), Some(Ring::Family));
     }
 
     #[test]
