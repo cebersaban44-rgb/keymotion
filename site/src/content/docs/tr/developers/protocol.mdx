@@ -492,6 +492,20 @@ Bu projede 769 yazılımlı hiçbir klavye ölçülmedi. Bir sahip 1.3.0 betalar
 - şarj durumu 2'nin ne anlama geldiği;
 - 769'lu bir klavyenin 2.4 GHz alıcısı: rapor düzeni (uygulama ölçülen 32 baytlık düzende olmayan bir alıcıya hiçbir şey göndermez) ve bu düzendeyse klavyenin iki okumaya cevap verip vermediği, hangi kimliklerle verdiği; onun üzerinden hiçbir "AA" komutu ya da yazma gönderilmez.
 
+## Kendini anlatan klavyeler (USB üreticisi `1CA6`)
+
+Üçüncü bir aile; yongasını yapanın platformuna göre SparkLink diye bilinir. Bu aileden iki AJAZZ klavyesi bildirildi: AK820 V2 (`1CA6:090E`) ve AK980 MAX (`1CA6:5405`). **Uygulama onlara henüz bağlanmıyor.** Kod yalnızca soru sorabiliyor; `kb_protocol::spark` ve `kb_core::spark` içinde, benzetici bir klavyeyle birlikte duruyor. Aşağıdakiler üreticinin kendi programından okundu (K1). K0, başka bir projenin başka markadan tek bir klavyede ölçtüğünü gösterir. Hiçbir AJAZZ klavyesinin cevabı görülmedi.
+
+- **Kanal.** Kullanım sayfası `FFB0`, kullanım 1; rapor kimliği olmayan 64 baytlık giriş ve çıkış raporları. AK820 V2'de aynı biçimde ikinci bir kanal var, `FFF0`; ne işe yaradığı bilinmiyor, ona hiçbir şey gönderilmez. Burada zararsız bir soru olan `01 02`, başka bir üreticinin klavyesini yeniden başlattığı için (K0) platformu kullandığı bilinmeyen bir USB üreticisine hiçbir şey gönderilmez.
+- **İstekler.** `GRUP KOMUT DEĞERLER…`, sonra sıfırlar: sağlama toplamı da uzunluk da yok. Cevap isteği tekrarlar, verisini arkasına koyar. İkinci ya da üçüncü bayttaki `FF` "bunu bilmiyorum" demektir (K0). Cevaplar klavyeyi açmış bütün programlara gider; klavye profil (`02 03 01`) ya da efekt (`05 01 bölge 00`) değişince kendiliğinden de haber verir. Bu yüzden bir rapor ancak isteğin tamamını tekrarlıyorsa cevap sayılır.
+- **Tanışma.** `01 01` (protokol sürümü), `01 02` (aygıtın türü, yazılımı ve önyükleyicideyse 16. baytta `FF`), `01 03` (anahtarlar, bağlantılar, topuz, ekran). Fareye ya da önyükleyiciye `01 02`'den sonra hiçbir şey sorulmaz. Bu cevabın 17–28. baytları klavyenin seri numarasıdır: Keymotion onu raporun geldiği yerde, hiçbir şey saklanmadan, gösterilmeden ve gönderilmeden önce siler.
+- **Tuşlar.** 6 satır ve 21 sütunluk bir ızgara, 4 katman, Windows ve Mac için birer takım. `03 05 satır` her tuşun yerini ve genişliğini söyler (5 bit satır ve 7 bit sütun, ikisi de çeyrek tuş; 4 bit biçim); yani çizim klavyeden gelir. `03 01 katman satır` kodları şimdiki hâliyle, `03 06 sistem<<4|katman satır` fabrikadaki hâliyle okur (protokol 1.0.6.0'dan beri).
+- **Işıklar.** `05 01 bölge 00` açık/kapalı, efekt, parlaklık ve hız (0–100), yön ve rengi okur; `01` sekiz rengi (`B G R H`), `02` kırmızı, yeşil ve mavinin gücünü. `05 03 bölge parça` 15 lambayı `B G R işaret` olarak okur: renk, lambanın o an gösterdiğidir (K0); `FF` işareti tuşu kullanıcının boyadığını söyler. Efektlerin numarası var, adı yok.
+- **Makrolar.** 16 yer. `07 01 yer` uzunluğu, tekrar sayısını ve nasıl çaldığını; `07 03 yer parça` 32 bitlik 15 adımı okur (basma ya da bırakma, ms olarak bekleme, kod).
+- **Manyetik ayarlar** (`04 01`, `06 01`) yalnızca okunur, bir yazmadan önce ve sonra karşılaştırmak için. Onlar AJAZZ'ın kendi aracında kalır.
+
+Komutlar birbirine bir rakam uzaklıkta: `01 02` klavyenin kim olduğunu sorar, arkası sıfır olan `02 01` her şeyi siler. `02` grubunda sıfır bazen "oku" (`02 03 00`), bazen "yap" demektir (`02 06 00` kalibrasyonu başlatır). Bu yüzden bekçi paketin tamamını soru listesiyle karşılaştırır; bir test de ilk iki baytın 65.536 ikilisinin hepsini dener. Arkasından ne gelirse gelsin hiç gönderilmeyenler: `02 01` (fabrika ayarı), `02 02`, `02 05`–`02 07`, `02 09`, `02 0C`, `02 0F`–`02 12`, `03 02`, `03 03` (art arda sorulunca bir klavye USB'den düşmüş, K0), `04 02`, `04 03`, `05 05` (canlı renkler: sonuncular takılı kalıyor, K0), `05 06`, `06 02`, `08`'in tamamı (klavye yazılımı) ve `09`'dan sonraki bütün gruplar.
+
 ## Teşekkürler
 
 Keymotion'ın protokol kodu kendisine aittir. Aşağıdaki topluluk projeleri bu klavye ailelerini ilk belgeleyenlerdi ve nereye bakılacağını gösterdiler. Bu sayfadaki "04 xx" bilgileri, bir nedenin benzer bir klavyeden geldiği yerler dışında, sonradan bizim klavyemizde ölçüldü; "AA" bilgileri bu projelerden, AJAZZ'ın kendi araçlarından, 769'lu klavyelerin sahiplerinin paylaştıklarından ve AJAZZ'ın resmi 769 klavye yazılımı görüntüsünün kodunu okumaktan geliyor ve betadaki denemeleri bekliyor. Hepsine teşekkür ederiz.
@@ -521,3 +535,5 @@ Keymotion'ın protokol kodu kendisine aittir. Aşağıdaki topluluk projeleri bu
 - [AULA F108 Pro destekli OpenRGB](https://github.com/hcode10/OpenRGB-With-AulaF108Pro-support): F108 Pro'da canlı ışık
 - [aks075-linux](https://github.com/aar-rafi/aks075-linux): Linux'ta AKS075
 - [sonix-flasher](https://github.com/SonixQMK/sonix-flasher): hangi dizilerin kapatılacağını gösteren SONiX yazılım yükleme aracı
+- [device-hub](https://github.com/pity-zxcv/device-hub): `1CA6` ailesinden bir SU66 Max'te ölçülenler, gönderilmemesi gerekenler dahil
+- [HallJoy](https://github.com/PashOK7/HallJoy): o ailenin bir sorusunun neden başka bir üreticinin klavyesine gitmemesi gerektiği
