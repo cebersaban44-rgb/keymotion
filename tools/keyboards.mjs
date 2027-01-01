@@ -61,7 +61,7 @@ function family(lang, file) {
     en: `This family includes ${all}. Keyboards from ${more} and many other brands are built on it too: [every name Keymotion knows](${url}).`,
     tr: `Bu ailede ${all} gibi klavyeler var. ${more} ve daha birçok markanın klavyeleri de aynı altyapıyı kullanıyor: [Keymotion'ın tanıdığı bütün adlar](${url}).`,
     ru: `В это семейство входят ${all}. На той же платформе построены клавиатуры ${more} и многих других брендов: [все названия, которые знает Keymotion](${url}).`,
-    zh: `这个家族包括${all}。${more} 等众多品牌的键盘也采用同一平台：[Keymotion 认识的所有名称](${url})。`,
+    zh: `这个家族包括${all}。${more} 等众多品牌的键盘也采用同一平台：[Keymotion 能识别的所有名称](${url})。`,
   }[lang];
 }
 
@@ -72,7 +72,7 @@ function brandList(lang, b) {
     en: `${name} keyboards in this family: ${items}.`,
     tr: `Bu ailedeki ${name} klavyeler: ${items}.`,
     ru: `Клавиатуры ${name} из этого семейства: ${items}.`,
-    zh: `这个家族中的${name}键盘：${items}。`,
+    zh: `这个家族中的${/^[A-Za-z]/.test(name) ? ` ${name} ` : name}键盘：${items}。`,
   }[lang];
 }
 
