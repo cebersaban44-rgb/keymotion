@@ -178,8 +178,8 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
 
 /** The keyboards with a model file (crates/kb-devices/models) that have no
  *  stand-in of their own: what the file says of them. */
-export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = Object.fromEntries(
-  (
+export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = Object.fromEntries([
+  ...(
     [
       ["ajazz-ak820-pro", "AJAZZ AK820 Pro", "AK820", "8009", "1.14", "AJAZZ", "75", 128, 128, 140],
       ["aula-ea75-max", "AULA EA75 Max", "AULA EA75MAX", "800A", null, "AULA", "75", 135, 240, 141],
@@ -206,11 +206,44 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       settings: { sleep: [0, 1, 5, 30], usual: { sleep: id === "aula-ea75-max" ? 1 : 5, responseLevel: 2 } },
     },
   ]),
-);
+  // Shinetek's boards (USB vendor 1A2C): no screen, and no settings of their
+  // own that are known.
+  ...(
+    [
+      ["ajazz-ak108-v2", "AJAZZ AK108 V2", "AJAZZ Keyboard", "A143", "0.29", "shinetek-ff02", "108"],
+      ["ajazz-ak820", "AJAZZ AK820", "AK820", "6E81", "0.08", "shinetek-ff01", "75"],
+      ["ajazz-ak820-max", "AJAZZ AK820 MAX", "AK820MAX", "A036", "0.37", "shinetek-ff02", "75"],
+    ] as const
+  ).map(([id, name, product, pid, firmware, protocol, layout]) => [
+    id,
+    {
+      name,
+      product,
+      pid,
+      firmware,
+      vendor: "AJAZZ",
+      layout,
+      maxFrames: 0,
+      protocol,
+      hasKnob: false,
+      magnetic: false,
+      byChoice: false,
+      oneColor: id === "ajazz-ak820",
+      screen: null,
+      features: id === "ajazz-ak820" ? ["lighting"] : ["lighting", "per-key-rgb", "keymap", "battery"],
+    },
+  ]),
+] as [string, Omit<MockBoard, "id" | "geometry">][]);
 
 /** The measured drawing of a keyboard with a model file. */
 async function fileDrawing(id: string): Promise<GeometryInfo | null> {
   switch (id) {
+    case "ajazz-ak108-v2":
+      return (await import("../bindings/geometry-ajazz-ak108-v2.json")).default;
+    case "ajazz-ak820":
+      return (await import("../bindings/geometry-ajazz-ak820.json")).default;
+    case "ajazz-ak820-max":
+      return (await import("../bindings/geometry-ajazz-ak820-max.json")).default;
     case "ajazz-ak820-pro":
       return (await import("../bindings/geometry-ajazz-ak820-pro.json")).default;
     case "aula-ea75-max":

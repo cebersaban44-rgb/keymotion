@@ -119,8 +119,8 @@ fn standing(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Option<
     let free = free(model, mode, firmware, kept);
     let mut steps = UnlockStep::ALL.iter().filter(|&&s| match s {
         UnlockStep::Settings => false,
-        UnlockStep::Restore => backups && offered(mode, s),
-        _ => offered(mode, s),
+        UnlockStep::Restore => backups && offered(model, mode, s),
+        _ => offered(model, mode, s),
     });
     if !free.is_empty() && steps.all(|s| free.contains(s)) {
         return Standing::Verified;
@@ -165,7 +165,7 @@ impl Tried<'_> {
         let same = |was: Option<[u8; 2]>| PictureFormat::of(was.unwrap_or_default()) == PictureFormat::of(self.screen);
         let worked = |t: &KeyboardTrial| t.unlocked.contains(&UnlockStep::Screen) && same(t.screen);
         self.mode.kind == ConnectionKind::Usb
-            && offered(self.mode, UnlockStep::Screen)
+            && offered(self.model, self.mode, UnlockStep::Screen)
             && self.screen[0] != NO_SCREEN
             && !self.screen_seen()
             && !self.kept.is_some_and(worked)
@@ -177,7 +177,7 @@ impl Tried<'_> {
     /// where they were seen to work on this very model.
     pub fn settings_by_guide(&self) -> bool {
         self.mode.kind == ConnectionKind::Usb
-            && offered(self.mode, UnlockStep::Settings)
+            && offered(self.model, self.mode, UnlockStep::Settings)
             && !verified_steps(self.mode).contains(&UnlockStep::Settings)
             && !self.free().contains(&UnlockStep::Settings)
     }
@@ -205,9 +205,9 @@ impl Tried<'_> {
     pub fn open(&self) -> BTreeSet<UnlockStep> {
         let mut open = open_steps(self.model_stands(), self.model, self.mode, self.firmware, self.kept);
         if self.screen_waits() {
-            open.retain(|&step| step != UnlockStep::Screen && offered(self.mode, step));
+            open.retain(|&step| step != UnlockStep::Screen && offered(self.model, self.mode, step));
         }
-        if self.settings_wait() || !offered(self.mode, UnlockStep::Settings) {
+        if self.settings_wait() || !offered(self.model, self.mode, UnlockStep::Settings) {
             open.remove(&UnlockStep::Settings);
         }
         open
@@ -548,14 +548,17 @@ fn open_steps(
     if let Some(t) = kept {
         open.extend(t.unlocked.iter().copied());
     }
-    open.retain(|&step| offered(mode, step));
+    open.retain(|&step| offered(model, mode, step));
     open
 }
 
 /// Whether a keyboard nobody tried has something `step` writes: a step for
 /// what it doesn't have never opens, whatever was answered or brought in
 /// from a backup file.
-pub fn offered(mode: &ModeSpec, step: UnlockStep) -> bool {
+pub fn offered(model: &Model, mode: &ModeSpec, step: UnlockStep) -> bool {
+    if step == UnlockStep::Live && !model.protocol_of(mode).facts().live_lights {
+        return false;
+    }
     let has = |c: &Capability| mode.capabilities.contains(c);
     match step {
         // Macros are put back where the keyboard has them.
@@ -627,8 +630,13 @@ mod tests {
         let all = KeyboardTrial { unlocked: UnlockStep::ALL.iter().copied().collect(), ..KeyboardTrial::default() };
         let open = open_steps(Standing::Untested, m, &m.modes[0], None, Some(&all));
         assert_eq!(open.into_iter().collect::<Vec<_>>(), [UnlockStep::Keymap, UnlockStep::Macros, UnlockStep::Restore]);
-        let v2 = &model("ajazz-ak980-v2-pro").modes[0];
-        assert!(UnlockStep::ALL.iter().all(|&step| offered(v2, step) != (step == UnlockStep::Settings)));
+        let v2 = model("ajazz-ak980-v2-pro");
+        let has = |step| offered(v2, &v2.modes[0], step);
+        assert!(UnlockStep::ALL.iter().all(|&step| has(step) != (step == UnlockStep::Settings)));
+        // An effect is all the older Shinetek board takes.
+        let ak820 = model("ajazz-ak820");
+        let open = open_steps(Standing::Untested, ak820, &ak820.modes[0], None, Some(&all));
+        assert_eq!(open.into_iter().collect::<Vec<_>>(), [UnlockStep::Effect]);
     }
 
     #[test]
@@ -762,7 +770,7 @@ mod tests {
         for m in models() {
             for mode in m.modes_of(ConnectionKind::Usb) {
                 let backups = match m.protocol_of(mode).as_str() {
-                    "sonix-ff13" => false,
+                    "sonix-ff13" | "shinetek-ff02" | "shinetek-ff01" => false,
                     "ajazz-aa" => true,
                     other => panic!("say here whether Keymotion keeps backups of {other} keyboards"),
                 };
@@ -770,7 +778,7 @@ mod tests {
                     let firmware = Some(release);
                     let open = free(m, mode, firmware, None);
                     // Its own settings wait on their own.
-                    let asked = |s: &&UnlockStep| **s != UnlockStep::Settings && offered(mode, **s);
+                    let asked = |s: &&UnlockStep| **s != UnlockStep::Settings && offered(m, mode, **s);
                     let missing: Vec<_> = UnlockStep::ALL.iter().filter(asked).filter(|s| !open.contains(s)).collect();
                     let nothing_left = match missing[..] {
                         [] => true,
@@ -832,7 +840,7 @@ mod tests {
                     let model = standing(m, mode, firmware, None);
                     let plain = tried([0, 0]);
                     let mut open = open_steps(model, m, mode, firmware, None);
-                    if plain.settings_wait() || !offered(mode, UnlockStep::Settings) {
+                    if plain.settings_wait() || !offered(m, mode, UnlockStep::Settings) {
                         open.remove(&UnlockStep::Settings);
                     }
                     assert_eq!((plain.standing(), plain.open()), (model, open.clone()), "{}", m.id);
@@ -841,14 +849,14 @@ mod tests {
                     let settled = if alone { open.clone() } else { own.clone() };
                     assert_eq!((plain.free(), plain.settled()), (own, settled), "{}", m.id);
                     assert_eq!(plain.to_ask(), to_ask(m, mode, firmware, None), "{}", m.id);
-                    if !offered(mode, UnlockStep::Screen) {
+                    if !offered(m, mode, UnlockStep::Screen) {
                         continue;
                     }
                     for screen in [[1, 0], [0, 1], [2, 0xFF]] {
                         let t = tried(screen);
                         assert_eq!(t.standing(), Standing::Untested, "{}", m.id);
                         let mut want = open.clone();
-                        want.retain(|&s| s != UnlockStep::Screen && offered(mode, s));
+                        want.retain(|&s| s != UnlockStep::Screen && offered(m, mode, s));
                         assert_eq!(t.open(), want, "{} {screen:?}", m.id);
                         assert!(!t.free().contains(&UnlockStep::Screen) && !t.settled().contains(&UnlockStep::Screen));
                         assert!(!t.to_ask().contains(&UnlockStep::Screen), "the guide asks, not the page");

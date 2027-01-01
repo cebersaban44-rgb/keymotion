@@ -86,6 +86,9 @@ pub struct Facts {
     /// pages (M4, 2026-12-12: the save failed with a byte sum of 0 while the
     /// agent light streamed). "AA": not measured, no wait.
     pub rest_after_live: Option<Duration>,
+    /// It shows live frames at all. Else its light is an effect, and music,
+    /// gauges, games and reminders don't show on its keys.
+    pub live_lights: bool,
     /// A light of a few seconds (an alert, a reminder, an agent's signal)
     /// may open a live stream of its own. Not where a stream ends with a
     /// write the keyboard may keep in its memory: there only lights that stay
@@ -141,6 +144,7 @@ const SONIX_FF13: Facts = Facts {
     backups: false,
     asks_about_held_keys: true,
     rest_after_live: Some(Duration::from_secs(6)),
+    live_lights: true,
     brief_lights: true,
     colors_read_back: true,
     colors_by_number: false,
@@ -169,6 +173,7 @@ const AJAZZ_AA: Facts = Facts {
     backups: true,
     asks_about_held_keys: false,
     rest_after_live: None,
+    live_lights: true,
     brief_lights: true,
     colors_read_back: true,
     colors_by_number: false,
@@ -199,6 +204,7 @@ const SHINETEK_FF02: Facts = Facts {
     backups: false,
     asks_about_held_keys: true,
     rest_after_live: None,
+    live_lights: true,
     brief_lights: false,
     colors_read_back: false,
     colors_by_number: true,
@@ -217,6 +223,7 @@ const SHINETEK_FF01: Facts = Facts {
     name: "shinetek-ff01",
     record_suffix: ".st1",
     usb_ids: UsbIds::Only(&[AK820_FF01]),
+    live_lights: false,
     battery_on_cable: false,
     reports_itself: false,
     ..SHINETEK_FF02
