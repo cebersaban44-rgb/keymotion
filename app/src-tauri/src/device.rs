@@ -33,13 +33,18 @@
 //! live frames never wait ([`write_gate`]).
 
 use crate::aa::{backups, ReadOnly};
+use crate::alert_lights::{self, AlertLights, Cost, Session};
 use crate::driver::{self, Driver, OpenTarget, Ports};
 use crate::dto::{
+    AlertLightsInfo, AlertLightsState,
     Battery, DeviceReport, FlashWrite, IdentityInfo, KeyboardBackupInfo, KeyboardBackupReason, KeyboardChoice,
     KeyboardInfo, KeyboardRestoreResult, KeyboardSettings, LedColor, OwnChoice, OwnSettings, ReportedScreen,
     SettingsCut, SettingsOffer, StoredKeyboardSettings, UnsupportedKeyboard,
 };
-use crate::guide::{GuideAction, GuideAnswer, GuideLight, Run, Steps, Stop, StopReason, LISTEN_EVERY, LISTEN_SLICE};
+use crate::guide::{
+    GuideAction, GuideAnswer, GuideLight, KeptAsked, LightSeen, LightTrial, Run, Steps, Stop, StopReason, ALONE_FOR,
+    KEPT_WAIT, LISTEN_EVERY, LISTEN_SLICE,
+};
 use crate::keyboard_backups::{self, Held, KeyboardBackup};
 use crate::on_keys::{self, Board, LightOrder, OnKeys, EVENT_ON_KEYS};
 use crate::settings::{
@@ -655,6 +660,22 @@ pub enum Request {
         key: String,
         reply: Reply<GuideAnswer>,
     },
+    /// What its owner saw in one of the guide's two looks at a live light;
+    /// the light from before goes back.
+    GuideLightAnswer {
+        key: String,
+        trial: LightTrial,
+        answer: LightSeen,
+        reply: Reply<GuideAnswer>,
+    },
+    /// Lights that come by themselves, where they cost writes
+    /// (alert_lights.rs): its owner turns them on or off.
+    SetAlertLights {
+        on: bool,
+        reply: Reply<()>,
+    },
+    /// One of them can't come any more today: whether that is to be said.
+    AlertsFull(Reply<bool>),
     /// The lights its owner can pick from as the one it has now.
     GuideLights {
         key: String,
@@ -738,6 +759,7 @@ impl Request {
             | Self::TrySettings { .. }
             | Self::GuideStep { .. }
             | Self::GuideStop { .. }
+            | Self::GuideLightAnswer { .. }
             | Self::GuideLights { .. }
             | Self::PutBack(_)
             | Self::PutSettingsBack { .. }
@@ -762,6 +784,8 @@ impl Request {
             | Self::TrialTry { .. }
             | Self::TrialAnswer { .. }
             | Self::TrialBringIn { .. }
+            | Self::SetAlertLights { .. }
+            | Self::AlertsFull(_)
             | Self::Choose { .. }
             | Self::Unchoose { .. } => false,
             #[cfg(any(test, feature = "sim"))]
@@ -885,6 +909,14 @@ impl LightLayer {
             Self::Gauges | Self::Music | Self::Game | Self::Timer => false,
             Self::Profile | Self::Agent | Self::Alerts | Self::Reminders | Self::Nudges => true,
         }
+    }
+
+    /// A short light that may open a stream by itself all the same once its
+    /// owner allowed it, so many times a day (alert_lights.rs). Not a per-app
+    /// profile's, which comes with every other window, nor the gauges' and
+    /// the volume's: they would use up a day in minutes.
+    fn comes_alone(self) -> bool {
+        matches!(self, Self::Agent | Self::Reminders | Self::Nudges)
     }
 
     /// The feature (feature registry) that draws this layer. Every layer is
@@ -1367,6 +1399,9 @@ trait UiSink: Send + Sync {
     /// Keymotion wrote a keymap layer of the keyboard `record` (LED →
     /// entry, before and now), for the keys with an action.
     fn keys_written(&self, _record: &str, _layer: Layer, _before: &LayerEntries, _after: &LayerEntries) {}
+    /// A light that should have come didn't, for today's are used up: say it
+    /// another way. `first`: say that too.
+    fn alert_missed(&self, _layer: LightLayer, _about: Option<String>, _first: bool) {}
 }
 
 type LayerEntries = BTreeMap<String, String>;
@@ -1381,6 +1416,26 @@ impl UiSink for AppHandle {
 
     fn emit(&self, event: &str, payload: serde_json::Value) -> Result<(), String> {
         Emitter::emit(self, event, payload).map_err(|e| e.to_string())
+    }
+
+    fn alert_missed(&self, layer: LightLayer, about: Option<String>, first: bool) {
+        use tauri::Manager;
+        let texts = self.try_state::<Arc<crate::tray::Background>>().map(|b| b.texts()).unwrap_or_default();
+        let app_id = crate::notify::app_id(&self.config().identifier);
+        let (what, full, tag) = match layer {
+            LightLayer::Agent => (texts.alert_agent, texts.alerts_full_agents, "alert-agent"),
+            _ => (texts.alert_meeting, texts.alerts_full, "alert-calendar"),
+        };
+        let body = if first { full } else { String::new() };
+        // Off this thread: Windows can take its time.
+        std::thread::spawn(move || {
+            let title = about.unwrap_or(what);
+            let notice =
+                crate::notify::Notice { title: &title, body: &body, tag: Some(tag), ..crate::notify::Notice::default() };
+            if let Err(e) = crate::notify::show_notice(&app_id, &notice) {
+                tracing::warn!(tag, "alert notification not shown: {e}");
+            }
+        });
     }
 
     /// Windows takes these only from the window's own thread.
@@ -1857,6 +1912,8 @@ struct Actor {
     /// Whether a live stream may start, and until when that holds
     /// ([`Actor::stream_may_start`]).
     stream_asked: Option<(Instant, bool)>,
+    /// The lights that come by themselves, where they cost writes.
+    alerts: AlertLights,
     /// What can't be put back yet ([`KeyboardInfo::put_back_waits`]).
     put_back_waits: Vec<UnlockStep>,
     /// When the keyboard is heard next ([`Actor::hear_due`]).
@@ -2064,6 +2121,7 @@ impl Actor {
             channel_failed: None,
             driver_rest_until: None,
             stream_asked: None,
+            alerts: AlertLights::open(config_dir.clone()),
             put_back_waits: Vec::new(),
             next_hear: Instant::now(),
             programs: running_conflict,
@@ -2132,6 +2190,7 @@ impl Actor {
                 self.next_enumerate = Instant::now() + ENUMERATE_EVERY;
             }
             self.run_receiver_due(Instant::now());
+            self.follow_alerts(Instant::now());
             if self.streaming() && now >= self.next_live {
                 self.send_live();
                 self.last_live = Some(Instant::now());
@@ -2154,6 +2213,7 @@ impl Actor {
             }
             self.run_clock_due(now);
             self.run_settings_back(now);
+            self.run_unanswered_light();
 
             if waiting.is_empty() {
                 let frames = if self.streaming() {
@@ -2311,6 +2371,7 @@ impl Actor {
             Request::SetLayer(layer, frame) => {
                 let was_streaming = self.streaming();
                 let slot = self.layers.slot(layer);
+                let frame_came = frame.is_some() && slot.is_none();
                 match (&frame, &slot) {
                     (None, Some(_)) => {
                         self.running.stop(layer.feature());
@@ -2330,6 +2391,9 @@ impl Actor {
                 *slot = frame;
                 // Once, when the last one goes: a layer a game hides may still
                 // get frames 20 times a second.
+                if frame_came {
+                    self.alert_came(layer);
+                }
                 if was_streaming && !self.streaming() {
                     tracing::debug!("no light layer left; keyboard reverts to its saved effect");
                 }
@@ -2514,6 +2578,16 @@ impl Actor {
             Request::GuideStep { key, action, reply } => self.guide_step(&key, &action, reply),
             Request::GuideStop { key, reply } => {
                 let _ = reply.send(self.guide_stop(&key));
+            }
+            Request::GuideLightAnswer { key, trial, answer, reply } => {
+                let _ = reply.send(self.guide_light_answer(&key, trial, answer));
+            }
+            Request::SetAlertLights { on, reply } => {
+                let _ = reply.send(self.set_alert_lights(on));
+            }
+            Request::AlertsFull(reply) => {
+                let first = self.alert_state() == Some(AlertLightsState::Full) && self.tell_alerts_full(false);
+                let _ = reply.send(Ok(first));
             }
             Request::GuideLights { key, reply } => {
                 let _ = reply.send(self.guide_lights(&key));
@@ -3730,22 +3804,166 @@ impl Actor {
 
     /// A live frame is being streamed (preview or background layer).
     fn streaming(&self) -> bool {
-        let wanted = self.live.is_some() || (self.has_layer() && self.opens_a_stream());
+        let shows = self.has_layer() && self.opens_a_stream();
+        let wanted = self.live.is_some() || shows || self.alerts.session.is_some();
         wanted && self.facts().is_none_or(|f| f.live_lights) && !self.guide_holds()
+    }
+
+    /// The layers that show now.
+    fn showing(&self) -> Vec<LightLayer> {
+        match self.quiet {
+            Quiet::Off => self.layers.present().collect(),
+            quiet => quiet_layers(&self.layers, quiet, self.game_tried, self.agent_in_quiet).present().collect(),
+        }
     }
 
     /// Whether one of the layers that show now may open a live stream on the
     /// keyboard on the cable: any, or only one that stays
-    /// (`kb_devices::Facts::brief_lights`).
+    /// (`kb_devices::Facts::brief_lights`), or one its owner allowed to come
+    /// by itself.
     fn opens_a_stream(&self) -> bool {
         if self.facts().is_none_or(|f| f.brief_lights) {
             return true;
         }
-        let stays = |l: &Layers| l.present().any(|layer| !layer.brief());
-        match self.quiet {
-            Quiet::Off => stays(&self.layers),
-            quiet => stays(&quiet_layers(&self.layers, quiet, self.game_tried, self.agent_in_quiet)),
+        let layers = self.showing();
+        if layers.iter().any(|l| !l.brief()) {
+            return true;
         }
+        // It is there already, or there is room for one more today.
+        let open = self.alerts.session.is_some() || self.command.as_ref().is_some_and(|c| c.driver.live_open());
+        layers.iter().any(|&l| l.comes_alone() && self.alert_may_come(l, open))
+    }
+
+    /// What a light that comes by itself costs on the keyboard on the cable;
+    /// `None` where it costs nothing, or there is none.
+    fn alert_cost(&self) -> Option<Cost> {
+        let usb = self.usb.as_ref().filter(|u| !u.protocol().facts().brief_lights)?;
+        let told = self.open_driver().and_then(Driver::alert_cost);
+        told.or_else(|| driver::family::alert_cost(usb.protocol(), (usb.mode.vid, usb.mode.pid)))
+    }
+
+    /// How it stands with them there; `None` where there is nothing to ask.
+    fn alert_state(&self) -> Option<AlertLightsState> {
+        let (usb, cost) = (self.usb.as_ref()?, self.alert_cost()?);
+        let firmware = self.usb_firmware.map(kb_devices::firmware_text).unwrap_or_default();
+        Some(if self.step_locked(UnlockStep::Live) {
+            AlertLightsState::Locked
+        } else if self.open_driver().is_some_and(Driver::is_painted) {
+            AlertLightsState::Painted
+        } else if crate::remote::paused(FeatureId::AlertLights, &usb.model.id, &firmware) {
+            AlertLightsState::Paused
+        } else if !self.alerts.is_on(&usb.record_id) {
+            AlertLightsState::Off
+        } else if self.alerts.has_room(&usb.record_id, &alert_lights::today(), cost, false) {
+            AlertLightsState::On
+        } else {
+            AlertLightsState::Full
+        })
+    }
+
+    /// Whether `layer` may light the keys by itself: with a stream that is
+    /// `open` already, or with one more today.
+    fn alert_may_come(&self, layer: LightLayer, open: bool) -> bool {
+        let (Some(state), Some(usb), Some(cost)) = (self.alert_state(), &self.usb, self.alert_cost()) else {
+            return false;
+        };
+        let agents = layer == LightLayer::Agent;
+        match state {
+            AlertLightsState::On | AlertLightsState::Full if open => true,
+            AlertLightsState::On => self.alerts.has_room(&usb.record_id, &alert_lights::today(), cost, agents),
+            _ => false,
+        }
+    }
+
+    /// Alerts alone show now, and a stream opened now would be theirs; `true`:
+    /// agents' alone.
+    fn alerts_alone(&self) -> Option<bool> {
+        if self.live.is_some() || self.facts().is_none_or(|f| f.brief_lights) {
+            return None;
+        }
+        let layers = self.showing();
+        let alone = layers.iter().all(|l| l.brief());
+        alone.then(|| !layers.iter().any(|l| matches!(l, LightLayer::Reminders | LightLayer::Nudges)))
+    }
+
+    /// The stream that is open for alerts alone goes on a little after the
+    /// last one: another that comes soon costs nothing then. One that others
+    /// have joined is theirs.
+    fn follow_alerts(&mut self, now: Instant) {
+        let Some(session) = self.alerts.session else { return };
+        let open = self.command.as_ref().is_some_and(|c| c.driver.live_open());
+        let showing = self.showing();
+        let long = self.live.is_some() || showing.iter().any(|l| !l.brief());
+        if long {
+            self.alerts.alone = false;
+        }
+        let free = self.alert_cost().is_none_or(|Cost(packets)| packets == 0);
+        self.alerts.session = match session.ends {
+            _ if !open || long => None,
+            _ if showing.iter().any(|l| l.comes_alone()) => Some(Session { ends: None }),
+            None if free => None,
+            None => Some(Session { ends: Some(now + alert_lights::HOLD) }),
+            Some(ends) if now >= ends => None,
+            ends => Some(Session { ends }),
+        };
+    }
+
+    /// One more stream for alerts: counted before anything goes out.
+    fn count_alert(&mut self, agents_only: bool) -> bool {
+        let (Some(usb), Some(cost)) = (&self.usb, self.alert_cost()) else { return false };
+        let record = usb.record_id.clone();
+        if let Err(e) = self.alerts.count(&record, &alert_lights::today(), cost, agents_only) {
+            tracing::warn!("no alert light: {e}");
+            return false;
+        }
+        tracing::info!(packets = cost.0, agents_only, "a light comes by itself");
+        self.alerts.session = Some(Session::default());
+        self.alerts.alone = true;
+        self.next_enumerate = Instant::now();
+        true
+    }
+
+    /// `layer` has something to show. Where its light can't come because
+    /// today's are used up, a notification says it. Reminders see to theirs
+    /// themselves ([`Request::AlertsFull`]).
+    fn alert_came(&mut self, layer: LightLayer) {
+        let here = matches!(layer, LightLayer::Agent | LightLayer::Reminders) && !self.streaming();
+        if !here || !matches!(self.alert_state(), Some(AlertLightsState::On | AlertLightsState::Full)) {
+            return;
+        }
+        let first = self.tell_alerts_full(layer == LightLayer::Agent);
+        self.app.alert_missed(layer, self.board.about(layer), first);
+    }
+
+    /// That today's are used up is to be said now, once a day.
+    fn tell_alerts_full(&mut self, agents: bool) -> bool {
+        let Some(record) = self.usb.as_ref().map(|u| u.record_id.clone()) else { return false };
+        self.alerts.tell(&record, &alert_lights::today(), agents)
+    }
+
+    /// [`Request::SetAlertLights`].
+    fn set_alert_lights(&mut self, on: bool) -> Result<(), String> {
+        let record = self.usb.as_ref().map(|u| u.record_id.clone()).ok_or(NO_USB)?;
+        let can = matches!(
+            self.alert_state(),
+            Some(AlertLightsState::Off | AlertLightsState::On | AlertLightsState::Full)
+        );
+        if on && !can {
+            return Err("lights that come by themselves can't be turned on here now".into());
+        }
+        self.alerts.turn(&record, on)?;
+        tracing::info!(%record, on, "lights that come by themselves");
+        self.next_enumerate = Instant::now();
+        Ok(())
+    }
+
+    /// For the pages.
+    fn alert_lights_info(&self) -> Option<AlertLightsInfo> {
+        let (state, usb, cost) = (self.alert_state()?, self.usb.as_ref()?, self.alert_cost()?);
+        let (used, limit, agents) = self.alerts.of_today(&usb.record_id, &alert_lights::today(), cost);
+        let long = self.showing().iter().any(|l| !l.brief());
+        let shows = state == AlertLightsState::On || (long && state != AlertLightsState::Locked);
+        Some(AlertLightsInfo { state, used, limit, agents, shows })
     }
 
     fn has_layer(&self) -> bool {
@@ -3795,11 +4013,15 @@ impl Actor {
             heard = quiet_layers(&self.layers, self.quiet, self.game_tried, self.agent_in_quiet);
             &heard
         };
-        let Some(keys) = compose(self.live.as_ref(), layers, self.board.order()) else {
-            return;
-        };
         let cal = self.calibration;
-        let frame: Vec<(u8, Rgb)> = keys.into_iter().map(|(l, c, level)| (l, cal.apply_dimmed(c, level))).collect();
+        let frame: Vec<(u8, Rgb)> = match compose(self.live.as_ref(), layers, self.board.order()) {
+            Some(keys) => keys.into_iter().map(|(l, c, level)| (l, cal.apply_dimmed(c, level))).collect(),
+            // Between two alerts of one stream: its own light, or nearly.
+            None if self.alerts.session.is_some() => {
+                self.open_driver().map(Driver::own_light_frame).unwrap_or_default()
+            }
+            None => return,
+        };
         // The window shows the keyboard as it is lit now (the read-back rests
         // while frames go out).
         let shown: Option<Vec<LedColor>> = (self.mirror.is_some() && Instant::now() >= self.next_mirror)
@@ -3857,17 +4079,38 @@ impl Actor {
             return true;
         }
         let now = Instant::now();
-        if let Some((_, may)) = self.stream_asked.filter(|(until, _)| now < *until) {
-            return may;
+        let may = match self.stream_asked.filter(|(until, _)| now < *until) {
+            Some((_, may)) => may,
+            None => {
+                // It ends with the light from before.
+                let may = self.may_undo_steps(&[UnlockStep::Effect]);
+                let holds = if may.is_ok() { STREAM_ASKED } else { PUT_BACK_RETRY };
+                self.stream_asked = Some((now + holds, may.is_ok()));
+                if let Err(e) = &may {
+                    tracing::info!("no live lights for now: {e}");
+                }
+                may.is_ok()
+            }
+        };
+        // Where the driver waits for something nothing goes out, and nothing
+        // is counted.
+        let opens = self.command.as_ref().is_some_and(|c| c.driver.may_open_live());
+        match self.alerts_alone().filter(|_| may) {
+            Some(_) if !opens => self.open_for_alerts(),
+            Some(agents) => self.count_alert(agents),
+            None => may,
         }
-        // It ends with the light from before.
-        let may = self.may_undo_steps(&[UnlockStep::Effect]);
-        let holds = if may.is_ok() { STREAM_ASKED } else { PUT_BACK_RETRY };
-        self.stream_asked = Some((now + holds, may.is_ok()));
-        if let Err(e) = &may {
-            tracing::info!("no live lights for now: {e}");
+    }
+
+    /// An alert waits for the driver: open it if it isn't, which sends
+    /// nothing. The next frame can be the alert's then.
+    fn open_for_alerts(&mut self) -> bool {
+        if self.command.is_none() {
+            if let Err(e) = self.with_open_background(|_| Ok(())) {
+                tracing::debug!("no alert light: {e}");
+            }
         }
-        may.is_ok()
+        false
     }
 
     /// The live stream ended: tell the family's driver, once, on the handle
@@ -3878,7 +4121,9 @@ impl Actor {
         let Some(cmd) = self.command.as_mut().filter(|c| c.live) else { return };
         cmd.live = false;
         let rest = cmd.driver.protocol().facts().rest_after_live;
-        let ended = cmd.driver.live_stopped();
+        let alone = std::mem::take(&mut self.alerts.alone);
+        self.alerts.session = None;
+        let ended = if alone { cmd.driver.alerts_stopped() } else { cmd.driver.live_stopped() };
         if let Some(rest) = rest {
             let until = Instant::now() + rest;
             self.mirror_rest_until = Some(until);
@@ -4154,6 +4399,9 @@ impl Actor {
                         info.own_colors = d.own_colors();
                     }
                     info.effect_now = d.own_effect_now().map(Into::into);
+                }
+                if usb {
+                    info.alert_lights = self.alert_lights_info();
                 }
                 if k.protocol().facts().reports_settings {
                     let own = self.aa_driver().filter(|d| d.record_id() == k.record_id());
@@ -4914,6 +5162,7 @@ impl Actor {
     fn guide_holds(&self) -> bool {
         self.guide.next_due().is_some()
             || self.guide_stopped()
+            || self.trial_key().is_some_and(|key| self.guide.waits_for_kept(&key))
             || (self.trying.is_some() && self.facts().is_some_and(|f| !f.results_carry))
     }
 
@@ -5132,7 +5381,10 @@ impl Actor {
                     GuideAction::MacroBack => s.macro_back().map(|()| GuideAnswer::done()),
                     GuideAction::KeyAnew => s.key_anew().map(|()| GuideAnswer::done()),
                     // They run, and were started above.
-                    GuideAction::Listen | GuideAction::LiveShow => Ok(GuideAnswer::not_now()),
+                    GuideAction::Listen
+                    | GuideAction::LiveShow
+                    | GuideAction::LiveAlone
+                    | GuideAction::LiveUnplug => Ok(GuideAnswer::not_now()),
                 });
                 if done.is_ok() {
                     if *action == GuideAction::Ask {
@@ -5203,7 +5455,13 @@ impl Actor {
         let (every, piece) = match run {
             Run::Listen if over => (LISTEN_EVERY, Ok(Some(None))),
             Run::Listen => (LISTEN_EVERY, self.guide_do(|s| Ok(s.listen(LISTEN_SLICE)?.map(Some)))),
-            Run::Show => {
+            Run::Alone if self.guide.is_silent() => (LIVE_EVERY, Ok(Some(None))),
+            Run::Alone if over => {
+                // From here on not even a question.
+                self.guide.falls_silent(ALONE_FOR);
+                return;
+            }
+            Run::Show | Run::Alone | Run::Unplug => {
                 // `false`: a light was chosen on the keyboard meanwhile.
                 let shown = self.guide_do(|s| Ok(!over && s.show()?));
                 let piece = match shown {
@@ -5212,11 +5470,15 @@ impl Actor {
                         Ok(None)
                     }
                     Ok(false) => self.guide_undo().map(Some).and_then(|light| {
-                        if over {
+                        if over && run == Run::Show {
                             self.guide_do(|s| {
                                 s.shown_to_the_end();
                                 Ok(())
                             })?;
+                        }
+                        // The silence never came: there is nothing to answer.
+                        if run == Run::Alone {
+                            return Err(Box::new(Ok(GuideAnswer::not_now())));
                         }
                         Ok(light)
                     }),
@@ -5231,14 +5493,69 @@ impl Actor {
                 if run == Run::Show && self.guide.seen() {
                     self.guide_did(&GuideAction::LiveShow);
                 }
+                match (run, self.trial_key()) {
+                    (Run::Alone, Some(key)) => {
+                        self.guide.looked_at(&key, LightTrial::Returns);
+                        self.guide.unanswered = Some(Instant::now() + KEPT_WAIT);
+                    }
+                    // The cable stayed in.
+                    (Run::Unplug, _) => self.guide.kept = None,
+                    _ => {}
+                }
                 self.guide.finish(Ok(GuideAnswer::with_light(light)));
             }
-            Err(end) => self.guide.finish(*end),
+            Err(end) => {
+                // Not when it was the cable: that is what it waits for.
+                if !matches!(&*end, Ok(a) if a.why == Some(StopReason::Unplugged)) {
+                    self.guide.kept = None;
+                }
+                self.guide.finish(*end);
+            }
         }
+    }
+
+    /// The light from before the guide's silent seconds goes back even if
+    /// nobody ever answers (the window was loaded anew).
+    fn run_unanswered_light(&mut self) {
+        if self.guide.unanswered.is_some_and(|until| Instant::now() >= until) {
+            self.guide.unanswered = None;
+            if let Err(end) = self.guide_undo() {
+                tracing::info!(?end, "guide: the light from before is still to come back");
+            }
+        }
+    }
+
+    /// [`Request::GuideLightAnswer`].
+    fn guide_light_answer(&mut self, key: &str, trial: LightTrial, answer: LightSeen) -> Result<GuideAnswer, String> {
+        if self.usb.is_none() {
+            return Ok(GuideAnswer::stopped(&Stop::UNPLUGGED));
+        }
+        if self.trial_key().as_deref() != Some(key) {
+            return Err(ERR_ANOTHER_KEYBOARD.into());
+        }
+        if !self.may_be_written() {
+            return Err(WriteBlock::NoWriter.to_string());
+        }
+        if let Some(stop) = self.guide.stopped_by(key) {
+            return Ok(GuideAnswer::stopped(stop));
+        }
+        if !self.guide.had_a_look(key, trial) || self.guide.next_due().is_some() {
+            return Ok(GuideAnswer::not_now());
+        }
+        (self.guide.kept, self.guide.unanswered) = (None, None);
+        let answered = match answer {
+            LightSeen::Yes => self.guide_do(|s| s.light_answer(trial, true)),
+            LightSeen::No | LightSeen::Unsure => self.guide_do(|s| s.light_answer(trial, false)),
+            LightSeen::Lit => Ok(()),
+        };
+        let answer = answered.and_then(|()| self.guide_undo()).map(GuideAnswer::with_light).or_else(|end| *end);
+        self.next_enumerate = Instant::now();
+        answer
     }
 
     /// [`Request::GuideStop`]. What ran is answered the same.
     fn guide_stop(&mut self, key: &str) -> Result<GuideAnswer, String> {
+        (self.guide.kept, self.guide.unanswered) = (None, None);
         let answer = if self.usb.is_none() {
             // Whatever is left is put back when it is plugged in again.
             Ok(GuideAnswer::stopped(&Stop::UNPLUGGED))

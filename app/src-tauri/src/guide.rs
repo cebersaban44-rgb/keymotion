@@ -29,6 +29,13 @@ use ts_rs::TS;
 pub const LISTEN_FOR: Duration = Duration::from_secs(20);
 /// How long the live step's keys are lit.
 pub const SHOW_FOR: Duration = Duration::from_secs(5);
+/// How long nothing is sent after that ([`GuideAction::LiveAlone`]).
+pub const ALONE_FOR: Duration = Duration::from_secs(10);
+/// How long there is to pull the cable ([`GuideAction::LiveUnplug`]).
+pub const UNPLUG_FOR: Duration = Duration::from_secs(30);
+/// After it is back in, the question is waited for this long; then the light
+/// goes back without an answer.
+pub const KEPT_WAIT: Duration = Duration::from_secs(10 * 60);
 /// One piece of listening: the actor does other things in between.
 pub const LISTEN_SLICE: Duration = Duration::from_millis(100);
 /// Between two pieces of it.
@@ -87,6 +94,40 @@ pub enum GuideAction {
     /// a macro. The next save of keys writes Page Down again as well. The step
     /// then hasn't worked, whatever Page Down does now.
     KeyAnew,
+    /// Three keys are lit for [`SHOW_FOR`]; then nothing at all is sent for
+    /// [`ALONE_FOR`], not even what would bring the light back: does it come
+    /// by itself? ([`LightTrial::Returns`])
+    LiveAlone,
+    /// Three keys are lit for [`UNPLUG_FOR`], and the cable is pulled
+    /// meanwhile. Once it is back, nothing is sent until its owner said which
+    /// light the keyboard has ([`LightTrial::Kept`]).
+    LiveUnplug,
+}
+
+/// What the two looks at a live light are about; each makes the lights that
+/// come by themselves cheaper (alert_lights.rs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum LightTrial {
+    /// Its light comes back by itself once the frames stop.
+    Returns,
+    /// It has its light again after it was without power in the middle of a
+    /// stream.
+    Kept,
+}
+
+/// What its owner saw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum LightSeen {
+    Yes,
+    No,
+    Unsure,
+    /// The keys stayed lit without the cable: it ran on its battery, and that
+    /// says nothing.
+    Lit,
 }
 
 impl GuideAction {
@@ -97,7 +138,7 @@ impl GuideAction {
             Self::LightDimmer | Self::LightSteady | Self::LightBack | Self::LightSame | Self::LightOther => {
                 Some(UnlockStep::Effect)
             }
-            Self::LiveShow => Some(UnlockStep::Live),
+            Self::LiveShow | Self::LiveAlone | Self::LiveUnplug => Some(UnlockStep::Live),
             Self::PaintEsc | Self::PaintBack => Some(UnlockStep::PerKey),
             Self::KeyChange | Self::KeyBack => Some(UnlockStep::Keymap),
             Self::MacroPut | Self::MacroBack | Self::KeyAnew => Some(UnlockStep::Macros),
@@ -137,7 +178,9 @@ impl GuideAction {
             | Self::AfterReplug
             | Self::PaintBack
             | Self::MacroPut
-            | Self::KeyAnew => false,
+            | Self::KeyAnew
+            | Self::LiveAlone
+            | Self::LiveUnplug => false,
         }
     }
 
@@ -150,6 +193,8 @@ impl GuideAction {
             | Self::LightSame
             | Self::LightOther
             | Self::LiveShow
+            | Self::LiveAlone
+            | Self::LiveUnplug
             | Self::PaintEsc => true,
             Self::Ask
             | Self::Listen
@@ -171,6 +216,8 @@ impl GuideAction {
         match self {
             Self::Listen => Some(Run::Listen),
             Self::LiveShow => Some(Run::Show),
+            Self::LiveAlone => Some(Run::Alone),
+            Self::LiveUnplug => Some(Run::Unplug),
             Self::Ask
             | Self::OldLight { .. }
             | Self::LightDimmer
@@ -213,6 +260,8 @@ impl GuideAction {
             Self::MacroPut => "macro-put",
             Self::MacroBack => "macro-back",
             Self::KeyAnew => "key-anew",
+            Self::LiveAlone => "live-alone",
+            Self::LiveUnplug => "live-unplug",
         }
     }
 }
@@ -469,6 +518,10 @@ pub trait Steps {
     /// It ran to its end, and the light went back: that can be sent once more
     /// ([`GuideAction::LightBack`]).
     fn shown_to_the_end(&mut self) {}
+    /// What its owner saw of `trial` is kept with the keyboard.
+    fn light_answer(&mut self, _trial: LightTrial, _seen: bool) -> driver::Result<()> {
+        no_such()
+    }
     fn paint_esc(&mut self) -> driver::Result<()>;
     /// Page Down acts as Pause; `held` is what the app's own record says of
     /// the base layer and the macros, for the way back.
@@ -518,6 +571,10 @@ pub trait Steps {
 pub enum Run {
     Listen,
     Show,
+    /// [`GuideAction::LiveAlone`]
+    Alone,
+    /// [`GuideAction::LiveUnplug`]
+    Unplug,
 }
 
 pub type Reply = Sender<Result<GuideAnswer, String>>;
@@ -528,7 +585,18 @@ struct Running {
     next: Instant,
     /// Something of it was on the keyboard to be seen.
     seen: bool,
+    /// The keys were lit long enough; nothing is sent until its time is over.
+    silent: bool,
     reply: Reply,
+}
+
+/// [`GuideAction::LiveUnplug`], until its owner said what they see.
+#[derive(Debug, Clone)]
+pub struct KeptAsked {
+    pub key: String,
+    /// The cable came out while the keys were lit.
+    pub out: bool,
+    pub since: Instant,
 }
 
 /// Where the guide is with the keyboard on the cable.
@@ -541,6 +609,14 @@ pub struct Session {
     /// everything else waits for that.
     asked: Option<String>,
     running: Option<Running>,
+    /// Nothing goes to this keyboard until the question is answered.
+    pub kept: Option<KeptAsked>,
+    /// Until when [`GuideAction::LiveAlone`] waits for its answer; then the
+    /// light goes back without one.
+    pub unanswered: Option<Instant>,
+    /// The looks that were had at a keyboard's light, so that there is
+    /// something to answer. Over a pulled cable too.
+    looked: Option<(String, Vec<LightTrial>)>,
 }
 
 impl Session {
@@ -548,9 +624,45 @@ impl Session {
         let now = Instant::now();
         let time = match run {
             Run::Listen => LISTEN_FOR,
-            Run::Show => SHOW_FOR,
+            Run::Show | Run::Alone => SHOW_FOR,
+            Run::Unplug => UNPLUG_FOR,
         };
-        self.running = Some(Running { run, until: now + time, next: now, seen: false, reply });
+        self.running = Some(Running { run, until: now + time, next: now, seen: false, silent: false, reply });
+    }
+
+    /// From now on nothing is sent for `time`, and then it is over.
+    pub fn falls_silent(&mut self, time: Duration) {
+        if let Some(r) = self.running.as_mut() {
+            r.silent = true;
+            r.until = Instant::now() + time;
+            r.next = r.until;
+        }
+    }
+
+    pub fn is_silent(&self) -> bool {
+        self.running.as_ref().is_some_and(|r| r.silent)
+    }
+
+    /// Its owner had that look at the keyboard `key`.
+    pub fn looked_at(&mut self, key: &str, trial: LightTrial) {
+        let (of, seen) = self.looked.get_or_insert_with(|| (key.to_string(), Vec::new()));
+        if of != key {
+            *of = key.to_string();
+            seen.clear();
+        }
+        if !seen.contains(&trial) {
+            seen.push(trial);
+        }
+    }
+
+    pub fn had_a_look(&self, key: &str, trial: LightTrial) -> bool {
+        self.looked.as_ref().is_some_and(|(of, seen)| of == key && seen.contains(&trial))
+    }
+
+    /// The keyboard `key` is back and its owner is to say which light it has:
+    /// until then, or for [`KEPT_WAIT`], nothing goes to it.
+    pub fn waits_for_kept(&self, key: &str) -> bool {
+        self.kept.as_ref().is_some_and(|k| k.out && k.key == key && k.since.elapsed() < KEPT_WAIT)
     }
 
     /// When the next piece of what runs is due; `None`: nothing runs.
@@ -575,6 +687,7 @@ impl Session {
     pub fn hurry(&mut self) {
         if let Some(r) = self.running.as_mut() {
             r.until = Instant::now();
+            r.next = r.until;
         }
     }
 
@@ -619,6 +732,12 @@ impl Session {
             self.stopped = None;
         }
         self.asked = None;
+        if let Some(kept) = self.kept.as_mut().filter(|k| !k.out) {
+            kept.out = true;
+            kept.since = Instant::now();
+            let key = kept.key.clone();
+            self.looked_at(&key, LightTrial::Kept);
+        }
         self.finish(Ok(GuideAnswer::stopped(&Stop::UNPLUGGED)));
     }
 }

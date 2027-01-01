@@ -490,6 +490,16 @@ impl Keyboard {
         self.set_light(back)
     }
 
+    /// The frames are over and nothing closes the live mode: only for a
+    /// keyboard whose owner saw it go back to its own light by itself. It is
+    /// the light it was opened with.
+    pub fn let_live_go(&mut self) {
+        let Some(back) = self.back.filter(|_| self.is_live()) else { return };
+        self.talk.live_ended();
+        self.shows(Shown::Effect(back));
+        self.closed();
+    }
+
     /// Store a colour for each LED named (the rest dark) and show them. What
     /// was stored before is lost.
     pub fn paint(&mut self, colors: &[(u8, Rgb)]) -> Result<()> {
