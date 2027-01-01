@@ -1,6 +1,7 @@
 //! What the keys do: 16-bit codes, 21 to a row (`03 01` as they are now,
 //! `03 06` as the factory set them), one at a time in a write (`03 04`).
 
+use super::info::Version;
 use super::{data, u16_at, CodecError, COLS};
 use crate::sonix::keymap::{is_key_usage, KeyAction, MouseButton};
 
@@ -25,6 +26,18 @@ use crate::sonix::keymap::{is_key_usage, KeyAction, MouseButton};
 /// | `F500`–`F50F` | macro 0–15 |
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Code(pub u16);
+
+/// The media keys AJAZZ's page offers: brightness, next, previous, stop,
+/// play, mute, volume, player, mail, calculator, files, browser.
+pub const MEDIA: [u16; 14] =
+    [0x006F, 0x0070, 0x00B5, 0x00B6, 0x00B7, 0x00CD, 0x00E2, 0x00E9, 0x00EA, 0x0183, 0x018A, 0x0192, 0x0194, 0x0223];
+
+/// The plain keys AJAZZ's page offers, 104 of them. F13–F24 are not among
+/// them: its programs have names for their codes and offer them nowhere, and
+/// nobody has seen one come from a keyboard.
+fn is_offered_key(usage: u8) -> bool {
+    matches!(usage, 0x04..=0x31 | 0x33..=0x63 | 0x65 | 0xE0..=0xE7)
+}
 
 /// A row of keys.
 pub type CodeRow = [Code; COLS as usize];
@@ -101,11 +114,21 @@ impl Code {
     }
 
     /// The app may put this code on a key that has another one: only what it
-    /// builds itself. A layer switch, the factory reset, the calibration, a
-    /// connection or a profile is never put anywhere, only left where it is
-    /// or, from a backup, put back where it was.
+    /// builds itself, and of that only what AJAZZ's page offers too.
     pub fn placeable(self) -> bool {
-        !matches!(self.binding(), Binding::Raw(_))
+        match self.binding() {
+            Binding::Below | Binding::Macro(_) => true,
+            Binding::Action(KeyAction::Key { .. }) => is_offered_key(self.0 as u8),
+            Binding::Action(KeyAction::Consumer(usage)) => MEDIA.contains(&usage),
+            Binding::Action(_) => true,
+            Binding::Raw(_) => false,
+        }
+    }
+
+    /// The oldest protocol that knows the code: the mouse came with 1.0.7.0
+    /// (AJAZZ's page means to ask and doesn't).
+    pub fn since(self) -> Option<Version> {
+        (self.0 >> 12 == 4).then_some(Version([1, 0, 7, 0]))
     }
 
     /// One of the keyboard's own functions (`F1xx`–`F4xx`, and every other

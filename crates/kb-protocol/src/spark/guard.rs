@@ -244,7 +244,13 @@ pub fn guard_write(known: Known, wire: &[u8], told: Option<Told>) -> Result<Writ
         Write::Palette { area, .. } => {
             the(*area)?;
         }
-        Write::Key { code, .. } if code.placeable() || told == Some(Told::Code(*code)) => {}
+        Write::Key { code, .. } if told == Some(Told::Code(*code)) => {}
+        Write::Key { code, .. } if code.placeable() => {
+            let has = known.protocol().ok_or(Blocked::TooEarly)?;
+            if let Some(needs) = code.since().filter(|&needs| has < needs) {
+                return Err(Blocked::TooOld { has, needs });
+            }
+        }
         _ => return Err(Blocked::NotListed { group: wire[1], command: wire[2] }),
     }
     Ok(write)
@@ -612,6 +618,12 @@ mod tests {
             passed += u32::from(back);
         }
         assert_eq!(passed, 0xF000 + 16);
+        // The mouse only on a protocol that knows it, unless it was there.
+        let old = of([1, 0, 6, 255]);
+        let mouse = key(0, 1, 0x4100);
+        assert!(matches!(guard_write(old, &mouse, None), Err(Blocked::TooOld { .. })));
+        assert!(guard_write(old, &mouse, Some(Told::Code(Code(0x4100)))).is_ok());
+        assert!(guard_write(of([1, 0, 7, 0]), &mouse, None).is_ok());
         // What it had is not what another key had.
         assert!(guard_write(known, &key(0, 1, 0x5001), Some(Told::Code(Code(0x5002)))).is_err());
         for (layer, col) in [(1, 1), (2, 1), (3, 1), (0, 21), (0, 255)] {

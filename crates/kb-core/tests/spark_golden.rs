@@ -8,7 +8,7 @@
 //! `03 01` tells the same a row at a time.
 
 use kb_core::spark::{Known, Read};
-use kb_protocol::spark::guard::{guard, Blocked};
+use kb_protocol::spark::guard::{guard, guard_write, Blocked, Told};
 use kb_protocol::spark::info::{DeviceInfo, Features, Version};
 use kb_protocol::spark::keymap::Code;
 use kb_protocol::spark::light::{Base, Effect, Lamp, Palette, Swatch, LAMPS_PER_PART};
@@ -16,11 +16,13 @@ use kb_protocol::spark::macros::{MacroHead, MacroStep, STEPS_PER_PART};
 use kb_protocol::spark::{frame, global, System, Write, CELLS};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 
 const READS: &str = include_str!("golden/sparklink-reads.json");
 const EFFECTS: &str = include_str!("golden/sparklink-effects.json");
 const COLOURS: &str = include_str!("golden/sparklink-colours-live.json");
 const KEYS: &str = include_str!("golden/sparklink-keys-macros.json");
+const TARGETS: &str = include_str!("golden/sparklink-key-targets.json");
 
 fn list(file: &str, name: &str) -> Vec<Value> {
     let v: Value = serde_json::from_str(file).unwrap();
@@ -172,7 +174,7 @@ fn base(v: &Value) -> Base {
     }
 }
 
-/// Writes are compared too, though none may be sent yet.
+/// No write passes as a question.
 fn closed(packet: &[u8]) {
     assert!(matches!(passes(packet), Err(Blocked::NotListed { .. })), "{:02X?}", &packet[..8]);
 }
@@ -278,12 +280,105 @@ fn one_key_is_the_makers_packet() {
         let packet = bytes(&k["hex"]);
         closed(&packet);
         assert_eq!(write.wire().unwrap()[..], on_windows(&packet), "{}", k["what"]);
-        assert!(code.placeable(), "{}", k["what"]);
+        // F13 is there for the shape of the packet; the page doesn't offer it.
+        assert_eq!(code.placeable(), k["what"] != "F13", "{}", k["what"]);
     }
     // What a key must never become.
     for bad in list(KEYS, "keys_must_not_pass") {
         let b = bytes(&bad["hex"]);
         assert!(!Code(u16::from_le_bytes([b[5], b[6]])).placeable());
+    }
+}
+
+/// A write of `code` to the key all the targets are for.
+fn target(code: u16) -> Vec<u8> {
+    Write::Key { layer: 0, row: 3, col: 1, code: Code(code) }.wire().unwrap().to_vec()
+}
+
+fn code(v: &Value) -> u16 {
+    u16::from_str_radix(v.as_str().unwrap(), 16).unwrap()
+}
+
+/// All 200 codes the maker's page offers, one by one, and the 1,560
+/// shortcuts: which the app can place, which it can't, which never pass.
+#[test]
+fn a_key_becomes_only_what_the_makers_page_offers() {
+    let known = keyboard([1, 3, 0, 0]);
+    let mut placed: HashSet<u16> = HashSet::new();
+    let mut keys = Vec::new();
+    let targets = list(TARGETS, "targets");
+    assert_eq!(targets.len(), 200);
+    for t in &targets {
+        let (c, what) = (code(&t["code"]), &t["name"]);
+        assert_eq!(target(c), on_windows(&bytes(&t["hex"])), "{what}");
+        let (can, never) = match t["group"].as_str().unwrap() {
+            "key" => {
+                keys.push(c);
+                (true, false)
+            }
+            "media" | "macro" => (true, false),
+            // Nothing and "as below"; the layer keys are Fn.
+            "special" => (c < 0xF000, c >= 0xF000),
+            // The five buttons and the wheel. The app has no action for a
+            // pointer that a key moves, nor for "let go of the button".
+            "mouse" => (matches!(c, 0x4100 | 0x4200 | 0x4300 | 0x4400 | 0x4500 | 0x4A01 | 0x4B01), false),
+            // The keyboard's own functions stay on the keys that have them:
+            // the factory reset among them, which the page offers.
+            "control" | "light" | "wireless" => (false, true),
+            other => panic!("a group nobody looked at: {other}"),
+        };
+        assert_eq!(Code(c).placeable(), can, "{what}");
+        assert_eq!(guard_write(known, &target(c), None).is_ok(), can, "{what}");
+        assert_eq!(Code(c).is_own(), never, "{what}");
+        assert_eq!(guard_write(known, &target(c), Some(Told::Code(Code(c)))).is_ok(), !never, "{what}, back");
+        if can {
+            placed.insert(c);
+        }
+    }
+    keys.sort_unstable();
+
+    let v: Value = serde_json::from_str(TARGETS).unwrap();
+    let (mut sum, mut count) = (Sha256::new(), 0);
+    for mods in 1..=15u16 {
+        for &key in &keys {
+            let c = 0x1000 | mods << 8 | key;
+            sum.update(&target(c)[1..]);
+            count += 1;
+            // A shortcut of modifier keys alone is none of the app's.
+            assert_eq!(Code(c).placeable(), key < 0xE0, "{c:04X}");
+            if key < 0xE0 {
+                placed.insert(c);
+            }
+        }
+    }
+    let hex: String = sum.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!((count, hex.as_str()), (1560, v["shortcuts"]["sha256"].as_str().unwrap()));
+
+    // And the other way round: of all 65,536 codes nothing else.
+    let can: HashSet<u16> = (0..=u16::MAX).filter(|&c| Code(c).placeable()).collect();
+    assert_eq!(can, placed);
+    // F13 to F24 stay closed until somebody has seen one.
+    assert!((0x68..=0x73).all(|f| guard_write(known, &target(f), None).is_err()));
+}
+
+/// The factory reset, the calibration, "forget pairings" and Fn: nobody can
+/// send them, not even for the way back.
+#[test]
+fn what_a_key_must_never_become() {
+    let known = keyboard([1, 3, 0, 0]);
+    for bad in list(TARGETS, "must_not_pass") {
+        let packet = on_windows(&bytes(&bad["hex"]));
+        assert!(guard_write(known, &packet, None).is_err(), "{}", bad["why"]);
+    }
+    for c in [0xF200, 0xF203, 0xF406, 0xF100, 0xF101, 0xF102, 0xF103] {
+        for told in [None, Some(Told::Code(Code(c)))] {
+            assert!(guard_write(known, &target(c), told).is_err(), "{c:04X}");
+        }
+    }
+    // A layer key takes four packets in the page: none of them passes.
+    let layer_key = &list(TARGETS, "special_rules")[0];
+    for (i, packet) in layer_key["packets"].as_array().unwrap().iter().enumerate() {
+        assert!(guard_write(known, &on_windows(&bytes(packet)), None).is_err(), "packet {i}");
     }
 }
 
