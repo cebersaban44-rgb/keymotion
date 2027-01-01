@@ -31,6 +31,18 @@ export function macroBytes(raw: string): { bytes: number; limit: number } | null
   return m ? { bytes: Number(m[1]), limit: Number(m[2]) } : null;
 }
 
+/** "the keyboard is on profile 2, and this belongs to profile 1". */
+export function otherProfile(raw: string): { now: number; wanted: number } | null {
+  const m = /on profile (\d+), and this belongs to profile (\d+)/i.exec(raw);
+  return m ? { now: Number(m[1]), wanted: Number(m[2]) } : null;
+}
+
+/** The first number in the text, as `{n}`. */
+export function numberIn(raw: string): { n: number } | undefined {
+  const m = /\d+/.exec(raw);
+  return m ? { n: Number(m[0]) } : undefined;
+}
+
 /** "… may be playing on the keyboard (Ctrl, Shift)": the keys named. */
 export function stuckKeys(raw: string): string | null {
   const m = /may be playing on the keyboard \(([^)]+)\)/i.exec(raw);
@@ -46,6 +58,8 @@ const RULES: Rule[] = [
   [/^action path$/i, "act.err.path"],
   [/^action text$/i, "act.err.text"],
   [/^(action name$|no such action$|actions unavailable$|actions not saved)/i, "act.err.save"],
+  // Before the cause, which has a message of its own (kb_core::spark).
+  [/only a part of it was saved/i, "err.spark.partly"],
   // A survey answer (messages/mod.rs `answer`): stable codes, first, since
   // "survey offline: …" carries the network's own words ("timed out").
   [/^survey offline\b/i, "err.survey.offline"],
@@ -70,10 +84,34 @@ const RULES: Rule[] = [
   [/the keyboard on the usb cable could not be read/i, "err.aa.notRead"],
   [/did not answer when it was opened; it is tried again later/i, "err.aa.reopenLater"],
   [/could not be backed up first, so nothing was restored/i, "err.aa.restoreNoBackup"],
-  [/backup is not of the keyboard on the usb cable|backup is from another keyboard/i, "err.aa.otherKeyboard"],
+  [/backup is not of the keyboard on the usb cable|backup is from another keyboard|backup is another keyboard's/i, "err.aa.otherKeyboard"],
   [/not a keyboard backup|backup not read|backup format \d+ is not known|backup damaged:/i, "err.aa.badBackup"],
   [/does not look as expected, so nothing is written/i, "err.aa.notSane"],
   [/no backup of the keyboard could be saved/i, "err.aa.noBackup"],
+  // A keyboard that shows only its active profile (spark.rs, kb_core::spark).
+  [/magnetic settings of \d+ keys changed after a|nothing is written to this keyboard any more/i, "aa.ro.magnetic.short"],
+  [/another program changed the magnetic settings/i, "err.spark.others"],
+  [/magnetic settings could not be compared after a save/i, "aa.ro.unproven.short"],
+  [/own notes about this kind of keyboard can't be read/i, "aa.ro.notes.short"],
+  [/from before the save were not stored/i, "err.spark.notKept"],
+  [/a macro plays in one way on this keyboard/i, "err.spark.oneWay"],
+  [/a macro that ends with a key held down|the macro never lets go of key/i, "err.spark.held"],
+  // Shinetek's: a macro is on the key that plays it (kb-protocol
+  // `shinetek::macros`, shinetek.rs).
+  [/a macro has 1 to 60 steps on this keyboard/i, "err.st.macroSteps", () => ({ n: 60 })],
+  [/a macro waits 31 seconds at most on this keyboard/i, "err.st.macroWait"],
+  [/the macro lets go of key \S+ before pressing it/i, "err.st.macroLetsGo"],
+  [/on this keyboard a macro presses keys only/i, "err.st.macroKeys"],
+  [/on this keyboard a macro plays once or so many times/i, "err.st.macroPlays"],
+  [/keys were painted in another program/i, "err.spark.painted"],
+  [/macro is too long: there is room for \d+ more steps/i, "err.spark.room", numberIn],
+  [/this keyboard has room for \d+ macros/i, "err.spark.slots", numberIn],
+  [/^no answer to \[/i, "err.spark.silent"],
+  [/keyboard does not know \[/i, "err.spark.unknown"],
+  [/doesn't tell where its keys are/i, "err.spark.noDrawing"],
+  [/keyboard is on profile \d+, and this belongs to profile/i, "err.spark.profile", (raw) => otherProfile(raw) ?? undefined],
+  [/keyboard is switched to the other system/i, "err.spark.system"],
+  [/settings changed while they were being read/i, "err.spark.changed"],
   [/does not report its effect colou?r/i, "err.aa.color"],
   [/screen upload cancelled after \d+ of \d+ parts/i, "err.aa.cancelled", (raw) => uploadCancelledAt(raw) ?? undefined],
   [/screen upload cancelled before it started/i, "err.aa.cancelledBefore"],
@@ -87,7 +125,7 @@ const RULES: Rule[] = [
   // (aa.rs `ERR_KEYS_CHANGED`, `ERR_MACROS_CHANGED`), one that would replace
   // a macro made there, and a per-app profile whose macros would.
   [/keys changed in another program since keymotion read them/i, "err.aa.keysChanged"],
-  [/macros changed in another program since keymotion read them/i, "err.aa.macrosChanged"],
+  [/macros changed in another program since keymotion read them|macro slot \d+ holds another macro/i, "err.aa.macrosChanged"],
   [
     /macro \d+ on the keyboard was made in another program and is not replaced/i,
     "err.aa.macroElsewhere",
@@ -112,10 +150,12 @@ const RULES: Rule[] = [
   // A model nobody tried: this way of writing waits for the test guide
   // (trial.rs). Its step is the backend's `UnlockStep`.
   [/not tried on this keyboard yet/i, "err.notTried"],
+  [/what this step changed is not back yet/i, "err.notBack"],
   [/nothing is written to this kind of keyboard yet/i, "err.noWriter"],
   [/the test guide is at work on this keyboard/i, "err.guide"],
   [/the test guide stopped on this keyboard/i, "err.guideStopped"],
   [/another program is using the keyboard \(ajazz-driver\)/i, "err.conflict.ajazz"],
+  [/another program is using the keyboard \(ajazz-music\)/i, "err.conflict.music"],
   [/another program is using the keyboard \(signalrgb\)/i, "err.conflict.signalrgb"],
   [/another program is using the keyboard \(openrgb\)/i, "err.conflict.openrgb"],
   [/another program is using the keyboard \(kb-cli\)/i, "err.conflict.kb"],
@@ -172,6 +212,7 @@ const RULES: Rule[] = [
  *  refused"), so real errors stand out in the diagnostics. */
 export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.notTried",
+  "err.notBack",
   "err.guide",
   "err.guideStopped",
   "err.stuckKey",
@@ -181,6 +222,24 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.aa.notSane",
   "err.aa.settling",
   "err.aa.noBackup",
+  "err.spark.profile",
+  "err.spark.system",
+  "err.spark.changed",
+  "err.spark.others",
+  "err.spark.notKept",
+  "err.st.macroSteps",
+  "err.st.macroWait",
+  "err.st.macroLetsGo",
+  "err.st.macroKeys",
+  "err.st.macroPlays",
+  "err.spark.oneWay",
+  "err.spark.held",
+  "err.spark.painted",
+  "err.spark.partly",
+  "err.spark.room",
+  "err.spark.slots",
+  "aa.ro.unproven.short",
+  "aa.ro.notes.short",
   "err.aa.color",
   "err.aa.cancelled",
   "err.aa.cancelledBefore",
@@ -197,6 +256,7 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.sim.start",
   "err.several",
   "err.conflict.ajazz",
+  "err.conflict.music",
   "err.conflict.signalrgb",
   "err.conflict.openrgb",
   "err.conflict.kb",

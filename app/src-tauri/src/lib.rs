@@ -29,6 +29,7 @@ mod guide;
 mod handoff;
 mod i18n;
 mod ics;
+mod keyboard_backups;
 mod kinds;
 mod lighting;
 mod live;
@@ -57,6 +58,7 @@ mod shinetek;
 mod shortcuts;
 #[cfg(any(test, feature = "sim"))]
 mod sim;
+mod spark;
 mod spectrum;
 mod tray;
 mod tray_icon;
@@ -1175,8 +1177,12 @@ const QUIT_CLOCK_WAIT: Duration = Duration::from_secs(2);
 /// seconds, and what went before it its own time.
 const GUIDE_STEP_WAIT: Duration = Duration::from_secs(45);
 
-/// How long a save of the keys may take: every key of a full-size keyboard
-/// that takes them one by one.
+/// How long a save may take, and the guide's way out, where the keyboard says
+/// nothing else ([`device::DeviceHandle::call_saving`]).
+const SAVE_WAIT: Duration = Duration::from_secs(20);
+
+/// The same for the keys: every key of a full-size keyboard that takes them
+/// one by one.
 const KEYS_WAIT: Duration = Duration::from_secs(45);
 
 /// Keymotion is closing with one of its live cards on the screen of an
@@ -1434,11 +1440,15 @@ async fn unsupported_read_identity(app: AppHandle, id: String) -> Result<dto::Id
     .map_err(|e| e.to_string())?
 }
 
-/// Open AJAZZ's own page for the unsupported keyboard `id` in the browser.
+/// Open AJAZZ's own page for a keyboard in the browser: an unsupported one by
+/// its `id`, a listed one by its key.
 #[tauri::command]
 fn open_makers_page(device: Device<'_>, id: String) -> Result<(), String> {
-    let list = device.snapshot.lock().map(|s| s.unsupported.clone()).unwrap_or_default();
-    let page = list.into_iter().find(|k| k.id == id).and_then(|k| k.makers_page);
+    let page = device.snapshot.lock().ok().and_then(|s| {
+        let unsupported = s.unsupported.iter().find(|k| k.id == id).and_then(|k| k.makers_page.clone());
+        unsupported
+            .or_else(|| s.keyboards.iter().find(|k| k.key == id).and_then(|k| k.facts.makers_page.map(str::to_string)))
+    });
     notify::open_makers_page(&page.ok_or("no page of its maker is known")?)
 }
 
@@ -1493,7 +1503,7 @@ fn trial_answer(
 async fn guide_step(device: Device<'_>, key: String, action: guide::GuideAction) -> Result<guide::GuideAnswer, String> {
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call_waiting(GUIDE_STEP_WAIT, |reply| Request::GuideStep { key, action, reply })
+        handle.call_saving(GUIDE_STEP_WAIT, |reply| Request::GuideStep { key, action, reply })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1504,9 +1514,11 @@ async fn guide_step(device: Device<'_>, key: String, action: guide::GuideAction)
 #[tauri::command]
 async fn guide_stop(device: Device<'_>, key: String) -> Result<guide::GuideAnswer, String> {
     let handle = device.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::GuideStop { key, reply }))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        handle.call_saving(SAVE_WAIT, |reply| Request::GuideStop { key, reply })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The lights the keyboard `key` can have, each ready to be given back as
@@ -1580,7 +1592,7 @@ async fn apply_effect(device: Device<'_>, request: EffectRequest) -> Result<(), 
     let settings = request.to_settings()?;
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyEffect(settings, FeatureId::LightingEffect, reply))
+        handle.call_saving(SAVE_WAIT, |reply| Request::ApplyEffect(settings, FeatureId::LightingEffect, reply))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1593,10 +1605,25 @@ async fn apply_per_key(device: Device<'_>, colors: Vec<LedColor>, brightness: u8
     let colors: Vec<(u8, [u8; 3])> = colors.into_iter().map(|c| (c.led, [c.r, c.g, c.b])).collect();
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyPerKey { colors, brightness, by: FeatureId::LightingPerKey, reply })
+        handle.call_saving(SAVE_WAIT, |reply| Request::ApplyPerKey {
+            colors,
+            brightness,
+            by: FeatureId::LightingPerKey,
+            reply,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Take the keys' own colours off the keyboard, whoever gave them: the page
+/// asked first, as they can't be brought back.
+#[tauri::command]
+async fn remove_key_colors(device: Device<'_>) -> Result<(), String> {
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || handle.call_saving(SAVE_WAIT, Request::RemoveKeyColors))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Start/update (`Some`) or stop (`None`) the RAM-only live frame.
@@ -1659,7 +1686,7 @@ async fn apply_keymap(
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         // Key by key on some keyboards, five a second.
-        handle.call_waiting(KEYS_WAIT, |reply| Request::ApplyKeymap {
+        handle.call_saving(KEYS_WAIT, |reply| Request::ApplyKeymap {
             layer: layer.into(),
             entries,
             base,
@@ -1696,7 +1723,7 @@ async fn apply_macros(
     let slots = slots.into_iter().map(|m| m.map(Into::into)).collect();
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyMacros {
+        handle.call_saving(SAVE_WAIT, |reply| Request::ApplyMacros {
             slots,
             base,
             check_keys: skip_key_check != Some(true),
@@ -1729,7 +1756,11 @@ async fn write_keyboard_settings(
     tracing::debug!(?settings, "ipc: write_keyboard_settings");
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::WriteKeyboardSettings { settings, by: FeatureId::KeyboardSettings, reply })
+        handle.call_saving(SAVE_WAIT, |reply| Request::WriteKeyboardSettings {
+            settings,
+            by: FeatureId::KeyboardSettings,
+            reply,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1765,7 +1796,7 @@ async fn put_settings_back(device: Device<'_>, at_ms: u64) -> Result<(), String>
 #[tauri::command]
 async fn try_keyboard_settings(device: Device<'_>) -> Result<(), String> {
     let handle = device.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::TrySettings { reply }))
+    tauri::async_runtime::spawn_blocking(move || handle.call_saving(SAVE_WAIT, |reply| Request::TrySettings { reply }))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -2595,11 +2626,11 @@ pub(crate) struct DeviceWriter<'a> {
 
 impl profiles::Writer for DeviceWriter<'_> {
     fn effect(&mut self, effect: kb_protocol::sonix::EffectSettings) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyEffect(effect, self.by, reply))
+        self.device.call_saving(SAVE_WAIT, |reply| Request::ApplyEffect(effect, self.by, reply))
     }
 
     fn per_key(&mut self, colors: Vec<(u8, [u8; 3])>, brightness: u8) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyPerKey { colors, brightness, by: self.by, reply })
+        self.device.call_saving(SAVE_WAIT, |reply| Request::ApplyPerKey { colors, brightness, by: self.by, reply })
     }
 
     fn keymap(
@@ -2610,13 +2641,26 @@ impl profiles::Writer for DeviceWriter<'_> {
         // Profiles are not checked for held keys: the editors' save bars
         // are where the warning and "Save anyway" are.
         self.device
-            .call(|reply| Request::ApplyKeymap { layer, entries, base: None, check_keys: false, by: self.by, reply })
+            .call_saving(KEYS_WAIT, |reply| Request::ApplyKeymap {
+                layer,
+                entries,
+                base: None,
+                check_keys: false,
+                by: self.by,
+                reply,
+            })
             .map(|_| ())
     }
 
     fn macros(&mut self, slots: Vec<Option<settings::StoredMacro>>) -> Result<(), String> {
         self.device
-            .call(|reply| Request::ApplyMacros { slots, base: None, check_keys: false, by: self.by, reply })
+            .call_saving(SAVE_WAIT, |reply| Request::ApplyMacros {
+                slots,
+                base: None,
+                check_keys: false,
+                by: self.by,
+                reply,
+            })
             .map(|_| ())
     }
 
@@ -3126,6 +3170,7 @@ pub fn run() {
             lighting_catalog,
             apply_effect,
             apply_per_key,
+            remove_key_colors,
             set_live_frame,
             set_mirror,
             calibration,

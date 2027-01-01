@@ -63,6 +63,7 @@
 //! whole before anything is stored.
 
 use crate::backup::ScreenItemBackup;
+use crate::driver::family;
 use crate::dto::{Feature, ScreenItem, ScreenItemKind, MACRO_NAME_MAX};
 use crate::settings::{self, StoredKeymap, StoredLayer, StoredMacro, StoredMacros};
 use kb_devices::Model;
@@ -174,10 +175,11 @@ impl ProfileLighting {
         }
     }
 
-    /// One of the makers' extra effects ([`MORE_EFFECTS`]), which 1.4.2
-    /// doesn't know.
+    /// One of the makers' extra effects ([`MORE_EFFECTS`]) or a keyboard's
+    /// own, which 1.4.2 doesn't know.
     fn is_extra(&self) -> bool {
-        matches!(self, Self::Effect { mode, .. } if MORE_EFFECTS.iter().any(|e| e.id == *mode))
+        let Self::Effect { mode, .. } = self else { return false };
+        family::is_own_effect(*mode) || MORE_EFFECTS.iter().any(|e| e.id == *mode)
     }
 
     /// Checked and in one spelling (lower-case colours, plain LED numbers);
@@ -188,8 +190,12 @@ impl ProfileLighting {
             Self::Effect { mode, color, rainbow, brightness, speed, direction } => {
                 let e = Self::Effect { mode, color: hex(&color)?, rainbow, brightness, speed, direction };
                 let s = e.settings()?;
-                aa::effect::info(s.mode)?;
-                aa::effect::AaEffect::from_settings(&s).ok()?;
+                if family::is_own_effect(s.mode) {
+                    family::own_effect(&s)?;
+                } else {
+                    aa::effect::info(s.mode)?;
+                    aa::effect::AaEffect::from_settings(&s).ok()?;
+                }
                 Some(e)
             }
             Self::PerKey { colors, brightness } => {
@@ -285,6 +291,11 @@ impl ProfileLighting {
 fn same_effect(a: &EffectSettings, b: &EffectSettings) -> bool {
     if a.mode != b.mode {
         return false;
+    }
+    if family::is_own_effect(a.mode) {
+        // Without what the effect doesn't use.
+        let [a, b] = [a, b].map(|s| family::own_effect(s).unwrap_or(*s));
+        return a == b;
     }
     let Some(fx) = aa::effect::info(a.mode) else { return a == b };
     let rainbow = fx.has(caps::RAINBOW);
@@ -496,6 +507,8 @@ pub struct Lacks {
     pub effects: bool,
     /// Built-in effects of others it doesn't have.
     pub no_effects: Vec<u8>,
+    /// Of the effects that are one family's own, the ones it has.
+    pub own_effects: Vec<u8>,
     pub per_key: bool,
     pub keymap: bool,
     pub macros: bool,
@@ -509,6 +522,7 @@ impl Lacks {
         Self {
             effects: no(Feature::Lighting),
             no_effects: EFFECTS.iter().chain(&MORE_EFFECTS).map(|e| e.id).filter(|id| !effects.contains(id)).collect(),
+            own_effects: effects.iter().copied().filter(|&id| family::is_own_effect(id)).collect(),
             per_key: no(Feature::PerKeyRgb),
             keymap: no(Feature::Keymap),
             macros: no(Feature::Macros),
@@ -517,7 +531,10 @@ impl Lacks {
 
     fn light(&self, l: &ProfileLighting) -> bool {
         match l {
-            ProfileLighting::Effect { mode, .. } => self.effects || self.no_effects.contains(mode),
+            ProfileLighting::Effect { mode, .. } => {
+                let others = family::is_own_effect(*mode) && !self.own_effects.contains(mode);
+                self.effects || self.no_effects.contains(mode) || others
+            }
             ProfileLighting::PerKey { .. } => self.per_key,
         }
     }
@@ -1875,6 +1892,26 @@ mod tests {
         assert_eq!(own("board-ak980-aa-8800", 0x8800), Lacks { macros: true, ..nothing.clone() });
         assert_eq!(own("board-x87pro-aa", 0x80A1), nothing);
         assert!(!lacks("board-ajazz-sk98-aa", 0x800D).no_effects.contains(&26));
+        // An effect with another family's number, and on a keyboard that has it.
+        let light = |mode| ProfileLighting::Effect {
+            mode,
+            color: "#ff0000".into(),
+            rainbow: false,
+            brightness: 3,
+            speed: 3,
+            direction: 0,
+        };
+        assert!(sk98.light(&light(64)));
+        let spark = Lacks::of(&[Feature::Lighting], &[0, 64, 65]);
+        assert!(
+            !spark.light(&light(65)) && spark.light(&light(66)) && spark.light(&light(11)) && !spark.light(&light(0))
+        );
+
+        // Shinetek's two boards with colours share their numbers; the one
+        // with lights of one colour has others.
+        let st = Lacks::of(&[Feature::Lighting], &[201, 207]);
+        assert!(!st.light(&light(207)) && st.light(&light(210)) && st.light(&light(221)) && st.light(&light(11)));
+        assert!(sk98.light(&light(207)) && spark.light(&light(207)) && st.light(&light(65)));
 
         use PartLoaded::{Absent, Same, Written};
         for (id, pid, how, writes) in [
@@ -2146,7 +2183,7 @@ mod tests {
         assert_eq!(err(r#"{"name":"  ","modelId":"ajazz-ak980-pro","macros":[]}"#), Some(ERR_DAMAGED.into()));
         assert_eq!(
             err(
-                r##"{"name":"X","modelId":"ajazz-ak980-pro","lighting":{"kind":"effect","mode":99,"color":"#ffffff","rainbow":false,"brightness":2,"speed":3,"direction":0}}"##
+                r##"{"name":"X","modelId":"ajazz-ak980-pro","lighting":{"kind":"effect","mode":150,"color":"#ffffff","rainbow":false,"brightness":2,"speed":3,"direction":0}}"##
             ),
             Some(ERR_DAMAGED.into()),
             "unknown effect"
@@ -2183,6 +2220,53 @@ mod tests {
         );
     }
 
+    /// A keyboard's own effect goes from the Lighting page's record into a
+    /// profile, comes back from the disk, and is loaded again; what its
+    /// keyboard wouldn't take is no light at all.
+    #[test]
+    fn a_keyboards_own_effect_is_a_light_like_any_other() {
+        // (effect, a colour it takes)
+        for (mode, color) in [(201, "#ff00ff"), (207, "#ffffff"), (210, "#00ff00"), (223, "#ffffff"), (64, "#12ab34")] {
+            let rainbow = mode == 223;
+            let record = serde_json::json!({ "appliedEffect": {
+                "mode": mode, "color": color, "rainbow": rainbow, "brightness": 4, "speed": 3, "direction": 0,
+            } });
+            let own = ProfileLighting::from_record(record.as_object().unwrap());
+            assert_eq!(own, Some(effect(mode, color, rainbow, 4)), "{mode}");
+            let now = Current { lighting: own.clone(), ..current() };
+
+            let dir = temp_dir(&format!("own-effect-{mode}"));
+            let light = ProfileParts { lighting: true, ..ProfileParts::default() };
+            let mut store = ProfileStore::open(Some(&dir));
+            let made = store.create("Own", light, &now, 1.0).unwrap();
+            assert_eq!(made.lighting, own, "{mode}");
+            store.update(&made.id, &now, 2.0).unwrap();
+            let again = ProfileStore::open(Some(&dir));
+            let read = again.get(&made.id).unwrap();
+            assert!(read.lighting == own && read.on_keyboard(&now), "{mode}");
+            // Its keyboard has it, another doesn't.
+            let has = [Feature::Lighting];
+            assert!(!Lacks::of(&has, &[0, mode]).light(own.as_ref().unwrap()), "{mode}");
+            assert!(Lacks::of(&has, &[0, 1, 11]).light(own.as_ref().unwrap()), "{mode}");
+        }
+        for (mode, color, brightness) in
+            [(201, "#ff8a3d", 4), (201, "#ff0000", 6), (222, "#ffffff", 4), (221, "#ff8a3d", 9), (64, "#12ab34", 6)]
+        {
+            assert_eq!(effect(mode, color, false, brightness).checked(), None, "{mode} {color} {brightness}");
+        }
+        // The steady one has no speed to differ in, and its rainbow no colour.
+        let slow = |speed, color: &str| ProfileLighting::Effect {
+            mode: 207,
+            color: color.into(),
+            rainbow: true,
+            brightness: 3,
+            speed,
+            direction: 0,
+        };
+        assert!(slow(1, "#ffffff").same(&slow(5, "#ff0000")));
+        assert!(!effect(201, "#ff0000", false, 3).same(&effect(201, "#0000ff", false, 3)));
+    }
+
     /// The makers' extra effects are a light like any other, and written so
     /// that 1.4.2, which doesn't know them, passes over that light and not
     /// over the whole backup.
@@ -2190,7 +2274,7 @@ mod tests {
     fn an_extra_effect_is_kept_like_any_other_light() {
         let tide = effect(26, "#ff8a3d", false, 4);
         assert_eq!(tide.clone().checked(), Some(tide.clone()));
-        for no in [20, 21, 22, 34, 128, 254] {
+        for no in [20, 21, 22, 34, 128, 200, 222, 241, 254] {
             assert_eq!(effect(no, "#ff8a3d", false, 4).checked(), None, "{no}");
         }
         let record = serde_json::json!({ "appliedEffect": {

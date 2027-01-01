@@ -17,9 +17,8 @@
 //!   notes), so that it is put back after a crash or a pulled cable too.
 //! * A step out of its order is [`GuideState::NotNow`], and nothing is sent.
 
-use crate::driver::{self, Error};
+use crate::driver::{self, Error, Held};
 use crate::dto::{EffectRequest, GeometryInfo};
-use kb_core::keymap::LayerMap;
 use kb_features::UnlockStep;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::Sender;
@@ -80,22 +79,43 @@ pub enum GuideAction {
     PaintBack,
     /// A short macro in an empty slot, played by Page Down.
     MacroPut,
-    /// The slot empty again, and Page Down as before.
+    /// The slot empty again, and Page Down as before. Can be asked for again
+    /// while the step is open; without a macro before it nothing is sent.
     MacroBack,
+    /// Page Down still plays the macro after that: another key's code first,
+    /// then its own. That way back was seen on a keyboard, for a key without
+    /// a macro. The next save of keys writes Page Down again as well. The step
+    /// then hasn't worked, whatever Page Down does now.
+    KeyAnew,
+    /// What the keyboard's magnetic settings are now is its owner's doing, or it
+    /// is another keyboard of the kind: compared with these from now on, and
+    /// no longer locked for the difference. Questions only; also where the
+    /// guide stopped for it, and without the guide.
+    OwnChange,
+    /// Take the keys' own colours off, which Keymotion doesn't know: painting a
+    /// key can't be tried over them. Its owner was told that they can't be
+    /// brought back.
+    ColorsOff,
 }
 
 impl GuideAction {
     /// The step that has to be open for it; `None`: it writes nothing.
     pub fn step(&self) -> Option<UnlockStep> {
         match self {
-            Self::Ask | Self::Listen | Self::OldLight { .. } | Self::Backup | Self::Compare | Self::AfterReplug => None,
+            Self::Ask
+            | Self::Listen
+            | Self::OldLight { .. }
+            | Self::Backup
+            | Self::Compare
+            | Self::AfterReplug
+            | Self::OwnChange => None,
             Self::LightDimmer | Self::LightSteady | Self::LightBack | Self::LightSame | Self::LightOther => {
                 Some(UnlockStep::Effect)
             }
             Self::LiveShow => Some(UnlockStep::Live),
-            Self::PaintEsc | Self::PaintBack => Some(UnlockStep::PerKey),
+            Self::PaintEsc | Self::PaintBack | Self::ColorsOff => Some(UnlockStep::PerKey),
             Self::KeyChange | Self::KeyBack => Some(UnlockStep::Keymap),
-            Self::MacroPut | Self::MacroBack => Some(UnlockStep::Macros),
+            Self::MacroPut | Self::MacroBack | Self::KeyAnew => Some(UnlockStep::Macros),
         }
     }
 
@@ -108,9 +128,10 @@ impl GuideAction {
         }
     }
 
-    /// It changes something its owner can see or try out. Not what puts it
-    /// back, nor the light written as it was: those alone say nothing about
-    /// the step.
+    /// After it its owner can say whether the step worked: it changed
+    /// something to see or to try out. Not what puts it back, nor the light
+    /// written as it was: those alone say nothing. A macro counts once it has
+    /// been taken off again: a key that can't be given back is no success.
     pub fn shows(&self) -> bool {
         match self {
             Self::LightDimmer
@@ -119,7 +140,7 @@ impl GuideAction {
             | Self::LiveShow
             | Self::PaintEsc
             | Self::KeyChange
-            | Self::MacroPut => true,
+            | Self::MacroBack => true,
             Self::Ask
             | Self::Listen
             | Self::OldLight { .. }
@@ -130,7 +151,10 @@ impl GuideAction {
             | Self::Compare
             | Self::AfterReplug
             | Self::PaintBack
-            | Self::MacroBack => false,
+            | Self::MacroPut
+            | Self::KeyAnew
+            | Self::OwnChange
+            | Self::ColorsOff => false,
         }
     }
 
@@ -154,7 +178,10 @@ impl GuideAction {
             | Self::AfterReplug
             | Self::PaintBack
             | Self::MacroPut
-            | Self::MacroBack => false,
+            | Self::MacroBack
+            | Self::KeyAnew
+            | Self::OwnChange
+            | Self::ColorsOff => false,
         }
     }
 
@@ -178,7 +205,10 @@ impl GuideAction {
             | Self::AfterReplug
             | Self::PaintBack
             | Self::MacroPut
-            | Self::MacroBack => None,
+            | Self::MacroBack
+            | Self::KeyAnew
+            | Self::OwnChange
+            | Self::ColorsOff => None,
         }
     }
 
@@ -203,6 +233,9 @@ impl GuideAction {
             Self::PaintBack => "paint-back",
             Self::MacroPut => "macro-put",
             Self::MacroBack => "macro-back",
+            Self::KeyAnew => "key-anew",
+            Self::OwnChange => "own-change",
+            Self::ColorsOff => "colors-off",
         }
     }
 }
@@ -236,11 +269,13 @@ pub enum StopReason {
     WriteFailed,
     /// Another profile was chosen on the keyboard, or another program wrote
     /// to it, in the middle of a step.
-    #[allow(dead_code)] // SparkLink's driver says it.
     SettingsChanged,
-    /// A key's magnetic settings are not what they were.
-    #[allow(dead_code)] // SparkLink's driver says it.
+    /// A key's magnetic settings are not what they were before one of
+    /// Keymotion's saves.
     MagneticChanged,
+    /// They are not what they were in the guide's backup, and no save of
+    /// Keymotion's did it.
+    MagneticDiffers,
 }
 
 impl StopReason {
@@ -255,7 +290,8 @@ impl StopReason {
             | Self::WrongSwitch
             | Self::KeyboardReset
             | Self::WriteFailed
-            | Self::SettingsChanged => GuideLock::UntilReplug,
+            | Self::SettingsChanged
+            | Self::MagneticDiffers => GuideLock::UntilReplug,
         }
     }
 }
@@ -306,8 +342,9 @@ pub enum Unread {
     /// The colours stored key by key: [`GuideAction::PaintEsc`] replaces all
     /// of them, and only those painted here are painted again.
     Colors,
-    /// What a key was made to do: Page Down goes back to what it was set to
-    /// here, else to its own code.
+    /// What a key was made to do, a macro on it included: Page Down goes back
+    /// to what it was set to here, else to its own code. Whatever another
+    /// program had put on it is gone.
     Keys,
 }
 
@@ -353,6 +390,21 @@ pub struct GuideAnswer {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub drawing: Option<GeometryInfo>,
+    /// With `paint-back`: Esc keeps the guide's colour. Other keys were given
+    /// colours meanwhile, and those would go with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub esc_stays: Option<bool>,
+    /// With `magnetic-changed`: what the guide changed and doesn't put back, by
+    /// the steps that did, as nothing is written there any more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stays: Option<Vec<UnlockStep>>,
+    /// With `settings-changed`: the keyboard's own profile the guide was on
+    /// (from 0), if another one is on now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub profile: Option<u8>,
     /// What came from the keyboard, as it came (hex): with `wrong-answer`.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -371,6 +423,9 @@ impl GuideAnswer {
             unread: None,
             light: None,
             backup: None,
+            esc_stays: None,
+            stays: None,
+            profile: None,
             drawing: None,
             reports: None,
         }
@@ -395,7 +450,9 @@ impl GuideAnswer {
             r[..end].iter().map(|b| format!("{b:02X}")).collect()
         };
         let reports = (stop.why == StopReason::WrongAnswer).then(|| stop.reports.iter().map(hex).collect());
-        Self { why: Some(stop.why), locked: Some(stop.lock), reports, ..Self::of(GuideState::Stopped) }
+        let stays = (!stop.stays.is_empty()).then(|| stop.stays.clone());
+        let (why, locked, profile) = (Some(stop.why), Some(stop.lock), stop.profile);
+        Self { why, locked, reports, stays, profile, ..Self::of(GuideState::Stopped) }
     }
 }
 
@@ -405,13 +462,33 @@ pub struct Stop {
     pub why: StopReason,
     pub lock: GuideLock,
     pub reports: Vec<Vec<u8>>,
+    /// [`GuideAnswer::stays`].
+    pub stays: Vec<UnlockStep>,
+    /// [`GuideAnswer::profile`].
+    pub profile: Option<u8>,
 }
 
 impl Stop {
-    pub const UNPLUGGED: Self = Self { why: StopReason::Unplugged, lock: GuideLock::UntilReplug, reports: Vec::new() };
+    pub const UNPLUGGED: Self = Self {
+        why: StopReason::Unplugged,
+        lock: GuideLock::UntilReplug,
+        reports: Vec::new(),
+        stays: Vec::new(),
+        profile: None,
+    };
 
     pub fn new(why: StopReason, reports: Vec<Vec<u8>>) -> Self {
-        Self { why, lock: why.lock(), reports }
+        Self { why, lock: why.lock(), reports, stays: Vec::new(), profile: None }
+    }
+
+    /// `steps` stopped for `why`, with what it knows of that.
+    pub fn of(why: StopReason, steps: &dyn Steps) -> Self {
+        let mut stop = Self::new(why, steps.reports());
+        if stop.lock == GuideLock::ForGood {
+            stop.stays = steps.stays();
+        }
+        stop.profile = steps.profile_left().filter(|_| why == StopReason::SettingsChanged);
+        stop
     }
 }
 
@@ -451,10 +528,13 @@ pub trait Steps {
     /// The live step is over: the light from before. What was painted over it
     /// waits for [`Self::undo`].
     fn end_show(&mut self) -> driver::Result<()>;
+    /// It ran to its end, and the light went back: that can be sent once more
+    /// ([`GuideAction::LightBack`]).
+    fn shown_to_the_end(&mut self) {}
     fn paint_esc(&mut self) -> driver::Result<()>;
     /// Page Down acts as Pause; `held` is what the app's own record says of
-    /// the base layer, for the way back.
-    fn change_key(&mut self, held: &LayerMap) -> driver::Result<()>;
+    /// the base layer and the macros, for the way back.
+    fn change_key(&mut self, held: &Held) -> driver::Result<()>;
     fn key_back(&mut self) -> driver::Result<()>;
     /// When the backup was taken (Unix ms), and the drawing.
     fn backup(&mut self) -> driver::Result<(u64, GeometryInfo)> {
@@ -472,14 +552,37 @@ pub trait Steps {
     fn compare(&mut self) -> driver::Result<()> {
         no_such()
     }
-    fn paint_back(&mut self) -> driver::Result<()> {
+    /// `false`: Esc keeps its colour, since other keys were painted meanwhile
+    /// and would lose theirs.
+    fn paint_back(&mut self) -> driver::Result<bool> {
         no_such()
     }
-    fn put_macro(&mut self) -> driver::Result<()> {
+    /// `held`: as in [`Self::change_key`].
+    fn put_macro(&mut self, _held: &Held) -> driver::Result<()> {
         no_such()
     }
     fn macro_back(&mut self) -> driver::Result<()> {
         no_such()
+    }
+    fn key_anew(&mut self) -> driver::Result<()> {
+        no_such()
+    }
+    /// [`GuideAction::ColorsOff`].
+    fn colors_off(&mut self) -> driver::Result<()> {
+        no_such()
+    }
+    /// [`GuideAction::OwnChange`]: as [`Self::backup`].
+    fn own_change(&mut self) -> driver::Result<(u64, GeometryInfo)> {
+        no_such()
+    }
+    /// What the guide changed and nobody puts back any more, as the keyboard
+    /// is locked for good.
+    fn stays(&self) -> Vec<UnlockStep> {
+        Vec::new()
+    }
+    /// The keyboard's own profile the guide was on, if it is on another one.
+    fn profile_left(&self) -> Option<u8> {
+        None
     }
     /// Put back whatever of this is still changed. Only when a write may go
     /// (device.rs `may_put_back`).
@@ -546,6 +649,14 @@ impl Session {
         }
     }
 
+    /// Its time is over now (the tests don't wait for it).
+    #[cfg(test)]
+    pub fn hurry(&mut self) {
+        if let Some(r) = self.running.as_mut() {
+            r.until = Instant::now();
+        }
+    }
+
     /// A piece of it was there to be seen.
     pub fn saw(&mut self) {
         if let Some(r) = self.running.as_mut() {
@@ -581,6 +692,13 @@ impl Session {
         self.stopped.as_ref().filter(|(k, _)| k == key).map(|(_, s)| s)
     }
 
+    /// Its owner cleared up why the guide had stopped on `key`: it goes on, and
+    /// the keyboard has said what it is.
+    pub fn cleared_up(&mut self, key: &str) {
+        self.stopped = None;
+        self.was_asked(key);
+    }
+
     /// The cable is out: a keyboard plugged in from now on is asked anew.
     pub fn unplugged(&mut self) {
         if self.stopped.as_ref().is_some_and(|(_, s)| s.lock == GuideLock::UntilReplug) {
@@ -612,9 +730,11 @@ mod tests {
         for a in [KeyChange, KeyBack] {
             assert_eq!((a.step(), a.needs_light()), (Some(UnlockStep::Keymap), false), "{a:?}");
         }
-        for a in [MacroPut, MacroBack] {
+        for a in [MacroPut, MacroBack, KeyAnew] {
             assert_eq!((a.step(), a.needs_light()), (Some(UnlockStep::Macros), false), "{a:?}");
         }
+        // A macro has worked once it is off its key again.
+        assert!(!MacroPut.shows() && MacroBack.shows() && !KeyAnew.shows());
         assert_eq!((PaintBack.step(), PaintBack.needs_light()), (Some(UnlockStep::PerKey), false));
     }
 
@@ -651,7 +771,7 @@ mod tests {
         assert!(s.next_due().is_none() && s.stopped.is_none());
         s.was_asked("a@1");
         assert!(s.asked("a@1") && !s.asked("b@1"));
-        let stop = |lock| Stop { why: StopReason::NoAnswer, lock, reports: Vec::new() };
+        let stop = |lock| Stop { lock, ..Stop::new(StopReason::NoAnswer, Vec::new()) };
         s.stop("a@1".into(), stop(GuideLock::UntilReplug));
         assert!(s.stopped_by("a@1").is_some() && s.stopped_by("b@1").is_none());
         s.unplugged();

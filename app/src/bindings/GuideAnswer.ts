@@ -4,6 +4,7 @@ import type { GuideLight } from "./GuideLight";
 import type { GuideLock } from "./GuideLock";
 import type { GuideState } from "./GuideState";
 import type { StopReason } from "./StopReason";
+import type { UnlockStep } from "./UnlockStep";
 import type { Unread } from "./Unread";
 
 /**
@@ -40,6 +41,21 @@ backup?: number,
  * With `backup`: the keyboard's keys as it describes them itself.
  */
 drawing?: GeometryInfo, 
+/**
+ * With `paint-back`: Esc keeps the guide's colour. Other keys were given
+ * colours meanwhile, and those would go with it.
+ */
+escStays?: boolean, 
+/**
+ * With `magnetic-changed`: what the guide changed and doesn't put back, by
+ * the steps that did, as nothing is written there any more.
+ */
+stays?: Array<UnlockStep>, 
+/**
+ * With `settings-changed`: the keyboard's own profile the guide was on
+ * (from 0), if another one is on now.
+ */
+profile?: number, 
 /**
  * What came from the keyboard, as it came (hex): with `wrong-answer`.
  */

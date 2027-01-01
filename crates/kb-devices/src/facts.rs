@@ -47,7 +47,8 @@ pub struct Facts {
     /// The keyboards its commands may go to.
     pub usb_ids: UsbIds,
     /// Keymotion can write to its keyboards. Not until the family's own way
-    /// of writing is in: nothing goes to them, not even a live frame.
+    /// of writing is in, and the guide that opens it: nothing goes to them,
+    /// not even a live frame.
     pub writable: bool,
     /// Keymotion can change the keyboard's own settings (sleep, key
     /// response), where its maker's program offers them
@@ -77,6 +78,15 @@ pub struct Facts {
     /// the app reads that family's keys into its record: a save would be
     /// recorded nowhere before.
     pub keys_read_back: bool,
+    /// A macro is stored on the key that plays it, on each of them anew, and
+    /// there is no list of them on the keyboard: a save of keys writes macros
+    /// too, and one of macros writes keys.
+    pub macros_on_keys: bool,
+    /// How long a save, or a step of the guide, may take where that is longer
+    /// than elsewhere: SparkLink's are read whole before and after, and each
+    /// packet is read back; an "04 xx" one may wait twice for live light to
+    /// end ([`Self::rest_after_live`]).
+    pub saves_take: Option<Duration>,
     /// Keymotion keeps backups of what the keyboard holds and can put one
     /// back.
     pub backups: bool,
@@ -85,16 +95,25 @@ pub struct Facts {
     /// good (M5, 2026-12-12). "AA" stops one on every command.
     pub asks_about_held_keys: bool,
     /// How long after a live stream the keyboard must be left alone before
-    /// it shows its own effect and takes macros again. "04 xx" goes back only
-    /// after a few seconds without any command, and a colour read (`04 F5`)
+    /// it shows its own effect and takes keys and macros again. "04 xx" goes
+    /// back only after a few seconds without any command, and a colour read (`04 F5`)
     /// counts as one: read four times a second, the last live frame stayed
     /// on the keys. Measured 2026-12-04 on firmware 1.06: back 4.2 to 5.2 s
     /// after the last frame when nothing was sent, still the last frame
-    /// after 23 s of reads. The macro session is the only one that does not
-    /// start with `04 18`, and in that state the keyboard takes no macro
-    /// pages (M4, 2026-12-12: the save failed with a byte sum of 0 while the
-    /// agent light streamed). "AA": not measured, no wait.
+    /// after 23 s of reads. In that state it echoes the pages of a macro save
+    /// and takes none of them: the byte sum at the end is 0 (M4, 2026-12-12;
+    /// measured 2026-12-13: 0 up to 3 s after the last frame, half the pages
+    /// at 4.5 s, all of them at 6 s; a colour read or the clock in between
+    /// doesn't end it). Keys are the same, although their session starts with
+    /// `04 18` and the macros' doesn't (an owner's report, 121; measured
+    /// 2027-01-01: 0 at 0, 700 and 3000 ms, all of it at 6000 ms). Of the
+    /// settings page (`04 17`) nothing is measured; it waits too. "AA": not measured, no wait.
     pub rest_after_live: Option<Duration>,
+    /// It shows live frames at all. Else its light is an effect, and music,
+    /// gauges, games and reminders don't show on its keys. SparkLink's would:
+    /// no maker's program shows how a stream ends, they keep the last colours
+    /// (K0), and putting their own light back would be a write each time.
+    pub live_lights: bool,
     /// A light of a few seconds (an alert, a reminder, an agent's signal)
     /// may open a live stream of its own. Not where a stream ends with a
     /// write the keyboard may keep in its memory: there only lights that stay
@@ -104,9 +123,18 @@ pub struct Facts {
     pub brief_lights: bool,
     /// The colours its keys show now can be read from it.
     pub colors_read_back: bool,
-    /// Its effects take a colour by its number out of a few fixed ones: a
-    /// screen's colour is not turned into the LEDs' for them.
+    /// Its effects take a colour by its number out of a few fixed ones, or out
+    /// of a palette: a screen's colour is not turned into the LEDs' for them.
     pub colors_by_number: bool,
+    /// The keyboard corrects every colour for its LEDs itself, those of single
+    /// keys too: a screen's colour goes as it is.
+    pub corrects_colors: bool,
+    /// Its effects have numbers of their own, which are known once it is open
+    /// (`KeyboardInfo.ownEffects`): none of the app's list is its.
+    pub own_effects: bool,
+    /// The keyboard answers a save, or what it holds is read back after it.
+    /// Else the app can only say that it was sent.
+    pub confirms_saves: bool,
     /// The page says that the saved lighting comes back only some seconds
     /// after a preview ("AA": about 5). "04 xx" takes as long
     /// ([`Self::rest_after_live`]); its page doesn't say so.
@@ -150,12 +178,18 @@ const SONIX_FF13: Facts = Facts {
     reports_itself: false,
     read_when_opened: false,
     keys_read_back: false,
+    macros_on_keys: false,
+    saves_take: Some(Duration::from_secs(45)),
     backups: false,
     asks_about_held_keys: true,
     rest_after_live: Some(Duration::from_secs(6)),
+    live_lights: true,
     brief_lights: true,
     colors_read_back: true,
     colors_by_number: false,
+    corrects_colors: false,
+    own_effects: false,
+    confirms_saves: true,
     says_light_lingers: false,
     red_read_back_is_open: true,
     clock_turns_the_screen: true,
@@ -180,12 +214,18 @@ const AJAZZ_AA: Facts = Facts {
     reports_itself: true,
     read_when_opened: true,
     keys_read_back: true,
+    macros_on_keys: false,
+    saves_take: None,
     backups: true,
     asks_about_held_keys: false,
     rest_after_live: None,
+    live_lights: true,
     brief_lights: true,
     colors_read_back: true,
     colors_by_number: false,
+    corrects_colors: false,
+    own_effects: false,
+    confirms_saves: true,
     says_light_lingers: true,
     red_read_back_is_open: false,
     clock_turns_the_screen: false,
@@ -204,7 +244,9 @@ const SHINETEK_FF02: Facts = Facts {
     name: "shinetek-ff02",
     record_suffix: ".st",
     usb_ids: UsbIds::Only(&[AK820_MAX, AK108_V2]),
-    writable: false,
+    // Each way of writing opens in its owner's guide, on that computer alone
+    // (`results_carry`).
+    writable: true,
     own_settings: false,
     reports_settings: false,
     // Brightness and speed 1 to 5 in both boards' programs.
@@ -213,12 +255,18 @@ const SHINETEK_FF02: Facts = Facts {
     reports_itself: true,
     read_when_opened: false,
     keys_read_back: false,
+    macros_on_keys: true,
+    saves_take: None,
     backups: false,
     asks_about_held_keys: true,
     rest_after_live: None,
+    live_lights: true,
     brief_lights: false,
     colors_read_back: false,
     colors_by_number: true,
+    corrects_colors: false,
+    own_effects: true,
+    confirms_saves: false,
     says_light_lingers: false,
     red_read_back_is_open: false,
     clock_turns_the_screen: false,
@@ -234,24 +282,36 @@ const SHINETEK_FF01: Facts = Facts {
     name: "shinetek-ff01",
     record_suffix: ".st1",
     usb_ids: UsbIds::Only(&[AK820_FF01]),
+    live_lights: false,
     battery_on_cable: false,
     reports_itself: false,
     ..SHINETEK_FF02
 };
 
 /// SparkLink's boards: one USB vendor id for many brands, and the keyboard
-/// says itself what it is. What it holds can be read back, and isn't read
-/// into the app's record yet (`keys_read_back`).
+/// says itself what it is.
 const SPARK_LINK: Facts = Facts {
     name: "sparklink",
     record_suffix: ".spark",
     usb_ids: UsbIds::Vendor(0x1CA6, &[(0x1CA4, 0x0601)]),
+    // Its own word, and not that of the facts below.
+    writable: false,
     // 0 to 100 on the keyboard, 0 among them.
     lowest_level: 0,
     battery_on_cable: false,
     read_when_opened: true,
+    saves_take: Some(Duration::from_secs(90)),
     backups: true,
     makers_page: Some("https://hj.sparklinkplayjoy.com/v2/device"),
+    live_lights: false,
+    colors_read_back: true,
+    colors_by_number: true,
+    corrects_colors: true,
+    own_effects: true,
+    confirms_saves: true,
+    keys_read_back: true,
+    // 16 places of their own, and keys that play one.
+    macros_on_keys: false,
     ..SHINETEK_FF02
 };
 
@@ -321,9 +381,28 @@ mod tests {
         let unknown = serde_json::from_value::<Protocol>(serde_json::json!("none of them")).unwrap_err().to_string();
         let known: BTreeSet<&str> = unknown.split('`').skip(3).step_by(2).collect();
         assert_eq!(known, names, "{unknown}");
+        // After SparkLink's live colours the last ones stay on the keys.
+        assert!(!Protocol::SparkLink.facts().live_lights && Protocol::AjazzAa.facts().live_lights);
         // No model's id ends like another family's record.
         for m in crate::catalogue().unwrap() {
             assert!(!m.id.contains('.'), "{}", m.id);
         }
+    }
+
+    /// Which families are written to, by name: one built on another's facts
+    /// must not get it from there. Of those nobody of the project has a
+    /// keyboard of, exactly these three are.
+    #[test]
+    fn what_may_be_written_to_is_said_by_name() {
+        let open: Vec<_> = Protocol::ALL.into_iter().filter(|p| p.facts().writable).collect();
+        assert_eq!(open, [Protocol::SonixFf13, Protocol::AjazzAa, Protocol::ShinetekFf02, Protocol::ShinetekFf01]);
+        let guided = open.into_iter().filter(|p| !p.facts().results_carry);
+        let ids: Vec<(u16, u16)> = guided
+            .flat_map(|p| match p.facts().usb_ids {
+                UsbIds::Only(ids) => ids.to_vec(),
+                _ => panic!("{p} would be written to on ids nobody named"),
+            })
+            .collect();
+        assert_eq!(ids, [(0x1A2C, 0xA036), (0x1A2C, 0xA143), (0x1A2C, 0x6E81)]);
     }
 }

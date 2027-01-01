@@ -16,6 +16,9 @@
 //!   ([`SimState::live`]). Two projects saw it end by itself, in a mode the
 //!   maker's page doesn't use; a driver that counted on that would leave a
 //!   real keyboard stuck.
+//! * The AK820's key table takes hold with its last packet, and only if all
+//!   21 came. That is a guess, and the careful one: what a real keyboard does
+//!   with half a table nobody has seen.
 //! * Time is the simulator's own: a wait takes none.
 //!
 //! [`Faults`] make it misbehave further.
@@ -23,7 +26,9 @@
 use super::{Journal, Keyboard, Port, Result, StError};
 use kb_protocol::shinetek::guard::{check, Packet};
 use kb_protocol::shinetek::light::Light;
-use kb_protocol::shinetek::{cmd, Board, Dialect, LEDS, MAGIC, PART_LEDS, REPORT_LEN, VID};
+use kb_protocol::shinetek::macros::{self, MacroKey};
+use kb_protocol::shinetek::table::{self, Part};
+use kb_protocol::shinetek::{cmd, Board, Dialect, LEDS, MACRO_PART_LEN, MAGIC, PART_LEDS, REPORT_LEN, VID};
 use kb_protocol::sonix::Rgb;
 use kb_transport::hid::{Bus, HidInterface};
 use kb_transport::TransportError;
@@ -142,12 +147,32 @@ pub struct Faults {
     pub reset_before: Option<usize>,
     /// The ids the status reports instead of the keyboard's own.
     pub ids: Option<(u16, u16)>,
+    /// Every answer to a status request says that the light was just changed
+    /// with the keyboard's keys, whoever changed it and when.
+    pub marks_answers: bool,
+    /// A light or painted colours from the computer are reported the same
+    /// way, as if chosen on the keyboard, when this many more packets have
+    /// come, or a second later.
+    pub echo_after: Option<usize>,
+    /// The n-th packet finds this light just chosen with the keyboard's keys.
+    pub light_before: Option<(usize, Light)>,
+    /// These packets are not taken: Windows still holds them after a second
+    /// ([`TransportError::WriteStalled`]). Counted over every try to write
+    /// one (1-based, [`SimState::tried`]), on whichever connection.
+    pub stuck: Vec<usize>,
+    /// These packets, counted the same way, are taken and lost: the sender
+    /// hears nothing of it.
+    pub lost: Vec<usize>,
+    /// How long the keyboard takes for each packet.
+    pub slow: Duration,
 }
 
 /// Everything the simulated keyboard holds and saw.
 #[derive(Debug, Clone)]
 pub struct SimState {
     pub board: Board,
+    /// The name it gives over USB, where that isn't the board's usual one.
+    pub name: Option<&'static str>,
     pub firmware: u16,
     /// Firmware that leaves its status empty from byte 8 on.
     pub bare: bool,
@@ -170,11 +195,23 @@ pub struct SimState {
     pub table: Option<u8>,
     /// Keys that act as others.
     pub keys: BTreeMap<u8, u8>,
+    /// Keys that play a macro: how often, and its steps. A key's own code
+    /// takes it off again, as AJAZZ's pages have it.
+    pub macros: BTreeMap<u8, (u8, Vec<MacroKey>)>,
     /// Packets received, as written.
     pub packets: Vec<Vec<u8>>,
+    /// Packets somebody tried to write, the stuck and the lost among them.
+    pub tried: usize,
+    /// The parts of a key table that came since its start, and its keys.
+    incoming_table: (Vec<Part>, Vec<(u8, u8)>),
     pub faults: Faults,
     /// Colours on their way into the table.
     incoming: [Rgb; LEDS],
+    /// Reports for [`Faults::echo_after`], the packet each waits for, and the
+    /// time it doesn't wait longer than.
+    echoes: VecDeque<(usize, Duration, Vec<u8>)>,
+    /// A macro on its way.
+    incoming_macro: Vec<u8>,
     replies: VecDeque<Vec<u8>>,
     started: Instant,
     clock: Duration,
@@ -187,6 +224,7 @@ impl SimState {
     fn new(board: Board, firmware: u16) -> Self {
         Self {
             board,
+            name: None,
             firmware,
             bare: false,
             battery: 100,
@@ -199,9 +237,14 @@ impl SimState {
             paint: [[0; 3]; LEDS],
             table: None,
             keys: BTreeMap::new(),
+            macros: BTreeMap::new(),
             packets: Vec::new(),
+            tried: 0,
+            incoming_table: Default::default(),
             faults: Faults::default(),
             incoming: [[0; 3]; LEDS],
+            echoes: VecDeque::new(),
+            incoming_macro: Vec::new(),
             replies: VecDeque::new(),
             started: Instant::now(),
             clock: Duration::ZERO,
@@ -230,6 +273,7 @@ impl SimState {
         self.painted = false;
         self.live = false;
         self.keys.clear();
+        self.macros.clear();
         let report = self.status_report(0xAA);
         self.replies.push_back(report);
     }
@@ -289,6 +333,15 @@ impl SimState {
             .unwrap_or_else(|b| panic!("the keyboard received a packet the guard refuses ({b}): {wire:02X?}"));
         let (until, why) = self.quiet_until;
         assert!(self.clock >= until, "a packet {:?} too soon after {why}: {packet:?}", until - self.clock);
+        self.tried += 1;
+        if self.faults.stuck.contains(&self.tried) {
+            self.clock += Duration::from_secs(1);
+            return Err(StError::Transport(kb_transport::hid::stalled_write()));
+        }
+        self.clock += self.faults.slow;
+        if self.faults.lost.contains(&self.tried) {
+            return Ok(wire.len());
+        }
         let n = self.packets.len() + 1;
         if self.faults.fail_write == Some(n) {
             return Err(StError::Transport(TransportError::Refused("simulated write failure")));
@@ -300,12 +353,15 @@ impl SimState {
         if self.faults.reset_before == Some(n) {
             self.press_reset_keys();
         }
+        if let Some((_, light)) = self.faults.light_before.filter(|(at, _)| *at == n) {
+            self.press_light_keys(light);
+        }
         let answers = !self.silent() && n > self.faults.slow_start && self.faults.mute_from.is_none_or(|m| n < m);
         // The shortest silences the makers' tools keep.
         let mut quiet = (3, "another packet");
         match packet {
             Packet::Status if answers => {
-                let report = self.status_report(0);
+                let report = self.status_report(u8::from(self.faults.marks_answers));
                 self.replies.push_back(report);
             }
             Packet::ReadColors(part) if answers && !self.bare => {
@@ -346,8 +402,46 @@ impl SimState {
                 self.paint = self.incoming;
                 self.painted = true;
             }
+            Packet::MacroStart { .. } => {
+                quiet = (20, "a macro's first part");
+                self.incoming_macro = wire[6..6 + MACRO_PART_LEN].to_vec();
+            }
+            Packet::MacroPart(part) => {
+                quiet = (20, "a macro's second part");
+                self.incoming_macro.extend(&wire[6..6 + MACRO_PART_LEN]);
+                if part == 2 {
+                    quiet = (200, "a macro");
+                    let block = std::mem::take(&mut self.incoming_macro);
+                    assert_eq!(block.len(), 3 * MACRO_PART_LEN, "a macro without its first parts");
+                    self.keys.remove(&block[1]);
+                    self.macros.insert(block[1], macros::parse(&block).expect("a whole block"));
+                }
+            }
+            Packet::Table(part) => {
+                // The page's silences.
+                quiet = match part {
+                    Part::Start => (50, "the key table's start"),
+                    Part::Slots | Part::Keys(_) | Part::SlotsEnd => (30, "a packet of the key table"),
+                    Part::KeysStart => (60, "the start of its keys"),
+                    Part::End => (200, "a key table"),
+                };
+                if part == Part::Start {
+                    self.incoming_table.0.clear();
+                }
+                self.incoming_table.0.push(part);
+                if matches!(part, Part::Keys(_)) {
+                    self.incoming_table.1 = table::parse_keys(wire).expect("the guard read it");
+                }
+                let parts = &self.incoming_table.0;
+                let whole = parts.len() == usize::from(table::PACKETS) && (0..).zip(parts).all(|(n, p)| p.is_at(n));
+                if part == Part::End && whole {
+                    self.keys = self.incoming_table.1.iter().copied().collect();
+                    self.macros.clear();
+                }
+            }
             Packet::Key { key, code } => {
                 quiet = (200, "a key's assignment");
+                self.macros.remove(&key);
                 if key == code {
                     self.keys.remove(&key);
                 } else {
@@ -356,12 +450,25 @@ impl SimState {
             }
         }
         self.quiet_until = (self.clock + Duration::from_millis(quiet.0), quiet.1);
+        if let (Some(more), Packet::Effect(_) | Packet::PaintSave) = (self.faults.echo_after, packet) {
+            let report = self.status_report(1);
+            self.echoes.push_back((n + more, self.clock + Duration::from_secs(1), report));
+        }
+        self.say_back(n);
         Ok(wire.len())
+    }
+
+    /// What is due of [`Self::echoes`] once `packets` have come.
+    fn say_back(&mut self, packets: usize) {
+        while self.echoes.front().is_some_and(|(packet, until, _)| *packet <= packets || *until <= self.clock) {
+            self.replies.extend(self.echoes.pop_front().map(|(_, _, report)| report));
+        }
     }
 
     /// Time passes: the keyboard speaks up by itself now and then.
     fn pass(&mut self, time: Duration) {
         self.clock += time;
+        self.say_back(self.packets.len());
         while self.clock >= self.unasked_at {
             self.unasked_at += UNASKED_EVERY;
             if self.board.dialect() == Dialect::Ff02 && !self.silent() {
@@ -413,6 +520,12 @@ impl Sim {
         Self::new(Board::Ak820, 0x0008)
     }
 
+    /// The same board sold under another name.
+    pub fn named(self, name: &'static str) -> Self {
+        self.state().name = Some(name);
+        self
+    }
+
     pub fn with_faults(self, faults: Faults) -> Self {
         self.state().faults = faults;
         self
@@ -441,9 +554,9 @@ impl Sim {
     /// Every collection the keyboard has, as Windows lists them, with its
     /// report descriptor.
     pub fn interfaces(&self) -> Vec<(HidInterface, &'static [u8])> {
-        let (board, release) = {
+        let (board, release, other_name) = {
             let s = self.state();
-            (s.board, s.firmware)
+            (s.board, s.firmware, s.name)
         };
         let (maker, name) = match board {
             Board::Ak820Max => ("Shinetek Technology", "AK820MAX"),
@@ -464,7 +577,7 @@ impl Sim {
                 interface_number,
                 bus: Bus::Usb,
                 manufacturer: Some(maker.into()),
-                product: Some(name.into()),
+                product: Some(other_name.unwrap_or(name).into()),
                 product_stored: false,
                 serial: None,
                 path: format!("sim:shinetek:{:04x}:{i}", board.pid()),

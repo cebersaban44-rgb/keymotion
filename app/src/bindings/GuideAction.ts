@@ -4,4 +4,4 @@ import type { EffectRequest } from "./EffectRequest";
 /**
  * One thing the guide asks for.
  */
-export type GuideAction = { "do": "ask" } | { "do": "listen" } | { "do": "old-light", light: EffectRequest, } | { "do": "light-dimmer" } | { "do": "light-steady" } | { "do": "light-back" } | { "do": "live-show" } | { "do": "paint-esc" } | { "do": "key-change" } | { "do": "key-back" } | { "do": "backup" } | { "do": "light-same" } | { "do": "light-other" } | { "do": "compare" } | { "do": "after-replug" } | { "do": "paint-back" } | { "do": "macro-put" } | { "do": "macro-back" };
+export type GuideAction = { "do": "ask" } | { "do": "listen" } | { "do": "old-light", light: EffectRequest, } | { "do": "light-dimmer" } | { "do": "light-steady" } | { "do": "light-back" } | { "do": "live-show" } | { "do": "paint-esc" } | { "do": "key-change" } | { "do": "key-back" } | { "do": "backup" } | { "do": "light-same" } | { "do": "light-other" } | { "do": "compare" } | { "do": "after-replug" } | { "do": "paint-back" } | { "do": "macro-put" } | { "do": "macro-back" } | { "do": "key-anew" } | { "do": "own-change" } | { "do": "colors-off" };

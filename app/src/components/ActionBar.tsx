@@ -6,6 +6,7 @@
 
 import { Info, Loader2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useFacts } from "../lib/aa";
 import { useGuide } from "../lib/aaGuide";
 import { explainError, type InlineError, type SaveOptions } from "../lib/errors";
 import { reportText } from "../lib/errorRules";
@@ -69,6 +70,8 @@ export function ActionBar({
   const t = useT();
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const busy = status.kind === "busy";
+  // It doesn't answer a save: the bar can say only that it was sent.
+  const { confirmsSaves } = useFacts();
   const pending = changes !== null;
   const again = !pending && !!offer && !blocked;
   const notSaved = t(local ? "act.bar.local" : "bar.notSaved");
@@ -136,8 +139,8 @@ export function ActionBar({
     line = detail && <span className="num">{detail}</span>;
   } else if (status.kind === "ok") {
     tone = "ok";
-    title = t(savedLocal ? "bar.savedLocal" : "bar.saved");
-    line = step && !savedLocal && <WorkedAsk step={step} />;
+    title = t(savedLocal ? "bar.savedLocal" : confirmsSaves ? "bar.saved" : "bar.sent");
+    line = savedLocal ? null : !confirmsSaves ? t("bar.sent.look") : step && <WorkedAsk step={step} />;
   } else if (again) {
     title = offer;
     icon = <Info size={20} strokeWidth={1.6} className="text-ink-3" />;

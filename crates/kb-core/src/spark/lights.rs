@@ -19,8 +19,9 @@ use super::snapshot::{magnetic_changes, tells_magnetic, KeyRecord, SparkDevice};
 use super::{
     check, drain, frame, global, receive, Owed, Read, Reason, Result, Spark, SparkError, SparkSnapshot, OWN_TIME,
 };
+use kb_protocol::sonix::Rgb;
 use kb_protocol::spark::guard::{guard_write, Told};
-use kb_protocol::spark::light::{Effect, Palette};
+use kb_protocol::spark::light::{self, Effect, Palette};
 use kb_protocol::spark::{System, Write, CELLS};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -231,6 +232,16 @@ impl Spark {
         })
     }
 
+    /// What the keys in `cells` show now, whatever makes it: nine questions.
+    pub fn shown(&mut self, cells: &[u8]) -> Result<Vec<(u8, Rgb)>> {
+        let Some(keys) = self.known.area(0) else { return Ok(Vec::new()) };
+        let mut lamps = Vec::new();
+        for part in 0..keys.parts() {
+            lamps.extend(light::lamps(&self.ask(Read::Lamps { area: 0, part })?)?);
+        }
+        Ok(cells.iter().filter_map(|&c| Some((c, lamps.get(usize::from(c))?.rgb))).collect())
+    }
+
     fn put_effect(&mut self, area: u8, effect: Effect, told: &[Told], tie: Tie) -> Result<Replied> {
         self.put(&Write::Effect { area, effect }, told, tie, "effect", |kb| Ok(kb.light(area)?.effect == effect))
     }
@@ -298,6 +309,15 @@ impl Spark {
         let put = self.put_effect(area, light.effect, told, tie);
         keep(&mut first, put.map(drop), back)?;
         first.map(|()| true)
+    }
+
+    /// Put the light of one area back, whatever its values. Returns whether
+    /// anything had to be written. **Writes the keyboard's memory.**
+    pub fn restore_light(&mut self, backup: &SparkSnapshot, area: u8) -> Result<bool> {
+        let tie = self.tied(backup)?;
+        let was = backup.areas.iter().find(|a| a.index == area).and_then(|a| Some((a.effect()?, a.palette()?)));
+        let Some((effect, palette)) = was else { return Ok(false) };
+        self.change_light(tie, area, &Light { effect, palette }, true)
     }
 
     /// Put the lights of a backup back, in every area. Painted keys are left
@@ -390,6 +410,16 @@ impl Spark {
         of_this
     }
 
+    /// What has to be compared before anything else is written.
+    pub fn owes(&self) -> Option<&Proof> {
+        self.owed.as_ref().map(|o| &o.proof)
+    }
+
+    /// Packets sent so far that changed something, or may have.
+    pub fn sent(&self) -> u32 {
+        self.sent
+    }
+
     /// Compare what was left open ([`SparkError::Unproven`]). An error while
     /// the keyboard is on another profile than the proof's. After one that
     /// says what came of it ([`SparkError::MagneticByOthers`],
@@ -418,6 +448,29 @@ impl Spark {
             self.locked = true;
             Err(SparkError::MagneticChanged(differ))
         }
+    }
+
+    /// Compare the magnetic settings with a backup's, of this keyboard and the
+    /// profile that is on. Each save was compared right after it
+    /// ([`Self::proving`]): a difference that only shows here is hardly one of
+    /// them, and locks nothing ([`SparkError::MagneticUnclear`]).
+    pub fn compare_with(&mut self, backup: &SparkSnapshot) -> Result<()> {
+        self.belongs(backup)?;
+        let (device, own) = (backup.device.clone(), backup.own.clone());
+        let proof = Proof { device, keys: backup.real_keys(), profile: backup.profile, own };
+        // Another program's changes count from the opening on.
+        let differ = self.differs(&proof, 0)?;
+        if differ.is_empty() {
+            Ok(())
+        } else {
+            Err(SparkError::MagneticUnclear(differ))
+        }
+    }
+
+    /// The keyboard's owner changed what had locked it: it is written to
+    /// again.
+    pub fn unlock(&mut self) {
+        self.locked = false;
     }
 
     /// The magnetic settings of all cells, all of them of `tie`'s profile.

@@ -64,10 +64,16 @@ fn shows_painted(sim: &Sim, colors: &[Rgb]) -> bool {
     !s.live && s.painted && s.paint == colors
 }
 
+/// What the app's record says, without macros.
+fn keys_held<const N: usize>(keys: [(u8, KeyAction); N]) -> Held {
+    Held { keys: LayerMap::from(keys), macros: Vec::new() }
+}
+
 /// The keyboard is as its owner had it.
 fn untouched(sim: &Sim) -> bool {
     let s = sim.state();
-    s.light == old_light(s.board) && !s.live && !s.painted && s.keys.iter().all(|(key, code)| key == code)
+    let shows_it = s.light == old_light(s.board) && !s.live && !s.painted;
+    shows_it && s.macros.is_empty() && s.keys.iter().all(|(key, code)| key == code)
 }
 
 #[test]
@@ -119,6 +125,76 @@ fn a_color_is_one_of_the_eight_or_refused() {
         d.apply_effect(&EffectSettings { mode: 201, direction: 1, rainbow: true, ..orange }).unwrap();
         assert_eq!(sim.state().light.reversed, board == Board::Ak820Max);
     }
+}
+
+/// What the Lighting page offers can be saved: every effect with every colour
+/// of its row, and both ways where it has two.
+#[test]
+fn what_the_pages_offer_is_taken() {
+    for sim in boards() {
+        let dir = TempDir::new("st-own-effects");
+        let (mut d, board) = (connect(&sim, &dir), sim.state().board);
+        let own = own_lights((0x1A2C, board.pid())).unwrap();
+        let row = own.colors;
+        assert_eq!(row.is_some(), board != Board::Ak820);
+        assert_eq!(own.effects.len(), board.effects().len());
+        for e in own.effects {
+            let colors = match e.colors {
+                OwnColors::Row => row.as_ref().unwrap().colors.len() + 1,
+                OwnColors::Fades => row.as_ref().unwrap().fades.len(),
+                OwnColors::None => 1,
+                OwnColors::Any => panic!("{e:?}"),
+            };
+            for color in 0..colors {
+                // As lib/effects.ts `swatchesOf` asks for it.
+                let named = row.as_ref().and_then(|r| r.colors.get(color));
+                let r = EffectRequest {
+                    mode: e.mode,
+                    color: named.cloned().unwrap_or("#ffffff".into()),
+                    rainbow: named.is_none(),
+                    brightness: 4,
+                    speed: 2,
+                    direction: u8::from(e.direction),
+                };
+                d.apply_effect(&settings(&r)).unwrap();
+                let shown = sim.state().light;
+                assert_eq!((shown.effect, shown.reversed), (e.mode - effects_from(board), e.direction), "{board:?}");
+                if e.colors != OwnColors::None {
+                    assert_eq!(usize::from(shown.color), color, "{e:?}");
+                }
+            }
+        }
+    }
+}
+
+/// Which light is on is said only where the keyboard tells it, and not while
+/// it shows something else.
+#[test]
+fn the_page_knows_the_light_that_is_on_where_it_is_told() {
+    for sim in boards() {
+        let dir = TempDir::new("st-effect-now");
+        let (mut d, board) = (connect(&sim, &dir), sim.state().board);
+        assert_eq!(d.effect_now(), None, "nothing said yet");
+        let first = settings_of(board, board.effects().iter().map(|e| fitting(board, e.effect)).next().unwrap());
+        d.apply_effect(&first).unwrap();
+        let tells = board == Board::Ak820Max;
+        assert_eq!((d.tells_its_light(), d.effect_now()), (tells, tells.then_some(first)));
+        if !tells {
+            continue;
+        }
+        sim.wait(Duration::from_secs(5));
+        let theirs = Light { effect: 9, brightness: 2, speed: 4, reversed: true, color: 3 };
+        sim.state().press_light_keys(theirs);
+        d.hear().unwrap();
+        assert_eq!(d.effect_now(), Some(settings_of(board, theirs)));
+        let esc = d.led_of(0x29).unwrap();
+        d.apply_per_key(vec![(esc, [1, 2, 3])], 5).unwrap();
+        assert_eq!(d.effect_now(), None, "its keys are painted");
+    }
+}
+
+fn fitting(board: Board, effect: u8) -> Light {
+    Light { effect, brightness: 3, speed: 3, reversed: false, color: 2 }.fitted(board).unwrap()
 }
 
 #[test]
@@ -387,8 +463,30 @@ fn a_light_chosen_on_the_keyboard_is_left_alone() {
     assert_eq!(shows(&sim), (false, false, theirs));
 }
 
+/// The same when something else than a frame hears of it: the battery is asked
+/// for now and then.
+#[test]
+fn a_light_heard_by_a_question_ends_the_stream_too() {
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-theirs-asked"));
+    let mut d = known(&sim, &dir);
+    d.live_starting();
+    d.live_frame(vec![(15, [200, 0, 0])]).unwrap();
+    let theirs = Light { effect: 9, ..Light::FACTORY };
+    sim.state().press_light_keys(theirs);
+    assert!(matches!(d.device_info(), Err(Error::St(StError::LiveEnded))));
+    for _ in 0..20 {
+        assert!(matches!(d.live_frame(vec![]), Err(Error::Waits(_))));
+    }
+    assert_eq!(shows(&sim), (false, false, theirs));
+    d.live_starting();
+    d.live_frame(vec![]).unwrap();
+    d.close_live().unwrap();
+    assert_eq!(shows(&sim), (false, false, theirs));
+}
+
 /// The same with keys painted over the old light: they don't come back over
-/// the new one, be it the same effect in another colour or one nobody knows.
+/// the new one, be it the same effect in another colour. One nobody knows
+/// replaces nothing.
 #[test]
 fn a_light_chosen_during_a_stream_stays_over_painted_keys() {
     let same = Light { color: 5, ..old_light(Board::Ak820Max) };
@@ -408,13 +506,23 @@ fn a_light_chosen_during_a_stream_stays_over_painted_keys() {
             sim.state().live = false;
             sim.state().report_light([9, 0, 0, 0, 0]);
         }
+        let painted = sim.state().paint;
         let e = std::iter::repeat_with(|| d.live_frame(vec![])).take(100).find_map(Result::err).expect("it is heard");
+        d.close_live().unwrap();
+        if !known_light {
+            // Nobody could set that one again: everything comes back.
+            assert!(matches!(e, Error::St(StError::Unclear)), "{e}");
+            d.run_due().unwrap();
+            assert!(shows_painted(&sim, &painted));
+            assert_eq!(d.light().unwrap().effect, request_of(Board::Ak820Max, old_light(Board::Ak820Max)));
+            continue;
+        }
         assert!(matches!(e, Error::St(StError::LiveEnded)), "{e}");
         let sent = sim.state().packets.len();
         d.close_live().unwrap();
         assert!(d.next_due().is_none() && !left_behind(&dir.0, RECORD));
         assert_eq!(sim.state().packets.len(), sent);
-        assert_eq!(d.light().map(|l| l.effect), known_light.then(|| request_of(Board::Ak820Max, same)));
+        assert_eq!(d.light().unwrap().effect, request_of(Board::Ak820Max, same));
     }
 }
 
@@ -467,6 +575,160 @@ fn a_light_chosen_while_the_old_one_waits_is_the_one_that_stays() {
     }
 }
 
+/// How a keyboard may say a light back that the computer sent, as if it had
+/// been chosen on it: in every answer, or in a report of its own, sooner or
+/// later.
+fn echoes() -> Vec<Faults> {
+    let late = [0, 1, 3, 8].map(|n| Faults { echo_after: Some(n), ..Faults::default() });
+    [Faults { marks_answers: true, ..Faults::default() }].into_iter().chain(late).collect()
+}
+
+/// Nobody chose the guide's light: the old one comes back when the guide puts
+/// it back, when that has to wait, and when the app was started again in
+/// between. And what is said back later still changes nothing.
+#[test]
+fn the_guides_own_light_said_back_is_nobodys_choice() {
+    type Change = (&'static str, fn(&mut StDriver) -> Result<()>);
+    const CHANGES: [Change; 5] = [
+        ("dimmer", |d| d.dimmer().map(|_| ())),
+        ("steady", |d| d.steady().map(|_| ())),
+        ("both", |d| {
+            d.dimmer()?;
+            d.steady().map(|_| ())
+        }),
+        ("paint", |d| {
+            d.steady()?;
+            d.paint_esc()
+        }),
+        ("live", |d| {
+            d.steady()?;
+            d.show().map(|_| ())
+        }),
+    ];
+    for echo in echoes() {
+        for (name, change) in CHANGES {
+            for how in ["at once", "later", "started again"] {
+                let at = format!("{name}, {how}, {echo:?}");
+                let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-said-back"));
+                let mut d = known(&sim, &dir);
+                sim.state().faults = echo.clone();
+                change(&mut d).unwrap();
+                match how {
+                    "at once" => d.undo().unwrap(),
+                    "later" => {
+                        d.end_show().unwrap();
+                        for _ in 0..3 {
+                            sim.wait(Duration::from_secs(15));
+                            d.hear().unwrap();
+                        }
+                        d.run_due().unwrap();
+                    }
+                    _ => {
+                        std::mem::forget(d);
+                        d = connect(&sim, &dir);
+                        d.hear().unwrap();
+                        assert!(d.next_due().is_some(), "{at}: forgotten");
+                        d.run_due().unwrap();
+                    }
+                }
+                for _ in 0..12 {
+                    d.ask().unwrap();
+                }
+                sim.wait(Duration::from_secs(2));
+                d.ask().unwrap();
+                assert!(untouched(&sim) && d.left().is_empty(), "{at}");
+                assert_eq!(d.light().unwrap().effect, request_of(Board::Ak820Max, old_light(Board::Ak820Max)), "{at}");
+            }
+        }
+    }
+}
+
+/// A save of painted keys is cut off, and the keyboard then says "painted" or
+/// its effect: neither the colours nor the light under them are given up.
+#[test]
+fn a_cut_save_survives_what_the_keyboard_says() {
+    for echo in echoes() {
+        for packet in 1.. {
+            let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-cut-save"));
+            let mut d = known(&sim, &dir);
+            d.apply_per_key(vec![(15, [200, 0, 0])], 5).unwrap();
+            let before = sim.state().paint;
+            let next = sim.state().packets.len() + packet;
+            sim.state().faults = Faults { fail_write: Some(next), ..echo.clone() };
+            let saved = d.apply_per_key(vec![(16, [0, 200, 0])], 5);
+            std::mem::forget(d);
+            sim.state().faults.fail_write = None;
+            let mut d = connect(&sim, &dir);
+            for _ in 0..3 {
+                d.ask().unwrap();
+                d.hear().unwrap();
+            }
+            if d.next_due().is_some() {
+                d.run_due().unwrap();
+            }
+            let at = format!("packet {packet}, {echo:?}");
+            let new = sim.state().paint[16] != [0; 3];
+            assert!(new || shows_painted(&sim, &before), "{at}");
+            let s = sim.state().clone();
+            assert!(s.painted && !s.live && s.light == old_light(s.board), "{at}");
+            assert_eq!(d.light().unwrap().effect, request_of(Board::Ak820Max, old_light(Board::Ak820Max)), "{at}");
+            if saved.is_ok() {
+                assert!(new, "{at}");
+                break;
+            }
+        }
+    }
+}
+
+/// A light chosen on the keyboard in the very moment it is asked before a
+/// write: that one stays.
+#[test]
+fn a_light_chosen_at_the_last_moment_stays() {
+    type Act = (&'static str, fn(&mut StDriver) -> Result<()>);
+    const ACTS: [Act; 6] = [
+        ("dimmer", |d| d.dimmer().map(|_| ())),
+        ("steady", |d| d.steady().map(|_| ())),
+        ("paint", |d| d.paint_esc()),
+        ("back", |d| d.back().map(|_| ())),
+        ("undo", |d| d.undo()),
+        ("live", |d| {
+            for _ in 0..100 {
+                d.show()?;
+            }
+            d.end_show()
+        }),
+    ];
+    let theirs = Light { effect: 9, ..Light::FACTORY };
+    for (name, act) in ACTS {
+        // Up to right before the act, its last answer so old that the
+        // keyboard is asked again.
+        let begun = || {
+            let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-last-moment"));
+            let mut d = known(&sim, &dir);
+            if matches!(name, "back" | "undo") {
+                d.steady().unwrap();
+            }
+            sim.wait(Duration::from_secs(1));
+            (sim, dir, d)
+        };
+        let (sim, _dir, mut d) = begun();
+        let before = sim.state().packets.len();
+        act(&mut d).unwrap();
+        let sent = sim.state().packets.clone();
+        let questions: Vec<usize> = (before..sent.len()).filter(|&i| sent[i][5] == cmd::STATUS).collect();
+        assert!(!questions.is_empty(), "{name}");
+        for question in questions {
+            let (sim, _dir, mut d) = begun();
+            sim.state().faults.light_before = Some((question + 1, theirs));
+            let _ = act(&mut d);
+            d.undo().unwrap();
+            assert_eq!(shows(&sim), (false, false, theirs), "{name}, packet {question}");
+            assert!(d.left().is_empty(), "{name}, packet {question}");
+            assert_eq!(d.light().unwrap().effect, request_of(Board::Ak820Max, theirs), "{name}, packet {question}");
+        }
+    }
+}
+
 /// The guide's live keys: a light chosen on the keyboard while they are lit
 /// stays too, with keys painted in Keymotion as well.
 #[test]
@@ -512,7 +774,7 @@ fn only_the_keys_that_change_are_written() {
         let (dir, board) = (TempDir::new("st-keys"), sim.state().board);
         let mut d = known(&sim, &dir);
         let led = |key| board.leds().find(|&(_, k)| k == key).unwrap().0;
-        let mut held = LayerMap::new();
+        let mut held = Held::default();
         let map = LayerMap::from([
             (led(0x4E), KeyAction::key(0x48)),
             (led(0x04), KeyAction::Consumer(0x00E9)),
@@ -520,14 +782,14 @@ fn only_the_keys_that_change_are_written() {
         ]);
         let wanted = std::collections::BTreeMap::from([(0x4E, 0x48), (0x04, 0xEA), (0x39, 0xE0)]);
         d.apply_keymap(Layer::Base, &map, &mut held).unwrap();
-        assert_eq!((sim.state().sent(cmd::KEY), &held), (3, &map));
+        assert_eq!((sim.state().sent(cmd::KEY), &held.keys), (3, &map));
         assert_eq!(sim.state().keys, wanted);
         // The same again: nothing. One fewer: that key's own code.
         d.apply_keymap(Layer::Base, &map, &mut held).unwrap();
         assert_eq!(sim.state().sent(cmd::KEY), 3);
         let fewer = LayerMap::from([(led(0x4E), KeyAction::key(0x48)), (led(0x39), KeyAction::key(0xE0))]);
         d.apply_keymap(Layer::Base, &fewer, &mut held).unwrap();
-        assert_eq!((sim.state().sent(cmd::KEY), &held), (4, &fewer));
+        assert_eq!((sim.state().sent(cmd::KEY), &held.keys), (4, &fewer));
         assert!(sim.state().keys.get(&0x04).is_none_or(|&code| code == 0x04));
         // What the keyboard can't do is refused before anything goes out,
         // also next to keys that could be changed.
@@ -547,7 +809,7 @@ fn only_the_keys_that_change_are_written() {
             let map = LayerMap::from([(led, KeyAction::key(0x06))]);
             assert!(d.apply_keymap(layer, &map, &mut held).is_err(), "{layer:?} {led}");
         }
-        assert_eq!((sim.state().packets.len(), &held), (sent, &fewer));
+        assert_eq!((sim.state().packets.len(), &held.keys), (sent, &fewer));
     }
 }
 
@@ -557,19 +819,19 @@ fn a_key_that_may_not_have_arrived_is_written_again() {
     let mut d = known(&sim, &dir);
     let led = |key| Board::Ak820Max.leds().find(|&(_, k)| k == key).unwrap().0;
     let map: LayerMap = [0x04, 0x05, 0x06].map(|key| (led(key), KeyAction::key(0x07))).into();
-    let mut held = LayerMap::new();
+    let mut held = Held::default();
     d.look().unwrap();
     let next = sim.state().packets.len() + 2;
     sim.state().faults.fail_write = Some(next);
     assert!(d.apply_keymap(Layer::Base, &map, &mut held).unwrap_err().is_transport());
-    assert_eq!((held.len(), sim.state().sent(cmd::KEY)), (1, 1), "the record has the one that went");
+    assert_eq!((held.keys.len(), sim.state().sent(cmd::KEY)), (1, 1), "the record has the one that went");
     drop(d);
     sim.state().faults.fail_write = None;
     // Back to how it was before: the record says two of them never changed,
     // and they are written all the same.
     let mut d = connect(&sim, &dir);
     d.apply_keymap(Layer::Base, &LayerMap::new(), &mut held).unwrap();
-    assert_eq!((held.len(), sim.state().sent(cmd::KEY)), (0, 1 + 3));
+    assert_eq!((held.keys.len(), sim.state().sent(cmd::KEY)), (0, 1 + 3));
     d.apply_keymap(Layer::Base, &LayerMap::new(), &mut held).unwrap();
     assert_eq!(sim.state().sent(cmd::KEY), 1 + 3, "and only once");
 }
@@ -586,7 +848,7 @@ fn every_media_key_the_app_has_is_one_of_the_makers() {
 fn a_reset_on_the_keyboard_forgets_what_was_known() {
     let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-reset"));
     let mut d = known(&sim, &dir);
-    d.change_key(&LayerMap::new()).unwrap();
+    d.change_key(&Held::default()).unwrap();
     assert!(!d.take_reset() && left_behind(&dir.0, RECORD));
     sim.state().press_reset_keys();
     let e = d.key_back().unwrap_err();
@@ -602,15 +864,15 @@ fn a_reset_empties_the_record_of_the_keys() {
     let mut d = known(&sim, &dir);
     let led = |key| Board::Ak820Max.leds().find(|&(_, k)| k == key).unwrap().0;
     let map: LayerMap = [0x04, 0x05].map(|key| (led(key), KeyAction::key(0x07))).into();
-    let mut held = LayerMap::from([(led(0x06), KeyAction::key(0x07))]);
+    let mut held = keys_held([(led(0x06), KeyAction::key(0x07))]);
     sim.state().press_reset_keys();
     let e = d.apply_keymap(Layer::Base, &map, &mut held).unwrap_err();
     assert_eq!(e.stops(), Some(StopReason::KeyboardReset));
-    assert!(held.is_empty() && d.take_reset());
+    assert!(held.keys.is_empty() && d.take_reset());
     assert!(sim.state().keys.is_empty());
     // The next save starts from there.
     d.apply_keymap(Layer::Base, &map, &mut held).unwrap();
-    assert_eq!((held == map, sim.state().sent(cmd::KEY)), (true, 2));
+    assert_eq!((held.keys == map, sim.state().sent(cmd::KEY)), (true, 2));
 }
 
 #[test]
@@ -651,7 +913,7 @@ fn the_guides_steps_go_out_and_come_back() {
         assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
         assert!(!d.light().unwrap().exact);
         if board == Board::Ak820 {
-            for r in [d.show().map(|_| ()), d.paint_esc(), d.change_key(&LayerMap::new())] {
+            for r in [d.show().map(|_| ()), d.paint_esc(), d.change_key(&Held::default())] {
                 assert!(r.is_err());
             }
             assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
@@ -669,7 +931,7 @@ fn the_guides_steps_go_out_and_come_back() {
         let lit: Vec<_> = (0..108).filter(|&led| sim.state().paint[led] != [0; 3]).collect();
         assert_eq!(lit.iter().map(|&led| board.hid(led as u8).unwrap()).collect::<Vec<_>>(), [ESC]);
         d.back().unwrap();
-        d.change_key(&LayerMap::new()).unwrap();
+        d.change_key(&Held::default()).unwrap();
         assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&PAUSE));
         d.key_back().unwrap();
         assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
@@ -682,11 +944,11 @@ fn the_guides_steps_go_out_and_come_back() {
             (false, |d| d.ask().map(|_| ()).unwrap()),
             (false, |d| {
                 let key = LayerMap::from([(d.led_of(PAGE_DOWN).unwrap(), KeyAction::key(0x4A))]);
-                d.apply_keymap(Layer::Base, &key, &mut LayerMap::new()).unwrap();
+                d.apply_keymap(Layer::Base, &key, &mut Held::default()).unwrap();
             }),
         ];
         for (again, ends) in endings {
-            d.change_key(&LayerMap::new()).unwrap();
+            d.change_key(&Held::default()).unwrap();
             d.key_back().unwrap();
             ends(&mut d);
             let keys = sim.state().sent(cmd::KEY);
@@ -751,13 +1013,259 @@ fn page_down_goes_back_to_what_the_app_had_it_do() {
     let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-page-down"));
     let mut d = known(&sim, &dir);
     let led = d.led_of(PAGE_DOWN).unwrap();
-    d.change_key(&LayerMap::from([(led, KeyAction::key(0x4A))])).unwrap();
+    d.change_key(&keys_held([(led, KeyAction::key(0x4A))])).unwrap();
     std::mem::forget(d);
     let mut d = connect(&sim, &dir);
     assert!(d.next_due().is_some());
     d.run_due().unwrap();
     assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&0x4A));
     assert!(d.next_due().is_none());
+}
+
+/// `word` as the app's macro editor has it.
+fn steps(word: &str) -> Vec<MacroStep> {
+    let press = |c: u8| [StepKind::KeyDown, StepKind::KeyUp].map(|kind| MacroStep::new(kind, 0x04 + (c - b'a'), 20));
+    word.bytes().flat_map(press).collect()
+}
+
+/// What the simulated keyboard's keys type, by key.
+fn words(sim: &Sim) -> Vec<(u8, u8, String)> {
+    let word = |steps: &[MacroKey]| steps.iter().filter(|s| s.down).map(|s| char::from(b'a' + s.key - 4)).collect();
+    sim.state().macros.iter().map(|(key, (times, steps))| (*key, *times, word(steps))).collect()
+}
+
+const fn macro_in(slot: u8, play: MacroPlay) -> KeyAction {
+    KeyAction::Macro { slot, play }
+}
+
+/// A macro is on the keys that play it: saving keys puts it there, and saving
+/// macros changes it on those keys and no others.
+#[test]
+fn a_macro_goes_onto_the_keys_that_play_it() {
+    for sim in with_colors() {
+        let dir = TempDir::new("st-macros");
+        let mut d = known(&sim, &dir);
+        let led = |key| d.led_of(key).unwrap();
+        let (a, b, c) = (led(0x04), led(0x05), led(0x06));
+        let mut held = Held { keys: LayerMap::new(), macros: vec![steps("one"), steps("two")] };
+        let map = LayerMap::from([
+            (a, macro_in(0, MacroPlay::Once)),
+            (b, macro_in(1, MacroPlay::Times(3))),
+            (c, macro_in(7, MacroPlay::Once)),
+        ]);
+        d.apply_keymap(Layer::Base, &map, &mut held).unwrap();
+        assert_eq!(held.keys, map);
+        // The third has no steps yet: its key is itself until it has.
+        assert_eq!(words(&sim), [(0x04, 1, "one".into()), (0x05, 3, "two".into())]);
+
+        let mut slots = vec![steps("one"), steps("deux")];
+        slots.resize(7, Vec::new());
+        slots.push(steps("new"));
+        let macros = sim.state().sent(cmd::MACRO);
+        d.write_macros(&slots, &held).unwrap();
+        assert_eq!(sim.state().sent(cmd::MACRO), macros + 2, "the first is not written again");
+        assert_eq!(words(&sim), [(0x04, 1, "one".into()), (0x05, 3, "deux".into()), (0x06, 1, "new".into())]);
+        held.macros = slots;
+        let sent = sim.state().packets.len();
+        d.write_macros(&held.macros.clone(), &held).unwrap();
+        assert_eq!(sim.state().packets.len(), sent, "nothing changed");
+
+        // One is deleted: its key is itself again.
+        let mut fewer = held.macros.clone();
+        fewer[1].clear();
+        d.write_macros(&fewer, &held).unwrap();
+        assert_eq!(words(&sim), [(0x04, 1, "one".into()), (0x06, 1, "new".into())]);
+        held.macros = fewer;
+        d.apply_keymap(Layer::Base, &LayerMap::new(), &mut held).unwrap();
+        assert!(words(&sim).is_empty() && d.left().is_empty());
+        assert!(sim.state().keys.iter().all(|(key, code)| key == code));
+    }
+}
+
+/// What the keyboard can't play is refused before anything goes out, on a
+/// key or not; the page says why by these words (errorRules.ts).
+#[test]
+fn a_macro_it_cannot_play_changes_nothing() {
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-macros-refused"));
+    let mut d = known(&sim, &dir);
+    let sent = sim.state().packets.len();
+    let step = |kind, delay_ms| MacroStep { kind, code: 4, delay_ms };
+    use StepKind::{KeyDown, KeyUp, MouseDown, MouseUp};
+    for (bad, why) in [
+        (vec![step(KeyDown, 20)], "the macro never lets go of key"),
+        (vec![step(KeyUp, 20)], "the macro lets go of key 0x04 before pressing it"),
+        (vec![step(MouseDown, 20), step(MouseUp, 20)], "on this keyboard a macro presses keys only"),
+        (vec![step(KeyDown, 31_001), step(KeyUp, 20)], "a macro waits 31 seconds at most on this keyboard"),
+        (steps(&"a".repeat(31)), "a macro has 1 to 60 steps on this keyboard"),
+    ] {
+        let e = d.write_macros(&[steps("one"), bad], &Held::default()).unwrap_err().to_string();
+        assert!(e.contains(why), "{e}");
+    }
+    let led = d.led_of(0x04).unwrap();
+    for play in [MacroPlay::Toggle, MacroPlay::WhileHeld] {
+        let mut held = Held { keys: LayerMap::new(), macros: vec![steps("one")] };
+        let e = d.apply_keymap(Layer::Base, &LayerMap::from([(led, macro_in(0, play))]), &mut held).unwrap_err();
+        assert!(e.to_string().contains("on this keyboard a macro plays once or so many times"), "{e}");
+    }
+    assert_eq!(sim.state().packets.len(), sent);
+    assert!(connect(&Sim::ak820(), &dir).write_macros(&[steps("one")], &Held::default()).is_err());
+}
+
+/// The cable goes at every packet of a save: no key keeps half a macro. The
+/// keys are then as the app's record says, and the save can be done again.
+#[test]
+fn a_save_with_macros_cut_off_is_taken_back_whole() {
+    for make in [Sim::ak820_max, Sim::ak108_v2] {
+        for of_keys in [true, false] {
+            let mut cuts = 0;
+            for packet in 1.. {
+                let (sim, dir) = (make(), TempDir::new("st-macros-cut"));
+                let mut d = known(&sim, &dir);
+                let led = |d: &StDriver, key| d.led_of(key).unwrap();
+                let (a, b) = (led(&d, 0x04), led(&d, 0x05));
+                let mut held = Held { keys: LayerMap::new(), macros: vec![steps("one"), steps("two")] };
+                let both = LayerMap::from([(a, macro_in(0, MacroPlay::Once)), (b, macro_in(0, MacroPlay::Times(2)))]);
+                d.apply_keymap(Layer::Base, &both, &mut held).unwrap();
+                let other = LayerMap::from([(a, macro_in(1, MacroPlay::Once)), (b, macro_in(1, MacroPlay::Once))]);
+                let slots = [steps("new"), steps("two")];
+                let next = sim.state().packets.len() + packet;
+                sim.state().faults.fail_write = Some(next);
+                let saved = if of_keys {
+                    d.apply_keymap(Layer::Base, &other, &mut held)
+                } else {
+                    d.write_macros(&slots, &held)
+                };
+                drop(d);
+                sim.state().faults = Faults::default();
+                let mut d = connect(&sim, &dir);
+                if d.next_due().is_some() {
+                    assert!(left_behind(&dir.0, RECORD) && d.changed().is_empty(), "the page heard of it");
+                    d.run_due().unwrap();
+                }
+                let at = format!("keys: {of_keys}, packet {packet}");
+                assert!(!left_behind(&dir.0, RECORD), "{at}");
+                let says = |d: &StDriver, key| match d.does_now(key, &held).unwrap() {
+                    Does::Plays { times, steps } => (times, macro_keys(&steps)),
+                    Does::Acts(_) => panic!("{at}"),
+                };
+                if saved.is_err() {
+                    cuts += 1;
+                    for key in [0x04, 0x05] {
+                        assert_eq!(sim.state().macros.get(&key), Some(&says(&d, key)), "{at}");
+                    }
+                }
+                let again = if of_keys {
+                    d.apply_keymap(Layer::Base, &other, &mut held)
+                } else {
+                    d.write_macros(&slots, &held)
+                };
+                again.unwrap();
+                let word = if of_keys { "two" } else { "new" };
+                assert!(words(&sim).iter().all(|w| w.2 == word) && words(&sim).len() == 2, "{at}");
+                if saved.is_ok() {
+                    break;
+                }
+            }
+            assert!(cuts > 5, "{cuts}");
+        }
+    }
+}
+
+/// It stops answering between two keys: the one that went is taken back too.
+#[test]
+fn a_macro_save_that_gets_no_answer_is_taken_back() {
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-macros-silent"));
+    let mut d = known(&sim, &dir);
+    let keys: LayerMap = (0x04..=0x09).map(|key| (d.led_of(key).unwrap(), macro_in(0, MacroPlay::Once))).collect();
+    let mut held = Held { keys: LayerMap::new(), macros: vec![steps("one")] };
+    d.apply_keymap(Layer::Base, &keys, &mut held).unwrap();
+    sim.wait(Duration::from_secs(1));
+    let next = sim.state().packets.len() + 2;
+    sim.state().faults.mute_from = Some(next);
+    assert!(matches!(d.write_macros(&[steps("new")], &held), Err(Error::St(StError::NoAnswer))));
+    assert!(words(&sim).iter().any(|w| w.2 == "new"));
+    sim.state().faults = Faults::default();
+    d.run_due().unwrap();
+    assert!(words(&sim).len() == 6 && words(&sim).iter().all(|w| w.2 == "one"));
+    assert!(d.left().is_empty());
+}
+
+/// Page Down plays a macro of the app's: both of the guide's steps give that
+/// one back, after a new start too, and it needs the macros' way of writing.
+#[test]
+fn page_down_gets_the_apps_macro_back() {
+    type Act = fn(&mut StDriver, &Held) -> Result<()>;
+    let acts: [(Act, UnlockStep); 2] =
+        [(|d, held| d.change_key(held), UnlockStep::Keymap), (|d, held| d.put_macro(held), UnlockStep::Macros)];
+    for (act, named) in acts {
+        for restart in [false, true] {
+            let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-macros-page-down"));
+            let mut d = known(&sim, &dir);
+            let map = LayerMap::from([(d.led_of(PAGE_DOWN).unwrap(), macro_in(0, MacroPlay::Times(2)))]);
+            let mut held = Held { keys: LayerMap::new(), macros: vec![steps("mine")] };
+            d.apply_keymap(Layer::Base, &map, &mut held).unwrap();
+            assert_eq!(d.page_down_goes_by(&held), UnlockStep::Macros);
+            act(&mut d, &held).unwrap();
+            assert_eq!((d.left(), d.changed()), (vec![UnlockStep::Macros], vec![named]));
+            if restart {
+                std::mem::forget(d);
+                connect(&sim, &dir).run_due().unwrap();
+            } else {
+                d.key_back().unwrap();
+            }
+            assert_eq!(words(&sim), [(PAGE_DOWN, 2, "mine".into())]);
+        }
+    }
+}
+
+/// The guide's macro types its word on Page Down, and goes again: to the
+/// key's own code, or to the other key the app had it be.
+#[test]
+fn the_guides_macro_goes_onto_page_down_and_off_again() {
+    for make in [Sim::ak820_max, Sim::ak108_v2] {
+        let (sim, dir) = (make(), TempDir::new("st-macro"));
+        let mut d = known(&sim, &dir);
+        assert!(matches!(d.macro_back(), Err(Error::NotNow)), "there is none");
+        d.put_macro(&Held::default()).unwrap();
+        let (times, steps) = sim.state().macros.get(&PAGE_DOWN).cloned().unwrap();
+        let word: String = steps.iter().filter(|s| s.down).map(|s| char::from(b'a' + s.key - 4)).collect();
+        assert_eq!((times, word.as_str(), steps.len()), (1, "keymotion", 18));
+        assert_eq!(d.left(), [UnlockStep::Keymap], "its way back is a key's");
+        assert_eq!(d.changed(), [UnlockStep::Macros], "and the page names the macro");
+        assert!(matches!(d.key_anew(), Err(Error::NotNow)), "the plain way first");
+        d.macro_back().unwrap();
+        d.macro_back().unwrap();
+        assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
+        // It still plays: another key, and then its own. The next save writes
+        // that key again, though nothing of the page's changed it.
+        let keys = sim.state().sent(cmd::KEY);
+        d.key_anew().unwrap();
+        let sent: Vec<u8> = sim.state().packets.iter().filter(|p| p[5] == cmd::KEY).skip(keys).map(|p| p[8]).collect();
+        assert_eq!(sent, [PAUSE, PAGE_DOWN]);
+        assert!(untouched(&sim) && d.left().is_empty());
+        let keys = sim.state().sent(cmd::KEY);
+        d.apply_keymap(Layer::Base, &LayerMap::new(), &mut Held::default()).unwrap();
+        assert_eq!(sim.state().sent(cmd::KEY), keys + 1);
+        d.apply_keymap(Layer::Base, &LayerMap::new(), &mut Held::default()).unwrap();
+        assert_eq!(sim.state().sent(cmd::KEY), keys + 1);
+        // A key of the key step is no macro.
+        d.change_key(&Held::default()).unwrap();
+        assert!(matches!(d.macro_back(), Err(Error::NotNow)));
+        d.key_back().unwrap();
+        assert!(matches!(d.macro_back(), Err(Error::NotNow)) && matches!(d.key_anew(), Err(Error::NotNow)));
+
+        // The app went down with it on the key.
+        let led = d.led_of(PAGE_DOWN).unwrap();
+        d.put_macro(&keys_held([(led, KeyAction::key(0x4A))])).unwrap();
+        std::mem::forget(d);
+        let mut d = connect(&sim, &dir);
+        d.run_due().unwrap();
+        assert!(sim.state().macros.is_empty());
+        assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&0x4A));
+    }
+    let (sim, dir) = (Sim::ak820(), TempDir::new("st-macro-none"));
+    assert!(connect(&sim, &dir).put_macro(&Held::default()).is_err());
+    assert!(sim.state().packets.is_empty());
 }
 
 /// The light is heard from the keyboard itself, without a single packet.
@@ -789,7 +1297,7 @@ fn a_light_changed_on_the_keyboard_is_heard() {
 /// One of the guide's steps, by name.
 type Step = (&'static str, fn(&mut StDriver) -> Result<()>);
 
-const STEPS: [Step; 7] = [
+const STEPS: [Step; 10] = [
     ("dimmer", |d| d.dimmer().map(|_| ())),
     ("steady", |d| d.steady().map(|_| ())),
     ("back", |d| {
@@ -806,10 +1314,20 @@ const STEPS: [Step; 7] = [
         d.paint_esc()?;
         d.back().map(|_| ())
     }),
-    ("key", |d| d.change_key(&LayerMap::new())),
+    ("key", |d| d.change_key(&Held::default())),
     ("key back", |d| {
-        d.change_key(&LayerMap::new())?;
+        d.change_key(&Held::default())?;
         d.key_back()
+    }),
+    ("macro", |d| d.put_macro(&Held::default())),
+    ("macro back", |d| {
+        d.put_macro(&Held::default())?;
+        d.macro_back()
+    }),
+    ("key anew", |d| {
+        d.put_macro(&Held::default())?;
+        d.macro_back()?;
+        d.key_anew()
     }),
 ];
 

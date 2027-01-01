@@ -18,6 +18,7 @@ use std::sync::{Arc, OnceLock};
 
 mod boards;
 pub mod choices;
+pub mod drawn;
 mod facts;
 pub mod family;
 pub mod names;
@@ -27,7 +28,12 @@ pub mod recognition;
 
 /// Embedded model files. Keep sorted by id.
 const MODEL_SOURCES: &[(&str, &str)] = &[
+    ("ajazz-ak108-v2", include_str!("../models/ajazz-ak108-v2.toml")),
+    ("ajazz-ak820", include_str!("../models/ajazz-ak820.toml")),
+    ("ajazz-ak820-max", include_str!("../models/ajazz-ak820-max.toml")),
     ("ajazz-ak820-pro", include_str!("../models/ajazz-ak820-pro.toml")),
+    ("ajazz-ak820-v2", include_str!("../models/ajazz-ak820-v2.toml")),
+    ("ajazz-ak980-max", include_str!("../models/ajazz-ak980-max.toml")),
     ("ajazz-ak980-pro", include_str!("../models/ajazz-ak980-pro.toml")),
     ("ajazz-ak980-v2-pro", include_str!("../models/ajazz-ak980-v2-pro.toml")),
     ("aula-ea75-max", include_str!("../models/aula-ea75-max.toml")),
@@ -254,7 +260,7 @@ pub struct KeySpec {
     pub h: f32,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rect {
     pub x: f32,
@@ -263,7 +269,7 @@ pub struct Rect {
     pub h: f32,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Knob {
     pub x: f32,
@@ -315,7 +321,7 @@ pub struct Model {
     /// and what it does on the way (DKS, MT...) are not Keymotion's to
     /// change: the first has tables of its own, the second stays in the key
     /// table as it was read (kb-protocol `keymap::ADVANCED`).
-    #[serde(skip)]
+    #[serde(default)]
     pub magnetic: bool,
 }
 

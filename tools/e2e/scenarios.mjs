@@ -5,6 +5,8 @@
 // night. Texts are checked through data attributes, not words, so the
 // runner's Windows language doesn't matter.
 
+import { KIND_GUIDE, KIND_GUIDE_APP, KIND_GUIDE_CARE } from "./kind-guide.mjs";
+
 const KEYBOARDS = `(await window.__TAURI_INTERNALS__.invoke("keyboards"))`;
 
 /** `KeyboardEvent.code` of the keys the choice window may ask for
@@ -867,7 +869,7 @@ export const SCENARIOS = [
     // A keyboard of a family Keymotion recognizes and doesn't drive: asked what
     // it is only when its owner sends its details, and the answers are shown.
     name: "known-kind",
-    sim: "shinetek-ak820max",
+    sim: "shinetek-other",
     short: true,
     async run(h) {
       const tap = tapper(h);
@@ -887,7 +889,7 @@ export const SCENARIOS = [
   {
     // The same on the other family, which also tells where its keys are.
     name: "known-kind-sparklink",
-    sim: "sparklink-ak820v2",
+    sim: "sparklink-other",
     short: true,
     async run(h) {
       const tap = tapper(h);
@@ -1245,4 +1247,7 @@ export const SCENARIOS = [
       h.check(!state.items.some((i) => i.id === "e2e-hidden-aula"), "the AULA-only message never showed on the AK980 PRO");
     },
   },
+  ...KIND_GUIDE,
+  ...KIND_GUIDE_CARE,
+  ...KIND_GUIDE_APP,
 ];

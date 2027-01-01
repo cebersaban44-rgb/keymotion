@@ -10,6 +10,7 @@ use kb_core::color::LedCalibration;
 use kb_protocol::aa::{cmd, effect as aa_effect, perkey};
 use kb_protocol::sonix::macros::StepKind;
 use kb_protocol::sonix::screen;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 /// A data folder of its own, removed at the end.
@@ -243,7 +244,7 @@ fn every_write_goes_through_the_arm() {
 
     // Macros and the clock.
     let steps = vec![MacroStep::new(StepKind::KeyDown, 4, 20), MacroStep::new(StepKind::KeyUp, 4, 20)];
-    d.write_macros(&[steps]).unwrap();
+    d.write_macros(&[steps], &crate::driver::Held::default()).unwrap();
     assert!(!sim.state().sent(cmd::SET_MACROS).is_empty());
     let t = ClockTime { year: 2026, month: 11, day: 23, hour: 21, minute: 5, second: 0, weekday: 1 };
     d.set_clock(&t).unwrap();

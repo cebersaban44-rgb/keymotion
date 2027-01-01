@@ -15,21 +15,28 @@
 //!   keyboard when the channel opens, keeps it read-only when it does not
 //!   look as expected, switches it to per-key mode for live lights and back,
 //!   and keeps its backups.
+//! * SparkLink ([`Protocol::SparkLink`], `kb_core::spark`): its arm is
+//!   [`crate::spark::SparkDriver`], which reads the keyboard when the channel
+//!   opens, backs it up, saves one profile at a time and can put a backup
+//!   back. Nothing of it reaches a real keyboard while the family's
+//!   `Facts::writable` is false.
 //! * Shinetek's two ([`Protocol::ShinetekFf02`], [`Protocol::ShinetekFf01`],
 //!   `kb_core::shinetek`): their arm is [`crate::shinetek::StDriver`], which
 //!   remembers what the keyboard doesn't tell, the light to go back to
-//!   first. Nothing of it reaches a real keyboard while the family's
-//!   `Facts::writable` is false.
+//!   first. Nothing of it reaches a keyboard before its owner has the guide
+//!   do it.
 //!
 //! [`Ports`] is where channels come from: the HID subsystem, or in debug
 //! builds a simulated "AA" keyboard (`KEYMOTION_SIM`, sim.rs), in which
 //! case no HID device is enumerated or opened at all.
 
-use crate::aa::{AaDriver, AaPort, AaTarget, ReadOnly};
+use crate::aa::{AaContents, AaDriver, AaPort, AaTarget, ReadOnly};
 use crate::device::{Expected, MirrorExpect};
-use crate::dto::DeviceReport;
+use crate::dto::{AaStatus, ColorRow, DeviceReport, OwnEffect};
 use crate::guide::{Steps, StopReason};
+use crate::keyboard_backups::Target;
 use crate::shinetek::StDriver;
+use crate::spark::SparkDriver;
 use kb_core::aa::{AaEffect, AaError, EffectColor, RestoreReport, UsbIdentity};
 use kb_core::color::LedCalibration;
 use kb_core::keymap::LayerMap;
@@ -37,6 +44,7 @@ use kb_core::readback;
 use kb_core::receiver::ReceiverPort;
 use kb_core::shinetek::StError;
 use kb_core::sonix::{DisplayPort, FeaturePort, SonixFf13};
+use kb_core::spark::{Spark, SparkError};
 use kb_devices::{InterfaceRole, Model, Protocol};
 use kb_features::UnlockStep;
 use kb_protocol::sonix::keymap::Layer;
@@ -52,6 +60,9 @@ use std::time::Instant;
 /// Why a channel was not opened: its report layout is not the family's.
 /// lib/errors.ts maps it to "this firmware is not supported".
 pub const UNEXPECTED_LAYOUT: &str = "unsupported keyboard firmware: unexpected report layout";
+
+/// A keyboard without backups, or a backup of another family's.
+const OTHER_BACKUP: &str = "this keyboard has no backup to restore";
 
 /// The keyboard's family is known, and nothing drives it yet.
 const NO_DRIVER: &str = "unsupported keyboard: its command family has no driver";
@@ -80,6 +91,7 @@ pub enum Error {
     Waits(&'static str),
     /// A step of the guide's that can't go now (guide.rs). Nothing was sent.
     NotNow,
+    Spark(SparkError),
     /// Refused by the app before anything went to the keyboard (a
     /// read-only "AA" keyboard, a backup that could not be saved).
     Refused(String),
@@ -93,6 +105,7 @@ impl fmt::Display for Error {
             Self::St(e) => e.fmt(f),
             Self::Waits(why) => f.write_str(why),
             Self::NotNow => f.write_str("the guide can't do this now"),
+            Self::Spark(e) => e.fmt(f),
             Self::Refused(why) => f.write_str(why),
         }
     }
@@ -120,8 +133,19 @@ impl Error {
         match self {
             Self::Ff13(e) => matches!(e, kb_core::sonix::DriverError::Transport(_)),
             Self::Aa(e) => e.needs_reopen(),
+            Self::Spark(e) => e.needs_reopen(),
             Self::St(e) => e.needs_reopen(),
             Self::AaScreen(_) | Self::Waits(_) | Self::NotNow | Self::Refused(_) => false,
+        }
+    }
+
+    /// The byte sum an "04 xx" keyboard answered a save with, when it isn't
+    /// that of what was sent. 0: it echoed everything and took nothing, as for
+    /// some seconds after a live frame (`kb_devices::Facts::rest_after_live`).
+    pub fn wrong_sum(&self) -> Option<u16> {
+        match self {
+            Self::Ff13(kb_core::sonix::DriverError::Checksum { got, .. }) => Some(*got),
+            _ => None,
         }
     }
 
@@ -139,8 +163,11 @@ impl Error {
                 | StError::Invalid(_)
                 | StError::Channel(_)
                 | StError::LiveEnded
+                | StError::Chosen
+                | StError::Unclear
                 | StError::NoJournal(_) => None,
             },
+            Self::Spark(e) => crate::spark::stops(e),
             Self::Ff13(_) | Self::Aa(_) | Self::AaScreen(_) | Self::Waits(_) | Self::NotNow | Self::Refused(_) => None,
         }
     }
@@ -164,9 +191,9 @@ impl Error {
             Self::Ff13(e) => matches!(e, kb_core::sonix::DriverError::Refused { op: 0x20, .. }),
             Self::Aa(e) => matches!(e, AaError::UploadInterrupted { .. }),
             // Somebody picked a light on the keyboard: theirs stays.
-            Self::St(e) => matches!(e, StError::LiveEnded),
+            Self::St(e) => matches!(e, StError::LiveEnded | StError::Chosen | StError::Unclear),
             Self::Waits(_) | Self::NotNow => true,
-            Self::AaScreen(_) | Self::Refused(_) => false,
+            Self::AaScreen(_) | Self::Spark(_) | Self::Refused(_) => false,
         }
     }
 }
@@ -212,6 +239,8 @@ pub enum Driver<C: FeaturePort = Ff13Port> {
     /// Shinetek: 64-byte output and input reports on FF02, or its older
     /// board's on FF01.
     St(Box<StDriver>),
+    /// SparkLink: 64-byte output and input reports on FFB0.
+    Spark(Box<SparkDriver>),
 }
 
 /// An open screen channel, in its family.
@@ -222,6 +251,26 @@ pub enum Display<D: DisplayPort = HidChannel> {
     Aa(AaPort),
 }
 
+/// What the app's record says a keyboard holds. Shinetek's can't be read, and
+/// a macro of theirs is on its keys.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Held {
+    /// One layer.
+    pub keys: LayerMap,
+    /// Macro `i` in slot `i`; empty: unused.
+    pub macros: Vec<Vec<MacroStep>>,
+}
+
+/// [`Driver::page_down_goes_by`] where macros have a place of their own, and a
+/// key plays one of them.
+pub fn page_down_goes_by(plays: bool) -> Vec<UnlockStep> {
+    if plays {
+        vec![UnlockStep::Macros, UnlockStep::Keymap]
+    } else {
+        vec![UnlockStep::Keymap]
+    }
+}
+
 impl<C: FeaturePort> Driver<C> {
     /// The command family this driver speaks.
     pub fn protocol(&self) -> Protocol {
@@ -229,6 +278,44 @@ impl<C: FeaturePort> Driver<C> {
             Self::Ff13(_) => Protocol::SonixFf13,
             Self::Aa(_) => Protocol::AjazzAa,
             Self::St(d) => d.protocol(),
+            Self::Spark(_) => Protocol::SparkLink,
+        }
+    }
+
+    /// How a keyboard that is read when it is opened stands; `None` for a
+    /// family that tells nothing.
+    pub fn status(&self) -> Option<AaStatus> {
+        match self {
+            Self::Ff13(_) | Self::St(_) => None,
+            Self::Aa(d) => Some(d.status()),
+            Self::Spark(d) => Some(d.status()),
+        }
+    }
+
+    /// The diagnostics report's section about such a keyboard.
+    pub fn diagnostics(&self) -> Vec<String> {
+        match self {
+            Self::Ff13(_) | Self::St(_) => Vec::new(),
+            Self::Aa(d) => d.diagnostics(),
+            Self::Spark(d) => d.diagnostics(),
+        }
+    }
+
+    /// What the keyboard told of its own looks, if it can make sense of it;
+    /// `None` for a family whose drawing is in the model file.
+    pub fn told(&self) -> Option<Option<kb_devices::drawn::Told>> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => None,
+            Self::Spark(d) => Some(d.told()),
+        }
+    }
+
+    /// The USB ids it was opened with, where backups go by them.
+    pub fn usb(&self) -> Option<UsbIdentity> {
+        match self {
+            Self::Ff13(_) | Self::St(_) => None,
+            Self::Aa(d) => Some(d.usb()),
+            Self::Spark(d) => Some(d.usb()),
         }
     }
 
@@ -236,14 +323,14 @@ impl<C: FeaturePort> Driver<C> {
     pub fn aa(&self) -> Option<&AaDriver> {
         match self {
             Self::Aa(d) => Some(d),
-            Self::Ff13(_) | Self::St(_) => None,
+            Self::Ff13(_) | Self::Spark(_) | Self::St(_) => None,
         }
     }
 
     pub fn aa_mut(&mut self) -> Option<&mut AaDriver> {
         match self {
             Self::Aa(d) => Some(d),
-            Self::Ff13(_) | Self::St(_) => None,
+            Self::Ff13(_) | Self::Spark(_) | Self::St(_) => None,
         }
     }
 
@@ -252,6 +339,7 @@ impl<C: FeaturePort> Driver<C> {
     pub fn guide(&mut self) -> Option<&mut dyn Steps> {
         match self {
             Self::St(d) => Some(&mut **d),
+            Self::Spark(d) => Some(&mut **d),
             Self::Ff13(_) | Self::Aa(_) => None,
         }
     }
@@ -262,7 +350,7 @@ impl<C: FeaturePort> Driver<C> {
     pub fn take_reset(&mut self) -> bool {
         match self {
             Self::St(d) => d.take_reset(),
-            Self::Ff13(_) | Self::Aa(_) => false,
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
         }
     }
 
@@ -272,6 +360,7 @@ impl<C: FeaturePort> Driver<C> {
             Self::Ff13(d) => Ok(d.apply_effect(settings)?),
             Self::Aa(d) => d.apply_effect(settings),
             Self::St(d) => d.apply_effect(settings),
+            Self::Spark(d) => d.apply_effect(settings),
         }
     }
 
@@ -282,6 +371,18 @@ impl<C: FeaturePort> Driver<C> {
             Self::Ff13(d) => Ok(d.apply_per_key(colors, brightness)?),
             Self::Aa(d) => d.apply_per_key(colors, brightness),
             Self::St(d) => d.apply_per_key(colors, brightness),
+            Self::Spark(d) => d.apply_per_key(colors, brightness),
+        }
+    }
+
+    /// Take the keys' own colours off, whoever gave them. They can't be
+    /// brought back: only for an owner who said so. **Writes memory.**
+    pub fn remove_key_colors(&mut self) -> Result<()> {
+        match self {
+            Self::Spark(d) => d.remove_key_colors(),
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => {
+                Err(Error::Refused("the next effect takes the key colors away on this keyboard".into()))
+            }
         }
     }
 
@@ -291,21 +392,96 @@ impl<C: FeaturePort> Driver<C> {
     /// differ from a fresh read; Shinetek's only those that differ from
     /// `held`, what the app's record says the layer holds, and `held` then
     /// says what went out, also after an error. **Writes memory.**
-    pub fn apply_keymap(&mut self, layer: Layer, map: &LayerMap, held: &mut LayerMap) -> Result<()> {
+    pub fn apply_keymap(&mut self, layer: Layer, map: &LayerMap, held: &mut Held) -> Result<()> {
         match self {
             Self::Ff13(d) => Ok(d.apply_keymap(layer, map.iter().map(|(&l, &a)| (l, a)))?),
             Self::Aa(d) => d.apply_keymap(layer, map),
             Self::St(d) => d.apply_keymap(layer, map, held),
+            Self::Spark(d) => d.apply_keymap_from(layer, map, None).map(drop),
         }
     }
 
     /// Store every macro (slot `i` is macro `i`; empty: unused). Replaces
-    /// all macros. **Writes memory.**
-    pub fn write_macros(&mut self, slots: &[Vec<MacroStep>]) -> Result<()> {
+    /// all macros. Shinetek's has them on its keys: those of `held` that play
+    /// one that changed are written. **Writes memory.**
+    pub fn write_macros(&mut self, slots: &[Vec<MacroStep>], held: &Held) -> Result<()> {
         match self {
             Self::Ff13(d) => Ok(d.write_macros(slots)?),
             Self::Aa(d) => d.write_macros(slots),
-            Self::St(_) => Err(Error::Refused("this keyboard's macros are not changed yet".into())),
+            Self::St(d) => d.write_macros(slots, held),
+            Self::Spark(d) => d.write_macros_from(slots, None),
+        }
+    }
+
+    /// What a keyboard that is read back (`Facts::keys_read_back`) holds in
+    /// its keys and macros, with its record id; `None` before a read that
+    /// makes sense.
+    pub fn contents(&self) -> Option<(String, AaContents)> {
+        match self {
+            Self::Ff13(_) | Self::St(_) => None,
+            Self::Aa(d) => Some((d.record_id().to_string(), d.contents()?)),
+            Self::Spark(d) => Some((d.record_id().to_string(), d.contents()?)),
+        }
+    }
+
+    /// Read them from it again.
+    pub fn reread_contents(&mut self) -> Result<()> {
+        match self {
+            Self::Ff13(_) | Self::St(_) => Ok(()),
+            Self::Aa(d) => d.reread_contents(),
+            Self::Spark(d) => d.reread_contents(),
+        }
+    }
+
+    /// [`Self::apply_keymap`] for a layer the user changed: refused when the
+    /// keyboard no longer holds what `base` names ([`AaContents::keys_source`]).
+    /// `held`: see there. How many keys keep what they do although `map` asks for a change.
+    pub fn apply_keymap_from(
+        &mut self,
+        layer: Layer,
+        map: &LayerMap,
+        base: Option<&str>,
+        held: &mut Held,
+    ) -> Result<usize> {
+        match self {
+            Self::Aa(d) => d.apply_keymap_from(layer, map, base),
+            Self::Spark(d) => d.apply_keymap_from(layer, map, base),
+            Self::Ff13(_) | Self::St(_) => self.apply_keymap(layer, map, held).map(|()| 0),
+        }
+    }
+
+    /// [`Self::write_macros`], the same way ([`AaContents::macros_source`]).
+    pub fn write_macros_from(&mut self, slots: &[Vec<MacroStep>], base: Option<&str>, held: &Held) -> Result<()> {
+        match self {
+            Self::Aa(d) => d.write_macros_from(slots, base),
+            Self::Spark(d) => d.write_macros_from(slots, base),
+            Self::Ff13(_) | Self::St(_) => self.write_macros(slots, held),
+        }
+    }
+
+    /// The effects of a keyboard whose own they are (`Facts::own_effects`),
+    /// where it has to say them itself. Else [`family::own_lights`] has them.
+    pub fn own_effects(&self) -> Option<Vec<OwnEffect>> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => None,
+            Self::Spark(d) => d.own_effects(),
+        }
+    }
+
+    /// The colours they are chosen from, where they take no others.
+    pub fn own_colors(&self) -> Option<ColorRow> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) | Self::Spark(_) => None,
+        }
+    }
+
+    /// The effect such a keyboard shows now, as far as it says so, in screen
+    /// colours.
+    pub fn own_effect_now(&self) -> Option<EffectSettings> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) => None,
+            Self::St(d) => d.effect_now(),
+            Self::Spark(d) => d.effect_now(),
         }
     }
 
@@ -321,7 +497,9 @@ impl<C: FeaturePort> Driver<C> {
     ) -> Result<()> {
         match self {
             Self::Ff13(d) => Ok(d.write_settings(settings, going)?),
-            Self::Aa(_) | Self::St(_) => Err(Error::Refused("this keyboard has no known settings page".into())),
+            Self::Aa(_) | Self::Spark(_) | Self::St(_) => {
+                Err(Error::Refused("this keyboard has no known settings page".into()))
+            }
         }
     }
 
@@ -330,7 +508,7 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(d) => Ok(d.set_clock(time)?),
             Self::Aa(d) => d.set_clock(time),
-            Self::St(_) => Err(Error::Refused("this keyboard has no clock to set".into())),
+            Self::Spark(_) | Self::St(_) => Err(Error::Refused("this keyboard has no clock to set".into())),
         }
     }
 
@@ -346,6 +524,7 @@ impl<C: FeaturePort> Driver<C> {
                 d.live_starting();
                 Ok(())
             }
+            Self::Spark(_) => Err(Error::Waits(crate::spark::NO_LIVE)),
             Self::St(d) => {
                 d.live_starting();
                 Ok(())
@@ -359,6 +538,7 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(_) | Self::St(_) => None,
             Self::Aa(d) => d.read_only(),
+            Self::Spark(d) => d.read_only(),
         }
     }
 
@@ -369,6 +549,7 @@ impl<C: FeaturePort> Driver<C> {
             Self::Ff13(d) => d.pages_sent(),
             Self::Aa(d) => d.pages_sent(),
             Self::St(d) => d.pages_sent(),
+            Self::Spark(d) => d.packets_sent(),
         }
     }
 
@@ -382,6 +563,7 @@ impl<C: FeaturePort> Driver<C> {
                 Ok(true)
             }
             Self::Aa(d) => d.live_frame(frame),
+            Self::Spark(_) => Err(Error::Waits(crate::spark::NO_LIVE)),
             Self::St(d) => d.live_frame(frame).map(|()| true),
         }
     }
@@ -395,7 +577,7 @@ impl<C: FeaturePort> Driver<C> {
     /// Shinetek's gets its light from before, **a write**.
     pub fn live_stopped(&mut self) -> Result<()> {
         match self {
-            Self::Ff13(_) => Ok(()),
+            Self::Ff13(_) | Self::Spark(_) => Ok(()),
             Self::Aa(d) => {
                 d.live_stopped();
                 Ok(())
@@ -406,18 +588,71 @@ impl<C: FeaturePort> Driver<C> {
 
     /// What has to be put back on the keyboard, by the steps of the guide
     /// that changed it: Shinetek's can't be asked, so the driver knows.
+    /// SparkLink's: what a save left half done.
     pub fn left(&self) -> Vec<UnlockStep> {
         match self {
             Self::Ff13(_) | Self::Aa(_) => Vec::new(),
+            Self::Spark(d) => d.left(),
             Self::St(d) => d.left(),
         }
     }
 
-    /// Hear what its owner chose on the keyboard while something waits to be
-    /// put back. Nothing is sent.
+    /// [`Self::left`] as the pages name it: by what was changed.
+    pub fn changed(&self) -> Vec<UnlockStep> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => self.left(),
+            Self::St(d) => d.changed(),
+        }
+    }
+
+    /// Painted keys come back with a light that is put back.
+    pub fn paints_again(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
+            Self::St(d) => d.paints_again(),
+        }
+    }
+
+    /// The ways of writing that give Page Down back after the guide's key
+    /// step, or its macro step (`plays`).
+    pub fn page_down_goes_by(&self, plays: bool, held: &Held) -> Vec<UnlockStep> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => page_down_goes_by(plays),
+            Self::St(d) => vec![d.page_down_goes_by(held)],
+        }
+    }
+
+    /// It says by itself when its light is changed on it, and wants to be
+    /// heard ([`Self::hear`]) now and then.
+    pub fn speaks(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
+            Self::St(d) => d.speaks(),
+        }
+    }
+
+    /// What is [`Self::left`] waits for another profile of the keyboard's own,
+    /// and for which (from 0), or for its other system (`Some(None)`).
+    pub fn waits_elsewhere(&self) -> Option<Option<u8>> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => None,
+            Self::Spark(d) => d.waits_elsewhere(),
+        }
+    }
+
+    /// The guide took a backup of what the keyboard holds.
+    pub fn backed_up(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => false,
+            Self::Spark(d) => d.backed_up(),
+        }
+    }
+
+    /// Hear what its owner chose on the keyboard since the last time. Nothing
+    /// is sent.
     pub fn hear(&mut self) -> Result<()> {
         match self {
-            Self::Ff13(_) | Self::Aa(_) => Ok(()),
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => Ok(()),
             Self::St(d) => d.hear(),
         }
     }
@@ -426,7 +661,7 @@ impl<C: FeaturePort> Driver<C> {
     /// own: the next frame opens none.
     pub fn live_open(&self) -> bool {
         match self {
-            Self::Ff13(_) | Self::Aa(_) => false,
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
             Self::St(d) => d.live_open(),
         }
     }
@@ -439,6 +674,7 @@ impl<C: FeaturePort> Driver<C> {
             Self::Ff13(_) => None,
             Self::Aa(d) => d.next_due(),
             Self::St(d) => d.next_due(),
+            Self::Spark(d) => d.next_due(),
         }
     }
 
@@ -449,6 +685,7 @@ impl<C: FeaturePort> Driver<C> {
             Self::Ff13(_) => Ok(()),
             Self::Aa(d) => d.run_due(app_effect),
             Self::St(d) => d.run_due(),
+            Self::Spark(d) => d.run_due(),
         }
     }
 
@@ -472,6 +709,7 @@ impl<C: FeaturePort> Driver<C> {
             Self::Aa(d) => d.mirror_colors(),
             // Not asked for (`Facts::colors_read_back`).
             Self::St(_) => Err(Error::Waits("this keyboard's colors are not read yet")),
+            Self::Spark(d) => d.mirror_colors(),
         }
     }
 
@@ -480,7 +718,7 @@ impl<C: FeaturePort> Driver<C> {
     /// only for a family that reports itself (`Facts::reports_itself`).
     pub fn device_info(&mut self) -> Result<Option<DeviceReport>> {
         match self {
-            Self::Ff13(_) => Ok(None),
+            Self::Ff13(_) | Self::Spark(_) => Ok(None),
             Self::Aa(d) => d.device_info().map(Some),
             Self::St(d) => d.device_info(),
         }
@@ -496,8 +734,20 @@ impl<C: FeaturePort> Driver<C> {
         source: Option<&str>,
     ) -> Result<RestoreReport> {
         match self {
-            Self::Ff13(_) | Self::St(_) => Err(Error::Refused("this keyboard has no backup to restore".into())),
             Self::Aa(d) => d.restore(backup, color, app_effect, source),
+            Self::Ff13(_) | Self::Spark(_) | Self::St(_) => Err(Error::Refused(OTHER_BACKUP.into())),
+        }
+    }
+
+    /// The same for a SparkLink backup ([`SparkDriver::restore`]).
+    pub fn restore_spark(
+        &mut self,
+        backup: &kb_core::spark::SparkSnapshot,
+        source: Option<&str>,
+    ) -> Result<kb_core::spark::Restored> {
+        match self {
+            Self::Spark(d) => d.restore(backup, source),
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => Err(Error::Refused(OTHER_BACKUP.into())),
         }
     }
 
@@ -628,12 +878,12 @@ impl Ports {
     }
 
     /// The modifier keys Windows sees held now (the stuck-key check before
-    /// an "04 xx" write). The simulator holds none.
+    /// an "04 xx" write).
     pub fn held_modifiers(&self) -> Vec<kb_winsys::held::Modifier> {
         match self {
             Self::Hid(_) => kb_winsys::held::held_modifiers(),
             #[cfg(any(test, feature = "sim"))]
-            Self::Sim(_) => Vec::new(),
+            Self::Sim(s) => s.held_modifiers(),
         }
     }
 
@@ -677,11 +927,16 @@ impl Ports {
                 let (channel, usb) = open_aa(hid, path, InterfaceRole::Command)?;
                 connect_aa(AaPort::new(channel), usb, target)
             }
+            (Self::Hid(Some(hid)), Protocol::SparkLink) => {
+                let all = hid.interfaces();
+                let iface = all.iter().find(|i| i.path == path).ok_or("keyboard disconnected")?;
+                let usb = UsbIdentity { vid: iface.vid, pid: iface.pid, release: iface.release };
+                connect_spark(kb_core::spark::open(hid, iface, &all), usb, target)
+            }
             (Self::Hid(Some(hid)), Protocol::ShinetekFf02 | Protocol::ShinetekFf01) => {
                 let iface = hid.interfaces().into_iter().find(|i| i.path == path).ok_or("keyboard disconnected")?;
                 open_shinetek(target, |journal| kb_core::shinetek::open(hid, &iface, journal))
             }
-            (_, Protocol::SparkLink) => Err(NO_DRIVER.into()),
             (Self::Hid(None), _) => Err("HID unavailable".into()),
             #[cfg(any(test, feature = "sim"))]
             (Self::Sim(s), Protocol::ShinetekFf02 | Protocol::ShinetekFf01) => {
@@ -695,6 +950,11 @@ impl Ports {
             }
             #[cfg(any(test, feature = "sim"))]
             (Self::Sim(s), Protocol::SonixFf13) => Ok(Driver::Ff13(SonixFf13::new(s.ff13_port(path)?))),
+            #[cfg(any(test, feature = "sim"))]
+            (Self::Sim(s), Protocol::SparkLink) => {
+                let (sim, usb) = s.spark(path)?;
+                connect_spark(sim.open(), usb, target)
+            }
         }
     }
 
@@ -801,7 +1061,8 @@ pub fn left_behind(protocol: Protocol, data_dir: &std::path::Path, record_id: &s
         Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => {
             shinetek::left_behind(data_dir, &shinetek::notes_id(record_id, firmware))
         }
-        Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::SparkLink => false,
+        Protocol::SparkLink => crate::spark::left_behind(data_dir, record_id),
+        Protocol::SonixFf13 | Protocol::AjazzAa => false,
     }
 }
 
@@ -832,6 +1093,29 @@ fn connect_aa(port: AaPort, usb: UsbIdentity, target: &OpenTarget<'_>) -> std::r
         return Err(e.to_string());
     }
     Ok(Driver::Aa(Box::new(d)))
+}
+
+/// The SparkLink driver of a keyboard that said what it is, after its first
+/// full read.
+fn connect_spark(
+    opened: std::result::Result<Spark, SparkError>,
+    usb: UsbIdentity,
+    target: &OpenTarget<'_>,
+) -> std::result::Result<Driver, String> {
+    let kb = opened.map_err(|e| match e {
+        SparkError::Channel(why) => {
+            tracing::warn!("{why}; channel not used");
+            UNEXPECTED_LAYOUT.to_string()
+        }
+        e => e.to_string(),
+    })?;
+    let target = Target { record_id: target.record_id.clone(), usb, data_dir: target.data_dir.clone() };
+    let mut d = SparkDriver::new(kb, target);
+    d.connect();
+    match d.take_reopen() {
+        Some(e) => Err(e.to_string()),
+        None => Ok(Driver::Spark(Box::new(d))),
+    }
 }
 
 /// Open an "AA" collection through `kb_core::aa::open_channel`, which checks
@@ -887,13 +1171,24 @@ impl ReceiverPort for ReadOnlyChannel {
     }
 }
 
+/// What is known of the lights of a keyboard whose effects are its own.
+#[derive(Debug, Clone)]
+pub struct OwnLights {
+    pub effects: Vec<OwnEffect>,
+    /// The colours they are chosen from, where they take no others.
+    pub colors: Option<ColorRow>,
+    /// It says by itself when another light is chosen with its own keys.
+    pub tells: bool,
+}
+
 /// The limits of each command family's keyboards, as the app's controls use
 /// them, and whose records an id names. What else is known about a family is
 /// in kb-devices' table (`Protocol::facts`).
 pub mod family {
+    use super::OwnLights;
     use crate::dto::{DeviceReport, KeyActionSupport, KeyboardLimits, LevelRange, MacroBudgetRule, ScreenFrameLimits};
     use kb_devices::Protocol;
-    use kb_protocol::sonix::{screen, MAX_LEVEL};
+    use kb_protocol::sonix::{screen, EffectSettings, MAX_LEVEL};
 
     /// "04 xx": the firmware whose "while held" macros play until the key is
     /// pressed again (the AK980 PRO's 1.06).
@@ -920,28 +1215,76 @@ pub mod family {
             macro_budget: match protocol {
                 Protocol::SonixFf13 => MacroBudgetRule::Ff13,
                 Protocol::AjazzAa => MacroBudgetRule::Aa,
-                Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink => MacroBudgetRule::Unknown,
+                Protocol::SparkLink => MacroBudgetRule::Steps,
+                Protocol::ShinetekFf02 => MacroBudgetRule::Each,
+                Protocol::ShinetekFf01 => MacroBudgetRule::Unknown,
             },
             screen: screen_limits(protocol, device),
             key_actions: match protocol {
                 Protocol::SonixFf13 => KeyActionSupport {
-                    disabled: true,
                     hold_macro: !hold_broken,
                     hold_macro_broken: hold_broken,
-                    double_click: true,
+                    ..KeyActionSupport::EVERY
+                },
+                // What its maker's page offers, and nothing else: a macro
+                // plays once, so many times or while its key is held, and
+                // how it carries a mouse button nobody has seen.
+                Protocol::SparkLink => KeyActionSupport {
+                    double_click: false,
+                    toggle_macro: false,
+                    mouse_in_macros: false,
+                    high_f_keys: false,
+                    media: Some(&kb_protocol::spark::keymap::MEDIA),
+                    ..KeyActionSupport::EVERY
+                },
+                // Another key, one of the maker's media keys, or a macro of
+                // keys that plays once or so many times.
+                Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => KeyActionSupport {
+                    disabled: false,
+                    hold_macro: false,
+                    hold_macro_broken: false,
+                    double_click: false,
+                    toggle_macro: false,
+                    mouse_in_macros: false,
+                    high_f_keys: false,
+                    media: Some(&crate::shinetek::MEDIA_KEYS),
                 },
                 // "Disabled" is only inferred (`02 00 00 00`), "while held"
                 // is not among the AA macro modes, and a double click is
                 // not documented: hidden until the beta shows otherwise.
-                Protocol::AjazzAa | Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink => {
-                    KeyActionSupport {
-                        disabled: false,
-                        hold_macro: false,
-                        hold_macro_broken: false,
-                        double_click: false,
-                    }
-                }
+                Protocol::AjazzAa => KeyActionSupport {
+                    disabled: false,
+                    hold_macro: false,
+                    double_click: false,
+                    ..KeyActionSupport::EVERY
+                },
             },
+        }
+    }
+
+    /// The numbers of effects that are a keyboard's own
+    /// (`crate::dto::OwnEffect::mode`): SparkLink's and Shinetek's.
+    pub const fn is_own_effect(mode: u8) -> bool {
+        crate::spark::pages::is_own_effect(mode) || crate::shinetek::is_own_effect(mode)
+    }
+
+    /// `s`, one of those, as its keyboards have it: what the effect doesn't
+    /// use is set to one value. `None` when none of them takes it.
+    pub fn own_effect(s: &EffectSettings) -> Option<EffectSettings> {
+        if crate::spark::pages::is_own_effect(s.mode) {
+            crate::spark::pages::as_taken(s)
+        } else {
+            crate::shinetek::as_taken(s)
+        }
+    }
+
+    /// The lights of a keyboard whose effects are its own, as far as its
+    /// model tells them: before it is open, and without asking it.
+    pub fn own_lights(protocol: Protocol, usb: (u16, u16)) -> Option<OwnLights> {
+        match protocol {
+            Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => crate::shinetek::own_lights(usb),
+            // None of its own, or the open keyboard tells them.
+            Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::SparkLink => None,
         }
     }
 
@@ -1008,6 +1351,7 @@ mod tests {
         use kb_transport::{hid::stalled_write, TransportError};
         assert!(Error::Aa(AaError::Transport(stalled_write())).is_stalled());
         assert!(Error::St(StError::Transport(stalled_write())).is_stalled());
+        assert!(Error::Spark(SparkError::Transport(stalled_write())).is_stalled());
         assert!(!Error::Aa(AaError::Transport(TransportError::Refused("x"))).is_stalled());
         assert!(!Error::St(StError::NoAnswer).is_stalled());
         // Its screen's channel: the keyboard itself still answers.
@@ -1130,11 +1474,11 @@ mod tests {
 
         let map = LayerMap::from([(33, KeyAction::key(0x04)), (34, KeyAction::Consumer(0xE9))]);
         let (a, b) =
-            both(|d| d.apply_keymap(Layer::Fn, &map, &mut LayerMap::new()), |s| s.apply_keymap(Layer::Fn, map.clone()));
+            both(|d| d.apply_keymap(Layer::Fn, &map, &mut Held::default()), |s| s.apply_keymap(Layer::Fn, map.clone()));
         assert_eq!(a, b, "keymap");
 
         let slots = vec![vec![MacroStep::new(StepKind::KeyDown, 4, 20), MacroStep::new(StepKind::KeyUp, 4, 20)]];
-        let (a, b) = both(|d| d.write_macros(&slots), |s| s.write_macros(&slots));
+        let (a, b) = both(|d| d.write_macros(&slots, &Held::default()), |s| s.write_macros(&slots));
         assert_eq!(a, b, "macros");
 
         let t = ClockTime { year: 2026, month: 11, day: 23, hour: 21, minute: 5, second: 0, weekday: 1 };
@@ -1310,9 +1654,9 @@ mod tests {
     /// (device.rs `sync_aa_records`): another family that said the same would
     /// have its saves recorded nowhere.
     #[test]
-    fn keys_are_read_back_into_the_record_in_one_family() {
+    fn keys_are_read_back_into_the_record_where_the_driver_tells_them() {
         let read: Vec<Protocol> = Protocol::ALL.into_iter().filter(|p| p.facts().keys_read_back).collect();
-        assert_eq!(read, [Protocol::AjazzAa]);
+        assert_eq!(read, [Protocol::AjazzAa, Protocol::SparkLink]);
     }
 
     #[test]

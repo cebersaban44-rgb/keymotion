@@ -22,6 +22,7 @@ import { ModeSwitch } from "../components/ModeSwitch";
 import { GuideEntry } from "../components/TestGuide";
 import { writeBlock } from "../lib/aa";
 import { guideOffered, isFamily } from "../lib/aaGuideRules";
+import { differencesOf } from "../lib/differences";
 import { isAk980 } from "../lib/panel";
 import { CONNECTIONS, connectionRows, type RowCell } from "../lib/features";
 import { connectionKey, modelTitle, percent, useAgo, useT, type MessageKey } from "../lib/i18n";
@@ -41,6 +42,7 @@ export function connectionSummary(kb: KeyboardInfo): MessageKey {
   if (kb.stalled) return "conn.summary.stalled";
   if (kb.connection === "usb") {
     if (isFamily(kb.modelId)) return "conn.summary.family";
+    if (!kb.facts.writable) return "err.noWriter";
     return kb.trial?.standing === "untested" ? "conn.summary.untried" : "conn.summary.usb";
   }
   if (kb.connection === "bluetooth") return "conn.summary.bluetooth";
@@ -106,6 +108,29 @@ function PickedByUser({ kb }: { kb: KeyboardInfo }) {
   );
 }
 
+/** What this kind of keyboard does otherwise, and why, in one place. */
+function Differences({ kb }: { kb: KeyboardInfo }) {
+  const t = useT();
+  const list = differencesOf(kb);
+  if (!list.length) return null;
+  return (
+    <section className="card flex flex-col gap-3 p-5" data-differences>
+      <div>
+        <h2 className="text-[14px] font-semibold">{t("diff.title")}</h2>
+        <p className="text-[13px] text-ink-2">{t("diff.desc")}</p>
+      </div>
+      <dl className="flex flex-col divide-y divide-line">
+        {list.map((d) => (
+          <div key={d.body} className="grid gap-x-6 gap-y-1 py-3 text-[13px] sm:grid-cols-[220px_minmax(0,1fr)]">
+            <dt className="font-medium">{t(d.title)}</dt>
+            <dd className="max-w-[72ch] text-ink-2">{t(d.body)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 export function Connection({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const ago = useAgo();
@@ -120,9 +145,12 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
   const rows: { label: MessageKey; cell: (c: Conn) => Cell }[] = [
     { label: kb.hasKnob ? "conn.row.typing" : "conn.row.typing.noKnob", cell: () => "yes" },
     ...connectionRows(kb.modes).map((r) => ({
-      label: ROW_LABEL[r.row],
-      // A keyboard that reports its battery on the cable ("AA") offers it there.
-      cell: (c: Conn): Cell => (r.row === "battery" && featuresOf(c).includes("battery") ? "yes" : r.cell(c)),
+      label: r.row === "live" && !kb.facts.briefLights ? "conn.row.live.few" : ROW_LABEL[r.row],
+      cell: (c: Conn): Cell => {
+        // A keyboard that reports its battery on the cable ("AA") offers it there.
+        if (r.row === "battery" && featuresOf(c).includes("battery")) return "yes";
+        return r.row === "live" && !kb.facts.liveLights ? "no" : r.cell(c);
+      },
     })),
   ];
   // Settings that can be changed over the receiver too (the registry).
@@ -251,11 +279,13 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
           </tbody>
         </table>
         <div className="flex flex-col gap-1 text-[12px] text-ink-3">
-          <p>{t("conn.note.live")}</p>
+          {kb.facts.briefLights && <p>{t("conn.note.live")}</p>}
           {rows.some((r) => columns.some((c) => r.cell(c) === "saved")) && <p>{t("conn.note.saved")}</p>}
           <p>{t(radioWrites ? "conn.note.modes.radio" : "conn.note.modes")}</p>
         </div>
       </section>
+
+      <Differences kb={kb} />
 
       {(kb.features.includes("clock") || featuresOf("usb").includes("clock")) && (
         <ClockCard

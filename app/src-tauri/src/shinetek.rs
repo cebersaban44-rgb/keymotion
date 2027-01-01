@@ -16,6 +16,10 @@
 //!   Nothing of that goes out by itself: [`StDriver::next_due`] says that
 //!   there is something, and the actor decides when (device.rs
 //!   `may_put_back`).
+//! * **A macro** belongs to the key it is on: the keyboard has no list of
+//!   them. The app's macros go onto every key that plays them, and onto those
+//!   again when one changes ([`StDriver::write_macros`]). The guide's is put on
+//!   Page Down, and what that key did before takes it off.
 //! * **Keys** are written one by one, only those that change. None can be
 //!   read: one whose write may not have arrived is written again next time.
 //!
@@ -28,17 +32,20 @@
 //! that a profile made on another keyboard never starts one of them, nor
 //! the other way round.
 
-use crate::driver::{Error, Result};
-use crate::dto::{parse_hex, DeviceReport, EffectRequest, ReportedScreen};
+use crate::driver::{Error, Held, OwnLights, Result};
+use crate::dto::{parse_hex, ColorRow, DeviceReport, EffectRequest, OwnColors, OwnEffect, ReportedScreen};
 use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps, Unread};
 use crate::settings;
 use kb_core::keymap::LayerMap;
-use kb_core::shinetek::{Board, CodecError, Dialect, Journal, Keyboard, LeftOpen, Light, Link, Shown, StError};
+use kb_core::shinetek::{
+    Board, CodecError, Dialect, Journal, Keyboard, LeftOpen, Light, Link, MacroKey, Shown, StError,
+};
 use kb_devices::Protocol;
 use kb_features::UnlockStep;
-use kb_protocol::shinetek::light::{MAX_STEP, PALETTE, RAINBOW};
-use kb_protocol::shinetek::{keys, paint, FN_KEY};
-use kb_protocol::sonix::keymap::{KeyAction, Layer};
+use kb_protocol::shinetek::light::{Colors, EffectSpec, GRADIENTS, MAX_STEP, PALETTE, RAINBOW};
+use kb_protocol::shinetek::{keys, macros, paint, FN_KEY};
+use kb_protocol::sonix::keymap::{KeyAction, Layer, MacroPlay};
+use kb_protocol::sonix::macros::{MacroStep, StepKind};
 use kb_protocol::sonix::{scale_to_level, EffectSettings, Rgb, MAX_LEVEL};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -63,6 +70,8 @@ const LIVE_RESTS: &str = "live lights rest on this keyboard for now";
 const NO_LIVE: &str = "this keyboard has no live lights";
 const OTHER_COLOR: &str = "this keyboard's effects have eight fixed colors, and this is none of them";
 const OTHER_KEY: &str = "on this keyboard a key can become another key or a media key, nothing else";
+const MACRO_PLAYS: &str = "on this keyboard a macro plays once or so many times, nothing else";
+const MACRO_KEYS: &str = "on this keyboard a macro presses keys only, no mouse buttons";
 const BASE_ONLY: &str = "on this keyboard only the keys without Fn can be changed";
 
 /// After a stream that failed, no new one is opened before this.
@@ -81,6 +90,8 @@ const QWE: [u8; 3] = [0x14, 0x1A, 0x08];
 const ESC: u8 = 0x29;
 const PAGE_DOWN: u8 = 0x4E;
 const PAUSE: u8 = 0x48;
+/// What the guide's macro types (`KindGuide.tsx` waits for it).
+const WORD: &str = "keymotion";
 
 /// The guide's steady light after the effect `old`: 7 on the boards with
 /// colours, which then tell the two apart, and 1 on the AK820. It has none,
@@ -124,18 +135,53 @@ impl NotedLight {
     }
 }
 
-/// A key that acts as another for the guide's sake.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The media keys a key can become, as the pages know them.
+pub const MEDIA_KEYS: [u16; MEDIA.len()] = {
+    let mut usages = [0; MEDIA.len()];
+    let mut i = 0;
+    while i < usages.len() {
+        usages[i] = MEDIA[i].0;
+        i += 1;
+    }
+    usages
+};
+
+/// What a key does, as it is written onto it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Does {
+    /// It is the key with this code: another one, or itself.
+    Acts(u8),
+    /// It plays a macro: each step's key, whether that goes down, and the
+    /// wait after it in milliseconds.
+    Plays { times: u8, steps: Vec<(u8, bool, u32)> },
+}
+
+impl Does {
+    /// The way of writing it takes.
+    fn way(&self) -> UnlockStep {
+        match self {
+            Self::Acts(_) => UnlockStep::Keymap,
+            Self::Plays { .. } => UnlockStep::Macros,
+        }
+    }
+}
+
+/// A key that acts as another, or plays a macro, for the guide's sake.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct TriedKey {
     key: u8,
-    /// What it goes back to: its own code, or what the app had it do.
-    back: u8,
+    /// What it goes back to: itself, or what the app had it do.
+    back: Does,
+    /// It plays the guide's macro until then.
+    #[serde(default)]
+    plays: bool,
 }
 
 /// What the guide has put back, for an owner who doesn't see it: the same can
 /// be sent once more until the guide ends, something is saved or a light is
 /// chosen on the keyboard.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 struct Again {
     light: bool,
     key: Option<TriedKey>,
@@ -154,14 +200,28 @@ struct Notes {
     /// Something else shows now, of the guide's or of a live stream's:
     /// [`Self::light`] has to come back, with [`Self::painted`] over it.
     trying_light: bool,
+    /// The guide's lights since then. The keyboard may say them back at any
+    /// time, to a later connection too: none of them is its owner's choice.
+    tried: Vec<NotedLight>,
     tried_key: Option<TriedKey>,
     /// Keys (by their codes) whose last write may not have arrived.
     unsure_keys: BTreeSet<u8>,
+    /// Keys a save with macros is at, and what the app's record says they do.
+    /// A macro goes out in three parts: cut off in between, half of one could
+    /// leave a key pressed. So the record's goes back onto all of them, as if
+    /// the save had never begun.
+    keys_back: Vec<(u8, Does)>,
 }
 
 impl Notes {
     fn has_to_be_put_back(&self) -> bool {
-        self.trying_light || self.tried_key.is_some()
+        self.trying_light || self.tried_key.is_some() || !self.keys_back.is_empty()
+    }
+
+    /// The light from before shows again, or another that its owner chose.
+    fn nothing_tried(&mut self) {
+        self.trying_light = false;
+        self.tried.clear();
     }
 }
 
@@ -212,20 +272,61 @@ fn light_of(board: Board, s: &EffectSettings) -> Result<Light> {
     // Whether it has colours at all is the board's to say.
     let light = wanted.fitted(board).map_err(StError::from)?;
     let colors = board.effects().iter().find(|e| e.effect == effect).map(|e| e.colors);
-    if s.rainbow || colors == Some(kb_core::shinetek::Colors::None) {
+    if s.rainbow || colors == Some(Colors::None) {
         return Ok(light);
     }
     let color = PALETTE.iter().position(|c| *c == s.color).ok_or_else(|| Error::Refused(OTHER_COLOR.into()))?;
     Ok(Light { color: color as u8, ..light })
 }
 
+/// The app's numbers of these boards' effects.
+pub const fn is_own_effect(mode: u8) -> bool {
+    matches!(mode, 201..=240)
+}
+
+/// `s` as one of the boards takes it, a knob the effect lacks left out.
+pub fn as_taken(s: &EffectSettings) -> Option<EffectSettings> {
+    Board::ALL.into_iter().find_map(|board| Some(settings_of(board, light_of(board, s).ok()?)))
+}
+
+/// What the pages offer for the lights of the board with these USB ids: its
+/// maker's effects and the knobs each of them has. The eighth colour and the
+/// eighth fade are [`RAINBOW`]; the board with lights of one colour has none.
+pub fn own_lights((vid, pid): (u16, u16)) -> Option<OwnLights> {
+    let board = Board::from_usb(vid, pid)?;
+    let effect = |e: &EffectSpec| OwnEffect {
+        mode: effects_from(board) + e.effect,
+        name: None,
+        speed: e.speed,
+        direction: e.direction,
+        colors: match e.colors {
+            Colors::None => OwnColors::None,
+            Colors::Palette => OwnColors::Row,
+            Colors::Gradients => OwnColors::Fades,
+        },
+    };
+    let (colors, fades) = (PALETTE.map(hex).to_vec(), GRADIENTS.map(|ends| ends.map(hex)).to_vec());
+    Some(OwnLights {
+        effects: board.effects().iter().map(effect).collect(),
+        colors: (board.dialect() == Dialect::Ff02).then_some(ColorRow { colors, fades, change: false }),
+        tells: kb_core::shinetek::tells_its_light(board),
+    })
+}
+
+fn hex([r, g, b]: Rgb) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
 /// `light` as the pages know it. A light without a colour of its own (the
 /// rainbow, an effect that has none) says white.
 fn request_of(board: Board, light: Light) -> EffectRequest {
-    let [r, g, b] = PALETTE.get(usize::from(light.color)).copied().unwrap_or([255; 3]);
-    EffectRequest {
+    settings_of(board, light).into()
+}
+
+fn settings_of(board: Board, light: Light) -> EffectSettings {
+    EffectSettings {
         mode: effects_from(board) + light.effect,
-        color: format!("#{r:02x}{g:02x}{b:02x}"),
+        color: PALETTE.get(usize::from(light.color)).copied().unwrap_or([255; 3]),
         rainbow: light.color == RAINBOW,
         brightness: light.brightness,
         speed: light.speed,
@@ -255,6 +356,47 @@ const MEDIA: [(u16, u8); 18] = [
     (0x0194, 0xF9),
 ];
 
+/// `word` (small letters) as the keys of an English keyboard type it.
+fn typed(word: &str) -> Vec<MacroKey> {
+    let press = |c: u8| [true, false].map(|down| MacroKey { key: 0x04 + (c - b'a'), down, wait_ms: 20 });
+    word.bytes().flat_map(press).collect()
+}
+
+/// What `action` is on the key `own` of `board`, with the app's `macros` by
+/// their slots: the keyboard has none, a macro goes onto each key that plays
+/// it. Until a slot has steps, its keys are themselves.
+fn does_of(board: Board, own: u8, action: KeyAction, macros: &[Vec<MacroStep>]) -> Result<Does> {
+    let KeyAction::Macro { slot, play } = action else {
+        return code_of(own, action).map(Does::Acts);
+    };
+    let times = match play {
+        MacroPlay::Once => 1,
+        MacroPlay::Times(n) => n,
+        MacroPlay::Toggle | MacroPlay::WhileHeld => return Err(Error::Refused(MACRO_PLAYS.into())),
+    };
+    let steps = macros.get(usize::from(slot)).map(Vec::as_slice).unwrap_or_default();
+    if steps.is_empty() {
+        return Ok(Does::Acts(own));
+    }
+    plays(board, own, times, steps)
+}
+
+/// The macro of `steps` on the key `own`, if `board` can play it.
+fn plays(board: Board, own: u8, times: u8, steps: &[MacroStep]) -> Result<Does> {
+    let step = |s: &MacroStep| match s.kind {
+        StepKind::KeyDown => Ok((s.code, true, s.delay_ms.into())),
+        StepKind::KeyUp => Ok((s.code, false, s.delay_ms.into())),
+        StepKind::MouseDown | StepKind::MouseUp => Err(Error::Refused(MACRO_KEYS.into())),
+    };
+    let steps = steps.iter().map(step).collect::<Result<Vec<_>>>()?;
+    macros::assign(board, own, times, &macro_keys(&steps)).map_err(StError::from)?;
+    Ok(Does::Plays { times, steps })
+}
+
+fn macro_keys(steps: &[(u8, bool, u32)]) -> Vec<MacroKey> {
+    steps.iter().map(|&(key, down, wait_ms)| MacroKey { key, down, wait_ms }).collect()
+}
+
 /// The code that makes the key `own` do `action`.
 fn code_of(own: u8, action: KeyAction) -> Result<u8> {
     let code = match action {
@@ -279,19 +421,18 @@ pub struct StDriver {
     /// The notes' folder and file.
     file: Option<(PathBuf, String)>,
     notes: Notes,
-    /// What this side had it show last: anything else it says it shows is
-    /// its owner's choice.
-    ours: Option<Shown>,
+    /// The light its owner chose on the keyboard, until this side has it show
+    /// another.
+    picked: Option<Light>,
+    /// One was chosen there and the guide hasn't been told: it may be what
+    /// [`Steps::listen`] waits for.
+    untold: bool,
     /// The light was changed on the keyboard during this stream: nothing
     /// goes over it until the next one.
     yields: bool,
     no_live_before: Option<Instant>,
     no_tidy_before: Option<Instant>,
     again: Again,
-    /// What has to go back waits for the actor, and what the keyboard had
-    /// said until then is heard: a light it speaks of now is its owner's
-    /// choice, and no echo of the one that was tried.
-    waits: bool,
     /// What is to be put back was left by an earlier connection: that comes
     /// before anything else.
     from_before: bool,
@@ -302,7 +443,7 @@ impl StDriver {
     /// Nothing is sent here; what an earlier connection left behind is put
     /// back when the actor comes to it ([`Self::next_due`]), or before the
     /// first step of the guide's.
-    pub fn new(kb: Keyboard, protocol: Protocol, notes_id: &str, data_dir: Option<&Path>) -> Self {
+    pub fn new(mut kb: Keyboard, protocol: Protocol, notes_id: &str, data_dir: Option<&Path>) -> Self {
         let file = data_dir.map(|d| (d.join(FOLDER), files(notes_id).0));
         let mut notes: Notes =
             file.as_ref().and_then(|(dir, file)| settings::load(dir, file, VERSION)).unwrap_or_default();
@@ -310,18 +451,21 @@ impl StDriver {
             // Not one packet of them went out.
             notes.painting = None;
         }
+        for light in &notes.tried {
+            kb.expect(light.light());
+        }
         Self {
             from_before: kb.left_open().is_some() || notes.has_to_be_put_back(),
             kb,
             protocol,
             file,
             notes,
-            ours: None,
+            picked: None,
+            untold: false,
             yields: false,
             no_live_before: None,
             no_tidy_before: None,
             again: Again::default(),
-            waits: true,
             was_reset: false,
         }
     }
@@ -368,56 +512,79 @@ impl StDriver {
         Ok(())
     }
 
-    /// Take in what came back from `kb`, and what the keyboard said besides.
+    /// Take in what came back from `kb`, and what its owner chose on the
+    /// keyboard meanwhile.
     fn check<T>(&mut self, r: std::result::Result<T, StError>) -> Result<T> {
         if matches!(r, Err(StError::Reset)) {
             tracing::info!("the keyboard was reset to its factory state; what was known about it is forgotten");
             self.note_done(|n| *n = Notes::default());
-            self.ours = None;
+            self.picked = None;
             self.again = Again::default();
             self.was_reset = true;
             return Ok(r?);
         }
-        let shown = self.kb.shown();
-        if shown != self.ours {
-            let before = std::mem::replace(&mut self.ours, shown);
-            let painted = self.notes.painted.is_some();
-            let echo = self.notes.trying_light && !self.waits;
-            let set = match before {
-                Some(Shown::Effect(light)) => Some(light.effect),
-                Some(Shown::Painted | Shown::Live | Shown::Unknown(_)) | None => None,
-            };
-            match shown {
-                // What is only tried now, said back in the keyboard's words.
-                Some(Shown::Effect(light)) if echo && set == Some(light.effect) => {}
-                Some(Shown::Effect(light)) => self.chosen(Some(NotedLight::new(light, true))),
-                // A light nobody here could set again, its own painted keys
-                // included when they aren't ours. It may be what is tried
-                // now: the one to go back to is never forgotten over that.
-                Some(Shown::Unknown(_)) if !echo => self.chosen(None),
-                Some(Shown::Painted) if !echo && !painted => self.chosen(None),
-                Some(Shown::Unknown(_) | Shown::Painted | Shown::Live) | None => {}
-            }
+        for light in self.kb.take_heard() {
+            self.hears(light);
+        }
+        if matches!(r, Err(StError::LiveEnded)) {
+            // Whatever heard it: a frame, or a question in between.
+            self.yields = true;
         }
         Ok(r?)
     }
 
-    /// `light` is the one the keyboard has from now on.
-    fn chosen(&mut self, light: Option<NotedLight>) {
+    /// The keyboard says that its light was changed, to `light`. That one
+    /// then stays. Painted keys or something unknown never get here: a light
+    /// that could be set again is not given up for one that couldn't.
+    fn hears(&mut self, light: Light) {
+        if self.notes.trying_light || self.kb.left_open().is_some() {
+            let old = self.notes.light.map(NotedLight::light);
+            let alike = |a: Light| (a.effect, a.color) == (light.effect, light.color);
+            // The guide's light, made brighter or faster on the keyboard, or
+            // said back in other words. Where only that tells it from the old
+            // one, somebody did choose it.
+            let tried = self.notes.tried.iter().any(|t| alike(t.light())) && !old.is_some_and(alike);
+            if tried || old == Some(light) {
+                return;
+            }
+        }
+        self.picked = Some(light);
+        self.untold = true;
+        self.chosen(light);
+    }
+
+    /// `light` is the one the keyboard has from now on. Colours on their way
+    /// into it ([`Notes::painting`]) have an end of their own
+    /// ([`Self::close_left`]).
+    fn chosen(&mut self, light: Light) {
         self.again.light = false;
         self.note_done(|n| {
-            n.light = light;
+            n.light = Some(NotedLight::new(light, true));
             n.painted = None;
-            n.painting = None;
-            n.trying_light = false;
+            n.nothing_tried();
         });
     }
 
-    /// [`Self::check`] after something this side has it show.
-    fn check_ours<T>(&mut self, r: std::result::Result<T, StError>) -> Result<T> {
-        self.ours = self.kb.shown();
-        self.waits = false;
-        self.check(r)
+    /// Have `send` change the light, but not over one its owner chose on the
+    /// keyboard meanwhile: `false`, nothing went out, and that one is noted.
+    fn unless_chosen(&mut self, send: impl Fn(&mut Keyboard) -> std::result::Result<(), StError>) -> Result<bool> {
+        let before = self.picked.take();
+        // What it says can also be news of no choice ([`Self::hears`]).
+        for _ in 0..3 {
+            let r = send(&mut self.kb);
+            let news = matches!(r, Err(StError::Chosen));
+            let r = self.check(r);
+            if self.picked.is_some() {
+                return Ok(false);
+            }
+            if !news {
+                if r.is_err() {
+                    self.picked = before;
+                }
+                return r.map(|()| true);
+            }
+        }
+        Err(Error::NotNow)
     }
 
     /// Whether the keyboard was reset to its factory state since the last
@@ -426,28 +593,33 @@ impl StDriver {
         std::mem::take(&mut self.was_reset)
     }
 
-    fn set(&mut self, light: Light) -> Result<()> {
-        let r = self.kb.set_light(light);
-        self.check_ours(r)
+    /// [`Self::unless_chosen`]: an effect.
+    fn set(&mut self, light: Light) -> Result<bool> {
+        self.unless_chosen(|kb| kb.set_light_unless_chosen(light))
     }
 
-    fn paint(&mut self, colors: &[(u8, Rgb)]) -> Result<()> {
-        let r = self.kb.paint(colors);
-        self.check_ours(r)
+    /// [`Self::unless_chosen`]: painted keys.
+    fn paint(&mut self, colors: &[(u8, Rgb)]) -> Result<bool> {
+        self.unless_chosen(|kb| kb.paint_unless_chosen(colors))
     }
 
     /// The light from before, with the painted keys over it where there were
-    /// any.
-    fn bring_back(&mut self) -> Result<()> {
+    /// any. `false`: its owner has chosen another, and that one stays.
+    fn bring_back(&mut self) -> Result<bool> {
+        let light = self.notes.light.map(NotedLight::light);
         // It may show already: the live mode ends with it.
-        if let Some(light) = self.notes.light.map(NotedLight::light).filter(|l| self.ours != Some(Shown::Effect(*l))) {
-            self.set(light)?;
+        if let Some(light) = light.filter(|l| self.kb.last_set() != Some(Shown::Effect(*l))) {
+            if !self.set(light)? {
+                return Ok(false);
+            }
         }
         if let Some(painted) = self.notes.painted.clone() {
-            self.paint(&painted)?;
+            if !self.paint(&painted)? {
+                return Ok(false);
+            }
         }
-        self.note_done(|n| n.trying_light = false);
-        Ok(())
+        self.note_done(Notes::nothing_tried);
+        Ok(true)
     }
 
     /// What has to be put back, by the steps that changed it, while no stream
@@ -463,10 +635,33 @@ impl StDriver {
                 left.push(UnlockStep::PerKey);
             }
         }
-        if self.notes.tried_key.is_some() {
-            left.push(UnlockStep::Keymap);
+        let tried = self.notes.tried_key.iter().map(|t| &t.back);
+        for does in tried.chain(self.notes.keys_back.iter().map(|(_, does)| does)) {
+            if !left.contains(&does.way()) {
+                left.push(does.way());
+            }
         }
         left
+    }
+
+    /// [`Self::left`] of the guide's and of live lights, by what was changed
+    /// and not by what the way back is written with: the guide's macro goes
+    /// again as a key does. A save that broke off was said when it did.
+    pub fn changed(&self) -> Vec<UnlockStep> {
+        let lights = self.left().into_iter().filter(|s| matches!(s, UnlockStep::Effect | UnlockStep::PerKey));
+        let key = |t: &TriedKey| if t.plays { UnlockStep::Macros } else { UnlockStep::Keymap };
+        lights.chain(self.notes.tried_key.iter().filter(|_| !self.kb.is_live()).map(key)).collect()
+    }
+
+    /// The way of writing that gives Page Down back after the guide's key or
+    /// macro step.
+    pub fn page_down_goes_by(&self, held: &Held) -> UnlockStep {
+        self.does_now(PAGE_DOWN, held).map_or(UnlockStep::Keymap, |does| does.way())
+    }
+
+    /// Painted keys come back with the light.
+    pub fn paints_again(&self) -> bool {
+        self.notes.painted.is_some()
     }
 
     /// The live mode is open on the keyboard now.
@@ -474,36 +669,48 @@ impl StDriver {
         self.kb.is_live()
     }
 
-    /// What has to be put back waits: hear what its owner chooses on the
-    /// keyboard meanwhile. Nothing is sent.
+    /// Worth hearing now and then ([`Self::hear`]). Every frame of a live
+    /// light does that anyway.
+    pub fn speaks(&self) -> bool {
+        self.tells_its_light() && !self.kb.is_live()
+    }
+
+    /// Hear what its owner chose on the keyboard meanwhile. Nothing is sent.
+    /// Often enough, so that a light is known for a choice that was sent from
+    /// here long ago: what was sent is forgotten only when all that waited has
+    /// been read (`kb_core::shinetek::ECHO`).
     pub fn hear(&mut self) -> Result<()> {
         let r = self.kb.hear();
-        self.check(r)?;
-        self.waits = true;
-        Ok(())
+        self.check(r)
     }
 
     /// Close what an earlier connection left open: any effect does.
     fn close_left(&mut self) -> Result<()> {
-        let Some(open) = self.kb.left_open() else { return Ok(()) };
-        let light = match (self.ours, open) {
-            // Nothing was set on this connection yet: its owner chose that
-            // one meanwhile, and it stays.
-            (Some(Shown::Effect(light)), _) => light,
-            // The light the live mode was opened with is the surer one.
-            (_, LeftOpen::Live(light)) => light,
-            (_, LeftOpen::Painting) => {
-                // Half a table of colours: a save's are painted again, the
-                // guide's are over.
-                self.note(|n| {
-                    n.painted = n.painting.take().or(n.painted.take());
-                    n.trying_light = true;
-                })?;
-                self.notes.light.map_or(Light::FACTORY, NotedLight::light)
+        while let Some(open) = self.kb.left_open() {
+            let picked = self.picked;
+            let light = match (picked, open) {
+                // Its owner chose that one meanwhile, and it stays.
+                (Some(light), _) => light,
+                // The light the live mode was opened with is the surer one.
+                (None, LeftOpen::Live(light)) => light,
+                (None, LeftOpen::Painting) => {
+                    // Half a table of colours: a save's are painted again,
+                    // the guide's are over.
+                    self.note(|n| {
+                        n.painted = n.painting.take().or(n.painted.take());
+                        n.trying_light = true;
+                    })?;
+                    self.notes.light.map_or(Light::FACTORY, NotedLight::light)
+                }
+            };
+            // Else another was chosen right now: that one then.
+            if self.set(light)? {
+                if picked.is_some() {
+                    self.note_done(|n| n.painting = None);
+                }
+                tracing::info!(?open, "a light left open by an earlier connection is closed");
             }
-        };
-        self.set(light)?;
-        tracing::info!(?open, "a light left open by an earlier connection is closed");
+        }
         Ok(())
     }
 
@@ -519,10 +726,15 @@ impl StDriver {
         if self.notes.trying_light {
             self.bring_back()?;
         }
-        if let Some(t) = self.notes.tried_key {
-            let r = self.kb.assign_key(t.key, t.back);
-            self.check(r)?;
+        if let Some(t) = self.notes.tried_key.clone() {
+            self.write_key(t.key, &t.back)?;
             self.note_done(|n| n.tried_key = None);
+        }
+        while let Some((key, does)) = self.notes.keys_back.first().cloned() {
+            self.write_key(key, &does)?;
+            self.note_done(|n| {
+                n.keys_back.remove(0);
+            });
         }
         self.from_before = false;
         Ok(())
@@ -540,12 +752,25 @@ impl StDriver {
         r
     }
 
+    /// The light it shows, on the board that tells it: one chosen with its
+    /// own keys too. `None` while single keys are painted, or the guide shows
+    /// one of its own.
+    pub fn effect_now(&self) -> Option<EffectSettings> {
+        let light = self.notes.light.filter(|l| l.exact && self.tells_its_light())?;
+        let other = self.notes.painted.is_some() || self.notes.painting.is_some() || self.notes.trying_light;
+        (!other).then(|| settings_of(self.kb.board(), light.light()))
+    }
+
     pub fn apply_effect(&mut self, s: &EffectSettings) -> Result<()> {
         let light = light_of(self.kb.board(), s)?;
-        self.set(light)?;
+        // What is saved here goes over everything.
+        let r = self.kb.set_light(light);
+        self.check(r)?;
+        self.picked = None;
         self.no_live_before = None;
         // A key that is still to be put back has its own turn.
-        self.chosen(Some(NotedLight::new(light, true)));
+        self.chosen(light);
+        self.note_done(|n| n.painting = None);
         Ok(())
     }
 
@@ -563,32 +788,95 @@ impl StDriver {
         // The old ones are lost with the first packet: cut off, these are
         // painted again by the next connection.
         self.note(|n| n.painting = Some(colors.clone()))?;
-        let painted = self.paint(&colors);
+        let r = self.kb.paint(&colors);
+        let painted = self.check(r);
         if matches!(&painted, Err(e) if !e.is_transport()) {
             // Not one packet of them went out.
             self.note_done(|n| n.painting = None);
         }
         painted?;
+        self.picked = None;
         self.note_done(|n| {
             n.painted = n.painting.take();
-            n.trying_light = false;
+            n.nothing_tried();
         });
         Ok(())
     }
 
+    fn write_key(&mut self, key: u8, does: &Does) -> Result<()> {
+        let r = match does {
+            Does::Acts(code) => self.kb.assign_key(key, *code),
+            Does::Plays { times, steps } => self.kb.assign_macro(key, *times, &macro_keys(steps)),
+        };
+        self.check(r)
+    }
+
+    /// What the app's record says `key` does.
+    fn does_now(&self, key: u8, held: &Held) -> Result<Does> {
+        let action = held.keys.get(&self.led_of(key)?).copied().unwrap_or(KeyAction::Default);
+        does_of(self.kb.board(), key, action, &held.macros)
+    }
+
     /// Make the base layer what `map` says. `held` is what the app's record
-    /// says it holds; only keys that differ are written, and `held` follows
-    /// key by key, also when it ends in an error. A reset to the factory
+    /// says it holds; only keys that differ are written, and its keys follow
+    /// one by one, also when it ends in an error. A reset to the factory
     /// state in between empties it.
-    pub fn apply_keymap(&mut self, layer: Layer, map: &LayerMap, held: &mut LayerMap) -> Result<()> {
+    pub fn apply_keymap(&mut self, layer: Layer, map: &LayerMap, held: &mut Held) -> Result<()> {
         let written = self.write_keys(layer, map, held);
         if self.was_reset {
-            held.clear();
+            *held = Held::default();
         }
         written
     }
 
-    fn write_keys(&mut self, layer: Layer, map: &LayerMap, held: &mut LayerMap) -> Result<()> {
+    /// The app's macros are `slots` from now on: the keys that play one that
+    /// changed get the new one, and are themselves again where it is gone.
+    /// All of it or nothing: a save that breaks off is taken back
+    /// ([`Notes::keys_back`]).
+    pub fn write_macros(&mut self, slots: &[Vec<MacroStep>], held: &Held) -> Result<()> {
+        self.has("macros")?;
+        let board = self.kb.board();
+        // Also those no key plays yet: they would fail later, on a key.
+        for steps in slots.iter().filter(|s| !s.is_empty()) {
+            plays(board, PAGE_DOWN, 1, steps)?;
+        }
+        let in_slot = |all: &[Vec<MacroStep>], slot: u8| all.get(usize::from(slot)).cloned().unwrap_or_default();
+        let mut changes = Vec::new();
+        for (led, key) in board.leds().filter(|&(_, key)| key != FN_KEY) {
+            let action = held.keys.get(&led).copied().unwrap_or(KeyAction::Default);
+            let KeyAction::Macro { slot, .. } = action else { continue };
+            if in_slot(slots, slot) != in_slot(&held.macros, slot) || self.notes.unsure_keys.contains(&key) {
+                let before = self.does_now(key, held).unwrap_or(Does::Acts(key));
+                changes.push((key, does_of(board, key, action, slots)?, before));
+            }
+        }
+        if changes.is_empty() {
+            return Ok(());
+        }
+        self.close_live()?;
+        self.tidy()?;
+        self.again = Again::default();
+        self.note(|n| {
+            n.unsure_keys.extend(changes.iter().map(|c| c.0));
+            n.keys_back = changes.iter().map(|(key, _, before)| (*key, before.clone())).collect();
+        })?;
+        for (sent, (key, does, _)) in changes.iter().enumerate() {
+            if let Err(e) = self.write_key(*key, does) {
+                // Refused before it went out: that key and the rest are as
+                // they were.
+                let gone = if e.is_transport() { changes.len() } else { sent };
+                self.note_done(|n| n.keys_back.truncate(gone));
+                return Err(e);
+            }
+        }
+        self.note_done(|n| {
+            n.keys_back.clear();
+            n.unsure_keys.retain(|k| !changes.iter().any(|c| c.0 == *k));
+        });
+        Ok(())
+    }
+
+    fn write_keys(&mut self, layer: Layer, map: &LayerMap, held: &mut Held) -> Result<()> {
         if layer != Layer::Base {
             return if map.is_empty() { Ok(()) } else { Err(Error::Refused(BASE_ONLY.into())) };
         }
@@ -601,9 +889,10 @@ impl StDriver {
         let mut changes = Vec::new();
         for (led, key) in board.leds().filter(|&(_, key)| key != FN_KEY) {
             let action = |m: &LayerMap| m.get(&led).copied().unwrap_or(KeyAction::Default);
-            let (new, old) = (action(map), action(held));
+            let (new, old) = (action(map), action(&held.keys));
             if new != old || self.notes.unsure_keys.contains(&key) {
-                changes.push((led, key, code_of(key, new)?, new));
+                let before = self.does_now(key, held).unwrap_or(Does::Acts(key));
+                changes.push((led, key, does_of(board, key, new, &held.macros)?, before, new));
             }
         }
         if changes.is_empty() {
@@ -615,16 +904,23 @@ impl StDriver {
         self.note(|n| n.unsure_keys.extend(changes.iter().map(|c| c.1)))?;
         let mut arrived = Vec::new();
         let mut result = Ok(());
-        for (led, key, code, new) in changes {
-            let r = self.kb.assign_key(key, code);
-            result = self.check(r);
+        for (led, key, does, before, new) in changes {
+            // One packet arrives or doesn't; a macro is three.
+            let parts = does.way() == UnlockStep::Macros;
+            if parts {
+                result = self.note(|n| n.keys_back = vec![(key, before)]);
+            }
+            result = result.and_then(|()| self.write_key(key, &does));
+            if parts && !matches!(&result, Err(e) if e.is_transport()) {
+                self.note_done(|n| n.keys_back.clear());
+            }
             if result.is_err() {
                 break;
             }
             arrived.push(key);
             match new {
-                KeyAction::Default => held.remove(&led),
-                _ => held.insert(led, new),
+                KeyAction::Default => held.keys.remove(&led),
+                _ => held.keys.insert(led, new),
             };
         }
         self.note_done(|n| n.unsure_keys.retain(|k| !arrived.contains(k)));
@@ -633,6 +929,12 @@ impl StDriver {
 
     pub fn live_starting(&mut self) {
         self.yields = false;
+    }
+
+    /// The rest after a stream that failed is over ([`LIVE_REST`]).
+    #[cfg(test)]
+    pub fn rested(&mut self) {
+        self.no_live_before = None;
     }
 
     /// A frame on the keys; the first one opens the live mode. LEDs this
@@ -652,6 +954,8 @@ impl StDriver {
         match &shown {
             Ok(()) => self.no_live_before = None,
             Err(Error::St(StError::LiveEnded | StError::Reset)) => self.yields = true,
+            // The next one goes back to the light that was just chosen.
+            Err(Error::Waits(_)) => {}
             Err(_) => self.no_live_before = Some(Instant::now() + LIVE_REST),
         }
         shown
@@ -661,17 +965,6 @@ impl StDriver {
     /// meanwhile ends it and stays: neither the light from before nor the keys
     /// painted over that come back.
     fn show_frame(&mut self, frame: &mut Vec<(u8, Rgb)>) -> Result<()> {
-        let shown = self.send_frame(frame);
-        if matches!(shown, Err(Error::St(StError::LiveEnded))) {
-            self.chosen(match self.kb.shown() {
-                Some(Shown::Effect(light)) => Some(NotedLight::new(light, true)),
-                Some(Shown::Painted | Shown::Live | Shown::Unknown(_)) | None => None,
-            });
-        }
-        shown
-    }
-
-    fn send_frame(&mut self, frame: &mut Vec<(u8, Rgb)>) -> Result<()> {
         let board = self.kb.board();
         if !self.kb.is_live() {
             let back = self.notes.light.ok_or_else(|| Error::Refused(NO_LIGHT_YET.into()))?;
@@ -680,21 +973,13 @@ impl StDriver {
             if self.notes.painted.is_some() {
                 self.note(|n| n.trying_light = true)?;
             }
-            let opened = self.kb.open_live(back.light());
-            self.check_live(opened)?;
+            if !self.unless_chosen(|kb| kb.open_live(back.light()))? {
+                return Err(Error::Waits(LIVE_RESTS));
+            }
         }
         frame.retain(|(led, _)| board.hid(*led).is_some());
         let r = self.kb.frame(frame);
-        self.check_live(r)
-    }
-
-    /// [`Self::check`] in the live mode, which `kb` closes itself on an
-    /// error, with the light from before.
-    fn check_live(&mut self, r: std::result::Result<(), StError>) -> Result<()> {
-        match r {
-            Err(StError::LiveEnded | StError::Reset) | Ok(()) => self.check(r),
-            Err(_) => self.check_ours(r),
-        }
+        self.check(r)
     }
 
     /// The live mode ends, with the light from before. Keys painted over
@@ -704,9 +989,15 @@ impl StDriver {
             return Ok(());
         }
         let r = self.kb.close_live();
-        self.check_ours(r)?;
+        let ended = matches!(r, Err(StError::LiveEnded));
+        let r = self.check(r);
+        if ended {
+            // Its owner chose a light just now.
+            return Ok(());
+        }
+        r?;
         if self.notes.painted.is_none() {
-            self.note_done(|n| n.trying_light = false);
+            self.note_done(Notes::nothing_tried);
         }
         Ok(())
     }
@@ -745,8 +1036,16 @@ impl StDriver {
 
     /// Have the guide's `light` shown instead of the one from before.
     fn try_light(&mut self, light: Light, change: LightChange) -> Result<GuideLight> {
-        self.note(|n| n.trying_light = true)?;
-        self.set(light)?;
+        let tried = NotedLight::new(light, true);
+        self.note(|n| {
+            n.trying_light = true;
+            if !n.tried.contains(&tried) {
+                n.tried.push(tried);
+            }
+        })?;
+        if !self.set(light)? {
+            return Err(Error::NotNow);
+        }
         Ok(GuideLight { effect: request_of(self.kb.board(), light), exact: true, change })
     }
 
@@ -780,6 +1079,13 @@ impl StDriver {
         unread
     }
 
+    /// Note down that Page Down is about to do something else, and what it
+    /// goes back to.
+    fn tries_page_down(&mut self, held: &Held, plays: bool) -> Result<()> {
+        let back = self.does_now(PAGE_DOWN, held)?;
+        self.note(|n| n.tried_key = Some(TriedKey { key: PAGE_DOWN, back, plays }))
+    }
+
     fn led_of(&self, key: u8) -> Result<u8> {
         let led = self.kb.board().leds().find(|&(_, k)| k == key).map(|(led, _)| led);
         led.ok_or_else(|| StError::Invalid(CodecError::Key(key)).into())
@@ -803,6 +1109,8 @@ impl Steps for StDriver {
                 (Some(self.check(r)?), None)
             }
         };
+        // The answer has the light.
+        self.untold = false;
         let firmware = firmware.map(kb_devices::firmware_text);
         let tells_light = self.tells_its_light().then_some(true);
         Ok(GuideAnswer {
@@ -832,11 +1140,11 @@ impl Steps for StDriver {
             // It would say the guide's light, or one made of it.
             return Err(Error::NotNow);
         }
-        let r = self.kb.listen(time);
-        Ok(match self.check(r)? {
-            Some(Shown::Effect(_)) => self.light(),
-            Some(Shown::Painted | Shown::Live | Shown::Unknown(_)) | None => None,
-        })
+        if !self.untold {
+            let r = self.kb.listen(time);
+            self.check(r)?;
+        }
+        Ok(if std::mem::take(&mut self.untold) { self.light() } else { None })
     }
 
     fn lights(&self) -> Vec<EffectRequest> {
@@ -869,7 +1177,7 @@ impl Steps for StDriver {
     fn dimmer(&mut self) -> Result<GuideLight> {
         self.look()?;
         // After another light of the guide's, that one.
-        let now = match self.ours {
+        let now = match self.kb.last_set() {
             Some(Shown::Effect(light)) if self.notes.trying_light => light,
             _ => self.noted()?,
         };
@@ -891,14 +1199,17 @@ impl Steps for StDriver {
     }
 
     fn back(&mut self) -> Result<GuideLight> {
+        let r = self.kb.hear();
+        self.check(r)?;
         // Only what the guide changed, or has put back already: a light that
         // was chosen since is not its own to replace.
         if !self.notes.trying_light && !self.again.light {
             return Err(Error::NotNow);
         }
         let light = self.noted()?;
-        self.set(light)?;
-        self.bring_back()?;
+        if !self.set(light)? || !self.bring_back()? {
+            return Err(Error::NotNow);
+        }
         self.again.light = true;
         self.light().ok_or(Error::NotNow)
     }
@@ -913,7 +1224,7 @@ impl Steps for StDriver {
         }
         match self.show_frame(&mut frame) {
             Ok(()) => Ok(true),
-            Err(Error::St(StError::LiveEnded)) => Ok(false),
+            Err(Error::St(StError::LiveEnded | StError::Unclear) | Error::Waits(_)) => Ok(false),
             Err(e) => Err(e),
         }
     }
@@ -922,21 +1233,26 @@ impl Steps for StDriver {
         self.close_live()
     }
 
+    fn shown_to_the_end(&mut self) {
+        self.again.light = self.notes.light.is_some();
+    }
+
     fn paint_esc(&mut self) -> Result<()> {
         self.has("colours of its own for each key")?;
         self.look()?;
         self.noted()?;
         let esc = self.led_of(ESC)?;
         self.note(|n| n.trying_light = true)?;
-        self.paint(&[(esc, ORANGE)])
+        if !self.paint(&[(esc, ORANGE)])? {
+            return Err(Error::NotNow);
+        }
+        Ok(())
     }
 
-    fn change_key(&mut self, held: &LayerMap) -> Result<()> {
+    fn change_key(&mut self, held: &Held) -> Result<()> {
         self.has("changing a single key")?;
         self.look()?;
-        let led = self.led_of(PAGE_DOWN)?;
-        let back = code_of(PAGE_DOWN, held.get(&led).copied().unwrap_or(KeyAction::Default))?;
-        self.note(|n| n.tried_key = Some(TriedKey { key: PAGE_DOWN, back }))?;
+        self.tries_page_down(held, false)?;
         let r = self.kb.assign_key(PAGE_DOWN, PAUSE);
         self.check(r)
     }
@@ -944,12 +1260,44 @@ impl Steps for StDriver {
     fn key_back(&mut self) -> Result<()> {
         // Without a change of the guide's its own code would go over what
         // its owner had set.
-        let tried = self.notes.tried_key.or(self.again.key).ok_or(Error::NotNow)?;
-        let r = self.kb.assign_key(tried.key, tried.back);
-        self.check(r)?;
+        let tried = self.notes.tried_key.clone().or_else(|| self.again.key.clone()).ok_or(Error::NotNow)?;
+        self.write_key(tried.key, &tried.back)?;
         self.note_done(|n| n.tried_key = None);
         self.again.key = Some(tried);
         Ok(())
+    }
+
+    fn put_macro(&mut self, held: &Held) -> Result<()> {
+        self.has("macros")?;
+        self.look()?;
+        self.tries_page_down(held, true)?;
+        let r = self.kb.assign_macro(PAGE_DOWN, 1, &typed(WORD));
+        self.check(r)
+    }
+
+    /// The key's own code takes the macro off it, as on AJAZZ's pages.
+    fn macro_back(&mut self) -> Result<()> {
+        // A key of the step before is no macro.
+        if !self.notes.tried_key.as_ref().or(self.again.key.as_ref()).is_some_and(|t| t.plays) {
+            return Err(Error::NotNow);
+        }
+        self.key_back()
+    }
+
+    fn key_anew(&mut self) -> Result<()> {
+        // Only after the plain way back.
+        let over = self.notes.tried_key.is_none();
+        let tried = self.again.key.clone().filter(|t| t.plays && over).ok_or(Error::NotNow)?;
+        let key = tried.key;
+        // Nobody can say what is on it now: the next save of keys writes it
+        // again, whatever the app's record says.
+        self.note(|n| {
+            n.unsure_keys.insert(key);
+            n.tried_key = Some(tried);
+        })?;
+        let r = self.kb.assign_key(key, PAUSE);
+        self.check(r)?;
+        self.key_back()
     }
 
     fn undo(&mut self) -> Result<()> {

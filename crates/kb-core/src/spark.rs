@@ -26,9 +26,12 @@
 //!   macros ([`macros`]).
 
 mod channel;
+pub mod drawing;
 pub mod keys;
 pub mod lights;
 pub mod macros;
+pub mod paint;
+pub mod restore;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
 pub mod snapshot;
@@ -41,7 +44,8 @@ pub use kb_protocol::spark::info::{DeviceInfo, Features, Kind, Version};
 pub use kb_protocol::spark::Read;
 pub use keys::Kept;
 pub use lights::{Light, Proof};
-pub use macros::NewMacro;
+pub use macros::{Halfway, Left, NewMacro, Over};
+pub use restore::Restored;
 pub use snapshot::{check, check_drawing, magnetic_changes, KeyRecord, Reason, SparkSnapshot};
 
 use kb_protocol::spark::global::{self, Area};
@@ -106,6 +110,10 @@ pub enum SparkError {
     KeptKey { cell: u8, why: Kept },
     #[error("the macro is too long: there is room for {free} more steps")]
     MacroRoom { free: u32 },
+    /// Keys are painted that the caller didn't paint. Their colours could not
+    /// be put back for sure.
+    #[error("{} keys were painted in another program", .0.len())]
+    PaintedByOthers(Vec<u8>),
     /// The slot holds another macro than the one that may be replaced.
     #[error("macro slot {0} holds another macro")]
     MacroTaken(u8),
@@ -122,8 +130,9 @@ pub enum SparkError {
     /// On a later connection than a save that broke off, keys behave
     /// differently than before it. That can have been the save, the owner in
     /// AJAZZ's program meanwhile, or another keyboard of the same kind: no
-    /// reason to lock one for good, and nothing left to compare.
-    #[error("the magnetic settings of {} keys are not what they were before a save that broke off", .0.len())]
+    /// reason to lock one for good, and nothing left to compare. The same
+    /// where only a backup tells the difference ([`Spark::compare_with`]).
+    #[error("the magnetic settings of {} keys are not what they were", .0.len())]
     MagneticUnclear(Vec<u8>),
     /// A save went out, and whether the magnetic settings stayed as they were
     /// could not be looked at. Nothing more is written before that
@@ -136,6 +145,9 @@ pub enum SparkError {
     /// [`Self::MagneticChanged`] came before.
     #[error("nothing is written to this keyboard any more")]
     Locked,
+    /// A save of several things ended after some of them were written.
+    #[error("only a part of it was saved: {0}")]
+    Partly(Box<SparkError>),
     #[error("reading the keyboard took too long")]
     TooSlow,
     #[error("reading the keyboard was cancelled")]
@@ -143,15 +155,44 @@ pub enum SparkError {
 }
 
 impl SparkError {
+    /// What was asked for doesn't fit this keyboard as it is now; nothing was
+    /// written. (A save of several things that got further before is not
+    /// told by this.)
+    pub fn is_refusal(&self) -> bool {
+        matches!(self, Self::NotSane(_) | Self::OtherProfile { .. } | Self::OtherKeyboard | Self::OtherSystem)
+    }
+
     /// The channel must be dropped and opened again before it is used (a
     /// write failed or stalled; hidapi keeps it pending).
     pub fn needs_reopen(&self) -> bool {
-        matches!(self, Self::Transport(_) | Self::ShortWrite { .. })
+        match self {
+            Self::Transport(_) | Self::ShortWrite { .. } => true,
+            Self::Partly(e) => e.needs_reopen(),
+            _ => false,
+        }
+    }
+
+    /// The error of a save that had written something before. Those that say
+    /// more than that stay as they are.
+    pub fn partly(self) -> Self {
+        match self {
+            e @ (Self::Transport(_)
+            | Self::ShortWrite { .. }
+            | Self::MagneticChanged(_)
+            | Self::MagneticByOthers(_)
+            | Self::MagneticUnclear(_)
+            | Self::Unproven(_)
+            | Self::Locked
+            | Self::Partly(_)) => e,
+            e => Self::Partly(Box::new(e)),
+        }
     }
 
     /// After this nothing more of a save goes out, not even its other parts.
     fn ends_a_save(&self) -> bool {
-        self.needs_reopen() || matches!(self, Self::Changed | Self::Locked | Self::Unproven(_))
+        self.needs_reopen()
+            || self.is_refusal()
+            || matches!(self, Self::Changed | Self::Locked | Self::Unproven(_) | Self::MagneticChanged(_))
     }
 }
 

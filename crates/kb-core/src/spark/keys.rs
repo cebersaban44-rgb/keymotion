@@ -87,6 +87,22 @@ impl Spark {
         self.write_keys(tie, &plan, false)
     }
 
+    /// Whether the keys can get these codes, and theirs could come back, as
+    /// the backup has them. Asks nothing: for a save that writes something
+    /// else first.
+    pub fn check_keys(&self, backup: &SparkSnapshot, keys: &BTreeMap<u8, Code>) -> Result<()> {
+        let system = System::from_byte(backup.system).ok_or(SparkError::OtherKeyboard)?;
+        for (&cell, &code) in keys {
+            let place = row_col(cell).zip(backup.code(0, cell));
+            let ((row, col), now) = place.ok_or(SparkError::KeptKey { cell, why: Kept::NoKey })?;
+            let known = [backup.code(0, cell), backup.factory_code(system, 0, cell)].contains(&Some(code));
+            let c = Change { row, col, now, code, known, known_now: true, back: false };
+            guard_write(self.known, &c.write(code).wire()?, c.told().as_slice())?;
+            guard_write(self.known, &c.write(now).wire()?, &[Told::Code(now)])?;
+        }
+        Ok(())
+    }
+
     /// Put the base layer of a backup back. Returns how many keys were
     /// written, and the ones that differ from the backup and have to be left
     /// alone. Each of the others is tried; the first error is the result.
@@ -100,13 +116,31 @@ impl Spark {
     }
 
     /// [`Self::tied`], and the backup's system must be the active one.
-    fn tied_keys(&mut self, backup: &SparkSnapshot) -> Result<Tie> {
+    pub(super) fn tied_keys(&mut self, backup: &SparkSnapshot) -> Result<Tie> {
         let tie = self.tied(backup)?;
         let system = System::from_byte(backup.system).ok_or(SparkError::OtherKeyboard)?;
         if self.system_now()? != system {
             return Err(SparkError::OtherSystem);
         }
         Ok(Tie { system: Some(system), ..tie })
+    }
+
+    /// [`Self::belongs`], and the backup's system must be the active one: a
+    /// few questions, for a save that may have to wait for days.
+    pub fn belongs_now(&mut self, backup: &SparkSnapshot) -> Result<()> {
+        self.belongs(backup)?;
+        match self.system_now()?.byte() == backup.system {
+            true => Ok(()),
+            false => Err(SparkError::OtherSystem),
+        }
+    }
+
+    /// What the key in `cell` does now on the base layer, on the profile and
+    /// for the system of `backup`.
+    pub fn code_now(&mut self, backup: &SparkSnapshot, cell: u8) -> Result<Code> {
+        let tie = self.tied_keys(backup)?;
+        let (row, col) = row_col(cell).ok_or(SparkError::KeptKey { cell, why: Kept::NoKey })?;
+        Ok(self.base_row(tie, row)?[usize::from(col)])
     }
 
     fn base_row(&mut self, tie: Tie, row: u8) -> Result<CodeRow> {

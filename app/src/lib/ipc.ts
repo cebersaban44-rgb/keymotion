@@ -67,6 +67,8 @@ import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
 import type { IdentityInfo } from "../bindings/IdentityInfo";
 import type { StepAnswer } from "../bindings/StepAnswer";
 import type { UnlockStep } from "../bindings/UnlockStep";
+import type { GuideAction } from "../bindings/GuideAction";
+import type { GuideAnswer } from "../bindings/GuideAnswer";
 import type { TrialInfo } from "../bindings/TrialInfo";
 import type { Feature } from "../bindings/Feature";
 import type { FeatureState } from "../bindings/FeatureState";
@@ -87,7 +89,7 @@ import mockKeymapCatalog from "../bindings/keymap-catalog.json";
 import mockWindowsShortcuts from "../bindings/windows-shortcuts.json";
 import familyFacts from "../bindings/family-facts.json";
 import mockCatalog from "../bindings/lighting-catalog.json";
-import type { MockBoard } from "./mockBoard";
+import type { LoadedBoard } from "./mockBoard";
 import { FF13_FACTS, FF13_LIMITS } from "./offline";
 
 export const inTauri = isTauri();
@@ -316,6 +318,14 @@ export function applyPerKey(colors: LedColor[], brightness: number): Promise<voi
   );
 }
 
+/** Take the keys' own colors off the keyboard, whoever gave them: they
+ *  can't be brought back, so the page asks first. */
+export function removeKeyColors(): Promise<void> {
+  return flashWrite(() =>
+    import.meta.env.DEV && !inTauri ? mockDelay(900).then(() => mockSaved("perKey")) : serial(() => invoke<void>("remove_key_colors")),
+  );
+}
+
 // ----------------------------------------------------------- device safety
 
 /**
@@ -486,7 +496,8 @@ export function mockLightsFrom(read: () => LedColor[] | null) {
 async function mockMirror(enabled: boolean) {
   const turn = ++mockMirrorRun.turn;
   window.clearInterval(mockMirrorRun.timer);
-  if (!enabled) return;
+  // Nothing is read back from such a one.
+  if (!enabled || (mockBoard && !familyFacts[mockBoard.protocol].confirmsSaves)) return;
   const [{ DARK_UNTIL_PRESSED, useLighting }, { mirrorHint }] = await Promise.all([import("./lighting"), import("./mirror")]);
   if (turn !== mockMirrorRun.turn) return;
   let last = "";
@@ -1171,8 +1182,12 @@ const MOCK_PLUGGED: UnsupportedKeyboard = mockUnsupported("1A2C:6E81:usb", "Gami
 let mockPlugged: string | null = null;
 const mockUnsupportedListeners = new Set<(list: UnsupportedKeyboard[]) => void>();
 if (import.meta.env.DEV && !inTauri) {
+  // With the page, not with the guide's first step: a cable that comes out, or
+  // an end-to-end check, can be there before.
+  if (new URLSearchParams(location.search).get("mock") === "kind") void import("./mockGuide");
   (window as unknown as { __ksMockPlug: (what: string | null) => void }).__ksMockPlug = (what) => {
     mockPlugged = what;
+    if (what === "none") void import("./mockGuide").then((m) => m.unplugged());
     const list = mockKeyboards();
     mockKeyboardListeners.forEach((cb) => cb(list));
     void getUnsupportedKeyboards().then((unknown) => mockUnsupportedListeners.forEach((cb) => cb(unknown)));
@@ -1268,13 +1283,14 @@ export async function askUnsupported(id: string): Promise<void> {
   await invoke("unsupported_ask", { id });
 }
 
-/** Open AJAZZ's own page for the unsupported keyboard `k` in the browser. */
-export async function openMakersPage(k: UnsupportedKeyboard): Promise<void> {
+/** Open `page`, AJAZZ's own for a keyboard, in the browser. The backend goes
+ *  by the keyboard: an unsupported one's id, a listed one's key. */
+export async function openMakersPage(id: string, page: string): Promise<void> {
   if (import.meta.env.DEV && !inTauri) {
-    window.open(k.makersPage ?? undefined, "_blank", "noopener");
+    window.open(page, "_blank", "noopener");
     return;
   }
-  await invoke("open_makers_page", { id: k.id });
+  await invoke("open_makers_page", { id });
 }
 
 /** The user picked `model`, one of the choices of the unsupported keyboard
@@ -1301,6 +1317,25 @@ export async function trialTry(key: string, step: UnlockStep | null): Promise<vo
     return;
   }
   return invoke("trial_try", { key, step });
+}
+
+/** One thing the test guide has the keyboard `key` do (guide.rs). Answers
+ *  when it is finished. */
+export async function guideStep(key: string, action: GuideAction): Promise<GuideAnswer> {
+  if (import.meta.env.DEV && !inTauri) return (await import("./mockGuide")).step(action);
+  return invoke<GuideAnswer>("guide_step", { key, action });
+}
+
+/** End what runs of the guide, and put back what it changed. */
+export async function guideStop(key: string): Promise<GuideAnswer> {
+  if (import.meta.env.DEV && !inTauri) return (await import("./mockGuide")).stop();
+  return invoke<GuideAnswer>("guide_stop", { key });
+}
+
+/** The lights the owner of the keyboard `key` may have, to pick from. */
+export async function guideLights(key: string): Promise<EffectRequest[]> {
+  if (import.meta.env.DEV && !inTauri) return (await import("./mockGuide")).lights();
+  return invoke<EffectRequest[]>("guide_lights", { key });
 }
 
 /** The answer to a guide step on the keyboard `key` ("Worked" keeps the
@@ -2232,7 +2267,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
   const standing: TrialInfo["standing"] | null =
     kb.connection !== "usb" || (mockBoard && !new URLSearchParams(location.search).has("untried"))
       ? null
-      : mockBoard || kb.modelId === "ajazz-ak980-v2-pro" || !kb.geometry
+      : mockBoard || kb.modelId === "ajazz-ak980-v2-pro" || kb.facts.guideActs || !kb.geometry
         ? "untested"
         : kb.protocol === "ajazz-aa" || (kb.firmware !== null && kb.firmware !== "1.06")
           ? "new-firmware"
@@ -2265,6 +2300,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
   const readOnly = kb.aaStatus?.readOnly ?? null;
   const featureStates: FeatureState[] = FEATURES.map((f) => {
     const reason = ((): FeatureState["reason"] => {
+      if (kb.connection === "usb" && f.writes.includes("live") && !kb.facts.liveLights) return "unsupported";
       if (f.needs) {
         if (!kb.features.includes(f.needs as Feature)) {
           return kb.modes.some((m) => m.features.includes(f.needs as Feature)) ? "connection" : "unsupported";
@@ -2297,7 +2333,7 @@ function mockKeyboards(): KeyboardInfo[] {
  *  read it: with its own name, keys, screen and knob, its owner done with
  *  the test guide (`&untried`: a keyboard nobody tried, before the guide).
  *  The other switches of `?mock=listed` go on top. */
-let mockBoard: MockBoard | null = null;
+let mockBoard: LoadedBoard | null = null;
 
 function withBoard(kb: KeyboardInfo): KeyboardInfo {
   const b = mockBoard;
@@ -2306,7 +2342,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
   const without: string[] = [...(q.has("noscreen") ? ["screen", "clock"] : []), ...(q.has("unlit") ? ["lighting", "per-key-rgb"] : [])];
   const features = kb.features.filter((f) => (f === "battery" || b.features.includes(f)) && !without.includes(f));
   const screen = kb.screen && b.screen && !q.has("noscreen") ? { ...(q.has("panel") ? kb.screen : b.screen), verified: false } : null;
-  const recordId = b.protocol === "ajazz-aa" ? `${b.id}.aa` : b.id;
+  const recordId = b.recordId;
   // As driver.rs `family::limits` and dto.rs `on_lights`.
   const levels = { ...kb.limits.brightness, max: Math.min(b.topLevel, 5) };
   return {
@@ -2327,6 +2363,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     oneColor: b.oneColor || kb.oneColor,
     effects: [...kb.effects.filter((e) => !b.noEffects.includes(e)), ...b.moreEffects],
     moreEffects: b.moreEffects,
+    tellsLight: false,
     // Its light as 1.4.2 left it, until something is saved.
     aaStatus: kb.aaStatus && { ...kb.aaStatus, belowTop: b.topLevel > 5 && mockReadBack.effect === null && mockReadBack.perKey === null },
     screen,
@@ -2338,6 +2375,78 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     topMedia: undefined,
     settings: b.settings,
     geometry: b.geometry,
+    ...b.told(kb, mockReadBack),
+  };
+}
+
+/** `?mock=kind&kind=max|v2|old`: a keyboard of a kind nobody of the project
+ *  has, before its guide: an AK820 MAX (Shinetek), an AK820 V2 (SparkLink) or
+ *  the older AK820 with one light colour. `lib/mockGuide.ts` answers for it. */
+function mockKindKeyboard(): KeyboardInfo {
+  const kinds = {
+    max: { id: "ajazz-ak820-max", name: "AJAZZ AK820 MAX", protocol: "shinetek-ff02", firmware: "0.37", features: ["lighting", "per-key-rgb", "keymap", "battery"] },
+    v108: { id: "ajazz-ak108-v2", name: "AJAZZ AK108 V2", protocol: "shinetek-ff02", firmware: "0.29", features: ["lighting", "per-key-rgb", "keymap", "battery"] },
+    v2: { id: "ajazz-ak820-v2", name: "AJAZZ AK820 V2", protocol: "sparklink", firmware: "1.00", features: ["lighting", "per-key-rgb", "keymap", "macros"] },
+    old: { id: "ajazz-ak820", name: "AJAZZ AK820", protocol: "shinetek-ff01", firmware: "0.08", features: ["lighting"] },
+  } as const;
+  const query = new URLSearchParams(location.search);
+  const kind = query.get("kind") ?? "max";
+  const k = kinds[kind as keyof typeof kinds] ?? kinds.max;
+  const features: Feature[] = [...k.features];
+  return {
+    key: `${k.id}:Usb`,
+    modelId: k.id,
+    protocol: k.protocol,
+    // `&nowriter`: before the family's way of writing is in.
+    facts: { ...familyFacts[k.protocol], writable: !new URLSearchParams(location.search).has("nowriter") },
+    recordId: k.id,
+    limits: FF13_LIMITS,
+    batteryOverUsb: false,
+    byChoice: false,
+    magnetic: k === kinds.v2,
+    oneColor: k === kinds.old,
+    effects: MOCK_EFFECTS,
+    moreEffects: [],
+    tellsLight: false,
+    modelName: k.name,
+    vendor: "AJAZZ",
+    layout: "75",
+    keyCount: 80,
+    hasKnob: true,
+    hasSideLight: false,
+    screen: null,
+    connection: "usb",
+    product: k.name,
+    firmware: k.firmware,
+    features,
+    modes: [{ connection: "usb", features, verified: false }],
+    hasCommandChannel: true,
+    stalled: false,
+    hasDisplayChannel: false,
+    bleName: null,
+    bleAddress: null,
+    bleConnected: false,
+    battery: null,
+    geometry: f75Geometry as GeometryInfo,
+    featureStates: [],
+    // `&elsewhere`: another program painted some keys, until the guide has
+    // them taken off. `&locked`: nothing is written to it any more.
+    ...((query.has("locked") || query.has("elsewhere")) && {
+      aaStatus: {
+        readOnly: query.has("locked") ? { kind: "magnetic-changed", keys: 3 } : null,
+        liveLightsOff: null,
+        fnLayerClosed: false,
+        otherProgramSuspected: false,
+        backup: "sp-1ca6-090e.json",
+        effectColorKnown: true,
+        belowTop: false,
+        paintedElsewhere: query.has("elsewhere") && (window as unknown as { __ksMockGuide?: { elsewhere: boolean } }).__ksMockGuide?.elsewhere !== false,
+        readBack: { effect: null, perKey: null, keymap: null, macros: null, restore: null, settings: null },
+      },
+    }),
+    // `&waits`: what the guide changed couldn't go back yet; `&waits=profile`:
+    // as another profile is on.
+    ...(query.has("waits") && { putBackWaits: ["effect", "keymap"] as UnlockStep[], ...(query.get("waits") === "profile" && { putBackProfile: 1 }) }),
   };
 }
 
@@ -2355,6 +2464,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
   if (mode === "none" || mode in MOCK_AK980) return [];
   const aa = mockAa();
   if (aa) return [mockAaKeyboard(aa)];
+  if (mode === "kind") return [mockKindKeyboard()];
   if (mode === "family") {
     const features: KeyboardInfo["features"] = new URLSearchParams(location.search).has("noclock") ? ["lighting"] : ["lighting", "clock"];
     return [
@@ -2371,6 +2481,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         oneColor: false,
         effects: MOCK_EFFECTS,
         moreEffects: [],
+        tellsLight: false,
         modelName: "AULA-S75Pro",
         vendor: "",
         layout: "",
@@ -2422,6 +2533,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         oneColor: query.has("onecolor"),
         effects: MOCK_EFFECTS,
         moreEffects: [],
+        tellsLight: false,
         modelName: "AULA F75 Max",
         vendor: "AULA",
         layout: "75",
@@ -2480,6 +2592,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
       oneColor: false,
       effects: MOCK_EFFECTS,
       moreEffects: [],
+      tellsLight: false,
       modelName: "AJAZZ AK980 PRO",
       vendor: "AJAZZ",
       layout: "98",
@@ -2532,7 +2645,7 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
   speed: { min: 1, max: 5 },
   macroBudget: "aa",
   screen: { maxFrames: 140, provenFrames: 0, pageMs: 145 },
-  keyActions: { disabled: false, holdMacro: false, holdMacroBroken: false, doubleClick: false },
+  keyActions: { ...FF13_LIMITS.keyActions, disabled: false, holdMacro: false, doubleClick: false },
 };
 
 /**
@@ -2603,6 +2716,7 @@ function mockAaAnswering(aa: MockAa): KeyboardInfo {
       backup: readOnly?.kind === "no-backup" ? null : mockAaBackupFile(aa),
       effectColorKnown: true,
       belowTop: false,
+      paintedElsewhere: false,
       readBack: { ...mockReadBack },
     },
     byChoice: false,
@@ -2610,6 +2724,7 @@ function mockAaAnswering(aa: MockAa): KeyboardInfo {
     oneColor: false,
     effects: MOCK_EFFECTS,
     moreEffects: [],
+    tellsLight: false,
     modelName: aa.name,
     vendor: "AJAZZ",
     layout: "98",

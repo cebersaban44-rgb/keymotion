@@ -7,6 +7,7 @@ import type { ProfileInfo } from "../bindings/ProfileInfo";
 import type { ProfilePart } from "../bindings/ProfilePart";
 import type { ProfileParts } from "../bindings/ProfileParts";
 import type { ProfilesState } from "../bindings/ProfilesState";
+import { effectName } from "./effects";
 import { intlTag, listOf, type Locale, type MessageKey, type Translate } from "./i18n";
 import { getProfiles, inTauri, listen, loadProfilePart } from "./ipc";
 import { adoptKeymapRecord } from "./keymap";
@@ -72,7 +73,7 @@ export function profileSummary(p: ProfileInfo, t: Translate, locale: Locale): st
   const l = p.lighting;
   if (l?.kind === "effect") {
     out.push(
-      l.mode === 0 ? t("prof.sum.off") : t("prof.sum.effect", { effect: t(`fx.${l.mode}` as MessageKey), level: l.brightness }),
+      l.mode === 0 ? t("prof.sum.off") : t("prof.sum.effect", { effect: effectName(l.mode, t), level: l.brightness }),
     );
   } else if (l?.kind === "per-key") {
     out.push(l.keys > 0 ? t("prof.sum.perKey", { count: l.keys }) : t("prof.sum.perKey.none"));
@@ -87,7 +88,7 @@ export function profileSummary(p: ProfileInfo, t: Translate, locale: Locale): st
  *  that show a design are "per-key color". */
 export function effectNoun(mode: number, t: Translate): string {
   if (mode >= 20 && (mode <= 21 || mode === 128)) return t("prof.noun.perKey");
-  return mode === 0 ? t(PART_NOUN.lighting) : t("prof.noun.effect", { effect: t(`fx.${mode}` as MessageKey) });
+  return mode === 0 ? t(PART_NOUN.lighting) : t("prof.noun.effect", { effect: effectName(mode, t) });
 }
 
 /** One sentence: `parts` of `p` aren't loaded, as this keyboard doesn't have

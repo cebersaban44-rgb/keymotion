@@ -29,7 +29,8 @@ impl Conflict {
     /// Stable id, used in the backend's error text (lib/errors.ts maps it).
     pub fn id(self) -> &'static str {
         match self {
-            Self::AjazzDriver | Self::AjazzMusic => "ajazz-driver",
+            Self::AjazzDriver => "ajazz-driver",
+            Self::AjazzMusic => "ajazz-music",
             Self::SignalRgb => "signalrgb",
             Self::OpenRgb => "openrgb",
             Self::KbCli => "kb-cli",

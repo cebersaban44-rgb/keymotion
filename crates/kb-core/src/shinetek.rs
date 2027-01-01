@@ -17,7 +17,9 @@
 //!   out to be another one is never written to ([`StError::OtherKeyboard`]).
 //! * The maker's silences are kept ([`kb_protocol::shinetek::Step`]).
 //! * No write is ever sent again by itself: the keyboard confirms none, so
-//!   there is nothing to go by.
+//!   there is nothing to go by. The one exception is the AK820's key table
+//!   ([`write_table`]): it always goes whole, so the same table once more
+//!   does no harm, and one cut off half-way might.
 //! * A failed write closes the connection for good
 //!   ([`StError::needs_reopen`]).
 //!
@@ -41,14 +43,16 @@ mod tests;
 pub use channel::command_board;
 pub use journal::{Journal, LeftOpen};
 pub use kb_protocol::shinetek::light::{Colors, EffectSpec, Light};
+pub use kb_protocol::shinetek::macros::MacroKey;
 pub use kb_protocol::shinetek::status::{tells_its_light, Event, Link, Shown, Status};
 pub use kb_protocol::shinetek::{Board, CodecError, Dialect};
 
 use kb_protocol::shinetek::guard::{Blocked, Packet, Talk};
-use kb_protocol::shinetek::{keys, light, live, paint, status, Step};
+use kb_protocol::shinetek::{keys, light, live, macros, paint, status, table, Step};
 use kb_protocol::sonix::Rgb;
 use kb_transport::hid::{Hid, HidInterface};
 use kb_transport::TransportError;
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 /// How long an answer is waited for (the Windows program: 500 ms).
@@ -68,6 +72,15 @@ pub const MIN_GAP: Duration = Duration::from_millis(3);
 /// The shortest time between the starts of two frames: 20 a second, the rate
 /// one project ran for two minutes.
 pub const FRAME_INTERVAL: Duration = Duration::from_millis(50);
+/// How long after a light was sent the keyboard may still say it back: two of
+/// the reports it sends by itself.
+pub const ECHO: Duration = Duration::from_secs(10);
+/// How often [`write_table`] sends the AK820's key table before it gives up
+/// (its page: four times).
+pub const TABLE_ATTEMPTS: usize = 4;
+/// Silence before a table that got stuck is closed and sent again (the page:
+/// 2 s).
+pub const TABLE_REST: Duration = Duration::from_secs(2);
 /// Different reports kept for [`Keyboard::replies`].
 const MAX_REPLIES: usize = 16;
 
@@ -100,6 +113,14 @@ pub enum StError {
     /// ([`Keyboard::shown`]): the live mode is over, and nothing was sent.
     #[error("the light was changed on the keyboard; live light ended")]
     LiveEnded,
+    /// Nothing was sent: a light was chosen with the keyboard's own keys that
+    /// the caller hasn't taken in yet ([`Keyboard::take_heard`]).
+    #[error("another light was chosen on the keyboard; nothing was sent")]
+    Chosen,
+    /// During live light the keyboard said that its light changed, to none
+    /// that is known. The light from before closed the live mode.
+    #[error("the keyboard's light changed to something unknown; live light ended")]
+    Unclear,
     /// Nothing was sent: what would be open on the keyboard can't be written
     /// down.
     #[error("not started, because it can't be noted down for the next start: {0}")]
@@ -155,6 +176,13 @@ pub struct Keyboard {
     answered: Option<Instant>,
     /// The light that shows when no frame does, as far as it is known.
     shown: Option<Shown>,
+    /// What this side had it show last, and nobody changed since.
+    here: Option<Shown>,
+    /// Lights this side had it show, which it may still say back, and since
+    /// when; without a time: until the next one is sent.
+    sent: Vec<(Shown, Option<Instant>)>,
+    /// Lights chosen with its own keys, not taken in yet.
+    heard: Vec<Light>,
     /// The AK820's firmware version, once read.
     version: Option<u16>,
     /// Nothing is written before then.
@@ -189,6 +217,61 @@ pub fn open(hid: &Hid, iface: &HidInterface, journal: Journal) -> Result<Keyboar
     Ok(Keyboard::new(Box::new(channel), board, journal))
 }
 
+/// Why the AK820's key table could not be written ([`write_table`]).
+#[derive(Debug, thiserror::Error)]
+#[error("{why}")]
+pub struct TableNotWritten {
+    pub why: StError,
+    /// Something of it went out, or may have: nobody knows what the keys do
+    /// now, until a whole table has gone.
+    pub touched: bool,
+}
+
+/// Write the AK820's key table: the keys of `changed` act as what they are
+/// given (at most [`table::MOST`]), **every other key is its own again, and
+/// macros are gone**, whoever assigned them. Empty, it is the way back.
+///
+/// `connect` opens the keyboard, or hands over the connection there is. It is
+/// called again when a packet got stuck: on a new connection, after
+/// [`TABLE_REST`], the table is closed and sent from its first packet, up to
+/// [`TABLE_ATTEMPTS`] times in all. The keyboard confirms nothing, so what
+/// comes back says that the packets were taken, not that the keys changed.
+///
+/// Before the first packet the caller has to write down that the table is
+/// being written: if the app goes down in the middle, the next connection
+/// has to send it again.
+pub fn write_table(
+    mut connect: impl FnMut() -> Result<Keyboard>,
+    changed: &BTreeMap<u8, u8>,
+) -> std::result::Result<Keyboard, TableNotWritten> {
+    let mut touched = false;
+    for left in (0..TABLE_ATTEMPTS).rev() {
+        let why = match connect() {
+            Err(why) => why,
+            Ok(mut kb) => {
+                let before = kb.writes_sent();
+                let done = if touched { kb.close_table() } else { Ok(()) };
+                match done.and_then(|()| kb.set_table(changed)) {
+                    Ok(()) => return Ok(kb),
+                    Err(why) => {
+                        // The packet that got stuck counts: it may have
+                        // arrived.
+                        touched |= kb.writes_sent() != before || kb.broken;
+                        why
+                    }
+                }
+                // Dropped here: a channel with a write still pending is
+                // closed before the next one opens.
+            }
+        };
+        if !why.needs_reopen() || left == 0 {
+            return Err(TableNotWritten { why, touched });
+        }
+        tracing::warn!(left, "key table not taken, sent again: {why}");
+    }
+    unreachable!("the last attempt returns")
+}
+
 impl Keyboard {
     fn new(port: Box<dyn Port + Send>, board: Board, journal: Journal) -> Self {
         let left = journal.read();
@@ -202,6 +285,9 @@ impl Keyboard {
             status: None,
             answered: None,
             shown: None,
+            here: None,
+            sent: Vec::new(),
+            heard: Vec::new(),
             version: None,
             frame_at: None,
             no_colors: false,
@@ -226,6 +312,26 @@ impl Keyboard {
     /// them happened: the keyboard cannot be asked for it.
     pub fn shown(&self) -> Option<Shown> {
         self.shown
+    }
+
+    /// What this side had the keyboard show last, as long as nobody chose
+    /// another light on it since.
+    pub fn last_set(&self) -> Option<Shown> {
+        self.here
+    }
+
+    /// The lights chosen with the keyboard's own keys since the last time,
+    /// oldest first. What the keyboard says back of a light that was sent is
+    /// none of them: some firmware may set the same mark for that, in its
+    /// next answer or in a report of its own ([`ECHO`]).
+    pub fn take_heard(&mut self) -> Vec<Light> {
+        std::mem::take(&mut self.heard)
+    }
+
+    /// A connection before this one had the keyboard show `light`: said back
+    /// now, it is nobody's choice either.
+    pub fn expect(&mut self, light: Light) {
+        self.sent.push((Shown::Effect(light), None));
     }
 
     /// What a connection before this one left open on the keyboard. Until
@@ -302,7 +408,11 @@ impl Keyboard {
     /// Take in what the keyboard said since the last time: a light chosen on
     /// it, a reset. Nothing is sent.
     pub fn hear(&mut self) -> Result<()> {
-        self.drain()
+        match self.board().dialect() {
+            Dialect::Ff02 => self.drain(),
+            // It sends nothing.
+            Dialect::Ff01 => Ok(()),
+        }
     }
 
     /// Ask for the colours the LEDs show now, by LED. Nothing changes. Only
@@ -351,6 +461,16 @@ impl Keyboard {
     /// Set an effect. It also closes the live mode and whatever a connection
     /// before this one left open, and shows instead of painted colours.
     pub fn set_light(&mut self, light: Light) -> Result<()> {
+        self.light(light, true)
+    }
+
+    /// [`Self::set_light`], but not over a light chosen on the keyboard that
+    /// the caller doesn't know of yet ([`StError::Chosen`]).
+    pub fn set_light_unless_chosen(&mut self, light: Light) -> Result<()> {
+        self.light(light, false)
+    }
+
+    fn light(&mut self, light: Light, over_all: bool) -> Result<()> {
         let steps = light::set(self.board(), light)?;
         if self.is_live() {
             // The way out: a keyboard that is silent now would otherwise
@@ -358,20 +478,44 @@ impl Keyboard {
             self.usable()?;
         } else {
             self.ready(FRESH)?;
+            self.nothing_new(over_all)?;
         }
         self.run(&steps)?;
-        self.shown = Some(Shown::Effect(light.fitted(self.board())?));
+        self.shows(Shown::Effect(light.fitted(self.board())?));
         self.closed();
         Ok(())
     }
 
+    /// Right before something goes over the light: whether one was chosen on
+    /// the keyboard that the caller hasn't taken in.
+    fn nothing_new(&self, over_all: bool) -> Result<()> {
+        if over_all || self.heard.is_empty() {
+            Ok(())
+        } else {
+            Err(StError::Chosen)
+        }
+    }
+
+    /// This side had it show `shown`.
+    fn shows(&mut self, shown: Shown) {
+        let now = self.port.now();
+        self.shown = Some(shown);
+        self.here = Some(shown);
+        for (_, at) in &mut self.sent {
+            at.get_or_insert(now);
+        }
+        self.sent.push((shown, Some(now)));
+    }
+
     /// Switch the keyboard into its live mode. `back` is the light it goes
     /// back to: sent by [`Self::close_live`], after any error, and when this
-    /// is dropped.
+    /// is dropped. Not over a light the caller doesn't know of yet
+    /// ([`StError::Chosen`]): `back` would go over it in the end.
     pub fn open_live(&mut self, back: Light) -> Result<()> {
         let steps = live::start(self.board())?;
         let back = back.fitted(self.board())?;
         self.ready(FRESH)?;
+        self.nothing_new(false)?;
         if self.left.is_some() {
             // Not over an older note, which may hold another light.
             return Err(Blocked::Order(steps[0].wire[5], "an effect has to close what was left open").into());
@@ -398,19 +542,34 @@ impl Keyboard {
     }
 
     /// Leave the live mode: the light given to [`Self::open_live`] goes out.
-    /// Nothing happens when it isn't open.
+    /// Nothing happens when it isn't open. Another light chosen on the
+    /// keyboard just now has closed it already, and stays
+    /// ([`StError::LiveEnded`]).
     pub fn close_live(&mut self) -> Result<()> {
-        match self.back {
-            Some(back) if self.is_live() => self.set_light(back),
-            _ => Ok(()),
+        let Some(back) = self.back.filter(|_| self.is_live()) else { return Ok(()) };
+        // Whatever it says otherwise, or doesn't: this is the way out.
+        if let Err(e @ (StError::LiveEnded | StError::Reset)) = self.drain() {
+            return Err(e);
         }
+        self.set_light(back)
     }
 
     /// Store a colour for each LED named (the rest dark) and show them. What
     /// was stored before is lost.
     pub fn paint(&mut self, colors: &[(u8, Rgb)]) -> Result<()> {
+        self.store(colors, true)
+    }
+
+    /// [`Self::paint`], but not over a light chosen on the keyboard that the
+    /// caller doesn't know of yet ([`StError::Chosen`]).
+    pub fn paint_unless_chosen(&mut self, colors: &[(u8, Rgb)]) -> Result<()> {
+        self.store(colors, false)
+    }
+
+    fn store(&mut self, colors: &[(u8, Rgb)], over_all: bool) -> Result<()> {
         let steps = paint::store(self.board(), colors)?;
         self.ready(FRESH)?;
+        self.nothing_new(over_all)?;
         if self.is_live() || self.left.is_some() {
             return Err(Blocked::Order(steps[0].wire[5], "an effect has to close what is open").into());
         }
@@ -418,7 +577,7 @@ impl Keyboard {
         // A failed write ends the connection, and the note stays for the
         // next one.
         self.run(&steps)?;
-        self.shown = Some(Shown::Painted);
+        self.shows(Shown::Painted);
         self.closed();
         Ok(())
     }
@@ -431,7 +590,30 @@ impl Keyboard {
         self.run(&steps)
     }
 
-    /// Give `key` its own function back.
+    /// Make `key` of the base layer play `steps`, `times` times over.
+    pub fn assign_macro(&mut self, key: u8, times: u8, steps: &[MacroKey]) -> Result<()> {
+        let steps = macros::assign(self.board(), key, times, steps)?;
+        self.ready(FRESH)?;
+        self.run(&steps)
+    }
+
+    /// The AK820's whole key table, once ([`write_table`]).
+    fn set_table(&mut self, changed: &BTreeMap<u8, u8>) -> Result<()> {
+        let steps = table::write(self.board(), changed)?;
+        self.ready(FRESH)?;
+        self.run(&steps)
+    }
+
+    /// Close a table that the connection before this one left half sent.
+    fn close_table(&mut self) -> Result<()> {
+        let step = table::close(self.board())?;
+        self.talk = Talk::after_cut_table(self.board());
+        self.quiet_until = self.quiet_until.max(self.port.now() + TABLE_REST);
+        self.ready(FRESH)?;
+        self.run(&[step])
+    }
+
+    /// Give `key` its own function back: no other key's code, no macro.
     pub fn reset_key(&mut self, key: u8) -> Result<()> {
         self.assign_key(key, key)
     }
@@ -453,6 +635,7 @@ impl Keyboard {
                     self.closed();
                 }
             }
+            Err(StError::LiveEnded) => {}
             Err(e) => tracing::warn!("live light not closed, left to the next connection: {e}"),
         }
     }
@@ -464,8 +647,12 @@ impl Keyboard {
         self.journal.clear();
     }
 
-    /// Send a sequence, its silences kept.
+    /// Send a sequence, its silences kept. All of it passes the guard before
+    /// the first packet goes: nothing stops half-way for that.
     fn run(&mut self, steps: &[Step]) -> Result<()> {
+        self.usable()?;
+        let mut talk = self.talk.clone();
+        steps.iter().try_for_each(|s| talk.pass(&s.wire).map(|_| ()))?;
         steps.iter().try_for_each(|s| self.send(&s.wire, Duration::from_millis(s.pause_ms.into())).map(|_| ()))
     }
 
@@ -559,7 +746,7 @@ impl Keyboard {
 
     /// Take in what the keyboard said, asked or not.
     fn note(&mut self, report: &[u8]) -> Result<Option<Status>> {
-        let Some(status) = Status::parse(self.board(), report) else {
+        let Some(mut status) = Status::parse(self.board(), report) else {
             tracing::debug!(head = ?&report[..report.len().min(5)], "unexpected report skipped");
             return Ok(None);
         };
@@ -575,23 +762,40 @@ impl Keyboard {
             self.status = None;
             self.answered = None;
             self.shown = None;
+            self.here = None;
+            self.sent.clear();
+            self.heard.clear();
             self.closed();
             return Err(StError::Reset);
         }
         match status.shown {
             // The mode this side opened, said back.
             None | Some(Shown::Live) => {}
-            // Late news of the light from before the mode was opened.
-            Some(s) if self.is_live() && (self.shown == Some(s) || self.back.map(Shown::Effect) == Some(s)) => {}
-            Some(s) => {
+            // What this side had it show, now or a moment ago, said back, or
+            // the light it goes back to.
+            Some(s)
+                if self.here == Some(s)
+                    || self.sent.iter().any(|(sent, _)| *sent == s)
+                    || (self.is_live() && self.back.map(Shown::Effect) == Some(s)) =>
+            {
+                status.shown = None;
+            }
+            Some(s @ Shown::Effect(light)) => {
+                // Chosen by whoever sits there.
                 self.shown = Some(s);
+                self.here = None;
+                self.sent.clear();
+                self.heard.push(light);
                 if self.is_live() {
-                    // Chosen by whoever sits there: nothing goes over it.
                     self.talk.live_ended();
                     self.closed();
                     return Err(StError::LiveEnded);
                 }
             }
+            // No light that could be set again: the mode is left the sure way
+            // ([`Self::frame`]).
+            Some(Shown::Painted | Shown::Unknown(_)) if self.is_live() => return Err(StError::Unclear),
+            Some(s) => self.shown = Some(s),
         }
         Ok(Some(status))
     }
@@ -600,7 +804,13 @@ impl Keyboard {
     fn drain(&mut self) -> Result<()> {
         self.usable()?;
         for _ in 0..64 {
-            let Some(report) = self.receive(Duration::ZERO)? else { break };
+            let Some(report) = self.receive(Duration::ZERO)? else {
+                // All it said so far has been read: what is said back of an
+                // older light would have been in there.
+                let now = self.port.now();
+                self.sent.retain(|(_, at)| at.is_none_or(|at| now.saturating_duration_since(at) <= ECHO));
+                break;
+            };
             self.note(&report)?;
         }
         Ok(())

@@ -12,6 +12,7 @@ import { SHOTS } from "./screenshots/shots.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const list = JSON.parse(read("crates/kb-devices/boards.json"));
+const familyFacts = JSON.parse(read("app/src/bindings/family-facts.json"));
 const drawingOf = (id) => JSON.parse(read(`app/src/bindings/geometry-${id}.json`));
 
 test("every keyboard of the list can be shown, nothing drawn over a key", () => {
@@ -56,7 +57,7 @@ test("every keyboard of the list offers what the backend offers on it", () => {
 // boards.rs `the_screen_and_the_knob_are_drawn_where_they_are`.
 test("the screen and the knob go where the backend puts them", () => {
   const screens = { "ajazz-ak980-pro": [240, 135], "ajazz-ak980-v2-pro": [240, 135] };
-  for (const [id, m] of Object.entries(MODEL_FILES)) screens[id] = [m.screen.width, m.screen.height];
+  for (const [id, m] of Object.entries(MODEL_FILES)) if (m.screen) screens[id] = [m.screen.width, m.screen.height];
   for (const [id, [width, height]] of Object.entries(screens)) {
     const real = drawingOf(id);
     const drawn = furnish({ ...real, screen: null, knob: null }, { width, height }, !!real.knob);
@@ -71,12 +72,21 @@ test("the screen and the knob go where the backend puts them", () => {
 test("a keyboard with a model file is shown as the file says", () => {
   const files = readdirSync(new URL("../crates/kb-devices/models/", import.meta.url)).map((f) => f.replace(/\.toml$/, ""));
   // The two AK980s have stand-ins of their own.
-  assert.deepEqual(Object.keys(MODEL_FILES).sort(), files.filter((f) => !f.startsWith("ajazz-ak980")).sort());
+  const own = ["ajazz-ak980-pro", "ajazz-ak980-v2-pro"];
+  assert.deepEqual(Object.keys(MODEL_FILES).sort(), files.filter((f) => !own.includes(f)).sort());
   for (const [id, m] of Object.entries(MODEL_FILES)) {
     const toml = read(`crates/kb-devices/models/${id}.toml`);
     const field = (key) => toml.match(new RegExp(`^${key} = (.+)$`, "m"))[1].replace(/^\["|"\]$|^"|"$/g, "");
-    const said = [field("name"), field("vendor"), field("protocol"), field("layout"), field("product_is"), `0x${m.pid}`, field("has_knob")];
-    assert.deepEqual([m.name, m.vendor, m.protocol, m.layout, m.product, field("pid"), String(m.hasKnob)], said, id);
+    const list = (key) => toml.match(new RegExp(`^${key} = \\[(.*)\\]$`, "m"))[1].split(", ").map((v) => v.replaceAll('"', ""));
+    assert.ok(list("product_is").includes(m.product), id);
+    assert.deepEqual(m.features, list("capabilities"), id);
+    assert.equal(m.oneColor, /^one_color = true$/m.test(toml), id);
+    assert.equal(m.magnetic, /^magnetic = true$/m.test(toml), id);
+    assert.equal(!!m.ownEffects, familyFacts[m.protocol].ownEffects, id);
+    const said = [field("name"), field("vendor"), field("protocol"), field("layout"), `0x${m.pid}`, field("has_knob")];
+    assert.deepEqual([m.name, m.vendor, m.protocol, m.layout, field("pid"), String(m.hasKnob)], said, id);
+    assert.equal(!!m.screen, /^\[screen\]$/m.test(toml), id);
+    if (!m.screen) continue;
     assert.deepEqual([m.screen.width, m.screen.height], [Number(field("width")), Number(field("height"))], id);
     assert.ok(m.maxFrames <= Number(field("max_frames")), id);
   }

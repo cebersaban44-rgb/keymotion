@@ -57,7 +57,7 @@ const fn at(usage_page: u16, usage: u16, interface: i32, descriptor: &'static st
 }
 
 /// Report 28: `1CA6:5405`, which its owner calls an AK980 MAX.
-pub static AK980_MAX: UsbBoard = UsbBoard {
+pub const AK980_MAX: UsbBoard = UsbBoard {
     pid: 0x5405,
     product: "AJAZZ Keyboard",
     collections: &[
@@ -69,6 +69,10 @@ pub static AK980_MAX: UsbBoard = UsbBoard {
         at(0xFFB0, 0x0001, 2, FFB0),
     ],
 };
+
+/// The same board in a keyboard of AJAZZ's that has no model file.
+pub static OTHER: UsbBoard =
+    UsbBoard { pid: AK980_MAX.pid, product: "AJAZZ TEST BOARD", collections: AK980_MAX.collections };
 
 /// Report 97: `1CA6:090E`. Its `FFF0` collection has the command channel's
 /// shape, and no file of the vendor mentions it.
@@ -340,7 +344,8 @@ pub struct Faults {
     pub touched: Option<usize>,
     /// A key that is written takes this one along.
     pub neighbour: Option<usize>,
-    /// This part of a macro's steps is answered and not stored.
+    /// This part of a macro's steps, or of the painted keys, is answered and
+    /// not stored.
     pub lost_part: Option<u8>,
     /// A macro's head is answered and not stored.
     pub lost_head: bool,
@@ -559,13 +564,14 @@ impl SimState {
     /// A write, done as the vendor's page expects it; its reply, empty for
     /// none. `None` for a question.
     fn store(&mut self, req: &[u8]) -> Option<Vec<u8>> {
-        if !matches!(req[..2], [5, 2] | [3, 4] | [7, 2 | 4]) {
+        if !matches!(req[..2], [5, 2 | 4] | [3, 4] | [7, 2 | 4]) {
             return None;
         }
         assert!(self.kind == 1 && !self.bootloader, "written to no keyboard");
         let used = match req[..4] {
             [5, 2, _, 0] => 4 + 6,
             [5, 2, _, 1] => 4 + 32,
+            [5, 4, 0, _] => 64,
             [3, 4, 0, _] => 7,
             [7, 2, ..] => 9,
             [7, 4, ..] => 64,
@@ -574,9 +580,11 @@ impl SimState {
         assert!(req[used..].iter().all(|&b| b == 0), "bytes behind a write");
         let faults = self.faults.clone();
         let light = [req[2], req[3]];
-        let done = !faults.ignore_writes && !(req[0] == 5 && faults.ignored.contains(&light));
+        let of_light = req[..2] == [5, 2];
+        let done = !faults.ignore_writes && !(of_light && faults.ignored.contains(&light));
         match req[0] {
-            5 => self.store_light(&req[..used], done),
+            5 if of_light => self.store_light(&req[..used], done),
+            5 => self.store_lamps(&req[..used], done && faults.lost_part != Some(req[3])),
             3 => self.store_key(req[3], req[4], u16::from_le_bytes([req[5], req[6]]), done),
             _ => self.store_macro(&req[..used], done),
         }
@@ -588,7 +596,7 @@ impl SimState {
         }
         Some(if faults.silent_writes {
             Vec::new()
-        } else if req[0] == 5 && faults.refused.contains(&light) {
+        } else if of_light && faults.refused.contains(&light) {
             report(&[&[5, 0xFF]])
         } else if req[0] == 7 && faults.refused.contains(&[7, req[1]]) {
             report(&[&[7, 0xFF]])
@@ -618,6 +626,23 @@ impl SimState {
             a.palette.copy_from_slice(&req[4..]);
         }
         self.stale = (what == 0 && stale > 0).then_some((old, stale));
+    }
+
+    fn store_lamps(&mut self, req: &[u8], done: bool) {
+        let part = req[3];
+        assert!(part < 9 && self.read_before(&[5, 3, 0, part]), "lamps painted before they were read: {part}");
+        let area = &mut self.profile_mut().areas[0];
+        for (i, lamp) in req[4..].chunks_exact(4).enumerate() {
+            let at = 15 * usize::from(part) + i;
+            if at >= CELLS {
+                assert!(lamp == [0; 4], "a lamp behind the last cell");
+                continue;
+            }
+            assert!(matches!(lamp[3], 0 | 0xFF), "a mark nobody writes: {lamp:02X?}");
+            if done {
+                area.painted[at] = (lamp[3] == 0xFF).then_some([lamp[0], lamp[1], lamp[2]]);
+            }
+        }
     }
 
     fn store_macro(&mut self, req: &[u8], done: bool) {

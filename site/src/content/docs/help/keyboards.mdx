@@ -19,7 +19,7 @@ Each brand has its own page with its models: [AJAZZ](/keymotion/keyboards/ajazz/
 3. If something hasn't been confirmed on your keyboard yet, a short [test guide](#the-test-guide) turns it on, one step at a time.
 4. If Keymotion doesn't recognize your keyboard yet, it asks you to send its details from inside the app. We add the support, and if you like, we let you know in the app's **Inbox** when your keyboard is supported: see [A keyboard Keymotion doesn't recognize yet](#a-keyboard-keymotion-doesnt-recognize-yet).
 
-Keymotion writes nothing to your keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. Keyboards are added from their makers' own software and from the details their owners send.
+Keymotion writes nothing to your keyboard before a feature is confirmed to work on it, so trying it puts your keyboard at no risk. The exception is a few AJAZZ keyboards that nobody on the project has, such as the AK820 MAX: you try those yourself in a guide that first says what may not come back. Keyboards are added from their makers' own software and from the details their owners send.
 
 Keymotion changes settings over the USB cable; on the AK980 PRO, the lighting effect and the clock can also be set over the 2.4 GHz receiver. What you save is kept on the keyboard itself, so it keeps working with Keymotion closed and over the keyboard's other connections. [Connecting the keyboard](/keymotion/guide/connecting/) explains the connections.
 
@@ -99,6 +99,18 @@ The test guide makes sure each feature works on your keyboard before Keymotion u
 The guide itself writes nothing to the keyboard, except in its last step: you save on the pages, as usual. In **Keyboard settings**, on your click, the guide sets the shortest sleep time, or on a keyboard without one the slowest key response, and when you have answered it sets the maker's usual values, or what you last saved from Keymotion. If the cable is out at that moment, or Keymotion was closed, it does so as soon as the keyboard is on the cable again. Past the backup, saving asks no **Untested firmware** question while the guide is open. One step, the screen, may replace the keyboard's clock page; choose **Skip** to keep it.
 
 <Screenshot name="aa-guide-summary" alt="The test guide's last screen, Test finished: what was unlocked and what stays locked, the steps with their answers, and the Send results button" />
+
+### Keyboards we don't have
+
+Some AJAZZ keyboards, such as the AK820 MAX, the AK108 V2, the AK820, the AK820 V2 and the AK980 MAX, are built on other makers' chips and take other commands. Nobody on the project has one. They have a guide of their own, and every feature stays locked there until you have tried it on your own keyboard: what other owners saw working opens nothing on these, and neither does a backup file. Until you start the guide, Keymotion sends nothing to the keyboard.
+
+- **What may go wrong comes first.** The first page says what will change and what may not come back: your light, key colors you set yourself, keys you changed in AJAZZ's program. It asks up to three short questions about them and goes on only once you have ticked that you read it. If you'd rather not try, the keyboard keeps working as it does, and the card leads to AJAZZ's own page for it.
+- **Small steps.** On these keyboards the guide itself does one small thing at a time, only when you press its button: the light one level dimmer and back, three keys lit for five seconds, Esc painted orange, PgDn acting as Pause and back. Each keyboard gets only the steps it can do. In one step you unplug the cable for ten seconds and plug it in again. The AK820 V2 and the AK980 MAX can tell Keymotion what they hold, so their guide begins with a backup.
+- **Before each button, the step says what won't come back.** Most of these keyboards can't tell Keymotion which colors or keys you had set. You can skip any step.
+- **If something isn't as expected**, the guide stops and sends nothing more until you have unplugged the keyboard and plugged it in again. If you close the window in the middle of a step, the light or key it had changed goes back at once; if the cable comes out, when it is in again. If something else keeps it from going back, such as AJAZZ's program running, **Connection** says so, and Keymotion does it later by itself. While a step is open, nothing else in Keymotion saves to the keyboard.
+- **Worked** turns the feature on for this keyboard and firmware, and saving asks no **Untested firmware** question for it. **Didn't work** keeps it locked, and the guide goes on to the next one. **Send results** at the end shows you the text before anything is sent; where the guide stopped, it includes what the keyboard answered.
+
+On the AK820 MAX and the AK108 V2, short lights (a reminder, an alert, an AI agent's signal, a profile's light) then show only while another live light is on, such as music or the system gauges. We don't know how writing very often affects these keyboards. After a live light they go back to the last light Keymotion knows: on the AK108 V2, which never says which light is on, that replaces one you picked with **Fn**, and on the AK820 MAX one you picked while Keymotion was closed or the cable was out. The AK820 has light effects only, in one color.
 
 ## Good to know
 

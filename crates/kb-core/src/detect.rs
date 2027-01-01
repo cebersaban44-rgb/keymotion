@@ -9,7 +9,10 @@ use kb_devices::{
 use kb_transport::descriptor::array_top;
 use kb_transport::hid::{self, HidInterface};
 use serde::Serialize;
+use std::borrow::Cow;
 use std::cmp::Reverse;
+use std::collections::BTreeSet;
+use std::sync::Mutex;
 
 /// Usage page and usage of a keyboard's collections: its keys, and its
 /// media keys (consumer control).
@@ -107,6 +110,16 @@ pub fn mode_capabilities(model: &Model, mode: &ModeSpec) -> Vec<Capability> {
 }
 
 impl DetectedKeyboard {
+    /// Take `model` in place of this one's: the same one with the drawing the
+    /// keyboard told of itself (`kb_devices::drawn`).
+    pub fn redraw(&mut self, model: &'static Model) {
+        let at = self.model.modes.iter().position(|m| std::ptr::eq(m, self.mode));
+        let same = model.id == self.model.id && model.modes.len() == self.model.modes.len();
+        if let Some(mode) = at.filter(|_| same).and_then(|at| model.modes.get(at)) {
+            (self.model, self.mode) = (model, mode);
+        }
+    }
+
     /// Features usable right now: what the app drives in the detected mode,
     /// given the interfaces the OS actually exposed.
     pub fn capabilities(&self) -> Vec<Capability> {
@@ -192,6 +205,7 @@ pub fn detect(interfaces: &[HidInterface], ble: &[BlePeer]) -> Vec<DetectedKeybo
 }
 
 fn detect_among(interfaces: &[HidInterface], ble: &[BlePeer], models: &'static [Model]) -> Vec<DetectedKeyboard> {
+    let interfaces = &*without_bluetooth_mice(interfaces, ble, models);
     // Without the layouts, a name Windows stored proves nothing (`classify`
     // checks such a keyboard further).
     let chosen: Vec<_> =
@@ -431,6 +445,63 @@ fn names_ajazz_mouse(s: &str) -> bool {
     })
 }
 
+/// Whether a name says that the device is a mouse. Not when it names a
+/// keyboard as well, whatever else it says: "AK" and a number, or the name of
+/// one of `models`.
+fn says_mouse(name: &str, models: &[Model]) -> bool {
+    let lower = name.to_lowercase();
+    if !(lower.contains("mouse") || names_ajazz_mouse(name)) || lower.contains("keyboard") {
+        return false;
+    }
+    let ak = |w: &str| w.strip_prefix("ak").is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()));
+    let named = |known: &str| known.len() >= 4 && lower.contains(&known.to_lowercase());
+    let known = |m: &Model| {
+        let over_bluetooth = m.modes.iter().filter_map(|q| q.ble_name_prefix.as_deref()).any(named);
+        over_bluetooth || keyboard_words(&m.name).is_some_and(|n| named(&n))
+    };
+    !lower.split(|c: char| !c.is_ascii_alphanumeric()).any(ak) && !models.iter().any(known)
+}
+
+/// The address in the path of a Bluetooth LE device's HID collection, as
+/// Windows writes it:
+/// `\\?\HID#{00001812-…}_Dev_VID&010c45_PID&fefe_REV&0138_001122334455&Col01#…`
+fn bluetooth_address(path: &str) -> Option<u64> {
+    let hex = |p: &&str| p.len() == 12 && p.bytes().all(|b| b.is_ascii_hexdigit());
+    u64::from_str_radix(path.split(['_', '&', '#']).find(hex)?, 16).ok()
+}
+
+/// `interfaces` without the mice on Bluetooth. SONiX's radio is in mice too,
+/// with the keyboards' ids ("BT5.0MOUSE2" on `0C45:FEFE`, report 121). Their
+/// collections give no name there; the paired device they belong to does.
+fn without_bluetooth_mice<'a>(
+    interfaces: &'a [HidInterface],
+    ble: &[BlePeer],
+    models: &[Model],
+) -> Cow<'a, [HidInterface]> {
+    let mouse = |i: &HidInterface| {
+        if i.bus != hid::Bus::Bluetooth {
+            return None;
+        }
+        let paired = bluetooth_address(&i.path).and_then(|a| ble.iter().find(|p| p.address == a));
+        let names = [i.product.clone(), paired.map(|p| p.name.clone())];
+        names.into_iter().flatten().find(|n| says_mouse(n, models))
+    };
+    let mice: Vec<Option<String>> = interfaces.iter().map(mouse).collect();
+    if mice.iter().all(Option::is_none) {
+        return Cow::Borrowed(interfaces);
+    }
+    mice.iter().flatten().for_each(|name| tell_once(name));
+    interfaces.iter().zip(&mice).filter(|(_, mouse)| mouse.is_none()).map(|(i, _)| i.clone()).collect()
+}
+
+/// Say in the log that `name` is left out: once, every look finds it again.
+fn tell_once(name: &str) {
+    static TOLD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    if TOLD.lock().is_ok_and(|mut told| told.insert(name.to_owned())) {
+        tracing::info!(%name, "a mouse on Bluetooth, left out of the keyboards");
+    }
+}
+
 /// Whether a device is a mouse, or a mouse's receiver, by its first
 /// interface: a pointer there and the keyboard, for its side buttons, on
 /// another ("AJAZZ 2.4G" on 3151:504B, 3151:402D and A8A5:2255 in owners'
@@ -630,6 +701,7 @@ fn classify_with(
     radio: bool,
     mut descriptor: impl FnMut(&HidInterface) -> Option<Vec<u8>>,
 ) -> Found {
+    let interfaces = &*without_bluetooth_mice(interfaces, ble, models);
     /// What the cable's vendor channels say about one family.
     #[derive(Default)]
     struct Verdict {
@@ -1105,6 +1177,54 @@ mod tests {
             let found = see(peers);
             assert_eq!(found.keyboards.len(), 1, "{peers:?}");
             assert!(found.unknown.is_empty(), "{peers:?}");
+        }
+    }
+
+    /// Report 121: a mouse with the radio of SONiX's keyboards was listed as
+    /// an AK980 PRO. Which paired device a collection belongs to is in its
+    /// path.
+    #[test]
+    fn a_bluetooth_mouse_is_not_a_keyboard() {
+        let (keyboard, mouse) = (0x0011_2233_4455, 0xA0B1_C2D3_E4F5);
+        let collection = |address: u64, page, product| {
+            let mut i = iface(0xFEFE, page, hid::Bus::Bluetooth, product);
+            let service = "{00001812-0000-1000-8000-00805f9b34fb}";
+            i.path =
+                format!(r"\\?\HID#{service}_Dev_VID&010c45_PID&fefe_REV&0138_{address:012x}&Col01#9&2cd9bc6c&0&0000");
+            i
+        };
+        let peer =
+            |name: &str, address| BlePeer { name: name.into(), address, address_text: String::new(), connected: true };
+        let see = |list: &[HidInterface], peers: &[BlePeer]| {
+            let found = classify(list, peers, |_| None);
+            assert_eq!(detect(list, peers).len(), found.keyboards.len());
+            assert!(found.unknown.is_empty(), "{:?}", found.unknown);
+            found.keyboards.into_iter().map(|k| (k.connection, k.standard_collections)).collect::<Vec<_>>()
+        };
+        for name in ["BT5.0MOUSE2", "Wireless Mouse", "AJAZZ AJ139 V2 MC"] {
+            let of_the_mouse = [collection(mouse, 1, "Model_Number"), collection(mouse, 0x000C, "")];
+            assert!(see(&of_the_mouse, &[peer(name, mouse)]).is_empty(), "{name}");
+            // The keyboard beside it stays, whatever its owner calls it.
+            for own in ["AK980 PRO-1", "Mine"] {
+                let both = [&of_the_mouse[..], &[collection(keyboard, 1, "Model_Number")]].concat();
+                let peers = [peer(name, mouse), peer(own, keyboard)];
+                assert_eq!(see(&both, &peers), [(ConnectionKind::Bluetooth, 1)], "{name}, {own}");
+            }
+        }
+        // By its own name too.
+        assert!(see(&[iface(0xFEFE, 1, hid::Bus::Bluetooth, "BT5.0MOUSE2")], &[]).is_empty());
+        // A name with a keyboard in it stays one, whatever else it says.
+        let mouse = |name| says_mouse(name, catalogue().unwrap());
+        assert!(mouse("BT5.0MOUSE2") && mouse("Mouse 870") && mouse("Teak 2 mouse"));
+        for name in [
+            "AK980 PRO-1",
+            "AK980 PRO mouse keys",
+            "my ak820-mouse",
+            "AK999MOUSE",
+            "AULA F75 Max mouse layer",
+            "Keyboard and mouse set",
+        ] {
+            assert!(!mouse(name), "{name}");
         }
     }
 
@@ -2146,11 +2266,52 @@ mod tests {
         }))
     }
 
+    /// Shinetek's three with a model file are those keyboards, by their ids
+    /// and the names their owners' gave; what is written to them, their
+    /// owner opens in the guide.
+    #[test]
+    fn shineteks_keyboards_are_told_by_ids_and_name() {
+        for ((vid, pid, name, speaks, collections), id) in
+            NEW_KINDS.into_iter().zip(["ajazz-ak820-max", "ajazz-ak820-max", "ajazz-ak108-v2", "ajazz-ak820"])
+        {
+            let found = classify(&on_usb(vid, pid, name, collections), &[], new_layouts);
+            let [k] = &found.keyboards[..] else { panic!("{name}: {:?}", found.unknown) };
+            assert_eq!((k.model.id.as_str(), k.protocol()), (id, speaks));
+            let usage = k.command.as_ref().map(|i| (i.usage_page, i.usage));
+            assert!(usage.is_some_and(|(p, u)| crate::shape::command_usage(p, u) == Some(speaks)), "{name}");
+            assert!(k.display.is_none() && found.unknown.is_empty());
+            assert!(speaks.facts().writable && !speaks.facts().results_carry, "only its owner opens it");
+            // Every key's light is the one the family's own table has.
+            let board = kb_protocol::shinetek::Board::from_usb(vid, pid).unwrap();
+            let keys = &k.model.geometry.as_ref().unwrap().keys;
+            let of = |hid| if hid == kb_protocol::shinetek::FN_KEY { 0xAF } else { hid };
+            let lights: std::collections::BTreeMap<u8, u8> = board.leds().map(|(led, hid)| (led, of(hid))).collect();
+            assert_eq!(keys.iter().map(|k| (k.led, k.hid)).collect::<std::collections::BTreeMap<_, _>>(), lights);
+        }
+    }
+
+    /// SparkLink's two with a model file are those keyboards. They have no
+    /// drawing until they have told theirs.
+    #[test]
+    fn sparklinks_keyboards_are_told_by_ids_and_name() {
+        let of_it = NEW_KINDS.into_iter().filter(|k| k.3 == Protocol::SparkLink);
+        for ((vid, pid, name, speaks, collections), id) in of_it.zip(["ajazz-ak980-max", "ajazz-ak820-v2"]) {
+            let found = classify(&on_usb(vid, pid, name, collections), &[], new_layouts);
+            let [k] = &found.keyboards[..] else { panic!("{name}: {:?}", found.unknown) };
+            assert_eq!((k.model.id.as_str(), k.protocol(), k.record_id()), (id, speaks, format!("{id}.spark")));
+            assert_eq!(k.command.as_ref().map(|i| (i.usage_page, i.usage)), Some((0xFFB0, 0x0001)), "{name}");
+            assert!(k.display.is_none() && found.unknown.is_empty());
+            assert!(k.model.magnetic && k.model.geometry.is_none() && !speaks.facts().writable);
+        }
+    }
+
     /// Known, listed with what it speaks, and not driven: no channel of it is
-    /// among the ones the app opens.
+    /// among the ones the app opens, under a name nobody gave yet.
     #[test]
     fn the_new_families_are_known_and_not_driven() {
         for (vid, pid, name, speaks, collections) in NEW_KINDS {
+            assert!(!name.contains("K87"));
+            let name = "K87 Max";
             let found = classify(&on_usb(vid, pid, name, collections), &[], new_layouts);
             assert!(found.keyboards.is_empty(), "{name}");
             let [k] = &found.unknown[..] else { panic!("{name}: {:?}", found.unknown) };
@@ -2243,11 +2404,11 @@ mod tests {
         let steel = on_usb(0x1038, 0x1610, "SteelSeries Apex", &[(0x0001, 0x0006, 0), (0xFFC0, 0x0001, 1)]);
         assert!(classify(&steel, &[], never).unknown.is_empty());
         // Without a name it may be in its bootloader; a stored name is not
-        // one it gave.
+        // one it gave. (A model's counts where its layout is there in full.)
         let nameless: Vec<_> =
             on_usb(0x1CA6, 0x5405, "", spark).into_iter().map(|i| HidInterface { product: None, ..i }).collect();
         assert!(classify(&nameless, &[], never).unknown.iter().all(|k| k.speaks.is_none()));
-        let from_before = stored(on_usb(0x1CA6, 0x5405, "AJAZZ Keyboard", spark));
+        let from_before = stored(on_usb(0x1CA6, 0x5405, "K87 Max", spark));
         assert!(classify(&from_before, &[], never).unknown.iter().all(|k| k.speaks.is_none()));
         // A mouse of the same maker, and a receiver, are not asked.
         let mouse = on_usb(0x1CA6, 0x2001, "AJ199", &[(0x0001, 0x0002, 0), (0x0001, 0x0006, 1), (0xFFB0, 0x0001, 2)]);
