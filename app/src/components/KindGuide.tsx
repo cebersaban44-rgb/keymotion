@@ -424,6 +424,7 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
   const at = p.at;
   const first = at === "read";
   const last = screenAfter(p) === "done";
+  const skips = isLook(at) && !p.looks?.[at];
   // What a keyboard that tells all it holds lacks for the step.
   const lacks: MessageKey | undefined = p.manner === "reads" && shown.pressed === 0 ? LACKS[at] : undefined;
   return (
@@ -461,8 +462,8 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
               {t("guide.back")}
             </button>
           )}
-          <button type="button" className="btn-primary" disabled={away || (busy !== null && !isLook(at)) || !canGoOn(p, shown, asked)} onClick={nextKind} data-guide-next>
-            {t(first ? "guide.begin" : isLook(at) && !p.looks?.[at] ? "guide.r.skipped" : last ? "guide.finish" : "guide.next")}
+          <button type="button" className={skips ? "btn-secondary" : "btn-primary"} disabled={away || (busy !== null && !isLook(at)) || !canGoOn(p, shown, asked)} onClick={nextKind} data-guide-next>
+            {t(first ? "guide.begin" : skips ? "guide.r.skipped" : last ? "guide.finish" : "guide.next")}
           </button>
         </div>
       </footer>
@@ -829,7 +830,7 @@ function LookStep({ p, at }: { p: KindProgress; at: KindLook }) {
       {look === null && seen && <Seen at={at} seen={seen} />}
       {over && (
         <button type="button" className={`btn-sm mt-3.5 ${seen && seen !== "lit" ? "btn-secondary" : "btn-primary"}`} disabled={busy} onClick={() => void startLook(at)} data-kind-look-start>
-          {t("pomo.start")}
+          {t(seen && seen !== "lit" ? "kg.again" : "pomo.start")}
         </button>
       )}
     </>
