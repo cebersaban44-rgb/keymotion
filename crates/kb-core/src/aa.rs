@@ -1224,16 +1224,47 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// remembered for one session only: a reset notice clears it
     /// ([`Self::after_io`]) and a reopened channel is a new driver, which
     /// starts without it.
+    ///
+    /// A number that means off on this keyboard ([`Lights::is_off`]) is 0
+    /// here, and known to be.
     fn interpret(&self, read: AaEffect) -> EffectRead {
         let quirk = read.color_part() == effect::READBACK_QUIRK;
-        if let Some(w) = self.written.filter(|w| w.matches_readback(&read)) {
+        if let Some(w) = self.written.filter(|w| self.reads_back(w, &read)) {
             let mut e = AaEffect { mode: w.mode, ..read };
             if quirk {
                 e = e.with_color(w.color_part());
             }
             return EffectRead { effect: e, color_known: true, mode_known: true };
         }
-        EffectRead { effect: read, color_known: !quirk, mode_known: read.mode != 0 }
+        let effect = self.without_off_number(read);
+        EffectRead { effect, color_known: !quirk, mode_known: read.mode != 0 }
+    }
+
+    /// `e` as read, with mode 0 where its number means off on this keyboard.
+    fn without_off_number(&self, e: AaEffect) -> AaEffect {
+        AaEffect { mode: if self.lights().is_off(e.mode) { 0 } else { e.mode }, ..e }
+    }
+
+    /// The number other than 0 the keyboard, read last, gave for a light that
+    /// is off ([`Lights::is_off`]).
+    pub fn off_number(&self) -> Option<u8> {
+        let mode = *self.snapshot.as_ref()?.effect.0.first()?;
+        self.lights().is_off(mode).then_some(mode)
+    }
+
+    /// `read` beside a write of `written`: on a keyboard with a number of its
+    /// own for off, that number counts as 0 after a write of 0 alone.
+    fn read_after(&self, written: &AaEffect, read: &AaEffect) -> AaEffect {
+        if written.mode == 0 {
+            self.without_off_number(*read)
+        } else {
+            *read
+        }
+    }
+
+    /// Whether `read` is what `written` reads back as on this keyboard.
+    fn reads_back(&self, written: &AaEffect, read: &AaEffect) -> bool {
+        written.matches_readback(&self.read_after(written, read))
     }
 
     fn remember(&mut self, read: AaEffect) -> EffectRead {
@@ -1368,23 +1399,23 @@ impl<P: OutputPort> AaKeyboard<P> {
                 tracing::info!("a sixth level ended in an error ({err}); the fifth goes");
                 e = levels_in_range(e, effect::MAX_LEVEL);
                 let sent = self.send_effect(&e, effect::MAX_LEVEL)?;
-                self.sixth_failed = e.matches_readback(&sent.1);
+                self.sixth_failed = self.reads_back(&e, &sent.1);
                 sent
             }
             sent => sent?,
         };
-        if e.above_family() && !e.matches_readback(&back) {
+        if e.above_family() && !self.reads_back(&e, &back) {
             tracing::info!(brightness = back.brightness, speed = back.speed, "no sixth level kept; the fifth goes");
             // A light key or the maker's program in between, or a reset
             // (nothing it was told was kept), says nothing about the level.
             // One that ignores the effect whole still holds the one before.
-            let level = only_sixth_differs(&e, &back) || before.as_ref() == Some(&raw);
+            let level = only_sixth_differs(&e, &self.read_after(&e, &back)) || before.as_ref() == Some(&raw);
             e = levels_in_range(e, effect::MAX_LEVEL);
             (raw, back) = self.send_effect(&e, effect::MAX_LEVEL)?;
-            self.sixth.refused |= level && e.matches_readback(&back) && self.watch.resets == resets;
+            self.sixth.refused |= level && self.reads_back(&e, &back) && self.watch.resets == resets;
         }
         let read = self.remember(back);
-        if !e.matches_readback(&back) {
+        if !self.reads_back(&e, &back) {
             self.written = None;
             self.effect = Some(self.interpret(back));
             return Err(self.readback_failed("effect"));
@@ -1466,7 +1497,7 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// programs do, in colours the keyboard doesn't tell.
     pub fn recognised(&self, app: AaEffect, read: &AaEffect) -> Option<AaEffect> {
         let written = self.as_written(app.with_top(self.lights().top));
-        let e = [app, written].into_iter().find(|e| e.matches_readback(read))?;
+        let e = [app, written].into_iter().find(|e| self.reads_back(e, read))?;
         let others = e.above_family() && effect::shows_color(e.mode) && self.sixth.written != Some(written);
         (!others).then(|| e.with_color(written.color_part()))
     }
@@ -1941,6 +1972,8 @@ impl<P: OutputPort> AaKeyboard<P> {
         left: &mut Option<u8>,
     ) -> Result<Option<AaEffect>> {
         let saved = backup.effect().ok_or(AaError::Invalid(CodecError::Malformed("effect")))?;
+        // Off goes back as 0, whatever number the keyboard gave for it.
+        let saved = self.without_off_number(saved);
         let lights = self.lights();
         let color = backup.effect_color.map(EffectColor::from).or(effect_color);
         if !backup.effect_mode_known() {
@@ -1949,7 +1982,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             // otherwise the backup's per-key table decides: one that lights
             // a key was meant to show (128), an empty one shows nothing
             // either way (off).
-            if reads_as(&fresh.effect).same_settings(&reads_as(&saved)) {
+            if self.off_number().is_none() && reads_as(&fresh.effect).same_settings(&reads_as(&saved)) {
                 return Ok(None);
             }
             let lit = self.layout.keys().iter().any(|k| perkey::shown(&backup.per_key.0, k.aa) != [0, 0, 0]);

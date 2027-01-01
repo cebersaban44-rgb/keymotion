@@ -16,6 +16,14 @@
 //! ([`READBACK_QUIRK`]). So a read-back confirms levels and direction, and
 //! the mode only up to that ambiguity ([`AaEffect::matches_readback`]); the
 //! colour never.
+//!
+//! On some keyboards the number reported for a light that is off is one past
+//! the family's own ([`EXTRA_MODES`]): an Epomaker HE80 (firmware 1.16) says
+//! 25, which is an effect on the keyboards its maker lists it for. The
+//! makers' web driver goes by that list alone (read on 2027-01-01): a light
+//! is on in modes 20, 21 and 128 and in those it lists for the keyboard, and
+//! off in any other. Which of them a keyboard has is the model's to say
+//! (kb-core `Lights::is_off`).
 
 use super::{range, CodecError};
 use crate::sonix::{self, Effect, EffectSettings, Rgb};
@@ -30,6 +38,9 @@ pub const PER_KEY_MODES: [u8; 3] = [20, 21, MODE_PER_KEY];
 /// Modes a read reports as 0: off and the three per-key modes. A read of 0
 /// is one of them; which one, the keyboard does not tell.
 pub const READS_AS_OFF: [u8; 4] = [0, 20, 21, MODE_PER_KEY];
+/// Mode numbers past the family's own. The makers list 23 to 33 for some
+/// keyboards ([`MORE_EFFECTS`]) and 22 for none.
+pub const EXTRA_MODES: std::ops::RangeInclusive<u8> = 22..=33;
 /// Byte 4, as both AJAZZ tools write it.
 pub const DRIVER_SETTING: u8 = 0xFF;
 /// Bytes 14–15, as AJAZZ's WebHID driver writes them for this keyboard.
@@ -83,11 +94,11 @@ pub fn is_valid_mode(m: u8) -> bool {
 /// Whether a keyboard of the family can report effect mode `m`: the app's,
 /// and those the maker's web driver adds on some of its keyboards (22-25,
 /// 26-33 and 254, `lightingConfig.customEffect`; about one listed keyboard
-/// in five has some). The app offers [`MORE_EFFECTS`] where the maker does; a keyboard running
-/// one is the keyboard this driver knows, and a backup taken then puts the
-/// same mode back.
+/// in five has some). The app offers [`MORE_EFFECTS`] where the maker does; a
+/// keyboard reporting one is the keyboard this driver knows, and a backup
+/// taken then puts the same mode back, or off where its maker doesn't list it.
 pub fn is_known_mode(m: u8) -> bool {
-    is_valid_mode(m) || (22..=33).contains(&m) || m == 254
+    is_valid_mode(m) || EXTRA_MODES.contains(&m) || m == 254
 }
 
 /// Whether a read that reports mode `read` can follow a write of mode
