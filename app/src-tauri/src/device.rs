@@ -5076,7 +5076,12 @@ impl Actor {
                 if done.is_ok() {
                     match action {
                         GuideAction::Ask => self.guide.was_asked(key),
-                        GuideAction::OwnChange => self.guide.goes_on(key),
+                        GuideAction::OwnChange => {
+                            self.guide.goes_on(key);
+                            self.next_enumerate = Instant::now();
+                        }
+                        // The pages say it is so at once.
+                        GuideAction::ColorsOff => self.next_enumerate = Instant::now(),
                         _ => {}
                     }
                     if self.open_driver().is_some_and(Driver::backed_up) && self.trials.backed_up(key) {
