@@ -9,11 +9,12 @@
 //! doesn't assign either.
 //!
 //! Everything is looked at before the first packet goes out. Each key is
-//! written once; then its whole row is read back, so that a neighbour that
-//! changed too is noticed.
+//! written once, and its whole row read back before the next one, so that a
+//! neighbour that changed too is noticed. Like the lights, a save belongs to a
+//! backup ([`super::lights`]); here also to its system.
 
-use super::lights::rest;
-use super::{global, keymap, layout, CodeRow, Read, Result, Spark, SparkError, SparkSnapshot, System};
+use super::lights::{keep, Tie};
+use super::{keymap, layout, CodeRow, Read, Result, Spark, SparkError, SparkSnapshot, System};
 use kb_protocol::spark::guard::{guard_write, Told};
 use kb_protocol::spark::keymap::Code;
 use kb_protocol::spark::layout::Shape;
@@ -31,51 +32,76 @@ pub enum Kept {
     Advanced,
 }
 
-/// Rows with a key to change: the row as it will be, and each key's column and
-/// new code.
-type Plan = BTreeMap<u8, (CodeRow, Vec<(u8, Code)>)>;
+/// A key to change.
+#[derive(Debug, Clone, Copy)]
+struct Change {
+    row: u8,
+    col: u8,
+    now: Code,
+    code: Code,
+    /// The keyboard itself reported the new code for this key once, in the
+    /// backup or as the factory's ([`Told`]).
+    known: bool,
+}
+
+impl Change {
+    fn write(self, code: Code) -> Write {
+        Write::Key { layer: 0, row: self.row, col: self.col, code }
+    }
+
+    fn told(self) -> Option<Told> {
+        self.known.then_some(Told::Code(self.code))
+    }
+}
 
 impl Spark {
-    /// Give keys of the base layer another code: cell and code, for
-    /// `system`'s set, which must be the active one. All of them or, if one
-    /// has to be left alone, none ([`SparkError::KeptKey`]). Returns how many
-    /// had to be written. **Writes the keyboard's memory.**
-    pub fn set_keys(&mut self, system: System, keys: &BTreeMap<u8, Code>) -> Result<usize> {
-        let profile_changes = self.watch().profile_changes;
-        self.is_active(system)?;
-        let (plan, kept) = self.plan(keys)?;
+    /// Give keys of the base layer another code, by cell, in the profile and
+    /// for the system of `backup`. A code the app doesn't build goes only to
+    /// a key that had it in the backup or from the factory. All of them or,
+    /// if one has to be left alone, none ([`SparkError::KeptKey`]). Returns
+    /// how many had to be written. **Writes the keyboard's memory.**
+    pub fn set_keys(&mut self, backup: &SparkSnapshot, keys: &BTreeMap<u8, Code>) -> Result<usize> {
+        let tie = self.tied_keys(backup)?;
+        let (plan, kept) = self.plan(tie, backup, keys)?;
         if let Some(&(cell, why)) = kept.first() {
             return Err(SparkError::KeptKey { cell, why });
         }
-        self.write_keys(system, &plan, false, profile_changes)
+        self.write_keys(tie, &plan, false)
     }
 
-    /// Put the base layer of a backup back: the same keyboard, the same
-    /// profile and the same system. Returns how many keys were written, and
-    /// the ones that differ from the backup and have to be left alone.
+    /// Put the base layer of a backup back. Returns how many keys were
+    /// written, and the ones that differ from the backup and have to be left
+    /// alone. Each of the others is tried; the first error is the result.
     /// **Writes the keyboard's memory.**
     pub fn restore_keys(&mut self, backup: &SparkSnapshot) -> Result<(usize, Vec<u8>)> {
-        let profile_changes = self.watch().profile_changes;
-        self.belongs(backup)?;
-        let system = System::from_byte(backup.system).ok_or(SparkError::OtherKeyboard)?;
-        self.is_active(system)?;
+        let tie = self.tied_keys(backup)?;
         let keys = backup.keys_there().into_iter().filter_map(|c| Some((c, backup.code(0, c)?))).collect();
-        let (plan, kept) = self.plan(&keys)?;
-        let written = self.write_keys(system, &plan, true, profile_changes)?;
+        let (plan, kept) = self.plan(tie, backup, &keys)?;
+        let written = self.write_keys(tie, &plan, true)?;
         Ok((written, kept.into_iter().map(|(cell, _)| cell).collect()))
     }
 
-    /// An error unless `system`'s keys are the active ones.
-    fn is_active(&mut self, system: System) -> Result<()> {
-        if global::system(&self.ask(Read::System)?)? == system {
-            Ok(())
-        } else {
-            Err(SparkError::OtherSystem)
+    /// [`Self::tied`], and the backup's system must be the active one.
+    fn tied_keys(&mut self, backup: &SparkSnapshot) -> Result<Tie> {
+        let tie = self.tied(backup)?;
+        let system = System::from_byte(backup.system).ok_or(SparkError::OtherKeyboard)?;
+        if self.system_now()? != system {
+            return Err(SparkError::OtherSystem);
         }
+        Ok(Tie { system: Some(system), ..tie })
+    }
+
+    fn base_row(&mut self, tie: Tie, row: u8) -> Result<CodeRow> {
+        self.steady(tie, |kb| Ok(keymap::parse_row(&kb.ask(Read::Keys { layer: 0, row })?)?))
     }
 
     /// Which keys differ, and which of those have to be left alone.
-    fn plan(&mut self, keys: &BTreeMap<u8, Code>) -> Result<(Plan, Vec<(u8, Kept)>)> {
+    fn plan(
+        &mut self,
+        tie: Tie,
+        backup: &SparkSnapshot,
+        keys: &BTreeMap<u8, Code>,
+    ) -> Result<(Vec<Change>, Vec<(u8, Kept)>)> {
         let mut rows: BTreeMap<u8, Vec<(u8, u8, Code)>> = BTreeMap::new();
         let mut kept = Vec::new();
         for (&cell, &code) in keys {
@@ -84,68 +110,56 @@ impl Spark {
                 None => kept.push((cell, Kept::NoKey)),
             }
         }
-        let mut plan = Plan::new();
+        let system = tie.system.unwrap_or(System::Windows);
+        let mut plan = Vec::new();
         for (row, keys) in rows {
-            let now = keymap::parse_row(&self.ask(Read::Keys { layer: 0, row })?)?;
+            let held = self.base_row(tie, row)?;
             let places = layout::parse_row(&self.ask(Read::Places { row })?)?;
-            let (mut wanted, mut changes) = (now, Vec::new());
             for (cell, col, code) in keys {
-                let at = usize::from(col);
-                if now[at] == code {
+                let (now, place) = (held[usize::from(col)], places[usize::from(col)]);
+                if now == code {
                     continue;
                 }
-                let why = if !places[at].is_some_and(|p| p.shape.is_key() && p.shape != Shape::Knob) {
+                let why = if !place.is_some_and(|p| p.shape.is_key() && p.shape != Shape::Knob) {
                     Some(Kept::NoKey)
-                } else if now[at].is_own() || code.is_own() {
+                } else if now.is_own() || code.is_own() {
                     Some(Kept::Own)
                 } else if self.ask_known(Read::Advanced { row, col })?.is_some_and(|r| r[4] != 0) {
                     Some(Kept::Advanced)
                 } else {
                     None
                 };
+                let known = [backup.code(0, cell), backup.factory_code(system, 0, cell)].contains(&Some(code));
                 match why {
                     Some(why) => kept.push((cell, why)),
-                    None => {
-                        wanted[at] = code;
-                        changes.push((col, code));
-                    }
+                    None => plan.push(Change { row, col, now, code, known }),
                 }
-            }
-            if !changes.is_empty() {
-                plan.insert(row, (wanted, changes));
             }
         }
         Ok((plan, kept))
     }
 
-    /// `back`: the codes are ones the keyboard itself reported once.
-    fn write_keys(&mut self, system: System, plan: &Plan, back: bool, profile_changes: u32) -> Result<usize> {
-        let told = |code: Code| back.then_some(Told::Code(code));
-        let write = |row: u8, col: u8, code: Code| Write::Key { layer: 0, row, col, code };
-        // All of them are checked before the first goes out.
-        for (&row, (_, changes)) in plan {
-            for &(col, code) in changes {
-                guard_write(self.known, &write(row, col, code).wire()?, told(code))?;
-            }
+    /// `all`: also after one that didn't take.
+    fn write_keys(&mut self, tie: Tie, plan: &[Change], all: bool) -> Result<usize> {
+        // Before the first packet: all of them may go, and so may what they
+        // take the place of.
+        for c in plan {
+            guard_write(self.known, &c.write(c.code).wire()?, c.told().as_slice())?;
+            guard_write(self.known, &c.write(c.now).wire()?, &[Told::Code(c.now)])?;
         }
-        let mut written = 0;
-        for (&row, (wanted, changes)) in plan {
-            for &(col, code) in changes {
-                if written > 0 {
-                    rest(self.port.settle());
-                }
-                self.write_once(&write(row, col, code), told(code), profile_changes)?;
-                written += 1;
-            }
-            self.look_for("keys", wanted, |kb| Ok(keymap::parse_row(&kb.ask(Read::Keys { layer: 0, row })?)?))?;
+        let (mut written, mut first) = (0, Ok(()));
+        for c in plan {
+            let mut wanted = self.base_row(tie, c.row)?;
+            wanted[usize::from(c.col)] = c.code;
+            let put = self.put(&c.write(c.code), c.told().as_slice(), tie, "keys", |kb| {
+                Ok(keymap::parse_row(&kb.ask(Read::Keys { layer: 0, row: c.row })?)? == wanted)
+            });
+            written += usize::from(put.is_ok());
+            keep(&mut first, put.map(drop), all)?;
         }
         if written > 0 {
-            let now = global::system(&self.ask(Read::System)?)?;
-            if now != system || self.watch().profile_changes != profile_changes {
-                return Err(SparkError::Changed);
-            }
-            tracing::info!(keys = written, back, "keys written and read back");
+            tracing::info!(keys = written, all, "keys written and read back");
         }
-        Ok(written)
+        first.map(|()| written)
     }
 }

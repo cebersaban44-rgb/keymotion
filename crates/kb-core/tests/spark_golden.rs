@@ -68,6 +68,12 @@ fn passes(packet: &[u8]) -> Result<Read, Blocked> {
     guard(keyboard([1, 3, 0, 0]), &on_windows(packet))
 }
 
+/// Whether the guard for changes lets it go to a keyboard with 20 effects
+/// for its keys and 5 for its strip.
+fn may_go(packet: &[u8], told: &[Told]) -> bool {
+    guard_write(keyboard([1, 3, 0, 0]), &on_windows(packet), told).is_ok()
+}
+
 /// The question a listed read is, by its name there.
 fn question(id: &str) -> Option<Read> {
     let part = |p: &str| id.split_once(p).and_then(|(_, n)| n.get(..1)).and_then(|n| n.parse::<u8>().ok()).unwrap();
@@ -124,7 +130,8 @@ fn every_listed_read_is_one_of_our_questions_except_one() {
 fn what_must_not_pass_does_not() {
     let all = [list(READS, "must_not_pass"), list(EFFECTS, "must_not_pass"), list(KEYS, "keys_must_not_pass")].concat();
     for bad in all {
-        assert!(passes(&bytes(&bad["hex"])).is_err(), "{}", bad["why"]);
+        let packet = bytes(&bad["hex"]);
+        assert!(passes(&packet).is_err() && !may_go(&packet, &[]), "{}", bad["why"]);
     }
 }
 
@@ -184,8 +191,12 @@ fn effects_are_the_makers_packets() {
     for e in list(EFFECTS, "effects") {
         let packet = bytes(&e["hex"]);
         closed(&packet);
-        let effect = Effect::chosen(base(&e["in"])).unwrap();
-        let wire = Write::Effect { area: number(&e["in"]["area"]), effect }.wire().unwrap();
+        let (area, base) = (number(&e["in"]["area"]), base(&e["in"]));
+        let effect = Effect::chosen(base).unwrap();
+        let wire = Write::Effect { area, effect }.wire().unwrap();
+        // One lamp to a key, and as many effects as it said.
+        let has = base.on < 2 && base.effect < [20, 5][usize::from(area)];
+        assert_eq!(may_go(&packet, &[]), has, "{}", e["what"]);
         assert_eq!(wire[..], on_windows(&packet), "{}", e["what"]);
     }
     // What the page can't send can't be chosen here.
@@ -229,7 +240,10 @@ fn the_palette_is_the_makers_packet() {
         let packet = bytes(&p["hex"]);
         closed(&packet);
         assert_eq!(Write::Palette { area: 0, palette }.wire().unwrap()[..], on_windows(&packet));
-        // A changed colour goes out as the page sends it: no fourth byte.
+        // With a fourth byte only as the keyboard reported it.
+        assert_eq!(may_go(&packet, &[]), palette.0.iter().all(|s| s.h == 0));
+        assert!(may_go(&packet, &[Told::Palette(palette)]));
+        // A changed colour goes out as the page sends it: without one.
         if p.get("what").is_some_and(|w| w == "as AJAZZ's page sends it") {
             let rgb = palette.0[7].rgb;
             let mut read = palette;
@@ -260,6 +274,7 @@ fn painted_keys_are_the_makers_packets_and_live_ones_have_none() {
         for (part, (lamps, packet)) in cells.chunks_exact(LAMPS_PER_PART).zip(packets).enumerate() {
             let packet = bytes(packet);
             closed(&packet);
+            assert!(!may_go(&packet, &[]), "not yet");
             let write = Write::Lamps { area: 0, part: part as u8, lamps: lamps.try_into().unwrap() };
             assert_eq!(write.wire().unwrap()[..], on_windows(&packet), "part {part}");
         }
@@ -279,6 +294,8 @@ fn one_key_is_the_makers_packet() {
         let write = Write::Key { layer: number(&i["layer"]), row: number(&i["row"]), col: number(&i["column"]), code };
         let packet = bytes(&k["hex"]);
         closed(&packet);
+        // On the base layer, and what the app places.
+        assert_eq!(may_go(&packet, &[]), i["layer"] == 0 && code.placeable(), "{}", k["what"]);
         assert_eq!(write.wire().unwrap()[..], on_windows(&packet), "{}", k["what"]);
         // F13 is there for the shape of the packet; the page doesn't offer it.
         assert_eq!(code.placeable(), k["what"] != "F13", "{}", k["what"]);
@@ -328,9 +345,9 @@ fn a_key_becomes_only_what_the_makers_page_offers() {
             other => panic!("a group nobody looked at: {other}"),
         };
         assert_eq!(Code(c).placeable(), can, "{what}");
-        assert_eq!(guard_write(known, &target(c), None).is_ok(), can, "{what}");
+        assert_eq!(guard_write(known, &target(c), &[]).is_ok(), can, "{what}");
         assert_eq!(Code(c).is_own(), never, "{what}");
-        assert_eq!(guard_write(known, &target(c), Some(Told::Code(Code(c)))).is_ok(), !never, "{what}, back");
+        assert_eq!(guard_write(known, &target(c), &[Told::Code(Code(c))]).is_ok(), !never, "{what}, back");
         if can {
             placed.insert(c);
         }
@@ -358,7 +375,7 @@ fn a_key_becomes_only_what_the_makers_page_offers() {
     let can: HashSet<u16> = (0..=u16::MAX).filter(|&c| Code(c).placeable()).collect();
     assert_eq!(can, placed);
     // F13 to F24 stay closed until somebody has seen one.
-    assert!((0x68..=0x73).all(|f| guard_write(known, &target(f), None).is_err()));
+    assert!((0x68..=0x73).all(|f| guard_write(known, &target(f), &[]).is_err()));
 }
 
 /// The factory reset, the calibration, "forget pairings" and Fn: nobody can
@@ -368,17 +385,17 @@ fn what_a_key_must_never_become() {
     let known = keyboard([1, 3, 0, 0]);
     for bad in list(TARGETS, "must_not_pass") {
         let packet = on_windows(&bytes(&bad["hex"]));
-        assert!(guard_write(known, &packet, None).is_err(), "{}", bad["why"]);
+        assert!(guard_write(known, &packet, &[]).is_err(), "{}", bad["why"]);
     }
     for c in [0xF200, 0xF203, 0xF406, 0xF100, 0xF101, 0xF102, 0xF103] {
-        for told in [None, Some(Told::Code(Code(c)))] {
+        for told in [&[][..], &[Told::Code(Code(c))]] {
             assert!(guard_write(known, &target(c), told).is_err(), "{c:04X}");
         }
     }
     // A layer key takes four packets in the page: none of them passes.
     let layer_key = &list(TARGETS, "special_rules")[0];
     for (i, packet) in layer_key["packets"].as_array().unwrap().iter().enumerate() {
-        assert!(guard_write(known, &on_windows(&bytes(packet)), None).is_err(), "packet {i}");
+        assert!(guard_write(known, &on_windows(&bytes(packet)), &[]).is_err(), "packet {i}");
     }
 }
 
@@ -420,6 +437,7 @@ fn macros_are_the_makers_packets() {
         assert_eq!(usize::from(head.parts().unwrap()) + 1, theirs.len());
         for (write, packet) in ours.iter().zip(&theirs) {
             closed(packet);
+            assert!(!may_go(packet, &[]), "not yet");
             assert_eq!(write.wire().unwrap()[..], on_windows(packet), "{}", m["note"]);
         }
     }

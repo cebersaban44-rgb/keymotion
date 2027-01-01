@@ -22,7 +22,7 @@
 use super::global::{self, Area, MacroSpace};
 use super::info::{DeviceInfo, Kind, Version};
 use super::keymap::Code;
-use super::light::Effect;
+use super::light::{Effect, Palette};
 use super::request::AREAS;
 use super::{frame, CodecError, Read, Write};
 
@@ -191,14 +191,6 @@ pub fn listed(wire: &[u8]) -> Result<Read, Blocked> {
     Read::parse(&wire[1..]).ok_or(Blocked::NotListed { group, command })
 }
 
-/// What this keyboard itself reported before the app changed it. It goes
-/// back whatever its value is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Told {
-    Effect(Effect),
-    Code(Code),
-}
-
 /// [`listed`] for a packet that changes something: which of the three writes
 /// it is that may be sent.
 pub fn listed_write(wire: &[u8]) -> Result<Write, Blocked> {
@@ -213,14 +205,24 @@ pub fn guard(known: Known, wire: &[u8]) -> Result<Read, Blocked> {
     Ok(read)
 }
 
+/// What this keyboard itself reported before the app changed it. It goes
+/// back byte for byte, whatever its values are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    Effect(Effect),
+    Palette(Palette),
+    Code(Code),
+}
+
 /// Check one packet that changes something, exactly as it will be written,
 /// and say what it is: the effect (`05 02 area 00`) or its colours (`05 02
 /// area 01`), in an area the keyboard has, or one key of the base layer (`03
 /// 04 00`).
 ///
-/// The effect must be one it has, with values that can be chosen; the code
-/// one the app can place. Or it is `told`, byte for byte ([`Told`]).
-pub fn guard_write(known: Known, wire: &[u8], told: Option<Told>) -> Result<Write, Blocked> {
+/// The effect must be one it has, with values that can be chosen; the
+/// colours without their fourth byte, as AJAZZ's page writes them; the code
+/// one the app can place. Or it is among what the keyboard `told`.
+pub fn guard_write(known: Known, wire: &[u8], told: &[Told]) -> Result<Write, Blocked> {
     let write = listed_write(wire)?;
     if known.protocol().is_none() {
         return Err(Blocked::TooEarly);
@@ -232,7 +234,7 @@ pub fn guard_write(known: Known, wire: &[u8], told: Option<Told>) -> Result<Writ
             if base.effect >= the(*area)?.effects {
                 return Err(Blocked::NotNamed("effect"));
             }
-            if told != Some(Told::Effect(*effect)) {
+            if !told.contains(&Told::Effect(*effect)) {
                 Effect::chosen(base).map_err(|_| Blocked::NotListed { group: wire[1], command: wire[2] })?;
                 // Only the keys have two lamps, and only then is "on" more
                 // than 1.
@@ -241,10 +243,13 @@ pub fn guard_write(known: Known, wire: &[u8], told: Option<Told>) -> Result<Writ
                 }
             }
         }
-        Write::Palette { area, .. } => {
+        Write::Palette { area, palette } => {
             the(*area)?;
+            if !told.contains(&Told::Palette(*palette)) && palette.0.iter().any(|s| s.h != 0) {
+                return Err(Blocked::NotListed { group: wire[1], command: wire[2] });
+            }
         }
-        Write::Key { code, .. } if told == Some(Told::Code(*code)) => {}
+        Write::Key { code, .. } if told.contains(&Told::Code(*code)) && !code.is_own() => {}
         Write::Key { code, .. } if code.placeable() => {
             let has = known.protocol().ok_or(Blocked::TooEarly)?;
             if let Some(needs) = code.since().filter(|&needs| has < needs) {
@@ -518,7 +523,7 @@ mod tests {
                         if listed_write(&w).is_ok() {
                             passed.insert((group, command, third, fourth));
                             let has = group == 3 || third < 2;
-                            assert_eq!(guard_write(KEYS_AND_STRIP, &w, None).is_ok(), has);
+                            assert_eq!(guard_write(KEYS_AND_STRIP, &w, &[]).is_ok(), has);
                         }
                     }
                 }
@@ -558,7 +563,7 @@ mod tests {
 
     #[test]
     fn an_effect_is_one_this_keyboard_has() {
-        let try_it = |known, area, base| guard_write(known, &effect(area, base), None);
+        let try_it = |known, area, base| guard_write(known, &effect(area, base), &[]);
         for (area, effect, ok) in
             [(0, 0, true), (0, 19, true), (0, 20, false), (1, 4, true), (1, 5, false), (2, 0, false)]
         {
@@ -577,11 +582,11 @@ mod tests {
         for (at, value) in [(5, 4), (7, 101), (8, 101), (9, 2), (10, 8), (11, 1), (64, 1)] {
             let mut w = effect(0, BASE);
             w[at] = value;
-            assert!(guard_write(two, &w, None).is_err(), "byte {at}");
+            assert!(guard_write(two, &w, &[]).is_err(), "byte {at}");
         }
         assert_eq!(try_it(Known::NOTHING, 0, BASE), Err(Blocked::TooEarly));
         assert_eq!(try_it(of([1, 3, 0, 0]), 0, BASE), Err(Blocked::NotNamed("light area")));
-        assert_eq!(guard_write(two, &effect(0, BASE)[1..], None), Err(Blocked::Length(64)));
+        assert_eq!(guard_write(two, &effect(0, BASE)[1..], &[]), Err(Blocked::Length(64)));
     }
 
     #[test]
@@ -590,18 +595,24 @@ mod tests {
         let told = Base { on: 7, effect: 19, brightness: 255, speed: 200, direction: 5, colour: 8 };
         let w = effect(0, told);
         let told = Effect::as_read(&w[1..]).unwrap();
-        assert!(guard_write(KEYS_AND_STRIP, &w, None).is_err());
-        let told = Some(Told::Effect(told));
-        assert!(guard_write(KEYS_AND_STRIP, &w, told).is_ok());
+        assert!(guard_write(KEYS_AND_STRIP, &w, &[]).is_err());
+        assert!(guard_write(KEYS_AND_STRIP, &w, &[Told::Effect(told)]).is_ok());
         for at in 5..=10 {
             let mut other = w;
             other[at] ^= 1;
-            assert!(guard_write(KEYS_AND_STRIP, &other, told).is_err(), "byte {at}");
+            assert!(guard_write(KEYS_AND_STRIP, &other, &[Told::Effect(told)]).is_err(), "byte {at}");
         }
+        // Colours with a fourth byte: only the ones it reported.
+        let mut palette = Palette::default();
+        palette.0[2].h = 7;
+        let w = Write::Palette { area: 0, palette }.wire().unwrap();
+        assert!(guard_write(KEYS_AND_STRIP, &w, &[]).is_err());
+        assert!(guard_write(KEYS_AND_STRIP, &w, &[Told::Effect(told), Told::Palette(palette)]).is_ok());
+        palette.0[2].h = 8;
+        assert!(guard_write(KEYS_AND_STRIP, &w, &[Told::Palette(palette)]).is_err());
         // An effect it says it doesn't have, never.
-        let mut none = w;
-        none[3] = 1;
-        assert_eq!(guard_write(KEYS_AND_STRIP, &none, told), Err(Blocked::NotNamed("effect")));
+        let none = effect(1, told.base());
+        assert_eq!(guard_write(KEYS_AND_STRIP, &none, &[Told::Effect(told)]), Err(Blocked::NotNamed("effect")));
     }
 
     #[test]
@@ -611,9 +622,9 @@ mod tests {
         let mut passed = 0;
         for code in 0..=0xFFFF {
             let w = key(0, 1, code);
-            assert_eq!(guard_write(known, &w, None).is_ok(), Code(code).placeable(), "{code:04X}");
+            assert_eq!(guard_write(known, &w, &[]).is_ok(), Code(code).placeable(), "{code:04X}");
             // Back to what it had: anything but the keyboard's own functions.
-            let back = guard_write(known, &w, Some(Told::Code(Code(code)))).is_ok();
+            let back = guard_write(known, &w, &[Told::Code(Code(code))]).is_ok();
             assert_eq!(back, !Code(code).is_own(), "{code:04X}");
             passed += u32::from(back);
         }
@@ -621,15 +632,15 @@ mod tests {
         // The mouse only on a protocol that knows it, unless it was there.
         let old = of([1, 0, 6, 255]);
         let mouse = key(0, 1, 0x4100);
-        assert!(matches!(guard_write(old, &mouse, None), Err(Blocked::TooOld { .. })));
-        assert!(guard_write(old, &mouse, Some(Told::Code(Code(0x4100)))).is_ok());
-        assert!(guard_write(of([1, 0, 7, 0]), &mouse, None).is_ok());
+        assert!(matches!(guard_write(old, &mouse, &[]), Err(Blocked::TooOld { .. })));
+        assert!(guard_write(old, &mouse, &[Told::Code(Code(0x4100))]).is_ok());
+        assert!(guard_write(of([1, 0, 7, 0]), &mouse, &[]).is_ok());
         // What it had is not what another key had.
-        assert!(guard_write(known, &key(0, 1, 0x5001), Some(Told::Code(Code(0x5002)))).is_err());
+        assert!(guard_write(known, &key(0, 1, 0x5001), &[Told::Code(Code(0x5002))]).is_err());
         for (layer, col) in [(1, 1), (2, 1), (3, 1), (0, 21), (0, 255)] {
-            assert!(guard_write(known, &key(layer, col, 4), None).is_err(), "layer {layer}, column {col}");
+            assert!(guard_write(known, &key(layer, col, 4), &[]).is_err(), "layer {layer}, column {col}");
         }
-        assert_eq!(guard_write(Known::NOTHING, &key(0, 1, 4), None), Err(Blocked::TooEarly));
+        assert_eq!(guard_write(Known::NOTHING, &key(0, 1, 4), &[]), Err(Blocked::TooEarly));
     }
 
     #[test]
@@ -651,7 +662,7 @@ mod tests {
             assert!(listed(&packet).is_err(), "nor past the channel");
             // Of the writes, the lights' and a key's alone have a door.
             let open = matches!(w, Write::Effect { .. } | Write::Palette { .. } | Write::Key { .. });
-            assert_eq!(guard_write(KEYS_AND_STRIP, &packet, None).is_ok(), open, "{w:?}");
+            assert_eq!(guard_write(KEYS_AND_STRIP, &packet, &[]).is_ok(), open, "{w:?}");
             assert_eq!(listed_write(&packet).is_ok(), open, "{w:?}");
         }
     }
