@@ -22,8 +22,11 @@ use crate::driver::Error;
 use crate::dto::{AaReadBack, AaStatus, ReadOnlyReason};
 use crate::keyboard_backups::{self as backups, now_ms, Target};
 use kb_core::aa::UsbIdentity;
-use kb_core::spark::{check, paint, Proof, Read, Restored, Spark, SparkError, SparkSnapshot};
+use kb_core::spark::macros::held_in;
+use kb_core::spark::{check, paint, Halfway, Proof, Read, Restored, Spark, SparkError, SparkSnapshot};
 use kb_protocol::sonix::Rgb;
+use kb_protocol::spark::macros::Play;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Instant;
 
@@ -46,11 +49,34 @@ pub struct SparkDriver {
     profile_changes: u32,
     backup: Option<Result<String, String>>,
     /// Keys whose magnetic settings changed after a save, once.
-    locked: Option<usize>,
+    locked: Option<ReadOnly>,
     reopen: Option<SparkError>,
     conflict: ConflictWatch,
     errors: VecDeque<(u64, String)>,
     read_back: AaReadBack,
+    /// Macro slots a save changes, or changed and broke off ([`pages`]), one
+    /// at most for a profile.
+    halfway: Vec<HalfwaySave>,
+    /// How keys want macros to play that aren't there yet: a profile has its
+    /// keys saved before its macros.
+    wishes: Wishes,
+    /// When putting that right was tried last without success.
+    settle_at: Option<Instant>,
+}
+
+/// Ways to play by macro slot, and the profile they are of.
+#[derive(Debug, Clone, Default)]
+struct Wishes {
+    profile: u8,
+    plays: BTreeMap<u8, (Play, u16)>,
+}
+
+/// The macro slots of a save that may have broken off, and the profile they
+/// are of.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HalfwaySave {
+    profile: u8,
+    slots: Vec<Halfway>,
 }
 
 impl SparkDriver {
@@ -58,13 +84,22 @@ impl SparkDriver {
     pub fn new(mut kb: Spark, target: Target) -> Self {
         let board = kb.info().board;
         let dir = target.data_dir.as_deref();
-        let locked = dir.and_then(|dir| kept::lock_of(dir, target.usb, board));
+        let (locked, proof) = match dir.map(|dir| kept::closed(dir, target.usb, board)) {
+            Some(Ok((lock, proof))) => (lock.map(ReadOnly::MagneticChanged), proof),
+            // It may be this keyboard that is in there.
+            Some(Err(e)) => {
+                tracing::error!("which keyboards are locked can't be read, so nothing is written: {e}");
+                (Some(ReadOnly::NotesDamaged), None)
+            }
+            None => (None, None),
+        };
         if locked.is_some() {
             kb.lock();
-        } else if let Some(proof) = dir.and_then(|dir| kept::proof_of(dir, target.usb, board)) {
+        } else if let Some(proof) = proof {
             let of_this = kb.owe(proof);
             tracing::warn!(of_this, "the last save to this keyboard was not compared; nothing is written before that");
         }
+        let halfway = dir.map(|dir| kept::halfway_of(dir, target.usb, board)).unwrap_or_default();
         let mut conflict = ConflictWatch::default();
         conflict.note(Instant::now(), 0);
         Self {
@@ -79,6 +114,9 @@ impl SparkDriver {
             conflict,
             errors: VecDeque::new(),
             read_back: AaReadBack::default(),
+            halfway,
+            wishes: Wishes::default(),
+            settle_at: None,
         }
     }
 
@@ -136,7 +174,11 @@ impl SparkDriver {
                 tracing::info!("the last save is compared now: the magnetic settings stayed as they were");
                 self.forget_proof();
             }
-            Err(SparkError::MagneticChanged(cells)) => self.lock(cells.len()),
+            Err(SparkError::MagneticChanged(cells)) => {
+                if self.lock(cells.len()).is_ok() {
+                    self.forget_proof();
+                }
+            }
             Err(e @ SparkError::OtherProfile { .. }) => tracing::debug!("the last save is not compared yet: {e}"),
             // No longer open: nobody can tell who changed what differs.
             Err(e) if self.kb.owes().is_none() => {
@@ -199,8 +241,8 @@ impl SparkDriver {
 
     /// Why nothing is written now, if so.
     pub fn read_only(&self) -> Option<ReadOnly> {
-        if let Some(keys) = self.locked {
-            return Some(ReadOnly::MagneticChanged(keys));
+        if self.locked.is_some() {
+            return self.locked.clone();
         }
         match (&self.read, &self.backup) {
             (LastRead::NotYet, _) => Some(ReadOnly::NotSane(Vec::new())),
@@ -251,11 +293,14 @@ impl SparkDriver {
         let keep = |p: &Proof| kept::put_proof(&dir, usb, board, p).map_err(|e| SparkError::NotKept(e.to_string()));
         let result = self.kb.proving(&now, keep, |kb| write(kb, &now));
         self.after_io();
-        if self.kb.owes().is_none() {
+        // The lock is on disk before the proof goes: whenever the app ends,
+        // one of them is there.
+        let locked = match &result {
+            Err(SparkError::MagneticChanged(cells)) => self.lock(cells.len()),
+            _ => Ok(()),
+        };
+        if self.kb.owes().is_none() && locked.is_ok() {
             self.forget_proof();
-        }
-        if let Err(SparkError::MagneticChanged(cells)) = &result {
-            self.lock(cells.len());
         }
         let result = self.check(result);
         // A channel that broke is opened again and read then.
@@ -263,6 +308,20 @@ impl SparkDriver {
             self.reread();
         }
         result
+    }
+
+    /// [`Self::save`] of several things: an error after the second packet says
+    /// that a part of it was saved.
+    fn save_parts<T>(
+        &mut self,
+        write: impl FnOnce(&mut Spark, &SparkSnapshot) -> kb_core::spark::Result<T>,
+    ) -> Result<T, Error> {
+        let sent = self.packets_sent();
+        let result = self.save(write);
+        match result {
+            Err(Error::Spark(e)) if self.packets_sent() > sent + 1 => Err(Error::Spark(e.partly())),
+            other => other,
+        }
     }
 
     /// Read what a save left, and note it as seen: it is Keymotion's own.
@@ -294,14 +353,17 @@ impl SparkDriver {
         self.read_at = Some(Instant::now());
     }
 
-    fn lock(&mut self, keys: usize) {
+    /// Nothing is written to this keyboard any more; an error when that is
+    /// not on disk.
+    fn lock(&mut self, keys: usize) -> std::io::Result<()> {
         tracing::error!(keys, "magnetic settings changed after a save; this keyboard is locked");
-        self.locked = Some(keys);
-        if let Some(dir) = self.target.data_dir.as_deref() {
-            if let Err(e) = kept::add_lock(dir, self.target.usb, self.kb.info().board, keys) {
-                tracing::error!("the lock was not saved: {e}");
-            }
+        self.locked = Some(ReadOnly::MagneticChanged(keys));
+        let Some(dir) = self.target.data_dir.as_deref() else { return Ok(()) };
+        let stored = kept::add_lock(dir, self.target.usb, self.kb.info().board, keys);
+        if let Err(e) = &stored {
+            tracing::error!("the lock was not saved: {e}");
         }
+        stored
     }
 
     /// Put a backup back: what it differs in, on the same profile and system.
@@ -325,6 +387,12 @@ impl SparkDriver {
                 "the keyboard's settings could not be backed up first, so nothing was restored: {e}"
             ))
         })?;
+        self.settle_halfway()?;
+        let slots = (0..backup.macro_slots).filter_map(|slot| {
+            let (held, gets) = (held_in(&before.snapshot.macros, slot), held_in(&backup.macros, slot));
+            (held != gets).then(|| Halfway { slot, held: held.cloned(), gets: gets.cloned() })
+        });
+        self.note_slots(slots.collect())?;
         // Keys Keymotion painted since lose their colours again. Painted keys
         // of a backup don't go back (`kb_core::spark::restore`).
         let (mine, painted) = (self.painted_here(), paint::painted(&before.snapshot));
@@ -336,6 +404,7 @@ impl SparkDriver {
             }
             Ok(back)
         });
+        self.settle_after(&result);
         if unpaint && result.is_ok() {
             self.note_painted(before.snapshot.profile, &BTreeSet::new())?;
         }
@@ -366,17 +435,30 @@ impl SparkDriver {
     }
 
     /// When [`Self::run_due`] has something to do: a read that did not finish
-    /// is tried again, and so is a comparison that is still open.
+    /// is tried again, and so is a comparison that is still open. A macro that
+    /// was left half written goes back at once, and again later if it can't.
     pub fn next_due(&self) -> Option<Instant> {
+        if self.locked.is_some() {
+            return None;
+        }
         let open = matches!(self.read, LastRead::NotYet | LastRead::Failed(_)) || self.kb.owes().is_some();
-        let waits = self.locked.is_none() && open;
-        waits.then(|| self.read_at.map_or_else(Instant::now, |t| t + REREAD_EVERY))
+        if open {
+            return Some(self.read_at.map_or_else(Instant::now, |t| t + REREAD_EVERY));
+        }
+        self.broke_off().map(|_| self.settle_at.map_or_else(Instant::now, |t| t + REREAD_EVERY))
     }
 
     pub fn run_due(&mut self) -> Result<(), Error> {
         if self.next_due().is_some_and(|t| t <= Instant::now()) {
             match self.read {
-                LastRead::Done(..) => self.prove(),
+                LastRead::Done(..) if self.kb.owes().is_some() => self.prove(),
+                LastRead::Done(..) => {
+                    let settled = self.settle_halfway();
+                    self.settle_at = settled.is_err().then(Instant::now);
+                    if let Err(e) = settled {
+                        tracing::warn!("a macro that broke off is not put right yet: {e}");
+                    }
+                }
                 _ => self.connect(),
             }
         }
@@ -476,8 +558,10 @@ mod pages;
 /// number: keyboards nothing is written to any more, and the magnetic settings
 /// from before a save until it is compared.
 mod kept {
+    use super::HalfwaySave;
     use kb_core::aa::UsbIdentity;
     use kb_core::spark::Proof;
+    use serde::de::DeserializeOwned;
     use serde::{Deserialize, Serialize};
     use std::collections::{BTreeMap, BTreeSet};
     use std::io;
@@ -486,6 +570,7 @@ mod kept {
     const LOCKS: &str = "spark-locked.json";
     const PROOFS: &str = "spark-unproven.json";
     const PAINTED: &str = "spark-painted.json";
+    const HALFWAY: &str = "spark-macros.json";
     const VERSION: u32 = 1;
 
     #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -531,34 +616,80 @@ mod kept {
         crate::settings::save(dir, PAINTED, VERSION, all)
     }
 
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    struct Saves {
+        #[serde(default)]
+        keyboards: BTreeMap<String, Vec<HalfwaySave>>,
+    }
+
+    /// The macro slots of saves that may have broken off. A file that can't
+    /// be read says nothing: then a half written macro stays what it is.
+    pub fn halfway_of(dir: &Path, usb: UsbIdentity, board: u32) -> Vec<HalfwaySave> {
+        let all: Option<Saves> = crate::settings::load(dir, HALFWAY, VERSION);
+        all.and_then(|mut all| all.keyboards.remove(&key(usb, board))).unwrap_or_default()
+    }
+
+    /// None: no save is on its way any more.
+    pub fn put_halfway(dir: &Path, usb: UsbIdentity, board: u32, saves: &[HalfwaySave]) -> io::Result<()> {
+        let mut all: Saves = crate::settings::load(dir, HALFWAY, VERSION).unwrap_or_default();
+        let key = key(usb, board);
+        let before =
+            if saves.is_empty() { all.keyboards.remove(&key) } else { all.keyboards.insert(key, saves.to_vec()) };
+        if before.unwrap_or_default() == saves {
+            return Ok(());
+        }
+        crate::settings::save(dir, HALFWAY, VERSION, all)
+    }
+
     fn key(usb: UsbIdentity, board: u32) -> String {
         format!("{:04x}-{:04x}-{board:08x}", usb.vid, usb.pid)
     }
 
-    pub fn lock_of(dir: &Path, usb: UsbIdentity, board: u32) -> Option<usize> {
-        let all: Locks = crate::settings::load(dir, LOCKS, VERSION)?;
-        all.keyboards.get(&key(usb, board)).map(|l| l.keys)
+    /// What is in one of these files, nothing where there is none. One that is
+    /// there and can't be read is an error and stays where it is, unlike the
+    /// app's settings: nobody knows then which keyboards were in it.
+    fn read<T: Default + DeserializeOwned>(dir: &Path, file: &str) -> io::Result<T> {
+        #[derive(Deserialize)]
+        struct Stored<T> {
+            version: u32,
+            #[serde(flatten)]
+            value: T,
+        }
+        let text = match std::fs::read_to_string(dir.join(file)) {
+            Ok(text) => text,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
+            Err(e) => return Err(e),
+        };
+        let stored: Stored<T> = serde_json::from_str(&text).map_err(io::Error::other)?;
+        if stored.version == VERSION {
+            Ok(stored.value)
+        } else {
+            Err(io::Error::other(format!("{file}: version {} is not known", stored.version)))
+        }
+    }
+
+    /// What keeps this keyboard closed: how many keys had changed, or a save
+    /// that is not compared yet.
+    pub fn closed(dir: &Path, usb: UsbIdentity, board: u32) -> io::Result<(Option<usize>, Option<Proof>)> {
+        let (locks, mut proofs): (Locks, Proofs) = (read(dir, LOCKS)?, read(dir, PROOFS)?);
+        let key = key(usb, board);
+        Ok((locks.keyboards.get(&key).map(|l| l.keys), proofs.keyboards.remove(&key)))
     }
 
     pub fn add_lock(dir: &Path, usb: UsbIdentity, board: u32, keys: usize) -> io::Result<()> {
-        let mut all: Locks = crate::settings::load(dir, LOCKS, VERSION).unwrap_or_default();
+        let mut all: Locks = read(dir, LOCKS)?;
         all.keyboards.insert(key(usb, board), Lock { at_ms: super::now_ms(), keys });
         crate::settings::save(dir, LOCKS, VERSION, all)
     }
 
-    pub fn proof_of(dir: &Path, usb: UsbIdentity, board: u32) -> Option<Proof> {
-        let mut all: Proofs = crate::settings::load(dir, PROOFS, VERSION)?;
-        all.keyboards.remove(&key(usb, board))
-    }
-
     pub fn put_proof(dir: &Path, usb: UsbIdentity, board: u32, proof: &Proof) -> io::Result<()> {
-        let mut all: Proofs = crate::settings::load(dir, PROOFS, VERSION).unwrap_or_default();
+        let mut all: Proofs = read(dir, PROOFS)?;
         all.keyboards.insert(key(usb, board), proof.clone());
         crate::settings::save(dir, PROOFS, VERSION, all)
     }
 
     pub fn forget_proof(dir: &Path, usb: UsbIdentity, board: u32) -> io::Result<()> {
-        let Some(mut all) = crate::settings::load::<Proofs>(dir, PROOFS, VERSION) else { return Ok(()) };
+        let mut all: Proofs = read(dir, PROOFS)?;
         if all.keyboards.remove(&key(usb, board)).is_none() {
             return Ok(());
         }

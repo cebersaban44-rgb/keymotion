@@ -1177,9 +1177,10 @@ const QUIT_CLOCK_WAIT: Duration = Duration::from_secs(2);
 /// seconds, and what went before it its own time.
 const GUIDE_STEP_WAIT: Duration = Duration::from_secs(45);
 
-/// How long a save of the keys may take: every key of a full-size keyboard
-/// that takes them one by one.
-const KEYS_WAIT: Duration = Duration::from_secs(45);
+/// How long a save may take: every key of a full-size keyboard that takes them
+/// one by one, or all its macros, each packet read back, and the keyboard read
+/// whole before and after.
+const SAVE_WAIT: Duration = Duration::from_secs(90);
 
 /// Keymotion is closing with one of its live cards on the screen of an
 /// "04 xx" keyboard on the cable (a meeting, a reminder, the focus timer…):
@@ -1573,7 +1574,7 @@ async fn apply_effect(device: Device<'_>, request: EffectRequest) -> Result<(), 
     let settings = request.to_settings()?;
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyEffect(settings, FeatureId::LightingEffect, reply))
+        handle.call_waiting(SAVE_WAIT, |reply| Request::ApplyEffect(settings, FeatureId::LightingEffect, reply))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1586,7 +1587,12 @@ async fn apply_per_key(device: Device<'_>, colors: Vec<LedColor>, brightness: u8
     let colors: Vec<(u8, [u8; 3])> = colors.into_iter().map(|c| (c.led, [c.r, c.g, c.b])).collect();
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyPerKey { colors, brightness, by: FeatureId::LightingPerKey, reply })
+        handle.call_waiting(SAVE_WAIT, |reply| Request::ApplyPerKey {
+            colors,
+            brightness,
+            by: FeatureId::LightingPerKey,
+            reply,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1652,7 +1658,7 @@ async fn apply_keymap(
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         // Key by key on some keyboards, five a second.
-        handle.call_waiting(KEYS_WAIT, |reply| Request::ApplyKeymap {
+        handle.call_waiting(SAVE_WAIT, |reply| Request::ApplyKeymap {
             layer: layer.into(),
             entries,
             base,
@@ -1689,7 +1695,7 @@ async fn apply_macros(
     let slots = slots.into_iter().map(|m| m.map(Into::into)).collect();
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call(|reply| Request::ApplyMacros {
+        handle.call_waiting(SAVE_WAIT, |reply| Request::ApplyMacros {
             slots,
             base,
             check_keys: skip_key_check != Some(true),
@@ -2587,11 +2593,11 @@ pub(crate) struct DeviceWriter<'a> {
 
 impl profiles::Writer for DeviceWriter<'_> {
     fn effect(&mut self, effect: kb_protocol::sonix::EffectSettings) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyEffect(effect, self.by, reply))
+        self.device.call_waiting(SAVE_WAIT, |reply| Request::ApplyEffect(effect, self.by, reply))
     }
 
     fn per_key(&mut self, colors: Vec<(u8, [u8; 3])>, brightness: u8) -> Result<(), String> {
-        self.device.call(|reply| Request::ApplyPerKey { colors, brightness, by: self.by, reply })
+        self.device.call_waiting(SAVE_WAIT, |reply| Request::ApplyPerKey { colors, brightness, by: self.by, reply })
     }
 
     fn keymap(
@@ -2602,13 +2608,26 @@ impl profiles::Writer for DeviceWriter<'_> {
         // Profiles are not checked for held keys: the editors' save bars
         // are where the warning and "Save anyway" are.
         self.device
-            .call(|reply| Request::ApplyKeymap { layer, entries, base: None, check_keys: false, by: self.by, reply })
+            .call_waiting(SAVE_WAIT, |reply| Request::ApplyKeymap {
+                layer,
+                entries,
+                base: None,
+                check_keys: false,
+                by: self.by,
+                reply,
+            })
             .map(|_| ())
     }
 
     fn macros(&mut self, slots: Vec<Option<settings::StoredMacro>>) -> Result<(), String> {
         self.device
-            .call(|reply| Request::ApplyMacros { slots, base: None, check_keys: false, by: self.by, reply })
+            .call_waiting(SAVE_WAIT, |reply| Request::ApplyMacros {
+                slots,
+                base: None,
+                check_keys: false,
+                by: self.by,
+                reply,
+            })
             .map(|_| ())
     }
 
