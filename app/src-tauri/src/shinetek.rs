@@ -1121,7 +1121,7 @@ impl Steps for StDriver {
         Some(GuideLight { effect: request_of(self.kb.board(), l.light()), exact, change: LightChange::Same })
     }
 
-    pub fn tells_its_light(&self) -> bool {
+    fn tells_its_light(&self) -> bool {
         kb_core::shinetek::tells_its_light(self.kb.board())
     }
 
