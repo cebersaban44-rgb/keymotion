@@ -81,6 +81,32 @@ export function choosing(kb: Pick<KeyboardInfo, "ownEffects" | "ownColors">, mod
   return { mode, ...(row && swatchAt(row, effect) < 0 ? row.at(-1)!.ask : {}) };
 }
 
+const sameColor = (a: Swatch["ask"], b: Swatch["ask"]) =>
+  a.rainbow === b.rainbow && a.color.toLowerCase() === b.color.toLowerCase() && (a.rainbow || a.swatch === b.swatch);
+
+/** Nothing to save between them; two squares of one colour are two. */
+export const sameEffect = (a: EffectRequest, b: EffectRequest) =>
+  a.mode === b.mode && sameColor(a, b) && a.brightness === b.brightness && a.speed === b.speed && a.direction === b.direction;
+
+/** The saved light in the colour its square has on `kb` by now, which another
+ *  program can change, and with it an edit that left the colour alone; `null`:
+ *  it is the same. */
+export function followed(
+  { ownColors: row, effectNow: now }: Pick<KeyboardInfo, "ownColors" | "effectNow">,
+  { appliedEffect: saved, effect }: { appliedEffect: EffectRequest | null; effect: EffectRequest },
+): { appliedEffect: EffectRequest; effect: EffectRequest } | null {
+  if (!row?.change || !saved || saved.rainbow) return null;
+  const had = saved.color.toLowerCase();
+  // Saved without its square, and no square has that colour: the chosen one.
+  const swatch = saved.swatch ?? (row.colors.includes(had) || now?.rainbow ? undefined : now?.swatch);
+  const color = swatch && row.colors[swatch - 1];
+  if (!color || color === had) return null;
+  return {
+    appliedEffect: { ...saved, color, swatch },
+    effect: sameColor(effect, saved) ? { ...effect, color, swatch } : effect,
+  };
+}
+
 /** A keyboard's own effect that stands still: neither a speed nor a way to
  *  run, and a colour of its own. */
 export const standsStill = (kb: Pick<KeyboardInfo, "ownEffects">, mode: number) =>

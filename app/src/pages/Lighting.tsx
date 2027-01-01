@@ -31,14 +31,13 @@ import { useWriteBlock } from "../lib/aa";
 import { featureAvailable, lacks } from "../lib/features";
 import { getLightingCatalog, setLiveFrame } from "../lib/ipc";
 import { hasPicture } from "../lib/effectPictures";
-import { choosing, effectName, effectsOf, sameOwnLight, standsStill, swatchAt, swatchesOf, withChange } from "../lib/effects";
+import { choosing, effectName, effectsOf, sameEffect, sameOwnLight, standsStill, swatchAt, swatchesOf, withChange } from "../lib/effects";
 import { useT, type MessageKey } from "../lib/i18n";
 import {
   inRange,
   oneMoreLevel,
   REACTIVE_EFFECTS,
   sameColors,
-  sameEffect,
   toLedColors,
   useLighting,
   type ColorMap,

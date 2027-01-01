@@ -250,7 +250,12 @@ impl SparkDriver {
     /// Its colour becomes the one with the number `swatch`. Without a number,
     /// one that is none of the keyboard's takes the place of the one that is
     /// chosen now, as on AJAZZ's page.
+    /// The colour that the page was shown for that number is no wish for it:
+    /// another program can have changed it since.
     pub fn apply_effect(&mut self, s: &EffectSettings, swatch: Option<u8>) -> Result<(), Error> {
+        let shown = self.snapshot().and_then(|s| s.area(0)?.palette());
+        let kept =
+            swatch.map(usize::from).filter(|&n| shown.is_some_and(|p| p.0.get(n).is_some_and(|c| c.rgb == s.color)));
         self.fresh(None, |_| None, "")?;
         let (Some(keys), double_lamps) =
             (self.snapshot().and_then(|s| s.area(0)), self.snapshot().is_some_and(|s| s.double_lamps))
@@ -267,6 +272,7 @@ impl SparkDriver {
         let s = *s;
         let light = move |kb: &mut Spark, backup: &SparkSnapshot| {
             let now = kb.light(0)?;
+            let s = EffectSettings { color: kept.map_or(s.color, |n| now.palette.0[n].rgb), ..s };
             kb.set_light(backup, 0, &wanted(&now, &s, swatch, double_lamps)?).map(drop)
         };
         // A design of Keymotion's would hide the effect. Keys painted in

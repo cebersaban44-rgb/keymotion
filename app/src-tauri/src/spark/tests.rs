@@ -475,6 +475,14 @@ mod saves {
         d.apply_effect(&EffectSettings { rainbow: true, ..new }, None).unwrap();
         assert_eq!((row(&d).colors, d.swatch_now()), (wanted, None));
 
+        // AJAZZ's program changes the third meanwhile: who chose only the
+        // brightness doesn't get the old color back. Another color does come.
+        sim.state().profile_mut().areas[0].palette[12..15].copy_from_slice(&[7, 7, 7]);
+        d.apply_effect(&EffectSettings { brightness: 2, ..new }, Some(3)).unwrap();
+        assert_eq!((row(&d).colors[2].as_str(), d.swatch_now()), ("#070707", Some(3)));
+        d.apply_effect(&new, Some(3)).unwrap();
+        assert_eq!((row(&d).colors[2].as_str(), d.swatch_now()), ("#010203", Some(3)));
+
         let n = writes(&sim);
         for none in [0, 8] {
             assert!(refusal(d.apply_effect(&new, Some(none))).contains("no color"));

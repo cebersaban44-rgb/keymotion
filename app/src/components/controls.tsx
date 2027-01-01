@@ -242,7 +242,7 @@ export function SwatchRow({
             aria-label={name(s, i)}
             title={name(s, i)}
             tabIndex={i === Math.max(chosen, 0) ? 0 : -1}
-            onClick={() => onChange(s)}
+            onClick={() => i !== chosen && onChange(s)}
             className="aspect-square rounded-md transition-[filter] hover:brightness-110"
             style={{
               background: !s.shows

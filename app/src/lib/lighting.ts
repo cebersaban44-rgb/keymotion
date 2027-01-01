@@ -3,6 +3,7 @@ import type { EffectRequest } from "../bindings/EffectRequest";
 import type { LedColor } from "../bindings/LedColor";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { LevelRange } from "../bindings/LevelRange";
+import { followed, sameEffect } from "./effects";
 import type { MessageKey } from "./i18n";
 import { applyEffect, applyPerKey, lightingLoad, lightingSave } from "./ipc";
 import type { Savable } from "./store";
@@ -48,6 +49,8 @@ export interface LightingState {
    * stay.
    */
   followKeyboard: (effect: EffectRequest | null) => void;
+  /** `kb` has other colors for its effects than before. */
+  followColors: (kb: KeyboardInfo) => void;
   markPerKeySaved: (colors: ColorMap, brightness: number) => void;
   /** Back to the effect last stored on the keyboard. */
   revertEffect: () => void;
@@ -94,10 +97,10 @@ const isHex = (v: unknown): v is string => typeof v === "string" && HEX.test(v);
 
 function cleanEffect(v: unknown): EffectRequest | null {
   if (!isObject(v)) return null;
-  const { mode, color, rainbow, brightness, speed, direction } = v;
+  const { mode, color, rainbow, brightness, speed, direction, swatch } = v;
   if (!isByte(mode) || !isHex(color) || typeof rainbow !== "boolean") return null;
   if (!isByte(brightness, 5) || !isByte(speed) || !isByte(direction)) return null;
-  return { mode, color, rainbow, brightness, speed, direction };
+  return { mode, color, rainbow, brightness, speed, direction, ...(isByte(swatch) && swatch > 0 ? { swatch } : {}) };
 }
 
 function cleanColors(v: unknown): ColorMap {
@@ -236,10 +239,16 @@ export const useLighting = create<LightingState>((set, get) => {
     ...defaults,
     setTab: (tab) => update({ tab }),
     setTool: (tool) => update({ tool }),
-    setEffect: (patch) => update({ effect: { ...get().effect, ...patch }, draft: "effect" }),
+    // A color without a place in the keyboard's row leaves the last one's.
+    setEffect: (patch) =>
+      update({ effect: { ...get().effect, ...(patch.color ? { swatch: undefined } : {}), ...patch }, draft: "effect" }),
     // The keyboard shows one lighting setup at a time: storing an effect
     // replaces the per-key design and vice versa.
     markApplied: (appliedEffect) => update({ appliedEffect, savedPerKey: null, draft: null }),
+    followColors: (kb) => {
+      const now = followed(kb, get());
+      if (now) update(now);
+    },
     followKeyboard: (known) => {
       const { draft, effect } = get();
       update({
@@ -314,17 +323,6 @@ export function lightToSave(
   }
   if (more.includes(s.effect.mode) !== (step === "moreEffects")) return false;
   return !s.appliedEffect || !sameEffect(s.effect, s.appliedEffect);
-}
-
-export function sameEffect(a: EffectRequest, b: EffectRequest): boolean {
-  return (
-    a.mode === b.mode &&
-    a.color.toLowerCase() === b.color.toLowerCase() &&
-    a.rainbow === b.rainbow &&
-    a.brightness === b.brightness &&
-    a.speed === b.speed &&
-    a.direction === b.direction
-  );
 }
 
 /**
