@@ -517,7 +517,7 @@ An `FF02` packet is `AA 55 CC 33`, a command, its data, and zeros up to 64 bytes
 | `07` | effect−1, brightness−1, speed−1, direction, color number | Sets an effect. `0E` reports the same five values in **another order**: effect, color, brightness, speed, direction. |
 | `07` | `AA 00 00 00 00` (AK820 MAX), `7F 04 02 00 07` (AK108 V2) | Opens the live mode. Only an effect is sure to end it. |
 | `F0`–`F5` | 54 bytes | One sixth of a live frame: 18 LEDs, three bytes each. |
-| `0B`, `F6`–`FB`, `0A` | table number; 54 bytes each; none | Stores a color for every key. |
+| `0B`, `F6`–`FB`, `0A` | table number; 54 bytes each; none | Stores a color for every key. On the AK820 MAX `07` with `17 04 03 00 07` goes first, as its Windows program does it. |
 | `04` | layer, key, new key | Changes one key. Its own key code gives it back its own function. |
 
 The AK108 V2's page sends its light packets twice, and so does Keymotion's code. The AK820 only gets `07 FF FF`, effect−1, brightness−1 and speed−1; its firmware version is read from feature report `07`.
@@ -526,12 +526,12 @@ The AK108 V2's page sends its light packets twice, and so does Keymotion's code.
 
 These rules are stricter than for the other families, because a mistake would happen on somebody else's keyboard:
 
-- **Whole packets are checked, not only commands.** A light passes the guard only if the maker's own menu can produce it. That makes the packets countable, and the tests count them: 3,730 on the AK820 MAX, 3,490 on the AK108 V2, 455 on the AK820.
+- **Whole packets are checked, not only commands.** A light passes the guard only if the maker's own menu can produce it. That makes the packets countable, and the tests count them: 3,730 on the AK820 MAX, 3,490 on the AK108 V2, 455 on the AK820. They are also compared, byte for byte, with lists taken from the maker's programs by somebody who never saw the code (`crates/kb-core/tests/golden`).
 - **The product ID decides.** Sister boards share the name, the collections and the frame, but not the command table: `14` sets the clock on one and the dot-matrix picture on another. Nothing is sent to a product that isn't in the table above, or to a keyboard whose status names another one.
 - **Order matters.** `F6`, the number after the last live part, would write memory, so a live frame ends at `F5`, needs an open live mode, and stored colors pass only from the first part to the last.
 - **A keyboard that doesn't answer gets nothing.** Every write needs an answered status request from the last 0.7 seconds (2 seconds between live frames).
 
-Never sent: `00`–`02` (macros; a packet without its command byte is a macro write), `08` (factory reset, Bluetooth pairings included), `0F` (forgets every key assignment), `09`, `0C`, `0D`, `10`, `13`, `14`, the screen commands, the AK820's key tables and its reset `F0 AA`, and anything of the updater's.
+Never sent: `00`–`02` (macros; a packet without its command byte is a macro write), `05` (light off on one page; no keyboard was seen to take it), `08` (factory reset, Bluetooth pairings included), `0F` (forgets every key assignment), `09`, `0C`, `0D`, `10`, `13`, `14`, the screen commands, the AK820's key tables and its reset `F0 AA`, and anything of the updater's.
 
 ## Credits
 

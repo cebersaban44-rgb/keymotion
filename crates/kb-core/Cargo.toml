@@ -27,6 +27,8 @@ sim = []
 [dev-dependencies]
 # Backups as the app stores them (JSON).
 serde_json.workspace = true
+# The sums of the makers' packets (tests/golden).
+sha2 = "0.11"
 # Test catalogues with model files that are not shipped.
 toml.workspace = true
 
