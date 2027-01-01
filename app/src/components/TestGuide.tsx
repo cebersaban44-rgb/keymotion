@@ -36,6 +36,7 @@ import type { FeatureId } from "../bindings/FeatureId";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardSettingsState } from "../bindings/KeyboardSettingsState";
 import {
+  afterBackup,
   answerStep,
   beginSteps,
   checkFacts,
@@ -68,6 +69,7 @@ import {
   keyCame,
   keysToTry,
   GUIDE_STEPS,
+  OWN_STEPS,
   INTRO,
   NOTE_MAX,
   SUMMARY,
@@ -103,6 +105,7 @@ import { codeFromHid, hidFromCode } from "../lib/hidCodes";
 import { inlineError, type InlineError } from "../lib/errors";
 import { getDiagnostics, getKeyboardSettings } from "../lib/ipc";
 import { useKeymap } from "../lib/keymap";
+import { useLighting } from "../lib/lighting";
 import { useReport } from "../lib/report";
 import { noteFeatureOff } from "../lib/usage";
 import { useActiveKeyboard, useApp } from "../lib/store";
@@ -119,6 +122,7 @@ const TITLE: Record<GuideStep, MessageKey> = {
   clock: "guide.s.clock.title",
   restore: "guide.s.restore.title",
   settings: "kbset.title",
+  moreEffects: "guide.s.moreEffects.title",
 };
 
 /** What to do; the keyboard's own settings say it themselves. */
@@ -132,6 +136,7 @@ const BODY: Record<Exclude<GuideStep, "settings">, MessageKey> = {
   screen: "guide.s.screen.body",
   clock: "guide.s.clock.body",
   restore: "guide.s.restore.body",
+  moreEffects: "guide.s.moreEffects.body",
 };
 
 /** What Keymotion's own check on a step says (steps with one). */
@@ -156,6 +161,7 @@ const UNLOCK_NAME: Record<UnlockingStep, MessageKey> = {
   clock: "guide.u.clock",
   restore: "guide.u.restore",
   settings: "guide.u.settings",
+  moreEffects: "guide.u.moreEffects",
 };
 
 const RESULTS: GuideResult[] = ["worked", "failed", "skipped"];
@@ -758,6 +764,9 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   const last = after(progress, at) === SUMMARY;
   const prepare = step === "prepare";
   const own = step === "settings";
+  // The extra effects of its maker's program, and whether one is on it.
+  const more = kb?.moreEffects ?? [];
+  const moreSaved = useLighting((s) => !!s.appliedEffect && more.includes(s.appliedEffect.mode)) || result !== null;
   // Nothing can have worked before it was tried, nor after "Didn't work"
   // until it is tried again.
   const tried = useGuide(settingsTryOf) !== null || result === "worked";
@@ -772,7 +781,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
     if (step === "effect" && kb?.oneColor) return t("guide.s.effect.body.oneColor");
     if (key === "caps") return t("guide.s.keymap.body.small");
     if (key) return t(step === "perKey" ? "guide.s.perKey.body.key" : "guide.s.keymap.body.key", { key });
-    return t(BODY[step]);
+    return t(BODY[step], { list: more.map((e) => t(`fx.${e}` as MessageKey)).join(", ") });
   };
   const lightsOnly = keepsKeys(kb);
   const next = () => {
@@ -783,7 +792,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
       }
       answerStep("prepare", "worked");
       beginSteps();
-      showStep(after(progress, at));
+      showStep(afterBackup(progress, at));
       return;
     }
     const to = nextAt(progress);
@@ -811,7 +820,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
         </h2>
         {unlocks(step) && (
           <p className="mt-1 text-[12.5px] text-signal" data-guide-hint>
-            {own || untested(kb) ? t("guide.hint.c", { what: t(UNLOCK_NAME[step]) }) : t("guide.hint.b")}
+            {OWN_STEPS.includes(step) || untested(kb) ? t("guide.hint.c", { what: t(UNLOCK_NAME[step]) }) : t("guide.hint.b")}
           </p>
         )}
         {step === "settings" ? (
@@ -864,7 +873,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                   type="button"
                   role="radio"
                   aria-checked={result === r}
-                  disabled={own && !tried && r !== "skipped"}
+                  disabled={(own && !tried && r !== "skipped") || (step === "moreEffects" && r === "worked" && !moreSaved)}
                   onClick={() => {
                     answerStep(step, r, r === "failed" ? how : undefined);
                     setError(null);
