@@ -291,9 +291,9 @@ pub struct AaDriver {
     seen: Option<String>,
     /// What is on disk about its sixth level ([`backups::sixth`]).
     sixth: Sixth,
-    /// The model is known to be wireless, whatever its model code says
-    /// ([`Self::has_battery`]).
-    wireless: bool,
+    /// Whether the keyboard is wireless, where that is on record of its model
+    /// ([`Model::wireless`]).
+    wireless: Option<bool>,
 }
 
 impl AaDriver {
@@ -325,9 +325,7 @@ impl AaDriver {
             read_back: AaReadBack::default(),
             seen: None,
             sixth,
-            wireless: model.modes.iter().any(|m| {
-                m.kind != kb_devices::ConnectionKind::Usb || m.capabilities.contains(&kb_devices::Capability::Battery)
-            }),
+            wireless: model.wireless(),
         })
     }
 
@@ -1259,10 +1257,14 @@ impl AaDriver {
 
     /// Whether the battery level in the device information is one: a
     /// keyboard without a battery fills that byte too (an Epomaker HE80
-    /// says 16, issue #374). The model file or the maker's list of
-    /// receivers has to say that it is wireless.
+    /// says 16, issue #374). What is on record of the keyboard itself comes
+    /// first; only where that is nothing do the numbers it gives decide, as
+    /// a keyboard with just a cable can give a wireless one's. And the work
+    /// mode has to be the cable's: every wireless keyboard read on its cable
+    /// says 0 there (USB ids 8039, 8802 and 8019, and the MK87), the HE80
+    /// says 15, which is no connection.
     fn has_battery(&self, i: &DeviceInfo) -> bool {
-        self.wireless || kb_devices::receivers::known(i.manufacturer, i.product)
+        i.work_mode == 0 && self.wireless.unwrap_or_else(|| kb_devices::receivers::known(i.manufacturer, i.product))
     }
 
     // ------------------------------------------------------------ state
@@ -1623,7 +1625,10 @@ fn app_mode(s: &AaSnapshot, app: Option<AaEffect>) -> Option<u8> {
 }
 
 /// The device information as the app shows it; `has_battery`: its battery
-/// level is one ([`AaDriver::has_battery`]). Only `1` is taken as
+/// level is one ([`AaDriver::has_battery`]). 0 is none: a keyboard that
+/// answers while its cable feeds it isn't at 0 %, and an owner's AK980 V2
+/// PRO says it all the same (over the receiver too, 0 is unknown:
+/// [`kb_protocol::receiver::battery_percent`]). Only `1` is taken as
 /// "charging": what the other charge values mean is not known. Firmware
 /// 769 has no "waiting for an update" field (protocol notes §F.7); on
 /// other firmware that byte closes the sanity gate, not shown here. The
@@ -1633,7 +1638,7 @@ fn app_mode(s: &AaSnapshot, app: Option<AaEffect>) -> Option<u8> {
 /// [`ReportedScreen`].
 pub fn device_report(i: &DeviceInfo, has_battery: bool) -> DeviceReport {
     DeviceReport {
-        battery: (has_battery && i.battery_level <= 100).then_some(i.battery_level),
+        battery: (has_battery && (1..=100).contains(&i.battery_level)).then_some(i.battery_level),
         charge: (has_battery && i.charge_status == 1).then_some(ChargeState::Charging),
         screen_max_frames: Some(kb_protocol::aa::screen::frame_limit(i) as u32),
         macro_bytes: Some(kb_protocol::aa::macros::edit_capacity(i) as u32),
