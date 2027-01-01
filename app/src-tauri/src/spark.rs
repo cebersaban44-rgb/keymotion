@@ -51,6 +51,12 @@ pub struct SparkDriver {
     conflict: ConflictWatch,
     errors: VecDeque<(u64, String)>,
     read_back: AaReadBack,
+    /// What the test guide changed, and its backup, as they are on disk.
+    notes: Notes,
+    /// That backup was taken on this connection.
+    backup_here: bool,
+    /// When putting back was tried last without success.
+    put_back_at: Option<Instant>,
 }
 
 impl SparkDriver {
@@ -65,6 +71,7 @@ impl SparkDriver {
             let of_this = kb.owe(proof);
             tracing::warn!(of_this, "the last save to this keyboard was not compared; nothing is written before that");
         }
+        let notes = dir.and_then(|dir| kept::notes_of(dir, target.usb, board)).unwrap_or_default();
         let mut conflict = ConflictWatch::default();
         conflict.note(Instant::now(), 0);
         Self {
@@ -79,6 +86,9 @@ impl SparkDriver {
             conflict,
             errors: VecDeque::new(),
             read_back: AaReadBack::default(),
+            notes,
+            backup_here: false,
+            put_back_at: None,
         }
     }
 
@@ -348,17 +358,30 @@ impl SparkDriver {
     }
 
     /// When [`Self::run_due`] has something to do: a read that did not finish
-    /// is tried again, and so is a comparison that is still open.
+    /// is tried again, and so is a comparison that is still open. What the
+    /// guide left changed goes back at once, and again later if it can't.
     pub fn next_due(&self) -> Option<Instant> {
+        if self.locked.is_some() {
+            return None;
+        }
         let open = matches!(self.read, LastRead::NotYet | LastRead::Failed(_)) || self.kb.owes().is_some();
-        let waits = self.locked.is_none() && open;
-        waits.then(|| self.read_at.map_or_else(Instant::now, |t| t + REREAD_EVERY))
+        if open {
+            return Some(self.read_at.map_or_else(Instant::now, |t| t + REREAD_EVERY));
+        }
+        self.left_changed().then(|| self.put_back_at.map_or_else(Instant::now, |t| t + REREAD_EVERY))
     }
 
     pub fn run_due(&mut self) -> Result<(), Error> {
         if self.next_due().is_some_and(|t| t <= Instant::now()) {
             match self.read {
-                LastRead::Done(..) => self.prove(),
+                LastRead::Done(..) if self.kb.owes().is_some() => self.prove(),
+                LastRead::Done(..) => {
+                    let back = self.put_all_back();
+                    self.put_back_at = back.is_err().then(Instant::now);
+                    if let Err(e) = back {
+                        tracing::warn!("what the guide changed is not put back yet: {e}");
+                    }
+                }
                 _ => self.connect(),
             }
         }
@@ -453,11 +476,25 @@ impl SparkDriver {
 }
 
 mod pages;
+mod steps;
+
+pub use steps::stops;
+use steps::Notes;
+
+/// Live lights aren't shown: no maker's program shows how a stream ends.
+pub const NO_LIVE: &str = "this keyboard shows no live lights";
+
+/// Whether the test guide left something changed on a keyboard with this
+/// record id.
+pub fn left_behind(dir: &std::path::Path, record_id: &str) -> bool {
+    kept::left_behind(dir, record_id)
+}
 
 /// What outlives a connection, in the app's data folder, by USB ids and board
-/// number: keyboards nothing is written to any more, and the magnetic settings
-/// from before a save until it is compared.
+/// number: keyboards nothing is written to any more, the magnetic settings
+/// from before a save until it is compared, and the test guide's notes.
 mod kept {
+    use super::Notes;
     use kb_core::aa::UsbIdentity;
     use kb_core::spark::Proof;
     use serde::{Deserialize, Serialize};
@@ -467,6 +504,7 @@ mod kept {
 
     const LOCKS: &str = "spark-locked.json";
     const PROOFS: &str = "spark-unproven.json";
+    const GUIDE: &str = "spark-guide.json";
     const VERSION: u32 = 1;
 
     #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -491,6 +529,35 @@ mod kept {
 
     fn key(usb: UsbIdentity, board: u32) -> String {
         format!("{:04x}-{:04x}-{board:08x}", usb.vid, usb.pid)
+    }
+
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    struct Guides {
+        #[serde(default)]
+        keyboards: BTreeMap<String, Notes>,
+    }
+
+    pub fn notes_of(dir: &Path, usb: UsbIdentity, board: u32) -> Option<Notes> {
+        let mut all: Guides = crate::settings::load(dir, GUIDE, VERSION)?;
+        all.keyboards.remove(&key(usb, board))
+    }
+
+    /// `None`: nothing is open there any more.
+    pub fn put_notes(dir: &Path, usb: UsbIdentity, board: u32, notes: Option<&Notes>) -> io::Result<()> {
+        let mut all: Guides = crate::settings::load(dir, GUIDE, VERSION).unwrap_or_default();
+        let before = match notes {
+            Some(n) => all.keyboards.insert(key(usb, board), n.clone()),
+            None => all.keyboards.remove(&key(usb, board)),
+        };
+        if before.as_ref() == notes {
+            return Ok(());
+        }
+        crate::settings::save(dir, GUIDE, VERSION, all)
+    }
+
+    pub fn left_behind(dir: &Path, record_id: &str) -> bool {
+        let all: Guides = crate::settings::load(dir, GUIDE, VERSION).unwrap_or_default();
+        all.keyboards.values().any(|n| n.record_id == record_id && n.undo.is_some())
     }
 
     pub fn lock_of(dir: &Path, usb: UsbIdentity, board: u32) -> Option<usize> {

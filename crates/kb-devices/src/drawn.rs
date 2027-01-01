@@ -54,7 +54,8 @@ pub fn model(base: &'static Model, told: &Told) -> Option<&'static Model> {
     Some(m)
 }
 
-fn geometry(told: &Told) -> Option<Geometry> {
+/// The drawing itself; `None` as for [`model`].
+pub fn geometry(told: &Told) -> Option<Geometry> {
     let places = || told.keys.iter().map(|k| k.place).chain(told.screen).chain(told.knob.map(knob_place));
     let least = |of: fn(Rect) -> f32| places().map(of).fold(f32::INFINITY, f32::min);
     let most = |of: fn(Rect) -> f32| places().map(of).fold(0.0, f32::max);

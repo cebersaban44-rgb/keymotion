@@ -440,6 +440,26 @@ impl Spark {
         }
     }
 
+    /// Compare the magnetic settings with a backup's, of this keyboard and the
+    /// profile that is on. `here`: it was taken on this connection, so that a
+    /// difference no other program made locks the keyboard; else nobody can
+    /// tell who made it ([`SparkError::MagneticUnclear`]).
+    pub fn compare_with(&mut self, backup: &SparkSnapshot, here: bool) -> Result<()> {
+        self.belongs(backup)?;
+        let (device, own) = (backup.device.clone(), backup.own.clone());
+        let proof = Proof { device, keys: backup.real_keys(), profile: backup.profile, own };
+        // Another program's changes count from the opening on.
+        let differ = self.differs(&proof, 0)?;
+        if differ.is_empty() {
+            Ok(())
+        } else if here {
+            self.locked = true;
+            Err(SparkError::MagneticChanged(differ))
+        } else {
+            Err(SparkError::MagneticUnclear(differ))
+        }
+    }
+
     /// The magnetic settings of all cells, all of them of `tie`'s profile.
     fn own_now(&mut self, tie: Tie, keys: &[u8]) -> Result<Vec<KeyRecord>> {
         let cells: Vec<u8> = (0..CELLS as u8).collect();

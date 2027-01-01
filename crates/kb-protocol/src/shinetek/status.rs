@@ -91,8 +91,9 @@ pub struct Status {
 }
 
 /// The AK820 MAX's running effect while its painted colours show: the
-/// page takes both numbers for them.
-const PAINTED: [u8; 2] = [0x13, 0x14];
+/// page takes the first two numbers for them, and the last is the one it
+/// sends to show them (`07 17`), should the keyboard say that one back.
+const PAINTED: [u8; 3] = [0x13, 0x14, 0x17];
 
 /// Whether `report` (64 bytes, no report ID) is a status report.
 pub fn is_status(report: &[u8]) -> bool {

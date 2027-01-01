@@ -39,6 +39,7 @@ use crate::dto::{
     KeyboardInfo, KeyboardRestoreResult, KeyboardSettings, LedColor, OwnChoice, OwnSettings, ReportedScreen,
     SettingsCut, SettingsOffer, StoredKeyboardSettings, UnsupportedKeyboard,
 };
+use crate::guide::{GuideAction, GuideAnswer, GuideLight, Run, Steps, Stop, StopReason, LISTEN_EVERY, LISTEN_SLICE};
 use crate::keyboard_backups::{self, Held, KeyboardBackup};
 use crate::on_keys::{self, Board, LightOrder, OnKeys, EVENT_ON_KEYS};
 use crate::settings::{
@@ -97,6 +98,8 @@ const ERR_OTHER_SCREEN: &str = "the picture is for a screen of another size";
 /// More frames than the keyboard's maker writes to it: what follows the
 /// picture in its memory may be its own menus (kb-devices `max_frames`).
 const ERR_TOO_MANY_FRAMES: &str = "the picture has more frames than this keyboard takes";
+/// The guide is about another keyboard than the one on the cable.
+const ERR_ANOTHER_KEYBOARD: &str = "the keyboard on the cable is another one";
 /// A keyboard backup that is not of the keyboard on the cable (another
 /// keyboard, another firmware, or none there).
 pub const ERR_BACKUP_OTHER_KEYBOARD: &str = "the backup is not of the keyboard on the USB cable";
@@ -131,6 +134,11 @@ pub enum WriteBlock {
     /// Keymotion has no way of writing to this family's keyboards
     /// (`kb_devices::Facts::writable`).
     NoWriter,
+    /// The test guide has the keyboard to itself: it knows what shows there
+    /// and what has to go back (guide.rs).
+    Guide,
+    /// The guide stopped on it: nothing more goes out until it was unplugged.
+    GuideStopped,
 }
 
 impl std::fmt::Display for WriteBlock {
@@ -146,6 +154,8 @@ impl std::fmt::Display for WriteBlock {
             Self::Paused(by) => write!(f, "paused remotely for now: {}", by.as_str()),
             Self::Untested(step) => write!(f, "not tried on this keyboard yet: {}", step.as_str()),
             Self::NoWriter => f.write_str("nothing is written to this kind of keyboard yet"),
+            Self::Guide => f.write_str("the test guide is at work on this keyboard"),
+            Self::GuideStopped => f.write_str("the test guide stopped on this keyboard; unplug it first"),
         }
     }
 }
@@ -261,7 +271,11 @@ fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlo
         WriteBlock::Paused(_) => Some(Reason::Paused),
         WriteBlock::Program(_) => Some(Reason::Conflict),
         WriteBlock::NotSane(_) | WriteBlock::NoBackup(_) | WriteBlock::Magnetic(_) => Some(Reason::NoResponse),
-        WriteBlock::SeveralKeyboards | WriteBlock::UnverifiedFirmware(_) | WriteBlock::NoWriter => None,
+        WriteBlock::SeveralKeyboards
+        | WriteBlock::UnverifiedFirmware(_)
+        | WriteBlock::NoWriter
+        | WriteBlock::Guide
+        | WriteBlock::GuideStopped => None,
     };
     crate::usage::record(|t| {
         t.note_write("refused");
@@ -291,7 +305,9 @@ fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlo
         WriteBlock::Untested(step) => {
             tracing::info!(?kind, feature, step = step.as_str(), "write refused: not tried on this keyboard yet")
         }
-        WriteBlock::NoWriter => tracing::info!(?kind, feature, "write refused: {block}"),
+        WriteBlock::NoWriter | WriteBlock::Guide | WriteBlock::GuideStopped => {
+            tracing::info!(?kind, feature, "write refused: {block}")
+        }
         WriteBlock::NoBackup(_) | WriteBlock::Magnetic(_) => {
             tracing::info!(?kind, feature, "write refused: {}", crate::diagnostics::cut(&block.to_string(), 300));
         }
@@ -378,6 +394,8 @@ fn running_conflict() -> Option<Conflict> {
 }
 
 const ENUMERATE_EVERY: Duration = Duration::from_secs(2);
+/// What has to be put back and may not go now is looked at again after this.
+const PUT_BACK_RETRY: Duration = Duration::from_secs(15);
 const BLE_RESCAN: Duration = Duration::from_secs(10);
 const BATTERY_REFRESH: Duration = Duration::from_secs(60);
 /// How often an "AA" keyboard's device information (its battery) is asked
@@ -581,6 +599,27 @@ pub enum Request {
         answer: crate::trial::StepAnswer,
         reply: Reply<()>,
     },
+    /// One thing the guide itself has the keyboard with this key do
+    /// (guide.rs). Listening and the live step answer at their end.
+    GuideStep {
+        key: String,
+        action: GuideAction,
+        reply: Reply<GuideAnswer>,
+    },
+    /// The guide is left: what runs ends, and what it changed and hasn't put
+    /// back is put back.
+    GuideStop {
+        key: String,
+        reply: Reply<GuideAnswer>,
+    },
+    /// The lights its owner can pick from as the one it has now.
+    GuideLights {
+        key: String,
+        reply: Reply<Vec<crate::dto::EffectRequest>>,
+    },
+    /// The app closes: a keyboard whose live light ends with a write gets its
+    /// own light back now.
+    PutBack(Reply<()>),
     /// Unlocks brought in from elsewhere (the 1.4.0 beta's guide): added.
     TrialBringIn {
         key: String,
@@ -651,6 +690,10 @@ impl Request {
             | Self::WriteKeyboardSettings { .. }
             | Self::WriteHeldSettings { .. }
             | Self::TrySettings { .. }
+            | Self::GuideStep { .. }
+            | Self::GuideStop { .. }
+            | Self::GuideLights { .. }
+            | Self::PutBack(_)
             | Self::PutSettingsBack { .. }
             | Self::ReadIdentity { .. }
             | Self::AskUnsupported { .. } => true,
@@ -787,6 +830,17 @@ pub enum LightLayer {
 }
 
 impl LightLayer {
+    /// It shows for seconds, now and then: no live stream is opened for it
+    /// alone where that costs a write (`kb_devices::Facts::brief_lights`).
+    /// A per-app profile's light is one of them: it comes and goes with the
+    /// window in front.
+    fn brief(self) -> bool {
+        match self {
+            Self::Gauges | Self::Music | Self::Game | Self::Timer => false,
+            Self::Profile | Self::Agent | Self::Alerts | Self::Reminders | Self::Nudges => true,
+        }
+    }
+
     /// The feature (feature registry) that draws this layer. Every layer is
     /// named, so a new one has to say whose it is.
     pub fn feature(self) -> FeatureId {
@@ -997,6 +1051,9 @@ pub enum Expected {
 
 #[derive(Default)]
 pub struct Snapshot {
+    /// The keyboard on the cable doesn't leave a live light by itself
+    /// ([`DeviceHandle::put_back`]).
+    pub put_back_at_quit: bool,
     pub keyboards: Vec<KeyboardInfo>,
     /// Keyboards that look like SONiX or AJAZZ ones but match no model.
     pub unsupported: Vec<UnsupportedKeyboard>,
@@ -1515,6 +1572,18 @@ impl DeviceHandle {
             .map(|k| k.record_id.clone())
     }
 
+    /// The app closes: a keyboard with a live light that only a write ends
+    /// gets its own light back ([`Request::PutBack`]).
+    pub fn put_back(&self, wait: Duration) {
+        if !self.snapshot.lock().is_ok_and(|s| s.put_back_at_quit) {
+            return;
+        }
+        match self.call_waiting(wait, Request::PutBack) {
+            Ok(()) => tracing::info!("closing: nothing of the app's is left open on the keyboard"),
+            Err(e) => tracing::info!("closing: left to the next start: {e}"),
+        }
+    }
+
     /// Whether a live card can go to the keyboard on the cable: it has the
     /// screen they are drawn for, and pictures don't wait for the test
     /// guide there (each try would be refused, again and again). True
@@ -1575,6 +1644,7 @@ pub fn spawn(
     let keyboard_settings = config_dir.as_deref().map(settings::load_keyboard_settings).unwrap_or_default();
     let board = Board::new(config_dir.as_deref().map(LightOrder::load).unwrap_or_default());
     let snapshot = Arc::new(Mutex::new(Snapshot {
+        put_back_at_quit: false,
         keyboards: Vec::new(),
         unsupported: Vec::new(),
         calibration,
@@ -1661,6 +1731,9 @@ struct Actor {
     /// The driver's own work ([`Driver::next_due`]) is not looked at again
     /// before this (it had nothing it could do).
     driver_rest_until: Option<Instant>,
+    /// A stream that may not start ([`Actor::stream_may_start`]) is not
+    /// looked at again before this.
+    stream_rest_until: Option<Instant>,
     /// Looks for a program that talks to the keyboard ([`running_conflict`];
     /// the tests' own).
     programs: fn() -> Option<Conflict>,
@@ -1794,6 +1867,9 @@ struct Actor {
     /// The step the guide shows now, on the keyboard with this key: open
     /// for the session.
     trying: Option<(String, UnlockStep)>,
+    /// What the guide itself has a keyboard do, and why it stopped
+    /// (guide.rs).
+    guide: crate::guide::Session,
     /// A live stream was held back on an untested model (logged once).
     live_locked: bool,
     /// A live stream was held back by the write gate, a pause in Keymotion's
@@ -1832,6 +1908,7 @@ impl Actor {
             notes_due: false,
             choices: config_dir.as_deref().map(crate::choice::Choices::load).unwrap_or_default(),
             trying: None,
+            guide: crate::guide::Session::default(),
             live_locked: false,
             live_held: false,
             identities: HashMap::new(),
@@ -1845,6 +1922,7 @@ impl Actor {
             uploads: Arc::new(UploadCancels::default()),
             aa_reopen_after: None,
             driver_rest_until: None,
+            stream_rest_until: None,
             programs: running_conflict,
             peers: Vec::new(),
             ble_watch: None,
@@ -1917,6 +1995,9 @@ impl Actor {
             } else if !self.streaming() {
                 self.end_live();
             }
+            if self.guide.next_due().is_some_and(|due| now >= due) {
+                self.run_guide();
+            }
             if self.mirror.is_some() && !self.streaming() && now >= self.next_mirror {
                 self.send_mirror();
                 self.next_mirror = Instant::now() + MIRROR_EVERY;
@@ -1935,6 +2016,7 @@ impl Actor {
                 };
                 let wake = wake_at(self.next_enumerate, frames, self.clock_due.map(|(due, _)| due), self.quiet);
                 let wake = self.driver_due().map_or(wake, |due| wake.min(due));
+                let wake = self.guide.next_due().map_or(wake, |due| wake.min(due));
                 let wake = self.receiver.as_ref().map_or(wake, |l| wake.min(l.next_due()));
                 let timeout = wake.saturating_duration_since(Instant::now());
                 match rx.recv_timeout(timeout) {
@@ -2241,6 +2323,16 @@ impl Actor {
             Request::TrialAnswer { key, step, answer, reply } => {
                 let _ = reply.send(self.trial_answer(&key, step, answer));
             }
+            Request::GuideStep { key, action, reply } => self.guide_step(&key, &action, reply),
+            Request::GuideStop { key, reply } => {
+                let _ = reply.send(self.guide_stop(&key));
+            }
+            Request::GuideLights { key, reply } => {
+                let _ = reply.send(self.guide_lights(&key));
+            }
+            Request::PutBack(reply) => {
+                let _ = reply.send(self.put_back_now());
+            }
             Request::TrialBringIn { key, steps, reply } => {
                 let changed = self.trials.bring_in(&key, &steps, now_ms());
                 let _ = reply.send(if changed { self.store_trials().map(|()| true) } else { Ok(false) });
@@ -2371,13 +2463,26 @@ impl Actor {
         move || app_effect_in(dir.as_deref()?, calibration)
     }
 
-    /// When the open driver has work of its own ("AA": a read again).
+    /// When the open driver has work of its own ("AA": a read again;
+    /// Shinetek's: something to put back, but not while the guide is at it).
     fn driver_due(&self) -> Option<Instant> {
+        if self.guide_holds() {
+            return None;
+        }
         let due = self.command.as_ref()?.driver.next_due()?;
         Some(self.driver_rest_until.map_or(due, |rest| due.max(rest)))
     }
 
     fn run_driver_due(&mut self) {
+        // Where what is due is a write, it waits for what every write waits
+        // for.
+        if self.facts().is_some_and(|f| !f.results_carry) {
+            if let Err(e) = self.may_put_back() {
+                tracing::debug!("not put back yet: {e}");
+                self.driver_rest_until = Some(Instant::now() + PUT_BACK_RETRY);
+                return;
+            }
+        }
         let app_effect = self.app_effect_source();
         let before = self.open_driver().and_then(Driver::status);
         if let Err(e) = self.with_open_background(|c| c.driver.run_due(&app_effect)) {
@@ -2801,7 +2906,9 @@ impl Actor {
         if check_keys && self.asks_about_held_keys() {
             self.check_no_stuck_keys()?;
         }
-        let written = self.with_command(|d| d.apply_keymap_from(layer, &map, base.as_deref()));
+        let before = self.recorded_layer(layer);
+        let mut held = before.clone();
+        let written = self.with_command(|d| d.apply_keymap_from(layer, &map, base.as_deref(), &mut held));
         if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now. A refused
             // save still brings the record up to the fresh read (and the UI
@@ -2819,12 +2926,28 @@ impl Actor {
                 return Ok(k.clone());
             }
             tracing::debug!(kept, "no keymap record to answer with");
-        } else {
-            written?;
+        } else if let Err(e) = written {
+            // Where keys go one by one, those that went are changed. After a
+            // reset in between there is no record any more, and none is made.
+            if held != before && (before.is_empty() || self.keymaps.models.contains_key(&usb.record_id)) {
+                self.keep_keymap(usb.record_id, layer, &held);
+            }
+            return Err(e);
         }
         tracing::info!(?layer, keys = map.len(), record = %usb.record_id, "keymap layer written");
-        let stored = self.keymaps.models.entry(usb.record_id).or_default();
-        *stored.layer_mut(layer) = StoredLayer::new(&map, now_ms());
+        Ok(self.keep_keymap(usb.record_id, layer, &map))
+    }
+
+    /// What the app's record says a layer of the keyboard on the cable holds.
+    fn recorded_layer(&self, layer: Layer) -> kb_core::keymap::LayerMap {
+        let record = self.usb.as_ref().and_then(|u| self.keymaps.models.get(&u.record_id)).cloned();
+        record.map(|mut k| k.layer_mut(layer).actions()).unwrap_or_default()
+    }
+
+    /// Record what a layer of a keyboard holds; the whole record.
+    fn keep_keymap(&mut self, record: String, layer: Layer, map: &kb_core::keymap::LayerMap) -> StoredKeymap {
+        let stored = self.keymaps.models.entry(record).or_default();
+        *stored.layer_mut(layer) = StoredLayer::new(map, now_ms());
         let result = stored.clone();
         if let Ok(mut s) = self.shared.lock() {
             s.keymaps = self.keymaps.clone();
@@ -2835,7 +2958,29 @@ impl Actor {
                 tracing::warn!("keymap record not saved: {e}");
             }
         }
-        Ok(result)
+        result
+    }
+
+    /// The keyboard was reset to its factory state: what the app's records
+    /// say its keys and macros do is no longer so.
+    fn forget_keys(&mut self, record: &str) {
+        let keys = self.keymaps.models.remove(record).is_some();
+        let macros = self.macros.models.remove(record).is_some();
+        if !keys && !macros {
+            return;
+        }
+        tracing::info!(%record, "the keyboard was reset; the record of its keys is cleared");
+        if let Ok(mut s) = self.shared.lock() {
+            s.keymaps = self.keymaps.clone();
+            s.macros = self.macros.clone();
+        }
+        if let Some(dir) = &self.config_dir {
+            let saved = settings::save_keymaps(dir, &self.keymaps);
+            if let Err(e) = saved.and_then(|()| settings::save_macros(dir, &self.macros)) {
+                tracing::warn!("keymap and macro records not saved: {e}");
+            }
+        }
+        let _ = self.app.emit(EVENT_RECORDS_CHANGED, record);
     }
 
     /// Set the keyboard clock to the PC's local time, then record it. On an
@@ -2963,26 +3108,49 @@ impl Actor {
     fn gate_reason(&self, kind: WriteKind) -> Option<WriteBlock> {
         // Without a keyboard on the cable the write fails on its own.
         self.command_path.as_ref()?;
-        if self.facts().is_some_and(|f| !f.writable) {
+        if !self.may_be_written() {
             return Some(WriteBlock::NoWriter);
+        }
+        // Nothing of the pages, a profile or an agent goes between two steps
+        // of the guide's, whatever worked before.
+        if self.facts().is_some_and(|f| !f.results_carry) && self.guide_holds() {
+            // One locked for good isn't helped by pulling the cable.
+            let for_good = self.read_only().filter(|r| matches!(r, ReadOnly::MagneticChanged(_)));
+            return Some(match for_good {
+                Some(r) => r.into(),
+                None if self.guide_stopped() => WriteBlock::GuideStopped,
+                None => WriteBlock::Guide,
+            });
         }
         let step = self.write_step.or(match kind {
             WriteKind::Clock => Some(UnlockStep::Clock),
             WriteKind::Live => Some(UnlockStep::Live),
             WriteKind::Memory => None,
         });
-        // An unknown firmware still matches a pause meant for every firmware.
-        let firmware = self.usb_firmware.map(kb_devices::firmware_text).unwrap_or_default();
-        let paused = self.usb.as_ref().and_then(|usb| {
-            self.pause_features(kind, step).into_iter().find(|f| crate::remote::paused(*f, &usb.model.id, &firmware))
-        });
-        Some(match (paused, step.filter(|s| self.step_locked(*s))) {
+        Some(match (self.paused(kind, step), step.filter(|s| self.step_locked(*s))) {
             (Some(by), _) => WriteBlock::Paused(by),
             (None, Some(step)) => WriteBlock::Untested(step),
             (None, None) => {
                 write_gate_for(kind, self.wired, self.read_only(), self.firmware_check_of(step), self.programs)?
             }
         })
+    }
+
+    /// The feature Keymotion's signed document pauses that a write of `kind`
+    /// touches on the keyboard on the cable.
+    fn paused(&self, kind: WriteKind, step: Option<UnlockStep>) -> Option<FeatureId> {
+        let usb = self.usb.as_ref()?;
+        // An unknown firmware still matches a pause meant for every firmware.
+        let firmware = self.usb_firmware.map(kb_devices::firmware_text).unwrap_or_default();
+        self.pause_features(kind, step).into_iter().find(|f| crate::remote::paused(*f, &usb.model.id, &firmware))
+    }
+
+    /// Keymotion can write to the keyboard on the cable at all
+    /// (`kb_devices::Facts::writable`). The simulator is always written to:
+    /// no real keyboard is reached from there, and a family is made ready on
+    /// it before it opens.
+    fn may_be_written(&self) -> bool {
+        self.facts().is_none_or(|f| f.writable) || self.ports.simulated()
     }
 
     /// The features a write of `kind` touches, for the remote pause: the
@@ -3044,16 +3212,19 @@ impl Actor {
         let usb = self.usb.clone().ok_or_else(|| NO_USB.to_string())?;
         let protocol = usb.protocol();
         let read_when_opened = protocol.facts().read_when_opened;
+        // Also one the app asks things by itself.
+        let backs_off = read_when_opened || protocol.facts().reports_itself;
         let fits = |c: &Command| c.path == path && c.driver.protocol() == protocol && c.record_id == usb.record_id;
         if !self.command.as_ref().is_some_and(fits) {
             let waiting = self.aa_reopen_after.as_ref().is_some_and(|(p, until)| *p == path && Instant::now() < *until);
-            if background && read_when_opened && waiting {
+            if background && backs_off && waiting {
                 return Err(ERR_AA_REOPEN_LATER.into());
             }
             let target = OpenTarget {
                 protocol,
                 model: usb.model,
                 record_id: usb.record_id.clone(),
+                firmware: self.usb_firmware,
                 data_dir: self.config_dir.clone(),
                 app_effect: if read_when_opened { self.app_effect() } else { None },
             };
@@ -3062,7 +3233,7 @@ impl Actor {
             let driver = match self.ports.open_command(&path, &target) {
                 Ok(driver) => driver,
                 Err(e) => {
-                    if read_when_opened {
+                    if backs_off {
                         self.aa_reopen_after = Some((path, Instant::now() + AA_REOPEN_BACKOFF));
                     }
                     return Err(e);
@@ -3080,7 +3251,12 @@ impl Actor {
             self.command = Some(Command { path: path.clone(), record_id: usb.record_id, driver, live: false });
         }
         let cmd = self.command.as_mut().expect("opened above");
-        match f(cmd) {
+        let done = f(cmd);
+        if cmd.driver.take_reset() {
+            let record = cmd.record_id.clone();
+            self.forget_keys(&record);
+        }
+        match done {
             Ok(v) => Ok(v),
             Err(e) => {
                 // The keyboard now and then refuses one real-time frame
@@ -3093,7 +3269,7 @@ impl Actor {
                 }
                 if e.is_transport() {
                     self.command = None;
-                    if read_when_opened {
+                    if backs_off {
                         self.aa_reopen_after = Some((path, Instant::now() + AA_REOPEN_BACKOFF));
                     }
                 }
@@ -3153,7 +3329,22 @@ impl Actor {
 
     /// A live frame is being streamed (preview or background layer).
     fn streaming(&self) -> bool {
-        (self.live.is_some() || self.has_layer()) && self.facts().is_none_or(|f| f.live_lights)
+        let wanted = self.live.is_some() || (self.has_layer() && self.opens_a_stream());
+        wanted && self.facts().is_none_or(|f| f.live_lights) && !self.guide_holds()
+    }
+
+    /// Whether one of the layers that show now may open a live stream on the
+    /// keyboard on the cable: any, or only one that stays
+    /// (`kb_devices::Facts::brief_lights`).
+    fn opens_a_stream(&self) -> bool {
+        if self.facts().is_none_or(|f| f.brief_lights) {
+            return true;
+        }
+        let stays = |l: &Layers| l.present().any(|layer| !layer.brief());
+        match self.quiet {
+            Quiet::Off => stays(&self.layers),
+            quiet => stays(&quiet_layers(&self.layers, quiet, self.game_tried, self.agent_in_quiet)),
+        }
     }
 
     fn has_layer(&self) -> bool {
@@ -3193,6 +3384,9 @@ impl Actor {
             return;
         }
         self.live_held = false;
+        if !self.stream_may_start() {
+            return;
+        }
         let heard;
         let layers = if self.quiet == Quiet::Off {
             &self.layers
@@ -3248,6 +3442,25 @@ impl Actor {
         }
     }
 
+    /// Whether the next frame may go as far as opening the stream is
+    /// concerned: where that costs a write (`kb_devices::Facts::brief_lights`)
+    /// it waits for what a write waits for. One that runs goes on.
+    fn stream_may_start(&mut self) -> bool {
+        let runs = self.command.as_ref().is_some_and(|c| c.live);
+        if runs || self.facts().is_none_or(|f| f.brief_lights) {
+            return true;
+        }
+        if self.stream_rest_until.is_some_and(|until| Instant::now() < until) {
+            return false;
+        }
+        let may = self.may_put_back();
+        self.stream_rest_until = may.is_err().then(|| Instant::now() + PUT_BACK_RETRY);
+        if let Err(e) = &may {
+            tracing::info!("no live lights for now: {e}");
+        }
+        may.is_ok()
+    }
+
     /// The live stream ended: tell the family's driver, once, on the handle
     /// the stream ran on ("04 xx": nothing to send, but the mirror rests so
     /// the keyboard shows its own effect again). A handle dropped meanwhile
@@ -3278,6 +3491,9 @@ impl Actor {
         // and a keyboard nobody has tried is not asked on its own: not
         // before the user opened a way of writing in the guide.
         if self.usb.as_ref().is_some_and(|u| u.model.geometry.is_none()) || self.all_locked() {
+            return;
+        }
+        if self.facts().is_some_and(|f| !f.colors_read_back) {
             return;
         }
         // An "AA" keyboard that left its device information unanswered, or
@@ -3311,9 +3527,14 @@ impl Actor {
     /// its colours (the mirror runs: the Overview, the Lighting page), and
     /// then at most every [`AA_DEVICE_REFRESH`]; never while hidden.
     fn refresh_device_report(&mut self) -> Option<(DeviceReport, u64)> {
-        let protocol = self.usb.as_ref().map(UsbKeyboard::protocol)?;
-        if !protocol.facts().reports_itself {
+        let facts = self.facts()?;
+        if !facts.reports_itself {
             return None;
+        }
+        // Where its owner has to try everything first, not even a question
+        // goes before something has worked, and none into the guide's steps.
+        if !facts.results_carry && (!self.may_be_written() || self.guide_holds() || self.all_locked()) {
+            return self.device_report.clone();
         }
         let looked_at = self.mirror.is_some() && !self.mirror_glance;
         let due = self.device_read.is_none_or(|at| looked_at && at.elapsed() >= AA_DEVICE_REFRESH);
@@ -3410,6 +3631,9 @@ impl Actor {
         }
         self.usb = usb_keyboard;
         self.usb_firmware = usb.and_then(|k| k.firmware);
+        if self.usb.is_none() {
+            self.guide.unplugged();
+        }
         if usb.is_some_and(|k| self.trials.follow(k)) {
             tracing::info!(record = ?self.usb.as_ref().map(|k| &k.record_id), "answers from before it was on the list kept");
             if let Err(e) = self.store_trials() {
@@ -3445,6 +3669,7 @@ impl Actor {
         if self.command.as_ref().is_some_and(|c| Some(&c.path) != self.command_path.as_ref()) {
             self.command = None;
         }
+        self.open_to_put_back();
         let device = self.refresh_device_report();
         // Opened just now, it may have told of its looks.
         self.redraw(&mut detected);
@@ -3482,6 +3707,7 @@ impl Actor {
             let battery = device.and_then(|(d, at)| Some(Battery { percent: d.battery?, read_at_ms: *at })).or(battery);
             let mut info =
                 KeyboardInfo::from_detected_as(k, battery, device.map(|(d, _)| d.clone()), self.screen_last(k));
+            info.facts.writable |= self.ports.simulated();
             let (ports, layouts) = (&self.ports, &mut self.layouts);
             let reach = k.reach(|i| read_layout(ports, layouts, &i.path, i.release, i.usage_page));
             (info.top_key, info.top_media) = (reach.key, reach.media);
@@ -3564,7 +3790,9 @@ impl Actor {
             }
         }
         let aa_usb = self.aa_usb();
+        let put_back_at_quit = self.facts().is_some_and(|f| !f.brief_lights);
         if let Ok(mut s) = self.shared.lock() {
+            s.put_back_at_quit = put_back_at_quit;
             s.aa_usb = aa_usb;
         }
         self.sync_aa_records(false);
@@ -3830,13 +4058,19 @@ impl Actor {
         }
     }
 
-    /// Whether what was on the keyboard before may go back now. No lock and
-    /// no question about its firmware: the user agreed when it was changed.
+    /// Whether what was on the keyboard before may go back now.
     fn may_undo_settings(&self, usb: &UsbKeyboard) -> Result<(), String> {
+        self.may_undo(usb, &[UnlockStep::Settings])
+    }
+
+    /// Whether what `steps` changed on the keyboard may be undone now. No
+    /// lock and no question about its firmware: the user agreed when it was
+    /// changed.
+    fn may_undo(&self, usb: &UsbKeyboard, steps: &[UnlockStep]) -> Result<(), String> {
         let firmware = self.usb_firmware.map(kb_devices::firmware_text).unwrap_or_default();
         let paused = |f: &FeatureId| crate::remote::paused(*f, &usb.model.id, &firmware);
-        let step = Some(UnlockStep::Settings);
-        if let Some(by) = self.pause_features(WriteKind::Memory, step).into_iter().find(paused) {
+        let mut features = steps.iter().flat_map(|step| self.pause_features(WriteKind::Memory, Some(*step)));
+        if let Some(by) = features.find(paused) {
             return Err(WriteBlock::Paused(by).to_string());
         }
         match write_gate_for(WriteKind::Memory, self.wired, self.read_only(), None, self.programs) {
@@ -4168,7 +4402,13 @@ impl Actor {
             return false;
         }
         let key = crate::trial::key(&usb.model.id, self.usb_firmware);
-        if self.trying.as_ref().is_some_and(|(k, s)| *k == key && *s == step) {
+        if !usb.protocol().facts().results_carry {
+            // The guide's steps are its own there (guide.rs): none of them
+            // opens the pages.
+            if self.guide.stopped_by(&key).is_some() {
+                return true;
+            }
+        } else if self.trying.as_ref().is_some_and(|(k, s)| *k == key && *s == step) {
             return false;
         }
         !tried.open().contains(&step)
@@ -4199,7 +4439,7 @@ impl Actor {
         match step {
             Some(step) => {
                 if self.trial_key().as_deref() != Some(key.as_str()) {
-                    return Err("the keyboard on the cable is another one".into());
+                    return Err(ERR_ANOTHER_KEYBOARD.into());
                 }
                 tracing::info!(keyboard = %key, step = step.as_str(), "guide: step open for the session");
                 self.trying = Some((key, step));
@@ -4216,6 +4456,271 @@ impl Actor {
         }
         self.next_enumerate = Instant::now();
         Ok(())
+    }
+
+    /// The guide has the keyboard on the cable to itself: one of its steps is
+    /// open there on a family that is tried that way (guide.rs), something of
+    /// it runs, or it stopped.
+    fn guide_holds(&self) -> bool {
+        self.guide.next_due().is_some()
+            || self.guide_stopped()
+            || (self.trying.is_some() && self.facts().is_some_and(|f| !f.results_carry))
+    }
+
+    /// The guide stopped on the keyboard on the cable.
+    fn guide_stopped(&self) -> bool {
+        self.trial_key().is_some_and(|key| self.guide.stopped_by(&key).is_some())
+    }
+
+    /// Whether what the guide or a live stream left changed on a keyboard
+    /// that can't be asked may be put back now: not while Keymotion pauses
+    /// one of these ways of writing, next to a second keyboard on the cable
+    /// or while another program talks to it ([`Self::may_undo`]).
+    fn may_put_back(&self) -> Result<(), String> {
+        let usb = self.usb.as_ref().ok_or_else(|| NO_USB.to_string())?;
+        self.may_undo(usb, &[UnlockStep::Effect, UnlockStep::PerKey, UnlockStep::Keymap, UnlockStep::Macros])
+    }
+
+    /// The open driver has something to put back on the keyboard.
+    fn something_left(&self) -> bool {
+        self.command.as_ref().is_some_and(|c| c.driver.next_due().is_some())
+    }
+
+    /// Open the keyboard on the cable if an earlier connection left
+    /// something on it that has to be put back: the driver then does it
+    /// ([`Self::driver_due`]). Nothing is sent by opening it.
+    fn open_to_put_back(&mut self) {
+        if self.command.is_some() || !self.may_be_written() || self.guide_holds() {
+            return;
+        }
+        let (Some(usb), Some(dir)) = (&self.usb, &self.config_dir) else { return };
+        if !driver::left_behind(usb.protocol(), dir, &usb.record_id, self.usb_firmware) {
+            return;
+        }
+        if let Err(e) = self.with_open_background(|_| Ok(())) {
+            tracing::info!("something has to be put back on the keyboard, and it can't be opened: {e}");
+        }
+    }
+
+    /// [`Request::PutBack`]. Nothing is opened for it: what this connection
+    /// didn't leave behind, the next one sees to, and where the guide stopped
+    /// nothing is sent.
+    fn put_back_now(&mut self) -> Result<(), String> {
+        self.guide.finish(Ok(GuideAnswer::not_now()));
+        if self.guide_stopped() {
+            return Ok(());
+        }
+        self.end_live();
+        if !self.command.as_mut().is_some_and(|c| c.driver.guide().is_some()) {
+            return Ok(());
+        }
+        self.guide_undo().map(|_| ()).map_err(|end| match *end {
+            Ok(stopped) => format!("stopped: {:?}", stopped.why),
+            Err(e) => e,
+        })
+    }
+
+    /// The guide's live keys end, always; what else it changed goes back if
+    /// that may go now. If not, the answer says why, and
+    /// [`Self::driver_due`] sees to it later. The light the keyboard then
+    /// has.
+    fn guide_undo(&mut self) -> Result<Option<GuideLight>, Box<Result<GuideAnswer, String>>> {
+        let may = self.may_put_back();
+        let light = self.guide_do(|s| {
+            s.end_show()?;
+            if may.is_ok() {
+                s.undo()?;
+            }
+            Ok(s.light())
+        })?;
+        match may {
+            Err(why) if self.something_left() => Err(Box::new(Err(why))),
+            Ok(()) | Err(_) => Ok(light),
+        }
+    }
+
+    /// Whether the guide's `action` may go to the keyboard `key` now:
+    /// `Ok(None)`; else the answer. `Err`: the app's usual refusals.
+    fn guide_may(&self, key: &str, action: &GuideAction) -> Result<Option<GuideAnswer>, String> {
+        if self.usb.is_none() {
+            return Ok(Some(GuideAnswer::stopped(&Stop::UNPLUGGED)));
+        }
+        if self.trial_key().as_deref() != Some(key) {
+            return Err(ERR_ANOTHER_KEYBOARD.into());
+        }
+        if !self.may_be_written() {
+            return Err(WriteBlock::NoWriter.to_string());
+        }
+        if let Some(stop) = self.guide.stopped_by(key) {
+            return Ok(Some(GuideAnswer::stopped(stop)));
+        }
+        let step = action.step();
+        let kind = if step == Some(UnlockStep::Live) { WriteKind::Live } else { WriteKind::Memory };
+        if let Some(by) = self.paused(kind, step) {
+            return Err(WriteBlock::Paused(by).to_string());
+        }
+        if let Some(block) = write_block(self.wired, None, self.programs) {
+            return Err(block.to_string());
+        }
+        if self.something_left() {
+            // The step may begin with that.
+            self.may_put_back()?;
+        }
+        let open = |step| self.trying.as_ref().is_some_and(|(k, s)| k == key && *s == step) || !self.step_locked(step);
+        let asked = *action == GuideAction::Ask || self.guide.asked(key);
+        let may = asked && self.guide.next_due().is_none() && step.is_none_or(open);
+        Ok((!may).then(GuideAnswer::not_now))
+    }
+
+    /// [`Request::GuideStep`].
+    fn guide_step(&mut self, key: &str, action: &GuideAction, reply: Reply<GuideAnswer>) {
+        let refused = match self.guide_may(key, action) {
+            Ok(None) => None,
+            Ok(Some(answer)) => Some(Ok(answer)),
+            Err(e) => Some(Err(e)),
+        };
+        if let Some(refused) = refused {
+            tracing::info!(action = action.name(), ?refused, "guide: not done");
+            let _ = reply.send(refused);
+            return;
+        }
+        self.end_live();
+        let held = self.recorded_layer(Layer::Base);
+        // What can't go now is refused before anything is sent.
+        let ready = self.guide_do(|s| {
+            let hears = *action != GuideAction::Listen || s.tells_its_light();
+            Ok(hears && (!action.needs_light() || s.light().is_some()))
+        });
+        let answer = match ready {
+            Err(end) => *end,
+            Ok(false) => Ok(GuideAnswer::not_now()),
+            Ok(true) => {
+                if let Some(run) = action.run() {
+                    tracing::info!(action = action.name(), "guide: started");
+                    return self.guide.start(run, reply);
+                }
+                let light = |l| GuideAnswer::with_light(Some(l));
+                let done = self.guide_do(|s| match action {
+                    GuideAction::Ask => s.ask(),
+                    GuideAction::OldLight { light: picked } => s.pick(picked).map(light),
+                    GuideAction::LightDimmer => s.dimmer().map(light),
+                    GuideAction::LightSteady => s.steady().map(light),
+                    GuideAction::LightBack => s.back().map(light),
+                    GuideAction::PaintEsc => s.paint_esc().map(|()| GuideAnswer::done()),
+                    GuideAction::KeyChange => s.change_key(&held).map(|()| GuideAnswer::done()),
+                    GuideAction::KeyBack => s.key_back().map(|()| GuideAnswer::done()),
+                    GuideAction::Backup => s.backup().map(|(at, drawing)| GuideAnswer {
+                        backup: Some(at),
+                        drawing: Some(drawing),
+                        ..GuideAnswer::done()
+                    }),
+                    GuideAction::LightSame => s.same_light().map(light),
+                    GuideAction::LightOther => s.other_light().map(light),
+                    GuideAction::AfterReplug => s.after_replug().map(light),
+                    GuideAction::Compare => s.compare().map(|()| GuideAnswer::done()),
+                    GuideAction::PaintBack => s.paint_back().map(|()| GuideAnswer::done()),
+                    GuideAction::MacroPut => s.put_macro().map(|()| GuideAnswer::done()),
+                    GuideAction::MacroBack => s.macro_back().map(|()| GuideAnswer::done()),
+                    // They run, and were started above.
+                    GuideAction::Listen | GuideAction::LiveShow => Ok(GuideAnswer::not_now()),
+                });
+                if *action == GuideAction::Ask && done.is_ok() {
+                    self.guide.was_asked(key);
+                }
+                done.or_else(|end| *end)
+            }
+        };
+        tracing::info!(action = action.name(), ?answer, "guide: answered");
+        let _ = reply.send(answer);
+    }
+
+    /// Have the driver do something of the guide's. An error of the
+    /// keyboard's stops the guide; `Err` is what it is answered when nothing
+    /// came of it.
+    fn guide_do<T>(
+        &mut self,
+        f: impl FnOnce(&mut dyn Steps) -> driver::Result<T>,
+    ) -> Result<T, Box<Result<GuideAnswer, String>>> {
+        let (mut stop, mut not_now) = (None, false);
+        let done = self.with_command(|d| {
+            let Some(steps) = d.guide() else {
+                return Err(driver::Error::Refused("the guide has no steps of its own on this keyboard".into()));
+            };
+            let r = f(steps);
+            if let Some(why) = r.as_ref().err().and_then(driver::Error::stops) {
+                stop = Some(Stop::new(why, steps.reports()));
+            }
+            not_now = matches!(r, Err(driver::Error::NotNow));
+            r
+        });
+        if not_now {
+            return Err(Box::new(Ok(GuideAnswer::not_now())));
+        }
+        let Some(mut stop) = stop else { return done.map_err(|e| Box::new(Err(e))) };
+        // A write fails when the cable goes, before the next look says so.
+        let path = self.command_path.clone();
+        let there = self.ports.interfaces().iter().any(|i| Some(&i.path) == path.as_ref());
+        if stop.why == StopReason::WriteFailed && !there {
+            stop = Stop::UNPLUGGED;
+        }
+        tracing::warn!(why = ?stop.why, "guide: stopped; nothing more is sent until the keyboard is plugged in again");
+        let answer = GuideAnswer::stopped(&stop);
+        if let Some(key) = self.trial_key() {
+            self.guide.stop(key, stop);
+        }
+        self.next_enumerate = Instant::now();
+        Err(Box::new(Ok(answer)))
+    }
+
+    /// The next piece of what runs for the guide.
+    fn run_guide(&mut self) {
+        let Some((run, over)) = self.guide.piece() else { return };
+        let (every, piece) = match run {
+            Run::Listen if over => (LISTEN_EVERY, Ok(Some(None))),
+            Run::Listen => (LISTEN_EVERY, self.guide_do(|s| Ok(s.listen(LISTEN_SLICE)?.map(Some)))),
+            Run::Show => {
+                // `false`: a light was chosen on the keyboard meanwhile.
+                let shown = self.guide_do(|s| Ok(!over && s.show()?));
+                let piece = match shown {
+                    Ok(true) => Ok(None),
+                    Ok(false) => self.guide_undo().map(Some),
+                    Err(end) => Err(end),
+                };
+                (LIVE_EVERY, piece)
+            }
+        };
+        match piece {
+            Ok(None) => self.guide.goes_on(every),
+            Ok(Some(light)) => self.guide.finish(Ok(GuideAnswer::with_light(light))),
+            Err(end) => self.guide.finish(*end),
+        }
+    }
+
+    /// [`Request::GuideStop`]. What ran is answered the same.
+    fn guide_stop(&mut self, key: &str) -> Result<GuideAnswer, String> {
+        let answer = if self.usb.is_none() {
+            // Whatever is left is put back when it is plugged in again.
+            Ok(GuideAnswer::stopped(&Stop::UNPLUGGED))
+        } else if let Some(stop) = self.guide.stopped_by(key) {
+            Ok(GuideAnswer::stopped(stop))
+        } else if self.trial_key().as_deref() != Some(key) || !self.may_be_written() {
+            Ok(GuideAnswer::done())
+        } else {
+            self.guide_undo().map(GuideAnswer::with_light).or_else(|end| *end)
+        };
+        self.guide.finish(answer.clone());
+        answer
+    }
+
+    /// [`Request::GuideLights`]. Nothing is sent.
+    fn guide_lights(&mut self, key: &str) -> Result<Vec<crate::dto::EffectRequest>, String> {
+        if self.trial_key().as_deref() != Some(key) {
+            return Err(ERR_ANOTHER_KEYBOARD.into());
+        }
+        if !self.may_be_written() {
+            return Err(WriteBlock::NoWriter.to_string());
+        }
+        self.guide_do(|s| Ok(s.lights())).map_err(|end| end.err().unwrap_or_default())
     }
 
     fn trial_answer(&mut self, key: &str, step: UnlockStep, answer: crate::trial::StepAnswer) -> Result<(), String> {
