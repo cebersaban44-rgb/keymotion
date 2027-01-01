@@ -5,6 +5,7 @@
 
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { COLS, levels, ROWS, showPreview, type Kind, type Preview } from "../lib/effectPreview";
+import { effectNumber } from "../lib/effects";
 
 interface Cell {
   /** Animated; otherwise it stays at `still`. */
@@ -111,7 +112,11 @@ export function EffectThumb({ id, color, rainbow }: { id: number; color: string;
   return (
     <div className="fxp" aria-hidden data-effect-unseen={SPECS[id] ? undefined : ""}>
       <canvas ref={ref} />
-      {!SPECS[id] && <span className="absolute inset-0 m-auto flex h-6 w-6 items-center justify-center rounded-full bg-bg-raise text-[13px] text-ink-2">?</span>}
+      {!SPECS[id] && (
+        <span className="num absolute inset-0 m-auto flex h-6 min-w-6 w-fit items-center justify-center rounded-full bg-bg-raise px-1.5 text-[13px] text-ink-2">
+          {effectNumber(id) ?? "?"}
+        </span>
+      )}
     </div>
   );
 }

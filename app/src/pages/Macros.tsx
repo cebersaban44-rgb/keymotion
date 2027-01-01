@@ -14,7 +14,7 @@ import { hidFromCode } from "../lib/hidCodes";
 import { getKeymapCatalog } from "../lib/ipc";
 import { decimal, percent, useAgo, useT, type MessageKey } from "../lib/i18n";
 import { useKeymap } from "../lib/keymap";
-import { budgetOf, budgetUsed, dirtySlots, duration, useMacros } from "../lib/macros";
+import { budgetOf, budgetUsed, dirtySlots, duration, longestPause, slotsOf, useMacros } from "../lib/macros";
 import { useLayoutLabel } from "../lib/layout";
 import { useApp } from "../lib/store";
 
@@ -73,7 +73,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
   const rule = kb.limits.macroBudget;
   const used = budgetUsed(draft, rule, fixed);
   const budget = budgetOf(rule, limits.budget, kb.device?.macroBytes);
-  const full = draft.filter(Boolean).length + fixed.length >= limits.maxSlots;
+  const full = draft.filter(Boolean).length + fixed.length >= slotsOf(rule, limits.maxSlots);
   const changed = useMacros((s) => dirtySlots(s).length);
   const readOnly = useWriteBlock(kb, "macros");
 
@@ -82,7 +82,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
       <header className="flex items-end justify-between gap-6">
         <div>
           <h1 className="page-title">{t("nav.macros")}</h1>
-          <p className="page-desc">{t("mc.eyebrow")}</p>
+          <p className="page-desc">{t(kb.limits.keyActions.mouseInMacros ? "mc.eyebrow" : "mc.eyebrow.keys")}</p>
         </div>
         <Memory used={used} budget={budget} />
       </header>
@@ -238,7 +238,8 @@ function Editor({
   const stepsRef = useRef(steps);
   stepsRef.current = steps;
 
-  const clampDelay = (ms: number) => Math.min(65535, Math.max(limits.minDelayMs, Math.round(ms)));
+  const maxDelay = longestPause(kb.limits.macroBudget);
+  const clampDelay = (ms: number) => Math.min(maxDelay, Math.max(limits.minDelayMs, Math.round(ms)));
 
   // Recording: keys by position, until "Stop". Keys held at the end are
   // released so a played macro never leaves a key down.
@@ -414,7 +415,7 @@ function Editor({
             <input
               type="number"
               min={limits.minDelayMs}
-              max={65535}
+              max={maxDelay}
               value={fixedMs}
               disabled={recording}
               onChange={(e) => setFixedMs(Number(e.target.value) || limits.minDelayMs)}
@@ -424,7 +425,7 @@ function Editor({
           </label>
         )}
         <span className="ml-auto flex items-center gap-1.5">
-          {MOUSE.map((m) => (
+          {kb.limits.keyActions.mouseInMacros && MOUSE.map((m) => (
             <button
               key={m.mask}
               type="button"
@@ -446,7 +447,7 @@ function Editor({
       )}
 
       {steps.length === 0 ? (
-        <p className="text-[13px] text-ink-3">{t("mc.noSteps")}</p>
+        <p className="text-[13px] text-ink-3">{t(kb.limits.keyActions.mouseInMacros ? "mc.noSteps" : "mc.noSteps.keys")}</p>
       ) : (
         <ol className="flex max-h-[460px] flex-col gap-1 overflow-y-auto pr-1">
           {steps.map((s, i) => {
@@ -470,7 +471,7 @@ function Editor({
                   <input
                     type="number"
                     min={limits.minDelayMs}
-                    max={65535}
+                    max={maxDelay}
                     value={s.delayMs}
                     disabled={recording}
                     aria-label={t("mc.delay")}

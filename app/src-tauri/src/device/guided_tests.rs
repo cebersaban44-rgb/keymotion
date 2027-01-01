@@ -11,6 +11,8 @@ use kb_core::shinetek::Light;
 use kb_protocol::shinetek::cmd;
 use std::sync::atomic::Ordering;
 
+mod spark;
+
 fn actor_with(board: SimBoard, dir: &TempDir) -> Actor {
     crate::trial::NO_PROOFS.set(true);
     let keymaps = settings::load_keymaps(&dir.0);
@@ -704,38 +706,6 @@ fn a_real_keyboard_waits_for_its_owner() {
         assert_ne!(sim.state().light, old, "{name}");
         assert_eq!(step(&mut a, GuideAction::LightBack).state, GuideState::Done, "{name}");
     }
-}
-
-/// SparkLink's stay closed until `Facts::writable` says otherwise: a real one
-/// is sent nothing, by no page, no profile, not by the guide, not by itself,
-/// and its command channel is never opened.
-#[test]
-fn a_real_keyboard_is_sent_nothing_yet() {
-    assert!(!kb_devices::Protocol::SparkLink.facts().writable);
-    let dir = TempDir::new("guided-spark");
-    let mut board = SimBoard::new("sparklink-ak820v2", "").unwrap();
-    board.real = true;
-    let kind = board.kind().expect("one of them").clone();
-    let opened = board.opened.clone();
-    let mut a = actor_with(board, &dir);
-    plug(&mut a, false);
-    plug(&mut a, true);
-    a.handle(Request::Refresh);
-    a.mirror = Some(MirrorExpect::default());
-    a.handle(lit(LightLayer::Music));
-    let key = a.trial_key().unwrap_or_else(|| "ajazz-ak820-v2@1.00".into());
-    for action in [GuideAction::Ask, GuideAction::Backup, GuideAction::LightSteady, GuideAction::KeyChange] {
-        let (key, step) = (key.clone(), action.step());
-        let _ = call(&mut a, |reply| Request::TrialTry { key: key.clone(), step, reply });
-        // An error, or that the guide has no such keyboard.
-        let answer = call(&mut a, |reply| Request::GuideStep { key, action: action.clone(), reply });
-        assert_ne!(answer.map(|a| a.state), Ok(GuideState::Done), "{action:?}");
-        a.send_live();
-        a.send_mirror();
-        look(&mut a);
-        pages_are_refused(&mut a, &format!("{action:?}"));
-    }
-    assert_eq!((kind.received(), opened.load(Ordering::SeqCst)), (0, 0));
 }
 
 /// Another program runs for hours. The owner chooses a light on the keyboard

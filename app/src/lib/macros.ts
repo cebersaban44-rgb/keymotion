@@ -275,7 +275,8 @@ export function dirtySlots(s: Pick<MacroStore, "saved" | "draft">): number[] {
 
 /** Bytes of keyboard memory the macros need, by the keyboard's rule
  *  (`KeyboardInfo.limits.macroBudget`): `(steps + slots) × 8` in the "04 xx"
- *  family, `(steps + slots) × 4` in the "AA" family. */
+ *  family, `(steps + slots) × 4` in the "AA" family; "steps" counts the
+ *  steps alone, not bytes. */
 export function budgetUsed(slots: Slots, rule: MacroBudgetRule = "ff13", fixed: readonly MacroFixed[] = []): number {
   const used = trim(slots);
   // Macros made in another program take memory too (and are kept).
@@ -286,6 +287,8 @@ export function budgetUsed(slots: Slots, rule: MacroBudgetRule = "ff13", fixed: 
       return (steps + used.length) * 8;
     case "aa":
       return (steps + macros) * 4;
+    case "steps":
+      return steps;
     case "unknown":
       return 0;
   }
@@ -306,10 +309,23 @@ export function budgetOf(rule: MacroBudgetRule, recordBudget: number, reported?:
       return recordBudget;
     case "aa":
       return reported ?? AA_DEFAULT_BYTES;
+    case "steps":
+      return OWN_STEPS;
     case "unknown":
       return 0;
   }
 }
+
+/** "steps": room for so many, in so many macros (kb-protocol `MacroSpace`). */
+const OWN_STEPS = 960;
+const OWN_SLOTS = 16;
+
+/** How many macros a keyboard holds. */
+export const slotsOf = (rule: MacroBudgetRule, listed: number): number =>
+  rule === "steps" ? Math.min(OWN_SLOTS, listed) : listed;
+
+/** The longest pause a step can have, in ms. */
+export const longestPause = (rule: MacroBudgetRule): number => (rule === "steps" ? 32767 : 65535);
 
 /** "AA" macro memory before the keyboard reported its own: what AJAZZ's
  *  driver writes on every keyboard. */

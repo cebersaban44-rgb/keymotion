@@ -89,7 +89,7 @@ import mockKeymapCatalog from "../bindings/keymap-catalog.json";
 import mockWindowsShortcuts from "../bindings/windows-shortcuts.json";
 import familyFacts from "../bindings/family-facts.json";
 import mockCatalog from "../bindings/lighting-catalog.json";
-import type { MockBoard } from "./mockBoard";
+import type { LoadedBoard } from "./mockBoard";
 import { FF13_FACTS, FF13_LIMITS } from "./offline";
 
 export const inTauri = isTauri();
@@ -1173,6 +1173,9 @@ const MOCK_PLUGGED: UnsupportedKeyboard = mockUnsupported("1A2C:6E81:usb", "Gami
 let mockPlugged: string | null = null;
 const mockUnsupportedListeners = new Set<(list: UnsupportedKeyboard[]) => void>();
 if (import.meta.env.DEV && !inTauri) {
+  // With the page, not with the guide's first step: a cable that comes out, or
+  // an end-to-end check, can be there before.
+  if (new URLSearchParams(location.search).get("mock") === "kind") void import("./mockGuide");
   (window as unknown as { __ksMockPlug: (what: string | null) => void }).__ksMockPlug = (what) => {
     mockPlugged = what;
     if (what === "none") void import("./mockGuide").then((m) => m.unplugged());
@@ -2288,6 +2291,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
   const readOnly = kb.aaStatus?.readOnly ?? null;
   const featureStates: FeatureState[] = FEATURES.map((f) => {
     const reason = ((): FeatureState["reason"] => {
+      if (kb.connection === "usb" && f.writes.includes("live") && !kb.facts.liveLights) return "unsupported";
       if (f.needs) {
         if (!kb.features.includes(f.needs as Feature)) {
           return kb.modes.some((m) => m.features.includes(f.needs as Feature)) ? "connection" : "unsupported";
@@ -2320,7 +2324,7 @@ function mockKeyboards(): KeyboardInfo[] {
  *  read it: with its own name, keys, screen and knob, its owner done with
  *  the test guide (`&untried`: a keyboard nobody tried, before the guide).
  *  The other switches of `?mock=listed` go on top. */
-let mockBoard: MockBoard | null = null;
+let mockBoard: LoadedBoard | null = null;
 
 function withBoard(kb: KeyboardInfo): KeyboardInfo {
   const b = mockBoard;
@@ -2329,7 +2333,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
   const without: string[] = [...(q.has("noscreen") ? ["screen", "clock"] : []), ...(q.has("unlit") ? ["lighting", "per-key-rgb"] : [])];
   const features = kb.features.filter((f) => (f === "battery" || b.features.includes(f)) && !without.includes(f));
   const screen = kb.screen && b.screen && !q.has("noscreen") ? { ...(q.has("panel") ? kb.screen : b.screen), verified: false } : null;
-  const recordId = b.protocol === "ajazz-aa" ? `${b.id}.aa` : b.id;
+  const recordId = b.recordId;
   // As driver.rs `family::limits` and dto.rs `on_lights`.
   const levels = { ...kb.limits.brightness, max: Math.min(b.topLevel, 5) };
   return {
@@ -2361,6 +2365,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     topMedia: undefined,
     settings: b.settings,
     geometry: b.geometry,
+    ...b.told(kb),
   };
 }
 
@@ -2609,7 +2614,7 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
   speed: { min: 1, max: 5 },
   macroBudget: "aa",
   screen: { maxFrames: 140, provenFrames: 0, pageMs: 145 },
-  keyActions: { disabled: false, holdMacro: false, holdMacroBroken: false, doubleClick: false },
+  keyActions: { ...FF13_LIMITS.keyActions, disabled: false, holdMacro: false, doubleClick: false },
 };
 
 /**

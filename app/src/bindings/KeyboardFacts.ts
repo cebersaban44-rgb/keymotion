@@ -37,6 +37,10 @@ liveLights: boolean,
  */
 reportsSettings: boolean, 
 /**
+ * Its effects have numbers of their own (`KeyboardInfo.ownEffects`).
+ */
+ownEffects: boolean, 
+/**
  * The saved lighting comes back some seconds after a preview, and the
  * page says so.
  */

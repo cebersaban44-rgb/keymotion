@@ -19,7 +19,7 @@ use kb_protocol::spark::keymap::{Code, CodeRow};
 use kb_protocol::spark::layout::{self, Place, Shape};
 use kb_protocol::spark::light::{self, Effect, Palette, LAMPS_PER_PART};
 use kb_protocol::spark::macros::{MacroHead, MacroStep};
-use kb_protocol::spark::{cell, frame, row_col, System, CELLS, COLS, LAYERS, ROWS};
+use kb_protocol::spark::{cell, frame, row_col, System, Write, CELLS, COLS, LAYERS, ROWS};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
@@ -207,6 +207,13 @@ impl SparkSnapshot {
 }
 
 impl MacroRecord {
+    /// What a slot reads as once this is in it.
+    pub fn new(slot: u8, head: MacroHead, steps: &[MacroStep]) -> Result<Self> {
+        let head = Write::MacroHead { slot, head }.bytes()?[3..].to_vec();
+        let steps = steps.iter().map(|s| s.bytes()).collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(Self { slot, head: Hex(head), steps: Hex(steps.concat()) })
+    }
+
     /// `None` for a damaged file.
     pub fn head(&self) -> Option<MacroHead> {
         let mut reply = [&[0; 3], self.head.0.as_slice()].concat();
