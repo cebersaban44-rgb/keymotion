@@ -172,8 +172,8 @@ pub struct ScreenBackup {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
 pub struct ProfilesBackup {
+    #[serde(flatten, with = "crate::profiles::profile_list")]
     pub profiles: Vec<Profile>,
 }
 

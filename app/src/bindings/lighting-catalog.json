@@ -218,5 +218,126 @@
     "directions": 0,
     "motion": null,
     "factoryDefault": false
+  },
+  {
+    "id": 23,
+    "name": "Rainbow windmill",
+    "brightness": true,
+    "speed": true,
+    "color": false,
+    "rainbow": false,
+    "directions": 2,
+    "motion": null,
+    "factoryDefault": false
+  },
+  {
+    "id": 24,
+    "name": "Colourful gathering",
+    "brightness": true,
+    "speed": true,
+    "color": true,
+    "rainbow": true,
+    "directions": 0,
+    "motion": null,
+    "factoryDefault": false
+  },
+  {
+    "id": 25,
+    "name": "Neon shadows",
+    "brightness": true,
+    "speed": true,
+    "color": true,
+    "rainbow": true,
+    "directions": 2,
+    "motion": null,
+    "factoryDefault": false
+  },
+  {
+    "id": 26,
+    "name": "Tide",
+    "brightness": true,
+    "speed": true,
+    "color": true,
+    "rainbow": true,
+    "directions": 0,
+    "motion": null,
+    "factoryDefault": false
+  },
+  {
+    "id": 27,
+    "name": "Silicon breath",
+    "brightness": true,
+    "speed": true,
+    "color": true,
+    "rainbow": true,
+    "directions": 0,
+    "motion": null,
+    "factoryDefault": false
+  },
+  {
+    "id": 28,
+    "name": "Gradient",
+    "brightness": true,
+    "speed": false,
+    "color": true,
+    "rainbow": true,
+    "directions": 0,
+    "motion": null,
+    "factoryDefault": false
+  },
+  {
+    "id": 29,
+    "name": "One-colour breath",
+    "brightness": true,
+    "speed": true,
+    "color": true,
+    "rainbow": false,
+    "directions": 0,
+    "motion": null,
+    "factoryDefault": false
+  },
+  {
+    "id": 30,
+    "name": "Moving static",
+    "brightness": true,
+    "speed": false,
+    "color": true,
+    "rainbow": true,
+    "directions": 0,
+    "motion": null,
+    "factoryDefault": false
+  },
+  {
+    "id": 31,
+    "name": "Colours across 1",
+    "brightness": true,
+    "speed": true,
+    "color": true,
+    "rainbow": true,
+    "directions": 0,
+    "motion": null,
+    "factoryDefault": false
+  },
+  {
+    "id": 32,
+    "name": "RGB breath",
+    "brightness": true,
+    "speed": true,
+    "color": true,
+    "rainbow": true,
+    "directions": 0,
+    "motion": null,
+    "factoryDefault": false
+  },
+  {
+    "id": 33,
+    "name": "Colours across 2",
+    "brightness": true,
+    "speed": true,
+    "color": true,
+    "rainbow": true,
+    "directions": 0,
+    "motion": null,
+    "factoryDefault": false
   }
 ]

@@ -34,6 +34,8 @@ export interface MockBoard {
   topLevel: number;
   /** Built-in effects it doesn't have. */
   noEffects: number[];
+  /** Effects past the family's own that it has. */
+  moreEffects: number[];
   screen: { width: number; height: number } | null;
   /** The most frames its screen takes; 0 without one. */
   maxFrames: number;
@@ -67,6 +69,7 @@ interface BoardList {
     no_per_key?: boolean;
     level_max?: [vid: number, pid: number, level: number][];
     no_effects?: [vid: number, pid: number, effects: number[]][];
+    more_effects?: [vid: number, pid: number, effects: number[]][];
     /** Minutes of its sleep values 1 to 3 ("04 xx"). */
     settings?: { sleep?: [number, number, number]; sleep_default?: number };
     no_settings?: UsbId[];
@@ -171,7 +174,8 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     name: b.title ?? b.name,
     product: b.name,
     pid: hex(usb[1]),
-    firmware: null,
+    // Any real one on the cable says its own; the guide goes by it.
+    firmware: "1.00",
     vendor: "",
     protocol,
     layout: SIZES.find(([most]) => geometry.keys.length <= most)![1],
@@ -181,6 +185,7 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     oneColor,
     topLevel: at(b.level_max) ?? 5,
     noEffects: at(b.no_effects) ?? [],
+    moreEffects: at(b.more_effects) ?? [],
     screen,
     maxFrames: b.screen ? frames(...b.screen) : 0,
     features,
@@ -221,6 +226,7 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       oneColor: false,
       topLevel: 5,
       noEffects: [],
+      moreEffects: [],
       screen: { width, height },
       features: ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"],
       settings: { sleep: [0, 1, 5, 30], usual: { sleep: id === "aula-ea75-max" ? 1 : 5, responseLevel: 2 } },
