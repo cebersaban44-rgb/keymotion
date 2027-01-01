@@ -140,6 +140,7 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
       state.changed.add("key");
       return done();
     case "key-back":
+    case "key-anew":
       state.changed.delete("key");
       return done();
     case "macro-put":
