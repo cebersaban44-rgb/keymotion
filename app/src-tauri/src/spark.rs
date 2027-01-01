@@ -188,6 +188,11 @@ impl SparkDriver {
         &self.target.record_id
     }
 
+    /// Packets that changed something, or may have, sent so far.
+    pub fn packets_sent(&self) -> u64 {
+        self.kb.sent().into()
+    }
+
     pub fn usb(&self) -> UsbIdentity {
         self.target.usb
     }

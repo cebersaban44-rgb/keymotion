@@ -64,6 +64,12 @@ import {
   withCardBack,
   workedUnlocks,
   withCurrent,
+  mayHaveWorked,
+  onlyChosen,
+  refusedAnswer,
+  savedBefore,
+  withDone,
+  withoutResult,
   withNote,
   withResult,
 } from "../app/src/lib/aaGuideRules.ts";
@@ -293,7 +299,8 @@ test("the report's parts the shared text takes: versions and the AA section only
 });
 
 test("the shared text: results, notes, checks, versions and the AA section; nothing else", () => {
-  let progress = all("worked");
+  let progress = withDone(withDone(all("worked"), "effect"), "live");
+  assert.equal(withDone(progress, "effect"), progress, "once");
   progress = withResult(progress, "macros", "failed", "stuck");
   progress = withResult(progress, "screen", "skipped");
   progress = withNote(progress, "macros", "Typed half of it\nafter the cable came back");
@@ -304,12 +311,12 @@ test("the shared text: results, notes, checks, versions and the AA section; noth
   assert.equal(lines[0], "Keymotion test guide: AJAZZ AK980 PRO, firmware 3.01");
   assert.equal(lines[1], "Standing: a firmware nobody had tried. Open on this computer: effect, live.");
   assert.ok(lines.includes("1. Backup: worked. Checked by Keymotion: the keyboard's backup exists and the keyboard takes writes."), text);
-  assert.ok(lines.includes("2. Lighting effect: worked. Checked by Keymotion: an effect save read back as written."), text);
-  assert.ok(lines.includes("3. Live lighting: worked."), "a step without a check never claims one");
-  assert.ok(lines.includes("4. Per-key color: worked."), "a check that didn't happen isn't claimed");
-  assert.ok(lines.includes("6. Macros: didn't work (the keyboard stopped responding). Note: Typed half of it after the cable came back"), text);
+  assert.ok(lines.includes("2. Lighting effect: worked. Saved on this step. Checked by Keymotion: an effect save read back as written."), text);
+  assert.ok(lines.includes("3. Live lighting: worked. Lights were shown on this step."), "a step without a check never claims one");
+  assert.ok(lines.includes("4. Per-key color: worked. No save seen on this step."), "a check that didn't happen isn't claimed");
+  assert.ok(lines.includes("6. Macros: didn't work (the keyboard stopped responding). No save seen on this step. Note: Typed half of it after the cable came back"), text);
   assert.ok(lines.includes("7. Screen (optional): skipped."), text);
-  assert.ok(lines.includes("8. Clock: worked."), text);
+  assert.ok(lines.includes("8. Clock: worked. No save seen on this step."), text);
   assert.ok(lines.includes("App version: 1.3.0-beta.3"));
   assert.ok(lines.includes("Windows: Windows 11 Home 25H2 (build 26200.7171)"));
   assert.ok(text.includes('"AA" keyboard:\n  ajazz-ak980-pro.aa on USB 8039, firmware 3.01\n'), text);
@@ -687,13 +694,62 @@ test("its steps are kept, and follow what it offers", () => {
   assert.equal(progressFor(p, { ...F75 }), p, "nothing changed");
 });
 
+test("\"Worked\" can be chosen once something was saved on the step", () => {
+  for (const step of UNLOCK_STEPS) {
+    assert.equal(mayHaveWorked(step, null, null), false, step);
+    assert.equal(mayHaveWorked(step, step, null), true, step);
+    assert.equal(mayHaveWorked(step, null, "worked"), true, "an answer that is there stays");
+    assert.equal(mayHaveWorked(step, null, "failed"), false);
+    const other = UNLOCK_STEPS.find((s) => s !== step);
+    assert.equal(mayHaveWorked(step, other, null), false, "a save on another step is not this one's");
+  }
+  assert.equal(mayHaveWorked("prepare", null, null), true, "the backup has a check of its own");
+  // Kept with the progress, for the results; nothing else is taken for one.
+  const p = withDone(emptyProgress(), "macros");
+  assert.deepEqual(parseProgress(JSON.parse(JSON.stringify(p))).done, { macros: true });
+  assert.deepEqual(parseProgress({ done: { macros: 1, prepare: true, nope: true } }).done, {});
+});
+
+test("a save that ended in an error is told as one, until one goes well", () => {
+  let p = withDone(emptyProgress(), "effect", "error");
+  assert.deepEqual(parseProgress(JSON.parse(JSON.stringify(p))).done, { effect: "error" });
+  assert.equal(withDone(p, "effect", "error"), p, "once");
+  const line = (q) => sharedText({ model: "x", firmware: "1.00", progress: q, checks: {}, report: "", trial: null }).split("\n").find((l) => l.includes("Lighting effect"));
+  assert.match(line(withResult(p, "effect", "worked")), /worked\. A save on this step ended in an error\. It worked all the same, its owner says\.$/);
+  assert.match(line(withResult(p, "effect", "failed", "nothing")), /A save on this step ended in an error\.$/);
+  p = withDone(p, "effect");
+  assert.equal(withDone(p, "effect", "error"), p, "a later error takes nothing back");
+  assert.match(line(withResult(p, "effect", "worked")), /worked\. Saved on this step\.$/);
+});
+
+test("\"Nothing happened\" to what was only chosen is no answer", () => {
+  for (const step of ["effect", "perKey", "moreEffects"]) {
+    assert.ok(onlyChosen(step, null) && onlyChosen(step, null, "nothing"), step);
+    for (const how of ["wrong", "stuck", "other"]) assert.ok(!onlyChosen(step, null, how), `${step}: ${how} always counts`);
+    assert.ok(!onlyChosen(step, step, "nothing"), `${step}: saved, and nothing happened`);
+  }
+  for (const step of GUIDE_STEPS.filter((s) => !["effect", "perKey", "moreEffects"].includes(s))) assert.ok(!onlyChosen(step, null, "nothing"), step);
+  // A step saved on before asks for another save, not for the first.
+  const p = withDone(withDone(emptyProgress(), "effect"), "clock");
+  assert.ok(savedBefore(p, "effect") && !savedBefore(p, "perKey") && !savedBefore(p, "clock"));
+});
+
+test("an answer the backend did not take goes back", () => {
+  assert.ok(refusedAnswer("nothing was saved on this step yet: macros"));
+  assert.ok(refusedAnswer(new Error("the guide has not tried this keyboard's own settings yet")));
+  assert.ok(!refusedAnswer("answers not saved: disk full"), "that one is kept, for this session");
+  const p = withNote(withResult(withResult(emptyProgress(), "effect", "worked"), "macros", "failed", "wrong"), "macros", "a word");
+  const q = withoutResult(p, "macros");
+  assert.deepEqual([q.results, q.how, q.notes], [{ effect: "worked" }, {}, { macros: "a word" }]);
+});
+
 test("its shared text speaks of no backup and no other step", () => {
   let p = progressFor(emptyProgress(), F75);
   p = withResult(withResult(p, "prepare", "worked"), "effect", "worked");
   const text = sharedText({ model: "x", firmware: null, progress: p, checks: { prepare: true }, report: "", trial: { standing: "untested", open: ["effect"] } });
   assert.match(text, /AULA F75Max, firmware 1\.09/);
   assert.match(text, /without a model file/);
-  assert.match(text, /1\. Other programs closed: worked\.\n2\. Lighting effect: worked\.\n3\. Clock: not answered\./);
+  assert.match(text, /1\. Other programs closed: worked\.\n2\. Lighting effect: worked\. No save seen on this step\.\n3\. Clock: not answered\./);
   assert.doesNotMatch(text, /[Bb]ackup|Macros|Key mapping/);
 });
 
