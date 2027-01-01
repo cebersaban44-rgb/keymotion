@@ -18,7 +18,8 @@ locked?: GuideLock,
  */
 firmware?: string, battery?: number, 
 /**
- * It says by itself when its light is changed on the keyboard.
+ * With `ask`: it says by itself when its light is changed on the
+ * keyboard, so `listen` can be asked for.
  */
 tellsLight?: boolean, 
 /**
@@ -26,11 +27,11 @@ tellsLight?: boolean,
  */
 light?: GuideLight, 
 /**
- * When the backup was saved.
+ * With `backup`: when it was taken (Unix ms).
  */
 backup?: number, 
 /**
- * Where its keys are, as it says itself.
+ * With `backup`: the keyboard's keys as it describes them itself.
  */
 drawing?: GeometryInfo, 
 /**

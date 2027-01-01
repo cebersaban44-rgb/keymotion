@@ -12,6 +12,6 @@ export type GuideLight = { effect: EffectRequest,
  */
 exact: boolean, 
 /**
- * How its level stands to the light from before.
+ * How its level stands to the light that showed before this one.
  */
 change: LightChange, };
