@@ -44,6 +44,9 @@ struct Change {
     known: bool,
 }
 
+/// What a save changes, and the keys it has to leave alone.
+type Plan = (Vec<Change>, Vec<(u8, Kept)>);
+
 impl Change {
     fn write(self, code: Code) -> Write {
         Write::Key { layer: 0, row: self.row, col: self.col, code }
@@ -96,12 +99,7 @@ impl Spark {
     }
 
     /// Which keys differ, and which of those have to be left alone.
-    fn plan(
-        &mut self,
-        tie: Tie,
-        backup: &SparkSnapshot,
-        keys: &BTreeMap<u8, Code>,
-    ) -> Result<(Vec<Change>, Vec<(u8, Kept)>)> {
+    fn plan(&mut self, tie: Tie, backup: &SparkSnapshot, keys: &BTreeMap<u8, Code>) -> Result<Plan> {
         let mut rows: BTreeMap<u8, Vec<(u8, u8, Code)>> = BTreeMap::new();
         let mut kept = Vec::new();
         for (&cell, &code) in keys {
