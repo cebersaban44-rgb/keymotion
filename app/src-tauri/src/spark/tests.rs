@@ -544,6 +544,12 @@ mod saves {
         let mut d = driver(&sim, Some(&dir.0));
         d.apply_per_key(vec![(W, [5, 5, 5])], 5).unwrap();
         assert_eq!(painted(&sim)[usize::from(Q)], Some([0; 3]));
+        // The first backup has no painted keys.
+        let first = backups_in(&dir).remove(0).1.snapshot;
+        d.restore(&first, None).unwrap();
+        assert!(painted(&sim).iter().all(Option::is_none));
+        assert_eq!(sim.state().profile().areas[0].base, [1, 3, 80, 50, 0, 0]);
+        d.apply_per_key(vec![(W, [5, 5, 5])], 5).unwrap();
         let effect = EffectSettings { mode: 70, color: [0; 3], rainbow: true, brightness: 5, speed: 2, direction: 0 };
         d.apply_effect(&effect).unwrap();
         assert!(painted(&sim).iter().all(Option::is_none), "the design would hide the effect");
