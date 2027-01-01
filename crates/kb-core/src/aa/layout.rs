@@ -72,9 +72,9 @@ pub struct Lights {
     pub no_effects: Vec<u8>,
     /// Effects past the family's own that it has.
     pub more_effects: Vec<u8>,
-    /// These are its maker's own words (`boards.json`): an effect that isn't
-    /// in them is none of this keyboard's.
-    pub listed: bool,
+    /// These are its maker's own words (`ModeSpec::effects_known`): an effect
+    /// that isn't in them is none of this keyboard's.
+    pub effects_known: bool,
 }
 
 impl Default for Lights {
@@ -85,20 +85,20 @@ impl Default for Lights {
             per_key: true,
             no_effects: Vec::new(),
             more_effects: Vec::new(),
-            listed: false,
+            effects_known: false,
         }
     }
 }
 
 impl Lights {
-    fn of(m: &ModeSpec, listed: bool) -> Self {
+    fn of(m: &ModeSpec) -> Self {
         Self {
             top: m.level_max.unwrap_or(MAX_LEVEL).clamp(MIN_LEVEL, TOP_LEVEL),
             one_color: m.one_color,
             per_key: m.capabilities.contains(&Capability::PerKeyRgb),
             no_effects: m.no_effects.clone(),
             more_effects: m.more_effects.clone(),
-            listed,
+            effects_known: m.effects_known,
         }
     }
 
@@ -118,7 +118,7 @@ impl Lights {
     /// other keyboards only. 254 is left out: four have it, and the list
     /// doesn't say which.
     pub fn is_off(&self, mode: u8) -> bool {
-        self.listed && EXTRA_MODES.contains(&mode) && !self.more_effects.contains(&mode)
+        self.effects_known && EXTRA_MODES.contains(&mode) && !self.more_effects.contains(&mode)
     }
 }
 
@@ -169,7 +169,7 @@ impl AaLayout {
                 })
                 .collect(),
         };
-        let lights = model.modes.iter().map(|m| (m.vid, m.pid, Lights::of(m, model.listed()))).collect();
+        let lights = model.modes.iter().map(|m| (m.vid, m.pid, Lights::of(m))).collect();
         let options = match model.magnetic {
             true => Vec::new(),
             // Of its "AA" modes: the AK980 PRO has an "04 xx" one on an id

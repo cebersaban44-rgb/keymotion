@@ -266,6 +266,7 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
             level_max: b.level_max.iter().find(|l| (l.0, l.1) == (vid, pid)).map(|l| l.2),
             no_effects: effects_of(&b.no_effects, vid, pid),
             more_effects: effects_of(&b.more_effects, vid, pid),
+            effects_known: true,
             verified: false,
             verified_firmware: Vec::new(),
             verified_features: Vec::new(),

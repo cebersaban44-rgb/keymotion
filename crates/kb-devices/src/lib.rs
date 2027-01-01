@@ -203,6 +203,11 @@ pub struct ModeSpec {
     /// light the keys (`proofs::Way::MoreEffects`).
     #[serde(default)]
     pub more_effects: Vec<u8>,
+    /// The two lists above are what its maker's driver says, and so the
+    /// family's own effects with them are all it has: another number read
+    /// from it is none of its effects.
+    #[serde(default)]
+    pub effects_known: bool,
     pub verified: bool,
     /// Firmware versions (USB `bcdDevice`, e.g. `0x0106`) this project has
     /// tested writes on. Writing to the keyboard's memory on any other
