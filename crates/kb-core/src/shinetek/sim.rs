@@ -20,7 +20,7 @@
 //!
 //! [`Faults`] make it misbehave further.
 
-use super::{Port, Result, StError};
+use super::{Journal, Keyboard, Port, Result, StError};
 use kb_protocol::shinetek::guard::{check, Packet};
 use kb_protocol::shinetek::light::Light;
 use kb_protocol::shinetek::{cmd, Board, Dialect, LEDS, MAGIC, PART_LEDS, REPORT_LEN, VID};
@@ -125,6 +125,8 @@ const fn bitmap(id: u8, first: u8, last: u8) -> [u8; 25] {
 /// What the simulated keyboard gets wrong, on purpose.
 #[derive(Debug, Clone, Default)]
 pub struct Faults {
+    /// Nothing is answered while the live mode is open.
+    pub silent_when_live: bool,
     /// Nothing is answered.
     pub silent: bool,
     /// So many requests go unanswered first.
@@ -232,6 +234,18 @@ impl SimState {
         self.replies.push_back(report);
     }
 
+    fn silent(&self) -> bool {
+        self.faults.silent || (self.faults.silent_when_live && self.live)
+    }
+
+    /// The keyboard says that its light changed because a program opened the
+    /// live mode: AJAZZ's page knows that report and passes over it.
+    pub fn report_live_mode(&mut self) {
+        let mut report = self.status_report(1);
+        report[14..19].copy_from_slice(&[if self.board == Board::Ak820Max { 0xAA } else { 0x7F }, 0, 0, 0, 0]);
+        self.replies.push_back(report);
+    }
+
     fn status_report(&self, event: u8) -> Vec<u8> {
         let mut r = vec![0u8; REPORT_LEN];
         r[..4].copy_from_slice(&MAGIC);
@@ -280,7 +294,7 @@ impl SimState {
         if self.faults.reset_before == Some(n) {
             self.press_reset_keys();
         }
-        let answers = !self.faults.silent && n > self.faults.slow_start && self.faults.mute_from.is_none_or(|m| n < m);
+        let answers = !self.silent() && n > self.faults.slow_start && self.faults.mute_from.is_none_or(|m| n < m);
         // The shortest silences the makers' tools keep.
         let mut quiet = (3, "another packet");
         match packet {
@@ -344,7 +358,7 @@ impl SimState {
         self.clock += time;
         while self.clock >= self.unasked_at {
             self.unasked_at += UNASKED_EVERY;
-            if self.board.dialect() == Dialect::Ff02 && !self.faults.silent {
+            if self.board.dialect() == Dialect::Ff02 && !self.silent() {
                 let report = self.status_report(0);
                 self.replies.push_back(report);
             }
@@ -407,9 +421,15 @@ impl Sim {
         self.state().pass(time);
     }
 
-    /// The command collection.
-    pub fn port(&self) -> SimPort {
-        SimPort(self.clone())
+    /// Open its command collection, with nowhere to note down what is open
+    /// ([`Journal::none`]).
+    pub fn open(&self) -> Keyboard {
+        self.open_with(Journal::none())
+    }
+
+    pub fn open_with(&self, journal: Journal) -> Keyboard {
+        let board = self.state().board;
+        Keyboard::new(Box::new(SimPort(self.clone())), board, journal)
     }
 
     /// Every collection the keyboard has, as Windows lists them, with its
@@ -451,7 +471,7 @@ impl Sim {
 
 /// The command collection of a [`Sim`].
 #[derive(Debug)]
-pub struct SimPort(Sim);
+struct SimPort(Sim);
 
 impl Port for SimPort {
     fn write(&mut self, wire: &[u8]) -> Result<usize> {

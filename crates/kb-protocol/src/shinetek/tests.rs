@@ -544,9 +544,14 @@ fn a_light_is_taken_only_from_a_report_that_says_it_changed() {
     // A knob the effect lacks may hold anything.
     let light = Light { effect: 2, brightness: 5, speed: 1, reversed: false, color: RAINBOW };
     assert_eq!(max("01 00 04 00 01 01").shown, Some(Shown::Effect(light)));
-    // The AK108 V2's tool never reads these bytes: neither do we.
-    let s = Status::parse(Board::Ak108V2, &report("64 03 00 1A 2C A1 43 00 29 03 02 04 00 00 01")).unwrap();
-    assert_eq!(s.shown, Some(Shown::Unknown([3, 2, 4, 0, 0])));
+    // The live mode says so too; the page doesn't take it for a light.
+    assert_eq!(max("AA 00 00 00 00 01").shown, Some(Shown::Live));
+    // The AK108 V2's tool never reads these bytes, 19 included: nor do we.
+    for event in ["00", "01", "02", "AA"] {
+        let r = report(&format!("64 03 00 1A 2C A1 43 00 29 03 02 04 00 00 {event}"));
+        let s = Status::parse(Board::Ak108V2, &r).unwrap();
+        assert_eq!((s.battery, s.event, s.shown), (Some(100), Event::None, None), "{event}");
+    }
 }
 
 #[test]
@@ -741,6 +746,36 @@ fn packets_out_of_their_order_are_refused() {
         say(&mut talk, &light::set(board, Light::FACTORY).unwrap()).unwrap();
         order(talk.pass(&paint[1]));
         talk.pass(&key).unwrap();
+    }
+}
+
+/// What a connection before this one left open is closed by an effect, and
+/// by nothing else.
+#[test]
+fn after_something_was_left_open_only_questions_and_an_effect_pass() {
+    for board in FF02 {
+        for good in samples(board) {
+            let mut talk = Talk::after_unfinished(board);
+            let packet = check(board, &good).unwrap();
+            let free = packet.is_read() || matches!(packet, Packet::Effect(_));
+            assert_eq!(talk.pass(&good).is_ok(), free, "{packet:?}");
+        }
+        let mut talk = Talk::after_unfinished(board);
+        talk.pass(&status::request(board).unwrap()).unwrap();
+        let key = keys::reset(board, 0x4E).unwrap();
+        assert!(matches!(say(&mut talk, &key), Err(Blocked::Order(..))), "a question closes nothing");
+        say(&mut talk, &light::set(board, Light::FACTORY).unwrap()).unwrap();
+        say(&mut talk, &key).unwrap();
+        // The keyboard can leave the live mode by itself.
+        say(&mut talk, &live::start(board).unwrap()).unwrap();
+        talk.live_ended();
+        let frame = live::frame(board, &[]).unwrap();
+        assert!(!talk.is_live() && matches!(say(&mut talk, &frame), Err(Blocked::Order(..))));
+        // That says nothing about colours on their way.
+        let paint = paint::store(board, &[]).unwrap();
+        say(&mut talk, &paint[..3]).unwrap();
+        talk.live_ended();
+        say(&mut talk, &paint[3..]).unwrap();
     }
 }
 

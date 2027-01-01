@@ -18,11 +18,13 @@
 //! The light's bytes stand in **another order** than in the packet that sets
 //! it ([`super::light`]): copied over as they are, they would set a
 //! different light. AJAZZ's page for the AK820 MAX reads them only when
-//! byte 19 is 1, so nothing else is taken for the running light; its page
-//! for the AK108 V2 never looks at them, so there they stay raw.
+//! byte 19 is 1 and byte 14 is not the live mode's own number, so nothing
+//! else is taken for the running light. Its page for the AK108 V2 looks at
+//! none of them, byte 19 included: there a status says nothing about the
+//! light or a reset ([`tells_its_light`]).
 
 use super::light::Light;
-use super::{cmd, wire, Board, CodecError, Dialect, FF01_REPORT_ID, MAGIC, REPORT_LEN};
+use super::{cmd, live, wire, Board, CodecError, Dialect, FF01_REPORT_ID, MAGIC, REPORT_LEN};
 
 /// The request.
 pub fn request(board: Board) -> Result<Vec<u8>, CodecError> {
@@ -30,6 +32,11 @@ pub fn request(board: Board) -> Result<Vec<u8>, CodecError> {
         Dialect::Ff02 => Ok(wire(cmd::STATUS, &[])),
         Dialect::Ff01 => Err(CodecError::Unsupported("this keyboard has no status to ask for")),
     }
+}
+
+/// Whether `board` says by itself that its light was changed, and to what.
+pub fn tells_its_light(board: Board) -> bool {
+    board == Board::Ak820Max
 }
 
 /// Where the keyboard is connected, as it says itself.
@@ -60,6 +67,8 @@ pub enum Shown {
     Effect(Light),
     /// The colours painted key by key.
     Painted,
+    /// The live mode, which a program opened.
+    Live,
     /// Bytes 14–18 as they came: nothing that is known.
     Unknown([u8; 5]),
 }
@@ -98,6 +107,7 @@ impl Status {
         }
         let pair = |at: usize| u16::from_be_bytes([report[at], report[at + 1]]);
         let event = match report[19] {
+            _ if !tells_its_light(board) => Event::None,
             0 => Event::None,
             1 => Event::LightChanged,
             0xAA => Event::FactoryReset,
@@ -129,8 +139,8 @@ impl Status {
 /// Bytes 14–18, put into the order [`super::light`] sets them in.
 fn shown(board: Board, reported: [u8; 5]) -> Shown {
     let [effect, color, brightness, speed, direction] = reported;
-    if board != Board::Ak820Max {
-        return Shown::Unknown(reported);
+    if live::start_data(board).is_some_and(|start| start[0] == effect) {
+        return Shown::Live;
     }
     if PAINTED.contains(&effect) {
         return Shown::Painted;

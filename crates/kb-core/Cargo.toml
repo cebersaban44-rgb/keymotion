@@ -16,6 +16,8 @@ kb-protocol.workspace = true
 kb-transport.workspace = true
 kb-winsys.workspace = true
 serde.workspace = true
+# Notes about what is open on a keyboard (shinetek::Journal).
+serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
@@ -25,8 +27,6 @@ tracing.workspace = true
 sim = []
 
 [dev-dependencies]
-# Backups as the app stores them (JSON).
-serde_json.workspace = true
 # The sums of the makers' packets (tests/golden).
 sha2 = "0.11"
 # Test catalogues with model files that are not shipped.
