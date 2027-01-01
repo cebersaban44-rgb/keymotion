@@ -110,12 +110,21 @@ impl Halfway {
         let blank = [MacroStep::default(), MacroStep::from_bytes([0xFF; 4])];
         let steps: Vec<Vec<MacroStep>> = ours.iter().map(|m| steps_of(m)).collect();
         let fits = |(i, s): (usize, &MacroStep)| blank.contains(s) || steps.iter().any(|m| m.get(i) == Some(s));
-        if ours.iter().any(|m| m.head == now.head) && steps_of(now).iter().enumerate().all(fits) {
+        let between = ours.iter().any(|m| m.head == now.head) && steps_of(now).iter().enumerate().all(fits);
+        if between || self.gets.as_ref().is_some_and(|new| begun(now, new.head(), &steps_of(new))) {
             Left::Between
         } else {
             Left::Other
         }
     }
+}
+
+/// Whether `now` is the macro with this head and these steps as far as a save
+/// got: its first part is there whole. Behind what was written the memory can
+/// hold anything, the steps of a macro deleted long ago too.
+fn begun(now: &MacroRecord, head: Option<MacroHead>, steps: &[MacroStep]) -> bool {
+    let first = &steps[..steps.len().min(STEPS_PER_PART)];
+    head.is_some() && now.head() == head && !first.is_empty() && steps_of(now).starts_with(first)
 }
 
 /// A slot for a macro that gets in nobody's way: empty, and no key of the
@@ -267,7 +276,8 @@ impl Spark {
         // was written to, or as zeros.
         let blank = [MacroStep::default(), MacroStep::from_bytes([0xFF; 4])];
         let is_mine = held_in(&now, slot).is_some_and(|m| {
-            m.head() == Some(head) && steps_of(m).iter().zip(&mine.steps).all(|(s, w)| s == w || blank.contains(s))
+            let as_far = steps_of(m).iter().zip(&mine.steps).all(|(s, w)| s == w || blank.contains(s));
+            m.head() == Some(head) && (as_far || begun(m, Some(head), &mine.steps))
         });
         if is_mine {
             self.change_macro(tie, slot, MacroHead::EMPTY, &[], &[], &now)?;
