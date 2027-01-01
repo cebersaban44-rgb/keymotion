@@ -8,8 +8,9 @@
 //!   `AA 55 CC 33 CMD DATA…` and padded with zeros. No checksum, no session,
 //!   and no answer to a write: only [`cmd::STATUS`] and
 //!   [`cmd::READ_COLORS`] are answered.
-//! * **`FF01`** (`6E81`): 63-byte output reports under report ID `07`, of
-//!   which only the effect packet `07 FF FF …` is spoken here.
+//! * **`FF01`** (`6E81`): 63-byte output reports under report ID `07`: the
+//!   effect packet `07 FF FF …`, and the keys that were changed, always all
+//!   of them at once ([`table`]).
 //!
 //! Nobody on this project has one of these keyboards, and their firmware
 //! cannot be read (it is encrypted, and that is left alone). So the rule is
@@ -33,7 +34,8 @@
 //!
 //! What is written cannot be read back. The way back from everything here
 //! that touches the light is an effect packet ([`light`]), from a key's
-//! assignment or macro the key's own code ([`keys::reset`]).
+//! assignment or macro the key's own code ([`keys::reset`]), on the AK820
+//! the empty table ([`table`]).
 
 pub mod guard;
 pub mod keys;
@@ -42,6 +44,7 @@ pub mod live;
 pub mod macros;
 pub mod paint;
 pub mod status;
+pub mod table;
 #[cfg(test)]
 mod tests;
 
@@ -238,6 +241,8 @@ pub enum CodecError {
     MacroHolds(u8),
     #[error("the macro lets go of key 0x{0:02X} before pressing it")]
     MacroLetsGo(u8),
+    #[error("this keyboard keeps 12 changed keys at most, not {0}")]
+    TableFull(usize),
     #[error("not on this keyboard: {0}")]
     Unsupported(&'static str),
 }

@@ -9,9 +9,10 @@
 //! [`Talk`] looks at the order: frames only in a live mode that was opened,
 //! part after part; colours stored only from part one to six and closed
 //! only then; nothing but an effect in between; a macro in its three parts,
-//! with every key it presses let go of. A packet has to pass both.
+//! with every key it presses let go of; the AK820's key table in its 21
+//! packets and nothing in between. A packet has to pass both.
 
-use super::{cmd, keys, light, live, macros, paint, Board, Dialect};
+use super::{cmd, keys, light, live, macros, paint, table, Board, Dialect};
 use super::{FF01_REPORT_ID, LEDS, MACRO_PART_LEN, MAGIC, MAX_LEVEL, PART_LEDS};
 
 /// What the makers' tools know besides [`super::cmd`], and why none of it is
@@ -35,19 +36,11 @@ pub const NEVER: [(u8, &str); 14] = [
 ];
 
 /// How packets start that must never go out: the factory reset of the
-/// `FF01` dialect, its key tables (they forget every key they don't name),
-/// and the third dialect in the same Windows program, whose own factory
-/// reset is this header and six `AA`.
-pub const FOREIGN: [&[u8]; 8] = [
-    &[FF01_REPORT_ID, 0xF0, 0xAA],
-    &[FF01_REPORT_ID, 0x01, 0x23, 0x45, 0x67],
-    &[FF01_REPORT_ID, 0x88],
-    &[FF01_REPORT_ID, 0xAB, 0xCD, 0xEF],
-    &[FF01_REPORT_ID, 0x76, 0x54, 0x32, 0x10],
-    &[FF01_REPORT_ID, 0x99],
-    &[FF01_REPORT_ID, 0xFE, 0xDC, 0xBA],
-    &[0x00, 0xBB, 0xAA, 0x99, 0x88],
-];
+/// `FF01` dialect, its question for the key slots (other keyboards' programs
+/// ask it, the AK820's page doesn't), and the third dialect in the same
+/// Windows program, whose own factory reset is this header and six `AA`.
+pub const FOREIGN: [&[u8]; 3] =
+    [&[FF01_REPORT_ID, 0xF0, 0xAA], &[FF01_REPORT_ID, 0xFB], &[0x00, 0xBB, 0xAA, 0x99, 0x88]];
 
 /// A packet [`check`] lets through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +69,8 @@ pub enum Packet {
     MacroStart { key: u8, times: u8 },
     /// Part 1 or 2 of it.
     MacroPart(u8),
+    /// One of the 21 packets of the AK820's key table ([`table`]).
+    Table(table::Part),
 }
 
 impl Packet {
@@ -190,6 +185,9 @@ fn colors_fit(board: Board, part: u8, colors: &[u8]) -> bool {
 }
 
 fn ff01(board: Board, wire: &[u8]) -> Result<Packet, Blocked> {
+    if let Some(part) = table::part(wire) {
+        return Ok(Packet::Table(part));
+    }
     if wire[..3] != [FF01_REPORT_ID, 0xFF, 0xFF] {
         return Err(Blocked::Frame);
     }
@@ -218,6 +216,10 @@ enum State {
     Painting { table: u8, passes: u8, next: u8 },
     /// Part `next` of a macro comes next.
     Macro { next: u8, reading: macros::Reading },
+    /// Packet `next` (1–20) of the key table comes next.
+    Table { next: u8 },
+    /// The connection before this one stopped inside a key table.
+    TableCutOff,
 }
 
 /// The order of the packets of one conversation, for one open channel. Make
@@ -242,6 +244,12 @@ impl Talk {
     /// until an effect has closed it.
     pub fn after_unfinished(board: Board) -> Self {
         Self { board, state: State::LeftOpen }
+    }
+
+    /// The conversation before this one stopped inside a key table: nothing
+    /// passes before [`table::close`].
+    pub fn after_cut_table(board: Board) -> Self {
+        Self { board, state: State::TableCutOff }
     }
 
     /// The keyboard left the live mode by itself: no frame passes any more.
@@ -287,6 +295,15 @@ impl Talk {
             }
             (_, State::Macro { .. }) => return refuse("a macro is being written"),
             (Packet::MacroPart(_), _) => return refuse("no macro was started"),
+            (Packet::Table(table::Part::SlotsEnd), State::TableCutOff) => State::Rest,
+            (_, State::TableCutOff) => return refuse("a key table was cut off and has to be closed first"),
+            (Packet::Table(part), State::Table { next }) if part.is_at(next) => match next + 1 {
+                table::PACKETS => State::Rest,
+                next => State::Table { next },
+            },
+            (_, State::Table { .. }) => return refuse("the key table is being written"),
+            (Packet::Table(table::Part::Start), State::Rest) => State::Table { next: 1 },
+            (Packet::Table(_), _) => return refuse("no key table was started"),
             // The way out of everything else.
             (Packet::Effect(_), _) => State::Rest,
             (Packet::Status, State::Rest | State::Live { .. }) => self.state,

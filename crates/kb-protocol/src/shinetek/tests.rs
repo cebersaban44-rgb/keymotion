@@ -789,6 +789,75 @@ fn after_something_was_left_open_only_questions_and_an_effect_pass() {
 }
 
 #[test]
+fn the_ak820s_key_table_passes_whole_and_alone() {
+    let board = Board::Ak820;
+    let of = |keys: &[(u8, u8)]| table::write(board, &keys.iter().copied().collect()).unwrap();
+    let (one, empty) = (of(&[(0x4E, 0x48)]), of(&[]));
+    assert_eq!((one.len(), empty.len()), (21, 21));
+    let light = light::set(board, lights(board)[0]).unwrap();
+    let mut talk = Talk::new(board);
+    for steps in [&one, &empty, &light, &one] {
+        say(&mut talk, steps).unwrap();
+    }
+    // Stopped after any of its packets, nothing but the next one passes.
+    for cut in 1..one.len() {
+        let mut talk = Talk::new(board);
+        say(&mut talk, &one[..cut]).unwrap();
+        for (n, other) in one.iter().chain(&light).enumerate() {
+            let next = other.wire == one[cut].wire;
+            assert_eq!(talk.clone().pass(&other.wire).is_ok(), next, "packet {n} after {cut}");
+        }
+        // The next connection closes it first, once.
+        let close = [table::close(board).unwrap()];
+        let mut talk = Talk::after_cut_table(board);
+        assert!(say(&mut talk.clone(), &one).is_err() && say(&mut talk.clone(), &light).is_err());
+        say(&mut talk, &close).unwrap();
+        assert!(say(&mut talk.clone(), &close).is_err());
+        say(&mut talk, &one).unwrap();
+    }
+    // None of its packets means anything by itself but the first.
+    for step in &one[1..] {
+        assert!(Talk::new(board).pass(&step.wire).is_err());
+    }
+}
+
+#[test]
+fn the_key_table_takes_the_boards_own_keys() {
+    let mut own: Vec<u8> = Board::Ak820.leds().map(|(_, key)| key).filter(|&k| k != FN_KEY).collect();
+    let mut sources = table::SOURCES.to_vec();
+    own.sort_unstable();
+    sources.sort_unstable();
+    assert_eq!(sources, own);
+    assert!(table::SOURCES.iter().all(|&k| table::is_target(k)), "each can get its own back");
+    // Power, the media keys, the mouse, the lights, Fn, nothing.
+    for code in [0x66, 0xE8, 0xEA, 0xD0, 0xFA, FN_KEY, 0x00] {
+        assert!(!table::is_target(code), "{code:02X}");
+    }
+    for board in FF02 {
+        assert!(table::write(board, &Default::default()).is_err() && table::close(board).is_err());
+    }
+}
+
+#[test]
+fn no_byte_of_a_key_table_can_change_unnoticed() {
+    let board = Board::Ak820;
+    let steps = table::write(board, &[(0x4E, 0x48), (0x04, 0x05)].into_iter().collect()).unwrap();
+    for (n, step) in steps.iter().enumerate() {
+        for at in 0..step.wire.len() {
+            for value in 0..=255u8 {
+                let mut w = step.wire.clone();
+                w[at] = value;
+                let Ok(packet) = check(board, &w) else { continue };
+                // Another key, or another thing it becomes, is another
+                // table the page could send.
+                let Packet::Table(part) = packet else { panic!("{packet:?}") };
+                assert!(w == step.wire || (matches!(part, table::Part::Keys(2)) && n == 19), "{n} {at} {value:02X}");
+            }
+        }
+    }
+}
+
+#[test]
 fn the_ak820_only_hears_of_effects() {
     let mut talk = Talk::new(Board::Ak820);
     for light in lights(Board::Ak820) {
