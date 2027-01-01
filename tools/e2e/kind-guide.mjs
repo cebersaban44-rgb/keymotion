@@ -3,7 +3,9 @@
 // halfway at every step, the cable out at every step, an unexpected answer at
 // every button, and "Didn't work" in the middle. `browser` scenarios have the
 // stand-in's backend (app/src/lib/mockGuide.ts), which tells what it was asked
-// for and what is still changed on the keyboard.
+// for and what is still changed on the keyboard; those with `sim` go through
+// the app itself and its simulated keyboard (device/guided_tests.rs looks at
+// what reached that one).
 
 /** Each kind's steps, and what its buttons ask for. */
 const BUTTONS = {
@@ -44,8 +46,9 @@ const MANNER = { max: "colors", v108: "colors", v2: "reads", old: "oneColor" };
 const LOST = { max: ["perKey", "keymap"], v108: ["light", "perKey", "keymap"], v2: [], old: ["light"] };
 const QUESTIONS = { max: ["painted", "keys", "broken"], v108: ["painted", "keys", "broken"], v2: ["painted", "keys", "broken"], old: ["broken"] };
 
-/** What a scenario does with the guide, by what its owner sees. */
-function guide(h, kind) {
+/** What a scenario does with the guide, by what its owner sees. `quiet`:
+ *  nobody changes the light with the keyboard's own keys. */
+function guide(h, kind, quiet = false) {
   const at = (sel) => JSON.stringify(sel);
   const see = (sel, what = sel, ms) => h.until(`!!document.querySelector(${at(sel)})`, `${kind}: ${what}`, ms);
   const gone = (sel, what = sel) => h.until(`!document.querySelector(${at(sel)})`, `${kind}: ${what} to go`);
@@ -80,8 +83,9 @@ function guide(h, kind) {
     },
     /** What the owner does on a step before its buttons. */
     light: async () => {
-      if (kind === "max") await see('[data-kind-ok="heard"]', "the light heard from the keyboard");
+      if (kind === "max" && !quiet) await see('[data-kind-ok="heard"]', "the light heard from the keyboard");
       else {
+        if (kind === "max") await press("[data-kind-list]");
         await see("[data-kind-pick] option:nth-child(3)", "the list of lights");
         await h.page(`const s = document.querySelector("[data-kind-pick]"); const v = s.options[2].value;
           Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, v); s.dispatchEvent(new Event("change", { bubbles: true })); return true;`);
@@ -139,13 +143,15 @@ async function reopen(h, g) {
 }
 
 /** From the first step to the last. `results`: what each way is answered
- *  with ("worked" where nothing else is said). */
-async function toTheEnd(h, kind, k, g, results = {}) {
+ *  with ("worked" where nothing else is said). `before` runs on each step
+ *  before its first button. */
+async function toTheEnd(h, kind, k, g, results = {}, before = async () => {}) {
   await g.read();
   for (const step of Object.keys(BUTTONS[kind])) {
     await g.shows(step);
     const said = await h.page(`return !!document.querySelector('[data-kind-hint="lost"], [data-kind-hint="untold"]');`);
     h.check(said === LOST[kind].includes(step), `${kind}, ${step}: before its first button it says what won't come back, where something won't`);
+    await before(step);
     if (step === "light") await g.light();
     if (step === "cable") {
       await k.out();
@@ -290,3 +296,73 @@ export const KIND_GUIDE = Object.keys(BUTTONS).flatMap((kind) => [
     },
   },
 ]);
+
+/** Kinds with a model file, and their simulated keyboards. */
+const SIMS = { max: "shinetek-ak820max", v108: "shinetek-ak108v2", old: "shinetek-ak820" };
+const KEYBOARD = `(await window.__TAURI_INTERNALS__.invoke("keyboards")).find((k) => k.facts.guideActs && k.trial)`;
+
+/** The cable of the simulated keyboard. */
+const cable = (h) => ({
+  out: () => h.invoke("sim_radio", { cable: false, bluetooth: null }),
+  in: () => h.invoke("sim_radio", { cable: true, bluetooth: null }),
+});
+
+export const KIND_GUIDE_APP = [
+  ...Object.entries(SIMS).map(([kind, sim]) => ({
+    // All the way through with the app's own backend: the cable out in the
+    // middle of a step, the guide closed in the middle of another.
+    name: `kind-guide-app-${kind}`,
+    sim,
+    short: true,
+    async run(h) {
+      const kb = await h.until(`${KEYBOARD} ?? null`, "the simulated keyboard", 40000);
+      h.check(kb.trial.standing === "untested" && kb.trial.open.length === 0, `nothing is open on it (${kb.modelName}, firmware ${kb.firmware})`);
+      const g = guide(h, kind, true);
+      const k = cable(h);
+      await g.see('[data-trial-card="kind"]', "the card on the Overview");
+      const ways = Object.keys(BUTTONS[kind]).filter((s) => WAYS.includes(s));
+      await toTheEnd(h, kind, k, g, {}, async (step) => {
+        if (step === "effect") {
+          await g.button(0);
+          await k.out();
+          await g.see('[data-kind-wait="cable"]', "the guide waiting for the cable");
+          await k.in();
+          await g.see('[data-kind-hint="interrupted"]', "the step starting over");
+        }
+        if (step === "perKey" || step === "keymap") {
+          await g.button(0);
+          await g.press("[data-guide-cancel]");
+          await g.see('[data-guide-closed="undone"]', "what it changed sent back");
+          await reopen(h, g);
+          await g.shows(step);
+        }
+      });
+      const now = await h.until(`${KEYBOARD} ?? null`, "the keyboard after the guide");
+      h.check(same([...now.trial.open].sort(), [...ways].sort()), `what worked is open, and nothing else (${now.trial.open.join(", ")})`);
+      await g.press("[data-guide-close]");
+      await g.see('[data-guide-closed="done"]', "the note after it");
+    },
+  })),
+  {
+    // It doesn't answer: the guide stops at its first question, and stays
+    // stopped until the cable was out.
+    name: "kind-guide-app-silent",
+    sim: SIMS.max,
+    env: { KEYMOTION_SIM_FAULTS: "silent" },
+    short: true,
+    async run(h) {
+      await h.until(`${KEYBOARD} ?? null`, "the simulated keyboard", 40000);
+      const g = guide(h, "max", true);
+      await g.read();
+      await g.shows("ask");
+      await g.press("[data-kind-press]");
+      await g.see('[data-guide-panel="stopped"]', "the guide stopped", 20000);
+      h.check(await h.page(`return !document.querySelector("[data-guide-next]") && !!document.querySelector("[data-guide-send]");`), "no button leads on, and the answer can be sent");
+      await g.press("[data-guide-close]");
+      await reopen(h, g);
+      await g.shows("stopped");
+      const now = await h.until(`${KEYBOARD} ?? null`, "the keyboard");
+      h.check(now.trial.open.length === 0, "nothing is open on it");
+    },
+  },
+];

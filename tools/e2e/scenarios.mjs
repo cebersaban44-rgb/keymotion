@@ -5,7 +5,7 @@
 // night. Texts are checked through data attributes, not words, so the
 // runner's Windows language doesn't matter.
 
-import { KIND_GUIDE } from "./kind-guide.mjs";
+import { KIND_GUIDE, KIND_GUIDE_APP } from "./kind-guide.mjs";
 
 const KEYBOARDS = `(await window.__TAURI_INTERNALS__.invoke("keyboards"))`;
 
@@ -1121,4 +1121,5 @@ export const SCENARIOS = [
     },
   },
   ...KIND_GUIDE,
+  ...KIND_GUIDE_APP,
 ];
