@@ -31,7 +31,7 @@ import { useWriteBlock } from "../lib/aa";
 import { featureAvailable, lacks } from "../lib/features";
 import { getLightingCatalog, setLiveFrame } from "../lib/ipc";
 import { hasPicture } from "../lib/effectPictures";
-import { choosing, effectName, effectsOf, standsStill, swatchAt, swatchesOf } from "../lib/effects";
+import { choosing, effectName, effectsOf, sameOwnLight, standsStill, swatchAt, swatchesOf } from "../lib/effects";
 import { useT, type MessageKey } from "../lib/i18n";
 import {
   inRange,
@@ -250,6 +250,11 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
   const row = current && swatchesOf(kb, current.id);
   // The light it has now: what the keyboard says, else what was saved last.
   const nowOn = (kb.effectNow ?? appliedEffect)?.mode;
+  // Another one was chosen on the keyboard since: saving brings this back.
+  const chosenThere = !!kb.effectNow && !!appliedEffect && !sameOwnLight(kb, kb.effectNow, appliedEffect);
+  // Where it doesn't say which one is on, the dot can mark only the last one
+  // sent.
+  const dot = t(kb.tellsLight || kb.facts.confirmsSaves ? "light.onKeyboard" : "light.sentLast");
   // Of its own effects, those nobody has described go by their names: a
   // list under the pictures, or all there is.
   const unseen = kb.ownEffects ? effects.filter((e) => !hasPicture(e.id)) : [];
@@ -270,7 +275,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
       data-effect={fx.id}
     >
       <span className="min-w-0 flex-1">{effectName(fx.id, t)}</span>
-      {nowOn === fx.id && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ok" role="img" aria-label={t("light.onKeyboard")} />}
+      {nowOn === fx.id && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ok" role="img" aria-label={dot} />}
     </button>
   );
 
@@ -349,7 +354,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
           {kb.ownEffects && (
             <p className="mt-2.5 flex items-center gap-2 text-[12px] text-ink-2">
               <span className="h-1.5 w-1.5 rounded-full bg-ok" aria-hidden />
-              {t("light.onKeyboard")}
+              {dot}
             </p>
           )}
           {untried.length > 0 && !guideOpen && kb.connection === "usb" && (
@@ -480,7 +485,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
 
       <ActionBar
         changes={changes}
-        offer={oneMoreLevel({ appliedEffect, savedPerKey }, kb) === "effect" ? t("bar.oneMoreLevel") : null}
+        offer={chosenThere ? t("bar.chosenThere") : oneMoreLevel({ appliedEffect, savedPerKey }, kb) === "effect" ? t("bar.oneMoreLevel") : null}
         blocked={blocked}
         canSave={canWrite && !!current}
         onSave={applyEffectDraft}

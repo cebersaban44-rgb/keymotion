@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { previewOf, hasPicture } from "../app/src/lib/effectPictures.ts";
-import { choosing, effectsOf, standsStill, swatchAt, swatchesOf } from "../app/src/lib/effects.ts";
+import { choosing, effectsOf, sameOwnLight, standsStill, swatchAt, swatchesOf } from "../app/src/lib/effects.ts";
 import { briefLights, differencesOf } from "../app/src/lib/differences.ts";
 import { MODEL_FILES } from "../app/src/lib/mockBoard.ts";
 
@@ -34,6 +34,14 @@ test("a colour it doesn't have becomes its rainbow", () => {
   assert.deepEqual(choosing(kb, 210, light("#00ff00")), { mode: 210 });
   assert.deepEqual(choosing(kb, 202, light("#ff8a3d")), { mode: 202 });
   assert.deepEqual([201, 202, 207, 210].filter((m) => standsStill(kb, m)), [207]);
+});
+
+test("the light on the keyboard is compared by what its effect uses", () => {
+  const steady = { ...light("#00ff00"), mode: 207 };
+  assert.ok(sameOwnLight(kb, steady, { ...steady, speed: 1, direction: 1, color: "#00FF00" }));
+  assert.ok(!sameOwnLight(kb, steady, { ...steady, color: "#ff0000" }) && !sameOwnLight(kb, steady, { ...steady, brightness: 2 }));
+  assert.ok(sameOwnLight(kb, { ...steady, rainbow: true }, { ...steady, rainbow: true, color: "#ffffff" }));
+  assert.ok(!sameOwnLight(kb, light("#00ff00"), { ...light("#00ff00"), speed: 1 }));
 });
 
 test("every effect of these keyboards has its name, and a picture when it is known", () => {

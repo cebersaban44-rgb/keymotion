@@ -208,10 +208,19 @@ export function SwatchRow({ row, chosen, onChange, label }: { row: readonly Swat
     if (shows.length === 2 && from && to) return t("light.fade", { from: t(from), to: t(to) });
     return from ? t(from) : t("light.swatch", { n: i + 1 });
   };
+  const list = useRef<HTMLDivElement>(null);
+  const onKey = (e: KeyboardEvent) => {
+    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    const at = (Math.max(chosen, 0) + by + row.length) % row.length;
+    onChange(row[at]!);
+    (list.current?.children[at] as HTMLElement | undefined)?.focus();
+  };
   return (
     <div className="flex flex-col gap-2.5" data-swatches>
       <span className="text-[13px] text-ink-2">{row[chosen] && name(row[chosen], chosen)}</span>
-      <div className="grid grid-cols-[repeat(8,minmax(0,36px))] gap-1.5" role="radiogroup" aria-label={label}>
+      <div className="grid grid-cols-[repeat(8,minmax(0,36px))] gap-1.5" role="radiogroup" aria-label={label} ref={list} onKeyDown={onKey}>
         {row.map((s, i) => (
           <button
             key={i}
@@ -220,6 +229,7 @@ export function SwatchRow({ row, chosen, onChange, label }: { row: readonly Swat
             aria-checked={i === chosen}
             aria-label={name(s, i)}
             title={name(s, i)}
+            tabIndex={i === Math.max(chosen, 0) ? 0 : -1}
             onClick={() => onChange(s)}
             className="aspect-square rounded-md transition-[filter] hover:brightness-110"
             style={{
