@@ -61,6 +61,15 @@ identityFailed: boolean,
  */
 family: boolean, 
 /**
+ * It is of a family Keymotion recognizes and doesn't drive yet.
+ */
+knownKind: boolean, 
+/**
+ * ... and can be asked what it is, which Keymotion does when its owner
+ * sends its details (kinds.rs).
+ */
+tellsItself: boolean, 
+/**
  * SHA-256 of what Windows reports about it (catch.rs `fingerprint`):
  * the same model on the same firmware gives the same value.
  */

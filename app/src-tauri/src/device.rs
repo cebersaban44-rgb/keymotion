@@ -546,6 +546,13 @@ pub enum Request {
         id: String,
         reply: Reply<IdentityInfo>,
     },
+    /// Ask an unsupported keyboard whose family is known what it is, because
+    /// its owner is about to send its details (kinds.rs). What came goes
+    /// into the next [`Self::DescribeUnsupported`].
+    AskUnsupported {
+        id: String,
+        reply: Reply<()>,
+    },
     /// The user picked `model` for the unsupported keyboard `id`, one of its
     /// choices (choice.rs). Nothing is sent to the keyboard.
     Choose {
@@ -595,7 +602,8 @@ impl Request {
             | Self::UploadScreen { .. }
             | Self::RestoreKeyboard { .. }
             | Self::WriteKeyboardSettings { .. }
-            | Self::ReadIdentity { .. } => true,
+            | Self::ReadIdentity { .. }
+            | Self::AskUnsupported { .. } => true,
             Self::Refresh
             | Self::ImportKeyboardSettings(..)
             | Self::BlePeers(_)
@@ -1697,6 +1705,9 @@ struct Actor {
     /// Identities read on the user's request, by unsupported keyboard id
     /// (`None`: it didn't answer).
     identities: HashMap<String, Option<IdentityInfo>>,
+    /// What unsupported keyboards of a known family said about themselves,
+    /// or why they said nothing, by id (kinds.rs).
+    told: HashMap<String, String>,
     /// The feature that owns the live preview (`SetLive`).
     live_by: FeatureId,
     /// How long live layers and previews run (usage data).
@@ -1727,6 +1738,7 @@ impl Actor {
             live_locked: false,
             live_held: false,
             identities: HashMap::new(),
+            told: HashMap::new(),
             live_by: FeatureId::LightingPreview,
             running: crate::usage::Stopwatch::default(),
             app,
@@ -2115,6 +2127,9 @@ impl Actor {
             }
             Request::ReadIdentity { id, reply } => {
                 let _ = reply.send(self.read_identity(&id));
+            }
+            Request::AskUnsupported { id, reply } => {
+                let _ = reply.send(self.ask_unsupported(&id));
             }
             Request::Choose { id, model, reply } => {
                 let _ = reply.send(self.choose(&id, &model));
@@ -3182,6 +3197,7 @@ impl Actor {
         let detected = found.keyboards;
         self.unknown = found.unknown;
         self.identities.retain(|id, _| self.unknown.iter().any(|k| k.key() == *id));
+        self.told.retain(|id, _| self.unknown.iter().any(|k| k.key() == *id));
         let table = crate::recognition::current();
         let unknown = self.unknown.clone();
         let unsupported: Vec<UnsupportedKeyboard> = unknown.iter().map(|k| self.unsupported_info(k, &table)).collect();
@@ -3452,6 +3468,12 @@ impl Actor {
         if let Some(Some(identity)) = self.identities.get(id) {
             text.push_str(&crate::catch::identity_lines(identity));
         }
+        if let Some(family) = k.speaks {
+            text.push_str(&format!("Command family: {family}\n"));
+        }
+        if let Some(told) = self.told.get(id) {
+            text.push_str(told);
+        }
         Ok(text)
     }
 
@@ -3494,6 +3516,8 @@ impl Actor {
             receiver: k.receiver,
             receiver_of: k.receiver_of().map(str::to_string),
             family: k.family,
+            known_kind: k.speaks.is_some(),
+            tells_itself: k.speaks.is_some_and(|p| p.facts().reports_itself),
             waiting: k.waiting.map(str::to_string),
             ajazz: maker_ajazz.unwrap_or(ajazz_name.is_some() || crate::catch::named_ajazz(k)),
             ajazz_name,
@@ -3547,6 +3571,23 @@ impl Actor {
         self.identities.insert(id.to_string(), info.as_ref().ok().cloned());
         self.next_enumerate = Instant::now();
         info
+    }
+
+    /// [`Request::AskUnsupported`]. Not while another program talks to it:
+    /// each would take the other's answers for its own.
+    fn ask_unsupported(&mut self, id: &str) -> Result<(), String> {
+        let k = self.unknown.iter().find(|k| k.key() == id).cloned().ok_or("unsupported keyboard not found")?;
+        let told = match (self.programs)() {
+            Some(c) => Err(WriteBlock::Program(c).to_string()),
+            None => self.ports.ask_kind(&k),
+        };
+        tracing::info!(keyboard = id, asked = told.is_ok(), "asked what it is, on its owner's request");
+        let line = match &told {
+            Ok(said) => format!("Asked with the user's go-ahead, questions only: {}\n", said.trim_end()),
+            Err(e) => format!("Not asked what it is: {e}\n"),
+        };
+        self.told.insert(id.to_string(), line);
+        told.map(|_| ())
     }
 
     /// Whether `step` is locked on the keyboard on the cable: an untested
@@ -5115,6 +5156,52 @@ mod tests {
                 "{text}"
             );
             assert!(call(&mut a, |reply| Request::ReadIdentity { id: "0C45:9999:usb".into(), reply }).is_err());
+        }
+
+        /// Recognised, and nothing sent to it until its owner sends its
+        /// details; then questions only, and the answers in the text.
+        #[test]
+        fn a_keyboard_of_a_known_family_is_asked_only_with_its_details() {
+            for (name, id, tells) in [
+                ("shinetek-ak820max", "1A2C:A036:usb", true),
+                ("sparklink-ak820v2", "1CA6:090E:usb", true),
+                ("shinetek-ak820", "1A2C:6E81:usb", false),
+            ] {
+                let dir = TempDir::new("actor-kind");
+                let (mut a, _) = actor_on(name, &dir.0, "", |_| {});
+                let received = |a: &Actor| match &a.ports {
+                    Ports::Sim(b) => b.kind().expect("a keyboard of a new family").received(),
+                    Ports::Hid(_) => unreachable!("simulated"),
+                };
+                for _ in 0..3 {
+                    a.enumerate();
+                    a.send_mirror();
+                    a.send_live();
+                }
+                let u = a.shared.lock().unwrap().unsupported.clone();
+                assert_eq!((u.len(), u[0].id.as_str(), u[0].known_kind, u[0].tells_itself), (1, id, true, tells));
+                assert!(a.shared.lock().unwrap().keyboards.is_empty() && !u[0].aa_shaped);
+                assert!(call(&mut a, |reply| Request::ReadIdentity { id: id.into(), reply }).is_err());
+                let before = a.describe_unsupported(id).unwrap();
+                assert!(before.contains("Command family: ") && !before.contains("Asked with"), "{before}");
+                assert_eq!(received(&a), 0, "{name}: nothing by itself");
+
+                // Another program at the keyboard: not asked, and the text
+                // says why.
+                a.programs = || Some(Conflict::AjazzDriver);
+                assert!(call(&mut a, |reply| Request::AskUnsupported { id: id.into(), reply }).is_err());
+                assert!(a.describe_unsupported(id).unwrap().contains("Not asked what it is: another program"));
+                a.programs = || None;
+                let asked = call(&mut a, |reply| Request::AskUnsupported { id: id.into(), reply });
+                assert_eq!((asked.is_ok(), received(&a) > 0), (tells, tells), "{name}: {asked:?}");
+                let text = a.describe_unsupported(id).unwrap();
+                assert_eq!(text.contains("questions only: "), tells, "{text}");
+                assert_eq!(text.contains("firmware 0.37"), name == "shinetek-ak820max", "{text}");
+                assert!(!text.contains("SERIALNUMBER"), "{text}");
+                let sent = received(&a);
+                a.enumerate();
+                assert_eq!(received(&a), sent, "asked once");
+            }
         }
 
         #[test]

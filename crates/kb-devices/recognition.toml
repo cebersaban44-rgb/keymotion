@@ -263,6 +263,102 @@ product = "AJAZZ SK98"
 name = "SK98"
 family = "aa"
 
+# Shinetek's and SparkLink's keyboards. AJAZZ's web page for each of the
+# three Shinetek ids (ajazz.shinetek-ic.net, 31 Dec 2026) and its list of
+# SparkLink keyboards (hj.sparklinkplayjoy.com, 22 Dec 2026), where it gives a
+# name people know: the ids it lists by a factory code or as "AJAZZ Keyboard"
+# are left out.
+
+[[usb]]
+vid = 0x1A2C
+pid = 0x6E81
+name = "AK820"
+
+[[usb]]
+vid = 0x1A2C
+pid = 0xA036
+name = "AK820 MAX"
+
+[[usb]]
+vid = 0x1A2C
+pid = 0xA143
+name = "AK108 V2"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x0905
+name = "ALUX87 MAX"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x0906
+name = "ALUX87"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x0909
+name = "ALUX60"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x090C
+name = "ALUX87 MAX"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x090D
+name = "AK680"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x090F
+name = "AK029"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x0913
+name = "AK038"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x0916
+name = "AK029"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x0918
+name = "AK029-V2"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x0919
+name = "AK038"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x091B
+name = "AK980 V3"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x091C
+name = "AK029-V2"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x091D
+name = "AK029"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x5415
+name = "SK98"
+
+[[usb]]
+vid = 0x1CA6
+pid = 0x541C
+name = "AK980 MAX"
+
 [[codes]]
 code = 51
 name = "AK980 PRO"

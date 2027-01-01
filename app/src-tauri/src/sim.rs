@@ -21,7 +21,13 @@
 //!   0C45:8810), for the user to pick from the keyboards it may be;
 //! * `aa-he80`: an Epomaker HE80 (USB 0C45:8092, firmware 1.16) as its
 //!   owner measured it (issue #374): it never answers for its factory Fn
-//!   layer, and has no battery and no screen.
+//!   layer, and has no battery and no screen;
+//! * `shinetek-ak820max` (USB 1A2C:A036), `shinetek-ak820` (1A2C:6E81) and
+//!   `sparklink-ak820v2` (1CA6:090E): keyboards of two families Keymotion
+//!   recognizes and doesn't drive, with the collections of their owners'
+//!   reports (kb_core `shinetek::sim`, `spark::sim`). They take questions
+//!   only, and only when "Send keyboard details" is pressed. Of the faults
+//!   they know `silent` and `unplugged`.
 //!
 //! The device actor then lists this keyboard and nothing else: no HID
 //! device is enumerated or opened and Bluetooth is not scanned, so a real
@@ -273,6 +279,51 @@ impl Board {
     }
 }
 
+/// A keyboard of a family Keymotion recognizes and doesn't drive.
+#[derive(Debug, Clone)]
+pub enum Kind {
+    Shinetek(kb_core::shinetek::sim::Sim),
+    Spark(kb_core::spark::sim::Sim, &'static kb_core::spark::sim::UsbBoard),
+}
+
+impl Kind {
+    fn named(name: &str) -> Option<Self> {
+        use kb_core::{shinetek, spark};
+        match name {
+            "shinetek-ak820max" => Some(Self::Shinetek(shinetek::sim::Sim::ak820_max())),
+            "shinetek-ak820" => Some(Self::Shinetek(shinetek::sim::Sim::ak820())),
+            "sparklink-ak820v2" => Some(Self::Spark(spark::sim::Sim::ak820_v2(), &spark::sim::AK820_V2)),
+            _ => None,
+        }
+    }
+
+    fn silence(&self) {
+        match self {
+            Self::Shinetek(sim) => sim.state().faults.silent = true,
+            Self::Spark(sim, _) => sim.state().faults.mute_from = Some(1),
+        }
+    }
+
+    /// Its collections, with their report descriptors.
+    fn collections(&self) -> Vec<(HidInterface, Vec<u8>)> {
+        match self {
+            Self::Shinetek(sim) => sim.interfaces().into_iter().map(|(i, d)| (i, d.to_vec())).collect(),
+            Self::Spark(_, usb) => {
+                usb.interfaces().into_iter().enumerate().map(|(n, i)| (i, usb.descriptor(n))).collect()
+            }
+        }
+    }
+
+    /// Packets it received so far.
+    #[cfg(test)]
+    pub fn received(&self) -> usize {
+        match self {
+            Self::Shinetek(sim) => sim.state().packets.len(),
+            Self::Spark(sim, _) => sim.state().requests.len(),
+        }
+    }
+}
+
 /// The cable and the Bluetooth side of the simulator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SimRadio {
@@ -287,6 +338,9 @@ pub struct SimRadio {
 pub struct SimBoard {
     board: Board,
     sim: Sim,
+    /// The keyboard instead of `board`, when it is of a family that is not
+    /// driven.
+    kind: Option<Kind>,
     radio: SimRadio,
     /// The keyboard behind the receiver (`rx980` only).
     rx: Option<kb_core::receiver::sim::Sim>,
@@ -305,9 +359,11 @@ impl SimBoard {
     /// The keyboard `name` asks for (`aa769`, `aa8802`), misbehaving as
     /// `faults` says.
     pub fn new(name: &str, faults: &str) -> Result<Self, String> {
-        let Some(board) = Board::named(name) else {
+        let kind = Kind::named(name);
+        let Some(board) = Board::named(name).or(kind.as_ref().map(|_| Board::Ak980)) else {
             return Err(format!(
-                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-unknown`, `aa-nameless`, `aa-he80` and `rx980`"
+                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-unknown`, `aa-nameless`, \
+                 `aa-he80`, `rx980`, `shinetek-ak820max`, `shinetek-ak820` and `sparklink-ak820v2`"
             ));
         };
         let sim = board.sim();
@@ -325,6 +381,14 @@ impl SimBoard {
                     }
                     "lossy" => s.lose_next = 1,
                     other => return Err(format!("{ENV_FAULTS}: unknown fault `{other}` for the receiver")),
+                }
+            }
+        } else if let Some(kind) = &kind {
+            for fault in faults.split(',').map(str::trim).filter(|f| !f.is_empty()) {
+                match fault {
+                    "silent" => kind.silence(),
+                    "unplugged" => radio.cable = false,
+                    other => return Err(format!("{ENV_FAULTS}: unknown fault `{other}` for this keyboard")),
                 }
             }
         } else {
@@ -351,6 +415,7 @@ impl SimBoard {
         Ok(Self {
             board,
             sim,
+            kind,
             rx,
             radio,
             other_receiver: None,
@@ -416,6 +481,10 @@ impl SimBoard {
     pub fn interfaces(&self) -> Vec<HidInterface> {
         if self.board == Board::Receiver {
             return self.receiver_interfaces();
+        }
+        if let Some(kind) = &self.kind {
+            let own = if self.radio.cable { kind.collections() } else { Vec::new() };
+            return own.into_iter().map(|(i, _)| i).chain(self.other_receiver()).collect();
         }
         let usb = self.usb();
         let (product, maker) = self.board.names();
@@ -561,6 +630,10 @@ impl SimBoard {
                 _ => Err("no descriptor".into()),
             };
         }
+        if let Some(kind) = &self.kind {
+            let own = kind.collections().into_iter().find(|(i, _)| i.path == path);
+            return own.map(|(_, d)| d).ok_or_else(|| "no descriptor".into());
+        }
         // The Bluetooth keyboard's have none: only their ranges were
         // measured, never their bytes.
         let [keyboard, command, display] = self.board.paths();
@@ -576,8 +649,31 @@ impl SimBoard {
         }
     }
 
+    /// The keyboard of a family that is not driven, if it is one.
+    #[cfg(test)]
+    pub fn kind(&self) -> Option<&Kind> {
+        self.kind.as_ref()
+    }
+
+    /// What it says about itself (kinds.rs), asked over the collection at
+    /// `path`; `None` when that is not its command channel.
+    pub fn ask_kind(&self, path: &str) -> Option<String> {
+        let kind = self.kind.as_ref().filter(|_| self.radio.cable)?;
+        let (iface, _) = kind.collections().into_iter().find(|(i, _)| i.path == path)?;
+        match kind {
+            Kind::Shinetek(sim) => {
+                let board = kb_core::shinetek::command_board(&iface).ok()?;
+                (board.dialect() == kb_core::shinetek::Dialect::Ff02)
+                    .then(|| crate::kinds::ask_shinetek(sim.port(), board))
+            }
+            Kind::Spark(sim, usb) => {
+                kb_core::spark::could_be(&iface, &usb.interfaces()).then(|| crate::kinds::ask_spark(sim.port()))
+            }
+        }
+    }
+
     pub fn command_port(&self, path: &str) -> Result<AaPort, String> {
-        if self.board == Board::Receiver {
+        if self.board == Board::Receiver || self.kind.is_some() {
             return Err("keyboard disconnected".into());
         }
         let [_, command, _] = self.board.paths();
@@ -596,7 +692,7 @@ impl SimBoard {
     }
 
     pub fn display_port(&self, path: &str) -> Result<AaPort, String> {
-        if self.board == Board::Receiver {
+        if self.board == Board::Receiver || self.kind.is_some() {
             return Err("keyboard disconnected".into());
         }
         let [_, _, display] = self.board.paths();
@@ -735,6 +831,31 @@ mod tests {
         let i = kb_core::aa::read_identity(&mut port).unwrap();
         assert_eq!((i.pid, i.version, i.manufacturer, i.product), (0x8047, 0x0119, 1, 18));
         assert_eq!(board.sim().state().packets.len(), 1, "nothing else was sent");
+    }
+
+    #[test]
+    fn keyboards_of_the_new_families_are_recognised_and_not_driven() {
+        use kb_devices::Protocol;
+        for (name, key, speaks, product) in [
+            ("shinetek-ak820max", "1A2C:A036:usb", Protocol::ShinetekFf02, "AK820MAX"),
+            ("shinetek-ak820", "1A2C:6E81:usb", Protocol::ShinetekFf01, "AK820"),
+            ("sparklink-ak820v2", "1CA6:090E:usb", Protocol::SparkLink, "AJAZZ AK820 V2"),
+        ] {
+            let board = SimBoard::new(name, "").unwrap();
+            let found = kb_core::classify(&board.interfaces(), &[], |i| board.report_descriptor_at(&i.path).ok());
+            assert!(found.keyboards.is_empty(), "{name}");
+            let [k] = &found.unknown[..] else { panic!("{name}: {:?}", found.unknown) };
+            assert_eq!((k.key().as_str(), k.speaks, k.name()), (key, Some(speaks), Some(product)));
+            // Only its command channel leads to it, and no driver's does.
+            for (path, &(page, usage, _)) in k.paths.iter().zip(&k.collections) {
+                let asked = board.ask_kind(path).is_some();
+                let command = kb_core::shape::command_usage(page, usage) == Some(speaks);
+                assert_eq!(asked, command && speaks.facts().reports_itself, "{name} {page:04X}");
+                assert!(board.command_port(path).is_err() && board.display_port(path).is_err());
+            }
+            assert!(SimBoard::new(name, "silent,unplugged").unwrap().interfaces().is_empty());
+            assert!(SimBoard::new(name, "insane").is_err());
+        }
     }
 
     /// How far each board's key and media key codes go, as its owner's

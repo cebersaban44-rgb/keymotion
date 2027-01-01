@@ -9,8 +9,10 @@
 /// A known program that may talk to the same HID channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Conflict {
-    /// The official AJAZZ driver (`DeviceDriver.exe`, installed under a
-    /// folder named after the keyboard).
+    /// One of AJAZZ's own programs: `DeviceDriver.exe`, installed under a
+    /// folder named after the keyboard; "AJAZZ Driver (X)" for its SparkLink
+    /// keyboards; `AuroraEngine.exe`, the helper its web page for the AK820
+    /// MAX starts for music lights.
     AjazzDriver,
     SignalRgb,
     OpenRgb,
@@ -33,14 +35,16 @@ impl Conflict {
 /// Executable names, compared without case.
 const BY_NAME: &[(&str, Conflict)] = &[
     ("devicedriver.exe", Conflict::AjazzDriver),
+    ("auroraengine.exe", Conflict::AjazzDriver),
     ("signalrgb.exe", Conflict::SignalRgb),
     ("openrgb.exe", Conflict::OpenRgb),
     ("kb.exe", Conflict::KbCli),
 ];
 
-/// Any program whose path names the keyboard is taken to be its driver
-/// (the official one installs as `…\AK980 PRO\…`).
-const PATH_MARK: &str = "ak980";
+/// Any program whose path names the keyboard is taken to be its driver (the
+/// official one installs as `…\AK980 PRO\…`). "AJAZZ Driver (X)" goes by its
+/// folder too: its program is called `app.exe`, as many are.
+const PATH_MARKS: [&str; 2] = ["ak980", "\\ajazz driver (x)\\"];
 
 /// Keymotion's command-line tool never opens the keyboard (it talks to the
 /// app over a pipe): never a conflict, wherever it is installed. Its exact
@@ -57,7 +61,10 @@ pub fn conflict_of(name: &str, path: Option<&str>) -> Option<Conflict> {
     if let Some((_, c)) = BY_NAME.iter().find(|(n, _)| *n == name) {
         return Some(*c);
     }
-    let marked = |s: &str| s.to_ascii_lowercase().contains(PATH_MARK);
+    let marked = |s: &str| {
+        let s = s.to_ascii_lowercase();
+        PATH_MARKS.iter().any(|m| s.contains(m))
+    };
     (marked(&name) || path.is_some_and(marked)).then_some(Conflict::AjazzDriver)
 }
 
@@ -90,6 +97,13 @@ mod tests {
         let path = r"C:\Program Files (x86)\AJAZZ\AK980 PRO\Driver.exe";
         assert_eq!(conflict_of("Driver.exe", Some(path)), Some(Conflict::AjazzDriver));
         assert_eq!(conflict_of("ak980pro-tool.exe", None), Some(Conflict::AjazzDriver));
+        // The program for its SparkLink keyboards (its installer's folder and
+        // file name), and another program of that name.
+        let path = r"C:\Program Files\AJAZZ Driver (X)\app.exe";
+        assert_eq!(conflict_of("app.exe", Some(path)), Some(Conflict::AjazzDriver));
+        assert_eq!(conflict_of("app.exe", Some(r"C:\Program Files\Notes\app.exe")), None);
+        assert_eq!(conflict_of("app.exe", None), None);
+        assert_eq!(conflict_of("AuroraEngine.exe", None), Some(Conflict::AjazzDriver));
     }
 
     #[test]

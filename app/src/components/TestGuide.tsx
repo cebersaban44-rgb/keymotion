@@ -241,7 +241,7 @@ export function TrialCard({ kb }: { kb: KeyboardInfo }) {
             {t(c ? "trial.c.start" : "trial.b.start")}
           </button>
           {family && details && (
-            <button type="button" className="btn-secondary" onClick={() => sendUnknownDetails(details)} data-trial-send>
+            <button type="button" className="btn-secondary" onClick={() => void sendUnknownDetails(details)} data-trial-send>
               {t("catch.send")}
             </button>
           )}

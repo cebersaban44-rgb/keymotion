@@ -349,6 +349,13 @@ impl UnknownKeyboard {
         format!("{:04X}:{:04X}:{bus}", self.vid, self.pid)
     }
 
+    /// The OS path of the command channel it [`Self::speaks`] on.
+    pub fn command_path(&self) -> Option<&str> {
+        let speaks = self.speaks?;
+        let at = |&(page, usage, _): &(u16, u16, i32)| crate::shape::command_usage(page, usage) == Some(speaks);
+        self.paths.get(self.collections.iter().position(at)?).map(String::as_str)
+    }
+
     /// The name to show: the product string, else the maker's.
     pub fn name(&self) -> Option<&str> {
         self.product
@@ -2120,6 +2127,12 @@ mod tests {
             let [k] = &found.unknown[..] else { panic!("{name}: {:?}", found.unknown) };
             assert_eq!((k.vid, k.pid, k.name(), k.speaks), (vid, pid, Some(name), Some(speaks)));
             assert!(!k.family && !k.receiver && k.waiting.is_none());
+            let channel = match speaks {
+                Protocol::ShinetekFf02 => "ff02-0002",
+                Protocol::ShinetekFf01 => "ff01-0001",
+                _ => "ffb0-0001",
+            };
+            assert!(k.command_path().is_some_and(|p| p.ends_with(channel)), "{name}");
         }
         // Another brand's keyboard of SparkLink's is known too.
         let (.., collections) = NEW_KINDS[4];
@@ -2131,6 +2144,32 @@ mod tests {
         let found = classify(&both, &[], |i| if i.vid == 0x1CA6 { new_layouts(i) } else { descriptors(FF13, FF68)(i) });
         assert_eq!((found.keyboards.len(), found.unknown.len()), (1, 1));
         assert_eq!(found.keyboards[0].record_id(), "ajazz-ak980-pro");
+    }
+
+    /// The families' own modules and the table of the families name the same
+    /// keyboards.
+    #[test]
+    fn the_new_families_modules_and_the_table_agree() {
+        use kb_protocol::shinetek::{Board, Dialect, VID};
+        for b in Board::ALL {
+            let speaks = match b.dialect() {
+                Dialect::Ff02 => Protocol::ShinetekFf02,
+                Dialect::Ff01 => Protocol::ShinetekFf01,
+            };
+            for p in [Protocol::ShinetekFf02, Protocol::ShinetekFf01] {
+                assert_eq!(p.facts().usb_ids.has(VID, b.pid()), p == speaks, "{b:?}");
+            }
+            let (page, usage) = b.dialect().usage();
+            assert_eq!(crate::shape::command_usage(page, usage), Some(speaks));
+        }
+        assert!((0..=u16::MAX).all(|pid| {
+            let known = Board::from_usb(VID, pid).is_some();
+            [Protocol::ShinetekFf02, Protocol::ShinetekFf01].iter().any(|p| p.facts().usb_ids.has(VID, pid)) == known
+        }));
+        let spark = Protocol::SparkLink.facts().usb_ids;
+        assert!(spark.has(crate::spark::VID, 0x5405) && crate::spark::OTHER_IDS.iter().all(|&(v, p)| spark.has(v, p)));
+        let usage = crate::shape::command_usage(crate::spark::COMMAND_USAGE_PAGE, crate::spark::COMMAND_USAGE);
+        assert_eq!(usage, Some(Protocol::SparkLink));
     }
 
     /// The same channel on a keyboard these commands are not for: its layout

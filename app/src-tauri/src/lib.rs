@@ -28,6 +28,7 @@ mod gauges;
 mod handoff;
 mod i18n;
 mod ics;
+mod kinds;
 mod lighting;
 mod live;
 mod logging;
@@ -1417,6 +1418,19 @@ async fn unsupported_read_identity(app: AppHandle, id: String) -> Result<dto::Id
     tauri::async_runtime::spawn_blocking(move || {
         let device = app.state::<Arc<DeviceHandle>>();
         device.call(|reply| Request::ReadIdentity { id, reply })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Ask an unsupported keyboard whose family is known what it is, because its
+/// owner pressed "Send keyboard details" on its card. Questions only; the
+/// answers are in the text they read before sending it.
+#[tauri::command]
+async fn unsupported_ask(app: AppHandle, id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let device = app.state::<Arc<DeviceHandle>>();
+        device.call(|reply| Request::AskUnsupported { id, reply })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2998,6 +3012,7 @@ pub fn run() {
             unsupported_keyboards,
             unsupported_report,
             unsupported_read_identity,
+            unsupported_ask,
             keyboard_choose,
             keyboard_unchoose,
             trial_try,

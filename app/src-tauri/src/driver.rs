@@ -47,6 +47,10 @@ pub const UNEXPECTED_LAYOUT: &str = "unsupported keyboard firmware: unexpected r
 /// The keyboard's family is known, and nothing drives it yet.
 const NO_DRIVER: &str = "unsupported keyboard: its command family has no driver";
 
+/// An unsupported keyboard that is not one of a family that can be asked
+/// what it is ([`Ports::ask_kind`]).
+const NOTHING_TO_ASK: &str = "this keyboard has nothing to tell about itself";
+
 /// What a family's driver reports when an operation fails. Its text is the
 /// family driver's own, unchanged: lib/errors.ts maps the "04 xx" texts
 /// ("keyboard refused 0x13 …", "no valid echo …") and the "AA" ones to
@@ -549,6 +553,31 @@ impl Ports {
             Self::Hid(None) => Err("HID unavailable".into()),
             #[cfg(any(test, feature = "sim"))]
             Self::Sim(s) => s.command_port(path),
+        }
+    }
+
+    /// Ask an unsupported keyboard whose family is known what it is
+    /// (kinds.rs). `Ok`: the answers, or that none came; `Err`: its channel
+    /// was not opened, and nothing was sent.
+    pub fn ask_kind(&self, k: &kb_core::UnknownKeyboard) -> std::result::Result<String, String> {
+        let (family, path) = k.speaks.zip(k.command_path()).ok_or(NOTHING_TO_ASK)?;
+        match self {
+            Self::Hid(Some(hid)) => {
+                let all = hid.interfaces();
+                let iface = all.iter().find(|i| i.path == path).ok_or("keyboard disconnected")?;
+                match family {
+                    Protocol::ShinetekFf02 => kb_core::shinetek::open_channel(hid, iface)
+                        .map(|(channel, board)| crate::kinds::ask_shinetek(channel, board))
+                        .map_err(|e| e.to_string()),
+                    Protocol::SparkLink => kb_core::spark::open_channel(hid, iface, &all)
+                        .map(crate::kinds::ask_spark)
+                        .map_err(|e| e.to_string()),
+                    Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::ShinetekFf01 => Err(NOTHING_TO_ASK.into()),
+                }
+            }
+            Self::Hid(None) => Err("HID unavailable".into()),
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(s) => s.ask_kind(path).ok_or_else(|| NOTHING_TO_ASK.into()),
         }
     }
 

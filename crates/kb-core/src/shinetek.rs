@@ -30,7 +30,7 @@ pub mod sim;
 #[cfg(test)]
 mod tests;
 
-pub use channel::open_channel;
+pub use channel::{command_board, open_channel};
 pub use kb_protocol::shinetek::light::{Colors, EffectSpec, Light};
 pub use kb_protocol::shinetek::status::{Event, Link, Shown, Status};
 pub use kb_protocol::shinetek::{Board, CodecError, Dialect};
