@@ -11,6 +11,7 @@ pub mod receiver;
 pub mod screen_import;
 pub mod shape;
 pub mod sonix;
+pub mod spark;
 
 pub use detect::{
     app_capabilities, classify, classify_chosen, detect, mode_capabilities, unknown_keyboards, wired_count,

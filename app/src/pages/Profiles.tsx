@@ -50,7 +50,7 @@ import {
 } from "../lib/profiles";
 import { isAk980 } from "../lib/panel";
 import { useScreen, useScreenLimits } from "../lib/screen";
-import { hasOnCable, useApp } from "../lib/store";
+import { savableLights, useApp } from "../lib/store";
 import { AutoProfiles } from "./ProfilesAuto";
 
 /** Larger files are not read (profiles.rs MAX_FILE_BYTES). */
@@ -75,7 +75,7 @@ type Run = { id: string; steps: Partial<Record<ProfilePart, StepState>> };
 
 /** Editors holding changes not saved to the keyboard, by part. */
 function useDrafts(kb: KeyboardInfo): (parts: readonly ProfilePart[]) => boolean {
-  const lighting = useLighting((s) => lightingUnsaved(s, hasOnCable(kb, "per-key-rgb")) !== null);
+  const lighting = useLighting((s) => lightingUnsaved(s, savableLights(kb)) !== null);
   const keymap = useKeymap((s) => dirtyLayers(s).length > 0);
   const macros = useMacros((s) => dirtySlots(s).length > 0);
   return (parts) =>
