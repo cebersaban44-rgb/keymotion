@@ -1297,7 +1297,7 @@ fn a_macro_a_key_and_both_back() {
     assert_eq!(kb.read_all().unwrap(), s);
     // A changed magnetic setting is noticed here too.
     sim.state().faults.touched = Some(usize::from(A));
-    let save = kb.proving(&s, kept, |kb| kb.set_macro(&s, slot, Over::Nothing, &made(2)));
+    let save = kb.proving(&s, kept, |kb| kb.set_macro(&s, slot, Over::Nothing, &made(18)));
     assert!(matches!(save, Err(SparkError::MagneticChanged(c)) if c == [A]));
     assert!(matches!(kb.restore_macro(&s, slot), Err(SparkError::Locked)));
 }
