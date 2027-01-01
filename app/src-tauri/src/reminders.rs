@@ -21,8 +21,8 @@
 
 use crate::device::{DeviceHandle, LightLayer, LiveFrame, Request};
 use crate::dto::{
-    AlertLightsState, CardSkip, CardSkipReason, Connection, Reminder, ReminderCard, ReminderInfo, ReminderSettings,
-    ReminderState, ReminderWhen,
+    AlertLightsInfo, AlertLightsState, CardSkip, CardSkipReason, Connection, Reminder, ReminderCard, ReminderInfo,
+    ReminderSettings, ReminderState, ReminderWhen,
 };
 use crate::live::{now_ms, LiveHandle};
 use crate::notify;
@@ -590,11 +590,10 @@ impl RemindersHandle {
         if std::mem::take(&mut inner.tried) {
             let _ = device.send(Request::LightAbout(LightLayer::Nudges, None));
         }
-        // So it is where the light can't come now: this keyboard doesn't have
-        // it, its owner didn't turn it on, or today's are used up
-        // (alert_lights.rs).
-        let (shows, full) = alerts_on(device);
-        let notify = s.notify || map.is_none() || !shows;
+        // Once today's lights are used up, too: who turned alert lights on was
+        // told so (alert_lights.rs). Anything else leaves the setting alone.
+        let full = no_light_left(device);
+        let notify = s.notify || map.is_none() || full;
         for (r, t) in &fired {
             tracing::info!(id = %r.id, card = r.card, sound = r.sound, notify, late_s = ((now - t) / 1000.0).round(), "reminder went off");
             inner.wave = Some((r.color, now));
@@ -716,21 +715,38 @@ impl RemindersHandle {
     }
 }
 
-/// Whether a light that comes by itself shows on the keyboard on the cable,
-/// and whether it only doesn't because today's are used up.
-fn alerts_on(device: &DeviceHandle) -> (bool, bool) {
-    let Ok(snap) = device.snapshot.lock() else { return (true, false) };
+/// On the keyboard on the cable, lights that come by themselves are turned on
+/// and today's are used up.
+fn no_light_left(device: &DeviceHandle) -> bool {
+    let Ok(snap) = device.snapshot.lock() else { return false };
     let here = snap.keyboards.iter().find(|k| k.connection == Connection::Usb && k.has_command_channel);
-    here.map_or((true, false), |k| {
-        let full = k.alert_lights.as_ref().is_some_and(|a| a.state == AlertLightsState::Full);
-        (k.alerts_show(), full && !k.alerts_show())
-    })
+    here.and_then(|k| k.alert_lights.as_ref()).is_some_and(used_up)
+}
+
+fn used_up(a: &AlertLightsInfo) -> bool {
+    // Over a light that is on it shows all the same.
+    a.state == AlertLightsState::Full && !a.shows
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use jiff::civil::date;
+
+    /// A notification comes against the setting only once the day's lights are
+    /// used up: not with them off, over painted keys, or where there are none.
+    #[test]
+    fn only_the_days_limit_overrides_the_notification_setting() {
+        use AlertLightsState::{Full, Locked, Off, On, Painted, Paused};
+        let info = |state, shows| AlertLightsInfo { state, used: 20, limit: Some(20), agents: Some(10), shows };
+        for state in [Locked, Painted, Paused, Off, On] {
+            for shows in [false, true] {
+                assert!(!used_up(&info(state, shows)), "{state:?}");
+            }
+        }
+        assert!(used_up(&info(Full, false)));
+        assert!(!used_up(&info(Full, true)), "over a light that is on");
+    }
 
     fn ist() -> TimeZone {
         TimeZone::fixed(jiff::tz::offset(3))

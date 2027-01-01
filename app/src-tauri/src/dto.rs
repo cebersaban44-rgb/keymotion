@@ -1552,11 +1552,6 @@ impl KeyboardInfo {
         self.features.contains(&Feature::Lighting) && self.geometry.is_some()
     }
 
-    /// A light that comes by itself now lights its keys.
-    pub fn alerts_show(&self) -> bool {
-        self.facts.brief_lights || self.alert_lights.as_ref().is_some_and(|a| a.shows)
-    }
-
     /// Its connection as usage data counts it (Konu 5b.5), while present.
     pub fn usage_connection(&self) -> Option<crate::usage::tally::Connection> {
         use crate::usage::tally::Connection as C;

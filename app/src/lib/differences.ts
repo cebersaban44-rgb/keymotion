@@ -19,6 +19,25 @@ export function briefLights(kb: Pick<Known, "facts" | "alertLights"> | null): "a
   return kb.facts.liveLights ? "over" : "none";
 }
 
+/** A reminder's wave lights the keys if it comes now: the keyboard has live
+ *  lights, nothing holds them back, and they come by themselves or a light
+ *  they can show over is on. */
+export function waveShows(kb: Pick<KeyboardInfo, "facts" | "alertLights" | "featureStates">): boolean {
+  const held = kb.featureStates.some((f) => f.id === "reminders" && f.reason !== null);
+  return !held && kb.facts.liveLights && (kb.facts.briefLights || !!kb.alertLights?.shows);
+}
+
+/** Nothing of a reminder that goes off now would be seen or heard. Without the
+ *  keyboard on the cable it comes as a notification, and so it does once the
+ *  day's lights are used up (reminders.rs). */
+export function showsNowhere(
+  kb: Pick<KeyboardInfo, "facts" | "alertLights" | "featureStates" | "connection" | "hasCommandChannel"> | null,
+  has: { notify: boolean; sound: boolean; card: boolean },
+): boolean {
+  if (!kb || kb.connection !== "usb" || !kb.hasCommandChannel || has.notify || has.sound || has.card) return false;
+  return kb.alertLights?.state !== "full" && !waveShows(kb);
+}
+
 export interface Difference {
   title: MessageKey;
   body: MessageKey;
