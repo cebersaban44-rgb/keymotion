@@ -600,7 +600,7 @@ impl SimState {
         let slot = req[2];
         assert!(slot < self.macro_slots, "a macro it doesn't have: {slot}");
         assert!(self.read_before(&[7, 1, slot]), "a macro written before it was read");
-        let lost = self.faults.lost_part;
+        let (lost, switches) = (self.faults.lost_part, self.faults.switches());
         let m = &mut self.profile_mut().macros[usize::from(slot)];
         if req[1] == 2 {
             assert!(req[3] <= 1 && req[8] <= 5, "a macro's head: {req:02X?}");
@@ -618,7 +618,7 @@ impl SimState {
                 Some(to) if done && lost != Some(req[3]) => *to = step,
                 // Behind the end of the macro there is room for what the
                 // others have: nothing may be there.
-                None if done => assert!(step == [0; 4] || self.faults.switches(), "a step behind the macro's end"),
+                None if done => assert!(step == [0; 4] || switches, "a step behind the macro's end"),
                 _ => {}
             }
         }
