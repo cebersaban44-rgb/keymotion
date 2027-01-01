@@ -44,6 +44,17 @@ export function FnLayerNote() {
   );
 }
 
+/** On the macros page of a keyboard that holds one where no macro belongs
+ *  (`AaStatus.macrosClosed`). */
+export function MacrosNote() {
+  const t = useT();
+  return (
+    <InfoBar icon={<Keyboard size={20} strokeWidth={1.6} />} title={t("mc.closed.title")} data="macros-closed">
+      {t("mc.closed.body")}
+    </InfoBar>
+  );
+}
+
 export function WaitingNote({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const waiting = useUnsupported().list.find((u) => u.waiting)?.waiting;

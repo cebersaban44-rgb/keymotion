@@ -52,7 +52,7 @@
 //!
 //! The keyboard starts as AJAZZ's 769 updater leaves it (per-key table and
 //! macros all 00). `KEYMOTION_SIM_FAULTS` (comma-separated) makes it
-//! misbehave: `insane` (an unknown effect mode: read-only), `silent` (no
+//! misbehave: `insane` (a base layer nobody knows: read-only), `silent` (no
 //! answer to the device information), `color-unknown` (another tool wrote
 //! the effect, so its colour reads back white), `erased` (a per-key table
 //! never programmed: all FF), `booting` (its power-on animation runs for
@@ -507,8 +507,8 @@ impl SimBoard {
             let mut s = sim.state();
             for fault in faults.split(',').map(str::trim).filter(|f| !f.is_empty()) {
                 match fault {
-                    // An effect mode the sanity check does not know.
-                    "insane" => s.effect[0] = 99,
+                    // A base layer of entries nobody knows.
+                    "insane" => s.strange_keys(),
                     "silent" => s.faults = Faults { silent_info: true, ..s.faults.clone() },
                     "erased" => s.erased_per_key(),
                     "booting" => s.power_on(std::time::Duration::from_secs(3)),

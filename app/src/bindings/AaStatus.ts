@@ -22,6 +22,11 @@ liveLightsOff: LiveLightsOff | null,
  */
 fnLayerClosed: boolean, 
 /**
+ * It holds a macro that isn't where macros are: none is written, so that
+ * none that may be real gets lost.
+ */
+macrosClosed: boolean, 
+/**
  * Replies nobody asked for keep coming: another program (AJAZZ's web
  * page?) seems to talk to the keyboard. Nothing is blocked.
  */

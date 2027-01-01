@@ -7,7 +7,7 @@
 
 use super::snapshot::Section;
 use kb_devices::{Capability, ModeSpec, Model, PerKeyReads};
-use kb_protocol::aa::effect::{is_valid_mode, EXTRA_MODES, MAX_LEVEL, MIN_LEVEL, PER_KEY_MODES, TOP_LEVEL};
+use kb_protocol::aa::effect::{is_known_mode, is_valid_mode, MAX_LEVEL, MIN_LEVEL, PER_KEY_MODES, TOP_LEVEL};
 use kb_protocol::aa::keymap;
 use kb_protocol::sonix::keymap::FN_USAGE;
 use kb_protocol::sonix::screen::Panel;
@@ -116,16 +116,19 @@ impl Lights {
     /// Whether effect mode `mode` may be sent, from a backup too: a number
     /// that is no effect of this keyboard, as far as its maker says, is not.
     pub fn has(&self, mode: u8) -> bool {
-        let known = is_valid_mode(mode) || self.more_effects.contains(&mode) || !self.effects_known;
+        let known = match self.effects_known {
+            true => is_valid_mode(mode) || self.more_effects.contains(&mode),
+            false => is_known_mode(mode),
+        };
         known && !self.no_effects.contains(&mode) && (self.per_key || !PER_KEY_MODES.contains(&mode))
     }
 
     /// Whether `mode`, read from the keyboard or a backup of it, says that
-    /// the light is off although it isn't 0: a number its maker lists for
-    /// other keyboards only. 254 is left out: four have it, and the list
-    /// doesn't say which.
+    /// the light is off although it isn't 0: a number its maker doesn't list
+    /// for it. Two are left out: 254, which four keyboards have and the list
+    /// doesn't say which, and 255, a picture of the makers' web driver.
     pub fn is_off(&self, mode: u8) -> bool {
-        self.effects_known && EXTRA_MODES.contains(&mode) && !self.more_effects.contains(&mode)
+        self.effects_known && !is_valid_mode(mode) && mode < 254 && !self.more_effects.contains(&mode)
     }
 }
 

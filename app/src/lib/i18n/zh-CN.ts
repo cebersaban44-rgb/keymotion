@@ -360,6 +360,8 @@ export const zhCN: Partial<Messages> = {
   "mc.list": "宏",
   "mc.new": "添加",
   "mc.newName": "宏",
+  "mc.closed.title": "无法更改此键盘的宏",
+  "mc.closed.body": "键盘中有一个 Keymotion 不认得其格式的宏。为避免丢失，Keymotion 不会改动任何宏。灯光和按键照常使用。",
   "mc.none": "还没有宏。添加一个宏，然后按下按键进行录制。",
   "mc.emptyEditor": "在左侧选择一个宏，或添加新宏。保存后，可以在“自定义按键”中把它分配给某个按键。",
   "mc.memory": "键盘存储空间",

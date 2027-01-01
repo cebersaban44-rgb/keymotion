@@ -528,7 +528,7 @@ impl AaDriver {
     /// None when the read didn't finish: then it didn't answer.
     pub fn odd_parts(&self) -> BTreeSet<&'static str> {
         let odd = self.kb.snapshot().filter(|_| matches!(self.read, Read::Done { sane: false }));
-        odd.map(|s| kb_core::aa::check_reasons(s, self.target.usb))
+        odd.map(|s| kb_core::aa::closing_reasons(s, self.target.usb))
             .unwrap_or_default()
             .iter()
             .map(|r| r.part())
@@ -1428,6 +1428,7 @@ impl AaDriver {
             }),
             live_lights_off,
             fn_layer_closed: self.kb.is_sane() && self.kb.lacks(Section::FnLayer),
+            macros_closed: self.kb.is_sane() && self.kb.snapshot().is_some_and(|s| s.strange(Section::Macros)),
             other_program_suspected: self.conflict.suspected,
             backup: self.backup.as_ref().and_then(|b| b.as_ref().ok().cloned()),
             effect_color_known: self.kb.current_effect().is_some_and(|e| e.color_known),
@@ -1507,7 +1508,13 @@ impl AaDriver {
             })
             .collect();
         if !missing.is_empty() {
-            out.push(format!("not on this keyboard, never written: {}", missing.join(", ")));
+            out.push(format!("not on this keyboard, or not as expected; never written: {}", missing.join(", ")));
+        }
+        // What looked odd and closed nothing, or only its own part.
+        if let Some(s) = self.kb.snapshot().filter(|_| self.kb.is_sane()) {
+            let odd = kb_core::aa::check_reasons(s, self.target.usb);
+            let odd: Vec<String> = odd.iter().map(ToString::to_string).collect();
+            out.extend(summarize_reasons(&odd).into_iter().map(|l| format!("odd, and only noted: {l}")));
         }
         out.push(format!("saves read back as written since connected: {}", read_back_kinds(&self.read_back)));
         out.push(format!(
@@ -1548,7 +1555,15 @@ impl AaDriver {
             None => "backup: none yet".into(),
         });
         if let Some(s) = self.kb.snapshot() {
-            out.extend(report::excerpts(s, why));
+            // A closed part of a keyboard that is open otherwise, too.
+            let odd = if self.kb.is_sane() { kb_core::aa::check_reasons(s, self.target.usb) } else { Vec::new() };
+            let closed = |r: &kb_core::aa::SanityReason| match r.part() {
+                "macros" => s.strange(Section::Macros),
+                "keys" => s.strange(Section::FnLayer) && r.to_string().contains("Fn layer"),
+                _ => false,
+            };
+            let closed: Vec<String> = odd.iter().filter(|r| closed(r)).map(ToString::to_string).collect();
+            out.extend(report::excerpts(s, if self.kb.is_sane() { &closed } else { why }));
         }
         for (at, e) in &self.errors {
             out.push(format!("error at {at}: {}", cut(e, LINE)));
@@ -1708,7 +1723,7 @@ fn lossless_steps(entries: &[AaMacroEntry]) -> Option<Vec<MacroStep>> {
 }
 
 fn matching_color(effect: AaEffect, app: Option<AaEffect>) -> Option<EffectColor> {
-    app.filter(|a| a.matches_readback(&effect)).map(|a| a.color_part())
+    app.filter(|a| a.reads_exactly(&effect)).map(|a| a.color_part())
 }
 
 /// The colour a backup's effect had, from the app's record.
@@ -1732,7 +1747,7 @@ fn with_app_effect(snap: &AaSnapshot, app_effect: Option<AaEffect>) -> AaSnapsho
 /// the app's record when its effect reads back as the backup's.
 fn app_mode(s: &AaSnapshot, app: Option<AaEffect>) -> Option<u8> {
     let read = s.effect()?;
-    app.filter(|a| read.mode == 0 && a.matches_readback(&read)).map(|a| a.mode)
+    app.filter(|a| read.mode == 0 && a.reads_exactly(&read)).map(|a| a.mode)
 }
 
 /// The device information as the app shows it; `has_battery`: its battery

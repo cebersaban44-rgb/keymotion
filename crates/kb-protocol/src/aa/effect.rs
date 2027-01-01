@@ -26,7 +26,7 @@
 //! (kb-core `Lights::is_off`).
 
 use super::{range, CodecError};
-use crate::sonix::{self, Effect, EffectSettings, Rgb};
+use crate::sonix::{self, caps, Effect, EffectSettings, Rgb};
 
 /// Bytes in the effect block.
 pub const LEN: usize = 16;
@@ -274,13 +274,32 @@ impl AaEffect {
             == (other.mode, other.brightness, other.speed, other.direction)
     }
 
-    /// Whether `read`, an effect as the keyboard reports it, is what this
-    /// effect (written, or known otherwise) reads back as: levels and
-    /// direction equal, and the mode equal up to [`READS_AS_OFF`]. The
-    /// colour is not compared (it does not read back).
+    /// Brightness, speed and direction.
+    pub fn levels(&self) -> (u8, u8, u8) {
+        (self.brightness, self.speed, self.direction)
+    }
+
+    /// Whether `read` can be this very effect: the mode equal up to
+    /// [`READS_AS_OFF`] and every level as here, also those the effect
+    /// doesn't have. Whose light a keyboard shows goes by this: off and keys
+    /// painted in another program differ in nothing else.
+    pub fn reads_exactly(&self, read: &Self) -> bool {
+        mode_reads_as(self.mode, read.mode) && self.levels() == read.levels()
+    }
+
+    /// Whether `read`, read right after this effect was written, says that it
+    /// was taken: the mode equal up to [`READS_AS_OFF`], and those of its
+    /// levels and its direction that the effect has. What one without a speed
+    /// says of its speed is nobody's business, and a light that is off has
+    /// none of them. The colour is not compared (it does not read back).
     pub fn matches_readback(&self, read: &Self) -> bool {
+        // Key by key: its brightness alone.
+        let caps = if self.shows_per_key() { caps::BRIGHTNESS } else { info(self.mode).map_or(u8::MAX, |fx| fx.caps) };
+        let same = |cap: u8, mine: u8, theirs: u8| caps & cap == 0 || mine == theirs;
         mode_reads_as(self.mode, read.mode)
-            && (self.brightness, self.speed, self.direction) == (read.brightness, read.speed, read.direction)
+            && same(caps::BRIGHTNESS, self.brightness, read.brightness)
+            && same(caps::SPEED, self.speed, read.speed)
+            && same(caps::DIRECTION2 | caps::DIRECTION4, self.direction, read.direction)
     }
 
     /// Whether it has a level most keyboards of the family don't: the sixth.
@@ -443,9 +462,27 @@ mod tests {
         let static_one = AaEffect { mode: 1, ..base };
         assert!(static_one.matches_readback(&AaEffect { mode: 1, color: [0xFF; 3], ..base }));
         assert!(!static_one.matches_readback(&AaEffect { mode: 0, ..base }));
-        // Levels and direction still count.
-        let pk = AaEffect { mode: 128, ..base };
-        assert!(!pk.matches_readback(&AaEffect { mode: 0, brightness: 1, ..base }));
-        assert!(!pk.matches_readback(&AaEffect { mode: 0, direction: 2, ..base }));
+    }
+
+    /// Of its levels and its direction only those an effect has count.
+    #[test]
+    fn what_an_effect_does_not_have_is_not_compared() {
+        let base = AaEffect::from_settings(&EffectSettings::factory()).unwrap();
+        for m in (0..=33).chain([MODE_PER_KEY]) {
+            let has = |cap: u8| match m {
+                20 | 21 | MODE_PER_KEY => cap == caps::BRIGHTNESS,
+                m => info(m).is_none_or(|fx| fx.caps & cap != 0),
+            };
+            let written = AaEffect { mode: m, brightness: 5, speed: 4, direction: 0, ..base };
+            assert!(written.matches_readback(&written), "{m}");
+            let fast = AaEffect { speed: 1, ..written };
+            let dim = AaEffect { brightness: 1, ..written };
+            let back = AaEffect { direction: 1, ..written };
+            assert_eq!(written.matches_readback(&dim), !has(caps::BRIGHTNESS), "{m}");
+            assert_eq!(written.matches_readback(&fast), !has(caps::SPEED), "{m}");
+            assert_eq!(written.matches_readback(&back), !has(caps::DIRECTION2 | caps::DIRECTION4), "{m}");
+        }
+        let off = AaEffect { mode: 0, ..base };
+        assert!(off.matches_readback(&AaEffect { mode: 0, brightness: 1, speed: 1, direction: 3, ..base }));
     }
 }
