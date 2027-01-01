@@ -50,8 +50,13 @@ pub struct Facts {
     /// of writing is in: nothing goes to them, not even a live frame.
     pub writable: bool,
     /// Keymotion can change the keyboard's own settings (sleep, key
-    /// response): the "04 xx" settings page `04 17`.
+    /// response), where its maker's program offers them
+    /// ([`crate::ModeSpec::settings`]): the "04 xx" settings page `04 17`,
+    /// two bytes of the "AA" options block `21`.
     pub own_settings: bool,
+    /// The keyboard says what its own settings are ("AA"); else what was last
+    /// written from here is all there is to know of them.
+    pub reports_settings: bool,
     /// The lowest brightness and speed of its lights, on the app's scale
     /// (0 to 5). "AA": 1 in every maker's record of a keyboard; the app's 0
     /// always went out as 1.
@@ -121,6 +126,7 @@ const SONIX_FF13: Facts = Facts {
     usb_ids: UsbIds::Any,
     writable: true,
     own_settings: true,
+    reports_settings: false,
     lowest_level: 0,
     battery_on_cable: false,
     reports_itself: false,
@@ -145,7 +151,8 @@ const AJAZZ_AA: Facts = Facts {
     record_suffix: ".aa",
     usb_ids: UsbIds::Any,
     writable: true,
-    own_settings: false,
+    own_settings: true,
+    reports_settings: true,
     lowest_level: 1,
     battery_on_cable: true,
     reports_itself: true,
@@ -173,6 +180,7 @@ const SHINETEK_FF02: Facts = Facts {
     usb_ids: UsbIds::Only(&[AK820_MAX, AK108_V2]),
     writable: false,
     own_settings: false,
+    reports_settings: false,
     // Brightness and speed 1 to 5 in both boards' programs.
     lowest_level: 1,
     battery_on_cable: true,

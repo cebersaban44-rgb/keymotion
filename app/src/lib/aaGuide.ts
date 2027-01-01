@@ -87,6 +87,13 @@ function persist(book: GuideBook) {
 
 const loaded = load();
 
+/** What the guide set of the keyboard's own settings. */
+export interface SettingsTried {
+  minutes: number | null;
+  level: number;
+  read: boolean;
+}
+
 interface GuideStore {
   /** Every keyboard's progress. */
   book: GuideBook;
@@ -108,9 +115,10 @@ interface GuideStore {
    *  app's backup file was saved from the guide in this session. */
   backupFile: string | null;
   /** The guide's try of the keyboard's own settings: the sleep time it set,
-   *  in minutes, or `null` for the key response. Kept while the keyboard is
-   *  off the cable, where the sleep time shows. `key`: whose they are. */
-  settingsTry: { key: string; minutes: number | null } | null;
+   *  in minutes, or `null` for the key response (`level`); `read`: read back
+   *  from the keyboard. Kept while the keyboard is off the cable,
+   *  where the sleep time shows. `key`: whose they are. */
+  settingsTry: (SettingsTried & { key: string }) | null;
   /** The step a page opened the guide for: after the backup it comes first,
    *  before those the user didn't ask about. */
   goal: UnlockStep | null;
@@ -216,10 +224,10 @@ export const settingsTryOf = (s: GuideStore) => (s.settingsTry && s.settingsTry.
 /** Try the keyboard's own settings: the backend puts aside what was last
  *  saved and writes a value the user can tell, `minutes` of sleep or the
  *  slowest key response. It goes back when the step is answered or left. */
-export async function trySettings(minutes: number | null): Promise<void> {
+export async function trySettings(set: SettingsTried): Promise<void> {
   const key = trialKey();
   await tryKeyboardSettings();
-  useGuide.setState({ settingsTry: key ? { key, minutes } : null });
+  useGuide.setState({ settingsTry: key ? { key, ...set } : null });
 }
 
 /** `step`'s answer. A step that opens a way of writing also tells the

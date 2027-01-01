@@ -55,6 +55,9 @@ interface AppState {
   loaded: boolean;
   env: UiEnvironment | null;
   page: PageId;
+  /** The page Settings was opened from: what someone has to say there is
+   *  mostly about that one. */
+  beforeSettings: PageId;
   screenTab: ScreenTab;
   theme: ThemePreference;
   locale: Locale;
@@ -112,6 +115,7 @@ export const useApp = create<AppState>((set) => ({
   loaded: false,
   env: null,
   page: "overview",
+  beforeSettings: "overview",
   screenTab: load<ScreenTab>("ks.screenTab", ["visuals", "live"], "visuals"),
   theme: load<ThemePreference>("ks.theme", ["system", "dark", "light"], "system"),
   locale: load<Locale>("ks.locale", LOCALES, windowsLocale()),
@@ -124,7 +128,7 @@ export const useApp = create<AppState>((set) => ({
     save("ks.mica", String(env.mica));
     set({ env });
   },
-  setPage: (page) => set({ page }),
+  setPage: (page) => set((s) => ({ page, beforeSettings: page === "settings" && s.page !== "settings" ? s.page : s.beforeSettings })),
   setScreenTab: (screenTab) => {
     save("ks.screenTab", screenTab);
     set({ screenTab });

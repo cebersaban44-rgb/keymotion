@@ -54,6 +54,8 @@ pub struct AaLayout {
     may_lack: Vec<Section>,
     /// By USB id ([`Self::lights`]).
     lights: Vec<(u16, u16, Lights)>,
+    /// USB ids whose own options may be changed ([`Self::options`]).
+    options: Vec<(u16, u16)>,
     screen: Option<Panel>,
 }
 
@@ -150,6 +152,15 @@ impl AaLayout {
                 .collect(),
         };
         let lights = model.modes.iter().map(|m| (m.vid, m.pid, Lights::of(m))).collect();
+        let options = match model.magnetic {
+            true => Vec::new(),
+            // Of its "AA" modes: the AK980 PRO has an "04 xx" one on an id
+            // this family is known on too.
+            false => {
+                let own = |m: &&kb_devices::ModeSpec| model.protocol_of(m).facts().reports_settings;
+                model.modes.iter().filter(own).filter(|m| m.settings.is_some()).map(|m| (m.vid, m.pid)).collect()
+            }
+        };
         let screen = model.screen.as_ref().and_then(|s| Panel::new(s.width, s.height));
         Ok(Self {
             model: model.id.clone(),
@@ -161,8 +172,17 @@ impl AaLayout {
             factory_base,
             may_lack,
             lights,
+            options,
             screen,
         })
+    }
+
+    /// Whether the sleep time and key response time of the model's keyboard
+    /// with these USB ids may be changed: its maker's driver offers them,
+    /// and its switches are not magnetic (the same block says there how its
+    /// keys feel).
+    pub fn options(&self, vid: u16, pid: u16) -> bool {
+        self.options.contains(&(vid, pid))
     }
 
     /// The size of the model's screen, as its maker describes it. The

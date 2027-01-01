@@ -1985,7 +1985,7 @@ fn a_backup_restores_what_was_changed() {
     assert_eq!(&s.macros[..400], &original.macros[..400]);
     assert_eq!(s.effect[..12], original.effect[..12]);
     assert_eq!(s.effect[14..], [0xAA, 0x55], "written the WebHID driver's way");
-    assert!(s.sent(0x21).is_empty(), "options are never written");
+    assert!(s.sent(0x21).is_empty(), "a restore leaves the keyboard's own options alone");
     drop(s);
     // Restoring again changes nothing.
     assert!(k.restore(&backup, None).unwrap().written.is_empty());
@@ -3040,7 +3040,8 @@ fn only_a_level_that_came_back_otherwise_counts_as_refused() {
         let mut k = listed(&sim, id, usb);
         k.read_all().unwrap();
         k.apply_effect(&full).unwrap();
-        assert_eq!((sim.state().effect[0], sim.state().effect[9]), (full.mode, 5), "{other:?}");
+        let held = sim.state().effect;
+        assert_eq!((held[0], held[9]), (full.mode, 5), "{other:?}");
         assert!(k.is_sane() && !k.sixth().refused && k.below_top(), "{other:?}");
         k.apply_effect(&full).unwrap();
         assert_eq!((effect_writes(&sim), sim.state().effect[9]), (3, 6), "{other:?}");
@@ -3342,5 +3343,265 @@ fn a_maker_s_extra_effects_go_to_the_keyboards_it_lists_them_for() {
             assert!(k.apply_effect(&EffectSettings { mode: m, ..red_breath() }).is_err(), "{id} {m}");
         }
         assert_eq!(writes(&sim), n, "{id}: nothing sent");
+    }
+}
+
+// ------------------------------------------------------------------ options
+
+const SLOW: OptionsPick = OptionsPick { sleep: Some(1), response: Some(5) };
+
+/// Plan and write, as the app does; what the keyboard held, if anything
+/// was to write.
+fn set(k: &mut AaKeyboard<SimPort>, pick: OptionsPick) -> Result<Option<Options>> {
+    let Some(change) = k.plan_options(pick)? else { return Ok(None) };
+    let mut went = false;
+    k.write_options(&change, || went = true)?;
+    assert!(went);
+    Ok(Some(Options::decode(&change.old)?))
+}
+
+/// A driver on `sim`, one of the makers' list or the V2 PRO.
+fn on(sim: &Sim, model: &kb_devices::Model, usb: UsbIdentity) -> AaKeyboard<SimPort> {
+    let mut k = AaKeyboard::new(sim.command(), AaLayout::from_model(model).unwrap(), usb);
+    k.set_settle(Duration::ZERO);
+    k.read_all().unwrap();
+    assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+    k
+}
+
+#[test]
+fn of_the_options_only_two_bytes_are_written_and_read_back() {
+    let sim = Sim::ak980();
+    // The report rate, as the V2 PRO's owner has it.
+    sim.state().options[5] = 6;
+    let mut k = ready(&sim);
+    assert_eq!(k.read_options().unwrap(), Options { sleep: 5, response: 2 });
+    let before = sim.state().options;
+    let packets = sim.state().packets.len();
+    assert_eq!(set(&mut k, SLOW).unwrap(), Some(Options { sleep: 5, response: 2 }), "what it held");
+    let mut want = before;
+    want[3..5].copy_from_slice(&[1, 5]);
+    {
+        let s = sim.state();
+        let commands: Vec<u8> = s.packets[packets..].iter().map(|p| p[2]).collect();
+        assert_eq!(commands, [0x11, 0x11, 0x21, 0x11], "planned; read right before, one write, read back");
+        let sent = &s.packets[packets + 2];
+        assert_eq!(sent[1..9], [0xAA, 0x21, 56, 0, 0, 0, 1, 0]);
+        assert_eq!(sent[9..], want);
+        assert_eq!(s.options, want);
+    }
+    assert_eq!(k.snapshot().unwrap().options.0, want);
+    // Nothing to change: nothing written.
+    assert_eq!(set(&mut k, SLOW).unwrap(), None);
+    assert_eq!(sim.state().sent(0x21).len(), 1);
+    // Back as it was, to the byte.
+    set(&mut k, OptionsPick { sleep: Some(5), response: Some(2) }).unwrap();
+    assert_eq!(sim.state().options, before);
+}
+
+#[test]
+fn a_block_nobody_knows_is_never_written() {
+    let block = |set: &[(usize, u8)]| {
+        let mut b = [0u8; 56];
+        b[3..5].copy_from_slice(&[5, 2]);
+        set.iter().for_each(|&(at, v)| b[at] = v);
+        b
+    };
+    let blocks = [
+        [0xFF; 56],
+        [0; 56],
+        block(&[(1, 1)]),
+        block(&[(8, 0x1E), (9, 0x1E)]),
+        block(&[(17, 1)]),
+        block(&[(55, 1)]),
+        block(&[(3, 31)]),
+        block(&[(4, 0)]),
+        block(&[(5, 7)]),
+    ];
+    for b in blocks {
+        let sim = Sim::ak980();
+        let mut k = ready(&sim);
+        // Changed in another program since the full read.
+        sim.state().options = b;
+        assert!(matches!(set(&mut k, SLOW), Err(AaError::Blocked(_))), "{b:02X?}");
+        assert!(matches!(k.read_options(), Err(AaError::Blocked(_))), "{b:02X?}");
+        assert_eq!(writes(&sim), 0, "{b:02X?}");
+        assert_eq!(sim.state().options, b);
+    }
+    // Nor values the maker's driver does not offer.
+    let sim = Sim::ak980();
+    let mut k = ready(&sim);
+    for o in
+        [(31, 2), (5, 0), (5, 6)].map(|(sleep, response)| OptionsPick { sleep: Some(sleep), response: Some(response) })
+    {
+        assert!(matches!(set(&mut k, o), Err(AaError::Blocked(_))), "{o:?}");
+    }
+    assert_eq!(writes(&sim), 0);
+}
+
+#[test]
+fn options_are_left_alone_where_they_are_not_offered() {
+    // Magnetic switches; an id AJAZZ's web driver offers no settings on.
+    let he80 = Sim::he80();
+    let v2_pro = Sim::ak980_v2_pro();
+    for (sim, model, usb) in [
+        (&he80, Sim::listed_model("board-epomaker-he80-aa"), Sim::he80_usb()),
+        (&v2_pro, Sim::v2_pro_model(), Sim::v2_pro_usb()),
+    ] {
+        let mut k = on(sim, model, usb);
+        let packets = sim.state().packets.len();
+        assert!(matches!(set(&mut k, SLOW), Err(AaError::Unsupported(_))), "{}", model.id);
+        assert!(matches!(k.read_options(), Err(AaError::Unsupported(_))), "{}", model.id);
+        assert_eq!(sim.state().packets.len(), packets, "{}: nothing asked", model.id);
+    }
+    // Nor before a full read.
+    let sim = Sim::ak980();
+    assert!(matches!(set(&mut keyboard(&sim), SLOW), Err(AaError::NotSane(_))));
+    assert!(sim.state().packets.is_empty());
+}
+
+#[test]
+fn options_the_keyboard_did_not_keep_are_an_error() {
+    // Echoed and not done.
+    let sim = Sim::ak980();
+    let mut k = ready(&sim);
+    let before = sim.state().options;
+    sim.state().faults.ignore_writes = Some(cmd::SET_OPTIONS);
+    let r = set(&mut k, SLOW);
+    assert!(matches!(r, Err(AaError::Readback { what: "keyboard settings" })), "{r:?}");
+    assert_eq!(sim.state().options, before);
+    assert_eq!(sim.state().sent(0x21).len(), 1, "not tried again by itself");
+    // Read otherwise than it is: refused before anything goes.
+    let sim = Sim::ak980();
+    let mut k = ready(&sim);
+    sim.state().faults.corrupt = Some(cmd::OPTIONS);
+    assert!(set(&mut k, SLOW).is_err());
+    assert_eq!(writes(&sim), 0);
+    // Echoed otherwise than sent.
+    let sim = Sim::ak980();
+    let mut k = ready(&sim);
+    sim.state().faults.garble_echo = true;
+    assert!(set(&mut k, SLOW).is_err());
+    assert!(!k.is_sane(), "an unfinished write closes the gate");
+}
+
+#[test]
+fn options_wait_a_little_after_a_keymap_write() {
+    let change = |k: &mut AaKeyboard<SimPort>| k.apply_keymap(Layer::Base, [(A, KeyAction::key(0x05))]).unwrap();
+    let sim = Sim::ak980();
+    let mut k = ready(&sim);
+    sim.state().faults.options_after_keys = Some(Duration::from_millis(80));
+    k.set_settle(Duration::from_millis(100));
+    change(&mut k);
+    set(&mut k, SLOW).unwrap();
+    assert_eq!(sim.state().options[3..5], [1, 5]);
+    // One that comes too soon all the same does not go unnoticed.
+    let sim = Sim::ak980();
+    let mut k = ready(&sim);
+    sim.state().faults.options_after_keys = Some(Duration::from_secs(60));
+    change(&mut k);
+    assert!(matches!(set(&mut k, SLOW), Err(AaError::Readback { .. })));
+}
+
+#[test]
+fn options_changed_while_the_keyboard_settles_are_not_undone() {
+    // AJAZZ's page writes its own choice while the driver waits: what was
+    // planned before is not written, and a write planned then keeps it.
+    let sim = Sim::ak980();
+    let mut k = ready(&sim);
+    let change = k.plan_options(OptionsPick { sleep: Some(1), response: None }).unwrap().unwrap();
+    k.set_settle(Duration::from_millis(900));
+    let other = sim.clone();
+    let page = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(20));
+        other.state().options[4] = 4;
+    });
+    let r = k.write_options(&change, || panic!("nothing goes"));
+    assert!(matches!(r, Err(AaError::Unsupported(_))));
+    page.join().unwrap();
+    assert_eq!(writes(&sim), 0);
+    assert!(k.is_sane());
+    set(&mut k, OptionsPick { sleep: Some(1), response: None }).unwrap();
+    assert_eq!(sim.state().options[3..5], [1, 4]);
+}
+
+#[test]
+fn a_reset_during_an_options_write_is_an_error_and_nothing_goes_again() {
+    // Seen with the echo, or instead of it.
+    for lost in [false, true] {
+        let sim = Sim::ak980();
+        let mut k = ready(&sim);
+        let change = k.plan_options(SLOW).unwrap().unwrap();
+        let write = sim.state().packets.len() + 2;
+        sim.state().faults.reset_before = Some(write);
+        sim.state().faults.drop_reply = lost.then_some(write);
+        assert!(matches!(k.write_options(&change, || ()), Err(AaError::NotSane(_))), "{lost}");
+        assert_eq!(sim.state().sent(0x21).len(), 1, "{lost}");
+        assert!(!k.is_sane());
+    }
+}
+
+#[test]
+fn options_are_the_aa_modes_own() {
+    // The AK980 PRO's "04 xx" mode has settings, on an id its "AA" firmware
+    // was listed on too, where AJAZZ's web driver offers none.
+    let l = layout();
+    assert!(l.options(0x0C45, 0x8039) && !l.options(0x0C45, 0x8009));
+}
+
+/// The cable out in the middle: an error that asks for a new channel, and a
+/// block that is never taken for a whole one.
+#[test]
+fn an_options_write_cut_off_leaves_nothing_to_build_on() {
+    for through in [0, 3, 28, 55] {
+        let sim = Sim::ak980();
+        let mut k = ready(&sim);
+        sim.state().faults.cut_options = Some(through);
+        let e = set(&mut k, SLOW).unwrap_err();
+        assert!(e.needs_reopen(), "{through}: {e:?}");
+        sim.state().gone = false;
+        let mut k = ready(&sim);
+        assert!(matches!(set(&mut k, SLOW), Err(AaError::Blocked(_))), "{through}");
+        assert!(k.read_options().is_err(), "{through}");
+        assert_eq!(sim.state().sent(0x21).len(), 1, "{through}");
+    }
+    // Cut off before its answer: it is through, and nothing goes back.
+    let sim = Sim::ak980();
+    let mut k = ready(&sim);
+    sim.state().faults.cut_options = Some(56);
+    assert!(set(&mut k, SLOW).unwrap_err().needs_reopen());
+    sim.state().gone = false;
+    assert_eq!(ready(&sim).read_options().unwrap(), Options { sleep: 1, response: 5 });
+}
+
+#[test]
+fn what_a_cut_off_options_write_replaced_goes_back() {
+    for through in [0, 3, 28, 52, 55, 56] {
+        let sim = Sim::ak980();
+        let before = sim.state().options;
+        let mut k = ready(&sim);
+        let change = k.plan_options(SLOW).unwrap().unwrap();
+        // Before anything went there is nothing to put back.
+        assert!(matches!(k.put_options_back(&change), Err(AaError::Blocked(_))), "{through}");
+        sim.state().faults.cut_options = Some(through);
+        k.write_options(&change, || ()).unwrap_err();
+        sim.state().gone = false;
+        let mut k = ready(&sim);
+        if through > 52 {
+            // Through, or nothing erased left to tell by.
+            assert!(matches!(k.put_options_back(&change), Err(AaError::Blocked(_))), "{through}");
+            assert_eq!(sim.state().sent(0x21).len(), 1);
+            continue;
+        }
+        // The cable out once more, in the middle of that.
+        sim.state().faults.cut_options = Some(8);
+        assert!(k.put_options_back(&change).unwrap_err().needs_reopen(), "{through}");
+        sim.state().gone = false;
+        let mut k = ready(&sim);
+        k.put_options_back(&change).unwrap();
+        assert_eq!(sim.state().options, before, "{through}: to the byte");
+        assert!(k.is_sane());
+        assert!(k.put_options_back(&change).is_err(), "once");
+        set(&mut k, SLOW).unwrap();
     }
 }
