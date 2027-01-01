@@ -776,6 +776,7 @@ export const en = {
   "light.tab.perKey": "Per-key color",
   "light.painted.title": "Some keys have colors Keymotion doesn't know",
   "light.painted.body": "They come from another program or another computer. Lighting effects don't show on these keys, and no new key colors can be saved over them.",
+  "light.painted.body.untried": "They come from another program or another computer. Lighting effects don't show on these keys. To see effects on all keys, remove the colors in AJAZZ's own program.",
   "light.painted.remove": "Remove these colors",
   "light.painted.ask": "Remove these colors? They can't be brought back.",
   "light.painted.yes": "Remove",

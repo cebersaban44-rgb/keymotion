@@ -263,7 +263,8 @@ fn worked_needs_something_to_look_at() {
     for (shown, back, action) in [
         (Effect, Some(GuideAction::LightBack), GuideAction::LightDimmer),
         (Live, None, GuideAction::LiveShow),
-        (PerKey, None, GuideAction::PaintEsc),
+        // The light from before takes the painted key with it.
+        (PerKey, Some(GuideAction::LightBack), GuideAction::PaintEsc),
         (Keymap, Some(GuideAction::KeyBack), GuideAction::KeyChange),
     ] {
         show_step(&mut a, Some(shown));
