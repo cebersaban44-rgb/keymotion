@@ -16,6 +16,15 @@ const BUTTONS = {
     perKey: ["paint-esc", "light-back"],
     keymap: ["key-change", "key-back"],
   },
+  v108: {
+    ask: ["ask"],
+    light: [],
+    effect: ["light-dimmer", "light-steady", "light-back"],
+    cable: [],
+    live: ["live-show"],
+    perKey: ["paint-esc", "light-back"],
+    keymap: ["key-change", "key-back"],
+  },
   v2: {
     ask: ["ask"],
     backup: ["backup"],
@@ -29,9 +38,11 @@ const BUTTONS = {
 };
 const WAYS = ["effect", "live", "perKey", "keymap", "macros"];
 /** `TrialInfo.key` of the stand-ins. */
-const KEYS = { max: "ajazz-ak820-max-st@0.37", v2: "ajazz-ak820-v2-spark@1.00", old: "ajazz-ak820-st1@0.08" };
-const MANNER = { max: "colors", v2: "reads", old: "oneColor" };
-const QUESTIONS = { max: ["painted", "keys", "broken"], v2: ["painted", "keys", "broken"], old: ["broken"] };
+const KEYS = { max: "ajazz-ak820-max@0.37", v108: "ajazz-ak108-v2@0.29", v2: "ajazz-ak820-v2-spark@1.00", old: "ajazz-ak820@0.08" };
+const MANNER = { max: "colors", v108: "colors", v2: "reads", old: "oneColor" };
+/** What its owner is told before a button of the step is pressed. */
+const LOST = { max: ["perKey", "keymap"], v108: ["light", "perKey", "keymap"], v2: [], old: ["light"] };
+const QUESTIONS = { max: ["painted", "keys", "broken"], v108: ["painted", "keys", "broken"], v2: ["painted", "keys", "broken"], old: ["broken"] };
 
 /** What a scenario does with the guide, by what its owner sees. */
 function guide(h, kind) {
@@ -133,6 +144,8 @@ async function toTheEnd(h, kind, k, g, results = {}) {
   await g.read();
   for (const step of Object.keys(BUTTONS[kind])) {
     await g.shows(step);
+    const said = await h.page(`return !!document.querySelector('[data-kind-hint="lost"], [data-kind-hint="untold"]');`);
+    h.check(said === LOST[kind].includes(step), `${kind}, ${step}: before its first button it says what won't come back, where something won't`);
     if (step === "light") await g.light();
     if (step === "cable") {
       await k.out();
@@ -228,6 +241,16 @@ export const KIND_GUIDE = Object.keys(BUTTONS).flatMap((kind) => [
           await g.press("[data-guide-cancel]");
           await g.gone("[data-kind-guide]", "the panel");
           h.check((await k.changed()).length === 0, `${kind}, ${step}: given up after ${i} buttons, nothing is left changed`);
+          await reopen(h, g);
+          await g.shows(step);
+        }
+
+        // It can't go back now (another program): the backend does it later.
+        if (step === "effect") {
+          await g.button(0);
+          await k.fault("stop:error");
+          await g.press("[data-guide-cancel]");
+          await g.see('[data-guide-closed="later"]', "why the light isn't back yet");
           await reopen(h, g);
           await g.shows(step);
         }

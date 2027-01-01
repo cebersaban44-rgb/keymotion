@@ -66,8 +66,6 @@ interface KindStore {
   here: boolean;
   /** It answered what it is since it was connected. */
   asked: boolean;
-  /** It says by itself when its light is changed on it. */
-  tells: boolean;
   /** What happened on the screen that is shown. */
   shown: KindShown;
   /** The last answer on this screen, for what the page says of it. */
@@ -86,9 +84,11 @@ interface KindStore {
   error: unknown;
   /** Bumped when the guide is asked for while it is open. */
   attention: number;
-  /** What the guide says for a moment after it closes: finished, or cut
-   *  short with its keyboard there or not. */
-  closed: "done" | "cut" | "away" | null;
+  /** What the guide says for a moment after it closes: finished, cut short
+   *  between two steps or in the middle of one (`undone`), or without its
+   *  keyboard. `later`: what it changed couldn't go back yet (`error` says
+   *  why), which the backend does by itself. */
+  closed: "done" | "cut" | "undone" | "later" | "away" | null;
 }
 
 const NOTHING: KindShown = { pressed: 0, light: null, replugged: false };
@@ -99,7 +99,6 @@ export const useKindGuide = create<KindStore>(() => ({
   key: null,
   here: false,
   asked: false,
-  tells: false,
   shown: NOTHING,
   answer: null,
   now: null,
@@ -204,9 +203,16 @@ async function ask(actions: readonly GuideAction[]): Promise<GuideAnswer | null>
 
 /** What an answer tells about the keyboard. */
 function heard(a: GuideAction, answer: GuideAnswer) {
-  if (a.do === "ask") set({ asked: true, tells: answer.tellsLight === true });
+  if (a.do === "ask") {
+    set({ asked: true });
+    const { unread } = answer;
+    if (unread) updateKind((p) => ({ ...p, unread }));
+  }
   const light = answer.light ?? null;
   if (!light) return;
+  // What Keymotion set there last may not be the light any more: where the
+  // light is asked for, its owner says it.
+  if (a.do === "ask" && !light.exact && currentKind(get())?.at === "light") return;
   // The light to go back to; the others are the guide's own.
   if (a.do === "ask" || a.do === "listen" || a.do === "old-light") set((s) => ({ shown: { ...s.shown, light } }));
   else set({ now: light });
@@ -355,18 +361,21 @@ export function openKindGuide(kb: KeyboardInfo, way?: UnlockStep) {
   const stopped = get().key === kb.trial.key ? get().stopped : null;
   turn++;
   keep(kb.trial.key, { ...p, at: opensAt(p, way) });
-  set({ open: true, key: kb.trial.key, here: true, asked: false, tells: false, shown: NOTHING, answer: null, now: null, busy: null, interrupted: false, stopped, notNow: false, error: null, closed: null });
+  set({ open: true, key: kb.trial.key, here: true, asked: false, shown: NOTHING, answer: null, now: null, busy: null, interrupted: false, stopped, notNow: false, error: null, closed: null });
 }
 
 /** Close the panel. `cut`: before the end, so what the guide changed goes
- *  back first; the panel stays when that fails. */
+ *  back first. When the keyboard stops the guide at that, the panel stays and
+ *  says so; when it can't be done now, the backend does it later. */
 export async function closeKindGuide(cut: boolean): Promise<void> {
   const { key, here, stopped } = get();
   const p = currentKind(get());
-  if (cut && key && here && !stopped && changed() && !(await endKind(key))) return;
+  const inStep = changed();
+  const undone = !cut || !key || !here || !!stopped || !inStep || (await endKind(key));
+  if (!undone && get().stopped) return;
   turn++;
   // After a stop nothing is sent any more: nothing to say about it.
-  const closed = stopped || p?.closed ? null : !cut ? "done" : here ? "cut" : "away";
+  const closed = stopped || p?.closed ? null : !cut ? "done" : !here ? "away" : !undone ? "later" : inStep ? "undone" : "cut";
   set({ open: false, busy: null, closed });
   focusWhenFree(opener);
   opener = null;

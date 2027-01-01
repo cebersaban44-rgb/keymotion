@@ -32,6 +32,11 @@ reportsItself: boolean,
  */
 reportsSettings: boolean, 
 /**
+ * It shows live frames: a preview, music, gauges, reminders. Else its
+ * light is one of its effects and nothing more.
+ */
+liveLights: boolean, 
+/**
  * The saved lighting comes back some seconds after a preview, and the
  * page says so.
  */

@@ -5,7 +5,8 @@
 //
 // `&guideFault=<action>:<why>` makes that action stop the guide once (a
 // `StopReason`; "forGood" after another colon keeps it stopped), or answer
-// "not-now", or fail with the backend's words ("error"). `&quiet`: the keyboard
+// "not-now", or fail with the backend's words ("error"); `stop:error`: what
+// was changed can't go back yet. `&quiet`: the keyboard
 // never says that its light was changed. `&darkest`: its light is at its lowest
 // level; `&blue`: a steady blue one. `window.__ksMockGuide` tells the
 // end-to-end checks what was asked for and what is still changed.
@@ -18,6 +19,7 @@ import type { GuideAnswer } from "../bindings/GuideAnswer";
 import type { GuideLight } from "../bindings/GuideLight";
 import type { LightChange } from "../bindings/LightChange";
 import type { StopReason } from "../bindings/StopReason";
+import type { Unread } from "../bindings/Unread";
 
 const q = new URLSearchParams(location.search);
 const kind = q.get("kind") ?? "max";
@@ -109,9 +111,9 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
       state.asked = true;
       if (kind === "v2") state.old = shows(own);
       return done({
-        firmware: { max: "0.37", v2: "1.00", old: "0.08" }[kind],
+        firmware: { max: "0.37", v108: "0.29", v2: "1.00", old: "0.08" }[kind],
         battery: kind === "max" ? 94 : undefined,
-        tellsLight: kind === "max" || undefined,
+        unread: ({ max: ["colors", "keys"], v108: ["light", "colors", "keys"], old: ["light"] } as Record<string, Unread[]>)[kind],
         light: state.old ?? undefined,
       });
     case "old-light":
@@ -123,6 +125,8 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
       return from.brightness <= 1 ? show({ ...from, brightness: 2 }, "brighter") : show({ ...from, brightness: from.brightness - 1 }, "dimmer");
     }
     case "light-steady":
+      // One colour: no other to turn to, so another effect it is.
+      if (kind === "old" && old!.mode === steadyMode) return show({ ...old!, mode: 223 });
       return show({ ...old!, mode: steadyMode, color: old!.mode === steadyMode && old!.color === BLUE ? YELLOW : BLUE });
     case "light-other":
       return show({ ...old!, mode: old!.mode + 1 });
@@ -153,6 +157,10 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
 
 export async function stop(): Promise<GuideAnswer> {
   state.sent.push("stop");
+  if (state.fault?.startsWith("stop:")) {
+    state.fault = null;
+    throw new Error("another program is using the keyboard (ajazz-driver)");
+  }
   state.changed.clear();
   state.now = null;
   const answer = done({ light: state.old ?? undefined });

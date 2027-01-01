@@ -148,6 +148,8 @@ pub struct Faults {
 #[derive(Debug, Clone)]
 pub struct SimState {
     pub board: Board,
+    /// The name it gives over USB, where that isn't the board's usual one.
+    pub name: Option<&'static str>,
     pub firmware: u16,
     /// Firmware that leaves its status empty from byte 8 on.
     pub bare: bool,
@@ -187,6 +189,7 @@ impl SimState {
     fn new(board: Board, firmware: u16) -> Self {
         Self {
             board,
+            name: None,
             firmware,
             bare: false,
             battery: 100,
@@ -407,6 +410,12 @@ impl Sim {
         Self::new(Board::Ak820, 0x0008)
     }
 
+    /// The same board sold under another name.
+    pub fn named(self, name: &'static str) -> Self {
+        self.state().name = Some(name);
+        self
+    }
+
     pub fn with_faults(self, faults: Faults) -> Self {
         self.state().faults = faults;
         self
@@ -435,9 +444,9 @@ impl Sim {
     /// Every collection the keyboard has, as Windows lists them, with its
     /// report descriptor.
     pub fn interfaces(&self) -> Vec<(HidInterface, &'static [u8])> {
-        let (board, release) = {
+        let (board, release, other_name) = {
             let s = self.state();
-            (s.board, s.firmware)
+            (s.board, s.firmware, s.name)
         };
         let (maker, name) = match board {
             Board::Ak820Max => ("Shinetek Technology", "AK820MAX"),
@@ -458,7 +467,7 @@ impl Sim {
                 interface_number,
                 bus: Bus::Usb,
                 manufacturer: Some(maker.into()),
-                product: Some(name.into()),
+                product: Some(other_name.unwrap_or(name).into()),
                 product_stored: false,
                 serial: None,
                 path: format!("sim:shinetek:{:04x}:{i}", board.pid()),

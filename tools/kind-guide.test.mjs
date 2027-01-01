@@ -30,6 +30,7 @@ import {
   screenBefore,
   screensOf,
   undoOf,
+  unreadOf,
   withKindStop,
 } from "../app/src/lib/kindGuideRules.ts";
 
@@ -39,7 +40,8 @@ const board = (family, features, more = {}) => ({
   firmware: "1.00",
   oneColor: false,
   features,
-  facts: { liveLights: family !== "sparklink", ...facts[family] },
+  // A SparkLink keyboard shows no live lights.
+  facts: { ...facts[family], ...(family === "sparklink" && { liveLights: false }) },
   ...more,
 });
 const LIT = ["lighting", "per-key-rgb", "keymap"];
@@ -67,6 +69,18 @@ test("each kind has its steps, in the order the owner approved", () => {
   assert.equal(freshKind(board("shinetek-ff02", ["keymap"])).steps.join(" "), "ask light cable keymap");
   assert.deepEqual(questionsOf(freshKind(KINDS.colors).steps), ["painted", "keys", "broken"]);
   assert.deepEqual(questionsOf(freshKind(KINDS.oneColor).steps), ["broken"]);
+});
+
+test("what can't be read back is said until the keyboard says otherwise", () => {
+  const unread = (p) => ["light", "colors", "keys"].filter((u) => unreadOf(p, u)).join();
+  assert.equal(unread(freshKind(KINDS.colors)), "light,colors,keys");
+  assert.equal(unread(freshKind(KINDS.oneColor)), "light,colors,keys");
+  assert.equal(unread(freshKind(KINDS.reads)), "", "there is a backup of it");
+  assert.equal(unread({ ...freshKind(KINDS.colors), unread: ["colors", "keys"] }), "colors,keys");
+  // Kept with the progress: the warning is there when the guide is opened again.
+  const kept = parseKinds({ k: { ...freshKind(KINDS.colors), unread: ["keys", "other", "light"] } }).k;
+  assert.deepEqual(kept.unread, ["light", "keys"]);
+  assert.equal("unread" in parseKinds({ k: freshKind(KINDS.colors) }).k, false);
 });
 
 test("nothing is asked for before the risk is accepted and the questions answered", () => {

@@ -12,6 +12,7 @@
 import type { GuideAction } from "../bindings/GuideAction";
 import type { GuideAnswer } from "../bindings/GuideAnswer";
 import type { GuideLight } from "../bindings/GuideLight";
+import type { Unread } from "../bindings/Unread";
 
 /** The ways of writing it can open (`UnlockStep`). */
 export const KIND_WAYS = ["effect", "live", "perKey", "keymap", "macros"] as const;
@@ -28,7 +29,7 @@ export interface KindBoard {
   firmware: string | null;
   oneColor: boolean;
   features: readonly string[];
-  facts: { backups: boolean; reportsItself: boolean; liveLights?: boolean };
+  facts: { backups: boolean; reportsItself: boolean; liveLights: boolean };
 }
 
 /** How the three kinds differ on the page:
@@ -45,7 +46,7 @@ export function kindSteps(kb: KindBoard): KindStep[] {
   const has = (f: string) => kb.features.includes(f);
   const offered: Record<KindWay, boolean> = {
     effect: has("lighting"),
-    live: has("lighting") && has("per-key-rgb") && kb.facts.liveLights !== false,
+    live: has("lighting") && has("per-key-rgb") && kb.facts.liveLights,
     perKey: has("per-key-rgb"),
     keymap: has("keymap"),
     macros: has("macros"),
@@ -149,6 +150,9 @@ export interface KindProgress {
   steps: KindStep[];
   manner: KindManner;
   questions: Partial<Record<KindQuestion, KindAnswer>>;
+  /** What of its owner's it can't be asked for (`GuideAnswer.unread`), as it
+   *  last said; missing before that. */
+  unread?: Unread[];
   /** What may go wrong was read and accepted. */
   accepted: boolean;
   at: KindScreen;
@@ -236,6 +240,7 @@ export function parseKinds(raw: unknown): Record<string, KindProgress> {
       later: r.later === true,
       shared: r.shared === true,
     };
+    if (Array.isArray(r.unread)) p.unread = UNREAD.filter((u) => (r.unread as unknown[]).includes(u));
     const cable = oneOf(KIND_CABLE, r.cable);
     const drawing = oneOf(["yes", "no"] as const, r.drawing);
     if (cable) p.cable = cable;
@@ -262,6 +267,13 @@ export function screenBefore(p: KindProgress): KindScreen {
   const all = screensOf(p);
   return all[Math.max(0, all.indexOf(p.at) - 1)]!;
 }
+
+const UNREAD: readonly Unread[] = ["light", "colors", "keys"];
+
+/** Whether the keyboard can't be asked for its owner's `what`: a step that
+ *  changes it can't bring it back, and says so before its button is pressed.
+ *  Taken for so of a keyboard that hasn't answered yet and has no backup. */
+export const unreadOf = (p: KindProgress, what: Unread) => (p.unread ? p.unread.includes(what) : p.manner !== "reads");
 
 /** Painting would replace colours its owner has (or may have) put there. */
 export const paintedBefore = (p: KindProgress) => p.questions.painted === "yes" || p.questions.painted === "unknown";

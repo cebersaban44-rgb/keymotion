@@ -20,7 +20,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { EffectRequest } from "../bindings/EffectRequest";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { GUIDE_WIDTH } from "../lib/aaGuide";
-import { inlineError, unplacedError } from "../lib/errors";
+import { errorMessage, inlineError, unplacedError } from "../lib/errors";
 import { useFocusOnMount } from "../lib/focus";
 import { listOf, modelTitle, useT, type MessageKey, type Translate } from "../lib/i18n";
 import { getDiagnostics, guideLights, openMakersPage } from "../lib/ipc";
@@ -52,6 +52,7 @@ import {
   kindState,
   kindText,
   paintedBefore,
+  unreadOf,
   questionsOf,
   screenAfter,
   KIND_ANSWERS,
@@ -95,7 +96,7 @@ const STOP: Partial<Record<string, MessageKey>> = {
   "magnetic-changed": "kg.stop.magnetic-changed",
 };
 
-const CLOSED = { done: "kg.closed.done", cut: "kg.closed.cut", away: "kg.closed.away" } as const;
+const CLOSED = { done: "kg.closed.done", cut: "kg.closed.cut", undone: "kg.closed.undone", later: "kg.closed.later", away: "kg.closed.away" } as const;
 
 /** What is typed by the macro of the guide (guide.rs). */
 const MACRO_TEXT = "keymotion";
@@ -459,7 +460,10 @@ const effectName = (t: Translate, e: EffectRequest) => t(`fx.${e.mode}` as Messa
 function LightStep() {
   const t = useT();
   const key = useKindGuide((s) => s.key);
-  const tells = useKindGuide((s) => s.tells);
+  const tells = useKindGuide((s) => {
+    const p = currentKind(s);
+    return !!p && !unreadOf(p, "light");
+  });
   const light = useKindGuide((s) => s.shown.light);
   const busy = useKindGuide((s) => s.busy);
   const [byList, setByList] = useState(false);
@@ -499,6 +503,7 @@ function LightStep() {
   return (
     <>
       <p className={BODY}>{t("kg.light.pick")}</p>
+      {!tells && <Hint data="untold">{t("kg.light.untold")}</Hint>}
       <label className="mt-3.5 flex flex-col gap-1.5 text-[13px] text-ink-2">
         {t("kg.light.label")}
         <select
@@ -625,7 +630,7 @@ function CableStep({ p }: { p: KindProgress }) {
 function labelsOf(way: KindWay, p: KindProgress): MessageKey[] {
   switch (way) {
     case "effect":
-      if (p.manner === "oneColor") return ["kg.effect.steady", "kg.effect.dimOne", "kg.effect.back"];
+      if (p.manner === "oneColor") return ["kg.effect.other", "kg.effect.dimOne", "kg.effect.back"];
       return ["kg.effect.dim", p.manner === "reads" ? "kg.effect.other" : "kg.effect.blue", "kg.effect.back"];
     case "live":
       return ["kg.live.button"];
@@ -660,6 +665,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
   const t = useT();
   const pressed = useKindGuide((s) => s.shown.pressed);
   const busy = useKindGuide((s) => s.busy);
+  const now = useKindGuide((s) => s.now);
   const turns = useLightTurns();
   // Of the key and the macro: what arrived from the keyboard.
   const [came, setCame] = useState<"new" | "old" | null>(null);
@@ -686,9 +692,20 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
   return (
     <>
       <p className={BODY}>{t(body)}</p>
+      {/* Before its button is pressed: what the guide can't bring back. */}
+      {way === "perKey" && unreadOf(p, "colors") && (
+        <Hint warn icon={TriangleAlert} data="lost">
+          {t("kg.paint.lost")}
+        </Hint>
+      )}
       {way === "perKey" && paintedBefore(p) && (
         <Hint warn icon={TriangleAlert} data="paint-warn">
           {t("kg.paint.warn")}
+        </Hint>
+      )}
+      {way === "keymap" && unreadOf(p, "keys") && (
+        <Hint warn icon={TriangleAlert} data="lost">
+          {t("kg.key.lost")}
         </Hint>
       )}
       <ol className="mt-3.5 flex flex-col gap-2">
@@ -722,6 +739,8 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
       )}
       {way === "keymap" && pressed > 0 && <KeyCame back={all} came={came} setCame={setCame} />}
       {way === "macros" && pressed > 0 && <MacroCame back={all} came={came} setCame={setCame} />}
+      {/* One colour: which effect comes depends on the one its owner has. */}
+      {way === "effect" && p.manner === "oneColor" && now && pressed > 0 && !all && <Hint data="now">{t("kg.effect.now", { effect: effectName(t, now.effect) })}</Hint>}
       {way === "effect" && turns.brighter && <Hint data="brighter">{t("kg.effect.brighter")}</Hint>}
       {way === "effect" && turns.yellow && <Hint data="yellow">{t("kg.effect.yellow")}</Hint>}
       {all && way === "effect" && reads && <Ok data="read-back">{t("kg.effect.readBack")}</Ok>}
@@ -990,9 +1009,11 @@ function Done({ p }: { p: KindProgress }) {
 function ClosedNote() {
   const t = useT();
   const closed = useKindGuide((s) => s.closed);
+  const error = useKindGuide((s) => s.error);
+  const why = closed === "later" ? errorMessage(error, t) : "";
   useEffect(() => {
     if (!closed) return;
-    const id = window.setTimeout(() => useKindGuide.setState({ closed: null }), 9000);
+    const id = window.setTimeout(() => useKindGuide.setState({ closed: null }), closed === "later" ? 20_000 : 9000);
     return () => window.clearTimeout(id);
   }, [closed]);
   return (
@@ -1007,7 +1028,7 @@ function ClosedNote() {
           data-guide-closed={closed}
         >
           {closed !== "done" ? <FlaskConical size={14} className="mt-0.5 shrink-0 text-signal" aria-hidden /> : <Check size={14} className="mt-0.5 shrink-0 text-ok" aria-hidden />}
-          <p className="flex-1 text-[13px]">{t(CLOSED[closed])}</p>
+          <p className="flex-1 text-[13px]">{t(CLOSED[closed], { why })}</p>
           <button type="button" onClick={() => useKindGuide.setState({ closed: null })} aria-label={t("report.close")} className="btn-subtle btn-sm !px-2">
             <X size={14} />
           </button>
