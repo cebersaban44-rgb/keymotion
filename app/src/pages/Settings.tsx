@@ -11,7 +11,7 @@ import { UsageRows } from "../components/UsageConsent";
 import { Segmented } from "../components/controls";
 import { copyDiagnostics } from "../lib/diagnostics";
 import { unplacedError } from "../lib/errors";
-import { LOCALE_NAMES, LOCALES, useT, type Locale, type MessageKey } from "../lib/i18n";
+import { ASKS_FOR_MISTAKES, LOCALE_NAMES, LOCALES, useT, type Locale, type MessageKey } from "../lib/i18n";
 import { openFolder, openIssue, openLink } from "../lib/ipc";
 import { docsPage } from "../lib/offline";
 import { useReport } from "../lib/report";
@@ -69,6 +69,18 @@ export function Settings() {
             options={LOCALES.map((l) => ({ value: l, label: LOCALE_NAMES[l], lang: l }))}
           />
         </Row>
+        {ASKS_FOR_MISTAKES.includes(locale) && (
+          <Row sub label={t("settings.language.fix")}>
+            <button
+              type="button"
+              onClick={() => openReport({ kind: "translation", page: useApp.getState().beforeSettings })}
+              className={secondaryButton}
+              data-translation-open
+            >
+              {t("settings.language.fix.button")}
+            </button>
+          </Row>
+        )}
       </section>
 
       <BackgroundCard />

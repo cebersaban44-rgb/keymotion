@@ -219,6 +219,77 @@ export const SCENARIOS = [
     },
   },
   {
+    // "Found a mistake in the translation?": only in Russian and Chinese,
+    // under the language in Settings and in the report window; what goes is
+    // the text and the page, and nothing about the keyboard.
+    name: "translation",
+    browser: "?mock=usb",
+    short: true,
+    async run(h) {
+      const row = `document.querySelector("[data-translation-open]")`;
+      const dialog = `(document.querySelector("[data-translation-dialog]")?.dataset.translationDialog ?? null)`;
+      const open = async (locale, query = this.browser) => {
+        await h.page(`localStorage.setItem("ks.locale", ${JSON.stringify(locale)}); window.__before = true; location.replace(${JSON.stringify("/" + query)}); return true;`);
+        await h.until(`!window.__before && !!document.querySelector('[data-nav="settings"]')`, `the page in ${locale}`, 90000);
+      };
+      const settings = async (from) => {
+        await h.click(`[data-nav="${from}"]`);
+        await h.click('[data-nav="settings"]');
+        await h.until(`!!document.querySelector("[data-report-open]")`, "the Settings page");
+      };
+      await h.until(`!!document.querySelector('[data-nav="settings"]')`, "the interface", 90000);
+
+      for (const locale of ["en", "tr"]) {
+        await open(locale);
+        await settings("overview");
+        await h.click("[data-report-open]");
+        await h.until(`!!document.querySelector("[data-report-dialog]")`, "the report window");
+        h.check(await h.page(`return !${row} && !document.querySelector("[data-translation-instead]");`), `${locale}: nobody is asked about the translation`);
+      }
+
+      for (const [locale, words] of [["ru", "«А» → «Б»"], ["zh-CN", "“甲” → “乙”"]]) {
+        await open(locale);
+        await settings("lighting");
+        h.check(await h.page(`const r = ${row}.closest(".row"); return r.classList.contains("row-sub") && !!r.previousElementSibling.querySelector('[lang="ru"]');`), `${locale}: the line is under the language`);
+        await h.click("[data-translation-open]");
+        await h.until(`${dialog} === "writing"`, "the small window");
+        h.check(await h.page(`return document.querySelector("[data-translation-send]").disabled && document.querySelector("[data-translation-page]").value === "lighting";`), `${locale}: nothing goes empty, and the page is the one seen before Settings`);
+        await typeInto(h, "[data-translation-text]", words);
+        const stays = await h.page(`
+          document.querySelector("[data-translation-send]").click();
+          await new Promise((r) => setTimeout(r, 100));
+          const buttons = [...document.querySelectorAll("[data-translation-dialog] button")];
+          return document.querySelector("[data-translation-dialog]").dataset.translationDialog === "busy" && buttons.length === 3 && buttons.every((b) => b.disabled);`);
+        h.check(stays, `${locale}: nothing closes the window while the text is on its way`);
+        await h.until(`${dialog} === "sent"`, "the thank-you");
+        const draft = await h.page(`return window.__ksMockReport;`);
+        const want = { kind: "translation", body: `Page: lighting\n\nIn their words:\n${words}`, notifySupported: false };
+        h.check(JSON.stringify(draft) === JSON.stringify(want), `${locale}: the words and the page go, nothing about the keyboard (${JSON.stringify(draft)})`);
+        await h.click("[data-translation-close]");
+        await h.until(`${dialog} === null`, "the window closed");
+      }
+
+      // From the report window, with what was written there already.
+      await h.click("[data-report-open]");
+      await h.until(`!!document.querySelector("[data-translation-instead]")`, "the line in the report window");
+      await typeInto(h, "[data-report-dialog] textarea", "屏幕");
+      await h.click("[data-translation-instead]");
+      await h.until(`${dialog} === "writing" && !document.querySelector("[data-report-dialog]")`, "the small window instead");
+      h.check((await h.page(`return document.querySelector("[data-translation-text]").value;`)) === "屏幕", "what was written came along");
+      h.check((await h.page(`return document.querySelector("[data-translation-page]").value;`)) === "lighting", "with the page seen before Settings");
+
+      // Without the internet the text stays, to send again or to copy.
+      await open("ru", "?mock=usb&reportFail");
+      await settings("screen");
+      await h.click("[data-translation-open]");
+      await h.until(`${dialog} === "writing"`, "the small window");
+      await typeInto(h, "[data-translation-text]", "«А»");
+      await h.click("[data-translation-send]");
+      await h.until(`!!document.querySelector("[data-translation-failed]")`, "why it didn't go");
+      h.check(await h.page(`return document.querySelector("[data-translation-text]").value === "«А»" && !document.querySelector("[data-translation-send]").disabled;`), "offline the text stays and can be sent again");
+    },
+  },
+  {
     // The keyboard drawing: caps painted in the light's colour, keys no
     // larger on a small keyboard than on a full one, and a screen whose place
     // nobody knows is said rather than left out.

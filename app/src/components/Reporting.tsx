@@ -8,6 +8,7 @@ import { crashTitle, problemTitle, useReport } from "../lib/report";
 import { InboxCard } from "./InboxCard";
 import { RatingCard } from "./RatingCard";
 import { ReportDialog } from "./ReportDialog";
+import { TranslationDialog } from "./TranslationDialog";
 import { UpdateRequired } from "./UpdateRequired";
 import { UsageCard } from "./UsageConsent";
 import { useCornerRight } from "../lib/aaGuide";
@@ -36,7 +37,14 @@ export function Reporting() {
         <UsageCard />
         <RatingCard />
       </div>
-      <AnimatePresence>{request && <ReportDialog request={request} onClose={closeReport} />}</AnimatePresence>
+      <AnimatePresence>
+        {request &&
+          (request.kind === "translation" ? (
+            <TranslationDialog key="translation" request={request} onClose={closeReport} />
+          ) : (
+            <ReportDialog key="report" request={request} onClose={closeReport} />
+          ))}
+      </AnimatePresence>
     </>
   );
 }
