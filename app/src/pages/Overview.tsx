@@ -83,13 +83,13 @@ const isRed = (c: string | undefined) => {
  *  is shown, so a passing red in a moving effect does not count. */
 const CHARGE_STEADY = 8;
 
-/** Charging or fully charged over USB. A keyboard of the "04 xx" family
- *  shows it on its Fn light ([`useFnLightCharge`]); one that reports it
- *  (`KeyboardInfo.device`, the "AA" family) says so itself. */
+/** Charging or fully charged over USB. A keyboard that reports itself says
+ *  so (`KeyboardInfo.device`); another shows it on its Fn light
+ *  ([`useFnLightCharge`]). */
 function useChargeState(kb: KeyboardInfo, mirror: Record<number, string> | null, covered: boolean): "charging" | "full" | null {
-  const ff13 = kb.protocol === "sonix-ff13";
-  const fromLight = useFnLightCharge(kb, ff13 ? mirror : null, covered);
-  return ff13 ? fromLight : (kb.device?.charge ?? null);
+  const says = kb.facts.reportsItself;
+  const fromLight = useFnLightCharge(kb, says ? null : mirror, covered);
+  return says ? (kb.device?.charge ?? null) : fromLight;
 }
 
 /** Charging or fully charged, read from the Fn light over USB. The firmware
@@ -180,7 +180,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   // Sold without lights: the line under the drawing says so, and the rows
   // about its light have nothing to offer.
   const unlit = lacks(kb, "gauges") && !isFamily(kb.modelId);
-  const mirror = useMirror(live, kb.protocol);
+  const mirror = useMirror(live, kb.facts.redReadBackIsOpen);
   const now = useNow();
   const showNow = useNowPanel((s) => s.show);
   const pressed = usePressedKeys(kb.geometry ?? null);

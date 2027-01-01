@@ -308,6 +308,10 @@ function useTray() {
       modelNames: modelNames(),
       // "Inbox"; the backend adds the unread count in brackets.
       inbox: tNow("nav.inbox"),
+      actionMissingTitle: tNow("act.notice.missing.title"),
+      actionMissingBody: tNow("act.notice.missing.body"),
+      actionFastTitle: tNow("act.notice.fast.title"),
+      actionFastBody: tNow("act.notice.fast.body"),
     }).catch(console.error);
   }, [locale, newFirmware, otherKeyboard, needsCable]);
   useEffect(() => {

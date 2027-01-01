@@ -6,6 +6,7 @@ import type { DeviceReport } from "./DeviceReport";
 import type { Feature } from "./Feature";
 import type { FeatureState } from "./FeatureState";
 import type { GeometryInfo } from "./GeometryInfo";
+import type { KeyboardFacts } from "./KeyboardFacts";
 import type { KeyboardLimits } from "./KeyboardLimits";
 import type { KeyboardProtocol } from "./KeyboardProtocol";
 import type { ModeInfo } from "./ModeInfo";
@@ -24,6 +25,10 @@ key: string, modelId: string,
  * The command family of the detected mode.
  */
 protocol: KeyboardProtocol, 
+/**
+ * What is known about that family.
+ */
+facts: KeyboardFacts, 
 /**
  * What the app keys this keyboard's records by (keymap, macros, what
  * its screen shows): the model id in the "04 xx" family, `<model>.aa`

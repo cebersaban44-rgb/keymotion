@@ -434,7 +434,7 @@ mod tests {
         }
     }
 
-    /// Their own settings, as their makers' programs offer them (64 programs,
+    /// Their own settings, as their makers' programs offer them (67 programs,
     /// 2026-12-31).
     #[test]
     fn a_keyboards_settings_are_its_makers() {
@@ -449,8 +449,15 @@ mod tests {
             assert_eq!(of(id).sleep, None, "{id}");
         }
         // Their makers' programs are of an older make: other things are on
-        // the same page.
-        for id in ["board-kg991w-usb-keyboard", "board-aula-f98pro", "board-infi75", "board-ek68", "board-kw75"] {
+        // the same page. Three keyboards of that make (AULA F98, Womier WK61
+        // V2, AJAZZ AK832 Pro) are "Gaming Keyboard" on 05AC:024F, and so are
+        // the three choices: an owner who picks the wrong one gets no page
+        // either. And where the 2.4 GHz receiver has the keyboard's own name
+        // and ids, nothing tells that a write goes over the cable.
+        let older = ["board-kg991w-usb-keyboard", "board-aula-f98pro", "board-infi75", "board-ek68", "board-kw75"];
+        let alike = ["choice-womier-m90", "choice-womier-sk80-pro", "choice-womier-wk60"];
+        let receiver = ["board-atom-pro79", "board-atom-pro97"];
+        for id in older.into_iter().chain(alike).chain(receiver) {
             assert!(all.iter().find(|m| m.id == id).unwrap().modes[0].settings.is_none(), "{id}");
         }
         for m in &all {

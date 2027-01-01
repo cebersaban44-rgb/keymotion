@@ -713,14 +713,14 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   const own = step === "settings";
   // Nothing can have worked before it was tried.
   const tried = useGuide((s) => s.settingsTry) !== null || result !== null;
-  const aa = kb?.protocol === "ajazz-aa";
+  const backups = !!kb?.facts.backups;
   // Small keyboards have no Esc or F12 to try things on.
   const key = guideKey(step, kb?.geometry?.keys);
   const body = () => {
     // `SettingsStep` has words of its own.
     if (step === "settings") return null;
     if (prepare && family) return t("guide.s.prepare.body.family");
-    if (prepare && !aa) return t("guide.s.prepare.body.file");
+    if (prepare && !backups) return t("guide.s.prepare.body.file");
     if (step === "effect" && kb?.oneColor) return t("guide.s.effect.body.oneColor");
     if (key === "caps") return t("guide.s.keymap.body.small");
     if (key) return t(step === "perKey" ? "guide.s.perKey.body.key" : "guide.s.keymap.body.key", { key });
@@ -778,7 +778,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
           </p>
         )}
         {step === "keymap" && <KeyTry />}
-        {prepare && !aa && !family && !ticked && (
+        {prepare && !backups && !family && !ticked && (
           <div className="mt-3 flex flex-col gap-1.5">
             <button type="button" className="btn-secondary btn-sm self-start" disabled={saving === "busy"} onClick={backUp} data-guide-backup>
               {t("guide.backup.save")}
@@ -790,7 +790,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
             )}
           </div>
         )}
-        {prepare && !aa && backupFile && (
+        {prepare && !backups && backupFile && (
           <p className="mt-1 text-[12px] text-ink-3" data-guide-backup-file>
             {t("guide.backup.where", { file: backupFile })}
           </p>
@@ -854,16 +854,16 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                   <div className="mt-3 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" role="status" data-guide-restore-offer>
                     <span className="flex items-start gap-2">
                       <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden />
-                      {t(lightsOnly ? "guide.restore.offer.family" : aa ? "guide.restore.offer" : "guide.restore.offer.file")}
+                      {t(lightsOnly ? "guide.restore.offer.family" : backups ? "guide.restore.offer" : "guide.restore.offer.file")}
                     </span>
                     {!lightsOnly && (
                       <button
                         type="button"
                         className="btn-primary btn-sm self-start"
-                        onClick={() => (aa ? restoreFromGuide() : useApp.getState().setPage("settings"))}
+                        onClick={() => (backups ? restoreFromGuide() : useApp.getState().setPage("settings"))}
                         data-guide-restore
                       >
-                        {t(aa ? "guide.restore.go" : "guide.restore.goSettings")}
+                        {t(backups ? "guide.restore.go" : "guide.restore.goSettings")}
                       </button>
                     )}
                   </div>
@@ -1016,7 +1016,7 @@ function ClosedNotice() {
   let text = "";
   if (shown) {
     const n = shown.opened;
-    const where = kb?.protocol === "ajazz-aa";
+    const where = !!kb?.facts.backups;
     if (shown.kind === "done") text = untested(kb) && n > 0 ? t("guide.closed.done.c", { count: n }) : t("guide.closed.done");
     else if (kb && isFamily(kb.modelId) && n > 0) text = t("guide.closed.cut.open.family");
     else if (untested(kb) && n > 0) text = t(where ? "guide.closed.cut.open" : "guide.closed.cut.open.file", { count: n });

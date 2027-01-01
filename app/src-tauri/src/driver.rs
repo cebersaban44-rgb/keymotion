@@ -1,9 +1,9 @@
 //! The keyboard's command family, behind one type.
 //!
 //! The device actor (device.rs) talks to a keyboard only through [`Driver`]
-//! and asks [`family`] what the app knows about a family without talking
-//! to the keyboard (its limits, whether it reports its battery on the
-//! cable). Two families:
+//! and asks [`family`] and kb-devices' table ([`Protocol::facts`]) what the
+//! app knows about a family without talking to the keyboard (its limits,
+//! whether it reports its battery on the cable). Two families:
 //!
 //! * SONiX's "04 xx" ([`Protocol::SonixFf13`], `kb_core::sonix`): every
 //!   operation is its driver's own, and the hooks around them
@@ -217,10 +217,15 @@ impl<C: FeaturePort> Driver<C> {
 
     /// Store the keyboard settings page (sleep, key response, key locks):
     /// "04 xx" only, where it was measured (`04 17`); the keyboard echoes
-    /// the page's byte sum, which is checked. **Writes memory.**
-    pub fn write_settings(&mut self, settings: &kb_protocol::sonix::settings::KeyboardSettings) -> Result<()> {
+    /// the page's byte sum, which is checked. `going` is called right before
+    /// the page goes. **Writes memory.**
+    pub fn write_settings(
+        &mut self,
+        settings: &kb_protocol::sonix::settings::KeyboardSettings,
+        going: impl FnOnce(),
+    ) -> Result<()> {
         match self {
-            Self::Ff13(d) => Ok(d.write_settings(settings)?),
+            Self::Ff13(d) => Ok(d.write_settings(settings, going)?),
             Self::Aa(_) => Err(Error::Refused("this keyboard has no known settings page".into())),
         }
     }
@@ -314,7 +319,7 @@ impl<C: FeaturePort> Driver<C> {
 
     /// What the keyboard reports about itself (battery, charging, screen
     /// limits). "04 xx" reports nothing and nothing is sent: `None`. Asked
-    /// only for a family that [`family::reports_device`].
+    /// only for a family that reports itself (`Facts::reports_itself`).
     pub fn device_info(&mut self) -> Result<Option<DeviceReport>> {
         match self {
             Self::Ff13(_) => Ok(None),
@@ -643,15 +648,13 @@ impl ReceiverPort for ReadOnlyChannel {
     }
 }
 
-/// What the app knows about each command family without asking the
-/// keyboard. The "04 xx" values are the constants the app used before
-/// families existed; the "AA" ones come from the protocol research (notes:
-/// research/protokol-aa.md) and wait for the beta's measurements.
+/// The limits of each command family's keyboards, as the app's controls use
+/// them, and whose records an id names. What else is known about a family is
+/// in kb-devices' table (`Protocol::facts`).
 pub mod family {
     use crate::dto::{DeviceReport, KeyActionSupport, KeyboardLimits, LevelRange, MacroBudgetRule, ScreenFrameLimits};
     use kb_devices::Protocol;
     use kb_protocol::sonix::{screen, MAX_LEVEL};
-    use std::time::Duration;
 
     /// "04 xx": the firmware whose "while held" macros play until the key is
     /// pressed again (the AK980 PRO's 1.06).
@@ -669,7 +672,7 @@ pub mod family {
         // 1.06 plays it until the key is pressed again (Oturum B K4, M5 K2,
         // 2026-12-12): not offered there. Other "04 xx" firmware is untried
         // either way and keeps it.
-        let hold_broken = protocol == Protocol::SonixFf13 && firmware == Some(FF13_HOLD_BROKEN);
+        let hold_broken = firmware == Some(FF13_HOLD_BROKEN);
         let levels = LevelRange { min: 0, max: MAX_LEVEL };
         KeyboardLimits {
             brightness: levels,
@@ -720,72 +723,6 @@ pub mod family {
         }
     }
 
-    /// The keyboard reports its battery on the cable too ("AA": device
-    /// information `0x10`); "04 xx" only over Bluetooth. On the cable, such
-    /// a keyboard's battery is its own report only, never an older
-    /// Bluetooth reading.
-    pub fn battery_over_usb(protocol: Protocol) -> bool {
-        protocol == Protocol::AjazzAa
-    }
-
-    /// Worth asking [`super::Driver::device_info`] while it is on the cable.
-    /// Never for "04 xx": it has nothing to say, and nothing is sent.
-    pub fn reports_device(protocol: Protocol) -> bool {
-        protocol == Protocol::AjazzAa
-    }
-
-    /// "04 xx": how long the mirror's colour reads wait after a live stream
-    /// ([`mirror_rest_after_live`]).
-    pub const FF13_MIRROR_REST: Duration = Duration::from_secs(6);
-
-    /// How long the mirror's colour reads wait after a live stream ends, so
-    /// the keyboard can show its own effect again. "04 xx" goes back only
-    /// after a few seconds without any command, and a colour read (`04 F5`)
-    /// counts as one: read four times a second, the last live frame stayed
-    /// on the keys. Measured 2026-12-04 on firmware 1.06: back 4.2 to 5.2 s
-    /// after the last frame when nothing was sent, still the last frame
-    /// after 23 s of reads. "AA": not measured, no wait.
-    pub fn mirror_rest_after_live(protocol: Protocol) -> Option<Duration> {
-        (protocol == Protocol::SonixFf13).then_some(FF13_MIRROR_REST)
-    }
-
-    /// How long after the last live frame a macro save waits ("04 xx"). The
-    /// macro session is the only one that does not start with `04 18`, and
-    /// while a live stream keeps the keyboard in its real-time state it
-    /// takes no macro pages (M4, 2026-12-12: the save failed with a byte
-    /// sum of 0 while the agent light streamed, and went through once the
-    /// light was off). The stream pauses for the save; the keyboard leaves
-    /// that state only after a while without commands (see
-    /// [`mirror_rest_after_live`]). "AA": nothing to wait for.
-    pub fn macro_write_after_live(protocol: Protocol) -> Option<Duration> {
-        (protocol == Protocol::SonixFf13).then_some(FF13_MIRROR_REST)
-    }
-
-    /// Setting the clock switches the screen to its clock page: "04 xx"
-    /// (measured, Oturum B5 K4: and the clock runs on the battery, nothing
-    /// is written for good). "AA": not known.
-    pub fn clock_shows_clock_page(protocol: Protocol) -> bool {
-        protocol == Protocol::SonixFf13
-    }
-
-    /// The first upload to the screen may replace the keyboard's clock page
-    /// for good (only a full reset brings it back; plan K-13). "04 xx"
-    /// keeps its clock page: its uploads replace the picture page.
-    pub fn upload_replaces_clock(protocol: Protocol) -> bool {
-        protocol == Protocol::AjazzAa
-    }
-
-    /// The record id of a model's keyboards in `protocol`: the model id in
-    /// the "04 xx" family (so records from before families existed still
-    /// match), `"<model>.aa"` in the "AA" family (kb_core
-    /// `DetectedKeyboard::record_id`).
-    pub fn record_id(model_id: &str, protocol: Protocol) -> String {
-        match protocol {
-            Protocol::SonixFf13 => model_id.to_string(),
-            Protocol::AjazzAa => format!("{model_id}.aa"),
-        }
-    }
-
     /// The family whose records `id` names: a known model's record id in a
     /// family the model has (its own or one of its modes').
     pub fn protocol_of_record(id: &str) -> Option<Protocol> {
@@ -798,7 +735,7 @@ pub mod family {
         models.iter().find_map(|m| {
             std::iter::once(m.protocol)
                 .chain(m.modes.iter().map(|mode| m.protocol_of(mode)))
-                .find(|&p| record_id(&m.id, p) == id)
+                .find(|p| p.record_id(&m.id) == id)
         })
     }
 
@@ -951,10 +888,10 @@ mod tests {
 
     #[test]
     fn only_ff13_rests_the_mirror_after_live_lights() {
-        assert_eq!(family::mirror_rest_after_live(Protocol::SonixFf13), Some(family::FF13_MIRROR_REST));
-        assert_eq!(family::mirror_rest_after_live(Protocol::AjazzAa), None);
+        let rest = |p: Protocol| p.facts().rest_after_live;
+        assert_eq!(rest(Protocol::AjazzAa), None);
         // Measured: back 4.2 to 5.2 s after the last frame.
-        assert!(family::FF13_MIRROR_REST > std::time::Duration::from_millis(5200));
+        assert!(rest(Protocol::SonixFf13).unwrap() > std::time::Duration::from_millis(5200));
     }
 
     #[test]
@@ -1065,8 +1002,8 @@ mod tests {
 
     #[test]
     fn only_ff13_turns_its_screen_to_the_clock_when_the_clock_is_set() {
-        assert!(family::clock_shows_clock_page(Protocol::SonixFf13));
-        assert!(!family::clock_shows_clock_page(Protocol::AjazzAa), "not known on the AA family");
+        assert!(Protocol::SonixFf13.facts().clock_turns_the_screen);
+        assert!(!Protocol::AjazzAa.facts().clock_turns_the_screen, "not known on the AA family");
     }
 
     #[test]
@@ -1104,9 +1041,8 @@ mod tests {
         // The same values the screen library hands the UI.
         let s = crate::dto::ScreenLimits::new();
         assert_eq!((s.max_frames, s.proven_frames, s.page_ms), (140, 135, 145));
-        assert!(!family::battery_over_usb(Protocol::SonixFf13));
-        assert!(!family::reports_device(Protocol::SonixFf13));
-        assert!(!family::upload_replaces_clock(Protocol::SonixFf13));
+        let facts = Protocol::SonixFf13.facts();
+        assert!(!facts.battery_on_cable && !facts.reports_itself && !facts.upload_replaces_clock);
     }
 
     #[test]
@@ -1122,8 +1058,8 @@ mod tests {
 
     #[test]
     fn record_ids_match_the_detected_keyboards() {
-        assert_eq!(family::record_id("ajazz-ak980-pro", Protocol::SonixFf13), "ajazz-ak980-pro");
-        assert_eq!(family::record_id("ajazz-ak980-pro", Protocol::AjazzAa), "ajazz-ak980-pro.aa");
+        assert_eq!(Protocol::SonixFf13.record_id("ajazz-ak980-pro"), "ajazz-ak980-pro");
+        assert_eq!(Protocol::AjazzAa.record_id("ajazz-ak980-pro"), "ajazz-ak980-pro.aa");
         assert!(family::known_record("ajazz-ak980-pro"));
         assert_eq!(family::protocol_of_record("ajazz-ak980-pro"), Some(Protocol::SonixFf13));
         assert!(!family::known_record("unknown-model"));
@@ -1152,7 +1088,7 @@ mod tests {
         };
         let found = kb_core::detect(&[iface], &[]);
         let k = found.first().expect("a keyboard");
-        assert_eq!(family::record_id(&k.model.id, k.protocol()), k.record_id());
+        assert_eq!((k.record_id().as_str(), k.protocol()), ("ajazz-ak980-pro", Protocol::SonixFf13));
     }
 
     #[test]
