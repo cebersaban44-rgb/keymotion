@@ -2247,6 +2247,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
   const readOnly = kb.aaStatus?.readOnly ?? null;
   const featureStates: FeatureState[] = FEATURES.map((f) => {
     const reason = ((): FeatureState["reason"] => {
+      if (kb.connection === "usb" && f.writes.includes("live") && !kb.facts.liveLights) return "unsupported";
       if (f.needs) {
         if (!kb.features.includes(f.needs as Feature)) {
           return kb.modes.some((m) => m.features.includes(f.needs as Feature)) ? "connection" : "unsupported";
@@ -2320,7 +2321,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     topMedia: undefined,
     settings: b.settings,
     geometry: b.geometry,
-    ...b.told(kb.limits),
+    ...b.told(kb),
   };
 }
 

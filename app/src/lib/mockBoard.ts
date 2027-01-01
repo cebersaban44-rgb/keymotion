@@ -10,7 +10,6 @@ import familyFacts from "../bindings/family-facts.json" with { type: "json" };
 import type { Feature } from "../bindings/Feature";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
-import type { KeyboardLimits } from "../bindings/KeyboardLimits";
 import type { KeyboardProtocol } from "../bindings/KeyboardProtocol";
 import type { OwnEffect } from "../bindings/OwnEffect";
 import type { RectGeo } from "../bindings/RectGeo";
@@ -308,8 +307,9 @@ const RECORD_SUFFIX: Record<KeyboardProtocol, string> = {
 
 /** What differs for a keyboard whose effects are its own (pages.rs
  *  `own_effects`, driver.rs `family::limits`), once it has told them. */
-function told(b: MockBoard, limits: KeyboardLimits): Partial<KeyboardInfo> {
+function told(b: MockBoard, kb: KeyboardInfo): Partial<KeyboardInfo> {
   if (!b.ownEffects) return {};
+  const { limits } = kb;
   const none: OwnEffect = { mode: 0, name: null, speed: false, direction: false, colors: "none" };
   const numbered = Array.from({ length: b.ownEffects }, (_, n): OwnEffect => ({ mode: 64 + n, name: null, speed: true, direction: true, colors: "any" }));
   const ownEffects = [none, ...numbered];
@@ -326,6 +326,8 @@ function told(b: MockBoard, limits: KeyboardLimits): Partial<KeyboardInfo> {
     effects: ownEffects.map((e) => e.mode),
     limits: { ...limits, brightness: level, speed: level, macroBudget: "steps", keyActions },
     batteryOverUsb: false,
+    // Its Fn layer is never changed.
+    aaStatus: kb.aaStatus && { ...kb.aaStatus, fnLayerClosed: true, belowTop: false },
   };
 }
 
@@ -362,14 +364,14 @@ async function fileDrawing(id: string): Promise<GeometryInfo | null> {
 export interface LoadedBoard extends MockBoard {
   recordId: string;
   /** What it says of itself, on top of everything else. */
-  told: (limits: KeyboardLimits) => Partial<KeyboardInfo>;
+  told: (kb: KeyboardInfo) => Partial<KeyboardInfo>;
 }
 
 /** The keyboard the address asks for. An id nobody knows is an error: a
  *  picture of another keyboard would be taken for it. */
 export async function loadBoard(id: string): Promise<LoadedBoard> {
   const b = await readBoard(id);
-  return { ...b, recordId: b.id + RECORD_SUFFIX[b.protocol], told: (limits) => told(b, limits) };
+  return { ...b, recordId: b.id + RECORD_SUFFIX[b.protocol], told: (kb) => told(b, kb) };
 }
 
 async function readBoard(id: string): Promise<MockBoard> {
