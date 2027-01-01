@@ -35,9 +35,9 @@
 use crate::aa::{backups, ReadOnly};
 use crate::driver::{self, Driver, OpenTarget, Ports};
 use crate::dto::{
-    Battery, DeviceReport, FlashWrite, IdentityInfo, KeyboardBackupInfo, KeyboardBackupReason, KeyboardChoice,
-    KeyboardInfo, KeyboardRestoreResult, KeyboardSettings, LedColor, OwnChoice, OwnSettings, ReportedScreen,
-    SettingsCut, SettingsOffer, StoredKeyboardSettings, UnsupportedKeyboard,
+    Battery, DeviceReport, FlashWrite, IdentityInfo, KeyActionInfo, KeyboardBackupInfo, KeyboardBackupReason,
+    KeyboardChoice, KeyboardInfo, KeyboardRestoreResult, KeyboardSettings, LedColor, OwnChoice, OwnSettings,
+    ReportedScreen, SettingsCut, SettingsOffer, StoredKeyboardSettings, UnsupportedKeyboard,
 };
 use crate::guide::{GuideAction, GuideAnswer, GuideLight, Run, Steps, Stop, StopReason, LISTEN_EVERY, LISTEN_SLICE};
 use crate::keyboard_backups::{self, Held, KeyboardBackup};
@@ -414,6 +414,9 @@ fn in_the_way(programs: fn() -> Option<Conflict>, family: Option<Protocol>) -> O
     }
     found
 }
+
+/// The key the guide tries a key and a macro on, by its code.
+const PAGE_DOWN: u8 = 0x4E;
 
 const ENUMERATE_EVERY: Duration = Duration::from_secs(2);
 /// What has to be put back and may not go now is looked at again after this.
@@ -4287,6 +4290,7 @@ impl Actor {
                     let held = info.settings.as_ref().and_then(|s| s.held);
                     t.settings = aside.map(|b| b.state(held, failed)).or(told);
                 }
+                info.macro_unseen = self.macro_unseen().then_some(true);
                 let left = self.changed();
                 let waits: Vec<_> = self.put_back_waits.iter().filter(|s| left.contains(s)).copied().collect();
                 info.put_back_waits = (!waits.is_empty()).then_some(waits);
@@ -5141,6 +5145,10 @@ impl Actor {
         if let Some(stop) = self.guide.stopped_by(key) {
             return Ok(Some(GuideAnswer::stopped(stop)));
         }
+        if *action == GuideAction::MacroGone {
+            // Nothing is sent for it.
+            return Ok((!self.macro_unseen()).then(GuideAnswer::not_now));
+        }
         let step = action.step();
         let kind = if step == Some(UnlockStep::Live) { WriteKind::Live } else { WriteKind::Memory };
         // A macro may go off its key by another way of writing than it came.
@@ -5200,7 +5208,8 @@ impl Actor {
             | GuideAction::AfterReplug
             | GuideAction::PaintBack
             | GuideAction::OwnChange
-            | GuideAction::ColorsOff => Vec::new(),
+            | GuideAction::ColorsOff
+            | GuideAction::MacroGone => Vec::new(),
         }
     }
 
@@ -5216,8 +5225,14 @@ impl Actor {
             let _ = reply.send(refused);
             return;
         }
-        self.end_live();
+        if *action != GuideAction::MacroGone {
+            self.end_live();
+        }
         let held = self.held(Layer::Base);
+        let page_down = self.page_down(&held);
+        let macros = || GuideAnswer { page_down, ..GuideAnswer::done() };
+        // Whether "Worked" can be about it.
+        let mut counts = *action != GuideAction::KeyAnew;
         // What can't go now is refused before anything is sent.
         let ready = self.guide_do(|s| {
             let hears = *action != GuideAction::Listen || s.tells_its_light();
@@ -5253,9 +5268,13 @@ impl Actor {
                     GuideAction::PaintBack => s
                         .paint_back()
                         .map(|back| GuideAnswer { esc_stays: (!back).then_some(true), ..GuideAnswer::done() }),
-                    GuideAction::MacroPut => s.put_macro(&held).map(|()| GuideAnswer::done()),
-                    GuideAction::MacroBack => s.macro_back().map(|()| GuideAnswer::done()),
-                    GuideAction::KeyAnew => s.key_anew().map(|()| GuideAnswer::done()),
+                    GuideAction::MacroPut => s.put_macro(&held).map(|()| macros()),
+                    GuideAction::MacroBack => s.macro_back(&held).map(|first| {
+                        counts = first;
+                        macros()
+                    }),
+                    GuideAction::KeyAnew => s.key_anew(&held).map(|()| macros()),
+                    GuideAction::MacroGone => s.macro_gone().map(|()| GuideAnswer::done()),
                     // They run, and were started above.
                     GuideAction::Listen | GuideAction::LiveShow => Ok(GuideAnswer::not_now()),
                 });
@@ -5267,7 +5286,11 @@ impl Actor {
                             self.next_enumerate = Instant::now();
                         }
                         // The pages say it is so at once.
-                        GuideAction::ColorsOff => self.next_enumerate = Instant::now(),
+                        GuideAction::ColorsOff
+                        | GuideAction::MacroPut
+                        | GuideAction::MacroBack
+                        | GuideAction::KeyAnew
+                        | GuideAction::MacroGone => self.next_enumerate = Instant::now(),
                         _ => {}
                     }
                     // Its own light, written as it was, read back: a save goes
@@ -5279,7 +5302,13 @@ impl Actor {
                             tracing::warn!("{e}");
                         }
                     }
-                    self.guide_did(action);
+                    if counts {
+                        self.guide_did(action);
+                    } else {
+                        // The pages take a macro off with one plain command,
+                        // and that one wasn't enough.
+                        self.step_undone(UnlockStep::Macros);
+                    }
                 }
                 done.or_else(|end| *end)
             }
@@ -5294,10 +5323,23 @@ impl Actor {
         if let Some(step) = action.step().filter(|_| action.shows()) {
             self.step_done(step);
         }
-        if *action == GuideAction::KeyAnew {
-            // The pages take a macro off the plain way, and that one failed.
-            self.step_undone(UnlockStep::Macros);
+    }
+
+    /// What the app's record says Page Down does, unless it is itself.
+    fn page_down(&self, held: &driver::Held) -> Option<KeyActionInfo> {
+        let keys = &self.usb.as_ref()?.model.geometry.as_ref()?.keys;
+        let led = keys.iter().find(|k| k.hid == PAGE_DOWN)?.led;
+        held.keys.get(&led).copied().filter(|a| *a != KeyAction::Default).map(Into::into)
+    }
+
+    /// The guide's macro may still be on Page Down. Known without opening the
+    /// keyboard too.
+    fn macro_unseen(&self) -> bool {
+        if let Some(d) = self.open_driver() {
+            return d.macro_unseen();
         }
+        let (Some(usb), Some(dir)) = (&self.usb, &self.config_dir) else { return false };
+        driver::macro_unseen(usb.protocol(), dir, &usb.record_id, self.usb_firmware)
     }
 
     /// Have the driver do something of the guide's. An error of the
