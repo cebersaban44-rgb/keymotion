@@ -3,6 +3,7 @@ use super::*;
 use kb_protocol::spark::keymap::{Binding, Code};
 use kb_protocol::spark::layout::Shape;
 use kb_protocol::spark::light::Base;
+use kb_protocol::spark::macros::{MacroStep, Play};
 
 fn opened(sim: &Sim) -> Spark {
     sim.open().unwrap()
@@ -749,4 +750,100 @@ fn a_key_that_does_not_read_back_is_an_error_and_is_not_written_again() {
     sim.state().faults.touched = Some(usize::from(A));
     let save = kb.proving(&cells, |kb| kb.set_keys(System::Windows, &keys(&[(Q, 5)])));
     assert!(matches!(save, Err(SparkError::MagneticChanged(c)) if c == [A]));
+}
+
+fn made(count: u16) -> NewMacro {
+    let step = |n: u16| MacroStep { down: n % 2 == 0, delay_ms: 10 + n, code: 4 + (n / 2) % 26 };
+    NewMacro { steps: (0..count).map(step).collect(), play: Play::Times(0), times: 2 }
+}
+
+fn macro_writes(sim: &Sim) -> Vec<[u8; 4]> {
+    let writes = |r: &&Vec<u8>| r[0] == 7 && (r[1] == 2 || r[1] == 4);
+    sim.state().requests.iter().filter(writes).map(|r| [r[0], r[1], r[2], r[3]]).collect()
+}
+
+/// An AK980 MAX whose owner has a macro in slot 2, with a mouse button in it
+/// and in a play mode the app doesn't write, and a key that plays slot 15.
+fn with_macro() -> Sim {
+    let sim = Sim::ak980_max();
+    {
+        let mut st = sim.state();
+        let p = st.profile_mut();
+        let steps = [[0x00, 0x41, 10, 0x80], [0x00, 0x41, 0, 0]];
+        p.macros[2] = sim::MacroState { head: [1, 2, 0, 5, 0, 1], steps: steps.to_vec() };
+        p.keys[0][usize::from(Q)] = 0xF50F;
+    }
+    sim
+}
+
+#[test]
+fn a_macro_goes_into_a_free_slot_and_out_again() {
+    let sim = with_macro();
+    let (mut kb, s, _) = read(&sim);
+    let slot = macros::free_slot(&s).unwrap();
+    assert_eq!(slot, 14, "15 is empty, and a key plays it");
+    kb.set_macro(slot, &made(17)).unwrap();
+    assert_eq!(macro_writes(&sim), [[7, 2, 14, 1], [7, 4, 14, 0], [7, 4, 14, 1]]);
+    let now = kb.read_all().unwrap();
+    assert_eq!(snapshot::steps(now.macros.iter().find(|m| m.slot == 14).unwrap()), made(17).steps);
+    assert_eq!((&now.macros[0], &now.keys, &now.own), (&s.macros[0], &s.keys, &s.own), "and nothing else");
+
+    kb.restore_macro(&s, slot).unwrap();
+    assert_eq!(kb.read_all().unwrap(), s);
+}
+
+#[test]
+fn a_macro_that_was_there_goes_back_byte_for_byte() {
+    let sim = with_macro();
+    let (mut kb, s, _) = read(&sim);
+    let held = sim.state().profile().macros[2].clone();
+    kb.set_macro(2, &made(31)).unwrap();
+    assert_ne!(sim.state().profile().macros[2], held);
+    kb.restore_macro(&s, 2).unwrap();
+    assert_eq!(sim.state().profile().macros[2], held);
+    sim.state().switch_profile(1);
+    assert!(matches!(kb.restore_macro(&s, 2), Err(SparkError::OtherProfile { .. })));
+}
+
+#[test]
+fn a_macro_that_cannot_be_is_not_written() {
+    let sim = with_macro();
+    let (mut kb, _, _) = read(&sim);
+    // 960 steps for all of them together, and two are taken.
+    assert!(matches!(kb.set_macro(0, &made(959)), Err(SparkError::MacroRoom { free: 958 })));
+    for new in [
+        made(0),
+        made(961),
+        NewMacro { times: 0, ..made(2) },
+        NewMacro { play: Play::Times(1), ..made(2) },
+        NewMacro { steps: vec![MacroStep { down: true, delay_ms: 1, code: 0x4100 }], ..made(1) },
+        NewMacro { steps: vec![MacroStep { down: true, delay_ms: 1, code: 0xF200 }], ..made(1) },
+        NewMacro { steps: vec![MacroStep { down: true, delay_ms: 0x8000, code: 4 }], ..made(1) },
+    ] {
+        assert!(kb.set_macro(0, &new).is_err(), "{new:?}");
+    }
+    assert!(kb.set_macro(16, &made(2)).is_err());
+    // One that couldn't be put back is not written over.
+    sim.state().profile_mut().macros[5].head = [7, 0, 0, 0, 0, 0];
+    assert!(kb.set_macro(5, &made(2)).is_err());
+    assert!(macro_writes(&sim).is_empty());
+    kb.set_macro(0, &made(958)).unwrap();
+    assert_eq!(macro_writes(&sim).len(), 1 + 64);
+}
+
+#[test]
+fn a_macro_half_written_is_an_error() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, _) = read(&sim);
+    sim.state().faults.lost_part = Some(1);
+    assert!(matches!(kb.set_macro(0, &made(31)), Err(SparkError::Readback("macro"))));
+    assert_eq!(macro_writes(&sim).len(), 4, "each packet once");
+    sim.state().faults.lost_part = None;
+    kb.restore_macro(&s, 0).unwrap();
+    assert_eq!(kb.read_all().unwrap(), s);
+    // The profile is switched as the head goes out: no packet follows it.
+    let n = sim.state().requests.len();
+    sim.state().faults.switched = Some((n + 16 + 1, 1));
+    assert!(matches!(kb.set_macro(0, &made(31)), Err(SparkError::Changed)));
+    assert_eq!(macro_writes(&sim).len(), 4 + 1 + 1);
 }

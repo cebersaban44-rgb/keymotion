@@ -177,6 +177,15 @@ impl SparkSnapshot {
     }
 }
 
+impl MacroRecord {
+    /// `None` for a damaged file.
+    pub fn head(&self) -> Option<MacroHead> {
+        let mut reply = [&[0; 3], self.head.0.as_slice()].concat();
+        reply.resize(frame::REPORT_LEN, 0);
+        (self.head.0.len() == 6).then(|| MacroHead::parse(&reply).ok())?
+    }
+}
+
 impl AreaRecord {
     /// The effect as the keyboard reported it, whatever its values.
     pub fn effect(&self) -> Option<Effect> {

@@ -71,6 +71,23 @@ impl MacroHead {
         Ok(Self { valid: d[0], steps: u16_at(d, 1), repeat: u16_at(d, 3), play: d[5] })
     }
 
+    /// The head of a macro somebody made. Of the modes that play it so many
+    /// times only 0 is written ([`Play`]).
+    pub fn chosen(steps: u16, play: Play, times: u16) -> Result<Self, CodecError> {
+        range("macro steps", steps.into(), 1, u32::from(MACRO_PARTS) * STEPS_PER_PART as u32)?;
+        match play {
+            Play::Times(0) => range("macro repeat", times.into(), 1, MAX_REPEAT.into())?,
+            Play::Times(_) => return Err(CodecError::Unsupported("a macro play mode nobody knows apart")),
+            Play::WhileHeldStop | Play::WhileHeldFinish => {}
+        }
+        Ok(Self { valid: 1, steps, repeat: play.repeat(times), play: play.byte() })
+    }
+
+    /// Whether [`Self::chosen`] makes it.
+    pub fn can_be_chosen(self) -> bool {
+        Play::from_byte(self.play).is_some_and(|play| Self::chosen(self.steps, play, self.repeat) == Ok(self))
+    }
+
     /// Parts to ask for its steps; an error for a length no macro can have
     /// (an erased slot could read `FFFF`).
     pub fn parts(self) -> Result<u8, CodecError> {
@@ -195,5 +212,27 @@ mod tests {
         bytes.extend((0..15u8).flat_map(|i| [4 + i, 0, i, 0x80]));
         let s = steps(&frame::wire(&bytes)[1..]).unwrap();
         assert_eq!(s[14], MacroStep { down: true, delay_ms: 14, code: 18 });
+    }
+
+    #[test]
+    fn a_head_is_chosen_or_was_there() {
+        let head = |valid, steps, repeat, play| MacroHead { valid, steps, repeat, play };
+        assert_eq!(MacroHead::chosen(17, Play::Times(0), 3), Ok(head(1, 17, 3, 0)));
+        assert_eq!(MacroHead::chosen(1, Play::WhileHeldStop, 3), Ok(head(1, 1, 0xFFFF, 4)));
+        for (steps, play, times) in [
+            (0, Play::Times(0), 1),
+            (961, Play::Times(0), 1),
+            (1, Play::Times(0), 0),
+            (1, Play::Times(0), 10_000),
+            (1, Play::Times(2), 1),
+        ] {
+            assert!(MacroHead::chosen(steps, play, times).is_err(), "{steps} {play:?} {times}");
+        }
+        for good in [head(1, 960, 9999, 0), head(1, 1, 0xFFFF, 5)] {
+            assert!(good.can_be_chosen(), "{good:?}");
+        }
+        for other in [head(0, 0, 0, 0), head(0, 1, 1, 0), head(1, 1, 1, 1), head(1, 1, 5, 4), head(1, 1, 1, 9)] {
+            assert!(!other.can_be_chosen(), "{other:?}");
+        }
     }
 }

@@ -319,6 +319,8 @@ pub struct Faults {
     pub touched: Option<usize>,
     /// A key that is written takes this one along.
     pub neighbour: Option<usize>,
+    /// This part of a macro's steps is answered and not stored.
+    pub lost_part: Option<u8>,
     /// The user switches to this profile right before this request, and the
     /// keyboard says so.
     pub switched: Option<(usize, u8)>,
@@ -509,7 +511,7 @@ impl SimState {
     /// A write, done as the vendor's page expects it; its reply, empty for
     /// none. `None` for a question.
     fn store(&mut self, req: &[u8]) -> Option<Vec<u8>> {
-        if !matches!(req[..2], [5, 2] | [3, 4]) {
+        if !matches!(req[..2], [5, 2] | [3, 4] | [7, 2 | 4]) {
             return None;
         }
         assert!(self.kind == 1 && !self.bootloader, "written to no keyboard");
@@ -517,13 +519,15 @@ impl SimState {
             [5, 2, _, 0] => 4 + 6,
             [5, 2, _, 1] => 4 + 32,
             [3, 4, 0, _] => 7,
+            [7, 2, ..] => 9,
+            [7, 4, ..] => 64,
             _ => panic!("the keyboard received a write it must not: {:02X?}", &req[..10]),
         };
         assert!(req[used..].iter().all(|&b| b == 0), "bytes behind a write");
-        if req[0] == 5 {
-            self.store_light(&req[..used]);
-        } else {
-            self.store_key(req[3], req[4], u16::from_le_bytes([req[5], req[6]]));
+        match req[0] {
+            5 => self.store_light(&req[..used]),
+            3 => self.store_key(req[3], req[4], u16::from_le_bytes([req[5], req[6]])),
+            _ => self.store_macro(&req[..used]),
         }
         if let (Some(cell), false) = (self.faults.touched, self.faults.ignore_writes) {
             self.profile_mut().magnetic[cell][1] ^= 1;
@@ -552,6 +556,33 @@ impl SimState {
             a.palette.copy_from_slice(&req[4..]);
         }
         self.stale = (what == 0 && stale > 0).then_some((old, stale));
+    }
+
+    fn store_macro(&mut self, req: &[u8]) {
+        let slot = req[2];
+        assert!(slot < self.macro_slots, "a macro it doesn't have: {slot}");
+        assert!(self.read_before(&[7, 1, slot]), "a macro written before it was read");
+        let (ignore, lost) = (self.faults.ignore_writes, self.faults.lost_part);
+        let m = &mut self.profile_mut().macros[usize::from(slot)];
+        if req[1] == 2 {
+            assert!(req[3] <= 1 && req[8] <= 5, "a macro's head: {req:02X?}");
+            if !ignore {
+                m.head.copy_from_slice(&req[3..]);
+                // What the steps were stays until they are written.
+                m.steps.resize(usize::from(u16::from_le_bytes([req[4], req[5]])), [0; 4]);
+            }
+            return;
+        }
+        let from = 15 * usize::from(req[3]);
+        assert!(from < m.steps.len() || ignore, "steps behind the end of the macro");
+        for (i, step) in req[4..].chunks_exact(4).enumerate() {
+            let step = [step[0], step[1], step[2], step[3]];
+            match m.steps.get_mut(from + i) {
+                Some(to) if !ignore && lost != Some(req[3]) => *to = step,
+                Some(_) => {}
+                None => assert!(ignore || step == [0; 4], "a step behind the end of the macro"),
+            }
+        }
     }
 
     fn store_key(&mut self, row: u8, col: u8, code: u16) {
