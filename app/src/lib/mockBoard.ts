@@ -7,6 +7,7 @@
 // built app.
 
 import familyFacts from "../bindings/family-facts.json" with { type: "json" };
+import type { AaReadBack } from "../bindings/AaReadBack";
 import type { Feature } from "../bindings/Feature";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
@@ -307,7 +308,7 @@ const RECORD_SUFFIX: Record<KeyboardProtocol, string> = {
 
 /** What differs for a keyboard whose effects are its own (pages.rs
  *  `own_effects`, driver.rs `family::limits`), once it has told them. */
-function told(b: MockBoard, kb: KeyboardInfo): Partial<KeyboardInfo> {
+function told(b: MockBoard, kb: KeyboardInfo, readBack: AaReadBack): Partial<KeyboardInfo> {
   if (!b.ownEffects) return {};
   const { limits } = kb;
   const none: OwnEffect = { mode: 0, name: null, speed: false, direction: false, colors: "none" };
@@ -321,13 +322,25 @@ function told(b: MockBoard, kb: KeyboardInfo): Partial<KeyboardInfo> {
   const level = { min: 0, max: 5 };
   return {
     protocol: b.protocol,
-    facts: familyFacts[b.protocol],
+    // As once it is written to.
+    facts: { ...familyFacts[b.protocol], writable: true },
     ownEffects,
     effects: ownEffects.map((e) => e.mode),
     limits: { ...limits, brightness: level, speed: level, macroBudget: "steps", keyActions },
     batteryOverUsb: false,
-    // Its Fn layer is never changed.
-    aaStatus: kb.aaStatus && { ...kb.aaStatus, fnLayerClosed: true, belowTop: false },
+    // Its Fn layer is never changed. `&painted`: another program gave some of
+    // its keys colors.
+    aaStatus: {
+      readOnly: null,
+      liveLightsOff: null,
+      fnLayerClosed: true,
+      otherProgramSuspected: false,
+      backup: "spark-090e-0100-1798799400000.json",
+      effectColorKnown: true,
+      belowTop: false,
+      paintedElsewhere: new URLSearchParams(location.search).has("painted") && readBack.perKey === null,
+      readBack: { ...readBack },
+    },
   };
 }
 
@@ -364,14 +377,14 @@ async function fileDrawing(id: string): Promise<GeometryInfo | null> {
 export interface LoadedBoard extends MockBoard {
   recordId: string;
   /** What it says of itself, on top of everything else. */
-  told: (kb: KeyboardInfo) => Partial<KeyboardInfo>;
+  told: (kb: KeyboardInfo, readBack: AaReadBack) => Partial<KeyboardInfo>;
 }
 
 /** The keyboard the address asks for. An id nobody knows is an error: a
  *  picture of another keyboard would be taken for it. */
 export async function loadBoard(id: string): Promise<LoadedBoard> {
   const b = await readBoard(id);
-  return { ...b, recordId: b.id + RECORD_SUFFIX[b.protocol], told: (kb) => told(b, kb) };
+  return { ...b, recordId: b.id + RECORD_SUFFIX[b.protocol], told: (kb, readBack) => told(b, kb, readBack) };
 }
 
 async function readBoard(id: string): Promise<MockBoard> {

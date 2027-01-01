@@ -588,6 +588,45 @@ mod saves {
         assert_eq!(sim.state().profile().areas[0].base[1], 6);
     }
 
+    /// Keymotion's design, and then AJAZZ's program gives one of its keys
+    /// another colour; or the app is new on this computer.
+    #[test]
+    fn a_design_changed_elsewhere_or_from_elsewhere_goes_only_when_asked() {
+        for new_here in [false, true] {
+            let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-painted-since"));
+            let mut d = driver(&sim, Some(&dir.0));
+            d.apply_per_key(vec![(Q, [10, 200, 30]), (W, [90, 90, 90])], 5).unwrap();
+            assert!(!d.status().painted_elsewhere);
+            drop(d);
+            if new_here {
+                std::fs::remove_file(dir.0.join("spark-painted.json")).unwrap();
+            } else {
+                // `B G R`: all of it darker is the same design still.
+                for cell in sim.state().profile_mut().areas[0].painted.iter_mut().flatten() {
+                    *cell = cell.map(|c| c / 2);
+                }
+                assert!(!driver(&sim, Some(&dir.0)).status().painted_elsewhere);
+                sim.state().profile_mut().areas[0].painted[usize::from(Q)] = Some([0, 0, 250]);
+            }
+            let painted = sim.state().profile().areas[0].painted.clone();
+            let mut d = driver(&sim, Some(&dir.0));
+            assert!(d.status().painted_elsewhere);
+            let r = d.apply_per_key(vec![(Q, [1, 2, 3])], 2);
+            assert!(matches!(r, Err(Error::Spark(SparkError::PaintedByOthers(_)))), "{r:?}");
+            let effect =
+                EffectSettings { mode: 70, color: [0; 3], rainbow: true, brightness: 5, speed: 2, direction: 0 };
+            d.apply_effect(&effect).unwrap();
+            assert_eq!(sim.state().profile().areas[0].painted, painted, "an effect runs under it");
+            assert!(d.status().painted_elsewhere, "and the page says so");
+
+            d.remove_key_colors().unwrap();
+            assert!(sim.state().profile().areas[0].painted.iter().all(Option::is_none));
+            assert!(!d.status().painted_elsewhere);
+            d.apply_per_key(vec![(Q, [1, 2, 3])], 2).unwrap();
+            assert!(!d.status().painted_elsewhere);
+        }
+    }
+
     #[test]
     fn colours_of_another_program_stay() {
         let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-painted-elsewhere"));
@@ -619,6 +658,26 @@ mod saves {
         assert!(now.base.fixed.is_empty());
         d.apply_keymap_from(Layer::Base, &LayerMap::from([(Q, KeyAction::key(0x05))]), None).unwrap();
         assert_eq!(sim.state().profile().keys[0][usize::from(Q)], 0x05);
+    }
+
+    /// A key that plays it 300 times keeps what it does, as the app has no word
+    /// for that: nor does another key change it behind its owner's back.
+    #[test]
+    fn a_second_key_does_not_change_how_a_macro_plays() {
+        let (sim, dir) = (with_macros(), TempDir::new("spark-second-key"));
+        {
+            let mut st = sim.state();
+            st.profile_mut().macros[2].head = [1, 2, 0, 44, 1, 0];
+            st.profile_mut().keys[0][usize::from(Q)] = 0xF502;
+        }
+        let mut d = driver(&sim, Some(&dir.0));
+        assert_eq!(d.contents().unwrap().base.fixed, [Q]);
+        let once = |cell| LayerMap::from([(cell, KeyAction::Macro { slot: 2, play: MacroPlay::Once })]);
+        assert_eq!(refusal(d.apply_keymap_from(Layer::Base, &once(W), None)), super::super::pages::ERR_ONE_WAY);
+        assert_eq!(writes(&sim), 0);
+        sim.state().profile_mut().keys[0][usize::from(Q)] = 0x14;
+        d.apply_keymap_from(Layer::Base, &once(W), None).unwrap();
+        assert_eq!(sim.state().profile().macros[2].head, [1, 2, 0, 1, 0, 0]);
     }
 
     #[test]
@@ -911,8 +970,11 @@ mod guide {
         // Its owner switches the profile: the other one's light is theirs.
         sim.state().switch_profile(1);
         let (n, other) = (writes(&sim), sim.state().profiles[1].clone());
+        let asked = sim.state().requests.len();
         d.run_due().unwrap();
         assert_eq!((writes(&sim), &sim.state().profiles[1]), (n, &other));
+        let asked = sim.state().requests.len() - asked;
+        assert!(asked < 10, "every half a minute, for days: {asked}");
         assert!(d.next_due().is_some_and(|t| t > Instant::now() + Duration::from_secs(20)));
         assert_eq!(stopped(d.back()), StopReason::SettingsChanged);
         sim.state().switch_profile(0);
@@ -979,10 +1041,44 @@ mod guide {
         sim.state().profile_mut().areas[0].painted[usize::from(Q)] = None;
         d.connect();
         d.paint_esc().unwrap();
+        assert!(!d.status().painted_elsewhere, "the guide's own goes back by itself");
+        assert!(d.paint_back().unwrap());
+        d.paint_esc().unwrap();
         sim.state().profile_mut().areas[0].painted[usize::from(Q)] = Some([5, 5, 5]);
-        d.paint_back().unwrap();
+        assert!(!d.paint_back().unwrap(), "Esc keeps the colour too, and that is said");
         assert_eq!(sim.state().profile().areas[0].painted[usize::from(Q)], Some([5, 5, 5]));
-        assert!(d.next_due().is_none());
+        assert!(d.next_due().is_none() && d.status().painted_elsewhere);
+    }
+
+    /// The page promises it: what its owner chose on the keyboard since stays.
+    #[test]
+    fn what_its_owner_chose_since_stays() {
+        let (sim, dir) = (macros_on(Sim::ak820_v2()), TempDir::new("spark-chose"));
+        let before = holds(&sim);
+        let cell = find_key(&before, Code(0x4E)).unwrap();
+        for again in [false, true] {
+            let mut d = driver(&sim, Some(&dir.0));
+            d.other_light().unwrap();
+            d.dimmer().unwrap();
+            d.put_macro(&Default::default()).unwrap();
+            {
+                let mut st = sim.state();
+                st.profile_mut().areas[0].base = [1, 9, 100, 50, 0, 0];
+                st.profile_mut().keys[0][usize::from(cell)] = 0x4B;
+            }
+            if again {
+                // The app was closed meanwhile.
+                drop(d);
+                d = driver(&sim, Some(&dir.0));
+            }
+            d.run_due().unwrap();
+            assert_eq!((light(&sim), page_down(&sim)), ([1, 9, 100, 50, 0, 0], 0x4B), "{again}");
+            assert_eq!(holds(&sim).macros, before.macros, "{again}: the guide's macro goes all the same");
+            assert!(d.next_due().is_none() && !left_behind(&dir.0, "ak980-max.spark"));
+            let mut st = sim.state();
+            st.profile_mut().areas[0].base = [1, 3, 80, 50, 0, 0];
+            st.profile_mut().keys[0][usize::from(cell)] = 0x4E;
+        }
     }
 
     #[test]

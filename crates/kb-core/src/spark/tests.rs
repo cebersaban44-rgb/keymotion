@@ -1807,3 +1807,43 @@ fn several_macros_are_looked_at_before_the_first() {
     assert!(kb.check_keys(&s, &keys(&[(W, 0x06), (Q, 0x5001)])).is_err());
     assert!(macro_writes(&sim).is_empty() && key_writes(&sim).is_empty());
 }
+
+/// Behind a macro the memory can hold the steps of one that was deleted long
+/// ago: a save into that slot that broke off is known by its first part.
+#[test]
+fn a_macro_over_old_steps_is_known_by_its_first_part() {
+    let old = || (0..40u8).map(|i| [4 + i % 26, 0, 77, (i % 2) << 7]).collect::<Vec<_>>();
+    let sim = Sim::ak980_max();
+    sim.state().profile_mut().macros[3].steps = old();
+    let (mut kb, s, _) = read(&sim);
+    assert!(in_slot(&s, 3).is_none());
+    let new = made(40);
+    let halfway = Halfway { slot: 3, held: None, gets: Some(new.record(3).unwrap()) };
+    // Its second part doesn't come, and then not its first.
+    for (part, left) in [(1, Left::Between), (0, Left::Other)] {
+        sim.state().profile_mut().macros[3] = sim::MacroState { head: [0; 6], steps: old() };
+        sim.state().faults.lost_part = Some(part);
+        kb.set_macro(&s, 3, Over::Nothing, &new).unwrap_err();
+        sim.state().faults.lost_part = None;
+        assert_eq!(halfway.left(&kb.read_all().unwrap().macros), left, "part {part}");
+        assert_eq!(kb.take_back_macro(&s, 3, &new).unwrap(), left == Left::Between, "part {part}");
+    }
+}
+
+#[test]
+fn painted_cells_are_the_callers_while_their_colours_stay() {
+    let read = |list: &[(u8, [u8; 3])]| -> Vec<snapshot::Painted> {
+        list.iter().map(|&(lamp, rgb)| snapshot::Painted { lamp, rgb }).collect()
+    };
+    let noted = [(1, Some([200, 100, 0])), (2, Some([0, 0, 50])), (3, None)];
+    let same = |now: &[(u8, [u8; 3])]| paint::unchanged(&noted, &read(now)).into_iter().collect::<Vec<_>>();
+    assert_eq!(same(&[(1, [200, 100, 0]), (2, [0, 0, 50]), (3, [9, 9, 9]), (4, [1, 1, 1])]), [1, 2, 3]);
+    // Turned down, and off.
+    assert_eq!(same(&[(1, [120, 60, 0]), (2, [0, 0, 31])]), [1, 2, 3]);
+    assert_eq!(same(&[(1, [0; 3]), (2, [0; 3])]), [1, 2, 3]);
+    // One of them, or all, in another program.
+    assert_eq!(same(&[(1, [200, 100, 0]), (2, [50, 0, 0])]), [1, 3]);
+    assert_eq!(same(&[(1, [0, 100, 200]), (2, [7, 7, 50])]), [3]);
+    // One that has no colour any more isn't anybody's.
+    assert_eq!(same(&[(2, [0, 0, 50])]), [2, 3]);
+}
