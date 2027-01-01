@@ -7,7 +7,7 @@
 
 use super::snapshot::Section;
 use kb_devices::{Capability, ModeSpec, Model};
-use kb_protocol::aa::effect::{MAX_LEVEL, MIN_LEVEL, PER_KEY_MODES, TOP_LEVEL};
+use kb_protocol::aa::effect::{is_valid_mode, MAX_LEVEL, MIN_LEVEL, PER_KEY_MODES, TOP_LEVEL};
 use kb_protocol::aa::keymap;
 use kb_protocol::sonix::keymap::FN_USAGE;
 use kb_protocol::sonix::screen::Panel;
@@ -70,11 +70,13 @@ pub struct Lights {
     pub per_key: bool,
     /// Effects of the family it doesn't have.
     pub no_effects: Vec<u8>,
+    /// Effects past the family's own that it has.
+    pub more_effects: Vec<u8>,
 }
 
 impl Default for Lights {
     fn default() -> Self {
-        Self { top: MAX_LEVEL, one_color: false, per_key: true, no_effects: Vec::new() }
+        Self { top: MAX_LEVEL, one_color: false, per_key: true, no_effects: Vec::new(), more_effects: Vec::new() }
     }
 }
 
@@ -85,10 +87,18 @@ impl Lights {
             one_color: m.one_color,
             per_key: m.capabilities.contains(&Capability::PerKeyRgb),
             no_effects: m.no_effects.clone(),
+            more_effects: m.more_effects.clone(),
         }
     }
 
-    /// Whether effect mode `mode` may be sent.
+    /// Whether the app may offer effect mode `mode`: what [`Self::has`] says
+    /// of the family's own, and of the extra ones only those its maker lists.
+    pub fn offers(&self, mode: u8) -> bool {
+        self.has(mode) && (is_valid_mode(mode) || self.more_effects.contains(&mode))
+    }
+
+    /// Whether effect mode `mode` may be sent. An extra one a backup holds
+    /// goes back whatever the maker lists: the keyboard had it.
     pub fn has(&self, mode: u8) -> bool {
         !self.no_effects.contains(&mode) && (self.per_key || !PER_KEY_MODES.contains(&mode))
     }

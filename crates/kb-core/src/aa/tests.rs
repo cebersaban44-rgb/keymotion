@@ -3020,6 +3020,80 @@ fn a_keyboard_without_the_sixth_level_gets_the_fifth_from_then_on() {
     assert_eq!((effect_writes(&sim), k.sixth().refused), (1, false));
 }
 
+/// A light key pressed, or the maker's program saving, between the write and
+/// its read-back: the fifth goes, and the next save tries the sixth again.
+#[test]
+fn only_a_level_that_came_back_otherwise_counts_as_refused() {
+    let id = "board-ajazz-keyboard-aa-8047";
+    let usb = UsbIdentity { pid: 0x8047, release: 0x0100, ..Sim::usb() };
+    let full = EffectSettings { brightness: 5, speed: 2, ..red_breath() };
+    let now = effect_of_1_4_2(&full);
+    let with = |at: usize, byte: u8| {
+        let mut e = now;
+        e[at] = byte;
+        e
+    };
+    // Another effect, another direction, another speed (not the sixth here).
+    for other in [with(0, 2), with(11, now[11] ^ 1), with(10, 4)] {
+        let sim = Sim::listed(id, usb);
+        sim.state().faults.effect_meanwhile = Some(other);
+        let mut k = listed(&sim, id, usb);
+        k.read_all().unwrap();
+        k.apply_effect(&full).unwrap();
+        let held = sim.state().effect;
+        assert_eq!((held[0], held[9]), (full.mode, 5), "{other:?}");
+        assert!(k.is_sane() && !k.sixth().refused && k.below_top(), "{other:?}");
+        k.apply_effect(&full).unwrap();
+        assert_eq!((effect_writes(&sim), sim.state().effect[9]), (3, 6), "{other:?}");
+    }
+}
+
+/// A sixth level answered with other data, or not at all: the keyboard is
+/// read again and gets the fifth. The error says nothing for good.
+#[test]
+fn a_sixth_level_that_ends_in_an_error_is_followed_by_the_fifth() {
+    let id = "board-ajazz-keyboard-aa-8047";
+    let usb = UsbIdentity { pid: 0x8047, release: 0x0100, ..Sim::usb() };
+    let full = EffectSettings { brightness: 5, speed: 5, ..red_breath() };
+    for (fault, tries) in [(SixthLevel::Answered(5), 1), (SixthLevel::Silent, ATTEMPTS)] {
+        let sim = Sim::listed(id, usb);
+        sim.state().faults.sixth = Some(fault);
+        let mut k = listed(&sim, id, usb);
+        k.read_all().unwrap();
+        k.apply_effect(&full).unwrap_or_else(|e| panic!("{fault:?}: {e}"));
+        assert_eq!(sim.state().effect[9..=10], [5, 5], "{fault:?}");
+        assert_eq!(effect_writes(&sim), tries + 1, "{fault:?}");
+        assert!(k.is_sane() && !k.sixth().refused && !k.below_top(), "{fault:?}");
+        let held = k.current_effect().unwrap();
+        assert_eq!((held.settings(), held.color_known), (full, true), "{fault:?}");
+        // Not again on this connection, once more on the next.
+        k.apply_effect(&full).unwrap();
+        assert_eq!(effect_writes(&sim), tries + 2, "{fault:?}");
+        let known = k.sixth();
+        sim.state().faults.sixth = None;
+        let mut k = listed(&sim, id, usb);
+        k.set_sixth(known);
+        k.read_all().unwrap();
+        k.apply_effect(&full).unwrap();
+        assert_eq!(sim.state().effect[9..=10], [6, 6], "{fault:?}");
+    }
+
+    // One lost answer to the read-back is asked for again: no fifth goes.
+    // None at all from then on: an error as before, and nothing more sent.
+    let sim = Sim::listed(id, usb);
+    let mut k = listed(&sim, id, usb);
+    k.read_all().unwrap();
+    let n = sim.state().packets.len();
+    sim.state().faults.drop_reply = Some(n + 2);
+    k.apply_effect(&full).unwrap();
+    assert_eq!((effect_writes(&sim), sim.state().effect[9]), (1, 6));
+    let n = sim.state().packets.len();
+    sim.state().faults.mute_from = Some(n + 2);
+    assert!(matches!(k.apply_effect(&full), Err(AaError::Timeout { cmd: cmd::EFFECT })));
+    assert_eq!(effect_writes(&sim), 2);
+    assert!(!k.is_sane() && !k.sixth().refused);
+}
+
 /// Somebody whose light is at the 5 of 1.4.2 can save it again: nothing else
 /// about it has changed.
 #[test]
@@ -3228,8 +3302,48 @@ fn an_effect_only_the_keyboard_offers_does_not_close_it_and_comes_back() {
     let r = k.restore(&backup, None).unwrap();
     assert!(r.written.contains(&"effect"), "{:?}", r.written);
     assert_eq!(sim.state().effect[0], 24);
-    // The app itself never asks for one.
-    assert!(matches!(k.apply_effect(&EffectSettings { mode: 24, ..red_breath() }), Err(AaError::Invalid(_))));
+    // Its maker lists none for it: the app doesn't ask for one.
+    let n = writes(&sim);
+    assert!(matches!(k.apply_effect(&EffectSettings { mode: 24, ..red_breath() }), Err(AaError::Unsupported(_))));
+    assert_eq!(writes(&sim), n);
+}
+
+#[test]
+fn a_maker_s_extra_effects_go_to_the_keyboards_it_lists_them_for() {
+    // An AJAZZ SK98 has its own eight; three others the 23 to 25 of most.
+    let other = |p: fn(&Model) -> bool| {
+        let all = kb_devices::catalogue().unwrap();
+        all.iter().find(|m| p(m) && m.modes[0].more_effects == [23, 24, 25]).unwrap()
+    };
+    let plain = other(|m| !m.magnetic && m.modes[0].level_max.is_none());
+    let six = other(|m| m.modes[0].level_max == Some(6));
+    for (id, mine, not_mine) in
+        [("board-ajazz-sk98-aa", 26..=33, 23), (plain.id.as_str(), 23..=25, 26), (six.id.as_str(), 23..=25, 33)]
+    {
+        let mode = &Sim::listed_model(id).modes[0];
+        let usb = UsbIdentity { vid: mode.vid, pid: mode.pid, release: 0x0100 };
+        let sim = Sim::listed(id, usb);
+        let mut k = listed(&sim, id, usb);
+        k.read_all().unwrap();
+        assert!(k.is_sane(), "{id}: {:?}", k.sanity_reasons());
+        let top = mode.level_max.unwrap_or(5);
+        for m in mine {
+            let e = EffectSettings { mode: m, brightness: 5, speed: 4, direction: 1, ..red_breath() };
+            k.apply_effect(&e).unwrap();
+            let held = sim.state().effect;
+            assert_eq!((held[0], held[9], held[10], held[11]), (m, top, 4, 1), "{id}");
+            // Saved here, it is in the next backup and comes back.
+            let backup = k.snapshot().unwrap().clone();
+            k.apply_effect(&EffectSettings { mode: 2, ..e }).unwrap();
+            k.restore(&backup, None).unwrap();
+            assert_eq!(sim.state().effect, held, "{id}");
+        }
+        let n = writes(&sim);
+        for m in [not_mine, 22, 34, 254] {
+            assert!(k.apply_effect(&EffectSettings { mode: m, ..red_breath() }).is_err(), "{id} {m}");
+        }
+        assert_eq!(writes(&sim), n, "{id}: nothing sent");
+    }
 }
 
 // ------------------------------------------------------------------ options
