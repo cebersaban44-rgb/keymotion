@@ -345,7 +345,11 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
                 {t(painted ? "kg.paint.painted" : "kg.notNow")}
               </Hint>
             )}
-            {error != null && <ErrorText className="mt-2.5 text-[13px] text-danger" error={inlineError(error, t)} />}
+            {error != null && (
+              <div className="mt-2.5 text-[13px]">
+                <ErrorText className="text-danger" error={inlineError(error, t)} />
+              </div>
+            )}
           </>
         )}
       </div>

@@ -2650,7 +2650,7 @@ export const en = {
   "kg.stop.wrong-switch": "The keyboard answered as if it weren't on its cable. Set the connection switch on the keyboard to USB, then unplug the cable and plug it in again.",
   "kg.stop.keyboard-reset": "The keyboard went back to its factory settings meanwhile. Nothing more will be sent.",
   "kg.stop.settings-changed": "The keyboard's settings were changed from somewhere else in the middle of the step (the profile was switched, or another program wrote to it). We stopped so as not to overwrite them.",
-  "kg.stop.magnetic-changed": "We saw a difference in the key press settings. We don't go on without knowing why: Keymotion won't write anything to this keyboard any more. Please send the details so that we can find the cause.",
+  "kg.stop.magnetic-changed": "We saw a difference in the key press settings. We don't go on without knowing why: Keymotion won't write anything to this keyboard any more. Send us the keyboard's details so that we can find the cause.",
   "kg.stop.now": "What you can do now",
   "kg.stop.light": "If the light looks odd, choose yours with Fn + \\.",
   "kg.stop.key": "If PgDn does something else, unplug the cable and plug it in again; Keymotion gives it back when it connects.",

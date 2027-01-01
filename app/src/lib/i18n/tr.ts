@@ -2640,7 +2640,7 @@ export const tr: Messages = {
   "kg.stop.wrong-switch": "Klavye kabloyla bağlı değil gibi cevap verdi. Klavyedeki bağlantı anahtarını USB'ye alın, sonra kabloyu çıkarıp takın.",
   "kg.stop.keyboard-reset": "Klavye bu sırada fabrika ayarına döndü. Başka hiçbir şey gönderilmeyecek.",
   "kg.stop.settings-changed": "Adımın ortasında klavyenin ayarları başka bir yerden değişti (profil değişti ya da başka bir program yazdı). Üzerine yazmamak için durduk.",
-  "kg.stop.magnetic-changed": "Tuşların basma ayarında bir fark gördük. Nedenini bilmeden sürdürmüyoruz: Keymotion bu klavyeye artık hiçbir şey yazmayacak. Nedenini bulmamız için lütfen bilgileri gönderin.",
+  "kg.stop.magnetic-changed": "Tuşların basma ayarında bir fark gördük. Nedenini bilmeden sürdürmüyoruz: Keymotion bu klavyeye artık hiçbir şey yazmayacak. Nedenini bulmamız için klavye bilgilerini gönderin.",
   "kg.stop.now": "Şimdi ne yapabilirsiniz",
   "kg.stop.light": "Işık garip kaldıysa Fn + \\ ile kendinizinkini seçin.",
   "kg.stop.key": "PgDn başka bir iş yapıyorsa kabloyu çıkarıp takın; Keymotion bağlanınca onu geri verir.",

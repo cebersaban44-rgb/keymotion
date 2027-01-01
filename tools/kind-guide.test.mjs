@@ -1,0 +1,210 @@
+// The test guide for the kinds of keyboard nobody of the project has: its
+// steps, buttons and progress (app/src/lib/kindGuideRules.ts). What its owner
+// sees is in tools/e2e/kind-guide.mjs.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import {
+  KIND_TEXT_MAX,
+  KIND_WAYS,
+  STOPS_MAX,
+  afterCable,
+  allPressed,
+  buttonsOf,
+  canGoOn,
+  countOf,
+  followKind,
+  freshKind,
+  halfway,
+  isWay,
+  kindInvites,
+  kindMarked,
+  kindState,
+  kindText,
+  mannerOf,
+  opensAt,
+  paintedBefore,
+  parseKinds,
+  questionsOf,
+  screenAfter,
+  screenBefore,
+  screensOf,
+  undoOf,
+  withKindStop,
+} from "../app/src/lib/kindGuideRules.ts";
+
+const facts = JSON.parse(readFileSync(new URL("../app/src/bindings/family-facts.json", import.meta.url), "utf8"));
+const board = (family, features, more = {}) => ({
+  modelName: "AK820",
+  firmware: "1.00",
+  oneColor: false,
+  features,
+  facts: { liveLights: family !== "sparklink", ...facts[family] },
+  ...more,
+});
+const LIT = ["lighting", "per-key-rgb", "keymap"];
+const KINDS = {
+  colors: board("shinetek-ff02", [...LIT, "battery"]),
+  reads: board("sparklink", [...LIT, "macros"]),
+  oneColor: board("shinetek-ff01", ["lighting"], { oneColor: true }),
+};
+const NOTHING = { pressed: 0, light: null, replugged: false };
+const LIGHT = { effect: { mode: 201, color: "#ff0000", rainbow: false, brightness: 5, speed: 3, direction: 0 }, exact: true, change: "same" };
+
+test("the families it is for, and no other", () => {
+  const acts = Object.keys(facts).filter((f) => facts[f].guideActs);
+  assert.deepEqual(acts.sort(), ["shinetek-ff01", "shinetek-ff02", "sparklink"]);
+  for (const f of Object.keys(facts)) assert.equal(facts[f].makersPage !== null, facts[f].guideActs, f);
+});
+
+test("each kind has its steps, in the order the owner approved", () => {
+  const steps = (k) => freshKind(KINDS[k]).steps.join(" ");
+  assert.equal(steps("colors"), "ask light effect cable live perKey keymap");
+  assert.equal(steps("reads"), "ask backup effect cable keymap macros perKey");
+  assert.equal(steps("oneColor"), "light effect cable");
+  for (const [k, kb] of Object.entries(KINDS)) assert.equal(mannerOf(kb), k);
+  // A feature the keyboard doesn't offer isn't tried.
+  assert.equal(freshKind(board("shinetek-ff02", ["keymap"])).steps.join(" "), "ask light cable keymap");
+  assert.deepEqual(questionsOf(freshKind(KINDS.colors).steps), ["painted", "keys", "broken"]);
+  assert.deepEqual(questionsOf(freshKind(KINDS.oneColor).steps), ["broken"]);
+});
+
+test("nothing is asked for before the risk is accepted and the questions answered", () => {
+  for (const kb of Object.values(KINDS)) {
+    let p = freshKind(kb);
+    assert.equal(p.at, "read");
+    assert.equal(canGoOn(p, NOTHING, false), false);
+    p = { ...p, accepted: true };
+    assert.equal(canGoOn(p, NOTHING, false), false, "the questions");
+    for (const q of questionsOf(p.steps)) p = { ...p, questions: { ...p.questions, [q]: "unknown" } };
+    assert.equal(canGoOn(p, NOTHING, false), true);
+    assert.equal(canGoOn({ ...p, accepted: false }, NOTHING, false), false, "the box");
+    // Not even a locked page leads past it.
+    assert.equal(opensAt({ ...p, accepted: false, at: "effect", cable: "same" }, "keymap"), "read");
+  }
+});
+
+test("what a step changes, its last button puts back", () => {
+  const backs = { "light-back": "light", "key-back": "key", "macro-back": "macro", "paint-back": "light" };
+  const changes = { "light-dimmer": "light", "light-steady": "light", "light-other": "light", "paint-esc": "light", "key-change": "key", "macro-put": "macro" };
+  for (const kb of Object.values(KINDS)) {
+    const p = freshKind(kb);
+    for (const step of p.steps) {
+      const buttons = buttonsOf(step, p.manner);
+      if (!isWay(step)) {
+        assert.ok(buttons.flat().every((a) => !changes[a]), `${step} writes`);
+        continue;
+      }
+      const left = new Set();
+      for (const a of buttons.flat()) {
+        if (changes[a]) left.add(changes[a]);
+        if (backs[a]) left.delete(backs[a]);
+      }
+      assert.equal(left.size, 0, `${p.manner} ${step}`);
+      // The live lights end by themselves (guide.rs); macros go with their key.
+      const undo = undoOf(step, p.manner);
+      assert.ok(undo === null ? step === "macros" : backs[undo], step);
+      // Halfway: between the first button and the last.
+      const at = { ...p, accepted: true, at: step };
+      for (let n = 0; n <= buttons.length; n++) {
+        assert.equal(halfway(at, n), n > 0 && n < buttons.length, `${step} ${n}`);
+        assert.equal(allPressed(at, step, n), n === buttons.length);
+      }
+    }
+  }
+  // The first thing ever written is the smallest: what it has already, or one
+  // level less. One colour: a steady light first.
+  assert.deepEqual(buttonsOf("effect", "colors")[0], ["light-dimmer"]);
+  assert.deepEqual(buttonsOf("effect", "reads")[0], ["light-same", "light-dimmer"]);
+  assert.deepEqual(buttonsOf("effect", "reads").at(-1), ["light-back", "compare"]);
+  assert.deepEqual(afterCable("reads"), ["ask", "after-replug"]);
+  assert.deepEqual(afterCable("colors"), ["ask"]);
+});
+
+test("the guide goes on after any answer, and only after one", () => {
+  for (const kb of Object.values(KINDS)) {
+    let p = { ...freshKind(kb), accepted: true };
+    const shown = { ...NOTHING };
+    const seen = [p.at];
+    for (let i = 0; i < 20 && p.at !== "done"; i++) {
+      p = { ...p, at: screenAfter(p) };
+      seen.push(p.at);
+      if (!isWay(p.at)) continue;
+      assert.equal(canGoOn(p, { ...shown, pressed: 9 }, true), false, `${p.at} without an answer`);
+      for (const r of ["worked", "failed", "skipped"]) assert.equal(canGoOn({ ...p, results: { [p.at]: r } }, shown, true), true, `${p.at} ${r}`);
+    }
+    assert.deepEqual(seen, screensOf(p));
+    assert.equal(screenBefore({ ...p, at: "read" }), "read");
+    assert.deepEqual(countOf({ ...p, at: "read" }), { n: 1, count: p.steps.length + 1 });
+  }
+  const p = { ...freshKind(KINDS.reads), accepted: true };
+  assert.equal(canGoOn({ ...p, at: "ask" }, NOTHING, false), false);
+  assert.equal(canGoOn({ ...p, at: "ask" }, NOTHING, true), true);
+  assert.equal(canGoOn({ ...p, at: "backup" }, { ...NOTHING, pressed: 1 }, true), false);
+  assert.equal(canGoOn({ ...p, at: "backup", drawing: "yes" }, NOTHING, true), true);
+  assert.equal(canGoOn({ ...p, at: "backup", drawing: "no" }, { ...NOTHING, pressed: 1 }, true), false, "another keyboard's drawing");
+  assert.equal(canGoOn({ ...p, at: "cable" }, { ...NOTHING, replugged: true }, true), false);
+  assert.equal(canGoOn({ ...p, at: "cable", cable: "stayed" }, NOTHING, true), true);
+  const light = { ...freshKind(KINDS.colors), accepted: true, at: "light" };
+  assert.equal(canGoOn(light, NOTHING, true), false, "no light to go back to");
+  assert.equal(canGoOn(light, { ...NOTHING, light: LIGHT }, true), true);
+});
+
+test("a stop is kept for the report, and one for good closes the guide", () => {
+  let p = { ...freshKind(KINDS.reads), accepted: true, at: "effect" };
+  p = withKindStop(p, { state: "stopped", why: "wrong-answer", locked: "untilReplug", reports: ["0503"] });
+  assert.deepEqual(p.stops, [{ step: "effect", why: "wrong-answer", reports: ["0503"] }]);
+  assert.equal(p.closed, undefined);
+  assert.equal(kindState(p), "partial");
+  for (let i = 0; i < 9; i++) p = withKindStop(p, { state: "stopped", why: "no-answer", locked: "untilReplug" });
+  assert.equal(p.stops.length, STOPS_MAX);
+  p = withKindStop(p, { state: "stopped", why: "magnetic-changed", locked: "forGood" });
+  assert.equal(p.closed, "magnetic-changed");
+  assert.equal(kindState(p), "closed");
+  assert.equal(kindInvites(p), false);
+});
+
+test("the card and its mark", () => {
+  const p = freshKind(KINDS.colors);
+  assert.deepEqual([kindInvites(p), kindMarked(p), kindState(p)], [true, false, "new"]);
+  const away = { ...p, later: true };
+  assert.deepEqual([kindInvites(away), kindMarked(away)], [false, true]);
+  const begun = { ...away, accepted: true };
+  assert.deepEqual([kindInvites(begun), kindMarked(begun), kindState(begun)], [false, false, "partial"]);
+  const all = { ...begun, results: Object.fromEntries(p.steps.filter(isWay).map((s) => [s, "skipped"])) };
+  assert.equal(kindState(all), "done");
+  // A locked page opens the guide at its own step once the first ones, which
+  // the others build on, are behind.
+  assert.equal(opensAt({ ...begun, at: "effect" }, "keymap"), "effect");
+  assert.equal(opensAt({ ...begun, at: "live", cable: "same" }, "keymap"), "keymap");
+  assert.equal(opensAt({ ...begun, at: "live", cable: "same" }, "macros"), "live", "not a step of this keyboard");
+});
+
+test("the progress is read back as it was kept, and what is damaged is left out", () => {
+  const p = withKindStop(
+    { ...freshKind(KINDS.reads), accepted: true, at: "keymap", questions: { painted: "no", keys: "yes", broken: "unknown" }, results: { effect: "worked" }, cable: "same", drawing: "yes" },
+    { state: "stopped", why: "no-answer", locked: "untilReplug" },
+  );
+  assert.deepEqual(parseKinds(JSON.parse(JSON.stringify({ "a@1": p }))), { "a@1": p });
+  for (const bad of [null, 3, "x", [], { a: null }, { a: { model: 1 } }, { a: { model: "x", steps: ["effect"], manner: "?" } }]) assert.deepEqual(parseKinds(bad), {});
+  const odd = parseKinds({ a: { ...p, at: "screen", results: { effect: "?", clock: "worked" }, questions: 7, stops: [{ step: "x" }, 4], cable: "?" } }).a;
+  assert.deepEqual([odd.at, odd.results, odd.questions, odd.stops, odd.cable], ["read", {}, {}, [], undefined]);
+  // Never past the risk it wasn't accepted.
+  assert.equal(parseKinds({ a: { ...p, accepted: false } }).a.at, "read");
+  // A newer Keymotion with other steps for it.
+  const less = followKind(p, board("sparklink", ["lighting"]));
+  assert.deepEqual([less.steps.join(" "), less.at], ["ask backup effect cable", "read"]);
+  assert.equal(followKind(p, KINDS.reads), p);
+});
+
+test("the text its owner may send", () => {
+  let p = { ...freshKind(KINDS.reads), accepted: true, questions: { painted: "no", keys: "no", broken: "no" }, results: { effect: "worked", keymap: "failed" }, cable: "other", drawing: "yes" };
+  p = withKindStop({ ...p, at: "macros" }, { state: "stopped", why: "wrong-answer", locked: "untilReplug", reports: ["0701AB"] });
+  const text = kindText(p, ["effect"], "App version: 1.4.3\n");
+  for (const line of ["AK820, firmware 1.00", "Open on this computer: effect.", "Lighting effects: worked.", "Key mapping: failed.", "Macros: not answered.", "Cable: another light", "Stopped at macros: wrong-answer.", "  0701AB", "App version: 1.4.3"])
+    assert.ok(text.includes(line), line);
+  assert.ok(kindText(p, [], "x".repeat(20_000)).length <= KIND_TEXT_MAX + 40);
+  assert.equal(paintedBefore(p), false);
+  assert.equal(paintedBefore({ ...p, questions: { painted: "unknown" } }), true);
+  assert.ok(KIND_WAYS.every((w) => !kindText(freshKind(KINDS.colors), [], "").includes("undefined")) );
+});
