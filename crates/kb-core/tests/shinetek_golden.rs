@@ -12,9 +12,6 @@
 //! * **Painting the AK820 MAX:** the Windows program's sequence is sent, not
 //!   the page's, which leaves out the first packet and was never seen at
 //!   work.
-//! * **Effect 10 of the AK108 V2:** the list has it in one colour only. The
-//!   page shows eight two-colour fades for it and sends their number like
-//!   any colour's, so 175 more packets pass.
 //! * **Colours** stop at 254, and LEDs a board doesn't have stay black.
 //! * **Silences** may be longer than the maker's, never shorter.
 //! * **Light off, macros, shortcuts, the Fn layer** and the Windows
@@ -165,16 +162,14 @@ fn every_light_of_the_makers_tools_comes_out_byte_for_byte() {
     let (other_speed, golden) = compare_sets(&file, None);
     assert_eq!(other_speed, 40, "the steady light: 5 brightnesses, 8 colours");
 
-    // The guard takes the AK820 MAX's two sets and nothing else.
+    // The guard takes the AK820 MAX's two sets and nothing else, and the
+    // AK108 V2's one.
     let max = all_that_pass(Board::Ak820Max);
     assert_eq!(Some(max.len() as u64), file["both_a036"]["in either"].as_u64());
     assert!(max.is_subset(&golden));
-    // On the AK108 V2, effect 10's seven other fades besides.
     let v2 = all_that_pass(Board::Ak108V2);
-    let more: Vec<_> = v2.difference(&golden).collect();
-    assert_eq!(more.len(), 175);
-    assert!(more.iter().all(|w| w[EFFECT_AT] == 9 && w[EFFECT_AT + 4] < 7), "effect 10 in colours 0–6 only");
-    assert_eq!(v2.len(), 3315 + 175);
+    assert_eq!(v2.len(), 3490);
+    assert!(v2.is_subset(&golden));
 }
 
 #[test]
