@@ -10,6 +10,8 @@ use kb_core::shinetek::sim::Sim;
 use kb_core::shinetek::Light;
 use kb_protocol::shinetek::cmd;
 
+mod spark;
+
 fn actor_with(board: SimBoard, dir: &TempDir) -> Actor {
     crate::trial::NO_PROOFS.set(true);
     let keymaps = settings::load_keymaps(&dir.0);

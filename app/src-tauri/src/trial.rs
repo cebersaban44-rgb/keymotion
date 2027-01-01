@@ -601,6 +601,17 @@ fn open_steps(
         open.extend(t.unlocked.iter().copied());
     }
     open.retain(|&step| offered(model, mode, step));
+    // Where the guide does each step itself it has none for a backup: what a
+    // restore writes is what those steps wrote, each put back from the backup.
+    let facts = model.protocol_of(mode).facts();
+    if facts.backups && !facts.results_carry {
+        let asked = |s: &&UnlockStep| **s != UnlockStep::Restore && !OWN.contains(*s) && offered(model, mode, **s);
+        if UnlockStep::ALL.iter().filter(asked).all(|s| open.contains(s)) {
+            open.insert(UnlockStep::Restore);
+        } else {
+            open.remove(&UnlockStep::Restore);
+        }
+    }
     open
 }
 
@@ -689,6 +700,14 @@ mod tests {
         let ak820 = model("ajazz-ak820");
         let open = open_steps(Standing::Untested, ak820, &ak820.modes[0], None, Some(&all));
         assert_eq!(open.into_iter().collect::<Vec<_>>(), [UnlockStep::Effect]);
+        // A backup goes back where every other way worked.
+        let v2 = model("ajazz-ak820-v2");
+        let ways = [UnlockStep::Effect, UnlockStep::Keymap, UnlockStep::Macros];
+        for n in 0..=3 {
+            let kept = KeyboardTrial { unlocked: ways[..n].iter().copied().collect(), ..KeyboardTrial::default() };
+            let open = open_steps(Standing::Untested, v2, &v2.modes[0], None, Some(&kept));
+            assert_eq!((open.len(), open.contains(&UnlockStep::Restore)), (if n == 3 { 4 } else { n }, n == 3));
+        }
     }
 
     #[test]

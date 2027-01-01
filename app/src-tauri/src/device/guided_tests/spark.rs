@@ -1,0 +1,213 @@
+//! The same for SparkLink's keyboards, which tell everything they hold.
+
+use super::*;
+use kb_core::spark::sim::Sim;
+use kb_core::spark::SparkSnapshot;
+
+fn actor(name: &str, dir: &TempDir) -> (Actor, Sim) {
+    let board = SimBoard::new(name, "").unwrap();
+    let Some(Kind::Spark(sim, _)) = board.kind() else { panic!("{name} is not one of them") };
+    let sim = sim.clone();
+    (actor_with(board, dir), sim)
+}
+
+/// Everything on the profile that is on, read by somebody else.
+fn held(sim: &Sim) -> SparkSnapshot {
+    sim.open().unwrap().read_all().unwrap()
+}
+
+fn asked(sim: &Sim) -> usize {
+    sim.state().requests.len()
+}
+
+fn writes(sim: &Sim) -> usize {
+    sim.state().requests.iter().filter(|r| matches!(r[..2], [5, 2 | 4] | [3, 4] | [7, 2 | 4])).count()
+}
+
+/// Guided up to the first step that changes something.
+fn backed_up(dir: &TempDir) -> (Actor, Sim) {
+    let (mut a, sim) = actor("sparklink-ak820v2", dir);
+    for action in [GuideAction::Ask, GuideAction::Backup] {
+        assert_eq!(step(&mut a, action).state, GuideState::Done);
+    }
+    (a, sim)
+}
+
+/// Not even a question goes to it before its owner starts the guide, and it
+/// reads everything when it is opened: so nothing opens it.
+#[test]
+fn until_the_guide_nothing_is_asked_at_all() {
+    for name in ["sparklink-ak820v2", "sparklink-ak980max"] {
+        let dir = TempDir::new("guided-spark-silent");
+        let (mut a, sim) = actor(name, &dir);
+        a.handle(Request::Refresh);
+        a.mirror = Some(MirrorExpect::default());
+        a.handle(lit(LightLayer::Music));
+        for _ in 0..5 {
+            a.send_live();
+            a.send_mirror();
+            look(&mut a);
+        }
+        plug(&mut a, false);
+        plug(&mut a, true);
+        assert!(save(&mut a, 65).unwrap_err().starts_with("not tried on this keyboard yet"));
+        for &step in UnlockStep::ALL {
+            show_step(&mut a, Some(step));
+            look(&mut a);
+            assert!(save(&mut a, 65).is_err());
+        }
+        assert_eq!(asked(&sim), 0, "{name}");
+        let k = info(&a);
+        assert!(k.trial.is_some_and(|t| t.open.is_empty()) && k.own_effects.is_none(), "{name}");
+        assert!(k.magnetic && k.geometry.is_none() && !k.facts.live_lights, "{name}");
+        assert!(!a.facts().unwrap().writable);
+    }
+}
+
+#[test]
+fn the_guide_goes_through_its_steps_and_the_pages_open() {
+    let dir = TempDir::new("guided-spark-steps");
+    let (mut a, sim) = actor("sparklink-ak820v2", &dir);
+    let before = held(&sim);
+    for action in [GuideAction::Backup, GuideAction::LightSame, GuideAction::KeyChange, GuideAction::MacroPut] {
+        assert_eq!(step(&mut a, action).state, GuideState::NotNow, "first it has to say what it is");
+    }
+    let said = step(&mut a, GuideAction::Ask);
+    assert_eq!((said.state, said.unread), (GuideState::Done, Some(Vec::new())));
+    let old = said.light.unwrap();
+    assert!(old.exact && old.effect.mode == 67);
+    let backup = step(&mut a, GuideAction::Backup);
+    assert!(backup.backup.is_some() && backup.drawing.is_some_and(|d| d.keys.len() == 82));
+    assert_eq!(writes(&sim), 0);
+    // It has told where its keys are, and its effects.
+    look(&mut a);
+    let k = info(&a);
+    assert_eq!((k.key_count, k.geometry.unwrap().keys.len(), k.own_effects.unwrap().len()), (82, 82, 21));
+
+    assert_eq!(step(&mut a, GuideAction::LightSame).light.unwrap(), old);
+    assert_eq!(step(&mut a, GuideAction::LightDimmer).light.unwrap().change, LightChange::Dimmer);
+    assert_eq!(step(&mut a, GuideAction::LightOther).light.unwrap().effect.mode, 68);
+    assert_eq!(step(&mut a, GuideAction::LightBack).light.unwrap(), old);
+    assert_eq!(step(&mut a, GuideAction::Compare).state, GuideState::Done);
+    // The cable out and in: nobody asks it anything before the guide does.
+    show_step(&mut a, None);
+    plug(&mut a, false);
+    let sent = asked(&sim);
+    plug(&mut a, true);
+    assert_eq!(asked(&sim), sent);
+    assert_eq!(step(&mut a, GuideAction::Ask).state, GuideState::Done);
+    assert_eq!(step(&mut a, GuideAction::AfterReplug).light.unwrap(), old);
+    for action in [GuideAction::KeyChange, GuideAction::KeyBack, GuideAction::MacroPut, GuideAction::MacroBack] {
+        let name = action.name();
+        assert_eq!(step(&mut a, action).state, GuideState::Done, "{name}");
+    }
+    for action in [GuideAction::PaintEsc, GuideAction::LiveShow, GuideAction::LightSteady] {
+        let sent = writes(&sim);
+        show_step(&mut a, action.step());
+        let key = a.trial_key().unwrap();
+        let (tx, rx) = mpsc::channel();
+        a.handle(Request::GuideStep { key, action, reply: tx });
+        a.run_guide();
+        assert!(!matches!(rx.try_recv(), Ok(Ok(GuideAnswer { state: GuideState::Done, .. }))));
+        assert_eq!(writes(&sim), sent);
+    }
+    assert_eq!(stop(&mut a).state, GuideState::Done);
+    assert_eq!(held(&sim), before);
+
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Keymap]);
+    let open = |a: &Actor| info(a).trial.unwrap().open;
+    look(&mut a);
+    assert!(!open(&a).contains(&UnlockStep::Restore));
+    worked(&mut a, &[UnlockStep::Macros]);
+    look(&mut a);
+    assert!(open(&a).contains(&UnlockStep::Restore), "each step was one, in small");
+    // Nothing goes on its own now either.
+    let sent = asked(&sim);
+    for _ in 0..3 {
+        look(&mut a);
+        a.send_mirror();
+    }
+    assert_eq!(asked(&sim), sent);
+    save(&mut a, 70).unwrap();
+    assert_eq!(sim.state().profile().areas[0].base[1], 6);
+    assert!(save(&mut a, 5).is_err(), "another family's number");
+}
+
+/// As for the others: as soon as no step shows, what it changed is put back,
+/// also after the app went down or the cable came out.
+#[test]
+fn a_guide_that_is_gone_leaves_nothing_behind() {
+    for end in ["closed", "down", "cable"] {
+        let dir = TempDir::new("guided-spark-gone");
+        let (mut a, sim) = backed_up(&dir);
+        let before = held(&sim);
+        for action in [GuideAction::LightOther, GuideAction::KeyChange, GuideAction::MacroPut] {
+            assert_eq!(step(&mut a, action).state, GuideState::Done);
+        }
+        assert_ne!(held(&sim), before);
+        match end {
+            "closed" => {
+                show_step(&mut a, None);
+                look(&mut a);
+            }
+            "down" => a = started_again(a, &dir),
+            _ => {
+                show_step(&mut a, None);
+                plug(&mut a, false);
+                plug(&mut a, true);
+            }
+        }
+        assert_eq!(held(&sim), before, "{end}");
+        let sent = writes(&sim);
+        look(&mut a);
+        assert_eq!(writes(&sim), sent, "{end}: and no more than that");
+    }
+}
+
+#[test]
+fn a_changed_magnetic_setting_closes_it_for_good() {
+    let dir = TempDir::new("guided-spark-magnetic");
+    let (mut a, sim) = backed_up(&dir);
+    sim.state().faults.touched = Some(30);
+    let answer = step(&mut a, GuideAction::LightOther);
+    assert_eq!((answer.state, answer.why), (GuideState::Stopped, Some(StopReason::MagneticChanged)));
+    assert_eq!(answer.locked, Some(crate::guide::GuideLock::ForGood));
+    sim.state().faults.touched = None;
+    // The pages say why, and not that the cable would help.
+    let why = save(&mut a, 70).unwrap_err();
+    assert!(why.contains("magnetic settings"), "{why}");
+    let sent = writes(&sim);
+    assert_eq!(stop(&mut a).state, GuideState::Stopped);
+    show_step(&mut a, None);
+    look(&mut a);
+    plug(&mut a, false);
+    plug(&mut a, true);
+    for action in [GuideAction::Ask, GuideAction::LightBack] {
+        assert_ne!(step(&mut a, action).state, GuideState::Done);
+    }
+    let mut a = started_again(a, &dir);
+    assert_eq!(step(&mut a, GuideAction::Ask).why, Some(StopReason::MagneticChanged));
+    assert_eq!(writes(&sim), sent);
+}
+
+#[test]
+fn what_is_put_back_waits_for_what_a_save_waits_for() {
+    for (name, block) in BLOCKS {
+        let dir = TempDir::new("guided-spark-blocked");
+        let (mut a, sim) = backed_up(&dir);
+        let before = held(&sim);
+        step(&mut a, GuideAction::LightOther);
+        block(&mut a);
+        let sent = writes(&sim);
+        let key = a.trial_key().unwrap();
+        assert!(call(&mut a, |reply| Request::GuideStop { key, reply }).is_err(), "{name}");
+        show_step(&mut a, None);
+        assert!(a.driver_due().is_some(), "{name}");
+        a.run_driver_due();
+        assert_eq!(writes(&sim), sent, "{name}");
+        unblock(&mut a);
+        a.run_driver_due();
+        assert_eq!(held(&sim), before, "{name}");
+        assert!(a.driver_due().is_none(), "{name}");
+    }
+}
