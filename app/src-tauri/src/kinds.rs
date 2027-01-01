@@ -9,22 +9,18 @@
 //! number (`kb_core::spark` blanks it where a report comes in), a profile's
 //! name, a macro or what its owner set on a key: those are not asked for.
 
-use kb_core::shinetek::{Keyboard, Link, Status};
+use kb_core::shinetek::{Keyboard, Status};
 use kb_core::spark::{Spark, SparkError};
 
 /// Ask a Shinetek keyboard for its status (`0E`) and, when it answered as
 /// the keyboard it is listed as and on the cable, for the colours its keys
-/// show (`12`). One that gives no ids is not asked for more.
+/// show (`12`; [`Keyboard::colors`] refuses by itself otherwise).
 pub fn ask_shinetek(mut k: Keyboard) -> String {
     let mut text = match k.status() {
         Ok(s) => {
-            let colors = if s.ids.is_some() && s.link == Link::Cable {
-                match k.colors() {
-                    Ok(c) => format!("the colors of {} keys were read (12)", c.len()),
-                    Err(e) => format!("colors not read: {e}"),
-                }
-            } else {
-                "colors not asked for".into()
+            let colors = match k.colors() {
+                Ok(c) => format!("the colors of {} keys were read (12)", c.len()),
+                Err(e) => format!("colors not read: {e}"),
             };
             format!("{}; {colors}", status_words(&s))
         }
@@ -119,7 +115,7 @@ mod tests {
         // One whose status stops before its ids: the status alone.
         let old = Shinetek::ak820_max_old();
         let text = ask_shinetek(old.open());
-        assert!(text.contains("ids not told") && text.contains("colors not asked for"), "{text}");
+        assert!(text.contains("ids not told") && text.contains("colors not read: "), "{text}");
         assert!(old.state().packets.iter().all(|p| p[5] == 0x0E));
         // One that answers as another keyboard, and one that doesn't answer.
         for faults in [
@@ -141,8 +137,8 @@ mod tests {
         assert_eq!(text.lines().filter(|l| l.starts_with("  0")).count(), 25, "{text}");
         let hex = |s: &str| -> String { s.bytes().map(|b| format!("{b:02X}")).collect() };
         // Neither the serial number nor a profile's name, as text or bytes.
-        for secret in ["SERIALNUMBER", "Oyun"] {
-            assert!(!text.contains(secret) && !text.contains(&hex(secret)), "{secret}: {text}");
+        for private in ["SERIALNUMBER", "Oyun"] {
+            assert!(!text.contains(private) && !text.contains(&hex(private)), "{text}");
         }
         for r in &sim.state().requests {
             let (group, command) = (r[0], r[1]);

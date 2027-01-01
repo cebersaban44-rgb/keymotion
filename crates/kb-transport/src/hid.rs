@@ -258,31 +258,24 @@ fn feature_allowed(usage_page: u16, refusal: &'static str) -> Result<()> {
     }
 }
 
-/// A report as the log may show it: all of it, except on Shinetek's command
-/// channel (`FF02`), where it says what became of each key and its colour.
-/// There only the frame and the command.
-fn shown(usage_page: u16, report: &[u8]) -> String {
-    match usage_page {
-        0xFF02 => hex(&report[..report.len().min(6)]),
-        _ => hex(report),
-    }
-}
-
 /// Whether this is [`AK820_VERSION`].
 fn is_ak820_version(i: &HidInterface, report_id: u8) -> bool {
     (i.vid, i.pid, i.usage_page, i.usage, report_id) == AK820_VERSION
 }
 
-/// A report as the log may show it: all of it, except on the channel whose
-/// reports carry the keyboard's serial number, the names its owner gave and
-/// what they typed into a macro. There only the first four bytes, which say
-/// what the report is about.
+/// A report as the log may show it: all of it, except on two channels, where
+/// only the first bytes are shown, which say what the report is about.
+/// SparkLink's carries the keyboard's serial number, the names its owner gave
+/// and what they typed into a macro; Shinetek's (`FF02`) what became of each
+/// key and its colour.
 fn shown(usage_page: u16, report: &[u8]) -> String {
-    if usage_page == PRIVATE_USAGE_PAGE {
-        hex(&report[..report.len().min(4)])
-    } else {
-        hex(report)
-    }
+    let head = match usage_page {
+        PRIVATE_USAGE_PAGE => 4,
+        // The frame and the command.
+        0xFF02 => 6,
+        _ => report.len(),
+    };
+    hex(&report[..report.len().min(head)])
 }
 
 /// Space-separated lowercase hex, for logs.

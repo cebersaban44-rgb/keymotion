@@ -37,6 +37,7 @@ import {
   failedSteps,
   formAnswer,
   guideIssue,
+  guideFollows,
   guideOffered,
   guideState,
   keyCame,
@@ -72,11 +73,11 @@ const ready = { aaOnCable: true, writable: true, laterNow: false, guideOpen: fal
 /** Every step answered with `result`. */
 const all = (result) => GUIDE_STEPS.reduce((p, s) => withResult(p, s, result), emptyProgress());
 
-test("the backup, then a step for each way of writing; ten screens with what will happen", () => {
-  assert.deepEqual(GUIDE_STEPS, ["prepare", "effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore"]);
+test("the backup, then a step for each way of writing; eleven screens with what will happen", () => {
+  assert.deepEqual(GUIDE_STEPS, ["prepare", "effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings"]);
   assert.deepEqual([...UNLOCK_STEPS], GUIDE_STEPS.slice(1), "every step after the backup opens one way of writing");
-  assert.equal(SUMMARY, 9);
-  assert.equal(SCREENS, 10, "what will happen, the backup and eight ways of writing");
+  assert.equal(SUMMARY, 10);
+  assert.equal(SCREENS, 11, "what will happen, the backup and nine ways of writing");
   assert.equal(screenNumber(INTRO), 1);
   assert.equal(screenNumber(GUIDE_STEPS.length - 1), SCREENS);
   assert.equal(GUIDE_GO.prepare, null);
@@ -557,7 +558,7 @@ test("steps opened before the keyboard was on the list count as answered in its 
 });
 
 test("a keyboard has the steps of what it offers", () => {
-  const all = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"];
+  const all = ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock", "battery"];
   assert.equal(stepsFor("ajazz-ak980-v2-pro", all, true), GUIDE_STEPS, "everything: every step, as before");
   const without = (...f) => all.filter((x) => !f.includes(x));
   assert.deepEqual(
@@ -567,7 +568,7 @@ test("a keyboard has the steps of what it offers", () => {
   );
   assert.deepEqual(
     stepsFor("board-x", without("screen", "clock"), true),
-    ["prepare", "effect", "live", "perKey", "keymap", "macros", "restore"],
+    ["prepare", "effect", "live", "perKey", "keymap", "macros", "restore", "settings"],
     "no screen",
   );
   assert.deepEqual(
@@ -576,10 +577,34 @@ test("a keyboard has the steps of what it offers", () => {
     "no macros (KD2): the keys still go back from a backup, as trial.rs says",
   );
   assert.deepEqual(
-    stepsFor("board-x", without("keymap", "macros"), true),
+    stepsFor("board-x", without("keymap", "macros", "options"), true),
     ["prepare", "effect", "live", "perKey", "screen", "clock"],
     "no keys, and no backup put back, which would write them",
   );
+});
+
+test("a keyboard's own settings are asked about on their card only", () => {
+  const features = ["lighting", "keymap", "options"];
+  const known = { connection: "usb", trial: { standing: "verified", proven: ["effect", "keymap"], open: ["effect", "keymap"] } };
+  const steps = stepsFor("ajazz-ak820-pro", features, false, ["effect", "live", "keymap"]);
+  assert.deepEqual(steps, ["prepare", "settings"]);
+  assert.equal(guideFollows(known), true, "the guide has a step for it");
+  assert.equal(guideOffered(known), false, "and nothing on the Overview or the Connection page asks for one");
+  assert.equal(guideFollows({ connection: "usb", trial: null }), false, "the AK980 PRO on 1.06");
+  assert.equal(guideFollows({ ...known, connection: "dongle" }), false);
+  assert.deepEqual(openedHere(known.trial), []);
+  assert.deepEqual(openedHere({ ...known.trial, open: ["effect", "keymap", "settings"] }), ["settings"]);
+  // Someone who finished the guide before the step was there is not asked again.
+  const kb = { modelId: "board-aks075", model: "AKS075", firmware: "1.10", steps: ["prepare", "effect", "settings"] };
+  const done = { ...emptyProgress(), keyboard: kb, opened: true, results: { prepare: "worked", effect: "worked" } };
+  assert.equal(inviteShown(done, ready), false);
+  assert.equal(markShown({ ...done, later: 1 }, true), false);
+  assert.equal(guideState(done), "partial", "the Connection page says so");
+  // Their summary was the ninth screen: now it is the new step.
+  assert.equal(openAt({ ...done, at: 9 }), GUIDE_STEPS.indexOf("settings"));
+  // Without it, the summary as before.
+  const without = { ...done, keyboard: { ...kb, steps: ["prepare", "effect"] }, at: 9 };
+  assert.equal(openAt(without), SUMMARY);
 });
 
 test("a step the user said didn't work is the guide's again", () => {

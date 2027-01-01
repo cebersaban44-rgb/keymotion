@@ -125,9 +125,28 @@ pub struct ScreenUploaded {
     pub commit_echo: Vec<u8>,
 }
 
+/// An "04 xx" command collection: the HID channel, or the simulator's in
+/// debug builds.
+pub struct Ff13Port(Box<dyn FeaturePort + Send>);
+
+impl Ff13Port {
+    pub fn new(port: impl FeaturePort + Send + 'static) -> Self {
+        Self(Box::new(port))
+    }
+}
+
+impl FeaturePort for Ff13Port {
+    fn set_feature(&mut self, report: &[u8; kb_protocol::sonix::REPORT_LEN]) -> kb_core::sonix::Result<()> {
+        self.0.set_feature(report)
+    }
+    fn get_feature(&mut self) -> kb_core::sonix::Result<Vec<u8>> {
+        self.0.get_feature()
+    }
+}
+
 /// An open command channel of one keyboard, in its family. `C` is the
-/// "04 xx" channel (a HID handle; a fake in tests).
-pub enum Driver<C: FeaturePort = HidChannel> {
+/// "04 xx" channel (a fake in tests).
+pub enum Driver<C: FeaturePort = Ff13Port> {
     /// SONiX "04 xx": 64-byte feature reports on FF13.
     Ff13(SonixFf13<C>),
     /// AJAZZ "AA": 64-byte output and input reports on FF68.
@@ -205,10 +224,15 @@ impl<C: FeaturePort> Driver<C> {
 
     /// Store the keyboard settings page (sleep, key response, key locks):
     /// "04 xx" only, where it was measured (`04 17`); the keyboard echoes
-    /// the page's byte sum, which is checked. **Writes memory.**
-    pub fn write_settings(&mut self, settings: &kb_protocol::sonix::settings::KeyboardSettings) -> Result<()> {
+    /// the page's byte sum, which is checked. `going` is called right before
+    /// the page goes. **Writes memory.**
+    pub fn write_settings(
+        &mut self,
+        settings: &kb_protocol::sonix::settings::KeyboardSettings,
+        going: impl FnOnce(),
+    ) -> Result<()> {
         match self {
-            Self::Ff13(d) => Ok(d.write_settings(settings)?),
+            Self::Ff13(d) => Ok(d.write_settings(settings, going)?),
             Self::Aa(_) => Err(Error::Refused("this keyboard has no known settings page".into())),
         }
     }
@@ -408,7 +432,7 @@ pub struct OpenTarget<'a> {
 pub enum Ports {
     /// The HID subsystem (`None`: it could not be started).
     Hid(Option<Hid>),
-    /// A simulated "AA" keyboard and nothing else: no HID device is listed
+    /// A simulated keyboard and nothing else: no HID device is listed
     /// or opened, no radio is scanned (debug builds, `KEYMOTION_SIM`).
     #[cfg(any(test, feature = "sim"))]
     Sim(crate::sim::SimBoard),
@@ -489,7 +513,8 @@ impl Ports {
     pub fn open_command(&self, path: &str, target: &OpenTarget<'_>) -> std::result::Result<Driver, String> {
         match (self, target.protocol) {
             (Self::Hid(Some(hid)), Protocol::SonixFf13) => {
-                Ok(Driver::Ff13(SonixFf13::new(open_checked(hid, path, InterfaceRole::Command, Protocol::SonixFf13)?)))
+                let channel = open_checked(hid, path, InterfaceRole::Command, Protocol::SonixFf13)?;
+                Ok(Driver::Ff13(SonixFf13::new(Ff13Port::new(channel))))
             }
             (Self::Hid(Some(hid)), Protocol::AjazzAa) => {
                 let (channel, usb) = open_aa(hid, path, InterfaceRole::Command)?;
@@ -503,7 +528,7 @@ impl Ports {
                 connect_aa(port, s.usb(), target)
             }
             #[cfg(any(test, feature = "sim"))]
-            (Self::Sim(_), Protocol::SonixFf13) => Err(UNEXPECTED_LAYOUT.into()),
+            (Self::Sim(s), Protocol::SonixFf13) => Ok(Driver::Ff13(SonixFf13::new(s.ff13_port(path)?))),
         }
     }
 
@@ -566,6 +591,7 @@ impl Ports {
                 let all = hid.interfaces();
                 let iface = all.iter().find(|i| i.path == path).ok_or("keyboard disconnected")?;
                 match family {
+                    // Nothing that has to be noted down happens here.
                     Protocol::ShinetekFf02 => kb_core::shinetek::open(hid, iface, kb_core::shinetek::Journal::none())
                         .map(crate::kinds::ask_shinetek)
                         .map_err(|e| e.to_string()),
