@@ -593,7 +593,17 @@ impl StDriver {
         let shown = self.show_frame(&mut frame);
         match &shown {
             Ok(()) => self.no_live_before = None,
-            Err(Error::St(StError::LiveEnded | StError::Reset)) => self.yields = true,
+            Err(Error::St(StError::LiveEnded)) => {
+                self.yields = true;
+                // Chosen on the keyboard, and it stays: neither the light
+                // from before nor the keys painted over that come back.
+                let light = match self.kb.shown() {
+                    Some(Shown::Effect(light)) => Some(NotedLight::new(light, true)),
+                    Some(Shown::Painted | Shown::Live | Shown::Unknown(_)) | None => None,
+                };
+                self.chosen(light);
+            }
+            Err(Error::St(StError::Reset)) => self.yields = true,
             Err(_) => self.no_live_before = Some(Instant::now() + LIVE_REST),
         }
         shown
