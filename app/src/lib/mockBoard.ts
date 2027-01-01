@@ -300,7 +300,7 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       noEffects: [],
       moreEffects: [],
       screen: null,
-      features: id === "ajazz-ak820" ? ["lighting"] : ["lighting", "per-key-rgb", "keymap", "battery"],
+      features: id === "ajazz-ak820" ? ["lighting"] : ["lighting", "per-key-rgb", "keymap", "macros", "battery"],
       ownEffects: SHINETEK_EFFECTS[id],
     },
   ]),
