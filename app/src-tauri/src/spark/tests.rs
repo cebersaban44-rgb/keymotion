@@ -508,7 +508,7 @@ mod saves {
         let map =
             LayerMap::from([(Q, KeyAction::key(0x05)), (W, KeyAction::key(0x05)), (A as u8, KeyAction::key(0x05))]);
         assert_eq!(d.apply_keymap_from(Layer::Base, &map, None).unwrap(), 2, "kept");
-        assert_eq!((sim.state().profile().keys[0][usize::from(Q)], key(&sim)), (0x5001, 0x05));
+        assert_eq!((key(&sim), sim.state().profile().keys[0][usize::from(Q)]), (0x05, 0x5001));
     }
 
     #[test]
