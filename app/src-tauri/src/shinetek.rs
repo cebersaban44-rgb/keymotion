@@ -30,7 +30,7 @@
 //! that a profile made on another keyboard never starts one of them, nor
 //! the other way round.
 
-use crate::driver::{Error, Result};
+use crate::driver::{Error, OwnLights, Result};
 use crate::dto::{parse_hex, ColorRow, DeviceReport, EffectRequest, OwnColors, OwnEffect, ReportedScreen};
 use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps, Unread};
 use crate::settings;
@@ -232,6 +232,30 @@ fn light_of(board: Board, s: &EffectSettings) -> Result<Light> {
     }
     let color = PALETTE.iter().position(|c| *c == s.color).ok_or_else(|| Error::Refused(OTHER_COLOR.into()))?;
     Ok(Light { color: color as u8, ..light })
+}
+
+/// What the pages offer for the lights of the board with these USB ids: its
+/// maker's effects and the knobs each of them has. The eighth colour and the
+/// eighth fade are [`RAINBOW`]; the board with lights of one colour has none.
+pub fn own_lights((vid, pid): (u16, u16)) -> Option<OwnLights> {
+    let board = Board::from_usb(vid, pid)?;
+    let effect = |e: &EffectSpec| OwnEffect {
+        mode: effects_from(board) + e.effect,
+        name: None,
+        speed: e.speed,
+        direction: e.direction,
+        colors: match e.colors {
+            Colors::None => OwnColors::None,
+            Colors::Palette => OwnColors::Row,
+            Colors::Gradients => OwnColors::Fades,
+        },
+    };
+    let (colors, fades) = (PALETTE.map(hex).to_vec(), GRADIENTS.map(|ends| ends.map(hex)).to_vec());
+    Some(OwnLights {
+        effects: board.effects().iter().map(effect).collect(),
+        colors: (board.dialect() == Dialect::Ff02).then_some(ColorRow { colors, fades, change: false }),
+        tells: kb_core::shinetek::tells_its_light(board),
+    })
 }
 
 fn hex([r, g, b]: Rgb) -> String {
@@ -608,30 +632,6 @@ impl StDriver {
         let r = self.tidy();
         self.no_tidy_before = r.is_err().then(|| Instant::now() + TIDY_AGAIN);
         r
-    }
-
-    /// Its maker's effects and the knobs each of them has.
-    pub fn own_effects(&self) -> Vec<OwnEffect> {
-        let board = self.kb.board();
-        let effect = |e: &EffectSpec| OwnEffect {
-            mode: effects_from(board) + e.effect,
-            name: None,
-            speed: e.speed,
-            direction: e.direction,
-            colors: match e.colors {
-                Colors::None => OwnColors::None,
-                Colors::Palette => OwnColors::Row,
-                Colors::Gradients => OwnColors::Fades,
-            },
-        };
-        board.effects().iter().map(effect).collect()
-    }
-
-    /// The eight colours and the eight fades an effect takes; the eighth of
-    /// both is [`RAINBOW`]. `None` on the board with lights of one colour.
-    pub fn own_colors(&self) -> Option<ColorRow> {
-        let (colors, fades) = (PALETTE.map(hex).to_vec(), GRADIENTS.map(|ends| ends.map(hex)).to_vec());
-        (self.kb.board().dialect() == Dialect::Ff02).then_some(ColorRow { colors, fades, change: false })
     }
 
     /// The light it shows, on the board that tells it: one chosen with its

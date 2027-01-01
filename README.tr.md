@@ -78,7 +78,7 @@ Klavyenizi takın, Keymotion onunla neler yapabildiğini göstersin:
 2. Keymotion klavyeyi tanır ve onun için hazır olan özellikleri açar. Klavyenizde henüz doğrulanmamış bir şey varsa kısa deneme rehberi onu adım adım açar.
 3. Keymotion klavyenizi henüz tanımıyorsa uygulamanın içinde **Klavye bilgilerini gönder** düğmesini sunar; GitHub hesabı gerekmez. Desteği biz ekleriz; **Klavyem desteklenince haber ver** kutusunu işaretlerseniz klavyeniz desteklenince size haber veririz.
 
-Klavyeler, üreticilerinin kendi yazılımlarındaki ve sahiplerinin gönderdiği bilgilerle eklenir. Keymotion, bir özelliğin klavyenizde çalıştığını doğrulamadan klavyeye hiçbir şey yazmaz; denemek klavyenizi riske sokmaz. Ayrıntılar [Klavyeniz](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/) sayfasında.
+Klavyeler, üreticilerinin kendi yazılımlarındaki ve sahiplerinin gönderdiği bilgilerle eklenir. Keymotion, bir özelliğin klavyenizde çalıştığını doğrulamadan klavyeye hiçbir şey yazmaz; denemek klavyenizi riske sokmaz. Tek istisna, projede kimsede olmayan AK820 MAX gibi birkaç AJAZZ klavyesidir: onları, nelerin geri gelmeyebileceğini baştan söyleyen bir rehberle siz denersiniz. Ayrıntılar [Klavyeniz](https://cebersaban44-rgb.github.io/keymotion/tr/help/keyboards/) sayfasında.
 
 <sub>Bu klavyeler hakkında bildiklerimiz, onları ölçen başka açık kaynak projelerden geliyor; aralarında OpenKey, sonix-keyboard-studio, ak820pro-modder ve OpenRGB var. Ürün adları yalnızca hangi donanımdan söz edildiğini belirtmek için kullanılır; Keymotion bu markaların hiçbiriyle bağlantılı değildir.</sub>
 

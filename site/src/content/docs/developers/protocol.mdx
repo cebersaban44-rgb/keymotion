@@ -543,7 +543,7 @@ Some AJAZZ keyboards carry a chip from another maker, Shinetek (SEMICO), and spe
 | Built-in effects | 16 | 20 | 19, one color of light |
 
 <Aside type="caution" title="Written from the maker's own tools">
-Nobody on this project has one of these keyboards. What follows comes from AJAZZ's web pages for each of them, its Windows program 1.0.4.6 (AK820 MAX) and the reports of their owners. The code is `kb_protocol::shinetek` and `kb_core::shinetek`; the app uses it only to ask the two `FF02` keyboards what they are (`0E`, `12`), when their owner sends the keyboard's details.
+Nobody on this project has one of these keyboards. What follows comes from AJAZZ's web pages for each of them, its Windows program 1.0.4.6 (AK820 MAX) and the reports of their owners. The code is `kb_protocol::shinetek` and `kb_core::shinetek`; the app writes to these keyboards only what their owner starts in the test guide, and afterwards what worked there. An `FF02` keyboard with one of these ids and another name is only asked what it is (`0E`, `12`), when its owner sends the keyboard's details.
 </Aside>
 
 An `FF02` packet is `AA 55 CC 33`, a command, its data, and zeros up to 64 bytes. There is no checksum and no session, and only two commands are answered:

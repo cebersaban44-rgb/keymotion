@@ -79,7 +79,8 @@ effects: Array<number>,
 moreEffects: Array<number>, 
 /**
  * The same with what each of them takes, on a keyboard whose effects are
- * none of the app's list (`KeyboardFacts.ownEffects`): once it is open.
+ * none of the app's list (`KeyboardFacts.ownEffects`): by its model, or
+ * once it is open and has told them.
  */
 ownEffects?: Array<OwnEffect>, 
 /**

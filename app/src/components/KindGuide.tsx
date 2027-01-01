@@ -28,6 +28,7 @@ import { getDiagnostics, guideLights, openMakersPage } from "../lib/ipc";
 import {
   actsFor,
   answerKind,
+  askKind,
   backKind,
   closeKindGuide,
   confirmLight,
@@ -108,6 +109,7 @@ const STOP: Partial<Record<string, MessageKey>> = {
 /** Why the first button of a step may be answered "not now", by the step. */
 const LACKS: Partial<Record<KindScreen, MessageKey>> = { perKey: "kg.paint.painted", keymap: "kg.notNow.key", macros: "kg.notNow.macro" };
 
+const INTERRUPTED = { cable: "kg.interrupted", window: "kg.interrupted.window", waits: "kg.interrupted.waits" } as const;
 const CLOSED = { done: "kg.closed.done", cut: "kg.closed.cut", undone: "kg.closed.undone", later: "kg.closed.later", away: "kg.closed.away" } as const;
 
 // ------------------------------------------------------ outside the guide
@@ -382,6 +384,7 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
   const busy = useKindGuide((s) => s.busy);
   const interrupted = useKindGuide((s) => s.interrupted);
   const notNow = useKindGuide((s) => s.notNow);
+  const others = useApp((s) => s.keyboards.some((k) => k.connection === "usb"));
   const error = useKindGuide((s) => s.error);
   const asked = useKindGuide((s) => s.asked);
   const at = p.at;
@@ -395,10 +398,10 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
         <Progress p={p} />
         <Title id={at}>{first ? t("kg.read.title") : t(TITLE[at as KindStep])}</Title>
         {away ? (
-          <Waiting data="cable">{t("kg.cable.out")}</Waiting>
+          <Waiting data="cable">{t(others ? "kg.cable.others" : "kg.cable.out")}</Waiting>
         ) : (
           <>
-            {interrupted && <Hint data="interrupted">{t(interrupted === "window" ? "kg.interrupted.window" : "kg.interrupted")}</Hint>}
+            {interrupted && <Hint data={`interrupted-${interrupted}`}>{t(INTERRUPTED[interrupted])}</Hint>}
             {first ? <Read p={p} /> : isWay(at) ? <Way p={p} way={at} /> : at === "ask" ? <AskStep /> : at === "light" ? <LightStep /> : at === "backup" ? <BackupStep p={p} /> : <CableStep p={p} />}
             {notNow && (
               <Hint warn icon={TriangleAlert} data="not-now">
@@ -476,6 +479,7 @@ function Read({ p }: { p: KindProgress }) {
       {paintedBefore(p) && <Hint warn={!reads} data="painted">{t(reads ? "kg.q.painted.then.reads" : "kg.q.painted.then")}</Hint>}
       {keys && !reads && <Hint data="keys">{t("kg.q.keys.then")}</Hint>}
       <p className={`${BODY} !mt-4`}>{t("kg.read.choice")}</p>
+      <Hint data="close">{t("kg.read.close")}</Hint>
       <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-md border border-line px-3 py-2.5 text-[13px]">
         <input type="checkbox" className="mt-0.5" checked={p.accepted} onChange={(e) => updateKind((now) => ({ ...now, accepted: e.target.checked }))} data-kind-accept />
         <span>{t("kg.read.accept")}</span>
@@ -555,6 +559,12 @@ function LightStep() {
   const [list, setList] = useState<EffectRequest[]>([]);
   const listening = tells && !byList;
   useEffect(() => (listening ? listenForLight() : undefined), [listening]);
+  // Back here only for its light, on a new connection: what was noted before
+  // is asked for at once, to be confirmed. (Listening asks by itself.)
+  const back = useKindGuide((s) => s.resume !== null && s.here && !s.asked && s.busy === null && !s.notNow && s.error === null && !s.stopped);
+  useEffect(() => {
+    if (back && !listening) askKind();
+  }, [back, listening]);
   useEffect(() => {
     if (!key || listening) return;
     let live = true;

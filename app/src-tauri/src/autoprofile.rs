@@ -768,6 +768,7 @@ mod tests {
         // ("04 xx" keyboards too).
         for passing in [
             "another program is using the keyboard (ajazz-driver)",
+            "another program is using the keyboard (ajazz-music)",
             "untested keyboard firmware 1.07",
             "more than one keyboard on the USB cable",
             "keyboard did not answer in time",

@@ -75,7 +75,8 @@ interface KindStore {
   /** The light as the steps of this screen left it, and what did. */
   now: GuideLight | null;
   nowBy: GuideAction["do"] | null;
-  /** The keyboard whose owner told its light since the app started. */
+  /** The keyboard whose owner told its light since it is on the cable and the
+   *  app runs. The guide's own cable step doesn't count: it asks itself. */
   told: string | null;
   /** Where the guide goes on after the light step, when it opened there only
    *  to have the light told ([`asksForLight`]). */
@@ -83,8 +84,9 @@ interface KindStore {
   /** What is being asked for. */
   busy: GuideAction["do"] | null;
   /** The cable came out, or the window went away, in the middle of this
-   *  step: it starts over. */
-  interrupted: "cable" | "window" | null;
+   *  step: it starts over. `waits`: the same as `window`, and what it had
+   *  changed couldn't go back yet. */
+  interrupted: "cable" | "window" | "waits" | null;
   /** Something unexpected: nothing more is sent (`GuideState` "stopped"). */
   stopped: GuideAnswer | null;
   /** Nothing was sent, and why isn't known here (`GuideState` "not-now"). */
@@ -187,7 +189,8 @@ async function ask(actions: readonly GuideAction[]): Promise<GuideAnswer | null>
   if (!key || busy || !here || !actions.length) return null;
   const mine = ++turn;
   const all: readonly GuideAction[] = asked || actions[0]!.do === "ask" ? actions : [{ do: "ask" }, ...actions];
-  set({ busy: all[0]!.do, error: null, notNow: false, interrupted: null });
+  // Why the step starts over stays until something of it is asked for.
+  set((s) => ({ busy: all[0]!.do, error: null, notNow: false, interrupted: actions[0]!.do === "ask" ? s.interrupted : null }));
   try {
     await opening;
     let last: GuideAnswer | null = null;
@@ -269,6 +272,9 @@ export async function undoKind(step: KindWay): Promise<boolean> {
   return !!action && (await ask(only([action]))) !== null;
 }
 
+/** Ask the keyboard what it is, for the light noted before. */
+export const askKind = () => void ask([{ do: "ask" }]);
+
 /** The light its owner says it has. */
 export async function pickLight(light: EffectRequest): Promise<void> {
   await ask([{ do: "old-light", light }]);
@@ -343,13 +349,26 @@ function changed(): boolean {
 
 // ------------------------------------------------------------- the screens
 
-/** Show `at`; what the one before left on the keyboard goes back first. */
-export async function showKind(at: KindScreen): Promise<void> {
+/** Show `to`; what the one before left on the keyboard goes back first. A
+ *  step behind the light step waits until its owner has told the light. */
+export async function showKind(to: KindScreen): Promise<void> {
   const { key, here } = get();
   if (key && here && changed() && !(await endKind(key))) return;
   turn++;
-  set((s) => ({ shown: { ...NOTHING, light: s.shown.light, noted: s.shown.noted }, answer: null, now: null, nowBy: null, resume: null, busy: null, error: null, notNow: false, interrupted: null }));
-  updateKind((p) => ({ ...p, at }));
+  const p = currentKind(get());
+  const light = !!p && asksForLight(p, to, get().told === key);
+  set((s) => ({
+    shown: { ...NOTHING, light: light ? null : s.shown.light, noted: s.shown.noted },
+    answer: null,
+    now: null,
+    nowBy: null,
+    resume: light ? to : null,
+    busy: null,
+    error: null,
+    notNow: false,
+    interrupted: light ? s.interrupted : null,
+  }));
+  updateKind((now) => ({ ...now, at: light ? "light" : to }));
 }
 
 export const nextKind = () => {
@@ -457,6 +476,8 @@ export function useKindGuideFollow() {
   useEffect(() => {
     // Out: a stop lasts until now (one for good is in the progress).
     if (!there && get().stopped) set({ stopped: null });
+    // Nor is the light its owner told the one it has for sure.
+    if (!there && !get().open) set({ told: null });
   }, [there]);
   useEffect(() => {
     const before = get();
@@ -466,8 +487,11 @@ export function useKindGuideFollow() {
       // Out: a step that was under way starts over. The backend puts its
       // change back when the keyboard is there.
       const cut = changed();
+      // Off the cable its light may be changed, over the radio too.
+      const own = currentKind(before)?.at === "cable";
       set((s) => ({
         here,
+        told: own ? s.told : null,
         asked: false,
         busy: null,
         error: null,
@@ -479,7 +503,11 @@ export function useKindGuideFollow() {
     }
     set({ here });
     const p = currentKind(before);
-    if (p?.at !== "cable") return;
+    if (!p) return;
+    if (p.at !== "cable") {
+      if (asksForLight(p, p.at, before.told === before.key)) void showKind(p.at);
+      return;
+    }
     void ask(only(afterCable(p.manner))).then((a) => {
       if (a) set((s) => ({ shown: { ...s.shown, replugged: true } }));
     });
@@ -489,9 +517,11 @@ export function useKindGuideFollow() {
     const { key, shown } = get();
     if (seen || !key || !changed()) return;
     // What the step changed goes back now, and the step starts over.
-    turn++;
-    set({ busy: null, error: null, notNow: false, interrupted: "window", shown: { ...shown, pressed: 0 } });
-    void endKind(key);
+    const mine = ++turn;
+    set({ busy: null, error: null, notNow: false, interrupted: "waits", shown: { ...shown, pressed: 0 } });
+    void endKind(key).then((back) => {
+      if (back && mine === turn) set({ interrupted: "window" });
+    });
   }, [seen]);
 
   const at = useKindGuide((s) => currentKind(s)?.at);
