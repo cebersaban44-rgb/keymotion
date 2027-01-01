@@ -184,7 +184,7 @@ fn a_save_the_cable_cut_off_is_compared_before_anything_else_is_written() {
         // A difference found only now is no reason to lock it: its owner may
         // have made it meanwhile.
         assert_eq!((d.read_only(), d.next_due()), (None, None), "{touched:?}");
-        assert!(kept::proof_of(&dir.0, USB, d.kb.info().board).is_none());
+        assert!(kept::closed(&dir.0, USB, d.kb.info().board).unwrap().1.is_none());
         change_key(&sim, 0x06);
         assert_eq!(d.restore(&first.1.snapshot, None).unwrap().keys, 1);
         assert_eq!(driver(&sim, Some(&dir.0)).read_only(), None);
@@ -220,7 +220,7 @@ fn every_save_proves_itself() {
         assert_eq!(proofs(&sim) - asked, questions, "{code:02X}");
         asked = proofs(&sim);
     }
-    assert!(kept::proof_of(&dir.0, USB, d.kb.info().board).is_none(), "nothing is open");
+    assert!(kept::closed(&dir.0, USB, d.kb.info().board).unwrap().1.is_none(), "nothing is open");
 }
 
 #[test]
