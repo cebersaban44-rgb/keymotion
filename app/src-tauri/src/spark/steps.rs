@@ -93,6 +93,7 @@ pub fn stops(e: &SparkError) -> Option<StopReason> {
         | SparkError::MagneticByOthers(_)
         | SparkError::MagneticUnclear(_) => StopReason::SettingsChanged,
         SparkError::MagneticChanged(_) | SparkError::Locked => StopReason::MagneticChanged,
+        SparkError::Partly(e) => return stops(e),
         SparkError::Blocked(_)
         | SparkError::Channel(_)
         | SparkError::KeptKey { .. }
@@ -412,7 +413,8 @@ impl Steps for SparkDriver {
         let result = self.kb.compare_with(&backup, self.backup_here);
         self.after_io();
         if let Err(SparkError::MagneticChanged(cells)) = &result {
-            self.lock(cells.len());
+            // Its error is in the log, and the backup this compares with stays.
+            let _ = self.lock(cells.len());
         }
         self.check(result)
     }

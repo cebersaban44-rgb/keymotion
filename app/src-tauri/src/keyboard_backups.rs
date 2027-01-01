@@ -98,8 +98,9 @@ impl Held for SparkSnapshot {
     const SEEN: &'static str = "spark-seen.json";
     const CHECKED: bool = true;
 
-    /// The key layers, the painted keys and the macros. Not the magnetic
-    /// settings: Keymotion never writes them, so it can't lose them.
+    /// The key layers, the lights' colours, the painted keys and the macros.
+    /// Not the magnetic settings: Keymotion never writes them, so it can't
+    /// lose them.
     fn fingerprint(&self) -> String {
         let mut h = Print::default();
         for layer in &self.keys {
@@ -108,6 +109,7 @@ impl Held for SparkSnapshot {
         for area in &self.areas {
             let painted: Vec<u8> = area.painted.iter().flat_map(|p| [p.lamp, p.rgb[0], p.rgb[1], p.rgb[2]]).collect();
             h.add(&painted);
+            h.add(&area.palette.0);
         }
         for m in &self.macros {
             h.0.update([m.slot]);
@@ -240,6 +242,25 @@ pub fn load<S: Held>(dir: &Path, name: &str) -> Result<KeyboardBackup<S>, String
     } else {
         Err("backup damaged: it is not what was saved".into())
     }
+}
+
+/// What the name of a backup file says: USB product id, firmware version and
+/// when it was saved (Unix ms).
+fn named<S: Held>(name: &str) -> Option<(u16, u16, u64)> {
+    let stem = name.strip_prefix(S::PREFIX).filter(|_| is_name_of::<S>(name))?.strip_suffix(".json")?;
+    let mut parts = stem.split('-');
+    let mut hex = || u16::from_str_radix(parts.next()?, 16).ok();
+    let (pid, release) = (hex()?, hex()?);
+    Some((pid, release, parts.next()?.parse().ok()?))
+}
+
+/// The family's backups that can't be read, by what their names say, with the
+/// file.
+pub fn damaged<S: Held>(dir: &Path) -> Vec<(String, u16, u16, u64)> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let names = entries.filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().into_owned()));
+    let damaged = names.filter(|name| is_name_of::<S>(name) && load::<S>(dir, name).is_err());
+    damaged.filter_map(|name| named::<S>(&name).map(|(pid, release, at)| (name, pid, release, at))).collect()
 }
 
 /// Every readable backup of the family, oldest first.

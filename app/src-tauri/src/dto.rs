@@ -956,6 +956,9 @@ pub enum ReadOnlyReason {
     /// could be compared after the last save. It is done as soon as the
     /// keyboard is on that profile (from 0) again.
     Unproven { profile: u8 },
+    /// Keymotion notes which keyboards it must not write to any more, and
+    /// that file can't be read: it may be this one.
+    NotesDamaged,
 }
 
 /// Why live lights (gauges, music, games, agents, previews) do not show on
@@ -1067,6 +1070,9 @@ pub struct KeyboardBackupInfo {
     /// The keyboard's own profile it is of, from 1, on one that shows only
     /// the active one: it goes back only while that profile is on.
     pub profile: Option<u8>,
+    /// Its file can't be read, or isn't what was saved: it can't go back, and
+    /// nothing but its name is known (`reason` and the rest say nothing).
+    pub damaged: bool,
 }
 
 /// A key a restore left as the keyboard has it.
