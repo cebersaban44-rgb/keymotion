@@ -29,6 +29,7 @@ mod channel;
 pub mod keys;
 pub mod lights;
 pub mod macros;
+pub mod restore;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
 pub mod snapshot;
@@ -42,6 +43,7 @@ pub use kb_protocol::spark::Read;
 pub use keys::Kept;
 pub use lights::{Light, Proof};
 pub use macros::NewMacro;
+pub use restore::Restored;
 pub use snapshot::{check, check_drawing, magnetic_changes, KeyRecord, Reason, SparkSnapshot};
 
 use kb_protocol::spark::global::{self, Area};
@@ -143,6 +145,13 @@ pub enum SparkError {
 }
 
 impl SparkError {
+    /// What was asked for doesn't fit this keyboard as it is now; nothing was
+    /// written. (A save of several things that got further before is not
+    /// told by this.)
+    pub fn is_refusal(&self) -> bool {
+        matches!(self, Self::NotSane(_) | Self::OtherProfile { .. } | Self::OtherKeyboard | Self::OtherSystem)
+    }
+
     /// The channel must be dropped and opened again before it is used (a
     /// write failed or stalled; hidapi keeps it pending).
     pub fn needs_reopen(&self) -> bool {
@@ -151,7 +160,9 @@ impl SparkError {
 
     /// After this nothing more of a save goes out, not even its other parts.
     fn ends_a_save(&self) -> bool {
-        self.needs_reopen() || matches!(self, Self::Changed | Self::Locked | Self::Unproven(_))
+        self.needs_reopen()
+            || self.is_refusal()
+            || matches!(self, Self::Changed | Self::Locked | Self::Unproven(_) | Self::MagneticChanged(_))
     }
 }
 
