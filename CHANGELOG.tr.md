@@ -75,6 +75,9 @@ ilgilendiren bir değişiklik bunu belirtir.
   düzey daha parlak yanabiliyordu. Sizinki onlardan biriyse bir sonraki
   kaydınızda ya da bir profil veya program kuralı onu ayarladığında daha
   parlak olur. Hız 5 için de aynısı geçerli.
+- **Canlı ışıklar daha akıcı:** saniyede 12 yerine yaklaşık 19 adım; AK980 PRO
+  ve AULA F75 Max'te ölçüldü. Müzik, odak zamanlayıcısı ve League of Legends
+  ışıkları da aynı hızda. Nedenini YaxOFF buldu ve düzeltti.
 - **Klavyenizin çizimi yenilendi:** kendi oranlarında, ışıklar kapalıyken de
   seçilen tuşlarla ve her renkte okunan harflerle. Çizimdeki ekran
   yüklediğiniz resmi gösterir; küçük bir çizim de menüde durur.

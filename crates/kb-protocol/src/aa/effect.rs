@@ -165,6 +165,29 @@ pub struct AaEffect {
     pub direction: u8,
 }
 
+/// A part of an effect a read tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Mode,
+    Brightness,
+    Speed,
+    Direction,
+}
+
+/// What an effect was written with, and what was read after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Difference {
+    pub part: Part,
+    pub wrote: u8,
+    pub read: u8,
+}
+
+impl std::fmt::Display for Difference {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?} {} reads as {}", self.part, self.wrote, self.read)
+    }
+}
+
 impl AaEffect {
     /// The app's effect, with its levels mapped through [`LEVELS`].
     pub fn from_settings(s: &EffectSettings) -> Result<Self, CodecError> {
@@ -293,13 +316,26 @@ impl AaEffect {
     /// says of its speed is nobody's business, and a light that is off has
     /// none of them. The colour is not compared (it does not read back).
     pub fn matches_readback(&self, read: &Self) -> bool {
+        self.differences(read).is_empty()
+    }
+
+    /// What of `read` isn't as [`Self::matches_readback`] wants it.
+    pub fn differences(&self, read: &Self) -> Vec<Difference> {
         // Key by key: its brightness alone.
         let caps = if self.shows_per_key() { caps::BRIGHTNESS } else { info(self.mode).map_or(u8::MAX, |fx| fx.caps) };
-        let same = |cap: u8, mine: u8, theirs: u8| caps & cap == 0 || mine == theirs;
-        mode_reads_as(self.mode, read.mode)
-            && same(caps::BRIGHTNESS, self.brightness, read.brightness)
-            && same(caps::SPEED, self.speed, read.speed)
-            && same(caps::DIRECTION2 | caps::DIRECTION4, self.direction, read.direction)
+        let level = |cap: u8, part: Part, wrote: u8, read: u8| {
+            (caps & cap != 0 && wrote != read).then_some(Difference { part, wrote, read })
+        };
+        let mode = Difference { part: Part::Mode, wrote: self.mode, read: read.mode };
+        [
+            (!mode_reads_as(self.mode, read.mode)).then_some(mode),
+            level(caps::BRIGHTNESS, Part::Brightness, self.brightness, read.brightness),
+            level(caps::SPEED, Part::Speed, self.speed, read.speed),
+            level(caps::DIRECTION2 | caps::DIRECTION4, Part::Direction, self.direction, read.direction),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     /// Whether it has a level most keyboards of the family don't: the sixth.

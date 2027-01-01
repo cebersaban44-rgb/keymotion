@@ -77,6 +77,10 @@ are only on GitHub. A change that concerns only one of them says so.
   go one level brighter. If yours is one of them, it does so the next time you
   save, or when a profile or a rule for a program sets it. The same goes for
   speed 5.
+- **Live lights move more smoothly:** about 19 steps a second instead of 12,
+  measured on an AK980 PRO and an AULA F75 Max. Music, the focus timer and the
+  lights of League of Legends keep the same pace. YaxOFF found the cause and
+  fixed it.
 - **A new drawing of your keyboard:** in its own proportions, with keys you
   can tell apart when the lights are off and letters you can read on every
   color. Its screen shows the picture you uploaded, and a small one stands in

@@ -327,8 +327,9 @@ impl AaDriver {
         #[cfg(test)]
         kb.set_settle(Duration::ZERO);
         let dir = target.data_dir.as_deref().map(backups::dir);
-        let sixth = dir.map(|dir| backups::sixth(&dir, target.usb)).unwrap_or_default();
+        let sixth = dir.as_deref().map(|dir| backups::sixth(dir, target.usb)).unwrap_or_default();
         kb.set_sixth(sixth);
+        kb.set_light_answers(dir.map(|dir| backups::light_answers(&dir, target.usb)).unwrap_or_default());
         Ok(Self {
             kb,
             target,
@@ -648,6 +649,42 @@ impl AaDriver {
         }
     }
 
+    /// Whether the last save of a light waits for its owner's word
+    /// ([`AaKeyboard::odd_light`]).
+    pub fn odd_light(&self) -> bool {
+        self.kb.odd_light().is_some()
+    }
+
+    /// Whether the last save of a light counts by its owner's word alone
+    /// ([`AaKeyboard::by_owners_word`]): no proof that it reads back.
+    pub fn by_owners_word(&self) -> bool {
+        self.kb.by_owners_word()
+    }
+
+    /// The owner looked at the light the keyboard answered otherwise to.
+    /// "As wanted": it is saved, and the same answer isn't asked about again
+    /// on this keyboard and firmware. Nothing is sent to the keyboard.
+    pub fn light_answer(&mut self, right: bool, per_key: bool) -> Result<(), Error> {
+        if !right {
+            tracing::info!("the light is not as wanted, says its owner");
+            self.kb.light_is_wrong();
+            return Ok(());
+        }
+        let r = self.kb.light_is_right();
+        self.check(r)?;
+        tracing::info!(answers = %answers_line(self.kb.light_answers()), "the light is as wanted, says its owner");
+        if let Some(dir) = self.target.data_dir.as_deref().map(backups::dir) {
+            if let Err(e) = backups::note_light_answers(&dir, self.target.usb, self.kb.light_answers()) {
+                tracing::warn!("the owner's answer about the light was not kept: {e}");
+            }
+        }
+        // It didn't read back as written: `read_back` stays as it was.
+        if per_key {
+            self.note_seen();
+        }
+        Ok(())
+    }
+
     /// Remember what the keyboard holds now as what Keymotion last saw on
     /// this model ([`backups::seen`]); after every write of keys, colours or
     /// macros, so the next connection compares with that.
@@ -759,7 +796,9 @@ impl AaDriver {
         self.note_sixth();
         self.after_io();
         self.check(r)?;
-        self.read_back.effect = Some(now_ms());
+        if !self.by_owners_word() {
+            self.read_back.effect = Some(now_ms());
+        }
         Ok(())
     }
 
@@ -770,7 +809,9 @@ impl AaDriver {
         self.note_sixth();
         self.after_io();
         self.check(r)?;
-        self.read_back.per_key = Some(now_ms());
+        if !self.by_owners_word() {
+            self.read_back.per_key = Some(now_ms());
+        }
         self.note_seen();
         Ok(())
     }
@@ -1521,6 +1562,15 @@ impl AaDriver {
             "effect colour known: {}",
             if self.kb.current_effect().is_some_and(|e| e.color_known) { "yes" } else { "no" }
         ));
+        if !self.kb.light_answers().is_empty() {
+            out.push(format!(
+                "light as wanted all the same, says its owner: {}",
+                answers_line(self.kb.light_answers())
+            ));
+        }
+        if let Some(differs) = self.kb.odd_light() {
+            out.push(format!("last light: taken, and answered otherwise ({})", answers_line(differs)));
+        }
         if let Some(n) = self.kb.off_number() {
             out.push(format!("light off: read as mode {n}, no effect of this keyboard by its maker's list"));
         }
@@ -1743,6 +1793,11 @@ fn with_app_effect(snap: &AaSnapshot, app_effect: Option<AaEffect>) -> AaSnapsho
     snapshot
 }
 
+/// Answers to a light, for the log and the report.
+fn answers_line(answers: &[kb_protocol::aa::effect::Difference]) -> String {
+    answers.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+}
+
 /// The mode behind a backup's read-back of 0 (off or a per-key mode), from
 /// the app's record when its effect reads back as the backup's.
 fn app_mode(s: &AaSnapshot, app: Option<AaEffect>) -> Option<u8> {
@@ -1788,8 +1843,9 @@ pub mod backups {
 
     pub type KeyboardBackup = all::KeyboardBackup<AaSnapshot>;
 
-    /// What each model's keyboard did with a sixth level ([`Sixth`]), by USB
-    /// ids, beside what was seen on it.
+    /// What each model's keyboard did with a sixth level ([`Sixth`]), and
+    /// what it answers to a light its owner found right, by USB ids, beside
+    /// what was seen on it.
     const LEVELS: &str = "aa-levels.json";
     const LEVELS_VERSION: u32 = 1;
 
@@ -1805,6 +1861,24 @@ pub mod backups {
         refused: bool,
         /// The effect as it went to the keyboard.
         written: Option<[u8; effect::LEN]>,
+        /// Answers to a light that its owner said is as wanted.
+        answers: Vec<Answer>,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct Answer {
+        part: String,
+        wrote: u8,
+        read: u8,
+    }
+
+    fn part_name(part: effect::Part) -> &'static str {
+        match part {
+            effect::Part::Mode => "mode",
+            effect::Part::Brightness => "brightness",
+            effect::Part::Speed => "speed",
+            effect::Part::Direction => "direction",
+        }
     }
 
     /// What was noted for the keyboard with these ids; nothing when nothing
@@ -1819,7 +1893,28 @@ pub mod backups {
     pub fn note_sixth(dir: &Path, usb: UsbIdentity, now: Sixth) -> io::Result<()> {
         let mut levels: Levels = crate::settings::load(dir, LEVELS, LEVELS_VERSION).unwrap_or_default();
         let written = now.written.and_then(|e| e.encode_to(effect::TOP_LEVEL).ok());
-        levels.keyboards.insert(all::seen_key(usb, ""), LevelsEntry { refused: now.refused, written });
+        let entry = levels.keyboards.entry(all::seen_key(usb, "")).or_default();
+        (entry.refused, entry.written) = (now.refused, written);
+        crate::settings::save(dir, LEVELS, LEVELS_VERSION, levels)
+    }
+
+    /// What its owner said is right for the keyboard with these ids
+    /// ([`super::AaDriver::light_answer`]).
+    pub fn light_answers(dir: &Path, usb: UsbIdentity) -> Vec<effect::Difference> {
+        let levels: Levels = crate::settings::load(dir, LEVELS, LEVELS_VERSION).unwrap_or_default();
+        let kept = levels.keyboards.get(&all::seen_key(usb, "")).map(|e| e.answers.clone()).unwrap_or_default();
+        let parts = [effect::Part::Mode, effect::Part::Brightness, effect::Part::Speed, effect::Part::Direction];
+        let known = |a: Answer| {
+            let part = parts.into_iter().find(|&p| part_name(p) == a.part)?;
+            Some(effect::Difference { part, wrote: a.wrote, read: a.read })
+        };
+        kept.into_iter().filter_map(known).collect()
+    }
+
+    pub fn note_light_answers(dir: &Path, usb: UsbIdentity, answers: &[effect::Difference]) -> io::Result<()> {
+        let mut levels: Levels = crate::settings::load(dir, LEVELS, LEVELS_VERSION).unwrap_or_default();
+        let kept = |d: &effect::Difference| Answer { part: part_name(d.part).into(), wrote: d.wrote, read: d.read };
+        levels.keyboards.entry(all::seen_key(usb, "")).or_default().answers = answers.iter().map(kept).collect();
         crate::settings::save(dir, LEVELS, LEVELS_VERSION, levels)
     }
 
