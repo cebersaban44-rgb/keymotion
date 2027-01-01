@@ -8,6 +8,16 @@
 //! and the `04 02` echo carries the page's byte sum. The driver never reads
 //! the settings back; it always sends the whole page from its own copy.
 //!
+//! The same page on the family's other keyboards (read as data on
+//! 2026-12-31, nothing run; evidence level K1): 58 of the 67 makers'
+//! programs looked at, for 56 keyboards, build it with the same 193
+//! instructions, each byte from the database field named below. The other
+//! nine are of an older make (Marvo KG991W, AULA F98 and F98 Pro, INFI75,
+//! EPOMAKER EK68 and EK68 ISO, RECCAZR KW75, Womier WK61 V2, AJAZZ AK832
+//! Pro) and put other things on it: a keyboard has the page here only when
+//! its own maker's program was read and no keyboard of that make goes by its
+//! name and ids (kb-devices, `settings`).
+//!
 //! Layout (payload bytes):
 //!
 //! | byte | meaning |
@@ -17,18 +27,23 @@
 //! | 2 | Alt+Tab locked (0/1) |
 //! | 3 | Alt+F4 locked (0/1) |
 //! | 4 | Windows key locked (0/1) |
-//! | 5 | 00 |
-//! | 6 | sleep: 0 never, 1 = 1 min, 2 = 5 min, 3 = 30 min |
+//! | 5 | `fn_switch`: 0 Fn works while it is held, 1 a press switches it on and off |
+//! | 6 | `sleep_time`: 0 never, 1 = 1 min (2 on one keyboard), 2 = 5 min, 3 = 30 min |
 //! | 7 | 00 |
-//! | 8 | key response level 1–5 |
+//! | 8 | `key_respondtime`: key response level 1–5 |
 //! | 62–63 | `AA 55` |
+//!
+//! No command reads the page, so byte 5 can't be kept as it was: it is
+//! written 0, what every one of those programs starts with and sends until
+//! its user changes it.
 
 use super::{Invalid, PAYLOAD, TRAILER};
 
 /// The profile slot byte the official driver always sends.
 const SLOT: u8 = 0x01;
 
-/// Sleep time choices offered by the official driver.
+/// Sleep time choices offered by the official driver, by the AK980 PRO's
+/// minutes; another keyboard's are in kb-devices `SettingsSpec`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Sleep {
@@ -142,6 +157,25 @@ mod tests {
         // The `04 02` echo after the first page above was `04 02 00 01 03 01`.
         let p = settings_data(&s(Sleep::OneMinute, 2, false, false, false)).unwrap();
         assert_eq!(p.iter().map(|&b| u16::from(b)).sum::<u16>(), 0x0103);
+    }
+
+    /// Whatever is chosen, only bytes 2, 3, 4, 6 and 8 differ from page to
+    /// page; how Fn works (byte 5) is what the makers' programs start with.
+    #[test]
+    fn nothing_else_is_ever_on_the_page() {
+        for sleep in [Sleep::Never, Sleep::OneMinute, Sleep::FiveMinutes, Sleep::ThirtyMinutes] {
+            for level in 1..=MAX_RESPONSE_LEVEL {
+                for locks in 0..8u8 {
+                    let p = settings_data(&s(sleep, level, locks & 1 != 0, locks & 2 != 0, locks & 4 != 0)).unwrap();
+                    let mut fixed = p;
+                    for at in [2, 3, 4, 6, 8] {
+                        fixed[at] = 0;
+                    }
+                    assert_eq!(fixed, page(&[0, 1]));
+                    assert!(p[2..5].iter().all(|b| *b <= 1) && p[6] <= 3 && (1..=5).contains(&p[8]));
+                }
+            }
+        }
     }
 
     #[test]

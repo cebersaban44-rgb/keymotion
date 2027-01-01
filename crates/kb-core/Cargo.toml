@@ -27,7 +27,7 @@ tracing.workspace = true
 sim = []
 
 [dev-dependencies]
-# The sums of the makers' packets (tests/golden).
+# The sums of the makers' packets (tests/golden, tests/spark_golden.rs).
 sha2 = "0.11"
 # Test catalogues with model files that are not shipped.
 toml.workspace = true
