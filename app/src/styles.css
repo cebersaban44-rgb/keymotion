@@ -981,6 +981,10 @@ select option {
   content: "";
   animation: cn-ping 1.8s ease-out infinite;
 }
+/* Nobody looks at the window (lib/attention.ts). */
+:root[data-resting] .cn-dot::after {
+  animation-play-state: paused;
+}
 @keyframes cn-ping {
   from {
     opacity: 0.55;
@@ -1416,12 +1420,6 @@ select option {
    caps and their light are painted on .kb-keys (lib/keyDrawing.ts); each
    key above it holds its legend and takes the clicks.
    ------------------------------------------------------------------ */
-@property --hue {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 20;
-}
-
 .kb-stage {
   container-type: inline-size;
 }
@@ -1620,163 +1618,24 @@ select option {
 }
 
 /* ------------------------------------------------------------------
-   Effect thumbnails (EffectThumb): 8×3 mini keys, each effect with its
-   own motion. Per cell: --fx-c colour, --d delay, --still the level in
-   a still frame (reduced motion). Per thumbnail: --p period, --lo floor.
+   Effect thumbnails (EffectThumb): 8×3 mini keys, painted on a canvas
+   (lib/effectPreview.ts). The room around them is 4 px, between them 2;
+   the box is as high as three rows of square keys.
    ------------------------------------------------------------------ */
 .fxp {
   position: relative;
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 2px;
-  padding: 4px;
+  padding-top: calc(37.5% + 3.75px);
   border-radius: 6px;
   background: var(--plate);
   overflow: hidden;
 }
-
-.fxp span {
-  position: relative;
-  aspect-ratio: 1;
-  border-radius: 2px;
-  background: var(--kb-cap);
-}
-
-.fxp span::before {
-  content: "";
+.fxp canvas {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
-  background: var(--fx-c);
-  opacity: var(--still, 1);
-}
-
-.fxp-pulse span.on::before {
-  animation: fxp-pulse var(--p) ease-in-out var(--d) infinite;
-}
-.fxp-flash span.on::before {
-  animation: fxp-flash var(--p) ease-out var(--d) infinite;
-}
-.fxp-twinkle span.on::before {
-  animation: fxp-twinkle var(--p) linear var(--d) infinite;
-}
-.fxp-dip span.on::before {
-  animation: fxp-dip var(--p) ease-out var(--d) infinite;
-}
-.fxp-beat span.on::before {
-  animation: fxp-beat var(--p) ease-out var(--d) infinite;
-}
-.fxp-hue span::before {
-  --hue: var(--h0, 0);
-  background: oklch(0.74 0.17 var(--hue));
-}
-.fxp-hue span.on::before {
-  animation: hueflow var(--p) linear var(--d) infinite;
-}
-
-/* Shuttle: a lit band sweeps back and forth over the row. */
-.fxp-shuttle::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    to right,
-    rgb(8 9 11 / 0.88) 0 42%,
-    transparent 47% 53%,
-    rgb(8 9 11 / 0.88) 58% 100%
-  );
-  background-size: 260% 100%;
-  animation: fxp-shuttle var(--p) ease-in-out infinite alternate;
-}
-
-@keyframes fxp-pulse {
-  0%,
-  100% {
-    opacity: var(--lo, 0.1);
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-@keyframes fxp-flash {
-  0% {
-    opacity: 1;
-  }
-  40%,
-  100% {
-    opacity: var(--lo, 0);
-  }
-}
-
-@keyframes fxp-twinkle {
-  0%,
-  100% {
-    opacity: var(--lo, 0.1);
-  }
-  6% {
-    opacity: 1;
-  }
-  22% {
-    opacity: var(--lo, 0.1);
-  }
-}
-
-@keyframes fxp-dip {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  6% {
-    opacity: 0.04;
-  }
-  45% {
-    opacity: 1;
-  }
-}
-
-@keyframes fxp-beat {
-  0%,
-  100% {
-    opacity: 0.15;
-  }
-  10% {
-    opacity: 1;
-  }
-  20% {
-    opacity: 0.4;
-  }
-  30% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.15;
-  }
-}
-
-@keyframes fxp-shuttle {
-  from {
-    background-position: 22% 0;
-  }
-  to {
-    background-position: 78% 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .fxp span::before,
-  .fxp::after {
-    animation: none !important;
-  }
-}
-
-@keyframes hueflow {
-  from {
-    --hue: 0;
-  }
-  to {
-    --hue: 360;
-  }
+  width: 100%;
+  height: 100%;
+  /* The unlit cap; the canvas reads it. */
+  color: var(--kb-cap);
 }
 
 @media (prefers-reduced-motion: reduce) {

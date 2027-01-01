@@ -151,6 +151,11 @@ impl MacroStep {
     }
 }
 
+/// One part as the wire has it: these steps, and zeros behind them.
+pub fn whole_part(steps: &[MacroStep]) -> [MacroStep; STEPS_PER_PART] {
+    std::array::from_fn(|i| steps.get(i).copied().unwrap_or_default())
+}
+
 /// The 15 steps in the reply to `07 03 slot part`; the last part's steps
 /// past the macro's length are not its own.
 pub fn steps(reply: &[u8]) -> Result<[MacroStep; STEPS_PER_PART], CodecError> {

@@ -64,7 +64,7 @@ pub use kb_protocol::aa::effect::{AaEffect, EffectColor};
 pub use kb_protocol::aa::info::DeviceInfo;
 pub use kb_protocol::aa::keymap::Binding;
 pub use kb_protocol::aa::macros::AaMacroEntry;
-pub use layout::{AaLayout, LayoutError, LayoutKey, KNOB_SLOTS};
+pub use layout::{AaLayout, LayoutError, LayoutKey, Lights, KNOB_SLOTS};
 pub use snapshot::{
     broken_macros, check as check_sanity, check_reasons, AaSnapshot, ColorRecord, DeviceRecord, Hex, MacroBlock,
     Reason as SanityReason, Section, READ_LEVEL_MAX,
@@ -75,7 +75,7 @@ use kb_protocol::aa::{clock, cmd, effect, frame, info, keymap, macros, notify, p
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
 use kb_protocol::sonix::macros::MacroStep;
 use kb_protocol::sonix::screen::ScreenAnimation;
-use kb_protocol::sonix::{ClockTime, EffectSettings, Rgb};
+use kb_protocol::sonix::{self, caps, ClockTime, EffectSettings, Rgb};
 use kb_transport::hid::HidChannel;
 use kb_transport::TransportError;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -498,6 +498,9 @@ pub struct RestoreReport {
     /// was chosen from the backup's per-key table: 128 when it lights a
     /// key, off otherwise.
     pub effect_mode_guessed: bool,
+    /// The backup's effect, when the keyboard doesn't have it: an earlier
+    /// version offered it, and it is left out.
+    pub effect_left: Option<u8>,
     /// Sections left alone because the keyboard or the backup does not have
     /// them ([`Section`]).
     pub lacking: Vec<Section>,
@@ -513,13 +516,16 @@ const INFO_UNANSWERED: &str = "the device information (10) went unanswered; read
 /// it is what a later switch to a one-colour mode starts from, so it is a
 /// visible one rather than black.
 pub const NEUTRAL_COLOR: EffectColor = EffectColor { color: [0xFF, 0xFF, 0xFF], color_mode: 0 };
+/// An effect its maker's driver doesn't show for the keyboard.
+const NO_SUCH_EFFECT: &str = "the keyboard doesn't have this effect";
 const UNFINISHED_READ: &str = "the last full read of the keyboard did not finish";
 const UNFINISHED_WRITE: &str = "a write to the keyboard did not finish; read it again before writing";
 
-/// Levels in range for a write. Reads may show 0 or 6 (other tools,
-/// sibling boards); the keyboard is only ever sent 1–5.
-pub fn levels_in_range(e: AaEffect) -> AaEffect {
-    let fit = |v: u8| v.clamp(effect::MIN_LEVEL, effect::MAX_LEVEL);
+/// Levels in range for a write to a keyboard whose highest is `top`. Reads
+/// may show others (0, or 6 where the maker's driver stops at 5: other
+/// tools, sibling boards).
+pub fn levels_in_range(e: AaEffect, top: u8) -> AaEffect {
+    let fit = |v: u8| v.clamp(effect::MIN_LEVEL, top);
     AaEffect { brightness: fit(e.brightness), speed: fit(e.speed), ..e }
 }
 
@@ -582,8 +588,19 @@ fn reads_as(e: &AaEffect) -> AaEffect {
     AaEffect { mode, ..*e }
 }
 
+/// What a keyboard did with the sixth brightness and speed level its maker's
+/// driver writes ([`Lights::top`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Sixth {
+    /// It didn't keep it, and took the fifth right after: none is sent again.
+    pub refused: bool,
+    /// The last effect with a sixth level written from here, as it went out.
+    pub written: Option<AaEffect>,
+}
+
 /// An "AA" keyboard on its FF68 command channel.
 pub struct AaKeyboard<P: OutputPort> {
+    sixth: Sixth,
     port: P,
     layout: AaLayout,
     usb: UsbIdentity,
@@ -621,6 +638,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             sanity: None,
             effect: None,
             written: None,
+            sixth: Sixth::default(),
             upload_interrupted: None,
             upload_cooldown: UPLOAD_COOLDOWN,
             settle_until: Some(Instant::now() + SETTLE),
@@ -1264,29 +1282,58 @@ impl<P: OutputPort> AaKeyboard<P> {
 
     // ---------------------------------------------------------------- writing
 
-    /// Write an effect and read it back: levels and direction, and the mode
-    /// up to [`effect::READS_AS_OFF`] (mode 128 reads back as 0); the
-    /// colour does not read back.
+    /// What is known about this keyboard's sixth level; the app keeps it for
+    /// the next connection ([`Self::set_sixth`]).
+    pub fn sixth(&self) -> Sixth {
+        self.sixth
+    }
+
+    pub fn set_sixth(&mut self, known: Sixth) {
+        self.sixth = known;
+    }
+
+    /// The light is at the family's highest level (Keymotion 1.4.2's 5, or
+    /// the maker's program's) on a keyboard with one more: the same light
+    /// saved again goes there. Counts only what the effect shows.
+    pub fn below_top(&self) -> bool {
+        let Some(read) = self.effect else { return false };
+        let e = read.effect;
+        // A 0 nobody here wrote is off or a design: it cannot tell.
+        let design = e.shows_per_key() || (e.mode == 0 && !read.mode_known);
+        let has = |cap| sonix::effect(e.mode).is_some_and(|fx| fx.has(cap));
+        let bright = e.brightness == effect::MAX_LEVEL && (design || has(caps::BRIGHTNESS));
+        let fast = e.speed == effect::MAX_LEVEL && !design && has(caps::SPEED);
+        self.lights().top > effect::MAX_LEVEL && (bright || fast)
+    }
+
+    /// Write an effect and read it back ([`Self::send_effect`]). A keyboard
+    /// that doesn't keep the sixth level its maker's driver writes gets the
+    /// fifth, which every keyboard of the family took, and no sixth again
+    /// ([`Sixth::refused`]).
     fn put_effect(&mut self, e: &AaEffect) -> Result<()> {
-        let e = &self.as_written(*e);
-        let data = e.encode()?;
-        self.write_block(cmd::SET_EFFECT, &data)?;
-        self.written = Some(*e);
-        let raw = match self.read_back(cmd::EFFECT, effect::LEN, "effect") {
-            Ok(raw) => raw,
-            Err(err) => {
-                // Not confirmed: the driver does not vouch for it.
-                self.written = None;
-                self.effect = None;
-                return Err(err);
-            }
-        };
-        let back = AaEffect::decode(&raw)?;
+        let lights = self.lights();
+        if !lights.has(e.mode) {
+            return Err(AaError::Unsupported(NO_SUCH_EFFECT));
+        }
+        let mut e = self.as_written(*e);
+        let resets = self.watch.resets;
+        let (mut raw, mut back) = self.send_effect(&e, lights.top)?;
+        if e.above_family() && !e.matches_readback(&back) {
+            tracing::info!(brightness = back.brightness, speed = back.speed, "no sixth level kept; the fifth goes");
+            e = levels_in_range(e, effect::MAX_LEVEL);
+            (raw, back) = self.send_effect(&e, effect::MAX_LEVEL)?;
+            // After a reset in between nothing it was told was kept: that
+            // says nothing about the level.
+            self.sixth.refused |= e.matches_readback(&back) && self.watch.resets == resets;
+        }
         let read = self.remember(back);
         if !e.matches_readback(&back) {
             self.written = None;
             self.effect = Some(self.interpret(back));
             return Err(self.readback_failed("effect"));
+        }
+        if e.above_family() {
+            self.sixth.written = Some(e);
         }
         self.patch_snapshot(|s| {
             s.effect_mode = known_mode(&raw, read);
@@ -1296,31 +1343,60 @@ impl<P: OutputPort> AaKeyboard<P> {
         Ok(())
     }
 
-    /// `e` as it goes to this keyboard: brightness and speed no higher than
-    /// its maker's driver writes ([`AaLayout::level_max`]), and to lights of
-    /// one colour no colour of the app's. The maker's driver offers none
-    /// there and sends back what it read, which after any effect write is
-    /// [`effect::READBACK_QUIRK`].
+    /// Write an effect and read it again: levels and direction come back,
+    /// and the mode up to [`effect::READS_AS_OFF`] (mode 128 reads back as
+    /// 0); the colour does not.
+    fn send_effect(&mut self, e: &AaEffect, top: u8) -> Result<(Vec<u8>, AaEffect)> {
+        let data = e.encode_to(top)?;
+        self.write_block(cmd::SET_EFFECT, &data)?;
+        self.written = Some(*e);
+        match self.read_back(cmd::EFFECT, effect::LEN, "effect") {
+            Ok(raw) => {
+                let back = AaEffect::decode(&raw)?;
+                Ok((raw, back))
+            }
+            Err(err) => {
+                // Not confirmed: the driver does not vouch for it.
+                self.written = None;
+                self.effect = None;
+                Err(err)
+            }
+        }
+    }
+
+    /// `e`, in the keyboard's own levels, as it goes to this keyboard:
+    /// brightness and speed no higher than its maker's driver writes
+    /// ([`Lights::top`]), and to lights of one colour no colour of the
+    /// app's. The maker's driver offers none there and sends back what it
+    /// read, which after any effect write is [`effect::READBACK_QUIRK`].
     pub fn as_written(&self, e: AaEffect) -> AaEffect {
-        let most = self.layout.level_max(self.usb.vid, self.usb.pid);
-        let e = AaEffect { brightness: e.brightness.min(most), speed: e.speed.min(most), ..e };
-        if self.one_color() && !e.shows_per_key() {
+        let lights = self.lights();
+        let e = AaEffect { brightness: e.brightness.min(lights.top), speed: e.speed.min(lights.top), ..e };
+        if lights.one_color && !e.shows_per_key() {
             return e.with_color(effect::READBACK_QUIRK);
         }
         e
     }
 
-    fn one_color(&self) -> bool {
-        self.layout.one_color(self.usb.vid, self.usb.pid)
+    fn lights(&self) -> Lights {
+        let mut lights = self.layout.lights(self.usb.vid, self.usb.pid);
+        if self.sixth.refused {
+            lights.top = lights.top.min(effect::MAX_LEVEL);
+        }
+        lights
     }
 
-    /// The effect the app has on record, `app`, as this keyboard holds it,
-    /// when `read` (what the keyboard, or a backup of it, reads) can be it:
-    /// as it is, or as it goes to this keyboard. An earlier version, or
-    /// another program, wrote the levels as they are.
+    /// The effect the app has on record, `app` (on the app's scale), as this
+    /// keyboard holds it, when `read` (what the keyboard, or a backup of it,
+    /// reads) can be it: as 1.4.2 sent it, level for level, or as it goes to
+    /// this keyboard now. At a sixth level it is the app's only when that
+    /// very effect was written from here: 1.4.2 sent none, and the makers'
+    /// programs do, in colours the keyboard doesn't tell.
     pub fn recognised(&self, app: AaEffect, read: &AaEffect) -> Option<AaEffect> {
-        let written = self.as_written(app);
-        [app, written].into_iter().find(|e| e.matches_readback(read)).map(|e| e.with_color(written.color_part()))
+        let written = self.as_written(app.with_top(self.lights().top));
+        let e = [app, written].into_iter().find(|e| e.matches_readback(read))?;
+        let others = e.above_family() && effect::shows_color(e.mode) && self.sixth.written != Some(written);
+        (!others).then(|| e.with_color(written.color_part()))
     }
 
     /// Store an effect given in the keyboard's own values. **Writes flash.**
@@ -1330,24 +1406,25 @@ impl<P: OutputPort> AaKeyboard<P> {
         self.put_effect(e)
     }
 
-    /// Store the app's effect (levels mapped to 1–5). **Writes flash.**
+    /// Store the app's effect, its highest level the keyboard's own.
+    /// **Writes flash.**
     pub fn apply_effect(&mut self, s: &EffectSettings) -> Result<()> {
         let e = AaEffect::from_settings(s)?;
-        self.write_effect(&e)
+        self.write_effect(&e.with_top(self.lights().top))
     }
 
-    /// `current` in per-key mode (at `level` when given), its other fields
-    /// kept. A colour the driver cannot trust is not written back: per-key
-    /// mode shows none, so [`NEUTRAL_COLOR`] goes in its place.
-    fn per_key_effect(current: EffectRead, level: Option<u8>) -> AaEffect {
+    /// `current` in per-key mode, at the app's `brightness` on a keyboard
+    /// whose highest is `top`, its other fields kept. A colour the driver
+    /// cannot trust is not written back: per-key mode shows none, so
+    /// [`NEUTRAL_COLOR`] goes in its place.
+    fn per_key_effect(current: EffectRead, brightness: u8, top: u8) -> AaEffect {
         let mut e = current.effect.per_key();
         if !current.color_known {
             e = e.with_color(NEUTRAL_COLOR);
         }
-        if let Some(level) = level {
-            e.brightness = level;
-        }
-        levels_in_range(e)
+        // The brightness is the app's, the speed the keyboard's own.
+        let app = AaEffect { brightness, ..e }.with_top(top);
+        AaEffect { brightness: app.brightness, ..levels_in_range(e, top) }
     }
 
     /// Store per-key colours by LED: the whole table, every entry with its
@@ -1410,10 +1487,13 @@ impl<P: OutputPort> AaKeyboard<P> {
         if let Some(&(led, _)) = colors.iter().find(|(led, _)| self.layout.aa(*led).is_none()) {
             return Err(AaError::UnknownLed(led));
         }
+        if !self.lights().has(effect::MODE_PER_KEY) {
+            return Err(AaError::Unsupported(NO_SUCH_EFFECT));
+        }
         let level = effect::level(brightness)?;
         let current = self.read_effect()?;
         self.write_per_key(colors)?;
-        self.put_effect(&Self::per_key_effect(current, Some(level)))
+        self.put_effect(&Self::per_key_effect(current, level, self.lights().top))
     }
 
     /// The factory table of a layer: `1C` for the Fn layer, the model's
@@ -1679,8 +1759,10 @@ impl<P: OutputPort> AaKeyboard<P> {
         fresh: EffectRead,
         effect_color: Option<EffectColor>,
         guessed: &mut bool,
+        left: &mut Option<u8>,
     ) -> Result<Option<AaEffect>> {
         let saved = backup.effect().ok_or(AaError::Invalid(CodecError::Malformed("effect")))?;
+        let lights = self.lights();
         let color = backup.effect_color.map(EffectColor::from).or(effect_color);
         if !backup.effect_mode_known() {
             // The backup read 0: off or one of the per-key modes, it cannot
@@ -1693,10 +1775,20 @@ impl<P: OutputPort> AaKeyboard<P> {
             }
             let lit = self.layout.keys().iter().any(|k| perkey::shown(&backup.per_key.0, k.aa) != [0, 0, 0]);
             let mode = if lit { effect::MODE_PER_KEY } else { 0 };
+            if !lights.has(mode) {
+                *left = Some(mode);
+                return Ok(None);
+            }
             *guessed = true;
-            let e = levels_in_range(AaEffect { mode, ..saved }.with_color(color.unwrap_or(NEUTRAL_COLOR)));
-            e.encode()?;
+            let e = AaEffect { mode, ..saved }.with_color(color.unwrap_or(NEUTRAL_COLOR));
+            let e = levels_in_range(e, lights.top);
+            e.encode_to(lights.top)?;
             return Ok(Some(e));
+        }
+        // One an earlier version offered and the keyboard doesn't have.
+        if !lights.has(saved.mode) {
+            *left = Some(saved.mode);
+            return Ok(None);
         }
         // The keyboard may hold it as it goes there now (levels it doesn't
         // take, saved by an earlier version).
@@ -1704,8 +1796,8 @@ impl<P: OutputPort> AaKeyboard<P> {
         let same = holds(&saved) || holds(&self.as_written(saved));
         let e = match color {
             // One colour: there is none to ask for, or to tell apart.
-            _ if self.one_color() && same => return Ok(None),
-            _ if self.one_color() => self.as_written(saved),
+            _ if lights.one_color && same => return Ok(None),
+            _ if lights.one_color => self.as_written(saved),
             Some(c) if same && (fresh.color() == Some(c) || !effect::shows_color(saved.mode)) => return Ok(None),
             Some(c) => saved.with_color(c),
             None if same => return Ok(None),
@@ -1714,8 +1806,8 @@ impl<P: OutputPort> AaKeyboard<P> {
             None if !effect::shows_color(saved.mode) => saved.with_color(NEUTRAL_COLOR),
             None => return Err(AaError::ColorUnknown),
         };
-        let e = levels_in_range(e);
-        e.encode()?;
+        let e = levels_in_range(e, lights.top);
+        e.encode_to(lights.top)?;
         Ok(Some(e))
     }
 
@@ -1796,7 +1888,8 @@ impl<P: OutputPort> AaKeyboard<P> {
         let mut guessed = false;
         let lights = match fresh_lights {
             Some((fresh_effect, fresh_per_key)) => {
-                let effect = self.plan_effect(backup, fresh_effect, effect_color, &mut guessed)?;
+                let effect =
+                    self.plan_effect(backup, fresh_effect, effect_color, &mut guessed, &mut report.effect_left)?;
                 let mut per_key = perkey::well_formed(&backup.per_key.0);
                 self.keep_other_per_key_slots(&mut per_key, &fresh_per_key);
                 guard::guard_per_key(&per_key)?;
@@ -1829,7 +1922,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             // black one look alike).
             let mut shown_now = perkey::well_formed(&fresh_per_key);
             self.keep_other_per_key_slots(&mut shown_now, &fresh_per_key);
-            if per_key != shown_now {
+            if per_key != shown_now && self.lights().per_key {
                 let r = self.put_per_key(&fresh_per_key, &per_key);
                 record(&mut report, "per-key table", r)?;
             }

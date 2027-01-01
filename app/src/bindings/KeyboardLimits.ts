@@ -10,8 +10,8 @@ import type { ScreenFrameLimits } from "./ScreenFrameLimits";
  */
 export type KeyboardLimits = { 
 /**
- * Brightness levels of effects and per-key designs (the app's 0–5
- * scale in every family).
+ * Brightness levels of effects and per-key designs, on the app's
+ * scale: 5 is the keyboard's highest in every family.
  */
 brightness: LevelRange, 
 /**
