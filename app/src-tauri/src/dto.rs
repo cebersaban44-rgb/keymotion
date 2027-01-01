@@ -1560,6 +1560,7 @@ mod tests {
                     "readWhenOpened": aa,
                     "backups": aa,
                     "reportsItself": aa,
+                    "liveLights": true,
                     "reportsSettings": aa,
                     "saysLightLingers": aa,
                     "redReadBackIsOpen": !aa,
