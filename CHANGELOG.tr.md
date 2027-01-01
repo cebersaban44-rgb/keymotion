@@ -38,9 +38,12 @@ ilgilendiren bir değişiklik bunu belirtir.
   taşıyan AK820** için ayrı bir deneme rehberi var. Işığı, renkleri ve tuşları
   küçük adımlarla dener (AK820'de yalnız ışığı), her adımdan önce neyin geri
   gelmeyeceğini söyler ve klavyenizde çalışanı açar. Işıklar sayfası bu
-  klavyelerin kendi efektlerini ve renklerini gösterir.
-- **SparkLink platformundaki klavyeler tanınıyor:** AJAZZ'ın AK820 V2 ve AK980
-  MAX'i ile başka markalarınkiler. Keymotion bunlarda henüz değişiklik
+  klavyelerin kendi efektlerini ve renklerini, Tuş atama sayfası da yalnız
+  kabul ettiklerini gösterir.
+- **AJAZZ'ın SparkLink platformundaki AK820 V2 ve AK980 MAX klavyeleri** için
+  de deneme rehberi var. Önce klavyeyi yedekler, sonra ışığı, tuşları ve bir
+  makroyu küçük adımlarla dener ve klavyenizde çalışanı açar. Başka markaların
+  bu platformdaki klavyeleri de tanınıyor. Keymotion onlarda henüz değişiklik
   yapamıyor; gönderdiğiniz bilgiler buna yardım ediyor.
 - **Kabloyu takmaya yardım:** yalnız 2.4 GHz alıcı ya da Bluetooth bağlıyken
   Keymotion adımları tek tek gösterir, klavyeyi bulunca söyler. AULA, EPOMAKER
@@ -101,6 +104,7 @@ ilgilendiren bir değişiklik bunu belirtir.
   durduruyor.
 - Epomaker HE80: Kapalı kaydedilince artık kaydedilmediği yazmıyor. Hatayı
   nqble buldu ve ölçtü.
+- Deneme rehberinde hızlı ilerleyince adım artık kaybolmuyor.
 - **Klavyelere artık sahip olmadıkları bir özellik sunulmuyor:** ışıksız
   satılan modelde ışık, klavyede olmayan makro, renk ya da efekt görünmüyor.
   K68, K980, SZ75 ve Womier M98'de Home ve End tuşları da atanabiliyor.

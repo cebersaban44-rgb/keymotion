@@ -40,10 +40,13 @@ are only on GitHub. A change that concerns only one of them says so.
   have a test guide of their own. It tries light, colors and keys in small
   steps (on the AK820 only the light), says before each what won't come back,
   and opens what worked on your keyboard. The Lighting page shows these
-  keyboards' own effects and colors.
-- **Keyboards on the SparkLink platform are recognized:** AJAZZ's AK820 V2 and
-  AK980 MAX, and other brands'. Keymotion can't change them yet; the details
-  you send help us get there.
+  keyboards' own effects and colors, and the Key mapping page only what they
+  take.
+- **AJAZZ's AK820 V2 and AK980 MAX, on the SparkLink platform,** have a test
+  guide too. It backs the keyboard up first, then tries light, keys and a
+  macro in small steps, and opens what worked on your keyboard. Other brands'
+  keyboards on this platform are recognized. Keymotion can't change those yet;
+  the details you send help us get there.
 - **Help with connecting the cable:** with only a 2.4 GHz receiver or
   Bluetooth connected, Keymotion shows each step and says when it found the
   keyboard. It now notices the receivers of AULA, EPOMAKER and other brands
@@ -104,6 +107,7 @@ are only on GitHub. A change that concerns only one of them says so.
   seconds first.
 - Epomaker HE80: saving Off no longer says that it wasn't saved. Found and
   measured by nqble.
+- The test guide no longer loses a step when you click through it quickly.
 - **Keyboards are no longer offered what they don't have,** such as lights on
   models sold without them, or macros, colors and effects they lack. The keys
   Home and End can be set on the K68, K980, SZ75 and Womier M98.
