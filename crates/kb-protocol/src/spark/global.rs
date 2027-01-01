@@ -85,7 +85,7 @@ pub fn light_sleep(reply: &[u8]) -> Result<u16, CodecError> {
 }
 
 /// `02 0E 00`: room for macros.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct MacroSpace {
     pub slots: u8,
     /// Steps of all macros together.
