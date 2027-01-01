@@ -818,6 +818,8 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
           {t("kg.paint.lost")}
         </Hint>
       )}
+      {/* On these the painted keys lie over the effect. */}
+      {way === "effect" && reads && paintedBefore(p) && <Hint data="painted-stay">{t("kg.effect.painted")}</Hint>}
       {way === "perKey" && paintedBefore(p) && (
         <Hint warn icon={TriangleAlert} data="paint-warn">
           {t("kg.paint.warn")}
@@ -947,6 +949,7 @@ function Result({ p, way, ready, seen, result, question }: { p: KindProgress; wa
   const busy = useKindGuide((s) => s.busy);
   const [sent, setSent] = useState(false);
   const keys = useLightKeys();
+  const escStays = useKindGuide((s) => s.answer?.escStays === true);
   if (!ready && !result) {
     return (
       <button type="button" className="btn-subtle btn-sm mt-4" disabled={busy !== null} onClick={() => void answerKind(way, "skipped")} data-guide-result="skipped">
@@ -980,13 +983,13 @@ function Result({ p, way, ready, seen, result, question }: { p: KindProgress; wa
       </div>
       {result === "failed" && (
         <div className="mt-3 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" data-kind-failed>
-          <p>{t(way === "macros" ? "kg.failed.macro" : way === "keymap" || esc ? "kg.failed.key" : "kg.failed.light", { keys })}</p>
+          <p>{t(way === "macros" ? "kg.failed.macro" : way === "keymap" ? "kg.failed.key" : esc ? "kg.failed.esc" : "kg.failed.light", { keys })}</p>
           {undo && !(p.manner === "reads" && way === "perKey" && !ready) && (
             <button type="button" className="btn-secondary btn-sm self-start" disabled={busy !== null} onClick={() => void undoKind(way).then(setSent)} data-kind-undo>
               {t(undo)}
             </button>
           )}
-          {sent && (
+          {sent && !escStays && (
             <p role="status" className="text-ok">
               {t("kg.failed.sent")}
             </p>
