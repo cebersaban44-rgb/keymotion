@@ -2427,7 +2427,7 @@ function mockKindKeyboard(): KeyboardInfo {
     featureStates: [],
     // `&elsewhere`: another program painted some keys, until the guide has
     // them taken off. `&locked`: nothing is written to it any more.
-    ...((query.has("locked") || query.has("elsewhere")) && {
+    ...((query.has("locked") || query.has("elsewhere") || query.has("esc")) && {
       aaStatus: {
         readOnly: query.has("locked") ? { kind: "magnetic-changed", keys: 3 } : null,
         liveLightsOff: null,
@@ -2436,7 +2436,7 @@ function mockKindKeyboard(): KeyboardInfo {
         backup: "sp-1ca6-090e.json",
         effectColorKnown: true,
         belowTop: false,
-        paintedElsewhere: query.has("elsewhere") && (window as unknown as { __ksMockGuide?: { elsewhere: boolean } }).__ksMockGuide?.elsewhere !== false,
+        paintedElsewhere: (window as unknown as { __ksMockGuide?: { elsewhere: boolean } }).__ksMockGuide?.elsewhere ?? query.has("elsewhere"),
         readBack: { effect: null, perKey: null, keymap: null, macros: null, restore: null, settings: null },
       },
     }),
