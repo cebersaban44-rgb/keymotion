@@ -570,10 +570,15 @@ impl Trials {
     /// them work. They stay open here, should a later version take that back
     /// (an answer with no save behind it, `proofs.toml`): nobody finds a
     /// feature locked that they use. No answer either: the guide still asks,
-    /// and "Didn't work" closes them. Whether anything changed.
+    /// and "Didn't work" closes them. Where the user answered "Worked", that
+    /// alone counts, so that "Skip" still closes it. Whether anything
+    /// changed.
     pub fn used(&mut self, key: &str, steps: &[UnlockStep]) -> bool {
         let kept = self.keyboards.get(key);
-        let new = |s: &&UnlockStep| !kept.is_some_and(|t| t.used.contains(s) || t.failed.contains_key(s));
+        let known = |t: &KeyboardTrial, s: &UnlockStep| {
+            t.used.contains(s) || t.unlocked.contains(s) || t.failed.contains_key(s)
+        };
+        let new = |s: &&UnlockStep| !kept.is_some_and(|t| known(t, s));
         let steps: Vec<_> = steps.iter().filter(new).copied().collect();
         if steps.is_empty() {
             return false;
@@ -787,7 +792,7 @@ mod tests {
             UnlockStep::ALL.iter().copied().filter(|s| !open.contains(s)).collect()
         };
         assert_eq!(shut, [UnlockStep::Keymap, UnlockStep::Macros, UnlockStep::Restore, OWN[0], OWN[1]]);
-        // Nobody has answered on a keyboard with magnetic switches.
+        // Of the keyboards with magnetic switches, one model on one firmware.
         let magnetic = models().iter().find(|m| m.listed() && m.magnetic).unwrap();
         assert!(open_steps(Standing::Untested, magnetic, &magnetic.modes[0], None, None).is_empty());
     }
@@ -1123,6 +1128,30 @@ mod tests {
         t.answer(NEW, UnlockStep::Effect, StepAnswer::Skipped, 9);
         let mut t: Trials = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
         assert!(!t.follow(&s75) && open(&t).is_empty());
+    }
+
+    /// What was saved counts once for a model (the records don't say on which
+    /// firmware), and never beside an answer.
+    #[test]
+    fn what_was_saved_is_kept_beside_the_answers() {
+        use UnlockStep::{Effect, Keymap, Macros};
+        let mut t = Trials::default();
+        t.answer("a@1.11", Effect, StepAnswer::Worked, 1);
+        t.answer("a@1.11", Macros, StepAnswer::Failed(FailedHow::Wrong), 2);
+        assert!(t.used("a@1.11", &[Effect, Keymap, Macros]) && !t.used("a@1.11", &[Effect, Keymap, Macros]));
+        assert_eq!(t.keyboards["a@1.11"].used, [Keymap].into());
+        for step in [Effect, Keymap, Macros] {
+            assert!(t.elsewhere("a@1.12", "a", step) && !t.elsewhere("a@1.11", "a", step));
+            assert!(!t.elsewhere("b@1.12", "b", step), "another model");
+        }
+        // 1.4.2 reads the file, and finds its own answers.
+        let file = serde_json::to_value(&t).unwrap();
+        let kept = &file["keyboards"]["a@1.11"];
+        assert_eq!(
+            (&kept["unlocked"], &kept["used"]),
+            (&serde_json::json!(["effect"]), &serde_json::json!(["keymap"]))
+        );
+        assert_eq!(serde_json::from_value::<Trials>(file).unwrap(), t);
     }
 
     #[test]
