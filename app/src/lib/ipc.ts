@@ -2403,6 +2403,7 @@ function mockKindKeyboard(): KeyboardInfo {
     features,
     modes: [{ connection: "usb", features, verified: false }],
     hasCommandChannel: true,
+    stalled: false,
     hasDisplayChannel: false,
     bleName: null,
     bleAddress: null,

@@ -2836,7 +2836,7 @@ export const en = {
   "kg.closed.undone": "The guide is closed. The light or key changed by the unfinished step was sent back; you can go on from where you left off.",
   "kg.closed.later": "The guide is closed. The changed light or key couldn't be sent back yet: {why} Keymotion sends it back by itself once it can.",
   "kg.waits.light": "Your old light hasn't been sent back yet. Keymotion does it by itself as soon as it can; a light you choose on the keyboard until then is replaced by it.",
-  "kg.waits.light.tells": "Your old light hasn't been sent back yet. Keymotion does it by itself as soon as it can; if you choose another one on the keyboard, that one stays.",
+  "kg.waits.light.tells": "Your old light hasn't been sent back yet. Keymotion does it by itself as soon as it can. If you choose another one on the keyboard while Keymotion is running and the cable is in, that one stays.",
   "kg.waits.key": "PgDn hasn't been given back yet. Keymotion does it by itself as soon as it can.",
   "kg.closed.away": "The guide is closed. If anything is still changed, Keymotion sends it back when the cable is plugged in.",
   "kg.closed.done": "The guide is finished. You can open it again from the Connection page.",

@@ -2776,7 +2776,7 @@ export const zhCN: Partial<Messages> = {
   "kg.closed.undone": "向导已关闭。未完成的步骤所改动的灯光或按键已恢复；你可以从上次的位置继续。",
   "kg.closed.later": "向导已关闭。改动过的灯光或按键暂时还无法恢复：{why}条件允许时，Keymotion 会自动恢复。",
   "kg.waits.light": "你原来的灯光还没有恢复。Keymotion 会在条件允许时自动恢复；在那之前你在键盘上选择的灯光会被它替换。",
-  "kg.waits.light.tells": "你原来的灯光还没有恢复。Keymotion 会在条件允许时自动恢复；如果你在键盘上选择了别的灯光，就保留那一个。",
+  "kg.waits.light.tells": "你原来的灯光还没有恢复。Keymotion 会在条件允许时自动恢复。如果你在 Keymotion 运行且数据线已连接时在键盘上选择了别的灯光，就保留那一个。",
   "kg.waits.key": "PgDn 还没有恢复。Keymotion 会在条件允许时自动恢复。",
   "kg.closed.away": "向导已关闭。如果还有改动未恢复，插上数据线后 Keymotion 会将其恢复。",
   "kg.closed.done": "向导已结束。你可以在“连接”页面再次打开它。",

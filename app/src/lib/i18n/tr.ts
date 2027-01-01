@@ -2826,7 +2826,7 @@ export const tr: Messages = {
   "kg.closed.undone": "Rehber kapandı. Yarım kalan adımda değişen ışık ya da tuş geri gönderildi; kaldığınız yerden sürdürebilirsiniz.",
   "kg.closed.later": "Rehber kapandı. Değişen ışık ya da tuş henüz geri gönderilemedi: {why} Engel kalkınca Keymotion onu kendisi geri gönderir.",
   "kg.waits.light": "Eski ışığınız henüz geri gönderilmedi. Keymotion bunu ilk fırsatta kendisi yapar; o zamana kadar klavyeden seçtiğiniz ışık onunla değişir.",
-  "kg.waits.light.tells": "Eski ışığınız henüz geri gönderilmedi. Keymotion bunu ilk fırsatta kendisi yapar; siz klavyeden başka bir ışık seçerseniz o kalır.",
+  "kg.waits.light.tells": "Eski ışığınız henüz geri gönderilmedi. Keymotion bunu ilk fırsatta kendisi yapar. Keymotion açık ve kablo takılıyken klavyeden başka bir ışık seçerseniz o kalır.",
   "kg.waits.key": "PgDn henüz geri verilmedi. Keymotion bunu ilk fırsatta kendisi yapar.",
   "kg.closed.away": "Rehber kapandı. Değişmiş bir şey kaldıysa Keymotion onu kablo takılınca geri gönderir.",
   "kg.closed.done": "Rehber bitti. Bağlantı sayfasından yeniden açabilirsiniz.",
