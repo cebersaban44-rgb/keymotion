@@ -89,7 +89,8 @@ function guide(h, kind, quiet = false) {
       if (kind === "max" && !quiet) await see('[data-kind-ok="heard"]', "the light heard from the keyboard");
       else {
         if (kind === "max") await press("[data-kind-list]");
-        await see("[data-kind-pick] option:nth-child(3)", "the list of lights");
+        // Not while the keyboard is still asked what it is.
+        await see("[data-kind-pick]:not([disabled]) option:nth-child(3)", "the list of lights");
         await h.page(`const s = document.querySelector("[data-kind-pick]"); const v = s.options[2].value;
           Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, v); s.dispatchEvent(new Event("change", { bubbles: true })); return true;`);
         await see('[data-kind-ok="picked"]', "the light picked from the list");
@@ -101,7 +102,7 @@ function guide(h, kind, quiet = false) {
       await h.until(`["light", ${at(step)}].includes(document.querySelector("[data-guide-panel]")?.dataset.guidePanel)`, `${kind}: the guide at "${step}", or asking for the light first`);
       if (step === "light" || (await h.page(`return document.querySelector("[data-guide-panel]").dataset.guidePanel;`)) === step) return;
       const how = await h.until(
-        `document.querySelector('[data-kind-confirm]:not([disabled])') ? "noted" : document.querySelector('[data-kind-ok="heard"]') ? "heard" : document.querySelector("[data-kind-pick] option:nth-child(3)") ? "list" : null`,
+        `document.querySelector('[data-kind-confirm]:not([disabled])') ? "noted" : document.querySelector('[data-kind-ok="heard"]') ? "heard" : document.querySelector("[data-kind-pick]:not([disabled]) option:nth-child(3)") ? "list" : null`,
         `${kind}: its light, before "${step}"`,
       );
       if (how === "noted") await press("[data-kind-confirm]");
