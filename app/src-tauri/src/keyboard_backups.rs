@@ -79,6 +79,8 @@ impl Held for AaSnapshot {
 
     /// The keymaps, the per-key colours and the macros (table and blocks).
     /// The effect's read-back is not reliable besides.
+    /// Not the magnetic settings: Keymotion never writes them, so it can't
+    /// lose them.
     fn fingerprint(&self) -> String {
         let mut h = Print::default();
         for part in [&self.keymap.0, &self.fn_keymap.0, &self.per_key.0, &self.macro_table.0] {
