@@ -23,5 +23,5 @@ vid = 0x1CA6
 pid = 0x090E
 product_is = ["AJAZZ AK820 V2"]
 command_usage_page = 0xFFB0
-capabilities = ["lighting", "keymap", "macros"]
+capabilities = ["lighting", "per-key-rgb", "keymap", "macros"]
 verified = false

@@ -702,11 +702,11 @@ mod tests {
         assert_eq!(open.into_iter().collect::<Vec<_>>(), [UnlockStep::Effect]);
         // A backup goes back where every other way worked.
         let v2 = model("ajazz-ak820-v2");
-        let ways = [UnlockStep::Effect, UnlockStep::Keymap, UnlockStep::Macros];
-        for n in 0..=3 {
+        let ways = [UnlockStep::Effect, UnlockStep::PerKey, UnlockStep::Keymap, UnlockStep::Macros];
+        for n in 0..=4 {
             let kept = KeyboardTrial { unlocked: ways[..n].iter().copied().collect(), ..KeyboardTrial::default() };
             let open = open_steps(Standing::Untested, v2, &v2.modes[0], None, Some(&kept));
-            assert_eq!((open.len(), open.contains(&UnlockStep::Restore)), (if n == 3 { 4 } else { n }, n == 3));
+            assert_eq!((open.len(), open.contains(&UnlockStep::Restore)), (if n == 4 { 5 } else { n }, n == 4));
         }
     }
 

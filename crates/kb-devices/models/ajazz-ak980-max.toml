@@ -24,5 +24,5 @@ vid = 0x1CA6
 pid = 0x5405
 product_is = ["AJAZZ Keyboard"]
 command_usage_page = 0xFFB0
-capabilities = ["lighting", "keymap", "macros"]
+capabilities = ["lighting", "per-key-rgb", "keymap", "macros"]
 verified = false
