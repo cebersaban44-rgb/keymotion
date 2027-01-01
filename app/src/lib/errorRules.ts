@@ -41,6 +41,7 @@ const RULES: Rule[] = [
   // Quick actions (actions/book.rs): the backend's own words, whole.
   [/^action file type:/i, "act.file.blocked", (raw) => ({ type: raw.split(":")[1]?.trim() || "?" })],
   [/^no room for another action$/i, "act.err.full"],
+  [/^no shortcut left for another action$/i, "act.err.noShortcut"],
   [/^action address$/i, "act.web.bad"],
   [/^action path$/i, "act.err.path"],
   [/^action text$/i, "act.err.text"],

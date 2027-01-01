@@ -58,6 +58,8 @@ pub enum ActionOutcome {
     /// The program in front runs as administrator: Windows lets nothing
     /// type into it.
     Admin,
+    /// The cursor is in no field for text: a button or a menu has the keys.
+    NoField,
     Failed,
 }
 
@@ -68,9 +70,19 @@ pub enum Trouble {
     /// Ctrl, Shift, Alt or Win is still down: with one of them a text would
     /// be shortcuts.
     Held,
-    Game,
-    Admin,
+    NotTyped(WhyNot),
     Failed(String),
+}
+
+/// Why a text was not typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhyNot {
+    /// A game is in front, or may be.
+    Game,
+    /// A program run as administrator is.
+    Admin,
+    /// A button or a menu has the keys.
+    NoField,
 }
 
 impl From<OpenError> for Trouble {
@@ -82,14 +94,8 @@ impl From<OpenError> for Trouble {
 /// Something the user is told in a Windows notification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tell {
-    NotOpened {
-        missing: bool,
-    },
-    /// The text was not typed: a game, or a program run as administrator,
-    /// is in front.
-    NotTyped {
-        admin: bool,
-    },
+    NotOpened { missing: bool },
+    NotTyped(WhyNot),
     Resting,
 }
 
@@ -269,13 +275,13 @@ fn run(action: &Action, hands: &dyn Hands) -> ActionOutcome {
         }
         Err(Trouble::Open(OpenError::Failed(e)) | Trouble::Failed(e)) => failed(&e),
         Err(Trouble::Held) => ActionOutcome::TooSoon,
-        Err(Trouble::Game) => {
-            hands.tell(action, Tell::NotTyped { admin: false });
-            ActionOutcome::Game
-        }
-        Err(Trouble::Admin) => {
-            hands.tell(action, Tell::NotTyped { admin: true });
-            ActionOutcome::Admin
+        Err(Trouble::NotTyped(why)) => {
+            hands.tell(action, Tell::NotTyped(why));
+            match why {
+                WhyNot::Game => ActionOutcome::Game,
+                WhyNot::Admin => ActionOutcome::Admin,
+                WhyNot::NoField => ActionOutcome::NoField,
+            }
         }
     }
 }
@@ -361,6 +367,7 @@ mod tests {
             tried: false,
             keys: Vec::new(),
             job: ActionJob::Focus,
+            sealed: None,
         }
     }
 
@@ -561,8 +568,9 @@ mod tests {
             (OpenError::Failed("x".into()).into(), ActionOutcome::Failed, opened(false)),
             (OpenError::Declined.into(), ActionOutcome::Declined, None),
             (Trouble::Held, ActionOutcome::TooSoon, None),
-            (Trouble::Game, ActionOutcome::Game, Some(Tell::NotTyped { admin: false })),
-            (Trouble::Admin, ActionOutcome::Admin, Some(Tell::NotTyped { admin: true })),
+            (Trouble::NotTyped(WhyNot::Game), ActionOutcome::Game, Some(Tell::NotTyped(WhyNot::Game))),
+            (Trouble::NotTyped(WhyNot::Admin), ActionOutcome::Admin, Some(Tell::NotTyped(WhyNot::Admin))),
+            (Trouble::NotTyped(WhyNot::NoField), ActionOutcome::NoField, Some(Tell::NotTyped(WhyNot::NoField))),
             (Trouble::Failed("x".into()), ActionOutcome::Failed, opened(false)),
         ] {
             *hands.answer.borrow_mut() = Err(answer);

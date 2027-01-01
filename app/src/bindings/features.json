@@ -537,7 +537,7 @@
     "connections": [
       "usb"
     ],
-    "guideStep": null,
+    "guideStep": "settings",
     "via": [],
     "pages": [
       "connection"

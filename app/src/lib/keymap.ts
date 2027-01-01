@@ -131,6 +131,14 @@ export const useKeymap = create<KeymapStore>((set, get) => {
     set(patch);
     save();
   };
+  /** A change of the draft by the user. An action kept for a key whose
+   *  write failed, or restored and not saved, goes with its last key: left
+   *  on and unseen it would keep its slot, its text and its shortcut. */
+  const change = (patch: Partial<KeymapStore>) => {
+    const before = [get().saved, get().draft];
+    update(patch);
+    if (saving === 0) tidyAfter(before, get());
+  };
   const record = (state: KeymapState) => ({
     saved: layersOf(state),
     writtenMs: { base: state.base.writtenMs, fn: state.fn.writtenMs },
@@ -163,6 +171,7 @@ export const useKeymap = create<KeymapStore>((set, get) => {
       const chosen = (fits && kept.draft && kept.chosen) || {};
       const draft = fits && kept.draft ? sanitize(withChosen(kept.draft, chosen), r.fixed) : clone(r.saved);
       update({ recordId, ...r, draft, chosen: stillChosen(draft, chosen) });
+      if (kept.modelId === recordId && !fits && kept.draft) tidyDropped({ ...EMPTY, ...kept.draft }, get());
     },
     setLayer: (layer) => update({ layer }),
     select: (selected) => set({ selected }),
@@ -177,7 +186,7 @@ export const useKeymap = create<KeymapStore>((set, get) => {
       if (action.kind === "default") delete next[led];
       else next[led] = action;
       const all = { ...draft, [layer]: next };
-      update({ draft: all, chosen: stillChosen(all, get().chosen) });
+      change({ draft: all, chosen: stillChosen(all, get().chosen) });
     },
     assignAction: (led, action, target) => {
       const { draft, saved, fixed } = get();
@@ -200,7 +209,7 @@ export const useKeymap = create<KeymapStore>((set, get) => {
         if (key.kind === "media") chosen[key.usage] = action;
       }
       const next = { ...draft, [layer]: { ...draft[layer], [led]: key } };
-      update({ draft: next, chosen: stillChosen(next, chosen) });
+      change({ draft: next, chosen: stillChosen(next, chosen) });
     },
     revertKey: (led, target) => {
       const { draft, saved } = get();
@@ -213,7 +222,7 @@ export const useKeymap = create<KeymapStore>((set, get) => {
       const slot = slotOf(had);
       if (slot !== null) delete chosen[slot];
       const all = { ...draft, [layer]: next };
-      update({ draft: all, chosen: stillChosen(all, chosen) });
+      change({ draft: all, chosen: stillChosen(all, chosen) });
     },
     resetLayer: (layer) => {
       // Keys whose default never comes back keep what they have.
@@ -221,7 +230,7 @@ export const useKeymap = create<KeymapStore>((set, get) => {
       const kept: LayerMap = {};
       for (const led of pinned[layer]) if (draft[layer][led]) kept[led] = draft[layer][led];
       const all = { ...draft, [layer]: kept };
-      update({ draft: all, chosen: stillChosen(all, get().chosen) });
+      change({ draft: all, chosen: stillChosen(all, get().chosen) });
     },
     save: async (opts) => {
       saving += 1;
@@ -249,15 +258,13 @@ export const useKeymap = create<KeymapStore>((set, get) => {
       }
     },
     discard: () => {
-      const { saved, draft } = get();
+      const { saved } = get();
       if (!saved) return;
-      update({ draft: clone(saved), chosen: {} });
-      // One saved for a key whose write then failed.
-      tidyAfter([draft], get());
+      change({ draft: clone(saved), chosen: {} });
     },
     dropLayer: (layer) => {
       const { draft, saved } = get();
-      if (saved && dirtyLayers(get()).includes(layer)) update({ draft: { ...draft, [layer]: clone(saved)[layer] } });
+      if (saved && dirtyLayers(get()).includes(layer)) change({ draft: { ...draft, [layer]: clone(saved)[layer] } });
     },
   };
 });
@@ -306,11 +313,27 @@ async function saveChosen(get: () => KeymapStore, update: (patch: Partial<Keymap
 /** Actions whose last key was given something else go from this computer
  *  too (the backend keeps those another keyboard or a profile has). */
 function tidyAfter(before: (Layers | null)[], now: Pick<KeymapStore, "saved" | "draft">) {
+  const gone = slotsGone(before, now);
+  if (gone.length > 0) tidyActions(gone).catch(console.error);
+}
+
+function slotsGone(before: (Layers | null)[], now: Pick<KeymapStore, "saved" | "draft">): number[] {
   const slots = (all: (Layers | null)[]) =>
     new Set(all.flatMap((x) => (x ? LAYERS.flatMap((l) => Object.values(x[l]).map(slotOf)) : [])));
   const kept = slots([now.saved, now.draft]);
-  const gone = [...slots(before)].filter((s): s is number => s !== null && !kept.has(s));
-  if (gone.length > 0) tidyActions(gone).catch(console.error);
+  return [...slots(before)].filter((s): s is number => s !== null && !kept.has(s));
+}
+
+/** A draft was dropped, as the keyboard has other keys now. Only actions no
+ *  key ever got go with it: one whose key another program took is still the
+ *  user's. */
+function tidyDropped(draft: Layers, now: Pick<KeymapStore, "saved" | "draft">) {
+  const gone = slotsGone([draft], now);
+  if (gone.length === 0) return;
+  getActions()
+    .then((state) => gone.filter((slot) => actionIn(state, slot)?.keys.length === 0))
+    .then((never) => (never.length > 0 ? tidyActions(never) : undefined))
+    .catch(console.error);
 }
 
 /** Changes to actions the keys have already: saved on this computer, the
@@ -381,6 +404,7 @@ export async function adoptKeymapRecord(recordId: string) {
       draft: clone(saved),
       chosen: {},
     });
+    tidyDropped(store.draft, { saved, draft: saved });
   } else if (state.source !== null && draftFits(loadPersisted().source, state.source)) {
     // Not loaded yet, and a kept draft still fits the keyboard: `load`
     // takes it.

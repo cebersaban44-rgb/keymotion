@@ -123,4 +123,8 @@ actionFastTitle: string, actionFastBody: string,
  * A key's text was not typed: a program run as administrator, or a
  * game or full-screen program, is in front.
  */
-actionTextTitle: string, actionAdminBody: string, actionGameBody: string, };
+actionTextTitle: string, actionAdminBody: string, actionGameBody: string, 
+/**
+ * The same, as a button or a menu had the keys.
+ */
+actionFieldBody: string, };

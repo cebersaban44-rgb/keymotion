@@ -62,6 +62,7 @@ const PATH_MAX: usize = 1_000;
 /// Errors the UI words itself.
 pub const ERR_UNKNOWN: &str = "no such action";
 pub const ERR_FULL: &str = "no room for another action";
+pub const ERR_NO_SHORTCUT: &str = "no shortcut left for another action";
 pub const ERR_NAME: &str = "action name";
 pub const ERR_WEB: &str = "action address";
 pub const ERR_PATH: &str = "action path";
@@ -171,24 +172,18 @@ impl ActionJob {
                 let folder = launch::plain_path(Path::new(&path)).is_some_and(|p| p.is_dir());
                 Self::Path { path, folder }.checked()
             }
-            // Only what can be kept: never in the open.
-            Self::Text { text } => {
-                sealed(&text).ok_or("actions not saved: the text can't be sealed")?;
-                Self::Text { text }.checked()
-            }
             job => job.checked(),
         }
     }
 }
 
-fn sealed(text: &str) -> Option<String> {
-    match kb_winsys::secret::protect(text.as_bytes(), SEAL_ENTROPY) {
-        Ok(blob) => Some(B64.encode(blob)),
-        Err(e) => {
-            tracing::warn!("a text for a key can't be sealed: {e}");
-            None
-        }
-    }
+/// The text of `job` as it may be kept: never in the open. `None` for a job
+/// without one.
+fn seal(job: &ActionJob) -> Result<Option<String>, String> {
+    let ActionJob::Text { text } = job else { return Ok(None) };
+    let blob = kb_winsys::secret::protect(text.as_bytes(), SEAL_ENTROPY)
+        .map_err(|e| format!("actions not saved: the text can't be sealed: {e}"))?;
+    Ok(Some(B64.encode(blob)))
 }
 
 fn unsealed(blob: &str) -> Option<String> {
@@ -266,6 +261,10 @@ pub struct Action {
     pub keys: Vec<KeyPlace>,
     #[serde(rename = "do")]
     pub job: ActionJob,
+    /// A text as it is on disk: sealed once, when it was given. Sealing it
+    /// again with every change could fail, and the text would be gone.
+    #[serde(skip)]
+    pub sealed: Option<String>,
 }
 
 impl Action {
@@ -305,12 +304,15 @@ enum Entry {
 impl Entry {
     fn read(v: Value) -> Self {
         let mut open = v.clone();
+        let mut blob = None;
         if open["do"]["kind"] == "text" {
             // Only a sealed one: a text in the open is not this app's.
-            let Some(text) = open["do"]["sealed"].as_str().and_then(unsealed) else { return Self::Other(v) };
+            blob = open["do"]["sealed"].as_str().map(str::to_owned);
+            let Some(text) = blob.as_deref().and_then(unsealed) else { return Self::Other(v) };
             open["do"] = json!({ "kind": "text", "text": text });
         }
-        serde_json::from_value::<Action>(open).ok().and_then(Action::checked).map_or(Self::Other(v), Self::Known)
+        let known = serde_json::from_value::<Action>(open).ok().and_then(Action::checked);
+        known.map_or(Self::Other(v), |a| Self::Known(Action { sealed: blob, ..a }))
     }
 
     fn slot(&self) -> Option<u8> {
@@ -324,8 +326,8 @@ impl Entry {
         match self {
             Self::Known(a) => {
                 let mut v = serde_json::to_value(a).unwrap_or_default();
-                if let ActionJob::Text { text } = &a.job {
-                    v["do"] = json!({ "kind": "text", "sealed": sealed(text) });
+                if matches!(a.job, ActionJob::Text { .. }) {
+                    v["do"] = json!({ "kind": "text", "sealed": a.sealed });
                 }
                 v
             }
@@ -441,6 +443,14 @@ impl Book {
         })
     }
 
+    /// The entry of `slot` is a text that can't be opened here.
+    pub fn is_locked_text(&self, slot: u8) -> bool {
+        self.entries.iter().any(|e| match e {
+            Entry::Other(v) => e.slot() == Some(slot) && v["do"]["kind"] == "text" && v["do"]["sealed"].is_string(),
+            Entry::Known(_) => false,
+        })
+    }
+
     pub fn get(&self, slot: u8) -> Option<&Action> {
         self.actions().find(|a| a.slot == slot)
     }
@@ -486,13 +496,18 @@ impl Book {
                 _ => None,
             });
             let action = known.ok_or(ERR_UNKNOWN)?;
-            action.tried &= action.job == job;
+            if action.job != job {
+                action.sealed = seal(&job)?;
+                action.tried = false;
+            }
             action.name = name;
             action.job = job;
             return Ok(slot);
         }
-        let slot = self.free_slot(way, busy).ok_or(ERR_FULL)?;
-        self.add(Action { slot, name, on: true, way, tried: false, keys: Vec::new(), job });
+        let blob = seal(&job)?;
+        let full = if way == Way::Code { ERR_FULL } else { ERR_NO_SHORTCUT };
+        let slot = self.free_slot(way, busy).ok_or(full)?;
+        self.add(Action { slot, name, on: true, way, tried: false, keys: Vec::new(), job, sealed: blob });
         self.gave(slot);
         Ok(slot)
     }
@@ -804,6 +819,8 @@ mod tests {
             [(3, "Sign".to_string()), (4, "Way".into()), (5, "Script".into())]
         );
         assert!(book.get(3).is_none(), "never run");
+        assert!(book.is_locked_text(3), "a text of another account, not of a later version");
+        assert!(!book.is_locked_text(4) && !book.is_locked_text(6));
         // A new one takes no slot of theirs, and a save keeps them whole.
         assert_eq!(new(&mut book, "New", ActionJob::Focus, &none()), Ok(8));
         book.save(&t.0).unwrap();
@@ -858,6 +875,13 @@ mod tests {
         let file = std::fs::read_to_string(t.0.join(FILE)).unwrap();
         assert!(file.contains("sealed") && !file.contains("Hello") && !file.contains("\"text\":"), "{file}");
         assert_eq!(Book::load(&t.0), book);
+        // Another change leaves what is sealed as it is.
+        let blob = |b: &Book| b.values()[0]["do"]["sealed"].as_str().unwrap().to_owned();
+        let first = blob(&book);
+        book.set_on(slot, false).unwrap();
+        book.put(Some(slot), "Text", text("Hello there, Privet 🙂"), Way::Code, &none()).unwrap();
+        book.set_on(slot, true).unwrap();
+        assert_eq!(blob(&book), first);
         // The same user's own backup brings it back, turned off.
         let backup = book.backup();
         assert!(!serde_json::to_string(&backup).unwrap().contains("Hello"));
@@ -915,6 +939,7 @@ mod tests {
             tried: true,
             keys: Vec::new(),
             job: web("https://far.example"),
+            sealed: None,
         });
         let mut backup = ActionsBackup { actions: theirs.values() };
         backup.actions.push(json!({ "slot": 12, "name": "T", "on": true, "way": "code", "do": { "kind": "text" } }));
@@ -1098,7 +1123,7 @@ mod tests {
         for _ in 0..8 {
             book.put(None, "x", ActionJob::Focus, Way::Shortcut, &busy).unwrap();
         }
-        assert_eq!(book.put(None, "x", ActionJob::Focus, Way::Shortcut, &busy), Err(ERR_FULL.into()));
+        assert_eq!(book.put(None, "x", ActionJob::Focus, Way::Shortcut, &busy), Err(ERR_NO_SHORTCUT.into()));
         assert!(!book.is_full(Way::Code));
         assert_eq!(new(&mut book, "Code", ActionJob::Focus, &busy), Ok(0), "the codes go on from their own");
         // Changed, it keeps its way.

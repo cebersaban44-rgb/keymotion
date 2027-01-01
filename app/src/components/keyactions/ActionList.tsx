@@ -25,6 +25,8 @@ export interface ActionRow {
   unsaved: boolean;
   /** Taken off the key, not saved yet. */
   gone: boolean;
+  /** Gone, and the key gets something else, not its default. */
+  replaced?: boolean;
 }
 
 export function actionRows(
@@ -52,7 +54,7 @@ export function actionRows(
       const own = of(now, on);
       if (own) return [{ ...at, ...own, unsaved: !sameAction(now, was), gone: false }];
       const before = of(was, on);
-      return before ? [{ ...at, ...before, unsaved: true, gone: true }] : [];
+      return before ? [{ ...at, ...before, unsaved: true, gone: true, replaced: now !== undefined }] : [];
     }),
   );
 }
@@ -76,6 +78,7 @@ const kindOf = (v: KeyActionView): MessageKey =>
 
 /** What the row calls it: a text by its first words. */
 function nameOf(v: KeyActionView, t: ReturnType<typeof useT>): string {
+  if (v.locked) return t("act.list.text");
   if (v.job?.kind === "focus") return t("act.focus");
   if (v.job?.kind === "text") return `“${v.job.text}”`;
   return v.name || actionSays(v, t);
@@ -96,6 +99,7 @@ export function ActionList({
   onTry,
   onEdit,
   onSwitch,
+  onAgain,
   onHover,
 }: {
   rows: ActionRow[];
@@ -104,6 +108,8 @@ export function ActionList({
   onTry: (row: ActionRow) => void;
   onEdit: (row: ActionRow) => void;
   onSwitch: (slot: number, on: boolean) => void;
+  /** Ask Windows again for a shortcut another program had. */
+  onAgain: () => void;
   onHover: (row: ActionRow | null) => void;
 }) {
   const t = useT();
@@ -113,7 +119,7 @@ export function ActionList({
   return (
     <ul className="-mx-2 flex flex-col gap-px" data-action-list>
       {rows.map((row) => {
-        const { layer, led, cap, view, ready, gone, unsaved } = row;
+        const { layer, led, cap, view, ready, gone, unsaved, replaced } = row;
         const id = `${layer}:${led}`;
         const off = !!view && !view.on;
         const name = ready ? t(ready.name) : nameOf(view!, t);
@@ -121,25 +127,29 @@ export function ActionList({
         const known = !!view?.job;
         const saveable = known && view.slot !== null && !unsaved && !gone;
         const target = view && !gone ? targetOf(view) : null;
+        const refused = !!view?.refused && !gone && !unsaved;
+        const warn = (view?.missing || refused) && !gone;
         const sub = gone
-          ? t("act.list.gone")
+          ? t(replaced ? "act.list.replaced" : "act.list.gone")
           : view?.newer
-            ? t("act.list.newer")
+            ? t(view.locked ? "act.list.locked" : "act.list.newer")
             : view && !view.job
               ? null
               : view?.missing
                 ? t("act.list.missing")
-                : waits(row)
-                  ? t("act.list.waits")
-                  : off
-                    ? t("act.list.off")
-                    : unsaved
-                      ? t("act.list.unsaved")
-                    : ready
-                      ? t("act.list.keyboard")
-                      : !view!.tried
-                        ? t("act.list.tryOnce")
-                        : t(kindOf(view!));
+                : refused
+                  ? t("act.list.refused")
+                  : waits(row)
+                    ? t("act.list.waits")
+                    : off
+                      ? t("act.list.off")
+                      : unsaved
+                        ? t("act.list.unsaved")
+                        : ready
+                          ? t("act.list.keyboard")
+                          : !view!.tried
+                            ? t("act.list.tryOnce")
+                            : t(kindOf(view!));
         return (
           <li
             key={id}
@@ -155,8 +165,8 @@ export function ActionList({
             <span className="min-w-0">
               <span className="km-row-name">{name}</span>
               {sub && (
-                <span className={`flex items-center gap-1 text-[12px] ${view?.missing && !gone ? "text-warn" : "text-ink-2"}`}>
-                  {view?.missing && !gone && <TriangleAlert size={13} className="shrink-0" aria-hidden />}
+                <span className={`flex items-center gap-1 text-[12px] ${warn ? "text-warn" : "text-ink-2"}`}>
+                  {warn && <TriangleAlert size={13} className="shrink-0" aria-hidden />}
                   {sub}
                 </span>
               )}
@@ -178,9 +188,13 @@ export function ActionList({
                 </button>
               ) : (
                 <>
-                  {view && !view.newer && (!known || view.missing) ? (
+                  {view && (view.locked || !view.newer) && (!known || view.missing) ? (
                     <button type="button" className="btn-secondary btn-sm" onClick={() => onEdit(row)}>
                       {t(known ? "act.list.again" : "act.list.choose")}
+                    </button>
+                  ) : refused ? (
+                    <button type="button" className="btn-secondary btn-sm" onClick={onAgain} data-action-again>
+                      {t("act.miss.again")}
                     </button>
                   ) : (
                     saveable && (

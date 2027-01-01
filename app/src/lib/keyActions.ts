@@ -65,9 +65,13 @@ export interface KeyActionView {
   on: boolean;
   tried: boolean;
   missing: boolean;
+  /** Another program has its shortcut. */
+  refused: boolean;
   shortcut: boolean;
-  /** Set in a later version of the app. */
+  /** Set in a later version of the app, or `locked`. */
   newer: boolean;
+  /** A text of another Windows account or computer: not to be opened here. */
+  locked?: boolean;
 }
 
 /** A key of the keyboard whose keys are shown, and what it is known to
@@ -93,7 +97,7 @@ export function viewOf(
   chosen: NewActions,
   at?: KeyAt,
 ): KeyActionView | null {
-  const none = { slot: null, job: null, name: "", on: true, tried: false, missing: false, shortcut: false, newer: false };
+  const none = { slot: null, job: null, name: "", on: true, tried: false, missing: false, refused: false, shortcut: false, newer: false };
   if (a?.kind === "media" && a.usage >= FRESH) {
     const c = chosen[a.usage];
     return c ? { ...none, ...c, shortcut: !!c.shortcut } : null;
@@ -111,11 +115,12 @@ export function viewOf(
       on: own.on,
       tried: own.tried && !edit,
       missing: own.missing && !edit,
+      refused: own.refused,
       shortcut: own.shortcut,
     };
   }
   const newer = own ? undefined : state.newer.find((x) => x.slot === slot);
-  if (newer) return { ...none, slot, name: newer.name, newer: true };
+  if (newer) return { ...none, slot, name: newer.name, newer: true, locked: newer.locked };
   // A code means nothing else; a shortcut without an action is the user's.
   return a?.kind === "media" ? { ...none, slot } : null;
 }
@@ -140,6 +145,7 @@ type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
 /** "Opens Spotify", for the selected key, the list and the drawing. */
 export function actionSays(v: KeyActionView, t: T): string {
+  if (v.locked) return t("act.sel.text");
   if (v.newer) return v.name || t("act.list.newer");
   if (!v.job) return t("act.list.elsewhere");
   if (v.job.kind === "text") return t("act.sel.text");

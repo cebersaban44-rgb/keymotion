@@ -320,6 +320,7 @@ function useTray() {
       actionTextTitle: tNow("act.notice.admin.title"),
       actionAdminBody: tNow("act.notice.admin.body"),
       actionGameBody: tNow("act.notice.game.body"),
+      actionFieldBody: tNow("act.notice.field.body"),
     }).catch(console.error);
   }, [locale, newFirmware, otherKeyboard, needsCable]);
   useEffect(() => {

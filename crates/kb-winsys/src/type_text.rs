@@ -2,10 +2,15 @@
 //! stands for it (`SendInput`).
 //!
 //! The text goes as characters, not as keys (`KEYEVENTF_UNICODE`): the
-//! keyboard layout does not matter, and no shortcut can come of it. Never a
-//! key press: no Enter, no Tab, so nothing is sent or left by itself. The
-//! clipboard is not touched. Nothing is read either: which window is in
-//! front is asked, not what is in it.
+//! keyboard layout does not matter. Never a key press: no Enter, no Tab, so
+//! nothing is sent or left by itself. The clipboard is not touched. Nothing
+//! is read either: which window is in front is asked, not what is in it.
+//!
+//! What a program makes of a letter is its own matter: with no text field
+//! active some take one for a command (a mail program's "e"), and Windows'
+//! own message boxes press the button with that letter. Where Windows tells
+//! that a button or a menu has the keys, nothing is typed
+//! ([`TypeError::NoField`]); a program that draws its own can't be known.
 //!
 //! Windows lets no program type into one that has more rights
 //! (administrator), and does not say so: that is looked at first
@@ -21,8 +26,13 @@ const AT_ONCE: usize = 40;
 pub enum TypeError {
     /// The program in front has more rights than this one.
     Elevated,
-    /// Another window came to the front meanwhile: the rest was left out.
-    Left,
+    /// A button or an open menu has the keys, no field for text.
+    NoField,
+    /// Another window came to the front, or Ctrl, Shift, Alt or Win went
+    /// down: the rest was left out. `typed`: something of it was typed.
+    Left {
+        typed: bool,
+    },
     Failed(String),
 }
 
@@ -42,10 +52,11 @@ pub fn one_line(text: &str) -> String {
     out.trim().to_owned()
 }
 
-/// Type `text` ([`one_line`] of it) into the window in front. Ctrl, Shift,
+/// Type `text` ([`one_line`] of it) into `window`, the one in front
+/// ([`crate::foreground::front_window`]), and into no other. Ctrl, Shift,
 /// Alt and Win must be up. Takes a moment for a long text.
-pub fn type_text(text: &str) -> Result<(), TypeError> {
-    sys::type_text(&one_line(text))
+pub fn type_text(text: &str, window: isize) -> Result<(), TypeError> {
+    sys::type_text(&one_line(text), window)
 }
 
 /// The text in pieces of whole characters: an emoji's two halves never come
@@ -59,7 +70,7 @@ fn pieces(text: &str) -> Vec<Vec<u16>> {
 mod sys {
     use super::{pieces, TypeError};
     use std::time::Duration;
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
     use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
     use windows::Win32::System::Threading::{
         GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -68,7 +79,10 @@ mod sys {
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
         VIRTUAL_KEY,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO, GUI_INMENUMODE,
+        GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE,
+    };
 
     /// Between two pieces.
     const PAUSE: Duration = Duration::from_millis(15);
@@ -111,7 +125,7 @@ mod sys {
         let mut pid = 0u32;
         // SAFETY: a window handle Windows gave (gone already, the call
         // gives no process) and an out pointer.
-        unsafe { GetWindowThreadProcessId(windows::Win32::Foundation::HWND(hwnd as *mut _), Some(&mut pid)) };
+        unsafe { GetWindowThreadProcessId(HWND(hwnd as *mut _), Some(&mut pid)) };
         // SAFETY: the least right there is, to ask one question; closed
         // right after.
         let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else {
@@ -123,26 +137,45 @@ mod sys {
         above
     }
 
+    /// A button or an open menu of `window` has the keys.
+    fn no_field(window: isize) -> bool {
+        // SAFETY: a window handle Windows gave; gone already, there is no
+        // thread and the question below only fails.
+        let thread = unsafe { GetWindowThreadProcessId(HWND(window as *mut _), None) };
+        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        // SAFETY: a valid out pointer with its size set.
+        if thread == 0 || unsafe { GetGUIThreadInfo(thread, &mut info) }.is_err() {
+            return false;
+        }
+        if info.flags.0 & (GUI_INMENUMODE.0 | GUI_POPUPMENUMODE.0 | GUI_SYSTEMMENUMODE.0) != 0 {
+            return true;
+        }
+        let mut name = [0u16; 32];
+        // SAFETY: a handle Windows just gave (or none: no name), and a
+        // buffer whose length the call is given.
+        let len = unsafe { GetClassNameW(info.hwndFocus, &mut name) };
+        String::from_utf16_lossy(&name[..usize::try_from(len).unwrap_or(0)]).eq_ignore_ascii_case("Button")
+    }
+
     /// A character's half, down or up: never a key.
     fn unit(unit: u16, up: KEYBD_EVENT_FLAGS) -> INPUT {
         let ki = KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: KEYEVENTF_UNICODE | up, ..Default::default() };
         INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } }
     }
 
-    pub fn type_text(text: &str) -> Result<(), TypeError> {
-        let window = front();
-        if window == 0 {
-            return Err(TypeError::Failed("no window is in front".into()));
-        }
+    pub fn type_text(text: &str, window: isize) -> Result<(), TypeError> {
         if above_us(window) {
             return Err(TypeError::Elevated);
+        }
+        if no_field(window) {
+            return Err(TypeError::NoField);
         }
         for (n, piece) in pieces(text).into_iter().enumerate() {
             if n > 0 {
                 std::thread::sleep(PAUSE);
-                if front() != window {
-                    return Err(TypeError::Left);
-                }
+            }
+            if front() != window || !crate::held::held_modifiers().is_empty() {
+                return Err(TypeError::Left { typed: n > 0 });
             }
             let inputs: Vec<INPUT> =
                 piece.iter().flat_map(|&u| [unit(u, KEYBD_EVENT_FLAGS(0)), unit(u, KEYEVENTF_KEYUP)]).collect();
@@ -158,7 +191,7 @@ mod sys {
 
 #[cfg(not(windows))]
 mod sys {
-    pub fn type_text(_text: &str) -> Result<(), super::TypeError> {
+    pub fn type_text(_text: &str, _window: isize) -> Result<(), super::TypeError> {
         Err(super::TypeError::Failed("only available on Windows".into()))
     }
 }
