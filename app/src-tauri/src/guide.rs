@@ -17,9 +17,8 @@
 //!   notes), so that it is put back after a crash or a pulled cable too.
 //! * A step out of its order is [`GuideState::NotNow`], and nothing is sent.
 
-use crate::driver::{self, Error};
+use crate::driver::{self, Error, Held};
 use crate::dto::{EffectRequest, GeometryInfo};
-use kb_core::keymap::LayerMap;
 use kb_features::UnlockStep;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::Sender;
@@ -468,8 +467,8 @@ pub trait Steps {
     fn shown_to_the_end(&mut self) {}
     fn paint_esc(&mut self) -> driver::Result<()>;
     /// Page Down acts as Pause; `held` is what the app's own record says of
-    /// the base layer, for the way back.
-    fn change_key(&mut self, held: &LayerMap) -> driver::Result<()>;
+    /// the base layer and the macros, for the way back.
+    fn change_key(&mut self, held: &Held) -> driver::Result<()>;
     fn key_back(&mut self) -> driver::Result<()>;
     /// When the backup was taken (Unix ms), and the drawing.
     fn backup(&mut self) -> driver::Result<(u64, GeometryInfo)> {
@@ -491,7 +490,7 @@ pub trait Steps {
         no_such()
     }
     /// `held`: as in [`Self::change_key`].
-    fn put_macro(&mut self, _held: &LayerMap) -> driver::Result<()> {
+    fn put_macro(&mut self, _held: &Held) -> driver::Result<()> {
         no_such()
     }
     fn macro_back(&mut self) -> driver::Result<()> {

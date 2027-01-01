@@ -3039,7 +3039,8 @@ impl Actor {
             self.check_no_stuck_keys()?;
         }
         self.settle_live_before_macros();
-        let written = self.with_command(|d| d.write_macros_from(&image, base.as_deref()));
+        let held = self.held(Layer::Base);
+        let written = self.with_command(|d| d.write_macros_from(&image, base.as_deref(), &held));
         if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now, with the
             // names the user just gave. A refused save still brings the
@@ -3113,8 +3114,14 @@ impl Actor {
         if check_keys && self.asks_about_held_keys() {
             self.check_no_stuck_keys()?;
         }
-        let before = self.recorded_layer(layer);
-        let mut held = before.clone();
+        let mut held = self.held(layer);
+        let before = held.keys.clone();
+        let onto_keys = self.facts().is_some_and(|f| f.macros_on_keys);
+        let plays = |action: &KeyAction| matches!(action, KeyAction::Macro { .. });
+        if onto_keys && map.iter().any(|(led, action)| plays(action) && before.get(led) != Some(action)) {
+            // There a macro is written onto the key that plays it.
+            self.may_write_macros()?;
+        }
         let written = self.with_command(|d| d.apply_keymap_from(layer, &map, base.as_deref(), &mut held));
         if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now. A refused
@@ -3136,13 +3143,29 @@ impl Actor {
         } else if let Err(e) = written {
             // Where keys go one by one, those that went are changed. After a
             // reset in between there is no record any more, and none is made.
-            if held != before && (before.is_empty() || self.keymaps.models.contains_key(&usb.record_id)) {
-                self.keep_keymap(usb.record_id, layer, &held);
+            if held.keys != before && (before.is_empty() || self.keymaps.models.contains_key(&usb.record_id)) {
+                self.keep_keymap(usb.record_id, layer, &held.keys);
             }
             return Err(e);
         }
         tracing::info!(?layer, keys = map.len(), record = %usb.record_id, "keymap layer written");
         Ok(self.keep_keymap(usb.record_id, layer, &map))
+    }
+
+    /// [`Self::may_write`], for a macro in a save of something else.
+    fn may_write_macros(&mut self) -> Result<(), String> {
+        let step = self.write_step.replace(UnlockStep::Macros);
+        let may = self.may_write();
+        self.write_step = step;
+        may
+    }
+
+    /// What the app's record says a layer of the keyboard on the cable holds,
+    /// and its macros.
+    fn held(&self, layer: Layer) -> driver::Held {
+        let record = self.usb.as_ref().and_then(|u| self.macros.models.get(&u.record_id));
+        let macros = record.map(StoredMacros::image_slots).unwrap_or_default();
+        driver::Held { keys: self.recorded_layer(layer), macros }
     }
 
     /// What the app's record says a layer of the keyboard on the cable holds.
@@ -4986,14 +5009,15 @@ impl Actor {
                 let painted = driver.is_some_and(Driver::paints_again).then_some(UnlockStep::PerKey);
                 [UnlockStep::Effect].into_iter().chain(painted).collect()
             }
-            GuideAction::MacroPut | GuideAction::MacroBack | GuideAction::KeyAnew => {
-                driver.map_or(&[UnlockStep::Macros, UnlockStep::Keymap][..], Driver::macro_goes_by).to_vec()
+            GuideAction::KeyChange | GuideAction::MacroPut | GuideAction::MacroBack | GuideAction::KeyAnew => {
+                let plays = *action != GuideAction::KeyChange;
+                let held = self.held(Layer::Base);
+                driver.map_or_else(|| driver::page_down_goes_by(plays), |d| d.page_down_goes_by(plays, &held))
             }
             GuideAction::Ask
             | GuideAction::Listen
             | GuideAction::OldLight { .. }
             | GuideAction::LightBack
-            | GuideAction::KeyChange
             | GuideAction::KeyBack
             | GuideAction::Backup
             | GuideAction::Compare
@@ -5015,7 +5039,7 @@ impl Actor {
             return;
         }
         self.end_live();
-        let held = self.recorded_layer(Layer::Base);
+        let held = self.held(Layer::Base);
         // What can't go now is refused before anything is sent.
         let ready = self.guide_do(|s| {
             let hears = *action != GuideAction::Listen || s.tells_its_light();
