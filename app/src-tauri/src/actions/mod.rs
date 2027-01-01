@@ -17,23 +17,28 @@
 //! * With the keyboard simulator the real keyboard is not listened to and
 //!   nothing is opened.
 //!
-//! Until the measurement on a real keyboard has decided how the presses
-//! come in ([`book::WAY`]), no page of the app offers any of this.
+//! Which way a new action's presses come in is one constant
+//! ([`book::WAY`]); a key whose presses don't arrive can get the other way
+//! from the page.
 
 pub mod book;
 pub mod rules;
 
 use crate::device::DeviceHandle;
-use crate::dto::{PomodoroStatus, TrayTexts};
+use crate::dto::{KeyActionInfo, PomodoroStatus, TrayTexts};
 use crate::pomodoro::{PomodoroAction, PomodoroHandle};
 use crate::profiles::ProfileStore;
 use crate::settings::Keymaps;
-use book::{Action, ActionJob, ActionsBackup, Book, Merged};
-use kb_winsys::action_keys::{code_of, Listener, Press, SLOTS};
+use book::{Action, ActionJob, ActionsBackup, Book, Busy, KeyPlace, Merged, Way, WAY};
+use kb_devices::ConnectionKind;
+use kb_features::FeatureId;
+use kb_winsys::action_keys::{
+    code_of, shortcut_free, shortcut_of, Ids, Listener, Press, Wanted, CODE_SLOTS, SHORTCUT_MODS, SLOTS,
+};
 use kb_winsys::launch::{self, OpenError};
 use rules::{ActionOutcome, Hands, Rules, Tell};
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -54,15 +59,25 @@ const MODIFIERS_UP_WITHIN: Duration = Duration::from_secs(1);
 #[ts(export)]
 pub struct ActionInfo {
     pub slot: u8,
-    /// The media code a key with it sends: the key's action in the keymap
-    /// is `{ kind: "media", usage }`.
-    pub usage: u16,
+    /// What a key with it sends: the key's action in the keymap.
+    pub key: KeyActionInfo,
+    /// It sends a shortcut, not a code of its own: with the app closed the
+    /// program in front gets it.
+    pub shortcut: bool,
     pub name: String,
     pub on: bool,
+    /// A press of its key has started it once.
+    pub tried: bool,
+    /// The keys this computer gave it. A key with its code that is not
+    /// among them was set up on another computer.
+    pub keys: Vec<KeyPlace>,
     pub job: ActionJob,
     /// Its file or folder is not there. Looked at only for one that is on
     /// and on this computer's own drives.
     pub missing: bool,
+    /// Another program has its shortcut: Windows does not tell the app about
+    /// the key ([`ActionsHandle::listen_again`]).
+    pub refused: bool,
 }
 
 /// An action of a later version of the app: kept, never run.
@@ -71,7 +86,7 @@ pub struct ActionInfo {
 #[ts(export)]
 pub struct NewerAction {
     pub slot: u8,
-    pub usage: u16,
+    pub key: KeyActionInfo,
     /// Empty when it has none this version can read.
     pub name: String,
 }
@@ -106,7 +121,6 @@ pub struct ActionsState {
 #[ts(export)]
 pub struct ActionPressed {
     pub slot: u8,
-    pub usage: u16,
     pub outcome: ActionOutcome,
 }
 
@@ -116,6 +130,17 @@ pub struct ActionPressed {
 pub struct InstalledApp {
     /// Windows' id of it.
     pub id: String,
+    pub name: String,
+    /// It has a window on the desktop now.
+    pub open: bool,
+}
+
+/// A file or folder the user chose, or one of Windows' own folders.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct ChosenPath {
+    pub path: String,
+    /// As Explorer shows it.
     pub name: String,
 }
 
@@ -137,26 +162,88 @@ pub struct ActionsHandle {
     presses: SyncSender<Press>,
 }
 
+/// A receiver sold with some of these keyboards; others have the same ids on
+/// their cable.
+const RECEIVER: Ids = (0x05AC, 0x024F);
+
 /// A keyboard whose key may stand for an action: SONiX's own ids, and every
 /// id of a keyboard on the app's list (receivers of other makers' ids among
 /// them). The codes mean nothing on any keyboard, so this only keeps the
 /// others' reports from being read at all.
 fn ours(vid: u16, pid: u16) -> bool {
-    /// A receiver sold with some of these keyboards.
-    const RECEIVER: (u16, u16) = (0x05AC, 0x024F);
     vid == kb_core::detect::SONIX_VID
         || (vid, pid) == RECEIVER
         || kb_devices::catalogue()
             .is_ok_and(|all| all.iter().any(|m| m.modes.iter().any(|mode| (mode.vid, mode.pid) == (vid, pid))))
 }
 
-/// Slots that keys send now, by the keymap records and the profiles.
+/// What a key of `slot` sends, as the keymap has it.
+fn key_of(slot: u8) -> KeyActionInfo {
+    match (code_of(slot), shortcut_of(slot)) {
+        (Some(usage), _) => KeyActionInfo::Media { usage },
+        (_, Some(code)) => KeyActionInfo::Key { modifiers: SHORTCUT_MODS, code },
+        _ => KeyActionInfo::Default,
+    }
+}
+
+/// The slots among a layer's entries.
 fn slots_on_keys<'a>(entries: impl Iterator<Item = &'a String>) -> BTreeSet<u8> {
     entries.filter_map(|e| book::slot_in(e)).collect()
 }
 
-fn keymap_entries(k: &Keymaps) -> impl Iterator<Item = &String> {
-    k.models.values().flat_map(|m| [&m.base, &m.fn_layer]).flat_map(|l| l.entries.values())
+/// Every key with an action's code, by the keymap records.
+fn places(k: &Keymaps) -> Vec<(u8, KeyPlace)> {
+    let layers = k.models.iter().flat_map(|(id, m)| [(id, false, &m.base), (id, true, &m.fn_layer)]);
+    layers
+        .flat_map(|(id, fn_layer, l)| {
+            l.entries.iter().filter_map(move |(led, entry)| {
+                let at = KeyPlace { keyboard: id.clone(), fn_layer, led: led.parse().ok()? };
+                Some((book::slot_in(entry)?, at))
+            })
+        })
+        .collect()
+}
+
+/// A keyboard with the ids `from` may be the one whose record is `keyboard`.
+/// Not when they are the cable's of another one, and of no receiver: a
+/// receiver and Bluetooth have ids many share, and some are not on the
+/// app's list.
+fn may_be(keyboard: &str, from: Ids) -> bool {
+    let Ok(all) = kb_devices::catalogue() else { return true };
+    let id = kb_devices::model_of_record(keyboard);
+    let has = |m: &kb_devices::Model| m.modes.iter().any(|mode| (mode.vid, mode.pid) == from);
+    let any = |kind: ConnectionKind| {
+        all.iter().flat_map(|m| &m.modes).any(|mode| mode.kind == kind && (mode.vid, mode.pid) == from)
+    };
+    let another_cable = any(ConnectionKind::Usb) && !any(ConnectionKind::Dongle) && from != RECEIVER;
+    // A keyboard known by its family alone has its ids in its name.
+    let named = || keyboard.contains(&format!("{:04x}-{:04x}", from.0, from.1));
+    all.iter().find(|m| m.id == id).map_or_else(named, has) || !another_cable
+}
+
+/// A key this computer gave `action` has it still, by the keymap records,
+/// and the keyboard the press came from (when Windows says) may be its.
+fn on_its_key(k: &Keymaps, action: &Action, from: Option<Ids>) -> bool {
+    action.keys.iter().filter(|at| from.is_none_or(|ids| may_be(&at.keyboard, ids))).any(|at| {
+        let layer = k.models.get(&at.keyboard).map(|m| if at.fn_layer { &m.fn_layer } else { &m.base });
+        layer.and_then(|l| l.entries.get(&at.led.to_string())).and_then(|e| book::slot_in(e)) == Some(action.slot)
+    })
+}
+
+/// Windows' own folders people open most, by their names on this computer.
+pub fn usual_folders(app: &AppHandle) -> Vec<ChosenPath> {
+    let paths = app.path();
+    [paths.download_dir(), paths.document_dir(), paths.picture_dir(), paths.desktop_dir()]
+        .into_iter()
+        .flatten()
+        .filter(|p| p.is_dir())
+        .map(|p| {
+            let path = p.to_string_lossy().into_owned();
+            let own = p.file_name().map(|n| n.to_string_lossy().into_owned());
+            let name = kb_winsys::chooser::shown_name(&path).or(own).unwrap_or_else(|| path.clone());
+            ChosenPath { path, name }
+        })
+        .collect()
 }
 
 /// The cap of the first key that sends `slot`, as Windows names it
@@ -189,7 +276,7 @@ impl ActionsHandle {
         let started = std::thread::Builder::new().name("actions".into()).spawn(move || {
             for press in rx {
                 if press.down {
-                    runner.pressed(press.slot, press.at);
+                    runner.pressed(press.slot, press.at, press.from);
                 }
             }
         });
@@ -202,25 +289,37 @@ impl ActionsHandle {
         handle
     }
 
-    /// Listen exactly while some action is on.
+    /// Listen exactly while some action is on, and only to what the ones
+    /// that are on need.
     fn listen(&self, inner: &mut Inner) {
-        if !inner.book.any_on() {
-            if inner.listener.take().is_some() {
+        let wanted = Wanted::of(inner.book.on());
+        if inner.listener.as_ref().is_some_and(|l| l.wanted == wanted) {
+            return;
+        }
+        // The old one first: giving the media keys back is the program's,
+        // not one listener's.
+        let was = inner.listener.take().is_some();
+        if wanted.is_empty() {
+            if was {
                 tracing::info!("no key action is on: not listening any more");
             }
             inner.listening = ActionsListening::Off;
-            return;
-        }
-        if inner.listener.is_some() {
             return;
         }
         if crate::simulated() {
             inner.listening = ActionsListening::On;
             return;
         }
-        match Listener::start(ours, self.presses.clone()) {
+        match Listener::start(wanted, ours, self.presses.clone()) {
             Ok(l) => {
-                tracing::info!("listening for the keys with an action");
+                tracing::info!(
+                    codes = l.wanted.codes,
+                    shortcuts = l.wanted.shortcuts.len(),
+                    "listening for action keys"
+                );
+                if !l.refused.is_empty() {
+                    tracing::warn!(slots = ?l.refused, "another program has these shortcuts: their keys are not heard");
+                }
                 inner.listener = Some(l);
                 inner.listening = ActionsListening::On;
             }
@@ -231,36 +330,57 @@ impl ActionsHandle {
         }
     }
 
-    /// A key with an action code went down at `at`. A code no keymap record
-    /// or profile here has was put on the keyboard by another computer: it
-    /// stands for something there, not here.
-    pub fn pressed(&self, slot: u8, at: Instant) -> Option<ActionOutcome> {
-        let usage = code_of(slot)?;
+    /// A key with an action code went down at `at`. A code this computer
+    /// did not put on a key that has it still was put there by another one:
+    /// it stands for something there, not here.
+    pub fn pressed(&self, slot: u8, at: Instant, from: Option<Ids>) -> Option<ActionOutcome> {
+        (slot < SLOTS).then_some(())?;
+        let waited = at.elapsed();
         let action = self.inner.lock().ok()?.book.get(slot).cloned();
-        let action = action.filter(|_| self.on_keys().contains(&slot));
+        let action = action.filter(|a| self.with_keymaps(|k| on_its_key(k, a, from)).unwrap_or_default());
         let outcome = rules::press(&self.rules, slot, at, action.as_ref(), self);
-        tracing::info!(kind = action.as_ref().map_or("none", |a| a.job.kind()), ?outcome, "action key");
-        let _ = self.app.emit(EVENT_PRESSED, ActionPressed { slot, usage, outcome });
+        // How long the press waited for others, and what it then took: a
+        // slow program holds up every key after it.
+        let (waited_ms, took_ms) = (waited.as_millis() as u64, at.elapsed().saturating_sub(waited).as_millis() as u64);
+        let kind = action.as_ref().map_or("none", |a| a.job.kind());
+        tracing::info!(kind, ?outcome, waited_ms, took_ms, "action key");
+        let _ = self.app.emit(EVENT_PRESSED, ActionPressed { slot, outcome });
+        if outcome == ActionOutcome::Ran {
+            // That it was used, never what it opened.
+            crate::usage::record(|t| t.note_feature(FeatureId::Actions, 0));
+        }
+        if outcome == ActionOutcome::Ran && action.is_some_and(|a| !a.tried) {
+            if let Err(e) = self.change(|b| {
+                b.set_tried(slot);
+                Ok(())
+            }) {
+                tracing::warn!("{e}");
+            }
+        }
         Some(outcome)
-    }
-
-    /// "Try" in the list: do it now, on or off. Takes a moment.
-    pub fn run_now(&self, slot: u8) -> Result<ActionOutcome, String> {
-        let action = self.inner.lock().map_err(|_| "actions unavailable")?.book.get(slot).cloned();
-        let action = action.ok_or(book::ERR_UNKNOWN)?;
-        let outcome = rules::run(&action, self);
-        tracing::info!(kind = action.job.kind(), ?outcome, "action tried");
-        Ok(outcome)
     }
 
     /// Everything the UI shows. Looks at the disk for files that are gone:
     /// not on the UI thread.
     pub fn state(&self) -> Result<ActionsState, String> {
-        let (book, listening) = {
+        let (book, listening, refused) = {
             let inner = self.inner.lock().map_err(|_| "actions unavailable")?;
-            (inner.book.clone(), inner.listening)
+            let refused = inner.listener.as_ref().map(|l| l.refused.clone()).unwrap_or_default();
+            (inner.book.clone(), inner.listening, refused)
         };
-        Ok(state_of(&book, listening))
+        Ok(state_of(&book, listening, &refused))
+    }
+
+    /// Ask Windows once more for what it did not give: the presses, or a
+    /// shortcut another program had.
+    pub fn listen_again(&self) -> Result<(), String> {
+        {
+            let mut inner = self.inner.lock().map_err(|_| "actions unavailable")?;
+            inner.listener = None;
+            self.listen(&mut inner);
+        }
+        let _ = self.app.emit(EVENT_ACTIONS, self.state()?);
+        Ok(())
     }
 
     /// Change the book, keep it, and tell the UI. Nothing changes when it
@@ -285,14 +405,39 @@ impl ActionsHandle {
         Ok(out)
     }
 
-    /// Slots some key sends, here or in a profile.
-    fn on_keys(&self) -> BTreeSet<u8> {
-        let mut slots = BTreeSet::new();
-        if let Some(d) = self.app.try_state::<Arc<DeviceHandle>>() {
-            if let Ok(s) = d.snapshot.lock() {
-                slots.extend(slots_on_keys(keymap_entries(&s.keymaps)));
-            };
+    fn with_keymaps<T>(&self, f: impl FnOnce(&Keymaps) -> T) -> Option<T> {
+        let device = self.app.try_state::<Arc<DeviceHandle>>()?;
+        let snap = device.snapshot.lock().ok()?;
+        Some(f(&snap.keymaps))
+    }
+
+    /// The layer of a keyboard was written (LED → entry, before and now): a
+    /// save on the page, or a profile.
+    pub fn keys_written(
+        &self,
+        keyboard: &str,
+        fn_layer: bool,
+        before: &BTreeMap<String, String>,
+        after: &BTreeMap<String, String>,
+    ) {
+        let given = book::newly_given(before, after);
+        if given.is_empty() {
+            return;
         }
+        let kept = self.change(|b| {
+            for (slot, led) in given {
+                b.give(slot, KeyPlace { keyboard: keyboard.to_owned(), fn_layer, led });
+            }
+            Ok(())
+        });
+        if let Err(e) = kept {
+            tracing::warn!("the new action keys do nothing yet: {e}");
+        }
+    }
+
+    /// Slots of a profile's keys.
+    fn in_profiles(&self) -> BTreeSet<u8> {
+        let mut slots = BTreeSet::new();
         if let Some(p) = self.app.try_state::<Arc<Mutex<ProfileStore>>>() {
             if let Ok(p) = p.lock() {
                 let entries = p.profiles().iter().filter_map(|p| p.keymap.as_ref());
@@ -302,11 +447,29 @@ impl ActionsHandle {
         slots
     }
 
-    /// Add an action, or change the one in `slot`. Its slot.
-    pub fn save(&self, slot: Option<u8>, name: &str, job: ActionJob) -> Result<u8, String> {
-        let on_keys = self.on_keys();
+    /// Slots a new action should not get. Asking Windows about the
+    /// shortcuts takes each for a moment, so only when one is wanted.
+    fn busy(&self, shortcuts: bool) -> Busy {
+        let places = self.with_keymaps(places).unwrap_or_default();
+        let mut on_keys = self.in_profiles();
+        on_keys.extend(places.iter().map(|(slot, _)| *slot));
+        let mut busy = Busy { on_keys, places, ..Default::default() };
+        if shortcuts && !crate::simulated() {
+            let own = |slot: &u8| {
+                self.inner.lock().is_ok_and(|i| i.listener.as_ref().is_some_and(|l| l.wanted.shortcuts.contains(slot)))
+            };
+            busy.elsewhere = (CODE_SLOTS..SLOTS).filter(|slot| !own(slot) && !shortcut_free(*slot)).collect();
+        }
+        busy
+    }
+
+    /// Add an action, or change the one in `slot`. Its slot. `shortcut`: a
+    /// new one's key sends a shortcut, as its code did not arrive.
+    pub fn save(&self, slot: Option<u8>, name: &str, job: ActionJob, shortcut: bool) -> Result<u8, String> {
+        let way = if shortcut { Way::Shortcut } else { WAY };
+        let busy = self.busy(slot.is_none() && way == Way::Shortcut);
         let kind = job.kind();
-        let slot = self.change(|b| b.put(slot, name, job, &on_keys))?;
+        let slot = self.change(|b| b.put(slot, name, job, way, &busy))?;
         self.forget(slot);
         tracing::info!(slot, kind, "action saved");
         Ok(slot)
@@ -316,10 +479,25 @@ impl ActionsHandle {
         self.change(|b| b.set_on(slot, on))
     }
 
-    /// Keys that send it do nothing from now on; the UI puts them back.
-    pub fn remove(&self, slot: u8) -> Result<(), String> {
-        self.change(|b| b.remove(slot))?;
-        self.forget(slot);
+    /// Take out those of `slots` that no key sends any more, on any
+    /// keyboard or in a profile: their keys were given something else.
+    pub fn tidy(&self, slots: &[u8]) -> Result<(), String> {
+        let profiles = self.in_profiles();
+        let here = |slot: &u8| {
+            let action = self.inner.lock().ok().and_then(|i| i.book.get(*slot).cloned());
+            action.is_some_and(|a| self.with_keymaps(|k| on_its_key(k, &a, None)).unwrap_or(true))
+        };
+        let gone: Vec<u8> = slots.iter().copied().filter(|s| !profiles.contains(s) && !here(s)).collect();
+        self.change(|b| {
+            for &slot in &gone {
+                // Not there any more: nothing to do.
+                let _ = b.remove(slot);
+            }
+            Ok(())
+        })?;
+        for slot in gone {
+            self.forget(slot);
+        }
         Ok(())
     }
 
@@ -332,7 +510,11 @@ impl ActionsHandle {
     /// The programs of the Start menu. Takes up to a second.
     pub fn installed(&self) -> Result<Vec<InstalledApp>, String> {
         let apps = launch::apps()?;
-        let list = apps.iter().map(|a| InstalledApp { id: a.id.clone(), name: a.name.clone() }).collect();
+        let open = launch::open_programs();
+        let list = apps
+            .iter()
+            .map(|a| InstalledApp { id: a.id.clone(), name: a.name.clone(), open: launch::is_open(a, &open) })
+            .collect();
         if let Ok(mut known) = self.apps.lock() {
             *known = apps;
         }
@@ -350,29 +532,32 @@ impl ActionsHandle {
     /// find out which of them are here already.
     pub fn restore(&self, backup: &ActionsBackup, take: bool) -> Result<Merged, String> {
         if take {
-            let on_keys = self.on_keys();
-            return self.change(|b| Ok(b.merge(backup, &on_keys)));
+            let busy = self.busy(true);
+            return self.change(|b| Ok(b.merge(backup, &busy)));
         }
         Ok(self.inner.lock().map_err(|_| "actions unavailable")?.book.same_as(backup))
     }
 }
 
-fn state_of(book: &Book, listening: ActionsListening) -> ActionsState {
-    let usage = |slot| code_of(slot).unwrap_or_default();
+fn state_of(book: &Book, listening: ActionsListening, refused: &[u8]) -> ActionsState {
     let actions: Vec<ActionInfo> = book
         .actions()
         .map(|a| ActionInfo {
             slot: a.slot,
-            usage: usage(a.slot),
+            key: key_of(a.slot),
+            shortcut: a.way == Way::Shortcut,
             name: a.name.clone(),
             on: a.on,
+            tried: a.tried,
+            keys: a.keys.clone(),
             missing: a.on && gone(&a.job),
+            refused: a.on && refused.contains(&a.slot),
             job: a.job.clone(),
         })
         .collect();
     let newer: Vec<NewerAction> =
-        book.others().map(|(slot, name)| NewerAction { slot, usage: usage(slot), name }).collect();
-    ActionsState { full: actions.len() + newer.len() >= usize::from(SLOTS), actions, newer, listening }
+        book.others().map(|(slot, name)| NewerAction { slot, key: key_of(slot), name }).collect();
+    ActionsState { full: book.is_full(WAY), actions, newer, listening }
 }
 
 /// The file or folder is not there. Never asks another computer, by its
@@ -394,7 +579,7 @@ impl Hands for ActionsHandle {
     }
 
     fn away(&self) -> bool {
-        kb_winsys::nobody_there()
+        !kb_winsys::session::somebody_there()
     }
 
     fn wait_for_modifiers(&self) {
@@ -438,8 +623,9 @@ impl Hands for ActionsHandle {
             .and_then(|d| d.snapshot.lock().ok().and_then(|s| key_name(&s.keymaps, action.slot)));
         let (title, body) = words(&texts, action, key.as_deref(), what);
         let app_id = crate::notify::app_id(&self.app.config().identifier);
-        if let Err(e) = crate::notify::show(&app_id, &title, &body) {
-            tracing::warn!("action notification not shown: {e}");
+        match crate::notify::show(&app_id, &title, &body) {
+            Ok(()) => tracing::info!(?what, "action notification given to Windows"),
+            Err(e) => tracing::warn!(?what, "action notification not shown: {e}"),
         }
     }
 }
@@ -480,8 +666,71 @@ mod tests {
     }
 
     #[test]
-    fn slots_on_keys_come_from_both_layers() {
-        assert_eq!(slots_on_keys(keymap_entries(&keymaps())), BTreeSet::from([3, 4]));
+    fn a_key_is_told_what_to_send() {
+        assert_eq!(key_of(0), KeyActionInfo::Media { usage: 0x1D0 });
+        // Ctrl+Alt+Shift+F8: what `kb measure` puts on Num *.
+        assert_eq!(key_of(39), KeyActionInfo::Key { modifiers: 7, code: 0x41 });
+        // Every slot's key is found again in a keymap record.
+        for slot in 0..SLOTS {
+            let action = KeyAction::from(key_of(slot));
+            let entry: String = action.encode().unwrap().iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(book::slot_in(&entry), Some(slot));
+        }
+    }
+
+    #[test]
+    fn the_keys_with_a_code_are_found_on_both_layers() {
+        let at = |fn_layer, id| KeyPlace { keyboard: "ajazz-ak980-pro".into(), fn_layer, led: led(id) };
+        assert_eq!(places(&keymaps()), [(3, at(false, "kp-plus")), (4, at(true, "a"))]);
+    }
+
+    /// A keyboard that went to another computer and came back reports that
+    /// one's codes as well: only the keys this one gave do something here.
+    #[test]
+    fn a_code_another_computer_gave_does_nothing_here() {
+        let at = |keyboard: &str, fn_layer, id| KeyPlace { keyboard: keyboard.into(), fn_layer, led: led(id) };
+        let action = |keys: Vec<KeyPlace>| Action {
+            slot: 3,
+            name: "Timer".into(),
+            on: true,
+            way: Way::Code,
+            tried: false,
+            keys,
+            job: ActionJob::Focus,
+        };
+        let here = |keys: Vec<KeyPlace>| on_its_key(&keymaps(), &action(keys), None);
+        assert!(here(vec![at("ajazz-ak980-pro", false, "kp-plus")]));
+        assert!(!here(vec![]), "the record alone says nothing");
+        assert!(!here(vec![at("ajazz-ak980-pro", false, "a")]), "its key has something else now");
+        assert!(!here(vec![at("ajazz-ak980-pro", true, "kp-plus")]));
+        assert!(!here(vec![at("ajazz-ak980-pro.aa", false, "kp-plus")]), "another keyboard");
+        let plus = action(vec![at("ajazz-ak980-pro", false, "kp-plus")]);
+        assert!(on_its_key(&keymaps(), &plus, Some((0x0C45, 0x8009))));
+        assert!(!on_its_key(&keymaps(), &plus, Some(another_cable())), "the code came from another keyboard");
+    }
+
+    /// The ids of a listed keyboard on its cable that the AK980 PRO has not.
+    fn another_cable() -> Ids {
+        let all = kb_devices::catalogue().unwrap();
+        let own = &all.iter().find(|m| m.id == "ajazz-ak980-pro").unwrap().modes;
+        let cables = all.iter().flat_map(|m| &m.modes).filter(|m| m.kind == ConnectionKind::Usb);
+        cables
+            .map(|m| (m.vid, m.pid))
+            .find(|ids| *ids != RECEIVER && !own.iter().any(|m| (m.vid, m.pid) == *ids))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_press_is_matched_to_its_keyboard() {
+        // The cable, and the ids the receiver and Bluetooth came with.
+        for ids in [(0x0C45, 0x8009), (0x0C45, 0xFEFE), (0x05AC, 0x024F)] {
+            assert!(may_be("ajazz-ak980-pro", ids), "{ids:04x?}");
+        }
+        assert!(!may_be("ajazz-ak980-pro", another_cable()));
+        assert!(may_be("ajazz-ak980-pro", (0x0C45, 0x0001)), "ids nobody knows prove nothing");
+        // One the app knows by its family alone.
+        assert!(may_be("family-0c45-8009-some-keyboard", (0x0C45, 0x8009)));
+        assert!(!may_be("family-0c45-9999-some-keyboard", (0x0C45, 0x8009)));
     }
 
     /// An action key is an ordinary media key in the record: it is written,
@@ -502,7 +751,7 @@ mod tests {
     #[test]
     fn both_families_keep_every_code() {
         for slot in 0..SLOTS {
-            let action = KeyAction::Consumer(code_of(slot).unwrap());
+            let action = KeyAction::from(key_of(slot));
             assert_eq!(KeyAction::decode(action.encode().unwrap()), Some(action));
             let entry = kb_protocol::aa::keymap::encode(action).unwrap();
             assert_eq!(kb_protocol::aa::keymap::decode(entry), kb_protocol::aa::keymap::Binding::Action(action));
@@ -528,7 +777,9 @@ mod tests {
             slot: 3,
             name: "Spotify".into(),
             on: true,
-            way: book::WAY,
+            way: WAY,
+            tried: false,
+            keys: Vec::new(),
             job: ActionJob::App { id: "x".into() },
         };
         assert_eq!(

@@ -27,6 +27,8 @@ pub struct App {
     /// Windows' id of it (an "application user model id").
     pub id: String,
     pub name: String,
+    /// The program file behind it; a Store app has none here.
+    pub target: Option<String>,
 }
 
 /// Why something was not opened.
@@ -173,21 +175,60 @@ fn app_id(id: &str) -> bool {
         && !id.split('\\').any(|part| part == "..")
 }
 
+/// The program files with a window on the desktop now, for the order of a
+/// list. No window's title is read, only whether it has one.
+pub fn open_programs() -> Vec<String> {
+    sys::open_programs()
+}
+
+/// `app` is one of the `open` ones ([`open_programs`]).
+pub fn is_open(app: &App, open: &[String]) -> bool {
+    // Explorer is always open, and everything it shows would be.
+    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b) && !a.to_lowercase().ends_with(r"\explorer.exe");
+    if let Some(target) = &app.target {
+        return open.iter().any(|path| same(path, target));
+    }
+    // A Store app: `Name_publisher!App` here, and its programs in
+    // `…\WindowsApps\Name_1.2.3.0_x64__publisher\`.
+    let Some((name, publisher)) = app.id.split('!').next().and_then(|family| family.rsplit_once('_')) else {
+        return false;
+    };
+    open.iter().any(|path| {
+        path.split('\\').any(|part| {
+            let mut parts = part.split('_');
+            parts.next().is_some_and(|n| n.eq_ignore_ascii_case(name))
+                && parts.next_back().is_some_and(|p| p.eq_ignore_ascii_case(publisher))
+        })
+    })
+}
+
+/// The icon the Start menu shows for `id`, `size`×`size` pixels, as RGBA
+/// (straight alpha, rows top to bottom).
+pub fn app_icon(id: &str, size: u32) -> Option<Vec<u8>> {
+    ((16..=64).contains(&size) && app_id(id)).then(|| crate::icon::app_icon(id, size)).flatten()
+}
+
 /// Open the Start menu's program `id`, one of `among` ([`apps`]).
 pub fn open_app(id: &str, among: &[App]) -> Result<(), OpenError> {
     if !among.iter().any(|a| a.id == id) || !app_id(id) {
+        return Err(OpenError::Missing);
+    }
+    // Explorer does not say whether it was there: look again just before.
+    if sys::asks_explorer() && !apps().map_err(OpenError::Failed)?.iter().any(|a| a.id == id) {
         return Err(OpenError::Missing);
     }
     sys::open(Path::new(&format!(r"shell:AppsFolder\{id}")), None)
 }
 
 #[cfg(windows)]
-mod sys {
+pub(crate) mod sys {
     use super::{App, OpenError};
     use std::path::Path;
-    use windows::core::{w, Interface, BSTR, HSTRING, PCWSTR, PWSTR};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+    use windows::core::{w, Interface, BOOL, BSTR, HSTRING, PCWSTR, PWSTR};
     use windows::Win32::Foundation::{
-        CloseHandle, ERROR_CANCELLED, ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HANDLE,
+        CloseHandle, ERROR_CANCELLED, ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HANDLE, HWND, LPARAM, PROPERTYKEY,
     };
     use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
     use windows::Win32::System::Com::{
@@ -198,11 +239,22 @@ mod sys {
     use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Shell::{
         AssocIsDangerous, BHID_EnumItems, IEnumShellItems, IShellBrowser, IShellDispatch2, IShellFolderViewDual,
-        IShellItem, IShellWindows, SHCreateItemFromParsingName, SID_STopLevelBrowser, ShellExecuteExW, ShellWindows,
-        SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SIGDN, SIGDN_NORMALDISPLAY,
+        IShellItem, IShellItem2, IShellWindows, SHCreateItemFromParsingName, SID_STopLevelBrowser, ShellExecuteExW,
+        ShellWindows, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SIGDN, SIGDN_NORMALDISPLAY,
         SIGDN_PARENTRELATIVEPARSING, SVGIO_BACKGROUND, SWC_DESKTOP, SWFO_NEEDDISPATCH,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY, SW_SHOWNORMAL};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        AllowSetForegroundWindow, EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible,
+        ASFW_ANY, SW_SHOWNORMAL,
+    };
+
+    /// `System.Link.TargetParsingPath`: the file a Start menu entry opens.
+    const TARGET: PROPERTYKEY =
+        PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25), pid: 2 };
+
+    /// How long Explorer may take. Windows' question for administrator
+    /// rights may be part of it.
+    const EXPLORER_WITHIN: Duration = Duration::from_secs(30);
 
     /// Windows calls files with this ending dangerous: it asks before it
     /// opens one from the internet.
@@ -213,10 +265,10 @@ mod sys {
     }
 
     /// COM for the calling thread, given back when dropped.
-    struct Com(bool);
+    pub struct Com(bool);
 
     impl Com {
-        fn new() -> Self {
+        pub fn new() -> Self {
             // SAFETY: paired with CoUninitialize below when it took.
             Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.is_ok())
         }
@@ -282,18 +334,45 @@ mod sys {
         }
     }
 
-    pub fn open(what: &Path, folder: Option<&Path>) -> Result<(), OpenError> {
-        let _com = Com::new();
-        let elevated = elevated();
-        if elevated || crate::package::current().is_some() {
-            let folder = folder.map(|f| f.to_string_lossy());
-            match for_explorer(&what.to_string_lossy(), folder.as_deref()) {
-                Ok(()) => return Ok(()),
-                // Never with administrator rights instead.
-                Err(e) if elevated => return Err(OpenError::Failed(format!("Explorer: {}", e.message()))),
-                Err(e) => tracing::warn!("opened without Explorer: {}", e.message()),
+    /// What is opened must not be Keymotion's child (`for_explorer`).
+    pub fn asks_explorer() -> bool {
+        elevated() || crate::package::current().is_some()
+    }
+
+    /// [`for_explorer`] on a thread of its own: an Explorer that hangs must
+    /// not hold up every other key. What it still does after the time is up
+    /// it may do; until then nothing more is asked of it.
+    fn explorer_opens(what: &Path, folder: Option<&Path>) -> Result<(), String> {
+        static ASKED: AtomicBool = AtomicBool::new(false);
+        struct Answered;
+        impl Drop for Answered {
+            fn drop(&mut self) {
+                ASKED.store(false, Ordering::SeqCst);
             }
         }
+        if ASKED.swap(true, Ordering::SeqCst) {
+            return Err("has not answered the last time yet".into());
+        }
+        let answered = Answered;
+        let text = |p: &Path| p.to_string_lossy().into_owned();
+        let (what, folder) = (text(what), folder.map(text));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let asking = std::thread::Builder::new().name("explorer".into()).spawn(move || {
+            let _answered = answered;
+            let _com = Com::new();
+            let _ = tx.send(for_explorer(&what, folder.as_deref()).map_err(|e| e.message().to_string()));
+        });
+        asking.map_err(|e| e.to_string())?;
+        rx.recv_timeout(EXPLORER_WITHIN).unwrap_or_else(|_| Err("did not answer".into()))
+    }
+
+    pub fn open(what: &Path, folder: Option<&Path>) -> Result<(), OpenError> {
+        // Never as Keymotion's child instead: with administrator rights, or
+        // inside the package.
+        if asks_explorer() {
+            return explorer_opens(what, folder).map_err(|e| OpenError::Failed(format!("Explorer: {e}")));
+        }
+        let _com = Com::new();
         let file = HSTRING::from(what.as_os_str());
         let folder = folder.map(|f| HSTRING::from(f.as_os_str()));
         let mut info = SHELLEXECUTEINFOW {
@@ -320,17 +399,53 @@ mod sys {
         })
     }
 
+    /// A string the shell allocated: read, then freed once.
+    fn taken(raw: PWSTR) -> Option<String> {
+        // SAFETY: the caller got it from the shell just now, NUL-terminated,
+        // and does not use it again.
+        unsafe {
+            let text = raw.to_string().ok();
+            CoTaskMemFree(Some(raw.0 as *const _));
+            text
+        }
+    }
+
+    pub fn text(item: &IShellItem, form: SIGDN) -> Option<String> {
+        // SAFETY: a live item of this thread.
+        unsafe { item.GetDisplayName(form) }.ok().and_then(taken)
+    }
+
+    /// The file behind a Start menu entry.
+    fn target(item: &IShellItem) -> Option<String> {
+        let item: IShellItem2 = item.cast().ok()?;
+        // SAFETY: a live item of this thread and a property key.
+        unsafe { item.GetString(&TARGET) }.ok().and_then(taken).filter(|t| t.contains(":\\"))
+    }
+
+    pub fn open_programs() -> Vec<String> {
+        unsafe extern "system" fn each(hwnd: HWND, found: LPARAM) -> BOOL {
+            // SAFETY: `found` is the list below, live for the whole call.
+            let pids = unsafe { &mut *(found.0 as *mut Vec<u32>) };
+            // SAFETY: plain questions about the window Windows named.
+            unsafe {
+                if IsWindowVisible(hwnd).as_bool() && GetWindowTextLengthW(hwnd) > 0 {
+                    let mut pid = 0;
+                    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                    pids.push(pid);
+                }
+            }
+            true.into()
+        }
+        let mut pids: Vec<u32> = Vec::new();
+        // SAFETY: the callback gets the list and ends before this returns.
+        let _ = unsafe { EnumWindows(Some(each), LPARAM(&raw mut pids as isize)) };
+        pids.sort_unstable();
+        pids.dedup();
+        pids.into_iter().filter_map(crate::foreground::image_path).collect()
+    }
+
     pub fn apps() -> Result<Vec<App>, String> {
         let _com = Com::new();
-        let text = |item: &IShellItem, form: SIGDN| -> Option<String> {
-            // SAFETY: the shell allocates the string; read, then freed once.
-            unsafe {
-                let raw: PWSTR = item.GetDisplayName(form).ok()?;
-                let text = raw.to_string().ok();
-                CoTaskMemFree(Some(raw.0 as *const _));
-                text
-            }
-        };
         // SAFETY: COM objects used on this thread only, released when
         // dropped; no bind context.
         let list = || -> windows::core::Result<Vec<App>> {
@@ -348,7 +463,7 @@ mod sys {
                 if let (Some(name), Some(id)) =
                     (text(&item, SIGDN_NORMALDISPLAY), text(&item, SIGDN_PARENTRELATIVEPARSING))
                 {
-                    out.push(App { id, name });
+                    out.push(App { id, name, target: target(&item) });
                 }
             }
             Ok(out)
@@ -370,8 +485,16 @@ mod sys {
         false
     }
 
+    pub fn asks_explorer() -> bool {
+        false
+    }
+
     pub fn apps() -> Result<Vec<App>, String> {
         Err("only available on Windows".into())
+    }
+
+    pub fn open_programs() -> Vec<String> {
+        Vec::new()
     }
 }
 
@@ -459,6 +582,23 @@ mod tests {
     }
 
     #[test]
+    fn open_programs_are_told_by_their_file() {
+        let app =
+            |id: &str, target: Option<&str>| App { id: id.into(), name: "x".into(), target: target.map(Into::into) };
+        let open = [
+            r"C:\Program Files\Discord\Discord.exe".to_owned(),
+            r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.2.3.0_x64__zpdnekdrzrea0\Spotify.exe".to_owned(),
+            r"C:\Windows\explorer.exe".to_owned(),
+        ];
+        assert!(is_open(&app("Discord", Some(r"c:\program files\discord\discord.exe")), &open));
+        assert!(is_open(&app("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", None), &open));
+        assert!(!is_open(&app("Other.App_zpdnekdrzrea0!App", None), &open));
+        assert!(!is_open(&app("Microsoft.Windows.Explorer", Some(r"C:\Windows\explorer.exe")), &open));
+        assert!(!is_open(&app("Steam", Some(r"C:\Steam\steam.exe")), &open));
+        assert!(!is_open(&app("odd", None), &open));
+    }
+
+    #[test]
     fn only_whole_plain_paths_are_opened() {
         for good in [r"C:\Program Files\A B\x.exe", r"D:\", r"\\nas\share\a.pdf", r"C:\ğüşİ\Привет 你好.txt"]
         {
@@ -508,7 +648,7 @@ mod tests {
     #[test]
     fn only_programs_on_the_list_open() {
         assert_eq!(open_app("Nobody.App_1234!App", &[]), Err(OpenError::Missing));
-        let listed = [App { id: r"..\x".into(), name: "x".into() }];
+        let listed = [App { id: r"..\x".into(), name: "x".into(), target: None }];
         assert_eq!(open_app(r"..\x", &listed), Err(OpenError::Missing));
         for good in ["Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", r"{6D809377-6AF0}\Adobe\Photoshop.exe", "Chrome"]
         {

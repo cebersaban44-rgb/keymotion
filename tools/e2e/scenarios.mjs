@@ -319,11 +319,11 @@ export const SCENARIOS = [
       const raw = () => h.invoke("sim_raw_reports");
       h.check((await raw()).length === 0, `Windows gives the app no raw reports, the keyboard's least of all (${JSON.stringify(await raw())})`);
       h.check((await actions()).listening === "off", "with no action nothing listens");
-      const site = await h.invoke("actions_save", { slot: null, name: "Example", job: { kind: "web", url: "example.com" } });
+      const site = await h.invoke("actions_save", { slot: null, shortcut: false, name: "Example", job: { kind: "web", url: "example.com" } });
       let state = await actions();
-      h.check(state.actions[0]?.usage === 0x1d0 + site && state.actions[0].job.url === "https://example.com" && state.listening === "on", `a key can open a site (${JSON.stringify(state.actions[0])})`);
+      h.check(state.actions[0]?.key.usage === 0x1d0 + site && state.actions[0].job.url === "https://example.com" && state.listening === "on", `a key can open a site (${JSON.stringify(state.actions[0])})`);
       h.check((await press(site)) === "unknown", "a code no key was given here is another computer's");
-      const timer = await h.invoke("actions_save", { slot: null, name: "Timer", job: { kind: "focus" } });
+      const timer = await h.invoke("actions_save", { slot: null, shortcut: false, name: "Timer", job: { kind: "focus" } });
       const ledOf = (hid) => kb.geometry.keys.find((k) => k.hid === hid).led;
       const before = await h.invoke("keymap_state", { recordId: kb.recordId });
       const codes = [[0x04, site], [0x05, timer]].map(([hid, slot]) => ({ led: ledOf(hid), action: { kind: "media", usage: 0x1d0 + slot } }));
@@ -334,17 +334,47 @@ export const SCENARIOS = [
       const written = await set([...keep, ...codes], before.source);
       h.check((await press(site)) === "ran" && (await press(site)) === "too-soon", "a press runs it, a second one right after does not");
       h.check((await press((site + 5) % 32)) === "unknown", "a code without an action does nothing");
-      const script = await h.invoke("actions_save", { slot: null, name: "x", job: { kind: "path", path: "C:\\x.bat", folder: false } }).then(() => "", String);
+      const script = await h.invoke("actions_save", { slot: null, shortcut: false, name: "x", job: { kind: "path", path: "C:\\x.bat", folder: false } }).then(() => "", String);
       h.check(/action file type: \.bat/.test(script), `a script is refused (${script})`);
       h.check((await press(timer)) === "ran" && (await h.invoke("pomodoro_state")).status === "running", "a key starts the focus timer");
       await h.invoke("pomodoro_control", { action: "stop" });
       await h.invoke("actions_set_on", { slot: site, on: false });
       h.check((await press(site)) === "off", "one that is off does nothing");
       await set(before.base.assignments, written.source);
-      await h.invoke("actions_remove", { slot: site });
-      await h.invoke("actions_remove", { slot: timer });
+      await h.invoke("actions_tidy", { slots: [site, timer] });
       state = await actions();
       h.check(state.actions.length === 0 && state.listening === "off", "and with the last one gone nothing listens again");
+
+      // The same on the page: what it should do, the key, save, one press.
+      const tap = tapper(h);
+      const stage = `document.querySelector("[data-action-stage]")?.dataset.actionStage ?? null`;
+      await keyMapping(h, tap);
+      await tap('[role="radiogroup"] [data-value="actions"]');
+      await tap('[data-action-kind="web"]');
+      await typeInto(h, "[data-action-url]", "example.org");
+      await h.until(`!!document.querySelector("[data-action-pick]")`, "the page to ask for a key");
+      const keyA = kb.geometry.keys.find((k) => k.hid === 0x04).id;
+      await h.page(`document.querySelector('[data-key="${keyA}"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true })); return true;`);
+      await h.until(`!!document.querySelector("[data-key-everyday]")`, "the key to be chosen");
+      h.check(true, "it says that the key won't type A any more");
+      await tap('[data-infobar="action"] .btn-primary');
+      await settles(h, stage, "wait", "saved, the page asks for a press");
+      const made = (await actions()).actions;
+      h.check(made.length === 1 && made[0].job.url === "https://example.org" && !made[0].tried, `one action was saved for it (${JSON.stringify(made)})`);
+      await press(made[0].slot);
+      await settles(h, stage, "ok", "the press came, and the page says so");
+      await tap("[data-next]");
+      await settles(h, `document.querySelector("[data-action-row]")?.innerText.includes("example.org") ?? false`, true, "the key is in the list");
+      h.check((await actions()).actions[0].tried === true, "it is remembered as tried");
+      await tap("[data-action-remove]");
+      await tap('[data-infobar="action"] .btn-primary');
+      await h.until(`!document.querySelector("[data-action-row]")`, "the row to go once that is saved");
+      let left = (await actions()).actions.length;
+      for (let i = 0; i < 20 && left > 0; i++) {
+        await h.sleep(250);
+        left = (await actions()).actions.length;
+      }
+      h.check(left === 0, "and its action goes with it");
       const st = await h.invoke("usage_status");
       h.check(st.prompt === "ask" || st.prompt === "card", `usage data asks first or shows its card (prompt ${st.prompt}, region ${st.region})`);
       h.check(st.allowed === false, "nothing is counted before the user answers");
