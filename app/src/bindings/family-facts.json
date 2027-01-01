@@ -68,7 +68,7 @@
     "readWhenOpened": true,
     "backups": true,
     "reportsItself": true,
-    "liveLights": true,
+    "liveLights": false,
     "reportsSettings": false,
     "saysLightLingers": false,
     "redReadBackIsOpen": false,

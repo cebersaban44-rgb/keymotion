@@ -276,6 +276,15 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// What the keyboard told of its own looks, if it can make sense of it;
+    /// `None` for a family whose drawing is in the model file.
+    pub fn told(&self) -> Option<Option<kb_devices::drawn::Told>> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => None,
+            Self::Spark(d) => Some(d.told()),
+        }
+    }
+
     /// The USB ids it was opened with, where backups go by them.
     pub fn usb(&self) -> Option<UsbIdentity> {
         match self {

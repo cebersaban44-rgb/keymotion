@@ -107,6 +107,16 @@ pub fn mode_capabilities(model: &Model, mode: &ModeSpec) -> Vec<Capability> {
 }
 
 impl DetectedKeyboard {
+    /// Take `model` in place of this one's: the same one with the drawing the
+    /// keyboard told of itself (`kb_devices::drawn`).
+    pub fn redraw(&mut self, model: &'static Model) {
+        let at = self.model.modes.iter().position(|m| std::ptr::eq(m, self.mode));
+        let same = model.id == self.model.id && model.modes.len() == self.model.modes.len();
+        if let Some(mode) = at.filter(|_| same).and_then(|at| model.modes.get(at)) {
+            (self.model, self.mode) = (model, mode);
+        }
+    }
+
     /// Features usable right now: what the app drives in the detected mode,
     /// given the interfaces the OS actually exposed.
     pub fn capabilities(&self) -> Vec<Capability> {

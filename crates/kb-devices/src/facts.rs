@@ -96,7 +96,9 @@ pub struct Facts {
     /// agent light streamed). "AA": not measured, no wait.
     pub rest_after_live: Option<Duration>,
     /// It shows live frames at all. Else its light is an effect, and music,
-    /// gauges, games and reminders don't show on its keys.
+    /// gauges, games and reminders don't show on its keys. SparkLink's would:
+    /// no maker's program shows how a stream ends, they keep the last colours
+    /// (K0), and putting their own light back would be a write each time.
     pub live_lights: bool,
     /// A light of a few seconds (an alert, a reminder, an agent's signal)
     /// may open a live stream of its own. Not where a stream ends with a
@@ -259,6 +261,7 @@ const SPARK_LINK: Facts = Facts {
     read_when_opened: true,
     backups: true,
     makers_page: Some("https://hj.sparklinkplayjoy.com/v2/device"),
+    live_lights: false,
     ..SHINETEK_FF02
 };
 
@@ -328,6 +331,8 @@ mod tests {
         let unknown = serde_json::from_value::<Protocol>(serde_json::json!("none of them")).unwrap_err().to_string();
         let known: BTreeSet<&str> = unknown.split('`').skip(3).step_by(2).collect();
         assert_eq!(known, names, "{unknown}");
+        // After SparkLink's live colours the last ones stay on the keys.
+        assert!(!Protocol::SparkLink.facts().live_lights && Protocol::AjazzAa.facts().live_lights);
         // No model's id ends like another family's record.
         for m in crate::catalogue().unwrap() {
             assert!(!m.id.contains('.'), "{}", m.id);

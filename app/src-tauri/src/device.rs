@@ -1906,6 +1906,9 @@ struct Actor {
     /// When the last live frame went ("04 xx" macro saves wait after it:
     /// `kb_devices::Facts::rest_after_live`).
     last_live_frame: Option<Instant>,
+    /// Keyboards that told where their keys are, by record id: their model
+    /// with that drawing (`kb_devices::drawn`).
+    drawings: HashMap<String, &'static Model>,
     /// The "AA" keyboard contents the records were last taken from (record
     /// id and [`crate::aa::AaContents::fingerprint`]).
     aa_synced: Option<(String, String)>,
@@ -2074,6 +2077,7 @@ impl Actor {
             board: Board::new(LightOrder::default()),
             live_failures: 0,
             last_live_frame: None,
+            drawings: HashMap::new(),
             aa_synced: None,
             mirror: None,
             mirror_glance: false,
@@ -3657,7 +3661,7 @@ impl Actor {
     /// A live frame is being streamed (preview or background layer).
     fn streaming(&self) -> bool {
         let wanted = self.live.is_some() || (self.has_layer() && self.opens_a_stream());
-        wanted && !self.guide_holds()
+        wanted && self.facts().is_none_or(|f| f.live_lights) && !self.guide_holds()
     }
 
     /// Whether one of the layers that show now may open a live stream on the
@@ -3887,6 +3891,35 @@ impl Actor {
         self.device_report.clone()
     }
 
+    /// A keyboard that tells where its keys are has its drawing from there
+    /// (`kb_devices::drawn`): kept by record id, as long as the app runs.
+    fn redraw(&mut self, detected: &mut [kb_core::DetectedKeyboard]) {
+        let told = self.open_driver().and_then(Driver::told);
+        if let (Some(told), Some(usb)) = (told, &self.usb) {
+            match told.and_then(|told| kb_devices::drawn::model(usb.model, &told)) {
+                Some(m) if !std::ptr::eq(m, usb.model) => {
+                    tracing::info!(record = %usb.record_id, keys = m.key_count, "drawn as the keyboard tells it");
+                    self.drawings.insert(usb.record_id.clone(), m);
+                }
+                Some(_) => {}
+                // What it told before is not what it tells now: no drawing
+                // rather than a wrong one.
+                None => {
+                    if self.drawings.remove(&usb.record_id).is_some() {
+                        tracing::warn!(record = %usb.record_id, "the keyboard no longer tells where its keys are");
+                    }
+                }
+            }
+        }
+        for k in detected {
+            let Some(model) = self.drawings.get(&k.record_id()).copied() else { continue };
+            k.redraw(model);
+            if let Some(usb) = self.usb.as_mut().filter(|u| u.record_id == k.record_id()) {
+                (usb.model, usb.mode) = (k.model, k.mode);
+            }
+        }
+    }
+
     fn enumerate(&mut self) {
         let last = std::mem::replace(&mut self.enumerated_ms, now_ms());
         if last != 0 && self.enumerated_ms.saturating_sub(last) > SLEPT_MS {
@@ -3913,7 +3946,8 @@ impl Actor {
         let found = kb_core::classify_chosen(&interfaces, &self.peers, &self.choices.picks(), radio, |iface| {
             read_layout(ports, layouts, &iface.path, iface.release, iface.usage_page)
         });
-        let detected = found.keyboards;
+        let mut detected = found.keyboards;
+        self.redraw(&mut detected);
         self.unknown = found.unknown;
         self.identities.retain(|id, _| self.unknown.iter().any(|k| k.key() == *id));
         self.told.retain(|id, _| self.unknown.iter().any(|k| k.key() == *id));
@@ -3998,6 +4032,8 @@ impl Actor {
         self.ask_stalled_again();
         self.open_to_put_back();
         let device = self.refresh_device_report();
+        // Opened just now, it may have told of its looks.
+        self.redraw(&mut detected);
         self.keep_receiver(&detected, &interfaces);
 
         let mut infos = Vec::with_capacity(detected.len());
@@ -6268,6 +6304,24 @@ mod tests {
             a.enumerate();
             a.enumerate();
             (a, sim)
+        }
+
+        #[test]
+        fn a_drawing_the_keyboard_told_takes_the_models_place() {
+            use kb_devices::drawn::{model, Told, ToldKey};
+            let dir = TempDir::new("drawn");
+            let (mut a, _) = actor(&dir.0, "");
+            let (listed, record) = a.usb.as_ref().map(|u| (u.model, u.record_id.clone())).unwrap();
+            let key =
+                |led, hid| ToldKey { led, hid, place: kb_devices::Rect { x: led.into(), y: 0.0, w: 1.0, h: 1.0 } };
+            let told = Told { keys: vec![key(0, 0x29), key(1, 0x3A), key(2, 0x3B)], ..Told::default() };
+            let drawn = model(listed, &told).unwrap();
+            a.drawings.insert(record.clone(), drawn);
+            a.enumerate();
+            let usb = a.usb.as_ref().unwrap();
+            assert!(std::ptr::eq(usb.model, drawn) && drawn.modes.iter().any(|m| std::ptr::eq(m, usb.mode)));
+            let shown = a.shared.lock().unwrap().keyboards[0].clone();
+            assert_eq!((shown.geometry.unwrap().keys.len(), &shown.model_id, shown.record_id), (3, &listed.id, record));
         }
 
         fn call<T>(a: &mut Actor, make: impl FnOnce(Reply<T>) -> Request) -> Result<T, String> {

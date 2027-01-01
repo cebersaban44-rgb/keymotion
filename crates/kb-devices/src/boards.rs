@@ -133,6 +133,19 @@ pub(crate) fn models() -> Result<Vec<Model>, ModelError> {
         .collect()
 }
 
+/// The id and the label of the key that sends this HID usage, as every
+/// drawing has them.
+pub(crate) fn key_name(hid: u8) -> Option<(String, String)> {
+    static NAMES: std::sync::OnceLock<HashMap<u8, (String, String)>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        let list: Result<List, _> = serde_json::from_str(SOURCE);
+        list.map(|l| l.keys.into_iter().map(|k| (k.0, (k.3, k.4))).collect()).unwrap_or_default()
+    });
+    // None of the listed keyboards has the right one.
+    let right_win = || (hid == 0xE7).then(|| ("rwin".to_string(), "Win".to_string()));
+    names.get(&hid).cloned().or_else(right_win)
+}
+
 /// The drawing with the keyboard's screen and knob. The drivers say that a
 /// keyboard has them, not where; they are drawn where every keyboard whose
 /// places we know has them: the knob in the top right corner, the screen

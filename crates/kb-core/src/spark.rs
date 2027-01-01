@@ -26,6 +26,7 @@
 //!   macros ([`macros`]).
 
 mod channel;
+pub mod drawing;
 pub mod keys;
 pub mod lights;
 pub mod macros;

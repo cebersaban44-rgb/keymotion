@@ -191,6 +191,11 @@ impl SparkDriver {
         }
     }
 
+    /// What it told of its looks.
+    pub fn told(&self) -> Option<kb_devices::drawn::Told> {
+        kb_core::spark::drawing::told(self.snapshot()?)
+    }
+
     /// Packets that changed something, or may have, sent so far.
     pub fn packets_sent(&self) -> u64 {
         self.kb.sent().into()
