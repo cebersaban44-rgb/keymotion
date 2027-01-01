@@ -260,6 +260,19 @@ export const SCENARIOS = [
         return part.reduce((n, v, i) => n + (Math.abs(v - whole[i]) > 24 ? 1 : 0), 0);`);
       h.check(off === 0, `the drawing is the same painted in parts and whole (${off} values differ)`);
 
+      // A change under way when the window goes is done at once, not left half-way.
+      const cut = await h.page(`
+        document.querySelector('main [data-key="h"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+        await new Promise((r) => setTimeout(r, 60));
+        Object.defineProperty(document, "hidden", { value: true, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+        await new Promise((r) => setTimeout(r, 400));
+        const colors = [${CAP("main", "h")}.color.join(), ${CAP("main", "g")}.color.join()];
+        delete document.hidden;
+        document.dispatchEvent(new Event("visibilitychange"));
+        return colors;`);
+      h.check(cut[0] === cut[1], `a key whose colour was changing as the window went has the whole colour (${cut.join(" and ")})`);
+
       // The effect list's previews move while they can be seen, and only then.
       await h.page(`document.querySelectorAll('main [role="tab"]')[0].click(); return true;`);
       await h.until(`!!document.querySelector('[data-effect="8"] canvas')`, "the effect list");

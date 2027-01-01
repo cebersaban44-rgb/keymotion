@@ -362,8 +362,9 @@ const STEP_MS = 30;
 /** The same for the slow rainbow that stands in for a light nobody can read. */
 const DRIFT_STEP_MS = 60;
 
-/** Keeps one canvas showing the keys. It paints only when something changed,
- *  and moves nothing while the drawing is out of sight. */
+/** Keeps one canvas showing the keys. It paints only when something changed.
+ *  A change of light is eased while the drawing is in sight; the look that
+ *  moves by itself moves while it is looked at (attention.ts). */
 export class KeyPainter {
   private readonly c: Ctx;
   private g: GeometryInfo | null = null;
@@ -378,6 +379,7 @@ export class KeyPainter {
   private raf = 0;
   private timer = 0;
   private seen = true;
+  private lookedAt = true;
   private drift: ((ms: number) => Look) | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -430,17 +432,19 @@ export class KeyPainter {
     this.run();
   }
 
-  /** Whether anyone can see the drawing. */
-  visible(seen: boolean) {
-    if (seen === this.seen) return;
-    this.seen = seen;
-    if (!seen) {
+  /** Whether the drawing is in sight, and looked at. */
+  visible(inSight: boolean, lookedAt: boolean) {
+    this.seen = inSight;
+    this.lookedAt = lookedAt;
+    if (this.drift) {
+      if (lookedAt) this.run();
+      else this.stop();
+    } else if (!inSight) {
+      // A change under way is done at once: the drawing is never left half-way.
       this.stop();
-      return;
+      if (this.goal) this.now = this.goal;
+      this.repaint();
     }
-    if (!this.drift && this.goal) this.now = this.goal;
-    this.repaint();
-    if (this.drift) this.run();
   }
 
   dispose() {
@@ -473,7 +477,7 @@ export class KeyPainter {
   /** Paints again `wait` ms from now: a timer, because asking for every
    *  frame of the screen costs even when nothing is painted in it. */
   private run(wait = 0) {
-    if (this.raf || this.timer || !this.seen) return;
+    if (this.raf || this.timer || !(this.drift ? this.lookedAt : this.seen)) return;
     const next = () => {
       this.timer = 0;
       this.raf = requestAnimationFrame(this.frame);

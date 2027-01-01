@@ -244,8 +244,8 @@ export function showPreview(canvas: HTMLCanvasElement, preview: Preview): () => 
   // The graphics driver restarted: the canvas is empty.
   const again = () => measure(it);
   canvas.addEventListener("contextrestored", again);
-  const unwatch = whileSeen(canvas, (seen) => {
-    it.seen = seen;
+  const unwatch = whileSeen(canvas, (_, lookedAt) => {
+    it.seen = lookedAt;
     run();
   });
   return () => {

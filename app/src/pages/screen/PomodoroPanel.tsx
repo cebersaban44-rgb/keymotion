@@ -402,11 +402,19 @@ function LightPreview({
   const keys = useMemo(() => (kb.geometry ? keyPositions(kb.geometry) : []), [kb.geometry]);
   const [now, setNow] = useState(() => Date.now());
   const box = useRef<HTMLDivElement>(null);
-  const [seen, setSeen] = useState(true);
-  useEffect(() => whileSeen(box.current!, setSeen), []);
-  const running = s.status !== "idle";
-  // Nobody looks: the run on a loop waits, a running timer goes on slowly.
-  const every = seen ? 50 : running ? 1000 : null;
+  const [inSight, setInSight] = useState(true);
+  const [lookedAt, setLookedAt] = useState(true);
+  useEffect(
+    () =>
+      whileSeen(box.current!, (sight, looked) => {
+        setInSight(sight);
+        setLookedAt(looked);
+      }),
+    [],
+  );
+  // A running timer moves as on the keys while it is in sight, also on a
+  // second screen; the idle run on a loop only while it is looked at.
+  const every = s.status !== "idle" ? (inSight ? 50 : 1000) : lookedAt ? 50 : null;
   useEffect(() => {
     if (every === null) return;
     const id = window.setInterval(() => setNow(Date.now()), every);

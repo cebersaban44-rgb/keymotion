@@ -126,7 +126,7 @@ function usePainter(g: GeometryInfo, units: number, colors: Props["colors"], key
   }, [g, units]);
 
   // Nothing moves while nobody can see it, nor with Windows' animations off.
-  useEffect(() => whileSeen(stage.current!, (seen) => painter.current?.visible(seen)), []);
+  useEffect(() => whileSeen(stage.current!, (inSight, lookedAt) => painter.current?.visible(inSight, lookedAt)), []);
   useEffect(() => onStill(setStill), []);
 
   const idle = !plain && colors == null;
