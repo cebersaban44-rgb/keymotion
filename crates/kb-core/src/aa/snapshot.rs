@@ -290,7 +290,8 @@ pub fn broken_macros(s: &AaSnapshot) -> Vec<(u8, u32)> {
         .collect()
 }
 
-/// Highest brightness and speed a read may show (written: 1–5 only).
+/// Highest brightness and speed a read may show (what is written stops at the
+/// keyboard's own highest).
 pub const READ_LEVEL_MAX: u8 = 6;
 
 /// One reason the sanity gate gives: what is wrong, where (a section, a
@@ -542,7 +543,7 @@ fn check_effect(s: &AaSnapshot, e: &AaEffect, why: &mut Vec<Reason>) {
     }
     // Levels other tools leave on this family (0–5 in the web hub and
     // AK980-Manager, 6 on some siblings) are plausible to read; writes
-    // only ever send 1–5. Off (mode 0) may hold anything.
+    // stop at the keyboard's own highest. Off (mode 0) may hold anything.
     let plausible = 0..=READ_LEVEL_MAX;
     if e.mode != 0 && (!plausible.contains(&e.brightness) || !plausible.contains(&e.speed)) {
         why.push(Reason::EffectLevels { brightness: e.brightness, speed: e.speed });
