@@ -44,7 +44,7 @@ pub const fn is_own_effect(mode: u8) -> bool {
 /// many effects one has it says itself.
 pub fn as_taken(s: &EffectSettings) -> Option<EffectSettings> {
     let taken = s.brightness <= MAX_LEVEL && s.speed <= MAX_LEVEL && s.direction <= 1;
-    taken.then(|| EffectSettings { color: if s.rainbow { [0xFF; 3] } else { s.color }, ..*s })
+    taken.then_some(EffectSettings { color: if s.rainbow { [0xFF; 3] } else { s.color }, ..*s })
 }
 
 /// The keyboard told no drawing that makes sense.
