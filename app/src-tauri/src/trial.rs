@@ -1060,9 +1060,10 @@ mod tests {
 
     /// Every keyboard whose screen says nothing special stands exactly as its
     /// model, firmware and answers have it, its own settings aside (they
-    /// have a test of their own, above); any other bytes shut the
-    /// pictures, on a keyboard whose model's owners saw them too, and
-    /// nothing else.
+    /// have a test of their own, above), and so does one whose bytes mean
+    /// nothing: it gets the very pictures 1.4.2 sent. Bytes that ask for
+    /// them another way shut the pictures, on a keyboard whose model's owners
+    /// saw them too, and nothing else.
     #[test]
     fn a_screen_like_nobodys_waits_for_the_guide_and_nothing_else_does() {
         let mut shut = 0;
@@ -1085,7 +1086,15 @@ mod tests {
                     if !offered(m, mode, UnlockStep::Screen) {
                         continue;
                     }
-                    for screen in [[1, 0], [0, 1], [2, 0xFF]] {
+                    for screen in [[2, 0xFF], [0, 7], [0xFE, 0]] {
+                        let t = tried(screen);
+                        let (now, then) = ((t.standing(), t.open()), (plain.standing(), plain.open()));
+                        assert_eq!(now, then, "{} {screen:?}", m.id);
+                        let (now, then) = ((t.free(), t.settled()), (plain.free(), plain.settled()));
+                        assert_eq!(now, then, "{} {screen:?}", m.id);
+                        assert_eq!(t.to_ask(), plain.to_ask(), "{} {screen:?}", m.id);
+                    }
+                    for screen in [[1, 0], [0, 1], [1, 0xFF]] {
                         let t = tried(screen);
                         assert_eq!(t.standing(), Standing::Untested, "{}", m.id);
                         let mut want = open.clone();
@@ -1122,9 +1131,10 @@ mod tests {
         assert!(open(&t, [0, 7]) && open(&t, [2, 0]));
         t.screen_was(&k, [1, 9]);
         assert!(open(&t, [1, 9]) && open(&t, [1, 4]) && open(&t, [1, 0]), "a leftover byte that changes");
-        assert!(!open(&t, [1, 1]) && !open(&t, [0, 9]));
+        assert!(!open(&t, [1, 1]) && !open(&t, [0, 1]));
         t.screen_was(&k, [0, 1]);
-        assert!(open(&t, [0, 1]) && !open(&t, [1, 1]) && !open(&t, [0, 9]) && open(&t, [0, 0]));
+        assert!(open(&t, [0, 1]) && !open(&t, [1, 1]) && !open(&t, [1, 9]));
+        assert!(open(&t, [0, 9]) && open(&t, [0, 0]), "as owners saw it");
         t.answer(&k, UnlockStep::Screen, StepAnswer::Failed(FailedHow::Wrong), 2);
         assert!(!open(&t, [0, 1]));
         // Kept with the answers, and left out where there is nothing to say.
