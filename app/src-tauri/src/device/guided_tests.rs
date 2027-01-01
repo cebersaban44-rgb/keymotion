@@ -104,6 +104,8 @@ fn worked(a: &mut Actor, steps: &[UnlockStep]) {
     let key = a.trial_key().unwrap();
     a.handle(Request::ConfirmFirmware(kb_devices::firmware_text(a.usb_firmware.unwrap())));
     for &step in steps {
+        show_step(a, Some(step));
+        a.step_done(step);
         a.trial_answer(&key, step, StepAnswer::Worked).unwrap();
     }
     show_step(a, None);
@@ -235,6 +237,35 @@ fn the_guide_goes_through_its_steps_in_order() {
     assert_eq!(stop(&mut a).state, GuideState::Done);
     assert!(sim.state().keys.is_empty());
     assert_eq!(sim.state().light, old);
+}
+
+/// "Worked" opens the way of writing, so it is taken only once the step did
+/// something its owner could look at: putting it back is not that.
+#[test]
+fn worked_needs_something_to_look_at() {
+    use UnlockStep::{Effect, Keymap, Live, PerKey};
+    let dir = TempDir::new("guided-worked");
+    let (mut a, _) = guided("shinetek-ak820max", &dir);
+    let key = a.trial_key().unwrap();
+    for (shown, back, action) in [
+        (Effect, Some(GuideAction::LightBack), GuideAction::LightDimmer),
+        (Live, None, GuideAction::LiveShow),
+        (PerKey, None, GuideAction::PaintEsc),
+        (Keymap, Some(GuideAction::KeyBack), GuideAction::KeyChange),
+    ] {
+        show_step(&mut a, Some(shown));
+        if let Some(back) = back.clone() {
+            step(&mut a, back);
+        }
+        assert!(a.trial_answer(&key, shown, StepAnswer::Worked).is_err(), "{shown:?}");
+        assert!(a.step_locked(shown), "{shown:?}");
+        step(&mut a, action);
+        if let Some(back) = back {
+            step(&mut a, back);
+        }
+        a.trial_answer(&key, shown, StepAnswer::Worked).unwrap();
+        assert!(!a.step_locked(shown), "{shown:?}");
+    }
 }
 
 /// A guide that was closed without a word: as soon as no step shows, what it
