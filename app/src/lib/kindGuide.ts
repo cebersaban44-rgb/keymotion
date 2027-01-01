@@ -18,14 +18,16 @@ import type { EffectRequest } from "../bindings/EffectRequest";
 import type { GuideAction } from "../bindings/GuideAction";
 import type { GuideAnswer } from "../bindings/GuideAnswer";
 import type { GuideLight } from "../bindings/GuideLight";
+import type { KeyActionInfo } from "../bindings/KeyActionInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { UnlockStep } from "../bindings/UnlockStep";
 import { focusWhenFree } from "./focus";
-import { guideStep, guideStop, trialAnswer, trialTry } from "./ipc";
+import { getKeymapState, guideStep, guideStop, trialAnswer, trialTry } from "./ipc";
 import {
   STOPS_MAX,
   afterCable,
   allPressed,
+  asksApart,
   asksForLight,
   buttonsOf,
   followKind,
@@ -41,6 +43,7 @@ import {
   undoOf,
   withKindStop,
   type KindButton,
+  type MacroOff,
   type KindProgress,
   type KindResult,
   type KindScreen,
@@ -88,6 +91,8 @@ interface KindStore {
    *  step: it starts over. `waits`: the same as `window`, and what it had
    *  changed couldn't go back yet. */
   interrupted: "cable" | "window" | "waits" | null;
+  /** What Page Down does by Keymotion's own record; `null`: it is itself. */
+  pageDown: KeyActionInfo | null;
   /** Something unexpected: nothing more is sent (`GuideState` "stopped"). */
   stopped: GuideAnswer | null;
   /** Nothing was sent, and why isn't known here (`GuideState` "not-now"). */
@@ -99,8 +104,9 @@ interface KindStore {
   /** What the guide says for a moment after it closes: finished, cut short
    *  between two steps or in the middle of one (`undone`), or without its
    *  keyboard. `later`: what it changed couldn't go back yet (`error` says
-   *  why), which the backend does by itself. */
-  closed: "done" | "cut" | "undone" | "later" | "away" | null;
+   *  why), which the backend does by itself. `macro`: nobody saw it come off
+   *  Page Down yet. */
+  closed: "done" | "cut" | "undone" | "later" | "away" | "macro" | null;
 }
 
 const NOTHING: KindShown = { pressed: 0, light: null, noted: null, replugged: false };
@@ -124,6 +130,7 @@ export const useKindGuide = create<KindStore>(() => ({
   error: null,
   attention: 0,
   closed: null,
+  pageDown: null,
 }));
 
 const get = useKindGuide.getState;
@@ -169,6 +176,8 @@ export function updateKind(change: (p: KindProgress) => KindProgress) {
 /** Counts the screens shown and the connections: an answer to something
  *  asked for before is dropped. */
 let turn = 0;
+/** Its HID usage. */
+const PAGE_DOWN = 0x4e;
 /** The step's way of writing is being opened (`trialTry`): what a button
  *  asks for waits for it. */
 let opening: Promise<unknown> = Promise.resolve();
@@ -224,6 +233,8 @@ function heard(a: GuideAction, answer: GuideAnswer) {
     const { unread } = answer;
     if (unread) updateKind((p) => ({ ...p, unread }));
   }
+  if (a.do === "macro-put" || a.do === "macro-back" || a.do === "key-anew") set({ pageDown: answer.pageDown ?? null });
+  if (a.do === "macro-put") updateKind((p) => ({ ...p, macroOff: undefined }));
   const light = answer.light ?? null;
   if (!light) return;
   // The light to go back to; the others are the guide's own.
@@ -259,6 +270,7 @@ export async function pressKind(): Promise<void> {
   const p = currentKind(get());
   if (!p || p.at === "read" || p.at === "done") return;
   const { at } = p;
+  if (asksApart(at, p) && !p.agreed) return;
   const button = buttonsOf(at, p)[get().shown.pressed];
   if (!button || !(await ask(only(button)))) return;
   const pressed = get().shown.pressed + 1;
@@ -271,6 +283,38 @@ export async function undoKind(step: KindWay): Promise<boolean> {
   const p = currentKind(get());
   const action = p && undoOf(step, p.manner);
   return !!action && (await ask(only([action]))) !== null;
+}
+
+/** The guide's macro was sent off Page Down, and nobody has seen it gone. */
+export const macroUnseen = (key: string | null) => useApp.getState().keyboards.some((k) => k.trial?.key === key && !!k.macroUnseen);
+
+/** How it came off, or didn't, as its owner saw it. Only the first command
+ *  counts, as the app's pages send no other. `open`: the step is still to be
+ *  tried, as it was left before anybody looked. */
+export async function sawMacro(how: MacroOff, open = false): Promise<void> {
+  // What was seen before the step was left says more than that it is gone now.
+  updateKind((p) => ({ ...p, macroOff: how === "later" && p.macroOff && p.macroOff !== "stayed" ? p.macroOff : how }));
+  if (how !== "stayed") await ask([{ do: "macro-gone" }]);
+  if (how !== "first" && !open) await answerKind("macros", "failed");
+}
+
+/** What Page Down does by Keymotion's record, where no answer of the guide's
+ *  has said it: the app was started again since. */
+export async function readPageDown(kb: KeyboardInfo): Promise<void> {
+  const led = kb.geometry?.keys.find((k) => k.hid === PAGE_DOWN)?.led;
+  try {
+    const { base } = await getKeymapState(kb.recordId);
+    const job = base.assignments.find((a) => a.led === led)?.action;
+    set({ pageDown: job && job.kind !== "default" ? job : null });
+  } catch (e) {
+    console.error("Page Down's job not read", e);
+  }
+}
+
+/** The macro is still on its key: Page Down's own code once more, or, if that
+ *  was done (`another`), another key's and then its own. */
+export async function takeMacroOff(another: boolean): Promise<boolean> {
+  return (await ask(only(another ? ["key-anew"] : ["macro-back"]))) !== null;
 }
 
 /** Ask the keyboard what it is, for the light noted before. */
@@ -386,7 +430,7 @@ export async function showKind(to: KindScreen): Promise<void> {
   if (key && here && changed() && !(await endKind(key))) return;
   turn++;
   const p = currentKind(get());
-  const light = !!p && asksForLight(p, to, get().told === key);
+  const light = !!p && !(to === "macros" && macroUnseen(key)) && asksForLight(p, to, get().told === key);
   set((s) => ({
     shown: { ...NOTHING, light: light ? null : s.shown.light, noted: s.shown.noted },
     answer: null,
@@ -449,8 +493,10 @@ export function openKindGuide(kb: KeyboardInfo, way?: UnlockStep) {
   const { key } = kb.trial;
   const stopped = get().key === key ? get().stopped : null;
   turn++;
-  const at = opensAt(p, way);
-  const light = asksForLight(p, at, get().told === key);
+  // First of all whether its macro is off Page Down again.
+  const unseen = p.accepted && p.steps.includes("macros") && macroUnseen(key);
+  const at = unseen ? "macros" : opensAt(p, way);
+  const light = !unseen && asksForLight(p, at, get().told === key);
   keep(key, { ...p, at: light ? "light" : at });
   set({ open: true, key, here: true, asked: false, shown: NOTHING, answer: null, now: null, nowBy: null, resume: light ? at : null, busy: null, interrupted: null, stopped, notNow: false, error: null, closed: null });
 }
@@ -461,11 +507,14 @@ export function openKindGuide(kb: KeyboardInfo, way?: UnlockStep) {
 export async function closeKindGuide(cut: boolean): Promise<void> {
   const { key, here, stopped } = get();
   const inStep = changed();
+  const at = currentKind(get());
   const undone = !cut || !key || !here || !!stopped || !inStep || (await endKind(key));
   if (!undone && get().stopped) return;
   turn++;
   // After a stop nothing is sent any more: nothing to say about it.
-  const closed = stopped ? null : !cut ? "done" : !here ? "away" : !undone ? "later" : inStep ? "undone" : "cut";
+  // The keyboard's next state may still be on its way with that.
+  const unseen = macroUnseen(key) || (inStep && !!at && asksApart(at.at, at));
+  const closed = stopped ? null : undone && here && unseen ? "macro" : !cut ? "done" : !here ? "away" : !undone ? "later" : inStep ? "undone" : "cut";
   set({ open: false, busy: null, closed });
   focusWhenFree(opener);
   opener = null;
@@ -534,7 +583,7 @@ export function useKindGuideFollow() {
     const p = currentKind(before);
     if (!p) return;
     if (p.at !== "cable") {
-      if (asksForLight(p, p.at, before.told === before.key)) void showKind(p.at);
+      if (!(p.at === "macros" && macroUnseen(before.key)) && asksForLight(p, p.at, before.told === before.key)) void showKind(p.at);
       return;
     }
     void ask(only(afterCable(p.manner))).then((a) => {

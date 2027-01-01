@@ -2254,8 +2254,6 @@ impl From<kb_protocol::sonix::Motion> for EffectMotion {
 #[serde(rename_all = "kebab-case")]
 #[ts(export)]
 pub enum OwnColors {
-    /// Any, or many at once.
-    Any,
     /// One of the keyboard's row ([`ColorRow::colors`]), or many at once.
     Row,
     /// A fade between two ([`ColorRow::fades`]).
@@ -2374,6 +2372,16 @@ pub struct EffectRequest {
     pub brightness: u8,
     pub speed: u8,
     pub direction: u8,
+    /// Which of the keyboard's colours it is ([`ColorRow::colors`], from 1).
+    /// Asked for with another colour than that one's, where
+    /// [`ColorRow::change`] is set: that one becomes `color`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub swatch: Option<u8>,
+}
+
+pub fn hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
 }
 
 pub fn parse_hex(s: &str) -> Result<[u8; 3], String> {
@@ -2401,14 +2409,14 @@ impl EffectRequest {
 /// The colour as it is, with no calibration in between.
 impl From<kb_protocol::sonix::EffectSettings> for EffectRequest {
     fn from(s: kb_protocol::sonix::EffectSettings) -> Self {
-        let [r, g, b] = s.color;
         Self {
             mode: s.mode,
-            color: format!("#{r:02x}{g:02x}{b:02x}"),
+            color: hex(s.color),
             rainbow: s.rainbow,
             brightness: s.brightness,
             speed: s.speed,
             direction: s.direction,
+            swatch: None,
         }
     }
 }
