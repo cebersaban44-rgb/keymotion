@@ -31,23 +31,25 @@ pub enum Kept {
     Advanced,
 }
 
-/// Rows with a key to change: the row as it will be, and each key's column and
-/// new code.
-type Plan = BTreeMap<u8, (CodeRow, Vec<(u8, Code)>)>;
+/// Rows with a key to change: the row as it will be, and each key's column,
+/// new code and whether the keyboard itself once reported that code there
+/// ([`Told`]).
+type Plan = BTreeMap<u8, (CodeRow, Vec<(u8, Code, bool)>)>;
 
 impl Spark {
     /// Give keys of the base layer another code: cell and code, for
-    /// `system`'s set, which must be the active one. All of them or, if one
-    /// has to be left alone, none ([`SparkError::KeptKey`]). Returns how many
-    /// had to be written. **Writes the keyboard's memory.**
+    /// `system`'s set, which must be the active one. A code the app doesn't
+    /// build goes only to the key that left the factory with it. All of them
+    /// or, if one has to be left alone, none ([`SparkError::KeptKey`]).
+    /// Returns how many had to be written. **Writes the keyboard's memory.**
     pub fn set_keys(&mut self, system: System, keys: &BTreeMap<u8, Code>) -> Result<usize> {
         let profile_changes = self.watch().profile_changes;
         self.is_active(system)?;
-        let (plan, kept) = self.plan(keys)?;
+        let (plan, kept) = self.plan(system, keys, false)?;
         if let Some(&(cell, why)) = kept.first() {
             return Err(SparkError::KeptKey { cell, why });
         }
-        self.write_keys(system, &plan, false, profile_changes)
+        self.write_keys(system, &plan, profile_changes)
     }
 
     /// Put the base layer of a backup back: the same keyboard, the same
@@ -60,8 +62,8 @@ impl Spark {
         let system = System::from_byte(backup.system).ok_or(SparkError::OtherKeyboard)?;
         self.is_active(system)?;
         let keys = backup.keys_there().into_iter().filter_map(|c| Some((c, backup.code(0, c)?))).collect();
-        let (plan, kept) = self.plan(&keys)?;
-        let written = self.write_keys(system, &plan, true, profile_changes)?;
+        let (plan, kept) = self.plan(system, &keys, true)?;
+        let written = self.write_keys(system, &plan, profile_changes)?;
         Ok((written, kept.into_iter().map(|(cell, _)| cell).collect()))
     }
 
@@ -74,8 +76,9 @@ impl Spark {
         }
     }
 
-    /// Which keys differ, and which of those have to be left alone.
-    fn plan(&mut self, keys: &BTreeMap<u8, Code>) -> Result<(Plan, Vec<(u8, Kept)>)> {
+    /// Which keys differ, and which of those have to be left alone. `back`:
+    /// the codes are a backup's.
+    fn plan(&mut self, system: System, keys: &BTreeMap<u8, Code>, back: bool) -> Result<(Plan, Vec<(u8, Kept)>)> {
         let mut rows: BTreeMap<u8, Vec<(u8, u8, Code)>> = BTreeMap::new();
         let mut kept = Vec::new();
         for (&cell, &code) in keys {
@@ -88,6 +91,11 @@ impl Spark {
         for (row, keys) in rows {
             let now = keymap::parse_row(&self.ask(Read::Keys { layer: 0, row })?)?;
             let places = layout::parse_row(&self.ask(Read::Places { row })?)?;
+            let mut factory = None;
+            if !back && keys.iter().any(|(_, _, code)| !code.placeable()) {
+                let read = self.ask_known(Read::FactoryKeys { system, layer: 0, row })?;
+                factory = read.map(|r| keymap::parse_row(&r)).transpose()?;
+            }
             let (mut wanted, mut changes) = (now, Vec::new());
             for (cell, col, code) in keys {
                 let at = usize::from(col);
@@ -107,7 +115,7 @@ impl Spark {
                     Some(why) => kept.push((cell, why)),
                     None => {
                         wanted[at] = code;
-                        changes.push((col, code));
+                        changes.push((col, code, back || factory.is_some_and(|f| f[at] == code)));
                     }
                 }
             }
@@ -118,23 +126,22 @@ impl Spark {
         Ok((plan, kept))
     }
 
-    /// `back`: the codes are ones the keyboard itself reported once.
-    fn write_keys(&mut self, system: System, plan: &Plan, back: bool, profile_changes: u32) -> Result<usize> {
-        let told = |code: Code| back.then_some(Told::Code(code));
+    fn write_keys(&mut self, system: System, plan: &Plan, profile_changes: u32) -> Result<usize> {
+        let told = |code: Code, told: bool| told.then_some(Told::Code(code));
         let write = |row: u8, col: u8, code: Code| Write::Key { layer: 0, row, col, code };
         // All of them are checked before the first goes out.
         for (&row, (_, changes)) in plan {
-            for &(col, code) in changes {
-                guard_write(self.known, &write(row, col, code).wire()?, told(code))?;
+            for &(col, code, known) in changes {
+                guard_write(self.known, &write(row, col, code).wire()?, told(code, known))?;
             }
         }
         let mut written = 0;
         for (&row, (wanted, changes)) in plan {
-            for &(col, code) in changes {
+            for &(col, code, known) in changes {
                 if written > 0 {
                     rest(self.port.settle());
                 }
-                self.write_once(&write(row, col, code), told(code), profile_changes)?;
+                self.write_once(&write(row, col, code), told(code, known), profile_changes)?;
                 written += 1;
             }
             self.look_for("keys", wanted, |kb| Ok(keymap::parse_row(&kb.ask(Read::Keys { layer: 0, row })?)?))?;
@@ -144,7 +151,7 @@ impl Spark {
             if now != system || self.watch().profile_changes != profile_changes {
                 return Err(SparkError::Changed);
             }
-            tracing::info!(keys = written, back, "keys written and read back");
+            tracing::info!(keys = written, "keys written and read back");
         }
         Ok(written)
     }

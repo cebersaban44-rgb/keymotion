@@ -50,6 +50,22 @@ impl Spark {
         self.change_macro(slot, head, &new.steps, None)
     }
 
+    /// Take the macro out of `slot`: a head of zeros, as an empty slot reads.
+    /// **Writes the keyboard's memory.**
+    pub fn clear_macro(&mut self, slot: u8) -> Result<()> {
+        let none = MacroHead::default();
+        self.change_macro(slot, none, &[], Some(Told::Macro(none)))
+    }
+
+    /// Play the macro in `slot` another way, its steps as they are. They are
+    /// written again with it, as AJAZZ's program does. **Writes the
+    /// keyboard's memory.**
+    pub fn set_macro_play(&mut self, slot: u8, play: Play, times: u16) -> Result<()> {
+        let (held, steps) = self.macro_in(slot)?;
+        let head = MacroHead::chosen(held.steps, play, times)?;
+        self.change_macro(slot, head, &steps, Some(Told::Macro(held)))
+    }
+
     /// Put `slot` back to what the backup says: its macro, or none. The
     /// keyboard and the profile must be the backup's. **Writes the
     /// keyboard's memory.**

@@ -875,3 +875,61 @@ fn a_backup_goes_back_whole_and_writes_only_what_differs() {
     assert!(matches!(kb.restore(&s), Err(SparkError::OtherProfile { .. })));
     assert_eq!(writes(&sim).len(), before);
 }
+
+#[test]
+fn a_key_goes_back_to_what_the_factory_gave_it_whatever_that_is() {
+    let sim = Sim::ak980_max();
+    {
+        // A gamepad button, which the app builds for no key.
+        let mut st = sim.state();
+        st.factory[0][usize::from(Q)] = 0x5001;
+        st.profile_mut().keys[0][usize::from(Q)] = 0x05;
+    }
+    let (mut kb, _, _) = read(&sim);
+    assert!(kb.set_keys(System::Windows, &keys(&[(W, 0x5001)])).is_err(), "not this key's");
+    assert!(kb.set_keys(System::Windows, &keys(&[(Q, 0x5002)])).is_err());
+    assert_eq!(kb.set_keys(System::Windows, &keys(&[(Q, 0x5001), (W, 0x06)])).unwrap(), 2);
+    assert_eq!([held(&sim, Q), held(&sim, W)], [0x5001, 0x06]);
+}
+
+#[test]
+fn a_macro_is_taken_out_or_plays_another_way() {
+    let sim = with_macro();
+    let (mut kb, s, _) = read(&sim);
+    // The steps stay, the mouse button among them.
+    kb.set_macro_play(2, Play::WhileHeldStop, 1).unwrap();
+    let held = sim.state().profile().macros[2].clone();
+    assert_eq!((held.head, held.steps.len()), ([1, 2, 0, 0xFF, 0xFF, 4], 2));
+    assert!(kb.set_macro_play(3, Play::Times(0), 1).is_err(), "there is none");
+    kb.clear_macro(2).unwrap();
+    assert!(kb.read_all().unwrap().macros.is_empty());
+    kb.restore(&s).unwrap();
+    assert_eq!(kb.read_all().unwrap(), s);
+}
+
+#[test]
+fn the_keyboards_own_drawing_is_its_models() {
+    for (sim, keys, knob_x) in [(Sim::ak980_max(), 95, 20.0), (Sim::ak820_v2(), 82, 14.5)] {
+        let (_, s, _) = read(&sim);
+        let told = drawing::told(&s).unwrap();
+        assert_eq!(told.keys.len(), keys);
+        assert!(told.knob.is_some_and(|k| k.d == 1.0 && k.x > knob_x - 5.0));
+        let base = &kb_devices::catalogue().unwrap()[0];
+        let m = kb_devices::drawn::model(base, &told).unwrap();
+        let g = m.geometry.as_ref().unwrap();
+        let key = |id: &str| g.keys.iter().find(|k| k.id == id).unwrap();
+        assert_eq!((key("q").led, key("a").led, key("w").hid), (Q, A, 0x1A));
+        assert_eq!((key("fn").label.as_str(), key("space").w), ("Fn", 6.25));
+        let (q, w) = (key("q"), key("w"));
+        assert_eq!((w.x - q.x, w.y), (1.0, q.y));
+        assert!(g.keys.iter().all(|k| k.x + k.w <= g.width + 0.01 && k.y + k.h <= g.height + 0.01));
+        assert!(!g.keys.iter().any(|k| k.label.is_empty()), "every key has a name");
+    }
+    // What the user set on a key is not what is printed on it.
+    let sim = Sim::ak980_max();
+    sim.state().profile_mut().keys[0][usize::from(Q)] = 0x05;
+    let (_, mut s, _) = read(&sim);
+    assert_eq!(drawing::told(&s).unwrap().keys.iter().find(|k| k.led == Q).unwrap().hid, 0x14);
+    s.factory.clear();
+    assert!(drawing::told(&s).is_none(), "an old protocol can't tell");
+}
