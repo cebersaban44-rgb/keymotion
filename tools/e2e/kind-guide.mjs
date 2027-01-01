@@ -330,8 +330,7 @@ export const KIND_GUIDE_CARE = [
       const g = guide(h, "max", true);
       const k = standIn(h);
 
-      // Nothing can be written to the kind yet (SparkLink's v2 until its guide
-      // is in): no start button anywhere.
+      // Nothing can be written to the kind yet: no start button anywhere.
       for (const kind of ["v2", "max"]) {
         await load(h, kind, undefined, "&nowriter");
         await g.see('[data-trial-card="known-kind"] [data-trial-send]', `${kind}: the card that only asks for its details`);
@@ -417,6 +416,7 @@ export const KIND_GUIDE_CARE = [
       await g.button(0);
       await g.button(1);
       await g.see('[data-kind-hint="esc-stays"]', "why Esc is still orange");
+      await g.see("[data-kind-painted-remove]", "the button it names, in the same step");
 
       // What couldn't go back yet is said on the Connection page.
       await load(h, "max", "effect", "&waits");
@@ -457,6 +457,8 @@ export const KIND_GUIDE_CARE = [
       await press(2);
       await g.see('[data-kind-stopped="magnetic-differs"]', "why it stopped");
       h.check(!(await h.page(`return !!document.querySelector("[data-kind-stays]");`)), "nothing is said to stay changed");
+      await g.see('[data-kind-again="magnetic-differs"]', "a new backup, as the same one would stop it again");
+      h.check(await h.page(`const b = document.querySelector("[data-kind-own-change]"); return b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= b.parentElement.getBoundingClientRect().right;`), "the button fits its panel");
       await g.press("[data-kind-own-change]");
       await g.shows("effect");
       await g.see('[data-kind-press="0"]:not([disabled])', "the step from its beginning");
