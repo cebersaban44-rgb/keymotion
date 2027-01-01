@@ -3,12 +3,8 @@
 // the firmware). Single-colour effects use the chosen colour, so "Sabit"
 // is one solid colour; Renk cümbüşü and Spektrum change colour themselves.
 
-import type { CSSProperties } from "react";
-
-const COLS = 8;
-const ROWS = 3;
-
-type Kind = "none" | "pulse" | "flash" | "twinkle" | "dip" | "beat" | "hue" | "shuttle";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import { COLS, levels, ROWS, showPreview, type Kind, type Preview } from "../lib/effectPreview";
 
 interface Cell {
   /** Animated; otherwise it stays at `still`. */
@@ -85,61 +81,37 @@ const SPECS: Record<number, Spec> = {
   19: { kind: "shuttle", period: 1.6, cell: () => ({ on: false, d: 0, still: 1 }) },
 };
 
-/** Level at `phase` (0–1) of the cycle, for the still frame. */
-function levelAt(kind: Kind, phase: number, lo: number): number {
-  switch (kind) {
-    case "pulse":
-      return lo + ((1 - lo) * (1 - Math.cos(2 * Math.PI * phase))) / 2;
-    case "flash":
-      return phase < 0.4 ? 1 - ((1 - lo) * phase) / 0.4 : lo;
-    case "twinkle":
-      return phase < 0.06 ? lo + ((1 - lo) * phase) / 0.06 : phase < 0.22 ? 1 - ((1 - lo) * (phase - 0.06)) / 0.16 : lo;
-    case "dip":
-      return phase < 0.06 ? 1 - (0.96 * phase) / 0.06 : phase < 0.45 ? 0.04 + (0.96 * (phase - 0.06)) / 0.39 : 1;
-    case "beat":
-      return 0.7;
-    default:
-      return 1;
-  }
-}
-
-type Vars = CSSProperties & Record<`--${string}`, string | number>;
-
-/** An effect nobody has seen: the keys, unlit, and a question mark. */
-function Unseen() {
-  return (
-    <div className="fxp relative" aria-hidden data-effect-unseen>
-      {Array.from({ length: COLS * ROWS }, (_, i) => (
-        <span key={i} />
-      ))}
-      <span className="!absolute inset-0 !m-auto flex !h-6 !w-6 items-center justify-center !rounded-full !bg-bg-raise text-[13px] text-ink-2">?</span>
-    </div>
-  );
+/** The preview of effect `id`: what each key does, in the colours chosen.
+ *  One nobody has described has its keys unlit. */
+function previewOf(id: number, color: string, rainbow: boolean): Preview {
+  const spec = SPECS[id] ?? SPECS[0]!;
+  const lo = spec.lo ?? 0.1;
+  const table = levels(spec.kind, lo);
+  const keys = Array.from({ length: COLS * ROWS }, (_, i) => {
+    const c = i % COLS;
+    const cell = spec.cell(c, Math.floor(i / COLS), i);
+    const part = (v: number) => ((v % 1) + 1) % 1;
+    // A still picture: everything about a third into the cycle.
+    const then = table && spec.kind !== "beat" ? table[Math.floor(part(0.3 - cell.d / spec.period) * table.length)]! : 1;
+    return {
+      on: cell.on,
+      lag: part(cell.d / spec.period),
+      still: cell.still ?? (cell.on ? (spec.kind === "beat" ? 0.7 : then) : 1),
+      hue: cell.h0 ?? 0,
+      color: rainbow ? `oklch(0.74 0.17 ${c * 45})` : color,
+    };
+  });
+  return { kind: spec.kind, period: spec.period, lo, keys };
 }
 
 export function EffectThumb({ id, color, rainbow }: { id: number; color: string; rainbow: boolean }) {
-  const spec = SPECS[id];
-  if (!spec) return <Unseen />;
-  const lo = spec.lo ?? 0.1;
-  const box: Vars = { "--p": `${spec.period}s`, "--lo": lo };
+  const ref = useRef<HTMLCanvasElement>(null);
+  const preview = useMemo(() => previewOf(id, color, rainbow), [id, color, rainbow]);
+  useLayoutEffect(() => showPreview(ref.current!, preview), [preview]);
   return (
-    <div className={`fxp fxp-${spec.kind}`} style={box} aria-hidden>
-      {Array.from({ length: COLS * ROWS }, (_, i) => {
-        const c = i % COLS;
-        const r = Math.floor(i / COLS);
-        const cell = spec.cell(c, r, i);
-        // Negative delays start every key mid-cycle, so nothing waits to begin.
-        const lag = ((cell.d % spec.period) + spec.period) % spec.period;
-        const phase = (((0.3 * spec.period - cell.d) / spec.period) % 1 + 1) % 1;
-        const still = cell.still ?? (cell.on ? levelAt(spec.kind, phase, lo) : 1);
-        const style: Vars = {
-          "--d": `${(lag - spec.period).toFixed(3)}s`,
-          "--still": still.toFixed(3),
-          "--fx-c": rainbow ? `oklch(0.74 0.17 ${c * 45})` : color,
-        };
-        if (cell.h0 !== undefined) style["--h0"] = cell.h0.toFixed(0);
-        return <span key={i} className={cell.on ? "on" : undefined} style={style} />;
-      })}
+    <div className="fxp" aria-hidden data-effect-unseen={SPECS[id] ? undefined : ""}>
+      <canvas ref={ref} />
+      {!SPECS[id] && <span className="absolute inset-0 m-auto flex h-6 w-6 items-center justify-center rounded-full bg-bg-raise text-[13px] text-ink-2">?</span>}
     </div>
   );
 }
