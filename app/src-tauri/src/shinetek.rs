@@ -135,6 +135,17 @@ impl NotedLight {
     }
 }
 
+/// The media keys a key can become, as the pages know them.
+pub const MEDIA_KEYS: [u16; MEDIA.len()] = {
+    let mut usages = [0; MEDIA.len()];
+    let mut i = 0;
+    while i < usages.len() {
+        usages[i] = MEDIA[i].0;
+        i += 1;
+    }
+    usages
+};
+
 /// What a key does, as it is written onto it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

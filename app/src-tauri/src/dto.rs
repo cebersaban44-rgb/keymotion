@@ -831,6 +831,9 @@ pub enum MacroBudgetRule {
     /// SparkLink: 960 steps for 16 macros together, whatever their number.
     #[serde(rename = "steps")]
     Steps,
+    /// Shinetek's: 60 steps in each macro, whatever they add up to.
+    #[serde(rename = "each")]
+    Each,
     /// Not known: no macros are offered.
     #[serde(rename = "unknown")]
     Unknown,
@@ -1627,6 +1630,13 @@ mod tests {
     fn the_pages_are_told_about_every_keyboard_what_its_family_is_known_for() {
         let keys =
             |yes| KeyActionSupport { disabled: yes, hold_macro: yes, double_click: yes, ..KeyActionSupport::EVERY };
+        let shinetek = KeyActionSupport {
+            toggle_macro: false,
+            mouse_in_macros: false,
+            high_f_keys: false,
+            media: Some(&crate::shinetek::MEDIA_KEYS),
+            ..keys(false)
+        };
         for m in kb_devices::catalogue().unwrap() {
             for mode in m.modes_of(kb_devices::ConnectionKind::Usb) {
                 let info = on_the_cable(m, mode);
@@ -1636,8 +1646,8 @@ mod tests {
                 let (suffix, battery, budget, proven_frames, actions) = match family {
                     "sonix-ff13" => ("", false, "ff13", 135, keys(true)),
                     "ajazz-aa" => (".aa", true, "aa", 0, keys(false)),
-                    "shinetek-ff02" => (".st", true, "unknown", 0, keys(false)),
-                    "shinetek-ff01" => (".st1", false, "unknown", 0, keys(false)),
+                    "shinetek-ff02" => (".st", true, "each", 0, shinetek),
+                    "shinetek-ff01" => (".st1", false, "unknown", 0, shinetek),
                     "sparklink" => (
                         ".spark",
                         false,

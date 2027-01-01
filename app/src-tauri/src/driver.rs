@@ -1157,7 +1157,8 @@ pub mod family {
                 Protocol::SonixFf13 => MacroBudgetRule::Ff13,
                 Protocol::AjazzAa => MacroBudgetRule::Aa,
                 Protocol::SparkLink => MacroBudgetRule::Steps,
-                Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => MacroBudgetRule::Unknown,
+                Protocol::ShinetekFf02 => MacroBudgetRule::Each,
+                Protocol::ShinetekFf01 => MacroBudgetRule::Unknown,
             },
             screen: screen_limits(protocol, device),
             key_actions: match protocol {
@@ -1177,10 +1178,22 @@ pub mod family {
                     media: Some(&kb_protocol::spark::keymap::MEDIA),
                     ..KeyActionSupport::EVERY
                 },
+                // Another key, one of the maker's media keys, or a macro of
+                // keys that plays once or so many times.
+                Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => KeyActionSupport {
+                    disabled: false,
+                    hold_macro: false,
+                    hold_macro_broken: false,
+                    double_click: false,
+                    toggle_macro: false,
+                    mouse_in_macros: false,
+                    high_f_keys: false,
+                    media: Some(&crate::shinetek::MEDIA_KEYS),
+                },
                 // "Disabled" is only inferred (`02 00 00 00`), "while held"
                 // is not among the AA macro modes, and a double click is
                 // not documented: hidden until the beta shows otherwise.
-                Protocol::AjazzAa | Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => KeyActionSupport {
+                Protocol::AjazzAa => KeyActionSupport {
                     disabled: false,
                     hold_macro: false,
                     double_click: false,
@@ -1376,11 +1389,11 @@ mod tests {
 
         let map = LayerMap::from([(33, KeyAction::key(0x04)), (34, KeyAction::Consumer(0xE9))]);
         let (a, b) =
-            both(|d| d.apply_keymap(Layer::Fn, &map, &mut LayerMap::new()), |s| s.apply_keymap(Layer::Fn, map.clone()));
+            both(|d| d.apply_keymap(Layer::Fn, &map, &mut Held::default()), |s| s.apply_keymap(Layer::Fn, map.clone()));
         assert_eq!(a, b, "keymap");
 
         let slots = vec![vec![MacroStep::new(StepKind::KeyDown, 4, 20), MacroStep::new(StepKind::KeyUp, 4, 20)]];
-        let (a, b) = both(|d| d.write_macros(&slots), |s| s.write_macros(&slots));
+        let (a, b) = both(|d| d.write_macros(&slots, &Held::default()), |s| s.write_macros(&slots));
         assert_eq!(a, b, "macros");
 
         let t = ClockTime { year: 2026, month: 11, day: 23, hour: 21, minute: 5, second: 0, weekday: 1 };
