@@ -9,7 +9,8 @@ import { test } from "node:test";
 import { pieces, trimBeforeEllipsis } from "../app/src/lib/lineBreak.ts";
 import { intlTag, localeForWindows } from "../app/src/lib/i18n/locales.ts";
 import { formatMessage, parseMessage, pickText, placeholderNames, plurals } from "../app/src/lib/i18n/plural.ts";
-import { checkDictionaries, hashOf, loadDictionaries } from "./check-i18n.mjs";
+import { checkDictionaries, checkPage, checkPages, hashOf, hiddenSpaces, loadDictionaries } from "./check-i18n.mjs";
+import { WORDS, wrongWords } from "./words.mjs";
 
 const RU = "{count, plural, one {# кадр} few {# кадра} many {# кадров} other {# кадра}}";
 
@@ -247,4 +248,67 @@ test("check: the app's dictionaries have no errors", async () => {
   assert.ok(where.en.lines["app.name"] > 0);
   const errors = checkDictionaries(dicts).filter((f) => f.level === "error");
   assert.deepEqual(errors, []);
+});
+
+test("words: what not to write in Russian and Chinese, and where it is right", () => {
+  const wrong = (lang, text, more) => wrongWords(lang, text, more).length;
+  for (const text of [
+    "Откройте раздел «Обзор»",
+    "Отправьте нам отчёт",
+    "Левый щелчок",
+    "Живая подсветка",
+    "Верните резервную копию",
+    "Клавиатура опрашивается через приёмник…",
+    "Громкость в ряду F",
+    "На клавиатуру ничего не записано",
+    "Отправить её в клавиатуру",
+    "Через 5 мин",
+  ]) {
+    assert.equal(wrong("ru", text), 1, text);
+  }
+  for (const text of [
+    // A Russian reader approved the first three.
+    "Поклавишная подсветка",
+    "Живой экран",
+    "Игры из ваших лаунчеров",
+    "Ряд F1–F12",
+    "Опросы и объявления",
+    "Keymotion придерживает подсветку",
+    "Сохранить в клавиатуру",
+    "Отправить на клавиатуру",
+    "Около 5 минут, затем 5\u00a0мин",
+  ]) {
+    assert.equal(wrong("ru", text), 0, text);
+  }
+  for (const text of ["音乐模式", "我们还不认识这把键盘", "读取身份信息", "单击图标", "其他频道", "一个键盘", "在菜单中显示小键盘", "切换到 2.4 GHz"]) {
+    assert.equal(wrong("zh-CN", text), 1, text);
+  }
+  for (const text of ["音乐律动", "左键单击", "数字小键盘", "整个键盘", "USB 数据线", "窗口会询问键盘型号", "以管理员身份运行"]) {
+    assert.equal(wrong("zh-CN", text), 0, text);
+  }
+  // A key in the picture is clicked; a button is pressed.
+  assert.equal(wrong("ru", "Щёлкните клавишу.", { key: "gauges.mic.pick" }), 0);
+  assert.equal(wrong("ru", "Щёлкните кнопку.", { key: "act.try.quiet" }), 1);
+  assert.equal(wrong("ru", "На странице «Экран»"), 1);
+  assert.equal(wrong("ru", "На странице «Экран»", { where: "page" }), 0);
+});
+
+test("words: every exception is a key the app has", async () => {
+  const { dicts } = await loadDictionaries();
+  for (const key of Object.values(WORDS).flat().flatMap((w) => w.keys ?? [])) assert.ok(key in dicts.en, key);
+});
+
+test("pages: a released version's notes stay as they were", () => {
+  const changelog = ["# Журнал", "## [Не выпущено]", "- Раздел «Обзор»", "## [1.4.2] - 2026-12-31", "- Раздел «Обзор»"].join("\n");
+  assert.deepEqual(checkPage("ru", changelog).map((f) => f.line), [3]);
+  const notes = ["## Keymotion 1.4.2", "音乐模式", "## 版本如何发布", "音乐模式"].join("\n");
+  assert.deepEqual(checkPage("zh-CN", notes).map((f) => f.line), [4]);
+});
+
+test("pages: the Russian and Chinese pages use the same words as the app", () => {
+  assert.deepEqual(checkPages(), []);
+});
+
+test("dictionaries: a no-break space is written so it can be seen", () => {
+  assert.deepEqual(hiddenSpaces('a\n"x": "5\u00a0мин"\n"x": "5\\u00a0мин"'), [2]);
 });
