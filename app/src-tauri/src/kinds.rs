@@ -183,8 +183,8 @@ mod tests {
         assert_eq!(text.lines().filter(|l| l.starts_with("  0")).count(), 25, "{text}");
         let hex = |s: &str| -> String { s.bytes().map(|b| format!("{b:02X}")).collect() };
         // Neither the serial number nor a profile's name, as text or bytes.
-        for secret in ["SERIALNUMBER", "Oyun"] {
-            assert!(!text.contains(secret) && !text.contains(&hex(secret)), "{secret}: {text}");
+        for private in ["SERIALNUMBER", "Oyun"] {
+            assert!(!text.contains(private) && !text.contains(&hex(private)), "{text}");
         }
         for r in &sim.state().requests {
             let (group, command) = (r[0], r[1]);
