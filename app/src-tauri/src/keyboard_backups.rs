@@ -46,6 +46,10 @@ pub trait Held: Serialize + DeserializeOwned {
     /// the keyboard's own Fn keys change it.
     fn fingerprint(&self) -> String;
 
+    /// Its files have always said what they should read as
+    /// ([`KeyboardBackup::check`]): one that doesn't is damaged.
+    const CHECKED: bool;
+
     /// Which part of the keyboard it is of, for one that shows only a part
     /// at a time: each has its own first backup.
     fn part(&self) -> String {
@@ -71,6 +75,7 @@ impl Print {
 impl Held for AaSnapshot {
     const PREFIX: &'static str = "aa-";
     const SEEN: &'static str = "aa-seen.json";
+    const CHECKED: bool = false;
 
     /// The keymaps, the per-key colours and the macros (table and blocks).
     /// The effect's read-back is not reliable besides.
@@ -91,6 +96,7 @@ impl Held for AaSnapshot {
 impl Held for SparkSnapshot {
     const PREFIX: &'static str = "spark-";
     const SEEN: &'static str = "spark-seen.json";
+    const CHECKED: bool = true;
 
     /// The key layers, the painted keys and the macros. Not the magnetic
     /// settings: Keymotion never writes them, so it can't lose them.
@@ -154,6 +160,18 @@ pub struct KeyboardBackup<S> {
     /// Firmware version (USB `bcdDevice`).
     pub release: u16,
     pub snapshot: S,
+    /// A hash over `snapshot` as it was saved ([`check_of`]): what goes back
+    /// to a keyboard is what came from it. Not noted before 1.4.3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
+}
+
+/// The hash of a snapshot as its file has it, whatever this version of the
+/// app makes of it.
+pub(crate) fn check_of(snapshot: &serde_json::Value) -> String {
+    let mut h = Print::default();
+    h.add(snapshot.to_string().as_bytes());
+    h.text()
 }
 
 impl<S: Held> KeyboardBackup<S> {
@@ -165,6 +183,7 @@ impl<S: Held> KeyboardBackup<S> {
             vid: Some(target.usb.vid),
             pid: target.usb.pid,
             release: target.usb.release,
+            check: serde_json::to_value(&snapshot).ok().map(|s| check_of(&s)),
             snapshot,
         }
     }
@@ -204,10 +223,22 @@ pub fn load<S: Held>(dir: &Path, name: &str) -> Result<KeyboardBackup<S>, String
         return Err("not a keyboard backup".into());
     }
     let text = std::fs::read_to_string(dir.join(name)).map_err(|e| format!("backup not read: {e}"))?;
-    match serde_json::from_str::<Stored<S>>(&text) {
-        Ok(s) if s.version == VERSION => Ok(s.value),
-        Ok(s) => Err(format!("backup format {} is not known", s.version)),
-        Err(e) => Err(format!("backup damaged: {e}")),
+    let damaged = |e: serde_json::Error| format!("backup damaged: {e}");
+    let stored: Stored<S> = serde_json::from_str(&text).map_err(damaged)?;
+    if stored.version != VERSION {
+        return Err(format!("backup format {} is not known", stored.version));
+    }
+    let as_saved = match &stored.value.check {
+        Some(check) => {
+            let file: serde_json::Value = serde_json::from_str(&text).map_err(damaged)?;
+            file.get("snapshot").is_some_and(|s| check_of(s) == *check)
+        }
+        None => !S::CHECKED,
+    };
+    if as_saved {
+        Ok(stored.value)
+    } else {
+        Err("backup damaged: it is not what was saved".into())
     }
 }
 

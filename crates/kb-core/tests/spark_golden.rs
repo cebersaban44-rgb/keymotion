@@ -435,10 +435,12 @@ fn macros_are_the_makers_packets() {
         let theirs: Vec<Vec<u8>> = m["packets"].as_array().unwrap().iter().map(bytes).collect();
         assert_eq!(ours.len(), theirs.len(), "{}", m["note"]);
         assert_eq!(usize::from(head.parts().unwrap()) + 1, theirs.len());
+        assert_eq!(head == MacroHead::EMPTY, steps.is_empty());
         for (write, packet) in ours.iter().zip(&theirs) {
             closed(packet);
-            // The steps are keys; of the ways to play, three can be chosen.
-            let can = !matches!(write, Write::MacroHead { .. }) || head.can_be_chosen();
+            // The steps are keys; of the ways to play, three can be chosen,
+            // and so can no macro at all.
+            let can = !matches!(write, Write::MacroHead { .. }) || head.can_be_chosen() || head.is_empty();
             assert_eq!(may_go(packet, &[]), can, "{}", m["note"]);
             assert_eq!(write.wire().unwrap()[..], on_windows(packet), "{}", m["note"]);
         }
