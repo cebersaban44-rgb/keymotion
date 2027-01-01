@@ -2800,7 +2800,7 @@ export const tr: Messages = {
   "kg.stop.send": "Ne cevap geldiğini bize gönderin; nedenini ararız ve size haber veririz.",
   "kg.done.body": "Teşekkürler. Kilidi açılanları hemen kullanabilirsiniz.",
   "kg.done.body.none": "Teşekkürler. Hiçbir kilit açılmadı; klavyeniz bugünkü gibi çalışır.",
-  "kg.done.brief": "Tek tek yanıp sönen uyarı ışıkları (hatırlatıcı, takvim) bu klavyede şimdilik kapalı: çok sık yazmanın klavyeye etkisini bilmiyoruz.",
+  "kg.done.brief": "Kısa süreli ışıklar (hatırlatıcı, uyarı, yapay zekâ ajanının işareti) bu klavyede yalnız başka bir canlı ışık açıkken görünür: çok sık yazmanın klavyeye etkisini bilmiyoruz.",
   "kg.done.live": "Canlı ışık bu klavyede şimdilik kapalı: nasıl bırakılacağını AJAZZ'ın programı da göstermiyor.",
   "kg.done.send": "Sonuçlarınız aynı klavyeyi kullananlara yol gösterir. Yalnız Gönder'e basarsanız gider; klavyenin seri numarası içinde olmaz.",
   "kg.closed.cut": "Rehber kapandı. Kaldığınız yerden sürdürebilirsiniz.",

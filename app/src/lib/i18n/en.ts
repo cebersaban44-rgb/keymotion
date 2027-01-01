@@ -2810,7 +2810,7 @@ export const en = {
   "kg.stop.send": "Send us what it answered; we look for the cause and let you know.",
   "kg.done.body": "Thank you. You can use what was unlocked right away.",
   "kg.done.body.none": "Thank you. Nothing was unlocked; your keyboard works as it does today.",
-  "kg.done.brief": "Short warning lights (reminders, calendar) are off on this keyboard for now: we don't know how writing very often affects it.",
+  "kg.done.brief": "Short lights (a reminder, an alert, an AI agent's signal) show on this keyboard only while another live light is on: we don't know how writing very often affects it.",
   "kg.done.live": "Live light is off on this keyboard for now: AJAZZ's program doesn't show how to end it either.",
   "kg.done.send": "Your results help others with the same keyboard. They are sent only if you press Send; the keyboard's serial number isn't in them.",
   "kg.closed.cut": "The guide is closed. You can go on from where you left off.",
