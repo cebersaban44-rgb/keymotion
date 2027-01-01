@@ -449,6 +449,9 @@ pub trait Steps {
     /// The live step is over: the light from before. What was painted over it
     /// waits for [`Self::undo`].
     fn end_show(&mut self) -> driver::Result<()>;
+    /// It ran to its end, and the light went back: that can be sent once more
+    /// ([`GuideAction::LightBack`]).
+    fn shown_to_the_end(&mut self) {}
     fn paint_esc(&mut self) -> driver::Result<()>;
     /// Page Down acts as Pause; `held` is what the app's own record says of
     /// the base layer, for the way back.
