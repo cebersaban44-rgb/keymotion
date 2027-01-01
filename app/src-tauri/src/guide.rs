@@ -777,10 +777,10 @@ impl Session {
         self.running.as_ref().map(|r| (r.run, Instant::now() >= r.until))
     }
 
-    /// The next piece of it comes `after` from now.
-    pub fn goes_on(&mut self, after: Duration) {
+    /// The next piece of it comes at `next`.
+    pub fn goes_on(&mut self, next: Instant) {
         if let Some(r) = self.running.as_mut() {
-            r.next = Instant::now() + after;
+            r.next = next;
         }
     }
 

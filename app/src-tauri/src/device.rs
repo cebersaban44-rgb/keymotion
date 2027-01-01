@@ -1008,6 +1008,37 @@ pub(crate) fn next_turn(due: Instant, start: Instant, every: Duration) -> Instan
     }
 }
 
+/// The least sleep of a loop that keeps a [`Beat`]: on a slow computer a pass
+/// may take longer than its turn.
+const BEAT_REST: Duration = Duration::from_millis(5);
+
+/// The beat of a loop that works out pictures for the live lights: its passes
+/// begin `every` apart, however long each took ([`next_turn`]).
+pub(crate) struct Beat {
+    every: Duration,
+    due: Instant,
+}
+
+impl Beat {
+    pub(crate) fn new(every: Duration) -> Self {
+        Self { every, due: Instant::now() }
+    }
+
+    /// How long to sleep after the pass that began at `start` and asks for
+    /// `wait`. Any other wait than the beat's own is taken as it is.
+    pub(crate) fn sleep(&mut self, start: Instant, wait: Duration) -> Duration {
+        self.sleep_at(start, Instant::now(), wait)
+    }
+
+    fn sleep_at(&mut self, start: Instant, now: Instant, wait: Duration) -> Duration {
+        if wait != self.every {
+            return wait;
+        }
+        self.due = next_turn(self.due, start, self.every);
+        self.due.saturating_duration_since(now).max(BEAT_REST)
+    }
+}
+
 /// When the turn of a live frame that was `due` and went out from `start` to
 /// `end` is up. Its time on the cable is part of the turn.
 fn live_turn(due: Instant, start: Instant, end: Instant) -> Instant {
@@ -5742,10 +5773,12 @@ impl Actor {
     /// The next piece of what runs for the guide.
     fn run_guide(&mut self) {
         let Some((run, over)) = self.guide.piece() else { return };
-        let (every, piece) = match run {
-            Run::Listen if over => (LISTEN_EVERY, Ok(Some(None))),
-            Run::Listen => (LISTEN_EVERY, self.guide_do(|s| Ok(s.listen(LISTEN_SLICE)?.map(Some)))),
-            Run::Alone if self.guide.is_silent() => (LIVE_EVERY, Ok(Some(None))),
+        let start = Instant::now();
+        let due = self.guide.next_due().unwrap_or(start);
+        let piece = match run {
+            Run::Listen if over => Ok(Some(None)),
+            Run::Listen => self.guide_do(|s| Ok(s.listen(LISTEN_SLICE)?.map(Some))),
+            Run::Alone if self.guide.is_silent() => Ok(Some(None)),
             Run::Alone if over => {
                 // From here on not even a question.
                 self.guide.falls_silent(ALONE_FOR);
@@ -5754,7 +5787,7 @@ impl Actor {
             Run::Show | Run::Alone | Run::Unplug => {
                 // `false`: a light was chosen on the keyboard meanwhile.
                 let shown = self.guide_do(|s| Ok(!over && s.show()?));
-                let piece = match shown {
+                match shown {
                     Ok(true) => {
                         self.guide.saw();
                         Ok(None)
@@ -5773,12 +5806,16 @@ impl Actor {
                         Ok(light)
                     }),
                     Err(end) => Err(end),
-                };
-                (LIVE_EVERY, piece)
+                }
             }
         };
         match piece {
-            Ok(None) => self.guide.goes_on(every),
+            Ok(None) => {
+                let now = Instant::now();
+                // A light keeps the pace it has outside the guide: what its
+                // owner says of it is about that one.
+                self.guide.goes_on(if run == Run::Listen { now + LISTEN_EVERY } else { live_turn(due, start, now) });
+            }
             Ok(Some(light)) => {
                 if run == Run::Show && self.guide.seen() {
                     self.guide_did(&GuideAction::LiveShow);
@@ -6602,6 +6639,24 @@ mod tests {
         assert_eq!(next_turn(due, due + ms(15), ms(50)), due + ms(50), "woken late: the beat stays");
         assert_eq!(next_turn(due + ms(20), due, ms(50)), due + ms(20), "woken early: the turn stays");
         assert_eq!(next_turn(due, due + ms(500), ms(50)), due + ms(550), "no burst after a pause");
+    }
+
+    #[test]
+    fn a_beat_takes_the_pass_off_the_sleep() {
+        let ms = Duration::from_millis;
+        let t = Instant::now();
+        let mut beat = Beat { every: ms(50), due: t };
+        // 12 ms of work, then 50 ms after the pass began.
+        assert_eq!(beat.sleep_at(t, t + ms(12), ms(50)), ms(38));
+        // Woken 15 ms late: the next one is not later for it.
+        assert_eq!(beat.sleep_at(t + ms(65), t + ms(77), ms(50)), ms(23));
+        // Woken early by a message: the turn stays.
+        assert_eq!(beat.sleep_at(t + ms(80), t + ms(82), ms(50)), ms(18));
+        // A pass longer than its turn still sleeps a little.
+        assert_eq!(beat.sleep_at(t + ms(100), t + ms(190), ms(50)), BEAT_REST);
+        // Nothing to show: the loop's own wait, and no burst afterwards.
+        assert_eq!(beat.sleep_at(t + ms(200), t + ms(201), ms(5_000)), ms(5_000));
+        assert_eq!(beat.sleep_at(t + ms(5_200), t + ms(5_210), ms(50)), ms(40));
     }
 
     #[test]
