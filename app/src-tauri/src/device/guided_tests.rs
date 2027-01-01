@@ -967,18 +967,38 @@ fn the_macro_step_opens_the_apps_macros() {
 
         let key = a.trial_key().unwrap();
         let answer = |a: &mut Actor| a.trial_answer(&key, UnlockStep::Macros, StepAnswer::Worked);
-        for (anew, counts) in [(true, false), (false, true)] {
+        for (anew, twice, counts) in [(true, false, false), (false, true, false), (false, false, true)] {
             assert_eq!(step(&mut a, GuideAction::MacroPut).state, GuideState::Done);
             assert!(sim.state().macros.contains_key(&0x4E), "{name}");
             assert!(answer(&mut a).is_err(), "{name}: still on its key");
             assert_eq!(step(&mut a, GuideAction::KeyAnew).state, GuideState::NotNow);
             assert_eq!(step(&mut a, GuideAction::MacroBack).state, GuideState::Done);
+            // The pages take a macro off with one plain command.
             if anew {
                 assert_eq!(step(&mut a, GuideAction::KeyAnew).state, GuideState::Done);
+                assert_eq!(step(&mut a, GuideAction::MacroBack).state, GuideState::Done);
+            }
+            if twice {
+                assert_eq!(step(&mut a, GuideAction::MacroBack).state, GuideState::Done);
             }
             assert!(sim.state().macros.is_empty());
             assert_eq!(answer(&mut a).is_ok(), counts, "{name}");
         }
+        // Left before its owner saw Page Down, and the app started again: it is
+        // still to be asked about.
+        step(&mut a, GuideAction::MacroPut);
+        stop(&mut a);
+        show_step(&mut a, None);
+        a.enumerate();
+        assert_eq!(info(&a).macro_unseen, Some(true), "{name}");
+        let mut a = started_again(a, &dir);
+        assert_eq!(info(&a).macro_unseen, Some(true), "{name}: before anything is opened");
+        let sent = sim.state().packets.len();
+        assert_eq!(step(&mut a, GuideAction::MacroGone).state, GuideState::Done);
+        assert_eq!(sim.state().packets.len(), sent, "nothing is sent for it");
+        a.enumerate();
+        assert_eq!(info(&a).macro_unseen, None);
+        assert_eq!(step(&mut a, GuideAction::MacroGone).state, GuideState::NotNow);
         show_step(&mut a, None);
 
         save_macros(&mut a, types_a()).unwrap();

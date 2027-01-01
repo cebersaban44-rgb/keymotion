@@ -3,6 +3,7 @@ import type { GeometryInfo } from "./GeometryInfo";
 import type { GuideLight } from "./GuideLight";
 import type { GuideLock } from "./GuideLock";
 import type { GuideState } from "./GuideState";
+import type { KeyActionInfo } from "./KeyActionInfo";
 import type { StopReason } from "./StopReason";
 import type { UnlockStep } from "./UnlockStep";
 import type { Unread } from "./Unread";
@@ -46,6 +47,11 @@ drawing?: GeometryInfo,
  * colours meanwhile, and those would go with it.
  */
 escStays?: boolean, 
+/**
+ * With `macro-put`, `macro-back` and `key-anew`: what Page Down does by
+ * Keymotion's own record. Missing: it is itself.
+ */
+pageDown?: KeyActionInfo, 
 /**
  * With `magnetic-changed`: what the guide changed and doesn't put back, by
  * the steps that did, as nothing is written there any more.
