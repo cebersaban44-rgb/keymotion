@@ -13,7 +13,9 @@
 //! * `aa-mk87`: a keyboard known from AJAZZ's own driver only
 //!   (kb_devices `boards.json`), the MK87 with a screen (USB 0C45:8047
 //!   "AJAZZ KEYBOARD", firmware 1.19, the "AA" layout, model code 18);
-//! * `aa-unknown`: the same board under a name on no list (made up, so no
+//! * `aa-sk98`: an AJAZZ SK98 (`0C45:800D`), whose maker lists eight effects
+//!   of its own and few of the family's;
+//! * `aa-unknown`: the `aa-mk87` board under a name on no list (made up, so no
 //!   list ever has it: "AJAZZ TEST BOARD"), for the card of a keyboard
 //!   Keymotion doesn't know and its "Read its identity" (plan Konu 3.4).
 //!   Only that read reaches it;
@@ -192,7 +194,10 @@ enum Board {
     Receiver,
     /// `aa-mk87`: AJAZZ's MK87, known from its maker's driver only.
     Mk87,
-    /// `aa-unknown`: the same board under a made-up name.
+    /// `aa-sk98`: an AJAZZ SK98, one of the keyboards with effects of their
+    /// own.
+    Sk98,
+    /// `aa-unknown`: the same board as `aa-mk87` under a made-up name.
     Unknown,
     /// `aa-nameless`: a board that only says "Gaming Keyboard".
     Nameless,
@@ -209,6 +214,7 @@ impl Board {
             "aa8802" => Some(Self::V2Pro),
             "rx980" => Some(Self::Receiver),
             "aa-mk87" => Some(Self::Mk87),
+            "aa-sk98" => Some(Self::Sk98),
             "aa-unknown" => Some(Self::Unknown),
             "aa-nameless" => Some(Self::Nameless),
             "aa-he80" => Some(Self::He80),
@@ -224,6 +230,7 @@ impl Board {
             Self::Ak980 | Self::Receiver | Self::Aks075 => Sim::ak980(),
             Self::V2Pro => Sim::ak980_v2_pro(),
             Self::He80 => Sim::he80(),
+            Self::Sk98 => Sim::listed("board-ajazz-sk98-aa", self.usb()),
             Self::Mk87 | Self::Unknown | Self::Nameless => {
                 let sim = Sim::ak980();
                 {
@@ -247,6 +254,7 @@ impl Board {
             Self::Ak980 | Self::Receiver => Sim::usb(),
             Self::V2Pro => Sim::v2_pro_usb(),
             Self::Mk87 | Self::Unknown => UsbIdentity { vid: 0x0C45, pid: 0x8047, release: 0x0119 },
+            Self::Sk98 => UsbIdentity { vid: 0x0C45, pid: 0x800D, release: 0x0100 },
             Self::Nameless => UsbIdentity { vid: 0x0C45, pid: 0x8810, release: 0x0119 },
             Self::He80 => Sim::he80_usb(),
             Self::Aks075 => UsbIdentity { vid: 0x0C45, pid: 0x8009, release: 0x0110 },
@@ -261,6 +269,7 @@ impl Board {
             Self::Receiver => ("AJAZZ AK980 PRO 2.4G", ""),
             Self::V2Pro => ("AJAZZ AK980 V2 PRO", "SONiX."),
             Self::Mk87 => ("AJAZZ KEYBOARD", "SONiX"),
+            Self::Sk98 => ("AJAZZ SK98", "SONiX"),
             Self::Unknown => ("AJAZZ TEST BOARD", "SONiX"),
             Self::Nameless => ("Gaming Keyboard", "SONiX"),
             Self::He80 => ("Epomaker HE80", "KEYBOARD"),
@@ -274,7 +283,7 @@ impl Board {
             Self::Ak980 => [KEYBOARD, COMMAND, DISPLAY],
             Self::Receiver => [RX_KEYBOARD, RX_COMMAND, RX_NOTICES],
             Self::V2Pro => [V2_PRO_KEYBOARD, V2_PRO_COMMAND, V2_PRO_DISPLAY],
-            Self::Mk87 | Self::Unknown | Self::Nameless => [MK87_KEYBOARD, MK87_COMMAND, MK87_DISPLAY],
+            Self::Mk87 | Self::Sk98 | Self::Unknown | Self::Nameless => [MK87_KEYBOARD, MK87_COMMAND, MK87_DISPLAY],
             Self::He80 => [HE80_KEYBOARD, HE80_COMMAND, HE80_DISPLAY],
             Self::Aks075 => [AKS075_KEYBOARD, AKS075_COMMAND, AKS075_DISPLAY],
         }
@@ -282,7 +291,7 @@ impl Board {
 
     fn display_descriptor(self) -> Vec<u8> {
         match self {
-            Self::Ak980 | Self::Receiver | Self::Mk87 | Self::Unknown | Self::Nameless => hex(FF67),
+            Self::Ak980 | Self::Receiver | Self::Mk87 | Self::Sk98 | Self::Unknown | Self::Nameless => hex(FF67),
             Self::V2Pro => hex(V2_PRO_FF67),
             Self::He80 => hex(HE80_FF67),
             Self::Aks075 => ff13::FF68.to_vec(),
@@ -306,7 +315,7 @@ impl Board {
 
     fn keyboard_descriptor(self) -> &'static str {
         match self {
-            Self::Ak980 | Self::Mk87 | Self::Unknown | Self::Nameless | Self::Aks075 => KEYS_65,
+            Self::Ak980 | Self::Mk87 | Self::Sk98 | Self::Unknown | Self::Nameless | Self::Aks075 => KEYS_65,
             Self::V2Pro | Self::He80 => KEYS_FF,
             Self::Receiver => RX_KEYS,
         }
@@ -398,8 +407,9 @@ impl SimBoard {
         let kind = Kind::named(name);
         let Some(board) = Board::named(name).or(kind.as_ref().map(|_| Board::Ak980)) else {
             return Err(format!(
-                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-unknown`, `aa-nameless`, \
-                 `aa-he80`, `ff13-aks075`, `rx980`, `shinetek-ak820max`, `shinetek-ak820` and `sparklink-ak820v2`"
+                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-sk98`, `aa-unknown`, \
+                 `aa-nameless`, `aa-he80`, `ff13-aks075`, `rx980`, `shinetek-ak820max`, `shinetek-ak820` and \
+                 `sparklink-ak820v2`"
             ));
         };
         let sim = board.sim();
@@ -955,6 +965,7 @@ mod tests {
         for (name, key) in [
             ("aa769", 0x65),
             ("aa-mk87", 0x65),
+            ("aa-sk98", 0x65),
             ("aa8802", 0xFF),
             ("aa-he80", 0xFF),
             ("rx980", 0xFF),
