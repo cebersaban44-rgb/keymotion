@@ -531,14 +531,16 @@ export function openKindGuide(kb: KeyboardInfo, way?: UnlockStep) {
 export async function closeKindGuide(cut: boolean): Promise<void> {
   const { key, here, stopped } = get();
   const inStep = changed();
-  const p = currentKind(get());
+  const at = currentKind(get());
   // The question is gone with the panel; the light goes back once it can.
-  if (key && !here && p && looking(p, get().shown)) void endKind(key);
+  if (key && !here && at && looking(at, get().shown)) void endKind(key);
   const undone = !cut || !key || !here || !!stopped || !inStep || (await endKind(key));
   if (!undone && get().stopped) return;
   turn++;
   // After a stop nothing is sent any more: nothing to say about it.
-  const closed = stopped ? null : undone && here && macroUnseen(key) ? "macro" : !cut ? "done" : !here ? "away" : !undone ? "later" : inStep ? "undone" : "cut";
+  // The keyboard's next state may still be on its way with that.
+  const unseen = macroUnseen(key) || (inStep && !!at && asksApart(at.at, at));
+  const closed = stopped ? null : undone && here && unseen ? "macro" : !cut ? "done" : !here ? "away" : !undone ? "later" : inStep ? "undone" : "cut";
   set({ open: false, busy: null, closed });
   focusWhenFree(opener);
   opener = null;
