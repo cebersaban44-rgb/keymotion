@@ -1367,6 +1367,12 @@ pub struct KeyboardInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub put_back_waits: Option<Vec<kb_features::UnlockStep>>,
+    /// It waits for this profile of the keyboard's own (from 0), which has to
+    /// be chosen on it. Not there when it waits for anything else, the
+    /// keyboard's switch between Windows and Mac too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub put_back_profile: Option<u8>,
     /// The last key code (HID usage, as in `KeyActionInfo.key.code`) the
     /// keyboard's own report carries in this connection: 0x65 or 0xFF on the
     /// keyboards seen so far. Windows drops a code past it, so F13–F24
@@ -1505,6 +1511,7 @@ impl KeyboardInfo {
                 && k.ble.as_ref().map_or(k.standard_collections > 0, |b| b.connected),
             link: None,
             put_back_waits: None,
+            put_back_profile: None,
             // Read by the device actor, from the report descriptors.
             top_key: None,
             top_media: None,

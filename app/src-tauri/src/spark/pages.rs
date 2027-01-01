@@ -331,6 +331,7 @@ impl SparkDriver {
                 // the same.
                 let s = self.snapshot().filter(|s| s.profile == profile);
                 let read: BTreeMap<u8, Rgb> = s.map(painted_in).unwrap_or_default();
+                self.note_paint_read(wanted);
                 self.note_painted(profile, cells.into_iter().map(|cell| (cell, read.get(&cell).copied())).collect())
             }
             Err(e) => {
@@ -341,6 +342,15 @@ impl SparkDriver {
                 }
                 Err(e)
             }
+        }
+    }
+
+    /// How `colors` read, which were just painted, for the report.
+    pub(super) fn note_paint_read(&mut self, colors: &BTreeMap<u8, Rgb>) {
+        if let Some(keys) = self.snapshot().and_then(|s| s.area(0)).filter(|_| !colors.is_empty()) {
+            let read = paint::read_as(colors, &keys.painted);
+            tracing::info!("key colors: {read}");
+            self.paint_read = Some(read);
         }
     }
 

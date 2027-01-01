@@ -450,6 +450,10 @@ const MIRROR_EVERY: Duration = Duration::from_millis(250);
 /// Wait after the keyboard appears before talking to it: all its interfaces
 /// need to be ready (S2; docs site: developers/protocol).
 const CLOCK_SETTLE: Duration = Duration::from_secs(2);
+/// After a save that waited for the live state to end the live stream goes on
+/// only this much later: the next part of a profile, or the other layer, comes
+/// right behind and would wait anew.
+const STREAM_RESTS: Duration = Duration::from_secs(1);
 /// Automatic clock sync runs at most this often. Every clock packet also
 /// switches the screen to its clock page, so it should not run on every
 /// reconnect.
@@ -498,11 +502,11 @@ pub enum Request {
         by: FeatureId,
         reply: Reply<()>,
     },
-    /// `Some` starts/updates the live frame, `None` stops streaming. The
-    /// feature is the preview's owner (the Lighting page, calibration).
     /// Take the keys' own colours off, whoever gave them (the user was told
     /// that they can't be brought back).
     RemoveKeyColors(Reply<()>),
+    /// `Some` starts/updates the live frame, `None` stops streaming. The
+    /// feature is the preview's owner (the Lighting page, calibration).
     SetLive(Option<LiveFrame>, FeatureId),
     /// One background light layer (see [`LightLayer`]): streamed while no
     /// UI preview (`SetLive`) is set. `None` takes the layer away.
@@ -1985,9 +1989,14 @@ struct Actor {
     board: Board,
     /// Live frames that failed in a row.
     live_failures: u32,
-    /// When the last live frame went ("04 xx" macro saves wait after it:
-    /// `kb_devices::Facts::rest_after_live`).
+    /// When the last live frame went.
     last_live_frame: Option<Instant>,
+    /// Until when the keyboard may still be in its live state if nothing more
+    /// is sent (`kb_devices::Facts::rest_after_live`): keys, macros and its
+    /// settings wait for that ([`Self::settle_live`]).
+    live_state_until: Option<Instant>,
+    /// Until when no live frame goes ([`STREAM_RESTS`]); the next one clears it.
+    stream_rests_until: Option<Instant>,
     /// Keyboards that told where their keys are, by record id: their model
     /// with that drawing (`kb_devices::drawn`).
     drawings: HashMap<String, &'static Model>,
@@ -2160,6 +2169,8 @@ impl Actor {
             board: Board::new(LightOrder::default()),
             live_failures: 0,
             last_live_frame: None,
+            live_state_until: None,
+            stream_rests_until: None,
             drawings: HashMap::new(),
             aa_synced: None,
             mirror: None,
@@ -2308,7 +2319,7 @@ impl Actor {
                 let r = if self.over_receiver() {
                     self.receiver_write(by, WriteKind::Memory, RxRequest::Effect(settings))
                 } else {
-                    self.may_write().and_then(|()| self.with_command(|d| d.apply_effect(&settings)))
+                    self.may_write().and_then(|()| self.with_save(false, |d| d.apply_effect(&settings)))
                 };
                 if r.is_ok() {
                     tracing::info!(effect = settings.mode, by = by.as_str(), "lighting effect written");
@@ -2327,7 +2338,9 @@ impl Actor {
                 let cal = if corrects { LedCalibration::RAW } else { self.calibration };
                 let colors: Vec<(u8, Rgb)> = colors.into_iter().map(|(l, c)| (l, cal.apply(c))).collect();
                 let keys = colors.len();
-                let r = self.may_write().and_then(|()| self.with_command(|d| d.apply_per_key(colors, brightness)));
+                let r = self
+                    .may_write()
+                    .and_then(|()| self.with_save(false, |d| d.apply_per_key(colors.clone(), brightness)));
                 if r.is_ok() {
                     tracing::info!(keys, by = by.as_str(), "key colors written");
                 }
@@ -2667,6 +2680,16 @@ impl Actor {
             }
             None => self.gate_block(WriteKind::Clock),
         };
+        // In its live state the keyboard may echo what it doesn't take, and
+        // the echo is all a sync has to go by. Nobody waits for this one: it
+        // goes once the state is over, and the live stream rests until then.
+        let live = self.live_state_until.filter(|t| block.is_none() && !self.over_receiver() && Instant::now() < *t);
+        if let Some(until) = live {
+            self.end_live();
+            self.stream_rests_until = Some(until + STREAM_RESTS);
+            self.clock_due = Some((until, attempts));
+            return;
+        }
         let result = match block {
             // The user is asked; a yes starts it (ConfirmFirmware).
             Some(WriteBlock::UnverifiedFirmware(_)) => return self.wait_clock(true),
@@ -2804,7 +2827,8 @@ impl Actor {
         // Nothing it could do now: look again in a second at the soonest.
         let still = self.command.as_ref().and_then(|c| c.driver.next_due()).is_some_and(|d| d <= Instant::now());
         self.driver_rest_until = still.then(|| Instant::now() + Duration::from_secs(1));
-        self.say_what_waits(false);
+        // Nothing else stands in its way, and it isn't its turn here.
+        self.say_what_waits(self.waits_elsewhere().is_some());
         if self.open_driver().and_then(Driver::status) != before {
             self.next_enumerate = Instant::now();
         }
@@ -2910,7 +2934,9 @@ impl Actor {
         }
         if self.open_driver().is_none() {
             // Opens (and reads) the keyboard on the cable; one that cannot
-            // be read says so, not that the backup is another keyboard's.
+            // be read says so, not that the backup is another keyboard's. Not
+            // one that nothing may be written to anyway.
+            self.may_write()?;
             self.with_open(|_| Ok(())).map_err(|e| format!("{ERR_KEYBOARD_NOT_READ}: {e}"))?;
         }
         let usb = self.aa_driver().map(crate::aa::AaDriver::usb);
@@ -3156,12 +3182,10 @@ impl Actor {
         }
         let mut stored = StoredMacros { slots, ..Default::default() };
         let image = stored.image_slots();
-        if check_keys && self.asks_about_held_keys() {
-            self.check_no_stuck_keys()?;
-        }
-        self.settle_live_before_macros();
+        self.settle_live();
+        self.check_held_keys(check_keys)?;
         let held = self.held(Layer::Base);
-        let written = self.with_command(|d| d.write_macros_from(&image, base.as_deref(), &held));
+        let written = self.with_save(check_keys, |d| d.write_macros_from(&image, base.as_deref(), &held));
         if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now, with the
             // names the user just gave. A refused save still brings the
@@ -3232,9 +3256,6 @@ impl Actor {
         let usb = self.usb.clone().ok_or_else(|| NO_USB.to_string())?;
         let map = kb_core::keymap::canonical(usb.model, layer, entries).map_err(|e| e.to_string())?;
         self.may_write()?;
-        if check_keys && self.asks_about_held_keys() {
-            self.check_no_stuck_keys()?;
-        }
         let mut held = self.held(layer);
         let before = held.keys.clone();
         let onto_keys = self.facts().is_some_and(|f| f.macros_on_keys);
@@ -3243,7 +3264,9 @@ impl Actor {
             // There a macro is written onto the key that plays it.
             self.may_write_macros()?;
         }
-        let written = self.with_command(|d| d.apply_keymap_from(layer, &map, base.as_deref(), &mut held));
+        self.settle_live();
+        self.check_held_keys(check_keys)?;
+        let written = self.with_save(check_keys, |d| d.apply_keymap_from(layer, &map, base.as_deref(), &mut held));
         if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now. A refused
             // save still brings the record up to the fresh read (and the UI
@@ -3620,9 +3643,17 @@ impl Actor {
             self.driver_rest_until = None;
             self.command = Some(Command { path: path.clone(), record_id: usb.record_id, driver, live: false });
         }
+        let now = Instant::now();
+        // For the log: how long the last live frame was away.
+        let last_live_ms = self.last_live_frame.map(|t| now.saturating_duration_since(t).as_millis() as u64);
+        let live = self.live_state_until.is_some_and(|until| now < until);
         let cmd = self.command.as_mut().expect("opened above");
         let pages = cmd.driver.pages_sent();
         let done = f(cmd);
+        // Any command in the live state starts its time anew, a question too.
+        if let Some(rest) = protocol.facts().rest_after_live.filter(|_| live) {
+            self.live_state_until = Some(Instant::now() + rest);
+        }
         let sent = cmd.driver.pages_sent() != pages;
         if cmd.driver.take_reset() {
             let record = cmd.record_id.clone();
@@ -3642,7 +3673,7 @@ impl Actor {
                 if e.is_noise() {
                     tracing::debug!("command failed: {e}");
                 } else {
-                    tracing::warn!("command failed: {e}");
+                    tracing::warn!(last_live_ms, "command failed: {e}");
                 }
                 self.went_out |= self.write_step.is_some() && sent;
                 let text = e.to_string();
@@ -3762,6 +3793,15 @@ impl Actor {
         Ok(())
     }
 
+    /// Right before keys or macros go: [`Self::check_no_stuck_keys`], where the
+    /// family asks and the save wants it (`check_keys`).
+    fn check_held_keys(&mut self, check_keys: bool) -> Result<(), String> {
+        if check_keys && self.asks_about_held_keys() {
+            self.check_no_stuck_keys()?;
+        }
+        Ok(())
+    }
+
     /// Whether a save on the keyboard on the cable asks about held keys
     /// first ([`Self::check_no_stuck_keys`]): its family's, open or not.
     fn asks_about_held_keys(&self) -> bool {
@@ -3796,19 +3836,58 @@ impl Actor {
         }
     }
 
-    /// A macro save after a live stream, where the family needs the wait
-    /// ("04 xx", `kb_devices::Facts::rest_after_live`): the stream pauses and
-    /// the save waits until the keyboard has left its real-time state. The
-    /// stream comes back with the next frame after the save.
-    fn settle_live_before_macros(&mut self) {
-        let Some(settle) = self.facts().and_then(|f| f.rest_after_live) else { return };
-        let Some(last) = self.last_live_frame else { return };
+    /// Before keys, macros or the keyboard's own settings are saved after a
+    /// live stream, where the family needs the wait ("04 xx",
+    /// `kb_devices::Facts::rest_after_live`): the stream pauses and the save
+    /// waits, with nothing sent, until the keyboard has left its live state.
+    /// The stream comes back with the next frame after the save.
+    ///
+    /// Not before an effect: one saved 0, 700, 3000, 4500 and 6000 ms after
+    /// the last live frame was taken every time (measured 2027-01-01, firmware
+    /// 1.06). Nor before the colors of the keys, which are not measured: their
+    /// page shows them live, so every save would take seconds longer, and no
+    /// owner has reported one that failed. [`Self::with_save`] has the wait for
+    /// one that does.
+    fn settle_live(&mut self) {
+        let Some(until) = self.live_state_until.take() else { return };
         self.end_live();
-        let wait = (last + settle).saturating_duration_since(Instant::now());
+        let wait = until.saturating_duration_since(Instant::now());
         if !wait.is_zero() {
-            tracing::info!(ms = wait.as_millis() as u64, "macro save waits for the live stream to settle");
+            tracing::info!(ms = wait.as_millis() as u64, "the save waits for the live stream to settle");
             std::thread::sleep(wait);
+            self.rest_stream();
         }
+    }
+
+    fn rest_stream(&mut self) {
+        self.stream_rests_until = Some(Instant::now() + STREAM_RESTS);
+    }
+
+    /// [`Self::with_command`] for a save. One the keyboard took nothing of
+    /// (a sum of 0) goes once more, after the longest wait; so does one in the
+    /// live state that it took something else of: while that ends, half the
+    /// pages arrive. `check_keys`: held keys are looked at again before that.
+    fn with_save<T>(
+        &mut self,
+        check_keys: bool,
+        mut f: impl FnMut(&mut Driver) -> driver::Result<T>,
+    ) -> Result<T, String> {
+        let live = self.live_state_until.is_some_and(|until| Instant::now() < until);
+        let mut again = false;
+        let mut done =
+            self.with_command(|d| f(d).inspect_err(|e| again = e.wrong_sum().is_some_and(|sum| sum == 0 || live)));
+        if let Some(rest) = self.facts().and_then(|f| f.rest_after_live).filter(|_| again) {
+            tracing::info!("the keyboard didn't take the save; once more after a wait");
+            // The tests don't wait that long.
+            let rest = if cfg!(test) { rest / 60 } else { rest };
+            self.live_state_until = Some(Instant::now() + rest);
+            self.settle_live();
+            done = self.check_held_keys(check_keys).and_then(|()| self.with_command(f));
+        }
+        if self.stream_rests_until.is_some() {
+            self.rest_stream();
+        }
+        done
     }
 
     /// A live frame is being streamed (preview or background layer).
@@ -3979,9 +4058,10 @@ impl Actor {
     }
 
     fn send_live(&mut self) {
-        if self.command_path.is_none() {
+        if self.command_path.is_none() || self.stream_rests_until.is_some_and(|t| Instant::now() < t) {
             return;
         }
+        self.stream_rests_until = None;
         // An untested model takes no live frame until its guide step opened
         // live lighting (trial.rs); said once per stream, not per frame.
         if self.step_locked(UnlockStep::Live) {
@@ -4052,9 +4132,11 @@ impl Actor {
         match sent {
             Ok(went) => {
                 self.live_failures = 0;
-                self.last_live_frame = Some(Instant::now());
+                let now = Instant::now();
+                self.last_live_frame = Some(now);
+                self.live_state_until = self.facts().and_then(|f| f.rest_after_live).map(|rest| now + rest);
                 if went {
-                    self.live_shown(Instant::now());
+                    self.live_shown(now);
                 }
                 if let Some(payload) = shown {
                     self.next_mirror = Instant::now() + MIRROR_EVERY;
@@ -4454,7 +4536,11 @@ impl Actor {
                 let left = self.changed();
                 let waits: Vec<_> = self.put_back_waits.iter().filter(|s| left.contains(s)).copied().collect();
                 info.put_back_waits = (!waits.is_empty()).then_some(waits);
+                info.put_back_profile = self.waits_elsewhere().flatten().filter(|_| info.put_back_waits.is_some());
+                let locked = self.read_only().is_some_and(|r| matches!(r, ReadOnly::MagneticChanged(_)));
                 if let Some(t) = &mut info.trial {
+                    // No backup goes back where nothing is written any more.
+                    t.open.retain(|s| *s != UnlockStep::Restore || !locked);
                     let at = self.guide_at.as_ref().filter(|g| g.key == t.key);
                     t.done = at.filter(|g| g.saved == Some(Saved::Well)).map(|g| g.step);
                     t.errored = at.filter(|g| g.saved == Some(Saved::WithError)).map(|g| g.step);
@@ -4548,10 +4634,10 @@ impl Actor {
         for p in &peers {
             let was = self.peers.iter().find(|o| o.address == p.address).is_some_and(|o| o.connected);
             if p.connected && !was {
-                tracing::info!(name = %p.name, "Bluetooth keyboard connected");
+                tracing::info!(name = %p.name, "Bluetooth device connected");
                 self.batteries.remove(&p.address);
             } else if !p.connected && was {
-                tracing::info!(name = %p.name, "Bluetooth keyboard not connected any more");
+                tracing::info!(name = %p.name, "Bluetooth device not connected any more");
             }
         }
         self.peers = peers;
@@ -4906,7 +4992,15 @@ impl Actor {
         let s = KeyboardSettings { sleep, lock_windows_key: false, lock_alt_f4: false, lock_alt_tab: false, ..s };
         let page = s.to_protocol();
         kb_protocol::sonix::settings::settings_data(&page).map_err(|e| e.to_string())?;
-        self.with_command(|d| d.write_settings(&page, going))?;
+        self.settle_live();
+        let mut going = Some(going);
+        self.with_save(false, |d| {
+            d.write_settings(&page, || {
+                if let Some(going) = going.take() {
+                    going();
+                }
+            })
+        })?;
         tracing::info!(?s, record = %usb.record_id, "keyboard settings written");
         Ok(s)
     }
@@ -5126,8 +5220,11 @@ impl Actor {
     }
 
     /// Whether every way of writing to the keyboard on the cable is locked.
+    /// Where the guide opens a restore as its way out, that one alone is none:
+    /// nobody has seen a step work.
     fn all_locked(&self) -> bool {
-        UnlockStep::ALL.iter().all(|&step| self.step_locked(step))
+        let way_out = |step| step == UnlockStep::Restore && self.facts().is_some_and(|f| !f.results_carry);
+        UnlockStep::ALL.iter().all(|&step| way_out(step) || self.step_locked(step))
     }
 
     /// The trial key of the keyboard on the cable.
@@ -5203,6 +5300,11 @@ impl Actor {
         self.command.as_ref().map(|c| c.driver.changed()).unwrap_or_default()
     }
 
+    /// [`Driver::waits_elsewhere`].
+    fn waits_elsewhere(&self) -> Option<Option<u8>> {
+        self.command.as_ref().and_then(|c| c.driver.waits_elsewhere())
+    }
+
     fn something_left(&self) -> bool {
         !self.left().is_empty()
     }
@@ -5272,6 +5374,16 @@ impl Actor {
         if !self.may_be_written() {
             return Err(WriteBlock::NoWriter.to_string());
         }
+        if *action == GuideAction::OwnChange {
+            // The way out of exactly this, whether the guide is open or not.
+            let why = self.guide.stopped_by(key).map(|s| s.why);
+            let locked = self.read_only().is_some_and(|r| matches!(r, ReadOnly::MagneticChanged(_)));
+            let may = locked || matches!(why, Some(StopReason::MagneticChanged | StopReason::MagneticDiffers));
+            if let Some(block) = write_block(self.wired, None, || self.program_at_usb()).filter(|_| may) {
+                return Err(block.to_string());
+            }
+            return Ok((!may).then(GuideAnswer::not_now));
+        }
         if let Some(stop) = self.guide.stopped_by(key) {
             return Ok(Some(GuideAnswer::stopped(stop)));
         }
@@ -5334,7 +5446,9 @@ impl Actor {
             | GuideAction::Backup
             | GuideAction::Compare
             | GuideAction::AfterReplug
-            | GuideAction::PaintBack => Vec::new(),
+            | GuideAction::PaintBack
+            | GuideAction::OwnChange
+            | GuideAction::ColorsOff => Vec::new(),
         }
     }
 
@@ -5374,6 +5488,8 @@ impl Actor {
                     return self.guide.start(run, reply);
                 }
                 let light = |l| GuideAnswer::with_light(Some(l));
+                let backup =
+                    |(at, drawing)| GuideAnswer { backup: Some(at), drawing: Some(drawing), ..GuideAnswer::done() };
                 let done = self.guide_do(|s| match action {
                     GuideAction::Ask => s.ask(),
                     GuideAction::OldLight { light: picked } => s.pick(picked).map(light),
@@ -5383,11 +5499,9 @@ impl Actor {
                     GuideAction::PaintEsc => s.paint_esc().map(|()| GuideAnswer::done()),
                     GuideAction::KeyChange => s.change_key(&held).map(|()| GuideAnswer::done()),
                     GuideAction::KeyBack => s.key_back().map(|()| GuideAnswer::done()),
-                    GuideAction::Backup => s.backup().map(|(at, drawing)| GuideAnswer {
-                        backup: Some(at),
-                        drawing: Some(drawing),
-                        ..GuideAnswer::done()
-                    }),
+                    GuideAction::Backup => s.backup().map(backup),
+                    GuideAction::OwnChange => s.own_change().map(backup),
+                    GuideAction::ColorsOff => s.colors_off().map(|()| GuideAnswer::done()),
                     GuideAction::LightSame => s.same_light().map(light),
                     GuideAction::LightOther => s.other_light().map(light),
                     GuideAction::AfterReplug => s.after_replug().map(light),
@@ -5404,8 +5518,24 @@ impl Actor {
                     }
                 });
                 if done.is_ok() {
-                    if *action == GuideAction::Ask {
-                        self.guide.was_asked(key);
+                    match action {
+                        GuideAction::Ask => self.guide.was_asked(key),
+                        GuideAction::OwnChange => {
+                            self.guide.cleared_up(key);
+                            self.next_enumerate = Instant::now();
+                        }
+                        // The pages say it is so at once.
+                        GuideAction::ColorsOff => self.next_enumerate = Instant::now(),
+                        _ => {}
+                    }
+                    // Its own light, written as it was, read back: a save goes
+                    // well on it, and what a restore needs is there.
+                    let may_go_back =
+                        *action == GuideAction::LightSame && self.open_driver().is_some_and(Driver::backed_up);
+                    if may_go_back && self.trials.backed_up(key) {
+                        if let Err(e) = self.store_trials() {
+                            tracing::warn!("{e}");
+                        }
                     }
                     self.guide_did(action);
                 }
@@ -5442,7 +5572,7 @@ impl Actor {
             };
             let r = f(steps);
             if let Some(why) = r.as_ref().err().and_then(driver::Error::stops) {
-                stop = Some(Stop::new(why, steps.reports()));
+                stop = Some(Stop::of(why, &*steps));
             }
             not_now = matches!(r, Err(driver::Error::NotNow));
             r
@@ -5736,6 +5866,13 @@ impl Actor {
         }
     }
 
+    /// What `step` changed is not back yet. On Shinetek's keyboards a painted
+    /// key goes with the light that is put back, and only that is named.
+    fn step_left(&self, step: UnlockStep) -> bool {
+        let left = self.left();
+        left.contains(&step) || (step == UnlockStep::PerKey && left.contains(&UnlockStep::Effect))
+    }
+
     fn trial_answer(&mut self, key: &str, step: UnlockStep, answer: crate::trial::StepAnswer) -> Result<(), String> {
         use crate::trial::{FailedHow, StepAnswer};
         let worked = answer == StepAnswer::Worked;
@@ -5751,7 +5888,7 @@ impl Actor {
             if !aside && self.settings_tried.as_ref().is_none_or(|(k, _)| k != key) {
                 return Err("the guide has not tried this keyboard's own settings yet".into());
             }
-        } else if worked && self.trial_key().as_deref() == Some(key) && self.left().contains(&step) {
+        } else if worked && self.trial_key().as_deref() == Some(key) && self.step_left(step) {
             tracing::info!(keyboard = %key, step = step.as_str(), "guide: answer refused, what it changed is not back");
             return Err(format!("what this step changed is not back yet: {}", step.as_str()));
         } else if (worked || only_chosen) && !self.may_have_worked(key, step) {
@@ -6097,7 +6234,7 @@ mod tests {
     }
 
     #[test]
-    fn only_ff13_macro_saves_wait_after_a_live_stream() {
+    fn only_ff13_saves_wait_after_a_live_stream() {
         use kb_devices::Protocol;
         assert!(Protocol::SonixFf13.facts().rest_after_live.is_some());
         assert_eq!(Protocol::AjazzAa.facts().rest_after_live, None);
@@ -6751,6 +6888,7 @@ mod tests {
         use crate::trial::Trials;
         use kb_core::aa::sim::Sim;
         use kb_protocol::aa::cmd;
+        use kb_protocol::sonix::macros::{MacroStep, StepKind};
         use std::path::Path;
 
         const RECORD: &str = "ajazz-ak980-pro.aa";
@@ -6842,9 +6980,16 @@ mod tests {
 
         /// An actor whose only keyboard is one of the "04 xx" family nobody
         /// tried (`ff13-aks075`), and that keyboard.
-        fn ff13_actor(dir: &Path) -> (Actor, kb_core::sonix::sim::Sim) {
+        fn ff13_actor(dir: &Path) -> (Actor, Ff13) {
+            ff13_actor_on("ff13-aks075", dir)
+        }
+
+        type Ff13 = kb_core::sonix::sim::Sim;
+
+        /// The same with another one of the family, `name` (sim.rs).
+        fn ff13_actor_on(name: &str, dir: &Path) -> (Actor, Ff13) {
             crate::trial::NO_PROOFS.set(true);
-            let board = SimBoard::new("ff13-aks075", "").unwrap();
+            let board = SimBoard::new(name, "").unwrap();
             let sim = board.ff13().expect("the \"04 xx\" board").clone();
             let mut a = Actor::new(
                 Ui(None),
@@ -6866,7 +7011,7 @@ mod tests {
         }
 
         /// Sleep and key response, as the last page has them.
-        fn page(sim: &kb_core::sonix::sim::Sim) -> Option<(u8, u8)> {
+        fn page(sim: &Ff13) -> Option<(u8, u8)> {
             sim.state().settings.map(|p| (p[6], p[8]))
         }
 
@@ -6876,6 +7021,198 @@ mod tests {
         }
 
         const SETTINGS: UnlockStep = UnlockStep::Settings;
+
+        /// One key that does something else: a keymap layer to save.
+        fn save_keys(a: &mut Actor, layer: Layer) -> Result<(), String> {
+            save_keys_checked(a, layer, false)
+        }
+
+        fn save_keys_checked(a: &mut Actor, layer: Layer, check_keys: bool) -> Result<(), String> {
+            let keys = &a.usb.as_ref().unwrap().model.geometry.as_ref().unwrap().keys;
+            let led = keys.iter().find(|k| k.id == "a").unwrap().led;
+            call(a, |reply| Request::ApplyKeymap {
+                layer,
+                entries: vec![(led, KeyAction::key(0x05))],
+                base: None,
+                check_keys,
+                by: FeatureId::Keymap,
+                reply,
+            })
+            .map(drop)
+        }
+
+        fn save_a_macro(a: &mut Actor) -> Result<(), String> {
+            save_a_macro_checked(a, false)
+        }
+
+        fn save_a_macro_checked(a: &mut Actor, check_keys: bool) -> Result<(), String> {
+            let steps = [StepKind::KeyDown, StepKind::KeyUp].map(|k| StoredStep(MacroStep::new(k, 0x04, 20)));
+            call(a, |reply| Request::ApplyMacros {
+                slots: vec![Some(StoredMacro { name: "a".into(), steps: steps.to_vec() })],
+                base: None,
+                check_keys,
+                by: FeatureId::Macros,
+                reply,
+            })
+            .map(drop)
+        }
+
+        /// A live light shows on the keys.
+        fn light_up(a: &mut Actor, sim: &Ff13) {
+            a.live = Some(frame(&[(1, 50)], 1.0));
+            a.stream_rests_until = None;
+            a.send_live();
+            assert!(sim.state().live_until.is_some_and(|t| t > Instant::now()));
+        }
+
+        /// As if `by` more had gone by since, for the app and the keyboard.
+        fn time_goes_by(a: &mut Actor, sim: &Ff13, by: Duration) {
+            let earlier = |t: &mut Option<Instant>| *t = t.and_then(|t| t.checked_sub(by));
+            earlier(&mut a.last_live_frame);
+            earlier(&mut a.live_state_until);
+            earlier(&mut sim.state().live_until);
+        }
+
+        /// Report 121 (AK980 PRO, firmware 1.06): while live light shows the
+        /// keyboard takes nothing of a save and says so with a sum of 0.
+        #[test]
+        fn a_save_waits_until_the_keyboard_has_left_its_live_light() {
+            type Save = fn(&mut Actor) -> Result<(), String>;
+            let saves: [(&str, u8, Save); 4] = [
+                ("the keys", 0x11, |a| save_keys(a, Layer::Base)),
+                ("the keys with Fn", 0x27, |a| save_keys(a, Layer::Fn)),
+                ("macros", 0x15, save_a_macro),
+                ("its own settings", 0x17, |a| write_own(a, KeyboardSettings::driver_default()).map(drop)),
+            ];
+            let dir = TempDir::new("actor-live-then-save");
+            let (mut a, sim) = ff13_actor_on("ff13-ak980", &dir.0);
+            for (what, op, save) in saves {
+                light_up(&mut a, &sim);
+                // All but the last second of it.
+                time_goes_by(&mut a, &sim, Duration::from_secs(5));
+                assert_eq!(save(&mut a), Ok(()), "{what}");
+                assert_eq!(sim.state().stored.last().map(|(op, _)| *op), Some(op), "{what}");
+            }
+            // A profile saves its light first, which goes at once; to the
+            // keyboard that is one more command in the live state.
+            light_up(&mut a, &sim);
+            time_goes_by(&mut a, &sim, Duration::from_secs(5));
+            call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::Profiles, r)).unwrap();
+            let left = a.live_state_until.unwrap().saturating_duration_since(Instant::now());
+            assert!(left > Duration::from_secs(5), "{left:?}");
+            time_goes_by(&mut a, &sim, Duration::from_secs(5));
+            assert_eq!(save_keys(&mut a, Layer::Base), Ok(()));
+            // Long after the last light nothing waits.
+            let began = Instant::now();
+            save_keys(&mut a, Layer::Base).unwrap();
+            assert!(began.elapsed() < Duration::from_secs(4) && a.live_state_until.is_none());
+        }
+
+        #[test]
+        fn a_save_the_keyboard_took_nothing_of_goes_once_more() {
+            type Save = fn(&mut Actor) -> Result<(), String>;
+            let saves: [(u8, Save); 3] = [
+                (0x11, |a| save_keys(a, Layer::Base)),
+                (0x15, save_a_macro),
+                (0x13, |a| call(a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r))),
+            ];
+            let dir = TempDir::new("actor-took-nothing");
+            let (mut a, sim) = ff13_actor_on("ff13-ak980", &dir.0);
+            let went = |op: u8| sim.state().ops.iter().filter(|o| **o == op).count();
+            for (op, save) in saves {
+                sim.state().deaf = 1;
+                assert_eq!(save(&mut a), Ok(()), "{op:02X}");
+                assert_eq!((went(op), sim.state().stored.len()), (2, 1), "{op:02X}");
+                // Once, not for as long as it takes.
+                sim.state().deaf = 5;
+                let e = save(&mut a).unwrap_err();
+                assert!(e.contains("checksum 0x0000"), "{op:02X}: {e}");
+                assert_eq!((went(op), sim.state().stored.len()), (4, 1), "{op:02X}");
+                // Something arrived, and not what was sent: not again.
+                sim.state().deaf = 0;
+                sim.state().garbles = true;
+                assert!(save(&mut a).is_err());
+                assert_eq!(went(op), 5, "{op:02X}");
+                sim.state().garbles = false;
+                sim.state().stored.clear();
+            }
+            // In the live state it may be half of it: the light, which
+            // doesn't wait, goes once more then.
+            let light = |a: &mut Actor| call(a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r));
+            light_up(&mut a, &sim);
+            sim.state().garbles = true;
+            assert!(light(&mut a).is_err());
+            assert_eq!(went(0x13), 7);
+        }
+
+        /// The parts of a profile, or the two layers of the page, come one by
+        /// one, and the run loop sends the next live frame in between.
+        #[test]
+        fn the_parts_of_a_profile_wait_once() {
+            type Part = fn(&mut Actor) -> Result<(), String>;
+            let parts: [Part; 4] = [
+                |a| save_keys(a, Layer::Base),
+                |a| save_keys(a, Layer::Fn),
+                save_a_macro,
+                |a| call(a, |r| Request::ApplyEffect(settings(), FeatureId::Profiles, r)),
+            ];
+            let dir = TempDir::new("actor-live-parts");
+            let (mut a, sim) = ff13_actor_on("ff13-ak980", &dir.0);
+            let frames = || sim.state().ops.iter().filter(|o| **o == 0x20).count();
+            light_up(&mut a, &sim);
+            time_goes_by(&mut a, &sim, Duration::from_secs(5));
+            for part in parts {
+                assert_eq!(part(&mut a), Ok(()));
+                a.send_live();
+                assert_eq!((frames(), a.live_state_until), (1, None));
+            }
+            // Then the light comes back.
+            a.stream_rests_until = Some(Instant::now());
+            a.send_live();
+            assert_eq!((frames(), a.stream_rests_until), (2, None));
+        }
+
+        #[test]
+        fn the_clock_set_by_itself_waits_for_the_live_light() {
+            let dir = TempDir::new("actor-live-clock");
+            let (mut a, sim) = ff13_actor_on("ff13-ak980", &dir.0);
+            let went = |op: u8| sim.state().ops.iter().filter(|o| **o == op).count();
+            light_up(&mut a, &sim);
+            a.clock_due = Some((Instant::now(), CLOCK_ATTEMPTS));
+            a.run_clock_due(Instant::now());
+            assert_eq!((went(0x28), a.clock_due), (0, a.live_state_until.map(|t| (t, CLOCK_ATTEMPTS))));
+            a.send_live();
+            assert_eq!(went(0x20), 1, "the stream rests, or the time would never come");
+            time_goes_by(&mut a, &sim, Duration::from_secs(6));
+            a.clock_due = Some((Instant::now(), CLOCK_ATTEMPTS));
+            a.run_clock_due(Instant::now());
+            assert_eq!((went(0x28), a.clock_due), (1, None));
+        }
+
+        /// A macro can start to play while the save waits.
+        #[test]
+        fn held_keys_are_looked_at_right_before_each_write() {
+            type Save = fn(&mut Actor) -> Result<(), String>;
+            let saves: [(u8, Save); 2] =
+                [(0x11, |a| save_keys_checked(a, Layer::Base, true)), (0x15, |a| save_a_macro_checked(a, true))];
+            for (op, save) in saves {
+                let dir = TempDir::new("actor-held-after-live");
+                let (mut a, sim) = ff13_actor_on("ff13-ak980", &dir.0);
+                let Ports::Sim(board) = &a.ports else { unreachable!("simulated") };
+                let held = board.held.clone();
+                light_up(&mut a, &sim);
+                time_goes_by(&mut a, &sim, Duration::from_secs(5));
+                assert_eq!(save(&mut a), Ok(()), "{op:02X}");
+                let first = held.lock().unwrap().asked[0];
+                assert!(sim.state().live_until.is_some_and(|until| first >= until), "after the wait, {op:02X}");
+                // Held from the second look of the next save on.
+                held.lock().unwrap().from = Some(2 * STUCK_SAMPLES);
+                sim.state().deaf = 1;
+                let e = save(&mut a).unwrap_err();
+                assert!(e.starts_with(STUCK_KEYS), "{e}");
+                assert_eq!(sim.state().ops.iter().filter(|o| **o == op).count(), 2, "{op:02X}");
+            }
+        }
 
         #[test]
         fn a_keyboards_own_settings_wait_for_its_owner_and_go_back_after_the_guide() {

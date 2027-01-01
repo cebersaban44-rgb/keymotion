@@ -94,6 +94,15 @@ pub enum GuideAction {
     /// a macro. The next save of keys writes Page Down again as well. The step
     /// then hasn't worked, whatever Page Down does now.
     KeyAnew,
+    /// What the keyboard's magnetic settings are now is its owner's doing, or it
+    /// is another keyboard of the kind: compared with these from now on, and
+    /// no longer locked for the difference. Questions only; also where the
+    /// guide stopped for it, and without the guide.
+    OwnChange,
+    /// Take the keys' own colours off, which Keymotion doesn't know: painting a
+    /// key can't be tried over them. Its owner was told that they can't be
+    /// brought back.
+    ColorsOff,
     /// Three keys are lit for [`SHOW_FOR`]; then nothing at all is sent for
     /// [`ALONE_FOR`], not even what would bring the light back: does it come
     /// by itself? ([`LightTrial::Returns`])
@@ -134,12 +143,18 @@ impl GuideAction {
     /// The step that has to be open for it; `None`: it writes nothing.
     pub fn step(&self) -> Option<UnlockStep> {
         match self {
-            Self::Ask | Self::Listen | Self::OldLight { .. } | Self::Backup | Self::Compare | Self::AfterReplug => None,
+            Self::Ask
+            | Self::Listen
+            | Self::OldLight { .. }
+            | Self::Backup
+            | Self::Compare
+            | Self::AfterReplug
+            | Self::OwnChange => None,
             Self::LightDimmer | Self::LightSteady | Self::LightBack | Self::LightSame | Self::LightOther => {
                 Some(UnlockStep::Effect)
             }
             Self::LiveShow | Self::LiveAlone | Self::LiveUnplug => Some(UnlockStep::Live),
-            Self::PaintEsc | Self::PaintBack => Some(UnlockStep::PerKey),
+            Self::PaintEsc | Self::PaintBack | Self::ColorsOff => Some(UnlockStep::PerKey),
             Self::KeyChange | Self::KeyBack => Some(UnlockStep::Keymap),
             Self::MacroPut | Self::MacroBack | Self::KeyAnew => Some(UnlockStep::Macros),
         }
@@ -179,6 +194,8 @@ impl GuideAction {
             | Self::PaintBack
             | Self::MacroPut
             | Self::KeyAnew
+            | Self::OwnChange
+            | Self::ColorsOff
             | Self::LiveAlone
             | Self::LiveUnplug => false,
         }
@@ -207,7 +224,9 @@ impl GuideAction {
             | Self::PaintBack
             | Self::MacroPut
             | Self::MacroBack
-            | Self::KeyAnew => false,
+            | Self::KeyAnew
+            | Self::OwnChange
+            | Self::ColorsOff => false,
         }
     }
 
@@ -234,7 +253,9 @@ impl GuideAction {
             | Self::PaintBack
             | Self::MacroPut
             | Self::MacroBack
-            | Self::KeyAnew => None,
+            | Self::KeyAnew
+            | Self::OwnChange
+            | Self::ColorsOff => None,
         }
     }
 
@@ -260,6 +281,8 @@ impl GuideAction {
             Self::MacroPut => "macro-put",
             Self::MacroBack => "macro-back",
             Self::KeyAnew => "key-anew",
+            Self::OwnChange => "own-change",
+            Self::ColorsOff => "colors-off",
             Self::LiveAlone => "live-alone",
             Self::LiveUnplug => "live-unplug",
         }
@@ -296,8 +319,12 @@ pub enum StopReason {
     /// Another profile was chosen on the keyboard, or another program wrote
     /// to it, in the middle of a step.
     SettingsChanged,
-    /// A key's magnetic settings are not what they were.
+    /// A key's magnetic settings are not what they were before one of
+    /// Keymotion's saves.
     MagneticChanged,
+    /// They are not what they were in the guide's backup, and no save of
+    /// Keymotion's did it.
+    MagneticDiffers,
 }
 
 impl StopReason {
@@ -312,7 +339,8 @@ impl StopReason {
             | Self::WrongSwitch
             | Self::KeyboardReset
             | Self::WriteFailed
-            | Self::SettingsChanged => GuideLock::UntilReplug,
+            | Self::SettingsChanged
+            | Self::MagneticDiffers => GuideLock::UntilReplug,
         }
     }
 }
@@ -416,6 +444,16 @@ pub struct GuideAnswer {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub esc_stays: Option<bool>,
+    /// With `magnetic-changed`: what the guide changed and doesn't put back, by
+    /// the steps that did, as nothing is written there any more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stays: Option<Vec<UnlockStep>>,
+    /// With `settings-changed`: the keyboard's own profile the guide was on
+    /// (from 0), if another one is on now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub profile: Option<u8>,
     /// What came from the keyboard, as it came (hex): with `wrong-answer`.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -435,6 +473,8 @@ impl GuideAnswer {
             light: None,
             backup: None,
             esc_stays: None,
+            stays: None,
+            profile: None,
             drawing: None,
             reports: None,
         }
@@ -459,7 +499,9 @@ impl GuideAnswer {
             r[..end].iter().map(|b| format!("{b:02X}")).collect()
         };
         let reports = (stop.why == StopReason::WrongAnswer).then(|| stop.reports.iter().map(hex).collect());
-        Self { why: Some(stop.why), locked: Some(stop.lock), reports, ..Self::of(GuideState::Stopped) }
+        let stays = (!stop.stays.is_empty()).then(|| stop.stays.clone());
+        let (why, locked, profile) = (Some(stop.why), Some(stop.lock), stop.profile);
+        Self { why, locked, reports, stays, profile, ..Self::of(GuideState::Stopped) }
     }
 }
 
@@ -469,13 +511,33 @@ pub struct Stop {
     pub why: StopReason,
     pub lock: GuideLock,
     pub reports: Vec<Vec<u8>>,
+    /// [`GuideAnswer::stays`].
+    pub stays: Vec<UnlockStep>,
+    /// [`GuideAnswer::profile`].
+    pub profile: Option<u8>,
 }
 
 impl Stop {
-    pub const UNPLUGGED: Self = Self { why: StopReason::Unplugged, lock: GuideLock::UntilReplug, reports: Vec::new() };
+    pub const UNPLUGGED: Self = Self {
+        why: StopReason::Unplugged,
+        lock: GuideLock::UntilReplug,
+        reports: Vec::new(),
+        stays: Vec::new(),
+        profile: None,
+    };
 
     pub fn new(why: StopReason, reports: Vec<Vec<u8>>) -> Self {
-        Self { why, lock: why.lock(), reports }
+        Self { why, lock: why.lock(), reports, stays: Vec::new(), profile: None }
+    }
+
+    /// `steps` stopped for `why`, with what it knows of that.
+    pub fn of(why: StopReason, steps: &dyn Steps) -> Self {
+        let mut stop = Self::new(why, steps.reports());
+        if stop.lock == GuideLock::ForGood {
+            stop.stays = steps.stays();
+        }
+        stop.profile = steps.profile_left().filter(|_| why == StopReason::SettingsChanged);
+        stop
     }
 }
 
@@ -557,6 +619,23 @@ pub trait Steps {
     }
     fn key_anew(&mut self) -> driver::Result<()> {
         no_such()
+    }
+    /// [`GuideAction::ColorsOff`].
+    fn colors_off(&mut self) -> driver::Result<()> {
+        no_such()
+    }
+    /// [`GuideAction::OwnChange`]: as [`Self::backup`].
+    fn own_change(&mut self) -> driver::Result<(u64, GeometryInfo)> {
+        no_such()
+    }
+    /// What the guide changed and nobody puts back any more, as the keyboard
+    /// is locked for good.
+    fn stays(&self) -> Vec<UnlockStep> {
+        Vec::new()
+    }
+    /// The keyboard's own profile the guide was on, if it is on another one.
+    fn profile_left(&self) -> Option<u8> {
+        None
     }
     /// Put back whatever of this is still changed. Only when a write may go
     /// (device.rs `may_put_back`).
@@ -730,6 +809,13 @@ impl Session {
         self.stopped.as_ref().filter(|(k, _)| k == key).map(|(_, s)| s)
     }
 
+    /// Its owner cleared up why the guide had stopped on `key`: it goes on, and
+    /// the keyboard has said what it is.
+    pub fn cleared_up(&mut self, key: &str) {
+        self.stopped = None;
+        self.was_asked(key);
+    }
+
     /// The cable is out: a keyboard plugged in from now on is asked anew.
     pub fn unplugged(&mut self) {
         if self.stopped.as_ref().is_some_and(|(_, s)| s.lock == GuideLock::UntilReplug) {
@@ -809,7 +895,7 @@ mod tests {
         assert!(s.next_due().is_none() && s.stopped.is_none());
         s.was_asked("a@1");
         assert!(s.asked("a@1") && !s.asked("b@1"));
-        let stop = |lock| Stop { why: StopReason::NoAnswer, lock, reports: Vec::new() };
+        let stop = |lock| Stop { lock, ..Stop::new(StopReason::NoAnswer, Vec::new()) };
         s.stop("a@1".into(), stop(GuideLock::UntilReplug));
         assert!(s.stopped_by("a@1").is_some() && s.stopped_by("b@1").is_none());
         s.unplugged();
