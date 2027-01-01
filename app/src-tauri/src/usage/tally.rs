@@ -7,7 +7,8 @@
 
 use crate::dto::{UpdateFailure, UpdateMode};
 use kb_features::{FeatureId, Reason};
-use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The most events in one request (the Worker's limit).
@@ -122,9 +123,10 @@ pub enum RunNote {
 pub struct Tally {
     /// Local date, `YYYY-MM-DD`.
     pub day: String,
+    #[serde(deserialize_with = "known_or_default")]
     pub keyboard: Keyboard,
-    /// Seconds each feature was in use (a write counts as a moment).
-    pub features: BTreeMap<FeatureId, u64>,
+    #[serde(flatten)]
+    pub by_feature: ByFeature,
     pub pages: BTreeSet<String>,
     /// `errorRules` keys and how often.
     pub errors: BTreeMap<String, u32>,
@@ -134,7 +136,9 @@ pub struct Tally {
     /// VID:PID of keyboards Keymotion does not know.
     pub unsupported: BTreeSet<String>,
     /// The connections a known keyboard was on.
+    #[serde(deserialize_with = "known")]
     pub connections: BTreeSet<Connection>,
+    #[serde(deserialize_with = "known")]
     pub conflicts: BTreeSet<Conflict>,
     /// The "untested firmware" question and its answer (`asked`, `yes`, `no`).
     pub firmware_question: BTreeSet<String>,
@@ -142,6 +146,7 @@ pub struct Tally {
     pub updates: BTreeSet<String>,
     /// [`NoticeNote`]s.
     pub notices: BTreeSet<String>,
+    #[serde(deserialize_with = "known")]
     pub runs: BTreeSet<RunNote>,
     /// Which parts of a keyboard's answers looked unexpected, so that it is
     /// only read: each of `kb_core::aa::PARTS`, never what it held.
@@ -154,20 +159,114 @@ pub struct Tally {
     /// it is, its ids, firmware, connection, fingerprint, whether AJAZZ's
     /// own list knows it, and its name (catch.rs `seen_value`).
     pub seen: BTreeSet<String>,
-    /// For the connected keyboard, each feature's state: `<keyboard>:on` or
-    /// `<keyboard>:<reason>` (Konu 11, "erişilebilirlik haritası").
-    pub feature_map: BTreeSet<(FeatureId, String)>,
-    /// Features someone reached but couldn't use, and why.
-    pub feature_off: BTreeSet<(FeatureId, Reason)>,
-    /// Test guide steps answered (Konu 4.5): the feature and
-    /// `<keyboard>:<step>:<result>`.
-    pub guide_steps: BTreeSet<(FeatureId, String)>,
     /// The inbox (gelen-kutusu §3): a message opened, a button pressed on
     /// one, a survey answered; each with the message's id (`reply` for a
     /// reply to a report, whose id names the report).
     pub inbox: BTreeSet<(String, String)>,
     /// Parts of the finished day already sent (a later try starts after them).
     pub sent_chunks: u32,
+}
+
+/// The values this version knows: one of a version to come is left out, not
+/// the file.
+fn known<'de, D: Deserializer<'de>, T: DeserializeOwned + Ord>(d: D) -> Result<BTreeSet<T>, D::Error> {
+    let all = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(all.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
+}
+
+/// The same for one value: the default stands in for it.
+fn known_or_default<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(d: D) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
+
+/// What is counted feature by feature.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(from = "KeptByFeature", into = "KeptByFeature")]
+pub struct ByFeature {
+    /// Seconds each feature was in use (a write counts as a moment).
+    pub used: BTreeMap<FeatureId, u64>,
+    /// For the connected keyboard, each feature's state: `<keyboard>:on` or
+    /// `<keyboard>:<reason>` (Konu 11, "erişilebilirlik haritası").
+    pub map: BTreeSet<(FeatureId, String)>,
+    /// Features someone reached but couldn't use, and why.
+    pub off: BTreeSet<(FeatureId, Reason)>,
+    /// Test guide steps answered (Konu 4.5): the feature and
+    /// `<keyboard>:<step>:<result>`.
+    pub guide_steps: BTreeSet<(FeatureId, String)>,
+}
+
+/// [`ByFeature`] in the file. Keymotion 1.4.2 and older read the whole file
+/// as empty over one feature they don't know, and with it the list of reports
+/// whose replies are asked for. So what came after them is kept apart, where
+/// they don't look ([`after_1_4_2`]); and a feature this version doesn't know
+/// is left out, not the file.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct KeptByFeature {
+    features: BTreeMap<String, u64>,
+    feature_map: Vec<(String, String)>,
+    feature_off: Vec<(String, String)>,
+    guide_steps: Vec<(String, String)>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    more_features: BTreeMap<String, u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    more_feature_map: Vec<(String, String)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    more_feature_off: Vec<(String, String)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    more_guide_steps: Vec<(String, String)>,
+}
+
+/// Keymotion 1.4.2 doesn't know `f`.
+fn after_1_4_2(f: FeatureId) -> bool {
+    kb_features::spec_of(f).since.split('.').map(|n| n.parse::<u32>().unwrap_or(0)).gt([1, 4, 2])
+}
+
+/// `all` by the features' names: what 1.4.2 knows, and the rest.
+fn apart<V, C: FromIterator<(String, V)>>(all: impl IntoIterator<Item = (FeatureId, V)>) -> (C, C) {
+    let (more, known): (Vec<_>, Vec<_>) = all.into_iter().partition(|(f, _)| after_1_4_2(*f));
+    let named = |v: Vec<(FeatureId, V)>| v.into_iter().map(|(f, v)| (f.as_str().to_string(), v)).collect();
+    (named(known), named(more))
+}
+
+/// ... and back, without the features this version doesn't know.
+fn together<V, C: FromIterator<(FeatureId, V)>>(
+    known: impl IntoIterator<Item = (String, V)>,
+    more: impl IntoIterator<Item = (String, V)>,
+) -> C {
+    known.into_iter().chain(more).filter_map(|(f, v)| Some((FeatureId::parse(&f)?, v))).collect()
+}
+
+impl From<KeptByFeature> for ByFeature {
+    fn from(k: KeptByFeature) -> Self {
+        let off: Vec<(FeatureId, String)> = together(k.feature_off, k.more_feature_off);
+        let reason = |v: &str| Reason::ALL.iter().copied().find(|r| r.as_str() == v);
+        Self {
+            used: together(k.features, k.more_features),
+            map: together(k.feature_map, k.more_feature_map),
+            off: off.into_iter().filter_map(|(f, v)| Some((f, reason(&v)?))).collect(),
+            guide_steps: together(k.guide_steps, k.more_guide_steps),
+        }
+    }
+}
+
+impl From<ByFeature> for KeptByFeature {
+    fn from(t: ByFeature) -> Self {
+        let (features, more_features) = apart(t.used);
+        let (feature_map, more_feature_map) = apart(t.map);
+        let (feature_off, more_feature_off) = apart(t.off.into_iter().map(|(f, r)| (f, r.as_str().to_string())));
+        let (guide_steps, more_guide_steps) = apart(t.guide_steps);
+        Self {
+            features,
+            feature_map,
+            feature_off,
+            guide_steps,
+            more_features,
+            more_feature_map,
+            more_feature_off,
+            more_guide_steps,
+        }
+    }
 }
 
 /// The inbox's events.
@@ -229,7 +328,7 @@ impl Tally {
     }
 
     pub fn note_feature(&mut self, f: FeatureId, seconds: u64) {
-        *self.features.entry(f).or_default() += seconds;
+        *self.by_feature.used.entry(f).or_default() += seconds;
     }
 
     pub fn note_page(&mut self, page: &str) {
@@ -266,20 +365,20 @@ impl Tally {
     /// A feature's state on the connected keyboard.
     pub fn note_feature_state(&mut self, f: FeatureId, value: &str) {
         if let Some(v) = short_value(value) {
-            if self.feature_map.len() < 100 {
-                self.feature_map.insert((f, v));
+            if self.by_feature.map.len() < 100 {
+                self.by_feature.map.insert((f, v));
             }
         }
     }
 
     pub fn note_feature_off(&mut self, f: FeatureId, why: Reason) {
-        self.feature_off.insert((f, why));
+        self.by_feature.off.insert((f, why));
     }
 
     pub fn note_guide_step(&mut self, f: FeatureId, value: &str) {
         if let Some(v) = short_value(value) {
-            if self.guide_steps.len() < 40 {
-                self.guide_steps.insert((f, v));
+            if self.by_feature.guide_steps.len() < 40 {
+                self.by_feature.guide_steps.insert((f, v));
             }
         }
     }
@@ -344,7 +443,7 @@ impl Tally {
             let v = serde_json::to_value(c).ok()?;
             Event::value("connection", v.as_str()?)
         }));
-        for (f, secs) in &self.features {
+        for (f, secs) in &self.by_feature.used {
             out.push(Event {
                 feature: Some(f.as_str().into()),
                 bucket: Some(bucket(*secs).into()),
@@ -373,9 +472,9 @@ impl Tally {
         let with_feature = |name: &str, f: &FeatureId, v: &str| {
             Event::value(name, v).map(|e| Event { feature: Some(f.as_str().into()), ..e })
         };
-        out.extend(self.feature_map.iter().filter_map(|(f, v)| with_feature("feature-map", f, v)));
-        out.extend(self.feature_off.iter().filter_map(|(f, r)| with_feature("feature-off", f, r.as_str())));
-        out.extend(self.guide_steps.iter().filter_map(|(f, v)| with_feature("guide-step", f, v)));
+        out.extend(self.by_feature.map.iter().filter_map(|(f, v)| with_feature("feature-map", f, v)));
+        out.extend(self.by_feature.off.iter().filter_map(|(f, r)| with_feature("feature-off", f, r.as_str())));
+        out.extend(self.by_feature.guide_steps.iter().filter_map(|(f, v)| with_feature("guide-step", f, v)));
         out.extend(self.inbox.iter().filter_map(|(name, v)| Event::value(name, v)));
         out
     }
@@ -555,6 +654,32 @@ mod tests {
         assert_eq!(short_value("has space"), None);
         assert_eq!(short_value(""), None);
         assert_eq!(short_value(&"a".repeat(81)), None);
+    }
+
+    /// A later version's day: what this one doesn't know costs nothing else.
+    #[test]
+    fn what_a_later_version_counted_is_left_out() {
+        let later = r#"{"day":"2027-02-01","keyboard":"several","connections":["usb","satellite"],
+            "conflicts":["another"],"runs":["tray","asleep"],"pages":["keymap"],
+            "features":{"focus":60,"somethingNew":5},"moreFeatures":{"actions":7,"another":1},
+            "featureMap":[["focus","x:on"],["somethingNew","x:on"]],"moreFeatureMap":[["actions","x:on"]],
+            "featureOff":[["macros","untested"],["macros","tooNew"],["somethingNew","untested"]],
+            "guideSteps":[["somethingNew","x:y:worked"]]}"#;
+        let t: Tally = serde_json::from_str(later).unwrap();
+        let on = |f| (f, "x:on".to_string());
+        let want = Tally {
+            pages: ["keymap".to_string()].into(),
+            connections: [Connection::Usb].into(),
+            runs: [RunNote::Tray].into(),
+            by_feature: ByFeature {
+                used: [(FeatureId::Focus, 60), (FeatureId::Actions, 7)].into(),
+                map: [on(FeatureId::Focus), on(FeatureId::Actions)].into(),
+                off: [(FeatureId::Macros, Reason::Untested)].into(),
+                guide_steps: BTreeSet::new(),
+            },
+            ..Tally::new("2027-02-01")
+        };
+        assert_eq!(t, want);
     }
 
     #[test]
