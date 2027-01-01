@@ -2565,6 +2565,7 @@ export const en = {
   "err.st.macroWait": "On this keyboard a macro can wait 31 seconds at most. Shorten that delay, then save again.",
   "err.st.macroLetsGo": "In one macro a key is released that wasn't pressed before. Delete that step, then save again.",
   "err.st.macroKeys": "On this keyboard a macro can only press keys, no mouse buttons. Delete those steps, then save again.",
+  "err.st.noKey": "One of the keys you chose can't be sent by this keyboard. Choose another one, then save again.",
   "err.st.macroPlays": "On this keyboard a macro plays once or a set number of times. Choose one of the two, then save again.",
   "err.spark.painted": "Some keys have colors Keymotion doesn't know and couldn't bring back. Remove them on the Lighting page first, then save again.",
   "err.spark.partly": "Only a part of this was saved. Have a look at what the keyboard does now, then save again.",

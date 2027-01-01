@@ -355,7 +355,7 @@ function told(b: MockBoard, kb: KeyboardInfo, readBack: AaReadBack): Partial<Key
     const level = { min: 1, max: 5 };
     const keyActions: KeyActionSupport = {
       disabled: false, holdMacro: false, holdMacroBroken: false, doubleClick: false, toggleMacro: false, mouseInMacros: false,
-      highFKeys: false, shortcuts: false, mouse: false, fnLayer: false, media: SHINETEK_MEDIA,
+      highFKeys: false, shortcuts: false, mouse: false, fnLayer: false, missingKeys: [0x32], media: SHINETEK_MEDIA,
     };
     return {
       protocol: b.protocol,

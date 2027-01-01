@@ -1082,6 +1082,14 @@ fn a_macro_goes_onto_the_keys_that_play_it() {
     }
 }
 
+/// The keys the pages don't offer are those the maker's tool has no code for.
+#[test]
+fn a_key_it_cannot_send_is_not_offered() {
+    use kb_protocol::sonix::keymap::USAGES;
+    let missing = USAGES.iter().map(|k| k.code).filter(|c| !keys::is_target(*c) && !(0x68..=0x73).contains(c));
+    assert_eq!(missing.collect::<Vec<_>>(), NO_TARGETS);
+}
+
 /// What the keyboard can't play is refused before anything goes out, on a
 /// key or not; the page says why by these words (errorRules.ts).
 #[test]
@@ -1097,6 +1105,10 @@ fn a_macro_it_cannot_play_changes_nothing() {
         (vec![step(MouseDown, 20), step(MouseUp, 20)], "on this keyboard a macro presses keys only"),
         (vec![step(KeyDown, 31_001), step(KeyUp, 20)], "a macro waits 31 seconds at most on this keyboard"),
         (steps(&"a".repeat(31)), "a macro has 1 to 60 steps on this keyboard"),
+        (
+            [KeyDown, KeyUp].map(|kind| MacroStep { kind, code: NO_TARGETS[0], delay_ms: 20 }).to_vec(),
+            "0x32 is not a key the maker's tool assigns",
+        ),
     ] {
         let e = d.write_macros(&[steps("one"), bad], &Held::default()).unwrap_err().to_string();
         assert!(e.contains(why), "{e}");
@@ -1243,6 +1255,13 @@ fn the_guides_macro_goes_onto_page_down_and_off_again() {
         let sent: Vec<u8> = sim.state().packets.iter().filter(|p| p[5] == cmd::KEY).skip(keys).map(|p| p[8]).collect();
         assert_eq!(sent, [PAUSE, PAGE_DOWN]);
         assert!(untouched(&sim) && d.left().is_empty());
+        // The plain way failed: doing it again makes no success of it, a new
+        // macro that goes off that way does.
+        let sent = sim.state().packets.len();
+        assert!(matches!(d.macro_back(), Err(Error::NotNow)) && sim.state().packets.len() == sent);
+        d.put_macro(&Held::default()).unwrap();
+        d.macro_back().unwrap();
+        d.key_anew().unwrap();
         let keys = sim.state().sent(cmd::KEY);
         d.apply_keymap(Layer::Base, &LayerMap::new(), &mut Held::default()).unwrap();
         assert_eq!(sim.state().sent(cmd::KEY), keys + 1);

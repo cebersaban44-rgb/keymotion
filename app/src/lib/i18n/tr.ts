@@ -2555,6 +2555,7 @@ export const tr: Messages = {
   "err.st.macroWait": "Bu klavyede bir makro en çok 31 saniye bekleyebilir. O beklemeyi kısaltıp yeniden kaydedin.",
   "err.st.macroLetsGo": "Bir makroda, önce basılmamış bir tuş bırakılıyor. O adımı silip yeniden kaydedin.",
   "err.st.macroKeys": "Bu klavyede bir makro yalnız tuşlara basar, fare düğmelerine basamaz. O adımları silip yeniden kaydedin.",
+  "err.st.noKey": "Seçtiğiniz tuşlardan birini bu klavye gönderemiyor. Başka bir tuş seçip yeniden kaydedin.",
   "err.st.macroPlays": "Bu klavyede bir makro bir kez ya da seçtiğiniz sayıda çalışır. İkisinden birini seçip yeniden kaydedin.",
   "err.spark.painted": "Bazı tuşlarda Keymotion'ın bilmediği ve geri getiremeyeceği renkler var. Önce Işıklar sayfasında bu renkleri kaldırın, sonra yeniden kaydedin.",
   "err.spark.partly": "Bunun yalnızca bir bölümü kaydedildi. Klavyenin şu an ne yaptığına bakın, sonra yeniden kaydedin.",

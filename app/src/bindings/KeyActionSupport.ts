@@ -51,4 +51,8 @@ mouse: boolean,
  * Its Fn layer can be changed. Where the keyboard itself decides,
  * [`AaStatus::fn_layer_closed`] tells.
  */
-fnLayer: boolean, };
+fnLayer: boolean, 
+/**
+ * Keys of the list it can't send, by their codes, F13 and up aside.
+ */
+missingKeys: Array<number>, };

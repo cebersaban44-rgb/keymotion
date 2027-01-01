@@ -895,6 +895,9 @@ pub struct KeyActionSupport {
     /// Its Fn layer can be changed. Where the keyboard itself decides,
     /// [`AaStatus::fn_layer_closed`] tells.
     pub fn_layer: bool,
+    /// Keys of the list it can't send, by their codes, F13 and up aside.
+    #[ts(type = "Array<number>")]
+    pub missing_keys: &'static [u8],
 }
 
 impl KeyActionSupport {
@@ -911,6 +914,7 @@ impl KeyActionSupport {
         shortcuts: true,
         mouse: true,
         fn_layer: true,
+        missing_keys: &[],
     };
 }
 
@@ -1686,6 +1690,7 @@ mod tests {
             shortcuts: false,
             mouse: false,
             fn_layer: false,
+            missing_keys: &crate::shinetek::NO_TARGETS,
             ..keys(false)
         };
         for m in kb_devices::catalogue().unwrap() {
