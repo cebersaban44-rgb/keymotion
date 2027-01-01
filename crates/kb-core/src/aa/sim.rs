@@ -41,7 +41,7 @@
 use super::{AaError, AaLayout, Lights, OutputPort, Result, UsbIdentity};
 use kb_devices::{ConnectionKind, Model};
 use kb_protocol::aa::guard::{self, Channel};
-use kb_protocol::aa::{cmd, effect, frame, info, keymap, macros, options, perkey, screen};
+use kb_protocol::aa::{cmd, effect, frame, info, keymap, macros, magnetic, options, perkey, screen};
 use kb_transport::TransportError;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -87,6 +87,9 @@ pub struct Faults {
     pub garble_echo: bool,
     /// Writes of this command are echoed but not done.
     pub ignore_writes: Option<u8>,
+    /// Every write of this command also changes what this slot's magnetic
+    /// switch is set to: what must never happen.
+    pub magnetic_slip: Option<(u8, u8)>,
     /// An options write this soon after a keymap write is echoed but not
     /// done (as another project saw on 769).
     pub options_after_keys: Option<Duration>,
@@ -188,6 +191,9 @@ pub struct SimState {
     pub per_key: Vec<u8>,
     /// Macro memory (three pages).
     pub macros: Vec<u8>,
+    /// What the magnetic switches are set to (`17`); `None` on a keyboard
+    /// without them, which is never asked. No command here changes it.
+    pub magnetic: Option<Vec<u8>>,
     /// The last clock block written.
     pub clock: Option<Vec<u8>>,
     /// Real-time frames received (as the driver cut them, by address), and
@@ -237,6 +243,14 @@ pub struct SimState {
     keys_at: Option<Instant>,
     upload_open: bool,
     last_screen: Option<Instant>,
+}
+
+/// 1.20 mm, Fast Trigger off: the maker's default.
+const MAGNETIC_FACTORY: [u8; magnetic::ENTRY] = [0, 0, 0x78, 0, 0, 0, 0, 0];
+
+fn put_magnetic(table: &mut [u8], slot: u8, e: [u8; magnetic::ENTRY]) {
+    let at = usize::from(slot) * magnetic::ENTRY;
+    table[at..at + magnetic::ENTRY].copy_from_slice(&e);
 }
 
 fn put(table: &mut [u8], slot: u8, e: [u8; 4]) {
@@ -349,6 +363,13 @@ impl SimState {
             palette_color: [FACTORY_EFFECT[1], FACTORY_EFFECT[2], FACTORY_EFFECT[3]],
             per_key: vec![0u8; perkey::LEN],
             macros: vec![0u8; macros::AREA_LEN],
+            magnetic: model.magnetic.then(|| {
+                let mut table = vec![0u8; magnetic::LEN];
+                for aa in keys.iter().filter_map(|k| k.aa) {
+                    put_magnetic(&mut table, aa, MAGNETIC_FACTORY);
+                }
+                table
+            }),
             clock: None,
             frames: Vec::new(),
             frame_leds: [None; perkey::SLOTS],
@@ -625,6 +646,10 @@ impl SimState {
             cmd::EFFECT => Some(region(&self.effect_read())),
             cmd::PER_KEY => Some(region(&self.per_key)),
             cmd::MACROS => Some(region(&self.macros)),
+            cmd::MAGNETIC => match &self.magnetic {
+                Some(table) => Some(region(table)),
+                None => panic!("a keyboard without magnetic switches was asked what they are set to"),
+            },
             cmd::LIVE_COLORS => Some(
                 data.chunks(4)
                     .flat_map(|e| {
@@ -677,6 +702,11 @@ impl SimState {
                 self.dropped.push(c);
             } else {
                 self.store(c, addr, words, resend);
+                if let (Some((_, slot)), Some(table)) =
+                    (self.faults.magnetic_slip.filter(|s| s.0 == c && addr == 0), self.magnetic.as_mut())
+                {
+                    table[usize::from(slot) * magnetic::ENTRY + 2] ^= 1;
+                }
             }
             if c == cmd::SET_EFFECT {
                 if let Some(other) = self.faults.effect_meanwhile.take() {
@@ -1013,6 +1043,11 @@ impl Sim {
     /// gave: maker 358 and model 4100, numbers a LANGTU receiver goes by, a
     /// work mode of 15, and 0x10 in byte 17, the battery elsewhere, although
     /// it has none.
+    ///
+    /// Its magnetic settings (`17`) as they were on 2027-01-01 (discussion
+    /// 437): Insert counts at 0.10 mm with Fast Trigger at 0.10, which the
+    /// other keys are given here too, and the 46 slots that are no key hold
+    /// the 1.20 mm its maker's page put into them.
     pub fn he80() -> Self {
         let sim = Self::listed("board-epomaker-he80-aa", Self::he80_usb());
         {
@@ -1029,6 +1064,11 @@ impl Sim {
             // `19 FF FF FF 00 00 00 00 01 05 03 00 …` while it is dark.
             s.off_reads = 25;
             s.effect_tail = Some([0, 0]);
+            let mut table = MAGNETIC_FACTORY.repeat(magnetic::SLOTS);
+            for k in Self::listed_model("board-epomaker-he80-aa").geometry.iter().flat_map(|g| &g.keys) {
+                put_magnetic(&mut table, k.aa.expect("an AA key"), [0, 0, 0x0A, 0, 0x0A, 0, 0x0A, 0]);
+            }
+            s.magnetic = Some(table);
         }
         sim
     }

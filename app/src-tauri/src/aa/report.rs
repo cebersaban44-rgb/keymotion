@@ -14,8 +14,8 @@
 //!   addresses and how many blocks there are.
 
 use crate::diagnostics::{hex, hex_excerpt, number_ranges};
-use kb_core::aa::{AaEffect, AaSnapshot};
-use kb_protocol::aa::{cmd, effect, info, keymap, macros, perkey};
+use kb_core::aa::{AaEffect, AaSnapshot, MagneticWatch};
+use kb_protocol::aa::{cmd, effect, info, keymap, macros, magnetic, perkey};
 
 /// Bytes of a table that failed a check shown from its start...
 pub const EXCERPT_HEAD: usize = 128;
@@ -250,6 +250,27 @@ pub fn section_lines(s: &AaSnapshot) -> Vec<String> {
     ]
 }
 
+/// What magnetic switches are set to: whether the keyboard gives it, and
+/// whether it stayed the same with every save of keys and macros.
+pub fn magnetic_line(s: &AaSnapshot, watch: &MagneticWatch) -> String {
+    let head = format!("magnetic settings {}", head(cmd::MAGNETIC, &s.magnetic.0, magnetic::LEN));
+    if s.magnetic.is_empty() {
+        return head;
+    }
+    let saves = match watch.compared {
+        0 => "no save of keys or macros compared yet".to_string(),
+        n if watch.changed.is_empty() => format!("the same after every save of keys or macros so far ({n})"),
+        n => {
+            let changed = watch.changed.iter().map(|(what, slots)| {
+                let slots: Vec<u64> = slots.iter().map(|&s| s.into()).collect();
+                format!("{what} (slots {})", number_ranges(&slots))
+            });
+            format!("of {n} saves of keys or macros, NOT the same after: {}", changed.collect::<Vec<_>>().join(", "))
+        }
+    };
+    format!("{head}: never written; {saves}")
+}
+
 /// A hex excerpt of every table `reasons` find fault with.
 pub fn excerpts(s: &AaSnapshot, reasons: &[String]) -> Vec<String> {
     let mut out = Vec::new();
@@ -465,6 +486,7 @@ mod tests {
             per_key: Hex(vec![0; perkey::LEN]),
             macro_table: Hex(vec![0; macros::TABLE_LEN]),
             macro_blocks: vec![],
+            magnetic: Hex::default(),
         }
     }
 

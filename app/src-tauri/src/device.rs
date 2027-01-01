@@ -1314,7 +1314,7 @@ pub fn list_keyboard_backups(dir: &std::path::Path, usb: Option<kb_core::aa::Usb
         (file, b): (String, KeyboardBackup<S>),
         usb: Option<kb_core::aa::UsbIdentity>,
         color_known: bool,
-        holds_fn: bool,
+        (holds_fn, holds_magnetic): (bool, bool),
         profile: Option<u8>,
     ) -> KeyboardBackupInfo {
         KeyboardBackupInfo {
@@ -1330,6 +1330,7 @@ pub fn list_keyboard_backups(dir: &std::path::Path, usb: Option<kb_core::aa::Usb
             matches: usb.is_some_and(|u| b.is_of(u)),
             color_known,
             holds_fn,
+            holds_magnetic,
             profile,
             damaged: false,
         }
@@ -1346,19 +1347,21 @@ pub fn list_keyboard_backups(dir: &std::path::Path, usb: Option<kb_core::aa::Usb
             matches: usb.is_some_and(|u| (u.pid, u.release) == (pid, release)),
             color_known: false,
             holds_fn: false,
+            holds_magnetic: false,
             profile: None,
             damaged: true,
         })
         .collect()
     }
     let aa = backups::list(dir).into_iter().map(|b| {
-        let (color, holds_fn) = (b.1.snapshot.effect_color.is_some(), !b.1.snapshot.fn_keymap.0.is_empty());
-        info(b, usb, color, holds_fn, None)
+        let s = &b.1.snapshot;
+        let (color, holds) = (s.effect_color.is_some(), (!s.fn_keymap.is_empty(), !s.magnetic.is_empty()));
+        info(b, usb, color, holds, None)
     });
     // The Fn layers are in such a backup and never go back.
     let spark = keyboard_backups::list::<SparkSnapshot>(dir).into_iter().map(|b| {
-        let profile = b.1.snapshot.profile + 1;
-        info(b, usb, true, false, Some(profile))
+        let (profile, magnetic) = (b.1.snapshot.profile + 1, b.1.snapshot.device.magnetic());
+        info(b, usb, true, (false, magnetic), Some(profile))
     });
     let unread = damaged::<kb_core::aa::AaSnapshot>(dir, usb).into_iter().chain(damaged::<SparkSnapshot>(dir, usb));
     let mut all: Vec<KeyboardBackupInfo> = aa.chain(spark).chain(unread).collect();

@@ -56,6 +56,8 @@ pub struct AaLayout {
     lights: Vec<(u16, u16, Lights)>,
     /// USB ids whose own options may be changed ([`Self::options`]).
     options: Vec<(u16, u16)>,
+    /// [`Self::magnetic`].
+    magnetic: bool,
     screen: Option<Panel>,
 }
 
@@ -203,8 +205,15 @@ impl AaLayout {
             may_lack,
             lights,
             options,
+            magnetic: model.magnetic,
             screen,
         })
+    }
+
+    /// Whether the model has magnetic switches by its maker's list, and so may
+    /// say what they are set to (`17`).
+    pub fn magnetic(&self) -> bool {
+        self.magnetic
     }
 
     /// Whether the sleep time and key response time of the model's keyboard

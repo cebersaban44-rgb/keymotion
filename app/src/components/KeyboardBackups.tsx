@@ -323,6 +323,11 @@ function RestoreFlowView({
           ))}
         </ul>
         <p className="text-ink-2">{t("aa.rs.not")}</p>
+        {flow.backup.holdsMagnetic && (
+          <p className="text-ink-2" data-restore-magnetic>
+            {t("aa.rs.magnetic")}
+          </p>
+        )}
         <p className="text-ink-2">{t("aa.rs.before")}</p>
       </>
     );

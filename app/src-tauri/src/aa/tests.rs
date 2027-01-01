@@ -1784,6 +1784,50 @@ fn a_factory_fn_layer_missed_once_costs_nothing_later() {
     assert_eq!(d.contents().unwrap().fn_layer.actions, mine);
 }
 
+/// What the HE80's magnetic switches are set to is in its backup and never
+/// goes back, and the report says whether saves left it alone.
+#[test]
+fn magnetic_settings_are_in_the_backup_and_the_report() {
+    let dir = TempDir::new("magnetic");
+    let (sim, mut d) = he80(&dir);
+    let line = |d: &AaDriver| d.diagnostics().into_iter().find(|l| l.starts_with("magnetic settings")).unwrap();
+    assert!(line(&d).ends_with("never written; no save of keys or macros compared yet"), "{}", line(&d));
+    let map = LayerMap::from([(56, KeyAction::key(0x05))]);
+    d.apply_keymap(Layer::Base, &map).unwrap();
+    assert!(line(&d).contains("(0x17, 1024 bytes, full, "), "{}", line(&d));
+    assert!(line(&d).ends_with("the same after every save of keys or macros so far (1)"), "{}", line(&d));
+    sim.state().faults.magnetic_slip = Some((cmd::SET_KEYMAP, 103));
+    d.apply_keymap(Layer::Base, &LayerMap::new()).unwrap();
+    assert!(line(&d).ends_with("of 2 saves of keys or macros, NOT the same after: keymap (slots 103)"), "{}", line(&d));
+    assert_eq!(d.read_only(), None, "told, and nothing more");
+
+    let usb = Some(Sim::he80_usb());
+    let list = crate::device::list_keyboard_backups(&backups::dir(&dir.0), usb);
+    assert!(list[0].holds_magnetic && list[0].matches);
+    let (file, b) = backups_in(&dir.0).remove(0);
+    sim.state().faults.magnetic_slip = None;
+    d.apply_keymap(Layer::Base, &map).unwrap();
+    let set = sim.state().magnetic.clone().unwrap();
+    assert_ne!(b.snapshot.magnetic.0, set);
+    let r = d.restore(&b.snapshot, None, None, Some(&file)).unwrap();
+    assert_eq!(r.written, ["base layer"]);
+    assert_eq!(sim.state().magnetic.as_ref().unwrap(), &set, "left as the keyboard has it");
+
+    // One that doesn't give them is as open as any, and its backup says so.
+    let dir = TempDir::new("magnetic-silent");
+    let sim = Sim::he80();
+    sim.state().faults.unanswered.push((cmd::MAGNETIC, 0));
+    let model = Sim::listed_model("board-epomaker-he80-aa");
+    let t = AaTarget { record_id: model.id.clone(), usb: Sim::he80_usb(), data_dir: Some(dir.0.clone()) };
+    let mut d = AaDriver::new(AaPort::new(sim.command()), model, t).unwrap();
+    d.connect(None);
+    assert_eq!((d.read_only(), line(&d).as_str()), (None, "magnetic settings (0x17, no answer)"));
+    assert!(!crate::device::list_keyboard_backups(&backups::dir(&dir.0), usb)[0].holds_magnetic);
+    // Another keyboard's report doesn't speak of them.
+    let dir = TempDir::new("magnetic-none");
+    assert!(!driver(&Sim::ak980(), Some(&dir.0)).diagnostics().iter().any(|l| l.contains("magnetic")));
+}
+
 #[test]
 fn the_page_s_own_save_of_a_closed_fn_layer_is_refused() {
     let dir = TempDir::new("closed-save");

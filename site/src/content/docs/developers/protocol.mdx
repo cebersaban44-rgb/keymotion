@@ -346,6 +346,7 @@ Only these commands pass the guard (`kb_protocol::aa::guard`):
 | `13` read, `23` write | 16 bytes | Lighting effect |
 | `14` read, `24` write | 512 bytes | Per-key color table |
 | `15` read, `25` write | 400 bytes and the macros | Macros |
+| `17` read | 1,024 bytes | What magnetic switches are set to, kept in the backup. Only asked for where the maker's list says the keyboard has them, and never written ([below](#magnetic-switches)) |
 | `33` read | 512 bytes | The colors the LEDs show right now |
 | `32` write | one frame | Live frame, RAM only |
 | `34` write | 24 bytes | Clock |
@@ -472,6 +473,23 @@ Keymotion changes [3] and [4] and nothing else (`kb_protocol::aa::options`, `gua
 - Never on a keyboard with magnetic switches, never through a receiver, and only on USB IDs AJAZZ's web driver offers the setting for (`settings` in `boards.json`). The sleep time is offered where the battery level is shown (above): on a keyboard known to be wireless.
 
 No keyboard has been written this way yet, so the settings open only in the test guide, with the keyboard's owner. The guide puts back the value it changed, and only if the keyboard still holds exactly what the guide set.
+
+### Magnetic switches
+
+`17` reads what magnetic switches are set to: 128 entries of eight bytes, in the keymap's slot order. nqble measured them on an Epomaker HE80 (firmware 1.16), changing one setting at a time in the maker's page ([discussion 437](https://github.com/cebersaban44-rgb/keymotion/discussions/437)), and the maker's public notes for developers name the same fields:
+
+| Byte | Meaning |
+|---|---|
+| 0 | Kind of switch. Another one asks for a new calibration. |
+| 1 | Bit 0: Fast Trigger over the whole travel |
+| 2–3 | How far the key goes down before it counts, 1/100 mm, low byte first |
+| 4–5, 6–7 | Fast Trigger: how far down before it counts again, and how far up before it is released; both 0 for off |
+
+Keymotion reads the table and keeps it in the keyboard's backup as it is, without reading a meaning into it. It is never written: `27`, which would, isn't on the guard's list, and a restore leaves the table alone.
+
+The table is also read right before and after every save of keys or macros. It should never change with one. If it does, the log and the support report name the slots; the save stands. On nqble's HE80 all 1,024 bytes stayed the same after a key, a macro and both of them undone.
+
+Nobody has seen most of the listed keyboards answer `17`, so silence closes nothing. The keyboard gets one try per connection, 300 ms for each packet. If a packet is missing, Keymotion does without the table until the next connection.
 
 ### Battery on the cable
 

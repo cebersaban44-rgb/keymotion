@@ -2688,7 +2688,8 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
  * separated: `insane`, `notread`, `nobackup` (why nothing is written);
  * `blocked` (live lights don't show on its keys for now: it was just
  * switched on or reset); `other` (another program talks to it); `charging`; `clock` (its clock page is at
- * risk: lib/screen.ts and live.ts); `nocolor` (a backup that doesn't know
+ * risk: lib/screen.ts and live.ts); `magnetic` (its backup
+ * holds what magnetic switches are set to); `nocolor` (a backup that doesn't know
  * its colour: lib/aa.ts); `cut` (the quiet time after a stopped upload:
  * lib/screen.ts); `elsewhere` (a key and a macro set in AJAZZ's tool, the
  * factory reset on Fn+Space); `stale` (saves see keys and macros changed

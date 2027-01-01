@@ -1459,7 +1459,12 @@ impl AaDriver {
             out.push("simulated keyboard (a development build with KEYMOTION_SIM), not a real one".into());
         }
         match self.kb.snapshot() {
-            Some(s) => out.extend(report::section_lines(s)),
+            Some(s) => {
+                out.extend(report::section_lines(s));
+                if self.kb.layout().magnetic() {
+                    out.push(report::magnetic_line(s, self.kb.magnetic_watch()));
+                }
+            }
             None => match self.kb.info() {
                 Some(i) => out.push(format!("device information only: {i:?}")),
                 None => out.push("nothing read".into()),
