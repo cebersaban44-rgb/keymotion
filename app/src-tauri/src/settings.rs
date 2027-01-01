@@ -271,6 +271,13 @@ pub struct StoredKeymap {
 }
 
 impl StoredKeymap {
+    pub fn layer(&self, layer: Layer) -> &StoredLayer {
+        match layer {
+            Layer::Base => &self.base,
+            Layer::Fn => &self.fn_layer,
+        }
+    }
+
     pub fn layer_mut(&mut self, layer: Layer) -> &mut StoredLayer {
         match layer {
             Layer::Base => &mut self.base,

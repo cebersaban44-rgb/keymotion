@@ -46,7 +46,8 @@
 //!   folder is, without following it or reaching the network.
 //! * Presses of the keys that stand for something the app does
 //!   ([`action_keys`]): the raw reports of the media keys only, never of
-//!   the keys that type; and opening what such a key is for ([`launch`]).
+//!   the keys that type; and opening what such a key is for ([`launch`]) or
+//!   typing the text it stands for ([`type_text`]).
 //!
 //! Types holding COM or PDH handles are not `Send`: make them on the thread
 //! that uses them.
@@ -55,6 +56,7 @@
 
 pub mod action_keys;
 pub mod appid;
+pub mod chooser;
 pub mod copies;
 pub mod foreground;
 pub mod games;
@@ -71,10 +73,12 @@ pub mod pipe;
 pub mod protocol;
 pub mod registry;
 pub mod secret;
+pub mod session;
 pub mod shell;
 pub mod startup;
 pub mod thermal;
 pub mod time;
+pub mod type_text;
 pub mod usb_name;
 pub mod user_path;
 
@@ -140,10 +144,10 @@ pub fn notices_welcome() -> bool {
     sys::notification_state().is_none_or(welcome)
 }
 
-/// Nobody can be at the desktop: it is locked, a screen saver is on it, or
-/// another user is signed in in front. `false` when Windows doesn't say.
-pub fn nobody_there() -> bool {
-    sys::notification_state() == Some(1)
+/// A program has the whole screen to itself, as a full-screen game does
+/// (`QUNS_RUNNING_D3D_FULL_SCREEN`). `false` when Windows doesn't say.
+pub fn full_screen_game() -> bool {
+    sys::notification_state() == Some(3)
 }
 
 /// The `QUNS_…` states a notification waits for the end of: 1 nobody

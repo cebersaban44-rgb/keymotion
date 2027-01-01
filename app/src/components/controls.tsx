@@ -208,7 +208,7 @@ export function Segmented<T extends string>({
   disabled,
 }: {
   value: T;
-  options: { value: T; label: string; icon?: ReactNode; lang?: string }[];
+  options: { value: T; label: string; icon?: ReactNode; lang?: string; title?: string }[];
   onChange: (v: T) => void;
   label: string;
   disabled?: boolean;
@@ -225,6 +225,7 @@ export function Segmented<T extends string>({
           disabled={disabled}
           onClick={() => onChange(o.value)}
           data-value={o.value}
+          title={o.title}
         >
           {o.icon}
           {o.label}

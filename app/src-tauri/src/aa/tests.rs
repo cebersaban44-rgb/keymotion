@@ -773,6 +773,12 @@ fn the_device_information_reports_what_is_known() {
     assert_eq!(device_report(&DeviceInfo { tft_max_frames: 146, ..v2 }, true).screen_max_frames, Some(140));
     assert_eq!(device_report(&DeviceInfo { tft_max_frames: 30, ..v2 }, true).screen_max_frames, Some(30));
     assert_eq!(device_report(&DeviceInfo { battery_level: 0xFF, ..i }, true).battery, None);
+    // 0 on the cable is no level, as the AK980 V2 PRO says it; 1 is one.
+    assert_eq!(device_report(&DeviceInfo { battery_level: 0, ..i }, true).battery, None);
+    assert_eq!(device_report(&DeviceInfo { battery_level: 1, ..i }, true).battery, Some(1));
+    // Charging is said apart from the level.
+    let empty = device_report(&DeviceInfo { battery_level: 0, charge_status: 1, ..i }, true);
+    assert_eq!((empty.battery, empty.charge), (None, Some(ChargeState::Charging)));
     // Macro memory for the editor: firmware 769 one page (624), a keyboard
     // that does not vouch for its size 512.
     assert_eq!(device_report(&DeviceInfo { macro_space_size: 0x0C00, ..i }, true).macro_bytes, Some(624));
@@ -1307,14 +1313,20 @@ fn only_saves_that_read_back_are_timed() {
     d.apply_effect(&effect(2, [255, 0, 0])).unwrap();
     d.apply_keymap(Layer::Base, &LayerMap::from([(led("a"), KeyAction::key(0x05))])).unwrap();
     d.write_macros(&[vec![MacroStep::new(StepKind::KeyDown, 4, 20), MacroStep::new(StepKind::KeyUp, 4, 20)]]).unwrap();
+    let (held, _) = d.settings().unwrap();
+    d.write_settings(held, OptionsPick { sleep: Some(1), response: None }, || ()).unwrap();
     let saved = d.status().read_back;
-    for (kind, at) in
-        [("effect", saved.effect), ("per-key", saved.per_key), ("keymap", saved.keymap), ("macros", saved.macros)]
-    {
+    for (kind, at) in [
+        ("effect", saved.effect),
+        ("per-key", saved.per_key),
+        ("keymap", saved.keymap),
+        ("macros", saved.macros),
+        ("settings", saved.settings),
+    ] {
         assert!(at.is_some_and(|t| t >= before), "{kind}: {saved:?}");
     }
     assert_eq!(saved.restore, None);
-    let line = "saves read back as written since connected: effect, per-key colours, keymap, macros";
+    let line = "saves read back as written since connected: effect, per-key colours, keymap, macros, its own settings";
     assert!(d.diagnostics().iter().any(|l| l == line), "{:?}", d.diagnostics());
 
     // A restore on a fresh connection (nothing saved since): only the
@@ -1328,6 +1340,82 @@ fn only_saves_that_read_back_are_timed() {
     assert!(after.restore.is_some_and(|t| t >= before), "{after:?}");
     assert_eq!(AaReadBack { restore: None, ..after }, AaReadBack::default(), "{after:?}");
     assert!(fresh.diagnostics().iter().any(|l| l == "saves read back as written since connected: restore"));
+}
+
+/// What a settings write replaces is on disk before anything goes, whole,
+/// and for as long as the keyboard may be without one.
+#[test]
+fn what_a_settings_write_replaces_is_kept_until_it_is_through() {
+    let dir = TempDir::new("kept-settings");
+    let sim = Sim::ak980();
+    let kept = || backups::kept_options(&backups::dir(&dir.0), Sim::usb());
+    let pick = |sleep| OptionsPick { sleep: Some(sleep), response: None };
+    let set = |d: &mut AaDriver, sleep| {
+        let (held, _) = d.settings().expect("read when it was opened");
+        d.write_settings(held, pick(sleep), || ())
+    };
+    let mut d = driver(&sim, Some(&dir.0));
+    let before = sim.state().options;
+    let (held, _) = d.settings().unwrap();
+    d.write_settings(held, pick(1), || assert_eq!(kept()[0].old.0, before)).unwrap();
+    assert!(kept().is_empty(), "through");
+    // Echoed and not done: it still holds a whole one.
+    sim.state().faults.ignore_writes = Some(cmd::SET_OPTIONS);
+    set(&mut d, 5).unwrap_err();
+    assert!(kept().is_empty());
+    sim.state().faults.ignore_writes = None;
+
+    // The cable out at that moment: kept, after a restart too, whatever is
+    // written to another keyboard of the model meanwhile.
+    for through in [0, 28, 56] {
+        let sim = Sim::ak980();
+        let mut d = driver(&sim, Some(&dir.0));
+        sim.state().faults.cut_options = Some(through);
+        set(&mut d, 30).unwrap_err();
+        assert_eq!(kept()[0].old.0, before, "{through}");
+        assert_eq!((kept()[0].new.0[3], kept()[0].new.0[4]), (30, 2), "{through}");
+    }
+    assert_eq!(kept().len(), 3);
+    let other = Sim::ak980();
+    set(&mut driver(&other, Some(&dir.0)), 10).unwrap();
+    assert_eq!(kept().len(), 3);
+    let report = driver(&other, Some(&dir.0)).diagnostics();
+    assert_eq!(report.iter().filter(|l| l.contains("not known to be through")).count(), 3);
+    // Another keyboard that holds what one of them was to hold, with other
+    // keys, settles nothing; the one it happened on does.
+    other.state().options = kept()[0].new.0.clone().try_into().unwrap();
+    other.state().per_key[5] ^= 1;
+    driver(&other, Some(&dir.0));
+    assert_eq!(kept().len(), 3);
+    other.state().per_key[5] ^= 1;
+    driver(&other, Some(&dir.0));
+    assert!(kept().is_empty(), "through after all: the cable went before the answer");
+
+    // Nowhere to keep it: nothing goes.
+    let file = dir.0.join("no-folder");
+    std::fs::write(&file, "a file where the folder would be").unwrap();
+    d.target.data_dir = Some(file);
+    let sent = sim.state().sent(cmd::SET_OPTIONS).len();
+    let (held, _) = d.settings().unwrap();
+    let e = d.write_settings(held, pick(20), || panic!("nothing goes")).unwrap_err();
+    assert!(e.to_string().contains("could not be saved first"), "{e}");
+    assert_eq!(sim.state().sent(cmd::SET_OPTIONS).len(), sent);
+}
+
+/// What was to be changed is on the keyboard no more: nothing goes, and
+/// there is nothing to keep.
+#[test]
+fn settings_changed_since_they_were_looked_at_are_left_alone() {
+    let dir = TempDir::new("changed-settings");
+    let sim = Sim::ak980();
+    let mut d = driver(&sim, Some(&dir.0));
+    let (held, _) = d.settings().unwrap();
+    sim.state().options[3] = 10;
+    let pick = OptionsPick { sleep: Some(1), response: None };
+    let e = d.write_settings(held, pick, || panic!("nothing goes")).unwrap_err();
+    assert!(e.to_string().contains("changed meanwhile"), "{e}");
+    assert!(sim.state().sent(cmd::SET_OPTIONS).is_empty());
+    assert!(backups::kept_options(&backups::dir(&dir.0), Sim::usb()).is_empty());
 }
 
 /// A restore that stops part-way is no restore that read back: not timed.
@@ -1406,6 +1494,68 @@ fn a_keyboard_without_the_factory_fn_layer_is_open_but_for_that_layer() {
     assert!(backup.is_of(Sim::he80_usb()));
     let r = d.restore(&backup.snapshot, None, None, Some(&file)).unwrap();
     assert_eq!((r.written.as_slice(), r.lacking.as_slice()), (&["base layer"][..], &[Section::FnLayer][..]));
+}
+
+/// An owner's AK980 V2 PRO (firmware 0x0133) says 0 for its level on the
+/// cable, although it has a battery.
+#[test]
+fn a_keyboard_that_gives_no_level_on_the_cable_shows_none() {
+    let sim = Sim::ak980_v2_pro();
+    sim.state().charge = 0;
+    let usb = Sim::v2_pro_usb();
+    let model = Sim::v2_pro_model();
+    let t = AaTarget { record_id: model.id.clone(), usb, data_dir: None };
+    let mut d = AaDriver::new(AaPort::new(sim.command()), model, t).unwrap();
+    d.connect(None);
+    for (level, shown) in [(0, None), (40, Some(40))] {
+        sim.state().battery = level;
+        assert_eq!(d.device_info().unwrap().battery, shown, "{level}");
+    }
+}
+
+/// Every keyboard of the family, listed or with a model file, against every
+/// pair of numbers that a wireless keyboard's receiver goes by.
+#[test]
+fn a_keyboard_known_only_on_a_cable_never_shows_a_battery() {
+    let sim = Sim::ak980();
+    let i = DeviceInfo::parse(&sim.state().info_read()).unwrap();
+    // Every receiver's, and some that are nobody's.
+    let mut numbers: Vec<(u16, u16)> = (0..=400)
+        .flat_map(|m| (0..=400).chain([4100, 5380]).map(move |p| (m, p)))
+        .filter(|(m, p)| kb_devices::receivers::known(*m, *p))
+        .collect();
+    let known = numbers.len();
+    assert!(known > 500, "{known}");
+    numbers.extend([(0, 0), (8, 0xFFFF), (0xFFFF, 51)]);
+    let (mut never, mut by_numbers) = (0, 0);
+    let of_the_family = |m: &&kb_devices::Model| {
+        m.modes.iter().any(|q| q.protocol.unwrap_or(m.protocol) == kb_devices::Protocol::AjazzAa)
+    };
+    for model in kb_devices::catalogue().unwrap().iter().filter(of_the_family) {
+        let t = AaTarget { record_id: model.id.clone(), usb: Sim::usb(), data_dir: None };
+        let d = AaDriver::new(AaPort::new(sim.command()), model, t).unwrap();
+        let shown = |work_mode: u8| {
+            let on = |&&(manufacturer, product): &&(u16, u16)| {
+                d.has_battery(&DeviceInfo { manufacturer, product, work_mode, ..i })
+            };
+            numbers.iter().filter(on).count()
+        };
+        // The HE80's work mode: no battery, whoever gives it.
+        assert_eq!(shown(15), 0, "{}", model.id);
+        let want = match model.wireless() {
+            Some(true) => numbers.len(),
+            Some(false) => {
+                never += 1;
+                0
+            }
+            None => {
+                by_numbers += 1;
+                known
+            }
+        };
+        assert_eq!(shown(0), want, "{}", model.id);
+    }
+    assert!(never > 180 && by_numbers > 700, "{never} {by_numbers}");
 }
 
 #[test]
