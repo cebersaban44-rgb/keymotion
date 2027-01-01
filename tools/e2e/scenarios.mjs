@@ -734,6 +734,10 @@ export const SCENARIOS = [
       h.check(!kb.battery && !kb.device?.battery, "no battery level is made up for it");
       const refused = await keysRefused(h, kb);
       h.check(refused === "", `a key is saved without the guide: the owner of one saw that work (${refused.slice(0, 80)})`);
+      // Off reads back as 25 there, an effect on other keyboards.
+      const off = { mode: 0, color: "#ff0000", rainbow: false, brightness: 5, speed: 3, direction: 0 };
+      const said = await h.invoke("apply_effect", { request: off }).then(() => "", (e) => String(e?.message ?? e));
+      h.check(said === "", `Off is saved (${said.slice(0, 80)})`);
     },
   },
   {

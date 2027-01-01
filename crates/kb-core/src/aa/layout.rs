@@ -7,7 +7,7 @@
 
 use super::snapshot::Section;
 use kb_devices::{Capability, ModeSpec, Model};
-use kb_protocol::aa::effect::{is_valid_mode, MAX_LEVEL, MIN_LEVEL, PER_KEY_MODES, TOP_LEVEL};
+use kb_protocol::aa::effect::{is_valid_mode, EXTRA_MODES, MAX_LEVEL, MIN_LEVEL, PER_KEY_MODES, TOP_LEVEL};
 use kb_protocol::aa::keymap;
 use kb_protocol::sonix::keymap::FN_USAGE;
 use kb_protocol::sonix::screen::Panel;
@@ -72,22 +72,33 @@ pub struct Lights {
     pub no_effects: Vec<u8>,
     /// Effects past the family's own that it has.
     pub more_effects: Vec<u8>,
+    /// These are its maker's own words (`boards.json`): an effect that isn't
+    /// in them is none of this keyboard's.
+    pub listed: bool,
 }
 
 impl Default for Lights {
     fn default() -> Self {
-        Self { top: MAX_LEVEL, one_color: false, per_key: true, no_effects: Vec::new(), more_effects: Vec::new() }
+        Self {
+            top: MAX_LEVEL,
+            one_color: false,
+            per_key: true,
+            no_effects: Vec::new(),
+            more_effects: Vec::new(),
+            listed: false,
+        }
     }
 }
 
 impl Lights {
-    fn of(m: &ModeSpec) -> Self {
+    fn of(m: &ModeSpec, listed: bool) -> Self {
         Self {
             top: m.level_max.unwrap_or(MAX_LEVEL).clamp(MIN_LEVEL, TOP_LEVEL),
             one_color: m.one_color,
             per_key: m.capabilities.contains(&Capability::PerKeyRgb),
             no_effects: m.no_effects.clone(),
             more_effects: m.more_effects.clone(),
+            listed,
         }
     }
 
@@ -97,10 +108,17 @@ impl Lights {
         self.has(mode) && (is_valid_mode(mode) || self.more_effects.contains(&mode))
     }
 
-    /// Whether effect mode `mode` may be sent. An extra one a backup holds
-    /// goes back whatever the maker lists: the keyboard had it.
+    /// Whether effect mode `mode` may be sent.
     pub fn has(&self, mode: u8) -> bool {
-        !self.no_effects.contains(&mode) && (self.per_key || !PER_KEY_MODES.contains(&mode))
+        !self.no_effects.contains(&mode) && !self.is_off(mode) && (self.per_key || !PER_KEY_MODES.contains(&mode))
+    }
+
+    /// Whether `mode`, read from the keyboard or a backup of it, says that
+    /// the light is off although it isn't 0: a number its maker lists for
+    /// other keyboards only. 254 is left out: four have it, and the list
+    /// doesn't say which.
+    pub fn is_off(&self, mode: u8) -> bool {
+        self.listed && EXTRA_MODES.contains(&mode) && !self.more_effects.contains(&mode)
     }
 }
 
@@ -151,7 +169,7 @@ impl AaLayout {
                 })
                 .collect(),
         };
-        let lights = model.modes.iter().map(|m| (m.vid, m.pid, Lights::of(m))).collect();
+        let lights = model.modes.iter().map(|m| (m.vid, m.pid, Lights::of(m, model.listed()))).collect();
         let options = match model.magnetic {
             true => Vec::new(),
             // Of its "AA" modes: the AK980 PRO has an "04 xx" one on an id

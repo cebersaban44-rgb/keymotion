@@ -3297,10 +3297,76 @@ fn off_is_saved_on_a_keyboard_that_reports_it_with_another_number() {
     let read = sim.state().effect_read();
     assert_eq!(read[..12], [25, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 1, 5, 3, 0], "what the keyboard reports");
     assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+    let now = k.current_effect().unwrap();
+    assert_eq!((now.effect.mode, now.effect.color, now.mode_known, now.color_known), (0, off.color, true, true));
+    // The next connection finds it off, which is all it can tell.
+    let mut k = he80(&sim);
+    let backup = k.read_all().unwrap();
+    let now = k.current_effect().unwrap();
+    assert_eq!((now.effect.mode, now.mode_known, now.color_known), (0, true, false));
+    assert!(!k.below_top());
+    let app = AaEffect::from_settings(&off).unwrap();
+    assert_eq!(k.recognised(app, &backup.effect().unwrap()), Some(app), "the app's record says the same");
+
+    // The backup has what the keyboard said, and goes back as off.
+    assert_eq!(k.off_number(), Some(25));
+    assert_eq!((backup.effect.0[0], backup.effect_mode), (25, None));
+    let n = writes(&sim);
+    assert!(k.restore(&backup, None).unwrap().written.is_empty() && writes(&sim) == n, "off already");
+    k.apply_effect(&red_breath()).unwrap();
+    let r = k.restore(&backup, None).unwrap();
+    assert_eq!((r.written.as_slice(), r.effect_left), (&["effect"][..], None));
+    assert_eq!(sim.state().effect[0], 0);
+    assert!(sim.state().sent(cmd::SET_EFFECT).iter().all(|p| p[9] != 25), "never sent");
+
+    // Its number for off is that after nothing else: a light that went out
+    // by itself was not saved.
+    for mode in [2, 20, 128] {
+        k.apply_effect(&EffectSettings { mode, ..off }).unwrap();
+        sim.state().faults.effect_reads = Some(25);
+        assert!(k.apply_effect(&EffectSettings { mode, speed: 4, ..off }).is_err(), "{mode}");
+        sim.state().faults.effect_reads = None;
+        k.read_all().unwrap();
+    }
+}
+
+/// Where its maker lists 25, it is an effect, and nothing says off but 0. A
+/// keyboard of a model file has no such list.
+#[test]
+fn a_number_a_maker_lists_is_an_effect_and_not_off() {
+    let all = kb_devices::catalogue().unwrap();
+    let has = |m: &&Model| m.listed() && m.protocol == Protocol::AjazzAa && m.modes[0].more_effects == [23, 24, 25];
+    let has_25 = all.iter().find(has).unwrap();
+    let usb = UsbIdentity { vid: has_25.modes[0].vid, pid: has_25.modes[0].pid, release: 0x0100 };
+    for (sim, model, usb) in [(Sim::listed(&has_25.id, usb), has_25, usb), (Sim::ak980(), Sim::model(), Sim::usb())] {
+        let mut k = on(&sim, model, usb);
+        k.apply_effect(&red_breath()).unwrap();
+        sim.state().faults.effect_reads = Some(25);
+        assert!(k.apply_effect(&EffectSettings { mode: 0, ..red_breath() }).is_err(), "{}", model.id);
+        k.read_all().unwrap();
+        let now = k.current_effect().unwrap();
+        assert_eq!((now.effect.mode, now.mode_known), (25, true), "{}", model.id);
+    }
+
+    // By the makers' list, for every keyboard of the family.
+    let mut seen = 0;
+    for m in all {
+        let Ok(layout) = AaLayout::from_model(m) else { continue };
+        for q in &m.modes {
+            let lights = layout.lights(q.vid, q.pid);
+            for n in 0..=255 {
+                let off = m.listed() && (22..=33).contains(&n) && !q.more_effects.contains(&n);
+                assert_eq!(lights.is_off(n), off, "{} {n}", m.id);
+                assert!(!off || !lights.has(n) && !lights.offers(n), "{} {n}", m.id);
+                seen += usize::from(off);
+            }
+        }
+    }
+    assert!(seen > 5000, "{seen}");
 }
 
 #[test]
-fn an_effect_only_the_keyboard_offers_does_not_close_it_and_comes_back() {
+fn a_number_only_the_keyboard_gives_does_not_close_it_and_goes_back_as_off() {
     let sim = Sim::he80();
     {
         let mut s = sim.state();
@@ -3316,8 +3382,9 @@ fn an_effect_only_the_keyboard_offers_does_not_close_it_and_comes_back() {
     k.apply_effect(&red_breath()).unwrap();
     let r = k.restore(&backup, None).unwrap();
     assert!(r.written.contains(&"effect"), "{:?}", r.written);
-    assert_eq!(sim.state().effect[0], 24);
-    // Its maker lists none for it: the app doesn't ask for one.
+    // As its maker's driver has it: what isn't on its list is no light.
+    assert_eq!(sim.state().effect[0], 0);
+    // The app doesn't ask for it either.
     let n = writes(&sim);
     assert!(matches!(k.apply_effect(&EffectSettings { mode: 24, ..red_breath() }), Err(AaError::Unsupported(_))));
     assert_eq!(writes(&sim), n);

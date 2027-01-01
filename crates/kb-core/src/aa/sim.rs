@@ -98,6 +98,8 @@ pub struct Faults {
     /// What becomes of an effect with a sixth level, where the maker's
     /// driver writes one.
     pub sixth: Option<SixthLevel>,
+    /// A read gives this number for the effect, whatever runs.
+    pub effect_reads: Option<u8>,
     /// Another program, or a light key, stores this effect right after the
     /// next effect write; once.
     pub effect_meanwhile: Option<[u8; effect::LEN]>,
@@ -376,7 +378,11 @@ impl SimState {
     /// The effect as a read shows it.
     pub fn effect_read(&self) -> [u8; effect::LEN] {
         let mut e = self.effect;
-        e[0] = if e[0] == 0 { self.off_reads } else { mode_as_read(e[0]) };
+        e[0] = match self.faults.effect_reads {
+            Some(mode) => mode,
+            None if e[0] == 0 => self.off_reads,
+            None => mode_as_read(e[0]),
+        };
         if self.custom_color {
             e[1..4].copy_from_slice(&[0xFF; 3]);
             e[8] = 1;
