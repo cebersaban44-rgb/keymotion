@@ -30,8 +30,7 @@
 //! * `shinetek-ak820max` (USB 1A2C:A036), `shinetek-ak108v2` (1A2C:A143) and
 //!   `shinetek-ak820` (1A2C:6E81): Shinetek's boards, with the collections of
 //!   their owners' reports (kb_core `shinetek::sim`), tried through the
-//!   guide that has them do one thing at a time. Written to here and on no
-//!   real keyboard yet (device.rs `may_be_written`);
+//!   guide that has them do one thing at a time;
 //! * `shinetek-other` (1A2C:A036 under another name) and `sparklink-ak820v2`
 //!   (1CA6:090E, kb_core `spark::sim`): keyboards of the same families that
 //!   Keymotion recognizes and has no model for. They take questions only, and
@@ -804,6 +803,15 @@ impl SimBoard {
             p if p == command && self.radio.cable => Ok(AaPort::new(self.sim.command())),
             _ => Err("keyboard disconnected".into()),
         }
+    }
+
+    /// The simulated SparkLink keyboard whose command channel is at `path`.
+    pub fn spark(&self, path: &str) -> Result<(&kb_core::spark::sim::Sim, UsbIdentity), String> {
+        let Some(Kind::Spark(sim, usb)) = &self.kind else { return Err("keyboard disconnected".into()) };
+        let all = usb.interfaces();
+        let iface = all.iter().find(|i| i.path == path && kb_core::spark::could_be(i, &all));
+        let i = iface.filter(|_| self.radio.cable).ok_or("keyboard disconnected")?;
+        Ok((sim, UsbIdentity { vid: i.vid, pid: i.pid, release: i.release }))
     }
 
     pub fn display_port(&self, path: &str) -> Result<AaPort, String> {

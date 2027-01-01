@@ -100,7 +100,7 @@ impl Spark {
     }
 
     /// [`Self::tied`], and the backup's system must be the active one.
-    fn tied_keys(&mut self, backup: &SparkSnapshot) -> Result<Tie> {
+    pub(super) fn tied_keys(&mut self, backup: &SparkSnapshot) -> Result<Tie> {
         let tie = self.tied(backup)?;
         let system = System::from_byte(backup.system).ok_or(SparkError::OtherKeyboard)?;
         if self.system_now()? != system {

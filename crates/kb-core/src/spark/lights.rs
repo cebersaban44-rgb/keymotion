@@ -19,8 +19,9 @@ use super::snapshot::{magnetic_changes, tells_magnetic, KeyRecord, SparkDevice};
 use super::{
     check, drain, frame, global, receive, Owed, Read, Reason, Result, Spark, SparkError, SparkSnapshot, OWN_TIME,
 };
+use kb_protocol::sonix::Rgb;
 use kb_protocol::spark::guard::{guard_write, Told};
-use kb_protocol::spark::light::{Effect, Palette};
+use kb_protocol::spark::light::{self, Effect, Palette};
 use kb_protocol::spark::{System, Write, CELLS};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -231,6 +232,16 @@ impl Spark {
         })
     }
 
+    /// What the keys in `cells` show now, whatever makes it: nine questions.
+    pub fn shown(&mut self, cells: &[u8]) -> Result<Vec<(u8, Rgb)>> {
+        let Some(keys) = self.known.area(0) else { return Ok(Vec::new()) };
+        let mut lamps = Vec::new();
+        for part in 0..keys.parts() {
+            lamps.extend(light::lamps(&self.ask(Read::Lamps { area: 0, part })?)?);
+        }
+        Ok(cells.iter().filter_map(|&c| Some((c, lamps.get(usize::from(c))?.rgb))).collect())
+    }
+
     fn put_effect(&mut self, area: u8, effect: Effect, told: &[Told], tie: Tie) -> Result<Replied> {
         self.put(&Write::Effect { area, effect }, told, tie, "effect", |kb| Ok(kb.light(area)?.effect == effect))
     }
@@ -388,6 +399,16 @@ impl Spark {
             self.owed = Some(Owed { proof, earlier: true, others: 0 });
         }
         of_this
+    }
+
+    /// What has to be compared before anything else is written.
+    pub fn owes(&self) -> Option<&Proof> {
+        self.owed.as_ref().map(|o| &o.proof)
+    }
+
+    /// Packets sent so far that changed something, or may have.
+    pub fn sent(&self) -> u32 {
+        self.sent
     }
 
     /// Compare what was left open ([`SparkError::Unproven`]). An error while

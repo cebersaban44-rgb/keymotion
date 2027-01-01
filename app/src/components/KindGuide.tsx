@@ -28,6 +28,7 @@ import { getDiagnostics, guideLights, openMakersPage } from "../lib/ipc";
 import {
   actsFor,
   answerKind,
+  askKind,
   backKind,
   closeKindGuide,
   confirmLight,
@@ -109,6 +110,7 @@ const STOP: Partial<Record<string, MessageKey>> = {
 /** Why the first button of a step may be answered "not now", by the step. */
 const LACKS: Partial<Record<KindScreen, MessageKey>> = { perKey: "kg.paint.painted", keymap: "kg.notNow.key", macros: "kg.notNow.macro" };
 
+const INTERRUPTED = { cable: "kg.interrupted", window: "kg.interrupted.window", waits: "kg.interrupted.waits" } as const;
 const CLOSED = { done: "kg.closed.done", cut: "kg.closed.cut", undone: "kg.closed.undone", later: "kg.closed.later", away: "kg.closed.away" } as const;
 
 // ------------------------------------------------------ outside the guide
@@ -399,7 +401,7 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
           <Waiting data="cable">{t("kg.cable.out")}</Waiting>
         ) : (
           <>
-            {interrupted && <Hint data="interrupted">{t(interrupted === "window" ? "kg.interrupted.window" : "kg.interrupted")}</Hint>}
+            {interrupted && <Hint data={`interrupted-${interrupted}`}>{t(INTERRUPTED[interrupted])}</Hint>}
             {first ? <Read p={p} /> : isWay(at) ? <Way p={p} way={at} /> : at === "ask" ? <AskStep /> : at === "light" ? <LightStep /> : at === "backup" ? <BackupStep p={p} /> : <CableStep p={p} />}
             {notNow && (
               <Hint warn icon={TriangleAlert} data="not-now">
@@ -557,6 +559,12 @@ function LightStep() {
   const [list, setList] = useState<EffectRequest[]>([]);
   const listening = tells && !byList;
   useEffect(() => (listening ? listenForLight() : undefined), [listening]);
+  // Back here only for its light, on a new connection: what was noted before
+  // is asked for at once, to be confirmed. (Listening asks by itself.)
+  const back = useKindGuide((s) => s.resume !== null && s.here && !s.asked && s.busy === null && !s.notNow && s.error === null && !s.stopped);
+  useEffect(() => {
+    if (back && !listening) askKind();
+  }, [back, listening]);
   useEffect(() => {
     if (!key || listening) return;
     let live = true;
@@ -961,12 +969,13 @@ function MacroCame({ back, came, setCame }: { back: boolean; came: "new" | "old"
   );
 }
 
-type MacroOffState = "gone" | "still" | "other" | "stuck" | null;
+type MacroOffState = "gone" | "gone-other" | "still" | "other" | "stuck" | null;
 
 /** Page Down pressed once more, after the macro was taken off: it says so
  *  itself, or types the nine keys again. Then its own code goes out once more,
- *  after that another job and its own again; if that doesn't help either, only
- *  AJAZZ's page is left. */
+ *  after that another key's and its own; if that doesn't help either, only
+ *  AJAZZ's page is left. The app's pages take macros off the first way alone,
+ *  so macros stay closed where that wasn't enough. */
 function MacroOff({ came, off, setOff }: { came: boolean; off: MacroOffState; setOff: (o: MacroOffState) => void }) {
   const t = useT();
   const busy = useKindGuide((s) => s.busy);
@@ -976,7 +985,12 @@ function MacroOff({ came, off, setOff }: { came: boolean; off: MacroOffState; se
   const manual = keysInManual(key);
   const tries = useRef(0);
   const arrived = (code: string) => {
-    if (code === "PageDown") return setOff("gone");
+    if (code === "PageDown") {
+      const other = tries.current === 2;
+      setOff(other ? "gone-other" : "gone");
+      if (other) void answerKind("macros", "failed");
+      return;
+    }
     const now = macroKeys(keys.current, code);
     keys.current = now.all ? [] : now.keys;
     if (!now.all) return;
@@ -994,6 +1008,8 @@ function MacroOff({ came, off, setOff }: { came: boolean; off: MacroOffState; se
       <Ok data="macro">{t(came ? "kg.macro.sent" : "kg.macro.sent.unseen")}</Ok>
       {off === "gone" ? (
         <Ok data="macro-gone">{t("kg.macro.gone")}</Ok>
+      ) : off === "gone-other" ? (
+        <Hint data="macro-gone-other">{t("kg.macro.gone.closed")}</Hint>
       ) : (
         <div className="mt-2.5 flex flex-col items-start gap-2 rounded-lg bg-signal/10 p-3 text-[13px]" data-kind-off={off ?? "ask"}>
           {off && <p>{t(off === "stuck" ? "kg.macro.stuck" : off === "other" ? "kg.macro.still.other" : "kg.macro.still")}</p>}

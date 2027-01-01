@@ -415,10 +415,11 @@ export const keysInManual = (key: string | null) => key?.split("@")[0] === "ajaz
 /** What of its owner's is still to go back on the keyboard
  *  (`KeyboardInfo.putBackWaits`): said where the guide is, as it can take
  *  days. A keyboard that tells its light keeps one chosen meanwhile. */
-export function waitingText(p: KindProgress, steps: readonly string[] | undefined): ("kg.waits.light" | "kg.waits.light.tells" | "kg.waits.key")[] {
+export function waitingText(p: KindProgress, steps: readonly string[] | undefined): ("kg.waits.light" | "kg.waits.light.tells" | "kg.waits.key" | "kg.waits.macro")[] {
   const light = steps?.some((s) => s === "effect" || s === "live" || s === "perKey");
-  const key = steps?.some((s) => s === "keymap" || s === "macros");
-  return [...(light ? [unreadOf(p, "light") ? ("kg.waits.light" as const) : ("kg.waits.light.tells" as const)] : []), ...(key ? ["kg.waits.key" as const] : [])];
+  // The guide's own macro is on Page Down, or another key's code is.
+  const key = steps?.includes("macros") ? "kg.waits.macro" : steps?.includes("keymap") ? "kg.waits.key" : null;
+  return [...(light ? [unreadOf(p, "light") ? ("kg.waits.light" as const) : ("kg.waits.light.tells" as const)] : []), ...(key ? ([key] as const) : [])];
 }
 
 // ---------------------------------------------------------------- the text

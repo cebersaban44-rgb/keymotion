@@ -241,6 +241,7 @@ test("what still has to go back is said, as the keyboard takes it", () => {
   assert.deepEqual(waitingText(max, ["perKey"]), ["kg.waits.light.tells"]);
   assert.deepEqual(waitingText(freshKind(KINDS.oneColor), ["effect"]), ["kg.waits.light"]);
   assert.deepEqual(waitingText(max, ["live", "keymap"]), ["kg.waits.light.tells", "kg.waits.key"]);
+  assert.deepEqual(waitingText(max, ["macros"]), ["kg.waits.macro"]);
 });
 
 test("only the keys a manual names are told as the keyboard's", () => {

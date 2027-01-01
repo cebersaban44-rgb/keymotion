@@ -2276,6 +2276,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
         fingerprint: "0".repeat(64),
         open: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.open.has(s)) : ALL_STEPS.filter(but),
         proven: standing ? [] : ALL_STEPS.filter((s) => !own.includes(s)),
+        used: [],
         failed: ALL_STEPS.filter((s) => mockTrial.failed.has(s) && (standing === "untested" || own.includes(s))),
         trying: standing === "untested" || own.some((s) => s === mockTrial.trying) ? mockTrial.trying : null,
         done: mockTrial.done,

@@ -29,6 +29,7 @@ mod guide;
 mod handoff;
 mod i18n;
 mod ics;
+mod keyboard_backups;
 mod kinds;
 mod lighting;
 mod live;
@@ -57,6 +58,7 @@ mod shinetek;
 mod shortcuts;
 #[cfg(any(test, feature = "sim"))]
 mod sim;
+mod spark;
 mod spectrum;
 mod tray;
 mod tray_icon;
