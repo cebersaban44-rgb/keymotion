@@ -49,7 +49,7 @@ mod limits;
 
 pub use cards::SOURCE as CARD_SOURCE;
 
-use crate::device::{next_turn, DeviceHandle, LightLayer, LiveFrame, Quiet, Request};
+use crate::device::{Beat, DeviceHandle, LightLayer, LiveFrame, Quiet, Request};
 use crate::dto::{
     AgentApp, AgentAppPlan, AgentCard, AgentCardImage, AgentCardKind, AgentConnectOutcome, AgentConnectPlan,
     AgentConnections, AgentDisconnectOutcome, AgentLights, AgentLook, AgentNightMode, AgentServer, AgentSettings,
@@ -2185,15 +2185,11 @@ impl AgentHandle {
             .name("agents".into())
             .spawn(move || {
                 let mut w = Worker::default();
-                let mut due = Instant::now();
+                let mut beat = Beat::new(TICK);
                 loop {
                     let start = Instant::now();
-                    let mut wait = worker.tick_safely(&mut w);
-                    if wait == TICK {
-                        due = next_turn(due, start, TICK);
-                        wait = due.saturating_duration_since(Instant::now());
-                    }
-                    match rx.recv_timeout(wait) {
+                    let wait = worker.tick_safely(&mut w);
+                    match rx.recv_timeout(beat.sleep(start, wait)) {
                         Ok(()) | Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => break,
                     }

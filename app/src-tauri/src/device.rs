@@ -451,9 +451,10 @@ const AA_DEVICE_REFRESH: Duration = Duration::from_secs(5 * 60);
 /// Live frames are re-sent continuously; the keyboard reverts to its saved
 /// effect when the stream stops (verified 2026-11-10).
 const LIVE_EVERY: Duration = Duration::from_millis(50);
-/// The least rest after a live frame, for a keyboard that takes longer than
-/// [`LIVE_EVERY`] to receive one.
-const LIVE_REST: Duration = Duration::from_millis(5);
+/// The least rest after a live frame: a keyboard that takes nearly
+/// [`LIVE_EVERY`] or longer to receive one would otherwise get no pause for
+/// its keys. One of 26 ms keeps its 20 frames a second.
+const LIVE_REST: Duration = Duration::from_millis(20);
 /// Warn when this many live frames in a row failed (one second's worth).
 const LIVE_FAILURES_WARN: u32 = 20;
 /// `04 F5` polling rate for the on-screen mirror.
@@ -998,7 +999,7 @@ fn shows_a_layer(l: &Layers, quiet: Quiet, game_tried: bool, agent_in_quiet: boo
 /// at `start`. Counted from when it was due: Windows wakes a waiting thread
 /// up to 16 ms late, and counted from the start each delay would add up.
 /// Work that woke early keeps its turn; a missed turn is not made up for.
-pub(crate) fn next_turn(due: Instant, start: Instant, every: Duration) -> Instant {
+fn next_turn(due: Instant, start: Instant, every: Duration) -> Instant {
     if start < due {
         due
     } else if start < due + every {
@@ -1008,10 +1009,46 @@ pub(crate) fn next_turn(due: Instant, start: Instant, every: Duration) -> Instan
     }
 }
 
+/// The least sleep of a loop that keeps a [`Beat`]: on a slow computer a pass
+/// may take longer than its turn.
+const BEAT_REST: Duration = Duration::from_millis(5);
+
+/// The beat of a loop that works out pictures for the live lights: its passes
+/// begin `every` apart, however long each took ([`next_turn`]).
+pub(crate) struct Beat {
+    every: Duration,
+    due: Instant,
+}
+
+impl Beat {
+    pub(crate) fn new(every: Duration) -> Self {
+        Self { every, due: Instant::now() }
+    }
+
+    /// How long to sleep after the pass that began at `start` and asks for
+    /// `wait`. Any other wait than the beat's own is taken as it is.
+    pub(crate) fn sleep(&mut self, start: Instant, wait: Duration) -> Duration {
+        self.sleep_at(start, Instant::now(), wait)
+    }
+
+    fn sleep_at(&mut self, start: Instant, now: Instant, wait: Duration) -> Duration {
+        if wait != self.every {
+            return wait;
+        }
+        self.due = next_turn(self.due, start, self.every);
+        self.due.saturating_duration_since(now).max(BEAT_REST)
+    }
+}
+
 /// When the turn of a live frame that was `due` and went out from `start` to
-/// `end` is up. Its time on the cable is part of the turn.
-fn live_turn(due: Instant, start: Instant, end: Instant) -> Instant {
-    next_turn(due, start, LIVE_EVERY).max(end + LIVE_REST)
+/// `end` is up. Its time on the cable is part of the turn. Not while frames
+/// fail (`failing`): then the keyboard has the whole turn to recover.
+fn live_turn(due: Instant, start: Instant, end: Instant, failing: bool) -> Instant {
+    if failing {
+        end + LIVE_EVERY
+    } else {
+        next_turn(due, start, LIVE_EVERY).max(end + LIVE_REST)
+    }
 }
 
 /// When a frame set now should go out: at once, unless the last one's turn
@@ -2274,7 +2311,7 @@ impl Actor {
             if self.streaming() && now >= self.next_live {
                 let start = Instant::now();
                 self.send_live();
-                self.next_live = live_turn(self.next_live, start, Instant::now());
+                self.next_live = live_turn(self.next_live, start, Instant::now(), self.live_failures > 0);
                 self.last_turn = Some(self.next_live);
             } else if !self.streaming() {
                 self.end_live();
@@ -2469,7 +2506,7 @@ impl Actor {
                     _ => {}
                 }
                 self.live = frame;
-                self.next_live = Instant::now();
+                self.live_soon();
             }
             Request::SetLayer(layer, frame) => {
                 let was_streaming = self.streaming();
@@ -2501,7 +2538,7 @@ impl Actor {
                     tracing::debug!("no light layer left; keyboard reverts to its saved effect");
                 }
                 if self.live.is_none() {
-                    self.next_live = live_due(Instant::now(), self.last_turn);
+                    self.live_soon();
                 }
             }
             Request::SetQuiet(quiet) => {
@@ -2511,18 +2548,18 @@ impl Actor {
                     if let Ok(mut s) = self.shared.lock() {
                         s.quiet = quiet;
                     }
-                    self.next_live = Instant::now();
+                    self.live_soon();
                 }
             }
             Request::SetGameTried(on) => {
                 self.game_tried = on;
-                self.next_live = Instant::now();
+                self.live_soon();
             }
             Request::SetAgentInQuiet(on) => {
                 if self.agent_in_quiet != on {
                     tracing::debug!(on, "agent lights while a game wants quiet");
                     self.agent_in_quiet = on;
-                    self.next_live = Instant::now();
+                    self.live_soon();
                 }
             }
             Request::LightAbout(layer, about) => self.board.set_about(layer, about),
@@ -2535,7 +2572,7 @@ impl Actor {
                 if saved.is_ok() {
                     tracing::info!(order = ?order.top_down(), "light order changed");
                     self.board.set_order(order);
-                    self.next_live = Instant::now();
+                    self.live_soon();
                     self.tell_on_keys();
                 }
                 let _ = reply.send(saved.map(|()| self.board.told().clone()));
@@ -2549,7 +2586,7 @@ impl Actor {
             Request::SetCalibration(cal) => {
                 tracing::debug!(?cal, "calibration changed");
                 self.calibration = cal.sanitized();
-                self.next_live = Instant::now();
+                self.live_soon();
             }
             Request::SyncClock(reply) => {
                 self.write_by = Some(FeatureId::Clock);
@@ -5742,13 +5779,21 @@ impl Actor {
         Err(Box::new(Ok(answer)))
     }
 
+    /// What the lights show changed: a frame as soon as the last one's turn is
+    /// up ([`live_due`]), so that a colour dragged on a page keeps the rest.
+    fn live_soon(&mut self) {
+        self.next_live = live_due(Instant::now(), self.last_turn);
+    }
+
     /// The next piece of what runs for the guide.
     fn run_guide(&mut self) {
         let Some((run, over)) = self.guide.piece() else { return };
-        let (every, piece) = match run {
-            Run::Listen if over => (LISTEN_EVERY, Ok(Some(None))),
-            Run::Listen => (LISTEN_EVERY, self.guide_do(|s| Ok(s.listen(LISTEN_SLICE)?.map(Some)))),
-            Run::Alone if self.guide.is_silent() => (LIVE_EVERY, Ok(Some(None))),
+        let start = Instant::now();
+        let due = self.guide.next_due().unwrap_or(start);
+        let piece = match run {
+            Run::Listen if over => Ok(Some(None)),
+            Run::Listen => self.guide_do(|s| Ok(s.listen(LISTEN_SLICE)?.map(Some))),
+            Run::Alone if self.guide.is_silent() => Ok(Some(None)),
             Run::Alone if over => {
                 // From here on not even a question.
                 self.guide.falls_silent(ALONE_FOR);
@@ -5757,7 +5802,7 @@ impl Actor {
             Run::Show | Run::Alone | Run::Unplug => {
                 // `false`: a light was chosen on the keyboard meanwhile.
                 let shown = self.guide_do(|s| Ok(!over && s.show()?));
-                let piece = match shown {
+                match shown {
                     Ok(true) => {
                         self.guide.saw();
                         Ok(None)
@@ -5776,12 +5821,20 @@ impl Actor {
                         Ok(light)
                     }),
                     Err(end) => Err(end),
-                };
-                (LIVE_EVERY, piece)
+                }
             }
         };
         match piece {
-            Ok(None) => self.guide.goes_on(every),
+            Ok(None) => {
+                let now = Instant::now();
+                // A light keeps the pace it has outside the guide: what its
+                // owner says of it is about that one.
+                self.guide.goes_on(if run == Run::Listen {
+                    now + LISTEN_EVERY
+                } else {
+                    live_turn(due, start, now, false)
+                });
+            }
             Ok(Some(light)) => {
                 if run == Run::Show && self.guide.seen() {
                     self.guide_did(&GuideAction::LiveShow);
@@ -6585,7 +6638,7 @@ mod tests {
         // The resend went out 10 ms ago: the new frame takes the next turn,
         // not a second slot in the same 50 ms.
         let sent = now - Duration::from_millis(10);
-        assert_eq!(live_due(now, Some(live_turn(sent, sent, sent))), sent + LIVE_EVERY);
+        assert_eq!(live_due(now, Some(live_turn(sent, sent, sent, false))), sent + LIVE_EVERY);
     }
 
     #[test]
@@ -6593,9 +6646,13 @@ mod tests {
         let start = Instant::now();
         let ms = Duration::from_millis;
         // 26 ms on the cable: the next one still goes 50 ms after this began.
-        assert_eq!(live_turn(start, start, start + ms(26)), start + LIVE_EVERY);
+        assert_eq!(live_turn(start, start, start + ms(26), false), start + LIVE_EVERY);
         // Slower than a turn: the keyboard gets a short rest.
-        assert_eq!(live_turn(start, start, start + ms(80)), start + ms(80) + LIVE_REST);
+        assert_eq!(live_turn(start, start, start + ms(80), false), start + ms(80) + LIVE_REST);
+        // Close to a turn: no less rest than that either.
+        assert_eq!(live_turn(start, start, start + ms(45), false), start + ms(45) + LIVE_REST);
+        // Refused: a whole turn without a packet.
+        assert_eq!(live_turn(start, start, start + ms(26), true), start + ms(26) + LIVE_EVERY);
     }
 
     #[test]
@@ -6605,6 +6662,24 @@ mod tests {
         assert_eq!(next_turn(due, due + ms(15), ms(50)), due + ms(50), "woken late: the beat stays");
         assert_eq!(next_turn(due + ms(20), due, ms(50)), due + ms(20), "woken early: the turn stays");
         assert_eq!(next_turn(due, due + ms(500), ms(50)), due + ms(550), "no burst after a pause");
+    }
+
+    #[test]
+    fn a_beat_takes_the_pass_off_the_sleep() {
+        let ms = Duration::from_millis;
+        let t = Instant::now();
+        let mut beat = Beat { every: ms(50), due: t };
+        // 12 ms of work, then 50 ms after the pass began.
+        assert_eq!(beat.sleep_at(t, t + ms(12), ms(50)), ms(38));
+        // Woken 15 ms late: the next one is not later for it.
+        assert_eq!(beat.sleep_at(t + ms(65), t + ms(77), ms(50)), ms(23));
+        // Woken early by a message: the turn stays.
+        assert_eq!(beat.sleep_at(t + ms(80), t + ms(82), ms(50)), ms(18));
+        // A pass longer than its turn still sleeps a little.
+        assert_eq!(beat.sleep_at(t + ms(100), t + ms(190), ms(50)), BEAT_REST);
+        // Nothing to show: the loop's own wait, and no burst afterwards.
+        assert_eq!(beat.sleep_at(t + ms(200), t + ms(201), ms(5_000)), ms(5_000));
+        assert_eq!(beat.sleep_at(t + ms(5_200), t + ms(5_210), ms(50)), ms(40));
     }
 
     #[test]

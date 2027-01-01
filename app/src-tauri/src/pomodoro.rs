@@ -26,7 +26,7 @@
 //!   `BACK_AFTER`, or a summary card stays, as the user chose
 //!   (`PomodoroEndScreen`; owner's request, 2026-11-10).
 
-use crate::device::{DeviceHandle, LightLayer, LiveFrame, Request};
+use crate::device::{Beat, DeviceHandle, LightLayer, LiveFrame, Request};
 use crate::dto::{
     Connection, PomodoroBlock, PomodoroCard, PomodoroCardKind, PomodoroEndScreen, PomodoroMotion, PomodoroPhase,
     PomodoroSettings, PomodoroState, PomodoroStatus, PomodoroSummary, PomodoroTransition,
@@ -39,7 +39,7 @@ use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use ts_rs::TS;
 
@@ -621,11 +621,15 @@ impl PomodoroHandle {
         let worker = handle.clone();
         std::thread::Builder::new()
             .name("pomodoro".into())
-            .spawn(move || loop {
-                let wait = worker.tick(&device);
-                match rx.recv_timeout(wait) {
-                    Ok(Msg::Wake) | Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => break,
+            .spawn(move || {
+                let mut beat = Beat::new(TICK);
+                loop {
+                    let start = Instant::now();
+                    let wait = worker.tick(&device);
+                    match rx.recv_timeout(beat.sleep(start, wait)) {
+                        Ok(Msg::Wake) | Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
                 }
             })
             .expect("spawn pomodoro thread");

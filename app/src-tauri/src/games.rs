@@ -26,7 +26,7 @@
 //!   busy, and is neither a game nor a known non-game, is offered as
 //!   "Is this a game?". It never becomes one by itself.
 
-use crate::device::{DeviceHandle, LightLayer, LiveFrame, Quiet, Request};
+use crate::device::{Beat, DeviceHandle, LightLayer, LiveFrame, Quiet, Request};
 use crate::dto::{
     Connection, GameCard, GameCardKind, GameCardStatus, GameEntry, GameLights, GameMark, GameRecord, GameRest,
     GameSessionInfo, GameSource, GameSuggestion, GamesSettings, GamesState, LolScene,
@@ -45,7 +45,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 /// Live screen source id.
@@ -627,9 +627,11 @@ impl GamesHandle {
             .name("games".into())
             .spawn(move || {
                 let mut meters = Meters { cpu: CpuMeter::new(), gpu: None, gpu_tried: false };
+                let mut beat = Beat::new(LOL_TICK);
                 loop {
+                    let start = Instant::now();
                     let wait = worker.tick(&device, &mut meters);
-                    match rx.recv_timeout(wait) {
+                    match rx.recv_timeout(beat.sleep(start, wait)) {
                         Ok(Msg::Wake) | Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
