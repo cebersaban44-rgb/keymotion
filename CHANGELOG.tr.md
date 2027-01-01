@@ -30,6 +30,8 @@ ilgilendiren bir değişiklik bunu belirtir.
   Vibe75, CD108 HBm ve ORA Fortrek.
 - **Küçük klavyeler ve sayısal tuş takımları da:** AJAZZ AK029, AK038 ve
   AK039, Attack Shark M36-MAG ve M36HE, DSM-135, HK30, WEIKAV NUT21 ve TH20.
+- **Klavye yazılımı 1.16 olan Epomaker HE80 baştan açık:** bir sahibi
+  ışıkların, tuş atamanın ve makroların çalıştığını gördü.
 - AULA S75 Pro'nun ekranına, deneme rehberindeki adımından sonra resim
   gönderilebilir.
 - **Başka bir yapıdaki AJAZZ klavyeler de tanınıyor:** AK820 MAX, AK108 V2,
@@ -75,6 +77,8 @@ ilgilendiren bir değişiklik bunu belirtir.
 - Kullanım verisi, açıksa, güncellemelerin ve bildirimlerin ne olduğunu da
   sayıyor; hangi mesaj olduğunu asla. Önceden evet dediyseniz Keymotion önce
   bir kez daha soruyor.
+- Sorun raporlarında bilgisayarın işlemcisinin x64 mü ARM64 mü olduğu da
+  yazıyor.
 
 ### Düzeltildi
 
@@ -84,6 +88,9 @@ ilgilendiren bir değişiklik bunu belirtir.
   çalışıyor; Epomaker HE80 böyle bir klavye. Aynısı birçok AULA modeli ile
   ışığı ya da makrosu olmayan klavyeler için de geçerli. Hatayı nqble buldu ve
   ölçtü.
+- **Bağlı olup yanıt vermeyen klavye artık öyle gösteriliyor,** işe yarayan
+  adımla birlikte: kabloyu çıkarın, 10 saniye bekleyin, yeniden takın. Şimdiye
+  kadar kaydederken yalnız işlemin tamamlanamadığı yazıyordu.
 - **Klavyelere artık sahip olmadıkları bir özellik sunulmuyor:** ışıksız
   satılan modelde ışık, klavyede olmayan makro, renk ya da efekt görünmüyor.
   K68, K980, SZ75 ve Womier M98'de Home ve End tuşları da atanabiliyor.

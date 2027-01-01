@@ -32,6 +32,8 @@ are only on GitHub. A change that concerns only one of them says so.
   KW75, Mechlands Vibe75, CD108 HBm and ORA Fortrek.
 - **Small keyboards and number pads as well:** AJAZZ AK029, AK038 and AK039,
   Attack Shark M36-MAG and M36HE, DSM-135, HK30, WEIKAV NUT21 and TH20.
+- **The Epomaker HE80 with firmware 1.16 is open from the start:** an owner
+  saw its lights, key mapping and macros work.
 - Pictures can go to the screen of the AULA S75 Pro, after its step in the
   test guide.
 - **AJAZZ keyboards built another way are recognized,** such as the AK820 MAX,
@@ -79,6 +81,8 @@ are only on GitHub. A change that concerns only one of them says so.
 - Usage data, while it's on, also counts what became of updates and
   notifications, never which message it was. If you agreed to it before,
   Keymotion asks you once more first.
+- Problem reports also say whether the computer has an x64 or an ARM64
+  processor.
 
 ### Fixed
 
@@ -87,6 +91,9 @@ are only on GitHub. A change that concerns only one of them says so.
   only its Fn layer stays closed, and the rest works, as on the Epomaker HE80.
   The same goes for many AULA models and for keyboards without lights or
   macros. Found and measured by nqble.
+- **A connected keyboard that doesn't answer is now shown as such,** with what
+  helps: unplug the cable, wait 10 seconds, plug it back in. Until now, a save
+  only said that something went wrong.
 - **Keyboards are no longer offered what they don't have,** such as lights on
   models sold without them, or macros, colors and effects they lack. The keys
   Home and End can be set on the K68, K980, SZ75 and Womier M98.
