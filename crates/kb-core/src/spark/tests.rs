@@ -1566,6 +1566,9 @@ fn a_backup_goes_back_whole_and_writes_only_what_differs() {
 
     // Another profile or system: nothing at all.
     kb.set_light(&s, 0, &with(old, |b| b.brightness = 10)).unwrap();
+    assert!(kb.restore_light(&s, 0).unwrap() && !kb.restore_light(&s, 0).unwrap());
+    assert!(!kb.restore_light(&s, 2).unwrap(), "it has no such area");
+    kb.set_light(&s, 0, &with(old, |b| b.brightness = 10)).unwrap();
     let before = writes(&sim).len();
     sim.state().system = 1;
     assert!(matches!(kb.restore(&s), Err(SparkError::OtherSystem)));

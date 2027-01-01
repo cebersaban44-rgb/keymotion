@@ -3346,7 +3346,14 @@ impl Actor {
         // Nothing of the pages, a profile or an agent goes between two steps
         // of the guide's, whatever worked before.
         if self.facts().is_some_and(|f| !f.results_carry) && self.guide_holds() {
-            return Some(if self.guide_stopped() { WriteBlock::GuideStopped } else { WriteBlock::Guide });
+            // One locked for good isn't helped by pulling the cable.
+            let for_good =
+                self.read_only().filter(|r| matches!(r, ReadOnly::MagneticChanged(_) | ReadOnly::NotesDamaged));
+            return Some(match for_good {
+                Some(r) => r.into(),
+                None if self.guide_stopped() => WriteBlock::GuideStopped,
+                None => WriteBlock::Guide,
+            });
         }
         let step = self.write_step.or(match kind {
             WriteKind::Clock => Some(UnlockStep::Clock),
@@ -7802,7 +7809,7 @@ mod tests {
         #[test]
         fn a_keyboard_of_a_known_family_is_asked_only_with_its_details() {
             for (name, id, tells) in
-                [("shinetek-other", "1A2C:A036:usb", true), ("sparklink-ak820v2", "1CA6:090E:usb", true)]
+                [("shinetek-other", "1A2C:A036:usb", true), ("sparklink-other", "1CA6:5405:usb", true)]
             {
                 let dir = TempDir::new("actor-kind");
                 let (mut a, _) = actor_on(name, &dir.0, "", |_| {});

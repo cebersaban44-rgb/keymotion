@@ -9,7 +9,9 @@
 import familyFacts from "../bindings/family-facts.json" with { type: "json" };
 import type { Feature } from "../bindings/Feature";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
+import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardProtocol } from "../bindings/KeyboardProtocol";
+import type { OwnEffect } from "../bindings/OwnEffect";
 import type { RectGeo } from "../bindings/RectGeo";
 import type { SettingsOffer } from "../bindings/SettingsOffer";
 
@@ -42,6 +44,9 @@ export interface MockBoard {
   features: Feature[];
   /** Its own settings, as the backend offers them (dto.rs `SettingsOffer`). */
   settings?: SettingsOffer;
+  /** How many effects of its own it tells, where they are none of the app's
+   *  (`KeyboardFacts.ownEffects`). */
+  ownEffects?: number;
   geometry: GeometryInfo;
 }
 
@@ -259,7 +264,75 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       features: id === "ajazz-ak820" ? ["lighting"] : ["lighting", "per-key-rgb", "keymap", "battery"],
     },
   ]),
+  // SparkLink's (USB vendor 1CA6): magnetic, no screen, and they tell their
+  // drawing and their effects once they are open.
+  ...(
+    [
+      ["ajazz-ak820-v2", "AJAZZ AK820 V2", "AJAZZ AK820 V2", "090E", "75"],
+      ["ajazz-ak980-max", "AJAZZ AK980 MAX", "AJAZZ Keyboard", "5405", "98"],
+    ] as const
+  ).map(([id, name, product, pid, layout]) => [
+    id,
+    {
+      name,
+      product,
+      pid,
+      firmware: "1.00",
+      vendor: "AJAZZ",
+      layout,
+      maxFrames: 0,
+      protocol: "sparklink",
+      hasKnob: false,
+      magnetic: true,
+      byChoice: false,
+      oneColor: false,
+      topLevel: 5,
+      noEffects: [],
+      moreEffects: [],
+      screen: null,
+      features: ["lighting", "per-key-rgb", "keymap", "macros"],
+      ownEffects: 20,
+    },
+  ]),
 ] as [string, Omit<MockBoard, "id" | "geometry">][]);
+
+/** What each family's record ids end with (crates/kb-devices/src/facts.rs). */
+const RECORD_SUFFIX: Record<KeyboardProtocol, string> = {
+  "sonix-ff13": "",
+  "ajazz-aa": ".aa",
+  "shinetek-ff02": ".st",
+  "shinetek-ff01": ".st1",
+  sparklink: ".spark",
+};
+
+/** What differs for a keyboard whose effects are its own (pages.rs
+ *  `own_effects`, driver.rs `family::limits`), once it has told them. */
+function told(b: MockBoard, kb: KeyboardInfo): Partial<KeyboardInfo> {
+  if (!b.ownEffects) return {};
+  const { limits } = kb;
+  const none: OwnEffect = { mode: 0, name: null, speed: false, direction: false, colors: "none" };
+  const numbered = Array.from({ length: b.ownEffects }, (_, n): OwnEffect => ({ mode: 64 + n, name: null, speed: true, direction: true, colors: "any" }));
+  const ownEffects = [none, ...numbered];
+  const keyActions = {
+    ...limits.keyActions, disabled: true, holdMacro: true, holdMacroBroken: false,
+    doubleClick: false, toggleMacro: false, mouseInMacros: false, highFKeys: false,
+    media: [0x6f, 0x70, 0xb5, 0xb6, 0xb7, 0xcd, 0xe2, 0xe9, 0xea, 0x183, 0x18a, 0x192, 0x194, 0x223],
+  };
+  const level = { min: 0, max: 5 };
+  return {
+    protocol: b.protocol,
+    facts: familyFacts[b.protocol],
+    ownEffects,
+    effects: ownEffects.map((e) => e.mode),
+    limits: { ...limits, brightness: level, speed: level, macroBudget: "steps", keyActions },
+    batteryOverUsb: false,
+    // Its Fn layer is never changed.
+    aaStatus: kb.aaStatus && { ...kb.aaStatus, fnLayerClosed: true, belowTop: false },
+  };
+}
+
+/** Another keyboard's drawing for one that tells its own. */
+const standIn = (g: GeometryInfo): GeometryInfo => ({ ...g, screen: null });
 
 /** The measured drawing of a keyboard with a model file. */
 async function fileDrawing(id: string): Promise<GeometryInfo | null> {
@@ -272,6 +345,10 @@ async function fileDrawing(id: string): Promise<GeometryInfo | null> {
       return (await import("../bindings/geometry-ajazz-ak820-max.json")).default;
     case "ajazz-ak820-pro":
       return (await import("../bindings/geometry-ajazz-ak820-pro.json")).default;
+    case "ajazz-ak820-v2":
+      return standIn((await import("../bindings/geometry-ajazz-ak820-pro.json")).default);
+    case "ajazz-ak980-max":
+      return standIn((await import("../bindings/geometry-ajazz-ak980-pro.json")).default);
     case "aula-ea75-max":
       return (await import("../bindings/geometry-aula-ea75-max.json")).default;
     case "aula-f108-pro":
@@ -283,9 +360,21 @@ async function fileDrawing(id: string): Promise<GeometryInfo | null> {
   }
 }
 
+/** A keyboard with what follows from its family. */
+export interface LoadedBoard extends MockBoard {
+  recordId: string;
+  /** What it says of itself, on top of everything else. */
+  told: (kb: KeyboardInfo) => Partial<KeyboardInfo>;
+}
+
 /** The keyboard the address asks for. An id nobody knows is an error: a
  *  picture of another keyboard would be taken for it. */
-export async function loadBoard(id: string): Promise<MockBoard> {
+export async function loadBoard(id: string): Promise<LoadedBoard> {
+  const b = await readBoard(id);
+  return { ...b, recordId: b.id + RECORD_SUFFIX[b.protocol], told: (kb) => told(b, kb) };
+}
+
+async function readBoard(id: string): Promise<MockBoard> {
   const file = MODEL_FILES[id];
   const drawn = await fileDrawing(id);
   if (file && drawn) return { id, ...file, geometry: drawn };

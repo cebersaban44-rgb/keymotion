@@ -112,8 +112,8 @@ function guide(h, kind, quiet = false) {
 function standIn(h) {
   const plug = (what) => h.page(`window.__ksMockPlug(${JSON.stringify(what)}); return true;`);
   return {
-    sent: () => h.page(`return [...(window.__ksMockGuide?.sent ?? [])];`),
-    changed: () => h.page(`return [...(window.__ksMockGuide?.changed ?? [])];`),
+    sent: () => h.page(`return [...window.__ksMockGuide.sent];`),
+    changed: () => h.page(`return [...window.__ksMockGuide.changed];`),
     fault: (f) => h.page(`window.__ksMockGuide.fault = ${JSON.stringify(f)}; return true;`),
     out: () => plug("none"),
     in: () => plug(null),
@@ -146,7 +146,7 @@ async function load(h, kind, at, query = "") {
   };
   await h.page(`localStorage.removeItem("ks.kindGuide.v1"); ${book ? `localStorage.setItem("ks.kindGuide.v1", ${JSON.stringify(JSON.stringify(book))});` : ""}
     window.__before = true; location.replace(${JSON.stringify(`/?mock=kind&kind=${kind}${query}`)}); return true;`);
-  await h.until(`!window.__before && !!document.querySelector('[data-nav="connection"]')`, `the page for ${kind}`, 90000);
+  await h.until(`!window.__before && !!document.querySelector('[data-nav="connection"]') && !!window.__ksMockGuide`, `the page for ${kind}, and the stand-in behind it`, 90000);
 }
 
 /** Open the guide from the Connection page. */

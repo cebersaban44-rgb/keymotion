@@ -246,10 +246,8 @@ pub enum StopReason {
     WriteFailed,
     /// Another profile was chosen on the keyboard, or another program wrote
     /// to it, in the middle of a step.
-    #[allow(dead_code)] // SparkLink's driver says it.
     SettingsChanged,
     /// A key's magnetic settings are not what they were.
-    #[allow(dead_code)] // SparkLink's driver says it.
     MagneticChanged,
 }
 

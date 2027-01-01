@@ -32,6 +32,8 @@ const MODEL_SOURCES: &[(&str, &str)] = &[
     ("ajazz-ak820", include_str!("../models/ajazz-ak820.toml")),
     ("ajazz-ak820-max", include_str!("../models/ajazz-ak820-max.toml")),
     ("ajazz-ak820-pro", include_str!("../models/ajazz-ak820-pro.toml")),
+    ("ajazz-ak820-v2", include_str!("../models/ajazz-ak820-v2.toml")),
+    ("ajazz-ak980-max", include_str!("../models/ajazz-ak980-max.toml")),
     ("ajazz-ak980-pro", include_str!("../models/ajazz-ak980-pro.toml")),
     ("ajazz-ak980-v2-pro", include_str!("../models/ajazz-ak980-v2-pro.toml")),
     ("aula-ea75-max", include_str!("../models/aula-ea75-max.toml")),
@@ -319,7 +321,7 @@ pub struct Model {
     /// and what it does on the way (DKS, MT...) are not Keymotion's to
     /// change: the first has tables of its own, the second stays in the key
     /// table as it was read (kb-protocol `keymap::ADVANCED`).
-    #[serde(skip)]
+    #[serde(default)]
     pub magnetic: bool,
 }
 

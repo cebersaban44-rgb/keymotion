@@ -311,6 +311,15 @@ impl Spark {
         first.map(|()| true)
     }
 
+    /// Put the light of one area back, whatever its values. Returns whether
+    /// anything had to be written. **Writes the keyboard's memory.**
+    pub fn restore_light(&mut self, backup: &SparkSnapshot, area: u8) -> Result<bool> {
+        let tie = self.tied(backup)?;
+        let was = backup.areas.iter().find(|a| a.index == area).and_then(|a| Some((a.effect()?, a.palette()?)));
+        let Some((effect, palette)) = was else { return Ok(false) };
+        self.change_light(tie, area, &Light { effect, palette }, true)
+    }
+
     /// Put the lights of a backup back, in every area. Painted keys are left
     /// as they are. Returns the areas written; each one is tried, and the
     /// first error is the result. **Writes the keyboard's memory.**
@@ -438,6 +447,26 @@ impl Spark {
         } else {
             self.locked = true;
             Err(SparkError::MagneticChanged(differ))
+        }
+    }
+
+    /// Compare the magnetic settings with a backup's, of this keyboard and the
+    /// profile that is on. `here`: it was taken on this connection, so that a
+    /// difference no other program made locks the keyboard; else nobody can
+    /// tell who made it ([`SparkError::MagneticUnclear`]).
+    pub fn compare_with(&mut self, backup: &SparkSnapshot, here: bool) -> Result<()> {
+        self.belongs(backup)?;
+        let (device, own) = (backup.device.clone(), backup.own.clone());
+        let proof = Proof { device, keys: backup.real_keys(), profile: backup.profile, own };
+        // Another program's changes count from the opening on.
+        let differ = self.differs(&proof, 0)?;
+        if differ.is_empty() {
+            Ok(())
+        } else if here {
+            self.locked = true;
+            Err(SparkError::MagneticChanged(differ))
+        } else {
+            Err(SparkError::MagneticUnclear(differ))
         }
     }
 
