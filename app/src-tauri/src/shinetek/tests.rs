@@ -1240,31 +1240,36 @@ fn the_guides_macro_goes_onto_page_down_and_off_again() {
     for make in [Sim::ak820_max, Sim::ak108_v2] {
         let (sim, dir) = (make(), TempDir::new("st-macro"));
         let mut d = known(&sim, &dir);
-        assert!(matches!(d.macro_back(), Err(Error::NotNow)), "there is none");
+        let none = Held::default();
+        assert!(matches!(d.macro_back(&none), Err(Error::NotNow)), "there is none");
+        assert!(!d.macro_unseen() && matches!(d.macro_gone(), Err(Error::NotNow)));
         d.put_macro(&Held::default()).unwrap();
         let (times, steps) = sim.state().macros.get(&PAGE_DOWN).cloned().unwrap();
         let word: String = steps.iter().filter(|s| s.down).map(|s| char::from(b'a' + s.key - 4)).collect();
         assert_eq!((times, word.as_str(), steps.len()), (1, "keymotion", 18));
         assert_eq!(d.left(), [UnlockStep::Keymap], "its way back is a key's");
         assert_eq!(d.changed(), [UnlockStep::Macros], "and the page names the macro");
-        assert!(matches!(d.key_anew(), Err(Error::NotNow)), "the plain way first");
-        d.macro_back().unwrap();
-        d.macro_back().unwrap();
+        assert!(matches!(d.key_anew(&none), Err(Error::NotNow)), "the plain way first");
+        assert!(d.macro_back(&none).unwrap(), "as a save takes one off");
+        assert!(!d.macro_back(&none).unwrap(), "a save sends it once");
+        assert!(d.macro_unseen(), "until its owner says so");
         assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
         // It still plays: another key, and then its own. The next save writes
         // that key again, though nothing of the page's changed it.
         let keys = sim.state().sent(cmd::KEY);
-        d.key_anew().unwrap();
+        d.key_anew(&none).unwrap();
         let sent: Vec<u8> = sim.state().packets.iter().filter(|p| p[5] == cmd::KEY).skip(keys).map(|p| p[8]).collect();
         assert_eq!(sent, [PAUSE, PAGE_DOWN]);
         assert!(untouched(&sim) && d.left().is_empty());
         // The plain way failed: doing it again makes no success of it, a new
         // macro that goes off that way does.
-        let sent = sim.state().packets.len();
-        assert!(matches!(d.macro_back(), Err(Error::NotNow)) && sim.state().packets.len() == sent);
-        d.put_macro(&Held::default()).unwrap();
-        d.macro_back().unwrap();
-        d.key_anew().unwrap();
+        assert!(!d.macro_back(&none).unwrap());
+        d.put_macro(&none).unwrap();
+        assert!(d.macro_gone().is_err(), "it is on the key");
+        assert!(d.macro_back(&none).unwrap());
+        d.key_anew(&none).unwrap();
+        d.macro_gone().unwrap();
+        assert!(!d.macro_unseen());
         let keys = sim.state().sent(cmd::KEY);
         d.apply_keymap(Layer::Base, &LayerMap::new(), &mut Held::default()).unwrap();
         assert_eq!(sim.state().sent(cmd::KEY), keys + 1);
@@ -1272,9 +1277,9 @@ fn the_guides_macro_goes_onto_page_down_and_off_again() {
         assert_eq!(sim.state().sent(cmd::KEY), keys + 1);
         // A key of the key step is no macro.
         d.change_key(&Held::default()).unwrap();
-        assert!(matches!(d.macro_back(), Err(Error::NotNow)));
+        assert!(matches!(d.macro_back(&none), Err(Error::NotNow)));
         d.key_back().unwrap();
-        assert!(matches!(d.macro_back(), Err(Error::NotNow)) && matches!(d.key_anew(), Err(Error::NotNow)));
+        assert!(matches!(d.macro_back(&none), Err(Error::NotNow)) && matches!(d.key_anew(&none), Err(Error::NotNow)));
 
         // The app went down with it on the key.
         let led = d.led_of(PAGE_DOWN).unwrap();
@@ -1288,6 +1293,48 @@ fn the_guides_macro_goes_onto_page_down_and_off_again() {
     let (sim, dir) = (Sim::ak820(), TempDir::new("st-macro-none"));
     assert!(connect(&sim, &dir).put_macro(&Held::default()).is_err());
     assert!(sim.state().packets.is_empty());
+}
+
+/// The step is left before its owner saw Page Down back: that stays known over
+/// the next connection, which can take the macro off again, and every save of
+/// keys writes Page Down until they say that it is gone.
+#[test]
+fn a_macro_nobody_saw_gone_is_remembered() {
+    for make in [Sim::ak820_max, Sim::ak108_v2] {
+        let (sim, dir) = (make(), TempDir::new("st-macro-unseen"));
+        let none = Held::default();
+        let mut d = known(&sim, &dir);
+        d.put_macro(&none).unwrap();
+        d.undo().unwrap();
+        assert!(sim.state().macros.is_empty() && d.left().is_empty() && d.macro_unseen());
+        drop(d);
+        let mut d = connect(&sim, &dir);
+        assert!(d.macro_unseen() && d.left().is_empty());
+        for _ in 0..2 {
+            let keys = sim.state().sent(cmd::KEY);
+            d.apply_keymap(Layer::Base, &LayerMap::new(), &mut Held::default()).unwrap();
+            assert_eq!(sim.state().sent(cmd::KEY), keys + 1, "written again each time");
+        }
+        // It goes back to what the record says now.
+        let led = d.led_of(PAGE_DOWN).unwrap();
+        let home = keys_held([(led, KeyAction::key(0x4A))]);
+        assert!(!d.macro_back(&home).unwrap(), "not the first that went out");
+        assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&0x4A));
+        d.key_anew(&home).unwrap();
+        assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&0x4A));
+        d.macro_gone().unwrap();
+        assert!(matches!(d.macro_back(&none), Err(Error::NotNow)) && matches!(d.macro_gone(), Err(Error::NotNow)));
+        drop(d);
+        assert!(!connect(&sim, &dir).macro_unseen());
+    }
+    // A reset takes every macro off.
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-macro-reset"));
+    let mut d = known(&sim, &dir);
+    d.put_macro(&Held::default()).unwrap();
+    d.undo().unwrap();
+    sim.state().press_reset_keys();
+    let _ = d.hear();
+    assert!(!d.macro_unseen());
 }
 
 /// The light is heard from the keyboard itself, without a single packet.
@@ -1344,12 +1391,12 @@ const STEPS: [Step; 10] = [
     ("macro", |d| d.put_macro(&Held::default())),
     ("macro back", |d| {
         d.put_macro(&Held::default())?;
-        d.macro_back()
+        d.macro_back(&Held::default()).map(drop)
     }),
     ("key anew", |d| {
         d.put_macro(&Held::default())?;
-        d.macro_back()?;
-        d.key_anew()
+        d.macro_back(&Held::default())?;
+        d.key_anew(&Held::default())
     }),
 ];
 
