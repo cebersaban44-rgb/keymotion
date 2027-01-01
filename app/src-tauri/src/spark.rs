@@ -179,10 +179,6 @@ impl SparkDriver {
         }
     }
 
-    pub fn record_id(&self) -> &str {
-        &self.target.record_id
-    }
-
     pub fn usb(&self) -> UsbIdentity {
         self.target.usb
     }
