@@ -98,8 +98,9 @@ pub struct Facts {
     /// A light of a few seconds (an alert, a reminder, an agent's signal)
     /// may open a live stream of its own. Not where a stream ends with a
     /// write the keyboard may keep in its memory: there only lights that stay
-    /// open one (a preview, music, the gauges, a game, the focus timer, a
-    /// profile's), and the brief ones show on top while one runs.
+    /// open one (a preview, music, the gauges, a game, the focus timer), and
+    /// the brief ones show on top while one runs. So does a per-app
+    /// profile's, which comes and goes with the window in front.
     pub brief_lights: bool,
     /// The colours its keys show now can be read from it.
     pub colors_read_back: bool,

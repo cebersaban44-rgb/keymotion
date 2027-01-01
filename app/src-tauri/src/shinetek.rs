@@ -9,11 +9,20 @@
 //!   the keyboard's own keys (the AK820 MAX says so), or the one they picked
 //!   in the guide. Without one no live light starts.
 //! * **Painted keys** are gone from view once an effect shows, so after a
-//!   live stream they are painted again.
+//!   live stream they are painted again, and so are those of a save that was
+//!   cut off.
 //! * **What the guide changed** is noted down before it goes out and put
 //!   back by the next connection ([`StDriver::tidy`]), if nothing did before.
+//!   Nothing of that goes out by itself: [`StDriver::next_due`] says that
+//!   there is something, and the actor decides when (device.rs
+//!   `may_put_back`).
 //! * **Keys** are written one by one, only those that change. None can be
 //!   read: one whose write may not have arrived is written again next time.
+//!
+//! These notes are about one model with one firmware version
+//! ([`notes_id`]): nothing else tells two of these keyboards apart. Two that
+//! are alike in both share them, as they share the app's record of their
+//! keys.
 //!
 //! The effects have numbers of their own in the app ([`effects_from`]), so
 //! that a profile made on another keyboard never starts one of them, nor
@@ -21,13 +30,13 @@
 
 use crate::driver::{Error, Result};
 use crate::dto::{parse_hex, DeviceReport, EffectRequest, ReportedScreen};
-use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps};
+use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps, Unread};
 use crate::settings;
 use kb_core::keymap::LayerMap;
 use kb_core::shinetek::{Board, CodecError, Dialect, Journal, Keyboard, LeftOpen, Light, Link, Shown, StError};
 use kb_devices::Protocol;
 use kb_protocol::shinetek::light::{MAX_STEP, PALETTE, RAINBOW};
-use kb_protocol::shinetek::{keys, FN_KEY};
+use kb_protocol::shinetek::{keys, paint, FN_KEY};
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
 use kb_protocol::sonix::{scale_to_level, EffectSettings, Rgb, MAX_LEVEL};
 use serde::{Deserialize, Serialize};
@@ -72,11 +81,14 @@ const ESC: u8 = 0x29;
 const PAGE_DOWN: u8 = 0x4E;
 const PAUSE: u8 = 0x48;
 
-/// The steady light: effect 7 on the boards with colours, 1 on the AK820.
-const fn steady_effect(board: Board) -> u8 {
-    match board.dialect() {
-        Dialect::Ff02 => 7,
-        Dialect::Ff01 => 1,
+/// The guide's steady light after the effect `old`: 7 on the boards with
+/// colours, which then tell the two apart, and 1 on the AK820. It has none,
+/// so after a 1 another effect takes its place.
+const fn steady_effect(board: Board, old: u8) -> u8 {
+    match (board.dialect(), old) {
+        (Dialect::Ff02, _) => 7,
+        (Dialect::Ff01, 1) => 3,
+        (Dialect::Ff01, _) => 1,
     }
 }
 /// Colour numbers of the guide's steady light.
@@ -127,7 +139,10 @@ struct Notes {
     light: Option<NotedLight>,
     /// Colours painted over it, as sent.
     painted: Option<Vec<(u8, Rgb)>>,
-    /// The guide shows something else now: [`Self::light`] has to come back.
+    /// Colours on their way to the keyboard, until all of them are there.
+    painting: Option<Vec<(u8, Rgb)>>,
+    /// Something else shows now, of the guide's or of a live stream's:
+    /// [`Self::light`] has to come back, with [`Self::painted`] over it.
     trying_light: bool,
     tried_key: Option<TriedKey>,
     /// Keys (by their codes) whose last write may not have arrived.
@@ -140,22 +155,32 @@ impl Notes {
     }
 }
 
+/// The name the notes about a keyboard go by: its record id and its
+/// firmware version, so that one never gets the light of another that says
+/// it is a different one.
+pub fn notes_id(record_id: &str, firmware: Option<u16>) -> String {
+    match firmware {
+        Some(version) => format!("{record_id}@{version:04x}"),
+        None => record_id.to_string(),
+    }
+}
+
 /// The notes' file and the journal of `kb_core::shinetek` for one keyboard.
-fn files(record_id: &str) -> (String, String) {
-    (format!("{record_id}.json"), format!("{record_id}.open.json"))
+fn files(notes_id: &str) -> (String, String) {
+    (format!("{notes_id}.json"), format!("{notes_id}.open.json"))
 }
 
 /// Whether an earlier connection left something behind on this keyboard: it
 /// is opened for that, and for nothing else.
-pub fn left_behind(data_dir: &Path, record_id: &str) -> bool {
+pub fn left_behind(data_dir: &Path, notes_id: &str) -> bool {
     let dir = data_dir.join(FOLDER);
-    let (notes, journal) = files(record_id);
+    let (notes, journal) = files(notes_id);
     dir.join(journal).exists() || settings::load::<Notes>(&dir, &notes, VERSION).is_some_and(|n| n.has_to_be_put_back())
 }
 
 /// Where [`StDriver::new`]'s keyboard notes down what is open.
-pub fn journal(data_dir: Option<&Path>, record_id: &str) -> Journal {
-    data_dir.map_or_else(Journal::none, |d| Journal::at(d.join(FOLDER).join(files(record_id).1)))
+pub fn journal(data_dir: Option<&Path>, notes_id: &str) -> Journal {
+    data_dir.map_or_else(Journal::none, |d| Journal::at(d.join(FOLDER).join(files(notes_id).1)))
 }
 
 /// The light `s` asks for, on `board`. The app's 0 is the lowest level, as
@@ -260,11 +285,16 @@ pub struct StDriver {
 
 impl StDriver {
     /// Nothing is sent here; what an earlier connection left behind is put
-    /// back with the first thing that is ([`Self::tidy`]), or when the actor
-    /// comes to it ([`Self::next_due`]).
-    pub fn new(kb: Keyboard, protocol: Protocol, record_id: &str, data_dir: Option<&Path>) -> Self {
-        let file = data_dir.map(|d| (d.join(FOLDER), files(record_id).0));
-        let notes: Notes = file.as_ref().and_then(|(dir, file)| settings::load(dir, file, VERSION)).unwrap_or_default();
+    /// back when the actor comes to it ([`Self::next_due`]), or before the
+    /// first step of the guide's.
+    pub fn new(kb: Keyboard, protocol: Protocol, notes_id: &str, data_dir: Option<&Path>) -> Self {
+        let file = data_dir.map(|d| (d.join(FOLDER), files(notes_id).0));
+        let mut notes: Notes =
+            file.as_ref().and_then(|(dir, file)| settings::load(dir, file, VERSION)).unwrap_or_default();
+        if kb.left_open() != Some(LeftOpen::Painting) {
+            // Not one packet of them went out.
+            notes.painting = None;
+        }
         Self {
             from_before: kb.left_open().is_some() || notes.has_to_be_put_back(),
             kb,
@@ -289,20 +319,31 @@ impl StDriver {
         let mut notes = self.notes.clone();
         change(&mut notes);
         if notes != self.notes {
-            if let Some((dir, file)) = &self.file {
-                settings::save(dir, file, VERSION, &notes)
-                    .map_err(|e| StError::NoJournal(format!("notes not saved: {e}")))?;
-            }
+            self.save(&notes)?;
             self.notes = notes;
         }
         Ok(())
     }
 
-    /// [`Self::note`] about what has happened already.
+    /// [`Self::note`] about what has happened already, and is so whether or
+    /// not it can be written down.
     fn note_done(&mut self, change: impl FnOnce(&mut Notes)) {
-        if let Err(e) = self.note(change) {
-            tracing::warn!("{e}");
+        let mut notes = self.notes.clone();
+        change(&mut notes);
+        if notes != self.notes {
+            if let Err(e) = self.save(&notes) {
+                tracing::warn!("{e}");
+            }
+            self.notes = notes;
         }
+    }
+
+    fn save(&self, notes: &Notes) -> Result<()> {
+        if let Some((dir, file)) = &self.file {
+            settings::save(dir, file, VERSION, notes)
+                .map_err(|e| StError::NoJournal(format!("notes not saved: {e}")))?;
+        }
+        Ok(())
     }
 
     /// Take in what came back from `kb`, and what the keyboard said besides.
@@ -316,15 +357,22 @@ impl StDriver {
         }
         let shown = self.kb.shown();
         if shown != self.ours {
-            self.ours = shown;
-            let painted = self.notes.painted.is_some();
+            let before = std::mem::replace(&mut self.ours, shown);
+            let (trying, painted) = (self.notes.trying_light, self.notes.painted.is_some());
+            let set = match before {
+                Some(Shown::Effect(light)) => Some(light.effect),
+                Some(Shown::Painted | Shown::Live | Shown::Unknown(_)) | None => None,
+            };
             match shown {
+                // What is only tried now, said back in the keyboard's words.
+                Some(Shown::Effect(light)) if trying && set == Some(light.effect) => {}
                 Some(Shown::Effect(light)) => self.chosen(Some(NotedLight::new(light, true))),
                 // A light nobody here could set again, its own painted keys
-                // included when they aren't ours.
-                Some(Shown::Unknown(_)) => self.chosen(None),
-                Some(Shown::Painted) if !painted => self.chosen(None),
-                Some(Shown::Painted | Shown::Live) | None => {}
+                // included when they aren't ours. It may be what is tried
+                // now: the one to go back to is never forgotten over that.
+                Some(Shown::Unknown(_)) if !trying => self.chosen(None),
+                Some(Shown::Painted) if !trying && !painted => self.chosen(None),
+                Some(Shown::Unknown(_) | Shown::Painted | Shown::Live) | None => {}
             }
         }
         Ok(r?)
@@ -335,6 +383,7 @@ impl StDriver {
         self.note_done(|n| {
             n.light = light;
             n.painted = None;
+            n.painting = None;
             n.trying_light = false;
         });
     }
@@ -364,8 +413,9 @@ impl StDriver {
     /// The light from before, with the painted keys over it where there were
     /// any.
     fn bring_back(&mut self) -> Result<()> {
-        if let Some(light) = self.notes.light {
-            self.set(light.light())?;
+        // It may show already: the live mode ends with it.
+        if let Some(light) = self.notes.light.map(NotedLight::light).filter(|l| self.ours != Some(Shown::Effect(*l))) {
+            self.set(light)?;
         }
         if let Some(painted) = self.notes.painted.clone() {
             self.paint(&painted)?;
@@ -379,23 +429,31 @@ impl StDriver {
         !self.kb.is_live() && (self.kb.left_open().is_some() || self.notes.has_to_be_put_back())
     }
 
-    /// Put back what an earlier connection, or the guide, left behind.
+    /// Close what an earlier connection left open: any effect does.
+    fn close_left(&mut self) -> Result<()> {
+        let Some(open) = self.kb.left_open() else { return Ok(()) };
+        let light = match open {
+            // The light the live mode was opened with is the surer one.
+            LeftOpen::Live(light) => light,
+            LeftOpen::Painting => {
+                // Half a table of colours: a save's are painted again, the
+                // guide's are over.
+                self.note(|n| {
+                    n.painted = n.painting.take().or(n.painted.take());
+                    n.trying_light = true;
+                })?;
+                self.notes.light.map_or(Light::FACTORY, NotedLight::light)
+            }
+        };
+        self.set(light)?;
+        tracing::info!(?open, "a light left open by an earlier connection is closed");
+        Ok(())
+    }
+
+    /// Put back what an earlier connection, the guide or a live stream left
+    /// behind.
     fn tidy(&mut self) -> Result<()> {
-        if let Some(open) = self.kb.left_open() {
-            match open {
-                // The light the live mode was opened with is the surer one.
-                LeftOpen::Live(light) => self.set(light)?,
-                // Half a table of colours: it can't be told which half.
-                LeftOpen::Painting => {
-                    self.note_done(|n| n.painted = None);
-                    self.set(self.notes.light.map_or(Light::FACTORY, NotedLight::light))?;
-                }
-            }
-            tracing::info!(?open, "a light left open by an earlier connection is closed");
-            if self.notes.painted.is_some() {
-                self.note_done(|n| n.trying_light = true);
-            }
-        }
+        self.close_left()?;
         if self.notes.trying_light {
             self.bring_back()?;
         }
@@ -424,11 +482,8 @@ impl StDriver {
         let light = light_of(self.kb.board(), s)?;
         self.set(light)?;
         self.no_live_before = None;
+        // A key that is still to be put back has its own turn.
         self.chosen(Some(NotedLight::new(light, true)));
-        // The light is there; a key still to be put back has its own turn.
-        if let Err(e) = self.tidy() {
-            tracing::warn!("not put back yet: {e}");
-        }
         Ok(())
     }
 
@@ -438,19 +493,39 @@ impl StDriver {
         let level = brightness.clamp(1, MAX_LEVEL);
         let colors: Vec<(u8, Rgb)> =
             colors.into_iter().map(|(led, c)| (led, c.map(|v| scale_to_level(v, level)))).collect();
+        // All of it is looked at before anything goes out or is forgotten.
+        paint::store(self.kb.board(), &colors).map_err(StError::from)?;
         self.close_live()?;
-        self.tidy()?;
-        // The old ones are lost with the first packet.
-        self.note(|n| n.painted = None)?;
-        self.paint(&colors)?;
-        self.note_done(|n| n.painted = Some(colors));
+        self.close_left()?;
+        // The old ones are lost with the first packet: cut off, these are
+        // painted again by the next connection.
+        self.note(|n| n.painting = Some(colors.clone()))?;
+        let painted = self.paint(&colors);
+        if matches!(&painted, Err(e) if !e.is_transport()) {
+            // Not one packet of them went out.
+            self.note_done(|n| n.painting = None);
+        }
+        painted?;
+        self.note_done(|n| {
+            n.painted = n.painting.take();
+            n.trying_light = false;
+        });
         Ok(())
     }
 
     /// Make the base layer what `map` says. `held` is what the app's record
     /// says it holds; only keys that differ are written, and `held` follows
-    /// key by key, also when it ends in an error.
+    /// key by key, also when it ends in an error. A reset to the factory
+    /// state in between empties it.
     pub fn apply_keymap(&mut self, layer: Layer, map: &LayerMap, held: &mut LayerMap) -> Result<()> {
+        let written = self.write_keys(layer, map, held);
+        if self.was_reset {
+            held.clear();
+        }
+        written
+    }
+
+    fn write_keys(&mut self, layer: Layer, map: &LayerMap, held: &mut LayerMap) -> Result<()> {
         if layer != Layer::Base {
             return if map.is_empty() { Ok(()) } else { Err(Error::Refused(BASE_ONLY.into())) };
         }
@@ -503,7 +578,10 @@ impl StDriver {
         if board.dialect() != Dialect::Ff02 {
             return Err(Error::Waits(NO_LIVE));
         }
-        if self.yields || self.no_live_before.is_some_and(|t| Instant::now() < t) {
+        // What an earlier connection left behind comes first, when the actor
+        // lets it ([`Self::next_due`]).
+        let left = self.from_before && self.untidy();
+        if left || self.yields || self.no_live_before.is_some_and(|t| Instant::now() < t) {
             return Err(Error::Waits(LIVE_RESTS));
         }
         let shown = self.show_frame(&mut frame);
@@ -518,7 +596,6 @@ impl StDriver {
     fn show_frame(&mut self, frame: &mut Vec<(u8, Rgb)>) -> Result<()> {
         let board = self.kb.board();
         if !self.kb.is_live() {
-            self.tidy()?;
             let back = self.notes.light.ok_or_else(|| Error::Refused(NO_LIGHT_YET.into()))?;
             // The way out of the live mode is the effect alone, however it
             // ends: the painted keys over it have to be noted down first.
@@ -542,15 +619,15 @@ impl StDriver {
         }
     }
 
-    /// The live mode ends: the light from before, painted keys included.
+    /// The live mode ends, with the light from before. Keys painted over
+    /// that are still to be put back then ([`Self::next_due`]).
     pub fn close_live(&mut self) -> Result<()> {
         if !self.kb.is_live() {
             return Ok(());
         }
         let r = self.kb.close_live();
         self.check_ours(r)?;
-        if let Some(painted) = self.notes.painted.clone() {
-            self.paint(&painted)?;
+        if self.notes.painted.is_none() {
             self.note_done(|n| n.trying_light = false);
         }
         Ok(())
@@ -612,6 +689,19 @@ impl StDriver {
         Ok(())
     }
 
+    /// What can be changed on it and not read from it. Painted colours and
+    /// keys are only sent to the boards that take them.
+    fn unread(&self) -> Vec<Unread> {
+        let mut unread = Vec::new();
+        if !self.tells_its_light() {
+            unread.push(Unread::Light);
+        }
+        if self.kb.board().dialect() == Dialect::Ff02 {
+            unread.extend([Unread::Colors, Unread::Keys]);
+        }
+        unread
+    }
+
     fn led_of(&self, key: u8) -> Result<u8> {
         let led = self.kb.board().leds().find(|&(_, k)| k == key).map(|(led, _)| led);
         led.ok_or_else(|| StError::Invalid(CodecError::Key(key)).into())
@@ -636,12 +726,22 @@ impl Steps for StDriver {
         };
         let firmware = firmware.map(kb_devices::firmware_text);
         let tells_light = self.tells_its_light().then_some(true);
-        Ok(GuideAnswer { firmware, battery, tells_light, light: self.light(), ..GuideAnswer::done() })
+        Ok(GuideAnswer {
+            firmware,
+            battery,
+            tells_light,
+            light: self.light(),
+            unread: Some(self.unread()),
+            ..GuideAnswer::done()
+        })
     }
 
     fn light(&self) -> Option<GuideLight> {
         let l = self.notes.light?;
-        Some(GuideLight { effect: request_of(self.kb.board(), l.light()), exact: l.exact, change: LightChange::Same })
+        // Where the keyboard doesn't say, another one may have been chosen on
+        // it since this was set from here.
+        let exact = l.exact && self.tells_its_light();
+        Some(GuideLight { effect: request_of(self.kb.board(), l.light()), exact, change: LightChange::Same })
     }
 
     fn tells_its_light(&self) -> bool {
@@ -649,6 +749,10 @@ impl Steps for StDriver {
     }
 
     fn listen(&mut self, time: Duration) -> Result<Option<GuideLight>> {
+        if self.notes.trying_light {
+            // It would say the guide's light, or one made of it.
+            return Err(Error::NotNow);
+        }
         let r = self.kb.listen(time);
         Ok(match self.check(r)? {
             Some(Shown::Effect(_)) => self.light(),
@@ -675,7 +779,11 @@ impl Steps for StDriver {
             direction: light.direction,
         };
         let picked = NotedLight::new(light_of(self.kb.board(), &settings)?, false);
-        self.note(|n| n.light = Some(picked))?;
+        // That one shows, so no painted keys do.
+        self.note(|n| {
+            n.light = Some(picked);
+            n.painted = None;
+        })?;
         Ok(GuideLight { effect: request_of(self.kb.board(), picked.light()), exact: false, change: LightChange::Same })
     }
 
@@ -696,7 +804,7 @@ impl Steps for StDriver {
     fn steady(&mut self) -> Result<GuideLight> {
         self.look()?;
         let old = self.noted()?;
-        let effect = steady_effect(self.kb.board());
+        let effect = steady_effect(self.kb.board(), old.effect);
         // On a steady blue one blue would change nothing.
         let color = if old.effect == effect && old.color == BLUE { YELLOW } else { BLUE };
         let light = Light { effect, color, reversed: false, ..old }.fitted(self.kb.board()).map_err(StError::from)?;
@@ -713,6 +821,9 @@ impl Steps for StDriver {
         let mut frame = Vec::with_capacity(QWE.len());
         for key in QWE {
             frame.push((self.led_of(key)?, ORANGE));
+        }
+        if !self.kb.is_live() {
+            self.look()?;
         }
         match self.show_frame(&mut frame) {
             Ok(()) => Ok(true),
@@ -745,8 +856,10 @@ impl Steps for StDriver {
     }
 
     fn key_back(&mut self) -> Result<()> {
-        let back = self.notes.tried_key.map_or(PAGE_DOWN, |t| t.back);
-        let r = self.kb.assign_key(PAGE_DOWN, back);
+        // Without a change of the guide's its own code would go over what
+        // its owner had set.
+        let tried = self.notes.tried_key.ok_or(Error::NotNow)?;
+        let r = self.kb.assign_key(tried.key, tried.back);
         self.check(r)?;
         self.note_done(|n| n.tried_key = None);
         Ok(())
