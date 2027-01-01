@@ -22,11 +22,13 @@
 //!   times. A write never is: it goes out once, and what the keyboard holds
 //!   afterwards is read back ([`lights`]).
 //! * Before anything is written, everything is read ([`Spark::read_all`]).
-//!   Then the lights ([`lights`]) and keys of the base layer ([`keys`]).
+//!   Then the lights ([`lights`]), keys of the base layer ([`keys`]) and
+//!   macros ([`macros`]).
 
 mod channel;
 pub mod keys;
 pub mod lights;
+pub mod macros;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
 pub mod snapshot;
@@ -39,6 +41,7 @@ pub use kb_protocol::spark::info::{DeviceInfo, Features, Kind, Version};
 pub use kb_protocol::spark::Read;
 pub use keys::Kept;
 pub use lights::{Light, Proof};
+pub use macros::NewMacro;
 pub use snapshot::{check, check_drawing, magnetic_changes, KeyRecord, Reason, SparkSnapshot};
 
 use kb_protocol::spark::global::{self, Area};
@@ -101,6 +104,14 @@ pub enum SparkError {
     OtherSystem,
     #[error("the key in cell {cell} is left alone: {why}")]
     KeptKey { cell: u8, why: Kept },
+    #[error("the macro is too long: there is room for {free} more steps")]
+    MacroRoom { free: u32 },
+    /// The slot holds another macro than the one that may be replaced.
+    #[error("macro slot {0} holds another macro")]
+    MacroTaken(u8),
+    /// A new macro would be played by a key that was given this empty slot.
+    #[error("the key in cell {cell} plays macro slot {slot} already")]
+    MacroPlayed { slot: u8, cell: u8 },
     /// Keys behave differently after a write of something else. Nothing is
     /// ever written to this keyboard again.
     #[error("the magnetic settings of {} keys changed after a write; nothing more is written", .0.len())]
@@ -349,6 +360,9 @@ struct Owed {
     proof: Proof,
     /// The save it belongs to was on an earlier connection.
     earlier: bool,
+    /// How often another program had written such a setting when the proof
+    /// was taken ([`Watch::magnetic`]).
+    others: u32,
 }
 
 /// A full read somebody waits for: how far it is, and a way to stop it.

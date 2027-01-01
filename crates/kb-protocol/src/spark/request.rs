@@ -5,7 +5,7 @@
 use super::info::Version;
 use super::keymap::Code;
 use super::light::{Effect, Lamp, Palette, LAMPS_PER_PART};
-use super::macros::{MacroHead, MacroStep, STEPS_PER_PART};
+use super::macros::{self, MacroHead, MacroStep, STEPS_PER_PART};
 use super::{frame, range, CodecError, System, COLS, LAYERS, ROWS};
 
 /// The profile names AJAZZ's program can list.
@@ -254,9 +254,9 @@ impl Read {
 /// AJAZZ's own tool. Nor has the live colour command (`05 05`), after which
 /// a keyboard keeps the last colours (K0).
 ///
-/// The guard for reads refuses all of them. The effect, the palette and a
-/// key of the base layer pass [`super::guard::guard_write`]; the others wait
-/// for the package that uses them.
+/// The guard for reads refuses all of them. The effect, the palette, a key of
+/// the base layer and the macros pass [`super::guard::guard_write`]; the
+/// lamps wait for the package that uses them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Write {
     /// `05 02 area 00 …`: the effect.
@@ -345,6 +345,16 @@ impl Write {
                     return None;
                 }
                 Self::Key { layer: 0, row, col, code }
+            }
+            [0x07, 0x02, slot, _] => Self::MacroHead { slot, head: MacroHead::parse(report).ok()? },
+            [0x07, 0x04, slot, part] => {
+                let all = macros::steps(report).ok()?;
+                let used = all.iter().rposition(|s| *s != MacroStep::default()).map_or(1, |last| last + 1);
+                // Nor one of its own functions in a macro.
+                if all.iter().any(|s| Code(s.code).is_own()) {
+                    return None;
+                }
+                Self::MacroSteps { slot, part, steps: all[..used].to_vec() }
             }
             _ => return None,
         };
@@ -467,6 +477,7 @@ mod tests {
             Write::Effect { area: 0, effect },
             Write::Palette { area: 1, palette },
             Write::Key { layer: 0, row: 5, col: 20, code: Code(0x1106) },
+            Write::MacroHead { slot: 15, head: MacroHead { valid: 1, steps: 17, repeat: 1, play: 0 } },
         ] {
             let wire = w.wire().unwrap();
             assert_eq!(Write::parse(&wire[1..]).as_ref(), Some(&w));
@@ -485,8 +496,16 @@ mod tests {
             let key = Write::Key { layer, row: 1, col: 1, code: Code(code) };
             assert_eq!(Write::parse(&key.wire().unwrap()[1..]), None, "layer {layer}, {code:04X}");
         }
-        let head = Write::MacroHead { slot: 0, head: MacroHead { valid: 1, steps: 1, repeat: 1, play: 0 } };
-        assert_eq!(Write::parse(&head.wire().unwrap()[1..]), None);
+        // Steps fill the packet: one of 15 and one of 2.
+        let step = |code| MacroStep { down: true, delay_ms: 10, code };
+        for count in [2, 15] {
+            let w = Write::MacroSteps { slot: 1, part: 63, steps: vec![step(4); count] };
+            assert_eq!(Write::parse(&w.wire().unwrap()[1..]), Some(w));
+        }
+        let reset = Write::MacroSteps { slot: 1, part: 0, steps: vec![step(4), step(0xF200)] };
+        assert_eq!(Write::parse(&reset.wire().unwrap()[1..]), None);
+        let lamps = Write::Lamps { area: 0, part: 0, lamps: [Lamp::default(); LAMPS_PER_PART] };
+        assert_eq!(Write::parse(&lamps.wire().unwrap()[1..]), None);
     }
 
     #[test]
