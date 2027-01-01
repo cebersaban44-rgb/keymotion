@@ -667,7 +667,9 @@ function Picker({
             </div>
           )}
           {GROUPS.map((g) => {
-            const items = catalog.keys.filter((k) => k.group === g && (support.highFKeys || k.code < F13 || k.code > F24));
+            const items = catalog.keys.filter(
+              (k) => k.group === g && !support.missingKeys.includes(k.code) && (support.highFKeys || k.code < F13 || k.code > F24),
+            );
             return (
               <div key={g} className="flex flex-col gap-2">
                 <div className="text-[12px] font-semibold text-ink-3">

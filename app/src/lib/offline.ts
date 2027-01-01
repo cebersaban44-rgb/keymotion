@@ -48,7 +48,7 @@ export const FF13_LIMITS: KeyboardLimits = {
     media: null,
     shortcuts: true,
     mouse: true,
-    fnLayer: true,
+    fnLayer: true, missingKeys: [],
   },
 };
 

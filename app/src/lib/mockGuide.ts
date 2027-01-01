@@ -132,7 +132,7 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
       return show({ ...old!, mode: old!.mode + 1 });
     case "light-back":
     case "paint-back":
-      return back();
+      return q.has("esc") ? { ...back(), escStays: true } : back();
     case "paint-esc":
       state.changed.add("light");
       return done();
