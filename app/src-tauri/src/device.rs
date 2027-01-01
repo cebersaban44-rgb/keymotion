@@ -2503,7 +2503,7 @@ impl Actor {
                     _ => {}
                 }
                 self.live = frame;
-                self.next_live = Instant::now();
+                self.live_soon();
             }
             Request::SetLayer(layer, frame) => {
                 let was_streaming = self.streaming();
@@ -2535,7 +2535,7 @@ impl Actor {
                     tracing::debug!("no light layer left; keyboard reverts to its saved effect");
                 }
                 if self.live.is_none() {
-                    self.next_live = live_due(Instant::now(), self.last_turn);
+                    self.live_soon();
                 }
             }
             Request::SetQuiet(quiet) => {
@@ -2545,18 +2545,18 @@ impl Actor {
                     if let Ok(mut s) = self.shared.lock() {
                         s.quiet = quiet;
                     }
-                    self.next_live = Instant::now();
+                    self.live_soon();
                 }
             }
             Request::SetGameTried(on) => {
                 self.game_tried = on;
-                self.next_live = Instant::now();
+                self.live_soon();
             }
             Request::SetAgentInQuiet(on) => {
                 if self.agent_in_quiet != on {
                     tracing::debug!(on, "agent lights while a game wants quiet");
                     self.agent_in_quiet = on;
-                    self.next_live = Instant::now();
+                    self.live_soon();
                 }
             }
             Request::LightAbout(layer, about) => self.board.set_about(layer, about),
@@ -2569,7 +2569,7 @@ impl Actor {
                 if saved.is_ok() {
                     tracing::info!(order = ?order.top_down(), "light order changed");
                     self.board.set_order(order);
-                    self.next_live = Instant::now();
+                    self.live_soon();
                     self.tell_on_keys();
                 }
                 let _ = reply.send(saved.map(|()| self.board.told().clone()));
@@ -2583,7 +2583,7 @@ impl Actor {
             Request::SetCalibration(cal) => {
                 tracing::debug!(?cal, "calibration changed");
                 self.calibration = cal.sanitized();
-                self.next_live = Instant::now();
+                self.live_soon();
             }
             Request::SyncClock(reply) => {
                 self.write_by = Some(FeatureId::Clock);
@@ -5774,6 +5774,12 @@ impl Actor {
         }
         self.next_enumerate = Instant::now();
         Err(Box::new(Ok(answer)))
+    }
+
+    /// What the lights show changed: a frame as soon as the last one's turn is
+    /// up ([`live_due`]), so that a colour dragged on a page keeps the rest.
+    fn live_soon(&mut self) {
+        self.next_live = live_due(Instant::now(), self.last_turn);
     }
 
     /// The next piece of what runs for the guide.

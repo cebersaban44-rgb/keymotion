@@ -57,7 +57,8 @@ const GAME_WAIT: Duration = Duration::from_secs(1);
 /// this long (ms); a wake a few ms after the last read is not silence.
 const PAD_AFTER_MS: f64 = 100.0;
 /// A new analysis at most this often (ms): a frame less the 16 ms by which
-/// Windows may have woken the last pass late (this one is on time again). An extra wake (a setting changed) reuses the last one.
+/// Windows may have woken the last pass late (this one is on time again).
+/// An extra wake (a setting changed) reuses the last one.
 const MIN_ANALYSIS_GAP_MS: f64 = 30.0;
 /// The page gets frames this often.
 const EMIT_EVERY_MS: f64 = 80.0;
