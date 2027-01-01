@@ -10,7 +10,7 @@
 //! After a live frame it stays in its real-time state for a while
 //! ([`LIVE_LASTS`]) and takes no keys and macros then: every packet is echoed
 //! as always, and the sum at the end is 0. Measured with macros on
-//! 2026-12-13; an owner's report (121) shows the same sum for keys.
+//! 2026-12-13 and with keys on 2027-01-01.
 
 use super::{DriverError, FeaturePort, Result};
 use kb_protocol::sonix::{Op, PAYLOAD, REPORT_LEN};
