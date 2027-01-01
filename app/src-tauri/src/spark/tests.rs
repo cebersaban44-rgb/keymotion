@@ -842,14 +842,14 @@ mod guide {
         d.change_key(&Default::default()).unwrap();
         assert_eq!(page_down(&sim), 0x48);
         d.key_back().unwrap();
-        d.put_macro().unwrap();
+        d.put_macro(&Default::default()).unwrap();
         assert_eq!(page_down(&sim), 0xF50F);
         assert_eq!(sim.state().profile().macros[15].steps.len(), 18, "nine letters, down and up");
         d.macro_back().unwrap();
         // One after the other without the way back in between.
         d.change_key(&Default::default()).unwrap();
-        d.put_macro().unwrap();
-        d.put_macro().unwrap();
+        d.put_macro(&Default::default()).unwrap();
+        d.put_macro(&Default::default()).unwrap();
         d.change_key(&Default::default()).unwrap();
         assert_eq!((page_down(&sim), sim.state().profile().macros[15].steps.len()), (0x48, 0));
         d.key_back().unwrap();

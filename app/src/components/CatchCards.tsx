@@ -106,7 +106,7 @@ export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
               <button
                 type="button"
                 title={k.makersPage}
-                onClick={() => openMakersPage(k).catch((e) => unplacedError(e, t))}
+                onClick={() => openMakersPage(k.id, k.makersPage!).catch((e) => unplacedError(e, t))}
                 className="flex items-center gap-1 rounded-md text-[13px] text-signal hover:underline"
                 data-makers-page
               >

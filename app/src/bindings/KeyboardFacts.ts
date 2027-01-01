@@ -66,4 +66,16 @@ uploadStops: boolean,
  * AJAZZ's old driver knows its firmware and can put the factory
  * animation back.
  */
-knownToOldDriver: boolean, };
+knownToOldDriver: boolean, 
+/**
+ * The test guide does each step itself (guide.rs), one small thing at a
+ * time: nobody of the project has such a keyboard, and what one owner saw
+ * work opens nothing for others. Else it opens the pages and watches what
+ * is saved there.
+ */
+guideActs: boolean, 
+/**
+ * AJAZZ's own page for its keyboards of this family, for whoever doesn't
+ * want to try Keymotion on one (`open_makers_page`).
+ */
+makersPage: string | null, };

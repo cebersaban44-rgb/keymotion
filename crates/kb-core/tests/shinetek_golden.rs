@@ -16,12 +16,16 @@
 //! * **Screen brighter and darker** (`FA`, `FC`) are not among the keys a key
 //!   can become.
 //! * **Silences** may be longer than the maker's, never shorter.
-//! * **Light off, macros, shortcuts, the Fn layer** and the Windows
-//!   program's own way into live light are refused.
+//! * **Macros** wait as AJAZZ's pages have them wait; the Windows program
+//!   cuts where they round. One with more than 60 steps is refused, not cut.
+//! * **Light off, the Fn layer, a macro without steps, with the mouse or with a
+//!   key left down** and
+//!   the Windows program's own way into live light are refused.
 
 use kb_core::shinetek::{Board, Light};
 use kb_protocol::shinetek::guard::{check, Blocked, Packet, Talk};
-use kb_protocol::shinetek::{cmd, keys, light, live, paint, status, Dialect, Step, LEDS, MAX_LEVEL};
+use kb_protocol::shinetek::macros::{self, MacroKey};
+use kb_protocol::shinetek::{cmd, keys, light, live, paint, status, CodecError, Dialect, Step, LEDS, MAX_LEVEL};
 use kb_protocol::sonix::Rgb;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -394,15 +398,82 @@ fn keys_go_out_as_written_down_and_the_fn_layer_stays_shut() {
             }
         }
     }
-    // No packet of a macro or a shortcut passes, its empty ones included.
-    for row in rows(&file, "macros").iter().chain(rows(&file, "shortcuts")) {
-        let lists = [row["web"].as_array(), row["windows"].as_array()];
-        for (i, packet) in lists.into_iter().flatten().flat_map(|l| l.iter().enumerate()) {
-            for board in [Board::Ak820Max, Board::Ak108V2] {
-                let w = wire(board, packet.as_str().expect("a packet"));
-                assert_eq!(check(board, &w), Err(Blocked::Command(i as u8)), "{}", text(row, "id"));
+}
+
+/// The packets of a macro as one of the makers' tools sends them, if it is
+/// written down.
+fn macro_packets(row: &Value, tool: &str, board: Board) -> Option<Vec<Vec<u8>>> {
+    Some(row[tool].as_array()?.iter().map(|p| wire(board, p.as_str().expect("a packet"))).collect())
+}
+
+/// Whether a conversation takes all of them, one after the other.
+fn goes_through(board: Board, packets: &[Vec<u8>]) -> bool {
+    let mut talk = Talk::new(board);
+    packets.iter().all(|w| talk.pass(w).is_ok())
+}
+
+#[test]
+fn macros_go_out_as_the_pages_send_them() {
+    let file = load(include_str!("golden/shinetek-ff02-keys-macros.json"));
+    let key = |key, down, wait_ms| MacroKey { key, down, wait_ms };
+    // The long ones are written down as a rule.
+    let letters = |n: u8| (0..n).flat_map(|i| [true, false].map(|down| key(4 + i % 26, down, 50))).collect::<Vec<_>>();
+    let mut compared = 0;
+    for row in rows(&file, "macros") {
+        let id = text(row, "id");
+        let (on, times) = (byte(&row["in"], "key"), byte(&row["in"], "times"));
+        for board in [Board::Ak820Max, Board::Ak108V2] {
+            let page = macro_packets(row, "web", board).expect("the page's packets");
+            // The mouse, the Fn layer, a macro that does nothing, and one
+            // whose last key stays down.
+            if ["mouse", "fn-layer", "no-events", "first-packet-full"].contains(&id) {
+                assert_eq!(check(board, &page[0]), Err(Blocked::Values(cmd::MACRO)), "{id}");
+                continue;
             }
+            assert!(goes_through(board, &page), "{id}");
+            assert!(macro_packets(row, "windows", board).is_none_or(|w| goes_through(board, &w)), "{id}");
+            let steps = match id {
+                "into-second-packet" => letters(13),
+                "sixty-events" => letters(30),
+                "sixty-two-events" => letters(31),
+                _ => {
+                    let event = |e: &Value| {
+                        let code = u8::try_from(e[0].as_u64().expect("a code")).expect("a byte");
+                        key(code, e[2] == "press", u32::try_from(e[3].as_u64().expect("a wait")).expect("a wait"))
+                    };
+                    rows(&row["in"], "events").iter().map(event).collect()
+                }
+            };
+            let ours = macros::assign(board, on, times, &steps);
+            if id == "sixty-two-events" {
+                assert_eq!(ours, Err(CodecError::MacroSteps(62)));
+                continue;
+            }
+            let golden: Vec<_> = page.into_iter().map(|w| (w, 20)).collect();
+            same_steps(id, &ours.unwrap(), &golden);
+            compared += 1;
         }
+    }
+    assert_eq!(compared, 2 * 6);
+}
+
+/// The pages send a shortcut as a macro that presses its keys one by one and
+/// lets go of them the other way round. The app has no shortcuts on these
+/// keyboards yet; the guard takes them for the macros they are.
+#[test]
+fn a_shortcut_is_a_macro() {
+    let file = load(include_str!("golden/shinetek-ff02-keys-macros.json"));
+    for row in rows(&file, "shortcuts") {
+        let (on, modifiers, code) = (byte(&row["in"], "key"), byte(&row["in"], "modifiers"), byte(&row["in"], "code"));
+        let wait_ms = u32::from(byte(&row["in"], "wait_ms_inside"));
+        let mut held: Vec<u8> = (0..4).filter(|bit| modifiers & (1 << bit) != 0).map(|bit| 0xE0 + bit).collect();
+        held.push(code);
+        let down = held.iter().map(|&key| MacroKey { key, down: true, wait_ms });
+        let up = held.iter().rev().map(|&key| MacroKey { key, down: false, wait_ms });
+        let steps: Vec<_> = down.chain(up).collect();
+        let board = if text(row, "id").starts_with("a036") { Board::Ak820Max } else { Board::Ak108V2 };
+        let golden: Vec<_> = macro_packets(row, "web", board).unwrap().into_iter().map(|w| (w, 20)).collect();
+        same_steps(text(row, "id"), &macros::assign(board, on, 1, &steps).unwrap(), &golden);
     }
 }
 
