@@ -490,7 +490,7 @@ export const en = {
   "act.list.missing": "Not found, choose it again",
   "act.list.gone": "The key goes back to its default when you save",
   "act.list.replaced": "When you save, the key gets its new function",
-  "act.list.refused": "Another program uses this shortcut. Until you close it, the key does nothing.",
+  "act.list.refused": "Another program uses this shortcut; the key does nothing.",
   "act.list.deaf": "Windows isn't passing presses of these keys on to Keymotion right now, so quick actions don't work.",
   "act.list.elsewhere": "What this key does isn't saved on this computer",
   "act.list.newer": "Set in a newer version of Keymotion; it stays as it is.",

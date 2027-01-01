@@ -483,7 +483,7 @@ export const zhCN: Partial<Messages> = {
   "act.list.missing": "找不到了，需要重新选择",
   "act.list.gone": "保存后，此键恢复默认功能",
   "act.list.replaced": "保存后，此键使用新的功能",
-  "act.list.refused": "其他程序正在使用这个快捷键。在关闭它之前，这个键不会有任何作用。",
+  "act.list.refused": "其他程序正在使用这个快捷键，这个键没有作用。",
   "act.list.deaf": "Windows 目前没有把这些键的按下传给 Keymotion，快速操作无法使用。",
   "act.list.elsewhere": "这台电脑上没有保存这个键的操作",
   "act.list.newer": "在更新版本的 Keymotion 中设置，会保持原样。",
