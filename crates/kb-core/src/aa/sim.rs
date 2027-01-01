@@ -81,6 +81,9 @@ pub struct Faults {
     /// What becomes of an effect with a sixth level, where the maker's
     /// driver writes one.
     pub sixth: Option<SixthLevel>,
+    /// Another program, or a light key, stores this effect right after the
+    /// next effect write; once.
+    pub effect_meanwhile: Option<[u8; effect::LEN]>,
     /// Every write from the n-th FF68 request on is echoed but not done, as
     /// in a power-on animation that started meanwhile.
     pub drop_writes_from: Option<usize>,
@@ -104,6 +107,10 @@ pub enum SixthLevel {
     Ignored,
     /// The level is kept as this byte (an MK87 once read back 255).
     Kept(u8),
+    /// The same, and the answer says so: it differs from what was sent.
+    Answered(u8),
+    /// The effect is ignored whole, and never answered.
+    Silent,
 }
 
 /// Everything the simulated keyboard holds and saw.
@@ -361,8 +368,8 @@ impl SimState {
         let mut data = data.to_vec();
         for level in data[9..=10].iter_mut().filter(|l| **l > effect::MAX_LEVEL) {
             match self.faults.sixth {
-                Some(SixthLevel::Ignored) => return,
-                Some(SixthLevel::Kept(byte)) => *level = byte,
+                Some(SixthLevel::Ignored | SixthLevel::Silent) => return,
+                Some(SixthLevel::Kept(byte) | SixthLevel::Answered(byte)) => *level = byte,
                 None => {}
             }
         }
@@ -565,11 +572,24 @@ impl SimState {
                 let (l, e) = (&self.lights, &data[..]);
                 assert!(l.has(e[0]), "effect {} sent to a keyboard that doesn't have it", e[0]);
                 assert!(e[9] <= l.top && e[10] <= l.top, "levels {} and {}, its highest is {}", e[9], e[10], l.top);
+                let sixth = [9, 10].into_iter().filter(|&i| e[i] > effect::MAX_LEVEL);
+                for i in sixth {
+                    match self.faults.sixth {
+                        Some(SixthLevel::Silent) => return None,
+                        Some(SixthLevel::Answered(byte)) => reply[frame::HEADER_LEN + i] = byte,
+                        _ => {}
+                    }
+                }
             }
             if self.drops_writes(n) || self.faults.ignore_writes == Some(c) {
                 self.dropped.push(c);
             } else {
                 self.store(c, addr, words, resend);
+            }
+            if c == cmd::SET_EFFECT {
+                if let Some(other) = self.faults.effect_meanwhile.take() {
+                    self.store_effect(&other);
+                }
             }
         }
         if self.faults.garble_echo {

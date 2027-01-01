@@ -2974,6 +2974,9 @@ fn a_keyboard_without_the_sixth_level_gets_the_fifth_from_then_on() {
     let full = EffectSettings { brightness: 5, speed: 5, ..red_breath() };
     for fault in [SixthLevel::Ignored, SixthLevel::Kept(0xFF), SixthLevel::Kept(5), SixthLevel::Kept(0)] {
         let sim = Sim::listed(id, usb);
+        // The same light two levels lower: one that ignores the sixth goes
+        // on with it.
+        sim.state().set_effect_by_another_tool(effect_of_1_4_2(&EffectSettings { brightness: 3, speed: 3, ..full }));
         sim.state().faults.sixth = Some(fault);
         let mut k = listed(&sim, id, usb);
         k.read_all().unwrap();
@@ -3015,6 +3018,79 @@ fn a_keyboard_without_the_sixth_level_gets_the_fifth_from_then_on() {
     k.read_all().unwrap();
     k.apply_effect(&full).unwrap();
     assert_eq!((effect_writes(&sim), k.sixth().refused), (1, false));
+}
+
+/// A light key pressed, or the maker's program saving, between the write and
+/// its read-back: the fifth goes, and the next save tries the sixth again.
+#[test]
+fn only_a_level_that_came_back_otherwise_counts_as_refused() {
+    let id = "board-ajazz-keyboard-aa-8047";
+    let usb = UsbIdentity { pid: 0x8047, release: 0x0100, ..Sim::usb() };
+    let full = EffectSettings { brightness: 5, speed: 2, ..red_breath() };
+    let now = effect_of_1_4_2(&full);
+    let with = |at: usize, byte: u8| {
+        let mut e = now;
+        e[at] = byte;
+        e
+    };
+    // Another effect, another direction, another speed (not the sixth here).
+    for other in [with(0, 2), with(11, now[11] ^ 1), with(10, 4)] {
+        let sim = Sim::listed(id, usb);
+        sim.state().faults.effect_meanwhile = Some(other);
+        let mut k = listed(&sim, id, usb);
+        k.read_all().unwrap();
+        k.apply_effect(&full).unwrap();
+        assert_eq!((sim.state().effect[0], sim.state().effect[9]), (full.mode, 5), "{other:?}");
+        assert!(k.is_sane() && !k.sixth().refused && k.below_top(), "{other:?}");
+        k.apply_effect(&full).unwrap();
+        assert_eq!((effect_writes(&sim), sim.state().effect[9]), (3, 6), "{other:?}");
+    }
+}
+
+/// A sixth level answered with other data, or not at all: the keyboard is
+/// read again and gets the fifth. The error says nothing for good.
+#[test]
+fn a_sixth_level_that_ends_in_an_error_is_followed_by_the_fifth() {
+    let id = "board-ajazz-keyboard-aa-8047";
+    let usb = UsbIdentity { pid: 0x8047, release: 0x0100, ..Sim::usb() };
+    let full = EffectSettings { brightness: 5, speed: 5, ..red_breath() };
+    for (fault, tries) in [(SixthLevel::Answered(5), 1), (SixthLevel::Silent, ATTEMPTS)] {
+        let sim = Sim::listed(id, usb);
+        sim.state().faults.sixth = Some(fault);
+        let mut k = listed(&sim, id, usb);
+        k.read_all().unwrap();
+        k.apply_effect(&full).unwrap_or_else(|e| panic!("{fault:?}: {e}"));
+        assert_eq!(sim.state().effect[9..=10], [5, 5], "{fault:?}");
+        assert_eq!(effect_writes(&sim), tries + 1, "{fault:?}");
+        assert!(k.is_sane() && !k.sixth().refused && !k.below_top(), "{fault:?}");
+        let held = k.current_effect().unwrap();
+        assert_eq!((held.settings(), held.color_known), (full, true), "{fault:?}");
+        // Not again on this connection, once more on the next.
+        k.apply_effect(&full).unwrap();
+        assert_eq!(effect_writes(&sim), tries + 2, "{fault:?}");
+        let known = k.sixth();
+        sim.state().faults.sixth = None;
+        let mut k = listed(&sim, id, usb);
+        k.set_sixth(known);
+        k.read_all().unwrap();
+        k.apply_effect(&full).unwrap();
+        assert_eq!(sim.state().effect[9..=10], [6, 6], "{fault:?}");
+    }
+
+    // One lost answer to the read-back is asked for again: no fifth goes.
+    // None at all from then on: an error as before, and nothing more sent.
+    let sim = Sim::listed(id, usb);
+    let mut k = listed(&sim, id, usb);
+    k.read_all().unwrap();
+    let n = sim.state().packets.len();
+    sim.state().faults.drop_reply = Some(n + 2);
+    k.apply_effect(&full).unwrap();
+    assert_eq!((effect_writes(&sim), sim.state().effect[9]), (1, 6));
+    let n = sim.state().packets.len();
+    sim.state().faults.mute_from = Some(n + 2);
+    assert!(matches!(k.apply_effect(&full), Err(AaError::Timeout { cmd: cmd::EFFECT })));
+    assert_eq!(effect_writes(&sim), 2);
+    assert!(!k.is_sane() && !k.sixth().refused);
 }
 
 /// Somebody whose light is at the 5 of 1.4.2 can save it again: nothing else
