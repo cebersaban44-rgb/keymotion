@@ -374,6 +374,7 @@ export const en = {
   "mc.timing.fixed": "Fixed",
   "mc.recordingHint": "Keys you press are added as steps. System shortcuts such as the Windows key and Alt+Tab cannot be recorded.",
   "mc.noSteps": "No steps yet. Start recording and press keys, or add a mouse click.",
+  "mc.noSteps.keys": "No steps yet. Start recording and press keys.",
   "mc.press": "press",
   "mc.release": "release",
   "mc.delay": "Delay before next step",

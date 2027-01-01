@@ -366,6 +366,7 @@ export const tr: Messages = {
   "mc.timing.fixed": "Sabit",
   "mc.recordingHint": "Bastığınız tuşlar adım olarak ekleniyor. Windows tuşu ve Alt+Tab gibi sistem kısayolları kaydedilemez.",
   "mc.noSteps": "Henüz adım yok. Kayda başlayıp tuşlara basın ya da fare tıklaması ekleyin.",
+  "mc.noSteps.keys": "Henüz adım yok. Kayda başlayıp tuşlara basın.",
   "mc.press": "basılır",
   "mc.release": "bırakılır",
   "mc.delay": "Sonraki adımdan önce bekleme",
