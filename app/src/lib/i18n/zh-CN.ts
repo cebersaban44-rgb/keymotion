@@ -370,6 +370,7 @@ export const zhCN: Partial<Messages> = {
   "mc.timing.fixed": "固定",
   "mc.recordingHint": "按下的按键会作为步骤添加。无法录制系统快捷键，例如 Windows 键和 Alt+Tab。",
   "mc.noSteps": "还没有步骤。开始录制并按下按键，或添加一次鼠标单击。",
+  "mc.noSteps.keys": "还没有步骤。开始录制并按下按键。",
   "mc.press": "按下",
   "mc.release": "松开",
   "mc.delay": "下一步骤前的延迟",
