@@ -139,6 +139,16 @@ impl Error {
         }
     }
 
+    /// The byte sum an "04 xx" keyboard answered a save with, when it isn't
+    /// that of what was sent. 0: it echoed everything and took nothing, as for
+    /// some seconds after a live frame (`kb_devices::Facts::rest_after_live`).
+    pub fn wrong_sum(&self) -> Option<u16> {
+        match self {
+            Self::Ff13(kb_core::sonix::DriverError::Checksum { got, .. }) => Some(*got),
+            _ => None,
+        }
+    }
+
     /// Why the test guide stops at it (guide.rs); `None` when nothing went
     /// wrong with the keyboard, the app itself refused.
     pub fn stops(&self) -> Option<StopReason> {
@@ -841,12 +851,12 @@ impl Ports {
     }
 
     /// The modifier keys Windows sees held now (the stuck-key check before
-    /// an "04 xx" write). The simulator holds none.
+    /// an "04 xx" write).
     pub fn held_modifiers(&self) -> Vec<kb_winsys::held::Modifier> {
         match self {
             Self::Hid(_) => kb_winsys::held::held_modifiers(),
             #[cfg(any(test, feature = "sim"))]
-            Self::Sim(_) => Vec::new(),
+            Self::Sim(s) => s.held_modifiers(),
         }
     }
 
