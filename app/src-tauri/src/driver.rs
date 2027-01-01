@@ -1466,7 +1466,7 @@ mod tests {
     #[test]
     fn the_ff13_arm_sends_exactly_what_the_ff13_driver_sends() {
         let effect = EffectSettings::factory();
-        let (a, b) = both(|d| d.apply_effect(&effect), |s| s.apply_effect(&effect));
+        let (a, b) = both(|d| d.apply_effect(&effect, None), |s| s.apply_effect(&effect));
         assert_eq!(a, b, "effect");
         assert!(!a.is_empty());
 
@@ -1562,7 +1562,7 @@ mod tests {
         assert_eq!(e.to_string(), "keyboard refused 0x20 (status 0xFF)");
 
         let mut d = Driver::Ff13(SonixFf13::new(Fake { unplugged: true, ..Fake::default() }));
-        assert!(d.apply_effect(&EffectSettings::factory()).unwrap_err().is_transport());
+        assert!(d.apply_effect(&EffectSettings::factory(), None).unwrap_err().is_transport());
     }
 
     /// The colour table as `04 F5` sends it: 9 reports of 64 bytes,

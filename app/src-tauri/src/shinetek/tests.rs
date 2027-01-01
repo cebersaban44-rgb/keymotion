@@ -143,7 +143,6 @@ fn what_the_pages_offer_is_taken() {
                 OwnColors::Row => row.as_ref().unwrap().colors.len() + 1,
                 OwnColors::Fades => row.as_ref().unwrap().fades.len(),
                 OwnColors::None => 1,
-                OwnColors::Any => panic!("{e:?}"),
             };
             for color in 0..colors {
                 // As lib/effects.ts `swatchesOf` asks for it.

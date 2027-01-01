@@ -2220,8 +2220,6 @@ impl From<kb_protocol::sonix::Motion> for EffectMotion {
 #[serde(rename_all = "kebab-case")]
 #[ts(export)]
 pub enum OwnColors {
-    /// Any, or many at once.
-    Any,
     /// One of the keyboard's row ([`ColorRow::colors`]), or many at once.
     Row,
     /// A fade between two ([`ColorRow::fades`]).

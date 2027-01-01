@@ -3,4 +3,4 @@
 /**
  * What colours one of a keyboard's own effects takes.
  */
-export type OwnColors = "any" | "row" | "fades" | "none";
+export type OwnColors = "row" | "fades" | "none";

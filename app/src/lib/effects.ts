@@ -46,9 +46,8 @@ export interface Swatch {
   shows: readonly string[] | null;
 }
 
-/** What `mode` can be given instead of any colour (`OwnColors` "row" and
- *  "fades"), in the keyboard's order; `null` where any colour will do, or
- *  none. */
+/** What `mode` can be given (`OwnColors` "row" and "fades"), in the keyboard's
+ *  order; `null` where it takes no colour. */
 export function swatchesOf(kb: Pick<KeyboardInfo, "ownEffects" | "ownColors">, mode: number): Swatch[] | null {
   const kind = kb.ownEffects?.find((e) => e.mode === mode)?.colors;
   const row = kb.ownColors;

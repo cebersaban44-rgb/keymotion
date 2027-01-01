@@ -9216,7 +9216,7 @@ mod tests {
             assert!(a.is_stalled() && a.command.is_some());
             a.enumerate();
             assert!(info(&a).stalled);
-            a.with_command(|d| d.apply_effect(&settings())).unwrap();
+            a.with_command(|d| d.apply_effect(&settings(), None)).unwrap();
             assert!(!a.is_stalled(), "it took something");
             stall(&mut a);
             call(&mut a, Request::AskAgain).unwrap();
