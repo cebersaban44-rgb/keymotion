@@ -85,10 +85,14 @@ struct Board {
     /// The maker's driver has no macro page for it.
     #[serde(default)]
     no_macros: bool,
-    /// Its own settings, as its maker's program offers them ("04 xx"). None
-    /// where no program of its maker's was read.
+    /// Its own settings, as its maker's program offers them. None where no
+    /// program of its maker's was read, or it offers none.
     #[serde(default)]
     settings: Option<SettingsSpec>,
+    /// Those of its `ids` the maker's driver offers none on, or is not known
+    /// to.
+    #[serde(default)]
+    no_settings: Vec<(u16, u16)>,
     /// Its name, or its name and ids, are not enough to know it by
     /// ([`crate::choices`]).
     #[serde(default)]
@@ -213,6 +217,7 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
     if b.screen.is_some() {
         capabilities.extend([Capability::Clock, Capability::Screen]);
     }
+    let settings = |id| b.settings.filter(|_| !b.magnetic && !b.no_settings.contains(&id));
     if b.settings.is_some() {
         capabilities.push(Capability::Options);
     }
@@ -235,10 +240,11 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
                 .filter(|c| match c {
                     Capability::Lighting => !b.unlit.contains(&(vid, pid)),
                     Capability::PerKeyRgb => !b.unlit.contains(&(vid, pid)) && !b.one_color.contains(&(vid, pid)),
+                    Capability::Options => settings((vid, pid)).is_some(),
                     _ => true,
                 })
                 .collect(),
-            settings: b.settings,
+            settings: settings((vid, pid)),
             one_color: b.one_color.contains(&(vid, pid)),
             level_max: b.level_max.iter().find(|l| (l.0, l.1) == (vid, pid)).map(|l| l.2),
             no_effects: b.no_effects.iter().find(|e| (e.0, e.1) == (vid, pid)).map(|e| e.2.clone()).unwrap_or_default(),
@@ -481,11 +487,23 @@ mod tests {
         for id in older.into_iter().chain(alike).chain(receiver) {
             assert!(all.iter().find(|m| m.id == id).unwrap().modes[0].settings.is_none(), "{id}");
         }
+        // The "AA" family's: AJAZZ's web driver says on which ids.
+        let ids = |id: &str| -> Vec<u16> {
+            let m = all.iter().find(|m| m.id == id).unwrap();
+            m.modes.iter().filter(|q| q.settings.is_some()).map(|q| q.pid).collect()
+        };
+        assert_eq!(ids("board-ak980-pro-aa"), [0x8802], "not on 0x8029");
+        assert_eq!(ids("board-langtu-t87-usb-aa"), [0x8008]);
         for m in &all {
             for q in &m.modes {
                 assert_eq!(q.settings.is_some(), q.capabilities.contains(&Capability::Options), "{}", m.id);
                 if let Some(s) = q.settings {
-                    assert_eq!(m.protocol, Protocol::SonixFf13, "{}", m.id);
+                    assert!(!m.magnetic, "{}: the same bytes say how its keys feel", m.id);
+                    if m.protocol == Protocol::AjazzAa {
+                        // The keyboard says what it holds, in minutes.
+                        assert_eq!(s, spec(None, 2), "{}", m.id);
+                        continue;
+                    }
                     assert!((1..=3).contains(&s.sleep_default), "{}", m.id);
                     assert!(s.sleep.is_none_or(|[a, b, c]| 0 < a && a < b && b < c), "{}", m.id);
                 }

@@ -2,6 +2,7 @@ use super::sim::Sim;
 use super::*;
 use kb_protocol::spark::keymap::{Binding, Code};
 use kb_protocol::spark::layout::Shape;
+use kb_protocol::spark::light::Base;
 
 fn opened(sim: &Sim) -> Spark {
     sim.open().unwrap()
@@ -40,6 +41,57 @@ fn a_mouse_or_a_bootloader_is_asked_nothing_more() {
     boot.state().bootloader = true;
     assert!(matches!(boot.open(), Err(SparkError::Stopped(Stop::Bootloader))));
     assert_eq!(heads(&boot), [[1, 1], [1, 2]]);
+}
+
+/// What a device that is not taken said is the thing to look at: whole, and
+/// without its serial number.
+#[test]
+fn a_device_that_is_not_taken_still_says_what_it_answered() {
+    let long = Duration::from_secs(10);
+    for (kind, bootloader) in [(2, false), (1, true)] {
+        let sim = Sim::ak820_v2();
+        {
+            let mut s = sim.state();
+            (s.kind, s.bootloader) = (kind, bootloader);
+        }
+        let Err(unmet) = sim.open_to_ask(long) else { panic!("taken") };
+        assert!(matches!(unmet.why, SparkError::Stopped(_)));
+        let heads: Vec<&[u8]> = unmet.replies.iter().map(|r| &r[..3]).collect();
+        assert_eq!(heads, [[1, 1, 1], [1, 2, kind]]);
+        assert!(unmet.replies.iter().all(|r| r.len() == 64));
+        assert_eq!(unmet.replies[1][frame::SERIAL], [0; 12], "its serial number");
+        assert!(unmet.strays.is_empty());
+    }
+    // Something else answers: what it is about, and no more of it.
+    let sim = Sim::ak820_v2();
+    {
+        let mut s = sim.state();
+        s.faults.mute_from = Some(1);
+        s.faults.before = vec![(1, vec![0x0B, 1, 2, 3, 4, 5]), (2, vec![2, 3, 3, 1, 5, b'O', b'y', b'u', b'n'])];
+    }
+    let Err(unmet) = sim.open_to_ask(long) else { panic!("taken") };
+    assert!(matches!(unmet.why, SparkError::Timeout(_)) && unmet.replies.is_empty());
+    assert_eq!(unmet.strays, [[0x0B, 1, 2, 3], [2, 3, 3, 1]]);
+}
+
+#[test]
+fn a_slow_keyboard_is_asked_no_longer_than_the_limit() {
+    let sim = Sim::ak820_v2();
+    {
+        let mut s = sim.state();
+        s.wait = Duration::from_secs(1);
+        s.faults.slow = Duration::from_millis(30);
+    }
+    let start = Instant::now();
+    let why = match sim.open_to_ask(Duration::from_millis(300)) {
+        Ok(mut kb) => kb.read_board().unwrap_err(),
+        Err(unmet) => unmet.why,
+    };
+    assert!(matches!(why, SparkError::TooSlow), "{why}");
+    assert!(start.elapsed() >= Duration::from_millis(300) && sim.state().requests.len() < 25);
+    // Without a limit it is only slow.
+    sim.state().faults.slow = Duration::from_millis(1);
+    opened(&sim).read_board().unwrap();
 }
 
 #[test]
@@ -196,7 +248,7 @@ fn other_reports_are_not_taken_for_the_reply() {
     sim.state().faults.before = vec![(4, row), (4, vec![5, 1, 0, 0, 1, 9]), (4, vec![0xAA; 64])];
     let codes = keymap::parse_row(&kb.ask(Read::Keys { layer: 0, row: 1 }).unwrap()).unwrap();
     assert_eq!(codes[0], Code(0x35));
-    assert_eq!(kb.watch(), Watch { profile_changes: 0, notices: 1, foreign: 2 });
+    assert_eq!(kb.watch(), Watch { notices: 1, foreign: 2, ..Watch::default() });
 }
 
 #[test]
@@ -276,4 +328,612 @@ fn every_question_is_answered_with_itself() {
     }
     let before = Sim::ak980_max().state().profiles.clone();
     assert_eq!(sim.state().profiles, before, "asking changes nothing, the magnetic settings least of all");
+}
+
+/// Every key's own settings, layers and lights, as the simulator holds them.
+#[test]
+fn a_full_read_is_all_of_the_active_profile() {
+    for sim in [Sim::ak980_max(), Sim::ak820_v2()] {
+        {
+            let mut s = sim.state();
+            s.switch_profile(1);
+            let p = s.profile_mut();
+            p.areas[0].painted[22] = Some([1, 2, 3]);
+            p.areas[1].painted[37] = Some([4, 5, 6]);
+            p.macros[3] =
+                sim::MacroState { head: [1, 17, 0, 2, 0, 0], steps: (0..17).map(|i| [4, 0, i, 0x80]).collect() };
+            p.advanced[25][0] = 6;
+        }
+        let mut kb = opened(&sim);
+        let s = kb.read_all().unwrap();
+        let state = sim.state();
+        let p = state.profile();
+        assert_eq!((s.profile, s.profile_name.as_str(), s.profiles), (1, "Oyun", 4));
+        for (layer, told) in s.keys.iter().enumerate() {
+            let held: Vec<u8> =
+                p.keys[0][126 * layer..126 * (layer + 1)].iter().flat_map(|c| c.to_le_bytes()).collect();
+            assert_eq!(told.0, held, "layer {layer}");
+        }
+        assert_eq!((s.keys.len(), s.factory.len()), (4, 8));
+        let area = s.area(0).unwrap();
+        assert_eq!(
+            (area.effect.0[..].to_vec(), area.palette.0.clone()),
+            (p.areas[0].base.to_vec(), p.areas[0].palette.to_vec())
+        );
+        assert_eq!(area.painted, [snapshot::Painted { lamp: 22, rgb: [3, 2, 1] }]);
+        assert_eq!(s.areas[1].painted, [snapshot::Painted { lamp: 37, rgb: [6, 5, 4] }]);
+        assert_eq!(s.macros.len(), 1);
+        let steps = snapshot::steps(&s.macros[0]);
+        assert_eq!((s.macros[0].slot, steps.len(), steps[16].delay_ms), (3, 17, 16));
+        assert_eq!(s.own.len(), 126, "also where the drawing has no key");
+        assert!(s.own.iter().all(|k| k.magnetic.0[..] == p.magnetic[usize::from(k.cell)][..]));
+        assert_eq!(s.own.iter().filter(|k| k.has_function()).map(|k| k.cell).collect::<Vec<_>>(), [25]);
+        assert!(check(&s).is_empty() && check_drawing(&s).is_empty(), "{:?} {:?}", check(&s), check_drawing(&s));
+
+        // As the app keeps it, and no serial number in it.
+        let json = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<SparkSnapshot>(&json).unwrap(), s);
+        let serial: String = state.serial.iter().map(|b| format!("{b:02x}")).collect();
+        assert!(!json.to_lowercase().contains(&serial[..8]) && !json.contains("SERIAL"));
+    }
+}
+
+/// How many questions a backup of the AK820 V2 takes, the introduction
+/// counted.
+fn questions_of_a_backup() -> usize {
+    let sim = Sim::ak820_v2();
+    opened(&sim).read_all().unwrap();
+    let state = sim.state();
+    state.requests.len()
+}
+
+#[test]
+fn a_read_cut_short_anywhere_gives_no_backup() {
+    let requests = questions_of_a_backup();
+    assert!((250..400).contains(&requests), "{requests} questions");
+    for n in 4..=requests {
+        let sim = Sim::ak820_v2();
+        let mut kb = opened(&sim);
+        sim.state().faults.mute_from = Some(n);
+        assert!(matches!(kb.read_all(), Err(SparkError::Timeout(_))), "silent from question {n}");
+    }
+    // The cable pulled.
+    let sim = Sim::ak820_v2();
+    let mut kb = opened(&sim);
+    sim.state().faults.fail_write = Some(requests - 1);
+    assert!(kb.read_all().is_err_and(|e| e.needs_reopen()));
+}
+
+#[test]
+fn a_change_in_between_gives_no_backup() {
+    let requests = questions_of_a_backup();
+    // The user switches the profile, at any moment after the question which
+    // one it is.
+    for n in (6..=requests).step_by(7) {
+        let sim = Sim::ak820_v2();
+        let mut kb = opened(&sim);
+        sim.state().faults.switched = Some((n, 2));
+        assert!(matches!(kb.read_all(), Err(SparkError::Changed)), "switched before question {n}");
+    }
+    // Another program writes: a key, a magnetic setting, a macro.
+    for reply in [[3, 4, 0, 1, 1, 5], [4, 2, 1, 1, 0, 9], [7, 2, 0, 1, 1, 0]] {
+        let sim = Sim::ak820_v2();
+        let mut kb = opened(&sim);
+        sim.state().faults.before = vec![(100, reply.to_vec())];
+        assert!(matches!(kb.read_all(), Err(SparkError::Changed)), "{reply:?}");
+    }
+    // Another program that only reads doesn't matter.
+    let sim = Sim::ak820_v2();
+    let mut kb = opened(&sim);
+    sim.state().faults.before = vec![(100, vec![5, 3, 0, 8, 1, 2, 3]), (200, vec![4, 1, 5, 20, 9])];
+    kb.read_all().unwrap();
+    assert_eq!(kb.watch().foreign, 2);
+}
+
+#[test]
+fn an_older_or_simpler_keyboard_can_be_read_too() {
+    let sim = Sim::ak820_v2();
+    {
+        let mut s = sim.state();
+        s.protocol = [1, 0, 0, 9];
+        s.faults.unknown = vec![(2, 0x0A), (2, 0x0B), (2, 0x0D), (4, 1), (6, 1)];
+    }
+    let s = opened(&sim).read_all().unwrap();
+    assert_eq!((s.double_lamps, s.space_lamps, s.light_sleep, s.factory.len()), (false, 1, 0, 0));
+    assert!(s.own.iter().all(|k| k.magnetic.0.is_empty() && k.advanced.0.is_empty()));
+    let asked = heads(&sim).iter().filter(|r| r[0] == 4 || r[0] == 6).count();
+    assert_eq!(asked, 2, "each asked once, not for every key");
+    // It says its switches are magnetic, and not how they are set: nobody
+    // could tell whether a save left them alone.
+    assert_eq!(check(&s), [Reason::NoMagnetic]);
+    sim.state().features[0] = 1;
+    assert!(check(&opened(&sim).read_all().unwrap()).is_empty(), "a mechanical one has none");
+}
+
+#[test]
+fn a_drawing_that_makes_no_sense_is_told() {
+    let s = opened(&Sim::ak980_max()).read_all().unwrap();
+    let put = |cell: usize, raw: u16, s: &SparkSnapshot| {
+        let mut s = s.clone();
+        s.places.0[2 * cell..2 * cell + 2].copy_from_slice(&raw.to_le_bytes());
+        s
+    };
+    // A second key where Esc is.
+    assert_eq!(check_drawing(&put(20, 1, &s)), [Reason::Drawing("two keys in one place")]);
+    let mut none = s.clone();
+    none.places.0.fill(0);
+    assert_eq!(check_drawing(&none), [Reason::Drawing("too few keys")]);
+    // The lights don't need the drawing.
+    assert!(check(&none).is_empty());
+}
+
+#[test]
+fn a_keyboard_that_makes_no_sense_is_told() {
+    let s = opened(&Sim::ak980_max()).read_all().unwrap();
+    let mut bad = s.clone();
+    bad.own[22].magnetic.0.clear();
+    assert_eq!(check(&bad), [Reason::NoMagnetic], "one key's are missing");
+    let mut bad = s.clone();
+    bad.areas[0].effect.0[1] = bad.areas[0].effects;
+    assert_eq!(check(&bad), [Reason::Effect { area: 0 }]);
+    let mut bad = s.clone();
+    bad.areas[1].effect.0.pop();
+    assert_eq!(check(&bad), [Reason::Effect { area: 1 }], "a damaged file");
+    let mut odd = s.clone();
+    odd.areas[1].effect.0[2] = 101;
+    assert!(check(&odd).is_empty(), "odd, and still the person's light");
+    let mut bad = s.clone();
+    bad.areas.remove(0);
+    assert_eq!(check(&bad), [Reason::NoKeyLights]);
+    let mut bad = s.clone();
+    bad.keys.pop();
+    bad.format = 2;
+    assert_eq!(check(&bad), [Reason::Format(2), Reason::Length("key layers")]);
+    let mut dark = s;
+    dark.areas.clear();
+    assert!(check(&dark).is_empty(), "no lights at all is fine");
+}
+
+/// Everything that was written.
+fn writes(sim: &Sim) -> Vec<Vec<u8>> {
+    heads(sim).into_iter().filter(|r| r[..2] == [5, 2]).collect()
+}
+
+/// An opened keyboard, read, with the light it shows and what it has.
+fn read(sim: &Sim) -> (Spark, SparkSnapshot, Light) {
+    let mut kb = opened(sim);
+    let s = kb.read_all().unwrap();
+    let area = s.area(0).unwrap();
+    let light = Light { effect: area.effect().unwrap(), palette: area.palette().unwrap() };
+    (kb, s, light)
+}
+
+/// `light` with a value of its effect changed.
+fn with(light: Light, change: impl Fn(&mut Base)) -> Light {
+    let mut base = light.effect.base();
+    change(&mut base);
+    Light { effect: Effect::chosen(base).unwrap(), ..light }
+}
+
+fn kept(_: &Proof) -> Result<()> {
+    Ok(())
+}
+
+#[test]
+fn a_save_writes_what_differs_once_and_reads_it_back() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, old) = read(&sim);
+    assert!(!kb.set_light(&s, 0, &old).unwrap(), "the same: nothing to write");
+    assert!(writes(&sim).is_empty());
+
+    let new = with(old, |b| b.brightness -= 20);
+    assert!(kb.set_light(&s, 0, &new).unwrap());
+    assert_eq!(writes(&sim), [[5, 2, 0, 0, 1, 3, 60, 50]], "the effect alone");
+    assert_eq!(sim.state().profile().areas[0].base, [1, 3, 60, 50, 0, 0]);
+
+    // A colour: the palette first, then the effect, also when that stays.
+    let mut new = new;
+    new.palette = new.palette.with(1, [9, 8, 7]).unwrap();
+    kb.set_light(&s, 0, &new).unwrap();
+    let sent = writes(&sim);
+    assert_eq!((sent.len(), sent[1][3], sent[2].clone()), (3, 1, vec![5, 2, 0, 0, 1, 3, 60, 50]));
+    assert_eq!(sim.state().profile().areas[0].palette[4..7], [7, 8, 9]);
+
+    // And back to what the backup says, byte for byte.
+    assert_eq!(kb.restore_lights(&s).unwrap(), [0]);
+    assert_eq!(kb.read_all().unwrap(), s);
+    assert_eq!(kb.restore_lights(&s).unwrap(), [] as [u8; 0]);
+}
+
+#[test]
+fn a_colours_fourth_byte_is_the_keyboards() {
+    let sim = Sim::ak980_max();
+    sim.state().profile_mut().areas[0].palette[3] = 7;
+    let (mut kb, s, old) = read(&sim);
+    // Chosen colours have none, and the keyboard's own are no difference.
+    let mut same = old;
+    same.palette = old.palette.with(2, old.palette.0[2].rgb).unwrap();
+    assert!(!kb.set_light(&s, 0, &same).unwrap());
+    let mut new = old;
+    new.palette = old.palette.with(2, [1, 2, 3]).unwrap();
+    kb.set_light(&s, 0, &new).unwrap();
+    assert_eq!(sim.state().profile().areas[0].palette[3], 0);
+    kb.restore_lights(&s).unwrap();
+    assert_eq!(sim.state().profile().areas[0].palette[3], 7, "it reported that itself");
+}
+
+#[test]
+fn the_first_write_changes_nothing() {
+    for silent in [false, true] {
+        let sim = Sim::ak980_max();
+        // Also when nobody could choose it.
+        sim.state().profile_mut().areas[0].base = [1, 3, 80, 50, 0, 8];
+        let (mut kb, s, _) = read(&sim);
+        sim.state().faults.silent_writes = silent;
+        assert_eq!(kb.rewrite_effect(&s, 0).unwrap(), !silent);
+        assert_eq!(writes(&sim), [[5, 2, 0, 0, 1, 3, 80, 50, 0, 8]]);
+        assert_eq!(kb.read_all().unwrap(), s);
+    }
+    // It holds the same afterwards, and still it doesn't know the command.
+    let sim = Sim::ak980_max();
+    let (mut kb, s, _) = read(&sim);
+    sim.state().faults.refused = vec![[0, 0]];
+    assert!(matches!(kb.rewrite_effect(&s, 0), Err(SparkError::Unknown(c)) if c == [5, 2, 0, 0]));
+}
+
+#[test]
+fn a_write_is_never_repeated_by_itself() {
+    let try_it = |change: &dyn Fn(&mut sim::Faults)| {
+        let sim = Sim::ak980_max();
+        let (mut kb, s, old) = read(&sim);
+        change(&mut sim.state().faults);
+        let r = kb.set_light(&s, 0, &with(old, |b| b.brightness = 10));
+        assert_eq!(writes(&sim).len(), 1);
+        r
+    };
+    // Not answered, but done: the read-back tells.
+    assert!(try_it(&|f| f.silent_writes = true).unwrap());
+    // Answered, but not done.
+    assert!(matches!(try_it(&|f| f.ignore_writes = true), Err(SparkError::Readback("effect"))));
+    // The old value for a while, then the new one.
+    assert!(try_it(&|f| f.stale_reads = 3).unwrap());
+    // Refused, and not done; refused, and done all the same.
+    let refused = |done: bool| {
+        try_it(&move |f| {
+            f.refused = vec![[0, 0]];
+            f.ignore_writes = !done;
+        })
+    };
+    assert!(matches!(refused(false), Err(SparkError::Unknown(_))));
+    assert!(refused(true).unwrap());
+
+    // Another effect than asked for.
+    let sim = Sim::ak980_max();
+    let (mut kb, s, old) = read(&sim);
+    sim.state().faults.highest_effect = Some(3);
+    let other = with(old, |b| b.effect = 19);
+    assert!(matches!(kb.set_light(&s, 0, &other), Err(SparkError::Readback("effect"))));
+    kb.restore_lights(&s).unwrap();
+    assert_eq!(sim.state().profile().areas[0].base, [1, 3, 80, 50, 0, 0]);
+}
+
+#[test]
+fn an_effect_nobody_could_choose_goes_back_as_it_was() {
+    let sim = Sim::ak980_max();
+    let odd = [5, 3, 130, 255, 2, 8];
+    sim.state().profile_mut().areas[0].base = odd;
+    let (mut kb, s, old) = read(&sim);
+    assert!(check(&s).is_empty());
+    let plain = Base { on: 1, effect: 4, brightness: 50, speed: 50, direction: 0, colour: 0 };
+    kb.set_light(&s, 0, &Light { effect: Effect::chosen(plain).unwrap(), ..old }).unwrap();
+    assert!(kb.set_light(&s, 0, &old).is_err(), "nobody chose it");
+    assert_eq!(kb.restore_lights(&s).unwrap(), [0]);
+    assert_eq!(sim.state().profile().areas[0].base, odd);
+}
+
+#[test]
+fn what_could_not_go_back_is_not_written_over() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, old) = read(&sim);
+    // An effect it doesn't say it has runs now.
+    sim.state().profile_mut().areas[0].base[1] = 30;
+    let new = with(old, |b| b.brightness = 10);
+    assert!(matches!(kb.set_light(&s, 0, &new), Err(SparkError::Blocked(_))));
+    assert!(writes(&sim).is_empty());
+}
+
+#[test]
+fn what_it_does_not_have_is_not_written() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, old) = read(&sim);
+    let mut palette = old.palette;
+    palette.0[2].rgb = [1, 1, 1];
+    let old = old.effect.base();
+    for (area, base) in [
+        (0, Base { effect: 20, ..old }),
+        (1, Base { effect: 5, ..old }),
+        (0, Base { on: 3, ..old }),
+        (0, Base { brightness: 101, ..old }),
+        (0, Base { colour: 8, ..old }),
+    ] {
+        // Not even the colours, which would be fine: both or nothing.
+        let b = base;
+        let raw = [5, 1, area, 0, b.on, b.effect, b.brightness, b.speed, b.direction, b.colour];
+        let effect = Effect::as_read(&frame::wire(&raw)[1..]).unwrap();
+        assert!(kb.set_light(&s, area, &Light { effect, palette }).is_err(), "{base:?}");
+    }
+    assert!(writes(&sim).is_empty());
+}
+
+#[test]
+fn a_save_never_reaches_another_profile() {
+    // The user or another program switches the profile right before any one
+    // of the save's requests, and the keyboard says so or not.
+    let mut landed = Vec::new();
+    for silently in [false, true] {
+        for after in 1.. {
+            let sim = Sim::ak980_max();
+            let (mut kb, s, old) = read(&sim);
+            let mut new = with(old, |b| b.brightness = 10);
+            new.palette = old.palette.with(1, [1, 2, 3]).unwrap();
+            let others = sim.state().profiles[2].clone();
+            let at = sim.state().requests.len() + after;
+            let fault = Some((at, 2));
+            match silently {
+                true => sim.state().faults.switched_silently = fault,
+                false => sim.state().faults.switched = fault,
+            }
+            let r = kb.set_light(&s, 0, &new);
+            let state = sim.state();
+            if state.requests.len() < at {
+                r.unwrap();
+                break;
+            }
+            let what = format!("silently: {silently}, before request {after}: {r:?}");
+            let wrote = state.requests[at - 1][..2] == [5, 2];
+            assert_eq!(state.profiles[2] != others, wrote, "{what}");
+            if wrote {
+                // The packet was already on its way.
+                landed.push(after);
+                assert!(matches!(r, Err(SparkError::Changed)), "{what}");
+                assert!(state.requests[at..].iter().all(|r| r[..2] != [5, 2]), "{what}");
+            } else {
+                let stopped = matches!(r, Err(SparkError::Changed | SparkError::OtherProfile { now: 2, wanted: 0 }));
+                assert!(stopped, "{what}");
+            }
+        }
+    }
+    assert_eq!(landed.len(), 4, "the colours and the effect, twice: {landed:?}");
+
+    // Another program says it switched, and nothing else does. Asked, the
+    // keyboard says it is still on the first one: that counts too.
+    let sim = Sim::ak980_max();
+    let (mut kb, _, _) = read(&sim);
+    let before = kb.watch().profile_changes;
+    sim.state().says(&[2, 3, 2, 1]);
+    kb.ask(Read::System).unwrap();
+    assert_eq!(kb.watch().profile_changes, before + 1);
+    kb.ask(Read::Profile).unwrap();
+    assert_eq!(kb.watch().profile_changes, before + 2);
+    // Switched, and nobody said so until it was asked.
+    sim.state().active = 3;
+    assert_eq!(kb.read_all().unwrap().profile, 3);
+    assert_eq!(kb.watch().profile_changes, before + 3);
+}
+
+#[test]
+fn another_keyboards_backup_is_not_put_back() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, old) = read(&sim);
+    let new = with(old, |b| b.brightness = 10);
+    let changes: [fn(&mut SparkSnapshot); 4] = [
+        |s| s.device.board += 1,
+        |s| s.device.firmware[3] += 1,
+        |s| s.device.protocol[2] += 1,
+        |s| s.device.switches = 1,
+    ];
+    for change in changes {
+        let mut other = s.clone();
+        change(&mut other);
+        assert!(matches!(kb.restore_lights(&other), Err(SparkError::OtherKeyboard)));
+        assert!(matches!(kb.set_light(&other, 0, &new), Err(SparkError::OtherKeyboard)));
+        assert!(matches!(kb.rewrite_effect(&other, 0), Err(SparkError::OtherKeyboard)));
+    }
+    let mut bad = s.clone();
+    bad.areas[0].effect.0[1] = 200;
+    assert!(matches!(kb.restore_lights(&bad), Err(SparkError::NotSane(_))));
+    assert!(matches!(kb.set_light(&bad, 0, &new), Err(SparkError::NotSane(_))));
+    sim.state().switch_profile(1);
+    assert!(matches!(kb.restore_lights(&s), Err(SparkError::OtherProfile { now: 1, wanted: 0 })));
+    assert!(writes(&sim).is_empty());
+}
+
+#[test]
+fn a_restore_goes_on_with_the_rest() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, _) = read(&sim);
+    {
+        let mut st = sim.state();
+        for a in &mut st.profile_mut().areas {
+            (a.base[2], a.palette[0]) = (10, 99);
+        }
+        // The colours of the keys don't take.
+        st.faults.ignored = vec![[0, 1]];
+    }
+    assert!(matches!(kb.restore_lights(&s), Err(SparkError::Readback("colours"))));
+    {
+        let st = sim.state();
+        let (now, old) = (&st.profile().areas, Sim::ak980_max().state().profile().areas.clone());
+        assert_eq!((now[0].base, &now[1]), (old[0].base, &old[1]), "all but the colours that don't take");
+    }
+    assert_eq!(writes(&sim).len(), 4);
+}
+
+#[test]
+fn a_light_goes_back_after_the_cable_was_out() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, old) = read(&sim);
+    sim.state().faults.gone_after_write = true;
+    let e = kb.set_light(&s, 0, &with(old, |b| b.brightness = 10)).unwrap_err();
+    assert!(e.needs_reopen(), "{e}");
+    assert_ne!(sim.state().profile().areas[0].base[2], 80);
+    sim.state().faults = sim::Faults::default();
+    let mut again = opened(&sim);
+    assert_eq!(again.restore_lights(&s).unwrap(), [0]);
+    assert_eq!(again.read_all().unwrap(), s);
+}
+
+#[test]
+fn a_changed_magnetic_setting_is_noticed_whatever_else_happens() {
+    for ignored in [false, true] {
+        let sim = Sim::ak980_max();
+        let (mut kb, mut s, old) = read(&sim);
+        let new = with(old, |b| b.brightness = 10);
+        // As it should be: nothing but the light changes.
+        assert!(kb.proving(&s, kept, |kb| kb.set_light(&s, 0, &new)).unwrap());
+        // The keyboard changes a key's settings with the light, in a save
+        // that works and in one that doesn't read back. Cell 125 has no key.
+        {
+            let mut st = sim.state();
+            st.faults.touched = Some(if ignored { 125 } else { 44 });
+            st.faults.highest_effect = ignored.then_some(0);
+        }
+        // Nor does it matter what the drawing says.
+        s.places.0.fill(0);
+        let save = kb.proving(&s, kept, |kb| kb.set_light(&s, 0, &old));
+        let cell = if ignored { 125 } else { 44 };
+        assert!(matches!(save, Err(SparkError::MagneticChanged(c)) if c == [cell]), "ignored: {ignored}");
+        // Nothing more goes out, whoever asks.
+        let sent = writes(&sim).len();
+        assert!(matches!(kb.restore_lights(&s), Err(SparkError::Locked)));
+        assert!(matches!(kb.set_light(&s, 0, &new), Err(SparkError::Locked)));
+        assert!(matches!(kb.rewrite_effect(&s, 0), Err(SparkError::Locked)));
+        assert!(matches!(kb.proving(&s, kept, |kb| kb.set_light(&s, 0, &new)), Err(SparkError::Locked)));
+        assert_eq!(writes(&sim).len(), sent);
+    }
+}
+
+#[test]
+fn without_a_proof_nothing_is_written() {
+    // A magnetic keyboard that stops telling its settings.
+    let sim = Sim::ak980_max();
+    let (mut kb, s, old) = read(&sim);
+    let new = with(old, |b| b.brightness = 10);
+    sim.state().faults.unknown = vec![(4, 1)];
+    let save = kb.proving(&s, kept, |kb| kb.set_light(&s, 0, &new));
+    assert!(matches!(save, Err(SparkError::NotSane(r)) if r == [Reason::NoMagnetic]));
+    sim.state().faults.unknown.clear();
+    // One that couldn't be stored.
+    let full = |_: &Proof| Err(SparkError::NotKept("disk full".into()));
+    let save = kb.proving(&s, full, |kb| kb.set_light(&s, 0, &new));
+    assert!(matches!(save, Err(SparkError::NotKept(_))));
+    assert!(writes(&sim).is_empty());
+    // A save that wrote nothing needs no comparison.
+    let asked = sim.state().requests.len();
+    assert!(!kb.proving(&s, kept, |kb| kb.set_light(&s, 0, &old)).unwrap());
+    assert!(sim.state().requests.len() - asked < 300);
+}
+
+#[test]
+fn a_save_that_was_not_compared_closes_the_keyboard_until_it_is() {
+    for touched in [false, true] {
+        let sim = Sim::ak980_max();
+        let (mut kb, s, old) = read(&sim);
+        let new = with(old, |b| b.brightness = 10);
+        {
+            let mut st = sim.state();
+            st.faults.gone_after_write = true;
+            st.faults.touched = touched.then_some(44);
+        }
+        let stored = std::cell::RefCell::new(None);
+        let keep = |p: &Proof| {
+            *stored.borrow_mut() = Some(serde_json::to_string(p).unwrap());
+            Ok(())
+        };
+        let Err(SparkError::Unproven(proof)) = kb.proving(&s, keep, |kb| kb.set_light(&s, 0, &new)) else {
+            panic!("the cable went before the comparison");
+        };
+        let on_disk: Proof = serde_json::from_str(stored.borrow().as_deref().unwrap()).unwrap();
+        assert_eq!(on_disk, *proof);
+        assert!(matches!(kb.restore_lights(&s), Err(SparkError::Unproven(_) | SparkError::Transport(_))));
+
+        // The next connection, on another profile first.
+        sim.state().faults = sim::Faults::default();
+        let sent = writes(&sim).len();
+        let mut kb = opened(&sim);
+        kb.owe(on_disk);
+        assert!(matches!(kb.restore_lights(&s), Err(SparkError::Unproven(_))));
+        assert_eq!(writes(&sim).len(), sent);
+        sim.state().switch_profile(1);
+        assert!(matches!(kb.prove(), Err(SparkError::OtherProfile { now: 1, wanted: 0 })));
+        sim.state().switch_profile(0);
+        if touched {
+            assert!(matches!(kb.prove(), Err(SparkError::MagneticChanged(c)) if c == [44]));
+            assert!(matches!(kb.restore_lights(&s), Err(SparkError::Locked)));
+        } else {
+            kb.prove().unwrap();
+            assert_eq!(kb.restore_lights(&s).unwrap(), [0]);
+            assert_eq!(kb.read_all().unwrap(), s);
+        }
+    }
+}
+
+#[test]
+fn a_switched_profile_is_no_changed_magnetic_setting() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, old) = read(&sim);
+    let new = with(old, |b| b.brightness = 10);
+    let save = kb.proving(&s, kept, |kb| {
+        let r = kb.set_light(&s, 0, &new);
+        sim.state().switch_profile(1);
+        r
+    });
+    assert!(matches!(save, Err(SparkError::Unproven(_))));
+    sim.state().switch_profile(0);
+    kb.prove().unwrap();
+    kb.restore_lights(&s).unwrap();
+}
+
+#[test]
+fn what_another_program_changed_locks_nothing() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, old) = read(&sim);
+    let new = with(old, |b| b.brightness = 10);
+    let save = kb.proving(&s, kept, |kb| {
+        let r = kb.set_light(&s, 0, &new);
+        let mut st = sim.state();
+        st.profile_mut().magnetic[30][1] ^= 1;
+        st.says(&[4, 2, 1, 9]);
+        r
+    });
+    assert!(matches!(save, Err(SparkError::MagneticByOthers(c)) if c == [30]));
+    kb.restore_lights(&s).unwrap();
+}
+
+#[test]
+fn a_full_read_tells_how_far_it_is_and_can_be_stopped() {
+    let sim = Sim::ak980_max();
+    let mut kb = opened(&sim);
+    let reading = Arc::new(Reading::default());
+    // What happened before it began is no change in between.
+    sim.state().says(&[2, 3, 1, 1]);
+    sim.state().says(&[5, 2, 0, 0, 1]);
+    kb.read_all_in(&reading, READ_TIME).unwrap();
+    assert!(QUESTIONS.abs_diff(reading.asked()) < 20, "{} questions", reading.asked());
+
+    let reading = Arc::new(Reading::default());
+    reading.stop();
+    assert!(matches!(kb.read_all_in(&reading, READ_TIME), Err(SparkError::Cancelled)));
+    assert!(matches!(kb.read_all_in(&Arc::default(), Duration::ZERO), Err(SparkError::TooSlow)));
+    // The next question is not part of it.
+    kb.ask(Read::Profile).unwrap();
+}
+
+#[test]
+fn an_erased_macro_slot_is_kept_as_it_is() {
+    let sim = Sim::ak980_max();
+    sim.state().profile_mut().macros[5].head = [0xFF; 6];
+    let s = opened(&sim).read_all().unwrap();
+    let [slot] = &s.macros[..] else { panic!("one slot that isn't empty") };
+    assert_eq!((slot.slot, &slot.head.0[..], slot.steps.0.len()), (5, &[0xFF; 6][..], 0));
 }

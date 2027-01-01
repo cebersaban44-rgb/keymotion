@@ -127,4 +127,8 @@ actionTextTitle: string, actionAdminBody: string, actionGameBody: string,
 /**
  * The same, as a button or a menu had the keys.
  */
-actionFieldBody: string, };
+actionFieldBody: string, 
+/**
+ * The same, as Ctrl, Shift, Alt or Win was held.
+ */
+actionHeldBody: string, };

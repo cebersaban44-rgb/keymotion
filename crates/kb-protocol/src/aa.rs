@@ -40,6 +40,7 @@ pub mod info;
 pub mod keymap;
 pub mod macros;
 pub mod notify;
+pub mod options;
 pub mod perkey;
 pub mod realtime;
 pub mod screen;
@@ -49,7 +50,7 @@ pub mod screen;
 pub mod cmd {
     /// GET_DEVICE_INFO: identity, firmware version, battery, limits.
     pub const DEVICE_INFO: u8 = 0x10;
-    /// GET_GAME_MODE: the keyboard's system options (read only here).
+    /// GET_GAME_MODE: the keyboard's system options ([`super::options`]).
     pub const OPTIONS: u8 = 0x11;
     /// GET_KEY: base-layer keymap.
     pub const KEYMAP: u8 = 0x12;
@@ -63,6 +64,8 @@ pub mod cmd {
     pub const FN_KEYMAP: u8 = 0x16;
     /// GET_DEFAULT_FN_KEY_MATRIX: the factory Fn layer.
     pub const DEFAULT_FN: u8 = 0x1C;
+    /// SET_GAME_MODE.
+    pub const SET_OPTIONS: u8 = 0x21;
     /// SET_KEY.
     pub const SET_KEYMAP: u8 = 0x22;
     /// SET_LED_EFFECT.

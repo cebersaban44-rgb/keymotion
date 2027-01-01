@@ -20,6 +20,8 @@ import type { ThemePreference } from "../bindings/ThemePreference";
 import type { UiEnvironment } from "../bindings/UiEnvironment";
 import type { WindowsShortcut } from "../bindings/WindowsShortcut";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
+import type { OwnChoice } from "../bindings/OwnChoice";
+import type { OwnSettings } from "../bindings/OwnSettings";
 import type { EffectInfo } from "../bindings/EffectInfo";
 import type { EffectRequest } from "../bindings/EffectRequest";
 import type { LedColor } from "../bindings/LedColor";
@@ -35,6 +37,7 @@ import type { KeyboardSettings } from "../bindings/KeyboardSettings";
 import type { KeyboardSettingsState } from "../bindings/KeyboardSettingsState";
 import type { MacroInfo } from "../bindings/MacroInfo";
 import type { MacrosState } from "../bindings/MacrosState";
+import type { SettingsOffer } from "../bindings/SettingsOffer";
 import type { SettingsReset } from "../bindings/SettingsReset";
 import type { AppFolder } from "../bindings/AppFolder";
 import type { BackupExported } from "../bindings/BackupExported";
@@ -778,6 +781,26 @@ let mockKeyboardSettings: KeyboardSettingsState = {
   writtenMs: null,
 };
 
+/** Browser preview only: what the AK980 PRO on firmware 3.01 holds, and what
+ *  it held before the guide's try. */
+let mockHeld: OwnSettings = { sleep: 5, responseLevel: 2 };
+let mockHeldBefore: OwnSettings | null = null;
+/** Browser preview only: `?cut`, a change of them was cut off; `?cut=other`:
+ *  maybe on another keyboard of the model; `?cut=odd`: what is there isn't
+ *  what that leaves. */
+let mockCut: string | null = new URLSearchParams(location.search).get("cut");
+
+/** As the backend offers them (dto.rs `SettingsOffer::read`). `?stays`: what
+ *  it holds is what the guide left before a firmware update. */
+function mockOffer(): SettingsOffer {
+  const query = new URLSearchParams(location.search);
+  const wireless = !query.has("nosleep");
+  const held = mockHeld;
+  const guide = wireless ? { ...held, sleep: held.sleep === 1 ? 2 : 1 } : { ...held, responseLevel: held.responseLevel === 5 ? 4 : 5 };
+  const sleep = wireless ? [...new Set([0, 1, 5, 10, 20, 30, held.sleep])].sort((a, b) => a - b) : [];
+  return { sleep, usual: held, held, guide, ...(query.has("stays") && { stays: held }) };
+}
+
 /** What the app last wrote to the settings page (sleep, key response, key
  *  locks) of the keyboards with this record id; AJAZZ's defaults when it
  *  never did (`source`). The keyboard cannot report them. */
@@ -795,10 +818,47 @@ export function tryKeyboardSettings(): Promise<void> {
       await mockDelay(500);
       if (new URLSearchParams(location.search).has("failSettings")) throw new Error("no echo after command 04 02");
       mockTrial.settings = "set";
+      if (mockAa()) {
+        [mockHeldBefore, mockHeld] = [mockHeld, mockOffer().guide!];
+        mockSaved("settings");
+      }
       mockEmitKeyboards();
       return;
     }
     return serial(() => invoke("try_keyboard_settings"));
+  });
+}
+
+/** A change of its own settings was cut off: put back what the keyboard held
+ *  before the one made `atMs` (flash write, read back). */
+export function putSettingsBack(atMs: number): Promise<void> {
+  return flashWrite(async () => {
+    if (import.meta.env.DEV && !inTauri) {
+      await mockDelay(500);
+      if (new URLSearchParams(location.search).has("failSettings")) throw new Error("the keyboard settings read back differs from what was written");
+      mockCut = null;
+      mockEmitKeyboards();
+      return;
+    }
+    return serial(() => invoke("put_settings_back", { atMs }));
+  });
+}
+
+/** Set the sleep time or key response time of a keyboard that says what it
+ *  holds (flash write, read back): it says so in the next keyboard list. What
+ *  isn't chosen stays, or goes back to what it was before the guide's try. */
+export function writeHeldSettings(choice: OwnChoice): Promise<void> {
+  return flashWrite(async () => {
+    if (import.meta.env.DEV && !inTauri) {
+      await mockDelay(500);
+      if (new URLSearchParams(location.search).has("failSettings")) throw new Error("the keyboard settings read back differs from what was written");
+      mockHeld = { ...(mockTrial.settings === "set" ? mockHeldBefore : null) ?? mockHeld, ...choice };
+      mockHeldBefore = mockTrial.settings = null;
+      mockSaved("settings");
+      mockEmitKeyboards();
+      return;
+    }
+    return serial(() => invoke("write_held_settings", { choice }));
   });
 }
 
@@ -965,7 +1025,7 @@ export async function getDiagnostics(language: string, context?: string): Promis
       perKey: "per-key colours",
       keymap: "keymap",
       macros: "macros",
-      restore: "restore",
+      restore: "restore", settings: "its own settings",
     };
     const aaSection = aa
       ? [
@@ -2117,7 +2177,7 @@ export function mockAaBackupFile(aa: MockAa, atMs = 1763500000000): string {
 
 /** `?mock=aa769`, `aa8802`: when a save of each kind last read back on the
  *  stand-in keyboard (`AaStatus.readBack`), and who follows its list. */
-const mockReadBack: AaReadBack = { effect: null, perKey: null, keymap: null, macros: null, restore: null };
+const mockReadBack: AaReadBack = { effect: null, perKey: null, keymap: null, macros: null, restore: null, settings: null };
 const mockKeyboardListeners = new Set<(k: KeyboardInfo[]) => void>();
 
 /** Browser preview only: a save of `kind` went well on the stand-in
@@ -2159,7 +2219,9 @@ const ALL_STEPS: UnlockStep[] = ["effect", "live", "perKey", "keymap", "macros",
 
 /** The settings the guide put aside are back on the keyboard. */
 function mockSettingsBack() {
-  if (mockTrial.settings === "set") mockTrial.settings = mockKeyboardSettings.source === "default" ? "default" : "back";
+  if (mockTrial.settings !== "set") return;
+  mockTrial.settings = !mockHeldBefore && mockKeyboardSettings.source === "default" ? "default" : "back";
+  if (mockHeldBefore) [mockHeld, mockHeldBefore] = [mockHeldBefore, null];
 }
 
 function mockEmitKeyboards() {
@@ -2180,7 +2242,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
           : null;
   // Its own settings are its owner's to try, but on the keyboard they were
   // tried on.
-  const waits = kb.connection === "usb" && kb.features.includes("options") && kb.modelId !== "ajazz-ak980-pro";
+  const waits = kb.connection === "usb" && kb.features.includes("options") && !(kb.modelId === "ajazz-ak980-pro" && !kb.facts.reportsSettings);
   const but = (s: UnlockStep) => s !== "settings" || (waits ? mockTrial.open.has(s) : kb.features.includes("options"));
   const trial: TrialInfo | undefined = standing || waits
     ? {
@@ -2527,7 +2589,9 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
 function mockAaKeyboard(aa: MockAa): KeyboardInfo {
   const flags = new Set((new URLSearchParams(location.search).get("aa") ?? "").split(",").filter(Boolean));
   const turned = flags.has("turned");
-  const features: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"];
+  // AJAZZ's web driver offers the AK980 PRO's own settings, not the V2 PRO's.
+  const own = aa.modelId === "ajazz-ak980-pro";
+  const features: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", ...(own ? (["options"] as const) : []), "screen", "clock", "battery"];
   const readOnly: AaStatus["readOnly"] = flags.has("insane")
     ? { kind: "not-sane", reasons: ["keymap page 0x0E at slot 12 is not one this app knows"], readFailed: false }
     : flags.has("notread")
@@ -2594,6 +2658,11 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     topKey: aa.topKey,
     topMedia: 0x33c,
     battery: flags.has("nofn") ? null : { percent: 100, readAtMs: Date.now() - 20_000 },
+    settings: own && mockCut === null ? mockOffer() : undefined,
+    settingsCut:
+      own && mockCut !== null
+        ? { atMs: Date.now() - 60_000, fits: mockCut !== "odd", held: mockHeld, wireless: !new URLSearchParams(location.search).has("nosleep"), same: mockCut !== "other" }
+        : undefined,
     featureStates: [],
     geometry: (aa.ak980Body ? ak980Geometry : v2ProGeometry) as GeometryInfo,
   };

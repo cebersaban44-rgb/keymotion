@@ -302,7 +302,8 @@ impl<C: FeaturePort> Driver<C> {
     /// Store the keyboard settings page (sleep, key response, key locks):
     /// "04 xx" only, where it was measured (`04 17`); the keyboard echoes
     /// the page's byte sum, which is checked. `going` is called right before
-    /// the page goes. **Writes memory.**
+    /// the page goes. An "AA" keyboard's are
+    /// [`crate::aa::AaDriver::write_settings`]. **Writes memory.**
     pub fn write_settings(
         &mut self,
         settings: &kb_protocol::sonix::settings::KeyboardSettings,
@@ -696,7 +697,10 @@ impl Ports {
                     Protocol::ShinetekFf02 => kb_core::shinetek::open(hid, iface, kb_core::shinetek::Journal::none())
                         .map(crate::kinds::ask_shinetek)
                         .map_err(|e| e.to_string()),
-                    Protocol::SparkLink => crate::kinds::ask_spark(kb_core::spark::open(hid, iface, &all)),
+                    Protocol::SparkLink => {
+                        let limit = crate::kinds::SPARK_ASKING;
+                        crate::kinds::ask_spark(kb_core::spark::open_to_ask(hid, iface, &all, limit))
+                    }
                     Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::ShinetekFf01 => Err(NOTHING_TO_ASK.into()),
                 }
             }

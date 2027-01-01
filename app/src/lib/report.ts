@@ -9,13 +9,17 @@
 // `unplacedError`; each one once a session), a crash note from an earlier
 // run (once), and a keyboard that isn't supported yet (Welcome).
 
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect } from "react";
 import { create } from "zustand";
+import type { ReportDraft } from "../bindings/ReportDraft";
 import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
 import { unknownOnCable } from "./connectRules";
 import { follow } from "./follow";
-import { getUnsupportedKeyboards, onUnsupportedChanged, unsupportedReport } from "./ipc";
+import type { MessageKey } from "./i18n";
+import { getUnsupportedKeyboards, inTauri, onUnsupportedChanged, unsupportedReport } from "./ipc";
 import { firmwareVersion, isAk980Candidate, isNewAk980Firmware, parseDetails, type KeyboardDetails } from "./newFirmware";
+import type { PageId } from "./store";
 
 export interface ReportRequest {
   /** A problem (the "bug" form) or a keyboard support request. */
@@ -44,12 +48,41 @@ export interface ReportRequest {
   onSent?: () => void;
 }
 
+/** A mistake in the translation: a small window of its own
+ *  (components/TranslationDialog.tsx), from Settings or from the report
+ *  window, with what was written there already. */
+export interface TranslationRequest {
+  kind: "translation";
+  text?: string;
+  page: PageId | "other";
+}
+
+/** Sends a report; the error says why not (`reportFailure`). */
+export function sendReport(draft: ReportDraft, locale: string): Promise<number> {
+  if (import.meta.env.DEV && !inTauri) {
+    (window as unknown as { __ksMockReport: ReportDraft }).__ksMockReport = draft;
+    return new Promise((ok, fail) =>
+      setTimeout(() => (new URLSearchParams(location.search).has("reportFail") ? fail(new Error("report offline: test")) : ok(1)), 400),
+    );
+  }
+  return invoke<number>("report_send", { draft, locale });
+}
+
+/** What to say when a report couldn't be sent. */
+export function reportFailure(error: string): MessageKey {
+  if (error.startsWith("report too many")) return "report.fail.tooMany";
+  if (error.startsWith("report paused")) return "report.fail.paused";
+  if (error.startsWith("report busy")) return "report.fail.busy";
+  if (error.startsWith("report refused")) return "report.fail.refused";
+  return "report.fail.offline";
+}
+
 interface ReportStore {
   /** The report dialog's request, while it is open. */
-  request: ReportRequest | null;
+  request: ReportRequest | TranslationRequest | null;
   /** An unexpected error (its original text) offered for reporting. */
   problem: string | null;
-  openReport: (request: ReportRequest) => void;
+  openReport: (request: ReportRequest | TranslationRequest) => void;
   closeReport: () => void;
   dismissProblem: () => void;
 }

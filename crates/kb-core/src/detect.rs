@@ -79,10 +79,10 @@ pub fn app_capabilities(model: &Model, kind: ConnectionKind) -> Vec<Capability> 
 /// Features this app drives in `mode` (one of `model`'s), out of what the
 /// model file says the keyboard offers there.
 ///
-/// - USB: the command and screen channels. Keyboard options (the settings
-///   page `04 17`: sleep, key response, key locks) only in the "04 xx"
-///   family, on the keyboards whose maker's program builds that page. The "04 xx" firmware has no battery
-///   reading over USB; the "AA" family reports the battery in its device
+/// - USB: the command and screen channels. Keyboard options (sleep, key
+///   response) on the keyboards whose maker's program offers them
+///   ([`ModeSpec::settings`]). The "04 xx" firmware has no battery reading
+///   over USB; the "AA" family reports the battery in its device
 ///   information.
 /// - Bluetooth: no vendor channel; only the standard GATT battery service.
 /// - 2.4 GHz receiver: what the feature registry offers there
@@ -96,7 +96,7 @@ pub fn mode_capabilities(model: &Model, mode: &ModeSpec) -> Vec<Capability> {
         .copied()
         .filter(|c| match mode.kind {
             ConnectionKind::Usb => match c {
-                Capability::Options => family.own_settings,
+                Capability::Options => family.own_settings && mode.settings.is_some(),
                 Capability::Battery => family.battery_on_cable,
                 _ => true,
             },
@@ -349,11 +349,19 @@ impl UnknownKeyboard {
         format!("{:04X}:{:04X}:{bus}", self.vid, self.pid)
     }
 
-    /// The OS path of the command channel it [`Self::speaks`] on.
+    /// The OS paths of the command channels it [`Self::speaks`] on: one for
+    /// each keyboard with these ids and this name that is on the cable. They
+    /// are one entry here, and nothing tells them apart.
+    pub fn command_paths(&self) -> impl Iterator<Item = &str> {
+        self.collections.iter().zip(&self.paths).filter_map(move |(&(page, usage, _), path)| {
+            let speaks = self.speaks?;
+            (crate::shape::command_usage(page, usage) == Some(speaks)).then_some(path.as_str())
+        })
+    }
+
+    /// The first of [`Self::command_paths`].
     pub fn command_path(&self) -> Option<&str> {
-        let speaks = self.speaks?;
-        let at = |&(page, usage, _): &(u16, u16, i32)| crate::shape::command_usage(page, usage) == Some(speaks);
-        self.paths.get(self.collections.iter().position(at)?).map(String::as_str)
+        self.command_paths().next()
     }
 
     /// The name to show: the product string, else the maker's.
@@ -1150,17 +1158,17 @@ mod tests {
         assert!(detect(&[], &[other]).is_empty());
     }
 
-    /// The settings page is offered on the "04 xx" cable only, and only with
-    /// what the maker's program offers there.
+    /// A keyboard's own settings are offered on its cable only, and only
+    /// where its maker's program offers them.
     #[test]
-    fn keyboard_options_only_on_the_04xx_cable() {
+    fn keyboard_options_only_on_the_cable() {
         let models = catalogue().unwrap();
         let ak = models.iter().find(|m| m.id == "ajazz-ak980-pro").unwrap();
         let ff13 = ak.modes.iter().find(|m| m.kind == ConnectionKind::Usb && ak.protocol_of(m) == Protocol::SonixFf13);
         assert!(mode_capabilities(ak, ff13.unwrap()).contains(&Capability::Options));
         for m in models.iter().flat_map(|m| m.modes.iter().map(move |mode| (m, mode))) {
             let (model, mode) = m;
-            if !(mode.kind == ConnectionKind::Usb && model.protocol_of(mode) == Protocol::SonixFf13) {
+            if mode.kind != ConnectionKind::Usb {
                 assert!(!mode_capabilities(model, mode).contains(&Capability::Options), "{} {:?}", model.id, mode.kind);
             } else {
                 let offered = mode_capabilities(model, mode).contains(&Capability::Options);
@@ -1451,6 +1459,7 @@ mod tests {
         command_usage_page = 0xFF13
         display_usage_page = 0xFF68
         capabilities = ["lighting", "per-key-rgb", "options", "screen", "clock", "battery"]
+        settings = { sleep = [1, 5, 30] }
         verified = true
 
         [[modes]]
@@ -1551,7 +1560,7 @@ mod tests {
             assert!(caps.contains(&Capability::Battery) && caps.contains(&Capability::Keymap));
             assert!(caps.contains(&Capability::Screen));
             assert!(!caps.contains(&Capability::Clock) && !caps.contains(&Capability::PerKeyRgb));
-            assert!(!caps.contains(&Capability::Options), "options are not built");
+            assert!(!caps.contains(&Capability::Options), "its mode does not say what they are");
         }
     }
 
@@ -1617,7 +1626,7 @@ mod tests {
             ] {
                 assert!(caps.contains(&c), "{pid:04X}: {c:?}");
             }
-            assert!(!caps.contains(&Capability::Options));
+            assert_eq!(caps.contains(&Capability::Options), pid == 0x8039, "where AJAZZ's web driver offers them");
         }
         // The owner's "04 xx" board on 0x8009 still wins on its layouts,
         // with today's record id and capabilities.
@@ -1916,7 +1925,7 @@ mod tests {
             ] {
                 assert!(caps.contains(&c), "{pid:04X}: {c:?}");
             }
-            assert!(!caps.contains(&Capability::Options));
+            assert_eq!(caps.contains(&Capability::Options), pid == 0x8803, "where AJAZZ's web driver offers them");
             // Layouts not read: the same mode, and opening the channels
             // checks them before anything is sent.
             assert_eq!(classify(&board, &[], |_| None).keyboards[0].model.id, "ajazz-ak980-v2-pro");
@@ -2153,6 +2162,18 @@ mod tests {
                 _ => "ffb0-0001",
             };
             assert!(k.command_path().is_some_and(|p| p.ends_with(channel)), "{name}");
+            // Two of them are one entry, which still counts them.
+            let mut two = on_usb(vid, pid, name, collections);
+            two.extend(
+                on_usb(vid, pid, name, collections)
+                    .into_iter()
+                    .map(|i| HidInterface { path: format!("second-{}", i.path), ..i }),
+            );
+            let found = classify(&two, &[], new_layouts);
+            let [k] = &found.unknown[..] else { panic!("{name}: {:?}", found.unknown) };
+            let paths: Vec<&str> = k.command_paths().collect();
+            assert!(paths.len() == 2 && k.command_path() == Some(paths[0]), "{name}: {paths:?}");
+            assert!(paths[1].starts_with("second-") && paths[1].ends_with(channel), "{name}: {paths:?}");
         }
         // Another brand's keyboard of SparkLink's is known too.
         let (.., collections) = NEW_KINDS[4];
