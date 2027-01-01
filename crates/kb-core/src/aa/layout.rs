@@ -6,7 +6,7 @@
 //! translates every request through an [`AaLayout`].
 
 use super::snapshot::Section;
-use kb_devices::{Capability, ModeSpec, Model};
+use kb_devices::{Capability, ModeSpec, Model, Protocol};
 use kb_protocol::aa::effect::{is_valid_mode, EXTRA_MODES, MAX_LEVEL, MIN_LEVEL, PER_KEY_MODES, TOP_LEVEL};
 use kb_protocol::aa::keymap;
 use kb_protocol::sonix::keymap::FN_USAGE;
@@ -176,7 +176,9 @@ impl AaLayout {
                 })
                 .collect(),
         };
-        let lights = model.modes.iter().map(|m| (m.vid, m.pid, Lights::of(m))).collect();
+        // Of its "AA" modes: the AK980 PRO has an "04 xx" one on the same id.
+        let aa = model.modes.iter().filter(|m| model.protocol_of(m) == Protocol::AjazzAa);
+        let lights = aa.map(|m| (m.vid, m.pid, Lights::of(m))).collect();
         let options = match model.magnetic {
             true => Vec::new(),
             // Of its "AA" modes: the AK980 PRO has an "04 xx" one on an id

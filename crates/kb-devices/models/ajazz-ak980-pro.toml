@@ -101,6 +101,8 @@ product_contains = "AK980 PRO"
 command_usage_page = 0xFF68
 display_usage_page = 0xFF67
 capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"]
+# As on 0x8039.
+effects_known = true
 verified = false
 verified_firmware = []
 
