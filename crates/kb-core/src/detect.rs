@@ -2294,11 +2294,11 @@ mod tests {
         let steel = on_usb(0x1038, 0x1610, "SteelSeries Apex", &[(0x0001, 0x0006, 0), (0xFFC0, 0x0001, 1)]);
         assert!(classify(&steel, &[], never).unknown.is_empty());
         // Without a name it may be in its bootloader; a stored name is not
-        // one it gave.
+        // one it gave. (A model's counts where its layout is there in full.)
         let nameless: Vec<_> =
             on_usb(0x1CA6, 0x5405, "", spark).into_iter().map(|i| HidInterface { product: None, ..i }).collect();
         assert!(classify(&nameless, &[], never).unknown.iter().all(|k| k.speaks.is_none()));
-        let from_before = stored(on_usb(0x1CA6, 0x5405, "AJAZZ Keyboard", spark));
+        let from_before = stored(on_usb(0x1CA6, 0x5405, "K87 Max", spark));
         assert!(classify(&from_before, &[], never).unknown.iter().all(|k| k.speaks.is_none()));
         // A mouse of the same maker, and a receiver, are not asked.
         let mouse = on_usb(0x1CA6, 0x2001, "AJ199", &[(0x0001, 0x0002, 0), (0x0001, 0x0006, 1), (0xFFB0, 0x0001, 2)]);

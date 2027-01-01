@@ -524,7 +524,7 @@ mod tests {
     use super::*;
 
     fn keys() -> Keys {
-        let model = kb_devices::catalogue().unwrap().iter().find(|m| m.id.contains("ak980")).unwrap();
+        let model = kb_devices::catalogue().unwrap().iter().find(|m| m.id == "ajazz-ak980-pro").unwrap();
         Keys::of(model)
     }
 
