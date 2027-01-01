@@ -829,7 +829,7 @@ export const SCENARIOS = [
   {
     // The same on the other family, which also tells where its keys are.
     name: "known-kind-sparklink",
-    sim: "sparklink-ak820v2",
+    sim: "sparklink-other",
     short: true,
     async run(h) {
       const tap = tapper(h);

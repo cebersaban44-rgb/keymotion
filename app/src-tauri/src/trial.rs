@@ -866,7 +866,7 @@ mod tests {
             for mode in m.modes_of(ConnectionKind::Usb) {
                 let backups = match m.protocol_of(mode).as_str() {
                     "sonix-ff13" | "shinetek-ff02" | "shinetek-ff01" => false,
-                    "ajazz-aa" => true,
+                    "ajazz-aa" | "sparklink" => true,
                     other => panic!("say here whether Keymotion keeps backups of {other} keyboards"),
                 };
                 for release in [0x0106, 0x0110, 0x0114, 0x0119, 0x0129, 0x0301, 0x0307, 0x0999] {

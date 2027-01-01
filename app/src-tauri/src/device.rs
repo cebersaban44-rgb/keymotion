@@ -7284,7 +7284,7 @@ mod tests {
         #[test]
         fn a_keyboard_of_a_known_family_is_asked_only_with_its_details() {
             for (name, id, tells) in
-                [("shinetek-other", "1A2C:A036:usb", true), ("sparklink-ak820v2", "1CA6:090E:usb", true)]
+                [("shinetek-other", "1A2C:A036:usb", true), ("sparklink-other", "1CA6:5405:usb", true)]
             {
                 let dir = TempDir::new("actor-kind");
                 let (mut a, _) = actor_on(name, &dir.0, "", |_| {});

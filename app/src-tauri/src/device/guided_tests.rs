@@ -104,6 +104,8 @@ fn worked(a: &mut Actor, steps: &[UnlockStep]) {
     let key = a.trial_key().unwrap();
     a.handle(Request::ConfirmFirmware(kb_devices::firmware_text(a.usb_firmware.unwrap())));
     for &step in steps {
+        show_step(a, Some(step));
+        a.step_done(step);
         a.trial_answer(&key, step, StepAnswer::Worked).unwrap();
     }
     show_step(a, None);
@@ -224,11 +226,46 @@ fn the_guide_goes_through_its_steps_in_order() {
     assert_eq!(sim.state().sent(cmd::KEY), 0);
     assert!(sim.state().packets[sent..].iter().all(|p| p[5] == cmd::STATUS));
     step(&mut a, GuideAction::KeyChange);
+    // Its owner doesn't see it go back: the same button once more.
+    for _ in 0..2 {
+        assert_eq!(step(&mut a, GuideAction::KeyBack).state, GuideState::Done);
+    }
+    assert_eq!(sim.state().sent(cmd::KEY), 3);
+    step(&mut a, GuideAction::KeyChange);
     assert_eq!(sim.state().keys.get(&0x4E), Some(&0x48));
     // Left in the middle: the key goes back.
     assert_eq!(stop(&mut a).state, GuideState::Done);
     assert!(sim.state().keys.is_empty());
     assert_eq!(sim.state().light, old);
+}
+
+/// "Worked" opens the way of writing, so it is taken only once the step did
+/// something its owner could look at: putting it back is not that.
+#[test]
+fn worked_needs_something_to_look_at() {
+    use UnlockStep::{Effect, Keymap, Live, PerKey};
+    let dir = TempDir::new("guided-worked");
+    let (mut a, _) = guided("shinetek-ak820max", &dir);
+    let key = a.trial_key().unwrap();
+    for (shown, back, action) in [
+        (Effect, Some(GuideAction::LightBack), GuideAction::LightDimmer),
+        (Live, None, GuideAction::LiveShow),
+        (PerKey, None, GuideAction::PaintEsc),
+        (Keymap, Some(GuideAction::KeyBack), GuideAction::KeyChange),
+    ] {
+        show_step(&mut a, Some(shown));
+        if let Some(back) = back.clone() {
+            step(&mut a, back);
+        }
+        assert!(a.trial_answer(&key, shown, StepAnswer::Worked).is_err(), "{shown:?}");
+        assert!(a.step_locked(shown), "{shown:?}");
+        step(&mut a, action);
+        if let Some(back) = back {
+            step(&mut a, back);
+        }
+        a.trial_answer(&key, shown, StepAnswer::Worked).unwrap();
+        assert!(!a.step_locked(shown), "{shown:?}");
+    }
 }
 
 /// A guide that was closed without a word: as soon as no step shows, what it
@@ -432,11 +469,14 @@ fn keys_are_recorded_as_they_go_and_forgotten_after_a_reset() {
     assert_eq!((stored(&a), sim.state().keys.len()), (Some(1), 1));
 }
 
+type Block = (&'static str, fn(&mut Actor));
+
 /// What keeps every other write back.
-const BLOCKS: [(&str, fn(&mut Actor)); 3] = [
+const BLOCKS: [Block; 4] = [
     ("paused", |_| crate::remote::PAUSED.set(Some(FeatureId::LightingEffect))),
     ("two keyboards", |a| a.wired = 2),
     ("another program", |a| a.programs = || Some(Conflict::AjazzDriver)),
+    ("the page's music lights", |a| a.programs = || Some(Conflict::AjazzMusic)),
 ];
 
 fn unblock(a: &mut Actor) {

@@ -2180,13 +2180,28 @@ mod tests {
         }
     }
 
+    /// SparkLink's two with a model file are those keyboards. They have no
+    /// drawing until they have told theirs.
+    #[test]
+    fn sparklinks_keyboards_are_told_by_ids_and_name() {
+        let of_it = NEW_KINDS.into_iter().filter(|k| k.3 == Protocol::SparkLink);
+        for ((vid, pid, name, speaks, collections), id) in of_it.zip(["ajazz-ak980-max", "ajazz-ak820-v2"]) {
+            let found = classify(&on_usb(vid, pid, name, collections), &[], new_layouts);
+            let [k] = &found.keyboards[..] else { panic!("{name}: {:?}", found.unknown) };
+            assert_eq!((k.model.id.as_str(), k.protocol(), k.record_id()), (id, speaks, format!("{id}.spark")));
+            assert_eq!(k.command.as_ref().map(|i| (i.usage_page, i.usage)), Some((0xFFB0, 0x0001)), "{name}");
+            assert!(k.display.is_none() && found.unknown.is_empty());
+            assert!(k.model.magnetic && k.model.geometry.is_none() && !speaks.facts().writable);
+        }
+    }
+
     /// Known, listed with what it speaks, and not driven: no channel of it is
-    /// among the ones the app opens. Shinetek's under a name nobody gave yet,
-    /// SparkLink's all.
+    /// among the ones the app opens, under a name nobody gave yet.
     #[test]
     fn the_new_families_are_known_and_not_driven() {
         for (vid, pid, name, speaks, collections) in NEW_KINDS {
-            let name = if speaks == Protocol::SparkLink { name } else { "K87 Max" };
+            assert!(!name.contains("K87"));
+            let name = "K87 Max";
             let found = classify(&on_usb(vid, pid, name, collections), &[], new_layouts);
             assert!(found.keyboards.is_empty(), "{name}");
             let [k] = &found.unknown[..] else { panic!("{name}: {:?}", found.unknown) };
