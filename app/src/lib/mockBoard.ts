@@ -326,8 +326,14 @@ function told(b: MockBoard, kb: KeyboardInfo): Partial<KeyboardInfo> {
     effects: ownEffects.map((e) => e.mode),
     limits: { ...limits, brightness: level, speed: level, macroBudget: "steps", keyActions },
     batteryOverUsb: false,
-    // Its Fn layer is never changed.
-    aaStatus: kb.aaStatus && { ...kb.aaStatus, fnLayerClosed: true, belowTop: false },
+    // Its Fn layer is never changed. `&painted`: another program gave some of
+    // its keys colors.
+    aaStatus: kb.aaStatus && {
+      ...kb.aaStatus,
+      fnLayerClosed: true,
+      belowTop: false,
+      paintedElsewhere: new URLSearchParams(location.search).has("painted") && kb.aaStatus.readBack.perKey === null,
+    },
   };
 }
 

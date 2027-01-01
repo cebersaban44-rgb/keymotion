@@ -318,6 +318,14 @@ export function applyPerKey(colors: LedColor[], brightness: number): Promise<voi
   );
 }
 
+/** Take the keys' own colors off the keyboard, whoever gave them: they
+ *  can't be brought back, so the page asks first. */
+export function removeKeyColors(): Promise<void> {
+  return flashWrite(() =>
+    import.meta.env.DEV && !inTauri ? mockDelay(900).then(() => mockSaved("perKey")) : serial(() => invoke<void>("remove_key_colors")),
+  );
+}
+
 // ----------------------------------------------------------- device safety
 
 /**
@@ -2685,6 +2693,7 @@ function mockAaAnswering(aa: MockAa): KeyboardInfo {
       backup: readOnly?.kind === "no-backup" ? null : mockAaBackupFile(aa),
       effectColorKnown: true,
       belowTop: false,
+      paintedElsewhere: false,
       readBack: { ...mockReadBack },
     },
     byChoice: false,
