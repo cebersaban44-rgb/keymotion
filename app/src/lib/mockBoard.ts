@@ -26,6 +26,8 @@ export interface MockBoard {
   hasKnob: boolean;
   magnetic: boolean;
   byChoice: boolean;
+  /** Its key lights have one colour. */
+  oneColor: boolean;
   screen: { width: number; height: number } | null;
   /** The most frames its screen takes; 0 without one. */
   maxFrames: number;
@@ -51,9 +53,10 @@ interface BoardList {
     screen?: [number, number, number];
     magnetic?: boolean;
     knob?: boolean;
-    clock?: boolean;
     unlit?: UsbId[];
     no_macros?: boolean;
+    one_color?: UsbId[];
+    no_per_key?: boolean;
     choice?: boolean;
   }[];
 }
@@ -62,7 +65,7 @@ interface BoardList {
 const UNIT = 20;
 
 /** How sellers call a keyboard with this many keys (`size_of`). */
-const SIZES: [most: number, name: string][] = [[64, "60"], [71, "65"], [84, "75"], [93, "80"], [102, "98"], [Infinity, "100"]];
+const SIZES: [most: number, name: string][] = [[57, ""], [64, "60"], [71, "65"], [84, "75"], [93, "80"], [102, "98"], [Infinity, "100"]];
 
 /** The most frames of this screen an upload holds (kb-protocol
  *  sonix/screen.rs `Panel::max_frames`), and never more than its maker says. */
@@ -135,14 +138,16 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
   const screen = b.screen ? { width: b.screen[0], height: b.screen[1] } : null;
   const geometry = furnish(drawing(list, b.layout), screen, !!b.knob);
   // Of its USB ids, one sold with lights, if there is one.
-  const dark = ([vid, pid]: UsbId) => !!b.unlit?.some((u) => u[0] === vid && u[1] === pid);
+  const among = (ids: UsbId[] | undefined, [vid, pid]: UsbId) => !!ids?.some((u) => u[0] === vid && u[1] === pid);
+  const dark = (x: UsbId) => among(b.unlit, x);
   const usb = b.ids.find((x) => !dark(x)) ?? b.ids[0]!;
+  const oneColor = among(b.one_color, usb);
   const features: Feature[] = [
-    ...(dark(usb) ? [] : (["lighting", "per-key-rgb"] as const)),
+    ...(dark(usb) ? [] : (["lighting"] as const)),
+    ...(dark(usb) || oneColor || b.no_per_key ? [] : (["per-key-rgb"] as const)),
     "keymap",
     ...(b.no_macros ? [] : (["macros"] as const)),
-    ...(screen ? (["screen"] as const) : []),
-    ...(screen || b.clock ? (["clock"] as const) : []),
+    ...(screen ? (["screen", "clock"] as const) : []),
   ];
   return {
     id,
@@ -156,6 +161,7 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     hasKnob: !!b.knob,
     magnetic: !!b.magnetic,
     byChoice: !!b.choice,
+    oneColor,
     screen,
     maxFrames: b.screen ? frames(...b.screen) : 0,
     features,
@@ -187,6 +193,7 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       hasKnob: true,
       magnetic: false,
       byChoice: false,
+      oneColor: false,
       screen: { width, height },
       features: ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"],
     },

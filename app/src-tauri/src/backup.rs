@@ -360,7 +360,7 @@ pub struct PendingImport(pub Mutex<Option<Pending>>);
 /// `in_library` says whether a picture id is stored here already.
 pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(Pending, BackupSummary), String> {
     // Records are kept per record id: the model id, or `<model>.aa` for the
-    // "AA" family (driver.rs `family::record_id`).
+    // "AA" family (`kb_devices::Protocol::record_id`).
     // A keyboard without a model file has no keys, macros or settings here:
     // an id of one was made up.
     let known = |id: &str| !id.starts_with(kb_devices::family::ID_PREFIX) && crate::driver::family::known_record(id);
@@ -598,6 +598,7 @@ pub fn apply(app: &AppHandle, pending: Pending, sections: &[BackupSection]) -> B
         });
         let merged = merged.unwrap_or_default();
         out.actions_off = merged.added;
+        out.skipped += merged.left;
         out.action_keys =
             follow_actions(&mut b, &merged.slots, want(BackupSection::Keymap), want(BackupSection::Profiles));
     }

@@ -36,7 +36,7 @@ const MANUFACTURER: &str = "Keymotion";
 const PRODUCT: &str = "Keymotion";
 const EXE: &str = "keymotion.exe";
 /// The app's identifier: its log folder is `%LOCALAPPDATA%\<identifier>\logs`.
-const IDENTIFIER: &str = "dev.keymotion";
+pub const IDENTIFIER: &str = "dev.keymotion";
 
 /// What the program found when it started.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -156,7 +156,8 @@ pub fn before_start() -> bool {
             // A click on this copy's notification, or on one of the Store
             // copy's that Windows brought here: the Store copy opens it.
             let address = crate::updates::link(&args).and_then(|l| l.address());
-            let args: Vec<&str> = pass.into_iter().chain(address.as_deref()).collect();
+            let look = has(tray::ARG_LOOK).then_some(tray::ARG_LOOK);
+            let args: Vec<&str> = pass.into_iter().chain(look).chain(address.as_deref()).collect();
             let aumid = format!("{STORE_FAMILY}!{STORE_APP}");
             match kb_winsys::package::activate(&aumid, &args.join(" ")) {
                 Ok(pid) => {
@@ -182,9 +183,34 @@ pub fn before_start() -> bool {
     }
 }
 
+/// A copy of Keymotion runs.
+pub fn running() -> bool {
+    kb_winsys::copies::running(INSTANCE_LOCK)
+}
+
+/// "Turn off these notifications" on an announcement's notification, pressed
+/// after Keymotion was closed: the setting changes and this process ends, without
+/// a window. `false` for any other start; a running copy is asked as usual.
+pub fn news_off_while_closed() -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    let Some(crate::updates::Link::NewsOff { id, tag }) = crate::updates::link(&args) else { return false };
+    if running() {
+        return false;
+    }
+    keep_log();
+    let changed = crate::messages::Inbox::open(data_dir()).quiet_news(&id, &tag, crate::now_ms());
+    tracing::info!(changed, "announcements as notifications turned off from one of them");
+    true
+}
+
+/// The app's data folder, before Tauri names it.
+pub fn data_dir() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join(IDENTIFIER))
+}
+
 /// A process that ends before the app's setup still leaves its lines in
 /// the log (setup would name the folder otherwise).
-fn keep_log() {
+pub fn keep_log() {
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         let dir = PathBuf::from(local).join(IDENTIFIER).join("logs");
         crate::logging::set_dir(&dir, env!("CARGO_PKG_VERSION"));

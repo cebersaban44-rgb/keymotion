@@ -137,7 +137,18 @@ async function keysRefused(h, kb) {
 }
 
 /** The colour a key of the drawing in `box` is lit with. */
-const LIT = (box, key) => `getComputedStyle(document.querySelector('${box} [data-key="${key}"]')).getPropertyValue("--c").replaceAll(",", "").trim()`;
+const LIT = (box, key) => `document.querySelector('${box} [data-key="${key}"]').dataset.lit`;
+
+/** What the drawing in `box` shows: a key's width, and the colour painted on
+ *  the cap of `key` (its middle, on the canvas behind the legends). */
+const CAP = (box, key) => `(() => {
+  const k = document.querySelector('${box} [data-key="${key}"]').getBoundingClientRect();
+  const c = document.querySelector('${box} .kb-keys');
+  const r = c.getBoundingClientRect();
+  const s = c.width / r.width;
+  const [red, green, blue] = c.getContext("2d").getImageData(Math.round((k.x + k.width / 2 - r.x) * s), Math.round((k.y + k.height / 2 - r.y) * s), 1, 1).data;
+  return { width: Math.round(k.width), color: [red, green, blue] };
+})()`;
 
 export const SCENARIOS = [
   {
@@ -205,6 +216,42 @@ export const SCENARIOS = [
       const box = "[data-lol-preview]";
       await settles(h, `[${["1", "q", "w", "e", "a"].map((k) => LIT(box, k)).join(", ")}]`, ["rgb(52 199 89)", MANA, "rgb(255 138 61)", MANA, "rgb(255 138 61)"], "health on 1–0, mana on the letters around the chosen keys");
       h.check(true, "mana leaves the chosen keys lit");
+    },
+  },
+  {
+    // The keyboard drawing: caps painted in the light's colour, keys no
+    // larger on a small keyboard than on a full one, and a screen whose place
+    // nobody knows is said rather than left out.
+    name: "drawing",
+    browser: "?mock=listed&board=board-61key-cz-gaming-keyboard-aa",
+    short: true,
+    async run(h) {
+      const lights = "[data-overview-keyboard]";
+      await h.until(`!!document.querySelector('${lights} .kb-keys')`, "the Overview's drawing", 90000);
+      const red = await h.until(`(() => { const c = ${CAP(lights, "esc")}; return c.color[0] > 200 ? c : null; })()`, "a lit Esc");
+      h.check(red.color[1] < 90 && red.color[2] < 90, `Esc is painted red (${red.color.join(", ")})`);
+      h.check(red.width > 40 && red.width <= 48, `its key is no wider than 48 px (${red.width})`);
+
+      // The menu shows the keyboard where the logo is without one.
+      h.check(await h.page(`return document.querySelector("aside [data-device-picture]").dataset.devicePicture === "keyboard" && document.querySelector("aside [data-device-picture] canvas").getContext("2d").getImageData(9, 9, 1, 1).data[3] === 255;`), "the menu shows the keyboard, small");
+
+      // Per-key colour: a key takes the colour chosen, the others stay unlit.
+      await h.click('[data-nav="lighting"]');
+      await h.until(`document.querySelectorAll('main [role="tab"]').length > 1`, "the Lighting page");
+      await h.page(`document.querySelectorAll('main [role="tab"]')[1].click(); return true;`);
+      await h.until(`!!document.querySelector('main button[data-key="g"]')`, "keys to click");
+      const before = await h.page(`return ${CAP("main", "g")};`);
+      h.check(Math.max(...before.color) < 110, `an unlit cap is grey (${before.color.join(", ")})`);
+      await h.page(`document.querySelector('main [data-key="g"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true })); return true;`);
+      await h.until(`Math.max(...${CAP("main", "g")}.color) > 200`, "the clicked key lights up");
+      const other = await h.page(`return ${CAP("main", "p")};`);
+      h.check(Math.max(...other.color) < 110, "a key away from it stays as it was");
+      h.check(await h.page(`return document.querySelector('main [data-key="g"]').getAttribute("aria-label") !== document.querySelector('main [data-key="p"]').getAttribute("aria-label").replace("P", "G");`), "and says its colour");
+
+      // AJAZZ NS87: a 240×240 screen, no place for it in the list.
+      await h.page(`window.__before = true; location.replace("/?mock=listed&board=board-ajazz-ns87-aa"); return true;`);
+      await h.until(`!window.__before && !!document.querySelector('${lights} .kb-keys')`, "another keyboard", 90000);
+      h.check((await h.page(`return document.querySelector("[data-overview-not-drawn]")?.dataset.overviewNotDrawn;`)) === "screen", "it says that its screen is not in the drawing");
     },
   },
   {
@@ -432,6 +479,30 @@ export const SCENARIOS = [
       h.check(!kb.battery && !kb.device?.battery, "no battery level is made up for it");
       const refused = await keysRefused(h, kb);
       h.check(/not tried on this keyboard yet/.test(refused), `its keys wait for the guide, as on any untried keyboard (${refused.slice(0, 80)})`);
+    },
+  },
+  {
+    // A screen that stands the other way round and takes the high byte of a
+    // pixel first, as its keyboard says: pictures are made for it upright,
+    // and wait for the guide, since nobody has seen one work like that. The
+    // same keyboard without them has its screen open (its family's owners).
+    name: "screen-turned",
+    sim: "aa-mk87",
+    env: { KEYMOTION_SIM_FAULTS: "turned,high-first" },
+    short: true,
+    async run(h) {
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb" && k.device) ?? null`, "the keyboard read once", 40000);
+      h.check(kb.device.screen === "turned" && kb.screen.width === 135 && kb.screen.height === 240, `its 240×135 screen is 135×240 (${kb.screen.width}×${kb.screen.height})`);
+      const reason = (id) => kb.featureStates.find((s) => s.id === id).reason;
+      h.check(kb.trial.open.includes("effect") && !kb.trial.open.includes("screen"), `its lights are open, its screen waits (${kb.trial.open.join(", ")})`);
+      h.check(reason("screen.picture") === "untested" && reason("clock") !== "untested", "pictures wait for the guide, its clock doesn't");
+      const tap = tapper(h);
+      await tap('[data-nav="screen"]');
+      await settles(h, `document.querySelector("[data-screen-pages] figure [style*='aspect-ratio']")?.style.aspectRatio ?? null`, "135 / 240", "the page draws it upright");
+      await h.until(`!!document.querySelector('[data-trial-lock="screen.picture"]')`, "the Screen page says that pictures wait for the guide");
+      h.check(await h.page(`return [...document.querySelectorAll("[data-library-upload]")].every((b) => b.disabled);`), "nothing can be uploaded before");
+      await tap('[data-screen-tab="live"]');
+      await h.until(`!!document.querySelector('[data-infobar="live-other-panel"]')`, "the live cards say they are drawn for another size");
     },
   },
   {
@@ -682,6 +753,27 @@ export const SCENARIOS = [
       await tap('[data-inbox-detail="e2e-support-ak980"] [data-inbox-action="page:profiles"]');
       await h.until(`!!document.querySelector('[data-nav="profiles"][aria-current="page"]')`, "the Profiles page");
       h.check(true, "the support message's Open Profiles opens Profiles");
+
+      // The question under an announcement: may such messages come as
+      // Windows notifications too? Only there, once; Settings has the answer.
+      await tap('[data-nav="inbox"]');
+      await tap('[data-inbox-item="e2e-alert"]');
+      await h.until(`!!document.querySelector('[data-inbox-detail="e2e-alert"]')`, "the alert open");
+      h.check(!(await h.page(`return !!document.querySelector("[data-notice-question]");`)), "an important notice doesn't bring the question");
+      if (!opened.has("e2e-news")) await open("e2e-news");
+      else await tap('[data-inbox-item="e2e-news"]');
+      state = await h.page(`return ${STATE};`);
+      h.check(state.settings.newsNotice === null, "announcements are no notifications before the answer");
+      await tap('[data-inbox-detail="e2e-news"] [data-notice-yes]');
+      await h.until(`!!document.querySelector('[data-inbox-detail="e2e-news"] [data-notice-question="yes"] [data-notice-said]')`, "the answer said");
+      state = await h.page(`return ${STATE};`);
+      h.check(state.settings.newsNotice === true && !state.items.some((i) => i.asksNotice), "Yes is kept, and no message asks again");
+      const NEWS_NOTICE = `document.querySelectorAll('[data-inbox-settings] [role="switch"]')[0]`;
+      await tap('[data-nav="settings"]');
+      await settles(h, `${NEWS_NOTICE}?.getAttribute("aria-checked") ?? null`, "true", "the announcements' notifications on in Settings");
+      await h.page(`${NEWS_NOTICE}.click(); return true;`);
+      await settles(h, `${STATE}.settings.newsNotice`, false, "turned off in Settings");
+      h.check(true, "the answer is in Settings › Inbox, where it can be changed");
 
       // 5. The survey: Send needs a choice; sent, changed, kept.
       await tap('[data-nav="inbox"]');

@@ -51,6 +51,8 @@
 
 mod channel;
 mod layout;
+#[cfg(test)]
+mod screen_tests;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
 mod snapshot;
@@ -180,6 +182,8 @@ pub enum AaError {
     ColorUnknown,
     #[error("a screen upload stopped part-way; no commands for another {wait_ms} ms")]
     UploadInterrupted { wait_ms: u64 },
+    #[error("the picture is for a screen of another size: {width}×{height}")]
+    OtherScreen { width: usize, height: usize },
     /// A restore failed while writing `section`; `report` holds what was
     /// written before it (complete sections only; `section` itself may be
     /// partly written).
@@ -1264,6 +1268,7 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// up to [`effect::READS_AS_OFF`] (mode 128 reads back as 0); the
     /// colour does not read back.
     fn put_effect(&mut self, e: &AaEffect) -> Result<()> {
+        let e = &self.as_written(*e);
         let data = e.encode()?;
         self.write_block(cmd::SET_EFFECT, &data)?;
         self.written = Some(*e);
@@ -1289,6 +1294,33 @@ impl<P: OutputPort> AaKeyboard<P> {
             s.effect_color = read.color().map(Into::into);
         });
         Ok(())
+    }
+
+    /// `e` as it goes to this keyboard: brightness and speed no higher than
+    /// its maker's driver writes ([`AaLayout::level_max`]), and to lights of
+    /// one colour no colour of the app's. The maker's driver offers none
+    /// there and sends back what it read, which after any effect write is
+    /// [`effect::READBACK_QUIRK`].
+    pub fn as_written(&self, e: AaEffect) -> AaEffect {
+        let most = self.layout.level_max(self.usb.vid, self.usb.pid);
+        let e = AaEffect { brightness: e.brightness.min(most), speed: e.speed.min(most), ..e };
+        if self.one_color() && !e.shows_per_key() {
+            return e.with_color(effect::READBACK_QUIRK);
+        }
+        e
+    }
+
+    fn one_color(&self) -> bool {
+        self.layout.one_color(self.usb.vid, self.usb.pid)
+    }
+
+    /// The effect the app has on record, `app`, as this keyboard holds it,
+    /// when `read` (what the keyboard, or a backup of it, reads) can be it:
+    /// as it is, or as it goes to this keyboard. An earlier version, or
+    /// another program, wrote the levels as they are.
+    pub fn recognised(&self, app: AaEffect, read: &AaEffect) -> Option<AaEffect> {
+        let written = self.as_written(app);
+        [app, written].into_iter().find(|e| e.matches_readback(read)).map(|e| e.with_color(written.color_part()))
     }
 
     /// Store an effect given in the keyboard's own values. **Writes flash.**
@@ -1666,8 +1698,14 @@ impl<P: OutputPort> AaKeyboard<P> {
             e.encode()?;
             return Ok(Some(e));
         }
-        let same = fresh.mode_known && fresh.effect.same_settings(&saved);
+        // The keyboard may hold it as it goes there now (levels it doesn't
+        // take, saved by an earlier version).
+        let holds = |e: &AaEffect| fresh.mode_known && fresh.effect.same_settings(e);
+        let same = holds(&saved) || holds(&self.as_written(saved));
         let e = match color {
+            // One colour: there is none to ask for, or to tell apart.
+            _ if self.one_color() && same => return Ok(None),
+            _ if self.one_color() => self.as_written(saved),
             Some(c) if same && (fresh.color() == Some(c) || !effect::shows_color(saved.mode)) => return Ok(None),
             Some(c) => saved.with_color(c),
             None if same => return Ok(None),
@@ -1846,7 +1884,12 @@ impl<P: OutputPort> AaKeyboard<P> {
 
     /// Upload an image or animation to the screen over FF67 (`display`),
     /// one packet at a time, each waiting for FF67's answer, which is no
-    /// proof (FF67 answers anything). Holding `self` keeps the command
+    /// proof (FF67 answers anything). The frames are encoded the way the
+    /// keyboard says its screen takes them ([`screen::PictureFormat`]): the
+    /// one place every picture, card and restored visual passes. A picture
+    /// of another size is refused before anything is sent. Whether a format
+    /// nobody saw work may be tried at all is the caller's business
+    /// ([`screen::PictureFormat::seen`]). Holding `self` keeps the command
     /// channel silent meanwhile. Every packet is checked before the first
     /// is sent; `cancel` stops before the next one. Once a packet has gone
     /// out, stopping part-way (cancel or error) leaves the screen incomplete
@@ -1868,6 +1911,12 @@ impl<P: OutputPort> AaKeyboard<P> {
         if !info.has_screen() {
             return Err(AaError::Unsupported("the keyboard reports no screen"));
         }
+        let format = screen::PictureFormat::of(info.screen_bytes());
+        let own = self.layout.screen().ok_or(AaError::Unsupported("the size of its screen is not known"))?;
+        let (width, height) = anim.panel().size();
+        if (width, height) != format.panel(own).size() {
+            return Err(AaError::OtherScreen { width, height });
+        }
         // An untried firmware that reports no limit: a still picture only.
         let limit = screen::frame_limit(&info);
         let frames = anim.frames().len();
@@ -1879,7 +1928,7 @@ impl<P: OutputPort> AaKeyboard<P> {
                 max: limit as u32,
             }));
         }
-        let blob = screen::blob(anim);
+        let blob = screen::blob(anim, format.order);
         let total = blob.len().div_ceil(screen::PAYLOAD);
         let packets: Vec<Vec<u8>> = (0..total)
             .map(|i| {

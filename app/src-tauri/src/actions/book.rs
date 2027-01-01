@@ -52,6 +52,9 @@ pub const TEXT_MAX: usize = 500;
 const SEAL_ENTROPY: &[u8] = b"kb action text";
 /// The name every text's action has: its own would tell the text.
 const TEXT_NAME: &str = "Text";
+/// Most keys one action is kept for, and the longest id of a keyboard.
+const KEYS_MAX: usize = 64;
+const KEYBOARD_MAX: usize = 96;
 /// Longest address and path.
 const URL_MAX: usize = 2_000;
 const PATH_MAX: usize = 1_000;
@@ -136,7 +139,10 @@ impl ActionJob {
             }
             Self::Web { url } => Ok(Self::Web { url: web_address(&url).ok_or(ERR_WEB)? }),
             Self::Path { path, folder } => {
-                let plain = Some(path).filter(|p| p.chars().count() <= PATH_MAX && !hides_something(p));
+                // The joiners are part of ordinary Persian names and of
+                // emoji; a backup's path may not have them (`Book::merge`).
+                let hides = |p: &str| p.chars().any(|c| is_hidden(c) && !is_joiner(c));
+                let plain = Some(path).filter(|p| p.chars().count() <= PATH_MAX && !hides(p));
                 let plain = plain.and_then(|p| launch::plain_path(Path::new(&p))?.into_os_string().into_string().ok());
                 let path = plain.ok_or(ERR_PATH)?;
                 // A folder may be named anything (`next.js`). What it says
@@ -202,6 +208,10 @@ fn is_hidden(c: char) -> bool {
         | '\u{E0000}'..='\u{E0FFF}')
 }
 
+fn is_joiner(c: char) -> bool {
+    matches!(c, '\u{200C}' | '\u{200D}')
+}
+
 /// `text` as a web address: `youtube.com` gets its `https://`. Only
 /// `http(s)`, with a host that has a dot, no name or password in it.
 pub fn web_address(text: &str) -> Option<String> {
@@ -222,6 +232,17 @@ pub fn web_address(text: &str) -> Option<String> {
     (whole && !host.contains(['@', '\\'])).then(|| format!("{scheme}://{rest}"))
 }
 
+/// A key of a keyboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KeyPlace {
+    /// The keyboard's record id (`KeyboardInfo.recordId`).
+    pub keyboard: String,
+    pub fn_layer: bool,
+    pub led: u8,
+}
+
 /// One action.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -235,6 +256,11 @@ pub struct Action {
     /// both work.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tried: bool,
+    /// The keys this computer gave it. A keyboard that reports its keys has
+    /// the codes of every computer it was on: one that another gave means
+    /// what it says there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<KeyPlace>,
     #[serde(rename = "do")]
     pub job: ActionJob,
 }
@@ -244,7 +270,18 @@ impl Action {
     fn checked(self) -> Option<Self> {
         let name = clean_name(&self.name).filter(|_| !hides_something(&self.name))?;
         (self.slot < SLOTS && self.way == Way::of(self.slot)).then_some(())?;
-        Some(Self { name, job: self.job.checked().ok()?, ..self })
+        let keys = self.keys.into_iter().filter(|k| k.keyboard.len() <= KEYBOARD_MAX).take(KEYS_MAX).collect();
+        Some(Self { name, job: self.job.checked().ok()?, keys, ..self })
+    }
+
+    /// It may come from a backup, which may be someone else's: nothing on
+    /// another computer (opening it signs in there with the user's name),
+    /// and no name with something in it that does not show.
+    fn may_come(&self) -> bool {
+        match &self.job {
+            ActionJob::Path { path, .. } => !hides_something(path) && !launch::on_another_computer(Path::new(path)),
+            _ => true,
+        }
     }
 }
 
@@ -329,6 +366,8 @@ pub struct Busy {
     /// profiles): a new action must not land on a key that was set to a
     /// deleted one.
     pub on_keys: BTreeSet<u8>,
+    /// Which keys of which keyboards send which slot, by the records.
+    pub places: Vec<(u8, KeyPlace)>,
     /// Shortcuts another program has registered with Windows.
     pub elsewhere: BTreeSet<u8>,
 }
@@ -343,12 +382,15 @@ pub struct Merged {
     pub slots: SlotMap,
     /// New here, and turned off.
     pub added: u32,
+    /// Neither here nor taken over: a path to another computer, something
+    /// hidden in a name, a kind of a later version, no room.
+    pub left: u32,
 }
 
 impl ActionsBackup {
     /// How many this version can take over.
     pub fn known(&self) -> usize {
-        Book::from_values(self.actions.clone(), None).actions().count()
+        Book::from_values(self.actions.clone(), None).actions().filter(|a| a.may_come()).count()
     }
 }
 
@@ -447,7 +489,7 @@ impl Book {
             return Ok(slot);
         }
         let slot = self.free_slot(way, busy).ok_or(ERR_FULL)?;
-        self.add(Action { slot, name, on: true, way, tried: false, job });
+        self.add(Action { slot, name, on: true, way, tried: false, keys: Vec::new(), job });
         self.gave(slot);
         Ok(slot)
     }
@@ -464,6 +506,19 @@ impl Book {
             Entry::Known(a) if a.slot == slot => !std::mem::replace(&mut a.tried, true),
             _ => false,
         })
+    }
+
+    /// This computer wrote the code of `slot` to a key.
+    pub fn give(&mut self, slot: u8, at: KeyPlace) {
+        for e in &mut self.entries {
+            match e {
+                Entry::Known(a) if a.slot == slot && !a.keys.contains(&at) => {
+                    a.keys.push(at);
+                    return;
+                }
+                _ => {}
+            }
+        }
     }
 
     fn add(&mut self, a: Action) {
@@ -497,7 +552,10 @@ impl Book {
     /// actions.
     pub fn same_as(&self, backup: &ActionsBackup) -> Merged {
         let theirs = Self::from_values(backup.actions.clone(), None);
-        Merged { slots: theirs.entries.iter().filter_map(|e| Some((e.slot()?, self.same(e)))).collect(), added: 0 }
+        Merged {
+            slots: theirs.entries.iter().filter_map(|e| Some((e.slot()?, self.same(e)))).collect(),
+            ..Default::default()
+        }
     }
 
     /// The slot of the entry here that does what `e` does.
@@ -522,9 +580,9 @@ impl Book {
     /// Take over a backup's actions. One this computer has already stays as
     /// it is here. Every other comes turned off: the file may be someone
     /// else's, and each one opens something. Its slot is kept when it is
-    /// free, else it gets another that none of them needs. A path to another
-    /// computer does not come: opening it signs in there with the user's
-    /// name. What did not come: `None` in the map.
+    /// free and no key but its own sends it, else it gets another that none
+    /// of them needs. What does not come ([`Action::may_come`]): `None` in
+    /// the map.
     pub fn merge(&mut self, backup: &ActionsBackup, busy: &Busy) -> Merged {
         let mut out = Merged::default();
         let mut moving = Vec::new();
@@ -538,11 +596,12 @@ impl Book {
             // be shown or turned off, so it can't be taken from a file.
             out.slots.insert(theirs, None);
             let Entry::Known(a) = e else { continue };
-            let away = matches!(&a.job, ActionJob::Path { path, .. } if launch::on_another_computer(Path::new(path)));
-            if away {
+            if !a.may_come() {
                 continue;
             }
-            if busy.elsewhere.contains(&theirs) || self.entries.iter().any(|own| own.slot() == Some(theirs)) {
+            let strange = busy.places.iter().any(|(slot, at)| *slot == theirs && !a.keys.contains(at));
+            let taken = self.entries.iter().any(|own| own.slot() == Some(theirs));
+            if strange || taken || busy.elsewhere.contains(&theirs) {
                 moving.push(a);
             } else {
                 self.add(Action { on: false, tried: false, ..a });
@@ -554,12 +613,14 @@ impl Book {
         for a in moving {
             let theirs = a.slot;
             if let Some(slot) = self.free_slot(a.way, busy) {
-                self.add(Action { slot, on: false, tried: false, ..a });
+                // Its keys send the old one until they are saved again.
+                self.add(Action { slot, on: false, tried: false, keys: Vec::new(), ..a });
                 self.gave(slot);
                 out.slots.insert(theirs, Some(slot));
                 out.added += 1;
             }
         }
+        out.left = out.slots.values().filter(|to| to.is_none()).count() as u32;
         out
     }
 }
@@ -574,6 +635,14 @@ pub fn slot_in(entry: &str) -> Option<u8> {
         [0x02, SHORTCUT_MODS, hid, 0] => slot_of_shortcut(hid),
         _ => None,
     }
+}
+
+/// What this computer gave its keys by writing a layer (LED → entry): the
+/// slots of the keys that have a code now and had something else before. One
+/// that had it already was given it earlier, or by another computer.
+pub fn newly_given(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) -> Vec<(u8, u8)> {
+    let fresh = after.iter().filter(|(led, entry)| before.get(*led) != Some(*entry));
+    fresh.filter_map(|(led, entry)| Some((slot_in(entry)?, led.parse().ok()?))).collect()
 }
 
 fn entry_of(slot: u8) -> Option<String> {
@@ -841,6 +910,7 @@ mod tests {
             on: true,
             way: Way::Code,
             tried: true,
+            keys: Vec::new(),
             job: web("https://far.example"),
         });
         let mut backup = ActionsBackup { actions: theirs.values() };
@@ -849,10 +919,11 @@ mod tests {
         let only_known = own.same_as(&backup);
         assert_eq!(only_known.slots, SlotMap::from([(0, Some(1)), (1, None), (9, None), (12, None)]));
         assert_eq!(backup.known(), 3);
+        assert_eq!(only_known.left, 0, "nothing was asked for");
 
         let came = own.merge(&backup, &none());
         assert_eq!(came.slots, SlotMap::from([(0, Some(1)), (1, Some(2)), (9, Some(9)), (12, None)]));
-        assert_eq!(came.added, 2);
+        assert_eq!((came.added, came.left), (2, 1));
         assert_eq!(
             own.actions().map(|a| (a.slot, a.on)).collect::<Vec<_>>(),
             [(0, true), (1, true), (2, false), (9, false)]
@@ -897,7 +968,8 @@ mod tests {
         };
         let mut own = Book::default();
         let came = own.merge(&backup, &none());
-        assert_eq!(came.added, 1);
+        assert_eq!((came.added, came.left), (1, 6));
+        assert_eq!(backup.known(), 1, "what does not come is not offered");
         assert_eq!(own.actions().map(|a| a.slot).collect::<Vec<_>>(), [6]);
         assert!(came.slots.iter().all(|(slot, to)| to.is_some() == (*slot == 6)), "{:?}", came.slots);
         // The user's own choice: the name loses what does not show, and a
@@ -906,6 +978,74 @@ mod tests {
         assert!(own.actions().any(|a| a.name == "WhatsApp"));
         let hidden = ActionJob::Path { path: "C:\\a\u{202E}gpj.exe".into(), folder: false };
         assert_eq!(new(&mut own, "x", hidden, &none()), Err(ERR_PATH.into()));
+    }
+
+    /// A Persian file name and an emoji of several parts: the user's own
+    /// choice is kept as it is, one in a backup does not come.
+    #[test]
+    fn joiners_are_fine_in_what_the_user_picks() {
+        let t = Temp::new("joiner");
+        let path = |p: &str| ActionJob::Path { path: p.into(), folder: false };
+        let mut own = Book::default();
+        for name in ["C:\\\u{645}\u{6CC}\u{200C}\u{62E}\u{648}.pdf", "C:\\\u{1F468}\u{200D}\u{1F469}.pdf"] {
+            let slot = new(&mut own, "x", path(name), &none()).unwrap();
+            assert_eq!(own.get(slot).unwrap().job, path(name));
+        }
+        own.save(&t.0).unwrap();
+        assert_eq!(Book::load(&t.0).actions().count(), 2, "read back");
+        let backup = own.backup();
+        assert_eq!(own.merge(&backup, &none()).slots, SlotMap::from([(0, Some(0)), (1, Some(1))]), "here already");
+        let came = Book::default().merge(&backup, &none());
+        assert_eq!((came.added, came.left), (0, 2));
+    }
+
+    fn at(keyboard: &str, led: u8) -> KeyPlace {
+        KeyPlace { keyboard: keyboard.into(), fn_layer: false, led }
+    }
+
+    /// The keyboard had key 2 set by another computer; this one sets key 5
+    /// and saves the layer with both.
+    #[test]
+    fn only_what_changed_was_given_here() {
+        let layer = |keys: &[(&str, &str)]| -> BTreeMap<String, String> {
+            keys.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        };
+        let before = layer(&[("2", "03d70100"), ("3", "02000400")]);
+        let after = layer(&[("2", "03d70100"), ("3", "02000400"), ("5", "03d90100"), ("6", "02073a00")]);
+        assert_eq!(newly_given(&before, &after), [(9, 5), (32, 6)]);
+        assert!(newly_given(&after, &after).is_empty());
+        let t = Temp::new("given");
+        let mut book = Book::default();
+        new(&mut book, "Timer", ActionJob::Focus, &none()).unwrap();
+        for _ in 0..2 {
+            book.give(0, at("ajazz-ak980-pro.aa", 5));
+            book.give(7, at("ajazz-ak980-pro.aa", 2));
+        }
+        assert_eq!(book.get(0).unwrap().keys, [at("ajazz-ak980-pro.aa", 5)], "once, and none without an action");
+        book.save(&t.0).unwrap();
+        assert_eq!(Book::load(&t.0), book);
+    }
+
+    /// Windows was installed anew and the backup restored: a keyboard that
+    /// reports its keys still has the codes. They are this computer's own
+    /// unless another one put the same code on a key of its own.
+    #[test]
+    fn a_backup_brings_its_keys_where_they_still_hold() {
+        let mut old = Book::default();
+        new(&mut old, "Timer", ActionJob::Focus, &none()).unwrap();
+        old.give(0, at("k.aa", 5));
+        let places = |all: &[(u8, KeyPlace)]| Busy {
+            on_keys: all.iter().map(|(slot, _)| *slot).collect(),
+            places: all.to_vec(),
+            ..Default::default()
+        };
+        let mut again = Book::default();
+        assert_eq!(again.merge(&old.backup(), &places(&[(0, at("k.aa", 5))])).slots, SlotMap::from([(0, Some(0))]));
+        assert_eq!(again.get(0).unwrap().keys, [at("k.aa", 5)]);
+        let mut other = Book::default();
+        let came = other.merge(&old.backup(), &places(&[(0, at("k.aa", 5)), (0, at("k.aa", 9))]));
+        assert_eq!(came.slots, SlotMap::from([(0, Some(1))]), "another code, for its key to be saved again");
+        assert!(other.get(1).unwrap().keys.is_empty());
     }
 
     /// Two computers and one keyboard: the same first slot on both only by
@@ -926,7 +1066,8 @@ mod tests {
         let before = own.clone();
         let came = own.merge(&ActionsBackup { actions: before.values() }, &none());
         assert_eq!(own, before);
-        assert_eq!(came, Merged { slots: SlotMap::from([(0, Some(0)), (1, Some(1))]), added: 0 }, "each to itself");
+        let each_to_itself = SlotMap::from([(0, Some(0)), (1, Some(1))]);
+        assert_eq!(came, Merged { slots: each_to_itself, ..Default::default() });
     }
 
     #[test]
@@ -947,7 +1088,7 @@ mod tests {
     #[test]
     fn a_shortcut_someone_uses_is_not_given() {
         let mut book = Book::default();
-        let busy = Busy { on_keys: BTreeSet::from([32]), elsewhere: BTreeSet::from([33]) };
+        let busy = Busy { on_keys: BTreeSet::from([32]), elsewhere: BTreeSet::from([33]), ..Default::default() };
         // Ctrl+Alt+Shift+F1 is on a key, F2 another program's: F3.
         assert_eq!(book.put(None, "Timer", ActionJob::Focus, Way::Shortcut, &busy), Ok(34));
         assert_eq!(book.get(34).unwrap().way, Way::Shortcut);

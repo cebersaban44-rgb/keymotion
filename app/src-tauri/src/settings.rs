@@ -32,6 +32,8 @@ const MACROS_FILE: &str = "macros.json";
 const MACROS_VERSION: u32 = 1;
 const BATTERY_FILE: &str = "battery.json";
 const BATTERY_VERSION: u32 = 1;
+const SCREENS_FILE: &str = "screens.json";
+const SCREENS_VERSION: u32 = 1;
 const KEYBOARD_SETTINGS_FILE: &str = "keyboard-settings.json";
 const KEYBOARD_SETTINGS_VERSION: u32 = 1;
 
@@ -220,6 +222,18 @@ pub fn save_batteries(dir: &Path, batteries: &BTreeMap<String, crate::dto::Batte
     save(dir, BATTERY_FILE, BATTERY_VERSION, batteries)
 }
 
+/// How each keyboard said its screen takes pictures when it was last on the
+/// cable (record id → `DeviceInfo::screen_bytes`). Only the cable tells, and
+/// pictures are prepared without it too. Those with nothing special to say
+/// are left out: that is what the makers' list describes.
+pub fn load_screens(dir: &Path) -> BTreeMap<String, [u8; 2]> {
+    load(dir, SCREENS_FILE, SCREENS_VERSION).unwrap_or_default()
+}
+
+pub fn save_screens(dir: &Path, screens: &BTreeMap<String, [u8; 2]>) -> io::Result<()> {
+    save(dir, SCREENS_FILE, SCREENS_VERSION, screens)
+}
+
 pub fn load_clock(dir: &Path) -> ClockSettings {
     load(dir, CLOCK_FILE, CLOCK_VERSION).unwrap_or_default()
 }
@@ -257,6 +271,13 @@ pub struct StoredKeymap {
 }
 
 impl StoredKeymap {
+    pub fn layer(&self, layer: Layer) -> &StoredLayer {
+        match layer {
+            Layer::Base => &self.base,
+            Layer::Fn => &self.fn_layer,
+        }
+    }
+
     pub fn layer_mut(&mut self, layer: Layer) -> &mut StoredLayer {
         match layer {
             Layer::Base => &mut self.base,

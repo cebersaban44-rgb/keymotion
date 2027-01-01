@@ -182,17 +182,19 @@ pub fn trial_info(
     firmware: Option<u16>,
     trials: &trial::Trials,
     trying: Option<kb_features::UnlockStep>,
+    screen: [u8; 2],
 ) -> Option<TrialInfo> {
     let key = trial::key(&model.id, firmware);
     let kept = trials.keyboards.get(&key);
-    let standing = trial::standing(model, mode, firmware, kept);
+    let tried = trial::Tried { model, mode, firmware, kept, screen };
+    let standing = tried.standing();
     if standing == Standing::Verified {
         return None;
     }
     Some(TrialInfo {
         standing,
-        open: trial::open_steps(standing, model, mode, firmware, kept).into_iter().collect(),
-        proven: trial::free(model, mode, firmware, kept).into_iter().collect(),
+        open: tried.open().into_iter().collect(),
+        proven: tried.settled().into_iter().collect(),
         failed: kept.map(|k| k.failed.keys().copied().collect()).unwrap_or_default(),
         trying: if standing == Standing::Untested { trying } else { None },
         fingerprint: known_fingerprint(&model.id, firmware, model.protocol_of(mode).as_str()),
@@ -274,6 +276,17 @@ pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -
 /// Whether the live cards are drawn for a screen of this size.
 pub fn card_size(screen: &crate::dto::ScreenInfo) -> bool {
     (screen.width, screen.height) == (240, 135)
+}
+
+/// Whether a live card can go to `info`'s keyboard as it stands: it has the
+/// screen they are drawn for, and that way of writing is open.
+pub fn takes_cards(info: &KeyboardInfo) -> bool {
+    let shut = |s: &FeatureState| {
+        s.id == FeatureId::ScreenLive && matches!(s.reason, Some(Reason::Unsupported | Reason::Untested))
+    };
+    info.features.contains(&Feature::Screen)
+        && info.screen.as_ref().is_some_and(card_size)
+        && !info.feature_states.iter().any(shut)
 }
 
 /// The keyboard part of a usage value: `<model>/<firmware>/<connection>`.

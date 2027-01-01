@@ -5,7 +5,7 @@ import type { KeyAssignment } from "../bindings/KeyAssignment";
 import type { KeymapLayer } from "../bindings/KeymapLayer";
 import type { KeymapState } from "../bindings/KeymapState";
 import { draftFits, IMPORTED, withoutFixed } from "./aaText";
-import { actionIn, freshKey, isFresh, sameJob, slotOf, useActions, type NewAction, type NewActions } from "./keyActions";
+import { actionIn, freshKey, isFresh, isStrange, sameJob, slotOf, useActions, type NewAction, type NewActions } from "./keyActions";
 import { applyKeymap, getActions, getKeymapState, saveAction, tidyActions } from "./ipc";
 
 /** led → action; keys not listed use the firmware default. */
@@ -187,7 +187,8 @@ export const useKeymap = create<KeymapStore>((set, get) => {
       const now = draft[layer][led];
       const had = saved?.[layer][led];
       const slot = action.shortcut ? null : slotOf(had);
-      const own = actionIn(useActions.getState().state, slot);
+      const here = actionIn(useActions.getState().state, slot);
+      const own = here && !isStrange(here, { keyboard: get().recordId, layer, led, saved: had }) ? here : undefined;
       let key: KeyActionInfo;
       if (had && own && keysWith(draft, had) <= (sameAction(now, had) ? 1 : 0)) {
         // The key's own action, on this key alone: changed in place.

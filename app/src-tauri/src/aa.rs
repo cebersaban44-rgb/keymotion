@@ -26,7 +26,7 @@
 //! out. Tests drive it against `kb_core::aa::sim`.
 
 use crate::driver::Error;
-use crate::dto::{AaReadBack, AaStatus, ChargeState, DeviceReport, LiveLightsOff, ReadOnlyReason};
+use crate::dto::{AaReadBack, AaStatus, ChargeState, DeviceReport, LiveLightsOff, ReadOnlyReason, ReportedScreen};
 use kb_core::aa::{
     AaEffect, AaError, AaKeyboard, AaLayout, AaMacroEntry, AaSnapshot, Binding, DeviceInfo, EffectColor, EffectRead,
     OutputPort, RestoreReport, Section, UsbIdentity,
@@ -324,6 +324,17 @@ impl AaDriver {
         &self.target.record_id
     }
 
+    /// The app's effect as this keyboard holds it, when `read` can be it
+    /// ([`AaKeyboard::recognised`]).
+    pub fn recognised(&self, app: AaEffect, read: &AaEffect) -> Option<AaEffect> {
+        self.kb.recognised(app, read)
+    }
+
+    /// `snap` for a backup, with what the app's effect tells of it.
+    fn for_backup(&self, snap: &AaSnapshot, app: Option<AaEffect>) -> AaSnapshot {
+        with_app_effect(snap, app.zip(snap.effect()).and_then(|(app, read)| self.kb.recognised(app, &read)))
+    }
+
     /// The effect the keyboard holds, from the last read or write.
     pub fn effect_now(&self) -> Option<EffectRead> {
         self.kb.current_effect()
@@ -518,7 +529,7 @@ impl AaDriver {
             self.note_seen_as(&dir, &now);
             return;
         };
-        let snapshot = with_app_effect(snap, app_effect);
+        let snapshot = self.for_backup(snap, app_effect);
         let backup = backups::KeyboardBackup::new(&self.target, reason, snapshot);
         let saved = backups::save(&dir, &backup);
         match &saved {
@@ -1031,7 +1042,7 @@ impl AaDriver {
         let before = backups::KeyboardBackup::new(
             &self.target,
             backups::Reason::BeforeRestore,
-            with_app_effect(&now, app_effect),
+            self.for_backup(&now, app_effect),
         );
         let file = backups::save(&dir, &before).map_err(|e| {
             Error::Refused(format!(
@@ -1465,13 +1476,16 @@ fn app_mode(s: &AaSnapshot, app: Option<AaEffect>) -> Option<u8> {
 /// other firmware that byte closes the sanity gate, not shown here. The
 /// screen's frames are what an upload may hold, as the driver keeps to
 /// them ([`kb_protocol::aa::screen::frame_limit`]): an untried firmware
-/// that reports none gets a still picture only.
+/// that reports none gets a still picture only. How it takes them:
+/// [`ReportedScreen`].
 pub fn device_report(i: &DeviceInfo, has_battery: bool) -> DeviceReport {
     DeviceReport {
         battery: (has_battery && i.battery_level <= 100).then_some(i.battery_level),
         charge: (has_battery && i.charge_status == 1).then_some(ChargeState::Charging),
         screen_max_frames: Some(kb_protocol::aa::screen::frame_limit(i) as u32),
         macro_bytes: Some(kb_protocol::aa::macros::edit_capacity(i) as u32),
+        screen: ReportedScreen::of(i.screen_bytes()),
+        screen_bytes: i.screen_bytes(),
     }
 }
 

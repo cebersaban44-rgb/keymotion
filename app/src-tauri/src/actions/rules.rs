@@ -16,6 +16,9 @@ const APART: Duration = Duration::from_secs(1);
 /// gone wild: the action rests until the key was quiet for [`QUIET`].
 const BURST: usize = 5;
 const BURST_WITHIN: Duration = Duration::from_secs(3);
+/// The same, however slowly the presses come: after this many runs the key
+/// must have been quiet once. Five in a row is more than a person means.
+const RUNS: usize = 5;
 const QUIET: Duration = Duration::from_secs(10);
 /// A press that waited longer than this for another action to open is no
 /// longer what the user wants.
@@ -99,15 +102,36 @@ pub trait Hands {
     fn tell(&self, action: &Action, what: Tell);
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Track {
-    /// Presses of the last [`BURST_WITHIN`], and the last one of all.
+    /// Presses of the last [`BURST_WITHIN`].
     presses: VecDeque<Instant>,
-    last: Option<Instant>,
-    /// When the last run was over.
+    /// Since then the key was silent, as far as anyone can know: its last
+    /// press, or the end of the last run of any action, if that was later.
+    /// While something opens nobody looks at the presses, and with a full
+    /// queue they are lost: that time proves nothing.
+    silent_since: Instant,
+    /// Runs since it was last quiet.
+    runs: usize,
+    /// When its last run was over.
     ended: Option<Instant>,
     resting: bool,
     told: Option<Instant>,
+}
+
+impl Track {
+    fn new(at: Instant) -> Self {
+        Self { presses: VecDeque::new(), silent_since: at, runs: 0, ended: None, resting: false, told: None }
+    }
+
+    /// Nothing came of the key until `at`: was that long enough?
+    fn silent_until(&mut self, at: Instant) {
+        if at.saturating_duration_since(self.silent_since) >= QUIET {
+            self.presses.clear();
+            self.runs = 0;
+            self.resting = false;
+        }
+    }
 }
 
 /// What to do with a press.
@@ -123,7 +147,11 @@ enum Judged {
 
 /// Remembers each key's last presses.
 #[derive(Debug, Default)]
-pub struct Rules(BTreeMap<u8, Track>);
+pub struct Rules {
+    keys: BTreeMap<u8, Track>,
+    /// When the last run of any action was over.
+    ended: Option<Instant>,
+}
 
 impl Rules {
     /// What a press of `slot` at `at` leads to. By the time of the press,
@@ -131,17 +159,17 @@ impl Rules {
     /// when they are looked at, and must not open it again and again.
     fn judge(&mut self, slot: u8, at: Instant, now: Instant) -> Judged {
         let since = |earlier: Instant| at.saturating_duration_since(earlier);
-        let t = self.0.entry(slot).or_default();
-        let quiet = t.last.is_none_or(|last| since(last) >= QUIET);
-        t.last = Some(at);
-        if t.resting && !quiet {
+        let t = self.keys.entry(slot).or_insert_with(|| Track::new(at));
+        t.silent_until(at);
+        t.silent_since = t.silent_since.max(at).max(self.ended.unwrap_or(at));
+        if t.resting {
             return Judged::Not(ActionOutcome::Resting);
         }
-        t.resting = false;
         t.presses.retain(|&p| since(p) < BURST_WITHIN);
         t.presses.push_back(at);
-        if t.presses.len() > BURST {
-            t.presses.clear();
+        let late = now.saturating_duration_since(at) > STALE;
+        let too_soon = late || t.ended.is_some_and(|ended| at < ended + APART);
+        if t.presses.len() > BURST || (!too_soon && t.runs >= RUNS) {
             t.resting = true;
             let tell = t.told.is_none_or(|told| since(told) >= TELL_AGAIN);
             if tell {
@@ -149,20 +177,32 @@ impl Rules {
             }
             return Judged::Rest { tell };
         }
-        let late = now.saturating_duration_since(at) > STALE;
-        if late || t.ended.is_some_and(|ended| at < ended + APART) {
+        if too_soon {
             return Judged::Not(ActionOutcome::TooSoon);
+        }
+        t.runs += 1;
+        // Until this press the others were looked at in their turn: one
+        // that was quiet so far stays so, whatever follows now.
+        for t in self.keys.values_mut() {
+            t.silent_until(at);
         }
         Judged::Run
     }
 
+    /// The run of `slot` is over.
     fn ended(&mut self, slot: u8, now: Instant) {
-        self.0.entry(slot).or_default().ended = Some(now);
+        self.ended = Some(now);
+        for t in self.keys.values_mut() {
+            t.silent_since = t.silent_since.max(now);
+        }
+        if let Some(t) = self.keys.get_mut(&slot) {
+            t.ended = Some(now);
+        }
     }
 
     /// The action of `slot` is new or gone: its past says nothing.
     pub fn forget(&mut self, slot: u8) {
-        self.0.remove(&slot);
+        self.keys.remove(&slot);
     }
 }
 
@@ -301,7 +341,15 @@ mod tests {
     }
 
     fn timer(on: bool) -> Action {
-        Action { slot: 0, name: "Timer".into(), on, way: Way::Code, tried: false, job: ActionJob::Focus }
+        Action {
+            slot: 0,
+            name: "Timer".into(),
+            on,
+            way: Way::Code,
+            tried: false,
+            keys: Vec::new(),
+            job: ActionJob::Focus,
+        }
     }
 
     #[test]
@@ -393,6 +441,87 @@ mod tests {
         // Quiet for ten seconds: an ordinary press works.
         hands.wait(ms(10_000));
         assert_eq!(hands.press(0, &a), ActionOutcome::Ran);
+    }
+
+    /// Keys that are pressed at the same moments, every `every`, for
+    /// `lasting`, the way the app takes them: in turn, none while something
+    /// opens, and lost when 32 wait. How often something ran.
+    fn storm(hands: &Fake, keys: &[u8], every: Duration, lasting: Duration) -> usize {
+        let (start, a) = (hands.now(), timer(true));
+        let (mut next, mut ran, mut queue) = (0u32, 0, VecDeque::new());
+        loop {
+            while start + every * next <= hands.now() {
+                for &key in keys {
+                    if queue.len() < 32 {
+                        queue.push_back((key, start + every * next));
+                    }
+                }
+                next += 1;
+            }
+            match queue.pop_front() {
+                Some((key, at)) => ran += usize::from(hands.press_of(key, &a, at) == ActionOutcome::Ran),
+                None if hands.now() - start > lasting => return ran,
+                None => hands.wait(start + every * next - hands.now()),
+            }
+        }
+    }
+
+    /// However slowly it repeats: never six times without a pause.
+    #[test]
+    fn a_slow_stuck_key_rests_too() {
+        for every in [700, 1_100, 2_000, 4_900, 9_900] {
+            let hands = Fake::new();
+            assert_eq!(storm(&hands, &[0], ms(every), ms(600_000)), RUNS, "every {every} ms");
+            let told = hands.took().iter().filter(|l| *l == "Resting").count();
+            assert_eq!(told, 1, "every {every} ms");
+            hands.wait(QUIET);
+            assert_eq!(hands.press(0, &timer(true)), ActionOutcome::Ran);
+        }
+    }
+
+    /// What opens takes longer than the quiet that is asked for (a question
+    /// of Windows, a drive that wakes up): the presses lost meanwhile are no
+    /// quiet, those of the other keys neither.
+    #[test]
+    fn slow_openings_are_no_quiet() {
+        let cases: [(&[u8], u64); 5] =
+            [(&[0], 100), (&[0], 700), (&[0, 1], 100), (&[0, 1], 4_000), (&[0, 1, 2, 3, 4, 5, 6], 100)];
+        for (keys, every) in cases {
+            let hands = Fake::new();
+            hands.takes.set(ms(12_000));
+            let ran = storm(&hands, keys, ms(every), ms(1_800_000));
+            assert!((1..=RUNS * keys.len()).contains(&ran), "{keys:?} every {every} ms: {ran}");
+        }
+    }
+
+    /// Five uses in a row are a person's; the sixth rests, and is told why.
+    #[test]
+    fn a_person_may_use_it_five_times_in_a_row() {
+        let hands = Fake::new();
+        let a = timer(true);
+        for _ in 0..5 {
+            assert_eq!(hands.press(0, &a), ActionOutcome::Ran);
+            hands.wait(ms(1_500));
+        }
+        assert!(!hands.took().contains(&"Resting".to_string()));
+        assert_eq!(hands.press(0, &a), ActionOutcome::Resting);
+        assert_eq!(hands.took(), ["Resting"]);
+        hands.wait(QUIET);
+        assert_eq!(hands.press(0, &a), ActionOutcome::Ran);
+    }
+
+    /// Two keys used one right after the other, day by day: the hours
+    /// between count, though the second always comes just after a run.
+    #[test]
+    fn a_key_used_after_another_one_does_not_wear_out() {
+        let hands = Fake::new();
+        let a = timer(true);
+        for day in 0..30 {
+            assert_eq!(hands.press(0, &a), ActionOutcome::Ran, "day {day}");
+            hands.wait(ms(3_000));
+            assert_eq!(hands.press(1, &a), ActionOutcome::Ran, "day {day}");
+            hands.wait(ms(86_400_000));
+        }
     }
 
     #[test]

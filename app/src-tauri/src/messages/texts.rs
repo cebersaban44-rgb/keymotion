@@ -31,6 +31,14 @@ pub enum Text {
     NoticeReplies,
     /// The same for several messages of any kind.
     NoticeMessages,
+    /// The button of an announcement's notification that ends them.
+    NoticeNewsOff,
+    /// A new version, told at sign-in without the page (look.rs), in the
+    /// page's own words: the title (`{version}`), the line and the buttons.
+    UpdateTitle,
+    UpdateBody,
+    UpdateInstall,
+    UpdateLater,
 }
 
 /// `text` in `lang` ("en", "tr", "ru", "zh-CN"); English for any other.
@@ -48,6 +56,11 @@ pub fn text(lang: &str, text: Text) -> &'static str {
         ("tr", NoticeSupport) => "Klavyenizle ilgili haber var",
         ("tr", NoticeReplies) => "Keymotion'dan {n} yeni cevap",
         ("tr", NoticeMessages) => "Keymotion'dan {n} yeni mesaj",
+        ("tr", NoticeNewsOff) => "Bu bildirimleri kapat",
+        ("tr", UpdateTitle) => "Keymotion'ın yeni sürümü çıktı: {version}",
+        ("tr", UpdateBody) => "Kurunca uygulama kapanır ve birkaç saniyede yeniden açılır.",
+        ("tr", UpdateInstall) => "Şimdi güncelle",
+        ("tr", UpdateLater) => "Sonra",
         ("ru", OpenReport) => "Открыть отчёт",
         ("ru", ReplyTitle) => "Ответ на ваш отчёт",
         ("ru", AskTitle) => "Вопрос о вашем отчёте",
@@ -59,6 +72,11 @@ pub fn text(lang: &str, text: Text) -> &'static str {
         ("ru", NoticeSupport) => "Новость о вашей клавиатуре",
         ("ru", NoticeReplies) => "Новых ответов от Keymotion: {n}",
         ("ru", NoticeMessages) => "Новых сообщений от Keymotion: {n}",
+        ("ru", NoticeNewsOff) => "Отключить такие уведомления",
+        ("ru", UpdateTitle) => "Вышла новая версия Keymotion: {version}",
+        ("ru", UpdateBody) => "При установке приложение закроется и через несколько секунд откроется снова.",
+        ("ru", UpdateInstall) => "Обновить сейчас",
+        ("ru", UpdateLater) => "Позже",
         ("zh-CN", OpenReport) => "打开报告",
         ("zh-CN", ReplyTitle) => "对你的报告的回复",
         ("zh-CN", AskTitle) => "关于你的报告的问题",
@@ -70,6 +88,11 @@ pub fn text(lang: &str, text: Text) -> &'static str {
         ("zh-CN", NoticeSupport) => "关于你的键盘有新消息",
         ("zh-CN", NoticeReplies) => "Keymotion 有 {n} 条新回复",
         ("zh-CN", NoticeMessages) => "Keymotion 有 {n} 条新消息",
+        ("zh-CN", NoticeNewsOff) => "关闭此类通知",
+        ("zh-CN", UpdateTitle) => "Keymotion 有新版本：{version}",
+        ("zh-CN", UpdateBody) => "安装时应用会关闭，几秒后重新打开。",
+        ("zh-CN", UpdateInstall) => "立即更新",
+        ("zh-CN", UpdateLater) => "稍后",
         (_, OpenReport) => "Open the report",
         (_, ReplyTitle) => "Reply to your report",
         (_, AskTitle) => "A question about your report",
@@ -81,6 +104,11 @@ pub fn text(lang: &str, text: Text) -> &'static str {
         (_, NoticeSupport) => "News about your keyboard",
         (_, NoticeReplies) => "{n} new replies from Keymotion",
         (_, NoticeMessages) => "{n} new messages from Keymotion",
+        (_, NoticeNewsOff) => "Turn off these notifications",
+        (_, UpdateTitle) => "A new version of Keymotion is out: {version}",
+        (_, UpdateBody) => "Installing it closes the app and opens it again in a few seconds.",
+        (_, UpdateInstall) => "Update now",
+        (_, UpdateLater) => "Later",
     }
 }
 
@@ -113,6 +141,11 @@ mod tests {
             Text::NoticeSupport,
             Text::NoticeReplies,
             Text::NoticeMessages,
+            Text::NoticeNewsOff,
+            Text::UpdateTitle,
+            Text::UpdateBody,
+            Text::UpdateInstall,
+            Text::UpdateLater,
         ];
         for t in all {
             let en = text("en", t);
@@ -127,6 +160,27 @@ mod tests {
             assert!(text(lang, Text::FixedIn).contains("{version}"), "{lang}");
             assert!(text(lang, Text::NoticeReplies).contains("{n}"), "{lang}");
             assert!(text(lang, Text::NoticeMessages).contains("{n}"), "{lang}");
+        }
+    }
+
+    #[test]
+    fn a_new_version_is_told_in_the_pages_words() {
+        let page = [
+            ("en", include_str!("../../../src/lib/i18n/en.ts")),
+            ("tr", include_str!("../../../src/lib/i18n/tr.ts")),
+            ("ru", include_str!("../../../src/lib/i18n/ru.ts")),
+            ("zh-CN", include_str!("../../../src/lib/i18n/zh-CN.ts")),
+        ];
+        for (lang, words) in page {
+            for (key, t) in [
+                ("notice.update.ready.title", Text::UpdateTitle),
+                ("notice.update.ready.body", Text::UpdateBody),
+                ("notice.update.install", Text::UpdateInstall),
+                ("update.later", Text::UpdateLater),
+            ] {
+                let line = format!("  \"{key}\": \"{}\",", text(lang, t));
+                assert!(words.contains(&line), "{lang}: {line}");
+            }
         }
     }
 

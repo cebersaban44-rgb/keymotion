@@ -10,6 +10,7 @@ import { ArrowUpRight, Inbox as InboxIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ErrorText } from "../components/ErrorText";
 import { kindInfo } from "../components/InboxCard";
+import { NoticeQuestion } from "../components/NoticeQuestion";
 import { inlineError, unplacedError, type InlineError } from "../lib/errors";
 import { focusWhenFree } from "../lib/focus";
 import { clockTime, intlTag, listOf, shortDate, useT, type Locale, type MessageKey } from "../lib/i18n";
@@ -287,6 +288,7 @@ function MessageView({ item, onSay, onRemoved }: { item: InboxItem; onSay: (text
       </p>
       {item.survey && !plain && <Survey item={item} survey={item.survey} />}
       {kind === "reply" && <WriteBack item={item} />}
+      <NoticeQuestion item={item} className="max-w-[72ch] rounded-md border border-signal/35 px-3.5 py-[13px]" />
       <div className="flex flex-wrap gap-x-5 gap-y-2 border-t border-line pt-3 text-[13px]">
         <button type="button" className="text-signal hover:underline" data-inbox-mark onClick={() => mark(item.id, !item.read).then(() => onSay(t(item.read ? "inbox.marked.unread" : "inbox.marked.read"))).catch((e) => unplacedError(e, t))}>
           {t(item.read ? "inbox.markUnread" : "inbox.markRead")}

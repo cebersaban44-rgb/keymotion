@@ -6,9 +6,9 @@
 //! test-guide steps are kept under. One that changes loses them; one that
 //! moves to another keyboard puts one keyboard's settings on the other.
 
-use kb_core::{classify_chosen, DetectedKeyboard};
+use kb_core::{classify_chosen, mode_capabilities, DetectedKeyboard};
 use kb_devices::choices::Pick;
-use kb_devices::{catalogue, Capability, ModeSpec, Model, Protocol};
+use kb_devices::{catalogue, Capability, ConnectionKind, ModeSpec, Model, Protocol};
 use kb_transport::hid::{Bus, HidInterface};
 use std::collections::BTreeMap;
 
@@ -30,7 +30,9 @@ fn hex(s: &str) -> Vec<u8> {
 
 /// `m` on the cable, as it is known by its ids, its name and its channels.
 fn plugged_in(m: &'static Model, mode: &'static ModeSpec) -> DetectedKeyboard {
-    let aa = m.protocol == Protocol::AjazzAa;
+    let aa = m.protocol_of(mode) == Protocol::AjazzAa;
+    // A model file may name a part of the product string only.
+    let product = mode.product_is.first().or(mode.product_contains.as_ref()).cloned();
     let channels = if aa { [(0xFF68, 0x0061), (0xFF67, 0x0061)] } else { [(0xFF13, 0x0001), (0xFF68, 0x0061)] };
     let interfaces: Vec<HidInterface> = [(0x0001, 0x0006)]
         .into_iter()
@@ -44,7 +46,7 @@ fn plugged_in(m: &'static Model, mode: &'static ModeSpec) -> DetectedKeyboard {
             interface_number: -1,
             bus: Bus::Usb,
             manufacturer: None,
-            product: Some(mode.product_is[0].clone()).filter(|p| !p.is_empty()),
+            product: product.clone().filter(|p| !p.is_empty()),
             product_stored: false,
             serial: None,
             path: format!("{usage_page:04x}"),
@@ -95,6 +97,8 @@ fn line(m: &'static Model, mode: &'static ModeSpec) -> String {
             other => panic!("{}: {other:?} is not in the file's words", m.id),
         });
     }
+    has.extend(k.mode.one_color.then(|| "one-color".to_string()));
+    has.extend(k.mode.level_max.map(|l| format!("level-max-{l}")));
     let flags = [(k.model.has_knob, "knob"), (k.model.magnetic, "magnetic"), (k.model.by_choice, "choice")];
     has.extend(flags.iter().filter(|(on, _)| *on).map(|(_, name)| (*name).to_string()));
     let family = if k.protocol() == Protocol::AjazzAa { "aa" } else { "ff13" };
@@ -162,4 +166,33 @@ fn the_model_files_keep_their_record_ids() {
             "aula-f75-max",
         ]
     );
+}
+
+/// What follows from a keyboard's command family alone, on the cable, for
+/// every keyboard there is: the end of its record id, and of the features its
+/// model has, whether its own settings and its battery are driven.
+#[test]
+fn every_keyboard_answers_as_its_family_does() {
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    for m in catalogue().unwrap() {
+        for mode in m.modes_of(ConnectionKind::Usb) {
+            let family = m.protocol_of(mode).as_str();
+            let (suffix, settings, battery) = match family {
+                "sonix-ff13" => ("", true, false),
+                "ajazz-aa" => (".aa", false, true),
+                other => panic!("say here what a keyboard of the {other} family answers"),
+            };
+            let driven = |c: &Capability| match c {
+                Capability::Options => settings,
+                Capability::Battery => battery,
+                _ => true,
+            };
+            let driven: Vec<_> = mode.capabilities.iter().copied().filter(driven).collect();
+            assert_eq!(mode_capabilities(m, mode), driven, "{}", m.id);
+            let k = plugged_in(m, mode);
+            assert_eq!((k.record_id(), k.protocol().as_str()), (format!("{}{suffix}", m.id), family));
+            *seen.entry(family).or_default() += 1;
+        }
+    }
+    assert!(seen.len() == 2 && seen.values().all(|&n| n > 50), "{seen:?}");
 }

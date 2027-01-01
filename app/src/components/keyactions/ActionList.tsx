@@ -6,7 +6,7 @@ import type { KeyActionInfo } from "../../bindings/KeyActionInfo";
 import type { KeyGeo } from "../../bindings/KeyGeo";
 import type { KeymapLayer } from "../../bindings/KeymapLayer";
 import { useT, type MessageKey } from "../../lib/i18n";
-import { actionSays, siteName, useActions, viewOf, type KeyActionView, type NewActions } from "../../lib/keyActions";
+import { actionSays, siteName, useActions, viewOf, type KeyActionView, type KeyAt, type NewActions } from "../../lib/keyActions";
 import { LAYERS, sameAction, useKeymap, type Layers } from "../../lib/keymap";
 import { readyShortcut, type ReadyShortcut } from "../../lib/windowsShortcuts";
 import type { ActionsState } from "../../bindings/ActionsState";
@@ -29,12 +29,17 @@ export interface ActionRow {
 
 export function actionRows(
   keys: readonly KeyGeo[],
-  { draft, saved, chosen }: { draft: Layers; saved: Layers | null; chosen: NewActions },
+  {
+    recordId,
+    draft,
+    saved,
+    chosen,
+  }: { recordId: string | null; draft: Layers; saved: Layers | null; chosen: NewActions },
   state: ActionsState | null,
   ready: readonly ReadyShortcut[],
 ): ActionRow[] {
-  const of = (a: KeyActionInfo | undefined) => {
-    const view = viewOf(a, state, chosen);
+  const of = (a: KeyActionInfo | undefined, on: KeyAt) => {
+    const view = viewOf(a, state, chosen, on);
     const known = a && !view ? (readyShortcut(ready, a) ?? null) : null;
     return view || known ? { view, ready: known } : null;
   };
@@ -43,13 +48,18 @@ export function actionRows(
       const now = draft[layer][k.led];
       const was = saved?.[layer][k.led];
       const at = { layer, led: k.led, cap: `${layer === "fn" ? "Fn + " : ""}${k.label || "␣"}` };
-      const own = of(now);
+      const on = { keyboard: recordId, layer, led: k.led, saved: was };
+      const own = of(now, on);
       if (own) return [{ ...at, ...own, unsaved: !sameAction(now, was), gone: false }];
-      const before = of(was);
+      const before = of(was, on);
       return before ? [{ ...at, ...before, unsaved: true, gone: true }] : [];
     }),
   );
 }
+
+/** The action is here, but the key does not have it yet: from a backup, or
+ *  the write failed. Until it is saved the key does nothing. */
+export const waits = (r: ActionRow): boolean => r.unsaved && !r.gone && r.view?.slot != null && !!r.view.job;
 
 const kindOf = (v: KeyActionView): MessageKey =>
   v.job?.kind === "path"
@@ -119,10 +129,12 @@ export function ActionList({
               ? null
               : view?.missing
                 ? t("act.list.missing")
-                : off
-                  ? t("act.list.off")
-                  : unsaved
-                    ? t("act.list.unsaved")
+                : waits(row)
+                  ? t("act.list.waits")
+                  : off
+                    ? t("act.list.off")
+                    : unsaved
+                      ? t("act.list.unsaved")
                     : ready
                       ? t("act.list.keyboard")
                       : !view!.tried

@@ -9,6 +9,7 @@ import type { ActionInfo } from "../bindings/ActionInfo";
 import type { ActionJob } from "../bindings/ActionJob";
 import type { ActionsState } from "../bindings/ActionsState";
 import type { KeyActionInfo } from "../bindings/KeyActionInfo";
+import type { KeymapLayer } from "../bindings/KeymapLayer";
 import type { MessageKey } from "./i18n";
 
 /** Media codes 0x1D0–0x1EF, then Ctrl+Alt+Shift with F1–F11
@@ -69,11 +70,28 @@ export interface KeyActionView {
   newer: boolean;
 }
 
-/** What `a` stands for; `null` when it is not an action's key. */
+/** A key of the keyboard whose keys are shown, and what it is known to
+ *  have (`saved`). */
+export interface KeyAt {
+  keyboard: string | null;
+  layer: KeymapLayer;
+  led: number;
+  saved: KeyActionInfo | undefined;
+}
+
+/** The key has the code of an action here, but this computer did not give
+ *  it that: another one did, and means something else by it. */
+export const isStrange = (own: ActionInfo, at: KeyAt): boolean =>
+  slotOf(at.saved) === own.slot &&
+  !own.keys.some((k) => k.keyboard === at.keyboard && k.fnLayer === (at.layer === "fn") && k.led === at.led);
+
+/** What `a` stands for; `null` when it is not an action's key. `at`: the
+ *  key it is on. */
 export function viewOf(
   a: KeyActionInfo | undefined,
   state: ActionsState | null,
   chosen: NewActions,
+  at?: KeyAt,
 ): KeyActionView | null {
   const none = { slot: null, job: null, name: "", on: true, tried: false, missing: false, shortcut: false, newer: false };
   if (a?.kind === "media" && a.usage >= FRESH) {
@@ -83,7 +101,7 @@ export function viewOf(
   const slot = slotOf(a);
   if (slot === null || !state) return null;
   const own = state.actions.find((x) => x.slot === slot);
-  if (own) {
+  if (own && !(at && isStrange(own, at))) {
     const edit = chosen[slot];
     return {
       ...none,
@@ -96,7 +114,7 @@ export function viewOf(
       shortcut: own.shortcut,
     };
   }
-  const newer = state.newer.find((x) => x.slot === slot);
+  const newer = own ? undefined : state.newer.find((x) => x.slot === slot);
   if (newer) return { ...none, slot, name: newer.name, newer: true };
   // A code means nothing else; a shortcut without an action is the user's.
   return a?.kind === "media" ? { ...none, slot } : null;

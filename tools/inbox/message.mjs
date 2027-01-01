@@ -25,10 +25,20 @@ import { LANGUAGES, prepare } from "./sign.mjs";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
-/** At most one message of a type in this many days (plan §5.4: the rule is a warning here, the level a setting in the app). */
+/** At most one message of a type in this many days: a warning here. The app itself shows at most one notification a week about them (notices.rs). */
 export const FREQUENCY = { news: 7, survey: 30 };
 
 const isObject = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+
+/** "A new version is out", for the computers below it (update-message.mjs).
+ *  Only one per copy is in the list, and it leaves once installed, so it
+ *  doesn't count towards how often announcements come. */
+export const isUpdateMessage = (m) =>
+  isObject(m) &&
+  m.type === "news" &&
+  Array.isArray(m.actions) &&
+  m.actions.some((a) => a?.do === "update") &&
+  /^\s*<\s*\d/.test(m.target?.app ?? "");
 
 /** Messages of one type published closer together than FREQUENCY allows, by `published`. */
 export function frequencyWarnings(messages) {
@@ -36,7 +46,7 @@ export function frequencyWarnings(messages) {
   if (!Array.isArray(messages)) return warnings;
   for (const [type, days] of Object.entries(FREQUENCY)) {
     const list = messages
-      .filter((m) => isObject(m) && m.type === type && !Number.isNaN(Date.parse(m.published)))
+      .filter((m) => isObject(m) && m.type === type && !isUpdateMessage(m) && !Number.isNaN(Date.parse(m.published)))
       .sort((a, b) => Date.parse(a.published) - Date.parse(b.published));
     for (let i = 1; i < list.length; i++) {
       const gap = Date.parse(list[i].published) - Date.parse(list[i - 1].published);

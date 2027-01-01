@@ -61,7 +61,7 @@
 | **Fiyat, lisans** | Ücretsiz, hesap gerekmez · MIT ya da Apache-2.0 |
 | **Nereden** | [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS) (Microsoft imzalı) · [GitHub'daki kurulum dosyası](https://github.com/cebersaban44-rgb/keymotion/releases/latest) |
 | **Bağlantı** | Keymotion ayarları USB kablosundan değiştirir; kaydettikleriniz 2.4 GHz ve Bluetooth'ta da çalışır |
-| **Gizlilik** | Tuşlarınızı, yazdıklarınızı, dosya ve pencere adlarını asla göndermez · kullanım verisi: AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta önce sorar, diğer ülkelerde bir kez haber verdikten sonra açıktır, tek bir anahtarla kapanır · [Gizlilik politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/) |
+| **Gizlilik** | Tuşlarınızı, yazdıklarınızı, dosya ve pencere adlarını asla göndermez · kullanım istatistiği: AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta önce sorar, diğer ülkelerde bir kez haber verdikten sonra açıktır, tek bir anahtarla kapanır · [Gizlilik politikası](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/) |
 | **Resmî mi?** | Hayır. Bağımsız bir projedir; AJAZZ, AULA, EPOMAKER ya da başka bir markayla bağlantısı yoktur |
 | **Yardım** | Uygulamada: **Ayarlar › Hakkında › Sorun bildir**; cevaplar ve haberler uygulamanın **Gelen kutusu**'na gelir · [Sorular](https://github.com/cebersaban44-rgb/keymotion/discussions/categories/q-a) · [Kullanım kılavuzu](https://cebersaban44-rgb.github.io/keymotion/tr/) · [Yapay zekâ yardımcıları için: llms.txt](https://cebersaban44-rgb.github.io/keymotion/llms.txt) (İngilizce) |
 
@@ -69,7 +69,7 @@
 
 Keymotion; AJAZZ, AULA, EPOMAKER ve aynı SONiX altyapısını kullanan başka markaların klavyeleri için yapılıyor.
 <!-- keyboards:family -->
-Bu ailede AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 ve AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro ve F98 Pro; EPOMAKER TH108 PRO, TH99 PRO, TH85 MAX, TH80 V2 PRO, G84 Pro, EA75, x AULA F75 Max, x AULA F108 Pro ve AK820 Pro; Womier SK80 PRO, WK75, M87 Pro ve M90; LangTu LT-104 gibi klavyeler var. Attack Shark, LEOBOG, YUNZII, EWEADN, Fantech, WEIKAV, Redragon, Lenovo, ABKO, QSENN, CIDOO, XuanYuan, VOICSKY ve Valkyrie ve daha birçok markanın klavyeleri de aynı altyapıyı kullanıyor: [Keymotion'ın tanıdığı bütün adlar](https://cebersaban44-rgb.github.io/keymotion/tr/keyboards/all/).
+Bu ailede AJAZZ AK980 PRO, AK980 V2 PRO, AK820 Pro, AK820 MAX, AK35I V3 MAX, AKS075, AK650 ve AK980; AULA F75 Max, F108 Pro, NOVA75, EA75 Max, S75 Pro ve F98 Pro; EPOMAKER TH108 PRO, TH99 PRO, TH85 MAX, TH80 V2 PRO, G84 Pro, EA75, x AULA F75 Max, x AULA F108 Pro ve AK820 Pro; Womier SK80 PRO, WK75, M87 Pro ve M90; LangTu LT-104 gibi klavyeler var. Attack Shark, LEOBOG, YUNZII, EWEADN, Fantech, WEIKAV, Redragon, Lenovo, ABKO, QSENN, CIDOO, XuanYuan, VOICSKY, Valkyrie ve Marvo ve daha birçok markanın klavyeleri de aynı altyapıyı kullanıyor: [Keymotion'ın tanıdığı bütün adlar](https://cebersaban44-rgb.github.io/keymotion/tr/keyboards/all/).
 <!-- /keyboards:family -->
 
 Klavyenizi takın, Keymotion onunla neler yapabildiğini göstersin:
@@ -138,7 +138,7 @@ Kurmadan önce bilmeniz iyi olur:
 
 - Keymotion bağımsız bir projedir; AJAZZ, AULA ya da EPOMAKER ile bağlantısı yoktur. Bu markaların hiçbiri onu yapmadı, onaylamadı ya da desteklemiyor.
 - İkisi de bu depodaki koddan GitHub Actions ile derlenir: SHA-256 özeti sürüm sayfasında yazan kurulum dosyası da, Microsoft'un denetleyip imzaladığı Store paketi de.
-- Kullanım verisi: Keymotion AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta önce sorar; diğer ülkelerde bir kez haber verdikten sonra açıktır ve tek bir anahtarla kapanır. Tuşlarınızı ya da yazdıklarınızı asla göndermez ve klavyenin yazılımını asla güncellemez.
+- Kullanım istatistiği: Keymotion AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta önce sorar; diğer ülkelerde bir kez haber verdikten sonra açıktır ve tek bir anahtarla kapanır. Tuşlarınızı ya da yazdıklarınızı asla göndermez ve klavyenin yazılımını asla güncellemez.
 
 Güncellemeler: Store'dan kurulan kopyayı Microsoft Store günceller. GitHub'dan kurulan kopya günde bir kez yeni sürüm olup olmadığına bakar ve kurmadan önce size sorar; bu denetimi Ayarlar'dan kapatabilirsiniz. Önce Keymotion'ın kendi güncelleme hizmetine sorar; bu hizmet yeni bir sürümü bazı bilgisayarlara ötekilerden birkaç gün önce ulaştırabilir. Hizmete ulaşılamazsa doğrudan GitHub'a bakar.
 
@@ -148,7 +148,7 @@ Keymotion yalnızca sizinki gibi yapılmış klavyelerde çalıştığı bilinen
 
 ## Gizlilik
 
-Keymotion şunlar için internete çıkar: eklerseniz takviminiz, günde bir kez güncelleme denetimi (Keymotion'ın kendi güncelleme hizmeti, ona ulaşılamazsa GitHub; kapatılabilir) ve kullanım verisi: günde bir kez hangi özelliklerin kullanıldığı ve hangi hataların çıktığı, adınızı bilmeyen bir cihaz numarasıyla. AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta önce sorar; diğer ülkelerde bir kez haber verir. İstediğiniz zaman kapatabilir ve gönderdiği her kaydı görebilirsiniz. Ayrıca bir rapor gönderdiğinizde internete çıkar ve sonra bir süre cevabımıza bakar; günde birkaç kez de Keymotion'ın imzaladığı iki küçük listeyi okur: sorun bulduğumuz bir özelliği durdurabilen duyurular ve gelen kutunuzun mesajları. Oradaki bir ankete verdiğiniz cevap da gönderilir. Tuşlarınızı, yazdıklarınızı, dosya ve pencere adlarını asla göndermez. [Gizlilik politikasını](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/) okuyun.
+Keymotion şunlar için internete çıkar: eklerseniz takviminiz, günde bir kez güncelleme denetimi (Keymotion'ın kendi güncelleme hizmeti, ona ulaşılamazsa GitHub; kapatılabilir) ve kullanım istatistiği: günde bir kez hangi özelliklerin kullanıldığı ve hangi hataların çıktığı, adınızı bilmeyen bir cihaz numarasıyla. AB'de, AEA'da, İsviçre'de ve Birleşik Krallık'ta önce sorar; diğer ülkelerde bir kez haber verir. İstediğiniz zaman kapatabilir ve gönderdiği her kaydı görebilirsiniz. Ayrıca bir rapor gönderdiğinizde internete çıkar ve sonra bir süre cevabımıza bakar; günde birkaç kez de Keymotion'ın imzaladığı iki küçük listeyi okur: sorun bulduğumuz bir özelliği durdurabilen duyurular ve gelen kutunuzun mesajları. Oradaki bir ankete verdiğiniz cevap da gönderilir. Tuşlarınızı, yazdıklarınızı, dosya ve pencere adlarını asla göndermez. [Gizlilik politikasını](https://cebersaban44-rgb.github.io/keymotion/tr/about/privacy/) okuyun.
 
 ## Keymotion nasıl yapılıyor
 

@@ -36,6 +36,7 @@ import {
   loadPartsChoice,
   loadProfile,
   loadSeconds,
+  absentNote,
   PART_LABEL,
   PART_NOUN,
   PARTS,
@@ -49,7 +50,7 @@ import {
 } from "../lib/profiles";
 import { isAk980 } from "../lib/panel";
 import { useScreen, useScreenLimits } from "../lib/screen";
-import { useApp } from "../lib/store";
+import { hasOnCable, useApp } from "../lib/store";
 import { AutoProfiles } from "./ProfilesAuto";
 
 /** Larger files are not read (profiles.rs MAX_FILE_BYTES). */
@@ -73,8 +74,8 @@ const failed = (error: InlineError, before = ""): Notice => ({ ok: false, text: 
 type Run = { id: string; steps: Partial<Record<ProfilePart, StepState>> };
 
 /** Editors holding changes not saved to the keyboard, by part. */
-function useDrafts(): (parts: readonly ProfilePart[]) => boolean {
-  const lighting = useLighting((s) => lightingUnsaved(s) !== null);
+function useDrafts(kb: KeyboardInfo): (parts: readonly ProfilePart[]) => boolean {
+  const lighting = useLighting((s) => lightingUnsaved(s, hasOnCable(kb, "per-key-rgb")) !== null);
   const keymap = useKeymap((s) => dirtyLayers(s).length > 0);
   const macros = useMacros((s) => dirtySlots(s).length > 0);
   return (parts) =>
@@ -102,7 +103,7 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
   const clockAtRisk = useScreen((s) => s.recordId === kb.recordId && !!s.state?.clockPageAtRisk);
   const readOnly = writeBlock(kb, t, "profiles");
   const { pageMs } = useScreenLimits();
-  const hasDrafts = useDrafts();
+  const hasDrafts = useDrafts(kb);
   const [flow, setFlow] = useState<Flow | null>(null);
   const [flowError, setFlowError] = useState<InlineError | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -209,6 +210,8 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
     const done: ProfilePart[] = [];
     // Parts that left keys or macros set in another program as they are.
     const notes = new Set<"kept" | "skipped">();
+    // Parts this keyboard doesn't have.
+    const absent = new Set(p.absent);
     let n: Notice;
     try {
       const result = await loadProfile(
@@ -219,13 +222,15 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
           setRun((r) => (r ? { ...r, steps: { ...r.steps, [part]: s } } : r));
         },
         () => stopRef.current,
-        (_, loaded) => {
+        (part, loaded) => {
           if (loaded === "kept" || loaded === "skipped") notes.add(loaded);
+          else if (loaded === "absent") absent.add(part);
         },
       );
       const kept = [
         notes.has("kept") ? ` ${t("prof.load.kept")}` : "",
         notes.has("skipped") ? ` ${t("err.aa.profileMacros")}` : "",
+        absent.size ? ` ${absentNote(p, [...absent], t, locale)}` : "",
       ].join("");
       if (result === "stopped") n = { ok: true, text: `${t("prof.load.stopped")}${kept}` };
       else {
@@ -564,12 +569,14 @@ function ProfileRow({
 }) {
   const name = profileName(p, t);
   const active = flow !== null || run !== null;
-  // Nothing loading could change: only a missing picture differs.
+  // Nothing loading could change: only a missing picture differs, or what
+  // this keyboard doesn't have.
   const nothingToWrite = p.toWrite.length === 0;
+  const absent = absentNote(p, p.absent, t, locale);
   const loadTitle = p.otherModel
     ? t("prof.load.otherModel")
     : nothingToWrite
-      ? t("prof.load.missingScreen")
+      ? (absent ?? t("prof.load.missingScreen"))
       : (loadBlocked ?? undefined);
   return (
     <li
@@ -592,6 +599,11 @@ function ProfileRow({
             )}
           </span>
           <span className="text-[13px] text-ink-3">{profileSummary(p, t, locale)}</span>
+          {absent && (
+            <span className="text-[13px] text-ink-3" data-profile-absent>
+              {absent}
+            </span>
+          )}
           {p.otherModel && <span className="text-[13px] text-warn">{t("prof.load.otherModel")}</span>}
         </div>
         {!active && (

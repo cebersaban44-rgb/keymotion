@@ -14,7 +14,8 @@ closeToTray: boolean,
 startWithWindows: boolean, 
 /**
  * The startup entry is there but Task Manager or Settings turned it
- * off (read only: setting `start_with_windows` turns it on again).
+ * off. Sent back `false` with `start_with_windows`, it is turned on
+ * again.
  */
 startTurnedOff: boolean, 
 /**
@@ -22,4 +23,10 @@ startTurnedOff: boolean,
  * Store build, whose startup task the user turned off there, or a
  * policy set).
  */
-startLocked: boolean, };
+startLocked: boolean, 
+/**
+ * Windows starts the app when the user signs in only to look for new
+ * messages (look.rs): no window, some 10 seconds, and it ends. Off
+ * while `start_with_windows` is on, which makes it unnecessary.
+ */
+lookAtSignIn: boolean, };

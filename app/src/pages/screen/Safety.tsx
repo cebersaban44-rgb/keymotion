@@ -13,7 +13,7 @@ import { AlertTriangle, Library, Radio, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { useAaKeyboard, useWriteBlock } from "../../lib/aa";
+import { useFacts, useWriteBlock } from "../../lib/aa";
 import { useCornerRight } from "../../lib/aaGuide";
 import { useT } from "../../lib/i18n";
 import { useLive } from "../../lib/live";
@@ -199,7 +199,7 @@ function FactoryLossDialog() {
   const answer = useLive((s) => s.answerFactory);
   // The backend asked, so no backup unless one was taken just now.
   const hasFactory = useScreen((s) => s.state?.items.some((i) => i.kind === "factory") ?? false);
-  const aa = useAaKeyboard();
+  const { knownToOldDriver } = useFacts();
   const [busy, setBusy] = useState(false);
   const cancel = () => void answer(false).catch(console.error);
   useEffect(() => {
@@ -244,11 +244,10 @@ function FactoryLossDialog() {
             <p className="flex gap-2 text-[13px] text-ink-2">
               <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />
               <span>
-                {t("sc.live.ack.body")} {!aa && t("sc.factory.driverRestores")}
+                {t("sc.live.ack.body")} {knownToOldDriver && t("sc.factory.driverRestores")}
               </span>
             </p>
-            {/* AJAZZ's old official driver doesn't know an "AA" keyboard's firmware. */}
-            {!aa && (
+            {knownToOldDriver && (
               <div className="pl-[22px]">
                 <DriverBackup />
               </div>

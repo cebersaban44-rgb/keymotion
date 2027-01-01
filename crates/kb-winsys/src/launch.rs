@@ -213,6 +213,10 @@ pub fn open_app(id: &str, among: &[App]) -> Result<(), OpenError> {
     if !among.iter().any(|a| a.id == id) || !app_id(id) {
         return Err(OpenError::Missing);
     }
+    // Explorer does not say whether it was there: look again just before.
+    if sys::asks_explorer() && !apps().map_err(OpenError::Failed)?.iter().any(|a| a.id == id) {
+        return Err(OpenError::Missing);
+    }
     sys::open(Path::new(&format!(r"shell:AppsFolder\{id}")), None)
 }
 
@@ -220,6 +224,8 @@ pub fn open_app(id: &str, among: &[App]) -> Result<(), OpenError> {
 pub(crate) mod sys {
     use super::{App, OpenError};
     use std::path::Path;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
     use windows::core::{w, Interface, BOOL, BSTR, HSTRING, PCWSTR, PWSTR};
     use windows::Win32::Foundation::{
         CloseHandle, ERROR_CANCELLED, ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HANDLE, HWND, LPARAM, PROPERTYKEY,
@@ -245,6 +251,10 @@ pub(crate) mod sys {
     /// `System.Link.TargetParsingPath`: the file a Start menu entry opens.
     const TARGET: PROPERTYKEY =
         PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25), pid: 2 };
+
+    /// How long Explorer may take. Windows' question for administrator
+    /// rights may be part of it.
+    const EXPLORER_WITHIN: Duration = Duration::from_secs(30);
 
     /// Windows calls files with this ending dangerous: it asks before it
     /// opens one from the internet.
@@ -324,18 +334,45 @@ pub(crate) mod sys {
         }
     }
 
-    pub fn open(what: &Path, folder: Option<&Path>) -> Result<(), OpenError> {
-        let _com = Com::new();
-        let elevated = elevated();
-        if elevated || crate::package::current().is_some() {
-            let folder = folder.map(|f| f.to_string_lossy());
-            match for_explorer(&what.to_string_lossy(), folder.as_deref()) {
-                Ok(()) => return Ok(()),
-                // Never with administrator rights instead.
-                Err(e) if elevated => return Err(OpenError::Failed(format!("Explorer: {}", e.message()))),
-                Err(e) => tracing::warn!("opened without Explorer: {}", e.message()),
+    /// What is opened must not be Keymotion's child (`for_explorer`).
+    pub fn asks_explorer() -> bool {
+        elevated() || crate::package::current().is_some()
+    }
+
+    /// [`for_explorer`] on a thread of its own: an Explorer that hangs must
+    /// not hold up every other key. What it still does after the time is up
+    /// it may do; until then nothing more is asked of it.
+    fn explorer_opens(what: &Path, folder: Option<&Path>) -> Result<(), String> {
+        static ASKED: AtomicBool = AtomicBool::new(false);
+        struct Answered;
+        impl Drop for Answered {
+            fn drop(&mut self) {
+                ASKED.store(false, Ordering::SeqCst);
             }
         }
+        if ASKED.swap(true, Ordering::SeqCst) {
+            return Err("has not answered the last time yet".into());
+        }
+        let answered = Answered;
+        let text = |p: &Path| p.to_string_lossy().into_owned();
+        let (what, folder) = (text(what), folder.map(text));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let asking = std::thread::Builder::new().name("explorer".into()).spawn(move || {
+            let _answered = answered;
+            let _com = Com::new();
+            let _ = tx.send(for_explorer(&what, folder.as_deref()).map_err(|e| e.message().to_string()));
+        });
+        asking.map_err(|e| e.to_string())?;
+        rx.recv_timeout(EXPLORER_WITHIN).unwrap_or_else(|_| Err("did not answer".into()))
+    }
+
+    pub fn open(what: &Path, folder: Option<&Path>) -> Result<(), OpenError> {
+        // Never as Keymotion's child instead: with administrator rights, or
+        // inside the package.
+        if asks_explorer() {
+            return explorer_opens(what, folder).map_err(|e| OpenError::Failed(format!("Explorer: {e}")));
+        }
+        let _com = Com::new();
         let file = HSTRING::from(what.as_os_str());
         let folder = folder.map(|f| HSTRING::from(f.as_os_str()));
         let mut info = SHELLEXECUTEINFOW {
@@ -445,6 +482,10 @@ mod sys {
     }
 
     pub fn dangerous(_ending: &str) -> bool {
+        false
+    }
+
+    pub fn asks_explorer() -> bool {
         false
     }
 
