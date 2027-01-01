@@ -1248,6 +1248,10 @@ pub mod family {
                     mouse_in_macros: false,
                     high_f_keys: false,
                     media: Some(&crate::shinetek::MEDIA_KEYS),
+                    shortcuts: false,
+                    mouse: false,
+                    fn_layer: false,
+                    missing_keys: &crate::shinetek::NO_TARGETS,
                 },
                 // "Disabled" is only inferred (`02 00 00 00`), "while held"
                 // is not among the AA macro modes, and a double click is

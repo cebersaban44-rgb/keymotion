@@ -146,6 +146,10 @@ pub const MEDIA_KEYS: [u16; MEDIA.len()] = {
     usages
 };
 
+/// The keys of the app's list that a key can't become, F13 and up aside: the
+/// one next to Enter on European keyboards, which these boards don't have.
+pub const NO_TARGETS: [u8; 1] = [0x32];
+
 /// What a key does, as it is written onto it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -185,6 +189,9 @@ struct TriedKey {
 struct Again {
     light: bool,
     key: Option<TriedKey>,
+    /// The macro's way back was the second one. The plain one failed, and
+    /// done once more it still has.
+    anew: bool,
 }
 
 /// What is known about one keyboard because it happened here.
@@ -411,7 +418,12 @@ fn code_of(own: u8, action: KeyAction) -> Result<u8> {
         | KeyAction::Wheel { .. }
         | KeyAction::Macro { .. } => None,
     };
-    code.filter(|&c| c == own || keys::is_target(c)).ok_or_else(|| Error::Refused(OTHER_KEY.into()))
+    match code {
+        Some(c) if c == own || keys::is_target(c) => Ok(c),
+        // A key, but none the boards can send.
+        Some(c) => Err(StError::Invalid(CodecError::Target(c)).into()),
+        None => Err(Error::Refused(OTHER_KEY.into())),
+    }
 }
 
 /// One Shinetek keyboard on an open channel.
@@ -1271,6 +1283,7 @@ impl Steps for StDriver {
         self.has("macros")?;
         self.look()?;
         self.tries_page_down(held, true)?;
+        self.again.anew = false;
         let r = self.kb.assign_macro(PAGE_DOWN, 1, &typed(WORD));
         self.check(r)
     }
@@ -1278,7 +1291,7 @@ impl Steps for StDriver {
     /// The key's own code takes the macro off it, as on AJAZZ's pages.
     fn macro_back(&mut self) -> Result<()> {
         // A key of the step before is no macro.
-        if !self.notes.tried_key.as_ref().or(self.again.key.as_ref()).is_some_and(|t| t.plays) {
+        if self.again.anew || !self.notes.tried_key.as_ref().or(self.again.key.as_ref()).is_some_and(|t| t.plays) {
             return Err(Error::NotNow);
         }
         self.key_back()
@@ -1297,7 +1310,9 @@ impl Steps for StDriver {
         })?;
         let r = self.kb.assign_key(key, PAUSE);
         self.check(r)?;
-        self.key_back()
+        self.key_back()?;
+        self.again.anew = true;
+        Ok(())
     }
 
     fn undo(&mut self) -> Result<()> {
