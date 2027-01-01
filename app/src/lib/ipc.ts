@@ -81,6 +81,7 @@ import type { InboxItem } from "../bindings/InboxItem";
 import type { InboxSettings } from "../bindings/InboxSettings";
 import type { InboxState } from "../bindings/InboxState";
 import { settingsShow } from "./inboxRules";
+import { inOrder } from "./inOrder";
 // Generated from Rust by `cargo test` (dto.rs export_mock_geometry).
 import ak980Geometry from "../bindings/geometry-ajazz-ak980-pro.json";
 import f75Geometry from "../bindings/geometry-aula-f75-max.json";
@@ -419,15 +420,9 @@ function mockFirmwareCheck() {
   if (fw !== "1.06" && fw !== mockConfirmedFirmware) throw new Error(`untested keyboard firmware ${fw}`);
 }
 
-// Tauri dispatches IPC calls concurrently, so two quick calls can arrive in
-// the wrong order (seen 2026-11-10: mirror on → off → on arrived as
-// on, on, off). Stateful commands therefore go through one serial queue.
-let queue: Promise<unknown> = Promise.resolve();
-function serial<T>(task: () => Promise<T>): Promise<T> {
-  const run = queue.then(task, task);
-  queue = run.catch(() => undefined);
-  return run;
-}
+// Stateful commands go through one queue, or two quick ones can arrive in the
+// wrong order (inOrder.ts).
+const serial = inOrder();
 
 // Live frames: only the newest pending frame is sent.
 let pendingFrame: { feature: FeatureId; colors: LedColor[] | null; brightness: number } | null = null;
@@ -1307,7 +1302,8 @@ export async function unchooseKeyboard(model: string): Promise<void> {
 }
 
 /** The guide shows `step` (or none) on the keyboard `key`: on a model
- *  nobody tried, that way of writing is open while it does. */
+ *  nobody tried, that way of writing is open while it does. In order, or
+ *  quick clicks could leave the backend at a step that was only passed by. */
 export async function trialTry(key: string, step: UnlockStep | null): Promise<void> {
   if (import.meta.env.DEV && !inTauri) {
     if (mockTrial.trying !== step) mockTrial.done = null;
@@ -1316,7 +1312,7 @@ export async function trialTry(key: string, step: UnlockStep | null): Promise<vo
     mockEmitKeyboards();
     return;
   }
-  return invoke("trial_try", { key, step });
+  return serial(() => invoke("trial_try", { key, step }));
 }
 
 /** One thing the test guide has the keyboard `key` do (guide.rs). Answers
@@ -1353,7 +1349,7 @@ export async function trialAnswer(key: string, step: UnlockStep, answer: StepAns
     mockEmitKeyboards();
     return;
   }
-  return invoke("trial_answer", { key, step, answer });
+  return serial(() => invoke("trial_answer", { key, step, answer }));
 }
 
 /** Unlocks from the 1.4.0 beta's guide, brought in once. */
@@ -2431,7 +2427,7 @@ function mockKindKeyboard(): KeyboardInfo {
     featureStates: [],
     // `&elsewhere`: another program painted some keys, until the guide has
     // them taken off. `&locked`: nothing is written to it any more.
-    ...((query.has("locked") || query.has("elsewhere")) && {
+    ...((query.has("locked") || query.has("elsewhere") || query.has("esc")) && {
       aaStatus: {
         readOnly: query.has("locked") ? { kind: "magnetic-changed", keys: 3 } : null,
         liveLightsOff: null,
@@ -2440,7 +2436,7 @@ function mockKindKeyboard(): KeyboardInfo {
         backup: "sp-1ca6-090e.json",
         effectColorKnown: true,
         belowTop: false,
-        paintedElsewhere: query.has("elsewhere") && (window as unknown as { __ksMockGuide?: { elsewhere: boolean } }).__ksMockGuide?.elsewhere !== false,
+        paintedElsewhere: (window as unknown as { __ksMockGuide?: { elsewhere: boolean } }).__ksMockGuide?.elsewhere ?? query.has("elsewhere"),
         readBack: { effect: null, perKey: null, keymap: null, macros: null, restore: null, settings: null },
       },
     }),
