@@ -1479,6 +1479,12 @@ impl Ui {
         }
     }
 
+    fn alert_missed(&self, layer: LightLayer, about: Option<String>, first: bool) {
+        if let Some(sink) = &self.0 {
+            sink.alert_missed(layer, about, first);
+        }
+    }
+
     fn keys_written(&self, record: &str, layer: Layer, before: &LayerEntries, after: &LayerEntries) {
         if let Some(sink) = &self.0 {
             sink.keys_written(record, layer, before, after);

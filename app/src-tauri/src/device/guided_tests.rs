@@ -1363,7 +1363,7 @@ fn a_live_light_that_is_not_kept_costs_nothing() {
             assert_eq!(alerts(&mut a).limit, Some(limit), "{name}, {answer:?}");
         }
         let Some(Driver::St(d)) = a.command.as_mut().map(|c| &mut c.driver) else { panic!("open") };
-        crate::guide::Steps::light_answer(d, LightTrial::Returns, true).unwrap();
+        crate::guide::Steps::light_answer(&mut **d, LightTrial::Returns, true).unwrap();
         turn_alerts(&mut a, true).unwrap();
         let now = alerts(&mut a);
         assert_eq!((now.state, now.used, now.limit, now.agents), (AlertLightsState::On, 0, None, None));
