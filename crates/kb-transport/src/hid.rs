@@ -137,6 +137,12 @@ pub struct HidChannel {
 /// reports go to or come from.
 pub const FEATURE_USAGE_PAGE: u16 = 0xFF13;
 
+/// The one other feature report that is read: the firmware version of
+/// Shinetek's AK820 (USB `1A2C:6E81`), report `07` of its `FF01` command
+/// channel. AJAZZ's page for that keyboard reads it each time it connects.
+/// It is never written.
+const AK820_VERSION: (u16, u16, u16, u16, u8) = (0x1A2C, 0x6E81, 0xFF01, 0x0001, 0x07);
+
 /// SONiX display channel (screen image pages).
 pub const DISPLAY_USAGE_PAGE: u16 = 0xFF68;
 
@@ -186,11 +192,14 @@ impl HidChannel {
 
     /// Read a feature report of `len` bytes (including the report-ID byte).
     ///
-    /// Only on the "04 xx" command channel (usage page 0xFF13). Above all
-    /// never on a screen channel: a GET_FEATURE on FF68 locks the firmware
-    /// until a power cycle (sibling AK35i; docs site: developers/protocol).
+    /// Only on the "04 xx" command channel (usage page 0xFF13), and report
+    /// `07` of Shinetek's AK820, its firmware version. Above all never on a
+    /// screen channel: a GET_FEATURE on FF68 locks the firmware until a
+    /// power cycle (sibling AK35i; docs site: developers/protocol).
     pub fn get_feature(&self, report_id: u8, len: usize) -> Result<Vec<u8>> {
-        feature_allowed(self.info.usage_page, "GET_FEATURE outside the FF13 command channel")?;
+        if !is_ak820_version(&self.info, report_id) {
+            feature_allowed(self.info.usage_page, "GET_FEATURE outside the FF13 command channel")?;
+        }
         check_len(len, MAX_REPORT)?;
         let mut buf = vec![0u8; len];
         buf[0] = report_id;
@@ -245,6 +254,11 @@ fn feature_allowed(usage_page: u16, refusal: &'static str) -> Result<()> {
     }
 }
 
+/// Whether this is [`AK820_VERSION`].
+fn is_ak820_version(i: &HidInterface, report_id: u8) -> bool {
+    (i.vid, i.pid, i.usage_page, i.usage, report_id) == AK820_VERSION
+}
+
 /// Space-separated lowercase hex, for logs.
 pub fn hex(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 3);
@@ -285,6 +299,46 @@ mod tests {
         for page in [0xFF68, 0xFF67, 0xFF60, 0xFFFF, 0x0001, 0x000C] {
             assert!(matches!(feature_allowed(page, "refused"), Err(TransportError::Refused("refused"))), "{page:04X}");
         }
+    }
+
+    #[test]
+    fn one_more_feature_report_is_read_and_only_on_its_own_keyboard() {
+        let iface = |vid, pid, usage_page, usage| HidInterface {
+            vid,
+            pid,
+            release: 0,
+            usage_page,
+            usage,
+            interface_number: 1,
+            bus: Bus::Usb,
+            manufacturer: None,
+            product: None,
+            product_stored: false,
+            serial: None,
+            path: String::new(),
+        };
+        let ak820 = iface(0x1A2C, 0x6E81, 0xFF01, 0x0001);
+        assert!(is_ak820_version(&ak820, 0x07));
+        for id in (0..=255).filter(|&id| id != 0x07) {
+            assert!(!is_ak820_version(&ak820, id), "report {id:02X}");
+        }
+        // Its sisters, its other vendor collection, and the FF01 page the
+        // AK820 MAX has under another usage.
+        for (vid, pid, page, usage) in [
+            (0x1A2C, 0x6C81, 0xFF01, 0x0001),
+            (0x1A2C, 0xA036, 0xFF01, 0xFF01),
+            (0x1A2C, 0xA036, 0xFF02, 0x0002),
+            (0x1A2C, 0x6E81, 0xFF00, 0x0001),
+            (0x0C45, 0x6E81, 0xFF01, 0x0001),
+            (0x0C45, 0x8039, 0xFF67, 0x0061),
+        ] {
+            assert!(
+                !is_ak820_version(&iface(vid, pid, page, usage), 0x07),
+                "{vid:04X}:{pid:04X} {page:04X}/{usage:04X}"
+            );
+        }
+        // It is not writable: `send_feature` asks `feature_allowed` alone.
+        assert!(feature_allowed(ak820.usage_page, "refused").is_err());
     }
 
     /// Needs a SONiX keyboard on the cable (run with `--ignored`): every
