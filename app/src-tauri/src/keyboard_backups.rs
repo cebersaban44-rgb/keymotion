@@ -268,7 +268,7 @@ struct SeenEntry {
     at_ms: u64,
 }
 
-fn seen_key(usb: UsbIdentity, part: &str) -> String {
+pub fn seen_key(usb: UsbIdentity, part: &str) -> String {
     let ids = match usb.vid {
         SONIX_VID => old_key(usb),
         vid => format!("{vid:04x}-{}", old_key(usb)),

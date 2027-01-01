@@ -272,5 +272,6 @@ async function mockRestore(file: string, color?: { color: string; rainbow: boole
       backup.colorKnown || color
         ? { mode: 1, color: color?.color ?? "#0080ff", rainbow: color?.rainbow ?? false, brightness: 5, speed: 3, direction: 0 }
         : null,
+    effectLeft: null,
   };
 }

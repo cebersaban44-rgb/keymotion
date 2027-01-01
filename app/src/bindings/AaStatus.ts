@@ -37,6 +37,11 @@ backup: string | null,
  */
 effectColorKnown: boolean, 
 /**
+ * Its light is at the 5 of earlier versions, and the keyboard goes one
+ * level higher: saving the same light again takes it there.
+ */
+belowTop: boolean, 
+/**
  * When a save of each kind last read back from the keyboard as
  * written, since the app connected to it: the test guide's own
  * checks show only what happened.
