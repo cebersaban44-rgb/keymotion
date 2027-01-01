@@ -118,7 +118,8 @@ export function buttonsOf(step: KindStep, manner: KindManner): readonly KindButt
 
 /** What brings a step's change back once more, after "Didn't work". */
 export function undoOf(step: KindWay, manner: KindManner): KindDo | null {
-  if (step === "macros") return null;
+  // Only the guide's own macro is taken out, however often it is asked for.
+  if (step === "macros") return manner === "reads" ? "macro-back" : null;
   if (step === "keymap") return "key-back";
   return step === "perKey" && manner === "reads" ? "paint-back" : "light-back";
 }

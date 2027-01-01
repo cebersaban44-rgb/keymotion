@@ -52,6 +52,7 @@ import {
   kindState,
   kindText,
   paintedBefore,
+  undoOf,
   unreadOf,
   questionsOf,
   screenAfter,
@@ -62,6 +63,7 @@ import {
   type KindProgress,
   type KindQuestion,
   type KindResult,
+  type KindScreen,
   type KindState,
   type KindStep,
   type KindWay,
@@ -95,6 +97,9 @@ const STOP: Partial<Record<string, MessageKey>> = {
   "settings-changed": "kg.stop.settings-changed",
   "magnetic-changed": "kg.stop.magnetic-changed",
 };
+
+/** Why the first button of a step may be answered "not now", by the step. */
+const LACKS: Partial<Record<KindScreen, MessageKey>> = { perKey: "kg.paint.painted", keymap: "kg.notNow.key", macros: "kg.notNow.macro" };
 
 const CLOSED = { done: "kg.closed.done", cut: "kg.closed.cut", undone: "kg.closed.undone", later: "kg.closed.later", away: "kg.closed.away" } as const;
 
@@ -329,7 +334,8 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
   const at = p.at;
   const first = at === "read";
   const last = screenAfter(p) === "done";
-  const painted = at === "perKey" && p.manner === "reads";
+  // What a keyboard that tells all it holds lacks for the step.
+  const lacks: MessageKey | undefined = p.manner === "reads" && shown.pressed === 0 ? LACKS[at] : undefined;
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
@@ -343,7 +349,7 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
             {first ? <Read p={p} /> : isWay(at) ? <Way p={p} way={at} /> : at === "ask" ? <AskStep /> : at === "light" ? <LightStep /> : at === "backup" ? <BackupStep p={p} /> : <CableStep p={p} />}
             {notNow && (
               <Hint warn icon={TriangleAlert} data="not-now">
-                {t(painted ? "kg.paint.painted" : "kg.notNow")}
+                {t(lacks ?? "kg.notNow")}
               </Hint>
             )}
             {error != null && (
@@ -820,7 +826,7 @@ function Result({ p, way, ready, result, question }: { p: KindProgress; way: Kin
       </button>
     );
   }
-  const undo = way === "macros" ? null : way === "keymap" ? ("kg.failed.keyButton" as const) : ("kg.paint.back" as const);
+  const undo: MessageKey | null = !undoOf(way, p.manner) ? null : way === "macros" ? "kg.macro.back" : way === "keymap" ? "kg.failed.keyButton" : "kg.paint.back";
   return (
     <>
       <Ask id="kind-result">{t(question)}</Ask>

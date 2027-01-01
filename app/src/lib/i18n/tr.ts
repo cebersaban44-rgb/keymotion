@@ -2786,6 +2786,8 @@ export const tr: Messages = {
   "kg.failed.on": "Bu özellik kilitli kalır; rehber sonraki adımla sürer.",
   "kg.busy": "Klavye bekleniyor…",
   "kg.notNow": "Şu an gönderilmedi; klavyede bir şey değişmedi. AJAZZ'ın programı ya da sayfası açıksa kapatın ve yeniden deneyin.",
+  "kg.notNow.key": "Hiçbir şey gönderilmedi. Bu adım için PgDn tuşu gerekir; klavyenizde yoksa “Atla”yı seçin.",
+  "kg.notNow.macro": "Hiçbir şey gönderilmedi. Bu adım için PgDn tuşu ve boş bir makro yeri gerekir; ikisinden biri yoksa “Atla”yı seçin.",
   "kg.interrupted": "Kablo çıktığı için bu adım baştan başlıyor.",
   "kg.stop.title": "Burada durduk",
   "kg.stop.body": "Klavye beklediğimiz gibi cevap vermedi. Başka hiçbir şey gönderilmeyecek; klavyeniz olduğu gibi çalışmaya devam eder.",

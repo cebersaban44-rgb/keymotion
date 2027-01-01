@@ -117,7 +117,7 @@ test("what a step changes, its last button puts back", () => {
       assert.equal(left.size, 0, `${p.manner} ${step}`);
       // The live lights end by themselves (guide.rs); macros go with their key.
       const undo = undoOf(step, p.manner);
-      assert.ok(undo === null ? step === "macros" : backs[undo], step);
+      assert.ok(undo === null ? step === "macros" && p.manner !== "reads" : backs[undo], step);
       // Halfway: between the first button and the last.
       const at = { ...p, accepted: true, at: step };
       for (let n = 0; n <= buttons.length; n++) {

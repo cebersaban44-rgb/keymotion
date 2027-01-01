@@ -2796,6 +2796,8 @@ export const en = {
   "kg.failed.on": "This feature stays locked; the guide goes on with the next step.",
   "kg.busy": "Waiting for the keyboard…",
   "kg.notNow": "It wasn't sent just now; nothing on the keyboard changed. If AJAZZ's program or page is open, close it and try again.",
+  "kg.notNow.key": "Nothing was sent. This step needs a PgDn key; if your keyboard has none, choose “Skip”.",
+  "kg.notNow.macro": "Nothing was sent. This step needs a PgDn key and an empty macro slot; if your keyboard lacks either, choose “Skip”.",
   "kg.interrupted": "The cable came out, so this step starts over.",
   "kg.stop.title": "We stopped here",
   "kg.stop.body": "The keyboard didn't answer as we expected. Nothing more will be sent; your keyboard goes on working as it is.",
