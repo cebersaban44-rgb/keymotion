@@ -330,6 +330,8 @@ mod tests {
         let unknown = serde_json::from_value::<Protocol>(serde_json::json!("none of them")).unwrap_err().to_string();
         let known: BTreeSet<&str> = unknown.split('`').skip(3).step_by(2).collect();
         assert_eq!(known, names, "{unknown}");
+        // After SparkLink's live colours the last ones stay on the keys.
+        assert!(!Protocol::SparkLink.facts().live_lights && Protocol::AjazzAa.facts().live_lights);
         // No model's id ends like another family's record.
         for m in crate::catalogue().unwrap() {
             assert!(!m.id.contains('.'), "{}", m.id);

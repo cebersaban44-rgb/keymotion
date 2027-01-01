@@ -3664,12 +3664,19 @@ impl Actor {
     fn redraw(&mut self, detected: &mut [kb_core::DetectedKeyboard]) {
         let told = self.open_driver().and_then(Driver::told);
         if let (Some(told), Some(usb)) = (told, &self.usb) {
-            match kb_devices::drawn::model(usb.model, &told) {
+            match told.and_then(|told| kb_devices::drawn::model(usb.model, &told)) {
                 Some(m) if !std::ptr::eq(m, usb.model) => {
                     tracing::info!(record = %usb.record_id, keys = m.key_count, "drawn as the keyboard tells it");
                     self.drawings.insert(usb.record_id.clone(), m);
                 }
-                _ => {}
+                Some(_) => {}
+                // What it told before is not what it tells now: no drawing
+                // rather than a wrong one.
+                None => {
+                    if self.drawings.remove(&usb.record_id).is_some() {
+                        tracing::warn!(record = %usb.record_id, "the keyboard no longer tells where its keys are");
+                    }
+                }
             }
         }
         for k in detected {
