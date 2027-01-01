@@ -35,6 +35,12 @@ fn lamps_of(s: &SparkSnapshot, at: u8) -> Vec<u8> {
     beside.filter(|c| *c == at || !keys.contains(c)).collect()
 }
 
+/// Every cell that is painted with these keys.
+pub fn cells_of<'a>(s: &SparkSnapshot, keys: impl IntoIterator<Item = &'a u8>) -> BTreeSet<u8> {
+    let there = s.keys_there();
+    keys.into_iter().filter(|at| there.contains(at)).flat_map(|&at| lamps_of(s, at)).collect()
+}
+
 /// The painted cells of the keys' area.
 pub fn painted(s: &SparkSnapshot) -> BTreeSet<u8> {
     s.area(0).map(|a| a.painted.iter().map(|p| p.lamp).collect()).unwrap_or_default()

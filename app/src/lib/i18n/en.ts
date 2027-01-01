@@ -2481,6 +2481,7 @@ export const en = {
   "err.spark.notKept": "Nothing was saved: Keymotion first stores some of the keyboard's settings on this computer, and that didn't work. Check whether the disk is full.",
   "err.spark.oneWay": "On this keyboard a macro plays the same way for every key that starts it. Choose the same for all of them, then save again.",
   "err.spark.held": "In one macro a key is pressed and never released, and on this keyboard it would stay held. Add its release, then save again.",
+  "err.spark.painted": "Some keys were given colors in another program, and Keymotion couldn't bring those colors back. Remove the key colors there first, then save again.",
   "err.aa.color": "Keymotion doesn't know the color of this lighting. Choose a color, then try again.",
   "err.aa.cancelled": "You stopped the upload after {done} of {total} parts, so the GIF page may look broken until you upload again. Keymotion waits a few seconds before it sends the keyboard anything else.",
   "err.aa.cancelledBefore": "You stopped the upload before it started. Nothing changed on the keyboard.",
