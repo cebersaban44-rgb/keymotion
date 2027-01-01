@@ -300,12 +300,34 @@ pub struct Faults {
     /// These reports come before the reply to this request: the keyboard's
     /// own, or replies to another program.
     pub before: Vec<(usize, Vec<u8>)>,
+    /// Every reply takes so long.
+    pub slow: Duration,
     /// Commands it says it doesn't know.
     pub unknown: Vec<(u8, u8)>,
     /// Writing this request fails.
     pub fail_write: Option<usize>,
+    /// The same from this request on: the cable went.
+    pub gone_from: Option<usize>,
     /// Only so many bytes of this request are written.
     pub short_write: Option<(usize, usize)>,
+    /// Writes are answered and not done.
+    pub ignore_writes: bool,
+    /// The same for these alone: area, and 0 for the effect or 1 for the
+    /// colours.
+    pub ignored: Vec<[u8; 2]>,
+    /// These are answered as unknown, done or not.
+    pub refused: Vec<[u8; 2]>,
+    /// The cable goes right after a write ([`Self::gone_from`]).
+    pub gone_after_write: bool,
+    /// Writes are done and not answered.
+    pub silent_writes: bool,
+    /// So many reads of the effect after a write still tell the old one.
+    pub stale_reads: usize,
+    /// The effect is never stored above this number (K0: a real one did so).
+    pub highest_effect: Option<u8>,
+    /// A write of the lights also changes this key's magnetic settings: what
+    /// must never happen, and what the app must notice.
+    pub touched: Option<usize>,
     /// The user switches to this profile right before this request, and the
     /// keyboard says so.
     pub switched: Option<(usize, u8)>,
@@ -343,8 +365,12 @@ pub struct SimState {
     pub wait: Duration,
     /// Leave the report ID in front of replies, as some backends do.
     pub keep_report_id: bool,
+    /// How long the keyboard is left alone after a write.
+    pub settle: Duration,
     replies: VecDeque<Vec<u8>>,
     late: Option<Vec<u8>>,
+    /// The effect before the last write, and reads that still tell it.
+    stale: Option<([u8; 6], usize)>,
 }
 
 fn layered(base: &[u16]) -> Vec<u16> {
@@ -414,8 +440,10 @@ impl SimState {
             requests: Vec::new(),
             wait: Duration::from_millis(20),
             keep_report_id: false,
+            settle: Duration::ZERO,
             replies: VecDeque::new(),
             late: None,
+            stale: None,
         }
     }
 
@@ -432,6 +460,11 @@ impl SimState {
     pub fn switch_profile(&mut self, to: u8) {
         self.active = to;
         self.replies.push_back(report(&[&[2, 3, 1, to]]));
+    }
+
+    /// A report that no question of the app's brought.
+    pub fn says(&mut self, bytes: &[u8]) {
+        self.replies.push_back(report(&[bytes]));
     }
 
     /// The user changes the effect on the keyboard: it says so.
@@ -454,7 +487,7 @@ impl SimState {
         assert_eq!((wire.len(), wire[0]), (frame::WIRE_LEN, 0), "a packet of another shape");
         self.requests.push(wire[1..].to_vec());
         let n = self.requests.len();
-        if self.faults.fail_write == Some(n) {
+        if self.faults.fail_write == Some(n) || self.faults.gone_from.is_some_and(|from| n >= from) {
             return Err(SparkError::Transport(TransportError::Refused("simulated write failure")));
         }
         if let Some((_, written)) = self.faults.short_write.filter(|&(at, _)| at == n) {
@@ -469,7 +502,10 @@ impl SimState {
         if let Some((_, to)) = self.faults.switched_silently.filter(|&(at, _)| at == n) {
             self.active = to;
         }
-        let reply = self.answer(&wire[1..]);
+        let Some(reply) = self.store(&wire[1..]).or_else(|| Some(self.answer(&wire[1..]))).filter(|r| !r.is_empty())
+        else {
+            return Ok(wire.len());
+        };
         for (_, r) in self.faults.before.iter().filter(|(at, _)| *at == n) {
             self.replies.push_back(report(&[r]));
         }
@@ -484,12 +520,55 @@ impl SimState {
         Ok(wire.len())
     }
 
+    /// A write of the lights, done as the vendor's page expects it; its
+    /// reply, empty for none. `None` for a question.
+    fn store(&mut self, req: &[u8]) -> Option<Vec<u8>> {
+        let (area, what) = (req[2], req[3]);
+        if req[..2] != [5, 2] {
+            return None;
+        }
+        let read_first = self.requests.iter().any(|r| r[..4] == [5, 1, area, what]);
+        assert!(read_first, "written before it was read: {:02X?}", &req[..10]);
+        assert!(self.kind == 1 && !self.bootloader, "written to no keyboard");
+        let faults = self.faults.clone();
+        let a = &mut self.profile_mut().areas[usize::from(area)];
+        let (len, old) = match what {
+            0 => (6, a.base),
+            1 => (32, a.base),
+            _ => panic!("the keyboard received a write it must not: {:02X?}", &req[..10]),
+        };
+        assert!(req[4 + len..].iter().all(|&b| b == 0), "bytes behind a write");
+        if !faults.ignore_writes && !faults.ignored.contains(&[area, what]) {
+            match what {
+                0 => {
+                    a.base.copy_from_slice(&req[4..10]);
+                    a.base[1] = a.base[1].min(faults.highest_effect.unwrap_or(u8::MAX));
+                }
+                _ => a.palette.copy_from_slice(&req[4..36]),
+            }
+            if let Some(cell) = faults.touched {
+                self.profile_mut().magnetic[cell][1] ^= 1;
+            }
+            self.stale = (what == 0 && faults.stale_reads > 0).then_some((old, faults.stale_reads));
+        }
+        if faults.gone_after_write {
+            self.faults.gone_from = Some(self.requests.len() + 1);
+        }
+        Some(if faults.silent_writes {
+            Vec::new()
+        } else if faults.refused.contains(&[area, what]) {
+            report(&[&[5, 0xFF]])
+        } else {
+            req.to_vec()
+        })
+    }
+
     /// Whether an earlier request was these two bytes.
     fn asked(&self, command: [u8; 2]) -> bool {
         self.requests[..self.requests.len() - 1].iter().any(|r| r[..2] == command)
     }
 
-    fn answer(&self, req: &[u8]) -> Vec<u8> {
+    fn answer(&mut self, req: &[u8]) -> Vec<u8> {
         let (group, command) = (req[0], req[1]);
         // How long each question is; `02 03 03 i` names a profile.
         let len = match (group, command, req[2]) {
@@ -508,6 +587,10 @@ impl SimState {
         }
         if self.faults.unknown.contains(&(group, command)) {
             return report(&[&[group, 0xFF]]);
+        }
+        if let ([5, 1, 0, 0], Some((old, left))) = (&req[..4], self.stale) {
+            self.stale = (left > 1).then_some((old, left - 1));
+            return report(&[&[5, 1, 0, 0], &old]);
         }
         let p = self.profile();
         let grid = |cells: &[u16], row: u8| -> Vec<u8> {
@@ -628,7 +711,12 @@ impl Sim {
 
     /// [`super::open`] for this one.
     pub fn open(&self) -> Result<Spark> {
-        super::introduce(Box::new(SimPort(self.clone())))
+        super::introduce(Box::new(SimPort(self.clone())), None).map_err(|unmet| unmet.why)
+    }
+
+    /// [`super::open_to_ask`] for this one.
+    pub fn open_to_ask(&self, limit: Duration) -> std::result::Result<Spark, super::Unmet> {
+        super::introduce(Box::new(SimPort(self.clone())), Some(limit))
     }
 }
 
@@ -640,7 +728,14 @@ impl SparkPort for SimPort {
         self.0.state().receive(wire)
     }
 
-    fn read(&mut self, _timeout: Duration) -> Result<Option<Vec<u8>>> {
+    fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>> {
+        let slow = self.0.state().faults.slow;
+        if !slow.is_zero() {
+            std::thread::sleep(slow.min(timeout));
+            if timeout < slow {
+                return Ok(None);
+            }
+        }
         let mut s = self.0.state();
         let keep = s.keep_report_id;
         Ok(s.replies.pop_front().map(|mut r| {
@@ -653,5 +748,9 @@ impl SparkPort for SimPort {
 
     fn wait(&self) -> Duration {
         self.0.state().wait
+    }
+
+    fn settle(&self) -> Duration {
+        self.0.state().settle
     }
 }

@@ -16,6 +16,11 @@ pub fn register(id: &str, name: &str, icon: &Path) -> Result<(), String> {
     sys::register(&format!(r"{ROOT}\{id}"), name, icon)
 }
 
+/// Take `id` off the list again: for tests, which leave nothing behind.
+pub fn unregister(id: &str) {
+    sys::unregister(&format!(r"{ROOT}\{id}"));
+}
+
 /// `id` is registered for this user. Windows takes a notification of an id
 /// it does not know without an error, and shows nothing.
 pub fn registered(id: &str) -> bool {
@@ -26,7 +31,9 @@ pub fn registered(id: &str) -> bool {
 mod sys {
     use std::path::Path;
     use windows::core::HSTRING;
-    use windows::Win32::System::Registry::{RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ};
+    use windows::Win32::System::Registry::{
+        RegDeleteTreeW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
+    };
 
     fn read(key: &str, name: &str) -> Option<String> {
         let (key, name) = (HSTRING::from(key), HSTRING::from(name));
@@ -49,6 +56,11 @@ mod sys {
 
     pub fn name_of(key: &str) -> Option<String> {
         read(key, "DisplayName")
+    }
+
+    pub fn unregister(key: &str) {
+        // SAFETY: a NUL-terminated name of one key, which goes with its values.
+        let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(key)) };
     }
 
     fn set(key: &str, name: &str, value: &str) -> Result<(), String> {
@@ -80,7 +92,6 @@ mod sys {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use windows::Win32::System::Registry::RegDeleteTreeW;
 
         #[test]
         fn writes_the_name_and_the_icon() {
@@ -111,6 +122,8 @@ mod sys {
     pub fn name_of(_key: &str) -> Option<String> {
         None
     }
+
+    pub fn unregister(_key: &str) {}
 
     pub fn register(_key: &str, _name: &str, _icon: &Path) -> Result<(), String> {
         Err("notification app ids are only available on Windows".into())

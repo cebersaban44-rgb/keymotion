@@ -104,6 +104,11 @@ impl Palette {
         Ok(self)
     }
 
+    /// Whether the eight colours are the same, whatever their fourth bytes.
+    pub fn same_colours(&self, other: &Self) -> bool {
+        self.0.iter().zip(&other.0).all(|(a, b)| a.rgb == b.rgb)
+    }
+
     pub fn bytes(&self) -> [u8; 4 * SWATCHES] {
         let mut out = [0; 4 * SWATCHES];
         for (b, s) in out.chunks_exact_mut(4).zip(&self.0) {

@@ -185,7 +185,7 @@ fn every_keyboard_answers_as_its_family_does() {
             let family = m.protocol_of(mode).as_str();
             let (suffix, settings, battery) = match family {
                 "sonix-ff13" => ("", true, false),
-                "ajazz-aa" => (".aa", false, true),
+                "ajazz-aa" => (".aa", true, true),
                 other => panic!("say here what a keyboard of the {other} family answers"),
             };
             let driven = |c: &Capability| match c {

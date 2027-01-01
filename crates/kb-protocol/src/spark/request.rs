@@ -254,7 +254,9 @@ impl Read {
 /// AJAZZ's own tool. Nor has the live colour command (`05 05`), after which
 /// a keyboard keeps the last colours (K0).
 ///
-/// **The guard refuses all of them for now.**
+/// The guard for reads refuses all of them. The effect and the palette pass
+/// [`super::guard::guard_write`]; the others wait for the package that uses
+/// them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Write {
     /// `05 02 area 00 …`: the effect.
@@ -315,6 +317,29 @@ impl Write {
     /// The buffer to write, report ID first.
     pub fn wire(&self) -> Result<[u8; frame::WIRE_LEN], CodecError> {
         Ok(frame::wire(&self.bytes()?))
+    }
+
+    /// How much of the request its reply repeats: what names the thing
+    /// written. What follows is the keyboard's word for what it holds now,
+    /// which may be something else.
+    pub fn head_len(&self) -> usize {
+        match self {
+            Self::Key { .. } => 5,
+            Self::MacroHead { .. } => 3,
+            _ => 4,
+        }
+    }
+
+    /// The write a whole report (64 bytes) is, of those that may be sent:
+    /// only one this type builds, with values the keyboard can have and
+    /// nothing but zeros after it.
+    pub fn parse(report: &[u8]) -> Option<Self> {
+        let write = match *report.get(..4)? {
+            [0x05, 0x02, area, 0x00] => Self::Effect { area, effect: Effect::as_read(report).ok()? },
+            [0x05, 0x02, area, 0x01] => Self::Palette { area, palette: Palette::parse(report).ok()? },
+            _ => return None,
+        };
+        (write.wire().ok()?[1..] == *report).then_some(write)
     }
 }
 
@@ -421,6 +446,29 @@ mod tests {
         let steps = vec![MacroStep { down: true, delay_ms: 0x1234, code: 0x0029 }];
         let bytes = Write::MacroSteps { slot: 4, part: 1, steps }.bytes().unwrap();
         assert_eq!(bytes, [7, 4, 4, 1, 0x29, 0x00, 0x34, 0x92]);
+    }
+
+    #[test]
+    fn a_write_is_read_back_from_its_bytes() {
+        let base = Base { on: 1, effect: 4, brightness: 80, speed: 0, direction: 1, colour: 7 };
+        let effect = Effect::chosen(base).unwrap();
+        let mut palette = Palette::default();
+        palette.0[7] = super::super::light::Swatch { rgb: [1, 2, 3], h: 4 };
+        for w in [Write::Effect { area: 0, effect }, Write::Palette { area: 1, palette }] {
+            let wire = w.wire().unwrap();
+            assert_eq!(Write::parse(&wire[1..]).as_ref(), Some(&w));
+            let used = w.bytes().unwrap().len();
+            for at in 1 + used..frame::WIRE_LEN {
+                let mut more = wire;
+                more[at] = 1;
+                assert_eq!(Write::parse(&more[1..]), None, "a byte behind it, at {at}");
+            }
+            assert_eq!(Write::parse(&wire), None, "with its report ID");
+        }
+        // The colour correction isn't written, nor is anything else.
+        assert_eq!(Write::parse(&frame::wire(&[5, 2, 0, 2, 50, 50, 50])[1..]), None);
+        let key = Write::Key { layer: 0, row: 1, col: 1, code: Code(4) };
+        assert_eq!(Write::parse(&key.wire().unwrap()[1..]), None);
     }
 
     #[test]

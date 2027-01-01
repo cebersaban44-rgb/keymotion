@@ -4,7 +4,7 @@
 use super::{Result, SparkError, SparkPort};
 use crate::shape::report_shape;
 use kb_protocol::spark::frame;
-use kb_protocol::spark::guard::listed;
+use kb_protocol::spark::guard::{listed, listed_write};
 use kb_transport::hid::{Bus, Hid, HidChannel, HidInterface};
 use kb_transport::TransportError;
 use std::time::Duration;
@@ -50,12 +50,15 @@ pub fn could_be(iface: &HidInterface, all: &[HidInterface]) -> bool {
 }
 
 /// The opened command collection of such a keyboard. It writes only whole
-/// packets the guard lists, whoever asks it to.
+/// packets the guard lists, questions and the lights' two writes, whoever
+/// asks it to.
 pub(super) struct Channel(HidChannel);
 
 impl SparkPort for Channel {
     fn write(&mut self, wire: &[u8]) -> Result<usize> {
-        listed(wire)?;
+        if listed(wire).is_err() {
+            listed_write(wire)?;
+        }
         Ok(self.0.write_output(wire)?)
     }
 

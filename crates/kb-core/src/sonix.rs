@@ -25,6 +25,9 @@ const REALTIME_GAP: Duration = Duration::from_millis(2);
 /// How long to look for a header's echo, and how often.
 const ECHO_TIMEOUT: Duration = Duration::from_millis(120);
 const ECHO_POLL: Duration = Duration::from_millis(4);
+/// How long the `04 02` echo is read again for its byte sum, where the sum
+/// is all there is to go by.
+const SUM_TIMEOUT: Duration = Duration::from_millis(400);
 /// `04 F5`: time for the echo to turn 01, then for the 9 data reports.
 const READ_ACCEPT_TIMEOUT: Duration = Duration::from_millis(150);
 const READ_DATA_TIMEOUT: Duration = Duration::from_millis(400);
@@ -341,6 +344,30 @@ impl<P: FeaturePort> SonixFf13<P> {
 
     fn commit(&mut self, sent: &[u8]) -> Result<Ack> {
         let ack = self.command(Op::Commit, 0, 0, CMD_DELAY)?;
+        Self::checked(ack, sent)
+    }
+
+    /// [`Self::commit_verified`] where the sum is all there is to go by: an
+    /// end without one is no success. The echo can read back with status 00
+    /// before it carries the sum (00 and 01 both occur on fw 0x0106), so it
+    /// is read again for a while.
+    fn commit_summed(&mut self, sent: &[u8]) -> Result<()> {
+        let mut ack = self.commit(sent)?;
+        let deadline = Instant::now() + SUM_TIMEOUT;
+        while ack.sum.is_none() {
+            if Instant::now() >= deadline {
+                return Err(DriverError::NoEcho(Op::Commit as u8));
+            }
+            sleep(ECHO_POLL);
+            let Ok(r) = self.port.get_feature() else { continue };
+            if let Some(a) = parse_ack(&r).filter(|a| a.op == Op::Commit as u8) {
+                ack = Self::checked(a, sent)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn checked(ack: Ack, sent: &[u8]) -> Result<Ack> {
         if ack.status == proto::STATUS_REFUSED {
             return Err(DriverError::Refused { op: ack.op, status: ack.status });
         }
@@ -456,10 +483,7 @@ impl<P: FeaturePort> SonixFf13<P> {
         self.acked(Op::Settings, 1, 1)?;
         going();
         self.data(&data)?;
-        match self.commit(&data)?.sum {
-            Some(_) => Ok(()),
-            None => Err(DriverError::NoEcho(Op::Commit as u8)),
-        }
+        self.commit_summed(&data)
     }
 
     /// Upload an image or animation to the screen's GIF page: `04 18` →

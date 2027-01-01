@@ -213,8 +213,8 @@ fn places(k: &Keymaps) -> Vec<(u8, KeyPlace)> {
 
 /// A keyboard with the ids `from` may be the one whose record is `keyboard`.
 /// Not when they are the cable's of another one, and of no receiver: a
-/// receiver and Bluetooth have ids many share, and some are not on the
-/// app's list.
+/// receiver has ids many share, and some are not on the app's list. Over
+/// Bluetooth the ids say nothing, and are not given (`Press::from`).
 fn may_be(keyboard: &str, from: Ids) -> bool {
     let Ok(all) = kb_devices::catalogue() else { return true };
     let id = kb_devices::model_of_record(keyboard);
@@ -631,7 +631,7 @@ impl Hands for ActionsHandle {
             ActionJob::Web { url } => Ok(launch::open_web(url)?),
             ActionJob::Text { text } => {
                 if !kb_winsys::held::held_modifiers().is_empty() {
-                    return Err(Trouble::Held);
+                    return Err(Trouble::NotTyped(WhyNot::Held));
                 }
                 let Some((window, front)) = front_window() else {
                     return Err(Trouble::NotTyped(WhyNot::NoField));
@@ -644,8 +644,8 @@ impl Hands for ActionsHandle {
                 // Into the window just looked at, and no other.
                 match type_text(text, window) {
                     // The user went on in the middle of it: that is no fault.
-                    Ok(()) | Err(TypeError::Left { typed: true }) => Ok(()),
-                    Err(TypeError::Left { typed: false }) => Err(Trouble::Held),
+                    Ok(()) | Err(TypeError::Left) => Ok(()),
+                    Err(TypeError::Held) => Err(Trouble::NotTyped(WhyNot::Held)),
                     Err(TypeError::Elevated) => Err(Trouble::NotTyped(WhyNot::Admin)),
                     Err(TypeError::NoField) => Err(Trouble::NotTyped(WhyNot::NoField)),
                     Err(TypeError::Failed(e)) => Err(Trouble::Failed(e)),
@@ -686,6 +686,7 @@ fn words(t: &TrayTexts, action: &Action, key: Option<&str>, what: Tell) -> (Stri
                 WhyNot::Admin => &t.action_admin_body,
                 WhyNot::Game => &t.action_game_body,
                 WhyNot::NoField => &t.action_field_body,
+                WhyNot::Held => &t.action_held_body,
             };
             (t.action_text_title.clone(), body.clone())
         }
@@ -878,6 +879,7 @@ mod tests {
         assert!(words(&t, &text, None, Tell::NotTyped(WhyNot::Admin)).1.contains("administrator"));
         assert!(words(&t, &text, None, Tell::NotTyped(WhyNot::Game)).1.contains("game"));
         assert!(words(&t, &text, None, Tell::NotTyped(WhyNot::NoField)).1.contains("text box"));
+        assert!(words(&t, &text, None, Tell::NotTyped(WhyNot::Held)).1.contains("Ctrl"));
         assert_eq!(words(&t, &a, Some("Num +"), Tell::Resting).0, "Num + is paused for 10 seconds");
         assert_eq!(words(&t, &a, None, Tell::Resting).0, "Spotify is paused for 10 seconds");
     }

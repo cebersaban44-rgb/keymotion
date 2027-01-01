@@ -26,6 +26,8 @@
 // that step waits too. Each step's last failure is kept in `meta`
 // ('failure:<step>'), since Workers Logs are off.
 
+import { APP_LANGUAGES } from "./validate";
+
 export const ISSUES_PER_DAY = 50;
 export const REPORTS_PER_RUN = 25;
 export const MAX_ATTEMPTS = 3;
@@ -85,14 +87,34 @@ interface ReportRow {
   notify_supported: number;
 }
 
-/** Reports about a problem in the app; every other kind is about a keyboard
- *  ("Send details", the test guide's results). */
+/** Reports about a problem in the app. Every other kind but a mistake in the
+ *  translation is about a keyboard ("Send details", the test guide's
+ *  results). */
 const PROBLEM_KINDS = ["problem", "crash"];
+const TRANSLATION = "translation";
+
+/** A mistake in the translation is about one of the app's languages; any
+ *  other the sender may name is "other", so nobody can open issues by
+ *  making languages up. */
+const languageOf = (locale: string | undefined) => (locale !== undefined && APP_LANGUAGES.includes(locale) ? locale : "other");
+/** `2027-Q1`, from an ISO time. */
+const quarterOf = (at: string | undefined) => (at ? `${at.slice(0, 4)}-Q${Math.ceil(Number(at.slice(5, 7)) / 3)}` : "-");
 
 /** Reports that belong on one issue share this. A problem: kind, model and
- *  error key. A keyboard: its fingerprint alone, since the model is the name
- *  the user typed, and two people name the same keyboard differently. */
-export function groupKey(r: { kind: string; fingerprint?: string | null; error_key?: string | null; model?: string | null }): string | null {
+ *  error key. Mistakes in the translation: the language and the quarter, so
+ *  the corrections to one language are read together, never use up the day's
+ *  new issues, and never fill an issue up (GitHub stops at 2,500 comments).
+ *  A keyboard: its fingerprint alone, since the model is the name the user
+ *  typed, and two people name the same keyboard differently. */
+export function groupKey(r: {
+  kind: string;
+  locale?: string;
+  created_at?: string;
+  fingerprint?: string | null;
+  error_key?: string | null;
+  model?: string | null;
+}): string | null {
+  if (r.kind === TRANSLATION) return `${TRANSLATION}:${languageOf(r.locale)}:${quarterOf(r.created_at)}`;
   if (PROBLEM_KINDS.includes(r.kind)) return r.error_key ? `${r.kind}:${r.model ?? "-"}:${r.error_key}` : null;
   return r.fingerprint ? `keyboard:${r.fingerprint}` : null;
 }
@@ -105,7 +127,7 @@ export function groupKey(r: { kind: string; fingerprint?: string | null; error_k
 async function groupIssue(db: D1Database, r: ReportRow): Promise<number | undefined> {
   const key = groupKey(r);
   if (!key) return undefined;
-  const [same, value] = PROBLEM_KINDS.includes(r.kind)
+  const [same, value] = PROBLEM_KINDS.includes(r.kind) || r.kind === TRANSLATION
     ? ["group_key = ?1", key]
     : ["fingerprint = ?1 AND group_key IS NOT NULL AND kind NOT IN ('problem', 'crash')", r.fingerprint];
   const row = await db
@@ -133,6 +155,7 @@ export function fenced(text: string): string {
 }
 
 export function issueTitle(r: ReportRow): string {
+  if (r.kind === TRANSLATION) return `${TRANSLATION} · ${languageOf(r.locale)} · ${quarterOf(r.created_at)}`;
   const parts = [r.kind, clean(r.model, 40) || "no keyboard", clean(r.error_key ?? r.firmware, 40)].filter(Boolean);
   return parts.join(" · ");
 }
@@ -146,18 +169,31 @@ export const ISSUE_BODY = [
   "- `/cozuldu #<report> <version> <text>` or `/cozuldu-hepsi <version> <text>`: solved in that version.",
 ].join("\n");
 
+/** Each is about a text of its own, so nothing is said to all of them. */
+export const TRANSLATION_BODY = [
+  "Mistakes in the translation into this language. Each report is a comment below, under its number, and is answered by it.",
+  "",
+  "- `/cevap #<report> <text>`: reply to that report.",
+  "- `/soru #<report> <text>`: a reply that asks something; the app says an answer is awaited.",
+  "- `/cozuldu #<report> <version> <text>`: solved in that version.",
+].join("\n");
+
 export function reportComment(r: ReportRow): string {
+  const about: [string, string][] = [
+    ["Keyboard", [clean(r.model, 80), r.firmware ? `firmware ${clean(r.firmware, 40)}` : ""].filter(Boolean).join(" · ") || "-"],
+    ["Fingerprint", clean(r.fingerprint, 80) || "-"],
+    ["Error", clean(r.error_key, 80) || "-"],
+    ["E-mail", r.email ? "yes (in D1 only)" : "no"],
+    ["Notify when supported", r.notify_supported ? "yes" : "no"],
+  ];
   const rows: [string, string][] = [
     ["Report", `#${r.id} · ${r.created_at}`],
     // The issue's title and labels are its first report's; a keyboard's issue takes every kind.
     ["Kind", r.kind],
     ["Device", r.device],
     ["Keymotion", `${clean(r.app_version, 32)} (${r.channel}) · ${r.locale}${r.country ? ` · ${clean(r.country, 4)}` : ""}`],
-    ["Keyboard", [clean(r.model, 80), r.firmware ? `firmware ${clean(r.firmware, 40)}` : ""].filter(Boolean).join(" · ") || "-"],
-    ["Fingerprint", clean(r.fingerprint, 80) || "-"],
-    ["Error", clean(r.error_key, 80) || "-"],
-    ["E-mail", r.email ? "yes (in D1 only)" : "no"],
-    ["Notify when supported", r.notify_supported ? "yes" : "no"],
+    // A mistake in the translation comes with none of these.
+    ...(r.kind === TRANSLATION ? [] : about),
   ];
   const table = ["| | |", "|---|---|", ...rows.map(([k, v]) => `| ${k} | ${v} |`)].join("\n");
   const text = r.body.length > TEXT_MAX ? `${r.body.slice(0, TEXT_MAX)}\n[cut to fit]` : r.body;
@@ -165,7 +201,8 @@ export function reportComment(r: ReportRow): string {
 }
 
 export function labels(r: ReportRow): string[] {
-  return [`kind:${r.kind}`, `lang:${r.locale}`, `from:${r.channel}`, `v${r.app_version}`].map((l) => l.replace(/[^A-Za-z0-9.:_-]/g, "").slice(0, 50));
+  const lang = r.kind === TRANSLATION ? languageOf(r.locale) : r.locale;
+  return [`kind:${r.kind}`, `lang:${lang}`, `from:${r.channel}`, `v${r.app_version}`].map((l) => l.replace(/[^A-Za-z0-9.:_-]/g, "").slice(0, 50));
 }
 
 export interface Reply {
@@ -241,7 +278,7 @@ export async function openIssues(db: D1Database, gh: GitHub, now = new Date()): 
       number = await groupIssue(db, r);
       if (!number) {
         if ((await issuesToday(db, now)) >= ISSUES_PER_DAY) continue;
-        number = await gh.createIssue(issueTitle(r), ISSUE_BODY, labels(r));
+        number = await gh.createIssue(issueTitle(r), r.kind === TRANSLATION ? TRANSLATION_BODY : ISSUE_BODY, labels(r));
         await db
           .prepare("INSERT INTO counters (name, day, value) VALUES ('issues', ?1, 1) ON CONFLICT (name, day) DO UPDATE SET value = value + 1")
           .bind(day(now))

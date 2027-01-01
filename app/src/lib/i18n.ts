@@ -13,7 +13,7 @@ import { zhCN } from "./i18n/zh-CN";
 import { useApp } from "./store";
 
 export type { MessageKey } from "./i18n/en";
-export { intlTag, LOCALE_NAMES, LOCALES, localeForWindows, type Locale } from "./i18n/locales";
+export { ASKS_FOR_MISTAKES, intlTag, LOCALE_NAMES, LOCALES, localeForWindows, type Locale } from "./i18n/locales";
 export type { MessageVars } from "./i18n/plural";
 
 const dictionaries: Record<Locale, Partial<Messages>> = { en, tr, ru, "zh-CN": zhCN };

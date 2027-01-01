@@ -26,13 +26,14 @@ const AT_ONCE: usize = 40;
 pub enum TypeError {
     /// The program in front has more rights than this one.
     Elevated,
-    /// A button or an open menu has the keys, no field for text.
+    /// A button or an open menu has the keys, no field for text, or the
+    /// window is not in front any more. Nothing was typed.
     NoField,
-    /// Another window came to the front, or Ctrl, Shift, Alt or Win went
-    /// down: the rest was left out. `typed`: something of it was typed.
-    Left {
-        typed: bool,
-    },
+    /// Ctrl, Shift, Alt or Win is down. Nothing was typed.
+    Held,
+    /// Another window came to the front in the middle of it, or one of
+    /// those keys went down: the rest was left out.
+    Left,
     Failed(String),
 }
 
@@ -174,8 +175,15 @@ mod sys {
             if n > 0 {
                 std::thread::sleep(PAUSE);
             }
-            if front() != window || !crate::held::held_modifiers().is_empty() {
-                return Err(TypeError::Left { typed: n > 0 });
+            let held = !crate::held::held_modifiers().is_empty();
+            if held || front() != window {
+                return Err(if n > 0 {
+                    TypeError::Left
+                } else if held {
+                    TypeError::Held
+                } else {
+                    TypeError::NoField
+                });
             }
             let inputs: Vec<INPUT> =
                 piece.iter().flat_map(|&u| [unit(u, KEYBD_EVENT_FLAGS(0)), unit(u, KEYEVENTF_KEYUP)]).collect();
