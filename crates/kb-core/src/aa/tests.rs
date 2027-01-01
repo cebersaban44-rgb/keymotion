@@ -3040,7 +3040,8 @@ fn only_a_level_that_came_back_otherwise_counts_as_refused() {
         let mut k = listed(&sim, id, usb);
         k.read_all().unwrap();
         k.apply_effect(&full).unwrap();
-        assert_eq!((sim.state().effect[0], sim.state().effect[9]), (full.mode, 5), "{other:?}");
+        let held = sim.state().effect;
+        assert_eq!((held[0], held[9]), (full.mode, 5), "{other:?}");
         assert!(k.is_sane() && !k.sixth().refused && k.below_top(), "{other:?}");
         k.apply_effect(&full).unwrap();
         assert_eq!((effect_writes(&sim), sim.state().effect[9]), (3, 6), "{other:?}");
