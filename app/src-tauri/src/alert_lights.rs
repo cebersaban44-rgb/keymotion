@@ -29,7 +29,8 @@ const AGENTS_A_DAY: u32 = PACKETS_A_DAY / 2;
 /// Alerts that follow each other this closely share one stream.
 pub const HOLD: Duration = Duration::from_secs(10);
 /// Instead of agents' lights that can't come any more, one notification in
-/// this time at most: they signal far more often than anybody reminds.
+/// this time at most: they signal far more often than anybody reminds. One
+/// that waits for its owner's approval has a turn of its own.
 const AGENTS_TOLD_EVERY: Duration = Duration::from_secs(5 * 60);
 /// The days that are kept: a clock that was wrong for a while must not give
 /// today's count back.
@@ -83,13 +84,14 @@ pub struct AlertLights {
     pub session: Option<Session>,
     /// Nothing but alerts has shown in the stream that is open.
     pub alone: bool,
-    agents_told: Option<Instant>,
+    /// That one waits for approval, and anything else.
+    agents_told: [Option<Instant>; 2],
 }
 
 impl AlertLights {
     pub fn open(dir: Option<PathBuf>) -> Self {
         let kept = dir.as_deref().and_then(|d| settings::load(d, FILE, VERSION)).unwrap_or_default();
-        Self { dir, kept, session: None, alone: false, agents_told: None }
+        Self { dir, kept, session: None, alone: false, agents_told: [None; 2] }
     }
 
     fn save(&self) -> Result<(), String> {
@@ -130,11 +132,12 @@ impl AlertLights {
     }
 
     /// Whether a notification may come now for an agent's light that can't; then
-    /// the next has to wait ([`AGENTS_TOLD_EVERY`]).
-    pub fn may_tell_agents(&mut self, now: Instant) -> bool {
-        let may = self.agents_told.is_none_or(|at| now.duration_since(at) >= AGENTS_TOLD_EVERY);
+    /// the next of its kind has to wait ([`AGENTS_TOLD_EVERY`]).
+    pub fn may_tell_agents(&mut self, waits: bool, now: Instant) -> bool {
+        let told = &mut self.agents_told[usize::from(waits)];
+        let may = told.is_none_or(|at| now.duration_since(at) >= AGENTS_TOLD_EVERY);
         if may {
-            self.agents_told = Some(now);
+            *told = Some(now);
         }
         may
     }
@@ -173,6 +176,11 @@ impl AlertLights {
         let used = cost.alerts(used).unwrap_or_default();
         (used, cost.alerts(PACKETS_A_DAY), cost.alerts(AGENTS_A_DAY))
     }
+}
+
+/// An agent's light says that it waits for its owner's approval.
+pub fn agent_waits(about: Option<&str>) -> bool {
+    about.is_some_and(|a| a.ends_with(":attention"))
 }
 
 /// What an agent's light is about, as its engine says it (`claude-code:done`,
@@ -294,11 +302,14 @@ mod tests {
     }
 
     #[test]
-    fn one_notification_for_agents_in_five_minutes() {
+    fn one_notification_for_agents_in_five_minutes_and_one_that_waits() {
         let (mut a, t) = (AlertLights::open(None), Instant::now());
-        let told = |a: &mut AlertLights, s| a.may_tell_agents(t + Duration::from_secs(s));
-        assert!(told(&mut a, 0) && !told(&mut a, 1) && !told(&mut a, 299));
-        assert!(told(&mut a, 300) && !told(&mut a, 301));
+        let mut told = |about, s| a.may_tell_agents(agent_waits(Some(about)), t + Duration::from_secs(s));
+        assert!(told("claude-code:done", 0) && !told("codex:done", 1) && !told("codex:error", 2));
+        assert!(told("claude-code:attention", 3), "it waits for an answer");
+        assert!(!told("codex:attention", 4) && !told("claude-code:done", 299));
+        assert!(told("claude-code:done", 300) && !told("codex:attention", 302) && told("codex:attention", 303));
+        assert!(!agent_waits(None));
     }
 
     /// What can't be written down doesn't go out.
