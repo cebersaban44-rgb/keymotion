@@ -2341,7 +2341,6 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
   const recordId = b.recordId;
   // As driver.rs `family::limits` and dto.rs `on_lights`.
   const levels = { ...kb.limits.brightness, max: Math.min(b.topLevel, 5) };
-  const list = b.keysInOneList ? { keyActions: LIST_LIMITS.keyActions, changedKeys: LIST_LIMITS.changedKeys } : {};
   return {
     ...kb,
     key: `${recordId}:Usb`,
@@ -2364,7 +2363,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     // Its light as 1.4.2 left it, until something is saved.
     aaStatus: kb.aaStatus && { ...kb.aaStatus, belowTop: b.topLevel > 5 && mockReadBack.effect === null && mockReadBack.perKey === null },
     screen,
-    limits: { ...kb.limits, ...list, brightness: levels, speed: levels, screen: { ...kb.limits.screen, maxFrames: screen ? Math.min(b.maxFrames, kb.limits.screen.maxFrames) : kb.limits.screen.maxFrames, provenFrames: 0 } },
+    limits: { ...kb.limits, brightness: levels, speed: levels, screen: { ...kb.limits.screen, maxFrames: screen ? Math.min(b.maxFrames, kb.limits.screen.maxFrames) : kb.limits.screen.maxFrames, provenFrames: 0 } },
     features,
     modes: [{ connection: "usb", features, verified: false }],
     // Not in the list: nothing is said about its last key.
@@ -2638,7 +2637,7 @@ const MOCK_EFFECTS = (mockCatalog as EffectInfo[]).map((e) => e.id).filter((id) 
  *  twelve of them at most. */
 const LIST_LIMITS: KeyboardInfo["limits"] = {
   ...FF13_LIMITS,
-  keyActions: { ...FF13_LIMITS.keyActions, disabled: false, holdMacro: false, doubleClick: false, toggleMacro: false, mouseInMacros: false, highFKeys: false, media: [] },
+  keyActions: { ...FF13_LIMITS.keyActions, disabled: false, holdMacro: false, doubleClick: false, toggleMacro: false, mouseInMacros: false, highFKeys: false, shortcuts: false, mouse: false, fnLayer: false, missingKeys: [0x32], media: [] },
   changedKeys: 12,
 };
 

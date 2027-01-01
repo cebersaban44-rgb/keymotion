@@ -887,6 +887,17 @@ pub struct KeyActionSupport {
     /// The media keys it takes, by their usage; `null`: all of the list.
     #[ts(type = "Array<number> | null")]
     pub media: Option<&'static [u16]>,
+    /// A key together with Ctrl, Shift, Alt or Win; Windows' own shortcuts
+    /// among them.
+    pub shortcuts: bool,
+    /// Mouse buttons and the wheel on a key.
+    pub mouse: bool,
+    /// Its Fn layer can be changed. Where the keyboard itself decides,
+    /// [`AaStatus::fn_layer_closed`] tells.
+    pub fn_layer: bool,
+    /// Keys of the list it can't send, by their codes, F13 and up aside.
+    #[ts(type = "Array<number>")]
+    pub missing_keys: &'static [u8],
 }
 
 impl KeyActionSupport {
@@ -900,6 +911,10 @@ impl KeyActionSupport {
         mouse_in_macros: true,
         high_f_keys: true,
         media: None,
+        shortcuts: true,
+        mouse: true,
+        fn_layer: true,
+        missing_keys: &[],
     };
 }
 
@@ -1351,6 +1366,12 @@ pub struct KeyboardInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub put_back_waits: Option<Vec<kb_features::UnlockStep>>,
+    /// The guide's macro was put on Page Down, and nobody has said that the key
+    /// is itself again (`macro-gone`): it may still type its letters. Also
+    /// after a restart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub macro_unseen: Option<bool>,
     /// It waits for this profile of the keyboard's own (from 0), which has to
     /// be chosen on it. Not there when it waits for anything else, the
     /// keyboard's switch between Windows and Mac too.
@@ -1494,6 +1515,7 @@ impl KeyboardInfo {
                 && k.ble.as_ref().map_or(k.standard_collections > 0, |b| b.connected),
             link: None,
             put_back_waits: None,
+            macro_unseen: None,
             put_back_profile: None,
             // Read by the device actor, from the report descriptors.
             top_key: None,
@@ -1684,6 +1706,10 @@ mod tests {
             mouse_in_macros: false,
             high_f_keys: false,
             media: Some(&crate::shinetek::MEDIA_KEYS),
+            shortcuts: false,
+            mouse: false,
+            fn_layer: false,
+            missing_keys: &crate::shinetek::NO_TARGETS,
             ..keys(false)
         };
         for m in kb_devices::catalogue().unwrap() {

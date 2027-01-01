@@ -183,6 +183,7 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
     case "macro-back":
       state.changed.delete("macro");
       return done();
+    case "macro-gone":
     case "light-same":
     case "compare":
     case "after-replug":

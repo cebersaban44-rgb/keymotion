@@ -33,7 +33,8 @@ export function MagneticNote({ kb }: { kb: KeyboardInfo }) {
 }
 
 /** On the Fn layer of a keyboard that doesn't report which of its Fn
- *  shortcuts are its own (`AaStatus.fnLayerClosed`). */
+ *  shortcuts are its own (`AaStatus.fnLayerClosed`,
+ *  `KeyActionSupport.fnLayer`). */
 export function FnLayerNote() {
   const t = useT();
   return (

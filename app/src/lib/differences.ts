@@ -45,6 +45,7 @@ const DIFFERENCES: Record<KeyboardProtocol, readonly Difference[]> = {
     { title: "diff.color.title", body: "diff.color" },
     { title: "diff.live.title", body: "diff.live.unknown", when: (kb) => !kb.facts.liveLights },
     { title: "nav.macros", body: "diff.macros.none", when: lacks("macros") },
+    { title: "diff.keys.title", body: "diff.keys.only", when: has("keymap") },
     ACTIONS,
     { title: "diff.backup.title", body: "diff.backup.all" },
   ],

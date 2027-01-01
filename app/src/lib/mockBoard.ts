@@ -13,6 +13,7 @@ import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardProtocol } from "../bindings/KeyboardProtocol";
 import type { ColorRow } from "../bindings/ColorRow";
+import type { KeyActionSupport } from "../bindings/KeyActionSupport";
 import type { OwnEffect } from "../bindings/OwnEffect";
 import type { RectGeo } from "../bindings/RectGeo";
 import type { SettingsOffer } from "../bindings/SettingsOffer";
@@ -80,6 +81,8 @@ const SHINETEK_COLORS: ColorRow = {
   ],
   change: false,
 };
+/** The media keys its makers' pages offer (shinetek.rs `MEDIA`). */
+const SHINETEK_MEDIA = [0x183, 0xea, 0xe9, 0xe2, 0xb7, 0xb6, 0xcd, 0xb5, 0x18a, 0x223, 0x192, 0x224, 0x225, 0x226, 0x227, 0x221, 0x22a, 0x194];
 function fnLight(own: OwnEffect[]): KeyboardInfo["effectNow"] {
   const mode = Number(new URLSearchParams(location.search).get("fn"));
   return own.some((e) => e.mode === mode) ? { mode, color: "#ffffff", rainbow: true, brightness: 5, speed: 3, direction: 0 } : undefined;
@@ -353,6 +356,10 @@ function told(b: MockBoard, kb: KeyboardInfo, readBack: AaReadBack): Partial<Key
   const { ownEffects } = b;
   if (!familyFacts[b.protocol].confirmsSaves) {
     const level = { min: 1, max: 5 };
+    const keyActions: KeyActionSupport = {
+      disabled: false, holdMacro: false, holdMacroBroken: false, doubleClick: false, toggleMacro: false, mouseInMacros: false,
+      highFKeys: false, shortcuts: false, mouse: false, fnLayer: false, missingKeys: [0x32], media: b.keysInOneList ? [] : SHINETEK_MEDIA,
+    };
     return {
       protocol: b.protocol,
       facts: familyFacts[b.protocol],
@@ -362,7 +369,7 @@ function told(b: MockBoard, kb: KeyboardInfo, readBack: AaReadBack): Partial<Key
       // `&fn=207`: that one was chosen on the keyboard since.
       tellsLight: b.id === "ajazz-ak820-max",
       effectNow: fnLight(ownEffects),
-      limits: { ...limits, brightness: level, speed: level, macroBudget: "unknown" },
+      limits: { ...limits, brightness: level, speed: level, macroBudget: b.oneColor ? "unknown" : "each", keyActions, changedKeys: b.keysInOneList ? 12 : undefined },
       batteryOverUsb: !b.oneColor,
       aaStatus: undefined,
     };

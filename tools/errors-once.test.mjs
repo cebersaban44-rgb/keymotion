@@ -59,6 +59,7 @@ test("a keyboard that takes nothing is the user's to cure, not a problem to repo
   // The AK820's list of changed keys is full: its owner can make room.
   const full = errorRule("invalid value: this keyboard keeps 12 changed keys at most, not 13").key;
   assert.deepEqual([full, EXPECTED.has(full)], ["err.changedKeys", true]);
+  assert.equal(errorRule("on this keyboard a key can become another key, nothing else").key, "err.st.onlyAKey");
   // It answered when it was asked again (device.rs): no cable to pull.
   assert.equal(errorRule("no answer to a write for 1000 ms").key, "err.noAnswer");
 });
