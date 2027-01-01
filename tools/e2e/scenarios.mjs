@@ -621,7 +621,9 @@ export const SCENARIOS = [
       await h.until(`!!document.querySelector("[data-guide-unsaved]")`, "nothing was saved yet, it says");
       await tap('[data-guide-how="nothing"]');
       await tap("[data-guide-next]");
-      h.check(await h.page(`return ${panel} === "effect" && !!document.querySelector("[data-guide-unsaved]");`), "\"Nothing happened\" without a save doesn't count as an answer");
+      h.check(await h.page(`return (${panel}) === "effect" && !!document.querySelector("[data-guide-unsaved]");`), "\"Nothing happened\" without a save doesn't count as an answer");
+      // Skipped, and thought again: the step is still open for a save.
+      await tap('[data-guide-result="skipped"]');
       await h.invoke("apply_effect", { request: { mode: 1, color: "#ff0000", rainbow: false, brightness: 3, speed: 3, direction: 0 } });
       await settles(h, worked, false, "a save: \"Worked\" can be chosen");
       h.check(await h.page(`return !document.querySelector("[data-guide-unsaved]");`), "and the line is gone");
@@ -730,6 +732,39 @@ export const SCENARIOS = [
       h.check(!kb.battery && !kb.device?.battery, "no battery level is made up for it");
       const refused = await keysRefused(h, kb);
       h.check(/not tried on this keyboard yet/.test(refused), `its keys wait for the guide, as on any untried keyboard (${refused.slice(0, 80)})`);
+
+      // Its key step goes wrong, the backup is restored, and the step can be
+      // tried again at once.
+      const tap = tapper(h);
+      const panel = `document.querySelector("[data-guide-panel]")?.dataset.guidePanel ?? null`;
+      const trying = `${KEYBOARDS}.find((k) => k.connection === "usb")?.trial?.trying ?? null`;
+      const worked = `(document.querySelector('[data-guide-result="worked"]')?.disabled ?? null)`;
+      await tap('[data-nav="overview"]');
+      await h.until(`!!document.querySelector("[data-guide-start]")`, "its card on the overview");
+      await tap("[data-guide-start]");
+      await settles(h, panel, "intro", "the guide opens");
+      await tap("[data-guide-next]");
+      await settles(h, panel, "prepare", "the backup first");
+      await h.until(`!!document.querySelector('[data-guide-check="prepare"]')`, "its backup is there");
+      await tap("[data-guide-next]");
+      for (let i = 0; i < 9 && (await h.page(`return ${panel};`)) !== "keymap"; i++) {
+        const at = await h.page(`return ${panel};`);
+        await tap('[data-guide-result="skipped"]');
+        await tap("[data-guide-next]");
+        await h.until(`(${panel}) !== ${JSON.stringify(at)}`, `the step after ${at}`);
+      }
+      await settles(h, trying, "keymap", "the key step is open");
+      h.check((await keysRefused(h, kb)) === "", "a key is saved");
+      await settles(h, worked, false, "so it can have worked, or not");
+      await tap('[data-guide-result="failed"]');
+      await tap('[data-guide-how="wrong"]');
+      await tap("[data-guide-restore]");
+      await settles(h, trying, "restore", "restoring is open in its place");
+      const backup = (await h.invoke("keyboard_backups")).find((b) => b.matches);
+      await h.invoke("keyboard_backup_restore", { file: backup.file, color: null, rainbow: null });
+      await settles(h, trying, "keymap", "restored, and the step is open again");
+      h.check((await keysRefused(h, kb)) === "", "a key is saved once more");
+      await settles(h, worked, false, "and \"Worked\" can be chosen");
     },
   },
   {
