@@ -22,9 +22,9 @@ use crate::driver::Error;
 use crate::dto::{AaReadBack, AaStatus, ReadOnlyReason};
 use crate::keyboard_backups::{self as backups, now_ms, Target};
 use kb_core::aa::UsbIdentity;
-use kb_core::spark::{check, Proof, Read, Restored, Spark, SparkError, SparkSnapshot};
+use kb_core::spark::{check, paint, Proof, Read, Restored, Spark, SparkError, SparkSnapshot};
 use kb_protocol::sonix::Rgb;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Instant;
 
 /// The last full read.
@@ -335,7 +335,20 @@ impl SparkDriver {
                 "the keyboard's settings could not be backed up first, so nothing was restored: {e}"
             ))
         })?;
-        let result = self.save(|kb, _| kb.restore(backup));
+        // Keys Keymotion painted since lose their colours again. Painted keys
+        // of a backup don't go back (`kb_core::spark::restore`).
+        let (mine, painted) = (self.painted_here(), paint::painted(&before.snapshot));
+        let unpaint = !painted.is_empty() && painted.is_subset(&mine) && paint::painted(backup).is_empty();
+        let result = self.save(|kb, _| {
+            let back = kb.restore(backup)?;
+            if unpaint {
+                kb.paint(backup, &mine, &BTreeMap::new())?;
+            }
+            Ok(back)
+        });
+        if unpaint && result.is_ok() {
+            self.note_painted(before.snapshot.profile, &BTreeSet::new())?;
+        }
         match &result {
             Ok(_) => self.read_back.restore = Some(now_ms()),
             // Refused before anything was written: the state before is the

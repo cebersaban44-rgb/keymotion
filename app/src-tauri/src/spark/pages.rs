@@ -18,7 +18,7 @@ use crate::aa::{macro_elsewhere, AaContents, LayerContents, MacroContents, ERR_K
 use crate::dto::{OwnColors, OwnEffect};
 use kb_core::keymap::LayerMap;
 use kb_core::spark::snapshot::{self, MacroRecord};
-use kb_core::spark::{paint, Light, NewMacro, Over};
+use kb_core::spark::{Light, NewMacro, Over};
 use kb_protocol::sonix::keymap::{KeyAction, Layer, MacroPlay};
 use kb_protocol::sonix::macros::MacroStep;
 use kb_protocol::sonix::{EffectSettings, MAX_LEVEL};
@@ -27,7 +27,6 @@ use kb_protocol::spark::light::{Base, Effect, Palette, MAX_LEVEL as FULL, SWATCH
 use kb_protocol::spark::macros::{MacroHead, MacroStep as OwnStep, Play};
 use kb_protocol::spark::System;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
 
 /// The app's number of the keyboard's effect 0.
 pub const EFFECTS_FROM: u8 = 64;
