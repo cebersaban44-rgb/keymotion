@@ -275,6 +275,10 @@ enum Cmd {
         typing: bool,
         #[arg(long)]
         seconds: Option<u64>,
+        /// Both parts, step by step, for the owner of the keyboard
+        /// (tools/try/olcum.cmd).
+        #[arg(long)]
+        guided: bool,
         #[arg(long)]
         yes: bool,
     },
@@ -453,7 +457,8 @@ fn main() -> Result<()> {
             anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");
             live_then_macro(&spec, seconds, gap_ms, &prep)
         }
-        Cmd::LivePace { typing, seconds, yes } => live_pace::run(live_pace::Plan { typing, seconds, yes }),
+        Cmd::LivePace { guided: true, .. } => live_pace::guided(),
+        Cmd::LivePace { typing, seconds, yes, .. } => live_pace::run(live_pace::Plan { typing, seconds, yes }),
         Cmd::Settings { sleep, response, lock_win, lock_alt_f4, lock_alt_tab, yes } => {
             use kb_protocol::sonix::settings::{KeyboardSettings, Sleep};
             anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");

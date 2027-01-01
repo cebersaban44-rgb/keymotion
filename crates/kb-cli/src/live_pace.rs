@@ -43,6 +43,8 @@ pub enum Way {
 
 impl Way {
     const ALL: [Self; 3] = [Self::Today, Self::YaxOff, Self::Ours];
+    /// Those somebody types with.
+    const TYPED: [Self; 2] = [Self::Today, Self::Ours];
 
     fn name(self) -> &'static str {
         match self {
@@ -265,38 +267,105 @@ pub struct Plan {
     pub yes: bool,
 }
 
-pub fn run(plan: Plan) -> Result<()> {
-    let span = Duration::from_secs(plan.seconds.unwrap_or(if plan.typing { 60 } else { 20 }).clamp(5, 120));
+/// Enter in this window. What is typed into it before that is read and
+/// dropped.
+struct Enter(mpsc::Receiver<()>);
+
+impl Enter {
+    fn listen() -> Self {
+        let (enter, pressed) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lock().lines() {
+                if line.is_err() || enter.send(()).is_err() {
+                    return;
+                }
+            }
+        });
+        Self(pressed)
+    }
+
+    fn wait(&self) -> Result<()> {
+        while self.0.try_recv().is_ok() {}
+        self.0.recv().context("bu pencereye yazılamıyor; olcum.cmd dosyasına çift tıklayarak başlatın")
+    }
+}
+
+type Found = (Keyboard, &'static kb_devices::Model, (u16, u16));
+
+/// The keyboard on the cable, opened; nothing is sent yet.
+fn keyboard() -> Result<Found> {
     let (drv, model) = crate::open_command()?;
     let geo = model.geometry.as_ref().context("modelde geometri yok")?;
     let mode = model
         .modes_of(kb_devices::ConnectionKind::Usb)
         .find(|m| model.protocol_of(m) == kb_devices::Protocol::SonixFf13)
         .context("kablo kipi yok")?;
-    let ways: &[Way] = if plan.typing { &[Way::Today, Way::Ours] } else { &Way::ALL };
-    let secs = span.as_secs();
+    let leds = geo.keys.iter().map(|k| k.led).collect();
+    Ok((Keyboard { drv, hid: Hid::new()?, leds }, model, (mode.vid, mode.pid)))
+}
+
+pub fn run(plan: Plan) -> Result<()> {
+    let span = Duration::from_secs(plan.seconds.unwrap_or(if plan.typing { 60 } else { 20 }).clamp(5, 120));
+    let found = keyboard()?;
+    let ways = if plan.typing { &Way::TYPED[..] } else { &Way::ALL[..] };
     if !plan.yes {
         let names = ways.iter().map(|w| w.name()).collect::<Vec<_>>().join(", ");
-        println!("{}: {} kez {secs} sn canlı ışık ({names}).", model.name, ways.len());
+        println!("{}: {} kez {} sn canlı ışık ({names}).", found.1.name, ways.len(), span.as_secs());
         if plan.typing {
             println!("Bu sırada yazılanlar yalnız bu klavyeden dinlenir; yalnız sayılar tutulur, yazılan tutulmaz.");
         }
-        println!("Klavyeye hiçbir şey kaydedilmez, sonda kendi ışığına döner. Hiçbir şey gönderilmedi; başlatmak için --yes.");
+        println!(
+            "Klavyeye hiçbir şey kaydedilmez, sonda kendi ışığına döner. Hiçbir şey gönderilmedi; başlatmak için --yes."
+        );
         return Ok(());
     }
-    let leds = geo.keys.iter().map(|k| k.led).collect();
-    let mut keyboard = Keyboard { drv, hid: Hid::new()?, leds };
-    let mut out = format!("{} {}, her biri {secs} sn\n", model.name, now());
-    let name = if plan.typing {
-        typing(&mut keyboard, (mode.vid, mode.pid), ways, span, &mut out)?;
-        "yazma"
+    if plan.typing {
+        typing(found, span, &Enter::listen())
     } else {
-        pace(&mut keyboard, ways, span, &mut out)?;
-        "hiz"
+        pace(found, span)
+    }
+}
+
+/// Both parts one after another, for the owner of the keyboard: the whole
+/// screen is theirs, and nothing starts before they press Enter.
+pub fn guided() -> Result<()> {
+    let enter = Enter::listen();
+    println!("\n  Canlı ışık ölçümü, yaklaşık 4 dakika. Klavyeye hiçbir şey kaydedilmez.\n");
+    println!("  - Klavye kabloda olsun, arkadaki anahtar ortada (USB).");
+    println!("  - Keymotion kapalı olsun: saatin yanındaki simgesine sağ tıklayın, Çık'ı seçin.");
+    println!("  - Önce yalnız bekleyeceğiniz bir bölüm var, sonra bir cümle yazacaksınız.");
+    let ready = || loop {
+        println!("\n  Hazır olunca Enter'a basın.");
+        enter.wait()?;
+        match keyboard() {
+            Ok(found) => return Ok::<_, anyhow::Error>(found),
+            Err(e) => println!("\n  {e}"),
+        }
     };
+    let both = ready().and_then(|found| {
+        pace(found, Duration::from_secs(20))?;
+        typing(keyboard()?, Duration::from_secs(60), &enter)
+    });
+    match &both {
+        Ok(()) => {
+            println!("\n  Hepsi bu kadar, teşekkürler. Sonuçlar bu klasörde.");
+            println!("  Klavye birkaç saniye içinde kendi ışığına döner. Keymotion'ı açabilirsiniz.");
+        }
+        Err(e) => {
+            println!("\n  Ölçüm yarıda kaldı: {e}");
+            println!("  Klavyede hiçbir şey değişmedi. olcum.cmd dosyasına yeniden çift tıklayabilirsiniz.");
+        }
+    }
+    println!("\n  Pencereyi kapatmak için Enter'a basın.");
+    let _ = enter.wait();
+    Ok(())
+}
+
+/// Show `out` and keep it in a file of its own beside the tool.
+fn keep(name: &str, out: &str) -> Result<()> {
     println!("\n{out}");
     let file = format!("canli-isik-{name}-{}.txt", now());
-    std::fs::write(&file, &out).with_context(|| format!("{file} yazılamadı"))?;
+    std::fs::write(&file, out).with_context(|| format!("{file} yazılamadı"))?;
     println!("Sonuç dosyası: {file}");
     Ok(())
 }
@@ -310,54 +379,42 @@ fn ensure_it_went(pace: &Pace) -> Result<()> {
     Ok(())
 }
 
-fn pace(keyboard: &mut dyn Lights, ways: &[Way], span: Duration, out: &mut String) -> Result<()> {
-    println!("1. bölüm: klavyede {} kez {} saniye renkli ışık akacak.", ways.len(), span.as_secs());
+fn pace((mut keyboard, model, _): Found, span: Duration) -> Result<()> {
+    let ways = Way::ALL;
+    println!("\n1. bölüm: klavyede {} kez {} saniye renkli ışık akacak.", ways.len(), span.as_secs());
     println!("Bu sırada hiçbir şeye basmayın, yalnız bekleyin.\n");
-    writeln!(out, "{}", Pace::HEAD)?;
-    for (i, &way) in ways.iter().enumerate() {
+    let mut out = format!("{} {}, her biri {} sn\n{}\n", model.name, now(), span.as_secs(), Pace::HEAD);
+    for (i, way) in ways.into_iter().enumerate() {
         println!("  {}/{} ...", i + 1, ways.len());
-        let pace = run_loops(way, span, keyboard);
+        let pace = run_loops(way, span, &mut keyboard);
         ensure_it_went(&pace)?;
         writeln!(out, "{}", pace.row(way))?;
         sleep(Duration::from_secs(2));
     }
-    Ok(())
+    keep("hiz", &out)
 }
 
-fn typing(keyboard: &mut dyn Lights, ids: (u16, u16), ways: &[Way], span: Duration, out: &mut String) -> Result<()> {
-    // The lines typed into this window are read and dropped: only that
-    // Enter was pressed is told.
-    let (enter, pressed) = mpsc::channel::<()>();
-    std::thread::spawn(move || {
-        for line in std::io::stdin().lock().lines() {
-            if line.is_err() || enter.send(()).is_err() {
-                return;
-            }
-        }
-    });
-    let wait_for_enter = || -> Result<()> {
-        while pressed.try_recv().is_ok() {}
-        pressed.recv().context("bu pencereye yazılamıyor; olcum.cmd dosyasına çift tıklayarak başlatın")
-    };
-    println!("2. bölüm: yazma denemesi, {} kez {} saniye.", ways.len(), span.as_secs());
+fn typing((mut keyboard, model, ids): Found, span: Duration, enter: &Enter) -> Result<()> {
+    let ways = Way::TYPED;
+    println!("\n2. bölüm: yazma denemesi, {} kez {} saniye.", ways.len(), span.as_secs());
     println!("Klavyede ışık akarken bu cümleyi tekrar tekrar, her zamanki hızınızla yazacaksınız:\n");
     println!("    {SENTENCE}\n");
     println!("- Bu klavyeyle yazın. Cümle bitince Enter'a basıp baştan başlayın.");
     println!("- Yanlış yazarsanız silmeyin, devam edin. Büyük harf ve noktalama yok.");
     println!("- Yazdıklarınız saklanmaz, yalnız sayılar tutulur.");
-    writeln!(out, "{}", Counts::HEAD)?;
+    let mut out = format!("{} {}, her biri {} sn\n{}\n", model.name, now(), span.as_secs(), Counts::HEAD);
     let mut paces = String::new();
-    for (i, &way) in ways.iter().enumerate() {
+    for (i, way) in ways.into_iter().enumerate() {
         println!("\n{}. deneme. Hazır olunca Enter'a basın.", i + 1);
-        wait_for_enter()?;
+        enter.wait()?;
         let counts = Arc::new(Mutex::new(Counts::new(SENTENCE)));
         let listener = Listener::start(ids, counts.clone()).map_err(|e| anyhow::anyhow!(e))?;
         println!("Işık açılıyor, 3 saniye bekleyin...");
-        ensure_it_went(&run_loops(way, Duration::from_secs(3), keyboard))?;
+        ensure_it_went(&run_loops(way, Duration::from_secs(3), &mut keyboard))?;
         let count = |on: bool| counts.lock().unwrap_or_else(|e| e.into_inner()).counting(on);
         println!("\n  >>> YAZIN:  {SENTENCE}\n");
         count(true);
-        let pace = run_loops(way, span, keyboard);
+        let pace = run_loops(way, span, &mut keyboard);
         count(false);
         println!("\n\n  >>> DURUN. Ellerinizi klavyeden çekin.");
         // What is down now has this long to come up.
@@ -373,7 +430,8 @@ fn typing(keyboard: &mut dyn Lights, ids: (u16, u16), ways: &[Way], span: Durati
     writeln!(out, "\nYazarken ışığın hızı:\n{}\n{}", Pace::HEAD, paces.trim_end())?;
     // Takes what was typed last, without its Enter, out of the window too.
     println!("\nYazma denemesi bitti. Enter'a basın.");
-    wait_for_enter()
+    enter.wait()?;
+    keep("yazma", &out)
 }
 
 /// The time now, for a file's name.
