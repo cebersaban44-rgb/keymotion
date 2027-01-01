@@ -308,7 +308,8 @@ function Reading({
       <span className={`num text-[18px] leading-none font-semibold ${alert ? "text-danger" : ""}`}>{value}</span>
       {share !== undefined && (
         <span className="h-1 overflow-hidden rounded-full bg-line" aria-hidden>
-          <span className="block h-full rounded-full bg-signal transition-[width] duration-300" style={{ width: `${Math.max(0, Math.min(100, share ?? 0))}%` }} />
+          {/* Moved, not made wider: that costs no layout while it slides. */}
+          <span className="block h-full rounded-full bg-signal transition-transform duration-300" style={{ transform: `translateX(${Math.max(0, Math.min(100, share ?? 0)) - 100}%)` }} />
         </span>
       )}
     </div>

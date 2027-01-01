@@ -29,6 +29,7 @@ type Status =
 export function ActionBar({
   left,
   changes,
+  offer,
   blocked,
   canSave,
   onSave,
@@ -39,6 +40,8 @@ export function ActionBar({
   left?: ReactNode;
   /** What is not on the keyboard yet, as a sentence; `null` when nothing. */
   changes: string | null;
+  /** Nothing is pending, but saving the same again is worth it, and why. */
+  offer?: string | null;
   /** Why saving is not possible right now (shown instead of `changes`). */
   blocked?: string | null;
   /** The keyboard can be written (connected over USB, records loaded). */
@@ -54,6 +57,7 @@ export function ActionBar({
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const busy = status.kind === "busy";
   const pending = changes !== null;
+  const again = !pending && !!offer && !blocked;
   const notSaved = t("bar.notSaved");
 
   // A new edit replaces the last result ("saved" or the error).
@@ -101,6 +105,9 @@ export function ActionBar({
     tone = "ok";
     title = t("bar.saved");
     line = step && <WorkedAsk step={step} />;
+  } else if (again) {
+    title = offer;
+    icon = <Info size={20} strokeWidth={1.6} className="text-ink-3" />;
   } else {
     icon = <Info size={20} strokeWidth={1.6} className="text-ink-3" />;
   }
@@ -142,7 +149,7 @@ export function ActionBar({
           <button
             type="button"
             className="btn-primary"
-            disabled={!canSave || !pending || !!blocked || busy}
+            disabled={!canSave || !(pending || again) || !!blocked || busy}
             // Why it stays off, on hover too: a locked feature or a keyboard
             // that takes no writes says so even before anything changed.
             title={blocked ?? undefined}

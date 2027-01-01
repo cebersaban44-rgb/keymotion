@@ -182,6 +182,41 @@ fn a_backup_knows_the_colour_of_a_level_the_keyboard_gets_no_more() {
     }
 }
 
+/// What a keyboard did with the sixth level its maker's driver writes is
+/// kept for the next connection.
+#[test]
+fn the_sixth_level_is_remembered() {
+    use kb_core::aa::sim::SixthLevel;
+    let model = Sim::listed_model("board-ajazz-keyboard-aa-8047");
+    let usb = UsbIdentity { pid: 0x8047, release: 0x0119, ..Sim::usb() };
+    let full = EffectSettings { brightness: 5, speed: 5, ..effect(7, [255, 0, 0]) };
+    for fault in [Some(SixthLevel::Kept(255)), None] {
+        let dir = TempDir::new("sixth-level");
+        let sim = Sim::listed(&model.id, usb);
+        sim.state().faults.sixth = fault;
+        let open = || {
+            let t = AaTarget { record_id: model.id.clone(), usb, data_dir: Some(dir.0.clone()) };
+            let mut d = AaDriver::new(AaPort::new(sim.command()), model, t).unwrap();
+            d.connect(None);
+            d
+        };
+        let mut d = open();
+        d.apply_effect(&full).unwrap();
+        let top = if fault.is_some() { 5 } else { 6 };
+        assert_eq!(sim.state().effect[9..=10], [top, top], "{fault:?}");
+        assert!(!d.status().below_top && d.read_only().is_none(), "{fault:?}");
+        let app = AaEffect::from_settings(&full).unwrap();
+        let mut d = open();
+        let read = d.effect_now().unwrap().effect;
+        assert_eq!(d.recognised(app, &read).map(|e| e.color), Some(full.color), "{fault:?}");
+        sim.state().packets.clear();
+        d.apply_effect(&full).unwrap();
+        let s = sim.state().clone();
+        let sent = s.packets.iter().filter(|p| p[2] == cmd::SET_EFFECT).count();
+        assert_eq!((sent, s.effect[9]), (1, top), "{fault:?}");
+    }
+}
+
 #[test]
 fn every_write_goes_through_the_arm() {
     let dir = TempDir::new("writes");

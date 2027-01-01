@@ -31,6 +31,7 @@ import { inlineError, type InlineError } from "../lib/errors";
 import { featureReason, featureUntested } from "../lib/features";
 import { intlTag, useT, type MessageKey } from "../lib/i18n";
 import { useCornerRight } from "../lib/aaGuide";
+import { effectNoun } from "../lib/profiles";
 import { useApp } from "../lib/store";
 import { ColorPicker, InfoBar, Toggle } from "./controls";
 import { ErrorText } from "./ErrorText";
@@ -375,6 +376,12 @@ function RestoreFlowView({
             t("aa.rs.done.nothing")
           )}
         </li>
+        {flow.result.effectLeft !== null && (
+          <li className="flex items-start gap-2 text-ink-2" data-restore-effect-left={flow.result.effectLeft}>
+            <CircleAlert size={16} className="mt-0.5 shrink-0 text-ink-3" aria-hidden />
+            {t("aa.rs.done.noEffect", { list: effectNoun(flow.result.effectLeft, t) })}
+          </li>
+        )}
         {kept.length > 0 && (
           <li className="flex items-start gap-2" data-restore-kept>
             <CircleAlert size={16} className="mt-0.5 shrink-0 text-ink-3" aria-hidden />

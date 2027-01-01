@@ -317,6 +317,7 @@ impl SparkDriver {
             other_program_suspected: self.conflict.suspected,
             backup: self.backup.as_ref().and_then(|b| b.as_ref().ok().cloned()),
             effect_color_known: true,
+            below_top: false,
             read_back: self.read_back,
         }
     }
