@@ -569,9 +569,7 @@ impl Ports {
                     Protocol::ShinetekFf02 => kb_core::shinetek::open_channel(hid, iface)
                         .map(|(channel, board)| crate::kinds::ask_shinetek(channel, board))
                         .map_err(|e| e.to_string()),
-                    Protocol::SparkLink => kb_core::spark::open_channel(hid, iface, &all)
-                        .map(crate::kinds::ask_spark)
-                        .map_err(|e| e.to_string()),
+                    Protocol::SparkLink => crate::kinds::ask_spark(kb_core::spark::open(hid, iface, &all)),
                     Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::ShinetekFf01 => Err(NOTHING_TO_ASK.into()),
                 }
             }

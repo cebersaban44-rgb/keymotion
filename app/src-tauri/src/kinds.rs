@@ -10,7 +10,7 @@
 //! name, a macro or what its owner set on a key: those are not asked for.
 
 use kb_core::shinetek::{self, Keyboard, Link, Status};
-use kb_core::spark::{self, SparkPort};
+use kb_core::spark::{Spark, SparkError};
 use std::time::{Duration, Instant};
 
 /// More reports than this are not kept: the keyboard also sends some by
@@ -89,12 +89,14 @@ fn status_words(s: &Status) -> String {
 }
 
 /// Ask a SparkLink keyboard what it is and for its drawing, its factory keys
-/// and its light ([`spark::Spark::read_board`]: 24 questions). A mouse or a
-/// keyboard in its bootloader is asked nothing after `01 02`.
-pub fn ask_spark<P: SparkPort>(port: P) -> String {
-    let mut k = match spark::open(port) {
+/// and its light ([`Spark::read_board`]: 25 questions with those `opened` has
+/// asked). A mouse or a keyboard in its bootloader is asked nothing after
+/// `01 02`. `Err`: the channel was not opened, and nothing was sent.
+pub fn ask_spark(opened: Result<Spark, SparkError>) -> Result<String, String> {
+    let mut k = match opened {
         Ok(k) => k,
-        Err(e) => return format!("not asked further: {e}"),
+        Err(e @ SparkError::Channel(_)) => return Err(e.to_string()),
+        Err(e) => return Ok(format!("not asked further: {e}")),
     };
     let (info, features) = (k.info().clone(), k.features());
     let mut text = format!(
@@ -113,10 +115,12 @@ pub fn ask_spark<P: SparkPort>(port: P) -> String {
         Ok(b) => {
             let keys = b.places.iter().flatten().flatten().filter(|p| p.shape.is_key()).count();
             text.push_str(&format!("; {keys} keys, {} profiles, {:?}", b.profiles, b.system));
-            add_reports(&mut text, &b.replies);
         }
-        Err(e) => text.push_str(&format!("; the rest was not read: {e}\n")),
+        Err(e) => text.push_str(&format!("; not all of it was read: {e}")),
     }
+    // Also what came before an error: an answer that makes no sense to this
+    // version is the one to look at.
+    add_reports(&mut text, k.replies());
     let w = k.watch();
     if w.foreign > 0 || w.notices > 0 || w.profile_changes > 0 {
         text.push_str(&format!(
@@ -124,7 +128,7 @@ pub fn ask_spark<P: SparkPort>(port: P) -> String {
             w.foreign, w.notices, w.profile_changes
         ));
     }
-    text
+    Ok(text)
 }
 
 /// The reports as they came, without the zeros at their end.
@@ -141,7 +145,7 @@ fn add_reports(text: &mut String, reports: &[Vec<u8>]) {
 mod tests {
     use super::*;
     use kb_core::shinetek::sim::Sim as Shinetek;
-    use kb_core::spark::sim::Sim as Spark;
+    use kb_core::spark::sim::Sim as SparkLink;
 
     #[test]
     fn a_shinetek_keyboard_is_asked_two_things_and_told_nothing() {
@@ -173,10 +177,10 @@ mod tests {
 
     #[test]
     fn a_sparklink_keyboard_tells_its_drawing_and_keeps_its_serial_number() {
-        let sim = Spark::ak820_v2();
-        let text = ask_spark(sim.port());
+        let sim = SparkLink::ak820_v2();
+        let text = ask_spark(sim.open()).unwrap();
         assert!(text.contains("magnetic true, knob true") && text.contains(" keys, 4 profiles"), "{text}");
-        assert_eq!(text.lines().filter(|l| l.starts_with("  0")).count(), 24, "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with("  0")).count(), 25, "{text}");
         let hex = |s: &str| -> String { s.bytes().map(|b| format!("{b:02X}")).collect() };
         // Neither the serial number nor a profile's name, as text or bytes.
         for secret in ["SERIALNUMBER", "Oyun"] {
@@ -195,14 +199,33 @@ mod tests {
     #[test]
     fn a_mouse_and_a_bootloader_are_left_alone() {
         for (kind, bootloader) in [(2, false), (1, true)] {
-            let sim = Spark::ak980_max();
+            let sim = SparkLink::ak980_max();
             {
                 let mut s = sim.state();
                 (s.kind, s.bootloader) = (kind, bootloader);
             }
-            let text = ask_spark(sim.port());
+            let text = ask_spark(sim.open()).unwrap();
             assert!(text.starts_with("not asked further: "), "{text}");
             assert_eq!(sim.state().requests.len(), 2, "who are you, and no more");
         }
+    }
+
+    #[test]
+    fn a_drawing_that_makes_no_sense_is_in_the_text_as_it_came() {
+        let sim = SparkLink::ak820_v2();
+        sim.state().places.fill(0);
+        let text = ask_spark(sim.open()).unwrap();
+        assert!(text.contains("; not all of it was read: "), "{text}");
+        // The rows of the drawing are the last of them.
+        let came: Vec<&str> = text.lines().filter(|l| l.starts_with("  0")).collect();
+        assert_eq!(came.len(), sim.state().requests.len(), "{text}");
+        assert!(came.last().is_some_and(|l| l.starts_with("  0305")), "{text}");
+        assert!(!text.contains("SERIALNUMBER") && !text.contains("53455249414C"), "{text}");
+    }
+
+    #[test]
+    fn a_channel_that_was_not_opened_says_so() {
+        let refused = ask_spark(Err(SparkError::Channel("not its command channel".into())));
+        assert!(refused.is_err_and(|e| e.contains("not its command channel")));
     }
 }

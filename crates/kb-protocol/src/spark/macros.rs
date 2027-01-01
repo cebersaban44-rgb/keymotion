@@ -1,6 +1,7 @@
 //! Macros: `07 01` and `07 03` read, `07 02` and `07 04` write. How often a
 //! macro plays is kept with the macro, not with the key that starts it.
 
+use super::request::MACRO_PARTS;
 use super::{data, range, u16_at, CodecError};
 use crate::sonix::keymap::is_key_usage;
 use crate::sonix::macros::{MacroStep as Step, StepKind};
@@ -70,9 +71,11 @@ impl MacroHead {
         Ok(Self { valid: d[0], steps: u16_at(d, 1), repeat: u16_at(d, 3), play: d[5] })
     }
 
-    /// Parts to ask for its steps.
-    pub fn parts(self) -> usize {
-        usize::from(self.steps).div_ceil(STEPS_PER_PART)
+    /// Parts to ask for its steps; an error for a length no macro can have
+    /// (an erased slot could read `FFFF`).
+    pub fn parts(self) -> Result<u8, CodecError> {
+        let parts = self.steps.div_ceil(STEPS_PER_PART as u16);
+        u8::try_from(parts).ok().filter(|&p| p <= MACRO_PARTS).ok_or(CodecError::Malformed("macro length"))
     }
 
     pub(super) fn bytes(self) -> Result<[u8; 6], CodecError> {
@@ -172,7 +175,11 @@ mod tests {
         let reply = frame::wire(&[7, 1, 3, 1, 17, 0, 0xFF, 0xFF, 5])[1..].to_vec();
         let head = MacroHead::parse(&reply).unwrap();
         assert_eq!(head, MacroHead { valid: 1, steps: 17, repeat: 0xFFFF, play: 5 });
-        assert_eq!((head.parts(), MacroHead::default().parts()), (2, 0));
+        assert_eq!((head.parts(), MacroHead::default().parts()), (Ok(2), Ok(0)));
+        assert_eq!(MacroHead { steps: 960, ..head }.parts(), Ok(64));
+        assert!(
+            MacroHead { steps: 961, ..head }.parts().is_err() && MacroHead { steps: 0xFFFF, ..head }.parts().is_err()
+        );
         assert_eq!(head.bytes().unwrap()[..], reply[3..9]);
         assert!(MacroHead { play: 6, ..head }.bytes().is_err());
         for b in 0..=5 {
