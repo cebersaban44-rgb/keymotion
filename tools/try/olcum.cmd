@@ -9,7 +9,7 @@ echo  - Klavye kabloda olsun, arkadaki anahtar ortada (USB).
 echo  - Önce bekleyeceğiniz bir bölüm var, sonra bir cümle yazacaksınız.
 echo.
 :acik
-tasklist /FI "IMAGENAME eq keymotion.exe" 2>nul | find /I "keymotion.exe" >nul
+"%SystemRoot%\System32\tasklist.exe" /FI "IMAGENAME eq keymotion.exe" 2>nul | "%SystemRoot%\System32\find.exe" /I "keymotion.exe" >nul
 if not errorlevel 1 (
   echo  Keymotion açık. Saatin yanındaki simgesine sağ tıklayıp Çık'ı seçin,
   echo  sonra burada bir tuşa basın.
