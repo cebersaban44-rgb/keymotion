@@ -38,6 +38,7 @@ use kb_core::receiver::ReceiverPort;
 use kb_core::shinetek::StError;
 use kb_core::sonix::{DisplayPort, FeaturePort, SonixFf13};
 use kb_devices::{InterfaceRole, Model, Protocol};
+use kb_features::UnlockStep;
 use kb_protocol::sonix::keymap::Layer;
 use kb_protocol::sonix::macros::MacroStep;
 use kb_protocol::sonix::screen::ScreenAnimation;
@@ -403,6 +404,33 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// What has to be put back on the keyboard, by the steps of the guide
+    /// that changed it: Shinetek's can't be asked, so the driver knows.
+    pub fn left(&self) -> Vec<UnlockStep> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) => Vec::new(),
+            Self::St(d) => d.left(),
+        }
+    }
+
+    /// Hear what its owner chose on the keyboard while something waits to be
+    /// put back. Nothing is sent.
+    pub fn hear(&mut self) -> Result<()> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) => Ok(()),
+            Self::St(d) => d.hear(),
+        }
+    }
+
+    /// A live stream is open on the keyboard now, where that is a mode of its
+    /// own: the next frame opens none.
+    pub fn live_open(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) => false,
+            Self::St(d) => d.live_open(),
+        }
+    }
+
     /// When the driver has something to do on its own ("AA": read the
     /// keyboard again; Shinetek's: put back what was left behind); "04 xx":
     /// never.
@@ -559,6 +587,16 @@ impl Ports {
     /// The real HID subsystem.
     pub fn hid() -> Self {
         Self::Hid(Hid::new().map_err(|e| tracing::error!("HID init failed: {e}")).ok())
+    }
+
+    /// What a family takes no writes for yet may still go: the simulator, but
+    /// for a test about exactly that.
+    pub fn always_written(&self) -> bool {
+        match self {
+            Self::Hid(_) => false,
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(board) => !board.as_if_real(),
+        }
     }
 
     /// No real device is reached: Bluetooth is not scanned either.
