@@ -52,6 +52,8 @@ display_usage_page = 0xFF67
 capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"]
 # AJAZZ's driver: brightness and speed 1 to 6 (every record of the board).
 level_max = 6
+# It hides none of the family's effects for this board and adds none.
+effects_known = true
 verified = false
 verified_firmware = []
 
@@ -73,6 +75,7 @@ capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"
 settings = {}
 # AJAZZ's driver: brightness and speed 1 to 6 (every record of the board).
 level_max = 6
+effects_known = true
 verified = false
 verified_firmware = []
 

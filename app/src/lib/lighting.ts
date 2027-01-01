@@ -377,11 +377,11 @@ export function toLedColors(map: ColorMap): LedColor[] {
 }
 
 /** Effects that react to key presses rather than animating on their own
- *  (204, 212, 232: Shinetek's, effectPictures.ts). */
-export const REACTIVE_EFFECTS = new Set([2, 3, 13, 14, 15, 204, 212, 232]);
+ *  (from 204 on Shinetek's, effectPictures.ts). */
+export const REACTIVE_EFFECTS = new Set([2, 3, 13, 14, 15, 204, 212, 229, 230, 231, 232]);
 /** Of those, the ones that leave every key dark until one is pressed
- *  (Single key off is lit until then). */
-export const DARK_UNTIL_PRESSED = new Set([2, 13, 14, 15]);
+ *  (Single key off is lit until then, and so is 232). */
+export const DARK_UNTIL_PRESSED = new Set([2, 13, 14, 15, 204, 212, 229, 230, 231]);
 
 /**
  * The one colour palette of the app's light pickers (effects, per-key,

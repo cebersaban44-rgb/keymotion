@@ -946,7 +946,7 @@ mod guide {
         d.put_macro(&Default::default()).unwrap();
         assert_eq!(page_down(&sim), 0xF50F);
         assert_eq!(sim.state().profile().macros[15].steps.len(), 18, "nine letters, down and up");
-        d.macro_back().unwrap();
+        d.macro_back(&Default::default()).unwrap();
         // One after the other without the way back in between.
         d.change_key(&Default::default()).unwrap();
         d.put_macro(&Default::default()).unwrap();

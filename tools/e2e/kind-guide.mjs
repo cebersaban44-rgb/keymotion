@@ -330,8 +330,7 @@ export const KIND_GUIDE_CARE = [
       const g = guide(h, "max", true);
       const k = standIn(h);
 
-      // Nothing can be written to the kind yet (SparkLink's v2 until its guide
-      // is in): no start button anywhere.
+      // Nothing can be written to the kind yet: no start button anywhere.
       for (const kind of ["v2", "max"]) {
         await load(h, kind, undefined, "&nowriter");
         await g.see('[data-trial-card="known-kind"] [data-trial-send]', `${kind}: the card that only asks for its details`);
@@ -417,6 +416,7 @@ export const KIND_GUIDE_CARE = [
       await g.button(0);
       await g.button(1);
       await g.see('[data-kind-hint="esc-stays"]', "why Esc is still orange");
+      await g.see("[data-kind-painted-remove]", "the button it names, in the same step");
 
       // What couldn't go back yet is said on the Connection page.
       await load(h, "max", "effect", "&waits");
@@ -430,6 +430,82 @@ export const KIND_GUIDE_CARE = [
         await guide(h, kind).press("[data-guide-start]");
         await g.see('[data-kind-hint="no-reset-keys"]', `no reset keys on the ${kind}`);
       }
+    },
+  },
+  {
+    // A keyboard that reads back: why the guide stopped, what stays changed,
+    // the way out for who changed the keys' settings, and keys another
+    // program painted.
+    name: "kind-guide-ways-out",
+    browser: "?mock=kind&kind=v2",
+    short: true,
+    async run(h) {
+      const g = guide(h, "v2");
+      const k = standIn(h);
+      const at = async (step, query = "") => {
+        await load(h, "v2", step, query);
+        await reopen(h, g);
+        await g.shows(step);
+      };
+      const press = async (i) => h.click(`[data-kind-press="${i}"]:not([disabled])`);
+
+      // Only the comparison differs: no lock, and a way on.
+      await at("effect");
+      await g.button(0);
+      await g.button(1);
+      await k.fault("compare:magnetic-differs");
+      await press(2);
+      await g.see('[data-kind-stopped="magnetic-differs"]', "why it stopped");
+      h.check(!(await h.page(`return !!document.querySelector("[data-kind-stays]");`)), "nothing is said to stay changed");
+      await g.see('[data-kind-again="magnetic-differs"]', "a new backup, as the same one would stop it again");
+      h.check(await h.page(`const b = document.querySelector("[data-kind-own-change]"); return b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= b.parentElement.getBoundingClientRect().right;`), "the button fits its panel");
+      await g.press("[data-kind-own-change]");
+      await g.shows("effect");
+      await g.see('[data-kind-press="0"]:not([disabled])', "the step from its beginning");
+
+      // Locked: what stays changed is said, after the cable too.
+      await g.button(0);
+      await k.fault("light-other:magnetic-changed:forGood");
+      await press(1);
+      await g.see('[data-kind-stopped="magnetic-changed"] [data-kind-stays="1"] [data-makers-page]', "what stays changed, and where it goes back");
+      await k.out();
+      await k.in();
+      await g.shows("effect");
+      await press(0);
+      await g.see('[data-kind-stopped="magnetic-changed"] [data-kind-stays="1"]', "still locked, as the keyboard says");
+      await g.press("[data-kind-own-change]");
+      await g.shows("effect");
+      await g.button(0);
+      await g.see('[data-kind-press="1"]:not([disabled])', "the step going on");
+
+      // Changed from somewhere else: back to the profile, or the switch.
+      await k.fault("light-other:settings-changed:profile");
+      await press(1);
+      await g.see('[data-kind-stopped="settings-changed"] [data-kind-where="profile"]', "which profile to go back to");
+      await k.out();
+      await k.in();
+      await g.button(0);
+      await k.fault("light-other:settings-changed");
+      await press(1);
+      await g.see('[data-kind-where="switch"]', "the switch on the keyboard");
+
+      // Another program's key colors are in the way until they are taken off.
+      await at("perKey", "&elsewhere");
+      await g.see("[data-kind-painted]", "the colors in the way");
+      h.check(await h.page(`return document.querySelector('[data-kind-press="0"]').disabled && !document.querySelector('[data-guide-result="skipped"]').disabled;`), "Esc isn't painted over them, and the step can be skipped");
+      await g.press("[data-kind-painted-remove]");
+      h.check(!(await k.sent()).includes("colors-off"), "asked once more first");
+      await g.press("[data-kind-painted-yes]");
+      await g.see('[data-kind-ok="cleared"]', "the colors gone");
+      await g.button(0);
+      await g.see('[data-kind-press="1"]:not([disabled])', "Esc painted");
+
+      // Outside the guide: the same way out, and what waits for its profile.
+      await load(h, "v2", "effect", "&locked");
+      await g.see("[data-own-change]", "the way out on the Overview");
+      await load(h, "v2", "effect", "&waits=profile");
+      await h.click('[data-nav="connection"]');
+      await g.see('[data-guide-waits="kg.waits.profile"]', "which profile to go back to, on the Connection page");
     },
   },
 ];

@@ -1469,6 +1469,9 @@ impl AaDriver {
             "effect colour known: {}",
             if self.kb.current_effect().is_some_and(|e| e.color_known) { "yes" } else { "no" }
         ));
+        if let Some(n) = self.kb.off_number() {
+            out.push(format!("light off: read as mode {n}, no effect of this keyboard by its maker's list"));
+        }
         out.push(format!(
             "unexpected replies: {}, resets reported: {}, another program suspected: {}",
             self.kb.unexpected_reports(),

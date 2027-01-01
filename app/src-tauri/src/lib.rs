@@ -1480,20 +1480,27 @@ fn keyboard_unchoose(device: Device<'_>, model: String) -> Result<(), String> {
 
 /// The guide shows `step` (or none) on the keyboard `key` on the cable: on
 /// an untested model, that way of writing is open while it does (trial.rs).
+/// The window sends these one after the other (lib/inOrder.ts).
 #[tauri::command]
-fn trial_try(device: Device<'_>, key: String, step: Option<kb_features::UnlockStep>) -> Result<(), String> {
-    device.call(|reply| Request::TrialTry { key, step, reply })
+async fn trial_try(device: Device<'_>, key: String, step: Option<kb_features::UnlockStep>) -> Result<(), String> {
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::TrialTry { key, step, reply }))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// The user's answer to a guide step on the keyboard `key`.
 #[tauri::command]
-fn trial_answer(
+async fn trial_answer(
     device: Device<'_>,
     key: String,
     step: kb_features::UnlockStep,
     answer: trial::StepAnswer,
 ) -> Result<(), String> {
-    device.call(|reply| Request::TrialAnswer { key, step, answer, reply })
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::TrialAnswer { key, step, answer, reply }))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// One thing the guide itself has the keyboard `key` do, on the families
