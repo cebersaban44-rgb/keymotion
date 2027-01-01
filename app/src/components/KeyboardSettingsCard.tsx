@@ -79,19 +79,16 @@ export function SettingsCutOff({ cut }: { cut: SettingsCut }) {
   };
   const held = { min: sleepText(t, cut.held.sleep), level: cut.held.responseLevel };
   return (
-    <InfoBar
-      tone="warn"
-      title={t("kbset.cut.title")}
-      data="kbset-cut"
-      actions={
+    <InfoBar tone="warn" title={t("kbset.cut.title")} data="kbset-cut">
+      {t(cut.wireless ? "kbset.cut.body" : "kbset.cut.body.response", held)}
+      {!cut.same && ` ${t("kbset.cut.other")}`}
+      {/* Under the text: the guide's panel is narrow. */}
+      <span className="mt-2 block">
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => void back()} data-kbset-cut-back={cut.same ? "same" : "other"}>
           {t(busy ? "kbset.saving" : cut.same ? "kbset.cut.back" : "kbset.cut.back.other")}
         </button>
-      }
-    >
-      {t(cut.wireless ? "kbset.cut.body" : "kbset.cut.body.response", held)}
-      {!cut.same && ` ${t("kbset.cut.other")}`}
-      {error && <ErrorText className="mt-1 text-danger" error={error} />}
+      </span>
+      {error && <ErrorText className="mt-2 block text-danger" error={error} />}
     </InfoBar>
   );
 }
