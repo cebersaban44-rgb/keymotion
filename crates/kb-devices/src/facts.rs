@@ -64,7 +64,9 @@ pub struct Facts {
     /// turn of the app's own work.
     pub read_when_opened: bool,
     /// The keyboard is the record of its keys and macros: what it holds is
-    /// read after each save. Else the record is what the app sent.
+    /// read after each save. Else the record is what the app sent. Only once
+    /// the app reads that family's keys into its record: a save would be
+    /// recorded nowhere before.
     pub keys_read_back: bool,
     /// Keymotion keeps backups of what the keyboard holds and can put one
     /// back.
@@ -104,11 +106,15 @@ pub struct Facts {
     /// What one owner saw work opens it for others with a like keyboard
     /// ([`crate::proofs`]). Not where nobody of the project has a keyboard of
     /// the family and what a save replaces can't always be read first: there
-    /// it counts for the very same keyboard and firmware only.
+    /// everybody tries their own, after reading what may go wrong.
     pub results_carry: bool,
     /// AJAZZ's old driver for the AK980 PRO knows its firmware: it can put
     /// the factory animation back, and a copy of that is in it.
     pub known_to_old_driver: bool,
+    /// AJAZZ's own page for its keyboards of this family: where somebody who
+    /// doesn't want to try Keymotion on one can set its light and keys. Its
+    /// list of web drivers (a-jazz.com/en/h-col-160.html) leads there.
+    pub makers_page: Option<&'static str>,
 }
 
 const SONIX_FF13: Facts = Facts {
@@ -131,6 +137,7 @@ const SONIX_FF13: Facts = Facts {
     upload_stops: false,
     results_carry: true,
     known_to_old_driver: true,
+    makers_page: None,
 };
 
 /// From the protocol research (docs site: developers/protocol); what no
@@ -155,6 +162,7 @@ const AJAZZ_AA: Facts = Facts {
     upload_stops: true,
     results_carry: true,
     known_to_old_driver: false,
+    makers_page: None,
 };
 
 /// Shinetek's (SEMICO's) `FF02` boards, by the exact product: the same
@@ -181,6 +189,7 @@ const SHINETEK_FF02: Facts = Facts {
     upload_stops: false,
     results_carry: false,
     known_to_old_driver: false,
+    makers_page: Some("https://ajazz.shinetek-ic.net/"),
 };
 
 /// Its older board: nothing can be read from it but its USB strings.
@@ -194,15 +203,16 @@ const SHINETEK_FF01: Facts = Facts {
 };
 
 /// SparkLink's boards: one USB vendor id for many brands, and the keyboard
-/// says itself what it is. What it holds can be read back.
+/// says itself what it is. What it holds can be read back, and isn't read
+/// into the app's record yet (`keys_read_back`).
 const SPARK_LINK: Facts = Facts {
     name: "sparklink",
     record_suffix: ".spark",
     usb_ids: UsbIds::Vendor(0x1CA6, &[(0x1CA4, 0x0601)]),
     battery_on_cable: false,
     read_when_opened: true,
-    keys_read_back: true,
     backups: true,
+    makers_page: Some("https://hj.sparklinkplayjoy.com/v2/device"),
     ..SHINETEK_FF02
 };
 

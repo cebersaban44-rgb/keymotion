@@ -380,6 +380,9 @@ pub struct UnsupportedKeyboard {
     /// ... and can be asked what it is, which Keymotion does when its owner
     /// sends its details (kinds.rs).
     pub tells_itself: bool,
+    /// AJAZZ's own page for it, when it is one of AJAZZ's: its light and keys
+    /// can be set there meanwhile (`open_makers_page`).
+    pub makers_page: Option<String>,
     /// SHA-256 of what Windows reports about it (catch.rs `fingerprint`):
     /// the same model on the same firmware gives the same value.
     pub fingerprint: String,

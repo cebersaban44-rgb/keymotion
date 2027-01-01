@@ -2516,6 +2516,8 @@ export const en = {
   "catch.k.body": "It can't change anything on it yet, and nothing was written to the keyboard. If you send us its details, you help us get it ready.",
   "catch.k.ask": "When you press the button, Keymotion first asks the keyboard what it is, where its keys are and which light it shows. Nothing on it changes, and you see everything before it's sent.",
   "catch.k.asking": "Asking the keyboard…",
+  "catch.k.own": "Meanwhile, you can set its light and keys on AJAZZ's own page (open it in Chrome or Edge).",
+  "catch.k.page": "Open AJAZZ's page",
   "catch.a.title": "We don't know this keyboard yet",
   "catch.a.body": "Nothing was written to the keyboard. If you send us its details, we'll try to add it.",
   "catch.bt.title": "This keyboard needs its cable",

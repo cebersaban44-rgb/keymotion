@@ -2453,6 +2453,8 @@ export const zhCN: Partial<Messages> = {
   "catch.k.body": "目前还不能更改它的任何内容，也没有向键盘写入任何东西。把它的信息发给我们，就能帮助我们做好支持。",
   "catch.k.ask": "按下按钮后，Keymotion 会先询问键盘它是什么、按键在哪里、当前亮着什么灯。键盘上不会有任何改变，发送之前你可以看到全部内容。",
   "catch.k.asking": "正在询问键盘…",
+  "catch.k.own": "在此期间，你可以在黑爵自己的网页上设置它的灯光和按键（请用 Chrome 或 Edge 打开）。",
+  "catch.k.page": "打开黑爵的网页",
   "catch.a.title": "我们还不认识这把键盘",
   "catch.a.body": "没有向键盘写入任何内容。如果你把它的信息发给我们，我们会尝试添加支持。",
   "catch.bt.title": "这把键盘需要连接数据线",

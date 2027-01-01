@@ -501,6 +501,7 @@ export const SCENARIOS = [
       h.check(k.knownKind && k.tellsItself, `it is recognized (${k.name}, ${k.ajazzName})`);
       h.check((await h.invoke("keyboards")).length === 0, "nothing is offered as a supported keyboard");
       await h.until(`!!document.querySelector("[data-catch-tells]")`, "the card saying what the keyboard is asked, and when");
+      h.check(!!k.makersPage && (await h.page(`return !!document.querySelector("[data-makers-page]");`)), `the card leads to AJAZZ's own page (${k.makersPage})`);
       await tap("[data-catch-send]");
       await h.until(`!!document.querySelector("[data-report-next]:not([disabled])")`, "the report window, after the keyboard was asked", 20000);
       await tap("[data-report-next]");
@@ -520,6 +521,7 @@ export const SCENARIOS = [
       h.check(k.knownKind && k.tellsItself, `it is recognized (${k.name}, ${k.ajazzName})`);
       h.check((await h.invoke("keyboards")).length === 0, "nothing is offered as a supported keyboard");
       await h.until(`!!document.querySelector("[data-catch-tells]")`, "the card saying what the keyboard is asked, and when");
+      h.check(!!k.makersPage && (await h.page(`return !!document.querySelector("[data-makers-page]");`)), `the card leads to AJAZZ's own page (${k.makersPage})`);
       await tap("[data-catch-send]");
       await h.until(`!!document.querySelector("[data-report-next]:not([disabled])")`, "the report window, after the keyboard was asked", 20000);
       await tap("[data-report-next]");

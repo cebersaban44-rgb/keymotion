@@ -1069,6 +1069,15 @@ mod tests {
         assert!(!facts.battery_on_cable && !facts.reports_itself && !facts.upload_replaces_clock);
     }
 
+    /// The record is brought up to date after a save for the "AA" driver only
+    /// (device.rs `sync_aa_records`): another family that said the same would
+    /// have its saves recorded nowhere.
+    #[test]
+    fn keys_are_read_back_into_the_record_in_one_family() {
+        let read: Vec<Protocol> = Protocol::ALL.into_iter().filter(|p| p.facts().keys_read_back).collect();
+        assert_eq!(read, [Protocol::AjazzAa]);
+    }
+
     #[test]
     fn aa_limits_follow_the_keyboards_report() {
         let report = |frames| DeviceReport { screen_max_frames: frames, ..DeviceReport::default() };

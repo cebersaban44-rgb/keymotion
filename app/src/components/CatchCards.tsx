@@ -7,15 +7,19 @@
 // have its identity read, only when the user asks
 // ("Read its identity": one read, nothing changes on it, Konu 3.4); what it
 // said goes with the details, in plain words here and in full in the
-// report. "Send keyboard details" opens the report window; "Not now" puts the card
+// report. One of a kind Keymotion recognizes and can't change yet is asked
+// what it is when its details are sent, and its owner is shown AJAZZ's own
+// page meanwhile. "Send keyboard details" opens the report window; "Not now" puts the card
 // away for this model and firmware, and a dot beside the Overview brings it
 // back (Sidebar).
 
-import { Keyboard, Loader2 } from "lucide-react";
+import { ArrowUpRight, Keyboard, Loader2 } from "lucide-react";
 import { useState } from "react";
 import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
 import { askIdentity, askWhatItIs, dismissCard, useCatch } from "../lib/catchCards";
+import { unplacedError } from "../lib/errors";
 import { useT } from "../lib/i18n";
+import { openMakersPage } from "../lib/ipc";
 import { useReport } from "../lib/report";
 import { useFocusOnMount } from "../lib/focus";
 import { ChooseButton, chooseLine } from "./ChooseKeyboard";
@@ -95,6 +99,21 @@ export function UnknownKeyboardCard({ k }: { k: UnsupportedKeyboard }) {
             <p className="text-[13px] text-ink-2" data-catch-tells>
               {t("catch.k.ask")}
             </p>
+          )}
+          {k.makersPage && (
+            <div className="flex flex-col items-start gap-1">
+              <p className="text-[13px] text-ink-2">{t("catch.k.own")}</p>
+              <button
+                type="button"
+                title={k.makersPage}
+                onClick={() => openMakersPage(k).catch((e) => unplacedError(e, t))}
+                className="flex items-center gap-1 rounded-md text-[13px] text-signal hover:underline"
+                data-makers-page
+              >
+                {t("catch.k.page")}
+                <ArrowUpRight size={14} aria-hidden />
+              </button>
+            </div>
           )}
           {k.ajazzName && (
             <p className="text-[13px]" data-ajazz-name>

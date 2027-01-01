@@ -895,6 +895,7 @@ export function mockUnsupported(id: string, name: string | null, more: Partial<U
     family: false,
     knownKind: false,
     tellsItself: false,
+    makersPage: null,
     ajazzName: null,
     ajazz: true,
     aaShaped: false,
@@ -917,7 +918,7 @@ const MOCK_AA_UNSUPPORTED: UnsupportedKeyboard[] = [
 ];
 /** `?unsupported=kind`: a keyboard of a family Keymotion recognizes and
  *  doesn't drive yet. */
-const MOCK_KIND: UnsupportedKeyboard[] = [mockUnsupported("1A2C:A036:usb", "AK820MAX", { firmware: "0.37", knownKind: true, tellsItself: true })];
+const MOCK_KIND: UnsupportedKeyboard[] = [mockUnsupported("1A2C:A036:usb", "AK820MAX", { firmware: "0.37", knownKind: true, tellsItself: true, makersPage: "https://ajazz.shinetek-ic.net/" })];
 const MOCK_OTHER_BRAND: UnsupportedKeyboard[] = [mockUnsupported("0C45:4002:usb", "USB Keyboard", { ajazz: false })];
 /** `?unsupported=receiver`: a 2.4 GHz receiver that doesn't say which
  *  keyboard it belongs to, as AULA and EPOMAKER sell it; `receiver-named`:
@@ -1028,6 +1029,15 @@ export async function readIdentity(id: string): Promise<IdentityInfo> {
 export async function askUnsupported(id: string): Promise<void> {
   if (import.meta.env.DEV && !inTauri) return mockDelay(600);
   await invoke("unsupported_ask", { id });
+}
+
+/** Open AJAZZ's own page for the unsupported keyboard `k` in the browser. */
+export async function openMakersPage(k: UnsupportedKeyboard): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) {
+    window.open(k.makersPage ?? undefined, "_blank", "noopener");
+    return;
+  }
+  await invoke("open_makers_page", { id: k.id });
 }
 
 /** The user picked `model`, one of the choices of the unsupported keyboard

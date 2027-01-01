@@ -3509,6 +3509,7 @@ impl Actor {
             _ => Vec::new(),
         };
         let maker_ajazz = identity.as_ref().and_then(|i| i.as_ref()).map(|i| i.maker.is_some());
+        let ajazz = maker_ajazz.unwrap_or(ajazz_name.is_some() || crate::catch::named_ajazz(k));
         UnsupportedKeyboard {
             id: k.key(),
             name: k.name().map(str::to_string),
@@ -3519,7 +3520,8 @@ impl Actor {
             known_kind: k.speaks.is_some(),
             tells_itself: k.speaks.is_some_and(|p| p.facts().reports_itself),
             waiting: k.waiting.map(str::to_string),
-            ajazz: maker_ajazz.unwrap_or(ajazz_name.is_some() || crate::catch::named_ajazz(k)),
+            makers_page: k.speaks.filter(|_| ajazz).and_then(|p| p.facts().makers_page).map(str::to_string),
+            ajazz,
             ajazz_name,
             aa_shaped: crate::catch::aa_shaped(k, &descriptors),
             identity_failed: matches!(identity, Some(None)),
@@ -5181,6 +5183,8 @@ mod tests {
                 let u = a.shared.lock().unwrap().unsupported.clone();
                 assert_eq!((u.len(), u[0].id.as_str(), u[0].known_kind, u[0].tells_itself), (1, id, true, tells));
                 assert!(a.shared.lock().unwrap().keyboards.is_empty() && !u[0].aa_shaped);
+                let page = u[0].makers_page.as_deref().expect("one of AJAZZ's");
+                assert!(crate::notify::makers_page(page), "{page}");
                 assert!(call(&mut a, |reply| Request::ReadIdentity { id: id.into(), reply }).is_err());
                 let before = a.describe_unsupported(id).unwrap();
                 assert!(before.contains("Command family: ") && !before.contains("Asked with"), "{before}");

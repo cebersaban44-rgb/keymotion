@@ -2506,6 +2506,8 @@ export const tr: Messages = {
   "catch.k.body": "Üzerinde henüz hiçbir şeyi değiştiremiyor; klavyeye hiçbir şey yazılmadı. Bilgilerini gönderirseniz onu hazırlamamıza yardım edersiniz.",
   "catch.k.ask": "Düğmeye bastığınızda Keymotion önce klavyeye ne olduğunu, tuşlarının yerini ve hangi ışığın yandığını sorar. Klavyede hiçbir şey değişmez; göndermeden önce hepsini görürsünüz.",
   "catch.k.asking": "Klavyeye soruluyor…",
+  "catch.k.own": "Bu arada ışığını ve tuşlarını AJAZZ'ın kendi sayfasından ayarlayabilirsiniz (sayfayı Chrome ya da Edge'de açın).",
+  "catch.k.page": "AJAZZ'ın sayfasını aç",
   "catch.a.title": "Bu klavyeyi henüz tanımıyoruz",
   "catch.a.body": "Klavyeye hiçbir şey yazılmadı. Bilgilerini bize gönderirseniz eklemeye çalışırız.",
   "catch.bt.title": "Bu klavyenin kablosu gerekiyor",
