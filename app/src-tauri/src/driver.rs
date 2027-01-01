@@ -145,6 +145,15 @@ impl Error {
         }
     }
 
+    /// The keyboard takes nothing on its command channel
+    /// ([`kb_transport::TransportError::WriteStalled`]). Not a screen
+    /// channel that stalls by itself: the keyboard still answers then. "04
+    /// xx" commands are feature reports, so a stalled write there is the
+    /// screen's.
+    pub fn is_stalled(&self) -> bool {
+        !matches!(self, Self::Ff13(_) | Self::AaScreen(_)) && kb_transport::stalled(&self.to_string())
+    }
+
     /// A refusal that happens now and then and needs no warning: the "04 xx"
     /// keyboard refuses about one real-time frame in 100 (`FF` to `04 20`),
     /// and the next one goes 50 ms later; an "AA" keyboard takes no command
@@ -656,6 +665,8 @@ impl Ports {
 
     /// Open the command channel at `path` in the keyboard's family. An "AA"
     /// keyboard is read whole before this returns (its driver's connect).
+    /// Opening only ever asks: nothing is written to the keyboard, so it can
+    /// be done twice (`Actor::with_open_as`).
     pub fn open_command(&self, path: &str, target: &OpenTarget<'_>) -> std::result::Result<Driver, String> {
         match (self, target.protocol) {
             (Self::Hid(Some(hid)), Protocol::SonixFf13) => {
@@ -989,6 +1000,20 @@ mod tests {
     use kb_protocol::sonix::{screen, REPORT_LEN};
     use std::collections::HashMap;
     use std::time::Duration;
+
+    /// What an owner's log said (report 117) is told apart in every family
+    /// whose commands are output reports, and nothing else is.
+    #[test]
+    fn a_keyboard_that_takes_nothing_is_told_apart() {
+        use kb_transport::{hid::stalled_write, TransportError};
+        assert!(Error::Aa(AaError::Transport(stalled_write())).is_stalled());
+        assert!(Error::St(StError::Transport(stalled_write())).is_stalled());
+        assert!(!Error::Aa(AaError::Transport(TransportError::Refused("x"))).is_stalled());
+        assert!(!Error::St(StError::NoAnswer).is_stalled());
+        // Its screen's channel: the keyboard itself still answers.
+        assert!(!Error::AaScreen(AaError::Transport(stalled_write())).is_stalled());
+        assert!(!Error::Ff13(DriverError::Transport(stalled_write())).is_stalled());
+    }
 
     /// A "04 xx" keyboard, as in kb-core's tests: the feature report holds
     /// the latest echo (headers echoed with status 01, data packets as they

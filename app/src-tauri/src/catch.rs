@@ -222,8 +222,9 @@ pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -
         Connection::Bluetooth => kb_devices::ConnectionKind::Bluetooth,
     };
     // Behind the 2.4 GHz receiver, a keyboard that doesn't answer takes
-    // nothing (receiver.rs).
-    let silent = info.connection == Connection::Dongle && info.link != Some(crate::dto::ReceiverLink::Answering);
+    // nothing (receiver.rs); nor does one on its cable that is stuck.
+    let silent =
+        info.stalled || info.connection == Connection::Dongle && info.link != Some(crate::dto::ReceiverLink::Answering);
     let state = |id: FeatureId| -> Option<Reason> {
         let spec = REGISTRY.iter().find(|s| s.id == id)?;
         if let Some(cap) = spec.needs {
