@@ -25,8 +25,9 @@ use kb_core::aa::UsbIdentity;
 use kb_core::spark::macros::held_in;
 use kb_core::spark::{check, Halfway, Proof, Read, Restored, Spark, SparkError, SparkSnapshot};
 use kb_protocol::sonix::Rgb;
+use kb_protocol::spark::macros::Play;
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::Instant;
 
 /// The last full read.
@@ -53,10 +54,21 @@ pub struct SparkDriver {
     conflict: ConflictWatch,
     errors: VecDeque<(u64, String)>,
     read_back: AaReadBack,
-    /// Macro slots a save changes, or changed and broke off ([`pages`]).
-    halfway: Option<HalfwaySave>,
+    /// Macro slots a save changes, or changed and broke off ([`pages`]), one
+    /// at most for a profile.
+    halfway: Vec<HalfwaySave>,
+    /// How keys want macros to play that aren't there yet: a profile has its
+    /// keys saved before its macros.
+    wishes: Wishes,
     /// When putting that right was tried last without success.
     settle_at: Option<Instant>,
+}
+
+/// Ways to play by macro slot, and the profile they are of.
+#[derive(Debug, Clone, Default)]
+struct Wishes {
+    profile: u8,
+    plays: BTreeMap<u8, (Play, u16)>,
 }
 
 /// The macro slots of a save that may have broken off, and the profile they
@@ -87,7 +99,7 @@ impl SparkDriver {
             let of_this = kb.owe(proof);
             tracing::warn!(of_this, "the last save to this keyboard was not compared; nothing is written before that");
         }
-        let halfway = dir.and_then(|dir| kept::halfway_of(dir, target.usb, board));
+        let halfway = dir.map(|dir| kept::halfway_of(dir, target.usb, board)).unwrap_or_default();
         let mut conflict = ConflictWatch::default();
         conflict.note(Instant::now(), 0);
         Self {
@@ -103,6 +115,7 @@ impl SparkDriver {
             errors: VecDeque::new(),
             read_back: AaReadBack::default(),
             halfway,
+            wishes: Wishes::default(),
             settle_at: None,
         }
     }
@@ -374,6 +387,7 @@ impl SparkDriver {
                 "the keyboard's settings could not be backed up first, so nothing was restored: {e}"
             ))
         })?;
+        self.settle_halfway()?;
         let slots = (0..backup.macro_slots).filter_map(|slot| {
             let (held, gets) = (held_in(&before.snapshot.macros, slot), held_in(&backup.macros, slot));
             (held != gets).then(|| Halfway { slot, held: held.cloned(), gets: gets.cloned() })
@@ -418,7 +432,7 @@ impl SparkDriver {
         if open {
             return Some(self.read_at.map_or_else(Instant::now, |t| t + REREAD_EVERY));
         }
-        self.broke_off().then(|| self.settle_at.map_or_else(Instant::now, |t| t + REREAD_EVERY))
+        self.broke_off().map(|_| self.settle_at.map_or_else(Instant::now, |t| t + REREAD_EVERY))
     }
 
     pub fn run_due(&mut self) -> Result<(), Error> {
@@ -568,25 +582,23 @@ mod kept {
     #[derive(Debug, Clone, Default, Serialize, Deserialize)]
     struct Saves {
         #[serde(default)]
-        keyboards: BTreeMap<String, HalfwaySave>,
+        keyboards: BTreeMap<String, Vec<HalfwaySave>>,
     }
 
-    /// The macro slots of a save that may have broken off. A file that can't
+    /// The macro slots of saves that may have broken off. A file that can't
     /// be read says nothing: then a half written macro stays what it is.
-    pub fn halfway_of(dir: &Path, usb: UsbIdentity, board: u32) -> Option<HalfwaySave> {
-        let mut all: Saves = crate::settings::load(dir, HALFWAY, VERSION)?;
-        all.keyboards.remove(&key(usb, board))
+    pub fn halfway_of(dir: &Path, usb: UsbIdentity, board: u32) -> Vec<HalfwaySave> {
+        let all: Option<Saves> = crate::settings::load(dir, HALFWAY, VERSION);
+        all.and_then(|mut all| all.keyboards.remove(&key(usb, board))).unwrap_or_default()
     }
 
-    /// `None`: no save is on its way any more.
-    pub fn put_halfway(dir: &Path, usb: UsbIdentity, board: u32, save: Option<&HalfwaySave>) -> io::Result<()> {
+    /// None: no save is on its way any more.
+    pub fn put_halfway(dir: &Path, usb: UsbIdentity, board: u32, saves: &[HalfwaySave]) -> io::Result<()> {
         let mut all: Saves = crate::settings::load(dir, HALFWAY, VERSION).unwrap_or_default();
         let key = key(usb, board);
-        let before = match save {
-            Some(save) => all.keyboards.insert(key, save.clone()),
-            None => all.keyboards.remove(&key),
-        };
-        if before.as_ref() == save {
+        let before =
+            if saves.is_empty() { all.keyboards.remove(&key) } else { all.keyboards.insert(key, saves.to_vec()) };
+        if before.unwrap_or_default() == saves {
             return Ok(());
         }
         crate::settings::save(dir, HALFWAY, VERSION, all)

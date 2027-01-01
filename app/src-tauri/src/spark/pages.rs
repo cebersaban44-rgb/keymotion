@@ -58,7 +58,11 @@ pub(super) fn level_in(level: u8) -> u8 {
 /// for. AJAZZ's page shows the modes 0 to 3 alike.
 fn play_in(record: &MacroRecord) -> Option<MacroPlay> {
     let head = record.head()?;
-    match (Play::from_byte(head.play)?, head.repeat) {
+    in_words(Play::from_byte(head.play)?, head.repeat)
+}
+
+fn in_words(play: Play, times: u16) -> Option<MacroPlay> {
+    match (play, times) {
         (Play::Times(_), 1) => Some(MacroPlay::Once),
         (Play::Times(_), n) => u8::try_from(n).ok().filter(|&n| n > 0).map(MacroPlay::Times),
         (Play::WhileHeldStop | Play::WhileHeldFinish, _) => Some(MacroPlay::WhileHeld),
@@ -77,8 +81,8 @@ fn play_out(play: MacroPlay) -> Option<(Play, u16)> {
 
 /// How a macro that gets other steps goes on playing: as before, whether the
 /// app has a word for it or not.
-fn plays_on(record: Option<&MacroRecord>) -> (Play, u16) {
-    let Some(head) = record.and_then(MacroRecord::head) else { return (Play::Times(0), 1) };
+fn plays_on(record: &MacroRecord) -> (Play, u16) {
+    let Some(head) = record.head() else { return (Play::Times(0), 1) };
     match Play::from_byte(head.play) {
         Some(Play::Times(_)) => (Play::Times(0), head.repeat.clamp(1, MAX_REPEAT)),
         Some(held) => (held, 1),
@@ -120,6 +124,8 @@ struct Keys {
     codes: BTreeMap<u8, Code>,
     /// Macros that have to play another way for it.
     plays: BTreeMap<u8, (Play, u16)>,
+    /// The same for slots without one.
+    wishes: BTreeMap<u8, (Play, u16)>,
     /// Keys the save asked to change and that keep what they do.
     kept: usize,
 }
@@ -157,7 +163,7 @@ impl SparkDriver {
                 if now.is_own() {
                     base.builtin.push(cell);
                 }
-            } else if let Some(action) = action_of(s, now) {
+            } else if let Some(action) = self.action_of(s, now) {
                 base.actions.insert(cell, action);
                 if factory.is_own() {
                     base.pinned.push(cell);
@@ -249,7 +255,8 @@ impl SparkDriver {
         if self.told().as_ref().and_then(kb_devices::drawn::geometry).is_none() {
             return Err(refused(ERR_NO_DRAWING));
         }
-        let Keys { codes, plays, kept } = self.changes(map)?;
+        let Keys { codes, plays, wishes, kept } = self.changes(map)?;
+        let profile = self.snapshot().map_or(0, |s| s.profile);
         if !codes.is_empty() || !plays.is_empty() {
             self.save_parts(move |kb, backup| {
                 let held = |slot: u8| held_in(&backup.macros, slot);
@@ -266,6 +273,7 @@ impl SparkDriver {
                 kb.set_keys(backup, &codes)
             })?;
         }
+        self.wishes = Wishes { profile, plays: wishes };
         self.read_back.keymap = Some(now_ms());
         Ok(kept)
     }
@@ -305,20 +313,27 @@ impl SparkDriver {
             }
         }
         // Only macros that are there and play another way now.
-        out.plays.retain(|slot, how| {
-            held_in(&s.macros, *slot).is_some_and(|m| play_in(m).and_then(play_out).as_ref() != Some(how))
-        });
+        for (slot, how) in std::mem::take(&mut out.plays) {
+            let Some(m) = held_in(&s.macros, slot) else {
+                out.wishes.insert(slot, how);
+                continue;
+            };
+            if play_in(m).and_then(play_out) != Some(how) {
+                out.plays.insert(slot, how);
+            }
+        }
         Ok(out)
     }
 
     /// Replace the macros with `slots` (an empty one is none), except one
     /// made in another program that the app's steps can't express: it stays,
     /// and a slot that asks to replace it is refused. A macro keeps its way
-    /// to play; a new one plays once. Keys that played a macro that is gone get
-    /// back what the factory gave them, as the page says. `base`:
-    /// [`AaContents::macros_source`].
+    /// to play; a new one plays as the keys want it that have it already, or
+    /// once. Keys that played a macro that is gone get back what the factory
+    /// gave them, as the page says. `base`: [`AaContents::macros_source`].
     pub fn write_macros_from(&mut self, slots: &[Vec<MacroStep>], base: Option<&str>) -> Result<(), Error> {
         self.fresh(base, Self::macros_source, ERR_MACROS_CHANGED)?;
+        self.settle_halfway()?;
         let Some(s) = self.snapshot() else { return Err(refused("the keyboard is not read")) };
         if slots.iter().skip(usize::from(s.macro_slots)).any(|m| !m.is_empty()) {
             return Err(refused(format!("this keyboard has room for {} macros", s.macro_slots)));
@@ -334,7 +349,7 @@ impl SparkDriver {
                 (Some(w), MacroContents::Steps(h)) if *w == h => {}
                 (Some(w), _) => {
                     let steps = w.iter().map(OwnStep::from_step).collect::<Result<Vec<_>, _>>().map_err(refused)?;
-                    let (play, times) = plays_on(record);
+                    let (play, times) = record.map(plays_on).or_else(|| self.wish(slot)).unwrap_or((Play::Times(0), 1));
                     write.push((slot, record.cloned(), NewMacro { steps, play, times }));
                 }
             }
@@ -372,6 +387,26 @@ impl SparkDriver {
         Ok(())
     }
 
+    /// What a code does, as the app's records have it.
+    fn action_of(&self, s: &SparkSnapshot, code: Code) -> Option<KeyAction> {
+        match code.binding() {
+            Binding::Action(a) if code.placeable() => Some(a),
+            Binding::Macro(slot) => {
+                // One that plays an empty slot can still be given another job.
+                let wish = || self.wish(slot).and_then(|(play, times)| in_words(play, times));
+                let play = held_in(&s.macros, slot).map_or_else(|| wish().or(Some(MacroPlay::Once)), play_in)?;
+                Some(KeyAction::Macro { slot, play })
+            }
+            _ => None,
+        }
+    }
+
+    /// How a key wants the macro to play that will be in `slot`.
+    fn wish(&self, slot: u8) -> Option<(Play, u16)> {
+        let on = self.snapshot()?.profile;
+        self.wishes.plays.get(&slot).copied().filter(|_| self.wishes.profile == on)
+    }
+
     /// What the keys that play one of `gone` get: the factory's code, where
     /// that is the app's to give.
     fn back_to_default(&self, gone: &[MacroRecord]) -> BTreeMap<u8, Code> {
@@ -399,8 +434,9 @@ impl SparkDriver {
     }
 
     pub(super) fn note_slots(&mut self, slots: Vec<Halfway>) -> Result<(), Error> {
-        let profile = self.snapshot().map_or(0, |s| s.profile);
-        self.halfway = Some(HalfwaySave { profile, slots });
+        let Some(profile) = self.snapshot().map(|s| s.profile).filter(|_| !slots.is_empty()) else { return Ok(()) };
+        self.halfway.retain(|h| h.profile != profile);
+        self.halfway.push(HalfwaySave { profile, slots });
         self.store_halfway()
     }
 
@@ -416,19 +452,17 @@ impl SparkDriver {
         }
     }
 
-    /// A macro save that broke off on this profile, if one did.
-    pub(super) fn broke_off(&self) -> bool {
-        let on = self.snapshot().map(|s| s.profile);
-        self.halfway.as_ref().is_some_and(|h| on == Some(h.profile))
+    /// The macro save that broke off on this profile, if one did.
+    pub(super) fn broke_off(&self) -> Option<&HalfwaySave> {
+        let on = self.snapshot()?.profile;
+        self.halfway.iter().find(|h| h.profile == on)
     }
 
     /// Put right what a macro save left half written: what was in the slot
     /// before goes back. A slot that is whole, as it was or as it was to be,
     /// stays, and so does what somebody else put there.
     pub(super) fn settle_halfway(&mut self) -> Result<(), Error> {
-        let (Some(save), Some(now), true) = (self.halfway.clone(), self.snapshot().cloned(), self.broke_off()) else {
-            return Ok(());
-        };
+        let (Some(save), Some(now)) = (self.broke_off().cloned(), self.snapshot().cloned()) else { return Ok(()) };
         let between: Vec<&Halfway> = save.slots.iter().filter(|h| h.left(&now.macros) == Left::Between).collect();
         if !between.is_empty() {
             tracing::warn!(slots = between.len(), "macros were left half written; putting back what was there");
@@ -438,13 +472,13 @@ impl SparkDriver {
             let slots: Vec<u8> = between.iter().map(|h| h.slot).collect();
             self.save(|kb, _| slots.iter().try_for_each(|&slot| kb.restore_macro(&before, slot).map(drop)))?;
         }
-        self.halfway = None;
+        self.halfway.retain(|h| h.profile != save.profile);
         self.store_halfway()
     }
 
     fn store_halfway(&self) -> Result<(), Error> {
         let dir = self.target.data_dir.as_deref().ok_or_else(|| refused("the app has no data folder"))?;
-        kept::put_halfway(dir, self.target.usb, self.kb.info().board, self.halfway.as_ref())
+        kept::put_halfway(dir, self.target.usb, self.kb.info().board, &self.halfway)
             .map_err(|e| Error::Spark(SparkError::NotKept(e.to_string())))
     }
 
@@ -453,19 +487,6 @@ impl SparkDriver {
     pub fn reread_contents(&mut self) -> Result<(), Error> {
         self.connect();
         self.reopen_needed()
-    }
-}
-
-/// What a code does, as the app's records have it.
-fn action_of(s: &SparkSnapshot, code: Code) -> Option<KeyAction> {
-    match code.binding() {
-        Binding::Action(a) if code.placeable() => Some(a),
-        Binding::Macro(slot) => {
-            // One that plays an empty slot can still be given another job.
-            let play = held_in(&s.macros, slot).map_or(Some(MacroPlay::Once), play_in)?;
-            Some(KeyAction::Macro { slot, play })
-        }
-        _ => None,
     }
 }
 

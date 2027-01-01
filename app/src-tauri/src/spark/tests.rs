@@ -574,10 +574,11 @@ mod saves {
         let mut d = driver(&sim, Some(&dir.0));
         let press = |code, ms| [StepKind::KeyDown, StepKind::KeyUp].map(|k| MacroStep::new(k, code, ms)).to_vec();
         let head = |sim: &Sim| sim.state().profile().macros[0].head;
-        // As a profile does it: its macros, and then the keys that play them.
+        // As a profile does it: its keys, and then the macros they play.
         let held = LayerMap::from([(Q, KeyAction::Macro { slot: 0, play: MacroPlay::WhileHeld })]);
-        d.write_macros_from(&[press(4, 20)], None).unwrap();
         d.apply_keymap_from(Layer::Base, &held, None).unwrap();
+        assert_eq!((head(&sim)[0], d.contents().unwrap().base.actions), (0, held.clone()));
+        d.write_macros_from(&[press(4, 20)], None).unwrap();
         assert_eq!(head(&sim), [1, 2, 0, 0xFF, 0xFF, 4]);
         // The next profile has other steps for the same key, and then one
         // step is changed on the page.
@@ -603,6 +604,17 @@ mod saves {
         };
         // Slot 0 is new, slot 2 gets another one, slot 3 goes.
         let wanted = vec![press(9, 20), Vec::new(), press(7, 10)];
+        // A broken off save of another profile isn't forgotten for this one's.
+        {
+            let dir = TempDir::new("spark-halfway-two");
+            let sim = with_macros();
+            let mut d = driver(&sim, Some(&dir.0));
+            let other = HalfwaySave { profile: 3, slots: vec![Halfway { slot: 1, held: None, gets: None }] };
+            d.halfway.push(other.clone());
+            d.write_macros_from(&[press(4, 1)], None).unwrap();
+            drop(d);
+            assert_eq!(driver(&sim, Some(&dir.0)).halfway, [other]);
+        }
         let begun = |dir: &TempDir| {
             let sim = with_macros();
             let mut d = driver(&sim, Some(&dir.0));
