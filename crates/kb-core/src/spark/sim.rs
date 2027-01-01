@@ -304,6 +304,8 @@ pub struct Faults {
     pub unknown: Vec<(u8, u8)>,
     /// Writing this request fails.
     pub fail_write: Option<usize>,
+    /// The same from this request on: the cable went.
+    pub gone_from: Option<usize>,
     /// Only so many bytes of this request are written.
     pub short_write: Option<(usize, usize)>,
     /// Writes are answered and not done.
@@ -313,7 +315,7 @@ pub struct Faults {
     pub ignored: Vec<[u8; 2]>,
     /// These are answered as unknown, done or not.
     pub refused: Vec<[u8; 2]>,
-    /// No reply from this write on: the cable went.
+    /// The cable goes right after a write ([`Self::gone_from`]).
     pub gone_after_write: bool,
     /// Writes are done and not answered.
     pub silent_writes: bool,
@@ -487,7 +489,7 @@ impl SimState {
         assert_eq!((wire.len(), wire[0]), (frame::WIRE_LEN, 0), "a packet of another shape");
         self.requests.push(wire[1..].to_vec());
         let n = self.requests.len();
-        if self.faults.fail_write == Some(n) {
+        if self.faults.fail_write == Some(n) || self.faults.gone_from.is_some_and(|from| n >= from) {
             return Err(SparkError::Transport(TransportError::Refused("simulated write failure")));
         }
         if let Some((_, written)) = self.faults.short_write.filter(|&(at, _)| at == n) {
@@ -549,7 +551,7 @@ impl SimState {
             self.profile_mut().magnetic[cell][1] ^= 1;
         }
         if faults.gone_after_write {
-            self.faults.fail_write = Some(self.requests.len() + 1);
+            self.faults.gone_from = Some(self.requests.len() + 1);
         }
         Some(if faults.silent_writes {
             Vec::new()
