@@ -432,7 +432,7 @@ impl Steps for SparkDriver {
         self.check(result)
     }
 
-    fn put_macro(&mut self) -> Result<(), Error> {
+    fn put_macro(&mut self, _held: &LayerMap) -> Result<(), Error> {
         self.writable()?;
         let before = self.before()?;
         let cell = find_key(&before, PAGE_DOWN).ok_or(Error::NotNow)?;
