@@ -225,7 +225,7 @@ fn every_write_goes_through_the_arm() {
     assert_eq!(d.protocol(), kb_devices::Protocol::AjazzAa);
 
     // Effect: levels mapped to the keyboard's 1–5.
-    d.apply_effect(&effect(2, [255, 0, 0])).unwrap();
+    d.apply_effect(&effect(2, [255, 0, 0]), None).unwrap();
     let e = sim.state().effect;
     assert_eq!((e[0], [e[1], e[2], e[3]], e[9], e[10]), (2, [255, 0, 0], aa_effect::LEVELS[3], aa_effect::LEVELS[2]));
 

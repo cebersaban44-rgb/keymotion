@@ -33,7 +33,7 @@
 //! the other way round.
 
 use crate::driver::{Error, Held, OwnLights, Result};
-use crate::dto::{parse_hex, ColorRow, DeviceReport, EffectRequest, OwnColors, OwnEffect, ReportedScreen};
+use crate::dto::{hex, parse_hex, ColorRow, DeviceReport, EffectRequest, OwnColors, OwnEffect, ReportedScreen};
 use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps, Unread};
 use crate::settings;
 use kb_core::keymap::LayerMap;
@@ -328,10 +328,6 @@ pub fn own_lights((vid, pid): (u16, u16)) -> Option<OwnLights> {
         colors: (board.dialect() == Dialect::Ff02).then_some(ColorRow { colors, fades, change: false }),
         tells: kb_core::shinetek::tells_its_light(board),
     })
-}
-
-fn hex([r, g, b]: Rgb) -> String {
-    format!("#{r:02x}{g:02x}{b:02x}")
 }
 
 /// `light` as the pages know it. A light without a colour of its own (the

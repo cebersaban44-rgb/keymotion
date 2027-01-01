@@ -31,14 +31,13 @@ import { useWriteBlock } from "../lib/aa";
 import { featureAvailable, lacks } from "../lib/features";
 import { getLightingCatalog, setLiveFrame } from "../lib/ipc";
 import { hasPicture } from "../lib/effectPictures";
-import { choosing, effectName, effectsOf, sameOwnLight, standsStill, swatchAt, swatchesOf } from "../lib/effects";
+import { choosing, effectName, effectsOf, sameEffect, sameOwnLight, standsStill, swatchAt, swatchesOf, withChange } from "../lib/effects";
 import { useT, type MessageKey } from "../lib/i18n";
 import {
   inRange,
   oneMoreLevel,
   REACTIVE_EFFECTS,
   sameColors,
-  sameEffect,
   toLedColors,
   useLighting,
   type ColorMap,
@@ -388,9 +387,21 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
               <div className="row row-tall">
                 <span className="row-title">{t("light.color")}</span>
                 <div className="mt-2">
-                  <SwatchRow row={row} chosen={swatchAt(row, effect)} onChange={(s) => setEffect(s.ask)} label={t("light.color")} />
+                  <SwatchRow
+                    row={withChange(row, effect)}
+                    chosen={swatchAt(row, effect)}
+                    onChange={(s) => setEffect(s.ask)}
+                    onColor={(color) => setEffect({ color, swatch: row[swatchAt(row, effect)]?.ask.swatch })}
+                    label={t("light.color")}
+                  />
                 </div>
-                <span className="row-desc mt-2">{t(row.some((s) => s.shows?.length === 2) ? "light.fades" : "light.swatches")}</span>
+                <span className="row-desc mt-2">
+                  {row.some((s) => s.shows?.length === 2)
+                    ? t("light.fades")
+                    : kb.ownColors?.change
+                      ? t("light.swatches.change", { n: kb.ownColors.colors.length })
+                      : t("light.swatches")}
+                </span>
               </div>
             )}
             {current && kb.ownColors && !row && current.id !== 0 && <Row title={t("light.ownColorsOnly")} data="own-colors-only" />}

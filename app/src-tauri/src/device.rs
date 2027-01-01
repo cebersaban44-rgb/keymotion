@@ -494,7 +494,8 @@ fn now_ms() -> u64 {
 /// compile. The clock sync and a backup restore are their own features.
 pub enum Request {
     Refresh,
-    ApplyEffect(EffectSettings, FeatureId, Reply<()>),
+    /// With [`crate::dto::EffectRequest::swatch`].
+    ApplyEffect(EffectSettings, Option<u8>, FeatureId, Reply<()>),
     ApplyPerKey {
         colors: Vec<(u8, Rgb)>,
         brightness: u8,
@@ -2244,7 +2245,7 @@ impl Actor {
                 self.batteries.clear();
                 self.next_enumerate = Instant::now();
             }
-            Request::ApplyEffect(mut settings, by, reply) => {
+            Request::ApplyEffect(mut settings, swatch, by, reply) => {
                 self.write_by = Some(by);
                 let more = self.usb.as_ref().is_some_and(|u| u.mode.more_effects.contains(&settings.mode));
                 self.write_step = Some(if more { UnlockStep::MoreEffects } else { UnlockStep::Effect });
@@ -2253,7 +2254,7 @@ impl Actor {
                 let r = if self.over_receiver() {
                     self.receiver_write(by, WriteKind::Memory, RxRequest::Effect(settings))
                 } else {
-                    self.may_write().and_then(|()| self.with_save(false, |d| d.apply_effect(&settings)))
+                    self.may_write().and_then(|()| self.with_save(false, |d| d.apply_effect(&settings, swatch)))
                 };
                 if r.is_ok() {
                     tracing::info!(effect = settings.mode, by = by.as_str(), "lighting effect written");
@@ -2903,7 +2904,7 @@ impl Actor {
         self.next_enumerate = Instant::now();
         self.sync_aa_records(true);
         let mut result = KeyboardRestoreResult::from(back);
-        result.effect = self.open_driver().and_then(Driver::own_effect_now).map(Into::into);
+        result.effect = self.open_driver().and_then(Driver::own_effect_now);
         Ok(result)
     }
 
@@ -2926,6 +2927,7 @@ impl Actor {
             brightness: s.brightness,
             speed: s.speed,
             direction: s.direction,
+            swatch: None,
         })
     }
 
@@ -4238,7 +4240,7 @@ impl Actor {
                         info.own_effects = Some(own);
                         info.own_colors = d.own_colors();
                     }
-                    info.effect_now = d.own_effect_now().map(Into::into);
+                    info.effect_now = d.own_effect_now();
                 }
                 if k.protocol().facts().reports_settings {
                     let own = self.aa_driver().filter(|d| d.record_id() == k.record_id());
@@ -6801,7 +6803,7 @@ mod tests {
             // keyboard that is one more command in the live state.
             light_up(&mut a, &sim);
             time_goes_by(&mut a, &sim, Duration::from_secs(5));
-            call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::Profiles, r)).unwrap();
+            call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::Profiles, r)).unwrap();
             let left = a.live_state_until.unwrap().saturating_duration_since(Instant::now());
             assert!(left > Duration::from_secs(5), "{left:?}");
             time_goes_by(&mut a, &sim, Duration::from_secs(5));
@@ -6818,7 +6820,7 @@ mod tests {
             let saves: [(u8, Save); 3] = [
                 (0x11, |a| save_keys(a, Layer::Base)),
                 (0x15, save_a_macro),
-                (0x13, |a| call(a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r))),
+                (0x13, |a| call(a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r))),
             ];
             let dir = TempDir::new("actor-took-nothing");
             let (mut a, sim) = ff13_actor_on("ff13-ak980", &dir.0);
@@ -6842,7 +6844,8 @@ mod tests {
             }
             // In the live state it may be half of it: the light, which
             // doesn't wait, goes once more then.
-            let light = |a: &mut Actor| call(a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r));
+            let light =
+                |a: &mut Actor| call(a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r));
             light_up(&mut a, &sim);
             sim.state().garbles = true;
             assert!(light(&mut a).is_err());
@@ -6858,7 +6861,7 @@ mod tests {
                 |a| save_keys(a, Layer::Base),
                 |a| save_keys(a, Layer::Fn),
                 save_a_macro,
-                |a| call(a, |r| Request::ApplyEffect(settings(), FeatureId::Profiles, r)),
+                |a| call(a, |r| Request::ApplyEffect(settings(), None, FeatureId::Profiles, r)),
             ];
             let dir = TempDir::new("actor-live-parts");
             let (mut a, sim) = ff13_actor_on("ff13-ak980", &dir.0);
@@ -6993,8 +6996,9 @@ mod tests {
             let (mut a, sim) = actor_on("aa8802", &dir.0, "", |_| {});
             let key = info(&a).trial.unwrap().key;
             a.handle(Request::ConfirmFirmware("1.29".into()));
-            let save =
-                |a: &mut Actor| call(a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap();
+            let save = |a: &mut Actor| {
+                call(a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap()
+            };
             let refused = |step: UnlockStep| Err(format!("nothing was saved on this step yet: {}", step.as_str()));
             let done = |a: &mut Actor| {
                 a.enumerate();
@@ -7030,7 +7034,7 @@ mod tests {
             assert_eq!(a.trial_answer(&key, EFFECT, StepAnswer::Worked), refused(EFFECT));
             // A per-app rule's or an agent's save is none its owner looks for.
             for by in [FeatureId::ProfilesByApp, FeatureId::Agents] {
-                call(&mut a, |r| Request::ApplyEffect(settings(), by, r)).unwrap();
+                call(&mut a, |r| Request::ApplyEffect(settings(), None, by, r)).unwrap();
             }
             assert_eq!(a.trial_answer(&key, EFFECT, StepAnswer::Worked), refused(EFFECT));
 
@@ -7064,7 +7068,7 @@ mod tests {
             a.trial_try(key.clone(), Some(EFFECT)).unwrap();
             sim.state().faults.ignore_writes = Some(cmd::SET_EFFECT);
             let other = EffectSettings { mode: 3, ..settings() };
-            let e = call(&mut a, |r| Request::ApplyEffect(other, FeatureId::LightingEffect, r)).unwrap_err();
+            let e = call(&mut a, |r| Request::ApplyEffect(other, None, FeatureId::LightingEffect, r)).unwrap_err();
             assert!(e.contains("read back differs"), "{e}");
             a.enumerate();
             let t = info(&a).trial.unwrap();
@@ -7088,7 +7092,9 @@ mod tests {
             let key = t.key;
             a.handle(Request::ConfirmFirmware("1.00".into()));
             let save = |a: &mut Actor, mode| {
-                call(a, |r| Request::ApplyEffect(EffectSettings { mode, ..settings() }, FeatureId::LightingEffect, r))
+                call(a, |r| {
+                    Request::ApplyEffect(EffectSettings { mode, ..settings() }, None, FeatureId::LightingEffect, r)
+                })
             };
             let locked = || Err("not tried on this keyboard yet: moreEffects".to_string());
             let on_it = || {
@@ -7782,7 +7788,7 @@ mod tests {
                 let r = if by == FeatureId::Clock {
                     call(&mut a, Request::SyncClock).map(|_| ())
                 } else {
-                    call(&mut a, |r| Request::ApplyEffect(settings(), by, r))
+                    call(&mut a, |r| Request::ApplyEffect(settings(), None, by, r))
                 };
                 if offered {
                     // Verified over the receiver (K4): it goes, and the
@@ -7795,7 +7801,7 @@ mod tests {
             // Profiles, by-app profiles and agents load effects too: never
             // over the receiver.
             for by in [FeatureId::Profiles, FeatureId::ProfilesByApp, FeatureId::Agents] {
-                let r = call(&mut a, |r| Request::ApplyEffect(settings(), by, r));
+                let r = call(&mut a, |r| Request::ApplyEffect(settings(), None, by, r));
                 assert_eq!(r, Err(crate::receiver::ERR_NOT_OFFERED.into()), "{by:?}");
             }
             if kb_features::offered_on(FeatureId::Clock, ConnectionKind::Dongle) {
@@ -7953,7 +7959,7 @@ mod tests {
             assert!(notes.feature_map.contains(&(FeatureId::Macros, "ajazz-ak980-v2-pro/1.29/usb:untested".into())));
 
             // Locked first, before the firmware question.
-            let e = call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap_err();
+            let e = call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap_err();
             assert_eq!(e, "not tried on this keyboard yet: effect");
             assert_eq!(writes(&sim), 0);
 
@@ -7970,10 +7976,10 @@ mod tests {
                 map.contains(&(FeatureId::LightingEffect, "ajazz-ak980-v2-pro/1.29/usb:untested".into())),
                 "a step only being tried is not on the map: {map:?}"
             );
-            let e = call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap_err();
+            let e = call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap_err();
             assert_eq!(e, "untested keyboard firmware 1.29");
             a.handle(Request::ConfirmFirmware("1.29".into()));
-            call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap();
+            call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap();
             assert_eq!(sim.state().effect[0], 2);
             // Only that step: per-key colours stay locked.
             let e = call(&mut a, |reply| Request::ApplyPerKey {
@@ -7996,7 +8002,7 @@ mod tests {
             call(&mut a, |reply| Request::TrialTry { key: key.clone(), step: None, reply }).unwrap();
             a.enumerate();
             assert_eq!(info(&a).trial.unwrap().open, [UnlockStep::Effect]);
-            call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap();
+            call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap();
             assert!(Trials::load(&dir.0).keyboards[&key].unlocked.contains(&UnlockStep::Effect));
             assert_eq!(reason(&info(&a), FeatureId::Profiles), None, "a profile's lighting part is open now");
 
@@ -8063,7 +8069,7 @@ mod tests {
             let ask = k.ask.expect("asked once, after the first save");
             assert_eq!((ask.key.as_str(), ask.steps.contains(&UnlockStep::Effect)), (trial.key.as_str(), true));
             assert!(ask.closes);
-            call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap();
+            call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap();
             assert_eq!(sim.state().effect[0], 2);
             call(&mut a, Request::SyncClock).unwrap();
             let key_a = Sim::model().geometry.as_ref().unwrap().keys.iter().find(|k| k.id == "a").unwrap().led;
@@ -8083,7 +8089,7 @@ mod tests {
                 .unwrap();
             a.enumerate();
             assert!(!info(&a).ask.unwrap().steps.contains(&UnlockStep::Effect));
-            let e = call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap_err();
+            let e = call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap_err();
             assert_eq!(e, "not tried on this keyboard yet: effect");
             // The guide has that step again: it is the way back.
             let trial = info(&a).trial.unwrap();
@@ -8151,7 +8157,7 @@ mod tests {
             let (mut a, _) = actor_on("aa8802", &dir.0, "", |_| {});
             let key = info(&a).trial.unwrap().key;
             let open = |a: &Actor| info(a).trial.unwrap().open;
-            let save = |a: &mut Actor, by| call(a, |r| Request::ApplyEffect(settings(), by, r));
+            let save = |a: &mut Actor, by| call(a, |r| Request::ApplyEffect(settings(), None, by, r));
             a.handle(Request::ConfirmFirmware("1.29".into()));
             a.trial_try(key.clone(), Some(EFFECT)).unwrap();
             save(&mut a, FeatureId::LightingEffect).unwrap();
@@ -8324,12 +8330,12 @@ mod tests {
         fn every_write_asks_the_firmware_question_then_goes() {
             let dir = TempDir::new("actor-writes");
             let (mut a, sim) = actor(&dir.0, "");
-            let e = call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap_err();
+            let e = call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap_err();
             assert_eq!(e, "untested keyboard firmware 3.01");
             assert_eq!(writes(&sim), 0);
             a.handle(Request::ConfirmFirmware("3.01".into()));
 
-            call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap();
+            call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap();
             assert_eq!(sim.state().effect[0], 2);
             let esc = Sim::model().geometry.as_ref().unwrap().keys[0].led;
             call(&mut a, |reply| Request::ApplyPerKey {
@@ -8390,18 +8396,18 @@ mod tests {
             // Nobody tried this model: its writes wait for the test guide
             // (trial.rs; its own test). Here every way of writing is open,
             // as after a guide answered "Worked" all through.
-            let e = call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap_err();
+            let e = call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap_err();
             assert_eq!(e, "not tried on this keyboard yet: effect");
             let key = k.trial.as_ref().expect("an untested model").key.clone();
             call(&mut a, |reply| Request::TrialBringIn { key, steps: UnlockStep::ALL.to_vec(), reply }).unwrap();
 
             // Firmware 1.29 was never tried: the first write asks, once.
-            let e = call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap_err();
+            let e = call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap_err();
             assert_eq!(e, "untested keyboard firmware 1.29");
             assert_eq!(writes(&sim), 0);
             a.handle(Request::ConfirmFirmware("1.29".into()));
 
-            call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap();
+            call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap();
             assert_eq!(sim.state().effect[0], 2);
             let keys = &Sim::v2_pro_model().geometry.as_ref().unwrap().keys;
             let led = |id: &str| keys.iter().find(|k| k.id == id).unwrap().led;
@@ -8596,7 +8602,7 @@ mod tests {
                 a.handle(Request::ConfirmFirmware("3.01".into()));
                 assert!(info(&a).aa_status.unwrap().read_only.is_some(), "{faults}");
                 let refused = [
-                    call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap_err(),
+                    call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap_err(),
                     call(&mut a, |reply| Request::ApplyPerKey {
                         colors: vec![],
                         brightness: 5,
@@ -8765,7 +8771,7 @@ mod tests {
             assert!(first.matches && first.color_known);
             assert_eq!(first.reason, KeyboardBackupReason::FirstConnect);
             assert_eq!((first.record_id.as_str(), first.firmware.as_str()), (RECORD, "3.01"));
-            call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap();
+            call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap();
             let file = first.file.clone();
             let result =
                 call(&mut a, |reply| Request::RestoreKeyboard { file: file.clone(), color: None, reply }).unwrap();
@@ -9090,7 +9096,7 @@ mod tests {
         }
 
         fn save(a: &mut Actor) -> Result<(), String> {
-            call(a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r))
+            call(a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r))
         }
 
         /// How often the simulated keyboard's command channel was opened.
@@ -9252,7 +9258,7 @@ mod tests {
             assert!(a.is_stalled() && a.command.is_some());
             a.enumerate();
             assert!(info(&a).stalled);
-            a.with_command(|d| d.apply_effect(&settings())).unwrap();
+            a.with_command(|d| d.apply_effect(&settings(), None)).unwrap();
             assert!(!a.is_stalled(), "it took something");
             stall(&mut a);
             call(&mut a, Request::AskAgain).unwrap();
@@ -9316,7 +9322,7 @@ mod tests {
             }
             assert_eq!(opened.load(Ordering::SeqCst), opens, "frames and the mirror wait");
             // The user's own write tries once, and says why it failed.
-            let e = call(&mut a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r)).unwrap_err();
+            let e = call(&mut a, |r| Request::ApplyEffect(settings(), None, FeatureId::LightingEffect, r)).unwrap_err();
             assert!(e.contains("the handle died"), "{e}");
             assert_eq!(opened.load(Ordering::SeqCst), opens + 1);
             a.send_live();
