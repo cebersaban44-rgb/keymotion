@@ -78,6 +78,10 @@ pub struct Facts {
     /// the app reads that family's keys into its record: a save would be
     /// recorded nowhere before.
     pub keys_read_back: bool,
+    /// A macro is stored on the key that plays it, on each of them anew, and
+    /// there is no list of them on the keyboard: a save of keys writes macros
+    /// too, and one of macros writes keys.
+    pub macros_on_keys: bool,
     /// Keymotion keeps backups of what the keyboard holds and can put one
     /// back.
     pub backups: bool,
@@ -162,6 +166,7 @@ const SONIX_FF13: Facts = Facts {
     reports_itself: false,
     read_when_opened: false,
     keys_read_back: false,
+    macros_on_keys: false,
     backups: false,
     asks_about_held_keys: true,
     rest_after_live: Some(Duration::from_secs(6)),
@@ -195,6 +200,7 @@ const AJAZZ_AA: Facts = Facts {
     reports_itself: true,
     read_when_opened: true,
     keys_read_back: true,
+    macros_on_keys: false,
     backups: true,
     asks_about_held_keys: false,
     rest_after_live: None,
@@ -233,6 +239,7 @@ const SHINETEK_FF02: Facts = Facts {
     reports_itself: true,
     read_when_opened: false,
     keys_read_back: false,
+    macros_on_keys: true,
     backups: false,
     asks_about_held_keys: true,
     rest_after_live: None,
@@ -283,6 +290,8 @@ const SPARK_LINK: Facts = Facts {
     corrects_colors: true,
     own_effects: true,
     keys_read_back: true,
+    // 16 places of their own, and keys that play one.
+    macros_on_keys: false,
     ..SHINETEK_FF02
 };
 

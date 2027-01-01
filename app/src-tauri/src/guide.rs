@@ -17,9 +17,8 @@
 //!   notes), so that it is put back after a crash or a pulled cable too.
 //! * A step out of its order is [`GuideState::NotNow`], and nothing is sent.
 
-use crate::driver::{self, Error};
+use crate::driver::{self, Error, Held};
 use crate::dto::{EffectRequest, GeometryInfo};
-use kb_core::keymap::LayerMap;
 use kb_features::UnlockStep;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::Sender;
@@ -80,8 +79,14 @@ pub enum GuideAction {
     PaintBack,
     /// A short macro in an empty slot, played by Page Down.
     MacroPut,
-    /// The slot empty again, and Page Down as before.
+    /// The slot empty again, and Page Down as before. Can be asked for again
+    /// while the step is open; without a macro before it nothing is sent.
     MacroBack,
+    /// Page Down still plays the macro after that: another key's code first,
+    /// then its own. That way back was seen on a keyboard, for a key without
+    /// a macro. The next save of keys writes Page Down again as well. The step
+    /// then hasn't worked, whatever Page Down does now.
+    KeyAnew,
 }
 
 impl GuideAction {
@@ -95,7 +100,7 @@ impl GuideAction {
             Self::LiveShow => Some(UnlockStep::Live),
             Self::PaintEsc | Self::PaintBack => Some(UnlockStep::PerKey),
             Self::KeyChange | Self::KeyBack => Some(UnlockStep::Keymap),
-            Self::MacroPut | Self::MacroBack => Some(UnlockStep::Macros),
+            Self::MacroPut | Self::MacroBack | Self::KeyAnew => Some(UnlockStep::Macros),
         }
     }
 
@@ -108,9 +113,10 @@ impl GuideAction {
         }
     }
 
-    /// It changes something its owner can see or try out. Not what puts it
-    /// back, nor the light written as it was: those alone say nothing about
-    /// the step.
+    /// After it its owner can say whether the step worked: it changed
+    /// something to see or to try out. Not what puts it back, nor the light
+    /// written as it was: those alone say nothing. A macro counts once it has
+    /// been taken off again: a key that can't be given back is no success.
     pub fn shows(&self) -> bool {
         match self {
             Self::LightDimmer
@@ -119,7 +125,7 @@ impl GuideAction {
             | Self::LiveShow
             | Self::PaintEsc
             | Self::KeyChange
-            | Self::MacroPut => true,
+            | Self::MacroBack => true,
             Self::Ask
             | Self::Listen
             | Self::OldLight { .. }
@@ -130,7 +136,8 @@ impl GuideAction {
             | Self::Compare
             | Self::AfterReplug
             | Self::PaintBack
-            | Self::MacroBack => false,
+            | Self::MacroPut
+            | Self::KeyAnew => false,
         }
     }
 
@@ -154,7 +161,8 @@ impl GuideAction {
             | Self::AfterReplug
             | Self::PaintBack
             | Self::MacroPut
-            | Self::MacroBack => false,
+            | Self::MacroBack
+            | Self::KeyAnew => false,
         }
     }
 
@@ -178,7 +186,8 @@ impl GuideAction {
             | Self::AfterReplug
             | Self::PaintBack
             | Self::MacroPut
-            | Self::MacroBack => None,
+            | Self::MacroBack
+            | Self::KeyAnew => None,
         }
     }
 
@@ -203,6 +212,7 @@ impl GuideAction {
             Self::PaintBack => "paint-back",
             Self::MacroPut => "macro-put",
             Self::MacroBack => "macro-back",
+            Self::KeyAnew => "key-anew",
         }
     }
 }
@@ -304,8 +314,9 @@ pub enum Unread {
     /// The colours stored key by key: [`GuideAction::PaintEsc`] replaces all
     /// of them, and only those painted here are painted again.
     Colors,
-    /// What a key was made to do: Page Down goes back to what it was set to
-    /// here, else to its own code.
+    /// What a key was made to do, a macro on it included: Page Down goes back
+    /// to what it was set to here, else to its own code. Whatever another
+    /// program had put on it is gone.
     Keys,
 }
 
@@ -454,8 +465,8 @@ pub trait Steps {
     fn shown_to_the_end(&mut self) {}
     fn paint_esc(&mut self) -> driver::Result<()>;
     /// Page Down acts as Pause; `held` is what the app's own record says of
-    /// the base layer, for the way back.
-    fn change_key(&mut self, held: &LayerMap) -> driver::Result<()>;
+    /// the base layer and the macros, for the way back.
+    fn change_key(&mut self, held: &Held) -> driver::Result<()>;
     fn key_back(&mut self) -> driver::Result<()>;
     /// When the backup was taken (Unix ms), and the drawing.
     fn backup(&mut self) -> driver::Result<(u64, GeometryInfo)> {
@@ -477,10 +488,13 @@ pub trait Steps {
         no_such()
     }
     /// `held`: as in [`Self::change_key`].
-    fn put_macro(&mut self, _held: &LayerMap) -> driver::Result<()> {
+    fn put_macro(&mut self, _held: &Held) -> driver::Result<()> {
         no_such()
     }
     fn macro_back(&mut self) -> driver::Result<()> {
+        no_such()
+    }
+    fn key_anew(&mut self) -> driver::Result<()> {
         no_such()
     }
     /// Put back whatever of this is still changed. Only when a write may go
@@ -622,9 +636,11 @@ mod tests {
         for a in [KeyChange, KeyBack] {
             assert_eq!((a.step(), a.needs_light()), (Some(UnlockStep::Keymap), false), "{a:?}");
         }
-        for a in [MacroPut, MacroBack] {
+        for a in [MacroPut, MacroBack, KeyAnew] {
             assert_eq!((a.step(), a.needs_light()), (Some(UnlockStep::Macros), false), "{a:?}");
         }
+        // A macro has worked once it is off its key again.
+        assert!(!MacroPut.shows() && MacroBack.shows() && !KeyAnew.shows());
         assert_eq!((PaintBack.step(), PaintBack.needs_light()), (Some(UnlockStep::PerKey), false));
     }
 
