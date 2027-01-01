@@ -60,6 +60,9 @@ pub enum ActionOutcome {
     Admin,
     /// The cursor is in no field for text: a button or a menu has the keys.
     NoField,
+    /// Ctrl, Shift, Alt or Win stayed down: with one of them a text would be
+    /// shortcuts.
+    Held,
     Failed,
 }
 
@@ -67,9 +70,6 @@ pub enum ActionOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trouble {
     Open(OpenError),
-    /// Ctrl, Shift, Alt or Win is still down: with one of them a text would
-    /// be shortcuts.
-    Held,
     NotTyped(WhyNot),
     Failed(String),
 }
@@ -83,6 +83,8 @@ pub enum WhyNot {
     Admin,
     /// A button or a menu has the keys.
     NoField,
+    /// Ctrl, Shift, Alt or Win is still down.
+    Held,
 }
 
 impl From<OpenError> for Trouble {
@@ -279,13 +281,13 @@ fn run(action: &Action, hands: &dyn Hands) -> ActionOutcome {
             ActionOutcome::Blocked
         }
         Err(Trouble::Open(OpenError::Failed(e)) | Trouble::Failed(e)) => failed(&e),
-        Err(Trouble::Held) => ActionOutcome::TooSoon,
         Err(Trouble::NotTyped(why)) => {
             hands.tell(action, Tell::NotTyped(why));
             match why {
                 WhyNot::Game => ActionOutcome::Game,
                 WhyNot::Admin => ActionOutcome::Admin,
                 WhyNot::NoField => ActionOutcome::NoField,
+                WhyNot::Held => ActionOutcome::Held,
             }
         }
     }
@@ -592,7 +594,7 @@ mod tests {
             (OpenError::Blocked(".bat".into()).into(), ActionOutcome::Blocked, opened(false)),
             (OpenError::Failed("x".into()).into(), ActionOutcome::Failed, opened(false)),
             (OpenError::Declined.into(), ActionOutcome::Declined, None),
-            (Trouble::Held, ActionOutcome::TooSoon, None),
+            (Trouble::NotTyped(WhyNot::Held), ActionOutcome::Held, Some(Tell::NotTyped(WhyNot::Held))),
             (Trouble::NotTyped(WhyNot::Game), ActionOutcome::Game, Some(Tell::NotTyped(WhyNot::Game))),
             (Trouble::NotTyped(WhyNot::Admin), ActionOutcome::Admin, Some(Tell::NotTyped(WhyNot::Admin))),
             (Trouble::NotTyped(WhyNot::NoField), ActionOutcome::NoField, Some(Tell::NotTyped(WhyNot::NoField))),

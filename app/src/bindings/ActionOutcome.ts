@@ -3,4 +3,4 @@
 /**
  * What came of a press.
  */
-export type ActionOutcome = "ran" | "unknown" | "off" | "away" | "too-soon" | "resting" | "missing" | "blocked" | "declined" | "game" | "admin" | "no-field" | "failed";
+export type ActionOutcome = "ran" | "unknown" | "off" | "away" | "too-soon" | "resting" | "missing" | "blocked" | "declined" | "game" | "admin" | "no-field" | "held" | "failed";

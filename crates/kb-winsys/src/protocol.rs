@@ -30,6 +30,11 @@ pub fn command(scheme: &str) -> Option<String> {
     crate::startup::user_text(&format!(r"{CLASSES}\{scheme}\shell\open\command"), "")
 }
 
+/// `scheme:` addresses open `exe`: a click on one reaches this program.
+pub fn opens(scheme: &str, exe: &Path) -> bool {
+    command(scheme).is_some_and(|c| c.eq_ignore_ascii_case(&command_for(exe)))
+}
+
 /// The command line Windows runs for an address.
 fn command_for(exe: &Path) -> String {
     format!("\"{}\" \"%1\"", exe.display())
