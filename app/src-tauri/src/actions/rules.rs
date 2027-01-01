@@ -16,6 +16,13 @@ const APART: Duration = Duration::from_secs(1);
 /// gone wild: the action rests until the key was quiet for [`QUIET`].
 const BURST: usize = 5;
 const BURST_WITHIN: Duration = Duration::from_secs(3);
+/// The same, however slowly the presses come: after this many runs the key
+/// must have been quiet once. Five windows in a row are more than a person
+/// means.
+const RUNS: usize = 5;
+/// For what opens no window: a person may want that more often in a row, and
+/// a key that is stuck does less harm.
+const RUNS_WITHOUT_WINDOW: usize = 10;
 const QUIET: Duration = Duration::from_secs(10);
 /// A press that waited longer than this for another action to open is no
 /// longer what the user wants.
@@ -46,13 +53,49 @@ pub enum ActionOutcome {
     Blocked,
     /// The user said no to Windows' question.
     Declined,
+    /// A text is not typed into a game.
+    Game,
+    /// The program in front runs as administrator: Windows lets nothing
+    /// type into it.
+    Admin,
+    /// The cursor is in no field for text: a button or a menu has the keys.
+    NoField,
     Failed,
+}
+
+/// Why an action was not done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trouble {
+    Open(OpenError),
+    /// Ctrl, Shift, Alt or Win is still down: with one of them a text would
+    /// be shortcuts.
+    Held,
+    NotTyped(WhyNot),
+    Failed(String),
+}
+
+/// Why a text was not typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhyNot {
+    /// A game is in front, or may be.
+    Game,
+    /// A program run as administrator is.
+    Admin,
+    /// A button or a menu has the keys.
+    NoField,
+}
+
+impl From<OpenError> for Trouble {
+    fn from(e: OpenError) -> Self {
+        Self::Open(e)
+    }
 }
 
 /// Something the user is told in a Windows notification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tell {
     NotOpened { missing: bool },
+    NotTyped(WhyNot),
     Resting,
 }
 
@@ -65,19 +108,40 @@ pub trait Hands {
     /// program started with one held starts in another mode.
     fn wait_for_modifiers(&self);
     /// May take long: Windows asks the user something, a drive wakes up.
-    fn perform(&self, job: &ActionJob) -> Result<(), OpenError>;
+    fn perform(&self, job: &ActionJob) -> Result<(), Trouble>;
     fn tell(&self, action: &Action, what: Tell);
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Track {
-    /// Presses of the last [`BURST_WITHIN`], and the last one of all.
+    /// Presses of the last [`BURST_WITHIN`].
     presses: VecDeque<Instant>,
-    last: Option<Instant>,
-    /// When the last run was over.
+    /// Since then the key was silent, as far as anyone can know: its last
+    /// press, or the end of the last run of any action, if that was later.
+    /// While something opens nobody looks at the presses, and with a full
+    /// queue they are lost: that time proves nothing.
+    silent_since: Instant,
+    /// Runs since it was last quiet.
+    runs: usize,
+    /// When its last run was over.
     ended: Option<Instant>,
     resting: bool,
     told: Option<Instant>,
+}
+
+impl Track {
+    fn new(at: Instant) -> Self {
+        Self { presses: VecDeque::new(), silent_since: at, runs: 0, ended: None, resting: false, told: None }
+    }
+
+    /// Nothing came of the key until `at`: was that long enough?
+    fn silent_until(&mut self, at: Instant) {
+        if at.saturating_duration_since(self.silent_since) >= QUIET {
+            self.presses.clear();
+            self.runs = 0;
+            self.resting = false;
+        }
+    }
 }
 
 /// What to do with a press.
@@ -93,25 +157,35 @@ enum Judged {
 
 /// Remembers each key's last presses.
 #[derive(Debug, Default)]
-pub struct Rules(BTreeMap<u8, Track>);
+pub struct Rules {
+    keys: BTreeMap<u8, Track>,
+    /// When the last run of any action was over.
+    ended: Option<Instant>,
+}
 
 impl Rules {
     /// What a press of `slot` at `at` leads to. By the time of the press,
     /// not of its turn: presses made while something was opening are late
     /// when they are looked at, and must not open it again and again.
-    fn judge(&mut self, slot: u8, at: Instant, now: Instant) -> Judged {
+    /// `runs`: how many it may make before it was quiet once.
+    fn judge(&mut self, slot: u8, at: Instant, now: Instant, runs: usize) -> Judged {
         let since = |earlier: Instant| at.saturating_duration_since(earlier);
-        let t = self.0.entry(slot).or_default();
-        let quiet = t.last.is_none_or(|last| since(last) >= QUIET);
-        t.last = Some(at);
-        if t.resting && !quiet {
+        let ended = self.ended;
+        let t = self.keys.entry(slot).or_insert_with(|| Track::new(at));
+        t.silent_until(at);
+        t.silent_since = t.silent_since.max(at).max(ended.unwrap_or(at));
+        if t.resting {
             return Judged::Not(ActionOutcome::Resting);
         }
-        t.resting = false;
         t.presses.retain(|&p| since(p) < BURST_WITHIN);
-        t.presses.push_back(at);
-        if t.presses.len() > BURST {
-            t.presses.clear();
+        // Pressing on while something opens is impatience: no window is
+        // there yet. A stuck key shows itself soon enough after it.
+        if ended.is_none_or(|ended| at >= ended) {
+            t.presses.push_back(at);
+        }
+        let late = now.saturating_duration_since(at) > STALE;
+        let too_soon = late || t.ended.is_some_and(|ended| at < ended + APART);
+        if t.presses.len() > BURST || (!too_soon && t.runs >= runs) {
             t.resting = true;
             let tell = t.told.is_none_or(|told| since(told) >= TELL_AGAIN);
             if tell {
@@ -119,20 +193,39 @@ impl Rules {
             }
             return Judged::Rest { tell };
         }
-        let late = now.saturating_duration_since(at) > STALE;
-        if late || t.ended.is_some_and(|ended| at < ended + APART) {
+        if too_soon {
             return Judged::Not(ActionOutcome::TooSoon);
+        }
+        t.runs += 1;
+        // Until this press the others were looked at in their turn: one
+        // that was quiet so far stays so, whatever follows now.
+        for t in self.keys.values_mut() {
+            t.silent_until(at);
         }
         Judged::Run
     }
 
+    /// The run of `slot` is over.
     fn ended(&mut self, slot: u8, now: Instant) {
-        self.0.entry(slot).or_default().ended = Some(now);
+        self.ended = Some(now);
+        for t in self.keys.values_mut() {
+            t.silent_since = t.silent_since.max(now);
+        }
+        if let Some(t) = self.keys.get_mut(&slot) {
+            t.ended = Some(now);
+        }
     }
 
     /// The action of `slot` is new or gone: its past says nothing.
     pub fn forget(&mut self, slot: u8) {
-        self.0.remove(&slot);
+        self.keys.remove(&slot);
+    }
+}
+
+fn runs_of(job: &ActionJob) -> usize {
+    match job {
+        ActionJob::Text { .. } | ActionJob::Focus => RUNS_WITHOUT_WINDOW,
+        _ => RUNS,
     }
 }
 
@@ -148,7 +241,7 @@ pub fn press(rules: &Mutex<Rules>, slot: u8, at: Instant, action: Option<&Action
         return ActionOutcome::Away;
     }
     let lock = || rules.lock().unwrap_or_else(PoisonError::into_inner);
-    let judged = lock().judge(slot, at, hands.now());
+    let judged = lock().judge(slot, at, hands.now(), runs_of(&action.job));
     match judged {
         Judged::Not(outcome) => outcome,
         Judged::Rest { tell } => {
@@ -165,25 +258,35 @@ pub fn press(rules: &Mutex<Rules>, slot: u8, at: Instant, action: Option<&Action
     }
 }
 
-/// Do it now: a press that passed, or the user's "Try".
-pub fn run(action: &Action, hands: &dyn Hands) -> ActionOutcome {
+/// Do it now: a press that passed.
+fn run(action: &Action, hands: &dyn Hands) -> ActionOutcome {
     hands.wait_for_modifiers();
+    let failed = |e: &str| {
+        tracing::warn!(kind = action.job.kind(), "action not run: {e}");
+        hands.tell(action, Tell::NotOpened { missing: false });
+        ActionOutcome::Failed
+    };
     match hands.perform(&action.job) {
         Ok(()) => ActionOutcome::Ran,
-        Err(OpenError::Declined) => ActionOutcome::Declined,
-        Err(OpenError::Missing) => {
+        Err(Trouble::Open(OpenError::Declined)) => ActionOutcome::Declined,
+        Err(Trouble::Open(OpenError::Missing)) => {
             hands.tell(action, Tell::NotOpened { missing: true });
             ActionOutcome::Missing
         }
-        Err(OpenError::Blocked(ending)) => {
+        Err(Trouble::Open(OpenError::Blocked(ending))) => {
             tracing::warn!(%ending, "action not run: a type of file a key may not open");
             hands.tell(action, Tell::NotOpened { missing: false });
             ActionOutcome::Blocked
         }
-        Err(OpenError::Failed(e)) => {
-            tracing::warn!(kind = action.job.kind(), "action not run: {e}");
-            hands.tell(action, Tell::NotOpened { missing: false });
-            ActionOutcome::Failed
+        Err(Trouble::Open(OpenError::Failed(e)) | Trouble::Failed(e)) => failed(&e),
+        Err(Trouble::Held) => ActionOutcome::TooSoon,
+        Err(Trouble::NotTyped(why)) => {
+            hands.tell(action, Tell::NotTyped(why));
+            match why {
+                WhyNot::Game => ActionOutcome::Game,
+                WhyNot::Admin => ActionOutcome::Admin,
+                WhyNot::NoField => ActionOutcome::NoField,
+            }
         }
     }
 }
@@ -199,7 +302,7 @@ mod tests {
         away: Cell<bool>,
         /// How long opening takes.
         takes: Cell<Duration>,
-        answer: RefCell<Result<(), OpenError>>,
+        answer: RefCell<Result<(), Trouble>>,
         rules: Mutex<Rules>,
         /// What happened, in order.
         log: RefCell<Vec<String>>,
@@ -249,7 +352,7 @@ mod tests {
         fn wait_for_modifiers(&self) {
             self.log.borrow_mut().push("modifiers up".into());
         }
-        fn perform(&self, job: &ActionJob) -> Result<(), OpenError> {
+        fn perform(&self, job: &ActionJob) -> Result<(), Trouble> {
             assert!(self.rules.try_lock().is_ok(), "nothing waits for what opens");
             self.log.borrow_mut().push(job.kind().into());
             self.wait(self.takes.get());
@@ -261,7 +364,21 @@ mod tests {
     }
 
     fn timer(on: bool) -> Action {
-        Action { slot: 0, name: "Timer".into(), on, way: Way::Code, job: ActionJob::Focus }
+        Action {
+            slot: 0,
+            name: "Timer".into(),
+            on,
+            way: Way::Code,
+            tried: false,
+            keys: Vec::new(),
+            job: ActionJob::Focus,
+            sealed: None,
+        }
+    }
+
+    /// One that opens a window.
+    fn site() -> Action {
+        Action { job: ActionJob::Web { url: "https://a.b".into() }, ..timer(true) }
     }
 
     #[test]
@@ -355,18 +472,135 @@ mod tests {
         assert_eq!(hands.press(0, &a), ActionOutcome::Ran);
     }
 
+    /// Keys that are pressed at the same moments, every `every`, for
+    /// `lasting`, the way the app takes them: in turn, none while something
+    /// opens, and lost when 32 wait. How often something ran.
+    fn storm(hands: &Fake, a: &Action, keys: &[u8], every: Duration, lasting: Duration) -> usize {
+        let start = hands.now();
+        let (mut next, mut ran, mut queue) = (0u32, 0, VecDeque::new());
+        loop {
+            while start + every * next <= hands.now() {
+                for &key in keys {
+                    if queue.len() < 32 {
+                        queue.push_back((key, start + every * next));
+                    }
+                }
+                next += 1;
+            }
+            match queue.pop_front() {
+                Some((key, at)) => ran += usize::from(hands.press_of(key, a, at) == ActionOutcome::Ran),
+                None if hands.now() - start > lasting => return ran,
+                None => hands.wait(start + every * next - hands.now()),
+            }
+        }
+    }
+
+    /// However slowly it repeats: never six windows without a pause, nor
+    /// eleven turns of the focus timer.
+    #[test]
+    fn a_slow_stuck_key_rests_too() {
+        for (action, runs) in [(site(), 5), (timer(true), 10)] {
+            for every in [700, 1_100, 2_000, 4_900, 9_900] {
+                let hands = Fake::new();
+                assert_eq!(storm(&hands, &action, &[0], ms(every), ms(600_000)), runs, "every {every} ms");
+                let told = hands.took().iter().filter(|l| *l == "Resting").count();
+                assert_eq!(told, 1, "every {every} ms");
+                hands.wait(QUIET);
+                assert_eq!(hands.press(0, &action), ActionOutcome::Ran);
+            }
+        }
+    }
+
+    /// What opens takes longer than the quiet that is asked for (a question
+    /// of Windows, a drive that wakes up): the presses lost meanwhile are no
+    /// quiet, those of the other keys neither.
+    #[test]
+    fn slow_openings_are_no_quiet() {
+        let cases: [(&[u8], u64); 5] =
+            [(&[0], 100), (&[0], 700), (&[0, 1], 100), (&[0, 1], 4_000), (&[0, 1, 2, 3, 4, 5, 6], 100)];
+        for (keys, every) in cases {
+            let hands = Fake::new();
+            hands.takes.set(ms(12_000));
+            let ran = storm(&hands, &site(), keys, ms(every), ms(1_800_000));
+            assert!((1..=RUNS * keys.len()).contains(&ran), "{keys:?} every {every} ms: {ran}");
+        }
+    }
+
+    /// Five uses in a row are a person's, ten where no window opens; the
+    /// next one rests, and is told why.
+    #[test]
+    fn a_person_may_use_it_several_times_in_a_row() {
+        let text = Action { job: ActionJob::Text { text: "Dear".into() }, ..timer(true) };
+        for (a, runs) in [(site(), 5), (timer(true), 10), (text, 10)] {
+            several_in_a_row(&a, runs);
+        }
+    }
+
+    fn several_in_a_row(a: &Action, runs: usize) {
+        let hands = Fake::new();
+        for _ in 0..runs {
+            assert_eq!(hands.press(0, a), ActionOutcome::Ran);
+            hands.wait(ms(1_500));
+        }
+        assert!(!hands.took().contains(&"Resting".to_string()));
+        assert_eq!(hands.press(0, a), ActionOutcome::Resting);
+        assert_eq!(hands.took(), ["Resting"]);
+        hands.wait(QUIET);
+        assert_eq!(hands.press(0, a), ActionOutcome::Ran);
+    }
+
+    /// As in the owner's log of 1 January 2027: Notepad took two and a half
+    /// seconds to open, and meanwhile the key was pressed on, twice each
+    /// time. That is impatience, no stuck key.
+    #[test]
+    fn pressing_on_while_it_opens_is_no_stuck_key() {
+        let (hands, a) = (Fake::new(), site());
+        hands.takes.set(ms(2_600));
+        let start = hands.now();
+        assert_eq!(hands.press(0, &a), ActionOutcome::Ran);
+        for at in [200, 1_400, 1_600] {
+            assert_eq!(hands.press_of(0, &a, start + ms(at)), ActionOutcome::TooSoon);
+        }
+        for at in [2_650, 2_940] {
+            hands.now.set(start + ms(at));
+            assert_eq!(hands.press(0, &a), ActionOutcome::TooSoon);
+        }
+        hands.now.set(start + ms(3_800));
+        assert_eq!(hands.press(0, &a), ActionOutcome::Ran, "once more, now that it is open");
+    }
+
+    /// Two keys used one right after the other, day by day: the hours
+    /// between count, though the second always comes just after a run.
+    #[test]
+    fn a_key_used_after_another_one_does_not_wear_out() {
+        let hands = Fake::new();
+        let a = timer(true);
+        for day in 0..30 {
+            assert_eq!(hands.press(0, &a), ActionOutcome::Ran, "day {day}");
+            hands.wait(ms(3_000));
+            assert_eq!(hands.press(1, &a), ActionOutcome::Ran, "day {day}");
+            hands.wait(ms(86_400_000));
+        }
+    }
+
     #[test]
     fn what_went_wrong_is_told() {
         let hands = Fake::new();
+        let opened = |missing| Some(Tell::NotOpened { missing });
         for (answer, outcome, told) in [
-            (OpenError::Missing, ActionOutcome::Missing, Some(true)),
-            (OpenError::Blocked(".bat".into()), ActionOutcome::Blocked, Some(false)),
-            (OpenError::Failed("x".into()), ActionOutcome::Failed, Some(false)),
-            (OpenError::Declined, ActionOutcome::Declined, None),
+            (OpenError::Missing.into(), ActionOutcome::Missing, opened(true)),
+            (OpenError::Blocked(".bat".into()).into(), ActionOutcome::Blocked, opened(false)),
+            (OpenError::Failed("x".into()).into(), ActionOutcome::Failed, opened(false)),
+            (OpenError::Declined.into(), ActionOutcome::Declined, None),
+            (Trouble::Held, ActionOutcome::TooSoon, None),
+            (Trouble::NotTyped(WhyNot::Game), ActionOutcome::Game, Some(Tell::NotTyped(WhyNot::Game))),
+            (Trouble::NotTyped(WhyNot::Admin), ActionOutcome::Admin, Some(Tell::NotTyped(WhyNot::Admin))),
+            (Trouble::NotTyped(WhyNot::NoField), ActionOutcome::NoField, Some(Tell::NotTyped(WhyNot::NoField))),
+            (Trouble::Failed("x".into()), ActionOutcome::Failed, opened(false)),
         ] {
             *hands.answer.borrow_mut() = Err(answer);
             assert_eq!(run(&timer(true), &hands), outcome);
-            let want = told.map(|missing| format!("{:?}", Tell::NotOpened { missing }));
+            let want = told.map(|t| format!("{t:?}"));
             assert_eq!(hands.took().get(2), want.as_ref());
         }
     }
