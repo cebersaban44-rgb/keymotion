@@ -2465,6 +2465,7 @@ export const zhCN: Partial<Messages> = {
   "err.spark.notKept": "没有保存任何内容：Keymotion 会先把键盘的部分设置存到这台电脑上，但这一步没有成功。请检查磁盘是否已满。",
   "err.spark.oneWay": "在这把键盘上，无论由哪个按键触发，同一个宏的播放方式都相同。请为这些按键选择相同的方式，然后重新保存。",
   "err.spark.held": "有一个宏按下某个按键后没有松开，在这把键盘上它会一直保持按下状态。请加上松开的步骤，然后重新保存。",
+  "err.spark.painted": "部分按键的颜色是在另一个程序里设置的，Keymotion 无法把这些颜色恢复回来。请先在那个程序里清除按键颜色，然后重新保存。",
   "err.aa.color": "Keymotion 不知道这个灯光的颜色。请选择颜色，然后重试。",
   "err.aa.cancelled": "你在发送了 {total} 个部分中的 {done} 个之后停止了上传，所以在你重新上传之前，GIF 页可能显示不完整。Keymotion 会等几秒钟再向键盘发送其他内容。",
   "err.aa.cancelledBefore": "你在上传开始前停止了它。键盘上没有任何变化。",

@@ -97,11 +97,18 @@ fn the_guide_goes_through_its_steps_and_the_pages_open() {
     assert_eq!(asked(&sim), sent);
     assert_eq!(step(&mut a, GuideAction::Ask).state, GuideState::Done);
     assert_eq!(step(&mut a, GuideAction::AfterReplug).light.unwrap(), old);
-    for action in [GuideAction::KeyChange, GuideAction::KeyBack, GuideAction::MacroPut, GuideAction::MacroBack] {
+    for action in [
+        GuideAction::KeyChange,
+        GuideAction::KeyBack,
+        GuideAction::MacroPut,
+        GuideAction::MacroBack,
+        GuideAction::PaintEsc,
+        GuideAction::PaintBack,
+    ] {
         let name = action.name();
         assert_eq!(step(&mut a, action).state, GuideState::Done, "{name}");
     }
-    for action in [GuideAction::PaintEsc, GuideAction::LiveShow, GuideAction::LightSteady] {
+    for action in [GuideAction::LiveShow, GuideAction::LightSteady] {
         let sent = writes(&sim);
         show_step(&mut a, action.step());
         let key = a.trial_key().unwrap();
@@ -114,7 +121,7 @@ fn the_guide_goes_through_its_steps_and_the_pages_open() {
     assert_eq!(stop(&mut a).state, GuideState::Done);
     assert_eq!(held(&sim), before);
 
-    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Keymap]);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Keymap, UnlockStep::PerKey]);
     let open = |a: &Actor| info(a).trial.unwrap().open;
     look(&mut a);
     assert!(!open(&a).contains(&UnlockStep::Restore));
@@ -141,7 +148,7 @@ fn a_guide_that_is_gone_leaves_nothing_behind() {
         let dir = TempDir::new("guided-spark-gone");
         let (mut a, sim) = backed_up(&dir);
         let before = held(&sim);
-        for action in [GuideAction::LightOther, GuideAction::KeyChange, GuideAction::MacroPut] {
+        for action in [GuideAction::LightOther, GuideAction::PaintEsc, GuideAction::KeyChange, GuideAction::MacroPut] {
             assert_eq!(step(&mut a, action).state, GuideState::Done);
         }
         assert_ne!(held(&sim), before);

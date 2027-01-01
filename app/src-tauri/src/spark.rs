@@ -22,9 +22,9 @@ use crate::driver::Error;
 use crate::dto::{AaReadBack, AaStatus, ReadOnlyReason};
 use crate::keyboard_backups::{self as backups, now_ms, Target};
 use kb_core::aa::UsbIdentity;
-use kb_core::spark::{check, Proof, Read, Restored, Spark, SparkError, SparkSnapshot};
+use kb_core::spark::{check, paint, Proof, Read, Restored, Spark, SparkError, SparkSnapshot};
 use kb_protocol::sonix::Rgb;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Instant;
 
 /// The last full read.
@@ -335,7 +335,20 @@ impl SparkDriver {
                 "the keyboard's settings could not be backed up first, so nothing was restored: {e}"
             ))
         })?;
-        let result = self.save(|kb, _| kb.restore(backup));
+        // Keys Keymotion painted since lose their colours again. Painted keys
+        // of a backup don't go back (`kb_core::spark::restore`).
+        let (mine, painted) = (self.painted_here(), paint::painted(&before.snapshot));
+        let unpaint = !painted.is_empty() && painted.is_subset(&mine) && paint::painted(backup).is_empty();
+        let result = self.save(|kb, _| {
+            let back = kb.restore(backup)?;
+            if unpaint {
+                kb.paint(backup, &mine, &BTreeMap::new())?;
+            }
+            Ok(back)
+        });
+        if unpaint && result.is_ok() {
+            self.note_painted(before.snapshot.profile, &BTreeSet::new())?;
+        }
         match &result {
             Ok(_) => self.read_back.restore = Some(now_ms()),
             // Refused before anything was written: the state before is the
@@ -503,13 +516,14 @@ mod kept {
     use kb_core::aa::UsbIdentity;
     use kb_core::spark::Proof;
     use serde::{Deserialize, Serialize};
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::io;
     use std::path::Path;
 
     const LOCKS: &str = "spark-locked.json";
     const PROOFS: &str = "spark-unproven.json";
     const GUIDE: &str = "spark-guide.json";
+    const PAINTED: &str = "spark-painted.json";
     const VERSION: u32 = 1;
 
     #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -530,6 +544,29 @@ mod kept {
     struct Proofs {
         #[serde(default)]
         keyboards: BTreeMap<String, Proof>,
+    }
+
+    /// The cells Keymotion painted, by keyboard and profile.
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    struct Paintings {
+        #[serde(default)]
+        profiles: BTreeMap<String, BTreeSet<u8>>,
+    }
+
+    /// The cells of `profile` that Keymotion painted itself.
+    pub fn painted_by_us(dir: &Path, usb: UsbIdentity, board: u32, profile: u8) -> BTreeSet<u8> {
+        let all: Option<Paintings> = crate::settings::load(dir, PAINTED, VERSION);
+        all.and_then(|mut a| a.profiles.remove(&format!("{}-p{profile}", key(usb, board)))).unwrap_or_default()
+    }
+
+    pub fn put_painted(dir: &Path, usb: UsbIdentity, board: u32, profile: u8, cells: &BTreeSet<u8>) -> io::Result<()> {
+        let mut all: Paintings = crate::settings::load(dir, PAINTED, VERSION).unwrap_or_default();
+        let at = format!("{}-p{profile}", key(usb, board));
+        let before = if cells.is_empty() { all.profiles.remove(&at) } else { all.profiles.insert(at, cells.clone()) };
+        if before.unwrap_or_default() == *cells {
+            return Ok(());
+        }
+        crate::settings::save(dir, PAINTED, VERSION, all)
     }
 
     fn key(usb: UsbIdentity, board: u32) -> String {

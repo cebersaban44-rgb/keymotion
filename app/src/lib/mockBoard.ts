@@ -291,7 +291,7 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       noEffects: [],
       moreEffects: [],
       screen: null,
-      features: ["lighting", "keymap", "macros"],
+      features: ["lighting", "per-key-rgb", "keymap", "macros"],
       ownEffects: 20,
     },
   ]),

@@ -1636,3 +1636,97 @@ fn the_keyboards_own_drawing_is_its_models() {
     s.factory.clear();
     assert!(drawing::told(&s).is_none(), "an old protocol can't tell");
 }
+
+fn colours(list: &[(u8, [u8; 3])]) -> std::collections::BTreeMap<u8, [u8; 3]> {
+    list.iter().copied().collect()
+}
+
+fn paints(sim: &Sim) -> Vec<u8> {
+    sim.state().requests.iter().filter(|r| r[..3] == [5, 4, 0]).map(|r| r[3]).collect()
+}
+
+const NONE: std::collections::BTreeSet<u8> = std::collections::BTreeSet::new();
+
+#[test]
+fn keys_are_painted_and_lose_their_colour_again() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, _) = read(&sim);
+    assert!(paint::painted(&s).is_empty());
+    // A cell without a key is left out.
+    let wanted = colours(&[(Q, [1, 2, 3]), (A, [0, 0, 0]), (20, [9, 9, 9])]);
+    let mine = kb.proving(&s, kept, |kb| kb.paint(&s, &NONE, &wanted)).unwrap();
+    assert_eq!(mine.iter().copied().collect::<Vec<_>>(), [Q, A]);
+    assert_eq!(paints(&sim), [0, 1, 2, 3, 4, 5, 6, 7, 8], "each part once, as the maker's page sends them");
+    let now = kb.read_all().unwrap();
+    assert_eq!(paint::painted(&now), mine);
+    let area = &now.areas[0];
+    assert_eq!((area.painted[0].rgb, &area.effect, &now.keys), ([1, 2, 3], &s.areas[0].effect, &s.keys));
+
+    // Another picture, the cable having been out.
+    let mut kb = opened(&sim);
+    let mine = kb.paint(&s, &mine, &colours(&[(W, [7, 7, 7])])).unwrap();
+    assert_eq!(paint::painted(&kb.read_all().unwrap()), [W].into());
+    assert!(kb.paint(&s, &mine, &colours(&[])).unwrap().is_empty());
+    assert_eq!(kb.read_all().unwrap(), s);
+    // None painted and none wanted.
+    let sent = paints(&sim).len();
+    assert!(kb.paint(&s, &NONE, &colours(&[])).unwrap().is_empty());
+    assert_eq!(paints(&sim).len(), sent);
+}
+
+#[test]
+fn what_somebody_else_painted_stays() {
+    let sim = Sim::ak980_max();
+    sim.state().profile_mut().areas[0].painted[usize::from(W)] = Some([5, 5, 5]);
+    let (mut kb, s, _) = read(&sim);
+    for (mine, wanted) in [(NONE, colours(&[(Q, [1, 1, 1])])), ([Q].into(), colours(&[]))] {
+        let r = kb.paint(&s, &mine, &wanted);
+        assert!(matches!(r, Err(SparkError::PaintedByOthers(c)) if c == [W]));
+    }
+    assert!(paints(&sim).is_empty());
+}
+
+/// A space bar with lamps of its own beside it: AJAZZ's page paints two on
+/// each side.
+#[test]
+fn the_space_bar_is_painted_whole() {
+    for (lamps, count) in [(0, 1), (1, 5), (2, 5)] {
+        let sim = Sim::ak980_max();
+        sim.state().space_lamps = lamps;
+        let (mut kb, s, _) = read(&sim);
+        let space = snapshot::find_key(&s, Code(0x2C)).unwrap();
+        let free = (space - 2..=space + 2).filter(|c| *c == space || !s.keys_there().contains(c)).count();
+        let mine = kb.paint(&s, &NONE, &colours(&[(space, [1, 2, 3])])).unwrap();
+        assert!(mine.contains(&space) && mine.len() == if count == 1 { 1 } else { free }, "{lamps}: {mine:?}");
+        assert!(kb.paint(&s, &mine, &colours(&[])).unwrap().is_empty());
+        assert_eq!(kb.read_all().unwrap(), s);
+    }
+}
+
+#[test]
+fn a_part_that_is_not_painted_ends_it() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, _) = read(&sim);
+    sim.state().faults.lost_part = Some(2);
+    let r = kb.paint(&s, &NONE, &colours(&[(Q, [1, 2, 3]), (A, [1, 2, 3])]));
+    assert!(matches!(r, Err(SparkError::Readback("painted keys"))));
+    assert_eq!(paints(&sim), [0, 1, 2], "none after it");
+
+    // Never in another profile's colours but for the one on its way.
+    let mut landed = 0;
+    for after in (1..).step_by(2) {
+        let sim = Sim::ak980_max();
+        let (mut kb, s, _) = read(&sim);
+        let at = sim.state().requests.len() + after;
+        sim.state().faults.switched_silently = Some((at, 2));
+        let r = kb.paint(&s, &NONE, &colours(&[(Q, [1, 2, 3])]));
+        let state = sim.state();
+        if state.requests.len() < at {
+            r.unwrap();
+            break;
+        }
+        assert!(r.is_err(), "before request {after}");
+        landed += state.requests[at - 1..].iter().filter(|r| r[..2] == [5, 4]).count();
+    }
+    assert!(landed <= 9);
+}
