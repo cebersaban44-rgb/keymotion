@@ -193,7 +193,7 @@ export const KIND_GUIDE = Object.keys(BUTTONS).flatMap((kind) => [
       await toTheEnd(h, kind, k, g);
       const sent = (await k.sent()).filter((a) => a !== "stop");
       const expected = Object.entries(BUTTONS[kind]).flatMap(([step, buttons]) => {
-        if (step === "light") return kind === "max" ? [] : ["ask", "old-light"];
+        if (step === "light") return { max: [], v108: ["old-light"], old: ["ask", "old-light"] }[kind];
         if (step === "cable") return kind === "v2" ? ["ask", "after-replug"] : ["ask"];
         return buttons.flatMap((b) => b.split(" "));
       });
