@@ -65,6 +65,8 @@ export interface KeyActionView {
   on: boolean;
   tried: boolean;
   missing: boolean;
+  /** Another program has its shortcut. */
+  refused: boolean;
   shortcut: boolean;
   /** Set in a later version of the app. */
   newer: boolean;
@@ -93,7 +95,7 @@ export function viewOf(
   chosen: NewActions,
   at?: KeyAt,
 ): KeyActionView | null {
-  const none = { slot: null, job: null, name: "", on: true, tried: false, missing: false, shortcut: false, newer: false };
+  const none = { slot: null, job: null, name: "", on: true, tried: false, missing: false, refused: false, shortcut: false, newer: false };
   if (a?.kind === "media" && a.usage >= FRESH) {
     const c = chosen[a.usage];
     return c ? { ...none, ...c, shortcut: !!c.shortcut } : null;
@@ -111,6 +113,7 @@ export function viewOf(
       on: own.on,
       tried: own.tried && !edit,
       missing: own.missing && !edit,
+      refused: own.refused,
       shortcut: own.shortcut,
     };
   }

@@ -30,9 +30,10 @@ use crate::pomodoro::{PomodoroAction, PomodoroHandle};
 use crate::profiles::ProfileStore;
 use crate::settings::Keymaps;
 use book::{Action, ActionJob, ActionsBackup, Book, Busy, KeyPlace, Merged, Way, WAY};
+use kb_devices::ConnectionKind;
 use kb_features::FeatureId;
 use kb_winsys::action_keys::{
-    code_of, shortcut_free, shortcut_of, Listener, Press, Wanted, CODE_SLOTS, SHORTCUT_MODS, SLOTS,
+    code_of, shortcut_free, shortcut_of, Ids, Listener, Press, Wanted, CODE_SLOTS, SHORTCUT_MODS, SLOTS,
 };
 use kb_winsys::launch::{self, OpenError};
 use rules::{ActionOutcome, Hands, Rules, Tell};
@@ -74,6 +75,9 @@ pub struct ActionInfo {
     /// Its file or folder is not there. Looked at only for one that is on
     /// and on this computer's own drives.
     pub missing: bool,
+    /// Another program has its shortcut: Windows does not tell the app about
+    /// the key ([`ActionsHandle::listen_again`]).
+    pub refused: bool,
 }
 
 /// An action of a later version of the app: kept, never run.
@@ -198,9 +202,23 @@ fn places(k: &Keymaps) -> Vec<(u8, KeyPlace)> {
         .collect()
 }
 
-/// A key this computer gave `action` has it still, by the keymap records.
-fn on_its_key(k: &Keymaps, action: &Action) -> bool {
-    action.keys.iter().any(|at| {
+/// A keyboard with the ids `from` may be the one whose record is `keyboard`.
+/// Not when they are the cable's of another one; a receiver and Bluetooth
+/// have ids many share, and some are not on the app's list.
+fn may_be(keyboard: &str, from: Ids) -> bool {
+    let Ok(all) = kb_devices::catalogue() else { return true };
+    let id = kb_devices::model_of_record(keyboard);
+    let has = |m: &kb_devices::Model| m.modes.iter().any(|mode| (mode.vid, mode.pid) == from);
+    let cable = |m: &kb_devices::Model| m.modes.iter().any(|x| x.kind == ConnectionKind::Usb && (x.vid, x.pid) == from);
+    // A keyboard known by its family alone has its ids in its name.
+    let named = || keyboard.contains(&format!("{:04x}-{:04x}", from.0, from.1));
+    all.iter().find(|m| m.id == id).map_or_else(named, has) || !all.iter().any(cable)
+}
+
+/// A key this computer gave `action` has it still, by the keymap records,
+/// and the keyboard the press came from (when Windows says) may be its.
+fn on_its_key(k: &Keymaps, action: &Action, from: Option<Ids>) -> bool {
+    action.keys.iter().filter(|at| from.is_none_or(|ids| may_be(&at.keyboard, ids))).any(|at| {
         let layer = k.models.get(&at.keyboard).map(|m| if at.fn_layer { &m.fn_layer } else { &m.base });
         layer.and_then(|l| l.entries.get(&at.led.to_string())).and_then(|e| book::slot_in(e)) == Some(action.slot)
     })
@@ -252,7 +270,7 @@ impl ActionsHandle {
         let started = std::thread::Builder::new().name("actions".into()).spawn(move || {
             for press in rx {
                 if press.down {
-                    runner.pressed(press.slot, press.at);
+                    runner.pressed(press.slot, press.at, press.from);
                 }
             }
         });
@@ -309,10 +327,10 @@ impl ActionsHandle {
     /// A key with an action code went down at `at`. A code this computer
     /// did not put on a key that has it still was put there by another one:
     /// it stands for something there, not here.
-    pub fn pressed(&self, slot: u8, at: Instant) -> Option<ActionOutcome> {
+    pub fn pressed(&self, slot: u8, at: Instant, from: Option<Ids>) -> Option<ActionOutcome> {
         (slot < SLOTS).then_some(())?;
         let action = self.inner.lock().ok()?.book.get(slot).cloned();
-        let action = action.filter(|a| self.with_keymaps(|k| on_its_key(k, a)).unwrap_or_default());
+        let action = action.filter(|a| self.with_keymaps(|k| on_its_key(k, a, from)).unwrap_or_default());
         let outcome = rules::press(&self.rules, slot, at, action.as_ref(), self);
         tracing::info!(kind = action.as_ref().map_or("none", |a| a.job.kind()), ?outcome, "action key");
         let _ = self.app.emit(EVENT_PRESSED, ActionPressed { slot, outcome });
@@ -334,11 +352,24 @@ impl ActionsHandle {
     /// Everything the UI shows. Looks at the disk for files that are gone:
     /// not on the UI thread.
     pub fn state(&self) -> Result<ActionsState, String> {
-        let (book, listening) = {
+        let (book, listening, refused) = {
             let inner = self.inner.lock().map_err(|_| "actions unavailable")?;
-            (inner.book.clone(), inner.listening)
+            let refused = inner.listener.as_ref().map(|l| l.refused.clone()).unwrap_or_default();
+            (inner.book.clone(), inner.listening, refused)
         };
-        Ok(state_of(&book, listening))
+        Ok(state_of(&book, listening, &refused))
+    }
+
+    /// Ask Windows once more for what it did not give: the presses, or a
+    /// shortcut another program had.
+    pub fn listen_again(&self) -> Result<(), String> {
+        {
+            let mut inner = self.inner.lock().map_err(|_| "actions unavailable")?;
+            inner.listener = None;
+            self.listen(&mut inner);
+        }
+        let _ = self.app.emit(EVENT_ACTIONS, self.state()?);
+        Ok(())
     }
 
     /// Change the book, keep it, and tell the UI. Nothing changes when it
@@ -443,7 +474,7 @@ impl ActionsHandle {
         let profiles = self.in_profiles();
         let here = |slot: &u8| {
             let action = self.inner.lock().ok().and_then(|i| i.book.get(*slot).cloned());
-            action.is_some_and(|a| self.with_keymaps(|k| on_its_key(k, &a)).unwrap_or(true))
+            action.is_some_and(|a| self.with_keymaps(|k| on_its_key(k, &a, None)).unwrap_or(true))
         };
         let gone: Vec<u8> = slots.iter().copied().filter(|s| !profiles.contains(s) && !here(s)).collect();
         self.change(|b| {
@@ -497,7 +528,7 @@ impl ActionsHandle {
     }
 }
 
-fn state_of(book: &Book, listening: ActionsListening) -> ActionsState {
+fn state_of(book: &Book, listening: ActionsListening, refused: &[u8]) -> ActionsState {
     let actions: Vec<ActionInfo> = book
         .actions()
         .map(|a| ActionInfo {
@@ -509,6 +540,7 @@ fn state_of(book: &Book, listening: ActionsListening) -> ActionsState {
             tried: a.tried,
             keys: a.keys.clone(),
             missing: a.on && gone(&a.job),
+            refused: a.on && refused.contains(&a.slot),
             job: a.job.clone(),
         })
         .collect();
@@ -536,7 +568,7 @@ impl Hands for ActionsHandle {
     }
 
     fn away(&self) -> bool {
-        kb_winsys::nobody_there()
+        !kb_winsys::session::somebody_there()
     }
 
     fn wait_for_modifiers(&self) {
@@ -654,12 +686,36 @@ mod tests {
             keys,
             job: ActionJob::Focus,
         };
-        let here = |keys: Vec<KeyPlace>| on_its_key(&keymaps(), &action(keys));
+        let here = |keys: Vec<KeyPlace>| on_its_key(&keymaps(), &action(keys), None);
         assert!(here(vec![at("ajazz-ak980-pro", false, "kp-plus")]));
         assert!(!here(vec![]), "the record alone says nothing");
         assert!(!here(vec![at("ajazz-ak980-pro", false, "a")]), "its key has something else now");
         assert!(!here(vec![at("ajazz-ak980-pro", true, "kp-plus")]));
         assert!(!here(vec![at("ajazz-ak980-pro.aa", false, "kp-plus")]), "another keyboard");
+        let plus = action(vec![at("ajazz-ak980-pro", false, "kp-plus")]);
+        assert!(on_its_key(&keymaps(), &plus, Some((0x0C45, 0x8009))));
+        assert!(!on_its_key(&keymaps(), &plus, Some(another_cable())), "the code came from another keyboard");
+    }
+
+    /// The ids of a listed keyboard on its cable that the AK980 PRO has not.
+    fn another_cable() -> Ids {
+        let all = kb_devices::catalogue().unwrap();
+        let own = &all.iter().find(|m| m.id == "ajazz-ak980-pro").unwrap().modes;
+        let cables = all.iter().flat_map(|m| &m.modes).filter(|m| m.kind == ConnectionKind::Usb);
+        cables.map(|m| (m.vid, m.pid)).find(|ids| !own.iter().any(|m| (m.vid, m.pid) == *ids)).unwrap()
+    }
+
+    #[test]
+    fn a_press_is_matched_to_its_keyboard() {
+        // The cable, and the ids the receiver and Bluetooth came with.
+        for ids in [(0x0C45, 0x8009), (0x0C45, 0xFEFE), (0x05AC, 0x024F)] {
+            assert!(may_be("ajazz-ak980-pro", ids), "{ids:04x?}");
+        }
+        assert!(!may_be("ajazz-ak980-pro", another_cable()));
+        assert!(may_be("ajazz-ak980-pro", (0x0C45, 0x0001)), "ids nobody knows prove nothing");
+        // One the app knows by its family alone.
+        assert!(may_be("family-0c45-8009-some-keyboard", (0x0C45, 0x8009)));
+        assert!(!may_be("family-0c45-9999-some-keyboard", (0x0C45, 0x8009)));
     }
 
     /// An action key is an ordinary media key in the record: it is written,

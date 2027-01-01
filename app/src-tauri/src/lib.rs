@@ -1722,6 +1722,12 @@ async fn actions_tidy(actions: Actions<'_>, slots: Vec<u8>) -> Result<(), String
     with_actions(actions, move |a| a.tidy(&slots)).await
 }
 
+/// Ask Windows again for the presses it did not give.
+#[tauri::command]
+async fn actions_listen_again(actions: Actions<'_>) -> Result<(), String> {
+    with_actions(actions, |a| a.listen_again()).await
+}
+
 #[tauri::command]
 async fn actions_set_on(actions: Actions<'_>, slot: u8, on: bool) -> Result<(), String> {
     with_actions(actions, move |a| a.set_on(slot, on)).await
@@ -1770,7 +1776,8 @@ async fn sim_action_press(actions: Actions<'_>, slot: u8) -> Result<ActionOutcom
         return Err("only in the keyboard simulator".into());
     }
     let at = std::time::Instant::now();
-    with_actions(actions, move |a| a.pressed(slot, at).ok_or_else(|| actions::book::ERR_UNKNOWN.to_string())).await
+    with_actions(actions, move |a| a.pressed(slot, at, None).ok_or_else(|| actions::book::ERR_UNKNOWN.to_string()))
+        .await
 }
 
 /// The keyboard simulator only: the kinds of raw reports Windows gives this
@@ -2986,6 +2993,7 @@ pub fn run() {
             actions_folders,
             actions_choose,
             actions_set_on,
+            actions_listen_again,
             actions_apps,
             usage_status,
             usage_set_choice,

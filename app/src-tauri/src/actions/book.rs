@@ -51,6 +51,7 @@ const PATH_MAX: usize = 1_000;
 /// Errors the UI words itself.
 pub const ERR_UNKNOWN: &str = "no such action";
 pub const ERR_FULL: &str = "no room for another action";
+pub const ERR_NO_SHORTCUT: &str = "no shortcut left for another action";
 pub const ERR_NAME: &str = "action name";
 pub const ERR_WEB: &str = "action address";
 pub const ERR_PATH: &str = "action path";
@@ -440,7 +441,8 @@ impl Book {
             action.job = job;
             return Ok(slot);
         }
-        let slot = self.free_slot(way, busy).ok_or(ERR_FULL)?;
+        let full = if way == Way::Code { ERR_FULL } else { ERR_NO_SHORTCUT };
+        let slot = self.free_slot(way, busy).ok_or(full)?;
         self.add(Action { slot, name, on: true, way, tried: false, keys: Vec::new(), job });
         self.gave(slot);
         Ok(slot)
@@ -1012,7 +1014,7 @@ mod tests {
         for _ in 0..8 {
             book.put(None, "x", ActionJob::Focus, Way::Shortcut, &busy).unwrap();
         }
-        assert_eq!(book.put(None, "x", ActionJob::Focus, Way::Shortcut, &busy), Err(ERR_FULL.into()));
+        assert_eq!(book.put(None, "x", ActionJob::Focus, Way::Shortcut, &busy), Err(ERR_NO_SHORTCUT.into()));
         assert!(!book.is_full(Way::Code));
         assert_eq!(new(&mut book, "Code", ActionJob::Focus, &busy), Ok(0), "the codes go on from their own");
         // Changed, it keeps its way.

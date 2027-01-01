@@ -9,7 +9,7 @@ import type { ActionOutcome } from "../../bindings/ActionOutcome";
 import type { KeyboardInfo } from "../../bindings/KeyboardInfo";
 import type { KeymapLayer } from "../../bindings/KeymapLayer";
 import { inlineError, type InlineError } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, type MessageKey } from "../../lib/i18n";
 import { onActionPressed } from "../../lib/ipc";
 import { slotOf, useActions, viewOf } from "../../lib/keyActions";
 import { useKeymap } from "../../lib/keymap";
@@ -26,10 +26,21 @@ export interface AskedKey {
   led: number;
 }
 
-type Phase = "wait" | "ok" | "failed" | "wireless" | "miss";
+type Phase = "wait" | "came" | "ok" | "failed" | "wireless" | "miss";
 
 /** Outcomes that say the thing did not open. */
 const NOT_OPENED: readonly ActionOutcome[] = ["missing", "blocked", "declined", "failed"];
+
+/** The press came, and nothing was to happen: why. Every other way from
+ *  here would mend what is not broken. */
+const CAME = {
+  "too-soon": "act.came.soon",
+  resting: "act.came.resting",
+  away: "act.came.away",
+  off: "act.came.off",
+  unknown: "act.came.unknown",
+} as const satisfies Partial<Record<ActionOutcome, MessageKey>>;
+const why = (o: ActionOutcome): MessageKey | null => (o in CAME ? CAME[o as keyof typeof CAME] : null);
 
 export function PressStage({
   kb,
@@ -61,6 +72,7 @@ export function PressStage({
   const view = viewOf(action, state, {});
   const slot = slotOf(action);
   const [phase, setPhase] = useState<Phase>("wait");
+  const [came, setCame] = useState<MessageKey | null>(null);
   const [quiet, setQuiet] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<InlineError | null>(null);
@@ -73,6 +85,11 @@ export function PressStage({
       if (!live || p.slot !== slot) return;
       if (p.outcome === "ran") setPhase("ok");
       else if (NOT_OPENED.includes(p.outcome)) setPhase("failed");
+      else {
+        setCame(why(p.outcome));
+        // A second press right after the one that worked is no news.
+        setPhase((was) => (was === "ok" || was === "failed" ? was : "came"));
+      }
     });
     return () => {
       live = false;
@@ -160,6 +177,17 @@ export function PressStage({
         </button>
       </>
     );
+  } else if (phase === "came") {
+    title = t("act.came.title");
+    body = came && t(came);
+    buttons = (
+      <>
+        {next(t("act.miss.again"), () => setPhase("wait"))}
+        <button type="button" className="btn-subtle" onClick={onEnd}>
+          {t("act.try.later")}
+        </button>
+      </>
+    );
   } else if (phase === "ok") {
     title = t("act.try.ok.title");
     body = job.kind === "focus" ? t("act.try.ok.focus") : t("act.try.ok.opens", { name });
@@ -222,7 +250,7 @@ export function PressStage({
     <section
       ref={box}
       className="card km-stage"
-      data-tone={good ? "ok" : phase === "wait" ? "ask" : "warn"}
+      data-tone={good ? "ok" : phase === "wait" || phase === "came" ? "ask" : "warn"}
       data-action-stage={phase}
       aria-label={title}
     >
@@ -240,7 +268,7 @@ export function PressStage({
             <ActionIcon job={job} size={26} />
           </span>
         </span>
-        {phase !== "wait" && <span className="km-badge">{good ? <Check size={24} /> : <X size={22} />}</span>}
+        {phase !== "wait" && phase !== "came" && <span className="km-badge">{good ? <Check size={24} /> : <X size={22} />}</span>}
       </div>
       <div>
         {(count ?? (phase === "wait" && kb.connection === "usb" && !quiet)) && (

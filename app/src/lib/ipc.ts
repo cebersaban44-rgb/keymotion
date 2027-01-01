@@ -607,8 +607,14 @@ export async function onActionPressed(cb: (press: ActionPressed) => void): Promi
       cb({ slot, outcome: "ran" });
       mockSetActions(mockActions.actions.map((a) => (a.slot === slot ? { ...a, tried: true } : a)));
     };
+    // Any other outcome: `{ detail: { slot, outcome } }`.
+    const other = (e: Event) => cb((e as CustomEvent<ActionPressed>).detail);
     window.addEventListener("mock-action-press", on);
-    return () => window.removeEventListener("mock-action-press", on);
+    window.addEventListener("mock-action-outcome", other);
+    return () => {
+      window.removeEventListener("mock-action-press", on);
+      window.removeEventListener("mock-action-outcome", other);
+    };
   }
   return listen<ActionPressed>("action-pressed", (e) => cb(e.payload));
 }
@@ -629,7 +635,7 @@ export async function saveAction(
     const key: KeyActionInfo =
       at < 32 ? { kind: "media", usage: 0x1d0 + at } : { kind: "key", modifiers: 7, code: 0x3a + at - 32 };
     const own = mockActions.actions.find((a) => a.slot === at);
-    const next = { slot: at, key, shortcut: at >= 32, name, on: own?.on ?? true, tried: false, keys: own?.keys ?? [], job, missing: false };
+    const next = { slot: at, key, shortcut: at >= 32, name, on: own?.on ?? true, tried: false, keys: own?.keys ?? [], job, missing: false, refused: false };
     mockSetActions([...mockActions.actions.filter((a) => a.slot !== at), next].sort((a, b) => a.slot - b.slot));
     return at;
   }
@@ -651,6 +657,16 @@ export async function tidyActions(slots: number[]): Promise<void> {
     return;
   }
   await invoke("actions_tidy", { slots });
+}
+
+/** Ask Windows once more for the presses or the shortcut it did not give. */
+export async function listenAgain(): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) {
+    mockActions = { ...mockActions, listening: "on" };
+    mockSetActions(mockActions.actions.map((a) => ({ ...a, refused: false })));
+    return;
+  }
+  await invoke("actions_listen_again");
 }
 
 /** The programs of the Start menu, by name. */
