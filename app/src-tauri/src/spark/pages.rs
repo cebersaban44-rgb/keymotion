@@ -235,7 +235,7 @@ impl SparkDriver {
         self.writable()?;
         let Some(s) = self.snapshot() else { return Err(refused("the keyboard is not read")) };
         let lit = if s.double_lamps { 3 } else { 1 };
-        let mut wanted: BTreeMap<u8, Rgb> = s.keys_there().into_iter().map(|cell| (cell, [0; 3])).collect();
+        let mut wanted: BTreeMap<u8, Rgb> = s.real_keys().into_iter().map(|cell| (cell, [0; 3])).collect();
         for (cell, rgb) in colors {
             if let Some(c) = wanted.get_mut(&cell) {
                 *c = rgb;

@@ -526,7 +526,7 @@ mod saves {
     fn keys_get_colours_of_their_own_and_lose_them_with_the_next_effect() {
         let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-painted"));
         let mut d = driver(&sim, Some(&dir.0));
-        let keys = d.snapshot().unwrap().keys_there();
+        let keys = d.snapshot().unwrap().real_keys();
         d.apply_per_key(vec![(Q, [1, 2, 3]), (20, [9, 9, 9])], 2).unwrap();
         let painted = |sim: &Sim| sim.state().profile().areas[0].painted.clone();
         let now = painted(&sim);
