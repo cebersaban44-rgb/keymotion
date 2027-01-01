@@ -34,6 +34,7 @@ const BUTTONS = {
     cable: [],
     keymap: ["key-change", "key-back"],
     macros: ["macro-put", "macro-back"],
+    perKey: ["paint-esc", "paint-back"],
   },
   old: { light: [], effect: ["light-steady", "light-dimmer", "light-back"], cable: [] },
 };
@@ -43,7 +44,7 @@ const KEYS = { max: "ajazz-ak820-max@0.37", v108: "ajazz-ak108-v2@0.29", v2: "aj
 const MANNER = { max: "colors", v108: "colors", v2: "reads", old: "oneColor" };
 /** What its owner is told before a button of the step is pressed. */
 const LOST = { max: ["perKey", "keymap"], v108: ["light", "perKey", "keymap"], v2: [], old: ["light"] };
-const QUESTIONS = { max: ["painted", "keys", "broken"], v108: ["painted", "keys", "broken"], v2: ["keys", "broken"], old: ["broken"] };
+const QUESTIONS = { max: ["painted", "keys", "broken"], v108: ["painted", "keys", "broken"], v2: ["painted", "keys", "broken"], old: ["broken"] };
 
 /** What a scenario does with the guide, by what its owner sees. `quiet`:
  *  nobody changes the light with the keyboard's own keys. */

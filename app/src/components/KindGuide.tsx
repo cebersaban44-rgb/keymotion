@@ -640,7 +640,8 @@ function labelsOf(way: KindWay, p: KindProgress): MessageKey[] {
     case "live":
       return ["kg.live.button"];
     case "perKey":
-      return ["kg.paint.button", "kg.paint.back"];
+      // SparkLink: a painted key shows over the effect, so the others stay lit.
+      return ["kg.paint.button", p.manner === "reads" ? "kg.paint.back.reads" : "kg.paint.back"];
     case "keymap":
       return ["kg.key.button", "kg.key.back"];
     case "macros":
@@ -687,13 +688,13 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
           : turns.brighter || turns.yellow
             ? "kg.effect.ask.changed"
             : "kg.effect.ask"
-      : ({ live: "kg.live.ask", perKey: "kg.paint.ask", keymap: "kg.key.ask", macros: "kg.macro.ask" } as const)[way];
+      : ({ live: "kg.live.ask", perKey: reads ? "kg.paint.ask.reads" : "kg.paint.ask", keymap: "kg.key.ask", macros: "kg.macro.ask" } as const)[way];
   const body: MessageKey =
     way === "effect"
       ? reads
         ? "kg.effect.body.reads"
         : "kg.effect.body"
-      : ({ live: "kg.live.body", perKey: "kg.paint.body", keymap: "kg.key.body", macros: "kg.macro.body" } as const)[way];
+      : ({ live: "kg.live.body", perKey: reads ? "kg.paint.body.reads" : "kg.paint.body", keymap: "kg.key.body", macros: "kg.macro.body" } as const)[way];
   return (
     <>
       <p className={BODY}>{t(body)}</p>
@@ -825,7 +826,9 @@ function Result({ p, way, ready, result, question }: { p: KindProgress; way: Kin
       </button>
     );
   }
-  const undo: MessageKey | null = !undoOf(way, p.manner) ? null : way === "macros" ? "kg.macro.back" : way === "keymap" ? "kg.failed.keyButton" : "kg.paint.back";
+  // Painted on a keyboard that reads: one key, like the key step.
+  const esc = way === "perKey" && p.manner === "reads";
+  const undo: MessageKey | null = !undoOf(way, p.manner) ? null : way === "macros" ? "kg.macro.back" : way === "keymap" ? "kg.failed.keyButton" : esc ? "kg.paint.back.reads" : "kg.paint.back";
   return (
     <>
       <Ask id="kind-result">{t(question)}</Ask>
@@ -849,7 +852,7 @@ function Result({ p, way, ready, result, question }: { p: KindProgress; way: Kin
       </div>
       {result === "failed" && (
         <div className="mt-3 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" data-kind-failed>
-          <p>{t(way === "macros" ? "kg.failed.macro" : way === "keymap" ? "kg.failed.key" : "kg.failed.light")}</p>
+          <p>{t(way === "macros" ? "kg.failed.macro" : way === "keymap" || esc ? "kg.failed.key" : "kg.failed.light")}</p>
           {undo && !(p.manner === "reads" && way === "perKey" && !ready) && (
             <button type="button" className="btn-secondary btn-sm self-start" disabled={busy !== null} onClick={() => void undoKind(way).then(setSent)} data-kind-undo>
               {t(undo)}
