@@ -52,6 +52,7 @@ import { clockTime, intlTag, useT, type MessageKey, type Translate } from "../li
 import { colorNameKey } from "../lib/keyColor";
 import { hasFRow } from "../lib/keyRows";
 import { useActiveKeyboard, useApp } from "../lib/store";
+import { BriefLightsNote } from "../components/BriefLightsNote";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
 import { CoveredNote } from "../components/nowkeys/PageNotes";
 
@@ -198,11 +199,14 @@ export function Agents() {
         </Rows>
       )}
 
-      <Rows title={t("ag.signals")} data="signals">
-        {SIGNALS.map((id) => (
-          <SignalRow key={id} id={id} look={s.signals[id]} onChange={(look) => set({ signals: { ...s.signals, [id]: look } })} onError={setError} />
-        ))}
-      </Rows>
+      <div className="flex flex-col gap-2">
+        <Rows title={t("ag.signals")} data="signals">
+          {SIGNALS.map((id) => (
+            <SignalRow key={id} id={id} look={s.signals[id]} onChange={(look) => set({ signals: { ...s.signals, [id]: look } })} onError={setError} />
+          ))}
+        </Rows>
+        <BriefLightsNote />
+      </div>
 
       <Rows title={t("ag.more")} data="more">
         <PermissionRow icon={Monitor} title={t("ag.screen")} desc={t("ag.screen.desc")} on={s.screen} set={(screen) => set({ screen })}>

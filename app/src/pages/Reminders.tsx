@@ -63,8 +63,10 @@ import {
   type TemplateId,
 } from "../lib/reminders";
 import type { Prepared } from "../lib/screenImport";
-import { useApp } from "../lib/store";
+import { useActiveKeyboard, useApp } from "../lib/store";
 import { CardSample, FramePlayer, Hint } from "./screen/common";
+import { BriefLightsNote } from "../components/BriefLightsNote";
+import { briefLights } from "../lib/differences";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
 import { CoveredNote } from "../components/nowkeys/PageNotes";
 
@@ -248,7 +250,7 @@ export function when(ms: number, t: (k: MessageKey) => string, locale: string) {
   return today ? hhmm(ms) : `${dayWord(ms, t, locale).toLocaleLowerCase(locale)} ${hhmm(ms)}`;
 }
 
-function SettingRow({ title, body, children }: { title: string; body: string; children: ReactNode }) {
+function SettingRow({ title, body, children }: { title: string; body: ReactNode; children: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-3 rounded-lg border border-line px-4 py-3">
       <span className="flex min-w-0 max-w-[70ch] flex-1 flex-col">
@@ -818,6 +820,7 @@ function WhenForm({ r, patch }: { r: Reminder; patch: (p: Partial<Reminder>) => 
 /** How it reminds: picture and colour, the wave (always), the card, the sound. */
 function HowForm({ r, patch }: { r: Reminder; patch: (p: Partial<Reminder>) => void }) {
   const t = useT();
+  const brief = briefLights(useActiveKeyboard());
   const stay = useReminders((x) => x.state?.settings.stayMin ?? 2);
   const uploads = perDay(r.when) * 2;
   return (
@@ -870,10 +873,11 @@ function HowForm({ r, patch }: { r: Reminder; patch: (p: Partial<Reminder>) => v
         </div>
       </div>
 
-      <SettingRow title={t("reminder.light")} body={t("reminder.light.body")}>
+      <SettingRow title={t("reminder.light")} body={brief === "always" ? t("reminder.light.body") : <BriefLightsNote />}>
         <button
           type="button"
           onClick={() => tryReminderLight(r.color, r.sound).catch(console.error)}
+          disabled={brief === "none"}
           className="btn-secondary btn-sm"
           data-reminder-try-light
         >

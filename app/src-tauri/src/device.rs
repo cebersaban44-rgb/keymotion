@@ -498,11 +498,11 @@ pub enum Request {
         by: FeatureId,
         reply: Reply<()>,
     },
-    /// `Some` starts/updates the live frame, `None` stops streaming. The
-    /// feature is the preview's owner (the Lighting page, calibration).
     /// Take the keys' own colours off, whoever gave them (the user was told
     /// that they can't be brought back).
     RemoveKeyColors(Reply<()>),
+    /// `Some` starts/updates the live frame, `None` stops streaming. The
+    /// feature is the preview's owner (the Lighting page, calibration).
     SetLive(Option<LiveFrame>, FeatureId),
     /// One background light layer (see [`LightLayer`]): streamed while no
     /// UI preview (`SetLive`) is set. `None` takes the layer away.
@@ -2254,6 +2254,10 @@ impl Actor {
                 };
                 if r.is_ok() {
                     tracing::info!(effect = settings.mode, by = by.as_str(), "lighting effect written");
+                    if self.facts().is_some_and(|f| f.own_effects) {
+                        // `KeyboardInfo.effectNow`
+                        self.next_enumerate = Instant::now();
+                    }
                 }
                 self.reply_write(reply, r);
             }
@@ -2708,8 +2712,13 @@ impl Actor {
     /// Nothing is sent.
     fn hear(&mut self) {
         self.next_hear = Instant::now() + HEAR_EVERY;
+        let before = self.open_driver().and_then(Driver::own_effect_now);
         if let Err(e) = self.with_command_background(Driver::hear) {
             tracing::debug!("not heard: {e}");
+        }
+        if self.open_driver().and_then(Driver::own_effect_now) != before {
+            // The Lighting page shows which one is on.
+            self.next_enumerate = Instant::now();
         }
     }
 
@@ -2735,7 +2744,8 @@ impl Actor {
         // Nothing it could do now: look again in a second at the soonest.
         let still = self.command.as_ref().and_then(|c| c.driver.next_due()).is_some_and(|d| d <= Instant::now());
         self.driver_rest_until = still.then(|| Instant::now() + Duration::from_secs(1));
-        self.say_what_waits(false);
+        // Nothing else stands in its way, and it isn't its turn here.
+        self.say_what_waits(self.waits_elsewhere().is_some());
         if self.open_driver().and_then(Driver::status) != before {
             self.next_enumerate = Instant::now();
         }
@@ -2841,7 +2851,9 @@ impl Actor {
         }
         if self.open_driver().is_none() {
             // Opens (and reads) the keyboard on the cable; one that cannot
-            // be read says so, not that the backup is another keyboard's.
+            // be read says so, not that the backup is another keyboard's. Not
+            // one that nothing may be written to anyway.
+            self.may_write()?;
             self.with_open(|_| Ok(())).map_err(|e| format!("{ERR_KEYBOARD_NOT_READ}: {e}"))?;
         }
         let usb = self.aa_driver().map(crate::aa::AaDriver::usb);
@@ -4217,9 +4229,13 @@ impl Actor {
                 let usb = self.usb.as_ref().is_some_and(|u| u.record_id == k.record_id());
                 info.stalled = usb && self.is_stalled();
                 info.aa_status = self.open_driver().filter(|_| usb).and_then(Driver::status);
-                if let Some(own) = self.open_driver().filter(|_| usb).and_then(Driver::own_effects) {
-                    info.effects = own.iter().map(|e| e.mode).collect();
-                    info.own_effects = Some(own);
+                if let Some(d) = self.open_driver().filter(|_| usb) {
+                    if let Some(own) = d.own_effects() {
+                        info.effects = own.iter().map(|e| e.mode).collect();
+                        info.own_effects = Some(own);
+                        info.own_colors = d.own_colors();
+                    }
+                    info.effect_now = d.own_effect_now().map(Into::into);
                 }
                 if k.protocol().facts().reports_settings {
                     let own = self.aa_driver().filter(|d| d.record_id() == k.record_id());
@@ -4264,7 +4280,11 @@ impl Actor {
                 let left = self.changed();
                 let waits: Vec<_> = self.put_back_waits.iter().filter(|s| left.contains(s)).copied().collect();
                 info.put_back_waits = (!waits.is_empty()).then_some(waits);
+                info.put_back_profile = self.waits_elsewhere().flatten().filter(|_| info.put_back_waits.is_some());
+                let locked = self.read_only().is_some_and(|r| matches!(r, ReadOnly::MagneticChanged(_)));
                 if let Some(t) = &mut info.trial {
+                    // No backup goes back where nothing is written any more.
+                    t.open.retain(|s| *s != UnlockStep::Restore || !locked);
                     let at = self.guide_at.as_ref().filter(|g| g.key == t.key);
                     t.done = at.filter(|g| g.saved == Some(Saved::Well)).map(|g| g.step);
                     t.errored = at.filter(|g| g.saved == Some(Saved::WithError)).map(|g| g.step);
@@ -4944,8 +4964,11 @@ impl Actor {
     }
 
     /// Whether every way of writing to the keyboard on the cable is locked.
+    /// Where the guide opens a restore as its way out, that one alone is none:
+    /// nobody has seen a step work.
     fn all_locked(&self) -> bool {
-        UnlockStep::ALL.iter().all(|&step| self.step_locked(step))
+        let way_out = |step| step == UnlockStep::Restore && self.facts().is_some_and(|f| !f.results_carry);
+        UnlockStep::ALL.iter().all(|&step| way_out(step) || self.step_locked(step))
     }
 
     /// The trial key of the keyboard on the cable.
@@ -5020,6 +5043,11 @@ impl Actor {
         self.command.as_ref().map(|c| c.driver.changed()).unwrap_or_default()
     }
 
+    /// [`Driver::waits_elsewhere`].
+    fn waits_elsewhere(&self) -> Option<Option<u8>> {
+        self.command.as_ref().and_then(|c| c.driver.waits_elsewhere())
+    }
+
     fn something_left(&self) -> bool {
         !self.left().is_empty()
     }
@@ -5089,6 +5117,16 @@ impl Actor {
         if !self.may_be_written() {
             return Err(WriteBlock::NoWriter.to_string());
         }
+        if *action == GuideAction::OwnChange {
+            // The way out of exactly this, whether the guide is open or not.
+            let why = self.guide.stopped_by(key).map(|s| s.why);
+            let locked = self.read_only().is_some_and(|r| matches!(r, ReadOnly::MagneticChanged(_)));
+            let may = locked || matches!(why, Some(StopReason::MagneticChanged | StopReason::MagneticDiffers));
+            if let Some(block) = write_block(self.wired, None, || self.program_at_usb()).filter(|_| may) {
+                return Err(block.to_string());
+            }
+            return Ok((!may).then(GuideAnswer::not_now));
+        }
         if let Some(stop) = self.guide.stopped_by(key) {
             return Ok(Some(GuideAnswer::stopped(stop)));
         }
@@ -5149,7 +5187,9 @@ impl Actor {
             | GuideAction::Backup
             | GuideAction::Compare
             | GuideAction::AfterReplug
-            | GuideAction::PaintBack => Vec::new(),
+            | GuideAction::PaintBack
+            | GuideAction::OwnChange
+            | GuideAction::ColorsOff => Vec::new(),
         }
     }
 
@@ -5181,6 +5221,8 @@ impl Actor {
                     return self.guide.start(run, reply);
                 }
                 let light = |l| GuideAnswer::with_light(Some(l));
+                let backup =
+                    |(at, drawing)| GuideAnswer { backup: Some(at), drawing: Some(drawing), ..GuideAnswer::done() };
                 let done = self.guide_do(|s| match action {
                     GuideAction::Ask => s.ask(),
                     GuideAction::OldLight { light: picked } => s.pick(picked).map(light),
@@ -5190,11 +5232,9 @@ impl Actor {
                     GuideAction::PaintEsc => s.paint_esc().map(|()| GuideAnswer::done()),
                     GuideAction::KeyChange => s.change_key(&held).map(|()| GuideAnswer::done()),
                     GuideAction::KeyBack => s.key_back().map(|()| GuideAnswer::done()),
-                    GuideAction::Backup => s.backup().map(|(at, drawing)| GuideAnswer {
-                        backup: Some(at),
-                        drawing: Some(drawing),
-                        ..GuideAnswer::done()
-                    }),
+                    GuideAction::Backup => s.backup().map(backup),
+                    GuideAction::OwnChange => s.own_change().map(backup),
+                    GuideAction::ColorsOff => s.colors_off().map(|()| GuideAnswer::done()),
                     GuideAction::LightSame => s.same_light().map(light),
                     GuideAction::LightOther => s.other_light().map(light),
                     GuideAction::AfterReplug => s.after_replug().map(light),
@@ -5209,8 +5249,24 @@ impl Actor {
                     GuideAction::Listen | GuideAction::LiveShow => Ok(GuideAnswer::not_now()),
                 });
                 if done.is_ok() {
-                    if *action == GuideAction::Ask {
-                        self.guide.was_asked(key);
+                    match action {
+                        GuideAction::Ask => self.guide.was_asked(key),
+                        GuideAction::OwnChange => {
+                            self.guide.cleared_up(key);
+                            self.next_enumerate = Instant::now();
+                        }
+                        // The pages say it is so at once.
+                        GuideAction::ColorsOff => self.next_enumerate = Instant::now(),
+                        _ => {}
+                    }
+                    // Its own light, written as it was, read back: a save goes
+                    // well on it, and what a restore needs is there.
+                    let may_go_back =
+                        *action == GuideAction::LightSame && self.open_driver().is_some_and(Driver::backed_up);
+                    if may_go_back && self.trials.backed_up(key) {
+                        if let Err(e) = self.store_trials() {
+                            tracing::warn!("{e}");
+                        }
                     }
                     self.guide_did(action);
                 }
@@ -5247,7 +5303,7 @@ impl Actor {
             };
             let r = f(steps);
             if let Some(why) = r.as_ref().err().and_then(driver::Error::stops) {
-                stop = Some(Stop::new(why, steps.reports()));
+                stop = Some(Stop::of(why, &*steps));
             }
             not_now = matches!(r, Err(driver::Error::NotNow));
             r
@@ -5472,6 +5528,13 @@ impl Actor {
         }
     }
 
+    /// What `step` changed is not back yet. On Shinetek's keyboards a painted
+    /// key goes with the light that is put back, and only that is named.
+    fn step_left(&self, step: UnlockStep) -> bool {
+        let left = self.left();
+        left.contains(&step) || (step == UnlockStep::PerKey && left.contains(&UnlockStep::Effect))
+    }
+
     fn trial_answer(&mut self, key: &str, step: UnlockStep, answer: crate::trial::StepAnswer) -> Result<(), String> {
         use crate::trial::{FailedHow, StepAnswer};
         let worked = answer == StepAnswer::Worked;
@@ -5487,7 +5550,7 @@ impl Actor {
             if !aside && self.settings_tried.as_ref().is_none_or(|(k, _)| k != key) {
                 return Err("the guide has not tried this keyboard's own settings yet".into());
             }
-        } else if worked && self.trial_key().as_deref() == Some(key) && self.left().contains(&step) {
+        } else if worked && self.trial_key().as_deref() == Some(key) && self.step_left(step) {
             tracing::info!(keyboard = %key, step = step.as_str(), "guide: answer refused, what it changed is not back");
             return Err(format!("what this step changed is not back yet: {}", step.as_str()));
         } else if (worked || only_chosen) && !self.may_have_worked(key, step) {
