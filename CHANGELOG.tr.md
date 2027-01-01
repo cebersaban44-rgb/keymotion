@@ -34,10 +34,14 @@ ilgilendiren bir değişiklik bunu belirtir.
   ışıkların, tuş atamanın ve makroların çalıştığını gördü.
 - AULA S75 Pro'nun ekranına, deneme rehberindeki adımından sonra resim
   gönderilebilir.
-- **Başka bir yapıdaki AJAZZ klavyeler de tanınıyor:** AK820 MAX, AK108 V2,
-  AK820 V2 ve bazı AK820'ler gibi; başka markaların SparkLink platformundaki
-  klavyeleri de. Keymotion bunlarda henüz değişiklik yapamıyor; gönderdiğiniz
-  bilgiler buna yardım ediyor.
+- **AJAZZ'ın AK820 MAX ve AK108 V2 klavyeleri ile aynı üreticinin yongasını
+  taşıyan AK820** için ayrı bir deneme rehberi var. Işığı, renkleri ve tuşları
+  küçük adımlarla dener (AK820'de yalnız ışığı), her adımdan önce neyin geri
+  gelmeyeceğini söyler ve klavyenizde çalışanı açar. Işıklar sayfası bu
+  klavyelerin kendi efektlerini ve renklerini gösterir.
+- **SparkLink platformundaki klavyeler tanınıyor:** AJAZZ'ın AK820 V2 ve AK980
+  MAX'i ile başka markalarınkiler. Keymotion bunlarda henüz değişiklik
+  yapamıyor; gönderdiğiniz bilgiler buna yardım ediyor.
 - **Kabloyu takmaya yardım:** yalnız 2.4 GHz alıcı ya da Bluetooth bağlıyken
   Keymotion adımları tek tek gösterir, klavyeyi bulunca söyler. AULA, EPOMAKER
   ve başka markaların alıcılarını da artık fark eder.
@@ -91,6 +95,12 @@ ilgilendiren bir değişiklik bunu belirtir.
 - **Bağlı olup yanıt vermeyen klavye artık öyle gösteriliyor,** işe yarayan
   adımla birlikte: kabloyu çıkarın, 10 saniye bekleyin, yeniden takın. Şimdiye
   kadar kaydederken yalnız işlemin tamamlanamadığı yazıyordu.
+- **Canlı ışık açıkken tuş kaydetme:** klavye yazılımı 1.06 olan AK980 PRO'da
+  müzik modu, ajan ışıkları ya da başka bir canlı ışık açıkken tuş ataması
+  kaydedilemeyebiliyordu. Keymotion artık önce canlı ışıkları birkaç saniye
+  durduruyor.
+- Epomaker HE80: Kapalı kaydedilince artık kaydedilmediği yazmıyor. Hatayı
+  nqble buldu ve ölçtü.
 - **Klavyelere artık sahip olmadıkları bir özellik sunulmuyor:** ışıksız
   satılan modelde ışık, klavyede olmayan makro, renk ya da efekt görünmüyor.
   K68, K980, SZ75 ve Womier M98'de Home ve End tuşları da atanabiliyor.
@@ -107,6 +117,7 @@ ilgilendiren bir değişiklik bunu belirtir.
 - **Yeni sürüm haberi artık kaybolmuyor** (GitHub kopyası): Keymotion açılır
   açılmaz görünüyor, bildirim pencere önde değilken geliyor. Gelen kutusu yeni
   bir sürüm çıktığını söyleyince Keymotion hemen bakıyor.
+- Bluetooth fare artık klavye olarak listelenmiyor.
 - Kendiliğinden kurulamayan bir sürüm her saat değil, bir gün sonra yeniden
   deneniyor.
 - Keymotion, bir bölümünü bildiği bir klavyenin tuşlarını öğrenince

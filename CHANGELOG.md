@@ -36,10 +36,14 @@ are only on GitHub. A change that concerns only one of them says so.
   saw its lights, key mapping and macros work.
 - Pictures can go to the screen of the AULA S75 Pro, after its step in the
   test guide.
-- **AJAZZ keyboards built another way are recognized,** such as the AK820 MAX,
-  the AK108 V2, the AK820 V2 and some AK820s, and other brands' keyboards on
-  the SparkLink platform. Keymotion can't change them yet; the details you
-  send help us get there.
+- **AJAZZ's AK820 MAX and AK108 V2, and the AK820 on the same maker's chip,**
+  have a test guide of their own. It tries light, colors and keys in small
+  steps (on the AK820 only the light), says before each what won't come back,
+  and opens what worked on your keyboard. The Lighting page shows these
+  keyboards' own effects and colors.
+- **Keyboards on the SparkLink platform are recognized:** AJAZZ's AK820 V2 and
+  AK980 MAX, and other brands'. Keymotion can't change them yet; the details
+  you send help us get there.
 - **Help with connecting the cable:** with only a 2.4 GHz receiver or
   Bluetooth connected, Keymotion shows each step and says when it found the
   keyboard. It now notices the receivers of AULA, EPOMAKER and other brands
@@ -94,6 +98,12 @@ are only on GitHub. A change that concerns only one of them says so.
 - **A connected keyboard that doesn't answer is now shown as such,** with what
   helps: unplug the cable, wait 10 seconds, plug it back in. Until now, a save
   only said that something went wrong.
+- **Saving keys while live lighting is on:** on the AK980 PRO with firmware
+  1.06, key mapping could fail to save while music mode, agent lights or
+  another live light was on. Keymotion now pauses the live lights for a few
+  seconds first.
+- Epomaker HE80: saving Off no longer says that it wasn't saved. Found and
+  measured by nqble.
 - **Keyboards are no longer offered what they don't have,** such as lights on
   models sold without them, or macros, colors and effects they lack. The keys
   Home and End can be set on the K68, K980, SZ75 and Womier M98.
@@ -110,6 +120,7 @@ are only on GitHub. A change that concerns only one of them says so.
   shown as soon as Keymotion opens, and the notification comes once the window
   isn't in front. When the inbox says a new version is out, Keymotion looks
   for it right away.
+- A Bluetooth mouse is no longer listed as a keyboard.
 - A version that couldn't be installed by itself is tried again a day later,
   not every hour.
 - When Keymotion learns the keys of a keyboard it knew only in part, your
