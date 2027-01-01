@@ -1439,7 +1439,9 @@ impl UiSink for AppHandle {
         let (title, full, tag) = match layer {
             LightLayer::Agent => {
                 let says = alert_lights::agent_says(&texts.agent_words, &texts.locale, about.as_deref());
-                (says, texts.alerts_full_agents, "alert-agent")
+                // The news of another doesn't take its place.
+                let tag = if alert_lights::agent_waits(about.as_deref()) { "alert-agent-waits" } else { "alert-agent" };
+                (says, texts.alerts_full_agents, tag)
             }
             _ => (about.unwrap_or(texts.alert_meeting), texts.alerts_full, "alert-calendar"),
         };
@@ -4040,11 +4042,13 @@ impl Actor {
         if !here || !on || self.streaming() || self.alert_may_come(layer, false) {
             return;
         }
-        if layer == LightLayer::Agent && !self.alerts.may_tell_agents(Instant::now()) {
+        let about = self.board.about(layer);
+        let waits = alert_lights::agent_waits(about.as_deref());
+        if layer == LightLayer::Agent && !self.alerts.may_tell_agents(waits, Instant::now()) {
             return;
         }
         let first = self.tell_alerts_full(layer == LightLayer::Agent);
-        self.app.alert_missed(layer, self.board.about(layer), first);
+        self.app.alert_missed(layer, about, first);
     }
 
     /// That today's are used up is to be said now, once a day.
