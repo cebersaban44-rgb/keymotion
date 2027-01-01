@@ -1367,6 +1367,12 @@ pub struct KeyboardInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub put_back_waits: Option<Vec<kb_features::UnlockStep>>,
+    /// The guide's macro was put on Page Down, and nobody has said that the key
+    /// is itself again (`macro-gone`): it may still type its letters. Also
+    /// after a restart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub macro_unseen: Option<bool>,
     /// It waits for this profile of the keyboard's own (from 0), which has to
     /// be chosen on it. Not there when it waits for anything else, the
     /// keyboard's switch between Windows and Mac too.
@@ -1511,6 +1517,7 @@ impl KeyboardInfo {
                 && k.ble.as_ref().map_or(k.standard_collections > 0, |b| b.connected),
             link: None,
             put_back_waits: None,
+            macro_unseen: None,
             put_back_profile: None,
             // Read by the device actor, from the report descriptors.
             top_key: None,

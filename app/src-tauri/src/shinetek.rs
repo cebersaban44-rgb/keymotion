@@ -190,9 +190,10 @@ struct TriedKey {
 struct Again {
     light: bool,
     key: Option<TriedKey>,
-    /// The macro's way back was the second one. The plain one failed, and
-    /// done once more it still has.
-    anew: bool,
+    /// A macro was put on the key on this connection, and no command to take
+    /// it off has gone out since: the first one alone is what a save of keys
+    /// sends.
+    put: bool,
 }
 
 /// What is known about one keyboard because it happened here.
@@ -214,6 +215,9 @@ struct Notes {
     tried_key: Option<TriedKey>,
     /// Keys (by their codes) whose last write may not have arrived.
     unsure_keys: BTreeSet<u8>,
+    /// The guide's macro was put on Page Down, and nobody has seen that it is
+    /// gone again ([`StDriver::macro_gone`]), whatever was sent for that.
+    macro_unseen: bool,
     /// Keys a save with macros is at, and what the app's record says they do.
     /// A macro goes out in three parts: cut off in between, half of one could
     /// leave a key pressed. So the record's goes back onto all of them, as if
@@ -268,6 +272,12 @@ pub fn left_behind(data_dir: &Path, notes_id: &str) -> bool {
     let dir = data_dir.join(FOLDER);
     let (notes, journal) = files(notes_id);
     dir.join(journal).exists() || settings::load::<Notes>(&dir, &notes, VERSION).is_some_and(|n| n.has_to_be_put_back())
+}
+
+/// [`StDriver::macro_unseen`], while the keyboard isn't open.
+pub fn macro_unseen(data_dir: &Path, notes_id: &str) -> bool {
+    let (notes, _) = files(notes_id);
+    settings::load::<Notes>(&data_dir.join(FOLDER), &notes, VERSION).is_some_and(|n| n.macro_unseen)
 }
 
 /// Where [`StDriver::new`]'s keyboard notes down what is open.
@@ -875,7 +885,7 @@ impl StDriver {
         for (led, key) in board.leds().filter(|&(_, key)| key != FN_KEY) {
             let action = held.keys.get(&led).copied().unwrap_or(KeyAction::Default);
             let KeyAction::Macro { slot, .. } = action else { continue };
-            if in_slot(slots, slot) != in_slot(&held.macros, slot) || self.notes.unsure_keys.contains(&key) {
+            if in_slot(slots, slot) != in_slot(&held.macros, slot) || self.is_unsure(key) {
                 let before = self.does_now(key, held).unwrap_or(Does::Acts(key));
                 changes.push((key, does_of(board, key, action, slots)?, before));
             }
@@ -920,7 +930,7 @@ impl StDriver {
         for (led, key) in board.leds().filter(|&(_, key)| key != FN_KEY) {
             let action = |m: &LayerMap| m.get(&led).copied().unwrap_or(KeyAction::Default);
             let (new, old) = (action(map), action(&held.keys));
-            if new != old || self.notes.unsure_keys.contains(&key) {
+            if new != old || self.is_unsure(key) {
                 let before = self.does_now(key, held).unwrap_or(Does::Acts(key));
                 changes.push((led, key, does_of(board, key, new, &held.macros)?, before, new));
             }
@@ -1163,7 +1173,44 @@ impl StDriver {
     /// goes back to.
     fn tries_page_down(&mut self, held: &Held, plays: bool) -> Result<()> {
         let back = self.does_now(PAGE_DOWN, held)?;
-        self.note(|n| n.tried_key = Some(TriedKey { key: PAGE_DOWN, back, plays }))
+        self.note(|n| {
+            n.tried_key = Some(TriedKey { key: PAGE_DOWN, back, plays });
+            n.macro_unseen |= plays;
+        })
+    }
+
+    /// The guide's macro may still be on Page Down: its owner hasn't seen it
+    /// gone, on this connection or an earlier one.
+    pub fn macro_unseen(&self) -> bool {
+        self.notes.macro_unseen
+    }
+
+    /// What `key` does may not be what the record says: a save writes it
+    /// again.
+    fn is_unsure(&self, key: u8) -> bool {
+        self.notes.unsure_keys.contains(&key) || (self.notes.macro_unseen && key == PAGE_DOWN)
+    }
+
+    /// The guide's macro that is on Page Down, or was and may still be.
+    fn tried_macro(&self, held: &Held) -> Result<TriedKey> {
+        let known = self.notes.tried_key.clone().or_else(|| self.again.key.clone()).filter(|t| t.plays);
+        match known {
+            Some(tried) => Ok(tried),
+            // An earlier connection's.
+            None if self.notes.macro_unseen && self.notes.tried_key.is_none() => {
+                Ok(TriedKey { key: PAGE_DOWN, back: self.does_now(PAGE_DOWN, held)?, plays: true })
+            }
+            // A key of the step before is no macro.
+            None => Err(Error::NotNow),
+        }
+    }
+
+    /// What the guide tried goes off its key.
+    fn take_off(&mut self, tried: TriedKey) -> Result<()> {
+        self.write_key(tried.key, &tried.back)?;
+        self.note_done(|n| n.tried_key = None);
+        self.again.key = Some(tried);
+        Ok(())
     }
 
     fn led_of(&self, key: u8) -> Result<u8> {
@@ -1349,45 +1396,51 @@ impl Steps for StDriver {
         // Without a change of the guide's its own code would go over what
         // its owner had set.
         let tried = self.notes.tried_key.clone().or_else(|| self.again.key.clone()).ok_or(Error::NotNow)?;
-        self.write_key(tried.key, &tried.back)?;
-        self.note_done(|n| n.tried_key = None);
-        self.again.key = Some(tried);
-        Ok(())
+        self.take_off(tried)
     }
 
     fn put_macro(&mut self, held: &Held) -> Result<()> {
         self.has("macros")?;
         self.look()?;
         self.tries_page_down(held, true)?;
-        self.again.anew = false;
+        self.again.put = true;
         let r = self.kb.assign_macro(PAGE_DOWN, 1, &typed(WORD));
         self.check(r)
     }
 
     /// The key's own code takes the macro off it, as on AJAZZ's pages.
-    fn macro_back(&mut self) -> Result<()> {
-        // A key of the step before is no macro.
-        if self.again.anew || !self.notes.tried_key.as_ref().or(self.again.key.as_ref()).is_some_and(|t| t.plays) {
-            return Err(Error::NotNow);
-        }
-        self.key_back()
+    fn macro_back(&mut self, held: &Held) -> Result<bool> {
+        let tried = self.tried_macro(held)?;
+        let first = std::mem::take(&mut self.again.put);
+        self.take_off(tried)?;
+        Ok(first)
     }
 
-    fn key_anew(&mut self) -> Result<()> {
+    fn key_anew(&mut self, held: &Held) -> Result<()> {
         // Only after the plain way back.
-        let over = self.notes.tried_key.is_none();
-        let tried = self.again.key.clone().filter(|t| t.plays && over).ok_or(Error::NotNow)?;
+        if self.notes.tried_key.is_some() {
+            return Err(Error::NotNow);
+        }
+        let tried = self.tried_macro(held)?;
         let key = tried.key;
         // Nobody can say what is on it now: the next save of keys writes it
         // again, whatever the app's record says.
         self.note(|n| {
             n.unsure_keys.insert(key);
-            n.tried_key = Some(tried);
+            n.tried_key = Some(tried.clone());
         })?;
         let r = self.kb.assign_key(key, PAUSE);
         self.check(r)?;
-        self.key_back()?;
-        self.again.anew = true;
+        self.take_off(tried)
+    }
+
+    fn macro_gone(&mut self) -> Result<()> {
+        let still_on = self.notes.tried_key.as_ref().is_some_and(|t| t.plays);
+        if !self.notes.macro_unseen || still_on {
+            return Err(Error::NotNow);
+        }
+        self.note_done(|n| n.macro_unseen = false);
+        self.again.key = None;
         Ok(())
     }
 

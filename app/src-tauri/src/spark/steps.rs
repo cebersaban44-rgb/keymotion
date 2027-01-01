@@ -621,8 +621,9 @@ impl Steps for SparkDriver {
         self.noted(Part::Macro, saved)
     }
 
-    fn macro_back(&mut self) -> Result<(), Error> {
-        self.back_again(Part::Macro).map(drop)
+    /// It is read back each time: the first one that arrives is enough.
+    fn macro_back(&mut self, _held: &Held) -> Result<bool, Error> {
+        self.back_again(Part::Macro).map(|_| true)
     }
 
     /// The guide is left, for now or for good: what it changed goes back.

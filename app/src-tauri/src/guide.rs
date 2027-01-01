@@ -18,7 +18,7 @@
 //! * A step out of its order is [`GuideState::NotNow`], and nothing is sent.
 
 use crate::driver::{self, Error, Held};
-use crate::dto::{EffectRequest, GeometryInfo};
+use crate::dto::{EffectRequest, GeometryInfo, KeyActionInfo};
 use kb_features::UnlockStep;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::Sender;
@@ -94,6 +94,9 @@ pub enum GuideAction {
     /// a macro. The next save of keys writes Page Down again as well. The step
     /// then hasn't worked, whatever Page Down does now.
     KeyAnew,
+    /// Its owner saw that Page Down is itself again, or does what it did
+    /// before. Nothing is sent; until then `KeyboardInfo::macro_unseen`.
+    MacroGone,
     /// What the keyboard's magnetic settings are now is its owner's doing, or it
     /// is another keyboard of the kind: compared with these from now on, and
     /// no longer locked for the difference. Questions only; also where the
@@ -156,7 +159,7 @@ impl GuideAction {
             Self::LiveShow | Self::LiveAlone | Self::LiveUnplug => Some(UnlockStep::Live),
             Self::PaintEsc | Self::PaintBack | Self::ColorsOff => Some(UnlockStep::PerKey),
             Self::KeyChange | Self::KeyBack => Some(UnlockStep::Keymap),
-            Self::MacroPut | Self::MacroBack | Self::KeyAnew => Some(UnlockStep::Macros),
+            Self::MacroPut | Self::MacroBack | Self::KeyAnew | Self::MacroGone => Some(UnlockStep::Macros),
         }
     }
 
@@ -194,6 +197,7 @@ impl GuideAction {
             | Self::PaintBack
             | Self::MacroPut
             | Self::KeyAnew
+            | Self::MacroGone
             | Self::OwnChange
             | Self::ColorsOff
             | Self::LiveAlone
@@ -225,6 +229,7 @@ impl GuideAction {
             | Self::MacroPut
             | Self::MacroBack
             | Self::KeyAnew
+            | Self::MacroGone
             | Self::OwnChange
             | Self::ColorsOff => false,
         }
@@ -254,6 +259,7 @@ impl GuideAction {
             | Self::MacroPut
             | Self::MacroBack
             | Self::KeyAnew
+            | Self::MacroGone
             | Self::OwnChange
             | Self::ColorsOff => None,
         }
@@ -281,6 +287,7 @@ impl GuideAction {
             Self::MacroPut => "macro-put",
             Self::MacroBack => "macro-back",
             Self::KeyAnew => "key-anew",
+            Self::MacroGone => "macro-gone",
             Self::OwnChange => "own-change",
             Self::ColorsOff => "colors-off",
             Self::LiveAlone => "live-alone",
@@ -444,6 +451,11 @@ pub struct GuideAnswer {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub esc_stays: Option<bool>,
+    /// With `macro-put`, `macro-back` and `key-anew`: what Page Down does by
+    /// Keymotion's own record. Missing: it is itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub page_down: Option<KeyActionInfo>,
     /// With `magnetic-changed`: what the guide changed and doesn't put back, by
     /// the steps that did, as nothing is written there any more.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -473,6 +485,7 @@ impl GuideAnswer {
             light: None,
             backup: None,
             esc_stays: None,
+            page_down: None,
             stays: None,
             profile: None,
             drawing: None,
@@ -614,10 +627,16 @@ pub trait Steps {
     fn put_macro(&mut self, _held: &Held) -> driver::Result<()> {
         no_such()
     }
-    fn macro_back(&mut self) -> driver::Result<()> {
+    /// `true`: it went off the way a save of keys takes one off. `false`: a
+    /// command for it had gone out before, and only that is known to work
+    /// which takes more than the app's pages send.
+    fn macro_back(&mut self, _held: &Held) -> driver::Result<bool> {
         no_such()
     }
-    fn key_anew(&mut self) -> driver::Result<()> {
+    fn key_anew(&mut self, _held: &Held) -> driver::Result<()> {
+        no_such()
+    }
+    fn macro_gone(&mut self) -> driver::Result<()> {
         no_such()
     }
     /// [`GuideAction::ColorsOff`].
