@@ -134,6 +134,12 @@ link?: ReceiverLink,
  */
 putBackWaits?: Array<UnlockStep>, 
 /**
+ * The guide's macro was put on Page Down, and nobody has said that the key
+ * is itself again (`macro-gone`): it may still type its letters. Also
+ * after a restart.
+ */
+macroUnseen?: boolean, 
+/**
  * It waits for this profile of the keyboard's own (from 0), which has to
  * be chosen on it. Not there when it waits for anything else, the
  * keyboard's switch between Windows and Mac too.

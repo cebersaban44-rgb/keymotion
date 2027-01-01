@@ -58,3 +58,7 @@ const DIFFERENCES: Record<KeyboardProtocol, readonly Difference[]> = {
 export function differencesOf(kb: Known): readonly Difference[] {
   return DIFFERENCES[kb.protocol].filter((d) => d.when?.(kb) ?? true);
 }
+
+/** Its keys could be changed, but only all of them at once, over whatever its
+ *  owner has on them. */
+export const keysOnlyAsAWhole = (kb: Known) => differencesOf(kb).some((d) => d.body === "diff.keymap");

@@ -34,6 +34,18 @@ import type { MacroPlayMode } from "../bindings/MacroPlayMode";
 
 type Category = "keys" | "media" | "mouse" | "macro" | "actions" | "special";
 
+/** The tabs of the picker on a keyboard that takes `support`, and `macros`. */
+function offered(support: KeyActionSupport, macros: boolean): Category[] {
+  const list: Category[] = ["keys", "media"];
+  if (support.mouse) list.push("mouse");
+  if (macros) list.push("macro");
+  if (support.highFKeys || support.shortcuts) list.push("actions");
+  // Without "off" there is only the way back in it, and the card of the
+  // chosen key has that too.
+  if (support.disabled || support.mouse) list.push("special");
+  return list;
+}
+
 /** Names of the macros being edited, for key legends and the panel. */
 function useMacroNames(): MacroNames {
   const draft = useMacros((s) => s.draft);
@@ -90,7 +102,8 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const blocked = useWriteBlock(kb, "keymap");
   // The keyboard doesn't say which of its Fn shortcuts are built in: that
   // layer stays as it is.
-  const fnClosed = aaStatusOf(kb)?.fnLayerClosed ?? false;
+  const { keyActions } = kb.limits;
+  const fnClosed = !keyActions.fnLayer || (aaStatusOf(kb)?.fnLayerClosed ?? false);
   const closed = layer === "fn" && fnClosed;
   // Edits made on it before that was known (an earlier version, a backup
   // file) could never be saved.
@@ -115,7 +128,12 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   );
   // Someone who has quick actions finds them open.
   const [category, setCategory] = useState<Category | null>(null);
-  const shown: Category = category ?? (rows.some((r) => r.view) ? "actions" : "keys");
+  const macros = kb.features.includes("macros");
+  const tabs = offered(keyActions, macros);
+  // The one chosen last may not be there: another keyboard is connected, or
+  // the key holds something this one doesn't take.
+  const wanted: Category = category ?? (rows.some((r) => r.view) ? "actions" : "keys");
+  const shown: Category = tabs.includes(wanted) ? wanted : "keys";
   const [kind, setKind] = useState<ActionKind | null>(null);
   const [waiting, setWaiting] = useState<Waiting | null>(null);
   const [stage, setStage] = useState<{ queue: AskedKey[]; at: number } | null>(null);
@@ -300,11 +318,19 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
           select(led);
         };
 
+  const what: MessageKey = keyActions.highFKeys
+    ? "km.eyebrow"
+    : keyActions.shortcuts
+      ? "km.eyebrow.keys"
+      : macros
+        ? "km.eyebrow.plain.macros"
+        : "km.eyebrow.plain";
+
   return (
     <div className="@container flex flex-col gap-5">
       <header>
         <h1 className="page-title">{t("nav.keymap")}</h1>
-        <p className="page-desc">{t(kb.limits.keyActions.highFKeys ? "km.eyebrow" : "km.eyebrow.keys")}</p>
+        <p className="page-desc">{t(what)}</p>
         <Tabs
           className="mt-3.5"
           label={t("nav.keymap")}
@@ -373,7 +399,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
                 disabled={!loaded}
                 support={kb.limits.keyActions}
                 f13={reachNote(kb, F13)}
-                macros={kb.features.includes("macros")}
+                tabs={tabs}
               />
               {shown === "actions" && rows.length > 0 && busy && (
                 <section className="card flex flex-col gap-2 p-5">{list}</section>
@@ -397,6 +423,13 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
             {shown === "actions" && !(now && readyShortcut(ready, now)) ? <NeedsCard /> : <LayerCard layer={layer} />}
           </div>
         </div>
+      )}
+
+      {/* What its keys do can't be read: the page has only its own changes. */}
+      {!closed && !kb.facts.confirmsSaves && (
+        <p className="max-w-[80ch] text-[12px] text-ink-2" data-keys-unread>
+          {t("km.unread")}
+        </p>
       )}
 
       {!stage && <KeyTester />}
@@ -551,7 +584,7 @@ function Picker({
   disabled,
   support,
   f13,
-  macros,
+  tabs,
 }: {
   category: Category;
   onCategory: (c: Category) => void;
@@ -569,8 +602,8 @@ function Picker({
   support: KeyActionSupport;
   /** Where F13–F24 don't reach Windows from this keyboard. */
   f13: ReachNote | null;
-  /** The keyboard holds macros a key can play. */
-  macros: boolean;
+  /** What this keyboard has of it. */
+  tabs: Category[];
 }) {
   const t = useT();
   const layout = useLayoutLabel();
@@ -609,14 +642,11 @@ function Picker({
           value={category}
           onChange={onCategory}
           disabled={!catalog}
-          options={[
-            { value: "keys", label: t("km.cat.keys") },
-            { value: "media", label: t("km.cat.media") },
-            { value: "mouse", label: t("km.cat.mouse") },
-            ...(macros ? [{ value: "macro" as const, label: t("km.cat.macro") }] : []),
-            { value: "actions", label: t("km.cat.actions"), title: t("km.cat.actions.hint") },
-            { value: "special", label: t("km.cat.special") },
-          ]}
+          options={tabs.map((value) => ({
+            value,
+            label: t(`km.cat.${value}`),
+            title: value === "actions" ? t("km.cat.actions.hint") : undefined,
+          }))}
         />
       </div>
 
@@ -629,24 +659,28 @@ function Picker({
 
       {category === "keys" && catalog && (
         <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-bg-raise px-3 py-2.5">
-            <span className="mr-1 text-[12px] font-medium">{t("km.with")}</span>
-            {MOD_TOGGLES.map((m) => (
-              <button
-                key={m.bit}
-                type="button"
-                aria-pressed={(mods & m.bit) !== 0}
-                disabled={off}
-                onClick={() => setMods(mods ^ m.bit)}
-                className={chip((mods & m.bit) !== 0)}
-              >
-                {m.name}
-              </button>
-            ))}
-            <span className="ml-auto text-[11px] text-ink-3">{t("km.with.hint")}</span>
-          </div>
+          {support.shortcuts && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-bg-raise px-3 py-2.5">
+              <span className="mr-1 text-[12px] font-medium">{t("km.with")}</span>
+              {MOD_TOGGLES.map((m) => (
+                <button
+                  key={m.bit}
+                  type="button"
+                  aria-pressed={(mods & m.bit) !== 0}
+                  disabled={off}
+                  onClick={() => setMods(mods ^ m.bit)}
+                  className={chip((mods & m.bit) !== 0)}
+                >
+                  {m.name}
+                </button>
+              ))}
+              <span className="ml-auto text-[11px] text-ink-3">{t("km.with.hint")}</span>
+            </div>
+          )}
           {GROUPS.map((g) => {
-            const items = catalog.keys.filter((k) => k.group === g && (support.highFKeys || k.code < F13 || k.code > F24));
+            const items = catalog.keys.filter(
+              (k) => k.group === g && !support.missingKeys.includes(k.code) && (support.highFKeys || k.code < F13 || k.code > F24),
+            );
             return (
               <div key={g} className="flex flex-col gap-2">
                 <div className="text-[12px] font-semibold text-ink-3">
