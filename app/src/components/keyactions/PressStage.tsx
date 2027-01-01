@@ -29,7 +29,7 @@ export interface AskedKey {
 type Phase = "wait" | "came" | "ok" | "failed" | "wireless" | "miss";
 
 /** Outcomes that say it was not done. */
-const NOT_DONE: readonly ActionOutcome[] = ["missing", "blocked", "declined", "game", "admin", "no-field", "failed"];
+const NOT_DONE: readonly ActionOutcome[] = ["missing", "blocked", "declined", "game", "admin", "no-field", "held", "failed"];
 
 /** The press came, and nothing was to happen: why. Every other way from
  *  here would mend what is not broken. */
@@ -218,7 +218,9 @@ export function PressStage({
           ? t("act.notice.game.body")
           : outcome === "no-field"
             ? t("act.notice.field.body")
-            : null;
+            : outcome === "held"
+              ? t("act.notice.held.body")
+              : null;
     buttons = text ? (
       <>
         {next(t("act.miss.again"), () => setPhase("wait"))}

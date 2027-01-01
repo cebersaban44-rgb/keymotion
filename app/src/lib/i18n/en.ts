@@ -2627,6 +2627,7 @@ export const en = {
   "act.notice.admin.body": "The program in front runs as administrator, and Windows doesn't let other programs type into it.",
   "act.notice.game.body": "Your saved text isn't typed while a game or a full-screen program is in front.",
   "act.notice.field.body": "The cursor isn't in a text box. Click where the text should go, then press the key again.",
+  "act.notice.held.body": "Ctrl, Shift, Alt or the Windows key was held down. Let go of it, then press the key again.",
   "act.import.off": "The keys in this backup came turned off. Check what each one does, then turn on the ones you want.",
   "act.import.profile": "{count, plural, one {In this file, # key had a quick action. Quick actions don't come with the file; the key is back to its default.} other {In this file, # keys had a quick action. Quick actions don't come with the file; the keys are back to their defaults.}}",
   "lack.screen.title": "Keymotion has no screen to use on this keyboard",

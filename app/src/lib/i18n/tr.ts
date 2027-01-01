@@ -2617,6 +2617,7 @@ export const tr: Messages = {
   "act.notice.admin.body": "Öndeki program yönetici olarak çalışıyor; Windows ona başka programların yazmasına izin vermiyor.",
   "act.notice.game.body": "Oyun ya da tam ekran bir program öndeyken kayıtlı metniniz yazılmaz.",
   "act.notice.field.body": "İmleç bir yazı kutusunda değil. Metnin gideceği yere tıklayıp tuşa yeniden basın.",
+  "act.notice.held.body": "Ctrl, Shift, Alt ya da Windows tuşu basılıydı. Onu bırakıp tuşa yeniden basın.",
   "act.import.off": "Yedekteki tuşlar kapalı geldi. Her birinin ne yaptığına bakın, kullanacaklarınızı tek tek etkinleştirin.",
   "act.import.profile": "Bu dosyada {count} tuşta hızlı işlem vardı. Hızlı işlemler dosyayla gelmez; bu tuşlar varsayılana döndü.",
   "lack.screen.title": "Bu klavyede Keymotion'ın kullanabileceği bir ekran yok",

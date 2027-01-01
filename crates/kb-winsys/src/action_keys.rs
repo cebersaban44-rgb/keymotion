@@ -95,8 +95,10 @@ pub struct Press {
     pub down: bool,
     /// When Windows gave it, not when someone gets to it.
     pub at: Instant,
-    /// The keyboard's (or its receiver's) vendor and product id; `None` for
-    /// a shortcut, where Windows does not say.
+    /// The vendor and product id of the keyboard on its cable, or of its
+    /// receiver. `None` for a shortcut, where Windows does not say, and over
+    /// Bluetooth, where the ids are others than on the cable and any keyboard
+    /// may have them.
     pub from: Option<Ids>,
 }
 
@@ -139,14 +141,22 @@ fn changes(before: u32, now: u32) -> Vec<Change> {
 }
 
 /// The vendor and product id in a device's path, over USB (`VID_0C45&PID_…`)
-/// and Bluetooth LE (`VID&020C45_PID&…`: two digits say who gave the id).
+/// and Bluetooth, where digits before them say who gave the id: two with
+/// Low Energy (`VID&020C45_PID&…`), four without (`VID&00020C45_PID&…`).
 fn ids_in(path: &str) -> Option<Ids> {
     let up = path.to_ascii_uppercase();
-    let hex = |key: &str, skip: usize| {
-        let at = up.find(key)? + key.len() + skip;
-        u16::from_str_radix(up.get(at..at + 4)?, 16).ok()
+    let hex = |key: &str| {
+        let rest = &up[up.find(key)? + key.len()..];
+        let digits = &rest[..rest.find(|c: char| !c.is_ascii_hexdigit()).unwrap_or(rest.len())];
+        let id = digits.get(digits.len().checked_sub(4)?..)?;
+        u16::from_str_radix(id, 16).ok()
     };
-    Some((hex("VID_", 0).or_else(|| hex("VID&", 2))?, hex("PID_", 0).or_else(|| hex("PID&", 0))?))
+    Some((hex("VID_").or_else(|| hex("VID&"))?, hex("PID_").or_else(|| hex("PID&"))?))
+}
+
+/// The path is a USB device's: a keyboard on its cable, or a receiver.
+fn over_usb(path: &str) -> bool {
+    path.to_ascii_uppercase().contains("VID_")
 }
 
 /// What to listen to: only what some action needs.
@@ -210,7 +220,7 @@ impl Drop for Listener {
 
 #[cfg(windows)]
 mod sys {
-    use super::{ids_in, shortcut_of, Held, Ids, Press, Wanted, CODE_SLOTS, MEDIA_KEYS, SHORTCUTS, SLOTS};
+    use super::{ids_in, over_usb, shortcut_of, Held, Ids, Press, Wanted, CODE_SLOTS, MEDIA_KEYS, SHORTCUTS, SLOTS};
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::ffi::c_void;
@@ -237,7 +247,8 @@ mod sys {
     };
 
     struct Keyboard {
-        ids: Ids,
+        /// For [`Press::from`].
+        ids: Option<Ids>,
         /// Windows' reading of its report layout.
         layout: Vec<u64>,
     }
@@ -408,7 +419,7 @@ mod sys {
                     if let Some(s) = s {
                         // Windows may give the handle to another device.
                         let was = s.devices.remove(&device).flatten();
-                        send(&s.tx, was.map(|k| k.ids), s.held.gone(device));
+                        send(&s.tx, was.and_then(|k| k.ids), s.held.gone(device));
                     }
                 });
             }
@@ -495,8 +506,9 @@ mod sys {
             let Some(s) = s else { return };
             let ours = s.ours;
             let keyboard = s.devices.entry(device).or_insert_with(|| {
-                let ids = ids_in(&device_path(hdr.hDevice)).filter(|&(vid, pid)| ours(vid, pid))?;
-                Some(Keyboard { ids, layout: device_layout(hdr.hDevice)? })
+                let path = device_path(hdr.hDevice);
+                let ids = ids_in(&path).filter(|&(vid, pid)| ours(vid, pid))?;
+                Some(Keyboard { ids: over_usb(&path).then_some(ids), layout: device_layout(hdr.hDevice)? })
             });
             // Another keyboard: not read any further.
             let Some(keyboard) = keyboard else { return };
@@ -513,7 +525,7 @@ mod sys {
                 // A report Windows does not read as media keys (another
                 // report of the same collection) says nothing about them.
                 let Some(codes) = codes(&keyboard.layout, report) else { continue };
-                send(&s.tx, Some(keyboard.ids), s.held.report(device, &codes));
+                send(&s.tx, keyboard.ids, s.held.report(device, &codes));
             }
         });
     }
@@ -625,6 +637,9 @@ mod tests {
         let ble =
             r"\\?\HID#{00001812-0000-1000-8000-00805f9b34fb}_Dev_VID&020c45_PID&fefe_REV&0138_001122334455&Col02#8";
         assert_eq!(ids_in(ble), Some((0x0C45, 0xFEFE)));
+        let classic = r"\\?\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&000205ac_PID&024f&Col02#9&1";
+        assert_eq!(ids_in(classic), Some((0x05AC, 0x024F)));
+        assert!(over_usb(usb) && !over_usb(ble) && !over_usb(classic));
         for other in ["", r"\\?\ACPI#MSF0001#4&1#{884b96c3}", "VID_0C", "VID_0C45"] {
             assert_eq!(ids_in(other), None, "{other}");
         }

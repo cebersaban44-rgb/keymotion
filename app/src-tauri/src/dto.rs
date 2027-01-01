@@ -1663,6 +1663,9 @@ pub struct TrayTexts {
     /// The same, as a button or a menu had the keys.
     #[serde(default = "default_action_field_body")]
     pub action_field_body: String,
+    /// The same, as Ctrl, Shift, Alt or Win was held.
+    #[serde(default = "default_action_held_body")]
+    pub action_held_body: String,
 }
 
 fn default_action_missing_title() -> String {
@@ -1683,6 +1686,9 @@ fn default_action_text_title() -> String {
 }
 fn default_action_admin_body() -> String {
     "The program in front runs as administrator, and Windows doesn't let other programs type into it.".into()
+}
+fn default_action_held_body() -> String {
+    "Ctrl, Shift, Alt or the Windows key was held down. Let go of it, then press the key again.".into()
 }
 fn default_action_field_body() -> String {
     "The cursor isn't in a text box. Click where the text should go, then press the key again.".into()
@@ -1784,6 +1790,7 @@ impl Default for TrayTexts {
             action_admin_body: default_action_admin_body(),
             action_game_body: default_action_game_body(),
             action_field_body: default_action_field_body(),
+            action_held_body: default_action_held_body(),
         }
     }
 }
