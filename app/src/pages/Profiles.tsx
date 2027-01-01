@@ -93,6 +93,7 @@ function freeName(state: ProfilesState | null, t: Translate): string {
 
 export function Profiles({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
+  const { confirmsSaves } = kb.facts;
   const locale = useApp((s) => s.locale);
   const modelId = kb.modelId;
   const canWrite = kb.connection === "usb" && kb.hasCommandChannel;
@@ -336,7 +337,7 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
         }
         const clock = clockAtRisk && p.toWrite.includes("screen");
         const sentences = [
-          t("prof.load.confirm", { list: listOf(p.toWrite.map((w) => t(PART_NOUN[w])), locale) }),
+          t(confirmsSaves ? "prof.load.confirm" : "prof.load.confirm.sent", { list: listOf(p.toWrite.map((w) => t(PART_NOUN[w])), locale) }),
           !p.screen ? t("prof.load.noScreen") : !p.screen.inLibrary ? t("prof.load.missingScreen") : null,
           clock ? t("prof.load.clock") : null,
           hasDrafts(p.toWrite) ? t("prof.load.drafts") : null,

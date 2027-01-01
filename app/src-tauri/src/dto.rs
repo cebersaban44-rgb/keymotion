@@ -764,8 +764,13 @@ pub struct KeyboardFacts {
     /// The keyboard says what its own settings are (sleep time, key
     /// response); else the app's record is all there is of them.
     pub reports_settings: bool,
+    /// Reminders, calendar, agents and other short lights show by themselves.
+    /// Else they show only over a live light that is on, if at all.
+    pub brief_lights: bool,
     /// Its effects have numbers of their own (`KeyboardInfo.ownEffects`).
     pub own_effects: bool,
+    /// The keyboard says that a save arrived; else the page says it was sent.
+    pub confirms_saves: bool,
     /// The saved lighting comes back some seconds after a preview, and the
     /// page says so.
     pub says_light_lingers: bool,
@@ -801,7 +806,9 @@ impl From<&kb_devices::Facts> for KeyboardFacts {
             reports_itself: f.reports_itself,
             live_lights: f.live_lights,
             reports_settings: f.reports_settings,
+            brief_lights: f.brief_lights,
             own_effects: f.own_effects,
+            confirms_saves: f.confirms_saves,
             says_light_lingers: f.says_light_lingers,
             red_read_back_is_open: f.red_read_back_is_open,
             clock_turns_the_screen: f.clock_turns_the_screen,
@@ -1284,10 +1291,23 @@ pub struct KeyboardInfo {
     /// like, and they wait for [`kb_features::UnlockStep::MoreEffects`].
     pub more_effects: Vec<u8>,
     /// The same with what each of them takes, on a keyboard whose effects are
-    /// none of the app's list (`KeyboardFacts.ownEffects`): once it is open.
+    /// none of the app's list (`KeyboardFacts.ownEffects`): by its model, or
+    /// once it is open and has told them.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub own_effects: Option<Vec<OwnEffect>>,
+    /// The colours such effects are chosen from, where they take no others
+    /// ([`OwnColors::Row`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub own_colors: Option<ColorRow>,
+    /// The light it shows now, one chosen with its own keys too. Only where
+    /// the keyboard says so, and its effects are its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub effect_now: Option<EffectRequest>,
+    /// It says by itself when another light is chosen with its own keys.
+    pub tells_light: bool,
     pub vendor: String,
     pub layout: String,
     pub key_count: u16,
@@ -1389,6 +1409,7 @@ impl KeyboardInfo {
     ) -> Self {
         let m: &Model = k.model;
         let protocol = k.protocol();
+        let own = crate::driver::family::own_lights(protocol, (k.mode.vid, k.mode.pid));
         // One entry per connection mode: the detected mode for this
         // connection, the model file's first of each other kind.
         let mut kinds: Vec<ConnectionKind> = Vec::new();
@@ -1434,8 +1455,15 @@ impl KeyboardInfo {
             by_choice: m.by_choice,
             magnetic: m.magnetic,
             one_color: k.mode.one_color,
-            effects: if protocol.facts().own_effects { Vec::new() } else { EffectInfo::on(k.mode) },
-            own_effects: None,
+            effects: match &own {
+                Some(own) => own.effects.iter().map(|e| e.mode).collect(),
+                None if protocol.facts().own_effects => Vec::new(),
+                None => EffectInfo::on(k.mode),
+            },
+            own_effects: own.as_ref().map(|own| own.effects.clone()),
+            own_colors: own.as_ref().and_then(|own| own.colors.clone()),
+            effect_now: None,
+            tells_light: own.is_some_and(|own| own.tells),
             more_effects: k.mode.more_effects.clone(),
             vendor: m.vendor.clone(),
             layout: m.layout.clone(),
@@ -1693,7 +1721,9 @@ mod tests {
                     "reportsItself": aa || spark || family == "shinetek-ff02",
                     "liveLights": !(spark || family == "shinetek-ff01"),
                     "reportsSettings": aa,
-                    "ownEffects": spark,
+                    "briefLights": ff13 || aa,
+                    "ownEffects": !ff13 && !aa,
+                    "confirmsSaves": ff13 || aa || spark,
                     "saysLightLingers": aa,
                     "redReadBackIsOpen": ff13,
                     "clockTurnsTheScreen": ff13,
@@ -2192,7 +2222,25 @@ impl From<kb_protocol::sonix::Motion> for EffectMotion {
 pub enum OwnColors {
     /// Any, or many at once.
     Any,
+    /// One of the keyboard's row ([`ColorRow::colors`]), or many at once.
+    Row,
+    /// A fade between two ([`ColorRow::fades`]).
+    Fades,
     None,
+}
+
+/// The colours a keyboard's own effects are chosen from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ColorRow {
+    /// `#rrggbb`. Many at once comes after the last one.
+    pub colors: Vec<String>,
+    /// From, to. A save names a fade by the colour in the same place of
+    /// `colors`, the one after the last by many at once.
+    pub fades: Vec<[String; 2]>,
+    /// The colours themselves can be changed on the keyboard.
+    pub change: bool,
 }
 
 /// An effect of a keyboard that has a list of its own.
@@ -2203,7 +2251,8 @@ pub struct OwnEffect {
     /// Its number in the app's records ([`EffectRequest::mode`]), which no
     /// other family has.
     pub mode: u8,
-    /// As its maker calls it, in English; `null`: nobody gave it a name.
+    /// As its maker calls it, in English; `null`: the app's texts have a name
+    /// for its number, or nobody gave it one.
     pub name: Option<String>,
     pub speed: bool,
     /// It runs one way or the other.

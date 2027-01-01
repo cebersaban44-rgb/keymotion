@@ -496,7 +496,8 @@ export function mockLightsFrom(read: () => LedColor[] | null) {
 async function mockMirror(enabled: boolean) {
   const turn = ++mockMirrorRun.turn;
   window.clearInterval(mockMirrorRun.timer);
-  if (!enabled) return;
+  // Nothing is read back from such a one.
+  if (!enabled || (mockBoard && !familyFacts[mockBoard.protocol].confirmsSaves)) return;
   const [{ DARK_UNTIL_PRESSED, useLighting }, { mirrorHint }] = await Promise.all([import("./lighting"), import("./mirror")]);
   if (turn !== mockMirrorRun.turn) return;
   let last = "";
@@ -2362,6 +2363,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     oneColor: b.oneColor || kb.oneColor,
     effects: [...kb.effects.filter((e) => !b.noEffects.includes(e)), ...b.moreEffects],
     moreEffects: b.moreEffects,
+    tellsLight: false,
     // Its light as 1.4.2 left it, until something is saved.
     aaStatus: kb.aaStatus && { ...kb.aaStatus, belowTop: b.topLevel > 5 && mockReadBack.effect === null && mockReadBack.perKey === null },
     screen,
@@ -2404,6 +2406,7 @@ function mockKindKeyboard(): KeyboardInfo {
     oneColor: k === kinds.old,
     effects: MOCK_EFFECTS,
     moreEffects: [],
+    tellsLight: false,
     modelName: k.name,
     vendor: "AJAZZ",
     layout: "75",
@@ -2461,6 +2464,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         oneColor: false,
         effects: MOCK_EFFECTS,
         moreEffects: [],
+        tellsLight: false,
         modelName: "AULA-S75Pro",
         vendor: "",
         layout: "",
@@ -2512,6 +2516,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         oneColor: query.has("onecolor"),
         effects: MOCK_EFFECTS,
         moreEffects: [],
+        tellsLight: false,
         modelName: "AULA F75 Max",
         vendor: "AULA",
         layout: "75",
@@ -2570,6 +2575,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
       oneColor: false,
       effects: MOCK_EFFECTS,
       moreEffects: [],
+      tellsLight: false,
       modelName: "AJAZZ AK980 PRO",
       vendor: "AJAZZ",
       layout: "98",
@@ -2701,6 +2707,7 @@ function mockAaAnswering(aa: MockAa): KeyboardInfo {
     oneColor: false,
     effects: MOCK_EFFECTS,
     moreEffects: [],
+    tellsLight: false,
     modelName: aa.name,
     vendor: "AJAZZ",
     layout: "98",

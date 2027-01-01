@@ -9,6 +9,7 @@ import type { CalendarProvider } from "../../bindings/CalendarProvider";
 import type { CalendarState } from "../../bindings/CalendarState";
 import type { CalendarUntil } from "../../bindings/CalendarUntil";
 import type { LiveState } from "../../bindings/LiveState";
+import { BriefLightsNote } from "../../components/BriefLightsNote";
 import { Segmented, Toggle } from "../../components/controls";
 import {
   CALENDAR_SOURCE,
@@ -174,6 +175,7 @@ export function CalendarBody() {
         <span className="flex max-w-[70ch] flex-col">
           <span className="text-[13px] font-medium">{t(blink)}</span>
           <span className="text-[12px] text-ink-3">{t(`${blink}.body`)}</span>
+          <BriefLightsNote />
         </span>
         <span className="flex items-center gap-2">
           {c.settings.reminder && (
