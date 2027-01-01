@@ -128,7 +128,7 @@ function standIn(h) {
 /** Open the page with the guide left at `at`, everything before it answered;
  *  without `at`, as on the first day. */
 async function load(h, kind, at, query = "") {
-  const steps = Object.keys(BUTTONS[kind]);
+  const steps = [...Object.keys(BUTTONS[kind]), ...(query.includes("&macros") ? ["macros"] : [])];
   const before = at === "done" ? steps : at ? steps.slice(0, steps.indexOf(at)) : [];
   const book = at && {
     [KEYS[kind]]: {
