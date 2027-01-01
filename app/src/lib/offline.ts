@@ -63,6 +63,7 @@ export const OFFLINE_KEYBOARD: KeyboardInfo = {
   oneColor: false,
   // All of the family's: a draft isn't forgotten while nothing is connected.
   effects: Array.from({ length: 20 }, (_, id) => id),
+  moreEffects: [],
   modelName: SUPPORTED_MODEL,
   vendor: "AJAZZ",
   layout: "98",

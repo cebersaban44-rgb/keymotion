@@ -1189,6 +1189,9 @@ pub struct KeyboardInfo {
     /// The built-in effects its lights have ([`EffectInfo::id`]), as its
     /// maker's program shows them.
     pub effects: Vec<u8>,
+    /// Those of them past the family's own: nobody has seen what they look
+    /// like, and they wait for [`kb_features::UnlockStep::MoreEffects`].
+    pub more_effects: Vec<u8>,
     pub vendor: String,
     pub layout: String,
     pub key_count: u16,
@@ -1316,6 +1319,7 @@ impl KeyboardInfo {
             magnetic: m.magnetic,
             one_color: k.mode.one_color,
             effects: EffectInfo::on(k.mode),
+            more_effects: k.mode.more_effects.clone(),
             vendor: m.vendor.clone(),
             layout: m.layout.clone(),
             key_count: m.key_count,
@@ -2026,15 +2030,20 @@ impl From<kb_protocol::sonix::Motion> for EffectMotion {
 
 impl EffectInfo {
     /// The ids of the effects a keyboard has in `mode`, in the catalogue's
-    /// order.
+    /// order; the extra ones it may still have to try are among them.
     pub fn on(mode: &kb_devices::ModeSpec) -> Vec<u8> {
-        kb_protocol::sonix::EFFECTS.iter().map(|e| e.id).filter(|id| !mode.no_effects.contains(id)).collect()
+        let own = kb_protocol::sonix::EFFECTS.iter().map(|e| e.id).filter(|id| !mode.no_effects.contains(id));
+        own.chain(mode.more_effects.iter().copied()).collect()
     }
 
     pub fn catalog() -> Vec<Self> {
-        use kb_protocol::sonix::{caps, EFFECTS, FACTORY_EFFECT};
+        use kb_protocol::{
+            aa::effect::MORE_EFFECTS,
+            sonix::{caps, EFFECTS, FACTORY_EFFECT},
+        };
         EFFECTS
             .iter()
+            .chain(&MORE_EFFECTS)
             .map(|e| Self {
                 id: e.id,
                 name: e.name.to_string(),

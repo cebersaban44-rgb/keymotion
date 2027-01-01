@@ -162,6 +162,11 @@ pub enum UnlockStep {
     /// The keyboard's own settings: sleep time and key response. Last: the
     /// progress kept on this computer counts the steps before it.
     Settings,
+    /// Effects past the family's own that the keyboard's maker lists for it
+    /// and nobody has seen with Keymotion. Part of the lighting effects
+    /// feature ([`Self::of_feature`]); an answer about these says nothing
+    /// about the others.
+    MoreEffects,
 }
 
 impl UnlockStep {
@@ -176,6 +181,7 @@ impl UnlockStep {
         UnlockStep::Clock,
         UnlockStep::Restore,
         UnlockStep::Settings,
+        UnlockStep::MoreEffects,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -189,6 +195,15 @@ impl UnlockStep {
             UnlockStep::Clock => "clock",
             UnlockStep::Restore => "restore",
             UnlockStep::Settings => "settings",
+            UnlockStep::MoreEffects => "moreEffects",
+        }
+    }
+
+    /// The step whose features write this way ([`FeatureSpec::guide_step`]).
+    pub const fn of_feature(self) -> Self {
+        match self {
+            UnlockStep::MoreEffects => UnlockStep::Effect,
+            step => step,
         }
     }
 
@@ -679,7 +694,7 @@ mod tests {
         }
         // Every step unlocks something.
         for &u in UnlockStep::ALL {
-            assert!(REGISTRY.iter().any(|s| s.guide_step == Some(u)), "{u:?} unlocks no feature");
+            assert!(REGISTRY.iter().any(|s| s.guide_step == Some(u.of_feature())), "{u:?} unlocks no feature");
         }
     }
 
