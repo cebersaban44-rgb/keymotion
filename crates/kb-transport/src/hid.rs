@@ -258,6 +258,16 @@ fn feature_allowed(usage_page: u16, refusal: &'static str) -> Result<()> {
     }
 }
 
+/// A report as the log may show it: all of it, except on Shinetek's command
+/// channel (`FF02`), where it says what became of each key and its colour.
+/// There only the frame and the command.
+fn shown(usage_page: u16, report: &[u8]) -> String {
+    match usage_page {
+        0xFF02 => hex(&report[..report.len().min(6)]),
+        _ => hex(report),
+    }
+}
+
 /// Whether this is [`AK820_VERSION`].
 fn is_ak820_version(i: &HidInterface, report_id: u8) -> bool {
     (i.vid, i.pid, i.usage_page, i.usage, report_id) == AK820_VERSION
@@ -314,6 +324,17 @@ mod tests {
         // the receiver; standard collections take none either.
         for page in [0xFF68, 0xFF67, 0xFF60, 0xFFFF, 0x0001, 0x000C] {
             assert!(matches!(feature_allowed(page, "refused"), Err(TransportError::Refused("refused"))), "{page:04X}");
+        }
+    }
+
+    #[test]
+    fn the_log_shows_what_a_shinetek_packet_is_and_not_what_is_in_it() {
+        // `04`: Page Down becomes Pause. As written, and a report as read.
+        let key = [0x00, 0xAA, 0x55, 0xCC, 0x33, 0x04, 0x01, 0x4E, 0x48];
+        assert_eq!(shown(0xFF02, &key), "00 aa 55 cc 33 04");
+        assert_eq!(shown(0xFF02, &[0xAA, 0x55]), "aa 55");
+        for page in [0xFF13, 0xFF68, 0xFF67, 0xFF60, 0xFF01] {
+            assert_eq!(shown(page, &key), hex(&key), "{page:04X}");
         }
     }
 

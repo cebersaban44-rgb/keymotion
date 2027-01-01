@@ -663,8 +663,7 @@ impl SimBoard {
         match kind {
             Kind::Shinetek(sim) => {
                 let board = kb_core::shinetek::command_board(&iface).ok()?;
-                (board.dialect() == kb_core::shinetek::Dialect::Ff02)
-                    .then(|| crate::kinds::ask_shinetek(sim.port(), board))
+                (board.dialect() == kb_core::shinetek::Dialect::Ff02).then(|| crate::kinds::ask_shinetek(sim.open()))
             }
             Kind::Spark(sim, usb) => {
                 let fits = kb_core::spark::could_be(&iface, &usb.interfaces());

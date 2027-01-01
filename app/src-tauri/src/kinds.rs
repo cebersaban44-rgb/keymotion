@@ -9,55 +9,13 @@
 //! number (`kb_core::spark` blanks it where a report comes in), a profile's
 //! name, a macro or what its owner set on a key: those are not asked for.
 
-use kb_core::shinetek::{self, Keyboard, Link, Status};
+use kb_core::shinetek::{Keyboard, Link, Status};
 use kb_core::spark::{Spark, SparkError};
-use std::time::{Duration, Instant};
-
-/// More reports than this are not kept: the keyboard also sends some by
-/// itself.
-const MAX_REPORTS: usize = 16;
-
-/// A [`shinetek::Port`] that keeps the reports that came in.
-struct Recorder<P> {
-    port: P,
-    reports: std::rc::Rc<std::cell::RefCell<Vec<Vec<u8>>>>,
-}
-
-impl<P: shinetek::Port> shinetek::Port for Recorder<P> {
-    fn write(&mut self, wire: &[u8]) -> shinetek::Result<usize> {
-        self.port.write(wire)
-    }
-
-    fn read(&mut self, timeout: Duration) -> shinetek::Result<Option<Vec<u8>>> {
-        let report = self.port.read(timeout)?;
-        let mut kept = self.reports.borrow_mut();
-        if let Some(r) = report.as_ref().filter(|r| !kept.contains(r)) {
-            if kept.len() < MAX_REPORTS {
-                kept.push(r.clone());
-            }
-        }
-        Ok(report)
-    }
-
-    fn version_report(&mut self) -> shinetek::Result<Vec<u8>> {
-        self.port.version_report()
-    }
-
-    fn now(&self) -> Instant {
-        self.port.now()
-    }
-
-    fn pause(&mut self, time: Duration) {
-        self.port.pause(time);
-    }
-}
 
 /// Ask a Shinetek keyboard for its status (`0E`) and, when it answered as
 /// the keyboard it is listed as and on the cable, for the colours its keys
 /// show (`12`). One that gives no ids is not asked for more.
-pub fn ask_shinetek<P: shinetek::Port>(port: P, board: shinetek::Board) -> String {
-    let reports = std::rc::Rc::default();
-    let mut k = Keyboard::new(Recorder { port, reports: std::rc::Rc::clone(&reports) }, board);
+pub fn ask_shinetek(mut k: Keyboard) -> String {
     let mut text = match k.status() {
         Ok(s) => {
             let colors = if s.ids.is_some() && s.link == Link::Cable {
@@ -72,7 +30,7 @@ pub fn ask_shinetek<P: shinetek::Port>(port: P, board: shinetek::Board) -> Strin
         }
         Err(e) => format!("no status (0E): {e}"),
     };
-    add_reports(&mut text, &reports.borrow());
+    add_reports(&mut text, k.replies());
     text
 }
 
@@ -144,13 +102,13 @@ fn add_reports(text: &mut String, reports: &[Vec<u8>]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kb_core::shinetek::sim::Sim as Shinetek;
+    use kb_core::shinetek::sim::{Faults, Sim as Shinetek};
     use kb_core::spark::sim::Sim as SparkLink;
 
     #[test]
     fn a_shinetek_keyboard_is_asked_two_things_and_told_nothing() {
         let sim = Shinetek::ak820_max();
-        let text = ask_shinetek(sim.port(), shinetek::Board::Ak820Max);
+        let text = ask_shinetek(sim.open());
         assert!(text.contains("ids 1A2C:A036, firmware 0.37"), "{text}");
         assert!(text.contains("the colors of 82 keys were read"), "{text}");
         assert!(text.lines().nth(1).is_some_and(|l| l.starts_with("  AA55CC330E")), "{text}");
@@ -160,16 +118,16 @@ mod tests {
         drop(s);
         // One whose status stops before its ids: the status alone.
         let old = Shinetek::ak820_max_old();
-        let text = ask_shinetek(old.port(), shinetek::Board::Ak820Max);
+        let text = ask_shinetek(old.open());
         assert!(text.contains("ids not told") && text.contains("colors not asked for"), "{text}");
         assert!(old.state().packets.iter().all(|p| p[5] == 0x0E));
         // One that answers as another keyboard, and one that doesn't answer.
         for faults in [
-            shinetek::sim::Faults { ids: Some((0x1A2C, 0xA143)), ..Default::default() },
-            shinetek::sim::Faults { silent: true, ..Default::default() },
+            Faults { ids: Some((0x1A2C, 0xA143)), ..Default::default() },
+            Faults { silent: true, ..Default::default() },
         ] {
             let sim = Shinetek::ak820_max().with_faults(faults);
-            let text = ask_shinetek(sim.port(), shinetek::Board::Ak820Max);
+            let text = ask_shinetek(sim.open());
             assert!(text.starts_with("no status (0E): "), "{text}");
             assert!(sim.state().packets.iter().all(|p| p[5] == 0x0E));
         }

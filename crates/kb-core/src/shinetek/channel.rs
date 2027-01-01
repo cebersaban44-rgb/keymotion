@@ -1,9 +1,13 @@
-//! Opening a Shinetek keyboard's command collection.
+//! Finding and opening a Shinetek keyboard's command collection. Opening
+//! sends nothing, and what is opened stays inside [`super::Keyboard`].
 
-use super::{Result, StError};
-use kb_protocol::shinetek::{Board, Dialect, FF01_REPORT_ID};
+use super::{Port, Result, StError};
+use kb_protocol::shinetek::guard::check;
+use kb_protocol::shinetek::{Board, Dialect, FF01_REPORT_ID, FF01_WIRE_LEN, REPORT_LEN};
 use kb_transport::descriptor::{report_ids, report_shape};
 use kb_transport::hid::{Bus, Hid, HidChannel, HidInterface};
+use kb_transport::TransportError;
+use std::time::Duration;
 
 /// The board behind this collection, when it is the command collection of
 /// one of the three that are known, over USB, and gives its name. An error
@@ -46,16 +50,50 @@ pub fn fits(board: Board, desc: &[u8]) -> bool {
     }
 }
 
+/// The opened command collection of a board that is known. It writes only
+/// packets that board's guard lets through, whoever asks it to.
+pub(super) struct Channel {
+    hid: HidChannel,
+    board: Board,
+}
+
+impl Port for Channel {
+    fn write(&mut self, wire: &[u8]) -> Result<usize> {
+        check(self.board, wire)?;
+        Ok(self.hid.write_output(wire)?)
+    }
+
+    fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>> {
+        let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
+        match self.hid.read_input(REPORT_LEN + 1, ms) {
+            Ok(mut r) => {
+                // Windows leaves the report ID out of unnumbered reports;
+                // drop it should a backend keep it.
+                if r.len() == REPORT_LEN + 1 && r[0] == 0 {
+                    r.remove(0);
+                }
+                Ok(Some(r))
+            }
+            Err(TransportError::Timeout(_)) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    fn version_report(&mut self) -> Result<Vec<u8>> {
+        Ok(self.hid.get_feature(FF01_REPORT_ID, FF01_WIRE_LEN)?)
+    }
+}
+
 /// Open the command collection of a board that is known ([`command_board`],
-/// [`fits`]). The channel then takes packets of exactly its length and no
-/// longer ones. Nothing is sent to the keyboard.
-pub fn open_channel(hid: &Hid, iface: &HidInterface) -> Result<(HidChannel, Board)> {
+/// [`fits`]). Nothing is sent to the keyboard; every error is
+/// [`StError::Channel`].
+pub(super) fn open_channel(hid: &Hid, iface: &HidInterface) -> Result<(Channel, Board)> {
     let board = command_board(iface)?;
-    let channel = hid.open(iface)?;
-    let desc = channel.report_descriptor()?;
-    let limit = channel.output_limit();
-    if !fits(board, &desc) || limit != board.dialect().wire_len() {
+    let closed = |e: TransportError| StError::Channel(e.to_string());
+    let channel = hid.open(iface).map_err(closed)?;
+    let desc = channel.report_descriptor().map_err(closed)?;
+    if !fits(board, &desc) || channel.output_limit() != board.dialect().wire_len() {
         return Err(StError::Channel(format!("report layout {:?} is not this board's", report_shape(&desc))));
     }
-    Ok((channel, board))
+    Ok((Channel { hid: channel, board }, board))
 }
