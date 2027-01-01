@@ -16,13 +16,13 @@ use crate::aa::Hex;
 use kb_protocol::spark::global::{self, Area, MacroSpace};
 use kb_protocol::spark::info::{DeviceInfo, Features, Version};
 use kb_protocol::spark::keymap::{Code, CodeRow};
-use kb_protocol::spark::layout::{self, Place};
+use kb_protocol::spark::layout::{self, Place, Shape};
 use kb_protocol::spark::light::{self, Effect, Palette, LAMPS_PER_PART};
 use kb_protocol::spark::macros::{MacroHead, MacroStep};
 use kb_protocol::spark::{cell, frame, row_col, System, CELLS, COLS, LAYERS, ROWS};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Bytes of a row of places or codes.
 const ROW_LEN: usize = 2 * COLS as usize;
@@ -181,6 +181,13 @@ impl SparkSnapshot {
         (0..CELLS as u8).filter(|&c| self.place(c).is_some_and(|p| p.shape.is_key())).collect()
     }
 
+    /// The same without the knob: what has magnetic settings, and can get
+    /// another job.
+    pub fn real_keys(&self) -> Vec<u8> {
+        let knob = |&c: &u8| self.place(c).is_some_and(|p| p.shape == Shape::Knob);
+        self.keys_there().into_iter().filter(|c| !knob(c)).collect()
+    }
+
     /// What the key in `cell` does on `layer`.
     pub fn code(&self, layer: u8, at: u8) -> Option<Code> {
         let (row, col) = row_col(at)?;
@@ -284,10 +291,10 @@ pub fn check(s: &SparkSnapshot) -> Vec<Reason> {
 }
 
 /// Whether `own` has the magnetic settings of every key of `s`, or `s` is a
-/// keyboard without any.
+/// keyboard without any. The knob and the cells without a key may be silent.
 pub(super) fn tells_magnetic(s: &SparkSnapshot, own: &[KeyRecord]) -> bool {
     let told = |cell: u8| own.iter().any(|k| k.cell == cell && !k.magnetic.0.is_empty());
-    !s.device.magnetic() || ((0..CELLS as u8).any(told) && s.keys_there().into_iter().all(told))
+    !s.device.magnetic() || ((0..CELLS as u8).any(told) && s.real_keys().into_iter().all(told))
 }
 
 /// What speaks against drawing the keyboard from its own places. Its lights
@@ -330,25 +337,48 @@ impl Spark {
     /// How every key of `cells` behaves by itself: two questions a key. What
     /// the keyboard says it doesn't know for a cell stays empty there. One of
     /// them that it knows for none of the cells so far is not asked again.
-    pub fn read_own(&mut self, cells: &[u8]) -> Result<Vec<KeyRecord>> {
-        let (mut magnetic, mut advanced) = (None, None);
+    /// Only the cells in `keys` have to answer; once another doesn't, the
+    /// rest of those are not asked.
+    pub fn read_own(&mut self, cells: &[u8], keys: &[u8]) -> Result<Vec<KeyRecord>> {
+        let (must, rest): (Vec<u8>, Vec<u8>) = cells.iter().partition(|c| keys.contains(c));
         let mut out = Vec::with_capacity(cells.len());
-        for &at in cells {
-            let Some((row, col)) = row_col(at) else { continue };
-            let mut record = KeyRecord { cell: at, magnetic: Hex::default(), advanced: Hex::default() };
-            if magnetic != Some(false) {
-                let reply = self.ask_known(Read::Magnetic { row, col })?;
-                magnetic = magnetic.or(Some(reply.is_some()));
-                record.magnetic = Hex(reply.map(|r| r[MAGNETIC].to_vec()).unwrap_or_default());
+        let (mut magnetic, mut advanced) = (None, None);
+        for (at, may_be_silent) in must.into_iter().map(|c| (c, false)).chain(rest.into_iter().map(|c| (c, true))) {
+            match self.read_key(at, &mut magnetic, &mut advanced) {
+                Ok(record) => out.extend(record),
+                Err(SparkError::Timeout(_)) if may_be_silent => break,
+                Err(e) => return Err(e),
             }
-            if advanced != Some(false) {
-                let reply = self.ask_known(Read::Advanced { row, col })?;
-                advanced = advanced.or(Some(reply.is_some()));
-                record.advanced = Hex(reply.map(|r| trimmed(&r[4..])).unwrap_or_default());
-            }
-            out.push(record);
         }
+        // The cells that weren't asked told nothing.
+        for &cell in cells {
+            if !out.iter().any(|k| k.cell == cell) && row_col(cell).is_some() {
+                out.push(KeyRecord { cell, magnetic: Hex::default(), advanced: Hex::default() });
+            }
+        }
+        out.sort_by_key(|k| k.cell);
         Ok(out)
+    }
+
+    fn read_key(
+        &mut self,
+        at: u8,
+        magnetic: &mut Option<bool>,
+        advanced: &mut Option<bool>,
+    ) -> Result<Option<KeyRecord>> {
+        let Some((row, col)) = row_col(at) else { return Ok(None) };
+        let mut record = KeyRecord { cell: at, magnetic: Hex::default(), advanced: Hex::default() };
+        if *magnetic != Some(false) {
+            let reply = self.ask_known(Read::Magnetic { row, col })?;
+            *magnetic = magnetic.or(Some(reply.is_some()));
+            record.magnetic = Hex(reply.map(|r| r[MAGNETIC].to_vec()).unwrap_or_default());
+        }
+        if *advanced != Some(false) {
+            let reply = self.ask_known(Read::Advanced { row, col })?;
+            *advanced = advanced.or(Some(reply.is_some()));
+            record.advanced = Hex(reply.map(|r| trimmed(&r[4..])).unwrap_or_default());
+        }
+        Ok(Some(record))
     }
 
     /// The lights of one area: what runs, its colours, what is painted.
@@ -417,10 +447,7 @@ impl Spark {
     /// [`Self::read_all`], for somebody who waits for it, and no longer than
     /// `time`.
     pub fn read_all_in(&mut self, reading: &Arc<Reading>, time: Duration) -> Result<SparkSnapshot> {
-        self.reading = Some((reading.clone(), Instant::now() + time));
-        let result = self.read_it_all();
-        self.reading = None;
-        result
+        self.within(reading, time, Self::read_it_all)
     }
 
     fn read_it_all(&mut self) -> Result<SparkSnapshot> {
@@ -502,7 +529,8 @@ impl Spark {
         };
         // Every cell, whatever the drawing says: it is the proof that a save
         // left them alone.
-        snapshot.own = self.read_own(&(0..CELLS as u8).collect::<Vec<_>>())?;
+        let all: Vec<u8> = (0..CELLS as u8).collect();
+        snapshot.own = self.read_own(&all, &snapshot.real_keys())?;
 
         // Is it all of one piece? The keyboard tells when its own keys
         // change a profile or an effect; asked once more, in case a notice
