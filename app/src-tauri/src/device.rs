@@ -2162,7 +2162,8 @@ impl Actor {
                 self.write_by = Some(by);
                 self.write_step = Some(UnlockStep::PerKey);
                 let _write = self.flash.begin(FlashWrite::Settings);
-                let cal = self.calibration_here();
+                let corrects = self.facts().is_some_and(|f| f.corrects_colors);
+                let cal = if corrects { LedCalibration::RAW } else { self.calibration };
                 let colors: Vec<(u8, Rgb)> = colors.into_iter().map(|(l, c)| (l, cal.apply(c))).collect();
                 let keys = colors.len();
                 let r = self.may_write().and_then(|()| self.with_command(|d| d.apply_per_key(colors, brightness)));
@@ -2505,8 +2506,8 @@ impl Actor {
         current.then_some(&c.driver)
     }
 
-    /// The calibration for the keyboard on the cable: none where a screen's
-    /// colour goes out as it is (`kb_devices::Facts::colors_by_number`).
+    /// The calibration for an effect of the keyboard on the cable: none where a
+    /// screen's colour goes out as it is (`kb_devices::Facts::colors_by_number`).
     fn calibration_here(&self) -> LedCalibration {
         if self.facts().is_some_and(|f| f.colors_by_number) {
             LedCalibration::RAW
