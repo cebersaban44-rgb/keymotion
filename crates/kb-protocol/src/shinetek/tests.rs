@@ -272,10 +272,10 @@ fn only_the_base_layers_own_keys_can_be_changed() {
                 }
             }
         }
-        // 106 keys of the keyboard picture and 20 media keys for each, and
+        // 106 keys of the keyboard picture and 18 media keys for each, and
         // the AK108 V2's four extra keys back to themselves.
         let own = if board == Board::Ak108V2 { 4 } else { 0 };
-        assert_eq!(passed, keys * 126 + own, "{board:?}");
+        assert_eq!(passed, keys * 124 + own, "{board:?}");
     }
 }
 

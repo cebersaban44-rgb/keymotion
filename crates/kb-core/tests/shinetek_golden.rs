@@ -13,6 +13,8 @@
 //!   the page's, which leaves out the first packet and was never seen at
 //!   work.
 //! * **Colours** stop at 254, and LEDs a board doesn't have stay black.
+//! * **Screen brighter and darker** (`FA`, `FC`) are not among the keys a key
+//!   can become.
 //! * **Silences** may be longer than the maker's, never shorter.
 //! * **Light off, macros, shortcuts, the Fn layer** and the Windows
 //!   program's own way into live light are refused.
@@ -401,6 +403,54 @@ fn keys_go_out_as_written_down_and_the_fn_layer_stays_shut() {
                 assert_eq!(check(board, &w), Err(Blocked::Command(i as u8)), "{}", text(row, "id"));
             }
         }
+    }
+}
+
+/// Every key of a board with every code there is: what passes is the list of
+/// what the maker's tools offer, and a key's own code.
+#[test]
+fn a_key_becomes_what_the_makers_lists_have_and_nothing_else() {
+    /// Screen brighter and darker: on AJAZZ's pages only, and not sure there.
+    const LEFT_OUT: [u8; 2] = [0xFA, 0xFC];
+    let file = load(include_str!("golden/shinetek-ff02-key-targets.json"));
+    let listed: HashSet<u8> = rows(&file, "targets").iter().map(|r| byte(r, "code")).collect();
+    assert_eq!(listed.len(), 126);
+    for (board, id) in [(Board::Ak820Max, "a036"), (Board::Ak108V2, "a143")] {
+        for (_, key) in board.leds().filter(|&(_, hid)| hid != kb_protocol::shinetek::FN_KEY) {
+            for code in 0..=u8::MAX {
+                let offered = listed.contains(&code) && !LEFT_OUT.contains(&code);
+                let ours = keys::assign(board, key, code);
+                assert_eq!(ours.is_ok(), offered || code == key, "{board:?} {key:02X} to {code:02X}");
+                if let Ok(steps) = ours {
+                    assert_eq!(check(board, &steps[0].wire), Ok(Packet::Key { key, code }));
+                }
+            }
+        }
+        for row in rows(&file, "targets") {
+            let (code, golden) = (byte(row, "code"), wire(board, text(row, "hex")));
+            if LEFT_OUT.contains(&code) {
+                assert_eq!(check(board, &golden), Err(Blocked::Values(cmd::KEY)), "{row}");
+            } else {
+                assert_eq!(keys::assign(board, 0x04, code).unwrap()[0].wire, golden, "{row}");
+            }
+        }
+        for row in rows(&file, "must_not_pass") {
+            assert!(check(board, &wire(board, text(row, "hex"))).is_err(), "{board:?}: {row}");
+        }
+        // The board's own keys, which no other key may become.
+        for row in rows(&file, "own_code_only") {
+            let (code, golden) = (byte(row, "code"), wire(board, text(row, "hex")));
+            let its_own = text(row, "board") == id;
+            assert_eq!(check(board, &golden).is_ok(), its_own, "{board:?}: {row}");
+            assert_eq!(board.hid(byte(row, "led")) == Some(code), its_own, "{board:?}: {row}");
+        }
+        // The lamps without a key.
+        let row = rows(&file, "leds").iter().find(|r| text(r, "board") == id).expect("the board's lamps");
+        let bare = row["without_a_key"].as_array().expect("a list");
+        let bare: HashSet<u8> = bare.iter().map(|n| n.as_u64().unwrap() as u8).collect();
+        let ours: HashSet<u8> = (0..LEDS as u8).filter(|&led| board.hid(led).is_none()).collect();
+        assert_eq!(ours, bare, "{board:?}");
+        assert_eq!(board.hid(byte(row, "fn_led")), Some(kb_protocol::shinetek::FN_KEY));
     }
 }
 

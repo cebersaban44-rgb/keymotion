@@ -19,11 +19,13 @@ pub const KEY_PAUSE_MS: u32 = 200;
 /// player, E9/EA volume down and up, EB mute, EC stop, ED/EF previous and
 /// next track, EE play/pause, F0 mail, F1 home page, F2 calculator, F3–F6
 /// browser back, forward, stop and refresh, F7 search, F8 favourites, F9 my
-/// computer, FA/FC screen brighter and darker.
-pub const MEDIA: [u8; 20] = [
-    0xE8, 0xE9, 0xEA, 0xEB, 0xEC, 0xED, 0xEE, 0xEF, 0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA,
-    0xFC,
-];
+/// computer.
+///
+/// AJAZZ's pages also list FA and FC, screen brighter and darker. They are
+/// left out: the Windows program has neither, and the pages themselves name
+/// FB for "darker" in another place.
+pub const MEDIA: [u8; 18] =
+    [0xE8, 0xE9, 0xEA, 0xEB, 0xEC, 0xED, 0xEE, 0xEF, 0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9];
 
 /// Whether the maker's tool lets a key become `code`: the keys of a full
 /// keyboard (its picture shows every usage up to `65` but `32`, the
