@@ -561,6 +561,23 @@ Bir `FF02` paketi `AA 55 CC 33`, bir komut, verisi ve 64 bayta kadar sıfırdan 
 
 AK108 V2'nin sayfası ışık paketlerini iki kez gönderiyor; Keymotion'ın kodu da öyle yapıyor. AK820'ye yalnız `07 FF FF`, efekt−1, parlaklık−1 ve hız−1 gidiyor; yazılım sürümü `07` numaralı özellik raporundan okunuyor.
 
+### AK820'nin tuş tablosu
+
+AK820'de tek bir tuş için komut yok. Klavye, değişen tuşların en çok on iki tuşluk bir listesini alıyor, hem de her zaman listenin tamamını: `07` numaralı rapordan 21 paket; sağlama toplamı, sıra numarası ve cevap yok.
+
+| Paket | Veri | Ne olduğu |
+|---|---|---|
+| 1 | `01 23 45 67` | Başlangıç |
+| 2–17 | `07 88` ve altı bayt, pakette sekiz kez | On iki makro ve kısayol yeri, 768 bayt. Keymotion bunları boş bırakıyor. |
+| 18 | `AB CD EF` | Yerlerin sonu |
+| 19 | `76 54 32 10` | Tuşların başlangıcı |
+| 20 | `07 99` ve altı bayt, sekiz kez | On iki tuş kodu, sonra on ikisinin ne olduğu, sonra sıfır |
+| 21 | `FE DC BA` | Son |
+
+Listede olmayan unutuluyor. Boş liste, AJAZZ'ın sayfasının bütün tuşları sıfırlarken gönderdiği şey ve Keymotion'ın geri dönüş yolu. Hiçbiri okunamıyor; bu yüzden tek kaynak uygulamanın kendi kaydı: bir kayıt, rehberin tuş adımından sonraki geri dönüş ve yarıda kesilen bir kayıttan sonraki ilk bağlantı hep oradan listenin tamamını yazıyor (`Keyboard::write_table`). Keymotion da sayfa gibi her paket için iki saniye bekliyor; biri takılırsa listeyi kapatıyor (21. paket), dinleniyor ve baştan başlıyor, toplam dört kez. Dördüncüden sonra başka hiçbir şey göndermiyor; sayfa ise orada, yarım yazılmış olabilecek yerlerin üstüne 18–21. paketlerle devam ediyor. hidapi bir saniye sonra vazgeçiyor ve bu süre değiştirilemiyor; bu yüzden yalnızca bu paketler kendi yazma işlevimizden gidiyor (`kb_winsys::slow_write`).
+
+Sayfanın iki şeyi dışarıda bırakıldı: ikinci bir `\` diye gösterdiği ama USB'nin Power dediği `66` kodu ve çalıştığını kimsenin görmediği, kendi numaralarıyla yazdığı medya tuşları.
+
 ### Yalnız üreticinin aracının gönderdiği
 
 Buradaki kurallar öteki ailelerdekinden sıkı, çünkü bir hata başkasının klavyesinde olur:
@@ -572,7 +589,7 @@ Buradaki kurallar öteki ailelerdekinden sıkı, çünkü bir hata başkasının
 - **Cevap vermeyen klavyeye hiçbir şey gitmiyor.** Her yazma, son 0,7 saniyede cevaplanmış bir durum sorusu ister (canlı kareler arasında 2 saniye). Tek istisna, canlı kipi kapatan ışık.
 - **Açılan kapatılıyor.** Canlı kip ancak dönülecek ışıkla birlikte açılabiliyor. O ışık sonunda, her hatadan sonra ve bir çökmeden ya da kablo çekildikten sonra, diskteki nottan, bir sonraki bağlantıda gönderiliyor. Bu arada biri klavyeden başka bir ışık seçerse onunki kalıyor. Yarım kalan bir renk tablosu da aynı şekilde kapatılıyor.
 
-Hiç gönderilmeyenler: `05` (bir sayfada ışığı kapatıyor; bir klavyenin ona uyduğu görülmedi), `08` (Bluetooth eşleşmeleri dahil fabrika ayarları), `0F` (bütün tuş atamalarını unutur), `09`, `0C`, `0D`, `10`, `13`, `14`, ekran komutları, AK820'nin tuş tabloları ile sıfırlaması `F0 AA` ve güncelleyiciye ait her şey.
+Hiç gönderilmeyenler: `05` (bir sayfada ışığı kapatıyor; bir klavyenin ona uyduğu görülmedi), `08` (Bluetooth eşleşmeleri dahil fabrika ayarları), `0F` (bütün tuş atamalarını unutur), `09`, `0C`, `0D`, `10`, `13`, `14`, ekran komutları, AK820'nin içi dolu makro ve kısayol yerleri ile sıfırlaması `F0 AA` ve güncelleyiciye ait her şey.
 
 ## Teşekkürler
 
