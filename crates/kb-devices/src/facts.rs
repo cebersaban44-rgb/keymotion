@@ -256,6 +256,7 @@ const SPARK_LINK: Facts = Facts {
     name: "sparklink",
     record_suffix: ".spark",
     usb_ids: UsbIds::Vendor(0x1CA6, &[(0x1CA4, 0x0601)]),
+    // Its own word, and not that of the facts below.
     writable: false,
     // 0 to 100 on the keyboard, 0 among them.
     lowest_level: 0,
@@ -336,5 +337,22 @@ mod tests {
         for m in crate::catalogue().unwrap() {
             assert!(!m.id.contains('.'), "{}", m.id);
         }
+    }
+
+    /// Which families are written to, by name: one built on another's facts
+    /// must not get it from there. Of those nobody of the project has a
+    /// keyboard of, exactly these three are.
+    #[test]
+    fn what_may_be_written_to_is_said_by_name() {
+        let open: Vec<_> = Protocol::ALL.into_iter().filter(|p| p.facts().writable).collect();
+        assert_eq!(open, [Protocol::SonixFf13, Protocol::AjazzAa, Protocol::ShinetekFf02, Protocol::ShinetekFf01]);
+        let guided = open.into_iter().filter(|p| !p.facts().results_carry);
+        let ids: Vec<(u16, u16)> = guided
+            .flat_map(|p| match p.facts().usb_ids {
+                UsbIds::Only(ids) => ids.to_vec(),
+                _ => panic!("{p} would be written to on ids nobody named"),
+            })
+            .collect();
+        assert_eq!(ids, [(0x1A2C, 0xA036), (0x1A2C, 0xA143), (0x1A2C, 0x6E81)]);
     }
 }

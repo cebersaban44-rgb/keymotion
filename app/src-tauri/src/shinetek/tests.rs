@@ -389,7 +389,8 @@ fn a_light_chosen_on_the_keyboard_is_left_alone() {
 }
 
 /// The same with keys painted over the old light: they don't come back over
-/// the new one, be it the same effect in another colour or one nobody knows.
+/// the new one, be it the same effect in another colour. One nobody knows
+/// replaces nothing.
 #[test]
 fn a_light_chosen_during_a_stream_stays_over_painted_keys() {
     let same = Light { color: 5, ..old_light(Board::Ak820Max) };
@@ -409,13 +410,23 @@ fn a_light_chosen_during_a_stream_stays_over_painted_keys() {
             sim.state().live = false;
             sim.state().report_light([9, 0, 0, 0, 0]);
         }
+        let painted = sim.state().paint;
         let e = std::iter::repeat_with(|| d.live_frame(vec![])).take(100).find_map(Result::err).expect("it is heard");
+        d.close_live().unwrap();
+        if !known_light {
+            // Nobody could set that one again: everything comes back.
+            assert!(matches!(e, Error::St(StError::Unclear)), "{e}");
+            d.run_due().unwrap();
+            assert!(shows_painted(&sim, &painted));
+            assert_eq!(d.light().unwrap().effect, request_of(Board::Ak820Max, old_light(Board::Ak820Max)));
+            continue;
+        }
         assert!(matches!(e, Error::St(StError::LiveEnded)), "{e}");
         let sent = sim.state().packets.len();
         d.close_live().unwrap();
         assert!(d.next_due().is_none() && !left_behind(&dir.0, RECORD));
         assert_eq!(sim.state().packets.len(), sent);
-        assert_eq!(d.light().map(|l| l.effect), known_light.then(|| request_of(Board::Ak820Max, same)));
+        assert_eq!(d.light().unwrap().effect, request_of(Board::Ak820Max, same));
     }
 }
 
@@ -464,6 +475,160 @@ fn a_light_chosen_while_the_old_one_waits_is_the_one_that_stays() {
             assert_eq!(shows(&sim), (false, false, theirs), "{i}");
             assert!(d.left().is_empty() && !left_behind(&dir.0, RECORD), "{i}");
             assert_eq!(d.light().unwrap().effect, request_of(Board::Ak820Max, theirs));
+        }
+    }
+}
+
+/// How a keyboard may say a light back that the computer sent, as if it had
+/// been chosen on it: in every answer, or in a report of its own, sooner or
+/// later.
+fn echoes() -> Vec<Faults> {
+    let late = [0, 1, 3, 8].map(|n| Faults { echo_after: Some(n), ..Faults::default() });
+    [Faults { marks_answers: true, ..Faults::default() }].into_iter().chain(late).collect()
+}
+
+/// Nobody chose the guide's light: the old one comes back when the guide puts
+/// it back, when that has to wait, and when the app was started again in
+/// between. And what is said back later still changes nothing.
+#[test]
+fn the_guides_own_light_said_back_is_nobodys_choice() {
+    type Change = (&'static str, fn(&mut StDriver) -> Result<()>);
+    const CHANGES: [Change; 5] = [
+        ("dimmer", |d| d.dimmer().map(|_| ())),
+        ("steady", |d| d.steady().map(|_| ())),
+        ("both", |d| {
+            d.dimmer()?;
+            d.steady().map(|_| ())
+        }),
+        ("paint", |d| {
+            d.steady()?;
+            d.paint_esc()
+        }),
+        ("live", |d| {
+            d.steady()?;
+            d.show().map(|_| ())
+        }),
+    ];
+    for echo in echoes() {
+        for (name, change) in CHANGES {
+            for how in ["at once", "later", "started again"] {
+                let at = format!("{name}, {how}, {echo:?}");
+                let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-said-back"));
+                let mut d = known(&sim, &dir);
+                sim.state().faults = echo.clone();
+                change(&mut d).unwrap();
+                match how {
+                    "at once" => d.undo().unwrap(),
+                    "later" => {
+                        d.end_show().unwrap();
+                        for _ in 0..3 {
+                            sim.wait(Duration::from_secs(15));
+                            d.hear().unwrap();
+                        }
+                        d.run_due().unwrap();
+                    }
+                    _ => {
+                        std::mem::forget(d);
+                        d = connect(&sim, &dir);
+                        d.hear().unwrap();
+                        assert!(d.next_due().is_some(), "{at}: forgotten");
+                        d.run_due().unwrap();
+                    }
+                }
+                for _ in 0..12 {
+                    d.ask().unwrap();
+                }
+                sim.wait(Duration::from_secs(2));
+                d.ask().unwrap();
+                assert!(untouched(&sim) && d.left().is_empty(), "{at}");
+                assert_eq!(d.light().unwrap().effect, request_of(Board::Ak820Max, old_light(Board::Ak820Max)), "{at}");
+            }
+        }
+    }
+}
+
+/// A save of painted keys is cut off, and the keyboard then says "painted" or
+/// its effect: neither the colours nor the light under them are given up.
+#[test]
+fn a_cut_save_survives_what_the_keyboard_says() {
+    for echo in echoes() {
+        for packet in 1.. {
+            let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-cut-save"));
+            let mut d = known(&sim, &dir);
+            d.apply_per_key(vec![(15, [200, 0, 0])], 5).unwrap();
+            let before = sim.state().paint;
+            let next = sim.state().packets.len() + packet;
+            sim.state().faults = Faults { fail_write: Some(next), ..echo.clone() };
+            let saved = d.apply_per_key(vec![(16, [0, 200, 0])], 5);
+            std::mem::forget(d);
+            sim.state().faults.fail_write = None;
+            let mut d = connect(&sim, &dir);
+            for _ in 0..3 {
+                d.ask().unwrap();
+                d.hear().unwrap();
+            }
+            if d.next_due().is_some() {
+                d.run_due().unwrap();
+            }
+            let at = format!("packet {packet}, {echo:?}");
+            let new = sim.state().paint[16] != [0; 3];
+            assert!(new || shows_painted(&sim, &before), "{at}");
+            let s = sim.state().clone();
+            assert!(s.painted && !s.live && s.light == old_light(s.board), "{at}");
+            assert_eq!(d.light().unwrap().effect, request_of(Board::Ak820Max, old_light(Board::Ak820Max)), "{at}");
+            if saved.is_ok() {
+                assert!(new, "{at}");
+                break;
+            }
+        }
+    }
+}
+
+/// A light chosen on the keyboard in the very moment it is asked before a
+/// write: that one stays.
+#[test]
+fn a_light_chosen_at_the_last_moment_stays() {
+    type Act = (&'static str, fn(&mut StDriver) -> Result<()>);
+    const ACTS: [Act; 6] = [
+        ("dimmer", |d| d.dimmer().map(|_| ())),
+        ("steady", |d| d.steady().map(|_| ())),
+        ("paint", |d| d.paint_esc()),
+        ("back", |d| d.back().map(|_| ())),
+        ("undo", |d| d.undo()),
+        ("live", |d| {
+            for _ in 0..100 {
+                d.show()?;
+            }
+            d.end_show()
+        }),
+    ];
+    let theirs = Light { effect: 9, ..Light::FACTORY };
+    for (name, act) in ACTS {
+        // Up to right before the act, its last answer so old that the
+        // keyboard is asked again.
+        let begun = || {
+            let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-last-moment"));
+            let mut d = known(&sim, &dir);
+            if matches!(name, "back" | "undo") {
+                d.steady().unwrap();
+            }
+            sim.wait(Duration::from_secs(1));
+            (sim, dir, d)
+        };
+        let (sim, _dir, mut d) = begun();
+        let before = sim.state().packets.len();
+        act(&mut d).unwrap();
+        let sent = sim.state().packets.clone();
+        let questions: Vec<usize> = (before..sent.len()).filter(|&i| sent[i][5] == cmd::STATUS).collect();
+        assert!(!questions.is_empty(), "{name}");
+        for question in questions {
+            let (sim, _dir, mut d) = begun();
+            sim.state().faults.light_before = Some((question + 1, theirs));
+            let _ = act(&mut d);
+            d.undo().unwrap();
+            assert_eq!(shows(&sim), (false, false, theirs), "{name}, packet {question}");
+            assert!(d.left().is_empty(), "{name}, packet {question}");
+            assert_eq!(d.light().unwrap().effect, request_of(Board::Ak820Max, theirs), "{name}, packet {question}");
         }
     }
 }

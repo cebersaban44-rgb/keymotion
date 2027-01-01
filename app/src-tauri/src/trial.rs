@@ -220,9 +220,13 @@ impl Tried<'_> {
         open
     }
 
-    /// Its owner saw `step` work in the guide, on this firmware.
+    /// Its owner saw `step` work in the guide, on this firmware and this
+    /// computer. Known only where nothing is brought in
+    /// ([`tried_by_its_owner`]): elsewhere the answer may be from a backup
+    /// file, which anyone can have made.
     pub fn worked_here(&self, step: UnlockStep) -> bool {
-        self.kept.is_some_and(|t| t.unlocked.contains(&step)) && self.open().contains(&step)
+        let carries = self.model.protocol_of(self.mode).facts().results_carry;
+        !carries && self.kept.is_some_and(|t| t.unlocked.contains(&step)) && self.open().contains(&step)
     }
 
     /// Those open because this computer saved with them before, and for no

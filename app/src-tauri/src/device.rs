@@ -5021,7 +5021,15 @@ impl Actor {
                         self.guide.saw();
                         Ok(None)
                     }
-                    Ok(false) => self.guide_undo().map(Some),
+                    Ok(false) => self.guide_undo().map(Some).and_then(|light| {
+                        if over {
+                            self.guide_do(|s| {
+                                s.shown_to_the_end();
+                                Ok(())
+                            })?;
+                        }
+                        Ok(light)
+                    }),
                     Err(end) => Err(end),
                 };
                 (LIVE_EVERY, piece)
