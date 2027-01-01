@@ -2514,7 +2514,7 @@ export const zhCN: Partial<Messages> = {
   "act.notice.missing.title": "无法打开 {name}",
   "act.notice.missing.body": "它可能已被移动或删除。请在“自定义按键”页面重新选择。",
   "act.notice.fast.title": "{key} 键已暂停 10 秒",
-  "act.notice.fast.body": "按得过于频繁，按键可能卡住了。",
+  "act.notice.fast.body": "连续按了很多次，按键可能卡住了。10 秒内不再按下，就会恢复。",
   "act.import.off": "这份备份中的按键默认处于关闭状态。请查看每个按键的操作，再逐个开启你需要的。",
   "act.import.profile": "这个文件中有 {count} 个按键设置了快速操作。快速操作不会随文件导入，这些按键已恢复默认。",
   "lack.screen.title": "此键盘没有 Keymotion 可用的屏幕",

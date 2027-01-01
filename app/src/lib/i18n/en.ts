@@ -2577,7 +2577,7 @@ export const en = {
   "act.notice.missing.title": "Couldn't open {name}",
   "act.notice.missing.body": "It may have been moved or deleted. Choose it again on the Key mapping page.",
   "act.notice.fast.title": "{key} is paused for 10 seconds",
-  "act.notice.fast.body": "It was pressed too often; the key may be stuck.",
+  "act.notice.fast.body": "It was pressed many times in a row; the key may be stuck. It works again after 10 seconds without a press.",
   "act.import.off": "The keys in this backup came turned off. Check what each one does, then turn on the ones you want.",
   "act.import.profile": "{count, plural, one {In this file, # key had a quick action. Quick actions don't come with the file; the key is back to its default.} other {In this file, # keys had a quick action. Quick actions don't come with the file; the keys are back to their defaults.}}",
   "lack.screen.title": "Keymotion has no screen to use on this keyboard",

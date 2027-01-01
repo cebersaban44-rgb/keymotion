@@ -2567,7 +2567,7 @@ export const tr: Messages = {
   "act.notice.missing.title": "{name} açılamadı",
   "act.notice.missing.body": "Taşınmış ya da silinmiş olabilir. Tuş atama sayfasında yeniden seçin.",
   "act.notice.fast.title": "{key} tuşu 10 saniye durduruldu",
-  "act.notice.fast.body": "Çok sık basıldı; tuş takılmış olabilir.",
+  "act.notice.fast.body": "Üst üste çok kez basıldı; tuş takılmış olabilir. 10 saniye hiç basılmazsa yeniden çalışır.",
   "act.import.off": "Yedekteki tuşlar kapalı geldi. Her birinin ne yaptığına bakın, kullanacaklarınızı tek tek etkinleştirin.",
   "act.import.profile": "Bu dosyada {count} tuşta hızlı işlem vardı. Hızlı işlemler dosyayla gelmez; bu tuşlar varsayılana döndü.",
   "lack.screen.title": "Bu klavyede Keymotion'ın kullanabileceği bir ekran yok",
