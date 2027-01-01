@@ -35,14 +35,15 @@ ilgilendiren bir değişiklik bunu belirtir.
 - AULA S75 Pro'nun ekranına, deneme rehberindeki adımından sonra resim
   gönderilebilir.
 - **AJAZZ'ın AK820 MAX ve AK108 V2 klavyeleri ile aynı üreticinin yongasını
-  taşıyan AK820** için ayrı bir deneme rehberi var. Işığı, renkleri ve tuşları
-  küçük adımlarla dener (AK820'de yalnız ışığı), her adımdan önce neyin geri
-  gelmeyeceğini söyler ve klavyenizde çalışanı açar. Işıklar sayfası bu
-  klavyelerin kendi efektlerini ve renklerini, Tuş atama sayfası da yalnız
-  kabul ettiklerini gösterir.
+  taşıyan AK820** için ayrı bir deneme rehberi var. Işığı, renkleri, tuşları
+  ve bir makroyu küçük adımlarla dener (AK820'de yalnız ışığı), her adımdan
+  önce neyin geri gelmeyeceğini söyler ve klavyenizde çalışanı açar. Işıklar
+  sayfası bu klavyelerin kendi efektlerini ve renklerini, Tuş atama sayfası da
+  yalnız kabul ettiklerini gösterir.
 - **AJAZZ'ın SparkLink platformundaki AK820 V2 ve AK980 MAX klavyeleri** için
   de deneme rehberi var. Önce klavyeyi yedekler, sonra ışığı, tuşları ve bir
-  makroyu küçük adımlarla dener ve klavyenizde çalışanı açar. Başka markaların
+  makroyu küçük adımlarla dener ve klavyenizde çalışanı açar. Klavyenin kendi
+  renk sırası da sonra Işıklar sayfasında değiştirilebilir. Başka markaların
   bu platformdaki klavyeleri de tanınıyor. Keymotion onlarda henüz değişiklik
   yapamıyor; gönderdiğiniz bilgiler buna yardım ediyor.
 - **Kabloyu takmaya yardım:** yalnız 2.4 GHz alıcı ya da Bluetooth bağlıyken
@@ -81,9 +82,10 @@ ilgilendiren bir değişiklik bunu belirtir.
 - Saatin yanındaki simge, okunmamış bir mesaj varken yeşil nokta gösteriyor.
 - Tuş atama sayfası, F13–F24 tuşlarının kablodan gitmediğini yalnız gerçekten
   gitmeyen klavyelerde söylüyor.
-- Kullanım verisi, açıksa, güncellemelerin ve bildirimlerin ne olduğunu da
-  sayıyor; hangi mesaj olduğunu asla. Önceden evet dediyseniz Keymotion önce
-  bir kez daha soruyor.
+- Kullanım verisi, açıksa, güncellemelerin ve bildirimlerin ne olduğunu,
+  Keymotion'ın yalnız okuduğu bir klavyede de hangi bölümün beklenmedik
+  olduğunu sayıyor; hangi mesaj olduğunu ya da klavyede ne olduğunu asla.
+  Önceden evet dediyseniz Keymotion önce bir kez daha soruyor.
 - Sorun raporlarında bilgisayarın işlemcisinin x64 mü ARM64 mü olduğu da
   yazıyor.
 
@@ -104,6 +106,10 @@ ilgilendiren bir değişiklik bunu belirtir.
   durduruyor.
 - Epomaker HE80: Kapalı kaydedilince artık kaydedilmediği yazmıyor. Hatayı
   nqble buldu ve ölçtü.
+- AK980 V2 PRO: klavyenin kendi Fn kısayolları artık sizin atamanız gibi
+  görünmüyor; Fn katmanını sıfırlamak da onlara dokunmuyor.
+- Işık kapalıyken alınan bir yedeği geri yüklemek, ikisini ayırt eden
+  klavyelerde artık tuş renklerini açmıyor.
 - Deneme rehberinde hızlı ilerleyince adım artık kaybolmuyor.
 - **Klavyelere artık sahip olmadıkları bir özellik sunulmuyor:** ışıksız
   satılan modelde ışık, klavyede olmayan makro, renk ya da efekt görünmüyor.

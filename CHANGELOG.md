@@ -37,14 +37,15 @@ are only on GitHub. A change that concerns only one of them says so.
 - Pictures can go to the screen of the AULA S75 Pro, after its step in the
   test guide.
 - **AJAZZ's AK820 MAX and AK108 V2, and the AK820 on the same maker's chip,**
-  have a test guide of their own. It tries light, colors and keys in small
-  steps (on the AK820 only the light), says before each what won't come back,
-  and opens what worked on your keyboard. The Lighting page shows these
+  have a test guide of their own. It tries light, colors, keys and a macro in
+  small steps (on the AK820 only the light), says before each what won't come
+  back, and opens what worked on your keyboard. The Lighting page shows these
   keyboards' own effects and colors, and the Key mapping page only what they
   take.
 - **AJAZZ's AK820 V2 and AK980 MAX, on the SparkLink platform,** have a test
   guide too. It backs the keyboard up first, then tries light, keys and a
-  macro in small steps, and opens what worked on your keyboard. Other brands'
+  macro in small steps, and opens what worked on your keyboard. The keyboard's
+  own row of colors can then be changed on the Lighting page. Other brands'
   keyboards on this platform are recognized. Keymotion can't change those yet;
   the details you send help us get there.
 - **Help with connecting the cable:** with only a 2.4 GHz receiver or
@@ -86,8 +87,9 @@ are only on GitHub. A change that concerns only one of them says so.
 - The Key mapping page says that F13 to F24 don't go over the cable only on
   keyboards where that is so.
 - Usage data, while it's on, also counts what became of updates and
-  notifications, never which message it was. If you agreed to it before,
-  Keymotion asks you once more first.
+  notifications, and which part of a keyboard's answers looked unexpected if
+  Keymotion only reads it, never which message it was or what the keyboard
+  held. If you agreed to it before, Keymotion asks you once more first.
 - Problem reports also say whether the computer has an x64 or an ARM64
   processor.
 
@@ -107,6 +109,10 @@ are only on GitHub. A change that concerns only one of them says so.
   seconds first.
 - Epomaker HE80: saving Off no longer says that it wasn't saved. Found and
   measured by nqble.
+- AK980 V2 PRO: the keyboard's own Fn shortcuts are no longer shown as set by
+  you, and resetting the Fn layer leaves them alone.
+- Restoring a backup made while the light was off no longer turns key colors
+  on, on keyboards that tell the two apart.
 - The test guide no longer loses a step when you click through it quickly.
 - **Keyboards are no longer offered what they don't have,** such as lights on
   models sold without them, or macros, colors and effects they lack. The keys
