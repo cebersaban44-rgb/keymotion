@@ -170,7 +170,8 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     name: b.title ?? b.name,
     product: b.name,
     pid: hex(usb[1]),
-    firmware: null,
+    // Any real one on the cable says its own; the guide goes by it.
+    firmware: "1.00",
     vendor: "",
     protocol: b.family === "aa" ? "ajazz-aa" : "sonix-ff13",
     layout: SIZES.find(([most]) => geometry.keys.length <= most)![1],
