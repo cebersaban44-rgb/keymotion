@@ -414,9 +414,8 @@ impl SimBoard {
         let kind = Kind::named(name);
         let Some(board) = Board::named(name).or(kind.as_ref().map(|_| Board::Ak980)) else {
             return Err(format!(
-                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-sk98`, `aa-unknown`, \
-                 `aa-nameless`, `aa-he80`, `ff13-aks075`, `rx980`, `shinetek-ak820max`, `shinetek-ak108v2`, \
-                 `shinetek-ak820`, `shinetek-other` and \
+                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-sk98`, `aa-unknown`, `aa-nameless`, \
+                 `aa-he80`, `ff13-aks075`, `rx980`, `shinetek-ak820max`, `shinetek-ak108v2`, `shinetek-ak820`, `shinetek-other` and \
                  `sparklink-ak820v2`"
             ));
         };

@@ -712,8 +712,7 @@ mod tests {
         let open = open_steps(Standing::Untested, m, &m.modes[0], None, Some(&all));
         assert_eq!(open.into_iter().collect::<Vec<_>>(), [UnlockStep::Keymap, UnlockStep::Macros, UnlockStep::Restore]);
         let v2 = model("ajazz-ak980-v2-pro");
-        let has = |step| offered(v2, &v2.modes[0], step);
-        assert!(UnlockStep::ALL.iter().all(|&step| has(step) != OWN.contains(&step)));
+        assert!(UnlockStep::ALL.iter().all(|&step| offered(v2, &v2.modes[0], step) != OWN.contains(&step)));
         // An effect is all the older Shinetek board takes.
         let ak820 = model("ajazz-ak820");
         let open = open_steps(Standing::Untested, ak820, &ak820.modes[0], None, Some(&all));

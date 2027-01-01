@@ -751,12 +751,12 @@ pub struct KeyboardFacts {
     /// The keyboard says itself how it stands (whether it charges, its
     /// screen); else its lights tell what they can.
     pub reports_itself: bool,
-    /// The keyboard says what its own settings are (sleep time, key
-    /// response); else the app's record is all there is of them.
-    pub reports_settings: bool,
     /// It shows live frames: a preview, music, gauges, reminders. Else its
     /// light is one of its effects and nothing more.
     pub live_lights: bool,
+    /// The keyboard says what its own settings are (sleep time, key
+    /// response); else the app's record is all there is of them.
+    pub reports_settings: bool,
     /// The saved lighting comes back some seconds after a preview, and the
     /// page says so.
     pub says_light_lingers: bool,
@@ -789,8 +789,8 @@ impl From<&kb_devices::Facts> for KeyboardFacts {
             read_when_opened: f.read_when_opened,
             backups: f.backups,
             reports_itself: f.reports_itself,
-            reports_settings: f.reports_settings,
             live_lights: f.live_lights,
+            reports_settings: f.reports_settings,
             says_light_lingers: f.says_light_lingers,
             red_read_back_is_open: f.red_read_back_is_open,
             clock_turns_the_screen: f.clock_turns_the_screen,
@@ -1549,8 +1549,8 @@ mod tests {
                     "readWhenOpened": aa,
                     "backups": aa,
                     "reportsItself": aa || family == "shinetek-ff02",
-                    "reportsSettings": aa,
                     "liveLights": family != "shinetek-ff01",
+                    "reportsSettings": aa,
                     "saysLightLingers": aa,
                     "redReadBackIsOpen": ff13,
                     "clockTurnsTheScreen": ff13,
@@ -1561,9 +1561,9 @@ mod tests {
                     "makersPage": m.protocol_of(mode).facts().makers_page,
                 });
                 assert_eq!(json["facts"], facts);
-                // "AA" keyboards have no level 0, and one ends at 4.
+                // Only "04 xx" keyboards have a level 0, and one ends at 4.
                 let x87 = m.id == "board-x87pro-aa" && mode.pid == 0x80A1;
-                let levels = LevelRange { min: u8::from(aa), max: if x87 { 4 } else { 5 } };
+                let levels = LevelRange { min: u8::from(!ff13), max: if x87 { 4 } else { 5 } };
                 let limits = KeyboardLimits {
                     brightness: levels,
                     speed: levels,
