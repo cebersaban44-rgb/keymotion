@@ -2511,6 +2511,7 @@ export const tr: Messages = {
   "guide.first.moreEffects": "Önce bu efektlerden birini klavyeye kaydedin.",
   "guide.first.again": "Bu adımda daha önce bir şey kaydetmiştiniz. Bir şeyi değiştirip yeniden klavyeye kaydedin ve ne olduğuna bakın.",
   "guide.unsaved": "Henüz klavyeye bir şey kaydedilmedi. Bir efekt ya da renk seçmek klavyeyi tek başına değiştirmez. Sayfanın altındaki Klavyeye kaydet'e tıklayıp tuşlara bakın.",
+  "guide.unsaved.same": "Bu adımda henüz bir şey kaydedilmedi; şu an seçili olan klavyede zaten var. Önce başka bir efekt ya da renk seçin, sonra Klavyeye kaydet'e tıklayın.",
   "guide.saveError": "Kaydederken bir hata oldu. Klavye yine de dediğinizi yaptıysa Çalıştı'yı seçebilirsiniz.",
   "guide.back": "Geri",
   "guide.next": "Sonraki adım",

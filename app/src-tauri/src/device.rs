@@ -1789,8 +1789,8 @@ struct Actor {
     /// Steps something was written for in this session, by trial key: the
     /// question after a save on a page is about one of these.
     written_steps: BTreeSet<(String, UnlockStep)>,
-    /// The request's write ended in an error after something went out to the
-    /// keyboard ([`driver::Error::went_out`]).
+    /// The request's write ended in an error after a page of it had gone to
+    /// the keyboard ([`Driver::pages_sent`]).
     went_out: bool,
     /// A live stream was held back on an untested model (logged once).
     live_locked: bool,
@@ -3071,9 +3071,11 @@ impl Actor {
             self.command = Some(Command { path: path.clone(), record_id: usb.record_id, driver, live: false });
         }
         let cmd = self.command.as_mut().expect("opened above");
+        let pages = cmd.driver.pages_sent();
         match f(cmd) {
             Ok(v) => Ok(v),
             Err(e) => {
+                let sent = cmd.driver.pages_sent() != pages;
                 // The keyboard now and then refuses one real-time frame
                 // (`FF`, about 1 in 100); the next one goes 50 ms later.
                 // `send_live` warns when they keep failing.
@@ -3082,7 +3084,7 @@ impl Actor {
                 } else {
                     tracing::warn!("command failed: {e}");
                 }
-                self.went_out |= self.write_step.is_some() && e.went_out();
+                self.went_out |= self.write_step.is_some() && sent;
                 if e.is_transport() {
                     self.command = None;
                     if read_when_opened {
@@ -4258,9 +4260,6 @@ impl Actor {
         self.trials.answer(key, step, answer, now_ms());
         if step == UnlockStep::Screen && self.trial_key().as_deref() == Some(key) {
             self.trials.screen_was(key, self.usb_screen_bytes());
-        }
-        if !worked && self.trying.as_ref().is_some_and(|(k, s)| k == key && *s == step) {
-            self.trying = None;
         }
         if step == UnlockStep::Settings {
             if let Some(b) = self.trials.keyboards.get_mut(key).and_then(|t| t.settings_before.as_mut()) {
@@ -5532,6 +5531,8 @@ mod tests {
             save(&mut a, 26).unwrap();
             assert_eq!(on_it(), 26);
             a.trial_answer(&key, MORE, StepAnswer::Failed(FailedHow::Nothing)).unwrap();
+            save(&mut a, 27).expect("second thoughts, while the step is shown");
+            a.trial_try(key.clone(), None).unwrap();
             assert_eq!(save(&mut a, 27), locked());
             save(&mut a, 2).unwrap();
             assert_eq!(on_it(), 2);
@@ -6424,7 +6425,8 @@ mod tests {
             assert!(Trials::load(&dir.0).keyboards[&key].unlocked.contains(&UnlockStep::Effect));
             assert_eq!(reason(&info(&a), FeatureId::Profiles), None, "a profile's lighting part is open now");
 
-            // "Didn't work" locks the step again, even while it is shown.
+            // "Didn't work" locks the step again once the guide leaves it;
+            // until then its owner can think again and save.
             call(&mut a, |reply| Request::TrialTry { key: key.clone(), step: Some(UnlockStep::Macros), reply })
                 .unwrap();
             let answer = StepAnswer::Failed(FailedHow::Stuck);
@@ -6432,7 +6434,11 @@ mod tests {
                 .unwrap();
             a.enumerate();
             let t = info(&a).trial.unwrap();
-            assert_eq!((t.trying, t.failed.as_slice()), (None, &[UnlockStep::Macros][..]));
+            assert_eq!((t.trying, t.failed.as_slice()), (Some(UnlockStep::Macros), &[UnlockStep::Macros][..]));
+            call(&mut a, |reply| Request::TrialTry { key: key.clone(), step: None, reply }).unwrap();
+            a.enumerate();
+            let t = info(&a).trial.unwrap();
+            assert_eq!((t.trying, t.open.as_slice()), (None, &[UnlockStep::Effect][..]));
 
             // A step for another keyboard is refused.
             assert!(call(&mut a, |reply| Request::TrialTry {

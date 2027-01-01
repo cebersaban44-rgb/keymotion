@@ -86,7 +86,10 @@ export function ActionBar({
     if (!point || point.step !== step) return;
     setPointed(true);
     const id = window.setTimeout(() => setPointed(false), 2500);
-    return () => window.clearTimeout(id);
+    return () => {
+      window.clearTimeout(id);
+      setPointed(false);
+    };
   }, [point, step]);
 
   // A new edit replaces the last result ("saved" or the error).

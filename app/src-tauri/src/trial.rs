@@ -6,7 +6,8 @@
 //! it, live lighting included, stays locked. The guided test opens them one
 //! at a time ([`UnlockStep`]): while the guide shows a step, that way of
 //! writing is open for the session; when the user answers "Worked" it stays
-//! open on this computer, otherwise it locks again. "Worked" is taken only
+//! open on this computer, otherwise it locks again once the guide leaves the
+//! step. "Worked" is taken only
 //! once something was written on the step (device.rs `may_have_worked`): the
 //! answers open the same on other owners' keyboards. Reading is always free.
 //! A way of writing owners saw work on such keyboards is open for everyone

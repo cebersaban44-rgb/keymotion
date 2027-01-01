@@ -105,6 +105,7 @@ import {
 } from "../lib/aaGuideRules";
 import { featureReason, unlockStepOf, writingFeaturesOf } from "../lib/features";
 import { modelTitle, useT, type MessageKey, type Translate } from "../lib/i18n";
+import { lightToSave, useLighting } from "../lib/lighting";
 import { codeFromHid, hidFromCode } from "../lib/hidCodes";
 import { inlineError, type InlineError } from "../lib/errors";
 import { getDiagnostics, getKeyboardSettings } from "../lib/ipc";
@@ -783,10 +784,15 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   // "Didn't work" on something that was only chosen: no answer yet.
   const [asked, setAsked] = useState<"no" | "asked" | "nothing">("no");
   const unsaved = asked !== "no" && onlyChosen(step, seen);
+  // Whether that page's save button has something to save.
+  const toSave = useLighting((s) => {
+    if (step === "perKey") return lightToSave(s, step, more);
+    return (step === "effect" || step === "moreEffects") && !!kb?.effects.includes(s.effect.mode) && lightToSave(s, step, more);
+  });
   const choose = (r: GuideResult, h?: FailedHow) => {
     setError(null);
     if (r === "failed" && onlyChosen(step, seen, h)) {
-      if (!unsaved) pointAtSave(step);
+      if (!unsaved && toSave) pointAtSave(step);
       setAsked(h ? "nothing" : "asked");
       return;
     }
@@ -917,7 +923,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                 data-guide-first={step}
                 data-guide-unsaved={unsaved ? "" : undefined}
               >
-                {t(unsaved ? "guide.unsaved" : savedBefore(progress, step) ? "guide.first.again" : FIRST[step])}
+                {t(unsaved ? (toSave ? "guide.unsaved" : "guide.unsaved.same") : savedBefore(progress, step) ? "guide.first.again" : FIRST[step])}
               </p>
             )}
             {errored === step && !result && (

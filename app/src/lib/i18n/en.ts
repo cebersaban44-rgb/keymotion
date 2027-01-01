@@ -2521,6 +2521,7 @@ export const en = {
   "guide.first.moreEffects": "First save one of these effects to the keyboard.",
   "guide.first.again": "You saved something on this step before. Change something, save it to the keyboard again and see what happens.",
   "guide.unsaved": "Nothing was saved to the keyboard yet. Choosing an effect or a color doesn't change the keyboard by itself. Click Save to keyboard at the bottom of the page, then look at the keys.",
+  "guide.unsaved.same": "Nothing was saved on this step yet, and what is chosen now is already on the keyboard. Choose another effect or color first, then click Save to keyboard.",
   "guide.saveError": "Saving ended in an error. If the keyboard did it all the same, you can still choose Worked.",
   "guide.back": "Back",
   "guide.next": "Next step",

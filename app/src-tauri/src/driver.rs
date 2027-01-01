@@ -95,26 +95,6 @@ impl Error {
         }
     }
 
-    /// It came after something had gone out, so the keyboard may have done it
-    /// all the same: not a refusal of our own, nor one that found no session
-    /// to write in.
-    pub fn went_out(&self) -> bool {
-        use kb_core::sonix::DriverError as Ff13;
-        match self {
-            Self::Ff13(e) => !matches!(e, Ff13::Blocked(_) | Ff13::Invalid(_) | Ff13::Busy),
-            Self::Aa(e) | Self::AaScreen(e) => matches!(
-                e,
-                AaError::Transport(_)
-                    | AaError::ShortWrite { .. }
-                    | AaError::Timeout { .. }
-                    | AaError::Mismatch { .. }
-                    | AaError::Readback { .. }
-                    | AaError::RestoreIncomplete { .. }
-            ),
-            Self::Refused(_) => false,
-        }
-    }
-
     /// A refusal that happens now and then and needs no warning: the "04 xx"
     /// keyboard refuses about one real-time frame in 100 (`FF` to `04 20`),
     /// and the next one goes 50 ms later; an "AA" keyboard takes no command
@@ -282,6 +262,15 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(_) => None,
             Self::Aa(d) => d.read_only(),
+        }
+    }
+
+    /// Packets that change what the keyboard holds, sent so far: a save that
+    /// failed without one left it as it was.
+    pub fn pages_sent(&self) -> u64 {
+        match self {
+            Self::Ff13(d) => d.pages_sent(),
+            Self::Aa(d) => d.pages_sent(),
         }
     }
 
@@ -928,23 +917,6 @@ mod tests {
         let frame = vec![(1, [255, 0, 0]), (2, [0, 0, 255])];
         let (a, b) = both(|d| d.live_frame(frame.clone()).map(|_| ()), |s| s.realtime_frame(frame.clone()));
         assert_eq!(a, b, "live frame");
-    }
-
-    /// Only a save that may have reached the keyboard can have worked.
-    #[test]
-    fn an_error_says_whether_anything_went_out() {
-        for (e, out) in [
-            (Error::Ff13(DriverError::NoEcho(0x13)), true),
-            (Error::Ff13(DriverError::Checksum { expected: 1, got: 2 }), true),
-            (Error::Ff13(DriverError::Busy), false),
-            (Error::Aa(AaError::Readback { what: "effect" }), true),
-            (Error::Aa(AaError::Timeout { cmd: 0x23 }), true),
-            (Error::Aa(AaError::NotSane(Vec::new())), false),
-            (Error::Aa(AaError::Unsupported("x")), false),
-            (Error::Refused("read-only".into()), false),
-        ] {
-            assert_eq!(e.went_out(), out, "{e}");
-        }
     }
 
     #[test]

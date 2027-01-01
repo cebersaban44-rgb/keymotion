@@ -2463,6 +2463,7 @@ export const zhCN: Partial<Messages> = {
   "guide.first.moreEffects": "请先将其中一个灯效保存到键盘。",
   "guide.first.again": "你之前在这一步保存过内容。请改动一下，重新保存到键盘，看看有什么变化。",
   "guide.unsaved": "还没有向键盘保存任何内容。只选择灯效或颜色不会改变键盘。请点击页面底部的“保存到键盘”，再看看按键。",
+  "guide.unsaved.same": "这一步还没有保存过内容，而当前选择的内容键盘上已经有了。请先选择其他灯效或颜色，再点击“保存到键盘”。",
   "guide.saveError": "保存时出错了。如果键盘仍然照做了，你可以选择“正常”。",
   "guide.back": "返回",
   "guide.next": "下一步",

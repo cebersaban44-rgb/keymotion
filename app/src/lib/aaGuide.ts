@@ -264,17 +264,15 @@ export function pointAtSave(step: GuideStep) {
   useGuide.setState({ pointAtSave: { step } });
 }
 
-/** "Restore the backup" after a step that went wrong: on a model nobody
- *  tried, restoring is opened for the session first (the safety net comes
- *  before the lock), then the backups are shown. */
+/** "Restore the backup" after a step that went wrong: the backups are shown,
+ *  and on a model nobody tried restoring is opened for the session (the
+ *  safety net comes before the lock). The step shown opens again after the
+ *  restore, or once the user is on another page (`useGuideFollow`): the page
+ *  is opened first, so that this one isn't taken for the other. */
 export function restoreFromGuide() {
   const key = trialKey();
-  const go = () => goThere({ page: "connection", backups: true });
-  if (key) trialTry(key, "restore").then(go, (e) => {
-    console.error("restore not opened", e);
-    go();
-  });
-  else go();
+  goThere({ page: "connection", backups: true });
+  if (key) trialTry(key, "restore").catch((e) => console.error("restore not opened", e));
 }
 
 /** Save the app's backup file before the steps, for a keyboard that keeps
@@ -471,6 +469,15 @@ export function useGuideFollow() {
   }, [trialKeyNow, trying]);
   const doneNow = on?.trial?.done ?? null;
   const erroredNow = on?.trial?.errored ?? null;
+  // "Restore the backup" opened restoring in place of the step shown: that
+  // one is its owner's to try again once the restore is over, or left.
+  const elsewhere = useApp((s) => s.page !== "connection");
+  const restoring = on?.trial?.trying === "restore" && trying !== null && trying !== "restore";
+  const over = restoring && (elsewhere || doneNow === "restore" || erroredNow === "restore");
+  useEffect(() => {
+    if (!over || !trialKeyNow) return;
+    trialTry(trialKeyNow, trying as UnlockStep).catch((e) => console.error("guide step not opened again", e));
+  }, [over, trialKeyNow, trying]);
   useEffect(() => {
     const { done, errored } = useGuide.getState();
     if ((done ?? errored ?? shownStep) !== shownStep) useGuide.setState({ done: null, errored: null });

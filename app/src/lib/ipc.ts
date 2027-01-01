@@ -1272,7 +1272,6 @@ export async function trialAnswer(key: string, step: UnlockStep, answer: StepAns
     } else {
       mockTrial.open.delete(step);
       if (answer.result === "failed") mockTrial.failed.add(step);
-      if (mockTrial.trying === step) mockTrial.trying = null;
     }
     if (step === "settings") mockSettingsBack();
     mockEmitKeyboards();

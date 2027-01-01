@@ -634,6 +634,11 @@ impl AaDriver {
         }
     }
 
+    /// See [`AaKeyboard::writes_sent`].
+    pub fn pages_sent(&self) -> u64 {
+        self.kb.writes_sent()
+    }
+
     /// One frame (RAM only, any effect mode). Held back, with no error,
     /// while the keyboard ignores writes (the UI says so), in the quiet time
     /// after a cut upload, and while its device information is unknown (a
