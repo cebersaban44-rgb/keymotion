@@ -2386,7 +2386,7 @@ function mockKindKeyboard(): KeyboardInfo {
   const kinds = {
     max: { id: "ajazz-ak820-max", name: "AJAZZ AK820 MAX", protocol: "shinetek-ff02", firmware: "0.37", features: ["lighting", "per-key-rgb", "keymap", "battery"] },
     v108: { id: "ajazz-ak108-v2", name: "AJAZZ AK108 V2", protocol: "shinetek-ff02", firmware: "0.29", features: ["lighting", "per-key-rgb", "keymap", "battery"] },
-    v2: { id: "ajazz-ak820-v2-spark", name: "AJAZZ AK820 V2", protocol: "sparklink", firmware: "1.00", features: ["lighting", "per-key-rgb", "keymap", "macros"] },
+    v2: { id: "ajazz-ak820-v2", name: "AJAZZ AK820 V2", protocol: "sparklink", firmware: "1.00", features: ["lighting", "per-key-rgb", "keymap", "macros"] },
     old: { id: "ajazz-ak820", name: "AJAZZ AK820", protocol: "shinetek-ff01", firmware: "0.08", features: ["lighting"] },
   } as const;
   const kind = new URLSearchParams(location.search).get("kind") ?? "max";
@@ -2397,7 +2397,7 @@ function mockKindKeyboard(): KeyboardInfo {
     modelId: k.id,
     protocol: k.protocol,
     // `&nowriter`: before the family's way of writing is in.
-    facts: { ...familyFacts[k.protocol], writable: !new URLSearchParams(location.search).has("nowriter"), liveLights: k === kinds.max || k === kinds.v108 },
+    facts: { ...familyFacts[k.protocol], writable: !new URLSearchParams(location.search).has("nowriter") },
     recordId: k.id,
     limits: FF13_LIMITS,
     batteryOverUsb: false,

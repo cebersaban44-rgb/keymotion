@@ -16,6 +16,9 @@
 //!   ([`SimState::live`]). Two projects saw it end by itself, in a mode the
 //!   maker's page doesn't use; a driver that counted on that would leave a
 //!   real keyboard stuck.
+//! * The AK820's key table takes hold with its last packet, and only if all
+//!   21 came. That is a guess, and the careful one: what a real keyboard does
+//!   with half a table nobody has seen.
 //! * Time is the simulator's own: a wait takes none.
 //!
 //! [`Faults`] make it misbehave further.
@@ -24,6 +27,7 @@ use super::{Journal, Keyboard, Port, Result, StError};
 use kb_protocol::shinetek::guard::{check, Packet};
 use kb_protocol::shinetek::light::Light;
 use kb_protocol::shinetek::macros::{self, MacroKey};
+use kb_protocol::shinetek::table::{self, Part};
 use kb_protocol::shinetek::{cmd, Board, Dialect, LEDS, MACRO_PART_LEN, MAGIC, PART_LEDS, REPORT_LEN, VID};
 use kb_protocol::sonix::Rgb;
 use kb_transport::hid::{Bus, HidInterface};
@@ -152,6 +156,15 @@ pub struct Faults {
     pub echo_after: Option<usize>,
     /// The n-th packet finds this light just chosen with the keyboard's keys.
     pub light_before: Option<(usize, Light)>,
+    /// These packets are not taken: Windows still holds them after a second
+    /// ([`TransportError::WriteStalled`]). Counted over every try to write
+    /// one (1-based, [`SimState::tried`]), on whichever connection.
+    pub stuck: Vec<usize>,
+    /// These packets, counted the same way, are taken and lost: the sender
+    /// hears nothing of it.
+    pub lost: Vec<usize>,
+    /// How long the keyboard takes for each packet.
+    pub slow: Duration,
 }
 
 /// Everything the simulated keyboard holds and saw.
@@ -187,6 +200,10 @@ pub struct SimState {
     pub macros: BTreeMap<u8, (u8, Vec<MacroKey>)>,
     /// Packets received, as written.
     pub packets: Vec<Vec<u8>>,
+    /// Packets somebody tried to write, the stuck and the lost among them.
+    pub tried: usize,
+    /// The parts of a key table that came since its start, and its keys.
+    incoming_table: (Vec<Part>, Vec<(u8, u8)>),
     pub faults: Faults,
     /// Colours on their way into the table.
     incoming: [Rgb; LEDS],
@@ -222,6 +239,8 @@ impl SimState {
             keys: BTreeMap::new(),
             macros: BTreeMap::new(),
             packets: Vec::new(),
+            tried: 0,
+            incoming_table: Default::default(),
             faults: Faults::default(),
             incoming: [[0; 3]; LEDS],
             echoes: VecDeque::new(),
@@ -314,6 +333,15 @@ impl SimState {
             .unwrap_or_else(|b| panic!("the keyboard received a packet the guard refuses ({b}): {wire:02X?}"));
         let (until, why) = self.quiet_until;
         assert!(self.clock >= until, "a packet {:?} too soon after {why}: {packet:?}", until - self.clock);
+        self.tried += 1;
+        if self.faults.stuck.contains(&self.tried) {
+            self.clock += Duration::from_secs(1);
+            return Err(StError::Transport(kb_transport::hid::stalled_write()));
+        }
+        self.clock += self.faults.slow;
+        if self.faults.lost.contains(&self.tried) {
+            return Ok(wire.len());
+        }
         let n = self.packets.len() + 1;
         if self.faults.fail_write == Some(n) {
             return Err(StError::Transport(TransportError::Refused("simulated write failure")));
@@ -387,6 +415,28 @@ impl SimState {
                     assert_eq!(block.len(), 3 * MACRO_PART_LEN, "a macro without its first parts");
                     self.keys.remove(&block[1]);
                     self.macros.insert(block[1], macros::parse(&block).expect("a whole block"));
+                }
+            }
+            Packet::Table(part) => {
+                // The page's silences.
+                quiet = match part {
+                    Part::Start => (50, "the key table's start"),
+                    Part::Slots | Part::Keys(_) | Part::SlotsEnd => (30, "a packet of the key table"),
+                    Part::KeysStart => (60, "the start of its keys"),
+                    Part::End => (200, "a key table"),
+                };
+                if part == Part::Start {
+                    self.incoming_table.0.clear();
+                }
+                self.incoming_table.0.push(part);
+                if matches!(part, Part::Keys(_)) {
+                    self.incoming_table.1 = table::parse_keys(wire).expect("the guard read it");
+                }
+                let parts = &self.incoming_table.0;
+                let whole = parts.len() == usize::from(table::PACKETS) && (0..).zip(parts).all(|(n, p)| p.is_at(n));
+                if part == Part::End && whole {
+                    self.keys = self.incoming_table.1.iter().copied().collect();
+                    self.macros.clear();
                 }
             }
             Packet::Key { key, code } => {
