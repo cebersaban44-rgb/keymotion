@@ -42,6 +42,12 @@ effectColorKnown: boolean,
  */
 belowTop: boolean, 
 /**
+ * Some keys have colours another program gave them, or Keymotion on
+ * another computer: no effect shows on them, and no colours are saved
+ * over them before they are taken off (`remove_key_colors`).
+ */
+paintedElsewhere: boolean, 
+/**
  * When a save of each kind last read back from the keyboard as
  * written, since the app connected to it: the test guide's own
  * checks show only what happened.

@@ -500,6 +500,9 @@ pub enum Request {
     },
     /// `Some` starts/updates the live frame, `None` stops streaming. The
     /// feature is the preview's owner (the Lighting page, calibration).
+    /// Take the keys' own colours off, whoever gave them (the user was told
+    /// that they can't be brought back).
+    RemoveKeyColors(Reply<()>),
     SetLive(Option<LiveFrame>, FeatureId),
     /// One background light layer (see [`LightLayer`]): streamed while no
     /// UI preview (`SetLive`) is set. `None` takes the layer away.
@@ -724,6 +727,7 @@ impl Request {
         match self {
             Self::ApplyEffect(..)
             | Self::ApplyPerKey { .. }
+            | Self::RemoveKeyColors(_)
             | Self::SyncClock(_)
             | Self::ApplyKeymap { .. }
             | Self::ApplyMacros { .. }
@@ -1678,6 +1682,17 @@ impl DeviceHandle {
         self.call_waiting(Duration::from_secs(20), make)
     }
 
+    /// [`Self::call`] for a save, or a step of the guide: up to `usual`, or as
+    /// long as the keyboard on the cable may take for one
+    /// (`kb_devices::Facts::saves_take`).
+    pub fn call_saving<T>(&self, usual: Duration, make: impl FnOnce(Reply<T>) -> Request) -> Result<T, String> {
+        let longer = self.snapshot.lock().ok().and_then(|snap| {
+            let usb = snap.keyboards.iter().find(|k| k.connection == crate::dto::Connection::Usb);
+            usb.and_then(|k| k.facts.saves_take)
+        });
+        self.call_waiting(longer.map_or(usual, |wait| wait.max(usual)), make)
+    }
+
     /// [`Self::call`], waiting up to `wait`: for a request that may queue
     /// behind a screen upload (minutes) and must not be reported as failed
     /// while it still waits its turn (a keyboard restore).
@@ -2255,6 +2270,17 @@ impl Actor {
                     .and_then(|()| self.with_save(false, |d| d.apply_per_key(colors.clone(), brightness)));
                 if r.is_ok() {
                     tracing::info!(keys, by = by.as_str(), "key colors written");
+                }
+                self.reply_write(reply, r);
+            }
+            Request::RemoveKeyColors(reply) => {
+                self.write_by = Some(FeatureId::LightingPerKey);
+                self.write_step = Some(UnlockStep::PerKey);
+                let _write = self.flash.begin(FlashWrite::Settings);
+                let r = self.may_write().and_then(|()| self.with_command(Driver::remove_key_colors));
+                if r.is_ok() {
+                    tracing::info!("the keys' own colors taken off");
+                    self.next_enumerate = Instant::now();
                 }
                 self.reply_write(reply, r);
             }
@@ -2847,6 +2873,9 @@ impl Actor {
         if self.command_path.is_none() {
             return Err(NO_USB.into());
         }
+        // Before it is opened, which reads all of it, and once more with what
+        // that found.
+        self.may_write()?;
         if self.open_driver().is_none() {
             self.with_open(|_| Ok(())).map_err(|e| format!("{ERR_KEYBOARD_NOT_READ}: {e}"))?;
         }
@@ -5099,7 +5128,9 @@ impl Actor {
                     GuideAction::LightOther => s.other_light().map(light),
                     GuideAction::AfterReplug => s.after_replug().map(light),
                     GuideAction::Compare => s.compare().map(|()| GuideAnswer::done()),
-                    GuideAction::PaintBack => s.paint_back().map(|()| GuideAnswer::done()),
+                    GuideAction::PaintBack => s
+                        .paint_back()
+                        .map(|back| GuideAnswer { esc_stays: (!back).then_some(true), ..GuideAnswer::done() }),
                     GuideAction::MacroPut => s.put_macro(&held).map(|()| GuideAnswer::done()),
                     GuideAction::MacroBack => s.macro_back().map(|()| GuideAnswer::done()),
                     // They run, and were started above.
@@ -5369,6 +5400,9 @@ impl Actor {
             if !aside && self.settings_tried.as_ref().is_none_or(|(k, _)| k != key) {
                 return Err("the guide has not tried this keyboard's own settings yet".into());
             }
+        } else if worked && self.trial_key().as_deref() == Some(key) && self.left().contains(&step) {
+            tracing::info!(keyboard = %key, step = step.as_str(), "guide: answer refused, what it changed is not back");
+            return Err(format!("what this step changed is not back yet: {}", step.as_str()));
         } else if (worked || only_chosen) && !self.may_have_worked(key, step) {
             let answer = answer.label();
             tracing::info!(keyboard = %key, step = step.as_str(), %answer, "guide: answer refused, nothing was written");

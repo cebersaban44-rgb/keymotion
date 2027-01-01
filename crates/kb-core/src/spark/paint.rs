@@ -10,6 +10,7 @@
 //! colours aren't.
 
 use super::lights::{Replied, Tie};
+use super::snapshot::Painted;
 use super::{Read, Result, Spark, SparkError, SparkSnapshot};
 use kb_protocol::spark::guard::guard_write;
 use kb_protocol::spark::keymap::Code;
@@ -21,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const PARTS: u8 = CELLS.div_ceil(LAMPS_PER_PART) as u8;
 const SPACE: Code = Code(0x002C);
 
-type Rgb = [u8; 3];
+pub type Rgb = [u8; 3];
 
 /// The cells whose lamps light up with the key in `at`: the space bar has
 /// more of them, in the cells beside it, and AJAZZ's page paints two on each
@@ -44,6 +45,23 @@ pub fn cells_of<'a>(s: &SparkSnapshot, keys: impl IntoIterator<Item = &'a u8>) -
 /// The painted cells of the keys' area.
 pub fn painted(s: &SparkSnapshot) -> BTreeSet<u8> {
     s.area(0).map(|a| a.painted.iter().map(|p| p.lamp).collect()).unwrap_or_default()
+}
+
+/// Of the cells in `noted`, the ones that still read as they did right after
+/// they were painted, or whose save is not known to have gone through
+/// (`None`). Any other colour was given by another program. All of them darker
+/// or brighter by the same factor are the same colours still: nobody has seen
+/// whether a light turned down on the keyboard reads darker.
+pub fn unchanged(noted: &[(u8, Option<Rgb>)], now: &[Painted]) -> BTreeSet<u8> {
+    let now: BTreeMap<u8, Rgb> = now.iter().map(|p| (p.lamp, p.rgb)).collect();
+    let pairs: Vec<(u8, Rgb, Rgb)> = noted.iter().filter_map(|&(c, then)| Some((c, then?, *now.get(&c)?))).collect();
+    let top = |of: fn(&(u8, Rgb, Rgb)) -> Rgb| i32::from(pairs.iter().flat_map(of).max().unwrap_or(0));
+    let (then, after) = (top(|p| p.1), top(|p| p.2));
+    // Within two steps of what the factor makes of it.
+    let fits = |a: u8, b: u8| (i32::from(b) * then - i32::from(a) * after).abs() <= 2 * then;
+    let same = pairs.iter().filter(|(_, a, b)| a == b || a.iter().zip(b).all(|(&a, &b)| fits(a, b)));
+    let open = noted.iter().filter(|(_, then)| then.is_none());
+    same.map(|p| p.0).chain(open.map(|n| n.0)).collect()
 }
 
 impl Spark {

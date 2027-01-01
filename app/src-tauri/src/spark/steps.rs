@@ -9,6 +9,7 @@
 use super::*;
 use crate::dto::{EffectRequest, GeometryInfo};
 use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps, StopReason};
+use kb_core::aa::Hex;
 use kb_core::keymap::LayerMap;
 use kb_core::spark::macros::free_slot;
 use kb_core::spark::snapshot::find_key;
@@ -51,6 +52,15 @@ pub enum Part {
 pub struct Undo {
     pub parts: Vec<Part>,
     pub before: SparkSnapshot,
+    /// The light of the keys as it read right after the guide's last save of
+    /// it. Once it is another one, its owner chose that, and it stays. `None`
+    /// while a save is on its way and after one that broke off: then the light
+    /// from before goes back, whatever there is.
+    #[serde(default)]
+    pub light: Option<Hex>,
+    /// The same for what Page Down does.
+    #[serde(default)]
+    pub page_down: Option<u16>,
 }
 
 /// The guide's notes about one keyboard, on disk.
@@ -118,6 +128,11 @@ fn typed() -> Result<NewMacro, SparkError> {
     Ok(NewMacro { steps, play: Play::Times(0), times: 1 })
 }
 
+/// A light, to tell whether it is still the same one.
+fn light_bytes(l: &Light) -> Hex {
+    Hex([&l.effect.bytes()[..], &l.palette.bytes()].concat())
+}
+
 /// The light of the keys in `s`.
 fn light_of(s: &SparkSnapshot) -> Option<Light> {
     let keys = s.area(0)?;
@@ -137,6 +152,18 @@ fn in_range(b: Base, effects: u8, double_lamps: bool) -> Base {
     }
 }
 
+/// The next effect that shows by itself. On a sibling keyboard somebody filmed
+/// (SU66 Max, `1CA6:3009`) number 16 lights painted keys alone, and 17 to 19
+/// wait for a key: after 15 comes 1, colours that run across the keys.
+fn next_seen(effect: u8, effects: u8) -> u8 {
+    let by_itself = effects.min(16);
+    match effect.saturating_add(1) {
+        next if next < by_itself => next,
+        _ if by_itself > 1 && effect != 1 => 1,
+        _ => 0,
+    }
+}
+
 fn silent() -> Error {
     Error::Spark(SparkError::Timeout(Vec::new()))
 }
@@ -152,11 +179,37 @@ impl SparkDriver {
     /// Note on disk that `part` is about to change.
     fn opens(&mut self, part: Part) -> Result<(), Error> {
         let before = self.before()?;
-        let undo = self.notes.undo.get_or_insert_with(|| Undo { parts: Vec::new(), before });
+        let undo =
+            self.notes.undo.get_or_insert_with(|| Undo { parts: Vec::new(), before, light: None, page_down: None });
         if !undo.parts.contains(&part) {
             undo.parts.push(part);
         }
+        match part {
+            Part::Light => undo.light = None,
+            Part::Key | Part::Macro => undo.page_down = None,
+            Part::Paint => {}
+        }
         self.store_notes()
+    }
+
+    /// Note what the keyboard holds after the guide's save of `part`, done or
+    /// not.
+    fn noted(&mut self, part: Part, saved: Result<(), Error>) -> Result<(), Error> {
+        // Nothing was read again after a channel that broke.
+        let broke = saved.as_ref().is_err_and(Error::is_transport);
+        let now = self.snapshot().filter(|_| !broke).cloned();
+        if let (Some(now), Some(undo)) = (now, &mut self.notes.undo) {
+            if (now.profile, now.system) == (undo.before.profile, undo.before.system) {
+                let page_down = || find_key(&undo.before, PAGE_DOWN).and_then(|cell| now.code(0, cell)).map(|c| c.0);
+                match part {
+                    Part::Light => undo.light = light_of(&now).as_ref().map(light_bytes),
+                    Part::Key | Part::Macro => undo.page_down = page_down(),
+                    Part::Paint => {}
+                }
+                self.store_notes()?;
+            }
+        }
+        saved
     }
 
     /// `part` is as it was.
@@ -199,37 +252,78 @@ impl SparkDriver {
     }
 
     /// Put back what the guide left changed, each part with a save of its
-    /// own.
+    /// own. Each is tried; the first error is the result.
     pub(super) fn put_all_back(&mut self) -> Result<(), Error> {
-        while let Some(Undo { parts, before }) = self.notes.undo.clone() {
-            let Some(&part) = parts.first() else { return self.closes(Part::Light) };
-            self.put_back(part, before)?;
+        let Some(Undo { parts, before, .. }) = self.notes.undo.clone() else { return Ok(()) };
+        if parts.is_empty() {
+            return self.closes(Part::Light);
         }
-        Ok(())
+        let mut first = Ok(());
+        for part in parts {
+            match self.put_back(part, before.clone()) {
+                Ok(_) => {}
+                Err(e) if e.is_transport() => return Err(e),
+                Err(e) => first = first.and(Err(e)),
+            }
+        }
+        first
     }
 
-    fn put_back(&mut self, part: Part, before: SparkSnapshot) -> Result<(), Error> {
+    /// Put back what the guide changed for `part`, unless the keyboard holds
+    /// something else by now: that is its owner's, and stays. `false`: Esc
+    /// keeps its colour, as it couldn't go without other keys' colours.
+    fn put_back(&mut self, part: Part, before: SparkSnapshot) -> Result<bool, Error> {
+        // On another profile, which can be for days, no more is asked than
+        // that.
+        let here = match part {
+            Part::Light | Part::Paint => self.kb.belongs(&before),
+            Part::Key | Part::Macro => self.kb.belongs_now(&before),
+        };
+        self.after_io();
+        self.check(here)?;
+        let (light, held) = self.notes.undo.as_ref().map(|u| (u.light.clone(), u.page_down)).unwrap_or_default();
         // The one key the guide changes, and nothing else of its owner's.
-        let key = find_key(&before, PAGE_DOWN).map(|cell| BTreeMap::from([(cell, PAGE_DOWN)])).unwrap_or_default();
+        let cell = find_key(&before, PAGE_DOWN);
         let esc = find_key(&before, ESC).map(|cell| paint::cells_of(&before, &[cell])).unwrap_or_default();
-        self.save(move |kb, _| match part {
-            // Painted by somebody else since: a colour that couldn't be put
-            // back is not taken away.
-            Part::Paint => match kb.paint(&before, &esc, &BTreeMap::new()) {
-                Ok(_) | Err(SparkError::PaintedByOthers(_)) => Ok(()),
-                Err(e) => Err(e),
-            },
-            Part::Light => kb.restore_light(&before, 0).map(drop),
-            Part::Key => kb.set_keys(&before, &key).map(drop),
-            // The key first, so that none plays a macro half gone. Another
-            // macro in that slot by now is somebody else's, and stays.
-            Part::Macro => {
-                kb.set_keys(&before, &key)?;
-                let Some(slot) = free_slot(&before) else { return Ok(()) };
-                kb.take_back_macro(&before, slot, &typed()?).map(drop)
+        let back = self.save(move |kb, _| {
+            let key_back = |kb: &mut Spark| {
+                let Some(cell) = cell else { return Ok(()) };
+                let ours = match held {
+                    Some(held) => kb.code_now(&before, cell)?.0 == held,
+                    None => true,
+                };
+                match ours {
+                    true => kb.set_keys(&before, &BTreeMap::from([(cell, PAGE_DOWN)])).map(drop),
+                    false => Ok(()),
+                }
+            };
+            match part {
+                // Painted by somebody else since: a colour that couldn't be
+                // put back is not taken away.
+                Part::Paint => match kb.paint(&before, &esc, &BTreeMap::new()) {
+                    Ok(_) => {}
+                    Err(SparkError::PaintedByOthers(_)) => return Ok(false),
+                    Err(e) => return Err(e),
+                },
+                Part::Light => {
+                    if light.is_none() || light == Some(light_bytes(&kb.light(0)?)) {
+                        kb.restore_light(&before, 0)?;
+                    }
+                }
+                Part::Key => key_back(kb)?,
+                // The key first, so that none plays a macro half gone. Another
+                // macro in that slot by now is somebody else's, and stays.
+                Part::Macro => {
+                    key_back(kb)?;
+                    if let Some(slot) = free_slot(&before) {
+                        kb.take_back_macro(&before, slot, &typed()?)?;
+                    }
+                }
             }
+            Ok(true)
         })?;
-        self.closes(part)
+        self.closes(part)?;
+        Ok(back)
     }
 
     /// Page Down is one step's at a time: what another left on it goes back
@@ -266,7 +360,8 @@ impl SparkDriver {
         let effect = self.check(Effect::chosen(base).map_err(SparkError::from))?;
         let light = Light { effect, ..old };
         self.opens(Part::Light)?;
-        self.save(move |kb, _| kb.set_light(&before, 0, &light))?;
+        let saved = self.save(move |kb, _| kb.set_light(&before, 0, &light).map(drop));
+        self.noted(Part::Light, saved)?;
         self.shows(&light).ok_or(Error::NotNow)
     }
 }
@@ -323,11 +418,12 @@ impl Steps for SparkDriver {
         })
     }
 
+    /// The light from before, or one its owner chose meanwhile.
     fn back(&mut self) -> Result<GuideLight, Error> {
         self.writable()?;
         let before = self.before()?;
-        let light = light_of(&before).ok_or(Error::NotNow)?;
         self.put_back(Part::Light, before)?;
+        let light = self.snapshot().and_then(light_of).ok_or(Error::NotNow)?;
         self.shows(&light).ok_or(Error::NotNow)
     }
 
@@ -354,7 +450,7 @@ impl Steps for SparkDriver {
         self.save(move |kb, _| kb.paint(&before, &paint::cells_of(&before, esc.keys()), &esc)).map(drop)
     }
 
-    fn paint_back(&mut self) -> Result<(), Error> {
+    fn paint_back(&mut self) -> Result<bool, Error> {
         self.writable()?;
         let before = self.before()?;
         self.put_back(Part::Paint, before)
@@ -368,13 +464,14 @@ impl Steps for SparkDriver {
         let keys = BTreeMap::from([(cell, PAUSE)]);
         self.frees_page_down(&before)?;
         self.opens(Part::Key)?;
-        self.save(move |kb, _| kb.set_keys(&before, &keys)).map(drop)
+        let saved = self.save(move |kb, _| kb.set_keys(&before, &keys).map(drop));
+        self.noted(Part::Key, saved)
     }
 
     fn key_back(&mut self) -> Result<(), Error> {
         self.writable()?;
         let before = self.before()?;
-        self.put_back(Part::Key, before)
+        self.put_back(Part::Key, before).map(drop)
     }
 
     fn backup(&mut self) -> Result<(u64, GeometryInfo), Error> {
@@ -408,7 +505,7 @@ impl Steps for SparkDriver {
     }
 
     fn other_light(&mut self) -> Result<GuideLight, Error> {
-        self.show_other(|b, effects| Base { effect: (b.effect + 1) % effects.max(1), ..b })
+        self.show_other(|b, effects| Base { effect: next_seen(b.effect, effects), ..b })
     }
 
     fn after_replug(&mut self) -> Result<GuideLight, Error> {
@@ -442,17 +539,17 @@ impl Steps for SparkDriver {
         let keys = BTreeMap::from([(cell, plays)]);
         self.frees_page_down(&before)?;
         self.opens(Part::Macro)?;
-        self.save(move |kb, _| {
+        let saved = self.save(move |kb, _| {
             kb.set_macro(&before, slot, Over::Nothing, &new)?;
-            kb.set_keys(&before, &keys)
-        })
-        .map(drop)
+            kb.set_keys(&before, &keys).map(drop)
+        });
+        self.noted(Part::Macro, saved)
     }
 
     fn macro_back(&mut self) -> Result<(), Error> {
         self.writable()?;
         let before = self.before()?;
-        self.put_back(Part::Macro, before)
+        self.put_back(Part::Macro, before).map(drop)
     }
 
     /// The guide is left: what it changed goes back, and its backup has
@@ -470,5 +567,22 @@ impl Steps for SparkDriver {
     fn reports(&self) -> Vec<Vec<u8>> {
         // The introduction's three, whatever else is kept there.
         self.kb.replies().iter().take(3).cloned().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_seen;
+
+    #[test]
+    fn another_effect_is_one_that_shows_by_itself() {
+        assert_eq!([3, 14, 15, 16, 17, 18, 19].map(|now| next_seen(now, 20)), [4, 15, 1, 1, 1, 1, 1]);
+        assert_eq!((next_seen(1, 2), next_seen(0, 1), next_seen(24, 30)), (0, 0, 1));
+        for effects in 2..=64 {
+            for now in 0..effects {
+                let next = next_seen(now, effects);
+                assert!(next != now && next < effects.min(16), "{now} of {effects}: {next}");
+            }
+        }
     }
 }
