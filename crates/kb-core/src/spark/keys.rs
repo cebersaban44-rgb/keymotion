@@ -42,6 +42,10 @@ struct Change {
     /// The keyboard itself reported the new code for this key once, in the
     /// backup or as the factory's ([`Told`]).
     known: bool,
+    /// The same of the code it has now.
+    known_now: bool,
+    /// The new code is the backup's: the key goes back.
+    back: bool,
 }
 
 /// What a save changes, and the keys it has to leave alone.
@@ -55,19 +59,30 @@ impl Change {
     fn told(self) -> Option<Told> {
         self.known.then_some(Told::Code(self.code))
     }
+
+    /// Whether what the key does now would be lost: it got it after the
+    /// backup, and from nobody who could give it back.
+    fn loses(self) -> bool {
+        !self.back && !self.known_now
+    }
 }
 
 impl Spark {
     /// Give keys of the base layer another code, by cell, in the profile and
     /// for the system of `backup`. A code the app doesn't build goes only to
     /// a key that had it in the backup or from the factory. All of them or,
-    /// if one has to be left alone, none ([`SparkError::KeptKey`]). Returns
-    /// how many had to be written. **Writes the keyboard's memory.**
+    /// if one has to be left alone, none ([`SparkError::KeptKey`]); none
+    /// either if a key does something the backup doesn't know, unless it goes
+    /// back to the backup's ([`SparkError::Changed`]). Returns how many had to
+    /// be written. **Writes the keyboard's memory.**
     pub fn set_keys(&mut self, backup: &SparkSnapshot, keys: &BTreeMap<u8, Code>) -> Result<usize> {
         let tie = self.tied_keys(backup)?;
         let (plan, kept) = self.plan(tie, backup, keys)?;
         if let Some(&(cell, why)) = kept.first() {
             return Err(SparkError::KeptKey { cell, why });
+        }
+        if plan.iter().any(|c| c.loses()) {
+            return Err(SparkError::Changed);
         }
         self.write_keys(tie, &plan, false)
     }
@@ -127,10 +142,11 @@ impl Spark {
                 } else {
                     None
                 };
-                let known = [backup.code(0, cell), backup.factory_code(system, 0, cell)].contains(&Some(code));
+                let known = |code| [backup.code(0, cell), backup.factory_code(system, 0, cell)].contains(&Some(code));
+                let back = backup.code(0, cell) == Some(code);
                 match why {
                     Some(why) => kept.push((cell, why)),
-                    None => plan.push(Change { row, col, now, code, known }),
+                    None => plan.push(Change { row, col, now, code, known: known(code), known_now: known(now), back }),
                 }
             }
         }
@@ -140,14 +156,20 @@ impl Spark {
     /// `all`: also after one that didn't take.
     fn write_keys(&mut self, tie: Tie, plan: &[Change], all: bool) -> Result<usize> {
         // Before the first packet: all of them may go, and so may what they
-        // take the place of.
+        // take the place of, where that has to come back.
         for c in plan {
             guard_write(self.known, &c.write(c.code).wire()?, c.told().as_slice())?;
-            guard_write(self.known, &c.write(c.now).wire()?, &[Told::Code(c.now)])?;
+            if !c.back {
+                guard_write(self.known, &c.write(c.now).wire()?, &[Told::Code(c.now)])?;
+            }
         }
         let (mut written, mut first) = (0, Ok(()));
         for c in plan {
             let mut wanted = self.base_row(tie, c.row)?;
+            if wanted[usize::from(c.col)] != c.now {
+                // Somebody else is giving keys out right now.
+                return Err(SparkError::Changed);
+            }
             wanted[usize::from(c.col)] = c.code;
             let put = self.put(&c.write(c.code), c.told().as_slice(), tie, "keys", |kb| {
                 Ok(keymap::parse_row(&kb.ask(Read::Keys { layer: 0, row: c.row })?)? == wanted)

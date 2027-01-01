@@ -1,16 +1,27 @@
 //! Writing macros: a slot's head, then its steps, 15 to a packet, in the
 //! order AJAZZ's program sends them; each packet once, and everything read
 //! back. Like the lights, a save belongs to a backup and its profile
-//! ([`super::lights`]). Whether a key plays it is the
-//! key's business ([`super::keys`]), so a macro is written before a key gets
-//! it and while none has it, where that can be chosen ([`free_slot`]).
+//! ([`super::lights`]).
+//!
+//! A slot is somebody's until it is shown to be empty. A new macro goes only
+//! into an empty slot that no key plays, or over the one macro the caller
+//! names, as it was read; whatever else is in there is left alone
+//! ([`SparkError::MacroTaken`]). Putting back is the exception: a slot half
+//! written has to be written over, whatever it holds.
+//!
+//! All macros share the room for their steps, and how the keyboard keeps them
+//! apart isn't known from any file: nothing is written past the length of a
+//! macro, and the other slots are read before and after.
 
-use super::lights::Tie;
-use super::{Read, Result, Spark, SparkError, SparkSnapshot};
+use super::lights::{Replied, Tie};
+use super::snapshot::{steps as steps_of, MacroRecord};
+use super::{keymap, Read, Result, Spark, SparkError, SparkSnapshot};
+use kb_protocol::spark::global::MacroSpace;
 use kb_protocol::spark::guard::{guard_write, Told};
 use kb_protocol::spark::keymap::Binding;
 use kb_protocol::spark::macros::{self as wire, MacroHead, MacroStep, Play, STEPS_PER_PART};
-use kb_protocol::spark::{Write, CELLS, LAYERS};
+use kb_protocol::spark::{cell, CodecError, Write, CELLS, LAYERS, ROWS};
+use std::collections::BTreeSet;
 
 /// A macro somebody made.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,16 +32,51 @@ pub struct NewMacro {
     pub times: u16,
 }
 
+impl NewMacro {
+    fn head(&self) -> Result<MacroHead> {
+        let count = u16::try_from(self.steps.len()).unwrap_or(u16::MAX);
+        Ok(MacroHead::chosen(count, self.play, self.times)?)
+    }
+
+    /// Whether a key is still down when it ends: it would stay down.
+    fn holds_a_key(&self) -> bool {
+        let mut down = BTreeSet::new();
+        for s in &self.steps {
+            if s.down {
+                down.insert(s.code);
+            } else {
+                down.remove(&s.code);
+            }
+        }
+        !down.is_empty()
+    }
+}
+
 /// A slot for a macro that gets in nobody's way: empty, and no key of the
 /// backup plays it. From the end, as people and AJAZZ's program start at the
 /// front.
 pub fn free_slot(s: &SparkSnapshot) -> Option<u8> {
-    let cells = || (0..LAYERS).flat_map(|layer| (0..CELLS as u8).filter_map(move |c| s.code(layer, c)));
-    let played = |slot: u8| cells().any(|code| code.binding() == Binding::Macro(slot));
-    (0..s.macro_slots).rev().find(|&slot| !s.macros.iter().any(|m| m.slot == slot) && !played(slot))
+    let codes = || (0..LAYERS).flat_map(|layer| (0..CELLS as u8).filter_map(move |c| s.code(layer, c)));
+    let played = |slot: u8| codes().any(|code| code.binding() == Binding::Macro(slot));
+    (0..s.macro_slots).rev().find(|&slot| held_in(&s.macros, slot).is_none() && !played(slot))
 }
 
-/// The packets that put a macro into `slot`.
+/// The macro in `slot`; `None` for an empty one, or one nothing was ever
+/// written to.
+fn held_in(macros: &[MacroRecord], slot: u8) -> Option<&MacroRecord> {
+    macros.iter().find(|m| m.slot == slot && !m.head().is_some_and(MacroHead::is_empty))
+}
+
+/// An error unless `slot` is empty, or holds exactly `over`.
+fn only_holds(now: &[MacroRecord], slot: u8, over: Option<&MacroRecord>) -> Result<()> {
+    if held_in(now, slot) == over {
+        Ok(())
+    } else {
+        Err(SparkError::MacroTaken(slot))
+    }
+}
+
+/// The packets that put a macro into its slot.
 fn packets(slot: u8, head: MacroHead, steps: &[MacroStep]) -> Vec<Write> {
     let parts = (0u8..).zip(steps.chunks(STEPS_PER_PART));
     let parts = parts.map(|(part, steps)| Write::MacroSteps { slot, part, steps: steps.to_vec() });
@@ -44,89 +90,201 @@ fn told(head: MacroHead, steps: &[MacroStep]) -> Vec<Told> {
     std::iter::once(Told::Macro(head)).chain(parts).collect()
 }
 
+/// A refusal ends a macro, also when the slot reads as it should: what it
+/// held before may look the same.
+fn taken(write: &Write, replied: Replied) -> Result<()> {
+    match replied {
+        Replied::Refused => Err(SparkError::Unknown(write.bytes()?[..write.head_len()].to_vec())),
+        Replied::Yes | Replied::No => Ok(()),
+    }
+}
+
 impl Spark {
-    /// Put `new` into `slot`, whatever the slot holds. An error if its steps
-    /// don't fit beside the other macros', and for a slot whose macro
-    /// couldn't be put back afterwards. **Writes the keyboard's memory.**
-    pub fn set_macro(&mut self, backup: &SparkSnapshot, slot: u8, new: &NewMacro) -> Result<()> {
-        let tie = self.tied(backup)?;
-        let count = u16::try_from(new.steps.len()).unwrap_or(u16::MAX);
-        let head = MacroHead::chosen(count, new.play, new.times)?;
-        self.change_macro(tie, slot, head, &new.steps, &[])
-    }
-
-    /// Play the macro in `slot` another way, its steps as they are. They are
-    /// written again with it, as AJAZZ's program does. **Writes the
-    /// keyboard's memory.**
-    pub fn set_macro_play(&mut self, backup: &SparkSnapshot, slot: u8, play: Play, times: u16) -> Result<()> {
-        let tie = self.tied(backup)?;
-        let (held, steps) = self.steady(tie, |kb| kb.macro_in(slot))?;
-        let head = MacroHead::chosen(held.steps, play, times)?;
-        self.change_macro(tie, slot, head, &steps, &told(held, &steps))
-    }
-
-    /// Take the macro out of `slot`: a head of zeros, as an empty slot reads.
+    /// Put `new` into `slot`: one that is empty and that no key plays, or
+    /// over the macro `over`, as it was read, which the caller answers for.
+    /// Keys may play that one: pressed in this moment, one plays a part of
+    /// it. An error if the steps don't fit beside the other macros', if a key
+    /// stays down at the end, and if what is replaced couldn't be put back.
     /// **Writes the keyboard's memory.**
-    pub fn clear_macro(&mut self, backup: &SparkSnapshot, slot: u8) -> Result<()> {
+    pub fn set_macro(
+        &mut self,
+        backup: &SparkSnapshot,
+        slot: u8,
+        over: Option<&MacroRecord>,
+        new: &NewMacro,
+    ) -> Result<()> {
         let tie = self.tied(backup)?;
-        let none = MacroHead::default();
-        self.change_macro(tie, slot, none, &[], &told(none, &[]))
+        let head = new.head()?;
+        if new.holds_a_key() {
+            return Err(CodecError::Invalid("a macro that ends with a key held down").into());
+        }
+        let now = self.macros_now(tie)?;
+        only_holds(&now, slot, over)?;
+        if let Some(held) = over {
+            self.goes_back(held)?;
+        } else if let Some(cell) = self.played_by(tie, slot)? {
+            return Err(SparkError::MacroPlayed { slot, cell });
+        }
+        self.change_macro(tie, slot, head, &new.steps, &[], &now)
     }
 
-    /// Put `slot` back to what the backup says: its macro, or none. **Writes
+    /// Play the macro `held`, as it was read, another way, its steps as they
+    /// are. They are written again with it, as AJAZZ's program does. **Writes
     /// the keyboard's memory.**
-    pub fn restore_macro(&mut self, backup: &SparkSnapshot, slot: u8) -> Result<()> {
+    pub fn set_macro_play(&mut self, backup: &SparkSnapshot, held: &MacroRecord, play: Play, times: u16) -> Result<()> {
         let tie = self.tied(backup)?;
-        let (mut head, mut steps) = (MacroHead::default(), Vec::new());
-        if let Some(record) = backup.macros.iter().find(|m| m.slot == slot) {
-            head = record.head().ok_or(SparkError::Readback("backup"))?;
-            steps = super::snapshot::steps(record);
-        }
-        self.change_macro(tie, slot, head, &steps, &told(head, &steps))
+        let steps = steps_of(held);
+        let head = MacroHead::chosen(u16::try_from(steps.len()).unwrap_or(u16::MAX), play, times)?;
+        let now = self.macros_now(tie)?;
+        only_holds(&now, held.slot, Some(held))?;
+        self.goes_back(held)?;
+        self.change_macro(tie, held.slot, head, &steps, &told(head, &steps), &now)
     }
 
-    fn change_macro(&mut self, tie: Tie, slot: u8, head: MacroHead, steps: &[MacroStep], known: &[Told]) -> Result<()> {
-        // What is there, and how much room the others leave. An erased slot
-        // has no steps.
-        let (held, others) = self.steady(tie, |kb| {
-            let mut others = 0u32;
-            for other in (0..kb.known.macro_slots()).filter(|&other| other != slot) {
-                let head = MacroHead::parse(&kb.ask(Read::MacroHead { slot: other })?)?;
-                others += if head.parts().is_ok() { u32::from(head.steps) } else { 0 };
-            }
-            Ok((kb.macro_in(slot)?, others))
-        })?;
-        let room = u32::from(self.known.macro_steps()).saturating_sub(others);
-        if u32::from(head.steps) > room {
-            return Err(SparkError::MacroRoom { free: room });
-        }
+    /// Take the macro `held`, as it was read, out of its slot, with zeros
+    /// over its steps: what somebody typed isn't left to be read. **Writes
+    /// the keyboard's memory.**
+    pub fn clear_macro(&mut self, backup: &SparkSnapshot, held: &MacroRecord) -> Result<()> {
+        let tie = self.tied(backup)?;
+        let now = self.macros_now(tie)?;
+        only_holds(&now, held.slot, Some(held))?;
+        self.change_macro(tie, held.slot, MacroHead::EMPTY, &[], &[], &now)
+    }
 
-        // Before the first packet: all of them may go, and so may the ones
-        // that put back what is there now.
-        for w in packets(slot, held.0, &held.1) {
-            guard_write(self.known, &w.wire()?, &told(held.0, &held.1))?;
+    /// Take `mine` out of `slot` again, whole or half written. Anything else
+    /// in there is somebody else's and stays: `false`. **Writes the
+    /// keyboard's memory.**
+    pub fn take_back_macro(&mut self, backup: &SparkSnapshot, slot: u8, mine: &NewMacro) -> Result<bool> {
+        let tie = self.tied(backup)?;
+        let now = self.macros_now(tie)?;
+        let is_mine = held_in(&now, slot).and_then(MacroRecord::head) == Some(mine.head()?);
+        if is_mine {
+            self.change_macro(tie, slot, MacroHead::EMPTY, &[], &[], &now)?;
         }
+        Ok(is_mine)
+    }
+
+    /// Put `slot` back to what the backup says, its macro or none, whatever
+    /// is in it now. Returns whether anything had to be written. **Writes the
+    /// keyboard's memory.**
+    pub fn restore_macro(&mut self, backup: &SparkSnapshot, slot: u8) -> Result<bool> {
+        let tie = self.tied(backup)?;
+        let now = self.macros_now(tie)?;
+        let (wanted, held) = (held_in(&backup.macros, slot), held_in(&now, slot));
+        if wanted == held {
+            return Ok(false);
+        }
+        match wanted {
+            None => self.change_macro(tie, slot, MacroHead::EMPTY, &[], &[], &now)?,
+            Some(record) => {
+                let head = record.head().ok_or(SparkError::Readback("backup"))?;
+                let steps = steps_of(record);
+                self.change_macro(tie, slot, head, &steps, &told(head, &steps), &now)?;
+            }
+        }
+        Ok(true)
+    }
+
+    /// What every slot holds, all of `tie`'s profile.
+    fn macros_now(&mut self, tie: Tie) -> Result<Vec<MacroRecord>> {
+        let space = MacroSpace { slots: self.known.macro_slots(), steps: self.known.macro_steps() };
+        self.steady(tie, |kb| kb.read_macros(space))
+    }
+
+    /// An error unless `held` could be put back after it was written over.
+    fn goes_back(&self, held: &MacroRecord) -> Result<()> {
+        let head = held.head().ok_or(SparkError::MacroTaken(held.slot))?;
+        let steps = steps_of(held);
+        for w in packets(held.slot, head, &steps) {
+            guard_write(self.known, &w.wire()?, &told(head, &steps))?;
+        }
+        Ok(())
+    }
+
+    /// The cell of a key that plays `slot`, on any layer.
+    fn played_by(&mut self, tie: Tie, slot: u8) -> Result<Option<u8>> {
+        self.steady(tie, |kb| {
+            for (layer, row) in (0..LAYERS).flat_map(|layer| (0..ROWS).map(move |row| (layer, row))) {
+                let codes = keymap::parse_row(&kb.ask(Read::Keys { layer, row })?)?;
+                if let Some(col) = codes.iter().position(|code| code.binding() == Binding::Macro(slot)) {
+                    return Ok(cell(row, col as u8));
+                }
+            }
+            Ok(None)
+        })
+    }
+
+    /// The one way a slot is written: `now` is what all of them hold, and
+    /// `known` what the keyboard itself reported of the new one.
+    fn change_macro(
+        &mut self,
+        tie: Tie,
+        slot: u8,
+        head: MacroHead,
+        steps: &[MacroStep],
+        known: &[Told],
+        now: &[MacroRecord],
+    ) -> Result<()> {
+        let taken_by = |m: &&MacroRecord| m.slot != slot && !m.steps.0.is_empty();
+        let others: usize = now.iter().filter(taken_by).map(|m| m.steps.0.len() / 4).sum();
+        let room = usize::from(self.known.macro_steps()).saturating_sub(others);
+        if usize::from(head.steps) > room {
+            return Err(SparkError::MacroRoom { free: room as u32 });
+        }
+        // Before the first packet: all of them may go.
         let writes = packets(slot, head, steps);
         for w in &writes {
             guard_write(self.known, &w.wire()?, known)?;
         }
-        let Some((last, before)) = writes.split_last() else { return Ok(()) };
-        for w in before {
-            self.write_once(w, known, tie)?;
+        // Where the old macro is longer, the rest of its steps first: its
+        // head still covers them. None for a length no macro can have.
+        let old = held_in(now, slot).map_or(0, |m| m.steps.0.len() / 4);
+        for part in steps.len().div_ceil(STEPS_PER_PART)..old.div_ceil(STEPS_PER_PART) {
+            self.erase_part(tie, slot, part as u8, (old - part * STEPS_PER_PART).min(STEPS_PER_PART))?;
         }
-        self.put(last, known, tie, "macro", |kb| Ok(kb.macro_in(slot)? == (head, steps.to_vec())))?;
+        // No step goes out before the slot has its new length.
+        let (first, parts) = writes.split_first().ok_or(CodecError::Invalid("macro"))?;
+        let replied = self.put(first, known, tie, "macro", |kb| Ok(kb.macro_head(slot)? == head))?;
+        taken(first, replied)?;
+        for (w, steps) in parts.iter().zip(steps.chunks(STEPS_PER_PART)) {
+            let Write::MacroSteps { part, .. } = *w else { continue };
+            let replied =
+                self.put(w, known, tie, "macro", |kb| Ok(kb.macro_part(slot, part)?[..steps.len()] == *steps))?;
+            taken(w, replied)?;
+        }
+        // And nothing but this slot changed, the shared room being what it is.
+        let after = self.macros_now(tie)?;
+        let rest = |all: &[MacroRecord]| all.iter().filter(|m| m.slot != slot).cloned().collect::<Vec<_>>();
+        if rest(&after) != rest(now) {
+            return Err(SparkError::Readback("other macros"));
+        }
+        let held = held_in(&after, slot);
+        let whole = match held {
+            None => head.is_empty(),
+            Some(m) => m.head() == Some(head) && steps_of(m) == steps,
+        };
+        if !whole {
+            return Err(SparkError::Readback("macro"));
+        }
         tracing::info!(slot, steps = steps.len(), "macro written and read back");
         Ok(())
     }
 
-    /// What `slot` holds now; an error for an erased one.
-    fn macro_in(&mut self, slot: u8) -> Result<(MacroHead, Vec<MacroStep>)> {
-        let head = MacroHead::parse(&self.ask(Read::MacroHead { slot })?)?;
-        let mut steps = Vec::new();
-        for part in 0..head.parts()? {
-            steps.extend(wire::steps(&self.ask(Read::MacroSteps { slot, part })?)?);
-        }
-        steps.truncate(usize::from(head.steps));
-        Ok((head, steps))
+    /// Zeros over a part of the macro in `slot`, `steps` of which are its
+    /// own.
+    fn erase_part(&mut self, tie: Tie, slot: u8, part: u8, steps: usize) -> Result<()> {
+        let none = MacroStep::default();
+        let write = Write::MacroSteps { slot, part, steps: vec![none] };
+        let replied = self
+            .put(&write, &[], tie, "macro", |kb| Ok(kb.macro_part(slot, part)?[..steps].iter().all(|s| *s == none)))?;
+        taken(&write, replied)
+    }
+
+    fn macro_head(&mut self, slot: u8) -> Result<MacroHead> {
+        Ok(MacroHead::parse(&self.ask(Read::MacroHead { slot })?)?)
+    }
+
+    fn macro_part(&mut self, slot: u8, part: u8) -> Result<[MacroStep; STEPS_PER_PART]> {
+        Ok(wire::steps(&self.ask(Read::MacroSteps { slot, part })?)?)
     }
 }
