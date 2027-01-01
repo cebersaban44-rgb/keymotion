@@ -3083,8 +3083,15 @@ fn only_a_level_that_came_back_otherwise_counts_as_refused() {
         e[at] = byte;
         e
     };
-    // Another effect, another direction, another speed (not the sixth here).
-    for other in [with(0, 2), with(11, now[11] ^ 1), with(10, 4)] {
+    // Another effect, another speed (not the sixth here), and another
+    // direction where the effect has one.
+    let wave = (1..20).find(|&m| effect::info(m).is_some_and(|fx| fx.has(caps::DIRECTION2))).unwrap();
+    for (mode, at, byte) in [(full.mode, 0, 2), (full.mode, 10, 4), (wave, 11, now[11] ^ 1)] {
+        let full = EffectSettings { mode, ..full };
+        let mut other = with(at, byte);
+        if at != 0 {
+            other[0] = mode;
+        }
         let sim = Sim::listed(id, usb);
         sim.state().faults.effect_meanwhile = Some(other);
         let mut k = listed(&sim, id, usb);
@@ -3477,6 +3484,19 @@ fn what_its_owner_saw_counts_and_no_write_goes_by_it() {
     sim.state().faults.effect_reads = None;
     k.read_all().unwrap();
 
+    // Nor is off over painted keys that was dropped (it answers as before), or
+    // a save that got no answer at all.
+    k.apply_per_key([(ENTER, [1, 2, 3])], 4).unwrap();
+    sim.state().faults.ignore_writes = Some(cmd::SET_EFFECT);
+    assert!(k.apply_effect(&EffectSettings { brightness: 1, ..off }).is_err() && k.odd_light().is_none());
+    sim.state().faults.ignore_writes = None;
+    k.read_all().unwrap();
+    sim.state().faults.garble_echo = true;
+    assert!(k.apply_effect(&off).is_err() && k.odd_light().is_none(), "not acknowledged");
+    sim.state().faults.garble_echo = false;
+    k.read_all().unwrap();
+    k.apply_effect(&red_breath()).unwrap();
+
     assert!(matches!(k.apply_effect(&off), Err(AaError::Readback { what: "effect" })));
     let told: Vec<String> = k.odd_light().unwrap().iter().map(ToString::to_string).collect();
     assert_eq!(told, ["Mode 0 reads as 25"]);
@@ -3596,6 +3616,56 @@ fn every_quirk_goes_with_every_save_a_restart_and_a_backup() {
     }
 }
 
+/// Off and painted keys both read as 0. Off over painted keys that the
+/// keyboard dropped answers as before to the byte: that is no save.
+#[test]
+fn off_that_was_dropped_over_painted_keys_is_told() {
+    let sim = Sim::ak980();
+    let paint = |k: &mut AaKeyboard<SimPort>| k.apply_per_key([(ENTER, [1, 2, 3])], 5).unwrap();
+    let off = EffectSettings { mode: 0, brightness: 2, ..red_breath() };
+    // By this driver, and by another program before it was connected.
+    for restarted in [false, true] {
+        let mut k = on(&sim, Sim::model(), Sim::usb());
+        k.apply_effect(&red_breath()).unwrap();
+        paint(&mut k);
+        if restarted {
+            k = on(&sim, Sim::model(), Sim::usb());
+        }
+        sim.state().faults.ignore_writes = Some(cmd::SET_EFFECT);
+        assert!(matches!(k.apply_effect(&off), Err(AaError::Readback { what: "effect" })), "{restarted}");
+        assert_eq!(sim.state().effect[0], 128, "still lit");
+        sim.state().faults.ignore_writes = None;
+        k.read_all().unwrap();
+        k.apply_effect(&off).unwrap();
+        // Off over off says nothing wrong.
+        k.apply_effect(&EffectSettings { brightness: 3, ..off }).unwrap();
+        k.apply_effect(&EffectSettings { brightness: 3, ..off }).unwrap();
+    }
+}
+
+/// Keys painted in another program after this one had saved off read as 0
+/// too, with other levels: nobody here knows that light, so a backup of it
+/// says so, and goes back as the design its table holds.
+#[test]
+fn keys_painted_elsewhere_after_off_are_not_taken_for_it() {
+    let sim = Sim::ak980();
+    let mut k = on(&sim, Sim::model(), Sim::usb());
+    k.apply_effect(&EffectSettings { mode: 0, ..red_breath() }).unwrap();
+    assert_eq!(k.read_all().unwrap().effect_mode, Some(0), "known while it is ours");
+    let mut painted = perkey::blank();
+    perkey::set(&mut painted, ENTER_AA, [1, 2, 3]);
+    {
+        let mut s = sim.state();
+        s.per_key = painted.to_vec();
+        s.set_effect_by_another_tool([128, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 5, 3, 0, 0, 0, 0xAA, 0x55]);
+    }
+    let backup = k.read_all().unwrap();
+    assert_eq!((backup.effect.0[0], backup.effect_mode), (0, None), "off or painted: nobody knows");
+    k.apply_effect(&red_breath()).unwrap();
+    assert!(k.restore(&backup, None).unwrap().effect_mode_guessed);
+    assert_eq!(sim.state().effect[0], 128, "the design is back");
+}
+
 /// A light at level 0, which another program left, reads as 255 on an MK87:
 /// a backup of it goes back as the lowest level, not the highest.
 #[test]
@@ -3629,10 +3699,10 @@ fn a_macro_out_of_place_closes_the_macros_alone() {
     assert!(sim.state().sent(cmd::SET_MACROS).is_empty());
 }
 
-/// A key set is saved when it reads back, whatever another program did to
-/// another one meanwhile; a slot left erased is a write that stopped.
+/// A keymap is saved when every key reads back as sent. A slot that is no key
+/// may say what it likes, only not erased: that is a write that stopped.
 #[test]
-fn a_keymap_counts_by_the_keys_that_were_changed() {
+fn a_keymap_counts_by_its_keys() {
     let (key, other) = ([2u8, 0, 5, 0], [2u8, 0, 6, 0]);
     let fresh = vec![0u8; keymap::LEN];
     let mut table = fresh.clone();
@@ -3643,7 +3713,7 @@ fn a_keymap_counts_by_the_keys_that_were_changed() {
         keymap_matches(&fresh, &table, &back, &fresh, |s| s < 100)
     };
     assert!(matches(&|_| {}));
-    assert!(matches(&|b| keymap::set_entry(b, 8, other)) && matches(&|b| keymap::set_entry(b, 127, other)));
+    assert!(!matches(&|b| keymap::set_entry(b, 8, other)) && matches(&|b| keymap::set_entry(b, 127, other)));
     assert!(!matches(&|b| keymap::set_entry(b, 7, other)) && !matches(&|b| keymap::set_entry(b, 7, [0; 4])));
     for slot in [7, 8, 127] {
         assert!(!matches(&|b| keymap::set_entry(b, slot, keymap::ERASED)), "{slot}");
