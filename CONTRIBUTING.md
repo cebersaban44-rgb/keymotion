@@ -34,7 +34,7 @@ Keymotion writes to the permanent memory of people's keyboards, so every feature
 
 ### Texts and translations
 
-- **The app's texts:** add each new one to `app/src/lib/i18n/en.ts` and `tr.ts`. Russian (`ru.ts`) and Chinese (`zh-CN.ts`) show English for a missing text until the maintainer translates it; add them only if you write the language well.
+- **The app's texts:** add each new one to `app/src/lib/i18n/en.ts` and `tr.ts`. Russian (`ru.ts`) and Chinese (`zh-CN.ts`) show English for a missing text until the maintainer translates it; add them only if you write the language well. The words both languages use are in `tools/words.mjs`: `node tools/check-i18n.mjs` names the wrong ones, in the app and on the site, and says what to write instead.
 - **The user guide** in `site/`: update it in English and Turkish. The maintainer keeps the Russian and Chinese pages up to date: list the pages that changed in the pull request.
 - **The changelog:** if people will see the change, add a line under **Unreleased** in `CHANGELOG.md` and `CHANGELOG.tr.md`. The maintainer adds the Russian and Chinese lines.
 - If you don't write Turkish, write English only and say so in the pull request: the maintainer adds the Turkish.
