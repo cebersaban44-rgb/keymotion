@@ -655,13 +655,20 @@ fn a_save_never_reaches_another_profile() {
     }
     assert_eq!(landed.len(), 4, "the colours and the effect, twice: {landed:?}");
 
-    // Another program says it switched, and nothing else does.
+    // Another program says it switched, and nothing else does. Asked, the
+    // keyboard says it is still on the first one: that counts too.
     let sim = Sim::ak980_max();
     let (mut kb, _, _) = read(&sim);
     let before = kb.watch().profile_changes;
     sim.state().says(&[2, 3, 2, 1]);
     kb.ask(Read::System).unwrap();
     assert_eq!(kb.watch().profile_changes, before + 1);
+    kb.ask(Read::Profile).unwrap();
+    assert_eq!(kb.watch().profile_changes, before + 2);
+    // Switched, and nobody said so until it was asked.
+    sim.state().active = 3;
+    assert_eq!(kb.read_all().unwrap().profile, 3);
+    assert_eq!(kb.watch().profile_changes, before + 3);
 }
 
 #[test]
