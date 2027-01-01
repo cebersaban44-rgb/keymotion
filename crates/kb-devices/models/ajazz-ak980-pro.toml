@@ -35,6 +35,8 @@ product_contains = "AK980 PRO"
 command_usage_page = 0xFF13
 display_usage_page = 0xFF68
 capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"]
+# Minutes of the sleep values 1 to 3 (M5, 2026-12-12: 1 seen on the keyboard).
+settings = { sleep = [1, 5, 30] }
 verified = true
 # Firmware versions (bcdDevice) every write was tested on. Others ask the
 # user once per session before the first write.
@@ -48,6 +50,9 @@ verified_features = [
     # The settings page (04 17): the locks and the 1 min sleep on 2026-12-12
     # (M5, kb settings), again with the app's own card in 1.4.0.
     "keyboard.settings",
+    # A program, a website and a saved text from Num +, Num * and Num - on
+    # 2027-01-01, by the owner in the running app, and the keys put back.
+    "actions",
 ]
 
 # Firmware 769 (bcdDevice 0x0301): AJAZZ's "AA" command family, with 64-byte

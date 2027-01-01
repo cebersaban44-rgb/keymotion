@@ -139,7 +139,13 @@ impl Drop for Watcher {
 
 /// The window in front now, once.
 pub fn front_now() -> Option<Front> {
-    sys::front_now()
+    front_window().map(|(_, front)| front)
+}
+
+/// The same, with the window's handle: for what must happen in the very
+/// window that was looked at.
+pub fn front_window() -> Option<(isize, Front)> {
+    sys::front_window()
 }
 
 /// The program's full path, without opening it; `None` when Windows does
@@ -375,10 +381,10 @@ mod sys {
         let _ = unsafe { PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
     }
 
-    pub fn front_now() -> Option<Front> {
+    pub fn front_window() -> Option<(isize, Front)> {
         // SAFETY: no arguments.
         let hwnd = unsafe { GetForegroundWindow() };
-        (!hwnd.0.is_null()).then(|| describe(hwnd)).flatten()
+        (!hwnd.0.is_null()).then(|| Some((hwnd.0 as isize, describe(hwnd)?))).flatten()
     }
 
     fn class_of(hwnd: HWND) -> String {
@@ -580,7 +586,7 @@ mod sys {
         None
     }
     pub fn stop(_thread: u32) {}
-    pub fn front_now() -> Option<Front> {
+    pub fn front_window() -> Option<(isize, Front)> {
         None
     }
     pub fn image_path(_pid: u32) -> Option<String> {

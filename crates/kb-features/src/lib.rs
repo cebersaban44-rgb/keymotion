@@ -159,6 +159,9 @@ pub enum UnlockStep {
     Clock,
     /// Restoring a keyboard backup.
     Restore,
+    /// The keyboard's own settings: sleep time and key response. Last: the
+    /// progress kept on this computer counts the steps before it.
+    Settings,
 }
 
 impl UnlockStep {
@@ -172,6 +175,7 @@ impl UnlockStep {
         UnlockStep::Screen,
         UnlockStep::Clock,
         UnlockStep::Restore,
+        UnlockStep::Settings,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -184,6 +188,7 @@ impl UnlockStep {
             UnlockStep::Screen => "screen",
             UnlockStep::Clock => "clock",
             UnlockStep::Restore => "restore",
+            UnlockStep::Settings => "settings",
         }
     }
 
@@ -385,14 +390,15 @@ pub const REGISTRY: &[FeatureSpec] = &[
         stored_works_on: &[Dongle, Bluetooth],
         ..spec(FeatureId::Keymap)
     },
-    // Whether the key reaches the computer over 2.4 GHz and Bluetooth has
-    // not been measured yet: nothing is claimed there.
+    // K4, 2027-01-01 (`kb measure`): the codes saved over the cable reached
+    // Windows over 2.4 GHz and Bluetooth, 3 presses of 3.
     FeatureSpec {
         writes: &[Flash],
         needs: Some(Capability::Keymap),
         via: &[FeatureId::Keymap],
         pages: &["keymap"],
         docs: Some("key-actions"),
+        stored_works_on: &[Dongle, Bluetooth],
         since: "1.4.3",
         ..spec(FeatureId::Actions)
     },
@@ -553,6 +559,7 @@ pub const REGISTRY: &[FeatureSpec] = &[
     FeatureSpec {
         writes: &[Flash],
         needs: Some(Capability::Options),
+        guide_step: Some(UnlockStep::Settings),
         pages: &["connection"],
         row: Some(Row::Settings),
         docs: Some("connection"),
@@ -660,7 +667,7 @@ mod tests {
 
     /// The guided test unlocks a writing feature on a keyboard nobody has
     /// tested: it needs a step there, unless only tested modes offer what it
-    /// needs (the keyboard settings page: the "04 xx" AK980 PRO on the cable).
+    /// needs.
     #[test]
     fn steps_and_reasons_round_trip() {
         for &u in UnlockStep::ALL {

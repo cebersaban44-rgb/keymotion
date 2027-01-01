@@ -402,6 +402,9 @@ function SavedText({
         <p>{t("act.text.help")}</p>
         <span className="num whitespace-nowrap">{t("act.text.count", { n: text.length, max: TEXT_MAX })}</span>
       </div>
+      <p className="mt-1.5 text-[13px] text-ink-2" data-action-text-game>
+        {t("act.text.game")}
+      </p>
     </>
   );
 }

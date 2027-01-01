@@ -1,6 +1,5 @@
 # The app with quick actions, to try out on the owner's keyboard beside the
-# installed Keymotion, and the steps of "Build and test" that a failing test
-# keeps from running. Lives on the branch try/* only, which is never merged:
+# installed Keymotion. Lives on the branch try/* only, which is never merged:
 # a push there is the run by hand. No release, no signing.
 #
 #   gh run download RUN_ID -n keymotion-deneme -D FOLDER
@@ -59,7 +58,7 @@ jobs:
         run: |
           mkdir -p deneme
           cp target/release/keymotion.exe deneme/keymotion-deneme.exe
-          for f in basla.cmd basla-kisayol.cmd OKU.txt; do sed 's/$/\r/' "tools/try/$f" > "deneme/$f"; done
+          for f in basla.cmd sil.cmd OKU.txt; do sed 's/$/\r/' "tools/try/$f" > "deneme/$f"; done
           sha256sum deneme/* | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -67,68 +66,3 @@ jobs:
           path: deneme/
           if-no-files-found: error
           retention-days: 30
-
-  # "Build and test" itself is as strict as ever. Here the one test that
-  # waits for the try on the real keyboard may fail, and no other.
-  rest:
-    name: What the release gate keeps from running
-    strategy:
-      fail-fast: false
-      matrix:
-        ref: [feat/key-actions-page, feat/key-actions-text]
-    runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - run: git config --global core.autocrlf false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ matrix.ref }}
-          persist-credentials: false
-      - run: git log -1 --format='%H %s' | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: app/package.json
-          cache: true
-          cache_dependency_path: app/pnpm-lock.yaml
-      - run: pnpm --dir app install --frozen-lockfile
-      - run: pnpm --dir app build
-      - name: Rust toolchain
-        run: |
-          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
-          rustup toolchain install "$channel" --profile minimal --no-self-update
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: try-rest
-          cache-on-failure: true
-      - name: Tests, all but the release gate
-        run: |
-          cargo test --workspace --no-fail-fast 2>&1 | tee tests.log || true
-          grep -q "^test result: ok" tests.log
-          ! grep -q "could not compile" tests.log
-          grep -E "^test .* FAILED$" tests.log | sort -u | tee failed.log
-          test "$(grep -vc the_reference_keyboard_verifies_every_writing_feature failed.log)" = 0
-          rm tests.log failed.log
-      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
-        if: ${{ !cancelled() }}
-        with:
-          tool: cargo-about@0.9.3
-      - name: Third-party notices are up to date
-        if: ${{ !cancelled() }}
-        run: node tools/notices.mjs --check
-      - name: Bindings are up to date
-        if: ${{ !cancelled() }}
-        run: |
-          git status --short -- app/src/bindings
-          git diff -- app/src/bindings
-          test -z "$(git status --short -- app/src/bindings)"
-      - name: Microsoft Store package packs
-        if: ${{ !cancelled() }}
-        run: |
-          cargo build -p keymotion -p keymotion-cli
-          node tools/store/msix.mjs --exe target/debug/keymotion.exe --out target/store-check --test

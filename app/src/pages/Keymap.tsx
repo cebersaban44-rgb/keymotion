@@ -20,7 +20,7 @@ import { NeedsCard } from "../components/keyactions/NeedsCard";
 import { PressStage, type AskedKey } from "../components/keyactions/PressStage";
 import { aaStatusOf, useWriteBlock } from "../lib/aa";
 import type { SaveOptions } from "../lib/errors";
-import { getKeymapCatalog, setActionOn } from "../lib/ipc";
+import { getKeymapCatalog, listenAgain, setActionOn } from "../lib/ipc";
 import { useAgo, useT, type MessageKey } from "../lib/i18n";
 import { F13, farKey, reachNote, type ReachNote } from "../lib/keyReach";
 import { actionSays, useActions, viewOf, type KeyActionView, type NewAction } from "../lib/keyActions";
@@ -214,7 +214,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   };
   const waitingView: KeyActionView | null =
     waiting && "action" in waiting
-      ? { slot: null, on: true, tried: false, missing: false, newer: false, ...waiting.action, shortcut: false }
+      ? { slot: null, on: true, tried: false, missing: false, refused: false, newer: false, ...waiting.action, shortcut: false }
       : null;
   // Only on this computer: the keyboard needs no write, nor the cable.
   const edits = changedActions({ chosen });
@@ -231,6 +231,17 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
         <h2 className="km-title">{t("act.list.title")}</h2>
         <span className="num text-ink-2">{rows.filter((r) => !r.gone).length}</span>
       </div>
+      {actions?.listening === "failed" && (
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px] text-warn" role="status" data-actions-deaf>
+          <span className="flex min-w-0 flex-1 items-start gap-2">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden />
+            {t("act.list.deaf")}
+          </span>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => void listenAgain().catch(console.error)}>
+            {t("act.miss.again")}
+          </button>
+        </div>
+      )}
       {rows.some((r) => waits(r) && !r.view!.on) && (
         <p className="mt-2 flex items-start gap-2 text-[13px] text-ink-2" data-actions-wait>
           <Info size={15} className="mt-0.5 shrink-0 text-signal" aria-hidden />
@@ -243,6 +254,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
         onTry={(r) => openStage([{ layer: r.layer, led: r.led }])}
         onEdit={editRow}
         onSwitch={(slot, on) => void setActionOn(slot, on).catch(console.error)}
+        onAgain={() => void listenAgain().catch(console.error)}
         onHover={setHot}
       />
     </>

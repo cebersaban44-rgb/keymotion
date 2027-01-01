@@ -172,7 +172,9 @@ pub enum ReceiverLink {
 }
 
 /// How long the keyboard waits without a key press before it sleeps (the
-/// settings page, `04 17`).
+/// settings page, `04 17`): one of the four values the page takes. The
+/// minutes are the AK980 PRO's and nearly every other's; what a keyboard's
+/// own are is in [`SettingsOffer`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub enum SleepTime {
@@ -206,6 +208,17 @@ impl KeyboardSettings {
     /// nothing locked. The card starts there when nothing was written yet.
     pub fn driver_default() -> Self {
         Self::from_protocol(&kb_protocol::sonix::settings::KeyboardSettings::driver_default())
+    }
+
+    /// What the keyboard's own maker's program starts with.
+    pub fn default_of(spec: &kb_devices::SettingsSpec) -> Self {
+        let sleep = match spec.sleep_default {
+            0 => SleepTime::Never,
+            1 => SleepTime::OneMinute,
+            3 => SleepTime::ThirtyMinutes,
+            _ => SleepTime::FiveMinutes,
+        };
+        Self { sleep, ..Self::driver_default() }
     }
 
     pub fn to_protocol(self) -> kb_protocol::sonix::settings::KeyboardSettings {
@@ -280,6 +293,19 @@ pub struct KeyboardSettingsState {
 }
 
 impl KeyboardSettingsState {
+    /// The card of the keyboard whose records are under `record_id`.
+    pub fn of_record(record_id: &str, stored: Option<&StoredKeyboardSettings>) -> Self {
+        let default = || {
+            let model = kb_devices::catalogue().ok()?.iter().find(|m| m.id == record_id)?;
+            let spec = model.modes.iter().find_map(|m| m.settings)?;
+            Some(KeyboardSettings::default_of(&spec))
+        };
+        match stored {
+            Some(_) => Self::of(stored),
+            None => Self { settings: default().unwrap_or_else(KeyboardSettings::driver_default), ..Self::of(None) },
+        }
+    }
+
     pub fn of(stored: Option<&StoredKeyboardSettings>) -> Self {
         match stored {
             Some(s) => Self {
@@ -298,6 +324,65 @@ impl KeyboardSettingsState {
             },
         }
     }
+}
+
+/// What the card of the keyboard's own settings offers: what its maker's
+/// program does. Every keyboard with the page has the key response time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SettingsOffer {
+    /// Minutes without a key press before it sleeps, one for each value of
+    /// [`SleepTime`] in its order; the first, 0, is never. Empty: no sleep
+    /// time is offered.
+    pub sleep: Vec<u8>,
+    /// What its maker's program starts with: what the guide leaves on a
+    /// keyboard nobody saved anything on from here.
+    pub usual: OwnSettings,
+}
+
+/// Sleep time and key response time, in the keyboard's own terms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OwnSettings {
+    /// Minutes without a key press before it sleeps; 0: never, or no sleep
+    /// time to speak of.
+    pub sleep: u8,
+    /// 1–5; 1 is the quickest.
+    pub response_level: u8,
+}
+
+impl SettingsOffer {
+    /// Of `mode`, when it has the settings page; off the cable, of the
+    /// model's own cable mode.
+    fn of(model: &Model, mode: &kb_devices::ModeSpec) -> Option<Self> {
+        let cable = mode.kind == ConnectionKind::Usb;
+        let spec = if cable { mode.settings } else { model.modes.iter().find_map(|m| m.settings) }?;
+        let sleep = spec.sleep.map(|[a, b, c]| vec![0, a, b, c]).unwrap_or_default();
+        let usual = OwnSettings {
+            sleep: sleep.get(usize::from(spec.sleep_default)).copied().unwrap_or(0),
+            response_level: KeyboardSettings::default_of(&spec).response_level,
+        };
+        Some(Self { sleep, usual })
+    }
+}
+
+/// Where the guide's try of the keyboard's own settings stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum SettingsTry {
+    /// The guide's value is on the keyboard.
+    Set,
+    /// What was last saved from this computer is back on it.
+    Back,
+    /// Nothing had been saved from this computer: its maker's default is on
+    /// it now.
+    Default,
+    /// The guide's value is still on it: putting back what was there failed,
+    /// and is tried again now and then.
+    Waiting,
 }
 
 /// A keyboard the one on the cable may be, for the user to pick
@@ -433,7 +518,8 @@ pub struct TrialInfo {
     /// Goes with a report about it, so one keyboard's reports come together
     /// (catch.rs `known_fingerprint`).
     pub fingerprint: String,
-    /// Ways of writing open: all of them unless the model is untested.
+    /// Ways of writing open: all of them unless the model is untested; its
+    /// own settings only once its owner tried them.
     pub open: Vec<kb_features::UnlockStep>,
     /// Those open because owners saw them work: nothing to try. Not one the
     /// user said didn't work here: that one is the guide's again.
@@ -442,6 +528,8 @@ pub struct TrialInfo {
     pub failed: Vec<kb_features::UnlockStep>,
     /// The step the guide shows now, open for the session.
     pub trying: Option<kb_features::UnlockStep>,
+    /// The guide has tried its own settings, or is at it.
+    pub settings: Option<SettingsTry>,
 }
 
 /// One feature on a keyboard: usable, or why not.
@@ -486,6 +574,15 @@ pub enum KeyboardProtocol {
     /// AJAZZ "AA" (AK980 PRO firmware 769 and others).
     #[serde(rename = "ajazz-aa")]
     AjazzAa,
+    /// Shinetek, reports on FF02 (AK820 MAX, AK108 V2).
+    #[serde(rename = "shinetek-ff02")]
+    ShinetekFf02,
+    /// Shinetek's older board, reports on FF01 (AK820).
+    #[serde(rename = "shinetek-ff01")]
+    ShinetekFf01,
+    /// SparkLink (AK820 V2, AK980 MAX and other brands').
+    #[serde(rename = "sparklink")]
+    SparkLink,
 }
 
 impl From<kb_devices::Protocol> for KeyboardProtocol {
@@ -493,6 +590,9 @@ impl From<kb_devices::Protocol> for KeyboardProtocol {
         match p {
             kb_devices::Protocol::SonixFf13 => Self::SonixFf13,
             kb_devices::Protocol::AjazzAa => Self::AjazzAa,
+            kb_devices::Protocol::ShinetekFf02 => Self::ShinetekFf02,
+            kb_devices::Protocol::ShinetekFf01 => Self::ShinetekFf01,
+            kb_devices::Protocol::SparkLink => Self::SparkLink,
         }
     }
 }
@@ -504,6 +604,12 @@ impl From<kb_devices::Protocol> for KeyboardProtocol {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct KeyboardFacts {
+    /// Keymotion can write to it at all.
+    pub writable: bool,
+    /// Keymotion reads it whole when it opens it, and says then whether it
+    /// may be written to and which saves read back
+    /// (`KeyboardInfo.aaStatus`).
+    pub read_when_opened: bool,
     /// Keymotion keeps backups of what the keyboard holds and can put one
     /// back; else its settings are in the app's own backup file only.
     pub backups: bool,
@@ -530,6 +636,8 @@ pub struct KeyboardFacts {
 impl From<&kb_devices::Facts> for KeyboardFacts {
     fn from(f: &kb_devices::Facts) -> Self {
         Self {
+            writable: f.writable,
+            read_when_opened: f.read_when_opened,
             backups: f.backups,
             reports_itself: f.reports_itself,
             says_light_lingers: f.says_light_lingers,
@@ -561,6 +669,9 @@ pub enum MacroBudgetRule {
     /// (512 until the keyboard reported).
     #[serde(rename = "aa")]
     Aa,
+    /// Not known: no macros are offered.
+    #[serde(rename = "unknown")]
+    Unknown,
 }
 
 /// What a screen upload may hold on this keyboard.
@@ -597,8 +708,8 @@ pub struct KeyActionSupport {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct KeyboardLimits {
-    /// Brightness levels of effects and per-key designs (the app's 0–5
-    /// scale in every family).
+    /// Brightness levels of effects and per-key designs, on the app's
+    /// scale: 5 is the keyboard's highest in every family.
     pub brightness: LevelRange,
     /// Effect speed levels.
     pub speed: LevelRange,
@@ -608,6 +719,15 @@ pub struct KeyboardLimits {
 }
 
 impl KeyboardLimits {
+    /// Kept to the highest level its lights take
+    /// ([`kb_devices::ModeSpec::level_max`]); one above 5 is the app's 5.
+    pub fn on_lights(mut self, level_max: Option<u8>) -> Self {
+        for range in [&mut self.brightness, &mut self.speed] {
+            range.max = level_max.map_or(range.max, |l| l.min(range.max));
+        }
+        self
+    }
+
     /// Kept to the screen this keyboard has: the maker's own frame limit,
     /// and what fits an upload of its size. Nothing is proven on a screen of
     /// another size than the AK980 PRO's.
@@ -691,6 +811,9 @@ pub struct AaStatus {
     /// The colour of its effect is known (the keyboard reports white after
     /// any write, so only one Keymotion wrote is).
     pub effect_color_known: bool,
+    /// Its light is at the 5 of earlier versions, and the keyboard goes one
+    /// level higher: saving the same light again takes it there.
+    pub below_top: bool,
     /// When a save of each kind last read back from the keyboard as
     /// written, since the app connected to it: the test guide's own
     /// checks show only what happened.
@@ -785,6 +908,9 @@ pub struct KeyboardRestoreResult {
     /// holds one, when its colour is known; `null`: not known (or per-key
     /// mode), so the record is not either.
     pub effect: Option<EffectRequest>,
+    /// The backup's effect, left out because this keyboard doesn't have it
+    /// (an earlier version offered it).
+    pub effect_left: Option<u8>,
 }
 
 impl From<kb_core::aa::RestoreReport> for KeyboardRestoreResult {
@@ -805,6 +931,7 @@ impl From<kb_core::aa::RestoreReport> for KeyboardRestoreResult {
                 })
                 .collect(),
             effect: None,
+            effect_left: r.effect_left,
         }
     }
 }
@@ -910,6 +1037,9 @@ pub struct KeyboardInfo {
     pub magnetic: bool,
     /// Its key lights have one colour: there is none to choose.
     pub one_color: bool,
+    /// The built-in effects its lights have ([`EffectInfo::id`]), as its
+    /// maker's program shows them.
+    pub effects: Vec<u8>,
     pub vendor: String,
     pub layout: String,
     pub key_count: u16,
@@ -959,6 +1089,10 @@ pub struct KeyboardInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ask: Option<TrialAsk>,
+    /// Its own settings (sleep time, key response), when it has them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub settings: Option<SettingsOffer>,
     /// Every feature of the registry: usable, or why not (catch.rs
     /// `feature_states`; the "reason" code).
     pub feature_states: Vec<FeatureState>,
@@ -1017,7 +1151,9 @@ impl KeyboardInfo {
             protocol: protocol.into(),
             facts: protocol.facts().into(),
             record_id: k.record_id(),
-            limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref()).on_screen(screen.as_ref()),
+            limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref())
+                .on_lights(k.mode.level_max)
+                .on_screen(screen.as_ref()),
             battery_over_usb: protocol.facts().battery_on_cable,
             device,
             aa_status: None,
@@ -1025,6 +1161,7 @@ impl KeyboardInfo {
             by_choice: m.by_choice,
             magnetic: m.magnetic,
             one_color: k.mode.one_color,
+            effects: EffectInfo::on(k.mode),
             vendor: m.vendor.clone(),
             layout: m.layout.clone(),
             key_count: m.key_count,
@@ -1053,6 +1190,7 @@ impl KeyboardInfo {
             geometry: m.geometry.as_deref().map(GeometryInfo::from_model),
             trial: None,
             ask: None,
+            settings: SettingsOffer::of(m, k.mode),
             feature_states: Vec::new(),
         }
     }
@@ -1229,8 +1367,9 @@ mod tests {
                 let aa = family == "ajazz-aa";
                 assert_eq!(json["recordId"], format!("{}{suffix}", m.id));
                 assert_eq!(json["batteryOverUsb"], battery, "{}", m.id);
-                // In step with the stand-ins of the pages (lib/offline.ts).
                 let facts = serde_json::json!({
+                    "writable": true,
+                    "readWhenOpened": aa,
                     "backups": aa,
                     "reportsItself": aa,
                     "saysLightLingers": aa,
@@ -1241,9 +1380,12 @@ mod tests {
                     "knownToOldDriver": !aa,
                 });
                 assert_eq!(json["facts"], facts);
+                // "AA" keyboards have no level 0, and one ends at 4.
+                let x87 = m.id == "board-x87pro-aa" && mode.pid == 0x80A1;
+                let levels = LevelRange { min: u8::from(aa), max: if x87 { 4 } else { 5 } };
                 let limits = KeyboardLimits {
-                    brightness: LevelRange { min: 0, max: 5 },
-                    speed: LevelRange { min: 0, max: 5 },
+                    brightness: levels,
+                    speed: levels,
                     macro_budget: info.limits.macro_budget,
                     screen: ScreenFrameLimits { max_frames: 140, proven_frames, page_ms: 145 },
                     key_actions: actions,
@@ -1301,6 +1443,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let catalog = serde_json::to_string_pretty(&EffectInfo::catalog()).unwrap();
         std::fs::write(dir.join("lighting-catalog.json"), catalog + "\n").unwrap();
+        // What the stand-in keyboards of the pages take (lib/offline.ts).
+        let facts: std::collections::BTreeMap<&str, super::KeyboardFacts> =
+            kb_devices::Protocol::ALL.iter().map(|p| (p.as_str(), p.facts().into())).collect();
+        let facts = serde_json::to_string_pretty(&facts).unwrap();
+        std::fs::write(dir.join("family-facts.json"), facts + "\n").unwrap();
         let keymap = serde_json::to_string_pretty(&KeymapCatalog::build()).unwrap();
         std::fs::write(dir.join("keymap-catalog.json"), keymap + "\n").unwrap();
         for m in kb_devices::described() {
@@ -1513,6 +1660,9 @@ pub struct TrayTexts {
     pub action_admin_body: String,
     #[serde(default = "default_action_game_body")]
     pub action_game_body: String,
+    /// The same, as a button or a menu had the keys.
+    #[serde(default = "default_action_field_body")]
+    pub action_field_body: String,
 }
 
 fn default_action_missing_title() -> String {
@@ -1533,6 +1683,9 @@ fn default_action_text_title() -> String {
 }
 fn default_action_admin_body() -> String {
     "The program in front runs as administrator, and Windows doesn't let other programs type into it.".into()
+}
+fn default_action_field_body() -> String {
+    "The cursor isn't in a text box. Click where the text should go, then press the key again.".into()
 }
 fn default_action_game_body() -> String {
     "Your saved text isn't typed while a game or a full-screen program is in front.".into()
@@ -1630,6 +1783,7 @@ impl Default for TrayTexts {
             action_text_title: default_action_text_title(),
             action_admin_body: default_action_admin_body(),
             action_game_body: default_action_game_body(),
+            action_field_body: default_action_field_body(),
         }
     }
 }
@@ -1694,6 +1848,12 @@ impl From<kb_protocol::sonix::Motion> for EffectMotion {
 }
 
 impl EffectInfo {
+    /// The ids of the effects a keyboard has in `mode`, in the catalogue's
+    /// order.
+    pub fn on(mode: &kb_devices::ModeSpec) -> Vec<u8> {
+        kb_protocol::sonix::EFFECTS.iter().map(|e| e.id).filter(|id| !mode.no_effects.contains(id)).collect()
+    }
+
     pub fn catalog() -> Vec<Self> {
         use kb_protocol::sonix::{caps, EFFECTS, FACTORY_EFFECT};
         EFFECTS

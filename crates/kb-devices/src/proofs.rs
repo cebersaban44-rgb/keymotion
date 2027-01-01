@@ -14,9 +14,13 @@
 //!    own drivers describe. Three different models; five for keys.
 //!
 //! Left to the test guide, whatever others said: magnetic switches (no owner
-//! of one has answered yet), keyboards the user picked from drawings, and
-//! keyboards known by their command family alone. A picture goes only to a
+//! of one has answered yet), keyboards the user picked from drawings,
+//! keyboards known by their command family alone, and the keyboard's own
+//! settings on another model than the owners'. A picture goes only to a
 //! screen of a size an owner in the family saw work.
+//!
+//! In a family whose results don't carry (`Facts::results_carry`) only the
+//! first ring counts, and keys need two owners there too.
 
 use crate::{Capability, ConnectionKind, ModeSpec, Model, ModelError, Protocol};
 use serde::Deserialize;
@@ -37,16 +41,26 @@ pub enum Way {
     Screen,
     Clock,
     Restore,
+    Settings,
 }
 
 impl Way {
-    pub const ALL: [Way; 8] =
-        [Way::Effect, Way::Live, Way::PerKey, Way::Keymap, Way::Macros, Way::Screen, Way::Clock, Way::Restore];
+    pub const ALL: [Way; 9] = [
+        Way::Effect,
+        Way::Live,
+        Way::PerKey,
+        Way::Keymap,
+        Way::Macros,
+        Way::Screen,
+        Way::Clock,
+        Way::Restore,
+        Way::Settings,
+    ];
 
     /// Whether the user sees at once that it went wrong, and nothing on the
     /// keyboard stays changed by it. Putting a backup back writes the keys.
     pub fn seen_at_once(self) -> bool {
-        !matches!(self, Way::Keymap | Way::Macros | Way::Restore)
+        !matches!(self, Way::Keymap | Way::Macros | Way::Restore | Way::Settings)
     }
 }
 
@@ -100,7 +114,7 @@ pub fn proven(model: &Model, mode: &ModeSpec, firmware: Option<u16>) -> BTreeMap
     Way::ALL
         .into_iter()
         .filter(|&way| offered(mode, way))
-        .filter_map(|way| Some((way, ring(model, mode, firmware, family, way)?)))
+        .filter_map(|way| Some((way, ring(proofs(), model, mode, firmware, family, way)?)))
         .collect()
 }
 
@@ -114,21 +128,36 @@ fn offered(mode: &ModeSpec, way: Way) -> bool {
         Way::Screen => has(Capability::Screen),
         Way::Clock => has(Capability::Clock),
         Way::Restore => has(Capability::Keymap),
+        Way::Settings => has(Capability::Options),
     }
 }
 
-fn ring(model: &Model, mode: &ModeSpec, firmware: Option<u16>, family: Protocol, way: Way) -> Option<Ring> {
-    let worked = || proofs().iter().filter(move |p| p.family == family && p.works.contains(&way));
+fn ring(
+    proofs: &[Proof],
+    model: &Model,
+    mode: &ModeSpec,
+    firmware: Option<u16>,
+    family: Protocol,
+    way: Way,
+) -> Option<Ring> {
+    let worked = || proofs.iter().filter(move |p| p.family == family && p.works.contains(&way));
     let own = || worked().filter(|p| p.model == model.id);
-    if own().any(|p| p.usb == (mode.vid, mode.pid) && Some(p.firmware) == firmware) {
+    let same = || own().filter(|p| p.usb == (mode.vid, mode.pid) && Some(p.firmware) == firmware);
+    if !family.facts().results_carry {
+        let owners = same().map(|p| p.owner.as_str()).collect::<BTreeSet<_>>().len();
+        return (owners >= if way.seen_at_once() { 1 } else { 2 }).then_some(Ring::Same);
+    }
+    if same().next().is_some() {
         return Some(Ring::Same);
     }
     let owners = own().map(|p| p.owner.as_str()).collect::<BTreeSet<_>>().len();
     if owners >= if way.seen_at_once() { 1 } else { 2 } {
         return Some(Ring::Model);
     }
-    // A keyboard without a drawing has no keys a maker described.
-    if model.magnetic || model.geometry.is_none() {
+    // A keyboard without a drawing has no keys a maker described. Settings
+    // stay on the keyboard, and most can't say what they hold: each model's
+    // first owner tries them.
+    if model.magnetic || model.geometry.is_none() || way == Way::Settings {
         return None;
     }
     if way == Way::Screen && !worked().any(|p| screen_of(&p.model) == size(model) && size(model).is_some()) {
@@ -191,7 +220,8 @@ mod tests {
     fn the_same_keyboard_needs_one_owner() {
         let m = model("ajazz-ak980-pro");
         let on_307 = open(m, 0x8039, Protocol::AjazzAa, 0x0307);
-        assert!(Way::ALL.iter().all(|w| on_307.get(w) == Some(&Ring::Same)), "{on_307:?}");
+        let tried = Way::ALL.iter().filter(|w| **w != Way::Settings);
+        assert!(tried.clone().all(|w| on_307.get(w) == Some(&Ring::Same)), "{on_307:?}");
         // Keys on 3.01: one owner of the model on another firmware is not two.
         let on_301 = open(m, 0x8039, Protocol::AjazzAa, 0x0301);
         assert!(SEEN.iter().all(|w| on_301.get(w) == Some(&Ring::Same)));
@@ -243,6 +273,62 @@ mod tests {
         for m in catalogue().unwrap().iter().filter(|m| m.protocol == Protocol::SonixFf13 && !any(m)) {
             assert!(m.modes.iter().all(|q| proven(m, q, Some(0x0100)).is_empty()), "{}", m.id);
         }
+    }
+
+    /// The settings page is written where it was tried, and nowhere else
+    /// without its owner: no number of other models opens it.
+    #[test]
+    fn a_keyboards_own_settings_open_no_other_model() {
+        let own = model("ajazz-ak980-pro");
+        assert_eq!(open(own, 0x8009, Protocol::SonixFf13, 0x0106).get(&Way::Settings), Some(&Ring::Same));
+        assert_eq!(open(own, 0x8009, Protocol::SonixFf13, 0x0107).get(&Way::Settings), None, "one owner is not two");
+        for m in catalogue().unwrap().iter().filter(|m| m.id != own.id) {
+            for q in &m.modes {
+                assert!(!proven(m, q, Some(0x0106)).contains_key(&Way::Settings), "{}", m.id);
+            }
+        }
+    }
+
+    /// However many owners and models: in a family nobody of the project has
+    /// a keyboard of, a result is about the very same keyboard and firmware.
+    #[test]
+    fn a_new_familys_results_open_no_other_keyboard() {
+        let known = model("ajazz-ak980-pro");
+        let mode = usb(known, 0x8009, Protocol::SonixFf13);
+        let proof = |model: &str, family, firmware, owner: usize| Proof {
+            model: model.into(),
+            family,
+            usb: (mode.vid, mode.pid),
+            firmware,
+            owner: format!("owner {owner}"),
+            works: Way::ALL.into(),
+        };
+        for family in Protocol::ALL {
+            let on = |proofs: &[Proof], firmware: u16| -> Vec<(Way, Option<Ring>)> {
+                let ring = |way| ring(proofs, known, mode, Some(firmware), family, way);
+                // The keyboard's own settings open no other model anywhere.
+                let ways = Way::ALL.into_iter().filter(|way| *way != Way::Settings);
+                ways.map(|way| (way, ring(way))).collect()
+            };
+            // Six other models' owners, and three of this one on another
+            // firmware.
+            let others = (0..6).map(|n| proof(&format!("another-{n}"), family, 0x0100, n));
+            let mut proofs: Vec<Proof> = others.chain((6..9).map(|n| proof(&known.id, family, 0x0100, n))).collect();
+            let carries = family.facts().results_carry;
+            assert_eq!(on(&proofs, 0x0200).iter().all(|(_, ring)| ring.is_some()), carries, "{family}");
+            assert_eq!(on(&proofs, 0x0200).iter().any(|(_, ring)| ring.is_some()), carries, "{family}");
+            // One owner of the very same: what is seen at once. Two: keys.
+            proofs.push(proof(&known.id, family, 0x0200, 9));
+            for (way, ring) in on(&proofs, 0x0200) {
+                assert_eq!(ring == Some(Ring::Same), carries || way.seen_at_once(), "{family} {way:?}");
+            }
+            proofs.push(proof(&known.id, family, 0x0200, 9));
+            assert_eq!(on(&proofs, 0x0200).iter().all(|(_, ring)| ring.is_some()), carries, "one owner twice is one");
+            proofs.push(proof(&known.id, family, 0x0200, 10));
+            assert!(on(&proofs, 0x0200).iter().all(|(_, ring)| *ring == Some(Ring::Same)), "{family}");
+        }
+        let carry: Vec<_> = Protocol::ALL.into_iter().filter(|p| p.facts().results_carry).collect();
+        assert_eq!(carry, [Protocol::SonixFf13, Protocol::AjazzAa]);
     }
 
     #[test]

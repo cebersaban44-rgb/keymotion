@@ -82,6 +82,7 @@ import f75Geometry from "../bindings/geometry-aula-f75-max.json";
 import v2ProGeometry from "../bindings/geometry-ajazz-ak980-v2-pro.json";
 import mockKeymapCatalog from "../bindings/keymap-catalog.json";
 import mockWindowsShortcuts from "../bindings/windows-shortcuts.json";
+import familyFacts from "../bindings/family-facts.json";
 import mockCatalog from "../bindings/lighting-catalog.json";
 import type { MockBoard } from "./mockBoard";
 import { FF13_FACTS, FF13_LIMITS } from "./offline";
@@ -608,8 +609,14 @@ export async function onActionPressed(cb: (press: ActionPressed) => void): Promi
       cb({ slot, outcome: "ran" });
       mockSetActions(mockActions.actions.map((a) => (a.slot === slot ? { ...a, tried: true } : a)));
     };
+    // Any other outcome: `{ detail: { slot, outcome } }`.
+    const other = (e: Event) => cb((e as CustomEvent<ActionPressed>).detail);
     window.addEventListener("mock-action-press", on);
-    return () => window.removeEventListener("mock-action-press", on);
+    window.addEventListener("mock-action-outcome", other);
+    return () => {
+      window.removeEventListener("mock-action-press", on);
+      window.removeEventListener("mock-action-outcome", other);
+    };
   }
   return listen<ActionPressed>("action-pressed", (e) => cb(e.payload));
 }
@@ -630,7 +637,7 @@ export async function saveAction(
     const key: KeyActionInfo =
       at < 32 ? { kind: "media", usage: 0x1d0 + at } : { kind: "key", modifiers: 7, code: 0x3a + at - 32 };
     const own = mockActions.actions.find((a) => a.slot === at);
-    const next = { slot: at, key, shortcut: at >= 32, name, on: own?.on ?? true, tried: false, keys: own?.keys ?? [], job, missing: false };
+    const next = { slot: at, key, shortcut: at >= 32, name, on: own?.on ?? true, tried: false, keys: own?.keys ?? [], job, missing: false, refused: false };
     mockSetActions([...mockActions.actions.filter((a) => a.slot !== at), next].sort((a, b) => a.slot - b.slot));
     return at;
   }
@@ -652,6 +659,16 @@ export async function tidyActions(slots: number[]): Promise<void> {
     return;
   }
   await invoke("actions_tidy", { slots });
+}
+
+/** Ask Windows once more for the presses or the shortcut it did not give. */
+export async function listenAgain(): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) {
+    mockActions = { ...mockActions, listening: "on" };
+    mockSetActions(mockActions.actions.map((a) => ({ ...a, refused: false })));
+    return;
+  }
+  await invoke("actions_listen_again");
 }
 
 /** The programs of the Start menu, by name. */
@@ -765,6 +782,22 @@ let mockKeyboardSettings: KeyboardSettingsState = {
 export function getKeyboardSettings(recordId: string): Promise<KeyboardSettingsState> {
   if (import.meta.env.DEV && !inTauri) return Promise.resolve(mockKeyboardSettings);
   return invoke<KeyboardSettingsState>("keyboard_settings_state", { recordId });
+}
+
+/** The guide tries the keyboard's own settings (flash write): what was last
+ *  saved from here is put aside and goes back when its step is answered or
+ *  left. */
+export function tryKeyboardSettings(): Promise<void> {
+  return flashWrite(async () => {
+    if (import.meta.env.DEV && !inTauri) {
+      await mockDelay(500);
+      if (new URLSearchParams(location.search).has("failSettings")) throw new Error("no echo after command 04 02");
+      mockTrial.settings = "set";
+      mockEmitKeyboards();
+      return;
+    }
+    return serial(() => invoke("try_keyboard_settings"));
+  });
 }
 
 /** Write the whole settings page (flash write); the keyboard confirms it by
@@ -1161,6 +1194,7 @@ export async function unchooseKeyboard(model: string): Promise<void> {
 export async function trialTry(key: string, step: UnlockStep | null): Promise<void> {
   if (import.meta.env.DEV && !inTauri) {
     mockTrial.trying = step;
+    if (step !== "settings") mockSettingsBack();
     mockEmitKeyboards();
     return;
   }
@@ -1179,6 +1213,7 @@ export async function trialAnswer(key: string, step: UnlockStep, answer: StepAns
       if (answer.result === "failed") mockTrial.failed.add(step);
       if (mockTrial.trying === step) mockTrial.trying = null;
     }
+    if (step === "settings") mockSettingsBack();
     mockEmitKeyboards();
     return;
   }
@@ -1792,6 +1827,7 @@ const PARTS: ProfilePart[] = ["lighting", "keymap", "macros", "screen"];
 function mockAbsent(p: MockProfile, part: ProfilePart): boolean {
   const kb = mockKeyboards().find((k) => k.connection === "usb");
   if (!kb || p[part] === null || part === "screen") return false;
+  if (part === "lighting" && p.lighting?.kind === "effect" && !kb.effects.includes(p.lighting.mode)) return true;
   return !kb.features.includes(part !== "lighting" ? part : p.lighting?.kind === "per-key" ? "per-key-rgb" : "lighting");
 }
 
@@ -2066,8 +2102,18 @@ function mockReceiverWrite(): Promise<void> {
 /** Browser preview only: the stand-in keyboards' trial (`?mock=aa8802`, a
  *  model nobody tried: locked until its guide steps open; `?mock=aa769` and
  *  a 1.06 board on another firmware: a firmware nobody tried, no lock). */
-const mockTrial = { open: new Set<UnlockStep>(), failed: new Set<UnlockStep>(), trying: null as UnlockStep | null };
-const ALL_STEPS: UnlockStep[] = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore"];
+const mockTrial = {
+  open: new Set<UnlockStep>(),
+  failed: new Set<UnlockStep>(),
+  trying: null as UnlockStep | null,
+  settings: null as TrialInfo["settings"],
+};
+const ALL_STEPS: UnlockStep[] = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings"];
+
+/** The settings the guide put aside are back on the keyboard. */
+function mockSettingsBack() {
+  if (mockTrial.settings === "set") mockTrial.settings = mockKeyboardSettings.source === "default" ? "default" : "back";
+}
 
 function mockEmitKeyboards() {
   const list = mockKeyboards();
@@ -2085,15 +2131,20 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
         : kb.protocol === "ajazz-aa" || (kb.firmware !== null && kb.firmware !== "1.06")
           ? "new-firmware"
           : null;
-  const trial: TrialInfo | undefined = standing
+  // Its own settings are its owner's to try, but on the keyboard they were
+  // tried on.
+  const waits = kb.connection === "usb" && kb.features.includes("options") && kb.modelId !== "ajazz-ak980-pro";
+  const but = (s: UnlockStep) => s !== "settings" || (waits ? mockTrial.open.has(s) : kb.features.includes("options"));
+  const trial: TrialInfo | undefined = standing || waits
     ? {
-        standing,
+        standing: standing ?? "verified",
         key: `${kb.modelId}@${kb.firmware ?? "-"}`,
         fingerprint: "0".repeat(64),
-        open: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.open.has(s)) : ALL_STEPS,
-        proven: [],
-        failed: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.failed.has(s)) : [],
-        trying: standing === "untested" ? mockTrial.trying : null,
+        open: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.open.has(s)) : ALL_STEPS.filter(but),
+        proven: standing ? [] : ALL_STEPS.filter((s) => s !== "settings"),
+        failed: ALL_STEPS.filter((s) => mockTrial.failed.has(s) && (standing === "untested" || s === "settings")),
+        trying: standing === "untested" || mockTrial.trying === "settings" ? mockTrial.trying : null,
+        settings: mockTrial.settings,
       }
     : undefined;
   const open = (s: UnlockStep) => !trial || trial.open.includes(s) || trial.trying === s;
@@ -2142,6 +2193,8 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
   const features = kb.features.filter((f) => (f === "battery" || b.features.includes(f)) && !without.includes(f));
   const screen = kb.screen && b.screen && !q.has("noscreen") ? { ...(q.has("panel") ? kb.screen : b.screen), verified: false } : null;
   const recordId = b.protocol === "ajazz-aa" ? `${b.id}.aa` : b.id;
+  // As driver.rs `family::limits` and dto.rs `on_lights`.
+  const levels = { ...kb.limits.brightness, max: Math.min(b.topLevel, 5) };
   return {
     ...kb,
     key: `${recordId}:Usb`,
@@ -2158,13 +2211,17 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     byChoice: b.byChoice,
     magnetic: b.magnetic || kb.magnetic,
     oneColor: b.oneColor || kb.oneColor,
+    effects: kb.effects.filter((e) => !b.noEffects.includes(e)),
+    // Its light as 1.4.2 left it, until something is saved.
+    aaStatus: kb.aaStatus && { ...kb.aaStatus, belowTop: b.topLevel > 5 && mockReadBack.effect === null && mockReadBack.perKey === null },
     screen,
-    limits: { ...kb.limits, screen: { ...kb.limits.screen, maxFrames: screen ? Math.min(b.maxFrames, kb.limits.screen.maxFrames) : kb.limits.screen.maxFrames, provenFrames: 0 } },
+    limits: { ...kb.limits, brightness: levels, speed: levels, screen: { ...kb.limits.screen, maxFrames: screen ? Math.min(b.maxFrames, kb.limits.screen.maxFrames) : kb.limits.screen.maxFrames, provenFrames: 0 } },
     features,
     modes: [{ connection: "usb", features, verified: false }],
     // Not in the list: nothing is said about its last key.
     topKey: undefined,
     topMedia: undefined,
+    settings: b.settings,
     geometry: b.geometry,
   };
 }
@@ -2197,6 +2254,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         byChoice: false,
         magnetic: false,
         oneColor: false,
+        effects: MOCK_EFFECTS,
         modelName: "AULA-S75Pro",
         vendor: "",
         layout: "",
@@ -2231,7 +2289,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
     const [width, height] = (new URLSearchParams(location.search).get("panel") ?? "128x128").split("x").map(Number) as [number, number];
     const query = new URLSearchParams(location.search);
     const without: string[] = [...(query.has("noscreen") ? ["screen", "clock"] : []), ...(query.has("unlit") ? ["lighting", "per-key-rgb"] : []), ...(query.has("onecolor") ? ["per-key-rgb"] : [])];
-    const every: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
+    const every: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"];
     const features = every.filter((f) => !without.includes(f));
     return [
       {
@@ -2245,6 +2303,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         byChoice: false,
         magnetic: query.has("magnetic"),
         oneColor: query.has("onecolor"),
+        effects: MOCK_EFFECTS,
         modelName: "AULA F75 Max",
         vendor: "AULA",
         layout: "75",
@@ -2264,6 +2323,8 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         bleConnected: false,
         topKey: query.has("unread") ? undefined : 0xff,
         topMedia: query.has("unread") ? undefined : 0x33c,
+        // `&nosleep`: one whose maker's program has no sleep time.
+        settings: query.has("nosleep") ? { sleep: [], usual: { sleep: 0, responseLevel: 2 } } : { sleep: [0, 1, 5, 30], usual: { sleep: 5, responseLevel: 2 } },
         battery: null,
         geometry: query.has("nofrow") ? withoutTopRow(f75Geometry as GeometryInfo) : (f75Geometry as GeometryInfo),
         featureStates: [],
@@ -2298,6 +2359,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
       byChoice: false,
       magnetic: false,
       oneColor: false,
+      effects: MOCK_EFFECTS,
       modelName: "AJAZZ AK980 PRO",
       vendor: "AJAZZ",
       layout: "98",
@@ -2331,33 +2393,25 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         : usb || dongle
           ? null
           : { percent: mockBattery(), readAtMs: Date.now() - (away ? 12 * 60_000 : 40_000) },
+      settings: { sleep: [0, 1, 5, 30], usual: { sleep: 5, responseLevel: 2 } },
       geometry: ak980Geometry as GeometryInfo,
       featureStates: [],
     },
   ];
 }
 
+/** Every effect of the catalogue: most keyboards have them all. */
+const MOCK_EFFECTS = (mockCatalog as EffectInfo[]).map((e) => e.id);
+
 /** The limits of a keyboard of AJAZZ's "AA" family (driver.rs
  *  `family::limits`): 140 frames (its own report says 146; never above the
  *  app's), none proven, no "Disabled", "While held" or double click. */
 const AA_LIMITS: KeyboardInfo["limits"] = {
-  brightness: { min: 0, max: 5 },
-  speed: { min: 0, max: 5 },
+  brightness: { min: 1, max: 5 },
+  speed: { min: 1, max: 5 },
   macroBudget: "aa",
   screen: { maxFrames: 140, provenFrames: 0, pageMs: 145 },
   keyActions: { disabled: false, holdMacro: false, holdMacroBroken: false, doubleClick: false },
-};
-
-/** What is known about the "AA" family, as [`FF13_FACTS`]. */
-const AA_FACTS: KeyboardInfo["facts"] = {
-  backups: true,
-  reportsItself: true,
-  saysLightLingers: true,
-  redReadBackIsOpen: false,
-  clockTurnsTheScreen: false,
-  uploadReplacesClock: true,
-  uploadStops: true,
-  knownToOldDriver: false,
 };
 
 /**
@@ -2399,7 +2453,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     key: `${aa.modelId}.aa:Usb`,
     modelId: aa.modelId,
     protocol: "ajazz-aa",
-    facts: AA_FACTS,
+    facts: familyFacts["ajazz-aa"],
     recordId: `${aa.modelId}.aa`,
     limits: AA_LIMITS,
     batteryOverUsb: true,
@@ -2418,11 +2472,13 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
       otherProgramSuspected: flags.has("other"),
       backup: readOnly?.kind === "no-backup" ? null : mockAaBackupFile(aa),
       effectColorKnown: true,
+      belowTop: false,
       readBack: { ...mockReadBack },
     },
     byChoice: false,
     magnetic: false,
     oneColor: false,
+    effects: MOCK_EFFECTS,
     modelName: aa.name,
     vendor: "AJAZZ",
     layout: "98",

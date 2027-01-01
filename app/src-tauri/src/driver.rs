@@ -20,7 +20,7 @@
 //! builds a simulated "AA" keyboard (`KEYMOTION_SIM`, sim.rs), in which
 //! case no HID device is enumerated or opened at all.
 
-use crate::aa::{AaDriver, AaPort, AaTarget};
+use crate::aa::{AaDriver, AaPort, AaTarget, ReadOnly};
 use crate::device::{Expected, MirrorExpect};
 use crate::dto::DeviceReport;
 use kb_core::aa::{AaEffect, AaError, EffectColor, RestoreReport, UsbIdentity};
@@ -43,6 +43,9 @@ use std::time::Instant;
 /// Why a channel was not opened: its report layout is not the family's.
 /// lib/errors.ts maps it to "this firmware is not supported".
 pub const UNEXPECTED_LAYOUT: &str = "unsupported keyboard firmware: unexpected report layout";
+
+/// The keyboard's family is known, and nothing drives it yet.
+const NO_DRIVER: &str = "unsupported keyboard: its command family has no driver";
 
 /// What a family's driver reports when an operation fails. Its text is the
 /// family driver's own, unchanged: lib/errors.ts maps the "04 xx" texts
@@ -118,9 +121,28 @@ pub struct ScreenUploaded {
     pub commit_echo: Vec<u8>,
 }
 
+/// An "04 xx" command collection: the HID channel, or the simulator's in
+/// debug builds.
+pub struct Ff13Port(Box<dyn FeaturePort + Send>);
+
+impl Ff13Port {
+    pub fn new(port: impl FeaturePort + Send + 'static) -> Self {
+        Self(Box::new(port))
+    }
+}
+
+impl FeaturePort for Ff13Port {
+    fn set_feature(&mut self, report: &[u8; kb_protocol::sonix::REPORT_LEN]) -> kb_core::sonix::Result<()> {
+        self.0.set_feature(report)
+    }
+    fn get_feature(&mut self) -> kb_core::sonix::Result<Vec<u8>> {
+        self.0.get_feature()
+    }
+}
+
 /// An open command channel of one keyboard, in its family. `C` is the
-/// "04 xx" channel (a HID handle; a fake in tests).
-pub enum Driver<C: FeaturePort = HidChannel> {
+/// "04 xx" channel (a fake in tests).
+pub enum Driver<C: FeaturePort = Ff13Port> {
     /// SONiX "04 xx": 64-byte feature reports on FF13.
     Ff13(SonixFf13<C>),
     /// AJAZZ "AA": 64-byte output and input reports on FF68.
@@ -198,10 +220,15 @@ impl<C: FeaturePort> Driver<C> {
 
     /// Store the keyboard settings page (sleep, key response, key locks):
     /// "04 xx" only, where it was measured (`04 17`); the keyboard echoes
-    /// the page's byte sum, which is checked. **Writes memory.**
-    pub fn write_settings(&mut self, settings: &kb_protocol::sonix::settings::KeyboardSettings) -> Result<()> {
+    /// the page's byte sum, which is checked. `going` is called right before
+    /// the page goes. **Writes memory.**
+    pub fn write_settings(
+        &mut self,
+        settings: &kb_protocol::sonix::settings::KeyboardSettings,
+        going: impl FnOnce(),
+    ) -> Result<()> {
         match self {
-            Self::Ff13(d) => Ok(d.write_settings(settings)?),
+            Self::Ff13(d) => Ok(d.write_settings(settings, going)?),
             Self::Aa(_) => Err(Error::Refused("this keyboard has no known settings page".into())),
         }
     }
@@ -225,6 +252,15 @@ impl<C: FeaturePort> Driver<C> {
                 d.live_starting();
                 Ok(())
             }
+        }
+    }
+
+    /// Why nothing may be written to the keyboard now, if so. Each family
+    /// answers for itself: "04 xx" has no such state.
+    pub fn read_only(&self) -> Option<ReadOnly> {
+        match self {
+            Self::Ff13(_) => None,
+            Self::Aa(d) => d.read_only(),
         }
     }
 
@@ -392,7 +428,7 @@ pub struct OpenTarget<'a> {
 pub enum Ports {
     /// The HID subsystem (`None`: it could not be started).
     Hid(Option<Hid>),
-    /// A simulated "AA" keyboard and nothing else: no HID device is listed
+    /// A simulated keyboard and nothing else: no HID device is listed
     /// or opened, no radio is scanned (debug builds, `KEYMOTION_SIM`).
     #[cfg(any(test, feature = "sim"))]
     Sim(crate::sim::SimBoard),
@@ -473,12 +509,14 @@ impl Ports {
     pub fn open_command(&self, path: &str, target: &OpenTarget<'_>) -> std::result::Result<Driver, String> {
         match (self, target.protocol) {
             (Self::Hid(Some(hid)), Protocol::SonixFf13) => {
-                Ok(Driver::Ff13(SonixFf13::new(open_checked(hid, path, InterfaceRole::Command, Protocol::SonixFf13)?)))
+                let channel = open_checked(hid, path, InterfaceRole::Command, Protocol::SonixFf13)?;
+                Ok(Driver::Ff13(SonixFf13::new(Ff13Port::new(channel))))
             }
             (Self::Hid(Some(hid)), Protocol::AjazzAa) => {
                 let (channel, usb) = open_aa(hid, path, InterfaceRole::Command)?;
                 connect_aa(AaPort::new(channel), usb, target)
             }
+            (_, Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink) => Err(NO_DRIVER.into()),
             (Self::Hid(None), _) => Err("HID unavailable".into()),
             #[cfg(any(test, feature = "sim"))]
             (Self::Sim(s), Protocol::AjazzAa) => {
@@ -486,7 +524,7 @@ impl Ports {
                 connect_aa(port, s.usb(), target)
             }
             #[cfg(any(test, feature = "sim"))]
-            (Self::Sim(_), Protocol::SonixFf13) => Err(UNEXPECTED_LAYOUT.into()),
+            (Self::Sim(s), Protocol::SonixFf13) => Ok(Driver::Ff13(SonixFf13::new(s.ff13_port(path)?))),
         }
     }
 
@@ -548,6 +586,7 @@ impl Ports {
             (Self::Hid(Some(hid)), Protocol::AjazzAa) => {
                 open_aa(hid, path, InterfaceRole::Display).map(|(channel, _)| Display::Aa(AaPort::new(channel)))
             }
+            (_, Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink) => Err(NO_DRIVER.into()),
             (Self::Hid(None), _) => Err("HID unavailable".into()),
             #[cfg(any(test, feature = "sim"))]
             (Self::Sim(s), Protocol::AjazzAa) => s.display_port(path).map(Display::Aa),
@@ -639,22 +678,24 @@ pub mod family {
     pub const FF13_PAGE_MS: u32 = 145;
 
     /// The keyboard's limits as the app's controls use them. Brightness and
-    /// speed are the app's own 0–5 scale in every family (a driver maps it
-    /// to its keyboard's); the rest is the family's. `device` refines what
-    /// the keyboard reports about itself.
+    /// speed are on the app's own scale in every family, 5 the keyboard's
+    /// highest (a driver maps it); the "AA" family has no 0: its makers'
+    /// drivers start at 1, and the app's 0 always went out as 1. The rest is
+    /// the family's. `device` refines what the keyboard reports about itself.
     pub fn limits(protocol: Protocol, firmware: Option<u16>, device: Option<&DeviceReport>) -> KeyboardLimits {
         // "While held" is written as AJAZZ's driver writes it, but firmware
         // 1.06 plays it until the key is pressed again (Oturum B K4, M5 K2,
         // 2026-12-12): not offered there. Other "04 xx" firmware is untried
         // either way and keeps it.
         let hold_broken = firmware == Some(FF13_HOLD_BROKEN);
-        let levels = LevelRange { min: 0, max: MAX_LEVEL };
+        let levels = LevelRange { min: protocol.facts().lowest_level, max: MAX_LEVEL };
         KeyboardLimits {
             brightness: levels,
             speed: levels,
             macro_budget: match protocol {
                 Protocol::SonixFf13 => MacroBudgetRule::Ff13,
                 Protocol::AjazzAa => MacroBudgetRule::Aa,
+                Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink => MacroBudgetRule::Unknown,
             },
             screen: screen_limits(protocol, device),
             key_actions: match protocol {
@@ -667,12 +708,14 @@ pub mod family {
                 // "Disabled" is only inferred (`02 00 00 00`), "while held"
                 // is not among the AA macro modes, and a double click is
                 // not documented: hidden until the beta shows otherwise.
-                Protocol::AjazzAa => KeyActionSupport {
-                    disabled: false,
-                    hold_macro: false,
-                    hold_macro_broken: false,
-                    double_click: false,
-                },
+                Protocol::AjazzAa | Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink => {
+                    KeyActionSupport {
+                        disabled: false,
+                        hold_macro: false,
+                        hold_macro_broken: false,
+                        double_click: false,
+                    }
+                }
             },
         }
     }
@@ -690,11 +733,13 @@ pub mod family {
             // The keyboard's own limit (`tftMaxFrames`), never above the
             // app's; nothing proven on an "AA" board yet; the time per part
             // is not measured, the "04 xx" one stands in.
-            Protocol::AjazzAa => ScreenFrameLimits {
-                max_frames: device.and_then(|d| d.screen_max_frames).map_or(max, |n| n.min(max)),
-                proven_frames: 0,
-                page_ms: FF13_PAGE_MS,
-            },
+            Protocol::AjazzAa | Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink => {
+                ScreenFrameLimits {
+                    max_frames: device.and_then(|d| d.screen_max_frames).map_or(max, |n| n.min(max)),
+                    proven_frames: 0,
+                    page_ms: FF13_PAGE_MS,
+                }
+            }
         }
     }
 
@@ -1017,6 +1062,7 @@ mod tests {
         let s = crate::dto::ScreenLimits::new();
         assert_eq!((s.max_frames, s.proven_frames, s.page_ms), (140, 135, 145));
         let facts = Protocol::SonixFf13.facts();
+        assert!(facts.writable && facts.asks_about_held_keys && !facts.keys_read_back);
         assert!(!facts.battery_on_cable && !facts.reports_itself && !facts.upload_replaces_clock);
     }
 
@@ -1024,11 +1070,20 @@ mod tests {
     fn aa_limits_follow_the_keyboards_report() {
         let report = |frames| DeviceReport { screen_max_frames: frames, ..DeviceReport::default() };
         let max = |d: Option<&DeviceReport>| family::screen_limits(Protocol::AjazzAa, d).max_frames;
+        let facts = Protocol::AjazzAa.facts();
+        assert!(facts.writable && !facts.asks_about_held_keys && facts.keys_read_back);
         assert_eq!(max(None), 140);
         assert_eq!(max(Some(&report(Some(120)))), 120);
         assert_eq!(max(Some(&report(Some(142)))), 140, "never above the app's limit");
         assert_eq!(max(Some(&report(Some(1)))), 1, "an untried firmware without a limit: a still picture");
-        assert_eq!(family::limits(Protocol::AjazzAa, Some(0x0301), None).macro_budget, crate::dto::MacroBudgetRule::Aa);
+        let l = family::limits(Protocol::AjazzAa, Some(0x0301), None);
+        assert_eq!(l.macro_budget, crate::dto::MacroBudgetRule::Aa);
+        // 1 to 5; to 4 where the maker's driver stops there. A sixth level is
+        // the app's 5, not one more step.
+        for (own, max) in [(None, 5), (Some(4), 4), (Some(6), 5)] {
+            let l = l.on_lights(own);
+            assert_eq!((l.brightness.min, l.brightness.max, l.speed.min, l.speed.max), (1, max, 1, max));
+        }
     }
 
     #[test]

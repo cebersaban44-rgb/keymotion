@@ -8,4 +8,9 @@ export type NewerAction = { slot: number, key: KeyActionInfo,
 /**
  * Empty when it has none this version can read.
  */
-name: string, };
+name: string, 
+/**
+ * A text saved with another Windows account or on another computer:
+ * not of a later version, but it can't be opened here.
+ */
+locked: boolean, };

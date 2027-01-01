@@ -1,59 +1,35 @@
-HIZLI İŞLEMLER DENEMESİ (10 adım, yaklaşık 10 dakika)
+BİLDİRİM DENEMESİ (3 adım, yaklaşık 5 dakika)
 
-Ölçüm bittikten sonra yapılır. Klavye kabloyla bağlı olsun.
-Bu deneme Keymotion'ı kurmaz; kurulu Keymotion'ın ayarlarına dokunmaz,
-verisi ayrı bir klasördedir.
+Geçen denemede hiç bildirim çıkmadı; nedeni bulundu. Bu kez yalnız
+bildirimlere bakıyoruz. Klavye kabloyla bağlı olsun.
 
- 1. Kurulu Keymotion'da: Ayarlar > Yedekleme > Dışa aktar. Sonra saatin
-    yanındaki simgeye sağ tıklayıp Çık'ı seçin.
-    (Yedek önemli: klavye tuşlarını geri okutmuyor. Yedek alınmadan
-    kaydederseniz kendi tuş atamalarınız klavyeden silinir.)
-
- 2. Bu klasörde ölçümün sonucuna göre basla.cmd ya da basla-kisayol.cmd
-    dosyasına çift tıklayın. "Keymotion (deneme)" açılır.
-    Ayarlar > Yedekten geri yükle: 1. adımdaki dosyayı seçin, yalnız
-    "Tuş atama" işaretli kalsın, geri yükleyin.
-    (Listede "Tuş atama" yoksa kendi atamanız yok demektir; bu adımı geçin.)
-
- 3. Tuş atama > Hızlı işlemler. Üç tuş ayarlayın:
+Hazırlık
+  - Kurulu Keymotion'dan çıkın (saatin yanındaki simge > Çık).
+  - basla.cmd dosyasına çift tıklayın. "Keymotion (deneme)" açılır.
+  - Tuş atama > Hızlı işlemler:
       Num +  Program aç: Not Defteri
-      Num *  Web sitesi aç: youtube.com
-      Num -  Kayıtlı metnimi yaz: ğüşİ Привет 你好 🙂
-    Klavyeye kaydet'e basın.
+      Num -  Kayıtlı metnimi yaz: deneme
+    Klavyeye kaydet'e basın. Ekran tuşları sorarsa birer kez basın.
 
- 4. Ekran tuşları sırayla sorar. Her birine bir kez basın. Açılan pencere
-    denemenin üstünü kapatırsa önce "Keymotion (deneme)" penceresine
-    dönün; metin tuşunda imleç oradaki kutuda olmalı.
-    Görmeniz gereken: Not Defteri ÖNE gelerek açılır; site açılır; metin
-    kutuya yazılır. Her seferinde "Çalışıyor" yazar.
-    Olmazsa: "Bastım, bir şey olmadı", sonra "Kısayol olarak dene".
+ 1. Başlat'ta Not Defteri'ni bulun, sağ tıklayın, Yönetici olarak
+    çalıştır. İçine tıklayın, Num - tuşuna basın.
+    Görmeniz gereken: metin yazılmaz; sağ altta "Metin yazılamadı"
+    bildirimi çıkar.
 
- 5. Not Defteri'ne tıklayın, Num - tuşuna basın, sonra 3 saniye basılı
-    tutun. Görmeniz gereken: metin harfi harfine aynı; her basışta bir
-    kez; sonunda yeni satıra geçmez.
+ 2. YouTube'da bir videoyu tam ekran yapın, Num - tuşuna bir kez basın,
+    tam ekrandan çıkın.
+    Görmeniz gereken: metin yazılmaz. Windows tam ekranda bildirimi
+    bekletebilir; Windows + N'ye basınca listede "Metin yazılamadı" vardır.
 
- 6. Aynısını tarayıcının adres çubuğunda ve bir mesajlaşma programında
-    deneyin. Görmeniz gereken: metin yazılır, kendiliğinden gönderilmez.
+ 3. 10 saniye bekleyin. Num + tuşuna basın, Not Defteri açılınca yeniden
+    basın; aralar 10 saniyeyi geçmesin. Böyle altı kez.
+    Görmeniz gereken: beşinde açılır; altıncıda açılmaz ve "Num + tuşu
+    10 saniye durduruldu" bildirimi çıkar.
 
- 7. YouTube'da bir videoyu tam ekran yapın, Num - tuşuna basın.
-    Görmeniz gereken: hiçbir şey yazılmaz. Tam ekrandan çıkınca bildirim
-    merkezinde (Windows + N) nedenini söyleyen bir bildirim vardır.
-    (Bildirimin üstünde Keymotion yerine başka bir ad yazabilir.)
+Bildirim çıkmazsa bir de Windows + N'ye bakın ve hangi adım olduğunu yazın.
 
- 8. Başlat'ta Not Defteri'ni bulun, sağ tıklayın, Yönetici olarak çalıştır.
-    O öndeyken Num - tuşuna basın.
-    Görmeniz gereken: yazılmaz, bir bildirim çıkar.
+Bitince: listede iki tuşu çöp kutusuyla kaldırın, Klavyeye kaydet, simge >
+Çık; kurulu Keymotion'ı açın.
 
- 9. Num + tuşuna 2 saniye arayla altı kez basın.
-    Görmeniz gereken: beşinde açılır, altıncıda açılmaz ve "10 saniye
-    durduruldu" bildirimi çıkar. 10 saniye sonra yine çalışır.
-    Sonra listede Num + anahtarını kapatıp basın: hiçbir şey olmaz.
-
-10. Geri alma: listede üç tuşu da çöp kutusuyla kaldırın, Klavyeye kaydet.
-    Num +, Num *, Num - yine kendi işaretlerini yazar. Deneme
-    uygulamasından çıkın (simge > Çık), kurulu Keymotion'ı açın.
-
-Takılırsanız yazın: kaçıncı adım, ne gördünüz.
-
-Silmek için: bu klasör ile %APPDATA%\dev.keymotion.deneme ve
-%LOCALAPPDATA%\dev.keymotion.deneme klasörleri.
+sil.cmd denemenin bıraktıklarını siler (bildirim adı ve ayrı veri klasörü).
+Kayıtlara bakacağımız için ona, size söylenince basın.

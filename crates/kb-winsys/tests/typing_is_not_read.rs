@@ -98,8 +98,7 @@ fn shortcuts_are_asked_for_one_by_one() {
 }
 
 /// The app types in one place, and characters only: never a key, so no
-/// Enter, no shortcut and nothing a password manager or a game would take
-/// for one.
+/// Enter and no Tab.
 #[test]
 fn only_characters_are_typed() {
     const TYPING: &str = "crates/kb-winsys/src/type_text.rs";

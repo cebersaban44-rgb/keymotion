@@ -10,6 +10,7 @@ import type { Feature } from "../bindings/Feature";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardProtocol } from "../bindings/KeyboardProtocol";
 import type { RectGeo } from "../bindings/RectGeo";
+import type { SettingsOffer } from "../bindings/SettingsOffer";
 
 /** What the stand-in takes from the list, or from a model file. */
 export interface MockBoard {
@@ -28,10 +29,16 @@ export interface MockBoard {
   byChoice: boolean;
   /** Its key lights have one colour. */
   oneColor: boolean;
+  /** The highest brightness and speed of its maker's driver. */
+  topLevel: number;
+  /** Built-in effects it doesn't have. */
+  noEffects: number[];
   screen: { width: number; height: number } | null;
   /** The most frames its screen takes; 0 without one. */
   maxFrames: number;
   features: Feature[];
+  /** Its own settings, as the backend offers them (dto.rs `SettingsOffer`). */
+  settings?: SettingsOffer;
   geometry: GeometryInfo;
 }
 
@@ -57,6 +64,10 @@ interface BoardList {
     no_macros?: boolean;
     one_color?: UsbId[];
     no_per_key?: boolean;
+    level_max?: [vid: number, pid: number, level: number][];
+    no_effects?: [vid: number, pid: number, effects: number[]][];
+    /** Minutes of its sleep values 1 to 3. */
+    settings?: { sleep?: [number, number, number]; sleep_default?: number };
     choice?: boolean;
   }[];
 }
@@ -142,11 +153,13 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
   const dark = (x: UsbId) => among(b.unlit, x);
   const usb = b.ids.find((x) => !dark(x)) ?? b.ids[0]!;
   const oneColor = among(b.one_color, usb);
+  const own = <T,>(list: [number, number, T][] | undefined) => list?.find((x) => x[0] === usb[0] && x[1] === usb[1])?.[2];
   const features: Feature[] = [
     ...(dark(usb) ? [] : (["lighting"] as const)),
     ...(dark(usb) || oneColor || b.no_per_key ? [] : (["per-key-rgb"] as const)),
     "keymap",
     ...(b.no_macros ? [] : (["macros"] as const)),
+    ...(b.settings ? (["options"] as const) : []),
     ...(screen ? (["screen", "clock"] as const) : []),
   ];
   return {
@@ -162,9 +175,12 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     magnetic: !!b.magnetic,
     byChoice: !!b.choice,
     oneColor,
+    topLevel: own(b.level_max) ?? 5,
+    noEffects: own(b.no_effects) ?? [],
     screen,
     maxFrames: b.screen ? frames(...b.screen) : 0,
     features,
+    settings: b.settings && { sleep: b.settings.sleep ? [0, ...b.settings.sleep] : [], usual: { sleep: b.settings.sleep?.[(b.settings.sleep_default ?? 2) - 1] ?? 0, responseLevel: 2 } },
     geometry,
   };
 }
@@ -194,8 +210,11 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       magnetic: false,
       byChoice: false,
       oneColor: false,
+      topLevel: 5,
+      noEffects: [],
       screen: { width, height },
-      features: ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"],
+      features: ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"],
+      settings: { sleep: [0, 1, 5, 30], usual: { sleep: id === "aula-ea75-max" ? 1 : 5, responseLevel: 2 } },
     },
   ]),
 );

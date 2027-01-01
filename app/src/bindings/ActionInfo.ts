@@ -29,4 +29,9 @@ keys: Array<KeyPlace>, job: ActionJob,
  * Its file or folder is not there. Looked at only for one that is on
  * and on this computer's own drives.
  */
-missing: boolean, };
+missing: boolean, 
+/**
+ * Another program has its shortcut: Windows does not tell the app about
+ * the key ([`ActionsHandle::listen_again`]).
+ */
+refused: boolean, };

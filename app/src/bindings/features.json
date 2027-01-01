@@ -153,7 +153,10 @@
       "keymap"
     ],
     "row": null,
-    "storedWorksOn": [],
+    "storedWorksOn": [
+      "dongle",
+      "bluetooth"
+    ],
     "docs": "key-actions",
     "since": "1.4.3",
     "status": "stable",
@@ -534,7 +537,7 @@
     "connections": [
       "usb"
     ],
-    "guideStep": null,
+    "guideStep": "settings",
     "via": [],
     "pages": [
       "connection"

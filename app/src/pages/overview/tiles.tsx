@@ -15,7 +15,7 @@ import { useGauges, watchGauges } from "../../lib/gauges";
 import { listOf, percent, useT, type MessageKey } from "../../lib/i18n";
 import { getLightingCatalog } from "../../lib/ipc";
 import { useLive } from "../../lib/live";
-import { PALETTE, useLighting, type ColorMap } from "../../lib/lighting";
+import { inRange, PALETTE, useLighting, type ColorMap } from "../../lib/lighting";
 import { profileName, profileOnKeyboard, useProfiles } from "../../lib/profiles";
 import { rgbCss, useReminders } from "../../lib/reminders";
 import { useActiveKeyboard, useApp } from "../../lib/store";
@@ -77,14 +77,19 @@ const MAX_SWATCHES = 8;
 export function LightRow() {
   const t = useT();
   const setPage = useApp((s) => s.setPage);
-  const applied = useLighting((s) => s.appliedEffect);
+  const kb = useActiveKeyboard();
+  const stored = useLighting((s) => s.appliedEffect);
+  // An effect this keyboard doesn't have was saved to another one.
+  const applied = stored && (!kb || kb.effects.includes(stored.mode)) ? stored : null;
   const saved = useLighting((s) => s.savedPerKey);
   const now = useNow();
   // Which one its lights have isn't known, and the app's colour isn't it.
-  const oneColor = !!useActiveKeyboard()?.oneColor;
+  const oneColor = !!kb?.oneColor;
   const info = useEffectInfo(saved ? null : (applied?.mode ?? null));
   const name = saved ? t("light.tab.perKey") : applied ? t(`fx.${applied.mode}` as MessageKey) : null;
-  const level = saved ? saved.brightness : applied && applied.mode !== 0 ? applied.brightness : null;
+  const range = kb?.limits.brightness ?? { min: 0, max: 5 };
+  const own = saved ? saved.brightness : applied && applied.mode !== 0 ? applied.brightness : null;
+  const level = own === null ? null : inRange(own, range);
   const design = saved ? designColors(saved.colors) : [];
   const colorName = (hex: string) => {
     const p = PALETTE.find((c) => c.hex === hex.toLowerCase());
@@ -121,7 +126,7 @@ export function LightRow() {
       desc={
         <>
           {name ? (
-            dots([name, colorText, level != null && <span className="num">{t("overview.light.level", { level })}</span>])
+            dots([name, colorText, level != null && <span className="num">{t("overview.light.level", { level, max: range.max })}</span>])
           ) : (
             t("overview.light.unknown")
           )}

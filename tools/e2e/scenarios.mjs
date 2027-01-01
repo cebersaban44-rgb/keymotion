@@ -247,6 +247,49 @@ export const SCENARIOS = [
       const other = await h.page(`return ${CAP("main", "p")};`);
       h.check(Math.max(...other.color) < 110, "a key away from it stays as it was");
       h.check(await h.page(`return document.querySelector('main [data-key="g"]').getAttribute("aria-label") !== document.querySelector('main [data-key="p"]').getAttribute("aria-label").replace("P", "G");`), "and says its colour");
+      // Only the part that changed is painted: it looks as if all of it was.
+      const off = await h.page(`
+        const c = document.querySelector("main .kb-keys");
+        const shown = () => c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        await wait(500);
+        const part = shown();
+        c.dispatchEvent(new Event("contextrestored"));
+        await wait(100);
+        const whole = shown();
+        return part.reduce((n, v, i) => n + (Math.abs(v - whole[i]) > 24 ? 1 : 0), 0);`);
+      h.check(off === 0, `the drawing is the same painted in parts and whole (${off} values differ)`);
+
+      // A change under way when the window goes is done at once, not left half-way.
+      const cut = await h.page(`
+        document.querySelector('main [data-key="h"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+        await new Promise((r) => setTimeout(r, 60));
+        Object.defineProperty(document, "hidden", { value: true, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+        await new Promise((r) => setTimeout(r, 400));
+        const colors = [${CAP("main", "h")}.color.join(), ${CAP("main", "g")}.color.join()];
+        delete document.hidden;
+        document.dispatchEvent(new Event("visibilitychange"));
+        return colors;`);
+      h.check(cut[0] === cut[1], `a key whose colour was changing as the window went has the whole colour (${cut.join(" and ")})`);
+
+      // The effect list's previews move while they can be seen, and only then.
+      await h.page(`document.querySelectorAll('main [role="tab"]')[0].click(); return true;`);
+      await h.until(`!!document.querySelector('[data-effect="8"] canvas')`, "the effect list");
+      await h.page(`document.querySelector('[data-effect="8"]').scrollIntoView({ block: "center" }); return true;`);
+      const moves = (effect) => h.page(`
+        const c = document.querySelector('[data-effect="${effect}"] canvas');
+        const shown = () => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.join();
+        const first = shown();
+        await new Promise((r) => setTimeout(r, 900));
+        return shown() !== first;`);
+      const still = await h.page(`return matchMedia("(prefers-reduced-motion: reduce)").matches;`);
+      h.check((await moves(8)) === !still, still ? "with animations off the previews are still" : "the previews move");
+      const hide = (on) => h.page(`${on ? `Object.defineProperty(document, "hidden", { value: true, configurable: true });` : "delete document.hidden;"} document.dispatchEvent(new Event("visibilitychange")); return true;`);
+      await hide(true);
+      h.check(!(await moves(8)), "they wait while the window is hidden");
+      await hide(false);
+      h.check((await moves(8)) === !still, "and go on when it is back");
 
       // AJAZZ NS87: a 240×240 screen, no place for it in the list.
       await h.page(`window.__before = true; location.replace("/?mock=listed&board=board-ajazz-ns87-aa"); return true;`);
@@ -460,6 +503,63 @@ export const SCENARIOS = [
       await tap('[role="radiogroup"] [data-value="keys"]');
       await tap('button[title="A"]');
 
+    },
+  },
+  {
+    // A keyboard of the "04 xx" family nobody tried, its own settings: the
+    // guide sets the shortest sleep time, the user looks for it with the
+    // cable out, and what was there goes back when the cable does.
+    name: "own-settings",
+    sim: "ff13-aks075",
+    short: true,
+    async run(h) {
+      const find = `${KEYBOARDS}.find((k) => k.modelId === "board-aks075") ?? null`;
+      const kb = await h.until(find, "the simulated AKS075", 40000);
+      h.check(kb.protocol === "sonix-ff13" && kb.settings?.sleep.join() === "0,1,5,30", `its maker's sleep times are offered (${kb.settings?.sleep.join(", ")})`);
+      const wish = { sleep: "30min", responseLevel: 3, lockWindowsKey: false, lockAltF4: false, lockAltTab: false };
+      const refused = await h.invoke("write_keyboard_settings", { settings: wish }).then(() => "written", String);
+      h.check(/not tried on this keyboard yet: settings/.test(refused), `nothing is written before the guide (${refused.slice(0, 80)})`);
+
+      const tap = tapper(h);
+      await tap('[data-nav="connection"]');
+      await h.until(`!!document.querySelector("[data-kbset-try]")`, "its settings card, locked, with a way to try it");
+      h.check(await h.page(`return document.querySelectorAll('[data-row="kbset-sleep"] [data-value]:disabled').length === 4;`), "nothing can be chosen on it");
+      await tap("[data-kbset-try]");
+      const panel = `document.querySelector("[data-guide-panel]")?.dataset.guidePanel ?? null`;
+      await settles(h, panel, "intro", "the guide opens");
+      await tap("[data-guide-next]");
+      await settles(h, panel, "prepare", "the backup first");
+      await tap("[data-guide-backup]");
+      await h.until(`!!document.querySelector("[data-guide-backup-file]")`, "the backup file saved");
+      await tap("[data-guide-next]");
+      // To its last step, past the others.
+      for (let i = 0; i < 9 && (await h.page(`return ${panel};`)) !== "settings"; i++) {
+        const at = await h.page(`return ${panel};`);
+        await tap('[data-guide-result="skipped"]');
+        await tap("[data-guide-next]");
+        await h.until(`(${panel}) !== ${JSON.stringify(at)}`, `the step after ${at}`);
+      }
+      h.check(await h.page(`return document.querySelector('[data-guide-result="worked"]').disabled && !!document.querySelector("[data-guide-settings-together]");`), "it says what else is written, and can't have worked before it was tried");
+      await tap("[data-guide-settings-start]");
+      await settles(h, `document.querySelector("[data-guide-settings]")?.dataset.guideSettings ?? null`, "set", "one minute is on the keyboard");
+      const stored = () => h.invoke("keyboard_settings_state", { recordId: "board-aks075" });
+      h.check((await stored()).settings.sleep === "1min", "the card's record says so too");
+
+      // Over the radio, as far as this computer sees: gone from the cable.
+      await h.invoke("sim_radio", { cable: false, bluetooth: null });
+      await h.until(`${KEYBOARDS}.length === 0 ? true : null`, "the cable out");
+      await tap('[data-guide-result="worked"]');
+      await h.until(`!!document.querySelector("[data-guide-settings-cable]")`, "asked for the cable again");
+      await h.invoke("sim_radio", { cable: true, bluetooth: null });
+      await settles(h, `document.querySelector("[data-guide-settings]")?.dataset.guideSettings ?? null`, "default", "put back, to its maker's setting: nothing had been saved from here");
+      h.check((await stored()).settings.sleep === "5min", "five minutes again");
+      const now = await h.until(find, "the keyboard on the cable again");
+      h.check(now.trial.open.includes("settings") && !now.trial.open.includes("effect"), `its settings are open, and only they (${now.trial.open.join(", ")})`);
+
+      await tap("[data-guide-cancel]");
+      await tap('[data-row="kbset-sleep"] [data-value="30min"]');
+      await settles(h, `document.querySelector("[data-kbset-status]")?.dataset.kbsetStatus ?? null`, "ok", "a choice on the card is written");
+      h.check((await stored()).settings.sleep === "30min", "and kept");
     },
   },
   {

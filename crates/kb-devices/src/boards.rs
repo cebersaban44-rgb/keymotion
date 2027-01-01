@@ -14,6 +14,7 @@
 
 use crate::{
     Capability, ConnectionKind, Geometry, KeySpec, Knob, ModeSpec, Model, ModelError, Protocol, Rect, ScreenSpec,
+    SettingsSpec,
 };
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -74,12 +75,20 @@ struct Board {
     #[serde(default)]
     no_per_key: bool,
     /// USB id and the highest brightness and speed the maker's driver
-    /// writes on it, for those below the family's.
+    /// writes on it, for those where that isn't the family's 5.
     #[serde(default)]
     level_max: Vec<(u16, u16, u8)>,
+    /// USB id and the family's effects the maker's driver doesn't show for
+    /// it.
+    #[serde(default)]
+    no_effects: Vec<(u16, u16, Vec<u8>)>,
     /// The maker's driver has no macro page for it.
     #[serde(default)]
     no_macros: bool,
+    /// Its own settings, as its maker's program offers them ("04 xx"). None
+    /// where no program of its maker's was read.
+    #[serde(default)]
+    settings: Option<SettingsSpec>,
     /// Its name, or its name and ids, are not enough to know it by
     /// ([`crate::choices`]).
     #[serde(default)]
@@ -204,6 +213,9 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
     if b.screen.is_some() {
         capabilities.extend([Capability::Clock, Capability::Screen]);
     }
+    if b.settings.is_some() {
+        capabilities.push(Capability::Options);
+    }
     let modes = b
         .ids
         .iter()
@@ -226,8 +238,10 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
                     _ => true,
                 })
                 .collect(),
+            settings: b.settings,
             one_color: b.one_color.contains(&(vid, pid)),
             level_max: b.level_max.iter().find(|l| (l.0, l.1) == (vid, pid)).map(|l| l.2),
+            no_effects: b.no_effects.iter().find(|e| (e.0, e.1) == (vid, pid)).map(|e| e.2.clone()).unwrap_or_default(),
             verified: false,
             verified_firmware: Vec::new(),
             verified_features: Vec::new(),
@@ -400,11 +414,27 @@ mod tests {
             (mode("board-x87pro-aa", 0x80A1).level_max, mode("board-x87pro-aa", 0x8802).level_max),
             (Some(4), None)
         );
+        // The MK87.
+        assert_eq!(mode("board-ajazz-keyboard-aa-8047", 0x8047).level_max, Some(6));
+        assert_eq!(mode("board-nk87-bl-aa", 0x8016).no_effects, [6, 8]);
+        assert_eq!(mode("board-eweadn-x87-aa", 0x8001).no_effects, [6, 7, 8]);
+        assert!(mode("board-eweadn-x87-aa", 0x80B2).no_effects.is_empty());
+        assert_eq!(mode("board-cd108-hb-aa", 0x8006).no_effects.len(), 9);
+        let sk98: Vec<u8> = (0..20).filter(|m| !mode("board-ajazz-sk98-aa", 0x800D).no_effects.contains(m)).collect();
+        assert_eq!(sk98, [0, 2, 9, 13, 14, 19]);
+        let six = all.iter().filter(|m| m.modes.iter().any(|q| q.level_max == Some(6))).count();
+        assert!(six >= 308, "{six}");
         for m in &all {
             for q in m.modes.iter().filter(|q| q.one_color) {
                 assert!(!q.capabilities.contains(&Capability::PerKeyRgb), "{}", m.id);
             }
-            assert!(m.modes.iter().all(|q| q.level_max.is_none_or(|l| (2..5).contains(&l))), "{}", m.id);
+            for q in &m.modes {
+                assert!(q.level_max.is_none_or(|l| l == 4 || l == 6), "{}: 5 is the family's", m.id);
+                // "Off" is everyone's, and the family's effects end at 19.
+                assert!(q.no_effects.iter().all(|e| (1..20).contains(e)) && q.no_effects.is_sorted(), "{}", m.id);
+                let plain = q.level_max.is_none() && q.no_effects.is_empty();
+                assert!(plain || m.protocol_of(q) == Protocol::AjazzAa, "{}: not measured there", m.id);
+            }
         }
     }
 
@@ -422,6 +452,44 @@ mod tests {
         ] {
             let g = all.iter().find(|m| m.id == id).unwrap().geometry.as_ref().unwrap();
             assert_eq!(g.keys.iter().find(|k| k.hid == hid).and_then(|k| k.aa), Some(aa), "{id}");
+        }
+    }
+
+    /// Their own settings, as their makers' programs offer them (67 programs,
+    /// 2026-12-31).
+    #[test]
+    fn a_keyboards_settings_are_its_makers() {
+        let all = models().unwrap();
+        let of = |id: &str| all.iter().find(|m| m.id == id).unwrap().modes[0].settings.unwrap();
+        let spec = |sleep, sleep_default| SettingsSpec { sleep, sleep_default };
+        assert_eq!(of("board-aks075"), spec(Some([1, 5, 30]), 2));
+        assert_eq!(of("board-epomaker-ea75"), spec(Some([1, 5, 30]), 1));
+        assert_eq!(of("choice-attack-shark-x66"), spec(Some([2, 5, 30]), 2), "its program says 2 minutes");
+        // Its program hides the sleep time; these are sold on a cable only.
+        for id in ["choice-womier-f87", "board-ajazz-ak980", "board-akl982-pro", "board-galaxy80-rgb"] {
+            assert_eq!(of(id).sleep, None, "{id}");
+        }
+        // Their makers' programs are of an older make: other things are on
+        // the same page. Three keyboards of that make (AULA F98, Womier WK61
+        // V2, AJAZZ AK832 Pro) are "Gaming Keyboard" on 05AC:024F, and so are
+        // the three choices: an owner who picks the wrong one gets no page
+        // either. And where the 2.4 GHz receiver has the keyboard's own name
+        // and ids, nothing tells that a write goes over the cable.
+        let older = ["board-kg991w-usb-keyboard", "board-aula-f98pro", "board-infi75", "board-ek68", "board-kw75"];
+        let alike = ["choice-womier-m90", "choice-womier-sk80-pro", "choice-womier-wk60"];
+        let receiver = ["board-atom-pro79", "board-atom-pro97"];
+        for id in older.into_iter().chain(alike).chain(receiver) {
+            assert!(all.iter().find(|m| m.id == id).unwrap().modes[0].settings.is_none(), "{id}");
+        }
+        for m in &all {
+            for q in &m.modes {
+                assert_eq!(q.settings.is_some(), q.capabilities.contains(&Capability::Options), "{}", m.id);
+                if let Some(s) = q.settings {
+                    assert_eq!(m.protocol, Protocol::SonixFf13, "{}", m.id);
+                    assert!((1..=3).contains(&s.sleep_default), "{}", m.id);
+                    assert!(s.sleep.is_none_or(|[a, b, c]| 0 < a && a < b && b < c), "{}", m.id);
+                }
+            }
         }
     }
 

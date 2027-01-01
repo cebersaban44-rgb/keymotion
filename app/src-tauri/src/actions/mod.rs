@@ -32,14 +32,15 @@ use crate::pomodoro::{PomodoroAction, PomodoroHandle};
 use crate::profiles::ProfileStore;
 use crate::settings::Keymaps;
 use book::{Action, ActionJob, ActionsBackup, Book, Busy, KeyPlace, Merged, Way};
+use kb_devices::ConnectionKind;
 use kb_features::FeatureId;
 use kb_winsys::action_keys::{
-    code_of, shortcut_free, shortcut_of, Listener, Press, Wanted, CODE_SLOTS, SHORTCUT_MODS, SLOTS,
+    code_of, shortcut_free, shortcut_of, Ids, Listener, Press, Wanted, CODE_SLOTS, SHORTCUT_MODS, SLOTS,
 };
-use kb_winsys::foreground::{front_now, Front};
+use kb_winsys::foreground::{front_window, Front};
 use kb_winsys::launch::{self, OpenError};
 use kb_winsys::type_text::{type_text, TypeError};
-use rules::{ActionOutcome, Hands, Rules, Tell, Trouble};
+use rules::{ActionOutcome, Hands, Rules, Tell, Trouble, WhyNot};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -78,6 +79,9 @@ pub struct ActionInfo {
     /// Its file or folder is not there. Looked at only for one that is on
     /// and on this computer's own drives.
     pub missing: bool,
+    /// Another program has its shortcut: Windows does not tell the app about
+    /// the key ([`ActionsHandle::listen_again`]).
+    pub refused: bool,
 }
 
 /// An action of a later version of the app: kept, never run.
@@ -89,6 +93,9 @@ pub struct NewerAction {
     pub key: KeyActionInfo,
     /// Empty when it has none this version can read.
     pub name: String,
+    /// A text saved with another Windows account or on another computer:
+    /// not of a later version, but it can't be opened here.
+    pub locked: bool,
 }
 
 /// Whether presses are heard.
@@ -162,13 +169,15 @@ pub struct ActionsHandle {
     presses: SyncSender<Press>,
 }
 
+/// A receiver sold with some of these keyboards; others have the same ids on
+/// their cable.
+const RECEIVER: Ids = (0x05AC, 0x024F);
+
 /// A keyboard whose key may stand for an action: SONiX's own ids, and every
 /// id of a keyboard on the app's list (receivers of other makers' ids among
 /// them). The codes mean nothing on any keyboard, so this only keeps the
 /// others' reports from being read at all.
 fn ours(vid: u16, pid: u16) -> bool {
-    /// A receiver sold with some of these keyboards.
-    const RECEIVER: (u16, u16) = (0x05AC, 0x024F);
     vid == kb_core::detect::SONIX_VID
         || (vid, pid) == RECEIVER
         || kb_devices::catalogue()
@@ -202,9 +211,27 @@ fn places(k: &Keymaps) -> Vec<(u8, KeyPlace)> {
         .collect()
 }
 
-/// A key this computer gave `action` has it still, by the keymap records.
-fn on_its_key(k: &Keymaps, action: &Action) -> bool {
-    action.keys.iter().any(|at| {
+/// A keyboard with the ids `from` may be the one whose record is `keyboard`.
+/// Not when they are the cable's of another one, and of no receiver: a
+/// receiver and Bluetooth have ids many share, and some are not on the
+/// app's list.
+fn may_be(keyboard: &str, from: Ids) -> bool {
+    let Ok(all) = kb_devices::catalogue() else { return true };
+    let id = kb_devices::model_of_record(keyboard);
+    let has = |m: &kb_devices::Model| m.modes.iter().any(|mode| (mode.vid, mode.pid) == from);
+    let any = |kind: ConnectionKind| {
+        all.iter().flat_map(|m| &m.modes).any(|mode| mode.kind == kind && (mode.vid, mode.pid) == from)
+    };
+    let another_cable = any(ConnectionKind::Usb) && !any(ConnectionKind::Dongle) && from != RECEIVER;
+    // A keyboard known by its family alone has its ids in its name.
+    let named = || keyboard.contains(&format!("{:04x}-{:04x}", from.0, from.1));
+    all.iter().find(|m| m.id == id).map_or_else(named, has) || !another_cable
+}
+
+/// A key this computer gave `action` has it still, by the keymap records,
+/// and the keyboard the press came from (when Windows says) may be its.
+fn on_its_key(k: &Keymaps, action: &Action, from: Option<Ids>) -> bool {
+    action.keys.iter().filter(|at| from.is_none_or(|ids| may_be(&at.keyboard, ids))).any(|at| {
         let layer = k.models.get(&at.keyboard).map(|m| if at.fn_layer { &m.fn_layer } else { &m.base });
         layer.and_then(|l| l.entries.get(&at.led.to_string())).and_then(|e| book::slot_in(e)) == Some(action.slot)
     })
@@ -233,7 +260,7 @@ fn key_name(k: &Keymaps, slot: u8) -> Option<String> {
         let led = [&m.base, &m.fn_layer].into_iter().find_map(|l| {
             l.entries.iter().find(|(_, e)| book::slot_in(e) == Some(slot)).and_then(|(led, _)| led.parse::<u8>().ok())
         })?;
-        let id = record.strip_suffix(".aa").unwrap_or(record);
+        let id = kb_devices::model_of_record(record);
         let model = kb_devices::catalogue().ok()?.iter().find(|m| m.id == id)?;
         let key = model.geometry.as_ref()?.keys.iter().find(|key| key.led == led)?;
         Some(kb_protocol::sonix::keymap::usage(key.hid).map_or_else(|| key.label.clone(), |u| u.label.to_owned()))
@@ -256,7 +283,7 @@ impl ActionsHandle {
         let started = std::thread::Builder::new().name("actions".into()).spawn(move || {
             for press in rx {
                 if press.down {
-                    runner.pressed(press.slot, press.at);
+                    runner.pressed(press.slot, press.at, press.from);
                 }
             }
         });
@@ -313,12 +340,17 @@ impl ActionsHandle {
     /// A key with an action code went down at `at`. A code this computer
     /// did not put on a key that has it still was put there by another one:
     /// it stands for something there, not here.
-    pub fn pressed(&self, slot: u8, at: Instant) -> Option<ActionOutcome> {
+    pub fn pressed(&self, slot: u8, at: Instant, from: Option<Ids>) -> Option<ActionOutcome> {
         (slot < SLOTS).then_some(())?;
+        let waited = at.elapsed();
         let action = self.inner.lock().ok()?.book.get(slot).cloned();
-        let action = action.filter(|a| self.with_keymaps(|k| on_its_key(k, a)).unwrap_or_default());
+        let action = action.filter(|a| self.with_keymaps(|k| on_its_key(k, a, from)).unwrap_or_default());
         let outcome = rules::press(&self.rules, slot, at, action.as_ref(), self);
-        tracing::info!(kind = action.as_ref().map_or("none", |a| a.job.kind()), ?outcome, "action key");
+        // How long the press waited for others, and what it then took: a
+        // slow program holds up every key after it.
+        let (waited_ms, took_ms) = (waited.as_millis() as u64, at.elapsed().saturating_sub(waited).as_millis() as u64);
+        let kind = action.as_ref().map_or("none", |a| a.job.kind());
+        tracing::info!(kind, ?outcome, waited_ms, took_ms, "action key");
         let _ = self.app.emit(EVENT_PRESSED, ActionPressed { slot, outcome });
         if outcome == ActionOutcome::Ran {
             // That it was used, never what it opened.
@@ -338,11 +370,24 @@ impl ActionsHandle {
     /// Everything the UI shows. Looks at the disk for files that are gone:
     /// not on the UI thread.
     pub fn state(&self) -> Result<ActionsState, String> {
-        let (book, listening) = {
+        let (book, listening, refused) = {
             let inner = self.inner.lock().map_err(|_| "actions unavailable")?;
-            (inner.book.clone(), inner.listening)
+            let refused = inner.listener.as_ref().map(|l| l.refused.clone()).unwrap_or_default();
+            (inner.book.clone(), inner.listening, refused)
         };
-        Ok(state_of(&book, listening))
+        Ok(state_of(&book, listening, &refused))
+    }
+
+    /// Ask Windows once more for what it did not give: the presses, or a
+    /// shortcut another program had.
+    pub fn listen_again(&self) -> Result<(), String> {
+        {
+            let mut inner = self.inner.lock().map_err(|_| "actions unavailable")?;
+            inner.listener = None;
+            self.listen(&mut inner);
+        }
+        let _ = self.app.emit(EVENT_ACTIONS, self.state()?);
+        Ok(())
     }
 
     /// Change the book, keep it, and tell the UI. Nothing changes when it
@@ -372,14 +417,13 @@ impl ActionsHandle {
     /// screen. With the game session off no launcher's list is read, so a
     /// full screen is all there is to tell a game by; one in a window that
     /// nobody named can't be told from another program.
-    fn game_in_front(&self) -> bool {
-        let front = front_now();
+    fn is_game(&self, front: &Front) -> bool {
         kb_winsys::full_screen_game()
-            || front.as_ref().is_some_and(fills_the_screen)
+            || fills_the_screen(front)
             || self
                 .app
                 .try_state::<Arc<GamesHandle>>()
-                .is_some_and(|g| g.playing_in_front() || front.as_ref().is_some_and(|f| g.game_of(f).is_some()))
+                .is_some_and(|g| g.playing_in_front() || g.game_of(front).is_some())
     }
 
     fn with_keymaps<T>(&self, f: impl FnOnce(&Keymaps) -> T) -> Option<T> {
@@ -462,7 +506,7 @@ impl ActionsHandle {
         let profiles = self.in_profiles();
         let here = |slot: &u8| {
             let action = self.inner.lock().ok().and_then(|i| i.book.get(*slot).cloned());
-            action.is_some_and(|a| self.with_keymaps(|k| on_its_key(k, &a)).unwrap_or(true))
+            action.is_some_and(|a| self.with_keymaps(|k| on_its_key(k, &a, None)).unwrap_or(true))
         };
         let gone: Vec<u8> = slots.iter().copied().filter(|s| !profiles.contains(s) && !here(s)).collect();
         self.change(|b| {
@@ -516,7 +560,7 @@ impl ActionsHandle {
     }
 }
 
-fn state_of(book: &Book, listening: ActionsListening) -> ActionsState {
+fn state_of(book: &Book, listening: ActionsListening, refused: &[u8]) -> ActionsState {
     let actions: Vec<ActionInfo> = book
         .actions()
         .map(|a| ActionInfo {
@@ -528,11 +572,14 @@ fn state_of(book: &Book, listening: ActionsListening) -> ActionsState {
             tried: a.tried,
             keys: a.keys.clone(),
             missing: a.on && gone(&a.job),
+            refused: a.on && refused.contains(&a.slot),
             job: a.job.clone(),
         })
         .collect();
-    let newer: Vec<NewerAction> =
-        book.others().map(|(slot, name)| NewerAction { slot, key: key_of(slot), name }).collect();
+    let newer: Vec<NewerAction> = book
+        .others()
+        .map(|(slot, name)| NewerAction { slot, key: key_of(slot), name, locked: book.is_locked_text(slot) })
+        .collect();
     ActionsState { full: book.is_full(book::way()), actions, newer, listening }
 }
 
@@ -555,7 +602,7 @@ impl Hands for ActionsHandle {
     }
 
     fn away(&self) -> bool {
-        kb_winsys::nobody_there()
+        !kb_winsys::session::somebody_there()
     }
 
     fn wait_for_modifiers(&self) {
@@ -586,16 +633,21 @@ impl Hands for ActionsHandle {
                 if !kb_winsys::held::held_modifiers().is_empty() {
                     return Err(Trouble::Held);
                 }
+                let Some((window, front)) = front_window() else {
+                    return Err(Trouble::NotTyped(WhyNot::NoField));
+                };
                 // First: the program in front is looked at before typing,
                 // and a game must not be, for its anti-cheat's sake.
-                if self.game_in_front() {
-                    return Err(Trouble::Game);
+                if self.is_game(&front) {
+                    return Err(Trouble::NotTyped(WhyNot::Game));
                 }
-                match type_text(text) {
-                    Ok(()) => Ok(()),
-                    Err(TypeError::Elevated) => Err(Trouble::Admin),
-                    // The user went on to another window: that is no fault.
-                    Err(TypeError::Left) => Ok(()),
+                // Into the window just looked at, and no other.
+                match type_text(text, window) {
+                    // The user went on in the middle of it: that is no fault.
+                    Ok(()) | Err(TypeError::Left { typed: true }) => Ok(()),
+                    Err(TypeError::Left { typed: false }) => Err(Trouble::Held),
+                    Err(TypeError::Elevated) => Err(Trouble::NotTyped(WhyNot::Admin)),
+                    Err(TypeError::NoField) => Err(Trouble::NotTyped(WhyNot::NoField)),
                     Err(TypeError::Failed(e)) => Err(Trouble::Failed(e)),
                 }
             }
@@ -616,8 +668,9 @@ impl Hands for ActionsHandle {
             .and_then(|d| d.snapshot.lock().ok().and_then(|s| key_name(&s.keymaps, action.slot)));
         let (title, body) = words(&texts, action, key.as_deref(), what);
         let app_id = crate::notify::app_id(&self.app.config().identifier);
-        if let Err(e) = crate::notify::show(&app_id, &title, &body) {
-            tracing::warn!("action notification not shown: {e}");
+        match crate::notify::show(&app_id, &title, &body) {
+            Ok(()) => tracing::info!(?what, "action notification given to Windows"),
+            Err(e) => tracing::warn!(?what, "action notification not shown: {e}"),
         }
     }
 }
@@ -628,8 +681,12 @@ fn words(t: &TrayTexts, action: &Action, key: Option<&str>, what: Tell) -> (Stri
         Tell::NotOpened { .. } if matches!(action.job, ActionJob::Text { .. }) => {
             (t.action_text_title.clone(), String::new())
         }
-        Tell::NotTyped { admin } => {
-            let body = if admin { &t.action_admin_body } else { &t.action_game_body };
+        Tell::NotTyped(why) => {
+            let body = match why {
+                WhyNot::Admin => &t.action_admin_body,
+                WhyNot::Game => &t.action_game_body,
+                WhyNot::NoField => &t.action_field_body,
+            };
             (t.action_text_title.clone(), body.clone())
         }
         Tell::NotOpened { missing } => (
@@ -720,13 +777,41 @@ mod tests {
             tried: false,
             keys,
             job: ActionJob::Focus,
+            sealed: None,
         };
-        let here = |keys: Vec<KeyPlace>| on_its_key(&keymaps(), &action(keys));
+        let here = |keys: Vec<KeyPlace>| on_its_key(&keymaps(), &action(keys), None);
         assert!(here(vec![at("ajazz-ak980-pro", false, "kp-plus")]));
         assert!(!here(vec![]), "the record alone says nothing");
         assert!(!here(vec![at("ajazz-ak980-pro", false, "a")]), "its key has something else now");
         assert!(!here(vec![at("ajazz-ak980-pro", true, "kp-plus")]));
         assert!(!here(vec![at("ajazz-ak980-pro.aa", false, "kp-plus")]), "another keyboard");
+        let plus = action(vec![at("ajazz-ak980-pro", false, "kp-plus")]);
+        assert!(on_its_key(&keymaps(), &plus, Some((0x0C45, 0x8009))));
+        assert!(!on_its_key(&keymaps(), &plus, Some(another_cable())), "the code came from another keyboard");
+    }
+
+    /// The ids of a listed keyboard on its cable that the AK980 PRO has not.
+    fn another_cable() -> Ids {
+        let all = kb_devices::catalogue().unwrap();
+        let own = &all.iter().find(|m| m.id == "ajazz-ak980-pro").unwrap().modes;
+        let cables = all.iter().flat_map(|m| &m.modes).filter(|m| m.kind == ConnectionKind::Usb);
+        cables
+            .map(|m| (m.vid, m.pid))
+            .find(|ids| *ids != RECEIVER && !own.iter().any(|m| (m.vid, m.pid) == *ids))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_press_is_matched_to_its_keyboard() {
+        // The cable, and the ids the receiver and Bluetooth came with.
+        for ids in [(0x0C45, 0x8009), (0x0C45, 0xFEFE), (0x05AC, 0x024F)] {
+            assert!(may_be("ajazz-ak980-pro", ids), "{ids:04x?}");
+        }
+        assert!(!may_be("ajazz-ak980-pro", another_cable()));
+        assert!(may_be("ajazz-ak980-pro", (0x0C45, 0x0001)), "ids nobody knows prove nothing");
+        // One the app knows by its family alone.
+        assert!(may_be("family-0c45-8009-some-keyboard", (0x0C45, 0x8009)));
+        assert!(!may_be("family-0c45-9999-some-keyboard", (0x0C45, 0x8009)));
     }
 
     /// An action key is an ordinary media key in the record: it is written,
@@ -777,6 +862,7 @@ mod tests {
             tried: false,
             keys: Vec::new(),
             job: ActionJob::App { id: "x".into() },
+            sealed: None,
         };
         assert_eq!(
             words(&t, &a, None, Tell::NotOpened { missing: true }),
@@ -789,8 +875,9 @@ mod tests {
         // A text's name is never shown, not even that there is one.
         let text = Action { job: ActionJob::Text { text: "Dear".into() }, ..a.clone() };
         assert_eq!(words(&t, &text, None, Tell::NotOpened { missing: false }).0, "The text couldn't be typed");
-        assert!(words(&t, &text, None, Tell::NotTyped { admin: true }).1.contains("administrator"));
-        assert!(words(&t, &text, None, Tell::NotTyped { admin: false }).1.contains("game"));
+        assert!(words(&t, &text, None, Tell::NotTyped(WhyNot::Admin)).1.contains("administrator"));
+        assert!(words(&t, &text, None, Tell::NotTyped(WhyNot::Game)).1.contains("game"));
+        assert!(words(&t, &text, None, Tell::NotTyped(WhyNot::NoField)).1.contains("text box"));
         assert_eq!(words(&t, &a, Some("Num +"), Tell::Resting).0, "Num + is paused for 10 seconds");
         assert_eq!(words(&t, &a, None, Tell::Resting).0, "Spotify is paused for 10 seconds");
     }

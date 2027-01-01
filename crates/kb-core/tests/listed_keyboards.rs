@@ -94,11 +94,17 @@ fn line(m: &'static Model, mode: &'static ModeSpec) -> String {
             (Capability::Screen, Some(s)) => {
                 format!("screen {}x{}x{}", s.width, s.height, s.max_frames.unwrap_or_default())
             }
+            (Capability::Options, _) => match k.mode.settings.expect("what they are").sleep {
+                Some([a, b, c]) => format!("settings {a}/{b}/{c}"),
+                None => "settings".into(),
+            },
             other => panic!("{}: {other:?} is not in the file's words", m.id),
         });
     }
     has.extend(k.mode.one_color.then(|| "one-color".to_string()));
     has.extend(k.mode.level_max.map(|l| format!("level-max-{l}")));
+    let ids: Vec<String> = k.mode.no_effects.iter().map(u8::to_string).collect();
+    has.extend((!ids.is_empty()).then(|| format!("no-effects-{}", ids.join(","))));
     let flags = [(k.model.has_knob, "knob"), (k.model.magnetic, "magnetic"), (k.model.by_choice, "choice")];
     has.extend(flags.iter().filter(|(on, _)| *on).map(|(_, name)| (*name).to_string()));
     let family = if k.protocol() == Protocol::AjazzAa { "aa" } else { "ff13" };

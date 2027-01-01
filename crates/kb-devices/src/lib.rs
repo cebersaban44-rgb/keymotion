@@ -10,7 +10,7 @@
 //! interfaces they found and get back which model and connection mode they
 //! belong to.
 
-pub use facts::Facts;
+pub use facts::{model_of_record, Facts, UsbIds};
 
 use serde::Deserialize;
 use std::fmt;
@@ -84,6 +84,18 @@ pub enum Protocol {
     /// reports on FF67 for the screen. No feature reports.
     #[serde(rename = "ajazz-aa")]
     AjazzAa,
+    /// Shinetek (SEMICO), the AK820 MAX and the AK108 V2: 64-byte output and
+    /// input reports on FF02.
+    #[serde(rename = "shinetek-ff02")]
+    ShinetekFf02,
+    /// Shinetek's older board, an AK820: 63-byte output reports under
+    /// report ID 07 on FF01.
+    #[serde(rename = "shinetek-ff01")]
+    ShinetekFf01,
+    /// SparkLink, the AK820 V2, the AK980 MAX and other brands' magnetic
+    /// keyboards: 64-byte output and input reports on FFB0.
+    #[serde(rename = "sparklink")]
+    SparkLink,
 }
 
 impl fmt::Display for Protocol {
@@ -118,6 +130,26 @@ pub struct ScreenSpec {
     pub verified: bool,
 }
 
+/// The keyboard's own settings ("04 xx" settings page, `04 17`), as its
+/// maker's program offers them. Every one of these keyboards has the key
+/// response time, 1 to 5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsSpec {
+    /// The minutes its program says for the page's sleep values 1, 2 and 3
+    /// (0 is never): not the same on every keyboard. `None`: its program
+    /// offers no sleep time, or knows the keyboard on a cable only.
+    #[serde(default)]
+    pub sleep: Option<[u8; 3]>,
+    /// The sleep value its program starts with.
+    #[serde(default = "five_minutes")]
+    pub sleep_default: u8,
+}
+
+fn five_minutes() -> u8 {
+    2
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModeSpec {
@@ -144,14 +176,20 @@ pub struct ModeSpec {
     pub ble_name_prefix: Option<String>,
     #[serde(default)]
     pub capabilities: Vec<Capability>,
+    /// What its own settings are, where it has [`Capability::Options`].
+    #[serde(default)]
+    pub settings: Option<SettingsSpec>,
     /// Its key lights have one colour, as its maker's driver tells: effects
     /// and brightness, no colour to choose.
     #[serde(default)]
     pub one_color: bool,
     /// The highest brightness and speed its maker's driver writes, where
-    /// that is less than the family takes.
+    /// that isn't the family's 5.
     #[serde(default)]
     pub level_max: Option<u8>,
+    /// Effects of the family its maker's driver doesn't show for it.
+    #[serde(default)]
+    pub no_effects: Vec<u8>,
     pub verified: bool,
     /// Firmware versions (USB `bcdDevice`, e.g. `0x0106`) this project has
     /// tested writes on. Writing to the keyboard's memory on any other
@@ -977,7 +1015,8 @@ mod tests {
             assert_eq!(((screen.width, screen.height), screen.max_frames), (size, Some(frames)), "{id}");
             assert_eq!((m.key_count, m.protocol), (keys, Protocol::SonixFf13), "{id}");
             assert!(!m.tested() && !screen.verified, "{id}: every way of writing starts locked");
-            assert!(m.modes.iter().all(|mode| !mode.capabilities.contains(&Capability::Options)), "{id}");
+            let settings: Vec<_> = m.modes.iter().map(|q| q.settings).collect();
+            assert!(settings.iter().all(|s| s.is_some_and(|s| s.sleep == Some([1, 5, 30]))), "{id}: {settings:?}");
         }
         // Their owners' neighbours: other keyboards on the same ids.
         for (pid, product) in [(0x8009, "AK820 X"), (0x800A, "AK82"), (0x8009, "AULA F75Max")] {
