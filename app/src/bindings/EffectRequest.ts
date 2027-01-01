@@ -7,4 +7,10 @@ export type EffectRequest = { mode: number,
 /**
  * `#RRGGBB`
  */
-color: string, rainbow: boolean, brightness: number, speed: number, direction: number, };
+color: string, rainbow: boolean, brightness: number, speed: number, direction: number, 
+/**
+ * Which of the keyboard's colours it is ([`ColorRow::colors`], from 1).
+ * Asked for with another colour than that one's, where
+ * [`ColorRow::change`] is set: that one becomes `color`.
+ */
+swatch?: number, };

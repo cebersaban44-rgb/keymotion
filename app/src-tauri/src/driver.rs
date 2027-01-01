@@ -32,7 +32,7 @@
 
 use crate::aa::{AaContents, AaDriver, AaPort, AaTarget, ReadOnly};
 use crate::device::{Expected, MirrorExpect};
-use crate::dto::{AaStatus, ColorRow, DeviceReport, OwnEffect};
+use crate::dto::{AaStatus, ColorRow, DeviceReport, EffectRequest, OwnEffect};
 use crate::guide::{Steps, StopReason};
 use crate::keyboard_backups::Target;
 use crate::shinetek::StDriver;
@@ -355,12 +355,13 @@ impl<C: FeaturePort> Driver<C> {
     }
 
     /// Store a firmware effect. **Writes the keyboard's memory.**
-    pub fn apply_effect(&mut self, settings: &EffectSettings) -> Result<()> {
+    /// `swatch`: [`EffectRequest::swatch`].
+    pub fn apply_effect(&mut self, settings: &EffectSettings, swatch: Option<u8>) -> Result<()> {
         match self {
             Self::Ff13(d) => Ok(d.apply_effect(settings)?),
             Self::Aa(d) => d.apply_effect(settings),
             Self::St(d) => d.apply_effect(settings),
-            Self::Spark(d) => d.apply_effect(settings),
+            Self::Spark(d) => d.apply_effect(settings, swatch),
         }
     }
 
@@ -471,17 +472,18 @@ impl<C: FeaturePort> Driver<C> {
     /// The colours they are chosen from, where they take no others.
     pub fn own_colors(&self) -> Option<ColorRow> {
         match self {
-            Self::Ff13(_) | Self::Aa(_) | Self::St(_) | Self::Spark(_) => None,
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => None,
+            Self::Spark(d) => d.own_colors(),
         }
     }
 
     /// The effect such a keyboard shows now, as far as it says so, in screen
     /// colours.
-    pub fn own_effect_now(&self) -> Option<EffectSettings> {
+    pub fn own_effect_now(&self) -> Option<EffectRequest> {
         match self {
             Self::Ff13(_) | Self::Aa(_) => None,
-            Self::St(d) => d.effect_now(),
-            Self::Spark(d) => d.effect_now(),
+            Self::St(d) => d.effect_now().map(Into::into),
+            Self::Spark(d) => d.effect_now().map(|s| EffectRequest { swatch: d.swatch_now(), ..s.into() }),
         }
     }
 
@@ -1486,7 +1488,7 @@ mod tests {
     #[test]
     fn the_ff13_arm_sends_exactly_what_the_ff13_driver_sends() {
         let effect = EffectSettings::factory();
-        let (a, b) = both(|d| d.apply_effect(&effect), |s| s.apply_effect(&effect));
+        let (a, b) = both(|d| d.apply_effect(&effect, None), |s| s.apply_effect(&effect));
         assert_eq!(a, b, "effect");
         assert!(!a.is_empty());
 
@@ -1582,7 +1584,7 @@ mod tests {
         assert_eq!(e.to_string(), "keyboard refused 0x20 (status 0xFF)");
 
         let mut d = Driver::Ff13(SonixFf13::new(Fake { unplugged: true, ..Fake::default() }));
-        assert!(d.apply_effect(&EffectSettings::factory()).unwrap_err().is_transport());
+        assert!(d.apply_effect(&EffectSettings::factory(), None).unwrap_err().is_transport());
     }
 
     /// The colour table as `04 F5` sends it: 9 reports of 64 bytes,

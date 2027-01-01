@@ -19,6 +19,7 @@ const BUTTONS = {
     live: ["live-show"],
     perKey: ["paint-esc", "light-back"],
     keymap: ["key-change", "key-back"],
+    macros: ["macro-put", "macro-back"],
   },
   v108: {
     ask: ["ask"],
@@ -28,6 +29,7 @@ const BUTTONS = {
     live: ["live-show"],
     perKey: ["paint-esc", "light-back"],
     keymap: ["key-change", "key-back"],
+    macros: ["macro-put", "macro-back"],
   },
   v2: {
     ask: ["ask"],
@@ -46,7 +48,7 @@ const KEYS = { max: "ajazz-ak820-max@0.37", v108: "ajazz-ak108-v2@0.29", v2: "aj
 const MANNER = { max: "colors", v108: "colors", v2: "reads", old: "oneColor" };
 const UNREAD = { max: ["colors", "keys"], v108: ["light", "colors", "keys"], v2: [], old: ["light"] };
 /** What its owner is told before a button of the step is pressed. */
-const LOST = { max: ["perKey", "keymap"], v108: ["light", "perKey", "keymap"], v2: [], old: ["light"] };
+const LOST = { max: ["perKey", "keymap", "macros"], v108: ["light", "perKey", "keymap", "macros"], v2: [], old: ["light"] };
 const QUESTIONS = { max: ["painted", "keys", "broken"], v108: ["painted", "keys", "broken"], v2: ["painted", "keys", "broken"], old: ["broken"] };
 
 /** What a scenario does with the guide, by what its owner sees. `quiet`:
@@ -65,7 +67,17 @@ function guide(h, kind, quiet = false) {
     press,
     shows: (screen) => see(`[data-guide-panel="${screen}"]`, `the guide at "${screen}"`),
     next: () => press("[data-guide-next]"),
+    /** The macro left on Page Down by a step given up is seen off first. */
+    ready: async () => {
+      if (await h.page(`return !document.querySelector("[data-kind-press]") && !!document.querySelector('[data-kind-off="ask"]');`)) {
+        await h.page(`document.querySelector("[data-kind-box]").dispatchEvent(new KeyboardEvent("keydown", { code: "PageDown", bubbles: true })); return true;`);
+        await see('[data-kind-press="0"]:not([disabled]), [data-kind-agree]', "the step from its beginning");
+      }
+    },
     button: async (i = 0) => {
+      await g.ready();
+      // The macro on Page Down itself is accepted apart.
+      if (await h.page(`return document.querySelector("[data-kind-agree]")?.checked === false;`)) await press("[data-kind-agree]");
       await press(Object.keys(BUTTONS[kind]).length && (await h.page(`return !!document.querySelector('[data-kind-press="0"]');`)) ? `[data-kind-press="${i}"]` : "[data-kind-press]");
       // Until it is done: the next one is free, or the answer is asked for.
       await h.until(`!document.querySelector('[data-kind-press] .animate-spin')`, `${kind}: button ${i + 1} to finish`);
@@ -185,8 +197,12 @@ async function toTheEnd(h, kind, k, g, results = {}, before = async () => {}) {
         // The macro types into the box; it goes again by itself.
         // On a Russian layout: the same keys, other letters.
         await h.page(`const el = document.querySelector("[data-kind-box]"); const letters = "лунмщешщт";
-          [..."KEYMOTION"].forEach((c, i) => el.dispatchEvent(new KeyboardEvent("keydown", { code: "Key" + c, key: letters[i], bubbles: true }))); return true;`);
+          [..."KEYMOTION"].forEach((c, i) => ["keydown", "keyup"].forEach((on) => el.dispatchEvent(new KeyboardEvent(on, { code: "Key" + c, key: letters[i], bubbles: true })))); return true;`);
         await g.see('[data-kind-ok="macro"]', "the macro's text seen, and the macro gone");
+        if (kind !== "v2") {
+          await h.page(`document.querySelector("[data-kind-box]").dispatchEvent(new KeyboardEvent("keydown", { code: "PageDown", bubbles: true })); return true;`);
+          await g.see('[data-kind-ok="macro-gone"]', "Page Down seen again");
+        }
         continue;
       }
       await g.button(i);
@@ -223,7 +239,9 @@ export const KIND_GUIDE = Object.keys(BUTTONS).flatMap((kind) => [
       const expected = Object.entries(BUTTONS[kind]).flatMap(([step, buttons]) => {
         if (step === "light") return { max: [], v108: ["old-light"], old: ["ask", "old-light"] }[kind];
         if (step === "cable") return kind === "v2" ? ["ask", "after-replug"] : ["ask"];
-        return buttons.flatMap((b) => b.split(" "));
+        const asked = buttons.flatMap((b) => b.split(" "));
+        // Page Down seen back, where the keyboard can't be asked.
+        return step === "macros" && kind !== "v2" ? [...asked, "macro-gone"] : asked;
       });
       h.check(same(sent, expected), `${kind}: each button asked for its own, in order (${sent.join(", ")})`);
       h.check((await k.changed()).length === 0, `${kind}: nothing is left changed`);
@@ -284,7 +302,9 @@ export const KIND_GUIDE = Object.keys(BUTTONS).flatMap((kind) => [
           h.check(await h.page(`return document.querySelector("[data-guide-next]").disabled && !document.querySelector("[data-kind-press]");`), `${kind}, ${step}: no button without the keyboard`);
           await k.in();
           await g.gone('[data-kind-wait="cable"]');
-          if (buttons.length > 1) await g.see('[data-kind-hint="interrupted-cable"]', "the step starting over");
+          // A macro on Page Down itself: that it is off again has to be seen.
+          const unseen = step === "macros" && kind !== "v2";
+          if (buttons.length > 1) await g.see(unseen ? '[data-kind-off="ask"]' : '[data-kind-hint="interrupted-cable"]', "the step starting over");
           await g.arrives(step);
           h.check((await k.changed()).length === 0, `${kind}, ${step}: nothing is left changed by the cable`);
         }
@@ -293,6 +313,7 @@ export const KIND_GUIDE = Object.keys(BUTTONS).flatMap((kind) => [
         const asked = buttons.flatMap((b, i) => b.split(" ").map((a) => [a, i]));
         for (const [action, i] of asked) {
           await g.shows(step);
+          await g.ready();
           for (let n = 0; n < i; n++) await g.button(n);
           await k.fault(`${action}:wrong-answer`);
           await h.click(buttons.length > 1 ? `[data-kind-press="${i}"]` : "[data-kind-press]");
@@ -433,6 +454,154 @@ export const KIND_GUIDE_CARE = [
     },
   },
   {
+    // A macro that goes onto Page Down itself: accepted apart, and Page Down
+    // pressed again afterwards, as the keyboard can't be asked.
+    name: "kind-guide-macro",
+    browser: "?mock=kind&kind=max",
+    short: true,
+    async run(h) {
+      const g = guide(h, "max", true);
+      const k = standIn(h);
+      const disabled = (sel) => h.page(`return document.querySelector(${JSON.stringify(sel)}).disabled;`);
+      const type = (code, up = true) =>
+        h.page(`const el = document.querySelector("[data-kind-box]"); for (const on of ${up ? '["keydown", "keyup"]' : '["keydown"]'}) el.dispatchEvent(new KeyboardEvent(on, { code: ${JSON.stringify(code)}, bubbles: true })); return true;`);
+      const types = async (lastUp = true) => {
+        const word = [..."KEYMOTION"].map((c) => `Key${c}`);
+        for (const [i, code] of word.entries()) await type(code, lastUp || i < word.length - 1);
+      };
+      const macro = async () => (await k.sent()).filter((a) => /^(macro|key)-/.test(a));
+      const open = async (query = "") => {
+        await load(h, "max", "macros", `&noted&quiet${query}`);
+        await reopen(h, g);
+        await g.shows("light");
+        await g.press("[data-kind-confirm]");
+        await g.next();
+        await g.shows("macros");
+      };
+
+      await open();
+      await g.see('[data-kind-hint="macro-risk"]', "what may stay on the key");
+      h.check(await disabled('[data-kind-press="0"]'), "nothing is sent before it is accepted");
+      await g.press("[data-kind-agree]");
+      await g.button(0);
+      await types(false);
+      h.check(same(await macro(), ["macro-put"]), "the macro stays while its last key is down");
+      await type("KeyN");
+      await g.see('[data-kind-off="ask"]', "asked to press Page Down once more");
+      h.check(await disabled('[data-guide-result="worked"]'), "it can't have worked before that");
+      await type("PageDown");
+      await g.see('[data-kind-ok="macro-gone"]', "Page Down again");
+      await g.answer("worked");
+
+      // Only the other way takes it off: macros stay locked all the same.
+      await open();
+      await g.press("[data-kind-agree]");
+      await g.button(0);
+      await types();
+      for (const left of ["still", "other"]) {
+        await g.see('[data-kind-off="ask"]', "asked to press Page Down once more");
+        await types();
+        await g.see(`[data-kind-off="${left}"]`, "the macro is still there");
+        await g.press("[data-kind-remove]");
+      }
+      await g.see('[data-kind-off="ask"]', "asked once more");
+      await type("PageDown");
+      await g.see('[data-kind-hint="macro-gone-other"]', "Page Down again, and why macros stay locked");
+      await g.see("[data-guide-next]:not([disabled])", "the step answered by itself");
+      h.check((await macro()).at(-1) === "macro-gone", "the keyboard is no longer noted as unsure");
+      h.check((await h.page(`return document.querySelector('[data-guide-result="failed"]').getAttribute("aria-checked");`)) === "true" && (await disabled('[data-guide-result="worked"]')), "that way is not one that worked");
+
+      // It doesn't come off, whatever is tried.
+      await open();
+      await g.press("[data-kind-agree]");
+      await g.button(0);
+      await types();
+      for (const left of ["still", "other"]) {
+        await g.see('[data-kind-off="ask"]', "asked to press Page Down once more");
+        await types();
+        await g.see(`[data-kind-off="${left}"]`, "the macro is still there");
+        await g.press("[data-kind-remove]");
+      }
+      await g.see('[data-kind-off="ask"]', "asked the last time");
+      await types();
+      await g.see('[data-kind-off="stuck"] [data-makers-page]', "AJAZZ's own page for it");
+      await g.see("[data-guide-next]:not([disabled])", "the step answered by itself");
+      h.check((await h.page(`return document.querySelector('[data-guide-result="failed"]').getAttribute("aria-checked");`)) === "true" && (await disabled('[data-guide-result="worked"]')), "it didn't work, and macros stay locked");
+      h.check(same(await macro(), ["macro-put", "macro-back", "macro-back", "key-anew"]), `each way once (${(await macro()).join(", ")})`);
+
+      // Gone after the second command only: the pages send one.
+      await open();
+      await g.button(0);
+      await types();
+      await g.press("[data-kind-odd]");
+      await g.see('[data-kind-off="still"]', "something else came, or nothing");
+      await g.press("[data-kind-remove]");
+      await g.see('[data-kind-off="ask"]', "asked once more");
+      await type("PageDown");
+      await g.see('[data-kind-hint="macro-gone-second"]', "why macros stay locked");
+      await g.see("[data-guide-next]:not([disabled])", "the step answered by itself");
+      h.check(await disabled('[data-guide-result="worked"]'), "the second command is not one that worked");
+
+      // A job given to Page Down in Keymotion is what comes back.
+      await open("&job=home");
+      await g.button(0);
+      await types();
+      await g.see("[data-kind-job]", "asked about its own job");
+      await type("Home");
+      await g.see('[data-kind-ok="macro-gone"]', "its job seen");
+      await g.answer("worked");
+      await open("&job=mute");
+      await g.button(0);
+      await types();
+      await g.press("[data-kind-job]");
+      await g.see('[data-kind-ok="macro-gone"]', "a job the page can't see, said by its owner");
+      await g.answer("worked");
+
+      // Its owner gave it a job in AJAZZ's program meanwhile: that one stays.
+      await open();
+      await g.button(0);
+      await types();
+      await g.press("[data-kind-mine]");
+      await g.see('[data-kind-hint="macro-gone-mine"]', "left as it is");
+      await g.see("[data-guide-next]:not([disabled])", "the step answered by itself");
+      h.check((await macro()).at(-1) === "macro-gone" && (await disabled('[data-guide-result="worked"]')), "nothing more is sent to it, and macros stay locked");
+
+      // Left before anybody looked: said, and the step opens with that.
+      await open();
+      await g.button(0);
+      await g.press("[data-guide-cancel]");
+      await g.see('[data-guide-closed="macro"]', "not said to be back");
+      await h.click('[data-nav="connection"]');
+      await g.see('[data-guide-waits="macro-unseen"]', "what to look at, on the Connection page");
+      await g.press("[data-guide-open]");
+      await g.shows("macros");
+      await g.see('[data-kind-off="ask"]', "Page Down first");
+      h.check(!(await h.page(`return !!document.querySelector("[data-kind-press]");`)), "no second macro before that");
+      await types();
+      await g.see('[data-kind-off="still"]', "the macro is still there");
+      await g.press("[data-kind-remove]");
+      await g.see('[data-kind-off="ask"]', "asked once more");
+      await type("PageDown");
+      await g.see('[data-kind-hint="macro-gone-second"]', "gone now");
+
+      // The app was closed in the middle of it.
+      await load(h, "max", "macros", "&noted&quiet&unseen");
+      await reopen(h, g);
+      await g.shows("macros");
+      await g.see('[data-kind-off="ask"]', "Page Down first");
+      await type("PageDown");
+      await g.see('[data-kind-ok="macro-gone"]', "Page Down again");
+      await g.see('[data-kind-press="0"]', "the step from its beginning");
+      // Its job in Keymotion is known then too.
+      await load(h, "max", "macros", "&noted&quiet&unseen&job=mute");
+      await reopen(h, g);
+      await g.shows("macros");
+      await g.press("[data-kind-job]");
+      await g.see('[data-kind-ok="macro-gone"]', "its job seen");
+      await g.see('[data-kind-press="0"]', "the step from its beginning");
+    },
+  },
+  {
     // A keyboard that reads back: why the guide stopped, what stays changed,
     // the way out for who changed the keys' settings, and keys another
     // program painted.
@@ -551,7 +720,8 @@ export const KIND_GUIDE_APP = [
         if (["perKey", "keymap", "macros"].includes(step)) {
           await g.button(0);
           await g.press("[data-guide-cancel]");
-          await g.see('[data-guide-closed="undone"]', "what it changed sent back");
+          // A macro on Page Down itself: nobody has seen yet that it is off.
+          await g.see(`[data-guide-closed="${step === "macros" && kind !== "v2" ? "macro" : "undone"}"]`, "what it changed sent back");
           await reopen(h, g);
           await g.shows(step);
         }

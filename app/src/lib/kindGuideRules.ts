@@ -122,12 +122,28 @@ export function buttonsOf(step: KindStep, p: Pick<KindProgress, "manner" | "ligh
 }
 
 /** What brings a step's change back once more, after "Didn't work". */
-export function undoOf(step: KindWay, manner: KindManner): KindDo | null {
-  // Only the guide's own macro is taken out, however often it is asked for.
-  if (step === "macros") return manner === "reads" ? "macro-back" : null;
+export function undoOf(step: KindWay, manner: KindManner): KindDo {
+  // Only the guide's own macro is taken off, however often it is asked for.
+  if (step === "macros") return "macro-back";
   if (step === "keymap") return "key-back";
   return step === "perKey" && manner === "reads" ? "paint-back" : "light-back";
 }
+
+export const MACRO_OFF = ["first", "second", "other", "stayed", "later"] as const;
+export type MacroOff = (typeof MACRO_OFF)[number];
+const MACRO_TEXT: Record<MacroOff, string> = {
+  first: "gone after the first command",
+  second: "gone after the second command only",
+  other: "gone the other way only (another key's code, then its own)",
+  stayed: "not gone, whatever was sent",
+  later: "gone, nobody saw after which command",
+};
+
+/** The macro goes onto Page Down itself, in the place of what was there, and
+ *  nobody has seen it come off on a keyboard: the step asks its owner once
+ *  more, and has Page Down pressed again afterwards. SparkLink's has places
+ *  for macros, and reads back that it is gone. */
+export const asksApart = (step: KindScreen, p: Pick<KindProgress, "manner">) => step === "macros" && p.manner !== "reads";
 
 /** What the page does by itself once the cable is back in. */
 export const afterCable = (manner: KindManner): KindButton => (manner === "reads" ? ["ask", "after-replug"] : ["ask"]);
@@ -162,6 +178,12 @@ export interface KindProgress {
   /** What may go wrong was read and accepted. */
   accepted: boolean;
   at: KindScreen;
+  /** The macro step was accepted by itself ([`asksApart`]). */
+  agreed?: boolean;
+  /** How the macro came off Page Down: after the first command, the second,
+   *  the other way, or not; `later`: it was seen gone, and not after which.
+   *  Missing: nobody saw it. */
+  macroOff?: MacroOff;
   /** The light the guide goes back to, for the page and the text: its number
    *  and level, and whether they are the keyboard's own words (`exact`) or
    *  what its owner picked from a list. */
@@ -268,6 +290,8 @@ export function parseKinds(raw: unknown): Record<string, KindProgress> {
       shared: r.shared === true,
     };
     if (Array.isArray(r.unread)) p.unread = UNREAD.filter((u) => (r.unread as unknown[]).includes(u));
+    if (r.agreed === true) p.agreed = true;
+    if (MACRO_OFF.some((m) => m === r.macroOff)) p.macroOff = r.macroOff as MacroOff;
     const l = record(r.light);
     const how = oneOf(["heard", "picked", "confirmed"] as const, l.how);
     if (how && typeof l.mode === "number" && typeof l.brightness === "number") p.light = { mode: l.mode, brightness: l.brightness, exact: l.exact === true, how };
@@ -410,10 +434,12 @@ export const keysInManual = (key: string | null) => key?.split("@")[0] === "ajaz
  *  days. A keyboard that tells its light keeps one chosen meanwhile. */
 export function waitingText(p: KindProgress, steps: readonly string[] | undefined, profile?: number) {
   const light = steps?.some((s) => s === "effect" || s === "live" || s === "perKey");
-  const key = steps?.some((s) => s === "keymap" || s === "macros");
-  const out: ("kg.waits.light" | "kg.waits.light.tells" | "kg.waits.key" | "kg.waits.profile" | "kg.waits.switch")[] = [];
+  const out: ("kg.waits.light" | "kg.waits.light.tells" | "kg.waits.key" | "kg.waits.macro" | "kg.waits.profile" | "kg.waits.switch")[] = [];
   if (light) out.push(unreadOf(p, "light") ? "kg.waits.light" : "kg.waits.light.tells");
-  if (key) out.push("kg.waits.key");
+  // The guide's own macro is on Page Down, or another key's code is. A
+  // keyboard that reads back says itself when its macro is gone.
+  if (steps?.includes("macros") && p.manner !== "reads") out.push("kg.waits.macro");
+  else if (steps?.includes("keymap") || steps?.includes("macros")) out.push("kg.waits.key");
   // What was read before goes back only where it was: its profile, and the
   // side its Windows/Mac switch was on.
   if (out.length && p.manner === "reads") out.push(profile === undefined ? "kg.waits.switch" : "kg.waits.profile");
@@ -481,6 +507,7 @@ export function kindText(p: KindProgress, open: readonly string[], report: strin
   if (p.cable) out.push(`Cable: ${CABLE_TEXT[p.cable]}.`);
   for (const s of p.steps) if (isWay(s)) out.push(`${WAY_TEXT[s]}: ${p.results[s] ?? "not answered"}.`);
   out.push(...doneText(p));
+  if (p.manner !== "reads" && p.pressed.macros) out.push(`Macro on Page Down: ${p.macroOff ? MACRO_TEXT[p.macroOff] : "nobody saw whether it is gone"}.`);
   for (const s of p.stops) out.push(`Stopped at ${s.step}: ${s.why}.`, ...s.reports.map((r) => `  ${r}`));
   return cutMiddle([...out, "", report.trim(), ""].join("\n"), KIND_TEXT_MAX);
 }
