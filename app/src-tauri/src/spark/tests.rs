@@ -177,19 +177,13 @@ fn a_save_the_cable_cut_off_is_compared_before_anything_else_is_written() {
         sim.state().switch_profile(0);
         d.read_at = Instant::now().checked_sub(REREAD_EVERY);
         d.run_due().unwrap();
-        match touched {
-            None => {
-                assert_eq!((d.read_only(), d.next_due()), (None, None));
-                change_key(&sim, 0x06);
-                assert_eq!(d.restore(&first.1.snapshot, None).unwrap().keys, 1);
-                assert_eq!(driver(&sim, Some(&dir.0)).read_only(), None);
-            }
-            Some(_) => {
-                assert_eq!(d.read_only(), Some(ReadOnly::MagneticChanged(1)));
-                let again = driver(&sim, Some(&dir.0));
-                assert_eq!(again.read_only(), Some(ReadOnly::MagneticChanged(1)));
-            }
-        }
+        // A difference found only now is no reason to lock it: its owner may
+        // have made it meanwhile.
+        assert_eq!((d.read_only(), d.next_due()), (None, None), "{touched:?}");
+        assert!(kept::proof_of(&dir.0, USB, d.kb.info().board).is_none());
+        change_key(&sim, 0x06);
+        assert_eq!(d.restore(&first.1.snapshot, None).unwrap().keys, 1);
+        assert_eq!(driver(&sim, Some(&dir.0)).read_only(), None);
     }
 }
 
@@ -197,7 +191,7 @@ fn a_save_the_cable_cut_off_is_compared_before_anything_else_is_written() {
 fn a_profile_switched_right_after_a_save_gets_a_backup_of_its_own() {
     let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-after"));
     let mut d = driver(&sim, Some(&dir.0));
-    d.save(&[Part::Keys], |_, _| {
+    d.save(|_, _| {
         sim.state().switch_profile(2);
         Ok(())
     })
@@ -209,24 +203,20 @@ fn a_profile_switched_right_after_a_save_gets_a_backup_of_its_own() {
 }
 
 #[test]
-fn each_kind_of_save_proves_itself_once() {
-    let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-kinds"));
+fn every_save_proves_itself() {
+    let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-proofs"));
     let mut d = driver(&sim, Some(&dir.0));
     let proofs = |sim: &Sim| sim.state().requests.iter().filter(|r| r[..4] == [4, 1, 0, 0]).count();
-    let set = |d: &mut SparkDriver, code: u16| {
-        let keys = [(A as u8, kb_protocol::spark::keymap::Code(code))].into();
-        d.save(&[Part::Keys], move |kb, s| kb.set_keys(s, &keys)).unwrap()
-    };
     let mut asked = proofs(&sim);
-    // Nothing to write, twice: no proof, and no claim of one. Then a save
-    // that is compared, and one that isn't any more; the full read after each
-    // asks once itself.
-    for (code, written, questions) in [(0x04, 0, 2), (0x04, 0, 2), (0x05, 1, 3), (0x06, 1, 1)] {
-        assert_eq!(set(&mut d, code), written);
+    // Before it, after it if something went out, and once in the full read
+    // that follows.
+    for (code, written, questions) in [(0x04, 0, 2), (0x05, 1, 3), (0x06, 1, 3)] {
+        let keys = [(A as u8, kb_protocol::spark::keymap::Code(code))].into();
+        assert_eq!(d.save(move |kb, s| kb.set_keys(s, &keys)).unwrap(), written);
         assert_eq!(proofs(&sim) - asked, questions, "{code:02X}");
         asked = proofs(&sim);
     }
-    assert!(d.proven.contains(&Part::Keys) && !d.proven.contains(&Part::Lights));
+    assert!(kept::proof_of(&dir.0, USB, d.kb.info().board).is_none(), "nothing is open");
 }
 
 #[test]
