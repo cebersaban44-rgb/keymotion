@@ -263,6 +263,7 @@ function useTray() {
       connDongle: tNow(connectionKey("dongle")),
       connBluetooth: tNow(connectionKey("bluetooth")),
       connBluetoothOff: tNow("bt.off.short"),
+      connSilent: tNow("conn.link.silent.short"),
       focus: tNow("tray.focus"),
       focusStart: tNow("tray.focus.start"),
       focusPause: tNow("tray.focus.pause"),

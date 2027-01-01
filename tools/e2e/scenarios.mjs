@@ -768,6 +768,53 @@ export const SCENARIOS = [
     },
   },
   {
+    // An AK980 on its cable that takes nothing (report 117): a save says
+    // what helps, the places where its state stands say that it doesn't
+    // answer, each of them once, and it works after the cable was out.
+    name: "stalled",
+    sim: "aa8802",
+    env: { KEYMOTION_SIM_FAULTS: "stalled" },
+    short: true,
+    async run(h) {
+      const find = `${KEYBOARDS}.find((k) => k.connection === "usb") ?? null`;
+      await h.until(find, "the keyboard on its cable", 40000);
+      const tap = tapper(h);
+      const save = async () => {
+        await tap('[data-effect="1"]');
+        await h.until(`document.querySelector("[data-action-save]")?.disabled === false`, "a change to save");
+        await tap("[data-action-save]");
+      };
+      await tap('[data-nav="lighting"]');
+      await h.until(`!!document.querySelector("[data-effect]")`, "the Lighting page's effects");
+      await save();
+      const said = await h.until(`document.querySelector("[data-error-text]")?.innerText ?? null`, "the save to say that it failed", 20000);
+      h.check(await h.page(`return !document.querySelector("[data-error-report]");`), `it says what to try, and asks for no report (${said})`);
+
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb" && k.stalled) ?? null`, "the keyboard to be known as not answering");
+      h.check(kb.featureStates.find((s) => s.id === "lighting.effect").reason === "no-response", "and why nothing can be saved");
+      await h.until(`!!document.querySelector("[data-device-status][data-device-stalled]")`, "the pane on the left to say so");
+      await tap('[data-nav="overview"]');
+      await h.until(`!!document.querySelector("[data-pill-stalled]")`, "the Overview's line to say so");
+      await h.until(`document.querySelectorAll('[data-infobar="stalled"]').length === 1`, "what helps, once");
+      await tap("[data-stalled-retry]");
+      await h.until(`document.querySelector("[data-stalled-retry]")?.disabled === false`, "the try to end, and the line to stay", 20000);
+      await tap('[data-nav="connection"]');
+      await h.until(`!!document.querySelector('[data-connection-summary="stalled"]')`, "the Connection page to say so");
+
+      // The cable out and in again: nobody has to do anything else.
+      await h.invoke("sim_radio", { cable: false, bluetooth: null });
+      await h.until(`${KEYBOARDS}.length === 0 ? true : null`, "the cable out");
+      await h.invoke("sim_radio", { cable: true, bluetooth: null });
+      const back = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb" && k.aaStatus?.backup) ?? null`, "the keyboard read at once", 20000);
+      h.check(!back.stalled, "it answers");
+      await h.until(`!document.querySelector('[data-infobar="stalled"], [data-device-stalled]')`, "nothing said of it any more");
+      await tap('[data-nav="lighting"]');
+      await h.until(`!!document.querySelector("[data-effect]")`, "the effects again");
+      await save();
+      await h.until(`document.querySelector('[data-infobar="action"]')?.dataset.tone === "ok"`, "the save to go through", 20000);
+    },
+  },
+  {
     // A screen that stands the other way round and takes the high byte of a
     // pixel first, as its keyboard says: pictures are made for it upright,
     // and wait for the guide, since nobody has seen one work like that. The

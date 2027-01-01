@@ -171,6 +171,10 @@ const RULES: Rule[] = [
   [/nothing to put in the profile/i, "err.profile.nothing"],
   [/blocked by (the )?safety guard/i, "err.guard"],
   [/screen upload stopped/i, "err.uploadStopped"],
+  // The keyboard is there and takes nothing (kb-transport `WriteStalled`),
+  // in every family. After the restore and the upload that broke off on it:
+  // theirs say more.
+  [/the keyboard took no report for \d+ ms/i, "err.stalled"],
   [/live mode is off/i, "err.liveOff"],
   [/fn key cannot be reassigned/i, "err.fn"],
   [/unsupported keyboard firmware/i, "err.firmware"],
@@ -182,7 +186,7 @@ const RULES: Rule[] = [
   // "AA": "the effect read back differs from what was written".
   [/echoed different data|checksum|read back differs from what was written/i, "err.verify"],
   // "AA": "no answer to command 0x13", "only 32 of 64 bytes were written".
-  [/refused|no valid echo|stayed busy|timed? ?out|status 0x|no answer to command|bytes were written/i, "err.noAnswer"],
+  [/refused|no valid echo|stayed busy|timed? ?out|status 0x|no answer to (command|a write)|bytes were written/i, "err.noAnswer"],
   // A file or folder (Rust's "… (os error 5)"), not the keyboard: a settings
   // file Windows wouldn't let Keymotion write isn't "can't reach the keyboard".
   [/\(os error \d+\)/i, "err.save"],
@@ -260,6 +264,7 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.tooLarge",
   "err.badFile",
   "err.noKeyboard",
+  "err.stalled",
   // A survey answer that waits for the connection, the service, a new day,
   // or can't be given any more from here.
   "err.survey.offline",

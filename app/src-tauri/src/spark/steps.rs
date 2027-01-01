@@ -185,6 +185,19 @@ impl SparkDriver {
         self.notes.undo.is_some()
     }
 
+    /// The steps that changed it.
+    pub(super) fn parts_left(&self) -> Vec<UnlockStep> {
+        let parts = self.notes.undo.iter().flat_map(|u| &u.parts);
+        parts
+            .map(|part| match part {
+                Part::Light => UnlockStep::Effect,
+                Part::Key => UnlockStep::Keymap,
+                Part::Macro => UnlockStep::Macros,
+                Part::Paint => UnlockStep::PerKey,
+            })
+            .collect()
+    }
+
     /// Put back what the guide left changed, each part with a save of its
     /// own.
     pub(super) fn put_all_back(&mut self) -> Result<(), Error> {
