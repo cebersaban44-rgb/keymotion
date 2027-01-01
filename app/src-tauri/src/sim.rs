@@ -814,6 +814,8 @@ impl SimBoard {
         let all = usb.interfaces();
         let iface = all.iter().find(|i| i.path == path && kb_core::spark::could_be(i, &all));
         let i = iface.filter(|_| self.radio.cable).ok_or("keyboard disconnected")?;
+        #[cfg(test)]
+        self.opened.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok((sim, UsbIdentity { vid: i.vid, pid: i.pid, release: i.release }))
     }
 
