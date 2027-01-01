@@ -56,7 +56,7 @@ level_max = 6
 effects_known = true
 # After every save of colours key by key the owner's (firmware 1.33) said 20
 # (reports 43 and 44).
-per_key_reads = 20
+per_key_reads = { firmware = 0x0133, mode = 20 }
 verified = false
 verified_firmware = []
 

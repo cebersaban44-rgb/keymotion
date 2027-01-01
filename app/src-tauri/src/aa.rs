@@ -544,6 +544,40 @@ impl AaDriver {
         }
     }
 
+    /// What the Fn layer held before Keymotion first wrote to it, for a
+    /// keyboard that says nothing of its factory state. Keymotion never wrote
+    /// to the layer (its record has no time): what the first backup of this
+    /// firmware holds, or the keyboard now. It did: only a backup from before
+    /// its very first connection will do, whatever firmware that was on.
+    /// Since then the layer holds keys the user set, and a first backup is
+    /// made for each firmware. `None` without one: the layer is left alone.
+    ///
+    /// Not seen from here: keys set with Keymotion on another computer.
+    fn fn_before(&self, snap: &AaSnapshot) -> Option<Vec<u8>> {
+        let Some(data) = self.target.data_dir.as_deref() else {
+            // Nothing is written without one ([`Self::ensure_backup`]).
+            return Some(snap.fn_keymap.0.clone());
+        };
+        let dir = backups::dir(data);
+        let records = crate::settings::load_keymaps(data);
+        let written = records.models.get(&self.target.record_id).and_then(|k| k.fn_layer.written_ms);
+        let first = match written {
+            Some(ms) => backups::first_before(&dir, self.target.usb, ms),
+            None => backups::first_of(&dir, self.target.usb),
+        };
+        match first {
+            None if written.is_some() => None,
+            None => Some(snap.fn_keymap.0.clone()),
+            Some(file) => match backups::load(&dir, &file) {
+                Ok(b) => Some(b.snapshot.fn_keymap.0),
+                Err(e) => {
+                    tracing::warn!(%file, "the first backup's Fn layer not read: {e}");
+                    None
+                }
+            },
+        }
+    }
+
     /// The backup of the keyboard as it was before Keymotion wrote anything:
     /// saved once per keyboard model and firmware (USB product id and
     /// version). Those ids are all a keyboard tells about itself, so a
@@ -552,23 +586,6 @@ impl AaDriver {
     /// colours or macros than Keymotion last saw on that model
     /// ([`backups::seen`]), it is backed up again (`Reason::Changed`) before
     /// anything is written over it.
-    /// The Fn layer from before Keymotion first wrote to this keyboard: its
-    /// first backup's, or what it holds now (`snap`) when there is none yet.
-    /// `None` when that backup can't be read.
-    fn fn_before(&self, snap: &AaSnapshot) -> Option<Vec<u8>> {
-        let dir = self.target.data_dir.as_deref().map(backups::dir);
-        let Some((dir, first)) = dir.and_then(|d| backups::first_of(&d, self.target.usb).map(|f| (d, f))) else {
-            return Some(snap.fn_keymap.0.clone());
-        };
-        match backups::load(&dir, &first) {
-            Ok(b) => Some(b.snapshot.fn_keymap.0),
-            Err(e) => {
-                tracing::warn!(file = %first, "the first backup's Fn layer not read: {e}");
-                None
-            }
-        }
-    }
-
     fn ensure_backup(&mut self, snap: &AaSnapshot, app_effect: Option<AaEffect>) {
         let Some(dir) = self.target.data_dir.as_deref().map(backups::dir) else {
             self.backup = Some(Err("the app has no data folder".into()));
@@ -854,6 +871,7 @@ impl AaDriver {
                 layout.keys().iter().map(|k| (k.led, aa_keymap::entry(&table, k.aa))).collect()
             }
         };
+        let stands_in = layer == Layer::Fn && self.kb.fn_factory_blank();
         let fn_led = layout.fn_slot().and_then(|s| layout.led(s));
         let mut changes = Vec::new();
         let mut kept = 0;
@@ -863,9 +881,11 @@ impl AaDriver {
             }
             let (Ok(now), Some(f)) = (now.bytes(), factory.get(&led).copied()) else { continue };
             let want = map.get(&led).copied().unwrap_or(KeyAction::Default);
-            let view = slot_view(now, f);
+            let view = slot_view(now, f, stands_in);
             let same = match (&view, want) {
                 (SlotView::Default, KeyAction::Default) => true,
+                // As the page shows zeros on such a keyboard: left as they are.
+                (SlotView::Action(KeyAction::Disabled), KeyAction::Disabled) => true,
                 (SlotView::Action(_), w) => aa_keymap::encode(w).ok() == Some(now),
                 _ => false,
             };
@@ -997,14 +1017,14 @@ impl AaDriver {
         if s.keymap.0.len() != aa_keymap::LEN {
             return None;
         }
-        let layer = |table: &[u8], factory: &[u8]| {
+        let layer = |table: &[u8], factory: &[u8], stands_in: bool| {
             let mut out = LayerContents::default();
             for k in layout.keys() {
                 if layout.is_protected(k.aa) {
                     continue;
                 }
                 let (now, f) = (aa_keymap::entry(table, k.aa), aa_keymap::entry(factory, k.aa));
-                match slot_view(now, f) {
+                match slot_view(now, f, stands_in) {
                     // Erased: the next save gives it its factory entry back,
                     // so the records see that.
                     SlotView::Erased if aa_keymap::is_func(f) => out.builtin.push(k.led),
@@ -1034,11 +1054,11 @@ impl AaDriver {
             .collect();
         let (keys_source, macros_source) = (self.keys_source()?, self.macros_source()?);
         Some(AaContents {
-            base: layer(&s.keymap.0, layout.factory_base()),
+            base: layer(&s.keymap.0, layout.factory_base(), false),
             // Without its factory state nothing tells a key's own function
             // from one set by the user: the records hold nothing of it.
             fn_layer: match self.kb.factory_fn().filter(|_| !self.kb.lacks(Section::FnLayer)) {
-                Some(factory) => layer(&s.fn_keymap.0, factory),
+                Some(factory) => layer(&s.fn_keymap.0, factory, self.kb.fn_factory_blank()),
                 None => LayerContents::default(),
             },
             macros,
@@ -1532,7 +1552,15 @@ impl AaDriver {
             None => "backup: none yet".into(),
         });
         if let Some(s) = self.kb.snapshot() {
-            out.extend(report::excerpts(s, why));
+            // A closed part of a keyboard that is open otherwise, too.
+            let odd = if self.kb.is_sane() { kb_core::aa::check_reasons(s, self.target.usb) } else { Vec::new() };
+            let closed = |r: &kb_core::aa::SanityReason| match r.part() {
+                "macros" => s.strange(Section::Macros),
+                "keys" => s.strange(Section::FnLayer) && r.to_string().contains("Fn layer"),
+                _ => false,
+            };
+            let closed: Vec<String> = odd.iter().filter(|r| closed(r)).map(ToString::to_string).collect();
+            out.extend(report::excerpts(s, if self.kb.is_sane() { &closed } else { why }));
         }
         for (at, e) in &self.errors {
             out.push(format!("error at {at}: {}", cut(e, LINE)));
@@ -1630,9 +1658,21 @@ enum SlotView {
     Erased,
 }
 
-fn slot_view(now: [u8; 4], factory: [u8; 4]) -> SlotView {
+/// `stands_in`: `factory` is what an old backup holds, as the keyboard says
+/// nothing ([`AaKeyboard::set_fn_before`]). Zeros are no factory function
+/// there: 1.4.2 wrote them when a layer was reset, and what such a keyboard
+/// makes of them nobody knows. Shown as a key that does nothing, so that it
+/// can be set back; where a firmware function was, nothing brings it back.
+fn slot_view(now: [u8; 4], factory: [u8; 4], stands_in: bool) -> SlotView {
     if now == aa_keymap::ERASED {
         return SlotView::Erased;
+    }
+    if stands_in && now == [0; 4] && now != factory {
+        return match aa_keymap::decode(factory) {
+            _ if aa_keymap::is_func(factory) => SlotView::Builtin,
+            Binding::Action(_) => SlotView::Action(KeyAction::Disabled),
+            _ => SlotView::Fixed,
+        };
     }
     // A firmware that keeps zeros in a table means the factory function.
     let now = if now == [0; 4] { factory } else { now };
@@ -1860,6 +1900,10 @@ pub mod backups {
 
     pub fn first_of(dir: &Path, usb: UsbIdentity) -> Option<String> {
         all::first_of::<AaSnapshot>(dir, usb, "")
+    }
+
+    pub fn first_before(dir: &Path, usb: UsbIdentity, written_ms: u64) -> Option<String> {
+        all::first_before::<AaSnapshot>(dir, usb, "", written_ms)
     }
 
     pub fn newest_of(dir: &Path, usb: UsbIdentity) -> Option<KeyboardBackup> {

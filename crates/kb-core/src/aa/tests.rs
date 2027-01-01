@@ -252,19 +252,42 @@ fn nothing_is_written_before_a_sane_read() {
     assert!(sim.state().packets.is_empty());
 }
 
+/// A light nobody understands costs its own backup at most, and never the
+/// keys: the makers' programs go by it in no write. What goes back to the
+/// keyboard is in range, or nothing does.
 #[test]
-fn a_corrupted_read_closes_the_gate() {
-    // Mode 2 reads 0xFD, which no effect is (0xFE is one of the maker's own).
-    let sim = Sim::ak980().with_faults(Faults { corrupt: Some(cmd::EFFECT), ..Faults::default() });
-    sim.state().effect[0] = 2;
-    let mut k = keyboard(&sim);
-    let snap = k.read_all().unwrap();
-    assert!(!k.is_sane());
-    assert!(k.sanity_reasons().iter().any(|r| r.contains("effect mode 253")), "{:?}", k.sanity_reasons());
-    assert_eq!(snap.effect.0[0], 0xFD, "the snapshot is returned anyway");
-    let before = sim.state().packets.len();
-    assert!(matches!(k.apply_effect(&EffectSettings::factory()), Err(AaError::NotSane(_))));
-    assert_eq!(sim.state().packets.len(), before);
+fn no_odd_light_closes_the_keyboard() {
+    // Also where no maker's list says which effects it has.
+    let model = Sim::listed_model("board-epomaker-he80-aa");
+    let mut unlisted = model.clone();
+    unlisted.modes.iter_mut().for_each(|m| m.effects_known = false);
+    for model in [model, &unlisted] {
+        let sim = Sim::he80();
+        sim.state().extra_effects = !model.modes[0].effects_known;
+        let mut k = on(&sim, model, Sim::he80_usb());
+        let levels = [0u8, 1, 3, 5, 6, 7, 100, 254, 255];
+        let numbers = (0..=255).map(|v| (0, v));
+        for (at, v) in numbers.chain([9, 10, 11].into_iter().flat_map(|at| levels.map(|v| (at, v)))) {
+            let name = format!("listed {}: byte {at} is {v}", model.modes[0].effects_known);
+            sim.state().effect = FACTORY_EFFECT;
+            sim.state().effect[at] = v;
+            sim.state().faults.effect_reads = (at == 0).then_some(v);
+            let backup = k.read_all().unwrap();
+            assert!(k.is_sane(), "{name}: {:?}", k.sanity_reasons());
+            sim.state().faults.effect_reads = None;
+            sim.state().packets.clear();
+            let r = k.restore(&backup, Some(PINK)).unwrap();
+            assert!(r.written.iter().all(|w| *w == "effect"), "{name}: {:?}", r.written);
+            for sent in sim.state().sent(cmd::SET_EFFECT) {
+                let e = AaEffect::decode(&sent[9..9 + effect::LEN]).unwrap();
+                e.encode_to(effect::TOP_LEVEL).unwrap_or_else(|err| panic!("{name}: {err}"));
+            }
+        }
+        sim.state().effect[0] = 99;
+        k.read_all().unwrap();
+        k.apply_keymap(Layer::Base, [(A, KeyAction::key(0x05))]).unwrap();
+        k.apply_effect(&red_breath()).unwrap();
+    }
 }
 
 #[test]
@@ -302,6 +325,13 @@ fn the_sanity_gate() {
         let why = check_sanity(&s, usb).expect_err(want);
         assert!(why.iter().any(|w| w.contains(want)), "{want}: {why:?}");
     };
+    let notes = |change: &dyn Fn(&mut AaSnapshot), usb: UsbIdentity, want: &str| {
+        let mut s = good.clone();
+        change(&mut s);
+        assert_eq!(check_sanity(&s, usb), Ok(()), "{want}");
+        let odd = check_reasons(&s, usb);
+        assert!(odd.iter().any(|w| w.to_string().contains(want)), "{want}: {odd:?}");
+    };
     fails(&|_| {}, UsbIdentity { pid: 0x8009, ..usb }, "product id");
     fails(&|_| {}, UsbIdentity { release: 0x0106, ..usb }, "firmware version");
     let info = |i: usize, v: u8| {
@@ -312,15 +342,27 @@ fn the_sanity_gate() {
     };
     fails(&info(4, 0x46), usb, "vendor id");
     fails(&|s| s.info.0[17] = 99, usb, "does not match");
-    fails(&|s| s.keymap.0[4 * 20] = 0x04, usb, "unknown entry page 0x04");
-    fails(&|s| s.default_fn.0[4 * 7] = 0x11, usb, "factory Fn layer slot 7: unknown entry page 0x11");
-    fails(&|s| s.effect.0[0] = 99, usb, "effect mode");
-    fails(&|s| s.effect.0[9] = 7, usb, "brightness 7");
-    fails(&|s| s.effect.0[10] = 7, usb, "speed 7");
-    fails(&|s| s.effect.0[11] = 4, usb, "direction 4");
-    fails(&|s| s.effect_color = Some(ColorRecord { color: [1, 2, 3], color_mode: 2 }), usb, "colour mode");
-    fails(&|s| s.effect_mode = Some(7), usb, "remembered effect mode 7");
-    fails(
+    // A few entries nobody knows are somebody else's, and kept; a layer full
+    // of them is not the table. Only the base layer's closes the keyboard:
+    // the lights go by the same slots.
+    notes(&|s| s.keymap.0[4 * 20] = 0x04, usb, "unknown entry page 0x04");
+    notes(&|s| s.default_fn.0[4 * 7] = 0x11, usb, "factory Fn layer slot 7: unknown entry page 0x11");
+    let many = |t: &mut Hex| (20..28).for_each(|slot| t.0[4 * slot] = 0x04);
+    fails(&|s| many(&mut s.keymap), usb, "base layer slot 27: unknown entry page 0x04");
+    for (factory, name) in [(false, "Fn layer"), (true, "factory Fn layer")] {
+        let change = |s: &mut AaSnapshot| many(if factory { &mut s.default_fn } else { &mut s.fn_keymap });
+        notes(&change, usb, &format!("{name} slot 27: unknown entry page 0x04"));
+        let mut s = good.clone();
+        change(&mut s);
+        assert!(s.lacks(Section::FnLayer) && !s.lacks(Section::Macros) && !good.lacks(Section::FnLayer));
+    }
+    notes(&|s| s.effect.0[0] = 99, usb, "effect mode");
+    notes(&|s| s.effect.0[9] = 7, usb, "brightness 7");
+    notes(&|s| s.effect.0[10] = 7, usb, "speed 7");
+    notes(&|s| s.effect.0[11] = 4, usb, "direction 4");
+    notes(&|s| s.effect_color = Some(ColorRecord { color: [1, 2, 3], color_mode: 2 }), usb, "colour mode");
+    notes(&|s| s.effect_mode = Some(7), usb, "remembered effect mode 7");
+    notes(
         &|s| {
             s.effect.0[0] = 1;
             s.effect_mode = Some(128);
@@ -1536,10 +1578,10 @@ fn live_frames_show_in_any_mode_and_write_nothing() {
 
 #[test]
 fn live_frames_need_no_sanity_gate_but_this_keyboard() {
-    // A keyboard the gate keeps read-only (an effect mode the driver does
-    // not know) still shows frames: they store nothing.
+    // A keyboard the gate keeps read-only (a base layer the driver does not
+    // know) still shows frames: they store nothing.
     let sim = Sim::ak980();
-    sim.state().effect[0] = 99;
+    sim.state().strange_keys();
     let mut k = keyboard(&sim);
     k.read_all().unwrap();
     assert!(!k.is_sane());
@@ -3333,6 +3375,7 @@ fn off_is_saved_on_a_keyboard_that_reports_it_with_another_number() {
             k.apply_effect(&red_breath()).unwrap();
             let r = k.restore(backup, None).unwrap();
             assert_eq!((r.written.as_slice(), r.effect_left), (&["effect"][..], None), "{id}");
+            assert!(r.effect_off, "{id}: and it says so");
             assert_eq!(sim.state().effect[0], 0, "{id}");
         }
         assert!(sim.state().sent(cmd::SET_EFFECT).iter().all(|p| p[9] != 25), "{id}: never sent");
@@ -3368,23 +3411,193 @@ fn a_backup_of_a_light_that_was_off_brings_no_painted_keys_back() {
         sim.state().effect[0] = 0;
         let backup = k.read_all().unwrap();
         assert_eq!((backup.effect.0[0], backup.effect_mode), (0, Some(0)), "{id}");
-        // As 1.4.2 kept it: it couldn't tell.
+        // As 1.4.2 kept it: it couldn't tell, or took its own record's word.
         let older = AaSnapshot { effect_mode: None, ..backup.clone() };
-        for backup in [&backup, &older] {
+        let noted = AaSnapshot { effect_mode: Some(128), ..backup.clone() };
+        for backup in [&backup, &older, &noted] {
             k.apply_effect(&red_breath()).unwrap();
             let r = k.restore(backup, None).unwrap();
             assert!(!r.effect_mode_guessed && r.written.contains(&"effect"), "{id}: {r:?}");
             assert_eq!(sim.state().effect[0], 0, "{id}: off, not its painted keys");
         }
     }
-    // Firmware 769 reports them as 0 too: there the table decides, as before.
-    let sim = Sim::ak980();
-    let mut k = on(&sim, Sim::model(), Sim::usb());
-    k.apply_per_key([(ENTER, [1, 2, 3])], 4).unwrap();
-    let backup = AaSnapshot { effect_mode: None, ..k.read_all().unwrap() };
+    // Firmware 769 reports them as 0 too, and nobody saw what the V2 PRO's
+    // 1.29 does: there the table decides, as before. So it does where 1.33
+    // gave a 0 for them after all.
+    let other_way = Sim::ak980_v2_pro_133();
+    other_way.state().per_key_reads = 0;
+    for (sim, model, usb) in [
+        (Sim::ak980(), Sim::model(), Sim::usb()),
+        (Sim::ak980_v2_pro(), Sim::v2_pro_model(), Sim::v2_pro_usb()),
+        (other_way, Sim::v2_pro_model(), Sim::v2_pro_133_usb()),
+    ] {
+        let mut k = on(&sim, model, usb);
+        k.apply_per_key([(ENTER, [1, 2, 3])], 4).unwrap();
+        let now = k.read_all().unwrap();
+        assert_eq!((now.effect.0[0], now.effect_mode), (0, Some(128)), "{}", model.id);
+        for effect_mode in [None, Some(128)] {
+            let backup = AaSnapshot { effect_mode, ..now.clone() };
+            k.apply_effect(&red_breath()).unwrap();
+            assert_eq!(k.restore(&backup, None).unwrap().effect_mode_guessed, effect_mode.is_none());
+            assert_eq!(sim.state().effect[0], 128, "{}", model.id);
+        }
+    }
+}
+
+/// Keyboards that answered otherwise than firmware 769, as their owners'
+/// reports or other projects measured them. A new one goes in here first.
+fn quirky() -> Vec<(&'static str, Sim, &'static Model, UsbIdentity)> {
+    let (mk87, model, usb) = Sim::mk87();
+    let marks = Sim::ak980();
+    marks.state().marks_tables = true;
+    vec![
+        ("AK980 PRO, 3.01", Sim::ak980(), Sim::model(), Sim::usb()),
+        ("AK980 V2 PRO, 1.29", Sim::ak980_v2_pro(), Sim::v2_pro_model(), Sim::v2_pro_usb()),
+        ("AK980 V2 PRO, 1.33", Sim::ak980_v2_pro_133(), Sim::v2_pro_model(), Sim::v2_pro_133_usb()),
+        ("Epomaker HE80", Sim::he80(), Sim::listed_model("board-epomaker-he80-aa"), Sim::he80_usb()),
+        ("AJAZZ MK87", mk87, model, usb),
+        ("tables marked as on an NUT87", marks, Sim::model(), Sim::usb()),
+    ]
+}
+
+/// A save, and the commands it may send.
+type Save = (&'static str, fn(&mut AaKeyboard<SimPort>) -> Result<()>, &'static [u8]);
+
+const SAVES: [Save; 8] = [
+    ("off", |k| k.apply_effect(&EffectSettings { mode: 0, ..red_breath() }), &[cmd::SET_EFFECT]),
+    ("an effect", |k| k.apply_effect(&red_breath()), &[cmd::SET_EFFECT]),
+    (
+        "a still light at its brightest",
+        |k| k.apply_effect(&EffectSettings { mode: 1, brightness: 5, speed: 5, ..red_breath() }),
+        &[cmd::SET_EFFECT],
+    ),
+    (
+        "painted keys",
+        |k| k.apply_per_key([(ENTER, [255, 255, 255]), (ESC, [1, 2, 3])], 4),
+        &[cmd::SET_PER_KEY, cmd::SET_EFFECT],
+    ),
+    ("a key", |k| k.apply_keymap(Layer::Base, [(A, KeyAction::key(0x05))]), &[cmd::SET_KEYMAP]),
+    ("a key's default", |k| k.apply_keymap(Layer::Base, [(A, KeyAction::Default)]), &[cmd::SET_KEYMAP]),
+    (
+        "a macro",
+        |k| k.write_macros(&[vec![MacroStep::new(StepKind::KeyDown, 4, 10), MacroStep::new(StepKind::KeyUp, 4, 10)]]),
+        &[cmd::SET_MACROS],
+    ),
+    ("no macro", |k| k.write_macros(&[]), &[cmd::SET_MACROS]),
+];
+
+/// Each quirk, each save, the app started again, a backup and its restore:
+/// what the keyboard took is no error, what it did not take is one, nothing
+/// else is written, and no oddity of the light closes the keys.
+#[test]
+fn every_quirk_goes_with_every_save_a_restart_and_a_backup() {
+    for (name, sim, model, usb) in quirky() {
+        let a = AaLayout::from_model(model).unwrap().aa(A).unwrap();
+        on(&sim, model, usb).apply_effect(&EffectSettings { mode: 3, brightness: 2, ..red_breath() }).unwrap();
+        for (what, save, commands) in SAVES {
+            let at = format!("{name}: {what}");
+            let mut k = on(&sim, model, usb);
+            sim.state().packets.clear();
+            save(&mut k).unwrap_or_else(|e| panic!("{at}: {e}"));
+            let sent: Vec<u8> = sim.state().packets.iter().map(|p| p[2]).collect();
+            assert!(sent.iter().all(|c| !guard::WRITES.contains(c) || commands.contains(c)), "{at}: {sent:02X?}");
+
+            // Started again, it reads the same, and all of it is open.
+            let mut k = on(&sim, model, usb);
+            let saved = k.snapshot().unwrap().clone();
+            let light = sim.state().effect;
+            let key = slot(&sim.state().keymap, a);
+            // Another light and another key, and the backup back.
+            k.apply_effect(&EffectSettings { mode: 5, brightness: 3, ..red_breath() }).unwrap();
+            k.apply_keymap(Layer::Base, [(A, KeyAction::key(0x1D))]).unwrap();
+            let r = k.restore(&saved, Some(PINK)).unwrap_or_else(|e| panic!("{at}: {e}"));
+            assert!(r.effect_left.is_none() && r.kept.is_empty(), "{at}: {r:?}");
+            let now = sim.state().effect;
+            let painted = |m: u8| effect::PER_KEY_MODES.contains(&m);
+            // A 0 says "off or painted" on some: there the table decides.
+            let same = now[0] == light[0] || painted(now[0]) && painted(light[0]);
+            assert!(same || r.effect_mode_guessed, "{at}: {light:02X?} {now:02X?}");
+            assert_eq!(slot(&sim.state().keymap, a), key, "{at}");
+        }
+        // A save the keyboard did not take is still told.
+        for (what, save, commands) in &SAVES[..5] {
+            let mut k = on(&sim, model, usb);
+            k.apply_effect(&EffectSettings { mode: 3, brightness: 2, ..red_breath() }).unwrap();
+            k.apply_keymap(Layer::Base, [(A, KeyAction::Default)]).unwrap();
+            sim.state().faults.ignore_writes = commands.last().copied();
+            assert!(save(&mut k).is_err(), "{name}: {what} was not taken");
+            sim.state().faults.ignore_writes = None;
+        }
+    }
+}
+
+/// A light at level 0, which another program left, reads as 255 on an MK87:
+/// a backup of it goes back as the lowest level, not the highest.
+#[test]
+fn a_level_of_0_read_as_255_goes_back_as_the_lowest() {
+    let (sim, model, usb) = Sim::mk87();
+    sim.state().effect[9] = 0;
+    let mut k = on(&sim, model, usb);
+    let backup = k.snapshot().unwrap().clone();
+    assert_eq!(backup.effect.0[9], 255);
     k.apply_effect(&red_breath()).unwrap();
-    assert!(k.restore(&backup, None).unwrap().effect_mode_guessed);
-    assert_eq!(sim.state().effect[0], 128);
+    k.restore(&backup, Some(PINK)).unwrap();
+    let now = sim.state().effect;
+    assert_eq!((now[0], now[9]), (FACTORY_EFFECT[0], 1));
+}
+
+/// A macro that isn't where macros are closes the macros alone, and none is
+/// written over.
+#[test]
+fn a_macro_out_of_place_closes_the_macros_alone() {
+    let sim = Sim::ak980();
+    sim.state().macros[..4].copy_from_slice(&0x0000_F000u32.to_le_bytes());
+    let mut k = keyboard(&sim);
+    let backup = k.read_all().unwrap();
+    assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+    assert!(k.lacks(Section::Macros) && !k.lacks(Section::FnLayer));
+    assert!(matches!(k.write_macros(&[]), Err(AaError::Unsupported(_))));
+    k.apply_keymap(Layer::Base, [(A, KeyAction::key(0x05))]).unwrap();
+    k.apply_effect(&red_breath()).unwrap();
+    let r = k.restore(&backup, Some(PINK)).unwrap();
+    assert_eq!(r.lacking, [Section::Macros]);
+    assert!(sim.state().sent(cmd::SET_MACROS).is_empty());
+}
+
+/// A key set is saved when it reads back, whatever another program did to
+/// another one meanwhile; a slot left erased is a write that stopped.
+#[test]
+fn a_keymap_counts_by_the_keys_that_were_changed() {
+    let (key, other) = ([2u8, 0, 5, 0], [2u8, 0, 6, 0]);
+    let fresh = vec![0u8; keymap::LEN];
+    let mut table = fresh.clone();
+    keymap::set_entry(&mut table, 7, key);
+    let matches = |change: &dyn Fn(&mut Vec<u8>)| {
+        let mut back = table.clone();
+        change(&mut back);
+        keymap_matches(&fresh, &table, &back, &fresh, |s| s < 100)
+    };
+    assert!(matches(&|_| {}));
+    assert!(matches(&|b| keymap::set_entry(b, 8, other)) && matches(&|b| keymap::set_entry(b, 127, other)));
+    assert!(!matches(&|b| keymap::set_entry(b, 7, other)) && !matches(&|b| keymap::set_entry(b, 7, [0; 4])));
+    for slot in [7, 8, 127] {
+        assert!(!matches(&|b| keymap::set_entry(b, slot, keymap::ERASED)), "{slot}");
+    }
+}
+
+/// A colour may come back a step or two off, and no more.
+#[test]
+fn a_painted_key_may_be_two_steps_off() {
+    let mut table = perkey::blank();
+    perkey::set(&mut table, 7, [255, 10, 0]);
+    let matches = |slot: u8, rgb: Rgb| {
+        let mut back = table.clone();
+        perkey::set(&mut back, slot, rgb);
+        colors_match(&table, &back, |s| s < 100)
+    };
+    assert!(matches(7, [253, 12, 2]) && matches(100, [9, 9, 9]));
+    assert!(!matches(7, [252, 10, 0]) && !matches(8, [0, 3, 0]));
+    assert!(!colors_match(&table, &table[..8], |_| true));
 }
 
 /// The log tells a strange answer from another, and nobody's keys.
@@ -3449,7 +3662,7 @@ fn a_number_a_maker_lists_is_an_effect_and_not_off() {
             assert!(q.effects_known, "{} {:04X}", m.id, q.pid);
             let lights = layout.lights(q.vid, q.pid);
             for n in 0..=255 {
-                let off = (22..=33).contains(&n) && !q.more_effects.contains(&n);
+                let off = !effect::is_valid_mode(n) && n < 254 && !q.more_effects.contains(&n);
                 assert_eq!(lights.is_off(n), off, "{} {n}", m.id);
                 assert!(!off || !lights.has(n) && !lights.offers(n), "{} {n}", m.id);
             }

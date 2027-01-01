@@ -19,6 +19,11 @@ written: Array<string>, kept: Array<KeptKey>,
 effect: EffectRequest | null, 
 /**
  * The backup's effect, left out because this keyboard doesn't have it
- * (an earlier version offered it).
+ * (an earlier version offered it, or nobody knows it).
  */
-effectLeft: number | null, };
+effectLeft: number | null, 
+/**
+ * The light went back as off: the backup says it with a number that is
+ * no effect of this keyboard.
+ */
+effectOff: boolean, };

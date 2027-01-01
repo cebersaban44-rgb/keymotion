@@ -1138,8 +1138,11 @@ pub struct KeyboardRestoreResult {
     /// mode), so the record is not either.
     pub effect: Option<EffectRequest>,
     /// The backup's effect, left out because this keyboard doesn't have it
-    /// (an earlier version offered it).
+    /// (an earlier version offered it, or nobody knows it).
     pub effect_left: Option<u8>,
+    /// The light went back as off: the backup says it with a number that is
+    /// no effect of this keyboard.
+    pub effect_off: bool,
 }
 
 impl From<kb_core::spark::Restored> for KeyboardRestoreResult {
@@ -1159,6 +1162,7 @@ impl From<kb_core::spark::Restored> for KeyboardRestoreResult {
                 .collect(),
             effect: None,
             effect_left: None,
+            effect_off: false,
         }
     }
 }
@@ -1182,6 +1186,7 @@ impl From<kb_core::aa::RestoreReport> for KeyboardRestoreResult {
                 .collect(),
             effect: None,
             effect_left: r.effect_left,
+            effect_off: r.effect_off,
         }
     }
 }

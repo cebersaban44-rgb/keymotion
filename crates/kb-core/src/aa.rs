@@ -522,6 +522,9 @@ pub struct RestoreReport {
     /// The backup's effect, when the keyboard doesn't have it: an earlier
     /// version offered it, and it is left out.
     pub effect_left: Option<u8>,
+    /// The light went back as off, which the backup says with another number
+    /// than 0 ([`Lights::is_off`]).
+    pub effect_off: bool,
     /// Sections left alone because the keyboard or the backup does not have
     /// them ([`Section`]).
     pub lacking: Vec<Section>,
@@ -620,16 +623,20 @@ fn layer_commands(layer: Layer) -> (u8, u8) {
 /// flash only has to be erased no more: the factory entry the firmware puts
 /// there may be one the app does not know (the knob's, on the base layer).
 ///
-/// A slot that is no key of the keyboard (`is_key`) and was not changed may
-/// hold what it likes: an NUT87 puts a mark of its own into the last ones.
+///
+/// What was not changed, and what is no key of the keyboard (`is_key`), may
+/// read otherwise, only not erased: that is a write that stopped part-way.
+/// Another program may have set such a key meanwhile, and an NUT87 puts a
+/// mark of its own into the last slot. The page shows what was read.
 fn keymap_matches(fresh: &[u8], table: &[u8], back: &[u8], factory: &[u8], is_key: impl Fn(u8) -> bool) -> bool {
     back.len() == table.len()
         && (0..keymap::SLOTS as u8).all(|s| {
-            let (t, b) = (keymap::entry(table, s), keymap::entry(back, s));
+            let (f, t, b) = (keymap::entry(fresh, s), keymap::entry(table, s), keymap::entry(back, s));
+            let ours = is_key(s) && t != f;
             t == b
-                || (!is_key(s) && t == keymap::entry(fresh, s))
+                || (!ours && b != keymap::ERASED)
                 || (t == [0; 4] && b == keymap::entry(factory, s))
-                || (t == [0; 4] && keymap::entry(fresh, s) == keymap::ERASED && b != keymap::ERASED)
+                || (t == [0; 4] && f == keymap::ERASED && b != keymap::ERASED)
         })
 }
 
@@ -641,6 +648,13 @@ fn colors_match(table: &[u8], back: &[u8], is_key: impl Fn(u8) -> bool) -> bool 
     let near = |t: &[u8], b: &[u8]| t[0] == b[0] && t[1..].iter().zip(&b[1..]).all(|(t, b)| t.abs_diff(*b) <= STEPS);
     back.len() == table.len()
         && table.chunks_exact(4).zip(back.chunks_exact(4)).enumerate().all(|(s, (t, b))| !is_key(s as u8) || near(t, b))
+}
+
+/// What a save that counts read back otherwise, for the log.
+fn note_rest(what: &'static str, table: &[u8], back: &[u8]) {
+    if table != back {
+        tracing::info!("the {what} was saved; besides, {}", difference(what, table, back));
+    }
 }
 
 /// Note a restore section as written, or turn its failure into
@@ -725,6 +739,9 @@ pub struct AaKeyboard<P: OutputPort> {
     /// A read gave one of the per-key modes' own numbers: this keyboard tells
     /// them from off, and a 0 is off.
     per_key_told: bool,
+    /// One of those modes, just written, read back as 0: then a 0 tells
+    /// nothing after all.
+    zero_told: bool,
 }
 
 impl<P: OutputPort> AaKeyboard<P> {
@@ -746,6 +763,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             sixth_failed: false,
             fn_before: None,
             per_key_told: false,
+            zero_told: false,
             upload_interrupted: None,
             upload_cooldown: UPLOAD_COOLDOWN,
             settle_until: Some(Instant::now() + SETTLE),
@@ -1332,7 +1350,7 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// here, and known to be.
     fn interpret(&self, read: AaEffect) -> EffectRead {
         let quirk = read.color_part() == effect::READBACK_QUIRK;
-        if let Some(w) = self.written.filter(|w| self.reads_back(w, &read)) {
+        if let Some(w) = self.written.filter(|w| self.still_holds(w, &read)) {
             let mut e = AaEffect { mode: w.mode, ..read };
             if quirk {
                 e = e.with_color(w.color_part());
@@ -1346,7 +1364,15 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// Whether a 0 read from this keyboard says that it is off, and not that
     /// it may show colours key by key: it reports those with another number.
     fn zero_is_off(&self) -> bool {
-        self.per_key_told || self.lights().per_key_reads.is_some()
+        let seen = || self.lights().per_key_reads.is_some_and(|r| r.firmware == self.usb.release);
+        !self.zero_told && (self.per_key_told || seen())
+    }
+
+    /// Whether the keyboard, which now says `read`, can still hold `written`:
+    /// as it reads back, and not off where a 0 says so for certain.
+    fn still_holds(&self, written: &AaEffect, read: &AaEffect) -> bool {
+        let off = read.mode == 0 && written.mode != 0 && self.zero_is_off();
+        !off && self.reads_back(written, read)
     }
 
     /// `e` as read, with mode 0 where its number means off on this keyboard.
@@ -1524,6 +1550,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             (raw, back) = self.send_effect(&e, effect::MAX_LEVEL)?;
             self.sixth.refused |= level && self.reads_back(&e, &back) && self.watch.resets == resets;
         }
+        self.zero_told |= e.shows_per_key() && back.mode == 0;
         let read = self.remember(back);
         if !self.reads_back(&e, &back) {
             self.written = None;
@@ -1607,7 +1634,7 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// programs do, in colours the keyboard doesn't tell.
     pub fn recognised(&self, app: AaEffect, read: &AaEffect) -> Option<AaEffect> {
         let written = self.as_written(app.with_top(self.lights().top));
-        let e = [app, written].into_iter().find(|e| self.reads_back(e, read))?;
+        let e = [app, written].into_iter().find(|e| self.still_holds(e, read))?;
         let others = e.above_family() && effect::shows_color(e.mode) && self.sixth.written != Some(written);
         (!others).then(|| e.with_color(written.color_part()))
     }
@@ -1688,6 +1715,7 @@ impl<P: OutputPort> AaKeyboard<P> {
         if !ok {
             return Err(self.readback_failed("per-key table", table, &back));
         }
+        note_rest("per-key table", table, &back);
         Ok(())
     }
 
@@ -1848,6 +1876,7 @@ impl<P: OutputPort> AaKeyboard<P> {
         if !ok {
             return Err(self.readback_failed("keymap", table, &back));
         }
+        note_rest("keymap", table, &back);
         Ok(())
     }
 
@@ -2103,11 +2132,14 @@ impl<P: OutputPort> AaKeyboard<P> {
         left: &mut Option<u8>,
     ) -> Result<Option<AaEffect>> {
         let saved = backup.effect().ok_or(AaError::Invalid(CodecError::Malformed("effect")))?;
-        // Off goes back as 0, whatever number the keyboard gave for it.
-        let saved = self.without_off_number(saved);
+        // Off goes back as 0, whatever number the keyboard gave for it. Where
+        // it says 0 for nothing else, a mode 1.4.2 noted beside a 0 from the
+        // app's own record (key by key) was a guess.
+        let off = self.zero_is_off() && backup.effect.0.first() == Some(&0);
+        let saved = if off { AaEffect { mode: 0, ..saved } } else { self.without_off_number(saved) };
         let lights = self.lights();
         let color = backup.effect_color.map(EffectColor::from).or(effect_color);
-        if !backup.effect_mode_known() && !self.zero_is_off() {
+        if !backup.effect_mode_known() && !off {
             // The backup read 0: off or one of the per-key modes, it cannot
             // tell. A keyboard that reads the same now is left alone;
             // otherwise the backup's per-key table decides: one that lights
@@ -2271,6 +2303,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             }
             if let Some(e) = effect {
                 report.effect_mode_guessed = guessed;
+                report.effect_off = backup.effect.0.first().is_some_and(|&m| self.lights().is_off(m));
                 let r = self.put_effect(&e);
                 record(&mut report, "effect", r)?;
             }

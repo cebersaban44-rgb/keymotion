@@ -208,10 +208,11 @@ pub struct ModeSpec {
     /// from it is none of its effects.
     #[serde(default)]
     pub effects_known: bool,
-    /// The number an owner's keyboard reported while it showed colours key by
-    /// key, where that isn't 0: a 0 read from it says that it is off.
+    /// What an owner's keyboard reported while it showed colours key by key,
+    /// where that isn't 0: a 0 read from one on that firmware says that it is
+    /// off.
     #[serde(default)]
-    pub per_key_reads: Option<u8>,
+    pub per_key_reads: Option<PerKeyReads>,
     pub verified: bool,
     /// Firmware versions (USB `bcdDevice`, e.g. `0x0106`) this project has
     /// tested writes on. Writing to the keyboard's memory on any other
@@ -223,6 +224,15 @@ pub struct ModeSpec {
     /// keyboard lists every writing feature.
     #[serde(default)]
     pub verified_features: Vec<String>,
+}
+
+/// The number a keyboard reports for colours key by key, and the firmware
+/// (USB `bcdDevice`) it was seen on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PerKeyReads {
+    pub firmware: u16,
+    pub mode: u8,
 }
 
 impl ModeSpec {

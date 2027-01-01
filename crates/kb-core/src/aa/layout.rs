@@ -6,8 +6,8 @@
 //! translates every request through an [`AaLayout`].
 
 use super::snapshot::Section;
-use kb_devices::{Capability, ModeSpec, Model};
-use kb_protocol::aa::effect::{is_valid_mode, MAX_LEVEL, MIN_LEVEL, PER_KEY_MODES, TOP_LEVEL};
+use kb_devices::{Capability, ModeSpec, Model, PerKeyReads};
+use kb_protocol::aa::effect::{is_known_mode, is_valid_mode, MAX_LEVEL, MIN_LEVEL, PER_KEY_MODES, TOP_LEVEL};
 use kb_protocol::aa::keymap;
 use kb_protocol::sonix::keymap::FN_USAGE;
 use kb_protocol::sonix::screen::Panel;
@@ -77,7 +77,7 @@ pub struct Lights {
     pub effects_known: bool,
     /// What it reports while it shows colours key by key, where that isn't 0
     /// (`ModeSpec::per_key_reads`).
-    pub per_key_reads: Option<u8>,
+    pub per_key_reads: Option<PerKeyReads>,
 }
 
 impl Default for Lights {
@@ -116,7 +116,10 @@ impl Lights {
     /// Whether effect mode `mode` may be sent, from a backup too: a number
     /// that is no effect of this keyboard, as far as its maker says, is not.
     pub fn has(&self, mode: u8) -> bool {
-        let known = is_valid_mode(mode) || self.more_effects.contains(&mode) || !self.effects_known;
+        let known = match self.effects_known {
+            true => is_valid_mode(mode) || self.more_effects.contains(&mode),
+            false => is_known_mode(mode),
+        };
         known && !self.no_effects.contains(&mode) && (self.per_key || !PER_KEY_MODES.contains(&mode))
     }
 
