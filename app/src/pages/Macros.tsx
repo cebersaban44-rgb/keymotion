@@ -82,7 +82,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
       <header className="flex items-end justify-between gap-6">
         <div>
           <h1 className="page-title">{t("nav.macros")}</h1>
-          <p className="page-desc">{t("mc.eyebrow")}</p>
+          <p className="page-desc">{t(kb.limits.keyActions.mouseInMacros ? "mc.eyebrow" : "mc.eyebrow.keys")}</p>
         </div>
         <Memory used={used} budget={budget} />
       </header>
