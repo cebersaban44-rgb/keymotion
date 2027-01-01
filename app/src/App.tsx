@@ -300,7 +300,17 @@ function useTray() {
       alertsFull: tNow("tray.alerts.full"),
       alertsFullAgents: tNow("tray.alerts.full.agents"),
       alertMeeting: tNow("tray.alert.meeting"),
-      alertAgent: tNow("tray.alert.agent"),
+      // As "On the keyboard now" says it (useNow.ts `agentSays`).
+      agentWords: {
+        line: tNow("now.log.agent"),
+        some: tNow("now.one.agent"),
+        cli: tNow("ag.src.cli"),
+        done: tNow("now.agent.done"),
+        attention: tNow("now.agent.attention"),
+        error: tNow("now.agent.error"),
+        busy: tNow("now.agent.busy"),
+        info: tNow("now.agent.info"),
+      },
       updateAvailable: tNow("tray.update.available"),
       updateReady: tNow("tray.update.ready"),
       updateTooltip: tNow("tray.update.tooltip"),

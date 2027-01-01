@@ -1239,6 +1239,39 @@ fn alert_lights_stay_off_over_painted_keys_and_in_a_pause() {
     assert!(!alert(&mut a, &sim, LightLayer::Nudges) && turn_alerts(&mut a, true).is_err());
 }
 
+/// A light that is on, or the seconds after it, end at once when its owner
+/// turns them off or Keymotion holds them back.
+#[test]
+fn an_alert_light_that_is_on_ends_with_the_permission() {
+    let dir = TempDir::new("guided-alerts-end");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+    save(&mut a, 203).unwrap();
+    let old = sim.state().light;
+    for (pause, shows) in [(false, true), (false, false), (true, true), (true, false)] {
+        turn_alerts(&mut a, true).unwrap();
+        a.handle(lit(LightLayer::Nudges));
+        a.send_live();
+        if !shows {
+            a.handle(Request::SetLayer(LightLayer::Nudges, None));
+        }
+        a.follow_alerts(Instant::now());
+        assert!(a.streaming());
+        assert!(sim.state().live);
+        if pause {
+            crate::remote::PAUSED.set(Some(FeatureId::AlertLights));
+        } else {
+            turn_alerts(&mut a, false).unwrap();
+        }
+        a.follow_alerts(Instant::now());
+        assert!(!a.streaming(), "pause {pause}, shows {shows}");
+        a.end_live();
+        assert!(has_back(&sim, old), "pause {pause}, shows {shows}");
+        a.handle(Request::SetLayer(LightLayer::Nudges, None));
+        crate::remote::PAUSED.set(None);
+    }
+}
+
 /// Once today's are used up the news comes another way, and the first time it
 /// says why.
 #[test]
@@ -1267,12 +1300,12 @@ fn what_has_no_light_left_is_said() {
         assert!(alert(&mut a, &sim, LightLayer::Agent));
     }
     assert!(said.lock().unwrap().is_empty());
-    a.handle(Request::LightAbout(LightLayer::Agent, Some("Claude Code".into())));
-    for _ in 0..2 {
+    a.handle(Request::LightAbout(LightLayer::Agent, Some("claude-code:done".into())));
+    for _ in 0..3 {
         assert!(!alert(&mut a, &sim, LightLayer::Agent));
     }
-    let about = Some("Claude Code".to_string());
-    assert_eq!(*said.lock().unwrap(), [(LightLayer::Agent, about.clone(), true), (LightLayer::Agent, about, false)]);
+    let about = Some("claude-code:done".to_string());
+    assert_eq!(*said.lock().unwrap(), [(LightLayer::Agent, about, true)], "not one for each signal");
     assert!(!call(&mut a, Request::AlertsFull).unwrap(), "only the agents' part is");
     for _ in 0..10 {
         assert!(alert(&mut a, &sim, LightLayer::Nudges));
@@ -1286,7 +1319,7 @@ fn what_has_no_light_left_is_said() {
     // A game that wants quiet gets it.
     a.handle(Request::SetQuiet(Quiet::All));
     said.lock().unwrap().clear();
-    alert(&mut a, &sim, LightLayer::Agent);
+    alert(&mut a, &sim, LightLayer::Reminders);
     assert!(said.lock().unwrap().is_empty());
 }
 

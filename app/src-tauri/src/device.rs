@@ -1430,14 +1430,16 @@ impl UiSink for AppHandle {
         use tauri::Manager;
         let texts = self.try_state::<Arc<crate::tray::Background>>().map(|b| b.texts()).unwrap_or_default();
         let app_id = crate::notify::app_id(&self.config().identifier);
-        let (what, full, tag) = match layer {
-            LightLayer::Agent => (texts.alert_agent, texts.alerts_full_agents, "alert-agent"),
-            _ => (texts.alert_meeting, texts.alerts_full, "alert-calendar"),
+        let (title, full, tag) = match layer {
+            LightLayer::Agent => {
+                let says = alert_lights::agent_says(&texts.agent_words, &texts.locale, about.as_deref());
+                (says, texts.alerts_full_agents, "alert-agent")
+            }
+            _ => (about.unwrap_or(texts.alert_meeting), texts.alerts_full, "alert-calendar"),
         };
         let body = if first { full } else { String::new() };
         // Off this thread: Windows can take its time.
         std::thread::spawn(move || {
-            let title = about.unwrap_or(what);
             let notice = crate::notify::Notice {
                 title: &title,
                 body: &body,
@@ -3992,8 +3994,10 @@ impl Actor {
             self.alerts.alone = false;
         }
         let free = self.alert_cost().is_none_or(|Cost(packets)| packets == 0);
+        // Turned off meanwhile, paused, or keys were painted.
+        let allowed = matches!(self.alert_state(), Some(AlertLightsState::On | AlertLightsState::Full));
         self.alerts.session = match session.ends {
-            _ if !open || long => None,
+            _ if !open || long || !allowed => None,
             _ if showing.iter().any(|l| l.comes_alone()) => Some(Session { ends: None }),
             None if free => None,
             None => Some(Session { ends: Some(now + alert_lights::HOLD) }),
@@ -4024,6 +4028,9 @@ impl Actor {
         let here = matches!(layer, LightLayer::Agent | LightLayer::Reminders) && self.showing().contains(&layer);
         let on = matches!(self.alert_state(), Some(AlertLightsState::On | AlertLightsState::Full));
         if !here || !on || self.streaming() || self.alert_may_come(layer, false) {
+            return;
+        }
+        if layer == LightLayer::Agent && !self.alerts.may_tell_agents(Instant::now()) {
             return;
         }
         let first = self.tell_alerts_full(layer == LightLayer::Agent);
