@@ -2448,6 +2448,7 @@ export const zhCN: Partial<Messages> = {
   "aa.rs.part.perKey": "逐键颜色",
   "aa.rs.part.macros": "宏",
   "aa.rs.not": "不会恢复：屏幕上的图片（备份中没有）。Fn 键和旋钮保持原样。如果备份中的宏超出键盘的存储空间，则不会恢复任何内容。",
+  "aa.rs.magnetic": "磁轴的设置也保存在备份中，但 Keymotion 暂时还不会恢复它们：键盘上的磁轴设置保持不变。",
   "aa.rs.before": "Keymotion 会先把键盘当前的状态备份一份，这样你还可以再改回去。",
   "aa.rs.go": "恢复",
   "aa.rs.busy": "正在恢复",

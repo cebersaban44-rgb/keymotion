@@ -2503,6 +2503,7 @@ export const en = {
   "aa.rs.part.perKey": "Per-key colors",
   "aa.rs.part.macros": "Macros",
   "aa.rs.not": "Not put back: the picture on the screen, which isn't in the backup. The Fn key and the knob stay as they are. If the backup's macros need more memory than the keyboard has, nothing is restored.",
+  "aa.rs.magnetic": "The settings of the magnetic switches are kept in the backup too, but Keymotion doesn't put them back yet: they stay as they are on the keyboard.",
   "aa.rs.before": "First, Keymotion backs up the keyboard as it is now, so you can go back again.",
   "aa.rs.go": "Restore",
   "aa.rs.busy": "Restoring",

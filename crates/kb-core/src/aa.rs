@@ -33,6 +33,10 @@
 //!   response time change, on keyboards whose maker's driver offers them
 //!   ([`AaLayout::options`]), in a block this project knows, read right
 //!   before ([`AaKeyboard::write_options`]).
+//! * What magnetic switches are set to (`17`) is only read, where the model
+//!   has such switches: for the backup, and around the first save of each
+//!   table to see that it is still the same ([`MagneticWatch`]). A keyboard
+//!   that doesn't give it gets one short try per channel, and loses nothing.
 //! * The effect does not read back as written: a read reports modes 0, 20,
 //!   21 and 128 all as 0, and any colour an effect write set as `FF FF FF`
 //!   with colour mode 1. The driver knows the mode and the colour only when
@@ -77,7 +81,7 @@ pub use snapshot::{
 
 use kb_protocol::aa::guard::{self, Blocked, Channel};
 use kb_protocol::aa::{
-    clock, cmd, effect, frame, info, keymap, macros, notify, options, perkey, realtime, screen, CodecError,
+    clock, cmd, effect, frame, info, keymap, macros, magnetic, notify, options, perkey, realtime, screen, CodecError,
 };
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
 use kb_protocol::sonix::macros::MacroStep;
@@ -93,6 +97,12 @@ pub const ATTEMPTS: usize = 3;
 
 /// The default wait for a reply.
 const DEFAULT_TIMEOUT_MS: u32 = 500;
+
+/// How long the keyboard has for each packet of its magnetic settings, asked
+/// for once: an AK980 MAX took 4 ms (another project's measurement)...
+const MAGNETIC_PACKET_MS: u32 = 300;
+/// ... and for all of them. What is not there by then is done without.
+const MAGNETIC_TABLE: Duration = Duration::from_secs(1);
 
 /// How long to wait for a reply (AJAZZ's WebHID driver: 500 ms, longer for
 /// the big writes, 50 ms per real-time chunk).
@@ -298,6 +308,48 @@ impl Watch {
     }
 }
 
+/// Whether the keyboard gives its magnetic settings (`17`), since the channel
+/// was opened.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MagneticState {
+    /// No full read got that far, or the model has no magnetic switches.
+    #[default]
+    NotAsked,
+    Given,
+    /// No answer, or not a whole one in time.
+    Silent,
+    /// One value all through, `00` or `FF`: what a firmware that doesn't know
+    /// the command makes of it (it sends the request back), or nothing.
+    Blank,
+    /// The keyboard stopped answering, or went, when it was asked: now, or on
+    /// an earlier connection ([`AaKeyboard::leave_magnetic_out`]).
+    LeftOut,
+}
+
+/// The magnetic settings since the channel was opened, and around the first
+/// save of each table of keys and macros. Keymotion never writes them, so
+/// they should never change with one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MagneticWatch {
+    pub state: MagneticState,
+    /// Saves they were read before and after: what was saved.
+    pub compared: Vec<&'static str>,
+    /// Those after which they were not the same, with the slots of the keymap
+    /// they changed in.
+    pub changed: Vec<(&'static str, Vec<u8>)>,
+}
+
+/// How long an answer is waited for.
+#[derive(Debug, Clone, Copy)]
+struct Patience {
+    /// Tries per packet...
+    attempts: usize,
+    /// ... each this long...
+    timeout_ms: u32,
+    /// ... and none after this.
+    until: Option<Instant>,
+}
+
 /// The reply a request waits for.
 struct Expect<'a> {
     cmd: u8,
@@ -305,6 +357,8 @@ struct Expect<'a> {
     addr: u16,
     /// What a write's echo must repeat.
     echo: Option<&'a [u8]>,
+    /// How often the request goes out while it stays away.
+    attempts: usize,
 }
 
 fn is_reply(report: &[u8], expect: &Expect<'_>) -> bool {
@@ -313,7 +367,7 @@ fn is_reply(report: &[u8], expect: &Expect<'_>) -> bool {
 
 /// The one way an FF68 request reaches the keyboard: guard it, write it,
 /// wait for its reply (matched by command and address; anything else is
-/// skipped and counted), up to [`ATTEMPTS`] times. A failed write is
+/// skipped and counted), up to [`Expect::attempts`] times. A failed write is
 /// returned at once: the channel must be reopened. A write whose echo stays
 /// away after the keyboard reported a reset is not sent again: what it
 /// would be written over is not what was read.
@@ -326,7 +380,7 @@ fn exchange<P: OutputPort>(
 ) -> Result<Vec<u8>> {
     guard::guard(Channel::Command, wire)?;
     let resets = watch.resets;
-    for attempt in 0..ATTEMPTS {
+    for attempt in 0..expect.attempts {
         if expect.echo.is_some() && watch.resets != resets {
             return Err(AaError::NotSane(vec![RESET_REASON.into()]));
         }
@@ -369,7 +423,7 @@ pub fn read_identity<P: OutputPort>(port: &mut P) -> Result<DeviceInfo> {
     let chunk =
         frame::chunks(info::LEN, 0, true).into_iter().next().ok_or(AaError::Invalid(CodecError::Malformed("chunk")))?;
     let wire = frame::wire(&frame::request(cmd::DEVICE_INFO, &chunk, 0, &[]));
-    let expect = Expect { cmd: cmd::DEVICE_INFO, addr: chunk.addr, echo: None };
+    let expect = Expect { cmd: cmd::DEVICE_INFO, addr: chunk.addr, echo: None, attempts: ATTEMPTS };
     let reply = exchange(port, &wire, &expect, timeout_ms(cmd::DEVICE_INFO), &mut Watch::default())?;
     let data = reply
         .get(frame::HEADER_LEN..frame::HEADER_LEN + usize::from(chunk.len))
@@ -751,6 +805,7 @@ pub struct AaKeyboard<P: OutputPort> {
     by_owners_word: bool,
     /// What the keyboard said right after it took `written`.
     answered: Option<AaEffect>,
+    magnetic: MagneticWatch,
 }
 
 impl<P: OutputPort> AaKeyboard<P> {
@@ -777,6 +832,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             odd_light: None,
             by_owners_word: false,
             answered: None,
+            magnetic: MagneticWatch::default(),
             upload_interrupted: None,
             upload_cooldown: UPLOAD_COOLDOWN,
             settle_until: Some(Instant::now() + SETTLE),
@@ -1059,13 +1115,30 @@ impl<P: OutputPort> AaKeyboard<P> {
 
     /// The chunks of a read that were answered, and how it ended.
     fn read_chunks(&mut self, c: u8, len: usize, base: u16, request: Option<&[u8]>) -> (Vec<u8>, Result<()>) {
+        let patience = Patience { attempts: ATTEMPTS, timeout_ms: self.timeout(c), until: None };
+        self.read_tries(c, len, base, request, patience)
+    }
+
+    /// [`Self::read_chunks`], waiting this long.
+    fn read_tries(
+        &mut self,
+        c: u8,
+        len: usize,
+        base: u16,
+        request: Option<&[u8]>,
+        patience: Patience,
+    ) -> (Vec<u8>, Result<()>) {
         let mut out = Vec::with_capacity(len);
-        let timeout = self.timeout(c);
         let result = (|| -> Result<()> {
             for ch in frame::chunks(len, base, true) {
                 let data = request.map_or(&[][..], |r| &r[ch.offset..]);
                 let wire = frame::wire(&frame::request(c, &ch, 0, data));
-                let expect = Expect { cmd: c, addr: ch.addr, echo: None };
+                let expect = Expect { cmd: c, addr: ch.addr, echo: None, attempts: patience.attempts };
+                let timeout = match patience.until.map(|t| t.saturating_duration_since(Instant::now())) {
+                    Some(left) if left.is_zero() => return Err(AaError::Timeout { cmd: c }),
+                    Some(left) => patience.timeout_ms.min(left.as_millis() as u32 + 1),
+                    None => patience.timeout_ms,
+                };
                 let r = exchange(&mut self.port, &wire, &expect, timeout, &mut self.watch)?;
                 let data = r
                     .get(frame::HEADER_LEN..frame::HEADER_LEN + usize::from(ch.len))
@@ -1118,7 +1191,7 @@ impl<P: OutputPort> AaKeyboard<P> {
                 return Err(AaError::NotSane(vec![RESET_REASON.into()]));
             }
             let part = &data[ch.offset..ch.offset + usize::from(ch.len)];
-            let expect = Expect { cmd: c, addr: ch.addr, echo: Some(part) };
+            let expect = Expect { cmd: c, addr: ch.addr, echo: Some(part), attempts: ATTEMPTS };
             exchange(&mut self.port, wire, &expect, timeout, &mut self.watch)?;
         }
         Ok(())
@@ -1255,6 +1328,7 @@ impl<P: OutputPort> AaKeyboard<P> {
         let per_key = self.read_section(cmd::PER_KEY, perkey::LEN, lacks_lights)?;
         let macro_table = self.read_section(cmd::MACROS, macros::TABLE_LEN, self.layout.may_lack(Section::Macros))?;
         let macro_blocks = self.read_macro_blocks(&macro_table, &i)?;
+        let magnetic = self.read_magnetic()?;
         let read = AaEffect::decode(&effect).ok().map(|e| self.remember(e));
         let snap = AaSnapshot {
             format: AaSnapshot::FORMAT,
@@ -1270,6 +1344,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             per_key: Hex(per_key),
             macro_table: Hex(macro_table),
             macro_blocks,
+            magnetic: Hex(magnetic),
         };
         if i.firmware_status != 0 {
             // Not a field of firmware 769 (§F.7): noted, never acted on
@@ -1324,6 +1399,102 @@ impl<P: OutputPort> AaKeyboard<P> {
             blocks.push(MacroBlock { slot: slot as u8, addr: p, bytes: Hex(bytes) });
         }
         Ok(blocks)
+    }
+
+    /// The settings of magnetic switches (`17`) for the backup, whole and as
+    /// they are; empty on a keyboard without such switches, and where the
+    /// keyboard doesn't give them ([`MagneticState`]). That is no fault and
+    /// closes nothing: it gets one short try per channel. Right after it the
+    /// device information is asked for: few of these keyboards were seen with
+    /// this command, and one that stops at it is an error, and is not asked
+    /// again ([`Self::leave_magnetic_out`]).
+    fn read_magnetic(&mut self) -> Result<Vec<u8>> {
+        let open = matches!(self.magnetic.state, MagneticState::NotAsked | MagneticState::Given);
+        if !self.layout.magnetic() || !open {
+            return Ok(Vec::new());
+        }
+        let asked = self.ask_magnetic();
+        let table = match asked.and_then(|t| self.read_block(cmd::DEVICE_INFO, info::LEN, 0, None).map(|_| t)) {
+            Ok(table) => table,
+            Err(e) => {
+                self.leave_magnetic_out();
+                tracing::warn!("the keyboard stopped when asked for its magnetic settings ({e})");
+                return Err(e);
+            }
+        };
+        if table.is_empty() {
+            return Ok(table);
+        }
+        if keymap::is_blank(&table) {
+            self.magnetic.state = MagneticState::Blank;
+            tracing::info!("the keyboard says nothing about its magnetic settings; done without");
+            return Ok(Vec::new());
+        }
+        self.magnetic.state = MagneticState::Given;
+        Ok(table)
+    }
+
+    /// Ask for the magnetic settings, once: as the keyboard gives them, or
+    /// empty without a whole answer in time ([`MagneticState::Silent`]). Only
+    /// a dead channel is an error.
+    fn ask_magnetic(&mut self) -> Result<Vec<u8>> {
+        self.ensure_idle()?;
+        let until = Some(Instant::now() + MAGNETIC_TABLE);
+        let patience = Patience { attempts: 1, timeout_ms: MAGNETIC_PACKET_MS, until };
+        match self.read_tries(cmd::MAGNETIC, magnetic::LEN, 0, None, patience) {
+            (out, Ok(())) => Ok(out),
+            (_, Err(e)) if e.needs_reopen() => Err(e),
+            (out, Err(e)) => {
+                self.magnetic.state = MagneticState::Silent;
+                tracing::info!(read = out.len(), "the keyboard doesn't give its magnetic settings ({e}); done without");
+                Ok(Vec::new())
+            }
+        }
+    }
+
+    /// Don't ask this keyboard for its magnetic settings: it stopped at that
+    /// once ([`MagneticState::LeftOut`]). Without this it would stop again at
+    /// every connection, and never open.
+    pub fn leave_magnetic_out(&mut self) {
+        self.magnetic.state = MagneticState::LeftOut;
+    }
+
+    /// The magnetic settings right before a save of `what`, the first on this
+    /// channel; empty when there is nothing to compare: a later save, or a
+    /// keyboard that doesn't give them.
+    fn magnetic_before(&mut self, what: &'static str) -> Result<Vec<u8>> {
+        if self.magnetic.state != MagneticState::Given || self.magnetic.compared.contains(&what) {
+            return Ok(Vec::new());
+        }
+        self.ask_magnetic()
+    }
+
+    /// Read the magnetic settings again after a save of `what` that went
+    /// through, and note whether they are still those read right `before` it
+    /// ([`Self::magnetic_before`]). Says so in the log and the report, and
+    /// nothing more: the save stands, also when the channel dies here (the
+    /// next command finds that out).
+    fn compare_magnetic(&mut self, what: &'static str, before: &[u8]) {
+        if before.is_empty() {
+            return;
+        }
+        // A table wiped by the save is one value all through: a change.
+        let after = self.ask_magnetic().unwrap_or_default();
+        if after.is_empty() {
+            return;
+        }
+        self.magnetic.compared.push(what);
+        let slots = magnetic::changed(before, &after);
+        if !slots.is_empty() {
+            tracing::warn!(what, ?slots, "the magnetic settings are not the same after a save");
+            self.magnetic.changed.push((what, slots));
+        }
+        self.patch_snapshot(|s| s.magnetic = Hex(after));
+    }
+
+    /// What became of the magnetic settings with the saves so far.
+    pub fn magnetic_watch(&self) -> &MagneticWatch {
+        &self.magnetic
     }
 
     /// The macros the keyboard holds, slot by slot (100 slots; empty = none).
@@ -1987,6 +2158,8 @@ impl<P: OutputPort> AaKeyboard<P> {
             return Ok(());
         }
         let (read, write) = layer_commands(layer);
+        let what = if layer == Layer::Base { "base layer" } else { "Fn layer" };
+        let magnetic = self.magnetic_before(what)?;
         let written = self.write_block(write, table);
         self.keys_written = Some(Instant::now());
         written?;
@@ -2000,6 +2173,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             return Err(self.readback_failed("keymap", table, &back));
         }
         note_rest("keymap", table, &back);
+        self.compare_magnetic(what, &magnetic);
         Ok(())
     }
 
@@ -2150,6 +2324,7 @@ impl<P: OutputPort> AaKeyboard<P> {
                 max: area as u32,
             }));
         }
+        let magnetic = self.magnetic_before("macros")?;
         self.write_block(cmd::SET_MACROS, &image)?;
         let back = self.read_back(cmd::MACROS, image.len(), "macros")?;
         if back != image {
@@ -2169,6 +2344,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             s.macro_table = Hex(back[..macros::TABLE_LEN].to_vec());
             s.macro_blocks = stored;
         });
+        self.compare_magnetic("macros", &magnetic);
         Ok(())
     }
 
@@ -2333,7 +2509,8 @@ impl<P: OutputPort> AaKeyboard<P> {
     }
 
     /// Write a backup back: both keymap layers, the per-key table, the
-    /// effect and the macros (not the options, not the screen).
+    /// effect and the macros (not the options, not the magnetic settings, not
+    /// the screen).
     ///
     /// Everything is planned before anything is sent: fresh reads of every
     /// section, every table built and guarded, the effect and the macros

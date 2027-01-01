@@ -29,7 +29,7 @@ use crate::driver::Error;
 use crate::dto::{AaReadBack, AaStatus, ChargeState, DeviceReport, LiveLightsOff, ReadOnlyReason, ReportedScreen};
 use kb_core::aa::{
     AaEffect, AaError, AaKeyboard, AaLayout, AaMacroEntry, AaSnapshot, Binding, DeviceInfo, EffectColor, EffectRead,
-    Options, OptionsChange, OptionsPick, OutputPort, RestoreReport, Section, Sixth, UsbIdentity,
+    MagneticState, Options, OptionsChange, OptionsPick, OutputPort, RestoreReport, Section, Sixth, UsbIdentity,
 };
 use kb_core::keymap::LayerMap;
 use kb_devices::Model;
@@ -329,6 +329,9 @@ impl AaDriver {
         let dir = target.data_dir.as_deref().map(backups::dir);
         let sixth = dir.as_deref().map(|dir| backups::sixth(dir, target.usb)).unwrap_or_default();
         kb.set_sixth(sixth);
+        if dir.as_deref().is_some_and(|dir| backups::stops_at_magnetic(dir, target.usb)) {
+            kb.leave_magnetic_out();
+        }
         kb.set_light_answers(dir.map(|dir| backups::light_answers(&dir, target.usb)).unwrap_or_default());
         Ok(Self {
             kb,
@@ -384,8 +387,12 @@ impl AaDriver {
     /// here.
     pub fn connect(&mut self, app_effect: Option<AaEffect>) {
         self.read_at = Some(Instant::now());
+        let left_out = self.kb.magnetic_watch().state == MagneticState::LeftOut;
         let result = self.kb.read_all();
         self.after_io();
+        if !left_out && self.kb.magnetic_watch().state == MagneticState::LeftOut {
+            self.note_stops_at_magnetic();
+        }
         match result {
             // Read again once the keyboard is past its reset; until then it
             // is as before the read, with nothing written.
@@ -637,6 +644,15 @@ impl AaDriver {
             }
             Err(e) => Err(e.to_string()),
         });
+    }
+
+    /// The keyboard stopped when it was asked for its magnetic settings: not
+    /// asked again by this version of the app, or it would never open.
+    fn note_stops_at_magnetic(&mut self) {
+        let Some(dir) = self.target.data_dir.as_deref().map(backups::dir) else { return };
+        if let Err(e) = backups::note_stops_at_magnetic(&dir, self.target.usb) {
+            tracing::warn!("not noted that the keyboard stops at its magnetic settings: {e}");
+        }
     }
 
     /// Keep what the last write told about the keyboard's sixth level.
@@ -1500,7 +1516,12 @@ impl AaDriver {
             out.push("simulated keyboard (a development build with KEYMOTION_SIM), not a real one".into());
         }
         match self.kb.snapshot() {
-            Some(s) => out.extend(report::section_lines(s)),
+            Some(s) => {
+                out.extend(report::section_lines(s));
+                if self.kb.layout().magnetic() {
+                    out.push(report::magnetic_line(s, self.kb.magnetic_watch()));
+                }
+            }
             None => match self.kb.info() {
                 Some(i) => out.push(format!("device information only: {i:?}")),
                 None => out.push("nothing read".into()),
@@ -1843,9 +1864,9 @@ pub mod backups {
 
     pub type KeyboardBackup = all::KeyboardBackup<AaSnapshot>;
 
-    /// What each model's keyboard did with a sixth level ([`Sixth`]), and
-    /// what it answers to a light its owner found right, by USB ids, beside
-    /// what was seen on it.
+    /// What each model's keyboard did with a sixth level ([`Sixth`]), what it
+    /// answers to a light its owner found right, and whether it stops at its
+    /// magnetic settings, by USB ids, beside what was seen on it.
     const LEVELS: &str = "aa-levels.json";
     const LEVELS_VERSION: u32 = 1;
 
@@ -1863,6 +1884,10 @@ pub mod backups {
         written: Option<[u8; effect::LEN]>,
         /// Answers to a light that its owner said is as wanted.
         answers: Vec<Answer>,
+        /// The version of the app with which it stopped when it was asked for
+        /// its magnetic settings.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        stops_at_magnetic: Option<String>,
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1915,6 +1940,22 @@ pub mod backups {
         let mut levels: Levels = crate::settings::load(dir, LEVELS, LEVELS_VERSION).unwrap_or_default();
         let kept = |d: &effect::Difference| Answer { part: part_name(d.part).into(), wrote: d.wrote, read: d.read };
         levels.keyboards.entry(all::seen_key(usb, "")).or_default().answers = answers.iter().map(kept).collect();
+        crate::settings::save(dir, LEVELS, LEVELS_VERSION, levels)
+    }
+
+    /// Whether the keyboard with these ids (model and firmware) stopped when
+    /// this version of the app asked for its magnetic settings. A cable pulled
+    /// at that very moment looks the same, so the next version tries again.
+    pub fn stops_at_magnetic(dir: &Path, usb: UsbIdentity) -> bool {
+        let levels: Levels = crate::settings::load(dir, LEVELS, LEVELS_VERSION).unwrap_or_default();
+        let noted = levels.keyboards.get(&all::seen_key(usb, "")).and_then(|e| e.stops_at_magnetic.as_deref());
+        noted == Some(env!("CARGO_PKG_VERSION"))
+    }
+
+    pub fn note_stops_at_magnetic(dir: &Path, usb: UsbIdentity) -> io::Result<()> {
+        let mut levels: Levels = crate::settings::load(dir, LEVELS, LEVELS_VERSION).unwrap_or_default();
+        let entry = levels.keyboards.entry(all::seen_key(usb, "")).or_default();
+        entry.stops_at_magnetic = Some(env!("CARGO_PKG_VERSION").into());
         crate::settings::save(dir, LEVELS, LEVELS_VERSION, levels)
     }
 

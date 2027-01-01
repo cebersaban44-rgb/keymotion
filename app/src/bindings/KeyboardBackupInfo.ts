@@ -29,6 +29,10 @@ colorKnown: boolean,
  */
 holdsFn: boolean, 
 /**
+ * What its magnetic switches were set to is in it. That doesn't go back.
+ */
+holdsMagnetic: boolean, 
+/**
  * The keyboard's own profile it is of, from 1, on one that shows only
  * the active one: it goes back only while that profile is on.
  */

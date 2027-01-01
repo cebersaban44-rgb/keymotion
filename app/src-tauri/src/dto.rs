@@ -1122,6 +1122,8 @@ pub struct KeyboardBackupInfo {
     /// The Fn layer is in it (the keyboard reported it then) and goes back
     /// with it.
     pub holds_fn: bool,
+    /// What its magnetic switches were set to is in it. That doesn't go back.
+    pub holds_magnetic: bool,
     /// The keyboard's own profile it is of, from 1, on one that shows only
     /// the active one: it goes back only while that profile is on.
     pub profile: Option<u8>,
