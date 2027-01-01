@@ -54,6 +54,10 @@ test("a keyboard that takes nothing is the user's to cure, not a problem to repo
   assert.equal(reportText(raw), null);
   // A restore that broke off still says so first.
   assert.equal(errorRule(`the restore stopped while writing the macros (already written: base layer): ${raw}`).key, "err.aa.restoreStopped");
+  // So does a screen upload on a "04 xx" keyboard: close SignalRGB, OpenRGB.
+  assert.equal(errorRule(`screen upload stopped at page 3 of 16: ${raw}`).key, "err.uploadStopped");
+  // It answered when it was asked again (device.rs): no cable to pull.
+  assert.equal(errorRule("no answer to a write for 1000 ms").key, "err.noAnswer");
 });
 
 test("an expected error (a held key, a busy or paused keyboard, a cancel) offers nothing to report", () => {

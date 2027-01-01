@@ -72,9 +72,6 @@ const RULES: Rule[] = [
   [/could not be backed up first, so nothing was restored/i, "err.aa.restoreNoBackup"],
   [/backup is not of the keyboard on the usb cable|backup is from another keyboard/i, "err.aa.otherKeyboard"],
   [/not a keyboard backup|backup not read|backup format \d+ is not known|backup damaged:/i, "err.aa.badBackup"],
-  // The keyboard is there and takes nothing (kb-transport `WriteStalled`),
-  // in every family.
-  [/the keyboard took no report for \d+ ms/i, "err.stalled"],
   [/does not look as expected, so nothing is written/i, "err.aa.notSane"],
   [/no backup of the keyboard could be saved/i, "err.aa.noBackup"],
   [/does not report its effect colou?r/i, "err.aa.color"],
@@ -143,6 +140,10 @@ const RULES: Rule[] = [
   [/nothing to put in the profile/i, "err.profile.nothing"],
   [/blocked by (the )?safety guard/i, "err.guard"],
   [/screen upload stopped/i, "err.uploadStopped"],
+  // The keyboard is there and takes nothing (kb-transport `WriteStalled`),
+  // in every family. After the restore and the upload that broke off on it:
+  // theirs say more.
+  [/the keyboard took no report for \d+ ms/i, "err.stalled"],
   [/live mode is off/i, "err.liveOff"],
   [/fn key cannot be reassigned/i, "err.fn"],
   [/unsupported keyboard firmware/i, "err.firmware"],
@@ -154,7 +155,7 @@ const RULES: Rule[] = [
   // "AA": "the effect read back differs from what was written".
   [/echoed different data|checksum|read back differs from what was written/i, "err.verify"],
   // "AA": "no answer to command 0x13", "only 32 of 64 bytes were written".
-  [/refused|no valid echo|stayed busy|timed? ?out|status 0x|no answer to command|bytes were written/i, "err.noAnswer"],
+  [/refused|no valid echo|stayed busy|timed? ?out|status 0x|no answer to (command|a write)|bytes were written/i, "err.noAnswer"],
   // A file or folder (Rust's "… (os error 5)"), not the keyboard: a settings
   // file Windows wouldn't let Keymotion write isn't "can't reach the keyboard".
   [/\(os error \d+\)/i, "err.save"],

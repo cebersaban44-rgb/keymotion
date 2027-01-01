@@ -546,6 +546,9 @@ pub enum Request {
     /// The user's "Try again" on a keyboard that takes nothing
     /// ([`ChannelFailed`]): ask it at once. Only asks.
     AskAgain(Reply<()>),
+    /// The window came on screen: a keyboard that takes nothing
+    /// ([`ChannelFailed`]) is asked without waiting for its time.
+    LookedAt,
     /// Describe an unsupported keyboard for a support request: its ids,
     /// names, collections and their report descriptors. Read-only: the
     /// descriptors come from Windows, nothing is sent to the keyboard.
@@ -708,6 +711,7 @@ impl Request {
             | Self::ApplyMacros { .. }
             | Self::RereadKeyboard(_)
             | Self::AskAgain(_)
+            | Self::LookedAt
             | Self::DescribeUnsupported { .. }
             | Self::UploadScreen { .. }
             | Self::RestoreKeyboard { .. }
@@ -1531,7 +1535,11 @@ const AA_REOPEN_BACKOFF: Duration = Duration::from_secs(30);
 /// by how often it did so already, the last for good: what helps is its
 /// cable out and in, and that is seen at once. Every try holds the actor for
 /// the second a write waits.
-const STALLED_BACKOFF: [Duration; 3] = [AA_REOPEN_BACKOFF, Duration::from_secs(2 * 60), Duration::from_secs(10 * 60)];
+const STALLED_BACKOFF: [Duration; 2] = [AA_REOPEN_BACKOFF, Duration::from_secs(2 * 60)];
+
+/// Nobody looked for keyboards for so long ([`ENUMERATE_EVERY`]): the
+/// computer slept, and a keyboard that took nothing may answer now.
+const SLEPT_MS: u64 = 10_000;
 
 /// Between the first try to open a keyboard that takes nothing and the
 /// second, on a new handle.
@@ -1885,6 +1893,8 @@ struct Actor {
     /// The agents' layer shows even while quiet ("hide while playing" off).
     agent_in_quiet: bool,
     next_enumerate: Instant,
+    /// When that was last done, by the clock on the wall ([`SLEPT_MS`]).
+    enumerated_ms: u64,
     next_live: Instant,
     /// When the last live frame went out.
     last_live: Option<Instant>,
@@ -2026,6 +2036,7 @@ impl Actor {
             game_tried: false,
             agent_in_quiet: false,
             next_enumerate: now,
+            enumerated_ms: 0,
             next_live: now,
             last_live: None,
             next_mirror: now,
@@ -2327,6 +2338,7 @@ impl Actor {
             Request::RereadKeyboard(reply) => {
                 let _ = reply.send(self.reread_aa_contents());
             }
+            Request::LookedAt => self.ask_soon(),
             Request::AskAgain(reply) => {
                 let asked = self.ask_again();
                 // What the answer was goes on the pages with it.
@@ -2490,6 +2502,12 @@ impl Actor {
         match result {
             Ok(()) => {}
             Err(e) => {
+                if self.is_stalled() {
+                    // Put off for as long as it takes nothing: no attempt.
+                    let due = self.stalled_until().unwrap_or_else(|| Instant::now() + CLOCK_RETRY);
+                    self.clock_due = Some((due, attempts));
+                    return;
+                }
                 tracing::warn!(attempts_left = attempts - 1, "automatic clock sync failed: {e}");
                 if attempts > 1 && (self.command_path.is_some() || self.receiver_clock()) {
                     self.clock_due = Some((Instant::now() + CLOCK_RETRY, attempts - 1));
@@ -3355,11 +3373,16 @@ impl Actor {
                     tracing::warn!("command failed: {e}");
                 }
                 self.went_out |= self.write_step.is_some() && sent;
+                let text = e.to_string();
                 if e.is_transport() {
+                    let first = e.is_stalled() && !self.is_stalled();
                     self.command = None;
                     self.note_channel_failed(path, backs_off, e.is_stalled());
+                    if first && self.answers_on_a_new_handle() {
+                        return Err(kb_transport::only_once(&text));
+                    }
                 }
-                Err(e.to_string())
+                Err(text)
             }
         }
     }
@@ -3390,6 +3413,19 @@ impl Actor {
         self.channel_failed = Some(ChannelFailed { path, until: Instant::now() + wait, stalls: before + 1 });
     }
 
+    /// One write stalled on a channel that had worked: whether the keyboard
+    /// answers on a new one. Asked before anybody is told that it doesn't;
+    /// what stalled is not sent again. No, where it can't be asked.
+    fn answers_on_a_new_handle(&mut self) -> bool {
+        if !self.may_be_asked() {
+            return false;
+        }
+        tracing::info!("the keyboard took nothing; asked once more");
+        std::thread::sleep(OPEN_ONCE_MORE);
+        // It is noted down as stalled by now, so this asks only once.
+        self.ask_again().is_ok()
+    }
+
     /// The keyboard on the cable answered.
     fn channel_answers(&mut self) {
         if self.channel_failed.take().is_some_and(|f| f.stalls > 0) {
@@ -3416,6 +3452,15 @@ impl Actor {
         let Some(facts) = self.facts() else { return false };
         facts.reports_itself
             && (facts.results_carry || (self.may_be_written() && !self.guide_holds() && !self.all_locked()))
+    }
+
+    /// A keyboard that takes nothing is asked with the next look at what is
+    /// plugged in, which is now.
+    fn ask_soon(&mut self) {
+        if let Some(f) = self.channel_failed.as_mut().filter(|f| f.stalls > 0) {
+            f.until = Instant::now();
+            self.next_enumerate = f.until;
+        }
     }
 
     /// Ask a keyboard that takes nothing now and then, so that the pages
@@ -3723,6 +3768,10 @@ impl Actor {
     }
 
     fn enumerate(&mut self) {
+        let last = std::mem::replace(&mut self.enumerated_ms, now_ms());
+        if last != 0 && self.enumerated_ms.saturating_sub(last) > SLEPT_MS {
+            self.ask_soon();
+        }
         // BLE enumeration is slow; skip it while streaming so frames stay smooth.
         let busy = self.streaming() || self.mirror.is_some();
         // The simulator stands for every device: no radio is scanned.
@@ -8222,7 +8271,7 @@ mod tests {
             a.handle(Request::SetLayer(LightLayer::Gauges, Some(frame(&[(1, 9)], 1.0))));
             a.handle(Request::SetMirror(Some(MirrorExpect::default())));
             let mut tried = opens(&a);
-            for wait in [30, 120, 600, 600] {
+            for wait in [30, 120, 120] {
                 let now = left(&a);
                 assert!(now <= Duration::from_secs(wait) && now > Duration::from_secs(wait - 5), "{wait}: {now:?}");
                 // Neither frames, the mirror, the clock nor a look at what is
@@ -8240,7 +8289,7 @@ mod tests {
                 assert!(save(&mut a).unwrap_err().contains("took no report"));
                 tried += 1;
                 assert_eq!(opens(&a), tried, "{wait}: the save");
-                assert!(left(&a) <= now && a.channel_failed.as_ref().unwrap().stalls <= 4);
+                assert!(left(&a) <= now && a.channel_failed.as_ref().unwrap().stalls <= 3);
                 wait_over(&mut a);
                 a.enumerate();
                 tried += 1;
@@ -8262,6 +8311,54 @@ mod tests {
             wait_over(&mut a);
             a.enumerate();
             assert!(!info(&a).stalled);
+        }
+
+        /// It is asked at once when the window comes on screen and when the
+        /// computer was asleep.
+        #[test]
+        fn a_keyboard_that_takes_nothing_is_asked_when_someone_is_back() {
+            let dir = TempDir::new("actor-stalled-back");
+            let (mut a, sim) = actor(&dir.0, "stalled");
+            let tried = opens(&a);
+            a.enumerate();
+            assert_eq!(opens(&a), tried);
+            a.handle(Request::LookedAt);
+            a.enumerate();
+            assert_eq!(opens(&a), tried + 1, "the window");
+            a.enumerate();
+            assert_eq!(opens(&a), tried + 1);
+            a.enumerated_ms -= 60_000;
+            sim.state().faults.stalls = 0;
+            a.enumerate();
+            assert_eq!(opens(&a), tried + 2, "the computer slept");
+            assert!(!info(&a).stalled);
+            // One that answers is not asked for it.
+            let asked = sim.state().packets.len();
+            a.handle(Request::LookedAt);
+            a.enumerated_ms -= 60_000;
+            a.enumerate();
+            assert_eq!((opens(&a), sim.state().packets.len()), (tried + 2, asked));
+        }
+
+        /// However long it takes nothing, the clock sync is only put off.
+        #[test]
+        fn the_clock_waits_for_a_keyboard_that_takes_nothing() {
+            let dir = TempDir::new("actor-stalled-clock");
+            let (mut a, sim) = actor(&dir.0, "stalled");
+            a.handle(Request::ConfirmFirmware("3.01".into()));
+            a.clock_due = Some((Instant::now(), CLOCK_ATTEMPTS));
+            for _ in 0..5 {
+                wait_over(&mut a);
+                a.run_clock_due(Instant::now() + Duration::from_secs(600));
+                let (due, attempts) = a.clock_due.expect("put off");
+                assert_eq!(attempts, CLOCK_ATTEMPTS);
+                assert!(due > Instant::now(), "not at once again");
+            }
+            assert!(sim.state().sent(cmd::CLOCK).is_empty());
+            sim.state().faults.stalls = 0;
+            wait_over(&mut a);
+            a.enumerate();
+            assert!(!a.is_stalled() && a.clock_due.is_some());
         }
 
         /// Where opening sends nothing, opening is no answer: the pages
@@ -8299,12 +8396,22 @@ mod tests {
             assert_eq!(opens(&a), 2);
             assert!(!info(&a).stalled && info(&a).aa_status.is_some(), "nobody noticed");
             a.handle(Request::ConfirmFirmware("3.01".into()));
-            let asked = sim.state().packets.len();
+            // One write of a save: the keyboard is asked on a new handle, and
+            // answers. The save failed, and nobody is told to pull a cable.
             sim.state().faults.stalls = 1;
             let e = save(&mut a).unwrap_err();
-            assert!(e.contains("took no report"), "{e}");
-            assert_eq!((opens(&a), sim.state().packets.len()), (2, asked), "nothing went after it");
-            assert!(sim.state().sent(cmd::SET_EFFECT).is_empty());
+            assert!(e.contains("no answer to a write") && !kb_transport::stalled(&e), "{e}");
+            assert_eq!(opens(&a), 3);
+            assert!(sim.state().sent(cmd::SET_EFFECT).is_empty(), "not sent again");
+            a.enumerate();
+            assert!(!info(&a).stalled && info(&a).aa_status.is_some());
+            save(&mut a).unwrap();
+            // It doesn't answer there either: now it is said.
+            let sent = sim.state().sent(cmd::SET_EFFECT).len();
+            sim.state().faults.stalls = 2;
+            let e = save(&mut a).unwrap_err();
+            assert!(kb_transport::stalled(&e), "{e}");
+            assert_eq!((opens(&a), sim.state().sent(cmd::SET_EFFECT).len()), (4, sent));
             a.enumerate();
             assert!(info(&a).stalled);
             save(&mut a).unwrap();

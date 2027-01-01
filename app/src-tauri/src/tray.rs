@@ -407,7 +407,7 @@ pub fn show_main(app: &AppHandle) {
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
-    let _ = app.emit(EVENT_WINDOW_SHOWN, true);
+    window_shows(app);
     crate::usage::record(|t| t.note_run(RunNote::Window));
 }
 
@@ -423,7 +423,20 @@ pub fn follow_minimized(window: &tauri::Window) {
         return;
     }
     tracing::debug!(minimized, "window minimized or restored");
-    let _ = app.emit(EVENT_WINDOW_SHOWN, !minimized);
+    if minimized {
+        let _ = app.emit(EVENT_WINDOW_SHOWN, false);
+    } else {
+        window_shows(app);
+    }
+}
+
+/// The window is on screen again. Someone looks: a keyboard that took
+/// nothing so far is asked now ([`crate::device::Request::LookedAt`]).
+fn window_shows(app: &AppHandle) {
+    let _ = app.emit(EVENT_WINDOW_SHOWN, true);
+    if let Some(device) = app.try_state::<Arc<DeviceHandle>>() {
+        let _ = device.send(crate::device::Request::LookedAt);
+    }
 }
 
 /// The window's close button (or Alt+F4): hide the window instead, when the

@@ -47,5 +47,14 @@ pub type Result<T> = std::result::Result<T, TransportError>;
 /// family's error carries it in words of its own, and the app keeps what
 /// failed as text; this way every family's is known, a new one's too.
 pub fn stalled(text: &str) -> bool {
-    text.contains("the keyboard took no report for")
+    text.contains(STALLED)
 }
+
+/// An error's text in which [`TransportError::WriteStalled`] is only "no
+/// answer": the keyboard answered when it was asked again.
+pub fn only_once(text: &str) -> String {
+    text.replace(STALLED, "no answer to a write for")
+}
+
+/// How [`TransportError::WriteStalled`] begins.
+const STALLED: &str = "the keyboard took no report for";

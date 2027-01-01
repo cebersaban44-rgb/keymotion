@@ -1064,6 +1064,7 @@ export async function getDiagnostics(language: string, context?: string): Promis
       `Created: ${new Date().toISOString().replace(/\.\d{3}Z$/, "Z")}`,
       `App version: ${__APP_VERSION__}`,
       "Windows: Windows 11 Home 25H2 (build 26200.7171)",
+      "Processor: x64",
       "WebView2: 142.0.3595.80",
       `UI language: ${language}${what}`,
       "",
@@ -1342,7 +1343,7 @@ export async function unsupportedReport(id: string): Promise<string> {
       // As the backend notes it (diagnostics.rs `keyboard_details`).
       const [vid, pid] = id.split(":");
       const note = receiver.receiver ? " (looks like a 2.4 GHz receiver)" : "";
-      return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\nWindows: Windows 11 Home 25H2 (build 26200.7171)\n\nKeyboard: ${receiver.name}${note}\nMaker: SONiX\nUSB ids: VID ${vid}, PID ${pid}, release 0x0100\nConnection: USB\n\nCollections (2):\n  1. usage page 0x0001, usage 0x0006 (keyboard), interface 0\n     descriptor, 4 bytes:\n     05 01 09 06\n  2. usage page 0x000C, usage 0x0001, interface 1\n     descriptor, 4 bytes:\n     05 0C 09 01\n`;
+      return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\nWindows: Windows 11 Home 25H2 (build 26200.7171)\nProcessor: x64\n\nKeyboard: ${receiver.name}${note}\nMaker: SONiX\nUSB ids: VID ${vid}, PID ${pid}, release 0x0100\nConnection: USB\n\nCollections (2):\n  1. usage page 0x0001, usage 0x0006 (keyboard), interface 0\n     descriptor, 4 bytes:\n     05 01 09 06\n  2. usage page 0x000C, usage 0x0001, interface 1\n     descriptor, 4 bytes:\n     05 0C 09 01\n`;
     }
     return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\n\nKeyboard: SONiX AK820 PRO\nUSB ids: ${id}\n\nCollections (1):\n  1. usage page 0x0001, usage 0x0006 (keyboard)\n     descriptor, 4 bytes:\n     05 01 09 06\n`;
   }
