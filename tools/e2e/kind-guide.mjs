@@ -177,7 +177,9 @@ async function toTheEnd(h, kind, k, g, results = {}, before = async () => {}) {
     for (let i = 0; i < buttons.length; i++) {
       if (step === "macros" && i === 1) {
         // The macro types into the box; it goes again by itself.
-        await h.page(`const el = document.querySelector("[data-kind-box]"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "keymotion"); el.dispatchEvent(new Event("input", { bubbles: true })); return true;`);
+        // On a Russian layout: the same keys, other letters.
+        await h.page(`const el = document.querySelector("[data-kind-box]"); const letters = "лунмщешщт";
+          [..."KEYMOTION"].forEach((c, i) => el.dispatchEvent(new KeyboardEvent("keydown", { code: "Key" + c, key: letters[i], bubbles: true }))); return true;`);
         await g.see('[data-kind-ok="macro"]', "the macro's text seen, and the macro gone");
         continue;
       }

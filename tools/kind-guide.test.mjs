@@ -23,6 +23,7 @@ import {
   kindState,
   kindText,
   keysInManual,
+  macroKeys,
   mannerOf,
   opensAt,
   paintedBefore,
@@ -210,6 +211,15 @@ test("a light noted before is asked about once the app was started again", () =>
   for (const at of ["effect", "cable", "live", "perKey", "keymap"]) assert.deepEqual([asksForLight(p, at, false), asksForLight(p, at, true)], [true, false], at);
   for (const at of ["read", "ask", "light", "done"]) assert.equal(asksForLight(p, at, false), false, at);
   assert.equal(asksForLight({ ...freshKind(KINDS.reads), accepted: true }, "keymap", false), false, "it says so itself");
+});
+
+test("the macro is known by its keys, whatever letters they type", () => {
+  const type = (codes) => codes.reduce((s, c) => ({ ...macroKeys(s.keys, c), ever: s.ever || macroKeys(s.keys, c).all }), { keys: [], ever: false }).ever;
+  const word = [..."KEYMOTION"].map((c) => `Key${c}`);
+  assert.equal(type(word), true);
+  assert.equal(type(["PageDown", "KeyK", ...word, "Enter"]), true);
+  assert.equal(type(word.slice(1)), false);
+  assert.equal(type([...word.slice(0, 4), "KeyX", ...word.slice(4)]), false);
 });
 
 test("what still has to go back is said, as the keyboard takes it", () => {

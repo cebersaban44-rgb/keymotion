@@ -387,6 +387,17 @@ export function opensAt(p: KindProgress, way?: string): KindScreen {
  *  What was noted then may not be the light any more. */
 export const asksForLight = (p: KindProgress, at: KindScreen, told: boolean) => !told && at !== "done" && p.steps.includes("light") && screensOf(p).indexOf(at) > screensOf(p).indexOf("light");
 
+/** The keys of the guide's macro, "keymotion" (guide.rs). A macro sends keys
+ *  and not letters: on a Russian layout they type something else. */
+const MACRO_KEYS = [..."KEYMOTION"].map((c) => `Key${c}`);
+
+/** `code` came after `before` (the keys so far): the keys to remember, and
+ *  whether the macro's are all there, one after the other. */
+export function macroKeys(before: readonly string[], code: string): { keys: string[]; all: boolean } {
+  const keys = [...before, code].slice(-MACRO_KEYS.length);
+  return { keys, all: keys.join() === MACRO_KEYS.join() };
+}
+
 /** The keyboards whose manual names the keys that change the light (Fn + \)
  *  and bring the factory settings back (Fn + Space): AJAZZ's for the AK820
  *  MAX. By `TrialInfo.key`. Of the others nobody here knows. */

@@ -51,6 +51,7 @@ import {
   allPressed,
   canGoOn,
   keysInManual,
+  macroKeys,
   countOf,
   isWay,
   kindState,
@@ -108,9 +109,6 @@ const STOP: Partial<Record<string, MessageKey>> = {
 const LACKS: Partial<Record<KindScreen, MessageKey>> = { perKey: "kg.paint.painted", keymap: "kg.notNow.key", macros: "kg.notNow.macro" };
 
 const CLOSED = { done: "kg.closed.done", cut: "kg.closed.cut", undone: "kg.closed.undone", later: "kg.closed.later", away: "kg.closed.away" } as const;
-
-/** What is typed by the macro of the guide (guide.rs). */
-const MACRO_TEXT = "keymotion";
 
 // ------------------------------------------------------ outside the guide
 
@@ -894,11 +892,12 @@ function KeyCame({ back, came, setCame }: { back: boolean; came: "new" | "old" |
   return <Hint data={came ? "key-old" : "key-press"}>{t(came ? "kg.key.old" : "kg.key.press")}</Hint>;
 }
 
-/** The macro on Page Down types into the box; once the whole word is there,
- *  the macro goes again. */
+/** The macro on Page Down types into the box; once all its keys have come, the
+ *  macro goes again. */
 function MacroCame({ back, came, setCame }: { back: boolean; came: "new" | "old" | null; setCame: (c: "new" | "old") => void }) {
   const t = useT();
   const [text, setText] = useState("");
+  const keys = useRef<string[]>([]);
   if (back) return <Ok data="macro">{t(came === "new" ? "kg.macro.done" : "kg.macro.done.unseen")}</Ok>;
   return (
     <div className="mt-2.5 flex flex-col gap-2 rounded-lg bg-signal/10 p-3 text-[13px]">
@@ -911,9 +910,12 @@ function MacroCame({ back, came, setCame }: { back: boolean; came: "new" | "old"
           placeholder={t("kg.macro.placeholder")}
           autoComplete="off"
           spellCheck={false}
-          onChange={(e) => {
-            setText(e.target.value);
-            if (came !== "new" && e.target.value.toLowerCase().includes(MACRO_TEXT)) {
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.repeat) return;
+            const now = macroKeys(keys.current, e.code);
+            keys.current = now.keys;
+            if (now.all && came !== "new") {
               setCame("new");
               void pressKind();
             }
@@ -921,6 +923,7 @@ function MacroCame({ back, came, setCame }: { back: boolean; came: "new" | "old"
           data-kind-box
         />
       </label>
+      <p className="text-[12.5px] text-ink-2">{t("kg.macro.layout")}</p>
     </div>
   );
 }
