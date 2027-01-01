@@ -447,7 +447,7 @@ function Editor({
       )}
 
       {steps.length === 0 ? (
-        <p className="text-[13px] text-ink-3">{t("mc.noSteps")}</p>
+        <p className="text-[13px] text-ink-3">{t(kb.limits.keyActions.mouseInMacros ? "mc.noSteps" : "mc.noSteps.keys")}</p>
       ) : (
         <ol className="flex max-h-[460px] flex-col gap-1 overflow-y-auto pr-1">
           {steps.map((s, i) => {
