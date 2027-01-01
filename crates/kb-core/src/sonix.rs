@@ -158,11 +158,20 @@ pub struct ScreenUploadReport {
 
 pub struct SonixFf13<P: FeaturePort> {
     port: P,
+    /// Data packets of flash writes sent so far ([`Self::pages_sent`]).
+    pages: u64,
 }
 
 impl<P: FeaturePort> SonixFf13<P> {
     pub fn new(port: P) -> Self {
-        Self { port }
+        Self { port, pages: 0 }
+    }
+
+    /// Data packets of saves that have gone to the keyboard so far. A save
+    /// that failed without one left the keyboard as it was: only its headers
+    /// went out.
+    pub fn pages_sent(&self) -> u64 {
+        self.pages
     }
 
     /// Read whatever the feature report currently holds without sending
@@ -325,7 +334,9 @@ impl<P: FeaturePort> SonixFf13<P> {
 
     fn data(&mut self, packet: &[u8; PAYLOAD]) -> Result<()> {
         sleep(CMD_DELAY);
-        self.write(packet, PacketKind::Data)
+        self.write(packet, PacketKind::Data)?;
+        self.pages += 1;
+        Ok(())
     }
 
     /// `04 F0`: apply. Sent without reading the echo, like the official driver.
@@ -801,6 +812,7 @@ mod tests {
         let mut d = SonixFf13::new(Fake { corrupt: true, ..Fake::default() });
         let err = d.apply_effect(&EffectSettings::factory()).unwrap_err();
         assert!(matches!(err, DriverError::Checksum { expected: 0x0212, got: 0x0213 }), "{err:?}");
+        assert_eq!(d.pages_sent(), 1);
         // APPLY must not follow a failed commit.
         assert!(d.into_inner().writes.iter().all(|r| r[2] != 0xF0));
     }
@@ -818,8 +830,10 @@ mod tests {
                 Ok(r)
             }
         }
-        let err = SonixFf13::new(Busy).apply_effect(&EffectSettings::factory()).unwrap_err();
+        let mut d = SonixFf13::new(Busy);
+        let err = d.apply_effect(&EffectSettings::factory()).unwrap_err();
         assert!(matches!(err, DriverError::Busy));
+        assert_eq!(d.pages_sent(), 0, "the effect itself never went");
     }
 
     #[test]

@@ -37,6 +37,17 @@ failed: Array<UnlockStep>,
  */
 trying: UnlockStep | null, 
 /**
+ * The step the guide shows, once something was saved on it (live
+ * lights: shown) since it was opened: "Worked" can be about it.
+ */
+done: UnlockStep | null, 
+/**
+ * The step the guide shows, when every save on it since it was opened
+ * went out and ended in an error. "Worked" can be about it too; the
+ * results say what it followed.
+ */
+errored: UnlockStep | null, 
+/**
  * The guide has tried its own settings, or is at it.
  */
 settings: SettingsTry | null, };
