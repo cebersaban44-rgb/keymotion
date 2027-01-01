@@ -18,8 +18,8 @@
 //! * SparkLink ([`Protocol::SparkLink`], `kb_core::spark`): its arm is
 //!   [`crate::spark::SparkDriver`], which reads the keyboard when the channel
 //!   opens, backs it up, saves one profile at a time and can put a backup
-//!   back. Nothing of it reaches a real keyboard while the family's
-//!   `Facts::writable` is false.
+//!   back. Nothing of it reaches a keyboard before its owner has the guide do
+//!   it.
 //! * Shinetek's two ([`Protocol::ShinetekFf02`], [`Protocol::ShinetekFf01`],
 //!   `kb_core::shinetek`): their arm is [`crate::shinetek::StDriver`], which
 //!   remembers what the keyboard doesn't tell, the light to go back to
@@ -622,6 +622,15 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// The guide's macro may still be on Page Down
+    /// ([`GuideAction::MacroGone`](crate::guide::GuideAction::MacroGone)).
+    pub fn macro_unseen(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
+            Self::St(d) => d.macro_unseen(),
+        }
+    }
+
     /// It says by itself when its light is changed on it, and wants to be
     /// heard ([`Self::hear`]) now and then.
     pub fn speaks(&self) -> bool {
@@ -1066,6 +1075,15 @@ pub fn left_behind(protocol: Protocol, data_dir: &std::path::Path, record_id: &s
     }
 }
 
+/// [`Driver::macro_unseen`], from the data folder.
+pub fn macro_unseen(protocol: Protocol, data_dir: &std::path::Path, record_id: &str, firmware: Option<u16>) -> bool {
+    use crate::shinetek;
+    match protocol {
+        Protocol::ShinetekFf02 => shinetek::macro_unseen(data_dir, &shinetek::notes_id(record_id, firmware)),
+        Protocol::ShinetekFf01 | Protocol::SparkLink | Protocol::SonixFf13 | Protocol::AjazzAa => false,
+    }
+}
+
 /// Shinetek's driver on the channel `open` opens. Nothing is sent yet.
 fn open_shinetek(
     target: &OpenTarget<'_>,
@@ -1248,6 +1266,10 @@ pub mod family {
                     mouse_in_macros: false,
                     high_f_keys: false,
                     media: Some(&crate::shinetek::MEDIA_KEYS),
+                    shortcuts: false,
+                    mouse: false,
+                    fn_layer: false,
+                    missing_keys: &crate::shinetek::NO_TARGETS,
                 },
                 // "Disabled" is only inferred (`02 00 00 00`), "while held"
                 // is not among the AA macro modes, and a double click is

@@ -1497,6 +1497,29 @@ fn a_keyboard_without_the_factory_fn_layer_is_open_but_for_that_layer() {
     assert_eq!((r.written.as_slice(), r.lacking.as_slice()), (&["base layer"][..], &[Section::FnLayer][..]));
 }
 
+/// Off is saved on an Epomaker HE80, which then says 25 (issue #374), and a
+/// backup of it goes back as off.
+#[test]
+fn off_is_off_on_a_keyboard_with_another_number_for_it() {
+    let dir = TempDir::new("he80-off");
+    let (sim, mut d) = he80(&dir);
+    let off = EffectSettings { mode: 0, color: [1, 2, 3], rainbow: false, brightness: 5, speed: 3, direction: 0 };
+    d.apply_effect(&off).unwrap();
+    assert!(d.status().read_back.effect.is_some() && d.status().read_only.is_none());
+    let report = d.diagnostics();
+    assert!(report.iter().any(|l| l.starts_with("light off: read as mode 25")), "{report:#?}");
+    // Connected again, with the app's record of it.
+    let app = AaEffect::from_settings(&off).unwrap();
+    d.connect(Some(app));
+    let now = d.effect_now().unwrap();
+    assert_eq!((now.effect.mode, now.mode_known), (0, true));
+    let backup = d.for_backup(d.kb.snapshot().unwrap(), Some(app));
+    d.apply_effect(&EffectSettings { mode: 2, ..off }).unwrap();
+    d.restore(&backup, None, None, None).unwrap();
+    assert_eq!(sim.state().effect_read()[0], 25);
+    assert_eq!(d.effect_now().unwrap().effect.mode, 0);
+}
+
 /// An owner's AK980 V2 PRO (firmware 0x0133) says 0 for its level on the
 /// cable, although it has a battery.
 #[test]
