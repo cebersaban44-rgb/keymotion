@@ -1084,6 +1084,10 @@ impl AaDriver {
                     continue;
                 }
                 let (now, f) = (aa_keymap::entry(table, k.aa), aa_keymap::entry(factory, k.aa));
+                // As 1.4.2 saw it, with no factory function to compare it with.
+                if let (true, SlotView::Action(a)) = (stands_in, slot_view(f, [0; 4], false)) {
+                    out.factory.insert(k.led, a);
+                }
                 match slot_view(now, f, stands_in) {
                     // Erased: the next save gives it its factory entry back,
                     // so the records see that.
@@ -1684,6 +1688,10 @@ pub struct LayerContents {
     /// the keyboard's own: they take another action, never their default
     /// back (a write asking for it keeps them as they are).
     pub pinned: Vec<u8>,
+    /// What the keys do from the factory, as far as the app's records can
+    /// hold it, on a keyboard that says nothing of it
+    /// ([`AaKeyboard::set_fn_before`]). 1.4.2 took these for set by the user.
+    pub factory: LayerMap,
 }
 
 /// One macro slot as the keyboard holds it.

@@ -310,6 +310,11 @@ pub struct StoredLayer {
     /// keyboard's own: their default never comes back ("AA" family).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned: Vec<u8>,
+    /// What the keys do from the factory, written as in `entries`, where an
+    /// old backup tells it and not the keyboard: 1.4.2 had them among the
+    /// `entries` ("AA" family).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub factory: BTreeMap<String, String>,
 }
 
 impl StoredLayer {
@@ -321,7 +326,7 @@ impl StoredLayer {
                 Some((led.to_string(), format!("{:02x}{:02x}{:02x}{:02x}", e[0], e[1], e[2], e[3])))
             })
             .collect();
-        Self { entries, written_ms: Some(written_ms), fixed: Vec::new(), builtin: Vec::new(), pinned: Vec::new() }
+        Self { entries, written_ms: Some(written_ms), ..Self::default() }
     }
 
     /// The stored actions; entries that do not decode are skipped.
@@ -628,9 +633,7 @@ mod tests {
                 ("x".into(), "02000400".into()),
             ]),
             written_ms: Some(1),
-            fixed: Vec::new(),
-            builtin: Vec::new(),
-            pinned: Vec::new(),
+            ..StoredLayer::default()
         };
         assert_eq!(layer.actions(), LayerMap::from([(33, KeyAction::key(0x04))]));
     }
