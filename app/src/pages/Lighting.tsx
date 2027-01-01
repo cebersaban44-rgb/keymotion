@@ -423,6 +423,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
         onSave={applyEffectDraft}
         onRevert={appliedEffect ? revertEffect : undefined}
         step={current && kb.moreEffects.includes(current.id) ? "moreEffects" : "effect"}
+        toSee
       />
     </>
   );
@@ -676,6 +677,7 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
         onSave={savePerKeyDraft}
         onRevert={savedPerKey ? revertPerKey : undefined}
         step="perKey"
+        toSee={!livePreview}
       />
     </>
   );

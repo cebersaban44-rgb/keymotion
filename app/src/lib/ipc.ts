@@ -1269,6 +1269,7 @@ export async function unchooseKeyboard(model: string): Promise<void> {
  *  nobody tried, that way of writing is open while it does. */
 export async function trialTry(key: string, step: UnlockStep | null): Promise<void> {
   if (import.meta.env.DEV && !inTauri) {
+    if (mockTrial.trying !== step) mockTrial.done = null;
     mockTrial.trying = step;
     if (step !== "settings") mockSettingsBack();
     mockEmitKeyboards();
@@ -1287,7 +1288,6 @@ export async function trialAnswer(key: string, step: UnlockStep, answer: StepAns
     } else {
       mockTrial.open.delete(step);
       if (answer.result === "failed") mockTrial.failed.add(step);
-      if (mockTrial.trying === step) mockTrial.trying = null;
     }
     if (step === "settings") mockSettingsBack();
     mockEmitKeyboards();
@@ -2155,6 +2155,7 @@ const mockKeyboardListeners = new Set<(k: KeyboardInfo[]) => void>();
 export function mockSaved(kind: keyof AaReadBack) {
   if (!import.meta.env.DEV || inTauri) return;
   mockReadBack[kind] = Date.now();
+  if (mockTrial.trying === kind || (kind === "effect" && mockTrial.trying === "moreEffects")) mockTrial.done = mockTrial.trying;
   const list = mockKeyboards();
   mockKeyboardListeners.forEach((cb) => cb(list));
 }
@@ -2183,6 +2184,8 @@ const mockTrial = {
   failed: new Set<UnlockStep>(),
   trying: null as UnlockStep | null,
   settings: null as TrialInfo["settings"],
+  /** The step shown, once something was saved on it. */
+  done: null as UnlockStep | null,
 };
 const ALL_STEPS: UnlockStep[] = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings", "moreEffects"];
 
@@ -2227,6 +2230,8 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
         proven: standing ? [] : ALL_STEPS.filter((s) => !own.includes(s)),
         failed: ALL_STEPS.filter((s) => mockTrial.failed.has(s) && (standing === "untested" || own.includes(s))),
         trying: standing === "untested" || own.some((s) => s === mockTrial.trying) ? mockTrial.trying : null,
+        done: mockTrial.done,
+        errored: null,
         settings: mockTrial.settings,
       }
     : undefined;
