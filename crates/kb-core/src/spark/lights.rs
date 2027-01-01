@@ -1,0 +1,423 @@
+//! Changing the lights: the effect and its colours.
+//!
+//! One save is: read what is there, and make sure that it could be put back;
+//! write only what differs, each packet once, colours before the effect as
+//! AJAZZ's page does; leave the keyboard alone for a moment; read it back.
+//! What doesn't read back is an error, and the caller has the old [`Light`]
+//! in its backup.
+//!
+//! **A save belongs to a backup** ([`Tie`]): the same keyboard, and the
+//! profile the backup is of. The profile is asked for right before each
+//! packet and again after it, as its owner can switch it on the keyboard at
+//! any moment and another program can too.
+//!
+//! [`Spark::proving`] goes around a save and compares every key's magnetic
+//! settings before and after: they sit in other commands, but whether the
+//! keyboard keeps them apart in its memory is not known from any file.
+
+use super::snapshot::{magnetic_changes, tells_magnetic, KeyRecord, SparkDevice};
+use super::{check, drain, frame, global, receive, Read, Reason, Result, Spark, SparkError, SparkSnapshot};
+use kb_protocol::spark::guard::{guard_write, Told};
+use kb_protocol::spark::light::{Effect, Palette};
+use kb_protocol::spark::{Write, CELLS};
+use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
+
+/// Looks at what the keyboard holds after a write, before it counts as not
+/// taken.
+const LOOKS: usize = 4;
+
+/// The effect of an area and the colours it chooses from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Light {
+    pub effect: Effect,
+    pub palette: Palette,
+}
+
+/// The profile a save belongs to: the one its backup is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Tie(u8);
+
+/// What a write was answered with. None of it is proof of what the keyboard
+/// holds now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Replied {
+    Yes,
+    No,
+    /// It said it doesn't know the command.
+    Refused,
+}
+
+/// Every key's magnetic settings from before a save.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Proof {
+    /// The profile they are of.
+    pub profile: u8,
+    pub own: Vec<KeyRecord>,
+}
+
+/// Leave the keyboard alone.
+fn rest(time: Duration) {
+    if !time.is_zero() {
+        std::thread::sleep(time);
+    }
+}
+
+impl Spark {
+    /// Tie what follows to `backup`: an error unless it makes sense,
+    /// [`Self::belongs`] here, and this keyboard may be written to.
+    fn tied(&mut self, backup: &SparkSnapshot) -> Result<Tie> {
+        self.open_for_writes()?;
+        let reasons = check(backup);
+        if !reasons.is_empty() {
+            return Err(SparkError::NotSane(reasons));
+        }
+        self.belongs(backup)?;
+        Ok(Tie(backup.profile))
+    }
+
+    /// An error unless `backup` is this keyboard's, with this firmware, and
+    /// of its active profile.
+    pub fn belongs(&mut self, backup: &SparkSnapshot) -> Result<()> {
+        if backup.device != SparkDevice::new(self.protocol(), self.info(), self.features()) {
+            return Err(SparkError::OtherKeyboard);
+        }
+        // A channel opened anew has not heard yet what the keyboard has, and
+        // the guard lets nothing go to what it didn't name.
+        self.ask(Read::Areas)?;
+        self.ask_known(Read::DoubleLamps)?;
+        let now = self.profile_now()?;
+        if now != backup.profile {
+            return Err(SparkError::OtherProfile { now, wanted: backup.profile });
+        }
+        Ok(())
+    }
+
+    fn profile_now(&mut self) -> Result<u8> {
+        Ok(global::profile(&self.ask(Read::Profile)?)?)
+    }
+
+    /// An error if the keyboard is on another profile than the save's.
+    fn stays(&mut self, tie: Tie) -> Result<()> {
+        if self.profile_now()? == tie.0 {
+            Ok(())
+        } else {
+            Err(SparkError::Changed)
+        }
+    }
+
+    /// An error if nothing may be written to this keyboard now.
+    fn open_for_writes(&self) -> Result<()> {
+        match &self.owed {
+            _ if self.locked => Err(SparkError::Locked),
+            Some(proof) => Err(SparkError::Unproven(Box::new(proof.clone()))),
+            None => Ok(()),
+        }
+    }
+
+    /// Read something that is all of `tie`'s profile.
+    fn steady<T>(&mut self, tie: Tie, read: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        self.stays(tie)?;
+        let switched = self.watch().profile_changes;
+        let told = read(self)?;
+        self.stays(tie)?;
+        // There and back, in between.
+        if self.watch().profile_changes == switched {
+            Ok(told)
+        } else {
+            Err(SparkError::Changed)
+        }
+    }
+
+    /// The one way a write goes out: guarded, once, and never to a keyboard
+    /// that is locked or owes a proof. The reply is waited for so that it
+    /// isn't taken for anything else later. `told`: see [`guard_write`].
+    ///
+    /// A profile switched in the very moment the packet is on its way is
+    /// noticed after it ([`SparkError::Changed`]): that one packet may have
+    /// landed in the other profile.
+    fn write_once(&mut self, write: &Write, told: &[Told], tie: Tie) -> Result<Replied> {
+        self.open_for_writes()?;
+        let wire = write.wire()?;
+        guard_write(self.known, &wire, told)?;
+        self.stays(tie)?;
+        let switched = self.watch().profile_changes;
+        drain(&mut *self.port, &mut self.line)?;
+        if self.watch().profile_changes != switched {
+            return Err(SparkError::Changed);
+        }
+        self.sent += 1;
+        let written = self.port.write(&wire)?;
+        if written != wire.len() {
+            return Err(SparkError::ShortWrite { written, expected: wire.len() });
+        }
+        let head = &wire[1..1 + write.head_len()];
+        let until = Instant::now() + self.port.wait();
+        let mut replied = Replied::No;
+        while let Some(r) = receive(&mut *self.port, until.saturating_duration_since(Instant::now()))? {
+            if frame::echoes(head, &r) {
+                replied = Replied::Yes;
+                break;
+            }
+            if frame::refuses(head, &r) {
+                replied = Replied::Refused;
+                break;
+            }
+            self.line.note(&r);
+            if Instant::now() >= until {
+                break;
+            }
+        }
+        tracing::debug!(head = ?head, ?replied, "written");
+        rest(self.port.settle());
+        self.stays(tie)?;
+        Ok(replied)
+    }
+
+    /// Write once, then look until the keyboard holds what was written, or
+    /// give up. It is read back whatever it replied: a refusal says nothing
+    /// about what it did.
+    fn put(
+        &mut self,
+        write: &Write,
+        told: &[Told],
+        tie: Tie,
+        what: &'static str,
+        holds: impl Fn(&mut Self) -> Result<bool>,
+    ) -> Result<Replied> {
+        let replied = self.write_once(write, told, tie)?;
+        for look in 0..LOOKS {
+            if look > 0 {
+                rest(self.port.settle());
+            }
+            if self.steady(tie, &holds)? {
+                return Ok(replied);
+            }
+            tracing::debug!(what, look, "not read back yet");
+        }
+        if replied == Replied::Refused {
+            return Err(SparkError::Unknown(write.bytes()?[..write.head_len()].to_vec()));
+        }
+        Err(SparkError::Readback(what))
+    }
+
+    /// The effect and colours of `area`, as they are now.
+    pub fn light(&mut self, area: u8) -> Result<Light> {
+        Ok(Light {
+            effect: Effect::as_read(&self.ask(Read::Effect { area })?)?,
+            palette: Palette::parse(&self.ask(Read::Palette { area })?)?,
+        })
+    }
+
+    fn put_effect(&mut self, area: u8, effect: Effect, told: &[Told], tie: Tie) -> Result<Replied> {
+        self.put(&Write::Effect { area, effect }, told, tie, "effect", |kb| Ok(kb.light(area)?.effect == effect))
+    }
+
+    /// Write the effect of `area` exactly as the keyboard reports it: nothing
+    /// to see and nothing to put back, so it is the first write a keyboard
+    /// nobody has written to gets. Returns whether it replied. **Writes the
+    /// keyboard's memory.**
+    pub fn rewrite_effect(&mut self, backup: &SparkSnapshot, area: u8) -> Result<bool> {
+        let tie = self.tied(backup)?;
+        let effect = self.steady(tie, |kb| kb.light(area))?.effect;
+        let write = Write::Effect { area, effect };
+        match self.put_effect(area, effect, &[Told::Effect(effect)], tie)? {
+            // It holds the same either way, so that proves nothing here.
+            Replied::Refused => Err(SparkError::Unknown(write.bytes()?[..write.head_len()].to_vec())),
+            replied => Ok(replied == Replied::Yes),
+        }
+    }
+
+    /// Make `area` show `light`, which somebody chose; `backup` is the one a
+    /// way back leads to. Returns whether anything had to be written.
+    /// **Writes the keyboard's memory.**
+    pub fn set_light(&mut self, backup: &SparkSnapshot, area: u8, light: &Light) -> Result<bool> {
+        let tie = self.tied(backup)?;
+        self.change_light(tie, area, light, false)
+    }
+
+    /// `back`: `light` is what the keyboard itself reported once. It goes
+    /// back whatever its values, and each part of it is tried, also after
+    /// another failed; the first error is the result.
+    fn change_light(&mut self, tie: Tie, area: u8, light: &Light, back: bool) -> Result<bool> {
+        let now = self.steady(tie, |kb| kb.light(area))?;
+        // The fourth byte of a colour is the keyboard's business, except in
+        // what it reported itself.
+        let colours = if back { now.palette != light.palette } else { !now.palette.same_colours(&light.palette) };
+        if !colours && now.effect == light.effect {
+            return Ok(false);
+        }
+        let palette = Write::Palette { area, palette: light.palette };
+        let effect = Write::Effect { area, effect: light.effect };
+        let reported = [Told::Effect(light.effect), Told::Palette(light.palette)];
+        let told = if back { &reported[..] } else { &[] };
+        // Before the first packet: both may go, and so may what is there now.
+        // What couldn't be put back is not written over.
+        let held = [Write::Palette { area, palette: now.palette }, Write::Effect { area, effect: now.effect }];
+        for w in &held {
+            guard_write(self.known, &w.wire()?, &[Told::Effect(now.effect), Told::Palette(now.palette)])?;
+        }
+        for w in [&palette, &effect] {
+            guard_write(self.known, &w.wire()?, told)?;
+        }
+        let mut first = Ok(());
+        if colours {
+            let put = self.put(&palette, told, tie, "colours", |kb| {
+                Ok(Palette::parse(&kb.ask(Read::Palette { area })?)?.same_colours(&light.palette))
+            });
+            keep(&mut first, put.map(drop), back)?;
+        }
+        // After its colours the effect goes too, as AJAZZ's page does it.
+        let put = self.put_effect(area, light.effect, told, tie);
+        keep(&mut first, put.map(drop), back)?;
+        first.map(|()| true)
+    }
+
+    /// Put the lights of a backup back, in every area. Painted keys are left
+    /// as they are. Returns the areas written; each one is tried, and the
+    /// first error is the result. **Writes the keyboard's memory.**
+    pub fn restore_lights(&mut self, backup: &SparkSnapshot) -> Result<Vec<u8>> {
+        let tie = self.tied(backup)?;
+        let (mut written, mut first) = (Vec::new(), Ok(()));
+        for a in &backup.areas {
+            let (Some(effect), Some(palette)) = (a.effect(), a.palette()) else { continue };
+            match self.change_light(tie, a.index, &Light { effect, palette }, true) {
+                Ok(true) => written.push(a.index),
+                Ok(false) => {}
+                Err(e) => keep(&mut first, Err(e), true)?,
+            }
+        }
+        first.map(|()| written)
+    }
+
+    /// Do `write`, a save tied to `backup`, and compare every key's magnetic
+    /// settings before and after, also when the write failed.
+    ///
+    /// * A key that differs, and still does when it is read once more, is
+    ///   [`SparkError::MagneticChanged`], whatever else went wrong. Nothing
+    ///   goes out of this [`Spark`] any more, and the caller keeps it closed
+    ///   for good.
+    /// * Unless another program wrote such a setting meanwhile: then nobody
+    ///   can tell who it was ([`SparkError::MagneticByOthers`]).
+    /// * If it couldn't be compared (the cable went, the profile was
+    ///   switched), that is [`SparkError::Unproven`]: nothing more is written
+    ///   until [`Self::prove`] has done it, on this connection or on the next
+    ///   ([`Self::owe`]).
+    ///
+    /// `keep` stores the proof before anything is written, for the case that
+    /// nobody is left to do it afterwards; an error there and nothing is
+    /// written. The caller forgets it on every result but
+    /// [`SparkError::Unproven`].
+    pub fn proving<T>(
+        &mut self,
+        backup: &SparkSnapshot,
+        keep: impl FnOnce(&Proof) -> Result<()>,
+        write: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let tie = self.tied(backup)?;
+        let others = self.watch().magnetic;
+        let proof = Proof { profile: tie.0, own: self.own_now(tie)? };
+        if !tells_magnetic(backup, &proof.own) {
+            return Err(SparkError::NotSane(vec![Reason::NoMagnetic]));
+        }
+        keep(&proof)?;
+        let sent = self.sent;
+        let result = write(self);
+        if self.sent == sent {
+            return result;
+        }
+        // A channel that broke can't be asked.
+        let broken = result.as_ref().is_err_and(SparkError::needs_reopen);
+        let compared = if broken { Err(SparkError::Changed) } else { self.compare(&proof, others) };
+        match compared {
+            Ok(()) => result,
+            Err(e @ (SparkError::MagneticChanged(_) | SparkError::MagneticByOthers(_))) => Err(e),
+            Err(e) => {
+                let save = result.err().map(|e| e.to_string());
+                tracing::warn!(?save, "the magnetic settings were not compared after a save: {e}");
+                self.owe(proof.clone());
+                Err(SparkError::Unproven(Box::new(proof)))
+            }
+        }
+    }
+
+    /// Write nothing more: [`SparkError::MagneticChanged`] came on an earlier
+    /// connection.
+    pub fn lock(&mut self) {
+        self.locked = true;
+    }
+
+    /// A save on an earlier connection was not compared: nothing is written
+    /// before [`Self::prove`].
+    pub fn owe(&mut self, proof: Proof) {
+        self.owed = Some(proof);
+    }
+
+    /// Compare what was left open ([`SparkError::Unproven`]). An error while
+    /// the keyboard is on another profile than the proof's. After one that
+    /// says what came of it ([`SparkError::MagneticByOthers`] or
+    /// [`SparkError::MagneticChanged`]) the proof has done its work.
+    pub fn prove(&mut self) -> Result<()> {
+        let Some(proof) = self.owed.clone() else { return Ok(()) };
+        let now = self.profile_now()?;
+        if now != proof.profile {
+            return Err(SparkError::OtherProfile { now, wanted: proof.profile });
+        }
+        let others = self.watch().magnetic;
+        let result = self.compare(&proof, others);
+        if matches!(result, Ok(()) | Err(SparkError::MagneticChanged(_) | SparkError::MagneticByOthers(_))) {
+            self.owed = None;
+        }
+        result
+    }
+
+    /// The magnetic settings of all cells, all of them of `tie`'s profile.
+    fn own_now(&mut self, tie: Tie) -> Result<Vec<KeyRecord>> {
+        let cells: Vec<u8> = (0..CELLS as u8).collect();
+        self.steady(tie, |kb| kb.read_own(&cells))
+    }
+
+    /// `others`: how often another program had written such a setting when
+    /// the proof was taken.
+    fn compare(&mut self, proof: &Proof, others: u32) -> Result<()> {
+        let tie = Tie(proof.profile);
+        let after = self.own_now(tie)?;
+        let differ = magnetic_changes(&proof.own, &after);
+        if differ.is_empty() {
+            return Ok(());
+        }
+        // Once more, in case it was the reading.
+        let again = self.steady(tie, |kb| kb.read_own(&differ))?;
+        let before: Vec<KeyRecord> = proof.own.iter().filter(|k| differ.contains(&k.cell)).cloned().collect();
+        let silent = before.iter().any(|b| !again.iter().any(|k| k.cell == b.cell && b.told_again(k)));
+        if silent {
+            // It told them before the save: no comparison, and no difference.
+            return Err(SparkError::NotSane(vec![Reason::NoMagnetic]));
+        }
+        let differ = magnetic_changes(&before, &again);
+        if differ.is_empty() {
+            return Ok(());
+        }
+        if self.watch().magnetic != others {
+            return Err(SparkError::MagneticByOthers(differ));
+        }
+        self.locked = true;
+        Err(SparkError::MagneticChanged(differ))
+    }
+}
+
+/// Note the first error of something done in parts. `all`: go on with the
+/// rest, unless nothing more can or may be done.
+fn keep(first: &mut Result<()>, now: Result<()>, all: bool) -> Result<()> {
+    match now {
+        Err(e) if !all || e.ends_a_save() => Err(e),
+        Err(e) => {
+            tracing::warn!("a part was not put back: {e}");
+            if first.is_ok() {
+                *first = Err(e);
+            }
+            Ok(())
+        }
+        Ok(()) => Ok(()),
+    }
+}

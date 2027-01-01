@@ -195,6 +195,11 @@ pub struct ModeSpec {
     /// Effects of the family its maker's driver doesn't show for it.
     #[serde(default)]
     pub no_effects: Vec<u8>,
+    /// Effects past the family's own that its maker's driver shows for it.
+    /// Offered once its owner, or owners of keyboards like it, saw them
+    /// light the keys (`proofs::Way::MoreEffects`).
+    #[serde(default)]
+    pub more_effects: Vec<u8>,
     pub verified: bool,
     /// Firmware versions (USB `bcdDevice`, e.g. `0x0106`) this project has
     /// tested writes on. Writing to the keyboard's memory on any other

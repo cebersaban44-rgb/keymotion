@@ -63,6 +63,7 @@ export function linesOf(list) {
         mine(b.one_color) && "one-color",
         mine(b.level_max) && `level-max-${mine(b.level_max)[2]}`,
         mine(b.no_effects) && `no-effects-${mine(b.no_effects)[2].join(",")}`,
+        mine(b.more_effects) && `more-effects-${mine(b.more_effects)[2].join(",")}`,
         b.knob && "knob",
         b.magnetic && "magnetic",
         b.choice && "choice",

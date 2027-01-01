@@ -2054,7 +2054,8 @@ impl Actor {
             }
             Request::ApplyEffect(mut settings, by, reply) => {
                 self.write_by = Some(by);
-                self.write_step = Some(UnlockStep::Effect);
+                let more = self.usb.as_ref().is_some_and(|u| u.mode.more_effects.contains(&settings.mode));
+                self.write_step = Some(if more { UnlockStep::MoreEffects } else { UnlockStep::Effect });
                 let _write = self.flash.begin(FlashWrite::Settings);
                 if !self.facts().is_some_and(|f| f.colors_by_number) {
                     settings.color = self.calibration.apply(settings.color);
@@ -2579,7 +2580,9 @@ impl Actor {
     /// one (monitor colour), when its mode and colour are known, the page
     /// offers that mode and it is not a per-key one.
     fn effect_request(&self, read: &kb_core::aa::EffectRead) -> Option<crate::dto::EffectRequest> {
-        let offered = kb_protocol::aa::effect::is_valid_mode(read.effect.mode);
+        let mode = read.effect.mode;
+        let offered = kb_protocol::aa::effect::is_valid_mode(mode)
+            || self.usb.as_ref().is_some_and(|u| u.mode.more_effects.contains(&mode));
         if !read.mode_known || !offered || read.effect.shows_per_key() || !read.color_known {
             return None;
         }
@@ -3106,7 +3109,8 @@ impl Actor {
         match kind {
             WriteKind::Memory => {
                 if let Some(step) = step {
-                    features.extend(kb_features::REGISTRY.iter().filter(|s| s.guide_step == Some(step)).map(|s| s.id));
+                    let step = Some(step.of_feature());
+                    features.extend(kb_features::REGISTRY.iter().filter(|s| s.guide_step == step).map(|s| s.id));
                 }
             }
             WriteKind::Clock => features.push(FeatureId::Clock),
@@ -4314,9 +4318,9 @@ impl Actor {
             return true;
         }
         let tried = self.tried(usb);
-        // Its own settings wait for its owner on a keyboard that is
-        // otherwise known.
-        let waits = step == UnlockStep::Settings && tried.settings_wait();
+        // Some steps wait for its owner on a keyboard that is otherwise
+        // known.
+        let waits = tried.waits(step);
         if tried.standing() != crate::trial::Standing::Untested && !waits {
             return false;
         }
@@ -4667,7 +4671,8 @@ impl Actor {
             self.settings_go_back(Duration::ZERO);
         }
         tracing::info!(keyboard = %key, step = step.as_str(), answer = %answer.label(), "guide: step answered");
-        if let Some(feature) = kb_features::REGISTRY.iter().find(|s| s.guide_step == Some(step)).map(|s| s.id) {
+        let of = Some(step.of_feature());
+        if let Some(feature) = kb_features::REGISTRY.iter().find(|s| s.guide_step == of).map(|s| s.id) {
             let value = format!("{}:{}:{}", key.replace('@', "/"), step.as_str(), answer.label());
             crate::usage::record(|t| t.note_guide_step(feature, &value));
         }
@@ -5803,6 +5808,60 @@ mod tests {
             assert_eq!(saved.settings.sleep, SleepTime::FiveMinutes);
         }
 
+        /// The makers' extra effects open for their own answer only: not with
+        /// the others', and "didn't work" closes nothing else.
+        #[test]
+        fn extra_effects_are_saved_in_the_guide_and_once_its_owner_saw_one() {
+            use crate::trial::{FailedHow, StepAnswer};
+            const MORE: UnlockStep = UnlockStep::MoreEffects;
+            let dir = TempDir::new("actor-more-effects");
+            let (mut a, sim) = actor_on("aa-sk98", &dir.0, "", |_| {});
+            let k = info(&a);
+            assert_eq!((k.model_id.as_str(), k.effects.len()), ("board-ajazz-sk98-aa", 6 + 8));
+            let t = k.trial.expect("nobody tried it");
+            assert!(!t.open.contains(&MORE) && !t.proven.contains(&MORE));
+            let key = t.key;
+            a.handle(Request::ConfirmFirmware("1.00".into()));
+            let save = |a: &mut Actor, mode| {
+                call(a, |r| Request::ApplyEffect(EffectSettings { mode, ..settings() }, FeatureId::LightingEffect, r))
+            };
+            let locked = || Err("not tried on this keyboard yet: moreEffects".to_string());
+            let on_it = || {
+                let s = sim.state();
+                s.effect[0]
+            };
+            let before = on_it();
+            assert_eq!(save(&mut a, 26), locked());
+            a.trial_try(key.clone(), Some(UnlockStep::Effect)).unwrap();
+            assert_eq!((save(&mut a, 26), on_it()), (locked(), before), "the others' step is not its own");
+            a.trial_answer(&key, UnlockStep::Effect, StepAnswer::Worked).unwrap();
+            assert_eq!(save(&mut a, 26), locked());
+
+            a.trial_try(key.clone(), Some(MORE)).unwrap();
+            save(&mut a, 26).unwrap();
+            assert_eq!(on_it(), 26);
+            a.trial_answer(&key, MORE, StepAnswer::Failed(FailedHow::Nothing)).unwrap();
+            assert_eq!(save(&mut a, 27), locked());
+            save(&mut a, 2).unwrap();
+            assert_eq!(on_it(), 2);
+
+            a.trial_try(key.clone(), Some(MORE)).unwrap();
+            save(&mut a, 33).unwrap();
+            a.trial_answer(&key, MORE, StepAnswer::Worked).unwrap();
+            a.trial_try(key, None).unwrap();
+            save(&mut a, 28).unwrap();
+            assert_eq!(on_it(), 28);
+            // One the maker doesn't list for it is not sent, whoever asks.
+            assert!(save(&mut a, 23).is_err() && save(&mut a, 7).is_err());
+            assert_eq!(on_it(), 28);
+            drop(a);
+            let (mut a, sim) = actor_on("aa-sk98", &dir.0, "", |_| {});
+            assert!(info(&a).trial.unwrap().open.contains(&MORE), "after a restart too");
+            a.handle(Request::ConfirmFirmware("1.00".into()));
+            save(&mut a, 30).unwrap();
+            assert_eq!(sim.state().effect[0], 30);
+        }
+
         fn put_held(a: &mut Actor, sleep: u8, response_level: u8) -> Result<(), String> {
             let choice = OwnChoice { sleep: Some(sleep), response_level: Some(response_level) };
             call(a, |reply| Request::WriteHeldSettings { choice, reply })
@@ -6764,7 +6823,11 @@ mod tests {
             let (a, _) = actor(&dir.0, "");
             let t = info(&a).trial.expect("3.01 is a firmware nobody tried");
             assert_eq!(t.standing, crate::trial::Standing::NewFirmware);
-            assert_eq!(t.open.len(), UnlockStep::ALL.len() - 1, "all but its own settings");
+            assert_eq!(
+                t.open.len(),
+                UnlockStep::ALL.len() - 2,
+                "all but its own settings, and it has no extra effects"
+            );
             let states = info(&a).feature_states;
             let locked: Vec<_> = states.iter().filter(|s| s.reason == Some(Reason::Untested)).map(|s| s.id).collect();
             assert_eq!(locked, [FeatureId::KeyboardSettings]);
@@ -7108,8 +7171,9 @@ mod tests {
             let (mut a, _) = actor(&dir.0, "high-first");
             let t = info(&a).trial.expect("its screen is to be tried");
             assert_eq!(t.standing, crate::trial::Standing::Untested);
-            // Its own settings are its owner's to try on every keyboard.
-            let waits = [UnlockStep::Screen, UnlockStep::Settings];
+            // Its own settings are its owner's to try on every keyboard; it
+            // has no extra effects.
+            let waits = [UnlockStep::Screen, UnlockStep::Settings, UnlockStep::MoreEffects];
             let but_screen: Vec<_> = UnlockStep::ALL.iter().copied().filter(|s| !waits.contains(s)).collect();
             assert_eq!((&t.open, &t.proven), (&but_screen, &but_screen), "the guide asks about the pictures only");
             assert!(info(&a).ask.is_none_or(|ask| !ask.steps.contains(&UnlockStep::Screen)));
