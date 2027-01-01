@@ -2,19 +2,16 @@
 //! maker's page and programs without looking at this project's encoders
 //! (`golden/sparklink-*.json`). All 64 bytes are compared.
 //!
-//! Where the lists and this code differ, on purpose:
-//! * **`03 03`, one key's code, is in their reads.** The maker's program
-//!   asks it; another project saw a keyboard fall off USB after a run of
-//!   them. It is never sent here: `03 01` tells the same a row at a time.
-//! * **Colour 8 is in their effects.** The maker's page shows the eight
-//!   colours it reads as 0 (many colours) to 7, so it can't send 8, and no
-//!   colour belongs to it. Refused here.
+//! Where the lists and this code differ, on purpose: **`03 03`, one key's
+//! code, is in their reads.** The maker's program asks it; another project
+//! saw a keyboard fall off USB after a run of them. It is never sent here:
+//! `03 01` tells the same a row at a time.
 
 use kb_core::spark::{Known, Read};
 use kb_protocol::spark::guard::{guard, Blocked};
 use kb_protocol::spark::info::{DeviceInfo, Features, Version};
 use kb_protocol::spark::keymap::Code;
-use kb_protocol::spark::light::{Base, Lamp, Palette, Swatch, LAMPS_PER_PART};
+use kb_protocol::spark::light::{Base, Effect, Lamp, Palette, Swatch, LAMPS_PER_PART};
 use kb_protocol::spark::macros::{MacroHead, MacroStep, STEPS_PER_PART};
 use kb_protocol::spark::{frame, global, System, Write, CELLS};
 use serde_json::Value;
@@ -53,7 +50,16 @@ fn on_windows(packet: &[u8]) -> Vec<u8> {
 fn keyboard(protocol: [u8; 4]) -> Known {
     let mut info = frame::wire(&[1, 2, 1])[1..].to_vec();
     frame::blank_serial(&mut info);
-    Known::keyboard(Version(protocol), &DeviceInfo::parse(&info).unwrap()).unwrap()
+    let mut known = Known::keyboard(Version(protocol), &DeviceInfo::parse(&info).unwrap()).unwrap();
+    // What the SU66 Max answered.
+    for (read, answer) in [
+        (Read::ProfileCount, &[2, 3, 0, 4][..]),
+        (Read::Areas, &[2, 8, 0, 2, 0, 20, 6, 15, 1, 5, 1, 38]),
+        (Read::MacroSpace, &[2, 14, 0, 16, 0xC0, 3]),
+    ] {
+        known.hears(read, &frame::wire(answer)[1..]).unwrap();
+    }
+    known
 }
 
 fn passes(packet: &[u8]) -> Result<Read, Blocked> {
@@ -173,34 +179,32 @@ fn closed(packet: &[u8]) {
 
 #[test]
 fn effects_are_the_makers_packets() {
-    let mut refused = Vec::new();
     for e in list(EFFECTS, "effects") {
         let packet = bytes(&e["hex"]);
         closed(&packet);
-        match (Write::Effect { area: number(&e["in"]["area"]), base: base(&e["in"]) }).wire() {
-            Ok(wire) => assert_eq!(wire[..], on_windows(&packet), "{}", e["what"]),
-            Err(_) => refused.push(e["what"].as_str().unwrap().to_string()),
-        }
+        let effect = Effect::chosen(base(&e["in"])).unwrap();
+        let wire = Write::Effect { area: number(&e["in"]["area"]), effect }.wire().unwrap();
+        assert_eq!(wire[..], on_windows(&packet), "{}", e["what"]);
     }
-    assert_eq!(refused, ["last colour of the palette"], "colour 8");
+    // What the page can't send can't be chosen here.
+    for bad in list(EFFECTS, "must_not_pass") {
+        let as_read = Effect::as_read(&bytes(&bad["hex"])).unwrap();
+        assert!(Effect::chosen(as_read.base()).is_err(), "{}", bad["why"]);
+    }
 }
 
 #[test]
-fn all_3402_effects_of_the_grid_are_the_makers() {
+fn every_effect_of_the_grid_is_the_makers() {
     let v: Value = serde_json::from_str(EFFECTS).unwrap();
     let (mut sum, mut count) = (Sha256::new(), 0);
     for effect in 0..=20 {
         for brightness in [0, 50, 100] {
             for speed in [0, 50, 100] {
                 for direction in [0, 1] {
-                    for colour in 0..=8 {
-                        let base = Base { on: 1, effect, brightness, speed, direction, colour: colour % 8 };
-                        let mut wire = Write::Effect { area: 0, base }.wire().unwrap();
-                        if colour == 8 {
-                            assert!(Write::Effect { area: 0, base: Base { colour, ..base } }.wire().is_err());
-                            wire[10] = colour;
-                        }
-                        sum.update(&wire[1..]);
+                    for colour in 0..=7 {
+                        let base = Base { on: 1, effect, brightness, speed, direction, colour };
+                        let effect = Effect::chosen(base).unwrap();
+                        sum.update(&Write::Effect { area: 0, effect }.wire().unwrap()[1..]);
                         count += 1;
                     }
                 }
@@ -208,11 +212,13 @@ fn all_3402_effects_of_the_grid_are_the_makers() {
         }
     }
     let hex: String = sum.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    assert_eq!((count, hex.as_str()), (3402, v["grid"]["sha256"].as_str().unwrap()));
+    assert_eq!((count, hex.as_str()), (3024, v["grid"]["sha256"].as_str().unwrap()));
+    assert_eq!(v["grid"]["count"], count);
 }
 
 #[test]
 fn the_palette_is_the_makers_packet() {
+    let mut page = 0;
     for p in list(EFFECTS, "palette") {
         let mut palette = Palette::default();
         for (swatch, c) in palette.0.iter_mut().zip(p["in"]["colours_rgbh"].as_array().unwrap()) {
@@ -221,7 +227,17 @@ fn the_palette_is_the_makers_packet() {
         let packet = bytes(&p["hex"]);
         closed(&packet);
         assert_eq!(Write::Palette { area: 0, palette }.wire().unwrap()[..], on_windows(&packet));
+        // A changed colour goes out as the page sends it: no fourth byte.
+        if p.get("what").is_some_and(|w| w == "as AJAZZ's page sends it") {
+            let rgb = palette.0[7].rgb;
+            let mut read = palette;
+            read.0.iter_mut().for_each(|s| s.h = 200);
+            read.0[7].rgb = [1, 2, 3];
+            assert_eq!(read.with(7, rgb), Ok(palette));
+            page += 1;
+        }
     }
+    assert_eq!(page, 1);
 }
 
 #[test]
@@ -306,7 +322,7 @@ fn macros_are_the_makers_packets() {
         }));
         let theirs: Vec<Vec<u8>> = m["packets"].as_array().unwrap().iter().map(bytes).collect();
         assert_eq!(ours.len(), theirs.len(), "{}", m["note"]);
-        assert_eq!(head.parts() + 1, theirs.len());
+        assert_eq!(usize::from(head.parts().unwrap()) + 1, theirs.len());
         for (write, packet) in ours.iter().zip(&theirs) {
             closed(packet);
             assert_eq!(write.wire().unwrap()[..], on_windows(packet), "{}", m["note"]);

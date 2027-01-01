@@ -137,6 +137,10 @@ pub struct HidChannel {
 /// reports go to or come from.
 pub const FEATURE_USAGE_PAGE: u16 = 0xFF13;
 
+/// The command channel of keyboards that describe themselves (SparkLink).
+/// What goes through it can be a person's: [`shown`].
+const PRIVATE_USAGE_PAGE: u16 = 0xFFB0;
+
 /// SONiX display channel (screen image pages).
 pub const DISPLAY_USAGE_PAGE: u16 = 0xFF68;
 
@@ -210,7 +214,7 @@ impl HidChannel {
     /// channel (closing it cancels pending I/O) and open it again.
     pub fn write_output(&self, report: &[u8]) -> Result<usize> {
         check_len(report.len(), self.output_limit)?;
-        tracing::trace!(len = report.len(), data = %hex(report), "OUTPUT");
+        tracing::trace!(len = report.len(), data = %shown(self.info.usage_page, report), "OUTPUT");
         Ok(self.device.write(report)?)
     }
 
@@ -224,7 +228,7 @@ impl HidChannel {
             return Err(TransportError::Timeout(timeout_ms));
         }
         buf.truncate(n);
-        tracing::trace!(len = n, data = %hex(&buf), "INPUT");
+        tracing::trace!(len = n, data = %shown(self.info.usage_page, &buf), "INPUT");
         Ok(buf)
     }
 }
@@ -242,6 +246,18 @@ fn feature_allowed(usage_page: u16, refusal: &'static str) -> Result<()> {
         Ok(())
     } else {
         Err(TransportError::Refused(refusal))
+    }
+}
+
+/// A report as the log may show it: all of it, except on the channel whose
+/// reports carry the keyboard's serial number, the names its owner gave and
+/// what they typed into a macro. There only the first four bytes, which say
+/// what the report is about.
+fn shown(usage_page: u16, report: &[u8]) -> String {
+    if usage_page == PRIVATE_USAGE_PAGE {
+        hex(&report[..report.len().min(4)])
+    } else {
+        hex(report)
     }
 }
 
@@ -284,6 +300,23 @@ mod tests {
         // the receiver; standard collections take none either.
         for page in [0xFF68, 0xFF67, 0xFF60, 0xFFFF, 0x0001, 0x000C] {
             assert!(matches!(feature_allowed(page, "refused"), Err(TransportError::Refused("refused"))), "{page:04X}");
+        }
+    }
+
+    #[test]
+    fn the_log_shows_only_the_head_of_a_report_that_can_be_personal() {
+        // The reply to `01 02`, serial number at 17, as Windows gives it with
+        // and without a report ID; a profile's name; a cut report.
+        let mut info = vec![0x01, 0x02, 0x01, 0x00];
+        info.resize(17, 0x30);
+        info.extend(b"SERIALNUMBER");
+        assert_eq!(shown(0xFFB0, &info), "01 02 01 00");
+        assert_eq!(shown(0xFFB0, &[&[0][..], &info].concat()), "00 01 02 01");
+        assert_eq!(shown(0xFFB0, &[2, 3, 3, 1, b'O', b'y']), "02 03 03 01");
+        assert_eq!(shown(0xFFB0, &[1, 2]), "01 02");
+        // The other families' reports are shown whole, as before.
+        for page in [0xFF13, 0xFF68, 0xFF67, 0xFF60] {
+            assert_eq!(shown(page, &info), hex(&info), "{page:04X}");
         }
     }
 
