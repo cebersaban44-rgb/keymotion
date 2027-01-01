@@ -540,6 +540,7 @@ impl SparkDriver {
             live_lights_off: None,
             // Never written: a key there can be the factory reset.
             fn_layer_closed: true,
+            macros_closed: false,
             other_program_suspected: self.conflict.suspected,
             backup: self.backup.as_ref().and_then(|b| b.as_ref().ok().cloned()),
             effect_color_known: true,

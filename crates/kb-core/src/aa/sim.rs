@@ -169,6 +169,17 @@ pub struct SimState {
     pub blank_factory_fn: bool,
     /// Zeros written to a keymap stay zeros, and the key does nothing.
     pub keeps_zeros: bool,
+    /// A level of 0, which another program left, reads as this byte (an
+    /// MK87: 255).
+    pub zero_level_reads: u8,
+    /// The last two bytes of an effect read, where they aren't what was
+    /// written (an AK980 V2 PRO and an Epomaker HE80: `00 00`).
+    pub effect_tail: Option<[u8; 2]>,
+    /// No colour of a per-key table is above this (an MK87: 253).
+    pub color_top: u8,
+    /// The keyboard puts `AA 55` into the last two bytes of a keymap it was
+    /// sent (an NUT87).
+    pub marks_tables: bool,
     /// The board has the maker's extra effects (22 and up); one without them
     /// ignores such a mode.
     pub extra_effects: bool,
@@ -331,6 +342,10 @@ impl SimState {
             per_key_reads: 0,
             blank_factory_fn: false,
             keeps_zeros: false,
+            zero_level_reads: 0,
+            effect_tail: None,
+            color_top: 255,
+            marks_tables: false,
             palette_color: [FACTORY_EFFECT[1], FACTORY_EFFECT[2], FACTORY_EFFECT[3]],
             per_key: vec![0u8; perkey::LEN],
             macros: vec![0u8; macros::AREA_LEN],
@@ -385,6 +400,13 @@ impl SimState {
         self.store_effect(&e);
     }
 
+    /// A base layer of entries nobody knows: another keyboard's.
+    pub fn strange_keys(&mut self) {
+        for slot in 0..super::snapshot::STRANGE_SLOTS as u8 {
+            put(&mut self.keymap, slot, [0x04, 0, 0, 0]);
+        }
+    }
+
     /// The effect as a read shows it.
     pub fn effect_read(&self) -> [u8; effect::LEN] {
         let mut e = self.effect;
@@ -394,6 +416,12 @@ impl SimState {
             None if effect::PER_KEY_MODES.contains(&e[0]) => self.per_key_reads,
             None => mode_as_read(e[0]),
         };
+        for level in e[9..=10].iter_mut().filter(|l| **l == 0) {
+            *level = self.zero_level_reads;
+        }
+        if let Some(tail) = self.effect_tail {
+            e[effect::LEN - 2..].copy_from_slice(&tail);
+        }
         if self.custom_color {
             e[1..4].copy_from_slice(&[0xFF; 3]);
             e[8] = 1;
@@ -704,7 +732,13 @@ impl SimState {
                     self.gone = true;
                 }
             }
-            cmd::SET_PER_KEY => program(&mut self.per_key, addr, words),
+            cmd::SET_PER_KEY => {
+                let mut words = words.to_vec();
+                for (_, c) in words.iter_mut().enumerate().filter(|(i, _)| i % 4 != 0) {
+                    *c = (*c).min(self.color_top);
+                }
+                program(&mut self.per_key, addr, &words);
+            }
             cmd::SET_MACROS => program(&mut self.macros, addr, words),
             cmd::SET_KEYMAP | cmd::SET_FN_KEYMAP => {
                 let base = c == cmd::SET_KEYMAP;
@@ -730,8 +764,12 @@ impl SimState {
                         e.copy_from_slice(&defaults[addr + 4 * i..addr + 4 * i + 4]);
                     }
                 }
+                let marked = self.marks_tables && addr + words.len() == keymap::LEN;
                 let table = if base { &mut self.keymap } else { &mut self.fn_keymap };
                 program(table, addr, &fixed);
+                if marked {
+                    table[keymap::LEN - 2..].copy_from_slice(&[0xAA, 0x55]);
+                }
             }
             other => panic!("write command 0x{other:02X} has no handler"),
         }
@@ -896,10 +934,25 @@ impl Sim {
             s.battery = 0;
             s.charge = 0;
             s.per_key_reads = 20;
+            s.effect_tail = Some([0, 0]);
             s.blank_factory_fn = true;
             s.keeps_zeros = true;
         }
         sim
+    }
+
+    /// AJAZZ's MK87 as another project measured it: a level of 0 reads as
+    /// 255, and 253 is the highest colour of a key.
+    pub fn mk87() -> (Self, &'static Model, UsbIdentity) {
+        let model = Self::listed_model("board-ajazz-keyboard-aa-8047");
+        let usb = UsbIdentity { vid: model.modes[0].vid, pid: model.modes[0].pid, release: 0x0119 };
+        let sim = Self::listed(&model.id, usb);
+        {
+            let mut s = sim.state();
+            s.zero_level_reads = 255;
+            s.color_top = 253;
+        }
+        (sim, model, usb)
     }
 
     /// Its USB ids.
@@ -975,6 +1028,7 @@ impl Sim {
             // Measured on 2027-01-01, before any write and after one of 0:
             // `19 FF FF FF 00 00 00 00 01 05 03 00 …` while it is dark.
             s.off_reads = 25;
+            s.effect_tail = Some([0, 0]);
         }
         sim
     }

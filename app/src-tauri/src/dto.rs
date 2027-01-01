@@ -1034,6 +1034,9 @@ pub struct AaStatus {
     /// The keyboard doesn't report its Fn layer, or that layer's factory
     /// functions: the layer can't be changed, everything else can.
     pub fn_layer_closed: bool,
+    /// It holds a macro that isn't where macros are: none is written, so that
+    /// none that may be real gets lost.
+    pub macros_closed: bool,
     /// Replies nobody asked for keep coming: another program (AJAZZ's web
     /// page?) seems to talk to the keyboard. Nothing is blocked.
     pub other_program_suspected: bool,

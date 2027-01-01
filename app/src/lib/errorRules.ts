@@ -139,6 +139,7 @@ const RULES: Rule[] = [
       return m ? { slot: Number(m[1]) } : undefined;
     },
   ],
+  [/does not report its macros/i, "mc.closed.title"],
   [/the profile's macros were not loaded: they would replace a macro made in another program/i, "err.aa.profileMacros"],
   // The app stopped waiting (DeviceHandle::call): the keyboard is busy, a
   // screen upload most likely, and the request still waits its turn.

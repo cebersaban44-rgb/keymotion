@@ -323,7 +323,7 @@ fn only_the_keys_that_differ_are_written() {
 /// Each way a keyboard does not look as expected, made in the simulator.
 fn misbehaving() -> Vec<(&'static str, Sim)> {
     let insane = Sim::ak980();
-    insane.state().effect[0] = 99;
+    insane.state().strange_keys();
     let silent = Sim::ak980();
     silent.state().faults.silent_info = true;
     vec![("insane", insane), ("silent", silent)]
@@ -667,6 +667,23 @@ fn a_factory_fn_layer_that_says_nothing_is_not_the_users_doing() {
     assert_eq!(d.apply_keymap_from(Layer::Fn, &mine, None).unwrap(), 2, "kept");
     assert_eq!(sim.state().sent(cmd::SET_FN_KEYMAP).len(), n);
     d.apply_keymap(Layer::Base, &LayerMap::from([(led("a"), KeyAction::key(0x05))])).unwrap();
+}
+
+/// The app's record says off, and the keys were painted in another program
+/// since: a backup doesn't take the record's word for it.
+#[test]
+fn a_backup_of_keys_painted_elsewhere_is_not_noted_as_off() {
+    let sim = Sim::ak980();
+    let d = driver(&sim, None);
+    let off = AaEffect::from_settings(&effect(0, [255, 0, 0])).unwrap();
+    let mut snap = d.kb.snapshot().unwrap().clone();
+    snap.effect_mode = None;
+    snap.effect.0[0] = 0;
+    for (levels, known) in [(off.levels(), Some(0)), ((5, 1, 0), None)] {
+        let same = levels == off.levels();
+        (snap.effect.0[9], snap.effect.0[10], snap.effect.0[11]) = levels;
+        assert_eq!(d.for_backup(&snap, Some(off)).effect_mode, known, "levels as in the record: {same}");
+    }
 }
 
 /// Keymotion's own record says when it wrote the Fn layer (device.rs).
@@ -1075,7 +1092,7 @@ fn the_diagnostics_hold_no_keymap_macro_or_per_key_content() {
 fn a_failed_read_is_kept_and_named_in_the_report() {
     let dir = TempDir::new("failed-read");
     let sim = Sim::ak980();
-    sim.state().effect[0] = 99;
+    sim.state().strange_keys();
     let d = driver(&sim, Some(&dir.0));
     let lines = d.diagnostics();
     let text = lines.join("\n");
@@ -1083,7 +1100,7 @@ fn a_failed_read_is_kept_and_named_in_the_report() {
     let name = kept.rsplit(['\\', '/']).next().unwrap();
     assert!(dir.0.join("keyboard-reads").join(name).is_file(), "{kept}");
     assert!(backups_in(&dir.0).is_empty(), "not a backup");
-    for part in ["did not pass the sanity check (", "\n  unknown effect mode 99", "effect (0x13, 16 bytes, full"] {
+    for part in ["did not pass the sanity check (", "unknown entry page 0x04", "effect (0x13, 16 bytes, full"] {
         assert!(text.contains(part), "{part}:\n{text}");
     }
     assert!(text.contains("writes: refused, the keyboard does not look as expected (above)"), "{text}");
@@ -1358,7 +1375,7 @@ fn live_lights_show_on_a_read_only_keyboard_too() {
     // hold them back.
     let dir = TempDir::new("live-read-only");
     let sim = Sim::ak980();
-    sim.state().effect[0] = 99;
+    sim.state().strange_keys();
     let mut d = driver(&sim, Some(&dir.0));
     assert!(d.read_only().is_some());
     d.live_starting();
