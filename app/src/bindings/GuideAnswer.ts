@@ -44,7 +44,7 @@ drawing?: GeometryInfo,
  * With `paint-back`: Esc keeps the guide's colour. Other keys were given
  * colours meanwhile, and those would go with it.
  */
-escStays?: boolean, 
+escStays?: boolean, stays?: Array<UnlockStep>, profile?: number, 
 /**
  * What came from the keyboard, as it came (hex): with `wrong-answer`.
  */

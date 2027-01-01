@@ -275,6 +275,31 @@ export async function undoKind(step: KindWay): Promise<boolean> {
 /** Ask the keyboard what it is, for the light noted before. */
 export const askKind = () => void ask([{ do: "ask" }]);
 
+/** The key press settings are its owner's own change, or this is another
+ *  keyboard of its model: the present ones are the right ones now. It ends the
+ *  stop, and the step starts over. Also with no guide open, where the backend
+ *  keeps the keyboard `key` locked; whether it was done. */
+export async function ownChange(key: string): Promise<boolean> {
+  const mine = ++turn;
+  set({ busy: "own-change", error: null, notNow: false });
+  try {
+    const answer = await guideStep(key, { do: "own-change" });
+    const done = answer.state === "done";
+    if (mine !== turn) return done;
+    if (done && get().key === key) {
+      set((s) => ({ stopped: null, asked: true, interrupted: null, shown: { ...NOTHING, light: s.shown.light, noted: s.shown.noted }, answer: null, now: null, nowBy: null }));
+      updateKind((p) => ({ ...p, stops: [...p.stops, { step: p.at, why: "its owner changed the key press settings", reports: [] }].slice(-STOPS_MAX) }));
+    } else if (answer.state === "not-now") set({ notNow: true });
+    else if (!done) set({ stopped: answer });
+    return done;
+  } catch (error) {
+    if (mine === turn) set({ error });
+    return false;
+  } finally {
+    if (mine === turn) set({ busy: null });
+  }
+}
+
 /** The light its owner says it has. */
 export async function pickLight(light: EffectRequest): Promise<void> {
   await ask([{ do: "old-light", light }]);
@@ -436,7 +461,7 @@ export async function closeKindGuide(cut: boolean): Promise<void> {
   if (!undone && get().stopped) return;
   turn++;
   // After a stop nothing is sent any more: nothing to say about it.
-  const closed = stopped || p?.closed ? null : !cut ? "done" : !here ? "away" : !undone ? "later" : inStep ? "undone" : "cut";
+  const closed = stopped ? null : !cut ? "done" : !here ? "away" : !undone ? "later" : inStep ? "undone" : "cut";
   set({ open: false, busy: null, closed });
   focusWhenFree(opener);
   opener = null;
