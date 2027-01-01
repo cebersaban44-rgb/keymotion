@@ -664,11 +664,6 @@ pub fn ff13_mirror(
     readback::decode_frame(raw, expected, peak)
 }
 
-/// A family's save that is not in yet.
-fn not_yet(what: &str) -> Error {
-    Error::Refused(format!("Keymotion can't change this keyboard's {what} yet"))
-}
-
 /// What opening a command channel needs to know about the keyboard.
 pub struct OpenTarget<'a> {
     pub protocol: Protocol,
