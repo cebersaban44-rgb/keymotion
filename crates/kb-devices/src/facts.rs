@@ -57,6 +57,10 @@ pub struct Facts {
     /// The keyboard says what its own settings are ("AA"); else what was last
     /// written from here is all there is to know of them.
     pub reports_settings: bool,
+    /// The lowest brightness and speed of its lights, on the app's scale
+    /// (0 to 5). "AA": 1 in every maker's record of a keyboard; the app's 0
+    /// always went out as 1.
+    pub lowest_level: u8,
     /// The battery level is read on the cable too ("AA": device information
     /// `10`), else only over Bluetooth. On the cable such a keyboard's
     /// battery is its own report only, never an older Bluetooth reading.
@@ -123,6 +127,7 @@ const SONIX_FF13: Facts = Facts {
     writable: true,
     own_settings: true,
     reports_settings: false,
+    lowest_level: 0,
     battery_on_cable: false,
     reports_itself: false,
     read_when_opened: false,
@@ -148,6 +153,7 @@ const AJAZZ_AA: Facts = Facts {
     writable: true,
     own_settings: true,
     reports_settings: true,
+    lowest_level: 1,
     battery_on_cable: true,
     reports_itself: true,
     read_when_opened: true,
@@ -175,6 +181,8 @@ const SHINETEK_FF02: Facts = Facts {
     writable: false,
     own_settings: false,
     reports_settings: false,
+    // Brightness and speed 1 to 5 in both boards' programs.
+    lowest_level: 1,
     battery_on_cable: true,
     reports_itself: true,
     read_when_opened: false,
@@ -207,6 +215,8 @@ const SPARK_LINK: Facts = Facts {
     name: "sparklink",
     record_suffix: ".spark",
     usb_ids: UsbIds::Vendor(0x1CA6, &[(0x1CA4, 0x0601)]),
+    // 0 to 100 on the keyboard, 0 among them.
+    lowest_level: 0,
     battery_on_cable: false,
     read_when_opened: true,
     keys_read_back: true,

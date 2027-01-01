@@ -6,8 +6,8 @@
 //! translates every request through an [`AaLayout`].
 
 use super::snapshot::Section;
-use kb_devices::{Capability, Model};
-use kb_protocol::aa::effect::{MAX_LEVEL, MIN_LEVEL};
+use kb_devices::{Capability, ModeSpec, Model};
+use kb_protocol::aa::effect::{MAX_LEVEL, MIN_LEVEL, PER_KEY_MODES, TOP_LEVEL};
 use kb_protocol::aa::keymap;
 use kb_protocol::sonix::keymap::FN_USAGE;
 use kb_protocol::sonix::screen::Panel;
@@ -52,13 +52,46 @@ pub struct AaLayout {
     factory_base: Vec<u8>,
     /// Sections the keyboard may leave unanswered ([`Self::may_lack`]).
     may_lack: Vec<Section>,
-    /// USB ids whose levels stop below the family's ([`Self::level_max`]).
-    levels: Vec<(u16, u16, u8)>,
-    /// USB ids whose lights have one colour ([`Self::one_color`]).
-    one_color: Vec<(u16, u16)>,
+    /// By USB id ([`Self::lights`]).
+    lights: Vec<(u16, u16, Lights)>,
     /// USB ids whose own options may be changed ([`Self::options`]).
     options: Vec<(u16, u16)>,
     screen: Option<Panel>,
+}
+
+/// What a keyboard's lights have, as its maker's driver tells.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lights {
+    /// The highest brightness and speed to write.
+    pub top: u8,
+    /// One colour: none of the app's is ever sent.
+    pub one_color: bool,
+    /// It keeps colours key by key.
+    pub per_key: bool,
+    /// Effects of the family it doesn't have.
+    pub no_effects: Vec<u8>,
+}
+
+impl Default for Lights {
+    fn default() -> Self {
+        Self { top: MAX_LEVEL, one_color: false, per_key: true, no_effects: Vec::new() }
+    }
+}
+
+impl Lights {
+    fn of(m: &ModeSpec) -> Self {
+        Self {
+            top: m.level_max.unwrap_or(MAX_LEVEL).clamp(MIN_LEVEL, TOP_LEVEL),
+            one_color: m.one_color,
+            per_key: m.capabilities.contains(&Capability::PerKeyRgb),
+            no_effects: m.no_effects.clone(),
+        }
+    }
+
+    /// Whether effect mode `mode` may be sent.
+    pub fn has(&self, mode: u8) -> bool {
+        !self.no_effects.contains(&mode) && (self.per_key || !PER_KEY_MODES.contains(&mode))
+    }
 }
 
 impl AaLayout {
@@ -108,8 +141,7 @@ impl AaLayout {
                 })
                 .collect(),
         };
-        let levels = model.modes.iter().filter_map(|m| Some((m.vid, m.pid, m.level_max?))).collect();
-        let one_color = model.modes.iter().filter(|m| m.one_color).map(|m| (m.vid, m.pid)).collect();
+        let lights = model.modes.iter().map(|m| (m.vid, m.pid, Lights::of(m))).collect();
         let options = match model.magnetic {
             true => Vec::new(),
             // Of its "AA" modes: the AK980 PRO has an "04 xx" one on an id
@@ -129,8 +161,7 @@ impl AaLayout {
             indicators,
             factory_base,
             may_lack,
-            levels,
-            one_color,
+            lights,
             options,
             screen,
         })
@@ -151,17 +182,10 @@ impl AaLayout {
         self.screen
     }
 
-    /// Whether the lights of the model's keyboard with these USB ids have
-    /// one colour.
-    pub fn one_color(&self, vid: u16, pid: u16) -> bool {
-        self.one_color.contains(&(vid, pid))
-    }
-
-    /// The highest brightness and speed to write on the model's keyboard
-    /// with these USB ids: its maker's own limit, else the family's.
-    pub fn level_max(&self, vid: u16, pid: u16) -> u8 {
-        let own = self.levels.iter().find(|l| (l.0, l.1) == (vid, pid)).map(|l| l.2);
-        own.unwrap_or(MAX_LEVEL).clamp(MIN_LEVEL, MAX_LEVEL)
+    /// What the lights of the model's keyboard with these USB ids have; the
+    /// family's for ids the model doesn't name.
+    pub fn lights(&self, vid: u16, pid: u16) -> Lights {
+        self.lights.iter().find(|l| (l.0, l.1) == (vid, pid)).map(|l| l.2.clone()).unwrap_or_default()
     }
 
     /// Whether a keyboard of this model may leave `section` unanswered and

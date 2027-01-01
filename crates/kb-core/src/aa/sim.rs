@@ -38,8 +38,8 @@
 //! an upload is open (until [`SimState::upload_quiet`] has passed since its
 //! last packet) makes it panic, failing the test.
 
-use super::{AaError, OutputPort, Result, UsbIdentity};
-use kb_devices::Model;
+use super::{AaError, AaLayout, Lights, OutputPort, Result, UsbIdentity};
+use kb_devices::{ConnectionKind, Model};
 use kb_protocol::aa::guard::{self, Channel};
 use kb_protocol::aa::{cmd, effect, frame, info, keymap, macros, options, perkey, screen};
 use kb_transport::TransportError;
@@ -88,6 +88,9 @@ pub struct Faults {
     /// erase, 56 before its answer. Every operation fails from then on
     /// ([`SimState::gone`]).
     pub cut_options: Option<usize>,
+    /// What becomes of an effect with a sixth level, where the maker's
+    /// driver writes one.
+    pub sixth: Option<SixthLevel>,
     /// Every write from the n-th FF68 request on is echoed but not done, as
     /// in a power-on animation that started meanwhile.
     pub drop_writes_from: Option<usize>,
@@ -102,6 +105,15 @@ pub struct Faults {
     pub drop_ack: Option<usize>,
     /// No FF67 packet is answered from the n-th on.
     pub mute_display_from: Option<usize>,
+}
+
+/// A keyboard that has no sixth level whatever its maker's driver says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SixthLevel {
+    /// The effect is ignored whole: the old one keeps running.
+    Ignored,
+    /// The level is kept as this byte (an MK87 once read back 255).
+    Kept(u8),
 }
 
 /// Everything the simulated keyboard holds and saw.
@@ -129,6 +141,9 @@ pub struct SimState {
     /// The effect colour is the custom one (any effect write makes it so):
     /// it reads back as `FF FF FF`, and the per-key table shows.
     pub custom_color: bool,
+    /// What its lights have: an effect write past that is the driver's
+    /// mistake.
+    pub lights: Lights,
     /// The board has the maker's extra effects (22 and up); one without them
     /// ignores such a mode.
     pub extra_effects: bool,
@@ -236,6 +251,11 @@ impl SimState {
         options[3] = 5;
         options[4] = 2;
 
+        let commands = Some(super::channel::COMMAND_USAGE_PAGE);
+        let on_cable = model.modes.iter().find(|m| m.kind == ConnectionKind::Usb && m.command_usage_page == commands);
+        let layout = AaLayout::from_model(model).ok();
+        let lights = layout.zip(on_cable).map(|(l, m)| l.lights(m.vid, m.pid)).unwrap_or_default();
+
         let keys = model.geometry.as_ref().map(|g| g.keys.as_slice()).unwrap_or_default();
         let mut base = vec![0u8; keymap::LEN];
         for k in keys {
@@ -280,6 +300,7 @@ impl SimState {
             fn_keymap: fn_layer,
             effect: FACTORY_EFFECT,
             custom_color: false,
+            lights,
             extra_effects: false,
             palette_color: [FACTORY_EFFECT[1], FACTORY_EFFECT[2], FACTORY_EFFECT[3]],
             per_key: vec![0u8; perkey::LEN],
@@ -354,7 +375,15 @@ impl SimState {
             // An unknown mode is ignored: the old effect keeps running.
             return;
         }
-        program(&mut self.effect, 0, data);
+        let mut data = data.to_vec();
+        for level in data[9..=10].iter_mut().filter(|l| **l > effect::MAX_LEVEL) {
+            match self.faults.sixth {
+                Some(SixthLevel::Ignored) => return,
+                Some(SixthLevel::Kept(byte)) => *level = byte,
+                None => {}
+            }
+        }
+        program(&mut self.effect, 0, &data);
         self.custom_color = true;
     }
 
@@ -555,6 +584,11 @@ impl SimState {
             self.clock = Some(data.clone());
         } else {
             let resend = self.check_sequence(c, addr, len);
+            if c == cmd::SET_EFFECT {
+                let (l, e) = (&self.lights, &data[..]);
+                assert!(l.has(e[0]), "effect {} sent to a keyboard that doesn't have it", e[0]);
+                assert!(e[9] <= l.top && e[10] <= l.top, "levels {} and {}, its highest is {}", e[9], e[10], l.top);
+            }
             if matches!(c, cmd::SET_KEYMAP | cmd::SET_FN_KEYMAP) {
                 self.keys_at = Some(Instant::now());
             }
@@ -828,8 +862,14 @@ impl Sim {
             if model.screen.is_none() {
                 s.info[28] = info::NO_SCREEN;
             }
+            s.lights = Self::listed_lights(id, usb);
         }
         sim
+    }
+
+    /// What the lights of the listed keyboard with these USB ids have.
+    pub fn listed_lights(id: &str, usb: UsbIdentity) -> Lights {
+        AaLayout::from_model(Self::listed_model(id)).expect("a layout").lights(usb.vid, usb.pid)
     }
 
     /// An Epomaker HE80 (USB 0C45:8092, firmware 0x0116) as its owner

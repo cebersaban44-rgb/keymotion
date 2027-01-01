@@ -47,6 +47,8 @@ test("every keyboard of the list offers what the backend offers on it", () => {
       assert.equal(board.features.includes(f), has.includes(f), `${b.id}: ${f}`);
     }
     assert.deepEqual([board.oneColor, board.magnetic], [has.includes("one-color"), has.includes("magnetic")], b.id);
+    const said = (what) => has.find((h) => h.startsWith(what))?.slice(what.length);
+    assert.deepEqual([`${board.topLevel}`, board.noEffects.join(",")], [said("level-max-") ?? "5", said("no-effects-") ?? ""], b.id);
   }
 });
 

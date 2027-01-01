@@ -828,8 +828,8 @@ pub struct KeyActionSupport {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct KeyboardLimits {
-    /// Brightness levels of effects and per-key designs (the app's 0–5
-    /// scale in every family).
+    /// Brightness levels of effects and per-key designs, on the app's
+    /// scale: 5 is the keyboard's highest in every family.
     pub brightness: LevelRange,
     /// Effect speed levels.
     pub speed: LevelRange,
@@ -839,6 +839,15 @@ pub struct KeyboardLimits {
 }
 
 impl KeyboardLimits {
+    /// Kept to the highest level its lights take
+    /// ([`kb_devices::ModeSpec::level_max`]); one above 5 is the app's 5.
+    pub fn on_lights(mut self, level_max: Option<u8>) -> Self {
+        for range in [&mut self.brightness, &mut self.speed] {
+            range.max = level_max.map_or(range.max, |l| l.min(range.max));
+        }
+        self
+    }
+
     /// Kept to the screen this keyboard has: the maker's own frame limit,
     /// and what fits an upload of its size. Nothing is proven on a screen of
     /// another size than the AK980 PRO's.
@@ -922,6 +931,9 @@ pub struct AaStatus {
     /// The colour of its effect is known (the keyboard reports white after
     /// any write, so only one Keymotion wrote is).
     pub effect_color_known: bool,
+    /// Its light is at the 5 of earlier versions, and the keyboard goes one
+    /// level higher: saving the same light again takes it there.
+    pub below_top: bool,
     /// When a save of each kind last read back from the keyboard as
     /// written, since the app connected to it: the test guide's own
     /// checks show only what happened.
@@ -1019,6 +1031,9 @@ pub struct KeyboardRestoreResult {
     /// holds one, when its colour is known; `null`: not known (or per-key
     /// mode), so the record is not either.
     pub effect: Option<EffectRequest>,
+    /// The backup's effect, left out because this keyboard doesn't have it
+    /// (an earlier version offered it).
+    pub effect_left: Option<u8>,
 }
 
 impl From<kb_core::aa::RestoreReport> for KeyboardRestoreResult {
@@ -1039,6 +1054,7 @@ impl From<kb_core::aa::RestoreReport> for KeyboardRestoreResult {
                 })
                 .collect(),
             effect: None,
+            effect_left: r.effect_left,
         }
     }
 }
@@ -1144,6 +1160,9 @@ pub struct KeyboardInfo {
     pub magnetic: bool,
     /// Its key lights have one colour: there is none to choose.
     pub one_color: bool,
+    /// The built-in effects its lights have ([`EffectInfo::id`]), as its
+    /// maker's program shows them.
+    pub effects: Vec<u8>,
     pub vendor: String,
     pub layout: String,
     pub key_count: u16,
@@ -1260,7 +1279,9 @@ impl KeyboardInfo {
             protocol: protocol.into(),
             facts: protocol.facts().into(),
             record_id: k.record_id(),
-            limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref()).on_screen(screen.as_ref()),
+            limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref())
+                .on_lights(k.mode.level_max)
+                .on_screen(screen.as_ref()),
             battery_over_usb: protocol.facts().battery_on_cable,
             device,
             aa_status: None,
@@ -1268,6 +1289,7 @@ impl KeyboardInfo {
             by_choice: m.by_choice,
             magnetic: m.magnetic,
             one_color: k.mode.one_color,
+            effects: EffectInfo::on(k.mode),
             vendor: m.vendor.clone(),
             layout: m.layout.clone(),
             key_count: m.key_count,
@@ -1488,9 +1510,12 @@ mod tests {
                     "knownToOldDriver": !aa,
                 });
                 assert_eq!(json["facts"], facts);
+                // "AA" keyboards have no level 0, and one ends at 4.
+                let x87 = m.id == "board-x87pro-aa" && mode.pid == 0x80A1;
+                let levels = LevelRange { min: u8::from(aa), max: if x87 { 4 } else { 5 } };
                 let limits = KeyboardLimits {
-                    brightness: LevelRange { min: 0, max: 5 },
-                    speed: LevelRange { min: 0, max: 5 },
+                    brightness: levels,
+                    speed: levels,
                     macro_budget: info.limits.macro_budget,
                     screen: ScreenFrameLimits { max_frames: 140, proven_frames, page_ms: 145 },
                     key_actions: actions,
@@ -1925,6 +1950,12 @@ impl From<kb_protocol::sonix::Motion> for EffectMotion {
 }
 
 impl EffectInfo {
+    /// The ids of the effects a keyboard has in `mode`, in the catalogue's
+    /// order.
+    pub fn on(mode: &kb_devices::ModeSpec) -> Vec<u8> {
+        kb_protocol::sonix::EFFECTS.iter().map(|e| e.id).filter(|id| !mode.no_effects.contains(id)).collect()
+    }
+
     pub fn catalog() -> Vec<Self> {
         use kb_protocol::sonix::{caps, EFFECTS, FACTORY_EFFECT};
         EFFECTS

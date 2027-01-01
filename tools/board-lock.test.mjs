@@ -42,8 +42,8 @@ test("a line for each USB id, with what that one has", () => {
   assert.match(locked[1], /^board-two-aa\.aa\taa\t0C45:8006\t2\/[0-9a-f]{8}\tlighting per-key-rgb keymap macros\t"Two"$/);
   assert.match(locked[2], /\t05AC:024F\t2\/[0-9a-f]{8}\tkeymap macros\t/, "sold without lights");
   const plain = structuredClone(LIST);
-  Object.assign(plain.boards[0], { one_color: [[0x0c45, 0x8006]], level_max: [[0x0c45, 0x8006, 4]] });
-  assert.match(linesOf(plain)[0], /\tlighting keymap macros one-color level-max-4\t/);
+  Object.assign(plain.boards[0], { one_color: [[0x0c45, 0x8006]], level_max: [[0x0c45, 0x8006, 4]], no_effects: [[0x0c45, 0x8006, [6, 8]]] });
+  assert.match(linesOf(plain)[0], /\tlighting keymap macros one-color level-max-4 no-effects-6,8\t/);
 });
 
 test("a new keyboard is added, and nothing else moves", () => {

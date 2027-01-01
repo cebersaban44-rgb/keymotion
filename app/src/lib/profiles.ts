@@ -83,11 +83,22 @@ export function profileSummary(p: ProfileInfo, t: Translate, locale: Locale): st
   return capitalize(t("prof.sum", { list: listOf(out, locale) }), locale);
 }
 
+/** A built-in effect inside a sentence ("the Breathing effect"); the modes
+ *  that show a design are "per-key color". */
+export function effectNoun(mode: number, t: Translate): string {
+  if (mode >= 20 && (mode <= 21 || mode === 128)) return t("prof.noun.perKey");
+  return mode === 0 ? t(PART_NOUN.lighting) : t("prof.noun.effect", { effect: t(`fx.${mode}` as MessageKey) });
+}
+
 /** One sentence: `parts` of `p` aren't loaded, as this keyboard doesn't have
  *  them (an earlier version offered them). `null` for none. */
 export function absentNote(p: ProfileInfo, parts: readonly ProfilePart[], t: Translate, locale: Locale): string | null {
   if (!parts.length) return null;
-  const noun = (part: ProfilePart) => t(part === "lighting" && p.lighting?.kind === "per-key" ? "prof.noun.perKey" : PART_NOUN[part]);
+  const l = p.lighting;
+  const noun = (part: ProfilePart) => {
+    if (part !== "lighting" || !l) return t(PART_NOUN[part]);
+    return l.kind === "per-key" ? t("prof.noun.perKey") : effectNoun(l.mode, t);
+  };
   return t("prof.load.absent", { list: listOf(parts.map(noun), locale) });
 }
 

@@ -50,6 +50,8 @@ product_contains = "AK980 V2 PRO"
 command_usage_page = 0xFF68
 display_usage_page = 0xFF67
 capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"]
+# AJAZZ's driver: brightness and speed 1 to 6 (every record of the board).
+level_max = 6
 verified = false
 verified_firmware = []
 
@@ -69,6 +71,8 @@ display_usage_page = 0xFF67
 capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery", "options"]
 # AJAZZ's driver offers the key response time here and not on 0x8802.
 settings = {}
+# AJAZZ's driver: brightness and speed 1 to 6 (every record of the board).
+level_max = 6
 verified = false
 verified_firmware = []
 

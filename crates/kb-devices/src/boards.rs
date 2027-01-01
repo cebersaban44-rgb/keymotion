@@ -75,9 +75,13 @@ struct Board {
     #[serde(default)]
     no_per_key: bool,
     /// USB id and the highest brightness and speed the maker's driver
-    /// writes on it, for those below the family's.
+    /// writes on it, for those where that isn't the family's 5.
     #[serde(default)]
     level_max: Vec<(u16, u16, u8)>,
+    /// USB id and the family's effects the maker's driver doesn't show for
+    /// it.
+    #[serde(default)]
+    no_effects: Vec<(u16, u16, Vec<u8>)>,
     /// The maker's driver has no macro page for it.
     #[serde(default)]
     no_macros: bool,
@@ -243,6 +247,7 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
             settings: settings((vid, pid)),
             one_color: b.one_color.contains(&(vid, pid)),
             level_max: b.level_max.iter().find(|l| (l.0, l.1) == (vid, pid)).map(|l| l.2),
+            no_effects: b.no_effects.iter().find(|e| (e.0, e.1) == (vid, pid)).map(|e| e.2.clone()).unwrap_or_default(),
             verified: false,
             verified_firmware: Vec::new(),
             verified_features: Vec::new(),
@@ -415,11 +420,27 @@ mod tests {
             (mode("board-x87pro-aa", 0x80A1).level_max, mode("board-x87pro-aa", 0x8802).level_max),
             (Some(4), None)
         );
+        // The MK87.
+        assert_eq!(mode("board-ajazz-keyboard-aa-8047", 0x8047).level_max, Some(6));
+        assert_eq!(mode("board-nk87-bl-aa", 0x8016).no_effects, [6, 8]);
+        assert_eq!(mode("board-eweadn-x87-aa", 0x8001).no_effects, [6, 7, 8]);
+        assert!(mode("board-eweadn-x87-aa", 0x80B2).no_effects.is_empty());
+        assert_eq!(mode("board-cd108-hb-aa", 0x8006).no_effects.len(), 9);
+        let sk98: Vec<u8> = (0..20).filter(|m| !mode("board-ajazz-sk98-aa", 0x800D).no_effects.contains(m)).collect();
+        assert_eq!(sk98, [0, 2, 9, 13, 14, 19]);
+        let six = all.iter().filter(|m| m.modes.iter().any(|q| q.level_max == Some(6))).count();
+        assert!(six >= 308, "{six}");
         for m in &all {
             for q in m.modes.iter().filter(|q| q.one_color) {
                 assert!(!q.capabilities.contains(&Capability::PerKeyRgb), "{}", m.id);
             }
-            assert!(m.modes.iter().all(|q| q.level_max.is_none_or(|l| (2..5).contains(&l))), "{}", m.id);
+            for q in &m.modes {
+                assert!(q.level_max.is_none_or(|l| l == 4 || l == 6), "{}: 5 is the family's", m.id);
+                // "Off" is everyone's, and the family's effects end at 19.
+                assert!(q.no_effects.iter().all(|e| (1..20).contains(e)) && q.no_effects.is_sorted(), "{}", m.id);
+                let plain = q.level_max.is_none() && q.no_effects.is_empty();
+                assert!(plain || m.protocol_of(q) == Protocol::AjazzAa, "{}: not measured there", m.id);
+            }
         }
     }
 
