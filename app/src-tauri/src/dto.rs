@@ -838,6 +838,9 @@ pub enum MacroBudgetRule {
     /// SparkLink: 960 steps for 16 macros together, whatever their number.
     #[serde(rename = "steps")]
     Steps,
+    /// Shinetek's: 60 steps in each macro, whatever they add up to.
+    #[serde(rename = "each")]
+    Each,
     /// Not known: no macros are offered.
     #[serde(rename = "unknown")]
     Unknown,
@@ -879,6 +882,14 @@ pub struct KeyActionSupport {
     /// The media keys it takes, by their usage; `null`: all of the list.
     #[ts(type = "Array<number> | null")]
     pub media: Option<&'static [u16]>,
+    /// A key together with Ctrl, Shift, Alt or Win; Windows' own shortcuts
+    /// among them.
+    pub shortcuts: bool,
+    /// Mouse buttons and the wheel on a key.
+    pub mouse: bool,
+    /// Its Fn layer can be changed. Where the keyboard itself decides,
+    /// [`AaStatus::fn_layer_closed`] tells.
+    pub fn_layer: bool,
 }
 
 impl KeyActionSupport {
@@ -892,6 +903,9 @@ impl KeyActionSupport {
         mouse_in_macros: true,
         high_f_keys: true,
         media: None,
+        shortcuts: true,
+        mouse: true,
+        fn_layer: true,
     };
 }
 
@@ -1328,6 +1342,8 @@ pub struct KeyboardInfo {
     /// itself; what is chosen on the keyboard until then is replaced. Only
     /// the AK820 MAX tells of a light chosen on it: that one stays, if
     /// Keymotion is running and the cable is in at that moment.
+    /// `macros`: the guide's macro is on Page Down until then, which types
+    /// its nine letters.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub put_back_waits: Option<Vec<kb_features::UnlockStep>>,
@@ -1647,6 +1663,16 @@ mod tests {
     fn the_pages_are_told_about_every_keyboard_what_its_family_is_known_for() {
         let keys =
             |yes| KeyActionSupport { disabled: yes, hold_macro: yes, double_click: yes, ..KeyActionSupport::EVERY };
+        let shinetek = KeyActionSupport {
+            toggle_macro: false,
+            mouse_in_macros: false,
+            high_f_keys: false,
+            media: Some(&crate::shinetek::MEDIA_KEYS),
+            shortcuts: false,
+            mouse: false,
+            fn_layer: false,
+            ..keys(false)
+        };
         for m in kb_devices::catalogue().unwrap() {
             for mode in m.modes_of(kb_devices::ConnectionKind::Usb) {
                 let info = on_the_cable(m, mode);
@@ -1656,8 +1682,8 @@ mod tests {
                 let (suffix, battery, budget, proven_frames, actions) = match family {
                     "sonix-ff13" => ("", false, "ff13", 135, keys(true)),
                     "ajazz-aa" => (".aa", true, "aa", 0, keys(false)),
-                    "shinetek-ff02" => (".st", true, "unknown", 0, keys(false)),
-                    "shinetek-ff01" => (".st1", false, "unknown", 0, keys(false)),
+                    "shinetek-ff02" => (".st", true, "each", 0, shinetek),
+                    "shinetek-ff01" => (".st1", false, "unknown", 0, shinetek),
                     "sparklink" => (
                         ".spark",
                         false,
@@ -1675,7 +1701,9 @@ mod tests {
                     other => panic!("say here what a keyboard of the {other} family is known for"),
                 };
                 let (ff13, aa, spark) = (family == "sonix-ff13", family == "ajazz-aa", family == "sparklink");
-                assert_eq!(info.limits.key_actions.media.map(<[u16]>::len), spark.then_some(14));
+                let media = [("sparklink", 14), ("shinetek-ff02", 18), ("shinetek-ff01", 18)];
+                let media = media.into_iter().find_map(|(of, keys)| (of == family).then_some(keys));
+                assert_eq!(info.limits.key_actions.media.map(<[u16]>::len), media);
                 assert_eq!(json["recordId"], format!("{}{suffix}", m.id));
                 assert_eq!(json["batteryOverUsb"], battery, "{}", m.id);
                 let facts = serde_json::json!({

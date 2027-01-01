@@ -16,8 +16,10 @@
 //!   Nothing of that goes out by itself: [`StDriver::next_due`] says that
 //!   there is something, and the actor decides when (device.rs
 //!   `may_put_back`).
-//! * **A macro** belongs to the key it is on. The guide's is put on Page
-//!   Down, and its own code takes it off.
+//! * **A macro** belongs to the key it is on: the keyboard has no list of
+//!   them. The app's macros go onto every key that plays them, and onto those
+//!   again when one changes ([`StDriver::write_macros`]). The guide's is put on
+//!   Page Down, and what that key did before takes it off.
 //! * **Keys** are written one by one, only those that change. None can be
 //!   read: one whose write may not have arrived is written again next time.
 //!
@@ -30,7 +32,7 @@
 //! that a profile made on another keyboard never starts one of them, nor
 //! the other way round.
 
-use crate::driver::{Error, Result};
+use crate::driver::{Error, Held, Result};
 use crate::dto::{parse_hex, ColorRow, DeviceReport, EffectRequest, OwnColors, OwnEffect, ReportedScreen};
 use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps, Unread};
 use crate::settings;
@@ -41,8 +43,9 @@ use kb_core::shinetek::{
 use kb_devices::Protocol;
 use kb_features::UnlockStep;
 use kb_protocol::shinetek::light::{Colors, EffectSpec, GRADIENTS, MAX_STEP, PALETTE, RAINBOW};
-use kb_protocol::shinetek::{keys, paint, FN_KEY};
-use kb_protocol::sonix::keymap::{KeyAction, Layer};
+use kb_protocol::shinetek::{keys, macros, paint, FN_KEY};
+use kb_protocol::sonix::keymap::{KeyAction, Layer, MacroPlay};
+use kb_protocol::sonix::macros::{MacroStep, StepKind};
 use kb_protocol::sonix::{scale_to_level, EffectSettings, Rgb, MAX_LEVEL};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -67,6 +70,8 @@ const LIVE_RESTS: &str = "live lights rest on this keyboard for now";
 const NO_LIVE: &str = "this keyboard has no live lights";
 const OTHER_COLOR: &str = "this keyboard's effects have eight fixed colors, and this is none of them";
 const OTHER_KEY: &str = "on this keyboard a key can become another key or a media key, nothing else";
+const MACRO_PLAYS: &str = "on this keyboard a macro plays once or so many times, nothing else";
+const MACRO_KEYS: &str = "on this keyboard a macro presses keys only, no mouse buttons";
 const BASE_ONLY: &str = "on this keyboard only the keys without Fn can be changed";
 
 /// After a stream that failed, no new one is opened before this.
@@ -130,18 +135,53 @@ impl NotedLight {
     }
 }
 
+/// The media keys a key can become, as the pages know them.
+pub const MEDIA_KEYS: [u16; MEDIA.len()] = {
+    let mut usages = [0; MEDIA.len()];
+    let mut i = 0;
+    while i < usages.len() {
+        usages[i] = MEDIA[i].0;
+        i += 1;
+    }
+    usages
+};
+
+/// What a key does, as it is written onto it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Does {
+    /// It is the key with this code: another one, or itself.
+    Acts(u8),
+    /// It plays a macro: each step's key, whether that goes down, and the
+    /// wait after it in milliseconds.
+    Plays { times: u8, steps: Vec<(u8, bool, u32)> },
+}
+
+impl Does {
+    /// The way of writing it takes.
+    fn way(&self) -> UnlockStep {
+        match self {
+            Self::Acts(_) => UnlockStep::Keymap,
+            Self::Plays { .. } => UnlockStep::Macros,
+        }
+    }
+}
+
 /// A key that acts as another, or plays a macro, for the guide's sake.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct TriedKey {
     key: u8,
-    /// What it goes back to: its own code, or what the app had it do.
-    back: u8,
+    /// What it goes back to: itself, or what the app had it do.
+    back: Does,
+    /// It plays the guide's macro until then.
+    #[serde(default)]
+    plays: bool,
 }
 
 /// What the guide has put back, for an owner who doesn't see it: the same can
 /// be sent once more until the guide ends, something is saved or a light is
 /// chosen on the keyboard.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 struct Again {
     light: bool,
     key: Option<TriedKey>,
@@ -166,11 +206,16 @@ struct Notes {
     tried_key: Option<TriedKey>,
     /// Keys (by their codes) whose last write may not have arrived.
     unsure_keys: BTreeSet<u8>,
+    /// Keys a save with macros is at, and what the app's record says they do.
+    /// A macro goes out in three parts: cut off in between, half of one could
+    /// leave a key pressed. So the record's goes back onto all of them, as if
+    /// the save had never begun.
+    keys_back: Vec<(u8, Does)>,
 }
 
 impl Notes {
     fn has_to_be_put_back(&self) -> bool {
-        self.trying_light || self.tried_key.is_some()
+        self.trying_light || self.tried_key.is_some() || !self.keys_back.is_empty()
     }
 
     /// The light from before shows again, or another that its owner chose.
@@ -281,6 +326,41 @@ const MEDIA: [(u16, u8); 18] = [
 fn typed(word: &str) -> Vec<MacroKey> {
     let press = |c: u8| [true, false].map(|down| MacroKey { key: 0x04 + (c - b'a'), down, wait_ms: 20 });
     word.bytes().flat_map(press).collect()
+}
+
+/// What `action` is on the key `own` of `board`, with the app's `macros` by
+/// their slots: the keyboard has none, a macro goes onto each key that plays
+/// it. Until a slot has steps, its keys are themselves.
+fn does_of(board: Board, own: u8, action: KeyAction, macros: &[Vec<MacroStep>]) -> Result<Does> {
+    let KeyAction::Macro { slot, play } = action else {
+        return code_of(own, action).map(Does::Acts);
+    };
+    let times = match play {
+        MacroPlay::Once => 1,
+        MacroPlay::Times(n) => n,
+        MacroPlay::Toggle | MacroPlay::WhileHeld => return Err(Error::Refused(MACRO_PLAYS.into())),
+    };
+    let steps = macros.get(usize::from(slot)).map(Vec::as_slice).unwrap_or_default();
+    if steps.is_empty() {
+        return Ok(Does::Acts(own));
+    }
+    plays(board, own, times, steps)
+}
+
+/// The macro of `steps` on the key `own`, if `board` can play it.
+fn plays(board: Board, own: u8, times: u8, steps: &[MacroStep]) -> Result<Does> {
+    let step = |s: &MacroStep| match s.kind {
+        StepKind::KeyDown => Ok((s.code, true, s.delay_ms.into())),
+        StepKind::KeyUp => Ok((s.code, false, s.delay_ms.into())),
+        StepKind::MouseDown | StepKind::MouseUp => Err(Error::Refused(MACRO_KEYS.into())),
+    };
+    let steps = steps.iter().map(step).collect::<Result<Vec<_>>>()?;
+    macros::assign(board, own, times, &macro_keys(&steps)).map_err(StError::from)?;
+    Ok(Does::Plays { times, steps })
+}
+
+fn macro_keys(steps: &[(u8, bool, u32)]) -> Vec<MacroKey> {
+    steps.iter().map(|&(key, down, wait_ms)| MacroKey { key, down, wait_ms }).collect()
 }
 
 /// The code that makes the key `own` do `action`.
@@ -521,10 +601,33 @@ impl StDriver {
                 left.push(UnlockStep::PerKey);
             }
         }
-        if self.notes.tried_key.is_some() {
-            left.push(UnlockStep::Keymap);
+        let tried = self.notes.tried_key.iter().map(|t| &t.back);
+        for does in tried.chain(self.notes.keys_back.iter().map(|(_, does)| does)) {
+            if !left.contains(&does.way()) {
+                left.push(does.way());
+            }
         }
         left
+    }
+
+    /// [`Self::left`] of the guide's and of live lights, by what was changed
+    /// and not by what the way back is written with: the guide's macro goes
+    /// again as a key does. A save that broke off was said when it did.
+    pub fn changed(&self) -> Vec<UnlockStep> {
+        let lights = self.left().into_iter().filter(|s| matches!(s, UnlockStep::Effect | UnlockStep::PerKey));
+        let key = |t: &TriedKey| if t.plays { UnlockStep::Macros } else { UnlockStep::Keymap };
+        lights.chain(self.notes.tried_key.iter().filter(|_| !self.kb.is_live()).map(key)).collect()
+    }
+
+    /// The way of writing that gives Page Down back after the guide's key or
+    /// macro step.
+    pub fn page_down_goes_by(&self, held: &Held) -> UnlockStep {
+        self.does_now(PAGE_DOWN, held).map_or(UnlockStep::Keymap, |does| does.way())
+    }
+
+    /// Painted keys come back with the light.
+    pub fn paints_again(&self) -> bool {
+        self.notes.painted.is_some()
     }
 
     /// The live mode is open on the keyboard now.
@@ -589,10 +692,15 @@ impl StDriver {
         if self.notes.trying_light {
             self.bring_back()?;
         }
-        if let Some(t) = self.notes.tried_key {
-            let r = self.kb.assign_key(t.key, t.back);
-            self.check(r)?;
+        if let Some(t) = self.notes.tried_key.clone() {
+            self.write_key(t.key, &t.back)?;
             self.note_done(|n| n.tried_key = None);
+        }
+        while let Some((key, does)) = self.notes.keys_back.first().cloned() {
+            self.write_key(key, &does)?;
+            self.note_done(|n| {
+                n.keys_back.remove(0);
+            });
         }
         self.from_before = false;
         Ok(())
@@ -685,19 +793,80 @@ impl StDriver {
         Ok(())
     }
 
+    fn write_key(&mut self, key: u8, does: &Does) -> Result<()> {
+        let r = match does {
+            Does::Acts(code) => self.kb.assign_key(key, *code),
+            Does::Plays { times, steps } => self.kb.assign_macro(key, *times, &macro_keys(steps)),
+        };
+        self.check(r)
+    }
+
+    /// What the app's record says `key` does.
+    fn does_now(&self, key: u8, held: &Held) -> Result<Does> {
+        let action = held.keys.get(&self.led_of(key)?).copied().unwrap_or(KeyAction::Default);
+        does_of(self.kb.board(), key, action, &held.macros)
+    }
+
     /// Make the base layer what `map` says. `held` is what the app's record
-    /// says it holds; only keys that differ are written, and `held` follows
-    /// key by key, also when it ends in an error. A reset to the factory
+    /// says it holds; only keys that differ are written, and its keys follow
+    /// one by one, also when it ends in an error. A reset to the factory
     /// state in between empties it.
-    pub fn apply_keymap(&mut self, layer: Layer, map: &LayerMap, held: &mut LayerMap) -> Result<()> {
+    pub fn apply_keymap(&mut self, layer: Layer, map: &LayerMap, held: &mut Held) -> Result<()> {
         let written = self.write_keys(layer, map, held);
         if self.was_reset {
-            held.clear();
+            *held = Held::default();
         }
         written
     }
 
-    fn write_keys(&mut self, layer: Layer, map: &LayerMap, held: &mut LayerMap) -> Result<()> {
+    /// The app's macros are `slots` from now on: the keys that play one that
+    /// changed get the new one, and are themselves again where it is gone.
+    /// All of it or nothing: a save that breaks off is taken back
+    /// ([`Notes::keys_back`]).
+    pub fn write_macros(&mut self, slots: &[Vec<MacroStep>], held: &Held) -> Result<()> {
+        self.has("macros")?;
+        let board = self.kb.board();
+        // Also those no key plays yet: they would fail later, on a key.
+        for steps in slots.iter().filter(|s| !s.is_empty()) {
+            plays(board, PAGE_DOWN, 1, steps)?;
+        }
+        let in_slot = |all: &[Vec<MacroStep>], slot: u8| all.get(usize::from(slot)).cloned().unwrap_or_default();
+        let mut changes = Vec::new();
+        for (led, key) in board.leds().filter(|&(_, key)| key != FN_KEY) {
+            let action = held.keys.get(&led).copied().unwrap_or(KeyAction::Default);
+            let KeyAction::Macro { slot, .. } = action else { continue };
+            if in_slot(slots, slot) != in_slot(&held.macros, slot) || self.notes.unsure_keys.contains(&key) {
+                let before = self.does_now(key, held).unwrap_or(Does::Acts(key));
+                changes.push((key, does_of(board, key, action, slots)?, before));
+            }
+        }
+        if changes.is_empty() {
+            return Ok(());
+        }
+        self.close_live()?;
+        self.tidy()?;
+        self.again = Again::default();
+        self.note(|n| {
+            n.unsure_keys.extend(changes.iter().map(|c| c.0));
+            n.keys_back = changes.iter().map(|(key, _, before)| (*key, before.clone())).collect();
+        })?;
+        for (sent, (key, does, _)) in changes.iter().enumerate() {
+            if let Err(e) = self.write_key(*key, does) {
+                // Refused before it went out: that key and the rest are as
+                // they were.
+                let gone = if e.is_transport() { changes.len() } else { sent };
+                self.note_done(|n| n.keys_back.truncate(gone));
+                return Err(e);
+            }
+        }
+        self.note_done(|n| {
+            n.keys_back.clear();
+            n.unsure_keys.retain(|k| !changes.iter().any(|c| c.0 == *k));
+        });
+        Ok(())
+    }
+
+    fn write_keys(&mut self, layer: Layer, map: &LayerMap, held: &mut Held) -> Result<()> {
         if layer != Layer::Base {
             return if map.is_empty() { Ok(()) } else { Err(Error::Refused(BASE_ONLY.into())) };
         }
@@ -710,9 +879,10 @@ impl StDriver {
         let mut changes = Vec::new();
         for (led, key) in board.leds().filter(|&(_, key)| key != FN_KEY) {
             let action = |m: &LayerMap| m.get(&led).copied().unwrap_or(KeyAction::Default);
-            let (new, old) = (action(map), action(held));
+            let (new, old) = (action(map), action(&held.keys));
             if new != old || self.notes.unsure_keys.contains(&key) {
-                changes.push((led, key, code_of(key, new)?, new));
+                let before = self.does_now(key, held).unwrap_or(Does::Acts(key));
+                changes.push((led, key, does_of(board, key, new, &held.macros)?, before, new));
             }
         }
         if changes.is_empty() {
@@ -724,16 +894,23 @@ impl StDriver {
         self.note(|n| n.unsure_keys.extend(changes.iter().map(|c| c.1)))?;
         let mut arrived = Vec::new();
         let mut result = Ok(());
-        for (led, key, code, new) in changes {
-            let r = self.kb.assign_key(key, code);
-            result = self.check(r);
+        for (led, key, does, before, new) in changes {
+            // One packet arrives or doesn't; a macro is three.
+            let parts = does.way() == UnlockStep::Macros;
+            if parts {
+                result = self.note(|n| n.keys_back = vec![(key, before)]);
+            }
+            result = result.and_then(|()| self.write_key(key, &does));
+            if parts && !matches!(&result, Err(e) if e.is_transport()) {
+                self.note_done(|n| n.keys_back.clear());
+            }
             if result.is_err() {
                 break;
             }
             arrived.push(key);
             match new {
-                KeyAction::Default => held.remove(&led),
-                _ => held.insert(led, new),
+                KeyAction::Default => held.keys.remove(&led),
+                _ => held.keys.insert(led, new),
             };
         }
         self.note_done(|n| n.unsure_keys.retain(|k| !arrived.contains(k)));
@@ -894,10 +1071,9 @@ impl StDriver {
 
     /// Note down that Page Down is about to do something else, and what it
     /// goes back to.
-    fn tries_page_down(&mut self, held: &LayerMap) -> Result<()> {
-        let led = self.led_of(PAGE_DOWN)?;
-        let back = code_of(PAGE_DOWN, held.get(&led).copied().unwrap_or(KeyAction::Default))?;
-        self.note(|n| n.tried_key = Some(TriedKey { key: PAGE_DOWN, back }))
+    fn tries_page_down(&mut self, held: &Held, plays: bool) -> Result<()> {
+        let back = self.does_now(PAGE_DOWN, held)?;
+        self.note(|n| n.tried_key = Some(TriedKey { key: PAGE_DOWN, back, plays }))
     }
 
     fn led_of(&self, key: u8) -> Result<u8> {
@@ -1063,10 +1239,10 @@ impl Steps for StDriver {
         Ok(())
     }
 
-    fn change_key(&mut self, held: &LayerMap) -> Result<()> {
+    fn change_key(&mut self, held: &Held) -> Result<()> {
         self.has("changing a single key")?;
         self.look()?;
-        self.tries_page_down(held)?;
+        self.tries_page_down(held, false)?;
         let r = self.kb.assign_key(PAGE_DOWN, PAUSE);
         self.check(r)
     }
@@ -1074,24 +1250,43 @@ impl Steps for StDriver {
     fn key_back(&mut self) -> Result<()> {
         // Without a change of the guide's its own code would go over what
         // its owner had set.
-        let tried = self.notes.tried_key.or(self.again.key).ok_or(Error::NotNow)?;
-        let r = self.kb.assign_key(tried.key, tried.back);
-        self.check(r)?;
+        let tried = self.notes.tried_key.clone().or_else(|| self.again.key.clone()).ok_or(Error::NotNow)?;
+        self.write_key(tried.key, &tried.back)?;
         self.note_done(|n| n.tried_key = None);
         self.again.key = Some(tried);
         Ok(())
     }
 
-    fn put_macro(&mut self, held: &LayerMap) -> Result<()> {
+    fn put_macro(&mut self, held: &Held) -> Result<()> {
         self.has("macros")?;
         self.look()?;
-        self.tries_page_down(held)?;
+        self.tries_page_down(held, true)?;
         let r = self.kb.assign_macro(PAGE_DOWN, 1, &typed(WORD));
         self.check(r)
     }
 
     /// The key's own code takes the macro off it, as on AJAZZ's pages.
     fn macro_back(&mut self) -> Result<()> {
+        // A key of the step before is no macro.
+        if !self.notes.tried_key.as_ref().or(self.again.key.as_ref()).is_some_and(|t| t.plays) {
+            return Err(Error::NotNow);
+        }
+        self.key_back()
+    }
+
+    fn key_anew(&mut self) -> Result<()> {
+        // Only after the plain way back.
+        let over = self.notes.tried_key.is_none();
+        let tried = self.again.key.clone().filter(|t| t.plays && over).ok_or(Error::NotNow)?;
+        let key = tried.key;
+        // Nobody can say what is on it now: the next save of keys writes it
+        // again, whatever the app's record says.
+        self.note(|n| {
+            n.unsure_keys.insert(key);
+            n.tried_key = Some(tried);
+        })?;
+        let r = self.kb.assign_key(key, PAUSE);
+        self.check(r)?;
         self.key_back()
     }
 

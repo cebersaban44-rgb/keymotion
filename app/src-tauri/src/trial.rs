@@ -63,6 +63,9 @@ thread_local! {
     /// Tests about the locks themselves look at a keyboard nobody has said
     /// anything about, whatever owners say by then.
     pub static NO_PROOFS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The macro step of Shinetek's keyboards, before their model files have
+    /// it. To go when they do.
+    pub static MACROS_TOO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The ways of writing owners' results open on this keyboard for everyone,
@@ -695,6 +698,10 @@ pub fn offered(model: &Model, mode: &ModeSpec, step: UnlockStep) -> bool {
         return false;
     }
     let has = |c: &Capability| mode.capabilities.contains(c);
+    #[cfg(test)]
+    if MACROS_TOO.get() && step == UnlockStep::Macros {
+        return has(&Capability::Keymap);
+    }
     match step {
         // Macros are put back where the keyboard has them.
         UnlockStep::Restore => has(&Capability::Keymap),

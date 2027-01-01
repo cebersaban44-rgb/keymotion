@@ -90,7 +90,8 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const blocked = useWriteBlock(kb, "keymap");
   // The keyboard doesn't say which of its Fn shortcuts are built in: that
   // layer stays as it is.
-  const fnClosed = aaStatusOf(kb)?.fnLayerClosed ?? false;
+  const { keyActions } = kb.limits;
+  const fnClosed = !keyActions.fnLayer || (aaStatusOf(kb)?.fnLayerClosed ?? false);
   const closed = layer === "fn" && fnClosed;
   // Edits made on it before that was known (an earlier version, a backup
   // file) could never be saved.
@@ -300,11 +301,20 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
           select(led);
         };
 
+  const macros = kb.features.includes("macros");
+  const what: MessageKey = keyActions.highFKeys
+    ? "km.eyebrow"
+    : keyActions.shortcuts
+      ? "km.eyebrow.keys"
+      : macros
+        ? "km.eyebrow.plain.macros"
+        : "km.eyebrow.plain";
+
   return (
     <div className="@container flex flex-col gap-5">
       <header>
         <h1 className="page-title">{t("nav.keymap")}</h1>
-        <p className="page-desc">{t(kb.limits.keyActions.highFKeys ? "km.eyebrow" : "km.eyebrow.keys")}</p>
+        <p className="page-desc">{t(what)}</p>
         <Tabs
           className="mt-3.5"
           label={t("nav.keymap")}
@@ -373,7 +383,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
                 disabled={!loaded}
                 support={kb.limits.keyActions}
                 f13={reachNote(kb, F13)}
-                macros={kb.features.includes("macros")}
+                macros={macros}
               />
               {shown === "actions" && rows.length > 0 && busy && (
                 <section className="card flex flex-col gap-2 p-5">{list}</section>
@@ -397,6 +407,13 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
             {shown === "actions" && !(now && readyShortcut(ready, now)) ? <NeedsCard /> : <LayerCard layer={layer} />}
           </div>
         </div>
+      )}
+
+      {/* What its keys do can't be read: the page has only its own changes. */}
+      {!closed && !kb.facts.confirmsSaves && (
+        <p className="max-w-[80ch] text-[12px] text-ink-2" data-keys-unread>
+          {t("km.unread")}
+        </p>
       )}
 
       {!stage && <KeyTester />}
@@ -612,10 +629,12 @@ function Picker({
           options={[
             { value: "keys", label: t("km.cat.keys") },
             { value: "media", label: t("km.cat.media") },
-            { value: "mouse", label: t("km.cat.mouse") },
+            ...(support.mouse ? [{ value: "mouse" as const, label: t("km.cat.mouse") }] : []),
             ...(macros ? [{ value: "macro" as const, label: t("km.cat.macro") }] : []),
-            { value: "actions", label: t("km.cat.actions"), title: t("km.cat.actions.hint") },
-            { value: "special", label: t("km.cat.special") },
+            ...(support.highFKeys || support.shortcuts ? [{ value: "actions" as const, label: t("km.cat.actions"), title: t("km.cat.actions.hint") }] : []),
+            // Without "off" there is only the way back in it, and the card of
+            // the chosen key has that too.
+            ...(support.disabled || support.mouse ? [{ value: "special" as const, label: t("km.cat.special") }] : []),
           ]}
         />
       </div>
@@ -629,22 +648,24 @@ function Picker({
 
       {category === "keys" && catalog && (
         <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-bg-raise px-3 py-2.5">
-            <span className="mr-1 text-[12px] font-medium">{t("km.with")}</span>
-            {MOD_TOGGLES.map((m) => (
-              <button
-                key={m.bit}
-                type="button"
-                aria-pressed={(mods & m.bit) !== 0}
-                disabled={off}
-                onClick={() => setMods(mods ^ m.bit)}
-                className={chip((mods & m.bit) !== 0)}
-              >
-                {m.name}
-              </button>
-            ))}
-            <span className="ml-auto text-[11px] text-ink-3">{t("km.with.hint")}</span>
-          </div>
+          {support.shortcuts && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-bg-raise px-3 py-2.5">
+              <span className="mr-1 text-[12px] font-medium">{t("km.with")}</span>
+              {MOD_TOGGLES.map((m) => (
+                <button
+                  key={m.bit}
+                  type="button"
+                  aria-pressed={(mods & m.bit) !== 0}
+                  disabled={off}
+                  onClick={() => setMods(mods ^ m.bit)}
+                  className={chip((mods & m.bit) !== 0)}
+                >
+                  {m.name}
+                </button>
+              ))}
+              <span className="ml-auto text-[11px] text-ink-3">{t("km.with.hint")}</span>
+            </div>
+          )}
           {GROUPS.map((g) => {
             const items = catalog.keys.filter((k) => k.group === g && (support.highFKeys || k.code < F13 || k.code > F24));
             return (

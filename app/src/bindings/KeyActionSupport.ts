@@ -37,4 +37,18 @@ highFKeys: boolean,
 /**
  * The media keys it takes, by their usage; `null`: all of the list.
  */
-media: Array<number> | null, };
+media: Array<number> | null, 
+/**
+ * A key together with Ctrl, Shift, Alt or Win; Windows' own shortcuts
+ * among them.
+ */
+shortcuts: boolean, 
+/**
+ * Mouse buttons and the wheel on a key.
+ */
+mouse: boolean, 
+/**
+ * Its Fn layer can be changed. Where the keyboard itself decides,
+ * [`AaStatus::fn_layer_closed`] tells.
+ */
+fnLayer: boolean, };

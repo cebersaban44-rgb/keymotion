@@ -46,6 +46,9 @@ export const FF13_LIMITS: KeyboardLimits = {
     mouseInMacros: true,
     highFKeys: true,
     media: null,
+    shortcuts: true,
+    mouse: true,
+    fnLayer: true,
   },
 };
 
