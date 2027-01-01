@@ -14,15 +14,17 @@
 //! one about a light area, a profile or a macro only if the keyboard said
 //! that it has that one.
 //!
-//! Writes have a door of their own, [`guard_write`]: three commands of
+//! Writes have a door of their own, [`guard_write`]: five commands of
 //! [`Write`] pass it, whole packets again. The lights' two only for an area
 //! and an effect this very keyboard said it has; a key's only on the base
-//! layer, and never with one of the keyboard's own functions.
+//! layer; a macro's two only for a slot it has; and none of them with one of
+//! the keyboard's own functions.
 
 use super::global::{self, Area, MacroSpace};
 use super::info::{DeviceInfo, Kind, Version};
 use super::keymap::Code;
 use super::light::{Effect, Palette};
+use super::macros::{self, MacroHead, MacroStep, STEPS_PER_PART};
 use super::request::AREAS;
 use super::{frame, CodecError, Read, Write};
 
@@ -33,7 +35,7 @@ pub struct Known {
     profiles: u8,
     areas: [Option<Area>; AREAS as usize],
     double_lamps: bool,
-    macros: u8,
+    macros: MacroSpace,
 }
 
 /// Why nothing more is asked.
@@ -47,8 +49,13 @@ pub enum Stop {
 
 impl Known {
     /// Nothing yet.
-    pub const NOTHING: Self =
-        Self { protocol: None, profiles: 0, areas: [None; AREAS as usize], double_lamps: false, macros: 0 };
+    pub const NOTHING: Self = Self {
+        protocol: None,
+        profiles: 0,
+        areas: [None; AREAS as usize],
+        double_lamps: false,
+        macros: MacroSpace { slots: 0, steps: 0 },
+    };
 
     /// A running keyboard with this protocol; for anything else, why not.
     pub fn keyboard(protocol: Version, info: &DeviceInfo) -> Result<Self, Stop> {
@@ -59,7 +66,7 @@ impl Known {
         } else {
             // One too old to be asked about its macros has 16.
             let old = Read::MacroSpace.since().is_some_and(|since| protocol < since);
-            let macros = if old { MacroSpace::UNASKED.slots } else { 0 };
+            let macros = if old { MacroSpace::UNASKED } else { Self::NOTHING.macros };
             Ok(Self { protocol: Some(protocol), macros, ..Self::NOTHING })
         }
     }
@@ -69,7 +76,7 @@ impl Known {
     pub fn hears(&mut self, read: Read, reply: &[u8]) -> Result<(), CodecError> {
         match read {
             Read::ProfileCount => self.profiles = global::profile_count(reply)?,
-            Read::MacroSpace => self.macros = MacroSpace::parse(reply)?.slots,
+            Read::MacroSpace => self.macros = MacroSpace::parse(reply)?,
             Read::DoubleLamps => self.double_lamps = global::double_lamps(reply)?,
             Read::Areas => {
                 self.areas = Self::NOTHING.areas;
@@ -80,6 +87,16 @@ impl Known {
             _ => {}
         }
         Ok(())
+    }
+
+    /// How many macros it has, of those a key can name.
+    pub fn macro_slots(&self) -> u8 {
+        self.macros.slots.min(MacroSpace::UNASKED.slots)
+    }
+
+    /// Room for the steps of all macros together.
+    pub fn macro_steps(&self) -> u16 {
+        self.macros.steps
     }
 
     /// The light area `index`, if the keyboard named it.
@@ -107,7 +124,7 @@ impl Known {
                 (self.area(area).is_some(), "light area")
             }
             Read::Lamps { area, part } => (self.area(area).is_some_and(|a| part < a.parts()), "lamp"),
-            Read::MacroHead { slot } | Read::MacroSteps { slot, .. } => (slot < self.macros, "macro"),
+            Read::MacroHead { slot } | Read::MacroSteps { slot, .. } => (slot < self.macro_slots(), "macro"),
             _ => return Ok(()),
         };
         if named {
@@ -191,7 +208,7 @@ pub fn listed(wire: &[u8]) -> Result<Read, Blocked> {
     Read::parse(&wire[1..]).ok_or(Blocked::NotListed { group, command })
 }
 
-/// [`listed`] for a packet that changes something: which of the three writes
+/// [`listed`] for a packet that changes something: which of the five writes
 /// it is that may be sent.
 pub fn listed_write(wire: &[u8]) -> Result<Write, Blocked> {
     let (group, command) = packet(wire)?;
@@ -212,16 +229,24 @@ pub enum Told {
     Effect(Effect),
     Palette(Palette),
     Code(Code),
+    /// A macro's head, and one part of its steps, zeros behind the last.
+    Macro(MacroHead),
+    Steps {
+        part: u8,
+        steps: [MacroStep; STEPS_PER_PART],
+    },
 }
 
 /// Check one packet that changes something, exactly as it will be written,
 /// and say what it is: the effect (`05 02 area 00`) or its colours (`05 02
-/// area 01`), in an area the keyboard has, or one key of the base layer (`03
-/// 04 00`).
+/// area 01`), in an area the keyboard has; one key of the base layer (`03 04
+/// 00`); a macro's head or steps (`07 02`, `07 04`) in a slot it has.
 ///
 /// The effect must be one it has, with values that can be chosen; the
 /// colours without their fourth byte, as AJAZZ's page writes them; the code
-/// one the app can place. Or it is among what the keyboard `told`.
+/// one the app can place; the macro one the app can make, of keys of the
+/// keyboard alone, or none at all (AJAZZ's head for that, and zeros over the
+/// steps). Or it is among what the keyboard `told`.
 pub fn guard_write(known: Known, wire: &[u8], told: &[Told]) -> Result<Write, Blocked> {
     let write = listed_write(wire)?;
     if known.protocol().is_none() {
@@ -246,6 +271,25 @@ pub fn guard_write(known: Known, wire: &[u8], told: &[Told]) -> Result<Write, Bl
         Write::Palette { area, palette } => {
             the(*area)?;
             if !told.contains(&Told::Palette(*palette)) && palette.0.iter().any(|s| s.h != 0) {
+                return Err(Blocked::NotListed { group: wire[1], command: wire[2] });
+            }
+        }
+        Write::MacroHead { slot, head } => {
+            if *slot >= known.macro_slots() || head.steps > known.macro_steps() {
+                return Err(Blocked::NotNamed("macro"));
+            }
+            let fits = head.can_be_chosen() || *head == MacroHead::EMPTY;
+            if !fits && !told.contains(&Told::Macro(*head)) {
+                return Err(Blocked::NotListed { group: wire[1], command: wire[2] });
+            }
+        }
+        Write::MacroSteps { slot, part, steps } => {
+            if *slot >= known.macro_slots() {
+                return Err(Blocked::NotNamed("macro"));
+            }
+            let back = told.contains(&Told::Steps { part: *part, steps: macros::whole_part(steps) });
+            let nothing = steps.iter().all(|s| *s == MacroStep::default());
+            if !back && !nothing && !steps.iter().all(|s| Code(s.code).is_key()) {
                 return Err(Blocked::NotListed { group: wire[1], command: wire[2] });
             }
         }
@@ -281,7 +325,7 @@ mod tests {
         profiles: 10,
         areas: [strip(0), strip(1), strip(2), strip(3), strip(4), strip(5)],
         double_lamps: false,
-        macros: 16,
+        macros: MacroSpace::UNASKED,
     };
 
     /// One of this protocol that has said nothing else.
@@ -512,7 +556,7 @@ mod tests {
     }
 
     #[test]
-    fn of_all_256_by_256_commands_only_the_lights_and_a_key_are_written() {
+    fn of_all_256_by_256_commands_only_the_lights_a_key_and_macros_are_written() {
         let mut passed = HashSet::new();
         for group in 0..=255u8 {
             for command in 0..=255u8 {
@@ -522,7 +566,9 @@ mod tests {
                         (w[3], w[4]) = (third, fourth);
                         if listed_write(&w).is_ok() {
                             passed.insert((group, command, third, fourth));
-                            let has = group == 3 || third < 2;
+                            // Zeros over a macro's steps take them out; a
+                            // head of zeros is none anybody writes.
+                            let has = group == 3 || (group == 5 && third < 2) || (group, command) == (7, 4);
                             assert_eq!(guard_write(KEYS_AND_STRIP, &w, &[]).is_ok(), has);
                         }
                     }
@@ -533,6 +579,10 @@ mod tests {
         // And zeros behind `03 04`: the first key of a row does nothing.
         let mut written: HashSet<_> = (0..AREAS).flat_map(|a| [(5, 2, a, 0), (5, 2, a, 1)]).collect();
         written.extend([(3, 4, 0, 0), (3, 4, 0, 1), (3, 4, 0, 2)]);
+        // And an empty macro, and steps that do nothing (part 255 is none).
+        written.extend((0..16).flat_map(|slot| [(7, 2, slot, 0), (7, 4, slot, 0), (7, 4, slot, 1), (7, 4, slot, 2)]));
+        // A head's fourth byte 1 is a valid macro without steps.
+        written.extend((0..16).map(|slot| (7, 2, slot, 1)));
         assert_eq!(passed, written);
         // And no question is a write, nor a write a question.
         for r in Read::all() {
@@ -616,6 +666,51 @@ mod tests {
     }
 
     #[test]
+    fn a_macro_is_one_the_app_can_make_or_what_was_there() {
+        let mut known = of([1, 3, 0, 0]);
+        known.macros = MacroSpace { slots: 3, steps: 20 };
+        let head = |slot, head| Write::MacroHead { slot, head }.wire().unwrap();
+        let good = MacroHead { valid: 1, steps: 20, repeat: 1, play: 0 };
+        assert!(guard_write(known, &head(2, good), &[]).is_ok());
+        assert_eq!(guard_write(known, &head(3, good), &[]), Err(Blocked::NotNamed("macro")));
+        assert_eq!(guard_write(known, &head(2, MacroHead { steps: 21, ..good }), &[]), Err(Blocked::NotNamed("macro")));
+        assert!(guard_write(of([1, 3, 0, 0]), &head(0, good), &[]).is_err(), "it has not said how many it has");
+        // None at all: AJAZZ's head for it, and zeros over the steps.
+        assert!(guard_write(known, &head(2, MacroHead::EMPTY), &[]).is_ok());
+        let zeros = |slot| Write::MacroSteps { slot, part: 1, steps: vec![MacroStep::default()] }.wire().unwrap();
+        assert!(guard_write(known, &zeros(2), &[]).is_ok() && guard_write(known, &zeros(3), &[]).is_err());
+        for odd in [MacroHead::default(), MacroHead { play: 2, ..good }, MacroHead { repeat: 0, ..good }] {
+            assert!(guard_write(known, &head(0, odd), &[]).is_err(), "{odd:?}");
+            assert!(guard_write(known, &head(0, odd), &[Told::Macro(good)]).is_err(), "{odd:?}");
+            assert!(guard_write(known, &head(0, odd), &[Told::Macro(odd)]).is_ok(), "{odd:?}");
+        }
+        let steps = |slot, code| {
+            let step = MacroStep { down: true, delay_ms: 10, code };
+            Write::MacroSteps { slot, part: 0, steps: vec![step] }.wire().unwrap()
+        };
+        let told = |part, code| {
+            let step = MacroStep { down: true, delay_ms: 10, code };
+            [Told::Macro(good), Told::Steps { part, steps: macros::whole_part(&[step]) }]
+        };
+        for (slot, code, made, back) in [
+            (0, 0x04, true, true),
+            (0, 0xE1, true, true),
+            (0, 0x68, false, true),
+            (3, 0x04, false, false),
+            (0, 0x4100, false, true),
+            (0, 0xF200, false, false),
+            (0, 0xF500, false, true),
+        ] {
+            assert_eq!(guard_write(known, &steps(slot, code), &[]).is_ok(), made, "{slot} {code:04X}");
+            assert_eq!(guard_write(known, &steps(slot, code), &told(0, code)).is_ok(), back, "{slot} {code:04X}");
+            // Not another part's, nor other steps of the same one.
+            for other in [told(1, code), told(0, code ^ 1)] {
+                assert_eq!(guard_write(known, &steps(slot, code), &other).is_ok(), made, "{slot} {code:04X}");
+            }
+        }
+    }
+
+    #[test]
     fn a_key_gets_what_the_app_can_place_or_what_it_had() {
         let known = of([1, 3, 0, 0]);
         let key = |layer: u8, col: u8, code: u16| wire(&[3, 4, layer, 1, col, code as u8, (code >> 8) as u8]);
@@ -660,8 +755,8 @@ mod tests {
             let packet = w.wire().unwrap();
             assert!(matches!(guard(NEW, &packet), Err(Blocked::NotListed { .. })), "{w:?}");
             assert!(listed(&packet).is_err(), "nor past the channel");
-            // Of the writes, the lights' and a key's alone have a door.
-            let open = matches!(w, Write::Effect { .. } | Write::Palette { .. } | Write::Key { .. });
+            // Of the writes, the lamps' alone has no door.
+            let open = !matches!(w, Write::Lamps { .. });
             assert_eq!(guard_write(KEYS_AND_STRIP, &packet, &[]).is_ok(), open, "{w:?}");
             assert_eq!(listed_write(&packet).is_ok(), open, "{w:?}");
         }

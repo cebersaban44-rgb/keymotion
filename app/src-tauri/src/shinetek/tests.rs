@@ -434,7 +434,7 @@ fn a_light_chosen_while_the_old_one_waits_is_the_one_that_stays() {
             d.show().unwrap();
         },
     ];
-    let tried = Light { effect: 7, color: 5, ..old_light(Board::Ak820Max) };
+    let tried = Light { effect: 7, color: 5, ..old_light(Board::Ak820Max) }.fitted(Board::Ak820Max).unwrap();
     for (i, change) in changes.into_iter().enumerate() {
         for theirs in [Light { effect: 9, ..Light::FACTORY }, tried] {
             let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-waits"));
