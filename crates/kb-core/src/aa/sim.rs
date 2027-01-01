@@ -83,6 +83,11 @@ pub struct Faults {
     /// An options write this soon after a keymap write is echoed but not
     /// done (as another project saw on 769).
     pub options_after_keys: Option<Duration>,
+    /// The cable comes out (power and all) during the next options write,
+    /// with this many bytes of the block programmed: 0 right after the
+    /// erase, 56 before its answer. Every operation fails from then on
+    /// ([`SimState::gone`]).
+    pub cut_options: Option<usize>,
     /// Every write from the n-th FF68 request on is echoed but not done, as
     /// in a power-on animation that started meanwhile.
     pub drop_writes_from: Option<usize>,
@@ -157,6 +162,8 @@ pub struct SimState {
     /// abandoned (command traffic before that is a violation).
     pub upload_quiet: Duration,
     pub faults: Faults,
+    /// The cable is out: every operation on an open channel fails.
+    pub gone: bool,
     requests: usize,
     writes: usize,
     screen_writes: usize,
@@ -286,6 +293,7 @@ impl SimState {
             packets: Vec::new(),
             upload_quiet: Duration::from_secs(1),
             faults: Faults::default(),
+            gone: false,
             requests: 0,
             writes: 0,
             screen_writes: 0,
@@ -397,6 +405,9 @@ impl SimState {
     }
 
     fn receive(&mut self, channel: Channel, wire: &[u8]) -> Result<usize> {
+        if self.gone {
+            return Err(unplugged());
+        }
         if let Err(b) = guard::guard(channel, wire) {
             panic!("the keyboard received a packet the guard refuses ({b}): {:02X?}", &wire[..wire.len().min(12)]);
         }
@@ -426,6 +437,9 @@ impl SimState {
                     self.command_replies.push_back(stray);
                 }
                 let reply = self.handle(req, n);
+                if self.gone {
+                    return Err(unplugged());
+                }
                 let muted = self.faults.mute_from.is_some_and(|m| n >= m);
                 if self.faults.drop_reply != Some(n) && !muted {
                     self.command_replies.extend(reply);
@@ -586,6 +600,10 @@ impl SimState {
                     panic!("the keyboard received options the guard refuses: {b}");
                 }
                 program(&mut self.options, addr, words);
+                if let Some(through) = self.faults.cut_options.take() {
+                    self.options[through..].fill(0xFF);
+                    self.gone = true;
+                }
             }
             cmd::SET_PER_KEY => program(&mut self.per_key, addr, words),
             cmd::SET_MACROS => program(&mut self.macros, addr, words),
@@ -710,6 +728,10 @@ pub struct SimPort {
     channel: Channel,
 }
 
+fn unplugged() -> AaError {
+    AaError::Transport(TransportError::Refused("the simulated cable is out"))
+}
+
 impl OutputPort for SimPort {
     fn write(&mut self, report: &[u8]) -> Result<usize> {
         self.sim.state().receive(self.channel, report)
@@ -717,6 +739,9 @@ impl OutputPort for SimPort {
 
     fn read(&mut self, _timeout_ms: u32) -> Result<Option<Vec<u8>>> {
         let mut s = self.sim.state();
+        if s.gone {
+            return Err(unplugged());
+        }
         Ok(match self.channel {
             Channel::Command => s.command_replies.pop_front(),
             Channel::Display => s.display_replies.pop_front(),

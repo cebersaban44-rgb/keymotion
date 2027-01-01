@@ -68,7 +68,7 @@ pub use kb_protocol::aa::effect::{AaEffect, EffectColor};
 pub use kb_protocol::aa::info::DeviceInfo;
 pub use kb_protocol::aa::keymap::Binding;
 pub use kb_protocol::aa::macros::AaMacroEntry;
-pub use kb_protocol::aa::options::Options;
+pub use kb_protocol::aa::options::{Change as OptionsChange, Options, Pick as OptionsPick};
 pub use layout::{AaLayout, LayoutError, LayoutKey, KNOB_SLOTS};
 pub use snapshot::{
     broken_macros, check as check_sanity, check_reasons, AaSnapshot, ColorRecord, DeviceRecord, Hex, MacroBlock,
@@ -312,7 +312,9 @@ fn is_reply(report: &[u8], expect: &Expect<'_>) -> bool {
 /// The one way an FF68 request reaches the keyboard: guard it, write it,
 /// wait for its reply (matched by command and address; anything else is
 /// skipped and counted), up to [`ATTEMPTS`] times. A failed write is
-/// returned at once: the channel must be reopened.
+/// returned at once: the channel must be reopened. A write whose echo stays
+/// away after the keyboard reported a reset is not sent again: what it
+/// would be written over is not what was read.
 fn exchange<P: OutputPort>(
     port: &mut P,
     wire: &[u8],
@@ -321,7 +323,11 @@ fn exchange<P: OutputPort>(
     watch: &mut Watch,
 ) -> Result<Vec<u8>> {
     guard::guard(Channel::Command, wire)?;
+    let resets = watch.resets;
     for attempt in 0..ATTEMPTS {
+        if expect.echo.is_some() && watch.resets != resets {
+            return Err(AaError::NotSane(vec![RESET_REASON.into()]));
+        }
         let written = port.write(wire)?;
         if written != wire.len() {
             return Err(AaError::ShortWrite { written, expected: wire.len() });
@@ -1573,37 +1579,58 @@ impl<P: OutputPort> AaKeyboard<P> {
         Ok(Options::decode(&self.fresh_options()?)?)
     }
 
-    /// Set the sleep time and key response time, and give back what the
-    /// keyboard held. The block is read right before, only these two bytes
-    /// of it change, it goes in one packet, and it is read back whole: any
-    /// other answer is an error and closes the gate, like a table that did
-    /// not land. A block this project does not know is never written;
-    /// nothing is written when nothing changes. `going` is called right
-    /// before the block goes; until then the keyboard holds what it held.
-    /// **Writes flash.**
-    pub fn write_options(&mut self, o: Options, going: impl FnOnce()) -> Result<Options> {
+    /// The write that makes the change `pick` asks for, from a fresh read;
+    /// `None` when the keyboard holds it already. Nothing is written yet, so
+    /// the caller can keep what the write replaces ([`OptionsChange::old`]).
+    pub fn plan_options(&mut self, pick: OptionsPick) -> Result<Option<OptionsChange>> {
         self.ensure_writable()?;
         self.ensure_options()?;
-        let rest = OPTIONS_AFTER_KEYS.min(self.settle);
-        if let Some(left) = self.keys_written.and_then(|t| rest.checked_sub(t.elapsed())) {
-            std::thread::sleep(left);
-        }
+        self.ready_for_options()?;
+        Ok(pick.change(&self.fresh_options()?)?)
+    }
+
+    /// Do what [`Self::plan_options`] planned. The block is read and written
+    /// at once, every wait before that: it must be the one the write was
+    /// planned on. Only the two bytes change, it goes in one packet, and it
+    /// is read back whole: any other answer, or a reset meanwhile, is an
+    /// error and closes the gate, like a table that did not land. A block
+    /// this project does not know is never written. **Writes flash.**
+    pub fn write_options(&mut self, change: &OptionsChange) -> Result<()> {
+        self.ensure_writable()?;
+        self.ensure_options()?;
+        self.ready_for_options()?;
+        let resets = self.watch.resets;
         let fresh = self.fresh_options()?;
-        let held = Options::decode(&fresh)?;
-        let block = o.onto(&fresh)?;
-        guard::guard_options(&fresh, &block)?;
-        if block[..] == fresh[..] {
-            return Ok(held);
+        guard::guard_options(&fresh, &change.new)?;
+        if fresh != change.old {
+            return Err(AaError::Unsupported("its own settings were changed meanwhile, so nothing was written"));
         }
-        going();
-        self.write_block(cmd::SET_OPTIONS, &block)?;
+        self.write_block(cmd::SET_OPTIONS, &change.new)?;
         let back = self.read_back(cmd::OPTIONS, options::LEN, "keyboard settings")?;
-        let landed = back == block;
+        let landed = back == change.new;
         self.patch_snapshot(|s| s.options = Hex(back));
         if !landed {
             return Err(self.readback_failed("keyboard settings"));
         }
-        Ok(held)
+        if self.watch.resets != resets {
+            return Err(AaError::NotSane(vec![RESET_REASON.into()]));
+        }
+        Ok(())
+    }
+
+    /// Wait out what an options write waits for, before the block is read:
+    /// the time the keyboard may drop writes, and a moment after a keymap
+    /// write ([`OPTIONS_AFTER_KEYS`]).
+    fn ready_for_options(&mut self) -> Result<()> {
+        let rest = OPTIONS_AFTER_KEYS.min(self.settle);
+        if let Some(left) = self.keys_written.and_then(|t| rest.checked_sub(t.elapsed())) {
+            std::thread::sleep(left);
+        }
+        if self.settling().is_some() {
+            self.wait_settled();
+            self.take_queued()?;
+        }
+        self.check_writable()
     }
 
     // ---------------------------------------------------------------- macros

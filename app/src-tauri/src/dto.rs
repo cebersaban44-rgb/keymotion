@@ -349,6 +349,12 @@ pub struct SettingsOffer {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub guide: Option<OwnSettings>,
+    /// What the guide set on this model on another firmware and never
+    /// changed back: it may still be on it, and stays until the user
+    /// chooses. On a keyboard that says what it holds, only if it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stays: Option<OwnSettings>,
 }
 
 /// Sleep time and key response time, in the keyboard's own terms.
@@ -376,7 +382,7 @@ impl SettingsOffer {
             sleep: sleep.get(usize::from(spec.sleep_default)).copied().unwrap_or(0),
             response_level: KeyboardSettings::default_of(&spec).response_level,
         };
-        Some(Self { sleep, usual, held: None, guide: None })
+        Some(Self { sleep, usual, held: None, guide: None, stays: None })
     }
 
     /// Of a keyboard that says it holds `held`; `wireless`: it has a battery
@@ -387,7 +393,7 @@ impl SettingsOffer {
             sleep.push(held.sleep);
             sleep.sort_unstable();
         }
-        Self { sleep, usual: held, held: Some(held), guide: Some(held.guides(wireless)) }
+        Self { sleep, usual: held, held: Some(held), guide: Some(held.guides(wireless)), stays: None }
     }
 }
 
@@ -415,9 +421,44 @@ impl From<kb_core::aa::Options> for OwnSettings {
     }
 }
 
+/// What the user chose of them; the other stays as it is on the keyboard.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OwnChoice {
+    #[ts(optional)]
+    pub sleep: Option<u8>,
+    #[ts(optional)]
+    pub response_level: Option<u8>,
+}
+
+impl OwnChoice {
+    /// What makes `to` of a keyboard that holds `from`.
+    pub fn between(from: OwnSettings, to: OwnSettings) -> Self {
+        Self {
+            sleep: (from.sleep != to.sleep).then_some(to.sleep),
+            response_level: (from.response_level != to.response_level).then_some(to.response_level),
+        }
+    }
+
+    /// What a keyboard that holds `held` holds then.
+    pub fn onto(self, held: OwnSettings) -> OwnSettings {
+        OwnSettings {
+            sleep: self.sleep.unwrap_or(held.sleep),
+            response_level: self.response_level.unwrap_or(held.response_level),
+        }
+    }
+}
+
 impl From<OwnSettings> for kb_core::aa::Options {
     fn from(s: OwnSettings) -> Self {
         Self { sleep: s.sleep, response: s.response_level }
+    }
+}
+
+impl From<OwnChoice> for kb_core::aa::OptionsPick {
+    fn from(c: OwnChoice) -> Self {
+        Self { sleep: c.sleep, response: c.response_level }
     }
 }
 
@@ -437,6 +478,9 @@ pub enum SettingsTry {
     /// The guide's value is still on it: putting back what was there failed,
     /// and is tried again now and then.
     Waiting,
+    /// It holds neither what the guide set nor what was there before:
+    /// changed meanwhile, or another keyboard of the model. Left alone.
+    Other,
 }
 
 /// A keyboard the one on the cable may be, for the user to pick

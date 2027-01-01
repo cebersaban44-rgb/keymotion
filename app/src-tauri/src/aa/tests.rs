@@ -1272,7 +1272,8 @@ fn only_saves_that_read_back_are_timed() {
     d.apply_effect(&effect(2, [255, 0, 0])).unwrap();
     d.apply_keymap(Layer::Base, &LayerMap::from([(led("a"), KeyAction::key(0x05))])).unwrap();
     d.write_macros(&[vec![MacroStep::new(StepKind::KeyDown, 4, 20), MacroStep::new(StepKind::KeyUp, 4, 20)]]).unwrap();
-    d.write_settings(Options { sleep: 1, response: 2 }, || ()).unwrap();
+    let (held, _) = d.settings().unwrap();
+    d.write_settings(held, OptionsPick { sleep: Some(1), response: None }, || ()).unwrap();
     let saved = d.status().read_back;
     for (kind, at) in [
         ("effect", saved.effect),
@@ -1298,6 +1299,73 @@ fn only_saves_that_read_back_are_timed() {
     assert!(after.restore.is_some_and(|t| t >= before), "{after:?}");
     assert_eq!(AaReadBack { restore: None, ..after }, AaReadBack::default(), "{after:?}");
     assert!(fresh.diagnostics().iter().any(|l| l == "saves read back as written since connected: restore"));
+}
+
+/// What a settings write replaces is on disk before anything goes, whole,
+/// and for as long as the keyboard may be without one.
+#[test]
+fn what_a_settings_write_replaces_is_kept_until_it_is_through() {
+    let dir = TempDir::new("kept-settings");
+    let sim = Sim::ak980();
+    let kept = || backups::kept_options(&backups::dir(&dir.0), Sim::usb());
+    let pick = |sleep| OptionsPick { sleep: Some(sleep), response: None };
+    let set = |d: &mut AaDriver, sleep| {
+        let (held, _) = d.settings().expect("read when it was opened");
+        d.write_settings(held, pick(sleep), || ())
+    };
+    let mut d = driver(&sim, Some(&dir.0));
+    let before = sim.state().options;
+    let (held, _) = d.settings().unwrap();
+    d.write_settings(held, pick(1), || assert_eq!(kept()[0].old.0, before)).unwrap();
+    assert!(kept().is_empty(), "through");
+    // Echoed and not done: it still holds a whole one.
+    sim.state().faults.ignore_writes = Some(cmd::SET_OPTIONS);
+    set(&mut d, 5).unwrap_err();
+    assert!(kept().is_empty());
+    sim.state().faults.ignore_writes = None;
+
+    // The cable out at that moment: kept, after a restart too, whatever is
+    // written to another keyboard of the model meanwhile.
+    for through in [0, 28, 56] {
+        let sim = Sim::ak980();
+        let mut d = driver(&sim, Some(&dir.0));
+        sim.state().faults.cut_options = Some(through);
+        set(&mut d, 30).unwrap_err();
+        assert_eq!(kept()[0].old.0, before, "{through}");
+        assert_eq!((kept()[0].new.0[3], kept()[0].new.0[4]), (30, 2), "{through}");
+    }
+    assert_eq!(kept().len(), 3);
+    let other = Sim::ak980();
+    set(&mut driver(&other, Some(&dir.0)), 10).unwrap();
+    assert_eq!(kept().len(), 3);
+    let report = driver(&other, Some(&dir.0)).diagnostics();
+    assert_eq!(report.iter().filter(|l| l.contains("not known to be through")).count(), 3);
+
+    // Nowhere to keep it: nothing goes.
+    let file = dir.0.join("no-folder");
+    std::fs::write(&file, "a file where the folder would be").unwrap();
+    d.target.data_dir = Some(file);
+    let sent = sim.state().sent(cmd::SET_OPTIONS).len();
+    let (held, _) = d.settings().unwrap();
+    let e = d.write_settings(held, pick(20), || panic!("nothing goes")).unwrap_err();
+    assert!(e.to_string().contains("could not be saved first"), "{e}");
+    assert_eq!(sim.state().sent(cmd::SET_OPTIONS).len(), sent);
+}
+
+/// What was to be changed is on the keyboard no more: nothing goes, and
+/// there is nothing to keep.
+#[test]
+fn settings_changed_since_they_were_looked_at_are_left_alone() {
+    let dir = TempDir::new("changed-settings");
+    let sim = Sim::ak980();
+    let mut d = driver(&sim, Some(&dir.0));
+    let (held, _) = d.settings().unwrap();
+    sim.state().options[3] = 10;
+    let pick = OptionsPick { sleep: Some(1), response: None };
+    let e = d.write_settings(held, pick, || panic!("nothing goes")).unwrap_err();
+    assert!(e.to_string().contains("changed meanwhile"), "{e}");
+    assert!(sim.state().sent(cmd::SET_OPTIONS).is_empty());
+    assert!(backups::kept_options(&backups::dir(&dir.0), Sim::usb()).is_empty());
 }
 
 /// A restore that stops part-way is no restore that read back: not timed.

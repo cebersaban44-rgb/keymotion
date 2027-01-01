@@ -12,11 +12,12 @@
 // them the card is locked and leads to the test guide's step.
 //
 // An "AA" keyboard says what it holds (`settings.held`): there the card
-// shows that, in minutes of its own, and a change writes these two settings
-// and nothing else.
+// shows that, in minutes of its own, and a change writes the one setting the
+// user changed and nothing else.
 
 import { FlaskConical, Keyboard, Lock, Moon, Timer } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { OwnChoice } from "../bindings/OwnChoice";
 import type { OwnSettings } from "../bindings/OwnSettings";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardSettings } from "../bindings/KeyboardSettings";
@@ -114,11 +115,11 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
     }
   };
 
-  const changeHeld = async (next: OwnSettings) => {
-    setWish(next);
+  const changeHeld = async (now: OwnSettings, choice: OwnChoice) => {
+    setWish({ ...now, ...choice });
     setSave({ kind: "busy" });
     try {
-      await writeHeldSettings(next);
+      await writeHeldSettings(choice);
       setSave({ kind: "ok" });
     } catch (e) {
       setWish(null);
@@ -160,6 +161,13 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
           {t("kbset.waiting")}
         </InfoBar>
       )}
+      {kb.settings.stays && !guideOpen && (
+        <InfoBar className="mb-2" data="kbset-stays">
+          {sleep.length > 0
+            ? t("kbset.stays.sleep", { min: sleepText(t, kb.settings.stays.sleep) })
+            : t("kbset.stays.response", { level: kb.settings.stays.responseLevel })}
+        </InfoBar>
+      )}
       {state.ok && locked && !guideOpen && (
         <section className="infobar mb-2 !items-start" data-infobar="kbset-locked">
           <span className="flex shrink-0 pt-0.5 text-ink-2" aria-hidden>
@@ -191,7 +199,7 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
               label={t("kbset.sleep")}
               value={String(now.sleep)}
               disabled={disabled}
-              onChange={(v) => void changeHeld({ ...now, sleep: Number(v) })}
+              onChange={(v) => void changeHeld(now, { sleep: Number(v) })}
               options={sleep.map((minutes) => ({ value: String(minutes), label: sleepText(t, minutes) }))}
             />
           </Row>
@@ -212,7 +220,7 @@ export function KeyboardSettingsCard({ kb }: { kb: KeyboardInfo }) {
             label={t("kbset.response")}
             value={String(now?.responseLevel ?? s?.responseLevel ?? 2) as (typeof LEVELS)[number]}
             disabled={disabled}
-            onChange={(v) => (now ? void changeHeld({ ...now, responseLevel: Number(v) }) : s && void change({ ...s, responseLevel: Number(v) }))}
+            onChange={(v) => (now ? void changeHeld(now, { responseLevel: Number(v) }) : s && void change({ ...s, responseLevel: Number(v) }))}
             options={LEVELS.map((v) => ({ value: v, label: v }))}
           />
         </Row>

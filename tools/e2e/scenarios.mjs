@@ -470,7 +470,7 @@ export const SCENARIOS = [
       await tap("[data-guide-settings-start]");
       await settles(h, `document.querySelector("[data-guide-settings]")?.dataset.guideSettings ?? null`, "set", "one minute is on the keyboard");
       const stored = () => h.invoke("keyboard_settings_state", { recordId: "board-aks075" });
-      h.check((await stored()).settings.sleep === "1min", "the card's record says so too");
+      h.check((await stored()).source === "default", "which nobody chose: the card has no record of it");
 
       // Over the radio, as far as this computer sees: gone from the cable.
       await h.invoke("sim_radio", { cable: false, bluetooth: null });
@@ -479,7 +479,8 @@ export const SCENARIOS = [
       await h.until(`!!document.querySelector("[data-guide-settings-cable]")`, "asked for the cable again");
       await h.invoke("sim_radio", { cable: true, bluetooth: null });
       await settles(h, `document.querySelector("[data-guide-settings]")?.dataset.guideSettings ?? null`, "default", "put back, to its maker's setting: nothing had been saved from here");
-      h.check((await stored()).settings.sleep === "5min", "five minutes again");
+      const back = await stored();
+      h.check(back.settings.sleep === "5min" && back.source === "written", "five minutes again");
       const now = await h.until(find, "the keyboard on the cable again");
       h.check(now.trial.open.includes("settings") && !now.trial.open.includes("effect"), `its settings are open, and only they (${now.trial.open.join(", ")})`);
 
@@ -499,7 +500,7 @@ export const SCENARIOS = [
       const find = `${KEYBOARDS}.find((k) => k.recordId === "ajazz-ak980-pro.aa" && k.settings?.held) ?? null`;
       const kb = await h.until(find, "the simulated AK980 PRO, read", 40000);
       h.check(kb.settings.sleep.join() === "0,1,5,10,20,30" && kb.settings.held.sleep === 5 && kb.settings.held.responseLevel === 2, "what it holds, and what can be chosen");
-      const refused = await h.invoke("write_held_settings", { settings: { sleep: 30, responseLevel: 2 } }).then(() => "written", String);
+      const refused = await h.invoke("write_held_settings", { choice: { sleep: 30 } }).then(() => "written", String);
       h.check(/not tried on this keyboard yet: settings/.test(refused), `nothing is written before the guide (${refused.slice(0, 80)})`);
 
       const tap = tapper(h);

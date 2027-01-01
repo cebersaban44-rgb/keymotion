@@ -112,7 +112,12 @@ impl AaLayout {
         let one_color = model.modes.iter().filter(|m| m.one_color).map(|m| (m.vid, m.pid)).collect();
         let options = match model.magnetic {
             true => Vec::new(),
-            false => model.modes.iter().filter(|m| m.settings.is_some()).map(|m| (m.vid, m.pid)).collect(),
+            // Of its "AA" modes: the AK980 PRO has an "04 xx" one on an id
+            // this family is known on too.
+            false => {
+                let own = |m: &&kb_devices::ModeSpec| model.protocol_of(m).facts().reports_settings;
+                model.modes.iter().filter(own).filter(|m| m.settings.is_some()).map(|m| (m.vid, m.pid)).collect()
+            }
         };
         let screen = model.screen.as_ref().and_then(|s| Panel::new(s.width, s.height));
         Ok(Self {

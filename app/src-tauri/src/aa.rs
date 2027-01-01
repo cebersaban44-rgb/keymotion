@@ -29,7 +29,7 @@ use crate::driver::Error;
 use crate::dto::{AaReadBack, AaStatus, ChargeState, DeviceReport, LiveLightsOff, ReadOnlyReason, ReportedScreen};
 use kb_core::aa::{
     AaEffect, AaError, AaKeyboard, AaLayout, AaMacroEntry, AaSnapshot, Binding, DeviceInfo, EffectColor, EffectRead,
-    Options, OutputPort, RestoreReport, Section, UsbIdentity,
+    Options, OptionsPick, OutputPort, RestoreReport, Section, UsbIdentity,
 };
 use kb_core::keymap::LayerMap;
 use kb_devices::Model;
@@ -1002,12 +1002,44 @@ impl AaDriver {
         self.settings().ok_or_else(|| Error::Refused("this keyboard has no settings to change".into()))
     }
 
-    /// Set them ([`AaKeyboard::write_options`]), `going` called right before
-    /// they go. **Writes flash** (nothing when nothing differs).
-    pub fn write_settings(&mut self, o: Options, going: impl FnOnce()) -> Result<(), Error> {
+    /// Change them as `pick` says ([`AaKeyboard::write_options`]), if the
+    /// keyboard still holds `from`; `going` is called right before the write
+    /// goes. The whole block it replaces is on disk first
+    /// ([`backups::keep_options`]; no record, no write) and stays there until
+    /// the keyboard is known to hold a whole one again. **Writes flash**
+    /// (nothing when nothing differs).
+    pub fn write_settings(&mut self, from: Options, pick: OptionsPick, going: impl FnOnce()) -> Result<(), Error> {
         self.writable()?;
-        let r = self.kb.write_options(o, going);
+        let plan = self.kb.plan_options(pick);
         self.after_io();
+        let Some(change) = self.check(plan)? else {
+            self.read_back.settings = Some(now_ms());
+            return Ok(());
+        };
+        if Options::decode(&change.old).ok() != Some(from) {
+            return Err(Error::Refused("the keyboard's settings changed meanwhile, so nothing was written".into()));
+        }
+        let dir = self.target.data_dir.as_deref().map(backups::dir);
+        let snapshot = self.kb.snapshot();
+        let kept = dir.as_deref().zip(snapshot).ok_or_else(|| std::io::Error::other("the app has no data folder"));
+        let kept = kept.and_then(|(dir, snap)| backups::keep_options(dir, self.target.usb, snap, &change));
+        let kept = kept.map_err(|e| {
+            Error::Refused(format!("the keyboard's settings could not be saved first, so nothing was changed: {e}"))
+        })?;
+        going();
+        let r = self.kb.write_options(&change);
+        self.after_io();
+        // Through; or not, and the keyboard says all the same that it holds
+        // a whole block. One whose channel failed can't say.
+        let whole = match &r {
+            Ok(()) => true,
+            Err(e) => !e.needs_reopen() && self.kb.read_options().is_ok(),
+        };
+        if let Some(dir) = dir.filter(|_| whole) {
+            if let Err(e) = backups::forget_options(&dir, kept) {
+                tracing::warn!("the record of a settings write that is through was not removed: {e}");
+            }
+        }
         self.check(r)?;
         self.read_back.settings = Some(now_ms());
         Ok(())
@@ -1251,6 +1283,12 @@ impl AaDriver {
                 Some(i) => out.push(format!("device information only: {i:?}")),
                 None => out.push("nothing read".into()),
             },
+        }
+        // For a keyboard left without a whole one: what it held.
+        let dir = self.target.data_dir.as_deref().map(backups::dir);
+        for w in dir.map(|dir| backups::kept_options(&dir, self.target.usb)).unwrap_or_default() {
+            let (old, new) = (&w.old.0, &w.new.0);
+            out.push(format!("settings write at {} not known to be through: {old:02X?} to {new:02X?}", w.at_ms));
         }
         let read_only = self.read_only();
         let why: &[String] = match &read_only {
@@ -1531,7 +1569,7 @@ pub fn device_report(i: &DeviceInfo, has_battery: bool) -> DeviceReport {
 /// newest.
 pub mod backups {
     use super::{AaTarget, Deserialize, Path, PathBuf, Serialize};
-    use kb_core::aa::{AaSnapshot, UsbIdentity};
+    use kb_core::aa::{AaSnapshot, Hex, OptionsChange, UsbIdentity};
     use kb_core::detect::SONIX_VID;
     use std::io;
 
@@ -1705,6 +1743,72 @@ pub mod backups {
         let entry = SeenEntry { fingerprint: fingerprint.to_string(), at_ms: super::now_ms() };
         all.keyboards.insert(seen_key(usb), entry);
         crate::settings::save(dir, SEEN, SEEN_VERSION, all)
+    }
+
+    /// The options blocks writes were about to replace (`21`): a cable that
+    /// comes out at that very moment could leave the keyboard without one.
+    pub const OPTIONS: &str = "aa-settings.json";
+    const OPTIONS_VERSION: u32 = 1;
+    /// Records kept, of all keyboards: the newest.
+    const OPTIONS_KEPT: usize = 8;
+
+    /// What a keyboard held before a write of its own settings that is not
+    /// known to have gone through.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct KeptOptions {
+        /// When (Unix ms); no two are the same.
+        pub at_ms: u64,
+        pub vid: u16,
+        pub pid: u16,
+        /// Firmware version (USB `bcdDevice`).
+        pub release: u16,
+        /// The rest of what tells it from another keyboard of its model:
+        /// [`fingerprint`] of its keys, colours and macros.
+        pub holds: String,
+        /// The whole block it held, and the one that was going to replace it.
+        pub old: Hex,
+        pub new: Hex,
+    }
+
+    #[derive(Default, Serialize, Deserialize)]
+    struct AllOptions {
+        writes: Vec<KeptOptions>,
+    }
+
+    /// Keep what `change` replaces on the keyboard with these ids, which
+    /// holds `snap`; the record's name for [`forget_options`].
+    pub fn keep_options(dir: &Path, usb: UsbIdentity, snap: &AaSnapshot, change: &OptionsChange) -> io::Result<u64> {
+        let mut all: AllOptions = crate::settings::load(dir, OPTIONS, OPTIONS_VERSION).unwrap_or_default();
+        let after = all.writes.iter().map(|w| w.at_ms + 1).max().unwrap_or(0);
+        let at_ms = super::now_ms().max(after);
+        all.writes.push(KeptOptions {
+            at_ms,
+            vid: usb.vid,
+            pid: usb.pid,
+            release: usb.release,
+            holds: fingerprint(snap),
+            old: Hex(change.old.to_vec()),
+            new: Hex(change.new.to_vec()),
+        });
+        let old = all.writes.len().saturating_sub(OPTIONS_KEPT);
+        all.writes.drain(..old);
+        crate::settings::save(dir, OPTIONS, OPTIONS_VERSION, all)?;
+        Ok(at_ms)
+    }
+
+    /// The write of this record is through.
+    pub fn forget_options(dir: &Path, at_ms: u64) -> io::Result<()> {
+        let mut all: AllOptions = crate::settings::load(dir, OPTIONS, OPTIONS_VERSION).unwrap_or_default();
+        all.writes.retain(|w| w.at_ms != at_ms);
+        crate::settings::save(dir, OPTIONS, OPTIONS_VERSION, all)
+    }
+
+    /// The records of keyboards with these ids, the newest first.
+    pub fn kept_options(dir: &Path, usb: UsbIdentity) -> Vec<KeptOptions> {
+        let all: AllOptions = crate::settings::load(dir, OPTIONS, OPTIONS_VERSION).unwrap_or_default();
+        let ids = (usb.vid, usb.pid, usb.release);
+        all.writes.into_iter().rev().filter(|w| (w.vid, w.pid, w.release) == ids).collect()
     }
 
     /// What a write can change, in one short text: the keymaps, the per-key

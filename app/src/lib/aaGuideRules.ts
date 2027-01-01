@@ -737,6 +737,10 @@ export function sharedText(i: ShareInput): string {
   return text.length > SHARED_MAX ? `${text.slice(0, SHARED_MAX - 40)}\n[… ${text.length - SHARED_MAX + 40} characters left out]\n` : text;
 }
 
+/** Whether words can be typed on a keyboard with these keys: not on a number
+ *  pad. */
+export const typesWords = (keys: readonly { id: string }[] | undefined): boolean => !keys?.length || keys.some((k) => k.id === "a");
+
 /** The key the per-key colour and the key mapping steps try things on, by its
  *  label, where it isn't the usual one: Esc, and F12 (or Caps Lock, "caps",
  *  which has a sentence of its own). Small keyboards lack them. `null`: the

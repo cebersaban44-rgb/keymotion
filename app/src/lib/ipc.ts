@@ -20,6 +20,7 @@ import type { ThemePreference } from "../bindings/ThemePreference";
 import type { UiEnvironment } from "../bindings/UiEnvironment";
 import type { WindowsShortcut } from "../bindings/WindowsShortcut";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
+import type { OwnChoice } from "../bindings/OwnChoice";
 import type { OwnSettings } from "../bindings/OwnSettings";
 import type { EffectInfo } from "../bindings/EffectInfo";
 import type { EffectRequest } from "../bindings/EffectRequest";
@@ -639,13 +640,15 @@ let mockKeyboardSettings: KeyboardSettingsState = {
 let mockHeld: OwnSettings = { sleep: 5, responseLevel: 2 };
 let mockHeldBefore: OwnSettings | null = null;
 
-/** As the backend offers them (dto.rs `SettingsOffer::read`). */
+/** As the backend offers them (dto.rs `SettingsOffer::read`). `?stays`: what
+ *  it holds is what the guide left before a firmware update. */
 function mockOffer(): SettingsOffer {
-  const wireless = !new URLSearchParams(location.search).has("nosleep");
+  const query = new URLSearchParams(location.search);
+  const wireless = !query.has("nosleep");
   const held = mockHeld;
   const guide = wireless ? { ...held, sleep: held.sleep === 1 ? 2 : 1 } : { ...held, responseLevel: held.responseLevel === 5 ? 4 : 5 };
   const sleep = wireless ? [...new Set([0, 1, 5, 10, 20, 30, held.sleep])].sort((a, b) => a - b) : [];
-  return { sleep, usual: held, held, guide };
+  return { sleep, usual: held, held, guide, ...(query.has("stays") && { stays: held }) };
 }
 
 /** What the app last wrote to the settings page (sleep, key response, key
@@ -676,19 +679,21 @@ export function tryKeyboardSettings(): Promise<void> {
   });
 }
 
-/** Set the sleep time and key response time of a keyboard that says what it
- *  holds (flash write, read back): it says so in the next keyboard list. */
-export function writeHeldSettings(settings: OwnSettings): Promise<void> {
+/** Set the sleep time or key response time of a keyboard that says what it
+ *  holds (flash write, read back): it says so in the next keyboard list. What
+ *  isn't chosen stays, or goes back to what it was before the guide's try. */
+export function writeHeldSettings(choice: OwnChoice): Promise<void> {
   return flashWrite(async () => {
     if (import.meta.env.DEV && !inTauri) {
       await mockDelay(500);
       if (new URLSearchParams(location.search).has("failSettings")) throw new Error("the keyboard settings read back differs from what was written");
-      mockHeld = settings;
+      mockHeld = { ...(mockTrial.settings === "set" ? mockHeldBefore : null) ?? mockHeld, ...choice };
+      mockHeldBefore = mockTrial.settings = null;
       mockSaved("settings");
       mockEmitKeyboards();
       return;
     }
-    return serial(() => invoke("write_held_settings", { settings }));
+    return serial(() => invoke("write_held_settings", { choice }));
   });
 }
 

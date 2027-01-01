@@ -76,7 +76,7 @@ use dto::{
     CalendarState, Calibration, CalibrationInfo, ClockStatus, CrashNote, EffectInfo, EffectRequest, FlashWrite,
     GamesSettings, GamesState, GaugesSettings, GaugesState, IssueKind, KeyAssignment, KeyboardInfo, KeyboardSettings,
     KeyboardSettingsState, KeymapCatalog, KeymapLayer, KeymapState, LedColor, LivePlan, LiveState, MacroInfo,
-    MacrosState, MirrorHint, MusicSettings, MusicState, OwnSettings, PomodoroSettings, PomodoroState, Reminder,
+    MacrosState, MirrorHint, MusicSettings, MusicState, OwnChoice, PomodoroSettings, PomodoroState, Reminder,
     ReminderSettings, ReminderState, ScreenItem, ScreenItemKind, ScreenState, SettingsReset, SongStop, ThemePreference,
     TrayTexts, UiEnvironment, UnsupportedKeyboard, UpdateMode, UpdateState, WindowsPage,
 };
@@ -1661,14 +1661,14 @@ async fn write_keyboard_settings(
     .map(|s| KeyboardSettingsState::of(Some(&s)))
 }
 
-/// Set the sleep time and key response time of a USB keyboard that says what
-/// it holds (flash write, read back): what it holds then comes with the next
-/// `keyboards-changed`.
+/// Set the sleep time or key response time of a USB keyboard that says what
+/// it holds (flash write, read back); the other stays as it is there. What it
+/// holds then comes with the next `keyboards-changed`.
 #[tauri::command]
-async fn write_held_settings(device: Device<'_>, settings: OwnSettings) -> Result<(), String> {
-    tracing::debug!(?settings, "ipc: write_held_settings");
+async fn write_held_settings(device: Device<'_>, choice: OwnChoice) -> Result<(), String> {
+    tracing::debug!(?choice, "ipc: write_held_settings");
     let handle = device.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::WriteHeldSettings { settings, reply }))
+    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::WriteHeldSettings { choice, reply }))
         .await
         .map_err(|e| e.to_string())?
 }

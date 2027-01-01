@@ -74,6 +74,35 @@ impl Options {
     }
 }
 
+/// Which of the two is to change, and to what; `None` stays as it is on the
+/// keyboard.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Pick {
+    pub sleep: Option<u8>,
+    pub response: Option<u8>,
+}
+
+impl Pick {
+    /// The write that puts this in `fresh`, just read; `None` when the
+    /// keyboard holds it already.
+    pub fn change(self, fresh: &[u8]) -> Result<Option<Change>, Blocked> {
+        let held = Options::decode(fresh)?;
+        let sleep = self.sleep.unwrap_or(held.sleep);
+        let new = Options { sleep, response: self.response.unwrap_or(held.response) }.onto(fresh)?;
+        let mut old = [0u8; LEN];
+        old.copy_from_slice(fresh);
+        Ok((old != new).then_some(Change { old, new }))
+    }
+}
+
+/// One write of the block: what the keyboard held, whole, and what it is to
+/// hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Change {
+    pub old: [u8; LEN],
+    pub new: [u8; LEN],
+}
+
 /// A block as the maker's driver writes it on a keyboard like its owners':
 /// the whole of it, the sleep time, key response and report rate in their
 /// ranges, and nothing in any other byte.
@@ -107,6 +136,11 @@ mod tests {
             let new = Options { sleep: 1, response: 4 }.onto(&block).unwrap();
             assert_eq!(new[..6], [0, 0, 0, 1, 4, rate]);
             assert_eq!(new[6..], block[6..]);
+            // One of the two alone leaves the other as it is.
+            let sleep = Pick { sleep: Some(30), response: None }.change(&block).unwrap().unwrap();
+            assert_eq!((sleep.old, &sleep.new[..6]), (block, &[0, 0, 0, 30, response, rate][..]));
+            assert_eq!(Pick { sleep: Some(5), response: None }.change(&block), Ok(None), "nothing to write");
+            assert_eq!(Pick::default().change(&block), Ok(None));
         }
     }
 

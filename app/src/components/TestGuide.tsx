@@ -87,6 +87,7 @@ import {
   sharedKeyboard,
   sharedText,
   stepsOf,
+  typesWords,
   unlocks,
   untested,
   type FailedHow,
@@ -619,7 +620,7 @@ function SettingsStep({ answered }: { answered: boolean }) {
     };
   }, [recordId, state]);
   // Over: another try starts from the beginning.
-  const over = state === "back" || state === "default";
+  const over = state === "back" || state === "default" || state === "other";
   useEffect(() => {
     if (over) useGuide.setState({ settingsTry: null });
   }, [over]);
@@ -627,6 +628,7 @@ function SettingsStep({ answered }: { answered: boolean }) {
   const minutes = sleep.length ? (guide?.sleep ?? sleep[1] ?? null) : null;
   const level = guide?.responseLevel ?? 5;
   const value = minutes === null ? String(level) : sleepText(t, minutes);
+  const words = typesWords(kb?.geometry?.keys);
   const start = async () => {
     setBusy(true);
     setError(null);
@@ -652,6 +654,7 @@ function SettingsStep({ answered }: { answered: boolean }) {
       <>
         <p className={p} data-guide-settings="set">
           {t(asked, { level: tried.level })}
+          {tried.minutes === null && ` ${t(words ? "guide.s.response.words" : "guide.s.response.keys")}`}
         </p>
         {answered && !onCable && (
           <p className="mt-2.5 text-[13px] text-ink-2" role="status" data-guide-settings-cable>
@@ -676,7 +679,12 @@ function SettingsStep({ answered }: { answered: boolean }) {
   const unknown = !held && record !== null && record.source !== "written";
   return (
     <>
-      {over && answered && (
+      {state === "other" && answered && (
+        <p className={p} role="status" data-guide-settings="other">
+          {t("guide.s.settings.other")}
+        </p>
+      )}
+      {over && state !== "other" && answered && (
         <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" role="status" data-guide-settings={state}>
           <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />
           <span>
@@ -689,7 +697,7 @@ function SettingsStep({ answered }: { answered: boolean }) {
       {onCable && !(over && answered) && (
         <>
           <p className={p} data-guide-settings-before>
-            {t(minutes === null ? "guide.s.settings.before.response" : "guide.s.settings.before.sleep", { min: value, level })}
+            {t(minutes !== null ? "guide.s.settings.before.sleep" : words ? "guide.s.settings.before.response" : "guide.s.settings.before.keys", { min: value, level })}
             {(record || held) && ` ${unknown ? t(sleep.length ? "guide.s.settings.unknown" : "guide.s.settings.unknown.response", usual) : t("guide.s.settings.known")}`}
           </p>
           {!held && (
@@ -735,8 +743,9 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   const last = after(progress, at) === SUMMARY;
   const prepare = step === "prepare";
   const own = step === "settings";
-  // Nothing can have worked before it was tried.
-  const tried = useGuide(settingsTryOf) !== null || result !== null;
+  // Nothing can have worked before it was tried, nor after "Didn't work"
+  // until it is tried again.
+  const tried = useGuide(settingsTryOf) !== null || result === "worked";
   const backups = !!kb?.facts.backups;
   // Small keyboards have no Esc or F12 to try things on.
   const key = guideKey(step, kb?.geometry?.keys);

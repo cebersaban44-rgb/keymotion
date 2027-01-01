@@ -29,7 +29,7 @@
 //! no lock: the "untested firmware" question of each session stays, and
 //! the same guide only collects results.
 
-use crate::dto::{KeyboardSettings, OwnSettings};
+use crate::dto::{KeyboardSettings, OwnSettings, SettingsTry};
 use kb_devices::proofs::{Ring, Way};
 use kb_devices::{Capability, ConnectionKind, ModeSpec, Model};
 use kb_features::{FeatureId, UnlockStep, REGISTRY};
@@ -252,6 +252,11 @@ pub fn key(model_id: &str, firmware: Option<u16>) -> String {
     format!("{model_id}@{}", firmware.map(kb_devices::firmware_text).unwrap_or_else(|| "-".into()))
 }
 
+/// Whether `key` ([`key`]) is of this model, on whatever firmware.
+pub fn is_of(key: &str, model_id: &str) -> bool {
+    key.rsplit_once('@').is_some_and(|(model, _)| model == model_id)
+}
+
 /// One keyboard's answers.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(from = "KeptTrial", into = "KeptTrial")]
@@ -283,9 +288,29 @@ pub struct SettingsBefore {
     /// What the keyboard said it held.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held: Option<OwnSettings>,
+    /// What the guide set. On a keyboard that says what it holds, only that
+    /// is ever changed back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub set: Option<OwnSettings>,
     /// The user has said how it went (over the radio, maybe): nothing holds
     /// the way back up any more.
     pub answered: bool,
+}
+
+impl SettingsBefore {
+    /// Where the guide's try stands on a keyboard that says it holds `now`
+    /// (`None`: it can't say, or holds no block known here). `failed`:
+    /// putting back what was there did not work so far.
+    pub fn state(&self, now: Option<OwnSettings>, failed: bool) -> SettingsTry {
+        match now {
+            Some(now) if self.set != Some(now) => match self.held == Some(now) {
+                true => SettingsTry::Back,
+                false => SettingsTry::Other,
+            },
+            _ if failed => SettingsTry::Waiting,
+            _ => SettingsTry::Set,
+        }
+    }
 }
 
 /// [`KeyboardTrial`] in the file. Keymotion 1.4.2 and older read the whole
@@ -507,11 +532,15 @@ impl Trials {
 
     /// Unlocks brought in from somewhere else (the 1.4.0 beta's guide in
     /// the window's storage, Konu 4.11; an app backup): added, never taken
-    /// away. Whether anything changed.
+    /// away. Whether anything changed. The keyboard's own settings stay its
+    /// owner's to open on this computer: the guide has tried nothing here,
+    /// and would have nothing to put back.
     pub fn bring_in(&mut self, key: &str, steps: &[UnlockStep], now_ms: u64) -> bool {
         let t = self.keyboards.entry(key.to_string()).or_default();
         let before = t.unlocked.len();
-        t.unlocked.extend(steps.iter().copied().filter(|s| !t.failed.contains_key(s)));
+        let taken = |s: &UnlockStep| *s != UnlockStep::Settings && !t.failed.contains_key(s);
+        let steps: Vec<_> = steps.iter().copied().filter(taken).collect();
+        t.unlocked.extend(steps);
         let changed = t.unlocked.len() != before;
         if changed {
             t.changed_ms = now_ms;
@@ -732,7 +761,8 @@ mod tests {
             unlocked: BTreeSet<String>,
             failed: BTreeMap<String, String>,
         }
-        let before = SettingsBefore { saved: Some(KeyboardSettings::driver_default()), answered: true, held: None };
+        let before =
+            SettingsBefore { saved: Some(KeyboardSettings::driver_default()), answered: true, ..Default::default() };
         let t = KeyboardTrial {
             unlocked: [UnlockStep::Effect, UnlockStep::Settings].into(),
             failed: [(UnlockStep::Macros, "stuck".into())].into(),
@@ -904,6 +934,7 @@ mod tests {
         assert_eq!(k.unlocked.iter().copied().collect::<Vec<_>>(), [UnlockStep::Effect]);
         assert!(!t.bring_in("m@1.00", &[UnlockStep::Effect], 3), "nothing new");
         assert!(!t.bring_in("other@1.00", &[], 4));
+        assert!(!t.bring_in("other@1.00", &[UnlockStep::Settings], 4), "its owner's, on this computer");
         assert!(!t.keyboards.contains_key("other@1.00"), "no empty entry left");
     }
 

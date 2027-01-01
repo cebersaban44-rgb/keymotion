@@ -26,4 +26,10 @@ held?: OwnSettings,
  * What the guide sets to try them, on a keyboard that says what it
  * holds.
  */
-guide?: OwnSettings, };
+guide?: OwnSettings, 
+/**
+ * What the guide set on this model on another firmware and never
+ * changed back: it may still be on it, and stays until the user
+ * chooses. On a keyboard that says what it holds, only if it is.
+ */
+stays?: OwnSettings, };
