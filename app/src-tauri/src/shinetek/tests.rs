@@ -6,6 +6,7 @@ use super::*;
 use crate::aa::tests::TempDir;
 use crate::guide::StopReason;
 use kb_core::shinetek::sim::{Faults, Sim};
+use kb_core::shinetek::{TABLE_ATTEMPTS, TABLE_PACKET_WAIT, TABLE_REST};
 use kb_protocol::shinetek::cmd;
 use kb_protocol::sonix::keymap::CONSUMER;
 
@@ -1585,4 +1586,115 @@ fn the_guide_gives_all_of_the_ak820s_keys_back() {
         d.key_back().unwrap();
         assert_eq!(sim.state().keys, pairs.into_iter().collect());
     }
+}
+
+/// An AK820 with one key saved from here, and a save after it that got stuck
+/// half-way. The keyboard takes everything again.
+fn ak820_cut_off(dir: &TempDir) -> (Sim, Held) {
+    let (sim, mut held) = (Sim::ak820(), Held::default());
+    let mut d = connect(&sim, dir);
+    d.apply_keymap(Layer::Base, &ak820_map(&[(0x04, 0x05)]), &mut held).unwrap();
+    let tried = sim.state().tried;
+    sim.state().faults.stuck = (tried + 7..tried + 400).collect();
+    let e = d.apply_keymap(Layer::Base, &ak820_map(&[(0x04, 0x06)]), &mut held).unwrap_err();
+    assert!(e.is_stalled() && !d.gave_up(), "{e}");
+    sim.state().faults.stuck.clear();
+    (sim, held)
+}
+
+/// A light sent into a table that was cut off would be taken for its rest.
+#[test]
+fn a_light_waits_until_the_ak820s_table_is_whole_again() {
+    let dir = TempDir::new("st-table-light");
+    let (sim, _) = ak820_cut_off(&dir);
+    let light = request_of(Board::Ak820, old_light(Board::Ak820));
+    let sent = sim.state().packets.len();
+    connect(&sim, &dir).apply_effect(&settings(&light)).unwrap();
+    assert_eq!(sim.state().keys, BTreeMap::from([(0x04, 0x05)]));
+    assert_eq!(sim.state().light, old_light(Board::Ak820));
+    // Closed, the last saved one whole, and only then the light.
+    assert!(sim.state().packets.len() - sent > 1 + usize::from(table::PACKETS));
+    assert!(!left_behind(&dir.0, RECORD));
+}
+
+/// Put back once without success, nothing more goes out before the cable was
+/// out: not by itself, not with a light, and not with other keys.
+#[test]
+fn a_table_that_gets_stuck_again_waits_for_the_cable() {
+    let dir = TempDir::new("st-table-again");
+    let (sim, mut held) = ak820_cut_off(&dir);
+    let (light, old) = (old_light(Board::Ak820), sim.state().light);
+    let wanted = settings(&request_of(Board::Ak820, light));
+    let tried = sim.state().tried;
+    sim.state().faults.stuck = (tried + 3..tried + 400).collect();
+    let mut d = connect(&sim, &dir);
+    assert!(d.next_due().is_some());
+    assert!(d.apply_effect(&wanted).unwrap_err().is_stalled());
+    assert!(d.gave_up() && d.next_due().is_none());
+    // The next connection is told.
+    sim.state().faults.stuck.clear();
+    let tried = sim.state().tried;
+    let mut d = connect(&sim, &dir);
+    d.give_up();
+    assert!(d.next_due().is_none());
+    for e in [
+        d.apply_effect(&wanted).unwrap_err(),
+        d.run_due().unwrap_err(),
+        d.change_key(&held).unwrap_err(),
+        d.apply_keymap(Layer::Base, &LayerMap::new(), &mut held).unwrap_err(),
+    ] {
+        assert_eq!(e.to_string(), CUT_TABLE);
+    }
+    assert_eq!(sim.state().tried, tried);
+    assert_eq!(sim.state().light, old);
+    // The cable was out.
+    let mut d = connect(&sim, &dir);
+    d.run_due().unwrap();
+    d.apply_effect(&wanted).unwrap();
+    assert_eq!(sim.state().keys, BTreeMap::from([(0x04, 0x05)]));
+    assert_eq!(sim.state().light, light);
+    // Without a table that was cut off there is nothing to give up.
+    d.give_up();
+    assert!(!d.gave_up());
+}
+
+/// The notes are gone, the app's record is not: the keys in it come back after
+/// the guide, and after a save that was cut off.
+#[test]
+fn without_notes_the_apps_record_says_what_comes_back() {
+    let saved = BTreeMap::from([(0x04, 0x05), (0x06, 0x07)]);
+    let held = Held { keys: ak820_map(&[(0x04, 0x05), (0x06, 0x07)]), ..Held::default() };
+    let (sim, dir) = (Sim::ak820(), TempDir::new("st-table-record"));
+    sim.state().keys = saved.clone();
+    let mut d = connect(&sim, &dir);
+    d.change_key(&held).unwrap();
+    assert_eq!(sim.state().keys.len(), 3, "and Page Down");
+    d.key_back().unwrap();
+    assert_eq!(sim.state().keys, saved);
+
+    let (sim, dir) = (Sim::ak820(), TempDir::new("st-table-record-cut"));
+    let mut mine = held.clone();
+    sim.state().faults.fail_write = Some(9);
+    let mut d = connect(&sim, &dir);
+    assert!(d.apply_keymap(Layer::Base, &LayerMap::new(), &mut mine).is_err());
+    sim.state().faults.fail_write = None;
+    connect(&sim, &dir).run_due().unwrap();
+    assert_eq!(sim.state().keys, saved);
+
+    // Nothing went out: the same save isn't taken for done.
+    let (sim, dir) = (Sim::ak820(), TempDir::new("st-table-record-silent"));
+    sim.state().faults.silent = true;
+    let mut d = connect(&sim, &dir);
+    assert!(d.apply_keymap(Layer::Base, &held.keys, &mut mine).is_err());
+    sim.state().faults.silent = false;
+    connect(&sim, &dir).apply_keymap(Layer::Base, &held.keys, &mut mine).unwrap();
+    assert_eq!(sim.state().keys, saved);
+}
+
+/// The app waits for a save for as long as the slowest one may take.
+#[test]
+fn the_slowest_table_is_waited_for() {
+    let packets = u32::from(table::PACKETS) + 1;
+    let slowest = (TABLE_PACKET_WAIT * packets + TABLE_REST) * TABLE_ATTEMPTS as u32;
+    assert!(Protocol::ShinetekFf01.facts().saves_take.unwrap() > slowest, "{slowest:?}");
 }

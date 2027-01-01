@@ -354,6 +354,24 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// What was to be put back got stuck twice: nothing goes to the keyboard
+    /// until its cable was out.
+    pub fn gave_up(&self) -> bool {
+        match self {
+            Self::St(d) => d.gave_up(),
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
+        }
+    }
+
+    /// An earlier connection [gave up](Self::gave_up), and the cable was not
+    /// out since.
+    pub fn give_up(&mut self) {
+        match self {
+            Self::St(d) => d.give_up(),
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => {}
+        }
+    }
+
     /// Store a firmware effect. **Writes the keyboard's memory.**
     /// `swatch`: [`EffectRequest::swatch`].
     pub fn apply_effect(&mut self, settings: &EffectSettings, swatch: Option<u8>) -> Result<()> {

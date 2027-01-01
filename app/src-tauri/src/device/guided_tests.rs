@@ -559,6 +559,36 @@ fn a_list_of_keys_that_got_stuck_goes_again_after_the_cable() {
     look(&mut a);
     assert_eq!(sim.state().keys, std::collections::BTreeMap::from([(0x04, 0x48)]));
     assert!(!info(&a).stalled);
+
+    // It gets stuck again when it is put back: that is tried once, and then
+    // not before the cable was out.
+    worked(&mut a, &[UnlockStep::Effect]);
+    let tried = sim.state().tried;
+    sim.state().faults.stuck = (tried + 7..tried + 400).collect();
+    put(&mut a, &["a", "b"]).unwrap_err();
+    let soon = |a: &mut Actor| {
+        if let Some(f) = a.channel_failed.as_mut() {
+            f.until = Instant::now();
+        }
+        look(a);
+    };
+    let before = sim.state().tried;
+    soon(&mut a);
+    let after = sim.state().tried;
+    assert!(after > before && a.wants_replug.is_some());
+    sim.state().faults.stuck.clear();
+    for _ in 0..3 {
+        soon(&mut a);
+        assert_eq!(save(&mut a, 224).unwrap_err(), put(&mut a, &["b"]).unwrap_err());
+    }
+    assert_eq!(sim.state().tried, after);
+    call(&mut a, |r| Request::SimRadio(SimRadio { cable: false, bluetooth: None }, r)).unwrap();
+    look(&mut a);
+    call(&mut a, |r| Request::SimRadio(SimRadio { cable: true, bluetooth: None }, r)).unwrap();
+    look(&mut a);
+    look(&mut a);
+    assert!(a.wants_replug.is_none());
+    assert_eq!(sim.state().keys, std::collections::BTreeMap::from([(0x04, 0x48)]));
 }
 
 type Block = (&'static str, fn(&mut Actor));
