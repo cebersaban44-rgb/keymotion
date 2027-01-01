@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::aa::tests::TempDir;
-use crate::guide::{GuideState, LightChange};
+use crate::guide::{GuideState, LightChange, Unread};
 use crate::sim::{Kind, SimBoard, SimRadio};
 use crate::trial::StepAnswer;
 use kb_core::shinetek::sim::Sim;
@@ -181,6 +181,7 @@ fn the_guide_goes_through_its_steps_in_order() {
     let asked = step(&mut a, GuideAction::Ask);
     assert_eq!((asked.state, asked.firmware.as_deref()), (GuideState::Done, Some("0.37")));
     assert_eq!((asked.battery, asked.tells_light, asked.light), (Some(100), Some(true), None));
+    assert_eq!(asked.unread, Some(vec![Unread::Colors, Unread::Keys]));
     // Then the light it has: nothing changes before it is known.
     assert_eq!(step(&mut a, GuideAction::LightDimmer).state, GuideState::NotNow);
     assert_eq!(step(&mut a, GuideAction::Listen).light, None, "nobody changed it in that time");
@@ -217,6 +218,11 @@ fn the_guide_goes_through_its_steps_in_order() {
     step(&mut a, GuideAction::PaintEsc);
     assert!(sim.state().painted);
     step(&mut a, GuideAction::LightBack);
+    // Nothing was changed yet, so nothing goes back over the owner's key.
+    let sent = sim.state().packets.len();
+    assert_eq!(step(&mut a, GuideAction::KeyBack).state, GuideState::NotNow);
+    assert_eq!(sim.state().sent(cmd::KEY), 0);
+    assert!(sim.state().packets[sent..].iter().all(|p| p[5] == cmd::STATUS));
     step(&mut a, GuideAction::KeyChange);
     assert_eq!(sim.state().keys.get(&0x4E), Some(&0x48));
     // Left in the middle: the key goes back.
@@ -278,7 +284,9 @@ fn anything_unexpected_stops_everything_until_the_cable_was_out() {
         assert_eq!(step(&mut a, action).why, Some(StopReason::NoAnswer));
     }
     assert_eq!(stop(&mut a).state, GuideState::Stopped);
-    assert!(save(&mut a, 202).is_err());
+    assert_eq!(save(&mut a, 202).unwrap_err(), WriteBlock::GuideStopped.to_string());
+    // Nor when the app closes now.
+    call(&mut a, Request::PutBack).unwrap();
     a.handle(lit(LightLayer::Music));
     assert!(!a.streaming());
     show_step(&mut a, None);
@@ -319,8 +327,9 @@ fn what_worked_is_used_and_brief_lights_open_no_stream() {
         save(&mut a, 203).unwrap();
         let old = Light { effect: 3, brightness: 3, speed: 3, reversed: false, color: 2 };
         assert_eq!(sim.state().light, old);
-        a.handle(lit(LightLayer::Reminders));
-        a.handle(lit(LightLayer::Agent));
+        for brief in [LightLayer::Reminders, LightLayer::Agent, LightLayer::Profile] {
+            a.handle(lit(brief));
+        }
         assert!(!a.streaming(), "{name}");
         a.handle(lit(LightLayer::Music));
         assert!(a.streaming());
@@ -361,7 +370,8 @@ fn the_ak820_has_effects_and_nothing_live() {
     step(&mut a, GuideAction::LightDimmer);
     assert_eq!(sim.state().frames, 0);
     let now = sim.state().light;
-    assert_eq!((now.effect, now.brightness), (1, 4));
+    // The first of its lights is the steady one: the guide shows another.
+    assert_eq!((now.effect, now.brightness), (3, 4));
     step(&mut a, GuideAction::LightBack);
     for action in [GuideAction::LiveShow, GuideAction::PaintEsc, GuideAction::KeyChange] {
         let sent = sim.state().packets.len();
@@ -420,4 +430,142 @@ fn keys_are_recorded_as_they_go_and_forgotten_after_a_reset() {
     assert_eq!(settings::load_keymaps(&dir.0).models.len(), 0);
     put(&mut a, keys(&["a"])).unwrap();
     assert_eq!((stored(&a), sim.state().keys.len()), (Some(1), 1));
+}
+
+/// What keeps every other write back.
+const BLOCKS: [(&str, fn(&mut Actor)); 3] = [
+    ("paused", |_| crate::remote::PAUSED.set(Some(FeatureId::LightingEffect))),
+    ("two keyboards", |a| a.wired = 2),
+    ("another program", |a| a.programs = || Some(Conflict::AjazzDriver)),
+];
+
+fn unblock(a: &mut Actor) {
+    crate::remote::PAUSED.set(None);
+    a.wired = 1;
+    a.programs = || None;
+    a.driver_rest_until = None;
+    a.stream_rest_until = None;
+}
+
+/// Putting back by itself is a write like every other one: it waits for the
+/// same things, and the note stays until it went.
+#[test]
+fn what_is_put_back_waits_for_what_a_save_waits_for() {
+    for (name, block) in BLOCKS {
+        let dir = TempDir::new("guided-blocked");
+        let (mut a, sim) = guided("shinetek-ak820max", &dir);
+        let old = Light::FACTORY;
+        step(&mut a, GuideAction::LightSteady);
+        step(&mut a, GuideAction::KeyChange);
+        block(&mut a);
+        let sent = sim.state().packets.len();
+        // The guide ends, the app closes, and by itself.
+        let key = a.trial_key().unwrap();
+        assert!(call(&mut a, |reply| Request::GuideStop { key, reply }).is_err(), "{name}");
+        call(&mut a, Request::PutBack).unwrap_err();
+        show_step(&mut a, None);
+        assert!(a.driver_due().is_some(), "{name}");
+        a.run_driver_due();
+        assert!(a.driver_due().is_some_and(|due| due > Instant::now()), "{name}: later");
+        assert_eq!(sim.state().packets.len(), sent, "{name}");
+        assert_ne!(sim.state().light, old);
+        unblock(&mut a);
+        a.run_driver_due();
+        assert_eq!(sim.state().light, old, "{name}");
+        assert!(sim.state().keys.is_empty() && a.driver_due().is_none(), "{name}");
+    }
+}
+
+/// A live stream costs a write where it ends, so it starts only where one
+/// may go. One that runs always ends with the light from before; painted
+/// keys follow when they may.
+#[test]
+fn a_stream_starts_and_ends_around_what_keeps_writes_back() {
+    for (name, block) in BLOCKS {
+        let dir = TempDir::new("guided-stream");
+        let (mut a, sim) = guided("shinetek-ak108v2", &dir);
+        worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live, UnlockStep::PerKey]);
+        save(&mut a, 203).unwrap();
+        let old = sim.state().light;
+        let colors = vec![(15, [200, 0, 0])];
+        let by = FeatureId::LightingPerKey;
+        call(&mut a, |reply| Request::ApplyPerKey { colors, brightness: 5, by, reply }).unwrap();
+        let painted = sim.state().paint;
+        a.handle(lit(LightLayer::Music));
+        block(&mut a);
+        let sent = sim.state().packets.len();
+        for _ in 0..3 {
+            a.send_live();
+        }
+        assert_eq!(sim.state().packets.len(), sent, "{name}: it doesn't start");
+        unblock(&mut a);
+        a.send_live();
+        assert!(sim.state().live, "{name}");
+        block(&mut a);
+        a.end_live();
+        assert!(!sim.state().live, "{name}: it ends");
+        assert!(!sim.state().painted);
+        assert_eq!(sim.state().light, old, "{name}");
+        a.run_driver_due();
+        assert!(!sim.state().painted, "{name}: not yet");
+        unblock(&mut a);
+        a.run_driver_due();
+        assert!(sim.state().painted, "{name}");
+        assert_eq!(sim.state().paint, painted, "{name}");
+    }
+}
+
+/// While a step is open, nobody else's save goes in between, also not where
+/// that way of writing worked before.
+#[test]
+fn a_step_has_the_keyboard_to_itself() {
+    let dir = TempDir::new("guided-alone");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live, UnlockStep::Keymap]);
+    step(&mut a, GuideAction::PaintEsc);
+    let sent = sim.state().packets.len();
+    a.handle(lit(LightLayer::Music));
+    a.send_live();
+    assert_eq!(save(&mut a, 203).unwrap_err(), WriteBlock::Guide.to_string());
+    let by_a_profile = call(&mut a, |reply| Request::ApplyKeymap {
+        layer: Layer::Base,
+        entries: vec![(15, KeyAction::key(0x48))],
+        base: None,
+        check_keys: false,
+        by: FeatureId::Profiles,
+        reply,
+    });
+    assert_eq!(by_a_profile.unwrap_err(), WriteBlock::Guide.to_string());
+    assert_eq!(sim.state().packets.len(), sent);
+    show_step(&mut a, None);
+    save(&mut a, 203).unwrap();
+}
+
+/// The cable goes in the middle of each step: the next connection makes it
+/// good before anything else, and only once.
+#[test]
+fn a_cable_pulled_in_a_step_is_made_good_when_it_is_back() {
+    for name in ["shinetek-ak820max", "shinetek-ak108v2"] {
+        for action in [GuideAction::LightSteady, GuideAction::LiveShow, GuideAction::PaintEsc, GuideAction::KeyChange] {
+            for packet in 1..40 {
+                let dir = TempDir::new("guided-cut");
+                let (mut a, sim) = guided(name, &dir);
+                let next = sim.state().packets.len() + packet;
+                sim.state().faults.fail_write = Some(next);
+                let answer = step(&mut a, action.clone());
+                let cut = answer.state == GuideState::Stopped;
+                plug(&mut a, false);
+                sim.state().faults.fail_write = None;
+                plug(&mut a, true);
+                let s = sim.state().clone();
+                let at = format!("{name}, {action:?}, packet {packet}");
+                assert!(s.light == Light::FACTORY && !s.live && !s.painted && s.keys.is_empty(), "{at}");
+                look(&mut a);
+                assert_eq!(sim.state().packets.len(), s.packets.len(), "{at}: once");
+                if !cut {
+                    break;
+                }
+            }
+        }
+    }
 }
