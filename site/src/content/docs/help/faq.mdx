@@ -93,7 +93,7 @@ Writing to a device's permanent memory can always leave it in an unwanted state,
 
 No, not for what you save. Lighting, key assignments, macros, the screen picture and the keyboard settings (sleep and key response time) are saved on the keyboard itself.
 
-The focus timer, reminders, calendar cards, the live screen, the system gauges, the game session and profiles by app need Keymotion running. When you close its window, Keymotion keeps running with an icon next to the clock. You can change this in **Settings**, under **Closing and starting**. See [Settings](/keymotion/guide/settings/).
+Quick actions (keys that open a program, a file or a website), the focus timer, reminders, calendar cards, the live screen, the system gauges, the game session and profiles by app need Keymotion running. When you close its window, Keymotion keeps running with an icon next to the clock. You can change this in **Settings**, under **Closing and starting**. See [Settings](/keymotion/guide/settings/).
 
 ## Is Keymotion safe to run with games and anti-cheat software?
 
@@ -119,6 +119,10 @@ On your computer, in your Windows user folder:
 - log files in `%LOCALAPPDATA%\dev.keymotion\logs\`.
 
 In **Settings**, under **About**, **Data folder** and **Log files** open them. Keymotion's records of your key mapping and macros are the only copy, unless yours is a [keyboard that reports its settings](/keymotion/help/keyboards/#keyboards-that-report-their-settings). To keep a copy, open **Settings** and click **Export** under **Backup**. One file then holds your lighting, key mapping, macros, picture library, profiles and reminders, what the test guide unlocked, your color calibration, and the settings of the clock, the calendar, the focus timer, the gauges, music mode and the keyboard. The calendars you added are in it only if you tick **Include calendar addresses**. The game session and AI agents settings, the messages in your Inbox and the factory animation aren't in it. The full list is in the [privacy policy](/keymotion/about/privacy/#where-your-data-lives).
+
+## Can Keymotion see what I type?
+
+No. If a key opens a program or a website, Keymotion has to hear that key, but not the others: it listens only to the channel that volume and music keys use, and letters and numbers never travel there. For a key set as a shortcut, Windows tells it about that one combination only. With no such key, it listens to nothing. See [Quick actions](/keymotion/guide/key-actions/).
 
 ## Does Keymotion send data anywhere?
 

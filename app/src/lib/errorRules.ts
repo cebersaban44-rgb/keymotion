@@ -44,6 +44,13 @@ export function stuckKeys(raw: string): string | null {
 }
 
 const RULES: Rule[] = [
+  // Quick actions (actions/book.rs): the backend's own words, whole.
+  [/^action file type:/i, "act.file.blocked", (raw) => ({ type: raw.split(":")[1]?.trim() || "?" })],
+  [/^no room for another action$/i, "act.err.full"],
+  [/^no shortcut left for another action$/i, "act.err.noShortcut"],
+  [/^action address$/i, "act.web.bad"],
+  [/^action path$/i, "act.err.path"],
+  [/^(action name$|no such action$|actions unavailable$|actions not saved)/i, "act.err.save"],
   // A survey answer (messages/mod.rs `answer`): stable codes, first, since
   // "survey offline: …" carries the network's own words ("timed out").
   [/^survey offline\b/i, "err.survey.offline"],

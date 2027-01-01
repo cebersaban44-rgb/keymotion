@@ -1708,7 +1708,7 @@ fn default_action_fast_title() -> String {
     "{key} is paused for 10 seconds".into()
 }
 fn default_action_fast_body() -> String {
-    "It was pressed too often; the key may be stuck.".into()
+    "It was pressed many times in a row; the key may be stuck. It works again after 10 seconds without a press.".into()
 }
 
 fn default_battery_low_title() -> String {

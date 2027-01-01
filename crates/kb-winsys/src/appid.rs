@@ -16,11 +16,40 @@ pub fn register(id: &str, name: &str, icon: &Path) -> Result<(), String> {
     sys::register(&format!(r"{ROOT}\{id}"), name, icon)
 }
 
+/// `id` is registered for this user. Windows takes a notification of an id
+/// it does not know without an error, and shows nothing.
+pub fn registered(id: &str) -> bool {
+    sys::name_of(&format!(r"{ROOT}\{id}")).is_some()
+}
+
 #[cfg(windows)]
 mod sys {
     use std::path::Path;
     use windows::core::HSTRING;
-    use windows::Win32::System::Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+    use windows::Win32::System::Registry::{RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ};
+
+    fn read(key: &str, name: &str) -> Option<String> {
+        let (key, name) = (HSTRING::from(key), HSTRING::from(name));
+        let mut buf = [0u16; 512];
+        let mut len = std::mem::size_of_val(&buf) as u32;
+        // SAFETY: a valid output buffer and its size in bytes.
+        let err = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                &key,
+                &name,
+                RRF_RT_REG_SZ,
+                None,
+                Some(buf.as_mut_ptr().cast()),
+                Some(&mut len),
+            )
+        };
+        err.is_ok().then(|| String::from_utf16_lossy(&buf[..len as usize / 2]).trim_end_matches('\0').to_string())
+    }
+
+    pub fn name_of(key: &str) -> Option<String> {
+        read(key, "DisplayName")
+    }
 
     fn set(key: &str, name: &str, value: &str) -> Result<(), String> {
         let (key, name) = (HSTRING::from(key), HSTRING::from(name));
@@ -51,26 +80,7 @@ mod sys {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use windows::Win32::System::Registry::{RegDeleteTreeW, RegGetValueW, RRF_RT_REG_SZ};
-
-        fn read(key: &str, name: &str) -> Option<String> {
-            let (key, name) = (HSTRING::from(key), HSTRING::from(name));
-            let mut buf = [0u16; 512];
-            let mut len = std::mem::size_of_val(&buf) as u32;
-            // SAFETY: a valid output buffer and its size in bytes.
-            let err = unsafe {
-                RegGetValueW(
-                    HKEY_CURRENT_USER,
-                    &key,
-                    &name,
-                    RRF_RT_REG_SZ,
-                    None,
-                    Some(buf.as_mut_ptr().cast()),
-                    Some(&mut len),
-                )
-            };
-            err.is_ok().then(|| String::from_utf16_lossy(&buf[..len as usize / 2]).trim_end_matches('\0').to_string())
-        }
+        use windows::Win32::System::Registry::RegDeleteTreeW;
 
         #[test]
         fn writes_the_name_and_the_icon() {
@@ -78,7 +88,7 @@ mod sys {
             let root = format!(r"Software\Keymotion-test-appid-{}", std::process::id());
             let key = format!(r"{root}\dev.keymotion");
             let result = register(&key, "Keymotion", Path::new(r"C:\Users\A B\AppData\Local\dev.keymotion\icon.png"));
-            let name = read(&key, "DisplayName");
+            let name = name_of(&key);
             let icon = read(&key, "IconUri");
             let root_h = HSTRING::from(root.as_str());
             // SAFETY: a plain string naming the key the test made.
@@ -88,6 +98,7 @@ mod sys {
             }
             result.unwrap();
             assert_eq!(name.as_deref(), Some("Keymotion"));
+            assert!(!crate::appid::registered(&format!("dev.keymotion.test-{}", std::process::id())));
             assert_eq!(icon.as_deref(), Some(r"C:\Users\A B\AppData\Local\dev.keymotion\icon.png"));
         }
     }
@@ -96,6 +107,10 @@ mod sys {
 #[cfg(not(windows))]
 mod sys {
     use std::path::Path;
+
+    pub fn name_of(_key: &str) -> Option<String> {
+        None
+    }
 
     pub fn register(_key: &str, _name: &str, _icon: &Path) -> Result<(), String> {
         Err("notification app ids are only available on Windows".into())

@@ -137,6 +137,33 @@
     "nameKey": "feature.keymap"
   },
   {
+    "id": "actions",
+    "writes": [
+      "flash"
+    ],
+    "needs": "keymap",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": null,
+    "via": [
+      "keymap"
+    ],
+    "pages": [
+      "keymap"
+    ],
+    "row": null,
+    "storedWorksOn": [
+      "dongle",
+      "bluetooth"
+    ],
+    "docs": "key-actions",
+    "since": "1.4.3",
+    "status": "stable",
+    "usage": true,
+    "nameKey": "feature.actions"
+  },
+  {
     "id": "macros",
     "writes": [
       "flash"
