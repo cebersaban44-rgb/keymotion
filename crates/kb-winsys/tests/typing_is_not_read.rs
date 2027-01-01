@@ -84,6 +84,19 @@ fn only_the_media_keys_reports_are_asked_for() {
     assert_eq!(files_with(&all, "device_event_filter("), ["app/src-tauri/src/lib.rs"]);
 }
 
+/// `RegisterHotKey` gives a program one combination, the one it asked for.
+/// The app asks in one place, always with Ctrl, Alt and Shift held: no key
+/// anyone types a letter with.
+#[test]
+fn shortcuts_are_asked_for_one_by_one() {
+    let all = sources();
+    assert_eq!(files_with(&all, "RegisterHotKey("), [LISTENER]);
+    let (_, text) = all.iter().find(|(name, _)| name == LISTENER).unwrap();
+    assert_eq!(text.matches(" RegisterHotKey(").count(), 1);
+    assert!(text.contains("HOT_KEY_MODIFIERS(MOD_CONTROL.0 | MOD_ALT.0 | MOD_SHIFT.0 | MOD_NOREPEAT.0)"));
+    assert_eq!(kb_winsys::action_keys::SHORTCUTS, 0x3A..=0x44, "F1 to F11");
+}
+
 /// What a key opens never runs as administrator, and never through a
 /// command line (launch.rs).
 #[test]

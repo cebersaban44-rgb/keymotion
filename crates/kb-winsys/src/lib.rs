@@ -55,6 +55,7 @@
 
 pub mod action_keys;
 pub mod appid;
+pub mod chooser;
 pub mod copies;
 pub mod foreground;
 pub mod games;
@@ -71,6 +72,7 @@ pub mod pipe;
 pub mod protocol;
 pub mod registry;
 pub mod secret;
+pub mod session;
 pub mod shell;
 pub mod startup;
 pub mod thermal;
@@ -138,12 +140,6 @@ pub fn idle_ms() -> Option<u64> {
 /// doesn't say.
 pub fn notices_welcome() -> bool {
     sys::notification_state().is_none_or(welcome)
-}
-
-/// Nobody can be at the desktop: it is locked, a screen saver is on it, or
-/// another user is signed in in front. `false` when Windows doesn't say.
-pub fn nobody_there() -> bool {
-    sys::notification_state() == Some(1)
 }
 
 /// The `QUNS_…` states a notification waits for the end of: 1 nobody
