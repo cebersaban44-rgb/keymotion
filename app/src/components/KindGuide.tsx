@@ -385,6 +385,7 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
   const busy = useKindGuide((s) => s.busy);
   const interrupted = useKindGuide((s) => s.interrupted);
   const notNow = useKindGuide((s) => s.notNow);
+  const others = useApp((s) => s.keyboards.some((k) => k.connection === "usb"));
   const error = useKindGuide((s) => s.error);
   const asked = useKindGuide((s) => s.asked);
   const at = p.at;
@@ -398,7 +399,7 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
         <Progress p={p} />
         <Title id={at}>{first ? t("kg.read.title") : t(TITLE[at as KindStep])}</Title>
         {away ? (
-          <Waiting data="cable">{t("kg.cable.out")}</Waiting>
+          <Waiting data="cable">{t(others ? "kg.cable.others" : "kg.cable.out")}</Waiting>
         ) : (
           <>
             {interrupted && <Hint data={`interrupted-${interrupted}`}>{t(INTERRUPTED[interrupted])}</Hint>}
@@ -479,6 +480,7 @@ function Read({ p }: { p: KindProgress }) {
       {paintedBefore(p) && <Hint warn={!reads} data="painted">{t(reads ? "kg.q.painted.then.reads" : "kg.q.painted.then")}</Hint>}
       {keys && !reads && <Hint data="keys">{t("kg.q.keys.then")}</Hint>}
       <p className={`${BODY} !mt-4`}>{t("kg.read.choice")}</p>
+      <Hint data="close">{t("kg.read.close")}</Hint>
       <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-md border border-line px-3 py-2.5 text-[13px]">
         <input type="checkbox" className="mt-0.5" checked={p.accepted} onChange={(e) => updateKind((now) => ({ ...now, accepted: e.target.checked }))} data-kind-accept />
         <span>{t("kg.read.accept")}</span>

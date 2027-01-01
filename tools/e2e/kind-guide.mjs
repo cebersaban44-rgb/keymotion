@@ -118,13 +118,9 @@ function guide(h, kind, quiet = false) {
 function standIn(h) {
   const plug = (what) => h.page(`window.__ksMockPlug(${JSON.stringify(what)}); return true;`);
   return {
-    sent: () => h.page(`return [...(window.__ksMockGuide?.sent ?? [])];`),
-    changed: () => h.page(`return [...(window.__ksMockGuide?.changed ?? [])];`),
-    // The page can be there before the stand-in's side is loaded.
-    fault: async (f) => {
-      await h.until(`!!window.__ksMockGuide`, "the stand-in keyboard");
-      await h.page(`window.__ksMockGuide.fault = ${JSON.stringify(f)}; return true;`);
-    },
+    sent: () => h.page(`return [...window.__ksMockGuide.sent];`),
+    changed: () => h.page(`return [...window.__ksMockGuide.changed];`),
+    fault: (f) => h.page(`window.__ksMockGuide.fault = ${JSON.stringify(f)}; return true;`),
     out: () => plug("none"),
     in: () => plug(null),
   };
@@ -156,7 +152,7 @@ async function load(h, kind, at, query = "") {
   };
   await h.page(`localStorage.removeItem("ks.kindGuide.v1"); ${book ? `localStorage.setItem("ks.kindGuide.v1", ${JSON.stringify(JSON.stringify(book))});` : ""}
     window.__before = true; location.replace(${JSON.stringify(`/?mock=kind&kind=${kind}${query}`)}); return true;`);
-  await h.until(`!window.__before && !!document.querySelector('[data-nav="connection"]')`, `the page for ${kind}`, 90000);
+  await h.until(`!window.__before && !!document.querySelector('[data-nav="connection"]') && !!window.__ksMockGuide`, `the page for ${kind}, and the stand-in behind it`, 90000);
 }
 
 /** Open the guide from the Connection page. */
@@ -334,14 +330,20 @@ export const KIND_GUIDE_CARE = [
       const g = guide(h, "max", true);
       const k = standIn(h);
 
-      // Nothing can be written to the kind yet: no start button anywhere.
-      await load(h, "max", undefined, "&nowriter");
-      await g.see('[data-trial-card="known-kind"] [data-trial-send]', "the card that only asks for its details");
-      h.check(!(await has("[data-guide-start]")), "no guide is offered on it");
-      await h.click('[data-nav="lighting"]');
-      await g.see("[data-trial-lock]", "why its light can't be saved");
-      h.check(!(await has("[data-trial-lock-start]")), "nor there");
-      h.check((await k.sent()).length === 0, "and nothing is sent");
+      // Nothing can be written to the kind yet (SparkLink's v2 until its guide
+      // is in): no start button anywhere.
+      for (const kind of ["v2", "max"]) {
+        await load(h, kind, undefined, "&nowriter");
+        await g.see('[data-trial-card="known-kind"] [data-trial-send]', `${kind}: the card that only asks for its details`);
+        h.check(!(await has("[data-guide-start]")), `${kind}: no guide is offered on it`);
+        await h.click('[data-nav="lighting"]');
+        await g.see("[data-trial-lock]", `${kind}: why its light can't be saved`);
+        h.check(!(await has("[data-trial-lock-start]")), `${kind}: nor there`);
+        await h.click('[data-nav="connection"]');
+        await h.sleep(300);
+        h.check(!(await h.page(`return !!document.querySelector("[data-guide-start], [data-trial-lock-start], [data-guide-entry]");`)), `${kind}: nor on the Connection page`);
+        h.check((await k.sent()).length === 0, `${kind}: and nothing is sent`);
+      }
 
       // A light noted in another run of the app is asked about, not taken;
       // painted colors are spoken of before the first effect.

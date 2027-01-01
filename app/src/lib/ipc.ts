@@ -1173,6 +1173,9 @@ const MOCK_PLUGGED: UnsupportedKeyboard = mockUnsupported("1A2C:6E81:usb", "Gami
 let mockPlugged: string | null = null;
 const mockUnsupportedListeners = new Set<(list: UnsupportedKeyboard[]) => void>();
 if (import.meta.env.DEV && !inTauri) {
+  // With the page, not with the guide's first step: a cable that comes out, or
+  // an end-to-end check, can be there before.
+  if (new URLSearchParams(location.search).get("mock") === "kind") void import("./mockGuide");
   (window as unknown as { __ksMockPlug: (what: string | null) => void }).__ksMockPlug = (what) => {
     mockPlugged = what;
     if (what === "none") void import("./mockGuide").then((m) => m.unplugged());
