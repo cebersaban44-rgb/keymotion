@@ -1,0 +1,62 @@
+{
+  "ajazz-aa": {
+    "writable": true,
+    "readWhenOpened": true,
+    "backups": true,
+    "reportsItself": true,
+    "saysLightLingers": true,
+    "redReadBackIsOpen": false,
+    "clockTurnsTheScreen": false,
+    "uploadReplacesClock": true,
+    "uploadStops": true,
+    "knownToOldDriver": false
+  },
+  "shinetek-ff01": {
+    "writable": false,
+    "readWhenOpened": false,
+    "backups": false,
+    "reportsItself": false,
+    "saysLightLingers": false,
+    "redReadBackIsOpen": false,
+    "clockTurnsTheScreen": false,
+    "uploadReplacesClock": false,
+    "uploadStops": false,
+    "knownToOldDriver": false
+  },
+  "shinetek-ff02": {
+    "writable": false,
+    "readWhenOpened": false,
+    "backups": false,
+    "reportsItself": true,
+    "saysLightLingers": false,
+    "redReadBackIsOpen": false,
+    "clockTurnsTheScreen": false,
+    "uploadReplacesClock": false,
+    "uploadStops": false,
+    "knownToOldDriver": false
+  },
+  "sonix-ff13": {
+    "writable": true,
+    "readWhenOpened": false,
+    "backups": false,
+    "reportsItself": false,
+    "saysLightLingers": false,
+    "redReadBackIsOpen": true,
+    "clockTurnsTheScreen": true,
+    "uploadReplacesClock": false,
+    "uploadStops": false,
+    "knownToOldDriver": true
+  },
+  "sparklink": {
+    "writable": false,
+    "readWhenOpened": true,
+    "backups": true,
+    "reportsItself": true,
+    "saysLightLingers": false,
+    "redReadBackIsOpen": false,
+    "clockTurnsTheScreen": false,
+    "uploadReplacesClock": false,
+    "uploadStops": false,
+    "knownToOldDriver": false
+  }
+}
