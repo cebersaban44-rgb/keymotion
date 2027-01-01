@@ -165,7 +165,7 @@ impl From<ReadOnly> for WriteBlock {
         match r {
             ReadOnly::NotSane(why) => Self::NotSane(why),
             ReadOnly::NoBackup(e) => Self::NoBackup(e),
-            r @ (ReadOnly::MagneticChanged(_) | ReadOnly::Unproven(_)) => Self::Magnetic(r),
+            r @ (ReadOnly::MagneticChanged(_) | ReadOnly::Unproven(_) | ReadOnly::NotesDamaged) => Self::Magnetic(r),
         }
     }
 }
@@ -1266,7 +1266,25 @@ pub fn list_keyboard_backups(dir: &std::path::Path, usb: Option<kb_core::aa::Usb
             color_known,
             holds_fn,
             profile,
+            damaged: false,
         }
+    }
+    /// One that can't be read: there is more to say than that it is gone.
+    fn damaged<S: Held>(dir: &std::path::Path, usb: Option<kb_core::aa::UsbIdentity>) -> Vec<KeyboardBackupInfo> {
+        let list = keyboard_backups::damaged::<S>(dir).into_iter();
+        list.map(|(file, pid, release, saved_at_ms)| KeyboardBackupInfo {
+            file,
+            saved_at_ms,
+            reason: KeyboardBackupReason::Changed,
+            record_id: String::new(),
+            firmware: kb_devices::firmware_text(release),
+            matches: usb.is_some_and(|u| (u.pid, u.release) == (pid, release)),
+            color_known: false,
+            holds_fn: false,
+            profile: None,
+            damaged: true,
+        })
+        .collect()
     }
     let aa = backups::list(dir).into_iter().map(|b| {
         let (color, holds_fn) = (b.1.snapshot.effect_color.is_some(), !b.1.snapshot.fn_keymap.0.is_empty());
@@ -1277,7 +1295,8 @@ pub fn list_keyboard_backups(dir: &std::path::Path, usb: Option<kb_core::aa::Usb
         let profile = b.1.snapshot.profile + 1;
         info(b, usb, true, false, Some(profile))
     });
-    let mut all: Vec<KeyboardBackupInfo> = aa.chain(spark).collect();
+    let unread = damaged::<kb_core::aa::AaSnapshot>(dir, usb).into_iter().chain(damaged::<SparkSnapshot>(dir, usb));
+    let mut all: Vec<KeyboardBackupInfo> = aa.chain(spark).chain(unread).collect();
     all.sort_by_key(|b| b.saved_at_ms);
     all
 }

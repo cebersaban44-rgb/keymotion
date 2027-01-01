@@ -23,6 +23,7 @@ const READ_ONLY: Record<string, { title: MessageKey; body: MessageKey }> = {
   "no-backup": { title: "aa.ro.backup.title", body: "aa.ro.backup.body" },
   "magnetic-changed": { title: "aa.ro.magnetic.title", body: "aa.ro.magnetic.body" },
   unproven: { title: "aa.ro.unproven.title", body: "aa.ro.unproven.body" },
+  "notes-damaged": { title: "aa.ro.notes.title", body: "aa.ro.notes.body" },
 };
 
 /** Nothing is written to the keyboard, and why; another program seems to
@@ -46,7 +47,7 @@ export function KeyboardNotices({ kb }: { kb: KeyboardInfo }) {
           title={t(text.title)}
           data={`aa-read-only-${ro.kind}${readFailed ? "-read" : ""}`}
           actions={
-            (ro.kind === "not-sane" && !readFailed) || ro.kind === "magnetic-changed" ? (
+            (ro.kind === "not-sane" && !readFailed) || ro.kind === "magnetic-changed" || ro.kind === "notes-damaged" ? (
               <button
                 type="button"
                 className="btn-secondary"
@@ -54,14 +55,16 @@ export function KeyboardNotices({ kb }: { kb: KeyboardInfo }) {
                   openReport({
                     kind: "bug",
                     title: `[Problem] ${kb.modelName} firmware ${kb.firmware ?? "?"}: only read, ${
-                      ro.kind === "magnetic-changed" ? "magnetic settings changed" : "not as expected"
+                      ro.kind === "magnetic-changed" ? "magnetic settings changed" : ro.kind === "notes-damaged" ? "own notes damaged" : "not as expected"
                     }`,
                     // The reasons come grouped (diagnostics.rs
                     // summarize_reasons), one per line.
                     context:
                       ro.kind === "magnetic-changed"
                         ? `The magnetic settings of ${ro.keys} keys changed after a save.`
-                        : `The keyboard does not look as expected:\n${
+                        : ro.kind === "notes-damaged"
+                          ? "Which keyboards are locked can't be read."
+                          : `The keyboard does not look as expected:\n${
                             (ro.kind === "not-sane" && ro.reasons.map((r) => `- ${r}`).join("\n")) || "(no reason given)"
                           }`,
                   })

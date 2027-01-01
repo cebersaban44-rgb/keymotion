@@ -135,6 +135,9 @@ pub enum ReadOnly {
     /// Whether they stayed as they were could not be looked at after the last
     /// save, which went to this profile (from 0).
     Unproven(u8),
+    /// Whether anything may be written to this keyboard is in a file of the
+    /// app's that can't be read.
+    NotesDamaged,
 }
 
 impl fmt::Display for ReadOnly {
@@ -159,6 +162,9 @@ impl fmt::Display for ReadOnly {
                  written yet",
                 u32::from(*profile) + 1
             ),
+            Self::NotesDamaged => {
+                write!(f, "Keymotion's own notes about this kind of keyboard can't be read, so nothing is written")
+            }
         }
     }
 }
@@ -172,6 +178,7 @@ impl ReadOnly {
             Self::NoBackup(_) => "no backup",
             Self::MagneticChanged(_) => "magnetic settings changed",
             Self::Unproven(_) => "last save not compared",
+            Self::NotesDamaged => "own notes damaged",
         }
     }
 }
@@ -185,6 +192,7 @@ impl From<&ReadOnly> for ReadOnlyReason {
             ReadOnly::NoBackup(error) => Self::NoBackup { error: error.clone() },
             ReadOnly::MagneticChanged(keys) => Self::MagneticChanged { keys: *keys as u32 },
             ReadOnly::Unproven(profile) => Self::Unproven { profile: *profile },
+            ReadOnly::NotesDamaged => Self::NotesDamaged,
         }
     }
 }

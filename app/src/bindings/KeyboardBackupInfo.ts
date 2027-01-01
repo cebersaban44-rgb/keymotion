@@ -32,4 +32,9 @@ holdsFn: boolean,
  * The keyboard's own profile it is of, from 1, on one that shows only
  * the active one: it goes back only while that profile is on.
  */
-profile: number | null, };
+profile: number | null, 
+/**
+ * Its file can't be read, or isn't what was saved: it can't go back, and
+ * nothing but its name is known (`reason` and the rest say nothing).
+ */
+damaged: boolean, };
