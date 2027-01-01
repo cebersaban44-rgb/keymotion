@@ -34,7 +34,7 @@
 
 use crate::alert_lights::Cost;
 use crate::driver::{Error, Held, OwnLights, Result};
-use crate::dto::{parse_hex, ColorRow, DeviceReport, EffectRequest, OwnColors, OwnEffect, ReportedScreen};
+use crate::dto::{hex, parse_hex, ColorRow, DeviceReport, EffectRequest, OwnColors, OwnEffect, ReportedScreen};
 use crate::guide::{GuideAnswer, GuideLight, LightChange, LightTrial, Steps, Unread};
 use crate::settings;
 use kb_core::keymap::LayerMap;
@@ -350,10 +350,6 @@ pub fn own_lights((vid, pid): (u16, u16)) -> Option<OwnLights> {
 pub fn alert_cost((vid, pid): (u16, u16)) -> Option<Cost> {
     let board = Board::from_usb(vid, pid).filter(|b| b.dialect() == Dialect::Ff02)?;
     Some(Cost(2 * u32::from(board.repeats())))
-}
-
-fn hex([r, g, b]: Rgb) -> String {
-    format!("#{r:02x}{g:02x}{b:02x}")
 }
 
 /// `light` as the pages know it. A light without a colour of its own (the

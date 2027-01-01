@@ -1627,7 +1627,9 @@ async fn apply_effect(device: Device<'_>, request: EffectRequest) -> Result<(), 
     let settings = request.to_settings()?;
     let handle = device.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle.call_saving(SAVE_WAIT, |reply| Request::ApplyEffect(settings, FeatureId::LightingEffect, reply))
+        handle.call_saving(SAVE_WAIT, |reply| {
+            Request::ApplyEffect(settings, request.swatch, FeatureId::LightingEffect, reply)
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2661,7 +2663,7 @@ pub(crate) struct DeviceWriter<'a> {
 
 impl profiles::Writer for DeviceWriter<'_> {
     fn effect(&mut self, effect: kb_protocol::sonix::EffectSettings) -> Result<(), String> {
-        self.device.call_saving(SAVE_WAIT, |reply| Request::ApplyEffect(effect, self.by, reply))
+        self.device.call_saving(SAVE_WAIT, |reply| Request::ApplyEffect(effect, None, self.by, reply))
     }
 
     fn per_key(&mut self, colors: Vec<(u8, [u8; 3])>, brightness: u8) -> Result<(), String> {
