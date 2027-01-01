@@ -21,8 +21,9 @@ import type { EffectRequest } from "../bindings/EffectRequest";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { GUIDE_WIDTH } from "../lib/aaGuide";
 import { errorMessage, inlineError, unplacedError } from "../lib/errors";
+import { effectName } from "../lib/effects";
 import { useFocusOnMount } from "../lib/focus";
-import { listOf, modelTitle, useT, type MessageKey, type Translate } from "../lib/i18n";
+import { listOf, modelTitle, useT, type MessageKey } from "../lib/i18n";
 import { getDiagnostics, guideLights, openMakersPage } from "../lib/ipc";
 import {
   actsFor,
@@ -459,8 +460,6 @@ function AskStep() {
   );
 }
 
-const effectName = (t: Translate, e: EffectRequest) => t(`fx.${e.mode}` as MessageKey);
-
 /** The light to go back to: heard from the keyboard where it says so, else
  *  picked from the list. */
 function LightStep() {
@@ -490,8 +489,8 @@ function LightStep() {
   const known = light && (
     <Ok data={light.exact ? "heard" : "picked"}>
       {light.exact
-        ? t("kg.light.heard", { effect: effectName(t, light.effect), level: light.effect.brightness })
-        : t("kg.light.picked", { effect: effectName(t, light.effect) })}
+        ? t("kg.light.heard", { effect: effectName(light.effect.mode, t), level: light.effect.brightness })
+        : t("kg.light.picked", { effect: effectName(light.effect.mode, t) })}
     </Ok>
   );
   if (listening) {
@@ -527,7 +526,7 @@ function LightStep() {
           </option>
           {list.map((l) => (
             <option key={l.mode} value={l.mode}>
-              {effectName(t, l)}
+              {effectName(l.mode, t)}
             </option>
           ))}
         </select>
@@ -746,7 +745,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
       {way === "keymap" && pressed > 0 && <KeyCame back={all} came={came} setCame={setCame} />}
       {way === "macros" && pressed > 0 && <MacroCame back={all} came={came} setCame={setCame} />}
       {/* One colour: which effect comes depends on the one its owner has. */}
-      {way === "effect" && p.manner === "oneColor" && now && pressed > 0 && !all && <Hint data="now">{t("kg.effect.now", { effect: effectName(t, now.effect) })}</Hint>}
+      {way === "effect" && p.manner === "oneColor" && now && pressed > 0 && !all && <Hint data="now">{t("kg.effect.now", { effect: effectName(now.effect.mode, t) })}</Hint>}
       {way === "effect" && turns.brighter && <Hint data="brighter">{t("kg.effect.brighter")}</Hint>}
       {way === "effect" && turns.yellow && <Hint data="yellow">{t("kg.effect.yellow")}</Hint>}
       {all && way === "effect" && reads && <Ok data="read-back">{t("kg.effect.readBack")}</Ok>}

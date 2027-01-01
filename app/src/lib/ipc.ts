@@ -89,7 +89,7 @@ import mockKeymapCatalog from "../bindings/keymap-catalog.json";
 import mockWindowsShortcuts from "../bindings/windows-shortcuts.json";
 import familyFacts from "../bindings/family-facts.json";
 import mockCatalog from "../bindings/lighting-catalog.json";
-import type { MockBoard } from "./mockBoard";
+import type { LoadedBoard } from "./mockBoard";
 import { FF13_FACTS, FF13_LIMITS } from "./offline";
 
 export const inTauri = isTauri();
@@ -2302,7 +2302,7 @@ function mockKeyboards(): KeyboardInfo[] {
  *  read it: with its own name, keys, screen and knob, its owner done with
  *  the test guide (`&untried`: a keyboard nobody tried, before the guide).
  *  The other switches of `?mock=listed` go on top. */
-let mockBoard: MockBoard | null = null;
+let mockBoard: LoadedBoard | null = null;
 
 function withBoard(kb: KeyboardInfo): KeyboardInfo {
   const b = mockBoard;
@@ -2311,7 +2311,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
   const without: string[] = [...(q.has("noscreen") ? ["screen", "clock"] : []), ...(q.has("unlit") ? ["lighting", "per-key-rgb"] : [])];
   const features = kb.features.filter((f) => (f === "battery" || b.features.includes(f)) && !without.includes(f));
   const screen = kb.screen && b.screen && !q.has("noscreen") ? { ...(q.has("panel") ? kb.screen : b.screen), verified: false } : null;
-  const recordId = b.protocol === "ajazz-aa" ? `${b.id}.aa` : b.id;
+  const recordId = b.recordId;
   // As driver.rs `family::limits` and dto.rs `on_lights`.
   const levels = { ...kb.limits.brightness, max: Math.min(b.topLevel, 5) };
   return {
@@ -2343,6 +2343,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     topMedia: undefined,
     settings: b.settings,
     geometry: b.geometry,
+    ...b.told(kb.limits),
   };
 }
 
@@ -2353,7 +2354,7 @@ function mockKindKeyboard(): KeyboardInfo {
   const kinds = {
     max: { id: "ajazz-ak820-max", name: "AJAZZ AK820 MAX", protocol: "shinetek-ff02", firmware: "0.37", features: ["lighting", "per-key-rgb", "keymap", "battery"] },
     v108: { id: "ajazz-ak108-v2", name: "AJAZZ AK108 V2", protocol: "shinetek-ff02", firmware: "0.29", features: ["lighting", "per-key-rgb", "keymap", "battery"] },
-    v2: { id: "ajazz-ak820-v2-spark", name: "AJAZZ AK820 V2", protocol: "sparklink", firmware: "1.00", features: ["lighting", "per-key-rgb", "keymap", "macros"] },
+    v2: { id: "ajazz-ak820-v2", name: "AJAZZ AK820 V2", protocol: "sparklink", firmware: "1.00", features: ["lighting", "keymap", "macros"] },
     old: { id: "ajazz-ak820", name: "AJAZZ AK820", protocol: "shinetek-ff01", firmware: "0.08", features: ["lighting"] },
   } as const;
   const kind = new URLSearchParams(location.search).get("kind") ?? "max";
@@ -2363,7 +2364,7 @@ function mockKindKeyboard(): KeyboardInfo {
     key: `${k.id}:Usb`,
     modelId: k.id,
     protocol: k.protocol,
-    facts: { ...familyFacts[k.protocol], writable: true, liveLights: k === kinds.max || k === kinds.v108 },
+    facts: { ...familyFacts[k.protocol], writable: true },
     recordId: k.id,
     limits: FF13_LIMITS,
     batteryOverUsb: false,
@@ -2584,7 +2585,7 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
   speed: { min: 1, max: 5 },
   macroBudget: "aa",
   screen: { maxFrames: 140, provenFrames: 0, pageMs: 145 },
-  keyActions: { disabled: false, holdMacro: false, holdMacroBroken: false, doubleClick: false },
+  keyActions: { ...FF13_LIMITS.keyActions, disabled: false, holdMacro: false, doubleClick: false },
 };
 
 /**

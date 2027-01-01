@@ -10,6 +10,7 @@ import type { KeyboardFacts } from "./KeyboardFacts";
 import type { KeyboardLimits } from "./KeyboardLimits";
 import type { KeyboardProtocol } from "./KeyboardProtocol";
 import type { ModeInfo } from "./ModeInfo";
+import type { OwnEffect } from "./OwnEffect";
 import type { ReceiverLink } from "./ReceiverLink";
 import type { ScreenInfo } from "./ScreenInfo";
 import type { SettingsCut } from "./SettingsCut";
@@ -72,7 +73,12 @@ effects: Array<number>,
  * Those of them past the family's own: nobody has seen what they look
  * like, and they wait for [`kb_features::UnlockStep::MoreEffects`].
  */
-moreEffects: Array<number>, vendor: string, layout: string, keyCount: number, hasKnob: boolean, hasSideLight: boolean, screen: ScreenInfo | null, connection: Connection, product: string | null, 
+moreEffects: Array<number>, 
+/**
+ * The same with what each of them takes, on a keyboard whose effects are
+ * none of the app's list (`KeyboardFacts.ownEffects`): once it is open.
+ */
+ownEffects?: Array<OwnEffect>, vendor: string, layout: string, keyCount: number, hasKnob: boolean, hasSideLight: boolean, screen: ScreenInfo | null, connection: Connection, product: string | null, 
 /**
  * Firmware version over the cable, as people read it ("1.06").
  */

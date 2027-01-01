@@ -1,0 +1,429 @@
+//! What the test guide itself has a SparkLink keyboard do (guide.rs).
+//!
+//! Each step changes one thing, tied to what was read before the first of
+//! them, with the proof of the magnetic settings around it, and its way back
+//! is the keyboard's own bytes. What a step changes is on disk before it goes
+//! out ([`Notes`]): the next connection puts it back, whether the app was
+//! closed or the cable pulled.
+
+use super::*;
+use crate::dto::{EffectRequest, GeometryInfo};
+use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps, StopReason};
+use kb_core::keymap::LayerMap;
+use kb_core::spark::macros::free_slot;
+use kb_core::spark::snapshot::find_key;
+use kb_core::spark::{Light, NewMacro, Over};
+use kb_protocol::sonix::macros::{MacroStep, StepKind};
+use kb_protocol::spark::keymap::Code;
+use kb_protocol::spark::light::{Base, Effect, MAX_LEVEL as FULL, SWATCHES};
+use kb_protocol::spark::macros::{MacroStep as OwnStep, Play};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+/// Page Down, and what it does in the key step.
+const PAGE_DOWN: Code = Code(0x004E);
+const PAUSE: Code = Code(0x0048);
+/// What the macro types, and how long each of its steps takes.
+const WORD: &str = "keymotion";
+const STEP_MS: u16 = 20;
+/// Opened this short ago, it isn't read once more for a question.
+const JUST_READ: Duration = Duration::from_secs(5);
+
+/// One thing the guide changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Part {
+    Light,
+    Key,
+    /// The macro and the key that plays it.
+    Macro,
+}
+
+/// What the guide changed and hasn't put back, and how it was before the
+/// first change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Undo {
+    pub parts: Vec<Part>,
+    pub before: SparkSnapshot,
+}
+
+/// The guide's notes about one keyboard, on disk.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Notes {
+    pub record_id: String,
+    pub undo: Option<Undo>,
+    /// The backup taken in the guide, to compare with: until the guide is
+    /// left.
+    pub backup: Option<SparkSnapshot>,
+}
+
+impl Notes {
+    fn is_empty(&self) -> bool {
+        self.undo.is_none() && self.backup.is_none()
+    }
+}
+
+/// Why the guide stops at `e`; `None`: the app itself refused, and nothing is
+/// wrong with the keyboard.
+pub fn stops(e: &SparkError) -> Option<StopReason> {
+    Some(match e {
+        SparkError::Transport(_)
+        | SparkError::ShortWrite { .. }
+        | SparkError::Readback(_)
+        | SparkError::Unproven(_) => StopReason::WriteFailed,
+        SparkError::Timeout(_) | SparkError::TooSlow => StopReason::NoAnswer,
+        SparkError::Unknown(_)
+        | SparkError::Reply(_)
+        | SparkError::NotSane(_)
+        | SparkError::Stopped(_)
+        | SparkError::OtherKeyboard => StopReason::WrongAnswer,
+        SparkError::Changed
+        | SparkError::OtherProfile { .. }
+        | SparkError::OtherSystem
+        | SparkError::MacroTaken(_)
+        | SparkError::MacroPlayed { .. }
+        | SparkError::MagneticByOthers(_)
+        | SparkError::MagneticUnclear(_) => StopReason::SettingsChanged,
+        SparkError::MagneticChanged(_) | SparkError::Locked => StopReason::MagneticChanged,
+        SparkError::Blocked(_)
+        | SparkError::Channel(_)
+        | SparkError::KeptKey { .. }
+        | SparkError::MacroRoom { .. }
+        | SparkError::NotKept(_)
+        | SparkError::Cancelled => return None,
+    })
+}
+
+/// "keymotion", letter by letter.
+fn word() -> Vec<MacroStep> {
+    let press = |c: u8| {
+        let code = 0x04 + (c - b'a');
+        [StepKind::KeyDown, StepKind::KeyUp].map(|kind| MacroStep::new(kind, code, STEP_MS))
+    };
+    WORD.bytes().flat_map(press).collect()
+}
+
+/// The macro of the guide's.
+fn typed() -> Result<NewMacro, SparkError> {
+    let steps = word().iter().map(OwnStep::from_step).collect::<Result<_, _>>()?;
+    Ok(NewMacro { steps, play: Play::Times(0), times: 1 })
+}
+
+/// The light of the keys in `s`.
+fn light_of(s: &SparkSnapshot) -> Option<Light> {
+    let keys = s.area(0)?;
+    Some(Light { effect: keys.effect()?, palette: keys.palette()? })
+}
+
+/// `b` lit, with every value one that can be chosen.
+fn in_range(b: Base, effects: u8, double_lamps: bool) -> Base {
+    let lamps = if double_lamps { 3 } else { 1 };
+    Base {
+        on: if (1..=lamps).contains(&b.on) { b.on } else { lamps },
+        effect: b.effect.min(effects.saturating_sub(1)),
+        brightness: b.brightness.min(FULL),
+        speed: b.speed.min(FULL),
+        direction: b.direction.min(1),
+        colour: if usize::from(b.colour) < SWATCHES { b.colour } else { 0 },
+    }
+}
+
+fn silent() -> Error {
+    Error::Spark(SparkError::Timeout(Vec::new()))
+}
+
+impl SparkDriver {
+    /// How the keyboard was before the guide changed anything: on disk while
+    /// something is changed, else as it was read last.
+    fn before(&self) -> Result<SparkSnapshot, Error> {
+        let noted = self.notes.undo.as_ref().map(|u| &u.before);
+        noted.or_else(|| self.snapshot()).cloned().ok_or(Error::NotNow)
+    }
+
+    /// Note on disk that `part` is about to change.
+    fn opens(&mut self, part: Part) -> Result<(), Error> {
+        let before = self.before()?;
+        let undo = self.notes.undo.get_or_insert_with(|| Undo { parts: Vec::new(), before });
+        if !undo.parts.contains(&part) {
+            undo.parts.push(part);
+        }
+        self.store_notes()
+    }
+
+    /// `part` is as it was.
+    fn closes(&mut self, part: Part) -> Result<(), Error> {
+        if let Some(undo) = &mut self.notes.undo {
+            undo.parts.retain(|p| *p != part);
+            if undo.parts.is_empty() {
+                self.notes.undo = None;
+            }
+        }
+        self.store_notes()
+    }
+
+    fn store_notes(&mut self) -> Result<(), Error> {
+        let Some(dir) = self.target.data_dir.as_deref() else {
+            return Err(Error::Refused(ReadOnly::NoBackup("the app has no data folder".into()).to_string()));
+        };
+        self.notes.record_id.clone_from(&self.target.record_id);
+        let notes = Some(&self.notes).filter(|n| !n.is_empty());
+        kept::put_notes(dir, self.target.usb, self.kb.info().board, notes)
+            .map_err(|e| Error::Spark(SparkError::NotKept(e.to_string())))
+    }
+
+    /// Something of the guide's is still changed.
+    pub(super) fn left_changed(&self) -> bool {
+        self.notes.undo.is_some()
+    }
+
+    /// Put back what the guide left changed, each part with a save of its
+    /// own.
+    pub(super) fn put_all_back(&mut self) -> Result<(), Error> {
+        while let Some(Undo { parts, before }) = self.notes.undo.clone() {
+            let Some(&part) = parts.first() else { return self.closes(Part::Light) };
+            self.put_back(part, before)?;
+        }
+        Ok(())
+    }
+
+    fn put_back(&mut self, part: Part, before: SparkSnapshot) -> Result<(), Error> {
+        // The one key the guide changes, and nothing else of its owner's.
+        let key = find_key(&before, PAGE_DOWN).map(|cell| BTreeMap::from([(cell, PAGE_DOWN)])).unwrap_or_default();
+        self.save(move |kb, _| match part {
+            Part::Light => kb.restore_light(&before, 0).map(drop),
+            Part::Key => kb.set_keys(&before, &key).map(drop),
+            // The key first, so that none plays a macro half gone. Another
+            // macro in that slot by now is somebody else's, and stays.
+            Part::Macro => {
+                kb.set_keys(&before, &key)?;
+                let Some(slot) = free_slot(&before) else { return Ok(()) };
+                kb.take_back_macro(&before, slot, &typed()?).map(drop)
+            }
+        })?;
+        self.closes(part)
+    }
+
+    /// Page Down is one step's at a time: what another left on it goes back
+    /// first.
+    fn frees_page_down(&mut self, before: &SparkSnapshot) -> Result<(), Error> {
+        for part in [Part::Key, Part::Macro] {
+            if self.notes.undo.as_ref().is_some_and(|u| u.parts.contains(&part)) {
+                self.put_back(part, before.clone())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// A light next to the one from before the guide.
+    fn shows(&self, light: &Light) -> Option<GuideLight> {
+        let s = pages::settings(light)?;
+        let level = |l: &Light| l.effect.base().brightness;
+        let before = self.before().ok().as_ref().and_then(light_of);
+        let change = match before.map(|b| level(light).cmp(&level(&b))) {
+            Some(std::cmp::Ordering::Less) => LightChange::Dimmer,
+            Some(std::cmp::Ordering::Greater) => LightChange::Brighter,
+            _ => LightChange::Same,
+        };
+        Some(GuideLight { effect: s.into(), exact: true, change })
+    }
+
+    /// Change the light from before the guide, and nothing but its effect.
+    /// `to` gets it lit and in range, and the number of effects there are.
+    fn show_other(&mut self, to: impl FnOnce(Base, u8) -> Base) -> Result<GuideLight, Error> {
+        self.writable()?;
+        let before = self.before()?;
+        let (Some(old), Some(keys)) = (light_of(&before), before.area(0)) else { return Err(Error::NotNow) };
+        let base = to(in_range(old.effect.base(), keys.effects, before.double_lamps), keys.effects);
+        let effect = self.check(Effect::chosen(base).map_err(SparkError::from))?;
+        let light = Light { effect, ..old };
+        self.opens(Part::Light)?;
+        self.save(move |kb, _| kb.set_light(&before, 0, &light))?;
+        self.shows(&light).ok_or(Error::NotNow)
+    }
+}
+
+impl Steps for SparkDriver {
+    /// Opening it read everything; once more for a keyboard that stays
+    /// plugged in between two visits of the guide.
+    fn ask(&mut self) -> Result<GuideAnswer, Error> {
+        if !self.read_at.is_some_and(|at| at.elapsed() < JUST_READ) {
+            self.connect();
+        }
+        self.reopen_needed()?;
+        if matches!(self.read, LastRead::Failed(_)) {
+            return Err(silent());
+        }
+        match self.read_only() {
+            None => {}
+            Some(ReadOnly::MagneticChanged(_)) => return Err(Error::Spark(SparkError::Locked)),
+            Some(ReadOnly::NotSane(_)) => return Err(Error::Spark(SparkError::NotSane(Vec::new()))),
+            Some(r) => return Err(Error::Refused(r.to_string())),
+        }
+        Ok(GuideAnswer {
+            firmware: Some(self.kb.info().firmware.to_string()),
+            unread: Some(Vec::new()),
+            light: self.light(),
+            ..GuideAnswer::done()
+        })
+    }
+
+    fn light(&self) -> Option<GuideLight> {
+        self.shows(&light_of(&self.before().ok()?)?)
+    }
+
+    /// It does, and its light is known without waiting for that.
+    fn tells_its_light(&self) -> bool {
+        false
+    }
+
+    /// None to pick from: it says itself which one it has.
+    fn lights(&self) -> Vec<EffectRequest> {
+        Vec::new()
+    }
+
+    fn pick(&mut self, _light: &EffectRequest) -> Result<GuideLight, Error> {
+        self.light().ok_or(Error::NotNow)
+    }
+
+    /// One of the app's five levels darker, or brighter from the lowest.
+    fn dimmer(&mut self) -> Result<GuideLight, Error> {
+        let level = FULL / 5;
+        self.show_other(|b, _| {
+            let darker = b.brightness.checked_sub(level).filter(|&l| l >= level);
+            Base { brightness: darker.unwrap_or(b.brightness + level), ..b }
+        })
+    }
+
+    fn back(&mut self) -> Result<GuideLight, Error> {
+        self.writable()?;
+        let before = self.before()?;
+        let light = light_of(&before).ok_or(Error::NotNow)?;
+        self.put_back(Part::Light, before)?;
+        self.shows(&light).ok_or(Error::NotNow)
+    }
+
+    /// No maker's program shows how a live stream ends here: none begins.
+    fn show(&mut self) -> Result<bool, Error> {
+        Err(Error::Waits(NO_LIVE))
+    }
+
+    fn end_show(&mut self) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn paint_esc(&mut self) -> Result<(), Error> {
+        Err(Error::NotNow)
+    }
+
+    /// The app's record isn't asked: the keyboard tells what the key does.
+    fn change_key(&mut self, _held: &LayerMap) -> Result<(), Error> {
+        self.writable()?;
+        let before = self.before()?;
+        let cell = find_key(&before, PAGE_DOWN).ok_or(Error::NotNow)?;
+        let keys = BTreeMap::from([(cell, PAUSE)]);
+        self.frees_page_down(&before)?;
+        self.opens(Part::Key)?;
+        self.save(move |kb, _| kb.set_keys(&before, &keys)).map(drop)
+    }
+
+    fn key_back(&mut self) -> Result<(), Error> {
+        self.writable()?;
+        let before = self.before()?;
+        self.put_back(Part::Key, before)
+    }
+
+    fn backup(&mut self) -> Result<(u64, GeometryInfo), Error> {
+        if self.left_changed() {
+            // Its owner's settings first.
+            return Err(Error::NotNow);
+        }
+        self.writable()?;
+        let first = self.before()?;
+        self.connect();
+        self.reopen_needed()?;
+        let second = self.snapshot().cloned().ok_or_else(silent)?;
+        if second != first {
+            // Two answers to the same questions: nothing to rely on.
+            return Err(Error::Spark(SparkError::Changed));
+        }
+        let no_drawing = || Error::Spark(SparkError::NotSane(Vec::new()));
+        let drawing = self.told().as_ref().and_then(kb_devices::drawn::geometry).ok_or_else(no_drawing)?;
+        self.notes.backup = Some(second);
+        self.backup_here = true;
+        self.store_notes()?;
+        Ok((now_ms(), GeometryInfo::from_model(&drawing)))
+    }
+
+    fn same_light(&mut self) -> Result<GuideLight, Error> {
+        self.writable()?;
+        let before = self.before()?;
+        let light = light_of(&before).ok_or(Error::NotNow)?;
+        self.save(move |kb, _| kb.rewrite_effect(&before, 0))?;
+        self.shows(&light).ok_or(Error::NotNow)
+    }
+
+    fn other_light(&mut self) -> Result<GuideLight, Error> {
+        self.show_other(|b, effects| Base { effect: (b.effect + 1) % effects.max(1), ..b })
+    }
+
+    fn after_replug(&mut self) -> Result<GuideLight, Error> {
+        if !self.read_at.is_some_and(|at| at.elapsed() < JUST_READ) {
+            self.connect();
+        }
+        self.reopen_needed()?;
+        let light = self.snapshot().and_then(light_of).ok_or_else(silent)?;
+        self.shows(&light).ok_or_else(silent)
+    }
+
+    /// Every key's magnetic settings next to the guide's backup.
+    fn compare(&mut self) -> Result<(), Error> {
+        let backup = self.notes.backup.clone().ok_or(Error::NotNow)?;
+        let result = self.kb.compare_with(&backup, self.backup_here);
+        self.after_io();
+        if let Err(SparkError::MagneticChanged(cells)) = &result {
+            self.lock(cells.len());
+        }
+        self.check(result)
+    }
+
+    fn put_macro(&mut self) -> Result<(), Error> {
+        self.writable()?;
+        let before = self.before()?;
+        let cell = find_key(&before, PAGE_DOWN).ok_or(Error::NotNow)?;
+        let slot = free_slot(&before).ok_or(Error::NotNow)?;
+        let new = self.check(typed())?;
+        let plays = self.check(Code::play_macro(slot).map_err(SparkError::from))?;
+        let keys = BTreeMap::from([(cell, plays)]);
+        self.frees_page_down(&before)?;
+        self.opens(Part::Macro)?;
+        self.save(move |kb, _| {
+            kb.set_macro(&before, slot, Over::Nothing, &new)?;
+            kb.set_keys(&before, &keys)
+        })
+        .map(drop)
+    }
+
+    fn macro_back(&mut self) -> Result<(), Error> {
+        self.writable()?;
+        let before = self.before()?;
+        self.put_back(Part::Macro, before)
+    }
+
+    /// The guide is left: what it changed goes back, and its backup has
+    /// nothing more to be compared with.
+    fn undo(&mut self) -> Result<(), Error> {
+        self.put_all_back()?;
+        self.backup_here = false;
+        if self.notes.backup.take().is_some() {
+            self.store_notes()?;
+        }
+        Ok(())
+    }
+
+    /// What it said of itself; nothing its owner set is in there.
+    fn reports(&self) -> Vec<Vec<u8>> {
+        self.kb.replies().to_vec()
+    }
+}

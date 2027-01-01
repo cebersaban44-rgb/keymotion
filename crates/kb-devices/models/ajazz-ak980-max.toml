@@ -1,0 +1,28 @@
+# AJAZZ AK980 MAX on SparkLink's platform (USB 1CA6:5405): magnetic switches, no screen.
+# Nobody in this project has one: nothing is written to it before its owner has gone
+# through the guide (`Facts::writable`, `Facts::results_carry`).
+#
+# Facts only. The USB ids, the name it gives ("AJAZZ Keyboard") and the report layouts
+# come from its owner's "Request support" report (2026-12), which also says what it is.
+# It has no drawing here: the keyboard tells where its keys are and whether it has a knob
+# (`drawn`, `kb_core::spark::drawing`).
+
+id = "ajazz-ak980-max"
+name = "AJAZZ AK980 MAX"
+vendor = "AJAZZ"
+protocol = "sparklink"
+layout = "98"
+# As it tells them, once it is open.
+key_count = 0
+has_knob = false
+has_side_light = false
+magnetic = true
+
+[[modes]]
+kind = "usb"
+vid = 0x1CA6
+pid = 0x5405
+product_is = ["AJAZZ Keyboard"]
+command_usage_page = 0xFFB0
+capabilities = ["lighting", "keymap", "macros"]
+verified = false

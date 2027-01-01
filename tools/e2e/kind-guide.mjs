@@ -34,17 +34,16 @@ const BUTTONS = {
     cable: [],
     keymap: ["key-change", "key-back"],
     macros: ["macro-put", "macro-back"],
-    perKey: ["paint-esc", "paint-back"],
   },
   old: { light: [], effect: ["light-steady", "light-dimmer", "light-back"], cable: [] },
 };
 const WAYS = ["effect", "live", "perKey", "keymap", "macros"];
 /** `TrialInfo.key` of the stand-ins. */
-const KEYS = { max: "ajazz-ak820-max@0.37", v108: "ajazz-ak108-v2@0.29", v2: "ajazz-ak820-v2-spark@1.00", old: "ajazz-ak820@0.08" };
+const KEYS = { max: "ajazz-ak820-max@0.37", v108: "ajazz-ak108-v2@0.29", v2: "ajazz-ak820-v2@1.00", old: "ajazz-ak820@0.08" };
 const MANNER = { max: "colors", v108: "colors", v2: "reads", old: "oneColor" };
 /** What its owner is told before a button of the step is pressed. */
 const LOST = { max: ["perKey", "keymap"], v108: ["light", "perKey", "keymap"], v2: [], old: ["light"] };
-const QUESTIONS = { max: ["painted", "keys", "broken"], v108: ["painted", "keys", "broken"], v2: ["painted", "keys", "broken"], old: ["broken"] };
+const QUESTIONS = { max: ["painted", "keys", "broken"], v108: ["painted", "keys", "broken"], v2: ["keys", "broken"], old: ["broken"] };
 
 /** What a scenario does with the guide, by what its owner sees. `quiet`:
  *  nobody changes the light with the keyboard's own keys. */
@@ -298,7 +297,7 @@ export const KIND_GUIDE = Object.keys(BUTTONS).flatMap((kind) => [
 ]);
 
 /** Kinds with a model file, and their simulated keyboards. */
-const SIMS = { max: "shinetek-ak820max", v108: "shinetek-ak108v2", old: "shinetek-ak820" };
+const SIMS = { max: "shinetek-ak820max", v108: "shinetek-ak108v2", old: "shinetek-ak820", v2: "sparklink-ak820v2" };
 const KEYBOARD = `(await window.__TAURI_INTERNALS__.invoke("keyboards")).find((k) => k.facts.guideActs && k.trial)`;
 
 /** The cable of the simulated keyboard. */
@@ -329,7 +328,7 @@ export const KIND_GUIDE_APP = [
           await k.in();
           await g.see('[data-kind-hint="interrupted"]', "the step starting over");
         }
-        if (step === "perKey" || step === "keymap") {
+        if (["perKey", "keymap", "macros"].includes(step)) {
           await g.button(0);
           await g.press("[data-guide-cancel]");
           await g.see('[data-guide-closed="undone"]', "what it changed sent back");

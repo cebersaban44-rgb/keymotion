@@ -125,6 +125,11 @@ impl Code {
         }
     }
 
+    /// A plain key AJAZZ's page offers, as a macro's steps carry one.
+    pub fn is_key(self) -> bool {
+        u8::try_from(self.0).is_ok_and(is_offered_key)
+    }
+
     /// The oldest protocol that knows the code: the mouse came with 1.0.7.0
     /// (AJAZZ's page means to ask and doesn't).
     pub fn since(self) -> Option<Version> {

@@ -57,7 +57,7 @@ const fn at(usage_page: u16, usage: u16, interface: i32, descriptor: &'static st
 }
 
 /// Report 28: `1CA6:5405`, which its owner calls an AK980 MAX.
-pub static AK980_MAX: UsbBoard = UsbBoard {
+pub const AK980_MAX: UsbBoard = UsbBoard {
     pid: 0x5405,
     product: "AJAZZ Keyboard",
     collections: &[
@@ -69,6 +69,10 @@ pub static AK980_MAX: UsbBoard = UsbBoard {
         at(0xFFB0, 0x0001, 2, FFB0),
     ],
 };
+
+/// The same board under the name of another brand.
+pub static OTHER_BRAND: UsbBoard =
+    UsbBoard { pid: AK980_MAX.pid, product: "K98 HE", collections: AK980_MAX.collections };
 
 /// Report 97: `1CA6:090E`. Its `FFF0` collection has the command channel's
 /// shape, and no file of the vendor mentions it.
@@ -340,6 +344,12 @@ pub struct Faults {
     pub touched: Option<usize>,
     /// A key that is written takes this one along.
     pub neighbour: Option<usize>,
+    /// This part of a macro's steps is answered and not stored.
+    pub lost_part: Option<u8>,
+    /// A macro's head is answered and not stored.
+    pub lost_head: bool,
+    /// A macro's steps also change the first step of this slot.
+    pub shared_steps: Option<usize>,
     /// The user switches to this profile right before this request, and the
     /// keyboard says so.
     pub switched: Option<(usize, u8)>,
@@ -347,6 +357,16 @@ pub struct Faults {
     pub switched_silently: Option<(usize, u8)>,
     /// The user switches to the other system right before this request.
     pub other_system: Option<usize>,
+    /// Another program gives a key (by cell) this code right before this
+    /// request.
+    pub key_given: Option<(usize, usize, u16)>,
+}
+
+impl Faults {
+    /// A packet may land where nobody sent it: its profile was switched.
+    fn switches(&self) -> bool {
+        self.switched.is_some() || self.switched_silently.is_some()
+    }
 }
 
 /// Everything the simulated keyboard holds and saw.
@@ -519,6 +539,9 @@ impl SimState {
         if self.faults.other_system == Some(n) {
             self.system ^= 1;
         }
+        if let Some((_, cell, code)) = self.faults.key_given.filter(|&(at, ..)| at == n) {
+            self.profile_mut().keys[0][cell] = code;
+        }
         let Some(reply) = self.store(&wire[1..]).or_else(|| Some(self.answer(&wire[1..]))).filter(|r| !r.is_empty())
         else {
             return Ok(wire.len());
@@ -540,7 +563,7 @@ impl SimState {
     /// A write, done as the vendor's page expects it; its reply, empty for
     /// none. `None` for a question.
     fn store(&mut self, req: &[u8]) -> Option<Vec<u8>> {
-        if !matches!(req[..2], [5, 2] | [3, 4]) {
+        if !matches!(req[..2], [5, 2] | [3, 4] | [7, 2 | 4]) {
             return None;
         }
         assert!(self.kind == 1 && !self.bootloader, "written to no keyboard");
@@ -548,16 +571,18 @@ impl SimState {
             [5, 2, _, 0] => 4 + 6,
             [5, 2, _, 1] => 4 + 32,
             [3, 4, 0, _] => 7,
+            [7, 2, ..] => 9,
+            [7, 4, ..] => 64,
             _ => panic!("the keyboard received a write it must not: {:02X?}", &req[..10]),
         };
         assert!(req[used..].iter().all(|&b| b == 0), "bytes behind a write");
         let faults = self.faults.clone();
         let light = [req[2], req[3]];
         let done = !faults.ignore_writes && !(req[0] == 5 && faults.ignored.contains(&light));
-        if req[0] == 5 {
-            self.store_light(&req[..used], done);
-        } else {
-            self.store_key(req[3], req[4], u16::from_le_bytes([req[5], req[6]]), done);
+        match req[0] {
+            5 => self.store_light(&req[..used], done),
+            3 => self.store_key(req[3], req[4], u16::from_le_bytes([req[5], req[6]]), done),
+            _ => self.store_macro(&req[..used], done),
         }
         if let (Some(cell), true) = (faults.touched, done) {
             self.profile_mut().magnetic[cell][1] ^= 1;
@@ -569,6 +594,8 @@ impl SimState {
             Vec::new()
         } else if req[0] == 5 && faults.refused.contains(&light) {
             report(&[&[5, 0xFF]])
+        } else if req[0] == 7 && faults.refused.contains(&[7, req[1]]) {
+            report(&[&[7, 0xFF]])
         } else {
             req.to_vec()
         })
@@ -595,6 +622,39 @@ impl SimState {
             a.palette.copy_from_slice(&req[4..]);
         }
         self.stale = (what == 0 && stale > 0).then_some((old, stale));
+    }
+
+    fn store_macro(&mut self, req: &[u8], done: bool) {
+        let slot = req[2];
+        assert!(slot < self.macro_slots, "a macro it doesn't have: {slot}");
+        assert!(self.read_before(&[7, 1, slot]), "a macro written before it was read");
+        let (lost, switches) = (self.faults.lost_part, self.faults.switches());
+        let (no_head, shared) = (self.faults.lost_head, self.faults.shared_steps);
+        let m = &mut self.profile_mut().macros[usize::from(slot)];
+        if req[1] == 2 {
+            assert!(req[3] <= 1 && req[8] <= 5, "a macro's head: {req:02X?}");
+            if done && !no_head {
+                m.head.copy_from_slice(&req[3..]);
+                // What the steps were stays until they are written, and
+                // where there were none the memory is erased.
+                m.steps.resize(usize::from(u16::from_le_bytes([req[4], req[5]])), [0xFF; 4]);
+            }
+            return;
+        }
+        let from = 15 * usize::from(req[3]);
+        for (i, step) in req[4..].chunks_exact(4).enumerate() {
+            let step = [step[0], step[1], step[2], step[3]];
+            match m.steps.get_mut(from + i) {
+                Some(to) if done && lost != Some(req[3]) => *to = step,
+                // Behind the end of the macro there is room for what the
+                // others have: nothing may be there.
+                None if done => assert!(step == [0; 4] || switches, "a step behind the macro's end"),
+                _ => {}
+            }
+        }
+        if let Some(other) = shared {
+            self.profile_mut().macros[other].steps[0][2] ^= 1;
+        }
     }
 
     fn store_key(&mut self, row: u8, col: u8, code: u16, done: bool) {

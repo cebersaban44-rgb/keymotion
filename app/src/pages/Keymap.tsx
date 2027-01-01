@@ -22,7 +22,7 @@ import { aaStatusOf, useWriteBlock } from "../lib/aa";
 import type { SaveOptions } from "../lib/errors";
 import { getKeymapCatalog, listenAgain, setActionOn } from "../lib/ipc";
 import { useAgo, useT, type MessageKey } from "../lib/i18n";
-import { F13, farKey, reachNote, type ReachNote } from "../lib/keyReach";
+import { F13, F24, farKey, reachNote, type ReachNote } from "../lib/keyReach";
 import { actionSays, useActions, viewOf, type KeyActionView, type NewAction } from "../lib/keyActions";
 import { changedActions, FN_USAGE, LAYERS, normalize, sameAction, usageAction, useKeymap, type LayerMap } from "../lib/keymap";
 import { actionShort, actionText, comboText, MEDIA_ICONS, MOD_TOGGLES, usageShort, type MacroNames } from "../lib/keymapLabels";
@@ -262,7 +262,10 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const locked = !!selectedKey && !pickable(selectedKey.led);
   const busy = !!selectedKey || !!kind || !!waiting;
   const panel = (shortcuts: ReactNode) =>
-    rows.length > 0 && !busy ? (
+    // The app's own actions need a code this keyboard can't send.
+    !kb.limits.keyActions.highFKeys ? (
+      shortcuts
+    ) : rows.length > 0 && !busy ? (
       <div className="flex flex-col gap-2">
         {list}
         <div className="mt-2 flex flex-col gap-2.5 border-t border-line pt-4">
@@ -643,7 +646,7 @@ function Picker({
             <span className="ml-auto text-[11px] text-ink-3">{t("km.with.hint")}</span>
           </div>
           {GROUPS.map((g) => {
-            const items = catalog.keys.filter((k) => k.group === g);
+            const items = catalog.keys.filter((k) => k.group === g && (support.highFKeys || k.code < F13 || k.code > F24));
             return (
               <div key={g} className="flex flex-col gap-2">
                 <div className="text-[12px] font-semibold text-ink-3">
@@ -681,7 +684,7 @@ function Picker({
 
       {category === "media" && catalog && (
         <div className="grid grid-cols-3 gap-2">
-          {catalog.media.map((m) => {
+          {catalog.media.filter((m) => !support.media || support.media.includes(m.usage)).map((m) => {
             const a: KeyActionInfo = { kind: "media", usage: m.usage };
             const Icon = MEDIA_ICONS[m.id];
             return (
@@ -734,6 +737,7 @@ function Picker({
           chip={chip}
           keyLed={keyGeo?.led}
           hold={support.holdMacro}
+          toggle={support.toggleMacro}
           holdBroken={support.holdMacroBroken}
         />
       )}
@@ -811,6 +815,7 @@ function MacroPicker({
   chip,
   keyLed,
   hold,
+  toggle,
   holdBroken,
 }: {
   off: boolean;
@@ -821,6 +826,8 @@ function MacroPicker({
   keyLed: number | undefined;
   /** The keyboard plays a macro while its key is held. */
   hold: boolean;
+  /** It plays one until its key is pressed again. */
+  toggle: boolean;
   /** It takes that mode but plays it until pressed again (firmware 1.06). */
   holdBroken: boolean;
 }) {
@@ -881,7 +888,7 @@ function MacroPicker({
               assign({ ...current, mode: m, count: m === "times" ? Math.min(255, Math.max(1, count)) : 1 });
           }}
           disabled={off}
-          options={PLAY_MODES.filter((p) => p.value !== "hold" || hold).map((p) => ({ value: p.value, label: t(p.label) }))}
+          options={PLAY_MODES.filter((p) => (p.value !== "hold" || hold) && (p.value !== "toggle" || toggle)).map((p) => ({ value: p.value, label: t(p.label) }))}
         />
         {mode === "times" && (
           <label className="flex items-center gap-1.5 text-[12px] text-ink-2">

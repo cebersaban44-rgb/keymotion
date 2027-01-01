@@ -1,0 +1,27 @@
+# AJAZZ AK820 V2 on SparkLink's platform (USB 1CA6:090E): magnetic switches, no screen.
+# Nobody in this project has one: nothing is written to it before its owner has gone
+# through the guide (`Facts::writable`, `Facts::results_carry`).
+#
+# Facts only. The USB ids, the name and the report layouts come from its owner's "Request
+# support" report (2026-12). It has no drawing here: the keyboard tells where its keys
+# are and whether it has a knob (`drawn`, `kb_core::spark::drawing`).
+
+id = "ajazz-ak820-v2"
+name = "AJAZZ AK820 V2"
+vendor = "AJAZZ"
+protocol = "sparklink"
+layout = "75"
+# As it tells them, once it is open.
+key_count = 0
+has_knob = false
+has_side_light = false
+magnetic = true
+
+[[modes]]
+kind = "usb"
+vid = 0x1CA6
+pid = 0x090E
+product_is = ["AJAZZ AK820 V2"]
+command_usage_page = 0xFFB0
+capabilities = ["lighting", "keymap", "macros"]
+verified = false

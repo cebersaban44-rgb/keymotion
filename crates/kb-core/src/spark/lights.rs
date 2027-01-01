@@ -19,8 +19,9 @@ use super::snapshot::{magnetic_changes, tells_magnetic, KeyRecord, SparkDevice};
 use super::{
     check, drain, frame, global, receive, Owed, Read, Reason, Result, Spark, SparkError, SparkSnapshot, OWN_TIME,
 };
+use kb_protocol::sonix::Rgb;
 use kb_protocol::spark::guard::{guard_write, Told};
-use kb_protocol::spark::light::{Effect, Palette};
+use kb_protocol::spark::light::{self, Effect, Palette};
 use kb_protocol::spark::{System, Write, CELLS};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -97,6 +98,7 @@ impl Spark {
         // the guard lets nothing go to what it didn't name.
         self.ask(Read::Areas)?;
         self.ask_known(Read::DoubleLamps)?;
+        self.ask_known(Read::MacroSpace)?;
         let now = self.profile_now()?;
         if now != backup.profile {
             return Err(SparkError::OtherProfile { now, wanted: backup.profile });
@@ -157,7 +159,7 @@ impl Spark {
     /// A profile switched in the very moment the packet is on its way is
     /// noticed after it ([`SparkError::Changed`]): that one packet may have
     /// landed in the other profile.
-    fn write_once(&mut self, write: &Write, told: &[Told], tie: Tie) -> Result<Replied> {
+    pub(super) fn write_once(&mut self, write: &Write, told: &[Told], tie: Tie) -> Result<Replied> {
         self.open_for_writes()?;
         let wire = write.wire()?;
         guard_write(self.known, &wire, told)?;
@@ -230,6 +232,16 @@ impl Spark {
         })
     }
 
+    /// What the keys in `cells` show now, whatever makes it: nine questions.
+    pub fn shown(&mut self, cells: &[u8]) -> Result<Vec<(u8, Rgb)>> {
+        let Some(keys) = self.known.area(0) else { return Ok(Vec::new()) };
+        let mut lamps = Vec::new();
+        for part in 0..keys.parts() {
+            lamps.extend(light::lamps(&self.ask(Read::Lamps { area: 0, part })?)?);
+        }
+        Ok(cells.iter().filter_map(|&c| Some((c, lamps.get(usize::from(c))?.rgb))).collect())
+    }
+
     fn put_effect(&mut self, area: u8, effect: Effect, told: &[Told], tie: Tie) -> Result<Replied> {
         self.put(&Write::Effect { area, effect }, told, tie, "effect", |kb| Ok(kb.light(area)?.effect == effect))
     }
@@ -299,6 +311,15 @@ impl Spark {
         first.map(|()| true)
     }
 
+    /// Put the light of one area back, whatever its values. Returns whether
+    /// anything had to be written. **Writes the keyboard's memory.**
+    pub fn restore_light(&mut self, backup: &SparkSnapshot, area: u8) -> Result<bool> {
+        let tie = self.tied(backup)?;
+        let was = backup.areas.iter().find(|a| a.index == area).and_then(|a| Some((a.effect()?, a.palette()?)));
+        let Some((effect, palette)) = was else { return Ok(false) };
+        self.change_light(tie, area, &Light { effect, palette }, true)
+    }
+
     /// Put the lights of a backup back, in every area. Painted keys are left
     /// as they are. Returns the areas written; each one is tried, and the
     /// first error is the result. **Writes the keyboard's memory.**
@@ -365,7 +386,7 @@ impl Spark {
             Err(e) => {
                 let save = result.err().map(|e| e.to_string());
                 tracing::warn!(?save, "the magnetic settings were not compared after a save: {e}");
-                self.owed = Some(Owed { proof: proof.clone(), earlier: false });
+                self.owed = Some(Owed { proof: proof.clone(), earlier: false, others });
                 Err(SparkError::Unproven(Box::new(proof)))
             }
         }
@@ -383,9 +404,20 @@ impl Spark {
     pub fn owe(&mut self, proof: Proof) -> bool {
         let of_this = proof.device == SparkDevice::new(self.protocol(), self.info(), self.features());
         if of_this {
-            self.owed = Some(Owed { proof, earlier: true });
+            // On this connection another program counts from its opening on.
+            self.owed = Some(Owed { proof, earlier: true, others: 0 });
         }
         of_this
+    }
+
+    /// What has to be compared before anything else is written.
+    pub fn owes(&self) -> Option<&Proof> {
+        self.owed.as_ref().map(|o| &o.proof)
+    }
+
+    /// Packets sent so far that changed something, or may have.
+    pub fn sent(&self) -> u32 {
+        self.sent
     }
 
     /// Compare what was left open ([`SparkError::Unproven`]). An error while
@@ -394,13 +426,12 @@ impl Spark {
     /// [`SparkError::MagneticUnclear`] or [`SparkError::MagneticChanged`]) the
     /// proof has done its work.
     pub fn prove(&mut self) -> Result<()> {
-        let Some(Owed { proof, earlier }) = &self.owed else { return Ok(()) };
-        let (proof, earlier) = (proof.clone(), *earlier);
+        let Some(Owed { proof, earlier, others }) = &self.owed else { return Ok(()) };
+        let (proof, earlier, others) = (proof.clone(), *earlier, *others);
         let now = self.profile_now()?;
         if now != proof.profile {
             return Err(SparkError::OtherProfile { now, wanted: proof.profile });
         }
-        let others = self.watch().magnetic;
         let differ = match self.differs(&proof, others) {
             Err(SparkError::MagneticByOthers(cells)) => {
                 self.owed = None;
@@ -416,6 +447,26 @@ impl Spark {
         } else {
             self.locked = true;
             Err(SparkError::MagneticChanged(differ))
+        }
+    }
+
+    /// Compare the magnetic settings with a backup's, of this keyboard and the
+    /// profile that is on. `here`: it was taken on this connection, so that a
+    /// difference no other program made locks the keyboard; else nobody can
+    /// tell who made it ([`SparkError::MagneticUnclear`]).
+    pub fn compare_with(&mut self, backup: &SparkSnapshot, here: bool) -> Result<()> {
+        self.belongs(backup)?;
+        let (device, own) = (backup.device.clone(), backup.own.clone());
+        let proof = Proof { device, keys: backup.real_keys(), profile: backup.profile, own };
+        // Another program's changes count from the opening on.
+        let differ = self.differs(&proof, 0)?;
+        if differ.is_empty() {
+            Ok(())
+        } else if here {
+            self.locked = true;
+            Err(SparkError::MagneticChanged(differ))
+        } else {
+            Err(SparkError::MagneticUnclear(differ))
         }
     }
 

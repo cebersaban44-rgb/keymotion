@@ -1,0 +1,600 @@
+//! The SparkLink family (AK820 V2, AK980 MAX with USB vendor `1CA6`) in the
+//! app: the driver arm the device actor talks to ([`SparkDriver`]).
+//!
+//! * **Connect.** Opening the channel asks the keyboard who it is and reads
+//!   the active profile whole (`Spark::read_all`, some 380 questions). One
+//!   that doesn't look as expected, or couldn't be read in full, stays
+//!   read-only. A sane one gets a backup of everything that was read before
+//!   anything can be written; no backup, no writes.
+//! * **One profile at a time.** The keyboard shows only its active profile
+//!   and system. When its owner switches, it is read again, with a backup of
+//!   its own, before the next write ([`SparkDriver::writable`]).
+//! * **The magnetic settings are never written**, and every save proves that
+//!   they stayed as they were. What they were is stored before it, so that it
+//!   can still be compared when the cable went in the middle: nothing else is
+//!   written before that. If a save changed one, this keyboard is locked for
+//!   good ([`kept`]).
+//!
+//! Live lights are not part of it: no maker's program shows how a stream ends.
+
+use crate::aa::{ConflictWatch, ReadOnly, ERRORS_KEPT, REREAD_EVERY};
+use crate::driver::Error;
+use crate::dto::{AaReadBack, AaStatus, ReadOnlyReason};
+use crate::keyboard_backups::{self as backups, now_ms, Target};
+use kb_core::aa::UsbIdentity;
+use kb_core::spark::{check, Proof, Read, Restored, Spark, SparkError, SparkSnapshot};
+use kb_protocol::sonix::Rgb;
+use std::collections::VecDeque;
+use std::time::Instant;
+
+/// The last full read.
+#[derive(Debug)]
+enum LastRead {
+    NotYet,
+    /// Finished, with what speaks against writing.
+    Done(Box<SparkSnapshot>, Vec<String>),
+    Failed(String),
+}
+
+/// One SparkLink keyboard on its command channel, as the app drives it.
+pub struct SparkDriver {
+    kb: Spark,
+    target: Target,
+    read: LastRead,
+    read_at: Option<Instant>,
+    /// Profile changes the keyboard had told of when it was read.
+    profile_changes: u32,
+    backup: Option<Result<String, String>>,
+    /// Keys whose magnetic settings changed after a save, once.
+    locked: Option<usize>,
+    reopen: Option<SparkError>,
+    conflict: ConflictWatch,
+    errors: VecDeque<(u64, String)>,
+    read_back: AaReadBack,
+    /// What the test guide changed, and its backup, as they are on disk.
+    notes: Notes,
+    /// That backup was taken on this connection.
+    backup_here: bool,
+    /// When putting back was tried last without success.
+    put_back_at: Option<Instant>,
+}
+
+impl SparkDriver {
+    /// The driver of an opened keyboard; [`Self::connect`] reads it.
+    pub fn new(mut kb: Spark, target: Target) -> Self {
+        let board = kb.info().board;
+        let dir = target.data_dir.as_deref();
+        let locked = dir.and_then(|dir| kept::lock_of(dir, target.usb, board));
+        if locked.is_some() {
+            kb.lock();
+        } else if let Some(proof) = dir.and_then(|dir| kept::proof_of(dir, target.usb, board)) {
+            let of_this = kb.owe(proof);
+            tracing::warn!(of_this, "the last save to this keyboard was not compared; nothing is written before that");
+        }
+        let notes = dir.and_then(|dir| kept::notes_of(dir, target.usb, board)).unwrap_or_default();
+        let mut conflict = ConflictWatch::default();
+        conflict.note(Instant::now(), 0);
+        Self {
+            kb,
+            target,
+            read: LastRead::NotYet,
+            read_at: None,
+            profile_changes: 0,
+            backup: None,
+            locked,
+            reopen: None,
+            conflict,
+            errors: VecDeque::new(),
+            read_back: AaReadBack::default(),
+            notes,
+            backup_here: false,
+            put_back_at: None,
+        }
+    }
+
+    /// Read everything and back it up. Nothing is written here. A read that
+    /// something changed under (the owner switched the profile) is done once
+    /// more at once.
+    pub fn connect(&mut self) {
+        self.read_at = Some(Instant::now());
+        self.backup = None;
+        let mut result = self.kb.read_all();
+        if matches!(result, Err(SparkError::Changed)) {
+            tracing::info!("the keyboard's settings changed while it was read; reading it again");
+            result = self.kb.read_all();
+        }
+        self.after_io();
+        self.profile_changes = self.kb.watch().profile_changes;
+        match result {
+            Ok(snapshot) => {
+                let why: Vec<String> = check(&snapshot).iter().map(ToString::to_string).collect();
+                if why.is_empty() {
+                    let saved = backups::ensure(&self.target, &snapshot);
+                    if let Err(e) = &saved {
+                        tracing::error!("keyboard backup not saved; writes refused: {e}");
+                    }
+                    self.backup = Some(saved);
+                } else {
+                    tracing::warn!(why = %why.join("; "), "SparkLink keyboard read; read-only");
+                }
+                let (profile, keys) = (snapshot.profile, snapshot.keys_there().len());
+                tracing::info!(record = %self.target.record_id, profile, keys, "SparkLink keyboard read");
+                self.read = LastRead::Done(Box::new(snapshot), why);
+                self.prove();
+            }
+            Err(e) => {
+                tracing::warn!("SparkLink keyboard not read: {e}");
+                self.note_error(&e.to_string());
+                self.read = LastRead::Failed(e.to_string());
+                if e.needs_reopen() {
+                    self.reopen = Some(e);
+                }
+            }
+        }
+    }
+
+    /// Compare what a save that broke off left open, if one did.
+    fn prove(&mut self) {
+        if self.kb.owes().is_none() {
+            return;
+        }
+        self.read_at = Some(Instant::now());
+        let result = self.kb.prove();
+        self.after_io();
+        match result {
+            Ok(()) => {
+                tracing::info!("the last save is compared now: the magnetic settings stayed as they were");
+                self.forget_proof();
+            }
+            Err(SparkError::MagneticChanged(cells)) => self.lock(cells.len()),
+            Err(e @ SparkError::OtherProfile { .. }) => tracing::debug!("the last save is not compared yet: {e}"),
+            // No longer open: nobody can tell who changed what differs.
+            Err(e) if self.kb.owes().is_none() => {
+                tracing::warn!("the last save can't be compared any more: {e}");
+                self.note_error(&e.to_string());
+                self.forget_proof();
+            }
+            Err(e) => {
+                tracing::warn!("the last save is not compared yet: {e}");
+                self.note_error(&e.to_string());
+                if e.needs_reopen() {
+                    self.reopen = Some(e);
+                }
+            }
+        }
+    }
+
+    fn forget_proof(&self) {
+        let Some(dir) = self.target.data_dir.as_deref() else { return };
+        if let Err(e) = kept::forget_proof(dir, self.target.usb, self.kb.info().board) {
+            tracing::error!("a settled comparison was not removed: {e}");
+        }
+    }
+
+    /// The last full read failed in a way that needs the channel opened
+    /// again: the error, once.
+    pub fn take_reopen(&mut self) -> Option<SparkError> {
+        self.reopen.take()
+    }
+
+    fn reopen_needed(&mut self) -> Result<(), Error> {
+        self.reopen.take().map_or(Ok(()), |e| Err(Error::Spark(e)))
+    }
+
+    /// What the last full read found.
+    pub fn snapshot(&self) -> Option<&SparkSnapshot> {
+        match &self.read {
+            LastRead::Done(s, _) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// What it told of its looks.
+    pub fn told(&self) -> Option<kb_devices::drawn::Told> {
+        kb_core::spark::drawing::told(self.snapshot()?)
+    }
+
+    pub fn record_id(&self) -> &str {
+        &self.target.record_id
+    }
+
+    /// Packets that changed something, or may have, sent so far.
+    pub fn packets_sent(&self) -> u64 {
+        self.kb.sent().into()
+    }
+
+    pub fn usb(&self) -> UsbIdentity {
+        self.target.usb
+    }
+
+    /// Why nothing is written now, if so.
+    pub fn read_only(&self) -> Option<ReadOnly> {
+        if let Some(keys) = self.locked {
+            return Some(ReadOnly::MagneticChanged(keys));
+        }
+        match (&self.read, &self.backup) {
+            (LastRead::NotYet, _) => Some(ReadOnly::NotSane(Vec::new())),
+            (LastRead::Failed(e), _) => Some(ReadOnly::NotSane(vec![e.clone()])),
+            (LastRead::Done(_, why), _) if !why.is_empty() => Some(ReadOnly::NotSane(why.clone())),
+            (LastRead::Done(..), Some(Ok(_))) => self.kb.owes().map(|p| ReadOnly::Unproven(p.profile)),
+            (LastRead::Done(..), Some(Err(e))) => Some(ReadOnly::NoBackup(e.clone())),
+            (LastRead::Done(..), None) => Some(ReadOnly::NoBackup("not saved yet".into())),
+        }
+    }
+
+    /// Ready for a write: the keyboard is on the profile and system that were
+    /// read and backed up, or is read again first.
+    fn writable(&mut self) -> Result<(), Error> {
+        if self.locked.is_none() {
+            let active = self.kb.ask(Read::Profile).and_then(|p| Ok((p, self.kb.ask(Read::System)?)));
+            self.after_io();
+            let (profile, system) = match active {
+                Ok((profile, system)) => (profile.get(3).copied(), system.get(3).copied()),
+                Err(e) => return self.check(Err(e)),
+            };
+            let same = self.kb.watch().profile_changes == self.profile_changes
+                && self.snapshot().is_some_and(|s| (Some(s.profile), Some(s.system)) == (profile, system));
+            if !same {
+                self.connect();
+            }
+        }
+        self.reopen_needed()?;
+        match self.read_only() {
+            Some(r) => Err(Error::Refused(r.to_string())),
+            None => Ok(()),
+        }
+    }
+
+    /// Do a save, tied to what was read last, with the proof that no key's
+    /// magnetic settings changed; if one did, nothing is written to this
+    /// keyboard any more, now or later. Afterwards the keyboard is read
+    /// again, so that what the app shows and compares with is what it holds.
+    fn save<T>(
+        &mut self,
+        write: impl FnOnce(&mut Spark, &SparkSnapshot) -> kb_core::spark::Result<T>,
+    ) -> Result<T, Error> {
+        self.writable()?;
+        let (Some(now), Some(dir)) = (self.snapshot().cloned(), self.target.data_dir.clone()) else {
+            return Err(Error::Refused(ReadOnly::NoBackup("the app has no data folder".into()).to_string()));
+        };
+        let (usb, board) = (self.target.usb, self.kb.info().board);
+        let keep = |p: &Proof| kept::put_proof(&dir, usb, board, p).map_err(|e| SparkError::NotKept(e.to_string()));
+        let result = self.kb.proving(&now, keep, |kb| write(kb, &now));
+        self.after_io();
+        if self.kb.owes().is_none() {
+            self.forget_proof();
+        }
+        if let Err(SparkError::MagneticChanged(cells)) = &result {
+            self.lock(cells.len());
+        }
+        let result = self.check(result);
+        // A channel that broke is opened again and read then.
+        if result.as_ref().err().is_none_or(|e| !e.is_transport()) {
+            self.reread();
+        }
+        result
+    }
+
+    /// Read what a save left, and note it as seen: it is Keymotion's own.
+    fn reread(&mut self) {
+        use backups::Held;
+        let part = self.snapshot().map(Held::part);
+        match self.kb.read_all() {
+            // Another profile by now: not what the save left, and it needs a
+            // backup of its own.
+            Ok(s) if Some(s.part()) != part => return self.connect(),
+            Ok(s) => {
+                if let Some(dir) = self.target.data_dir.as_deref().map(backups::dir) {
+                    backups::note::<SparkSnapshot>(&dir, self.target.usb, &s.part(), &s.fingerprint());
+                }
+                let why = check(&s).iter().map(ToString::to_string).collect();
+                self.read = LastRead::Done(Box::new(s), why);
+            }
+            Err(e) => {
+                tracing::warn!("SparkLink keyboard not read after a save: {e}");
+                self.note_error(&e.to_string());
+                self.read = LastRead::Failed(e.to_string());
+                if e.needs_reopen() {
+                    self.reopen = Some(e);
+                }
+            }
+        }
+        self.after_io();
+        self.profile_changes = self.kb.watch().profile_changes;
+        self.read_at = Some(Instant::now());
+    }
+
+    fn lock(&mut self, keys: usize) {
+        tracing::error!(keys, "magnetic settings changed after a save; this keyboard is locked");
+        self.locked = Some(keys);
+        if let Some(dir) = self.target.data_dir.as_deref() {
+            if let Err(e) = kept::add_lock(dir, self.target.usb, self.kb.info().board, keys) {
+                tracing::error!("the lock was not saved: {e}");
+            }
+        }
+    }
+
+    /// Put a backup back: what it differs in, on the same profile and system.
+    /// The state before is backed up first; `source`, the backup's file, is
+    /// never pruned.
+    pub fn restore(&mut self, backup: &SparkSnapshot, source: Option<&str>) -> Result<Restored, Error> {
+        self.writable()?;
+        // A fresh full read: the state before is what gets backed up.
+        self.connect();
+        self.reopen_needed()?;
+        if let Some(r) = self.read_only() {
+            return Err(Error::Refused(r.to_string()));
+        }
+        let dir = self.target.data_dir.as_deref().map(backups::dir);
+        let (Some(dir), Some(now)) = (dir, self.snapshot().cloned()) else {
+            return Err(Error::Refused(ReadOnly::NoBackup("the app has no data folder".into()).to_string()));
+        };
+        let before = backups::KeyboardBackup::new(&self.target, backups::Reason::BeforeRestore, now);
+        let file = backups::save(&dir, &before).map_err(|e| {
+            Error::Refused(format!(
+                "the keyboard's settings could not be backed up first, so nothing was restored: {e}"
+            ))
+        })?;
+        let result = self.save(|kb, _| kb.restore(backup));
+        match &result {
+            Ok(_) => self.read_back.restore = Some(now_ms()),
+            // Refused before anything was written: the state before is the
+            // state now, and nothing else goes.
+            Err(Error::Spark(e)) if e.is_refusal() => {
+                if let Err(e) = std::fs::remove_file(dir.join(&file)) {
+                    tracing::warn!(%file, "unneeded keyboard backup not removed: {e}");
+                }
+                return result;
+            }
+            Err(_) => {}
+        }
+        let protect: Vec<&str> = source.into_iter().chain([file.as_str()]).collect();
+        let part = backups::Held::part(&before.snapshot);
+        backups::prune::<SparkSnapshot>(&dir, self.target.usb, &part, &protect);
+        result
+    }
+
+    /// What the keys show now, by their cells.
+    pub fn mirror_colors(&mut self) -> Result<Vec<(u8, Rgb)>, Error> {
+        let cells = self.snapshot().map(SparkSnapshot::keys_there).unwrap_or_default();
+        let shown = self.kb.shown(&cells);
+        self.after_io();
+        self.check(shown)
+    }
+
+    /// When [`Self::run_due`] has something to do: a read that did not finish
+    /// is tried again, and so is a comparison that is still open. What the
+    /// guide left changed goes back at once, and again later if it can't.
+    pub fn next_due(&self) -> Option<Instant> {
+        if self.locked.is_some() {
+            return None;
+        }
+        let open = matches!(self.read, LastRead::NotYet | LastRead::Failed(_)) || self.kb.owes().is_some();
+        if open {
+            return Some(self.read_at.map_or_else(Instant::now, |t| t + REREAD_EVERY));
+        }
+        self.left_changed().then(|| self.put_back_at.map_or_else(Instant::now, |t| t + REREAD_EVERY))
+    }
+
+    pub fn run_due(&mut self) -> Result<(), Error> {
+        if self.next_due().is_some_and(|t| t <= Instant::now()) {
+            match self.read {
+                LastRead::Done(..) if self.kb.owes().is_some() => self.prove(),
+                LastRead::Done(..) => {
+                    let back = self.put_all_back();
+                    self.put_back_at = back.is_err().then(Instant::now);
+                    if let Err(e) = back {
+                        tracing::warn!("what the guide changed is not put back yet: {e}");
+                    }
+                }
+                _ => self.connect(),
+            }
+        }
+        self.reopen_needed()
+    }
+
+    pub fn status(&self) -> AaStatus {
+        AaStatus {
+            read_only: self.read_only().as_ref().map(|r| {
+                let mut shown = ReadOnlyReason::from(r);
+                if let ReadOnlyReason::NotSane { read_failed, .. } = &mut shown {
+                    *read_failed = !matches!(self.read, LastRead::Done(..));
+                }
+                shown
+            }),
+            live_lights_off: None,
+            // Never written: a key there can be the factory reset.
+            fn_layer_closed: true,
+            other_program_suspected: self.conflict.suspected,
+            backup: self.backup.as_ref().and_then(|b| b.as_ref().ok().cloned()),
+            effect_color_known: true,
+            below_top: false,
+            read_back: self.read_back,
+        }
+    }
+
+    /// The diagnostics report's section about this keyboard: what it is, how
+    /// the last read went and the last errors. Never the serial number, a
+    /// profile's name, a macro or what a key does.
+    pub fn diagnostics(&self) -> Vec<String> {
+        let (info, features) = (self.kb.info(), self.kb.features());
+        let mut out = vec![format!(
+            "{} on USB {:04X}:{:04X}, protocol {}, board {:08X}, firmware {} ({}), magnetic {}, screen {}",
+            self.target.record_id,
+            self.target.usb.vid,
+            self.target.usb.pid,
+            self.kb.protocol(),
+            info.board,
+            info.firmware,
+            info.built,
+            features.magnetic(),
+            features.screen(),
+        )];
+        out.push(match &self.read {
+            LastRead::NotYet => "not read yet".into(),
+            LastRead::Failed(e) => format!("read failed: {e}"),
+            LastRead::Done(s, why) => format!(
+                "read: profile {} of {}, system {}, {} keys, {} light areas, {} macros, {} painted keys{}",
+                s.profile + 1,
+                s.profiles,
+                s.system,
+                s.keys_there().len(),
+                s.areas.len(),
+                s.macros.len(),
+                s.areas.iter().map(|a| a.painted.len()).sum::<usize>(),
+                if why.is_empty() { String::new() } else { format!("; read-only: {}", why.join("; ")) },
+            ),
+        });
+        if let Some(r) = self.read_only() {
+            out.push(format!("read-only: {}", r.kind()));
+        }
+        let w = self.kb.watch();
+        out.push(format!(
+            "reports nobody here asked for: {} replies, {} writes of other programs, {} notices, {} profile changes",
+            w.foreign, w.changes, w.notices, w.profile_changes
+        ));
+        out.extend(self.errors.iter().rev().map(|(at, e)| format!("error at {at}: {e}")));
+        out
+    }
+
+    /// After anything that talked to the keyboard.
+    fn after_io(&mut self) {
+        let w = self.kb.watch();
+        if self.conflict.note(Instant::now(), u64::from(w.foreign) + u64::from(w.changes)) {
+            tracing::info!(suspected = self.conflict.suspected, "another program at the keyboard");
+        }
+    }
+
+    fn note_error(&mut self, e: &str) {
+        self.errors.push_back((now_ms(), e.to_string()));
+        while self.errors.len() > ERRORS_KEPT {
+            self.errors.pop_front();
+        }
+    }
+
+    fn check<T>(&mut self, r: kb_core::spark::Result<T>) -> Result<T, Error> {
+        r.map_err(|e| {
+            self.note_error(&e.to_string());
+            Error::Spark(e)
+        })
+    }
+}
+
+mod pages;
+mod steps;
+
+pub use steps::stops;
+use steps::Notes;
+
+/// Live lights aren't shown: no maker's program shows how a stream ends.
+pub const NO_LIVE: &str = "this keyboard shows no live lights";
+
+/// Whether the test guide left something changed on a keyboard with this
+/// record id.
+pub fn left_behind(dir: &std::path::Path, record_id: &str) -> bool {
+    kept::left_behind(dir, record_id)
+}
+
+/// What outlives a connection, in the app's data folder, by USB ids and board
+/// number: keyboards nothing is written to any more, the magnetic settings
+/// from before a save until it is compared, and the test guide's notes.
+mod kept {
+    use super::Notes;
+    use kb_core::aa::UsbIdentity;
+    use kb_core::spark::Proof;
+    use serde::{Deserialize, Serialize};
+    use std::collections::BTreeMap;
+    use std::io;
+    use std::path::Path;
+
+    const LOCKS: &str = "spark-locked.json";
+    const PROOFS: &str = "spark-unproven.json";
+    const GUIDE: &str = "spark-guide.json";
+    const VERSION: u32 = 1;
+
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    struct Locks {
+        #[serde(default)]
+        keyboards: BTreeMap<String, Lock>,
+    }
+
+    /// When, and how many keys had changed.
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Lock {
+        at_ms: u64,
+        keys: usize,
+    }
+
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    struct Proofs {
+        #[serde(default)]
+        keyboards: BTreeMap<String, Proof>,
+    }
+
+    fn key(usb: UsbIdentity, board: u32) -> String {
+        format!("{:04x}-{:04x}-{board:08x}", usb.vid, usb.pid)
+    }
+
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    struct Guides {
+        #[serde(default)]
+        keyboards: BTreeMap<String, Notes>,
+    }
+
+    pub fn notes_of(dir: &Path, usb: UsbIdentity, board: u32) -> Option<Notes> {
+        let mut all: Guides = crate::settings::load(dir, GUIDE, VERSION)?;
+        all.keyboards.remove(&key(usb, board))
+    }
+
+    /// `None`: nothing is open there any more.
+    pub fn put_notes(dir: &Path, usb: UsbIdentity, board: u32, notes: Option<&Notes>) -> io::Result<()> {
+        let mut all: Guides = crate::settings::load(dir, GUIDE, VERSION).unwrap_or_default();
+        let before = match notes {
+            Some(n) => all.keyboards.insert(key(usb, board), n.clone()),
+            None => all.keyboards.remove(&key(usb, board)),
+        };
+        if before.as_ref() == notes {
+            return Ok(());
+        }
+        crate::settings::save(dir, GUIDE, VERSION, all)
+    }
+
+    pub fn left_behind(dir: &Path, record_id: &str) -> bool {
+        let all: Guides = crate::settings::load(dir, GUIDE, VERSION).unwrap_or_default();
+        all.keyboards.values().any(|n| n.record_id == record_id && n.undo.is_some())
+    }
+
+    pub fn lock_of(dir: &Path, usb: UsbIdentity, board: u32) -> Option<usize> {
+        let all: Locks = crate::settings::load(dir, LOCKS, VERSION)?;
+        all.keyboards.get(&key(usb, board)).map(|l| l.keys)
+    }
+
+    pub fn add_lock(dir: &Path, usb: UsbIdentity, board: u32, keys: usize) -> io::Result<()> {
+        let mut all: Locks = crate::settings::load(dir, LOCKS, VERSION).unwrap_or_default();
+        all.keyboards.insert(key(usb, board), Lock { at_ms: super::now_ms(), keys });
+        crate::settings::save(dir, LOCKS, VERSION, all)
+    }
+
+    pub fn proof_of(dir: &Path, usb: UsbIdentity, board: u32) -> Option<Proof> {
+        let mut all: Proofs = crate::settings::load(dir, PROOFS, VERSION)?;
+        all.keyboards.remove(&key(usb, board))
+    }
+
+    pub fn put_proof(dir: &Path, usb: UsbIdentity, board: u32, proof: &Proof) -> io::Result<()> {
+        let mut all: Proofs = crate::settings::load(dir, PROOFS, VERSION).unwrap_or_default();
+        all.keyboards.insert(key(usb, board), proof.clone());
+        crate::settings::save(dir, PROOFS, VERSION, all)
+    }
+
+    pub fn forget_proof(dir: &Path, usb: UsbIdentity, board: u32) -> io::Result<()> {
+        let Some(mut all) = crate::settings::load::<Proofs>(dir, PROOFS, VERSION) else { return Ok(()) };
+        if all.keyboards.remove(&key(usb, board)).is_none() {
+            return Ok(());
+        }
+        crate::settings::save(dir, PROOFS, VERSION, all)
+    }
+}
+
+#[cfg(test)]
+mod tests;
