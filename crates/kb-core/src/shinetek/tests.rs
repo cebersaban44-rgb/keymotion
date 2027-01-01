@@ -4,7 +4,7 @@ use super::channel::{command_board, fits};
 use super::sim::{Faults, Sim, FF01_COMMAND, FF02_COMMAND, UNASKED_EVERY};
 use super::*;
 use kb_devices::Protocol;
-use kb_protocol::shinetek::{cmd, FN_KEY, VID};
+use kb_protocol::shinetek::{cmd, table, FN_KEY, VID};
 use kb_transport::hid::{Bus, HidInterface};
 
 fn connect(sim: &Sim) -> Keyboard {
@@ -766,5 +766,127 @@ fn no_other_family_opens_these_keyboards() {
             let family = crate::shape::command_family(iface.usage_page, iface.usage, desc);
             assert!(!matches!(family, Some(Protocol::SonixFf13 | Protocol::AjazzAa)), "{:04X}", iface.usage_page);
         }
+    }
+}
+
+/// PgDn acts as Pause, F1 as A.
+fn two_keys() -> BTreeMap<u8, u8> {
+    BTreeMap::from([(0x4E, 0x48), (0x3A, 0x04)])
+}
+
+/// An AK820 that somebody gave a key and a macro with another program.
+fn ak820_in_use(faults: Faults) -> Sim {
+    let sim = Sim::ak820().with_faults(faults);
+    sim.state().keys.insert(0x29, 0x39);
+    sim.state().macros.insert(0x05, (1, ab()));
+    sim
+}
+
+fn parts(sim: &Sim) -> Vec<Packet> {
+    let s = sim.state();
+    s.packets.iter().map(|w| kb_protocol::shinetek::guard::check(s.board, w).unwrap()).collect()
+}
+
+#[test]
+fn the_key_table_is_written_whole_and_emptied_again() {
+    let sim = ak820_in_use(Faults::default());
+    let mut kb = write_table(|| Ok(sim.open()), &two_keys()).unwrap();
+    assert_eq!(kb.writes_sent(), u64::from(table::PACKETS));
+    assert_eq!(sim.state().keys, two_keys(), "what was there before is gone");
+    assert!(sim.state().macros.is_empty());
+    // The same connection goes on with other things.
+    kb.set_light(Light { effect: 4, brightness: 3, speed: 2, reversed: false, color: 0 }).unwrap();
+    let mut kb = Some(kb);
+    write_table(|| Ok(kb.take().expect("one connection is enough")), &BTreeMap::new()).unwrap();
+    assert!(sim.state().keys.is_empty());
+    assert_eq!(sim.state().packets.len(), 2 * 21 + 1);
+}
+
+#[test]
+fn a_slow_keyboard_still_gets_its_silences() {
+    // Each packet just under the second a write may take.
+    let sim = ak820_in_use(Faults { slow: Duration::from_millis(990), ..Faults::default() });
+    write_table(|| Ok(sim.open()), &two_keys()).unwrap();
+    assert_eq!((sim.state().keys.clone(), sim.state().packets.len()), (two_keys(), 21));
+}
+
+#[test]
+fn a_table_that_gets_stuck_is_closed_and_sent_from_the_start() {
+    for at in 1..=usize::from(table::PACKETS) {
+        let sim = ak820_in_use(Faults { stuck: vec![at], ..Faults::default() });
+        let mut opened = 0;
+        let connect = || {
+            opened += 1;
+            Ok(sim.open())
+        };
+        write_table(connect, &two_keys()).unwrap();
+        assert_eq!(opened, 2, "packet {at}: a stuck channel is not used again");
+        assert_eq!(sim.state().keys, two_keys());
+        let sent = parts(&sim);
+        // What came before it, the end of the slots by itself, the table.
+        assert_eq!(sent.len(), at - 1 + 1 + 21, "packet {at}");
+        assert_eq!(sent[at - 1], Packet::Table(table::Part::SlotsEnd));
+        assert_eq!(sent[at], Packet::Table(table::Part::Start));
+    }
+}
+
+#[test]
+fn a_table_that_stays_stuck_is_given_up_and_known_to_be_open() {
+    let sim = ak820_in_use(Faults { stuck: (5..1000).collect(), ..Faults::default() });
+    let mut opened = 0;
+    let connect = || {
+        opened += 1;
+        Ok(sim.open())
+    };
+    let end = write_table(connect, &two_keys()).unwrap_err();
+    assert!(end.touched && kb_transport::stalled(&end.to_string()), "{end}");
+    assert_eq!(opened, TABLE_ATTEMPTS);
+    // Later it is there again: an empty table puts everything right.
+    sim.state().faults.stuck.clear();
+    write_table(|| Ok(sim.open()), &BTreeMap::new()).unwrap();
+    assert!(sim.state().keys.is_empty());
+}
+
+#[test]
+fn a_table_is_not_begun_where_it_cannot_be() {
+    // Nothing was sent, and the caller hears so.
+    let none = || Err(StError::Channel("not there".into()));
+    let end = write_table(none, &two_keys()).unwrap_err();
+    assert!(!end.touched && matches!(end.why, StError::Channel(_)));
+    let sim = ak820_in_use(Faults::default());
+    let fn_key = BTreeMap::from([(FN_KEY, 0x48)]);
+    let end = write_table(|| Ok(sim.open()), &fn_key).unwrap_err();
+    assert!(!end.touched && matches!(end.why, StError::Invalid(CodecError::Key(FN_KEY))));
+    let thirteen = table::SOURCES[..13].iter().map(|&k| (k, 0x65)).collect();
+    let end = write_table(|| Ok(sim.open()), &thirteen).unwrap_err();
+    assert!(!end.touched && matches!(end.why, StError::Invalid(CodecError::TableFull(13))));
+    assert!(sim.state().packets.is_empty());
+    for sim in both() {
+        let end = write_table(|| Ok(sim.open()), &two_keys()).unwrap_err();
+        assert!(!end.touched && matches!(end.why, StError::Invalid(CodecError::Unsupported(_))));
+        assert!(sim.state().packets.is_empty());
+    }
+    // It doesn't even say its version: asked four times, written to never.
+    let sim = ak820_in_use(Faults { silent: true, ..Faults::default() });
+    let end = write_table(|| Ok(sim.open()), &two_keys()).unwrap_err();
+    assert!(!end.touched && sim.state().tried == 0, "{end}");
+    // The cable went in the middle: begun, and not finished.
+    let sim = ak820_in_use(Faults { stuck: vec![9], ..Faults::default() });
+    let mut first = Some(sim.open());
+    let connect = || first.take().ok_or_else(|| StError::Channel("not there".into()));
+    let end = write_table(connect, &two_keys()).unwrap_err();
+    assert!(end.touched && matches!(end.why, StError::Channel(_)));
+}
+
+/// The keyboard confirms nothing: a packet that got lost goes unnoticed, and
+/// only the key itself tells. The same table once more puts it right.
+#[test]
+fn a_lost_packet_is_not_heard_of() {
+    for at in 1..=usize::from(table::PACKETS) {
+        let sim = ak820_in_use(Faults { lost: vec![at], ..Faults::default() });
+        write_table(|| Ok(sim.open()), &two_keys()).unwrap();
+        assert_ne!(sim.state().keys, two_keys(), "packet {at}");
+        write_table(|| Ok(sim.open()), &two_keys()).unwrap();
+        assert_eq!(sim.state().keys, two_keys(), "packet {at}");
     }
 }
