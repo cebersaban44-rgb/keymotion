@@ -151,13 +151,19 @@ impl Spark {
         self.change_macro(tie, held.slot, MacroHead::EMPTY, &[], &[], &now)
     }
 
-    /// Take `mine` out of `slot` again, whole or half written. Anything else
-    /// in there is somebody else's and stays: `false`. **Writes the
-    /// keyboard's memory.**
+    /// Take `mine` out of `slot` again, whole, half written or half erased.
+    /// Anything else in there is somebody else's and stays: `false`. **Writes
+    /// the keyboard's memory.**
     pub fn take_back_macro(&mut self, backup: &SparkSnapshot, slot: u8, mine: &NewMacro) -> Result<bool> {
         let tie = self.tied(backup)?;
         let now = self.macros_now(tie)?;
-        let is_mine = held_in(&now, slot).and_then(MacroRecord::head) == Some(mine.head()?);
+        let head = mine.head()?;
+        // A step that isn't there yet, or any more, reads as memory nothing
+        // was written to, or as zeros.
+        let blank = [MacroStep::default(), MacroStep::from_bytes([0xFF; 4])];
+        let is_mine = held_in(&now, slot).is_some_and(|m| {
+            m.head() == Some(head) && steps_of(m).iter().zip(&mine.steps).all(|(s, w)| s == w || blank.contains(s))
+        });
         if is_mine {
             self.change_macro(tie, slot, MacroHead::EMPTY, &[], &[], &now)?;
         }

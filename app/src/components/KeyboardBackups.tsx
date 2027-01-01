@@ -172,14 +172,14 @@ export function KeyboardBackups({ kb }: { kb: KeyboardInfo }) {
               <span className="flex min-w-[220px] flex-1 flex-col">
                 <span className="num text-[13px] font-medium">{when(b.savedAtMs)}</span>
                 <span className="text-[12px] text-ink-2">
-                  {t(REASON[b.reason])} ·{" "}
+                  {t(b.damaged ? "aa.bk.damaged" : REASON[b.reason])} ·{" "}
                   <span className="num">{t("overview.firmware.short", { version: b.firmware })}</span>
                   {b.profile !== null && <> · {t("aa.bk.profile", { profile: b.profile })}</>}
                   {!b.matches && <> · {t("aa.bk.other")}</>}
                 </span>
-                {b.reason === "changed" && <span className="text-[12px] text-ink-3">{t("aa.bk.reason.changed.desc")}</span>}
+                {b.reason === "changed" && !b.damaged && <span className="text-[12px] text-ink-3">{t("aa.bk.reason.changed.desc")}</span>}
               </span>
-              {b.matches && (
+              {b.matches && !b.damaged && (
                 <button
                   type="button"
                   className="btn-secondary btn-sm"
