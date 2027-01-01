@@ -428,7 +428,12 @@ fn code_of(own: u8, action: KeyAction) -> Result<u8> {
         | KeyAction::Wheel { .. }
         | KeyAction::Macro { .. } => None,
     };
-    code.filter(|&c| c == own || keys::is_target(c)).ok_or_else(|| Error::Refused(OTHER_KEY.into()))
+    match code {
+        Some(c) if c == own || keys::is_target(c) => Ok(c),
+        // A key, but none the boards can send.
+        Some(c) => Err(StError::Invalid(CodecError::Target(c)).into()),
+        None => Err(Error::Refused(OTHER_KEY.into())),
+    }
 }
 
 /// One Shinetek keyboard on an open channel.

@@ -2568,6 +2568,8 @@ export const en = {
   "err.st.macroLetsGo": "In one macro a key is released that wasn't pressed before. Delete that step, then save again.",
   "err.st.macroKeys": "On this keyboard a macro can only press keys, no mouse buttons. Delete those steps, then save again.",
   "err.st.noKey": "One of the keys you chose can't be sent by this keyboard. Choose another one, then save again.",
+  "err.st.onlyKeys": "On this keyboard a key can only become another key or a media key. Change the other assignments, then save again.",
+  "err.st.baseOnly": "On this keyboard only the keys without Fn can be changed. Remove the assignments with Fn, then save again.",
   "err.st.macroPlays": "On this keyboard a macro plays once or a set number of times. Choose one of the two, then save again.",
   "err.spark.painted": "Some keys have colors Keymotion doesn't know and couldn't bring back. Remove them on the Lighting page first, then save again.",
   "err.spark.partly": "Only a part of this was saved. Have a look at what the keyboard does now, then save again.",

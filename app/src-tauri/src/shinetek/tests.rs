@@ -841,6 +841,9 @@ fn every_media_key_the_app_has_is_one_of_the_makers() {
     let codes: BTreeSet<u8> = CONSUMER.iter().map(|c| code_of(0x04, KeyAction::Consumer(c.code)).unwrap()).collect();
     assert_eq!(codes, keys::MEDIA.into_iter().collect());
     assert_eq!(code_of(0x04, KeyAction::key(0xE7)).unwrap(), 0xE7);
+    let refused = |action| code_of(0x04, action).unwrap_err().to_string();
+    assert!(refused(KeyAction::key(NO_TARGETS[0])).contains("0x32 is not a key the maker's tool assigns"));
+    assert!(refused(KeyAction::Disabled).contains(OTHER_KEY));
     assert_eq!(code_of(0x8A, KeyAction::Default).unwrap(), 0x8A, "a key of its own goes back to itself");
 }
 
@@ -1314,10 +1317,11 @@ fn a_macro_nobody_saw_gone_is_remembered() {
         }
         // It goes back to what the record says now.
         let led = d.led_of(PAGE_DOWN).unwrap();
-        assert!(!d.macro_back(&keys_held([(led, KeyAction::key(0x4A))])).unwrap(), "not the first that went out");
+        let home = keys_held([(led, KeyAction::key(0x4A))]);
+        assert!(!d.macro_back(&home).unwrap(), "not the first that went out");
         assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&0x4A));
-        d.key_anew(&none).unwrap();
-        assert!(untouched(&sim));
+        d.key_anew(&home).unwrap();
+        assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&0x4A));
         d.macro_gone().unwrap();
         assert!(matches!(d.macro_back(&none), Err(Error::NotNow)) && matches!(d.macro_gone(), Err(Error::NotNow)));
         drop(d);

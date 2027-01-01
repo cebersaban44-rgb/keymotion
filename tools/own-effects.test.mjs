@@ -52,14 +52,17 @@ test("every effect of these keyboards has its name, and a picture when it is kno
     unseen[id] = m.ownEffects.map((e) => e.mode).filter((n) => !hasPicture(n));
   }
   assert.deepEqual(unseen, {
-    "ajazz-ak108-v2": [210, 213, 214, 220],
-    "ajazz-ak820": [226, 228, 229, 230, 231, 233, 234, 235, 236, 239],
+    "ajazz-ak108-v2": [210, 214, 220],
+    "ajazz-ak820": [],
     "ajazz-ak820-max": [],
   });
   // Two lights pass each other: a key lights twice, except where they meet.
   const two = previewOf(209, "#ffffff", false).keys;
   assert.ok(two.every((k) => k.also !== undefined && k.also !== k.lag));
   assert.equal(previewOf(201, "#ffffff", false).keys[0].also, undefined);
+  // The spiral goes over every key once.
+  const order = previewOf(234, "#ffffff", false).keys.map((k) => Math.round(k.lag * 40)).sort((a, b) => a - b);
+  assert.deepEqual(order, Array.from({ length: 24 }, (_, i) => i));
 });
 
 test("what is different is said with its reason, in every language", () => {
