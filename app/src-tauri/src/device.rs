@@ -6280,6 +6280,7 @@ mod tests {
         use crate::trial::Trials;
         use kb_core::aa::sim::Sim;
         use kb_protocol::aa::cmd;
+        use kb_protocol::sonix::macros::{MacroStep, StepKind};
         use std::path::Path;
 
         const RECORD: &str = "ajazz-ak980-pro.aa";
@@ -6371,9 +6372,16 @@ mod tests {
 
         /// An actor whose only keyboard is one of the "04 xx" family nobody
         /// tried (`ff13-aks075`), and that keyboard.
-        fn ff13_actor(dir: &Path) -> (Actor, kb_core::sonix::sim::Sim) {
+        fn ff13_actor(dir: &Path) -> (Actor, Ff13) {
+            ff13_actor_on("ff13-aks075", dir)
+        }
+
+        type Ff13 = kb_core::sonix::sim::Sim;
+
+        /// The same with another one of the family, `name` (sim.rs).
+        fn ff13_actor_on(name: &str, dir: &Path) -> (Actor, Ff13) {
             crate::trial::NO_PROOFS.set(true);
-            let board = SimBoard::new("ff13-aks075", "").unwrap();
+            let board = SimBoard::new(name, "").unwrap();
             let sim = board.ff13().expect("the \"04 xx\" board").clone();
             let mut a = Actor::new(
                 Ui(None),
@@ -6395,7 +6403,7 @@ mod tests {
         }
 
         /// Sleep and key response, as the last page has them.
-        fn page(sim: &kb_core::sonix::sim::Sim) -> Option<(u8, u8)> {
+        fn page(sim: &Ff13) -> Option<(u8, u8)> {
             sim.state().settings.map(|p| (p[6], p[8]))
         }
 
@@ -6405,6 +6413,69 @@ mod tests {
         }
 
         const SETTINGS: UnlockStep = UnlockStep::Settings;
+
+        /// One key that does something else: a keymap layer to save.
+        fn save_keys(a: &mut Actor, layer: Layer) -> Result<(), String> {
+            let keys = &a.usb.as_ref().unwrap().model.geometry.as_ref().unwrap().keys;
+            let led = keys.iter().find(|k| k.id == "a").unwrap().led;
+            call(a, |reply| Request::ApplyKeymap {
+                layer,
+                entries: vec![(led, KeyAction::key(0x05))],
+                base: None,
+                check_keys: false,
+                by: FeatureId::Keymap,
+                reply,
+            })
+            .map(drop)
+        }
+
+        fn save_a_macro(a: &mut Actor) -> Result<(), String> {
+            let steps = [StepKind::KeyDown, StepKind::KeyUp].map(|k| StoredStep(MacroStep::new(k, 0x04, 20)));
+            call(a, |reply| Request::ApplyMacros {
+                slots: vec![Some(StoredMacro { name: "a".into(), steps: steps.to_vec() })],
+                base: None,
+                check_keys: false,
+                by: FeatureId::Macros,
+                reply,
+            })
+            .map(drop)
+        }
+
+        /// A live light shows on the keys.
+        fn light_up(a: &mut Actor, sim: &Ff13) {
+            a.live = Some(frame(&[(1, 50)], 1.0));
+            a.send_live();
+            assert!(sim.state().live_until.is_some_and(|t| t > Instant::now()));
+        }
+
+        /// As if `by` more had gone by since, for the app and the keyboard.
+        fn time_goes_by(a: &mut Actor, sim: &Ff13, by: Duration) {
+            let earlier = |t: &mut Option<Instant>| *t = t.and_then(|t| t.checked_sub(by));
+            earlier(&mut a.last_live_frame);
+            earlier(&mut sim.state().live_until);
+        }
+
+        /// Report 121 (AK980 PRO, firmware 1.06): while live light shows the
+        /// keyboard takes nothing of a save and says so with a sum of 0.
+        #[test]
+        fn a_save_waits_until_the_keyboard_has_left_its_live_light() {
+            type Save = fn(&mut Actor) -> Result<(), String>;
+            let saves: [(&str, u8, Save); 4] = [
+                ("the keys", 0x11, |a| save_keys(a, Layer::Base)),
+                ("the keys with Fn", 0x27, |a| save_keys(a, Layer::Fn)),
+                ("macros", 0x15, save_a_macro),
+                ("its own settings", 0x17, |a| write_own(a, KeyboardSettings::driver_default()).map(drop)),
+            ];
+            let dir = TempDir::new("actor-live-then-save");
+            let (mut a, sim) = ff13_actor_on("ff13-ak980", &dir.0);
+            for (what, op, save) in saves {
+                light_up(&mut a, &sim);
+                // All but the last second of it.
+                time_goes_by(&mut a, &sim, Duration::from_secs(5));
+                assert_eq!(save(&mut a), Ok(()), "{what}");
+                assert_eq!(sim.state().stored.last().map(|(op, _)| *op), Some(op), "{what}");
+            }
+        }
 
         #[test]
         fn a_keyboards_own_settings_wait_for_its_owner_and_go_back_after_the_guide() {

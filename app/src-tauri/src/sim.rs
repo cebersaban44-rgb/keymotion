@@ -24,6 +24,8 @@
 //! * `ff13-aks075`: a keyboard of the other family, "04 xx", known from its
 //!   maker's program only: the AJAZZ AKS075 (USB 0C45:8009, firmware 1.10;
 //!   kb_core `sonix::sim`). Its screen takes no pictures here;
+//! * `ff13-ak980`: the same channels as the AJAZZ AK980 PRO with firmware
+//!   1.06, the keyboard this project tried: nothing waits for the guide;
 //! * `aa-he80`: an Epomaker HE80 (USB 0C45:8092, firmware 1.16) as its
 //!   owner measured it (issue #374): it never answers for its factory Fn
 //!   layer, and has no battery and no screen;
@@ -144,9 +146,9 @@ const MK87_KEYBOARD: &str = "sim:mk87:keyboard";
 const HE80_COMMAND: &str = "sim:he80:ff68";
 const HE80_DISPLAY: &str = "sim:he80:ff67";
 const HE80_KEYBOARD: &str = "sim:he80:keyboard";
-const AKS075_COMMAND: &str = "sim:aks075:ff13";
-const AKS075_DISPLAY: &str = "sim:aks075:ff68";
-const AKS075_KEYBOARD: &str = "sim:aks075:keyboard";
+const FF13_COMMAND: &str = "sim:ff13:ff13";
+const FF13_DISPLAY: &str = "sim:ff13:ff68";
+const FF13_KEYBOARD: &str = "sim:ff13:keyboard";
 /// Every board's media keys and second keyboard collection.
 const MEDIA: &str = "sim:consumer";
 const BITMAP: &str = "sim:keyboard-bitmap";
@@ -215,6 +217,8 @@ enum Board {
     He80,
     /// `ff13-aks075`: the AJAZZ AKS075, of the "04 xx" family.
     Aks075,
+    /// `ff13-ak980`: the AK980 PRO with the firmware it is sold with.
+    Ak980Ff13,
 }
 
 impl Board {
@@ -229,15 +233,21 @@ impl Board {
             "aa-nameless" => Some(Self::Nameless),
             "aa-he80" => Some(Self::He80),
             "ff13-aks075" => Some(Self::Aks075),
+            "ff13-ak980" => Some(Self::Ak980Ff13),
             _ => None,
         }
     }
 
+    /// Of the "04 xx" family.
+    fn ff13(self) -> bool {
+        matches!(self, Self::Aks075 | Self::Ak980Ff13)
+    }
+
     fn sim(self) -> Sim {
         match self {
-            // Never listed or opened: the receiver board and the "04 xx" one
+            // Never listed or opened: the receiver board and the "04 xx" ones
             // have no "AA" channel.
-            Self::Ak980 | Self::Receiver | Self::Aks075 => Sim::ak980(),
+            Self::Ak980 | Self::Receiver | Self::Aks075 | Self::Ak980Ff13 => Sim::ak980(),
             Self::V2Pro => Sim::ak980_v2_pro(),
             Self::He80 => Sim::he80(),
             Self::Sk98 => Sim::listed("board-ajazz-sk98-aa", self.usb()),
@@ -268,13 +278,14 @@ impl Board {
             Self::Nameless => UsbIdentity { vid: 0x0C45, pid: 0x8810, release: 0x0119 },
             Self::He80 => Sim::he80_usb(),
             Self::Aks075 => UsbIdentity { vid: 0x0C45, pid: 0x8009, release: 0x0110 },
+            Self::Ak980Ff13 => UsbIdentity { vid: 0x0C45, pid: 0x8009, release: 0x0106 },
         }
     }
 
     /// Product and maker strings, as each keyboard's report gives them.
     fn names(self) -> (&'static str, &'static str) {
         match self {
-            Self::Ak980 => ("AK980 PRO", "SONiX"),
+            Self::Ak980 | Self::Ak980Ff13 => ("AK980 PRO", "SONiX"),
             // As measured: the receiver names no maker.
             Self::Receiver => ("AJAZZ AK980 PRO 2.4G", ""),
             Self::V2Pro => ("AJAZZ AK980 V2 PRO", "SONiX."),
@@ -295,7 +306,7 @@ impl Board {
             Self::V2Pro => [V2_PRO_KEYBOARD, V2_PRO_COMMAND, V2_PRO_DISPLAY],
             Self::Mk87 | Self::Sk98 | Self::Unknown | Self::Nameless => [MK87_KEYBOARD, MK87_COMMAND, MK87_DISPLAY],
             Self::He80 => [HE80_KEYBOARD, HE80_COMMAND, HE80_DISPLAY],
-            Self::Aks075 => [AKS075_KEYBOARD, AKS075_COMMAND, AKS075_DISPLAY],
+            Self::Aks075 | Self::Ak980Ff13 => [FF13_KEYBOARD, FF13_COMMAND, FF13_DISPLAY],
         }
     }
 
@@ -304,13 +315,13 @@ impl Board {
             Self::Ak980 | Self::Receiver | Self::Mk87 | Self::Sk98 | Self::Unknown | Self::Nameless => hex(FF67),
             Self::V2Pro => hex(V2_PRO_FF67),
             Self::He80 => hex(HE80_FF67),
-            Self::Aks075 => ff13::FF68.to_vec(),
+            Self::Aks075 | Self::Ak980Ff13 => ff13::FF68.to_vec(),
         }
     }
 
     fn command_descriptor(self) -> Vec<u8> {
         match self {
-            Self::Aks075 => ff13::FF13.to_vec(),
+            Self::Aks075 | Self::Ak980Ff13 => ff13::FF13.to_vec(),
             _ => hex(FF68),
         }
     }
@@ -318,16 +329,16 @@ impl Board {
     /// Usage page and usage of the command and screen collections.
     fn channels(self) -> [(u16, u16); 2] {
         match self {
-            Self::Aks075 => [(0xFF13, 0x0001), (0xFF68, 0x0061)],
+            Self::Aks075 | Self::Ak980Ff13 => [(0xFF13, 0x0001), (0xFF68, 0x0061)],
             _ => [(0xFF68, 0x0061), (0xFF67, 0x0061)],
         }
     }
 
     fn keyboard_descriptor(self) -> &'static str {
         match self {
-            Self::Ak980 | Self::Mk87 | Self::Sk98 | Self::Unknown | Self::Nameless | Self::Aks075 => KEYS_65,
             Self::V2Pro | Self::He80 => KEYS_FF,
             Self::Receiver => RX_KEYS,
+            _ => KEYS_65,
         }
     }
 }
@@ -400,7 +411,7 @@ pub struct SimBoard {
     radio: SimRadio,
     /// The keyboard behind the receiver (`rx980` only).
     rx: Option<kb_core::receiver::sim::Sim>,
-    /// The keyboard of the "04 xx" family (`ff13-aks075` only).
+    /// The keyboard of the "04 xx" family ([`Board::ff13`]).
     ff13: Option<ff13::Sim>,
     /// Another keyboard's receiver, by the name it gives.
     other_receiver: Option<String>,
@@ -429,7 +440,7 @@ impl SimBoard {
         let Some(board) = Board::named(name).or(kind.as_ref().map(|_| Board::Ak980)) else {
             return Err(format!(
                 "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-sk98`, `aa-unknown`, \
-                 `aa-nameless`, `aa-he80`, `ff13-aks075`, `rx980`, `shinetek-ak820max`, `shinetek-ak108v2`, \
+                 `aa-nameless`, `aa-he80`, `ff13-aks075`, `ff13-ak980`, `rx980`, `shinetek-ak820max`, `shinetek-ak108v2`, \
                  `shinetek-ak820`, `shinetek-other`, `sparklink-ak820v2`, `sparklink-ak980max` and \
                  `sparklink-other`"
             ));
@@ -437,7 +448,7 @@ impl SimBoard {
         let sim = board.sim();
         let mut radio = SimRadio { cable: true, bluetooth: None };
         let rx = (board == Board::Receiver).then(kb_core::receiver::sim::Sim::ak980);
-        let ff13 = (board == Board::Aks075).then(ff13::Sim::default);
+        let ff13 = board.ff13().then(ff13::Sim::default);
         if let Some(ff13) = &ff13 {
             for fault in faults.split(',').map(str::trim).filter(|f| !f.is_empty()) {
                 match fault {
@@ -782,7 +793,7 @@ impl SimBoard {
         }
     }
 
-    /// The keyboard of the "04 xx" family (`ff13-aks075`).
+    /// The keyboard of the "04 xx" family.
     #[cfg(test)]
     pub fn ff13(&self) -> Option<&ff13::Sim> {
         self.ff13.as_ref()
@@ -790,13 +801,13 @@ impl SimBoard {
 
     pub fn ff13_port(&self, path: &str) -> Result<Ff13Port, String> {
         match &self.ff13 {
-            Some(sim) if path == AKS075_COMMAND && self.radio.cable => Ok(Ff13Port::new(sim.command())),
+            Some(sim) if path == FF13_COMMAND && self.radio.cable => Ok(Ff13Port::new(sim.command())),
             _ => Err("keyboard disconnected".into()),
         }
     }
 
     pub fn command_port(&self, path: &str) -> Result<AaPort, String> {
-        if matches!(self.board, Board::Receiver | Board::Aks075) || self.kind.is_some() {
+        if self.board == Board::Receiver || self.board.ff13() || self.kind.is_some() {
             return Err("keyboard disconnected".into());
         }
         let [_, command, _] = self.board.paths();
@@ -826,7 +837,7 @@ impl SimBoard {
     }
 
     pub fn display_port(&self, path: &str) -> Result<AaPort, String> {
-        if matches!(self.board, Board::Receiver | Board::Aks075) || self.kind.is_some() {
+        if self.board == Board::Receiver || self.board.ff13() || self.kind.is_some() {
             return Err("keyboard disconnected".into());
         }
         let [_, _, display] = self.board.paths();
@@ -960,14 +971,20 @@ mod tests {
         let k = &found.keyboards[0];
         assert_eq!((k.model.id.as_str(), k.protocol()), ("board-aks075", kb_devices::Protocol::SonixFf13));
         assert_eq!((k.mode.pid, k.firmware, k.model.tested()), (0x8009, Some(0x0110), false));
-        assert_eq!(k.command.as_ref().map(|c| c.path.as_str()), Some(AKS075_COMMAND));
-        assert!(board.ff13_port(AKS075_COMMAND).is_ok() && board.ff13_port(AKS075_DISPLAY).is_err());
-        assert!(board.command_port(AKS075_COMMAND).is_err(), "no \"AA\" channel");
+        assert_eq!(k.command.as_ref().map(|c| c.path.as_str()), Some(FF13_COMMAND));
+        assert!(board.ff13_port(FF13_COMMAND).is_ok() && board.ff13_port(FF13_DISPLAY).is_err());
+        assert!(board.command_port(FF13_COMMAND).is_err(), "no \"AA\" channel");
         assert!(SimBoard::new("aa769", "").unwrap().ff13_port(COMMAND).is_err());
         board.set_radio(SimRadio { cable: false, bluetooth: None });
-        assert!(board.interfaces().is_empty() && board.ff13_port(AKS075_COMMAND).is_err());
+        assert!(board.interfaces().is_empty() && board.ff13_port(FF13_COMMAND).is_err());
         assert!(board.ff13().unwrap().state().gone);
         assert!(SimBoard::new("ff13-aks075", "erased").is_err() && SimBoard::new("ff13-aks075", "garbles").is_ok());
+        // The one this project tried, on the same channels.
+        let board = SimBoard::new("ff13-ak980", "").unwrap();
+        let found = kb_core::classify(&board.interfaces(), &[], |i| board.report_descriptor_at(&i.path).ok());
+        let k = &found.keyboards[0];
+        assert_eq!((k.model.id.as_str(), k.protocol()), ("ajazz-ak980-pro", kb_devices::Protocol::SonixFf13));
+        assert!(k.model.tested() && k.mode.firmware_verified(k.firmware.unwrap()));
     }
 
     #[test]
@@ -1021,6 +1038,7 @@ mod tests {
             ("aa-he80", 0xFF),
             ("rx980", 0xFF),
             ("ff13-aks075", 0x65),
+            ("ff13-ak980", 0x65),
         ] {
             let board = SimBoard::new(name, "").unwrap();
             let read = |i: &HidInterface| board.report_descriptor_at(&i.path).ok();
