@@ -304,7 +304,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
     <div className="@container flex flex-col gap-5">
       <header>
         <h1 className="page-title">{t("nav.keymap")}</h1>
-        <p className="page-desc">{t("km.eyebrow")}</p>
+        <p className="page-desc">{t(kb.limits.keyActions.highFKeys ? "km.eyebrow" : "km.eyebrow.keys")}</p>
         <Tabs
           className="mt-3.5"
           label={t("nav.keymap")}
