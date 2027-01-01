@@ -195,6 +195,17 @@ export function hasOnCable(kb: KeyboardInfo | null, feature: Feature): boolean {
   return kb.connection === "usb" ? kb.features.includes(feature) : kb.modes.some((m) => m.connection === "usb" && m.features.includes(feature));
 }
 
+/** What can be saved to `kb`'s lights: colours key by key, and which of the
+ *  built-in effects (`null`: nothing is known against any). */
+export interface Savable {
+  designs: boolean;
+  effects: readonly number[] | null;
+}
+
+export function savableLights(kb: KeyboardInfo | null): Savable {
+  return { designs: hasOnCable(kb, "per-key-rgb"), effects: kb?.effects ?? null };
+}
+
 /**
  * The record id of the keyboard of `modelId` the UI shows (focusRank): its
  * keymap, macros and screen are kept per command family (the backend's

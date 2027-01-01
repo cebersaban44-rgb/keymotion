@@ -227,6 +227,9 @@ impl Board {
                     s.info[8..10].copy_from_slice(&usb.release.to_le_bytes());
                     s.info[12..14].copy_from_slice(&1u16.to_le_bytes());
                     s.info[14..16].copy_from_slice(&18u16.to_le_bytes());
+                    if self == Self::Mk87 {
+                        s.lights = Sim::listed_lights("board-ajazz-keyboard-aa-8047", usb);
+                    }
                 }
                 sim
             }
