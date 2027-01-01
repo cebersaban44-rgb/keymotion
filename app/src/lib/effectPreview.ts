@@ -133,8 +133,11 @@ function draw(it: Item, ms: number) {
   if (!it.x.length) return;
   const table = levels(p.kind, p.lo);
   const turn = ms / 1000 / p.period;
-  // The band lies over all of them.
-  if (p.kind === "shuttle") shown.length = 0;
+  // The band lies over all of them and what is between them.
+  if (p.kind === "shuttle") {
+    shown.length = 0;
+    c.clearRect(0, 0, canvas.width, canvas.height);
+  }
   p.keys.forEach((k, i) => {
     const moving = k.on && !still;
     const phase = (((turn - k.lag) % 1) + 1) % 1;
@@ -190,20 +193,23 @@ const drawAll = () => items.forEach((it) => draw(it, performance.now()));
 
 function measure(it: Item) {
   const scale = window.devicePixelRatio;
-  const { width, height } = it.canvas.getBoundingClientRect();
-  if (!width) return;
-  it.canvas.width = Math.round(width * scale);
-  it.canvas.height = Math.round(height * scale);
+  // Its own size, whatever an opening page scales it to.
+  const style = getComputedStyle(it.canvas);
+  const [width, height] = [style.width, style.height].map((v) => Math.round(parseFloat(v) * scale)) as [number, number];
+  it.cap = style.color;
+  // Not laid out (or hidden).
+  if (!(width > 0)) return;
+  if (it.canvas.width !== width || it.canvas.height !== height) Object.assign(it.canvas, { width, height });
+  else it.c.clearRect(0, 0, width, height);
   // Space around and between the keys: 4 and 2 pixels (styles.css .fxp).
   const [pad, gap] = [Math.round(4 * scale), Math.max(1, Math.round(2 * scale))];
-  const key = (it.canvas.width - 2 * pad - (COLS - 1) * gap) / COLS;
+  const key = (width - 2 * pad - (COLS - 1) * gap) / COLS;
   const start = (i: number) => Math.round(pad + i * (key + gap));
   const place = (n: number) => Array.from({ length: n }, (_, i): Span => [start(i), start(i + 1) - gap - start(i)]);
   it.x = place(COLS);
   it.y = place(ROWS);
   it.round = 2 * scale;
   it.shown = [];
-  it.cap = getComputedStyle(it.canvas).color;
   draw(it, performance.now());
 }
 
@@ -217,6 +223,12 @@ function start() {
     drawAll();
     run();
   });
+  // Another scale, or a screen with another one: as many pixels as it has.
+  const scaled = () => {
+    matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener("change", scaled, { once: true });
+    items.forEach(measure);
+  };
+  scaled();
   // The theme's cap colour.
   new MutationObserver(() => items.forEach(measure)).observe(document.documentElement, { attributeFilter: ["data-theme"] });
 }
