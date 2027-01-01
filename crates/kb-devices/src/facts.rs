@@ -84,7 +84,8 @@ pub struct Facts {
     pub macros_on_keys: bool,
     /// How long a save, or a step of the guide, may take where that is longer
     /// than elsewhere: SparkLink's are read whole before and after, and each
-    /// packet is read back.
+    /// packet is read back; an "04 xx" one may wait twice for live light to
+    /// end ([`Self::rest_after_live`]).
     pub saves_take: Option<Duration>,
     /// Keymotion keeps backups of what the keyboard holds and can put one
     /// back.
@@ -94,15 +95,19 @@ pub struct Facts {
     /// good (M5, 2026-12-12). "AA" stops one on every command.
     pub asks_about_held_keys: bool,
     /// How long after a live stream the keyboard must be left alone before
-    /// it shows its own effect and takes macros again. "04 xx" goes back only
-    /// after a few seconds without any command, and a colour read (`04 F5`)
+    /// it shows its own effect and takes keys and macros again. "04 xx" goes
+    /// back only after a few seconds without any command, and a colour read (`04 F5`)
     /// counts as one: read four times a second, the last live frame stayed
     /// on the keys. Measured 2026-12-04 on firmware 1.06: back 4.2 to 5.2 s
     /// after the last frame when nothing was sent, still the last frame
-    /// after 23 s of reads. The macro session is the only one that does not
-    /// start with `04 18`, and in that state the keyboard takes no macro
-    /// pages (M4, 2026-12-12: the save failed with a byte sum of 0 while the
-    /// agent light streamed). "AA": not measured, no wait.
+    /// after 23 s of reads. In that state it echoes the pages of a macro save
+    /// and takes none of them: the byte sum at the end is 0 (M4, 2026-12-12;
+    /// measured 2026-12-13: 0 up to 3 s after the last frame, half the pages
+    /// at 4.5 s, all of them at 6 s; a colour read or the clock in between
+    /// doesn't end it). Keys are the same, although their session starts with
+    /// `04 18` and the macros' doesn't (an owner's report, 121; measured
+    /// 2027-01-01: 0 at 0, 700 and 3000 ms, all of it at 6000 ms). Of the
+    /// settings page (`04 17`) nothing is measured; it waits too. "AA": not measured, no wait.
     pub rest_after_live: Option<Duration>,
     /// It shows live frames at all. Else its light is an effect, and music,
     /// gauges, games and reminders don't show on its keys. SparkLink's would:
@@ -124,9 +129,12 @@ pub struct Facts {
     /// The keyboard corrects every colour for its LEDs itself, those of single
     /// keys too: a screen's colour goes as it is.
     pub corrects_colors: bool,
-    /// Its effects have numbers of their own, which the keyboard tells once it
-    /// is open (`KeyboardInfo.ownEffects`): none of the app's list is its.
+    /// Its effects have numbers of their own, which are known once it is open
+    /// (`KeyboardInfo.ownEffects`): none of the app's list is its.
     pub own_effects: bool,
+    /// The keyboard answers a save, or what it holds is read back after it.
+    /// Else the app can only say that it was sent.
+    pub confirms_saves: bool,
     /// The page says that the saved lighting comes back only some seconds
     /// after a preview ("AA": about 5). "04 xx" takes as long
     /// ([`Self::rest_after_live`]); its page doesn't say so.
@@ -171,7 +179,7 @@ const SONIX_FF13: Facts = Facts {
     read_when_opened: false,
     keys_read_back: false,
     macros_on_keys: false,
-    saves_take: None,
+    saves_take: Some(Duration::from_secs(45)),
     backups: false,
     asks_about_held_keys: true,
     rest_after_live: Some(Duration::from_secs(6)),
@@ -181,6 +189,7 @@ const SONIX_FF13: Facts = Facts {
     colors_by_number: false,
     corrects_colors: false,
     own_effects: false,
+    confirms_saves: true,
     says_light_lingers: false,
     red_read_back_is_open: true,
     clock_turns_the_screen: true,
@@ -216,6 +225,7 @@ const AJAZZ_AA: Facts = Facts {
     colors_by_number: false,
     corrects_colors: false,
     own_effects: false,
+    confirms_saves: true,
     says_light_lingers: true,
     red_read_back_is_open: false,
     clock_turns_the_screen: false,
@@ -255,7 +265,8 @@ const SHINETEK_FF02: Facts = Facts {
     colors_read_back: false,
     colors_by_number: true,
     corrects_colors: false,
-    own_effects: false,
+    own_effects: true,
+    confirms_saves: false,
     says_light_lingers: false,
     red_read_back_is_open: false,
     clock_turns_the_screen: false,
@@ -297,6 +308,7 @@ const SPARK_LINK: Facts = Facts {
     colors_by_number: true,
     corrects_colors: true,
     own_effects: true,
+    confirms_saves: true,
     keys_read_back: true,
     // 16 places of their own, and keys that play one.
     macros_on_keys: false,

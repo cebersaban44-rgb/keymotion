@@ -130,8 +130,9 @@ pub enum SparkError {
     /// On a later connection than a save that broke off, keys behave
     /// differently than before it. That can have been the save, the owner in
     /// AJAZZ's program meanwhile, or another keyboard of the same kind: no
-    /// reason to lock one for good, and nothing left to compare.
-    #[error("the magnetic settings of {} keys are not what they were before a save that broke off", .0.len())]
+    /// reason to lock one for good, and nothing left to compare. The same
+    /// where only a backup tells the difference ([`Spark::compare_with`]).
+    #[error("the magnetic settings of {} keys are not what they were", .0.len())]
     MagneticUnclear(Vec<u8>),
     /// A save went out, and whether the magnetic settings stayed as they were
     /// could not be looked at. Nothing more is written before that

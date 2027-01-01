@@ -263,7 +263,8 @@ fn worked_needs_something_to_look_at() {
     for (shown, back, action) in [
         (Effect, Some(GuideAction::LightBack), GuideAction::LightDimmer),
         (Live, None, GuideAction::LiveShow),
-        (PerKey, None, GuideAction::PaintEsc),
+        // The light from before takes the painted key with it.
+        (PerKey, Some(GuideAction::LightBack), GuideAction::PaintEsc),
         (Keymap, Some(GuideAction::KeyBack), GuideAction::KeyChange),
     ] {
         show_step(&mut a, Some(shown));
@@ -402,6 +403,35 @@ fn what_worked_is_used_and_brief_lights_open_no_stream() {
         let a = started_again(a, &dir);
         assert!(!sim.state().live && a.command.is_some());
         assert_eq!(sim.state().light, old);
+    }
+}
+
+/// The Lighting page has the keyboard's list before the channel is open, and
+/// follows a light chosen on the keyboard.
+#[test]
+fn the_page_gets_the_keyboards_own_effects() {
+    for (name, effects, tells) in
+        [("shinetek-ak820max", 16, true), ("shinetek-ak108v2", 20, false), ("shinetek-ak820", 19, false)]
+    {
+        let dir = TempDir::new("guided-own-effects");
+        assert!(info(&actor(name, &dir).0).own_effects.is_some(), "{name}");
+        let (mut a, sim) = guided(name, &dir);
+        let k = info(&a);
+        let own = k.own_effects.unwrap();
+        assert_eq!((own.len(), k.tells_light), (effects, tells), "{name}");
+        assert_eq!(k.effects, own.iter().map(|e| e.mode).collect::<Vec<_>>());
+        assert_eq!((k.own_colors.is_none(), k.facts.confirms_saves), (k.one_color, false));
+        if tells {
+            let theirs = Light { effect: 8, brightness: 1, speed: 5, reversed: false, color: 0 };
+            later(&mut a);
+            sim.state().press_light_keys(theirs);
+            a.hear();
+            a.enumerate();
+            let now = info(&a).effect_now.expect("it said so");
+            assert_eq!((now.mode, now.color.as_str(), now.brightness), (208, "#ff0000", 1));
+        } else {
+            assert_eq!(k.effect_now, None, "{name}");
+        }
     }
 }
 
