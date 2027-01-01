@@ -100,6 +100,10 @@ feature_ids! {
     /// The keyboard's own settings: sleep time, key response, Windows key /
     /// Alt+F4 / Alt+Tab locks.
     KeyboardSettings = "keyboard.settings",
+    /// Reminders', calendar's and agents' lights on a keyboard where each of
+    /// them costs writes: they come by themselves only when its owner turned
+    /// that on. An entry of its own so that it can be paused alone.
+    AlertLights = "alert.lights",
 }
 
 /// Where a feature writes on the keyboard.
@@ -581,6 +585,15 @@ pub const REGISTRY: &[FeatureSpec] = &[
         docs: Some("connection"),
         since: "1.4.0",
         ..spec(FeatureId::KeyboardSettings)
+    },
+    // The frames are those of the features whose lights they are.
+    FeatureSpec {
+        needs: Some(Capability::Lighting),
+        pages: &["connection"],
+        docs: Some("reminders"),
+        since: "1.4.3",
+        usage: false,
+        ..spec(FeatureId::AlertLights)
     },
 ];
 

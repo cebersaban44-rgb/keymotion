@@ -221,6 +221,11 @@ impl Board {
         &self.told
     }
 
+    /// What `light` is about, as it was said ([`Self::set_about`]).
+    pub fn about(&self, light: LightLayer) -> Option<String> {
+        self.about.iter().find(|(l, _)| *l == light).map(|(_, a)| a.clone())
+    }
+
     pub fn set_about(&mut self, light: LightLayer, about: Option<String>) {
         self.about.retain(|(l, _)| *l != light);
         let about = about.map(|a| a.trim().chars().take(ABOUT_MAX).collect::<String>()).filter(|a| !a.is_empty());
