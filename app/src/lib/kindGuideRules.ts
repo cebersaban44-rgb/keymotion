@@ -86,11 +86,15 @@ export type KindDo = Exclude<GuideAction["do"], "old-light">;
  *  asked for only when the one before is done. */
 export type KindButton = readonly KindDo[];
 
+/** Nobody knows how the light to go back to really looks: its owner picked it
+ *  from a list, which has each effect at full brightness. */
+export const pickedLight = (p: Pick<KindProgress, "manner" | "light">) => p.manner !== "reads" && !p.light?.exact;
+
 /** The buttons of a step, in the order they are pressed: each undoes or goes
  *  on from the one before. `light` listens and the cable step waits; neither
  *  has one. */
-export function buttonsOf(step: KindStep, manner: KindManner): readonly KindButton[] {
-  const reads = manner === "reads";
+export function buttonsOf(step: KindStep, p: Pick<KindProgress, "manner" | "light">): readonly KindButton[] {
+  const reads = p.manner === "reads";
   switch (step) {
     case "ask":
       return [["ask"]];
@@ -100,10 +104,11 @@ export function buttonsOf(step: KindStep, manner: KindManner): readonly KindButt
     case "cable":
       return [];
     case "effect":
-      // The smallest change goes first. One colour: nobody knows how bright
-      // the light is, so a steady one comes before it is made dimmer.
+      // The smallest change goes first. Where nobody knows how bright the
+      // light is, one level less of it could as well be brighter: a steady
+      // one comes before, and that is made dimmer.
       if (reads) return [["light-same", "light-dimmer"], ["light-other"], ["light-back", "compare"]];
-      if (manner === "oneColor") return [["light-steady"], ["light-dimmer"], ["light-back"]];
+      if (pickedLight(p)) return [["light-steady"], ["light-dimmer"], ["light-back"]];
       return [["light-dimmer"], ["light-steady"], ["light-back"]];
     case "live":
       return [["live-show"]];
@@ -157,6 +162,14 @@ export interface KindProgress {
   /** What may go wrong was read and accepted. */
   accepted: boolean;
   at: KindScreen;
+  /** The light the guide goes back to, for the page and the text: its number
+   *  and level, and whether they are the keyboard's own words (`exact`) or
+   *  what its owner picked from a list. */
+  light?: { mode: number; brightness: number; exact: boolean; how: "heard" | "picked" | "confirmed" };
+  /** The most buttons pressed on a step. */
+  pressed: Partial<Record<KindStep, number>>;
+  /** The risks that were accepted ([`KIND_RISKS`]). */
+  risks: number;
   results: Partial<Record<KindWay, KindResult>>;
   cable?: KindCable;
   /** Whether the drawing it described looks like it. */
@@ -168,6 +181,10 @@ export interface KindProgress {
   later: boolean;
   shared: boolean;
 }
+
+/** Goes up when the first page says more of what may go wrong: whoever
+ *  accepted less is asked again. */
+export const KIND_RISKS = 1;
 
 /** The longest list of stops kept: the last ones. */
 export const STOPS_MAX = 5;
@@ -181,6 +198,8 @@ export function freshKind(kb: KindBoard): KindProgress {
     questions: {},
     accepted: false,
     at: "read",
+    pressed: {},
+    risks: KIND_RISKS,
     results: {},
     stops: [],
     later: false,
@@ -189,13 +208,15 @@ export function freshKind(kb: KindBoard): KindProgress {
 }
 
 /** `p` for the keyboard as it is now: a newer Keymotion may offer other
- *  steps on it. A step that is gone is not where the guide opens. */
+ *  steps on it. A step that is gone is not where the guide opens, and with one
+ *  more, or another risk, the first page is asked about again. */
 export function followKind(p: KindProgress, kb: KindBoard): KindProgress {
   const steps = kindSteps(kb);
   const manner = mannerOf(kb);
-  if (steps.join() === p.steps.join() && manner === p.manner && p.model === kb.modelName) return p;
-  const at = p.at === "read" || p.at === "done" || steps.includes(p.at) ? p.at : "read";
-  return { ...p, steps, manner, model: kb.modelName, at };
+  const more = p.risks !== KIND_RISKS || steps.some((s) => !p.steps.includes(s));
+  if (!more && steps.join() === p.steps.join() && manner === p.manner && p.model === kb.modelName) return p;
+  const at = !more && (p.at === "read" || p.at === "done" || steps.includes(p.at)) ? p.at : "read";
+  return { ...p, steps, manner, model: kb.modelName, at, accepted: p.accepted && !more, risks: KIND_RISKS };
 }
 
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -221,6 +242,11 @@ export function parseKinds(raw: unknown): Record<string, KindProgress> {
       const a = oneOf(KIND_RESULTS, record(r.results)[w]);
       if (a) results[w] = a;
     }
+    const pressed: KindProgress["pressed"] = {};
+    for (const s of STEPS) {
+      const n = record(r.pressed)[s];
+      if (typeof n === "number" && n > 0) pressed[s] = n;
+    }
     const screens: readonly KindScreen[] = ["read", "done", ...STEPS];
     const stops = (Array.isArray(r.stops) ? r.stops : []).map(record).flatMap((s): KindStop[] => {
       const step = oneOf(screens, s.step);
@@ -236,12 +262,17 @@ export function parseKinds(raw: unknown): Record<string, KindProgress> {
       questions,
       accepted,
       at: (accepted && oneOf<KindScreen>(["read", "done", ...steps], r.at)) || "read",
+      pressed,
+      risks: typeof r.risks === "number" ? r.risks : 0,
       results,
       stops: stops.slice(-STOPS_MAX),
       later: r.later === true,
       shared: r.shared === true,
     };
     if (Array.isArray(r.unread)) p.unread = UNREAD.filter((u) => (r.unread as unknown[]).includes(u));
+    const l = record(r.light);
+    const how = oneOf(["heard", "picked", "confirmed"] as const, l.how);
+    if (how && typeof l.mode === "number" && typeof l.brightness === "number") p.light = { mode: l.mode, brightness: l.brightness, exact: l.exact === true, how };
     const cable = oneOf(KIND_CABLE, r.cable);
     const drawing = oneOf(["yes", "no"] as const, r.drawing);
     if (cable) p.cable = cable;
@@ -283,8 +314,12 @@ export const paintedBefore = (p: KindProgress) => p.questions.painted === "yes" 
 export interface KindShown {
   /** Buttons pressed and done. */
   pressed: number;
-  /** The light the guide goes back to, once it is known. */
+  /** The light the guide goes back to, once its owner told it or the
+   *  keyboard did. */
   light: GuideLight | null;
+  /** The one Keymotion noted down before, for its owner to confirm: another
+   *  one may have been chosen on the keyboard since. */
+  noted: GuideLight | null;
   /** The cable was out and is in again. */
   replugged: boolean;
 }
@@ -313,7 +348,7 @@ export function canGoOn(p: KindProgress, shown: KindShown, asked: boolean): bool
 
 /** Whether a step may be answered: every button of it was pressed. "Skip"
  *  needs none. */
-export const allPressed = (p: KindProgress, step: KindWay, pressed: number) => pressed >= buttonsOf(step, p.manner).length;
+export const allPressed = (p: KindProgress, step: KindWay, pressed: number) => pressed >= buttonsOf(step, p).length;
 
 /** Something of the step shown is on the keyboard now, and its way back is
  *  still to come. */
@@ -347,6 +382,16 @@ export function opensAt(p: KindProgress, way?: string): KindScreen {
   return way && isWay(way) && p.cable && free.includes(way) ? way : p.at;
 }
 
+/** Whether its owner has to say first which light is on: the guide opens
+ *  behind that step, and nothing was said since the app started (`told`).
+ *  What was noted then may not be the light any more. */
+export const asksForLight = (p: KindProgress, at: KindScreen, told: boolean) => !told && at !== "done" && p.steps.includes("light") && screensOf(p).indexOf(at) > screensOf(p).indexOf("light");
+
+/** The keyboards whose manual names the keys that change the light (Fn + \)
+ *  and bring the factory settings back (Fn + Space): AJAZZ's for the AK820
+ *  MAX. By `TrialInfo.key`. Of the others nobody here knows. */
+export const keysInManual = (key: string | null) => key?.split("@")[0] === "ajazz-ak820-max";
+
 // ---------------------------------------------------------------- the text
 
 const WAY_TEXT: Record<KindWay, string> = {
@@ -367,6 +412,31 @@ const CABLE_TEXT: Record<KindCable, string> = {
   stayed: "the light stayed on without the cable",
 };
 
+const LIGHT_TEXT = { heard: "heard from the keyboard", picked: "picked from the list", confirmed: "noted before, and confirmed" } as const;
+
+/** What was done, in short. */
+function doneText(p: KindProgress): string[] {
+  const buttons = p.steps.flatMap((s) => {
+    const all = buttonsOf(s, p).length;
+    return all ? [`${s} ${Math.min(p.pressed[s] ?? 0, all)}/${all}`] : [];
+  });
+  return [
+    ...(p.light ? [`Light to go back to: effect ${p.light.mode}, brightness ${p.light.brightness}, ${LIGHT_TEXT[p.light.how]}${p.light.exact ? "" : " (not exact)"}.`] : []),
+    ...(p.unread ? [p.unread.length ? `The keyboard can't be asked for its ${p.unread.join(", ")}.` : "The keyboard tells all that the guide changes."] : []),
+    `Buttons pressed: ${buttons.join(", ")}.`,
+  ];
+}
+
+/** `text` within `max`, without its middle: the guide's own lines are at its
+ *  beginning, and what went wrong last is at its end. */
+function cutMiddle(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const note = (n: number) => `\n[… ${n} characters left out]\n`;
+  const keep = max - note(text.length).length;
+  const head = Math.ceil(keep * 0.6);
+  return text.slice(0, head) + note(text.length - keep) + text.slice(text.length - (keep - head));
+}
+
 /** The longest text shared. */
 export const KIND_TEXT_MAX = 12_000;
 
@@ -382,7 +452,7 @@ export function kindText(p: KindProgress, open: readonly string[], report: strin
   if (p.drawing) out.push(`Drawing looks like the keyboard: ${p.drawing}.`);
   if (p.cable) out.push(`Cable: ${CABLE_TEXT[p.cable]}.`);
   for (const s of p.steps) if (isWay(s)) out.push(`${WAY_TEXT[s]}: ${p.results[s] ?? "not answered"}.`);
+  out.push(...doneText(p));
   for (const s of p.stops) out.push(`Stopped at ${s.step}: ${s.why}.`, ...s.reports.map((r) => `  ${r}`));
-  const text = [...out, "", report.trim(), ""].join("\n");
-  return text.length > KIND_TEXT_MAX ? `${text.slice(0, KIND_TEXT_MAX - 40)}\n[… ${text.length - KIND_TEXT_MAX + 40} characters left out]\n` : text;
+  return cutMiddle([...out, "", report.trim(), ""].join("\n"), KIND_TEXT_MAX);
 }

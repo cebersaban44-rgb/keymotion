@@ -10,6 +10,7 @@ import {
   STOPS_MAX,
   afterCable,
   allPressed,
+  asksForLight,
   buttonsOf,
   canGoOn,
   countOf,
@@ -21,9 +22,11 @@ import {
   kindMarked,
   kindState,
   kindText,
+  keysInManual,
   mannerOf,
   opensAt,
   paintedBefore,
+  pickedLight,
   parseKinds,
   questionsOf,
   screenAfter,
@@ -50,7 +53,7 @@ const KINDS = {
   reads: board("sparklink", [...LIT, "macros"]),
   oneColor: board("shinetek-ff01", ["lighting"], { oneColor: true }),
 };
-const NOTHING = { pressed: 0, light: null, replugged: false };
+const NOTHING = { pressed: 0, light: null, noted: null, replugged: false };
 const LIGHT = { effect: { mode: 201, color: "#ff0000", rainbow: false, brightness: 5, speed: 3, direction: 0 }, exact: true, change: "same" };
 
 test("the families it is for, and no other", () => {
@@ -101,10 +104,10 @@ test("nothing is asked for before the risk is accepted and the questions answere
 test("what a step changes, its last button puts back", () => {
   const backs = { "light-back": "light", "key-back": "key", "macro-back": "macro", "paint-back": "light" };
   const changes = { "light-dimmer": "light", "light-steady": "light", "light-other": "light", "paint-esc": "light", "key-change": "key", "macro-put": "macro" };
-  for (const kb of Object.values(KINDS)) {
-    const p = freshKind(kb);
+  const heard = { light: { mode: 201, brightness: 5, exact: true, how: "heard" } };
+  for (const p of [...Object.values(KINDS).map(freshKind), { ...freshKind(KINDS.colors), ...heard }]) {
     for (const step of p.steps) {
-      const buttons = buttonsOf(step, p.manner);
+      const buttons = buttonsOf(step, p);
       if (!isWay(step)) {
         assert.ok(buttons.flat().every((a) => !changes[a]), `${step} writes`);
         continue;
@@ -127,10 +130,17 @@ test("what a step changes, its last button puts back", () => {
     }
   }
   // The first thing ever written is the smallest: what it has already, or one
-  // level less. One colour: a steady light first.
-  assert.deepEqual(buttonsOf("effect", "colors")[0], ["light-dimmer"]);
-  assert.deepEqual(buttonsOf("effect", "reads")[0], ["light-same", "light-dimmer"]);
-  assert.deepEqual(buttonsOf("effect", "reads").at(-1), ["light-back", "compare"]);
+  // level less. Of a light from a list nobody knows the level, so a steady one
+  // comes first and is made dimmer.
+  const effect = (k, more = {}) => buttonsOf("effect", { ...freshKind(KINDS[k]), ...more });
+  assert.deepEqual(effect("colors", heard), [["light-dimmer"], ["light-steady"], ["light-back"]]);
+  const picked = [["light-steady"], ["light-dimmer"], ["light-back"]];
+  assert.deepEqual(effect("colors"), picked);
+  assert.deepEqual(effect("colors", { light: { ...heard.light, exact: false, how: "picked" } }), picked);
+  assert.deepEqual(effect("oneColor"), picked);
+  assert.deepEqual(effect("reads")[0], ["light-same", "light-dimmer"]);
+  assert.deepEqual(effect("reads").at(-1), ["light-back", "compare"]);
+  assert.deepEqual(Object.values(KINDS).map((kb) => pickedLight(freshKind(kb))), [true, false, true]);
   assert.deepEqual(afterCable("reads"), ["ask", "after-replug"]);
   assert.deepEqual(afterCable("colors"), ["ask"]);
 });
@@ -194,9 +204,20 @@ test("the card and its mark", () => {
   assert.equal(opensAt({ ...begun, at: "live", cable: "same" }, "macros"), "live", "not a step of this keyboard");
 });
 
+test("a light noted before is asked about once the app was started again", () => {
+  const p = { ...freshKind(KINDS.colors), accepted: true };
+  for (const at of ["effect", "cable", "live", "perKey", "keymap"]) assert.deepEqual([asksForLight(p, at, false), asksForLight(p, at, true)], [true, false], at);
+  for (const at of ["read", "ask", "light", "done"]) assert.equal(asksForLight(p, at, false), false, at);
+  assert.equal(asksForLight({ ...freshKind(KINDS.reads), accepted: true }, "keymap", false), false, "it says so itself");
+});
+
+test("only the keys a manual names are told as the keyboard's", () => {
+  assert.deepEqual(["ajazz-ak820-max@0.37", "ajazz-ak108-v2@0.29", "ajazz-ak820@0.08", "ajazz-ak820-max-aa@1.00", null].map(keysInManual), [true, false, false, false, false]);
+});
+
 test("the progress is read back as it was kept, and what is damaged is left out", () => {
   const p = withKindStop(
-    { ...freshKind(KINDS.reads), accepted: true, at: "keymap", questions: { painted: "no", keys: "yes", broken: "unknown" }, results: { effect: "worked" }, cable: "same", drawing: "yes" },
+    { ...freshKind(KINDS.reads), accepted: true, at: "keymap", questions: { painted: "no", keys: "yes", broken: "unknown" }, results: { effect: "worked" }, cable: "same", drawing: "yes", pressed: { ask: 1, effect: 2 }, light: { mode: 201, brightness: 5, exact: true, how: "heard" } },
     { state: "stopped", why: "no-answer", locked: "untilReplug" },
   );
   assert.deepEqual(parseKinds(JSON.parse(JSON.stringify({ "a@1": p }))), { "a@1": p });
@@ -209,6 +230,13 @@ test("the progress is read back as it was kept, and what is damaged is left out"
   const less = followKind(p, board("sparklink", ["lighting"]));
   assert.deepEqual([less.steps.join(" "), less.at], ["ask backup effect cable", "read"]);
   assert.equal(followKind(p, KINDS.reads), p);
+  // With one step more, or another risk, the first page is asked again; the
+  // answers stay.
+  const more = followKind({ ...p, steps: p.steps.filter((s) => s !== "macros") }, KINDS.reads);
+  assert.deepEqual([more.accepted, more.at, more.results], [false, "read", p.results]);
+  const risk = followKind({ ...p, risks: 0 }, KINDS.reads);
+  assert.deepEqual([risk.accepted, risk.at, followKind(risk, KINDS.reads)], [false, "read", risk]);
+  assert.equal(parseKinds({ a: { ...p, risks: undefined } }).a.risks, 0);
 });
 
 test("the text its owner may send", () => {
@@ -217,7 +245,12 @@ test("the text its owner may send", () => {
   const text = kindText(p, ["effect"], "App version: 1.4.3\n");
   for (const line of ["AK820, firmware 1.00", "Open on this computer: effect.", "Lighting effects: worked.", "Key mapping: failed.", "Macros: not answered.", "Cable: another light", "Stopped at macros: wrong-answer.", "  0701AB", "App version: 1.4.3"])
     assert.ok(text.includes(line), line);
-  assert.ok(kindText(p, [], "x".repeat(20_000)).length <= KIND_TEXT_MAX + 40);
+  // What was done comes before the diagnostics, and both ends survive a cut.
+  const did = kindText({ ...freshKind(KINDS.colors), pressed: { ask: 1, effect: 3, perKey: 1 }, unread: ["colors", "keys"], light: { mode: 209, brightness: 4, exact: true, how: "heard" } }, [], "report");
+  for (const line of ["Light to go back to: effect 209, brightness 4, heard from the keyboard.", "can't be asked for its colors, keys.", "Buttons pressed: ask 1/1, effect 3/3, live 0/1, perKey 1/2, keymap 0/2."]) assert.ok(did.includes(line), line);
+  assert.ok(did.indexOf("Buttons pressed") < did.indexOf("report"));
+  const long = kindText(p, [], `begins ${"x".repeat(20_000)} ends`);
+  assert.ok(long.length <= KIND_TEXT_MAX && long.includes("begins") && long.trimEnd().endsWith("ends") && long.includes("characters left out"));
   assert.equal(paintedBefore(p), false);
   assert.equal(paintedBefore({ ...p, questions: { painted: "unknown" } }), true);
   assert.ok(KIND_WAYS.every((w) => !kindText(freshKind(KINDS.colors), [], "").includes("undefined")) );

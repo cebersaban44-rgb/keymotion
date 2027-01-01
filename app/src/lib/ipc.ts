@@ -2363,7 +2363,8 @@ function mockKindKeyboard(): KeyboardInfo {
     key: `${k.id}:Usb`,
     modelId: k.id,
     protocol: k.protocol,
-    facts: { ...familyFacts[k.protocol], writable: true, liveLights: k === kinds.max || k === kinds.v108 },
+    // `&nowriter`: before the family's way of writing is in.
+    facts: { ...familyFacts[k.protocol], writable: !new URLSearchParams(location.search).has("nowriter"), liveLights: k === kinds.max || k === kinds.v108 },
     recordId: k.id,
     limits: FF13_LIMITS,
     batteryOverUsb: false,

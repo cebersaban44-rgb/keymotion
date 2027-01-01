@@ -319,6 +319,8 @@ export function TrialLockNote({ feature, kb }: { feature: FeatureId; kb: Keyboar
   const t = useT();
   if (featureReason(kb, feature) !== "untested") return null;
   const step = unlockStepOf(feature);
+  // A kind of keyboard without a way of writing yet: there is no test either.
+  const tries = !kb?.facts.guideActs || kb.facts.writable;
   return (
     <section className="infobar !items-start" data-infobar="trial-lock" data-trial-lock={feature}>
       <span className="flex shrink-0 pt-0.5 text-ink-2" aria-hidden>
@@ -326,12 +328,14 @@ export function TrialLockNote({ feature, kb }: { feature: FeatureId; kb: Keyboar
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <h2 className="text-[14px] font-semibold">{t("trial.lock.title", { feature: t(`feature.${feature}` as MessageKey) })}</h2>
-        <p className="max-w-[80ch] text-[13px] text-ink-2">{t("trial.lock.body")}</p>
-        <div className="mt-2">
-          <button type="button" className="btn-secondary" onClick={() => openGuide(step ?? undefined)} data-trial-lock-start>
-            {t("trial.c.start")}
-          </button>
-        </div>
+        <p className="max-w-[80ch] text-[13px] text-ink-2">{t(tries ? "trial.lock.body" : "err.noWriter")}</p>
+        {tries && (
+          <div className="mt-2">
+            <button type="button" className="btn-secondary" onClick={() => openGuide(step ?? undefined)} data-trial-lock-start>
+              {t("trial.c.start")}
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );

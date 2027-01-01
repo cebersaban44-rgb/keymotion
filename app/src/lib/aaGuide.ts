@@ -174,6 +174,9 @@ export function openGuide(step?: UnlockStep) {
   // A kind of keyboard nobody of the project has: its own guide.
   const acting = actingKeyboard();
   if (acting) return openKindGuide(acting, step);
+  // ... which has nothing to do on it before Keymotion can write to it.
+  const { keyboards } = useApp.getState();
+  if (keyboards.some((k) => guideFollows(k) && k.facts.guideActs) && !keyboards.some((k) => guideFollows(k) && !k.facts.guideActs)) return;
   if (useGuide.getState().open) {
     useGuide.setState((s) => ({ attention: s.attention + 1 }));
     return;
