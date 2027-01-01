@@ -1184,18 +1184,14 @@ fn clock_page_on_quit(app: &AppHandle) {
     // Only when the user lets Keymotion set the clock, and judged on the
     // keyboard the write goes to (the first on the cable with a command
     // channel, as `usb_record`).
-    let ff13 = device.snapshot.lock().ok().is_some_and(|s| {
+    let turns = device.snapshot.lock().ok().is_some_and(|s| {
         s.clock.auto_sync
-            && s.keyboards.iter().find(|k| k.connection == dto::Connection::Usb && k.has_command_channel).is_some_and(
-                |k| {
-                    driver::family::clock_shows_clock_page(match k.protocol {
-                        dto::KeyboardProtocol::SonixFf13 => kb_devices::Protocol::SonixFf13,
-                        dto::KeyboardProtocol::AjazzAa => kb_devices::Protocol::AjazzAa,
-                    })
-                },
-            )
+            && s.keyboards
+                .iter()
+                .find(|k| k.connection == dto::Connection::Usb && k.has_command_channel)
+                .is_some_and(|k| k.facts.clock_turns_the_screen)
     });
-    if !ff13 {
+    if !turns {
         return;
     }
     match device.call_waiting(QUIT_CLOCK_WAIT, Request::SyncClock) {
@@ -2191,7 +2187,7 @@ fn record_of(keyboards: &[KeyboardInfo], model_id: &str) -> String {
         kb_devices::catalogue()
             .ok()
             .and_then(|models| models.iter().find(|m| m.id == model_id))
-            .map_or_else(|| model_id.to_string(), |m| driver::family::record_id(model_id, m.protocol))
+            .map_or_else(|| model_id.to_string(), |m| m.protocol.record_id(model_id))
     };
     keyboards
         .iter()
