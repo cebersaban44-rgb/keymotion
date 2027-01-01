@@ -37,7 +37,8 @@ fn lights(board: Board) -> Vec<Light> {
             for speed in if e.speed { 1..=5 } else { 3..=3 } {
                 for &reversed in if e.direction { &[false, true][..] } else { &[false] } {
                     for color in if e.colors == Colors::None { 7..=7 } else { 0..=7 } {
-                        all.push(Light { effect: e.effect, brightness, speed, reversed, color });
+                        let light = Light { effect: e.effect, brightness, speed, reversed, color };
+                        all.push(light.fitted(board).unwrap());
                     }
                 }
             }
@@ -93,11 +94,13 @@ fn an_effect_is_sent_as_the_page_sends_it() {
     let mut wire = hex("07 FF FF 03 04 01");
     wire.resize(64, 0);
     assert_eq!(light::set(Board::Ak820, light).unwrap(), [Step { wire, pause_ms: 100 }]);
-    // Fixed values where the tool shows no knob: rainbow, speed 3, forwards.
+    // Fixed values where the tool shows no knob: rainbow, forwards, and for
+    // the steady light the speed each board's tool sends.
     let plain = Light { effect: 2, brightness: 1, speed: 1, reversed: true, color: 3 };
     assert_eq!(light::set(Board::Ak820Max, plain).unwrap()[0].wire, packet("07 01 00 00 00 07"));
     let still = Light { effect: 7, brightness: 5, speed: 5, reversed: true, color: 2 };
-    assert_eq!(light::set(Board::Ak820Max, still).unwrap()[0].wire, packet("07 06 04 02 00 02"));
+    assert_eq!(light::set(Board::Ak820Max, still).unwrap()[0].wire, packet("07 06 04 03 00 02"));
+    assert_eq!(light::set(Board::Ak108V2, still).unwrap()[0].wire, packet("07 06 04 02 00 02"));
     // The Windows program's direction, on the effects it offers it for.
     let back = Light { effect: 1, brightness: 5, speed: 3, reversed: true, color: 1 };
     assert_eq!(light::set(Board::Ak820Max, back).unwrap()[0].wire, packet("07 00 04 02 01 01"));
@@ -151,12 +154,13 @@ fn the_menus_hold_as_many_lights_as_the_makers_tools() {
 #[test]
 fn no_other_effect_packet_passes() {
     let values = [0, 1, 2, 3, 4, 5, 6, 7, 8, 0x7F, 0x80, 0xAA, 0xFF];
-    // AK820 MAX: the page's 2690, the Windows program's 1040 others, and
-    // one that opens the live mode.
-    for (board, lights, start) in
-        [(Board::Ak820Max, 3730, "07 AA 00 00 00 00"), (Board::Ak108V2, 3490, "07 7F 04 02 00 07")]
-    {
-        let (mut effects, mut starts) = (0, Vec::new());
+    // AK820 MAX: the page's 2690 and the Windows program's 1040 others, and
+    // two that open something: the painted colours and the live mode.
+    for (board, lights, opens) in [
+        (Board::Ak820Max, 3730, vec!["07 17 04 03 00 07", "07 AA 00 00 00 00"]),
+        (Board::Ak108V2, 3490, vec!["07 7F 04 02 00 07"]),
+    ] {
+        let (mut effects, mut others) = (0, Vec::new());
         let mut w = wire(cmd::EFFECT, &[]);
         for effect in 0..=255 {
             for b in values {
@@ -166,7 +170,7 @@ fn no_other_effect_packet_passes() {
                             w[6..11].copy_from_slice(&[effect, b, s, d, c]);
                             match check(board, &w) {
                                 Ok(Packet::Effect(_)) => effects += 1,
-                                Ok(Packet::LiveStart) => starts.push(w.clone()),
+                                Ok(Packet::LiveStart | Packet::PaintMode) => others.push(w.clone()),
                                 Ok(other) => panic!("{other:?}"),
                                 Err(e) => assert_eq!(e, Blocked::Values(cmd::EFFECT)),
                             }
@@ -176,7 +180,7 @@ fn no_other_effect_packet_passes() {
             }
         }
         assert_eq!(effects, lights, "{board:?}");
-        assert_eq!(starts, [packet(start)], "{board:?}");
+        assert_eq!(others, opens.into_iter().map(packet).collect::<Vec<_>>(), "{board:?}");
     }
     // The other dialect has three bytes: the whole space.
     let mut passed = 0;
@@ -202,8 +206,8 @@ fn no_pair_of_effect_bytes_opens_a_way_around() {
             .into_iter()
             .map(|l| light::set(board, l).unwrap().remove(0).wire)
             .chain(live::start(board).unwrap().into_iter().map(|s| s.wire))
-            // Effect 7 at the Windows program's fixed speed.
-            .chain((0..5).flat_map(|b| (0..=7).map(move |c| wire(cmd::EFFECT, &[6, b, 3, 0, c]))))
+            // The steady light at its page's fixed speed.
+            .chain((0..5).flat_map(|b| (0..=7).map(move |c| wire(cmd::EFFECT, &[6, b, 2, 0, c]))))
             .collect();
         for (one, two) in (0..5).flat_map(|a| (a + 1..5).map(move |b| (a, b))) {
             let mut w = packet("07 00 04 02 00 07");
@@ -407,8 +411,8 @@ fn no_board_takes_another_dialects_packets() {
 
 /// Packets a real AK820 MAX (firmware 0x0030) took in another project's
 /// hands on 2026-10-18, its owner confirming each light: all 16 effects,
-/// all 5 brightnesses, all 8 colours. The one it was put into its painted
-/// colours with is not one of ours.
+/// all 5 brightnesses, all 8 colours, and the one that switches to the
+/// painted ones.
 #[test]
 fn lights_seen_on_a_real_ak820_max_pass() {
     let seen = [
@@ -449,8 +453,9 @@ fn lights_seen_on_a_real_ak820_max_pass() {
         assert!(matches!(check(Board::Ak820Max, &w), Ok(Packet::Effect(_))), "{s}");
     }
     let painted = packet("07 17 04 03 00 07");
-    assert_eq!(check(Board::Ak820Max, &painted), Err(Blocked::Values(cmd::EFFECT)));
-    // In its painted mode it took these too: `0B`, a part of colours.
+    assert_eq!(check(Board::Ak820Max, &painted), Ok(Packet::PaintMode));
+    assert!(check(Board::Ak108V2, &painted).is_err());
+    // Followed by these: `0B`, a part of colours.
     assert!(check(Board::Ak820Max, &packet("0B")).is_ok());
     let part = packet("F6 00 00 00 00 00 00 00 00 00 B4 4B");
     assert_eq!(check(Board::Ak820Max, &part), Ok(Packet::PaintPart(0)));
@@ -588,23 +593,27 @@ fn the_live_mode_opens_as_each_page_opens_it() {
 }
 
 #[test]
-fn painted_colours_are_sent_as_each_page_sends_them() {
+fn painted_colours_are_sent_as_each_board_s_tool_sends_them() {
     let commands = |board| -> Vec<(u8, u32)> {
         paint::store(board, &[(15, [9, 8, 7])]).unwrap().iter().map(|s| (s.wire[5], s.pause_ms)).collect()
     };
-    let parts = [(0xF6, 3), (0xF7, 3), (0xF8, 3), (0xF9, 3), (0xFA, 3), (0xFB, 3)];
-    let mut once = vec![(0x0B, 10)];
-    once.extend(parts);
-    let mut twice = once.clone();
-    twice.last_mut().unwrap().1 = 100;
-    twice.extend(once.clone());
-    twice.push((0x0A, 10));
-    once.push((0x0A, 10));
-    assert_eq!(commands(Board::Ak820Max), once);
-    assert_eq!(commands(Board::Ak108V2), twice);
+    let pass = [(0x0B, 10), (0xF6, 3), (0xF7, 3), (0xF8, 3), (0xF9, 3), (0xFA, 3), (0xFB, 3)];
+    // The Windows program's "own colours" first.
+    let mut max = vec![(0x07, 50)];
+    max.extend(pass);
+    max.push((0x0A, 10));
+    assert_eq!(commands(Board::Ak820Max), max);
+    // Everything but the last twice, 0.1 s apart.
+    let mut v2 = pass.to_vec();
+    v2[6].1 = 103;
+    v2.extend(pass);
+    v2.push((0x0A, 10));
+    assert_eq!(commands(Board::Ak108V2), v2);
+    let sent = |board: Board, at: usize| paint::store(board, &[]).unwrap().remove(at).wire;
+    assert_eq!(sent(Board::Ak820Max, 0), packet("07 17 04 03 00 07"));
     // The AK108 V2's first table of three; the AK820 MAX has one, number 0.
-    assert_eq!(paint::store(Board::Ak820Max, &[]).unwrap()[0].wire, packet("0B 00"));
-    assert_eq!(paint::store(Board::Ak108V2, &[]).unwrap()[0].wire, packet("0B 01"));
+    assert_eq!(sent(Board::Ak820Max, 1), packet("0B 00"));
+    assert_eq!(sent(Board::Ak108V2, 0), packet("0B 01"));
     assert!(paint::store(Board::Ak820, &[]).is_err());
 }
 
@@ -655,7 +664,9 @@ fn packets_out_of_their_order_are_refused() {
     let order = |r: Result<Packet, Blocked>| assert!(matches!(r, Err(Blocked::Order(..))), "{r:?}");
     for board in FF02 {
         let frame: Vec<_> = live::frame(board, &[]).unwrap().into_iter().map(|s| s.wire).collect();
-        let paint: Vec<_> = paint::store(board, &[]).unwrap().into_iter().map(|s| s.wire).collect();
+        let mut paint: Vec<_> = paint::store(board, &[]).unwrap().into_iter().map(|s| s.wire).collect();
+        // What goes before the colours, on the board that has it.
+        let mode = (board == Board::Ak820Max).then(|| paint.remove(0));
         let save = paint.last().unwrap().clone();
         let key = keys::reset(board, 0x4E).unwrap().remove(0).wire;
         let read = live::read_request(board, 0).unwrap();
@@ -690,6 +701,13 @@ fn packets_out_of_their_order_are_refused() {
         // Stored colours: opened, in order, closed when complete.
         order(talk.pass(&paint[1]));
         order(talk.pass(&save));
+        if let Some(mode) = &mode {
+            order(talk.pass(&paint[0]));
+            talk.pass(mode).unwrap();
+            for w in [mode, &paint[1], &save, &status, &key, &read, &frame[0], &start[0].wire] {
+                order(talk.pass(w));
+            }
+        }
         talk.pass(&paint[0]).unwrap();
         order(talk.pass(&paint[0]));
         order(talk.pass(&paint[2]));
@@ -713,6 +731,9 @@ fn packets_out_of_their_order_are_refused() {
         talk.pass(&save).unwrap();
         order(talk.pass(&save));
         // A sequence given up ends with an effect.
+        if let Some(mode) = &mode {
+            talk.pass(mode).unwrap();
+        }
         talk.pass(&paint[0]).unwrap();
         say(&mut talk, &light::set(board, Light::FACTORY).unwrap()).unwrap();
         order(talk.pass(&paint[1]));

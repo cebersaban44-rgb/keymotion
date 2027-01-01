@@ -314,6 +314,7 @@ impl SimState {
                 put(&mut self.frame, part, wire);
                 self.frames += usize::from(part == 5);
             }
+            Packet::PaintMode => quiet = (10, "the switch to stored colours"),
             Packet::PaintStart(table) => {
                 quiet = (10, "the start of stored colours");
                 self.table = Some(table);

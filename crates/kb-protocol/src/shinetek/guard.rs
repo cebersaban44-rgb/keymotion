@@ -19,7 +19,7 @@ pub const NEVER: [(u8, &str); 17] = [
     (0x00, "writes a macro; also what a packet without a command is"),
     (0x01, "second part of a macro"),
     (0x02, "third part of a macro"),
-    (0x05, "switches the dot-matrix or screen mode"),
+    (0x05, "turns the light off on the AK820 MAX's page; nobody has seen a keyboard take it"),
     (0x08, "factory reset, Bluetooth pairings included"),
     (0x09, "goes before live and stored colours alike in the Windows program; meaning not known"),
     (0x0C, "sleep time"),
@@ -63,6 +63,8 @@ pub enum Packet {
     LiveStart,
     /// Part 0–5 of a live frame.
     LivePart(u8),
+    /// Switches to the colours stored key by key, before they are sent.
+    PaintMode,
     /// Colours to be stored in this table follow.
     PaintStart(u8),
     /// Part 0–5 of them.
@@ -125,6 +127,8 @@ fn ff02(board: Board, wire: &[u8]) -> Result<Packet, Blocked> {
             let knobs = [data[0], data[1], data[2], data[3], data[4]];
             if live::start_data(board) == Some(knobs) {
                 (5, Packet::LiveStart)
+            } else if paint::mode_data(board) == Some(knobs) {
+                (5, Packet::PaintMode)
             } else {
                 (5, Packet::Effect(light::parse(board, knobs).ok_or(values)?))
             }
@@ -191,6 +195,8 @@ enum State {
     Rest,
     /// The live mode was opened `starts` times, and part `next` comes next.
     Live { starts: u8, next: u8, framed: bool },
+    /// The stored colours were switched to and nothing of them sent yet.
+    PaintMode,
     /// Table `table`, `passes` times begun, part `next` comes next (6: all
     /// were sent).
     Painting { table: u8, passes: u8, next: u8 },
@@ -234,6 +240,8 @@ impl Talk {
             Dialect::Ff01 => FF01_REPORT_ID,
         };
         let refuse = |why| Err(Blocked::Order(command, why));
+        // What has to come before a table of colours.
+        let before_paint = if paint::mode_data(self.board).is_some() { State::PaintMode } else { State::Rest };
         self.state = match (packet, self.state) {
             // The way out of everything.
             (Packet::Effect(_), _) => State::Rest,
@@ -253,7 +261,10 @@ impl Talk {
                 }
                 State::Live { starts, next: (part + 1) % PARTS, framed: true }
             }
-            (Packet::PaintStart(table), State::Rest) => State::Painting { table, passes: 1, next: 0 },
+            (Packet::PaintMode, State::Rest) => State::PaintMode,
+            (Packet::PaintStart(table), state) if state == before_paint => {
+                State::Painting { table, passes: 1, next: 0 }
+            }
             (Packet::PaintStart(again), State::Painting { table, passes, next: PARTS })
                 if again == table && passes < repeats =>
             {
@@ -265,8 +276,10 @@ impl Talk {
             (Packet::PaintSave, State::Painting { passes, next: PARTS, .. }) if passes == repeats => State::Rest,
             (Packet::LivePart(_), _) => return refuse("no live mode is open"),
             (_, State::Live { .. }) => return refuse("the live mode is open"),
-            (_, State::Painting { .. }) => return refuse("colours are being stored"),
-            (Packet::PaintPart(_) | Packet::PaintSave, State::Rest) => return refuse("no colours are being stored"),
+            (_, State::PaintMode | State::Painting { .. }) => return refuse("colours are being stored"),
+            (Packet::PaintStart(_) | Packet::PaintPart(_) | Packet::PaintSave, State::Rest) => {
+                return refuse("no colours are being stored");
+            }
         };
         Ok(packet)
     }

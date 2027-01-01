@@ -16,9 +16,20 @@ pub const MAX_STEP: u8 = 5;
 /// send for an effect without a colour choice.
 pub const RAINBOW: u8 = 7;
 /// The speed AJAZZ's pages send for an effect without a speed choice.
-pub const PLAIN_SPEED: u8 = 3;
-/// The speed its Windows program (AK820 MAX only) sends there.
+const PAGE_PLAIN_SPEED: u8 = 3;
+/// The speed its Windows program sends there. It knows the AK820 MAX only.
 const WINDOWS_PLAIN_SPEED: u8 = 4;
+
+/// What is sent as the speed of an effect without a speed choice. On the
+/// AK820 MAX both tools' values pass the guard, and the Windows program's is
+/// written: it is the one a real keyboard was seen to take, at every
+/// brightness and in every colour.
+pub const fn plain_speed(board: Board) -> u8 {
+    match board {
+        Board::Ak820Max => WINDOWS_PLAIN_SPEED,
+        Board::Ak108V2 | Board::Ak820 => PAGE_PLAIN_SPEED,
+    }
+}
 
 /// What the eight colour numbers of an effect are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,7 +185,7 @@ impl Light {
         Ok(Self {
             effect: self.effect,
             brightness: self.brightness,
-            speed: if spec.speed { self.speed } else { PLAIN_SPEED },
+            speed: if spec.speed { self.speed } else { plain_speed(board) },
             reversed: spec.direction && self.reversed,
             color: if spec.colors == Colors::None { RAINBOW } else { self.color },
         })
@@ -220,15 +231,12 @@ pub(super) fn parse(board: Board, data: [u8; 5]) -> Option<Light> {
     let speed_ok = if spec.speed {
         speed < MAX_STEP
     } else {
-        speed == PLAIN_SPEED - 1 || (board == Board::Ak820Max && speed == WINDOWS_PLAIN_SPEED - 1)
+        speed == PAGE_PLAIN_SPEED - 1 || (board == Board::Ak820Max && speed == WINDOWS_PLAIN_SPEED - 1)
     };
     let direction_ok = direction == 0 || (spec.direction && direction == 1);
     let color_ok = color == RAINBOW || (spec.colors != Colors::None && color < RAINBOW);
-    (brightness < MAX_STEP && speed_ok && direction_ok && color_ok).then_some(Light {
-        effect: spec.effect,
-        brightness: brightness + 1,
-        speed: speed + 1,
-        reversed: direction == 1,
-        color,
-    })
+    if brightness >= MAX_STEP || !speed_ok || !direction_ok || !color_ok {
+        return None;
+    }
+    Some(Light { effect: spec.effect, brightness: brightness + 1, speed: speed + 1, reversed: direction == 1, color })
 }

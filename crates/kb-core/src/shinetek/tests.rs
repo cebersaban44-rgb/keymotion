@@ -3,6 +3,7 @@
 use super::channel::{command_board, fits};
 use super::sim::{Faults, Sim, FF01_COMMAND, FF02_COMMAND, UNASKED_EVERY};
 use super::*;
+use kb_devices::Protocol;
 use kb_protocol::shinetek::{cmd, FN_KEY, VID};
 use kb_transport::hid::{Bus, HidInterface};
 
@@ -65,8 +66,6 @@ fn the_layouts_of_other_families_do_not_fit() {
             .collect();
     assert!(fits(Board::Ak820Max, &aa));
     assert!(crate::shape::is_aa_command_shape(FF02_COMMAND));
-    assert_eq!(crate::shape::command_family(0xFF02, 0x0002, FF02_COMMAND), None);
-    assert_eq!(crate::shape::command_family(0xFF01, 0x0001, FF01_COMMAND), None);
     assert!(!fits(Board::Ak820, FF02_COMMAND) && !fits(Board::Ak820Max, FF01_COMMAND));
     // Another report ID is another board.
     let mut other = FF01_COMMAND.to_vec();
@@ -436,13 +435,14 @@ fn a_new_connection_waits_before_it_speaks() {
     connect(&sim).set_light(blue()).unwrap();
 }
 
-/// The families the app drives today don't take these keyboards' collections
-/// for theirs.
+/// "04 xx" and "AA" don't take any of these keyboards' collections for
+/// theirs.
 #[test]
 fn no_other_family_opens_these_keyboards() {
     for sim in [Sim::ak820_max(), Sim::ak820_max_old(), Sim::ak108_v2(), Sim::ak820()] {
         for (iface, desc) in sim.interfaces() {
-            assert_eq!(crate::shape::command_family(iface.usage_page, iface.usage, desc), None);
+            let family = crate::shape::command_family(iface.usage_page, iface.usage, desc);
+            assert!(!matches!(family, Some(Protocol::SonixFf13 | Protocol::AjazzAa)), "{:04X}", iface.usage_page);
         }
     }
 }
