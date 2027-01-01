@@ -41,6 +41,11 @@ backup?: number,
  */
 drawing?: GeometryInfo, 
 /**
+ * With `paint-back`: Esc keeps the guide's colour. Other keys were given
+ * colours meanwhile, and those would go with it.
+ */
+escStays?: boolean, 
+/**
  * What came from the keyboard, as it came (hex): with `wrong-answer`.
  */
 reports?: Array<string>, };

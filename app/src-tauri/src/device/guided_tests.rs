@@ -1002,7 +1002,7 @@ fn no_macro_goes_out_before_the_model_files_have_them() {
         let dir = TempDir::new("guided-no-macros");
         let (mut a, sim) = guided(name, &dir);
         worked(&mut a, &[UnlockStep::Effect, UnlockStep::PerKey, UnlockStep::Live, UnlockStep::Keymap]);
-        assert!(!info(&a).features.contains(&kb_features::Feature::Macros), "{name}");
+        assert!(!info(&a).features.contains(&crate::dto::Feature::Macros), "{name}");
         let sent = sim.state().packets.len();
         show_step(&mut a, Some(UnlockStep::Macros));
         let key = a.trial_key().unwrap();

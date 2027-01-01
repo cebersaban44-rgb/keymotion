@@ -362,6 +362,11 @@ pub struct GuideAnswer {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub drawing: Option<GeometryInfo>,
+    /// With `paint-back`: Esc keeps the guide's colour. Other keys were given
+    /// colours meanwhile, and those would go with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub esc_stays: Option<bool>,
     /// What came from the keyboard, as it came (hex): with `wrong-answer`.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -380,6 +385,7 @@ impl GuideAnswer {
             unread: None,
             light: None,
             backup: None,
+            esc_stays: None,
             drawing: None,
             reports: None,
         }
@@ -484,7 +490,9 @@ pub trait Steps {
     fn compare(&mut self) -> driver::Result<()> {
         no_such()
     }
-    fn paint_back(&mut self) -> driver::Result<()> {
+    /// `false`: Esc keeps its colour, since other keys were painted meanwhile
+    /// and would lose theirs.
+    fn paint_back(&mut self) -> driver::Result<bool> {
         no_such()
     }
     /// `held`: as in [`Self::change_key`].
