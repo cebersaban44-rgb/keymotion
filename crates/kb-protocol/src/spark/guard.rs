@@ -566,8 +566,9 @@ mod tests {
                         (w[3], w[4]) = (third, fourth);
                         if listed_write(&w).is_ok() {
                             passed.insert((group, command, third, fourth));
-                            // Zeros are no macro anybody made.
-                            let has = group == 3 || (group == 5 && third < 2);
+                            // Zeros over a macro's steps take them out; a
+                            // head of zeros is none anybody writes.
+                            let has = group == 3 || (group == 5 && third < 2) || (group, command) == (7, 4);
                             assert_eq!(guard_write(KEYS_AND_STRIP, &w, &[]).is_ok(), has);
                         }
                     }
