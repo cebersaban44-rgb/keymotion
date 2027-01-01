@@ -569,6 +569,23 @@ An `FF02` packet is `AA 55 CC 33`, a command, its data, and zeros up to 64 bytes
 
 The AK108 V2's page sends its light packets twice, and so does Keymotion's code. The AK820 only gets `07 FF FF`, effect−1, brightness−1 and speed−1; its firmware version is read from feature report `07`.
 
+### The AK820's key table
+
+The AK820 has no command for one key. It takes a list of the keys that were changed, twelve at most, and always the whole list: 21 packets of report `07`, without a checksum, a number or an answer.
+
+| Packet | Data | What it is |
+|---|---|---|
+| 1 | `01 23 45 67` | Start |
+| 2–17 | `07 88` and six bytes, eight times a packet | The twelve macro and shortcut slots, 768 bytes. Keymotion leaves them empty. |
+| 18 | `AB CD EF` | End of the slots |
+| 19 | `76 54 32 10` | Start of the keys |
+| 20 | `07 99` and six bytes, eight times | Twelve key codes, then what the twelve become, then zeros |
+| 21 | `FE DC BA` | End |
+
+What is not in the list is forgotten. An empty one is what AJAZZ's page sends to reset all keys, and it is Keymotion's way back. None of it can be read, so the app's own record is the only source: a save, the way back after the guide's key step, and the next connection after a save that was cut off all write the whole list from it (`Keyboard::write_table`). Like the page, Keymotion waits two seconds for each packet, and if one gets stuck it closes the list (packet 21), rests and starts again, four times in all. After the fourth it sends nothing more, and until the list is whole again no light either: the next thing written, or Keymotion by itself, closes the list and sends the saved one. If that gets stuck as well, it waits until the cable was out. The page goes on with packets 18 to 21 there, over slots that may be half written. hidapi gives up after one second and can't be told otherwise, so these packets, and no others, go out through a write of our own (`kb_winsys::slow_write`).
+
+Two things of the page's are left out: the code `66`, which it shows as a second `\` and which USB calls Power, and its media keys, numbers of its own that nobody has seen work.
+
 ### Only what the maker's tool sends
 
 These rules are stricter than for the other families, because a mistake would happen on somebody else's keyboard:
@@ -580,7 +597,7 @@ These rules are stricter than for the other families, because a mistake would ha
 - **A keyboard that doesn't answer gets nothing.** Every write needs an answered status request from the last 0.7 seconds (2 seconds between live frames). The one exception is the light that closes the live mode.
 - **What is opened gets closed.** The live mode can only be opened together with the light to go back to. That light is sent at the end, after any error, and, from a note on disk, by the next connection after a crash or a pulled cable. If somebody picks another light on the keyboard meanwhile, theirs stays. A table of colors that wasn't finished is closed the same way.
 
-Never sent: `05` (light off on one page; no keyboard was seen to take it), `08` (factory reset, Bluetooth pairings included), `0F` (forgets every key assignment), `09`, `0C`, `0D`, `10`, `13`, `14`, the screen commands, the AK820's key tables and its reset `F0 AA`, and anything of the updater's.
+Never sent: `05` (light off on one page; no keyboard was seen to take it), `08` (factory reset, Bluetooth pairings included), `0F` (forgets every key assignment), `09`, `0C`, `0D`, `10`, `13`, `14`, the screen commands, the AK820's macro and shortcut slots with anything in them and its reset `F0 AA`, and anything of the updater's.
 
 ## Credits
 

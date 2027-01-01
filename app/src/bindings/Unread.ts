@@ -5,4 +5,4 @@
  * was set on the keyboard or in the maker's program, Keymotion doesn't know
  * it, and it doesn't come back.
  */
-export type Unread = "light" | "colors" | "keys";
+export type Unread = "light" | "colors" | "all-keys" | "keys";

@@ -17,4 +17,9 @@ brightness: LevelRange,
 /**
  * Effect speed levels.
  */
-speed: LevelRange, macroBudget: MacroBudgetRule, screen: ScreenFrameLimits, keyActions: KeyActionSupport, };
+speed: LevelRange, macroBudget: MacroBudgetRule, screen: ScreenFrameLimits, keyActions: KeyActionSupport, 
+/**
+ * So many keys can do something else at the same time; each save writes
+ * all of them anew. `None`: any number, one by one.
+ */
+changedKeys?: number, };

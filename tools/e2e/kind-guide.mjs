@@ -40,16 +40,16 @@ const BUTTONS = {
     macros: ["macro-put", "macro-back"],
     perKey: ["paint-esc", "paint-back"],
   },
-  old: { light: [], effect: ["light-steady", "light-dimmer", "light-back"], cable: [] },
+  old: { light: [], effect: ["light-steady", "light-dimmer", "light-back"], cable: [], keymap: ["key-change", "key-back"] },
 };
 const WAYS = ["effect", "live", "perKey", "keymap", "macros"];
 /** `TrialInfo.key` of the stand-ins. */
 const KEYS = { max: "ajazz-ak820-max@0.37", v108: "ajazz-ak108-v2@0.29", v2: "ajazz-ak820-v2@1.00", old: "ajazz-ak820@0.08" };
 const MANNER = { max: "colors", v108: "colors", v2: "reads", old: "oneColor" };
-const UNREAD = { max: ["colors", "keys"], v108: ["light", "colors", "keys"], v2: [], old: ["light"] };
+const UNREAD = { max: ["colors", "keys"], v108: ["light", "colors", "keys"], v2: [], old: ["light", "all-keys"] };
 /** What its owner is told before a button of the step is pressed. */
-const LOST = { max: ["perKey", "keymap", "macros"], v108: ["light", "perKey", "keymap", "macros"], v2: [], old: ["light"] };
-const QUESTIONS = { max: ["painted", "keys", "broken"], v108: ["painted", "keys", "broken"], v2: ["painted", "keys", "broken"], old: ["broken"] };
+const LOST = { max: ["perKey", "keymap", "macros"], v108: ["light", "perKey", "keymap", "macros"], v2: [], old: ["light", "keymap"] };
+const QUESTIONS = { max: ["painted", "keys", "broken"], v108: ["painted", "keys", "broken"], v2: ["painted", "keys", "broken"], old: ["keys", "broken"] };
 
 /** What a scenario does with the guide, by what its owner sees. `quiet`:
  *  nobody changes the light with the keyboard's own keys. */
@@ -139,8 +139,9 @@ function standIn(h) {
 }
 
 /** Open the page with the guide left at `at`, everything before it answered;
- *  without `at`, as on the first day. */
-async function load(h, kind, at, query = "") {
+ *  without `at`, as on the first day. `answers`: to the questions, where not
+ *  "no". */
+async function load(h, kind, at, query = "", answers = {}) {
   const steps = Object.keys(BUTTONS[kind]);
   const before = at === "done" ? steps : at ? steps.slice(0, steps.indexOf(at)) : [];
   const book = at && {
@@ -149,7 +150,7 @@ async function load(h, kind, at, query = "") {
       firmware: null,
       steps,
       manner: MANNER[kind],
-      questions: Object.fromEntries(QUESTIONS[kind].map((q) => [q, "no"])),
+      questions: { ...Object.fromEntries(QUESTIONS[kind].map((q) => [q, "no"])), ...answers },
       accepted: true,
       risks: KIND_RISKS,
       unread: UNREAD[kind],
@@ -211,6 +212,15 @@ async function toTheEnd(h, kind, k, g, results = {}, before = async () => {}, lo
         await g.see('[data-kind-hint="key-old"]', "the old key told from the new one");
         await g.key("Pause");
         await g.see('[data-kind-ok="key"]', "Pause seen");
+      }
+      if (step === "keymap" && i === 1) {
+        const worked = () => h.page(`return !document.querySelector('[data-guide-result="worked"]').disabled;`);
+        await g.key("Pause");
+        await g.see('[data-kind-hint="key-still"]', "that it still acts as Pause");
+        h.check(!(await worked()), `${kind}: "Worked" waits until the key is itself again`);
+        await g.key("PageDown");
+        await g.see('[data-kind-ok="key-back"]', "PgDn seen again");
+        h.check(await worked(), `${kind}: then it can be chosen`);
       }
     }
     if (step === "backup") await g.press('[data-value="yes"]');
@@ -427,6 +437,8 @@ export const KIND_GUIDE_CARE = [
       await g.key("Pause");
       await g.see('[data-kind-ok="key"]', "Pause seen");
       await g.button(1);
+      await g.key("PageDown");
+      await g.see('[data-kind-ok="key-back"]', "PgDn seen again");
       await g.answer("worked");
 
       // Finished in another run of the app, and one step back.
@@ -755,6 +767,47 @@ export const KIND_GUIDE_CARE = [
     },
   },
 ];
+
+KIND_GUIDE.push({
+  // The older AK820 keeps its changed keys in one list: what goes is said
+  // before the button, and who has some says yes to it first.
+  name: "kind-guide-all-keys",
+  browser: "?mock=kind&kind=old",
+  short: true,
+  async run(h) {
+    const g = guide(h, "old");
+    const k = standIn(h);
+    await load(h, "old");
+    await g.press("[data-guide-start]");
+    await g.press('[data-kind-question="keys"] [data-value="no"]');
+    await g.gone('[data-kind-hint="keys"]', "nothing said to who changed none");
+    await g.press('[data-kind-question="keys"] [data-value="yes"]');
+    await g.see('[data-kind-hint="keys"]', "that the step deletes them");
+
+    await load(h, "old", "keymap", "&noted", { keys: "yes" });
+    await reopen(h, g);
+    await g.arrives("keymap");
+    await g.see('[data-kind-hint="lost"] [data-kind-keys-go]', "what goes, and the box to accept it");
+    h.check(await h.page(`return document.querySelector('[data-kind-press="0"]').disabled;`), "the button waits for the box");
+    await h.click("[data-kind-keys-go]");
+    await g.button(0);
+    await g.gone('[data-kind-hint="lost"]', "the warning");
+    await g.key("Pause");
+    await g.button(1);
+    await g.see('[data-kind-ok="key"]', "the keys given back");
+
+    // The list gets stuck on its way: what helps, and the other way out.
+    await load(h, "old", "keymap", "&noted");
+    await reopen(h, g);
+    await g.arrives("keymap");
+    await g.gone("[data-kind-keys-go]", "the box, for who changed none");
+    await k.fault("key-change:write-failed");
+    await g.button(0);
+    await g.see('[data-kind-stopped="write-failed"]', "the guide stopped");
+    await g.see("[data-kind-stop-key]", "the cable");
+    await g.see("[data-kind-stop-page]", "AJAZZ's page");
+  },
+});
 
 /** Kinds with a model file, and their simulated keyboards. */
 const SIMS = { max: "shinetek-ak820max", v108: "shinetek-ak108v2", old: "shinetek-ak820", v2: "sparklink-ak820v2" };

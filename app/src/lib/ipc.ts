@@ -2437,7 +2437,7 @@ function mockKindKeyboard(): KeyboardInfo {
     max: { id: "ajazz-ak820-max", name: "AJAZZ AK820 MAX", protocol: "shinetek-ff02", firmware: "0.37", features: ["lighting", "per-key-rgb", "keymap", "macros", "battery"] },
     v108: { id: "ajazz-ak108-v2", name: "AJAZZ AK108 V2", protocol: "shinetek-ff02", firmware: "0.29", features: ["lighting", "per-key-rgb", "keymap", "macros", "battery"] },
     v2: { id: "ajazz-ak820-v2", name: "AJAZZ AK820 V2", protocol: "sparklink", firmware: "1.00", features: ["lighting", "per-key-rgb", "keymap", "macros"] },
-    old: { id: "ajazz-ak820", name: "AJAZZ AK820", protocol: "shinetek-ff01", firmware: "0.08", features: ["lighting"] },
+    old: { id: "ajazz-ak820", name: "AJAZZ AK820", protocol: "shinetek-ff01", firmware: "0.08", features: ["lighting", "keymap"] },
   } as const;
   const query = new URLSearchParams(location.search);
   const kind = query.get("kind") ?? "max";
@@ -2451,7 +2451,7 @@ function mockKindKeyboard(): KeyboardInfo {
     // `&nowriter`: before the family's way of writing is in.
     facts: { ...familyFacts[k.protocol], writable: !new URLSearchParams(location.search).has("nowriter") },
     recordId: k.id,
-    limits: FF13_LIMITS,
+    limits: k === kinds.old ? LIST_LIMITS : FF13_LIMITS,
     batteryOverUsb: false,
     byChoice: false,
     magnetic: k === kinds.v2,
@@ -2689,6 +2689,14 @@ function mockKeyboardsBare(): KeyboardInfo[] {
 
 /** The family's own effects: most keyboards have them all. */
 const MOCK_EFFECTS = (mockCatalog as EffectInfo[]).map((e) => e.id).filter((id) => id < 20);
+
+/** The older AK820's (driver.rs `family::limits`): a key becomes another key,
+ *  twelve of them at most. */
+const LIST_LIMITS: KeyboardInfo["limits"] = {
+  ...FF13_LIMITS,
+  keyActions: { ...FF13_LIMITS.keyActions, disabled: false, holdMacro: false, doubleClick: false, toggleMacro: false, mouseInMacros: false, highFKeys: false, shortcuts: false, mouse: false, fnLayer: false, missingKeys: [0x32], media: [] },
+  changedKeys: 12,
+};
 
 /** The limits of a keyboard of AJAZZ's "AA" family (driver.rs
  *  `family::limits`): 140 frames (its own report says 146; never above the

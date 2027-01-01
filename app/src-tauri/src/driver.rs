@@ -358,6 +358,24 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// What was to be put back got stuck twice: nothing goes to the keyboard
+    /// until its cable was out.
+    pub fn gave_up(&self) -> bool {
+        match self {
+            Self::St(d) => d.gave_up(),
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
+        }
+    }
+
+    /// An earlier connection [gave up](Self::gave_up), and the cable was not
+    /// out since.
+    pub fn give_up(&mut self) {
+        match self {
+            Self::St(d) => d.give_up(),
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => {}
+        }
+    }
+
     /// Store a firmware effect. **Writes the keyboard's memory.**
     /// `swatch`: [`EffectRequest::swatch`].
     pub fn apply_effect(&mut self, settings: &EffectSettings, swatch: Option<u8>) -> Result<()> {
@@ -1281,6 +1299,23 @@ pub mod family {
     /// "04 xx": measured time per 4 KiB screen page (E1/E4, 2026-11-10).
     pub const FF13_PAGE_MS: u32 = 145;
 
+    /// What a key of Shinetek's can become: another key, one of the maker's
+    /// media keys, or a macro of keys that plays once or so many times.
+    const SHINETEK_KEYS: KeyActionSupport = KeyActionSupport {
+        disabled: false,
+        hold_macro: false,
+        hold_macro_broken: false,
+        double_click: false,
+        toggle_macro: false,
+        mouse_in_macros: false,
+        high_f_keys: false,
+        media: Some(&crate::shinetek::MEDIA_KEYS),
+        shortcuts: false,
+        mouse: false,
+        fn_layer: false,
+        missing_keys: &crate::shinetek::NO_TARGETS,
+    };
+
     /// The keyboard's limits as the app's controls use them. Brightness and
     /// speed are on the app's own scale in every family, 5 the keyboard's
     /// highest (a driver maps it); the "AA" family has no 0: its makers'
@@ -1304,6 +1339,10 @@ pub mod family {
                 Protocol::ShinetekFf01 => MacroBudgetRule::Unknown,
             },
             screen: screen_limits(protocol, device),
+            changed_keys: match protocol {
+                Protocol::ShinetekFf01 => Some(kb_protocol::shinetek::table::MOST as u8),
+                Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::ShinetekFf02 | Protocol::SparkLink => None,
+            },
             key_actions: match protocol {
                 Protocol::SonixFf13 => KeyActionSupport {
                     hold_macro: !hold_broken,
@@ -1321,22 +1360,9 @@ pub mod family {
                     media: Some(&kb_protocol::spark::keymap::MEDIA),
                     ..KeyActionSupport::EVERY
                 },
-                // Another key, one of the maker's media keys, or a macro of
-                // keys that plays once or so many times.
-                Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => KeyActionSupport {
-                    disabled: false,
-                    hold_macro: false,
-                    hold_macro_broken: false,
-                    double_click: false,
-                    toggle_macro: false,
-                    mouse_in_macros: false,
-                    high_f_keys: false,
-                    media: Some(&crate::shinetek::MEDIA_KEYS),
-                    shortcuts: false,
-                    mouse: false,
-                    fn_layer: false,
-                    missing_keys: &crate::shinetek::NO_TARGETS,
-                },
+                Protocol::ShinetekFf02 => SHINETEK_KEYS,
+                // Nobody has seen the media keys work on the older board.
+                Protocol::ShinetekFf01 => KeyActionSupport { media: Some(&[]), ..SHINETEK_KEYS },
                 // "Disabled" is only inferred (`02 00 00 00`), "while held"
                 // is not among the AA macro modes, and a double click is
                 // not documented: hidden until the beta shows otherwise.

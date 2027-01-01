@@ -228,6 +228,17 @@ impl HidChannel {
         self.device.write(report).map_err(write_error)
     }
 
+    /// A second way to write to this collection, for a keyboard that may take
+    /// longer over a report than hidapi waits. Nothing is sent.
+    pub fn slow_output(&self) -> Result<SlowOutput> {
+        Ok(SlowOutput {
+            #[cfg(windows)]
+            writer: kb_winsys::slow_write::SlowWriter::open(&self.info.path)?,
+            usage_page: self.info.usage_page,
+            output_limit: self.output_limit,
+        })
+    }
+
     /// Wait up to `timeout_ms` for one input report. A negative timeout
     /// waits without limit (hidapi): pass a bound.
     pub fn read_input(&self, max_len: usize, timeout_ms: i32) -> Result<Vec<u8>> {
@@ -240,6 +251,39 @@ impl HidChannel {
         buf.truncate(n);
         tracing::trace!(len = n, data = %shown(self.info.usage_page, &buf), "INPUT");
         Ok(buf)
+    }
+}
+
+/// [`HidChannel::slow_output`]: a handle of its own, next to hidapi's.
+pub struct SlowOutput {
+    #[cfg(windows)]
+    writer: kb_winsys::slow_write::SlowWriter,
+    usage_page: u16,
+    output_limit: usize,
+}
+
+impl SlowOutput {
+    /// Send an output report and wait up to `wait` for the keyboard to take
+    /// it. One that isn't taken in time ([`TransportError::WriteStalled`]) is
+    /// called off: unlike after [`HidChannel::write_output`], the next one
+    /// can follow on the same handle.
+    pub fn write(&mut self, report: &[u8], wait: std::time::Duration) -> Result<usize> {
+        check_len(report.len(), self.output_limit)?;
+        tracing::trace!(len = report.len(), data = %shown(self.usage_page, report), "OUTPUT");
+        #[cfg(windows)]
+        {
+            self.writer.write(report, wait).map_err(|e| match e.kind() {
+                std::io::ErrorKind::TimedOut => {
+                    TransportError::WriteStalled(wait.as_millis().try_into().unwrap_or(u32::MAX))
+                }
+                _ => e.into(),
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = wait;
+            Err(TransportError::Refused("no slow writes on this system"))
+        }
     }
 }
 

@@ -7,7 +7,6 @@
 
 import { Keyboard, LightbulbOff, Magnet, MonitorOff } from "lucide-react";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
-import { keysOnlyAsAWhole } from "../lib/differences";
 import { modelTitle, useT } from "../lib/i18n";
 import { useUnsupported } from "../lib/report";
 import { InfoBar } from "./controls";
@@ -17,7 +16,7 @@ export function LackNote({ kb, missing }: { kb: KeyboardInfo; missing: "keys" | 
   const Icon = missing === "screen" ? MonitorOff : missing === "lights" ? LightbulbOff : Keyboard;
   return (
     <InfoBar icon={<Icon size={20} strokeWidth={1.6} />} title={t(`lack.${missing}.title`)} data={`lacks-${missing}`}>
-      {t(missing === "keys" && keysOnlyAsAWhole(kb) ? "lack.keys.whole" : `lack.${missing}.body`, { model: modelTitle(t, kb.modelId, kb.modelName) })}
+      {t(`lack.${missing}.body`, { model: modelTitle(t, kb.modelId, kb.modelName) })}
     </InfoBar>
   );
 }
