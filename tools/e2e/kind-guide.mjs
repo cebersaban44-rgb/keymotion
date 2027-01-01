@@ -518,6 +518,31 @@ const cable = (h) => ({
   in: () => h.invoke("sim_radio", { cable: true, bluetooth: null }),
 });
 
+/** Reminders light the keys by themselves once their owner allowed it, and
+ *  each costs one of the day's `most`. */
+async function alertLights(h, g, most) {
+  const now = (want, what) => h.until(`((a) => (a && ${want} ? a : null))(${KEYBOARD}?.alertLights)`, what, 15000);
+  const remind = () => h.invoke("reminders_try", { color: [255, 120, 0], sound: false });
+  await now('a.state === "off"', "alert lights off at first");
+  await remind();
+  await h.click('[data-nav="connection"]');
+  await g.press('[data-alert-lights="off"] [role="switch"]');
+  await g.see("[data-alert-lights-risk]", "the risk before it is turned on");
+  await g.press("[data-alert-lights-ok]");
+  await g.see('[data-alert-lights="on"]', "the switch on");
+  const on = await now('a.state === "on"', "the backend has it");
+  h.check(on.used === 0 && on.limit === most && on.agents === most / 2, `none used yet, ${on.limit} a day (${on.used})`);
+  await remind();
+  await now("a.used === 1", "a reminder lit the keys");
+  await remind();
+  await h.until(`document.querySelector("[data-alert-lights-used]")?.textContent.trim().startsWith("1 /") || null`, "the page counts it");
+  await new Promise((r) => setTimeout(r, 2500));
+  const after = await now("a.used > 0", "the count after the second");
+  h.check(after.used === 1, `the next one within ten seconds costs nothing (${after.used})`);
+  await g.press('[data-alert-lights="on"] [role="switch"]');
+  await now('a.state === "off"', "and off again");
+}
+
 export const KIND_GUIDE_APP = [
   ...Object.entries(SIMS).map(([kind, sim]) => ({
     // All the way through with the app's own backend: the cable out in the
@@ -558,6 +583,7 @@ export const KIND_GUIDE_APP = [
       h.check(same([...now.trial.open].sort(), [...ways].sort()), `what worked is open, and nothing else (${now.trial.open.join(", ")})`);
       await g.press("[data-guide-close]");
       await g.see('[data-guide-closed="done"]', "the note after it");
+      if (ways.includes("live")) await alertLights(h, g, kind === "max" ? 20 : 10);
     },
   })),
   {
