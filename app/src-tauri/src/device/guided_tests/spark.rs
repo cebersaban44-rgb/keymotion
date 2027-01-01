@@ -143,7 +143,6 @@ fn the_guide_goes_through_its_steps_and_the_pages_open() {
     assert_eq!(held(&sim), before);
 
     worked(&mut a, &[UnlockStep::Effect, UnlockStep::Keymap, UnlockStep::PerKey]);
-    let open = |a: &Actor| info(a).trial.unwrap().open;
     look(&mut a);
     worked(&mut a, &[UnlockStep::Macros]);
     // Nothing goes on its own now either, but the question what the keys
