@@ -490,11 +490,14 @@ export function openKindGuide(kb: KeyboardInfo, way?: UnlockStep) {
 export async function closeKindGuide(cut: boolean): Promise<void> {
   const { key, here, stopped } = get();
   const inStep = changed();
+  const at = currentKind(get());
   const undone = !cut || !key || !here || !!stopped || !inStep || (await endKind(key));
   if (!undone && get().stopped) return;
   turn++;
   // After a stop nothing is sent any more: nothing to say about it.
-  const closed = stopped ? null : undone && here && macroUnseen(key) ? "macro" : !cut ? "done" : !here ? "away" : !undone ? "later" : inStep ? "undone" : "cut";
+  // The keyboard's next state may still be on its way with that.
+  const unseen = macroUnseen(key) || (inStep && !!at && asksApart(at.at, at));
+  const closed = stopped ? null : undone && here && unseen ? "macro" : !cut ? "done" : !here ? "away" : !undone ? "later" : inStep ? "undone" : "cut";
   set({ open: false, busy: null, closed });
   focusWhenFree(opener);
   opener = null;
