@@ -582,6 +582,14 @@ impl Trials {
         true
     }
 
+    /// Whether a keyboard of this model has an answer or a save for `step` on
+    /// another firmware than `key`'s.
+    pub fn elsewhere(&self, key: &str, model_id: &str, step: UnlockStep) -> bool {
+        let known =
+            |t: &KeyboardTrial| t.used.contains(&step) || t.unlocked.contains(&step) || t.failed.contains_key(&step);
+        self.keyboards.iter().any(|(k, t)| k != key && is_of(k, model_id) && known(t))
+    }
+
     /// What the keyboard `key` said about its screen (`Tried::screen`) when
     /// the user answered the picture's step.
     pub fn screen_was(&mut self, key: &str, screen: [u8; 2]) {

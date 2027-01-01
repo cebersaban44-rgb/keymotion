@@ -4290,9 +4290,13 @@ impl Actor {
 
     /// The same for what was saved before [`Self::keep_used`] was: the app's
     /// records of this keyboard's keys and macros say when it last wrote
-    /// them. Whether anything changed.
+    /// them. They don't say on which firmware, so they count for the first
+    /// one seen: after an update of the keyboard, its keys are asked about
+    /// like anybody's. Whether anything changed.
     fn bring_used(&mut self) -> bool {
-        let Some(usb) = self.usb.as_ref().filter(|u| !u.model.tested()) else { return false };
+        let Some(usb) = self.usb.as_ref().filter(|u| !u.model.tested() && self.usb_firmware.is_some()) else {
+            return false;
+        };
         let first = self.trials.used_since_ms == 0;
         if first {
             self.trials.used_since_ms = now_ms();
@@ -4309,6 +4313,7 @@ impl Actor {
             steps.push(UnlockStep::Macros);
         }
         let key = crate::trial::key(&usb.model.id, self.usb_firmware);
+        steps.retain(|&s| !self.trials.elsewhere(&key, &usb.model.id, s));
         self.trials.used(&key, &steps) || first
     }
 
@@ -6685,6 +6690,11 @@ mod tests {
                 reply,
             })
             .expect("without the guide, and without the question about its firmware");
+
+            // Not on another firmware: the old record doesn't say it was there.
+            let firmware = a.usb_firmware.replace(0x0199);
+            assert!(!a.bring_used() && a.trials.keyboards.len() == 1);
+            a.usb_firmware = firmware;
 
             // "Skip" in the guide takes nothing away; "Didn't work" does.
             let key = info(&a).trial.unwrap().key;
