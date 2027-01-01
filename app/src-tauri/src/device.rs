@@ -451,6 +451,9 @@ const AA_DEVICE_REFRESH: Duration = Duration::from_secs(5 * 60);
 /// Live frames are re-sent continuously; the keyboard reverts to its saved
 /// effect when the stream stops (verified 2026-11-10).
 const LIVE_EVERY: Duration = Duration::from_millis(50);
+/// The least rest after a live frame, for a keyboard that takes longer than
+/// [`LIVE_EVERY`] to receive one.
+const LIVE_REST: Duration = Duration::from_millis(5);
 /// Warn when this many live frames in a row failed (one second's worth).
 const LIVE_FAILURES_WARN: u32 = 20;
 /// `04 F5` polling rate for the on-screen mirror.
@@ -991,12 +994,32 @@ fn shows_a_layer(l: &Layers, quiet: Quiet, game_tried: bool, agent_in_quiet: boo
     }
 }
 
-/// When a frame set now should go out: at once, unless one went out less
-/// than [`LIVE_EVERY`] ago; then when that one's turn is up. A producer's
-/// new frame and the loop's resend could otherwise both go in the same
-/// timer step, doubling the frames the keyboard gets.
-fn live_due(now: Instant, last_sent: Option<Instant>) -> Instant {
-    last_sent.map_or(now, |t| now.max(t + LIVE_EVERY))
+/// The turn after the one that was `due`, for work every `every` that began
+/// at `start`. Counted from when it was due: Windows wakes a waiting thread
+/// up to 16 ms late, and counted from the start each delay would add up.
+/// Work that woke early keeps its turn; a missed turn is not made up for.
+pub(crate) fn next_turn(due: Instant, start: Instant, every: Duration) -> Instant {
+    if start < due {
+        due
+    } else if start < due + every {
+        due + every
+    } else {
+        start + every
+    }
+}
+
+/// When the turn of a live frame that was `due` and went out from `start` to
+/// `end` is up. Its time on the cable is part of the turn.
+fn live_turn(due: Instant, start: Instant, end: Instant) -> Instant {
+    next_turn(due, start, LIVE_EVERY).max(end + LIVE_REST)
+}
+
+/// When a frame set now should go out: at once, unless the last one's turn
+/// ([`live_turn`]) is not up yet; then when it is. A producer's new frame
+/// and the loop's resend could otherwise both go in the same timer step,
+/// doubling the frames the keyboard gets.
+fn live_due(now: Instant, last_turn: Option<Instant>) -> Instant {
+    last_turn.map_or(now, |t| now.max(t))
 }
 
 /// A key's colour as the window shows it: what the LED looks like, in monitor
@@ -2073,8 +2096,8 @@ struct Actor {
     /// When that was last done, by the clock on the wall ([`SLEPT_MS`]).
     enumerated_ms: u64,
     next_live: Instant,
-    /// When the last live frame went out.
-    last_live: Option<Instant>,
+    /// When the last live frame's turn is up ([`live_turn`]).
+    last_turn: Option<Instant>,
     next_mirror: Instant,
     /// No colour read before this: a live stream just ended and the
     /// keyboard needs quiet to show its own effect again
@@ -2226,7 +2249,7 @@ impl Actor {
             next_enumerate: now,
             enumerated_ms: 0,
             next_live: now,
-            last_live: None,
+            last_turn: None,
             next_mirror: now,
             mirror_rest_until: None,
         }
@@ -2246,9 +2269,10 @@ impl Actor {
             self.run_receiver_due(Instant::now());
             self.follow_alerts(Instant::now());
             if self.streaming() && now >= self.next_live {
+                let start = Instant::now();
                 self.send_live();
-                self.last_live = Some(Instant::now());
-                self.next_live = Instant::now() + LIVE_EVERY;
+                self.next_live = live_turn(self.next_live, start, Instant::now());
+                self.last_turn = Some(self.next_live);
             } else if !self.streaming() {
                 self.end_live();
             }
@@ -2474,7 +2498,7 @@ impl Actor {
                     tracing::debug!("no light layer left; keyboard reverts to its saved effect");
                 }
                 if self.live.is_none() {
-                    self.next_live = live_due(Instant::now(), self.last_live);
+                    self.next_live = live_due(Instant::now(), self.last_turn);
                 }
             }
             Request::SetQuiet(quiet) => {
@@ -6554,11 +6578,30 @@ mod tests {
         let now = Instant::now();
         // Nothing sent lately: at once.
         assert_eq!(live_due(now, None), now);
-        assert_eq!(live_due(now, Some(now - LIVE_EVERY * 2)), now);
+        assert_eq!(live_due(now, Some(now - LIVE_EVERY)), now);
         // The resend went out 10 ms ago: the new frame takes the next turn,
         // not a second slot in the same 50 ms.
         let sent = now - Duration::from_millis(10);
-        assert_eq!(live_due(now, Some(sent)), sent + LIVE_EVERY);
+        assert_eq!(live_due(now, Some(live_turn(sent, sent, sent))), sent + LIVE_EVERY);
+    }
+
+    #[test]
+    fn a_frames_time_on_the_cable_does_not_slow_the_stream() {
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        // 26 ms on the cable: the next one still goes 50 ms after this began.
+        assert_eq!(live_turn(start, start, start + ms(26)), start + LIVE_EVERY);
+        // Slower than a turn: the keyboard gets a short rest.
+        assert_eq!(live_turn(start, start, start + ms(80)), start + ms(80) + LIVE_REST);
+    }
+
+    #[test]
+    fn late_wakes_do_not_add_up_and_missed_turns_are_dropped() {
+        let due = Instant::now();
+        let ms = Duration::from_millis;
+        assert_eq!(next_turn(due, due + ms(15), ms(50)), due + ms(50), "woken late: the beat stays");
+        assert_eq!(next_turn(due + ms(20), due, ms(50)), due + ms(20), "woken early: the turn stays");
+        assert_eq!(next_turn(due, due + ms(500), ms(50)), due + ms(550), "no burst after a pause");
     }
 
     #[test]

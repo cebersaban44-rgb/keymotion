@@ -37,6 +37,9 @@ are only on GitHub. A change that concerns only one of them says so.
   was forgotten when Keymotion closed. It is now shown as soon as Keymotion
   opens, the notification comes once the window isn't in front, and a click on
   it works when Keymotion was closed.
+- **Live lights move more smoothly**, agents' scenes most of all: the time a
+  frame took to send and Windows' late wake-ups came on top of every wait, so
+  about 12 frames a second went out instead of the intended 20.
 
 ## [1.4.2] - 2026-12-31
 
