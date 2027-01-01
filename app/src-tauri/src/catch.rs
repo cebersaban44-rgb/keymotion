@@ -175,7 +175,8 @@ pub fn identity_lines(i: &IdentityInfo) -> String {
 // ---------------------------------------------------------- known keyboards
 
 /// The trial of a keyboard on the cable: where it stands and which ways of
-/// writing are open. `None` for a tried one (nothing to show).
+/// writing are open. `None` for a tried one (nothing to show), unless its
+/// own settings are still its owner's to try.
 pub fn trial_info(
     model: &Model,
     mode: &ModeSpec,
@@ -188,15 +189,18 @@ pub fn trial_info(
     let kept = trials.keyboards.get(&key);
     let tried = trial::Tried { model, mode, firmware, kept, screen };
     let standing = tried.standing();
-    if standing == Standing::Verified {
+    if standing == Standing::Verified && !tried.settings_by_guide() {
         return None;
     }
+    let shown =
+        |step: &kb_features::UnlockStep| standing == Standing::Untested || *step == kb_features::UnlockStep::Settings;
     Some(TrialInfo {
         standing,
         open: tried.open().into_iter().collect(),
         proven: tried.settled().into_iter().collect(),
         failed: kept.map(|k| k.failed.keys().copied().collect()).unwrap_or_default(),
-        trying: if standing == Standing::Untested { trying } else { None },
+        trying: trying.filter(shown),
+        settings: None,
         fingerprint: known_fingerprint(&model.id, firmware, model.protocol_of(mode).as_str()),
         key,
     })

@@ -172,7 +172,9 @@ pub enum ReceiverLink {
 }
 
 /// How long the keyboard waits without a key press before it sleeps (the
-/// settings page, `04 17`).
+/// settings page, `04 17`): one of the four values the page takes. The
+/// minutes are the AK980 PRO's and nearly every other's; what a keyboard's
+/// own are is in [`SettingsOffer`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub enum SleepTime {
@@ -206,6 +208,17 @@ impl KeyboardSettings {
     /// nothing locked. The card starts there when nothing was written yet.
     pub fn driver_default() -> Self {
         Self::from_protocol(&kb_protocol::sonix::settings::KeyboardSettings::driver_default())
+    }
+
+    /// What the keyboard's own maker's program starts with.
+    pub fn default_of(spec: &kb_devices::SettingsSpec) -> Self {
+        let sleep = match spec.sleep_default {
+            0 => SleepTime::Never,
+            1 => SleepTime::OneMinute,
+            3 => SleepTime::ThirtyMinutes,
+            _ => SleepTime::FiveMinutes,
+        };
+        Self { sleep, ..Self::driver_default() }
     }
 
     pub fn to_protocol(self) -> kb_protocol::sonix::settings::KeyboardSettings {
@@ -280,6 +293,19 @@ pub struct KeyboardSettingsState {
 }
 
 impl KeyboardSettingsState {
+    /// The card of the keyboard whose records are under `record_id`.
+    pub fn of_record(record_id: &str, stored: Option<&StoredKeyboardSettings>) -> Self {
+        let default = || {
+            let model = kb_devices::catalogue().ok()?.iter().find(|m| m.id == record_id)?;
+            let spec = model.modes.iter().find_map(|m| m.settings)?;
+            Some(KeyboardSettings::default_of(&spec))
+        };
+        match stored {
+            Some(_) => Self::of(stored),
+            None => Self { settings: default().unwrap_or_else(KeyboardSettings::driver_default), ..Self::of(None) },
+        }
+    }
+
     pub fn of(stored: Option<&StoredKeyboardSettings>) -> Self {
         match stored {
             Some(s) => Self {
@@ -298,6 +324,65 @@ impl KeyboardSettingsState {
             },
         }
     }
+}
+
+/// What the card of the keyboard's own settings offers: what its maker's
+/// program does. Every keyboard with the page has the key response time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SettingsOffer {
+    /// Minutes without a key press before it sleeps, one for each value of
+    /// [`SleepTime`] in its order; the first, 0, is never. Empty: no sleep
+    /// time is offered.
+    pub sleep: Vec<u8>,
+    /// What its maker's program starts with: what the guide leaves on a
+    /// keyboard nobody saved anything on from here.
+    pub usual: OwnSettings,
+}
+
+/// Sleep time and key response time, in the keyboard's own terms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OwnSettings {
+    /// Minutes without a key press before it sleeps; 0: never, or no sleep
+    /// time to speak of.
+    pub sleep: u8,
+    /// 1–5; 1 is the quickest.
+    pub response_level: u8,
+}
+
+impl SettingsOffer {
+    /// Of `mode`, when it has the settings page; off the cable, of the
+    /// model's own cable mode.
+    fn of(model: &Model, mode: &kb_devices::ModeSpec) -> Option<Self> {
+        let cable = mode.kind == ConnectionKind::Usb;
+        let spec = if cable { mode.settings } else { model.modes.iter().find_map(|m| m.settings) }?;
+        let sleep = spec.sleep.map(|[a, b, c]| vec![0, a, b, c]).unwrap_or_default();
+        let usual = OwnSettings {
+            sleep: sleep.get(usize::from(spec.sleep_default)).copied().unwrap_or(0),
+            response_level: KeyboardSettings::default_of(&spec).response_level,
+        };
+        Some(Self { sleep, usual })
+    }
+}
+
+/// Where the guide's try of the keyboard's own settings stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum SettingsTry {
+    /// The guide's value is on the keyboard.
+    Set,
+    /// What was last saved from this computer is back on it.
+    Back,
+    /// Nothing had been saved from this computer: its maker's default is on
+    /// it now.
+    Default,
+    /// The guide's value is still on it: putting back what was there failed,
+    /// and is tried again now and then.
+    Waiting,
 }
 
 /// A keyboard the one on the cable may be, for the user to pick
@@ -433,7 +518,8 @@ pub struct TrialInfo {
     /// Goes with a report about it, so one keyboard's reports come together
     /// (catch.rs `known_fingerprint`).
     pub fingerprint: String,
-    /// Ways of writing open: all of them unless the model is untested.
+    /// Ways of writing open: all of them unless the model is untested; its
+    /// own settings only once its owner tried them.
     pub open: Vec<kb_features::UnlockStep>,
     /// Those open because owners saw them work: nothing to try. Not one the
     /// user said didn't work here: that one is the guide's again.
@@ -442,6 +528,8 @@ pub struct TrialInfo {
     pub failed: Vec<kb_features::UnlockStep>,
     /// The step the guide shows now, open for the session.
     pub trying: Option<kb_features::UnlockStep>,
+    /// The guide has tried its own settings, or is at it.
+    pub settings: Option<SettingsTry>,
 }
 
 /// One feature on a keyboard: usable, or why not.
@@ -1001,6 +1089,10 @@ pub struct KeyboardInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ask: Option<TrialAsk>,
+    /// Its own settings (sleep time, key response), when it has them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub settings: Option<SettingsOffer>,
     /// Every feature of the registry: usable, or why not (catch.rs
     /// `feature_states`; the "reason" code).
     pub feature_states: Vec<FeatureState>,
@@ -1098,6 +1190,7 @@ impl KeyboardInfo {
             geometry: m.geometry.as_deref().map(GeometryInfo::from_model),
             trial: None,
             ask: None,
+            settings: SettingsOffer::of(m, k.mode),
             feature_states: Vec::new(),
         }
     }

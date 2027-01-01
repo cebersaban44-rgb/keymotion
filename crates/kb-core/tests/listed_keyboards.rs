@@ -94,6 +94,10 @@ fn line(m: &'static Model, mode: &'static ModeSpec) -> String {
             (Capability::Screen, Some(s)) => {
                 format!("screen {}x{}x{}", s.width, s.height, s.max_frames.unwrap_or_default())
             }
+            (Capability::Options, _) => match k.mode.settings.expect("what they are").sleep {
+                Some([a, b, c]) => format!("settings {a}/{b}/{c}"),
+                None => "settings".into(),
+            },
             other => panic!("{}: {other:?} is not in the file's words", m.id),
         });
     }
