@@ -241,8 +241,14 @@ impl SimState {
     /// The keyboard says that its light changed because a program opened the
     /// live mode: AJAZZ's page knows that report and passes over it.
     pub fn report_live_mode(&mut self) {
+        self.report_light([if self.board == Board::Ak820Max { 0xAA } else { 0x7F }, 0, 0, 0, 0]);
+    }
+
+    /// The keyboard says that its light changed, in these words: bytes 14 to
+    /// 18 of its status.
+    pub fn report_light(&mut self, bytes: [u8; 5]) {
         let mut report = self.status_report(1);
-        report[14..19].copy_from_slice(&[if self.board == Board::Ak820Max { 0xAA } else { 0x7F }, 0, 0, 0, 0]);
+        report[14..19].copy_from_slice(&bytes);
         self.replies.push_back(report);
     }
 
