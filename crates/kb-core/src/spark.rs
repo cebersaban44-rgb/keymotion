@@ -30,6 +30,7 @@ pub mod drawing;
 pub mod keys;
 pub mod lights;
 pub mod macros;
+pub mod paint;
 pub mod restore;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
@@ -109,6 +110,10 @@ pub enum SparkError {
     KeptKey { cell: u8, why: Kept },
     #[error("the macro is too long: there is room for {free} more steps")]
     MacroRoom { free: u32 },
+    /// Keys are painted that the caller didn't paint. Their colours could not
+    /// be put back for sure.
+    #[error("{} keys were painted in another program", .0.len())]
+    PaintedByOthers(Vec<u8>),
     /// The slot holds another macro than the one that may be replaced.
     #[error("macro slot {0} holds another macro")]
     MacroTaken(u8),
