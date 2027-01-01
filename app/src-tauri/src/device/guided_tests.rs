@@ -970,7 +970,7 @@ fn no_macro_goes_to_a_keyboard_without_them() {
     let dir = TempDir::new("guided-no-macros");
     let (mut a, sim) = guided("shinetek-ak820", &dir);
     worked(&mut a, &[UnlockStep::Effect]);
-    assert!(!info(&a).features.contains(&kb_features::Feature::Macros));
+    assert!(!info(&a).features.contains(&crate::dto::Feature::Macros));
     let sent = sim.state().packets.len();
     show_step(&mut a, Some(UnlockStep::Macros));
     let key = a.trial_key().unwrap();

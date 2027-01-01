@@ -4995,7 +4995,10 @@ impl Actor {
             // The step may begin with that.
             self.may_put_back()?;
         }
-        let open = |step| self.trying.as_ref().is_some_and(|(k, s)| k == key && *s == step) || !self.step_locked(step);
+        // Whatever the page shows: no step for what the model files don't have.
+        let offered = |step| self.usb.as_ref().is_some_and(|u| crate::trial::offered(u.model, u.mode, step));
+        let showing = |step| self.trying.as_ref().is_some_and(|(k, s)| k == key && *s == step);
+        let open = |step| offered(step) && (showing(step) || !self.step_locked(step));
         let asked = *action == GuideAction::Ask || self.guide.asked(key);
         let on_steps = action.on_steps();
         let shows = on_steps.is_empty() || on_steps.into_iter().any(open);
