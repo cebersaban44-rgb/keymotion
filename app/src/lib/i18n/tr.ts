@@ -474,7 +474,7 @@ export const tr: Messages = {
   "act.list.missing": "Bulunamadı, yeniden seçin",
   "act.list.gone": "Kaydedince tuş varsayılan işlevine döner",
   "act.list.replaced": "Kaydedince tuşun yeni işlevi geçerli olur",
-  "act.list.refused": "Bu kısayolu başka bir program kullanıyor. O program kapanana kadar tuş bir şey yapmaz.",
+  "act.list.refused": "Bu kısayolu başka bir program kullanıyor; tuş bir şey yapmaz.",
   "act.list.deaf": "Windows şu an bu tuşların basışlarını Keymotion'a iletmiyor; hızlı işlemler çalışmaz.",
   "act.list.elsewhere": "Bu tuşun ne yapacağı bu bilgisayarda kayıtlı değil",
   "act.list.newer": "Keymotion'ın daha yeni bir sürümünde ayarlandı; olduğu gibi kalır.",
