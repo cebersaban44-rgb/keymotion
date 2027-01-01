@@ -134,14 +134,19 @@ impl Rules {
     /// `runs`: how many it may make before it was quiet once.
     fn judge(&mut self, slot: u8, at: Instant, now: Instant, runs: usize) -> Judged {
         let since = |earlier: Instant| at.saturating_duration_since(earlier);
+        let ended = self.ended;
         let t = self.keys.entry(slot).or_insert_with(|| Track::new(at));
         t.silent_until(at);
-        t.silent_since = t.silent_since.max(at).max(self.ended.unwrap_or(at));
+        t.silent_since = t.silent_since.max(at).max(ended.unwrap_or(at));
         if t.resting {
             return Judged::Not(ActionOutcome::Resting);
         }
         t.presses.retain(|&p| since(p) < BURST_WITHIN);
-        t.presses.push_back(at);
+        // Pressing on while something opens is impatience: no window is
+        // there yet. A stuck key shows itself soon enough after it.
+        if ended.is_none_or(|ended| at >= ended) {
+            t.presses.push_back(at);
+        }
         let late = now.saturating_duration_since(at) > STALE;
         let too_soon = late || t.ended.is_some_and(|ended| at < ended + APART);
         if t.presses.len() > BURST || (!too_soon && t.runs >= runs) {
