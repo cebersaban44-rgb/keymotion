@@ -802,7 +802,7 @@ fn a_reset_empties_the_record_of_the_keys() {
     assert!(sim.state().keys.is_empty());
     // The next save starts from there.
     d.apply_keymap(Layer::Base, &map, &mut held).unwrap();
-    assert_eq!((held == map, sim.state().sent(cmd::KEY)), (true, 2));
+    assert_eq!((held.keys == map, sim.state().sent(cmd::KEY)), (true, 2));
 }
 
 #[test]
