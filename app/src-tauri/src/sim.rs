@@ -32,8 +32,7 @@
 //! * `shinetek-ak820max` (USB 1A2C:A036), `shinetek-ak108v2` (1A2C:A143) and
 //!   `shinetek-ak820` (1A2C:6E81): Shinetek's boards, with the collections of
 //!   their owners' reports (kb_core `shinetek::sim`), tried through the
-//!   guide that has them do one thing at a time. Written to here and on no
-//!   real keyboard yet (device.rs `may_be_written`);
+//!   guide that has them do one thing at a time;
 //! * `sparklink-ak820v2` (1CA6:090E) and `sparklink-ak980max` (1CA6:5405):
 //!   the same for SparkLink's (kb_core `spark::sim`), which tell everything
 //!   about themselves, their drawing too;

@@ -82,7 +82,7 @@ Keymotion 专为黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及其他采�
 2. Keymotion 会识别键盘，并开启已为它准备好的功能。如果你的键盘上还有功能没有得到确认，简短的测试向导会一步一步开启它们。
 3. 如果 Keymotion 暂时无法识别你的键盘，它会在应用内提供**发送键盘信息**，不需要 GitHub 账号。我们会添加支持；如果你勾选**我的键盘获得支持时通知我**，键盘获得支持时我们会通知你。
 
-我们根据厂商自己的软件，以及键盘主人发送的信息来添加键盘。在确认某项功能能在你的键盘上正常工作之前，Keymotion 不会向键盘写入任何内容，所以尝试不会给键盘带来任何风险。详见[你的键盘](https://cebersaban44-rgb.github.io/keymotion/zh-cn/help/keyboards/)页面。
+我们根据厂商自己的软件，以及键盘主人发送的信息来添加键盘。在确认某项功能能在你的键盘上正常工作之前，Keymotion 不会向键盘写入任何内容，所以尝试不会给键盘带来任何风险。例外是项目中没有人拥有的几款黑爵键盘，例如 AK820 MAX：这些键盘由你自己按向导测试，向导会先说明哪些内容可能无法恢复。详见[你的键盘](https://cebersaban44-rgb.github.io/keymotion/zh-cn/help/keyboards/)页面。
 
 <sub>这些键盘的信息来自对它们做过测量的其他开源项目，其中包括 OpenKey、sonix-keyboard-studio、ak820pro-modder 和 OpenRGB。提及产品名称只是为了说明所涉及的硬件；Keymotion 与这些品牌均无关联。</sub>
 
