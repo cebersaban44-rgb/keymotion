@@ -173,6 +173,8 @@ const SHINETEK_FF02: Facts = Facts {
     usb_ids: UsbIds::Only(&[AK820_MAX, AK108_V2]),
     writable: false,
     own_settings: false,
+    // Brightness and speed 1 to 5 in both boards' programs.
+    lowest_level: 1,
     battery_on_cable: true,
     reports_itself: true,
     read_when_opened: false,
@@ -205,6 +207,8 @@ const SPARK_LINK: Facts = Facts {
     name: "sparklink",
     record_suffix: ".spark",
     usb_ids: UsbIds::Vendor(0x1CA6, &[(0x1CA4, 0x0601)]),
+    // 0 to 100 on the keyboard, 0 among them.
+    lowest_level: 0,
     battery_on_cable: false,
     read_when_opened: true,
     keys_read_back: true,
