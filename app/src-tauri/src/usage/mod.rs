@@ -527,7 +527,7 @@ impl Usage {
 #[serde(rename_all = "camelCase")]
 #[ts(export, rename = "ReportDraft")]
 pub struct ReportDraft {
-    /// `problem`, `unsupported`, `firmware`, `crash` or `guide`.
+    /// `problem`, `unsupported`, `firmware`, `crash`, `guide` or `translation`.
     pub kind: String,
     /// The full text the user saw in step 2.
     pub body: String,

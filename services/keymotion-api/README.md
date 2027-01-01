@@ -44,7 +44,9 @@ Every hour (`7 * * * *`) the Worker:
    Problems and crashes share an issue by kind, keyboard and error key.
    Reports about a keyboard ("Send details", the test guide's results) share
    one by the keyboard's fingerprint alone, whatever name the user typed;
-   without a fingerprint each opens its own. At most 50 new issues a day; the
+   without a fingerprint each opens its own. Mistakes in the app's
+   translation (`translation`: what the user wrote and the page, never their
+   keyboard or an e-mail address) share one issue for each language. At most 50 new issues a day; the
    rest wait for the next day. The e-mail address stays in D1; the comment
    only says whether there is one.
 2. Takes our replies from those issues into D1, where the app reads them.

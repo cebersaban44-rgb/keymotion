@@ -74,7 +74,10 @@ const VALUES: ReadonlyMap<string, readonly string[]> = new Map([
   ["run", RUNS],
 ]);
 export const CHANNELS = ["github", "store", "dev"] as const;
-export const REPORT_KINDS = ["problem", "unsupported", "firmware", "crash", "guide"] as const;
+export const REPORT_KINDS = ["problem", "unsupported", "firmware", "crash", "guide", "translation"] as const;
+/** A mistake in the app's translation is about a text alone: whatever says
+ *  more about the sender or their keyboard is refused with it. */
+const NOT_WITH_TRANSLATION = ["model", "firmware", "fingerprint", "errorKey", "email"] as const;
 
 /** `KM-XXXX-XXXX`, Crockford base32 (no I, L, O, U). */
 const DEVICE = /^KM-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
@@ -181,6 +184,10 @@ export function checkReport(raw: unknown): Checked<Report> {
   if (app) return fail(app);
   if (typeof raw.inboxHash !== "string" || !HEX64.test(raw.inboxHash)) return fail("inboxHash");
   if (!REPORT_KINDS.includes(raw.kind as never)) return fail("kind");
+  if (raw.kind === "translation") {
+    const extra = NOT_WITH_TRANSLATION.find((k) => raw[k] !== undefined);
+    if (extra) return fail(`field ${extra}`);
+  }
   for (const k of ["model", "firmware", "fingerprint", "errorKey"] as const) {
     if (raw[k] !== undefined && (typeof raw[k] !== "string" || (raw[k] as string).length > 120)) return fail(k);
   }

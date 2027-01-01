@@ -227,6 +227,41 @@ describe("reports to issues", () => {
     expect(await openIssues(env.DB, gh)).toEqual({ issues: 1, comments: 0, failed: 0 });
   });
 
+  it("puts mistakes in the translation on one issue for each language, and answers and deletes them like any report", async () => {
+    const { env, send, mine } = await setup();
+    const { gh, issues, comments, reply } = fakeGitHub();
+    const wrong = (device: string, locale: string, body: string, key = KEY) => send(device, body, { kind: "translation", locale, notifySupported: false }, key);
+    const first = await wrong("KM-AAAA-0001", "ru", "Page: lighting\n\nIn their words:\n«…» → «…»");
+    const second = await wrong("KM-AAAA-0002", "ru", "Page: screen\n\nIn their words:\n«…»");
+    await wrong("KM-AAAA-0003", "zh-CN", "Page: lighting\n\nIn their words:\n“…”");
+    // A problem from the same language stays on its own.
+    await send("KM-AAAA-0004", "Lights off", { locale: "ru" });
+    expect(await openIssues(env.DB, gh)).toEqual({ issues: 3, comments: 1, failed: 0 });
+    expect(issues.map((i) => i.title)).toEqual(["translation · ru", "translation · zh-CN", "problem · no keyboard"]);
+    expect(issues[0].labels).toEqual(["kind:translation", "lang:ru", "from:github", "v1.4.0"]);
+    expect(comments.map((c) => c.issue)).toEqual([1, 1, 2, 3]);
+    expect(comments[0].body).toContain("«…» → «…»");
+    expect(comments[0].body).toContain("| Kind | translation |");
+    expect(comments[0].body).not.toMatch(/\| (Keyboard|Fingerprint|Error|E-mail|Notify when supported) \|/);
+
+    // `/cevap #id` reaches the one; once one is solved, the next still goes to the same issue.
+    reply([
+      { id: 900, issue: 1, body: `/cevap #${first} Спасибо!`, owner: true, createdAt: "2030-01-01T10:00:00Z" },
+      { id: 901, issue: 1, body: `/cozuldu #${second} 1.4.4 Исправлено`, owner: true, createdAt: "2030-01-01T10:01:00Z" },
+    ]);
+    expect(await takeReplies(env.DB, gh)).toBe(2);
+    expect(await mine("KM-AAAA-0001")).toMatchObject([{ kind: "translation", reply: "Спасибо!", status: "answered" }]);
+    expect(await mine("KM-AAAA-0002")).toMatchObject([{ reply: "Исправлено", solvedIn: "1.4.4", status: "solved" }]);
+    await wrong("KM-AAAA-0005", "ru", "Page: macros\n\nIn their words:\n«…»");
+    expect(await openIssues(env.DB, gh)).toEqual({ issues: 0, comments: 1, failed: 0 });
+    expect(comments.at(-1)?.issue).toBe(1);
+
+    await forgetMe(env, "KM-AAAA-0001");
+    await clearForgotten(env.DB, gh);
+    expect(comments.some((c) => c.body.includes(`### Report #${first}\n`))).toBe(false);
+    expect(comments.some((c) => c.body.includes(`### Report #${second}\n`))).toBe(true);
+  });
+
   it("stops opening issues at the daily limit but still comments, and goes on the next day", async () => {
     const { env, send } = await setup();
     const { gh } = fakeGitHub();
@@ -562,6 +597,7 @@ describe("safety of what goes to GitHub", () => {
     expect(groupKey({ kind: "problem", error_key: "err.save", model: "AK980 PRO" })).toBe("problem:AK980 PRO:err.save");
     expect(groupKey({ kind: "unsupported", fingerprint: "3fa9c1d2e4", model: "AF82" })).toBe("keyboard:3fa9c1d2e4");
     expect(groupKey({ kind: "guide", fingerprint: null, model: "AF82" })).toBeNull();
+    expect(groupKey({ kind: "translation", locale: "ru" })).toBe("translation:ru");
   });
 
   it("calls GitHub with the token and the API version, and reads pages", async () => {

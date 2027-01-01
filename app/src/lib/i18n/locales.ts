@@ -14,6 +14,10 @@ export const LOCALE_NAMES: Record<Locale, string> = {
   "zh-CN": "简体中文",
 };
 
+/** Languages translated with AI help that no native speaker has gone through
+ *  yet: only there Settings asks for mistakes in the translation. */
+export const ASKS_FOR_MISTAKES: readonly Locale[] = ["ru", "zh-CN"];
+
 const TAGS: Record<Locale, string> = { en: "en-US", tr: "tr-TR", ru: "ru-RU", "zh-CN": "zh-CN" };
 
 /** The BCP 47 tag for `Intl` (dates, numbers, plural rules, lists). */
