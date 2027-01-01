@@ -277,6 +277,9 @@ pub struct StDriver {
     yields: bool,
     no_live_before: Option<Instant>,
     no_tidy_before: Option<Instant>,
+    /// The guide's key as it went back, for the owner who doesn't see it: the
+    /// same can be sent once more until the guide ends or keys are saved.
+    went_back: Option<TriedKey>,
     /// What is to be put back was left by an earlier connection: that comes
     /// before anything else.
     from_before: bool,
@@ -305,6 +308,7 @@ impl StDriver {
             yields: false,
             no_live_before: None,
             no_tidy_before: None,
+            went_back: None,
             was_reset: false,
         }
     }
@@ -352,6 +356,7 @@ impl StDriver {
             tracing::info!("the keyboard was reset to its factory state; what was known about it is forgotten");
             self.note_done(|n| *n = Notes::default());
             self.ours = None;
+            self.went_back = None;
             self.was_reset = true;
             return Ok(r?);
         }
@@ -548,6 +553,7 @@ impl StDriver {
         }
         self.close_live()?;
         self.tidy()?;
+        self.went_back = None;
         self.note(|n| n.unsure_keys.extend(changes.iter().map(|c| c.1)))?;
         let mut arrived = Vec::new();
         let mut result = Ok(());
@@ -710,6 +716,7 @@ impl StDriver {
 
 impl Steps for StDriver {
     fn ask(&mut self) -> Result<GuideAnswer> {
+        self.went_back = None;
         let (firmware, battery) = match self.kb.board().dialect() {
             Dialect::Ff02 => {
                 let r = self.kb.status();
@@ -812,7 +819,10 @@ impl Steps for StDriver {
     }
 
     fn back(&mut self) -> Result<GuideLight> {
-        self.noted()?;
+        // Sent also when it should show already: whoever asks again doesn't
+        // see it.
+        let light = self.noted()?;
+        self.set(light)?;
         self.bring_back()?;
         self.light().ok_or(Error::NotNow)
     }
@@ -858,14 +868,16 @@ impl Steps for StDriver {
     fn key_back(&mut self) -> Result<()> {
         // Without a change of the guide's its own code would go over what
         // its owner had set.
-        let tried = self.notes.tried_key.ok_or(Error::NotNow)?;
+        let tried = self.notes.tried_key.or(self.went_back).ok_or(Error::NotNow)?;
         let r = self.kb.assign_key(tried.key, tried.back);
         self.check(r)?;
         self.note_done(|n| n.tried_key = None);
+        self.went_back = Some(tried);
         Ok(())
     }
 
     fn undo(&mut self) -> Result<()> {
+        self.went_back = None;
         self.close_live()?;
         self.tidy()
     }

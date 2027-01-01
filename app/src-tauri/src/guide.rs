@@ -61,7 +61,8 @@ pub enum GuideAction {
     PaintEsc,
     /// Page Down acts as Pause.
     KeyChange,
-    /// Page Down acts as before.
+    /// Page Down acts as before. Can be asked for again while the step is
+    /// open; without a change before it nothing is sent.
     KeyBack,
     /// Everything the keyboard holds, read twice and the same both times.
     /// Questions only.
