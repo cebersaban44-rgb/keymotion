@@ -1,7 +1,7 @@
 # AJAZZ AK820 (USB 1A2C:6E81), the wired one on Shinetek's older board. Its lights have
-# one colour, and all that can be set is an effect: there are no live lights and none key
-# by key, and its keys can only be written all at once, which forgets the ones it isn't
-# told about. Nobody in this project has one: nothing is written to it before its owner
+# one colour: an effect can be set, but there are no live lights and none key by key. At
+# most twelve of its keys can be changed, always written all at once, which forgets the
+# ones it isn't told about, macros too (kb_protocol::shinetek::table). Nobody in this project has one: nothing is written to it before its owner
 # has gone through the guide (`Facts::writable`, `Facts::results_carry`).
 #
 # Facts only. The USB ids, the name and the report layouts come from its
@@ -24,7 +24,7 @@ vid = 0x1A2C
 pid = 0x6E81
 product_is = ["AK820"]
 command_usage_page = 0xFF01
-capabilities = ["lighting"]
+capabilities = ["lighting", "keymap"]
 one_color = true
 verified = false
 

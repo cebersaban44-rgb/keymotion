@@ -35,6 +35,8 @@ import {
   screensOf,
   undoOf,
   unreadOf,
+  allKeysGo,
+  keysChangedBefore,
   waitingText,
   withKindStop,
 } from "../app/src/lib/kindGuideRules.ts";
@@ -52,7 +54,7 @@ const LIT = ["lighting", "per-key-rgb", "keymap"];
 const KINDS = {
   colors: board("shinetek-ff02", [...LIT, "battery"]),
   reads: board("sparklink", [...LIT, "macros"]),
-  oneColor: board("shinetek-ff01", ["lighting"], { oneColor: true }),
+  oneColor: board("shinetek-ff01", ["lighting", "keymap"], { oneColor: true }),
 };
 const NOTHING = { pressed: 0, light: null, noted: null, replugged: false };
 const LIGHT = { effect: { mode: 201, color: "#ff0000", rainbow: false, brightness: 5, speed: 3, direction: 0 }, exact: true, change: "same" };
@@ -67,12 +69,12 @@ test("each kind has its steps, in the order the owner approved", () => {
   const steps = (k) => freshKind(KINDS[k]).steps.join(" ");
   assert.equal(steps("colors"), "ask light effect cable live perKey keymap");
   assert.equal(steps("reads"), "ask backup effect cable keymap macros perKey");
-  assert.equal(steps("oneColor"), "light effect cable");
+  assert.equal(steps("oneColor"), "light effect cable keymap");
   for (const [k, kb] of Object.entries(KINDS)) assert.equal(mannerOf(kb), k);
   // A feature the keyboard doesn't offer isn't tried.
   assert.equal(freshKind(board("shinetek-ff02", ["keymap"])).steps.join(" "), "ask light cable keymap");
   assert.deepEqual(questionsOf(freshKind(KINDS.colors).steps), ["painted", "keys", "broken"]);
-  assert.deepEqual(questionsOf(freshKind(KINDS.oneColor).steps), ["broken"]);
+  assert.deepEqual(questionsOf(freshKind(KINDS.oneColor).steps), ["keys", "broken"]);
 });
 
 test("what can't be read back is said until the keyboard says otherwise", () => {
@@ -85,6 +87,16 @@ test("what can't be read back is said until the keyboard says otherwise", () => 
   const kept = parseKinds({ k: { ...freshKind(KINDS.colors), unread: ["keys", "other", "light"] } }).k;
   assert.deepEqual(kept.unread, ["light", "keys"]);
   assert.equal("unread" in parseKinds({ k: freshKind(KINDS.colors) }).k, false);
+});
+
+test("a keyboard with one list of changed keys says that all of them go", () => {
+  const one = freshKind(KINDS.oneColor);
+  assert.equal(allKeysGo(one), true, "before it has answered, too");
+  assert.equal(allKeysGo({ ...one, unread: ["light", "all-keys"] }), true);
+  for (const k of ["colors", "reads"]) assert.equal(allKeysGo(freshKind(KINDS[k])), false);
+  assert.deepEqual(parseKinds({ k: { ...one, unread: ["all-keys", "light"] } }).k.unread, ["light", "all-keys"]);
+  for (const [answer, asked] of [["yes", true], ["unknown", true], ["no", false], [undefined, false]])
+    assert.equal(keysChangedBefore({ ...one, questions: { keys: answer } }), asked, String(answer));
 });
 
 test("nothing is asked for before the risk is accepted and the questions answered", () => {

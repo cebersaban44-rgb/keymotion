@@ -819,7 +819,7 @@ fn the_guides_steps_go_out_and_come_back() {
         let unread = match board {
             Board::Ak820Max => vec![Unread::Colors, Unread::Keys],
             Board::Ak108V2 => vec![Unread::Light, Unread::Colors, Unread::Keys],
-            Board::Ak820 => vec![Unread::Light],
+            Board::Ak820 => vec![Unread::Light, Unread::AllKeys],
         };
         assert_eq!(asked.unread, Some(unread));
         // One level down, then a steady one as bright as the old light, and
@@ -843,7 +843,7 @@ fn the_guides_steps_go_out_and_come_back() {
         assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
         assert!(!d.light().unwrap().exact);
         if board == Board::Ak820 {
-            for r in [d.show().map(|_| ()), d.paint_esc(), d.change_key(&Held::default())] {
+            for r in [d.show().map(|_| ()), d.paint_esc()] {
                 assert!(r.is_err());
             }
             assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
@@ -1332,4 +1332,118 @@ fn the_app_says_what_it_can_ask() {
     let info = connect(&sim, &dir).device_info().unwrap().unwrap();
     assert_eq!((info.battery, info.charge), (Some(100), None));
     assert!(connect(&Sim::ak820(), &dir).device_info().unwrap().is_none(), "it has nothing to say");
+}
+
+/// The LED map that makes the AK820's keys `pairs` (by their codes) act as
+/// others.
+fn ak820_map(pairs: &[(u8, u8)]) -> LayerMap {
+    let led = |key| Board::Ak820.leds().find(|&(_, k)| k == key).unwrap().0;
+    pairs.iter().map(|&(key, code)| (led(key), KeyAction::key(code))).collect()
+}
+
+/// An AK820 whose Esc its owner gave another job in AJAZZ's program.
+fn ak820_in_use() -> Sim {
+    let sim = Sim::ak820();
+    sim.state().keys.insert(ESC, 0x39);
+    sim
+}
+
+#[test]
+fn the_ak820s_keys_are_saved_together() {
+    let (sim, dir) = (ak820_in_use(), TempDir::new("st-table"));
+    let (mut d, mut held) = (connect(&sim, &dir), Held::default());
+    let two = ak820_map(&[(0x04, 0x05), (PAGE_DOWN, 0x4A)]);
+    d.apply_keymap(Layer::Base, &two, &mut held).unwrap();
+    assert_eq!(sim.state().keys, BTreeMap::from([(0x04, 0x05), (PAGE_DOWN, 0x4A)]), "and nothing of AJAZZ's");
+    assert!(held.keys == two && !left_behind(&dir.0, RECORD));
+    // The same once more: nothing goes, also after the app was started again.
+    let sent = sim.state().packets.len();
+    d.apply_keymap(Layer::Base, &two, &mut held).unwrap();
+    let mut d = connect(&sim, &dir);
+    d.apply_keymap(Layer::Base, &two, &mut held).unwrap();
+    assert_eq!(sim.state().packets.len(), sent);
+    // What it can't do is refused before anything goes: a 13th key, a media
+    // key, a macro, another layer.
+    let many: Vec<_> = table::SOURCES[..13].iter().map(|&key| (key, 0x65)).collect();
+    let e = d.apply_keymap(Layer::Base, &ak820_map(&many), &mut held).unwrap_err().to_string();
+    assert!(e.contains("this keyboard keeps 12 changed keys at most, not 13"), "{e}");
+    let play = KeyAction::Macro { slot: 0, play: MacroPlay::Once };
+    for action in [KeyAction::Consumer(0xE9), play, KeyAction::Disabled, KeyAction::key(0x66)] {
+        assert!(d.apply_keymap(Layer::Base, &LayerMap::from([(15, action)]), &mut held).is_err(), "{action:?}");
+    }
+    assert!(d.apply_keymap(Layer::Fn, &two, &mut held).is_err());
+    assert!(sim.state().packets.len() == sent && held.keys == two && !left_behind(&dir.0, RECORD));
+    // Twelve are fine, and none at all is the factory's own.
+    d.apply_keymap(Layer::Base, &ak820_map(&many[..12]), &mut held).unwrap();
+    assert_eq!(sim.state().keys.len(), 12);
+    d.apply_keymap(Layer::Base, &LayerMap::new(), &mut held).unwrap();
+    assert!(sim.state().keys.is_empty() && held.keys.is_empty());
+}
+
+/// Whatever packet a save stops at, the keys of the last one that went
+/// through are what the next connection writes, whole.
+#[test]
+fn a_save_of_the_ak820s_keys_that_is_cut_off_is_taken_back() {
+    let old = BTreeMap::from([(0x04, 0x05)]);
+    for at in 1..=usize::from(table::PACKETS) {
+        let (sim, dir) = (ak820_in_use(), TempDir::new("st-table-cut"));
+        let (mut d, mut held) = (connect(&sim, &dir), Held::default());
+        d.apply_keymap(Layer::Base, &ak820_map(&[(0x04, 0x05)]), &mut held).unwrap();
+        let kept = held.clone();
+        let next = sim.state().packets.len() + at;
+        sim.state().faults.fail_write = Some(next);
+        let e = d.apply_keymap(Layer::Base, &ak820_map(&[(0x04, 0x06)]), &mut held).unwrap_err();
+        assert!(e.is_transport() && held == kept, "packet {at}");
+        drop(d);
+        sim.state().faults.fail_write = None;
+        assert!(left_behind(&dir.0, RECORD));
+        let mut d = connect(&sim, &dir);
+        assert_eq!(d.left(), [UnlockStep::Keymap]);
+        let sent = sim.state().packets.len();
+        d.run_due().unwrap();
+        assert!(d.next_due().is_none() && !left_behind(&dir.0, RECORD));
+        assert_eq!(sim.state().keys, old, "packet {at}");
+        // Closed first, as the page does after one that got stuck.
+        assert_eq!(sim.state().packets.len() - sent, 1 + usize::from(table::PACKETS));
+    }
+    // One that couldn't even begin leaves nothing behind.
+    let (sim, dir) = (ak820_in_use(), TempDir::new("st-table-silent"));
+    sim.state().faults.silent = true;
+    let mut d = connect(&sim, &dir);
+    assert!(d.apply_keymap(Layer::Base, &ak820_map(&[(0x04, 0x05)]), &mut Held::default()).is_err());
+    assert!(!left_behind(&dir.0, RECORD) && sim.state().packets.is_empty());
+}
+
+#[test]
+fn the_guide_gives_all_of_the_ak820s_keys_back() {
+    let (sim, dir) = (ak820_in_use(), TempDir::new("st-table-guide"));
+    let mut d = connect(&sim, &dir);
+    assert!(matches!(d.key_back(), Err(Error::NotNow)), "nothing was changed");
+    d.change_key(&Held::default()).unwrap();
+    assert_eq!(sim.state().keys, BTreeMap::from([(PAGE_DOWN, PAUSE)]));
+    assert_eq!((d.left(), d.changed()), (vec![UnlockStep::Keymap], vec![UnlockStep::Keymap]));
+    d.key_back().unwrap();
+    assert!(sim.state().keys.is_empty() && !left_behind(&dir.0, RECORD));
+    // Not seen to work: the same once more, until the guide is over.
+    d.key_back().unwrap();
+    d.undo().unwrap();
+    assert!(matches!(d.key_back(), Err(Error::NotNow)));
+    // The app goes down in the middle of the step.
+    d.change_key(&Held::default()).unwrap();
+    std::mem::forget(d);
+    let mut d = connect(&sim, &dir);
+    d.run_due().unwrap();
+    assert!(sim.state().keys.is_empty() && !left_behind(&dir.0, RECORD));
+    // Keys saved here come back with it, also when there is no room for one
+    // more next to them.
+    for count in [3, 12] {
+        let pairs: Vec<_> = table::SOURCES[..count].iter().map(|&key| (key, 0x65)).collect();
+        let mut held = Held::default();
+        d.apply_keymap(Layer::Base, &ak820_map(&pairs), &mut held).unwrap();
+        d.change_key(&held).unwrap();
+        let during = sim.state().keys.clone();
+        assert_eq!((during.len(), during.get(&PAGE_DOWN)), (if count == 3 { 4 } else { 1 }, Some(&PAUSE)));
+        d.key_back().unwrap();
+        assert_eq!(sim.state().keys, pairs.into_iter().collect());
+    }
 }

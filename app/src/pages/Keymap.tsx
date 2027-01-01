@@ -338,6 +338,8 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
         asked={asked?.led ?? hot?.led ?? null}
       />
 
+      {kb.limits.changedKeys !== undefined && <ChangedKeys most={kb.limits.changedKeys} />}
+
       {!closed && (
         <div className="grid grid-cols-1 items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_340px]">
           {stage && asked ? (
@@ -529,6 +531,36 @@ function Plate({
   );
 }
 
+/** A keyboard with one list of changed keys: how many there are, why one more
+ *  can't be, and what a save does to the list. */
+function ChangedKeys({ most }: { most: number }) {
+  const t = useT();
+  const count = useKeymap((s) => Object.keys(s.draft.base).length);
+  const full = useKeymap((s) => s.full);
+  useEffect(() => {
+    useKeymap.setState({ most });
+    return () => useKeymap.setState({ most: undefined, full: false });
+  }, [most]);
+  return (
+    <div className="flex flex-col gap-2.5" data-changed-keys={count}>
+      <p className="flex items-center gap-3 text-[13px] text-ink-2" role="status">
+        <span className="flex gap-[3px]" aria-hidden>
+          {Array.from({ length: most }, (_, i) => (
+            <span key={i} className={`h-1.5 w-3 rounded-sm ${i < count ? "bg-signal" : "bg-line-strong"}`} />
+          ))}
+        </span>
+        {t("km.most.count", { count, most })}
+      </p>
+      {full && (
+        <InfoBar tone="warn" title={t("km.most.full.title", { most })} data="keys-full">
+          {t("km.most.full")}
+        </InfoBar>
+      )}
+      <p className="text-[13px] text-ink-2">{t("km.most.note")}</p>
+    </div>
+  );
+}
+
 /** Assign the selected key, normalising "a key sends itself" to the default. */
 function useAssign(layer: KeymapLayer, keyGeo: KeyGeo | null) {
   const assign = useKeymap((s) => s.assign);
@@ -611,7 +643,7 @@ function Picker({
           disabled={!catalog}
           options={[
             { value: "keys", label: t("km.cat.keys") },
-            { value: "media", label: t("km.cat.media") },
+            ...(support.media?.length === 0 ? [] : [{ value: "media" as const, label: t("km.cat.media") }]),
             { value: "mouse", label: t("km.cat.mouse") },
             ...(macros ? [{ value: "macro" as const, label: t("km.cat.macro") }] : []),
             { value: "actions", label: t("km.cat.actions"), title: t("km.cat.actions.hint") },

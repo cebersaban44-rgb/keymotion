@@ -2344,6 +2344,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
   const recordId = b.recordId;
   // As driver.rs `family::limits` and dto.rs `on_lights`.
   const levels = { ...kb.limits.brightness, max: Math.min(b.topLevel, 5) };
+  const list = b.keysInOneList ? { keyActions: LIST_LIMITS.keyActions, changedKeys: LIST_LIMITS.changedKeys } : {};
   return {
     ...kb,
     key: `${recordId}:Usb`,
@@ -2365,7 +2366,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     // Its light as 1.4.2 left it, until something is saved.
     aaStatus: kb.aaStatus && { ...kb.aaStatus, belowTop: b.topLevel > 5 && mockReadBack.effect === null && mockReadBack.perKey === null },
     screen,
-    limits: { ...kb.limits, brightness: levels, speed: levels, screen: { ...kb.limits.screen, maxFrames: screen ? Math.min(b.maxFrames, kb.limits.screen.maxFrames) : kb.limits.screen.maxFrames, provenFrames: 0 } },
+    limits: { ...kb.limits, ...list, brightness: levels, speed: levels, screen: { ...kb.limits.screen, maxFrames: screen ? Math.min(b.maxFrames, kb.limits.screen.maxFrames) : kb.limits.screen.maxFrames, provenFrames: 0 } },
     features,
     modes: [{ connection: "usb", features, verified: false }],
     // Not in the list: nothing is said about its last key.
@@ -2385,7 +2386,7 @@ function mockKindKeyboard(): KeyboardInfo {
     max: { id: "ajazz-ak820-max", name: "AJAZZ AK820 MAX", protocol: "shinetek-ff02", firmware: "0.37", features: ["lighting", "per-key-rgb", "keymap", "battery"] },
     v108: { id: "ajazz-ak108-v2", name: "AJAZZ AK108 V2", protocol: "shinetek-ff02", firmware: "0.29", features: ["lighting", "per-key-rgb", "keymap", "battery"] },
     v2: { id: "ajazz-ak820-v2", name: "AJAZZ AK820 V2", protocol: "sparklink", firmware: "1.00", features: ["lighting", "per-key-rgb", "keymap", "macros"] },
-    old: { id: "ajazz-ak820", name: "AJAZZ AK820", protocol: "shinetek-ff01", firmware: "0.08", features: ["lighting"] },
+    old: { id: "ajazz-ak820", name: "AJAZZ AK820", protocol: "shinetek-ff01", firmware: "0.08", features: ["lighting", "keymap"] },
   } as const;
   const kind = new URLSearchParams(location.search).get("kind") ?? "max";
   const k = kinds[kind as keyof typeof kinds] ?? kinds.max;
@@ -2397,7 +2398,7 @@ function mockKindKeyboard(): KeyboardInfo {
     // `&nowriter`: before the family's way of writing is in.
     facts: { ...familyFacts[k.protocol], writable: !new URLSearchParams(location.search).has("nowriter") },
     recordId: k.id,
-    limits: FF13_LIMITS,
+    limits: k === kinds.old ? LIST_LIMITS : FF13_LIMITS,
     batteryOverUsb: false,
     byChoice: false,
     magnetic: k === kinds.v2,
@@ -2613,6 +2614,14 @@ function mockKeyboardsBare(): KeyboardInfo[] {
 
 /** The family's own effects: most keyboards have them all. */
 const MOCK_EFFECTS = (mockCatalog as EffectInfo[]).map((e) => e.id).filter((id) => id < 20);
+
+/** The older AK820's (driver.rs `family::limits`): a key becomes another key,
+ *  twelve of them at most. */
+const LIST_LIMITS: KeyboardInfo["limits"] = {
+  ...FF13_LIMITS,
+  keyActions: { ...FF13_LIMITS.keyActions, disabled: false, holdMacro: false, doubleClick: false, toggleMacro: false, mouseInMacros: false, highFKeys: false, media: [] },
+  changedKeys: 12,
+};
 
 /** The limits of a keyboard of AJAZZ's "AA" family (driver.rs
  *  `family::limits`): 140 frames (its own report says 146; never above the

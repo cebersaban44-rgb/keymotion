@@ -56,6 +56,9 @@ test("a keyboard that takes nothing is the user's to cure, not a problem to repo
   assert.equal(errorRule(`the restore stopped while writing the macros (already written: base layer): ${raw}`).key, "err.aa.restoreStopped");
   // So does a screen upload on a "04 xx" keyboard: close SignalRGB, OpenRGB.
   assert.equal(errorRule(`screen upload stopped at page 3 of 16: ${raw}`).key, "err.uploadStopped");
+  // The AK820's list of changed keys is full: its owner can make room.
+  const full = errorRule("invalid value: this keyboard keeps 12 changed keys at most, not 13").key;
+  assert.deepEqual([full, EXPECTED.has(full)], ["err.changedKeys", true]);
   // It answered when it was asked again (device.rs): no cable to pull.
   assert.equal(errorRule("no answer to a write for 1000 ms").key, "err.noAnswer");
 });

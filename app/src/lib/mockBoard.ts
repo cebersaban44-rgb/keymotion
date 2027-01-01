@@ -43,6 +43,8 @@ export interface MockBoard {
   /** The most frames its screen takes; 0 without one. */
   maxFrames: number;
   features: Feature[];
+  /** It keeps its changed keys in one list of twelve. */
+  keysInOneList?: boolean;
   /** Its own settings, as the backend offers them (dto.rs `SettingsOffer`). */
   settings?: SettingsOffer;
   /** How many effects of its own it tells, where they are none of the app's
@@ -261,8 +263,9 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       magnetic: false,
       byChoice: false,
       oneColor: id === "ajazz-ak820",
+      keysInOneList: id === "ajazz-ak820",
       screen: null,
-      features: id === "ajazz-ak820" ? ["lighting"] : ["lighting", "per-key-rgb", "keymap", "battery"],
+      features: id === "ajazz-ak820" ? ["lighting", "keymap"] : ["lighting", "per-key-rgb", "keymap", "battery"],
     },
   ]),
   // SparkLink's (USB vendor 1CA6): magnetic, no screen, and they tell their

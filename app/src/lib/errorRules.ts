@@ -184,6 +184,7 @@ const RULES: Rule[] = [
   // in every family. After the restore and the upload that broke off on it:
   // theirs say more.
   [/the keyboard took no report for \d+ ms/i, "err.stalled"],
+  [/this keyboard keeps \d+ changed keys at most/i, "err.changedKeys"],
   [/live mode is off/i, "err.liveOff"],
   [/fn key cannot be reassigned/i, "err.fn"],
   [/unsupported keyboard firmware/i, "err.firmware"],
@@ -281,6 +282,7 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.badFile",
   "err.noKeyboard",
   "err.stalled",
+  "err.changedKeys",
   // A survey answer that waits for the connection, the service, a new day,
   // or can't be given any more from here.
   "err.survey.offline",

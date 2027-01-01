@@ -300,12 +300,19 @@ export function screenBefore(p: KindProgress): KindScreen {
   return all[Math.max(0, all.indexOf(p.at) - 1)]!;
 }
 
-const UNREAD: readonly Unread[] = ["light", "colors", "keys"];
+const UNREAD: readonly Unread[] = ["light", "colors", "keys", "all-keys"];
 
 /** Whether the keyboard can't be asked for its owner's `what`: a step that
  *  changes it can't bring it back, and says so before its button is pressed.
  *  Taken for so of a keyboard that hasn't answered yet and has no backup. */
 export const unreadOf = (p: KindProgress, what: Unread) => (p.unread ? p.unread.includes(what) : p.manner !== "reads");
+
+/** Its changed keys go only together, and the first change of the guide's takes
+ *  everything else with it. Before it has answered: the board of one colour. */
+export const allKeysGo = (p: KindProgress) => (p.unread ? p.unread.includes("all-keys") : p.manner === "oneColor");
+
+/** Its owner has, or may have, given keys other jobs in another program. */
+export const keysChangedBefore = (p: KindProgress) => p.questions.keys === "yes" || p.questions.keys === "unknown";
 
 /** Painting would replace colours its owner has (or may have) put there. */
 export const paintedBefore = (p: KindProgress) => p.questions.painted === "yes" || p.questions.painted === "unknown";
@@ -442,7 +449,7 @@ function doneText(p: KindProgress): string[] {
   });
   return [
     ...(p.light ? [`Light to go back to: effect ${p.light.mode}, brightness ${p.light.brightness}, ${LIGHT_TEXT[p.light.how]}${p.light.exact ? "" : " (not exact)"}.`] : []),
-    ...(p.unread ? [p.unread.length ? `The keyboard can't be asked for its ${p.unread.join(", ")}.` : "The keyboard tells all that the guide changes."] : []),
+    ...(p.unread ? [p.unread.length ? `The keyboard can't be asked for its ${p.unread.map((u) => (u === "all-keys" ? "changed keys, which go only together" : u)).join(", ")}.` : "The keyboard tells all that the guide changes."] : []),
     `Buttons pressed: ${buttons.join(", ")}.`,
   ];
 }
