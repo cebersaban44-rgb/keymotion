@@ -66,6 +66,7 @@ use crate::backup::ScreenItemBackup;
 use crate::dto::{Feature, ScreenItem, ScreenItemKind, MACRO_NAME_MAX};
 use crate::settings::{self, StoredKeymap, StoredLayer, StoredMacro, StoredMacros};
 use kb_devices::Model;
+use kb_protocol::aa::{self, effect::MORE_EFFECTS};
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
 use kb_protocol::sonix::screen::{Panel, ScreenAnimation};
 use kb_protocol::sonix::{caps, EffectSettings, EFFECTS, MAX_LEVEL, PER_KEY_MAX_IDX};
@@ -173,13 +174,22 @@ impl ProfileLighting {
         }
     }
 
+    /// One of the makers' extra effects ([`MORE_EFFECTS`]), which 1.4.2
+    /// doesn't know.
+    fn is_extra(&self) -> bool {
+        matches!(self, Self::Effect { mode, .. } if MORE_EFFECTS.iter().any(|e| e.id == *mode))
+    }
+
     /// Checked and in one spelling (lower-case colours, plain LED numbers);
-    /// `None` when the keyboard would not take it.
+    /// `None` when no keyboard would take it. Which effects this one has is
+    /// for [`Lacks`].
     pub fn checked(self) -> Option<Self> {
         match self {
             Self::Effect { mode, color, rainbow, brightness, speed, direction } => {
                 let e = Self::Effect { mode, color: hex(&color)?, rainbow, brightness, speed, direction };
-                kb_protocol::sonix::lighting_data(&e.settings()?).ok()?;
+                let s = e.settings()?;
+                aa::effect::info(s.mode)?;
+                aa::effect::AaEffect::from_settings(&s).ok()?;
                 Some(e)
             }
             Self::PerKey { colors, brightness } => {
@@ -276,7 +286,7 @@ fn same_effect(a: &EffectSettings, b: &EffectSettings) -> bool {
     if a.mode != b.mode {
         return false;
     }
-    let Some(fx) = kb_protocol::sonix::effect(a.mode) else { return a == b };
+    let Some(fx) = aa::effect::info(a.mode) else { return a == b };
     let rainbow = fx.has(caps::RAINBOW);
     let color = fx.has(caps::COLOR) && !(rainbow && a.rainbow);
     (!rainbow || a.rainbow == b.rainbow)
@@ -370,6 +380,70 @@ fn is_item_id(id: &str) -> bool {
     id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+// ------------------------------------------------------------ 1.4.2 and files
+
+/// A profile's light in a file: `lighting`, or `moreLighting` for an effect
+/// 1.4.2 doesn't know. That version refuses a whole backup over such an
+/// effect; a field it doesn't know it skips, and the profile comes without
+/// its light.
+mod light_fields {
+    use super::ProfileLighting;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Fields {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lighting: Option<ProfileLighting>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        more_lighting: Option<ProfileLighting>,
+    }
+
+    pub fn serialize<S: Serializer>(light: &Option<ProfileLighting>, s: S) -> Result<S::Ok, S::Error> {
+        let (more_lighting, lighting) = light.clone().map_or((None, None), |l| match l.is_extra() {
+            true => (Some(l), None),
+            false => (None, Some(l)),
+        });
+        Fields { lighting, more_lighting }.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ProfileLighting>, D::Error> {
+        Fields::deserialize(d).map(|f| f.more_lighting.or(f.lighting))
+    }
+}
+
+/// The profiles in a file (`profiles.json`, a backup): `profiles`, and in
+/// `moreProfiles`, each with its place, those 1.4.2 would find empty
+/// ([`light_fields`]): it refuses a whole backup over an empty one too.
+pub mod profile_list {
+    use super::Profile;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Default, Serialize, Deserialize)]
+    #[serde(default, rename_all = "camelCase")]
+    struct Lists {
+        profiles: Vec<Profile>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        more_profiles: Vec<(usize, Profile)>,
+    }
+
+    pub fn serialize<S: Serializer>(all: &[Profile], s: S) -> Result<S::Ok, S::Error> {
+        let empty_before = |p: &Profile| {
+            p.parts() == [super::ProfilePart::Lighting] && p.lighting.as_ref().is_some_and(|l| l.is_extra())
+        };
+        let (more, known): (Vec<_>, Vec<_>) = all.iter().cloned().enumerate().partition(|(_, p)| empty_before(p));
+        Lists { profiles: known.into_iter().map(|(_, p)| p).collect(), more_profiles: more }.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Profile>, D::Error> {
+        let Lists { profiles: mut all, more_profiles } = Lists::deserialize(d)?;
+        for (at, p) in more_profiles {
+            all.insert(at.min(all.len()), p);
+        }
+        Ok(all)
+    }
+}
+
 // ------------------------------------------------------------------ profile
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -384,7 +458,7 @@ pub struct Profile {
     /// Model the key mapping and macros belong to; empty for the built-in
     /// profile, which fits every model.
     pub model_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(flatten, with = "light_fields")]
     pub lighting: Option<ProfileLighting>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keymap: Option<ProfileKeymap>,
@@ -440,7 +514,7 @@ impl Lacks {
         let no = |f: Feature| !features.contains(&f);
         Self {
             effects: no(Feature::Lighting),
-            no_effects: EFFECTS.iter().map(|e| e.id).filter(|id| !effects.contains(id)).collect(),
+            no_effects: EFFECTS.iter().chain(&MORE_EFFECTS).map(|e| e.id).filter(|id| !effects.contains(id)).collect(),
             own_effects: effects.iter().copied().filter(|id| OWN_EFFECTS.contains(id)).collect(),
             per_key: no(Feature::PerKeyRgb),
             keymap: no(Feature::Keymap),
@@ -886,7 +960,7 @@ pub fn info(
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Stored {
-    #[serde(default)]
+    #[serde(flatten, with = "profile_list")]
     profiles: Vec<Profile>,
 }
 
@@ -1242,7 +1316,7 @@ pub struct ProfileFile {
 pub struct ExportedProfile {
     pub name: String,
     pub model_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(flatten, with = "light_fields")]
     pub lighting: Option<ProfileLighting>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keymap: Option<ProfileKeymap>,
@@ -1796,13 +1870,23 @@ mod tests {
             let has: Vec<Feature> = kb_core::mode_capabilities(m, mode).into_iter().map(Feature::from).collect();
             Lacks::of(&has, &crate::dto::EffectInfo::on(mode))
         };
+        // Of the effects every keyboard of the family has; of the makers'
+        // extra ones none of these has more than its own.
+        let own = |id, pid| {
+            let mut l = lacks(id, pid);
+            l.no_effects.retain(|e| *e < 20);
+            l
+        };
         let nothing = Lacks::default();
         let one_color = Lacks { per_key: true, no_effects: vec![6, 8], ..nothing.clone() };
-        assert_eq!(lacks("board-nk87-bl-aa", 0x8016), one_color);
-        let sk98 = lacks("board-ajazz-sk98-aa", 0x800D);
+        assert_eq!(own("board-nk87-bl-aa", 0x8016), one_color);
+        let sk98 = own("board-ajazz-sk98-aa", 0x800D);
         assert_eq!((sk98.per_key, sk98.no_effects.len(), sk98.effects, sk98.macros), (true, 14, false, false));
+        assert_eq!(own("board-ak980-aa-8800", 0x8800), Lacks { macros: true, ..nothing.clone() });
+        assert_eq!(own("board-x87pro-aa", 0x80A1), nothing);
+        assert!(!lacks("board-ajazz-sk98-aa", 0x800D).no_effects.contains(&26));
         // An effect with another family's number, and on a keyboard that has it.
-        let own = |mode| ProfileLighting::Effect {
+        let light = |mode| ProfileLighting::Effect {
             mode,
             color: "#ff0000".into(),
             rainbow: false,
@@ -1810,11 +1894,11 @@ mod tests {
             speed: 3,
             direction: 0,
         };
-        assert!(sk98.light(&own(64)));
+        assert!(sk98.light(&light(64)));
         let spark = Lacks::of(&[Feature::Lighting], &[0, 64, 65]);
-        assert!(!spark.light(&own(65)) && spark.light(&own(66)) && spark.light(&own(11)) && !spark.light(&own(0)));
-        assert_eq!(lacks("board-ak980-aa-8800", 0x8800), Lacks { macros: true, ..nothing.clone() });
-        assert_eq!(lacks("board-x87pro-aa", 0x80A1), nothing);
+        assert!(
+            !spark.light(&light(65)) && spark.light(&light(66)) && spark.light(&light(11)) && !spark.light(&light(0))
+        );
 
         use PartLoaded::{Absent, Same, Written};
         for (id, pid, how, writes) in [
@@ -1865,7 +1949,10 @@ mod tests {
             let spectrum = Profile { lighting: Some(effect(6, "#ffffff", true, 3)), ..profile.clone() };
             let one_it_has = Profile { lighting: Some(effect(13, "#ffffff", true, 3)), ..profile.clone() };
             let has_6 = !bare.lacks.no_effects.contains(&6);
-            for (p, loaded) in [(&spectrum, if has_6 { Written } else { Absent }), (&one_it_has, Written)] {
+            // One of the makers' extra effects, of a keyboard with others.
+            let windmill = Profile { lighting: Some(effect(23, "#ffffff", true, 3)), ..profile.clone() };
+            let not_6 = if has_6 { Written } else { Absent };
+            for (p, loaded) in [(&spectrum, not_6), (&one_it_has, Written), (&windmill, Absent)] {
                 let mut kb = FakeKeyboard::default();
                 assert_eq!(load_part(p, ProfilePart::Lighting, &after, &mut kb), Ok(loaded), "{id}");
                 assert_eq!(kb.writes.len(), usize::from(loaded == Written), "{id}");
@@ -2118,6 +2205,55 @@ mod tests {
             err(r#"{"name":"X","modelId":"ajazz-ak980-pro","keymap":{"base":{"250":"02000400"}}}"#),
             Some(ERR_DAMAGED.into())
         );
+    }
+
+    /// The makers' extra effects are a light like any other, and written so
+    /// that 1.4.2, which doesn't know them, passes over that light and not
+    /// over the whole backup.
+    #[test]
+    fn an_extra_effect_is_kept_like_any_other_light() {
+        let tide = effect(26, "#ff8a3d", false, 4);
+        assert_eq!(tide.clone().checked(), Some(tide.clone()));
+        for no in [20, 21, 22, 34, 128, 254] {
+            assert_eq!(effect(no, "#ff8a3d", false, 4).checked(), None, "{no}");
+        }
+        let record = serde_json::json!({ "appliedEffect": {
+            "mode": 26, "color": "#FF8A3D", "rainbow": false, "brightness": 4, "speed": 3, "direction": 0,
+        } });
+        assert_eq!(ProfileLighting::from_record(record.as_object().unwrap()), Some(tide.clone()));
+
+        let dir = temp_dir("extra-effect");
+        let light = ProfileParts { lighting: true, ..ProfileParts::default() };
+        let now = Current { lighting: Some(tide.clone()), ..current() };
+        let mut store = ProfileStore::open(Some(&dir));
+        let all = store.create("All", all_parts(), &current(), 1.0).unwrap();
+        let only = store.create("Only", light, &now, 2.0).unwrap();
+        store.create("Last", light, &current(), 3.0).unwrap();
+        store.update(&all.id, &now, 4.0).unwrap();
+        assert_eq!(store.get(&all.id).unwrap().lighting, Some(tide.clone()), "updated to it");
+        assert_eq!(ProfileStore::open(Some(&dir)).profiles(), store.profiles(), "in their order");
+
+        // What 1.4.2 finds: no light in the one, and not the one that would
+        // be empty for it.
+        let file: Value = serde_json::from_str(&fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
+        let listed = file["profiles"].as_array().unwrap();
+        assert_eq!(listed.iter().map(|p| p["name"].as_str().unwrap()).collect::<Vec<_>>(), ["All", "Last"]);
+        assert!(listed[0].get("lighting").is_none() && listed[0]["keymap"].is_object());
+        assert_eq!(listed[0]["moreLighting"]["mode"], 26);
+        assert_eq!(listed[1]["lighting"]["kind"], "per-key");
+        let apart = &file["moreProfiles"][0];
+        assert_eq!(apart[0], 1);
+        assert_eq!(apart[1]["name"], "Only");
+
+        // A backup and a file of one profile bring it back.
+        let b = crate::backup::ProfilesBackup { profiles: store.profiles().to_vec() };
+        let back: crate::backup::ProfilesBackup = serde_json::from_value(serde_json::to_value(&b).unwrap()).unwrap();
+        assert_eq!(back, b);
+        let lights: Vec<_> = check_backup(back.profiles).unwrap().into_iter().map(|p| (p.name, p.lighting)).collect();
+        assert_eq!(lights[..2], [("All".into(), Some(tide.clone())), ("Only".into(), Some(tide.clone()))]);
+        let bytes = export(&only, None, "1.4.3", 5.0).unwrap();
+        assert_eq!(check_import(parse(&bytes).unwrap()).unwrap().profile.lighting, Some(tide));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -70,6 +70,11 @@ oneColor: boolean,
  */
 effects: Array<number>, 
 /**
+ * Those of them past the family's own: nobody has seen what they look
+ * like, and they wait for [`kb_features::UnlockStep::MoreEffects`].
+ */
+moreEffects: Array<number>, 
+/**
  * The same with what each of them takes, on a keyboard whose effects are
  * none of the app's list (`KeyboardFacts.ownEffects`): once it is open.
  */

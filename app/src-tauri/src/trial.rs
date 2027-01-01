@@ -79,6 +79,7 @@ fn proven(model: &Model, mode: &ModeSpec, firmware: Option<u16>) -> BTreeMap<Unl
         Way::Clock => UnlockStep::Clock,
         Way::Restore => UnlockStep::Restore,
         Way::Settings => UnlockStep::Settings,
+        Way::MoreEffects => UnlockStep::MoreEffects,
     };
     kb_devices::proofs::proven(model, mode, firmware).into_iter().map(|(way, ring)| (step(way), ring)).collect()
 }
@@ -113,12 +114,12 @@ fn standing(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Option<
         return Standing::Verified;
     }
     // Without keyboard backups there is none to put back, and nothing to
-    // try. The keyboard's own settings wait on their own, whatever the rest
-    // is ([`Tried::settings_wait`]).
+    // try. Some steps wait on their own, whatever the rest is
+    // ([`Tried::waits`]).
     let backups = model.protocol_of(mode).facts().backups;
     let free = free(model, mode, firmware, kept);
     let mut steps = UnlockStep::ALL.iter().filter(|&&s| match s {
-        UnlockStep::Settings => false,
+        s if OWN.contains(&s) => false,
         UnlockStep::Restore => backups && offered(mode, s),
         _ => offered(mode, s),
     });
@@ -136,6 +137,11 @@ fn standing(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Option<
         Standing::NewFirmware
     }
 }
+
+/// The steps a keyboard's owner opens for themself: its own settings stay
+/// written, and most of these keyboards can't say what they hold; nobody has
+/// seen what the makers' extra effects look like.
+pub const OWN: [UnlockStep; 2] = [UnlockStep::Settings, UnlockStep::MoreEffects];
 
 /// A keyboard on the cable, for the questions this module answers.
 #[derive(Clone, Copy)]
@@ -171,20 +177,20 @@ impl Tried<'_> {
             && !self.kept.is_some_and(worked)
     }
 
-    /// Its own settings (sleep, key response) are opened by its owner in the
-    /// guide and by nothing else, however well the rest is known: they stay
-    /// written, and most of these keyboards can't say what they hold. Not
-    /// where they were seen to work on this very model.
-    pub fn settings_by_guide(&self) -> bool {
-        self.mode.kind == ConnectionKind::Usb
-            && offered(self.mode, UnlockStep::Settings)
-            && !verified_steps(self.mode).contains(&UnlockStep::Settings)
-            && !self.free().contains(&UnlockStep::Settings)
+    /// `step` is one its owner opens in the guide ([`OWN`]), however well
+    /// the rest is known. Not where owners saw it work on keyboards near
+    /// enough (proofs.rs).
+    pub fn by_guide(&self, step: UnlockStep) -> bool {
+        OWN.contains(&step)
+            && self.mode.kind == ConnectionKind::Usb
+            && offered(self.mode, step)
+            && !verified_steps(self.mode).contains(&step)
+            && !self.free().contains(&step)
     }
 
-    /// ... and its owner has not said yet that they work.
-    pub fn settings_wait(&self) -> bool {
-        self.settings_by_guide() && !self.kept.is_some_and(|t| t.unlocked.contains(&UnlockStep::Settings))
+    /// ... and its owner has not said yet that it works.
+    pub fn waits(&self, step: UnlockStep) -> bool {
+        self.by_guide(step) && !self.kept.is_some_and(|t| t.unlocked.contains(&step))
     }
 
     fn model_stands(&self) -> Standing {
@@ -207,9 +213,7 @@ impl Tried<'_> {
         if self.screen_waits() {
             open.retain(|&step| step != UnlockStep::Screen && offered(self.mode, step));
         }
-        if self.settings_wait() || !offered(self.mode, UnlockStep::Settings) {
-            open.remove(&UnlockStep::Settings);
-        }
+        open.retain(|step| !OWN.contains(step) || (offered(self.mode, *step) && !self.waits(*step)));
         open
     }
 
@@ -223,16 +227,14 @@ impl Tried<'_> {
     }
 
     /// Those the guide has nothing to ask about: [`Self::free`], and on a
-    /// keyboard where only the screen or its own settings wait, everything
+    /// keyboard where only the screen or a step of [`OWN`] waits, everything
     /// else.
     pub fn settled(&self) -> BTreeSet<UnlockStep> {
         let stands = self.model_stands();
-        let (screen, settings) = (self.screen_waits(), self.settings_by_guide());
-        if (settings && stands == Standing::Verified) || (screen && stands != Standing::Untested) {
+        let own = OWN.iter().any(|&step| self.by_guide(step));
+        if (own && stands == Standing::Verified) || (self.screen_waits() && stands != Standing::Untested) {
             let mut settled = self.open();
-            if settings {
-                settled.remove(&UnlockStep::Settings);
-            }
+            settled.retain(|&step| !self.by_guide(step));
             settled
         } else {
             self.free()
@@ -314,8 +316,8 @@ impl SettingsBefore {
 }
 
 /// [`KeyboardTrial`] in the file. Keymotion 1.4.2 and older read the whole
-/// file as empty when a step they don't know is among the answers, so the
-/// one that came after them is kept apart, where they don't look; and a step
+/// file as empty when a step they don't know is among the answers, so those
+/// that came after them are kept apart, where they don't look; and a step
 /// this version doesn't know is left out, not the file.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -328,17 +330,36 @@ struct KeptTrial {
     #[serde(skip_serializing_if = "Option::is_none")]
     screen: Option<[u8; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    settings: Option<KeptSettings>,
+    settings: Option<KeptStep>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    more_effects: Option<KeptStep>,
 }
 
+/// The answer to a step of [`OWN`].
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct KeptSettings {
+struct KeptStep {
     unlocked: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     failed: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     before: Option<SettingsBefore>,
+}
+
+impl KeptStep {
+    fn take(t: &mut KeyboardTrial, step: UnlockStep, before: Option<SettingsBefore>) -> Option<Self> {
+        let s = Self { unlocked: t.unlocked.remove(&step), failed: t.failed.remove(&step), before };
+        (s.unlocked || s.failed.is_some() || s.before.is_some()).then_some(s)
+    }
+
+    fn give(self, t: &mut KeyboardTrial, step: UnlockStep) {
+        if self.unlocked {
+            t.unlocked.insert(step);
+        }
+        if let Some(how) = self.failed {
+            t.failed.insert(step, how);
+        }
+    }
 }
 
 impl From<KeptTrial> for KeyboardTrial {
@@ -353,12 +374,10 @@ impl From<KeptTrial> for KeyboardTrial {
         };
         if let Some(s) = k.settings {
             t.settings_before = s.before;
-            if s.unlocked {
-                t.unlocked.insert(UnlockStep::Settings);
-            }
-            if let Some(how) = s.failed {
-                t.failed.insert(UnlockStep::Settings, how);
-            }
+            s.give(&mut t, UnlockStep::Settings);
+        }
+        if let Some(s) = k.more_effects {
+            s.give(&mut t, UnlockStep::MoreEffects);
         }
         t
     }
@@ -366,19 +385,17 @@ impl From<KeptTrial> for KeyboardTrial {
 
 impl From<KeyboardTrial> for KeptTrial {
     fn from(mut t: KeyboardTrial) -> Self {
-        let settings = KeptSettings {
-            unlocked: t.unlocked.remove(&UnlockStep::Settings),
-            failed: t.failed.remove(&UnlockStep::Settings),
-            before: t.settings_before,
-        };
-        let any = settings.unlocked || settings.failed.is_some() || settings.before.is_some();
+        let before = t.settings_before;
+        let settings = KeptStep::take(&mut t, UnlockStep::Settings, before);
+        let more_effects = KeptStep::take(&mut t, UnlockStep::MoreEffects, None);
         Self {
             unlocked: t.unlocked.iter().map(|s| s.as_str().to_string()).collect(),
             failed: t.failed.into_iter().map(|(s, how)| (s.as_str().to_string(), how)).collect(),
             changed_ms: t.changed_ms,
             followed: t.followed,
             screen: t.screen,
-            settings: any.then_some(settings),
+            settings,
+            more_effects,
         }
     }
 }
@@ -592,6 +609,7 @@ pub fn offered(mode: &ModeSpec, step: UnlockStep) -> bool {
     match step {
         // Macros are put back where the keyboard has them.
         UnlockStep::Restore => has(&Capability::Keymap),
+        UnlockStep::MoreEffects => has(&Capability::Lighting) && !mode.more_effects.is_empty(),
         _ => REGISTRY.iter().any(|s| s.guide_step == Some(step) && s.needs.as_ref().is_none_or(has)),
     }
 }
@@ -660,7 +678,7 @@ mod tests {
         let open = open_steps(Standing::Untested, m, &m.modes[0], None, Some(&all));
         assert_eq!(open.into_iter().collect::<Vec<_>>(), [UnlockStep::Keymap, UnlockStep::Macros, UnlockStep::Restore]);
         let v2 = &model("ajazz-ak980-v2-pro").modes[0];
-        assert!(UnlockStep::ALL.iter().all(|&step| offered(v2, step) != (step == UnlockStep::Settings)));
+        assert!(UnlockStep::ALL.iter().all(|&step| offered(v2, step) != OWN.contains(&step)));
     }
 
     #[test]
@@ -711,7 +729,7 @@ mod tests {
             let open = open_steps(at, v2, mode, firmware, None);
             UnlockStep::ALL.iter().copied().filter(|s| !open.contains(s)).collect()
         };
-        assert_eq!(shut, [UnlockStep::Keymap, UnlockStep::Macros, UnlockStep::Restore, UnlockStep::Settings]);
+        assert_eq!(shut, [UnlockStep::Keymap, UnlockStep::Macros, UnlockStep::Restore, OWN[0], OWN[1]]);
         // Nobody has answered on a keyboard with magnetic switches.
         let magnetic = models().iter().find(|m| m.listed() && m.magnetic).unwrap();
         assert!(open_steps(Standing::Untested, magnetic, &magnetic.modes[0], None, None).is_empty());
@@ -730,17 +748,20 @@ mod tests {
         // Open to everyone but for this.
         let ak820 = at("ajazz-ak820-pro", 0x8009, 0x0114, None);
         assert_eq!(ak820.standing(), Standing::Verified);
-        assert!(ak820.settings_wait() && !ak820.open().contains(&UnlockStep::Settings));
-        assert_eq!(all.difference(&ak820.settled()).copied().collect::<Vec<_>>(), [UnlockStep::Settings]);
+        assert!(ak820.waits(UnlockStep::Settings) && !ak820.open().contains(&UnlockStep::Settings));
+        assert_eq!(all.difference(&ak820.settled()).copied().collect::<Vec<_>>(), OWN, "it has no extra effects");
         let opened = at("ajazz-ak820-pro", 0x8009, 0x0114, Some(&worked));
-        assert!(!opened.settings_wait() && opened.open().contains(&UnlockStep::Settings));
+        assert!(!opened.waits(UnlockStep::Settings) && opened.open().contains(&UnlockStep::Settings));
         assert!(!opened.settled().contains(&UnlockStep::Settings), "still a step of the guide");
         assert_eq!(opened.standing(), Standing::Verified);
         // The keyboard they were tried on, as before: open on every
         // firmware, and nothing for the guide to ask about on its own.
         for firmware in [0x0106, 0x0107] {
             let own = at("ajazz-ak980-pro", 0x8009, firmware, None);
-            assert!(!own.settings_by_guide() && own.open().contains(&UnlockStep::Settings), "{firmware:04X}");
+            assert!(
+                !own.by_guide(UnlockStep::Settings) && own.open().contains(&UnlockStep::Settings),
+                "{firmware:04X}"
+            );
         }
         // Nobody opens them for a keyboard of the list.
         for m in models().iter().filter(|m| m.id != "ajazz-ak980-pro") {
@@ -751,8 +772,44 @@ mod tests {
         }
     }
 
-    /// Keymotion 1.4.2 reads the file whole or not at all: the step it
-    /// doesn't know is kept where it doesn't look.
+    /// The makers' extra effects open for whoever saw one, and an answer
+    /// about them says nothing about the effects every keyboard has.
+    #[test]
+    fn extra_effects_wait_on_their_own() {
+        const MORE: UnlockStep = UnlockStep::MoreEffects;
+
+        fn at<'a>(id: &str, kept: Option<&'a KeyboardTrial>) -> Tried<'a> {
+            let model = model(id);
+            Tried { model, mode: &model.modes[0], firmware: Some(0x0100), kept, screen: [0, 0] }
+        }
+        let listed = models().iter().filter(|m| !m.modes[0].more_effects.is_empty());
+        let plain = listed.clone().find(|m| !m.magnetic && !m.by_choice).unwrap();
+        let sk98 = "board-ajazz-sk98-aa";
+        for id in [plain.id.as_str(), sk98] {
+            let new = at(id, None);
+            assert!(new.open().contains(&UnlockStep::Effect), "owners of keyboards like it saw the others");
+            assert!(new.waits(MORE) && !new.open().contains(&MORE) && !new.settled().contains(&MORE), "{id}");
+            assert!(!new.to_ask().contains(&MORE), "{id}");
+            let mut trials = Trials::default();
+            trials.answer("k", MORE, StepAnswer::Failed(FailedHow::Nothing), 1);
+            let kept = Some(&trials.keyboards["k"]);
+            assert!(at(id, kept).open().contains(&UnlockStep::Effect), "{id}");
+            assert!(!at(id, kept).open().contains(&MORE), "{id}");
+            trials.answer("k", MORE, StepAnswer::Worked, 2);
+            let kept = Some(&trials.keyboards["k"]);
+            assert!(at(id, kept).open().contains(&MORE) && !at(id, kept).waits(MORE), "{id}");
+        }
+        assert!(listed.clone().count() > 170);
+        // A keyboard whose maker lists none never gets them, whatever a
+        // backup file says.
+        let all = KeyboardTrial { unlocked: [MORE].into(), ..KeyboardTrial::default() };
+        for id in ["ajazz-ak980-v2-pro", "board-nk87-bl-aa", "board-aks075"] {
+            assert!(!at(id, Some(&all)).open().contains(&MORE) && !at(id, None).waits(MORE), "{id}");
+        }
+    }
+
+    /// Keymotion 1.4.2 reads the file whole or not at all: the steps it
+    /// doesn't know are kept where it doesn't look.
     #[test]
     fn an_older_keymotion_reads_the_answers_it_knows() {
         #[derive(Deserialize)]
@@ -764,7 +821,7 @@ mod tests {
         let before =
             SettingsBefore { saved: Some(KeyboardSettings::driver_default()), answered: true, ..Default::default() };
         let t = KeyboardTrial {
-            unlocked: [UnlockStep::Effect, UnlockStep::Settings].into(),
+            unlocked: [UnlockStep::Effect, UnlockStep::Settings, UnlockStep::MoreEffects].into(),
             failed: [(UnlockStep::Macros, "stuck".into())].into(),
             settings_before: Some(before),
             changed_ms: 5,
@@ -775,9 +832,12 @@ mod tests {
         let then: Then = serde_json::from_str(&json).unwrap();
         assert_eq!(then.unlocked.into_iter().collect::<Vec<_>>(), ["effect"]);
         assert_eq!(then.failed.into_keys().collect::<Vec<_>>(), ["macros"]);
-        let failed = KeyboardTrial { failed: [(UnlockStep::Settings, "wrong".into())].into(), ..Default::default() };
-        let json = serde_json::to_string(&failed).unwrap();
-        assert_eq!(serde_json::from_str::<KeyboardTrial>(&json).unwrap(), failed);
+        for step in OWN {
+            let failed = KeyboardTrial { failed: [(step, "wrong".into())].into(), ..Default::default() };
+            let json = serde_json::to_string(&failed).unwrap();
+            assert_eq!(serde_json::from_str::<KeyboardTrial>(&json).unwrap(), failed);
+            assert!(json.contains(r#""failed":{}"#), "{json}");
+        }
         // A step of a Keymotion to come costs nothing else.
         let later = r#"{"unlocked":["effect","somethingNew"],"failed":{"another":"nothing"},"changedMs":1}"#;
         let t: KeyboardTrial = serde_json::from_str(later).unwrap();
@@ -803,7 +863,7 @@ mod tests {
                     let firmware = Some(release);
                     let open = free(m, mode, firmware, None);
                     // Its own settings wait on their own.
-                    let asked = |s: &&UnlockStep| **s != UnlockStep::Settings && offered(mode, **s);
+                    let asked = |s: &&UnlockStep| !OWN.contains(*s) && offered(mode, **s);
                     let missing: Vec<_> = UnlockStep::ALL.iter().filter(asked).filter(|s| !open.contains(s)).collect();
                     let nothing_left = match missing[..] {
                         [] => true,
@@ -865,12 +925,10 @@ mod tests {
                     let model = standing(m, mode, firmware, None);
                     let plain = tried([0, 0]);
                     let mut open = open_steps(model, m, mode, firmware, None);
-                    if plain.settings_wait() || !offered(mode, UnlockStep::Settings) {
-                        open.remove(&UnlockStep::Settings);
-                    }
+                    open.retain(|s| !OWN.contains(s) || (offered(mode, *s) && !plain.waits(*s)));
                     assert_eq!((plain.standing(), plain.open()), (model, open.clone()), "{}", m.id);
                     let own = free(m, mode, firmware, None);
-                    let alone = plain.settings_by_guide() && model == Standing::Verified;
+                    let alone = OWN.iter().any(|&s| plain.by_guide(s)) && model == Standing::Verified;
                     let settled = if alone { open.clone() } else { own.clone() };
                     assert_eq!((plain.free(), plain.settled()), (own, settled), "{}", m.id);
                     assert_eq!(plain.to_ask(), to_ask(m, mode, firmware, None), "{}", m.id);
