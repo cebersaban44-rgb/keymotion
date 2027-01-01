@@ -35,6 +35,7 @@ use crate::settings;
 use kb_core::keymap::LayerMap;
 use kb_core::shinetek::{Board, CodecError, Dialect, Journal, Keyboard, LeftOpen, Light, Link, Shown, StError};
 use kb_devices::Protocol;
+use kb_features::UnlockStep;
 use kb_protocol::shinetek::light::{MAX_STEP, PALETTE, RAINBOW};
 use kb_protocol::shinetek::{keys, paint, FN_KEY};
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
@@ -129,6 +130,15 @@ struct TriedKey {
     key: u8,
     /// What it goes back to: its own code, or what the app had it do.
     back: u8,
+}
+
+/// What the guide has put back, for an owner who doesn't see it: the same can
+/// be sent once more until the guide ends, something is saved or a light is
+/// chosen on the keyboard.
+#[derive(Debug, Clone, Copy, Default)]
+struct Again {
+    light: bool,
+    key: Option<TriedKey>,
 }
 
 /// What is known about one keyboard because it happened here.
@@ -277,9 +287,11 @@ pub struct StDriver {
     yields: bool,
     no_live_before: Option<Instant>,
     no_tidy_before: Option<Instant>,
-    /// The guide's key as it went back, for the owner who doesn't see it: the
-    /// same can be sent once more until the guide ends or keys are saved.
-    went_back: Option<TriedKey>,
+    again: Again,
+    /// What has to go back waits for the actor, and what the keyboard had
+    /// said until then is heard: a light it speaks of now is its owner's
+    /// choice, and no echo of the one that was tried.
+    waits: bool,
     /// What is to be put back was left by an earlier connection: that comes
     /// before anything else.
     from_before: bool,
@@ -308,7 +320,8 @@ impl StDriver {
             yields: false,
             no_live_before: None,
             no_tidy_before: None,
-            went_back: None,
+            again: Again::default(),
+            waits: true,
             was_reset: false,
         }
     }
@@ -361,27 +374,28 @@ impl StDriver {
             tracing::info!("the keyboard was reset to its factory state; what was known about it is forgotten");
             self.note_done(|n| *n = Notes::default());
             self.ours = None;
-            self.went_back = None;
+            self.again = Again::default();
             self.was_reset = true;
             return Ok(r?);
         }
         let shown = self.kb.shown();
         if shown != self.ours {
             let before = std::mem::replace(&mut self.ours, shown);
-            let (trying, painted) = (self.notes.trying_light, self.notes.painted.is_some());
+            let painted = self.notes.painted.is_some();
+            let echo = self.notes.trying_light && !self.waits;
             let set = match before {
                 Some(Shown::Effect(light)) => Some(light.effect),
                 Some(Shown::Painted | Shown::Live | Shown::Unknown(_)) | None => None,
             };
             match shown {
                 // What is only tried now, said back in the keyboard's words.
-                Some(Shown::Effect(light)) if trying && set == Some(light.effect) => {}
+                Some(Shown::Effect(light)) if echo && set == Some(light.effect) => {}
                 Some(Shown::Effect(light)) => self.chosen(Some(NotedLight::new(light, true))),
                 // A light nobody here could set again, its own painted keys
                 // included when they aren't ours. It may be what is tried
                 // now: the one to go back to is never forgotten over that.
-                Some(Shown::Unknown(_)) if !trying => self.chosen(None),
-                Some(Shown::Painted) if !trying && !painted => self.chosen(None),
+                Some(Shown::Unknown(_)) if !echo => self.chosen(None),
+                Some(Shown::Painted) if !echo && !painted => self.chosen(None),
                 Some(Shown::Unknown(_) | Shown::Painted | Shown::Live) | None => {}
             }
         }
@@ -390,6 +404,7 @@ impl StDriver {
 
     /// `light` is the one the keyboard has from now on.
     fn chosen(&mut self, light: Option<NotedLight>) {
+        self.again.light = false;
         self.note_done(|n| {
             n.light = light;
             n.painted = None;
@@ -401,6 +416,7 @@ impl StDriver {
     /// [`Self::check`] after something this side has it show.
     fn check_ours<T>(&mut self, r: std::result::Result<T, StError>) -> Result<T> {
         self.ours = self.kb.shown();
+        self.waits = false;
         self.check(r)
     }
 
@@ -434,18 +450,49 @@ impl StDriver {
         Ok(())
     }
 
-    /// Something has to be put back, and no stream runs that will.
-    fn untidy(&self) -> bool {
-        !self.kb.is_live() && (self.kb.left_open().is_some() || self.notes.has_to_be_put_back())
+    /// What has to be put back, by the steps that changed it, while no stream
+    /// runs that will.
+    pub fn left(&self) -> Vec<UnlockStep> {
+        let mut left = Vec::new();
+        if self.kb.is_live() {
+            return left;
+        }
+        if self.kb.left_open().is_some() || self.notes.trying_light {
+            left.push(UnlockStep::Effect);
+            if self.notes.painted.is_some() || self.notes.painting.is_some() {
+                left.push(UnlockStep::PerKey);
+            }
+        }
+        if self.notes.tried_key.is_some() {
+            left.push(UnlockStep::Keymap);
+        }
+        left
+    }
+
+    /// The live mode is open on the keyboard now.
+    pub fn live_open(&self) -> bool {
+        self.kb.is_live()
+    }
+
+    /// What has to be put back waits: hear what its owner chooses on the
+    /// keyboard meanwhile. Nothing is sent.
+    pub fn hear(&mut self) -> Result<()> {
+        let r = self.kb.hear();
+        self.check(r)?;
+        self.waits = true;
+        Ok(())
     }
 
     /// Close what an earlier connection left open: any effect does.
     fn close_left(&mut self) -> Result<()> {
         let Some(open) = self.kb.left_open() else { return Ok(()) };
-        let light = match open {
+        let light = match (self.ours, open) {
+            // Nothing was set on this connection yet: its owner chose that
+            // one meanwhile, and it stays.
+            (Some(Shown::Effect(light)), _) => light,
             // The light the live mode was opened with is the surer one.
-            LeftOpen::Live(light) => light,
-            LeftOpen::Painting => {
+            (_, LeftOpen::Live(light)) => light,
+            (_, LeftOpen::Painting) => {
                 // Half a table of colours: a save's are painted again, the
                 // guide's are over.
                 self.note(|n| {
@@ -463,6 +510,11 @@ impl StDriver {
     /// Put back what an earlier connection, the guide or a live stream left
     /// behind.
     fn tidy(&mut self) -> Result<()> {
+        if self.tells_its_light() && (self.kb.left_open().is_some() || self.notes.trying_light) {
+            // A light chosen on the keyboard since then is the one that stays.
+            let r = self.kb.status();
+            self.check(r)?;
+        }
         self.close_left()?;
         if self.notes.trying_light {
             self.bring_back()?;
@@ -479,7 +531,7 @@ impl StDriver {
     pub fn next_due(&self) -> Option<Instant> {
         // While the guide shows something the actor asks for none of this
         // (device.rs `driver_due`).
-        self.untidy().then(|| self.no_tidy_before.unwrap_or_else(Instant::now))
+        (!self.left().is_empty()).then(|| self.no_tidy_before.unwrap_or_else(Instant::now))
     }
 
     pub fn run_due(&mut self) -> Result<()> {
@@ -503,6 +555,7 @@ impl StDriver {
         let level = brightness.clamp(1, MAX_LEVEL);
         let colors: Vec<(u8, Rgb)> =
             colors.into_iter().map(|(led, c)| (led, c.map(|v| scale_to_level(v, level)))).collect();
+        self.again = Again::default();
         // All of it is looked at before anything goes out or is forgotten.
         paint::store(self.kb.board(), &colors).map_err(StError::from)?;
         self.close_live()?;
@@ -558,7 +611,7 @@ impl StDriver {
         }
         self.close_live()?;
         self.tidy()?;
-        self.went_back = None;
+        self.again = Again::default();
         self.note(|n| n.unsure_keys.extend(changes.iter().map(|c| c.1)))?;
         let mut arrived = Vec::new();
         let mut result = Ok(());
@@ -591,30 +644,34 @@ impl StDriver {
         }
         // What an earlier connection left behind comes first, when the actor
         // lets it ([`Self::next_due`]).
-        let left = self.from_before && self.untidy();
+        let left = self.from_before && !self.left().is_empty();
         if left || self.yields || self.no_live_before.is_some_and(|t| Instant::now() < t) {
             return Err(Error::Waits(LIVE_RESTS));
         }
         let shown = self.show_frame(&mut frame);
         match &shown {
             Ok(()) => self.no_live_before = None,
-            Err(Error::St(StError::LiveEnded)) => {
-                self.yields = true;
-                // Chosen on the keyboard, and it stays: neither the light
-                // from before nor the keys painted over that come back.
-                let light = match self.kb.shown() {
-                    Some(Shown::Effect(light)) => Some(NotedLight::new(light, true)),
-                    Some(Shown::Painted | Shown::Live | Shown::Unknown(_)) | None => None,
-                };
-                self.chosen(light);
-            }
-            Err(Error::St(StError::Reset)) => self.yields = true,
+            Err(Error::St(StError::LiveEnded | StError::Reset)) => self.yields = true,
             Err(_) => self.no_live_before = Some(Instant::now() + LIVE_REST),
         }
         shown
     }
 
+    /// A frame, of a stream's or the guide's. A light chosen on the keyboard
+    /// meanwhile ends it and stays: neither the light from before nor the keys
+    /// painted over that come back.
     fn show_frame(&mut self, frame: &mut Vec<(u8, Rgb)>) -> Result<()> {
+        let shown = self.send_frame(frame);
+        if matches!(shown, Err(Error::St(StError::LiveEnded))) {
+            self.chosen(match self.kb.shown() {
+                Some(Shown::Effect(light)) => Some(NotedLight::new(light, true)),
+                Some(Shown::Painted | Shown::Live | Shown::Unknown(_)) | None => None,
+            });
+        }
+        shown
+    }
+
+    fn send_frame(&mut self, frame: &mut Vec<(u8, Rgb)>) -> Result<()> {
         let board = self.kb.board();
         if !self.kb.is_live() {
             let back = self.notes.light.ok_or_else(|| Error::Refused(NO_LIGHT_YET.into()))?;
@@ -731,7 +788,7 @@ impl StDriver {
 
 impl Steps for StDriver {
     fn ask(&mut self) -> Result<GuideAnswer> {
-        self.went_back = None;
+        self.again = Again::default();
         let (firmware, battery) = match self.kb.board().dialect() {
             Dialect::Ff02 => {
                 let r = self.kb.status();
@@ -834,11 +891,15 @@ impl Steps for StDriver {
     }
 
     fn back(&mut self) -> Result<GuideLight> {
-        // Sent also when it should show already: whoever asks again doesn't
-        // see it.
+        // Only what the guide changed, or has put back already: a light that
+        // was chosen since is not its own to replace.
+        if !self.notes.trying_light && !self.again.light {
+            return Err(Error::NotNow);
+        }
         let light = self.noted()?;
         self.set(light)?;
         self.bring_back()?;
+        self.again.light = true;
         self.light().ok_or(Error::NotNow)
     }
 
@@ -883,16 +944,16 @@ impl Steps for StDriver {
     fn key_back(&mut self) -> Result<()> {
         // Without a change of the guide's its own code would go over what
         // its owner had set.
-        let tried = self.notes.tried_key.or(self.went_back).ok_or(Error::NotNow)?;
+        let tried = self.notes.tried_key.or(self.again.key).ok_or(Error::NotNow)?;
         let r = self.kb.assign_key(tried.key, tried.back);
         self.check(r)?;
         self.note_done(|n| n.tried_key = None);
-        self.went_back = Some(tried);
+        self.again.key = Some(tried);
         Ok(())
     }
 
     fn undo(&mut self) -> Result<()> {
-        self.went_back = None;
+        self.again = Again::default();
         self.close_live()?;
         self.tidy()
     }

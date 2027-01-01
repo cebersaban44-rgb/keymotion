@@ -1243,6 +1243,9 @@ pub struct KeyboardInfo {
     pub modes: Vec<ModeInfo>,
     pub has_command_channel: bool,
     pub has_display_channel: bool,
+    /// On the cable, and its command channel takes nothing: connected, but
+    /// not answering (device.rs `ChannelFailed`).
+    pub stalled: bool,
     pub ble_name: Option<String>,
     pub ble_address: Option<String>,
     /// Bluetooth only: the paired keyboard says it is connected right now.
@@ -1251,6 +1254,14 @@ pub struct KeyboardInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link: Option<ReceiverLink>,
+    /// What the guide or a live light changed on the keyboard, by its steps,
+    /// and can't go back yet: Keymotion paused it, a second keyboard is on the
+    /// cable, another program talks to this one. It goes back later by
+    /// itself; what is chosen on the keyboard until then is replaced, unless
+    /// the keyboard tells (only the AK820 MAX does, its light).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub put_back_waits: Option<Vec<kb_features::UnlockStep>>,
     /// The last key code (HID usage, as in `KeyActionInfo.key.code`) the
     /// keyboard's own report carries in this connection: 0x65 or 0xFF on the
     /// keyboards seen so far. Windows drops a code past it, so F13–F24
@@ -1368,6 +1379,8 @@ impl KeyboardInfo {
             modes,
             has_command_channel: k.command.is_some(),
             has_display_channel: k.display.is_some(),
+            // Known by the device actor, once it asked.
+            stalled: false,
             ble_name: k.ble.as_ref().map(|b| b.name.clone()),
             ble_address: k.ble.as_ref().map(|b| b.address_text.clone()),
             // Windows' "connected" property, by its events (kb-transport
@@ -1376,6 +1389,7 @@ impl KeyboardInfo {
             ble_connected: k.connection == ConnectionKind::Bluetooth
                 && k.ble.as_ref().map_or(k.standard_collections > 0, |b| b.connected),
             link: None,
+            put_back_waits: None,
             // Read by the device actor, from the report descriptors.
             top_key: None,
             top_media: None,
@@ -1750,6 +1764,9 @@ pub struct TrayTexts {
     pub conn_bluetooth: String,
     /// A paired Bluetooth keyboard Windows does not see connected.
     pub conn_bluetooth_off: String,
+    /// After the cable's name: the keyboard on it takes nothing.
+    #[serde(default = "default_conn_silent")]
+    pub conn_silent: String,
     pub focus: String,
     pub focus_start: String,
     pub focus_pause: String,
@@ -1893,6 +1910,9 @@ fn default_action_game_body() -> String {
     "Your saved text isn't typed while a game or a full-screen program is in front.".into()
 }
 
+fn default_conn_silent() -> String {
+    "no answer".into()
+}
 fn default_battery_low_title() -> String {
     "Keyboard battery low".into()
 }
@@ -1926,6 +1946,7 @@ impl Default for TrayTexts {
             conn_dongle: s("2.4 GHz receiver"),
             conn_bluetooth: s("Bluetooth"),
             conn_bluetooth_off: s("Bluetooth: not connected"),
+            conn_silent: default_conn_silent(),
             focus: s("Focus timer"),
             focus_start: s("Start"),
             focus_pause: s("Pause"),
