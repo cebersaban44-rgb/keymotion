@@ -2655,7 +2655,7 @@ export const ru: Partial<Messages> = {
   "feature.lighting.effect": "Эффекты подсветки",
   "feature.lighting.per-key": "Цвет каждой клавиши",
   "feature.lighting.preview": "Предпросмотр подсветки в реальном времени",
-  "feature.mirror": "Цвета клавиш на странице «Главная»",
+  "feature.mirror": "Цвета клавиш в разделе «Главная»",
   "feature.calibration": "Калибровка цвета",
   "feature.keymap": "Назначение клавиш",
   "feature.actions": "Быстрые действия",

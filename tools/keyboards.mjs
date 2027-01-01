@@ -72,7 +72,7 @@ function brandList(lang, b) {
     en: `${name} keyboards in this family: ${items}.`,
     tr: `Bu ailedeki ${name} klavyeler: ${items}.`,
     ru: `Клавиатуры ${name} из этого семейства: ${items}.`,
-    zh: `这个家族中的${name}键盘：${items}。`,
+    zh: `这个家族中的${/^[A-Za-z]/.test(name) ? ` ${name} ` : name}键盘：${items}。`,
   }[lang];
 }
 
