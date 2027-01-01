@@ -1636,9 +1636,9 @@ struct ChannelFailed {
     /// Background work opens it again only after this.
     until: Instant,
     /// How often in a row the keyboard took nothing
-    /// (`kb_transport::TransportError::WriteStalled`): it is there and
-    /// doesn't answer, and the pages say so. 0 when the channel failed in
-    /// another way.
+    /// (`kb_transport::TransportError::WriteStalled`), not counting the
+    /// user's own tries in between: it is there and doesn't answer, and the
+    /// pages say so. 0 when the channel failed in another way.
     stalls: usize,
 }
 
@@ -3091,7 +3091,13 @@ impl Actor {
     /// nothing. `waits`: background work leaves it alone for a while
     /// whatever failed (a family whose keyboards are read when opened).
     fn note_channel_failed(&mut self, path: String, waits: bool, stalled: bool) {
-        let before = self.channel_failed.take().filter(|f| f.path == path).map_or(0, |f| f.stalls);
+        let known = self.channel_failed.take().filter(|f| f.path == path);
+        if stalled && known.as_ref().is_some_and(|f| f.stalls > 0 && Instant::now() < f.until) {
+            // A try of the user's in between: the app's own go on as they were.
+            self.channel_failed = known;
+            return;
+        }
+        let before = known.map_or(0, |f| f.stalls);
         if !stalled {
             let until = Instant::now() + AA_REOPEN_BACKOFF;
             self.channel_failed = waits.then_some(ChannelFailed { path, until, stalls: 0 });
@@ -7299,6 +7305,11 @@ mod tests {
                     a.enumerate();
                 }
                 assert_eq!(opens(&a), tried, "{wait}");
+                // The user's own try goes at once and changes none of that.
+                assert!(save(&mut a).unwrap_err().contains("took no report"));
+                tried += 1;
+                assert_eq!(opens(&a), tried, "{wait}: the save");
+                assert!(left(&a) <= now && a.channel_failed.as_ref().unwrap().stalls <= 4);
                 wait_over(&mut a);
                 a.enumerate();
                 tried += 1;
