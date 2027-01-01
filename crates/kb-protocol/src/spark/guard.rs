@@ -245,7 +245,8 @@ pub enum Told {
 /// The effect must be one it has, with values that can be chosen; the
 /// colours without their fourth byte, as AJAZZ's page writes them; the code
 /// one the app can place; the macro one the app can make, of keys of the
-/// keyboard alone. Or it is among what the keyboard `told`.
+/// keyboard alone, or none at all (AJAZZ's head for that, and zeros over the
+/// steps). Or it is among what the keyboard `told`.
 pub fn guard_write(known: Known, wire: &[u8], told: &[Told]) -> Result<Write, Blocked> {
     let write = listed_write(wire)?;
     if known.protocol().is_none() {
@@ -277,7 +278,8 @@ pub fn guard_write(known: Known, wire: &[u8], told: &[Told]) -> Result<Write, Bl
             if *slot >= known.macro_slots() || head.steps > known.macro_steps() {
                 return Err(Blocked::NotNamed("macro"));
             }
-            if !head.can_be_chosen() && !told.contains(&Told::Macro(*head)) {
+            let fits = head.can_be_chosen() || *head == MacroHead::EMPTY;
+            if !fits && !told.contains(&Told::Macro(*head)) {
                 return Err(Blocked::NotListed { group: wire[1], command: wire[2] });
             }
         }
@@ -286,7 +288,8 @@ pub fn guard_write(known: Known, wire: &[u8], told: &[Told]) -> Result<Write, Bl
                 return Err(Blocked::NotNamed("macro"));
             }
             let back = told.contains(&Told::Steps { part: *part, steps: macros::whole_part(steps) });
-            if !back && !steps.iter().all(|s| Code(s.code).is_key()) {
+            let nothing = steps.iter().all(|s| *s == MacroStep::default());
+            if !back && !nothing && !steps.iter().all(|s| Code(s.code).is_key()) {
                 return Err(Blocked::NotListed { group: wire[1], command: wire[2] });
             }
         }
@@ -671,6 +674,10 @@ mod tests {
         assert_eq!(guard_write(known, &head(3, good), &[]), Err(Blocked::NotNamed("macro")));
         assert_eq!(guard_write(known, &head(2, MacroHead { steps: 21, ..good }), &[]), Err(Blocked::NotNamed("macro")));
         assert!(guard_write(of([1, 3, 0, 0]), &head(0, good), &[]).is_err(), "it has not said how many it has");
+        // None at all: AJAZZ's head for it, and zeros over the steps.
+        assert!(guard_write(known, &head(2, MacroHead::EMPTY), &[]).is_ok());
+        let zeros = |slot| Write::MacroSteps { slot, part: 1, steps: vec![MacroStep::default()] }.wire().unwrap();
+        assert!(guard_write(known, &zeros(2), &[]).is_ok() && guard_write(known, &zeros(3), &[]).is_err());
         for odd in [MacroHead::default(), MacroHead { play: 2, ..good }, MacroHead { repeat: 0, ..good }] {
             assert!(guard_write(known, &head(0, odd), &[]).is_err(), "{odd:?}");
             assert!(guard_write(known, &head(0, odd), &[Told::Macro(good)]).is_err(), "{odd:?}");

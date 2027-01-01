@@ -2469,6 +2469,7 @@ export const tr: Messages = {
   "err.spark.others": "Keymotion kaydederken başka bir program bazı tuşların kendi ayarlarını değiştirdi. O programı kapatın, tuşlarınıza bir bakın, sonra yeniden kaydedin.",
   "err.spark.notKept": "Hiçbir şey kaydedilmedi: Keymotion önce klavyenin bazı ayarlarını bu bilgisayarda saklar, ama bunu yapamadı. Diskin dolu olup olmadığına bakın.",
   "err.spark.oneWay": "Bu klavyede bir makro, onu başlatan her tuşta aynı biçimde çalışır. Hepsi için aynısını seçip yeniden kaydedin.",
+  "err.spark.held": "Makrolardan birinde basılan bir tuş bırakılmıyor; bu klavyede basılı kalırdı. Bırakma adımını ekleyip yeniden kaydedin.",
   "err.aa.color": "Keymotion bu ışığın rengini bilmiyor. Bir renk seçip yeniden deneyin.",
   "err.aa.cancelled": "Yüklemeyi {total} parçanın {done} tanesi gönderildikten sonra durdurdunuz; yeniden yükleyene kadar GIF sayfası bozuk görünebilir. Keymotion klavyeye başka bir şey göndermeden önce birkaç saniye bekler.",
   "err.aa.cancelledBefore": "Yüklemeyi başlamadan durdurdunuz. Klavyede hiçbir şey değişmedi.",

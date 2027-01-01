@@ -301,6 +301,36 @@ fn it_is_opened_through_the_ports_and_shows_its_keys() {
 }
 
 #[test]
+fn a_damaged_backup_is_none() {
+    let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-damaged"));
+    driver(&sim, Some(&dir.0));
+    let at = backups::dir(&dir.0);
+    let (file, backup) = backups_in(&dir).remove(0);
+    let text = std::fs::read_to_string(at.join(&file)).unwrap();
+    let steps = text.find("\"keys\"").unwrap();
+    let digit = steps + text[steps..].find("14").unwrap();
+    let mut other = text.clone();
+    other.replace_range(digit..digit + 2, "15");
+    let unchecked = text.replace("\"check\"", "\"note\"");
+    for damaged in [other, unchecked] {
+        assert_ne!(damaged, text);
+        std::fs::write(at.join(&file), damaged).unwrap();
+        let e = load::<SparkSnapshot>(&at, &file).unwrap_err();
+        assert!(e.contains("not what was saved"), "{e}");
+        assert!(backups_in(&dir).is_empty());
+    }
+    std::fs::write(at.join(&file), text).unwrap();
+    assert_eq!(load::<SparkSnapshot>(&at, &file).unwrap(), backup);
+}
+
+/// The hash doesn't go by the order a file, or a library, puts things in.
+#[test]
+fn a_backups_hash_stays_the_same() {
+    let snapshot = serde_json::json!({ "b": 1, "a": { "d": [1, 2], "c": "x" } });
+    assert_eq!(backups::check_of(&snapshot), "b8f50fee386dc590ac2097dc5baeecd6");
+}
+
+#[test]
 fn backups_of_two_families_lie_side_by_side() {
     let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-two"));
     driver(&sim, Some(&dir.0));
@@ -476,9 +506,35 @@ mod saves {
         assert!(refusal(d.write_macros_from(&far, None)).contains("16 macros"));
         let click = vec![vec![MacroStep::new(StepKind::MouseDown, 1, 20), MacroStep::new(StepKind::MouseUp, 1, 20)]];
         refusal(d.write_macros_from(&click, None));
+        // Every key that goes down comes up again.
+        let down = vec![press(9, 30), vec![MacroStep::new(StepKind::KeyDown, 4, 20)]];
+        assert!(d.write_macros_from(&down, None).unwrap_err().to_string().contains("ends with a key held down"));
         // The same again: nothing to write.
         d.write_macros_from(&slots, None).unwrap();
         assert_eq!(writes(&sim), n);
+
+        // Taken out while a key plays it, and another one in its place.
+        d.apply_keymap_from(
+            Layer::Base,
+            &LayerMap::from([(Q, KeyAction::Macro { slot: 0, play: MacroPlay::Once })]),
+            None,
+        )
+        .unwrap();
+        d.write_macros_from(&[], None).unwrap();
+        assert_eq!(d.contents().unwrap().macros[0], MacroContents::Empty);
+        d.write_macros_from(&[press(5, 30)], None).unwrap();
+        assert_eq!(d.contents().unwrap().macros[0], MacroContents::Steps(press(5, 30)));
+    }
+
+    #[test]
+    fn slots_nothing_was_ever_written_to_are_empty() {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-erased"));
+        sim.state().profile_mut().macros.iter_mut().for_each(|m| m.head = [0xFF; 6]);
+        let mut d = driver(&sim, Some(&dir.0));
+        assert!(d.contents().unwrap().macros.iter().all(|m| *m == MacroContents::Empty));
+        let steps = [StepKind::KeyDown, StepKind::KeyUp].map(|k| MacroStep::new(k, 4, 20)).to_vec();
+        d.write_macros_from(&[steps.clone()], None).unwrap();
+        assert_eq!(d.contents().unwrap().macros[0], MacroContents::Steps(steps));
     }
 
     #[test]
