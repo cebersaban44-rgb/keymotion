@@ -120,7 +120,11 @@ function standIn(h) {
   return {
     sent: () => h.page(`return [...(window.__ksMockGuide?.sent ?? [])];`),
     changed: () => h.page(`return [...(window.__ksMockGuide?.changed ?? [])];`),
-    fault: (f) => h.page(`window.__ksMockGuide.fault = ${JSON.stringify(f)}; return true;`),
+    // The page can be there before the stand-in's side is loaded.
+    fault: async (f) => {
+      await h.until(`!!window.__ksMockGuide`, "the stand-in keyboard");
+      await h.page(`window.__ksMockGuide.fault = ${JSON.stringify(f)}; return true;`);
+    },
     out: () => plug("none"),
     in: () => plug(null),
   };
