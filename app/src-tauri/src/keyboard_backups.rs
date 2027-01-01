@@ -296,6 +296,15 @@ pub fn first_of<S: Held>(dir: &Path, usb: UsbIdentity, part: &str) -> Option<Str
         .map(|(name, _)| name)
 }
 
+/// [`first_of`], on whatever firmware the keyboard had then, when it was made
+/// by `written_ms`: from before Keymotion first wrote to it. One made since
+/// (the backups were deleted) holds what the user set.
+pub fn first_before<S: Held>(dir: &Path, usb: UsbIdentity, part: &str, written_ms: u64) -> Option<String> {
+    let mine = |b: &KeyboardBackup<S>| b.is_of_part(UsbIdentity { release: b.release, ..usb }, part);
+    let first = list::<S>(dir).into_iter().find(|(_, b)| mine(b) && b.reason == Reason::FirstConnect);
+    first.filter(|(_, b)| b.saved_at_ms <= written_ms).map(|(name, _)| name)
+}
+
 /// The newest readable backup of this part of the keyboard with these ids,
 /// whatever it was taken for.
 pub fn newest_of<S: Held>(dir: &Path, usb: UsbIdentity, part: &str) -> Option<KeyboardBackup<S>> {

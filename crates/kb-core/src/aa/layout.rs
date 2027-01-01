@@ -6,7 +6,7 @@
 //! translates every request through an [`AaLayout`].
 
 use super::snapshot::Section;
-use kb_devices::{Capability, ModeSpec, Model};
+use kb_devices::{Capability, ModeSpec, Model, PerKeyReads};
 use kb_protocol::aa::effect::{is_valid_mode, EXTRA_MODES, MAX_LEVEL, MIN_LEVEL, PER_KEY_MODES, TOP_LEVEL};
 use kb_protocol::aa::keymap;
 use kb_protocol::sonix::keymap::FN_USAGE;
@@ -75,6 +75,9 @@ pub struct Lights {
     /// These are its maker's own words (`ModeSpec::effects_known`): an effect
     /// that isn't in them is none of this keyboard's.
     pub effects_known: bool,
+    /// What it reports while it shows colours key by key, where that isn't 0
+    /// (`ModeSpec::per_key_reads`).
+    pub per_key_reads: Option<PerKeyReads>,
 }
 
 impl Default for Lights {
@@ -86,6 +89,7 @@ impl Default for Lights {
             no_effects: Vec::new(),
             more_effects: Vec::new(),
             effects_known: false,
+            per_key_reads: None,
         }
     }
 }
@@ -99,6 +103,7 @@ impl Lights {
             no_effects: m.no_effects.clone(),
             more_effects: m.more_effects.clone(),
             effects_known: m.effects_known,
+            per_key_reads: m.per_key_reads,
         }
     }
 
@@ -108,9 +113,11 @@ impl Lights {
         self.has(mode) && (is_valid_mode(mode) || self.more_effects.contains(&mode))
     }
 
-    /// Whether effect mode `mode` may be sent.
+    /// Whether effect mode `mode` may be sent, from a backup too: a number
+    /// that is no effect of this keyboard, as far as its maker says, is not.
     pub fn has(&self, mode: u8) -> bool {
-        !self.no_effects.contains(&mode) && !self.is_off(mode) && (self.per_key || !PER_KEY_MODES.contains(&mode))
+        let known = is_valid_mode(mode) || self.more_effects.contains(&mode) || !self.effects_known;
+        known && !self.no_effects.contains(&mode) && (self.per_key || !PER_KEY_MODES.contains(&mode))
     }
 
     /// Whether `mode`, read from the keyboard or a backup of it, says that

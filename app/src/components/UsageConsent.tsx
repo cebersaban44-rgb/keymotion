@@ -229,6 +229,7 @@ const ABOUT: Record<string, MessageKey> = {
   update: "usage.sent.update",
   notice: "usage.sent.notice",
   run: "usage.sent.run",
+  "read-only": "usage.sent.readOnly",
 };
 
 /** The last events sent, exactly as they left the computer. */

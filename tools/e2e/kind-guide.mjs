@@ -57,8 +57,8 @@ function guide(h, kind, quiet = false) {
   const at = (sel) => JSON.stringify(sel);
   const see = (sel, what = sel, ms) => h.until(`!!document.querySelector(${at(sel)})`, `${kind}: ${what}`, ms);
   const gone = (sel, what = sel) => h.until(`!document.querySelector(${at(sel)})`, `${kind}: ${what} to go`);
-  const press = async (sel) => {
-    await see(`${sel}:not([disabled])`);
+  const press = async (sel, ms) => {
+    await see(`${sel}:not([disabled])`, sel, ms);
     await h.click(`${sel}:not([disabled])`);
   };
   const g = {
@@ -178,7 +178,7 @@ async function reopen(h, g) {
 /** From the first step to the last. `results`: what each way is answered
  *  with ("worked" where nothing else is said). `before` runs on each step
  *  before its first button. */
-async function toTheEnd(h, kind, k, g, results = {}, before = async () => {}) {
+async function toTheEnd(h, kind, k, g, results = {}, before = async () => {}, look = async () => {}) {
   await g.read();
   for (const step of Object.keys(BUTTONS[kind])) {
     await g.shows(step);
@@ -226,6 +226,14 @@ async function toTheEnd(h, kind, k, g, results = {}, before = async () => {}) {
     if (step === "backup") await g.press('[data-value="yes"]');
     if (WAYS.includes(step)) await g.answer(results[step] ?? "worked");
     await g.next();
+    // The two looks at a live light, where it works; each can be skipped.
+    if (step === "live" && (results.live ?? "worked") === "worked") {
+      for (const at of ["alone", "kept"]) {
+        await g.shows(at);
+        await look(at);
+        await g.next();
+      }
+    }
   }
   await g.shows("done");
 }
@@ -429,6 +437,8 @@ export const KIND_GUIDE_CARE = [
       await g.key("Pause");
       await g.see('[data-kind-ok="key"]', "Pause seen");
       await g.button(1);
+      await g.key("PageDown");
+      await g.see('[data-kind-ok="key-back"]', "PgDn seen again");
       await g.answer("worked");
 
       // Finished in another run of the app, and one step back.
@@ -687,6 +697,75 @@ export const KIND_GUIDE_CARE = [
       await g.see('[data-guide-waits="kg.waits.profile"]', "which profile to go back to, on the Connection page");
     },
   },
+  {
+    // What the light does around a live one: seen by its owner, and the
+    // keyboard is left alone until they have said it.
+    name: "kind-guide-looks",
+    browser: "?mock=kind&kind=max&quiet",
+    short: true,
+    async run(h) {
+      const g = guide(h, "max", true);
+      const k = standIn(h);
+      let from = 0;
+      const open = async () => {
+        await load(h, "max", "perKey", "&noted&quiet");
+        await reopen(h, g);
+        await g.shows("light");
+        await g.press("[data-kind-confirm]");
+        await g.next();
+        await g.shows("perKey");
+        await g.press("[data-guide-back]");
+        await g.shows("kept");
+        await g.press("[data-guide-back]");
+        await g.shows("alone");
+        from = (await k.sent()).length;
+      };
+      const sent = async () => (await k.sent()).slice(from).filter((a) => a.startsWith("live-") || a.startsWith("light-answer") || a === "stop");
+
+      await open();
+      await g.press("[data-kind-look-start]");
+      await g.see('[data-kind-wait="lit"]', "the keys lit");
+      await g.see('[data-kind-wait="silent"]', "nothing sent", 9000);
+      await g.press('[data-kind-look="yes"]', 15000);
+      await g.see('[data-kind-ok="seen-yes"]', "what it means");
+      h.check(same(await sent(), ["live-alone", "light-answer:returns:yes"]), `only the light and the answer (${(await sent()).join(", ")})`);
+      await g.next();
+
+      // The cable comes out because it is asked to.
+      await g.shows("kept");
+      for (const answer of ["lit", "yes"]) {
+        await g.press("[data-kind-look-start]");
+        await h.sleep(400);
+        await k.out();
+        await h.sleep(300);
+        h.check(!(await h.page(`return !!document.querySelector('[data-kind-wait="cable"], [data-kind-hint^="interrupted"]');`)), `${answer}: no word of a cable that came out`);
+        const before = (await k.sent()).length;
+        await k.in();
+        await g.see(`[data-kind-look="${answer}"]`, "asked what came on");
+        await h.sleep(500);
+        h.check((await k.sent()).length === before, `${answer}: nothing is sent before the answer`);
+        await g.press(`[data-kind-look="${answer}"]`);
+        await g.see(answer === "lit" ? '[data-kind-hint="seen-lit"]' : '[data-kind-ok="seen-yes"]', "what it means");
+      }
+      await g.next();
+      await g.shows("perKey");
+
+      // Left in the middle: the light goes back, also with the cable out.
+      await open();
+      await g.press("[data-kind-look-start]");
+      await g.see('[data-kind-wait="lit"]', "the keys lit");
+      await g.press("[data-guide-next]");
+      await g.shows("kept");
+      await g.press("[data-kind-look-start]");
+      await h.sleep(400);
+      await k.out();
+      await h.sleep(300);
+      await g.press("[data-guide-cancel]");
+      await g.gone("[data-kind-guide]", "the panel");
+      await h.sleep(300);
+      h.check(same(await sent(), ["live-alone", "stop", "live-unplug", "stop"]), `ended each time (${(await sent()).join(", ")})`);
+    },
+  },
 ];
 
 KIND_GUIDE.push({
@@ -740,6 +819,30 @@ const cable = (h) => ({
   in: () => h.invoke("sim_radio", { cable: true, bluetooth: null }),
 });
 
+/** Reminders light the keys by themselves once their owner allowed it, and
+ *  each costs one of the day's `most`. */
+async function alertLights(h, g, most) {
+  const now = (want, what) => h.until(`((a) => (a && ${want} ? a : null))(${KEYBOARD}?.alertLights)`, what, 15000);
+  const remind = () => h.invoke("reminders_try", { color: [255, 120, 0], sound: false });
+  await now('a.state === "off"', "alert lights off at first");
+  await h.click('[data-nav="connection"]');
+  await g.press('[data-alert-lights="off"] [role="switch"]');
+  await g.see("[data-alert-lights-risk]", "the risk before it is turned on");
+  await g.press("[data-alert-lights-ok]");
+  await g.see('[data-alert-lights="on"]', "the switch on");
+  const on = await now('a.state === "on"', "the backend has it");
+  h.check(on.used === 0 && on.limit === most && on.agents === most / 2, `none used yet, ${on.limit} a day (${on.used})`);
+  await remind();
+  await now("a.used === 1", "a reminder lit the keys");
+  await remind();
+  await h.until(`document.querySelector("[data-alert-lights-used]")?.textContent.trim().startsWith("1 /") || null`, "the page counts it");
+  await new Promise((r) => setTimeout(r, 2500));
+  const after = await now("a.used > 0", "the count after the second");
+  h.check(after.used === 1, `the next one within ten seconds costs nothing (${after.used})`);
+  await g.press('[data-alert-lights="on"] [role="switch"]');
+  await now('a.state === "off"', "and off again");
+}
+
 export const KIND_GUIDE_APP = [
   ...Object.entries(SIMS).map(([kind, sim]) => ({
     // All the way through with the app's own backend: the cable out in the
@@ -757,7 +860,7 @@ export const KIND_GUIDE_APP = [
       // A backup can be put back once every way it writes has worked; the
       // others have none.
       if (kind === "v2") ways.push("restore");
-      await toTheEnd(h, kind, k, g, {}, async (step) => {
+      const before = async (step) => {
         if (step === "effect") {
           await g.button(0);
           await k.out();
@@ -776,11 +879,27 @@ export const KIND_GUIDE_APP = [
           await reopen(h, g);
           await g.shows(step);
         }
-      });
+      };
+      // One look each; "no" leaves the daily limit as it is.
+      const look = async (at) => {
+        if (at !== (kind === "max" ? "alone" : "kept")) return;
+        await g.press("[data-kind-look-start]");
+        if (at === "kept") {
+          await h.until(`!!document.querySelector('[data-guide-panel="kept"] [aria-current="step"]')`, "the keys lit");
+          await h.sleep(1500);
+          await k.out();
+          await k.in();
+        }
+        await g.see('[data-kind-look="no"]', "what its owner saw", 30000);
+        await g.press('[data-kind-look="no"]');
+        await g.see('[data-kind-ok="seen-no"]', "the answer taken");
+      };
+      await toTheEnd(h, kind, k, g, {}, before, look);
       const now = await h.until(`${KEYBOARD} ?? null`, "the keyboard after the guide");
       h.check(same([...now.trial.open].sort(), [...ways].sort()), `what worked is open, and nothing else (${now.trial.open.join(", ")})`);
       await g.press("[data-guide-close]");
       await g.see('[data-guide-closed="done"]', "the note after it");
+      if (ways.includes("live")) await alertLights(h, g, kind === "max" ? 20 : 10);
     },
   })),
   {

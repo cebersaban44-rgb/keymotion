@@ -162,6 +162,13 @@ pub struct SimState {
     pub lights: Lights,
     /// The number a read gives for a light that is off ([`Sim::he80`]: 25).
     pub off_reads: u8,
+    /// The same for the per-key modes ([`Sim::ak980_v2_pro_133`]: 20).
+    pub per_key_reads: u8,
+    /// `1C` is answered with zeros; the keyboard has [`Self::default_fn`] all
+    /// the same.
+    pub blank_factory_fn: bool,
+    /// Zeros written to a keymap stay zeros, and the key does nothing.
+    pub keeps_zeros: bool,
     /// The board has the maker's extra effects (22 and up); one without them
     /// ignores such a mode.
     pub extra_effects: bool,
@@ -321,6 +328,9 @@ impl SimState {
             lights,
             extra_effects: false,
             off_reads: 0,
+            per_key_reads: 0,
+            blank_factory_fn: false,
+            keeps_zeros: false,
             palette_color: [FACTORY_EFFECT[1], FACTORY_EFFECT[2], FACTORY_EFFECT[3]],
             per_key: vec![0u8; perkey::LEN],
             macros: vec![0u8; macros::AREA_LEN],
@@ -381,6 +391,7 @@ impl SimState {
         e[0] = match self.faults.effect_reads {
             Some(mode) => mode,
             None if e[0] == 0 => self.off_reads,
+            None if effect::PER_KEY_MODES.contains(&e[0]) => self.per_key_reads,
             None => mode_as_read(e[0]),
         };
         if self.custom_color {
@@ -581,6 +592,7 @@ impl SimState {
             cmd::OPTIONS => Some(region(&self.options)),
             cmd::KEYMAP => Some(region(&self.keymap)),
             cmd::FN_KEYMAP => Some(region(&self.fn_keymap)),
+            cmd::DEFAULT_FN if self.blank_factory_fn => Some(vec![0; len]),
             cmd::DEFAULT_FN => Some(region(&self.default_fn)),
             cmd::EFFECT => Some(region(&self.effect_read())),
             cmd::PER_KEY => Some(region(&self.per_key)),
@@ -714,7 +726,7 @@ impl SimState {
                 let defaults = if base { &self.factory_keymap } else { &self.default_fn };
                 let mut fixed = words.to_vec();
                 for (i, e) in fixed.chunks_exact_mut(4).enumerate() {
-                    if e == [0; 4] {
+                    if e == [0; 4] && !self.keeps_zeros {
                         e.copy_from_slice(&defaults[addr + 4 * i..addr + 4 * i + 4]);
                     }
                 }
@@ -868,6 +880,31 @@ impl Sim {
             s.info[14..16].copy_from_slice(&V2_PRO_PRODUCT.to_le_bytes());
         }
         sim
+    }
+
+    /// The same model as another owner's answered on firmware 1.33 (reports
+    /// 43 and 44): more macro memory, colours key by key reported as 20, and
+    /// a factory Fn layer of nothing but zeros, beside an Fn layer with 97
+    /// entries. What it makes of zeros written there nobody has tried: here
+    /// they stay, the worst that can be.
+    pub fn ak980_v2_pro_133() -> Self {
+        let sim = Self::ak980_v2_pro();
+        {
+            let mut s = sim.state();
+            s.info[2..4].copy_from_slice(&4608u16.to_le_bytes());
+            s.info[8..10].copy_from_slice(&Self::v2_pro_133_usb().release.to_le_bytes());
+            s.battery = 0;
+            s.charge = 0;
+            s.per_key_reads = 20;
+            s.blank_factory_fn = true;
+            s.keeps_zeros = true;
+        }
+        sim
+    }
+
+    /// Its USB ids.
+    pub fn v2_pro_133_usb() -> UsbIdentity {
+        UsbIdentity { release: 0x0133, ..Self::v2_pro_usb() }
     }
 
     /// The AK980 V2 PRO's model file.

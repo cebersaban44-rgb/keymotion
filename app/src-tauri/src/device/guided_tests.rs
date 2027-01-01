@@ -1151,3 +1151,356 @@ fn a_macro_waits_for_its_way_back() {
     assert!(sim.state().macros.is_empty());
     assert_eq!(info(&a).put_back_waits, None);
 }
+
+/// The stream that is open for alerts alone ends without waiting for it.
+fn alerts_over(a: &mut Actor) {
+    a.follow_alerts(Instant::now());
+    if let Some(session) = a.alerts.session.as_mut() {
+        session.ends = Some(Instant::now());
+    }
+    a.follow_alerts(Instant::now());
+    if !a.streaming() {
+        a.end_live();
+    }
+}
+
+/// No live light is open any more, and the keyboard has `light`.
+fn has_back(sim: &Sim, light: Light) -> bool {
+    let s = sim.state();
+    !s.live && s.light == light
+}
+
+/// `layer` lights up for a moment, and its stream is over. Whether the keys
+/// were lit.
+fn alert(a: &mut Actor, sim: &Sim, layer: LightLayer) -> bool {
+    a.handle(lit(layer));
+    for _ in 0..2 {
+        a.follow_alerts(Instant::now());
+        // The first one opens the keyboard.
+        if a.streaming() {
+            a.send_live();
+        }
+    }
+    let shown = sim.state().live;
+    a.handle(Request::SetLayer(layer, None));
+    alerts_over(a);
+    shown
+}
+
+fn alerts(a: &mut Actor) -> crate::dto::AlertLightsInfo {
+    a.enumerate();
+    info(a).alert_lights.expect("they cost writes here")
+}
+
+fn turn_alerts(a: &mut Actor, on: bool) -> Result<(), String> {
+    call(a, |reply| Request::SetAlertLights { on, reply })
+}
+
+/// Reminder, calendar and agent lights open a stream of their own only where
+/// its owner allowed it, and 40 light packets a day at most.
+#[test]
+fn alert_lights_come_by_themselves_so_many_times_a_day() {
+    use AlertLightsState::{Full, Locked, Off, On};
+    for (name, most) in [("shinetek-ak820max", 20), ("shinetek-ak108v2", 10)] {
+        let dir = TempDir::new("guided-alerts");
+        let (mut a, sim) = guided(name, &dir);
+        assert_eq!(alerts(&mut a).state, Locked, "{name}");
+        assert!(turn_alerts(&mut a, true).is_err());
+        worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+        save(&mut a, 203).unwrap();
+        let old = sim.state().light;
+        assert_eq!(alerts(&mut a).state, Off);
+        assert!(!alert(&mut a, &sim, LightLayer::Nudges), "{name}: nobody allowed it");
+        turn_alerts(&mut a, true).unwrap();
+        let now = alerts(&mut a);
+        assert_eq!((now.state, now.used, now.limit, now.agents), (On, 0, Some(most), Some(most / 2)));
+        // Not the lights that come all the time.
+        for layer in [LightLayer::Profile, LightLayer::Alerts] {
+            assert!(!alert(&mut a, &sim, layer), "{name}");
+        }
+        let before = sim.state().sent(cmd::EFFECT);
+        let count = |a: &mut Actor, layer| (0..15).filter(|_| alert(a, &sim, layer)).count() as u32;
+        assert_eq!(count(&mut a, LightLayer::Agent), most / 2, "{name}: half of it");
+        assert_eq!(alerts(&mut a).state, On);
+        // The app is started again in between.
+        let mut a = started_again(a, &dir);
+        assert_eq!(count(&mut a, LightLayer::Nudges), most / 2, "{name}");
+        assert_eq!(sim.state().sent(cmd::EFFECT) - before, 40, "{name}");
+        assert!(has_back(&sim, old), "{name}");
+        let now = alerts(&mut a);
+        assert_eq!((now.state, now.used, now.shows), (Full, most, false));
+        // Over a light that is on they show as ever, and cost nothing.
+        a.handle(lit(LightLayer::Music));
+        a.send_live();
+        let sent = sim.state().sent(cmd::EFFECT);
+        a.handle(lit(LightLayer::Nudges));
+        a.send_live();
+        assert!(sim.state().live && alerts(&mut a).shows);
+        assert_eq!(sim.state().sent(cmd::EFFECT), sent);
+        a.handle(Request::SetLayer(LightLayer::Nudges, None));
+        a.handle(Request::SetLayer(LightLayer::Music, None));
+        alerts_over(&mut a);
+        assert!(!sim.state().live);
+        turn_alerts(&mut a, false).unwrap();
+        assert_eq!(alerts(&mut a).state, Off);
+    }
+}
+
+/// Alerts within ten seconds are one: the stream stays for the next, with the
+/// keyboard's own light as well as it can be drawn.
+#[test]
+fn alerts_that_follow_each_other_share_a_stream() {
+    let dir = TempDir::new("guided-alerts-shared");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+    save(&mut a, 203).unwrap();
+    turn_alerts(&mut a, true).unwrap();
+    let before = sim.state().sent(cmd::EFFECT);
+    for layer in [LightLayer::Nudges, LightLayer::Agent, LightLayer::Reminders] {
+        a.handle(lit(layer));
+        a.follow_alerts(Instant::now());
+        assert!(a.streaming());
+        a.send_live();
+        a.handle(Request::SetLayer(layer, None));
+        a.follow_alerts(Instant::now());
+        let frames = sim.state().frames;
+        assert!(a.streaming(), "for the next one");
+        a.send_live();
+        let now = sim.state().clone();
+        assert!(now.live && now.frames > frames);
+    }
+    assert!(a.open_driver().unwrap().own_light_frame().iter().any(|(_, c)| *c != [0, 0, 0]));
+    alerts_over(&mut a);
+    assert!(!sim.state().live);
+    assert_eq!(sim.state().sent(cmd::EFFECT) - before, 2);
+    assert_eq!(alerts(&mut a).used, 1);
+    // Its owner chooses a light meanwhile: that one stays, and the next alert
+    // comes again.
+    a.handle(lit(LightLayer::Nudges));
+    a.send_live();
+    let theirs = Light { effect: 8, brightness: 2, speed: 3, reversed: false, color: 1 };
+    sim.state().press_light_keys(theirs);
+    for _ in 0..3 {
+        a.follow_alerts(Instant::now());
+        a.send_live();
+    }
+    assert!(has_back(&sim, theirs));
+    assert_eq!(alerts(&mut a).used, 2, "once");
+    a.handle(Request::SetLayer(LightLayer::Nudges, None));
+    alerts_over(&mut a);
+    assert!(alert(&mut a, &sim, LightLayer::Nudges));
+    assert_eq!(sim.state().light, theirs);
+}
+
+/// Never over painted keys, which would be saved anew each time, and not
+/// while Keymotion holds them back. Everything else goes on then.
+#[test]
+fn alert_lights_stay_off_over_painted_keys_and_in_a_pause() {
+    let dir = TempDir::new("guided-alerts-closed");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live, UnlockStep::PerKey]);
+    save(&mut a, 203).unwrap();
+    turn_alerts(&mut a, true).unwrap();
+    crate::remote::PAUSED.set(Some(FeatureId::AlertLights));
+    assert_eq!(alerts(&mut a).state, AlertLightsState::Paused);
+    assert!(!alert(&mut a, &sim, LightLayer::Nudges));
+    assert!(alert(&mut a, &sim, LightLayer::Music), "only these");
+    crate::remote::PAUSED.set(None);
+    assert!(alert(&mut a, &sim, LightLayer::Nudges), "its owner's yes is kept");
+    call(&mut a, |reply| Request::ApplyPerKey {
+        colors: vec![(15, [255, 0, 0])],
+        brightness: 5,
+        by: FeatureId::LightingPerKey,
+        reply,
+    })
+    .unwrap();
+    assert_eq!(alerts(&mut a).state, AlertLightsState::Painted);
+    assert!(!alert(&mut a, &sim, LightLayer::Nudges) && turn_alerts(&mut a, true).is_err());
+}
+
+/// A light that is on, or the seconds after it, end at once when its owner
+/// turns them off or Keymotion holds them back.
+#[test]
+fn an_alert_light_that_is_on_ends_with_the_permission() {
+    let dir = TempDir::new("guided-alerts-end");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+    save(&mut a, 203).unwrap();
+    let old = sim.state().light;
+    for (pause, shows) in [(false, true), (false, false), (true, true), (true, false)] {
+        turn_alerts(&mut a, true).unwrap();
+        a.handle(lit(LightLayer::Nudges));
+        a.send_live();
+        if !shows {
+            a.handle(Request::SetLayer(LightLayer::Nudges, None));
+        }
+        a.follow_alerts(Instant::now());
+        assert!(a.streaming());
+        assert!(sim.state().live);
+        if pause {
+            crate::remote::PAUSED.set(Some(FeatureId::AlertLights));
+        } else {
+            turn_alerts(&mut a, false).unwrap();
+        }
+        a.follow_alerts(Instant::now());
+        assert!(!a.streaming(), "pause {pause}, shows {shows}");
+        a.end_live();
+        assert!(has_back(&sim, old), "pause {pause}, shows {shows}");
+        a.handle(Request::SetLayer(LightLayer::Nudges, None));
+        crate::remote::PAUSED.set(None);
+    }
+}
+
+/// Once today's are used up the news comes another way, and the first time it
+/// says why.
+#[test]
+fn what_has_no_light_left_is_said() {
+    type Said = Arc<Mutex<Vec<(LightLayer, Option<String>, bool)>>>;
+    struct Notes(Said);
+    impl UiSink for Notes {
+        fn emit(&self, _: &str, _: serde_json::Value) -> Result<(), String> {
+            Ok(())
+        }
+        fn hold_shutdown(&self, _: Option<String>) {}
+        fn alert_missed(&self, layer: LightLayer, about: Option<String>, first: bool) {
+            self.0.lock().unwrap().push((layer, about, first));
+        }
+    }
+    let dir = TempDir::new("guided-alerts-said");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    let said = Said::default();
+    a.app = Ui(Some(Arc::new(Notes(said.clone()))));
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+    save(&mut a, 203).unwrap();
+    alert(&mut a, &sim, LightLayer::Agent);
+    assert!(said.lock().unwrap().is_empty(), "off: as it was");
+    turn_alerts(&mut a, true).unwrap();
+    for _ in 0..10 {
+        assert!(alert(&mut a, &sim, LightLayer::Agent));
+    }
+    assert!(said.lock().unwrap().is_empty());
+    a.handle(Request::LightAbout(LightLayer::Agent, Some("claude-code:done".into())));
+    for _ in 0..3 {
+        assert!(!alert(&mut a, &sim, LightLayer::Agent));
+    }
+    let about = Some("claude-code:done".to_string());
+    assert_eq!(*said.lock().unwrap(), [(LightLayer::Agent, about, true)], "not one for each signal");
+    assert!(!call(&mut a, Request::AlertsFull).unwrap(), "only the agents' part is");
+    for _ in 0..10 {
+        assert!(alert(&mut a, &sim, LightLayer::Nudges));
+    }
+    said.lock().unwrap().clear();
+    alert(&mut a, &sim, LightLayer::Nudges);
+    assert!(said.lock().unwrap().is_empty(), "reminders.rs asks");
+    assert!(call(&mut a, Request::AlertsFull).unwrap());
+    alert(&mut a, &sim, LightLayer::Reminders);
+    assert_eq!(*said.lock().unwrap(), [(LightLayer::Reminders, None, false)]);
+    // A game that wants quiet gets it.
+    a.handle(Request::SetQuiet(Quiet::All));
+    said.lock().unwrap().clear();
+    alert(&mut a, &sim, LightLayer::Reminders);
+    assert!(said.lock().unwrap().is_empty());
+}
+
+fn seen(a: &mut Actor, trial: LightTrial, answer: LightSeen) -> GuideAnswer {
+    let key = a.trial_key().unwrap();
+    call(a, |reply| Request::GuideLightAnswer { key, trial, answer, reply }).unwrap()
+}
+
+/// The guide's look at whether the light comes back by itself: nothing goes
+/// out until its owner answers, and a yes saves the packet at the end.
+#[test]
+fn a_light_that_comes_back_by_itself_costs_half() {
+    for (name, most, each) in [("shinetek-ak820max", 20, 1), ("shinetek-ak108v2", 10, 2)] {
+        let dir = TempDir::new("guided-alone");
+        let (mut a, sim) = guided(name, &dir);
+        worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+        let old = sim.state().light;
+        show_step(&mut a, Some(UnlockStep::Live));
+        assert_eq!(seen(&mut a, LightTrial::Returns, LightSeen::Yes).state, GuideState::NotNow, "nothing to see");
+        for answer in [LightSeen::Unsure, LightSeen::No, LightSeen::Yes] {
+            let key = a.trial_key().unwrap();
+            let (tx, rx) = mpsc::channel();
+            a.handle(Request::GuideStep { key, action: GuideAction::LiveAlone, reply: tx });
+            a.run_guide();
+            assert!(sim.state().live);
+            a.guide.hurry();
+            a.run_guide();
+            let sent = sim.state().packets.len();
+            look(&mut a);
+            assert!(rx.try_recv().is_err(), "its seconds aren't over");
+            a.guide.hurry();
+            a.run_guide();
+            assert_eq!(rx.try_recv().unwrap().unwrap().state, GuideState::Done);
+            look(&mut a);
+            assert_eq!(sim.state().packets.len(), sent, "{name}: not a single packet");
+            assert!(sim.state().live);
+            assert_eq!(seen(&mut a, LightTrial::Returns, answer).state, GuideState::Done);
+            assert!(has_back(&sim, old));
+            let limit = if answer == LightSeen::Yes { 2 * most } else { most };
+            assert_eq!(alerts(&mut a).limit, Some(limit), "{name}, {answer:?}");
+        }
+        // Left without an answer, the light goes back too.
+        let key = a.trial_key().unwrap();
+        a.handle(Request::GuideStep { key, action: GuideAction::LiveAlone, reply: mpsc::channel().0 });
+        for _ in 0..2 {
+            a.run_guide();
+            a.guide.hurry();
+        }
+        a.run_guide();
+        stop(&mut a);
+        assert!(has_back(&sim, old));
+        show_step(&mut a, None);
+        turn_alerts(&mut a, true).unwrap();
+        let sent = sim.state().sent(cmd::EFFECT);
+        assert!(alert(&mut a, &sim, LightLayer::Nudges));
+        assert_eq!(sim.state().sent(cmd::EFFECT) - sent, each, "{name}: only its beginning");
+        // As its owner saw it.
+        sim.state().live = false;
+        assert!(alert(&mut a, &sim, LightLayer::Nudges));
+        assert_eq!(alerts(&mut a).used, 2);
+    }
+}
+
+/// The guide's look at the light after the cable was out: nothing goes out
+/// before the answer, and with both answers good there is no limit.
+#[test]
+fn a_live_light_that_is_not_kept_costs_nothing() {
+    for (name, most) in [("shinetek-ak820max", 20), ("shinetek-ak108v2", 10)] {
+        let dir = TempDir::new("guided-kept");
+        let (mut a, sim) = guided(name, &dir);
+        worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+        let old = sim.state().light;
+        // The cable stays in.
+        assert_eq!(step(&mut a, GuideAction::LiveUnplug).state, GuideState::Done);
+        assert!(has_back(&sim, old));
+        assert_eq!(seen(&mut a, LightTrial::Kept, LightSeen::Yes).state, GuideState::NotNow);
+        for (answer, limit) in
+            [(LightSeen::Lit, most), (LightSeen::No, most), (LightSeen::Yes, 2 * most), (LightSeen::Lit, 2 * most)]
+        {
+            step(&mut a, GuideAction::Ask);
+            show_step(&mut a, Some(UnlockStep::Live));
+            let key = a.trial_key().unwrap();
+            let (tx, rx) = mpsc::channel();
+            a.handle(Request::GuideStep { key: key.clone(), action: GuideAction::LiveUnplug, reply: tx });
+            a.run_guide();
+            assert!(sim.state().live);
+            plug(&mut a, false);
+            assert_eq!(rx.try_recv().unwrap().unwrap().why, Some(StopReason::Unplugged));
+            let sent = sim.state().packets.len();
+            // Its step is closed with the cable, or not.
+            a.handle(Request::TrialTry { key, step: None, reply: mpsc::channel().0 });
+            plug(&mut a, true);
+            look(&mut a);
+            assert_eq!(sim.state().packets.len(), sent, "{name}: not before the answer");
+            assert_eq!(seen(&mut a, LightTrial::Kept, answer).state, GuideState::Done);
+            assert!(has_back(&sim, old), "{name}, {answer:?}");
+            assert_eq!(alerts(&mut a).limit, Some(limit), "{name}, {answer:?}");
+        }
+        let Some(Driver::St(d)) = a.command.as_mut().map(|c| &mut c.driver) else { panic!("open") };
+        crate::guide::Steps::light_answer(&mut **d, LightTrial::Returns, true).unwrap();
+        turn_alerts(&mut a, true).unwrap();
+        let now = alerts(&mut a);
+        assert_eq!((now.state, now.used, now.limit, now.agents), (AlertLightsState::On, 0, None, None));
+    }
+}

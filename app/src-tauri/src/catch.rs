@@ -9,7 +9,7 @@
 //! keyboard's identity, is read only when the user asks for it
 //! (device.rs `read_identity`).
 
-use crate::dto::{Connection, Feature, FeatureState, IdentityInfo, KeyboardInfo, TrialInfo};
+use crate::dto::{Connection, Feature, FeatureState, IdentityInfo, KeyboardInfo, ReadOnlyReason, TrialInfo};
 use crate::trial::{self, Standing};
 use kb_core::UnknownKeyboard;
 use kb_devices::recognition::Recognition;
@@ -211,11 +211,16 @@ pub fn trial_info(
 /// Each feature's state on `info`'s keyboard: usable (`None`) or why not.
 /// The first reason that holds, in this order: the keyboard can't do it,
 /// not over this connection, paused by the signed notice list, the
-/// keyboard reads only (it didn't answer as expected), locked until tried.
+/// keyboard reads only, locked until tried. One that reads only because it
+/// left the full read unfinished didn't answer; any other has answered, and
+/// the trouble is ours to look at: an error.
 pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -> Vec<FeatureState> {
     let offered = |f: Feature| info.features.contains(&f);
     let elsewhere = |f: Feature| info.modes.iter().any(|m| m.features.contains(&f));
-    let read_only = info.aa_status.as_ref().is_some_and(|s| s.read_only.is_some());
+    let read_only = info.aa_status.as_ref().and_then(|s| s.read_only.as_ref()).map(|why| match why {
+        ReadOnlyReason::NotSane { read_failed: true, .. } => Reason::NoResponse,
+        _ => Reason::Error,
+    });
     let open = |step| info.trial.as_ref().is_none_or(|t| t.open.contains(&step) || t.trying == Some(step));
     let kind = match info.connection {
         Connection::Usb => kb_devices::ConnectionKind::Usb,
@@ -271,8 +276,8 @@ pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -
         if paused(id) {
             return Some(Reason::Paused);
         }
-        if read_only {
-            return Some(Reason::NoResponse);
+        if read_only.is_some() {
+            return read_only;
         }
         let locked = match spec.guide_step {
             Some(step) => !open(step),

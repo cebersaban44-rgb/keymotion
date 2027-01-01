@@ -143,6 +143,9 @@ pub struct Tally {
     /// [`NoticeNote`]s.
     pub notices: BTreeSet<String>,
     pub runs: BTreeSet<RunNote>,
+    /// Which parts of a keyboard's answers looked unexpected, so that it is
+    /// only read: each of `kb_core::aa::PARTS`, never what it held.
+    pub read_only: BTreeSet<String>,
     /// Where it crashed (code place, no paths).
     pub crashes: BTreeSet<String>,
     /// The app's own CPU and memory bucket, the highest of the day.
@@ -298,6 +301,7 @@ impl Tally {
         self.updates.clear();
         self.notices.clear();
         self.runs.clear();
+        self.read_only.clear();
     }
 
     pub fn note_update(&mut self, note: UpdateNote) {
@@ -310,6 +314,13 @@ impl Tally {
 
     pub fn note_run(&mut self, note: RunNote) {
         self.runs.insert(note);
+    }
+
+    /// A keyboard is only read because of `part`, one of `kb_core::aa::PARTS`.
+    pub fn note_read_only(&mut self, part: &str) {
+        if kb_core::aa::PARTS.contains(&part) {
+            self.read_only.insert(part.into());
+        }
     }
 
     #[cfg(test)]
@@ -355,6 +366,7 @@ impl Tally {
             let v = serde_json::to_value(r).ok()?;
             Event::value("run", v.as_str()?)
         }));
+        out.extend(self.read_only.iter().filter_map(|p| Event::value("read-only", p)));
         out.extend(self.crashes.iter().filter_map(|c| Event::value("crash", c)));
         out.extend(self.resources.iter().filter_map(|r| Event::value("resources", r)));
         out.extend(self.seen.iter().filter_map(|v| Event::value("seen", v)));
@@ -476,6 +488,8 @@ mod tests {
             t.note_run(RunNote::Tray);
             t.note_run(RunNote::Window);
             t.note_run(RunNote::SignIn);
+            t.note_read_only("light");
+            t.note_read_only("unknown effect mode 99");
         }
         let e = t.events();
         let got: Vec<String> =
@@ -492,13 +506,14 @@ mod tests {
                 "run window",
                 "run tray",
                 "run sign-in",
+                "read-only light",
             ]
         );
         let back: Tally = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
         assert_eq!(back, t);
         // A day begun by 1.4.2 reads as one without them.
         let old: Tally = serde_json::from_str(r#"{"day":"2026-12-31","pages":["inbox"],"updates":[]}"#).unwrap();
-        assert!(old.notices.is_empty() && old.runs.is_empty());
+        assert!(old.notices.is_empty() && old.runs.is_empty() && old.read_only.is_empty());
     }
 
     /// The Worker leaves out a value that isn't on its list, without a word
@@ -520,6 +535,7 @@ mod tests {
         let runs = [RunNote::Window, RunNote::Tray, RunNote::SignIn];
         let run = |r: RunNote| serde_json::to_value(r).unwrap().as_str().unwrap().to_string();
         assert_eq!(runs.map(run).to_vec(), list("RUNS"));
+        assert_eq!(kb_core::aa::PARTS.to_vec(), list("PARTS"));
         let kinds = list("NOTICE_KINDS");
         for kind in crate::notices::Kind::ALL.map(|k| k.name()).into_iter().chain([crate::notices::SEVERAL]) {
             assert!(kinds.iter().any(|k| k == kind), "{kind}");

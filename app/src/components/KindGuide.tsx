@@ -21,6 +21,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { EffectRequest } from "../bindings/EffectRequest";
 import type { GuideAnswer } from "../bindings/GuideAnswer";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
+import type { LightSeen } from "../bindings/LightSeen";
 import { aaStatusOf } from "../lib/aa";
 import { GUIDE_WIDTH } from "../lib/aaGuide";
 import { errorMessage, inlineError, unplacedError } from "../lib/errors";
@@ -31,6 +32,7 @@ import { listOf, modelTitle, useT, type MessageKey } from "../lib/i18n";
 import { getDiagnostics, guideLights, openMakersPage } from "../lib/ipc";
 import {
   actsFor,
+  answerLook,
   answerKind,
   askKind,
   clearKeyColors,
@@ -50,6 +52,7 @@ import {
   progressOf,
   putKindAway,
   showKind,
+  startLook,
   stopShow,
   takeMacroOff,
   undoKind,
@@ -58,12 +61,14 @@ import {
   useKindInvite,
 } from "../lib/kindGuide";
 import {
+  KIND_LOOKS,
   allPressed,
   asksApart,
   canGoOn,
   keysInManual,
   macroKeys,
   countOf,
+  isLook,
   isWay,
   kindState,
   kindText,
@@ -80,6 +85,7 @@ import {
   KIND_RESULTS,
   type KindAnswer,
   type KindCable,
+  type KindLook,
   type KindProgress,
   type KindQuestion,
   type KindResult,
@@ -294,12 +300,13 @@ function Panel() {
   const here = useKindGuide((s) => s.here);
   const stopped = useKindGuide((s) => s.stopped);
   const attention = useKindGuide((s) => s.attention);
+  const look = useKindGuide((s) => s.shown.look);
   const box = useRef<HTMLElement>(null);
   useEffect(() => {
     if (attention) box.current?.querySelector<HTMLElement>("[data-guide-step]")?.focus();
   }, [attention]);
   if (!p) return null;
-  const away = !here && p.at !== "read" && p.at !== "done" && p.at !== "cable";
+  const away = !here && p.at !== "read" && p.at !== "done" && p.at !== "cable" && !(p.at === "kept" && look === "out");
   return (
     <motion.aside
       ref={box}
@@ -413,7 +420,7 @@ function Progress({ p }: { p: KindProgress }) {
         })}
       </ol>
       <p className="text-[12px] text-ink-3" data-guide-count={n}>
-        {t("guide.step", { n, count })}
+        {isLook(p.at) ? t("kg.extra.count", { n: KIND_LOOKS.indexOf(p.at) + 1, time: t(LOOK[p.at].time) }) : t("guide.step", { n, count })}
       </p>
     </>
   );
@@ -435,23 +442,24 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
   const at = p.at;
   const first = at === "read";
   const last = screenAfter(p) === "done";
+  const skips = isLook(at) && !p.looks?.[at];
   // What a keyboard that tells all it holds lacks for the step.
   const lacks: MessageKey | undefined = p.manner === "reads" && shown.pressed === 0 ? LACKS[at] : undefined;
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
         <Progress p={p} />
-        <Title id={at}>{first ? t("kg.read.title") : t(TITLE[at as KindStep])}</Title>
+        <Title id={at}>{t(first ? "kg.read.title" : isLook(at) ? LOOK[at].title : TITLE[at as KindStep])}</Title>
         {away ? (
           <Waiting data="cable">{t(others ? "kg.cable.others" : "kg.cable.out")}</Waiting>
         ) : (
           <>
             {interrupted && !(unseen && at === "macros") && <Hint data={`interrupted-${interrupted}`}>{t(INTERRUPTED[interrupted])}</Hint>}
             {unseen && at !== "macros" && <MacroLater />}
-            {first ? <Read p={p} /> : isWay(at) ? <Way p={p} way={at} /> : at === "ask" ? <AskStep /> : at === "light" ? <LightStep /> : at === "backup" ? <BackupStep p={p} /> : <CableStep p={p} />}
+            {first ? <Read p={p} /> : isWay(at) ? <Way p={p} way={at} /> : isLook(at) ? <LookStep key={at} p={p} at={at} /> : at === "ask" ? <AskStep /> : at === "light" ? <LightStep /> : at === "backup" ? <BackupStep p={p} /> : <CableStep p={p} />}
             {notNow && (
               <Hint warn icon={TriangleAlert} data="not-now">
-                {t(lacks ?? "kg.notNow")}
+                {t(at === "alone" ? "kg.alone.again" : (lacks ?? "kg.notNow"))}
               </Hint>
             )}
             {error != null && (
@@ -468,12 +476,12 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
         </button>
         <div className="flex gap-2">
           {!first && (
-            <button type="button" className="btn-secondary" disabled={busy !== null && busy !== "live-show"} onClick={backKind} data-guide-back>
+            <button type="button" className="btn-secondary" disabled={busy !== null && busy !== "live-show" && !isLook(at)} onClick={backKind} data-guide-back>
               {t("guide.back")}
             </button>
           )}
-          <button type="button" className="btn-primary" disabled={away || busy !== null || !canGoOn(p, shown, asked)} onClick={nextKind} data-guide-next>
-            {t(first ? "guide.begin" : last ? "guide.finish" : "guide.next")}
+          <button type="button" className={skips ? "btn-secondary" : "btn-primary"} disabled={away || (busy !== null && !isLook(at)) || !canGoOn(p, shown, asked)} onClick={nextKind} data-guide-next>
+            {t(first ? "guide.begin" : skips ? "guide.r.skipped" : last ? "guide.finish" : "guide.next")}
           </button>
         </div>
       </footer>
@@ -777,6 +785,128 @@ function CableStep({ p }: { p: KindProgress }) {
       ) : (
         <Waiting data={here ? (busy ? "ask" : "out") : "in"}>{t(here ? (busy ? "kg.busy" : "kg.cable.waitOut") : "kg.cable.out")}</Waiting>
       )}
+    </>
+  );
+}
+
+// --------------------------------------------- two looks at a live light
+
+const LOOK = {
+  alone: { title: "kg.alone.title", why: "kg.alone.why", time: "kg.alone.time", ask: "kg.alone.ask" },
+  kept: { title: "kg.kept.title", why: "kg.kept.why", time: "kg.kept.time", ask: "kg.kept.ask" },
+} as const;
+const LOOK_ANSWERS: Record<KindLook, readonly (readonly [LightSeen, MessageKey])[]> = {
+  alone: [
+    ["yes", "kg.alone.yes"],
+    ["no", "kg.alone.no"],
+    ["unsure", "kg.alone.unsure"],
+  ],
+  kept: [
+    ["yes", "kg.kept.own"],
+    ["no", "kg.kept.other"],
+    ["lit", "kg.kept.lit"],
+  ],
+};
+/** How long the keys are lit in the first look, and how long nothing is sent
+ *  then (guide.rs). */
+const LIT_MS = 5000;
+const SILENT_MS = 10_000;
+
+/** What the keyboard does with its own light around a live one: nobody can
+ *  read it, so its owner looks. Optional, each of them. */
+function LookStep({ p, at }: { p: KindProgress; at: KindLook }) {
+  const t = useT();
+  const look = useKindGuide((s) => s.shown.look);
+  const busy = useKindGuide((s) => s.busy !== null);
+  const seen = p.looks?.[at];
+  const over = look === null || look === "again";
+  return (
+    <>
+      {over && !seen && <p className={BODY}>{t(LOOK[at].why)}</p>}
+      {at === "alone" ? (
+        <>
+          {over && !seen && <p className={BODY}>{t("kg.alone.body")}</p>}
+          {look === "lit" && <AloneTime />}
+        </>
+      ) : (
+        look !== "ask" && !(over && seen && seen !== "lit") && <KeptSteps look={look} />
+      )}
+      {look === "again" && <Hint data="look-again">{t("kg.kept.again")}</Hint>}
+      {look === "ask" && (
+        <>
+          <Ask id="kind-look">{t(LOOK[at].ask)}</Ask>
+          <div role="group" aria-labelledby="kind-look" className="flex flex-col items-start gap-1.5">
+            {LOOK_ANSWERS[at].map(([answer, label]) => (
+              <button key={answer} type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => void answerLook(at, answer)} data-kind-look={answer}>
+                {t(label)}
+              </button>
+            ))}
+          </div>
+          {at === "kept" && <p className="mt-2 text-[13px] text-ink-2">{t("kg.kept.ask.note")}</p>}
+        </>
+      )}
+      {look === null && seen && <Seen at={at} seen={seen} />}
+      {over && (
+        <button type="button" className={`btn-sm mt-3.5 ${seen && seen !== "lit" ? "btn-secondary" : "btn-primary"}`} disabled={busy} onClick={() => void startLook(at)} data-kind-look-start>
+          {t(seen && seen !== "lit" ? "kg.again" : "pomo.start")}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** The keys are lit, then nothing is sent: how long it still takes. */
+function AloneTime() {
+  const t = useT();
+  const [past, setPast] = useState(0);
+  useEffect(() => {
+    const from = Date.now();
+    const id = window.setInterval(() => setPast(Date.now() - from), 250);
+    return () => window.clearInterval(id);
+  }, []);
+  const lit = past < LIT_MS;
+  const left = Math.max(0, Math.ceil((LIT_MS + SILENT_MS - past) / 1000));
+  return (
+    <>
+      <Waiting data={lit ? "lit" : "silent"}>{t(lit ? "kg.alone.lit" : "kg.alone.wait")}</Waiting>
+      {!lit && (
+        <p className="num mt-2 text-[28px] font-semibold" aria-hidden>
+          {left}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** What its owner does with the cable, and how far that is. */
+function KeptSteps({ look }: { look: "lit" | "out" | "again" | null }) {
+  const t = useT();
+  const at = look === "lit" ? 1 : look === "out" ? 2 : 0;
+  return (
+    <ol className="mt-2.5 flex flex-col gap-2 text-[13.5px]">
+      {(["kg.kept.step1", "kg.kept.step2", "kg.kept.step3"] as const).map((k, i) => (
+        <li key={k} className={`flex items-start gap-2 ${i === at ? "" : "text-ink-2"}`} aria-current={i === at && at > 0 ? "step" : undefined}>
+          <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] ${at > i ? "bg-ok/15 text-ok" : "bg-[var(--line)] text-ink-2"}`} aria-hidden>
+            {at > i ? <Check size={12} strokeWidth={3} /> : i + 1}
+          </span>
+          <span className={i === at && at > 0 ? "font-semibold" : ""}>{t(k)}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** What the answer means, and the daily limit from now on. */
+function Seen({ at, seen }: { at: KindLook; seen: LightSeen }) {
+  const t = useT();
+  const key = useKindGuide((s) => s.key);
+  const limit = useApp((s) => s.keyboards.find((k) => k.trial?.key === key)?.alertLights?.limit);
+  if (seen === "lit") return <Hint data="seen-lit">{t("kg.kept.done.lit")}</Hint>;
+  const said: MessageKey = seen !== "yes" ? "kg.alone.done.no" : at === "alone" ? "kg.alone.done.yes" : "kg.kept.done.own";
+  return (
+    <>
+      <Ok data={`seen-${seen}`}>{t(said)}</Ok>
+      {limit !== undefined && <p className="mt-1.5 text-[13px] text-ink-2">{limit === null ? t("kg.extra.free") : t("kg.extra.limit", { n: limit })}</p>}
     </>
   );
 }

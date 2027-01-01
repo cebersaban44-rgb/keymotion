@@ -12,6 +12,8 @@
 import type { GuideAction } from "../bindings/GuideAction";
 import type { GuideAnswer } from "../bindings/GuideAnswer";
 import type { GuideLight } from "../bindings/GuideLight";
+import type { LightSeen } from "../bindings/LightSeen";
+import type { LightTrial } from "../bindings/LightTrial";
 import type { Unread } from "../bindings/Unread";
 
 /** The ways of writing it can open (`UnlockStep`). */
@@ -19,7 +21,18 @@ export const KIND_WAYS = ["effect", "live", "perKey", "keymap", "macros"] as con
 export type KindWay = (typeof KIND_WAYS)[number];
 export type KindStep = "ask" | "light" | "backup" | "cable" | KindWay;
 /** What the panel shows: `read` comes before the steps, `done` after. */
-export type KindScreen = "read" | KindStep | "done";
+export type KindScreen = "read" | KindStep | KindLook | "done";
+
+/** Two looks at a live light, behind the live step where that worked: whether
+ *  the keyboard's own light comes back by itself, and whether it is still there
+ *  after the keyboard was off. They open nothing and make the lights that come
+ *  by themselves cheaper, so they are extras, and not among the steps. */
+export const KIND_LOOKS = ["alone", "kept"] as const;
+export type KindLook = (typeof KIND_LOOKS)[number];
+export const isLook = (s: string): s is KindLook => (KIND_LOOKS as readonly string[]).includes(s);
+export const LOOK_ASKS = { alone: "live-alone", kept: "live-unplug" } as const satisfies Record<KindLook, KindDo>;
+export const LOOK_TRIAL = { alone: "returns", kept: "kept" } as const satisfies Record<KindLook, LightTrial>;
+const SEEN: readonly LightSeen[] = ["yes", "no", "unsure", "lit"];
 
 export const isWay = (s: string): s is KindWay => (KIND_WAYS as readonly string[]).includes(s);
 
@@ -196,6 +209,8 @@ export interface KindProgress {
   cable?: KindCable;
   /** Whether the drawing it described looks like it. */
   drawing?: "yes" | "no";
+  /** What its owner saw at the two looks. */
+  looks?: Partial<Record<KindLook, LightSeen>>;
   stops: KindStop[];
   /** "Not now" on the card. */
   later: boolean;
@@ -235,7 +250,7 @@ export function followKind(p: KindProgress, kb: KindBoard): KindProgress {
   const manner = mannerOf(kb);
   const more = p.risks !== KIND_RISKS || steps.some((s) => !p.steps.includes(s));
   if (!more && steps.join() === p.steps.join() && manner === p.manner && p.model === kb.modelName) return p;
-  const at = !more && (p.at === "read" || p.at === "done" || steps.includes(p.at)) ? p.at : "read";
+  const at = !more && screensOf({ ...p, steps }).includes(p.at) ? p.at : "read";
   return { ...p, steps, manner, model: kb.modelName, at, accepted: p.accepted && !more, risks: KIND_RISKS };
 }
 
@@ -267,7 +282,7 @@ export function parseKinds(raw: unknown): Record<string, KindProgress> {
       const n = record(r.pressed)[s];
       if (typeof n === "number" && n > 0) pressed[s] = n;
     }
-    const screens: readonly KindScreen[] = ["read", "done", ...STEPS];
+    const screens: readonly KindScreen[] = ["read", "done", ...STEPS, ...KIND_LOOKS];
     const stops = (Array.isArray(r.stops) ? r.stops : []).map(record).flatMap((s): KindStop[] => {
       const step = oneOf(screens, s.step);
       const reports = Array.isArray(s.reports) ? s.reports.filter((x): x is string => typeof x === "string") : [];
@@ -281,7 +296,7 @@ export function parseKinds(raw: unknown): Record<string, KindProgress> {
       manner,
       questions,
       accepted,
-      at: (accepted && oneOf<KindScreen>(["read", "done", ...steps], r.at)) || "read",
+      at: (accepted && oneOf<KindScreen>(["read", "done", ...steps, ...(steps.includes("live") && results.live === "worked" ? KIND_LOOKS : [])], r.at)) || "read",
       pressed,
       risks: typeof r.risks === "number" ? r.risks : 0,
       results,
@@ -299,16 +314,20 @@ export function parseKinds(raw: unknown): Record<string, KindProgress> {
     const drawing = oneOf(["yes", "no"] as const, r.drawing);
     if (cable) p.cable = cable;
     if (drawing) p.drawing = drawing;
+    const [alone, kept] = KIND_LOOKS.map((w) => oneOf(SEEN, record(r.looks)[w]));
+    if (alone || kept) p.looks = { ...(alone && { alone }), ...(kept && { kept }) };
     out[key] = p;
   }
   return out;
 }
 
-export const screensOf = (p: KindProgress): KindScreen[] => ["read", ...p.steps, "done"];
+export const screensOf = (p: KindProgress): KindScreen[] => ["read", ...p.steps.flatMap((s): KindScreen[] => (s === "live" && p.results.live === "worked" ? [s, ...KIND_LOOKS] : [s])), "done"];
 
-/** "Step n of m": what may go wrong is the first. */
+/** "Step n of m": what may go wrong is the first. The two looks belong to the
+ *  live step. */
 export function countOf(p: KindProgress): { n: number; count: number } {
-  return { n: screensOf(p).indexOf(p.at) + 1, count: p.steps.length + 1 };
+  const all: KindScreen[] = ["read", ...p.steps, "done"];
+  return { n: all.indexOf(isLook(p.at) ? "live" : p.at) + 1, count: p.steps.length + 1 };
 }
 
 export function screenAfter(p: KindProgress): KindScreen {
@@ -350,6 +369,10 @@ export interface KindShown {
   noted: GuideLight | null;
   /** The cable was out and is in again. */
   replugged: boolean;
+  /** Where a look at the live light is: its keys are lit, the cable is out,
+   *  its owner is asked what they saw (the light from before goes back only
+   *  then), or nothing came of it (`again`). */
+  look: "lit" | "out" | "ask" | "again" | null;
 }
 
 /** Whether "Next" can be pressed; `asked`: it answered on this connection. A
@@ -369,6 +392,9 @@ export function canGoOn(p: KindProgress, shown: KindShown, asked: boolean): bool
       return p.cable !== undefined;
     case "done":
       return false;
+    case "alone":
+    case "kept":
+      return true;
     default:
       return p.results[p.at] !== undefined;
   }
@@ -514,6 +540,8 @@ export function kindText(p: KindProgress, open: readonly string[], report: strin
   if (p.cable) out.push(`Cable: ${CABLE_TEXT[p.cable]}.`);
   for (const s of p.steps) if (isWay(s)) out.push(`${WAY_TEXT[s]}: ${p.results[s] ?? "not answered"}.`);
   out.push(...doneText(p));
+  if (p.looks?.alone) out.push(`Light comes back by itself after a live light: ${p.looks.alone}.`);
+  if (p.looks?.kept) out.push(`Old light still there after the cable was out: ${p.looks.kept === "lit" ? "it stayed lit without the cable" : p.looks.kept}.`);
   if (p.manner !== "reads" && p.pressed.macros) out.push(`Macro on Page Down: ${p.macroOff ? MACRO_TEXT[p.macroOff] : "nobody saw whether it is gone"}.`);
   for (const s of p.stops) out.push(`Stopped at ${s.step}: ${s.why}.`, ...s.reports.map((r) => `  ${r}`));
   return cutMiddle([...out, "", report.trim(), ""].join("\n"), KIND_TEXT_MAX);

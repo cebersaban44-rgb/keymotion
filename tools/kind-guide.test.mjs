@@ -203,6 +203,20 @@ test("a stop is kept for the report; whether the keyboard is locked is the backe
   assert.deepEqual(staysText(undefined), []);
 });
 
+test("the two looks at a live light come behind it, where it worked", () => {
+  const p = { ...freshKind(KINDS.colors), accepted: true, at: "alone", results: { live: "worked" }, looks: { alone: "yes", kept: "lit" } };
+  const all = screensOf(p);
+  assert.deepEqual(all.slice(all.indexOf("live"), all.indexOf("live") + 3), ["live", "alone", "kept"]);
+  assert.deepEqual(countOf(p), countOf({ ...p, at: "live" }));
+  assert.equal(screensOf({ ...p, results: { live: "failed" } }).includes("alone"), false);
+  assert.equal(screensOf({ ...freshKind(KINDS.reads), results: { live: "worked" } }).includes("alone"), false);
+  const back = parseKinds({ a: p }).a;
+  assert.deepEqual([back.at, back.looks], ["alone", { alone: "yes", kept: "lit" }]);
+  // They are no steps: nobody is asked about the risks again for them.
+  assert.equal(followKind(p, KINDS.colors).accepted, true);
+  assert.match(kindText(p, [], ""), /comes back by itself after a live light: yes/);
+});
+
 test("the card and its mark", () => {
   const p = freshKind(KINDS.colors);
   assert.deepEqual([kindInvites(p), kindMarked(p), kindState(p)], [true, false, "new"]);
