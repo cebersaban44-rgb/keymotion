@@ -17,6 +17,7 @@
 //! and `--yes` is the confirmation for flash writes.
 
 mod live_keys;
+mod live_light;
 mod motion;
 mod png;
 
@@ -281,6 +282,26 @@ enum Cmd {
         #[arg(long)]
         yes: bool,
     },
+    /// The same for a stored light: the effect (`--what effect`) or the
+    /// colours of the keys (`--what colors`), as Keymotion's record has them.
+    /// The light that was stored goes back at the end. WRITES FLASH.
+    LiveThenLight {
+        #[arg(long)]
+        what: live_light::What,
+        /// Colours while an effect is stored: write the design on
+        /// Keymotion's page.
+        #[arg(long)]
+        design: bool,
+        #[arg(long, value_delimiter = ',', default_value = "0,700,3000,4500,6000")]
+        gaps: Vec<u64>,
+        #[arg(long, default_value_t = 2.0)]
+        seconds: f32,
+        /// Keymotion's data folder (the usual one when not given).
+        #[arg(long)]
+        data: Option<std::path::PathBuf>,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Store the settings page (`04 17`, captured from AJAZZ's driver):
     /// sleep time, key response level and the Windows key / Alt+F4 /
     /// Alt+Tab locks. The whole page is written every time; unspecified
@@ -458,6 +479,9 @@ fn main() -> Result<()> {
         }
         Cmd::LiveThenKeys { gaps, seconds, record, factory, yes } => {
             live_keys::run(live_keys::Plan { record, factory, gaps, seconds, yes })
+        }
+        Cmd::LiveThenLight { what, design, gaps, seconds, data, yes } => {
+            live_light::run(live_light::Plan { what, design, data, gaps, seconds, yes })
         }
         Cmd::Settings { sleep, response, lock_win, lock_alt_f4, lock_alt_tab, yes } => {
             use kb_protocol::sonix::settings::{KeyboardSettings, Sleep};

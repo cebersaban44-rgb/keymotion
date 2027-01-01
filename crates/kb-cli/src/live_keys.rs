@@ -8,8 +8,9 @@
 
 use anyhow::{Context, Result};
 use kb_core::keymap::LayerMap;
-use kb_core::sonix::DriverError;
+use kb_core::sonix::{DriverError, SonixFf13};
 use kb_protocol::sonix::keymap::{keymap_table, KeyAction, Layer};
+use kb_transport::hid::HidChannel;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
@@ -17,7 +18,7 @@ use std::time::{Duration, Instant};
 
 /// Nothing is sent for so long before each try and before the last write: the
 /// keyboard has left its live state by then (5 to 6 seconds, measured).
-const QUIET: Duration = Duration::from_secs(10);
+pub const QUIET: Duration = Duration::from_secs(10);
 /// Tries at most, and the longest gap: every one that goes through is a write
 /// to the keyboard's memory.
 const TRIES_MAX: usize = 8;
@@ -99,8 +100,35 @@ fn recorded(text: &str, model: &str) -> Result<LayerMap> {
 }
 
 fn usual_record() -> Result<PathBuf> {
-    let roaming = std::env::var_os("APPDATA").context("APPDATA yok; --record ile yolu verin")?;
-    Ok(Path::new(&roaming).join("dev.keymotion").join("keymap.json"))
+    Ok(data_folder()?.join("keymap.json"))
+}
+
+/// Keymotion's data folder.
+pub fn data_folder() -> Result<PathBuf> {
+    let roaming = std::env::var_os("APPDATA").context("APPDATA yok")?;
+    Ok(Path::new(&roaming).join("dev.keymotion"))
+}
+
+/// After [`QUIET`], a green live light for `seconds`, then nothing for `gap`
+/// ms: how many frames went, and how long ago the last one is (ms).
+pub fn green_light(drv: &mut SonixFf13<HidChannel>, geo: &kb_devices::Geometry, seconds: f32, gap: u64) -> (u32, u128) {
+    sleep(QUIET);
+    let (start, mut frames, mut last) = (Instant::now(), 0u32, Instant::now());
+    while start.elapsed() < Duration::from_secs_f32(seconds) {
+        sleep(Duration::from_millis(50));
+        if drv.realtime_frame(geo.keys.iter().map(|k| (k.led, [0x20, 0xC0, 0x40]))).is_ok() {
+            frames += 1;
+        }
+        last = Instant::now();
+    }
+    sleep(Duration::from_millis(gap).saturating_sub(last.elapsed()));
+    (frames, last.elapsed().as_millis())
+}
+
+/// The time now, for a file's name.
+pub fn stamp() -> String {
+    let t = kb_core::clock::now();
+    format!("{}{:02}{:02}-{:02}{:02}{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second)
 }
 
 pub fn run(plan: Plan) -> Result<()> {
@@ -135,32 +163,20 @@ pub fn run(plan: Plan) -> Result<()> {
         println!("Hiçbir şey gönderilmedi. Klavyedeki tuşlar bunlarsa aynı komutu --yes ile çalıştırın.");
         return Ok(());
     }
-    let t = kb_core::clock::now();
-    let now = format!("{}{:02}{:02}-{:02}{:02}{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second);
+    let now = stamp();
     if let Some(text) = &text {
         let copy = format!("keymap-yedek-{now}.json");
         std::fs::write(&copy, text).context("yedek yazılamadı; hiçbir şey gönderilmedi")?;
         println!("Kaydın yedeği: {copy}");
     }
 
-    let frame: Vec<(u8, [u8; 3])> = geo.keys.iter().map(|k| (k.led, [0x20, 0xC0, 0x40])).collect();
     let keys = || map.iter().map(|(&l, &a)| (l, a));
     let mut out = String::new();
     writeln!(out, "{} {now}, beklenen toplam 0x{expected:04X}", model.name)?;
     writeln!(out, "istenen ms | gerçek ms | kare | klavyenin toplamı")?;
     let mut tries = Vec::new();
     for &gap in &plan.gaps {
-        sleep(QUIET);
-        let (start, mut frames, mut last) = (Instant::now(), 0u32, Instant::now());
-        while start.elapsed() < Duration::from_secs_f32(plan.seconds) {
-            sleep(Duration::from_millis(50));
-            if drv.realtime_frame(frame.iter().copied()).is_ok() {
-                frames += 1;
-            }
-            last = Instant::now();
-        }
-        sleep(Duration::from_millis(gap).saturating_sub(last.elapsed()));
-        let waited = last.elapsed().as_millis();
+        let (frames, waited) = green_light(&mut drv, geo, plan.seconds, gap);
         let taken = if frames == 0 {
             Taken::Failed("canlı kare gitmedi".into())
         } else {

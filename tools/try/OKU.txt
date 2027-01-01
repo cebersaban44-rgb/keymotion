@@ -13,3 +13,14 @@ Ne demek?
 - 6000 de "HİÇ ALMADI" ya da "YARIM": 6 sn yetmiyor; --gaps 6000,8000,10000 ile yineleyin.
 - "geri koyma" satırı ALDI değilse: Keymotion > Tuş atama'da bir tuşu değiştirip kaydedin, geri alıp yeniden kaydedin.
 Klavye tuş atamasını geri okutmaz; tek kanıt, yazmanın sonunda söylediği bayt toplamıdır.
+
+Efekt ve tuş renkleri (aynı koşullar; 0 / 700 / 3000 / 4500 / 6000 ms, yaklaşık 95 saniye)
+
+   kb.exe live-then-light --what effect            Ne yazacağını söyler. Sonra --yes ile.
+   kb.exe live-then-light --what colors --design   Aynı; klavyede efekt kayıtlıyken tuş rengi denemek için.
+Sonda Keymotion'ın kaydındaki ışık geri konur. Kaydın yedeği ve tablo bu klasöre yazılır.
+- 0 ms "ALDI": o kayıt canlı ışıktan etkilenmiyor, beklemeden gitmesi doğru.
+- "HİÇ ALMADI": hemen gönderilen kayıt düşüyor, uygulamadaki ikinci deneme onu kurtarıyor (6 sn geç).
+- "YARIM": canlı ışık biterken bir bölümü ulaşıyor; yanlış toplamda yeniden denemek doğru.
+- "kip ALDI, renk tablosu: ...": renklerde yalnız ikinci adım düşüyor.
+Saat burada yok: klavye onu alsa da almasa da aynı yanıtı verir, yalnız ekranına bakarak anlaşılır.
