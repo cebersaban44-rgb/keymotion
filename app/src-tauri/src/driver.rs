@@ -538,9 +538,11 @@ impl<C: FeaturePort> Driver<C> {
 
     /// What has to be put back on the keyboard, by the steps of the guide
     /// that changed it: Shinetek's can't be asked, so the driver knows.
+    /// SparkLink's: what a save left half done.
     pub fn left(&self) -> Vec<UnlockStep> {
         match self {
-            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => Vec::new(),
+            Self::Ff13(_) | Self::Aa(_) => Vec::new(),
+            Self::Spark(d) => d.left(),
             Self::St(d) => d.left(),
         }
     }
