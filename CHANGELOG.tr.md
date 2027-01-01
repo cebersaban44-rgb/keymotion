@@ -101,6 +101,8 @@ ilgilendiren bir değişiklik bunu belirtir.
   Önceden evet dediyseniz Keymotion önce bir kez daha soruyor.
 - Sorun raporlarında bilgisayarın işlemcisinin x64 mü ARM64 mü olduğu da
   yazıyor.
+- Tuşları manyetik olan bir klavyenin yedeğinde artık bu tuşların ayarları da
+  tutuluyor. Keymotion bu ayarları değiştirmiyor ve şimdilik geri yüklemiyor.
 
 ### Düzeltildi
 

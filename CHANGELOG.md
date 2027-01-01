@@ -105,6 +105,8 @@ are only on GitHub. A change that concerns only one of them says so.
   held. If you agreed to it before, Keymotion asks you once more first.
 - Problem reports also say whether the computer has an x64 or an ARM64
   processor.
+- The backup of a keyboard with magnetic switches now also keeps what those are
+  set to. Keymotion doesn't change these settings or put them back yet.
 
 ### Fixed
 
