@@ -36,13 +36,14 @@ fn rest(time: Duration) {
 
 impl Spark {
     /// The one way a write goes out: guarded, once. The reply is waited for
-    /// so that it isn't taken for anything else later; that none comes is no
-    /// proof that nothing was written, so the caller reads back either way.
+    /// so that it isn't taken for anything else later. Whether one came is
+    /// the answer, and no proof that nothing was written: the caller reads
+    /// back either way.
     ///
     /// `profile_changes` is the count the caller started from: a profile
     /// switched since then means that the write would go to another one than
     /// was read ([`SparkError::Changed`]). `told`: see [`guard_write`].
-    fn write_once(&mut self, write: &Write, told: Option<Effect>, profile_changes: u32) -> Result<()> {
+    fn write_once(&mut self, write: &Write, told: Option<Effect>, profile_changes: u32) -> Result<bool> {
         let wire = write.wire()?;
         guard_write(self.known, &wire, told)?;
         drain(&mut *self.port, &mut self.line)?;
@@ -57,7 +58,7 @@ impl Spark {
         let until = Instant::now() + self.port.wait();
         while let Some(r) = receive(&mut *self.port, until.saturating_duration_since(Instant::now()))? {
             if frame::echoes(head, &r) {
-                return Ok(());
+                return Ok(true);
             }
             if frame::refuses(head, &r) {
                 return Err(SparkError::Unknown(head.to_vec()));
@@ -68,7 +69,7 @@ impl Spark {
             }
         }
         tracing::debug!(head = ?head, "no reply to a write");
-        Ok(())
+        Ok(false)
     }
 
     /// The effect and colours of `area`, as they are now.
@@ -94,6 +95,18 @@ impl Spark {
             tracing::debug!(what, look, "not read back yet");
         }
         Err(SparkError::Readback(what))
+    }
+
+    /// Write the effect of `area` exactly as the keyboard reports it: nothing
+    /// to see and nothing to put back, so it is the first write a keyboard
+    /// nobody has written to gets. Returns whether it replied. **Writes the
+    /// keyboard's memory.**
+    pub fn rewrite_effect(&mut self, area: u8) -> Result<bool> {
+        let profile_changes = self.watch().profile_changes;
+        let effect = self.light(area)?.effect;
+        let replied = self.write_once(&Write::Effect { area, effect }, Some(effect), profile_changes)?;
+        self.look_for("effect", &effect, |kb| Ok(kb.light(area)?.effect))?;
+        Ok(replied)
     }
 
     /// Make `area` show `light`, which somebody chose. Returns whether

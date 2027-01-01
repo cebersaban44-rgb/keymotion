@@ -482,6 +482,20 @@ fn a_save_writes_what_differs_once_and_reads_it_back() {
 }
 
 #[test]
+fn the_first_write_changes_nothing() {
+    for silent in [false, true] {
+        let sim = Sim::ak980_max();
+        // Also when nobody could choose it.
+        sim.state().profile_mut().areas[0].base = [1, 3, 80, 50, 0, 8];
+        let (mut kb, s, _) = read(&sim);
+        sim.state().faults.silent_writes = silent;
+        assert_eq!(kb.rewrite_effect(0).unwrap(), !silent);
+        assert_eq!(writes(&sim), [[5, 2, 0, 0, 1, 3, 80, 50, 0, 8]]);
+        assert_eq!(kb.read_all().unwrap(), s);
+    }
+}
+
+#[test]
 fn a_write_is_never_repeated_by_itself() {
     // Not answered, but done: the read-back tells.
     let sim = Sim::ak980_max();
