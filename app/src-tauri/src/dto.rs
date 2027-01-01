@@ -652,6 +652,9 @@ pub struct TrialInfo {
     /// Those open because owners saw them work: nothing to try. Not one the
     /// user said didn't work here: that one is the guide's again.
     pub proven: Vec<kb_features::UnlockStep>,
+    /// Those open only because this computer saved with them before: nobody
+    /// has answered, here or elsewhere, and the guide still asks.
+    pub used: Vec<kb_features::UnlockStep>,
     /// Steps answered "Didn't work" on this keyboard.
     pub failed: Vec<kb_features::UnlockStep>,
     /// The step the guide shows now, open for the session.
@@ -966,6 +969,9 @@ pub enum ReadOnlyReason {
     /// could be compared after the last save. It is done as soon as the
     /// keyboard is on that profile (from 0) again.
     Unproven { profile: u8 },
+    /// Keymotion notes which keyboards it must not write to any more, and
+    /// that file can't be read: it may be this one.
+    NotesDamaged,
 }
 
 /// Why live lights (gauges, music, games, agents, previews) do not show on
@@ -1077,6 +1083,9 @@ pub struct KeyboardBackupInfo {
     /// The keyboard's own profile it is of, from 1, on one that shows only
     /// the active one: it goes back only while that profile is on.
     pub profile: Option<u8>,
+    /// Its file can't be read, or isn't what was saved: it can't go back, and
+    /// nothing but its name is known (`reason` and the rest say nothing).
+    pub damaged: bool,
 }
 
 /// A key a restore left as the keyboard has it.
@@ -1283,6 +1292,9 @@ pub struct KeyboardInfo {
     pub modes: Vec<ModeInfo>,
     pub has_command_channel: bool,
     pub has_display_channel: bool,
+    /// On the cable, and its command channel takes nothing: connected, but
+    /// not answering (device.rs `ChannelFailed`).
+    pub stalled: bool,
     pub ble_name: Option<String>,
     pub ble_address: Option<String>,
     /// Bluetooth only: the paired keyboard says it is connected right now.
@@ -1294,8 +1306,9 @@ pub struct KeyboardInfo {
     /// What the guide or a live light changed on the keyboard, by its steps,
     /// and can't go back yet: Keymotion paused it, a second keyboard is on the
     /// cable, another program talks to this one. It goes back later by
-    /// itself; what is chosen on the keyboard until then is replaced, unless
-    /// the keyboard tells (only the AK820 MAX does, its light).
+    /// itself; what is chosen on the keyboard until then is replaced. Only
+    /// the AK820 MAX tells of a light chosen on it: that one stays, if
+    /// Keymotion is running and the cable is in at that moment.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub put_back_waits: Option<Vec<kb_features::UnlockStep>>,
@@ -1417,6 +1430,8 @@ impl KeyboardInfo {
             modes,
             has_command_channel: k.command.is_some(),
             has_display_channel: k.display.is_some(),
+            // Known by the device actor, once it asked.
+            stalled: false,
             ble_name: k.ble.as_ref().map(|b| b.name.clone()),
             ble_address: k.ble.as_ref().map(|b| b.address_text.clone()),
             // Windows' "connected" property, by its events (kb-transport
@@ -1833,6 +1848,9 @@ pub struct TrayTexts {
     pub conn_bluetooth: String,
     /// A paired Bluetooth keyboard Windows does not see connected.
     pub conn_bluetooth_off: String,
+    /// After the cable's name: the keyboard on it takes nothing.
+    #[serde(default = "default_conn_silent")]
+    pub conn_silent: String,
     pub focus: String,
     pub focus_start: String,
     pub focus_pause: String,
@@ -1976,6 +1994,9 @@ fn default_action_game_body() -> String {
     "Your saved text isn't typed while a game or a full-screen program is in front.".into()
 }
 
+fn default_conn_silent() -> String {
+    "no answer".into()
+}
 fn default_battery_low_title() -> String {
     "Keyboard battery low".into()
 }
@@ -2009,6 +2030,7 @@ impl Default for TrayTexts {
             conn_dongle: s("2.4 GHz receiver"),
             conn_bluetooth: s("Bluetooth"),
             conn_bluetooth_off: s("Bluetooth: not connected"),
+            conn_silent: default_conn_silent(),
             focus: s("Focus timer"),
             focus_start: s("Start"),
             focus_pause: s("Pause"),

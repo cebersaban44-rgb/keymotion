@@ -37,6 +37,12 @@ export function otherProfile(raw: string): { now: number; wanted: number } | nul
   return m ? { now: Number(m[1]), wanted: Number(m[2]) } : null;
 }
 
+/** The first number in the text, as `{n}`. */
+export function numberIn(raw: string): { n: number } | undefined {
+  const m = /\d+/.exec(raw);
+  return m ? { n: Number(m[0]) } : undefined;
+}
+
 /** "… may be playing on the keyboard (Ctrl, Shift)": the keys named. */
 export function stuckKeys(raw: string): string | null {
   const m = /may be playing on the keyboard \(([^)]+)\)/i.exec(raw);
@@ -52,6 +58,8 @@ const RULES: Rule[] = [
   [/^action path$/i, "act.err.path"],
   [/^action text$/i, "act.err.text"],
   [/^(action name$|no such action$|actions unavailable$|actions not saved)/i, "act.err.save"],
+  // Before the cause, which has a message of its own (kb_core::spark).
+  [/only a part of it was saved/i, "err.spark.partly"],
   // A survey answer (messages/mod.rs `answer`): stable codes, first, since
   // "survey offline: …" carries the network's own words ("timed out").
   [/^survey offline\b/i, "err.survey.offline"],
@@ -76,7 +84,7 @@ const RULES: Rule[] = [
   [/the keyboard on the usb cable could not be read/i, "err.aa.notRead"],
   [/did not answer when it was opened; it is tried again later/i, "err.aa.reopenLater"],
   [/could not be backed up first, so nothing was restored/i, "err.aa.restoreNoBackup"],
-  [/backup is not of the keyboard on the usb cable|backup is from another keyboard/i, "err.aa.otherKeyboard"],
+  [/backup is not of the keyboard on the usb cable|backup is from another keyboard|backup is another keyboard's/i, "err.aa.otherKeyboard"],
   [/not a keyboard backup|backup not read|backup format \d+ is not known|backup damaged:/i, "err.aa.badBackup"],
   [/does not look as expected, so nothing is written/i, "err.aa.notSane"],
   [/no backup of the keyboard could be saved/i, "err.aa.noBackup"],
@@ -84,10 +92,16 @@ const RULES: Rule[] = [
   [/magnetic settings of \d+ keys changed after a|nothing is written to this keyboard any more/i, "aa.ro.magnetic.short"],
   [/another program changed the magnetic settings/i, "err.spark.others"],
   [/magnetic settings could not be compared after a save/i, "aa.ro.unproven.short"],
+  [/own notes about this kind of keyboard can't be read/i, "aa.ro.notes.short"],
   [/from before the save were not stored/i, "err.spark.notKept"],
   [/a macro plays in one way on this keyboard/i, "err.spark.oneWay"],
   [/a macro that ends with a key held down/i, "err.spark.held"],
   [/keys were painted in another program/i, "err.spark.painted"],
+  [/macro is too long: there is room for \d+ more steps/i, "err.spark.room", numberIn],
+  [/this keyboard has room for \d+ macros/i, "err.spark.slots", numberIn],
+  [/^no answer to \[/i, "err.spark.silent"],
+  [/keyboard does not know \[/i, "err.spark.unknown"],
+  [/doesn't tell where its keys are/i, "err.spark.noDrawing"],
   [/keyboard is on profile \d+, and this belongs to profile/i, "err.spark.profile", (raw) => otherProfile(raw) ?? undefined],
   [/keyboard is switched to the other system/i, "err.spark.system"],
   [/settings changed while they were being read/i, "err.spark.changed"],
@@ -157,6 +171,10 @@ const RULES: Rule[] = [
   [/nothing to put in the profile/i, "err.profile.nothing"],
   [/blocked by (the )?safety guard/i, "err.guard"],
   [/screen upload stopped/i, "err.uploadStopped"],
+  // The keyboard is there and takes nothing (kb-transport `WriteStalled`),
+  // in every family. After the restore and the upload that broke off on it:
+  // theirs say more.
+  [/the keyboard took no report for \d+ ms/i, "err.stalled"],
   [/live mode is off/i, "err.liveOff"],
   [/fn key cannot be reassigned/i, "err.fn"],
   [/unsupported keyboard firmware/i, "err.firmware"],
@@ -168,7 +186,7 @@ const RULES: Rule[] = [
   // "AA": "the effect read back differs from what was written".
   [/echoed different data|checksum|read back differs from what was written/i, "err.verify"],
   // "AA": "no answer to command 0x13", "only 32 of 64 bytes were written".
-  [/refused|no valid echo|stayed busy|timed? ?out|status 0x|no answer to command|bytes were written/i, "err.noAnswer"],
+  [/refused|no valid echo|stayed busy|timed? ?out|status 0x|no answer to (command|a write)|bytes were written/i, "err.noAnswer"],
   // A file or folder (Rust's "… (os error 5)"), not the keyboard: a settings
   // file Windows wouldn't let Keymotion write isn't "can't reach the keyboard".
   [/\(os error \d+\)/i, "err.save"],
@@ -202,7 +220,11 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.spark.oneWay",
   "err.spark.held",
   "err.spark.painted",
+  "err.spark.partly",
+  "err.spark.room",
+  "err.spark.slots",
   "aa.ro.unproven.short",
+  "aa.ro.notes.short",
   "err.aa.color",
   "err.aa.cancelled",
   "err.aa.cancelledBefore",
@@ -242,6 +264,7 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.tooLarge",
   "err.badFile",
   "err.noKeyboard",
+  "err.stalled",
   // A survey answer that waits for the connection, the service, a new day,
   // or can't be given any more from here.
   "err.survey.offline",

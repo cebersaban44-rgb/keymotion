@@ -69,6 +69,8 @@ pub struct Facts {
     pub app_version: String,
     pub time: String,
     pub windows: String,
+    /// `kb_winsys::os::Processor::describe`.
+    pub processor: String,
     pub webview: String,
     pub ui_language: String,
     /// What happened, for a problem report (an error, a crash note).
@@ -101,6 +103,9 @@ pub fn keyboard_line(k: &KeyboardInfo) -> String {
     }
     if !k.has_command_channel {
         line.push_str(", no command channel");
+    }
+    if k.stalled {
+        line.push_str(", takes no commands");
     }
     line
 }
@@ -148,6 +153,7 @@ pub fn report(f: &Facts) -> String {
     s.push_str(&format!("Created: {}\n", f.time));
     s.push_str(&format!("App version: {}\n", f.app_version));
     s.push_str(&format!("Windows: {}\n", f.windows));
+    s.push_str(&format!("Processor: {}\n", f.processor));
     s.push_str(&format!("WebView2: {}\n", f.webview));
     s.push_str(&format!("UI language: {}\n", f.ui_language));
     if let Some(context) = f.context.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
@@ -473,9 +479,13 @@ pub fn summarize_reasons(reasons: &[String]) -> Vec<String> {
     out
 }
 
-/// The start of a support request: the app and Windows versions.
-pub fn support_request(app_name: &str, app_version: &str, windows: &str, details: &str) -> String {
-    format!("{app_name} keyboard support request\nApp version: {app_version}\nWindows: {windows}\n\n{details}")
+/// The start of a support request: the app and Windows versions, and the
+/// kind of processor.
+pub fn support_request(app_name: &str, app_version: &str, windows: &str, processor: &str, details: &str) -> String {
+    format!(
+        "{app_name} keyboard support request\nApp version: {app_version}\nWindows: {windows}\n\
+         Processor: {processor}\n\n{details}"
+    )
 }
 
 /// A keyboard the app doesn't know yet, for a support request: its ids and
@@ -588,6 +598,7 @@ mod tests {
             app_version: "1.3.0".into(),
             time: "t".into(),
             windows: "w".into(),
+            processor: "x64".into(),
             webview: "v".into(),
             ui_language: "en".into(),
             context,
@@ -739,6 +750,7 @@ mod tests {
             app_version: "0.1.0".into(),
             time: "2026-11-11T14:03:22+03:00".into(),
             windows: "Windows 11 Core 25H2 (build 26200.7171)".into(),
+            processor: "x64".into(),
             webview: "142.0.3595.65".into(),
             ui_language: "tr".into(),
             context: None,
@@ -752,9 +764,13 @@ mod tests {
         };
         let r = report(&f);
         assert!(r.starts_with("Keymotion diagnostics\n"), "{r}");
-        for part in
-            ["App version: 0.1.0", "WebView2: 142.0.3595.65", "25H2", "calendar.json (2.0 KB)", "keymap.json (12 B)"]
-        {
+        for part in [
+            "App version: 0.1.0",
+            "Processor: x64\nWebView2: 142.0.3595.65",
+            "25H2",
+            "calendar.json (2.0 KB)",
+            "keymap.json (12 B)",
+        ] {
             assert!(r.contains(part), "{part} missing:\n{r}");
         }
         assert!(r.contains("Last 2 log lines"));
@@ -769,6 +785,7 @@ mod tests {
             app_version: "1.3.0".into(),
             time: "t".into(),
             windows: "w".into(),
+            processor: "x64".into(),
             webview: "v".into(),
             ui_language: "en".into(),
             context: None,
@@ -790,6 +807,7 @@ mod tests {
             app_version: "1".into(),
             time: "t".into(),
             windows: "unknown".into(),
+            processor: "x64".into(),
             webview: "unknown".into(),
             ui_language: "en".into(),
             context: None,
@@ -809,6 +827,7 @@ mod tests {
             app_version: "0.1.0".into(),
             time: "t".into(),
             windows: "w".into(),
+            processor: "x64".into(),
             webview: "v".into(),
             ui_language: "en".into(),
             context: Some(
@@ -858,9 +877,9 @@ second line"
             assert!(r.contains(part), "{part:?} missing:\n{r}");
         }
         assert!(!r.contains("hid#") && !r.contains("serial"), "paths stay out:\n{r}");
-        assert!(
-            support_request("Keymotion", "0.1.0", "Windows 11", &r).starts_with("Keymotion keyboard support request\n")
-        );
+        assert!(support_request("Keymotion", "0.1.0", "Windows 11", "ARM64", &r).starts_with(
+            "Keymotion keyboard support request\nApp version: 0.1.0\nWindows: Windows 11\nProcessor: ARM64\n"
+        ));
         assert!(!r.contains("receiver"), "{r}");
     }
 

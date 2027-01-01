@@ -30,7 +30,7 @@ pub struct Told {
 const MAX_DRAWINGS: usize = 32;
 
 /// `base` with what its keyboard told, the same one each time. `None` when
-/// most keys have no name: then the codes don't mean what the app thinks, and
+/// most keys have no name of their own: then the codes don't mean what the app thinks, and
 /// a drawing would be a guess.
 pub fn model(base: &'static Model, told: &Told) -> Option<&'static Model> {
     type Made = (&'static str, Told, &'static Model);
@@ -63,11 +63,15 @@ pub fn geometry(told: &Told) -> Option<Geometry> {
     let mut used = HashSet::new();
     let (mut keys, mut named) = (Vec::with_capacity(told.keys.len()), 0);
     for k in &told.keys {
-        let name = boards::key_name(k.hid);
-        named += usize::from(name.is_some());
-        let (id, label) = name.unwrap_or_default();
-        // The pages find a key by its id: no two are the same.
-        let id = if id.is_empty() || !used.insert(id.clone()) { format!("key-{}", k.led) } else { id };
+        let (id, label) = boards::key_name(k.hid).unwrap_or_default();
+        // The pages find a key by its id: no two are the same. Twenty keys of
+        // one name are no names either.
+        let id = if !id.is_empty() && used.insert(id.clone()) {
+            named += 1;
+            id
+        } else {
+            format!("key-{}", k.led)
+        };
         keys.push(KeySpec {
             id,
             label,
@@ -132,13 +136,18 @@ mod tests {
 
     #[test]
     fn keys_without_a_name_have_a_number_and_most_need_a_name() {
-        let mut told =
-            Told { keys: vec![key(0, 0x29, 0.0, 0.0), key(1, 0x29, 1.0, 0.0), key(2, 0, 2.0, 0.0)], ..Told::default() };
+        let mut told = Told {
+            keys: vec![key(0, 0x29, 0.0, 0.0), key(1, 0x29, 1.0, 0.0), key(2, 0x3A, 2.0, 0.0)],
+            ..Told::default()
+        };
         let g = model(base(), &told).unwrap().geometry.clone().unwrap();
-        assert_eq!(g.keys.iter().map(|k| k.id.as_str()).collect::<Vec<_>>(), ["esc", "key-1", "key-2"]);
-        told.keys.push(key(3, 0, 3.0, 0.0));
-        told.keys[1].hid = 0;
-        assert!(model(base(), &told).is_none());
+        assert_eq!(g.keys.iter().map(|k| k.id.as_str()).collect::<Vec<_>>(), ["esc", "key-1", "f1"]);
+        // Half of them, whether the others have none or the same one again.
+        for hid in [0, 0x29] {
+            told.keys.truncate(3);
+            told.keys.push(key(3, hid, 3.0, 0.0));
+            assert!(model(base(), &told).is_none(), "{hid:02X}");
+        }
         assert!(model(base(), &Told::default()).is_none());
     }
 }

@@ -23,7 +23,8 @@
 use super::{Journal, Keyboard, Port, Result, StError};
 use kb_protocol::shinetek::guard::{check, Packet};
 use kb_protocol::shinetek::light::Light;
-use kb_protocol::shinetek::{cmd, Board, Dialect, LEDS, MAGIC, PART_LEDS, REPORT_LEN, VID};
+use kb_protocol::shinetek::macros::{self, MacroKey};
+use kb_protocol::shinetek::{cmd, Board, Dialect, LEDS, MACRO_PART_LEN, MAGIC, PART_LEDS, REPORT_LEN, VID};
 use kb_protocol::sonix::Rgb;
 use kb_transport::hid::{Bus, HidInterface};
 use kb_transport::TransportError;
@@ -142,6 +143,15 @@ pub struct Faults {
     pub reset_before: Option<usize>,
     /// The ids the status reports instead of the keyboard's own.
     pub ids: Option<(u16, u16)>,
+    /// Every answer to a status request says that the light was just changed
+    /// with the keyboard's keys, whoever changed it and when.
+    pub marks_answers: bool,
+    /// A light or painted colours from the computer are reported the same
+    /// way, as if chosen on the keyboard, when this many more packets have
+    /// come, or a second later.
+    pub echo_after: Option<usize>,
+    /// The n-th packet finds this light just chosen with the keyboard's keys.
+    pub light_before: Option<(usize, Light)>,
 }
 
 /// Everything the simulated keyboard holds and saw.
@@ -172,11 +182,19 @@ pub struct SimState {
     pub table: Option<u8>,
     /// Keys that act as others.
     pub keys: BTreeMap<u8, u8>,
+    /// Keys that play a macro: how often, and its steps. A key's own code
+    /// takes it off again, as AJAZZ's pages have it.
+    pub macros: BTreeMap<u8, (u8, Vec<MacroKey>)>,
     /// Packets received, as written.
     pub packets: Vec<Vec<u8>>,
     pub faults: Faults,
     /// Colours on their way into the table.
     incoming: [Rgb; LEDS],
+    /// Reports for [`Faults::echo_after`], the packet each waits for, and the
+    /// time it doesn't wait longer than.
+    echoes: VecDeque<(usize, Duration, Vec<u8>)>,
+    /// A macro on its way.
+    incoming_macro: Vec<u8>,
     replies: VecDeque<Vec<u8>>,
     started: Instant,
     clock: Duration,
@@ -202,9 +220,12 @@ impl SimState {
             paint: [[0; 3]; LEDS],
             table: None,
             keys: BTreeMap::new(),
+            macros: BTreeMap::new(),
             packets: Vec::new(),
             faults: Faults::default(),
             incoming: [[0; 3]; LEDS],
+            echoes: VecDeque::new(),
+            incoming_macro: Vec::new(),
             replies: VecDeque::new(),
             started: Instant::now(),
             clock: Duration::ZERO,
@@ -233,6 +254,7 @@ impl SimState {
         self.painted = false;
         self.live = false;
         self.keys.clear();
+        self.macros.clear();
         let report = self.status_report(0xAA);
         self.replies.push_back(report);
     }
@@ -303,12 +325,15 @@ impl SimState {
         if self.faults.reset_before == Some(n) {
             self.press_reset_keys();
         }
+        if let Some((_, light)) = self.faults.light_before.filter(|(at, _)| *at == n) {
+            self.press_light_keys(light);
+        }
         let answers = !self.silent() && n > self.faults.slow_start && self.faults.mute_from.is_none_or(|m| n < m);
         // The shortest silences the makers' tools keep.
         let mut quiet = (3, "another packet");
         match packet {
             Packet::Status if answers => {
-                let report = self.status_report(0);
+                let report = self.status_report(u8::from(self.faults.marks_answers));
                 self.replies.push_back(report);
             }
             Packet::ReadColors(part) if answers && !self.bare => {
@@ -349,8 +374,24 @@ impl SimState {
                 self.paint = self.incoming;
                 self.painted = true;
             }
+            Packet::MacroStart { .. } => {
+                quiet = (20, "a macro's first part");
+                self.incoming_macro = wire[6..6 + MACRO_PART_LEN].to_vec();
+            }
+            Packet::MacroPart(part) => {
+                quiet = (20, "a macro's second part");
+                self.incoming_macro.extend(&wire[6..6 + MACRO_PART_LEN]);
+                if part == 2 {
+                    quiet = (200, "a macro");
+                    let block = std::mem::take(&mut self.incoming_macro);
+                    assert_eq!(block.len(), 3 * MACRO_PART_LEN, "a macro without its first parts");
+                    self.keys.remove(&block[1]);
+                    self.macros.insert(block[1], macros::parse(&block).expect("a whole block"));
+                }
+            }
             Packet::Key { key, code } => {
                 quiet = (200, "a key's assignment");
+                self.macros.remove(&key);
                 if key == code {
                     self.keys.remove(&key);
                 } else {
@@ -359,12 +400,25 @@ impl SimState {
             }
         }
         self.quiet_until = (self.clock + Duration::from_millis(quiet.0), quiet.1);
+        if let (Some(more), Packet::Effect(_) | Packet::PaintSave) = (self.faults.echo_after, packet) {
+            let report = self.status_report(1);
+            self.echoes.push_back((n + more, self.clock + Duration::from_secs(1), report));
+        }
+        self.say_back(n);
         Ok(wire.len())
+    }
+
+    /// What is due of [`Self::echoes`] once `packets` have come.
+    fn say_back(&mut self, packets: usize) {
+        while self.echoes.front().is_some_and(|(packet, until, _)| *packet <= packets || *until <= self.clock) {
+            self.replies.extend(self.echoes.pop_front().map(|(_, _, report)| report));
+        }
     }
 
     /// Time passes: the keyboard speaks up by itself now and then.
     fn pass(&mut self, time: Duration) {
         self.clock += time;
+        self.say_back(self.packets.len());
         while self.clock >= self.unasked_at {
             self.unasked_at += UNASKED_EVERY;
             if self.board.dialect() == Dialect::Ff02 && !self.silent() {

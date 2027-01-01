@@ -128,13 +128,15 @@ fn the_guide_goes_through_its_steps_and_the_pages_open() {
     worked(&mut a, &[UnlockStep::Macros]);
     look(&mut a);
     assert!(open(&a).contains(&UnlockStep::Restore), "each step was one, in small");
-    // Nothing goes on its own now either.
-    let sent = asked(&sim);
+    // Nothing goes on its own now either, but the question what the keys
+    // show, while a page shows it.
+    let (sent, written) = (asked(&sim), writes(&sim));
     for _ in 0..3 {
         look(&mut a);
-        a.send_mirror();
     }
     assert_eq!(asked(&sim), sent);
+    a.send_mirror();
+    assert_eq!((asked(&sim), writes(&sim)), (sent + 9, written));
     save(&mut a, 70).unwrap();
     assert_eq!(sim.state().profile().areas[0].base[1], 6);
     assert!(save(&mut a, 5).is_err(), "another family's number");
@@ -199,7 +201,8 @@ fn a_changed_magnetic_setting_closes_it_for_good() {
 
 #[test]
 fn what_is_put_back_waits_for_what_a_save_waits_for() {
-    for (name, block) in BLOCKS {
+    // AJAZZ's music program is for Shinetek's keyboards alone.
+    for (name, block) in BLOCKS.into_iter().filter(|(name, _)| !name.contains("music")) {
         let dir = TempDir::new("guided-spark-blocked");
         let (mut a, sim) = backed_up(&dir);
         let before = held(&sim);
@@ -212,9 +215,83 @@ fn what_is_put_back_waits_for_what_a_save_waits_for() {
         assert!(a.driver_due().is_some(), "{name}");
         a.run_driver_due();
         assert_eq!(writes(&sim), sent, "{name}");
+        a.enumerate();
+        assert_eq!(info(&a).put_back_waits, Some(vec![UnlockStep::Effect]), "{name}");
         unblock(&mut a);
-        a.run_driver_due();
+        later(&mut a);
         assert_eq!(held(&sim), before, "{name}");
-        assert!(a.driver_due().is_none(), "{name}");
+        assert!(a.driver_due().is_none() && info(&a).put_back_waits.is_none(), "{name}");
+    }
+}
+
+/// A pause holds back what it is about, and nothing else.
+#[test]
+fn a_pause_of_macros_holds_back_the_macro_alone() {
+    for (action, waits) in [(GuideAction::LightOther, false), (GuideAction::MacroPut, true)] {
+        let dir = TempDir::new("guided-spark-pause");
+        let (mut a, sim) = backed_up(&dir);
+        let before = held(&sim);
+        step(&mut a, action.clone());
+        crate::remote::PAUSED.set(Some(FeatureId::Macros));
+        show_step(&mut a, None);
+        look(&mut a);
+        assert_eq!(held(&sim) != before, waits, "{action:?}");
+        unblock(&mut a);
+        later(&mut a);
+        assert_eq!(held(&sim), before, "{action:?}");
+    }
+}
+
+/// A real one takes nothing until `Facts::writable` says so, and isn't even
+/// opened: that would read all of it.
+#[test]
+fn a_real_one_is_asked_nothing_yet() {
+    for name in ["sparklink-ak820v2", "sparklink-ak980max"] {
+        let dir = TempDir::new("guided-spark-real");
+        // Something an earlier version left behind changes nothing of that.
+        let (mut first, sim) = actor(name, &dir);
+        for action in [GuideAction::Ask, GuideAction::Backup, GuideAction::LightOther] {
+            assert_eq!(step(&mut first, action).state, GuideState::Done, "{name}");
+        }
+        let Ports::Sim(board) = &first.ports else { unreachable!("simulated") };
+        let mut board = board.again();
+        board.real = true;
+        std::mem::forget(first.command.take());
+        drop(first);
+        let (sent, opened) = (asked(&sim), board.opened.clone());
+        let mut a = actor_with(board, &dir);
+        plug(&mut a, false);
+        plug(&mut a, true);
+        assert!(!a.facts().unwrap().writable && !info(&a).facts.writable, "{name}");
+        a.handle(Request::Refresh);
+        a.mirror = Some(MirrorExpect::default());
+        a.handle(lit(LightLayer::Music));
+        let no = WriteBlock::NoWriter.to_string();
+        for action in [
+            GuideAction::Ask,
+            GuideAction::Backup,
+            GuideAction::LightSame,
+            GuideAction::LightDimmer,
+            GuideAction::LightOther,
+            GuideAction::LightBack,
+            GuideAction::Compare,
+            GuideAction::AfterReplug,
+            GuideAction::PaintEsc,
+            GuideAction::KeyChange,
+            GuideAction::MacroPut,
+        ] {
+            show_step(&mut a, action.step());
+            let key = a.trial_key().unwrap();
+            let refused = call(&mut a, |reply| Request::GuideStep { key, action: action.clone(), reply });
+            assert_eq!(refused.unwrap_err(), no, "{name}: {action:?}");
+        }
+        show_step(&mut a, None);
+        for _ in 0..3 {
+            a.send_live();
+            a.send_mirror();
+            look(&mut a);
+        }
+        assert_eq!(save(&mut a, 65).unwrap_err(), no, "{name}");
+        assert_eq!((asked(&sim), opened.load(Ordering::SeqCst)), (sent, 0), "{name}");
     }
 }

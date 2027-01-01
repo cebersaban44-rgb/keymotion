@@ -93,6 +93,7 @@ pub fn stops(e: &SparkError) -> Option<StopReason> {
         | SparkError::MagneticByOthers(_)
         | SparkError::MagneticUnclear(_) => StopReason::SettingsChanged,
         SparkError::MagneticChanged(_) | SparkError::Locked => StopReason::MagneticChanged,
+        SparkError::Partly(e) => return stops(e),
         SparkError::Blocked(_)
         | SparkError::Channel(_)
         | SparkError::KeptKey { .. }
@@ -182,6 +183,19 @@ impl SparkDriver {
     /// Something of the guide's is still changed.
     pub(super) fn left_changed(&self) -> bool {
         self.notes.undo.is_some()
+    }
+
+    /// The steps that changed it.
+    pub(super) fn parts_left(&self) -> Vec<UnlockStep> {
+        let parts = self.notes.undo.iter().flat_map(|u| &u.parts);
+        parts
+            .map(|part| match part {
+                Part::Light => UnlockStep::Effect,
+                Part::Key => UnlockStep::Keymap,
+                Part::Macro => UnlockStep::Macros,
+                Part::Paint => UnlockStep::PerKey,
+            })
+            .collect()
     }
 
     /// Put back what the guide left changed, each part with a save of its
@@ -412,12 +426,13 @@ impl Steps for SparkDriver {
         let result = self.kb.compare_with(&backup, self.backup_here);
         self.after_io();
         if let Err(SparkError::MagneticChanged(cells)) = &result {
-            self.lock(cells.len());
+            // Its error is in the log, and the backup this compares with stays.
+            let _ = self.lock(cells.len());
         }
         self.check(result)
     }
 
-    fn put_macro(&mut self) -> Result<(), Error> {
+    fn put_macro(&mut self, _held: &LayerMap) -> Result<(), Error> {
         self.writable()?;
         let before = self.before()?;
         let cell = find_key(&before, PAGE_DOWN).ok_or(Error::NotNow)?;

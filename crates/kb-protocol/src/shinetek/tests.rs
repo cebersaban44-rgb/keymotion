@@ -3,6 +3,7 @@
 
 use super::guard::{check, Blocked, Packet, Talk, FOREIGN, NEVER};
 use super::light::{Colors, Light, RAINBOW};
+use super::macros::MacroKey;
 use super::status::{Event, Link, Shown, Status};
 use super::*;
 
@@ -235,7 +236,7 @@ fn every_other_command_is_refused() {
         let mut allowed = Vec::new();
         for command in 0..=255u8 {
             let mut any = false;
-            for data in ["", "F0", "00 04 02 00 07", "01", "01 4E 48"] {
+            for data in ["", "F0", "00 04 02 00 07", "01", "01 4E 48", "01 4E 01 02 04 05 04 85"] {
                 any |= check(board, &wire(command, &hex(data))).is_ok();
             }
             if any {
@@ -244,7 +245,8 @@ fn every_other_command_is_refused() {
                 assert_eq!(check(board, &wire(command, &[])), Err(Blocked::Command(command)));
             }
         }
-        let mut list = vec![cmd::KEY, cmd::EFFECT, cmd::SAVE_PAINT, cmd::PAINT, cmd::STATUS, cmd::READ_COLORS];
+        let mut list = cmd::MACRO_PARTS.to_vec();
+        list.extend([cmd::KEY, cmd::EFFECT, cmd::SAVE_PAINT, cmd::PAINT, cmd::STATUS, cmd::READ_COLORS]);
         list.extend(cmd::LIVE_PARTS);
         list.extend(cmd::PAINT_PARTS);
         assert_eq!(allowed, list);
@@ -325,6 +327,7 @@ fn samples(board: Board) -> Vec<Vec<u8>> {
             live::frame(board, &all).unwrap(),
             paint::store(board, &all).unwrap(),
             keys::reset(board, 0x4E).unwrap(),
+            macros::assign(board, 0x4E, 1, &typed(0x04, 30)).unwrap(),
         ];
         wires.extend(steps.into_iter().flatten().map(|s| s.wire));
     }
@@ -336,11 +339,12 @@ fn nothing_may_follow_a_packets_own_bytes() {
     for board in Board::ALL {
         for good in samples(board) {
             check(board, &good).unwrap();
-            let colors = good.len() == WIRE_LEN && good[5] >= 0xF0;
+            // Live or stored colours, or a macro: 54 bytes of data.
+            let full = good.len() == WIRE_LEN && (good[5] >= 0xF0 || cmd::MACRO_PARTS.contains(&good[5]));
             // The first byte that is always zero.
             let from = match (board.dialect(), good[good.len().min(5)]) {
                 (Dialect::Ff01, _) => 6,
-                _ if colors => 60,
+                _ if full => 60,
                 (_, cmd::STATUS | cmd::SAVE_PAINT) => 6,
                 (_, cmd::READ_COLORS | cmd::PAINT) => 7,
                 (_, cmd::KEY) => 9,
@@ -373,9 +377,12 @@ fn nothing_may_follow_a_packets_own_bytes() {
 #[test]
 fn a_forgotten_command_byte_is_not_an_empty_packet() {
     for board in FF02 {
-        // Command 00 writes a macro.
-        assert_eq!(check(board, &wire(0, &[])), Err(Blocked::Command(0)));
-        assert_eq!(check(board, &wire(0, &hex("01 04 01 02 05 82 05 02"))), Err(Blocked::Command(0)));
+        // Command 00 writes a macro, and passes only as the start of one.
+        // Here the other commands' data behind it, and behind nothing else.
+        assert_eq!(check(board, &wire(0, &[])), Err(Blocked::Values(0)));
+        for good in samples(board).iter().filter(|w| !cmd::MACRO_PARTS.contains(&w[5])) {
+            assert_eq!(check(board, &wire(0, &good[6..60])), Err(Blocked::Values(0)), "{good:02X?}");
+        }
         // The report ID forgotten: every byte one to the left.
         let mut shifted = status::request(board).unwrap();
         shifted.rotate_left(1);
@@ -789,4 +796,181 @@ fn the_ak820_only_hears_of_effects() {
     }
     assert!(!talk.is_live());
     assert!(live::read_request(Board::Ak820, 0).is_err());
+}
+
+/// `n` keys from `first` on, each pressed and let go again after 50 ms.
+fn typed(first: u8, n: u8) -> Vec<MacroKey> {
+    let one = |i: u8| [true, false].map(|down| MacroKey { key: first + i % 26, down, wait_ms: 50 });
+    (0..n).flat_map(one).collect()
+}
+
+/// The bytes of AJAZZ's pages for the same macro (read from both pages,
+/// 2026-12-31; its Windows program sends the same but for uneven waits).
+#[test]
+fn a_macro_is_sent_as_the_pages_send_it() {
+    let step = |key, down, wait_ms| MacroKey { key, down, wait_ms };
+    let uneven = [step(0xE1, true, 34), step(0x04, true, 36), step(0x04, false, 437), step(0xE1, false, 2500)].to_vec();
+    let letters = "04 05 04 85 05 05 05 85 06 05 06 85 07 05 07 85 08 05 08 85 09 05 09 85 0A 05 0A 85 0B 05 0B 85 \
+                   0C 05 0C 85 0D 05 0D 85 0E 05 0E 85 0F 05 0F 85 10 05";
+    let more = "10 85 11 05 11 85 12 05 12 85 13 05 13 85 14 05 14 85 15 05 15 85 16 05 16 85 17 05 17 85 \
+                18 05 18 85 19 05 19 85 1A 05 1A 85 1B 05 1B 85 1C 05 1C 85 1D 05 1D 85";
+    let cases = [
+        (1, typed(0x04, 1), ["00 01 3E 01 02 04 05 04 85".to_string(), "01".into(), "02".into()]),
+        (255, typed(0x04, 1), ["00 01 3E FF 02 04 05 04 85".into(), "01".into(), "02".into()]),
+        (2, uneven, ["00 01 3E 02 04 E1 03 04 04 04 A9 E1 D9".into(), "01".into(), "02".into()]),
+        (1, typed(0x04, 13), [format!("00 01 3E 01 1A {letters}"), "01 10 85".into(), "02".into()]),
+        (
+            1,
+            typed(0x04, 30),
+            [
+                format!("00 01 3E 01 3C {letters}"),
+                format!("01 {more}"),
+                "02 04 05 04 85 05 05 05 85 06 05 06 85 07 05 07 85".into(),
+            ],
+        ),
+    ];
+    for board in FF02 {
+        for (times, steps, sent) in &cases {
+            let packets = macros::assign(board, 0x3E, *times, steps).unwrap();
+            let wires: Vec<_> = packets.iter().map(|s| s.wire.clone()).collect();
+            assert_eq!(wires, sent.each_ref().map(|s| packet(s)));
+            assert_eq!(packets.iter().map(|s| s.pause_ms).collect::<Vec<_>>(), [20, 20, 200]);
+            let mut talk = Talk::new(board);
+            say(&mut talk, &packets).unwrap();
+            // And the key is itself again.
+            say(&mut talk, &keys::reset(board, 0x3E).unwrap()).unwrap();
+            let block: Vec<u8> = wires.iter().flat_map(|w| w[6..60].to_vec()).collect();
+            let (again, read) = macros::parse(&block).unwrap();
+            let rounded = |s: &MacroKey| MacroKey { wait_ms: macros::rounded_ms(s.wait_ms).unwrap(), ..*s };
+            assert_eq!((again, read), (*times, steps.iter().map(rounded).collect()));
+        }
+    }
+}
+
+#[test]
+fn a_wait_is_counted_as_the_pages_count_it() {
+    let byte = |ms| {
+        let steps = [MacroKey { key: 4, down: true, wait_ms: ms }, MacroKey { key: 4, down: false, wait_ms: ms }];
+        macros::assign(Board::Ak820Max, 0x4E, 1, &steps).map(|p| (p[0].wire[11], p[0].wire[13]))
+    };
+    for (ms, sent) in [
+        (0, 0x01),
+        (14, 0x01),
+        (15, 0x02),
+        (24, 0x02),
+        (25, 0x03),
+        (304, 0x1E),
+        (305, 0x1F),
+        (310, 0x1F),
+        (311, 0x26),
+        (324, 0x26),
+        (325, 0x27),
+        (1000, 0x34),
+        (1524, 0x3E),
+        (1525, 0x3F),
+        (1550, 0x3F),
+        (1551, 0x50),
+        (1649, 0x50),
+        (1650, 0x51),
+        (3050, 0x5F),
+        (3100, 0x5F),
+        (3101, 0x63),
+        (3499, 0x63),
+        (3500, 0x64),
+        (30499, 0x7E),
+        (30500, 0x7F),
+        (31000, 0x7F),
+    ] {
+        assert_eq!(byte(ms), Ok((sent, sent | 0x80)), "{ms} ms");
+    }
+    // The pages make 31 seconds of it and say nothing.
+    assert_eq!(byte(31_001), Err(CodecError::MacroWait(31_001)));
+}
+
+/// A key left down would stay down on the computer.
+#[test]
+fn a_macro_lets_go_of_every_key() {
+    let step = |key, down| MacroKey { key, down, wait_ms: 10 };
+    let put = |board, steps: &[MacroKey]| macros::assign(board, 0x4E, 1, steps);
+    for board in FF02 {
+        for (steps, why) in [
+            (vec![], CodecError::MacroSteps(0)),
+            (typed(4, 31), CodecError::MacroSteps(62)),
+            (vec![step(0xE0, true), step(4, true), step(4, false)], CodecError::MacroHolds(0xE0)),
+            (vec![step(4, false)], CodecError::MacroLetsGo(4)),
+            (vec![step(4, true), step(4, false), step(4, false)], CodecError::MacroLetsGo(4)),
+            (vec![step(0xE9, true), step(0xE9, false)], CodecError::Target(0xE9)),
+            (vec![step(FN_KEY, true), step(FN_KEY, false)], CodecError::Target(FN_KEY)),
+            (vec![step(0, true), step(0, false)], CodecError::Target(0)),
+        ] {
+            assert_eq!(put(board, &steps), Err(why));
+        }
+        assert_eq!(macros::assign(board, FN_KEY, 1, &typed(4, 1)), Err(CodecError::Key(FN_KEY)));
+        assert!(matches!(macros::assign(board, 0x4E, 0, &typed(4, 1)), Err(CodecError::Range { .. })));
+    }
+    assert!(matches!(put(Board::Ak820, &typed(4, 1)), Err(CodecError::Unsupported(_))));
+}
+
+/// The guard reads the macro itself: what the codec refuses doesn't pass
+/// there either, in whichever part it shows.
+#[test]
+fn a_macro_that_is_none_does_not_pass() {
+    for board in FF02 {
+        for bad in [
+            // No such layer, key, times or number of steps.
+            "00 02 4E 01 02 04 05 04 85",
+            "00 00 4E 01 02 04 05 04 85",
+            "00 01 DF 01 02 04 05 04 85",
+            "00 01 4E 00 02 04 05 04 85",
+            "00 01 4E 01 00",
+            "00 01 4E 01 3D 04 05 04 85",
+            // Fewer steps than it says, or more.
+            "00 01 4E 01 03 04 05 04 85",
+            "00 01 4E 01 02 04 05 04 85 05 05",
+            // No key, no wait; a key left down, or let go before.
+            "00 01 4E 01 02 00 05 00 85",
+            "00 01 4E 01 02 E9 05 E9 85",
+            "00 01 4E 01 02 04 00 04 85",
+            "00 01 4E 01 02 04 05 04 05",
+            "00 01 4E 01 02 04 85 04 05",
+        ] {
+            assert_eq!(check(board, &packet(bad)), Err(Blocked::Values(0)), "{bad}");
+        }
+        for bad in ["01 00 05", "01 04 05 00 00 04 85", "02 E9 05", "02 04 00"] {
+            assert!(matches!(check(board, &packet(bad)), Err(Blocked::Values(1 | 2))), "{bad}");
+        }
+
+        // What only shows once the parts are read together.
+        let good: Vec<_> = macros::assign(board, 0x4E, 1, &typed(4, 30)).unwrap().into_iter().map(|s| s.wire).collect();
+        let order = |r: Result<Packet, Blocked>| assert!(matches!(r, Err(Blocked::Order(..))), "{r:?}");
+        let started = |parts: usize| {
+            let mut talk = Talk::new(board);
+            for w in &good[..parts] {
+                talk.pass(w).unwrap();
+            }
+            talk
+        };
+        order(started(0).pass(&good[1]));
+        order(started(1).pass(&good[0]));
+        order(started(1).pass(&good[2]));
+        order(started(2).pass(&good[1]));
+        order(started(3).pass(&good[2]));
+        // Nothing goes in between, the way out of everything else included.
+        let rest = samples(board).into_iter().filter(|w| !cmd::MACRO_PARTS.contains(&w[5]));
+        for other in rest {
+            order(started(1).pass(&other));
+            order(started(2).pass(&other));
+        }
+        // The last key is never let go; a step is missing; one too many.
+        for last in
+            ["02 04 05 04 85 05 05 05 85 06 05 06 85 07 05 07 05", "02 04 05 04 85 05 05 05 85 06 05 06 85 07 05"]
+        {
+            assert_eq!(started(2).pass(&packet(last)), Err(Blocked::Values(2)), "{last}");
+        }
+        let one_more = packet("02 04 05 04 85 05 05 05 85 06 05 06 85 07 05 07 85 08 05 08 85");
+        assert_eq!(started(2).pass(&one_more), Err(Blocked::Values(2)));
+    }
+    for w in samples(Board::Ak820Max) {
+        assert!(check(Board::Ak820, &w).is_err());
+    }
 }

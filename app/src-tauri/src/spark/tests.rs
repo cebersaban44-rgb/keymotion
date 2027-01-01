@@ -65,6 +65,10 @@ fn opening_reads_everything_and_backs_it_up_once() {
     sim.state().profile_mut().areas[0].base[1] = 7;
     driver(&sim, Some(&dir.0));
     assert_eq!(backups_in(&dir).len(), 2);
+    // Its eight colours are: only a program changes those.
+    sim.state().profile_mut().areas[0].palette[9] ^= 0xFF;
+    driver(&sim, Some(&dir.0));
+    assert_eq!(backups_in(&dir).len(), 3);
 }
 
 #[test]
@@ -180,7 +184,7 @@ fn a_save_the_cable_cut_off_is_compared_before_anything_else_is_written() {
         // A difference found only now is no reason to lock it: its owner may
         // have made it meanwhile.
         assert_eq!((d.read_only(), d.next_due()), (None, None), "{touched:?}");
-        assert!(kept::proof_of(&dir.0, USB, d.kb.info().board).is_none());
+        assert!(kept::closed(&dir.0, USB, d.kb.info().board).unwrap().1.is_none());
         change_key(&sim, 0x06);
         assert_eq!(d.restore(&first.1.snapshot, None).unwrap().keys, 1);
         assert_eq!(driver(&sim, Some(&dir.0)).read_only(), None);
@@ -216,7 +220,7 @@ fn every_save_proves_itself() {
         assert_eq!(proofs(&sim) - asked, questions, "{code:02X}");
         asked = proofs(&sim);
     }
-    assert!(kept::proof_of(&dir.0, USB, d.kb.info().board).is_none(), "nothing is open");
+    assert!(kept::closed(&dir.0, USB, d.kb.info().board).unwrap().1.is_none(), "nothing is open");
 }
 
 #[test]
@@ -300,6 +304,28 @@ fn it_is_opened_through_the_ports_and_shows_its_keys() {
     assert!(matches!(d.live_frame(Vec::new()), Err(Error::Waits(_))));
 }
 
+/// Which keyboards are closed is in two files: one that can't be read closes
+/// them all, and stays where it is.
+#[test]
+fn notes_that_cannot_be_read_close_the_keyboard() {
+    for file in ["spark-locked.json", "spark-unproven.json"] {
+        for text in ["{", r#"{"version":9,"keyboards":{}}"#] {
+            let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-notes"));
+            driver(&sim, Some(&dir.0));
+            let first = backups_in(&dir).remove(0).1.snapshot;
+            change_key(&sim, 0x05);
+            std::fs::write(dir.0.join(file), text).unwrap();
+            for _ in 0..2 {
+                let mut d = driver(&sim, Some(&dir.0));
+                assert_eq!(d.read_only(), Some(ReadOnly::NotesDamaged));
+                assert!(matches!(d.restore(&first, None), Err(Error::Refused(_))));
+                assert_eq!(std::fs::read_to_string(dir.0.join(file)).unwrap(), text);
+            }
+            assert_eq!(writes(&sim), 0);
+        }
+    }
+}
+
 #[test]
 fn a_damaged_backup_is_none() {
     let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-damaged"));
@@ -318,6 +344,10 @@ fn a_damaged_backup_is_none() {
         let e = load::<SparkSnapshot>(&at, &file).unwrap_err();
         assert!(e.contains("not what was saved"), "{e}");
         assert!(backups_in(&dir).is_empty());
+        // The list says that it is there and can't go back.
+        let shown = crate::device::list_keyboard_backups(&at, Some(USB));
+        assert_eq!((shown.len(), &shown[0].file), (1, &file));
+        assert!(shown[0].damaged && shown[0].matches && shown[0].saved_at_ms == backup.saved_at_ms);
     }
     std::fs::write(at.join(&file), text).unwrap();
     assert_eq!(load::<SparkSnapshot>(&at, &file).unwrap(), backup);
@@ -478,7 +508,7 @@ mod saves {
         let map =
             LayerMap::from([(Q, KeyAction::key(0x05)), (W, KeyAction::key(0x05)), (A as u8, KeyAction::key(0x05))]);
         assert_eq!(d.apply_keymap_from(Layer::Base, &map, None).unwrap(), 2, "kept");
-        assert_eq!((sim.state().profile().keys[0][usize::from(Q)], key(&sim)), (0x5001, 0x05));
+        assert_eq!((key(&sim), sim.state().profile().keys[0][usize::from(Q)]), (0x05, 0x5001));
     }
 
     #[test]
@@ -521,7 +551,9 @@ mod saves {
         )
         .unwrap();
         d.write_macros_from(&[], None).unwrap();
-        assert_eq!(d.contents().unwrap().macros[0], MacroContents::Empty);
+        let now = d.contents().unwrap();
+        assert_eq!(now.macros[0], MacroContents::Empty);
+        assert!(now.base.actions.is_empty(), "the page says that its keys go back to default");
         d.write_macros_from(&[press(5, 30)], None).unwrap();
         assert_eq!(d.contents().unwrap().macros[0], MacroContents::Steps(press(5, 30)));
     }
@@ -575,6 +607,149 @@ mod saves {
         d.apply_per_key(vec![(Q, [1, 2, 3])], 2).unwrap();
         sim.state().switch_profile(0);
         assert!(d.apply_per_key(vec![(Q, [1, 2, 3])], 2).is_err());
+    }
+
+    #[test]
+    fn a_key_whose_macro_is_gone_can_get_another_job() {
+        let (sim, dir) = (with_macros(), TempDir::new("spark-macro-gone"));
+        sim.state().profile_mut().keys[0][usize::from(Q)] = 0xF507;
+        let mut d = driver(&sim, Some(&dir.0));
+        let now = d.contents().unwrap();
+        assert_eq!(now.base.actions[&Q], KeyAction::Macro { slot: 7, play: MacroPlay::Once });
+        assert!(now.base.fixed.is_empty());
+        d.apply_keymap_from(Layer::Base, &LayerMap::from([(Q, KeyAction::key(0x05))]), None).unwrap();
+        assert_eq!(sim.state().profile().keys[0][usize::from(Q)], 0x05);
+    }
+
+    #[test]
+    fn a_macro_goes_on_playing_as_it_did() {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-plays-on"));
+        let mut d = driver(&sim, Some(&dir.0));
+        let press = |code, ms| [StepKind::KeyDown, StepKind::KeyUp].map(|k| MacroStep::new(k, code, ms)).to_vec();
+        let head = |sim: &Sim| sim.state().profile().macros[0].head;
+        // As a profile does it: its keys, and then the macros they play.
+        let held = LayerMap::from([(Q, KeyAction::Macro { slot: 0, play: MacroPlay::WhileHeld })]);
+        d.apply_keymap_from(Layer::Base, &held, None).unwrap();
+        assert_eq!((head(&sim)[0], d.contents().unwrap().base.actions), (0, held.clone()));
+        d.write_macros_from(&[press(4, 20)], None).unwrap();
+        assert_eq!(head(&sim), [1, 2, 0, 0xFF, 0xFF, 4]);
+        // The next profile has other steps for the same key, and then one
+        // step is changed on the page.
+        for ms in [30, 40] {
+            d.write_macros_from(&[press(5, ms)], None).unwrap();
+            assert_eq!(head(&sim), [1, 2, 0, 0xFF, 0xFF, 4]);
+            assert_eq!(d.contents().unwrap().base.actions, held);
+        }
+        // 300 times, in a mode AJAZZ's page shows like the others: the app has
+        // no word for that many.
+        sim.state().profile_mut().macros[0].head = [1, 2, 0, 44, 1, 2];
+        d.write_macros_from(&[press(6, 20)], None).unwrap();
+        assert_eq!(head(&sim), [1, 2, 0, 44, 1, 0]);
+    }
+
+    /// The cable goes anywhere in a macro save: the next connection puts the
+    /// slots right, each as it was or as it was to be.
+    #[test]
+    fn a_macro_save_that_broke_off_is_put_right() {
+        let press = |code, n: usize| {
+            let steps = [StepKind::KeyDown, StepKind::KeyUp].map(|k| MacroStep::new(k, code, 20));
+            steps.iter().cycle().take(2 * n).copied().collect::<Vec<_>>()
+        };
+        // Slot 0 is new, slot 2 gets another one, slot 3 goes.
+        let wanted = vec![press(9, 20), Vec::new(), press(7, 10)];
+        // A broken off save of another profile isn't forgotten for this one's.
+        {
+            let dir = TempDir::new("spark-halfway-two");
+            let sim = with_macros();
+            let mut d = driver(&sim, Some(&dir.0));
+            let other = HalfwaySave { profile: 3, slots: vec![Halfway { slot: 1, held: None, gets: None }] };
+            d.halfway.push(other.clone());
+            d.write_macros_from(&[press(4, 1)], None).unwrap();
+            drop(d);
+            assert_eq!(driver(&sim, Some(&dir.0)).halfway, [other]);
+        }
+        let begun = |dir: &TempDir| {
+            let sim = with_macros();
+            let mut d = driver(&sim, Some(&dir.0));
+            d.write_macros_from(&[Vec::new(), Vec::new(), press(4, 1), press(8, 20)], None).unwrap();
+            let at = sim.state().requests.len();
+            (sim, d, at)
+        };
+        let dir = TempDir::new("spark-halfway");
+        let (sim, mut d, at) = begun(&dir);
+        d.write_macros_from(&wanted, None).unwrap();
+        let after = d.contents().unwrap().macros;
+        let asked = sim.state().requests[at..].to_vec();
+        let writes: Vec<usize> = (0..asked.len()).filter(|&i| matches!(asked[i][..2], [7, 2 | 4])).collect();
+        assert!(writes.len() > 8, "{writes:?}");
+        for write in writes {
+            for cut in [write + 1, write + 2] {
+                let dir = TempDir::new("spark-halfway");
+                let (sim, mut d, at) = begun(&dir);
+                let before = d.contents().unwrap().macros;
+                sim.state().faults.gone_from = Some(at + cut);
+                assert!(d.write_macros_from(&wanted, None).is_err());
+                drop(d);
+                sim.state().faults = Default::default();
+                let mut d = driver(&sim, Some(&dir.0));
+                assert_eq!(d.left().is_empty(), d.next_due().is_none(), "a pause of macros holds it back");
+                while d.next_due().is_some_and(|t| t <= Instant::now()) {
+                    d.run_due().unwrap();
+                }
+                let now = d.contents().unwrap().macros;
+                for slot in 0..16 {
+                    assert!([&before[slot], &after[slot]].contains(&&now[slot]), "request {cut}, slot {slot}: {now:?}");
+                }
+                assert!(d.next_due().is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn a_save_that_ended_after_a_part_says_so() {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-partly"));
+        let mut d = driver(&sim, Some(&dir.0));
+        let press = |code, n: usize| {
+            let steps = [StepKind::KeyDown, StepKind::KeyUp].map(|k| MacroStep::new(k, code, 20));
+            steps.iter().cycle().take(2 * n).copied().collect::<Vec<_>>()
+        };
+        // Too many steps in all: nothing is written, not even the first.
+        let n = writes(&sim);
+        let over = d.write_macros_from(&[press(4, 1), press(5, 480)], None).unwrap_err().to_string();
+        assert!(over.contains("room for 958 more steps") && !over.contains("only a part"), "{over}");
+        assert_eq!(writes(&sim), n);
+        // The second one's second part gets lost.
+        sim.state().faults.lost_part = Some(1);
+        let e = d.write_macros_from(&[press(4, 1), press(5, 10)], None).unwrap_err().to_string();
+        assert!(e.contains("only a part of it was saved"), "{e}");
+        sim.state().faults.lost_part = None;
+        d.run_due().unwrap();
+        let now = d.contents().unwrap().macros;
+        assert_eq!((&now[0], &now[1]), (&MacroContents::Steps(press(4, 1)), &MacroContents::Empty));
+    }
+
+    #[test]
+    fn what_another_program_did_is_backed_up_before_an_effect_too() {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-effect-fresh"));
+        let mut d = driver(&sim, Some(&dir.0));
+        change_key(&sim, 0x05);
+        let effect = EffectSettings { mode: 70, color: [0; 3], rainbow: true, brightness: 5, speed: 2, direction: 0 };
+        d.apply_effect(&effect).unwrap();
+        assert_eq!(reasons(&dir), [Reason::FirstConnect, Reason::Changed]);
+    }
+
+    #[test]
+    fn without_a_drawing_no_key_is_changed() {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-no-drawing"));
+        {
+            // Codes that say nothing about a key's name.
+            let mut st = sim.state();
+            st.factory[0].iter_mut().filter(|c| matches!(c, 4..=0xE7)).for_each(|c| *c = 0x5001);
+        }
+        let mut d = driver(&sim, Some(&dir.0));
+        assert!(d.told().as_ref().and_then(kb_devices::drawn::geometry).is_none());
+        d.apply_keymap_from(Layer::Base, &LayerMap::from([(Q, KeyAction::key(0x05))]), None).unwrap_err();
+        assert_eq!(writes(&sim), 0);
     }
 
     #[test]
@@ -667,14 +842,14 @@ mod guide {
         d.change_key(&Default::default()).unwrap();
         assert_eq!(page_down(&sim), 0x48);
         d.key_back().unwrap();
-        d.put_macro().unwrap();
+        d.put_macro(&Default::default()).unwrap();
         assert_eq!(page_down(&sim), 0xF50F);
         assert_eq!(sim.state().profile().macros[15].steps.len(), 18, "nine letters, down and up");
         d.macro_back().unwrap();
         // One after the other without the way back in between.
         d.change_key(&Default::default()).unwrap();
-        d.put_macro().unwrap();
-        d.put_macro().unwrap();
+        d.put_macro(&Default::default()).unwrap();
+        d.put_macro(&Default::default()).unwrap();
         d.change_key(&Default::default()).unwrap();
         assert_eq!((page_down(&sim), sim.state().profile().macros[15].steps.len()), (0x48, 0));
         d.key_back().unwrap();
@@ -701,7 +876,7 @@ mod guide {
             |d| d.other_light().map(drop),
             |d| d.dimmer().map(drop),
             |d| d.change_key(&Default::default()),
-            |d| d.put_macro(),
+            |d| d.put_macro(&Default::default()),
         ];
         for (i, step) in steps.into_iter().enumerate() {
             for cut in [false, true] {
@@ -818,7 +993,7 @@ mod guide {
         sim.state().profile_mut().keys[0][usize::from(cell)] = 0x05;
         d.connect();
         assert!(matches!(d.change_key(&Default::default()), Err(Error::NotNow)));
-        assert!(matches!(d.put_macro(), Err(Error::NotNow)));
+        assert!(matches!(d.put_macro(&Default::default()), Err(Error::NotNow)));
         assert_eq!(writes(&sim), 0);
     }
 }

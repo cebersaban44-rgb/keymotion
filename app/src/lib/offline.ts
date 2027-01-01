@@ -87,6 +87,7 @@ export const OFFLINE_KEYBOARD: KeyboardInfo = {
   modes: [],
   hasCommandChannel: false,
   hasDisplayChannel: false,
+  stalled: false,
   bleName: null,
   bleAddress: null,
   bleConnected: false,

@@ -4,16 +4,21 @@
 //
 // - KeyboardNotices: nothing is written to it, and why; another program
 //   seems to talk to it. On every page that writes to the keyboard.
+// - StalledNotice: a keyboard of any family that is on the cable and
+//   doesn't answer, and what helps. Only where its state stands (the
+//   Overview, the Connection page); a save says it itself.
 // - LiveLightsNotice: live lighting doesn't show on its keys for now, and
 //   why. On every page that turns live lighting on.
 
-import { MessageSquareWarning, RadioTower } from "lucide-react";
+import { Loader2, MessageSquareWarning, RadioTower } from "lucide-react";
+import { useState } from "react";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { aaStatusOf } from "../lib/aa";
 import { liveOffReason, notSaneBody } from "../lib/aaText";
 import { errorRule } from "../lib/errorRules";
 import { errorMessage } from "../lib/errors";
 import { useT, type MessageKey } from "../lib/i18n";
+import { askKeyboardAgain } from "../lib/ipc";
 import { useReport } from "../lib/report";
 import { useActiveKeyboard } from "../lib/store";
 import { InfoBar } from "./controls";
@@ -23,6 +28,7 @@ const READ_ONLY: Record<string, { title: MessageKey; body: MessageKey }> = {
   "no-backup": { title: "aa.ro.backup.title", body: "aa.ro.backup.body" },
   "magnetic-changed": { title: "aa.ro.magnetic.title", body: "aa.ro.magnetic.body" },
   unproven: { title: "aa.ro.unproven.title", body: "aa.ro.unproven.body" },
+  "notes-damaged": { title: "aa.ro.notes.title", body: "aa.ro.notes.body" },
 };
 
 /** Nothing is written to the keyboard, and why; another program seems to
@@ -46,7 +52,7 @@ export function KeyboardNotices({ kb }: { kb: KeyboardInfo }) {
           title={t(text.title)}
           data={`aa-read-only-${ro.kind}${readFailed ? "-read" : ""}`}
           actions={
-            (ro.kind === "not-sane" && !readFailed) || ro.kind === "magnetic-changed" ? (
+            (ro.kind === "not-sane" && !readFailed) || ro.kind === "magnetic-changed" || ro.kind === "notes-damaged" ? (
               <button
                 type="button"
                 className="btn-secondary"
@@ -54,14 +60,16 @@ export function KeyboardNotices({ kb }: { kb: KeyboardInfo }) {
                   openReport({
                     kind: "bug",
                     title: `[Problem] ${kb.modelName} firmware ${kb.firmware ?? "?"}: only read, ${
-                      ro.kind === "magnetic-changed" ? "magnetic settings changed" : "not as expected"
+                      ro.kind === "magnetic-changed" ? "magnetic settings changed" : ro.kind === "notes-damaged" ? "own notes damaged" : "not as expected"
                     }`,
                     // The reasons come grouped (diagnostics.rs
                     // summarize_reasons), one per line.
                     context:
                       ro.kind === "magnetic-changed"
                         ? `The magnetic settings of ${ro.keys} keys changed after a save.`
-                        : `The keyboard does not look as expected:\n${
+                        : ro.kind === "notes-damaged"
+                          ? "Which keyboards are locked can't be read."
+                          : `The keyboard does not look as expected:\n${
                             (ro.kind === "not-sane" && ro.reasons.map((r) => `- ${r}`).join("\n")) || "(no reason given)"
                           }`,
                   })
@@ -83,6 +91,42 @@ export function KeyboardNotices({ kb }: { kb: KeyboardInfo }) {
         </InfoBar>
       )}
     </>
+  );
+}
+
+/** The keyboard is connected and doesn't answer: what helps, and "Try
+ *  again" for who did it without pulling the cable. Nothing else says so on
+ *  the page, and it goes by itself once the keyboard answers. */
+export function StalledNotice({ kb, className }: { kb: KeyboardInfo; className?: string }) {
+  const t = useT();
+  const [asking, setAsking] = useState(false);
+  if (!kb.stalled) return null;
+  const again = async () => {
+    setAsking(true);
+    try {
+      await askKeyboardAgain();
+    } catch (e) {
+      // Still no answer: the notice stays, and says all there is to say.
+      console.warn("the keyboard still doesn't answer", e);
+    } finally {
+      setAsking(false);
+    }
+  };
+  return (
+    <InfoBar
+      tone="warn"
+      className={className}
+      title={t("stalled.title")}
+      data="stalled"
+      actions={
+        <button type="button" className="btn-secondary" disabled={asking} onClick={() => void again()} data-stalled-retry>
+          {asking && <Loader2 size={15} className="animate-spin" aria-hidden />}
+          {t("stalled.retry")}
+        </button>
+      }
+    >
+      <span className="block max-w-[80ch]">{t("stalled.body")}</span>
+    </InfoBar>
   );
 }
 

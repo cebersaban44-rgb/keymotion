@@ -1,4 +1,4 @@
-use super::macros::Over;
+use super::macros::{Halfway, Left, Over};
 use super::sim::Sim;
 use super::*;
 use kb_protocol::spark::keymap::{Binding, Code};
@@ -1385,6 +1385,13 @@ fn somebodys_macro_is_left_alone() {
     taken(kb.set_macro_play(&s, theirs, Play::Times(0), 1));
     taken(kb.clear_macro(&s, theirs));
     assert!(!kb.take_back_macro(&s, 2, &made(2)).unwrap());
+    // As long as the caller's and played the same way, and other steps.
+    let mut others = made(2);
+    others.steps.iter_mut().for_each(|s| s.code = 0x1E);
+    kb.set_macro(&s, 0, Over::Nothing, &others).unwrap();
+    assert!(!kb.take_back_macro(&s, 0, &made(2)).unwrap() && kb.take_back_macro(&s, 0, &others).unwrap());
+    sim.state().requests.clear();
+    kb = opened(&sim);
     // An empty slot that a key plays already, on any layer.
     assert!(matches!(
         kb.set_macro(&s, 15, Over::Nothing, &made(2)),
@@ -1729,4 +1736,74 @@ fn a_part_that_is_not_painted_ends_it() {
         landed += state.requests[at - 1..].iter().filter(|r| r[..2] == [5, 4]).count();
     }
     assert!(landed <= 9);
+}
+
+/// The cable goes before any request of a macro save: what is left in the
+/// slot is told from what somebody else put there, and goes back.
+#[test]
+fn a_macro_left_halfway_is_known_and_goes_back() {
+    // Over a longer one, over a shorter one, into an empty slot, and out.
+    for (held, new) in [(Some(40), Some(20)), (Some(4), Some(32)), (None, Some(32)), (Some(32), None)] {
+        let mut seen = std::collections::HashSet::new();
+        for after in 1.. {
+            let sim = Sim::ak980_max();
+            let mut kb = opened(&sim);
+            let mut s = kb.read_all().unwrap();
+            if let Some(count) = held {
+                let mut before = made(count);
+                before.steps.iter_mut().for_each(|s| s.delay_ms += 1000);
+                kb.set_macro(&s, 3, Over::Nothing, &before).unwrap();
+                s = kb.read_all().unwrap();
+            }
+            let was = in_slot(&s, 3).cloned();
+            let gets = new.map(|count| made(count).record(3).unwrap());
+            let halfway = Halfway { slot: 3, held: was.clone(), gets };
+            let stored = serde_json::to_string(&halfway).unwrap();
+            assert_eq!(serde_json::from_str::<Halfway>(&stored).unwrap(), halfway);
+            let at = sim.state().requests.len() + after;
+            sim.state().faults.gone_from = Some(at);
+            let r = match (&was, new) {
+                (Some(was), Some(count)) => kb.set_macro(&s, 3, Over::Macro(was), &made(count)),
+                (None, Some(count)) => kb.set_macro(&s, 3, Over::Nothing, &made(count)),
+                (Some(was), None) => kb.clear_macro(&s, was),
+                (None, None) => unreachable!("nothing to do"),
+            };
+            sim.state().faults = sim::Faults::default();
+            let mut kb = opened(&sim);
+            let left = halfway.left(&kb.read_all().unwrap().macros);
+            seen.insert(left);
+            if r.is_ok() {
+                assert_eq!(left, Left::After);
+                break;
+            }
+            assert_ne!(left, Left::Other, "before request {after}: {r:?}");
+            kb.restore_macro(&s, 3).unwrap();
+            assert_eq!(kb.read_all().unwrap(), s, "before request {after}");
+        }
+        assert!(seen.contains(&Left::Before) && seen.contains(&Left::Between), "{held:?} {new:?}: {seen:?}");
+        // Somebody else's.
+        let sim = with_macro();
+        let theirs = read(&sim).1;
+        let halfway = Halfway { slot: 2, held: None, gets: Some(made(2).record(2).unwrap()) };
+        assert_eq!(halfway.left(&theirs.macros), Left::Other);
+    }
+}
+
+#[test]
+fn several_macros_are_looked_at_before_the_first() {
+    let sim = with_macro();
+    let (kb, s, _) = read(&sim);
+    let held = in_slot(&s, 2).cloned();
+    let check = |clear: &[snapshot::MacroRecord], write: &[(u8, Option<snapshot::MacroRecord>, NewMacro)]| {
+        kb.check_macros(&s, clear, write)
+    };
+    check(&[], &[(0, None, made(900)), (1, None, made(58))]).unwrap();
+    check(held.as_slice(), &[(0, None, made(960))]).unwrap();
+    let full = check(&[], &[(0, None, made(900)), (1, None, made(60))]);
+    assert!(matches!(full, Err(SparkError::MacroRoom { free: 58 })));
+    assert!(check(&[], &[(0, None, made(2)), (16, None, made(2))]).is_err());
+    assert!(check(&[], &[(0, None, made(2)), (1, None, made(3))]).is_err());
+    assert!(kb.check_keys(&s, &keys(&[(W, 0x06), (Q, 0x07)])).is_ok());
+    assert!(kb.check_keys(&s, &keys(&[(W, 0x06), (Q, 0x5001)])).is_err());
+    assert!(macro_writes(&sim).is_empty() && key_writes(&sim).is_empty());
 }
