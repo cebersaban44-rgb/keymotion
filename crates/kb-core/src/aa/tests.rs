@@ -3285,6 +3285,20 @@ fn a_brand_s_own_vendor_id_is_the_keyboard_s() {
     assert!(!Sim::usb().names_vendor(0x38A6));
 }
 
+/// An Epomaker HE80 that is off says 25, a number its maker lists for other
+/// keyboards (issue #374).
+#[test]
+fn off_is_saved_on_a_keyboard_that_reports_it_with_another_number() {
+    let sim = Sim::he80();
+    let mut k = he80(&sim);
+    k.read_all().unwrap();
+    let off = EffectSettings { mode: 0, brightness: 5, speed: 3, direction: 0, ..red_breath() };
+    k.apply_effect(&off).unwrap();
+    let read = sim.state().effect_read();
+    assert_eq!(read[..12], [25, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 1, 5, 3, 0], "what the keyboard reports");
+    assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+}
+
 #[test]
 fn an_effect_only_the_keyboard_offers_does_not_close_it_and_comes_back() {
     let sim = Sim::he80();

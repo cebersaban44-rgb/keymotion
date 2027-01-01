@@ -158,6 +158,8 @@ pub struct SimState {
     /// What its lights have: an effect write past that is the driver's
     /// mistake.
     pub lights: Lights,
+    /// The number a read gives for a light that is off ([`Sim::he80`]: 25).
+    pub off_reads: u8,
     /// The board has the maker's extra effects (22 and up); one without them
     /// ignores such a mode.
     pub extra_effects: bool,
@@ -316,6 +318,7 @@ impl SimState {
             custom_color: false,
             lights,
             extra_effects: false,
+            off_reads: 0,
             palette_color: [FACTORY_EFFECT[1], FACTORY_EFFECT[2], FACTORY_EFFECT[3]],
             per_key: vec![0u8; perkey::LEN],
             macros: vec![0u8; macros::AREA_LEN],
@@ -373,7 +376,7 @@ impl SimState {
     /// The effect as a read shows it.
     pub fn effect_read(&self) -> [u8; effect::LEN] {
         let mut e = self.effect;
-        e[0] = mode_as_read(e[0]);
+        e[0] = if e[0] == 0 { self.off_reads } else { mode_as_read(e[0]) };
         if self.custom_color {
             e[1..4].copy_from_slice(&[0xFF; 3]);
             e[8] = 1;
@@ -926,6 +929,9 @@ impl Sim {
             s.charge = 0;
             s.tft_frames = 0;
             s.faults.unanswered = vec![(cmd::DEFAULT_FN, 0)];
+            // Measured on 2027-01-01, before any write and after one of 0:
+            // `19 FF FF FF 00 00 00 00 01 05 03 00 …` while it is dark.
+            s.off_reads = 25;
         }
         sim
     }
