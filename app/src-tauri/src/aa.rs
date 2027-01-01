@@ -29,7 +29,7 @@ use crate::driver::Error;
 use crate::dto::{AaReadBack, AaStatus, ChargeState, DeviceReport, LiveLightsOff, ReadOnlyReason, ReportedScreen};
 use kb_core::aa::{
     AaEffect, AaError, AaKeyboard, AaLayout, AaMacroEntry, AaSnapshot, Binding, DeviceInfo, EffectColor, EffectRead,
-    OutputPort, RestoreReport, Section, Sixth, UsbIdentity,
+    Options, OptionsChange, OptionsPick, OutputPort, RestoreReport, Section, Sixth, UsbIdentity,
 };
 use kb_core::keymap::LayerMap;
 use kb_devices::Model;
@@ -248,6 +248,23 @@ pub struct AaTarget {
     pub data_dir: Option<PathBuf>,
 }
 
+/// A change of its own settings that is not known to have gone through, on a
+/// keyboard without whole ones ([`AaDriver::settings_cut`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CutSettings {
+    /// Which one ([`backups::KeptOptions::at_ms`]).
+    pub at_ms: u64,
+    /// What the keyboard held before it, and what it was to hold.
+    pub held: Options,
+    pub new: Options,
+    /// What is there now is what this change leaves when it is cut off: what
+    /// was there before can go back. Else nothing is written over it.
+    pub fits: bool,
+    /// Its keys, colours and macros are those of the keyboard it was made on.
+    pub same: bool,
+    change: OptionsChange,
+}
+
 /// One "AA" keyboard on its FF68 command channel, as the app drives it.
 pub struct AaDriver {
     kb: AaKeyboard<AaPort>,
@@ -279,9 +296,9 @@ pub struct AaDriver {
     seen: Option<String>,
     /// What is on disk about its sixth level ([`backups::sixth`]).
     sixth: Sixth,
-    /// The model is known to be wireless, whatever its model code says
-    /// ([`Self::has_battery`]).
-    wireless: bool,
+    /// Whether the keyboard is wireless, where that is on record of its model
+    /// ([`Model::wireless`]).
+    wireless: Option<bool>,
 }
 
 impl AaDriver {
@@ -313,9 +330,7 @@ impl AaDriver {
             read_back: AaReadBack::default(),
             seen: None,
             sixth,
-            wireless: model.modes.iter().any(|m| {
-                m.kind != kb_devices::ConnectionKind::Usb || m.capabilities.contains(&kb_devices::Capability::Battery)
-            }),
+            wireless: model.wireless(),
         })
     }
 
@@ -374,6 +389,7 @@ impl AaDriver {
                 self.reset_reads = 0;
                 let sane = self.kb.is_sane();
                 self.read = Read::Done { sane };
+                self.forget_landed_options(&snap);
                 if sane {
                     tracing::info!(record = %self.target.record_id, "\"AA\" keyboard read; writes allowed");
                     self.ensure_backup(&snap, app_effect);
@@ -998,6 +1014,145 @@ impl AaDriver {
         self.check(r)
     }
 
+    /// Its own settings, the sleep time and the key response time, as it
+    /// held them at the last read, and whether it has a sleep time to speak
+    /// of (it is wireless). `None` where its maker's driver offers none, and
+    /// where what it holds is not known to this project.
+    pub fn settings(&self) -> Option<(Options, bool)> {
+        let usb = self.target.usb;
+        if !self.kb.layout().options(usb.vid, usb.pid) {
+            return None;
+        }
+        let held = Options::decode(&self.kb.snapshot()?.options.0).ok()?;
+        Some((held, self.sleeps()))
+    }
+
+    /// [`Self::settings`], read now.
+    pub fn read_settings(&mut self) -> Result<(Options, bool), Error> {
+        let r = self.kb.read_options();
+        self.after_io();
+        self.check(r)?;
+        self.settings().ok_or_else(|| Error::Refused("this keyboard has no settings to change".into()))
+    }
+
+    /// Change them as `pick` says ([`AaKeyboard::write_options`]), if the
+    /// keyboard still holds `from`; `going` is called right before the write
+    /// goes. The whole block it replaces is on disk first
+    /// ([`backups::keep_options`]; no record, no write) and stays there until
+    /// the keyboard is known to hold a whole one again. **Writes flash**
+    /// (nothing when nothing differs).
+    pub fn write_settings(&mut self, from: Options, pick: OptionsPick, going: impl FnOnce()) -> Result<(), Error> {
+        self.writable()?;
+        let plan = self.kb.plan_options(pick);
+        self.after_io();
+        let Some(change) = self.check(plan)? else {
+            self.read_back.settings = Some(now_ms());
+            return Ok(());
+        };
+        if Options::decode(&change.old).ok() != Some(from) {
+            return Err(Error::Refused("the keyboard's settings changed meanwhile, so nothing was written".into()));
+        }
+        let dir = self.target.data_dir.as_deref().map(backups::dir);
+        let snapshot = self.kb.snapshot();
+        let kept = dir.as_deref().zip(snapshot).ok_or_else(|| std::io::Error::other("the app has no data folder"));
+        let kept = kept.and_then(|(dir, snap)| backups::keep_options(dir, self.target.usb, snap, &change));
+        let kept = kept.map_err(|e| {
+            Error::Refused(format!("the keyboard's settings could not be saved first, so nothing was changed: {e}"))
+        })?;
+        let mut went = false;
+        let r = self.kb.write_options(&change, || {
+            went = true;
+            going();
+        });
+        self.after_io();
+        // Nothing went, or it is through; or not, and the keyboard says all
+        // the same that it holds a whole block. One whose channel failed
+        // can't say.
+        let whole = match &r {
+            Ok(()) => true,
+            Err(e) => !went || (!e.needs_reopen() && self.kb.read_options().is_ok()),
+        };
+        if let Some(dir) = dir.filter(|_| whole) {
+            if let Err(e) = backups::forget_options(&dir, kept) {
+                tracing::warn!("the record of a settings write that is through was not removed: {e}");
+            }
+        }
+        self.check(r)?;
+        self.read_back.settings = Some(now_ms());
+        Ok(())
+    }
+
+    /// A write of its own settings whose answer the cable cut off, and that is
+    /// on the keyboard all the same: its record has done its work. Only on
+    /// one with the same keys, colours and macros: any other keyboard may
+    /// hold that block without it.
+    fn forget_landed_options(&self, snap: &AaSnapshot) {
+        let Some(dir) = self.target.data_dir.as_deref().map(backups::dir) else { return };
+        let kept = backups::kept_options(&dir, self.target.usb);
+        if kept.is_empty() {
+            return;
+        }
+        let holds = backups::fingerprint(snap);
+        for w in kept.iter().filter(|w| w.new == snap.options && w.holds == holds) {
+            if let Err(e) = backups::forget_options(&dir, w.at_ms) {
+                tracing::warn!("the record of a settings write that is through was not removed: {e}");
+            }
+        }
+    }
+
+    /// A change of its own settings that was cut off and left the keyboard
+    /// without a whole block, as kept on disk. Of several, one that leaves
+    /// what is there, then one made on a keyboard with the same keys, colours
+    /// and macros, then the newest.
+    pub fn settings_cut(&self) -> Option<CutSettings> {
+        let usb = self.target.usb;
+        let snap = self.kb.snapshot().filter(|_| self.kb.layout().options(usb.vid, usb.pid))?;
+        if Options::decode(&snap.options.0).is_ok() {
+            return None;
+        }
+        let holds = backups::fingerprint(snap);
+        let kept = backups::kept_options(&backups::dir(self.target.data_dir.as_deref()?), usb);
+        let cut = kept.iter().filter_map(|w| {
+            let change = OptionsChange::kept(&w.old.0, &w.new.0)?;
+            let (held, new) = (Options::decode(&change.old).ok()?, Options::decode(&change.new).ok()?);
+            let fits = change.cut_off(&snap.options.0);
+            Some(CutSettings { at_ms: w.at_ms, held, new, fits, same: w.holds == holds, change })
+        });
+        // The first of the best, and they come newest first.
+        cut.min_by_key(|c| (!c.fits, !c.same))
+    }
+
+    /// Whether it has a sleep time to speak of.
+    pub fn sleeps(&self) -> bool {
+        self.kb.info().is_some_and(|i| self.has_battery(i))
+    }
+
+    /// Write back what the keyboard held before the change made `at_ms`
+    /// ([`Self::settings_cut`]): over what that change left and nothing else
+    /// ([`AaKeyboard::put_options_back`]). The change that is undone.
+    /// **Writes flash.**
+    pub fn put_settings_back(&mut self, at_ms: u64) -> Result<CutSettings, Error> {
+        self.writable()?;
+        let r = self.kb.read_options();
+        self.after_io();
+        let cut = match r {
+            Ok(_) => None,
+            Err(AaError::Blocked(_)) => self.settings_cut().filter(|c| c.fits && c.at_ms == at_ms),
+            Err(e) => return self.check(Err(e)),
+        };
+        let cut = cut.ok_or_else(|| Error::Refused("the keyboard's settings are not cut off any more".into()))?;
+        let r = self.kb.put_options_back(&cut.change);
+        self.after_io();
+        self.check(r)?;
+        if let Some(dir) = self.target.data_dir.as_deref().map(backups::dir) {
+            if let Err(e) = backups::forget_options(&dir, at_ms) {
+                tracing::warn!("the record of a settings write that was put back was not removed: {e}");
+            }
+        }
+        self.read_back.settings = Some(now_ms());
+        Ok(cut)
+    }
+
     /// Upload to the screen over `display` (FF67), `cancel` stopping it
     /// before the next part. **Writes flash**, and may replace the
     /// keyboard's clock page (the caller asked the user; plan K-13).
@@ -1132,10 +1287,14 @@ impl AaDriver {
 
     /// Whether the battery level in the device information is one: a
     /// keyboard without a battery fills that byte too (an Epomaker HE80
-    /// says 16, issue #374). The model file or the maker's list of
-    /// receivers has to say that it is wireless.
+    /// says 16, issue #374). What is on record of the keyboard itself comes
+    /// first; only where that is nothing do the numbers it gives decide, as
+    /// a keyboard with just a cable can give a wireless one's. And the work
+    /// mode has to be the cable's: every wireless keyboard read on its cable
+    /// says 0 there (USB ids 8039, 8802 and 8019, and the MK87), the HE80
+    /// says 15, which is no connection.
     fn has_battery(&self, i: &DeviceInfo) -> bool {
-        self.wireless || kb_devices::receivers::known(i.manufacturer, i.product)
+        i.work_mode == 0 && self.wireless.unwrap_or_else(|| kb_devices::receivers::known(i.manufacturer, i.product))
     }
 
     // ------------------------------------------------------------ state
@@ -1239,6 +1398,12 @@ impl AaDriver {
                 None => out.push("nothing read".into()),
             },
         }
+        // For a keyboard left without a whole one: what it held.
+        let dir = self.target.data_dir.as_deref().map(backups::dir);
+        for w in dir.map(|dir| backups::kept_options(&dir, self.target.usb)).unwrap_or_default() {
+            let (old, new) = (&w.old.0, &w.new.0);
+            out.push(format!("settings write at {} not known to be through: {old:02X?} to {new:02X?}", w.at_ms));
+        }
         let read_only = self.read_only();
         let why: &[String] = match &read_only {
             Some(ReadOnly::NotSane(why)) => why,
@@ -1332,6 +1497,7 @@ fn read_back_kinds(r: &AaReadBack) -> String {
         (r.keymap, "keymap"),
         (r.macros, "macros"),
         (r.restore, "restore"),
+        (r.settings, "its own settings"),
     ]
     .into_iter()
     .filter_map(|(at, kind)| at.map(|_| kind))
@@ -1489,7 +1655,10 @@ fn app_mode(s: &AaSnapshot, app: Option<AaEffect>) -> Option<u8> {
 }
 
 /// The device information as the app shows it; `has_battery`: its battery
-/// level is one ([`AaDriver::has_battery`]). Only `1` is taken as
+/// level is one ([`AaDriver::has_battery`]). 0 is none: a keyboard that
+/// answers while its cable feeds it isn't at 0 %, and an owner's AK980 V2
+/// PRO says it all the same (over the receiver too, 0 is unknown:
+/// [`kb_protocol::receiver::battery_percent`]). Only `1` is taken as
 /// "charging": what the other charge values mean is not known. Firmware
 /// 769 has no "waiting for an update" field (protocol notes §F.7); on
 /// other firmware that byte closes the sanity gate, not shown here. The
@@ -1499,7 +1668,7 @@ fn app_mode(s: &AaSnapshot, app: Option<AaEffect>) -> Option<u8> {
 /// [`ReportedScreen`].
 pub fn device_report(i: &DeviceInfo, has_battery: bool) -> DeviceReport {
     DeviceReport {
-        battery: (has_battery && i.battery_level <= 100).then_some(i.battery_level),
+        battery: (has_battery && (1..=100).contains(&i.battery_level)).then_some(i.battery_level),
         charge: (has_battery && i.charge_status == 1).then_some(ChargeState::Charging),
         screen_max_frames: Some(kb_protocol::aa::screen::frame_limit(i) as u32),
         macro_bytes: Some(kb_protocol::aa::macros::edit_capacity(i) as u32),
@@ -1517,7 +1686,7 @@ pub fn device_report(i: &DeviceInfo, has_battery: bool) -> DeviceReport {
 /// newest.
 pub mod backups {
     use super::{AaTarget, Deserialize, Path, PathBuf, Serialize};
-    use kb_core::aa::{AaEffect, AaSnapshot, Sixth, UsbIdentity};
+    use kb_core::aa::{AaEffect, AaSnapshot, Hex, OptionsChange, Sixth, UsbIdentity};
     use kb_core::detect::SONIX_VID;
     use kb_protocol::aa::effect;
     use std::io;
@@ -1727,6 +1896,72 @@ pub mod backups {
         let written = now.written.and_then(|e| e.encode_to(effect::TOP_LEVEL).ok());
         all.keyboards.insert(seen_key(usb), LevelsEntry { refused: now.refused, written });
         crate::settings::save(dir, LEVELS, LEVELS_VERSION, all)
+    }
+
+    /// The options blocks writes were about to replace (`21`): a cable that
+    /// comes out at that very moment could leave the keyboard without one.
+    pub const OPTIONS: &str = "aa-settings.json";
+    const OPTIONS_VERSION: u32 = 1;
+    /// Records kept, of all keyboards: the newest.
+    const OPTIONS_KEPT: usize = 8;
+
+    /// What a keyboard held before a write of its own settings that is not
+    /// known to have gone through.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct KeptOptions {
+        /// When (Unix ms); no two are the same.
+        pub at_ms: u64,
+        pub vid: u16,
+        pub pid: u16,
+        /// Firmware version (USB `bcdDevice`).
+        pub release: u16,
+        /// The rest of what tells it from another keyboard of its model:
+        /// [`fingerprint`] of its keys, colours and macros.
+        pub holds: String,
+        /// The whole block it held, and the one that was going to replace it.
+        pub old: Hex,
+        pub new: Hex,
+    }
+
+    #[derive(Default, Serialize, Deserialize)]
+    struct AllOptions {
+        writes: Vec<KeptOptions>,
+    }
+
+    /// Keep what `change` replaces on the keyboard with these ids, which
+    /// holds `snap`; the record's name for [`forget_options`].
+    pub fn keep_options(dir: &Path, usb: UsbIdentity, snap: &AaSnapshot, change: &OptionsChange) -> io::Result<u64> {
+        let mut all: AllOptions = crate::settings::load(dir, OPTIONS, OPTIONS_VERSION).unwrap_or_default();
+        let after = all.writes.iter().map(|w| w.at_ms + 1).max().unwrap_or(0);
+        let at_ms = super::now_ms().max(after);
+        all.writes.push(KeptOptions {
+            at_ms,
+            vid: usb.vid,
+            pid: usb.pid,
+            release: usb.release,
+            holds: fingerprint(snap),
+            old: Hex(change.old.to_vec()),
+            new: Hex(change.new.to_vec()),
+        });
+        let old = all.writes.len().saturating_sub(OPTIONS_KEPT);
+        all.writes.drain(..old);
+        crate::settings::save(dir, OPTIONS, OPTIONS_VERSION, all)?;
+        Ok(at_ms)
+    }
+
+    /// The write of this record is through.
+    pub fn forget_options(dir: &Path, at_ms: u64) -> io::Result<()> {
+        let mut all: AllOptions = crate::settings::load(dir, OPTIONS, OPTIONS_VERSION).unwrap_or_default();
+        all.writes.retain(|w| w.at_ms != at_ms);
+        crate::settings::save(dir, OPTIONS, OPTIONS_VERSION, all)
+    }
+
+    /// The records of keyboards with these ids, the newest first.
+    pub fn kept_options(dir: &Path, usb: UsbIdentity) -> Vec<KeptOptions> {
+        let all: AllOptions = crate::settings::load(dir, OPTIONS, OPTIONS_VERSION).unwrap_or_default();
+        let ids = (usb.vid, usb.pid, usb.release);
+        all.writes.into_iter().rev().filter(|w| (w.vid, w.pid, w.release) == ids).collect()
     }
 
     /// What a write can change, in one short text: the keymaps, the per-key

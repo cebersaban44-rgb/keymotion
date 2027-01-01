@@ -1,0 +1,68 @@
+---
+title: Open a program, file or website with one key
+sidebar:
+  label: Quick actions
+description: Give a key on your AJAZZ, AULA or EPOMAKER keyboard a job on your computer. It can open a program, a file, a folder or a website, type your saved text, or start the focus timer.
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+
+With **Quick actions**, a key does something on your computer: it opens a program, a file, a folder or a website, types a text you saved, or starts the focus timer. You find them on the **Key mapping** page, under **Function to assign**.
+
+<Aside type="note" title="Keymotion has to be running">
+The keyboard only tells the computer that the key was pressed; Keymotion does the rest. You can close its window: it keeps running next to the clock. Beside the keys, **Start Keymotion when the computer starts** takes care of the rest.
+
+The [ready-made Windows shortcuts](/keymotion/guide/key-mapping/#what-a-key-can-do) in the same place are different: the keyboard sends those itself, so they work with Keymotion closed too.
+</Aside>
+
+## Set a key
+
+<Steps>
+
+1. Open **Key mapping** and choose **Quick actions**.
+2. Click a key on the keyboard picture. Keys you rarely use are best: the number pad's symbols, Home, Page Up. On a letter or a number, Keymotion warns you that the key won't type any more and offers **Fn** with that key instead.
+3. Choose what it should do, then which one:
+   - **Open a program:** the programs of your Start menu; the ones that are open come first. If yours isn't there, choose its file.
+   - **Open a file or folder:** Downloads, Documents, Pictures and the desktop are one click away.
+   - **Open a website:** type its address, such as youtube.com. It opens in the browser you normally use.
+   - **Type my saved text:** a sentence you often type, or your address, up to 500 characters. It is typed where your cursor is, in one line, and Enter is not pressed. Don't put a password here.
+   - **Focus timer:** one press starts it, the next one pauses it.
+4. Connect the USB cable and click **Save to keyboard**.
+5. Press the key once. When it did what it should, Keymotion says **It works**.
+
+</Steps>
+
+You can also begin with what the key should do and choose the key afterwards.
+
+## Keys you've set
+
+The list shows every key with a quick action or a Windows shortcut. Point at a row and its key lights up on the picture.
+
+- The switch turns a quick action off and on again. The key stays as it is on the keyboard; it just does nothing.
+- **Try** asks you to press the key and says whether it arrived.
+- The pencil changes what the key does. That is saved on this computer only, so it works without the cable.
+- The bin takes it off the key. After **Save to keyboard**, the key has its default function again.
+
+## If nothing happens
+
+Click **I pressed it, nothing happened**. Some keyboards don't pass this kind of key on. Keymotion then offers to send it as a rarely used shortcut instead: Ctrl + Alt + Shift with one of F1 to F11. The difference: if you press the key while Keymotion is closed, the program in front gets that shortcut.
+
+If a program or file was moved or deleted, Windows shows a notification from Keymotion and the row says **Not found, choose it again**.
+
+## What a key can't do
+
+- Scripts, installers and other files that change Windows or run commands, such as `.bat`, `.ps1`, `.msi` or `.reg`, can't be chosen. There is no field for commands or options either.
+- Nothing is opened as administrator. A program that needs it asks by itself.
+- Nothing runs while Windows is locked.
+- Your saved text isn't typed while a full-screen program or a game Keymotion knows is in front, nor into a program that runs as administrator: Windows doesn't allow that. A notification tells you. The same goes for a button or an open menu: click into a text box first. Keymotion can't recognize every game that runs in a window: don't press the key there.
+- A key that is pressed again and again, because it is stuck for example, is paused until it has been quiet for ten seconds. That happens after five uses in a row without such a pause, ten for a saved text and the focus timer.
+
+## Other computers, backups and profiles
+
+What a key does is saved on this computer, not on the keyboard. On another computer the key does nothing until you choose something for it there.
+
+A backup from **Settings** carries your quick actions. When you restore one, save the keys to the keyboard first: until then they do nothing. They come turned off: look at what each one opens, then turn on those you want. Files on other computers in your network are left out. Saved texts are encrypted for your Windows user account, in the backup too, so they come back only on the same computer. A profile you share as a file carries none; its keys go back to their default.
+
+## What Keymotion hears
+
+Only the keys you gave a quick action, and only while one is on. It listens to the channel that volume and music keys use; letters and numbers never travel there. See the [privacy policy](/keymotion/about/privacy/).

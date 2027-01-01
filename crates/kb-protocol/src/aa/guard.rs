@@ -11,14 +11,19 @@
 //! against the fresh read they were built from ([`guard_keymap`]): a FUNC
 //! entry (a firmware function such as "factory reset") is never
 //! introduced, only kept where it was. Per-key tables always carry every
-//! entry's own index ([`guard_per_key`]).
+//! entry's own index ([`guard_per_key`]). The options go whole and only on
+//! a keyboard whose block is one this project knows ([`options::check`]);
+//! of its 56 bytes a write changes the sleep time and the key response time
+//! and never another ([`guard_options`]). Only over what such a write
+//! leaves when it is cut off goes the block the keyboard held before it
+//! ([`guard_options_back`]).
 //!
 //! Allow-list (protocol notes Ek B, tightened): FF68 reads `10 11 12 13 14
-//! 15 16 1C 33`, FF68 writes `22 23 24 25 26 34 32`, FF67 only `50`. Not
-//! `21` (the options are read-only here), never `0F` (factory reset),
-//! `40–42`, `4F`, `60–6A`, `80–86` or anything else.
+//! 15 16 1C 33`, FF68 writes `21 22 23 24 25 26 34 32`, FF67 only `50`.
+//! Never `0F` (factory reset), `40–42`, `4F`, `60–6A`, `80–86` or anything
+//! else.
 
-use super::{clock, cmd, effect, frame, keymap, macros, perkey, screen};
+use super::{clock, cmd, effect, frame, keymap, macros, options, perkey, screen};
 
 /// Which of the keyboard's two vendor collections a packet goes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +57,8 @@ pub const READS: [u8; 9] = [
     cmd::LIVE_COLORS,
 ];
 /// FF68 commands that write.
-pub const WRITES: [u8; 7] = [
+pub const WRITES: [u8; 8] = [
+    cmd::SET_OPTIONS,
     cmd::SET_KEYMAP,
     cmd::SET_EFFECT,
     cmd::SET_PER_KEY,
@@ -80,12 +86,14 @@ pub fn read_limit(c: u8) -> Option<usize> {
 
 /// Bytes a write command may reach (ADDR + LEN at most this), or `None` for
 /// a command that writes nothing. The keymap and per-key tables are 512
-/// bytes, the effect 16, the macro memory three pages, the clock block 24;
+/// bytes, the options 56, the effect 16, the macro memory three pages, the
+/// clock block 24;
 /// a real-time frame names at most the 128 slots.
 pub fn write_limit(c: u8) -> Option<usize> {
     match c {
         cmd::SET_KEYMAP | cmd::SET_FN_KEYMAP => Some(keymap::LEN),
         cmd::SET_PER_KEY | cmd::REALTIME => Some(perkey::LEN),
+        cmd::SET_OPTIONS => Some(options::LEN),
         cmd::SET_EFFECT => Some(effect::LEN),
         cmd::SET_MACROS => Some(macros::AREA_LEN),
         cmd::CLOCK => Some(clock::LEN),
@@ -138,6 +146,14 @@ pub enum Blocked {
     PerKeyIndex(u8),
     #[error("write 0x{cmd:02X} reaches byte {end}; its table ends at {limit}")]
     PastTable { cmd: u8, end: usize, limit: usize },
+    #[error("the options are {0} bytes; expected 56")]
+    OptionsLength(usize),
+    #[error("options byte {at} is 0x{value:02X}, which this project does not know")]
+    OptionsByte { at: usize, value: u8 },
+    #[error("options byte {0} must stay as read")]
+    OptionsKept(usize),
+    #[error("the options are not what a write that was cut off leaves")]
+    OptionsWhole,
     #[error("table is {0} bytes; expected 512")]
     TableLength(usize),
 }
@@ -222,6 +238,12 @@ fn command_packet(r: &[u8]) -> Result<(), Blocked> {
             if data.iter().any(|&b| b != 0) {
                 return Err(Blocked::ReadData(c));
             }
+        }
+        cmd::SET_OPTIONS => {
+            if len != options::LEN || addr != 0 || last != 1 {
+                return Err(Blocked::Header("the options go whole, in one packet"));
+            }
+            options::check(data)?;
         }
         cmd::SET_EFFECT => {
             if len != effect::LEN || addr != 0 || last != 1 {
@@ -321,6 +343,30 @@ pub fn guard_keymap(fresh: &[u8], new: &[u8], factory: Option<&[u8]>) -> Result<
     Ok(())
 }
 
+/// An options write changes the sleep time and the key response time of the
+/// block just read, `fresh`, and no other byte; both blocks are ones this
+/// project knows ([`options::check`]).
+pub fn guard_options(fresh: &[u8], new: &[u8]) -> Result<(), Blocked> {
+    options::check(fresh)?;
+    options::check(new)?;
+    let theirs = |at: &usize| !matches!(*at, options::SLEEP | options::RESPONSE);
+    match (0..options::LEN).filter(theirs).find(|&at| fresh[at] != new[at]) {
+        Some(at) => Err(Blocked::OptionsKept(at)),
+        None => Ok(()),
+    }
+}
+
+/// What an options write replaced, `change.old`, goes back only over `now`
+/// being what that very write leaves when it is cut off. Both of its blocks
+/// are ones this project knows and differ where an options write may.
+pub fn guard_options_back(now: &[u8], change: &options::Change) -> Result<(), Blocked> {
+    guard_options(&change.old, &change.new)?;
+    match change.cut_off(now) {
+        true => Ok(()),
+        false => Err(Blocked::OptionsWhole),
+    }
+}
+
 /// A per-key table is written whole, every one of its 128 entries starting
 /// with its own index (the slots without a key black): whatever the
 /// keyboard held before, all `00` and all `FF` included.
@@ -354,6 +400,91 @@ mod tests {
 
     fn effect_data() -> [u8; 16] {
         [1, 0xFF, 0, 0, 0xFF, 0, 0, 0, 0, 5, 3, 0, 0, 0, 0xAA, 0x55]
+    }
+
+    /// Every byte of the options block, with every value it can have: what
+    /// goes out differs from what was read in the sleep time and the key
+    /// response time, within what the maker's driver offers, or not at all.
+    #[test]
+    fn of_the_options_only_sleep_and_key_response_ever_change() {
+        for (response, rate) in [(2, 0), (5, 0), (3, 6)] {
+            let mut fresh = [0u8; options::LEN];
+            fresh[3..6].copy_from_slice(&[5, response, rate]);
+            for at in 0..options::LEN {
+                for value in 0..=255u8 {
+                    let mut new = fresh;
+                    new[at] = value;
+                    let ours = (at == 3 && value <= 30) || (at == 4 && (1..=5).contains(&value));
+                    let may = ours || new == fresh;
+                    assert_eq!(guard_options(&fresh, &new).is_ok(), may, "byte {at} to {value:02X}");
+                    // The same write beside a change it may make.
+                    let mut both = new;
+                    both[if at == 3 { 4 } else { 3 }] = 1;
+                    assert_eq!(guard_options(&fresh, &both).is_ok(), may, "byte {at} to {value:02X}, and another");
+                    // On the wire nothing tells what was read: the report
+                    // rate passes in the values it has, nothing else does.
+                    let known = may || (at == 5 && [0, 3, 4, 5, 6].contains(&value));
+                    let sent = guard(Channel::Command, &packet(cmd::SET_OPTIONS, options::LEN, &new));
+                    assert_eq!(sent.is_ok(), known, "byte {at} = {value:02X} on the wire");
+                    // A keyboard that has it already is not written at all.
+                    let mut back = new;
+                    back[4] = if new[4] == 1 { 2 } else { 1 };
+                    assert_eq!(guard_options(&new, &back).is_ok(), known, "byte {at} read as {value:02X}");
+                }
+            }
+        }
+    }
+
+    /// Over a whole block, whatever it holds, nothing is put back; and
+    /// nothing is that an options write could not have replaced.
+    #[test]
+    fn only_a_block_cut_off_gets_the_old_one_back() {
+        let block = |three: [u8; 3]| {
+            let mut b = [0u8; options::LEN];
+            b[3..6].copy_from_slice(&three);
+            b
+        };
+        let erased = [0xFF; options::LEN];
+        let change = options::Change { old: block([5, 2, 6]), new: block([1, 2, 6]) };
+        assert_eq!(guard_options_back(&erased, &change), Ok(()));
+        for sleep in 0..=30 {
+            for response in 1..=5 {
+                let now = block([sleep, response, 6]);
+                assert_eq!(guard_options_back(&now, &change), Err(Blocked::OptionsWhole), "{sleep} {response}");
+            }
+        }
+        // A file somebody edited.
+        for (old, new) in [([5, 2, 6], [1, 2, 0]), ([31, 2, 6], [1, 2, 6]), ([5, 0, 6], [5, 2, 6])] {
+            let edited = options::Change { old: block(old), new: block(new) };
+            assert!(guard_options_back(&erased, &edited).is_err(), "{old:?} {new:?}");
+        }
+        for at in (0..options::LEN).filter(|at| !(3..6).contains(at)) {
+            let mut edited = change;
+            edited.old[at] = 1;
+            edited.new[at] = 1;
+            assert!(guard_options_back(&erased, &edited).is_err(), "byte {at}");
+        }
+    }
+
+    #[test]
+    fn the_options_go_whole_or_not_at_all() {
+        let mut block = [0u8; options::LEN];
+        block[3..5].copy_from_slice(&[5, 2]);
+        assert_eq!(guard(Channel::Command, &packet(cmd::SET_OPTIONS, options::LEN, &block)), Ok(()));
+        let at = |addr, len: usize, last| {
+            let ch = frame::Chunk { offset: 0, addr, len: len as u8, last };
+            guard(Channel::Command, &wire(&request(cmd::SET_OPTIONS, &ch, 0, &block[..len])))
+        };
+        let part = Err(Blocked::Header("the options go whole, in one packet"));
+        // AJAZZ's older web page writes eight bytes: what follows them is
+        // erased with the page.
+        assert_eq!(at(0, 8, true), part);
+        assert_eq!(at(0, 52, true), part);
+        assert_eq!(at(0, 56, false), part);
+        assert_eq!(at(4, 56, true), Err(Blocked::PastTable { cmd: cmd::SET_OPTIONS, end: 60, limit: 56 }));
+        for (fresh, new) in [(56, 8), (8, 56), (0, 0), (56, 0)] {
+            assert!(matches!(guard_options(&block[..fresh], &block[..new]), Err(Blocked::OptionsLength(_))));
+        }
     }
 
     #[test]
@@ -529,9 +660,9 @@ mod tests {
                 "{c:02X}"
             );
         }
-        // Explicitly: options write, factory reset, OTA, flash, LED
+        // Explicitly: factory reset, OTA, flash, LED
         // animations, calibration, profiles, session start/end.
-        for c in [0x21u8, 0x0F, 0x82, 0x86, 0x4F, 0x40, 0x41, 0x42, 0x64, 0x6A, 0x90, 0x01, 0x02, 0x31, 0x1F] {
+        for c in [0x0Fu8, 0x82, 0x86, 0x4F, 0x40, 0x41, 0x42, 0x64, 0x6A, 0x90, 0x01, 0x02, 0x31, 0x1F] {
             assert!(guard(Channel::Command, &packet(c, 8, &[])).is_err(), "{c:02X}");
         }
     }

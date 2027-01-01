@@ -293,6 +293,21 @@ describe("reports and replies", () => {
     expect(checkReport({ ...(await report()), ip: "1.2.3.4" }).ok).toBe(false);
   });
 
+  it("takes a mistake in the translation with its text alone", async () => {
+    const wrong = {
+      v: 1, ...app, inboxHash: await sha256Hex(inboxKey), kind: "translation", locale: "ru", notifySupported: false,
+      body: "Page: lighting\n\nIn their words:\n«…» → «…»",
+    };
+    expect(checkReport(wrong).ok).toBe(true);
+    for (const [k, v] of Object.entries({ model: "AK980 PRO", firmware: "3.01", fingerprint: "a".repeat(64), errorKey: "err.save", email: "x@y.co" })) {
+      expect(checkReport({ ...wrong, [k]: v })).toEqual({ ok: false, error: `field ${k}` });
+    }
+    // No diagnostics come with it, so it is short; a problem may be longer.
+    expect(checkReport({ ...wrong, body: "x".repeat(16 * 1024) }).ok).toBe(true);
+    expect(checkReport({ ...wrong, body: "x".repeat(16 * 1024 + 1) })).toEqual({ ok: false, error: "body too large" });
+    expect(checkReport({ ...wrong, kind: "problem", body: "x".repeat(16 * 1024 + 1) }).ok).toBe(true);
+  });
+
   it("stops taking reports while paused", async () => {
     const { env: e } = env();
     await e.DB.prepare("INSERT INTO switches (name, on_since) VALUES ('reports_paused', '2026-12-13')").run();
