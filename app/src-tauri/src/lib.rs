@@ -28,6 +28,7 @@ mod gauges;
 mod handoff;
 mod i18n;
 mod ics;
+mod kinds;
 mod lighting;
 mod live;
 mod logging;
@@ -1417,6 +1418,27 @@ async fn unsupported_read_identity(app: AppHandle, id: String) -> Result<dto::Id
     tauri::async_runtime::spawn_blocking(move || {
         let device = app.state::<Arc<DeviceHandle>>();
         device.call(|reply| Request::ReadIdentity { id, reply })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Open AJAZZ's own page for the unsupported keyboard `id` in the browser.
+#[tauri::command]
+fn open_makers_page(device: Device<'_>, id: String) -> Result<(), String> {
+    let list = device.snapshot.lock().map(|s| s.unsupported.clone()).unwrap_or_default();
+    let page = list.into_iter().find(|k| k.id == id).and_then(|k| k.makers_page);
+    notify::open_makers_page(&page.ok_or("no page of its maker is known")?)
+}
+
+/// Ask an unsupported keyboard whose family is known what it is, because its
+/// owner pressed "Send keyboard details" on its card. Questions only; the
+/// answers are in the text they read before sending it.
+#[tauri::command]
+async fn unsupported_ask(app: AppHandle, id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let device = app.state::<Arc<DeviceHandle>>();
+        device.call(|reply| Request::AskUnsupported { id, reply })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3076,6 +3098,8 @@ pub fn run() {
             unsupported_keyboards,
             unsupported_report,
             unsupported_read_identity,
+            unsupported_ask,
+            open_makers_page,
             keyboard_choose,
             keyboard_unchoose,
             trial_try,

@@ -6,7 +6,7 @@
 
 import { create } from "zustand";
 import type { IdentityInfo } from "../bindings/IdentityInfo";
-import { readIdentity } from "./ipc";
+import { askUnsupported, readIdentity } from "./ipc";
 
 const KEY = "ks.catch.dismissed.v1";
 
@@ -52,6 +52,20 @@ export function cardsBack(fingerprints: string[]) {
   const dismissed = useCatch.getState().dismissed.filter((f) => !fingerprints.includes(f));
   persist(dismissed);
   useCatch.setState({ dismissed });
+}
+
+/** Ask a keyboard of a kind Keymotion recognizes what it is, before its
+ *  details are shown and sent. One that says nothing, or can't be asked now,
+ *  is no reason to stop: the text then says so. */
+export async function askWhatItIs(id: string): Promise<void> {
+  useCatch.setState((s) => ({ reading: { ...s.reading, [id]: true } }));
+  try {
+    await askUnsupported(id);
+  } catch (e) {
+    console.warn("the keyboard was not asked what it is", e);
+  } finally {
+    useCatch.setState((s) => ({ reading: { ...s.reading, [id]: false } }));
+  }
 }
 
 /** Read the keyboard's identity because the user asked (its device

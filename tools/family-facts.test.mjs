@@ -27,8 +27,7 @@ const NAMES = "sonix-ff13|ajazz-aa|shinetek-ff0[12]|sparklink|ff13|aa";
 const RUST = [
   new RegExp(String.raw`[!=]= \(?${FAMILY}`),
   new RegExp(String.raw`(if|while) let [^=]*${FAMILY}`),
-  new RegExp(String.raw`matches!\(.*${FAMILY}`),
-  /aa_driver\(\)\s*\.is_(some|none)\(\)/,
+  /\baa(_driver|_mut)?\(\)\s*\.is_(some|none)\(\)/,
   /(ends_with|strip_suffix)\("\.(aa|st1?|spark)"\)/,
 ];
 const PAGES = [
@@ -36,22 +35,47 @@ const PAGES = [
   new RegExp(String.raw`(endsWith|includes)\("\.(aa|st1?|spark)"\)`),
 ];
 
-/** The `_ =>` arms of a match (rustfmt's layout) that has a family's arm too:
- *  they take every family to come. */
+/** The `_ =>` and `other =>` arms of a match (rustfmt's layout) that has a
+ *  family's arm too: they take every family to come. */
 function catchAlls(lines) {
   const at = (l) => l.length - l.trimStart().length;
   return lines.filter((l, i) => {
-    if (!/^\s*_( if .*)? =>/.test(l)) return false;
+    if (!/^\s*[a-z_][a-z0-9_]*( if .*)? =>/.test(l)) return false;
     for (let j = i - 1; j >= 0 && (lines[j].trim() === "" || at(lines[j]) >= at(l)); j--)
       if (at(lines[j]) === at(l) && new RegExp(`^\\s*[(]?.*${FAMILY}\\w+.*(=>|\\|)`).test(lines[j])) return true;
     return false;
   });
 }
 
+/** What `open` starts, up to the bracket that closes it. */
+function blocks(text, open) {
+  return [...text.matchAll(open)].map((m) => {
+    let depth = 0;
+    let end = m.index + m[0].length - 1;
+    for (; end < text.length; end++) {
+      if ("([{".includes(text[end])) depth++;
+      else if (")]}".includes(text[end]) && --depth === 0) break;
+    }
+    return text.slice(m.index, end + 1);
+  });
+}
+
 const asks = (file, text) => {
   const lines = code(text);
-  const rust = file.endsWith(".rs");
-  return [...lines.filter((l) => (rust ? RUST : PAGES).some((r) => r.test(l))), ...(rust ? catchAlls(lines) : [])];
+  const whole = lines.join("\n");
+  const named = new RegExp(`"(${NAMES})"`);
+  if (file.endsWith(".rs"))
+    return [
+      ...lines.filter((l) => RUST.some((r) => r.test(l))),
+      ...catchAlls(lines),
+      ...blocks(whole, /\bmatches!\(/g).filter((b) => new RegExp(FAMILY).test(b)),
+    ];
+  return [
+    ...lines.filter((l) => PAGES.some((r) => r.test(l))),
+    // `switch (…) {`, when what it doesn't name has an answer too.
+    ...blocks(whole, /\bswitch \([^\n]*\) \{/g).filter((b) => new RegExp(`case "(${NAMES})"`).test(b) && /\bdefault:/.test(b)),
+    ...[...whole.matchAll(/\[[^[\]]*\]( as const\))?\s*\.(includes|indexOf|some)\(/g)].map((m) => m[0]).filter((b) => named.test(b)),
+  ];
 };
 
 /** Those that ask for a family, and why each may. */
@@ -85,6 +109,9 @@ test("the ways of asking it knows", () => {
     "if let Protocol::AjazzAa = p {",
     "matches!(p, Protocol::AjazzAa | Protocol::SparkLink)",
     "if self.aa_driver().is_none() {",
+    "if d.aa().is_some() {",
+    "matches!(\n    (p, role),\n    (Protocol::AjazzAa, Role::Command)\n)",
+    "match p {\n    Protocol::AjazzAa => 1,\n    other => later(other),\n}",
     'id.ends_with(".aa")',
     "match p {\n    Protocol::AjazzAa => 1,\n    _ => 0,\n}",
     "match (p, role) {\n    (Protocol::AjazzAa, Role::Command) => {\n        one()\n    }\n    // The rest.\n    _ => 0,\n}",
@@ -98,6 +125,16 @@ test("the ways of asking it knows", () => {
   ])
     assert.equal(rust(line), 0, line);
   const page = (text) => asks("x.tsx", text).length;
-  for (const line of ['kb.protocol === "ajazz-aa"', 'rule !== "aa"', 'recordId.endsWith(".aa")']) assert.equal(page(line), 1, line);
+  for (const line of [
+    'kb.protocol === "ajazz-aa"',
+    'rule !== "aa"',
+    'recordId.endsWith(".aa")',
+    '["ajazz-aa"].includes(kb.protocol)',
+    '[\n  "ajazz-aa",\n  "sparklink",\n].includes(kb.protocol)',
+    'switch (kb.protocol) {\n  case "ajazz-aa":\n    return 1;\n  default:\n    return 0;\n}',
+  ])
+    assert.equal(page(line), 1, line);
+  // One that names every family: the compiler asks for the next one.
+  assert.equal(page('switch (kb.protocol) {\n  case "ajazz-aa":\n    return 1;\n  case "sonix-ff13":\n    return 0;\n}'), 0);
   assert.equal(page('t(facts.backups ? "aa.rs.title" : "x")'), 0);
 });
