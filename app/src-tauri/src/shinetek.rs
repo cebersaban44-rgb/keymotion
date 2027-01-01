@@ -635,6 +635,12 @@ impl StDriver {
         self.yields = false;
     }
 
+    /// The rest after a stream that failed is over ([`LIVE_REST`]).
+    #[cfg(test)]
+    pub fn rested(&mut self) {
+        self.no_live_before = None;
+    }
+
     /// A frame on the keys; the first one opens the live mode. LEDs this
     /// keyboard doesn't have are left out.
     pub fn live_frame(&mut self, mut frame: Vec<(u8, Rgb)>) -> Result<()> {
