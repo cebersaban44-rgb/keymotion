@@ -285,6 +285,8 @@ export function Sidebar() {
       ? t("bt.off.short")
       : kb.connection === "dongle" && kb.link && kb.link !== "answering"
         ? `${t(connectionKey(kb.connection))} · ${t(kb.link === "silent" ? "conn.link.silent.short" : "conn.link.checking.short")}`
+      : kb.stalled
+        ? `${t(connectionKey(kb.connection))} · ${t("conn.link.silent.short")}`
       : t(connectionKey(kb.connection))
     : newFirmware
       ? t("newfw.sub")
@@ -292,8 +294,9 @@ export function Sidebar() {
         ? t(unknownOnCable(other) ? "unsupported.sub" : "unsupported.receiver.sub")
         : t("device.none.sub");
   // Not green for the receiver alone (only once the keyboard answers behind
-  // it), nor for a paired keyboard Windows doesn't see connected.
-  const connected = !!kb && !away && (kb.connection !== "dongle" || kb.link === "answering");
+  // it), nor for a paired keyboard Windows doesn't see connected, nor for
+  // one on its cable that doesn't answer.
+  const connected = !!kb && !away && !kb.stalled && (kb.connection !== "dongle" || kb.link === "answering");
 
   return (
     <aside
@@ -310,6 +313,7 @@ export function Sidebar() {
         onFocus={showTip(`${deviceTitle}, ${deviceSub}`)}
         onMouseLeave={hideTip}
         onBlur={hideTip}
+        data-device-stalled={kb?.stalled || undefined}
         data-device-status={kb ? kb.connection : newFirmware ? "new-firmware" : other ? "unsupported" : "none"}
       >
         {kb?.geometry ? (

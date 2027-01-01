@@ -47,7 +47,8 @@
 //! answer to the device information), `color-unknown` (another tool wrote
 //! the effect, so its colour reads back white), `erased` (a per-key table
 //! never programmed: all FF), `booting` (its power-on animation runs for
-//! 3 s after the app starts: writes meanwhile are dropped). Three make its
+//! 3 s after the app starts: writes meanwhile are dropped), `stalled` (it is
+//! on the cable and takes nothing, until the cable was out). Three make its
 //! screen one of another kind, as its device information would say:
 //! `turned` (it stands the other way round), `high-first` (the high byte of
 //! every pixel first), `odd-screen` (a direction the makers' tools don't
@@ -456,6 +457,7 @@ impl SimBoard {
                     "silent" => s.faults = Faults { silent_info: true, ..s.faults.clone() },
                     "erased" => s.erased_per_key(),
                     "booting" => s.power_on(std::time::Duration::from_secs(3)),
+                    "stalled" => s.faults.stalls = usize::MAX,
                     "unplugged" => radio.cable = false,
                     "turned" => s.info[28] = 1,
                     "high-first" => s.info[35] = 1,
@@ -496,6 +498,9 @@ impl SimBoard {
     pub fn set_radio(&mut self, radio: SimRadio) {
         if let Some(ff13) = &self.ff13 {
             ff13.state().gone = !radio.cable;
+        }
+        if !radio.cable {
+            self.sim.state().faults.stalls = 0;
         }
         self.radio = radio;
     }

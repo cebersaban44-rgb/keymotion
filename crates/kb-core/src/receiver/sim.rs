@@ -32,6 +32,9 @@ pub struct SimState {
     /// Requests to lose from now on, as the real first request after a
     /// pause sometimes is.
     pub lose_next: u32,
+    /// The receiver takes nothing: every write fails as on a real one
+    /// Windows still holds the write of.
+    pub takes_nothing: bool,
     /// Every frame written, in order.
     pub sent: Vec<Vec<u8>>,
     /// Replies waiting to be read on the command collection.
@@ -69,6 +72,9 @@ impl SimState {
     fn take(&mut self, wire: &[u8]) -> Result<()> {
         rx::guard(wire)?;
         self.tick();
+        if self.takes_nothing {
+            return Err(kb_transport::hid::stalled_write().into());
+        }
         self.sent.push(wire.to_vec());
         if self.lose_next > 0 {
             self.lose_next -= 1;
@@ -131,6 +137,7 @@ impl Sim {
             battery: 100,
             identity: Identity { vid: 0x0C45, pid: 0x8009, firmware: 0x0106 },
             lose_next: 0,
+            takes_nothing: false,
             sent: Vec::new(),
             replies: VecDeque::new(),
             notices: VecDeque::new(),

@@ -4,16 +4,21 @@
 //
 // - KeyboardNotices: nothing is written to it, and why; another program
 //   seems to talk to it. On every page that writes to the keyboard.
+// - StalledNotice: a keyboard of any family that is on the cable and
+//   doesn't answer, and what helps. Only where its state stands (the
+//   Overview, the Connection page); a save says it itself.
 // - LiveLightsNotice: live lighting doesn't show on its keys for now, and
 //   why. On every page that turns live lighting on.
 
-import { MessageSquareWarning, RadioTower } from "lucide-react";
+import { Loader2, MessageSquareWarning, RadioTower } from "lucide-react";
+import { useState } from "react";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { aaStatusOf } from "../lib/aa";
 import { liveOffReason, notSaneBody } from "../lib/aaText";
 import { errorRule } from "../lib/errorRules";
 import { errorMessage } from "../lib/errors";
 import { useT, type MessageKey } from "../lib/i18n";
+import { askKeyboardAgain } from "../lib/ipc";
 import { useReport } from "../lib/report";
 import { useActiveKeyboard } from "../lib/store";
 import { InfoBar } from "./controls";
@@ -76,6 +81,42 @@ export function KeyboardNotices({ kb }: { kb: KeyboardInfo }) {
         </InfoBar>
       )}
     </>
+  );
+}
+
+/** The keyboard is connected and doesn't answer: what helps, and "Try
+ *  again" for who did it without pulling the cable. Nothing else says so on
+ *  the page, and it goes by itself once the keyboard answers. */
+export function StalledNotice({ kb, className }: { kb: KeyboardInfo; className?: string }) {
+  const t = useT();
+  const [asking, setAsking] = useState(false);
+  if (!kb.stalled) return null;
+  const again = async () => {
+    setAsking(true);
+    try {
+      await askKeyboardAgain();
+    } catch (e) {
+      // Still no answer: the notice stays, and says all there is to say.
+      console.warn("the keyboard still doesn't answer", e);
+    } finally {
+      setAsking(false);
+    }
+  };
+  return (
+    <InfoBar
+      tone="warn"
+      className={className}
+      title={t("stalled.title")}
+      data="stalled"
+      actions={
+        <button type="button" className="btn-secondary" disabled={asking} onClick={() => void again()} data-stalled-retry>
+          {asking && <Loader2 size={15} className="animate-spin" aria-hidden />}
+          {t("stalled.retry")}
+        </button>
+      }
+    >
+      <span className="block max-w-[80ch]">{t("stalled.body")}</span>
+    </InfoBar>
   );
 }
 
