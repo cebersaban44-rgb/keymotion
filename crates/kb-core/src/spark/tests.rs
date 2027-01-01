@@ -590,7 +590,7 @@ fn another_keyboards_backup_is_not_put_back() {
     s.device.board += 1;
     assert!(matches!(kb.restore_lights(&s), Err(SparkError::OtherKeyboard)));
     s.device.board -= 1;
-    s.areas[0].effect.0[2] = 200;
+    s.areas[0].effect.0[1] = 200;
     assert!(matches!(kb.restore_lights(&s), Err(SparkError::NotSane(_))));
     assert!(writes(&sim).is_empty());
 }
