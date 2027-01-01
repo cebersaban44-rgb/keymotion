@@ -5077,7 +5077,7 @@ impl Actor {
                     match action {
                         GuideAction::Ask => self.guide.was_asked(key),
                         GuideAction::OwnChange => {
-                            self.guide.goes_on(key);
+                            self.guide.cleared_up(key);
                             self.next_enumerate = Instant::now();
                         }
                         // The pages say it is so at once.
@@ -5120,7 +5120,7 @@ impl Actor {
             };
             let r = f(steps);
             if let Some(why) = r.as_ref().err().and_then(driver::Error::stops) {
-                stop = Some(Stop::new(why, &*steps));
+                stop = Some(Stop::of(why, &*steps));
             }
             not_now = matches!(r, Err(driver::Error::NotNow));
             r

@@ -466,12 +466,18 @@ impl Stop {
         profile: None,
     };
 
-    /// `steps` stopped for `why`.
-    pub fn new(why: StopReason, steps: &dyn Steps) -> Self {
-        let lock = why.lock();
-        let stays = if lock == GuideLock::ForGood { steps.stays() } else { Vec::new() };
-        let profile = steps.profile_left().filter(|_| why == StopReason::SettingsChanged);
-        Self { why, lock, reports: steps.reports(), stays, profile }
+    pub fn new(why: StopReason, reports: Vec<Vec<u8>>) -> Self {
+        Self { why, lock: why.lock(), reports, stays: Vec::new(), profile: None }
+    }
+
+    /// `steps` stopped for `why`, with what it knows of that.
+    pub fn of(why: StopReason, steps: &dyn Steps) -> Self {
+        let mut stop = Self::new(why, steps.reports());
+        if stop.lock == GuideLock::ForGood {
+            stop.stays = steps.stays();
+        }
+        stop.profile = steps.profile_left().filter(|_| why == StopReason::SettingsChanged);
+        stop
     }
 }
 
@@ -674,7 +680,7 @@ impl Session {
 
     /// Its owner cleared up why the guide had stopped on `key`: it goes on, and
     /// the keyboard has said what it is.
-    pub fn goes_on(&mut self, key: &str) {
+    pub fn cleared_up(&mut self, key: &str) {
         self.stopped = None;
         self.was_asked(key);
     }
@@ -749,7 +755,7 @@ mod tests {
         assert!(s.next_due().is_none() && s.stopped.is_none());
         s.was_asked("a@1");
         assert!(s.asked("a@1") && !s.asked("b@1"));
-        let stop = |lock| Stop { why: StopReason::NoAnswer, lock, reports: Vec::new() };
+        let stop = |lock| Stop { lock, ..Stop::new(StopReason::NoAnswer, Vec::new()) };
         s.stop("a@1".into(), stop(GuideLock::UntilReplug));
         assert!(s.stopped_by("a@1").is_some() && s.stopped_by("b@1").is_none());
         s.unplugged();
