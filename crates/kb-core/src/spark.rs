@@ -22,8 +22,10 @@
 //!   times. A write never is: it goes out once, and what the keyboard holds
 //!   afterwards is read back ([`lights`]).
 //! * Before anything is written, everything is read ([`Spark::read_all`]).
+//!   Then the lights ([`lights`]) and keys of the base layer ([`keys`]).
 
 mod channel;
+pub mod keys;
 pub mod lights;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
@@ -35,6 +37,7 @@ pub use channel::{could_be, is_command_shape, COMMAND_USAGE, COMMAND_USAGE_PAGE,
 pub use kb_protocol::spark::guard::{Known, Stop};
 pub use kb_protocol::spark::info::{DeviceInfo, Features, Kind, Version};
 pub use kb_protocol::spark::Read;
+pub use keys::Kept;
 pub use lights::{Light, Proof};
 pub use snapshot::{check, check_drawing, magnetic_changes, KeyRecord, Reason, SparkSnapshot};
 
@@ -93,6 +96,11 @@ pub enum SparkError {
     OtherProfile { now: u8, wanted: u8 },
     #[error("the backup is another keyboard's")]
     OtherKeyboard,
+    /// The keys to be written are the other system's set.
+    #[error("the keyboard is switched to the other system (Windows or Mac)")]
+    OtherSystem,
+    #[error("the key in cell {cell} is left alone: {why}")]
+    KeptKey { cell: u8, why: Kept },
     /// Keys behave differently after a write of something else. Nothing is
     /// ever written to this keyboard again.
     #[error("the magnetic settings of {} keys changed after a write; nothing more is written", .0.len())]
@@ -100,6 +108,12 @@ pub enum SparkError {
     /// The same, and another program had written such a setting meanwhile.
     #[error("another program changed the magnetic settings of {} keys during the save", .0.len())]
     MagneticByOthers(Vec<u8>),
+    /// On a later connection than a save that broke off, keys behave
+    /// differently than before it. That can have been the save, the owner in
+    /// AJAZZ's program meanwhile, or another keyboard of the same kind: no
+    /// reason to lock one for good, and nothing left to compare.
+    #[error("the magnetic settings of {} keys are not what they were before a save that broke off", .0.len())]
+    MagneticUnclear(Vec<u8>),
     /// A save went out, and whether the magnetic settings stayed as they were
     /// could not be looked at. Nothing more is written before that
     /// ([`Spark::prove`]).
@@ -163,7 +177,8 @@ pub struct Watch {
     /// Answers to another program's writes: something on the keyboard is not
     /// what it was.
     pub changes: u32,
-    /// Of those, the ones to a magnetic setting or an advanced key.
+    /// Of those, the ones to a magnetic setting, an advanced key, a factory
+    /// reset or a calibration.
     pub magnetic: u32,
     /// Answers to questions this app didn't ask: another program is talking
     /// to the keyboard.
@@ -201,7 +216,9 @@ impl Line {
             Some(_) => self.watch.notices += 1,
             None if changes_something(report) => {
                 self.watch.changes += 1;
-                self.watch.magnetic += u32::from(matches!(report, [0x04 | 0x06, ..]));
+                // A factory reset and a calibration change them too.
+                let magnetic = matches!(report, [0x04 | 0x06, ..] | [0x02, 0x01 | 0x06, ..]);
+                self.watch.magnetic += u32::from(magnetic);
             }
             None => self.watch.foreign += 1,
         }
@@ -318,12 +335,20 @@ pub struct Spark {
     /// Nothing is written to this keyboard any more.
     locked: bool,
     /// What has to be compared before anything else is written.
-    owed: Option<Proof>,
+    owed: Option<Owed>,
     /// Packets that changed something, or may have.
     sent: u32,
     /// While everything is being read: somebody may wait for it, and until
     /// when it may take.
     reading: Option<(Arc<Reading>, Instant)>,
+}
+
+/// A comparison that is still open.
+#[derive(Debug)]
+struct Owed {
+    proof: Proof,
+    /// The save it belongs to was on an earlier connection.
+    earlier: bool,
 }
 
 /// A full read somebody waits for: how far it is, and a way to stop it.
@@ -351,6 +376,8 @@ pub const QUESTIONS: u32 = 380;
 /// The longest a full read may take. A keyboard that answers at all is done
 /// in a few seconds.
 pub const READ_TIME: Duration = Duration::from_secs(60);
+/// The same for the magnetic settings alone, before and after a save.
+pub const OWN_TIME: Duration = Duration::from_secs(30);
 
 impl std::fmt::Debug for Spark {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -506,6 +533,19 @@ impl Spark {
     /// those that came before the error. Nothing a person wrote is in them.
     pub fn replies(&self) -> &[Vec<u8>] {
         &self.replies
+    }
+
+    /// Do `read` and its questions within `time`, and tell `reading` of them.
+    fn within<T>(
+        &mut self,
+        reading: &Arc<Reading>,
+        time: Duration,
+        read: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        self.reading = Some((reading.clone(), Instant::now() + time));
+        let result = read(self);
+        self.reading = None;
+        result
     }
 
     /// Ask one question; the whole reply.
