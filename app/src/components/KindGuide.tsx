@@ -21,6 +21,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { EffectRequest } from "../bindings/EffectRequest";
 import type { GuideAnswer } from "../bindings/GuideAnswer";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
+import { aaStatusOf } from "../lib/aa";
 import { GUIDE_WIDTH } from "../lib/aaGuide";
 import { errorMessage, inlineError, unplacedError } from "../lib/errors";
 import { effectName } from "../lib/effects";
@@ -31,6 +32,7 @@ import {
   actsFor,
   answerKind,
   askKind,
+  clearKeyColors,
   backKind,
   closeKindGuide,
   confirmLight,
@@ -784,6 +786,8 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
   const busy = useKindGuide((s) => s.busy);
   const now = useKindGuide((s) => s.now);
   const turns = useLightTurns();
+  const key = useKindGuide((s) => s.key);
+  const elsewhere = useApp((s) => s.keyboards.some((k) => k.trial?.key === key && aaStatusOf(k)?.paintedElsewhere));
   // Of the key and the macro: what arrived from the keyboard.
   const [came, setCame] = useState<"new" | "old" | null>(null);
   useEffect(() => {
@@ -822,7 +826,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
         </Hint>
       )}
       {/* On these the painted keys lie over the effect. */}
-      {way === "effect" && reads && paintedBefore(p) && <Hint data="painted-stay">{t("kg.effect.painted")}</Hint>}
+      {way === "effect" && reads && (paintedBefore(p) || elsewhere) && <Hint data="painted-stay">{t("kg.effect.painted")}</Hint>}
       {way === "perKey" && paintedBefore(p) && (
         <Hint warn icon={TriangleAlert} data="paint-warn">
           {t("kg.paint.warn")}
@@ -833,6 +837,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
           {t("kg.key.lost")}
         </Hint>
       )}
+      {way === "perKey" && <PaintedElsewhere there={elsewhere} />}
       <ol className="mt-3.5 flex flex-col gap-2">
         {labels.map((label, i) => (
           <li key={label} className="flex items-center gap-2">
@@ -844,7 +849,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
             <button
               type="button"
               className={`btn-sm ${pressed === i && !(way === "perKey" && i === 0 && paintedBefore(p)) ? "btn-primary" : "btn-secondary"}`}
-              disabled={busy !== null || pressed !== i}
+              disabled={busy !== null || pressed !== i || (way === "perKey" && pressed === 0 && elsewhere)}
               onClick={() => void pressKind()}
               data-kind-press={i}
             >
@@ -880,6 +885,36 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
       )}
       <Result p={p} way={way} ready={all} seen={!typed || came === "new"} result={result} question={question} />
     </>
+  );
+}
+
+/** Keys another program painted are in the way of the step (the backend paints
+ *  over none of them): its owner can have them taken off, and is asked twice,
+ *  as on the Lighting page. */
+function PaintedElsewhere({ there }: { there: boolean }) {
+  const t = useT();
+  const busy = useKindGuide((s) => s.busy !== null);
+  const [asked, setAsked] = useState(false);
+  const [cleared, setCleared] = useState(false);
+  if (!there) return cleared ? <Ok data="cleared">{t("kg.paint.cleared")}</Ok> : null;
+  return (
+    <div className="mt-2.5 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" data-kind-painted>
+      <p>{t(asked ? "light.painted.ask" : "kg.paint.elsewhere")}</p>
+      {asked ? (
+        <div className="flex gap-2">
+          <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => void clearKeyColors().then(setCleared)} data-kind-painted-yes>
+            {t("light.painted.yes")}
+          </button>
+          <button type="button" className="btn-subtle btn-sm" disabled={busy} onClick={() => setAsked(false)} data-kind-painted-cancel>
+            {t("guide.cancel")}
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="btn-secondary btn-sm self-start" disabled={busy} onClick={() => setAsked(true)} data-kind-painted-remove>
+          {t("light.painted.remove")}
+        </button>
+      )}
+    </div>
   );
 }
 

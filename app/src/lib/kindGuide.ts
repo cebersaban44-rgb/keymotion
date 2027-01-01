@@ -301,6 +301,10 @@ export async function ownChange(key: string): Promise<boolean> {
   }
 }
 
+/** Take off the key colors another program left: they can't be brought back,
+ *  and the painting step isn't done over them. */
+export const clearKeyColors = async () => (await ask([{ do: "colors-off" }])) !== null;
+
 /** The light its owner says it has. */
 export async function pickLight(light: EffectRequest): Promise<void> {
   await ask([{ do: "old-light", light }]);

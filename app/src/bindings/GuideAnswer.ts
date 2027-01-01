@@ -45,7 +45,17 @@ drawing?: GeometryInfo,
  * With `paint-back`: Esc keeps the guide's colour. Other keys were given
  * colours meanwhile, and those would go with it.
  */
-escStays?: boolean, stays?: Array<UnlockStep>, profile?: number, 
+escStays?: boolean, 
+/**
+ * With `magnetic-changed`: what the guide changed and doesn't put back, by
+ * the steps that did, as nothing is written there any more.
+ */
+stays?: Array<UnlockStep>, 
+/**
+ * With `settings-changed`: the keyboard's own profile the guide was on
+ * (from 0), if another one is on now.
+ */
+profile?: number, 
 /**
  * What came from the keyboard, as it came (hex): with `wrong-answer`.
  */

@@ -228,6 +228,11 @@ test("what still has to go back is said, as the keyboard takes it", () => {
   assert.deepEqual(waitingText(max, ["perKey"]), ["kg.waits.light.tells"]);
   assert.deepEqual(waitingText(freshKind(KINDS.oneColor), ["effect"]), ["kg.waits.light"]);
   assert.deepEqual(waitingText(max, ["live", "keymap"]), ["kg.waits.light.tells", "kg.waits.key"]);
+  // What was read goes back only on its profile and its side of the switch.
+  const reads = freshKind(KINDS.reads);
+  assert.deepEqual(waitingText(reads, ["keymap"], 1), ["kg.waits.key", "kg.waits.profile"]);
+  assert.deepEqual(waitingText(reads, ["keymap"]), ["kg.waits.key", "kg.waits.switch"]);
+  assert.deepEqual(waitingText(reads, undefined, 1), []);
 });
 
 test("only the keys a manual names are told as the keyboard's", () => {

@@ -113,7 +113,13 @@ link?: ReceiverLink,
  * the AK820 MAX tells of a light chosen on it: that one stays, if
  * Keymotion is running and the cable is in at that moment.
  */
-putBackWaits?: Array<UnlockStep>, putBackProfile?: number, 
+putBackWaits?: Array<UnlockStep>, 
+/**
+ * It waits for this profile of the keyboard's own (from 0), which has to
+ * be chosen on it. Not there when it waits for anything else, the
+ * keyboard's switch between Windows and Mac too.
+ */
+putBackProfile?: number, 
 /**
  * The last key code (HID usage, as in `KeyActionInfo.key.code`) the
  * keyboard's own report carries in this connection: 0x65 or 0xFF on the

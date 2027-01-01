@@ -40,6 +40,8 @@ const state = {
   asked: false,
   stopped: false,
   forGood: false,
+  /** `&elsewhere`: another program painted some keys. */
+  elsewhere: q.has("elsewhere"),
   /** What stays changed while it is locked. */
   stays: undefined as UnlockStep[] | undefined,
   old: (q.has("noted") ? { effect: own, exact: kind === "max", change: "same" } : null) as GuideLight | null,
@@ -149,7 +151,12 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
       return show({ ...old!, mode: steadyMode, color: old!.mode === steadyMode && old!.color === BLUE ? YELLOW : BLUE });
     case "light-other":
       return show({ ...old!, mode: old!.mode + 1 });
+    case "colors-off":
+      state.elsewhere = false;
+      (window as unknown as { __ksMockPlug: (what: null) => void }).__ksMockPlug(null);
+      return done();
     case "light-back":
+      return back();
     case "paint-back":
       return q.has("esc") ? { ...back(), escStays: true } : back();
     case "paint-esc":

@@ -21,6 +21,7 @@ import { errorRule } from "../lib/errorRules";
 import { errorMessage, inlineError, type InlineError } from "../lib/errors";
 import { useT, type MessageKey } from "../lib/i18n";
 import { askKeyboardAgain, removeKeyColors } from "../lib/ipc";
+import { featureUntested } from "../lib/features";
 import { ownChange, useKindGuide } from "../lib/kindGuide";
 import { useReport } from "../lib/report";
 import { useActiveKeyboard } from "../lib/store";
@@ -204,6 +205,9 @@ export function LiveLightsNotice() {
 export function PaintedNotice({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const blocked = useWriteBlock(kb, "lighting.per-key");
+  // Not tried here yet: painting opens in the guide, and AJAZZ's program can
+  // take the colors off as well.
+  const untried = featureUntested(kb, "lighting.per-key");
   const [asked, setAsked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<InlineError | null>(null);
@@ -226,7 +230,7 @@ export function PaintedNotice({ kb }: { kb: KeyboardInfo }) {
       title={t(asked ? "light.painted.ask" : "light.painted.title")}
       data="painted-elsewhere"
       actions={
-        asked ? (
+        untried ? undefined : asked ? (
           <>
             <button type="button" className="btn-secondary" disabled={busy} onClick={() => setAsked(false)} data-painted-cancel>
               {t("guide.cancel")}
@@ -242,7 +246,7 @@ export function PaintedNotice({ kb }: { kb: KeyboardInfo }) {
         )
       }
     >
-      <span className="block max-w-[80ch]">{error ? <ErrorText className="text-danger" error={error} /> : t("light.painted.body")}</span>
+      <span className="block max-w-[80ch]">{error ? <ErrorText className="text-danger" error={error} /> : t(untried ? "light.painted.body.untried" : "light.painted.body", { step: t("guide.s.perKey.title") })}</span>
     </InfoBar>
   );
 }

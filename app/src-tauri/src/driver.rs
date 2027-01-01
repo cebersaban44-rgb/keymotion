@@ -565,6 +565,23 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// What is [`Self::left`] waits for another profile of the keyboard's own,
+    /// and for which (from 0), or for its other system (`Some(None)`).
+    pub fn waits_elsewhere(&self) -> Option<Option<u8>> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => None,
+            Self::Spark(d) => d.waits_elsewhere(),
+        }
+    }
+
+    /// The guide took a backup of what the keyboard holds.
+    pub fn backed_up(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => false,
+            Self::Spark(d) => d.backed_up(),
+        }
+    }
+
     /// Hear what its owner chose on the keyboard since the last time. Nothing
     /// is sent.
     pub fn hear(&mut self) -> Result<()> {

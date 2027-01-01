@@ -57,13 +57,18 @@ pub struct SparkDriver {
     read_back: AaReadBack,
     /// What the test guide changed, and its backup, as they are on disk.
     notes: Notes,
-    /// That backup was taken on this connection.
-    backup_here: bool,
+    /// The keyboard was found on another profile (the one wanted, from 0) or
+    /// switched to the other system (`Some(None)`), where nothing of the
+    /// guide's can go back.
+    elsewhere: Option<Option<u8>>,
     /// When putting back was tried last without success.
     put_back_at: Option<Instant>,
     /// Macro slots a save changes, or changed and broke off ([`pages`]), one
     /// at most for a profile.
     halfway: Vec<HalfwaySave>,
+    /// How the colours painted last read right after
+    /// (`kb_core::spark::paint::read_as`), for the report.
+    paint_read: Option<String>,
     /// How keys want macros to play that aren't there yet: a profile has its
     /// keys saved before its macros.
     wishes: Wishes,
@@ -127,9 +132,10 @@ impl SparkDriver {
             errors: VecDeque::new(),
             read_back: AaReadBack::default(),
             notes,
-            backup_here: false,
+            elsewhere: None,
             put_back_at: None,
             halfway,
+            paint_read: None,
             wishes: Wishes::default(),
             settle_at: None,
         }
@@ -163,6 +169,7 @@ impl SparkDriver {
                 let (profile, keys) = (snapshot.profile, snapshot.keys_there().len());
                 tracing::info!(record = %self.target.record_id, profile, keys, "SparkLink keyboard read");
                 self.read = LastRead::Done(Box::new(snapshot), why);
+                self.note_what_is_there();
                 self.prove();
             }
             Err(e) => {
@@ -463,6 +470,17 @@ impl SparkDriver {
         left
     }
 
+    /// Something of the guide's waits for another profile, and for which (from
+    /// 0), or for the other system (`Some(None)`).
+    pub fn waits_elsewhere(&self) -> Option<Option<u8>> {
+        self.elsewhere.filter(|_| !self.left().is_empty())
+    }
+
+    /// The guide took a backup to go back to.
+    pub fn backed_up(&self) -> bool {
+        self.notes.backup.is_some()
+    }
+
     /// When [`Self::run_due`] has something to do: a read that did not finish
     /// is tried again, and so is a comparison that is still open. What the
     /// guide left changed and a macro that was left half written go back at
@@ -563,6 +581,10 @@ impl SparkDriver {
         if let Some(r) = self.read_only() {
             out.push(format!("read-only: {}", r.kind()));
         }
+        out.extend(self.paint_read.iter().map(|read| format!("key colors: {read}")));
+        if self.painted_elsewhere() {
+            out.push("key colors: some are not Keymotion's as far as it knows".into());
+        }
         let w = self.kb.watch();
         out.push(format!(
             "reports nobody here asked for: {} replies, {} writes of other programs, {} notices, {} profile changes",
@@ -588,6 +610,11 @@ impl SparkDriver {
     }
 
     fn check<T>(&mut self, r: kb_core::spark::Result<T>) -> Result<T, Error> {
+        self.elsewhere = match &r {
+            Err(SparkError::OtherProfile { wanted, .. }) => Some(Some(*wanted)),
+            Err(SparkError::OtherSystem) => Some(None),
+            Ok(_) | Err(_) => None,
+        };
         r.map_err(|e| {
             self.note_error(&e.to_string());
             Error::Spark(e)
@@ -766,6 +793,15 @@ mod kept {
         let mut all: Locks = read(dir, LOCKS)?;
         all.keyboards.insert(key(usb, board), Lock { at_ms: super::now_ms(), keys });
         crate::settings::save(dir, LOCKS, VERSION, all)
+    }
+
+    /// Its owner says what had locked it was their own doing.
+    pub fn remove_lock(dir: &Path, usb: UsbIdentity, board: u32) -> io::Result<()> {
+        let mut all: Locks = read(dir, LOCKS)?;
+        match all.keyboards.remove(&key(usb, board)) {
+            Some(_) => crate::settings::save(dir, LOCKS, VERSION, all),
+            None => Ok(()),
+        }
     }
 
     pub fn put_proof(dir: &Path, usb: UsbIdentity, board: u32, proof: &Proof) -> io::Result<()> {

@@ -451,10 +451,10 @@ impl Spark {
     }
 
     /// Compare the magnetic settings with a backup's, of this keyboard and the
-    /// profile that is on. `here`: it was taken on this connection, so that a
-    /// difference no other program made locks the keyboard; else nobody can
-    /// tell who made it ([`SparkError::MagneticUnclear`]).
-    pub fn compare_with(&mut self, backup: &SparkSnapshot, here: bool) -> Result<()> {
+    /// profile that is on. Each save was compared right after it
+    /// ([`Self::proving`]): a difference that only shows here is hardly one of
+    /// them, and locks nothing ([`SparkError::MagneticUnclear`]).
+    pub fn compare_with(&mut self, backup: &SparkSnapshot) -> Result<()> {
         self.belongs(backup)?;
         let (device, own) = (backup.device.clone(), backup.own.clone());
         let proof = Proof { device, keys: backup.real_keys(), profile: backup.profile, own };
@@ -462,12 +462,15 @@ impl Spark {
         let differ = self.differs(&proof, 0)?;
         if differ.is_empty() {
             Ok(())
-        } else if here {
-            self.locked = true;
-            Err(SparkError::MagneticChanged(differ))
         } else {
             Err(SparkError::MagneticUnclear(differ))
         }
+    }
+
+    /// The keyboard's owner changed what had locked it: it is written to
+    /// again.
+    pub fn unlock(&mut self) {
+        self.locked = false;
     }
 
     /// The magnetic settings of all cells, all of them of `tie`'s profile.

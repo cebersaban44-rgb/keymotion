@@ -69,8 +69,8 @@ pub struct Undo {
 pub struct Notes {
     pub record_id: String,
     pub undo: Option<Undo>,
-    /// The backup taken in the guide, to compare with: until the guide is
-    /// left.
+    /// The backup taken in the guide, to compare with: until the next one, as
+    /// the guide can be left for days between two steps.
     pub backup: Option<SparkSnapshot>,
 }
 
@@ -100,8 +100,8 @@ pub fn stops(e: &SparkError) -> Option<StopReason> {
         | SparkError::PaintedByOthers(_)
         | SparkError::MacroTaken(_)
         | SparkError::MacroPlayed { .. }
-        | SparkError::MagneticByOthers(_)
-        | SparkError::MagneticUnclear(_) => StopReason::SettingsChanged,
+        | SparkError::MagneticByOthers(_) => StopReason::SettingsChanged,
+        SparkError::MagneticUnclear(_) => StopReason::MagneticDiffers,
         SparkError::MagneticChanged(_) | SparkError::Locked => StopReason::MagneticChanged,
         SparkError::Partly(e) => return stops(e),
         SparkError::Blocked(_)
@@ -238,6 +238,15 @@ impl SparkDriver {
         self.notes.undo.is_some()
     }
 
+    /// Take `s` for what its owner has, from now on.
+    fn compares_with(&mut self, s: SparkSnapshot) -> Result<(u64, GeometryInfo), Error> {
+        let no_drawing = || Error::Spark(SparkError::NotSane(Vec::new()));
+        let drawing = self.told().as_ref().and_then(kb_devices::drawn::geometry).ok_or_else(no_drawing)?;
+        self.notes.backup = Some(s);
+        self.store_notes()?;
+        Ok((now_ms(), GeometryInfo::from_model(&drawing)))
+    }
+
     /// The steps that changed it.
     pub(super) fn parts_left(&self) -> Vec<UnlockStep> {
         let parts = self.notes.undo.iter().flat_map(|u| &u.parts);
@@ -251,6 +260,24 @@ impl SparkDriver {
             .collect()
     }
 
+    /// After a save that broke off: what the first read after it finds is taken
+    /// for what that save left. It goes back, and if that has to wait, a light
+    /// or a job for the key chosen meanwhile still stays.
+    pub(super) fn note_what_is_there(&mut self) {
+        let Some(undo) = &self.notes.undo else { return };
+        for part in undo.parts.clone() {
+            let open = self.notes.undo.as_ref().is_some_and(|u| match part {
+                Part::Light => u.light.is_none(),
+                Part::Key | Part::Macro => u.page_down.is_none(),
+                Part::Paint => false,
+            });
+            let noted = if open { self.noted(part, Ok(())) } else { Ok(()) };
+            if let Err(e) = noted {
+                tracing::warn!("what the guide left on the keyboard is not noted: {e}");
+            }
+        }
+    }
+
     /// Put back what the guide left changed, each part with a save of its
     /// own. Each is tried; the first error is the result.
     pub(super) fn put_all_back(&mut self) -> Result<(), Error> {
@@ -258,14 +285,18 @@ impl SparkDriver {
         if parts.is_empty() {
             return self.closes(Part::Light);
         }
-        let mut first = Ok(());
+        let (mut first, mut elsewhere) = (Ok(()), None);
         for part in parts {
             match self.put_back(part, before.clone()) {
                 Ok(_) => {}
                 Err(e) if e.is_transport() => return Err(e),
-                Err(e) => first = first.and(Err(e)),
+                Err(e) => {
+                    elsewhere = elsewhere.or(self.elsewhere);
+                    first = first.and(Err(e));
+                }
             }
         }
+        self.elsewhere = elsewhere;
         first
     }
 
@@ -447,7 +478,17 @@ impl Steps for SparkDriver {
         }
         self.opens(Part::Paint)?;
         let esc = BTreeMap::from([(cell, ORANGE)]);
-        self.save(move |kb, _| kb.paint(&before, &paint::cells_of(&before, esc.keys()), &esc)).map(drop)
+        let orange = esc.clone();
+        self.save(move |kb, _| kb.paint(&before, &paint::cells_of(&before, esc.keys()), &esc))?;
+        self.note_paint_read(&orange);
+        Ok(())
+    }
+
+    /// Not once one of the guide's own is there: that goes back first.
+    fn colors_off(&mut self) -> Result<(), Error> {
+        self.writable()?;
+        self.put_all_back()?;
+        self.remove_key_colors()
     }
 
     fn paint_back(&mut self) -> Result<bool, Error> {
@@ -488,12 +529,42 @@ impl Steps for SparkDriver {
             // Two answers to the same questions: nothing to rely on.
             return Err(Error::Spark(SparkError::Changed));
         }
-        let no_drawing = || Error::Spark(SparkError::NotSane(Vec::new()));
-        let drawing = self.told().as_ref().and_then(kb_devices::drawn::geometry).ok_or_else(no_drawing)?;
-        self.notes.backup = Some(second);
-        self.backup_here = true;
-        self.store_notes()?;
-        Ok((now_ms(), GeometryInfo::from_model(&drawing)))
+        self.compares_with(second)
+    }
+
+    /// Whoever it was: what the keyboard holds now is what its owner has.
+    fn own_change(&mut self) -> Result<(u64, GeometryInfo), Error> {
+        let locked = matches!(self.locked, Some(ReadOnly::MagneticChanged(_)));
+        if self.locked.is_some() && !locked {
+            return Err(Error::NotNow);
+        }
+        // Read first: a keyboard that gives no answer stays locked.
+        self.connect();
+        self.reopen_needed()?;
+        let now = self.snapshot().cloned().ok_or_else(silent)?;
+        if locked {
+            if let Some(dir) = self.target.data_dir.as_deref() {
+                kept::remove_lock(dir, self.target.usb, self.kb.info().board)
+                    .map_err(|e| Error::Spark(SparkError::NotKept(e.to_string())))?;
+            }
+            tracing::warn!("its owner says the magnetic settings are theirs; the keyboard is no longer locked");
+            self.locked = None;
+            self.kb.unlock();
+        }
+        self.compares_with(now)
+    }
+
+    fn stays(&self) -> Vec<UnlockStep> {
+        match self.locked {
+            Some(_) => self.parts_left(),
+            None => Vec::new(),
+        }
+    }
+
+    fn profile_left(&self) -> Option<u8> {
+        let at = self.notes.undo.as_ref().map(|u| &u.before).or(self.notes.backup.as_ref())?.profile;
+        let moved = || self.snapshot().filter(|s| s.profile != at).map(|_| at);
+        self.elsewhere.unwrap_or_else(moved)
     }
 
     fn same_light(&mut self) -> Result<GuideLight, Error> {
@@ -520,12 +591,8 @@ impl Steps for SparkDriver {
     /// Every key's magnetic settings next to the guide's backup.
     fn compare(&mut self) -> Result<(), Error> {
         let backup = self.notes.backup.clone().ok_or(Error::NotNow)?;
-        let result = self.kb.compare_with(&backup, self.backup_here);
+        let result = self.kb.compare_with(&backup);
         self.after_io();
-        if let Err(SparkError::MagneticChanged(cells)) = &result {
-            // Its error is in the log, and the backup this compares with stays.
-            let _ = self.lock(cells.len());
-        }
         self.check(result)
     }
 
@@ -552,15 +619,9 @@ impl Steps for SparkDriver {
         self.put_back(Part::Macro, before).map(drop)
     }
 
-    /// The guide is left: what it changed goes back, and its backup has
-    /// nothing more to be compared with.
+    /// The guide is left, for now or for good: what it changed goes back.
     fn undo(&mut self) -> Result<(), Error> {
-        self.put_all_back()?;
-        self.backup_here = false;
-        if self.notes.backup.take().is_some() {
-            self.store_notes()?;
-        }
-        Ok(())
+        self.put_all_back()
     }
 
     /// What it said of itself; nothing its owner set is in there.
