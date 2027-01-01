@@ -5,7 +5,8 @@
 // (the navigation pane's dot is the other, app-wide).
 
 import { Info, Loader2, Undo2 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useGuide } from "../lib/aaGuide";
 import { explainError, type InlineError, type SaveOptions } from "../lib/errors";
 import { reportText } from "../lib/errorRules";
 import { useT } from "../lib/i18n";
@@ -35,6 +36,7 @@ export function ActionBar({
   onSave,
   onRevert,
   step,
+  toSee = false,
   local = false,
   quiet = false,
 }: {
@@ -54,6 +56,10 @@ export function ActionBar({
   /** The way of writing a save here is: the first one on a keyboard like
    *  the owners' asks whether it went right. */
   step?: UnlockStep;
+  /** What was chosen shows on the keyboard only once it is saved: the bar
+   *  says so, not only that it isn't (some makers' programs save on the
+   *  click, and their users wait for the lights). */
+  toSee?: boolean;
   /** The changes are this computer's only: nothing is written to the
    *  keyboard. */
   local?: boolean;
@@ -68,6 +74,20 @@ export function ActionBar({
   const notSaved = t(local ? "act.bar.local" : "bar.notSaved");
   // What the last save was: afterwards nothing is pending any more.
   const [savedLocal, setSavedLocal] = useState(false);
+
+  // The test guide points at the button, once, when its user looked for a
+  // change before saving.
+  const point = useGuide((s) => s.pointAtSave);
+  const seenPoint = useRef(point);
+  const [pointed, setPointed] = useState(false);
+  useEffect(() => {
+    if (point === seenPoint.current) return;
+    seenPoint.current = point;
+    if (!point || point.step !== step) return;
+    setPointed(true);
+    const id = window.setTimeout(() => setPointed(false), 2500);
+    return () => window.clearTimeout(id);
+  }, [point, step]);
 
   // A new edit replaces the last result ("saved" or the error).
   useEffect(() => {
@@ -109,7 +129,7 @@ export function ActionBar({
     title = notSaved;
     line = blocked;
   } else if (pending) {
-    title = notSaved;
+    title = toSee ? t("bar.saveToSee") : notSaved;
     line = detail && <span className="num">{detail}</span>;
   } else if (status.kind === "ok") {
     tone = "ok";
@@ -159,7 +179,8 @@ export function ActionBar({
           )}
           <button
             type="button"
-            className="btn-primary"
+            className={`btn-primary ${pointed ? "outline-2 outline-offset-3 outline-signal" : ""}`}
+            data-action-pointed={pointed ? "" : undefined}
             disabled={!canSave || !(pending || again) || !!blocked || busy}
             // Why it stays off, on hover too: a locked feature or a keyboard
             // that takes no writes says so even before anything changed.

@@ -65,7 +65,11 @@ import {
   workedUnlocks,
   withCurrent,
   mayHaveWorked,
+  onlyChosen,
+  refusedAnswer,
+  savedBefore,
   withDone,
+  withoutResult,
   withNote,
   withResult,
 } from "../app/src/lib/aaGuideRules.ts";
@@ -704,6 +708,39 @@ test("\"Worked\" can be chosen once something was saved on the step", () => {
   const p = withDone(emptyProgress(), "macros");
   assert.deepEqual(parseProgress(JSON.parse(JSON.stringify(p))).done, { macros: true });
   assert.deepEqual(parseProgress({ done: { macros: 1, prepare: true, nope: true } }).done, {});
+});
+
+test("a save that ended in an error is told as one, until one goes well", () => {
+  let p = withDone(emptyProgress(), "effect", "error");
+  assert.deepEqual(parseProgress(JSON.parse(JSON.stringify(p))).done, { effect: "error" });
+  assert.equal(withDone(p, "effect", "error"), p, "once");
+  const line = (q) => sharedText({ model: "x", firmware: "1.00", progress: q, checks: {}, report: "", trial: null }).split("\n").find((l) => l.includes("Lighting effect"));
+  assert.match(line(withResult(p, "effect", "worked")), /worked\. A save on this step ended in an error\. It worked all the same, its owner says\.$/);
+  assert.match(line(withResult(p, "effect", "failed", "nothing")), /A save on this step ended in an error\.$/);
+  p = withDone(p, "effect");
+  assert.equal(withDone(p, "effect", "error"), p, "a later error takes nothing back");
+  assert.match(line(withResult(p, "effect", "worked")), /worked\. Saved on this step\.$/);
+});
+
+test("\"Nothing happened\" to what was only chosen is no answer", () => {
+  for (const step of ["effect", "perKey", "moreEffects"]) {
+    assert.ok(onlyChosen(step, null) && onlyChosen(step, null, "nothing"), step);
+    for (const how of ["wrong", "stuck", "other"]) assert.ok(!onlyChosen(step, null, how), `${step}: ${how} always counts`);
+    assert.ok(!onlyChosen(step, step, "nothing"), `${step}: saved, and nothing happened`);
+  }
+  for (const step of GUIDE_STEPS.filter((s) => !["effect", "perKey", "moreEffects"].includes(s))) assert.ok(!onlyChosen(step, null, "nothing"), step);
+  // A step saved on before asks for another save, not for the first.
+  const p = withDone(withDone(emptyProgress(), "effect"), "clock");
+  assert.ok(savedBefore(p, "effect") && !savedBefore(p, "perKey") && !savedBefore(p, "clock"));
+});
+
+test("an answer the backend did not take goes back", () => {
+  assert.ok(refusedAnswer("nothing was saved on this step yet: macros"));
+  assert.ok(refusedAnswer(new Error("the guide has not tried this keyboard's own settings yet")));
+  assert.ok(!refusedAnswer("answers not saved: disk full"), "that one is kept, for this session");
+  const p = withNote(withResult(withResult(emptyProgress(), "effect", "worked"), "macros", "failed", "wrong"), "macros", "a word");
+  const q = withoutResult(p, "macros");
+  assert.deepEqual([q.results, q.how, q.notes], [{ effect: "worked" }, {}, { macros: "a word" }]);
 });
 
 test("its shared text speaks of no backup and no other step", () => {

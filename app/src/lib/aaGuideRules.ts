@@ -178,8 +178,9 @@ export interface GuideProgress {
   /** The save checks Keymotion saw hold while the guide was open. */
   checked: Partial<Record<GuideStep, true>>;
   /** Steps something was saved on (live lights: shown) while they were open
-   *  (`TrialInfo.done`): the results say so. */
-  done: Partial<Record<GuideStep, true>>;
+   *  (`TrialInfo.done`), or "error" where every save ended in one
+   *  (`TrialInfo.errored`): the results say so. */
+  done: Partial<Record<GuideStep, true | "error">>;
   /** A key assigned in the guide was pressed and sent what it was given:
    *  Keymotion saw it arrive (`keyCame`). Absent: not seen. */
   pressed?: true;
@@ -247,7 +248,7 @@ export function parseProgress(raw: unknown): GuideProgress {
     if (isStep(k) && v === true && GUIDE_CHECK[k]) p.checked[k] = true;
   }
   for (const [k, v] of entries(r.done)) {
-    if (isStep(k) && v === true && unlocks(k)) p.done[k] = true;
+    if (isStep(k) && (v === true || v === "error") && unlocks(k)) p.done[k] = v;
   }
   if (typeof r.at === "number" && Number.isInteger(r.at)) p.at = Math.min(Math.max(r.at, INTRO), SUMMARY);
   if (r.pressed === true) p.pressed = true;
@@ -467,19 +468,47 @@ export function guideState(p: GuideProgress): GuideState {
 }
 
 /** Whether "Worked" can be chosen on `step`: after something was saved on it
- *  (live lights: shown) since it was opened, `done` being the step that is
- *  true of. An answer already there can stay. The backend refuses it before
+ *  (live lights: shown) since it was opened, `seen` being the step that is
+ *  true of. A save that ended in an error counts: the keyboard may have done
+ *  it all the same, and the results say what the answer followed. An answer already there can stay. The backend refuses it before
  *  (device.rs `may_have_worked`): answers open the same way of writing on
  *  other owners' keyboards, and one without a save says nothing. "Didn't
  *  work" and "Skip" need none. Steps that open no way of writing ask for
  *  nothing. The rule is the same in every family's guide. */
-export function mayHaveWorked(step: GuideStep, done: string | null | undefined, result: GuideResult | null): boolean {
-  return !unlocks(step) || done === step || result === "worked";
+export function mayHaveWorked(step: GuideStep, seen: string | null | undefined, result: GuideResult | null): boolean {
+  return !unlocks(step) || seen === step || result === "worked";
 }
 
-/** `p` once something was saved on `step`; the same `p` when it says so. */
-export function withDone(p: GuideProgress, step: GuideStep): GuideProgress {
-  return p.done[step] ? p : { ...p, done: { ...p.done, [step]: true } };
+/** Steps whose page shows a choice before it is on the keyboard. */
+const CHOSEN_FIRST: readonly GuideStep[] = ["effect", "perKey", "moreEffects"];
+
+/** "Didn't work", or "Nothing happened", on a step nothing was saved on
+ *  (`seen` as for `mayHaveWorked`): an effect or a color that was only
+ *  chosen changes nothing on the keyboard, where some makers' programs save
+ *  on the click. Two owners of an AULA NOVA75 told us so (reports 86, 109).
+ *  No answer then; the step says what is missing. The backend refuses
+ *  "Nothing happened" too. What else went wrong always counts. */
+export function onlyChosen(step: GuideStep, seen: string | null | undefined, how?: FailedHow): boolean {
+  return CHOSEN_FIRST.includes(step) && seen !== step && (how === undefined || how === "nothing");
+}
+
+/** Whether `step` had its save before it was opened now (in an earlier
+ *  session, or before another step): it takes another one, and "first" would
+ *  sound as if the earlier one was lost. */
+export function savedBefore(p: GuideProgress, step: GuideStep): boolean {
+  return p.done[step] === true && (CHOSEN_FIRST.includes(step) || step === "keymap" || step === "macros");
+}
+
+/** The backend took no answer: nothing was saved on the step
+ *  (device.rs `trial_answer`). */
+export function refusedAnswer(e: unknown): boolean {
+  return /nothing was saved on this step yet|has not tried this keyboard's own settings/.test(String(e));
+}
+
+/** `p` once something was saved on `step`, or a save ended in an error; the
+ *  same `p` when it says so already. */
+export function withDone(p: GuideProgress, step: GuideStep, how: true | "error" = true): GuideProgress {
+  return p.done[step] === true || p.done[step] === how ? p : { ...p, done: { ...p.done, [step]: how } };
 }
 
 /** `p` with `step` answered (what happened, for "didn't work"). */
@@ -488,6 +517,15 @@ export function withResult(p: GuideProgress, step: GuideStep, result: GuideResul
   if (result === "failed" && how) kept[step] = how;
   else delete kept[step];
   return { ...p, results: { ...p.results, [step]: result }, how: kept };
+}
+
+/** `p` without `step`'s answer. */
+export function withoutResult(p: GuideProgress, step: GuideStep): GuideProgress {
+  const results = { ...p.results };
+  const how = { ...p.how };
+  delete results[step];
+  delete how[step];
+  return { ...p, results, how };
 }
 
 /** `p` with `step`'s note (cut to `NOTE_MAX`; an empty one is none). */
@@ -762,7 +800,9 @@ export function sharedText(i: ShareInput): string {
     let line = `${n + 1}. ${family && step === "prepare" ? "Other programs closed" : STEP_NAME[step]}: ${result ? RESULT_TEXT[result] : "not answered"}${how ? ` (${HOW_TEXT[how]})` : ""}.`;
     if (unlocks(step) && (result === "worked" || result === "failed")) {
       const [yes, no] = step === "live" ? ["Lights were shown on this step.", "No lights seen on this step."] : ["Saved on this step.", "No save seen on this step."];
-      line += ` ${i.progress.done[step] ? yes : no}`;
+      const saved = i.progress.done[step];
+      line += ` ${saved === "error" ? "A save on this step ended in an error." : saved ? yes : no}`;
+      if (saved === "error" && result === "worked") line += " It worked all the same, its owner says.";
     }
     const check = GUIDE_CHECK[step];
     if (check && i.checks[step] && !(family && check === "backup")) line += ` Checked by Keymotion: ${CHECK_TEXT[check]}.`;

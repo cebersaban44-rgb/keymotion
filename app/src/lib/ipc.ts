@@ -2216,6 +2216,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
         failed: ALL_STEPS.filter((s) => mockTrial.failed.has(s) && (standing === "untested" || own.includes(s))),
         trying: standing === "untested" || own.some((s) => s === mockTrial.trying) ? mockTrial.trying : null,
         done: mockTrial.done,
+        errored: null,
         settings: mockTrial.settings,
       }
     : undefined;
