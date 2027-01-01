@@ -491,6 +491,8 @@ export const en = {
   "act.link.title": "Check the connection first",
   "act.link.wireless": "The keyboard is wireless right now. Connect the cable and try that way.",
   "act.list.unsaved": "Not saved yet",
+  "act.list.waits": "Does nothing until you save it to the keyboard",
+  "act.list.restored": "Save the keys from your backup to the keyboard first; until then they do nothing. Then turn on the ones you want, one by one.",
   "act.list.off": "Off",
   "act.list.keyboard": "Sent by the keyboard itself",
   "act.list.program": "Program",

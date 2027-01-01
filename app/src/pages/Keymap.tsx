@@ -14,7 +14,7 @@ import { InfoBar, Segmented, Tabs } from "../components/controls";
 import { KeyboardView, type Legend } from "../components/KeyboardView";
 import { KeyboardNotices } from "../components/KeyboardNotices";
 import { ActionIcon } from "../components/keyactions/ActionIcon";
-import { ActionList, actionRows, type ActionRow } from "../components/keyactions/ActionList";
+import { ActionList, actionRows, waits, type ActionRow } from "../components/keyactions/ActionList";
 import { ActionsPanel, Tiles, type ActionKind } from "../components/keyactions/ActionsPanel";
 import { NeedsCard } from "../components/keyactions/NeedsCard";
 import { PressStage, type AskedKey } from "../components/keyactions/PressStage";
@@ -107,11 +107,11 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const actions = useActions((s) => s.state);
   const rows = useMemo(
     () =>
-      actionRows(keys, { draft, saved, chosen }, actions, ready).map((r) => ({
+      actionRows(keys, { recordId, draft, saved, chosen }, actions, ready).map((r) => ({
         ...r,
         cap: `${r.layer === "fn" ? "Fn + " : ""}${nameOf(r.led)}`,
       })),
-    [keys, draft, saved, chosen, actions, ready, nameOf],
+    [keys, recordId, draft, saved, chosen, actions, ready, nameOf],
   );
   // Someone who has quick actions finds them open.
   const [category, setCategory] = useState<Category | null>(null);
@@ -122,7 +122,8 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const [fresh, setFresh] = useState<string | null>(null);
   const [hot, setHot] = useState<ActionRow | null>(null);
   const now = selectedKey ? draft[layer][selectedKey.led] : undefined;
-  const view = viewOf(now, actions, chosen);
+  const at = (led: number) => ({ keyboard: recordId, layer, led, saved: saved?.[layer][led] });
+  const view = selectedKey ? viewOf(now, actions, chosen, at(selectedKey.led)) : null;
   const pickable = (led: number, on: KeymapLayer = layer) => {
     const k = keys.find((x) => x.led === led);
     return !!k && k.hid !== FN_USAGE && !useKeymap.getState().fixed[on].includes(led);
@@ -144,7 +145,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
       return;
     }
     const a = draft[layer][led];
-    const v = viewOf(a, actions, chosen);
+    const v = viewOf(a, actions, chosen, at(led));
     setWaiting(null);
     setKind(v?.job?.kind ?? null);
     if (v || (a && readyShortcut(ready, a))) setCategory("actions");
@@ -230,6 +231,12 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
         <h2 className="km-title">{t("act.list.title")}</h2>
         <span className="num text-ink-2">{rows.filter((r) => !r.gone).length}</span>
       </div>
+      {rows.some((r) => waits(r) && !r.view!.on) && (
+        <p className="mt-2 flex items-start gap-2 text-[13px] text-ink-2" data-actions-wait>
+          <Info size={15} className="mt-0.5 shrink-0 text-signal" aria-hidden />
+          {t("act.list.restored")}
+        </p>
+      )}
       <ActionList
         rows={rows}
         fresh={fresh}
@@ -423,6 +430,7 @@ function Plate({
   const t = useT();
   const actions = useActions((s) => s.state);
   const chosen = useKeymap((s) => s.chosen);
+  const recordId = useKeymap((s) => s.recordId);
   const draft = useKeymap((s) => s.draft[layer]);
   const saved = useKeymap((s) => s.saved?.[layer] ?? null);
   const fixed = useKeymap((s) => s.fixed[layer]);
@@ -448,7 +456,7 @@ function Plate({
         classes[k.led] = own ? "is-locked" : "is-mapped is-locked";
         continue;
       }
-      const view = viewOf(a, actions, chosen);
+      const view = viewOf(a, actions, chosen, { keyboard: recordId, layer, led: k.led, saved: saved?.[k.led] });
       if (view) {
         legends[k.led] = { main: <ActionIcon job={view.job} size={16} />, text: actionSays(view, t), sub: k.label };
         cls.push(view.on ? "is-mapped" : "is-mapped is-rest");
@@ -467,7 +475,7 @@ function Plate({
       if (cls.length) classes[k.led] = cls.join(" ");
     }
     return { legends, classes };
-  }, [keys, draft, saved, fixed, builtin, catalog, ready, t, names, layoutMap, actions, chosen, asked]);
+  }, [keys, recordId, layer, draft, saved, fixed, builtin, catalog, ready, t, names, layoutMap, actions, chosen, asked]);
 
   const selectedSet = useMemo(() => new Set(selected === null ? [] : [selected]), [selected]);
 

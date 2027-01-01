@@ -483,6 +483,8 @@ export const tr: Messages = {
   "act.link.title": "Önce bağlantıya bakın",
   "act.link.wireless": "Klavye şu an kablosuz. Kabloyu takıp bir de öyle deneyin.",
   "act.list.unsaved": "Henüz kaydedilmedi",
+  "act.list.waits": "Klavyeye kaydedene kadar bir şey yapmaz",
+  "act.list.restored": "Yedekten gelen tuşları önce klavyeye kaydedin; o zamana kadar bir şey yapmazlar. Sonra istediklerinizi tek tek açın.",
   "act.list.off": "Kapalı",
   "act.list.keyboard": "Klavye kendisi gönderir",
   "act.list.program": "Program",

@@ -67,6 +67,7 @@ import type { UnlockStep } from "../bindings/UnlockStep";
 import type { TrialInfo } from "../bindings/TrialInfo";
 import type { Feature } from "../bindings/Feature";
 import type { FeatureState } from "../bindings/FeatureState";
+import { slotOf } from "./keyActions";
 import { FEATURES } from "./features";
 import type { AaReadBack } from "../bindings/AaReadBack";
 import type { AaStatus } from "../bindings/AaStatus";
@@ -568,6 +569,16 @@ const NO_ACTIONS: ActionsState = { actions: [], newer: [], full: false, listenin
 let mockActions: ActionsState = NO_ACTIONS;
 const mockActionViewers = new Set<(s: ActionsState) => void>();
 
+/** As the backend does: the keys just written belong to their actions. */
+function mockGiveKeys(layer: KeymapLayer, assignments: KeyAssignment[]) {
+  const { modelId } = JSON.parse(localStorage.getItem("ks.keymap.v1") ?? "{}") as { modelId?: string };
+  const keysOf = (slot: number) =>
+    assignments
+      .filter((x) => slotOf(x.action) === slot)
+      .map((x) => ({ keyboard: modelId ?? "", fnLayer: layer === "fn", led: x.led }));
+  mockSetActions(mockActions.actions.map((x) => ({ ...x, keys: [...x.keys, ...keysOf(x.slot)] })));
+}
+
 function mockSetActions(actions: ActionsState["actions"]) {
   mockActions = { ...NO_ACTIONS, actions, listening: actions.some((a) => a.on) ? "on" : "off" };
   mockActionViewers.forEach((cb) => cb(mockActions));
@@ -617,7 +628,7 @@ export async function saveAction(
     const key: KeyActionInfo =
       at < 32 ? { kind: "media", usage: 0x1d0 + at } : { kind: "key", modifiers: 7, code: 0x3a + at - 32 };
     const own = mockActions.actions.find((a) => a.slot === at);
-    const next = { slot: at, key, shortcut: at >= 32, name, on: own?.on ?? true, tried: false, job, missing: false };
+    const next = { slot: at, key, shortcut: at >= 32, name, on: own?.on ?? true, tried: false, keys: own?.keys ?? [], job, missing: false };
     mockSetActions([...mockActions.actions.filter((a) => a.slot !== at), next].sort((a, b) => a.slot - b.slot));
     return at;
   }
@@ -729,6 +740,7 @@ export function applyKeymap(
         throw new Error("the keyboard's keys changed in another program since Keymotion read them; nothing was written");
       }
       mockKeymap = { ...mockKeymap, [layer]: { assignments, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [] } };
+      mockGiveKeys(layer, assignments);
       mockSaved("keymap");
       return getKeymapState("");
     }

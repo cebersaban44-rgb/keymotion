@@ -54,7 +54,7 @@ use kb_features::{FeatureId, Reason, UnlockStep};
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
 use kb_protocol::sonix::screen::{Panel, ScreenAnimation};
 use kb_protocol::sonix::{EffectSettings, Rgb};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -1161,9 +1161,21 @@ trait UiSink: Send + Sync {
     /// `ShutdownBlockReasonCreate` (with a reason) or `…Destroy` on the
     /// main window.
     fn hold_shutdown(&self, reason: Option<String>);
+    /// Keymotion wrote a keymap layer of the keyboard `record` (LED →
+    /// entry, before and now), for the keys with an action.
+    fn keys_written(&self, _record: &str, _layer: Layer, _before: &LayerEntries, _after: &LayerEntries) {}
 }
 
+type LayerEntries = BTreeMap<String, String>;
+
 impl UiSink for AppHandle {
+    fn keys_written(&self, record: &str, layer: Layer, before: &LayerEntries, after: &LayerEntries) {
+        use tauri::Manager;
+        if let Some(actions) = self.try_state::<Arc<crate::actions::ActionsHandle>>() {
+            actions.keys_written(record, layer == Layer::Fn, before, after);
+        }
+    }
+
     fn emit(&self, event: &str, payload: serde_json::Value) -> Result<(), String> {
         Emitter::emit(self, event, payload).map_err(|e| e.to_string())
     }
@@ -1203,6 +1215,12 @@ impl Ui {
         match &self.0 {
             Some(sink) => sink.emit(event, serde_json::to_value(payload).map_err(|e| e.to_string())?),
             None => Ok(()),
+        }
+    }
+
+    fn keys_written(&self, record: &str, layer: Layer, before: &LayerEntries, after: &LayerEntries) {
+        if let Some(sink) = &self.0 {
+            sink.keys_written(record, layer, before, after);
         }
     }
 }
@@ -2591,10 +2609,26 @@ impl Actor {
         read
     }
 
+    /// Write a keymap layer, and tell the keys with an action which of them
+    /// this computer has just set.
+    fn apply_keymap(
+        &mut self,
+        layer: Layer,
+        entries: Vec<(u8, KeyAction)>,
+        base: Option<String>,
+        check_keys: bool,
+    ) -> Result<StoredKeymap, String> {
+        let record = self.usb.as_ref().map(|u| u.record_id.clone()).unwrap_or_default();
+        let before = self.keymaps.models.get(&record).map(|k| k.layer(layer).entries.clone()).unwrap_or_default();
+        let stored = self.write_keymap(layer, entries, base, check_keys)?;
+        self.app.keys_written(&record, layer, &before, &stored.layer(layer).entries);
+        Ok(stored)
+    }
+
     /// Write a keymap layer, then record it. The record changes only after
     /// the keyboard confirmed the data (checksum), so it never claims a
     /// layout the keyboard did not get.
-    fn apply_keymap(
+    fn write_keymap(
         &mut self,
         layer: Layer,
         entries: Vec<(u8, KeyAction)>,

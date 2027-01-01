@@ -301,7 +301,15 @@ mod tests {
     }
 
     fn timer(on: bool) -> Action {
-        Action { slot: 0, name: "Timer".into(), on, way: Way::Code, tried: false, job: ActionJob::Focus }
+        Action {
+            slot: 0,
+            name: "Timer".into(),
+            on,
+            way: Way::Code,
+            tried: false,
+            keys: Vec::new(),
+            job: ActionJob::Focus,
+        }
     }
 
     #[test]
@@ -436,9 +444,9 @@ mod tests {
     /// quiet, those of the other keys neither.
     #[test]
     fn slow_openings_are_no_quiet() {
-        for (keys, every) in
-            [(&[0][..], 100), (&[0], 700), (&[0, 1], 100), (&[0, 1], 4_000), (&[0, 1, 2, 3, 4, 5, 6], 100)]
-        {
+        let cases: [(&[u8], u64); 5] =
+            [(&[0], 100), (&[0], 700), (&[0, 1], 100), (&[0, 1], 4_000), (&[0, 1, 2, 3, 4, 5, 6], 100)];
+        for (keys, every) in cases {
             let hands = Fake::new();
             hands.takes.set(ms(12_000));
             let ran = storm(&hands, keys, ms(every), ms(1_800_000));

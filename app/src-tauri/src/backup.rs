@@ -598,6 +598,7 @@ pub fn apply(app: &AppHandle, pending: Pending, sections: &[BackupSection]) -> B
         });
         let merged = merged.unwrap_or_default();
         out.actions_off = merged.added;
+        out.skipped += merged.left;
         out.action_keys =
             follow_actions(&mut b, &merged.slots, want(BackupSection::Keymap), want(BackupSection::Profiles));
     }

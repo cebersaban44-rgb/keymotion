@@ -483,6 +483,8 @@ export const zhCN: Partial<Messages> = {
   "act.link.title": "先检查连接",
   "act.link.wireless": "键盘目前是无线连接。请插上数据线再试一次。",
   "act.list.unsaved": "尚未保存",
+  "act.list.waits": "保存到键盘之前不会有任何作用",
+  "act.list.restored": "请先把备份中的按键保存到键盘，在此之前它们不会有任何作用。然后逐个开启你需要的。",
   "act.list.off": "已关闭",
   "act.list.keyboard": "由键盘直接发送",
   "act.list.program": "程序",
