@@ -38,6 +38,14 @@ export function stuckKeys(raw: string): string | null {
 }
 
 const RULES: Rule[] = [
+  // Quick actions (actions/book.rs): the backend's own words, whole.
+  [/^action file type:/i, "act.file.blocked", (raw) => ({ type: raw.split(":")[1]?.trim() || "?" })],
+  [/^no room for another action$/i, "act.err.full"],
+  [/^no shortcut left for another action$/i, "act.err.noShortcut"],
+  [/^action address$/i, "act.web.bad"],
+  [/^action path$/i, "act.err.path"],
+  [/^action text$/i, "act.err.text"],
+  [/^(action name$|no such action$|actions unavailable$|actions not saved)/i, "act.err.save"],
   // A survey answer (messages/mod.rs `answer`): stable codes, first, since
   // "survey offline: …" carries the network's own words ("timed out").
   [/^survey offline\b/i, "err.survey.offline"],
@@ -105,6 +113,8 @@ const RULES: Rule[] = [
   // (trial.rs). Its step is the backend's `UnlockStep`.
   [/not tried on this keyboard yet/i, "err.notTried"],
   [/nothing is written to this kind of keyboard yet/i, "err.noWriter"],
+  [/the test guide is at work on this keyboard/i, "err.guide"],
+  [/the test guide stopped on this keyboard/i, "err.guideStopped"],
   [/another program is using the keyboard \(ajazz-driver\)/i, "err.conflict.ajazz"],
   [/another program is using the keyboard \(signalrgb\)/i, "err.conflict.signalrgb"],
   [/another program is using the keyboard \(openrgb\)/i, "err.conflict.openrgb"],
@@ -158,6 +168,8 @@ const RULES: Rule[] = [
  *  refused"), so real errors stand out in the diagnostics. */
 export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.notTried",
+  "err.guide",
+  "err.guideStopped",
   "err.stuckKey",
   "err.paused",
   "err.aa.reopenLater",

@@ -4,6 +4,7 @@ import type { GuideLight } from "./GuideLight";
 import type { GuideLock } from "./GuideLock";
 import type { GuideState } from "./GuideState";
 import type { StopReason } from "./StopReason";
+import type { Unread } from "./Unread";
 
 /**
  * What came of an action.
@@ -22,6 +23,11 @@ firmware?: string, battery?: number,
  * keyboard, so `listen` can be asked for.
  */
 tellsLight?: boolean, 
+/**
+ * With `ask`: what won't come back unless it was set here. Empty on a
+ * keyboard that tells everything the guide changes.
+ */
+unread?: Array<Unread>, 
 /**
  * Its light after the action, as far as it is known.
  */

@@ -19,17 +19,12 @@ import { withLook } from "../lib/background";
 import { copyText } from "../lib/diagnostics";
 import { errorRule } from "../lib/errorRules";
 import { inlineError, type InlineError } from "../lib/errors";
-import { useT, type MessageKey } from "../lib/i18n";
-import { getBackground, getDiagnostics, inTauri, openIssue, setBackground, unsupportedReport } from "../lib/ipc";
-import type { ReportRequest } from "../lib/report";
-import { useActiveKeyboard, useApp, type PageId } from "../lib/store";
-import { invoke } from "@tauri-apps/api/core";
+import { ASKS_FOR_MISTAKES, useT, type MessageKey } from "../lib/i18n";
+import { getBackground, getDiagnostics, openIssue, setBackground, unsupportedReport } from "../lib/ipc";
+import { reportFailure, sendReport, useReport, type ReportRequest } from "../lib/report";
+import { PAGE_IDS, useActiveKeyboard, useApp, type PageId } from "../lib/store";
 import { ErrorText } from "./ErrorText";
 
-const PAGES: PageId[] = [
-  "overview", "lighting", "keymap", "macros", "screen", "profiles", "connection",
-  "focus", "gauges", "music", "reminders", "calendar", "games", "agents", "inbox", "settings",
-];
 const OFTEN = ["once", "sometimes", "always"] as const;
 const WANTS = ["lighting", "screen", "keymap", "macros"] as const;
 type Step = 1 | 2 | 3 | 4;
@@ -44,15 +39,6 @@ export function withoutLogs(text: string): string {
 export function reportKind(r: ReportRequest): ReportDraft["kind"] {
   if (r.reportKind) return r.reportKind;
   return r.kind === "keyboard" ? "unsupported" : "problem";
-}
-
-function sendReport(draft: ReportDraft, locale: string): Promise<number> {
-  if (import.meta.env.DEV && !inTauri) {
-    return new Promise((ok, fail) =>
-      setTimeout(() => (new URLSearchParams(location.search).has("reportFail") ? fail(new Error("report offline: test")) : ok(1)), 400),
-    );
-  }
-  return invoke<number>("report_send", { draft, locale });
 }
 
 export function ReportDialog({ request, onClose }: { request: ReportRequest; onClose: () => void }) {
@@ -218,16 +204,6 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
     goTo(1);
   };
 
-  const failText = (error: string): MessageKey =>
-    error.startsWith("report too many")
-      ? "report.fail.tooMany"
-      : error.startsWith("report paused")
-        ? "report.fail.paused"
-        : error.startsWith("report busy")
-          ? "report.fail.busy"
-          : error.startsWith("report refused")
-            ? "report.fail.refused"
-            : "report.fail.offline";
   const steps: MessageKey[] = ["report.step.what", "report.step.text", "report.step.reply", "report.step.send"];
   const chip = (on: boolean) =>
     `rounded-md border px-2.5 py-1 text-[12.5px] transition-colors ${on ? "border-signal/60 bg-signal/15 text-signal" : "border-line-strong text-ink-2 hover:text-ink"}`;
@@ -368,10 +344,28 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
                   autoFocus
                 />
               </label>
+              {/* Not under an error: there the report is about that. */}
+              {!request.context && ASKS_FOR_MISTAKES.includes(locale) && (
+                <p className="text-[12px] text-ink-3">
+                  {t("settings.language.fix")}{" "}
+                  <button
+                    type="button"
+                    className="text-signal hover:underline"
+                    onClick={() => {
+                      // Opened in Settings, it has Settings chosen by itself.
+                      const { page: now, beforeSettings } = useApp.getState();
+                      useReport.getState().openReport({ kind: "translation", text: what, page: page === "settings" && now === page ? beforeSettings : page });
+                    }}
+                    data-translation-instead
+                  >
+                    {t("settings.language.fix.button")}
+                  </button>
+                </p>
+              )}
               <label className="flex flex-col gap-1.5 text-[13px]">
                 {t("report.doing")}
                 <select className={`${FIELD} h-9`} value={page} onChange={(e) => setPage(e.target.value as PageId | "other")}>
-                  {PAGES.map((p) => (
+                  {PAGE_IDS.map((p) => (
                     <option key={p} value={p}>
                       {t(`nav.${p}` as MessageKey)}
                     </option>
@@ -497,7 +491,7 @@ export function ReportDialog({ request, onClose }: { request: ReportRequest; onC
               {sending.state === "failed" && (
                 <>
                   <p className="text-[14px] font-semibold">{t("report.fail.title")}</p>
-                  <p className="text-[13px] text-ink-2">{t(failText(sending.error))}</p>
+                  <p className="text-[13px] text-ink-2">{t(reportFailure(sending.error))}</p>
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button type="button" className="btn-secondary" onClick={() => void send()} autoFocus>
                       {t("report.retry")}

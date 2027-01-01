@@ -32,6 +32,11 @@ reportsItself: boolean,
  */
 liveLights: boolean, 
 /**
+ * The keyboard says what its own settings are (sleep time, key
+ * response); else the app's record is all there is of them.
+ */
+reportsSettings: boolean, 
+/**
  * The saved lighting comes back some seconds after a preview, and the
  * page says so.
  */

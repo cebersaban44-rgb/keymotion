@@ -302,7 +302,8 @@ impl<C: FeaturePort> Driver<C> {
     /// Store the keyboard settings page (sleep, key response, key locks):
     /// "04 xx" only, where it was measured (`04 17`); the keyboard echoes
     /// the page's byte sum, which is checked. `going` is called right before
-    /// the page goes. **Writes memory.**
+    /// the page goes. An "AA" keyboard's are
+    /// [`crate::aa::AaDriver::write_settings`]. **Writes memory.**
     pub fn write_settings(
         &mut self,
         settings: &kb_protocol::sonix::settings::KeyboardSettings,
@@ -513,6 +514,8 @@ pub struct OpenTarget<'a> {
     pub model: &'a Model,
     /// Its record id (`DetectedKeyboard::record_id`).
     pub record_id: String,
+    /// The firmware version its USB descriptor gives.
+    pub firmware: Option<u16>,
     /// The app's data folder ("AA": backups and the live note).
     pub data_dir: Option<PathBuf>,
     /// The effect the app last stored, in the "AA" keyboard's values (its
@@ -727,9 +730,12 @@ impl Ports {
 
 /// Whether an earlier connection left something on this keyboard that has to
 /// be put back, as far as its family notes that down in the data folder.
-pub fn left_behind(protocol: Protocol, data_dir: &std::path::Path, record_id: &str) -> bool {
+pub fn left_behind(protocol: Protocol, data_dir: &std::path::Path, record_id: &str, firmware: Option<u16>) -> bool {
+    use crate::shinetek;
     match protocol {
-        Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => crate::shinetek::left_behind(data_dir, record_id),
+        Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => {
+            shinetek::left_behind(data_dir, &shinetek::notes_id(record_id, firmware))
+        }
         Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::SparkLink => false,
     }
 }
@@ -739,15 +745,15 @@ fn open_shinetek(
     target: &OpenTarget<'_>,
     open: impl FnOnce(kb_core::shinetek::Journal) -> kb_core::shinetek::Result<kb_core::shinetek::Keyboard>,
 ) -> std::result::Result<Driver, String> {
-    let (dir, record) = (target.data_dir.as_deref(), target.record_id.as_str());
-    let kb = open(crate::shinetek::journal(dir, record)).map_err(|e| match e {
+    let (dir, id) = (target.data_dir.as_deref(), crate::shinetek::notes_id(&target.record_id, target.firmware));
+    let kb = open(crate::shinetek::journal(dir, &id)).map_err(|e| match e {
         StError::Channel(why) => {
             tracing::warn!("{why}; channel not used");
             UNEXPECTED_LAYOUT.to_string()
         }
         e => e.to_string(),
     })?;
-    Ok(Driver::St(Box::new(StDriver::new(kb, target.protocol, record, dir))))
+    Ok(Driver::St(Box::new(StDriver::new(kb, target.protocol, &id, dir))))
 }
 
 /// The "AA" driver on `port`, after its first full read.
@@ -832,16 +838,17 @@ pub mod family {
     pub const FF13_PAGE_MS: u32 = 145;
 
     /// The keyboard's limits as the app's controls use them. Brightness and
-    /// speed are the app's own 0–5 scale in every family (a driver maps it
-    /// to its keyboard's); the rest is the family's. `device` refines what
-    /// the keyboard reports about itself.
+    /// speed are on the app's own scale in every family, 5 the keyboard's
+    /// highest (a driver maps it); the "AA" family has no 0: its makers'
+    /// drivers start at 1, and the app's 0 always went out as 1. The rest is
+    /// the family's. `device` refines what the keyboard reports about itself.
     pub fn limits(protocol: Protocol, firmware: Option<u16>, device: Option<&DeviceReport>) -> KeyboardLimits {
         // "While held" is written as AJAZZ's driver writes it, but firmware
         // 1.06 plays it until the key is pressed again (Oturum B K4, M5 K2,
         // 2026-12-12): not offered there. Other "04 xx" firmware is untried
         // either way and keeps it.
         let hold_broken = firmware == Some(FF13_HOLD_BROKEN);
-        let levels = LevelRange { min: 0, max: MAX_LEVEL };
+        let levels = LevelRange { min: protocol.facts().lowest_level, max: MAX_LEVEL };
         KeyboardLimits {
             brightness: levels,
             speed: levels,
@@ -1239,7 +1246,14 @@ mod tests {
         assert_eq!(max(Some(&report(Some(120)))), 120);
         assert_eq!(max(Some(&report(Some(142)))), 140, "never above the app's limit");
         assert_eq!(max(Some(&report(Some(1)))), 1, "an untried firmware without a limit: a still picture");
-        assert_eq!(family::limits(Protocol::AjazzAa, Some(0x0301), None).macro_budget, crate::dto::MacroBudgetRule::Aa);
+        let l = family::limits(Protocol::AjazzAa, Some(0x0301), None);
+        assert_eq!(l.macro_budget, crate::dto::MacroBudgetRule::Aa);
+        // 1 to 5; to 4 where the maker's driver stops there. A sixth level is
+        // the app's 5, not one more step.
+        for (own, max) in [(None, 5), (Some(4), 4), (Some(6), 5)] {
+            let l = l.on_lights(own);
+            assert_eq!((l.brightness.min, l.brightness.max, l.speed.min, l.speed.max), (1, max, 1, max));
+        }
     }
 
     #[test]
@@ -1284,6 +1298,7 @@ mod tests {
             protocol: Protocol::AjazzAa,
             model: Sim::model(),
             record_id: "ajazz-ak980-pro.aa".into(),
+            firmware: None,
             data_dir: None,
             app_effect: None,
         };

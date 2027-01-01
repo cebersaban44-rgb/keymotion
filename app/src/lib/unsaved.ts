@@ -7,11 +7,11 @@
 
 import { useEffect } from "react";
 import type { MessageKey } from "./i18n";
-import { dirtyLayers, useKeymap } from "./keymap";
+import { changedActions, dirtyLayers, useKeymap } from "./keymap";
 import { dirtySlots, useMacros } from "./macros";
 import { lightingUnsaved, useLighting } from "./lighting";
 import { useScreen } from "./screen";
-import { hasOnCable, useActiveKeyboard, type PageId } from "./store";
+import { hasOnCable, savableLights, useActiveKeyboard, type PageId } from "./store";
 import { startWriting, useWriting, writingDone } from "./writing";
 
 export interface UnsavedItem {
@@ -36,8 +36,8 @@ export interface UnsavedItem {
 
 /** Lighting: the most recently edited setup (an effect or a per-key design). */
 function useLightingItem(): UnsavedItem | null {
-  const designs = hasOnCable(useActiveKeyboard(), "per-key-rgb");
-  const pending = useLighting((s) => lightingUnsaved(s, designs));
+  const on = savableLights(useActiveKeyboard());
+  const pending = useLighting((s) => lightingUnsaved(s, on));
   if (!pending) return null;
   return {
     id: `lighting:${pending}`,
@@ -53,16 +53,18 @@ function useLightingItem(): UnsavedItem | null {
   };
 }
 
-/** Keymap: layers edited but not written to the keyboard. */
+/** Keymap: layers edited but not written to the keyboard, and quick actions
+ *  changed but not saved on this computer. */
 function useKeymapItem(): UnsavedItem | null {
   const dirty = useKeymap((s) => dirtyLayers(s).join(","));
-  if (!dirty) return null;
+  const actions = useKeymap(changedActions);
+  if (!dirty && actions === 0) return null;
   return {
     id: `keymap:${dirty}`,
     page: "keymap",
     area: "nav.keymap",
     detail: "unsaved.keymap",
-    needsUsb: true,
+    needsUsb: dirty !== "",
     save: () => useKeymap.getState().save(),
     discard: () => useKeymap.getState().discard(),
   };

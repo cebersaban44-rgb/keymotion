@@ -5,10 +5,11 @@
 //! On the other families the guide opens a page and watches what its owner
 //! saves there. Here it goes the other way round: until a step has worked,
 //! nothing on the pages reaches the keyboard, and the guide asks for one
-//! small thing at a time ([`GuideAction`]) whose way back is known. Each
-//! family's driver does them in its own way ([`Steps`]); the device actor
-//! (device.rs `guide_step`) decides whether one may go, and keeps what
-//! [`Session`] holds.
+//! small thing at a time ([`GuideAction`]). Before each of them the page says
+//! what it changes, and what of that can't come back: these keyboards don't
+//! tell everything they hold ([`Unread`]). Each family's driver does them in
+//! its own way ([`Steps`]); the device actor (device.rs `guide_step`) decides
+//! whether one may go, and keeps what [`Session`] holds.
 //!
 //! * Anything unexpected stops the guide at once ([`StopReason`]): nothing
 //!   more goes to the keyboard until it has been unplugged.
@@ -256,6 +257,24 @@ pub struct GuideLight {
     pub change: LightChange,
 }
 
+/// What the guide changes and the keyboard can't be asked about before. If it
+/// was set on the keyboard or in the maker's program, Keymotion doesn't know
+/// it, and it doesn't come back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum Unread {
+    /// The light it shows: the one set here last, or picked from the list, is
+    /// the one that comes back.
+    Light,
+    /// The colours stored key by key: [`GuideAction::PaintEsc`] replaces all
+    /// of them, and only those painted here are painted again.
+    Colors,
+    /// What a key was made to do: Page Down goes back to what it was set to
+    /// here, else to its own code.
+    Keys,
+}
+
 /// What came of an action.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -281,6 +300,11 @@ pub struct GuideAnswer {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub tells_light: Option<bool>,
+    /// With `ask`: what won't come back unless it was set here. Empty on a
+    /// keyboard that tells everything the guide changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub unread: Option<Vec<Unread>>,
     /// Its light after the action, as far as it is known.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -308,6 +332,7 @@ impl GuideAnswer {
             firmware: None,
             battery: None,
             tells_light: None,
+            unread: None,
             light: None,
             backup: None,
             drawing: None,
@@ -387,7 +412,8 @@ pub trait Steps {
     /// One live frame: Q, W and E. `false`: somebody chose a light on the
     /// keyboard, and that one stays.
     fn show(&mut self) -> driver::Result<bool>;
-    /// The live step is over: the light from before.
+    /// The live step is over: the light from before. What was painted over it
+    /// waits for [`Self::undo`].
     fn end_show(&mut self) -> driver::Result<()>;
     fn paint_esc(&mut self) -> driver::Result<()>;
     /// Page Down acts as Pause; `held` is what the app's own record says of
@@ -419,7 +445,8 @@ pub trait Steps {
     fn macro_back(&mut self) -> driver::Result<()> {
         no_such()
     }
-    /// Put back whatever of this is still changed.
+    /// Put back whatever of this is still changed. Only when a write may go
+    /// (device.rs `may_put_back`).
     fn undo(&mut self) -> driver::Result<()>;
     /// What came from the keyboard on this connection, as it came.
     fn reports(&self) -> Vec<Vec<u8>>;
@@ -508,10 +535,6 @@ impl Session {
         self.stopped = Some((key, stop));
     }
 
-    pub fn stopped(&self) -> Option<&Stop> {
-        self.stopped.as_ref().map(|(_, s)| s)
-    }
-
     /// Whether it was this keyboard that stopped it.
     pub fn stopped_by(&self, key: &str) -> Option<&Stop> {
         self.stopped.as_ref().filter(|(k, _)| k == key).map(|(_, s)| s)
@@ -584,14 +607,14 @@ mod tests {
         s.unplugged();
         let answer = rx.try_recv().unwrap().unwrap();
         assert_eq!((answer.state, answer.why), (GuideState::Stopped, Some(StopReason::Unplugged)));
-        assert!(s.next_due().is_none() && s.stopped().is_none());
+        assert!(s.next_due().is_none() && s.stopped.is_none());
         s.was_asked("a@1");
         assert!(s.asked("a@1") && !s.asked("b@1"));
         let stop = |lock| Stop { why: StopReason::NoAnswer, lock, reports: Vec::new() };
         s.stop("a@1".into(), stop(GuideLock::UntilReplug));
         assert!(s.stopped_by("a@1").is_some() && s.stopped_by("b@1").is_none());
         s.unplugged();
-        assert!(s.stopped().is_none() && !s.asked("a@1"));
+        assert!(s.stopped.is_none() && !s.asked("a@1"));
         s.stop("a@1".into(), stop(GuideLock::ForGood));
         s.unplugged();
         assert!(s.stopped_by("a@1").is_some());

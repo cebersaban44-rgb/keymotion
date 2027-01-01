@@ -50,8 +50,17 @@ pub struct Facts {
     /// of writing is in: nothing goes to them, not even a live frame.
     pub writable: bool,
     /// Keymotion can change the keyboard's own settings (sleep, key
-    /// response): the "04 xx" settings page `04 17`.
+    /// response), where its maker's program offers them
+    /// ([`crate::ModeSpec::settings`]): the "04 xx" settings page `04 17`,
+    /// two bytes of the "AA" options block `21`.
     pub own_settings: bool,
+    /// The keyboard says what its own settings are ("AA"); else what was last
+    /// written from here is all there is to know of them.
+    pub reports_settings: bool,
+    /// The lowest brightness and speed of its lights, on the app's scale
+    /// (0 to 5). "AA": 1 in every maker's record of a keyboard; the app's 0
+    /// always went out as 1.
+    pub lowest_level: u8,
     /// The battery level is read on the cable too ("AA": device information
     /// `10`), else only over Bluetooth. On the cable such a keyboard's
     /// battery is its own report only, never an older Bluetooth reading.
@@ -92,8 +101,9 @@ pub struct Facts {
     /// A light of a few seconds (an alert, a reminder, an agent's signal)
     /// may open a live stream of its own. Not where a stream ends with a
     /// write the keyboard may keep in its memory: there only lights that stay
-    /// open one (a preview, music, the gauges, a game, the focus timer, a
-    /// profile's), and the brief ones show on top while one runs.
+    /// open one (a preview, music, the gauges, a game, the focus timer), and
+    /// the brief ones show on top while one runs. So does a per-app
+    /// profile's, which comes and goes with the window in front.
     pub brief_lights: bool,
     /// The colours its keys show now can be read from it.
     pub colors_read_back: bool,
@@ -137,6 +147,8 @@ const SONIX_FF13: Facts = Facts {
     usb_ids: UsbIds::Any,
     writable: true,
     own_settings: true,
+    reports_settings: false,
+    lowest_level: 0,
     battery_on_cable: false,
     reports_itself: false,
     read_when_opened: false,
@@ -165,7 +177,9 @@ const AJAZZ_AA: Facts = Facts {
     record_suffix: ".aa",
     usb_ids: UsbIds::Any,
     writable: true,
-    own_settings: false,
+    own_settings: true,
+    reports_settings: true,
+    lowest_level: 1,
     battery_on_cable: true,
     reports_itself: true,
     read_when_opened: true,
@@ -197,6 +211,9 @@ const SHINETEK_FF02: Facts = Facts {
     usb_ids: UsbIds::Only(&[AK820_MAX, AK108_V2]),
     writable: false,
     own_settings: false,
+    reports_settings: false,
+    // Brightness and speed 1 to 5 in both boards' programs.
+    lowest_level: 1,
     battery_on_cable: true,
     reports_itself: true,
     read_when_opened: false,
@@ -236,6 +253,8 @@ const SPARK_LINK: Facts = Facts {
     name: "sparklink",
     record_suffix: ".spark",
     usb_ids: UsbIds::Vendor(0x1CA6, &[(0x1CA4, 0x0601)]),
+    // 0 to 100 on the keyboard, 0 among them.
+    lowest_level: 0,
     battery_on_cable: false,
     read_when_opened: true,
     backups: true,
