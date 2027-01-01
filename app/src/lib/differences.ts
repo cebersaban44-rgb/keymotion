@@ -8,12 +8,14 @@ import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardProtocol } from "../bindings/KeyboardProtocol";
 import type { MessageKey } from "./i18n";
 
-export type Known = Pick<KeyboardInfo, "protocol" | "facts" | "features">;
+export type Known = Pick<KeyboardInfo, "protocol" | "facts" | "features" | "alertLights">;
 
 /** When the lights that come by themselves show: whenever they come, only
- *  over a live light that is on, or never. */
-export function briefLights(kb: Pick<Known, "facts"> | null): "always" | "over" | "none" {
+ *  over a live light that is on (and by themselves as its owner chose,
+ *  `KeyboardInfo.alertLights`), or never. */
+export function briefLights(kb: Pick<Known, "facts" | "alertLights"> | null): "always" | "over" | "none" {
   if (!kb || kb.facts.briefLights) return "always";
+  if (kb.alertLights?.state === "on" && kb.alertLights.limit === null) return "always";
   return kb.facts.liveLights ? "over" : "none";
 }
 
@@ -34,7 +36,7 @@ const DIFFERENCES: Record<KeyboardProtocol, readonly Difference[]> = {
   "sonix-ff13": [],
   "ajazz-aa": [],
   "shinetek-ff02": [
-    { title: "diff.brief.title", body: "diff.brief", when: (kb) => briefLights(kb) === "over" },
+    { title: "diff.brief.title", body: "diff.brief", when: (kb) => !kb.facts.briefLights && kb.facts.liveLights },
     { title: "nav.macros", body: "diff.macros.none", when: lacks("macros") },
     { title: "nav.macros", body: "diff.macros.some", when: has("macros") },
     { title: "diff.keys.title", body: "diff.keys" },

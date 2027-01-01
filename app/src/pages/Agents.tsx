@@ -205,7 +205,7 @@ export function Agents() {
             <SignalRow key={id} id={id} look={s.signals[id]} onChange={(look) => set({ signals: { ...s.signals, [id]: look } })} onError={setError} />
           ))}
         </Rows>
-        <BriefLightsNote />
+        <BriefLightsNote agents />
       </div>
 
       <Rows title={t("ag.more")} data="more">

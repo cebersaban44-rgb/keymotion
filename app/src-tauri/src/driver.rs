@@ -30,8 +30,8 @@
 //! builds a simulated "AA" keyboard (`KEYMOTION_SIM`, sim.rs), in which
 //! case no HID device is enumerated or opened at all.
 
-use crate::alert_lights::Cost;
 use crate::aa::{AaContents, AaDriver, AaPort, AaTarget, ReadOnly};
+use crate::alert_lights::Cost;
 use crate::device::{Expected, MirrorExpect};
 use crate::dto::{AaStatus, ColorRow, DeviceReport, OwnEffect};
 use crate::guide::{Steps, StopReason};

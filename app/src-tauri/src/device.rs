@@ -36,10 +36,9 @@ use crate::aa::{backups, ReadOnly};
 use crate::alert_lights::{self, AlertLights, Cost, Session};
 use crate::driver::{self, Driver, OpenTarget, Ports};
 use crate::dto::{
-    AlertLightsInfo, AlertLightsState,
-    Battery, DeviceReport, FlashWrite, IdentityInfo, KeyboardBackupInfo, KeyboardBackupReason, KeyboardChoice,
-    KeyboardInfo, KeyboardRestoreResult, KeyboardSettings, LedColor, OwnChoice, OwnSettings, ReportedScreen,
-    SettingsCut, SettingsOffer, StoredKeyboardSettings, UnsupportedKeyboard,
+    AlertLightsInfo, AlertLightsState, Battery, DeviceReport, FlashWrite, IdentityInfo, KeyboardBackupInfo,
+    KeyboardBackupReason, KeyboardChoice, KeyboardInfo, KeyboardRestoreResult, KeyboardSettings, LedColor, OwnChoice,
+    OwnSettings, ReportedScreen, SettingsCut, SettingsOffer, StoredKeyboardSettings, UnsupportedKeyboard,
 };
 use crate::guide::{
     GuideAction, GuideAnswer, GuideLight, KeptAsked, LightSeen, LightTrial, Run, Steps, Stop, StopReason, ALONE_FOR,
@@ -1430,8 +1429,12 @@ impl UiSink for AppHandle {
         // Off this thread: Windows can take its time.
         std::thread::spawn(move || {
             let title = about.unwrap_or(what);
-            let notice =
-                crate::notify::Notice { title: &title, body: &body, tag: Some(tag), ..crate::notify::Notice::default() };
+            let notice = crate::notify::Notice {
+                title: &title,
+                body: &body,
+                tag: Some(tag),
+                ..crate::notify::Notice::default()
+            };
             if let Err(e) = crate::notify::show_notice(&app_id, &notice) {
                 tracing::warn!(tag, "alert notification not shown: {e}");
             }
@@ -3927,8 +3930,9 @@ impl Actor {
     /// today's are used up, a notification says it. Reminders see to theirs
     /// themselves ([`Request::AlertsFull`]).
     fn alert_came(&mut self, layer: LightLayer) {
-        let here = matches!(layer, LightLayer::Agent | LightLayer::Reminders) && !self.streaming();
-        if !here || !matches!(self.alert_state(), Some(AlertLightsState::On | AlertLightsState::Full)) {
+        let here = matches!(layer, LightLayer::Agent | LightLayer::Reminders) && self.showing().contains(&layer);
+        let on = matches!(self.alert_state(), Some(AlertLightsState::On | AlertLightsState::Full));
+        if !here || !on || self.streaming() || self.alert_may_come(layer, false) {
             return;
         }
         let first = self.tell_alerts_full(layer == LightLayer::Agent);
@@ -3944,10 +3948,8 @@ impl Actor {
     /// [`Request::SetAlertLights`].
     fn set_alert_lights(&mut self, on: bool) -> Result<(), String> {
         let record = self.usb.as_ref().map(|u| u.record_id.clone()).ok_or(NO_USB)?;
-        let can = matches!(
-            self.alert_state(),
-            Some(AlertLightsState::Off | AlertLightsState::On | AlertLightsState::Full)
-        );
+        let can =
+            matches!(self.alert_state(), Some(AlertLightsState::Off | AlertLightsState::On | AlertLightsState::Full));
         if on && !can {
             return Err("lights that come by themselves can't be turned on here now".into());
         }
@@ -5307,6 +5309,8 @@ impl Actor {
             | GuideAction::LightSame
             | GuideAction::LightOther
             | GuideAction::LiveShow
+            | GuideAction::LiveAlone
+            | GuideAction::LiveUnplug
             | GuideAction::PaintEsc => {
                 let painted = driver.is_some_and(Driver::paints_again).then_some(UnlockStep::PerKey);
                 [UnlockStep::Effect].into_iter().chain(painted).collect()
@@ -5353,6 +5357,14 @@ impl Actor {
             Ok(true) => {
                 if let Some(run) = action.run() {
                     tracing::info!(action = action.name(), "guide: started");
+                    // Another look begins: the one before has no answer.
+                    self.guide.unanswered = None;
+                    self.guide.kept = (run == Run::Unplug).then(|| KeptAsked {
+                        key: key.to_string(),
+                        lit: false,
+                        out: false,
+                        since: Instant::now(),
+                    });
                     return self.guide.start(run, reply);
                 }
                 let light = |l| GuideAnswer::with_light(Some(l));
@@ -5381,10 +5393,9 @@ impl Actor {
                     GuideAction::MacroBack => s.macro_back().map(|()| GuideAnswer::done()),
                     GuideAction::KeyAnew => s.key_anew().map(|()| GuideAnswer::done()),
                     // They run, and were started above.
-                    GuideAction::Listen
-                    | GuideAction::LiveShow
-                    | GuideAction::LiveAlone
-                    | GuideAction::LiveUnplug => Ok(GuideAnswer::not_now()),
+                    GuideAction::Listen | GuideAction::LiveShow | GuideAction::LiveAlone | GuideAction::LiveUnplug => {
+                        Ok(GuideAnswer::not_now())
+                    }
                 });
                 if done.is_ok() {
                     if *action == GuideAction::Ask {

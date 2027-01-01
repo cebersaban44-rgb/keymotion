@@ -549,5 +549,25 @@
     "status": "stable",
     "usage": true,
     "nameKey": "feature.keyboard.settings"
+  },
+  {
+    "id": "alert.lights",
+    "writes": [],
+    "needs": "lighting",
+    "connections": [
+      "usb"
+    ],
+    "guideStep": null,
+    "via": [],
+    "pages": [
+      "connection"
+    ],
+    "row": null,
+    "storedWorksOn": [],
+    "docs": "reminders",
+    "since": "1.4.3",
+    "status": "stable",
+    "usage": false,
+    "nameKey": "feature.alert.lights"
   }
 ]

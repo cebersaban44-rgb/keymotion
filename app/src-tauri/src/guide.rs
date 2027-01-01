@@ -594,6 +594,7 @@ struct Running {
 #[derive(Debug, Clone)]
 pub struct KeptAsked {
     pub key: String,
+    pub lit: bool,
     /// The cable came out while the keys were lit.
     pub out: bool,
     pub since: Instant,
@@ -696,6 +697,9 @@ impl Session {
         if let Some(r) = self.running.as_mut() {
             r.seen = true;
         }
+        if let Some(kept) = self.kept.as_mut() {
+            kept.lit = true;
+        }
     }
 
     pub fn seen(&self) -> bool {
@@ -732,6 +736,7 @@ impl Session {
             self.stopped = None;
         }
         self.asked = None;
+        self.kept = self.kept.take().filter(|k| k.lit);
         if let Some(kept) = self.kept.as_mut().filter(|k| !k.out) {
             kept.out = true;
             kept.since = Instant::now();

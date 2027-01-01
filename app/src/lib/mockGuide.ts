@@ -18,6 +18,8 @@ import type { GuideAction } from "../bindings/GuideAction";
 import type { GuideAnswer } from "../bindings/GuideAnswer";
 import type { GuideLight } from "../bindings/GuideLight";
 import type { LightChange } from "../bindings/LightChange";
+import type { LightSeen } from "../bindings/LightSeen";
+import type { LightTrial } from "../bindings/LightTrial";
 import type { StopReason } from "../bindings/StopReason";
 import type { Unread } from "../bindings/Unread";
 
@@ -105,6 +107,8 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
     return running(1200, () => done({ light: (state.old = shows(own)) }));
   }
   if (a.do === "live-show") return running(5000, back);
+  if (a.do === "live-alone") return running(15_000, () => done());
+  if (a.do === "live-unplug") return running(30_000, back);
   await wait(250);
   switch (a.do) {
     case "ask":
@@ -154,6 +158,14 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
     case "after-replug":
       return done();
   }
+}
+
+/** What `live-alone` and `live-unplug` were answered. */
+export async function lightAnswer(trial: LightTrial, answer: LightSeen): Promise<GuideAnswer> {
+  state.sent.push(`light-answer:${trial}:${answer}`);
+  await wait(250);
+  state.changed.delete("light");
+  return done({ light: state.old ?? undefined });
 }
 
 export async function stop(): Promise<GuideAnswer> {
