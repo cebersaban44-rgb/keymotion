@@ -1090,6 +1090,12 @@ fn alerts_over(a: &mut Actor) {
     }
 }
 
+/// No live light is open any more, and the keyboard has `light`.
+fn has_back(sim: &Sim, light: Light) -> bool {
+    let s = sim.state();
+    !s.live && s.light == light
+}
+
 /// `layer` lights up for a moment, and its stream is over. Whether the keys
 /// were lit.
 fn alert(a: &mut Actor, sim: &Sim, layer: LightLayer) -> bool {
@@ -1146,7 +1152,7 @@ fn alert_lights_come_by_themselves_so_many_times_a_day() {
         let mut a = started_again(a, &dir);
         assert_eq!(count(&mut a, LightLayer::Nudges), most / 2, "{name}");
         assert_eq!(sim.state().sent(cmd::EFFECT) - before, 40, "{name}");
-        assert_eq!((sim.state().light, sim.state().live), (old, false));
+        assert!(has_back(&sim, old), "{name}");
         let now = alerts(&mut a);
         assert_eq!((now.state, now.used, now.shows), (Full, most, false));
         // Over a light that is on they show as ever, and cost nothing.
@@ -1186,7 +1192,8 @@ fn alerts_that_follow_each_other_share_a_stream() {
         let frames = sim.state().frames;
         assert!(a.streaming(), "for the next one");
         a.send_live();
-        assert!(sim.state().live && sim.state().frames > frames);
+        let now = sim.state().clone();
+        assert!(now.live && now.frames > frames);
     }
     assert!(a.open_driver().unwrap().own_light_frame().iter().any(|(_, c)| *c != [0, 0, 0]));
     alerts_over(&mut a);
@@ -1203,7 +1210,7 @@ fn alerts_that_follow_each_other_share_a_stream() {
         a.follow_alerts(Instant::now());
         a.send_live();
     }
-    assert!(!sim.state().live && sim.state().light == theirs);
+    assert!(has_back(&sim, theirs));
     assert_eq!(alerts(&mut a).used, 2, "once");
     a.handle(Request::SetLayer(LightLayer::Nudges, None));
     alerts_over(&mut a);
@@ -1322,7 +1329,7 @@ fn a_light_that_comes_back_by_itself_costs_half() {
             assert_eq!(sim.state().packets.len(), sent, "{name}: not a single packet");
             assert!(sim.state().live);
             assert_eq!(seen(&mut a, LightTrial::Returns, answer).state, GuideState::Done);
-            assert!(!sim.state().live && sim.state().light == old);
+            assert!(has_back(&sim, old));
             let limit = if answer == LightSeen::Yes { 2 * most } else { most };
             assert_eq!(alerts(&mut a).limit, Some(limit), "{name}, {answer:?}");
         }
@@ -1335,7 +1342,7 @@ fn a_light_that_comes_back_by_itself_costs_half() {
         }
         a.run_guide();
         stop(&mut a);
-        assert!(!sim.state().live && sim.state().light == old);
+        assert!(has_back(&sim, old));
         show_step(&mut a, None);
         turn_alerts(&mut a, true).unwrap();
         let sent = sim.state().sent(cmd::EFFECT);
@@ -1359,7 +1366,7 @@ fn a_live_light_that_is_not_kept_costs_nothing() {
         let old = sim.state().light;
         // The cable stays in.
         assert_eq!(step(&mut a, GuideAction::LiveUnplug).state, GuideState::Done);
-        assert!(!sim.state().live && sim.state().light == old);
+        assert!(has_back(&sim, old));
         assert_eq!(seen(&mut a, LightTrial::Kept, LightSeen::Yes).state, GuideState::NotNow);
         for (answer, limit) in
             [(LightSeen::Lit, most), (LightSeen::No, most), (LightSeen::Yes, 2 * most), (LightSeen::Lit, 2 * most)]
@@ -1380,7 +1387,7 @@ fn a_live_light_that_is_not_kept_costs_nothing() {
             look(&mut a);
             assert_eq!(sim.state().packets.len(), sent, "{name}: not before the answer");
             assert_eq!(seen(&mut a, LightTrial::Kept, answer).state, GuideState::Done);
-            assert!(!sim.state().live && sim.state().light == old, "{name}, {answer:?}");
+            assert!(has_back(&sim, old), "{name}, {answer:?}");
             assert_eq!(alerts(&mut a).limit, Some(limit), "{name}, {answer:?}");
         }
         let Some(Driver::St(d)) = a.command.as_mut().map(|c| &mut c.driver) else { panic!("open") };
