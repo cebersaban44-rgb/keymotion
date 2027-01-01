@@ -1578,8 +1578,10 @@ impl<P: OutputPort> AaKeyboard<P> {
     /// of it change, it goes in one packet, and it is read back whole: any
     /// other answer is an error and closes the gate, like a table that did
     /// not land. A block this project does not know is never written;
-    /// nothing is written when nothing changes. **Writes flash.**
-    pub fn write_options(&mut self, o: Options) -> Result<Options> {
+    /// nothing is written when nothing changes. `going` is called right
+    /// before the block goes; until then the keyboard holds what it held.
+    /// **Writes flash.**
+    pub fn write_options(&mut self, o: Options, going: impl FnOnce()) -> Result<Options> {
         self.ensure_writable()?;
         self.ensure_options()?;
         let rest = OPTIONS_AFTER_KEYS.min(self.settle);
@@ -1593,6 +1595,7 @@ impl<P: OutputPort> AaKeyboard<P> {
         if block[..] == fresh[..] {
             return Ok(held);
         }
+        going();
         self.write_block(cmd::SET_OPTIONS, &block)?;
         let back = self.read_back(cmd::OPTIONS, options::LEN, "keyboard settings")?;
         let landed = back == block;

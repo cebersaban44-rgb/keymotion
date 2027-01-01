@@ -49,6 +49,7 @@ import {
   restoreFromGuide,
   saveGuideBackup,
   showStep,
+  settingsTryOf,
   trySettings,
   useGuide,
   useGuideInvite,
@@ -596,7 +597,7 @@ function KeyTry() {
 function SettingsStep({ answered }: { answered: boolean }) {
   const t = useT();
   const kb = useActiveKeyboard();
-  const tried = useGuide((s) => s.settingsTry);
+  const tried = useGuide(settingsTryOf);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<InlineError | null>(null);
   const [record, setRecord] = useState<KeyboardSettingsState | null>(null);
@@ -638,8 +639,13 @@ function SettingsStep({ answered }: { answered: boolean }) {
     }
   };
   const p = "mt-1.5 text-[13.5px] leading-relaxed text-ink-2";
+  const waiting = state === "waiting" && (
+    <p className="mt-2.5 text-[13px] text-warn" role="status" data-guide-settings-waiting>
+      {t("kbset.waiting")}
+    </p>
+  );
   // Written, and nothing put back yet: what to look for.
-  if (tried && (!onCable || state === "set")) {
+  if (tried && (!onCable || state === "set" || state === "waiting")) {
     const response = tried.read ? "guide.s.response.body" : "guide.s.response.confirmed";
     const asked = tried.minutes === null ? response : tried.minutes === 2 ? "guide.s.sleep.body.2" : "guide.s.sleep.body";
     return (
@@ -652,24 +658,25 @@ function SettingsStep({ answered }: { answered: boolean }) {
             {t("guide.s.settings.cable")}
           </p>
         )}
+        {waiting}
       </>
     );
   }
   // An "AA" keyboard that was read, and holds something not known here.
-  if (kb?.connection === "usb" && kb.protocol === "ajazz-aa" && kb.aaStatus && !kb.settings) {
+  if (kb?.connection === "usb" && kb.facts.reportsSettings && kb.aaStatus && !kb.settings) {
     return (
       <p className={p} data-guide-settings="unread">
         {t("guide.s.settings.unread")}
       </p>
     );
   }
-  const now = record?.settings;
-  const index = now ? (["never", "1min", "5min", "30min"] as const).indexOf(now.sleep) : -1;
-  const usual = { min: sleepText(t, sleep[index] ?? 0), level: now?.responseLevel ?? 2 };
-  const unknown = !held && record?.source === "default";
+  const makers = kb?.settings?.usual;
+  const usual = { min: sleepText(t, makers?.sleep ?? 0), level: makers?.responseLevel ?? 2 };
+  // A record from a backup file says nothing about this keyboard.
+  const unknown = !held && record !== null && record.source !== "written";
   return (
     <>
-      {over && answered && (now || held) && (
+      {over && answered && (
         <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" role="status" data-guide-settings={state}>
           <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />
           <span>
@@ -683,13 +690,15 @@ function SettingsStep({ answered }: { answered: boolean }) {
         <>
           <p className={p} data-guide-settings-before>
             {t(minutes === null ? "guide.s.settings.before.response" : "guide.s.settings.before.sleep", { min: value, level })}
-            {unknown && ` ${t(sleep.length ? "guide.s.settings.unknown" : "guide.s.settings.unknown.response", usual)}`}
+            {(record || held) && ` ${unknown ? t(sleep.length ? "guide.s.settings.unknown" : "guide.s.settings.unknown.response", usual) : t("guide.s.settings.known")}`}
           </p>
           {!held && (
             <p className={p} data-guide-settings-together>
               {t(sleep.length ? "kbset.together" : "kbset.together.response")}
             </p>
           )}
+          {sleep.length > 0 && <p className={p}>{t("guide.s.settings.same")}</p>}
+          {waiting}
         </>
       )}
       {onCable && (
@@ -727,15 +736,15 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   const prepare = step === "prepare";
   const own = step === "settings";
   // Nothing can have worked before it was tried.
-  const tried = useGuide((s) => s.settingsTry) !== null || result !== null;
-  const aa = kb?.protocol === "ajazz-aa";
+  const tried = useGuide(settingsTryOf) !== null || result !== null;
+  const backups = !!kb?.facts.backups;
   // Small keyboards have no Esc or F12 to try things on.
   const key = guideKey(step, kb?.geometry?.keys);
   const body = () => {
     // `SettingsStep` has words of its own.
     if (step === "settings") return null;
     if (prepare && family) return t("guide.s.prepare.body.family");
-    if (prepare && !aa) return t("guide.s.prepare.body.file");
+    if (prepare && !backups) return t("guide.s.prepare.body.file");
     if (step === "effect" && kb?.oneColor) return t("guide.s.effect.body.oneColor");
     if (key === "caps") return t("guide.s.keymap.body.small");
     if (key) return t(step === "perKey" ? "guide.s.perKey.body.key" : "guide.s.keymap.body.key", { key });
@@ -793,7 +802,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
           </p>
         )}
         {step === "keymap" && <KeyTry />}
-        {prepare && !aa && !family && !ticked && (
+        {prepare && !backups && !family && !ticked && (
           <div className="mt-3 flex flex-col gap-1.5">
             <button type="button" className="btn-secondary btn-sm self-start" disabled={saving === "busy"} onClick={backUp} data-guide-backup>
               {t("guide.backup.save")}
@@ -805,7 +814,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
             )}
           </div>
         )}
-        {prepare && !aa && backupFile && (
+        {prepare && !backups && backupFile && (
           <p className="mt-1 text-[12px] text-ink-3" data-guide-backup-file>
             {t("guide.backup.where", { file: backupFile })}
           </p>
@@ -869,16 +878,16 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                   <div className="mt-3 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" role="status" data-guide-restore-offer>
                     <span className="flex items-start gap-2">
                       <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden />
-                      {t(lightsOnly ? "guide.restore.offer.family" : aa ? "guide.restore.offer" : "guide.restore.offer.file")}
+                      {t(lightsOnly ? "guide.restore.offer.family" : backups ? "guide.restore.offer" : "guide.restore.offer.file")}
                     </span>
                     {!lightsOnly && (
                       <button
                         type="button"
                         className="btn-primary btn-sm self-start"
-                        onClick={() => (aa ? restoreFromGuide() : useApp.getState().setPage("settings"))}
+                        onClick={() => (backups ? restoreFromGuide() : useApp.getState().setPage("settings"))}
                         data-guide-restore
                       >
-                        {t(aa ? "guide.restore.go" : "guide.restore.goSettings")}
+                        {t(backups ? "guide.restore.go" : "guide.restore.goSettings")}
                       </button>
                     )}
                   </div>
@@ -1031,7 +1040,7 @@ function ClosedNotice() {
   let text = "";
   if (shown) {
     const n = shown.opened;
-    const where = kb?.protocol === "ajazz-aa";
+    const where = !!kb?.facts.backups;
     if (shown.kind === "done") text = untested(kb) && n > 0 ? t("guide.closed.done.c", { count: n }) : t("guide.closed.done");
     else if (kb && isFamily(kb.modelId) && n > 0) text = t("guide.closed.cut.open.family");
     else if (untested(kb) && n > 0) text = t(where ? "guide.closed.cut.open" : "guide.closed.cut.open.file", { count: n });

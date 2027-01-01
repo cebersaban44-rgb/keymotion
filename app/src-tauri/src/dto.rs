@@ -337,15 +337,30 @@ pub struct SettingsOffer {
     /// time is offered. On a keyboard that says what it holds, minutes and
     /// nothing else: what it holds is among them.
     pub sleep: Vec<u8>,
+    /// What its maker's program starts with: what the guide leaves on a
+    /// keyboard nobody saved anything on from here.
+    pub usual: OwnSettings,
     /// What the keyboard itself says it holds; absent where it can't say.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub held: Option<HeldSettings>,
+    pub held: Option<OwnSettings>,
     /// What the guide sets to try them, on a keyboard that says what it
     /// holds.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub guide: Option<HeldSettings>,
+    pub guide: Option<OwnSettings>,
+}
+
+/// Sleep time and key response time, in the keyboard's own terms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OwnSettings {
+    /// Minutes without a key press before it sleeps; 0: never, or no sleep
+    /// time to speak of.
+    pub sleep: u8,
+    /// 1–5; 1 is the quickest.
+    pub response_level: u8,
 }
 
 impl SettingsOffer {
@@ -353,38 +368,30 @@ impl SettingsOffer {
     /// the model's own cable mode. What an "AA" keyboard offers is known
     /// once it was read ([`Self::read`]).
     fn of(model: &Model, mode: &kb_devices::ModeSpec) -> Option<Self> {
-        let page =
-            |m: &kb_devices::ModeSpec| m.settings.filter(|_| model.protocol_of(m) == kb_devices::Protocol::SonixFf13);
+        let page = |m: &kb_devices::ModeSpec| m.settings.filter(|_| !model.protocol_of(m).facts().reports_settings);
         let cable = mode.kind == ConnectionKind::Usb;
         let spec = if cable { page(mode) } else { model.modes.iter().find_map(page) }?;
         let sleep = spec.sleep.map(|[a, b, c]| vec![0, a, b, c]).unwrap_or_default();
-        Some(Self { sleep, held: None, guide: None })
+        let usual = OwnSettings {
+            sleep: sleep.get(usize::from(spec.sleep_default)).copied().unwrap_or(0),
+            response_level: KeyboardSettings::default_of(&spec).response_level,
+        };
+        Some(Self { sleep, usual, held: None, guide: None })
     }
 
     /// Of a keyboard that says it holds `held`; `wireless`: it has a battery
     /// to save, so a sleep time.
-    pub fn read(held: HeldSettings, wireless: bool) -> Self {
-        let mut sleep = if wireless { HeldSettings::SLEEP.to_vec() } else { Vec::new() };
+    pub fn read(held: OwnSettings, wireless: bool) -> Self {
+        let mut sleep = if wireless { OwnSettings::SLEEP.to_vec() } else { Vec::new() };
         if wireless && !sleep.contains(&held.sleep) {
             sleep.push(held.sleep);
             sleep.sort_unstable();
         }
-        Self { sleep, held: Some(held), guide: Some(held.guides(wireless)) }
+        Self { sleep, usual: held, held: Some(held), guide: Some(held.guides(wireless)) }
     }
 }
 
-/// A keyboard's own settings as it says them itself (the "AA" family).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct HeldSettings {
-    /// Minutes without a key press before it sleeps; 0: never.
-    pub sleep: u8,
-    /// 1–5; 1 is the quickest.
-    pub response_level: u8,
-}
-
-impl HeldSettings {
+impl OwnSettings {
     /// The sleep times offered. The maker's driver has a slider from 1 to 30
     /// with a mark at 1, 10, 20 and 30, and a switch for never; 5 is what
     /// its keyboards come with.
@@ -402,14 +409,14 @@ impl HeldSettings {
     }
 }
 
-impl From<kb_core::aa::Options> for HeldSettings {
+impl From<kb_core::aa::Options> for OwnSettings {
     fn from(o: kb_core::aa::Options) -> Self {
         Self { sleep: o.sleep, response_level: o.response }
     }
 }
 
-impl From<HeldSettings> for kb_core::aa::Options {
-    fn from(s: HeldSettings) -> Self {
+impl From<OwnSettings> for kb_core::aa::Options {
+    fn from(s: OwnSettings) -> Self {
         Self { sleep: s.sleep, response: s.response_level }
     }
 }
@@ -427,6 +434,9 @@ pub enum SettingsTry {
     /// Nothing had been saved from this computer: its maker's default is on
     /// it now.
     Default,
+    /// The guide's value is still on it: putting back what was there failed,
+    /// and is tried again now and then.
+    Waiting,
 }
 
 /// A keyboard the one on the cable may be, for the user to pick
@@ -625,6 +635,55 @@ impl From<kb_devices::Protocol> for KeyboardProtocol {
         match p {
             kb_devices::Protocol::SonixFf13 => Self::SonixFf13,
             kb_devices::Protocol::AjazzAa => Self::AjazzAa,
+        }
+    }
+}
+
+/// What is known about the keyboard's command family without asking it, as
+/// far as the pages need it (`kb_devices::Facts`). They look here for what
+/// they need to know, never at which family it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KeyboardFacts {
+    /// Keymotion keeps backups of what the keyboard holds and can put one
+    /// back; else its settings are in the app's own backup file only.
+    pub backups: bool,
+    /// The keyboard says itself how it stands (whether it charges, its
+    /// screen); else its lights tell what they can.
+    pub reports_itself: bool,
+    /// The keyboard says what its own settings are (sleep time, key
+    /// response); else the app's record is all there is of them.
+    pub reports_settings: bool,
+    /// The saved lighting comes back some seconds after a preview, and the
+    /// page says so.
+    pub says_light_lingers: bool,
+    /// The colours it reads back leave red open between two values: what was
+    /// last saved tells which.
+    pub red_read_back_is_open: bool,
+    /// Setting the clock turns its screen to the clock page.
+    pub clock_turns_the_screen: bool,
+    /// An upload to its screen may replace the clock page for good.
+    pub upload_replaces_clock: bool,
+    /// An upload to its screen can be stopped halfway.
+    pub upload_stops: bool,
+    /// AJAZZ's old driver knows its firmware and can put the factory
+    /// animation back.
+    pub known_to_old_driver: bool,
+}
+
+impl From<&kb_devices::Facts> for KeyboardFacts {
+    fn from(f: &kb_devices::Facts) -> Self {
+        Self {
+            backups: f.backups,
+            reports_itself: f.reports_itself,
+            reports_settings: f.reports_settings,
+            says_light_lingers: f.says_light_lingers,
+            red_read_back_is_open: f.red_read_back_is_open,
+            clock_turns_the_screen: f.clock_turns_the_screen,
+            upload_replaces_clock: f.upload_replaces_clock,
+            upload_stops: f.upload_stops,
+            known_to_old_driver: f.known_to_old_driver,
         }
     }
 }
@@ -973,6 +1032,8 @@ pub struct KeyboardInfo {
     pub model_id: String,
     /// The command family of the detected mode.
     pub protocol: KeyboardProtocol,
+    /// What is known about that family.
+    pub facts: KeyboardFacts,
     /// What the app keys this keyboard's records by (keymap, macros, what
     /// its screen shows): the model id in the "04 xx" family, `<model>.aa`
     /// in the "AA" family.
@@ -1107,9 +1168,10 @@ impl KeyboardInfo {
             key: k.key(),
             model_id: m.id.clone(),
             protocol: protocol.into(),
+            facts: protocol.facts().into(),
             record_id: k.record_id(),
             limits: crate::driver::family::limits(protocol, k.firmware, device.as_ref()).on_screen(screen.as_ref()),
-            battery_over_usb: crate::driver::family::battery_over_usb(protocol),
+            battery_over_usb: protocol.facts().battery_on_cable,
             device,
             aa_status: None,
             model_name: m.name.clone(),
@@ -1200,8 +1262,8 @@ impl KeyboardInfo {
 #[cfg(test)]
 mod tests {
     use super::{
-        Connection, EffectInfo, GeometryInfo, KeyActionSupport, KeyboardInfo, KeyboardProtocol, KeymapCatalog,
-        LevelRange, MacroBudgetRule, ScreenFrameLimits,
+        Connection, EffectInfo, GeometryInfo, KeyActionSupport, KeyboardInfo, KeyboardLimits, KeyboardProtocol,
+        KeymapCatalog, LevelRange, MacroBudgetRule, ScreenFrameLimits,
     };
     use kb_core::detect::BlePeer;
     use kb_transport::hid::{Bus, HidInterface};
@@ -1261,6 +1323,90 @@ mod tests {
         // The cable comes first, whatever else is there.
         let cable = HidInterface { product: Some("AK980 PRO".into()), ..collection(0x8009, 0xFF13, Bus::Usb) };
         assert_eq!(shown(&[receiver, cable], &[peer(true)]), Connection::Usb);
+    }
+
+    fn hex(s: &str) -> Vec<u8> {
+        s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+    }
+
+    /// `m` on the cable by its `mode`, as the pages are told about it.
+    fn on_the_cable(m: &'static kb_devices::Model, mode: &'static kb_devices::ModeSpec) -> KeyboardInfo {
+        // The channels of the two families (`kb_core::shape`).
+        let channels: [(u16, u16, &str); 2] = match m.protocol_of(mode).as_str() {
+            "sonix-ff13" => [
+                (0xFF13, 0x01, "06 13 ff 09 01 a1 01 75 08 95 40 09 02 81 02 09 03 91 02 09 04 b1 02 c0"),
+                (0xFF68, 0x61, "06 68 ff 09 61 a1 01 75 08 95 40 09 62 81 02 96 00 10 09 63 91 02 c0"),
+            ],
+            "ajazz-aa" => [
+                (0xFF68, 0x61, "06 68 ff 09 61 a1 01 75 08 95 40 09 62 81 02 09 63 91 02 c0"),
+                (0xFF67, 0x61, "06 67 ff 09 61 a1 01 75 08 95 40 09 64 81 02 96 08 10 09 63 91 02 c0"),
+            ],
+            other => panic!("say here which channels a keyboard of the {other} family has"),
+        };
+        let product = mode.product_is.first().or(mode.product_contains.as_ref()).cloned();
+        let interfaces: Vec<HidInterface> = [(1, 6)]
+            .into_iter()
+            .chain(channels.map(|(page, usage, _)| (page, usage)))
+            .map(|(usage_page, usage)| HidInterface {
+                vid: mode.vid,
+                usage,
+                product: product.clone().filter(|p| !p.is_empty()),
+                ..collection(mode.pid, usage_page, Bus::Usb)
+            })
+            .collect();
+        let pick = kb_devices::choices::Pick { model: m, vid: mode.vid, pid: mode.pid };
+        let picked = if m.by_choice { vec![pick] } else { Vec::new() };
+        let found = kb_core::classify_chosen(&interfaces, &[], &picked, false, |i| {
+            channels.iter().find(|c| c.0 == i.usage_page).map(|c| hex(c.2))
+        });
+        assert_eq!(found.keyboards.len(), 1, "{}", m.id);
+        KeyboardInfo::from_detected(&found.keyboards[0], None, None)
+    }
+
+    /// What the pages are told about a keyboard because of its command family,
+    /// for every keyboard there is.
+    #[test]
+    fn the_pages_are_told_about_every_keyboard_what_its_family_is_known_for() {
+        let keys =
+            |yes| KeyActionSupport { disabled: yes, hold_macro: yes, hold_macro_broken: false, double_click: yes };
+        for m in kb_devices::catalogue().unwrap() {
+            for mode in m.modes_of(kb_devices::ConnectionKind::Usb) {
+                let info = on_the_cable(m, mode);
+                let json = serde_json::to_value(&info).unwrap();
+                let family = json["protocol"].as_str().unwrap();
+                assert_eq!(family, m.protocol_of(mode).as_str());
+                let (suffix, battery, budget, proven_frames, actions) = match family {
+                    "sonix-ff13" => ("", false, "ff13", 135, keys(true)),
+                    "ajazz-aa" => (".aa", true, "aa", 0, keys(false)),
+                    other => panic!("say here what a keyboard of the {other} family is known for"),
+                };
+                let aa = family == "ajazz-aa";
+                assert_eq!(json["recordId"], format!("{}{suffix}", m.id));
+                assert_eq!(json["batteryOverUsb"], battery, "{}", m.id);
+                // In step with the stand-ins of the pages (lib/offline.ts).
+                let facts = serde_json::json!({
+                    "backups": aa,
+                    "reportsItself": aa,
+                    "saysLightLingers": aa,
+                    "redReadBackIsOpen": !aa,
+                    "clockTurnsTheScreen": !aa,
+                    "uploadReplacesClock": aa,
+                    "uploadStops": aa,
+                    "knownToOldDriver": !aa,
+                });
+                assert_eq!(json["facts"], facts);
+                let limits = KeyboardLimits {
+                    brightness: LevelRange { min: 0, max: 5 },
+                    speed: LevelRange { min: 0, max: 5 },
+                    macro_budget: info.limits.macro_budget,
+                    screen: ScreenFrameLimits { max_frames: 140, proven_frames, page_ms: 145 },
+                    key_actions: actions,
+                };
+                assert_eq!(info.limits, limits.on_screen(m.screen.as_ref()), "{}", m.id);
+                assert_eq!(json["limits"]["macroBudget"], budget);
+                assert_eq!(json.get("device").or(json.get("aaStatus")), None, "nothing it said yet");
+            }
+        }
     }
 
     #[test]
@@ -1502,6 +1648,30 @@ pub struct TrayTexts {
     #[serde(default)]
     #[ts(optional)]
     pub inbox: Option<String>,
+    /// A key's action could not open what it is for: the notification's
+    /// title (`{name}`), and its line when it is not there any more.
+    #[serde(default = "default_action_missing_title")]
+    pub action_missing_title: String,
+    #[serde(default = "default_action_missing_body")]
+    pub action_missing_body: String,
+    /// A key with an action was pressed too often and rests. `{key}`.
+    #[serde(default = "default_action_fast_title")]
+    pub action_fast_title: String,
+    #[serde(default = "default_action_fast_body")]
+    pub action_fast_body: String,
+}
+
+fn default_action_missing_title() -> String {
+    "Couldn't open {name}".into()
+}
+fn default_action_missing_body() -> String {
+    "It may have been moved or deleted. Choose it again on the Key mapping page.".into()
+}
+fn default_action_fast_title() -> String {
+    "{key} is paused for 10 seconds".into()
+}
+fn default_action_fast_body() -> String {
+    "It was pressed too often; the key may be stuck.".into()
 }
 
 fn default_battery_low_title() -> String {
@@ -1589,6 +1759,10 @@ impl Default for TrayTexts {
             unread_tooltip: default_unread_tooltip(),
             model_names: Default::default(),
             inbox: None,
+            action_missing_title: default_action_missing_title(),
+            action_missing_body: default_action_missing_body(),
+            action_fast_title: default_action_fast_title(),
+            action_fast_body: default_action_fast_body(),
         }
     }
 }

@@ -1272,7 +1272,7 @@ fn only_saves_that_read_back_are_timed() {
     d.apply_effect(&effect(2, [255, 0, 0])).unwrap();
     d.apply_keymap(Layer::Base, &LayerMap::from([(led("a"), KeyAction::key(0x05))])).unwrap();
     d.write_macros(&[vec![MacroStep::new(StepKind::KeyDown, 4, 20), MacroStep::new(StepKind::KeyUp, 4, 20)]]).unwrap();
-    d.write_settings(Options { sleep: 1, response: 2 }).unwrap();
+    d.write_settings(Options { sleep: 1, response: 2 }, || ()).unwrap();
     let saved = d.status().read_back;
     for (kind, at) in [
         ("effect", saved.effect),

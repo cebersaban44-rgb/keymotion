@@ -61,7 +61,7 @@ interface BoardList {
     one_color?: UsbId[];
     no_per_key?: boolean;
     /** Minutes of its sleep values 1 to 3 ("04 xx"). */
-    settings?: { sleep?: [number, number, number] };
+    settings?: { sleep?: [number, number, number]; sleep_default?: number };
     no_settings?: UsbId[];
     choice?: boolean;
   }[];
@@ -175,6 +175,7 @@ export function listedBoard(list: BoardList, id: string): MockBoard | null {
     features,
     settings: own && {
       sleep: own.sleep ? [0, ...own.sleep] : [],
+      usual: { sleep: own.sleep?.[(own.sleep_default ?? 2) - 1] ?? 0, responseLevel: 2 },
       // An "AA" keyboard says what it holds, here what they come with.
       ...(b.family === "aa" && { held: { sleep: 5, responseLevel: 2 }, guide: { sleep: 5, responseLevel: 5 } }),
     },
@@ -209,7 +210,7 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       oneColor: false,
       screen: { width, height },
       features: ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"],
-      settings: { sleep: [0, 1, 5, 30] },
+      settings: { sleep: [0, 1, 5, 30], usual: { sleep: id === "aula-ea75-max" ? 1 : 5, responseLevel: 2 } },
     },
   ]),
 );

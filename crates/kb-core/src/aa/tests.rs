@@ -2917,7 +2917,7 @@ fn of_the_options_only_two_bytes_are_written_and_read_back() {
     assert_eq!(k.read_options().unwrap(), Options { sleep: 5, response: 2 });
     let before = sim.state().options;
     let packets = sim.state().packets.len();
-    assert_eq!(k.write_options(SLOW).unwrap(), Options { sleep: 5, response: 2 }, "what it held");
+    assert_eq!(k.write_options(SLOW, || ()).unwrap(), Options { sleep: 5, response: 2 }, "what it held");
     let mut want = before;
     want[3..5].copy_from_slice(&[1, 5]);
     {
@@ -2931,10 +2931,10 @@ fn of_the_options_only_two_bytes_are_written_and_read_back() {
     }
     assert_eq!(k.snapshot().unwrap().options.0, want);
     // Nothing to change: nothing written.
-    assert_eq!(k.write_options(SLOW).unwrap(), SLOW);
+    assert_eq!(k.write_options(SLOW, || ()).unwrap(), SLOW);
     assert_eq!(sim.state().sent(0x21).len(), 1);
     // Back as it was, to the byte.
-    k.write_options(Options { sleep: 5, response: 2 }).unwrap();
+    k.write_options(Options { sleep: 5, response: 2 }, || ()).unwrap();
     assert_eq!(sim.state().options, before);
 }
 
@@ -2962,7 +2962,7 @@ fn a_block_nobody_knows_is_never_written() {
         let mut k = ready(&sim);
         // Changed in another program since the full read.
         sim.state().options = b;
-        assert!(matches!(k.write_options(SLOW), Err(AaError::Blocked(_))), "{b:02X?}");
+        assert!(matches!(k.write_options(SLOW, || ()), Err(AaError::Blocked(_))), "{b:02X?}");
         assert!(matches!(k.read_options(), Err(AaError::Blocked(_))), "{b:02X?}");
         assert_eq!(writes(&sim), 0, "{b:02X?}");
         assert_eq!(sim.state().options, b);
@@ -2972,7 +2972,7 @@ fn a_block_nobody_knows_is_never_written() {
     let mut k = ready(&sim);
     for o in [Options { sleep: 31, response: 2 }, Options { sleep: 5, response: 0 }, Options { sleep: 5, response: 6 }]
     {
-        assert!(matches!(k.write_options(o), Err(AaError::Blocked(_))), "{o:?}");
+        assert!(matches!(k.write_options(o, || ()), Err(AaError::Blocked(_))), "{o:?}");
     }
     assert_eq!(writes(&sim), 0);
 }
@@ -2988,13 +2988,13 @@ fn options_are_left_alone_where_they_are_not_offered() {
     ] {
         let mut k = on(sim, model, usb);
         let packets = sim.state().packets.len();
-        assert!(matches!(k.write_options(SLOW), Err(AaError::Unsupported(_))), "{}", model.id);
+        assert!(matches!(k.write_options(SLOW, || ()), Err(AaError::Unsupported(_))), "{}", model.id);
         assert!(matches!(k.read_options(), Err(AaError::Unsupported(_))), "{}", model.id);
         assert_eq!(sim.state().packets.len(), packets, "{}: nothing asked", model.id);
     }
     // Nor before a full read.
     let sim = Sim::ak980();
-    assert!(matches!(keyboard(&sim).write_options(SLOW), Err(AaError::NotSane(_))));
+    assert!(matches!(keyboard(&sim).write_options(SLOW, || ()), Err(AaError::NotSane(_))));
     assert!(sim.state().packets.is_empty());
 }
 
@@ -3005,7 +3005,7 @@ fn options_the_keyboard_did_not_keep_are_an_error() {
     let mut k = ready(&sim);
     let before = sim.state().options;
     sim.state().faults.ignore_writes = Some(cmd::SET_OPTIONS);
-    let r = k.write_options(SLOW);
+    let r = k.write_options(SLOW, || ());
     assert!(matches!(r, Err(AaError::Readback { what: "keyboard settings" })), "{r:?}");
     assert_eq!(sim.state().options, before);
     assert_eq!(sim.state().sent(0x21).len(), 1, "not tried again by itself");
@@ -3013,13 +3013,13 @@ fn options_the_keyboard_did_not_keep_are_an_error() {
     let sim = Sim::ak980();
     let mut k = ready(&sim);
     sim.state().faults.corrupt = Some(cmd::OPTIONS);
-    assert!(k.write_options(SLOW).is_err());
+    assert!(k.write_options(SLOW, || ()).is_err());
     assert_eq!(writes(&sim), 0);
     // Echoed otherwise than sent.
     let sim = Sim::ak980();
     let mut k = ready(&sim);
     sim.state().faults.garble_echo = true;
-    assert!(k.write_options(SLOW).is_err());
+    assert!(k.write_options(SLOW, || ()).is_err());
     assert!(!k.is_sane(), "an unfinished write closes the gate");
 }
 
@@ -3031,12 +3031,12 @@ fn options_wait_a_little_after_a_keymap_write() {
     sim.state().faults.options_after_keys = Some(Duration::from_millis(80));
     k.set_settle(Duration::from_millis(100));
     change(&mut k);
-    k.write_options(SLOW).unwrap();
+    k.write_options(SLOW, || ()).unwrap();
     assert_eq!(sim.state().options[3..5], [1, 5]);
     // One that comes too soon all the same does not go unnoticed.
     let sim = Sim::ak980();
     let mut k = ready(&sim);
     sim.state().faults.options_after_keys = Some(Duration::from_secs(60));
     change(&mut k);
-    assert!(matches!(k.write_options(SLOW), Err(AaError::Readback { .. })));
+    assert!(matches!(k.write_options(SLOW, || ()), Err(AaError::Readback { .. })));
 }

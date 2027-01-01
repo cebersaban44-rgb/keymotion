@@ -1002,11 +1002,11 @@ impl AaDriver {
         self.settings().ok_or_else(|| Error::Refused("this keyboard has no settings to change".into()))
     }
 
-    /// Set them ([`AaKeyboard::write_options`]). **Writes flash** (nothing
-    /// when nothing differs).
-    pub fn write_settings(&mut self, o: Options) -> Result<(), Error> {
+    /// Set them ([`AaKeyboard::write_options`]), `going` called right before
+    /// they go. **Writes flash** (nothing when nothing differs).
+    pub fn write_settings(&mut self, o: Options, going: impl FnOnce()) -> Result<(), Error> {
         self.writable()?;
-        let r = self.kb.write_options(o);
+        let r = self.kb.write_options(o, going);
         self.after_io();
         self.check(r)?;
         self.read_back.settings = Some(now_ms());

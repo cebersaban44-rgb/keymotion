@@ -3,4 +3,4 @@
 /**
  * Where the guide's try of the keyboard's own settings stands.
  */
-export type SettingsTry = "set" | "back" | "default";
+export type SettingsTry = "set" | "back" | "default" | "waiting";

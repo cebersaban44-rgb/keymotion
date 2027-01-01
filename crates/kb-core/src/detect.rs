@@ -90,14 +90,14 @@ pub fn app_capabilities(model: &Model, kind: ConnectionKind) -> Vec<Capability> 
 ///   lighting effect once each is verified over the receiver. Nothing else
 ///   the model file lists for the receiver is driven yet.
 pub fn mode_capabilities(model: &Model, mode: &ModeSpec) -> Vec<Capability> {
-    let protocol = model.protocol_of(mode);
+    let family = model.protocol_of(mode).facts();
     mode.capabilities
         .iter()
         .copied()
         .filter(|c| match mode.kind {
             ConnectionKind::Usb => match c {
-                Capability::Options => mode.settings.is_some(),
-                Capability::Battery => protocol == Protocol::AjazzAa,
+                Capability::Options => family.own_settings && mode.settings.is_some(),
+                Capability::Battery => family.battery_on_cable,
                 _ => true,
             },
             ConnectionKind::Bluetooth => *c == Capability::Battery,
@@ -132,10 +132,7 @@ impl DetectedKeyboard {
     /// the "04 xx" family, `"<model id>.aa"` in the "AA" family, whose key
     /// indices, tables and limits differ.
     pub fn record_id(&self) -> String {
-        match self.protocol() {
-            Protocol::SonixFf13 => self.model.id.clone(),
-            Protocol::AjazzAa => format!("{}.aa", self.model.id),
-        }
+        self.protocol().record_id(&self.model.id)
     }
 
     /// Stable identity for UI keys and change detection: the record id and
@@ -749,8 +746,8 @@ fn classify_with(
         for i in interfaces.iter().filter(|i| board.has(i)) {
             types |= (i.usage_page, i.usage) == (0x0001, 0x0006);
             // The "04 xx" family's screen channel; the "AA" family's
-            // commands use the same usage.
-            if protocol == Protocol::SonixFf13 && (i.usage_page, i.usage) == (0xFF68, 0x0061) {
+            // commands use the same usage, in another layout.
+            if (i.usage_page, i.usage) == (0xFF68, 0x0061) {
                 screen |= descriptor(i).is_some_and(|d| crate::shape::is_display_shape(&d));
             }
         }

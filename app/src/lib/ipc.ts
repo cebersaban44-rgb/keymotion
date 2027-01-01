@@ -20,7 +20,7 @@ import type { ThemePreference } from "../bindings/ThemePreference";
 import type { UiEnvironment } from "../bindings/UiEnvironment";
 import type { WindowsShortcut } from "../bindings/WindowsShortcut";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
-import type { HeldSettings } from "../bindings/HeldSettings";
+import type { OwnSettings } from "../bindings/OwnSettings";
 import type { EffectInfo } from "../bindings/EffectInfo";
 import type { EffectRequest } from "../bindings/EffectRequest";
 import type { LedColor } from "../bindings/LedColor";
@@ -49,6 +49,7 @@ import type { BackgroundSettings } from "../bindings/BackgroundSettings";
 import type { WindowsPage } from "../bindings/WindowsPage";
 import type { ProfilePart } from "../bindings/ProfilePart";
 import type { ProfileParts } from "../bindings/ProfileParts";
+import type { ProfileImported } from "../bindings/ProfileImported";
 import type { ProfileSaved } from "../bindings/ProfileSaved";
 import type { ProfilesState } from "../bindings/ProfilesState";
 import type { ScreenItem } from "../bindings/ScreenItem";
@@ -78,7 +79,7 @@ import mockKeymapCatalog from "../bindings/keymap-catalog.json";
 import mockWindowsShortcuts from "../bindings/windows-shortcuts.json";
 import mockCatalog from "../bindings/lighting-catalog.json";
 import type { MockBoard } from "./mockBoard";
-import { FF13_LIMITS } from "./offline";
+import { FF13_FACTS, FF13_LIMITS } from "./offline";
 
 export const inTauri = isTauri();
 
@@ -634,8 +635,8 @@ let mockKeyboardSettings: KeyboardSettingsState = {
 
 /** Browser preview only: what the AK980 PRO on firmware 3.01 holds, and what
  *  it held before the guide's try. */
-let mockHeld: HeldSettings = { sleep: 5, responseLevel: 2 };
-let mockHeldBefore: HeldSettings | null = null;
+let mockHeld: OwnSettings = { sleep: 5, responseLevel: 2 };
+let mockHeldBefore: OwnSettings | null = null;
 
 /** As the backend offers them (dto.rs `SettingsOffer::read`). */
 function mockOffer(): SettingsOffer {
@@ -643,7 +644,7 @@ function mockOffer(): SettingsOffer {
   const held = mockHeld;
   const guide = wireless ? { ...held, sleep: held.sleep === 1 ? 2 : 1 } : { ...held, responseLevel: held.responseLevel === 5 ? 4 : 5 };
   const sleep = wireless ? [...new Set([0, 1, 5, 10, 20, 30, held.sleep])].sort((a, b) => a - b) : [];
-  return { sleep, held, guide };
+  return { sleep, usual: held, held, guide };
 }
 
 /** What the app last wrote to the settings page (sleep, key response, key
@@ -676,7 +677,7 @@ export function tryKeyboardSettings(): Promise<void> {
 
 /** Set the sleep time and key response time of a keyboard that says what it
  *  holds (flash write, read back): it says so in the next keyboard list. */
-export function writeHeldSettings(settings: HeldSettings): Promise<void> {
+export function writeHeldSettings(settings: OwnSettings): Promise<void> {
   return flashWrite(async () => {
     if (import.meta.env.DEV && !inTauri) {
       await mockDelay(500);
@@ -1193,7 +1194,7 @@ export async function importBackup(sections: BackupSection[]): Promise<BackupImp
       });
     }
     mockPending = null;
-    return { keymaps: [], macros: [], failed: [], skipped: 0 };
+    return { keymaps: [], macros: [], failed: [], skipped: 0, actionsOff: 0, actionKeys: 0 };
   }
   return invoke<BackupImported>("backup_import", { sections });
 }
@@ -1573,9 +1574,9 @@ export async function exportProfile(id: string, fileName: string): Promise<Backu
 }
 
 /** Add the profile in a file; it is checked whole first. */
-export async function importProfile(bytes: ArrayBuffer): Promise<ProfileSaved> {
+export async function importProfile(bytes: ArrayBuffer): Promise<ProfileImported> {
   if (import.meta.env.DEV && !inTauri) return mockImportProfile(bytes);
-  return invoke<ProfileSaved>("profiles_import", bytes);
+  return invoke<ProfileImported>("profiles_import", bytes);
 }
 
 /**
@@ -1817,7 +1818,7 @@ async function mockUpdateProfile(modelId: string, id: string): Promise<void> {
   });
 }
 
-async function mockImportProfile(bytes: ArrayBuffer): Promise<ProfileSaved> {
+async function mockImportProfile(bytes: ArrayBuffer): Promise<ProfileImported> {
   await mockDelay(200);
   let f: Record<string, unknown>;
   try {
@@ -1842,7 +1843,7 @@ async function mockImportProfile(bytes: ArrayBuffer): Promise<ProfileSaved> {
     screen: p.screen ?? null,
   };
   if (!PARTS.some((part) => profile[part] !== null)) throw new Error("profile file damaged");
-  return mockAdd(profile);
+  return { ...mockAdd(profile), actionKeys: 0 };
 }
 
 async function mockLoadProfilePart(modelId: string, id: string, part: ProfilePart): Promise<PartLoaded> {
@@ -2024,7 +2025,7 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
           : null;
   // Its own settings are its owner's to try, but on the keyboard they were
   // tried on.
-  const waits = kb.connection === "usb" && kb.features.includes("options") && !(kb.modelId === "ajazz-ak980-pro" && kb.protocol === "sonix-ff13");
+  const waits = kb.connection === "usb" && kb.features.includes("options") && !(kb.modelId === "ajazz-ak980-pro" && !kb.facts.reportsSettings);
   const but = (s: UnlockStep) => s !== "settings" || (waits ? mockTrial.open.has(s) : kb.features.includes("options"));
   const trial: TrialInfo | undefined = standing || waits
     ? {
@@ -2133,6 +2134,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         key: "family-0c45-800a-aula-s75pro:Usb",
         modelId: "family-0c45-800a-aula-s75pro",
         protocol: "sonix-ff13",
+        facts: FF13_FACTS,
         recordId: "family-0c45-800a-aula-s75pro",
         limits: FF13_LIMITS,
         batteryOverUsb: false,
@@ -2180,6 +2182,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         key: "aula-f75-max:Usb",
         modelId: "aula-f75-max",
         protocol: "sonix-ff13",
+        facts: FF13_FACTS,
         recordId: "aula-f75-max",
         limits: { ...FF13_LIMITS, screen: { ...FF13_LIMITS.screen, maxFrames: 255, provenFrames: 0 } },
         batteryOverUsb: false,
@@ -2206,7 +2209,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         topKey: query.has("unread") ? undefined : 0xff,
         topMedia: query.has("unread") ? undefined : 0x33c,
         // `&nosleep`: one whose maker's program has no sleep time.
-        settings: { sleep: query.has("nosleep") ? [] : [0, 1, 5, 30] },
+        settings: query.has("nosleep") ? { sleep: [], usual: { sleep: 0, responseLevel: 2 } } : { sleep: [0, 1, 5, 30], usual: { sleep: 5, responseLevel: 2 } },
         battery: null,
         geometry: query.has("nofrow") ? withoutTopRow(f75Geometry as GeometryInfo) : (f75Geometry as GeometryInfo),
         featureStates: [],
@@ -2230,6 +2233,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
       key: `ajazz-ak980-pro:${usb ? "Usb" : dongle ? "Dongle" : "Bluetooth"}`,
       modelId: "ajazz-ak980-pro",
       protocol: "sonix-ff13",
+      facts: FF13_FACTS,
       recordId: "ajazz-ak980-pro",
       // Firmware 1.06 plays "while held" until pressed again (driver.rs).
       limits:
@@ -2273,7 +2277,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         : usb || dongle
           ? null
           : { percent: mockBattery(), readAtMs: Date.now() - (away ? 12 * 60_000 : 40_000) },
-      settings: { sleep: [0, 1, 5, 30] },
+      settings: { sleep: [0, 1, 5, 30], usual: { sleep: 5, responseLevel: 2 } },
       geometry: ak980Geometry as GeometryInfo,
       featureStates: [],
     },
@@ -2289,6 +2293,19 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
   macroBudget: "aa",
   screen: { maxFrames: 140, provenFrames: 0, pageMs: 145 },
   keyActions: { disabled: false, holdMacro: false, holdMacroBroken: false, doubleClick: false },
+};
+
+/** What is known about the "AA" family, as [`FF13_FACTS`]. */
+const AA_FACTS: KeyboardInfo["facts"] = {
+  backups: true,
+  reportsItself: true,
+  reportsSettings: true,
+  saysLightLingers: true,
+  redReadBackIsOpen: false,
+  clockTurnsTheScreen: false,
+  uploadReplacesClock: true,
+  uploadStops: true,
+  knownToOldDriver: false,
 };
 
 /**
@@ -2332,6 +2349,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     key: `${aa.modelId}.aa:Usb`,
     modelId: aa.modelId,
     protocol: "ajazz-aa",
+    facts: AA_FACTS,
     recordId: `${aa.modelId}.aa`,
     limits: AA_LIMITS,
     batteryOverUsb: true,
