@@ -1665,7 +1665,9 @@ mod tests {
                     other => panic!("say here what a keyboard of the {other} family is known for"),
                 };
                 let (ff13, aa, spark) = (family == "sonix-ff13", family == "ajazz-aa", family == "sparklink");
-                assert_eq!(info.limits.key_actions.media.map(<[u16]>::len), spark.then_some(14));
+                let media = [("sparklink", 14), ("shinetek-ff02", 18), ("shinetek-ff01", 18)];
+                let media = media.into_iter().find_map(|(of, keys)| (of == family).then_some(keys));
+                assert_eq!(info.limits.key_actions.media.map(<[u16]>::len), media);
                 assert_eq!(json["recordId"], format!("{}{suffix}", m.id));
                 assert_eq!(json["batteryOverUsb"], battery, "{}", m.id);
                 let facts = serde_json::json!({
