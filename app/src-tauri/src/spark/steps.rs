@@ -179,6 +179,7 @@ impl SparkDriver {
     /// Note on disk that `part` is about to change.
     fn opens(&mut self, part: Part) -> Result<(), Error> {
         let before = self.before()?;
+        self.tried.push(part);
         let undo =
             self.notes.undo.get_or_insert_with(|| Undo { parts: Vec::new(), before, light: None, page_down: None });
         if !undo.parts.contains(&part) {
@@ -298,6 +299,17 @@ impl SparkDriver {
         }
         self.elsewhere = elsewhere;
         first
+    }
+
+    /// [`Self::put_back`] at a button's word: once more is fine, and not
+    /// without anything to put back.
+    fn back_again(&mut self, part: Part) -> Result<bool, Error> {
+        self.writable()?;
+        if !self.tried.contains(&part) && !self.notes.undo.as_ref().is_some_and(|u| u.parts.contains(&part)) {
+            return Err(Error::NotNow);
+        }
+        let before = self.before()?;
+        self.put_back(part, before)
     }
 
     /// Put back what the guide changed for `part`, unless the keyboard holds
@@ -492,9 +504,7 @@ impl Steps for SparkDriver {
     }
 
     fn paint_back(&mut self) -> Result<bool, Error> {
-        self.writable()?;
-        let before = self.before()?;
-        self.put_back(Part::Paint, before)
+        self.back_again(Part::Paint)
     }
 
     /// The app's record isn't asked: the keyboard tells what the key does.
@@ -510,9 +520,7 @@ impl Steps for SparkDriver {
     }
 
     fn key_back(&mut self) -> Result<(), Error> {
-        self.writable()?;
-        let before = self.before()?;
-        self.put_back(Part::Key, before).map(drop)
+        self.back_again(Part::Key).map(drop)
     }
 
     fn backup(&mut self) -> Result<(u64, GeometryInfo), Error> {
@@ -614,9 +622,7 @@ impl Steps for SparkDriver {
     }
 
     fn macro_back(&mut self) -> Result<(), Error> {
-        self.writable()?;
-        let before = self.before()?;
-        self.put_back(Part::Macro, before).map(drop)
+        self.back_again(Part::Macro).map(drop)
     }
 
     /// The guide is left, for now or for good: what it changed goes back.

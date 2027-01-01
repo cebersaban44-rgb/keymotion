@@ -131,9 +131,9 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
       return show({ ...old!, mode: steadyMode, color: old!.mode === steadyMode && old!.color === BLUE ? YELLOW : BLUE });
     case "light-other":
       return show({ ...old!, mode: old!.mode + 1 });
-    case "light-back":
     case "colors-off":
       return done();
+    case "light-back":
     case "paint-back":
       return back();
     case "paint-esc":

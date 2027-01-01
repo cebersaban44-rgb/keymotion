@@ -4841,8 +4841,11 @@ impl Actor {
     }
 
     /// Whether every way of writing to the keyboard on the cable is locked.
+    /// Where the guide opens a restore as its way out, that one alone is none:
+    /// nobody has seen a step work.
     fn all_locked(&self) -> bool {
-        UnlockStep::ALL.iter().all(|&step| self.step_locked(step))
+        let way_out = |step| step == UnlockStep::Restore && self.facts().is_some_and(|f| !f.results_carry);
+        UnlockStep::ALL.iter().all(|&step| way_out(step) || self.step_locked(step))
     }
 
     /// The trial key of the keyboard on the cable.
@@ -5084,7 +5087,11 @@ impl Actor {
                         GuideAction::ColorsOff => self.next_enumerate = Instant::now(),
                         _ => {}
                     }
-                    if self.open_driver().is_some_and(Driver::backed_up) && self.trials.backed_up(key) {
+                    // Its own light, written as it was, read back: a save goes
+                    // well on it, and what a restore needs is there.
+                    let may_go_back =
+                        *action == GuideAction::LightSame && self.open_driver().is_some_and(Driver::backed_up);
+                    if may_go_back && self.trials.backed_up(key) {
                         if let Err(e) = self.store_trials() {
                             tracing::warn!("{e}");
                         }
