@@ -32,9 +32,10 @@
 //! that a profile made on another keyboard never starts one of them, nor
 //! the other way round.
 
+use crate::alert_lights::Cost;
 use crate::driver::{Error, Held, OwnLights, Result};
 use crate::dto::{parse_hex, ColorRow, DeviceReport, EffectRequest, OwnColors, OwnEffect, ReportedScreen};
-use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps, Unread};
+use crate::guide::{GuideAnswer, GuideLight, LightChange, LightTrial, Steps, Unread};
 use crate::settings;
 use kb_core::keymap::LayerMap;
 use kb_core::shinetek::{
@@ -222,6 +223,20 @@ struct Notes {
     /// leave a key pressed. So the record's goes back onto all of them, as if
     /// the save had never begun.
     keys_back: Vec<(u8, Does)>,
+    /// What its owner saw in the guide of the two light packets of a live
+    /// stream ([`StDriver::light_answer`]); `None`: not tried.
+    trials: LightTrials,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct LightTrials {
+    /// Its own light comes back by itself once the frames stop: nothing has
+    /// to be sent for that.
+    returns: Option<bool>,
+    /// It has its own light after it was without power in the middle of a
+    /// stream: what opens one is not kept.
+    kept: Option<bool>,
 }
 
 impl Notes {
@@ -328,6 +343,13 @@ pub fn own_lights((vid, pid): (u16, u16)) -> Option<OwnLights> {
         colors: (board.dialect() == Dialect::Ff02).then_some(ColorRow { colors, fades, change: false }),
         tells: kb_core::shinetek::tells_its_light(board),
     })
+}
+
+/// [`StDriver::alert_cost`] of the board with these USB ids, before its owner
+/// tried anything.
+pub fn alert_cost((vid, pid): (u16, u16)) -> Option<Cost> {
+    let board = Board::from_usb(vid, pid).filter(|b| b.dialect() == Dialect::Ff02)?;
+    Some(Cost(2 * u32::from(board.repeats())))
 }
 
 fn hex([r, g, b]: Rgb) -> String {
@@ -539,7 +561,8 @@ impl StDriver {
     fn check<T>(&mut self, r: std::result::Result<T, StError>) -> Result<T> {
         if matches!(r, Err(StError::Reset)) {
             tracing::info!("the keyboard was reset to its factory state; what was known about it is forgotten");
-            self.note_done(|n| *n = Notes::default());
+            // What kind of keyboard it is hasn't changed.
+            self.note_done(|n| *n = Notes { trials: n.trials, ..Notes::default() });
             self.picked = None;
             self.again = Again::default();
             self.was_reset = true;
@@ -1024,6 +1047,56 @@ impl StDriver {
         Ok(())
     }
 
+    /// [`Self::close_live`], after a stream that was there for alerts alone.
+    /// Where its owner saw the light come back by itself, nothing is sent.
+    pub fn close_alerts(&mut self) -> Result<()> {
+        let alone = self.notes.trials.returns == Some(true) && self.notes.painted.is_none();
+        if !alone || !self.kb.is_live() {
+            return self.close_live();
+        }
+        self.kb.let_live_go();
+        self.note_done(Notes::nothing_tried);
+        Ok(())
+    }
+
+    /// The light packets an alert by itself costs; `None` on the board
+    /// without live lights.
+    pub fn alert_cost(&self) -> Option<Cost> {
+        let board = self.kb.board();
+        let each = u32::from(board.repeats());
+        let LightTrials { returns, kept } = self.notes.trials;
+        let counted = [returns, kept].into_iter().filter(|seen| *seen != Some(true)).count() as u32 * each;
+        (board.dialect() == Dialect::Ff02).then_some(Cost(counted))
+    }
+
+    /// Its keys are painted one by one: each stream ends with a save of all
+    /// their colours.
+    pub fn is_painted(&self) -> bool {
+        self.notes.painted.is_some() || self.notes.painting.is_some()
+    }
+
+    /// The next frame can open the live mode: it waits for nothing. `anew`:
+    /// it begins a stream ([`Self::live_starting`]).
+    pub fn may_open_live(&self, anew: bool) -> bool {
+        let left = self.from_before && !self.left().is_empty();
+        !left
+            && (anew || !self.yields)
+            && self.notes.light.is_some()
+            && self.no_live_before.is_none_or(|t| Instant::now() >= t)
+    }
+
+    /// A still picture as near to the light it has as can be: between two
+    /// alerts of one stream.
+    pub fn own_light_frame(&self) -> Vec<(u8, Rgb)> {
+        let board = self.kb.board();
+        let Some(light) = self.notes.light.map(NotedLight::light) else { return Vec::new() };
+        let plain = PALETTE.get(usize::from(light.color)).copied();
+        let leds: Vec<u8> = board.leds().map(|(led, _)| led).collect();
+        let level = light.brightness.clamp(1, MAX_LEVEL);
+        let color = |i: usize| plain.unwrap_or_else(|| PALETTE[i * 6 / leds.len().max(1)]);
+        leds.iter().enumerate().map(|(i, &led)| (led, color(i).map(|v| scale_to_level(v, level)))).collect()
+    }
+
     /// What an `FF02` keyboard says about itself.
     pub fn device_info(&mut self) -> Result<Option<DeviceReport>> {
         if self.kb.board().dialect() != Dialect::Ff02 {
@@ -1290,6 +1363,14 @@ impl Steps for StDriver {
 
     fn end_show(&mut self) -> Result<()> {
         self.close_live()
+    }
+
+    fn light_answer(&mut self, trial: LightTrial, seen: bool) -> Result<()> {
+        self.has("live lights")?;
+        self.note(|n| match trial {
+            LightTrial::Returns => n.trials.returns = Some(seen),
+            LightTrial::Kept => n.trials.kept = Some(seen),
+        })
     }
 
     fn shown_to_the_end(&mut self) {

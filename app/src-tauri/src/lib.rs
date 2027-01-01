@@ -12,6 +12,7 @@ compile_error!("the keyboard simulator (feature `sim`) is for debug builds only"
 mod aa;
 mod actions;
 mod agent;
+mod alert_lights;
 mod autoprofile;
 mod backup;
 mod calendar;
@@ -1526,6 +1527,33 @@ async fn guide_stop(device: Device<'_>, key: String) -> Result<guide::GuideAnswe
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// What the owner of the keyboard `key` saw of its light in one of the
+/// guide's two looks at it. The light from before then goes back.
+#[tauri::command]
+async fn guide_light_answer(
+    device: Device<'_>,
+    key: String,
+    trial: guide::LightTrial,
+    answer: guide::LightSeen,
+) -> Result<guide::GuideAnswer, String> {
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        handle.call_saving(SAVE_WAIT, |reply| Request::GuideLightAnswer { key, trial, answer, reply })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Lights that come by themselves, on a keyboard where they cost writes: on
+/// or off (alert_lights.rs).
+#[tauri::command]
+async fn set_alert_lights(device: Device<'_>, on: bool) -> Result<(), String> {
+    let handle = device.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || handle.call(|reply| Request::SetAlertLights { on, reply }))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// The lights the keyboard `key` can have, each ready to be given back as
@@ -3213,6 +3241,8 @@ pub fn run() {
             trial_answer,
             guide_step,
             guide_stop,
+            guide_light_answer,
+            set_alert_lights,
             guide_lights,
             trial_bring_in,
             set_window_theme,

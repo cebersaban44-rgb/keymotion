@@ -31,6 +31,7 @@
 //! case no HID device is enumerated or opened at all.
 
 use crate::aa::{AaContents, AaDriver, AaPort, AaTarget, ReadOnly};
+use crate::alert_lights::Cost;
 use crate::device::{Expected, MirrorExpect};
 use crate::dto::{AaStatus, ColorRow, DeviceReport, OwnEffect};
 use crate::guide::{Steps, StopReason};
@@ -583,6 +584,50 @@ impl<C: FeaturePort> Driver<C> {
                 Ok(())
             }
             Self::St(d) => d.close_live(),
+        }
+    }
+
+    /// [`Self::live_stopped`], after a stream that was there only for lights
+    /// that come by themselves (alert_lights.rs).
+    pub fn alerts_stopped(&mut self) -> Result<()> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => self.live_stopped(),
+            Self::St(d) => d.close_alerts(),
+        }
+    }
+
+    /// The light packets such a light costs; `None` where it costs none, or
+    /// where there is no live light.
+    pub fn alert_cost(&self) -> Option<Cost> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => None,
+            Self::St(d) => d.alert_cost(),
+        }
+    }
+
+    /// Its keys are painted, and each stream ends with a save of all their
+    /// colours.
+    pub fn is_painted(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
+            Self::St(d) => d.is_painted(),
+        }
+    }
+
+    /// The next frame can open a stream; `anew`: it is a new one's first.
+    pub fn may_open_live(&self, anew: bool) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) => true,
+            Self::Spark(_) => false,
+            Self::St(d) => d.may_open_live(anew),
+        }
+    }
+
+    /// The keyboard's own light as one frame, as near as can be.
+    pub fn own_light_frame(&self) -> Vec<(u8, Rgb)> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => Vec::new(),
+            Self::St(d) => d.own_light_frame(),
         }
     }
 
@@ -1204,6 +1249,7 @@ pub struct OwnLights {
 /// in kb-devices' table (`Protocol::facts`).
 pub mod family {
     use super::OwnLights;
+    use crate::alert_lights::Cost;
     use crate::dto::{DeviceReport, KeyActionSupport, KeyboardLimits, LevelRange, MacroBudgetRule, ScreenFrameLimits};
     use kb_devices::Protocol;
     use kb_protocol::sonix::{screen, EffectSettings, MAX_LEVEL};
@@ -1306,6 +1352,15 @@ pub mod family {
         match protocol {
             Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => crate::shinetek::own_lights(usb),
             // None of its own, or the open keyboard tells them.
+            Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::SparkLink => None,
+        }
+    }
+
+    /// What a light that comes by itself costs on a keyboard whose owner
+    /// tried nothing yet; `None`: see [`super::Driver::alert_cost`].
+    pub fn alert_cost(protocol: Protocol, usb: (u16, u16)) -> Option<Cost> {
+        match protocol {
+            Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => crate::shinetek::alert_cost(usb),
             Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::SparkLink => None,
         }
     }
