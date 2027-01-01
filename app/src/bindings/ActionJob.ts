@@ -3,4 +3,4 @@
 /**
  * What a key does.
  */
-export type ActionJob = { "kind": "app", id: string, } | { "kind": "path", path: string, folder: boolean, } | { "kind": "web", url: string, } | { "kind": "focus" };
+export type ActionJob = { "kind": "app", id: string, } | { "kind": "path", path: string, folder: boolean, } | { "kind": "web", url: string, } | { "kind": "text", text: string, } | { "kind": "focus" };

@@ -50,6 +50,9 @@ verified_features = [
     # The settings page (04 17): the locks and the 1 min sleep on 2026-12-12
     # (M5, kb settings), again with the app's own card in 1.4.0.
     "keyboard.settings",
+    # A program, a website and a saved text from Num +, Num * and Num - on
+    # 2027-01-01, by the owner in the running app, and the keys put back.
+    "actions",
 ]
 
 # Firmware 769 (bcdDevice 0x0301): AJAZZ's "AA" command family, with 64-byte
