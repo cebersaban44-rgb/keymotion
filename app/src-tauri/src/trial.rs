@@ -504,8 +504,12 @@ impl Trials {
 
     /// Unlocks brought in from somewhere else (the 1.4.0 beta's guide in
     /// the window's storage, Konu 4.11; an app backup): added, never taken
-    /// away. Whether anything changed.
+    /// away, and none for a keyboard whose owner has to read first what may
+    /// go wrong ([`tried_by_its_owner`]). Whether anything changed.
     pub fn bring_in(&mut self, key: &str, steps: &[UnlockStep], now_ms: u64) -> bool {
+        if tried_by_its_owner(key) {
+            return false;
+        }
         let t = self.keyboards.entry(key.to_string()).or_default();
         let before = t.unlocked.len();
         t.unlocked.extend(steps.iter().copied().filter(|s| !t.failed.contains_key(s)));
@@ -518,6 +522,15 @@ impl Trials {
         }
         changed
     }
+}
+
+/// Whether the keyboard kept under `key` is of a family nobody of the project
+/// has a keyboard of (`kb_devices::Facts::results_carry`): only the guide on
+/// this computer opens anything there, not a file from another one.
+pub fn tried_by_its_owner(key: &str) -> bool {
+    let id = key.rsplit_once('@').map_or(key, |(model, _)| model);
+    let model = kb_devices::catalogue().ok().and_then(|all| all.iter().find(|m| m.id == id));
+    model.is_some_and(|m| m.modes.iter().any(|mode| !m.protocol_of(mode).facts().results_carry))
 }
 
 /// The ways of writing open for everyone on this mode: those of the
