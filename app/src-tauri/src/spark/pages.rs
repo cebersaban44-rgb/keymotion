@@ -27,7 +27,6 @@ use kb_protocol::spark::light::{Base, Effect, Palette, MAX_LEVEL as FULL, SWATCH
 use kb_protocol::spark::macros::{MacroHead, MacroStep as OwnStep, Play, MAX_REPEAT};
 use kb_protocol::spark::System;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
 
 /// The app's number of the keyboard's effect 0.
 pub const EFFECTS_FROM: u8 = 64;
@@ -232,12 +231,84 @@ impl SparkDriver {
             return Err(refused(format!("this keyboard has no effect {}", s.mode)));
         }
         let s = *s;
-        self.save(move |kb, backup| {
+        let light = move |kb: &mut Spark, backup: &SparkSnapshot| {
             let now = kb.light(0)?;
-            kb.set_light(backup, 0, &wanted(&now, &s, double_lamps)?)
-        })?;
+            kb.set_light(backup, 0, &wanted(&now, &s, double_lamps)?).map(drop)
+        };
+        // A design of Keymotion's would hide the effect. Keys painted in
+        // another program keep their colours.
+        let painted = self.snapshot().map(paint::painted).unwrap_or_default();
+        if !painted.is_empty() && painted.is_subset(&self.painted_here()) {
+            self.repaint(&BTreeMap::new(), light)?;
+        } else {
+            self.save(light)?;
+        }
         self.read_back.effect = Some(now_ms());
         Ok(())
+    }
+
+    /// Give every key a colour of its own, over the effect; a key `colors`
+    /// doesn't name stays dark. `brightness` is the effect's, which the
+    /// colours follow. Keys painted in another program are not written over.
+    pub fn apply_per_key(&mut self, colors: Vec<(u8, Rgb)>, brightness: u8) -> Result<(), Error> {
+        self.fresh(None, |_| None, "")?;
+        let Some(s) = self.snapshot() else { return Err(refused("the keyboard is not read")) };
+        let lit = if s.double_lamps { 3 } else { 1 };
+        let mut wanted: BTreeMap<u8, Rgb> = s.real_keys().into_iter().map(|cell| (cell, [0; 3])).collect();
+        for (cell, rgb) in colors {
+            if let Some(c) = wanted.get_mut(&cell) {
+                *c = rgb;
+            }
+        }
+        self.repaint(&wanted, move |kb, backup| {
+            let now = kb.light(0)?;
+            let held = now.effect.base();
+            let on = if (1..=lit).contains(&held.on) { held.on } else { lit };
+            let effect = Effect::chosen(Base { on, brightness: level_out(brightness), ..chosen(held) })?;
+            kb.set_light(backup, 0, &Light { effect, ..now }).map(drop)
+        })?;
+        self.read_back.per_key = Some(now_ms());
+        Ok(())
+    }
+
+    /// Paint the keys in `wanted` and no other one, and do `also` with the
+    /// same save. What Keymotion painted is noted before anything goes out.
+    fn repaint(
+        &mut self,
+        wanted: &BTreeMap<u8, Rgb>,
+        also: impl FnOnce(&mut Spark, &SparkSnapshot) -> kb_core::spark::Result<()>,
+    ) -> Result<(), Error> {
+        let Some(s) = self.snapshot() else { return Err(refused("the keyboard is not read")) };
+        let (mine, profile, cells) = (self.painted_here(), s.profile, paint::cells_of(s, wanted.keys()));
+        self.note_painted(profile, &mine.union(&cells).copied().collect())?;
+        let sent = self.packets_sent();
+        let painted = self.save_parts(|kb, backup| {
+            let painted = kb.paint(backup, &mine, wanted)?;
+            also(kb, backup).map(|()| painted)
+        });
+        match painted {
+            Ok(cells) => self.note_painted(profile, &cells),
+            Err(e) => {
+                // Refused: what is painted there isn't Keymotion's. After a
+                // packet both may be there, in part.
+                if self.packets_sent() == sent {
+                    self.note_painted(profile, &mine)?;
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// The cells Keymotion painted on the profile that is on.
+    pub(super) fn painted_here(&self) -> BTreeSet<u8> {
+        let (Some(s), Some(dir)) = (self.snapshot(), self.target.data_dir.as_deref()) else { return BTreeSet::new() };
+        kept::painted_by_us(dir, self.target.usb, self.kb.info().board, s.profile)
+    }
+
+    pub(super) fn note_painted(&self, profile: u8, cells: &BTreeSet<u8>) -> Result<(), Error> {
+        let dir = self.target.data_dir.as_deref().ok_or_else(|| refused("the app has no data folder"))?;
+        kept::put_painted(dir, self.target.usb, self.kb.info().board, profile, cells)
+            .map_err(|e| Error::Spark(SparkError::NotKept(e.to_string())))
     }
 
     /// Make the base layer what `map` says (keys not in it: as the factory
@@ -507,20 +578,23 @@ pub(super) fn settings(light: &Light) -> Option<EffectSettings> {
     })
 }
 
+/// What the keyboard holds, as far as it can be chosen.
+fn chosen(held: Base) -> Base {
+    Base {
+        brightness: held.brightness.min(FULL),
+        speed: held.speed.min(FULL),
+        direction: held.direction.min(1),
+        colour: if usize::from(held.colour) < SWATCHES { held.colour } else { 0 },
+        ..held
+    }
+}
+
 /// The light `s` asks for, from the one that is there.
 fn wanted(now: &Light, s: &EffectSettings, double_lamps: bool) -> kb_core::spark::Result<Light> {
     let held = now.effect.base();
     if s.mode == OFF {
-        // The rest stays as the keyboard has it, as far as it can be chosen.
-        let base = Base {
-            on: 0,
-            brightness: held.brightness.min(FULL),
-            speed: held.speed.min(FULL),
-            direction: held.direction.min(1),
-            colour: if usize::from(held.colour) < SWATCHES { held.colour } else { 0 },
-            ..held
-        };
-        return Ok(Light { effect: Effect::chosen(base)?, palette: now.palette });
+        // The rest stays as the keyboard has it.
+        return Ok(Light { effect: Effect::chosen(Base { on: 0, ..chosen(held) })?, palette: now.palette });
     }
     let (colour, palette) = if s.rainbow { (0, now.palette) } else { color(&now.palette, held.colour, s.color)? };
     let both = if double_lamps { 3 } else { 1 };

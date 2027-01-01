@@ -2524,6 +2524,7 @@ export const tr: Messages = {
   "err.spark.notKept": "Hiçbir şey kaydedilmedi: Keymotion önce klavyenin bazı ayarlarını bu bilgisayarda saklar, ama bunu yapamadı. Diskin dolu olup olmadığına bakın.",
   "err.spark.oneWay": "Bu klavyede bir makro, onu başlatan her tuşta aynı biçimde çalışır. Hepsi için aynısını seçip yeniden kaydedin.",
   "err.spark.held": "Makrolardan birinde basılan bir tuş bırakılmıyor; bu klavyede basılı kalırdı. Bırakma adımını ekleyip yeniden kaydedin.",
+  "err.spark.painted": "Bazı tuşlar başka bir programda boyanmış ve Keymotion o renkleri geri getiremezdi. Önce o programda tuş renklerini kaldırın, sonra yeniden kaydedin.",
   "err.spark.partly": "Bunun yalnızca bir bölümü kaydedildi. Klavyenin şu an ne yaptığına bakın, sonra yeniden kaydedin.",
   "err.spark.room": "Bu sığmıyor: klavyede {n} makro adımı için daha yer var. Bir makroyu kısaltın ya da silin.",
   "err.spark.slots": "Klavyede {n} makro için yer var.",

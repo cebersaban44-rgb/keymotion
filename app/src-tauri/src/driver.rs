@@ -345,7 +345,7 @@ impl<C: FeaturePort> Driver<C> {
             Self::Ff13(d) => Ok(d.apply_per_key(colors, brightness)?),
             Self::Aa(d) => d.apply_per_key(colors, brightness),
             Self::St(d) => d.apply_per_key(colors, brightness),
-            Self::Spark(_) => Err(not_yet("colors key by key")),
+            Self::Spark(d) => d.apply_per_key(colors, brightness),
         }
     }
 

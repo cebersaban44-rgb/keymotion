@@ -2534,6 +2534,7 @@ export const en = {
   "err.spark.notKept": "Nothing was saved: Keymotion first stores some of the keyboard's settings on this computer, and that didn't work. Check whether the disk is full.",
   "err.spark.oneWay": "On this keyboard a macro plays the same way for every key that starts it. Choose the same for all of them, then save again.",
   "err.spark.held": "In one macro a key is pressed and never released, and on this keyboard it would stay held. Add its release, then save again.",
+  "err.spark.painted": "Some keys were given colors in another program, and Keymotion couldn't bring those colors back. Remove the key colors there first, then save again.",
   "err.spark.partly": "Only a part of this was saved. Have a look at what the keyboard does now, then save again.",
   "err.spark.room": "This doesn't fit: the keyboard has room for {n} more macro steps. Shorten a macro, or delete one.",
   "err.spark.slots": "The keyboard has room for {n} macros.",
