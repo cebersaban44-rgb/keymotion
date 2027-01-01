@@ -823,16 +823,21 @@ impl Sim {
 
     /// An Epomaker HE80 (USB 0C45:8092, firmware 0x0116) as its owner
     /// measured it on 2026-12-31 (issue #374): every section but the factory
-    /// Fn layer (`1C`) answers in full, and byte 17 of the device
-    /// information, the battery elsewhere, is 0x10 although it has none. Its
-    /// model code is not known; the one here is on no receiver's list.
+    /// Fn layer (`1C`) answers in full. Its device information is the one it
+    /// gave: maker 358 and model 4100, numbers a LANGTU receiver goes by, a
+    /// work mode of 15, and 0x10 in byte 17, the battery elsewhere, although
+    /// it has none.
     pub fn he80() -> Self {
         let sim = Self::listed("board-epomaker-he80-aa", Self::he80_usb());
         {
             let mut s = sim.state();
-            s.info[12..14].copy_from_slice(&8u16.to_le_bytes());
-            s.info[14..16].copy_from_slice(&0xFFFFu16.to_le_bytes());
+            s.info.fill(0);
+            s.info[..16]
+                .copy_from_slice(&[0, 0, 0, 0x92, 0x45, 0x0C, 0x92, 0x80, 0x16, 0x01, 0, 0, 0x66, 0x01, 0x04, 0x10]);
+            s.work_mode = 0x0F;
             s.battery = 0x10;
+            s.charge = 0;
+            s.tft_frames = 0;
             s.faults.unanswered = vec![(cmd::DEFAULT_FN, 0)];
         }
         sim
