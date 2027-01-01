@@ -524,7 +524,6 @@ async function alertLights(h, g, most) {
   const now = (want, what) => h.until(`((a) => (a && ${want} ? a : null))(${KEYBOARD}?.alertLights)`, what, 15000);
   const remind = () => h.invoke("reminders_try", { color: [255, 120, 0], sound: false });
   await now('a.state === "off"', "alert lights off at first");
-  await remind();
   await h.click('[data-nav="connection"]');
   await g.press('[data-alert-lights="off"] [role="switch"]');
   await g.see("[data-alert-lights-risk]", "the risk before it is turned on");
