@@ -82,7 +82,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
       <header className="flex items-end justify-between gap-6">
         <div>
           <h1 className="page-title">{t("nav.macros")}</h1>
-          <p className="page-desc">{t("mc.eyebrow")}</p>
+          <p className="page-desc">{t(kb.limits.keyActions.mouseInMacros ? "mc.eyebrow" : "mc.eyebrow.keys")}</p>
         </div>
         <Memory used={used} budget={budget} />
       </header>
@@ -447,7 +447,7 @@ function Editor({
       )}
 
       {steps.length === 0 ? (
-        <p className="text-[13px] text-ink-3">{t("mc.noSteps")}</p>
+        <p className="text-[13px] text-ink-3">{t(kb.limits.keyActions.mouseInMacros ? "mc.noSteps" : "mc.noSteps.keys")}</p>
       ) : (
         <ol className="flex max-h-[460px] flex-col gap-1 overflow-y-auto pr-1">
           {steps.map((s, i) => {
