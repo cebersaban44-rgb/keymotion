@@ -327,7 +327,7 @@ impl AaDriver {
         #[cfg(test)]
         kb.set_settle(Duration::ZERO);
         let dir = target.data_dir.as_deref().map(backups::dir);
-        let sixth = dir.map(|dir| backups::sixth(&dir, target.usb)).unwrap_or_default();
+        let sixth = dir.as_deref().map(|dir| backups::sixth(dir, target.usb)).unwrap_or_default();
         kb.set_sixth(sixth);
         kb.set_light_answers(dir.map(|dir| backups::light_answers(&dir, target.usb)).unwrap_or_default());
         Ok(Self {
