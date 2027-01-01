@@ -2609,7 +2609,7 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
   speed: { min: 1, max: 5 },
   macroBudget: "aa",
   screen: { maxFrames: 140, provenFrames: 0, pageMs: 145 },
-  keyActions: { disabled: false, holdMacro: false, holdMacroBroken: false, doubleClick: false },
+  keyActions: { ...FF13_LIMITS.keyActions, disabled: false, holdMacro: false, doubleClick: false },
 };
 
 /**

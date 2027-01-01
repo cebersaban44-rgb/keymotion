@@ -20,4 +20,21 @@ holdMacroBroken: boolean,
 /**
  * The double-click mouse action.
  */
-doubleClick: boolean, };
+doubleClick: boolean, 
+/**
+ * A macro that plays until its key is pressed again.
+ */
+toggleMacro: boolean, 
+/**
+ * Mouse buttons in a macro.
+ */
+mouseInMacros: boolean, 
+/**
+ * F13 to F24. The app's own actions need them: a key with one sends a
+ * code no other key has.
+ */
+highFKeys: boolean, 
+/**
+ * The media keys it takes, by their usage; `null`: all of the list.
+ */
+media: Array<number> | null, };

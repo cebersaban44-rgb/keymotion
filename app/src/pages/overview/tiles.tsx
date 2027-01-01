@@ -7,12 +7,14 @@
 import { BellRing, CalendarDays, Gauge, Layers, Monitor, Sparkles } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { EffectInfo } from "../../bindings/EffectInfo";
+import type { KeyboardInfo } from "../../bindings/KeyboardInfo";
 import type { GeometryInfo } from "../../bindings/GeometryInfo";
 import { Row, Toggle } from "../../components/controls";
 import { useNow } from "../../components/nowkeys/useNow";
 import { calendarColor, hhmm, useCalendar } from "../../lib/calendar";
 import { useGauges, watchGauges } from "../../lib/gauges";
-import { listOf, percent, useT, type MessageKey } from "../../lib/i18n";
+import { effectName, effectsOf } from "../../lib/effects";
+import { listOf, percent, useT } from "../../lib/i18n";
 import { getLightingCatalog } from "../../lib/ipc";
 import { useLive } from "../../lib/live";
 import { inRange, PALETTE, useLighting, type ColorMap } from "../../lib/lighting";
@@ -38,7 +40,7 @@ function dots(parts: (ReactNode | null | false | undefined)[]): ReactNode {
 
 /** The firmware's effects (which of them take a colour), read once. */
 let catalog: Promise<EffectInfo[]> | null = null;
-function useEffectInfo(mode: number | null): EffectInfo | null {
+function useEffectInfo(mode: number | null, kb: KeyboardInfo | null | undefined): EffectInfo | null {
   const [list, setList] = useState<EffectInfo[] | null>(null);
   useEffect(() => {
     let live = true;
@@ -54,7 +56,9 @@ function useEffectInfo(mode: number | null): EffectInfo | null {
       live = false;
     };
   }, []);
-  return mode == null ? null : (list?.find((e) => e.id === mode) ?? null);
+  if (mode == null) return null;
+  const own = kb?.ownEffects ? effectsOf(kb, []) : list;
+  return own?.find((e) => e.id === mode) ?? null;
 }
 
 /** The colours of a per-key design, most keys first (unlit keys left out). */
@@ -85,8 +89,8 @@ export function LightRow() {
   const now = useNow();
   // Which one its lights have isn't known, and the app's colour isn't it.
   const oneColor = !!kb?.oneColor;
-  const info = useEffectInfo(saved ? null : (applied?.mode ?? null));
-  const name = saved ? t("light.tab.perKey") : applied ? t(`fx.${applied.mode}` as MessageKey) : null;
+  const info = useEffectInfo(saved ? null : (applied?.mode ?? null), kb);
+  const name = saved ? t("light.tab.perKey") : applied ? effectName(applied.mode, t) : null;
   const range = kb?.limits.brightness ?? { min: 0, max: 5 };
   const own = saved ? saved.brightness : applied && applied.mode !== 0 ? applied.brightness : null;
   const level = own === null ? null : inRange(own, range);

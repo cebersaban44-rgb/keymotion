@@ -207,7 +207,9 @@ export interface Savable {
 }
 
 export function savableLights(kb: KeyboardInfo | null): Savable {
-  return { designs: hasOnCable(kb, "per-key-rgb"), effects: kb && openEffects(kb) };
+  // A keyboard with effects of its own tells them once it is open.
+  const told = kb && (kb.ownEffects || !kb.facts.ownEffects);
+  return { designs: hasOnCable(kb, "per-key-rgb"), effects: told ? openEffects(kb) : null };
 }
 
 /** `kb`'s effects without the makers' extra ones its owner still has to try

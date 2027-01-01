@@ -1,3 +1,4 @@
+use super::macros::{Halfway, Left, Over};
 use super::sim::Sim;
 use super::*;
 use kb_protocol::spark::keymap::{Binding, Code};
@@ -1018,7 +1019,7 @@ fn an_erased_macro_slot_is_kept_as_it_is() {
     let (mut kb, s, _) = read(&sim);
     // There is no macro in it, and a new one may go there and out again.
     assert_eq!(macros::free_slot(&s), Some(15));
-    kb.set_macro(&s, 15, None, &made(4)).unwrap();
+    kb.set_macro(&s, 15, Over::Nothing, &made(4)).unwrap();
     assert!(kb.restore_macro(&s, 15).unwrap());
     assert_eq!(sim.state().profile().macros[15], sim::MacroState { head: [1, 0, 0, 1, 0, 0], steps: vec![] });
 }
@@ -1297,13 +1298,17 @@ fn in_slot(s: &SparkSnapshot, slot: u8) -> Option<&snapshot::MacroRecord> {
     s.macros.iter().find(|m| m.slot == slot)
 }
 
+fn over(s: &SparkSnapshot, slot: u8) -> Over<'_> {
+    Over::Macro(in_slot(s, slot).unwrap())
+}
+
 #[test]
 fn a_macro_goes_into_a_free_slot_and_out_again() {
     let sim = with_macro();
     let (mut kb, s, _) = read(&sim);
     let slot = macros::free_slot(&s).unwrap();
     assert_eq!(slot, 14, "15 is empty, and a key plays it");
-    kb.set_macro(&s, slot, None, &made(18)).unwrap();
+    kb.set_macro(&s, slot, Over::Nothing, &made(18)).unwrap();
     assert_eq!(macro_writes(&sim), [[7, 2, 14, 1], [7, 4, 14, 0], [7, 4, 14, 1]]);
     let now = kb.read_all().unwrap();
     assert_eq!(snapshot::steps(in_slot(&now, 14).unwrap()), made(18).steps);
@@ -1328,7 +1333,7 @@ fn a_macro_a_key_and_both_back() {
     let slot = macros::free_slot(&s).unwrap();
     let plays = Code::play_macro(slot).unwrap();
     kb.proving(&s, kept, |kb| {
-        kb.set_macro(&s, slot, None, &made(18))?;
+        kb.set_macro(&s, slot, Over::Nothing, &made(18))?;
         kb.set_keys(&s, &keys(&[(A, plays.0)]))
     })
     .unwrap();
@@ -1343,7 +1348,7 @@ fn a_macro_a_key_and_both_back() {
     assert_eq!(kb.read_all().unwrap(), s);
     // A changed magnetic setting is noticed here too.
     sim.state().faults.touched = Some(usize::from(A));
-    let save = kb.proving(&s, kept, |kb| kb.set_macro(&s, slot, None, &made(18)));
+    let save = kb.proving(&s, kept, |kb| kb.set_macro(&s, slot, Over::Nothing, &made(18)));
     assert!(matches!(save, Err(SparkError::MagneticChanged(c)) if c == [A]));
     assert!(matches!(kb.restore_macro(&s, slot), Err(SparkError::Locked)));
 }
@@ -1354,7 +1359,7 @@ fn a_macro_that_was_there_goes_back_byte_for_byte() {
         let sim = with_macro();
         let (mut kb, s, _) = read(&sim);
         let held = sim.state().profile().macros[2].clone();
-        kb.set_macro(&s, 2, in_slot(&s, 2), &made(32)).unwrap();
+        kb.set_macro(&s, 2, over(&s, 2), &made(32)).unwrap();
         assert_ne!(sim.state().profile().macros[2], held);
         if reopened {
             kb = opened(&sim);
@@ -1373,26 +1378,32 @@ fn somebodys_macro_is_left_alone() {
     let (mut kb, s, _) = read(&sim);
     let theirs = in_slot(&s, 2).unwrap();
     let taken = |r: Result<()>| assert!(matches!(r, Err(SparkError::MacroTaken(2))), "{r:?}");
-    taken(kb.set_macro(&s, 2, None, &made(2)));
+    taken(kb.set_macro(&s, 2, Over::Nothing, &made(2)));
     // Named, and another one by now.
     sim.state().profile_mut().macros[2].steps[0][2] = 11;
-    taken(kb.set_macro(&s, 2, Some(theirs), &made(2)));
+    taken(kb.set_macro(&s, 2, Over::Macro(theirs), &made(2)));
     taken(kb.set_macro_play(&s, theirs, Play::Times(0), 1));
     taken(kb.clear_macro(&s, theirs));
     assert!(!kb.take_back_macro(&s, 2, &made(2)).unwrap());
     // As long as the caller's and played the same way, and other steps.
     let mut others = made(2);
     others.steps.iter_mut().for_each(|s| s.code = 0x1E);
-    kb.set_macro(&s, 0, None, &others).unwrap();
+    kb.set_macro(&s, 0, Over::Nothing, &others).unwrap();
     assert!(!kb.take_back_macro(&s, 0, &made(2)).unwrap() && kb.take_back_macro(&s, 0, &others).unwrap());
     sim.state().requests.clear();
     kb = opened(&sim);
     // An empty slot that a key plays already, on any layer.
-    assert!(matches!(kb.set_macro(&s, 15, None, &made(2)), Err(SparkError::MacroPlayed { slot: 15, cell: Q })));
+    assert!(matches!(
+        kb.set_macro(&s, 15, Over::Nothing, &made(2)),
+        Err(SparkError::MacroPlayed { slot: 15, cell: Q })
+    ));
     // W on the first Fn layer.
     sim.state().profile_mut().keys[0][126 + usize::from(W)] = 0xF504;
-    assert!(matches!(kb.set_macro(&s, 4, None, &made(2)), Err(SparkError::MacroPlayed { slot: 4, cell: W })));
+    assert!(matches!(kb.set_macro(&s, 4, Over::Nothing, &made(2)), Err(SparkError::MacroPlayed { slot: 4, cell: W })));
     assert!(macro_writes(&sim).is_empty());
+    // Unless it is their owner who fills it.
+    taken(kb.set_macro(&s, 2, Over::Played, &made(2)));
+    kb.set_macro(&s, 15, Over::Played, &made(2)).unwrap();
 }
 
 #[test]
@@ -1400,7 +1411,7 @@ fn a_macro_that_cannot_be_is_not_written() {
     let sim = with_macro();
     let (mut kb, s, _) = read(&sim);
     // 960 steps for all of them together, and two are taken.
-    assert!(matches!(kb.set_macro(&s, 0, None, &made(960)), Err(SparkError::MacroRoom { free: 958 })));
+    assert!(matches!(kb.set_macro(&s, 0, Over::Nothing, &made(960)), Err(SparkError::MacroRoom { free: 958 })));
     let press = |code, delay_ms| [true, false].map(|down| MacroStep { down, delay_ms, code }).to_vec();
     for new in [
         made(0),
@@ -1413,17 +1424,17 @@ fn a_macro_that_cannot_be_is_not_written() {
         NewMacro { steps: press(0xF200, 1), ..made(2) },
         NewMacro { steps: press(4, 0x8000), ..made(2) },
     ] {
-        assert!(kb.set_macro(&s, 0, None, &new).is_err(), "{new:?}");
+        assert!(kb.set_macro(&s, 0, Over::Nothing, &new).is_err(), "{new:?}");
     }
-    assert!(kb.set_macro(&s, 16, None, &made(2)).is_err());
+    assert!(kb.set_macro(&s, 16, Over::Nothing, &made(2)).is_err());
     // One that couldn't be put back is not written over, nor is a slot that
     // makes no sense.
     sim.state().profile_mut().macros[5] = sim::MacroState { head: [1, 1, 0, 1, 0, 0], steps: vec![[0xFF; 4]] };
     sim.state().profile_mut().macros[6].head = [7, 0, 0, 0, 0, 0];
     let now = kb.read_all().unwrap();
     for slot in [5, 6] {
-        assert!(kb.set_macro(&now, slot, in_slot(&now, slot), &made(2)).is_err());
-        assert!(kb.set_macro(&now, slot, None, &made(2)).is_err());
+        assert!(kb.set_macro(&now, slot, over(&now, slot), &made(2)).is_err());
+        assert!(kb.set_macro(&now, slot, Over::Nothing, &made(2)).is_err());
     }
     assert!(macro_writes(&sim).is_empty());
     // Out they go, named as they are.
@@ -1432,7 +1443,7 @@ fn a_macro_that_cannot_be_is_not_written() {
     }
     assert_eq!(kb.read_all().unwrap(), s);
     let sent = macro_writes(&sim).len();
-    kb.set_macro(&s, 0, None, &made(958)).unwrap();
+    kb.set_macro(&s, 0, Over::Nothing, &made(958)).unwrap();
     assert_eq!(macro_writes(&sim).len() - sent, 1 + 64);
 }
 
@@ -1445,7 +1456,7 @@ fn a_macro_half_written_is_an_error_and_goes_out_again() {
         let sim = Sim::ak980_max();
         let (mut kb, s, _) = read(&sim);
         fault(&mut sim.state().faults);
-        assert!(kb.set_macro(&s, 0, None, &made(32)).is_err());
+        assert!(kb.set_macro(&s, 0, Over::Nothing, &made(32)).is_err());
         assert_eq!(macro_writes(&sim).len(), sent, "each packet once, and none after the lost one");
         // What was never written reads as erased memory.
         assert_eq!(sim.state().profile().macros[0].steps[31], [0xFF; 4]);
@@ -1469,14 +1480,14 @@ fn no_step_goes_out_without_its_head() {
         let sim = with_macro();
         let (mut kb, s, _) = read(&sim);
         fault(&mut sim.state().faults);
-        assert!(kb.set_macro(&s, 2, in_slot(&s, 2), &made(32)).is_err());
+        assert!(kb.set_macro(&s, 2, over(&s, 2), &made(32)).is_err());
         assert_eq!(macro_writes(&sim), [[7, 2, 2, 1]]);
     }
     // Nor the next part after one that was refused.
     let sim = Sim::ak980_max();
     let (mut kb, s, _) = read(&sim);
     sim.state().faults.refused = vec![[7, 4]];
-    assert!(matches!(kb.set_macro(&s, 0, None, &made(32)), Err(SparkError::Unknown(_))));
+    assert!(matches!(kb.set_macro(&s, 0, Over::Nothing, &made(32)), Err(SparkError::Unknown(_))));
     assert_eq!(macro_writes(&sim).len(), 2);
 }
 
@@ -1485,7 +1496,7 @@ fn another_slot_that_changed_too_is_noticed() {
     let sim = with_macro();
     let (mut kb, s, _) = read(&sim);
     sim.state().faults.shared_steps = Some(2);
-    assert!(matches!(kb.set_macro(&s, 0, None, &made(2)), Err(SparkError::Readback("other macros"))));
+    assert!(matches!(kb.set_macro(&s, 0, Over::Nothing, &made(2)), Err(SparkError::Readback("other macros"))));
 }
 
 #[test]
@@ -1497,11 +1508,11 @@ fn a_macro_is_taken_out_or_plays_another_way() {
     let held = sim.state().profile().macros[2].clone();
     assert_eq!((held.head, held.steps.len()), ([1, 2, 0, 0xFF, 0xFF, 4], 2));
     let now = kb.read_all().unwrap();
-    kb.set_macro(&now, 2, in_slot(&now, 2), &made(32)).unwrap();
+    kb.set_macro(&now, 2, over(&now, 2), &made(32)).unwrap();
     // A shorter one in the place of a longer leaves nothing of it.
     let now = kb.read_all().unwrap();
     let sent = macro_writes(&sim).len();
-    kb.set_macro(&now, 2, in_slot(&now, 2), &made(4)).unwrap();
+    kb.set_macro(&now, 2, over(&now, 2), &made(4)).unwrap();
     assert_eq!(macro_writes(&sim)[sent..], [[7, 4, 2, 1], [7, 4, 2, 2], [7, 2, 2, 1], [7, 4, 2, 0]]);
     let now = kb.read_all().unwrap();
     kb.clear_macro(&now, in_slot(&now, 2).unwrap()).unwrap();
@@ -1518,7 +1529,7 @@ fn a_macro_never_reaches_another_profile() {
         let (mut kb, s, _) = read(&sim);
         let at = sim.state().requests.len() + after;
         sim.state().faults.switched_silently = Some((at, 2));
-        let r = kb.set_macro(&s, 2, in_slot(&s, 2), &made(32));
+        let r = kb.set_macro(&s, 2, over(&s, 2), &made(32));
         let state = sim.state();
         if state.requests.len() < at {
             r.unwrap();
@@ -1540,8 +1551,8 @@ fn a_macro_never_reaches_another_profile() {
 fn a_backup_goes_back_whole_and_writes_only_what_differs() {
     let sim = with_macro();
     let (mut kb, s, old) = read(&sim);
-    kb.set_macro(&s, 2, in_slot(&s, 2), &made(4)).unwrap();
-    kb.set_macro(&s, 7, None, &made(4)).unwrap();
+    kb.set_macro(&s, 2, over(&s, 2), &made(4)).unwrap();
+    kb.set_macro(&s, 7, Over::Nothing, &made(4)).unwrap();
     kb.set_keys(&s, &keys(&[(W, 0x05), (A, 0xF507)])).unwrap();
     kb.set_light(&s, 0, &with(old, |b| b.brightness = 10)).unwrap();
     let back = kb.restore(&s).unwrap();
@@ -1570,7 +1581,7 @@ fn a_restore_goes_on_after_a_macro_that_does_not_take() {
     // An erased slot is in the backup, and stays as it is.
     sim.state().profile_mut().macros[9].head = [0xFF; 6];
     let (mut kb, s, old) = read(&sim);
-    kb.set_macro(&s, 2, in_slot(&s, 2), &made(4)).unwrap();
+    kb.set_macro(&s, 2, over(&s, 2), &made(4)).unwrap();
     kb.set_keys(&s, &keys(&[(W, 0x05)])).unwrap();
     kb.set_light(&s, 0, &with(old, |b| b.brightness = 10)).unwrap();
     sim.state().faults.lost_part = Some(0);
@@ -1587,7 +1598,7 @@ fn a_profile_switched_in_the_middle_of_a_restore_is_no_refusal() {
     for after in (1..).step_by(3) {
         let sim = with_macro();
         let (mut kb, s, old) = read(&sim);
-        kb.set_macro(&s, 2, in_slot(&s, 2), &made(4)).unwrap();
+        kb.set_macro(&s, 2, over(&s, 2), &made(4)).unwrap();
         kb.set_light(&s, 0, &with(old, |b| b.brightness = 10)).unwrap();
         let wrote = |sim: &Sim| writes(sim).len() + key_writes(sim).len() + macro_writes(sim).len();
         let (before, at) = (wrote(&sim), sim.state().requests.len() + after);
@@ -1628,4 +1639,74 @@ fn the_keyboards_own_drawing_is_its_models() {
     assert_eq!(drawing::told(&s).unwrap().keys.iter().find(|k| k.led == Q).unwrap().hid, 0x14);
     s.factory.clear();
     assert!(drawing::told(&s).is_none(), "an old protocol can't tell");
+}
+
+/// The cable goes before any request of a macro save: what is left in the
+/// slot is told from what somebody else put there, and goes back.
+#[test]
+fn a_macro_left_halfway_is_known_and_goes_back() {
+    // Over a longer one, over a shorter one, into an empty slot, and out.
+    for (held, new) in [(Some(40), Some(20)), (Some(4), Some(32)), (None, Some(32)), (Some(32), None)] {
+        let mut seen = std::collections::HashSet::new();
+        for after in 1.. {
+            let sim = Sim::ak980_max();
+            let mut kb = opened(&sim);
+            let mut s = kb.read_all().unwrap();
+            if let Some(count) = held {
+                let mut before = made(count);
+                before.steps.iter_mut().for_each(|s| s.delay_ms += 1000);
+                kb.set_macro(&s, 3, Over::Nothing, &before).unwrap();
+                s = kb.read_all().unwrap();
+            }
+            let was = in_slot(&s, 3).cloned();
+            let gets = new.map(|count| made(count).record(3).unwrap());
+            let halfway = Halfway { slot: 3, held: was.clone(), gets };
+            let stored = serde_json::to_string(&halfway).unwrap();
+            assert_eq!(serde_json::from_str::<Halfway>(&stored).unwrap(), halfway);
+            let at = sim.state().requests.len() + after;
+            sim.state().faults.gone_from = Some(at);
+            let r = match (&was, new) {
+                (Some(was), Some(count)) => kb.set_macro(&s, 3, Over::Macro(was), &made(count)),
+                (None, Some(count)) => kb.set_macro(&s, 3, Over::Nothing, &made(count)),
+                (Some(was), None) => kb.clear_macro(&s, was),
+                (None, None) => unreachable!("nothing to do"),
+            };
+            sim.state().faults = sim::Faults::default();
+            let mut kb = opened(&sim);
+            let left = halfway.left(&kb.read_all().unwrap().macros);
+            seen.insert(left);
+            if r.is_ok() {
+                assert_eq!(left, Left::After);
+                break;
+            }
+            assert_ne!(left, Left::Other, "before request {after}: {r:?}");
+            kb.restore_macro(&s, 3).unwrap();
+            assert_eq!(kb.read_all().unwrap(), s, "before request {after}");
+        }
+        assert!(seen.contains(&Left::Before) && seen.contains(&Left::Between), "{held:?} {new:?}: {seen:?}");
+        // Somebody else's.
+        let sim = with_macro();
+        let theirs = read(&sim).1;
+        let halfway = Halfway { slot: 2, held: None, gets: Some(made(2).record(2).unwrap()) };
+        assert_eq!(halfway.left(&theirs.macros), Left::Other);
+    }
+}
+
+#[test]
+fn several_macros_are_looked_at_before_the_first() {
+    let sim = with_macro();
+    let (kb, s, _) = read(&sim);
+    let held = in_slot(&s, 2).cloned();
+    let check = |clear: &[snapshot::MacroRecord], write: &[(u8, Option<snapshot::MacroRecord>, NewMacro)]| {
+        kb.check_macros(&s, clear, write)
+    };
+    check(&[], &[(0, None, made(900)), (1, None, made(58))]).unwrap();
+    check(held.as_slice(), &[(0, None, made(960))]).unwrap();
+    let full = check(&[], &[(0, None, made(900)), (1, None, made(60))]);
+    assert!(matches!(full, Err(SparkError::MacroRoom { free: 58 })));
+    assert!(check(&[], &[(0, None, made(2)), (16, None, made(2))]).is_err());
+    assert!(check(&[], &[(0, None, made(2)), (1, None, made(3))]).is_err());
+    assert!(kb.check_keys(&s, &keys(&[(W, 0x06), (Q, 0x07)])).is_ok());
+    assert!(kb.check_keys(&s, &keys(&[(W, 0x06), (Q, 0x5001)])).is_err());
+    assert!(macro_writes(&sim).is_empty() && key_writes(&sim).is_empty());
 }

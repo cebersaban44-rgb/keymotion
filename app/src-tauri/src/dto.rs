@@ -760,6 +760,8 @@ pub struct KeyboardFacts {
     /// The keyboard says what its own settings are (sleep time, key
     /// response); else the app's record is all there is of them.
     pub reports_settings: bool,
+    /// Its effects have numbers of their own (`KeyboardInfo.ownEffects`).
+    pub own_effects: bool,
     /// The saved lighting comes back some seconds after a preview, and the
     /// page says so.
     pub says_light_lingers: bool,
@@ -794,6 +796,7 @@ impl From<&kb_devices::Facts> for KeyboardFacts {
             reports_itself: f.reports_itself,
             live_lights: f.live_lights,
             reports_settings: f.reports_settings,
+            own_effects: f.own_effects,
             says_light_lingers: f.says_light_lingers,
             red_read_back_is_open: f.red_read_back_is_open,
             clock_turns_the_screen: f.clock_turns_the_screen,
@@ -825,6 +828,9 @@ pub enum MacroBudgetRule {
     /// (512 until the keyboard reported).
     #[serde(rename = "aa")]
     Aa,
+    /// SparkLink: 960 steps for 16 macros together, whatever their number.
+    #[serde(rename = "steps")]
+    Steps,
     /// Not known: no macros are offered.
     #[serde(rename = "unknown")]
     Unknown,
@@ -856,6 +862,30 @@ pub struct KeyActionSupport {
     pub hold_macro_broken: bool,
     /// The double-click mouse action.
     pub double_click: bool,
+    /// A macro that plays until its key is pressed again.
+    pub toggle_macro: bool,
+    /// Mouse buttons in a macro.
+    pub mouse_in_macros: bool,
+    /// F13 to F24. The app's own actions need them: a key with one sends a
+    /// code no other key has.
+    pub high_f_keys: bool,
+    /// The media keys it takes, by their usage; `null`: all of the list.
+    #[ts(type = "Array<number> | null")]
+    pub media: Option<&'static [u16]>,
+}
+
+impl KeyActionSupport {
+    /// A keyboard that takes them all.
+    pub const EVERY: Self = Self {
+        disabled: true,
+        hold_macro: true,
+        hold_macro_broken: false,
+        double_click: true,
+        toggle_macro: true,
+        mouse_in_macros: true,
+        high_f_keys: true,
+        media: None,
+    };
 }
 
 /// The keyboard's limits, for the controls that edit what it stores
@@ -1241,6 +1271,11 @@ pub struct KeyboardInfo {
     /// Those of them past the family's own: nobody has seen what they look
     /// like, and they wait for [`kb_features::UnlockStep::MoreEffects`].
     pub more_effects: Vec<u8>,
+    /// The same with what each of them takes, on a keyboard whose effects are
+    /// none of the app's list (`KeyboardFacts.ownEffects`): once it is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub own_effects: Option<Vec<OwnEffect>>,
     pub vendor: String,
     pub layout: String,
     pub key_count: u16,
@@ -1379,7 +1414,8 @@ impl KeyboardInfo {
             by_choice: m.by_choice,
             magnetic: m.magnetic,
             one_color: k.mode.one_color,
-            effects: EffectInfo::on(k.mode),
+            effects: if protocol.facts().own_effects { Vec::new() } else { EffectInfo::on(k.mode) },
+            own_effects: None,
             more_effects: k.mode.more_effects.clone(),
             vendor: m.vendor.clone(),
             layout: m.layout.clone(),
@@ -1584,7 +1620,7 @@ mod tests {
     #[test]
     fn the_pages_are_told_about_every_keyboard_what_its_family_is_known_for() {
         let keys =
-            |yes| KeyActionSupport { disabled: yes, hold_macro: yes, hold_macro_broken: false, double_click: yes };
+            |yes| KeyActionSupport { disabled: yes, hold_macro: yes, double_click: yes, ..KeyActionSupport::EVERY };
         for m in kb_devices::catalogue().unwrap() {
             for mode in m.modes_of(kb_devices::ConnectionKind::Usb) {
                 let info = on_the_cable(m, mode);
@@ -1608,6 +1644,7 @@ mod tests {
                     "reportsItself": aa || family == "shinetek-ff02",
                     "liveLights": family != "shinetek-ff01",
                     "reportsSettings": aa,
+                    "ownEffects": false,
                     "saysLightLingers": aa,
                     "redReadBackIsOpen": ff13,
                     "clockTurnsTheScreen": ff13,
@@ -1651,7 +1688,7 @@ mod tests {
         assert_eq!(l.screen, ScreenFrameLimits { max_frames: 140, proven_frames: 135, page_ms: 145 });
         assert_eq!(
             l.key_actions,
-            KeyActionSupport { disabled: true, hold_macro: false, hold_macro_broken: true, double_click: true }
+            KeyActionSupport { hold_macro: false, hold_macro_broken: true, ..KeyActionSupport::EVERY }
         );
         // One entry per connection, as before: what each mode offers.
         let modes: Vec<(Connection, usize)> = info.modes.iter().map(|m| (m.connection, m.features.len())).collect();
@@ -2099,6 +2136,32 @@ impl From<kb_protocol::sonix::Motion> for EffectMotion {
     }
 }
 
+/// What colours one of a keyboard's own effects takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum OwnColors {
+    /// Any, or many at once.
+    Any,
+    None,
+}
+
+/// An effect of a keyboard that has a list of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OwnEffect {
+    /// Its number in the app's records ([`EffectRequest::mode`]), which no
+    /// other family has.
+    pub mode: u8,
+    /// As its maker calls it, in English; `null`: nobody gave it a name.
+    pub name: Option<String>,
+    pub speed: bool,
+    /// It runs one way or the other.
+    pub direction: bool,
+    pub colors: OwnColors,
+}
+
 impl EffectInfo {
     /// The ids of the effects a keyboard has in `mode`, in the catalogue's
     /// order; the extra ones it may still have to try are among them.
@@ -2200,6 +2263,21 @@ impl EffectRequest {
             speed: self.speed,
             direction: self.direction,
         })
+    }
+}
+
+/// The colour as it is, with no calibration in between.
+impl From<kb_protocol::sonix::EffectSettings> for EffectRequest {
+    fn from(s: kb_protocol::sonix::EffectSettings) -> Self {
+        let [r, g, b] = s.color;
+        Self {
+            mode: s.mode,
+            color: format!("#{r:02x}{g:02x}{b:02x}"),
+            rainbow: s.rainbow,
+            brightness: s.brightness,
+            speed: s.speed,
+            direction: s.direction,
+        }
     }
 }
 

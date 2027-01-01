@@ -37,6 +37,12 @@ export function otherProfile(raw: string): { now: number; wanted: number } | nul
   return m ? { now: Number(m[1]), wanted: Number(m[2]) } : null;
 }
 
+/** The first number in the text, as `{n}`. */
+export function numberIn(raw: string): { n: number } | undefined {
+  const m = /\d+/.exec(raw);
+  return m ? { n: Number(m[0]) } : undefined;
+}
+
 /** "… may be playing on the keyboard (Ctrl, Shift)": the keys named. */
 export function stuckKeys(raw: string): string | null {
   const m = /may be playing on the keyboard \(([^)]+)\)/i.exec(raw);
@@ -52,6 +58,8 @@ const RULES: Rule[] = [
   [/^action path$/i, "act.err.path"],
   [/^action text$/i, "act.err.text"],
   [/^(action name$|no such action$|actions unavailable$|actions not saved)/i, "act.err.save"],
+  // Before the cause, which has a message of its own (kb_core::spark).
+  [/only a part of it was saved/i, "err.spark.partly"],
   // A survey answer (messages/mod.rs `answer`): stable codes, first, since
   // "survey offline: …" carries the network's own words ("timed out").
   [/^survey offline\b/i, "err.survey.offline"],
@@ -86,6 +94,13 @@ const RULES: Rule[] = [
   [/magnetic settings could not be compared after a save/i, "aa.ro.unproven.short"],
   [/own notes about this kind of keyboard can't be read/i, "aa.ro.notes.short"],
   [/from before the save were not stored/i, "err.spark.notKept"],
+  [/a macro plays in one way on this keyboard/i, "err.spark.oneWay"],
+  [/a macro that ends with a key held down/i, "err.spark.held"],
+  [/macro is too long: there is room for \d+ more steps/i, "err.spark.room", numberIn],
+  [/this keyboard has room for \d+ macros/i, "err.spark.slots", numberIn],
+  [/^no answer to \[/i, "err.spark.silent"],
+  [/keyboard does not know \[/i, "err.spark.unknown"],
+  [/doesn't tell where its keys are/i, "err.spark.noDrawing"],
   [/keyboard is on profile \d+, and this belongs to profile/i, "err.spark.profile", (raw) => otherProfile(raw) ?? undefined],
   [/keyboard is switched to the other system/i, "err.spark.system"],
   [/settings changed while they were being read/i, "err.spark.changed"],
@@ -102,7 +117,7 @@ const RULES: Rule[] = [
   // (aa.rs `ERR_KEYS_CHANGED`, `ERR_MACROS_CHANGED`), one that would replace
   // a macro made there, and a per-app profile whose macros would.
   [/keys changed in another program since keymotion read them/i, "err.aa.keysChanged"],
-  [/macros changed in another program since keymotion read them/i, "err.aa.macrosChanged"],
+  [/macros changed in another program since keymotion read them|macro slot \d+ holds another macro/i, "err.aa.macrosChanged"],
   [
     /macro \d+ on the keyboard was made in another program and is not replaced/i,
     "err.aa.macroElsewhere",
@@ -201,6 +216,11 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.spark.changed",
   "err.spark.others",
   "err.spark.notKept",
+  "err.spark.oneWay",
+  "err.spark.held",
+  "err.spark.partly",
+  "err.spark.room",
+  "err.spark.slots",
   "aa.ro.unproven.short",
   "aa.ro.notes.short",
   "err.aa.color",
