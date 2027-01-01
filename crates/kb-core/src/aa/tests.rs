@@ -2977,9 +2977,6 @@ fn a_keyboard_without_the_sixth_level_gets_the_fifth_from_then_on() {
     let full = EffectSettings { brightness: 5, speed: 5, ..red_breath() };
     for fault in [SixthLevel::Ignored, SixthLevel::Kept(0xFF), SixthLevel::Kept(5), SixthLevel::Kept(0)] {
         let sim = Sim::listed(id, usb);
-        // The same light two levels lower: one that ignores the sixth goes
-        // on with it.
-        sim.state().set_effect_by_another_tool(effect_of_1_4_2(&EffectSettings { brightness: 3, speed: 3, ..full }));
         sim.state().faults.sixth = Some(fault);
         let mut k = listed(&sim, id, usb);
         k.read_all().unwrap();

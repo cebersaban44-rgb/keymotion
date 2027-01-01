@@ -600,8 +600,9 @@ fn reads_as(e: &AaEffect) -> AaEffect {
 /// driver writes ([`Lights::top`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Sixth {
-    /// It came back with another level and everything else as written, and
-    /// took the fifth right after: none is sent again.
+    /// It came back with another level and everything else as written, or
+    /// nothing had changed at all, and the keyboard took the fifth right
+    /// after: none is sent again.
     pub refused: bool,
     /// The last effect with a sixth level written from here, as it went out.
     pub written: Option<AaEffect>,
@@ -1331,6 +1332,7 @@ impl<P: OutputPort> AaKeyboard<P> {
         }
         let mut e = self.as_written(*e);
         let resets = self.watch.resets;
+        let before = self.snapshot.as_ref().map(|s| s.effect.0.clone());
         let (mut raw, mut back) = match self.send_effect(&e, lights.top) {
             Err(err) if e.above_family() && self.reads_on(&err, resets) => {
                 tracing::info!("a sixth level ended in an error ({err}); the fifth goes");
@@ -1345,7 +1347,8 @@ impl<P: OutputPort> AaKeyboard<P> {
             tracing::info!(brightness = back.brightness, speed = back.speed, "no sixth level kept; the fifth goes");
             // A light key or the maker's program in between, or a reset
             // (nothing it was told was kept), says nothing about the level.
-            let level = only_sixth_differs(&e, &back);
+            // One that ignores the effect whole still holds the one before.
+            let level = only_sixth_differs(&e, &back) || before.as_ref() == Some(&raw);
             e = levels_in_range(e, effect::MAX_LEVEL);
             (raw, back) = self.send_effect(&e, effect::MAX_LEVEL)?;
             self.sixth.refused |= level && e.matches_readback(&back) && self.watch.resets == resets;
