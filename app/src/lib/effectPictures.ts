@@ -171,37 +171,61 @@ const FF13: Record<number, Spec> = {
 
 /** A pressed key in the middle row, for the effects that start from one. */
 const PRESSED = 3;
-/** A line on its way through a wave: seconds after the start of a cycle
- *  when it is in column `c` at the height of row `r`. It passes the middle
- *  twice. */
+/** A line on its way through a wave, from right to left: seconds after the
+ *  start of a cycle when it is in column `c` at the height of row `r`. It
+ *  passes the middle twice. */
 const SINE = 2.4;
 const sine = (c: number, r: number): Cell => {
-  const from = (c / COLS) * SINE;
+  const from = ((COLS - c) / COLS) * SINE;
   return r === 1 ? { on: true, d: from, also: from + SINE / 2 } : { on: true, d: from + (r ? SINE / 4 : (SINE * 3) / 4) };
 };
 const SINE_LINE: Spec = { kind: "twinkle", period: SINE, lo: 0.08, cell: sine };
+/** Two arms, opposite each other, turning round the middle. */
+const TWO_ARMS: Spec = { kind: "pulse", period: 2.4, lo: 0, cell: all((c, r) => (((Math.atan2((r - CY) * 1.3, c - CX) + Math.PI) / Math.PI) % 1) * 2.4) };
+/** Narrow bands, one behind the other, to the right. */
+const BANDS: Spec = { kind: "pulse", period: 1.8, lo: 0, cell: all((c) => c * 0.6) };
+/** Out of the pressed key along its row, both ways. */
+const LASER: Spec = { kind: "flash", period: 2.4, lo: 0, cell: (c, r) => (r === 1 ? { on: true, d: Math.abs(c - PRESSED) * 0.1 } : { on: false, d: 0, still: 0 }) };
+/** The pressed key's column, moving away to both sides. */
+const COLUMNS: Spec = { kind: "flash", period: 2.6, lo: 0, cell: all((c) => Math.abs(c - PRESSED) * 0.18) };
+/** A light that winds through the rows from the right. */
+const SNAKE: Spec = { kind: "flash", period: 2.4, lo: 0.04, cell: all((c, r) => (r * COLS + (r % 2 ? c : COLS - 1 - c)) * 0.1) };
 
-/** The effects of Shinetek's keyboards: what owners wrote they saw, or what
- *  an effect of the same name does on another keyboard of the same maker
+/** Everything lights up from the middle, `at` seconds into the cycle. */
+const burst = (c: number, r: number, at: number) => at + dist(c, r, CX, CY) * 0.12;
+/** The top and the bottom row at their own time, then the burst; the middle
+ *  row has the burst alone. */
+const thenBurst = (top: (c: number) => number, bottom: (c: number) => number, at: number) => (c: number, r: number): Cell =>
+  r === 1 ? { on: true, d: burst(c, r, at) } : { on: true, d: (r ? bottom : top)(c), also: burst(c, r, at) };
+/** Round the edge from the top right, then inwards: the how manieth key. */
+const spiral = (c: number, r: number) => {
+  if (r === 0) return COLS - 1 - c;
+  if (r === 2) return COLS + 1 + c;
+  return c === 0 ? COLS : c === COLS - 1 ? 2 * COLS + 1 : 3 * COLS - c;
+};
+
+/** The effects of Shinetek's keyboards. Those of the older AK820 move as in
+ *  the preview of their maker's own program; the boards with colours as
+ *  owners wrote, or as an effect of the same name does there or elsewhere
  *  (keymotion-notes surum-1-4-3/37). One of which only the name is known has
  *  no picture, and the Lighting page shows its name: to give it one,
  *  describe it here. */
 const SHINETEK: Record<number, Spec> = {
   // The boards with colours: 200 and the maker's number.
-  201: FF13[11]!,
+  201: BANDS,
   202: { ...FF13[4]!, many: true },
   203: FF13[10]!,
-  // Out of the pressed key along its row, both ways.
-  204: { kind: "flash", period: 2.4, lo: 0, cell: (c, r) => (r === 1 ? { on: true, d: Math.abs(c - PRESSED) * 0.1 } : { on: false, d: 0, still: 0 }) },
+  204: LASER,
   205: FF13[8]!,
   206: FF13[9]!,
   207: FF13[1]!,
   208: FF13[7]!,
   // Two lights, one from each side, pass through each other.
   209: { kind: "flash", period: 2.4, lo: 0.06, cell: (c) => ({ on: true, d: c * 0.2, also: (COLS - 1 - c) * 0.2 }) },
-  211: FF13[5]!,
-  // The pressed key's column, moving away to both sides.
-  212: { kind: "flash", period: 2.6, lo: 0, cell: all((c) => Math.abs(c - PRESSED) * 0.18) },
+  // One key at a time, without anybody pressing it.
+  211: FF13[2]!,
+  212: COLUMNS,
+  213: SNAKE,
   // The upper half of the keys sweeps to the right, the lower to the left.
   215: {
     kind: "flash",
@@ -214,19 +238,32 @@ const SHINETEK: Record<number, Spec> = {
   },
   // Short lines along the rows, each at its own time.
   216: { kind: "twinkle", period: 1.8, lo: 0.06, cell: all((c, r) => c * 0.12 + [0, 1.1, 0.5][r]!) },
-  217: FF13[12]!,
+  217: TWO_ARMS,
   218: SINE_LINE,
   // One row after the other, always from the left.
   219: { kind: "flash", period: 2.8, lo: 0.06, cell: all((c, r) => (r * COLS + c) * 0.1) },
   // The older AK820, with lights of one colour: 220 and the maker's number.
   221: FF13[1]!,
   223: FF13[7]!,
-  224: FF13[12]!,
+  224: TWO_ARMS,
   225: FF13[11]!,
-  227: FF13[11]!,
-  232: FF13[15]!,
+  // From the middle to both sides, slowly and then in narrow bands.
+  226: { kind: "pulse", period: 2.4, lo: 0, cell: all((c) => Math.abs(c - CX) * 0.32) },
+  227: BANDS,
+  228: { kind: "pulse", period: 1.8, lo: 0, cell: all((c) => Math.abs(c - CX) * 0.47) },
+  229: COLUMNS,
+  230: LASER,
+  231: FF13[2]!,
+  // Lit, and a dark band runs out from the pressed key.
+  232: { kind: "dip", period: 2.6, cell: all((c) => Math.abs(c - PRESSED) * 0.18) },
+  233: { kind: "flash", period: 3.4, lo: 0, cell: thenBurst((c) => c * 0.12, (c) => 0.96 + (COLS - 1 - c) * 0.12, 2.1) },
+  234: { kind: "flash", period: 4, lo: 0, cell: (c, r) => ({ on: true, d: spiral(c, r) * 0.1, also: burst(c, r, 2.7) }) },
+  235: { kind: "flash", period: 3.2, lo: 0, cell: thenBurst((c) => c * 0.14, (c) => (COLS - 1 - c) * 0.14, 1.8) },
+  236: SNAKE,
   237: FF13[4]!,
-  238: FF13[16]!,
+  // Row by row, one to the right and the next to the left.
+  238: { kind: "flash", period: 2.2, lo: 0.06, cell: all((c, r) => (r % 2 ? COLS - 1 - c : c) * 0.16) },
+  239: FF13[18]!,
   240: SINE_LINE,
 };
 
