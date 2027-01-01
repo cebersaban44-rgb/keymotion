@@ -9,6 +9,7 @@ use crate::trial::StepAnswer;
 use kb_core::shinetek::sim::Sim;
 use kb_core::shinetek::Light;
 use kb_protocol::shinetek::cmd;
+use std::sync::atomic::Ordering;
 
 fn actor_with(board: SimBoard, dir: &TempDir) -> Actor {
     crate::trial::NO_PROOFS.set(true);
@@ -638,12 +639,14 @@ fn a_real_keyboard_is_sent_nothing_yet() {
         let (mut first, sim) = guided(name, &dir);
         step(&mut first, GuideAction::LightSteady);
         let Ports::Sim(board) = &first.ports else { unreachable!("simulated") };
+        assert!(board.opened.load(Ordering::SeqCst) > 0, "{name}: counted");
         let mut board = board.again();
         board.real = true;
         std::mem::forget(first.command.take());
         drop(first);
         let light = sim.state().light;
         let sent = sim.state().packets.len();
+        let opened = board.opened.clone();
         let mut a = actor_with(board, &dir);
         plug(&mut a, false);
         plug(&mut a, true);
@@ -688,12 +691,41 @@ fn a_real_keyboard_is_sent_nothing_yet() {
             a.send_mirror();
             look(&mut a);
         }
-        assert_eq!(save(&mut a, 201).unwrap_err(), WriteBlock::NoWriter.to_string(), "{name}");
+        // The pages, and a profile, which writes the same ways.
+        let no = WriteBlock::NoWriter.to_string();
+        assert_eq!(save(&mut a, 201).unwrap_err(), no, "{name}");
+        for by in [FeatureId::LightingPerKey, FeatureId::Profiles] {
+            let colors = vec![(15, [0, 200, 0])];
+            let r = call(&mut a, |reply| Request::ApplyPerKey { colors, brightness: 5, by, reply });
+            assert_eq!(r.unwrap_err(), no, "{name}: colours, {by:?}");
+            let r = call(&mut a, |reply| Request::ApplyEffect(effect(201), by, reply));
+            assert_eq!(r.unwrap_err(), no, "{name}: effect, {by:?}");
+            let entries = vec![(15, KeyAction::key(0x48))];
+            let r = call(&mut a, |reply| Request::ApplyKeymap {
+                layer: Layer::Base,
+                entries,
+                base: None,
+                check_keys: true,
+                by,
+                reply,
+            });
+            assert_eq!(r.unwrap_err(), no, "{name}: keys, {by:?}");
+            let r = call(&mut a, |reply| Request::ApplyMacros {
+                slots: Vec::new(),
+                base: None,
+                check_keys: true,
+                by,
+                reply,
+            });
+            assert_eq!(r.unwrap_err(), no, "{name}: macros, {by:?}");
+        }
         let key = a.trial_key().unwrap();
         call(&mut a, |reply| Request::GuideStop { key, reply }).unwrap();
         call(&mut a, Request::PutBack).unwrap();
         assert_eq!(sim.state().packets.len(), sent, "{name}");
         assert_eq!(sim.state().light, light, "{name}");
+        // Whatever the way: its command channel was never opened.
+        assert_eq!(opened.load(Ordering::SeqCst), 0, "{name}");
     }
 }
 
@@ -772,7 +804,7 @@ fn a_stream_that_is_over_asks_again_before_the_next() {
 /// Keys can be painted where no effect was tried: the light goes back on that
 /// step too, as often as its owner asks, and not before anything changed.
 #[test]
-fn the_light_goes_back_on_the_painting_step() {
+fn the_light_goes_back_on_the_painting_and_the_live_step() {
     let dir = TempDir::new("guided-paint-back");
     let (mut a, sim) = guided("shinetek-ak820max", &dir);
     show_step(&mut a, Some(UnlockStep::PerKey));
@@ -789,6 +821,18 @@ fn the_light_goes_back_on_the_painting_step() {
         assert!(!sim.state().painted);
         assert_eq!(sim.state().light, Light::FACTORY);
     }
+    // After the live keys it went back by itself: once more, until the guide
+    // is over.
+    step(&mut a, GuideAction::LiveShow);
+    for _ in 0..2 {
+        let sent = sim.state().sent(cmd::EFFECT);
+        assert_eq!(ask(&mut a, GuideAction::LightBack), GuideState::Done);
+        assert!(sim.state().sent(cmd::EFFECT) > sent);
+    }
+    stop(&mut a);
+    step(&mut a, GuideAction::Ask);
+    show_step(&mut a, Some(UnlockStep::Live));
+    assert_eq!(ask(&mut a, GuideAction::LightBack), GuideState::NotNow);
     // On the key step there is no light to put back.
     show_step(&mut a, Some(UnlockStep::Keymap));
     assert_eq!(ask(&mut a, GuideAction::LightBack), GuideState::NotNow);

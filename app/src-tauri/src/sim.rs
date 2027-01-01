@@ -750,6 +750,8 @@ impl SimBoard {
             Some(Kind::Shinetek(sim))
                 if sim.interfaces().iter().any(|(i, _)| i.path == path && command_board(i).is_ok()) =>
             {
+                #[cfg(test)]
+                self.opened.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 Ok(sim)
             }
             _ => Err("keyboard disconnected".into()),

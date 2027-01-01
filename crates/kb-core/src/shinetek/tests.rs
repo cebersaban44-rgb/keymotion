@@ -403,6 +403,84 @@ fn a_light_chosen_on_the_keyboard_ends_the_live_mode() {
     assert!(s.packets[sent..].iter().all(|p| p[5] == cmd::STATUS), "and nothing was written");
 }
 
+/// The keyboard marks a light the computer sent as chosen on it, in every
+/// answer or in a report that comes late: that is no news, and ends nothing.
+#[test]
+fn a_light_said_back_is_not_taken_for_a_choice() {
+    let marks = [
+        Faults { marks_answers: true, ..Faults::default() },
+        Faults { echo_after: Some(0), ..Faults::default() },
+        Faults { echo_after: Some(3), ..Faults::default() },
+    ];
+    for faults in marks {
+        let (sim, notes) = (Sim::ak820_max().with_faults(faults), Notes::new());
+        let mut kb = notes.open(&sim);
+        kb.set_light(blue()).unwrap();
+        kb.set_light_unless_chosen(Light::FACTORY).unwrap();
+        kb.set_light_unless_chosen(blue()).unwrap();
+        kb.open_live(Light::FACTORY).unwrap();
+        for _ in 0..100 {
+            kb.frame(&[(15, [200, 0, 0])]).unwrap();
+        }
+        kb.close_live().unwrap();
+        assert_eq!(live_and_light(&sim), (false, Light::FACTORY));
+        kb.paint_unless_chosen(&[(15, [200, 0, 0])]).unwrap();
+        sim.wait(Duration::from_secs(2));
+        kb.status().unwrap();
+        assert!(kb.take_heard().is_empty());
+        assert_eq!(kb.last_set(), Some(Shown::Painted));
+    }
+    // Much later the same light is a choice again.
+    let sim = Sim::ak820_max();
+    let mut kb = connect(&sim);
+    kb.set_light(blue()).unwrap();
+    kb.set_light(Light::FACTORY).unwrap();
+    sim.wait(ECHO + Duration::from_secs(1));
+    kb.hear().unwrap();
+    sim.state().press_light_keys(blue());
+    kb.hear().unwrap();
+    assert_eq!((kb.take_heard(), kb.last_set()), (vec![blue()], None));
+}
+
+/// Nothing goes over a light the caller hasn't heard of, and what its owner
+/// saves in the app does.
+#[test]
+fn a_light_chosen_right_before_a_write_stops_it() {
+    let (sim, notes) = (Sim::ak820_max(), Notes::new());
+    let theirs = Light { effect: 9, ..Light::FACTORY };
+    let mut kb = notes.open(&sim);
+    sim.state().press_light_keys(theirs);
+    let chosen = |r: Result<()>| assert!(matches!(r, Err(StError::Chosen)), "{r:?}");
+    chosen(kb.set_light_unless_chosen(blue()));
+    chosen(kb.paint_unless_chosen(&[(15, [1, 2, 3])]));
+    chosen(kb.open_live(blue()));
+    assert_eq!((live_and_light(&sim), notes.left()), ((false, theirs), None));
+    assert_eq!(kb.take_heard(), [theirs]);
+    kb.open_live(theirs).unwrap();
+    // Chosen right before the live mode would be closed: it is closed.
+    sim.state().press_light_keys(blue());
+    assert!(matches!(kb.close_live(), Err(StError::LiveEnded)));
+    assert_eq!((live_and_light(&sim), notes.left()), ((false, blue()), None));
+    kb.set_light(theirs).unwrap();
+    assert_eq!(sim.state().light, theirs);
+}
+
+/// Something nobody can name, in the middle of live light: the mode is left
+/// the sure way, with the light from before.
+#[test]
+fn an_unknown_light_closes_the_live_mode_with_the_old_one() {
+    for said in [[9, 0, 0, 0, 0], [0x17, 4, 3, 0, 7]] {
+        let (sim, notes) = (Sim::ak820_max(), Notes::new());
+        let mut kb = notes.open(&sim);
+        kb.open_live(blue()).unwrap();
+        kb.frame(&[]).unwrap();
+        sim.state().report_light(said);
+        assert!(matches!(kb.frame(&[]), Err(StError::Unclear)));
+        assert_eq!((live_and_light(&sim), notes.left()), ((false, blue()), None));
+        assert!(kb.take_heard().is_empty());
+    }
+}
+
 #[test]
 fn nothing_is_left_open_that_cannot_be_noted_down() {
     for sim in both() {

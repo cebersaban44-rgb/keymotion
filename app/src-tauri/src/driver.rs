@@ -139,6 +139,8 @@ impl Error {
                 | StError::Invalid(_)
                 | StError::Channel(_)
                 | StError::LiveEnded
+                | StError::Chosen
+                | StError::Unclear
                 | StError::NoJournal(_) => None,
             },
             Self::Ff13(_) | Self::Aa(_) | Self::AaScreen(_) | Self::Waits(_) | Self::NotNow | Self::Refused(_) => None,
@@ -164,7 +166,7 @@ impl Error {
             Self::Ff13(e) => matches!(e, kb_core::sonix::DriverError::Refused { op: 0x20, .. }),
             Self::Aa(e) => matches!(e, AaError::UploadInterrupted { .. }),
             // Somebody picked a light on the keyboard: theirs stays.
-            Self::St(e) => matches!(e, StError::LiveEnded),
+            Self::St(e) => matches!(e, StError::LiveEnded | StError::Chosen | StError::Unclear),
             Self::Waits(_) | Self::NotNow => true,
             Self::AaScreen(_) | Self::Refused(_) => false,
         }

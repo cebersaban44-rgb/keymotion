@@ -1219,8 +1219,9 @@ pub struct KeyboardInfo {
     /// What the guide or a live light changed on the keyboard, by its steps,
     /// and can't go back yet: Keymotion paused it, a second keyboard is on the
     /// cable, another program talks to this one. It goes back later by
-    /// itself; what is chosen on the keyboard until then is replaced, unless
-    /// the keyboard tells (only the AK820 MAX does, its light).
+    /// itself; what is chosen on the keyboard until then is replaced. Only
+    /// the AK820 MAX tells of a light chosen on it: that one stays, if
+    /// Keymotion is running and the cable is in at that moment.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub put_back_waits: Option<Vec<kb_features::UnlockStep>>,
