@@ -66,9 +66,36 @@ pub struct MacroHead {
 }
 
 impl MacroHead {
+    /// What AJAZZ's program writes to take a macro out of its slot.
+    pub const EMPTY: Self = Self { valid: 1, steps: 0, repeat: 1, play: 0 };
+    /// How memory reads that was never written to.
+    pub const ERASED: Self = Self { valid: 0xFF, steps: u16::MAX, repeat: u16::MAX, play: 0xFF };
+
+    /// There is no macro: none of its steps, or never anything.
+    pub fn is_empty(self) -> bool {
+        (self.valid <= 1 && self.steps == 0) || self == Self::ERASED
+    }
+
     pub fn parse(reply: &[u8]) -> Result<Self, CodecError> {
         let d = data(reply, 3, 6)?;
         Ok(Self { valid: d[0], steps: u16_at(d, 1), repeat: u16_at(d, 3), play: d[5] })
+    }
+
+    /// The head of a macro somebody made. Of the modes that play it so many
+    /// times only 0 is written ([`Play`]).
+    pub fn chosen(steps: u16, play: Play, times: u16) -> Result<Self, CodecError> {
+        range("macro steps", steps.into(), 1, u32::from(MACRO_PARTS) * STEPS_PER_PART as u32)?;
+        match play {
+            Play::Times(0) => range("macro repeat", times.into(), 1, MAX_REPEAT.into())?,
+            Play::Times(_) => return Err(CodecError::Unsupported("a macro play mode nobody knows apart")),
+            Play::WhileHeldStop | Play::WhileHeldFinish => {}
+        }
+        Ok(Self { valid: 1, steps, repeat: play.repeat(times), play: play.byte() })
+    }
+
+    /// Whether [`Self::chosen`] makes it.
+    pub fn can_be_chosen(self) -> bool {
+        Play::from_byte(self.play).is_some_and(|play| Self::chosen(self.steps, play, self.repeat) == Ok(self))
     }
 
     /// Parts to ask for its steps; an error for a length no macro can have
@@ -134,6 +161,11 @@ impl MacroStep {
     }
 }
 
+/// One part as the wire has it: these steps, and zeros behind them.
+pub fn whole_part(steps: &[MacroStep]) -> [MacroStep; STEPS_PER_PART] {
+    std::array::from_fn(|i| steps.get(i).copied().unwrap_or_default())
+}
+
 /// The 15 steps in the reply to `07 03 slot part`; the last part's steps
 /// past the macro's length are not its own.
 pub fn steps(reply: &[u8]) -> Result<[MacroStep; STEPS_PER_PART], CodecError> {
@@ -195,5 +227,34 @@ mod tests {
         bytes.extend((0..15u8).flat_map(|i| [4 + i, 0, i, 0x80]));
         let s = steps(&frame::wire(&bytes)[1..]).unwrap();
         assert_eq!(s[14], MacroStep { down: true, delay_ms: 14, code: 18 });
+    }
+
+    #[test]
+    fn a_head_is_chosen_or_was_there() {
+        let head = |valid, steps, repeat, play| MacroHead { valid, steps, repeat, play };
+        assert_eq!(MacroHead::chosen(17, Play::Times(0), 3), Ok(head(1, 17, 3, 0)));
+        assert_eq!(MacroHead::chosen(1, Play::WhileHeldStop, 3), Ok(head(1, 1, 0xFFFF, 4)));
+        for (steps, play, times) in [
+            (0, Play::Times(0), 1),
+            (961, Play::Times(0), 1),
+            (1, Play::Times(0), 0),
+            (1, Play::Times(0), 10_000),
+            (1, Play::Times(2), 1),
+        ] {
+            assert!(MacroHead::chosen(steps, play, times).is_err(), "{steps} {play:?} {times}");
+        }
+        for (empty, other) in [
+            (head(0, 0, 0, 0), head(0, 1, 0, 0)),
+            (MacroHead::EMPTY, head(7, 0, 1, 0)),
+            (MacroHead::ERASED, head(0xFF, 0xFFFF, 1, 0)),
+        ] {
+            assert!(empty.is_empty() && !other.is_empty(), "{empty:?} {other:?}");
+        }
+        for good in [head(1, 960, 9999, 0), head(1, 1, 0xFFFF, 5)] {
+            assert!(good.can_be_chosen(), "{good:?}");
+        }
+        for other in [head(0, 0, 0, 0), head(0, 1, 1, 0), head(1, 1, 1, 1), head(1, 1, 5, 4), head(1, 1, 1, 9)] {
+            assert!(!other.can_be_chosen(), "{other:?}");
+        }
     }
 }
