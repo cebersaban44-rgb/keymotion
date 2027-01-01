@@ -22,8 +22,10 @@
 //!   times. A write never is: it goes out once, and what the keyboard holds
 //!   afterwards is read back ([`lights`]).
 //! * Before anything is written, everything is read ([`Spark::read_all`]).
+//!   Then the lights ([`lights`]) and keys of the base layer ([`keys`]).
 
 mod channel;
+pub mod keys;
 pub mod lights;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
@@ -35,6 +37,7 @@ pub use channel::{could_be, is_command_shape, COMMAND_USAGE, COMMAND_USAGE_PAGE,
 pub use kb_protocol::spark::guard::{Known, Stop};
 pub use kb_protocol::spark::info::{DeviceInfo, Features, Kind, Version};
 pub use kb_protocol::spark::Read;
+pub use keys::Kept;
 pub use lights::Light;
 pub use snapshot::{check, check_drawing, magnetic_changes, KeyRecord, Reason, SparkSnapshot};
 
@@ -91,6 +94,11 @@ pub enum SparkError {
     OtherProfile { now: u8, wanted: u8 },
     #[error("the backup is another keyboard's")]
     OtherKeyboard,
+    /// The keys to be written are the other system's set.
+    #[error("the keyboard is switched to the other system (Windows or Mac)")]
+    OtherSystem,
+    #[error("the key in cell {cell} is left alone: {why}")]
+    KeptKey { cell: u8, why: Kept },
     /// Keys behave differently after a write of something else. Nothing is
     /// ever written to this keyboard again.
     #[error("the magnetic settings of {} keys changed after a write; nothing more is written", .0.len())]

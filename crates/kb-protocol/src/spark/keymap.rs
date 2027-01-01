@@ -107,6 +107,14 @@ impl Code {
     pub fn placeable(self) -> bool {
         !matches!(self.binding(), Binding::Raw(_))
     }
+
+    /// One of the keyboard's own functions (`F1xx`–`F4xx`, and every other
+    /// `Fxxx` but a macro): Fn, the factory reset, the calibration, profiles,
+    /// the lights' keys, connections, "forget pairings". A key that has one
+    /// keeps it, and no write carries one, not even back to where it was.
+    pub fn is_own(self) -> bool {
+        self.0 >= 0xF000 && !matches!(self.binding(), Binding::Macro(_))
+    }
 }
 
 /// A code, as the app sees it.
@@ -210,5 +218,17 @@ mod tests {
         let row = parse_row(&frame::wire(&bytes)[1..]).unwrap();
         assert_eq!((row[0], row[20]), (Code(0x0004), Code(0x1404)));
         assert!(parse_row(&bytes[..46]).is_err());
+    }
+
+    #[test]
+    fn the_keyboards_own_functions_are_told_from_the_rest() {
+        for own in [0xF000, 0xF100, 0xF103, 0xF200, 0xF203, 0xF205, 0xF300, 0xF406, 0xF510, 0xF600, 0xFFFF] {
+            assert!(Code(own).is_own() && !Code(own).placeable(), "{own:04X}");
+        }
+        for other in [0x0000, 0x0001, 0x0004, 0x1106, 0x20E2, 0x4100, 0x5001, 0xD0FF, 0xEFFF, 0xF500, 0xF50F] {
+            assert!(!Code(other).is_own(), "{other:04X}");
+        }
+        // Nothing the app can place is one.
+        assert!((0..=0xFFFF).map(Code).all(|c| !(c.placeable() && c.is_own())));
     }
 }

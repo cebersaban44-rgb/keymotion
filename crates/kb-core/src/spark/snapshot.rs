@@ -283,7 +283,7 @@ pub fn magnetic_changes(before: &[KeyRecord], after: &[KeyRecord]) -> Vec<u8> {
 impl Spark {
     /// Ask `read`, or `None` when its protocol or the keyboard itself
     /// doesn't know it.
-    fn ask_known(&mut self, read: Read) -> Result<Option<Vec<u8>>> {
+    pub(super) fn ask_known(&mut self, read: Read) -> Result<Option<Vec<u8>>> {
         if self.answers(read) {
             self.ask_optional(read)
         } else {

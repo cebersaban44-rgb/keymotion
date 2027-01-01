@@ -14,12 +14,14 @@
 //! one about a light area, a profile or a macro only if the keyboard said
 //! that it has that one.
 //!
-//! Writes have a door of their own, [`guard_write`]: two commands of
-//! [`Write`] pass it, whole packets again, and only for an area and an effect
-//! this very keyboard said it has.
+//! Writes have a door of their own, [`guard_write`]: three commands of
+//! [`Write`] pass it, whole packets again. The lights' two only for an area
+//! and an effect this very keyboard said it has; a key's only on the base
+//! layer, and never with one of the keyboard's own functions.
 
 use super::global::{self, Area, MacroSpace};
 use super::info::{DeviceInfo, Kind, Version};
+use super::keymap::Code;
 use super::light::Effect;
 use super::request::AREAS;
 use super::{frame, CodecError, Read, Write};
@@ -189,7 +191,15 @@ pub fn listed(wire: &[u8]) -> Result<Read, Blocked> {
     Read::parse(&wire[1..]).ok_or(Blocked::NotListed { group, command })
 }
 
-/// [`listed`] for a packet that changes something: which of the two writes
+/// What this keyboard itself reported before the app changed it. It goes
+/// back whatever its value is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    Effect(Effect),
+    Code(Code),
+}
+
+/// [`listed`] for a packet that changes something: which of the three writes
 /// it is that may be sent.
 pub fn listed_write(wire: &[u8]) -> Result<Write, Blocked> {
     let (group, command) = packet(wire)?;
@@ -205,12 +215,12 @@ pub fn guard(known: Known, wire: &[u8]) -> Result<Read, Blocked> {
 
 /// Check one packet that changes something, exactly as it will be written,
 /// and say what it is: the effect (`05 02 area 00`) or its colours (`05 02
-/// area 01`), in an area the keyboard has.
+/// area 01`), in an area the keyboard has, or one key of the base layer (`03
+/// 04 00`).
 ///
-/// The effect must be one it has, with values that can be chosen; or it is
-/// `told`, byte for byte: what this keyboard itself reported before the app
-/// changed it goes back whatever its values are.
-pub fn guard_write(known: Known, wire: &[u8], told: Option<Effect>) -> Result<Write, Blocked> {
+/// The effect must be one it has, with values that can be chosen; the code
+/// one the app can place. Or it is `told`, byte for byte ([`Told`]).
+pub fn guard_write(known: Known, wire: &[u8], told: Option<Told>) -> Result<Write, Blocked> {
     let write = listed_write(wire)?;
     if known.protocol().is_none() {
         return Err(Blocked::TooEarly);
@@ -222,7 +232,7 @@ pub fn guard_write(known: Known, wire: &[u8], told: Option<Effect>) -> Result<Wr
             if base.effect >= the(*area)?.effects {
                 return Err(Blocked::NotNamed("effect"));
             }
-            if told != Some(*effect) {
+            if told != Some(Told::Effect(*effect)) {
                 Effect::chosen(base).map_err(|_| Blocked::NotListed { group: wire[1], command: wire[2] })?;
                 // Only the keys have two lamps, and only then is "on" more
                 // than 1.
@@ -234,6 +244,7 @@ pub fn guard_write(known: Known, wire: &[u8], told: Option<Effect>) -> Result<Wr
         Write::Palette { area, .. } => {
             the(*area)?;
         }
+        Write::Key { code, .. } if code.placeable() || told == Some(Told::Code(*code)) => {}
         _ => return Err(Blocked::NotListed { group: wire[1], command: wire[2] }),
     }
     Ok(write)
@@ -490,7 +501,7 @@ mod tests {
     }
 
     #[test]
-    fn of_all_256_by_256_commands_only_the_lights_are_written() {
+    fn of_all_256_by_256_commands_only_the_lights_and_a_key_are_written() {
         let mut passed = HashSet::new();
         for group in 0..=255u8 {
             for command in 0..=255u8 {
@@ -500,15 +511,18 @@ mod tests {
                         (w[3], w[4]) = (third, fourth);
                         if listed_write(&w).is_ok() {
                             passed.insert((group, command, third, fourth));
-                            assert_eq!(guard_write(KEYS_AND_STRIP, &w, None).is_ok(), third < 2);
+                            let has = group == 3 || third < 2;
+                            assert_eq!(guard_write(KEYS_AND_STRIP, &w, None).is_ok(), has);
                         }
                     }
                 }
             }
         }
         // Zeros behind it are an effect too: number 0, dark and off.
-        let lights: HashSet<_> = (0..AREAS).flat_map(|a| [(5, 2, a, 0), (5, 2, a, 1)]).collect();
-        assert_eq!(passed, lights);
+        // And zeros behind `03 04`: the first key of a row does nothing.
+        let mut written: HashSet<_> = (0..AREAS).flat_map(|a| [(5, 2, a, 0), (5, 2, a, 1)]).collect();
+        written.extend([(3, 4, 0, 0), (3, 4, 0, 1), (3, 4, 0, 2)]);
+        assert_eq!(passed, written);
         // And no question is a write, nor a write a question.
         for r in Read::all() {
             assert!(listed_write(&r.wire()).is_err(), "{r:?}");
@@ -571,15 +585,39 @@ mod tests {
         let w = effect(0, told);
         let told = Effect::as_read(&w[1..]).unwrap();
         assert!(guard_write(KEYS_AND_STRIP, &w, None).is_err());
-        assert!(guard_write(KEYS_AND_STRIP, &w, Some(told)).is_ok());
+        let told = Some(Told::Effect(told));
+        assert!(guard_write(KEYS_AND_STRIP, &w, told).is_ok());
         for at in 5..=10 {
             let mut other = w;
             other[at] ^= 1;
-            assert!(guard_write(KEYS_AND_STRIP, &other, Some(told)).is_err(), "byte {at}");
+            assert!(guard_write(KEYS_AND_STRIP, &other, told).is_err(), "byte {at}");
         }
         // An effect it says it doesn't have, never.
-        let none = effect(1, told.base());
-        assert_eq!(guard_write(KEYS_AND_STRIP, &none, Some(told)), Err(Blocked::NotNamed("effect")));
+        let mut none = w;
+        none[3] = 1;
+        assert_eq!(guard_write(KEYS_AND_STRIP, &none, told), Err(Blocked::NotNamed("effect")));
+    }
+
+    #[test]
+    fn a_key_gets_what_the_app_can_place_or_what_it_had() {
+        let known = of([1, 3, 0, 0]);
+        let key = |layer: u8, col: u8, code: u16| wire(&[3, 4, layer, 1, col, code as u8, (code >> 8) as u8]);
+        let mut passed = 0;
+        for code in 0..=0xFFFF {
+            let w = key(0, 1, code);
+            assert_eq!(guard_write(known, &w, None).is_ok(), Code(code).placeable(), "{code:04X}");
+            // Back to what it had: anything but the keyboard's own functions.
+            let back = guard_write(known, &w, Some(Told::Code(Code(code)))).is_ok();
+            assert_eq!(back, !Code(code).is_own(), "{code:04X}");
+            passed += u32::from(back);
+        }
+        assert_eq!(passed, 0xF000 + 16);
+        // What it had is not what another key had.
+        assert!(guard_write(known, &key(0, 1, 0x5001), Some(Told::Code(Code(0x5002)))).is_err());
+        for (layer, col) in [(1, 1), (2, 1), (3, 1), (0, 21), (0, 255)] {
+            assert!(guard_write(known, &key(layer, col, 4), None).is_err(), "layer {layer}, column {col}");
+        }
+        assert_eq!(guard_write(Known::NOTHING, &key(0, 1, 4), None), Err(Blocked::TooEarly));
     }
 
     #[test]
@@ -599,10 +637,10 @@ mod tests {
             let packet = w.wire().unwrap();
             assert!(matches!(guard(NEW, &packet), Err(Blocked::NotListed { .. })), "{w:?}");
             assert!(listed(&packet).is_err(), "nor past the channel");
-            // Of the writes, the lights' alone have a door.
-            let lights = matches!(w, Write::Effect { .. } | Write::Palette { .. });
-            assert_eq!(guard_write(KEYS_AND_STRIP, &packet, None).is_ok(), lights, "{w:?}");
-            assert_eq!(listed_write(&packet).is_ok(), lights, "{w:?}");
+            // Of the writes, the lights' and a key's alone have a door.
+            let open = matches!(w, Write::Effect { .. } | Write::Palette { .. } | Write::Key { .. });
+            assert_eq!(guard_write(KEYS_AND_STRIP, &packet, None).is_ok(), open, "{w:?}");
+            assert_eq!(listed_write(&packet).is_ok(), open, "{w:?}");
         }
     }
 }

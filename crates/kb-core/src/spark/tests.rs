@@ -626,3 +626,127 @@ fn a_switched_profile_is_no_changed_magnetic_setting() {
     });
     assert!(r.is_ok());
 }
+
+// Cells of the drawing: `Tab Q W` in row 2, `Caps A` in row 3.
+const Q: u8 = 43;
+const W: u8 = 44;
+const A: u8 = 64;
+
+fn keys(list: &[(u8, u16)]) -> std::collections::BTreeMap<u8, Code> {
+    list.iter().map(|&(cell, code)| (cell, Code(code))).collect()
+}
+
+fn held(sim: &Sim, cell: u8) -> u16 {
+    sim.state().profile().keys[0][usize::from(cell)]
+}
+
+fn key_writes(sim: &Sim) -> Vec<Vec<u8>> {
+    sim.state().requests.iter().filter(|r| r[..2] == [3, 4]).map(|r| r[..7].to_vec()).collect()
+}
+
+#[test]
+fn a_key_is_changed_alone_and_put_back() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, _) = read(&sim);
+    assert_eq!([held(&sim, Q), held(&sim, W), held(&sim, A)], [0x14, 0x1A, 0x04]);
+    // A is what it is already; W and Q differ.
+    let wanted = keys(&[(Q, 0x48), (W, 0x1106), (A, 0x04)]);
+    assert_eq!(kb.set_keys(System::Windows, &wanted).unwrap(), 2);
+    assert_eq!(key_writes(&sim), [[3, 4, 0, 2, 1, 0x48, 0], [3, 4, 0, 2, 2, 0x06, 0x11]]);
+    let now = kb.read_all().unwrap();
+    for cell in s.keys_there() {
+        let changed = [Q, W].contains(&cell);
+        assert_eq!(now.code(0, cell) != s.code(0, cell), changed, "cell {cell}");
+    }
+    assert_eq!((&now.keys[1..], &now.own, &now.areas), (&s.keys[1..], &s.own, &s.areas), "and nothing else");
+
+    assert_eq!(kb.restore_keys(&s).unwrap(), (2, vec![]));
+    assert_eq!(kb.read_all().unwrap(), s);
+    assert_eq!(kb.restore_keys(&s).unwrap(), (0, vec![]));
+}
+
+#[test]
+fn a_key_with_a_function_of_its_own_is_left_alone() {
+    let sim = Sim::ak980_max();
+    sim.state().profile_mut().advanced[usize::from(W)][0] = 6;
+    let (mut kb, s, _) = read(&sim);
+    let fn_key = snapshot::find_key(&s, Code(0xF101)).unwrap();
+    let knob = snapshot::find_key(&s, Code(0x20E2)).unwrap();
+    for (cell, code, why) in [
+        (fn_key, 0x04, Kept::Own),
+        (Q, 0xF200, Kept::Own),
+        (Q, 0xF101, Kept::Own),
+        (W, 0x04, Kept::Advanced),
+        (knob, 0x04, Kept::NoKey),
+        (20, 0x04, Kept::NoKey),
+        (126, 0x04, Kept::NoKey),
+        (255, 0x04, Kept::NoKey),
+    ] {
+        // The other key could be changed: all or none.
+        let refused = kb.set_keys(System::Windows, &keys(&[(A, 0x05), (cell, code)]));
+        assert!(matches!(refused, Err(SparkError::KeptKey { cell: c, why: w }) if (c, w) == (cell, why)), "{cell}");
+    }
+    // A code the app doesn't build goes only back to where it was.
+    assert!(matches!(kb.set_keys(System::Windows, &keys(&[(Q, 0x5001)])), Err(SparkError::Blocked(_))));
+    assert!(key_writes(&sim).is_empty());
+}
+
+#[test]
+fn a_backups_keys_go_back_except_those_to_be_left_alone() {
+    let sim = Sim::ak980_max();
+    sim.state().profile_mut().keys[0][usize::from(Q)] = 0x5001;
+    let (mut kb, s, _) = read(&sim);
+    kb.set_keys(System::Windows, &keys(&[(Q, 0x04), (A, 0x05)])).unwrap();
+    // Meanwhile AJAZZ's program gave W another key and A an advanced
+    // function.
+    {
+        let mut st = sim.state();
+        let p = st.profile_mut();
+        p.keys[0][usize::from(W)] = 0x06;
+        p.advanced[usize::from(A)][0] = 1;
+    }
+    assert_eq!(kb.restore_keys(&s).unwrap(), (2, vec![A]));
+    assert_eq!([held(&sim, Q), held(&sim, W), held(&sim, A)], [0x5001, 0x1A, 0x05]);
+}
+
+#[test]
+fn keys_are_written_to_the_system_and_profile_they_are_for() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, _) = read(&sim);
+    assert!(matches!(kb.set_keys(System::Mac, &keys(&[(Q, 4)])), Err(SparkError::OtherSystem)));
+    sim.state().system = 1;
+    assert!(matches!(kb.restore_keys(&s), Err(SparkError::OtherSystem)));
+    sim.state().system = 0;
+    sim.state().switch_profile(1);
+    assert!(matches!(kb.restore_keys(&s), Err(SparkError::OtherProfile { now: 1, wanted: 0 })));
+    // The profile is switched while the keys are looked at.
+    let n = sim.state().requests.len();
+    sim.state().faults.switched = Some((n + 3, 2));
+    assert!(matches!(kb.set_keys(System::Windows, &keys(&[(Q, 4)])), Err(SparkError::Changed)));
+    assert!(key_writes(&sim).is_empty());
+}
+
+#[test]
+fn a_key_that_does_not_read_back_is_an_error_and_is_not_written_again() {
+    for (ignored, neighbour) in [(true, None), (false, Some(usize::from(W)))] {
+        let sim = Sim::ak980_max();
+        let (mut kb, _, _) = read(&sim);
+        {
+            let mut st = sim.state();
+            st.faults.ignore_writes = ignored;
+            st.faults.neighbour = neighbour;
+        }
+        assert!(matches!(kb.set_keys(System::Windows, &keys(&[(Q, 4)])), Err(SparkError::Readback("keys"))));
+        assert_eq!(key_writes(&sim).len(), 1);
+    }
+    // Done and not answered: the row tells.
+    let sim = Sim::ak980_max();
+    let (mut kb, s, _) = read(&sim);
+    sim.state().faults.silent_writes = true;
+    let cells = s.keys_there();
+    assert_eq!(kb.proving(&cells, |kb| kb.set_keys(System::Windows, &keys(&[(Q, 4)]))).unwrap(), 1);
+    // And a changed magnetic setting is noticed here too.
+    sim.state().faults.touched = Some(usize::from(A));
+    let save = kb.proving(&cells, |kb| kb.set_keys(System::Windows, &keys(&[(Q, 5)])));
+    assert!(matches!(save, Err(SparkError::MagneticChanged(c)) if c == [A]));
+}

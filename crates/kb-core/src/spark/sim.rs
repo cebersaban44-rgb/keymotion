@@ -314,9 +314,11 @@ pub struct Faults {
     pub stale_reads: usize,
     /// The effect is never stored above this number (K0: a real one did so).
     pub highest_effect: Option<u8>,
-    /// A write of the lights also changes this key's magnetic settings: what
-    /// must never happen, and what the app must notice.
+    /// A write also changes this key's magnetic settings: what must never
+    /// happen, and what the app must notice.
     pub touched: Option<usize>,
+    /// A key that is written takes this one along.
+    pub neighbour: Option<usize>,
     /// The user switches to this profile right before this request, and the
     /// keyboard says so.
     pub switched: Option<(usize, u8)>,
@@ -504,38 +506,72 @@ impl SimState {
         Ok(wire.len())
     }
 
-    /// A write of the lights, done as the vendor's page expects it; its
-    /// reply, empty for none. `None` for a question.
+    /// A write, done as the vendor's page expects it; its reply, empty for
+    /// none. `None` for a question.
     fn store(&mut self, req: &[u8]) -> Option<Vec<u8>> {
-        let (area, what) = (req[2], req[3]);
-        if req[..2] != [5, 2] {
+        if !matches!(req[..2], [5, 2] | [3, 4]) {
             return None;
         }
-        let read_first = self.requests.iter().any(|r| r[..4] == [5, 1, area, what]);
-        assert!(read_first, "written before it was read: {:02X?}", &req[..10]);
         assert!(self.kind == 1 && !self.bootloader, "written to no keyboard");
-        let faults = self.faults.clone();
-        let a = &mut self.profile_mut().areas[usize::from(area)];
-        let (len, old) = match what {
-            0 => (6, a.base),
-            1 => (32, a.base),
+        let used = match req[..4] {
+            [5, 2, _, 0] => 4 + 6,
+            [5, 2, _, 1] => 4 + 32,
+            [3, 4, 0, _] => 7,
             _ => panic!("the keyboard received a write it must not: {:02X?}", &req[..10]),
         };
-        assert!(req[4 + len..].iter().all(|&b| b == 0), "bytes behind a write");
-        if !faults.ignore_writes {
-            match what {
-                0 => {
-                    a.base.copy_from_slice(&req[4..10]);
-                    a.base[1] = a.base[1].min(faults.highest_effect.unwrap_or(u8::MAX));
-                }
-                _ => a.palette.copy_from_slice(&req[4..36]),
-            }
-            if let Some(cell) = faults.touched {
-                self.profile_mut().magnetic[cell][1] ^= 1;
-            }
-            self.stale = (what == 0 && faults.stale_reads > 0).then_some((old, faults.stale_reads));
+        assert!(req[used..].iter().all(|&b| b == 0), "bytes behind a write");
+        if req[0] == 5 {
+            self.store_light(&req[..used]);
+        } else {
+            self.store_key(req[3], req[4], u16::from_le_bytes([req[5], req[6]]));
         }
-        Some(if faults.silent_writes { Vec::new() } else { req.to_vec() })
+        if let (Some(cell), false) = (self.faults.touched, self.faults.ignore_writes) {
+            self.profile_mut().magnetic[cell][1] ^= 1;
+        }
+        Some(if self.faults.silent_writes { Vec::new() } else { req.to_vec() })
+    }
+
+    /// Whether an earlier request started with these bytes.
+    fn read_before(&self, head: &[u8]) -> bool {
+        self.requests.iter().any(|r| r.starts_with(head))
+    }
+
+    fn store_light(&mut self, req: &[u8]) {
+        let (area, what) = (req[2], req[3]);
+        assert!(self.read_before(&[5, 1, area, what]), "a light written before it was read: {req:02X?}");
+        if self.faults.ignore_writes {
+            return;
+        }
+        let (stale, highest) = (self.faults.stale_reads, self.faults.highest_effect.unwrap_or(u8::MAX));
+        let a = &mut self.profile_mut().areas[usize::from(area)];
+        let old = a.base;
+        if what == 0 {
+            a.base.copy_from_slice(&req[4..]);
+            a.base[1] = a.base[1].min(highest);
+        } else {
+            a.palette.copy_from_slice(&req[4..]);
+        }
+        self.stale = (what == 0 && stale > 0).then_some((old, stale));
+    }
+
+    fn store_key(&mut self, row: u8, col: u8, code: u16) {
+        assert!(row < ROWS && col < COLS, "no cell of the grid");
+        assert!(self.read_before(&[3, 1, 0, row]), "a key written before its row was read");
+        let cell = usize::from(row) * usize::from(COLS) + usize::from(col);
+        assert!(matches!(self.places[cell] & 0x0F, 1..=11), "no key in cell {cell}");
+        // Written out once more, without the driver's words for it.
+        let own = |c: u16| c >= 0xF000 && !(0xF500..=0xF50F).contains(&c);
+        let system = usize::from(self.system);
+        let (ignore, neighbour) = (self.faults.ignore_writes, self.faults.neighbour);
+        let p = self.profile_mut();
+        assert!(!own(code) && !own(p.keys[system][cell]), "one of the keyboard's own functions in cell {cell}");
+        assert!(p.advanced[cell][0] == 0, "a key with an advanced function in cell {cell}");
+        if !ignore {
+            p.keys[system][cell] = code;
+            if let Some(other) = neighbour {
+                p.keys[system][other] = code;
+            }
+        }
     }
 
     /// Whether an earlier request was these two bytes.

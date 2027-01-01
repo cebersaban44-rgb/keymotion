@@ -11,7 +11,7 @@
 
 use super::snapshot::{magnetic_changes, KeyRecord};
 use super::{check, drain, frame, receive, Read, Result, Spark, SparkError, SparkSnapshot};
-use kb_protocol::spark::guard::guard_write;
+use kb_protocol::spark::guard::{guard_write, Told};
 use kb_protocol::spark::light::{Effect, Palette};
 use kb_protocol::spark::Write;
 use std::time::{Duration, Instant};
@@ -28,7 +28,7 @@ pub struct Light {
 }
 
 /// Leave the keyboard alone.
-fn rest(time: Duration) {
+pub(super) fn rest(time: Duration) {
     if !time.is_zero() {
         std::thread::sleep(time);
     }
@@ -43,7 +43,7 @@ impl Spark {
     /// `profile_changes` is the count the caller started from: a profile
     /// switched since then means that the write would go to another one than
     /// was read ([`SparkError::Changed`]). `told`: see [`guard_write`].
-    fn write_once(&mut self, write: &Write, told: Option<Effect>, profile_changes: u32) -> Result<bool> {
+    pub(super) fn write_once(&mut self, write: &Write, told: Option<Told>, profile_changes: u32) -> Result<bool> {
         let wire = write.wire()?;
         guard_write(self.known, &wire, told)?;
         drain(&mut *self.port, &mut self.line)?;
@@ -81,7 +81,7 @@ impl Spark {
     }
 
     /// Look until the keyboard holds what was written, or give up.
-    fn look_for<T: PartialEq>(
+    pub(super) fn look_for<T: PartialEq>(
         &mut self,
         what: &'static str,
         wanted: &T,
@@ -104,7 +104,7 @@ impl Spark {
     pub fn rewrite_effect(&mut self, area: u8) -> Result<bool> {
         let profile_changes = self.watch().profile_changes;
         let effect = self.light(area)?.effect;
-        let replied = self.write_once(&Write::Effect { area, effect }, Some(effect), profile_changes)?;
+        let replied = self.write_once(&Write::Effect { area, effect }, Some(Told::Effect(effect)), profile_changes)?;
         self.look_for("effect", &effect, |kb| Ok(kb.light(area)?.effect))?;
         Ok(replied)
     }
@@ -117,7 +117,7 @@ impl Spark {
 
     /// `told`: the effect the keyboard itself reported once, to go back
     /// whatever its values.
-    fn change_light(&mut self, area: u8, light: &Light, told: Option<Effect>) -> Result<bool> {
+    fn change_light(&mut self, area: u8, light: &Light, told: Option<Told>) -> Result<bool> {
         let profile_changes = self.watch().profile_changes;
         let now = self.light(area)?;
         if now == *light {
@@ -156,7 +156,7 @@ impl Spark {
         let mut written = Vec::new();
         for a in &backup.areas {
             let (Some(effect), Some(palette)) = (a.effect(), a.palette()) else { continue };
-            if self.change_light(a.index, &Light { effect, palette }, Some(effect))? {
+            if self.change_light(a.index, &Light { effect, palette }, Some(Told::Effect(effect)))? {
                 written.push(a.index);
             }
         }
