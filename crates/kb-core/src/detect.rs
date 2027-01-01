@@ -79,10 +79,10 @@ pub fn app_capabilities(model: &Model, kind: ConnectionKind) -> Vec<Capability> 
 /// Features this app drives in `mode` (one of `model`'s), out of what the
 /// model file says the keyboard offers there.
 ///
-/// - USB: the command and screen channels. Keyboard options (the settings
-///   page `04 17`: sleep, key response, key locks) only in the "04 xx"
-///   family, on the keyboards whose maker's program builds that page. The "04 xx" firmware has no battery
-///   reading over USB; the "AA" family reports the battery in its device
+/// - USB: the command and screen channels. Keyboard options (sleep, key
+///   response) on the keyboards whose maker's program offers them
+///   ([`ModeSpec::settings`]). The "04 xx" firmware has no battery reading
+///   over USB; the "AA" family reports the battery in its device
 ///   information.
 /// - Bluetooth: no vendor channel; only the standard GATT battery service.
 /// - 2.4 GHz receiver: what the feature registry offers there
@@ -96,7 +96,7 @@ pub fn mode_capabilities(model: &Model, mode: &ModeSpec) -> Vec<Capability> {
         .copied()
         .filter(|c| match mode.kind {
             ConnectionKind::Usb => match c {
-                Capability::Options => family.own_settings,
+                Capability::Options => family.own_settings && mode.settings.is_some(),
                 Capability::Battery => family.battery_on_cable,
                 _ => true,
             },
@@ -1127,17 +1127,17 @@ mod tests {
         assert!(detect(&[], &[other]).is_empty());
     }
 
-    /// The settings page is offered on the "04 xx" cable only, and only with
-    /// what the maker's program offers there.
+    /// A keyboard's own settings are offered on its cable only, and only
+    /// where its maker's program offers them.
     #[test]
-    fn keyboard_options_only_on_the_04xx_cable() {
+    fn keyboard_options_only_on_the_cable() {
         let models = catalogue().unwrap();
         let ak = models.iter().find(|m| m.id == "ajazz-ak980-pro").unwrap();
         let ff13 = ak.modes.iter().find(|m| m.kind == ConnectionKind::Usb && ak.protocol_of(m) == Protocol::SonixFf13);
         assert!(mode_capabilities(ak, ff13.unwrap()).contains(&Capability::Options));
         for m in models.iter().flat_map(|m| m.modes.iter().map(move |mode| (m, mode))) {
             let (model, mode) = m;
-            if !(mode.kind == ConnectionKind::Usb && model.protocol_of(mode) == Protocol::SonixFf13) {
+            if mode.kind != ConnectionKind::Usb {
                 assert!(!mode_capabilities(model, mode).contains(&Capability::Options), "{} {:?}", model.id, mode.kind);
             } else {
                 let offered = mode_capabilities(model, mode).contains(&Capability::Options);
@@ -1428,6 +1428,7 @@ mod tests {
         command_usage_page = 0xFF13
         display_usage_page = 0xFF68
         capabilities = ["lighting", "per-key-rgb", "options", "screen", "clock", "battery"]
+        settings = { sleep = [1, 5, 30] }
         verified = true
 
         [[modes]]
@@ -1528,7 +1529,7 @@ mod tests {
             assert!(caps.contains(&Capability::Battery) && caps.contains(&Capability::Keymap));
             assert!(caps.contains(&Capability::Screen));
             assert!(!caps.contains(&Capability::Clock) && !caps.contains(&Capability::PerKeyRgb));
-            assert!(!caps.contains(&Capability::Options), "options are not built");
+            assert!(!caps.contains(&Capability::Options), "its mode does not say what they are");
         }
     }
 
@@ -1594,7 +1595,7 @@ mod tests {
             ] {
                 assert!(caps.contains(&c), "{pid:04X}: {c:?}");
             }
-            assert!(!caps.contains(&Capability::Options));
+            assert_eq!(caps.contains(&Capability::Options), pid == 0x8039, "where AJAZZ's web driver offers them");
         }
         // The owner's "04 xx" board on 0x8009 still wins on its layouts,
         // with today's record id and capabilities.
@@ -1893,7 +1894,7 @@ mod tests {
             ] {
                 assert!(caps.contains(&c), "{pid:04X}: {c:?}");
             }
-            assert!(!caps.contains(&Capability::Options));
+            assert_eq!(caps.contains(&Capability::Options), pid == 0x8803, "where AJAZZ's web driver offers them");
             // Layouts not read: the same mode, and opening the channels
             // checks them before anything is sent.
             assert_eq!(classify(&board, &[], |_| None).keyboards[0].model.id, "ajazz-ak980-v2-pro");

@@ -50,6 +50,9 @@ verified_features = [
     # The settings page (04 17): the locks and the 1 min sleep on 2026-12-12
     # (M5, kb settings), again with the app's own card in 1.4.0.
     "keyboard.settings",
+    # A program, a website and a saved text from Num +, Num * and Num - on
+    # 2027-01-01, by the owner in the running app, and the keys put back.
+    "actions",
 ]
 
 # Firmware 769 (bcdDevice 0x0301): AJAZZ's "AA" command family, with 64-byte
@@ -70,7 +73,10 @@ pid = 0x8039
 product_contains = "AK980 PRO"
 command_usage_page = 0xFF68
 display_usage_page = 0xFF67
-capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery"]
+capabilities = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock", "battery", "options"]
+# The key response time, as AJAZZ's web driver offers it on this id; the
+# sleep time too, since the keyboard has a battery. Its owner's to open.
+settings = {}
 verified = false
 verified_firmware = [0x0307]
 verified_features = [

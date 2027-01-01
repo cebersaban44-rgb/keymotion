@@ -5,7 +5,7 @@
  */
 export type ReportDraft = { 
 /**
- * `problem`, `unsupported`, `firmware`, `crash` or `guide`.
+ * `problem`, `unsupported`, `firmware`, `crash`, `guide` or `translation`.
  */
 kind: string, 
 /**

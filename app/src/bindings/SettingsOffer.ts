@@ -9,11 +9,27 @@ export type SettingsOffer = {
 /**
  * Minutes without a key press before it sleeps, one for each value of
  * [`SleepTime`] in its order; the first, 0, is never. Empty: no sleep
- * time is offered.
+ * time is offered. On a keyboard that says what it holds, minutes and
+ * nothing else: what it holds is among them.
  */
 sleep: Array<number>, 
 /**
  * What its maker's program starts with: what the guide leaves on a
  * keyboard nobody saved anything on from here.
  */
-usual: OwnSettings, };
+usual: OwnSettings, 
+/**
+ * What the keyboard itself says it holds; absent where it can't say.
+ */
+held?: OwnSettings, 
+/**
+ * What the guide sets to try them, on a keyboard that says what it
+ * holds.
+ */
+guide?: OwnSettings, 
+/**
+ * What the guide set on this model on another firmware and never
+ * changed back: it may still be on it, and stays until the user
+ * chooses. On a keyboard that says what it holds, only if it is.
+ */
+stays?: OwnSettings, };

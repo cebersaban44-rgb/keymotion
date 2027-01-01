@@ -33,6 +33,15 @@ const keyOf = (path: string, size: number) => `${size}:${path.toLowerCase()}`;
 
 const cache = new Map<string, Promise<ImageData | null>>();
 
+/** Before a Start menu program's id in place of a path (kb-winsys
+ *  `launch::app_icon`). */
+const APP = "app:";
+
+const ask = (path: string, size: number) =>
+  path.startsWith(APP)
+    ? invoke<ArrayBuffer>("actions_app_icon", { id: path.slice(APP.length), size })
+    : invoke<ArrayBuffer>("program_icon", { path, size });
+
 /** The icon of the program at `path`, `size`×`size` pixels; `null` when it has none. */
 export function programIconData(path: string, size = 32): Promise<ImageData | null> {
   if (import.meta.env.DEV && !inTauri) return Promise.resolve(null);
@@ -40,7 +49,7 @@ export function programIconData(path: string, size = 32): Promise<ImageData | nu
   let icon = cache.get(key);
   if (!icon) {
     icon = turn()
-      .then(() => invoke<ArrayBuffer>("program_icon", { path, size }).finally(done))
+      .then(() => ask(path, size).finally(done))
       .then((buf) => (buf.byteLength === size * size * 4 ? new ImageData(new Uint8ClampedArray(buf), size, size) : null))
       .catch(() => null)
       .then((data) => {
@@ -86,6 +95,10 @@ export function useProgramIcon(path: string | null | undefined, size = 32): stri
   if (!path) return null;
   return urls.get(keyOf(path, size)) ?? (url?.path === path ? url.url : null);
 }
+
+/** The icon of a Start menu program, by Windows' id of it. */
+export const useAppIcon = (id: string | null | undefined, size = 32): string | null =>
+  useProgramIcon(id ? `${APP}${id}` : null, size);
 
 /** Its main colour: the average of its opaque, colourful pixels (a start
  *  card's background when the game has no cover). */

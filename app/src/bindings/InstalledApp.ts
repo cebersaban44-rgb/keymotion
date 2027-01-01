@@ -7,4 +7,8 @@ export type InstalledApp = {
 /**
  * Windows' id of it.
  */
-id: string, name: string, };
+id: string, name: string, 
+/**
+ * It has a window on the desktop now.
+ */
+open: boolean, };

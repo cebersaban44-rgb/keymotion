@@ -99,7 +99,7 @@ export default defineConfig({
         {
           label: "Device",
           translations: { tr: "Cihaz", ru: "Устройство", "zh-CN": "设备" },
-          items: ["guide/lighting", "guide/key-mapping", "guide/macros", "guide/screen", "guide/profiles"],
+          items: ["guide/lighting", "guide/key-mapping", "guide/key-actions", "guide/macros", "guide/screen", "guide/profiles"],
         },
         {
           label: "Tools",
