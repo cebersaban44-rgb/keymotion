@@ -758,7 +758,7 @@ export const zhCN: Partial<Messages> = {
   "light.tab.effects": "灯效",
   "light.tab.perKey": "逐键颜色",
   "light.painted.title": "部分按键带有 Keymotion 不了解的颜色",
-  "light.painted.body": "这些颜色来自其他程序或另一台电脑。灯光效果不会显示在这些按键上，也无法在它们上面保存新的按键颜色。",
+  "light.painted.body": "这些颜色来自其他程序或另一台电脑。灯效不会显示在这些按键上，也无法在它们上面保存新的按键颜色。",
   "light.painted.remove": "清除这些颜色",
   "light.painted.ask": "要清除这些颜色吗？清除后无法恢复。",
   "light.painted.yes": "清除",
