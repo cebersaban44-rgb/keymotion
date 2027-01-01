@@ -4,4 +4,4 @@ import type { ActionOutcome } from "./ActionOutcome";
 /**
  * A key with an action code was pressed (`action-pressed`).
  */
-export type ActionPressed = { slot: number, usage: number, outcome: ActionOutcome, };
+export type ActionPressed = { slot: number, outcome: ActionOutcome, };

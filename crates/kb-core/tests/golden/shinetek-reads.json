@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "what": "read requests",
+  "frame": {"length": 64, "report_id": null, "note": "hex is the whole packet. On Windows a leading report number 00 goes before it (65 bytes in all)."},
+  "sources": {"a036-page": "ajazz.shinetek-ic.net A036 page, chunk page-566f56c055941dfe.js, sha256 c80905ddcae560d7…, 31 Dec 2026", "a143-page": "same site, A143 page, chunk page-ed57772a9a904cd1.js, sha256 3199b6d78a530edf…", "6e81-page": "same site, 6E81 page, chunk page-f3ae4a16649b159c.js, sha256 9d634010951ce1ec…", "win": "Windows program 1.0.4.6 for A036 (package sha256 e34304dd…), main program sha256 ec1ce433810ec64e…, light list be6e579c3c518aa0…; numbers are addresses inside the program", "hwlog": "github.com/prasoondev/ajazz-linux, hw-test-log.jsonl, a real A036 (firmware 0x0030), 18 Oct 2026; only the bytes were taken"},
+  "reads": [
+    {"id": "status", "hex": "aa55cc330e0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a036-page@9449; a143-page@12010; win@100eb", "evidence": "K1; K3: answered by a real A036 (hwlog 1, 39)"},
+    {"id": "live-colours-0", "hex": "aa55cc3312f000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a036-page@15617; a143-page@18549", "evidence": "K1"},
+    {"id": "live-colours-1", "hex": "aa55cc3312f100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a036-page@15617; a143-page@18549", "evidence": "K1"},
+    {"id": "live-colours-2", "hex": "aa55cc3312f200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a036-page@15617; a143-page@18549", "evidence": "K1"},
+    {"id": "live-colours-3", "hex": "aa55cc3312f300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a036-page@15617; a143-page@18549", "evidence": "K1"},
+    {"id": "live-colours-4", "hex": "aa55cc3312f400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a036-page@15617; a143-page@18549", "evidence": "K1"},
+    {"id": "live-colours-5", "hex": "aa55cc3312f500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a036-page@15617; a143-page@18549", "evidence": "K1"},
+    {"id": "6e81-version", "feature_report": 7, "src": "6e81-page@10560", "evidence": "K1", "note": "a feature read (GET_REPORT) of report 7, nothing is written; after the report number the answer has the version, high byte first"}
+  ],
+  "answer_note": "colour answers: bytes 5–58 are 18 LEDs R,G,B, same cut as the pictures; if the first five bytes are 0 the page throws the answer away"
+}

@@ -25,12 +25,14 @@
 //! * `32` frames show in any effect mode, by the slot in each entry's
 //!   first byte, and the effect shows again [`SimState::frame_hold`] (5 s)
 //!   after the last one.
+//! * The options (`21`) have a page of their own; everything after a write
+//!   that starts it is erased.
 //! * `10` is a fixed flash block with the work mode, battery, charge state
 //!   and the frame limit 146 filled in.
 //! * FF67 answers everything with `55 41 00 01`.
 //!
 //! [`Faults`] make it misbehave further. It also checks the driver: a
-//! packet the guard refuses, a keymap write the table guard refuses, a
+//! packet the guard refuses, a keymap or options write its guard refuses, a
 //! table write that does not run from address 0 upwards, a screen packet
 //! written before the previous answer was read, or command traffic while
 //! an upload is open (until [`SimState::upload_quiet`] has passed since its
@@ -39,7 +41,7 @@
 use super::{AaError, AaLayout, Lights, OutputPort, Result, UsbIdentity};
 use kb_devices::{ConnectionKind, Model};
 use kb_protocol::aa::guard::{self, Channel};
-use kb_protocol::aa::{cmd, effect, frame, info, keymap, macros, perkey, screen};
+use kb_protocol::aa::{cmd, effect, frame, info, keymap, macros, options, perkey, screen};
 use kb_transport::TransportError;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -78,6 +80,14 @@ pub struct Faults {
     pub garble_echo: bool,
     /// Writes of this command are echoed but not done.
     pub ignore_writes: Option<u8>,
+    /// An options write this soon after a keymap write is echoed but not
+    /// done (as another project saw on 769).
+    pub options_after_keys: Option<Duration>,
+    /// The cable comes out (power and all) during the next options write,
+    /// with this many bytes of the block programmed: 0 right after the
+    /// erase, 56 before its answer. Every operation fails from then on
+    /// ([`SimState::gone`]).
+    pub cut_options: Option<usize>,
     /// What becomes of an effect with a sixth level, where the maker's
     /// driver writes one.
     pub sixth: Option<SixthLevel>,
@@ -174,6 +184,11 @@ pub struct SimState {
     /// abandoned (command traffic before that is a violation).
     pub upload_quiet: Duration,
     pub faults: Faults,
+    /// The cable is out: every operation on an open channel fails.
+    pub gone: bool,
+    /// The options write that was cut off, if one was: what it replaced may
+    /// go back.
+    pub cut: Option<options::Change>,
     requests: usize,
     writes: usize,
     screen_writes: usize,
@@ -189,6 +204,8 @@ pub struct SimState {
     /// A keymap write in progress: the table before it and the table asked
     /// for (checked with the table guard when its last byte comes).
     pending_keymap: Option<(Vec<u8>, Vec<u8>)>,
+    /// When the last keymap chunk came ([`Faults::options_after_keys`]).
+    keys_at: Option<Instant>,
     upload_open: bool,
     last_screen: Option<Instant>,
 }
@@ -307,6 +324,8 @@ impl SimState {
             packets: Vec::new(),
             upload_quiet: Duration::from_secs(1),
             faults: Faults::default(),
+            gone: false,
+            cut: None,
             requests: 0,
             writes: 0,
             screen_writes: 0,
@@ -316,6 +335,7 @@ impl SimState {
             writing: None,
             since_read: Vec::new(),
             pending_keymap: None,
+            keys_at: None,
             upload_open: false,
             last_screen: None,
         }
@@ -428,6 +448,9 @@ impl SimState {
     }
 
     fn receive(&mut self, channel: Channel, wire: &[u8]) -> Result<usize> {
+        if self.gone {
+            return Err(unplugged());
+        }
         if let Err(b) = guard::guard(channel, wire) {
             panic!("the keyboard received a packet the guard refuses ({b}): {:02X?}", &wire[..wire.len().min(12)]);
         }
@@ -457,6 +480,9 @@ impl SimState {
                     self.command_replies.push_back(stray);
                 }
                 let reply = self.handle(req, n);
+                if self.gone {
+                    return Err(unplugged());
+                }
                 let muted = self.faults.mute_from.is_some_and(|m| n >= m);
                 if self.faults.drop_reply != Some(n) && !muted {
                     self.command_replies.extend(reply);
@@ -581,7 +607,11 @@ impl SimState {
                     }
                 }
             }
-            if self.drops_writes(n) || self.faults.ignore_writes == Some(c) {
+            if matches!(c, cmd::SET_KEYMAP | cmd::SET_FN_KEYMAP) {
+                self.keys_at = Some(Instant::now());
+            }
+            let soon = self.keys_at.zip(self.faults.options_after_keys).is_some_and(|(at, t)| at.elapsed() < t);
+            if self.drops_writes(n) || self.faults.ignore_writes == Some(c) || (soon && c == cmd::SET_OPTIONS) {
                 self.dropped.push(c);
             } else {
                 self.store(c, addr, words, resend);
@@ -626,6 +656,20 @@ impl SimState {
     fn store(&mut self, c: u8, addr: usize, words: &[u8], resend: bool) {
         match c {
             cmd::SET_EFFECT => self.store_effect(words),
+            cmd::SET_OPTIONS => {
+                let back = self.cut.filter(|cut| cut.old[..] == *words && cut.cut_off(&self.options));
+                if let (Err(b), None) = (guard::guard_options(&self.options, words), back) {
+                    panic!("the keyboard received options the guard refuses: {b}");
+                }
+                // Cut off while the old block goes back: still the old one.
+                let old = back.map_or(self.options, |cut| cut.old);
+                program(&mut self.options, addr, words);
+                if let Some(through) = self.faults.cut_options.take() {
+                    self.cut = options::Change::kept(&old, words);
+                    self.options[through..].fill(0xFF);
+                    self.gone = true;
+                }
+            }
             cmd::SET_PER_KEY => program(&mut self.per_key, addr, words),
             cmd::SET_MACROS => program(&mut self.macros, addr, words),
             cmd::SET_KEYMAP | cmd::SET_FN_KEYMAP => {
@@ -749,6 +793,10 @@ pub struct SimPort {
     channel: Channel,
 }
 
+fn unplugged() -> AaError {
+    AaError::Transport(TransportError::Refused("the simulated cable is out"))
+}
+
 impl OutputPort for SimPort {
     fn write(&mut self, report: &[u8]) -> Result<usize> {
         self.sim.state().receive(self.channel, report)
@@ -756,6 +804,9 @@ impl OutputPort for SimPort {
 
     fn read(&mut self, _timeout_ms: u32) -> Result<Option<Vec<u8>>> {
         let mut s = self.sim.state();
+        if s.gone {
+            return Err(unplugged());
+        }
         Ok(match self.channel {
             Channel::Command => s.command_replies.pop_front(),
             Channel::Display => s.display_replies.pop_front(),

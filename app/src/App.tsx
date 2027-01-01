@@ -15,9 +15,11 @@ import { GuidePanel, PageTrialNote } from "./components/TestGuide";
 import {
   cancelQuit,
   closeWindow,
+  getActions,
   getKeyboards,
   getUiEnvironment,
   isWindowShown,
+  onActionsChanged,
   onCloseRequested,
   onKeyboardsChanged,
   onOpenPage,
@@ -38,6 +40,7 @@ import { LackNote } from "./components/LackNote";
 import { useUnsupported, useUnsupportedFollow } from "./lib/report";
 import { useUnsaved } from "./lib/unsaved";
 import { connectionKey, modelNames, tNow, useT, type MessageKey } from "./lib/i18n";
+import { useActions } from "./lib/keyActions";
 import { useKeymap } from "./lib/keymap";
 import { useLayout } from "./lib/layout";
 import { startAgentCards } from "./lib/agentCards";
@@ -115,6 +118,8 @@ function useBootstrap() {
       window.removeEventListener("focus", refreshLayout);
     };
   }, [setKeyboards, setEnv]);
+  // What keys do on this computer (Key mapping › Quick actions).
+  useEffect(() => follow(getActions, onActionsChanged, useActions.getState().set), []);
   // Who lights the keys now: every page says it.
   useEffect(() => followOnKeys(), []);
   // List boxes as wide as their longest choice, whatever is chosen.
@@ -313,6 +318,11 @@ function useTray() {
       actionMissingBody: tNow("act.notice.missing.body"),
       actionFastTitle: tNow("act.notice.fast.title"),
       actionFastBody: tNow("act.notice.fast.body"),
+      actionTextTitle: tNow("act.notice.admin.title"),
+      actionAdminBody: tNow("act.notice.admin.body"),
+      actionGameBody: tNow("act.notice.game.body"),
+      actionFieldBody: tNow("act.notice.field.body"),
+      actionHeldBody: tNow("act.notice.held.body"),
     }).catch(console.error);
   }, [locale, newFirmware, otherKeyboard, needsCable]);
   useEffect(() => {

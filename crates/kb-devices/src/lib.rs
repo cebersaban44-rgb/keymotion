@@ -130,18 +130,20 @@ pub struct ScreenSpec {
     pub verified: bool,
 }
 
-/// The keyboard's own settings ("04 xx" settings page, `04 17`), as its
-/// maker's program offers them. Every one of these keyboards has the key
-/// response time, 1 to 5.
+/// The keyboard's own settings, as its maker's program offers them: the
+/// "04 xx" settings page (`04 17`), or two bytes of the "AA" options block
+/// (`21`). Every one of these keyboards has the key response time, 1 to 5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsSpec {
     /// The minutes its program says for the page's sleep values 1, 2 and 3
     /// (0 is never): not the same on every keyboard. `None`: its program
-    /// offers no sleep time, or knows the keyboard on a cable only.
+    /// offers no sleep time, or knows the keyboard on a cable only. Always
+    /// `None` for the "AA" family, whose block has minutes: a keyboard of
+    /// it says by its own numbers that it is wireless ([`receivers`]).
     #[serde(default)]
     pub sleep: Option<[u8; 3]>,
-    /// The sleep value its program starts with.
+    /// The sleep value its program starts with ("04 xx").
     #[serde(default = "five_minutes")]
     pub sleep_default: u8,
 }
@@ -588,7 +590,9 @@ mod tests {
             assert_eq!((aa.command_usage_page, aa.display_usage_page), (Some(0xFF68), Some(0xFF67)));
             assert_eq!(aa.product_contains.as_deref(), Some("AK980 PRO"));
             assert!(!aa.verified && !aa.firmware_verified(0x0301), "no keyboard of this project's own");
-            assert!(!aa.capabilities.contains(&Capability::Options), "options are not written (plan K-16)");
+            let settings = aa.capabilities.contains(&Capability::Options);
+            assert_eq!(settings, aa.pid == 0x8039, "where AJAZZ's web driver offers them");
+            assert_eq!(settings, aa.settings.is_some());
             assert!(aa.capabilities.contains(&Capability::Battery));
         }
         let probe = |pid, usage_page| InterfaceProbe {
@@ -893,7 +897,10 @@ mod tests {
             assert_eq!(mode.product_contains.as_deref(), Some("AK980 V2 PRO"));
             assert!(!mode.verified && mode.verified_firmware.is_empty(), "nothing tried on a keyboard yet");
             assert!(!mode.firmware_verified(0x0129), "#221's firmware asks before the first write");
-            assert_eq!(mode.capabilities, [Lighting, PerKeyRgb, Keymap, Macros, Screen, Clock, Battery]);
+            let mut offers = vec![Lighting, PerKeyRgb, Keymap, Macros, Screen, Clock, Battery];
+            // Where AJAZZ's web driver offers the keyboard's own settings.
+            offers.extend((mode.pid == 0x8803).then_some(Options));
+            assert_eq!(mode.capabilities, offers);
         }
         let screen = m.screen.as_ref().unwrap();
         assert_eq!((screen.width, screen.height, screen.verified), (240, 135, false));

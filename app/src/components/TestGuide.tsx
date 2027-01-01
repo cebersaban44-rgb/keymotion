@@ -61,7 +61,7 @@ import { sendUnknownDetails } from "./CatchCards";
 import { ChooseButton, chooseLine } from "./ChooseKeyboard";
 import { ErrorText } from "./ErrorText";
 import { useFamilyDetails } from "./FamilyNote";
-import { sleepLabel } from "./KeyboardSettingsCard";
+import { SettingsCutOff, sleepText } from "./KeyboardSettingsCard";
 import {
   FAILED_HOW,
   GUIDE_CHECK,
@@ -89,6 +89,7 @@ import {
   sharedKeyboard,
   sharedText,
   stepsOf,
+  typesWords,
   unlocks,
   untested,
   type FailedHow,
@@ -146,6 +147,7 @@ const CHECKED: Partial<Record<GuideStep, MessageKey>> = {
   keymap: "guide.s.keymap.check",
   macros: "guide.s.macros.check",
   restore: "guide.s.restore.check",
+  settings: "guide.s.settings.check",
 };
 
 /** A way of writing in a sentence ("… opens only the lighting effects"). */
@@ -607,7 +609,10 @@ function SettingsStep({ answered }: { answered: boolean }) {
   const [error, setError] = useState<InlineError | null>(null);
   const [record, setRecord] = useState<KeyboardSettingsState | null>(null);
   const onCable = kb?.connection === "usb" && !!kb.settings;
-  const recordId = onCable ? kb.recordId : null;
+  // What an "AA" keyboard says it holds, and what the guide sets there.
+  const held = (onCable && kb.settings?.held) || null;
+  const guide = (onCable && kb.settings?.guide) || null;
+  const recordId = onCable && !held ? kb.recordId : null;
   const state = onCable ? (kb.trial?.settings ?? null) : null;
   useEffect(() => {
     if (!recordId) return;
@@ -621,19 +626,20 @@ function SettingsStep({ answered }: { answered: boolean }) {
     };
   }, [recordId, state]);
   // Over: another try starts from the beginning.
-  const over = state === "back" || state === "default";
+  const over = state === "back" || state === "default" || state === "other";
   useEffect(() => {
     if (over) useGuide.setState({ settingsTry: null });
   }, [over]);
   const sleep = (onCable && kb.settings?.sleep) || [];
-  const minutes = sleep[1] ?? null;
-  const level = 5;
-  const value = minutes === null ? String(level) : t(sleepLabel(minutes));
+  const minutes = sleep.length ? (guide?.sleep ?? sleep[1] ?? null) : null;
+  const level = guide?.responseLevel ?? 5;
+  const value = minutes === null ? String(level) : sleepText(t, minutes);
+  const words = typesWords(kb?.geometry?.keys);
   const start = async () => {
     setBusy(true);
     setError(null);
     try {
-      await trySettings(minutes);
+      await trySettings({ minutes, level, read: held !== null });
     } catch (e) {
       setError(inlineError(e, t));
     } finally {
@@ -646,13 +652,23 @@ function SettingsStep({ answered }: { answered: boolean }) {
       {t("kbset.waiting")}
     </p>
   );
+  // A change was cut off: that comes first.
+  if (kb?.connection === "usb" && kb.settingsCut?.fits) {
+    return (
+      <div className="mt-2.5" data-guide-settings="cut">
+        <SettingsCutOff cut={kb.settingsCut} />
+      </div>
+    );
+  }
   // Written, and nothing put back yet: what to look for.
   if (tried && (!onCable || state === "set" || state === "waiting")) {
-    const asked = tried.minutes === null ? "guide.s.response.confirmed" : tried.minutes === 2 ? "guide.s.sleep.body.2" : "guide.s.sleep.body";
+    const response = tried.read ? "guide.s.response.body" : "guide.s.response.confirmed";
+    const asked = tried.minutes === null ? response : tried.minutes === 2 ? "guide.s.sleep.body.2" : "guide.s.sleep.body";
     return (
       <>
         <p className={p} data-guide-settings="set">
-          {t(asked, { level })}
+          {t(asked, { level: tried.level })}
+          {tried.minutes === null && ` ${t(words ? "guide.s.response.words" : "guide.s.response.keys")}`}
         </p>
         {answered && !onCable && (
           <p className="mt-2.5 text-[13px] text-ink-2" role="status" data-guide-settings-cable>
@@ -663,13 +679,26 @@ function SettingsStep({ answered }: { answered: boolean }) {
       </>
     );
   }
+  // An "AA" keyboard that was read, and holds something not known here.
+  if (kb?.connection === "usb" && kb.facts.reportsSettings && kb.aaStatus && !kb.settings) {
+    return (
+      <p className={p} data-guide-settings="unread">
+        {t("guide.s.settings.unread")}
+      </p>
+    );
+  }
   const makers = kb?.settings?.usual;
-  const usual = { min: t(sleepLabel(makers?.sleep ?? 0)), level: makers?.responseLevel ?? 2 };
+  const usual = { min: sleepText(t, makers?.sleep ?? 0), level: makers?.responseLevel ?? 2 };
   // A record from a backup file says nothing about this keyboard.
-  const unknown = record !== null && record.source !== "written";
+  const unknown = !held && record !== null && record.source !== "written";
   return (
     <>
-      {over && answered && (
+      {state === "other" && answered && (
+        <p className={p} role="status" data-guide-settings="other">
+          {t("guide.s.settings.other")}
+        </p>
+      )}
+      {over && state !== "other" && answered && (
         <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" role="status" data-guide-settings={state}>
           <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />
           <span>
@@ -682,12 +711,14 @@ function SettingsStep({ answered }: { answered: boolean }) {
       {onCable && !(over && answered) && (
         <>
           <p className={p} data-guide-settings-before>
-            {t(minutes === null ? "guide.s.settings.before.response" : "guide.s.settings.before.sleep", { min: value, level })}
-            {record && ` ${unknown ? t(sleep.length ? "guide.s.settings.unknown" : "guide.s.settings.unknown.response", usual) : t("guide.s.settings.known")}`}
+            {t(minutes !== null ? "guide.s.settings.before.sleep" : words ? "guide.s.settings.before.response" : "guide.s.settings.before.keys", { min: value, level })}
+            {(record || held) && ` ${unknown ? t(sleep.length ? "guide.s.settings.unknown" : "guide.s.settings.unknown.response", usual) : t("guide.s.settings.known")}`}
           </p>
-          <p className={p} data-guide-settings-together>
-            {t(sleep.length ? "kbset.together" : "kbset.together.response")}
-          </p>
+          {!held && (
+            <p className={p} data-guide-settings-together>
+              {t(sleep.length ? "kbset.together" : "kbset.together.response")}
+            </p>
+          )}
           {sleep.length > 0 && <p className={p}>{t("guide.s.settings.same")}</p>}
           {waiting}
         </>
@@ -729,8 +760,9 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   // The extra effects of its maker's program, and whether one is on it.
   const more = kb?.moreEffects ?? [];
   const moreSaved = useLighting((s) => !!s.appliedEffect && more.includes(s.appliedEffect.mode)) || result !== null;
-  // Nothing can have worked before it was tried.
-  const tried = useGuide(settingsTryOf) !== null || result !== null;
+  // Nothing can have worked before it was tried, nor after "Didn't work"
+  // until it is tried again.
+  const tried = useGuide(settingsTryOf) !== null || result === "worked";
   const backups = !!kb?.facts.backups;
   // Small keyboards have no Esc or F12 to try things on.
   const key = guideKey(step, kb?.geometry?.keys);

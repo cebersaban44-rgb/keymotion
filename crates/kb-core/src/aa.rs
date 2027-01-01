@@ -29,6 +29,10 @@
 //!   starts on the page: tables are read fresh, changed only where asked
 //!   and written whole, once, from address 0 upwards; unchanged tables are
 //!   not written.
+//! * Of the keyboard's own options (`21`) only the sleep time and the key
+//!   response time change, on keyboards whose maker's driver offers them
+//!   ([`AaLayout::options`]), in a block this project knows, read right
+//!   before ([`AaKeyboard::write_options`]).
 //! * The effect does not read back as written: a read reports modes 0, 20,
 //!   21 and 128 all as 0, and any colour an effect write set as `FF FF FF`
 //!   with colour mode 1. The driver knows the mode and the colour only when
@@ -64,6 +68,7 @@ pub use kb_protocol::aa::effect::{AaEffect, EffectColor};
 pub use kb_protocol::aa::info::DeviceInfo;
 pub use kb_protocol::aa::keymap::Binding;
 pub use kb_protocol::aa::macros::AaMacroEntry;
+pub use kb_protocol::aa::options::{Change as OptionsChange, Options, Pick as OptionsPick};
 pub use layout::{AaLayout, LayoutError, LayoutKey, Lights, KNOB_SLOTS};
 pub use snapshot::{
     broken_macros, check as check_sanity, check_reasons, AaSnapshot, ColorRecord, DeviceRecord, Hex, MacroBlock,
@@ -71,7 +76,9 @@ pub use snapshot::{
 };
 
 use kb_protocol::aa::guard::{self, Blocked, Channel};
-use kb_protocol::aa::{clock, cmd, effect, frame, info, keymap, macros, notify, perkey, realtime, screen, CodecError};
+use kb_protocol::aa::{
+    clock, cmd, effect, frame, info, keymap, macros, notify, options, perkey, realtime, screen, CodecError,
+};
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
 use kb_protocol::sonix::macros::MacroStep;
 use kb_protocol::sonix::screen::ScreenAnimation;
@@ -119,6 +126,11 @@ pub const UPLOAD_COOLDOWN: Duration = Duration::from_secs(5);
 /// during its power-on animation and its reset blink, and ignores frames
 /// during the reset; nobody has timed either light show, both are short.
 pub const SETTLE: Duration = Duration::from_secs(5);
+
+/// How long after a keymap write the options are left alone: another
+/// project saw firmware 769 echo an options write right after one and not do
+/// it (evidence level K0; the read-back would tell).
+const OPTIONS_AFTER_KEYS: Duration = Duration::from_secs(2);
 
 /// The USB device the channels belong to, as the OS reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -300,7 +312,9 @@ fn is_reply(report: &[u8], expect: &Expect<'_>) -> bool {
 /// The one way an FF68 request reaches the keyboard: guard it, write it,
 /// wait for its reply (matched by command and address; anything else is
 /// skipped and counted), up to [`ATTEMPTS`] times. A failed write is
-/// returned at once: the channel must be reopened.
+/// returned at once: the channel must be reopened. A write whose echo stays
+/// away after the keyboard reported a reset is not sent again: what it
+/// would be written over is not what was read.
 fn exchange<P: OutputPort>(
     port: &mut P,
     wire: &[u8],
@@ -309,7 +323,11 @@ fn exchange<P: OutputPort>(
     watch: &mut Watch,
 ) -> Result<Vec<u8>> {
     guard::guard(Channel::Command, wire)?;
+    let resets = watch.resets;
     for attempt in 0..ATTEMPTS {
+        if expect.echo.is_some() && watch.resets != resets {
+            return Err(AaError::NotSane(vec![RESET_REASON.into()]));
+        }
         let written = port.write(wire)?;
         if written != wire.len() {
             return Err(AaError::ShortWrite { written, expected: wire.len() });
@@ -634,6 +652,8 @@ pub struct AaKeyboard<P: OutputPort> {
     /// did not land).
     settle_until: Option<Instant>,
     settle: Duration,
+    /// When a keymap was last written ([`OPTIONS_AFTER_KEYS`]).
+    keys_written: Option<Instant>,
 }
 
 impl<P: OutputPort> AaKeyboard<P> {
@@ -657,6 +677,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             upload_cooldown: UPLOAD_COOLDOWN,
             settle_until: Some(Instant::now() + SETTLE),
             settle: SETTLE,
+            keys_written: None,
         }
     }
 
@@ -1644,7 +1665,9 @@ impl<P: OutputPort> AaKeyboard<P> {
             return Ok(());
         }
         let (read, write) = layer_commands(layer);
-        self.write_block(write, table)?;
+        let written = self.write_block(write, table);
+        self.keys_written = Some(Instant::now());
+        written?;
         let back = self.read_back(read, keymap::LEN, "keymap")?;
         let ok = keymap_matches(fresh, table, &back, factory);
         self.patch_snapshot(|s| match layer {
@@ -1656,6 +1679,107 @@ impl<P: OutputPort> AaKeyboard<P> {
         }
         Ok(())
     }
+
+    // ---------------------------------------------------------------- options
+
+    /// Refused on a keyboard whose options are not this project's to change.
+    fn ensure_options(&self) -> Result<()> {
+        if self.layout.options(self.usb.vid, self.usb.pid) {
+            return Ok(());
+        }
+        Err(AaError::Unsupported("its own settings are not changed on this keyboard"))
+    }
+
+    /// The options read now, whole; the snapshot takes them.
+    fn fresh_options(&mut self) -> Result<Vec<u8>> {
+        let block = self.read_block(cmd::OPTIONS, options::LEN, 0, None)?;
+        self.patch_snapshot(|s| s.options = Hex(block.clone()));
+        Ok(block)
+    }
+
+    /// The sleep time and key response time the keyboard holds, read now.
+    /// An error on a keyboard whose block this project does not know.
+    pub fn read_options(&mut self) -> Result<Options> {
+        self.ensure_readable()?;
+        self.ensure_options()?;
+        Ok(Options::decode(&self.fresh_options()?)?)
+    }
+
+    /// The write that makes the change `pick` asks for, from a fresh read;
+    /// `None` when the keyboard holds it already. Nothing is written yet, so
+    /// the caller can keep what the write replaces ([`OptionsChange::old`]).
+    pub fn plan_options(&mut self, pick: OptionsPick) -> Result<Option<OptionsChange>> {
+        self.ensure_writable()?;
+        self.ensure_options()?;
+        self.ready_for_options()?;
+        Ok(pick.change(&self.fresh_options()?)?)
+    }
+
+    /// Do what [`Self::plan_options`] planned. The block is read and written
+    /// at once, every wait before that: it must be the one the write was
+    /// planned on. Only the two bytes change, it goes in one packet, and it
+    /// is read back whole: any other answer, or a reset meanwhile, is an
+    /// error and closes the gate, like a table that did not land. A block
+    /// this project does not know is never written. `going` is called right
+    /// before the packet goes. **Writes flash.**
+    pub fn write_options(&mut self, change: &OptionsChange, going: impl FnOnce()) -> Result<()> {
+        self.ensure_writable()?;
+        self.ensure_options()?;
+        self.ready_for_options()?;
+        let resets = self.watch.resets;
+        let fresh = self.fresh_options()?;
+        guard::guard_options(&fresh, &change.new)?;
+        if fresh != change.old {
+            return Err(AaError::Unsupported("its own settings were changed meanwhile, so nothing was written"));
+        }
+        going();
+        self.put_options(&change.new, resets)
+    }
+
+    /// Put back what the keyboard held before `change`, a write that was cut
+    /// off: over what such a write leaves and over nothing else. **Writes
+    /// flash.**
+    pub fn put_options_back(&mut self, change: &OptionsChange) -> Result<()> {
+        self.ensure_writable()?;
+        self.ensure_options()?;
+        self.ready_for_options()?;
+        let resets = self.watch.resets;
+        let now = self.fresh_options()?;
+        guard::guard_options_back(&now, change)?;
+        self.put_options(&change.old, resets)
+    }
+
+    /// Write the block and read it back whole.
+    fn put_options(&mut self, block: &[u8; options::LEN], resets: u64) -> Result<()> {
+        self.write_block(cmd::SET_OPTIONS, block)?;
+        let back = self.read_back(cmd::OPTIONS, options::LEN, "keyboard settings")?;
+        let landed = back == block;
+        self.patch_snapshot(|s| s.options = Hex(back));
+        if !landed {
+            return Err(self.readback_failed("keyboard settings"));
+        }
+        if self.watch.resets != resets {
+            return Err(AaError::NotSane(vec![RESET_REASON.into()]));
+        }
+        Ok(())
+    }
+
+    /// Wait out what an options write waits for, before the block is read:
+    /// the time the keyboard may drop writes, and a moment after a keymap
+    /// write ([`OPTIONS_AFTER_KEYS`]).
+    fn ready_for_options(&mut self) -> Result<()> {
+        let rest = OPTIONS_AFTER_KEYS.min(self.settle);
+        if let Some(left) = self.keys_written.and_then(|t| rest.checked_sub(t.elapsed())) {
+            std::thread::sleep(left);
+        }
+        if self.settling().is_some() {
+            self.wait_settled();
+            self.take_queued()?;
+        }
+        self.check_writable()
+    }
+
+    // ---------------------------------------------------------------- macros
 
     /// Replace every macro: `slots[i]` is macro `i`, an empty one is none.
     /// **Writes flash.**

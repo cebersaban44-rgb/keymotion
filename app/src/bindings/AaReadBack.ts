@@ -19,4 +19,8 @@ keymap: number | null, macros: number | null,
 /**
  * A backup put back whole.
  */
-restore: number | null, };
+restore: number | null, 
+/**
+ * Its own settings (sleep time, key response).
+ */
+settings: number | null, };

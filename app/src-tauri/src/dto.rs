@@ -334,15 +334,31 @@ impl KeyboardSettingsState {
 pub struct SettingsOffer {
     /// Minutes without a key press before it sleeps, one for each value of
     /// [`SleepTime`] in its order; the first, 0, is never. Empty: no sleep
-    /// time is offered.
+    /// time is offered. On a keyboard that says what it holds, minutes and
+    /// nothing else: what it holds is among them.
     pub sleep: Vec<u8>,
     /// What its maker's program starts with: what the guide leaves on a
     /// keyboard nobody saved anything on from here.
     pub usual: OwnSettings,
+    /// What the keyboard itself says it holds; absent where it can't say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub held: Option<OwnSettings>,
+    /// What the guide sets to try them, on a keyboard that says what it
+    /// holds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub guide: Option<OwnSettings>,
+    /// What the guide set on this model on another firmware and never
+    /// changed back: it may still be on it, and stays until the user
+    /// chooses. On a keyboard that says what it holds, only if it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stays: Option<OwnSettings>,
 }
 
 /// Sleep time and key response time, in the keyboard's own terms.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct OwnSettings {
@@ -354,17 +370,117 @@ pub struct OwnSettings {
 }
 
 impl SettingsOffer {
-    /// Of `mode`, when it has the settings page; off the cable, of the
-    /// model's own cable mode.
+    /// Of `mode`, when it has the settings page ("04 xx"); off the cable, of
+    /// the model's own cable mode. What an "AA" keyboard offers is known
+    /// once it was read ([`Self::read`]).
     fn of(model: &Model, mode: &kb_devices::ModeSpec) -> Option<Self> {
+        let page = |m: &kb_devices::ModeSpec| m.settings.filter(|_| !model.protocol_of(m).facts().reports_settings);
         let cable = mode.kind == ConnectionKind::Usb;
-        let spec = if cable { mode.settings } else { model.modes.iter().find_map(|m| m.settings) }?;
+        let spec = if cable { page(mode) } else { model.modes.iter().find_map(page) }?;
         let sleep = spec.sleep.map(|[a, b, c]| vec![0, a, b, c]).unwrap_or_default();
         let usual = OwnSettings {
             sleep: sleep.get(usize::from(spec.sleep_default)).copied().unwrap_or(0),
             response_level: KeyboardSettings::default_of(&spec).response_level,
         };
-        Some(Self { sleep, usual })
+        Some(Self { sleep, usual, held: None, guide: None, stays: None })
+    }
+
+    /// Of a keyboard that says it holds `held`; `wireless`: it has a battery
+    /// to save, so a sleep time.
+    pub fn read(held: OwnSettings, wireless: bool) -> Self {
+        let mut sleep = if wireless { OwnSettings::SLEEP.to_vec() } else { Vec::new() };
+        if wireless && !sleep.contains(&held.sleep) {
+            sleep.push(held.sleep);
+            sleep.sort_unstable();
+        }
+        Self { sleep, usual: held, held: Some(held), guide: Some(held.guides(wireless)), stays: None }
+    }
+}
+
+impl OwnSettings {
+    /// The sleep times offered. The maker's driver has a slider from 1 to 30
+    /// with a mark at 1, 10, 20 and 30, and a switch for never; 5 is what
+    /// its keyboards come with.
+    pub const SLEEP: [u8; 6] = [0, 1, 5, 10, 20, 30];
+
+    /// What the guide sets on a keyboard that holds this, for its user to
+    /// tell: the shortest sleep time or, without one, the slowest key
+    /// response; the next to it where the keyboard holds that already.
+    pub fn guides(self, wireless: bool) -> Self {
+        let other = |now: u8, first: u8, second: u8| if now == first { second } else { first };
+        match wireless {
+            true => Self { sleep: other(self.sleep, 1, 2), ..self },
+            false => Self { response_level: other(self.response_level, 5, 4), ..self },
+        }
+    }
+}
+
+impl From<kb_core::aa::Options> for OwnSettings {
+    fn from(o: kb_core::aa::Options) -> Self {
+        Self { sleep: o.sleep, response_level: o.response }
+    }
+}
+
+/// A change of the keyboard's own settings that isn't known to have gone
+/// through (the cable came out at that moment), on one without whole ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SettingsCut {
+    /// When the change was made (Unix ms): which one to put back.
+    #[ts(type = "number")]
+    pub at_ms: u64,
+    /// What is there now is what that leaves: what was there before can go
+    /// back. Else nothing is written over it.
+    pub fits: bool,
+    /// What the keyboard held before it; the user's own setting, where the
+    /// guide's was on its way back.
+    pub held: OwnSettings,
+    /// It has a sleep time to speak of.
+    pub wireless: bool,
+    /// Its keys, colours and macros are still those of the keyboard the
+    /// change was made on. Else it may be another one of its model.
+    pub same: bool,
+}
+
+/// What the user chose of them; the other stays as it is on the keyboard.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OwnChoice {
+    #[ts(optional)]
+    pub sleep: Option<u8>,
+    #[ts(optional)]
+    pub response_level: Option<u8>,
+}
+
+impl OwnChoice {
+    /// What makes `to` of a keyboard that holds `from`.
+    pub fn between(from: OwnSettings, to: OwnSettings) -> Self {
+        Self {
+            sleep: (from.sleep != to.sleep).then_some(to.sleep),
+            response_level: (from.response_level != to.response_level).then_some(to.response_level),
+        }
+    }
+
+    /// What a keyboard that holds `held` holds then.
+    pub fn onto(self, held: OwnSettings) -> OwnSettings {
+        OwnSettings {
+            sleep: self.sleep.unwrap_or(held.sleep),
+            response_level: self.response_level.unwrap_or(held.response_level),
+        }
+    }
+}
+
+impl From<OwnSettings> for kb_core::aa::Options {
+    fn from(s: OwnSettings) -> Self {
+        Self { sleep: s.sleep, response: s.response_level }
+    }
+}
+
+impl From<OwnChoice> for kb_core::aa::OptionsPick {
+    fn from(c: OwnChoice) -> Self {
+        Self { sleep: c.sleep, response: c.response_level }
     }
 }
 
@@ -375,7 +491,8 @@ impl SettingsOffer {
 pub enum SettingsTry {
     /// The guide's value is on the keyboard.
     Set,
-    /// What was last saved from this computer is back on it.
+    /// What it held is back on it: as the keyboard said, or as last saved
+    /// from this computer.
     Back,
     /// Nothing had been saved from this computer: its maker's default is on
     /// it now.
@@ -383,6 +500,9 @@ pub enum SettingsTry {
     /// The guide's value is still on it: putting back what was there failed,
     /// and is tried again now and then.
     Waiting,
+    /// It holds neither what the guide set nor what was there before:
+    /// changed meanwhile, or another keyboard of the model. Left alone.
+    Other,
 }
 
 /// A keyboard the one on the cable may be, for the user to pick
@@ -616,6 +736,9 @@ pub struct KeyboardFacts {
     /// The keyboard says itself how it stands (whether it charges, its
     /// screen); else its lights tell what they can.
     pub reports_itself: bool,
+    /// The keyboard says what its own settings are (sleep time, key
+    /// response); else the app's record is all there is of them.
+    pub reports_settings: bool,
     /// The saved lighting comes back some seconds after a preview, and the
     /// page says so.
     pub says_light_lingers: bool,
@@ -640,6 +763,7 @@ impl From<&kb_devices::Facts> for KeyboardFacts {
             read_when_opened: f.read_when_opened,
             backups: f.backups,
             reports_itself: f.reports_itself,
+            reports_settings: f.reports_settings,
             says_light_lingers: f.says_light_lingers,
             red_read_back_is_open: f.red_read_back_is_open,
             clock_turns_the_screen: f.clock_turns_the_screen,
@@ -842,6 +966,9 @@ pub struct AaReadBack {
     /// A backup put back whole.
     #[ts(type = "number | null")]
     pub restore: Option<u64>,
+    /// Its own settings (sleep time, key response).
+    #[ts(type = "number | null")]
+    pub settings: Option<u64>,
 }
 
 /// Why a keyboard backup was taken.
@@ -1096,6 +1223,11 @@ pub struct KeyboardInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub settings: Option<SettingsOffer>,
+    /// It is without them: a change was cut off, and what it held before is
+    /// kept here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub settings_cut: Option<SettingsCut>,
     /// Every feature of the registry: usable, or why not (catch.rs
     /// `feature_states`; the "reason" code).
     pub feature_states: Vec<FeatureState>,
@@ -1195,6 +1327,7 @@ impl KeyboardInfo {
             trial: None,
             ask: None,
             settings: SettingsOffer::of(m, k.mode),
+            settings_cut: None,
             feature_states: Vec::new(),
         }
     }
@@ -1376,6 +1509,7 @@ mod tests {
                     "readWhenOpened": aa,
                     "backups": aa,
                     "reportsItself": aa,
+                    "reportsSettings": aa,
                     "saysLightLingers": aa,
                     "redReadBackIsOpen": !aa,
                     "clockTurnsTheScreen": !aa,
@@ -1656,6 +1790,20 @@ pub struct TrayTexts {
     pub action_fast_title: String,
     #[serde(default = "default_action_fast_body")]
     pub action_fast_body: String,
+    /// A key's text was not typed: a program run as administrator, or a
+    /// game or full-screen program, is in front.
+    #[serde(default = "default_action_text_title")]
+    pub action_text_title: String,
+    #[serde(default = "default_action_admin_body")]
+    pub action_admin_body: String,
+    #[serde(default = "default_action_game_body")]
+    pub action_game_body: String,
+    /// The same, as a button or a menu had the keys.
+    #[serde(default = "default_action_field_body")]
+    pub action_field_body: String,
+    /// The same, as Ctrl, Shift, Alt or Win was held.
+    #[serde(default = "default_action_held_body")]
+    pub action_held_body: String,
 }
 
 fn default_action_missing_title() -> String {
@@ -1668,7 +1816,23 @@ fn default_action_fast_title() -> String {
     "{key} is paused for 10 seconds".into()
 }
 fn default_action_fast_body() -> String {
-    "It was pressed too often; the key may be stuck.".into()
+    "It was pressed many times in a row; the key may be stuck. It works again after 10 seconds without a press.".into()
+}
+
+fn default_action_text_title() -> String {
+    "The text couldn't be typed".into()
+}
+fn default_action_admin_body() -> String {
+    "The program in front runs as administrator, and Windows doesn't let other programs type into it.".into()
+}
+fn default_action_held_body() -> String {
+    "Ctrl, Shift, Alt or the Windows key was held down. Let go of it, then press the key again.".into()
+}
+fn default_action_field_body() -> String {
+    "The cursor isn't in a text box. Click where the text should go, then press the key again.".into()
+}
+fn default_action_game_body() -> String {
+    "Your saved text isn't typed while a game or a full-screen program is in front.".into()
 }
 
 fn default_battery_low_title() -> String {
@@ -1760,6 +1924,11 @@ impl Default for TrayTexts {
             action_missing_body: default_action_missing_body(),
             action_fast_title: default_action_fast_title(),
             action_fast_body: default_action_fast_body(),
+            action_text_title: default_action_text_title(),
+            action_admin_body: default_action_admin_body(),
+            action_game_body: default_action_game_body(),
+            action_field_body: default_action_field_body(),
+            action_held_body: default_action_held_body(),
         }
     }
 }
