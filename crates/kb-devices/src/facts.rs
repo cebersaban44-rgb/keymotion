@@ -84,6 +84,11 @@ pub struct Facts {
     /// asked about: a macro still playing on the keyboard would go on for
     /// good (M5, 2026-12-12). "AA" stops one on every command.
     pub asks_about_held_keys: bool,
+    /// Live lights (music, games, gauges, previews) can show on it. Not where
+    /// no maker's program shows how a stream ends: SparkLink's keyboards keep
+    /// the last colours (K0), and putting their own light back would be a
+    /// write for every one of them.
+    pub live_lights: bool,
     /// How long after a live stream the keyboard must be left alone before
     /// it shows its own effect and takes macros again. "04 xx" goes back only
     /// after a few seconds without any command, and a colour read (`04 F5`)
@@ -140,6 +145,7 @@ const SONIX_FF13: Facts = Facts {
     keys_read_back: false,
     backups: false,
     asks_about_held_keys: true,
+    live_lights: true,
     rest_after_live: Some(Duration::from_secs(6)),
     says_light_lingers: false,
     red_read_back_is_open: true,
@@ -167,6 +173,7 @@ const AJAZZ_AA: Facts = Facts {
     keys_read_back: true,
     backups: true,
     asks_about_held_keys: false,
+    live_lights: true,
     rest_after_live: None,
     says_light_lingers: true,
     red_read_back_is_open: false,
@@ -197,6 +204,7 @@ const SHINETEK_FF02: Facts = Facts {
     keys_read_back: false,
     backups: false,
     asks_about_held_keys: true,
+    live_lights: true,
     rest_after_live: None,
     says_light_lingers: false,
     red_read_back_is_open: false,
@@ -231,6 +239,7 @@ const SPARK_LINK: Facts = Facts {
     read_when_opened: true,
     backups: true,
     makers_page: Some("https://hj.sparklinkplayjoy.com/v2/device"),
+    live_lights: false,
     ..SHINETEK_FF02
 };
 

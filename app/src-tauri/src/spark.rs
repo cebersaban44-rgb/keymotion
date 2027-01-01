@@ -179,6 +179,11 @@ impl SparkDriver {
         }
     }
 
+    /// What it told of its looks.
+    pub fn told(&self) -> Option<kb_devices::drawn::Told> {
+        kb_core::spark::drawing::told(self.snapshot()?)
+    }
+
     pub fn record_id(&self) -> &str {
         &self.target.record_id
     }

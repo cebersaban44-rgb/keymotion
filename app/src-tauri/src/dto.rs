@@ -747,6 +747,8 @@ pub struct KeyboardFacts {
     /// The keyboard says what its own settings are (sleep time, key
     /// response); else the app's record is all there is of them.
     pub reports_settings: bool,
+    /// Live lights (music, games, gauges, previews) can show on it.
+    pub live_lights: bool,
     /// The saved lighting comes back some seconds after a preview, and the
     /// page says so.
     pub says_light_lingers: bool,
@@ -772,6 +774,7 @@ impl From<&kb_devices::Facts> for KeyboardFacts {
             backups: f.backups,
             reports_itself: f.reports_itself,
             reports_settings: f.reports_settings,
+            live_lights: f.live_lights,
             says_light_lingers: f.says_light_lingers,
             red_read_back_is_open: f.red_read_back_is_open,
             clock_turns_the_screen: f.clock_turns_the_screen,
