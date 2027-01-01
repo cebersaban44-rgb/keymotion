@@ -2389,7 +2389,8 @@ function mockKindKeyboard(): KeyboardInfo {
     v2: { id: "ajazz-ak820-v2", name: "AJAZZ AK820 V2", protocol: "sparklink", firmware: "1.00", features: ["lighting", "per-key-rgb", "keymap", "macros"] },
     old: { id: "ajazz-ak820", name: "AJAZZ AK820", protocol: "shinetek-ff01", firmware: "0.08", features: ["lighting"] },
   } as const;
-  const kind = new URLSearchParams(location.search).get("kind") ?? "max";
+  const query = new URLSearchParams(location.search);
+  const kind = query.get("kind") ?? "max";
   const k = kinds[kind as keyof typeof kinds] ?? kinds.max;
   const features: Feature[] = [...k.features];
   return {
@@ -2428,8 +2429,24 @@ function mockKindKeyboard(): KeyboardInfo {
     battery: null,
     geometry: f75Geometry as GeometryInfo,
     featureStates: [],
-    // `&waits`: what the guide changed couldn't go back yet.
-    ...(new URLSearchParams(location.search).has("waits") && { putBackWaits: ["effect", "keymap"] as UnlockStep[] }),
+    // `&elsewhere`: another program painted some keys, until the guide has
+    // them taken off. `&locked`: nothing is written to it any more.
+    ...((query.has("locked") || query.has("elsewhere")) && {
+      aaStatus: {
+        readOnly: query.has("locked") ? { kind: "magnetic-changed", keys: 3 } : null,
+        liveLightsOff: null,
+        fnLayerClosed: false,
+        otherProgramSuspected: false,
+        backup: "sp-1ca6-090e.json",
+        effectColorKnown: true,
+        belowTop: false,
+        paintedElsewhere: query.has("elsewhere") && (window as unknown as { __ksMockGuide?: { elsewhere: boolean } }).__ksMockGuide?.elsewhere !== false,
+        readBack: { effect: null, perKey: null, keymap: null, macros: null, restore: null, settings: null },
+      },
+    }),
+    // `&waits`: what the guide changed couldn't go back yet; `&waits=profile`:
+    // as another profile is on.
+    ...(query.has("waits") && { putBackWaits: ["effect", "keymap"] as UnlockStep[], ...(query.get("waits") === "profile" && { putBackProfile: 1 }) }),
   };
 }
 
