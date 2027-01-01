@@ -288,8 +288,12 @@ fn ask(port: &mut dyn SparkPort, known: Known, read: Read, line: &mut Line) -> R
         loop {
             let Some(r) = receive(port, until.saturating_duration_since(Instant::now()))? else { break };
             if frame::echoes(&request, &r) {
-                if read == Read::Profile {
-                    line.profile = r.get(3).copied();
+                if let (Read::Profile, Some(&now)) = (read, r.get(3)) {
+                    // Nothing told of it: another program, or a lost notice.
+                    if line.profile.is_some_and(|before| before != now) {
+                        line.watch.profile_changes += 1;
+                    }
+                    line.profile = Some(now);
                 }
                 return Ok(r);
             }
@@ -500,9 +504,9 @@ impl Spark {
     /// profiles.
     pub fn read_board(&mut self) -> Result<Board> {
         self.replies.truncate(3);
-        let before = self.watch().profile_changes;
         let profiles = global::profile_count(&self.tell(Read::ProfileCount)?)?;
         let profile = global::profile(&self.tell(Read::Profile)?)?;
+        let before = self.watch().profile_changes;
         let system = global::system(&self.tell(Read::System)?)?;
         let areas = global::areas(&self.tell(Read::Areas)?)?;
         let mut double_lamps = false;

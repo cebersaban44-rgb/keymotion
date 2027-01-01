@@ -435,9 +435,10 @@ impl Spark {
     fn read_it_all(&mut self) -> Result<SparkSnapshot> {
         // What is queued happened before.
         drain(&mut *self.port, &mut self.line)?;
-        let before = self.watch();
+        let mut before = self.watch();
         let profiles = global::profile_count(&self.ask(Read::ProfileCount)?)?;
         let profile = global::profile(&self.ask(Read::Profile)?)?;
+        before.profile_changes = self.watch().profile_changes;
         let profile_name = match self.ask_known(Read::ProfileName(profile))? {
             Some(r) => global::profile_name(&r)?,
             None => String::new(),
