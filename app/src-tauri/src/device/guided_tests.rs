@@ -224,6 +224,12 @@ fn the_guide_goes_through_its_steps_in_order() {
     assert_eq!(sim.state().sent(cmd::KEY), 0);
     assert!(sim.state().packets[sent..].iter().all(|p| p[5] == cmd::STATUS));
     step(&mut a, GuideAction::KeyChange);
+    // Its owner doesn't see it go back: the same button once more.
+    for _ in 0..2 {
+        assert_eq!(step(&mut a, GuideAction::KeyBack).state, GuideState::Done);
+    }
+    assert_eq!(sim.state().sent(cmd::KEY), 3);
+    step(&mut a, GuideAction::KeyChange);
     assert_eq!(sim.state().keys.get(&0x4E), Some(&0x48));
     // Left in the middle: the key goes back.
     assert_eq!(stop(&mut a).state, GuideState::Done);
@@ -432,8 +438,10 @@ fn keys_are_recorded_as_they_go_and_forgotten_after_a_reset() {
     assert_eq!((stored(&a), sim.state().keys.len()), (Some(1), 1));
 }
 
+type Block = (&'static str, fn(&mut Actor));
+
 /// What keeps every other write back.
-const BLOCKS: [(&str, fn(&mut Actor)); 3] = [
+const BLOCKS: [Block; 3] = [
     ("paused", |_| crate::remote::PAUSED.set(Some(FeatureId::LightingEffect))),
     ("two keyboards", |a| a.wired = 2),
     ("another program", |a| a.programs = || Some(Conflict::AjazzDriver)),
