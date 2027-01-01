@@ -78,6 +78,10 @@ struct Wishes {
     plays: BTreeMap<u8, (Play, u16)>,
 }
 
+/// A cell Keymotion painted, and what it read as right after; `None` while
+/// the save isn't known to have gone through.
+type PaintedCell = (u8, Option<Rgb>);
+
 /// The macro slots of a save that may have broken off, and the profile they
 /// are of.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -417,7 +421,7 @@ impl SparkDriver {
         });
         self.settle_after(&result);
         if unpaint && result.is_ok() {
-            self.note_painted(before.snapshot.profile, &BTreeSet::new())?;
+            self.note_painted(before.snapshot.profile, Vec::new())?;
         }
         match &result {
             Ok(_) => self.read_back.restore = Some(now_ms()),
@@ -484,13 +488,17 @@ impl SparkDriver {
                 LastRead::Done(..) => {
                     let back = self.put_all_back();
                     self.put_back_at = back.is_err().then(Instant::now);
-                    if let Err(e) = back {
-                        tracing::warn!("what the guide changed is not put back yet: {e}");
+                    match back {
+                        Err(e) if e.is_transport() => return Err(e),
+                        Err(e) => tracing::info!("what the guide changed is not put back yet: {e}"),
+                        Ok(()) => {}
                     }
                     let settled = self.settle_halfway();
                     self.settle_at = settled.is_err().then(Instant::now);
-                    if let Err(e) = settled {
-                        tracing::warn!("a macro that broke off is not put right yet: {e}");
+                    match settled {
+                        Err(e) if e.is_transport() => return Err(e),
+                        Err(e) => tracing::warn!("a macro that broke off is not put right yet: {e}"),
+                        Ok(()) => {}
                     }
                 }
                 _ => self.connect(),
@@ -515,6 +523,7 @@ impl SparkDriver {
             backup: self.backup.as_ref().and_then(|b| b.as_ref().ok().cloned()),
             effect_color_known: true,
             below_top: false,
+            painted_elsewhere: self.painted_elsewhere(),
             read_back: self.read_back,
         }
     }
@@ -605,12 +614,12 @@ pub fn left_behind(dir: &std::path::Path, record_id: &str) -> bool {
 /// number: keyboards nothing is written to any more, the magnetic settings
 /// from before a save until it is compared, and the test guide's notes.
 mod kept {
-    use super::{HalfwaySave, Notes};
+    use super::{HalfwaySave, Notes, PaintedCell};
     use kb_core::aa::UsbIdentity;
     use kb_core::spark::Proof;
     use serde::de::DeserializeOwned;
     use serde::{Deserialize, Serialize};
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
     use std::io;
     use std::path::Path;
 
@@ -645,20 +654,20 @@ mod kept {
     #[derive(Debug, Clone, Default, Serialize, Deserialize)]
     struct Paintings {
         #[serde(default)]
-        profiles: BTreeMap<String, BTreeSet<u8>>,
+        profiles: BTreeMap<String, Vec<PaintedCell>>,
     }
 
     /// The cells of `profile` that Keymotion painted itself.
-    pub fn painted_by_us(dir: &Path, usb: UsbIdentity, board: u32, profile: u8) -> BTreeSet<u8> {
+    pub fn painted_by_us(dir: &Path, usb: UsbIdentity, board: u32, profile: u8) -> Vec<PaintedCell> {
         let all: Option<Paintings> = crate::settings::load(dir, PAINTED, VERSION);
         all.and_then(|mut a| a.profiles.remove(&format!("{}-p{profile}", key(usb, board)))).unwrap_or_default()
     }
 
-    pub fn put_painted(dir: &Path, usb: UsbIdentity, board: u32, profile: u8, cells: &BTreeSet<u8>) -> io::Result<()> {
+    pub fn put_painted(dir: &Path, usb: UsbIdentity, board: u32, profile: u8, cells: &[PaintedCell]) -> io::Result<()> {
         let mut all: Paintings = crate::settings::load(dir, PAINTED, VERSION).unwrap_or_default();
         let at = format!("{}-p{profile}", key(usb, board));
-        let before = if cells.is_empty() { all.profiles.remove(&at) } else { all.profiles.insert(at, cells.clone()) };
-        if before.unwrap_or_default() == *cells {
+        let before = if cells.is_empty() { all.profiles.remove(&at) } else { all.profiles.insert(at, cells.to_vec()) };
+        if before.unwrap_or_default() == cells {
             return Ok(());
         }
         crate::settings::save(dir, PAINTED, VERSION, all)

@@ -9,19 +9,22 @@
 //   Overview, the Connection page); a save says it itself.
 // - LiveLightsNotice: live lighting doesn't show on its keys for now, and
 //   why. On every page that turns live lighting on.
+// - PaintedNotice: some keys have colors the app knows nothing of, and what
+//   that means for the lights. On the Lighting page.
 
 import { Loader2, MessageSquareWarning, RadioTower } from "lucide-react";
 import { useState } from "react";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
-import { aaStatusOf } from "../lib/aa";
+import { aaStatusOf, useWriteBlock } from "../lib/aa";
 import { liveOffReason, notSaneBody } from "../lib/aaText";
 import { errorRule } from "../lib/errorRules";
-import { errorMessage } from "../lib/errors";
+import { errorMessage, inlineError, type InlineError } from "../lib/errors";
 import { useT, type MessageKey } from "../lib/i18n";
-import { askKeyboardAgain } from "../lib/ipc";
+import { askKeyboardAgain, removeKeyColors } from "../lib/ipc";
 import { useReport } from "../lib/report";
 import { useActiveKeyboard } from "../lib/store";
 import { InfoBar } from "./controls";
+import { ErrorText } from "./ErrorText";
 
 const READ_ONLY: Record<string, { title: MessageKey; body: MessageKey }> = {
   "not-sane": { title: "aa.ro.notSane.title", body: "aa.ro.notSane.body" },
@@ -153,6 +156,58 @@ export function LiveLightsNotice() {
   return (
     <InfoBar tone="warn" title={t("aa.live.off.title")} data="aa-live-off">
       <span className="block max-w-[80ch]">{body}</span>
+    </InfoBar>
+  );
+}
+
+/**
+ * Some keys have colors that Keymotion doesn't know: given in another program,
+ * or by Keymotion on another computer. No effect shows on those, and a design
+ * isn't saved over them, as they couldn't be brought back. Its owner can have
+ * them taken off, and is asked once more first.
+ */
+export function PaintedNotice({ kb }: { kb: KeyboardInfo }) {
+  const t = useT();
+  const blocked = useWriteBlock(kb, "lighting.per-key");
+  const [asked, setAsked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<InlineError | null>(null);
+  if (!aaStatusOf(kb)?.paintedElsewhere) return null;
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await removeKeyColors();
+    } catch (e) {
+      setError(inlineError(e, t));
+    } finally {
+      setBusy(false);
+      setAsked(false);
+    }
+  };
+  return (
+    <InfoBar
+      tone="warn"
+      title={t(asked ? "light.painted.ask" : "light.painted.title")}
+      data="painted-elsewhere"
+      actions={
+        asked ? (
+          <>
+            <button type="button" className="btn-secondary" disabled={busy} onClick={() => setAsked(false)} data-painted-cancel>
+              {t("guide.cancel")}
+            </button>
+            <button type="button" className="btn-primary" disabled={busy || !!blocked} title={blocked ?? undefined} onClick={() => void remove()} data-painted-yes>
+              {t("light.painted.yes")}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn-secondary" disabled={!!blocked} title={blocked ?? undefined} onClick={() => setAsked(true)} data-painted-remove>
+            {t("light.painted.remove")}
+          </button>
+        )
+      }
+    >
+      <span className="block max-w-[80ch]">{error ? <ErrorText className="text-danger" error={error} /> : t("light.painted.body")}</span>
     </InfoBar>
   );
 }

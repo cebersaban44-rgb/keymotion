@@ -44,7 +44,7 @@ const BUTTONS = {
 };
 const WAYS = ["effect", "live", "perKey", "keymap", "macros"];
 /** `TrialInfo.key` of the stand-ins. */
-const KEYS = { max: "ajazz-ak820-max@0.37", v108: "ajazz-ak108-v2@0.29", v2: "ajazz-ak820-v2-spark@1.00", old: "ajazz-ak820@0.08" };
+const KEYS = { max: "ajazz-ak820-max@0.37", v108: "ajazz-ak108-v2@0.29", v2: "ajazz-ak820-v2@1.00", old: "ajazz-ak820@0.08" };
 const MANNER = { max: "colors", v108: "colors", v2: "reads", old: "oneColor" };
 const UNREAD = { max: ["colors", "keys"], v108: ["light", "colors", "keys"], v2: [], old: ["light"] };
 /** What its owner is told before a button of the step is pressed. */
@@ -418,6 +418,14 @@ export const KIND_GUIDE_CARE = [
       await g.see("[data-kind-noted]", "the light asked about, not sent");
       h.check((await k.sent()).every((a) => a === "ask" || a === "stop"), "nothing is sent before it is confirmed");
 
+      // Other keys were painted meanwhile: Esc stays as the guide left it.
+      await load(h, "v2", "perKey", "&esc");
+      await reopen(h, g);
+      await g.shows("perKey");
+      await g.button(0);
+      await g.button(1);
+      await g.see('[data-kind-hint="esc-stays"]', "why Esc is still orange");
+
       // What couldn't go back yet is said on the Connection page.
       await load(h, "max", "effect", "&waits");
       await h.click('[data-nav="connection"]');
@@ -510,7 +518,7 @@ export const KIND_GUIDE_CARE = [
 ];
 
 /** Kinds with a model file, and their simulated keyboards. */
-const SIMS = { max: "shinetek-ak820max", v108: "shinetek-ak108v2", old: "shinetek-ak820" };
+const SIMS = { max: "shinetek-ak820max", v108: "shinetek-ak108v2", old: "shinetek-ak820", v2: "sparklink-ak820v2" };
 const KEYBOARD = `(await window.__TAURI_INTERNALS__.invoke("keyboards")).find((k) => k.facts.guideActs && k.trial)`;
 
 /** The cable of the simulated keyboard. */
@@ -533,6 +541,9 @@ export const KIND_GUIDE_APP = [
       const k = cable(h);
       await g.see('[data-trial-card="kind"]', "the card on the Overview");
       const ways = Object.keys(BUTTONS[kind]).filter((s) => WAYS.includes(s));
+      // A backup can be put back once every way it writes has worked; the
+      // others have none.
+      if (kind === "v2") ways.push("restore");
       await toTheEnd(h, kind, k, g, {}, async (step) => {
         if (step === "effect") {
           await g.button(0);
@@ -544,7 +555,7 @@ export const KIND_GUIDE_APP = [
           if (kind !== "v2") await g.shows("light");
           await g.arrives(step);
         }
-        if (step === "perKey" || step === "keymap") {
+        if (["perKey", "keymap", "macros"].includes(step)) {
           await g.button(0);
           await g.press("[data-guide-cancel]");
           await g.see('[data-guide-closed="undone"]', "what it changed sent back");
