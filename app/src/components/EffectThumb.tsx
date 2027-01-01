@@ -81,9 +81,10 @@ const SPECS: Record<number, Spec> = {
   19: { kind: "shuttle", period: 1.6, cell: () => ({ on: false, d: 0, still: 1 }) },
 };
 
-/** The preview of effect `id`: what each key does, in the colours chosen. */
+/** The preview of effect `id`: what each key does, in the colours chosen.
+ *  One nobody has described has its keys unlit. */
 function previewOf(id: number, color: string, rainbow: boolean): Preview {
-  const spec = SPECS[id] ?? SPECS[11]!;
+  const spec = SPECS[id] ?? SPECS[0]!;
   const lo = spec.lo ?? 0.1;
   const table = levels(spec.kind, lo);
   const keys = Array.from({ length: COLS * ROWS }, (_, i) => {
@@ -108,8 +109,9 @@ export function EffectThumb({ id, color, rainbow }: { id: number; color: string;
   const preview = useMemo(() => previewOf(id, color, rainbow), [id, color, rainbow]);
   useLayoutEffect(() => showPreview(ref.current!, preview), [preview]);
   return (
-    <div className="fxp" aria-hidden>
+    <div className="fxp" aria-hidden data-effect-unseen={SPECS[id] ? undefined : ""}>
       <canvas ref={ref} />
+      {!SPECS[id] && <span className="absolute inset-0 m-auto flex h-6 w-6 items-center justify-center rounded-full bg-bg-raise text-[13px] text-ink-2">?</span>}
     </div>
   );
 }

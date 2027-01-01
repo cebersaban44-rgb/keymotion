@@ -100,17 +100,19 @@ const BAND = 2.6;
 const BAND_FROM = 0.22;
 const BAND_TO = 0.78;
 
+type Span = [start: number, size: number];
+
 interface Item {
   canvas: HTMLCanvasElement;
   c: CanvasRenderingContext2D;
   preview: Preview;
   /** The unlit cap, from the theme. */
   cap: string;
-  /** Left and top of each column and row and the size of a key, in device
-   *  pixels: whole ones, so edges stay sharp. */
-  x: number[];
-  y: number[];
-  key: number;
+  /** Where each column and row starts and how wide it is, in the screen's
+   *  own pixels: whole ones, so edges stay sharp, with the same gap between
+   *  all of them. */
+  x: Span[];
+  y: Span[];
   round: number;
   seen: boolean;
   /** What each key shows (level and colour): only keys that change are
@@ -127,8 +129,8 @@ let frame = 0;
 const moves = (p: Preview) => p.kind === "shuttle" || p.keys.some((k) => k.on);
 
 function draw(it: Item, ms: number) {
-  const { c, canvas, preview: p, key, round, shown } = it;
-  if (!key) return;
+  const { c, canvas, preview: p, round, shown } = it;
+  if (!it.x.length) return;
   const table = levels(p.kind, p.lo);
   const turn = ms / 1000 / p.period;
   // The band lies over all of them.
@@ -142,10 +144,11 @@ function draw(it: Item, ms: number) {
     const now = `${level} ${color}`;
     if (shown[i] === now) return;
     shown[i] = now;
-    const [x, y] = [it.x[i % COLS]!, it.y[Math.floor(i / COLS)]!];
-    c.clearRect(x, y, key, key);
+    const [x, w] = it.x[i % COLS]!;
+    const [y, h] = it.y[Math.floor(i / COLS)]!;
+    c.clearRect(x, y, w, h);
     c.beginPath();
-    c.roundRect(x, y, key, key, round);
+    c.roundRect(x, y, w, h, round);
     if (level < 1) {
       c.globalAlpha = 1;
       c.fillStyle = it.cap;
@@ -194,8 +197,8 @@ function measure(it: Item) {
   // Space around and between the keys: 4 and 2 pixels (styles.css .fxp).
   const [pad, gap] = [Math.round(4 * scale), Math.max(1, Math.round(2 * scale))];
   const key = (it.canvas.width - 2 * pad - (COLS - 1) * gap) / COLS;
-  it.key = Math.round(key);
-  const place = (n: number) => Array.from({ length: n }, (_, i) => Math.round(pad + i * (key + gap)));
+  const start = (i: number) => Math.round(pad + i * (key + gap));
+  const place = (n: number) => Array.from({ length: n }, (_, i): Span => [start(i), start(i + 1) - gap - start(i)]);
   it.x = place(COLS);
   it.y = place(ROWS);
   it.round = 2 * scale;
@@ -221,7 +224,7 @@ function start() {
 /** Shows `preview` on `canvas` until the returned function is called. */
 export function showPreview(canvas: HTMLCanvasElement, preview: Preview): () => void {
   start();
-  const it: Item = { canvas, c: canvas.getContext("2d")!, preview, cap: "", x: [], y: [], key: 0, round: 0, seen: false, shown: [] };
+  const it: Item = { canvas, c: canvas.getContext("2d")!, preview, cap: "", x: [], y: [], round: 0, seen: false, shown: [] };
   items.add(it);
   byCanvas.set(canvas, it);
   measure(it);

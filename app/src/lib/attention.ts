@@ -25,7 +25,8 @@ function update() {
   listeners.forEach((tell) => tell());
 }
 
-function start() {
+/** Begins to watch the window's focus; once for the app. */
+export function watchAttention() {
   if (started) return;
   started = true;
   const back = () => {
@@ -55,7 +56,7 @@ let views: IntersectionObserver | null = null;
 
 /** Tells `cb` whether `el` can be seen, now and whenever that changes. */
 export function whileSeen(el: Element, cb: (seen: boolean) => void): () => void {
-  start();
+  watchAttention();
   // Taken to be in view until the observer has looked, which is at once.
   let here = true;
   let told: boolean | null = null;

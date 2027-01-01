@@ -247,6 +247,36 @@ export const SCENARIOS = [
       const other = await h.page(`return ${CAP("main", "p")};`);
       h.check(Math.max(...other.color) < 110, "a key away from it stays as it was");
       h.check(await h.page(`return document.querySelector('main [data-key="g"]').getAttribute("aria-label") !== document.querySelector('main [data-key="p"]').getAttribute("aria-label").replace("P", "G");`), "and says its colour");
+      // Only the part that changed is painted: it looks as if all of it was.
+      const off = await h.page(`
+        const c = document.querySelector("main .kb-keys");
+        const shown = () => c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        await wait(500);
+        const part = shown();
+        c.dispatchEvent(new Event("contextrestored"));
+        await wait(100);
+        const whole = shown();
+        return part.reduce((n, v, i) => n + (Math.abs(v - whole[i]) > 24 ? 1 : 0), 0);`);
+      h.check(off === 0, `the drawing is the same painted in parts and whole (${off} values differ)`);
+
+      // The effect list's previews move while they can be seen, and only then.
+      await h.page(`document.querySelectorAll('main [role="tab"]')[0].click(); return true;`);
+      await h.until(`!!document.querySelector('[data-effect="8"] canvas')`, "the effect list");
+      await h.page(`document.querySelector('[data-effect="8"]').scrollIntoView({ block: "center" }); return true;`);
+      const moves = (effect) => h.page(`
+        const c = document.querySelector('[data-effect="${effect}"] canvas');
+        const shown = () => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.join();
+        const first = shown();
+        await new Promise((r) => setTimeout(r, 900));
+        return shown() !== first;`);
+      const still = await h.page(`return matchMedia("(prefers-reduced-motion: reduce)").matches;`);
+      h.check((await moves(8)) === !still, still ? "with animations off the previews are still" : "the previews move");
+      const hide = (on) => h.page(`${on ? `Object.defineProperty(document, "hidden", { value: true, configurable: true });` : "delete document.hidden;"} document.dispatchEvent(new Event("visibilitychange")); return true;`);
+      await hide(true);
+      h.check(!(await moves(8)), "they wait while the window is hidden");
+      await hide(false);
+      h.check((await moves(8)) === !still, "and go on when it is back");
 
       // AJAZZ NS87: a 240×240 screen, no place for it in the list.
       await h.page(`window.__before = true; location.replace("/?mock=listed&board=board-ajazz-ns87-aa"); return true;`);
