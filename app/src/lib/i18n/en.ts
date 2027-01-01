@@ -2764,6 +2764,8 @@ export const en = {
   "data.section.trials.hint.one": "Brings back what the test guide unlocked on {count} keyboard. Tick it only for a backup of your own.",
   "err.notTried": "This isn't tried on this keyboard yet. Try it in the test guide: once it works, it unlocks.",
   "err.noWriter": "Keymotion can't change anything on this kind of keyboard yet.",
+  "err.guide": "The test guide is working with the keyboard right now. Finish it or close it first.",
+  "err.guideStopped": "The test guide stopped because the keyboard did something unexpected. Unplug the keyboard and plug it in again, then try once more.",
   "feature.lighting.effect": "Lighting effects",
   "feature.lighting.per-key": "Per-key colors",
   "feature.lighting.preview": "Live lighting preview",

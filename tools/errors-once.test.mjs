@@ -61,6 +61,8 @@ test("an expected error (a held key, a busy or paused keyboard, a cancel) offers
     "a key looks held, so nothing was written: a macro may be playing on the keyboard (Ctrl)",
     "the keyboard did not answer in time",
     "keyboard writes are paused remotely for now",
+    "the test guide is at work on this keyboard",
+    "the test guide stopped on this keyboard; unplug it first",
     "write cancelled by the user",
     "no keyboard connected",
   ]) {
