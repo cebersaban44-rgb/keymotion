@@ -831,12 +831,24 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
   const elsewhere = useApp((s) => s.keyboards.some((k) => k.trial?.key === key && aaStatusOf(k)?.paintedElsewhere));
   // Of the key and the macro: what arrived from the keyboard.
   const [came, setCame] = useState<"new" | "old" | null>(null);
+  // Of the key given back: what arrived then.
+  const [back, setBack] = useState<"own" | "still" | null>(null);
+  const pageDown = usePageDown();
   // Whether the macro came off again, where the keyboard can't be asked.
   const [off, setOff] = useState<MacroOffState>(null);
   useEffect(() => {
     if (pressed === 0) setCame(null);
-    if (pressed < 2) setOff(null);
+    if (pressed < 2) {
+      setOff(null);
+      setBack(null);
+    }
   }, [pressed]);
+  // What the key does before the step changes it is what has to arrive after.
+  const fresh = way === "keymap" && pressed === 0;
+  useEffect(() => {
+    const now = fresh && useApp.getState().keyboards.find((k) => k.trial?.key === key);
+    if (now) void readPageDown(now);
+  }, [fresh, key]);
   const apart = asksApart(way, p);
   // Left in the middle, or the app closed: first whether it is off again.
   const unseen = useApp((s) => s.keyboards.some((k) => k.trial?.key === key && !!k.macroUnseen));
@@ -953,7 +965,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
         </div>
       )}
       {together && busy !== null && <Waiting data="list">{t("kg.key.all.writing")}</Waiting>}
-      {way === "keymap" && pressed > 0 && <KeyCame back={all} came={came} setCame={setCame} together={together} />}
+      {way === "keymap" && pressed > 0 && <KeyCame back={all} came={came} setCame={setCame} returned={back} setReturned={setBack} own={pageDown} together={together} />}
       {way === "macros" && pressed > 0 && !(apart && all) && <MacroCame back={all} came={came} setCame={setCame} />}
       {apart && all && <MacroOff came={came === "new"} off={off} setOff={setOff} />}
       {/* By name: on one color, which effect comes depends on the owner's. */}
@@ -970,7 +982,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
           {t("kg.again")}
         </button>
       )}
-      <Result p={p} way={way} ready={all} seen={!typed || (came === "new" && (!apart || off === "gone"))} result={result} question={question} />
+      <Result p={p} way={way} ready={all} seen={!typed || (came === "new" && (way === "keymap" ? back === "own" || !pageDown.code : !apart || off === "gone"))} result={result} question={question} />
     </>
   );
 }
@@ -1005,23 +1017,64 @@ function PaintedElsewhere({ there, before }: { there: boolean; before: boolean }
   );
 }
 
-/** Page Down acts as Pause: which of the two arrives when it is pressed. */
-function KeyCame({ back, came, setCame, together }: { back: boolean; came: "new" | "old" | null; setCame: (c: "new" | "old") => void; together: boolean }) {
+/** What Page Down does where nobody is at it: a job given to it in Keymotion,
+ *  and the code that arrives from it. None: it can't be told here. */
+function usePageDown() {
+  const job = useKindGuide((s) => s.pageDown);
+  const code = !job ? "PageDown" : job.kind === "key" && !job.modifiers ? codeFromHid(job.code) : undefined;
+  return { job, code };
+}
+
+/** Page Down acts as Pause: which of the two arrives when it is pressed, and
+ *  after it was given back whether it is itself again. */
+function KeyCame({
+  back,
+  came,
+  setCame,
+  returned,
+  setReturned,
+  own,
+  together,
+}: {
+  back: boolean;
+  came: "new" | "old" | null;
+  setCame: (c: "new" | "old") => void;
+  returned: "own" | "still" | null;
+  setReturned: (r: "own" | "still") => void;
+  own: ReturnType<typeof usePageDown>;
+  together: boolean;
+}) {
   const t = useT();
+  const listens = !back || (came === "new" && !!own.code);
   // Keys saved from here before come back with it.
   const ownKeys = useKeymap((s) => Object.keys(s.saved?.base ?? {}).length > 0);
   const done: MessageKey = together && !ownKeys ? "kg.key.all.done" : "kg.key.done";
   useEffect(() => {
-    if (back) return;
+    if (!listens) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if (e.code === "Pause") setCame("new");
+      if (back) {
+        if (e.code === own.code) setReturned("own");
+        else if (e.code === "Pause") setReturned("still");
+      } else if (e.code === "Pause") setCame("new");
       else if (e.code === "PageDown") setCame("old");
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [back, setCame]);
-  if (came === "new") return <Ok data="key">{t(back ? done : "kg.key.came")}</Ok>;
+  }, [listens, back, own.code, setCame, setReturned]);
+  if (came === "new" && back) {
+    return (
+      <>
+        <Ok data="key">{t(done)}</Ok>
+        {returned === "own" ? (
+          <Ok data="key-back">{t(own.job ? "kg.macro.gone.job" : "kg.macro.gone")}</Ok>
+        ) : (
+          own.code && <Hint data={returned ? "key-still" : "key-press-back"}>{t(returned ? "kg.key.still" : "kg.key.press.back")}</Hint>
+        )}
+      </>
+    );
+  }
+  if (came === "new") return <Ok data="key">{t("kg.key.came")}</Ok>;
   if (back) {
     return (
       <>
@@ -1105,8 +1158,7 @@ function MacroOff({ came, off, setOff, resumed }: { came: boolean; off: MacroOff
   const kb = useApp((s) => s.keyboards.find((k) => k.trial?.key === key));
   // A job given to it in Keymotion: that one comes back. Only a single key
   // can be told here.
-  const job = useKindGuide((s) => s.pageDown);
-  const own = !job ? "PageDown" : job.kind === "key" && !job.modifiers ? codeFromHid(job.code) : undefined;
+  const { job, code: own } = usePageDown();
   const keys = useRef<string[]>([]);
   const manual = keysInManual(key);
   const tries = useRef(0);

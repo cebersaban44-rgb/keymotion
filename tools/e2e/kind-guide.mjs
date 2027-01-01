@@ -213,6 +213,15 @@ async function toTheEnd(h, kind, k, g, results = {}, before = async () => {}) {
         await g.key("Pause");
         await g.see('[data-kind-ok="key"]', "Pause seen");
       }
+      if (step === "keymap" && i === 1) {
+        const worked = () => h.page(`return !document.querySelector('[data-guide-result="worked"]').disabled;`);
+        await g.key("Pause");
+        await g.see('[data-kind-hint="key-still"]', "that it still acts as Pause");
+        h.check(!(await worked()), `${kind}: "Worked" waits until the key is itself again`);
+        await g.key("PageDown");
+        await g.see('[data-kind-ok="key-back"]', "PgDn seen again");
+        h.check(await worked(), `${kind}: then it can be chosen`);
+      }
     }
     if (step === "backup") await g.press('[data-value="yes"]');
     if (WAYS.includes(step)) await g.answer(results[step] ?? "worked");
