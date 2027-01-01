@@ -807,7 +807,8 @@ fn a_slow_keyboard_still_gets_its_silences() {
     // Each packet just under the second a write may take.
     let sim = ak820_in_use(Faults { slow: Duration::from_millis(990), ..Faults::default() });
     write_table(|| Ok(sim.open()), &two_keys()).unwrap();
-    assert_eq!((sim.state().keys.clone(), sim.state().packets.len()), (two_keys(), 21));
+    let s = sim.state();
+    assert_eq!((&s.keys, s.packets.len()), (&two_keys(), 21));
 }
 
 #[test]
