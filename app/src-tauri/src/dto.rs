@@ -1598,6 +1598,7 @@ mod tests {
                     "reportsItself": aa,
                     "liveLights": true,
                     "reportsSettings": aa,
+                    "ownEffects": false,
                     "saysLightLingers": aa,
                     "redReadBackIsOpen": !aa,
                     "clockTurnsTheScreen": !aa,
