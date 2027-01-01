@@ -5530,6 +5530,10 @@ impl Actor {
     fn run_unanswered_light(&mut self) {
         if self.guide.unanswered.is_some_and(|until| Instant::now() >= until) {
             self.guide.unanswered = None;
+            // Another step has closed it since.
+            if !self.command.as_ref().is_some_and(|c| c.driver.live_open()) {
+                return;
+            }
             if let Err(end) = self.guide_undo() {
                 tracing::info!(?end, "guide: the light from before is still to come back");
             }
