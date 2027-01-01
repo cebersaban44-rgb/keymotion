@@ -18,13 +18,13 @@ use crate::aa::{macro_elsewhere, AaContents, LayerContents, MacroContents, ERR_K
 use crate::dto::{OwnColors, OwnEffect};
 use kb_core::keymap::LayerMap;
 use kb_core::spark::snapshot::{self, MacroRecord};
-use kb_core::spark::{Light, NewMacro, Over};
+use kb_core::spark::{Left, Light, NewMacro, Over};
 use kb_protocol::sonix::keymap::{KeyAction, Layer, MacroPlay};
 use kb_protocol::sonix::macros::MacroStep;
 use kb_protocol::sonix::{EffectSettings, MAX_LEVEL};
 use kb_protocol::spark::keymap::{Binding, Code};
 use kb_protocol::spark::light::{Base, Effect, Palette, MAX_LEVEL as FULL, SWATCHES};
-use kb_protocol::spark::macros::{MacroHead, MacroStep as OwnStep, Play};
+use kb_protocol::spark::macros::{MacroHead, MacroStep as OwnStep, Play, MAX_REPEAT};
 use kb_protocol::spark::System;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -35,6 +35,9 @@ pub const EFFECTS_FROM: u8 = 64;
 const EFFECTS: u8 = 64;
 /// The app's "Off", in every family.
 const OFF: u8 = 0;
+
+/// The keyboard told no drawing that makes sense.
+pub const ERR_NO_DRAWING: &str = "this keyboard doesn't tell where its keys are; nothing was written";
 
 /// Two keys would play one macro in two ways, or in one the keyboard doesn't
 /// have.
@@ -52,13 +55,12 @@ pub(super) fn level_in(level: u8) -> u8 {
 }
 
 /// The app's way to play for a macro's own; `None` for one it has no word
-/// for.
+/// for. AJAZZ's page shows the modes 0 to 3 alike.
 fn play_in(record: &MacroRecord) -> Option<MacroPlay> {
     let head = record.head()?;
     match (Play::from_byte(head.play)?, head.repeat) {
-        (Play::Times(0), 1) => Some(MacroPlay::Once),
-        (Play::Times(0), n) => u8::try_from(n).ok().filter(|&n| n > 0).map(MacroPlay::Times),
-        (Play::Times(_), _) => None,
+        (Play::Times(_), 1) => Some(MacroPlay::Once),
+        (Play::Times(_), n) => u8::try_from(n).ok().filter(|&n| n > 0).map(MacroPlay::Times),
         (Play::WhileHeldStop | Play::WhileHeldFinish, _) => Some(MacroPlay::WhileHeld),
     }
 }
@@ -70,6 +72,17 @@ fn play_out(play: MacroPlay) -> Option<(Play, u16)> {
         MacroPlay::Times(n) => Some((Play::Times(0), n.into())),
         MacroPlay::WhileHeld => Some((Play::WhileHeldStop, 1)),
         MacroPlay::Toggle => None,
+    }
+}
+
+/// How a macro that gets other steps goes on playing: as before, whether the
+/// app has a word for it or not.
+fn plays_on(record: Option<&MacroRecord>) -> (Play, u16) {
+    let Some(head) = record.and_then(MacroRecord::head) else { return (Play::Times(0), 1) };
+    match Play::from_byte(head.play) {
+        Some(Play::Times(_)) => (Play::Times(0), head.repeat.clamp(1, MAX_REPEAT)),
+        Some(held) => (held, 1),
+        None => (Play::Times(0), 1),
     }
 }
 
@@ -181,8 +194,9 @@ impl SparkDriver {
 
     // ------------------------------------------------------------ saves
 
-    /// Read the keyboard again before a save of the page's: what the save was
-    /// made against must be what the keyboard holds now.
+    /// Read the keyboard again before a save of the page's: what another
+    /// program did since gets a backup, and what the save was made against
+    /// must be what the keyboard holds now.
     fn fresh(&mut self, base: Option<&str>, source: fn(&Self) -> Option<String>, changed: &str) -> Result<(), Error> {
         self.writable()?;
         self.connect();
@@ -201,7 +215,7 @@ impl SparkDriver {
     /// A colour that is none of the keyboard's eight takes the place of the
     /// one that is chosen now, as on AJAZZ's page.
     pub fn apply_effect(&mut self, s: &EffectSettings) -> Result<(), Error> {
-        self.writable()?;
+        self.fresh(None, |_| None, "")?;
         let (Some(keys), double_lamps) =
             (self.snapshot().and_then(|s| s.area(0)), self.snapshot().is_some_and(|s| s.double_lamps))
         else {
@@ -231,11 +245,21 @@ impl SparkDriver {
             return if map.is_empty() { Ok(0) } else { Err(refused("the Fn layer of this keyboard is not changed")) };
         }
         self.fresh(base, Self::keys_source, ERR_KEYS_CHANGED)?;
+        // Which key is which is only known from the drawing it tells.
+        if self.told().as_ref().and_then(kb_devices::drawn::geometry).is_none() {
+            return Err(refused(ERR_NO_DRAWING));
+        }
         let Keys { codes, plays, kept } = self.changes(map)?;
         if !codes.is_empty() || !plays.is_empty() {
-            self.save(move |kb, backup| {
-                for (slot, (play, times)) in plays {
-                    if let Some(held) = backup.macros.iter().find(|m| m.slot == slot) {
+            self.save_parts(move |kb, backup| {
+                let held = |slot: u8| held_in(&backup.macros, slot);
+                // All of it is looked at before the first packet.
+                for (&slot, &(play, times)) in &plays {
+                    held(slot).map_or(Ok(()), |held| kb.check_macro_play(held, play, times))?;
+                }
+                kb.check_keys(backup, &codes)?;
+                for (&slot, &(play, times)) in &plays {
+                    if let Some(held) = held(slot) {
                         kb.set_macro_play(backup, held, play, times)?;
                     }
                 }
@@ -282,8 +306,7 @@ impl SparkDriver {
         }
         // Only macros that are there and play another way now.
         out.plays.retain(|slot, how| {
-            let now = s.macros.iter().find(|m| m.slot == *slot && macro_in(Some(m)) != MacroContents::Empty);
-            now.is_some_and(|m| play_in(m).and_then(play_out).as_ref() != Some(how))
+            held_in(&s.macros, *slot).is_some_and(|m| play_in(m).and_then(play_out).as_ref() != Some(how))
         });
         Ok(out)
     }
@@ -291,7 +314,9 @@ impl SparkDriver {
     /// Replace the macros with `slots` (an empty one is none), except one
     /// made in another program that the app's steps can't express: it stays,
     /// and a slot that asks to replace it is refused. A macro keeps its way
-    /// to play; a new one plays once. `base`: [`AaContents::macros_source`].
+    /// to play; a new one plays once. Keys that played a macro that is gone get
+    /// back what the factory gave them, as the page says. `base`:
+    /// [`AaContents::macros_source`].
     pub fn write_macros_from(&mut self, slots: &[Vec<MacroStep>], base: Option<&str>) -> Result<(), Error> {
         self.fresh(base, Self::macros_source, ERR_MACROS_CHANGED)?;
         let Some(s) = self.snapshot() else { return Err(refused("the keyboard is not read")) };
@@ -301,7 +326,7 @@ impl SparkDriver {
         let (mut clear, mut write) = (Vec::new(), Vec::new());
         for slot in 0..s.macro_slots {
             let wanted = slots.get(usize::from(slot)).filter(|m| !m.is_empty());
-            let record = s.macros.iter().find(|m| m.slot == slot);
+            let record = held_in(&s.macros, slot);
             match (wanted, macro_in(record)) {
                 (None, MacroContents::Empty | MacroContents::Fixed(_)) => {}
                 (None, MacroContents::Steps(_)) => clear.extend(record.cloned()),
@@ -309,28 +334,118 @@ impl SparkDriver {
                 (Some(w), MacroContents::Steps(h)) if *w == h => {}
                 (Some(w), _) => {
                     let steps = w.iter().map(OwnStep::from_step).collect::<Result<Vec<_>, _>>().map_err(refused)?;
-                    let (play, times) = record.and_then(play_in).and_then(play_out).unwrap_or((Play::Times(0), 1));
-                    let held = record.filter(|_| macro_in(record) != MacroContents::Empty).cloned();
-                    write.push((slot, held, NewMacro { steps, play, times }));
+                    let (play, times) = plays_on(record);
+                    write.push((slot, record.cloned(), NewMacro { steps, play, times }));
                 }
             }
         }
+        // Those that get shorter first: then there is room at each moment if
+        // there is in the end.
+        let grows = |(_, held, new): &(u8, Option<MacroRecord>, NewMacro)| {
+            new.steps.len() as isize - held.as_ref().map_or(0, |h| h.steps.0.len() as isize / 4)
+        };
+        write.sort_by_key(grows);
+        let keys = self.back_to_default(&clear);
         if !clear.is_empty() || !write.is_empty() {
-            self.save(move |kb, backup| {
-                // First what makes room.
+            self.note_halfway(&clear, &write)?;
+            let saved = self.save_parts(move |kb, backup| {
+                // All of it is looked at before the first packet.
+                kb.check_macros(backup, &clear, &write)?;
+                kb.check_keys(backup, &keys)?;
+                // The keys first: none plays a macro that is going.
+                kb.set_keys(backup, &keys)?;
                 for held in &clear {
                     kb.clear_macro(backup, held)?;
                 }
                 for (slot, held, new) in &write {
-                    // The page shows which keys play it.
+                    // Their owner gave keys this macro's place: an empty one
+                    // is filled here whoever plays it.
                     let over = held.as_ref().map_or(Over::Played, Over::Macro);
                     kb.set_macro(backup, *slot, over, new)?;
                 }
                 Ok(())
-            })?;
+            });
+            self.settle_after(&saved);
+            saved?;
         }
         self.read_back.macros = Some(now_ms());
         Ok(())
+    }
+
+    /// What the keys that play one of `gone` get: the factory's code, where
+    /// that is the app's to give.
+    fn back_to_default(&self, gone: &[MacroRecord]) -> BTreeMap<u8, Code> {
+        let Some(s) = self.snapshot() else { return BTreeMap::new() };
+        let system = System::from_byte(s.system).unwrap_or(System::Windows);
+        let plays = |code: Code| gone.iter().any(|m| code.binding() == Binding::Macro(m.slot));
+        let special = |cell| s.own.iter().any(|k| k.cell == cell && k.has_function());
+        let keys = s.real_keys().into_iter().filter(|&cell| s.code(0, cell).is_some_and(plays) && !special(cell));
+        keys.filter_map(|cell| Some((cell, s.factory_code(system, 0, cell).filter(|code| !code.is_own())?))).collect()
+    }
+
+    /// Note on disk which slots a save is about to change, and to what.
+    fn note_halfway(
+        &mut self,
+        clear: &[MacroRecord],
+        write: &[(u8, Option<MacroRecord>, NewMacro)],
+    ) -> Result<(), Error> {
+        let mut slots: Vec<Halfway> =
+            clear.iter().map(|m| Halfway { slot: m.slot, held: Some(m.clone()), gets: None }).collect();
+        for (slot, held, new) in write {
+            let gets = new.record(*slot).map_err(refused)?;
+            slots.push(Halfway { slot: *slot, held: held.clone(), gets: Some(gets) });
+        }
+        self.note_slots(slots)
+    }
+
+    pub(super) fn note_slots(&mut self, slots: Vec<Halfway>) -> Result<(), Error> {
+        let profile = self.snapshot().map_or(0, |s| s.profile);
+        self.halfway = Some(HalfwaySave { profile, slots });
+        self.store_halfway()
+    }
+
+    /// [`Self::settle_halfway`] right after `saved`. Not where the channel
+    /// broke: what is known is from before then, and the next connection
+    /// reads it again.
+    pub(super) fn settle_after<T>(&mut self, saved: &Result<T, Error>) {
+        if saved.as_ref().is_err_and(Error::is_transport) {
+            return;
+        }
+        if let Err(e) = self.settle_halfway() {
+            tracing::warn!("a macro that broke off is not put right yet: {e}");
+        }
+    }
+
+    /// A macro save that broke off on this profile, if one did.
+    pub(super) fn broke_off(&self) -> bool {
+        let on = self.snapshot().map(|s| s.profile);
+        self.halfway.as_ref().is_some_and(|h| on == Some(h.profile))
+    }
+
+    /// Put right what a macro save left half written: what was in the slot
+    /// before goes back. A slot that is whole, as it was or as it was to be,
+    /// stays, and so does what somebody else put there.
+    pub(super) fn settle_halfway(&mut self) -> Result<(), Error> {
+        let (Some(save), Some(now), true) = (self.halfway.clone(), self.snapshot().cloned(), self.broke_off()) else {
+            return Ok(());
+        };
+        let between: Vec<&Halfway> = save.slots.iter().filter(|h| h.left(&now.macros) == Left::Between).collect();
+        if !between.is_empty() {
+            tracing::warn!(slots = between.len(), "macros were left half written; putting back what was there");
+            let mut before = now;
+            before.macros.retain(|m| !between.iter().any(|h| h.slot == m.slot));
+            before.macros.extend(between.iter().filter_map(|h| h.held.clone()));
+            let slots: Vec<u8> = between.iter().map(|h| h.slot).collect();
+            self.save(|kb, _| slots.iter().try_for_each(|&slot| kb.restore_macro(&before, slot).map(drop)))?;
+        }
+        self.halfway = None;
+        self.store_halfway()
+    }
+
+    fn store_halfway(&self) -> Result<(), Error> {
+        let dir = self.target.data_dir.as_deref().ok_or_else(|| refused("the app has no data folder"))?;
+        kept::put_halfway(dir, self.target.usb, self.kb.info().board, self.halfway.as_ref())
+            .map_err(|e| Error::Spark(SparkError::NotKept(e.to_string())))
     }
 
     /// Read everything again, for a page that wants to see what another
@@ -346,8 +461,9 @@ fn action_of(s: &SparkSnapshot, code: Code) -> Option<KeyAction> {
     match code.binding() {
         Binding::Action(a) if code.placeable() => Some(a),
         Binding::Macro(slot) => {
-            let record = s.macros.iter().find(|m| m.slot == slot)?;
-            Some(KeyAction::Macro { slot, play: play_in(record)? })
+            // One that plays an empty slot can still be given another job.
+            let play = held_in(&s.macros, slot).map_or(Some(MacroPlay::Once), play_in)?;
+            Some(KeyAction::Macro { slot, play })
         }
         _ => None,
     }

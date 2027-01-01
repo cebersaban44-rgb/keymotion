@@ -43,7 +43,7 @@ pub use kb_protocol::spark::info::{DeviceInfo, Features, Kind, Version};
 pub use kb_protocol::spark::Read;
 pub use keys::Kept;
 pub use lights::{Light, Proof};
-pub use macros::{NewMacro, Over};
+pub use macros::{Halfway, Left, NewMacro, Over};
 pub use restore::Restored;
 pub use snapshot::{check, check_drawing, magnetic_changes, KeyRecord, Reason, SparkSnapshot};
 
@@ -139,6 +139,9 @@ pub enum SparkError {
     /// [`Self::MagneticChanged`] came before.
     #[error("nothing is written to this keyboard any more")]
     Locked,
+    /// A save of several things ended after some of them were written.
+    #[error("only a part of it was saved: {0}")]
+    Partly(Box<SparkError>),
     #[error("reading the keyboard took too long")]
     TooSlow,
     #[error("reading the keyboard was cancelled")]
@@ -156,7 +159,27 @@ impl SparkError {
     /// The channel must be dropped and opened again before it is used (a
     /// write failed or stalled; hidapi keeps it pending).
     pub fn needs_reopen(&self) -> bool {
-        matches!(self, Self::Transport(_) | Self::ShortWrite { .. })
+        match self {
+            Self::Transport(_) | Self::ShortWrite { .. } => true,
+            Self::Partly(e) => e.needs_reopen(),
+            _ => false,
+        }
+    }
+
+    /// The error of a save that had written something before. Those that say
+    /// more than that stay as they are.
+    pub fn partly(self) -> Self {
+        match self {
+            e @ (Self::Transport(_)
+            | Self::ShortWrite { .. }
+            | Self::MagneticChanged(_)
+            | Self::MagneticByOthers(_)
+            | Self::MagneticUnclear(_)
+            | Self::Unproven(_)
+            | Self::Locked
+            | Self::Partly(_)) => e,
+            e => Self::Partly(Box::new(e)),
+        }
     }
 
     /// After this nothing more of a save goes out, not even its other parts.
