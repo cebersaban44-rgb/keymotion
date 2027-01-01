@@ -42,10 +42,11 @@ pub enum Way {
     Clock,
     Restore,
     Settings,
+    MoreEffects,
 }
 
 impl Way {
-    pub const ALL: [Way; 9] = [
+    pub const ALL: [Way; 10] = [
         Way::Effect,
         Way::Live,
         Way::PerKey,
@@ -55,6 +56,7 @@ impl Way {
         Way::Clock,
         Way::Restore,
         Way::Settings,
+        Way::MoreEffects,
     ];
 
     /// Whether the user sees at once that it went wrong, and nothing on the
@@ -129,6 +131,7 @@ fn offered(mode: &ModeSpec, way: Way) -> bool {
         Way::Clock => has(Capability::Clock),
         Way::Restore => has(Capability::Keymap),
         Way::Settings => has(Capability::Options),
+        Way::MoreEffects => has(Capability::Lighting) && !mode.more_effects.is_empty(),
     }
 }
 
@@ -140,7 +143,9 @@ fn ring(
     family: Protocol,
     way: Way,
 ) -> Option<Ring> {
-    let worked = || proofs.iter().filter(move |p| p.family == family && p.works.contains(&way));
+    // The extra effects are not the same ones on every keyboard.
+    let alike = move |p: &&Proof| way != Way::MoreEffects || more_effects_of(p) == Some(&mode.more_effects);
+    let worked = || proofs.iter().filter(move |p| p.family == family && p.works.contains(&way)).filter(alike);
     let own = || worked().filter(|p| p.model == model.id);
     let same = || own().filter(|p| p.usb == (mode.vid, mode.pid) && Some(p.firmware) == firmware);
     if !family.facts().results_carry {
@@ -165,6 +170,11 @@ fn ring(
     }
     let models = worked().map(|p| p.model.as_str()).collect::<BTreeSet<_>>().len();
     (models >= if way.seen_at_once() { 3 } else { 5 }).then_some(Ring::Family)
+}
+
+fn more_effects_of(p: &Proof) -> Option<&'static Vec<u8>> {
+    let model = crate::catalogue().ok()?.iter().find(|m| m.id == p.model)?;
+    model.modes.iter().find(|q| (q.vid, q.pid) == p.usb).map(|q| &q.more_effects)
 }
 
 fn size(model: &Model) -> Option<(u32, u32)> {
@@ -220,7 +230,7 @@ mod tests {
     fn the_same_keyboard_needs_one_owner() {
         let m = model("ajazz-ak980-pro");
         let on_307 = open(m, 0x8039, Protocol::AjazzAa, 0x0307);
-        let tried = Way::ALL.iter().filter(|w| **w != Way::Settings);
+        let tried = Way::ALL.iter().filter(|w| !matches!(w, Way::Settings | Way::MoreEffects));
         assert!(tried.clone().all(|w| on_307.get(w) == Some(&Ring::Same)), "{on_307:?}");
         // Keys on 3.01: one owner of the model on another firmware is not two.
         let on_301 = open(m, 0x8039, Protocol::AjazzAa, 0x0301);
