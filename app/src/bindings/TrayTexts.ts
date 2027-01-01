@@ -43,16 +43,16 @@ remindersNext: string, remindersNone: string, tomorrow: string, gauges: string,
 /**
  * Music mode's switch.
  */
-music: string, profiles: string, defaultProfile: string, quit: string, hiddenTitle: string, hiddenBody: string,
+music: string, profiles: string, defaultProfile: string, quit: string, hiddenTitle: string, hiddenBody: string, 
 /**
  * Today's lights that come by themselves are used up, and the agents'
  * part of them: said with the first notification that comes instead.
  */
-alertsFull: string, alertsFullAgents: string,
+alertsFull: string, alertsFullAgents: string, 
 /**
  * Such a notification's title, when what it is about has no name.
  */
-alertMeeting: string, alertAgent: string,
+alertMeeting: string, alertAgent: string, 
 /**
  * The menu's first line while a new version waits. `{version}`.
  */
